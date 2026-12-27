@@ -378,6 +378,16 @@ test('the other screens in a 1280 x 580 window', { skip, timeout: 900_000 }, asy
     await page.evalJs(`document.querySelector('.rec-sends > :last-child').textContent = 'About 2 minutes after your last take, the app sends only the sound to Kaggle to find the words, and deletes it there afterwards. The picture stays on this laptop. To save takes without sending any sound, switch off Join recordings by themselves in Settings.'`);
     const found = await measure(page, 'record 1280x580', { use: '[data-act="use"]', video: '#rec-media', consent: '.rec-review .consent' });
     await view(page, 'record');
+    // his desktop shortcut is 60 px higher: the picture of the take gets that room; and the Tab key goes from the take on to what stands under it
+    await size(page, 1280, 640);
+    await sleep(600);
+    const shortcut = await measure(page, 'record 1280x640', { use: '[data-act="use"]', video: '#rec-media' });
+    await view(page, 'record');
+    allWhole(shortcut, 'record 1280x640');
+    assert.ok(shortcut.video.height >= 150, `the take is ${shortcut.video.height} px high`);
+    await page.evalJs(`document.querySelector('.rec-review [data-act="del"]').focus()`);
+    await page.key('Tab', 'Tab', 9);
+    assert.ok(await page.evalJs("!!document.activeElement.closest('.rec-source')"), 'after the take comes what to record');
     await size(page, 1440, 900);
     await sleep(600);
     await view(page, 'record');
