@@ -33,7 +33,7 @@ test('the best video of the last 28 days is named with its views and how far abo
   assert.equal(m.views, 395);
   assert.equal(m.platform, 'youtube');
   assert.match(text(bestView(m)), /395 views on YouTube, 1\.6 times your usual/);
-  assert.match(String(bestView(m)), /<h1/);
+  assert.match(String(bestView(m)), /<h2/); // release 11: the page has its own name as h1 ("Results"), the answer is its first h2
   assert.match(String(bestView(m)), /href="#\/post\/v0"/);
 });
 

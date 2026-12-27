@@ -4,6 +4,7 @@ import { html } from '../../core/html.js';
 import { fmt } from '../../strings/en.js';
 import { home } from '../../strings/en.home.js';
 import { CAL } from '../../strings/en.calendar.js';
+import { pictureOf, videoPicture } from '../../ui/video-picture.js';
 
 const W = home.week;
 const SHOWN = 3; // lines in a day button; the rest is "+N more" (the day opens to the whole list)
@@ -21,9 +22,11 @@ export const headView = ({ range = '', isThisWeek = true, busy = false, taken = 
 <nav class="cal-nav" aria-label="${CAL.week.nav}"><button type="button" class="btn" data-go="prev"${busy ? html` aria-busy="true"` : ''}>${CAL.week.prev}</button><button type="button" class="btn" data-go="now"${isThisWeek ? html` aria-current="date"` : ''}>${CAL.week.now}</button><button type="button" class="btn" data-go="next"${busy ? html` aria-busy="true"` : ''}>${CAL.week.next}</button></nav>
 <p class="cal-range" id="cal-range" role="status" aria-live="polite">${range ? fmt(CAL.week.heading, { range }) : ''}</p></div>`;
 
+const smallPicture = (e) => html`<span class="cal-pic${pictureOf(e) ? '' : ' slip'}" aria-hidden="true">${videoPicture(e, { lazy: true })}</span>`;
+
 /** The lines a day shows: its videos (Home's words), its open plans, and whether it is free. */
 function linesOf(day, first) {
-  const videos = day.entries.map((e) => html`<span class="cal-line"><span class="hst k-${e.kind}"><b>${e.time}</b> ${W.kind[e.kind]}</span><span class="ti"${langOf(e)}>${e.title}</span></span>`);
+  const videos = day.entries.map((e) => html`<span class="cal-line">${smallPicture(e)}<span class="hst k-${e.kind}"><b>${e.time}</b> ${W.kind[e.kind]}</span><span class="ti"${langOf(e)}>${e.title}</span></span>`);
   const plans = day.plans.filter((p) => p.open).map((p) => html`<span class="cal-line plan"><span class="hst cal-k-plan">${CAL.plan.in}</span><span class="ti">${p.title}</span></span>`);
   const free = day.free && !plans.length ? [html`<span class="cal-line free"><span class="hst cal-k-free"><b>${W.free}</b> ${day.free.time}</span><span class="cal-add${first ? ' btn y' : ''}">${CAL.add}</span></span>`] : [];
   const all = [...videos, ...plans, ...free];

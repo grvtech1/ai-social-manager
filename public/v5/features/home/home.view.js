@@ -2,7 +2,9 @@
 // (css/home.css).
 import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
-import { fixWords, placeOf } from './fix-places.js';
+import { fixWords, gainWords, hisRows, placeOf } from './fix-places.js';
+import { briefModel } from '../../ui/brief.model.js';
+import { brief as B } from '../../strings/en.brief.js';
 import { storiesLink } from '../ideas/ways-in.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { home as W } from '../../strings/en.home.js';
@@ -17,23 +19,37 @@ function goView(id, i) {
 }
 
 /**
- * The setup list (block rows, then lighter warn rows). Closed, none of it is on the page (home.css): the chip in the top bar says how many
- * and opens it, and its own head closes it. Nothing when there are no rows.
+ * The setup list: his own lines first, a technician's after them. Closed, none of it is on the page (home.css): the chip in
+ * the top bar says how many and opens it, and its own head closes it. With only a technician's lines there is no chip, so
+ * the closed head stays as a quiet line. Nothing when there are no rows.
+ * One number in the list: how many he has to do, and only without any of those the six setup steps ({ done, total } or null).
  */
-/** `done`: { done, total } of the six setup steps, or null when not known. Said above the rows until all are done. */
 export function bandView(rows, done = null) {
   if (!rows.length) return html``;
-  const head = done && done.done < done.total ? html`<p class="band-done">${fmt(W.setup.done, done)}</p>` : '';
-  const level = rows.some((r) => r.level === 'block') ? 'block' : 'warn';
-  const label = fmt(rows.length === 1 ? H.setupOne : H.setupMany, { n: rows.length });
-  const blocking = rows.filter((r) => r.level === 'block').length;
+  const mine = hisRows(rows);
+  const tech = !mine.length;
+  const open = Boolean(done && done.done < done.total);
+  const level = mine.some((r) => r.level === 'block') ? 'block' : 'warn';
+  const label = tech
+    ? fmt(rows.length === 1 ? W.setup.waitOne : W.setup.waitMany, { n: rows.length })
+    : fmt(mine.length === 1 ? H.setupOne : H.setupMany, { n: mine.length });
+  const blocking = mine.filter((r) => r.level === 'block').length;
   const heard = blocking ? html`<span class="sr">${fmt(blocking === 1 ? H.setupBlockOne : H.setupBlockMany, { n: blocking })}</span>` : '';
-  const list = rows.map((r, i) => {
+  const list = [...mine, ...rows.filter((r) => !mine.includes(r))].map((r, i) => {
+    const gain = gainWords(r);
     const fix = fixWords(r);
-    return html`<div class="band-row ${r.level}">${icon('warn', { small: true })}<span><b id="band-why-${i}">${r.message}</b></span>${fix ? html`<span class="fix">${fix}</span>` : ''}${goView(r.id, i)}</div>`;
+    return html`<div class="band-row ${r.level}" data-row="${r.id}">${icon('warn', { small: true })}<span><b id="band-why-${i}">${r.message}</b>${gain ? html`<span class="gain">${gain}</span>` : ''}</span>${fix ? html`<span class="fix">${fix}</span>` : ''}${goView(r.id, i)}</div>`;
   });
-  return html`<details class="band" id="preflight"><summary class="band-chip ${level}">${icon('warn', { small: true })}<span>${label}</span>${heard}<span class="shut">${W.closeSetup}</span></summary><div class="band-list" role="group" aria-label="${H.preflightTitle}">${head}${list}<p class="band-said" role="status" aria-live="polite"></p></div></details>`;
+  const steps = !open ? '' : tech
+    ? html`<p class="band-done">${fmt(W.setup.done, done)}</p>`
+    : html`<p class="band-done">${W.setup.notDone} <a class="tlink" href="#/settings">${W.setup.finish}</a></p>`;
+  const most = done && done.done * 3 >= done.total * 2 ? ' small' : '';
+  return html`<details class="band${tech ? ' tech-only' : ''}${most}" id="preflight"><summary class="band-chip ${level}">${icon('warn', { small: true })}<span>${label}</span>${heard}<span class="shut">${W.closeSetup}</span></summary><div class="band-list" role="group" aria-label="${H.preflightTitle}">${list}${steps}<p class="band-said" role="status" aria-live="polite"></p></div></details>`;
 }
+
+/** The quiet way into today's brief, only when GET /api/brief has something to tell. */
+export const briefLinkView = (answer) => (briefModel(answer).points.length
+  ? html`<button type="button" class="tlink brief-link" data-brief>${B.read}</button>` : '');
 
 /** The new video box: its heading labels the textarea; the main button starts the script. */
 export function promptView({ busy = false, say = '', bad = false, text = '' } = {}) {

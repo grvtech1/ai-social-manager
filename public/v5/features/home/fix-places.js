@@ -18,6 +18,17 @@ const PLACES = new Map([
 
 export const placeOf = (id) => PLACES.get(id) ?? null;
 
+// Only a technician can do these (they are folders and programs named in a file of the app): they say so and are not his points.
+const TECHNICIAN = new Set(['whisper', 'zonos']);
+export const hisRows = (rows) => rows.filter((r) => !TECHNICIAN.has(r.id));
+
 // The app's own line for these names its place in a way this look does not have.
 const OWN_FIX = new Map([['ai', W.setup.aiFix]]);
-export const fixWords = (row) => OWN_FIX.get(row.id) ?? row.fix;
+/** The one way to do it, in plain words. */
+export function fixWords(row) {
+  if (TECHNICIAN.has(row.id)) return W.setup.technician;
+  if (row.id === 'disk' && row.level === 'block') return W.setup.diskFix;
+  return OWN_FIX.get(row.id) ?? row.fix;
+}
+/** What he gets when it is done, where the app's line does not say it. */
+export const gainWords = (row) => (row.id === 'disk' && row.level !== 'block' ? '' : W.setup.gain[row.id] ?? '');

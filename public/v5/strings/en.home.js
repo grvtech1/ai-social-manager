@@ -19,6 +19,7 @@ export const home = Object.freeze({
     edit: item('Finish this video', 'It is waiting for you on the Edit screen.', 'Open Edit'),
     rejected: item('Change this script', 'You did not approve it. Change the script, then make it again.', 'Open the script'),
   }),
+  more: 'Record a script, and the last 7 days', // folded on a phone
   closeSetup: 'Close', // the head of the open setup list
   aPlatform: 'one platform',
   later: 'Later',
@@ -95,6 +96,18 @@ export const home = Object.freeze({
     done: 'Brand, accounts, voice and phone: {done} of {total} done',
     same: 'Checked again, still the same. The app looks once a minute: after a fix, press again in a minute.',
     unread: 'The check did not answer. Is the app still running? Then press again.',
+    gain: Object.freeze({
+      disk: 'Then videos can be made again.',
+      ffmpeg: 'Then videos can be made.',
+      whisper: 'With it, your recordings are read on this PC, without the internet.',
+      zonos: 'With it, scripts can be spoken in your own voice on this PC.',
+    }),
+    diskFix: 'Clear old files in Backups and repairs, or empty Downloads and the recycle bin.',
+    technician: 'A technician sets this up. It is not counted as yours.',
+    waitOne: '1 thing waits for a technician',
+    waitMany: '{n} things wait for a technician',
+    notDone: 'Brand, accounts, voice and phone are not all set up yet.',
+    finish: 'Finish in Settings',
     aiFix: 'The app tries the other free AIs by itself. If scripts keep failing, look at the free AIs in AI settings.',
     places: Object.freeze({ operations: 'Open Backups and repairs', accounts: 'Open Accounts', ai: 'Open AI settings', personal: 'Open Your voice and photo' }),
   }),

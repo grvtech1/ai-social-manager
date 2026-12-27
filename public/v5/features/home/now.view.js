@@ -3,6 +3,7 @@
 import { html } from '../../core/html.js';
 import { kept } from '../../core/kept.js';
 import { icon } from '../../ui/icons.js';
+import { pictureOf, videoPicture } from '../../ui/video-picture.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { home as W } from '../../strings/en.home.js';
 import { lengthText } from './hero.model.js';
@@ -20,11 +21,9 @@ export function wordsOf(item, manual = false) {
 
 export const hrefOf = (item) => (item.kind === 'stopped' ? '#/settings/safety' : `#/${item.to}/${encodeURIComponent(item.id)}`);
 
-/** The inside of a video's frame: its cover, or its title on paper. A cover that is gone turns into the paper (home.route.js reads data-title). */
-export const pictureView = (v) => (v.coverUrl
-  ? html`<img src="${v.coverUrl}" alt="" decoding="async" data-title="${v.title}">`
-  : html`<span class="pt"${langOf(v)}>${v.title}</span>`);
-export const frameClass = (v) => (v.coverUrl ? 'hf' : 'hf paper');
+/** The inside of a video's small frame (ui/video-picture.js draws it the same on every screen), and the frame's class. */
+export const pictureView = (v, options) => videoPicture(v, options);
+export const frameClass = (v) => (pictureOf(v) ? 'hf' : 'hf paper slip');
 
 function factsView(facts) {
   if (!facts?.total) return '';
@@ -38,7 +37,7 @@ const strip = (text) => { const [first, ...rest] = text.split(' '); return html`
 const presenter = html`<img class="me" src="${kept('/v5/look/me.webp')}" alt="" width="460" height="338" decoding="async">`;
 
 // The frame repeats the main button for a mouse; the keyboard and a screen reader get the button only.
-const heroFrame = (item, facts) => html`<a class="${frameClass(item)}" href="${hrefOf(item)}" tabindex="-1" aria-hidden="true">${pictureView(item)}${item.kind === 'review' && item.coverUrl ? html`<span class="play">${icon('play')}</span>` : ''}${facts?.seconds ? html`<span class="len">${lengthText(facts.seconds)}</span>` : ''}</a>`;
+const heroFrame = (item, facts) => html`<a class="${frameClass(item)}" href="${hrefOf(item)}" tabindex="-1" aria-hidden="true">${pictureView(item, { words: item.title })}${item.kind === 'review' && item.coverUrl ? html`<span class="play">${icon('play')}</span>` : ''}${facts?.seconds ? html`<span class="len">${lengthText(facts.seconds)}</span>` : ''}</a>`;
 
 /** The card. facts = hero.model.js factsOf() or null; canWait = there is another item to go to; manual = he posts by hand. */
 export function heroView(item, { facts = null, canWait = false, manual = false } = {}) {

@@ -17,7 +17,16 @@
 .vc .fr { grid-row: 1 / span 2; aspect-ratio: 9 / 16; transform: rotate(-1.5deg); transition: transform .3s var(--ease); }
 .vc:nth-child(3n+2) .fr { transform: rotate(1.2deg); }
 .vc:hover .fr { transform: rotate(0) scale(1.04); }
-.vc .fr.sc { display: grid; place-items: center; background: var(--cream); border: 1px dashed var(--dash-soft); box-shadow: none; color: var(--muted); }
+.vc .fr.slip { display: grid; place-content: center; padding: 4px 3px 4px 9px; background: var(--slip); color: var(--ink2); }
+/* after the first three that need him, the repeated rows are quiet: a line each, the same link */
+.vq-head { grid-column: 1 / -1; margin-top: 12px; color: var(--muted); }
+.vq-head h3 { font-size: var(--fs-body); font-weight: 700; }
+.vc.vq { grid-template-columns: 44px minmax(0, 1fr) auto; background: none; box-shadow: none; border-bottom: 1px solid var(--line); padding-block: 4px; }
+.vc.vq .fr { aspect-ratio: 3 / 4; }
+.vc.vq .fr.slip .pt { visibility: hidden; }
+.vc.vq .vname { font-weight: 400; -webkit-line-clamp: 1; }
+.vc.vq .chip { display: none; }
+.vc.vq .vl { border-color: transparent; text-decoration: underline; text-underline-offset: 3px; color: var(--link); }
 .vname { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; align-self: end; font-size: var(--fs-body); font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
 .vc .m { grid-column: 2; align-self: start; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; font-size: var(--fs-help); color: var(--muted); }
 .vc .chip { background: var(--well); color: var(--ink2); }

@@ -2,6 +2,7 @@
 // and the plan slots of that week. A day opens below the week; a plan is edited, given a topic or made into a video in its own row; the plan
 // buttons show which days they would change first. Nothing here posts, approves or cancels a post: a ready video is scheduled on Post.
 // Browser only: the rules are in the *.model.js files.
+import { onPictureError } from '../../ui/video-picture.js';
 import { api } from '../../../v2/core/dom.js';
 import { getAppData } from '../../../v2/core/store.js';
 import { parseHash } from '../../../v2/core/route-parse.js';
@@ -31,6 +32,7 @@ const KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp
 
 export async function mount(view, route) {
   view.innerHTML = String(PAGE);
+  view.addEventListener('error', onPictureError, true);
   const $ = (id) => view.querySelector(`#${id}`);
   const draw = Object.fromEntries(['head', 'state', 'week'].map((name) => [name, createRedraw($(`${name}-slot`), document)]));
   const drawDay = createRedraw($('cal-day-slot'), document);

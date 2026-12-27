@@ -103,7 +103,8 @@ function sections(summary, now, selected) {
   const { posts: rows } = summary;
   const questions = askedModel(summary.audienceQuestions);
   const week = postsPerWeek(rows, now);
-  return html`${top(rows, now)}
+  return html`<h1 class="res-title">${T.title}</h1>
+    ${top(rows, now)}
     <div id="res-due"><p class="res-said" role="status" tabindex="-1" data-said></p><div data-body></div></div>
     ${drawSection(rows, summary.viewsByPlatform, now)}
     <div class="res-folds">

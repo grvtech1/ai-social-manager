@@ -17,7 +17,9 @@ import { loadSettings } from '../settings/settings.api.js';
 import { workerLine } from '../settings/safety.model.js';
 import { loadPreflight, loadSetupDone } from './home.api.js';
 import { preflightRows } from './home.model.js';
-import { bandView } from './home.view.js';
+import { bandView, briefLinkView } from './home.view.js';
+import { hisRows } from './fix-places.js';
+import { onPictureError } from '../../ui/video-picture.js';
 import { mountPosting } from './home.posting.js';
 import { mountPrompt } from './home.prompt.js';
 import { factsOf } from './hero.model.js';
@@ -43,18 +45,19 @@ const putOff = (keys) => {
 
 const HAS_VIDEO = new Set(['review', 'post']); // the screens an item opens when it has a finished video: only then is its length asked for
 
-const PAGE = html`<div class="wrap hm"><div class="day" id="day"><p class="date" id="day-slot"></p><div id="prompt-slot"></div><div class="posting" id="posting-slot"></div></div><div id="band-slot"></div><div id="comments-slot"></div>
-<div class="desk"><div id="now-slot"></div><p class="sr" id="now-say" role="status"></p><div id="pile-slot"></div></div><div class="wk" id="week-slot"></div>
+const PAGE = html`<div class="wrap hm"><div class="day" id="day"><p class="date" id="day-slot"></p><div id="prompt-slot"></div><div class="posting" id="posting-slot"></div></div><div id="band-slot"></div><div id="comments-slot"></div><div id="brief-slot"></div>
+<div class="desk" id="desk"><div id="now-slot"></div><p class="sr" id="now-say" role="status"></p><div id="pile-slot"></div></div><div class="wk" id="week-slot"></div>
 <div class="hgrid"><div class="hmain" id="after-slot"></div>
-<div class="rail"><div id="work-slot"></div><div id="record-slot"></div><div id="pics-slot"></div><div id="days-slot"></div></div></div></div>`;
+<div class="rail"><div id="work-slot"></div><button type="button" class="hmore" aria-expanded="false" aria-controls="record-slot days-slot">${W.more}</button><div id="record-slot"></div><div id="pics-slot"></div><div id="days-slot"></div></div></div></div>`;
 
-// On a phone the thing that needs him comes first, then the topic box and the posting switch; on a wide window those stand on top.
+// On a phone the thing that needs him comes first, then the topic box, the posting switch and the setup list; on a wide window
+// those stand on top. What he does not need every day is folded on a phone.
 // The parts are moved, not only painted elsewhere, so the keyboard goes the same way as the eye.
 function orderForWidth($, narrow = globalThis.matchMedia?.('(max-width: 640px)')) {
   if (!narrow) return () => {};
   const place = () => {
-    if (narrow.matches) $('pile-slot').before($('day'), $('comments-slot'));
-    else $('band-slot').before($('day')), $('band-slot').after($('comments-slot'));
+    if (narrow.matches) $('pile-slot').before($('day'), $('comments-slot'), $('brief-slot'), $('band-slot'));
+    else $('desk').before($('day'), $('band-slot'), $('comments-slot'), $('brief-slot'));
   };
   place();
   narrow.addEventListener('change', place);
@@ -122,7 +125,8 @@ export async function mount(view, route) {
       setupCount = count;
       paintBand($('band-slot'), rows);
     });
-    shellState.patch({ needs: rows.length, needsBlock: rows.filter((r) => r.level === 'block').length });
+    const his = hisRows(rows); // a technician's lines are not his points
+    shellState.patch({ needs: his.length, needsBlock: his.filter((r) => r.level === 'block').length });
     if (first && route?.params?.setup) openBand(); // he pressed "Setup: N to do" on another screen
     return answer;
   });
@@ -272,14 +276,13 @@ export async function mount(view, route) {
       if (first) $('now-say').textContent = fmt(W.nowIs, { title: wordsOf(first, byHand()).title, video: first.title });
     }
     if (ev.target.closest('[data-new]')) prompt.focus();
+    const more = ev.target.closest('.hmore');
+    if (more) more.setAttribute('aria-expanded', String(more.parentElement.classList.toggle('all')));
     if (ev.target.closest('[data-retry]')) appData.load({ force: true });
   };
-  // A cover whose file is gone shows the title on paper instead of a broken picture.
   const onError = (ev) => {
-    const { title } = ev.target.dataset ?? {};
-    if (ev.target.tagName !== 'IMG' || title === undefined) return;
-    ev.target.parentElement.classList.add('paper');
-    ev.target.replaceWith(Object.assign(document.createElement('span'), { className: 'pt', textContent: title }));
+    if (ev.target.tagName === 'IMG' && ev.target.dataset.title !== undefined) ev.target.parentElement.classList.add('paper');
+    onPictureError(ev);
   };
   view.addEventListener('click', onClick);
   view.addEventListener('error', onError, true);
@@ -310,6 +313,9 @@ export async function mount(view, route) {
   document.addEventListener('visibilitychange', onVisible);
   const stopJobs = appData.start();
   const stopPics = mountWaiting({ slot: $('pics-slot'), api }); // how many picture posts wait for him (nothing is drawn when none do)
+  // Today's brief has a way in only when it has something to tell; without it Home is whole.
+  api('GET', '/api/brief').then((answer) => { if (alive) $('brief-slot').innerHTML = String(briefLinkView(answer)); },
+    (err) => console.warn('Home: today\'s brief could not be read', err));
   const stopComments = mountCommentsLine({ slot: $('comments-slot'), api }); // one line when somebody waits for an answer
   draw();
   readPosting();

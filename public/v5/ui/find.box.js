@@ -6,6 +6,7 @@ import { findLines, isKeysWord } from '../core/find.model.js';
 import { ROUTES } from '../core/routes.js';
 import { screenName } from '../core/page-title.js';
 import { linesView, keysView, noteText, saidText, optionId } from './find.view.js';
+import { onPictureError } from './video-picture.js';
 import { createFindSources } from './find.sources.js';
 import { FIND as T } from '../strings/en.find-all.js';
 import { fmt } from '../strings/en.js';
@@ -133,6 +134,7 @@ export function mountFindBox(el, { go, picked = () => {}, brief = () => {}, sour
     KEYS[ev.key]();
   });
   pop.addEventListener('mousedown', (ev) => ev.preventDefault()); // the box keeps the focus, so the press reaches the line
+  list.addEventListener('error', onPictureError, true);
   list.addEventListener('click', (ev) => {
     const row = ev.target.closest?.('[data-i]');
     if (row && lines[Number(row.dataset.i)]) pick(lines[Number(row.dataset.i)]);

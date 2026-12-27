@@ -15,6 +15,12 @@
 .find-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 14px; min-height: 48px; padding: 8px 18px; border-bottom: 1px dashed var(--dash-soft); cursor: pointer; }
 .find-line:hover { background: var(--warn-soft); }
 .find-line[aria-selected="true"] { background: var(--warn-bg); box-shadow: inset 5px 0 0 var(--ink); }
+.find-line:has(.find-pic) { grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; }
+.find-pic { display: grid; place-content: center; grid-row: 1 / span 2; width: 40px; aspect-ratio: 3 / 4; overflow: hidden; border: 2px solid var(--card); box-shadow: var(--sh-flat); background: var(--well); }
+.find-pic img { display: block; width: 36px; height: 100%; object-fit: cover; }
+.find-pic.slip { background: var(--slip); }
+.find-pic .pt { visibility: hidden; } /* too small for words: the title is beside it */
+.find-line:has(.find-pic) .find-sub { grid-column: 2 / -1; }
 .find-name { font-weight: 700; overflow-wrap: anywhere; }
 .find-kind { font-size: var(--fs-help); color: var(--muted); white-space: nowrap; }
 .find-sub { grid-column: 1 / -1; font-size: var(--fs-help); color: var(--muted); overflow-wrap: anywhere; }

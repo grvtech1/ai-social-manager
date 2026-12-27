@@ -21,7 +21,7 @@ test('the card: one page heading with the escaped title, one main button to the 
   assert.match(out, /<h1 id="now-h"><span class="hw"><em>Check<\/em> this video<\/span> <q lang="hi-Latn">Tom &amp; &lt;Jerry&gt;<\/q><\/h1>/);
   assert.match(out, /<a class="btn y big" href="#\/review\/a%261"/);
   assert.match(out, /data-later="review:a&amp;1"/);
-  assert.match(out, /class="hf paper"/, 'no cover: the title on paper');
+  assert.match(out, /class="hf paper slip"/, 'no cover: the title on paper'); // release 11: every picture-less video is the same slip
   assert.doesNotMatch(String(heroView(item())), /data-later/);
   assert.match(String(heroView(item({ coverUrl: '/files/a.png' }))), /<img src="\/files\/a.png" alt=""[^>]*data-title="Tom &amp; &lt;Jerry&gt;"/);
   noStyle(out);
