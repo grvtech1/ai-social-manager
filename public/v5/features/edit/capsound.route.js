@@ -16,6 +16,7 @@ import { captionSpot } from './cap.sample.js';
 import { createCaptionStage, createMeasure } from './cap.stage.js';
 import { createSound } from './sound.route.js';
 import { createKeep } from './keep.route.js';
+import { bringWhole } from './in-sight.js';
 
 const ONE_COLUMN = '(max-width: 1100px)';
 const FONT = '800 60px Caption';
@@ -198,6 +199,7 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     if (mode === 'sound') sound.opened();
     draw();
     $('#e-cs-title')?.focus({ preventScroll: true });
+    bringWhole($('#e-cs'), win);
   }
   function close({ focus = true } = {}) {
     if (!mode) return;

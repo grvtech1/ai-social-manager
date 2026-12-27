@@ -8,7 +8,7 @@ import { fmt } from '../../strings/en.js';
 import { CHANGES as C } from '../../strings/en.edit-changes.js';
 import { detailOf, goBackCount, linesOfSpots, placeWords, rowsOf, stepKey } from './changes.model.js';
 import { changesPanel } from './changes.view.js';
-import { bringInSight } from './in-sight.js';
+import { bringInSight, bringWhole } from './in-sight.js';
 
 const BESIDE = 1; // s heard before and after the place
 
@@ -80,6 +80,7 @@ export function createChanges({ root, api, calls, id, state, run, blocked, apply
     say = null;
     draw();
     $('#e-chg-title')?.focus({ preventScroll: true });
+    bringWhole($('#e-changes'), win);
     return undefined;
   }
   function close({ focus = false } = {}) {

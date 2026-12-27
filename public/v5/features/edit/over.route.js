@@ -14,6 +14,7 @@ import { createOverStage } from './over.stage.js';
 import { keyOf, shownOver, standingAt } from './over.stage.model.js';
 import { adjustView, chooseView, lostView, waitView, wordsView } from './over.view.js';
 import { createOverWeb } from './over.web.js';
+import { bringWhole } from './in-sight.js';
 
 const ONE_COLUMN = '(max-width: 1100px)';
 const CALM = '(prefers-reduced-motion: reduce)';
@@ -206,6 +207,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     if (ui.mode === 'choose') read(); else draw();
     const word = ui.at ?? ui.words?.fromWord ?? null;
     if (word !== null) reveal(word);
+    bringWhole($('#e-ov'), win);
   }
   /** One column: the words he works on are brought between the player and the sheet. */
   function reveal(word) {
