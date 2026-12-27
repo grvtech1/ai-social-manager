@@ -9,7 +9,7 @@ export const opsRoutines = Object.freeze({
   still: 'The app is still working on it. This line says when it is done.',
   notYet: 'It waits and has not begun. Background work may be switched off, under Stop and pause.',
   cancelled: 'The job was cancelled. Nothing more happens.',
-  unclear: 'It is done, but the app did not say what it did. "What it did" in the finished work has more.',
+  unclear: 'It is done, but the app did not say what it did. "What happened" in the finished work has more.',
   startedUnknown: 'The app took this, but did not say how it goes. It stands at the top of this page.',
   scripts: Object.freeze({
     sub: 'Writes a script for each topic on your next plan days that has no video yet.',
@@ -42,7 +42,7 @@ export const opsRoutines = Object.freeze({
     said: Object.freeze({
       started: 'Started: {list}.',
       failed: 'The scripts could not be started.',
-      none: 'No script was started. "What it did" in the finished work has the reason.',
+      none: 'No script was started. "What happened" in the finished work has the reason.',
     }),
   }),
   week: Object.freeze({
@@ -75,7 +75,7 @@ export const opsRoutines = Object.freeze({
     spare: Object.freeze({ one: '1 has no day in this week', other: '{n} have no day in this week' }),
     madeAt: 'Made {when}',
     lastMade: 'The last folder was made {when}.',
-    where: 'Where it lies',
+    where: 'Where it is',
     leftOut: 'Left out',
     links: Object.freeze({
       title: 'Read in the links I posted', // of the plan: it is sent with one press and asks nothing

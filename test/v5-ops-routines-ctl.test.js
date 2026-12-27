@@ -138,7 +138,7 @@ test('the folder: the question says it is a copy and that nothing is posted; aft
   const m = card('week');
   assert.match(m, /The folder is made, with 2 videos in it\./);
   assert.match(m, /Mon 28 Dec to Sun 3 Jan[\s\S]*2 videos\. 1 has no day in this week\. Made 27 Dec, 1:00 am\./);
-  assert.match(m, /Where it lies<\/b> <code[^>]*>\/made-up\/exports\/week_2026-12-28<\/code>/);
+  assert.match(m, /Where it is<\/b> <code[^>]*>\/made-up\/exports\/week_2026-12-28<\/code>/);
   assert.match(m, /Left out[\s\S]*Made-up C/);
   assert.match(m, /<summary>1 older folder<\/summary>/);
 });

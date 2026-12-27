@@ -341,7 +341,7 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 .ops-sheet { min-width: 0; padding: 28px 30px 18px; background: var(--paper); border-radius: var(--r); box-shadow: var(--sh); }
 .ops-sheet > h3 { position: relative; width: fit-content; max-width: 100%; margin: -44px 0 12px -14px; padding: 5px 14px 6px; background: var(--card); box-shadow: var(--sh-flat); font-size: 20px; line-height: 26px; font-weight: 900; transform: rotate(.4deg); }
 .ops-sheet:nth-child(even) > h3 { transform: rotate(-.5deg); }
-.ops-ask { margin: 0 0 2px; }
+.ops-ask { margin: 0 0 12px; }
 .ops-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; margin-bottom: 8px; }
 .ops-headline { flex: 1 1 300px; min-width: 0; font-size: 20px; line-height: 27px; font-weight: 900; overflow-wrap: anywhere; }
 .ops-ago { font-size: 13px; color: var(--muted); }
@@ -355,7 +355,7 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 
 .ops-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 28px; align-items: start; }
 .ops-item > .ops-act { justify-content: flex-end; max-width: 380px; margin: 0; }
-.ops-item > .ops-act > .btn:only-child { min-width: 176px; }
+.ops-item > .ops-act > .btn:only-child { min-width: 176px; justify-content: center; text-align: center; }
 .ops-what { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .ops-what h4, .ops-name { font-size: 16px; line-height: 22px; font-weight: 900; min-width: 0; overflow-wrap: anywhere; }
 .ops-does { font-size: 13px; color: var(--muted); max-width: 75ch; text-wrap: pretty; }
@@ -414,7 +414,7 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 .ops-stat-value { font-size: 20px; line-height: 27px; font-weight: 900; overflow-wrap: anywhere; }
 .ops-log { margin-top: 14px; padding: 14px 16px 6px; border-radius: var(--r); background: var(--card); box-shadow: var(--sh-flat); }
 .ops-log h5:focus { outline: 2px solid var(--ink); outline-offset: 2px; }
-.ops-stop { flex: 1 1 200px; align-self: center; margin: 0; font-size: 13px; color: var(--muted); min-width: 0; overflow-wrap: anywhere; } /* stands where the Stop button of a job would be */
+.ops-stop { font-size: 13px; color: var(--muted); max-width: 75ch; overflow-wrap: anywhere; } /* under the job, when there is no button that stops it */
 .ops-card a:not(.btn) { overflow-wrap: anywhere; }
 .ops-card a:not(.btn), .set-ctl .set-hint a { text-decoration: underline; text-underline-offset: 3px; }
 /* The two routines he starts by hand. A folder of a week is drawn as one: its days stand on the tab. The lines of a file he chose lie on a sheet until they are sent. */

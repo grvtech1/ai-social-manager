@@ -39,7 +39,7 @@ function rowActions(row, { phone, locked, stopped, lead }) {
   if (!phone && canCancel(row)) buttons.push(failed ? act('job-cancel', J.leave, J.leaveAria) : act('job-cancel', J.cancel, J.cancelAria));
   if (!phone) buttons.push(stopButton(row, { locked, stopped }));
   if (row.id) buttons.push(button({ act: 'log', fid: `job-log:${row.id}`, key: row.id, part: 'jobs', label: J.log, aria: fill(J.logAria, { type: jobName(row.type) }) }));
-  return html`${buttons}${stopLine(row, { stopped })}`;
+  return html`${buttons}`;
 }
 
 /** The log of a job, under its row: the program name of the job stands here, for a question to somebody who knows the app. */
@@ -58,7 +58,7 @@ function jobRow(row, state, ctx) {
   const more = [triesLine(row), row.artifact ? fill(J.made, { name: row.artifact }) : ''].filter(Boolean).join(' ');
   const said = row.id && state.at.jobs === row.id ? saidOf(state, 'jobs') : '';
   const log = row.id && state.log?.id === row.id ? logView(state.log, ctx.timeZone) : '';
-  return html`<li class="ops-job" data-phase="${row.phase}"><div class="ops-item"><div class="ops-what"><p class="ops-name">${jobName(row.type)}</p>${about}<p class="ops-line"${failed ? html` data-tone="bad"` : ''}>${sinceOf(row, ctx)}${more ? html`. <span>${more}</span>` : ''}</p>${row.problem ? html`<p class="ops-why">${row.problem}</p>` : ''}</div><div class="ops-act">${rowActions(row, ctx)}</div></div>${said}${log}</li>`;
+  return html`<li class="ops-job" data-phase="${row.phase}"><div class="ops-item"><div class="ops-what"><p class="ops-name">${jobName(row.type)}</p>${about}<p class="ops-line"${failed ? html` data-tone="bad"` : ''}>${sinceOf(row, ctx)}${more ? html`. <span>${more}</span>` : ''}</p>${row.problem ? html`<p class="ops-why">${row.problem}</p>` : ''}${stopLine(row, ctx)}</div><div class="ops-act">${rowActions(row, ctx)}</div></div>${said}${log}</li>`;
 }
 
 /** The work of the app: what waits for him, what goes on, and one line for what is over. */
