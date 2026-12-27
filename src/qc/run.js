@@ -31,6 +31,7 @@ import { afterRenderFiledSafe } from '../content/after-render.js';
 import { usesAiClips } from '../content/line-facts.js';
 import { stockCredit } from '../media/stock.js';
 import { laneOf, mediaMetricChecks } from './media-metrics.js';
+import { overWordsCheck } from './over-words.js';
 
 /**
  * The render's file list with today's privacy ticks: the list was saved when the video was
@@ -168,6 +169,8 @@ export async function runQc({ db, settings, contentId, log = () => {}, recheck =
     checks.push({ id: 'disclosure.voice_match', group: 'Platform', label: 'Voice disclosure matches the narration', status: 'warn', detail: recorded ? 'Narration is your own recording, but the descriptions say the voice is synthetic.' : 'Narration is synthetic, but the package does not disclose it.', fix: 'Edit the script (disclosures) so descriptions match the actual narration.' });
   }
   checks.push(...humanChecks({ db, settings, pkg, render, recorded }));
+  const overWords = overWordsCheck({ db, settings, version, render });
+  if (overWords) checks.push(overWords);
   // Motion, changes, black frames, peak and first change, judged by the lane of the video. Hints only: never a fail.
   checks.push(...(await mediaMetricChecks({ render, lane: laneOf({ timings: parseJson(render.timings_json, {}), recorded }), log })));
   // Narration heard vs script: compares each selected take's Whisper transcript

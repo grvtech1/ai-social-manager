@@ -22,6 +22,7 @@ export const CHECK_NAMES = Object.freeze({
   'cost.summary': 'What this video has cost so far',
   'package.valid': 'The video plan is complete',
   'edit.ai_skipped': 'The automatic edit ran for this video',
+  'edit.over_words': 'Your clips and pictures over your words are in the video',
   'qc.unexplained_fail': 'A check failed without saying why',
   // Sound.
   'audio.clipping': 'The sound does not crackle',

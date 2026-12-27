@@ -49,9 +49,11 @@ export function drawnIn(render) {
   return ({ takeId, fromWord, toWord, file }) => drawn.some((d) => d.takeId === takeId && d.fromWord === fromWord && d.toWord === toWord && d.assetId === file.assetId && d.start === file.start && d.place === file.place);
 }
 
-/** The first kept sentence an insert stands on, in his words; '' when none of them is kept. */
-export const sentenceOf = (pkg, insert) => (pkg.takePlan?.lines ?? [])
-  .find((l) => l.status === 'kept' && l.takeId === insert.takeId && l.start < insert.to - EPS && l.end > insert.from + EPS)?.text ?? '';
+/** The first sentence an insert stands on, in his words, a kept one before one that is out; '' when there is none. */
+export function sentenceOf(pkg, insert) {
+  const under = (pkg.takePlan?.lines ?? []).filter((l) => l.takeId === insert.takeId && l.start < insert.to - EPS && l.end > insert.from + EPS);
+  return (under.find((l) => l.status === 'kept') ?? under[0])?.text ?? '';
+}
 
 /** Stops a render whose file is gone, before any work: the video is never made with a hole. */
 export function assertFilesHere(pkg, rows) {

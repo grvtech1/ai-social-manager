@@ -1813,7 +1813,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         const talk = { above: lower, print: presenterFile, half, zone };
         const laid = await drawOverWords({ runs: overPlan.runs, rows: overRows(db, pkg), screens, dir, talk, tag: () => ({ ...aiTag(), x: sa.left, y: sa.top + 24 }), stage, alone });
         faceOverlays.push(...laid.overlays);
-        usedAssets.push(...laid.files.map(assetUse));
+        usedAssets.push(...laid.files.filter((f) => !usedAssets.some((u) => u.assetId === f.id)).map(assetUse));
         overDrawn = laid.drawn;
         log(`his files over his words: ${overDrawn.map((d) => `${d.place} at ${d.at}s for ${d.seconds}s`).join(', ')}`);
       }

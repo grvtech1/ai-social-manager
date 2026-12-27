@@ -58,12 +58,10 @@ test('his files over his words are in the finished video: on the frames of the w
   put('A', 'ctx:1', 1, 8, { assetId: 'ast_long', start: 2.5, place: 'above' }); // a faster part
   put('A', 'ctx:2', 1, 5, { assetId: 'ast_red', place: 'print' }); // the speed changes inside the words
   put('A', 'ctx:3', 1, 5, { assetId: 'ast_long' }); // one word inside them is cut
-  put('A', 'ctx:4', 0, 4, { assetId: 'ast_red' }); // the whole sentence is taken out below
   put('A', 'cta:1', 0, 4, { assetId: 'ast_red' }); // the second telling of the same sentence
   put('B', 'cta:2', 1, 5, { assetId: 'ast_short' }); // another take, and a clip shorter than the words
   for (const command of structureCommands(s)) step(command);
-  const gone = s.lay.A.index['ctx:4'];
-  step({ type: 'words.cut', takeId: s.takes.A, ranges: [{ firstWord: gone.first, lastWord: gone.last }], cut: true });
+  step({ type: 'line.decision', lineId: 'ctx:4', decision: 'drop' });
   const applied = applyEditorDraft(s.db, s.settings, s.item.id, rev);
   const joined = await joinPlannedTakes({ db: s.db, settings: s.settings, contentId: s.item.id, editorVersionId: applied.version.id });
   finishJobs(s.db);
@@ -71,7 +69,13 @@ test('his files over his words are in the finished video: on the frames of the w
   const clip = s.db.get('SELECT * FROM assets WHERE id = ?', joined.assetId);
   const talk = readAll(await decode(clip.path, dir, 'joined')); // what stood there before: his own frame numbers
   const pkg = () => currentVersion(s.db, s.item.id).package;
-  const { runs, left } = overRuns(clipGeometry(clip), fileInserts(pkg()));
+  // The editor asks him to take a file off before its sentence goes; a video that was planned anew can still carry one.
+  const gone = s.lay.A.index['ctx:4'];
+  const [begins, ends] = [s.lay.A.words[gone.first].start, s.lay.A.words[gone.last].end];
+  const planned = pkg();
+  const left = { takeId: s.takes.A, fromWord: gone.first, toWord: gone.last, from: begins, to: ends, look: 'file', by: 'owner', file: { assetId: 'ast_red', start: 0, place: 'full' } };
+  addVersion(s.db, s.item.id, { ...planned, editSettings: { ...planned.editSettings, inserts: [...planned.editSettings.inserts, left] } }, { createdBy: 'test' });
+  const { runs, left: without } = overRuns(clipGeometry(clip), fileInserts(pkg()));
   const runOf = (line) => runs.find((r) => r.insert.takeId === s.takes[line === 'cta:2' ? 'B' : 'A'] && r.insert.fromWord >= s.lay[line === 'cta:2' ? 'B' : 'A'].index[line].first && r.insert.fromWord <= s.lay[line === 'cta:2' ? 'B' : 'A'].index[line].last);
   const render = async () => {
     const logs = [];
@@ -85,7 +89,7 @@ test('his files over his words are in the finished video: on the frames of the w
   await t.test('the plan: one run each, none for the sentence that is gone', () => {
     assert.equal(fileInserts(pkg()).length, 7, 'all are kept in the video\'s data');
     assert.equal(runs.length, 6);
-    assert.deepEqual(left.map((l) => [l.insert.fromWord, l.why]), [[gone.first, 'all-cut']]);
+    assert.deepEqual(without.map((l) => [l.insert.fromWord, l.why]), [[gone.first, 'all-cut']]);
   });
 
   await t.test('the runs are the frames on which the words are said in the joined clip (its marker bands), or reach the cut beside them', () => {
@@ -150,7 +154,7 @@ test('his files over his words are in the finished video: on the frames of the w
 
   await t.test('the record of the render names what was drawn and what was left out', () => {
     const { key, drawn } = first.timings.overWords;
-    assert.equal(key.files.length, 4 - 1); // the files it uses: long, red, short
+    assert.equal(key.files.length, 3, 'the files it uses: long, red and short');
     assert.deepEqual(drawn.map((d) => [d.place, d.at, d.seconds]), runs.map((r) => [r.insert.file.place, Math.round((r.from / FPS) * 1000) / 1000, Math.round(((r.to - r.from) / FPS) * 1000) / 1000]));
     assert.ok(first.logs.some((m) => /left out: no word of it is left in the video/.test(m)));
     assert.ok(JSON.parse(first.assets_json).some((a) => a.assetId === 'ast_long'), 'the files are among what the video uses');
