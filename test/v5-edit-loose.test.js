@@ -33,7 +33,7 @@ test('no slip under a sentence that is not kept here, or that this video does no
 test('the slip says the leaning word and offers the two answers, main one first', () => {
   const s = String(looseSlip({ ...found(2), word: 'उसके बाद' }));
   assert.ok(s.includes('Starts with &quot;उसके बाद&quot;, but the line before it is cut.'), s);
-  assert.match(s, /class="btn sm k" data-looseback="s1:1">Put it back<.*class="btn sm" data-loosefine="s1:2">Fine as it is</s);
+  assert.match(s, /class="btn sm lb" data-looseback="s1:1">Put it back<.*class="btn sm" data-loosefine="s1:2">Fine as it is</s);
   assert.equal(s.includes('role="alert"'), false, 'quiet');
   assert.ok(String(looseSlip({ ...found(2), word: '<b>' })).includes('&lt;b&gt;'));
   assert.ok(String(looseSlip({ ...found(2), error: 'It did not save.' })).includes('It did not save.'));

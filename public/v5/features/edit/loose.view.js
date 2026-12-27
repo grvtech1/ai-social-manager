@@ -16,4 +16,4 @@ export function looseSlips(doc, found = [], { gone = new Set(), errors = new Map
     .slice(0, AT_ONCE));
 }
 
-export const looseSlip = (x) => html`<span class="loose"><span class="lt">${fmt(L.text, { word: x.word })}</span><span class="la"><button type="button" class="btn sm k" data-looseback="${x.cutLineId}">${L.back}</button><button type="button" class="btn sm" data-loosefine="${x.lineId}">${L.fine}</button></span>${x.error ? html`<span class="say bad" role="status">${x.error}</span>` : ''}</span>`;
+export const looseSlip = (x) => html`<span class="loose"><span class="lt">${fmt(L.text, { word: x.word })}</span><span class="la"><button type="button" class="btn sm lb" data-looseback="${x.cutLineId}">${L.back}</button><button type="button" class="btn sm" data-loosefine="${x.lineId}">${L.fine}</button></span>${x.error ? html`<span class="say bad" role="status">${x.error}</span>` : ''}</span>`;

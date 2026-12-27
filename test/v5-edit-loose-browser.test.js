@@ -155,6 +155,9 @@ describe('v5 Edit: loose ends, in the browser', { skip }, () => {
       assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, `${width}: no sideways scroll`);
       const small = await evalJs('[...document.querySelectorAll(".tx .loose .btn")].filter((b) => b.getBoundingClientRect().height < (innerWidth > 640 ? 40 : 44)).length');
       assert.equal(small, 0, `${width}: every button of a slip is tall enough to press`);
+      const high = await evalJs('Math.max(...[...document.querySelectorAll(".tx .loose")].map((s) => Math.round(s.getBoundingClientRect().height)))');
+      console.log(`${width}px: the tallest slip is ${high} px`);
+      assert.ok(high <= (width > 640 ? 56 : 100), `${width}: a slip stays small (${high} px)`);
 
       // Fine as it is: that slip goes, the next one in the video comes, and the sentence he reads stays where it is.
       await bring(SO);
