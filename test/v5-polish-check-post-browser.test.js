@@ -174,6 +174,7 @@ test('Check and Post: each state says itself, with at most one black button in t
     for (const [key, word] of [['caption', 'words stay'], ['cover', 'cover stays']]) {
       assert.match(await textOf(page, `#ph-${key}`), new RegExp(`already out on Instagram, so its ${word}`));
       assert.equal(await count(page, `#ph-${key} [data-plan]`), 0, `${key} is locked`);
+      assert.equal(await page.evalJs(`getComputedStyle(document.querySelector('#ph-${key} .pr-t')).paddingLeft`), '0px', `${key} stands in line with the other rows`);
     }
     assert.match(await textOf(page, '#p-before'), /This video is already out on Instagram, so these stay as they are\./);
     assert.doesNotMatch(await textOf(page, '#p-before'), /Facebook: marked/, 'a platform this video does not go to is not named');
