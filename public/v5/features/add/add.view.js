@@ -61,7 +61,7 @@ const about = () => html`<label class="add-about"><b>${P.about}</b><input class=
 export const frameView = ({ fresh }) => html`<div class="add-in"><div class="add-sheets"><div class="add-sheet add-files"><section aria-labelledby="add-h" data-slot="files"></section></div><form class="add-sheet add-form" novalidate>${fresh ? about() : ''}<label class="add-tick"><input type="checkbox" name="consent">${STRINGS.edit.consent}</label><div data-slot="where"></div><div data-slot="go"></div></form></div></div><input type="file" accept="${ACCEPT}" multiple hidden data-add-field><p class="sr" role="status" aria-live="polite" data-add-say></p><div data-slot="ask"></div>`;
 
 export const waitView = () => html`<p class="board-state" role="status">${A.whereWait}</p>`;
-/** On a phone nothing can be added: said once, in one line. */
+/** A new recording is not made from a phone: said once, in one line. */
 export const phoneView = () => html`<p class="board-state">${A.phone}</p>`;
 
 /** The question when he leaves while files are on their way: Stay is first and the default. */

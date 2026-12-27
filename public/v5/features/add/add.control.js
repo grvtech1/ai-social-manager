@@ -79,7 +79,7 @@ export function createAddControl({ calls, video = null, look, free, draw, share,
   }
 
   return Object.freeze({
-    state: () => Object.freeze({ fresh, list, left, truth, known: known(), phone: truth?.why === 'phone', consent, busy, locked: busy || made, note: note && holds[note]() ? note : '' }),
+    state: () => Object.freeze({ fresh, list, left, truth, known: known(), phone: fresh && truth?.why === 'phone', consent, busy, locked: busy || made, note: note && holds[note]() ? note : '' }),
     read,
     press,
     add(files) {

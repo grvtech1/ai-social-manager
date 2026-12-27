@@ -105,7 +105,7 @@ const PAIRS = [
   ['Kaggle could not transcribe (Studio → AI Edit → Transcribe to retry)', 'Kaggle could not transcribe (press Write down its words on Your takes to retry)'],
   ['Record it as takes (AI Edit → Takes) so the app can cut it line by line.', 'Record it as takes (Your takes) so the app can cut it line by line.'],
   ['Put one back (AI Edit → Takes), or take the point out of the script (AI Edit → Storyboard).', 'Put one back (Your takes), or take the point out of the script (Script).'],
-  ['Studio → Layout & media → upload the clip of you speaking this script.', 'Upload your recording of this script on Edit.'],
+  ['Studio → Layout & media → upload the clip of you speaking this script.', 'Add your recording of this script on Record.'],
   ['Capture it again in Studio → Layout & media → Real web page.', 'Capture it again in the older app, under Layout and media, Real web page.'],
   ['The teleprompter right under the phone (Studio → AI Edit → Teleprompter, shot by shot).', 'The teleprompter right under the phone (Record, shot by shot).'],
   ['A 10-second test take first (Studio → Record → Check a test take); fix what it says.',

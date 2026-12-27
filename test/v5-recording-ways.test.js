@@ -14,6 +14,12 @@ import { chooserView } from '../public/v5/features/record/chooser.view.js';
 import { recordChoices } from '../public/v5/features/record/chooser.model.js';
 import { pageView } from '../public/v5/features/videos/videos.view.js';
 import { videosPage } from '../public/v5/features/videos/videos.model.js';
+import { drawerView } from '../public/v5/features/files/files.view.js';
+import { addFormView } from '../public/v5/features/files/add.view.js';
+import { controlView, fieldWords } from '../public/v5/features/settings/settings.view.js';
+import { defOf } from '../public/v5/features/settings/settings.model.js';
+import { problemText } from '../public/v5/features/record/errors.model.js';
+import { placeNames } from '../public/v5/core/place-names.js';
 
 const HERE = '#/recording';
 
@@ -61,4 +67,22 @@ test('Home draws it at once and again when the first video comes: it never waits
 test('Videos without a video: the way stands beside Go to Home', () => {
   const page = String(pageView(videosPage([], {})));
   assert.match(page, /<span>No videos yet\. [^<]*<\/span><a class="btn" href="#\/home">Go to Home<\/a><a class="btn" href="#\/recording"[^>]*>Edit your recording<\/a>/);
+});
+
+test('Your files: what is said about his takes leads to the page, and nothing is promised that cannot be done there', () => {
+  const link = '<a class="tlink" href="#/recording">Edit your recording</a>';
+  assert.ok(String(drawerView({ groups: [] }, { kind: 'takes', q: '' })).includes(link), 'no takes yet');
+  assert.ok(String(addFormView({ file: { name: 'a.png', size: 5, type: 'image/png' } }, 'blob:a')).includes(`Videos of you are added on ${link}.`), 'Add a file');
+  assert.match(String(drawerView({ groups: [] }, { kind: '', q: '' })), /Your takes show here after you record or add them\./);
+});
+
+test('the setting First edit names the page that always edits from all his takes', () => {
+  const def = defOf('aiEdit.firstEdit');
+  assert.match(String(controlView(def, 'newest', {})), /<p class="set-hint"><a class="tlink" href="#\/recording">Edit your recording<\/a> always works this way\./);
+  assert.doesNotMatch(fieldWords(def.path).hint, /without a script/, 'no screen of this look records without a script');
+});
+
+test('no sentence sends him to an upload that is not there: a browser that cannot record, and the clip of him the script needs', () => {
+  assert.match(problemText('unsupported').next, /press Add the files\.$/);
+  assert.equal(placeNames('Studio → Layout & media → upload the clip of you speaking this script.'), 'Add your recording of this script on Record.');
 });

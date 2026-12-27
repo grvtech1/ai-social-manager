@@ -83,7 +83,8 @@ export const settings = Object.freeze({
     video: 'In a video',
     picture: 'On a picture post',
   }),
-  firstEdit: 'From all my takes: after you record without a script, the app makes a first edit from all your takes and asks you where it is not sure.',
+  firstEdit: 'From all my takes: the app makes a first edit from all your takes and asks you where it is not sure.',
+  firstEditAlways: 'Edit your recording always works this way. This choice is for recordings you added before, or in the older look.',
   // Who reads his words for the first edit (needs.page.js readerOf): the reader that is saved, not one that is only chosen.
   reader: Object.freeze({
     google: 'The words of your recording go to Google\'s free AI as text, never the picture or the sound.',

@@ -8,7 +8,7 @@ import { OLDER } from '../../strings/en.older.js';
 import { returnWords as RW } from '../../strings/en.return.js';
 import { backLabel } from '../../core/return-target.js';
 import { STRINGS as V2 } from '../../../v2/strings/en.js';
-import { uiHref } from '../../ui/text-links.js';
+import { linked, uiHref } from '../../ui/text-links.js';
 import { aiWords, aiOptionLabel } from './ai.words.js';
 import { systemWords, systemOptionLabel } from './system.words.js';
 import { system as SYS } from '../../strings/en.system.js';
@@ -106,7 +106,7 @@ export function controlView(def, value, { hidden = false, readOnly = false } = {
     return html`<div class="set-ro" ${attrs}><span class="set-ro-l">${w.label}</span><span class="set-ro-v">${readOnlyText(def, value)}</span>${note}${read}</div>`;
   }
   const inner = (CONTROL[def.kind] ?? textControl)(def, value, id, w);
-  return html`<div class="set-ctl" ${attrs}>${inner}${read}${byHand(def.path)}${def.path === 'production.voice.provider' ? needSlot('voice') : ''}${def.path === 'aiEdit.firstEdit' ? html`<p class="set-hint" data-reader></p>` : ''}<p class="set-err" id="${id}-err" hidden></p></div>`;
+  return html`<div class="set-ctl" ${attrs}>${inner}${read}${byHand(def.path)}${def.path === 'production.voice.provider' ? needSlot('voice') : ''}${def.path === 'aiEdit.firstEdit' ? html`<p class="set-hint">${linked(W.firstEditAlways)}</p><p class="set-hint" data-reader></p>` : ''}<p class="set-err" id="${id}-err" hidden></p></div>`;
 }
 
 /** Where a choice that cannot work yet says what is missing (needs.page.js fills it; empty = nothing is missing, or it is not known). */

@@ -203,3 +203,16 @@ test('leaving while files are on their way asks, in words that fit the number', 
   assert.match(words(leaveView(1)), /1 video is not saved yet\. If you leave now, it is not added\. Keep saving Leave$/);
   assert.match(words(leaveView(3)), /3 videos are not saved yet\. If you leave now, they are not added\./);
 });
+
+test('on a phone: a new recording starts on the laptop; for a video that is there his files are saved as today, and wait for the laptop', async () => {
+  const truth = { ...TRUTH, soundGoes: 'nowhere', why: 'phone' };
+  assert.equal((await part({ truth })).state().phone, true);
+  const wait = 'Your recording was added from the phone. Press Transcribe on the laptop to start.';
+  const p = await part({ truth, video: 'cnt_7', answers: { 'a.mp4': [{ id: 'ast_a', aiEditWaits: wait }] } });
+  assert.equal(p.state().phone, false);
+  assert.match(words(whereView(p.state())), /Nothing is sent anywhere.*phone/);
+  p.ctl.add([file('a.mp4', 1)]);
+  p.ctl.tick(true);
+  assert.equal(await p.ctl.press(''), 'done');
+  assert.match(p.finished[0].last.text, /^Saved, but not started\. Your recording was added from the phone\./);
+});
