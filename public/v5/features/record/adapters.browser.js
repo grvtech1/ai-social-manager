@@ -1,5 +1,5 @@
 // UI3 step 6: the real browser parts behind the small adapters the session takes (capture.session.js). Browser only; the browser test
-// (test/v5-record-browser.test.js) runs it with fake devices. Nothing here sends anything anywhere: a recording stays in this page until he
+// (test/v5-record-browser.test.js) runs it with fake devices. Nothing here sends anything anywhere: a recording stays in this browser until he
 // presses Use this take.
 import { levelOf } from './capture.model.js';
 
@@ -33,14 +33,14 @@ export const devices = Object.freeze({
 });
 
 export const recorder = Object.freeze({
-  start(stream) {
+  start(stream, { onPiece } = {}) {
     const picture = stream.getVideoTracks().length > 0;
     const mime = pickType(picture ? VIDEO_TYPES : AUDIO_TYPES);
     const rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), ...(picture ? { videoBitsPerSecond: 8_000_000 } : {}), audioBitsPerSecond: 128_000 });
     const chunks = [];
     let size = 0;
     let onError = () => {};
-    rec.ondataavailable = (ev) => { if (ev.data?.size) { chunks.push(ev.data); size += ev.data.size; } };
+    rec.ondataavailable = (ev) => { if (ev.data?.size) { chunks.push(ev.data); size += ev.data.size; onPiece?.(ev.data, chunks.length - 1); } };
     rec.onerror = (ev) => onError(ev.error ?? new Error('recorder'));
     // A microphone or camera pulled out in the middle ends its track: the take so far is kept and the screen says what happened.
     const gone = () => onError('unplugged');

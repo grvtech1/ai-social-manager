@@ -15,7 +15,7 @@ const STOP_AT = 0.9; // stop early: the next tick and the last chunk still fit u
 const make = (s) => Object.freeze(s);
 const START = Object.freeze({
   phase: 'idle', source: 'voice', mics: Object.freeze([]), cams: Object.freeze([]), micId: '', camId: '', level: 0, count: 0, seconds: 0, bytes: 0, notice: '',
-  problem: null, takes: Object.freeze({}), chosen: Object.freeze({}), savingId: '', saveProblem: null,
+  problem: null, takes: Object.freeze({}), chosen: Object.freeze({}), savingId: '', saveProblem: null, recId: '', onlyPage: Object.freeze({}),
 });
 const next = (s, change) => make({ ...s, ...change });
 
@@ -23,10 +23,12 @@ export const initial = () => START;
 export const asking = (s) => next(s, { phase: 'asking', problem: null });
 export const ready = (s, { mics, cams, micId, camId }) => next(s, { phase: 'ready', problem: null, mics: Object.freeze([...mics]), cams: Object.freeze([...cams]), micId, camId, level: 0 });
 export const counting = (s, count) => next(s, { phase: 'counting', count, notice: '' });
-export const recording = (s) => next(s, { phase: 'recording', seconds: 0, bytes: 0, notice: '' });
+export const recording = (s, recId = '') => next(s, { phase: 'recording', recId, seconds: 0, bytes: 0, notice: '' });
 export const elapsed = (s, seconds) => next(s, { seconds });
 export const progress = (s, seconds, bytes) => next(s, { seconds, bytes });
 export const withNotice = (s, notice) => next(s, { notice });
+/** The browser's store does not have this take, and why: 'space' or 'failed'. */
+export const onlyPage = (s, id, why) => (s.onlyPage[id] === why ? s : next(s, { onlyPage: Object.freeze({ ...s.onlyPage, [id]: why }) }));
 export const setLevel = (s, level) => (s.level === level ? s : next(s, { level }));
 export const failed = (s, key, why = '') => next(s, { phase: 'problem', problem: Object.freeze({ key, why }), level: 0 });
 export const toReady = (s) => next(s, { phase: 'ready', problem: null, count: 0 });

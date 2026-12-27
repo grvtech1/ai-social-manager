@@ -112,6 +112,22 @@ export const CAPTURE = Object.freeze({
   leaveTakes: 'takes',
   leaveStay: 'Stay and keep them',
   leaveGo: 'Leave and lose them',
+  onlyPage: 'This take is only in this page.',
+  onlyPageRoom: 'There is not much free space, so this take is only in this page.',
+});
+// The strip for a take that was recorded and never saved: the browser stopped, the laptop restarted, or the tab was closed.
+export const FOUND = Object.freeze({
+  line: 'A take from {when} ({s}) was not saved.',
+  keep: 'Keep it',
+  throw: 'Throw it away',
+  ask: 'Throw away the take from {when}?',
+  askSay: 'You cannot get it back.',
+  askYes: 'Yes, throw it away',
+  askNo: 'No, leave it',
+  kept: 'The take is back. Press Use this take to save it.',
+  thrown: 'The take is thrown away.',
+  elsewhere: 'This take was already opened in another tab.',
+  broken: 'This take cannot be read. Throw it away and record it again.',
 });
 
 // One plain sentence and one next step for each thing that can go wrong. `fix` is the label of the button that does the next step.
