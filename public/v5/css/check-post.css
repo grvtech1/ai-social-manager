@@ -134,3 +134,10 @@ a.pa-btn { display: inline-flex; align-items: center; }
 
 /* "See N warnings" lands below the small video strip at the top of a phone */
 @media (max-width: 760px) { .rv-problems { scroll-margin-top: 200px; } }
+
+/* rows of posts read from the top; "More" sits beside the one button until it is opened */
+.pstates .pl { align-items: start; }
+.pstates .pl .pa + .d { margin-top: 6px; }
+.pa-more:not([open]) { flex: 0 0 auto; }
+/* a phone, when a failed post leads: the bar waits in its place, it does not cover that post's button */
+@media (max-width: 640px) { #p-go:has(#post-go:not(.k)) { position: static; } }

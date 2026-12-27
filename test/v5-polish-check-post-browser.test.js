@@ -165,6 +165,8 @@ test('Check and Post: each state says itself, with at most one black button in t
     assert.match(await textOf(page, '#p-states'), /Instagram lets you change the cover only in its own app\./);
   });
   const failed = async (name, id, says, lead) => each(post, name, id, async () => {
+    // before any scrolling, the bar at the foot of a phone is not on top of the failed post's button
+    assert.equal(await page.evalJs('(() => { const b = document.querySelector("#p-states .pa-btn.k"); const r = b.getBoundingClientRect(); return r.bottom > innerHeight || b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()'), true, 'the post button is not covered');
     assert.match(await h2(), /^YouTube did not post\./);
     assert.match(await textOf(page, '#p-states .pl-why'), says);
     assert.deepEqual(await black(), [lead], 'one button leads, and the post bar is not black beside it');
