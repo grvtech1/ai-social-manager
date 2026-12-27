@@ -5,13 +5,13 @@ export const decide = Object.freeze({
   title: 'This video',
   sum: Object.freeze({ both: 'Reject or cancel it', reject: 'Reject it', cancel: 'Cancel it' }),
   approve: Object.freeze({
-    title: 'Approve version {n}?',
+    title: 'Approve version\u00a0{n}?',
     titleNoNo: 'Approve this version?',
     say: 'This is your OK for this exact video. Nothing is posted or scheduled by it. Posting starts only when you press the post button afterwards, and that button names the platforms and the time.',
     keep: 'Go back',
-    confirm: 'Approve version {n}',
+    confirm: 'Approve version\u00a0{n}',
     confirmNoNo: 'Approve',
-    done: 'Version {n} is approved. Choose where and when, then press the post button.',
+    done: 'Version\u00a0{n} is approved. Choose where and when, then press the post button.',
     doneNoNo: 'This version is approved. Choose where and when, then press the post button.',
   }),
   reject: Object.freeze({

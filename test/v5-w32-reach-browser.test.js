@@ -60,7 +60,7 @@ test('W3.2 reach: every place is at most 3 clicks from Home, at 390 and 1440', {
     await videos();
     await click('.vgrid a.vl[href^="#/review/"]');
     await page.wait('document.querySelector(".review-video") !== null');
-    assert.match(await page.evalJs('document.querySelector("#view").innerText'), /This is the exact video that will be posted: version \d+[\s\S]*Passed\s*\d+/);
+    assert.match(await page.evalJs('document.querySelector("#view").innerText'), /This is the exact video that will be posted: version\s\d+[\s\S]*Passed\s*\d+/);
     assert.equal(clicks, 2, 'Review in 2 clicks');
 
     // 3 clicks: the post states of a posted video.

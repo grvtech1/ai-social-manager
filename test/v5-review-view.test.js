@@ -16,7 +16,7 @@ const view = (over, slots = []) => String(reviewView(reviewModel(detail(over), {
 
 test('the exact video first, sized by its own class, with its version and a poster', () => {
   const m = view();
-  assert.match(m, /This is the exact video that will be posted: version 3/);
+  assert.match(m, /This is the exact video that will be posted: version\s3/);
   assert.match(m, /<video class="review-video" src="\/files\/m\/a.mp4" poster="\/files\/m\/a.jpg" controls preload="metadata" playsinline aria-label="[^"]+">/);
   assert.ok(m.indexOf('review-video') < m.indexOf('passed'), 'the video comes before the counts');
   assert.match(m, /<h1 class="vt" lang="hi-Latn">A &lt;b&gt;video&lt;\/b&gt;<\/h1>/);
@@ -72,7 +72,7 @@ test('empty states and the other video states', () => {
   assert.match(view({ qc: null }), /The checks have not run on this video yet\./);
   assert.match(view({ urls: { video: '/files/m/a.mp4', fbNeedsReview: true } }), /Facebook gets its own shorter cut/);
   const approved = view({ item: { ...detail().item, state: 'approved' } });
-  assert.match(approved, /Approved, version 3/);
+  assert.match(approved, /Approved, version\s3/);
   assert.match(approved, /href="#\/post\/cnt_1"/);
   assert.doesNotMatch(approved, /data-first|did not load/);
   const posted = view({ item: { ...detail().item, state: 'published' }, posts: [{ id: 'p', platform: 'youtube', state: 'published', version_id: 'v2' }] });
@@ -120,7 +120,7 @@ test('where it stands shows the word, not the Post screen’s instructions; a mi
   assert.match(posted, /Failed|Did not go out|failed/i);
   assert.doesNotMatch(posted, /below/);
   const m = view();
-  assert.match(m, /playsinline aria-label="This is the exact video that will be posted: version 3">/);
+  assert.match(m, /playsinline aria-label="This is the exact video that will be posted: version\s3">/);
   assert.match(m, /<p class="say bad rv-missing" role="status" hidden>/);
 });
 

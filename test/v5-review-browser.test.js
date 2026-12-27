@@ -29,7 +29,7 @@ test('Review: the exact video first, plain checks, keyboard only, and nothing bu
     assert.ok(Math.abs(box.w / box.h - 0.5625) < 0.02, `video box ratio ${box.w}x${box.h}`);
     if (width === 390) assert.ok(box.top + box.h <= 844 || box.top < 844, `video top ${box.top}`);
     const text = await page.evalJs('document.querySelector("#view").innerText');
-    assert.match(text, /This is the exact video that will be posted: version \d+/);
+    assert.match(text, /This is the exact video that will be posted: version\s\d+/);
     assert.match(text, /Passed/);
     assert.doesNotMatch(text, /older app/);
     assert.ok(await page.evalJs('document.querySelectorAll("#view input[type=checkbox]").length') > 0, 'the Approve box is mounted');

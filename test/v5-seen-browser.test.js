@@ -208,7 +208,7 @@ test('Check: "Have I shown this before?" in a real browser', { skip, timeout: 40
     await page.evalJs(`[...document.querySelectorAll('${boxes}')].map((b) => b.dataset.box ?? b.dataset.screen ?? 'accept').forEach((id) => document.querySelector(id === 'accept' ? '[data-accept]' : \`[data-box="\${id}"], [data-screen="\${id}"]\`).click())`);
     await page.wait('document.querySelector("#view [data-go]")?.disabled === false');
     await answer(page, '#view [data-go]'); // the app drops a press that comes right after the one before (press-guard.js)
-    await page.wait('/Approved, version \\d+/.test(document.querySelector(".rv-head")?.innerText ?? "")');
+    await page.wait('/Approved, version\\s\\d+/.test(document.querySelector(".rv-head")?.innerText ?? "")');
     assert.equal(write((db) => db.get('SELECT state FROM content_items WHERE id = ?', me).state), 'approved');
     assert.match(await textOf(page, '.rv-seen'), /You started like this on 12 Dec\./, 'the slip is still there, and still only tells him');
   });

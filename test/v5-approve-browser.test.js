@@ -93,7 +93,7 @@ test('Approve: nothing ticked sends nothing; every box then Approve approves exa
   assert.equal(clicks, ids.length + 1, 'each tick and the Approve press counted once');
 
   // The approved layout: "Approved, version N", no box, a link to Post.
-  await page.wait('/Approved, version \\d+/.test(document.querySelector(".rv-head")?.innerText ?? "")');
+  await page.wait('/Approved, version\\s\\d+/.test(document.querySelector(".rv-head")?.innerText ?? "")');
   assert.equal(await count(BOXES), 0);
   assert.equal(await count('[data-go]'), 0);
   assert.equal(await count(`#view a[href="#/post/${id}"]`), 1);

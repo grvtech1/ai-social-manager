@@ -90,7 +90,7 @@ const ticked = async (s) => { await s.approve.emit('change', { target: box('crea
 test('a video in review shows its checks and the Approve box; no box is ticked and nothing is sent', async () => {
   const s = await setup();
   assert.match(s.panel(), /id="p-approve"/);
-  assert.match(s.panel(), /version 3/);
+  assert.match(s.panel(), /version\s3/);
   assert.match(s.panel(), /rv-checks/);
   assert.match(s.panel(), /id="p-decide-acts"/);
   assert.match(s.approve.innerHTML, /data-go[^>]*disabled/);
@@ -124,7 +124,7 @@ test('Approve asks first: keep button focused, the words say nothing is posted, 
   await ticked(s);
   await press(s.approve, 'data-go');
   assert.equal(s.writes().length, 0);
-  assert.match(s.approve.innerHTML, /Approve version 3\?/);
+  assert.match(s.approve.innerHTML, /Approve version\s3\?/);
   assert.match(s.approve.innerHTML, /Nothing is posted or scheduled/);
   assert.ok(s.approve.innerHTML.indexOf('data-ask') < s.approve.innerHTML.indexOf('data-yes'));
   assert.match(s.approve.innerHTML, /data-go aria-disabled="true">/, 'off, yet it still takes a press');
@@ -159,7 +159,7 @@ test('confirmed: exactly one request with his ticks, then the video is read agai
   assert.equal(s.writes().length, 1);
   assert.equal(s.writes()[0].path, `/api/content/${ID}/approve`);
   assert.deepEqual({ ...s.writes()[0].body }, { ...expected });
-  assert.equal(s.say(), 'Version 3 is approved. Choose where and when, then press the post button.');
+  assert.equal(s.say(), 'Version\u00a03 is approved. Choose where and when, then press the post button.');
   assert.doesNotMatch(s.panel(), /p-approve/);
   assert.equal(s.log.at(-1), 'say', 'the focus goes to the result, not to the page body');
   assert.equal(s.wire.busy(), false);

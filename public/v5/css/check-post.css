@@ -119,3 +119,7 @@
 #e-pmeta .fix-why { font-size: var(--fs-help); line-height: 1.4; color: var(--ink2); }
 /* The repeat finding inside the one ruled paper: no second gap above its heading */
 .rv-folds > .rv-seen h3.sh { margin-top: 0; }
+.rv-folds > .rv-seen:first-child:has(.seen-list) { padding-top: 12px; } /* with the paper's own 4 px: the same 16 px as the card above */
+
+/* The line that names the version: no number alone on a second line */
+.rv-video figcaption, .pd-again > .d { text-wrap: balance; }

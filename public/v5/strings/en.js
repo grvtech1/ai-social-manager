@@ -202,7 +202,7 @@ export const STRINGS = Object.freeze({
   review: Object.freeze({
     back: 'My videos',
     heading: 'Review this video',
-    exact: 'This is the exact video that will be posted: version {n}',
+    exact: 'This is the exact video that will be posted: version\u00a0{n}',
     exactNoNo: 'This is the exact video that will be posted',
     missingFile: 'The video file is missing.',
     filesTitle: 'Download',
@@ -217,7 +217,7 @@ export const STRINGS = Object.freeze({
     unknownCheck: 'A check with no description yet',
     stands: 'Where it stands',
     earlier: '{word} (earlier version)',
-    approved: 'Approved, version {n}',
+    approved: 'Approved, version\u00a0{n}',
     approvedNoNo: 'Approved',
     notReady: 'This video is not ready to review yet.',
     failed: 'This video could not be made.',
@@ -248,7 +248,7 @@ export const STRINGS = Object.freeze({
     picture: 'Picture of {name}',
     tasteTitle: Object.freeze({ one: '{n} check did not pass', many: '{n} checks did not pass' }),
     tasteBox: 'I watched this version and it is fine as it is',
-    button: 'Approve version {n}',
+    button: 'Approve version\u00a0{n}',
     buttonNoNo: 'Approve this version',
     busy: 'Approving...',
     reasons: Object.freeze({
