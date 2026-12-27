@@ -82,7 +82,7 @@ export function screenScanCheck({ timings, assets }) {
 
     // Check if the file used in this render is still current (cleanSha null: the untouched original played).
     const currentCleanSha = assetById[assetId]?.screenCleanSha;
-    if (cleanSha !== undefined && currentCleanSha !== undefined && currentCleanSha !== cleanSha) {
+    if (cleanSha !== undefined && currentCleanSha && currentCleanSha !== cleanSha) {
       warnings.push(`"${name ?? assetId}": the scan changed after this render — render again to apply the latest blur.`);
     }
   }
