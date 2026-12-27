@@ -15,7 +15,7 @@ const keptLines = (page) => page.truth().takePlan.lines.filter((l) => l.status =
 test('the slip says what the first edit did, asks two things, and has the one black button', async (t) => {
   const page = await openFirst(t);
   assert.match(slip(page), /^First edit \d:\d\d, now \d:\d\d 10 lines say something again\. Every number in them stays in your video\. .*Cut them to \d:\d\d 7 lines look like side talk or broken starts\./);
-  assert.match(slip(page), /3 lines are out\./);
+  assert.match(slip(page), /3 lines and \d+ long pauses are out\./);
   assert.equal(blacks(page), 1);
   assert.match(page.shown('#e-head'), /Your first edit is ready/);
   assert.match(plain(page.shown('#e-head')), /Made from 3 takes\./);
@@ -28,7 +28,7 @@ test('"Cut them" is one request, says what it did, and one Undo brings every lin
   assert.deepEqual(page.writes.map((w) => [w.path.split('/').pop(), w.body.command?.type]), [['command', 'lines.decision']]);
   assert.equal(keptLines(page), before - 10);
   assert.match(slip(page), /Said again: 10 lines out\. Undo 7 lines look like/);
-  assert.match(slip(page), /13 lines are out in all\./);
+  assert.match(slip(page), /13 lines and \d+ long pauses are out in all\./);
   assert.match(page.text('#e-firstsay'), /^Said again: 10 lines out\. Your video is \d:\d\d now\.$/);
   await page.click({ first: 'undo' });
   assert.equal(keptLines(page), before);
@@ -42,7 +42,7 @@ test('all questions answered: the slip stays short and Next is the black button'
   await page.click({ first: 'cut:side' });
   assert.match(slip(page), /Only here: 28 September\. Keep it\?/);
   await page.click({ first: 'keep:fact' });
-  assert.match(slip(page), /^First edit \d:\d\d, now \d:\d\d Only here: you kept 1 line\. 20 lines are out in all\. Hear what I cut \(\d:\d\d\) Undo$/);
+  assert.match(slip(page), /^First edit \d:\d\d, now \d:\d\d Only here: you kept 1 line\. 20 lines and \d+ long pauses are out in all\. Hear what I cut \(\d:\d\d\) Undo$/);
   assert.equal(page.shown('#e-first').includes('data-ask'), false);
   assert.equal(blacks(page), 1);
   assert.match(page.shown('#e-head'), /class="btn k" id="e-next"/);

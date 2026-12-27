@@ -92,7 +92,7 @@ function tellingsOf(doc, plan, wordsOf, asked) {
 /**
  * { doc, plan (as the screen reads it), rate: { rules, speed } (as the screen's clock), wordsOf } -> null when the video
  * has no first edit (or one take of which nothing was cut or asked: that is the plain screen), else, frozen:
- * { before, now, takes, byRules, questions, asks: { [k]: kind }, scissors, out: { n, hear, ids }, tellings, over, nothing }.
+ * { before, now, takes, byRules, questions, asks: { [k]: kind }, scissors, out: { n, parts, pauses, hear, ks } (its three counts are the number on the tab Cuts), tellings, over, nothing }.
  */
 export function firstModel({ doc, plan, rate, wordsOf }) {
   if (!isFirstEdit(plan)) return null;
@@ -106,16 +106,16 @@ export function firstModel({ doc, plan, rate, wordsOf }) {
   const ids = new Set(asked.map((a) => a.line.id));
   const least = lengthWhen(doc, rate, (w, line) => w.kept && !ids.has(line.id));
   return Object.freeze({
-    before: lengthWhen(doc, rate, (w, line) => line.kind !== 'retake'),
+    before: lengthWhen(doc, { ...rate, rules: { ...rate.rules, long: Infinity } }, (w, line) => line.kind !== 'retake'), // as it was said, long pauses too
     now, takes,
     byRules: plan.by === BY_RULES,
     questions: questionsOf(doc, plan, rate),
     asks: Object.fromEntries(asked.map((a) => [a.line.k, a.ask])),
     scissors,
-    out: { n: cut.length, hear: total(cut.map((l) => l.seconds)) / HEAR_RATE, ks: cut.map((l) => l.k) },
+    out: { n: cut.length, parts: doc.cutRanges.length, pauses: doc.pauses.length, hear: total(cut.map((l) => l.seconds)) / HEAR_RATE, ks: cut.map((l) => l.k) },
     tellings: tellingsOf(doc, plan, wordsOf, ids),
     over: least > MAX_SECONDS ? Math.ceil(now - MAX_SECONDS) : 0,
-    nothing: untouched && !cut.length,
+    nothing: untouched && !cut.length && !doc.pauses.length && !doc.cutRanges.length,
   });
 }
 

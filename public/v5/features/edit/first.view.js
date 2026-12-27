@@ -42,6 +42,14 @@ export function doneText({ kind, cut, kept, all = false }) {
   return fmt(F.done, { about: F.about[kind], what: what.join(', ') });
 }
 
+/** What is out of the video, each kind by its number: "11 lines and 18 long pauses are out in all." Together they are the number on the tab Cuts. */
+export function outText({ n, parts, pauses }, all = false) {
+  const what = [['outLines', n], ['outParts', parts], ['outPauses', pauses]].filter(([, k]) => k).map(([key, k]) => counted(key, k));
+  if (!what.length) return '';
+  const list = what.length > 1 ? fmt(F.outAnd, { list: what.slice(0, -1).join(', '), last: what.at(-1) }) : what[0];
+  return counted(all ? 'outAll' : 'out', n + parts + pauses, { what: list });
+}
+
 /** While lines are heard, in place of the questions: how far it is, Pause, Next and Stop. The bar's width is an attribute. */
 const hearingView = (x) => html`<div class="fe-q"><p><b>${fmt(x.kept ? F.hearingKept : F.hearing, x)}</b> ${x.cuts ? F.willCut : F.areOut}</p><div class="fe-acts">${press('pause', x.paused ? F.goOn : F.pause, { mark: x.paused ? 'play' : 'pause' })}${press('next', F.next)}${press('stop', F.stop)}</div></div><svg class="fe-run" aria-hidden="true"><rect class="bg" x="0" y="0" width="100%" height="100%" rx="2"/><rect class="fg" id="e-firstbar" x="0" y="0" width="0%" height="100%" rx="2"/></svg>`;
 
@@ -59,7 +67,8 @@ export function slipView(m, { done = null, hear = 'none', busy = false, confirm 
   const over = m.over ? html`<p class="fe-over">${counted('over', m.over, { max: MAX_SECONDS / 60, now: clockText(m.now) })}</p>` : '';
   const undo = done ? press('undo', F.undo, { mark: 'undo', off: busy }) : '';
   const listen = m.out.n && hear !== 'none' ? html`<button type="button" class="fe-link" data-first="hear:out"${hear === 'wait' || busy ? html` aria-disabled="true"` : ''}>${F.hearOut} (${clockText(m.out.hear)})</button>` : '';
-  const out = m.out.n ? html`<span>${counted(done ? 'outAll' : 'out', m.out.n)}</span>` : '';
+  const gone = outText(m.out, Boolean(done));
+  const out = gone ? html`<span>${gone}</span>` : '';
   // Nothing is asked any more: one line, smaller than the text under it.
   if (!m.questions.length) return html`<section class="fe-slip fe-short" aria-label="${F.name}"><div class="fe-line">${title}${done ? html`<b>${doneText(done)}</b>` : ''}${out}${listen}${undo}</div>${said}${over}${confirm ? confirmView() : ''}</section>`;
   return html`<section class="fe-slip" aria-label="${F.name}"><div class="fe-h">${title}</div>${said}${confirm ? confirmView() : ''}${done ? html`<div class="fe-q"><p><b>${doneText(done)}</b></p><div class="fe-acts">${undo}</div></div>` : ''}${m.questions.map((q, i) => questionView(q, { main: i === 0 && !confirm, hear, busy }))}${over}${out ? html`<div class="fe-foot">${out}${listen}</div>` : ''}</section>`;

@@ -3,12 +3,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { screenState } from '../public/v5/features/edit/edit.data.js';
-import { buildDoc } from '../public/v5/features/edit/doc.model.js';
+import { buildDoc, withCuts } from '../public/v5/features/edit/doc.model.js';
 import { applyEditorCommand } from '../src/content/edit-project.js';
 import { BY_MODEL, BY_RULES } from '../src/content/recording-package.js';
 import { planStoryJoin } from '../src/content/story-plan.js';
 import { FPS, HOP } from '../src/edit/cut.js';
 import { answerCommands, everythingBack, firstModel, isFirstEdit, lostMarks, tellingCommands } from '../public/v5/features/edit/first.model.js';
+import { outText } from '../public/v5/features/edit/first.view.js';
+import { countOf } from '../public/v5/features/edit/doc.view.js';
 import { ANSWER, TAKES, editorTakes, firstPackage, takesAnswer } from './v5-edit-first-fixture.js';
 import { freshDb, settingsFor } from './helpers.js';
 
@@ -119,12 +121,43 @@ test('three tellings of one sentence: which one stands, and another one in its p
   assert.match(before.words.map((i) => next.doc.words[i].text).join(' '), /balcony|loud/, 'it stands where the sentence stood');
 });
 
+test('what is out: lines, parts of lines and long pauses, together the number on the tab Cuts', () => {
+  const sum = ({ doc, model }) => { assert.equal(model.out.n + model.out.parts + model.out.pauses, countOf(doc, 'cuts', model)); return model.out; };
+  const first = sum(screen(PKG));
+  assert.ok(first.n === 3 && first.pauses > 0 && first.parts === 0);
+  const after = run(PKG, answerCommands({ drop: screen(PKG).model.questions[0].ids }));
+  assert.equal(sum(screen(after)).n, 13);
+  const { s, doc } = screen(PKG);
+  const cut = withCuts(doc, [{ firstWord: doc.lines.find((l) => l.kind === 'kept').words[1], lastWord: doc.lines.find((l) => l.kind === 'kept').words[2] }]);
+  const own = firstModel({ doc: cut, plan: s.pkg.takePlan, rate: { rules: s.rules, speed: s.speed }, wordsOf: s.take.roll.toWords });
+  assert.equal(sum({ doc: cut, model: own }).parts, 1, 'words he cut inside a line');
+});
+
+test('what is out, in words: only what there is, one or many', () => {
+  const say = (n, parts, pauses, all) => outText({ n, parts, pauses }, all);
+  assert.equal(say(11, 0, 18, true), '11 lines and 18 long pauses are out in all.');
+  assert.equal(say(11, 2, 18, true), '11 lines, 2 parts of lines and 18 long pauses are out in all.');
+  assert.equal(say(3, 0, 0), '3 lines are out.');
+  assert.equal(say(0, 0, 18), '18 long pauses are out.');
+  assert.equal(say(1, 0, 0), '1 line is out.');
+  assert.equal(say(0, 0, 1, true), '1 long pause is out in all.');
+  assert.equal(say(1, 1, 1), '1 line, 1 part of a line and 1 long pause are out.');
+  assert.equal(say(0, 0, 0), '');
+});
+
+test('the length before is the talk as it was said, long pauses too', () => {
+  const { doc, model } = screen(PKG);
+  const pauses = doc.pauses.reduce((n, p) => n + p.saved, 0);
+  assert.ok(pauses > 5 && model.before - model.now > pauses, `${model.before} ${model.now} ${pauses}`);
+});
+
 test('start from everything I said: nothing is out and nothing is asked', () => {
   const pkg = run(run(PKG, answerCommands({ drop: screen(PKG).model.questions[0].ids })), everythingBack(PKG.takePlan));
   assert.deepEqual(screen(run(pkg, everythingBack(pkg.takePlan))).model.questions, []);
   const all = screen(run(pkg, everythingBack(pkg.takePlan))).model;
   assert.equal(all.out.n, 0);
-  near(all.now, all.before, 1e-6, 'the whole talk');
+  assert.ok(all.now > screen(PKG).model.now && all.now < all.before, 'the whole talk, only its long pauses are out');
+  assert.equal(all.out.parts, 0);
 });
 
 test('one take: said so when something was cut or asked, today\'s screen when nothing was', () => {
@@ -142,7 +175,10 @@ test('rules only, nothing found, and a video over three minutes', () => {
   assert.equal(rules.byRules, true);
   assert.deepEqual(rules.questions, []);
   const plan = { ...PKG.takePlan, cuts: undefined, marks: undefined, lines: PKG.takePlan.lines.map((l) => ({ ...l, status: 'kept' })) };
-  assert.equal(screen({ ...PKG, takePlan: plan }).model.nothing, true);
+  const same = screen({ ...PKG, takePlan: plan });
+  assert.equal(same.model.nothing, false, 'long pauses are out: that is not nothing');
+  const calm = firstModel({ doc: { ...same.doc, pauses: [] }, plan: same.s.pkg.takePlan, rate: { rules: same.s.rules, speed: 1 }, wordsOf: same.s.take.roll.toWords });
+  assert.equal(calm.nothing, true);
   const { doc, s } = screen(PKG);
   const slow = { ...doc, words: doc.words.map((w) => ({ ...w, start: w.start * 3, end: w.end * 3 })) };
   const long = firstModel({ doc: slow, plan: s.pkg.takePlan, rate: { rules: { long: 99, keep: 1 }, speed: 1 }, wordsOf: s.take.roll.toWords });
