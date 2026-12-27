@@ -4,7 +4,7 @@
 // compare cards in sequence) so the picture changes every 1–2 s instead of every 7–9 s.
 import fs from 'node:fs';
 import { Resvg, renderAsync } from '@resvg/resvg-js';
-import { fitText, fontPaths, measure } from './fonts.js';
+import { evenLines, fitText, fontPaths, measure } from './fonts.js';
 import { truncate } from '../core/util.js';
 import { styleOfSettings, styleDefs, badgeSvg, badgeInk, tagSvg } from './card-style.js';
 import { facePlacement } from '../../public/v5/features/edit/place.rule.js';
@@ -149,13 +149,18 @@ export function floatingCardSvg(innerSvg, card) {
   };
 }
 
-/** The white-box hook line (bold black text), as content placed at (x, y), plus its size. */
-function hookBox(line, x = 0, y = 0) {
+const HOOK_LEAST = 44; // the smallest letters of the hook line
+
+/** The white-box hook line (bold black text) at most `maxH` high, as content placed at (x, y), plus its size. */
+function hookBox(line, x = 0, y = 0, maxH = Infinity) {
   const maxW = 920;
-  const fit = fitText(line, { maxSize: 66, minSize: 44, weight: 800, maxWidth: maxW - 60, maxLines: 2 });
+  const high = ({ size, lines }) => Math.round(size * 1.18) * lines.length + 38;
+  let fit = null;
+  for (let maxSize = 66; !fit || (high(fit) > maxH && fit.size > HOOK_LEAST); maxSize = fit.size - 2) fit = fitText(line, { maxSize, minSize: HOOK_LEAST, weight: 800, maxWidth: maxW - 60, maxLines: 2 });
+  fit = fit.overflow ? fit : { ...fit, lines: evenLines(fit.lines, { size: fit.size, weight: 800 }) };
   const lh = Math.round(fit.size * 1.18);
   const boxW = Math.round(Math.min(maxW, Math.max(...fit.lines.map((l) => measure(l, fit.size, 800))) + 60));
-  const boxH = lh * fit.lines.length + 38;
+  const boxH = high(fit);
   const lines = fit.lines.map((l, i) => `<text x="${x + boxW / 2}" y="${Math.round(y + 19 + fit.size * 0.84 + i * lh)}" text-anchor="middle" font-family="${FAMILY}" font-weight="800" font-size="${fit.size}" fill="#000000">${esc(l)}</text>`).join('');
   return {
     w: boxW,
@@ -166,10 +171,10 @@ function hookBox(line, x = 0, y = 0) {
 }
 const HOOK_SHADOW = '<defs><filter id="hs" x="-10%" y="-20%" width="120%" height="150%"><feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#000" flood-opacity="0.35"/></filter></defs>';
 
-/** The hook line as its own transparent PNG-ready SVG (overlaid over your face at the start). */
-export function hookBoxSvg(line) {
+/** The hook line as its own transparent PNG-ready SVG (overlaid over your face at the start), at most `maxH` high while its letters still read. */
+export function hookBoxSvg(line, maxH = Infinity) {
   const pad = 14;
-  const box = hookBox(line, pad, pad);
+  const box = hookBox(line, pad, pad, maxH - pad * 2);
   return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${box.w + pad * 2}" height="${box.h + pad * 2}">${HOOK_SHADOW}${box.svg}</svg>`, w: box.w + pad * 2, h: box.h + pad * 2, overflow: box.overflow };
 }
 
@@ -324,7 +329,7 @@ const RENDERERS = {
     }
     const h = fitText(v.headline, { maxSize: Math.round(112 * s), minSize: 56, weight: 800, maxWidth: z.w, maxLines: 5 });
     if (h.overflow) overflow.push('headline');
-    const ht = text({ lines: h.lines, size: h.size, weight: 800, color: style.onBackdrop, x: z.x, y });
+    const ht = text({ lines: v.even && !h.overflow ? evenLines(h.lines, { size: h.size, weight: 800 }) : h.lines, size: h.size, weight: 800, color: style.onBackdrop, x: z.x, y });
     parts.push(style.headingFilter ? `<g filter="${style.headingFilter}">${ht.svg}</g>` : ht.svg);
     y += ht.height;
     const headBottom = y;
@@ -689,7 +694,7 @@ export function coverSplitSvg(pkg, settings, still) {
   const ix = Math.round((W - iw) / 2);
   const iy = Math.round(Math.min(0, Math.max(frame.presH - ih, frame.presH * 0.56 - faceY * ih)));
   const zone = { x: frame.x, w: frame.w, top: frame.presH + 70, bottom: H - settings.production.safeArea.bottom - 20 };
-  const visual = { type: 'title', kicker: truncate(pkg.topic.series, 40), headline: pkg.cover.text };
+  const visual = { type: 'title', kicker: truncate(pkg.topic.series, 40), headline: pkg.cover.text, even: true };
   const style = styleOfSettings(settings);
   const { result, overflow } = fitInZone(visual, style, zone, { r: Infinity, steps: 1, compact: true });
   const offsetY = Math.round(zone.top + (zone.bottom - zone.top - result.height) / 2);
@@ -704,7 +709,7 @@ export function coverSplitSvg(pkg, settings, still) {
 }
 
 export function coverSvg(pkg, settings) {
-  return sceneSvg({ visual: { type: 'title', kicker: truncate(settings.brand.name, 40), headline: pkg.cover.text, sub: pkg.topic.series }, settings: { ...settings, production: { ...settings.production, motion: 'none' } } });
+  return sceneSvg({ visual: { type: 'title', kicker: truncate(settings.brand.name, 40), headline: pkg.cover.text, even: true, sub: pkg.topic.series }, settings: { ...settings, production: { ...settings.production, motion: 'none' } } });
 }
 
 /**
