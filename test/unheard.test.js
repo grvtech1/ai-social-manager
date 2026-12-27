@@ -10,7 +10,7 @@ import { paths } from '../src/config.js';
 import { addVersion, createContentItem } from '../src/content/store.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
-import { newId, nowIso } from '../src/core/util.js';
+import { newId } from '../src/core/util.js';
 import { takesOf, transcribeTakes } from '../src/content/takes-job.js';
 import { savedTranscript } from '../src/media/transcript.js';
 import { unheardStretches } from '../src/edit/unheard.js';
@@ -45,7 +45,7 @@ async function videoWithTakes(db, settings, n = 2) {
     fs.writeFileSync(file, 'x');
     // Measured already (no FFmpeg needed here): the take's look and length.
     const meta = { takeLook: { seconds: 20, look: [], clipped: false, lufs: -20 } };
-    db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at, meta_json) VALUES (?, 'take_video', ?, ?, 'x', 'user_upload', 'owned', '[]', 1, ?, ?, ?)", id, file, `take-${i}.mp4`, item.id, nowIso(), JSON.stringify(meta));
+    db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at, meta_json) VALUES (?, 'take_video', ?, ?, 'x', 'user_upload', 'owned', '[]', 1, ?, ?, ?)", id, file, `take-${i}.mp4`, item.id, new Date(Date.now() + i).toISOString(), JSON.stringify(meta)); // a millisecond apart: the takes keep their order
     ids.push(id);
   }
   return { contentId: item.id, ids };
