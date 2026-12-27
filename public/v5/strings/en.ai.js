@@ -36,7 +36,7 @@ export const ai = Object.freeze({
     stuck: 'No AI can write a script now: none of the free AIs has a key.',
     noKey: 'No AI can write a script now: the main AI has no key.',
   }),
-  fold: Object.freeze({ title: 'More options', inside: 'Ask for changes in Edit, the free AIs, who does which task, spending limits' }),
+  fold: Object.freeze({ title: 'More AI settings', inside: 'Ask for changes in Edit, the free AIs, who does which task, spending limits' }),
   // The switch "aiEdit.proposals": what he asks for in Edit comes back as a list to tick (src/web/api-editor-propose.js).
   changes: Object.freeze({
     title: 'Ask for changes',
