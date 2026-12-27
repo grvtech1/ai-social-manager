@@ -142,10 +142,19 @@ export const withChanged = (words, changed = []) => (changed.length
 
 const hiddenIn = (changed = []) => changed.filter((c) => !c.words.length);
 
-/** The words before, between and after the sentences whose caption he hid, piece by piece: no caption may hold words of two pieces. */
-export function besideHidden(words, changed) {
+/**
+ * The words piece by piece, in order: a new piece after a sentence whose caption he hid, and where a moved sentence starts or
+ * ends (`moved`: its spans). No caption may hold words of two pieces, also when the sentence before has no full stop.
+ */
+export function besideHidden(words, changed, moved = []) {
   const hidden = hiddenIn(changed);
-  return Object.values(Object.groupBy(words, (w) => hidden.filter((c) => c.end <= (w.start + w.end) / 2).length));
+  const sideOf = (w) => {
+    const mid = (w.start + w.end) / 2;
+    return `${hidden.filter((c) => c.end <= mid).length}:${moved.findIndex((s) => mid >= s.start && mid < s.end)}`;
+  };
+  return words.reduce((pieces, w, i) => (i && sideOf(w) === sideOf(words[i - 1])
+    ? [...pieces.slice(0, -1), [...pieces.at(-1), w]]
+    : [...pieces, [w]]), []);
 }
 
 /** A caption stays up until the next one comes, but not into a sentence whose caption he hid: there it goes when that sentence starts. */
@@ -156,7 +165,8 @@ export function quietIn(cues, changed) {
 }
 
 // ---- his "Earlier" and "Later" of a sentence ----
-const AT_LEAST = 0.1; // seconds a caption stays, and stands after the one before it
+const AT_LEAST = 0.1; // seconds a caption stays, whatever moves
+const READ = 0.4; // what a short caption keeps of its time when a neighbour comes into it
 const ms = (x) => Math.round(x * 1000) / 1000;
 
 /** Each caption that starts in a moved sentence says by how much; marked before short captions are joined, so none joins across. */
@@ -175,7 +185,8 @@ export function markShifts(cues, spans = []) {
 export function moveShifted(cues) {
   if (!cues.some((c) => c.shift)) return cues;
   const by = (cue) => (cue.shift ?? 0) / 10;
-  const starts = cues.reduce((out, cue) => [...out, ms(Math.max(out.length ? out.at(-1) + AT_LEAST : 0, cue.start + by(cue)))], []);
+  const kept = (cue) => Math.max(AT_LEAST, Math.min(READ, cue.end - cue.start));
+  const starts = cues.reduce((out, cue, i) => [...out, ms(Math.max(i ? out.at(-1) + kept(cues[i - 1]) : 0, cue.start + by(cue)))], []);
   return cues.map((cue, i) => {
     const { shift: _s, wordTimes, ...rest } = cue;
     const next = cues[i + 1];

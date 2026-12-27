@@ -93,10 +93,14 @@ export function sidesOf(posts, key, { timeZone, variants = null }) {
 
 export const valueOf = (post, metric) => post.calc?.[metric] ?? post.raw?.[metric];
 
-/** The number that fits the question on one platform: the first both sides have, else the first any side has, else the first. */
+/**
+ * The number that fits the question on one platform: the first that is closest to answering (the most videos on the side that has
+ * the fewest, up to what an answer needs), else the first any side has, else the first. One hand-typed number does not win.
+ */
 export function metricFor(spec, posts, variants) {
-  const has = (metric, variant) => posts.some((p) => p.experiment.variant === variant && Number.isFinite(valueOf(p, metric)));
-  return spec.metrics.find((m) => variants.every((v) => has(m, v)))
-    ?? spec.metrics.find((m) => variants.some((v) => has(m, v)))
-    ?? spec.metrics[0];
+  const count = (metric, variant) => posts.filter((p) => p.experiment.variant === variant && Number.isFinite(valueOf(p, metric))).length;
+  const least = (metric) => Math.min(MIN_PER_SIDE, ...variants.map((v) => count(metric, v)));
+  const best = Math.max(...spec.metrics.map(least));
+  if (best > 0) return spec.metrics.find((m) => least(m) === best);
+  return spec.metrics.find((m) => variants.some((v) => count(m, v))) ?? spec.metrics[0];
 }

@@ -173,13 +173,15 @@ export async function collectSnapshot({ db, secrets, settings, postId, label = '
 const NOT_A_NUMBER = 'The value must be a number, 0 or more.';
 const NOT_A_DAY = 'Write the day as year-month-day, like 2026-12-20.';
 const NO_LINK = 'The post column needs the link to the post.';
+const LATER_DAY = 'This day is after today. Check the year.';
 const importRow = z.object({
   platform: z.enum(['youtube', 'instagram', 'facebook'], { error: 'The platform must be youtube, instagram or facebook.' }),
   post: z.string({ error: NO_LINK }).trim().min(3, NO_LINK).max(300, NO_LINK),
   metric: z.string({ error: 'The metric column is empty.' }).trim().min(2, 'The metric column is empty.').max(60, 'The metric column is too long.'),
   value: z.string({ error: NOT_A_NUMBER }).trim().min(1, NOT_A_NUMBER).pipe(z.coerce.number({ error: NOT_A_NUMBER }).finite(NOT_A_NUMBER).min(0, NOT_A_NUMBER)),
   // Year first only: 05/12 could be May or December.
-  as_of: z.string({ error: NOT_A_DAY }).trim().refine((v) => /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}.*)?$/.test(v) && !Number.isNaN(Date.parse(v)), NOT_A_DAY),
+  as_of: z.string({ error: NOT_A_DAY }).trim().refine((v) => /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}.*)?$/.test(v) && !Number.isNaN(Date.parse(v)), NOT_A_DAY)
+    .refine((v) => !(Date.parse(`${v.slice(0, 10)}T00:00:00`) > Date.now()), LATER_DAY),
 });
 const PLATFORM_NAMES = Object.freeze({ youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' });
 const YOUTUBE_ID = /(?:shorts\/|[?&]v=|youtu\.be\/)([\w-]{11})/;
@@ -201,7 +203,7 @@ function postNamed(db, platform, name) {
 export function importMetricsCsv(db, csvText, { dryRun = false } = {}) {
   const lines = String(csvText ?? '').split(/\r?\n/).map((l, i) => ({ text: l.trim(), at: i + 1 })).filter((l) => l.text.replace(/[,;"\s]/g, ''));
   if (lines.length < 2) throw invalid('CSV needs a header row and at least one data row');
-  const header = lines[0].text.split(',').map((h) => h.trim().toLowerCase());
+  const header = lines[0].text.split(',').map((h) => h.trim().replace(/^"|"$/g, '').trim().toLowerCase()); // a spreadsheet quotes them
   const required = ['platform', 'post', 'metric', 'value', 'as_of'];
   if (!required.every((h) => header.includes(h))) throw invalid(`Header must contain: ${required.join(', ')}`);
   if (lines.length > 5001) throw invalid('Import at most 5000 rows at a time');

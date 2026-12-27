@@ -60,6 +60,21 @@ test('a day alone means the end of that day, so numbers read on the day of posti
   }
 });
 
+test('a header in quotes is read, as a spreadsheet saves it; a day after today is refused', async () => {
+  const db = freshDb('own-table-quotes');
+  try {
+    await posted(db);
+    const look = importMetricsCsv(db, `"platform","post","metric","value","as_of"\ninstagram,${LINK},views,9,2026-12-05`, { dryRun: true });
+    assert.equal(look.imported, 1);
+    assert.deepEqual(look.errors, []);
+    for (const day of ['2062-12-20', '2062-12-20 10:00']) {
+      const bad = importMetricsCsv(db, `${HEAD}\ninstagram,${LINK},views,9,${day}`, { dryRun: true });
+      assert.equal(bad.imported, 0, day);
+      assert.match(JSON.stringify(bad.errors), /after today/, day);
+    }
+  } finally { db.close(); }
+});
+
 test('each line that cannot be used says why in plain words, by its line number in the file', async () => {
   const db = freshDb('own-table-bad');
   try {

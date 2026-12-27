@@ -74,6 +74,12 @@ test('length, time and title are judged by views, never by the share watched: a 
   }
 });
 
+test('a number only one video per side has does not beat one that can answer', () => {
+  const full = [0, 1, 2, 3].flatMap(() => [['asks', { share: 60 }], ['tells', { share: 50 }]]);
+  const posts = readings([...full, ['asks', { stayedToWatchPct: 70 }], ['tells', { stayedToWatchPct: 60 }]]);
+  assert.equal(metricFor(QUESTIONS.opening, posts, ['asks', 'tells']), 'avg_view_pct');
+});
+
 test('the first line is judged by who left at once: the skip rate, else stayed to watch, else the share watched', () => {
   const of = (asks, tells) => metricFor(QUESTIONS.opening, readings([['asks', asks], ['tells', tells]]), ['asks', 'tells']);
   assert.equal(of({ reels_skip_rate: 40, share: 60 }, { reels_skip_rate: 50, share: 50 }), 'skip_rate');

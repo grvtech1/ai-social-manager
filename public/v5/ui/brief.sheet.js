@@ -13,7 +13,12 @@ export function mountBrief({ doc, win, api }) {
     sheet?.remove();
     sheet = null;
   };
-  const draw = (state) => { if (sheet) sheet.innerHTML = String(briefView(state)); };
+  // drawn whole: the keyboard is put back on Close, or it would be left on a button that is gone
+  const draw = (state) => {
+    if (!sheet) return;
+    sheet.innerHTML = String(briefView(state));
+    if (sheet.open) sheet.querySelector('[data-brief-close]')?.focus();
+  };
   async function read() {
     asked += 1;
     const mine = asked;

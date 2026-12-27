@@ -1879,7 +1879,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const onScreen = audio.timing?.onScreen ?? null; // his own caption words (caption-lines.js): the captions alone
     const captionSpoken = spoken && onScreen ? spoken.map((ws, i) => withChanged(ws, onScreen[i].changed)) : spoken;
     const captionScript = onScreen ? onScreen.map((point) => point.words) : audio.timing?.scriptWords;
-    const pieces = (ws, i) => besideHidden(ws, onScreen?.[i]?.changed); // no caption runs from before a hidden sentence to after it
+    const pieces = (ws, i) => besideHidden(ws, onScreen?.[i]?.changed, onScreen?.[i]?.shifted); // no caption runs from before a hidden sentence to after it, nor into a moved one
     // Split points of a face-first video: one line on the seam, like a split video.
     const seamSettings = mixed ? { ...settings, production: { ...settings.production, captions: { ...settings.production.captions, maxLines: splitF.captionMaxLines } } } : null;
     const fitsSeam = mixed ? lineFitter(seamSettings, splitF) : null;
@@ -1966,7 +1966,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     }
     fs.writeFileSync(path.join(dir, 'captions.ass'), ass, 'utf8');
     // SRT/VTT: sentence-level cues on the same clock as the burned-in captions.
-    const exportCues = pkg.editSettings?.captions?.cues ? cues : captionSpoken ? spokenSentenceCues(captionSpoken.flatMap(pieces)) : timings.flatMap((sc, i) => (captionScript?.[i] ? spokenSentenceCues(pieces(captionScript[i], i)) : sentenceCues([sc])));
+    const inPoint = (ws, i) => markShifts(spokenSentenceCues(pieces(ws, i)), onScreen?.[i]?.shifted);
+    const exportCues = pkg.editSettings?.captions?.cues ? cues : moveShifted(captionSpoken ? captionSpoken.flatMap(inPoint) : timings.flatMap((sc, i) => (captionScript?.[i] ? inPoint(captionScript[i], i) : sentenceCues([sc]))));
     fs.writeFileSync(path.join(dir, 'captions.srt'), toSrt(exportCues), 'utf8');
     fs.writeFileSync(path.join(dir, 'captions.vtt'), toVtt(exportCues), 'utf8');
 

@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { applyEditorCommand } from '../src/content/edit-project.js';
 import { validatePackage } from '../src/content/package-schema.js';
 import { captionLinesFor, withCaptions } from '../src/content/caption-lines.js';
-import { moveShifted, markShifts, onScreenWords } from '../src/edit/captions.js';
+import { besideHidden, moveShifted, markShifts, onScreenWords } from '../src/edit/captions.js';
+import { diffSummary } from '../public/js/editor-diff-lines.js';
 import { mergeShortCues } from '../src/media/captions.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { outputClock, pauseRules } from '../public/v5/features/edit/clock.model.js';
@@ -90,6 +91,27 @@ test('a short caption beside another keeps its place in line, also at the start 
   const out = moveShifted(markShifts([cue(0, 0.2, 'a'), cue(0.2, 0.3, 'b'), cue(0.3, 1, 'c')], [{ start: 0.2, end: 0.29, shift: -5 }]));
   assert.ok(out.every((c) => c.end > c.start));
   assert.ok(out.every((c, i) => i === 0 || c.start >= out[i - 1].end - 1e-9), JSON.stringify(out));
+});
+
+test('a short caption moved later keeps the time it had: the one after it gives way, not the short one', () => {
+  const out = moveShifted(markShifts([cue(1, 1.3, 'b'), cue(1.3, 3, 'c')], [{ start: 1, end: 1.29, shift: 5 }]));
+  assert.deepEqual(out.map((c) => [c.start, c.end]), [[1.5, 1.8], [1.8, 3]]);
+});
+
+test('a moved sentence starts its own caption, also when the one before has no full stop', () => {
+  const words = 'Free tool hai Isse time bachta hai.'.split(' ').map((text, i) => ({ text, start: i * 0.4, end: i * 0.4 + 0.3 }));
+  const moved = [{ start: 1.2, end: 2.7, shift: 5 }];
+  assert.deepEqual(besideHidden(words, [], moved).map((part) => part.map((w) => w.text).join(' ')), ['Free tool hai', 'Isse time bachta hai.']);
+  const middle = [{ start: 0.4, end: 0.7, shift: -2 }];
+  assert.equal(besideHidden(words, [], middle).length, 3, 'the words after a moved sentence do not join the ones before it');
+  assert.deepEqual(besideHidden(words, []).map((part) => part.length), [7]);
+});
+
+test('the older look says a move in words, not as an empty line', () => {
+  const item = { kind: 'captions_text', labelKey: 'diff.captions.time', before: { shift: 0 }, after: { shift: -2 } };
+  const said = diffSummary(item).lines.join(' | ');
+  assert.match(said, /When a caption shows: As it is spoken to 0\.2 s earlier/);
+  assert.doesNotMatch(said, /Caption  /);
 });
 
 test('a moved caption is never joined with one that stays', () => {
