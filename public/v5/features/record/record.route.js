@@ -160,7 +160,7 @@ export async function mount(view, route) {
     adding = createAddSheet({
       slot: view.querySelector('#rec-add'), video: id, back: makeReturn({ route: 'record', id }), close: K.toRecorder,
       done: (last) => { if (last) ctl.setAdded(last.text); },
-      moved: live((open) => { for (const box of ['#rec-side', '#rec-found']) view.querySelector(box).hidden = open; if (!open) view.querySelector('[data-act="addFiles"]')?.focus(); }),
+      moved: live((open) => { for (const box of ['#rec-side', '#rec-found', '#rec-before']) view.querySelector(box).hidden = open; if (!open) view.querySelector('[data-act="addFiles"]')?.focus(); }),
     });
     wireEvents(view, ctl, prompter, stop.signal);
     const unguard = guardUnsaved({ register: leaveGuard.set, count: () => adding.count() || ctl.unsavedCount(), ask: (n) => (adding.count() ? adding.ask(n) : ctl.askLeave(n)), win: window });

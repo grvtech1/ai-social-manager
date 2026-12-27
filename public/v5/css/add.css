@@ -67,8 +67,8 @@
 .add-beside { min-width: 0; font-size: var(--fs-help); color: var(--ink2); }
 .add-beside.bad { color: var(--red); font-weight: 700; }
 
-@container add (min-width: 760px) {
-  .add-sheets { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: start; }
+@container add (min-width: 640px) {
+  .add-sheets { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; }
   .add-rows { max-height: max(212px, 100vh - 400px); }
 }
 @media (max-width: 640px) {
@@ -84,6 +84,7 @@
   .add-top h1 { font-size: 26px; }
   .add-page .add-sheet { padding: 14px 18px 14px; }
   .add-page .add-empty { min-height: max(220px, 100vh - 270px); }
-  .add-page .add-rows { max-height: max(206px, 100vh - 356px); }
+  .add-page .add-rows { max-height: max(208px, 100vh - 338px); } /* three files stand whole; of a fourth one half looks out */
+  .add-own .add-empty { min-height: 220px; }
   .add-form { gap: 8px; }
 }
