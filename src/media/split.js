@@ -4,6 +4,7 @@
 // 1080×1920 master before captions and the progress bar are burned in.
 import fs from 'node:fs';
 import path from 'node:path';
+import { BT709, TO_BT709, untaggedAs709 } from './encoder.js';
 import { ffmpeg, probe } from './ffmpeg.js';
 import { escXml, FACE_FEATHER, svgToPng } from './slides.js';
 import { lookFilter, measureLook } from './look.js';
@@ -281,7 +282,8 @@ export async function encodeStockClip({ dir, index, asset, duration, frame, tag 
   // or at its bottom when the clip is on top.
   const bandH = frame.seamBand ?? Math.round((frame.top ?? 0) * 1.4);
   const band = frame.split && bandH > 0 ? `,drawbox=x=0:y=${frame.order === 'clipTop' ? h - bandH : 0}:w=iw:h=${bandH}:color=black@0.35:t=fill` : '';
-  const clipDur = Number((await probe(asset.path).catch(() => null))?.format?.duration);
+  const probed = await probe(asset.path).catch(() => null);
+  const clipDur = Number(probed?.format?.duration);
   let fill = fit || exact ? aiFill(clipDur, duration, { exact }) : { loop: true };
   // When bounce is indicated, create the ping-pong clip once into the render dir.
   // If the reverse is refused (too long or too big) or fails, fall back to today's plain loop.
@@ -301,9 +303,9 @@ export async function encodeStockClip({ dir, index, asset, duration, frame, tag 
   // A saved 3D shot a frame or two short of its slot holds its last frame for them (render.js plays a master exactly only when it is within a
   // frame of its beat); a longer one is cut by -t.
   const hold = exact ? `tpad=stop_mode=clone:stop=${JOINED_HOLD_FRAMES},` : '';
-  const base = `[0:v]${slow}${fit ? fitOverFill(w, h) : coverCrop(w, h, 0.5)},setsar=1,fps=${FPS},${hold}scale=out_range=tv${band},format=yuv420p`;
+  const base = `[0:v]${untaggedAs709(probed)}${slow}${fit ? fitOverFill(w, h) : coverCrop(w, h, 0.5)},setsar=1,fps=${FPS},${hold}scale=out_range=tv:out_color_matrix=bt709${band},format=yuv420p`;
   // An AI clip carries its "AI-generated" tag for as long as it is on screen.
-  const graph = tag ? `${base}[c];[1:v]format=rgba[t];[c][t]overlay=${tag.x}:${tag.y},format=yuv420p[v]` : `${base}[v]`;
+  const graph = tag ? `${base}[c];[1:v]format=rgba[t];[c][t]overlay=${tag.x}:${tag.y},${TO_BT709},${BT709}[v]` : `${base},${BT709}[v]`;
   // Never past what the file holds (a short recording plays from its start and loops, like any clip).
   const start = Number.isFinite(clipDur) ? Math.max(0, Math.min(from, clipDur - duration)) : 0;
   const inputs = [...(start > 0 ? ['-ss', start.toFixed(3)] : []), ...(fill.loop ? ['-stream_loop', '-1', '-t', (duration + 0.5).toFixed(3)] : []), '-i', clipPath, ...(tag ? ['-i', tag.file] : [])];
@@ -318,7 +320,7 @@ export async function encodeStockClip({ dir, index, asset, duration, frame, tag 
  */
 export async function encodeGapClip({ dir, index, duration, frame, signal }) {
   const out = path.join(dir, `clip_${index}.mp4`);
-  await ffmpeg(['-f', 'lavfi', '-i', `color=c=black:s=1080x${frame.clipH}:r=${FPS}:d=${duration.toFixed(3)}`, ...SEG, '-t', duration.toFixed(3), out], { cwd: dir, timeoutMs: 5 * 60_000, signal });
+  await ffmpeg(['-f', 'lavfi', '-i', `color=c=black:s=1080x${frame.clipH}:r=${FPS}:d=${duration.toFixed(3)}`, '-vf', BT709, ...SEG, '-t', duration.toFixed(3), out], { cwd: dir, timeoutMs: 5 * 60_000, signal });
   return out;
 }
 
@@ -334,7 +336,7 @@ export async function stackSplit({ dir, presenterFile, clipFiles, settings, fram
   const seamY = frame.seamY ?? frame.presH;
   await ffmpeg(
     ['-i', path.basename(presenterFile), '-reinit_filter', '0', '-i', 'clips.mp4',
-      '-filter_complex', `[0:v]setpts=PTS-STARTPTS[a];[1:v]setpts=PTS-STARTPTS[b];${stack}vstack=inputs=2,drawbox=x=0:y=${seamY - 3}:w=iw:h=6:color=white@0.22:t=fill,format=yuv420p[v]`,
+      '-filter_complex', `[0:v]setpts=PTS-STARTPTS,${TO_BT709}[a];[1:v]setpts=PTS-STARTPTS[b];${stack}vstack=inputs=2,drawbox=x=0:y=${seamY - 3}:w=iw:h=6:color=white@0.22:t=fill,format=yuv420p,${BT709}[v]`,
       '-map', '[v]', ...SEG, '-t', total.toFixed(3), out],
     { cwd: dir, timeoutMs: 20 * 60_000 }
   );

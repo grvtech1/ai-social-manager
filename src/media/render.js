@@ -12,6 +12,7 @@ import { coverFaceSvg, coverSplitSvg, coverSvg, FACE_FULL_AT, faceFrame, facePla
 import { buildAss, reachesYourHalf, CAPTION_LAYOUT_VERSION, captionKeyTerms, chunkNarration, cueFitter, expandWords, lineFitter, mergeShortCues, sentenceCues, spokenSentenceCues, timeChunks, toSrt, toVtt, wordTimedCues } from './captions.js';
 import { buildKineticAss, resolveAccent as resolveKineticAccent } from '../moves/captions-kinetic.js';
 import { captionZoneReport, faceCaptionZone } from './face-caption-zone.js';
+import { BT709, lastPassArgs, TO_BT709, untaggedAs709, withEncoder } from './encoder.js';
 import { composeFace, displaySize, encodeGapClip, encodePresenter, encodeStockClip, INTERMEDIATE_CRF, JUMP_ZOOM, labelTagPng, colourTags, layParts, MIN_SHOT, presenterLook, presenterStill, splitLift, stackSplit, studioLift, aiFill } from './split.js';
 import { bounceForRender } from './bounce.js';
 import { LOOK_VERSION, lookOf } from './look.js';
@@ -187,6 +188,8 @@ export function renderSettings(settings, narrationAsset, pkg = null, transcript 
     // Only present when a point shows a real web page, so other renders keep their fingerprints.
     ...(pkg?.scenes?.some((s) => s.broll?.kind === 'page') ? { pageBroll: PAGE_MOTION_VERSION } : {}),
     ...(pkg?.scenes?.some((s) => s.broll?.kind === 'motion') ? { motionCards: MOTION_VERSION } : {}),
+    // The video chip makes another file of the same video (media/encoder.js). Only present when it is asked for.
+    ...(settings.hardware?.encoder === 'auto' ? { encoder: 'auto' } : {}),
     safeArea: p.safeArea,
     motion: p.motion,
     progressBar: p.progressBar,
@@ -391,13 +394,13 @@ function motionFilter({ settings, frames, isHook, canvas = VIDEO_CANVAS }) {
       : `1+0.035*on/${frames}`;
     const fade = isHook ? '' : `,fade=t=in:st=0:d=0.12:color=${bg}`;
     const source = canvas === VIDEO_CANVAS ? ZOOM_SOURCE : `${Math.round(canvas.w * 0.55) * 2}:${Math.round(canvas.h * 0.55) * 2}`;
-    return `fps=${FPS},scale=${source},zoompan=z='${z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${canvas.w}x${canvas.h}:fps=${FPS},format=yuv420p${fade}`;
+    return `fps=${FPS},scale=${source},zoompan=z='${z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${canvas.w}x${canvas.h}:fps=${FPS}${fade},${TO_BT709},${BT709}`;
   }
-  if (motion === 'subtle' && !isHook) return `fps=${FPS},format=yuv420p,fade=t=in:st=0:d=0.18:color=${bg}`;
-  return `fps=${FPS},format=yuv420p`;
+  if (motion === 'subtle' && !isHook) return `fps=${FPS},fade=t=in:st=0:d=0.18:color=${bg},${TO_BT709},${BT709}`;
+  return `fps=${FPS},${TO_BT709},${BT709}`;
 }
 
-async function encodeScene({ dir, index, steps, duration, settings, asset, videoRect, recording = null, canvas = VIDEO_CANVAS, prefix = 'seg', signal }) {
+export async function encodeScene({ dir, index, steps, duration, settings, asset, videoRect, recording = null, canvas = VIDEO_CANVAS, prefix = 'seg', signal }) {
   const out = path.join(dir, `${prefix}_${index}.mp4`);
   const tune = settings.production.motion === 'dynamic' ? [] : ['-tune', 'stillimage'];
   // Segments are re-encoded by the final pass, so they favour speed and keep extra quality.
@@ -424,9 +427,10 @@ async function encodeScene({ dir, index, steps, duration, settings, asset, video
       ? `split=2[rf][rb];[rb]scale=${pw}:${ph}:force_original_aspect_ratio=increase,crop=${pw}:${ph},boxblur=24:2,eq=brightness=-0.18:saturation=0.8[rbg];[rf]scale=${fw}:${fh}[rfg];[rbg][rfg]overlay=${ox}:${oy}`
       : `scale=${ew}:${eh}:force_original_aspect_ratio=decrease,pad=${ew}:${eh}:(ow-iw)/2:(oh-ih)/2:color=black`;
     const zoomGraph = zoom ? `,${zoomFilter(views, { pw, ph, ox, oy, fw, fh, ow: ew, oh: eh, fps: FPS })}` : '';
+    const said = untaggedAs709(await probe(asset.path).catch(() => null));
     await ffmpeg(
       ['-loop', '1', '-framerate', String(FPS), '-t', duration.toFixed(3), '-i', steps[0].file, '-i', asset.path,
-        '-filter_complex', `[1:v]${timing},fps=${FPS},setsar=1,${canvasGraph}${zoomGraph},setsar=1,tpad=stop_mode=clone:stop_duration=${duration.toFixed(3)}[r];[0:v][r]overlay=${x}:${y}:shortest=1,format=yuv420p[v]`,
+        '-filter_complex', `[0:v]${TO_BT709}[bg];[1:v]${said}${timing},fps=${FPS},setsar=1,${canvasGraph}${zoomGraph},setsar=1,tpad=stop_mode=clone:stop_duration=${duration.toFixed(3)},${TO_BT709}[r];[bg][r]overlay=${x}:${y}:shortest=1,format=yuv420p,${BT709}[v]`,
         '-map', '[v]', ...common],
       { cwd: dir, timeoutMs: 20 * 60_000, signal }
     );
@@ -890,16 +894,15 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
     throw err;
   });
   log(`final sound ${level.lufs ?? 'n/a'} LUFS${level.gainDb ? ` (mix corrected ${level.gainDb > 0 ? '+' : ''}${level.gainDb} dB)` : ''}`);
-  const encode = ['-i', 'video.mp4', '-i', path.basename(level.file), ...laid.files.flatMap((file) => ['-i', path.basename(file)]),
-    '-filter_complex', `${videoIn}${captionHeaderHeight ? `${captionHeaderFilter(captionHeaderHeight)},` : ''}subtitles=filename=captions.ass:fontsdir=${fontsDir}${preview ? `,scale=${PREVIEW.w}:${PREVIEW.h}` : ''}[v]`,
+  const encode = (encoder) => ['-y', '-i', 'video.mp4', '-i', path.basename(level.file), ...laid.files.flatMap((file) => ['-i', path.basename(file)]),
+    '-filter_complex', `${videoIn}${captionHeaderHeight ? `${captionHeaderFilter(captionHeaderHeight)},` : ''}subtitles=filename=captions.ass:fontsdir=${fontsDir}${preview ? `,scale=${PREVIEW.w}:${PREVIEW.h}` : ''},${BT709}[v]`,
     '-map', '[v]', '-map', '1:a',
-    '-c:v', 'libx264', '-preset', finalEncoder(settings, preview).preset, '-crf', String(finalEncoder(settings, preview).crf), '-profile:v', 'high', '-level:v', '4.1', '-pix_fmt', 'yuv420p',
-    '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
-    '-r', String(FPS), '-g', String(FPS / 2), '-bf', '2', '-maxrate', '8M', '-bufsize', '16M',
+    ...lastPassArgs(encoder, finalEncoder(settings, preview)),
+    '-r', String(FPS), '-g', String(FPS / 2), '-bf', '2',
     '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
     '-movflags', '+faststart', '-t', total.toFixed(3), out];
   try {
-    await ffmpeg(encode, { cwd: dir, timeoutMs: 20 * 60_000 });
+    await withEncoder(preview ? 'x264' : settings.hardware.encoder, (encoder) => ffmpeg(encode(encoder), { cwd: dir, timeoutMs: 20 * 60_000 }), { log });
     // Checked as published: the encoded file's true peak, fixed from the settled mix when AAC lifted it. A fix that
     // fails keeps the good encode (the critic still measures the peak and says so).
     const tp = await capTruePeak({ dir, file: out, mixFile: level.file, total }).catch((err) => {

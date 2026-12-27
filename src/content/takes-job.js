@@ -400,7 +400,7 @@ export async function joinPlannedTakes({ db, settings, contentId, editorVersionI
   const out = path.join(paths.uploads, `${id}.mp4`);
   // Each take's loudness (measured when it was transcribed): the quieter or louder takes are evened out.
   const levels = Object.fromEntries(Object.values(takes).map((t) => [t.path, t.meta.takeLook?.lufs ?? null]));
-  const joined = await joinTakes({ segments: segments.map((s) => ({ file: takes[s.takeId].path, in: s.in, out: s.out })), out, preset: settings.hardware.x264Preset, levels, log });
+  const joined = await joinTakes({ segments: segments.map((s) => ({ file: takes[s.takeId].path, in: s.in, out: s.out })), out, preset: settings.hardware.x264Preset, encoder: settings.hardware.encoder, levels, log });
   const matched = matchedTakes(joined.matched, takes);
   log(`joined ${segments.length} part(s) from ${new Set(segments.map((s) => s.takeId)).size} take(s): ${joined.seconds} s${matched.length ? `; matched to the main take: ${matched.map((m) => m.what).join('; ')}` : ''}`);
   const transcript = parseTranscript({ source: joinedSource(takes, segments.map((s) => s.takeId), 'joined from the takes'), method: 'asr', clock: TRANSCRIPT_CLOCK, words: joinedWords(segments) }, { duration: joined.seconds + 0.5 });
@@ -436,7 +436,7 @@ async function joinLines({ db, settings, contentId, pkg, editorVersionId = null,
   const levels = Object.fromEntries(Object.values(takeRows).map((t) => [t.path, t.meta.takeLook?.lufs ?? null]));
   // A part he chose to play faster carries its own speed (it replaces the pace there).
   const ownSpeed = (s) => (s.speed ? { speed: s.speed } : {});
-  const joined = await joinTakes({ segments: edit.segments.map((s) => joinPart(takeRows[s.takeId].path, s)), out, preset: settings.hardware.x264Preset, levels, speed: edit.speed, log });
+  const joined = await joinTakes({ segments: edit.segments.map((s) => joinPart(takeRows[s.takeId].path, s)), out, preset: settings.hardware.x264Preset, encoder: settings.hardware.encoder, levels, speed: edit.speed, log });
   const matched = matchedTakes(joined.matched, takeRows);
   const cuts = story.pieces.flatMap((p) => p.cutouts.map((c) => c.text));
   // His confirmed rules that shaped this edit (pace, pauses): named in the log and kept with the clip.
