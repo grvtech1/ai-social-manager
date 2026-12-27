@@ -1,0 +1,105 @@
+// Captions and sound (#/captions): one caption exactly as the video will burn it for what the draft says now, and a picture of this video with no caption on it.
+// Read only. Words, size and place are read out of buildAss itself (the file the video is burned with), so the still cannot drift from the render.
+import fs from 'node:fs';
+import path from 'node:path';
+import { buildAss, captionKeyTerms, chunkNarration, cueFitter, lineFitter, mergeShortCues, timeChunks } from '../media/captions.js';
+import { withCardStyle } from '../media/card-style.js';
+import { faceCaptionZone } from '../media/face-caption-zone.js';
+import { chooseLayout, splitOrderOf } from '../media/render.js';
+import { H, W, layoutFrame, splitFrame } from '../media/slides.js';
+import { paths } from '../config.js';
+import { insideDir } from '../core/safe-paths.js';
+import { canonicalJson, parseJson } from '../core/util.js';
+import { mediaUrl } from '../web/http.js';
+import { getEditorDraft } from './edit-drafts.js';
+import { withEditSettings } from './edit-settings.js';
+import { presenterMode } from './presenter.js';
+import { currentVersion } from './store.js';
+
+const RECENT = 8;
+
+/** What buildAss wrote for its first caption: { lines: [[word]], size, x, bottom } in pixels of the 1080 x 1920 frame. */
+export function captionOfAss(ass) {
+  const rows = ass.split('\n');
+  const style = rows.find((r) => r.startsWith('Style: Caption,')).slice('Style: '.length).split(',');
+  const parts = rows.find((r) => r.startsWith('Dialogue: ')).split(',');
+  const text = parts.slice(9).join(','); // the nine fields before the text have no comma
+  const tags = text.match(/^(?:\{[^}]*\})*/)[0];
+  const pos = tags.match(/\\pos\(([\d.]+),([\d.]+)\)/);
+  const size = tags.match(/\\fs(\d+)/);
+  const [fontSize, marginL, marginR, marginV] = [2, 19, 20, 21].map((i) => Number(style[i]));
+  return {
+    lines: text.replace(/\{[^}]*\}/g, '').split('\\N').map((line) => line.split(' ').filter(Boolean)),
+    size: size ? Number(size[1]) : fontSize,
+    x: pos ? Number(pos[1]) : (marginL + W - marginR) / 2,
+    bottom: pos ? Number(pos[2]) : H - (Number(parts[7]) || marginV),
+  };
+}
+
+const drawnFrom = (scene) => canonicalJson({ narration: scene.narration, visual: scene.visual ?? null, broll: scene.broll ?? null });
+
+/** The newest picture the renderer drew of a line that still reads and looks the same: { scene, file, timings } or null. */
+function pictureOf(rows, pkg) {
+  for (const row of rows) {
+    const then = parseJson(row.package_json, {}).scenes ?? [];
+    for (const scene of pkg.scenes) {
+      const i = then.findIndex((s) => s.id === scene.id && drawnFrom(s) === drawnFrom(scene));
+      if (i < 0 || !row.dir) continue;
+      const file = path.join(row.dir, `scene_${i}.png`);
+      if (insideDir(paths.media, file) && fs.existsSync(file)) return { scene, file, timings: parseJson(row.timings_json, {}) };
+    }
+  }
+  return null;
+}
+
+/** The words the video shows together: the first caption of the line with two words or more (so a look can mark one). */
+function cueText(scene, seconds, { settings, frame }) {
+  const c = settings.production.captions;
+  const chunks = chunkNarration(scene.narration, { maxWords: c.maxWordsPerChunk, maxCharsPerLine: c.maxCharsPerLine, maxLines: c.maxLines, fitsLine: lineFitter(settings, frame) });
+  const texts = seconds > 0 ? mergeShortCues(timeChunks(chunks, 0, seconds), { fits: cueFitter(settings, frame, c.maxLines) }).map((q) => q.text) : chunks;
+  return texts.find((t) => t.includes(' ')) ?? texts[0] ?? '';
+}
+
+/**
+ * -> { kinetic, hand, presenter, faceMeasured, picture: url | null, caption: { lines, size, x, bottom } | null }
+ * picture: only for a video whose whole frame is the app's own drawing (no presenter); caption: null for moving words (not drawn here).
+ */
+export function captionStill(db, given, contentId) {
+  const draft = getEditorDraft(db, contentId);
+  const pkg = draft.stale ? currentVersion(db, contentId).package : draft.project.package;
+  const settings = withEditSettings(withCardStyle(given, pkg), pkg);
+  const presenter = presenterMode(pkg) !== 'none';
+  const rows = db.all(
+    `SELECT r.dir, r.timings_json, v.package_json FROM renders r JOIN content_versions v ON v.id = r.version_id
+     WHERE r.content_id = ? AND r.status IN ('succeeded', 'preview') ORDER BY r.created_at DESC, r.rowid DESC LIMIT ?`,
+    contentId, RECENT,
+  );
+  const found = presenter ? null : pictureOf(rows, pkg);
+
+  const layout = chooseLayout(db, settings, pkg);
+  const face = layout === 'face' || layout === 'mixed';
+  const split = layout === 'split';
+  // A face-first video: where the face was measured the last time it was made.
+  const clearance = face ? rows.map((r) => parseJson(r.timings_json, {}).captionClearance).find((c) => c?.status === 'measured') ?? null : null;
+  const zone = faceCaptionZone(settings, { face, faceMeasured: Boolean(clearance) }).settings;
+  const frame = split ? splitFrame(settings, splitOrderOf(settings, pkg)) : layoutFrame(zone);
+  const capSettings = split ? { ...zone, production: { ...zone.production, captions: { ...zone.production.captions, maxLines: frame.captionMaxLines } } } : zone;
+  const cap = capSettings.production.captions;
+  const hand = pkg.editSettings?.captions?.cues?.length ? pkg.editSettings.captions.cues : null;
+  const kinetic = cap.style === 'kinetic' && !hand;
+
+  const scene = found?.scene ?? pkg.scenes.find((s) => String(s.narration ?? '').trim()) ?? null;
+  const seconds = (found?.timings ?? parseJson(rows[0]?.timings_json, {})).scenes?.find((s) => s.sceneId === scene?.id)?.speech ?? 0;
+  const text = hand ? String(hand[0].text ?? '') : scene ? cueText(scene, seconds, { settings: capSettings, frame }) : '';
+  const cue = { start: 0, end: 2, text, ...(clearance ? { faceTop: clearance.faceTop, faceBottom: clearance.faceBottom } : {}) };
+  const caption = text && !kinetic ? captionOfAss(buildAss([cue], { settings: capSettings, frame, keyTerms: cap.keyTerms ? captionKeyTerms(pkg) : null }).ass) : null;
+
+  return {
+    kinetic,
+    hand: Boolean(hand),
+    presenter,
+    faceMeasured: Boolean(clearance),
+    picture: found ? mediaUrl(paths.data, found.file) : null,
+    caption,
+  };
+}

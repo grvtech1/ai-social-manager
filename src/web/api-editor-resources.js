@@ -7,6 +7,7 @@ import {enqueue} from '../jobs/queue.js';
 import {sha256} from '../core/util.js';
 import {getEditorDraft} from '../content/edit-drafts.js';
 import {musicLevel} from '../content/music-level.js';
+import {captionStill} from '../content/caption-still.js';
 
 export function registerEditorResources(router,{db,getSettings}) {
   router.get('/api/editor/media',(req,res,params,url) => {
@@ -19,6 +20,8 @@ export function registerEditorResources(router,{db,getSettings}) {
     const q=url.searchParams;
     ok(res,await musicLevel(db,getSettings(),id,{pkg:getEditorDraft(db,id).project.package,assetId:q.get('assetId'),takeId:q.get('takeId')}));
   });
+  // Captions and sound: one caption as the video will burn it, over a picture of this video (read only).
+  router.get('/api/content/:id/editor/caption-still',(req,res,{id}) => ok(res,captionStill(db,getSettings(),id)));
   router.get('/api/content/:id/editor/captions',(req,res,{id})=>ok(res,editorCaptions(db,id)));
   router.post('/api/content/:id/editor/range',async(req,res,{id})=>{
     const b=await readJson(req,4096);
