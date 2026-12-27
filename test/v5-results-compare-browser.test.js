@@ -50,7 +50,8 @@ function prepare(db) {
 
 const body = page => textOf(page, BODY);
 const box = (post, name) => `form[data-post="${post}"] input[name="${name}"]`;
-const fold = post => `details:has(form[data-post="${post}"]) > summary`;
+// The panel stands inside the folded line "All your videos" (polish round, 27 Dec), so the box's own details is named.
+const fold = post => `details.res-add:has(form[data-post="${post}"]) > summary`;
 const active = page => page.evalJs('document.activeElement.id || document.activeElement.name || document.activeElement.tagName');
 const noScroll = async (page, width) => assert.ok(await page.evalJs('document.documentElement.scrollWidth') <= width, 'no sideways scroll at ' + width);
 
@@ -150,10 +151,6 @@ test('Results: two posts at the same age, in a real browser', { skip, timeout: 4
     await noScroll(page, 390);
     await shot('results-compare-folds-390');
     await click(page, fold(`${TWO}-yt`));
-    console.log('HIT ' + await page.evalJs(`(() => { const e = document.querySelector(${JSON.stringify(box(`${TWO}-yt`, 'shownInFeed'))}); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect();
-      const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); const chain = []; for (let n = e; n && n !== document.body; n = n.parentElement) { const q = n.getBoundingClientRect();
-      chain.push(n.tagName + '.' + n.className + ' ' + Math.round(q.x) + ',' + Math.round(q.y) + ' ' + Math.round(q.width) + 'x' + Math.round(q.height) + (n.tagName === 'DETAILS' ? ' open=' + n.open : '')); }
-      return JSON.stringify({ r: [r.x, r.y, r.width, r.height].map(Math.round), vw: innerWidth, vh: innerHeight, sx: scrollX, sy: Math.round(scrollY), t: t && t.tagName + '.' + t.className, chain }); })()`));
     const hit = await page.evalJs('(() => { const e = document.querySelector(' + JSON.stringify(box(`${TWO}-yt`, "shownInFeed")) + '); e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === e; })()');
     assert.equal(hit, true, 'nothing lies over the number box');
     await shot('results-compare-fold-open-390');
