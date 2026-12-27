@@ -87,6 +87,15 @@ test('a wide picture is shown whole over a wash of its own colours, a tall one f
   }
 });
 
+test('the wash behind it goes from colour to colour without a step', { skip }, async (t) => {
+  const dir = folder(t);
+  const halves = '<rect width="1600" height="900" fill="rgb(224, 140, 20)"/><rect x="800" width="800" height="900" fill="rgb(40, 110, 80)"/>';
+  const { buf } = await read(dir, await piece(dir, { file: await svg(dir, 'halves.png', 1600, 900, halves) }));
+  const row = Array.from({ length: 90 }, (_, k) => colourIn(buf, FRAMES - 1, { x: k * 12, y: 300, w: 12, h: 12 }));
+  const steps = row.slice(1).map((c, k) => Math.max(...c.map((v, i) => Math.abs(v - row[k][i]))));
+  assert.ok(Math.max(...steps) <= 14, `12 px further on the colour is ${Math.max(...steps)} away at x = ${12 * (1 + steps.indexOf(Math.max(...steps)))}: ${steps}`);
+});
+
 test('a picture grows slowly and evenly; it begins whole and ends at its full width', { skip }, async (t) => {
   const dir = folder(t);
   const file = await svg(dir, 'wide.png', 1600, 900, `<rect width="1600" height="900" fill="rgb(${GREEN})"/><rect x="480" y="130" width="640" height="640" fill="rgb(${RED})"/>`);

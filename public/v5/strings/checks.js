@@ -138,6 +138,7 @@ export const FAULT_NAMES = Object.freeze({
   'cost.summary': 'Look at what this video has cost',
   'package.valid': 'The video plan is not complete',
   'edit.ai_skipped': 'The automatic edit did not run',
+  'edit.over_words': 'A clip or picture over your words is missing, or only a part of it is seen',
   'qc.unexplained_fail': 'A check failed and the report does not say why',
   'audio.clipping': 'The sound crackles',
   'audio.intelligible': 'The voice is hard to hear',

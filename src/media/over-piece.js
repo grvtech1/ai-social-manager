@@ -52,7 +52,7 @@ const onPaper = (pix) => (SEE_THROUGH.test(pix ?? '') ? `format=rgba,split=2[pic
 /** The whole file over a wash of its own colours. `share`: how much of w x h it may take (1: as large as fits). */
 function overWash(w, h, share = 1) {
   const light = (v, zero) => `${v}=(val-${zero})*${1 - WASH.dark}+${zero}`;
-  return `split=2[own][back];[back]${coverCrop(WASH.w, even((WASH.w * h) / w), 0.5)},scale=${w}:${h}:flags=bicubic,lutyuv=${light('y', 16)}:${light('u', 128)}:${light('v', 128)}[wash];`
+  return `split=2[own][back];[back]format=yuv444p,${coverCrop(WASH.w, even((WASH.w * h) / w), 0.5)},scale=${w}:${h}:flags=bicubic,lutyuv=${light('y', 16)}:${light('u', 128)}:${light('v', 128)}[wash];`
     + `[own]scale=${Math.round(w * share)}:${Math.round(h * share)}:force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2[whole];[wash][whole]overlay=(W-w)/2:(H-h)/2`;
 }
 
