@@ -24,7 +24,7 @@
 .pic-story-lead .mast-name { font-size: 22px; }
 .pic-story-lead .pic-story-h { font-size: 30px; line-height: 1.12; letter-spacing: -.02em; }
 .pic-story-hot { align-self: start; }
-.pic-story.cut:not(.pic-story-lead) .pic-story-hot { grid-column: 1 / -1; justify-self: start; order: 1; font-size: var(--fs-min); rotate: -2deg; }
+.pic-story.cut:not(.pic-story-lead) .pic-story-hot { grid-column: 1 / -1; justify-self: start; order: 1; font-size: var(--fs-help); rotate: -2deg; }
 .pic-story:hover .pic-story-h { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 
 /* what he picked: the marker over its words, and tape that holds the cutting */
@@ -43,7 +43,7 @@ label:has(> input:checked) .pic-mk { background: linear-gradient(transparent 6%,
 .pic-pick:hover .pic-pick-t { text-decoration: underline; text-underline-offset: 3px; }
 .pic-pick-m { font-size: var(--fs-help); color: var(--muted); }
 .pic-slip > .pic-pick .pic-pick-t { font-weight: 700; }
-.pic-slip > .pic-pick .pic-pick-m { font-family: Mono, Consolas, monospace; font-size: var(--fs-min); }
+.pic-slip > .pic-pick .pic-pick-m { font-family: Mono, Consolas, monospace; font-size: var(--fs-help); }
 .pic-fold { margin-top: 4px; }
 .pic-fold .pic-summary { width: fit-content; }
 .pic-fold[open] > .pic-summary::before { content: '\2212'; }
@@ -122,7 +122,7 @@ label:has(> input:checked) .pic-mk { background: linear-gradient(transparent 6%,
 .pic-pr.is-joined .pic-pr-print { display: grid; align-items: center; background: var(--card); box-shadow: var(--sh-flat); }
 .pic-pr.is-joined .pic-pr-note { font-weight: 400; color: var(--ink2); text-align: center; }
 .pic-pr.is-extra .pic-pr-n { font-size: var(--fs-help); font-weight: 400; color: var(--ink2); }
-.pic-pr-draw { position: absolute; left: 6px; right: 6px; bottom: 6px; padding: 3px 6px; background: var(--yellow); box-shadow: 0 0 0 1px var(--ink); font-size: var(--fs-min); font-weight: 700; text-align: center; }
+.pic-pr-draw { position: absolute; left: 6px; right: 6px; bottom: 6px; padding: 3px 6px; background: var(--yellow); box-shadow: 0 0 0 1px var(--ink); font-size: var(--fs-help); font-weight: 700; text-align: center; }
 .pic-pr-print:has(.pic-pr-draw) img { opacity: .5; }
 /* a print in his hand has the marker; the others make room, so the gap is where it would lie */
 .pic-pr.is-up { z-index: 3; cursor: grabbing; }
