@@ -581,13 +581,13 @@ describe('v5 Make in the browser', { skip }, () => {
       await guards();
       assert.equal(await evalJs('document.documentElement.scrollWidth <= window.innerWidth'), true, `no sideways page scroll at ${width}`);
       assert.ok((await text('[data-shot="l3"]')).includes('Capture required'), await text('[data-shot="l3"]'));
-      assert.equal(await evalJs('document.querySelector("[data-act=\\"next\\"]").disabled'), true);
+      assert.equal(await evalJs(NO_NEXT), true, 'no Next that cannot be pressed');
       assert.equal(await text('#mk-next-why'), CAPTURE_NEXT);
       await shoot(`make-proof-${width}.png`, width, height);
     }
-    await evalJs('document.querySelector("[data-act=\\"next\\"]").click()');
+    await evalJs(OPEN_STUCK);
     await sleep(300);
-    assert.equal(callsTo(APPLY).length, 0, 'the off Next: Check sends nothing');
+    assert.equal(callsTo(APPLY).length, 0, 'the button that opens the shot sends nothing');
   });
 
   it('P01 A3 with the keys: on the waiting step Make it again is off with Capture required; his look on a real step says Source check', async () => {
@@ -609,17 +609,19 @@ describe('v5 Make in the browser', { skip }, () => {
     await guards();
     await shoot('make-proof-keys-1440.png', 1440, 900);
   });
+  const NO_NEXT = 'document.querySelector(".mk-next [data-act=next]") === null';
+  const OPEN_STUCK = 'document.querySelector(".mk-next .btn.k")?.click()';
   const revsOf = (m) => Object.fromEntries(m.lines.map((l) => [l.lineId, l.rev]));
   const APPLY = `POST /api/content/${ID}/looks/apply`;
 
   it('Next: Check is off with its reason while a shot uses 3D or Paper drawing, and on when every shot can go in', async () => {
     await openMake();
-    assert.equal(await evalJs('document.querySelector("[data-act=\\"next\\"]").disabled'), true);
+    assert.equal(await evalJs(NO_NEXT), true);
     assert.ok((await text('#mk-next-why')).includes('cannot go into the video yet'), await text('#mk-next-why'));
     assert.ok(!(await text('#mk-head')).includes('next update'));
-    await evalJs('document.querySelector("[data-act=\\"next\\"]").click()');
+    await evalJs(OPEN_STUCK);
     await sleep(300);
-    assert.equal(callsTo(APPLY).length, 0, 'a click on the off button sends nothing');
+    assert.equal(callsTo(APPLY).length, 0, 'opening the stuck shot sends nothing');
     await openMake(1440, 900, allReady);
     assert.equal(await evalJs('document.querySelector("[data-act=\\"next\\"]").disabled'), false);
     assert.equal(await text('#mk-next-why'), 'This puts the shots into your video.');
@@ -670,7 +672,7 @@ describe('v5 Make in the browser', { skip }, () => {
     await openMake(1440, 900, allReady);
     await click('[data-act="next"]');
     await wait('(document.querySelector("[data-shot=\\"l3\\"]")?.textContent ?? "").includes("Remake to capture again")', 8000);
-    assert.equal(await evalJs('document.querySelector("[data-act=\\"next\\"]").disabled'), true, 'Next: Check is off');
+    assert.equal(await evalJs(NO_NEXT), true, 'Next: Check is gone until the shot is made');
     assert.ok((await text('#mk-next-why')).includes('Shot 3 is not made yet.'), await text('#mk-next-why'));
     assert.ok((await text('.mk-band.bad')).includes('Shot 3 has no captured page to show.'), 'the head band says it too');
     assert.equal(callsTo(APPLY).length, 1);

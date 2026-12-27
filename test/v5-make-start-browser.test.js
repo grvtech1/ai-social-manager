@@ -10,7 +10,8 @@ import { skip, startKit, click, focused, intercept, okJson, errorJson, textOf, c
 const voice = (id, ready, estimate = { minutes: 10 }) => ({ id, label: id, ownVoice: id !== 'kokoro', ready, missing: [], estimate: { chars: 640, ...estimate } });
 const OPTIONS = { engines: [voice('elevenlabs', true, { credits: 1640, minutes: 1 }), voice('indicf5', false), voice('kokoro', true), voice('voxcpm2', false), voice('zonos', true)],
   elevenlabsCredits: { left: 12000, limit: 30000 }, humanOnly: false, status: { started: false, steps: [] }, voiceRun: null };
-const BOX = 'document.querySelector(".mk-startbox") !== null';
+// The seeded video has no shot yet, so the ways are the three cards (features/make/choose.view.js); the panel they open is the same.
+const BOX = 'document.querySelector(".mk-way") !== null';
 
 test('Make: another way to make the whole video, in a real browser', { skip, timeout: 240_000 }, async (t) => {
   const { seed, page, shot } = await startKit(t);
@@ -24,7 +25,7 @@ test('Make: another way to make the whole video, in a real browser', { skip, tim
   t.after(() => net.off());
 
   for (const width of [1280, 390]) {
-    await t.test(`${width}: closed it is one quiet row; open, the free voice is chosen, and a paid one says its credits before the click`, async () => {
+    await t.test(`${width}: three cards; open, the free voice is chosen, and a paid one says its credits before the click`, async () => {
       await page.size(width);
       await page.go(`#/make/${id}`, BOX);
       assert.equal(await count(page, '[data-startvoice]'), 0);
@@ -61,11 +62,10 @@ test('Make: another way to make the whole video, in a real browser', { skip, tim
     assert.equal(await textOf(page, '#ms-say'), 'Not started: Not in this test');
   });
 
-  await t.test('animated: a video that was not written for it says why and has no start button', async () => {
+  await t.test('animated: a video that was not written for it says why on its card and has no button that starts it', async () => {
     await page.size(1280);
-    await click(page, '[data-start="animated"]');
-    await page.wait('document.querySelector("#ms-body .ms-line.warn") !== null');
-    assert.equal(await count(page, '[data-start="ask"]'), 0);
+    await page.go(`#/make/${id}`, 'document.querySelector(".w-animated .mk-way-stop") !== null');
+    assert.equal(await count(page, '[data-start="animated"], [data-start="ask"]'), 0);
     await shot('make-start-animated-1280');
   });
 
