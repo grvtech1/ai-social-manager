@@ -7,8 +7,9 @@ const words = (name, effect) => FX.controlsFor[effect]?.[name] ?? FX.controls[na
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /** The names of the controls that are not at their start. */
+// the web page is not a setting of the look: "Reset all" keeps it, and it has its own button (fx.page.form.view.js)
 export const changedOf = (recipe, values) => Object.keys(recipe.controls)
-  .filter((name) => values[name] !== undefined && !same(values[name], recipe.controls[name].start));
+  .filter((name) => recipe.controls[name].kind !== 'page' && values[name] !== undefined && !same(values[name], recipe.controls[name].start));
 
 export const amountText = (v) => fill(FX.percent, { n: Math.round(v * 100) });
 export const secondsText = (v) => (v === undefined ? FX.asWords : fill(FX.seconds, { n: Number(v).toFixed(1) }));

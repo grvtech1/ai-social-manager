@@ -2,6 +2,7 @@
 
 const isPlain = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const within = (value, min, max) => typeof value === 'number' && value >= min && value <= max;
+const ASSET_ID = /^[A-Za-z0-9_-]{1,80}$/;
 const CHECKS = {
   choice: (c, v) => typeof v === 'string' && Object.hasOwn(c.options, v),
   point: (_c, v) => isPlain(v) && Object.keys(v).length === 2 && within(v.x, 0, 1) && within(v.y, 0, 1),
@@ -9,6 +10,9 @@ const CHECKS = {
   amount: (c, v) => within(v, c.min, c.max),
   toggle: (_c, v) => typeof v === 'boolean',
   text: (c, v) => typeof v === 'string' && v.length <= c.max,
+  // a captured web page the effect brings with it, and the words to show on it
+  page: (c, v) => isPlain(v) && Object.keys(v).length === 2 && typeof v.assetId === 'string' && ASSET_ID.test(v.assetId)
+    && typeof v.text === 'string' && v.text.trim() !== '' && v.text.length <= c.max,
 };
 
 /** { success, data } for the settings a user chose; a setting left out is not an error (the control's `start` is used). */

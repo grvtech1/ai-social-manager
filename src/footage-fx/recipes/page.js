@@ -15,6 +15,7 @@ export default {
     push: { kind: 'amount', min: 0, max: 1, start: 0.6 },
     hold: { kind: 'seconds', min: 1.5, max: 8, start: 'words' },
     sound: { kind: 'toggle', start: false },
+    from: { kind: 'page', max: 200 }, // its own web page and words; left out: the page of the point
   },
   saved: [],
   shutter: [0.3, 0.3],

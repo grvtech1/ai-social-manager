@@ -109,3 +109,27 @@ test('with every effect on another recording the Effects tab is still there', ()
   const doc = docOf(pkgWith([stored('fx2', 'snap', 'every', {}, 'take2')]));
   assert.equal(doc.counts.effects, 1);
 });
+
+const OWN = { assetId: 'ast_own', text: 'the roots wake' };
+const ownSheet = { ast_own: loaded.ast_page };
+
+test('on words without a web page the close-up asks for one, and the page stands there when given', () => {
+  const pkg = pkgWith();
+  const items = libraryItems(engine, inputFor(pkg), [], target(pkg, 'root'));
+  assert.equal(items.find((i) => i.id === 'page').asks, true);
+  assert.equal(items.find((i) => i.id === 'marker').asks, undefined, 'a line needs a close-up under it first');
+  assert.equal(items.find((i) => i.id === 'zoom').asks, undefined);
+  const given = stored('fx1', 'page', 'root', { from: OWN });
+  const live = previewPlan(engine, inputFor(pkg, { pageData: ownSheet }), [given]);
+  assert.deepEqual(live.notes.filter((n) => !n.drawn), []);
+  assert.deepEqual(live.parts.map((p) => [p.inputs.page?.ref, p.cardOf]), [['ast_own', undefined]]);
+  // with that close-up up, a line on the same words can ask for the words to mark on it
+  const withIt = libraryItems(engine, inputFor(pkg, { pageData: ownSheet }), [given], target(pkg, 'root'));
+  assert.equal(withIt.find((i) => i.id === 'marker').asks, true);
+});
+
+test('an effect with its own page says why in its own words', () => {
+  const said = (extra, params = { from: OWN }) => previewPlan(engine, inputFor(pkgWith(), extra), [stored('fx1', 'page', 'root', params)]).notes.find((n) => !n.drawn)?.message;
+  assert.equal(said({}), 'The web page is still loading.');
+  assert.equal(said({ pageFailed: new Set(['ast_own']) }), 'The web page of this effect cannot be found. Get the page again.');
+});

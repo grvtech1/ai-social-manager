@@ -164,3 +164,25 @@ test('a circle, a second marked phrase, a long paragraph, a phrase that is there
     assert.deepEqual([...mine.blocked.keys()].filter((id) => video.blocked.has(id)), [...video.blocked.keys()], `${what}: left out where the video leaves it out`);
   }
 });
+
+test('an effect with its own page: the live picture takes the same page and words as the video', () => {
+  const words = ['One', 'clear', 'fact', 'about', 'seeds.'].map((t, i) => [t, 100 + i * 90, 300, 80, 30, 0]);
+  const own = { width: 1800, height: 1200, words, css: { w: 900 }, fields: [], blurred: { pii: [] } };
+  const meta = { words, css: { w: 900 }, pii: [], fields: [] };
+  const point = { id: 's2', broll: { kind: 'page', assetId: 'ast_point', page: { marks: [{ text: 'about seeds' }] } } };
+  const from = { assetId: 'ast_own', text: 'clear fact' };
+  const item = (id, effect, params = { from }) => ({ ...fx(id, effect, 'Water', params), anchor: { ...fx(id, effect, 'Water').anchor, sceneId: 's2' } });
+  const sheets = { ast_own: own, ast_point: own };
+  for (const scenes of [[point], [{ id: 's2' }]]) {
+    for (const effect of ['page', 'wallpage', 'marker', 'circle']) {
+      const mine = printedOn([item('fx1', effect)], { scenes }, sheets);
+      const video = videoPrinted([item('fx1', effect)], { scenes }, () => ({ width: 1800, height: 1200, meta }));
+      assert.equal(mine.effects[0].page?.ref, 'ast_own', effect);
+      assert.deepEqual(mine.effects, video.effects, effect);
+      assert.equal(mine.blocked.size, 0, effect);
+    }
+  }
+  const wrong = [item('fx1', 'page', { from: { assetId: 'ast_own', text: 'not there' } })];
+  assert.equal(printedOn(wrong, { scenes: [point] }, sheets).blocked.get('fx1'), 'These words are not on the page. Copy them from the page.');
+  assert.equal(videoPrinted(wrong, { scenes: [point] }, () => ({ width: 1800, height: 1200, meta })).blocked.get('fx1'), 'These words are not on the page. Copy them from the page.');
+});

@@ -68,6 +68,11 @@ export const FX = freeze({
   pageNoWords: 'The web page of this point has no words that can be shown.',
   markNone: 'Nothing is marked on this web page. Mark the words on Make.',
   markLost: 'The marked words are not found on this web page. Mark them again on Make.',
+  // an effect that brings its own web page (the first three are said by the video too: src/media/footage-effects.js)
+  ownPageGone: 'The web page of this effect cannot be found. Get the page again.',
+  wordsNotThere: 'These words are not on the page. Copy them from the page.',
+  ownPageNoWords: 'This web page has no words that can be shown.',
+  ownPageLoading: 'The web page is still loading.',
   knocks: 'This would leave out your {name} on "{words}".',
   leftTag: 'Not in video',
   off: 'Effects are switched off in this copy of the app, so the video has none of them.',

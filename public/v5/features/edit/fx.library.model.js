@@ -4,6 +4,7 @@
 import { FX, fill } from '../../strings/en.effects.js';
 import { addCommand, limitReason, nameOf, saidOf, targetOf, wordsText } from './fx.model.js';
 import { previewPlan, wordAtFrame } from './fx.plan.model.js';
+import { ownPage } from './fx.page.from.js';
 
 export const CANDIDATE = 'fxnew';
 
@@ -53,8 +54,20 @@ export function knockOut(engine, input, effects, effect, target, params = null) 
 /** What the video leaves out already: a new effect may not add to it. */
 export const outOf = (engine, input, effects) => new Set(leftOut(previewPlan(engine, input, effects)));
 
-/** { id, pack, reason: '' | why, place: word number | null } of one recipe for the words `target`. `out`: outOf(). */
-export function libraryItem(engine, input, effects, target, { id, pack }, out) {
+/** A close-up with a page of its own stands on some of these words: a line or a circle can mark words on it. */
+export const pagesUp = (effects, { takeId, sceneId, firstWord, lastWord }) => effects.filter((e) => (e.effect === 'page' || e.effect === 'wallpage')
+  && ownPage(e) && e.anchor.takeId === takeId && e.anchor.sceneId === sceneId && e.anchor.firstWord <= lastWord && e.anchor.lastWord >= firstWord).map(ownPage);
+
+/** True when the effect can be added by giving it a web page: all it lacks is one. */
+const canAsk = ({ controls, needs }, effects, target, why) => why === FX.pageNone && Boolean(controls?.from)
+  && (needs.includes('page') || pagesUp(effects, target).length > 0);
+
+/**
+ * { id, pack, reason: '' | why, place: word number | null, asks? } of one recipe for the words `target`. `asks`: it is
+ * added by giving its web page. `out`: outOf().
+ */
+export function libraryItem(engine, input, effects, target, recipe, out) {
+  const { id, pack } = recipe;
   const { doc, pkg } = input;
   const item = { id, pack, reason: '', place: null };
   if (!target) return { ...item, reason: FX.pick };
@@ -63,6 +76,7 @@ export function libraryItem(engine, input, effects, target, { id, pack }, out) {
   const plan = previewPlan(engine, input, [...effects, candidateOf(engine, doc, id, target)]);
   const note = plan.notes.find((n) => n.id === CANDIDATE && !n.drawn);
   if (!note) return { ...item, reason: knocked(doc, effects, plan, out) };
+  if (canAsk(recipe, effects, target, note.message)) return { ...item, reason: note.message, asks: true };
   const place = Number.isInteger(note.nearestCut) ? placeFor(engine, input, effects, id, plan, note.nearestCut) : null;
   return { ...item, reason: saidOf(id, note.message), place };
 }

@@ -37,7 +37,7 @@ import { darkLevel } from './haze.js';
 import { applyScriptWords, hearRecording, markersFromPauses, timeFromHeard } from './timing.js';
 import { keytermsFrom } from './asr-deepgram.js';
 import { savedTranscript } from './transcript.js';
-import { busyOf, drawFootage, footageFingerprint, composeOrWithout, drawOver, muxOrWithout, footageNotes, footageSoundTimes, footageState, hardEdges, planRenderFootage, shownOverlays, stampSpans, withoutCardSounds } from './footage-effects.js';
+import { busyOf, drawFootage, footageFingerprint, composeOrWithout, drawOver, muxOrWithout, footageNotes, footageSoundTimes, footageState, hardEdges, ownPagesShown, planRenderFootage, shownOverlays, stampSpans, withoutCardSounds } from './footage-effects.js';
 import { measureHim } from './footage-face.js';
 import { himFor, WALL_SHOT } from './cutout/him.js';
 import { effectsOf } from '../content/edit-effects.js';
@@ -2023,6 +2023,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
 
     const probeJson = await probe(finalPath);
     const videoSha = await sha256File(finalPath);
+    usedAssets.push(...ownPagesShown(db, fx, pkg, usedAssets).map(assetUse));
     const assets = [
       ...FONT_ASSETS.map((f) => ({ kind: 'font', name: f.name, origin: 'bundled', license: f.license, usage_rights: 'ofl', attribution: f.attribution })),
       { kind: 'tts_voice', name: audio.voiceLabel, origin: audio.provider, license: VOICE_LICENSES[audio.provider] ?? 'Provider terms apply', usage_rights: OWN_VOICE.has(audio.provider) ? 'owned' : 'licensed' },
