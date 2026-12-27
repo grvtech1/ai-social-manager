@@ -115,9 +115,11 @@ test('captions: a chosen place beside the seam of a split video stays at one hei
 });
 
 // Values printed by this same call on 9fbf6bb7, before the two fixes. A deliberate change of Setup's defaults moves them.
+// The split video's moved once with release 7, on purpose: the framing changes at every cut, so EDITING in src/media/render.js has a new name (with the
+// old name this call still prints 0dc91ad3…).
 const BEFORE = {
   'no presenter, music off': '93f980efc7b6dd49c8425df70919d69d6765340c628ef5dccedd0f03eae599e3',
-  'split video, music off': '0dc91ad3f2d540402428d759eaae10d5eb37b7ff3bf05ec01ff4c27628eb86a9',
+  'split video, music off': 'fc360b35322142851610793a9ed860f19abcfdf2acdb9a949fe49b2ed7778207',
 };
 
 test('music renders, and split videos whose chosen place reaches your half, render fresh once; every other fingerprint is as it was', () => {

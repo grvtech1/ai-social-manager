@@ -78,7 +78,7 @@ const draftPackage = (f) => getEditorDraft(f.db, f.item.id).project.package;
 // ---- the keys as the build before B1 made them ----
 
 /** Settings as that build had them: no production.editorCards, and no later switch either. */
-const asBefore = (settings) => { const { editorCards: _cards, footageEffects: _effects, ...production } = settings.production; return { ...settings, production }; };
+const asBefore = (settings) => { const { editorCards: _cards, footageEffects: _effects, footageHim: _him, ...production } = settings.production; return { ...settings, production }; };
 
 /** requestKey exactly as editor-window-preview.js made it before B1. */
 function keyBefore(f) {
