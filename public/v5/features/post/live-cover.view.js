@@ -15,8 +15,8 @@ function question(item, busy) {
 }
 
 /** posts = coverPosts(...); asking = coverToSend(...) while its question is open. '' while no post of this video is live. */
-export function liveCoverView({ posts, instagram = false, asking = null, busy = false }) {
-  if (!posts.length && !instagram) return '';
+export function liveCoverView({ posts, asking = null, busy = false }) {
+  if (!posts.length) return '';
   const line = (p) => html`<div class="live-line"><span>${fmt(T.line, p)}</span><button type="button" class="btn sm" data-live="open" data-post="${p.id}" aria-label="${fmt(T.openFor, p)}"${asking ? html` aria-disabled="true"` : ''}>${T.open}</button></div>`;
-  return html`<div class="box live">${posts.map((p) => html`${line(p)}${asking?.id === p.id ? question(asking, busy) : ''}`)}${instagram ? html`<p class="live-note">${T.instagram}</p>` : ''}</div>`;
+  return html`<div class="box live">${posts.map((p) => html`${line(p)}${asking?.id === p.id ? question(asking, busy) : ''}`)}</div>`;
 }

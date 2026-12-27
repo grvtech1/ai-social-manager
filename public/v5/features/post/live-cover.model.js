@@ -17,8 +17,6 @@ export function coverPosts(detail, states = []) {
     .map((p) => Object.freeze({ id: p.id, platform: p.platform, name: STRINGS.post.platform[p.platform], current: Boolean(detail.render?.id) && madeFrom(p) === detail.render.id })));
 }
 
-export const onInstagram = (detail) => (detail?.posts ?? []).some((p) => p.platform === 'instagram' && isOut(p));
-
 /** What GET /api/posts says about one post: the cover that would go ({ ...post, choice, url, same }), null = none is chosen, undefined = not known. */
 export function coverToSend(rows, post) {
   const row = Array.isArray(rows) ? rows.find((r) => r?.id === post.id) : undefined;

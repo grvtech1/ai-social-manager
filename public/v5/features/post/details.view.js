@@ -137,17 +137,18 @@ function question(step, ask) {
  * on = platformsOf(); draft = the fields he touched; open = he opened it; lock = why nothing can change ('' = it can); part = a note about a
  * platform that already has the video; finished = the video is a finished reel; step = 'edit' | 'warn' | 'leave'; ask = the warn lines.
  */
-export function slipView({ pkg, on, sent = [], exportOnly = false, draft = {}, base = {}, open = false, lock = '', partly = '', finished = false, step = 'edit', ask = [], busy = false, error = '', stale = false, tagText = '', tagSay = '' }) {
+export function slipView({ pkg, on, sent = [], exportOnly = false, draft = {}, base = {}, open = false, lock = '', partly = '', finished = false, goes = null, out = false, step = 'edit', ask = [], busy = false, error = '', stale = false, tagText = '', tagSay = '' }) {
   const dirty = !lock && (changes(pkg, draft).length > 0 || tagText.trim() !== '');
-  const shown = open || dirty || step !== 'edit';
-  const { lines, warnings } = summary(pkg, on, sent);
+  // out = every platform has it: a record of how it went out, with nothing to press.
+  const shown = !out && (open || dirty || step !== 'edit');
+  const { lines, warnings } = summary(pkg, on, sent, goes);
   const toggle = html`<button type="button" class="btn sm" data-bg="toggle"${gone(dirty || step !== 'edit')} aria-expanded="${shown ? 'true' : 'false'}" aria-controls="bg-more">${shown ? BG.close : BG.open}<span class="sr"> ${BG.about}</span></button>`;
   const v = values(pkg, lock ? {} : draft);
   const other = lock ? [] : conflicts(pkg, { draft, base });
   const all = { pkg, on, sent, v, draft, busy, lock, finished, tagText, tagSay, other, saved: values(pkg) };
   const save = html`<button type="button" class="btn sm k" data-bg="save"${off(dirty && !busy && !other.length)}>${busy ? BG.saving : BG.save}</button>`;
   const foot = lock ? '' : html`<div class="bg-foot">${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}${stale ? html`<button type="button" class="btn sm" data-bg="reload"${off(!busy)}>${BG.reload}</button>` : ''}${question(step, ask)}${step === 'edit' ? html`<div class="bg-acts">${save}<button type="button" class="btn sm" data-bg="undo"${gone(!dirty)}${off(!busy)}>${BG.undo}</button></div>` : ''}</div>`;
-  return html`<div class="bg-head"><h3 id="bg-h">${BG.title}</h3>${toggle}</div>
-<div class="bg-sum">${lines.map((l) => html`<p>${l}</p>`)}</div>${exportOnly ? html`<p class="bg-note">${BG.exportOnly}</p>` : ''}${warnings.map((w) => html`<p class="bg-warn">${w}</p>`)}${lock ? html`<p class="bg-note">${lock}</p>` : ''}${lock && error ? html`<p class="say bad" role="alert">${error}</p>` : ''}${!lock && partly ? html`<p class="bg-note">${partly}</p>` : ''}${lock ? '' : html`<p class="bg-unsaved"${gone(!dirty)}>${BG.unsaved}</p>`}
+  return html`<div class="bg-head"><h3 id="bg-h">${out ? BG.outTitle : BG.title}</h3>${out ? '' : toggle}</div>
+<div class="bg-sum">${lines.map((l) => html`<p>${l}</p>`)}</div>${exportOnly ? html`<p class="bg-note">${BG.exportOnly}</p>` : ''}${warnings.map((w) => html`<p class="bg-warn">${w}</p>`)}${lock && !out ? html`<p class="bg-note">${lock}</p>` : ''}${lock && error ? html`<p class="say bad" role="alert">${error}</p>` : ''}${!lock && partly ? html`<p class="bg-note">${partly}</p>` : ''}${lock ? '' : html`<p class="bg-unsaved"${gone(!dirty)}>${BG.unsaved}</p>`}
 ${shown ? html`<div id="bg-more"><div class="bg-form"${step === 'edit' ? '' : html` inert`}>${choices(all)}${labels(all)}${on.youtube ? tagsPart(all) : ''}${paidPart(all)}${coverPart(all)}${ctaPart(all)}</div>${foot}</div>` : ''}`;
 }
