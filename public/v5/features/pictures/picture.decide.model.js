@@ -64,6 +64,9 @@ function wayOut(d, { held, busy }) {
   return canWriteAgain(d) ? { key: 'rewrite', label: busy === 'rewrite' ? MAKE.draw.starting : MAKE.again.open, ...off } : null;
 }
 
+/** One approved picture that cannot be saved now: the server saves it only with the design tools on. */
+const cannotSave = (step, d) => step === 'approved' && d.spec?.format === 'single' && typeof d.undoSteps !== 'number';
+
 /** The one main button, or null when no button belongs to the step. */
 function mainOf(step, d, m, rows, { held, busy, blocked }) {
   if (step === 'making' && d.spec) return { key: 'approve', label: A.approve, disabled: true, reason: PIC.edit.approveDrawing, platforms: [] };
@@ -76,8 +79,8 @@ function mainOf(step, d, m, rows, { held, busy, blocked }) {
   }
   if (step === 'failed' || step === 'drawingStopped') return wayOut(d, { held, busy });
   if (step === 'approved' && d.spec?.format === 'single') { // never posted by the app: saved, for him to post
-    const off = typeof d.undoSteps === 'number' ? null : MORE.single.off; // the server saves it only with the design tools on
-    return { key: 'export', label: busy === 'export' ? MORE.single.exporting : MORE.single.export, disabled: Boolean(busy || held || off), reason: held || off, platforms: [] };
+    if (cannotSave(step, d)) return null; // nothing that could be pressed: the bar says why in its place
+    return { key: 'export', label: busy === 'export' ? MORE.single.exporting : MORE.single.export, disabled: Boolean(busy || held), reason: held || null, platforms: [] };
   }
   if (!['approved', 'publishingStopped', 'partly'].includes(step)) return null;
   const left = step === 'partly' ? known(d.publishMissing) : null;
@@ -116,6 +119,7 @@ export function decide(d, m, { off = [], held = '', busy = '', blocked = '' } = 
     rewrite: live ? rewritePlace(step, d, main) : null,
     again: live && fb && ['approved', 'publishingStopped', 'partly'].includes(step) ? Object.freeze({ sentAt: fb.sentAt ?? null }) : null,
     markable: Object.freeze(markable),
+    toolsOff: cannotSave(step, d),
   });
 }
 

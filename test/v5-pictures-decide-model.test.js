@@ -89,7 +89,7 @@ test('a single picture cannot go to Instagram or Facebook: both places say the s
   assert.deepEqual([c.main.key, c.main.disabled, c.main.reason], ['export', false, null]);
   const off = choose(single); // the design tools off: saving the picture needs them
   for (const r of off.rows) assert.match(r.reason, /not a carousel/);
-  assert.deepEqual([off.main.key, off.main.disabled, off.main.reason], ['export', true, 'Needs the design tools. They are off.']);
+  assert.deepEqual([off.main, off.toolsOff, c.toolsOff], [null, true, false]); // nothing grey: the bar says why in the button's place
   assert.equal(rowsOf(detail({ slideFiles: files(1), spec: { slides: [{}] } }))[0].canPost, false);
 });
 

@@ -83,7 +83,7 @@ test('an approved single is saved, not posted; the folder is named', async () =>
   const c = decide(d, pictureModel(d));
   assert.equal(c.main.key, 'export');
   assert.equal(c.sentence, S.ready);
-  assert.equal(decide(single({ state: 'approved', undoSteps: undefined }), pictureModel(d)).main.disabled, true);
+  assert.equal(decide(single({ state: 'approved', undoSteps: undefined }), pictureModel(d)).main, null); // the design tools off: no grey button
   const flow = createFlow({ calls: { exportSingle: async () => ({ dir: 'made-up-folder' }) }, detail: () => d, reload: async () => {} });
   await flow.press('export');
   assert.match(flow.state().done, /made-up-folder/);
