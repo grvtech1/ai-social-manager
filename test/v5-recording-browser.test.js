@@ -1,7 +1,8 @@
 // "Edit your recording" in a real browser at the size of his window (1280 x 580): from Home, with videos he filmed, to the Edit screen that waits for
 // his words; and the same part on Record, Takes and Edit. The server, the uploads and the files are real, the videos are made up. No worker runs and
 // nothing leaves this machine (ASM_NO_WORKER, ASM_OFFLINE); the two saved keys are made-up words, so that the page says what it says on his laptop:
-// the sound goes to Kaggle, the words to Google. With ASM_SHOTS_DIR set every state is a picture at 1280 x 580, 1440 x 900 and 390.
+// the sound goes to Kaggle, the words to Google. The tests share one data folder: each counts from the videos that are there when it starts.
+// With ASM_SHOTS_DIR set every state is a picture at 1280 x 580, 1440 x 900 and 390.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -20,7 +21,10 @@ import { answer, click, count, errorJson, intercept, rectOf, rewrite, skip as no
 
 const skip = noBrowser || (!locateFfmpeg() ? 'no ffmpeg installed' : false);
 const LOW = [1280, 580];
-const SIZES = Object.freeze({ '1280x580': LOW, '1440x900': [1440, 900], 390: [390, 844] });
+const SIZES = Object.freeze({ '1280x580': LOW, '1440x900': [1440, 900], 390: [390, 844], '1366x650': [1366, 650] });
+const THREE = Object.freeze(['1280x580', '1440x900', '390']);
+const ALL = Object.freeze([...THREE, '1366x650']);
+const fault = () => errorJson(500, 'internal_error', 'Unexpected error. See the job history or logs for details.'); // what the server says when it does not know
 const CHOOSE = '[data-focus="choose"]';
 const GO = '[data-focus="go"]';
 const DRAWN = Object.freeze({ first: 'VID_20261222_1015.mp4', second: 'IMG_0043.mov', third: 'VID_20261222_1022.mp4' }); // in the order they were filmed
@@ -59,15 +63,15 @@ async function setUp(t) {
 // ---- looking ----
 const setSize = (page, [width, height]) => page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 });
 
-/** One state at the three sizes: nothing runs out sideways, no error, no inline style; a picture of each. It ends at the size of his window. */
-async function look(page, name, sizes = Object.keys(SIZES)) {
+/** One state at the three sizes, from the top of the page: nothing runs out sideways, no error, no inline style; a picture of each. It ends at the size of his window. */
+async function look(page, name, sizes = THREE) {
   for (const size of sizes) {
     await setSize(page, SIZES[size]);
-    await page.evalJs('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+    await page.evalJs('window.scrollTo(0, 0); new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
     await page.guards(SIZES[size][0]);
     if (!process.env.ASM_SHOTS_DIR) continue;
     fs.mkdirSync(process.env.ASM_SHOTS_DIR, { recursive: true });
-    const image = await page.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: size !== '1280x580' });
+    const image = await page.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: !['1280x580', '1366x650'].includes(size) });
     fs.writeFileSync(path.join(process.env.ASM_SHOTS_DIR, `${name}-${size}.png`), Buffer.from(image.data, 'base64'));
   }
   await setSize(page, LOW);
@@ -126,7 +130,7 @@ test('from Home to Edit with three videos: dropped in any order, one press, and 
   assert.deepEqual(await outOfView(page, ['#topic', '#prompt button[type="submit"]', '.filmed h2', '.filmed a']), []);
   const [box, sheet] = [await rectOf(page, '#prompt'), await rectOf(page, '.filmed')];
   assert.ok(sheet.x > box.x + box.w, 'beside the box, not under it');
-  await look(page, 'home-no-videos');
+  await look(page, 'home-no-videos', ALL);
   await page.go('#/videos', 'document.querySelector(\'.board-state a[href="#/recording"]\') !== null');
   await look(page, 'videos-none');
 
@@ -155,7 +159,7 @@ test('from Home to Edit with three videos: dropped in any order, one press, and 
   await click(page, '[data-add="seen"]');
   assert.deepEqual(await outOfView(page, ['h1', '#add-h', '.add-rows', '[name="about"]', '.add-tick', '#add-sends', GO]), [], 'three files chosen: all he must read and press is in the first view');
   assert.match(await textOf(page, '#add-sends'), /Kaggle[\s\S]*Google/);
-  await look(page, 'page-three');
+  await look(page, 'page-three', ALL);
 
   // Without the tick nothing goes, and the page says so beside the button.
   await click(page, GO);
@@ -195,6 +199,7 @@ test('from Home to Edit with three videos: dropped in any order, one press, and 
 
 test('with the keyboard only; one file fails once, is tried again and comes last', { skip, timeout: 420_000 }, async (t) => {
   const { page, db, first, second, third } = await setUp(t);
+  const had = videos(db).length;
   await open(page);
   await tabTo(page, CHOOSE);
   await setFiles(page, () => enter(page), [first, second, third]);
@@ -205,11 +210,11 @@ test('with the keyboard only; one file fails once, is tried again and comes last
   await page.key(' ', 'Space', 32);
   await tabTo(page, GO);
   let sent = 0;
-  const net = await intercept(page, '*/api/assets*', (r) => { if (r.method !== 'POST') return null; sent += 1; return sent === 2 ? errorJson(500, 'internal_error', 'The disk did not answer.') : null; });
+  const net = await intercept(page, '*/api/assets*', (r) => { if (r.method !== 'POST') return null; sent += 1; return sent === 2 ? fault() : null; });
   await enter(page);
   await page.wait('document.querySelector(".add-note") !== null', 60_000);
   assert.deepEqual((await rows(page)).map(([, state]) => state), ['saved', 'failed', 'saved'], 'the others went on');
-  assert.match(await textOf(page, '.add-why'), /^Not saved: The disk did not answer\./);
+  assert.match(await textOf(page, '.add-why'), /^Not saved: something went wrong in the app\. Try again\.$/);
   assert.match(await textOf(page, '.add-note'), /^2 of 3 videos are saved\. Try the others again, or leave them out\.$/);
   assert.deepEqual(await outOfView(page, ['.add-note', GO, '[data-add="again"]']), []);
   await look(page, 'page-one-failed');
@@ -217,22 +222,24 @@ test('with the keyboard only; one file fails once, is tried again and comes last
   await enter(page);
   await toEdit(page);
   await net.off();
-  const [made] = videos(db);
+  const made = videos(db).at(-1);
+  assert.equal(videos(db).length, had + 1);
   assert.deepEqual([made.title, takesOf(db, made.id)], ['Three takes', [DRAWN.first, DRAWN.third, DRAWN.second]]);
 });
 
 test('a changed setting stops the list; leaving asks; when nothing could be saved nothing is left behind', { skip, timeout: 420_000 }, async (t) => {
   const { page, db, first, second, third } = await setUp(t);
+  const had = videos(db).length;
 
   // Every file is refused: the reasons stand there and no video of his is made.
   await open(page);
   await choose(page, [first, second, third]);
   await tick(page);
-  const down = await intercept(page, '*/api/assets*', (r) => (r.method === 'POST' ? errorJson(500, 'internal_error', 'The disk did not answer.') : null));
+  const down = await intercept(page, '*/api/assets*', (r) => (r.method === 'POST' ? fault() : null));
   await click(page, GO);
   await page.wait('document.querySelector(".add-note") !== null', 60_000);
   assert.equal(await textOf(page, '.add-note'), 'Nothing was saved. The reason stands beside each video.');
-  assert.deepEqual(videos(db), []);
+  assert.equal(videos(db).length, had);
   await look(page, 'page-none-saved');
   await down.off();
 
@@ -254,8 +261,8 @@ test('a changed setting stops the list; leaving asks; when nothing could be save
   await answer(page, '[data-add="leave"]');
   await page.wait('location.hash === "#/home" && document.querySelector("#add-part") === null');
   await net.off();
-  for (let i = 0; i < 50 && videos(db).length; i += 1) await sleep(200);
-  assert.deepEqual(videos(db), [], 'nothing that looks like a video of his');
+  for (let i = 0; i < 50 && videos(db).length > had; i += 1) await sleep(200);
+  assert.equal(videos(db).length, had, 'nothing that looks like a video of his');
 
   // A setting changes after the first file: nothing more goes before he has read the new note and pressed again.
   await open(page);
@@ -271,6 +278,7 @@ test('a changed setting stops the list; leaving asks; when nothing could be save
   assert.deepEqual((await rows(page)).map(([, state]) => state), ['saved', 'ready', 'ready']);
   assert.match(await textOf(page, '.add-note'), /^A setting changed, so nothing more was sent\./);
   assert.match(await textOf(page, '#add-sends'), /Nothing is sent anywhere/);
+  assert.deepEqual(await outOfView(page, ['.add-rows', '.add-tick', '.add-note', GO]), [], 'what he must read and press now');
   assert.equal(await page.evalJs('document.querySelector("[name=consent]").checked'), false, 'his tick was for the old note');
   await look(page, 'page-setting-changed');
   const before = uploads(page);
@@ -279,7 +287,7 @@ test('a changed setting stops the list; leaving asks; when nothing could be save
   await tick(page);
   await click(page, GO);
   await toEdit(page);
-  assert.deepEqual(takesOf(db, videos(db)[0].id), [DRAWN.first, DRAWN.second, DRAWN.third]);
+  assert.deepEqual(takesOf(db, videos(db).at(-1).id), [DRAWN.first, DRAWN.second, DRAWN.third]);
 });
 
 test('the same part on Record, on Takes and on the empty page of Edit', { skip, timeout: 420_000 }, async (t) => {
@@ -292,14 +300,14 @@ test('the same part on Record, on Takes and on the empty page of Edit', { skip, 
   assert.deepEqual(await outOfView(page, ['[data-act="addFiles"]']), []);
   await look(page, 'record');
   await click(page, '[data-act="addFiles"]');
-  await page.wait(`document.querySelector('#rec-add ${CHOOSE}') !== null && document.querySelector('#rec-side').getClientRects().length === 0`);
+  await page.wait(`document.querySelector('#rec-add ${CHOOSE}') !== null && [...document.querySelectorAll('#rec-side, #rec-before')].every((e) => !e.getClientRects().length)`);
   assert.equal(await page.evalJs('document.activeElement.id'), 'add-own-h');
   await look(page, 'record-add');
   await choose(page, [second, first]);
   await tick(page);
   assert.equal(await textOf(page, GO), 'Save 2 videos');
   assert.deepEqual(await outOfView(page, ['.add-rows', '.add-tick', GO]), []);
-  await look(page, 'record-add-two');
+  await look(page, 'record-add-two', ALL);
   await click(page, GO);
   await page.wait('document.querySelector(".rec-capture .say") !== null', 60_000);
   assert.equal(await textOf(page, '.rec-capture .say'), 'Saved. In about 2 minutes the sound of your recording goes to Kaggle to find the words.');

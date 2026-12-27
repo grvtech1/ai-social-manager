@@ -1002,7 +1002,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     const stopRefusing = browser.cdp.on('Fetch.requestPaused', refuse);
     try {
       await click('[data-focus="go"]');
-      await wait('document.querySelector(".add-why")?.textContent.includes("Not saved: This file is too big.")');
+      await wait('document.querySelector(".add-why")?.textContent.includes("Not saved: it is larger than 2 GB.")');
     } finally {
       stopRefusing();
       await send('Fetch.disable');
