@@ -76,7 +76,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Speech
 $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
 $voice.SelectVoiceByHints([System.Speech.Synthesis.VoiceGender]::Male, [System.Speech.Synthesis.VoiceAge]::Adult, 0, [System.Globalization.CultureInfo]'en-US')
-$voice.SetOutputToWaveFile($Wav)
+$voice.SetOutputToWaveFile($Wav, (New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)))
 $heard = New-Object System.Collections.ArrayList
 $voice.add_SpeakProgress({ param($from, $e) [void]$heard.Add(('{0}|{1}|{2}' -f $e.CharacterPosition, $e.CharacterCount, $e.AudioPosition.TotalSeconds.ToString([System.Globalization.CultureInfo]::InvariantCulture))) })
 $voice.Speak([System.IO.File]::ReadAllText($Say))
@@ -92,7 +92,7 @@ export async function spokenTalk(dir, talk = GARDEN_TALK) {
   fs.writeFileSync(say, text);
   await runBinary('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Say', say, '-Wav', wav, '-Words', list]);
   const sound = fs.readFileSync(wav);
-  const seconds = (sound.length - 46) / sound.readUInt32LE(28); // the bytes of one second stand in the head of the file
+  const seconds = (sound.length - 46) / sound.readUInt32LE(28); // the bytes of one second stand in the head of the file; at 16 kHz the voice tells the times of its words rightly
   const starts = fs.readFileSync(list, 'utf8').split(/\r?\n/).filter(Boolean).map((row) => { const [at, count, t] = row.split('|').map(Number); return { at, count, t }; });
   const words = [...text.matchAll(/\S+/g)].map((m) => ({ text: m[0], start: starts.find((s) => s.at >= m.index && s.at < m.index + m[0].length)?.t }));
   const r3 = (t) => Math.round(t * 1000) / 1000;

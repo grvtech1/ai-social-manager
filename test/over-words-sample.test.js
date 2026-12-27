@@ -18,7 +18,7 @@ import { renderContent } from '../src/media/render.js';
 import { freshDb, settingsFor } from './helpers.js';
 import { skipUnlessFfmpeg } from './insert-trace-fixture.js';
 import { addFile } from './over-words-fixture.js';
-import { gardenFiles, presenterTake, spokenTalk } from './over-words-media.js';
+import { GARDEN_TALK, gardenFiles, presenterTake, spokenTalk } from './over-words-media.js';
 
 const SHOTS = process.env.ASM_SHOTS_DIR ?? '';
 const skip = skipUnlessFfmpeg() || (process.platform !== 'win32' && 'needs the voice of Windows') || (!SHOTS && 'only where its video is kept (ASM_SHOTS_DIR)');
@@ -30,7 +30,7 @@ test('from a new recording to the finished video: each file stands over exactly 
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const db = freshDb();
   const settings = settingsFor(db);
-  const talk = await spokenTalk(dir);
+  const talk = await spokenTalk(dir, [...GARDEN_TALK, ['Try one bed this spring and tell me what you grow.', 0.5]]);
   const seconds = Math.ceil(talk.seconds + 0.5);
   const take = await presenterTake(path.join(dir, 'recording.mp4'), seconds, { voice: talk.wav });
   const { contentId } = createRecording(db, settings, { title: 'My garden on one page', language: 'hinglish' });
