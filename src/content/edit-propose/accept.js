@@ -16,7 +16,7 @@ import { shownCues } from './inputs.js';
 import { JOB_TYPE, assertEnabled, noLongerFits, notReady, parseBody, refused, stale, unreadable, used } from './job.js';
 import { DIFF_MAX_RESULT_BYTES, MAX_ITEMS, REASON_MAX, REPLY_MAX, REQUEST_MAX, refusalFor } from './policy.js';
 import { plainStrings, plainText } from './text.js';
-import { projectAfter, validateProposal } from './validate.js';
+import { projectAfter, validateProposal, wordsOut } from './validate.js';
 
 const PICK = 'Choose the changes to use from this suggestion';
 const proposalId = z.string(PICK).min(1, PICK).max(60, PICK);
@@ -54,6 +54,9 @@ function readProposal(db, contentId, id) {
   return parsed.data;
 }
 
+/** Do the words that a stored word cut names by number still read as they did? */
+const sameWords = ({ said, command }, takes) => said === undefined || said === sha256(wordsOut(takes[command.takeId]?.words ?? [], command.ranges[0]));
+
 /** 'accepted', 'skipped' or null: what the creator did with the proposal (the audit log keeps it; no table of its own). */
 function usedAs(db, contentId, id) {
   const row = db.get("SELECT action FROM audit_log WHERE target = ? AND action IN ('editor.proposal.accept', 'editor.proposal.skip') AND json_extract(details_json, '$.proposalId') = ? ORDER BY id DESC LIMIT 1", contentId, id);
@@ -78,8 +81,7 @@ function recheck(db, settings, contentId, draft, picked) {
   if (why) throw refused(why);
   const verdict = validateProposal({ items: picked.map((p) => ({ cmd: p.ask, why: p.why })), reply: '' }, draft.project, ctx);
   if (verdict.rejected.length > 0) throw noLongerFits(verdict.rejected.map((r) => ({ index: picked[r.index]?.index ?? null, reason: r.reason })));
-  const sameWords = (a, stored) => stored.said === undefined || stored.said === sha256(a.said ?? '');
-  const same = verdict.accepted.length === picked.length && verdict.accepted.every((a) => canonicalJson(a.command) === canonicalJson(picked[a.index].command) && sameWords(a, picked[a.index]));
+  const same = verdict.accepted.length === picked.length && verdict.accepted.every((a) => canonicalJson(a.command) === canonicalJson(picked[a.index].command) && sameWords(picked[a.index], ctx.takes));
   if (!same) throw stale();
   return verdict.accepted.map((a) => a.command);
 }
@@ -116,13 +118,15 @@ export function skipProposal({ db, settings, contentId, proposalId: id }) {
   });
 }
 
-/** { state, draft }: 'accepted' / 'skipped' when used, 'stale' when the draft or the version moved on, else 'ready' (with the draft that was read). */
-function stateOf(db, contentId, id, stored) {
+/** { state, draft, ctx }: 'accepted' / 'skipped' when used, 'stale' when the draft, the version or the words it cuts moved on, else 'ready' (with the draft and the context that were read). */
+function stateOf(db, settings, contentId, id, stored) {
   const done = usedAs(db, contentId, id);
   if (done) return { state: done };
   try {
     const draft = getEditorDraft(db, contentId);
-    return { state: !draft.stale && stored.baseVersionId === draft.baseVersionId && stored.draftRev === draft.rev ? 'ready' : 'stale', draft };
+    if (draft.stale || stored.baseVersionId !== draft.baseVersionId || stored.draftRev !== draft.rev) return { state: 'stale' };
+    const ctx = proposalContext(db, settings, contentId, draft.project);
+    return stored.items.every((item) => sameWords(item, ctx.takes)) ? { state: 'ready', draft, ctx } : { state: 'stale' };
   } catch {
     return { state: 'stale' };
   }
@@ -142,10 +146,9 @@ function itemDiff(item, draft, ctx, diffCtx) {
  * One diff (or null) per stored item of a READY proposal under the size bound, made at read time and never stored. The context is
  * the one a new request gets and the one the history detail uses; any failure gives no diffs, never an error.
  */
-function itemDiffs(db, settings, contentId, stored, draft, resultBytes) {
-  if (!draft || resultBytes > DIFF_MAX_RESULT_BYTES) return [];
+function itemDiffs(db, contentId, stored, { draft, ctx }, resultBytes) {
+  if (resultBytes > DIFF_MAX_RESULT_BYTES) return [];
   try {
-    const ctx = proposalContext(db, settings, contentId, draft.project);
     // The history context has no caption cues, so a caption change would have no old wording: the cues the checks ran on are added.
     const cues = shownCues(ctx).map(({ start, end, text }) => ({ start, end, text: text.slice(0, 400) }));
     const diffCtx = { ...historyContext(db, contentId, draft.baseVersionId), cues };
@@ -170,7 +173,7 @@ export function proposalView(db, contentId, settings = {}) {
   const parsed = storedProposal.safeParse(parseJson(job.result_json, null));
   if (!parsed.success) return { ...head, status: 'failed', error: unreadable().message };
   const { items, ...rest } = parsed.data;
-  const { state, draft } = stateOf(db, contentId, job.id, parsed.data);
-  const diffs = state === 'ready' ? itemDiffs(db, settings, contentId, parsed.data, draft, Buffer.byteLength(job.result_json ?? '')) : [];
+  const { state, ...read } = stateOf(db, settings, contentId, job.id, parsed.data);
+  const diffs = state === 'ready' ? itemDiffs(db, contentId, parsed.data, read, Buffer.byteLength(job.result_json ?? '')) : [];
   return { ...head, state, proposal: { ...rest, items: items.map(({ index, command, why, flags }, i) => ({ index, kind: command?.type ?? null, why, flags, command, ...(diffs[i] ? { diff: diffs[i] } : {}) })) } };
 }

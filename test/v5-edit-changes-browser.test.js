@@ -210,7 +210,7 @@ describe('v5 Edit: what changed, one speed, and the ways out of a sentence, in t
       await click('[data-goline="1"]');
       await wait(`${q('.edock .dock-way')} !== null`);
       const ways = await evalJs('[...document.querySelectorAll(".edock .dock-way")].map((e) => [e.tagName, e.textContent, e.getAttribute("href") ?? ""])');
-      assert.deepEqual(ways, [['SPAN', 'Web page: press Next first', '']]);
+      assert.deepEqual(ways, [['SPAN', 'Show a web page: press Next first, it saves your changes', '']]);
       await evalJs(`${q('.edock')}.scrollIntoView({ block: 'center' })`);
       await shoot(`changes-dock-${width}`);
       await noSideways(width);

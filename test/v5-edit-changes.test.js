@@ -162,6 +162,6 @@ test('a sentence leads to a web page on it; with changes not saved the page wait
   assert.doesNotMatch(dockOf(video), /#\/files/, 'his files stand over the words from "Show over these words", so no link leads away to them');
   const waiting = dockOf({ ...video, unsaved: true });
   assert.doesNotMatch(waiting, /#\/page\//);
-  assert.match(waiting, /Web page: press Next first/);
+  assert.match(waiting, /Show a web page: press Next first, it saves your changes/);
   assert.doesNotMatch(dockOf(null), /#\/page/);
 });

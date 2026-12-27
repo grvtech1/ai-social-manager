@@ -133,6 +133,9 @@ function lineCheck(command, world) {
   return { ...plainCheck({ ...command, decision }), cutS: decision === 'drop' ? span(line.start, line.end) : 0 };
 }
 
+/** The words a word cut takes out, as they were heard. */
+export const wordsOut = (words, { firstWord, lastWord }) => words.slice(firstWord, lastWord + 1).map((w) => w.text).join(' ');
+
 function excludeCheck(command, world) {
   const take = world.takes.get(command.takeId);
   const { firstWord, lastWord } = command;
@@ -148,7 +151,7 @@ function excludeCheck(command, world) {
   // The model's short cut becomes the cut he makes by hand: an excluded range would make the join drop the whole telling of
   // that sentence (edit-words.js), and the Edit screen would not show it.
   const cut = { type: 'words.cut', takeId: command.takeId, ranges: [{ firstWord, lastWord }], cut: true };
-  return { ...plainCheck(cut), context: { takeWords: take.words }, cutS: to - from, said: take.words.slice(firstWord, lastWord + 1).map((w) => w.text).join(' ') };
+  return { ...plainCheck(cut), context: { takeWords: take.words }, cutS: to - from, said: wordsOut(take.words, command) };
 }
 
 function trimCheck(command, world) {

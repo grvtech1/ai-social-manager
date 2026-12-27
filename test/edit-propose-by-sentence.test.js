@@ -127,7 +127,12 @@ test('words cut by number are not cut when "Transcribe again" gave those numbers
   const f = twiceFixture();
   const { jobId } = await storeProposal(f, [cut(31, 32)]);
   saveWords(f, twiceWords().map((w, k) => (k === 32 ? { ...w, text: 'free' } : k === 33 ? { ...w, text: 'AI' } : w)));
+  const state = () => proposalView(f.db, f.contentId, f.settings).state;
   assert.throws(() => accept(f, jobId, [0]), (err) => err.status === 409);
+  assert.equal(state(), 'stale', 'after a reload the list does not say "ready" either');
+  saveWords(f, []);
+  assert.equal(state(), 'stale', 'nor when the words are gone');
   saveWords(f, twiceWords());
+  assert.equal(state(), 'ready');
   assert.equal(accept(f, jobId, [0]).project.package.takePlan.wordCuts.length, 1);
 });
