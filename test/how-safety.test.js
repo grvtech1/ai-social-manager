@@ -161,3 +161,14 @@ test('GET presenter names the clip the render would use', async () => {
   const stored = await callRoute(router(waiting), 'GET', `/api/content/${waiting.id}/presenter`);
   assert.deepEqual([stored.status, stored.data.presenter.assetId], [200, waiting.clip], 'the page still opens while the join runs');
 });
+
+test('the check says when the new video may post itself or cost credits', () => {
+  const warned = (v, extra) => { const said = checkHow(v.db, v.settings, v.id, choice(v, extra)); return [said.autoPost, said.paidVoice]; };
+  const publishing = { mode: 'auto', auto: { enabled: true } };
+  const paid = cameraVideo({ settingsPatch: { publishing, production: { voice: { provider: 'elevenlabs' } } } });
+  assert.deepEqual(warned(paid, { cardStyle: 'pink' }), [true, false], 'his own voice from the clip costs nothing');
+  assert.deepEqual(warned(paid, { presenter: { mode: 'none' } }), [true, true]);
+  assert.deepEqual(warned(cameraVideo(), { cardStyle: 'pink' }), [false, false]);
+  const waits = cameraVideo({ settingsPatch: { publishing, production: { voice: { provider: 'upload' } } } });
+  assert.deepEqual(warned(waits, { presenter: { mode: 'none' } }), [false, false], 'nothing is made now: it waits for his recording');
+});

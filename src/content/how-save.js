@@ -2,6 +2,7 @@
 // step its own older route saves (presenter-actions.js, cold-open.js); here they run one after another, the package is
 // checked once and saved once. checkHow says what a press would start, and saves nothing.
 import { coldOpenStep } from './cold-open.js';
+import { PAID_VOICES } from './line-edit-voice.js';
 import { validatePackage } from './package-schema.js';
 import { PLAN_WAIT, planApproved, settleApproval } from './plan-approval.js';
 import {
@@ -11,6 +12,7 @@ import {
 import { editCost, getItem } from './store.js';
 import { recordDecision } from '../analytics/edit-learning.js';
 import { AppError, conflict, invalid } from '../core/errors.js';
+import { voiceFor } from '../media/voice-engines.js';
 
 const TAKE_BACK = 'Take the OK back on Check first, then change how it looks.';
 // What he is told for a video that may not change any more (LOCKED in presenter-actions.js).
@@ -89,19 +91,23 @@ function planHow(db, settings, contentId, choice) {
 
 /**
  * What the press would do, with nothing saved: { unchanged: true } or { changed, waitingFor, appVoice, endsPlanOk,
- * approvalId, waitingPostIds }. `appVoice`: his own sound is replaced by the app's voice. `endsPlanOk`: his OK on the picture
- * plan ends. `approvalId`, `waitingPostIds`: his OK on the video and the posts that would be cancelled with it.
+ * approvalId, waitingPostIds, autoPost, paidVoice }. `appVoice`: his own sound is replaced by the app's voice. `endsPlanOk`:
+ * his OK on the picture plan ends. `approvalId`, `waitingPostIds`: his OK on the video and the posts that would be cancelled
+ * with it. `autoPost`, `paidVoice`: the video is made now, and it may then post itself, or its voice costs credits.
  */
 export function checkHow(db, settings, contentId, choice) {
   const { pkg, next, changed } = planHow(db, settings, contentId, choice);
   if (!changed.length) return { unchanged: true };
   const after = settleApproval(pkg, next);
+  const wait = waitingFor(db, settings, contentId, after) ?? (planHeldFor(db, settings, contentId, after) ? PLAN_WAIT : null);
   return {
     changed,
-    waitingFor: waitingFor(db, settings, contentId, after) ?? (planHeldFor(db, settings, contentId, after) ? PLAN_WAIT : null),
+    waitingFor: wait,
     appVoice: !usesAppVoice(db, settings, contentId, pkg) && usesAppVoice(db, settings, contentId, after),
     endsPlanOk: Boolean(pkg.fullAi) && planApproved(pkg) && !planApproved(after),
     ...editCost(db, contentId),
+    autoPost: !wait && settings.publishing.mode === 'auto' && Boolean(settings.publishing.auto?.enabled),
+    paidVoice: !wait && usesAppVoice(db, settings, contentId, after) && PAID_VOICES.has(voiceFor(settings, after).provider),
   };
 }
 
