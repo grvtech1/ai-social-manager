@@ -31,6 +31,7 @@ export const SCREEN_WORDS = Object.freeze({
   results: 'numbers views stats',
   calendar: 'days week plan schedule',
   pictures: 'image posts carousel photo',
+  recording: 'record phone video upload add footage camera take takes clip film file',
   settings: 'options setup',
   comments: 'inbox replies',
   ideas: 'find ideas topics news',

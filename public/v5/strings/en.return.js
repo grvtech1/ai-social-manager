@@ -6,5 +6,6 @@ export const returnWords = Object.freeze({
   toHome: 'Back to Home',
   toVideos: 'Back to My videos',
   toResults: 'Back to Results',
+  toRecording: 'Back to Edit your recording',
   saveGo: 'Save and go back',
 });

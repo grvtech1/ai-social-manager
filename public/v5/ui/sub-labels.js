@@ -11,7 +11,7 @@ import { LABELS } from '../strings/en.labels.js';
 // The first page of each row is the place in the bar; the others are its labels.
 const ROWS = Object.freeze({
   home: Object.freeze(['ideas', 'calendar', 'files']),
-  videos: Object.freeze(['pictures']),
+  videos: Object.freeze(['recording', 'pictures']),
   results: Object.freeze(['comments', 'learned']),
 });
 
