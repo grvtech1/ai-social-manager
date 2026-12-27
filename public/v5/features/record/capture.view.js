@@ -37,8 +37,10 @@ function takeRow(t, i, chosen) {
   return html`<li class="rec-take${t.id === chosen?.id ? ' on' : ''}"><button type="button" class="btn sm" data-act="pick" data-take="${t.id}" aria-pressed="${t.id === chosen?.id ? 'true' : 'false'}">${fmt(K.takeN, { n: i + 1, s: clock(t.seconds) })}${t.used ? html` · ${K.usedLine}` : t.id === chosen?.id ? html` · ${K.picked}` : ''}</button></li>`;
 }
 
-/** Where the take goes when he presses Use this take: said before he presses (what the server does is in src/content/takes-job.js and recording-route.js). */
-/** What goes where, before Use this take: a long Kaggle sentence is one short line, its whole text behind "More". */
+/**
+ * Where the take goes when he presses Use this take, said before he presses (what the server does is in src/content/takes-job.js and
+ * recording-route.js). A long Kaggle sentence is one short line, its whole text behind "More".
+ */
 function sends(source, id, truth) {
   const lines = sendsLines(source, truthOf(truth));
   const short = (line) => Object.entries(TRUTH.short).find(([key]) => TRUTH[key] === line)?.[1] ?? line;
