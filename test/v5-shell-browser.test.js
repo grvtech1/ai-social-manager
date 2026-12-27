@@ -188,6 +188,7 @@ describe('v5 Home in the browser', { skip }, () => {
     for (const width of [320, 360, 375, 376, 390, 414, 430, 450, 500, 640, 700, 860, 861, 1000, 1080, 1100]) {
       await open(width, 800);
       // release 11: a test machine has only a technician's setup lines, which are no chip: two of his own are said to be there
+      await wait('document.querySelector("#preflight") !== null'); // the check has answered: what is said now stays
       await evalJs("import('/v5/core/shell-state.js').then((m) => m.shellState.patch({ needs: 2, needsBlock: 0 }))");
       const got = JSON.parse(await evalJs(MEASURE));
       assert.equal(got.chips, 1, `${width}: the needs chip is on the page (the widest case)`);

@@ -45,24 +45,38 @@ const putOff = (keys) => {
 
 const HAS_VIDEO = new Set(['review', 'post']); // the screens an item opens when it has a finished video: only then is its length asked for
 
-const PAGE = html`<div class="wrap hm"><div class="day" id="day"><p class="date" id="day-slot"></p><div id="prompt-slot"></div><div class="posting" id="posting-slot"></div></div><div id="band-slot"></div><div id="comments-slot"></div>
+const PAGE = html`<div class="wrap hm"><div class="day" id="day"><div class="dcol" id="dcol"><p class="date" id="day-slot"></p><div id="brief-slot"></div></div><div id="prompt-slot"></div><div class="posting" id="posting-slot"></div></div><div id="band-slot"></div><div id="comments-slot"></div>
 <div class="desk" id="desk"><div id="now-slot"></div><p class="sr" id="now-say" role="status"></p><div id="pile-slot"></div></div><div class="wk" id="week-slot"></div>
 <div class="hgrid"><div class="hmain" id="after-slot"></div>
 <div class="rail"><div id="work-slot"></div><button type="button" class="hmore" aria-expanded="false" aria-controls="record-slot days-slot">${W.more}</button><div id="record-slot"></div><div id="pics-slot"></div><div id="days-slot"></div></div></div></div>`;
 
-// On a phone the thing that needs him comes first, then the topic box, the posting switch and the setup list; on a wide window
-// those stand on top. What he does not need every day is folded on a phone. A setup list with only a technician's lines has no
-// chip and only a quiet head: it stands at the end of the page, out of the first screen.
-// The parts are moved, not only painted elsewhere, so the keyboard goes the same way as the eye.
+// On a phone the thing that needs him comes first, then the topic box, the posting switch, the brief and the setup list; on a
+// wide window those stand on top. A setup list with only a technician's lines has no chip and only a quiet head: it stands at
+// the end of the page, out of the first screen. A part is moved only when its place changes: a move takes the focus away.
 function orderForWidth($, narrow = globalThis.matchMedia?.('(max-width: 640px)')) {
+  let tech = false;
+  const placeBand = () => {
+    if (tech) $('days-slot').after($('band-slot'));
+    else $(narrow?.matches ? 'comments-slot' : 'day').after($('band-slot'));
+  };
   const place = () => {
-    if (narrow?.matches) $('pile-slot').before($('day'), $('comments-slot'), $('band-slot'));
-    else $('desk').before($('day'), $('band-slot'), $('comments-slot'));
-    if ($('band-slot').querySelector('.tech-only')) $('days-slot').after($('band-slot'));
+    if (narrow?.matches) {
+      $('pile-slot').before($('day'), $('comments-slot'));
+      $('posting-slot').after($('brief-slot'));
+    } else {
+      $('desk').before($('day'), $('comments-slot'));
+      $('day-slot').after($('brief-slot'));
+    }
+    placeBand();
   };
   place();
   narrow?.addEventListener('change', place);
-  return Object.freeze({ place, stop: () => narrow?.removeEventListener('change', place) });
+  const technicianOnly = (next) => {
+    if (next === tech) return;
+    tech = next;
+    placeBand();
+  };
+  return Object.freeze({ technicianOnly, stop: () => narrow?.removeEventListener('change', place) });
 }
 
 export async function mount(view, route) {
@@ -111,7 +125,7 @@ export async function mount(view, route) {
     const markup = String(bandView(rows, setupCount));
     if (markup !== band) drawBand(slot, markup);
     band = markup;
-    order.place();
+    order.technicianOnly(Boolean(slot.querySelector('.tech-only')));
   };
   const readSetup = (mine) => loadPreflight(api).then((answer) => {
     if (!alive) return;
@@ -193,7 +207,7 @@ export async function mount(view, route) {
     if ((box.parentElement === $('day')) === !isFirst) return;
     const typing = box.contains(document.activeElement) ? document.activeElement : null;
     if (isFirst) $('now-slot').after(box);
-    else $('day-slot').after(box);
+    else $('dcol').after(box);
     view.querySelector('.hm').classList.toggle('first', isFirst);
     typing?.focus({ preventScroll: true });
   }

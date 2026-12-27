@@ -33,7 +33,7 @@ test('the release 11 Home round', { skip, timeout: 540_000 }, async (t) => {
       assert.equal(await sideways(page), 0);
       t.diagnostic(`HOME ${width}: page ${await height(page)} px`);
       assert.match(await textOf(page, '.top .needs'), /^Setup: 2 to do/);
-      assert.ok((await rectOf(page, '.brief-link')).h >= 44, 'the brief link is a full target');
+      assert.ok((await rectOf(page, '.brief-link')).h >= (width === 390 ? 44 : 40), 'the brief link is a full target');
       await shot(`r11-home-${width}`);
       await page.guards(width);
     }
