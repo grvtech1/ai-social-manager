@@ -15,7 +15,7 @@ export const prompterText = (model, { mirror, sizeStep }) => html`<div class="re
 /** The controls under it. `p` = the prompter state; `ui` = { full, fullOk }. */
 export function prompterControls(p, ui) {
   return html`<div class="rec-pbar" role="group" aria-label="${P.label}">
-<button type="button" class="btn k" data-act="ptoggle"${p.reduced ? html` disabled aria-describedby="rec-reduced"` : ''}>${icon(p.running ? 'pause' : 'play', { small: true })}${p.running ? P.stop : P.start}</button>
+<button type="button" class="btn" data-act="ptoggle"${p.reduced ? html` disabled aria-describedby="rec-reduced"` : ''}>${icon(p.running ? 'pause' : 'play', { small: true })}${p.running ? P.stop : P.start}</button>
 <button type="button" class="btn" data-act="pslower"${p.speed <= 0 ? html` disabled` : ''}>${P.slower}</button>
 <button type="button" class="btn" data-act="pfaster"${p.speed >= SPEEDS.length - 1 ? html` disabled` : ''}>${P.faster}</button>
 <span class="rec-speed" role="status">${fmt(P.speed, { n: p.speed + 1, total: SPEEDS.length })}</span>

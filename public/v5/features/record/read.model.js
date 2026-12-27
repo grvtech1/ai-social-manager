@@ -7,6 +7,7 @@ export { start, next, back, isDone, sizeUp, sizeDown, frames, filmMode } from '.
 
 const PLACE = 'v5.record.place.';
 const SIZE = 'v5.record.size';
+const SOURCE = 'v5.record.source';
 
 /** { title, lines, cues, hasMarks, lang } from the video's answer (GET /api/content/:id). Never throws. */
 export const lineCues = (detail) => linesFrom(detail);
@@ -31,6 +32,11 @@ export function readPlace(storage, id, lines) {
   if (!saved || saved.f !== fingerprint(lines)) return 0;
   return Number.isInteger(saved.i) && saved.i >= 0 && saved.i <= lines.length ? saved.i : 0;
 }
+
+/** What he chose to record, kept in this browser. */
+export const saveSource = (storage, source) => safe(() => (source === 'camera' || source === 'voice') && storage?.setItem(SOURCE, source));
+/** A video written for his face starts on the camera; any other on his last choice, else voice only. The camera opens only on his press. */
+export const presetSource = (detail, storage) => (detail?.version?.package?.presenter?.mode === 'camera' || safe(() => storage?.getItem(SOURCE), null) === 'camera' ? 'camera' : 'voice');
 
 export const saveSize = (storage, step) => safe(() => storage?.setItem(SIZE, String(clampStep(step))));
 export const readSize = (storage) => {
