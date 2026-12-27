@@ -13,6 +13,7 @@ import { bandsView } from '../public/v5/features/edit/edit.view.js';
 import { STRINGS } from '../public/v5/strings/en.js';
 import { fixture, rawRow } from './edit-history-helpers.js';
 import { callRoute } from './plan-hold-helpers.js';
+import { open, ID } from './v5-edit-route-kit.js';
 
 function opened() {
   const f = fixture();
@@ -198,4 +199,15 @@ test('Edit shows one quiet line for what was kept, and names what both changed',
   const band = String(bandsView({ staleVersion: true, staleWords: true, conflicts: both.draft.conflicts }));
   assert.ok(band.includes('Line 3 and the music also changed on another screen. Reset the edit.'), band);
   assert.ok(band.includes('data-reset'));
+});
+
+test('a step refused because the video changed elsewhere: the Edit page reads the draft again and offers no blind Retry', async (t) => {
+  const p = await open(t);
+  const reads = () => p.gets.filter((path) => path === `/api/content/${ID}/editor`).length;
+  const before = reads();
+  p.refuseWrite(1, 409, { code: 'conflict', message: 'This video was changed on another screen' });
+  await p.click({ w: '3' });
+  assert.equal(reads(), before + 1);
+  assert.doesNotMatch(p.shown('#e-sacts'), /data-retry/, 'the step counted with the old lines and words');
+  assert.equal(p.writes.length, 1);
 });

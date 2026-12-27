@@ -145,7 +145,7 @@ function checkedRow(db, id, rev, { allowStale = false, allowDamaged = false, cle
   if (found.rev !== rev) throw conflict('This draft changed in another window', 'Reload the draft before editing again. Your saved work has not been overwritten.');
   const { row, said, reread } = allowStale ? { row: found, said: {} } : followVersion(db, found, version, { cleanOnly });
   // The throw takes the move back with it: the next read makes it again and says what happened.
-  if (reread) throw conflict('This video was changed on another screen', 'Reload Edit, then do this again. Nothing of yours is lost.');
+  if (reread) throw conflict('This video was changed on another screen', 'Check the page, then do this again. Nothing of yours is lost.');
   if (!allowStale && row.base_version_id !== version.id) throw conflict(refusalOf(said.conflicts), 'Reset this draft to the new version, or keep it open while you inspect your saved history.');
   if (!allowDamaged) decode(row, version);
   return { row, version, said };
