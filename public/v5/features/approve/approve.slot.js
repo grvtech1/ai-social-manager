@@ -1,7 +1,8 @@
 // App v5 W3.2 S7: the Approve box as a slot of the Review screen (review.slots.js, contract in review.host.js). Browser only.
 // His ticks live in the host's memo (one visit to the page): a redraw keeps them, leaving the page drops them, and
 // freshTicks drops them when the video, its file, its checks or its latest approval changed. After an approve the ticks are
-// cleared and the screen loads again (it then shows the approved layout). memo = { ticks, note }: note says how the last
+// cleared and the screen loads again (it then shows the approved layout). memo = { ticks, note, minutes }: minutes is what
+// he wrote in the box that may stay empty (not a tick, so a changed video keeps it); note says how the last
 // press ended when the screen had to load again ('refused' or 'unknown'), shown once on the next drawing.
 // The Post screen (UI3 D1b) also gives ask (a question before anything is sent; the Review screen sends on the one press, as before),
 // blocked() (the sentence why nothing may be sent now, or '') and onBusy(true/false) around the request and the reading after it.
@@ -9,8 +10,9 @@
 //            him, else the reason Approve is grey (or the refusal sentence) is what to read.
 //   unknown: no answer, or the app failed (offline, timeout, 5xx): it may have been approved, so the screen loads again to show it.
 import { STRINGS } from '../../strings/en.js';
+import { MINUTES } from '../../strings/en.results-draw.js';
 import { postApprove } from './approve.api.js';
-import { EMPTY_TICKS, approveModel, freshTicks, tickAccept, tickBox, tickScreen } from './approve.model.js';
+import { EMPTY_TICKS, approveModel, freshTicks, minutesOf, tickAccept, tickBox, tickScreen } from './approve.model.js';
 import { approveView } from './approve.view.js';
 import { focusInPlace } from '../../core/focus-in-place.js';
 
@@ -21,7 +23,7 @@ const unknownEnd = (err) => err?.code === 'offline' || err?.code === 'timeout' |
 function handleOf(el) {
   if (!el?.hasAttribute) return '';
   for (const a of ['data-box', 'data-screen']) if (el.hasAttribute(a)) return `[${a}="${CSS.escape(el.getAttribute(a))}"]`;
-  for (const a of ['data-accept', 'data-ask', 'data-yes', 'data-go']) if (el.hasAttribute(a)) return `[${a}]`;
+  for (const a of ['data-accept', 'data-ask', 'data-yes', 'data-go', 'data-minutes']) if (el.hasAttribute(a)) return `[${a}]`;
   return '';
 }
 
@@ -33,18 +35,29 @@ export const approveSlot = Object.freeze({
     let asking = false;
     const was = memo.get();
     let ticks = freshTicks(detail, was?.ticks ?? EMPTY_TICKS);
+    let minutes = was?.minutes ?? '';
     // A note belongs to the press that made it: still the same ticks (nothing changed), or for 'refused' ticks just dropped.
     const same = ticks === was?.ticks;
     let say = was?.note === 'unknown' ? (same ? A.unknown : '') : was?.note === 'refused' ? (same ? A.refused : A.changed) : '';
-    const keep = (next) => { ticks = next; memo.set(Object.freeze({ ticks, note: '' })); };
+    const keep = (next) => { ticks = next; memo.set(Object.freeze({ ticks, note: '', minutes })); };
     keep(ticks);
 
     function draw() {
       const active = globalThis.document.activeElement;
       const handle = el.contains(active) ? handleOf(active) : '';
-      el.innerHTML = String(approveView(approveModel(detail, ticks), { busy, say, asking }));
+      el.innerHTML = String(approveView(approveModel(detail, ticks), { busy, say, asking, minutes }));
       if (handle) focusInPlace(el.querySelector(handle));
     }
+
+    // Kept as he types; nothing is drawn again, so the cursor stays where it is.
+    el.addEventListener('input', (ev) => {
+      if (busy || !ev.target.hasAttribute?.('data-minutes')) return;
+      minutes = ev.target.value;
+      keep(ticks);
+      if (say !== MINUTES.bad) return;
+      say = '';
+      el.querySelector('.ap-say')?.remove();
+    }, { signal: stop.signal });
 
     el.addEventListener('change', (ev) => {
       const box = ev.target;
@@ -76,8 +89,12 @@ export const approveSlot = Object.freeze({
       if (asking && ev.target.closest('[data-go]')) { focusInPlace(el.querySelector('[data-ask]')); return; }
       const yes = asking && Boolean(ev.target.closest('[data-yes]'));
       if (!yes && (asking || !ev.target.closest('[data-go]'))) return;
-      const body = approveModel(detail, ticks)?.body;
-      if (!body) return;
+      const ready = approveModel(detail, ticks)?.body;
+      if (!ready) return;
+      // A number that cannot be kept is said before anything is sent: it must not be dropped without a word.
+      const took = minutesOf(minutes);
+      if (!took.ok) { say = MINUTES.bad; asking = false; draw(); el.querySelector('[data-minutes]')?.focus(); return; }
+      const body = took.minutes === null ? ready : { ...ready, minutesSpent: took.minutes };
       const why = blocked();
       if (why) { say = why; asking = false; draw(); el.querySelector('[data-go]')?.focus(); return; }
       say = '';
@@ -92,12 +109,13 @@ export const approveSlot = Object.freeze({
       draw();
       try {
         await postApprove(api, detail.item.id, body);
+        minutes = '';
         keep(EMPTY_TICKS);
         if (alive) await reload();
       } catch (err) {
         if (!alive) return;
         busy = false;
-        memo.set(Object.freeze({ ticks, note: unknownEnd(err) ? 'unknown' : 'refused' }));
+        memo.set(Object.freeze({ ticks, note: unknownEnd(err) ? 'unknown' : 'refused', minutes }));
         await reload();
       } finally {
         onBusy(false);
