@@ -280,7 +280,12 @@ test('the other screens in a 1280 x 580 window', { skip, timeout: 900_000 }, asy
     const picked = await ends('plan-split-picked');
     await open('twice');
     const twice = await ends('plan-twice-phone');
-    for (const [name, found] of [opened, picked, twice]) assert.ok(found.answers <= found.bar, `${name}: the answers end at ${found.answers}, the bar begins at ${found.bar}`);
+    await go(`#/plan/${seed.split}`, "!!document.querySelector('[data-plan=ask-again]')");
+    await click(page, '[data-plan="ask-again"]');
+    await page.wait("!!document.querySelector('.pl-ask .acts')");
+    await sleep(600);
+    const again = await ends('plan-again-phone');
+    for (const [name, found] of [opened, picked, twice, again]) assert.ok(found.answers <= found.bar, `${name}: the answers end at ${found.answers}, the bar begins at ${found.bar}`);
   });
 
   await t.test('5. Your files, Delete: the whole question with both buttons comes into sight', async () => {

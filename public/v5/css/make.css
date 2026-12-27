@@ -361,3 +361,9 @@
   .mk-next > .mk-why, .mk-next > .mk-reel { grid-column: 1 / -1; }
   .mk-next > .mk-why:empty { display: none; }
 }
+
+/* at the width of the laptop the looks and their switch do not fit beside the name: the name takes the line above them, so the switch stays beside the looks */
+@media (min-width: 1101px) and (max-width: 1399px) {
+  .mk-lrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .mk-lrow > .mk-lab { grid-column: 1 / -1; }
+}
