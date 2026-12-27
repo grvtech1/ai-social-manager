@@ -1,7 +1,8 @@
 // How one video looks, all its choices in one press (the new look's "How it looks" sheet).
 //
 // PUT  /api/content/:id/how        { versionId, presenter?{mode, assetId, focusY, background}, look?, splitOrder?,
-//                                    cardStyle?, layouts?{ sceneId: 'half'|'full' }, coldOpen? ('auto' | null | sceneId) }
+//                                    cardStyle?, layouts?{ sceneId: 'half'|'full' }, coldOpen? ('auto' | null | sceneId),
+//                                    expectedApprovalId?, expectedWaitingPostIds? (409 approval_changed when they differ) }
 //                                  -> { versionNo, changed[], queued | waitingFor } or { unchanged: true }
 // POST /api/content/:id/how/check  the same body -> what that press would start; nothing is saved.
 //
@@ -12,6 +13,7 @@ import { ok, readJson } from './http.js';
 
 const SCENE_ID = /^[a-z0-9-]{1,12}$/; // as src/content/package-schema.js has it
 const MOST_LINES = 60;
+const MOST_POSTS = 20;
 const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const text = (v) => typeof v === 'string' && v.length > 0 && v.length <= 100;
 
@@ -31,6 +33,17 @@ function layoutsOf(v) {
   return Object.fromEntries(entries);
 }
 
+/** The OK and the waiting posts the page asked him about: passed on only when it names them. */
+function namedOf({ expectedApprovalId, expectedWaitingPostIds }) {
+  if (expectedApprovalId !== undefined && expectedApprovalId !== null && !text(expectedApprovalId)) throw invalid('Open How it looks again: the OK it names is not right');
+  const posts = expectedWaitingPostIds;
+  if (posts !== undefined && !(Array.isArray(posts) && posts.length <= MOST_POSTS && posts.every(text))) throw invalid('Open How it looks again: the posts it names are not right');
+  return {
+    ...(expectedApprovalId === undefined ? {} : { expectedApprovalId }),
+    ...(posts === undefined ? {} : { expectedWaitingPostIds: posts }),
+  };
+}
+
 /** The body's shape; only the choices it names are passed on. */
 export function readChoice(body) {
   if (!isObject(body) || !text(body.versionId)) throw invalid('Open How it looks again: the version on screen is missing');
@@ -43,6 +56,7 @@ export function readChoice(body) {
   }
   return {
     versionId,
+    ...namedOf(body),
     ...(presenter === undefined ? {} : { presenter: presenterOf(presenter) }),
     ...(look === undefined ? {} : { look }),
     ...(splitOrder === undefined ? {} : { splitOrder }),

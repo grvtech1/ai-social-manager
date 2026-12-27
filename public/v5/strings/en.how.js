@@ -12,6 +12,7 @@ export const HOW = Object.freeze({
   generic: 'This could not be done. Try again.',
   who: Object.freeze({
     title: 'Who is on screen', camera: 'Your recording', photo: 'Your photo', avatar: 'Avatar clip', none: 'Nobody',
+    file: 'File: {name}',
     marked: 'An avatar clip is always marked as AI.', copied: 'It speaks with a copied voice, so the voice is marked too.',
   }),
   stand: Object.freeze({
@@ -52,10 +53,10 @@ export const HOW = Object.freeze({
     waits: 'This makes one new version. The video then waits for {what}.',
     appVoice: "The app's voice will speak the words, not you.",
     endsPlan: 'Your OK on the picture plan ends.',
-    dirty: 'Your unsaved changes on Edit will be left behind.',
-    ask: 'You have unsaved changes on Edit. If you use this now, they are left behind.',
-    anyway: 'Use it anyway',
-    finish: 'Finish on Edit first',
+    endsOk: 'Your OK on this video ends. You check the video again after.',
+    endsOkPosts: 'Your OK on this video ends and the waiting posts are cancelled. You check the video again after.',
+    ask: 'Use it?',
+    anyway: 'Yes, use it',
     keep: 'Go back',
     phone: 'Change how a video looks at the laptop.',
     done: 'Saved as version {n}. The video is being made again.',

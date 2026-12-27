@@ -15,7 +15,7 @@ import { presenterMode } from './presenter.js';
 import { waitingFor } from './presenter-actions.js';
 
 const CLIP_VOICE = new Set(['camera', 'avatar']);
-const PAID_VOICES = new Set(['elevenlabs', 'openai']);
+export const PAID_VOICES = new Set(['elevenlabs', 'openai']);
 
 /** `version` = the current version row: a finished reel is told by its maker or by the render in use (finished-file.js). */
 export function lineVoiceKind(db, settings, contentId, pkg, version = null) {

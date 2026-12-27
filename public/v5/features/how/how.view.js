@@ -4,9 +4,11 @@ import { html } from '../../core/html.js';
 import { placeNames } from '../../core/place-names.js';
 import { fmt } from '../../strings/en.js';
 import { HOW as W } from '../../strings/en.how.js';
+import { REMAKE } from '../../strings/en.remake.js';
 import { icon } from '../../ui/icons.js';
-import { CARDS, LOOKS, ORDERS, ROOMS, controlsOf, effective } from './how.model.js';
+import { CARDS, LOOKS, ORDERS, ROOMS, controlsOf, effective, endsOk } from './how.model.js';
 import { cardPrint } from './how.sketch.js';
+import { toEditView } from '../script/ways.view.js';
 
 const off = (yes) => (yes ? html` aria-disabled="true"` : '');
 
@@ -22,7 +24,9 @@ const strip = (name, title, body, note = null) => html`<div class="hw-strip hw-s
 
 export function whoView(screen, draft) {
   const avatar = draft.mode === 'avatar' ? `${W.who.marked}${screen.copiedVoice ? ` ${W.who.copied}` : ''}` : null;
-  return strip('mode', W.who.title, screen.modes.map((m) => option('mode', m, W.who[m], draft.mode === m)), avatar);
+  const name = draft.mode === 'none' ? null : screen.files[draft.mode]?.original_name;
+  const file = name ? html`<span class="hw-file">${fmt(W.who.file, { name })}</span> ` : null;
+  return strip('mode', W.who.title, screen.modes.map((m) => option('mode', m, W.who[m], draft.mode === m)), file || avatar ? html`${file}${avatar}` : null);
 }
 
 /** The slider has no value in its markup: the route sets it, so that dragging is never interrupted by a redraw. */
@@ -69,6 +73,16 @@ export function firstView(screen, draft) {
   return strip('coldOpen', W.first.title, options, note);
 }
 
+/** What the press would end or start that he must say yes to, as the check found it (money and auto-post in Check's words). */
+function costs(check) {
+  const P = W.press;
+  return [
+    endsOk(check) ? (check.waitingPostIds?.length ? P.endsOkPosts : P.endsOk) : null,
+    check?.paidVoice ? REMAKE.paid : null,
+    check?.autoPost ? REMAKE.autoOn : null,
+  ].filter(Boolean);
+}
+
 /** What the press starts and ends, one sentence after another. `ui.check` is the server's answer for exactly these choices. */
 export function sayPress(screen, draft, ui, somethingChanged) {
   const P = W.press;
@@ -82,7 +96,7 @@ export function sayPress(screen, draft, ui, somethingChanged) {
     waitingFor ? fmt(P.waits, { what: placeNames(waitingFor) }) : P.starts,
     appVoice ? P.appVoice : null,
     endsPlanOk ? P.endsPlan : null,
-    screen.dirty ? P.dirty : null,
+    ...costs(ui.check),
   ].filter(Boolean);
 }
 
@@ -91,9 +105,9 @@ export function pressView(screen, draft, ui, somethingChanged) {
   const says = sayPress(screen, draft, ui, somethingChanged);
   const ready = screen.laptop && somethingChanged && ui.check && !ui.check.unchanged && !ui.checkError;
   const openCheck = ui.done && !somethingChanged ? html`<a class="btn" href="#/review/${encodeURIComponent(screen.id)}">${W.openCheck}</a>` : null;
-  const error = ui.saveError ? html`<p class="hw-said bad" role="alert">${ui.saveError}</p>` : null;
+  const error = ui.saveError ? html`<p class="hw-said bad" role="alert">${ui.saveError}${toEditView({ toEdit: ui.toEdit ? screen.id : null })}</p>` : null;
   if (ui.asking) {
-    return html`${error}<div class="hw-ask" role="alertdialog" aria-labelledby="hw-ask-t"><p id="hw-ask-t">${P.ask}</p><button type="button" class="btn y" data-act="anyway" data-focus="anyway">${P.anyway}</button><a class="btn" href="#/edit/${encodeURIComponent(screen.id)}">${P.finish}</a><button type="button" class="btn" data-act="back" data-focus="back">${P.keep}</button></div>`;
+    return html`${error}<div class="hw-ask" role="alertdialog" aria-labelledby="hw-ask-t"><p id="hw-ask-t">${costs(ui.check).map((s) => html`<span>${s}</span> `)}${P.ask}</p><button type="button" class="btn y" data-act="anyway" data-focus="anyway">${P.anyway}</button><button type="button" class="btn" data-act="back" data-focus="back">${P.keep}</button></div>`;
   }
   return html`${error}<div class="hw-foot"><p class="hw-say">${says.map((s) => html`<span>${s}</span> `)}</p>${openCheck}${somethingChanged ? html`<button type="button" class="btn" data-act="reset" data-focus="reset">${P.reset}</button>` : null}<button type="button" class="btn y" data-act="use" data-focus="use"${off(!ready || ui.saving)}>${ui.saving ? P.saving : P.use}</button></div>`;
 }

@@ -1,5 +1,5 @@
-// The still of him that stands in the drawing: his photo, a frame of his own take, or a frame read from the clip in this
-// browser. Every address is this app's own; nothing is sent anywhere. Browser only.
+// The still of him that stands in the drawing: his photo, or a frame read in this browser from the very clip that will be
+// used. Every address is this app's own; nothing is sent anywhere. Browser only.
 const WAIT_MS = 8000;
 const WIDE = 720; // a drawing needs no more
 
@@ -43,10 +43,5 @@ const frameOf = (url, doc) => new Promise((resolve) => {
 export async function stillOf(screen, mode, doc) {
   const file = screen.files[mode];
   if (mode === 'photo') return file ? picture(file.url, doc) : null;
-  if (mode === 'camera' && screen.take) {
-    const t = Math.min(1, screen.take.seconds / 2).toFixed(1);
-    const still = await picture(`/api/takes/${encodeURIComponent(screen.take.id)}/frame?t=${t}`, doc);
-    if (still) return still;
-  }
   return (mode === 'camera' || mode === 'avatar') && file ? frameOf(file.url, doc) : null;
 }

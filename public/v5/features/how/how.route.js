@@ -15,7 +15,7 @@ import { HOW as W } from '../../strings/en.how.js';
 import { blockView, cardsView, failedView, firstView, headView, himView, leaveView, linesView, loadingView, pressView, sayPress, standNote, standView, topView, whoView } from './how.view.js';
 
 const LANG = Object.freeze({ en: 'en', hi: 'hi', hinglish: 'hi-Latn' });
-const UI = Object.freeze({ check: null, checkError: '', saving: false, saveError: '', asking: false, done: null, leaving: false });
+const UI = Object.freeze({ check: null, checkError: '', saving: false, saveError: '', toEdit: false, asking: false, done: null, leaving: false });
 const SLOTS = ['top', 'head', 'leave', 'state', 'sketch', 'caption', 'who', 'stand', 'standNote', 'him', 'lines', 'cards', 'first', 'press'];
 const PAGE = html`<div class="wrap hw-page"><div data-slot="top"></div><p class="sr" role="status" aria-live="polite" data-slot="live"></p><div data-slot="head"></div><div data-slot="leave"></div><div data-slot="state">${loadingView()}</div><div class="hw-desk" data-desk hidden><figure class="hw-board"><span class="hw-tape">${W.drawing.tape}</span><div data-slot="sketch"></div><figcaption data-slot="caption"></figcaption></figure><div class="hw-choices"><div data-slot="who"></div><div data-slot="stand"></div><div data-slot="standNote"></div><div data-slot="him"></div><div data-slot="lines"></div><div data-slot="cards"></div><div data-slot="first"></div></div></div><div class="hw-press" data-slot="press"></div></div>`;
 
@@ -49,11 +49,12 @@ export async function mount(view, route) {
     desk.hidden = Boolean(screen.block);
     slot('press').hidden = Boolean(screen.block);
     if (screen.block) return;
-    const still = stills[draft.mode] ?? null;
+    const key = stillKey(screen, draft.mode);
+    const still = stills[key] ?? null;
     const sketch = sketchOf(screen, draft, still);
     const now = effective(screen, draft);
     put('sketch', sketchView(sketch, still));
-    put('caption', html`<p>${sketch.sentence}</p>${!still && sketch.him && stills[draft.mode] === null ? html`<p class="hw-note">${W.drawing.noStill}</p>` : null}`);
+    put('caption', html`<p>${sketch.sentence}</p>${!still && sketch.him && stills[key] === null ? html`<p class="hw-note">${W.drawing.noStill}</p>` : null}`);
     put('who', whoView(screen, draft));
     put('stand', standView(screen, draft));
     const slider = slot('stand').querySelector('input[name="focusY"]');
@@ -72,24 +73,25 @@ export async function mount(view, route) {
   const set = (patch) => { state = Object.freeze({ ...state, ...patch }); draw(); };
   const setUi = (patch) => set({ ui: Object.freeze({ ...state.ui, ...patch }) });
 
-  /** His picture for the chosen presenter, read once; null = there is none to draw. */
+  // One still for each file: after a save another clip may stand behind the same choice.
+  const stillKey = (screen, mode) => screen.files[mode]?.id ?? mode;
+
+  /** His picture from the file of the chosen presenter, read once; null = there is none to draw. */
   async function needStill() {
     const { screen, draft, stills } = state;
     const { mode } = draft;
-    if (mode === 'none' || Object.hasOwn(stills, mode)) return;
-    set({ stills: Object.freeze({ ...stills, [mode]: undefined }) });
+    const key = stillKey(screen, mode);
+    if (mode === 'none' || Object.hasOwn(stills, key)) return;
+    set({ stills: Object.freeze({ ...stills, [key]: undefined }) });
     const still = await stillOf(screen, mode, document).catch((err) => { console.warn('The still could not be read', err); return null; });
-    if (!gone) set({ stills: Object.freeze({ ...state.stills, [mode]: still }) });
+    if (!gone) set({ stills: Object.freeze({ ...state.stills, [key]: still }) });
   }
 
   async function load({ done = null } = {}) {
     try {
-      const [presenter, plan, cold, editor] = await Promise.all([
-        calls.presenter(id), calls.storyboard(id), calls.coldOpen(id),
-        calls.editor(id).catch((err) => { console.warn('The saved changes on Edit could not be read', err); return null; }),
-      ]);
+      const [presenter, plan, cold] = await Promise.all([calls.presenter(id), calls.storyboard(id), calls.coldOpen(id)]);
       if (gone) return;
-      const screen = screenOf(id, { presenter, plan, cold, editor });
+      const screen = screenOf(id, { presenter, plan, cold });
       const draft = startDraft(screen);
       set({ screen, draft: state.draft ? seeView(draft, state.draft.view) : draft, ui: Object.freeze({ ...UI, done }) });
       press.recheck();
@@ -107,7 +109,7 @@ export async function mount(view, route) {
 
   /** A new draft: what was said about the last press no longer stands, and the server is asked again. */
   function draftTo(draft) {
-    set({ draft, ui: Object.freeze({ ...state.ui, saveError: '', asking: false, done: null }) });
+    set({ draft, ui: Object.freeze({ ...state.ui, saveError: '', toEdit: false, asking: false, done: null }) });
     press.recheck();
     needStill();
   }
@@ -129,7 +131,7 @@ export async function mount(view, route) {
     see: (el) => draftTo(seeView(state.draft, `line:${el.dataset.line}`)),
     reset: () => { draftTo(seeView(startDraft(state.screen), state.draft.view)); focus(`mode-${state.screen.mode}`); },
     use: async () => { await press.use(); if (state.ui.asking) focus('back'); },
-    anyway: () => press.save(),
+    anyway: async () => { await press.save(); if (state.ui.asking) focus('back'); },
     back: () => { setUi({ asking: false }); focus('use'); },
     reload: () => { put('state', loadingView()); load(); },
     'leave-yes': () => answerLeave?.(true),

@@ -33,15 +33,18 @@ function blockOf(id, video, mode) {
   return null;
 }
 
-/** The file each choice of presenter would use: the one on the video now, else the newest of this video, else the newest. */
+/**
+ * The file each choice of presenter would use. For the one on screen now: the file the video names (a photo with none: the one
+ * of Settings), and no other. For another: the file a change to it sends (photo of Settings, newest of this video, newest).
+ */
 function filesOf(id, presenter) {
   const now = presenter.presenter ?? {};
   const usual = presenter.defaults?.photoAssetId;
   const pick = (mode) => {
     const list = presenter.files?.[mode] ?? [];
-    return (now.mode === mode ? list.find((a) => a.id === now.assetId) : null)
-      ?? (mode === 'photo' ? list.find((a) => a.id === usual) : null)
-      ?? list.find((a) => a.content_id === id) ?? list[0] ?? null;
+    const byId = (fileId) => list.find((a) => a.id === fileId) ?? null;
+    if (now.mode === mode) return byId(now.assetId) ?? (mode === 'photo' && !now.assetId ? byId(usual) : null);
+    return (mode === 'photo' ? byId(usual) : null) ?? list.find((a) => a.content_id === id) ?? list[0] ?? null;
   };
   return Object.freeze({ camera: pick('camera'), photo: pick('photo'), avatar: pick('avatar') });
 }
@@ -59,8 +62,8 @@ const lineOf = (scene, i) => Object.freeze({
   card: scene.clip === 'page' || scene.clip === 'motion', moving: MOVING.includes(scene.clip),
 });
 
-/** From GET presenter, storyboard, cold-open and (when it answers) editor: everything the sheet needs. */
-export function screenOf(id, { presenter, plan, cold, editor = null }) {
+/** From GET presenter, storyboard and cold-open: everything the sheet needs. */
+export function screenOf(id, { presenter, plan, cold }) {
   const now = presenter.presenter ?? { mode: 'none' };
   const defaults = presenter.defaults ?? {};
   const mode = now.mode ?? 'none';
@@ -95,8 +98,6 @@ export function screenOf(id, { presenter, plan, cold, editor = null }) {
     coldMode: cold?.mode ?? 'auto',
     suggestion: cold?.suggestion?.sceneId ?? null,
     openers: Object.freeze(openers),
-    dirty: Boolean(editor?.dirty && !editor?.stale),
-    take: (editor?.takes ?? []).find((t) => t.seconds > 0) ?? null, // the still of his own take stands in the drawing
   });
 }
 
@@ -178,6 +179,15 @@ export function changesOf(screen, draft) {
 }
 
 export const changed = (screen, draft) => Object.keys(changesOf(screen, draft)).length > 0;
+
+/** True when the press would end his OK on the video, and with it the posts that wait. */
+export const endsOk = (check) => Boolean(check?.approvalId) || (check?.waitingPostIds?.length ?? 0) > 0;
+
+/** What the press names so that the server ends exactly the OK and the posts he was asked about, and no others. */
+export const namedOf = (check) => (endsOk(check) ? { expectedApprovalId: check.approvalId, expectedWaitingPostIds: check.waitingPostIds } : {});
+
+/** Whether he is asked before the press: something of his ends, or the new video may post itself or cost credits. */
+export const asksFirst = (check) => endsOk(check) || Boolean(check?.autoPost) || Boolean(check?.paidVoice);
 
 /** True when the drawing of `view` shows him at all. */
 const showsHim = (screen, draft, view) => {

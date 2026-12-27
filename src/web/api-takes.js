@@ -175,7 +175,7 @@ export function registerTakes(router, ctx) {
   // One job of each kind at a time per video: a second click while one runs returns the same job.
   for (const [route, type] of [['transcribe', 'takes.transcribe'], ['plan', 'takes.plan'], ['join', 'takes.join']]) {
     router.post(`/api/content/:id/takes/${route}`, async (req, res, { id }) => {
-      editablePackage(db, id);
+      editablePackage(db, id, { asStored: true });
       const takes = takesOf(db, id);
       if (type !== 'takes.join' && !takes.length) throw invalid('Upload your takes first');
       // "Transcribe again": named takes of this video get a new transcript (an older one missed some of his speech).
@@ -187,7 +187,7 @@ export function registerTakes(router, ctx) {
   // He changes one point: another attempt, or which of the words he added stay.
   router.put('/api/content/:id/takes/plan/:sceneId', async (req, res, { id, sceneId }) => {
     const b = await readJson(req);
-    const pkg = editablePackage(db, id);
+    const pkg = editablePackage(db, id, { asStored: true });
     if (!pkg.takePlan) throw invalid('Plan the takes first');
     const point = pkg.takePlan.points.find((p) => p.sceneId === sceneId);
     if (!point) throw notFound('Point');
@@ -205,7 +205,7 @@ export function registerTakes(router, ctx) {
   // a take holds left out of the video, or put back. Deciding what is already so makes no new version.
   router.put('/api/content/:id/takes/lines/:lineId', async (req, res, { id, lineId }) => {
     const b = await readJson(req);
-    const pkg = editablePackage(db, id);
+    const pkg = editablePackage(db, id, { asStored: true });
     if (!pkg.takePlan) throw invalid('Plan the takes first');
     const decision = b.decision === null || b.decision === undefined ? null : String(b.decision);
     const lid = String(lineId).slice(0, 60);
@@ -227,7 +227,7 @@ export function registerTakes(router, ctx) {
   // video's own (null).
   router.put('/api/content/:id/takes/pauses', async (req, res, { id }) => {
     const b = await readJson(req);
-    const pkg = editablePackage(db, id);
+    const pkg = editablePackage(db, id, { asStored: true });
     if (!pkg.takePlan) throw invalid('Plan the takes first');
     const asked = pausesOf(b);
     const merged = { ...pkg.takePlan.pauseScales, ...asked };
@@ -243,7 +243,7 @@ export function registerTakes(router, ctx) {
   // His pace for this video's join (lines engine): 1 (as recorded) to 1.05.
   router.put('/api/content/:id/takes/speed', async (req, res, { id }) => {
     const b = await readJson(req);
-    const pkg = editablePackage(db, id);
+    const pkg = editablePackage(db, id, { asStored: true });
     if (!pkg.takePlan) throw invalid('Plan the takes first');
     const speed = paceOf(b);
     const v = addVersion(db, id, { ...pkg, takePlan: { ...pkg.takePlan, speed } }, { createdBy: 'owner', note: `Takes: pace ${speed}x`, actor: 'owner' });

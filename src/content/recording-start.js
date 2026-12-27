@@ -89,7 +89,7 @@ const offThread = (step, input) => new Promise((resolve) => {
 export async function firstEditAhead({ db, contentId, answer = null }) {
   try {
     if (getSettings(db).aiEdit.firstEdit !== 'all' || !isRecordingItem(db, contentId)) return null;
-    const pkg = editablePackage(db, contentId);
+    const pkg = editablePackage(db, contentId, { asStored: true });
     const takes = allTakes(db, contentId);
     if (!takes.length) return null;
     const step = mayMake(db, contentId, pkg, currentVersion(db, contentId), true) ? 'makeFirstEdit' : 'newTelling';
@@ -113,7 +113,7 @@ function stepNow(ahead, step, input) {
 export async function meaningForRecording({ db, secrets, settings, contentId, jobId = null, log = () => {}, ask = askMeaning }) {
   try {
     if (settings.aiEdit?.firstEdit !== 'all' || !isRecordingItem(db, contentId)) return null;
-    const pkg = editablePackage(db, contentId);
+    const pkg = editablePackage(db, contentId, { asStored: true });
     if (!mayMake(db, contentId, pkg, currentVersion(db, contentId), true)) return null;
     const takes = allTakes(db, contentId);
     const fit = takes.length ? (await offThread('fitting', { pkg, takes }))?.result : null;
@@ -141,7 +141,7 @@ function fromAllTakes(db, contentId, pkg, { answer, ahead }) {
  * Returns { editReady: true, versionId, versionNo, lines, unchanged? } or { editExists: true, versionId }. No join, no render.
  */
 export function startRecordingEdit(db, contentId, log = () => {}, { answer = null, ahead = null } = {}) {
-  const pkg = editablePackage(db, contentId);
+  const pkg = editablePackage(db, contentId, { asStored: true });
   if (!isRecordingOrigin(pkg)) throw conflict('This video was not started from a recording');
   const current = currentVersion(db, contentId);
   const all = getSettings(db).aiEdit.firstEdit === 'all';

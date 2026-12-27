@@ -3,7 +3,8 @@
 import { fmt } from '../../strings/en.js';
 import { HOW as W } from '../../strings/en.how.js';
 import { placeNames } from '../../core/place-names.js';
-import { changesOf } from './how.model.js';
+import { keepingEdit } from '../script/edit-draft.js';
+import { asksFirst, changesOf, namedOf } from './how.model.js';
 
 const WAIT_MS = 250;
 
@@ -39,28 +40,48 @@ export function createPress(page) {
     }, WAIT_MS);
   }
 
-  /** The one press that changes the video. */
-  async function save() {
-    if (page.get().ui.saving) return;
-    page.setUi({ saving: true, asking: false, saveError: '' });
+  /** The OK or a waiting post changed since the check (on the phone, in another tab): read it again and ask him. */
+  async function askAgain(why) {
+    asked += 1;
+    const mine = asked;
     try {
-      const saved = await page.calls.save(page.id, bodyNow());
+      const check = await page.calls.check(page.id, bodyNow());
+      if (mine === asked && !page.gone()) page.setUi({ saving: false, saveError: why, check, asking: asksFirst(check) });
+    } catch (err) {
+      if (mine === asked && !page.gone()) page.setUi({ saving: false, check: null, checkError: err?.message || W.generic });
+    }
+  }
+
+  /**
+   * The one press that changes the video. Unsaved work on Edit stops it here, however long the sheet has been open. It names
+   * the OK and the posts of the check he was shown, so they cannot go unasked.
+   */
+  async function save() {
+    const { ui } = page.get();
+    if (ui.saving) return;
+    page.setUi({ saving: true, asking: false, saveError: '', toEdit: false });
+    try {
+      const body = { ...bodyNow(), ...namedOf(ui.check) };
+      const sent = await keepingEdit({ id: page.id, calls: page.calls }, () => page.calls.save(page.id, body));
       if (page.gone()) return;
+      if (sent.stop) { page.setUi({ saving: false, saveError: sent.stop, toEdit: Boolean(sent.toEdit) }); return; }
+      const saved = sent.answer;
       const done = saved.unchanged ? W.press.same
         : saved.waitingFor ? fmt(W.press.doneWaits, { n: saved.versionNo, what: placeNames(saved.waitingFor) })
           : fmt(W.press.done, { n: saved.versionNo });
       key = '';
       await page.reload({ done });
     } catch (err) {
+      if (err?.code === 'approval_changed' && !page.gone()) { await askAgain(err.message); return; }
       if (!page.gone()) page.setUi({ saving: false, saveError: [err?.message || W.generic, err?.hint].filter(Boolean).join('. ') });
     }
   }
 
-  /** "Use this for this video": only for checked choices, and first a question when Edit holds unsaved changes. */
+  /** "Use this for this video": only for checked choices, and first a question when something of his would end. */
   async function use() {
     const { screen, ui } = page.get();
     if (!screen.laptop || !page.somethingChanged() || !ui.check || ui.check.unchanged || ui.saving) return;
-    if (screen.dirty) { page.setUi({ asking: true }); return; }
+    if (asksFirst(ui.check)) { page.setUi({ asking: true }); return; }
     await save();
   }
 
