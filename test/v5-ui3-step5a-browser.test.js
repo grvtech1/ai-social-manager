@@ -42,6 +42,8 @@ test('UI3 step 5a: Videos, Home "Later", Results and Settings', { skip, timeout:
       await page.evalJs('document.querySelector("#search").focus()');
       await type(page, 'zebra-nothing');
       await page.wait('document.querySelector("[data-clear]") !== null');
+      // The search list lies over the page while he types; Enter puts it away and the filtered page stays.
+      await page.evalJs('document.querySelector("#search").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))');
       await shot(`step5a-videos-nomatch-${width}`);
       await click(page, '[data-clear]');
       await page.wait('document.querySelectorAll(".videos-page .vc").length > 1');
@@ -49,6 +51,7 @@ test('UI3 step 5a: Videos, Home "Later", Results and Settings', { skip, timeout:
       await page.evalJs('document.querySelector("#search").focus()');
       await type(page, 'zebra-nothing');
       await page.wait('document.querySelector("[data-clear]") !== null');
+      await page.evalJs('document.querySelector("#search").blur()');
       await page.evalJs('document.querySelector("[data-drafts]").closest("details").open = true');
       await click(page, '[data-drafts]');
       await page.wait('document.querySelector(\'[data-tab="drafts"]\').getAttribute("aria-pressed") === "true"');

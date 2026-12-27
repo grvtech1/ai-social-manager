@@ -10,7 +10,7 @@ import { fieldWords, optionLabel, readOnlyText } from './settings.view.js';
 
 const SHOWN = 8;
 
-function waitLine({ path, in: values }) {
+export function waitLine({ path, in: values }) {
   const def = defOf(path);
   const names = values.map((v) => (v === true ? W.on : optionLabel(path, v))).join(T.or);
   return fmt(T.waits, { label: def ? fieldWords(path).label : T.mainAi, value: names });

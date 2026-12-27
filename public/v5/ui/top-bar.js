@@ -1,5 +1,6 @@
 // App v5 top bar: the brand, the four places (Home, Videos, Results, Settings; each marked as the current page on its own route), the
-// "Setup: N to do" chip that opens the setup list on Home (the only place that says it; strong when a row blocks making videos), and the search box (it filters My videos by title; Ctrl K jumps to it).
+// "Setup: N to do" chip that opens the setup list on Home (the only place that says it; strong when a row blocks making videos), and the search box
+// (Ctrl K jumps to it; its list of everything is ui/find.box.js, and on My videos it also filters that page).
 import { parseHash } from '../../v2/core/route-parse.js';
 import { html } from '../core/html.js';
 import { ROUTES } from '../core/routes.js';
@@ -7,6 +8,7 @@ import { icon } from './icons.js';
 import { STRINGS, fmt } from '../strings/en.js';
 import { home as W } from '../strings/en.home.js';
 import { needsText } from '../features/home/home.model.js';
+import { FIND } from '../strings/en.find-all.js';
 
 const T = STRINGS.top;
 const [AI, ...NAME] = STRINGS.app.name.split(' '); // his logo: "AI" on a yellow tile, then the name
@@ -27,10 +29,10 @@ function needsChip(n, blocks) {
 export const topBarView = ({ needs = 0, needsBlock = 0, search = '' } = {}) => html`<div class="brand"><span class="mark" aria-hidden="true">${AI}</span><span class="bw"><span class="sr">${AI} </span>${NAME.join(' ')}</span></div>
 <nav class="nav" aria-label="${W.nav.label}">${PAGES.map((p) => html`<a class="${p}-link" href="#/${p}">${W.nav[p]}</a>`)}</nav>
 <span class="setup-link">${needsChip(needs, needsBlock)}</span>
-<label class="search">${icon('search')}<input id="search" type="search" placeholder="${T.search}" aria-label="${T.search}" autocomplete="off" value="${search}"><span class="kbd" aria-hidden="true">${T.searchKey}</span></label>`;
+<label class="search">${icon('search')}<input id="search" type="search" placeholder="${FIND.box}" aria-label="${FIND.box}" autocomplete="off" value="${search}"><span class="kbd" aria-hidden="true">${T.searchKey}</span></label>`;
 
 /**
- * Draws the bar into `el` and wires it: typing calls onSearch(text), Enter calls onSearch(text, { enter: true }); Ctrl K focuses the box.
+ * Draws the bar into `el` and wires it: typing calls onSearch(text); Ctrl K focuses the box.
  * Returns { setNeeds(n, blocks), setSearch(text) } so a page can update the chip, or clear the search, without redrawing the box.
  */
 export function mountTopBar(el, { onSearch = () => {}, doc = globalThis.document, win = globalThis.window } = {}) {
@@ -50,7 +52,6 @@ export function mountTopBar(el, { onSearch = () => {}, doc = globalThis.document
   }
   const box = el.querySelector('#search');
   box.addEventListener('input', () => onSearch(box.value));
-  box.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') onSearch(box.value, { enter: true }); });
   doc.addEventListener('keydown', (ev) => {
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') {
       ev.preventDefault();
