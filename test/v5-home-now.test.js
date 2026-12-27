@@ -156,7 +156,7 @@ test('the side column says plainly: loading, failed, no posts, no numbers, and t
   assert.ok(say({ summary: { posts: [] } }).includes(W.last.none));
   assert.ok(say({ summary: { posts: [post('a', null)] } }).includes(W.last.noNumbers));
   assert.equal(say({ summary: { posts: [post('a', 12952), post('b', null)] } }), 'Last 7 days 12,952 views from 1 post Best: Best &amp; one , 12,952 views 1 post has no number yet.');
-  assert.ok(text(workingView([])).includes(W.working.none));
+  assert.equal(text(workingView([])), ''); // nothing runs: no sheet that only says so (polish round)
   assert.match(text(workingView([{ id: 'a', title: 'Clip', lang: '', doing: 'voice' }], 'Paused now.')), /Clip Making the voice Paused now\./);
 });
 

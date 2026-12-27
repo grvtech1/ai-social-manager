@@ -80,6 +80,11 @@ h1.sec { font-size: 32px; }
 .hm .prow .btn { align-self: stretch; border-radius: 0; }
 .hm .prow .say { grid-column: 1 / -1; order: 1; padding: 6px 14px 8px; font-size: 15px; }
 .hm .prow .say:empty { display: none; }
+.hm .prompt .topic-eg { grid-column: 1 / -1; order: 2; margin: 0; padding: 4px 14px 6px; font-size: 13px; }
+@media (max-width: 640px) { .hm .prompt .topic-eg { display: none; } }
+/* One black button: while the card under it has one, writing a script is the other way. */
+.hm:has(.hnow .btn.y) .prompt .btn.k { background: var(--card); color: var(--ink); border: 1.5px solid var(--ink); }
+.hm:has(.hnow .btn.y) .prompt .btn.k svg { color: var(--ink); }
 .hm .choose-make { display: inline-block; margin: 0 16px 0 0; font-size: 13px; }
 .hm .choose-make + .id-ways { display: inline-block; } /* the two share one row where there is room: the week stays on the first screen */
 .day .hero h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } /* the strip says it with its own example words */
@@ -178,8 +183,6 @@ h1.sec { font-size: 32px; }
 .slot.past { flex: none; align-items: flex-start; min-height: 0; padding: 0; border: 0; text-align: left; }
 .slot .fill { font-size: 15px; font-weight: 700; color: var(--ink2); }
 a.slot:hover, button.slot:hover { border-style: solid; background: var(--card); }
-.wk .cal-wk-more { position: absolute; right: 24px; top: 12px; }
-.wk .cal-wk-more .link { font-size: 15px; }
 
 /* after this */
 .hgrid { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 40px; align-items: start; margin-top: 12px; }
@@ -226,7 +229,6 @@ a.slot:hover, button.slot:hover { border-style: solid; background: var(--card); 
   .hm #pile-slot .sec { margin: 0; }
   .desk:has(#pile-slot > *) .hnow > .hf { margin-bottom: 0; }
   .desk:has(#pile-slot > *) + .wk .sec { padding-left: 0; }
-  .wk .cal-wk-more { position: static; margin-top: 12px; }
   .en { grid-template-columns: minmax(0, 1fr); justify-items: start; }
   .en .hf { grid-row: auto; }
   .hgrid { grid-template-columns: minmax(0, 1fr); gap: 12px; }

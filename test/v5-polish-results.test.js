@@ -10,6 +10,8 @@ import { nextView } from '../public/v5/features/results/next.view.js';
 import { nextStep } from '../public/v5/features/results/next.model.js';
 import { dueView } from '../public/v5/features/results/due.view.js';
 import { resultsView } from '../public/v5/features/results/results.view.js';
+import { promptView } from '../public/v5/features/home/home.view.js';
+import { home as HOME } from '../public/v5/strings/en.home.js';
 import { videosPage } from '../public/v5/features/videos/videos.model.js';
 import { pageView } from '../public/v5/features/videos/videos.view.js';
 import { labelsFor, labelsView } from '../public/v5/ui/sub-labels.js';
@@ -144,4 +146,13 @@ test('the labels under the bar: on the four places and their pages, never on the
   const html = String(labelsView(labelsFor('#/comments'), { comments: 8 }));
   assert.match(html, /<a href="#\/comments" aria-current="page">Comments<b data-waiting="comments">8<\/b><\/a>/);
   assert.match(html, />What the app learned</);
+});
+
+// ---- Home ----
+test('Home: the topic box does not cut its own example, and the words say what happens', () => {
+  const box = String(promptView());
+  assert.match(box, /placeholder="Type your topic"/);
+  assert.match(box, /topic-eg">For example: /);
+  assert.match(box, /First the script\. Then you choose: your own recording, an AI voice or 3D\./);
+  assert.equal(HOME.now.fix.button, 'Open the post');
 });

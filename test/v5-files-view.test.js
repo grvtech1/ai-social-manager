@@ -6,7 +6,8 @@ import { dividersView, drawerView } from '../public/v5/features/files/files.view
 import { detailBodyView, previewView } from '../public/v5/features/files/detail.view.js';
 import { addFormView } from '../public/v5/features/files/add.view.js';
 import { GROUP_ORDER } from '../public/v5/features/files/files.model.js';
-import { filesLink, recordingsLink } from '../public/v5/features/files/way-in.view.js';
+import { recordingsLink } from '../public/v5/features/files/way-in.view.js';
+import { labelsFor } from '../public/v5/ui/sub-labels.js';
 import { soundPanel } from '../public/v5/features/edit/sound.view.js';
 
 const item = (patch = {}) => ({ id: 'ast_1', kind: 'image', name: 'Blue kettle.png', addedAt: '2026-12-26T10:00:00Z', seconds: null, rights: 'owned', license: '', credit: '', needsLook: false, checked: false, missing: false, url: '/files/uploads/ast_1.png', video: null, usedIn: [], canDelete: true, ...patch });
@@ -105,14 +106,7 @@ test('the form asks what and whose, and chooses nothing for him except where onl
 });
 
 test('the ways in: Home, the tunes on Edit, a shot that plays his recording', () => {
-  assert.match(str(filesLink()), /href="#\/files"/);
+  assert.ok(labelsFor('#/home').names.includes('files'), 'on Home it is a label under the bar (polish round, 27 Dec)');
   assert.match(str(recordingsLink()), /href="#\/files\?kind=screens"/);
   assert.match(str(soundPanel({ tunes: [], mix: { voice: 0, music: -18, sfx: 0 }, on: { music: false, sfx: false } })), /href="#\/files\?kind=music">Add or remove tunes in Your files/);
-});
-
-test('on Home the line is its own, under the week and not inside its head (there it lay over the Calendar link)', () => {
-  assert.match(str(filesLink()), /^<p class="fl-wayin">/);
-  const route = fs.readFileSync('public/v5/features/home/home.route.js', 'utf8');
-  assert.match(route, /id="week-slot"><\/div>\$\{filesLink\(\)\}/);
-  assert.doesNotMatch(route, /calendarLink\(\)\}\$\{filesLink/);
 });

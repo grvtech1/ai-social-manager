@@ -74,8 +74,6 @@ textarea.cal-in { resize: vertical; }
 .cal-note { margin: 8px 0 12px; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--warn-soft); border: 1px solid var(--warn-soft-line); font-size: 14px; }
 
 /* Home: the link under the week */
-.cal-wk-more { margin-top: 8px; }
-.cal-wk-more .link { display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; }
 
 @media (max-width: 1180px) {
   .cal-day { min-height: 148px; }
