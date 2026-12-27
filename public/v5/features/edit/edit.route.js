@@ -19,6 +19,7 @@ import { watchProxy, swapSource } from './edit.proxy.js';
 import { WRITE } from '../../strings/en.write.js';
 import { createWriteGuard, lostReply } from '../../core/write-guard.js';
 import { LEAVE_WAIT_MS, createQueue, editPresses, pressWatch } from './edit.queue.js';
+import { createLoose } from './loose.route.js';
 import { entryOf, addPending, dropPending, hasPending, replay } from './pending.model.js';
 import { diffDocView, applyOps } from './doc.patch.js';
 import { leaveDialogView } from './leave-dialog.view.js';
@@ -171,7 +172,7 @@ export async function mount(view, route) {
   const drawDoc = () => {
     const slot = $('#e-doc');
     if (!slot) return;
-    const args = { doc, clock, tab: ui.tab, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale, after: afterOf(), marked: ui.range ? selectionOf(doc, ui.range).words : [], fxNotes: fx.notes(), caps: cs.slips(), suggest: !s.approved && !s.draft.stale };
+    const args = { doc, clock, tab: ui.tab, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale, after: afterOf(), marked: ui.range ? selectionOf(doc, ui.range).words : [], fxNotes: fx.notes(), caps: cs.slips(), loose: loose.slips(), suggest: !s.approved && !s.draft.stale };
     const ops = docDrawn?.slot === slot ? diffDocView(docDrawn.args, args) : null;
     const patched = ops && applyOps(slot, ops);
     if (patched) { if (docDrawn.rev !== s.draft.rev) lineActions.draw(); } // the sentence tools keep their own history and lock: the draft moved on
@@ -441,6 +442,7 @@ export async function mount(view, route) {
   const cs = createCapSound({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock, dock: doc && dockAt() }), change,
     player: { now: () => rolls.video()?.currentTime ?? 0, play: () => { if (!ui.playing) player?.toggle(); }, stop: () => { fx.playerPressed(); player?.stop(); }, seek: (t) => player?.seek(t) },
     openSentence: (k) => { if (!ui.dockOpen || ui.focusLine !== k) { set({ dockOpen: false }); chooseLine(k, { open: true }); } $(`.ln[data-line="${k}"]`)?.scrollIntoView({ block: 'nearest' }); }, onOpen: () => { fx.close(); past.close(); } });
+  const loose = createLoose({ state: () => ({ s, doc }), keep: (lineId) => calls.looseFine(id, lineId), send, draw: () => { if (here()) drawDoc(); }, time: (k) => $(`.ln[data-line="${k}"] [data-goline]`), why: (err) => (lostReply(err) ? WRITE.unknown : fmt(E.failed, { why: why(err) })) }); // the slip under a sentence that leans on a cut one
   // Undo, Redo and "What changed" with its way back.
   const past = createChanges({ root: view, api: door, calls, id, signal: stop.signal, state: () => ({ s, doc }), run, blocked, apply: applyDraft, readAgain, flush: () => { fx.flush(); cs.flush(); }, mark: () => lastMark, failed: (m) => failedMarks.has(m),
     skipped: () => set({ headError: E.undoSkipped }), travelled: () => set({ fails: ui.fails.map((f) => ({ ...f, task: null })) }), onOpen: () => { fx.close(); cs.close({ focus: false }); } });
@@ -634,7 +636,7 @@ export async function mount(view, route) {
     if ('travel' in t.dataset && t.getAttribute('aria-disabled') === 'true') return; // Undo or Redo that is off (aria-disabled keeps the focus)
     const d = t.dataset;
     const key = focusKey(t);
-    if (key && ('w' in d || d.place || d.look || d.speed || d.cap || d.undo === 'ins' || d.offer === 'drop')) {
+    if (key && ('w' in d || d.place || d.look || d.speed || d.cap || d.undo === 'ins' || d.offer === 'drop' || d.looseback || d.loosefine)) {
       const target = d.look || d.speed || d.undo === 'ins' ? JSON.stringify(ui.sel) : '';
       const lock = key + target;
       if (!('w' in d) && !allow(lock)) return;
@@ -684,6 +686,7 @@ export async function mount(view, route) {
       set({ focusLine: doc.words[i]?.line ?? ui.focusLine, anchor: range ? anchor : i });
       return wordStep(() => (range ? rangeCommand(doc, anchor, i) : toggleWord(doc, i)));
     }
+    if (d.looseback || d.loosefine) return loose.press(d);
     if (d.offer) { const offer = ui.offer; set({ offer: null }); if (d.offer === 'drop' && offer) return send(offer.command); else drawDoc(); return; }
     if ('ins' in d) { const ins = doc.inserts[Number(d.ins) - 1]; if (ins) { set({ sel: { insertFrom: ins.fromWord }, focusLine: doc.words[ins.fromWord]?.line ?? null, dockOpen: true }); drawDoc(); drawTimeline(); } return; }
     if ('goline' in d) return chooseLine(Number(d.goline), { open: true });

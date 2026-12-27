@@ -24,6 +24,7 @@ import { bakedNotice } from './baked.js';
 import { assertReelFile, finishedReelOf, keepReel } from './finished-reel.js';
 import { withChangedFiles } from './line-facts.js';
 import { insertNotes } from './insert-notes.js';
+import { looseEndNotes } from './loose-end-notes.js';
 import { assertBehindOff, effectNotes, effectsOf } from './edit-effects.js';
 import { captionSaveContext, withAnchoredLegacyCues } from './caption-anchor-context.js';
 import { DRAFT_REFUSED_STATES } from '../media/locked-states.js';
@@ -38,6 +39,9 @@ function cardNotes(db, row, project, version) {
   const notes = insertNotes({ db, settings: getSettings(db), version, pkg: project.package, contentId: row.content_id });
   return notes.length ? { insertNotes: notes } : {};
 }
+
+/** `looseEnds` (a kept sentence that leans on a cut one): computed and left out in the same way. */
+const looseNotes = (db, row, project, version) => (db && row.base_version_id === version?.id ? looseEndNotes(db, row.content_id, project.package) : {});
 
 /** What decides whether an effect fits: every effect, the points with their pictures, and the words that are kept. */
 const effectCauses = (pkg) => canonicalJson([effectsOf(pkg), pkg.scenes ?? [], pkg.takePlan ?? null]);
@@ -95,6 +99,7 @@ function decode(row, version, db = null) {
     history: historyItems(commands, row.cursor),
     ...bakedNotice(version, Boolean(db && version && finishedReelOf(db, version.id))),
     ...cardNotes(db, row, project, version),
+    ...looseNotes(db, row, project, version),
     ...effectCardNotes(db, project, version),
   };
 }

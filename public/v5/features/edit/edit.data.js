@@ -64,7 +64,7 @@ export function screenState(raw) {
   const versionId = detail?.version?.id ?? item.current_version_id ?? null;
   // Said by the server (draft-follow.js), only when there is something to say.
   const said = { ...(editor?.carried ? { carried: editor.carried } : {}), ...(editor?.conflicts ? { conflicts: editor.conflicts } : {}) };
-  const draft = freezeAll({ ...said, rev: editor?.rev ?? 0, dirty: !stale && Boolean(editor?.dirty), stale, canUndo: !stale && Boolean(editor?.canUndo), canRedo: !stale && Boolean(editor?.canRedo), history, insertNotes: !stale && Array.isArray(shown?.insertNotes) ? shown.insertNotes : [], effectNotes: !stale && Array.isArray(editor?.effectNotes) ? editor.effectNotes : [], finishedVideo: editor?.bakedWarning === true });
+  const draft = freezeAll({ ...said, rev: editor?.rev ?? 0, dirty: !stale && Boolean(editor?.dirty), stale, canUndo: !stale && Boolean(editor?.canUndo), canRedo: !stale && Boolean(editor?.canRedo), history, insertNotes: !stale && Array.isArray(shown?.insertNotes) ? shown.insertNotes : [], effectNotes: !stale && Array.isArray(editor?.effectNotes) ? editor.effectNotes : [], looseEnds: !stale && Array.isArray(editor?.looseEnds) ? editor.looseEnds : [], finishedVideo: editor?.bakedWarning === true });
   const post = fromDetail({ detail, accounts: raw.accounts ?? null, settings: raw.settings ?? {}, posts: raw.posts ?? [] });
   // Older AI edits stay in the regular history. Use plain Undo to take one back.
   const aiApplied = aiStillIn(history);
@@ -108,7 +108,7 @@ export function screenState(raw) {
 }
 
 /** The next state after a draft answer (a command, undo, redo, reset or the AI pass): the takes and the video stay. */
-export const withDraft = (state, draft) => screenState({ ...state.raw, editor: { ...state.raw.editor, insertNotes: [], effectNotes: [], bakedWarning: false, carried: undefined, conflicts: undefined, ...draft } });
+export const withDraft = (state, draft) => screenState({ ...state.raw, editor: { ...state.raw.editor, insertNotes: [], effectNotes: [], looseEnds: [], bakedWarning: false, carried: undefined, conflicts: undefined, ...draft } });
 
 /** 'warn' when saving a changed draft would take back an OK or stop a scheduled post and he has not confirmed; else 'go'. */
 /** Where Next leads: a changed video always needs a new look (Check); an unchanged one that was already approved goes straight on to Post. */

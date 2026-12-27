@@ -81,6 +81,7 @@ import { registerFootageFx } from './web/api-footage-fx.js';
 import { registerEffectLooks } from './web/api-effect-looks.js';
 import { registerFxOutline } from './web/api-fx-outline.js';
 import { registerEditorEffects } from './web/api-editor-effects.js';
+import { registerEditorLoose } from './web/api-editor-loose.js';
 import { registerAnimatedRender } from './web/api-animated.js';
 import { registerEngineReels } from './web/api-engine-reels.js'; // R3-PORT
 import { registerRiso } from './web/api-riso.js'; // Phase 1: AI-andar-se series
@@ -279,6 +280,7 @@ async function main() {
   registerEffectLooks(router, ctx); // /api/effect-looks: effect settings he saved under a name
   registerFxOutline(router, ctx); // POST /api/fx-outline: his outline in one picture, for "Play it"
   registerEditorEffects(router, ctx); // .../editor/effects: what "Suggest places" asks for, and his No thanks
+  registerEditorLoose(router, ctx); // .../editor/loose-ends: his "Fine as it is" under a sentence
   registerEngineReels(router, ctx); // R3-PORT
   registerRiso(router, ctx); // Phase 1: AI-andar-se series
   const sessionKey = newSessionKey(paths.data);
