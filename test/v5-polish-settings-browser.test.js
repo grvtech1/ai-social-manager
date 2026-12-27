@@ -105,6 +105,17 @@ test('Settings: the search and the six notes, one open sheet, the bar only for a
       await shoot(`settings-change-${width}`);
       await click(page, '[data-act="discard"]');
       await wait('!document.querySelector(".set-savebar")');
+      // The line of caption follows a number he types, before it is saved.
+      const sample = () => js('document.querySelector("[data-caption-sample]").textContent');
+      const before = await sample();
+      const box = '[data-path="production.captions.maxWordsPerChunk"] input';
+      await js(`document.querySelector('${box}').scrollIntoView({ block: 'center' })`);
+      await click(page, box);
+      await js(`document.querySelector('${box}').select()`);
+      await type(page, '4');
+      await wait(`document.querySelector("[data-caption-sample]").textContent !== ${JSON.stringify(before)}`);
+      await click(page, '[data-act="discard"]');
+      await wait(`!document.querySelector(".set-savebar") && document.querySelector("[data-caption-sample]").textContent === ${JSON.stringify(before)}`);
       await click(page, phone ? '.set-up' : '.set-go[data-go=""]');
       assert.equal(await js('document.querySelector("#set-start").hidden'), false);
       if (phone) assert.match(await focused(page), /button/);
