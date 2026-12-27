@@ -56,7 +56,9 @@ async function prepare(db, seed) {
       `pst-${ids.posted}-${platform}`, platform, 'views', views, new Date(Date.now() - 7_300_000).toISOString(), 'live', 'fixture');
   }
   // three failed posts, one cause each: the day's limit, a sign-in that ran out, and a refusal the app does not know
-  const anHourAgo = new Date(Date.now() - 3_600_000).toISOString();
+  // an hour ago, or less in the first hours of the day in India: the page is asked for "It failed today at"
+  const sinceMidnight = (Date.now() + 19_800_000) % 86_400_000;
+  const anHourAgo = new Date(Date.now() - Math.min(3_600_000, sinceMidnight / 2)).toISOString();
   for (const [id, said] of [
     [ids.failed, 'YouTube upload failed: uploadLimitExceeded \u2014 The channel has uploaded as much as it may today.'], // a rolling day: the same at any hour
     [ids.signIn, 'YouTube access expired'],
