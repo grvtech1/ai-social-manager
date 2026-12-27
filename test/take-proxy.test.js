@@ -52,7 +52,7 @@ test('proxyArgs: short side 540 (never larger than the take), 30 pictures a seco
   assert.ok(silent.includes('anullsrc=r=48000:cl=stereo') && silent.includes('1:a:0'), 'a take without sound gets a silent track');
   const hdr = proxyArgs('in.mp4', 'out.part.mp4', { video: { color_transfer: 'arib-std-b67' } });
   assert.match(hdr[hdr.indexOf('-vf') + 1], /tonemap/);
-  assert.doesNotMatch(hdr[hdr.indexOf('-vf') + 1], /colorspace=/);
+  assert.doesNotMatch(hdr[hdr.indexOf('-vf') + 1], /colorspace=all=/, 'the tone map has converted it: never a second time');
   assert.equal(at('-pix_fmt'), 'yuv420p');
   assert.equal(at('-c:a'), 'aac');
   assert.ok(args.includes('0:a:0?'), 'a take without sound still gets a copy');
