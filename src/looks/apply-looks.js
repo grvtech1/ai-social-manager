@@ -11,7 +11,8 @@
 import { AppError } from '../core/errors.js';
 import { applyChoice } from '../content/storyboard-job.js';
 import { setBroll, withDisclosures } from '../content/presenter.js';
-import { usesAiClips, withShow } from '../content/presenter-actions.js';
+import { withShow } from '../content/presenter-actions.js';
+import { usesAiClips } from '../content/line-facts.js';
 import { VIDEO_LOOKS } from './availability.js';
 import { LOOKS } from './catalog.js';
 import { lookOfPoint } from './from-storyboard.js';
@@ -178,4 +179,4 @@ export function applyLooks({ pkg, looks, pages = {}, clips = {}, masters = {}, s
 export const sameScenes = (before, after) => JSON.stringify(before.scenes) === JSON.stringify(after.scenes);
 
 /** The disclosures that follow the scenes: the stock credit (the caller reads it for the new package) and AI video clips. */
-export const withLookDisclosures = (pkg, { stockFootage }) => withDisclosures(pkg, { stockFootage, syntheticVideo: usesAiClips(pkg) });
+export const withLookDisclosures = (pkg, { db, stockFootage }) => withDisclosures(pkg, { stockFootage, syntheticVideo: usesAiClips(db, pkg) });
