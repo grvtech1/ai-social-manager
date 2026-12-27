@@ -225,7 +225,7 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
       await says('#e-ask', '3 letters or more');
       await evalJs('window.box.focus()');
       await send('Input.insertText', { text: 'captions bade karo' });
-      await click(`[data-w="${await evalJs('document.querySelectorAll(".ln:not(.dropped) button.w")[8].dataset.w')}"]`, width < 640 ? 55 : 0);
+      await click(`[data-w="${await evalJs('document.querySelectorAll(".ln:not(.dropped) button.w")[8].dataset.w')}"]`);
       await wait('document.querySelectorAll(".w.cut").length > 0 && document.querySelector(".saved")?.innerText.includes("Saved in your draft")');
       assert.deepEqual(await evalJs(`[${q('#e-ask-text')} === window.box, window.box.value]`), [true, 'captions bade karo'], 'a cut in between takes nothing from the box');
       assert.deepEqual(errors, []);
