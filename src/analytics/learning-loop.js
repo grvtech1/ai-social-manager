@@ -101,23 +101,26 @@ export function updateLearning(db, settings) {
 /** Time and money per video and per result (last `days` days). */
 export function efficiency(db, { days = 30 } = {}) {
   const since = new Date(Date.now() - days * 86_400_000).toISOString();
-  const approvals = db.all("SELECT content_id, minutes_spent FROM approvals WHERE decision = 'approved' AND created_at >= ?", since);
-  const timed = approvals.filter((a) => Number.isFinite(a.minutes_spent));
+  const approvals = db.all("SELECT content_id, minutes_spent FROM approvals WHERE decision = 'approved' AND created_at >= ? ORDER BY created_at", since);
+  // A video approved again after a change is still one video. Its minutes are the ones he wrote last.
+  const written = new Map();
+  for (const a of approvals) written.set(a.content_id, Number.isFinite(a.minutes_spent) ? a.minutes_spent : written.get(a.content_id) ?? null);
+  const timed = [...written.values()].filter((m) => m !== null);
   const cost = db.get('SELECT COALESCE(SUM(COALESCE(actual_usd, estimated_usd)), 0) AS usd FROM cost_ledger WHERE at >= ?', since).usd;
   const views = db.all(
     `SELECT p.platform, MAX(o.value) AS v FROM posts p JOIN metric_observations o ON o.post_id = p.id AND o.metric = 'views'
      WHERE p.published_at >= ? GROUP BY p.id`, since
   );
   const byPlatform = Object.fromEntries(['youtube', 'instagram'].map((pl) => [pl, views.filter((v) => v.platform === pl).reduce((a, b) => a + b.v, 0)]));
-  const minutes = timed.reduce((a, b) => a + b.minutes_spent, 0);
+  const minutes = timed.reduce((a, b) => a + b, 0);
   return {
     days,
-    approvedVideos: approvals.length,
+    approvedVideos: written.size,
     timedVideos: timed.length,
     avgMinutesPerVideo: timed.length ? Math.round(minutes / timed.length) : null,
     totalMinutes: minutes,
     costUsd: Math.round(cost * 100) / 100,
-    costPerVideo: approvals.length ? Math.round((cost / approvals.length) * 100) / 100 : null,
+    costPerVideo: written.size ? Math.round((cost / written.size) * 100) / 100 : null,
     views: byPlatform,
     minutesPer1kViews: Object.fromEntries(Object.entries(byPlatform).map(([pl, v]) => [pl, v && minutes ? Math.round((minutes / v) * 1000 * 10) / 10 : null])),
     note: 'Views are each platform\'s own definition and are never added together.',

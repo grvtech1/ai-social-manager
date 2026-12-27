@@ -41,6 +41,11 @@
 .ap-shot { display: block; max-width: 100%; height: 160px; max-height: 220px; border-radius: var(--r-ctl); border: 1px solid var(--line); object-fit: contain; background: var(--well); }
 .ap-at { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
 .ap-seek { min-height: 44px; }
+.ap-min { display: grid; justify-items: start; gap: 4px; margin: 0 0 12px; }
+.ap-min label { font-weight: 800; font-size: var(--fs-body); }
+.ap-min input { width: 7em; min-height: 44px; padding: 0 10px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); font-size: var(--fs-body); }
+.ap-min input:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.ap-min small { color: var(--muted); font-size: var(--fs-help); }
 .ap-why { font-size: 13.5px; font-weight: 700; color: var(--ink2); margin: 4px 0 8px; }
 .ap-why:empty { display: none; }
 .ap-go { min-height: 44px; }

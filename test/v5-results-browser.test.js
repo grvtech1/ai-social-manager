@@ -12,6 +12,7 @@ import { STRINGS } from '../public/v5/strings/en.js';
 const T = STRINGS.results;
 const summaryPath = '/api/analytics/summary';
 const duePath = '/api/analytics/due';
+const costPath = '/api/analytics/efficiency';
 const link = 'header.top a[href="#/results"]';
 const chips = ['youtube', 'instagram', 'facebook'];
 
@@ -121,11 +122,10 @@ async function checkLayout(b, width, summary) {
   else assert.ok(await inSight('[data-lead]'), 'the answer is on the first screen');
   assert.equal(await js('document.querySelector(".res-more").open'), false);
   await js('document.querySelector(".res-more").open = true');
-  const cards = await js('[...document.querySelectorAll(".res-card")].map(e => [e.checkVisibility(), e.offsetTop, e.querySelectorAll(".res-card-row").length])');
-  assert.equal(cards.length, 2);
-  assert.ok(cards.every(([visible]) => visible));
-  assert.deepEqual(cards.map(r => r[2]), [summary.byTopic.length, summary.byOpening.length]);
-  assert.equal(cards[0][1] === cards[1][1], width >= 1024);
+  // The groups stand on the page itself, each of the four ways; the drawing has a bar to press.
+  assert.deepEqual(await js('[...document.querySelectorAll(".rg-block h3")].map(e => e.textContent)'), ['By length', 'By series', 'By topic', 'By opening']);
+  assert.ok(await js('document.querySelectorAll(".rd-row a").length > 0'));
+  await b.wait('!!document.querySelector("#rc-body .rc-part")');
   assert.ok(await js('document.documentElement.scrollWidth <= innerWidth'));
   assert.equal(await js('document.querySelectorAll(".results [style]").length'), 0);
   assert.doesNotMatch(await js('document.querySelector(".results").innerText'), /NaN|undefined|null/);
@@ -152,8 +152,7 @@ async function checkLayout(b, width, summary) {
 async function checkRetry(b, server, summary) {
   const { js, wait, send, reads } = b;
   const before = reads.length;
-  const byTopic = chips.map((p, i) => ({ group: p + ' · How something works', n: 4 + i, median: 200 + i }));
-  const replies = [{ ok: false, error: { message: 'Private detail' } }, { ok: true, data: { ...summary, byTopic } }];
+  const replies = [{ ok: false, error: { message: 'Private detail' } }, { ok: true, data: summary }];
   const off = b.cdp.on('Fetch.requestPaused', ({ requestId }) => {
     const body = Buffer.from(JSON.stringify(replies.shift() ?? {})).toString('base64');
     send('Fetch.fulfillRequest', { requestId, responseCode: 200, body,
@@ -169,9 +168,8 @@ async function checkRetry(b, server, summary) {
     await press(send, 'Enter', 13);
     await wait('!!document.querySelector("#res-ranks")');
     // Each drawn page also asks which posts wait for numbers (the slip on top); the failed load does not.
-    assert.deepEqual(reads.slice(before), [summaryPath, summaryPath, duePath]);
-    assert.equal(await js('document.querySelectorAll(".res-card:first-child .res-card-row").length'), 3);
-    assert.equal(await js('document.querySelectorAll(".res-card:first-child .res-few").length'), 1);
+    assert.deepEqual(reads.slice(before), [summaryPath, summaryPath, duePath, costPath]);
+    assert.ok(await js('document.querySelectorAll(".rd-row a").length > 0'), 'the drawing is there after the retry');
     assert.ok(await js('"lead" in document.activeElement.dataset'), 'after a retry the focus is on the answer');
     for (const width of [320, 390, 640, 768, 1024, 1440]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: false });
@@ -198,8 +196,8 @@ test('read-only Results from Home on an isolated S1a server', async t => {
       await checkLayout(b, width, summary);
       // W3.2 S5: Home's block asks for the numbers once (after its board), then the Results page asks once.
       // ...and the drawn Results page asks once which posts wait for numbers.
-      assert.deepEqual(b.reads.slice(before), [summaryPath, summaryPath, duePath]);
+      assert.deepEqual(b.reads.slice(before), [summaryPath, summaryPath, duePath, costPath]);
     });
   }
-  await t.test('one retry loads populated topic cards without writes', () => checkRetry(b, server, summary));
+  await t.test('one retry loads the drawn page without writes', () => checkRetry(b, server, summary));
 });

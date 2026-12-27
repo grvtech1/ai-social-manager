@@ -112,7 +112,3 @@ export function outcomeRow(posts, now, days = 28) {
   });
   return { days, n: distinct(recent), platforms };
 }
-
-export function groupsOf(rows) {
-  return byPlatform(platform => rows.filter(row => row.group.startsWith(platform + ' · ')));
-}

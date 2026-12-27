@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groupsOf, outcomeRow, postsPerWeek, weekOf, asVideos } from '../public/v5/features/results/results.model.js';
+import { outcomeRow, postsPerWeek, weekOf, asVideos } from '../public/v5/features/results/results.model.js';
 import { loadResults } from '../public/v5/features/results/results.api.js';
 import { buildStats } from '../public/v2/features/stats/stats.model.js';
 
@@ -156,14 +156,6 @@ test('Instagram averages use only reported observations, and Facebook follows ca
   const fb = videos(3, 'facebook').map(p => ({ ...p, raw: { plays: 100, follows: 0 } }));
   assert.equal(outcome(fb, 'facebook').followersPer1000.value, 0);
   assert.equal(outcome([], 'instagram').watchSeconds.reason, 'no_number');
-});
-
-test('topic and opening groups retain the exact server rows, split by platform', () => {
-  const rows = [{ group: 'instagram · News', n: 2, median: 300 }, { group: 'facebook · News', n: 3, median: 0 }];
-  const cards = groupsOf(rows);
-  assert.deepEqual(cards.instagram, [rows[0]]);
-  assert.deepEqual(cards.facebook, [rows[1]]);
-  assert.deepEqual(cards.youtube, []);
 });
 
 test('same dates match the u2 winner through the adapter, including a tie', () => {

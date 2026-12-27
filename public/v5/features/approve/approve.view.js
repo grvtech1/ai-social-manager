@@ -3,6 +3,7 @@
 import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { decide } from '../../strings/en.decide.js';
+import { MINUTES } from '../../strings/en.results-draw.js';
 import { playsView } from '../review/jump.view.js';
 
 const A = STRINGS.approve;
@@ -35,6 +36,9 @@ function tasteView(m, busy) {
   return html`<fieldset class="ap-group"><legend>${title}</legend>${tick('data-accept', null, m.taste.ticked, busy, A.tasteBox)}</fieldset>`;
 }
 
+/** One box that may stay empty. Results shows his time from it. */
+const minutesView = (minutes, busy) => html`<div class="ap-min"><label for="ap-min">${MINUTES.label}</label><input id="ap-min" type="text" inputmode="numeric" autocomplete="off" maxlength="6" data-minutes value="${minutes}" aria-describedby="ap-min-note"${on(busy, 'readonly')}><small id="ap-min-note">${MINUTES.note}</small></div>`;
+
 /** The question before the OK is sent (the Post screen): the button that goes back comes first and gets the focus. */
 function question(m, busy) {
   const Q = decide.approve;
@@ -52,9 +56,9 @@ function goButton(m, busy, asking) {
   return html`<button type="button" class="btn k ap-go" data-go${on(!m.enabled, 'disabled')}${m.enabled ? '' : html` aria-describedby="ap-why"`}>${label}</button>`;
 }
 
-/** The Approve box, or nothing when the video is not in review. opts = { busy, say, asking }. */
-export function approveView(m, { busy = false, say = '', asking = false } = {}) {
+/** The Approve box, or nothing when the video is not in review. opts = { busy, say, asking, minutes }. */
+export function approveView(m, { busy = false, say = '', asking = false, minutes = '' } = {}) {
   if (!m) return html``;
   return html`<section class="box ap" aria-labelledby="ap-h"><h3 class="sh" id="ap-h">${A.title}</h3><p class="line">${A.intro}</p>
-${boxesView(m, busy)}${screensView(m, busy)}${tasteView(m, busy)}<p class="ap-why" id="ap-why">${m.reason}</p>${goButton(m, busy, asking)}${asking ? question(m, busy) : ''}${say ? html`<p class="say bad ap-say" role="alert">${say}</p>` : ''}</section>`;
+${boxesView(m, busy)}${screensView(m, busy)}${tasteView(m, busy)}${minutesView(minutes, busy)}<p class="ap-why" id="ap-why">${m.reason}</p>${goButton(m, busy, asking)}${asking ? question(m, busy) : ''}${say ? html`<p class="say bad ap-say" role="alert">${say}</p>` : ''}</section>`;
 }

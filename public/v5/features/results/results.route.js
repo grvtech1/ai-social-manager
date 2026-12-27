@@ -8,6 +8,9 @@ import { createAllVideos } from './all.page.js';
 import { createDue } from './due.page.js';
 import { createWhere } from './where.page.js';
 import { createReport } from './report.page.js';
+import { createDraw } from './draw.page.js';
+import { createAsked } from './asked.page.js';
+import { createCost } from './cost.page.js';
 
 export function mount(view) {
   let active = true;
@@ -15,6 +18,7 @@ export function mount(view) {
   let now;
   let allClick = () => false; // the clicks of the list of all videos and its comparison
   let where; // "Where viewers left" under a video of that list
+  let added = []; // the drawing, the questions, time and money: each takes its own presses
   let loads = 0; // a number per drawing of the page: an answer meant for an earlier one is dropped
   let pick; // the Hook results choices; undefined until the first click
 
@@ -41,8 +45,11 @@ export function mount(view) {
       if (!live() || !state.summary) return;
       summary = state.summary;
       allClick.update?.(summary.posts);
+      drawing.update(summary.posts, summary.viewsByPlatform);
       where.redraw();
     };
+    const drawing = createDraw({ view, posts: posts(), byPlatform: summary.viewsByPlatform, draw, api, live, now });
+    added = [drawing, createAsked({ view, list: summary.audienceQuestions, api, live }), createCost({ view, api, live })];
     where = createWhere({ view, posts, api, live });
     createDue({ slot: view.querySelector('#res-due'), api, live, onSaved, storage: browserStorage() });
     createReport({ slot: view.querySelector('#res-report'), posts: posts(), api, live });
@@ -62,6 +69,7 @@ export function mount(view) {
     if (markup !== null) view.innerHTML = markup;
     view.removeAttribute('aria-busy');
     where = undefined;
+    added = [];
     if (markup !== null && summary?.posts.length) parts(stamp);
     if (retry) (view.querySelector('[data-retry], [data-lead]') ?? view).focus();
   }
@@ -88,6 +96,7 @@ export function mount(view) {
     if (event.target.closest('[data-retry]')) return load(true);
     if (event.target.closest('form[data-add] [type="submit"]')) event.preventDefault(); // Save runs in the page: the form never submits itself
     if (where?.click(event.target)) return;
+    if (added.some(part => part.click(event.target))) return;
     if (allClick(event.target)) return where?.redraw(); // "Show all" draws the list again: the open line comes back under its row
     const hookChip = event.target.closest('[data-hook]');
     if (hookChip) return hookClick(hookChip);

@@ -264,7 +264,10 @@ export function dashboardSummary(db, settings) {
     byOpening: groupMedians(oncePerVideo(withData, 'skip_rate').filter((p) => p.opening), 'opening', 'skip_rate').reverse(),
     ranks,
     experiments: db.all('SELECT * FROM experiments ORDER BY created_at DESC LIMIT 20').map((e) => ({ ...e, variants: parseJson(e.variants_json, []), result: parseJson(e.result_json, null) })),
-    audienceQuestions: db.all("SELECT id, platform, author, text, published_at FROM comments WHERE category = 'question' AND status IN ('new', 'drafted') ORDER BY fetched_at DESC LIMIT 15"),
+    // `idea`: a video idea was made from this question before, so no screen offers to make a second one.
+    audienceQuestions: db.all(`SELECT id, platform, author, text, published_at,
+        EXISTS(SELECT 1 FROM topics t WHERE t.origin = 'audience_question' AND CASE WHEN json_valid(t.demand_json) THEN json_extract(t.demand_json, '$.commentId') END = comments.id) AS idea
+      FROM comments WHERE category = 'question' AND status IN ('new', 'drafted') ORDER BY fetched_at DESC LIMIT 15`),
     nextTopics: db.all("SELECT id, title, pillar, score, label FROM topics WHERE status = 'candidate' ORDER BY score DESC LIMIT 8"),
     costs: spendSummary(db, settings.publishing.timezone),
     reliability: { attempts30d: attempts.total ?? 0, succeeded: attempts.ok ?? 0, failed: attempts.failed ?? 0, failedJobs7d: db.get("SELECT COUNT(*) AS n FROM jobs WHERE status = 'failed' AND updated_at >= ?", new Date(Date.now() - 7 * 86400_000).toISOString()).n },

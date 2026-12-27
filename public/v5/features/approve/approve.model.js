@@ -82,6 +82,17 @@ export function bodyOf(d, t) {
   return freeze({ ...base, acknowledged: freeze(base.acknowledged.filter((id) => !isCreator(id) || t.boxes.includes(id))) });
 }
 
+/**
+ * The optional "Minutes this video took you": { ok, minutes }. Empty is fine and sends nothing. The app keeps whole minutes up
+ * to 600 and would quietly cut a bigger number, so only 1 to 600 is taken.
+ */
+export function minutesOf(text) {
+  const t = String(text ?? '').trim();
+  if (t === '') return freeze({ ok: true, minutes: null });
+  const n = /^\d+$/.test(t) ? Number(t) : 0;
+  return n >= 1 && n <= 600 ? freeze({ ok: true, minutes: n }) : freeze({ ok: false, minutes: null });
+}
+
 /** One flagged screen: its moments to play from ({ t, label }), and its picture only for a still under /files/ (else ''). */
 const screenOf = (g) => freeze({
   key: g.key, name: g.name, times: g.chips.map((c) => c.label).join(', '), checked: g.checked,

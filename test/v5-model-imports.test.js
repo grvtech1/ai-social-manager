@@ -13,7 +13,9 @@ const allowed = ['videos/review-counts.js', 'stats/best-of.js', 'videos/approve.
   // UI3 Ideas: the older screen's queue order, drop reasons, Undo window and Later list (pure, no DOM; the Later list is shared with that screen).
   'ideas/ideas.model.js', 'ideas/ideas.later.js',
   // UI3 Comments: the older inbox's row shape, its queue rule, the reply language and the age words (pure, no DOM).
-  'inbox/inbox.model.js'].map(f => 'v2/features/' + f);
+  'inbox/inbox.model.js',
+  // UI3 Results as a drawing: the older Stats screen's own median rule (pure drawing rules, no DOM).
+  'stats/charts.js'].map(f => 'v2/features/' + f);
 // A quoted word ('import' is also a job type) is not a statement, so a quote right before it does not count.
 const imports = /(?<!['"])\b(?:import\s*(?:\(\s*)?|from\s*)['"]([^'"]+)['"]/g;
 
