@@ -1,15 +1,16 @@
 // Captions and sound on the Edit screen: the wiring. Browser only. The two slips under the player, the one panel that stands beside his words (a sheet at the
 // bottom of a phone), the "On screen" row of a sentence, and the caption over the player. Every change is an editor command in the page's own queue.
-//   createCapSound({ root, api, id, state(), change(make, after), openSentence(k), player, onOpen(), signal }) -> { start, draw, dock, slips, typing, at, playing, click, key, close, flush, unsaved }
+//   createCapSound({ root, api, id, state(), change(make, after), openSentence(k), player, onOpen(), above(), signal }) -> { start, draw, paint, dock, slips, typing, at, playing, click, key, close, flush, unsaved }
 // player: the page's player { now(), play(), stop(), seek(t) }.
+// above(): his files that stand above him on the player (over.route.js).
 // change(make, after): make() works the command out in the queue's turn, on the newest draft (null = nothing to send); after() runs once it is saved.
 import { CS } from '../../strings/en.capsound.js';
 import { fmt } from '../../strings/en.js';
 import { html } from '../../core/html.js';
 import { focusKey, focusTarget } from './controls.model.js';
 import { captionRows, captionStyle, hideCommand, lineCommand, shiftCommand, shiftWords, sizeCommand, slipsOf } from './cap.model.js';
-import { captionCues } from './cap.cues.js';
-import { videoClock, videoTime } from './clock.model.js';
+import { captionCues, onSeam } from './cap.cues.js';
+import { insertSpan, videoClock, videoTime } from './clock.model.js';
 import { capRows } from './roll.plan.model.js';
 import { captionsLine, captionsPanel, onScreenView } from './cap.view.js';
 import { captionSpot } from './cap.sample.js';
@@ -25,7 +26,7 @@ const keyOf = (el) => (el?.dataset?.cs ? `[data-cs="${el.dataset.cs}"]` : focusK
 /** The two paper slips under the player, each with what is set now. A press opens its panel. offer: the look he kept, first on a video with none of its own. */
 export const slipsView = ({ open = null, captions = '', sound = '', offer = '' }) => html`<div class="cs-slips">${offer}${[['captions', CS.captions, captions], ['sound', CS.sound, sound]].map(([key, name, line]) => html`<button type="button" class="cs-slip" data-cs="open:${key}" aria-expanded="${open === key ? 'true' : 'false'}"><b>${name}</b><span>${line}</span></button>`)}</div>`;
 
-export function createCapSound({ root, api, id, state, change, openSentence, player, onOpen = () => {}, seam, signal, win = globalThis, hearing }) {
+export function createCapSound({ root, api, id, state, change, openSentence, player, onOpen = () => {}, above = () => ({ inserts: [] }), signal, win = globalThis, hearing }) {
   const $ = (sel) => root.querySelector(sel);
   const page = globalThis.document;
   let mode = null; // the open panel: 'captions', 'sound'
@@ -39,21 +40,26 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
   let still = true; // the player stands: the caption that comes next stands on it, to be read and pressed
   let known = { doc: null, editor: null }; // what the last draw worked out
   const measure = createMeasure(page);
-  const stage = createCaptionStage({ slot: () => $('#e-cap'), say: () => $('#e-capsay'), measure, seam });
+  const stage = createCaptionStage({ slot: () => $('#e-cap'), say: () => $('#e-capsay'), measure });
 
   // ---- what the draft says ----
   const pkg = () => state().s.pkg;
   const settings = () => state().s.raw.settings;
   function now() {
     const { s, doc, clock } = state();
-    if (known.doc === doc && known.editor === s.raw.editor) return known;
+    const { bottom, inserts } = above();
+    const seam = [bottom, ...inserts.map((x) => [x.fromWord, x.toWord])].join();
+    if (known.doc === doc && known.editor === s.raw.editor && known.seam === seam) return known;
     const look = captionStyle(s.pkg, settings());
     const heard = s.pkg?.language === 'en' && settings()?.production?.captions?.source === 'spoken';
     const rows = captionRows(doc, s.captionLines, { heard });
-    const spot = captionSpot(s.pkg, settings());
+    const spot = captionSpot(s.pkg, settings(), s.raw.editor?.captionFace);
     const played = videoClock(doc, rows, clock);
-    const cues = captionCues(doc, s.take?.roll ? capRows(rows, doc, s.take.roll) : rows, look, { clock: played, width: (text) => measure(text, look.size), room: spot.room });
-    known = { doc, editor: s.raw.editor, look, rows, unused: s.captionLines?.unused ?? [], cues, inVideo: videoTime(doc, played), spot };
+    const letters = { width: (text) => measure(text, look.size), room: spot.room };
+    const spoken = captionCues(doc, s.take?.roll ? capRows(rows, doc, s.take.roll) : rows, look, { clock: played, ...letters });
+    const spans = inserts.map((x) => insertSpan(doc, played, x)).filter(Boolean).map(({ from, to }) => [from, to]);
+    const cues = spans.length ? onSeam(spoken, spans, { bottom, look, ...letters }) : spoken;
+    known = { doc, editor: s.raw.editor, seam, look, rows, unused: s.captionLines?.unused ?? [], cues, inVideo: videoTime(doc, played), spot };
     return known;
   }
   const rowAt = (k) => now().rows.find((r) => r.k === k);
@@ -181,12 +187,18 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     if (key) slot.querySelector(key)?.focus({ preventScroll: true });
   };
 
+  /** The caption on the player, as it stands now: also after his files over the words are shown in another way. */
+  function paint() {
+    if (signal.aborted || !state().doc) return;
+    const { cues, inVideo, look, spot } = now();
+    stage.show({ cues, inVideo, look, spot, near: still || mode === 'captions' });
+  }
+
   /** Called after every redraw of the screen. */
   function draw() {
     if (signal.aborted || !state().doc) return;
-    const { cues, inVideo, look, spot } = now();
     bar();
-    stage.show({ cues, inVideo, look, spot, near: still || mode === 'captions' });
+    paint();
     drawPanel();
     sound.drawn();
   }
@@ -281,5 +293,5 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
   for (const end of ['pointerup', 'pointercancel']) page.addEventListener(end, () => { down = false; win.setTimeout(settle, 0); }, { capture: true, signal });
 
   page.fonts?.load?.(FONT).then(() => { if (!signal.aborted && state().doc) { known = {}; drawn = { ...drawn, markup: null }; draw(); } }).catch(() => {}); // without it: the same letters, a little bolder
-  return Object.freeze({ draw, dock, slips, typing, start: () => { sound.start(); keep.start(); }, at: (t) => { stage.at(t); sound.at(t); }, playing: (on) => { still = !on; stage.show({ near: still || mode === 'captions' }); sound.playing(on); }, click, key, close, flush, unsaved });
+  return Object.freeze({ draw, paint, dock, slips, typing, start: () => { sound.start(); keep.start(); }, at: (t) => { stage.at(t); sound.at(t); }, playing: (on) => { still = !on; stage.show({ near: still || mode === 'captions' }); sound.playing(on); }, click, key, close, flush, unsaved });
 }

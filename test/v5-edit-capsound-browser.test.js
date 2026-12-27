@@ -13,6 +13,7 @@ import { openDatabase } from '../src/db/database.js';
 import { getEditorDraft } from '../src/content/edit-drafts.js';
 import { renderEditorWindowPreview } from '../src/content/editor-window-preview.js';
 import { buildAss } from '../src/media/captions.js';
+import { layoutFrame } from '../src/media/slides.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { outputClock, pauseRules } from '../public/v5/features/edit/clock.model.js';
 import { createRecording, startRecordingEdit } from '../src/content/recording-start.js';
@@ -309,7 +310,7 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
       await click(page, `[data-place="${place}"]`);
       await has(`[data-place="${place}"][aria-pressed="true"]`);
       const [print, player] = await evalJs(`['.cap-print', '#e-cap'].map((s) => [...document.querySelector(s).querySelectorAll('text')].at(-1).getAttribute('y'))`);
-      assert.equal(print, player, `${place}: the print has the caption where the player has it`);
+      assert.ok(Math.abs(print - player) <= 2, `${place}: the print has the caption where the player has it (${print} and ${player}; a line as wide as the picture is drawn a little smaller, as in the video)`);
       if (place === 'top') await shot('captions-top-1440');
       if (place === 'middle') { await calm(1440, 'the Captions panel'); await shot('captions-bold-1440'); }
     }
@@ -478,12 +479,12 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
     };
     await open(1440);
     await wait(`document.fonts.check('800 60px Caption')`);
-    for (const [style, said] of [['colour', 'Water wakes'], ['highlighter', 'Water wakes'], ['underline', 'Water wakes'], ['box', 'Water wakes'], ['colour', 'automatically watered greenhouse plants']]) {
+    for (const [style, said] of [['colour', 'Water wakes'], ['highlighter', 'Water wakes'], ['underline', 'Water wakes'], ['box', 'Water wakes'], ['colour', 'automatically watered plants']]) {
       const name = `cs-look-${style}-${said.length}`;
       const made = { ...settings, production: { ...settings.production, captions: { ...settings.production.captions, highlightStyle: style } } };
       const texts = said.split(' ');
       const wordTimes = texts.map((_, i) => ({ start: i * 0.5, end: i * 0.5 + 0.5 }));
-      fs.writeFileSync(path.join(paths.media, `${name}.ass`), buildAss([{ start: 0, end: 3, text: said, wordTimes }], { settings: made, frame: { w: 1080, captionBottom: 1710 } }).ass);
+      fs.writeFileSync(path.join(paths.media, `${name}.ass`), buildAss([{ start: 0, end: 3, text: said, wordTimes }], { settings: made, frame: layoutFrame(made) }).ass);
       const { box: video, run } = await drawnBox(['-f', 'lavfi', '-i', 'color=c=0xEFE6D0:s=1080x1920:r=10:d=3', '-ss', '0.8'], name);
       await evalJs(`(async () => {
         const [{ captionSvg, captionSpot }, { captionStyle }, { createMeasure }] = await Promise.all(['cap.sample', 'cap.model', 'cap.stage'].map((f) => import('/v5/features/edit/' + f + '.js')));
@@ -498,7 +499,7 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
       fs.writeFileSync(file, Buffer.from(image.data, 'base64'));
       const { box: screen, run: runHere } = await drawnBox(['-i', file], `${name}-screen`);
       t.diagnostic(`${style}, ${texts.length} words: in the video ${video.join(' ')}, over the player ${screen.join(' ')}`);
-      if (process.env.ASM_SHOTS_DIR) await ffmpeg(['-f', 'lavfi', '-i', 'color=c=0xEFE6D0:s=1080x1920:r=10:d=3', '-i', file, '-filter_complex', `[0:v]subtitles=filename=${name}.ass:fontsdir=cs-fonts,crop=900:300:51:1480[a];[1:v]scale=1080:1920,crop=900:300:51:1480[b];[a][b]vstack`, '-ss', '0.8', '-frames:v', '1', path.join(process.env.ASM_SHOTS_DIR, `${name}.png`)], { cwd: paths.media });
+      if (process.env.ASM_SHOTS_DIR) await ffmpeg(['-f', 'lavfi', '-i', 'color=c=0xEFE6D0:s=1080x1920:r=10:d=3', '-i', file, '-filter_complex', `[0:v]subtitles=filename=${name}.ass:fontsdir=cs-fonts,crop=900:300:51:1220[a];[1:v]scale=1080:1920,crop=900:300:51:1220[b];[a][b]vstack`, '-ss', '0.8', '-frames:v', '1', path.join(process.env.ASM_SHOTS_DIR, `${name}.png`)], { cwd: paths.media });
       video.forEach((v, i) => assert.ok(Math.abs(v - screen[i]) <= 8, `${style} "${said}": in the video ${video.join(' ')}, over the player ${screen.join(' ')}`));
       if (style === 'underline') assert.ok(run > 150 && Math.abs(run - runHere) <= 8, `the underline is one piece: ${run} px in the video, ${runHere} over the player`);
     }

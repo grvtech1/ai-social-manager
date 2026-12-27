@@ -443,14 +443,14 @@ export async function mount(view, route) {
   const ov = createOver({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock, range: ui.range }), send, asked: (command) => rolls.wire(command)[0], only,
     player: { video: rolls.video, now: () => rolls.video()?.currentTime ?? 0, stop: () => { wholeAgain(); player?.stop(); }, seek: (t) => player?.seek(t) }, unselect: () => set({ range: null }),
     stand: (word) => { set({ sel: { insertFrom: word }, focusLine: doc.words[word]?.line ?? null }); drawDoc(); drawTimeline(); },
-    onOpen: () => { part.close(); fx.close(); cs.close({ focus: false }); past.close(); ask.close(); lineActions.close(); }, onMarks: () => { drawDoc(); drawTimeline(); }, onBlack: () => drawHead(), onShown: () => cs.at(rolls.video()?.currentTime ?? 0) });
+    onOpen: () => { part.close(); fx.close(); cs.close({ focus: false }); past.close(); ask.close(); lineActions.close(); }, onMarks: () => { drawDoc(); drawTimeline(); }, onBlack: () => drawHead(), onShown: () => cs.paint() });
   // Effects on his footage (words -> effect -> adjust, seen live in the player): fx.route.js, saved through `send`.
   const fx = createEffects({ root: view, api: door, video: rolls.video, place: rolls.place, contentId: id, signal: stop.signal, state: () => ({ s, doc, clock }), send, onNotes: () => { drawHead(); drawDoc(); }, onOpen: () => { part.close(); cs.close({ focus: false }); past.close(); ask.close(); ov.close(); } });
   // Captions and sound: the two slips under the player, their panel, the "On screen" row and the caption on the player (capsound.route.js). `make` works the
   // command out in the queue's turn, on the newest draft.
   const change = (make, after) => blocked() || run(async () => { const c = make(); if (!c) return; applyDraft(await calls.command(id, s.draft.rev, c)); after?.(); }, { retry: false });
   const cs = createCapSound({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock, dock: doc && dockAt() }), change,
-    player: { now: () => rolls.video()?.currentTime ?? 0, play: () => { if (!ui.playing) player?.toggle(); }, stop: () => { wholeAgain(); player?.stop(); }, seek: (t) => player?.seek(t) }, seam: (t) => ov.seamAt(t),
+    player: { now: () => rolls.video()?.currentTime ?? 0, play: () => { if (!ui.playing) player?.toggle(); }, stop: () => { wholeAgain(); player?.stop(); }, seek: (t) => player?.seek(t) }, above: () => ov.above(),
     openSentence: (k) => { if (!ui.dockOpen || ui.focusLine !== k) { set({ dockOpen: false }); chooseLine(k, { open: true }); } $(`.ln[data-line="${k}"]`)?.scrollIntoView({ block: 'nearest' }); }, onOpen: () => { part.close(); fx.close(); past.close(); ask.close(); ov.close(); } });
   const loose = createLoose({ state: () => ({ s, doc }), keep: (lineId) => calls.looseFine(id, lineId), send, draw: () => { if (here()) drawDoc(); }, time: (k) => $(`.ln[data-line="${k}"] [data-goline]`), why: (err) => (lostReply(err) ? WRITE.unknown : fmt(E.failed, { why: why(err) })) }); // the slip under a sentence that leans on a cut one
   const closeMore = () => { set({ moreOpen: false }); $('.emore')?.removeAttribute('open'); };

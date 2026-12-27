@@ -11,6 +11,7 @@ import { paths } from '../config.js';
 import { insideDir } from '../core/safe-paths.js';
 import { canonicalJson, parseJson } from '../core/util.js';
 import { mediaUrl } from '../web/http.js';
+import { captionFace } from './caption-face.js';
 import { getEditorDraft } from './edit-drafts.js';
 import { withEditSettings } from '../media/edit-settings.js';
 import { presenterMode } from './presenter.js';
@@ -89,8 +90,7 @@ export function captionStill(db, given, contentId) {
   const layout = chooseLayout(db, settings, pkg);
   const face = layout === 'face' || layout === 'mixed';
   const split = layout === 'split';
-  // A face-first video: where the face was measured the last time it was made.
-  const clearance = face ? rows.map((r) => parseJson(r.timings_json, {}).captionClearance).find((c) => c?.status === 'measured') ?? null : null;
+  const clearance = captionFace(db, settings, contentId, pkg); // where his face stands in a face-first video
   const zone = faceCaptionZone(settings, { face, faceMeasured: Boolean(clearance) }).settings;
   const frame = split ? splitFrame(settings, splitOrderOf(settings, pkg)) : layoutFrame(zone);
   const capSettings = split ? { ...zone, production: { ...zone.production, captions: { ...zone.production.captions, maxLines: frame.captionMaxLines } } } : zone;
