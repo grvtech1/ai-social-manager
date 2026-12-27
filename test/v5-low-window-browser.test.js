@@ -286,6 +286,23 @@ test('Edit, Check and Captions in his window', { skip, timeout: 870_000 }, async
     }
   });
 
+  await t.test('2: a clip stands over the words: the panel shows its three places and the black button at once, and the note about the draft fits the row', async (t) => {
+    await edit(HIS);
+    await opened('show');
+    await by('.ovp [data-ov-file="ast_planner"]');
+    await wait(`document.querySelector('.ovp .ov-strip') !== null && document.querySelector('.ovp [data-ov-do="play"]') !== null`);
+    await wait(`document.querySelector('.etop .saved')?.textContent.includes('Saved in your draft')`); // else the page asks before it is left
+    await still();
+    const b = await boxes({ ...top, strip: '.ov-strip', places: '.ov-places', black: '.ovp [data-ov-do="play"]' });
+    t.diagnostic(JSON.stringify(b));
+    await seen('edit-clip');
+    assert.ok(b.panel[3] <= HIS[1] && b.black[3] <= b.panel[3] - 4, `the black button ends at ${b.black[3]}, the panel at ${b.panel[3]}`);
+    assert.ok(b.title[2] - b.title[0] >= 120 && b.title[2] <= b.note[0] && b.note[2] <= b.steps[0], `the note about the draft stands between the title and the steps (${b.note}; the steps ${b.steps})`);
+    await evalJs('scrollTo(0, 0)');
+    await still();
+    await seen('edit-draft');
+  });
+
   // ---- Check ----
   const check = async (id, size) => {
     await sized(size);
