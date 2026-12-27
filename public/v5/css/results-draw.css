@@ -1,0 +1,75 @@
+/* Results as a drawing: a sheet of paper taped to the desk, pencil-grey bars, the usual value as a dashed ink line, and one
+   red pen mark on the video that stands out. Then the groups, the questions, and time and money, each on its own sheet. */
+.rd, .rg, .ra, .rc { margin-top: 30px; padding: var(--inset); background: var(--card); box-shadow: var(--sh); }
+.rd { position: relative; padding-top: 30px; }
+.rd::before { content: ''; position: absolute; left: calc(50% - 50px); top: -14px; width: 100px; height: 28px; background: rgba(236,219,150,.82); box-shadow: 0 1px 2px rgba(60,42,14,.25); transform: rotate(-2deg); }
+.rd-fresh { margin-top: 4px; font-size: var(--fs-help); color: var(--muted); }
+.rd-switches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.rd-switches .res-switch { flex-wrap: wrap; }
+.results .rd .btn, .results .ra .btn, .results .rc .btn { min-height: 44px; }
+.rd-what { margin-top: 12px; font-size: var(--fs-help); color: var(--muted); }
+
+/* one row: the name, the bar, the number. The words "usual 210" stand over the same column as the bars. */
+.rd-axis, .rd-row a { display: grid; grid-template-columns: minmax(0, 250px) minmax(0, 1fr) 92px; column-gap: 16px; align-items: center; }
+.rd-axis { margin-top: 8px; }
+.rd-axis svg { grid-column: 2; overflow: visible; }
+.rd-axis text { font-size: var(--fs-help); font-weight: 700; fill: var(--ink); }
+.rd-row a { min-height: 52px; padding: 4px 0; border-top: 1px solid var(--line); }
+.rd-row a:hover { background: var(--cream); }
+.rd-name { min-width: 0; }
+.rd-name b { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rd-track { display: block; overflow: visible; }
+.rd-ink { fill: #857D68; }
+.is-mark .rd-ink { fill: var(--ink); }
+.rd-usual { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.rd-value { position: relative; justify-self: end; margin-right: 9px; padding: 4px 6px; text-align: right; } /* the room on the right is for the red pen loop */
+.rd-value strong { font-size: 19px; letter-spacing: -.02em; }
+.rd-ring { position: absolute; left: -8px; top: -5px; width: calc(100% + 16px); height: calc(100% + 10px); fill: none; stroke: var(--red); stroke-width: 2.5; stroke-linecap: round; pointer-events: none; }
+.rd-ring path { vector-effect: non-scaling-stroke; }
+.rd-hand { grid-column: 2 / 4; justify-self: end; font-family: Serif, Georgia, serif; font-size: 20px; line-height: 1.1; color: var(--red); transform: rotate(-1.5deg); }
+.rd-more { margin: 8px 0; }
+.rd-notes { margin-top: 12px; padding-top: 10px; border-top: 1.5px solid var(--ink); font-size: var(--fs-help); color: var(--ink2); }
+.rd-empty { margin-top: 14px; font-size: var(--fs-body); font-weight: 700; }
+
+/* the groups: a fold each, with how many videos it holds */
+.rg-blocks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 32px; margin-top: 14px; align-items: start; }
+.rg-list { margin-top: 6px; }
+.rg-list > li { border-top: 1px solid var(--line); }
+.rg-list summary { display: grid; grid-template-columns: minmax(0, 1fr) auto 18px; gap: 2px 10px; align-items: center; min-height: 48px; padding: 6px 0; cursor: pointer; }
+.rg-list summary::-webkit-details-marker { display: none; }
+.rg-list summary::after { content: "+"; grid-column: 3; grid-row: 1 / span 2; font-size: 20px; font-weight: 700; text-align: center; }
+.rg-list details[open] summary::after { content: "\2212"; }
+.rg-name { grid-column: 1; grid-row: 1; font-weight: 700; }
+.rg-count { grid-column: 1; grid-row: 2; font-size: var(--fs-help); color: var(--muted); }
+.rg-usual { grid-column: 2; grid-row: 1 / span 2; }
+.rg-bar { grid-column: 1 / 3; grid-row: 3; fill: #857D68; }
+.rg-videos { margin: 0 0 8px; }
+.rg-videos a { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; padding: 4px 8px 4px 14px; border-top: 1px dashed var(--line); }
+.rg-videos a:hover { background: var(--cream); }
+.rg-videos span { min-width: 0; }
+.rg-why, .ra-link { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; font-size: var(--fs-help); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+
+/* what people asked: each question on its own slip */
+.ra-list { display: grid; gap: 14px; margin: 14px 0; }
+.ra-item { display: grid; justify-items: start; gap: 6px; padding: 14px 16px; background: var(--cream); box-shadow: var(--sh-flat); }
+.ra-q { font-size: 18px; max-width: 62ch; }
+.ra-act { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.ra-done { font-weight: 700; }
+.ra-bad, .rc-bad { color: var(--red); font-weight: 700; }
+
+/* time and money */
+.rc-parts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 32px; margin-top: 12px; }
+.rc-part { padding-top: 10px; border-top: 1.5px solid var(--ink); }
+.rc-main { margin-top: 6px; font-size: 20px; font-weight: 900; letter-spacing: -.02em; }
+.rc-bad { margin: 8px 0; }
+
+@media (max-width: 720px) {
+  .rg-blocks, .rc-parts { grid-template-columns: minmax(0, 1fr); }
+  .rd-axis, .rd-row a { grid-template-columns: minmax(0, 1fr) 80px; }
+  .rd-axis svg { grid-column: 1; }
+  .rd-row a { padding: 8px 0; row-gap: 2px; }
+  .rd-name { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .rd-name b { flex: 1; min-width: 0; }
+  .rd-name small { flex: none; }
+  .rd-hand { grid-column: 1 / -1; }
+}

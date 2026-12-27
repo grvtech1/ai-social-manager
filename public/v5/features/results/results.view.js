@@ -1,19 +1,23 @@
 import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { PLATFORMS, WEEK_DAYS } from '../../../v2/features/stats/best-of.js';
-import { groupsOf, outcomeRow, postsPerWeek, weekOf } from './results.model.js';
+import { outcomeRow, postsPerWeek, weekOf } from './results.model.js';
 import { hookResultsView } from './hooks.view.js';
 import { nextStep } from './next.model.js';
 import { nextView } from './next.view.js';
 import { allVideos, PAGE } from './all.model.js';
 import { allSection } from './all.view.js';
 import { LEARN } from '../../strings/en.learned.js';
+import { defaultPick } from './draw.model.js';
+import { drawSection } from './draw.view.js';
+import { groupsSection } from './groups.view.js';
+import { askedSection } from './asked.view.js';
+import { costSection } from './cost.view.js';
 
 const T = STRINGS.results;
 const names = STRINGS.post.platform;
 const number = n => n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const videos = n => n === 1 ? T.video : fmt(T.videos, { n });
-const posts = n => n === 1 ? T.post : fmt(T.posts, { n });
 const age = days => days === 0 ? T.today : days === 1 ? T.yesterday : fmt(T.ago, { n: days });
 const cadence = n => n === 0 ? T.rare : n === 1 ? T.one : fmt(T.many, { n });
 
@@ -25,26 +29,6 @@ export function defaultPlatform(rows, now) {
 
 function heading(platform) {
   return html`<h3 class="res-name res-${platform}">${names[platform]}</h3>`;
-}
-
-function cardRow(row, opening) {
-  const label = row.group.slice(row.group.indexOf(' · ') + 3);
-  const value = Number.isFinite(row.median) ? number(row.median) : null;
-  return html`<li class="res-card-row">
-    <span>${label}${row.n < 5 ? html` <small class="res-few">${T.few}</small>` : ''}</span>
-    <span class="res-value"><strong>${value === null ? T.reasons.no_number : opening ? fmt(T.percent, { n: value }) : value}</strong>
-    <small>${posts(row.n)}</small></span></li>`;
-}
-
-function card(rows, opening = false) {
-  const groups = groupsOf(rows);
-  return html`<section class="res-card">
-    <h2>${opening ? T.opening : T.topic}</h2>
-    <p class="res-note">${opening ? T.skipped : T.median}</p>
-    ${PLATFORMS.map(p => html`<div class="res-group">${heading(p)}
-      ${groups[p].length ? html`<ul>${groups[p].map(row => cardRow(row, opening))}</ul>`
-        : html`<p class="res-note">${T.reasons.no_number}</p>`}</div>`)}
-    <p class="res-caution">${T.caution}</p></section>`;
 }
 
 function rankList(side, rows, reason) {
@@ -94,16 +78,17 @@ export function outcomesView(rows, now) {
 }
 
 function sections(summary, now, selected) {
-  const { posts: rows, byTopic, byOpening } = summary;
+  const { posts: rows } = summary;
   return html`<div id="res-due"><p class="res-said" role="status" tabindex="-1" data-said></p><div data-body></div></div>
     ${nextView(nextStep(rows))}
+    ${drawSection(rows, summary.viewsByPlatform, now)}
+    ${groupsSection(rows, defaultPick(rows))}
+    ${askedSection(summary.audienceQuestions)}
     ${allSection(allVideos(rows), { shown: PAGE, picked: [] })}
     <div id="res-report"></div>
+    ${costSection()}
     <details class="res-more"><summary><b>${T.moreNumbers}</b><small>${T.moreNumbersNote}</small></summary>
     <p class="res-intro">${cadence(postsPerWeek(rows, now))}</p>
-    <div class="res-cards">${card(byTopic)}${card(byOpening, true)}</div>
-    ${[byTopic, byOpening].some(list => groupsOf(list).facebook.length)
-      ? html`<p class="res-note res-foot">${T.facebookNote}</p>` : ''}
     ${weekView(rows, now, selected ?? defaultPlatform(rows, now))}
     ${outcomesView(rows, now)}
     ${hookResultsView(summary.outcomes)}</details>`;

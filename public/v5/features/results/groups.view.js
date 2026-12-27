@@ -1,0 +1,51 @@
+// Results, the videos in groups: each group a fold that says how many videos it holds, and lists them when opened. Pure.
+import { html } from '../../core/html.js';
+import { STRINGS, fmt } from '../../strings/en.js';
+import { DRAW, GROUPS } from '../../strings/en.results-draw.js';
+import { groupsModel } from './groups.model.js';
+import { lang, valueText } from './draw.view.js';
+
+const names = STRINGS.post.platform;
+const GUESSED = Object.freeze(['topic', 'opening']);
+
+function groupName(dimension, key, series) {
+  if (key === null) return GROUPS.unknown[dimension];
+  if (dimension === 'length') return GROUPS.length[key];
+  return dimension === 'series' ? series[key] ?? key : key;
+}
+
+function count(group) {
+  if (group.usual !== null) return fmt(GROUPS.many, { n: group.n });
+  return group.n === 1 ? GROUPS.fewOne : fmt(GROUPS.fewMany, { n: group.n });
+}
+
+function groupView(group, dimension, metric, series) {
+  return html`<li><details data-fold="${dimension}:${group.key ?? ''}"><summary>
+    <span class="rg-name">${groupName(dimension, group.key, series)}</span>
+    <span class="rg-count${group.usual === null ? ' rg-few' : ''}">${count(group)}</span>
+    ${group.usual === null ? '' : html`<strong class="rg-usual">${fmt(GROUPS.usual, { v: valueText(group.usual, metric) })}</strong>
+      <svg class="rg-bar" width="100%" height="8" aria-hidden="true" focusable="false"><rect x="0" y="0" width="${group.width}%" height="8"/></svg>`}
+    </summary>
+    <ul class="rg-videos">${group.videos.map(v => html`<li><a href="#/post/${encodeURIComponent(v.id)}">
+      <span${lang(v.title)}>${v.title}</span><b>${valueText(v.value, metric)}</b></a></li>`)}</ul></details></li>`;
+}
+
+function dimensionView({ id, groups }, metric, series) {
+  return html`<div class="rg-block rg-${id}"><h3>${GROUPS.by[id]}</h3>
+    <ul class="rg-list">${groups.map(g => groupView(g, id, metric, series))}</ul>
+    ${GUESSED.includes(id) ? html`<p class="res-note">${GROUPS.guess}</p>` : ''}
+    ${id === 'opening' ? html`<a class="rg-why" href="#/learned">${GROUPS.why}</a>` : ''}</div>`;
+}
+
+export function groupsBody(posts, pick, series = {}) {
+  const m = groupsModel(posts, pick.platform, pick.metric);
+  const note = fmt(GROUPS.note, { platform: names[m.platform], metric: DRAW.metric[m.metric] });
+  return html`<p class="res-note">${note}</p>
+    ${m.n ? html`<div class="rg-blocks">${m.dimensions.map(d => dimensionView(d, m.metric, series))}</div>`
+      : html`<p class="rd-empty">${GROUPS.none}</p>`}`;
+}
+
+export function groupsSection(posts, pick, series) {
+  return html`<section class="rg" aria-labelledby="rg-title"><h2 id="rg-title">${GROUPS.title}</h2>
+    <div id="rg-body">${groupsBody(posts, pick, series)}</div></section>`;
+}
