@@ -35,7 +35,7 @@ test('the real call path: one request to the free Gemini endpoint, the envelope 
   assert.match(body.messages[1].content, /<untrusted_request/);
   assert.ok(!JSON.stringify(body).includes('CANARY'));
   assert.ok(!/data:image|image_url|inline_data/.test(requests[0].init.body));
-  assert.deepEqual(result.items.map((i) => i.command.type), ['take.exclude', 'pace.set']);
+  assert.deepEqual(result.items.map((i) => i.command.type), ['words.cut', 'pace.set']);
   assert.equal(result.skipped.length, 1);
   assert.equal(result.by, 'ai:gemini/gemini-test');
   assert.deepEqual(counts(f.db, f.contentId), before);

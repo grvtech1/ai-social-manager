@@ -305,6 +305,18 @@ test('with no free AI to ask, nothing is sent and one way is offered; a job that
   assert.match(slip(page), /The first edit was not made\. Your edit is as it was\. Try again\./);
 });
 
+test('a first edit made again puts "Play what changed" and a chosen part away: they name words of the edit before', async (t) => {
+  const page = await offering(t, 'none', () => ({ status: 'succeeded' }));
+  await page.click({ w: '2' });
+  await page.ctrlZ();
+  assert.match(plain(page.shown('#e-part')), /Play a part Play what changed/);
+  await page.click({ part: 'pick' });
+  await page.click({ first: 'make:rules' });
+  assert.equal(page.made.length, 1);
+  await later(3200);
+  assert.equal(plain(page.shown('#e-part')), 'Play a part');
+});
+
 test('after a change of his own the first edit is offered no more', async (t) => {
   const page = await offering(t, 'google', () => null);
   await page.click({ w: '2' });

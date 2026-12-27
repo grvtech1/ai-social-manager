@@ -179,7 +179,7 @@ export function createEffects({ root, api, contentId, state, send, onNotes = () 
     const { doc } = state();
     if (ui.mode === 'adjust') return adjusting(itemOf(ui.id));
     if (ui.mode === 'page') {
-      const body = html`${formFor(ui.asks, ui.target)}<button type="button" class="link" data-fx-do="nopage">${FX.cancel}</button>`;
+      const body = html`<button type="button" class="btn sm fxp-back" data-fx-do="nopage">${FX.back}</button>${formFor(ui.asks, ui.target)}<button type="button" class="link" data-fx-do="nopage">${FX.cancel}</button>`;
       return panelView({ title: nameOf(ui.asks), on: onWords(doc, chosen()), body, ...lasting() });
     }
     if (ui.mode === 'suggest') {

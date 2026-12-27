@@ -330,8 +330,8 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
     await click(page, '.ovp [data-ov-do="off"]');
     await wait(`document.querySelector('.ovp') === null`);
     await saved();
-    await wait(`document.querySelector('#e-touched')?.hidden === false`);
-    await click(page, '#e-touched');
+    await wait(`document.querySelector('[data-part="changed"]') !== null`);
+    await click(page, '[data-part="changed"]');
     await wait(`!document.querySelector('#e-video').paused`);
     await seen('changed-1440');
     await wait(`document.querySelector('#e-video').paused`, 20_000);
@@ -351,7 +351,8 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
       if (width === 390) {
         await click(page, '.ovp [data-ov-do="web"]');
         await wait(`document.activeElement?.id === 'ov-weblink'`);
-        await calm(width, first, 'the link of a web page at 390');
+        const sheet = await rectOf(page, '.ovp');
+        assert.ok(sheet.y <= 1 && sheet.y + sheet.h >= 843, `the link of a web page has the whole phone: ${JSON.stringify(sheet)}`);
         await seen('web-390');
       }
       await page.key('Escape', 'Escape', 27);

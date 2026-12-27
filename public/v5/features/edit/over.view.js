@@ -29,7 +29,7 @@ function fileView(item, { current, busy }) {
 /** The link of a web page and, if he wants, the words to start at. web: over.web.js form(). */
 function webView({ url, top, busy, said }) {
   const W = FX.web;
-  return html`<label class="lb" for="ov-weblink">${W.link}</label><input type="text" inputmode="url" id="ov-weblink" data-ov-web="url" value="${url}" maxlength="500" autocomplete="off" spellcheck="false">
+  return html`<button type="button" class="btn sm fxp-back" data-ov-do="web">${OVER.webBack}</button><label class="lb" for="ov-weblink">${W.link}</label><input type="text" inputmode="url" id="ov-weblink" data-ov-web="url" value="${url}" maxlength="500" autocomplete="off" spellcheck="false">
 <label class="lb" for="ov-webtop">${OVER.webTop}</label><input type="text" id="ov-webtop" data-ov-web="top" value="${top}" maxlength="200" autocomplete="off">
 <button type="button" class="btn k" data-ov-do="getpage"${busy ? html` aria-disabled="true" aria-busy="true"` : ''}>${busy ? W.getting : W.get}</button><p class="fxp-help">${busy ? W.wait : OVER.webHow}</p>${said ? html`<p class="fxp-note" role="alert">${said}</p>` : ''}`;
 }

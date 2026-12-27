@@ -38,7 +38,8 @@ export function createCaptionStage({ slot, say, measure, seam = () => null }) {
       drawn = null;
       draw();
       const line = say();
-      if (line) line.textContent = now.cues.some((c) => c.words.length) && !now.look?.moving && !now.look?.hand ? CS.close : '';
+      // what stands on the player is the caption of the video (cap.cues.js); only a kind that cannot be drawn here is worth a word
+      if (line) line.textContent = now.cues.some((c) => c.words.length) && (now.look?.moving || now.look?.hand) ? CS.notHere : '';
     },
     at(time) { t = time; draw(); },
   });

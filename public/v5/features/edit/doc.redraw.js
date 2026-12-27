@@ -35,7 +35,7 @@ export function redraw(slot, markup, { from, to }) {
   const at = (id) => rows.findIndex((el) => el.matches('.ln') && to.lines[el.dataset.line]?.id === id);
   const place = held.find((x) => at(x.id) >= 0);
   if (!place) return;
-  const above = rows.slice(0, at(place.id)).filter((el) => fresh.has(el));
+  const above = rows.slice(0, at(place.id) + 1).filter((el) => fresh.has(el)); // and his sentence itself: what is under it stays too
   above.forEach((el) => el.classList.add('whole')); // at its real height at once
   const by = topOf(rows[at(place.id)]) - place.top;
   if (Math.abs(by) >= 1) window.scrollBy({ top: by, behavior: 'instant' });

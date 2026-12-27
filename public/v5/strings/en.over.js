@@ -11,6 +11,7 @@ export const OVER = Object.freeze({
   find: 'Find one of your files',
   bring: 'Bring in a new one',
   web: 'A web page',
+  webBack: 'Back to your files',
   webTop: 'Words on the page to start at (or leave this empty for its top)',
   webHow: 'The app opens the page and takes a picture of it, as a phone shows it.',
   older: 'Show older files',
@@ -67,7 +68,6 @@ export const OVER = Object.freeze({
   fewerDone: 'It stands over fewer words now, so it moves until the end.',
   loading: 'Reading the clip…',
   deleted: 'This file is not in the app any more. Choose another one, or take it off.',
-  playChanged: 'Play what changed',
   // ---- in the text, on the timeline and in the list of changes ----
   tag: 'Your file: {name}. Open it.',
   what: '{name}: {place}',

@@ -69,21 +69,39 @@ function timed({ k, text, at: times }, spoken, clock) {
   });
 }
 
-const AT_LEAST = 0.1;
+const AT_LEAST = 0.1; // seconds a caption stays, whatever moves
+const READ = 0.4; // what a short caption keeps of its time when a neighbour comes into it
+
+/** The words drawn inside their caption's new times, as the render does (src/edit/captions.js inside): in order, and each keeps a moment of its own. */
+function inside(words, from, to) {
+  const [t0, t1] = [words[0].at, words.at(-1).end];
+  if (words.every((w, i) => w.at >= from && w.end > w.at && w.end <= to && (!i || w.at > words[i - 1].at))) return words;
+  const own = [Math.max(from, t0), Math.min(to, t1)];
+  const [a, b] = own[1] - own[0] >= (to - from) / 2 ? own : [from, to];
+  const place = (t) => a + ((t - t0) * (b - a)) / (t1 - t0 || 1);
+  const least = Math.min(0.02, (to - from) / words.length);
+  return words.reduce((out, w, i) => {
+    const at = Math.min(Math.max(place(w.at), i ? out[i - 1].at + least : from), to - (words.length - i) * least);
+    return [...out, { ...w, at, end: Math.min(to, Math.max(place(w.end), at + least)) }];
+  }, []);
+}
+
 /**
  * The sentences he moved, by the render's rule (src/edit/captions.js moveShifted): the caption on each side gives way, so two are never
- * up together. A caption from another place in the recording (its sentence was moved in the video) is no neighbour.
+ * up together, and every word stays inside its caption. A caption from another place in the recording (its sentence was moved in the video) is no neighbour.
  */
 function moved(cues) {
   if (!cues.some((c) => c.by)) return cues;
   const follows = (i) => i > 0 && i < cues.length && cues[i].from >= cues[i - 1].from;
-  const starts = cues.reduce((out, c, i) => [...out, Math.max(follows(i) ? out[i - 1] + AT_LEAST : 0, c.from + (c.by ?? 0))], []);
+  const kept = (c) => Math.max(AT_LEAST, Math.min(READ, c.to - c.from));
+  const starts = cues.reduce((out, c, i) => [...out, Math.max(follows(i) ? out[i - 1] + kept(cues[i - 1]) : 0, c.from + (c.by ?? 0))], []);
   return cues.map(({ by = 0, ...cue }, i) => {
     const next = follows(i + 1) ? cues[i + 1] : null;
     const ranOn = next && cue.to >= next.from - 0.001;
-    const to = ranOn ? starts[i + 1] : Math.min(cue.to + by, next ? starts[i + 1] : Infinity);
-    const words = by ? cue.words.map((w) => ({ ...w, at: w.at + by, end: w.end + by })) : cue.words;
-    return { ...cue, from: starts[i], to: Math.max(to, starts[i] + AT_LEAST), words };
+    const goes = ranOn ? starts[i + 1] : Math.min(cue.to + by, next ? starts[i + 1] : Infinity);
+    const to = Math.max(goes, starts[i] + AT_LEAST);
+    const words = by ? cue.words.map((w) => ({ ...w, at: Math.max(0, w.at + by), end: Math.max(0, w.end + by) })) : cue.words;
+    return { ...cue, from: starts[i], to, words: words.length ? inside(words, starts[i], to) : words };
   });
 }
 

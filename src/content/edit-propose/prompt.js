@@ -7,6 +7,7 @@ import { MAX_ITEMS, MAX_WORDS } from './policy.js';
 
 const MAX_ATTEMPT = 20;
 
+// trim.atWord is not offered: it hides whole sentences from the line finder, so its cut is not the one he sees in Edit.
 // Moving a point is offered only when the caller says the recording's order is free (policy.js movesAllowed): a recording
 // whose picture and voice must stay in order never even hears that a point can move.
 const systemText = (moves) => [
@@ -14,8 +15,7 @@ const systemText = (moves) => [
   `Answer with JSON only: {"items":[{"cmd":{...},"why":"..."}],"reply":"..."}. At most ${MAX_ITEMS} items. "why" is one short plain sentence, no links, markup or file names. "reply" is one short sentence for him.`,
   'Each "cmd" is exactly one of these, and nothing else exists:',
   '- {"type":"line.decision","lineId":"l3","decision":"drop"|"leave"|null} - "drop" leaves a spoken script line out, "leave" accepts that a missing line stays out, null undoes the choice;',
-  '- {"type":"take.exclude","takeId":"t1","firstWord":12,"lastWord":14} - cuts spoken words, by the W numbers listed for the take;',
-  '- {"type":"trim.atWord","sceneIndex":1,"wordIndex":40,"side":"start"|"end"} - trims a point at a word of its take ("start" cuts everything before the word, "end" everything after it);',
+  '- {"type":"take.exclude","takeId":"t1","firstWord":12,"lastWord":14} - cuts spoken words inside a sentence, by the W numbers listed for the take; to leave a whole sentence out use line.decision "drop";',
   '- {"type":"caption.override","cueIndex":3,"text":"..."} - corrects the SPELLING of one caption (C number); never reword it, never change a number;',
   '- {"type":"scene.layout","sceneId":"p2","layout":"face"|"split"|"cutaway"} - where a point plays;',
   '- {"type":"pace.set","speed":1.03} - from 1 to 1.05;',

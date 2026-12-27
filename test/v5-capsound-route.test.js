@@ -265,7 +265,9 @@ test('a caption list made by hand: the panel offers the voice\'s captions again,
   const p = await open(t, { pkg: { ...base, editSettings: { ...base.editSettings, captions: { ...base.editSettings.captions, cues: [{ start: 0, end: 2, text: 'By hand' }] } } } });
   await p.click({ cs: 'open:captions' });
   assert.match(p.shown('#e-cs'), /Use captions from the voice again/);
+  assert.match(p.text('#e-capsay'), /do not show here\. Preview this section shows them/);
   await p.click({ cs: 'voice' });
   assert.equal(p.truth().editSettings.captions.cues, undefined);
+  assert.equal(p.text('#e-capsay'), '', 'now they stand on the player: nothing to say');
   assert.match(p.shown('#e-cs'), /data-cap="bold"/);
 });

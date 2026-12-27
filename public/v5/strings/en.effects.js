@@ -125,6 +125,7 @@ export const FX = freeze({
   copyHow: 'Press the first word, then the last one. Then press Copy here.',
   copyHere: 'Copy here',
   cancel: 'Cancel',
+  back: 'Back to the effects',
   remove: 'Remove effect',
   moveEarlier: 'Move one word earlier',
   moveLater: 'Move one word later',

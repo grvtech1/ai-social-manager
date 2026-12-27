@@ -71,8 +71,8 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
   const openEdit = async (id, width = 1440, height = 900) => {
     await readFailures();
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-    // the same address again would keep the page (and its open dock and fold) as it was: leave it first, so every open is a fresh one
-    if ((await evalJs('location.hash').catch(() => '')) === `#/edit/${id}`) { await send('Page.navigate', { url: `${base}/#/videos` }); await wait('(() => { document.querySelector("[data-leave-do=go]")?.click(); return document.querySelector(".edit-page") === null && location.hash === "#/videos"; })()'); await sleep(250); } // (a question about a save still on its way is answered with Leave anyway)
+    // the same address again would keep the page (and its open dock and fold) as it was, and another video's words would stand there for a moment: leave it first, so every open is a fresh one
+    if (await evalJs('location.hash.startsWith("#/edit/")').catch(() => false)) { await send('Page.navigate', { url: `${base}/#/videos` }); await wait('(() => { document.querySelector("[data-leave-do=go]")?.click(); return document.querySelector(".edit-page") === null && location.hash === "#/videos"; })()'); await sleep(250); } // (a question about a save still on its way is answered with Leave anyway)
     await send('Page.navigate', { url: `${base}/#/edit/${id}` });
     await wait('document.readyState === "complete" && !document.getElementById("view").hasAttribute("aria-busy") && document.querySelector(".tx .w") !== null');
     await sleep(300);
@@ -316,6 +316,28 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     }
   });
 
+  it('at the end of the text every sentence in the window is drawn, and the timeline stands right under the last one', async () => {
+    for (const [name, width, height] of [['long', 1440, 900], ['long', 390, 844], ['talk3', 1280, 620], ['talk3', 390, 844]]) {
+      await openEdit(ids[name], width, height);
+      const seen = async (after) => {
+        await sleep(250);
+        const now = await evalJs(`(() => { const rows = [...document.querySelectorAll('.tx .ln')]; const inWindow = rows.filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; });
+          return { blank: inWindow.filter((e) => !e.firstElementChild.checkVisibility({ contentVisibilityAuto: true })).length, room: Math.round(document.querySelector('#e-tline').getBoundingClientRect().top - document.querySelector('.tx').lastElementChild.getBoundingClientRect().bottom), last: rows.at(-1).getBoundingClientRect().bottom <= innerHeight }; })()`);
+        console.log(`${name} ${width}px, ${after}: ${JSON.stringify(now)}`);
+        assert.ok(now.blank === 0 && now.room >= 0 && now.room < 40, `${name} ${width}, ${after}: ${JSON.stringify(now)}`);
+      };
+      const end = () => evalJs('document.querySelector("#e-tline").scrollIntoView({ block: "end" })');
+      await end(); await seen('the end');
+      const at = await evalJs('Number([...document.querySelectorAll(".tx .ln:not(.retake):not(.dropped)")].at(-1).querySelector("button.w:not(.cut)").dataset.w)');
+      await click(`[data-w="${at}"]`); await wait(isCut(at)); await seen('a cut in the last sentence');
+      await evalJs('window.scrollTo(0, 0)'); await sleep(150); await end(); await seen('up and down again');
+      await click('#e-undo'); await wait(`!${isCut(at)}`); await end(); await seen('Undo');
+      await click('[data-tab="cuts"]'); await click('[data-tab="all"]'); await end(); await seen('Cuts and back to All');
+      if (width < 1101) continue; // there a panel stands under the player
+      await click('#e-chg-open'); await wait('document.querySelector(".edit-page.chgopen") !== null'); await end(); await seen('What changed open beside the words');
+    }
+  });
+
   it('the page asks before it is left only while a change has not reached the server', async () => {
     await openEdit(ids.talk3);
     const asked = () => evalJs('(() => { const e = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; })()');
@@ -365,7 +387,7 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
   it('the head has Undo, Redo, What changed, Next and More and nothing else visible; More holds Clean up my recording; the player has the one Play button', async () => {
     for (const [width, height] of [[1440, 900], [390, 844]]) {
       await openEdit(ids.talk, width, height);
-      const labels = await evalJs('[...document.querySelectorAll(".ehead .row > .btn, .ehead .row > details > summary")].map((b) => b.textContent.trim())');
+      const labels = await evalJs('[...document.querySelectorAll(".etools > .btn, .etools > details > summary, #e-next")].map((b) => b.textContent.trim())');
       assert.deepEqual(labels, ['Undo', 'Redo', 'What changed', 'More', 'Next: Check'], `${width}: the visible buttons of the head`);
       assert.equal(await evalJs('document.getElementById("e-play") === null'), true);
       assert.equal(await evalJs('document.querySelector(".emore").open'), false);
@@ -376,11 +398,12 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
       assert.ok(menu.left >= 0 && menu.right <= width, `${width}: the menu is inside the screen`);
       await click('.emore > summary');
       assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, `${width}: no sideways scroll`);
-      const [undo, more, next, row] = [await box('#e-undo'), await box('.emore > summary'), await box('#e-next'), await box('.ehead .row')];
-      assert.ok(Math.abs(more.height - undo.height) <= 1 && Math.abs(more.height - next.height) <= 1, `${width}: More is as tall as its neighbours (${more.height} / ${undo.height} / ${next.height})`);
+      const [undo, more, next, title, player] = [await box('#e-undo'), await box('.emore > summary'), await box('#e-next'), await box('.ehead h1'), await box('#e-preview')];
+      assert.ok(Math.abs(more.height - undo.height) <= 1, `${width}: More is as tall as its neighbours (${more.height} / ${undo.height})`);
+      if (width > 640) assert.ok(Math.abs(more.height - next.height) <= 1, `${width}: and as Next (${next.height})`);
       if (width <= 640) {
-        assert.ok(next.right - next.left >= row.right - row.left - 1, `${width}: Next: Check has the full width (${next.right - next.left} of ${row.right - row.left})`);
-        assert.ok(next.top > more.bottom, `${width}: Next is alone on its row`);
+        assert.ok(next.top < title.bottom && next.bottom > title.top && next.left >= title.right - 1, `${width}: Next: Check stands beside the title`);
+        assert.ok(undo.top > player.top && undo.bottom < player.bottom && more.right <= player.right + 1, `${width}: the four stand under the play bar, beside the small picture`);
         assert.ok(undo.top === more.top && Math.abs(undo.top - (await box('#e-redo')).top) <= 1, `${width}: Undo, Redo, What changed and More are in one row`);
         assert.equal(await evalJs('getComputedStyle(document.querySelector(".tlh .keys")).display'), 'none', `${width}: no key hint`);
       }

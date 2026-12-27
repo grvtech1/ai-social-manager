@@ -10,7 +10,7 @@ import { sameProject } from '../src/content/edit-project.js';
 import { acceptProposal, proposalView, skipProposal } from '../src/content/edit-propose/accept.js';
 import { enqueue } from '../src/jobs/queue.js';
 import { nowIso } from '../src/core/util.js';
-import { GOOD, addSrtRender, applyByHand, counts, jobFixture, storeProposal, tamper } from './edit-propose-job-helpers.js';
+import { GOOD, addSrtRender, applyByHand, byPoint, counts, jobFixture, storeProposal, tamper } from './edit-propose-job-helpers.js';
 
 const accept = (f, proposalId, pick) => acceptProposal({ db: f.db, settings: settingsFor(f.db), contentId: f.contentId, proposalId, pick });
 const draftOf = (f) => getEditorDraft(f.db, f.contentId);
@@ -34,7 +34,7 @@ test('accepting all: ONE history entry by the AI with the reasons, the draft equ
   assert.equal(draft.history.length, 1, 'one batch = one step');
   assert.equal(draft.history[0].by, 'ai');
   assert.equal(draft.history[0].why, 'The word matlab is said twice; A little faster keeps people watching; Spelling of Gemini');
-  assert.deepEqual(draft.history[0].commandKinds, ['take.exclude', 'pace.set', 'caption.override']);
+  assert.deepEqual(draft.history[0].commandKinds, ['words.cut', 'pace.set', 'caption.override']);
   assert.ok(sameProject(draft.project, applyByHand(base.project, result.items.map((i) => i.command))), 'the result equals the dry run');
   assert.equal(out.rev, draft.rev);
   assert.deepEqual(out.proposal, { id: jobId, picked: [0, 1, 2] });
@@ -49,7 +49,7 @@ test('accepting some: only the ticked ones are applied, in the proposal\'s order
   const base = draftOf(f);
   accept(f, jobId, [2, 0]);
   const draft = draftOf(f);
-  assert.deepEqual(draft.history[0].commandKinds, ['take.exclude', 'caption.override']);
+  assert.deepEqual(draft.history[0].commandKinds, ['words.cut', 'caption.override']);
   assert.ok(sameProject(draft.project, applyByHand(base.project, [result.items[0].command, result.items[2].command])));
   assert.equal(draft.project.package.takePlan.speed ?? 1, base.project.package.takePlan.speed ?? 1, 'the unticked pace was not applied');
 });
@@ -98,7 +98,7 @@ test('tampered result_json: a publish command, a bad alias, a time out of range,
     'a publish command as what the model wrote': [(s) => { s.items[0].ask = { type: 'publish' }; return s; }, 'suggest_no_longer_fits', /publish|approve|expected|allowed/i],
     'a bad alias': [(s) => { s.items[0].ask = { type: 'scene.layout', sceneId: 'p9', layout: 'split' }; return s; }, 'suggest_no_longer_fits', /Point p9 does not exist/],
     'a time out of range': [(s) => { s.items[0].ask = { type: 'take.exclude', takeId: 't1', firstWord: 25, lastWord: 999 }; return s; }, 'suggest_no_longer_fits', /not in the words listed/],
-    'the hook cut on both sides': [(s) => { s.items[0].ask = { type: 'take.exclude', takeId: 't1', firstWord: 0, lastWord: 3 }; s.items[0].command = { type: 'take.exclude', takeId: 'ast_take_real_1', firstWord: 0, lastWord: 3 }; return s; }, 'suggest_no_longer_fits', /hook/],
+    'the hook cut on both sides': [(s) => { s.items[0].ask = { type: 'take.exclude', takeId: 't1', firstWord: 0, lastWord: 3 }; s.items[0].command = { type: 'words.cut', takeId: 'ast_take_real_1', ranges: [{ firstWord: 0, lastWord: 3 }], cut: true }; return s; }, 'suggest_no_longer_fits', /hook/],
     'a path key': [(s) => { s.items[0].ask = { type: 'music.set', volumeDb: -30, assetId: 'ast_x' }; return s; }, 'suggest_no_longer_fits', /touch files|cannot have/],
     'another valid command next to the stored one': [(s) => { s.items[0].ask = { type: 'music.set', volumeDb: -35 }; return s; }, 'suggest_stale', /ask again/],
     'a changed base version': [(s) => { s.baseVersionId = 'ver_other'; return s; }, 'suggest_stale', /ask again/],
@@ -216,7 +216,7 @@ test('the view: none, ready with items and reasons (no raw model text), accepted
   assert.equal(view.id, jobId);
   assert.equal(view.status, 'succeeded');
   assert.equal(view.state, 'ready');
-  assert.deepEqual(view.proposal.items.map((i) => [i.index, i.kind, i.flags]), [[0, 'take.exclude', []], [1, 'caption.override', ['check against voice']]]);
+  assert.deepEqual(view.proposal.items.map((i) => [i.index, i.kind, i.flags]), [[0, 'words.cut', []], [1, 'caption.override', ['check against voice']]]);
   assert.deepEqual(Object.keys(view.proposal.items[0]).sort(), ['command', 'diff', 'flags', 'index', 'kind', 'why'], 'a ready item also carries its own diff (read time only); `ask`, the model\'s own form, is never shown');
   assert.deepEqual(view.proposal.skipped.map((s) => s.index), [2]);
   assert.equal(view.proposal.baseVersionId, f.version.id);
@@ -256,7 +256,7 @@ test('the view of a proposal whose draft cannot be read says "stale", not an exc
 });
 
 test('captions from a render\'s captions file: the suggestion is checked on those cues and applied equal to the dry run', async () => {
-  const f = jobFixture({ withCues: false });
+  const f = jobFixture({ withCues: false, patch: byPoint });
   const cues = addSrtRender(f);
   const { jobId, result } = await storeProposal(f, [GOOD.caption]);
   assert.deepEqual([result.items[0].command.startMs, result.items[0].command.endMs], [1000, 2200]);

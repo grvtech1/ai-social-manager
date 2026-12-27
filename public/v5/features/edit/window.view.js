@@ -7,14 +7,13 @@
 import { html } from '../../core/html.js';
 import { ownFile } from '../../core/own-path.js';
 import { STRINGS } from '../../strings/en.js';
-import { OVER } from '../../strings/en.over.js';
 import { statusText, notesOf, sectionText } from './window.model.js';
 
 const E = STRINGS.edit;
 
 /** The block under the video, drawn once (the screen then changes only its parts). */
 export function windowShell() {
-  return html`<div class="ewin" id="e-win"><button type="button" class="btn sm" id="e-touched" hidden>${OVER.playChanged}</button><button type="button" class="btn sm" id="e-winbtn">${E.winButton}</button><p class="ewin-say" id="e-winsay" role="status" aria-live="polite">${E.winIdle}</p><div class="ewin-section" id="e-winsection"></div></div>`;
+  return html`<div class="ewin" id="e-win"><button type="button" class="btn sm" id="e-winbtn">${E.winButton}</button><p class="ewin-say" id="e-winsay" role="status" aria-live="polite">${E.winIdle}</p><div class="ewin-section" id="e-winsection"></div></div>`;
 }
 
 /** state (window.model.js) -> { busy, say, bad, key, section }: key '' and no section when there is none to show. */

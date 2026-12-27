@@ -37,23 +37,23 @@ const ROUTE = file('web', 'api-editor-propose.js');
 
 const ALLOWED = {
   'propose.js': ['../../ai/edit-ai.js', '../../ai/llm.js', '../../core/errors.js', '../edit-drafts.js', './context.js', './inputs.js', './job.js', './policy.js', './prompt.js', './validate.js', 'zod'],
-  'context.js': ['../../core/errors.js', '../../core/util.js', '../../media/transcript.js', '../edit-drafts.js', '../editor-preview.js', '../store.js'],
+  'context.js': ['../../core/errors.js', '../../core/util.js', '../../media/transcript.js', '../caption-lines.js', '../edit-drafts.js', '../editor-preview.js', '../store.js'],
   'job.js': ['../../core/errors.js', '../../jobs/queue.js', './context.js', './policy.js', 'zod'],
   'accept.js': ['../../core/errors.js', '../../core/util.js', '../../jobs/queue.js', '../edit-diff/index.js', '../edit-drafts.js', '../edit-history-context.js', '../edit-history.js', './context.js', './inputs.js', './job.js', './policy.js', './text.js', './validate.js', 'zod'],
 };
 
 test('(a) the direct imports of the job-side files are exactly their allow-lists', () => {
   for (const [name, f] of Object.entries(JOB_SIDE)) assert.deepEqual(importsOf(f), ALLOWED[name], name);
-  assert.deepEqual(importsOf(ROUTE), ['../content/caption-anchor-context.js', '../content/edit-propose/accept.js', '../content/edit-propose/job.js', './http.js']);
+  assert.deepEqual(importsOf(ROUTE), ['../ai/edit-ai.js', '../content/caption-anchor-context.js', '../content/edit-propose/accept.js', '../content/edit-propose/context.js', '../content/edit-propose/job.js', '../content/edit-propose/policy.js', './http.js']);
 });
 
 // The names, not only the paths: a path list cannot see that `commandsEditorDraft` became `commandsEditorDraft, recoverDrafts`.
 const ALLOWED_NAMES = {
   'propose.js': { 'zod': ['z'], '../../ai/edit-ai.js': ['editAiSettings'], '../../ai/llm.js': ['structuredCall'], '../../core/errors.js': ['conflict'], '../edit-drafts.js': ['getEditorDraft'], './context.js': ['proposalContext'], './inputs.js': ['buildInputs'], './job.js': ['aiFailed', 'assertEnabled', 'fitResult', 'noKey', 'refused'], './policy.js': ['refusalFor'], './prompt.js': ['buildPrompt'], './validate.js': ['validateProposal'] },
-  'context.js': { '../../core/errors.js': ['conflict'], '../../core/util.js': ['parseJson'], '../../media/transcript.js': ['savedTranscript'], '../edit-drafts.js': ['assertMovableRecording', 'trimTakeWords'], '../editor-preview.js': ['editorCaptions'], '../store.js': ['currentVersion', 'latestRender'] },
+  'context.js': { '../../core/errors.js': ['conflict'], '../../core/util.js': ['parseJson'], '../../media/transcript.js': ['savedTranscript'], '../caption-lines.js': ['captionLinesFor'], '../edit-drafts.js': ['assertMovableRecording', 'trimTakeWords'], '../editor-preview.js': ['editorCaptions'], '../store.js': ['currentVersion', 'latestRender'] },
   'job.js': { 'zod': ['z'], '../../core/errors.js': ['AppError', 'invalid'], '../../jobs/queue.js': ['enqueue'], './context.js': ['baseFacts'], './policy.js': ['REQUEST_MAX', 'REQUEST_MIN', 'refusalFor'] },
   'accept.js': { 'zod': ['z'], '../../core/errors.js': ['invalid', 'notFound'], '../../core/util.js': ['canonicalJson', 'parseJson'], '../../jobs/queue.js': ['getJob'], '../edit-diff/index.js': ['diffProjects'], '../edit-drafts.js': ['commandsEditorDraft', 'getEditorDraft'], '../edit-history-context.js': ['historyContext'], '../edit-history.js': ['fitContext'], './context.js': ['proposalContext'], './inputs.js': ['shownCues'], './job.js': ['JOB_TYPE', 'assertEnabled', 'noLongerFits', 'notReady', 'parseBody', 'refused', 'stale', 'unreadable', 'used'], './policy.js': ['DIFF_MAX_RESULT_BYTES', 'MAX_ITEMS', 'REASON_MAX', 'REPLY_MAX', 'REQUEST_MAX', 'refusalFor'], './text.js': ['plainStrings', 'plainText'], './validate.js': ['projectAfter', 'validateProposal'] },
-  'api-editor-propose.js': { './http.js': ['ok', 'readJson'], '../content/caption-anchor-context.js': ['forScreen'], '../content/edit-propose/accept.js': ['acceptBody', 'acceptProposal', 'proposalView', 'skipBody', 'skipProposal'], '../content/edit-propose/job.js': ['assertEnabled', 'parseBody', 'proposeBody', 'requestProposal'] },
+  'api-editor-propose.js': { './http.js': ['ok', 'readJson'], '../ai/edit-ai.js': ['editAiSettings'], '../content/edit-propose/context.js': ['baseFacts'], '../content/edit-propose/policy.js': ['REFUSAL', 'refusalFor'], '../content/caption-anchor-context.js': ['forScreen'], '../content/edit-propose/accept.js': ['acceptBody', 'acceptProposal', 'proposalView', 'skipBody', 'skipProposal'], '../content/edit-propose/job.js': ['assertEnabled', 'parseBody', 'proposeBody', 'requestProposal'] },
 };
 
 test('(a) the NAMES each job-side file imports are exactly its allow-list: no extra name from an allowed module, no namespace, default, bare, dynamic or require import', () => {

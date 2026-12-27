@@ -35,9 +35,8 @@ import { selectionOf, selectionCommand, stepRange } from './selection.model.js';
 import { selectionBarView } from './selection.view.js';
 import { createPointerSelect } from './pointer-select.js';
 import { previewView, previewMetaView, sideView, vplayParts, vzoomParts } from './preview.view.js';
-import { IDLE, sectionOf, startHint } from './window.model.js';
 import { windowParts } from './window.view.js';
-import { askWindow } from './edit.window.js';
+import { createSection } from './window.route.js';
 import { editTopView, editHeadView, bandsView, statePageView, summaryText, editSkeleton } from './edit.view.js';
 import { chipOf, failureOf, afterDismiss } from './status.model.js';
 import { paintStatus } from './status.view.js';
@@ -54,8 +53,11 @@ import { captionStyle, lookCommand as captionLook } from './cap.model.js';
 import { effectsHead } from './fx.tags.view.js';
 import { createChanges } from './changes.route.js';
 import { createOver } from './over.route.js';
+import { createAsk } from './ask.route.js';
+import { askEntry } from './ask.view.js';
 import { isOver } from './over.model.js';
 import { createPlayOnly } from './play.only.js';
+import { createPlayPart } from './play-part.route.js';
 import { touchedWords } from './touched.model.js';
 
 const E = STRINGS.edit;
@@ -91,7 +93,7 @@ export async function mount(view, route) {
   let docDrawn = null; // what the transcript on the page was drawn from { slot, args }: the next draw changes only what differs (doc.patch.js)
   let waiting = 0; // changes asked for and not settled: the page asks before it is left while there is one
   let ui = { tab: 'all', sel: null, focusLine: null, anchor: null, offer: null, docError: '', headError: '', saving: false, cleanupBusy: false, unchanged: false,
-    nextStep: 'edit', nextBusy: false, resetBusy: false, staleWords: false, peaks: null, playing: false, win: IDLE,
+    nextStep: 'edit', nextBusy: false, resetBusy: false, staleWords: false, peaks: null, playing: false,
     fails: [], unsure: false, resetAsk: false, leaveAsk: false, damaged: null, damagedError: '', range: null, moreOpen: false, dockOpen: false };
   const set = (patch) => { ui = { ...ui, ...patch }; };
   // A step that throws (even while drawing) shows in the head and the steps after it still run.
@@ -142,10 +144,10 @@ export async function mount(view, route) {
     canRedo: s.draft.canRedo && pending.length === 0, // a new change ends the redo
     cleanup: s.cleanup ? { ...s.cleanup, busy: ui.cleanupBusy, unchanged: ui.unchanged } : null,
     summary: first.from() || summaryText(summaryOf(doc)), // the slip of a first edit says what was cut
-    first: first.entry(),
+    first: first.entry(), ask: s.draft.stale ? '' : askEntry(),
     heading: first.model() ? FIRST.heading : undefined,
     effects: effectsHead(doc, fx.notes(), { off: s.raw.settings?.production?.footageEffects === false }),
-    next: { step: ui.nextStep, scheduled: s.scheduled, busy: ui.nextBusy, quiet: first.black() || ov.black(), to: nextTarget({ dirty: s.draft.dirty || pending.length > 0, approved: s.approved }) },
+    next: { step: ui.nextStep, scheduled: s.scheduled, busy: ui.nextBusy, quiet: first.black() || ov.black() || ask.black(), to: nextTarget({ dirty: s.draft.dirty || pending.length > 0, approved: s.approved }) },
     error: ui.headError,
     moreOpen: ui.moreOpen,
     changesOpen: past.isOpen(),
@@ -157,7 +159,7 @@ export async function mount(view, route) {
   const chips = () => readiness(platformRows({ ...s.rowsInput, media: { ...s.rowsInput.media, durationS: clock.end } }));
   const lengthNow = () => (first.model() ? '' : lengthText(s.take.seconds, clock.end)); // the slip of a first edit says it
   // The side of the player: the length and platform chips.
-  const drawMeta = () => { into('#e-pmeta', previewMetaView({ length: lengthNow(), chips: chips(), postHref })); const b = $('#e-touched'); if (b) b.hidden = !touched; };
+  const drawMeta = () => { into('#e-pmeta', previewMetaView({ length: lengthNow(), chips: chips(), postHref })); part.draw(); };
   // The player's one Play button follows the state of the player.
   const drawPlay = () => {
     const b = $('#e-vplay');
@@ -170,7 +172,7 @@ export async function mount(view, route) {
   const drawDoc = () => {
     const slot = $('#e-doc');
     if (!slot) return;
-    const args = { doc, clock, tab: ui.tab, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale, after: afterOf(), marked: ui.range ? selectionOf(doc, ui.range).words : ov.chosen(), fxNotes: fx.notes(), over: ov.marks(), caps: cs.slips(), loose: first.asking() ? {} : loose.slips(), first: first.text(), suggest: !s.approved && !s.draft.stale };
+    const args = { doc, clock, tab: ui.tab, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale, after: afterOf(), marked: ui.range ? selectionOf(doc, ui.range).words : ask.marked().length ? ask.marked() : part.marked().length ? part.marked() : ov.chosen(), fxNotes: fx.notes(), over: ov.marks(), caps: cs.slips(), loose: first.asking() ? {} : loose.slips(), first: first.text(), suggest: !s.approved && !s.draft.stale };
     const ops = docDrawn?.slot === slot ? diffDocView(docDrawn.args, args) : null;
     const patched = ops && applyOps(slot, ops);
     if (patched) { if (docDrawn.rev !== s.draft.rev) lineActions.draw(); } // the sentence tools keep their own history and lock: the draft moved on
@@ -193,21 +195,7 @@ export async function mount(view, route) {
   };
   const drawTimeline = () => into('#e-tline', timelineView({ doc, seconds: s.take.seconds, takeId: s.take.id, peaks: ui.peaks, selected: selected(), frame: s.take.frame, over: ov.marks() }));
   const drawPace = () => { if (pace) into('#e-pace', pacingView({ ...pace, ready: Boolean(player) && Boolean(s.take?.proxyUrl ?? s.take?.url), stale: s.draft.stale, ...paceState })); };
-  const drawEdit = () => { drawTop(); drawHead(); first.draw(); drawBands(); drawPace(); drawMeta(); drawDoc(); drawTimeline(); fx.draw(); ov.draw(); cs.draw(); past.draw(); };
-  // Preview this section changes in parts: the same button (busy = aria-disabled, so it keeps the focus), the same status
-  // line (only its words, so a screen reader reads each one) and the section, redrawn only when the section changes.
-  let winDrawn = { box: null, key: '' };
-  const drawWin = () => {
-    const [btn, say, box] = ['#e-winbtn', '#e-winsay', '#e-winsection'].map($);
-    if (!btn || !say || !box) return;
-    const part = windowParts(ui.win);
-    for (const name of ['aria-disabled', 'aria-busy']) { if (part.busy) btn.setAttribute(name, 'true'); else btn.removeAttribute(name); }
-    if (say.textContent !== part.say) say.textContent = part.say;
-    say.classList.toggle('bad', part.bad);
-    if (box === winDrawn.box && part.key === winDrawn.key) return;
-    box.innerHTML = String(part.section);
-    winDrawn = { box, key: part.key };
-  };
+  const drawEdit = () => { drawTop(); drawHead(); first.draw(); drawBands(); drawPace(); drawMeta(); drawDoc(); drawTimeline(); fx.draw(); ov.draw(); cs.draw(); past.draw(); ask.draw(); };
   // What the screen shows: the server's document with the cuts still waiting predicted on top, in the order they were clicked.
   const showPending = () => {
     doc = replay(truth, pending);
@@ -218,7 +206,7 @@ export async function mount(view, route) {
     showPending();
   };
   // A cut, or a restore, shows at once; the page parts that depend on the cuts are drawn from the shown document.
-  const drawShown = () => { drawHead(); first.draw(); drawMeta(); drawDoc(); drawTimeline(); fx.draw(); ov.draw(); cs.draw(); past.draw(); };
+  const drawShown = () => { drawHead(); first.draw(); drawMeta(); drawDoc(); drawTimeline(); fx.draw(); ov.draw(); cs.draw(); past.draw(); ask.draw(); };
   const playhead = (t) => {
     const pct = s.take.seconds > 0 ? `${Math.min(100, (t / s.take.seconds) * 100)}%` : '0%';
     $('#e-ph')?.setAttribute('x1', pct);
@@ -270,7 +258,7 @@ export async function mount(view, route) {
     rebuild();
     drawPlayer();
     into('#e-side', sideView({ length: lengthNow(), chips: chips(), postHref }));
-    drawWin();
+    section.draw();
     if (!ui.sel) {
       // The panel opens on the first insert, else the first sentence, so its look buttons are in view at once.
       const firstLine = doc.lines.find((l) => l.kind === 'kept');
@@ -280,7 +268,7 @@ export async function mount(view, route) {
     bindPlayer();
     drawEdit();
     loadWave(s.take.id, 0);
-    cs.start();
+    cs.start(); ask.start();
     if (s.pacingOn) loadPace();
     rolls.check();
   }
@@ -302,6 +290,7 @@ export async function mount(view, route) {
     const got = await loadEdit(api, id);
     if (!alive) return;
     s = screenState(got);
+    touched = null; part.forget(); // they name words of the edit before
     if (s.mode === 'ready') { if (!doc || !$('#e-doc')) showEdit(); else { rebuild(); drawEdit(); } } else showStatePage();
   }
   // The hints are read once the screen is up; a 404 means the switch was turned off meanwhile (no panel), any other failure is said in the head.
@@ -337,7 +326,7 @@ export async function mount(view, route) {
   function rollMoved(before) {
     const [was, is] = [before?.roll, s.take?.roll];
     if (was?.sig !== is?.sig) {
-      fx.close(); ov.close(); lineActions.close(); // their words were counted in the old order
+      fx.close(); ov.close(); lineActions.close(); part.forget(); touched = null; // their words were counted in the old order
       set({ sel: null, focusLine: null, anchor: null, range: null, offer: null, peaks: null, dockOpen: false });
     }
     const redraw = !was !== !is || was?.state !== is?.state || was?.url !== is?.url;
@@ -445,22 +434,22 @@ export async function mount(view, route) {
     return list ? run(async () => { applyDraft(await calls.commands(id, s.draft.rev, list)); after?.(); }, { retry: false, onError: refused && ((err) => { refused(why(err)); return 'said'; }) }) : undefined;
   };
   // Only some of his words are played (play.only.js); wholeAgain(): he moves the player himself, so an effect going round and those words end.
-  const only = createPlayOnly({ state: () => ({ doc, clock }), changed: () => ov.playing(), player: { play: () => { if (rolls.video()?.paused) player?.toggle(); },
+  const only = createPlayOnly({ state: () => ({ doc, clock }), changed: () => { ov.playing(); ask.playing(); past.draw(); part.draw(); }, player: { play: () => { if (rolls.video()?.paused) player?.toggle(); },
     stop: () => { fx.playerPressed(); first.hear.end(); player?.stop(); }, seek: (t) => player?.seek(t), paused: () => rolls.video()?.paused !== false } });
   const wholeAgain = () => { fx.playerPressed(); only.release(); };
   // One of his files over his words: over.route.js.
   const ov = createOver({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock, range: ui.range }), send, asked: (command) => rolls.wire(command)[0], only,
     player: { video: rolls.video, now: () => rolls.video()?.currentTime ?? 0, stop: () => { wholeAgain(); player?.stop(); }, seek: (t) => player?.seek(t) }, unselect: () => set({ range: null }),
     stand: (word) => { set({ sel: { insertFrom: word }, focusLine: doc.words[word]?.line ?? null }); drawDoc(); drawTimeline(); },
-    onOpen: () => { fx.close(); cs.close({ focus: false }); past.close(); lineActions.close(); }, onMarks: () => { drawDoc(); drawTimeline(); }, onBlack: () => drawHead(), onShown: () => cs.at(rolls.video()?.currentTime ?? 0) });
+    onOpen: () => { fx.close(); cs.close({ focus: false }); past.close(); ask.close(); lineActions.close(); }, onMarks: () => { drawDoc(); drawTimeline(); }, onBlack: () => drawHead(), onShown: () => cs.at(rolls.video()?.currentTime ?? 0) });
   // Effects on his footage (words -> effect -> adjust, seen live in the player): fx.route.js, saved through `send`.
-  const fx = createEffects({ root: view, api: door, video: rolls.video, place: rolls.place, contentId: id, signal: stop.signal, state: () => ({ s, doc, clock }), send, onNotes: () => { drawHead(); drawDoc(); }, onOpen: () => { cs.close({ focus: false }); past.close(); ov.close(); } });
+  const fx = createEffects({ root: view, api: door, video: rolls.video, place: rolls.place, contentId: id, signal: stop.signal, state: () => ({ s, doc, clock }), send, onNotes: () => { drawHead(); drawDoc(); }, onOpen: () => { cs.close({ focus: false }); past.close(); ask.close(); ov.close(); } });
   // Captions and sound: the two slips under the player, their panel, the "On screen" row and the caption on the player (capsound.route.js). `make` works the
   // command out in the queue's turn, on the newest draft.
   const change = (make, after) => blocked() || run(async () => { const c = make(); if (!c) return; applyDraft(await calls.command(id, s.draft.rev, c)); after?.(); }, { retry: false });
   const cs = createCapSound({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock, dock: doc && dockAt() }), change,
     player: { now: () => rolls.video()?.currentTime ?? 0, play: () => { if (!ui.playing) player?.toggle(); }, stop: () => { wholeAgain(); player?.stop(); }, seek: (t) => player?.seek(t) }, seam: (t) => ov.seamAt(t),
-    openSentence: (k) => { if (!ui.dockOpen || ui.focusLine !== k) { set({ dockOpen: false }); chooseLine(k, { open: true }); } $(`.ln[data-line="${k}"]`)?.scrollIntoView({ block: 'nearest' }); }, onOpen: () => { fx.close(); past.close(); ov.close(); } });
+    openSentence: (k) => { if (!ui.dockOpen || ui.focusLine !== k) { set({ dockOpen: false }); chooseLine(k, { open: true }); } $(`.ln[data-line="${k}"]`)?.scrollIntoView({ block: 'nearest' }); }, onOpen: () => { fx.close(); past.close(); ask.close(); ov.close(); } });
   const loose = createLoose({ state: () => ({ s, doc }), keep: (lineId) => calls.looseFine(id, lineId), send, draw: () => { if (here()) drawDoc(); }, time: (k) => $(`.ln[data-line="${k}"] [data-goline]`), why: (err) => (lostReply(err) ? WRITE.unknown : fmt(E.failed, { why: why(err) })) }); // the slip under a sentence that leans on a cut one
   const closeMore = () => { set({ moreOpen: false }); $('.emore')?.removeAttribute('open'); };
   // The first edit's slip and its questions: first.route.js.
@@ -471,7 +460,14 @@ export async function mount(view, route) {
     send: (list, after) => blocked() || run(async () => { applyDraft(await calls.commands(id, s.draft.rev, list)); after(); }, { retry: false }) });
   // Undo, Redo and "What changed" with its way back.
   const past = createChanges({ root: view, api: door, calls, id, signal: stop.signal, state: () => ({ s, doc }), run, blocked, apply: applyDraft, readAgain, flush: () => flush(), mark: () => lastMark, failed: (m) => failedMarks.has(m),
-    skipped: () => set({ headError: E.undoSkipped }), travelled: () => set({ fails: ui.fails.map((f) => ({ ...f, task: null })) }), onOpen: () => { fx.close(); cs.close({ focus: false }); ov.close(); } });
+    skipped: () => set({ headError: E.undoSkipped }), travelled: () => set({ fails: ui.fails.map((f) => ({ ...f, task: null })) }), onOpen: () => { fx.close(); cs.close({ focus: false }); ask.close(); ov.close(); }, only, stopPlay: () => player?.stop() });
+  // "Ask for changes": his wish in his own words, the answer as a list he ticks: ask.route.js.
+  const ask = createAsk({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock }), run, blocked, apply: applyDraft, only, stopPlay: () => player?.stop(), touched: () => touched, undo: () => past.travel('undo'), quiet: () => first.black(),
+    onOpen: () => { closeMore(); fx.close(); cs.close({ focus: false }); past.close(); ov.close(); lineActions.close(); }, onMarks: () => drawDoc(), onHead: () => drawHead() });
+  // Under his video: a part of it alone, what the last change touched (play-part.route.js), and a few seconds of the real video (window.route.js).
+  const part = createPlayPart({ root: view, signal: stop.signal, state: () => ({ doc, clock }), only, stopPlay: () => player?.stop(), touched: () => touched, onOpen: () => { fx.close(); cs.close({ focus: false }); past.close(); ov.close(); ask.close(); set({ range: null }); }, onMarks: () => drawDoc() });
+  const section = createSection({ root: view, id, calls, queue, signal: stop.signal, state: () => ({ s, doc, clock, line: ui.focusLine }), blocked, here, quiet: () => { wholeAgain(); player?.stop(); },
+    words: () => (ui.range ? { fromWord: Math.min(ui.range.from, ui.range.to), toWord: Math.max(ui.range.from, ui.range.to) } : part.words() ?? ov.words()) });
   /** What a panel still holds back goes into the queue. */
   const flush = () => { fx.flush(); ov.flush(); cs.flush(); };
   // A word click is worked out at once on what the screen shows (the server's document and the cuts waiting). A cut or a restore shows at once and is sent in its
@@ -536,20 +532,6 @@ export async function mount(view, route) {
     const had = button && document.activeElement === button;
     set(afterDismiss(chip().key, ui)); drawTop(); // only the message that shows goes; the next one (if there is one) shows now
     if (had) sensibleFocus();
-  };
-  // Preview this section: a few seconds of his edit from the focused sentence, asked in the queue's turn (after every
-  // earlier click is saved, so the newest rev). The last good section stays in view while the new one is made.
-  const previewSection = () => {
-    if (ui.win.phase === 'making' || blocked()) return;
-    wholeAgain(); player?.stop(); // an effect playing round and round would talk over the section
-    const words = ui.range ? { fromWord: Math.min(ui.range.from, ui.range.to), toWord: Math.max(ui.range.from, ui.range.to) } : ov.words();
-    const { from, length } = words ? sectionOf(doc, clock, words) : { from: startHint(doc, clock, ui.focusLine) };
-    const kept = ui.win.preview;
-    set({ win: { ...ui.win, phase: 'making', from, why: '' } }); drawWin();
-    queue.add(() => (here() ? askWindow({
-      ask: () => calls.windowPreview(id, s.draft.rev, from, length), job: calls.job, from, kept, signal: stop.signal,
-      onState: (win) => { set({ win }); if (here()) drawWin(); },
-    }) : undefined));
   };
   // Next decides when its turn in the queue comes, after every click and a running AI pass are saved, so a change
   // made just before never skips the "needs a new OK" step on an approved or scheduled video.
@@ -649,7 +631,7 @@ export async function mount(view, route) {
 
   function clickEdit(ev, t) {
     const d = t.dataset;
-    if (first.click(d) || fx.click(ev, t) || ov.click(ev, t) || cs.click(ev, t) || lineActions.click(d)) return;
+    if (part.click(d) || first.click(d) || fx.click(ev, t) || ov.click(ev, t) || cs.click(ev, t) || lineActions.click(d)) return;
     if ('pseek' in d) {
       wholeAgain();
       const hint = pace?.hints.find((h) => h.key === d.pseek);
@@ -710,8 +692,7 @@ export async function mount(view, route) {
     if (t.id === 'e-vzoom') return zoomPlayer(t);
     if (t.id === 'e-play' || t.id === 'e-vplay') { lineActions.close(); wholeAgain(); return player?.toggle(); }
     if (t.id === 'e-next') return next(false);
-    if (t.id === 'e-winbtn') return previewSection();
-    if (t.id === 'e-touched' && touched) return only.start('changed', touched);
+    if (t.id === 'e-winbtn') return section.preview();
   }
 
   function clickState(ev) {
@@ -734,7 +715,7 @@ export async function mount(view, route) {
     if (!here() || !doc || ev.isComposing || ev.altKey || ui.resetAsk || ui.leaveAsk) return; // behind the open Reset question no key acts
     if (ev.key === 'Escape' && ui.nextStep === 'warn') { ev.preventDefault(); keepEditing(); return; }
     if (ev.key === 'Escape' && ui.range) { ev.preventDefault(); dragging.cancel(); select(null); return; }
-    if (first.key(ev) || fx.key(ev) || ov.key(ev) || cs.key(ev) || past.key(ev)) return;
+    if (part.key(ev) || first.key(ev) || fx.key(ev) || ov.key(ev) || cs.key(ev) || past.key(ev) || ask.key(ev)) return;
     if (ev.key === 'Escape' && ui.dockOpen && !$('.emore[open]')) { ev.preventDefault(); closeDock(); return; }
     if (ev.key === 'Escape') { const open = $('.emore[open]'); if (open) { ev.preventDefault(); open.removeAttribute('open'); open.querySelector('summary')?.focus(); return; } }
     if (ev.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
@@ -754,7 +735,7 @@ export async function mount(view, route) {
       select(selectionOf(doc, moved).mode ? moved : null);
       return;
     }
-    if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && !ev.target.closest?.('#e-fx, #e-ov, #e-cs, #e-changes')) {
+    if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && !ev.target.closest?.('#e-fx, #e-ov, #e-cs, #e-changes, #e-ask')) {
       const lines = visibleLines(doc, ui.tab).filter((l) => l.kind === 'kept' || (l.kind === 'dropped' && !first.model())); // a first edit's lines that are out stand folded in one row
       if (!lines.length) return;
       ev.preventDefault();

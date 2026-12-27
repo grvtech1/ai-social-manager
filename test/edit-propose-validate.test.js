@@ -25,7 +25,7 @@ test('a good proposal is accepted in order, as real commands the editor itself a
   ));
   assert.deepEqual(result.rejected, []);
   assert.deepEqual(result.accepted.map((a) => a.index), [0, 1, 2, 3, 4, 5]);
-  assert.deepEqual(result.accepted[0].command, { type: 'take.exclude', takeId: TAKE_ID, firstWord: 25, lastWord: 26 });
+  assert.deepEqual(result.accepted[0].command, { type: 'words.cut', takeId: TAKE_ID, ranges: [{ firstWord: 25, lastWord: 26 }], cut: true });
   assert.deepEqual(result.accepted[1].command, { type: 'caption.override', cueIndex: 0, text: 'Gemini is the free AI', startMs: 1000, endMs: 2200 });
   assert.deepEqual(result.accepted[4].command, { type: 'line.decision', lineId: 's1:1', decision: 'drop' });
   assert.deepEqual(result.accepted[5].command, { type: 'point.move', sceneId: 's2', toIndex: 3 });
@@ -180,7 +180,7 @@ test('all the cuts of one proposal together stay within a quarter of the spoken 
   ));
   assert.deepEqual(result.accepted.map((a) => a.index), [0, 1, 2], '3 x 5 s = 15 s is exactly a quarter of 60 s');
   assert.match(reasonAt(result, 3), /Too much cut: suggestions may remove at most a quarter/);
-  const words = run(proposal(item(exclude(21, 40)), item(exclude(41, 60))));
+  const words = run(proposal(item(exclude(21, 38)), item(exclude(41, 58))));
   assert.deepEqual(words.accepted.map((a) => a.index), [0]);
   assert.match(reasonAt(words, 1), /Too much cut/);
 });

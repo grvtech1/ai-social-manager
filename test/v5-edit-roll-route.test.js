@@ -89,6 +89,27 @@ test('while the preview is being made the player says so, the text can be change
   assert.match(page.shown('#e-preview'), /src="\/files\/uploads\/roll_1\.mp4"/);
 });
 
+test('"Play what changed" stays while the preview of the same words comes, and goes when the takes come in another order', async (t) => {
+  let answer = { state: 'making', takes: ROLL.takes.map((x) => ({ id: x.id })) };
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const page = await several(t, {}, () => answer);
+  await page.click({ w: String(screen.toWords('tc', 1, 1)[0]) });
+  assert.match(page.shown('#e-part'), /Play what changed/);
+  answer = ROLL;
+  t.mock.timers.tick(4000); await settle();
+  assert.match(page.shown('#e-preview'), /roll_1/);
+  assert.match(page.shown('#e-part'), /Play what changed/, 'the same words');
+
+  answer = { state: 'making', takes: ROLL.takes.map((x) => ({ id: x.id })) };
+  const more = { ...EDITOR_TAKES[2], id: 'td', name: 'td.mp4' }; // a take none of his sentences uses, which the next answer has in the video
+  const again = await several(t, { editorTakes: [...EDITOR_TAKES, more] }, () => answer);
+  await again.click({ w: String(screen.toWords('tc', 1, 1)[0]) });
+  assert.match(again.shown('#e-part'), /Play what changed/);
+  answer = { ...ROLL, takes: [{ id: 'td', from: 20, seconds: 6 }, ...ROLL.takes] };
+  t.mock.timers.tick(4000); await settle();
+  assert.doesNotMatch(again.shown('#e-part'), /Play what changed/, 'the same numbers are other words now');
+});
+
 test('no preview could be made: the takes\' own files play one after the other and nothing is said', async (t) => {
   for (const state of ['failed', 'skipped']) {
     const page = await several(t, {}, () => ({ state, takes: [] }));

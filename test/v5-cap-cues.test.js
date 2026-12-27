@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { applyEditorCommand } from '../src/content/edit-project.js';
 import { captionLinesFor, withCaptions as withCaptionsOf } from '../src/content/caption-lines.js';
-import { besideHidden, onScreenWords, quietIn } from '../src/edit/captions.js';
+import { besideHidden, moveShifted, onScreenWords, quietIn } from '../src/edit/captions.js';
 import { markUnsaid } from '../src/edit/cut-captions.js';
 import { captionKeyTerms, captionLineWidth, chunkNarration, cueFitter, lineFitter, mergeShortCues, wordTimedCues } from '../src/media/captions.js';
 import { measure, wrapText } from '../src/media/fonts.js';
@@ -158,4 +158,30 @@ test('at a time: the caption and the word being said; between two sentences a st
   assert.equal(cueAt(quiet, -1, { near: true }).k, 1, 'the next one that has words');
   const cut = cuesOf(run(pkg, { type: 'words.cut', takeId: 'tk_a', ranges: [{ firstWord: 0, lastWord: 1 }], cut: true }));
   assert.equal(cut[0].from, words[2].start, 'it starts with the first word he keeps');
+});
+
+test('a caption he moved: it and its neighbours stand as long, and colour each word at the same moment, as in the video', () => {
+  const roll = dice(23);
+  const look = captionStyle({ editSettings: { captions: {} } }, withCaptions({}));
+  let squeezed = 0;
+  for (let n = 0; n < 200; n += 1) {
+    const sentences = point(roll);
+    const said = sentences.flat();
+    const doc = { words: said, lines: sentences.map((s, k) => ({ k, words: s.map((w) => w.i) })) };
+    const shifts = sentences.map(() => (roll() < 0.5 ? 0 : Math.round(roll() * 30 - 15)));
+    const cuesWith = (shiftOf) => captionCues(doc, sentences.map((s, k) => ({ k, id: `p${k}:1`, text: textOf(s), shift: shiftOf(k) })), look, { clock: { starts: said.map((w) => w.start), rates: said.map(() => 1) }, width: (text) => measure(text, look.size, 800), room: 1047 });
+    const still = cuesWith(() => 0);
+    const ms = (t) => Math.round(t * 1000) / 1000; // the clip's words come in whole milliseconds (src/edit/plan.js)
+    const video = moveShifted(still.map((c) => ({ start: ms(c.from), end: ms(c.to), shift: shifts[c.k], wordTimes: c.words.map((w) => ({ start: ms(w.at), end: ms(w.end) })) })));
+    const mine = cuesWith((k) => shifts[k]);
+    assert.deepEqual(mine.map((c) => textOf(c.words)), still.map((c) => textOf(c.words)), `recording ${n}: the same words together`);
+    const near = (a, b, what) => assert.ok(Math.abs(a - b) < 0.004, `recording ${n}, ${what}: ${a}, in the video ${b}`);
+    mine.forEach((c, j) => {
+      near(c.from, video[j].start, `caption ${j} comes`);
+      near(c.to, video[j].end, `caption ${j} goes`);
+      c.words.forEach((w, i) => { near(w.at, video[j].wordTimes[i].start, `caption ${j}, word ${i} starts`); near(w.end, video[j].wordTimes[i].end, `caption ${j}, word ${i} ends`); });
+      if (c.words.some((w, i) => Math.abs(w.at - still[j].words[i].at - (shifts[c.k] / 10)) > 0.01)) squeezed += 1;
+    });
+  }
+  assert.ok(squeezed > 50, `captions whose words had to be drawn inside: ${squeezed}`);
 });

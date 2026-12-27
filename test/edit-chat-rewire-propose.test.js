@@ -115,7 +115,7 @@ test('end to end with a fake free AI: chat asks, the job runs, he ticks one item
   const base = draftOf(f);
   acceptProposal({ db: f.db, settings: settingsFor(f.db), contentId: f.contentId, proposalId: job.id, pick: [0] });
   const draft = draftOf(f);
-  assert.deepEqual([draft.history.length, draft.history[0].by, draft.history[0].commandKinds], [1, 'ai', ['take.exclude']]);
+  assert.deepEqual([draft.history.length, draft.history[0].by, draft.history[0].commandKinds], [1, 'ai', ['words.cut']]);
   assert.equal(draft.rev, base.rev + 1);
   assert.equal(tally(f.db, f.contentId).versions, 1);
   assert.equal(f.db.get("SELECT COUNT(*) AS n FROM jobs WHERE type IN ('content.render', 'content.preview', 'takes.join')").n, 0);
