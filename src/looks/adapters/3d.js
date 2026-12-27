@@ -15,7 +15,7 @@ import { parseJson, sha256 } from '../../core/util.js';
 import { enqueueEngineJob } from '../../jobs/engine-reels-enqueue.js';
 import { modelObjects } from '../../reels/engine-config.js';
 import { specFromLine } from '../../reels/spec-from-line.js';
-import { whatToShow } from '../../reels/what-to-show.js';
+import { titleWord, whatToShow } from '../../reels/what-to-show.js';
 import { writeShotSpec } from '../../reels/write-spec.js';
 import { DISCLOSURE, cleanText, jobDetail } from '../../web/engine-reels-support.js';
 import { reelsProjectsRoot } from '../../web/reels-paths.js';
@@ -164,17 +164,22 @@ function start(ctx, shot, opts = {}) {
   }
 }
 
-/** The spec of a Word, Repair or object shot, written for the words of the line. A full-size shot keeps the word or object its preview showed. */
-function plainSpec(root, shot, jobs, narration, { action, now, objects, model }, opts) {
-  const shown = opts.master === true && now?.action === action ? previewOf(jobs, shot, action, now.key)?.spec.beats?.[0]?.params : null;
-  const thing = shown?.object ?? model;
+/**
+ * The spec of a Word, Repair or object shot, written for the words of the line. A full-size shot keeps the word or object its preview showed, and a Word
+ * shot made before keeps its word when the line has no name to give now (his choice of then, not a refusal).
+ */
+function plainSpec(root, shot, jobs, narration, { action, objects, model }, opts) {
+  const shown = previewOf(jobs, shot, action, null)?.spec.beats?.[0]?.params; // read before the file is written again
+  const full = opts.master === true;
+  const kept = action === 'word' && (full || !titleWord(narration)) ? shown?.hero : undefined;
+  const thing = (full ? shown?.object : null) ?? model;
   if (action === 'object' && !objects.includes(thing)) throw invalid('This line has no 3D object to show.');
   const { spec, files } = specFromLine({
     line: { lineId: shot.lineId, narration },
     timing: { seconds: secondsFor(opts.seconds, narration) },
     ...(action === 'word' ? {} : { action }),
     ...(action === 'object' ? { model: thing } : {}),
-    ...(action === 'word' && shown?.hero ? { word: shown.hero } : {}),
+    ...(kept ? { word: kept } : {}),
   });
   return { spec, ...writeShotSpec({ root, contentId: shot.contentId, lineId: shot.lineId, specName: specNameOf(shot.textHash, action), spec, files }) };
 }

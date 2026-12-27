@@ -9,7 +9,10 @@ import assert from 'node:assert/strict';
 import { masterShot, remakeShot } from '../src/looks/remake-service.js';
 import { withThreeDStates } from '../src/looks/three-d-rows.js';
 import { OK_CHECKS, SIGNAL_DEPS } from './looks-make-helpers.js';
-import { finishPreview, setLook, world3d } from './looks-master-helpers.js';
+import { finishPreview, setLook, setStatus, world3d } from './looks-master-helpers.js';
+import { enqueue } from '../src/jobs/queue.js';
+import { specFromLine } from '../src/reels/spec-from-line.js';
+import { writeShotSpec } from '../src/reels/write-spec.js';
 
 const TOOLS = { checks: OK_CHECKS, deps: SIGNAL_DEPS };
 const TEMPLATES = path.join(import.meta.dirname, '..', 'src', 'reels', 'engine', 'templates');
@@ -89,4 +92,18 @@ test('a full-size object shot shows the object of its preview', async (t) => {
   const master = await w.master();
   assert.deepEqual([master.name, master.spec], [preview.name, preview.spec]);
   assert.equal(master.payload.mode, 'master');
+});
+
+test('a Word shot made before keeps its word when the line has no name now; with a name, Make it again shows the name', async (t) => {
+  const bare = world(t, 'lagbhag har kaam UPI se', { folder: false });
+  const preview = bare.finish(await bare.remake('word'));
+  const older = (word) => fs.writeFileSync(preview.payload.specFile, JSON.stringify({ ...preview.spec, beats: [{ ...preview.spec.beats[0], params: { ...preview.spec.beats[0].params, hero: word } }] }));
+  older('LAGBHAG');
+  assert.equal(bare.finish(await bare.remake()).spec.beats[0].params.hero, 'UPI', 'the line has a name: it is shown');
+  const none = world(t, 'lagbhag har kaam hota hai', { folder: false });
+  const { spec, files } = specFromLine({ line: { lineId: 's1', narration: 'lagbhag har kaam hota hai' }, timing: { seconds: 2 }, word: 'LAGBHAG' });
+  const written = writeShotSpec({ root: none.root, contentId: none.item.id, lineId: 's1', specName: `${none.textHash}.spec.json`, spec, files });
+  const job = enqueue(none.db, { type: 'engine.reels', payload: { ...written, mode: 'preview', contentId: none.item.id }, maxAttempts: 6, priority: 1 });
+  setStatus(none, job.id, 'succeeded');
+  for (const action of [undefined, 'word']) assert.equal(none.finish(await none.remake(action)).spec.beats[0].params.hero, 'LAGBHAG', String(action));
 });
