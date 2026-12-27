@@ -122,9 +122,10 @@ async function view(page, name) {
   const dir = process.env.ASM_SHOTS_DIR;
   if (!dir) return;
   fs.mkdirSync(dir, { recursive: true });
-  const width = await page.evalJs('innerWidth');
+  const [width, height] = await page.evalJs('[innerWidth, innerHeight]');
+  const also = [900, 844, 580].includes(height) ? '' : `x${height}`; // the laptop with and without its bookmarks bar, and one wider
   const image = await page.send('Page.captureScreenshot', { format: 'jpeg', quality: 80 });
-  fs.writeFileSync(path.join(dir, `${name}-${width}.jpg`), Buffer.from(image.data, 'base64'));
+  fs.writeFileSync(path.join(dir, `${name}-${width}${also}.jpg`), Buffer.from(image.data, 'base64'));
 }
 
 /** Where an element lies in the window, and whether the mouse finds it at its top, middle and bottom. */
@@ -153,10 +154,10 @@ test('the other screens in a 1280 x 580 window', { skip, timeout: 900_000 }, asy
   const { seed, server, page, db } = await startKit(t, { prepare });
   page.on('Page.javascriptDialogOpening', () => page.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {})); // a take that waits asks before the page is left
   const go = async (hash, ready) => { await page.go(hash, ready); await page.evalJs('window.scrollTo(0, 0)'); await settle(page); };
-  /** The same screen at 580 and at 900: a picture of each, the numbers of both. -> the numbers at 580. */
+  /** The same screen at 900 and in the low windows: a picture of each, the numbers of each. -> the numbers at 580 (checked last). */
   const both = async (name, selectors, open) => {
     let low = null;
-    for (const [width, height] of [[1440, 900], [1280, 580]]) {
+    for (const [width, height] of [[1440, 900], [1366, 650], [1280, 640], [1280, 580]]) {
       await size(page, width, height);
       await open();
       const found = await measure(page, `${name} ${width}x${height}`, selectors);
