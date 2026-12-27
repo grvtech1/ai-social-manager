@@ -8,7 +8,7 @@ import { INSTANT, hasActiveShot, shotCards } from './board.model.js';
 import { animatedStop, startStop } from './start.model.js';
 
 /** The video's own states that only exist once a video was made. */
-const PAST_SCRIPT = new Set(['rendered', 'review_required', 'approved', 'scheduled', 'uploading', 'published', 'failed', 'rejected']);
+export const PAST_SCRIPT = new Set(['rendered', 'review_required', 'approved', 'scheduled', 'uploading', 'published', 'failed', 'rejected']);
 
 /**
  * Nothing of the video is made: no voice (his clip's own sound counts), no takes to cut, no shot that took work and none on its way.

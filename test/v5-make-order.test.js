@@ -120,3 +120,10 @@ test('a face video with no recording yet:the voice comes with it, no AI voice to
   assert.match(avatar, /avatar clip/);
   assert.doesNotMatch(avatar, /data-start="aivoice"/);
 });
+
+test('a face video that is already made says the sound is from the recording, and asks for no recording', async () => {
+  const state = fromMake(nothingMade({ ...structuredClone(FIX.make), presenter: 'camera' }), { estimates: structuredClone(FIX.estimates), preflight: FIX.preflight });
+  const row = String(voiceView({ ...state, itemState: 'review_required' }));
+  assert.match(row, /Your own voice, from your recording/);
+  assert.doesNotMatch(row, /#\/record\/|data-start="aivoice"|Voice not made/);
+});

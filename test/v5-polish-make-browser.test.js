@@ -119,6 +119,8 @@ test('Make: nothing made, partly made and all made, in a real browser', { skip, 
       assert.equal(await count(page, '.mk-way'), 0);
       assert.match(await textOf(page, '.mk-rt'), /^2 of \d+ ready/);
       await oneBlack(page, `part ${width}`);
+      const [board, looks] = [await rectOf(page, '.mk-board'), await rectOf(page, '.mk-looks')];
+      assert.ok(looks.y - (board.y + board.h) >= 12, `the looks bar stands clear of the board (${looks.y - (board.y + board.h)} px)`);
       await page.guards(width);
       await shot(`polish-make-part-${width}`);
     });

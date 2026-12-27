@@ -122,6 +122,7 @@
 .mk-skip { list-style: none; padding-left: 12px; font-size: var(--fs-help); color: var(--ink2); }
 .mk-err { display: flex; align-items: flex-start; gap: 6px; padding: 8px 10px; border-radius: var(--r-ctl); background: var(--red-bg); color: var(--red); font-size: var(--fs-help); font-weight: 700; }
 .mk-looks .mk-err { margin-bottom: 12px; }
+#mk-looks-under:not(:empty) { margin-top: 16px; } /* under the shots the looks bar stands clear of the board */
 
 /* the storyboard */
 .mk-board { position: relative; overflow: hidden; padding: 20px 18px 12px; border-radius: var(--r); background: var(--card); box-shadow: var(--sh); }
