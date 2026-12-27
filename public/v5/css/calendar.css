@@ -4,7 +4,6 @@
 .cal-page .btn.k { min-height: var(--ctl-main); }
 
 .cal-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 16px; padding-top: 12px; }
-.cal-head .back { grid-column: 1 / -1; display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; }
 .cal-head .sec { margin: 0; }
 .cal-nav { display: flex; flex-wrap: wrap; gap: 8px; }
 .cal-nav [aria-current="date"] { background: var(--yellow); }
@@ -95,3 +94,10 @@ textarea.cal-in { resize: vertical; }
 .cal-ask h4 { font-size: 15px; font-weight: 900; }
 /* The keys are of no use without a keyboard. */
 @media (hover: none), (max-width: 640px) { .cal-keys { display: none; } }
+
+/* A free day shows where a press leads; the first one holds the page's one black button. Days that are over are quiet. */
+.cal-add { align-self: start; justify-self: start; display: inline-flex; align-items: center; min-height: 30px; margin-top: 6px; padding: 0 10px; border: 1.5px solid var(--ink); border-radius: var(--r-ctl); color: var(--ink); font-size: var(--fs-help); font-weight: 700; white-space: nowrap; }
+.cal-add:not(.btn) { background: var(--card); }
+.cal-add.btn { min-height: 30px; padding: 0 10px; font-size: var(--fs-help); box-shadow: 3px 3px 0 var(--accent); }
+.cal-week .gone .dh, .cal-week .gone .dh b { color: var(--muted); }
+@media (max-width: 900px) { .cal-keys { display: none; } .cal-week .cal-add { margin: 0 0 0 auto; } }

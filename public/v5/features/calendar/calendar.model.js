@@ -22,8 +22,8 @@ export function isDay(text) {
 }
 
 export const addDays = (date, n) => { const [y, m, d] = parts(date); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
-/** The Monday of the week that holds `date`. */
-export const weekStartOf = (date) => addDays(date, -((utc(date).getUTCDay() + 6) % 7));
+/** The first day of the seven that hold `date`: the pages of seven days are counted from today, so this week begins with today. */
+export const pageStartOf = (date, today) => addDays(today, Math.floor((utc(date) - utc(today)) / 86_400_000 / DAYS) * DAYS);
 
 /** The wall-clock day of `now` in `tz`. */
 export const todayIn = (now, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(now));
@@ -42,13 +42,13 @@ export function rangeLine(start) {
 /** { start, day } of an address (#/calendar?week=…&day=…): a bad or missing value falls back to the week of `today`; a day outside the week is dropped. */
 export function viewOfAddress(params, today) {
   const day = isDay(params?.day) ? params.day : '';
-  const week = isDay(params?.week) ? weekStartOf(params.week) : weekStartOf(day || today);
-  return Object.freeze({ start: week, day: day && weekStartOf(day) === week ? day : '' });
+  const week = pageStartOf(isDay(params?.week) ? params.week : day || today, today);
+  return Object.freeze({ start: week, day: day && pageStartOf(day, today) === week ? day : '' });
 }
 
 /** The address of a view: the plain page for this week, else with the week, and the day when one is open. */
 export function addressOf({ start, day = '' }, today) {
-  const query = [start === weekStartOf(today) ? '' : `week=${start}`, day ? `day=${day}` : ''].filter(Boolean).join('&');
+  const query = [start === today ? '' : `week=${start}`, day ? `day=${day}` : ''].filter(Boolean).join('&');
   return `#/calendar${query ? `?${query}` : ''}`;
 }
 
@@ -78,15 +78,18 @@ export function buildWeek({ videos = [], plans = [], now, tz, time = '', start, 
   const days = strip.map((d) => {
     const free = d.date < today ? null : d.free; // a day that has passed is never free, even when his usual time is not known
     const reach = free && d.date <= lastDay;
-    const day = { ...d, free, plans: Object.freeze(items.filter((p) => p.date === d.date)), scheduleId: reach ? readyId : '', tooFar: Boolean(free) && !reach };
+    const day = { ...d, free, gone: d.date < today, plans: Object.freeze(items.filter((p) => p.date === d.date)), scheduleId: reach ? readyId : '', tooFar: Boolean(free) && !reach };
     return Object.freeze({ ...day, name: dayName(day) });
   });
-  return Object.freeze({ start, end: addDays(start, DAYS - 1), range: rangeLine(start), isThisWeek: start === weekStartOf(todayIn(now, tz)), days: Object.freeze(days) });
+  return Object.freeze({ start, end: addDays(start, DAYS - 1), range: rangeLine(start), isThisWeek: start === today, days: Object.freeze(days) });
 }
 
+/** How many of the shown days have a video or a planned one. */
+export const takenDays = (week) => week.days.filter((d) => d.entries.length || d.plans.some((p) => p.open)).length;
+
 /** The day a key moves to, or null when the key is not a movement. */
-export function moveDay(date, key) {
-  if (key === 'Home') return weekStartOf(date);
-  if (key === 'End') return addDays(weekStartOf(date), DAYS - 1);
+export function moveDay(date, key, start) {
+  if (key === 'Home') return start;
+  if (key === 'End') return addDays(start, DAYS - 1);
   return key in MOVES ? addDays(date, MOVES[key]) : null;
 }
