@@ -25,8 +25,9 @@ const WEAK_WORDS = words(`
   app apps code update upgrade program programs
   time minute minutes second seconds hour hours ghanta ghante samay waqt jaldi fast slow speed tez dheere late der wait urgent
   video videos reel reels film record recording youtube
-  demo present story project preview screening
-  track tracked tracking monitor watching logs audit
+  demo present story project preview screening slide
+  track tracked tracking monitor watching logs audit privacy
+  creator journey
   idea smart learn seekho samajh sochna tarika hack
   safe
   media channel breaking

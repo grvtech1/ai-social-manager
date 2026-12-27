@@ -23,6 +23,7 @@ const EVERYDAY = [
   'ek hi raasta hai', 'main lost tha', 'north India', 'samajh lo', 'koi idea nahi', 'account hack ho gaya', 'sochna padega',
   'safe side pe', 'apni aadat sudharo', 'free workshop join karo', 'desk setup', 'career build karo', 'kal fix karte hain',
   'cheat sheet', 'fake smile', 'app store kholo', 'pay attention', '500 ka note', 'doc ke paas jao', 'record tod diya', 'present sir', 'phone preview',
+  'screen ko slide karo', 'privacy setting on karo', 'meri fitness journey', 'is app ke creator ne',
 ];
 
 test('a word said every day brings no object on its own', () => {
