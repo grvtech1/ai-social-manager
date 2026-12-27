@@ -74,12 +74,13 @@ const SOUND = [
 ];
 
 const RECORDINGS = [
+  seg('aiEdit.firstEdit', ['newest', 'all']),
   sw('aiEdit.fromRecorder'),
   seg('aiEdit.engine', ['lines', 'points']),
   num('aiEdit.speed'),
   sel('production.timing.method', ['faster-whisper', 'deepgram', 'whisper', 'estimate']),
-  sel('stock.orientation', ['portrait', 'square', 'landscape']),
   sw('production.screenTutorial.privacyBlur'),
+  sel('stock.orientation', ['portrait', 'square', 'landscape'], MORE), // a tab shows six at first
   num('aiEdit.pauseScale', MORE),
   num('aiEdit.gapSeconds', MORE),
   num('aiEdit.pointGapSeconds', MORE),
@@ -108,7 +109,7 @@ const CREATOR = [
 ];
 
 const LOOK = [
-  ...['background', 'surface', 'primary', 'accent', 'text', 'muted'].map((k) => f(`brand.colors.${k}`, 'color')),
+  ...['accent', 'primary'].map((k) => f(`brand.colors.${k}`, 'color')),
   ...['ai_tech_news', 'tech_gadget', 'ai_tool', 'workaround', 'other'].map((k) => seg(`brand.cardStyles.${k}`, CARD_STYLES, MORE)),
 ];
 

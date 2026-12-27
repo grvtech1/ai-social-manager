@@ -32,14 +32,14 @@ const hashOf = (href) => { // the router's parse, kept tiny
   return { rest, params: Object.fromEntries(new URLSearchParams(query)) };
 };
 
-test('32 of 32: the AI group draws exactly the paths of the older AI screen, each once, none of them one of the older 141', () => {
+test('32 of 32: the AI group draws exactly the paths of the older AI screen, each once, none of them one of the older 138', () => {
   assert.equal(AI_PATHS.length, 32);
   assert.deepEqual(AI_DEFS.map((d) => d.path), AI_PATHS, 'the same paths in the older order');
   assert.deepEqual(ALL_AI_FIELDS.map((s) => s.path), AI_PATHS, 'and the older screen itself has these 32');
   assert.equal(new Set(AI_DEFS.map((d) => d.path)).size, 32);
   const older = new Set(Object.values(FIELDS).flatMap((tabs) => Object.values(tabs).flat()).map((d) => d.path));
-  assert.equal(older.size, 141);
-  for (const p of AI_PATHS) assert.ok(!older.has(p), `${p} is not one of the 141`);
+  assert.equal(older.size, 138);
+  for (const p of AI_PATHS) assert.ok(!older.has(p), `${p} is not one of the 138`);
 });
 
 test('a definition is the older spec in the shape the screen already draws: same kind, limits and options (and the key for its words)', () => {
