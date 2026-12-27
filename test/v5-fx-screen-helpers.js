@@ -36,7 +36,7 @@ export const zoomOn = (word, extra = {}) => ({ id: 'fx1', effect: 'zoom', v: 1, 
 
 const node = (extra = {}) => ({ innerHTML: '', textContent: '', scrollTop: 0, classList: { toggle() {} }, contains: () => false, querySelector: () => null, focus() {}, ...extra });
 
-export function screen({ effects = [zoomOn('shells')], looks = [], refuse = null, engine = {}, production = { footageEffects: true }, sentences = DEFAULT, approved = false, queued = false, info = { popups: [], dismissed: [] } } = {}) {
+export function screen({ effects = [zoomOn('shells')], looks = [], refuse = null, engine = {}, production = { footageEffects: true }, sentences = DEFAULT, approved = false, queued = false, info = { popups: [], dismissed: [] }, server = null, image = null } = {}) {
   const focused = [];
   const heading = node({ focus: () => focused.push('h2') });
   const body = node();
@@ -51,6 +51,8 @@ export function screen({ effects = [zoomOn('shells')], looks = [], refuse = null
   };
   const posted = [];
   const api = async (method, path, data) => {
+    const own = server?.(method, path, data);
+    if (own !== undefined) return own;
     if (path.endsWith('/editor/effects/suggest')) { if (info instanceof Error) throw info; return info; }
     if (method === 'GET') return { looks };
     if (refuse) throw refuse;
@@ -68,7 +70,7 @@ export function screen({ effects = [zoomOn('shells')], looks = [], refuse = null
     return new Promise((done) => waiting.push(() => { after?.(); done(); }));
   };
   const timers = []; // queued: each timer is its own task, run by tick()
-  const win = { setTimeout: (fn) => { if (queued) timers.push(fn); else fn(); return 0; }, clearTimeout() {}, matchMedia: () => ({ matches: false }), addEventListener() {}, scrollBy() {}, requestAnimationFrame: () => 1, cancelAnimationFrame() {} };
+  const win = { setTimeout: (fn) => { if (queued) timers.push(fn); else fn(); return 0; }, clearTimeout() {}, matchMedia: () => ({ matches: false }), addEventListener() {}, scrollBy() {}, requestAnimationFrame: () => 1, cancelAnimationFrame() {}, Image: image };
   const full = { planFootage, effects: effectsFrom(RECIPES), recipes: RECIPES, createCompositor: () => ({ load: async () => {}, draw() {}, close() {} }), numbersIn, ...engine };
   const fx = createEffects({ root, api, send, signal: new AbortController().signal, win, load: async () => full, state: () => ({ s: { id: 'cnt1', approved, pkg, raw: { settings: { presenter: {}, production } }, draft: { effectNotes: [], stale: false } }, doc, clock }) });
   const button = (dataset, inPanel) => ({ dataset, inPanel, tagName: 'BUTTON', attributes: Object.entries(dataset).map(([k, v]) => ({ name: `data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`, value: v })), closest: (sel) => (sel === '#e-fx' && inPanel ? slot : null), getAttribute: () => null });
@@ -84,6 +86,7 @@ export function screen({ effects = [zoomOn('shells')], looks = [], refuse = null
     /** A press on a button that stands outside the panel (the Effects tab). */
     async outside(dataset) { fx.click({ detail: 1 }, button(dataset, false)); await settle(); await settle(); },
     async press(dataset) { const t = button(dataset, true); root.ownerDocument.activeElement = t; fx.click({ detail: 1 }, t); await settle(); },
+    change(dataset, value) { for (const fn of listeners.change) fn({ target: { dataset, value } }); },
     async type(dataset, value, el = { setAttribute() {} }) { for (const fn of listeners.input) fn({ target: { ...el, dataset, value } }); await settle(); },
   };
 }
