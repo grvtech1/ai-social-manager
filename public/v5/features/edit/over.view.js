@@ -43,7 +43,7 @@ ${older}${ways}${current ? html`<button type="button" class="link" data-ov-do="b
 // ---- the one that is there ----
 /** The strip of a clip with the part that plays: a slider he can drag or move with the arrow keys. */
 function partView(item, part, need) {
-  const { start, latest, window: { x, w } } = part;
+  const { start, latest, frame: { x, w } } = part;
   const wide = Math.max(w, NARROW);
   const at = Math.min(x, 1 - wide);
   const says = `${fmt(OVER.startsAt, { at: momentText(start) })}, ${fmt(OVER.endsAt, { at: momentText(start + need) })}`;

@@ -52,12 +52,12 @@ test('how long the words are in the video: after a cut inside them and the speed
 test('which part plays: how late it can start, how wide the frame is, and how long the last picture stays', () => {
   const part = partOf({ seconds: 30, need: 3.4, start: 12 });
   assert.deepEqual([part.latest, part.short, part.rest], [26.6, false, 0]);
-  near(part.window.x, 0.4, 1e-9);
-  near(part.window.w, 3.4 / 30, 1e-9);
+  near(part.frame.x, 0.4, 1e-9);
+  near(part.frame.w, 3.4 / 30, 1e-9);
   const short = partOf({ seconds: 2.1, need: 3.4 });
   assert.deepEqual([short.latest, short.short], [0, true]);
   near(short.rest, 1.3, 1e-9);
-  assert.equal(short.window.w, 1);
+  assert.equal(short.frame.w, 1);
   const late = partOf({ seconds: 10, need: 3, start: 8 });
   assert.deepEqual([late.short, late.latest], [false, 7]);
   near(late.rest, 1, 1e-9);

@@ -5,6 +5,8 @@ import { html } from '../../core/html.js';
 import { STRINGS } from '../../strings/en.js';
 import { LOOK_CLASS } from './doc.view.js';
 import { effectMarks } from './fx.tags.view.js';
+import { isOver } from './over.model.js';
+import { overBlock } from './over.tags.view.js';
 
 const E = STRINGS.edit;
 const FRAMES = 12;
@@ -30,11 +32,12 @@ function leftOutStretches(doc) {
   return [...cuts, ...unused].filter((s) => Number.isFinite(s.from) && Number.isFinite(s.to));
 }
 
-/** { doc, seconds (the take's length), takeId, peaks (GET .../waveform or null while loading), selected, frame (the address of the still at a second) } -> the timeline. */
-export function timelineView({ doc, seconds, takeId, peaks = null, selected = null, frame = (t) => `/api/takes/${encodeURIComponent(takeId)}/frame?t=${t}` }) {
+/** { doc, seconds (the take's length), takeId, peaks (GET .../waveform or null while loading), selected, frame (the address of the still at a second), over: { [first word]: { name, picture } } of his files (over.model.js marksOf) } -> the timeline. */
+export function timelineView({ doc, seconds, takeId, peaks = null, selected = null, frame = (t) => `/api/takes/${encodeURIComponent(takeId)}/frame?t=${t}`, over = {} }) {
   const len = Number(seconds) > 0 ? Number(seconds) : 0;
   const at = (t) => (len ? (t / len) * 100 : 0);
   const blocks = len ? doc.inserts.map((ins) => {
+    if (isOver(ins)) return overBlock(ins, over, { x: pct(at(ins.from)), width: pct(at(ins.to - ins.from)), on: selected?.insert === ins.n });
     const on = selected?.insert === ins.n ? ' on' : '';
     return html`<svg class="blk ${LOOK_CLASS[ins.look]}${on}" data-ins="${ins.n}" x="${pct(at(ins.from))}" y="0" width="${pct(at(ins.to - ins.from))}" height="100%" role="button" aria-label="${E.looks[ins.look]}"><rect class="bg" x="0" y="0" width="100%" height="100%" rx="6"/><text x="6" y="17">${E.looks[ins.look]}</text></svg>`;
   }) : [];

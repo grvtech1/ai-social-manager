@@ -60,7 +60,7 @@ export function assertFilesHere(pkg, rows) {
   const gone = fileInserts(pkg).find((insert) => !fs.existsSync(rows.get(insert.file.assetId)?.path ?? ''));
   if (!gone) return;
   const name = rows.get(gone.file.assetId)?.original_name;
-  throw conflict(`The file over "${sentenceOf(pkg, gone)}" is gone from this computer${name ? ` (${name})` : ''}`, 'Edit → these words → choose another clip or picture, or take it off.');
+  throw conflict(`The file over "${sentenceOf(pkg, gone)}" is gone from this computer${name ? ` (${name})` : ''}`, 'In Edit, press the file on these words: choose another clip or picture, or take it off.');
 }
 
 /** The parts of the clip with the frames of the video they fill, [at, until). (A part's own f0 and f1 are frames of the take's file.) */

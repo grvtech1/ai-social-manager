@@ -66,9 +66,11 @@ export const OVER = Object.freeze({
   deleted: 'This file is not in the app any more. Choose another one, or take it off.',
   // ---- in the text, on the timeline and in the list of changes ----
   tag: 'Your file: {name}. Open it.',
-  mark: 'Your file over "{words}"',
-  what: '{name}, {place}',
-  from: 'from {at}',
+  what: '{name}: {place}',
+  one: 'Your file',
+  another: 'Another file of yours',
+  his: '{file}: {place} ({s})',
+  hisFrom: '{file}: {place} ({s}, from {at})',
   // ---- why it is not in the video (src/content/insert-notes.js) ----
   notes: Object.freeze({
     'file-gone': 'This file is gone from this computer, so your video cannot be made with it. Choose another one, or take it off.',

@@ -1,0 +1,127 @@
+// "Show over these words" inside the real Edit screen (public/v5/features/edit/edit.route.js) on the stand-in page of
+// v5-edit-route-kit.js: the selection bar, the panel, the text, the timeline, Undo, the keys and what the player plays.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { fakeVideo, open as openEdit } from './v5-edit-route-kit.js';
+import { CLIP, LAY, PICTURE, PLACES } from './v5-over-fixture.js';
+import { captionStyle } from '../public/v5/features/edit/cap.model.js';
+import { createCaptionStage } from '../public/v5/features/edit/cap.stage.js';
+
+const FILES = [CLIP, PICTURE];
+const open = (t, over = {}) => openEdit(t, { files: FILES, reads: { '/api/content/cnt_1/editor/over': () => ({ taken: null, places: PLACES, lay: LAY, used: FILES, files: FILES, next: null }) }, ...over });
+const word = (i) => ({ w: String(i) });
+/** He selects the words `from` to `to` with the keyboard. */
+async function select(p, from, to) {
+  await p.key('ArrowRight', { shift: true, word: from });
+  for (let i = from + 1; i < to; i += 1) await p.key('ArrowRight', { shift: true, word: from });
+}
+const bar = (p) => [...(p.shown('#e-doc').match(/<div class="esel".*?<\/div>/)?.[0] ?? '').matchAll(/data-sel="(\w+)">([^<]+)</g)].map((m) => `${m[1]}: ${m[2]}`);
+const asked = (p) => p.gets.filter((g) => g.includes('/editor/over'));
+const commands = (p) => p.writes.map((w) => w.body.commands ?? (w.body.command ? [w.body.command] : w.path.split('/').at(-1)));
+
+test('the bar over chosen words: hear exactly these, or show something over them', async (t) => {
+  const video = fakeVideo();
+  const p = await open(t, { video });
+  await select(p, 2, 6);
+  assert.deepEqual(bar(p), ['apply: Cut 5 words', 'play: Play these words', 'over: Show over these words', 'fx: Add effect', 'clear: Clear']);
+  await p.click({ sel: 'play' });
+  assert.equal(video.paused, false);
+  assert.equal(video.currentTime, 1, 'from the first of them');
+  video.currentTime = 3.45; // word 6 is over at 3.4 s
+  p.runFrames();
+  assert.equal(video.paused, true, 'to the last of them');
+  await p.click({}, { id: 'e-vplay' });
+  video.currentTime = 4.2;
+  p.runFrames();
+  assert.equal(video.paused, false, 'then Play plays the whole video again');
+});
+
+test('words, one press on a file: it stands in the text and on the timeline, and one Undo takes it off', async (t) => {
+  const p = await open(t);
+  assert.deepEqual(asked(p), [], 'nothing is asked for a video without one');
+  await select(p, 2, 6);
+  await p.click({ sel: 'over' });
+  assert.equal(asked(p).length, 1);
+  assert.match(asked(p)[0], /takeId=tk_a&fromWord=2&toWord=6/);
+  assert.match(p.shown('#e-ov'), /data-ov-file="ast_clip01"/);
+  assert.deepEqual(bar(p), [], 'the bar has done its work');
+  assert.match(p.shown('#e-doc'), /class="w sel" data-w="4"/, 'the words the list is for stay marked');
+  await p.click({ ovFile: CLIP.id });
+  assert.deepEqual(commands(p), [[{ type: 'insert.set', takeId: 'tk_a', fromWord: 2, toWord: 6, look: 'file', file: { assetId: CLIP.id, start: 0, place: 'full' } }]]);
+  assert.match(p.shown('#e-doc'), /class="tag lk-file"[^>]*data-over="2"[^>]*>.*settings page\.mp4/);
+  assert.match(p.shown('#e-tline'), /class="blk lk-file/);
+  assert.match(p.shown('#e-ov'), /Your clip over these words/);
+  assert.match(p.shown('#e-head'), /id="e-next"/);
+  assert.doesNotMatch(p.shown('#e-head').match(/<button[^>]*id="e-next"[^>]*>/)[0], /\bk\b/, 'one black button: the one of the panel');
+  await p.click({ travel: 'undo' });
+  assert.doesNotMatch(p.shown('#e-doc'), /lk-file/);
+  assert.equal(p.shown('#e-ov'), '', 'the panel of something that is gone closes');
+});
+
+test('the tag in the text opens the panel, not the tools of the sentence; another panel closes it', async (t) => {
+  const p = await open(t);
+  await select(p, 2, 6);
+  await p.click({ sel: 'over' });
+  await p.click({ ovFile: PICTURE.id });
+  await p.key('Escape');
+  assert.equal(p.shown('#e-ov'), '');
+  await p.click({ ins: '1', over: '2' });
+  assert.match(p.shown('#e-ov'), /Your picture over these words/);
+  assert.doesNotMatch(p.shown('#e-doc'), /class="edock"/);
+  await p.click({ cs: 'open:captions' });
+  assert.equal(p.shown('#e-ov'), '');
+});
+
+test('a sentence from its tools: the whole of it; while he looks for other words a press on a word chooses and does not cut', async (t) => {
+  const p = await open(t);
+  await p.click({ goline: '0' });
+  await p.click({ ovOpen: 'line 0' });
+  await p.click({ ovFile: CLIP.id });
+  const first = commands(p)[0][0];
+  assert.equal(first.fromWord, 0);
+  await p.click({ ovDo: 'move' });
+  await p.click(word(1));
+  await p.click(word(4));
+  assert.equal(p.writes.length, 1, 'no word was cut');
+  assert.deepEqual(bar(p), ['over: Put it here', 'clear: Clear']);
+  await p.click({ sel: 'over' });
+  assert.deepEqual(commands(p)[1].map((c) => [c.type, c.fromWord, c.toWord]), [['insert.clear', 0, undefined], ['insert.set', 1, 4]]);
+  assert.match(p.shown('#e-doc'), /data-over="1"/);
+  assert.match(p.shown('#e-ov'), /It stands over the new words now\./);
+  await p.click(word(8));
+  assert.deepEqual(commands(p)[2][0].type, 'words.cut', 'a press on a word cuts again');
+});
+
+test('a refusal is said in the panel; it is no lost change, so the page does not ask when he leaves', async (t) => {
+  const p = await open(t);
+  p.refuseWrites(422, { code: 'validation_failed', message: 'This file is gone from this computer. Choose another one.' });
+  await select(p, 2, 6);
+  await p.click({ sel: 'over' });
+  await p.click({ ovFile: CLIP.id });
+  assert.match(p.shown('#e-ov'), /This file is gone from this computer\. Choose another one\./);
+  assert.doesNotMatch(p.shown('#e-doc'), /role="alert"/, 'said once');
+  assert.equal(p.leave(), false);
+});
+
+test('a video with such a file: its name is in the text once the app has told it, and the player holds nothing more to ask', async (t) => {
+  const p = await open(t);
+  await select(p, 2, 6);
+  await p.click({ sel: 'over' });
+  await p.click({ ovFile: CLIP.id });
+  const before = p.gets.length;
+  await p.click(word(9));
+  await p.click(word(10));
+  assert.equal(p.gets.length, before, 'cutting words asks nothing about his files');
+});
+
+test('while a clip fills the upper half the live caption stands on the line between the two', () => {
+  const svg = { innerHTML: '' };
+  const stage = createCaptionStage({ slot: () => svg, say: () => null, measure: (text) => text.length * 20, seam: (t) => (t >= 2 ? 1172 : null) });
+  const cue = (k, from, to) => ({ k, from, to, words: [{ text: 'hello', at: from, k }] });
+  stage.show({ cues: [cue(0, 0, 2), cue(1, 2, 4)], look: captionStyle({}, {}), spot: { x: 540, bottom: 1500, room: 900 }, near: false });
+  stage.at(1);
+  const low = Number(svg.innerHTML.match(/ y="(\d+)"/)[1]);
+  stage.at(3);
+  const seam = Number(svg.innerHTML.match(/ y="(\d+)"/)[1]);
+  assert.equal(low - seam, 1500 - 1172);
+});

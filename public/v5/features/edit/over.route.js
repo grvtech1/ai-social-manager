@@ -31,11 +31,11 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
  * state() -> { s, doc, clock, range (the words selected in the text, or null) }; send(command or list, after, refused(text)):
  * one step in the page's queue; asked(command) -> the same command in the takes' own numbers, or it throws why not;
  * player: { video(), now(), seek(t), stop() }; only: play.only.js; onOpen(): the other panels close; onMarks(): the words and
- * the timeline are drawn anew; unselect(): the selection in the text goes away.
+ * the timeline are drawn anew; onShown(): the player shows his files in another way; unselect(): the selection in the text goes away.
  */
-export function createOver({ root, api, id, state, send, asked, player, only, onOpen = () => {}, onMarks = () => {}, unselect = () => {}, signal, win = globalThis, now = () => Date.now(), makeAdder = createAdder, makeStage = createOverStage }) {
+export function createOver({ root, api, id, state, send, asked, player, only, onOpen = () => {}, onMarks = () => {}, onShown = () => {}, unselect = () => {}, signal, win = globalThis, now = () => Date.now(), makeAdder = createAdder, makeStage = createOverStage }) {
   const $ = (sel) => root.querySelector(sel);
-  const page = root.ownerDocument;
+  const page = win.document;
   let ui = CLOSED;
   let local = {}; // { [first word]: { start?, place? } }: what he changes right now, until the draft has it
   let plan = null; // what the player shows of his files
@@ -136,6 +136,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     const lay = files.lay();
     plan = lay && doc.inserts.some(isOver) ? { list: shownOver(doc, clock, files.known(), local), lay, outputAt: timeMap(doc, clock).outputAt } : null;
     stage.show(plan);
+    onShown();
   }
   /** The player goes to these words, unless it is inside them. */
   function standIn(ins) {
@@ -314,7 +315,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     const strip = ev.target.closest?.('[data-ov-strip]');
     const part = strip && ev.button === 0 ? partNow(mine()) : null;
     if (!part) return;
-    const { x, w } = part.window;
+    const { x, w } = part.frame;
     const share = shareAt(strip, ev.clientX);
     const inside = share >= x && share <= x + w;
     soon = 0;

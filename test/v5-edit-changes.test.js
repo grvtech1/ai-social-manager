@@ -111,6 +111,14 @@ test('a sentence cut, a caption, the speed, and the length last; a long list is 
   assert.equal(short.more, 'and 3 more places');
 });
 
+test('a file of his over the words: its place, from where it plays and for how long; another file is called another', () => {
+  const side = (over = {}, times = {}) => ({ look: 'file', from: 7, to: 9.9, file: { assetId: 'ast_clip', start: 0, place: 'full', ...over }, ...times });
+  const card = (labelKey, before, after) => detailOf({ summary: { items: [{ kind: 'other', field: 'insert', labelKey, before, after }] } }, { doc }).cards.map((c) => [c.title, ...c.sides.map(words)])[0];
+  assert.deepEqual(card('diff.insert.add', null, side()), ['Over your words', 'Nothing', 'Your file: fills the picture (2.9 s)']);
+  assert.deepEqual(card('diff.insert.change', side(), side({ start: 12.5, place: 'above' }, { to: 9 })), ['Over your words', 'Your file: fills the picture (2.9 s)', 'Your file: above, you below (2 s, from 0:12.5)']);
+  assert.equal(card('diff.insert.change', side(), side({ assetId: 'ast_other' }))[2], 'Another file of yours: fills the picture (2.9 s)');
+});
+
 test('the panel: the empty list says so, the way back says how many, a taken back line has its stamp, his words are escaped', () => {
   assert.match(String(changesPanel({ rows: [] })), /Nothing has changed since your last save\./);
   const rows = rowsOf({ history: [step('words.cut', { why: '<b>x</b>' }), step('pace.set'), step('music.set', { applied: false })], doc, now: NOW });

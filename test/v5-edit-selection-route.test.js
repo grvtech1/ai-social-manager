@@ -48,14 +48,14 @@ test('a plain click on a word still toggles it, and puts a selection away', asyn
   assert.deepEqual(kinds(p), ['command']);
 });
 
-test('no dock on arrival: the tools of a sentence open only when he chooses that sentence, under it: speed, the looks, the sentence tools; none on the right', async (t) => {
+test('no dock on arrival: the tools of a sentence open only when he chooses that sentence, under it: speed, what stands over it, the sentence tools; none on the right', async (t) => {
   const p = await open(t);
   assert.doesNotMatch(p.shown('#e-doc'), /class="edock"/, 'nothing chosen by him yet');
   await p.click({ goline: '0' });
   const doc = p.shown('#e-doc');
   assert.match(doc, /class="edock"/);
   assert.match(doc, /data-speed="1.2"/);
-  assert.match(doc, /data-look="none" aria-pressed="true"/);
+  assert.match(doc, /data-ov-open="line 0"/);
   assert.match(doc, /id="e-line-actions"/, 'the slot of the sentence tools');
   assert.equal(p.shown('#e-ins'), '', 'no insert panel');
   assert.doesNotMatch(doc, /Close preview/, 'nothing to close');

@@ -27,7 +27,7 @@ export function place(name = '') {
     emit: (type, ev) => { for (const l of listeners.filter((x) => x.type === type)) l.fn(ev); },
     contains: () => false, focus() { node.focusCount += 1; globalThis.document.activeElement = node; }, setAttribute(k, v) { node.attrs[k] = String(v); }, removeAttribute(k) { delete node.attrs[k]; },
     removeEventListener: (type, fn) => { listeners = listeners.filter((l) => l.type !== type || l.fn !== fn); },
-    getAttribute: (k) => node.attrs[k] ?? null, scrollIntoView() {}, querySelector: () => null, closest: () => null,
+    getAttribute: (k) => node.attrs[k] ?? null, scrollIntoView() {}, append() {}, remove() {}, querySelector: () => null, closest: () => null,
   };
   return node;
 }
@@ -39,13 +39,14 @@ export const button = (dataset, extra = {}) => ({ dataset, id: '', disabled: fal
  * over.words: the take's words; over.pkg: the package; over.stale / over.unreadable / over.loadFails: the draft states;
  * over.patchable: the transcript slot takes in-place patches (a route test of the patched redraw).
  * over.reads: more answers, by address (one that throws is a read that failed).
+ * over.files: his files, as a file over his words needs them (over-words.js overFile).
  * over.realCommands: false = every command is just counted (no package change).
  */
 export function server(over = {}) {
   const words = over.words ?? WORDS;
   const takes = over.editorTakes ?? [{ id: TAKE_ID, name: 'rec.mp4', seconds: 24, clock: 'file', words }]; // several for a video of several takes
   const wordsBy = Object.fromEntries(takes.map((t) => [t.id, t.words]));
-  const apply = (pkg, command) => applyEditorCommand({ package: pkg }, command, { takeWords: wordsBy[command.takeId] ?? words, takeLimit: 30 }).project.package;
+  const apply = (pkg, command) => applyEditorCommand({ package: pkg }, command, { takeWords: wordsBy[command.takeId] ?? words, takeLimit: 30, overFile: over.files?.find((f) => f.id === command.file?.assetId) }).project.package;
   const first = over.pkg ?? baseProject().package;
   const state = { rev: 2, pkg: first, undo: [], redo: [], unreadable: over.unreadable === true, loadFails: false };
   const writes = [];
@@ -94,7 +95,7 @@ export function server(over = {}) {
       gets.push(path);
       if (state.unreadable && path === `/api/content/${ID}/editor`) return refused(409, { code: 'conflict', message: 'This saved draft cannot be read', details: { rev: 7, resettable: true } });
       if (state.loadFails && path === `/api/content/${ID}/editor`) return refused(503, { code: 'unavailable', message: 'The app is busy' });
-      return reply(reads[path]?.() ?? []);
+      return reply((reads[path] ?? reads[path.split('?')[0]])?.() ?? []);
     }
     const body = JSON.parse(opts.body);
     if (path.endsWith('/editor/first/make')) { made.push(body); return reply({ job: { id: 'j1' } }); }
@@ -158,7 +159,7 @@ export async function open(t, over = {}) {
   const app = server(over);
   const saved = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch, requestAnimationFrame: globalThis.requestAnimationFrame, cancelAnimationFrame: globalThis.cancelAnimationFrame };
   const frames = [];
-  globalThis.document = { activeElement: null, body: { name: 'body' }, querySelector: () => ({ content: 't' }), addEventListener: keys.addEventListener, createElement: () => place() };
+  globalThis.document = { activeElement: null, body: { name: 'body' }, querySelector: () => ({ content: 't' }), addEventListener: keys.addEventListener, removeEventListener: keys.removeEventListener, createElement: () => place() };
   view.ownerDocument = globalThis.document;
   globalThis.window = win;
   globalThis.fetch = app.fetch;

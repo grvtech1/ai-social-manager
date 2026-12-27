@@ -62,7 +62,7 @@ export function secondsOn(doc, clock, words) {
 /**
  * Which part of a clip of `seconds` plays over words of `need` seconds from its second `start`: null while its length is not
  * known, else { start, latest (the last second at which it can start and still fill them), short (it does not last as long),
- * rest (seconds its last picture stays), window: { x, w } (the part, as shares of the clip) }.
+ * rest (seconds its last picture stays), frame: { x, w } (the part, as shares of the clip) }.
  */
 export function partOf({ seconds, need, start = 0 }) {
   if (!(seconds > 0)) return null;
@@ -72,7 +72,7 @@ export function partOf({ seconds, need, start = 0 }) {
     latest: Math.max(0, down1(seconds - need)),
     short: seconds < need - FRAME,
     rest: left > FRAME ? left : 0,
-    window: { x: start / seconds, w: Math.min(1 - start / seconds, need / seconds) },
+    frame: { x: start / seconds, w: Math.min(1 - start / seconds, need / seconds) },
   };
 }
 
