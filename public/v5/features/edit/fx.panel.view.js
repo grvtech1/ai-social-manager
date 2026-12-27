@@ -15,8 +15,13 @@ export function wordPicker(doc, lines, chosen, how) {
     .map((i) => html`<button type="button" class="fxp-word" data-fx-word="${i}" aria-pressed="${inside(i) ? 'true' : 'false'}">${doc.words[i].text}</button> `)}</p>`)}</div>`;
 }
 
-const card = (item) => html`<li class="fxc${item.reason ? ' off' : ''}"><button type="button" data-fx-lib="${item.id}"${item.reason ? html` aria-disabled="true" aria-describedby="fxr-${item.id}"` : ''}><img src="${stripOf(item.id)}" alt="" width="162" height="93" decoding="async"><span class="nm">${nameOf(item.id)}</span><span class="does">${FX.effects[item.id]?.does ?? ''}</span></button>
-${item.reason ? html`<p class="fxc-why" id="fxr-${item.id}">${item.reason}</p>` : ''}${Number.isInteger(item.place) ? html`<button type="button" class="btn sm" data-fx-place="${item.place}">${FX.usePlace}</button>` : ''}</li>`;
+// a card that asks for its web page is not off: pressing it opens the two fields
+const why = (item) => (item.asks
+  ? html`<p class="fxc-next" id="fxr-${item.id}">${item.id === 'page' || item.id === 'wallpage' ? FX.web.askPage : FX.web.askMarks}</p>`
+  : item.reason ? html`<p class="fxc-why" id="fxr-${item.id}">${item.reason}</p>` : '');
+const state = (item) => (item.asks ? html` data-fx-asks aria-describedby="fxr-${item.id}"` : item.reason ? html` aria-disabled="true" aria-describedby="fxr-${item.id}"` : '');
+const card = (item) => html`<li class="fxc${item.reason && !item.asks ? ' off' : ''}"><button type="button" data-fx-lib="${item.id}"${state(item)}><img src="${stripOf(item.id)}" alt="" width="162" height="93" decoding="async"><span class="nm">${nameOf(item.id)}</span><span class="does">${FX.effects[item.id]?.does ?? ''}</span></button>
+${why(item)}${Number.isInteger(item.place) ? html`<button type="button" class="btn sm" data-fx-place="${item.place}">${FX.usePlace}</button>` : ''}</li>`;
 
 const looksView = (looks) => (looks.length ? html`<h3 class="fxp-pack">${FX.looks}</h3><ul class="fxp-looks">${looks.map((look) => html`<li><button type="button" class="fxp-look" data-fx-look="${look.id}"><b>${look.name}</b> <span>${nameOf(look.effect)}</span></button><button type="button" class="link" data-fx-unlook="${look.id}" aria-label="${fill(FX.lookRemove, { name: look.name })}">${FX.lookDelete}</button></li>`)}</ul>` : '');
 
@@ -35,14 +40,14 @@ const saveView = (naming, name) => (naming
   : html`<button type="button" class="link" data-fx-do="name">${FX.saveLook}</button>`);
 
 /** e: the effect; recipe: null for an effect of a newer app (then it can only be moved and removed). */
-export function adjustView({ e, recipe, values, note, left = false, section = false, noLive = false, oneStill = false, rough = false, moves = false, siblings, playing, fine, wordsSeconds, naming, lookName, canEarlier, canLater }) {
+export function adjustView({ e, recipe, values, note, left = false, section = false, noLive = false, oneStill = false, rough = false, moves = false, siblings, playing, fine, wordsSeconds, naming, lookName, canEarlier, canLater, page = '' }) {
   const move = (way, can, text) => html`<button type="button" class="btn sm" data-fx-move="${way}"${can ? '' : html` aria-disabled="true"`}>${text}</button>`;
   // Play it is off where there is nothing to see, and says where the reason stands
   const why = noLive ? 'fxp-live' : left ? 'fxp-why' : '';
   return html`${siblingsView(siblings, e.id)}
 ${note ? html`<p class="fxp-note"${left ? html` id="fxp-why"` : ''}><b>${left ? FX.leftTag : FX.lookHere}.</b> ${note}</p>` : ''}
 ${section ? html`<p class="fxp-note">${FX.onlySection} <button type="button" class="btn sm" data-fx-do="section">${FX.showSection}</button></p>` : ''}
-${recipe ? html`<div class="fxp-controls">${controlsView(recipe, values, { fine, wordsSeconds })}</div>
+${recipe ? html`<div class="fxp-controls">${controlsView(recipe, values, { fine, wordsSeconds, page })}</div>
 <div class="fxp-acts"><button type="button" class="btn k" data-fx-do="play"${why ? html` aria-disabled="true" aria-describedby="${why}"` : ''}>${playing ? FX.stop : FX.playIt}</button><button type="button" class="btn sm" data-fx-do="copy">${FX.copy}</button></div>` : ''}
 ${oneStill ? html`<p class="fxp-help">${FX.oneStill}</p>` : ''}${rough ? html`<p class="fxp-help">${FX.roughStill}</p>` : ''}${moves ? html`<p class="fxp-help">${FX.stampPlace}</p>` : ''}
 <div class="fxp-acts">${move('-1', canEarlier, FX.moveEarlier)}${move('1', canLater, FX.moveLater)}</div>

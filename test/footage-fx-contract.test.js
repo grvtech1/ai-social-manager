@@ -23,8 +23,11 @@ function valuesOf(control) {
   if (control.kind === 'text') return ['OK', 'FOURTEEN CHARS'];
   return [control.min, control.max];
 }
+// a page control is read by the app, which hands the engine the page and its boxes: the engine itself never sees it
+const drawnBy = (controls) => Object.fromEntries(Object.entries(controls).filter(([, c]) => c.kind !== 'page'));
 /** The defaults, all smallest, all largest, and every single value of every control. */
-function settingsFor({ controls }) {
+function settingsFor(recipe) {
+  const controls = drawnBy(recipe.controls);
   const all = (pick) => Object.fromEntries(Object.entries(controls).map(([name, c]) => [name, pick(valuesOf(c))]));
   return [{}, all((v) => v[0]), all((v) => v.at(-1)), ...Object.entries(controls).flatMap(([name, c]) => valuesOf(c).map((value) => ({ [name]: value })))];
 }
@@ -155,7 +158,7 @@ test('200 random stacks of recipes, settings, changes and overlaps: every part h
       const def = pick(Object.values(EFFECTS).filter((d) => !BEHIND(d))); // those have their own stacks (footage-fx-behind-plan)
       const near = def.recipe.hook === 'over' && cuts.length ? Math.round(pick(cuts) / 9) : upTo(49);
       const first = Math.min(48, Math.max(0, near));
-      const params = Object.fromEntries(Object.entries(def.recipe.controls).filter(() => rnd() < 0.4).map(([name, c]) => [name, pick(valuesOf(c))]));
+      const params = Object.fromEntries(Object.entries(drawnBy(def.recipe.controls)).filter(() => rnd() < 0.4).map(([name, c]) => [name, pick(valuesOf(c))]));
       const made = effectOf(`fx${i + 1}`, def.id, first, Math.min(49, first + upTo(6)), params);
       // half the markers lie on the page, on some of its words
       return def.id === 'marker' && rnd() < 0.5 ? { ...made, page: ON_PAGE.page, box: { words: ON_PAGE.box.words.slice(upTo(8), 9 + upTo(11)) } } : made;

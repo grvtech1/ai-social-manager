@@ -1,6 +1,7 @@
-// What the effects panel reads besides the draft: the captured pages of the points (an existing GET address), his saved
+// What the effects panel reads besides the draft: the captured pages of the points and effects (an existing GET address), his saved
 // looks and his outline in one picture. Browser only: the calls are the app's `api` transport.
 import { ownFile } from '../../core/own-path.js';
+import { ownPage } from './fx.page.from.js';
 
 const enc = encodeURIComponent;
 
@@ -11,33 +12,42 @@ const loadImage = (url, win) => new Promise((done, fail) => {
   image.src = url;
 });
 
+/** The captured pages this video shows: those of its points, and those its effects bring with them. */
+const pagesNamed = (pkg) => [...(pkg?.scenes ?? []).map((s) => (s.broll?.kind === 'page' ? s.broll.assetId : null)),
+  ...(pkg?.editSettings?.effects ?? []).map((e) => ownPage(e)?.assetId)].filter(Boolean);
+
 /**
- * The pages of the points that show a web page, by asset id. Each is asked for once; one that could not be loaded is
- * named in failed() and asked for again after retry().
+ * Those pages, by asset id. Each is asked for once; one that could not be loaded is named in failed() and asked for
+ * again after retry().
  */
 export function createPages({ api, onLoaded, win = globalThis }) {
-  const asked = new Set();
+  const asked = new Map();
   const pages = {};
   const failed = new Set();
+
+  /** The page of one asset, once it is there. */
+  function load(id) {
+    if (!asked.has(id)) {
+      asked.set(id, api('GET', `/api/assets/${enc(id)}/page`).then(async (answer) => {
+        if (!ownFile(answer.asset?.url)) throw new Error('picture');
+        const image = await loadImage(answer.asset.url, win);
+        pages[id] = { original_name: answer.asset.original_name, width: image.naturalWidth, height: image.naturalHeight, words: answer.words, css: answer.css, fields: answer.fields, blurred: answer.blurred, image };
+        return pages[id];
+      }).catch((err) => { failed.add(id); throw err; }));
+    }
+    return asked.get(id);
+  }
+
   return Object.freeze({
     get: () => pages,
     failed: () => failed,
+    load,
     retry() {
       for (const id of failed) asked.delete(id);
       failed.clear();
     },
     want(pkg) {
-      for (const scene of pkg?.scenes ?? []) {
-        const id = scene.broll?.kind === 'page' ? scene.broll.assetId : null;
-        if (!id || asked.has(id)) continue;
-        asked.add(id);
-        api('GET', `/api/assets/${enc(id)}/page`).then(async (answer) => {
-          if (!ownFile(answer.asset?.url)) throw new Error('picture');
-          const image = await loadImage(answer.asset.url, win);
-          pages[id] = { width: image.naturalWidth, height: image.naturalHeight, words: answer.words, css: answer.css, fields: answer.fields, blurred: answer.blurred, image };
-          onLoaded();
-        }).catch(() => { failed.add(id); onLoaded(); }); // the panel then says why
-      }
+      for (const id of pagesNamed(pkg)) if (!asked.has(id)) load(id).then(onLoaded, onLoaded); // the panel then says why
     },
   });
 }

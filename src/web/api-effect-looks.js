@@ -26,7 +26,7 @@ function checked({ name, effect, params }) {
   if (!Object.hasOwn(EFFECTS, effect)) throw invalid('This app does not know this effect.');
   const { version, recipe } = EFFECTS[effect];
   if (readEffect({ effect, v: version, params }).refuse) throw invalid('These settings do not fit this effect.');
-  return { name, effect, params: Object.fromEntries(Object.entries(params).filter(([n]) => recipe.controls[n].kind !== 'text')) };
+  return { name, effect, params: Object.fromEntries(Object.entries(params).filter(([n]) => !['text', 'page'].includes(recipe.controls[n].kind))) };
 }
 
 export function registerEffectLooks(router, { db }) {

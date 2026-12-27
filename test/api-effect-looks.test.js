@@ -35,13 +35,15 @@ test('a saved look is listed, and is there for the next run of the app', async (
   assert.deepEqual((await appFor(db)('GET', '/api/effect-looks')).data.looks, saved);
 });
 
-test('the same name replaces; a word of one video is not part of a look', async () => {
+test('the same name replaces; a word or a web page of one video is not part of a look', async () => {
   const call = appFor(freshDb('looks-fx-2'));
   await call('POST', '/api/effect-looks', LOOK);
   const again = (await call('POST', '/api/effect-looks', { ...LOOK, params: { size: 'big' } })).data.looks;
   assert.deepEqual(again.map((l) => l.params), [{ size: 'big' }]);
   const stamp = (await call('POST', '/api/effect-looks', { name: 'Red slap', effect: 'stamp', params: { word: 'SEEDS', colour: 'red' } })).data.looks.at(-1);
   assert.deepEqual(stamp.params, { colour: 'red' });
+  const page = (await call('POST', '/api/effect-looks', { name: 'Calm page', effect: 'page', params: { tilt: 0.2, from: { assetId: 'ast_abc', text: 'some words' } } })).data.looks.at(-1);
+  assert.deepEqual(page.params, { tilt: 0.2 }, 'the web page of one video is not part of a look');
 });
 
 test('remove takes one away', async () => {

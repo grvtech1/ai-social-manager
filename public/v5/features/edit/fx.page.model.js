@@ -1,10 +1,9 @@
-// The page close-up and the marker line take their page from the point they are on, as the video does
-// (src/media/footage-effects.js printedOn, src/media/page-text.js findPhrase). Pure. A page comes from
+// The page close-up and the marker line take their page from the effect or its point (fx.page.from.js), as the video
+// does (src/media/footage-effects.js printedOn, src/media/page-text.js findPhrase). Pure. A page comes from
 // GET /api/assets/:id/page plus the size of its picture: { width, height, words: [[text, x, y, w, h, block]], css, fields, blurred }.
 import { FX } from '../../strings/en.effects.js';
+import { MARKS, PRINTED, markTurn, pageOfEffect } from './fx.page.from.js';
 
-const MARKS = new Set(['marker', 'circle']); // they ink the marked words; a page close-up shows them
-const PRINTED = new Set(['page', 'wallpage', ...MARKS]);
 const WORDS_MOST = 25; // core/page-layout.js PAGE_RULES.wordsMost: a close-up holds no more
 const SENTENCE_END = /[.!?…]["'”’)\]]*$/;
 export const BLURRED = 'That passage holds something that is blurred on this page, so the close-up is not drawn.';
@@ -53,7 +52,7 @@ const around = (boxes) => {
 const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 /** `nth`: which of the point's marked phrases a line or a circle takes (in the order he says them). */
-function printed(effect, spec, assetId, page, nth) {
+function printed(effect, spec, assetId, page, nth, own) {
   const scale = page.width / (page.css?.w ?? page.width);
   const boxOf = ([x, y, w, h]) => ({ x: x * scale, y: y * scale, w: w * scale, h: h * scale });
   const wordBox = (w) => boxOf(w.slice(1, 5));
@@ -61,6 +60,8 @@ function printed(effect, spec, assetId, page, nth) {
   const find = (m) => (m?.text ? findWords(page.words, m.text, m.near) : null);
   const inked = MARKS.has(effect.effect);
   const hit = find(marks[inked ? Math.min(nth, marks.length - 1) : 0]);
+  // its own words are not there: nothing else of the page is shown or marked in their place
+  if (own && !hit) return { blocked: FX.wordsNotThere };
   const sheet = { ref: assetId, width: page.width, height: page.height };
   if (inked) return { page: sheet, box: { words: hit ? page.words.slice(hit.start, hit.end).map(wordBox) : [] } };
   // without his mark there is no telling which paragraph to show: the card stays
@@ -77,30 +78,32 @@ function printed(effect, spec, assetId, page, nth) {
   return hidden.some((h) => meets(passage, boxOf(h))) ? { blocked: BLURRED } : { page: sheet, box: { passage, words } };
 }
 
-/** Why the web page of the point cannot serve this effect, or ''. `failed`: the pages that could not be loaded. */
-function whyNot(effect, broll, page, failed) {
-  if (broll?.kind !== 'page' || !broll.assetId) return FX.pageNone;
-  if (!page) return failed.has(broll.assetId) ? FX.pageFailed : FX.pageLoading;
-  if (!page.words?.length) return FX.pageNoWords;
-  const mark = broll.page?.marks?.[0]?.text;
+/** Why the web page of this effect (`from`: pageOfEffect) cannot serve it, or ''. `failed`: the pages not loaded. */
+function whyNot(from, page, failed) {
+  if (!from) return FX.pageNone;
+  const { assetId, spec, own } = from;
+  if (!page) {
+    if (failed.has(assetId)) return own ? FX.ownPageGone : FX.pageFailed;
+    return own ? FX.ownPageLoading : FX.pageLoading;
+  }
+  if (!page.words?.length) return own ? FX.ownPageNoWords : FX.pageNoWords;
+  const mark = spec?.marks?.[0]?.text;
   if (!mark) return FX.markNone;
-  return findWords(page.words, mark) ? '' : FX.markLost;
+  if (findWords(page.words, mark)) return '';
+  return own ? FX.wordsNotThere : FX.markLost;
 }
 
 /** { effects (printed ones with their page and boxes), blocked: Map(effect id -> why, said when it is not drawn) }. */
 export function printedOn(effects, pkg, pageData = {}, failed = new Set()) {
   const blocked = new Map();
-  // the marker lines and circles of a point take its marked phrases in the order he says them
-  const nthLine = (effect) => effects.filter((e) => MARKS.has(e.effect) && e.anchor.sceneId === effect.anchor.sceneId)
-    .sort((x, y) => x.anchor.firstWord - y.anchor.firstWord).indexOf(effect);
   const out = effects.map((effect) => {
     if (!PRINTED.has(effect.effect)) return effect;
-    const scene = (pkg?.scenes ?? []).find((s) => s.id === effect.anchor.sceneId);
-    const page = scene?.broll?.kind === 'page' ? pageData[scene.broll.assetId] : null;
-    const why = whyNot(effect, scene?.broll, page, failed);
+    const from = pageOfEffect(effect, pkg);
+    const page = from ? pageData[from.assetId] : null;
+    const why = whyNot(from, page, failed);
     if (why) blocked.set(effect.id, why);
     if (!page?.words?.length) return effect;
-    const made = printed(effect, scene.broll.page, scene.broll.assetId, page, nthLine(effect));
+    const made = printed(effect, from.spec, from.assetId, page, markTurn(effects, effect), from.own);
     if (!made.blocked) return { ...effect, ...made };
     blocked.set(effect.id, made.blocked);
     return effect;

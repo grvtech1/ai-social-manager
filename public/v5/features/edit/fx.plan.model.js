@@ -3,6 +3,7 @@
 // can start a few frames apart. Pure: the engine is handed in.
 import { insertSpan } from './clock.model.js';
 import { printedOn } from './fx.page.model.js';
+import { ownPage } from './fx.page.from.js';
 
 export const FPS = 30;
 const CUT = 0.05; // s: take time that the video leaves out between two words, from which the picture is seen to jump
@@ -150,9 +151,11 @@ export function previewPlan(engine, { doc, clock, pkg, settings, headTopY = 0, p
     return { ...engine.planFootage({ clip, words, effects: printed.effects, face: aim, busy: layout.busy }, engine.effects), clip };
   };
   const eyes = face?.eyes ?? { x: 0.5, y: EYES_BY_DEFAULT };
-  const sceneOf = (part) => printed.effects.find((e) => part.id.split('+').includes(e.id) && PAGES.has(e.effect))?.anchor.sceneId;
-  const scenesWithPage = (planned) => new Set(planned.parts.filter((p) => p.inputs.page).map(sceneOf));
-  let replaced = new Set(printed.effects.filter((e) => PAGES.has(e.effect) && e.page).map((e) => e.anchor.sceneId));
+  // as the video: a close-up that brings its own page hides no card
+  const onCard = (effect) => PAGES.has(effect.effect) && !ownPage(effect);
+  const sceneOf = (part) => printed.effects.find((e) => part.id.split('+').includes(e.id) && onCard(e))?.anchor.sceneId;
+  const scenesWithPage = (planned) => new Set(planned.parts.filter((p) => p.inputs.page).map(sceneOf).filter(Boolean));
+  let replaced = new Set(printed.effects.filter((e) => onCard(e) && e.page).map((e) => e.anchor.sceneId));
   let planned = run(replaced, eyes);
   let why = [];
   if (scenesWithPage(planned).size !== replaced.size) { // a close-up was refused: its card is a page like before
