@@ -4,7 +4,7 @@
 // 1080×1920 master before captions and the progress bar are burned in.
 import fs from 'node:fs';
 import path from 'node:path';
-import { BT709, HDR, readColours, TO_BT709, TONEMAP } from './encoder.js';
+import { BT709, HDR, readColours, TO_BT709, toneMap } from './encoder.js';
 import { ffmpeg, probe } from './ffmpeg.js';
 import { escXml, FACE_FEATHER, svgToPng } from './slides.js';
 import { lookFilter, measureLook } from './look.js';
@@ -89,7 +89,7 @@ export async function presenterLook({ dir, sourceFile, faceY, total }) {
 /** The filters that bring an HDR clip into BT.709 light before anything else reads it; none for any other. */
 async function toSdr(file) {
   const v = (await probe(file)).streams.find((s) => s.codec_type === 'video');
-  return HDR.has(v?.color_transfer) ? `${TONEMAP},` : '';
+  return HDR.has(v?.color_transfer) ? `${toneMap(v)},` : '';
 }
 
 export function studioLift(place, ih, faceY) {

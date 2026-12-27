@@ -16,6 +16,14 @@ export const HDR = new Set(['arib-std-b67', 'smpte2084']);
 // HLG or PQ → SDR BT.709 (the studio compositor and the platforms expect SDR).
 export const TONEMAP = 'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv';
 
+const unsaid = (value) => !value || value === 'unknown';
+
+/** The tone map of an HDR picture. It cannot start from a matrix or primaries the file does not name: they are BT.2020. */
+export function toneMap(video) {
+  const fill = [unsaid(video.color_space) && 'colorspace=bt2020nc', unsaid(video.color_primaries) && 'color_primaries=bt2020'].filter(Boolean);
+  return fill.length ? `setparams=${fill.join(':')},${TONEMAP}` : TONEMAP;
+}
+
 /**
  * What goes first on a video from outside, so that the conversion after it starts from the truth: an HDR one is brought
  * into BT.709 light (as the join brings it); one that does not say its colours is taken as BT.709 (as the take copies
@@ -24,9 +32,8 @@ export const TONEMAP = 'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,
 export function readColours(probed) {
   const v = probed?.streams?.find((s) => s.codec_type === 'video');
   if (!v) return '';
-  if (HDR.has(v.color_transfer)) return `${TONEMAP},`;
-  const unsaid = (!v.color_space || v.color_space === 'unknown') && !/rgb|bgr|gbr|pal8/.test(v.pix_fmt ?? '');
-  return unsaid ? 'setparams=colorspace=bt709,' : '';
+  if (HDR.has(v.color_transfer)) return `${toneMap(v)},`;
+  return unsaid(v.color_space) && !/rgb|bgr|gbr|pal8/.test(v.pix_fmt ?? '') ? 'setparams=colorspace=bt709,' : '';
 }
 
 // YouTube asks for no bitrate limit; Instagram takes up to 25 Mbit/s.

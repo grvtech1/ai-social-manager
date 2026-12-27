@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BT709, HDR, joinArgs as encoderArgs, TO_BT709, TONEMAP, withEncoder } from './encoder.js';
+import { BT709, HDR, joinArgs as encoderArgs, TO_BT709, TONEMAP, toneMap, withEncoder } from './encoder.js';
 import { ffmpeg, probe, probeMp4 } from './ffmpeg.js';
 import { withX264Threads, x264Threads } from './memory.js';
 import { AppError } from '../core/errors.js';
@@ -50,7 +50,7 @@ const rateOf = (s, pace) => (s.speed === undefined || s.speed === null ? pace : 
 const OUTSIDE_INPUT = Object.freeze(['-protocol_whitelist', 'file', '-f', 'mp4']);
 
 /** How a take's picture is brought to the app's own size (an HDR one into its light too): the filters of every join. */
-export const takePicture = (hdr) => `${hdr ? `${TONEMAP},` : ''}scale=${JOIN.w}:${JOIN.h}:force_original_aspect_ratio=increase:out_range=tv,crop=${JOIN.w}:${JOIN.h}`;
+export const takePicture = (hdr, tone = TONEMAP) => `${hdr ? `${tone},` : ''}scale=${JOIN.w}:${JOIN.h}:force_original_aspect_ratio=increase:out_range=tv,crop=${JOIN.w}:${JOIN.h}`;
 
 /** Each take's picture facts: { [path]: { hdr, audio } } (probed once per file; outsideSource: probed as a local MP4 only). */
 export async function takeFacts(paths, outsideSource = false) {
@@ -59,7 +59,8 @@ export async function takeFacts(paths, outsideSource = false) {
     const info = await (outsideSource ? probeMp4(p) : probe(p));
     const v = info.streams.find((s) => s.codec_type === 'video');
     if (!v) throw new AppError('invalid', 'A take has no picture');
-    out[p] = { hdr: HDR.has(v.color_transfer), audio: info.streams.some((s) => s.codec_type === 'audio') };
+    const hdr = HDR.has(v.color_transfer);
+    out[p] = { hdr, ...(hdr ? { tone: toneMap(v) } : {}), audio: info.streams.some((s) => s.codec_type === 'audio') };
   }
   return out;
 }
@@ -95,10 +96,10 @@ function sideMean(d, at, w, h) {
 }
 
 /** The mean { y, u, v } of the background beside him in a file's picture at `t`, as the join makes it (tone-mapped, TV range, cropped), from a tiny frame; null when unreadable. */
-async function toneAt(work, file, t, hdr, k, outsideSource = false) {
+async function toneAt(work, file, t, { hdr, tone = TONEMAP }, k, outsideSource = false) {
   const raw = path.join(work, `tone${k}.yuv`);
   try {
-    await ffmpeg(['-y', '-v', 'error', '-ss', Math.max(0, t).toFixed(3), ...(outsideSource ? OUTSIDE_INPUT : []), '-i', file, '-frames:v', '1', '-vf', `${hdr ? `${TONEMAP},` : ''}scale=${TONE.w}:${TONE.h}:force_original_aspect_ratio=increase:out_range=tv,crop=${TONE.w}:${TONE.h},format=yuv420p`, '-f', 'rawvideo', raw], { timeoutMs: 60_000 });
+    await ffmpeg(['-y', '-v', 'error', '-ss', Math.max(0, t).toFixed(3), ...(outsideSource ? OUTSIDE_INPUT : []), '-i', file, '-frames:v', '1', '-vf', `${hdr ? `${tone},` : ''}scale=${TONE.w}:${TONE.h}:force_original_aspect_ratio=increase:out_range=tv,crop=${TONE.w}:${TONE.h},format=yuv420p`, '-f', 'rawvideo', raw], { timeoutMs: 60_000 });
     const d = fs.readFileSync(raw);
     const ys = TONE.w * TONE.h;
     const cs = ys / 4;
@@ -184,7 +185,7 @@ export function joinArgs(segments, facts, out, { preset = 'veryfast', match = {}
     // up with atempo, which keeps his pitch (never a pitch change).
     const retime = rate !== 1 ? `setpts=(PTS-STARTPTS)/${rate},` : 'setpts=PTS-STARTPTS,';
     const exact = rate !== 1 || batch || Number.isInteger(s.frames) ? `,tpad=stop_mode=clone:stop=2,trim=end_frame=${frames},setpts=PTS-STARTPTS` : '';
-    const picture = `[${k}:v]${retime}${takePicture(f.hdr)},fps=${JOIN.fps}${exact},setsar=1,format=yuv420p${lutFor(m)},${TO_BT709},${BT709}[v${k}]`;
+    const picture = `[${k}:v]${retime}${takePicture(f.hdr, f.tone)},fps=${JOIN.fps}${exact},setsar=1,format=yuv420p${lutFor(m)},${TO_BT709},${BT709}[v${k}]`;
     const tempo = rate !== 1 ? `atempo=${rate}` : '';
     const sound = f.audio
       ? `[${k}:a]${['asetpts=PTS-STARTPTS', 'aresample=48000:async=1', 'aformat=sample_rates=48000:channel_layouts=stereo', ...(tempo ? [tempo] : []), `apad=whole_dur=${d.toFixed(3)}`, `atrim=0:${d.toFixed(3)}`, ...(m?.db ? [`volume=${m.db}dB`] : []), ...fades(d, k > 0 ? s.speedSeam : seamBefore, k < segments.length - 1 ? segments[k + 1].speedSeam : seamAfter)].join(',')}[a${k}]`
@@ -216,7 +217,7 @@ async function measureMatch(segments, facts, levels, outsideSource = false) {
       const parts = segments.filter((s) => s.file === file).sort((a, b) => (b.out - b.in) - (a.out - a.in)).slice(0, TONE.samples);
       const got = [];
       for (const p of parts) {
-        const t = await toneAt(work, file, (p.in + p.out) / 2, facts[file].hdr, k, outsideSource);
+        const t = await toneAt(work, file, (p.in + p.out) / 2, facts[file], k, outsideSource);
         k += 1;
         if (t) got.push(t);
       }

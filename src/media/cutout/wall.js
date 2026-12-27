@@ -23,7 +23,7 @@ export async function wallOfTake({ file, hash = null, signal = jobSignal(), log 
   const make = async (out) => {
     const began = Date.now();
     const [facts, seconds] = [await takeFacts([file]), await durationOf(file)];
-    const made = await runWorker({ task: 'wall', take: file, chain: takePicture(facts[file].hdr), seconds, width: JOIN.w, height: JOIN.h, finding: files.finding, out, nets }, { needMb: NEED_MB, freeMb, waitMs: memoryWaitMs, pollMs: memoryPollMs, signal, timeoutMs: TIMEOUT_MS, totalMs });
+    const made = await runWorker({ task: 'wall', take: file, chain: takePicture(facts[file].hdr, facts[file].tone), seconds, width: JOIN.w, height: JOIN.h, finding: files.finding, out, nets }, { needMb: NEED_MB, freeMb, waitMs: memoryWaitMs, pollMs: memoryPollMs, signal, timeoutMs: TIMEOUT_MS, totalMs });
     log(`the wall behind you: ${made.from ? `from ${made.from}, ${made.wallKnown} percent known beside you` : 'not found'} (${Math.round((Date.now() - began) / 1000)}s)`);
     return { from: made.from, wallKnown: made.wallKnown, known: made.known ?? false };
   };

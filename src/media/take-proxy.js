@@ -12,7 +12,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../config.js';
 import { ffmpeg, probe } from './ffmpeg.js';
-import { HDR, TONEMAP } from './assemble.js';
+import { HDR } from './assemble.js';
+import { toneMap } from './encoder.js';
 import { insideDir } from '../core/safe-paths.js';
 
 export const PROXY = Object.freeze({ short: 540, fps: 30, gop: 15, crf: 28, audioKbps: 96, version: 'v2' });
@@ -52,7 +53,7 @@ export function proxyArgs(src, out, { video = {}, audio = true } = {}) {
   const hdr = HDR.has(video.color_transfer);
   const scale = `scale='if(gte(iw,ih),-2,min(${s},iw))':'if(gte(iw,ih),min(${s},ih),-2)':out_range=tv`;
   // 30 pictures a second from time 0, each the take's picture nearest that moment.
-  const picture = [`fps=${PROXY.fps}:start_time=0`, ...(hdr ? [TONEMAP] : []), scale, 'format=yuv420p', ...(hdr ? [] : [toBt709(video)]), 'setsar=1'].join(',');
+  const picture = [`fps=${PROXY.fps}:start_time=0`, ...(hdr ? [toneMap(video)] : []), scale, 'format=yuv420p', ...(hdr ? [] : [toBt709(video)]), 'setsar=1'].join(',');
   const silence = audio ? [] : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo'];
   return ['-v', 'error', '-protocol_whitelist', 'file', '-i', src, ...silence, '-map', '0:v:0', '-map', audio ? '0:a:0?' : '1:a:0',
     '-vf', picture, '-af', 'aresample=48000:async=1:first_pts=0,apad', '-shortest', '-max_interleave_delta', '100M',
