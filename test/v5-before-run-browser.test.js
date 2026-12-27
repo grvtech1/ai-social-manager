@@ -8,6 +8,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { paths } from '../src/config.js';
 import { addVersion, currentVersion } from '../src/content/store.js';
+import { voiceTextFingerprint } from '../src/content/voice-candidates.js';
 import { nowIso } from '../src/core/util.js';
 import { ffmpeg } from '../src/media/ffmpeg.js';
 import { START as S } from '../public/v5/strings/en.make-start.js';
@@ -91,7 +92,7 @@ function makeVideo(db, title, { voice = false, clips = null } = {}) {
     const file = path.join(paths.media, 'plan-test', `${voiceId}.wav`);
     humFile(file, SECONDS.reduce((a, b) => a + b, 0) - 0.01); // a real file is never exactly as long as the rounded times
     const starts = SECONDS.map((_, i) => SECONDS.slice(0, i).reduce((a, b) => a + b, 0));
-    asset(db, { id: voiceId, kind: 'voice_narration', file, contentId: v.id, meta: { scenes: scenes.map((s, i) => ({ id: s.id, start: starts[i], end: starts[i] + SECONDS[i] })) } });
+    asset(db, { id: voiceId, kind: 'voice_narration', file, contentId: v.id, meta: { narrationFingerprint: voiceTextFingerprint(scenes), scenes: scenes.map((s, i) => ({ id: s.id, start: starts[i], end: starts[i] + SECONDS[i] })) } });
   }
   addVersion(db, v.id, { ...stored, scenes, ...(voice ? { voice: { ...stored.voice, narrationAssetId: voiceId } } : {}), storyboard: { ...stored.storyboard, scenes: chosen } }, { createdBy: 'test' });
   return v.id;

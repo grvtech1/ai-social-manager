@@ -4,24 +4,23 @@
 // does it, and then read by the steps the app uses on a take: its look and sound, the 16 kHz sound for the words, and the join into a video.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { paths } from '../src/config.js';
+import { openDatabase } from '../src/db/database.js';
 import { locateFfmpeg, probe } from '../src/media/ffmpeg.js';
 import { measureTakeLook } from '../src/media/take-measure.js';
 import { joinTakes } from '../src/media/assemble.js';
 import { soundArgs } from '../src/cloud/asr-kaggle.js';
+import { startW32Server } from './v5-w32-server-helper.mjs';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const port = 21800 + Math.floor(Math.random() * 400) * 2;
-const base = `http://127.0.0.1:${port}`;
 const found = (() => { try { return locateFfmpeg(); } catch { return null; } })();
 const skip = !found && 'ffmpeg not found';
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-cut-'));
-let child;
-let cookie;
+const stops = [];
+let app;
 let token;
 
 const run = (bin, args) => {
@@ -65,7 +64,7 @@ function cutWebm(bytes) {
 
 async function upload(kind, name, type, bytes) {
   const q = new URLSearchParams({ kind, usage_rights: 'owned', voice_consent: '1', filename: name });
-  const res = await fetch(`${base}/api/assets?${q}`, { method: 'POST', headers: { 'Content-Type': type, 'X-CSRF-Token': token, Cookie: cookie }, body: bytes });
+  const res = await app.request(`/api/assets?${q}`, { method: 'POST', allowWrite: true, headers: { 'Content-Type': type, 'X-CSRF-Token': token }, body: bytes });
   const body = await res.text();
   assert.equal(res.status, 201, body);
   return JSON.parse(body).data.path;
@@ -81,23 +80,13 @@ const frames = (file) => Number(String(run(found.ffprobe, ['-v', 'error', '-coun
 
 test.before(async () => {
   if (skip) return;
-  const data = fs.mkdtempSync(path.join(work, 'data-'));
-  child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/server.js'], { cwd: root, env: { ...process.env, ASM_PORT: String(port), ASM_SHARE_PORT: String(port + 1), ASM_DATA_DIR: data }, stdio: 'ignore' });
-  const end = Date.now() + 30_000;
-  for (;;) {
-    try { if ((await fetch(`${base}/api/health`)).ok) break; } catch { /* not up yet */ }
-    assert.ok(Date.now() < end && child.exitCode === null, 'the scratch server did not start');
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  cookie = `asm_session=${fs.readFileSync(path.join(data, 'session.key'), 'utf8').trim()}`;
-  token = (await (await fetch(`${base}/`, { headers: { Cookie: cookie } })).text()).match(/name="csrf-token" content="([^"]+)"/)[1];
+  openDatabase(paths.db).close();
+  app = await startW32Server({ after: (stop) => stops.push(stop) });
+  token = (await (await app.request('/')).text()).match(/name="csrf-token" content="([^"]+)"/)[1];
 });
 
 test.after(async () => {
-  if (child && child.exitCode === null) {
-    child.kill();
-    await new Promise((r) => child.once('exit', r));
-  }
+  for (const stop of stops) await stop();
   fs.rmSync(work, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
 });
 
