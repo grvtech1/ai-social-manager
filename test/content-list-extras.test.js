@@ -177,3 +177,19 @@ test('listExtras: planWaits is true only for a scripted AI-voice video whose mad
   const out = Object.fromEntries(listExtras(db, listContent(db), paths.data).map((r) => [r.id, r.planWaits]));
   assert.deepEqual(out, { waits: true, approved: false, nofullai: false, noplan: false, later: false, ownvoice: false });
 });
+
+test('listExtras: a video without a cover shows its newest measured take; the record of an older take is not opened, and a damaged one is no still', (t) => {
+  const { db, cleanup } = seed();
+  t.after(cleanup);
+  const take = (id, content, h, meta) => db.run("INSERT INTO assets (id, kind, path, origin, usage_rights, content_id, created_at, meta_json) VALUES (?, 'take_video', ?, 'upload', 'own', ?, ?, ?)", id, `${id}.webm`, content, at(h), meta);
+  const seconds = (n) => JSON.stringify({ takeLook: { seconds: n } });
+  take('ast_old', 'c4', 1, seconds(9)); take('ast_new', 'c4', 2, seconds(12)); take('ast_bare', 'c4', 3, '{}'); take('ast_bad', 'c4', 4, '{"takeLook":');
+  take('ast_other', 'c5', 1, seconds(0));
+  const opened = [];
+  const spy = { all: (sql, ...args) => db.all(sql, ...args), get: (sql, ...args) => { if (sql.includes('takeLook')) opened.push(args[0]); return db.get(sql, ...args); } };
+  const byId = Object.fromEntries(listExtras(spy, listContent(db), paths.data).map((i) => [i.id, i]));
+  assert.equal(byId.c4.frameUrl, '/api/takes/ast_new/frame?t=0');
+  assert.equal(byId.c5.frameUrl, null, 'a take with no length has no still');
+  assert.equal(byId.c1.frameUrl, null, 'its cover is there');
+  assert.deepEqual(opened.filter((id) => id !== 'ast_other'), ['ast_bad', 'ast_bare', 'ast_new'], 'the older take is never opened: a record can be 100 KB');
+});

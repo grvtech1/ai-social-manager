@@ -70,10 +70,11 @@ const coverOf = (render, dataDir) => (render?.cover_path && fs.existsSync(render
 // at a time by src/media/take-frames.js). A damaged take record is no still, never an error.
 function takeStills(db, contentIds) {
   if (!contentIds.length) return new Map();
-  const rows = db.all(`SELECT id, content_id FROM assets WHERE kind = ? AND content_id IN (${marks(contentIds.length)})
-    AND CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.takeLook.seconds') END > 0 ORDER BY created_at DESC, id DESC`, TAKE_KIND, ...contentIds);
+  // The record of a take holds every word of it (100 KB and more), so only the newest ones are opened, until one is measured.
+  const rows = db.all(`SELECT id, content_id FROM assets WHERE kind = ? AND content_id IN (${marks(contentIds.length)}) ORDER BY created_at DESC, id DESC`, TAKE_KIND, ...contentIds);
+  const measured = (id) => db.get("SELECT CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.takeLook.seconds') END AS seconds FROM assets WHERE id = ?", id)?.seconds > 0;
   const latest = new Map();
-  for (const r of rows) if (!latest.has(r.content_id)) latest.set(r.content_id, `/api/takes/${r.id}/frame?t=0`);
+  for (const r of rows) if (!latest.has(r.content_id) && measured(r.id)) latest.set(r.content_id, `/api/takes/${r.id}/frame?t=0`);
   return latest;
 }
 

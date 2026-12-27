@@ -156,12 +156,12 @@ function taskPick(settings, task) {
 /**
  * True when an AI call can be made — either via the configured primary provider, or via a free
  * fallback whose secret is stored (secrets is optional; omit when secrets are unavailable).
- * A public-only relay counts only for a caller that says its call is public.
+ * A public-only relay counts only for a caller that says its call is public; `task` counts the free AI picked for that work.
  */
-export function aiConfigured(settings, secrets = null, { privacyClass = PRIVACY.PRIVATE } = {}) {
+export function aiConfigured(settings, secrets = null, { privacyClass = PRIVACY.PRIVATE, task = null } = {}) {
   if (settings.ai.provider === 'local') return Boolean(settings.ai.local?.model);
   if (['anthropic', 'openai_compatible', 'gemini'].includes(settings.ai.provider)) return true;
-  if (secrets && availableFallbacks(settings, secrets, { privacyClass }).length > 0) return true;
+  if (secrets && availableFallbacks(settings, secrets, { privacyClass, first: task && taskPick(settings, task) }).length > 0) return true;
   return false;
 }
 

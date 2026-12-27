@@ -191,3 +191,14 @@ test('09:00: the brief is kept as a report, and the phone message shows each par
     db.close();
   }
 });
+
+test('when to post: after the usual time it is tomorrow', () => {
+  const db = freshDb('brief-late');
+  try {
+    const when = (at) => dailyBrief(db, settingsFor(db, {}), { now: new Date(at) }).sections.find((s) => s.key === 'when').lines[0];
+    assert.match(when('2026-10-20T12:59:00.000Z'), /^Today around 6:30 pm/, '6:29 pm in India');
+    assert.match(when('2026-10-20T17:00:00.000Z'), /^Tomorrow around 6:30 pm/, '10:30 pm in India');
+  } finally {
+    db.close();
+  }
+});

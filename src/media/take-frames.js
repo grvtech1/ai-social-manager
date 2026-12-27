@@ -37,6 +37,7 @@ export function takeFrame(take, t) {
   if (!dir) return Promise.reject(new AppError('invalid', 'Not a take of this app', { status: 404 }));
   const file = path.join(dir, `${ms}.jpg`);
   if (fs.existsSync(file)) return Promise.resolve(file);
+  if (!fs.existsSync(take.path)) return Promise.reject(new AppError('not_found', 'The file of this take is gone', { status: 404 }));
   if (pending >= MAX_PENDING) return Promise.reject(new AppError('busy', 'Too many stills asked for at once: try again in a moment', { status: 503 }));
   pending += 1;
   const job = queue.then(async () => {

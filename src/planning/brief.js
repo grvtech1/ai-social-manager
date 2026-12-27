@@ -22,6 +22,7 @@ const dayOf = (d, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).form
 const daysAgo = (iso, now, tz) => Math.round((Date.parse(dayOf(now, tz)) - Date.parse(dayOf(new Date(iso), tz))) / (24 * HOUR));
 // "18:30" (the setting) as the app says a time: "6:30 pm".
 const clock12 = (hhmm) => String(hhmm).replace(/^(\d{1,2}):(\d{2})$/, (_, h, m) => `${Number(h) % 12 || 12}:${m} ${Number(h) < 12 ? 'am' : 'pm'}`);
+const clock24 = (d, tz) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
 const timeIn = (iso, tz) => new Intl.DateTimeFormat('en-IN', { timeZone: tz, weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
 
 /** Why a topic is trending, in a few words, from its stored trend (trending.js), or null. */
@@ -92,7 +93,8 @@ function postWhen(db, settings, now) {
     const after = new Date(Date.parse(last) + SPACING_HOURS * HOUR).toISOString();
     return { key: 'when', icon: '🕖', title: 'When to post', lines: [`Last video went out ${timeIn(last, tz)}: next after ${timeIn(after, tz)} (one a day).`] };
   }
-  return { key: 'when', icon: '🕖', title: 'When to post', lines: [`Today around ${clock12(usual)} (your usual time), one video.`] };
+  const day = clock24(now, tz) < usual.padStart(5, '0') ? 'Today' : 'Tomorrow';
+  return { key: 'when', icon: '🕖', title: 'When to post', lines: [`${day} around ${clock12(usual)} (your usual time), one video.`] };
 }
 
 /** Posts of the last ten days with no number where one should be by now. */
