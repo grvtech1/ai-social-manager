@@ -18,6 +18,8 @@ import { probe } from '../src/media/ffmpeg.js';
 import { LOOK_ROUTES, probeFacts, readShot } from '../src/looks/shot-manifest.js';
 import { makeMaster } from '../src/looks/reuse-media.js';
 import { pickShot } from '../src/looks/shot-reuse.js';
+import { ffmpeg } from '../src/media/ffmpeg.js';
+import { assertBt709 } from './colour-helpers.js';
 import { lineHash } from '../src/looks/text-hash.js';
 import { savedShots } from '../src/looks/three-d-rows.js';
 import { plainProblems } from './v5-strings-scan.js';
@@ -730,4 +732,21 @@ test('encode failures: a timeout and a lack of memory are their own plain senten
     (err) => err.code === 'pick_type' && err.hint === 'Choose an MP4 file.',
   );
   assert.deepEqual(addedUploads(before.uploads), [], 'nothing stays');
+});
+
+test('a drawing whose saved copy is from before the colours were converted is made anew when it is picked again', real, async (t) => {
+  const f = await world(t);
+  const picked = async () => ({ kind: 'drawing', versionId: f.version.id, file: await sandbox(t, 'png') });
+  // as the app made it before: held for the line, the numbers BT.601 and nothing said of them
+  const oldMake = (source, out, { seconds }) => ffmpeg(['-f', 'image2', '-framerate', '30', '-i', source.path, '-vf', `scale=1080:1920,setsar=1,tpad=stop_mode=clone:stop=${Math.round(seconds * 30) - 1},fps=30`,
+    '-frames:v', String(Math.round(seconds * 30)), '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-f', 'mp4', out]);
+  const first = await pickShot(pickCtx(f), f.item.id, 's2', await picked(), { make: oldMake });
+  const second = await pickShot(pickCtx(f), f.item.id, 's2', await picked());
+  assert.notEqual(second.assetId, first.assetId);
+  const path_ = (id) => f.db.get('SELECT path FROM assets WHERE id = ?', id).path;
+  assert.ok(fs.existsSync(path_(first.assetId)), 'the old copy stays for the videos that use it');
+  await assertBt709(path_(second.assetId));
+  const encodes = countEncodes(t);
+  assert.equal((await pickShot(pickCtx(f), f.item.id, 's2', await picked())).assetId, second.assetId);
+  assert.equal(encodes(), 0, 'the new copy is answered as it is');
 });
