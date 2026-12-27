@@ -100,13 +100,18 @@ ${on.music ? html`<details class="cd-more"${more ? html` open` : ''}><summary id
 /** The question before Save takes back his OK or a waiting post, in the words the Edit screen uses. */
 export const askView = (scheduled) => html`<div class="cd-ask confirm" role="alert"><b>${scheduled ? E.warnScheduled : E.warn}</b><div class="cd-acts"><button type="button" class="btn sm k" data-cs="save:yes">${CD.yes}</button><button type="button" class="btn sm" data-cs="save:no">${CD.no}</button></div></div>`;
 
-/** dirty: there is something to save; makes: makesLine(); asking: saveCost() or null; blocked: why it cannot be saved now. */
-export function saveView({ dirty, saving = false, makes, asking = null, blocked = '', error = '', said = '' }) {
-  const state = saving ? CD.saving : blocked || (dirty ? CD.notYet : said || CD.nothing);
-  return html`<div class="cd-go"><button type="button" class="btn k" id="cd-save" data-cs="save"${off(!dirty || saving || Boolean(blocked) || Boolean(asking))}>${CD.save}</button>
+/** The question before everything that is not saved is thrown away. n: how many changes; of: 'throw' | 'old' (which buttons answer). */
+const throwView = (n, of) => html`<div class="cd-ask confirm" role="alert"><b>${n === 1 ? CD.throwAskOne : fmt(CD.throwAskMany, { n })}</b><div class="cd-acts"><button type="button" class="btn sm" data-cs="${of}:yes">${CD.throwYes}</button><button type="button" class="btn sm" data-cs="${of}:no">${CD.throwNo}</button></div></div>`;
+
+/** dirty: there is something to save; mine: some of it was changed here; makes: makesLine(); asking: saveCost() or null; throwAsk: a number while "throw away" asks; blocked: why it cannot be saved now. */
+export function saveView({ dirty, mine = false, saving = false, makes, asking = null, throwAsk = null, blocked = '', error = '', said = '' }) {
+  const state = saving ? CD.saving : blocked || said || (dirty ? CD.notYet : CD.nothing);
+  const open = Boolean(asking) || throwAsk !== null;
+  const question = asking ? askView(asking.scheduled) : throwAsk !== null ? throwView(throwAsk, 'throw') : html`<p class="cd-makes">${makes}</p>`;
+  return html`<div class="cd-go"><button type="button" class="btn k" id="cd-save" data-cs="save"${off(!dirty || saving || Boolean(blocked) || open)}>${CD.save}</button>
 <p class="cd-state${blocked ? ' cd-bad' : ''}">${state}</p></div>
-${asking ? askView(asking.scheduled) : html`<p class="cd-makes">${makes}</p>`}
-${dirty && !asking && !saving ? html`<button type="button" class="link cd-link" data-cs="throw">${CD.throwMine}</button>` : ''}
+${question}
+${dirty && mine && !open && !saving ? html`<button type="button" class="link cd-link" data-cs="throw">${CD.throwMine}</button>` : ''}
 ${error ? html`<p class="cd-bad" role="alert">${error}</p>` : ''}`;
 }
 
@@ -129,9 +134,10 @@ ${saved.waitingFor ? html`<div class="cd-acts"><a class="btn k" href="#/review/$
 ${full.error ? html`<p class="cd-bad" role="alert">${full.error}</p>` : ''}`;
 }
 
-/** Changes left from before (another screen, or an earlier visit): keep them or throw them away. A stale draft can only go. */
-export function oldView({ stale }) {
-  return html`<div class="cd-old" role="group" aria-label="${stale ? CD.staleText : CD.oldTitle}"><p>${stale ? CD.staleText : CD.oldTitle}</p><div class="cd-acts">${stale ? '' : html`<button type="button" class="btn sm" data-cs="old:keep">${CD.oldKeep}</button>`}<button type="button" class="btn sm" data-cs="old:throw">${CD.oldThrow}</button></div></div>`;
+/** Changes left from before (another screen, or an earlier visit): keep them or throw them away. A stale draft can only go. ask: how many, once "Throw them away" was pressed. */
+export function oldView({ stale, ask = null }) {
+  const choices = html`<div class="cd-acts">${stale ? '' : html`<button type="button" class="btn sm" data-cs="old:keep">${CD.oldKeep}</button>`}<button type="button" class="btn sm" data-cs="old:throw">${CD.oldThrow}</button></div>`;
+  return html`<div class="cd-old" role="group" aria-label="${stale ? CD.staleText : CD.oldTitle}"><p>${stale ? CD.staleText : CD.oldTitle}</p>${ask === null ? choices : throwView(ask, 'old')}</div>`;
 }
 
 /** The page before anything is drawn into it. */
