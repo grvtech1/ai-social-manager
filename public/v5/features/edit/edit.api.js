@@ -34,6 +34,8 @@ export const editApi = (api) => {
     lineAction: (id, step, body) => api('POST', `/api/content/${enc(id)}/editor/line-actions/${enc(step)}`, body),
     // "Fine as it is" under a sentence that leans on a cut one (api-editor-loose.js).
     looseFine: (id, lineId) => api('POST', `/api/content/${enc(id)}/editor/loose-ends/fine`, { lineId }),
+    /** A first edit from every take of this video; ai: the free AI may read the words. Answers { job }. */
+    makeFirst: (id, ai) => api('POST', `/api/content/${enc(id)}/editor/first/make`, { ai }),
     // How a question of the first edit was listened to: counts only (api-editor-first.js).
     firstHeard: (id, counts) => api('POST', `/api/content/${enc(id)}/editor/first/heard`, counts),
     cleanup: (id, rev) => draft(id, 'cleanup')(rev),

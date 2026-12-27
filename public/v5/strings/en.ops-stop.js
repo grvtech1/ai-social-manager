@@ -84,6 +84,7 @@ export const JOB_NAMES = Object.freeze({
   'takes.join': 'Join the takes',
   'screen.analyze': 'Look at a screen recording',
   'editor.range': 'Make a part of the edit',
+  'editor.first-edit': 'Make the first edit from all takes',
   'editor.range-draft': 'Make a draft of a part of the edit',
   'editor.window-preview': 'Show a few seconds of a recording',
   'editor.delivery': 'Make the final file of the edit',

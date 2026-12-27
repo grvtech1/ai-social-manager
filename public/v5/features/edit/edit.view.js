@@ -22,8 +22,7 @@ const EDIT_STAGE = 2; // Script, Make or Record, Edit, Check, Post
 const UPLOAD_TYPES = 'video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm'; // what the server takes for a take_video
 
 /** The head's sentence: what is true now, whoever made the cuts (the AI pass, or him): how many cuts, how much shorter, and the inserts. */
-export function summaryText({ cuts, left = 0, seconds, inserts }, first = '') {
-  if (first) return `${first} ${E.howTo}`; // the slip of the first edit says what was cut
+export function summaryText({ cuts, left = 0, seconds, inserts }) {
   const cutText = cuts === 1 ? E.cutsOne : fmt(E.cutsMany, { n: cuts });
   const leftText = left === 1 ? E.leftOne : fmt(E.leftMany, { n: left });
   const c = !left ? cutText : cuts ? `${cutText}, ${leftText}` : leftText;
@@ -134,7 +133,7 @@ export function statePageView({ mode, kind = 'recording', approved = false, reas
 export const editSkeleton = ({ pace = false, id = '' } = {}) => String(html`<div class="wrap edit-page"><div id="e-top"></div><div id="e-head"></div><div id="e-bands"></div>${pace ? html`<div id="e-pace"></div>` : ''}
 <div class="egrid"><div class="eleft" id="e-left"><aside class="epv" id="e-preview" aria-label="${E.preview}"></aside><div id="e-fold"></div>
 <aside class="eside" id="e-side"></aside></div>
-<section class="box edoc">${id ? html`<a class="link e-takes" href="#/takes/${encodeURIComponent(id)}">${TAKES.entry}</a>` : ''}<div id="e-audition" hidden><video id="e-audition-video" class="screen" playsinline preload="none"></video></div><div id="e-first"></div><p class="sr" id="e-firstsay" role="status"></p><div id="e-doc"></div><div id="e-tline"></div><div id="e-fx"></div><p class="sr" id="e-fxsay" role="status"></p><div id="e-cs"></div><p class="sr" id="e-cssay" role="status"></p><div id="e-changes"></div><p class="sr" id="e-chgsay" role="status"></p></section></div><div id="e-dialog"></div></div>`);
+<section class="box edoc"><div id="e-first"></div><p class="sr" id="e-firstsay" role="status"></p>${id ? html`<a class="link e-takes" href="#/takes/${encodeURIComponent(id)}">${TAKES.entry}</a>` : ''}<div id="e-audition" hidden><video id="e-audition-video" class="screen" playsinline preload="none"></video></div><div id="e-doc"></div><div id="e-tline"></div><div id="e-fx"></div><p class="sr" id="e-fxsay" role="status"></p><div id="e-cs"></div><p class="sr" id="e-cssay" role="status"></p><div id="e-changes"></div><p class="sr" id="e-chgsay" role="status"></p></section></div><div id="e-dialog"></div></div>`);
 
 /** A saved draft the server cannot read (409 with details { rev, resettable }): Reset is offered, behind the same question, never a dead end. */
 export const unreadablePageView = ({ busy = false, error = '', reloadOnly = false } = {}) => html`<div class="wrap edit-page"><div class="board-state estate">${reloadOnly ? html`<span><b>${E.resetOpenFailed}</b></span><button type="button" class="btn k" data-reload${busy ? html` disabled` : ''}>${busy ? E.opening : E.reload}</button>` : html`<span><b>${E.unreadable}</b> ${E.unreadableWhy}</span><button type="button" class="btn k" data-reset${busy ? html` disabled` : ''}>${busy ? E.resetting : E.reset}</button>`}<a class="btn" href="#/videos">${E.back}</a>${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</div><div id="e-dialog"></div></div>`;

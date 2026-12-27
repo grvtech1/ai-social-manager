@@ -135,11 +135,11 @@ export async function mount(view, route) {
     canUndo: s.draft.canUndo || pending.length > 0, // a cut waiting to be saved can be undone once it is
     canRedo: s.draft.canRedo && pending.length === 0, // a new change ends the redo
     cleanup: s.cleanup ? { ...s.cleanup, busy: ui.cleanupBusy, unchanged: ui.unchanged } : null,
-    summary: summaryText(summaryOf(doc), first.from()),
+    summary: first.from() || summaryText(summaryOf(doc)), // the slip of a first edit says what was cut
     first: first.entry(),
     heading: first.model() ? FIRST.heading : undefined,
     effects: effectsHead(doc, fx.notes(), { off: s.raw.settings?.production?.footageEffects === false }),
-    next: { step: ui.nextStep, scheduled: s.scheduled, busy: ui.nextBusy, quiet: first.asking(), to: nextTarget({ dirty: s.draft.dirty || pending.length > 0, approved: s.approved }) },
+    next: { step: ui.nextStep, scheduled: s.scheduled, busy: ui.nextBusy, quiet: first.black(), to: nextTarget({ dirty: s.draft.dirty || pending.length > 0, approved: s.approved }) },
     error: ui.headError,
     moreOpen: ui.moreOpen,
     changesOpen: past.isOpen(),
@@ -149,8 +149,9 @@ export async function mount(view, route) {
   const drawBands = () => into('#e-bands', bandsView({ staleWords: ui.staleWords || doc.stale || Boolean(s.take.stale), staleVersion: s.draft.stale, carried: s.draft.carried, conflicts: s.draft.conflicts, editExists: s.editExists, renderBlock: s.renderBlock, resetBusy: ui.resetBusy }));
   const postHref = `#/post/${encodeURIComponent(id)}`;
   const chips = () => readiness(platformRows({ ...s.rowsInput, media: { ...s.rowsInput.media, durationS: clock.end } }));
+  const lengthNow = () => (first.model() ? '' : lengthText(s.take.seconds, clock.end)); // the slip of a first edit says it
   // The side of the player: the length and platform chips.
-  const drawMeta = () => into('#e-pmeta', previewMetaView({ length: lengthText(s.take.seconds, clock.end), chips: chips(), postHref }));
+  const drawMeta = () => into('#e-pmeta', previewMetaView({ length: lengthNow(), chips: chips(), postHref }));
   // The player's one Play button follows the state of the player.
   const drawPlay = () => {
     const b = $('#e-vplay');
@@ -232,13 +233,19 @@ export async function mount(view, route) {
   }
   // Two columns: the side (chips, Preview this section, Captions and sound) is the second part of the left column. One column: it comes after the words, and so does
   // its place in the Tab order (CSS draws the same order without this).
+  let keepOrder = () => {};
   function keepSideInOrder() {
     const narrow = globalThis.matchMedia?.('(max-width: 1100px)');
     if (!narrow) return;
     const place = () => {
-      const [side, left, words] = ['#e-side', '#e-left', '.edoc'].map($);
-      if (side && left && words) { if (narrow.matches) words.after(side); else left.append(side); }
+      const [side, left, words, fold] = ['#e-side', '#e-left', '.edoc', '#e-fold'].map($);
+      if (!side || !left || !words || !fold) return;
+      if (narrow.matches && words.nextElementSibling !== side) words.after(side);
+      if (!narrow.matches && side.parentElement !== left) left.append(side);
+      const later = narrow.matches && first.asking(); // a question of the first edit comes before captions and sound
+      if (later !== (fold.parentElement !== left)) { fold.classList.toggle('later', later); if (later) side.before(fold); else $('#e-preview').after(fold); }
     };
+    keepOrder = place;
     narrow.addEventListener?.('change', place, { signal: stop.signal });
     place();
   }
@@ -255,7 +262,7 @@ export async function mount(view, route) {
     keepSideInOrder();
     rebuild();
     drawPlayer();
-    into('#e-side', sideView({ length: lengthText(s.take.seconds, clock.end), chips: chips(), postHref }));
+    into('#e-side', sideView({ length: lengthNow(), chips: chips(), postHref }));
     drawWin();
     if (!ui.sel) {
       // The panel opens on the first insert, else the first sentence, so its look buttons are in view at once.
@@ -438,7 +445,8 @@ export async function mount(view, route) {
   const loose = createLoose({ state: () => ({ s, doc }), keep: (lineId) => calls.looseFine(id, lineId), send, draw: () => { if (here()) drawDoc(); }, time: (k) => $(`.ln[data-line="${k}"] [data-goline]`), why: (err) => (lostReply(err) ? WRITE.unknown : fmt(E.failed, { why: why(err) })) }); // the slip under a sentence that leans on a cut one
   const closeMore = () => { set({ moreOpen: false }); $('.emore')?.removeAttribute('open'); };
   // The first edit's slip and its questions: first.route.js.
-  const first = createFirst({ state: () => ({ s, doc, clock }), into, select: $, find: (sel) => view.querySelectorAll?.(sel) ?? [], signal: stop.signal, heard: (counts) => { calls.firstHeard(id, counts).catch(() => {}); }, showAll: () => { if (ui.tab !== 'all') { set({ tab: 'all' }); drawDoc(); } },
+  const first = createFirst({ state: () => ({ s, doc, clock }), into, select: $, find: (sel) => view.querySelectorAll?.(sel) ?? [], signal: stop.signal, keepInOrder: () => keepOrder(),
+    make: { start: (ai) => calls.makeFirst(id, ai), job: calls.job, done: () => { doc = null; set({ sel: null, focusLine: null, anchor: null, range: null, offer: null, dockOpen: false, peaks: null }); return load(); } }, heard: (counts) => { calls.firstHeard(id, counts).catch(() => {}); }, showAll: () => { if (ui.tab !== 'all') { set({ tab: 'all' }); drawDoc(); } },
     player: { now: () => rolls.video()?.currentTime ?? 0, play: () => { if (rolls.video()?.paused) player?.toggle(); }, stop: () => player?.stop(), seek: (t) => player?.seek(t), ready: () => Boolean(player), wait: () => Boolean(rollWait(s.take)), begin: () => { lineActions.close(); fx.playerPressed(); } },
     closeMore, drawText: () => drawDoc(), draw: () => { if (here()) drawEdit(); }, undo: () => past.travel('undo'),
     send: (list, after) => blocked() || run(async () => { applyDraft(await calls.commands(id, s.draft.rev, list)); after(); }, { retry: false }) });

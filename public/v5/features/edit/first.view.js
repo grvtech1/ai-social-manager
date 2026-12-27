@@ -35,11 +35,11 @@ function notes(m, lost) {
   return [m.byRules ? F.byRules : '', m.takes === 1 ? F.oneTake : '', m.nothing ? F.nothing : '', lost ? counted('lost', lost) : ''].filter(Boolean).join(' ');
 }
 
-/** "17 lines out, 2 kept. 3:41 now." */
-export function doneText({ cut, kept, now, all = false }) {
+/** What the last answer did, by its question: "Said again: 8 lines out, you kept 2." */
+export function doneText({ kind, cut, kept, all = false }) {
   if (all) return F.allBack;
-  if (!cut) return fmt(F.allKept, { n: kept });
-  return fmt(F.done, { what: [counted('doneOut', cut), ...(kept ? [fmt(F.doneKept, { n: kept })] : [])].join(', '), now: clockText(now) });
+  const what = [...(cut ? [counted('doneOut', cut)] : []), ...(kept ? [cut ? fmt(F.doneKept, { n: kept }) : counted('onlyKept', kept)] : [])];
+  return fmt(F.done, { about: F.about[kind], what: what.join(', ') });
 }
 
 /** While lines are heard, in place of the questions: how far it is, Pause, Next and Stop. The bar's width is an attribute. */
@@ -51,11 +51,26 @@ const hearingView = (x) => html`<div class="fe-q"><p><b>${fmt(x.kept ? F.hearing
  * "Start from everything I said"), lost (lines that changed under their question), hearing: first.hear.js slip() while lines play }.
  */
 export function slipView(m, { done = null, hear = 'none', busy = false, confirm = false, lost = 0, hearing = null } = {}) {
-  const head = html`<div class="fe-h"><h2>${F.name}</h2><span>${fmt(F.lengths, { before: clockText(m.before), now: clockText(m.now) })}</span></div>`;
-  if (hearing) return html`<section class="fe-slip" aria-label="${F.name}">${head}${hearingView(hearing)}</section>`;
+  const length = m.before > m.now + 0.5 ? fmt(F.lengths, { before: clockText(m.before), now: clockText(m.now) }) : clockText(m.now);
+  const title = html`<h2>${F.name}</h2><span class="fe-len">${length}</span>`;
+  if (hearing) return html`<section class="fe-slip" aria-label="${F.name}"><div class="fe-h">${title}</div>${hearingView(hearing)}</section>`;
   const note = [notes(m, lost), hear === 'wait' && (m.questions.length || m.out.n) ? F.hearLater : ''].filter(Boolean).join(' ');
+  const said = note ? html`<p class="fe-note">${note}</p>` : '';
   const over = m.over ? html`<p class="fe-over">${counted('over', m.over, { max: MAX_SECONDS / 60, now: clockText(m.now) })}</p>` : '';
-  const result = done ? html`<div class="fe-q"><p><b>${doneText(done)}</b></p><div class="fe-acts">${press('undo', F.undo, { mark: 'undo', off: busy })}</div></div>` : '';
-  const out = m.out.n ? html`<p class="fe-foot"><span>${counted(done ? 'outAll' : 'out', m.out.n)}</span>${hear === 'none' ? '' : html` <button type="button" class="fe-link" data-first="hear:out"${hear === 'wait' || busy ? html` aria-disabled="true"` : ''}>${F.hearOut} (${clockText(m.out.hear)})</button>`}</p>` : '';
-  return html`<section class="fe-slip" aria-label="${F.name}">${head}${note ? html`<p class="fe-note">${note}</p>` : ''}${confirm ? confirmView() : ''}${result}${m.questions.map((q, i) => questionView(q, { main: i === 0 && !confirm, hear, busy }))}${over}${out}</section>`;
+  const undo = done ? press('undo', F.undo, { mark: 'undo', off: busy }) : '';
+  const listen = m.out.n && hear !== 'none' ? html`<button type="button" class="fe-link" data-first="hear:out"${hear === 'wait' || busy ? html` aria-disabled="true"` : ''}>${F.hearOut} (${clockText(m.out.hear)})</button>` : '';
+  const out = m.out.n ? html`<span>${counted(done ? 'outAll' : 'out', m.out.n)}</span>` : '';
+  // Nothing is asked any more: one line, smaller than the text under it.
+  if (!m.questions.length) return html`<section class="fe-slip fe-short" aria-label="${F.name}"><div class="fe-line">${title}${done ? html`<b>${doneText(done)}</b>` : ''}${out}${listen}${undo}</div>${said}${over}${confirm ? confirmView() : ''}</section>`;
+  return html`<section class="fe-slip" aria-label="${F.name}"><div class="fe-h">${title}</div>${said}${confirm ? confirmView() : ''}${done ? html`<div class="fe-q"><p><b>${doneText(done)}</b></p><div class="fe-acts">${undo}</div></div>` : ''}${m.questions.map((q, i) => questionView(q, { main: i === 0 && !confirm, hear, busy }))}${over}${out ? html`<div class="fe-foot">${out}${listen}</div>` : ''}</section>`;
+}
+
+/**
+ * On a video of several takes that has no first edit: the way to one. offer: { takes, ai } (src/web/api-editor-first.js);
+ * making: it is on its way; error: why it could not be made.
+ */
+export function offerView({ takes, ai }, { making = false, error = '' } = {}) {
+  const reads = making ? fmt(F.making, { n: takes }) : F.reads[ai];
+  const acts = making ? '' : html`<div class="fe-acts">${press('make:ai', fmt(F.make, { n: takes }))}${ai === 'google' ? press('make:rules', F.makeRules) : ''}</div>`;
+  return html`<section class="fe-slip" aria-label="${F.name}"><div class="fe-h"><h2>${F.name}</h2></div><div class="fe-q"><p><b>${F.offer}</b><small role="status">${reads}</small></p>${acts}</div>${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</section>`;
 }

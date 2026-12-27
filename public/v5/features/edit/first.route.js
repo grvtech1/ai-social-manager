@@ -5,17 +5,19 @@ import { answerCommands, everythingBack, firstModel, lostMarks, tellingCommands,
 import { createHear } from './first.hear.js';
 import { answerOf, heardLines } from './first.hear.model.js';
 import { lineTime, clockText } from './clock.model.js';
-import { doneText, everythingButton, slipView } from './first.view.js';
+import { createOffer } from './first.offer.js';
+import { STRINGS, fmt } from '../../strings/en.js';
+import { doneText, everythingButton, offerView, slipView } from './first.view.js';
 
 const AROUND = 1.5; // s of the sentences round another telling
 
 /**
  * state(): { s, doc, clock }; into(selector, markup); select(selector); send(commands, after): one request in its turn, `after`
  * only when it was saved; undo(): one step back; draw(): the whole screen; drawText(): the text only; closeMore(): puts the More menu away; showAll(): the tab with
- * every line; find(selector): all of them; player: the page's (first.hear.js), with wait() while its preview is being made; heard(counts): how a listening went; signal: the page goes away.
+ * every line; find(selector): all of them; player: the page's (first.hear.js), with wait() while its preview is being made; heard(counts): how a listening went; make: first.offer.js; keepInOrder(): the parts of a narrow page; signal: the page goes away.
  */
-export function createFirst({ state, into, select, send, undo, draw, drawText, closeMore, showAll, find, player, heard, signal }) {
-  let done = null; // what the last answer did { cut, kept, now, rev }: shown while one Undo takes exactly that back
+export function createFirst({ state, into, select, send, undo, draw, drawText, closeMore, showAll, find, player, heard, make, keepInOrder, signal }) {
+  let done = null; // what the last answer did { kind, cut, kept, rev }: shown while one Undo takes exactly that back
   let busy = false;
   let confirm = false; // the question of "Start from everything I said" is open
   let lost = 0;
@@ -42,7 +44,8 @@ export function createFirst({ state, into, select, send, undo, draw, drawText, c
   const hearing = () => (player.wait() ? 'wait' : player.ready() ? 'on' : 'none');
   const lastDone = () => (done && done.rev === state().s.draft.rev ? done : null);
   const say = (text) => { const p = select('#e-firstsay'); if (p) p.textContent = text; };
-  const drawSlip = () => { const m = model(); into('#e-first', m ? slipView(m, { done: lastDone(), busy, confirm, lost, hear: hearing(), hearing: hear.slip() }) : ''); select('#e-first')?.classList.toggle('stays', Boolean(hear.slip())); };
+  const offer = createOffer({ make, state, draw: () => drawSlip(), signal });
+  const drawSlip = () => { const m = model(); into('#e-first', m ? slipView(m, { done: lastDone(), busy, confirm, lost, hear: hearing(), hearing: hear.slip() }) : offer.now() ? offerView(offer.now(), offer.state()) : ''); keepInOrder(); select('#e-first')?.classList.toggle('stays', Boolean(hear.slip())); };
   /** The pressed button is gone with its question: the focus goes to the first button that is there. */
   const focusOn = (...names) => {
     if (document.activeElement !== document.body && document.activeElement !== null) return;
@@ -57,12 +60,12 @@ export function createFirst({ state, into, select, send, undo, draw, drawText, c
     drawSlip();
     let saved = false;
     try {
-      await send(commands, () => { saved = true; askOpen = null; tellOpen = null; done = typeof result === 'string' ? null : { ...result, now: model()?.now ?? 0, rev: state().s.draft.rev }; });
+      await send(commands, () => { saved = true; askOpen = null; tellOpen = null; done = typeof result === 'string' ? null : { ...result, rev: state().s.draft.rev }; });
     } finally {
       busy = false;
     }
     draw();
-    if (saved) say(typeof result === 'string' ? result : doneText(done));
+    if (saved) say(typeof result === 'string' ? result : `${doneText(done)} ${fmt(F.nowSay, { now: clockText(model()?.now) })}`);
     return saved;
   }
   const pieces = (ks) => { const { doc } = state(); return ks.map((k) => doc.lines[k]).filter((l) => l?.words.length).map((l) => ({ id: l.id, from: doc.words[l.words[0]].start, to: doc.words[l.words.at(-1)].end })); };
@@ -78,7 +81,7 @@ export function createFirst({ state, into, select, send, undo, draw, drawText, c
       if (h.kind !== 'one') heard({ kind: h.kind, lines: h.pieces.length, heard: heardLines(h).length, kept: h.kept.length, seconds: Math.round(h.seconds.reduce((n, s) => n + s, 0)), ended: all });
       const open = model()?.questions.find((q) => q.kind === h.kind)?.ids;
       const { drop, keep } = all && open ? answerOf(h, open) : { drop: [], keep: [] };
-      if (drop.length + keep.length) { asked(answerCommands({ drop, keep }), { cut: drop.length, kept: keep.length }); return; }
+      if (drop.length + keep.length) { asked(answerCommands({ drop, keep }), { kind: h.kind, cut: drop.length, kept: keep.length }); return; }
       if (h.kind === 'out') drawText();
       drawSlip();
       focusOn(`hear:${h.kind}`, ...firstButton());
@@ -119,9 +122,10 @@ export function createFirst({ state, into, select, send, undo, draw, drawText, c
   function put(kind, decision) {
     const q = model()?.questions.find((x) => x.kind === kind);
     if (!q) return undefined;
-    return asked(answerCommands({ [decision]: q.ids }), decision === 'drop' ? { cut: q.n, kept: 0 } : { cut: 0, kept: q.n });
+    return asked(answerCommands({ [decision]: q.ids }), { kind, ...(decision === 'drop' ? { cut: q.n, kept: 0 } : { cut: 0, kept: q.n }) });
   }
   const PRESSES = {
+    make: (how) => offer.press(how === 'ai'),
     hear: (kind) => {
       if (hearing() !== 'on') return;
       if (kind !== 'out') showAll();
@@ -159,14 +163,16 @@ export function createFirst({ state, into, select, send, undo, draw, drawText, c
       if (what === 'yes') return asked(everythingBack(state().s.pkg.takePlan), { all: true });
       confirm = what === 'ask';
       if (confirm) closeMore();
-      drawSlip();
+      draw(); // the head too: one black button at a time
       select(confirm ? '[data-first="all:keep-cancel"]' : '#e-more')?.focus();
       return undefined;
     },
   };
 
   return Object.freeze({
-    model, asking, draw: drawSlip, hear,
+    model, asking,
+    /** Whether a question has the black button. */
+    black: () => asking() || confirm, draw: drawSlip, hear,
     /** What the text shows of it (doc.view.js `first`). */
     text() {
       const m = model();
@@ -182,7 +188,12 @@ export function createFirst({ state, into, select, send, undo, draw, drawText, c
     /** The entry in More, while there is something to put back. */
     entry: () => { const m = model(); return m && !state().s.draft.stale && (m.out.n || Object.keys(m.asks).length) ? everythingButton() : ''; },
     /** "Made from 3 takes.", for the line under the heading. */
-    from: () => { const m = model(); return m ? (m.takes === 1 ? F.fromOne : F.from.replace('{n}', m.takes)) : ''; },
+    from() {
+      const m = model();
+      if (!m) return '';
+      const from = m.takes === 1 ? F.fromOne : fmt(F.from, { n: m.takes });
+      return asking() ? from : `${from} ${STRINGS.edit.howTo}`; // how to cut a word can wait for the answers
+    },
     /** The draft is another one: how many asked lines lost their question because their words changed. */
     changed(before, after) { const n = lostMarks(before, after); if (n) lost = n; },
     /** A press on the slip: true when it was one. */

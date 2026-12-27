@@ -42,11 +42,11 @@ async function standingIn(page, over = {}) {
     const res = await app.fetch(url.pathname + url.search, { method: request.method, body: request.postData });
     return fulfil(requestId, res.status, 'application/json', Buffer.from(JSON.stringify(await res.json())));
   });
-  await page.send('Fetch.enable', { patterns: [`*/api/content/${ID}`, `*/api/content/${ID}/*`, '*/api/takes/*', '*/api/assets/t?/waveform'].map((urlPattern) => ({ urlPattern })) });
+  await page.send('Fetch.enable', { patterns: [`*/api/content/${ID}`, `*/api/content/${ID}/*`, '*/api/takes/*', '*/api/jobs/j1', '*/api/assets/t?/waveform'].map((urlPattern) => ({ urlPattern })) });
   return app;
 }
 async function click(page, sel) {
-  const p = await page.evalJs(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) return null; const r = el.getBoundingClientRect(); if (r.top < 90 || r.bottom > innerHeight - 10) el.scrollIntoView({ block: 'center' }); const b = el.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+  const p = await page.evalJs(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) return null; const r = el.getBoundingClientRect(); if (r.bottom > innerHeight - 10 || r.top < 0 || !el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))) el.scrollIntoView({ block: 'center' }); const b = el.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
   assert.ok(p, `no ${sel}`);
   for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...p, button: 'left', clickCount: 1 });
   await sleep(350);
@@ -77,7 +77,8 @@ const sideways = (page) => page.evalJs('document.documentElement.scrollWidth - d
 test('the first edit on Edit: asked, heard, cut, undone; places opened; keyboard; phone', { skip: skip || (!locateFfmpeg() && 'no ffmpeg'), timeout: 420_000 }, async (t) => {
   const { page } = await startKit(t); // the seed wants an empty data folder: the files come after
   await media();
-  const app = await standingIn(page);
+  const extra = {}; // what only the read of the editor carries
+  const app = await standingIn(page, { editorExtra: extra, reads: { '/api/jobs/j1': () => ({ job: { id: 'j1', status: 'succeeded' } }) } });
   const all = kept(app);
   await page.size(1440);
   await page.go(`#/edit/${ID}`, READY);
@@ -114,7 +115,7 @@ test('the first edit on Edit: asked, heard, cut, undone; places opened; keyboard
     await key(page, 'k');
     await slipSays(page, '2 kept');
     await shot(page, '1440-hear-kept');
-    await slipSays(page, '8 lines out, 2 kept.', 60_000);
+    await slipSays(page, '8 lines out, you kept 2.', 60_000);
     assert.equal(app.writes.length, 1);
     assert.equal(kept(app), all - 8);
     await top(page);
@@ -167,6 +168,8 @@ test('the first edit on Edit: asked, heard, cut, undone; places opened; keyboard
       await page.go(`#/edit/${ID}`, READY);
       await sleep(900);
       assert.ok(await sideways(page) <= 0, 'sideways');
+      const first = await page.evalJs('(() => { const box = (q) => document.querySelector(q).getBoundingClientRect(); const row = [...document.querySelectorAll(".ehead .row > .btn, .ehead .emore > summary")].map((b) => b.getBoundingClientRect()); return { cut: Math.round(box("[data-first=\\"cut:again\\"]").bottom), captions: box("#e-fold").top > box("#e-doc").bottom - 1, over: row.some((a, i) => row.some((b, j) => i < j && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1)), cutText: [...document.querySelectorAll(".ehead .row .btn")].filter((b) => b.scrollWidth > b.clientWidth + 1).length }; })()');
+      assert.deepEqual({ ...first, cut: first.cut <= 844 || width < 390 ? true : first.cut }, { cut: true, captions: true, over: false, cutText: 0 });
       await shot(page, `${width}-top`);
       await page.evalJs('document.querySelector("#e-first").scrollIntoView({ block: "start" })');
       await sleep(300);
@@ -183,9 +186,47 @@ test('the first edit on Edit: asked, heard, cut, undone; places opened; keyboard
       await click(page, '[data-first="stop"]');
       await click(page, '[data-first^="open:"]');
       await shot(page, `${width}-open`);
+      if (width === 390) {
+        await click(page, '[data-first="cut:again"]');
+        await click(page, '[data-first="cut:side"]');
+        await click(page, '[data-first="keep:fact"]');
+        await sleep(400);
+        await top(page);
+        await shot(page, '390-answered');
+        await page.evalJs('document.querySelector("#e-first").scrollIntoView({ block: "center" })');
+        await shot(page, '390-answered-slip');
+      }
       assert.ok(await sideways(page) <= 0, 'sideways with a place open');
     });
   }
+
+  await t.test('an old recording: a first edit is offered, made, and opens in its place', async () => {
+    const first = app.state.pkg;
+    app.state.pkg = { ...first, takePlan: { ...first.takePlan, by: 'lines', marks: undefined, cuts: undefined, tellings: undefined } };
+    app.state.rev += 1;
+    extra.firstEdit = { takes: 3, ai: 'google' };
+    for (const width of [390, 1440]) {
+      await page.size(width);
+      await page.go('#/videos', 'location.hash === "#/videos"');
+      await page.go(`#/edit/${ID}`, READY);
+      await sleep(900);
+      await page.evalJs('document.querySelector("#e-first").scrollIntoView({ block: "center" })');
+      await shot(page, `${width}-offer`);
+      assert.ok(await sideways(page) <= 0, 'sideways');
+    }
+    await click(page, '[data-first="make:rules"]');
+    await slipSays(page, 'Making it from 3 takes');
+    await shot(page, '1440-making');
+    app.state.pkg = first;
+    app.state.rev += 1;
+    delete extra.firstEdit;
+    await slipSays(page, '10 lines say something again', 15_000);
+    assert.deepEqual(app.made, [{ ai: false }]);
+    await until(page, 'document.querySelector("#e-video")?.readyState >= 1', 'the player is there');
+    await click(page, '[data-first="hear:side"]');
+    await slipSays(page, 'Hearing 2 of 7');
+    await click(page, '[data-first="stop"]');
+  });
 
   await t.test('with the keyboard only: hear, keep, stop, cut, undo', async () => {
     await page.size(1280);

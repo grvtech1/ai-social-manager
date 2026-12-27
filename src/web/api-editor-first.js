@@ -1,16 +1,45 @@
 // The first edit on the Edit screen (src/content/first-edit-log.js).
+// GET .../editor carries `firstEdit: { takes, ai }` (offerFor) while one can be made from several takes.
+//   POST /api/content/:id/editor/first/make   { ai }  -> { job }   (ai: false = nothing leaves this PC)
 //   POST /api/content/:id/editor/first/heard  { kind, lines, heard, kept, seconds, ended } -> { counted: true }
 import { z } from 'zod';
-import { invalid } from '../core/errors.js';
+import { conflict, invalid } from '../core/errors.js';
 import { getItem } from '../content/store.js';
 import { logHeard } from '../content/first-edit-log.js';
+import { firstEditOffer } from '../content/recording-start.js';
+import { editAiSettings } from '../ai/edit-ai.js';
+import { enqueue } from '../jobs/queue.js';
 import { ok, readJson } from './http.js';
 
 const BODY_LIMIT = 1024;
 const count = z.number().int().min(0).max(100_000);
 const Heard = z.object({ kind: z.enum(['again', 'side', 'out']), lines: count, heard: count, kept: count, seconds: count, ended: z.boolean() }).strict();
 
+const Make = z.object({ ai: z.boolean() }).strict();
+
+/** Who would read his words: 'google' (free Gemini), 'here' (the AI on this PC), or 'none' (simple rules). */
+async function readerOf({ secrets, getSettings }) {
+  const settings = getSettings();
+  if (settings.aiEdit?.ai === 'main') return 'none'; // src/edit/ask-meaning.js: the main AI may cost money
+  const ai = await editAiSettings({ settings, secrets });
+  return ai.none ? 'none' : settings.aiEdit?.ai === 'local' ? 'here' : 'google';
+}
+
+/** { firstEdit: { takes, ai } } for the Edit screen, or {}. */
+export async function offerFor(ctx, id) {
+  const offer = firstEditOffer(ctx.db, id);
+  return offer ? { firstEdit: { ...offer, ai: await readerOf(ctx) } } : {};
+}
+
 export function registerEditorFirst(router, { db }) {
+  router.post('/api/content/:id/editor/first/make', async (req, res, { id }) => {
+    getItem(db, id);
+    const parsed = Make.safeParse(await readJson(req, BODY_LIMIT));
+    if (!parsed.success) throw invalid('Say whether the free AI may read your words.');
+    if (!firstEditOffer(db, id)) throw conflict('This video has an edit of your own now, so a first edit is not made over it.');
+    ok(res, { job: enqueue(db, { type: 'editor.first-edit', payload: { contentId: id, ai: parsed.data.ai }, idempotencyKey: `editor.first-edit:${id}`, allowRepeat: true, maxAttempts: 1 }) }, 202);
+  });
+
   router.post('/api/content/:id/editor/first/heard', async (req, res, { id }) => {
     getItem(db, id); // 404 for an unknown video
     const parsed = Heard.safeParse(await readJson(req, BODY_LIMIT));

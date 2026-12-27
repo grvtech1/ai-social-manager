@@ -2,6 +2,7 @@
 import { ok, readJson } from './http.js';
 import { applyEditorDraft, commandEditorDraft, commandsEditorDraft, editorTakeWords, getEditorDraft, getEditorHistoryItem, prepareEditorCommand, redoEditorDraft, resetEditorDraft, restoreEditorVersion, undoEditorDraft } from '../content/edit-drafts.js';
 import { invalid } from '../core/errors.js';
+import { offerFor } from './api-editor-first.js';
 import { lineWords } from '../content/edit-line-words.js';
 import { forScreen } from '../content/caption-anchor-context.js';
 
@@ -14,7 +15,7 @@ function bodyShape(body, keys) {
 }
 export function registerEditor(router,ctx) {
   const {db,getSettings} = ctx;
-  router.get('/api/content/:id/editor',(req,res,{id}) => ok(res,{...forScreen(db,id,getEditorDraft(db,id)),takes:editorTakeWords(db,id)}));
+  router.get('/api/content/:id/editor',async(req,res,{id}) => ok(res,{...forScreen(db,id,getEditorDraft(db,id)),takes:editorTakeWords(db,id),...await offerFor(ctx,id)}));
   // The words before and after one step of his own edit ("What changed"): no switch. Suggest edits has its own routes behind it.
   router.get('/api/content/:id/editor/history/:index',(req,res,{id,index},url) => ok(res,getEditorHistoryItem(db,id,index,url.searchParams.get('rev'))));
   // Read only: would these words of a take hold that line? Asked before line.take is sent.
