@@ -129,7 +129,7 @@ export const settingsB = {
     'production.progressBar': { label: 'Progress bar along the top' },
     'production.scenePadSeconds': { label: 'Pause between scenes (seconds)' },
     'production.autoDraftDaysAhead': { label: 'Draft calendar slots this many days ahead', hint: '0 turns this off.' },
-    'production.finalQuality': { label: 'Final video quality', hint: 'Best takes about a minute longer for a 60 second video and makes a file about 40% larger, with clearly sharper textures. Fast uses the encoder speed below.' },
+    'production.finalQuality': { label: 'Final video quality', hint: 'Best takes about a minute longer for a 60 second video and makes a file about 40% larger, with clearly sharper textures. Fast uses the setting "Speed of making a video".' },
     'hardware.x264Preset': { label: 'Speed of making a video', hint: 'Faster makes bigger files; slower gives a smaller file.' },
     'production.safeArea.top': { label: 'Top (pixels)', hint: 'Keeps text clear of the buttons and names the platforms draw.' },
     'production.safeArea.bottom': { label: 'Bottom (pixels)', hint: 'Captions of a face-first video may end lower once your face is measured.' },
