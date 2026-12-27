@@ -115,7 +115,7 @@ test('the panel: the empty list says so, the way back says how many, a taken bac
   assert.match(String(changesPanel({ rows: [] })), /Nothing has changed since your last save\./);
   const rows = rowsOf({ history: [step('words.cut', { why: '<b>x</b>' }), step('pace.set'), step('music.set', { applied: false })], doc, now: NOW });
   const open = String(changesPanel({ rows, open: 0, detail: { cards: [], more: '' } }));
-  assert.match(open, /Takes back this change and the newer ones, 2 in all\. Redo brings them again\./);
+  assert.match(open, /Takes back this change and the newer ones, 2 in all\. Redo brings them again until you change something else\./);
   assert.match(open, /data-chg="back:0"/);
   assert.match(open, /Since your last save, newest first\./);
   assert.match(open, /Taken back/);

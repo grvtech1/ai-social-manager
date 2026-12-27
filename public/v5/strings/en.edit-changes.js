@@ -111,8 +111,8 @@ export const CHANGES = Object.freeze({
   // ---- going back ----
   goBack: 'Go back to before this',
   goingBack: 'Going back…',
-  takesOne: 'Takes back this change. Redo brings it again.',
-  takesMany: 'Takes back this change and the newer ones, {n} in all. Redo brings them again.',
+  takesOne: 'Takes back this change. Redo brings it again until you change something else.',
+  takesMany: 'Takes back this change and the newer ones, {n} in all. Redo brings them again until you change something else.',
   tookOne: 'Took back 1 change. Redo brings it again.',
   tookMany: 'Took back {n} changes. Redo brings them again.',
   stopped: 'Took back {done} of {n} changes, then it stopped. {why} Look at the list, then press again.',
