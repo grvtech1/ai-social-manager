@@ -75,12 +75,23 @@ export function editHeadView({ summary, cleanup, next = {}, error = '', stale = 
 /** A reason from the server ends with a full stop before the next sentence ("…3.0 GB free" has none). */
 const sentence = (s) => (/[.!?]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
 
+const NAMES = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
+/** The server's names of what both changed (draft-follow.js), as one sentence. */
+function bothChanged(names) {
+  const list = NAMES.format(names);
+  return fmt(E.staleBoth, { what: `${list[0].toUpperCase()}${list.slice(1)}` });
+}
+/** What another screen changed while his changes here were kept. */
+const keptLine = (keys) => (keys.every((k) => k === 'platforms') ? E.carriedCaption : E.carriedOther);
+
 /** The notices above the edit; nothing when none applies. */
-export function bandsView({ staleWords = false, staleVersion = false, editExists = false, renderBlock = '', resetBusy = false } = {}) {
+export function bandsView({ staleWords = false, staleVersion = false, editExists = false, renderBlock = '', resetBusy = false, carried, conflicts } = {}) {
+  const both = staleVersion && conflicts?.length ? bothChanged(conflicts) : '';
   const reset = html`<button type="button" class="btn sm" data-reset${resetBusy ? html` disabled` : ''}>${resetBusy ? E.resetting : E.reset}</button>`;
   const rows = [
-    staleWords ? html`<div class="band-row block">${icon('warn', { small: true })}<span><b>${E.staleWords}</b></span>${reset}</div>` : '',
-    !staleWords && staleVersion ? html`<div class="band-row block">${icon('warn', { small: true })}<span><b>${E.staleVersion}</b></span>${reset}</div>` : '',
+    carried?.length ? html`<div class="band-row"><span>${keptLine(carried)}</span></div>` : '',
+    staleWords && !both ? html`<div class="band-row block">${icon('warn', { small: true })}<span><b>${E.staleWords}</b></span>${reset}</div>` : '',
+    both || (!staleWords && staleVersion) ? html`<div class="band-row block">${icon('warn', { small: true })}<span><b>${both || E.staleVersion}</b></span>${reset}</div>` : '',
     editExists ? html`<div class="band-row warn">${icon('warn', { small: true })}<span><b>${E.editExists}</b></span></div>` : '',
     renderBlock ? html`<div class="band-row warn">${icon('warn', { small: true })}<span><b>${fmt(E.renderBlocked, { why: sentence(renderBlock) })}</b></span></div>` : '',
   ].filter((r) => r !== '');
