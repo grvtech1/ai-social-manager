@@ -16,6 +16,13 @@ export const TRUTH = Object.freeze({
     points: 'AI Edit is set to use points, which does not start by itself.',
     noSpeech: 'Finding the words is not set up (Kaggle, or speech heard on this laptop).',
   }),
+  // the Record screen says the long Kaggle sentences in short, their whole text behind "More"
+  short: Object.freeze({
+    cameraKaggle: 'After your last take, only the sound goes to Kaggle to find the words.',
+    cameraRender: 'Kaggle cloud work is on: the joined video, with your face, goes to Kaggle.',
+    voiceRender: 'Kaggle cloud work is on: the video, with your voice and any clip of you, goes to Kaggle.',
+  }),
+  more: 'More',
   held: 'Saved. Not sent anywhere: a setting changed while it was uploading. Read where it goes now, then choose again.', // the server found the promise broken after the file was stored
   voiceBase: 'Use this take adds your voice to this video on this laptop, and the video is made again.',
   voiceKept: 'Use this take saves your voice with this video on this laptop. The video is not made again: it is approved, a finished video, or built on a camera clip, so the voice is only kept.',

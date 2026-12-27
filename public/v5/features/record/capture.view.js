@@ -6,7 +6,10 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { CAPTURE as K, RECORD } from '../../strings/en.record.js';
 import { WHOLE, clock, sizeText, limitStatus, limitOf, takesOf, chosenOf, canAdd, whyNoAdd, MAX_TAKES } from './capture.model.js';
 import { problemText } from './errors.model.js';
-import { sendsView } from '../../core/send-truth.view.js';
+import { sendsLines, truthOf } from './truth.model.js';
+import { linked } from '../../ui/text-links.js';
+import { makeReturn } from '../../core/return-target.js';
+import { TRUTH } from '../../strings/en.record.truth.js';
 import { TAKES } from '../../strings/en.takes.js';
 
 const option = (d, id) => html`<option value="${d.id}"${d.id === id ? html` selected` : ''}>${d.label || d.id}</option>`;
@@ -35,7 +38,14 @@ function takeRow(t, i, chosen) {
 }
 
 /** Where the take goes when he presses Use this take: said before he presses (what the server does is in src/content/takes-job.js and recording-route.js). */
-const sends = (source, id, truth) => sendsView({ source, truth, id });
+/** What goes where, before Use this take: a long Kaggle sentence is one short line, its whole text behind "More". */
+function sends(source, id, truth) {
+  const lines = sendsLines(source, truthOf(truth));
+  const short = (line) => Object.entries(TRUTH.short).find(([key]) => TRUTH[key] === line)?.[1] ?? line;
+  const long = lines.filter((line) => short(line) !== line);
+  const say = (line) => html`<p class="rec-hint">${linked(line, { back: makeReturn({ route: 'record', id }) })}</p>`;
+  return html`<div class="rec-sends" id="rec-sends">${lines.map((line) => say(short(line)))}${long.length ? html`<details class="rec-more"><summary>${TRUTH.more}</summary>${long.map(say)}</details>` : ''}</div>`;
+}
 
 function review(st, line, ui) {
   const take = chosenOf(st, line);
