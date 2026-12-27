@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fromLooks } from '../public/v5/features/script/script.data.js';
-import { hookCards, hookNext, hookNote, needsOk, hookUndoNeedsOk, hookConfirm, hookResult } from '../public/v5/features/script/hooks.model.js';
+import { hookAdvice, hookCards, hookNext, hookNote, needsOk, hookUndoNeedsOk, hookConfirm, hookResult } from '../public/v5/features/script/hooks.model.js';
 
 const DATA = JSON.parse(fs.readFileSync(new URL('./fixtures/v5-script-looks.json', import.meta.url), 'utf8')).data;
 const state = (over = {}, approval) => fromLooks({ ...DATA, ...over }, approval);
@@ -119,4 +119,31 @@ test('hookNext: the "add the source" step only when no hook is supported and a f
   assert.equal(hookNext(state({ hooks: OLD(DATA.hooks) })), null, 'no field from the server: no next step');
   assert.equal(hookNext(state()), null, 'the fixture has two supported hooks');
   assert.equal(hookNext(state({ hooks: [] })), null, 'no hooks: the empty line is shown instead');
+});
+
+// Release 11: the writer picks a hook by judgment, the app's checks are rules. When they disagree one line says which to take and why.
+const marks = (passed, over = {}) => DATA.hooks.map((h, i) => ({ ...h, chosen: i === 0, checksPassed: passed[i], checksTotal: 4, supported: true, why: null, misses: i === 0 ? ['hook.formula', 'hook.early_value'] : [], ...over[i] }));
+const PICKED = Object.freeze({ reason: 'It starts with the viewer.', undoId: null });
+
+test('the AI pick passes fewer checks than another: the line says which to take and what the pick misses, and that card is marked', () => {
+  const s = state({ hooks: marks([2, 3, 4]), hookPick: PICKED });
+  const advice = hookAdvice(s);
+  assert.equal(advice.take, 2);
+  assert.match(advice.text, /passes 2 of 4 checks \(it misses: opening words, something useful early\)/);
+  assert.match(advice.text, /Take the one marked Better take: it passes 4\./);
+  assert.deepEqual(hookCards(s).map((c) => c.take), [false, false, true]);
+});
+
+test('the ones that pass more are not answered by the script: the line says keep the pick', () => {
+  const unanswered = { supported: false, why: 'no_answer' };
+  const s = state({ hooks: marks([2, 2, 4], { 2: unanswered }), hookPick: PICKED });
+  assert.equal(hookAdvice(s).take, null);
+  assert.match(hookAdvice(s).text, /^It passes 2 of 4 checks .*keep it: your script does not answer the ones that pass more\.$/);
+  assert.deepEqual(hookCards(s).map((c) => c.take), [false, false, false]);
+});
+
+test('no line when the two marks agree, when he chose the hook himself, or with no check numbers', () => {
+  assert.equal(hookAdvice(state({ hooks: marks([4, 4, 2]), hookPick: PICKED })), null);
+  assert.equal(hookAdvice(state({ hooks: marks([2, 3, 4]), hookPick: null })), null);
+  assert.equal(hookAdvice(state({ hooks: DATA.hooks.map((h) => ({ ...h, checksPassed: null, checksTotal: null })), hookPick: PICKED })), null);
 });
