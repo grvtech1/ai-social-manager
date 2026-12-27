@@ -110,6 +110,7 @@ const PAIRS = [
   ['The teleprompter right under the phone (Studio → AI Edit → Teleprompter, shot by shot).', 'The teleprompter right under the phone (Record, shot by shot).'],
   ['A 10-second test take first (Studio → Record → Check a test take); fix what it says.',
     'A 10-second test take first (the older app, under Layout and media, Check a test take); fix what it says.'],
+  ['Turn it on in Settings, under Publishing rules, in the card called When and where', 'Turn it on in Settings, under Posting rules, in the card called When and where'],
   ['Free some space: Operations → clean up old renders, or empty Downloads.', 'Free some space: Settings, under Backups and repairs, Old files and disk room, or empty Downloads.'],
   ['Pick another account for transcriptions in Operations → Costs → Kaggle accounts.', 'Pick another account for transcriptions in Settings, under Backups and repairs, Kaggle accounts.'],
   ['Analytics → Numbers due', 'Results, under Posts that wait'],

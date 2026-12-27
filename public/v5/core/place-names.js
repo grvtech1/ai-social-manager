@@ -117,6 +117,7 @@ export const PLACES = new Map([
   ['Edit → Hooks / CTA', 'Script', null],
   ['Edit → YouTube title', 'Post, under Title', null],
   ['Edit room → Media', `the Edit room of ${OLDER}, under Media`, older],
+  ['Settings, under Publishing rules', RULES, to('rules', 'publishing.mode')], // the older look still calls the section so
   // Publishing
   ['Publishing → Accounts', ACCOUNTS, to('accounts')],
   ['Publishing → Instagram', `${ACCOUNTS}, Instagram Reels`, to('accounts', 'instagram')],
