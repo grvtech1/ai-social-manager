@@ -53,7 +53,7 @@ test('setup steps done, today’s brief, the four keys', { skip, timeout: 600_00
       assert.equal(await at(), '#/videos', 'the sheet stands over the screen he was on');
       assert.match(await textOf(page, '#brief-h'), /^Today’s brief, \d{1,2} [A-Z][a-z]{2}/);
       assert.match(await textOf(page, 'dialog.brief'), /Three free tools that write subtitles[\s\S]*Open Ideas/);
-      assert.equal(await page.evalJs('[...document.querySelectorAll("dialog.brief a, dialog.brief button")].filter((e) => e.getBoundingClientRect().height < 44).length'), 0);
+      assert.deepEqual(await page.evalJs('[...document.querySelectorAll("dialog.brief a, dialog.brief button")].filter((e) => e.getBoundingClientRect().height < 44).map((e) => `${e.textContent} ${e.getBoundingClientRect().height}`)'), [], `presses at ${width}`);
       assert.equal(await sideways(), false);
       assert.equal(await page.evalJs('document.activeElement?.hasAttribute("data-brief-close")'), true, 'the keyboard stands on Close');
       await shot(`brief-${width}`);
