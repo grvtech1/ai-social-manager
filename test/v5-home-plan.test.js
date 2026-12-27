@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildVideos } from '../public/v2/shared/status-model.js';
 import { homePlan, nextItems } from '../public/v5/features/home/next.model.js';
+import { workingOn } from '../public/v5/features/home/side.model.js';
 import { tabOf, videosPage } from '../public/v5/features/videos/videos.model.js';
 
 const item = (id, state, day = 1, over = {}) => ({ id, title: `Clip ${id}`, state, updated_at: `2026-12-${String(day).padStart(2, '0')}T10:00:00Z`, current_version_id: `ver_${id}`, ...over });
@@ -53,6 +54,21 @@ test('a video that is being made is not offered: the Videos page has it under Ma
   assert.deepEqual(videos.map(tabOf), ['making', 'making']);
   const plan = homePlan({ videos });
   assert.deepEqual([plan.first, plan.needsTotal, plan.ideas.count], [null, 0, 0]);
+});
+
+test('what the app works on is never said to wait for him at the same time, whatever the work is; a need of his stays one', () => {
+  const works = (type, state, over) => videosOf([item('a', state, 1, { editable: true, fromRecording: true, ...over })], [], [{ id: 'j', type, status: 'running', payload: { contentId: 'a' } }]);
+  for (const state of ['idea', 'scripted', 'rejected']) {
+    for (const type of ['takes.transcribe', 'takes.join', 'content.render', 'content.preview', 'editor.window-preview', 'fullai.next', 'engine.reels']) {
+      const videos = works(type, state);
+      assert.deepEqual([workingOn(videos).length, homePlan({ videos }).first, tabOf(videos[0])], [1, null, 'making'], `${state} ${type}`);
+    }
+  }
+  const kindOf = (videos) => homePlan({ videos }).first?.kind;
+  assert.equal(kindOf(works('editor.window-preview', 'review_required')), 'review', 'the finished video is there to check');
+  assert.equal(kindOf(works('editor.window-preview', 'failed')), 'failed');
+  assert.equal(kindOf(works('shot.render', 'scripted', { planWaits: true })), 'plan');
+  assert.equal(kindOf(works('publish.post', 'scripted')), 'record', 'a post is no work on the video');
 });
 
 test('Later still goes round all of it, and a stop he put off waits in the list of needs without being called a video', () => {

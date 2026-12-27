@@ -1,5 +1,5 @@
-// App v5 P1B (PR B5): My videos links each video to its screen: a draft to Script (or Edit), one being made to Make (or Edit), a ready or
-// posted one to Post, one in review to Review, whose "Change something" leads to Make or Edit.
+// App v5 P1B (PR B5): My videos links each video to its screen: a draft to Script (or Edit), a ready or posted one to Post, one in review to
+// Review, whose "Change something" leads to Make or Edit. One being made opens Check since 28 Dec (it says how far the video is), not Make or Edit.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildVideos } from '../public/v2/shared/status-model.js';
@@ -23,12 +23,8 @@ test('Ready and Posted open the Post screen', () => {
   assert.equal(main(view('published')), '#/post/cnt_a%261');
 });
 
-test('Making links to the Make screen (P1D D8); a video from his recording keeps its Edit link', () => {
-  assert.equal(main(view('scripted', {}, render)), '#/make/cnt_a%261');
-  assert.equal(main(view('scripted', { editable: true }, render)), '#/make/cnt_a%261', 'a lines video from a script: Make');
-  const rec = view('scripted', { editable: true, fromRecording: true }, render);
-  assert.equal(main(rec), '#/edit/cnt_a%261');
-  assert.doesNotMatch(rec, /#\/make\//);
+test('Making links to Check, whatever the video is made from', () => {
+  for (const over of [{}, { editable: true }, { editable: true, fromRecording: true }]) assert.equal(main(view('scripted', over, render)), '#/review/cnt_a%261');
 });
 
 // A video waiting for review opens the Review screen, its one next action; Edit or Make is one step further, under "Change something".
@@ -41,5 +37,4 @@ test('a video in review links to Review only; Review leads on to Make or Edit', 
   const change = (workshop) => String(changeBody({ id: 'cnt_a&1', workshop, choices: {}, state: { jobs: 'idle' } }));
   assert.match(change('make'), /href="#\/make\/cnt_a%261"/);
   assert.match(change('edit'), /href="#\/edit\/cnt_a%261"/);
-  assert.doesNotMatch(view('scripted', {}, render), /#\/review\//);
 });

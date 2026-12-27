@@ -19,8 +19,8 @@ test('a failed video in My videos opens Review, and that is the one next action 
   for (const out of [board({}), board({ fromRecording: true })]) assert.doesNotMatch(out, /href="#\/(make|edit)\//, 'Make and Edit are on Review (the test below)');
 });
 
-test('a video still being made, or failed on a platform only, opens the screen it did before', () => {
-  assert.match(board({ state: 'scripted' }, [{ id: 'j', type: 'content.render', status: 'running', payload: { contentId: 'c1' } }]), /class="vl(?: btn y)?" href="#\/make\/c1"/);
+test('a video still being made opens Check, which says how far it is; one that failed on a platform only opens Post', () => {
+  assert.match(board({ state: 'scripted' }, [{ id: 'j', type: 'content.render', status: 'running', payload: { contentId: 'c1' } }]), /class="vl(?: btn y)?" href="#\/review\/c1"/);
   const posts = [{ id: 'p', content_id: 'c1', platform: 'youtube', state: 'failed', version_id: 'v1' }];
   assert.match(String(pageView(videosPage(buildVideos({ items: [item()], posts })))), /class="vl(?: btn y)?" href="#\/post\/c1"/);
 });

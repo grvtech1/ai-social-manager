@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildVideos } from '../public/v2/shared/status-model.js';
-import { workingOn, lastDays } from '../public/v5/features/home/side.model.js';
+import { workingOn, lastDays, withJobs } from '../public/v5/features/home/side.model.js';
 import { postingState, signInState } from '../public/v5/features/home/status.model.js';
 import { workingView } from '../public/v5/features/home/side.view.js';
 import { home as W } from '../public/v5/strings/en.home.js';
@@ -55,6 +55,20 @@ test('working on: a making job without a video is one general row, so "Nothing r
   assert.equal(workingOn([], [active('cloud.dispatch', {}, 'queued')])[0].doing, 'queued');
   assert.equal(workingOn([], [active('content.render', { contentId: 'gone' })]).length, 1, 'a video that is not in the list');
   for (const type of ['publish.post', 'publish.verify', 'analytics.collect', 'imagepost.publish', 'community.fetch', 'ops.backup', 'riso.cleanup']) assert.deepEqual(workingOn([], [active(type)]), [], type);
+});
+
+test('working on: the row of a video leads to Check, where he reads how far it is; work that names no video leads nowhere', () => {
+  assert.match(String(workingView(workingOn(videos(job('a', 'takes.join'))))), /<li><a href="#\/review\/a" data-focus="work:a"><b>Clip a<\/b><span>Joining your takes<\/span><\/a><\/li>/);
+  assert.doesNotMatch(String(workingView(workingOn([], [active('voice.poll')]))), /<a /);
+});
+
+test('the lists read the jobs of now: one that has just begun counts at once, one that has just ended until the videos are read again', () => {
+  const [old] = videos(job('a', 'takes.join'));
+  const now = (...jobs) => withJobs([old], jobs)[0].jobs.map((j) => `${j.type} ${j.status}`);
+  assert.deepEqual(now({ ...active('content.render', { contentId: 'a' }, 'queued') }), ['takes.join running', 'content.render queued']);
+  assert.deepEqual(now({ id: old.jobs[0].id, type: 'takes.join', status: 'paused', contentId: 'a' }), ['takes.join paused'], 'the same job, as it is now');
+  assert.deepEqual(now(active('content.render', { contentId: 'b' })), ['takes.join running'], 'the job of another video');
+  assert.equal(withJobs([old], undefined)[0], old, 'the poller has no answer yet');
 });
 
 test('working on: when the app cannot be read, an empty list is not "nothing"', () => {

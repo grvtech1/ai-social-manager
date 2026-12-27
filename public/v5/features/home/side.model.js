@@ -24,6 +24,16 @@ function stateOf(jobs) {
 }
 
 /**
+ * The snapshot's videos with the jobs the poller sees now: a job that has just begun counts at once, one that has just ended until the videos are read
+ * again. So no list says that a video waits for him while "The app is working on" has it. jobs: as in workingOn.
+ */
+export const withJobs = (videos, jobs = []) => videos.map((v) => {
+  const now = jobs.filter((j) => j.contentId === v.id);
+  if (!now.length) return v;
+  return Object.freeze({ ...v, jobs: Object.freeze([...v.jobs.filter((old) => !now.some((j) => j.id === old.id)), ...now]) });
+});
+
+/**
  * videos = the snapshot's; jobs = every active job { type, status, contentId } of the jobs poller, or undefined before its first answer (then the
  * videos' own jobs). -> [{ id, title, lang, what, doing }]: one row per video being made, then one row per kind of work whose job names no video
  * in the list (a voice run, a batch: id ''). what and doing are keys of the words.

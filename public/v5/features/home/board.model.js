@@ -11,14 +11,14 @@ export const COLUMNS = Object.freeze([
 /** The column key of a stage name, or null. */
 export const columnOf = (stageName) => COLUMNS.find((c) => c.stages.includes(stageName))?.key ?? null;
 
-// Ready and Posted videos open the Post screen; a video in review, or one that could not be made, opens Review (W3.2 S4: it can be made again there); videos being made open the Make screen (P1D), except one that starts from his recording:
-// it has no script to make shots from, so it opens the Edit screen (P1C). A video in Scripts opens the Script screen (P1B),
+// Ready and Posted videos open the Post screen; a video in review, one that could not be made and one the app is making open Check, which says how far it is
+// (GET /api/content/:id `making`) and has the button that goes on from there. A video in Scripts opens the Script screen (P1B),
 // except one Edit can open. `editable` (src/web/content-list.js editableVersions) means "his recording OR a lines video": the list
-// has no flag that tells the two apart in Scripts, so a lines video there opens Edit too. `fromRecording` is the recording only.
-/** The screen a board row opens ('post', 'edit', 'script', 'review', 'make'), or '' for none. */
+// has no flag that tells the two apart in Scripts, so a lines video there opens Edit too.
+/** The screen a board row opens ('post', 'edit', 'script', 'review'), or '' for none. */
 export const linkOf = (row, colKey) => {
   if (colKey === 'ready' || colKey === 'posted') return 'post';
   if (colKey === 'scripts') return row.editable ? 'edit' : 'script';
-  if (colKey === 'making') return row.stage === 'review' || row.failed ? 'review' : row.fromRecording ? 'edit' : 'make';
+  if (colKey === 'making') return 'review';
   return '';
 };
