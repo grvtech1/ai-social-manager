@@ -301,7 +301,7 @@ test('the newest report opens as a page with its videos; another week opens on a
   assert.match(shown, /href="#\/post\/v1"/);
   assert.match(shown, /data-week="r1"/);
   assert.doesNotMatch(shown, /data-week="r2"/);
-  assert.match(shown, /href="#\/settings\/operations\?field=jobs"/);
+  assert.match(shown, /href="#\/settings\/operations\?field=run"/);
   slot.click('[data-week]', { week: 'r1' });
   await settle();
   shown = String(slot.innerHTML);
