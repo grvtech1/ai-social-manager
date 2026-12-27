@@ -7,6 +7,7 @@ import { LOGO, stageTrackView, stageLinks, doneSteps } from '../post/post.view.j
 import { REMAKE } from '../../strings/en.remake.js';
 import { remakePanel } from './remake.view.js';
 import { sourcesPanel } from './sources.view.js';
+import { factsPanel } from './facts.view.js';
 import { changePanel } from './change.view.js';
 import { seenPanel } from './seen.view.js';
 import { playsView } from './jump.view.js';
@@ -58,14 +59,17 @@ function standsView(m) {
   return html`<section class="box rv-stands" aria-label="${R.stands}"><h3 class="sh">${R.stands}</h3><div class="plats">${rows}</div></section>`;
 }
 
+// A video from his recording has no sources of a script: its own dates and numbers are checked there.
+const pagesPanels = (m) => html`${m.workshop === 'edit' ? factsPanel() : ''}${sourcesPanel(m.sources)}`;
+
 const postLink = (m) => html`<a class="btn" href="#/post/${encodeURIComponent(m.id)}">${R.openPost}</a>`;
 
 /** The whole screen. slots = the features that fill places here (review.slots.js); with none, the older app is named. */
 export function reviewView(m, { slots = [], changed = false, notice = '' } = {}) {
   // notice = what he just did (the video was rejected): a status line the focus can go to.
   const top = html`${topView(m)}${notice ? html`<p class="rv-note" id="rv-notice" role="status" tabindex="-1">${notice}</p>` : ''}${changed ? html`<p class="rv-note" role="status">${REMAKE.changed}</p>` : ''}`;
-  if (m.kind === 'notReady' || m.kind === 'stopped') return html`<div class="wrap rv-page">${top}<p class="empty rv-early">${m.kind === 'stopped' ? R.stopped : m.failed ? R.failed : R.notReady}</p>${m.kind === 'notReady' ? html`${seenPanel()}${sourcesPanel(m.sources)}${claimsPanel(m.claims)}${remakePanel()}<p class="rv-acts"><a class="btn" href="#/${m.workshop}/${encodeURIComponent(m.id)}">${R.workshop[m.workshop]}</a>${m.workshop === 'make' ? captionsLink(m.id, 'check') : ''}</p>` : ''}</div>`;
-  if (m.kind === 'posts') return html`<div class="wrap rv-page">${top}${standsView(m)}${filesView(m)}${sourcesPanel(m.sources)}${claimsPanel(m.claims)}<p class="rv-acts">${postLink(m)}</p></div>`;
+  if (m.kind === 'notReady' || m.kind === 'stopped') return html`<div class="wrap rv-page">${top}<p class="empty rv-early">${m.kind === 'stopped' ? R.stopped : m.failed ? R.failed : R.notReady}</p>${m.kind === 'notReady' ? html`${seenPanel()}${pagesPanels(m)}${claimsPanel(m.claims)}${remakePanel()}<p class="rv-acts"><a class="btn" href="#/${m.workshop}/${encodeURIComponent(m.id)}">${R.workshop[m.workshop]}</a>${m.workshop === 'make' ? captionsLink(m.id, 'check') : ''}</p>` : ''}</div>`;
+  if (m.kind === 'posts') return html`<div class="wrap rv-page">${top}${standsView(m)}${filesView(m)}${pagesPanels(m)}${claimsPanel(m.claims)}<p class="rv-acts">${postLink(m)}</p></div>`;
   const inReview = m.kind === 'review';
   const head = inReview ? R.heading : (m.versionNo ? fmt(R.approved, { n: m.versionNo }) : R.approvedNoNo);
   const first = inReview && m.firstOpen ? html`<button type="button" class="btn k" data-first>${R.first}</button>` : '';
@@ -79,7 +83,7 @@ export function reviewView(m, { slots = [], changed = false, notice = '' } = {})
         ${videoView(m)}${filesView(m)}${summary}</section>${first ? html`<div class="rv-head">${first}</div>` : ''}` : html`${videoView(m)}${filesView(m)}`}
       ${inReview ? remakePanel() : ''}
       ${inReview || m.workshop === 'make' ? html`<p class="rv-acts">${inReview ? html`<a class="btn sm" href="#/how/${encodeURIComponent(m.id)}?from=check">${HOW.link}</a>` : ''}${m.workshop === 'make' ? captionsLink(m.id, 'check') : ''}</p>` : ''}
-    </div><div class="rv-right">${standsView(m)}${seenPanel()}${sourcesPanel(m.sources)}${claimsPanel(m.claims)}
+    </div><div class="rv-right">${standsView(m)}${seenPanel()}${pagesPanels(m)}${claimsPanel(m.claims)}
       ${checksView(m, { inBox: inReview && slots.length > 0, done: m.kind === 'approved', summaryAbove: watch })}
       ${places}${changePanel()}${inReview ? '' : html`<p class="rv-acts">${postLink(m)}</p>`}
     </div></div></div>`;

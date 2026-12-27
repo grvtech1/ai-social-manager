@@ -95,6 +95,7 @@ export const CHECK_NAMES = Object.freeze({
   'sources.verified': 'The sources say what the video says',
   'facts.onscreen': 'Facts on screen show their source',
   'facts.spoken': 'Numbers are said correctly',
+  'facts.page': 'Dates and numbers you said are on a page',
   'facts.pack': 'Only checked facts are used',
   'demo.present': 'A real demo is included',
   'demo.real': 'The demo shows the real screen',

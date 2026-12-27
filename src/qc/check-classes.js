@@ -133,6 +133,7 @@ export const CHECK_CLASSES = Object.freeze({
   'writing.human': hard(WARN_ONLY),
   'writing.rhythm': hard(WARN_ONLY),
   'writing.spoken': hard(WARN_ONLY),
+  'facts.page': hard(WARN_ONLY),
   'creator.delivery': hard(WARN_ONLY),
   'creator.visuals': hard(WARN_ONLY),
   'creator.payoff': hard(WARN_ONLY),

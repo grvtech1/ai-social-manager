@@ -64,6 +64,7 @@ import { registerEditor } from './web/api-editor.js';
 import { registerEditorResources } from './web/api-editor-resources.js';
 import { registerEditorWindow } from './web/api-editor-window.js';
 import { registerSeen } from './web/api-seen.js';
+import { registerSaidFacts } from './web/api-said-facts.js';
 import { registerEditorPropose } from './web/api-editor-propose.js';
 import { registerEditorPacing } from './web/api-editor-pacing.js';
 import { registerVeo } from './web/api-veo.js';
@@ -264,6 +265,7 @@ async function main() {
   registerEditorResources(router, ctx);
   registerEditorWindow(router, ctx); // Editor 2c: "Preview this section" of a recording from takes
   registerSeen(router, ctx); // "Have I shown this before?" on Check
+  registerSaidFacts(router, ctx); // .../said-facts: his dates and numbers on the page he read
   registerEditorPropose(router, ctx); // R5: suggested edits (behind settings.aiEdit.proposals)
   registerEditorPacing(router, ctx); // P10 E2: pacing hints (behind settings.aiEdit.pacingHints)
   registerVeo(router, ctx);

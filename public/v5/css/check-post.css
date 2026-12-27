@@ -57,3 +57,30 @@
 .shape-files { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
 .shape-files .tlink { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
 @media (max-width: 640px) { .shapes { padding-inline: 14px; } }
+
+/* "Facts you said" on Check (features/review/facts.view.js): his date or number with his sentence, and beside it the page's own sentence as a cutting from that page. */
+.rv-facts { container-type: inline-size; }
+.sf-help, .sf-read, .sf-offer p { font-size: var(--fs-help); color: var(--ink2); }
+.sf-help { margin: -4px 0 12px; }
+.sf-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; }
+.sf-form label { grid-column: 1 / -1; font-size: var(--fs-help); font-weight: 700; }
+.sf-form input { width: 100%; min-width: 0; min-height: 44px; padding: 8px 12px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: #fff; font: inherit; font-size: var(--fs-body); }
+.sf-form .btn { min-height: 44px; justify-content: center; }
+.sf-form .btn[aria-disabled="true"] { opacity: .65; cursor: progress; }
+.sf-offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-top: 10px; padding: 8px 12px; background: var(--warn-soft); border: 1px solid var(--warn-soft-line); border-radius: var(--r-ctl); overflow-wrap: anywhere; }
+.sf-offer .btn { min-height: 44px; }
+.sf-say { margin-top: 10px; font-weight: 700; }
+.sf-say:empty, .sf-read:empty { display: none; }
+.sf-read { overflow-wrap: anywhere; }
+.sf-read .tlink, .sf-offer .tlink, .sf-cut .tlink { display: inline-flex; align-items: center; min-height: 44px; }
+.sf-list { list-style: none; margin: 14px 0 0; padding: 0; }
+.sf-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 18px; align-items: start; padding: 12px 0; border-top: 1.5px dashed var(--dash); overflow-wrap: anywhere; }
+.sf-you { display: grid; gap: 4px; min-width: 0; }
+.sf-said { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.sf-said b { font-size: 20px; font-weight: 900; line-height: 1.25; }
+.sf-line { font-size: var(--fs-help); color: var(--ink2); line-height: 1.55; }
+.sf-cut { margin: 0; min-width: 0; padding: 10px 12px 0; background: #fff; box-shadow: var(--sh); transform: rotate(-.35deg); }
+.sf-cut blockquote { margin: 0; font-size: 14px; line-height: 1.5; }
+.sf-cut blockquote:last-child { padding-bottom: 10px; }
+.sf-cut .tlink { align-items: flex-start; padding-top: 4px; font-size: var(--fs-help); }
+@container (max-width: 500px) { .sf-row, .sf-form { grid-template-columns: minmax(0, 1fr); } }
