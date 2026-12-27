@@ -226,8 +226,10 @@ describe('v5 Record in the browser', { skip }, () => {
     await shot('record-voice-take-1440');
     assert.match(await text('.rec-sends'), /adds your voice to this video on this laptop/, 'said before he pressed');
     await press('[data-act="use"]');
-    assert.match(await text('[role=alert]'), /Tick the box/, 'no tick, nothing sent');
+    // The message beside his tick. (The page may hold other alerts: this fake video has no sheet to print.)
+    assert.match(await text('.consent ~ [role=alert]'), /Tick the box/, 'no tick, nothing sent');
     assert.equal(uploads.length, 0);
+    assert.equal(await evalJs('window.__sent.length'), 0, 'the page did not even start to send');
     await press('#rec-consent');
     await press('[data-act="use"]');
     await wait('document.body.innerText.includes("Saved with this video")');

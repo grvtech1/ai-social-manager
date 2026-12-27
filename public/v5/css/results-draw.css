@@ -72,3 +72,5 @@
   .dw-name small { flex: none; }
   .dw-hand { grid-column: 1 / -1; }
 }
+/* Results is used on a phone: every button of the drawing, the questions and the money box can be pressed there. */
+.dw .btn, .ra .btn, .rc .btn { min-height: 44px; }

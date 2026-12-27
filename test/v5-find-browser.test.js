@@ -35,7 +35,13 @@ async function ask(page, words) {
 test('the frame: search, older look, marked place', { skip, timeout: 300_000 }, async (t) => {
   const { page, shot, db } = await startKit(t);
   const [video] = db("SELECT id, title FROM content_items WHERE state = 'review_required' ORDER BY title LIMIT 1");
-  const net = await intercept(page, '*/api/*', (req) => (/\/api\/image-posts$/.test(req.url) ? okJson(posts) : req.url.includes('/api/files?q=') ? okJson(files) : null));
+  // One interceptor for the whole file: a second one on the same page would not be asked first, and its off() would end this one too.
+  const answerFor = (url) => {
+    if (/\/api\/image-posts$/.test(url)) return okJson(posts);
+    if (url.includes('/api/files?q=zzqx')) return okJson({ groups: [], counts: {}, total: 0 }); // words that are nowhere
+    return url.includes('/api/files?q=') ? okJson(files) : null;
+  };
+  const net = await intercept(page, '*/api/*', (req) => answerFor(req.url));
 
   for (const width of WIDTHS) {
     await t.test(`Ctrl K at ${width}: at most 8 lines of several kinds, and nothing moves until he picks`, async () => {
@@ -90,15 +96,10 @@ test('the frame: search, older look, marked place', { skip, timeout: 300_000 }, 
     await t.test(`nothing found at ${width}: it says so`, async () => {
       await page.size(width);
       await page.go('#/results', 'document.querySelector("#view h1") !== null');
-      const none = await intercept(page, '*/api/files?q=zzqx*', () => okJson({ groups: [], counts: {}, total: 0 }));
-      try {
-        await ask(page, 'zzqx');
-        await page.wait('document.querySelector("#find-note").textContent.includes("Nothing called")');
-        assert.equal(await count(page, lines), 0);
-        await shot(`find-nothing-${width}`);
-      } finally {
-        await none.off();
-      }
+      await ask(page, 'zzqx');
+      await page.wait('document.querySelector("#find-note").textContent.includes("Nothing called")');
+      assert.equal(await count(page, lines), 0);
+      await shot(`find-nothing-${width}`);
     });
   }
   await net.off();
@@ -123,7 +124,8 @@ test('the frame: search, older look, marked place', { skip, timeout: 300_000 }, 
     await t.test(`the marked place and the tab title at ${width} on the newer screens`, async () => {
       await page.size(width);
       for (const [hash, href] of [['#/files', '#/home'], [`#/takes/${video.id}`, '#/videos'], [`#/plan/${video.id}`, '#/videos'], ['#/riso', '#/videos'], ['#/learned', '#/results']]) {
-        await page.go(hash, 'document.querySelector("#view h1") !== null');
+        // The title follows once the screen has mounted; some screens draw their heading before that.
+        await page.go(hash, 'document.querySelector("#view h1") !== null && document.title.includes(" · ")');
         assert.equal(await place(page), href, hash);
         assert.match(await page.evalJs('document.title'), / · AI PopUp$/, hash);
       }

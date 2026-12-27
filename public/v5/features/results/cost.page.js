@@ -4,8 +4,21 @@ import { costView } from './cost.view.js';
 
 export const COST_PATH = '/api/analytics/efficiency?days=30';
 
+const NEAR = '0px 0px 200px 0px';
+
+/** Calls `then` once, when `place` is about to come into sight. Where the browser cannot tell, at once. */
+function whenNear(place, then, Watch) {
+  if (!Watch || !place) { then(); return; }
+  const watcher = new Watch((entries) => {
+    if (!entries.some((e) => e.isIntersecting)) return;
+    watcher.disconnect();
+    then();
+  }, { rootMargin: NEAR });
+  watcher.observe(place);
+}
+
 /** Returns { click(target) }. */
-export function createCost({ view, api, live }) {
+export function createCost({ view, api, live, Watch = globalThis.IntersectionObserver }) {
   const slot = () => view.querySelector('#rc-body');
   let reading = false;
 
@@ -26,7 +39,8 @@ export function createCost({ view, api, live }) {
     if (again) (place.querySelector('[data-rc-retry]') ?? view.querySelector('#rc-title'))?.focus();
   }
 
-  read();
+  // It stands at the foot of the page: it is read when he comes near it, not when the page opens.
+  whenNear(slot(), () => { if (live()) read(); }, Watch);
   return {
     click(target) {
       if (!target.closest('[data-rc-retry]')) return false;

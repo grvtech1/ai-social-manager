@@ -112,7 +112,7 @@ async function fromHome(b, server, width) {
   assert.equal(await js('document.querySelector("[data-platform][aria-pressed=true]").dataset.platform'), 'youtube');
 }
 
-async function checkLayout(b, width, summary) {
+async function checkLayout(b, width, summary, before) {
   const { js } = b;
   // Posts that wait for their numbers lie on top of the page. On a wide screen the answer is still in sight under that slip; a phone shows
   // the slip first, with its first box, and the answer follows.
@@ -125,6 +125,9 @@ async function checkLayout(b, width, summary) {
   // The groups stand on the page itself, each of the four ways; the drawing has a bar to press.
   assert.deepEqual(await js('[...document.querySelectorAll(".rg-block h3")].map(e => e.textContent)'), ['By length', 'By series', 'By topic', 'By opening']);
   assert.ok(await js('document.querySelectorAll(".dw-row a").length > 0'));
+  // Time and money stands at the foot: it is not asked for until he comes near it.
+  assert.deepEqual(b.reads.slice(before), [summaryPath, summaryPath, duePath], 'opening asks only for what it shows');
+  await js('document.querySelector("#rc-body").scrollIntoView()');
   await b.wait('!!document.querySelector("#rc-body .rc-part")');
   assert.ok(await js('document.documentElement.scrollWidth <= innerWidth'));
   assert.equal(await js('document.querySelectorAll(".results [style]").length'), 0);
@@ -169,7 +172,7 @@ async function checkRetry(b, server, summary) {
     await press(send, 'Enter', 13);
     await wait('!!document.querySelector("#res-ranks")');
     // Each drawn page also asks which posts wait for numbers (the slip on top); the failed load does not.
-    assert.deepEqual(reads.slice(before), [summaryPath, summaryPath, duePath, costPath]);
+    assert.deepEqual(reads.slice(before), [summaryPath, summaryPath, duePath]);
     assert.ok(await js('document.querySelectorAll(".dw-row a").length > 0'), 'the drawing is there after the retry');
     assert.ok(await js('"lead" in document.activeElement.dataset'), 'after a retry the focus is on the answer');
     for (const width of [320, 390, 640, 768, 1024, 1440]) {
@@ -194,9 +197,9 @@ test('read-only Results from Home on an isolated S1a server', async t => {
     await t.test('one click, rankings, outcomes, keyboard and layout at ' + width, async () => {
       const before = b.reads.length;
       await fromHome(b, server, width);
-      await checkLayout(b, width, summary);
+      await checkLayout(b, width, summary, before);
       // W3.2 S5: Home's block asks for the numbers once (after its board), then the Results page asks once.
-      // ...and the drawn Results page asks once which posts wait for numbers.
+      // ...and the drawn Results page asks once which posts wait for numbers. Time and money is asked once, after he scrolled to it.
       assert.deepEqual(b.reads.slice(before), [summaryPath, summaryPath, duePath, costPath]);
     });
   }
