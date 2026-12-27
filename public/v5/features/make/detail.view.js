@@ -71,13 +71,13 @@ function watchLink(state, line) {
 const waitView = (wait) => (wait?.message
   ? html`<p class="mk-wait" role="status"><b>${M.waitTitle}</b> ${wait.message} <span class="mk-fix"><b>${M.state.fix}</b> ${wait.fix || M.fixGeneric}</span></p>` : '');
 
-/** What the 3D shot shows: Word or Repair. A press only chooses; the choice goes out with Make it again (a made shot says it still shows the old one). */
+/** What the 3D shot shows: Word, Repair, or the object the line names. A press only chooses; the choice goes out with Make it again (a made shot says it still shows the old one). */
 function choiceView(state, line, { busy, draft }) {
   const c = threeChoice(state, line, draft);
   if (!c) return '';
   const one = (key, label) => html`<button type="button" data-act="three-${key}" aria-pressed="${c.on === key ? 'true' : 'false'}"${offAttr(c.off, c.wait || busy)}>${label}</button>`;
-  return html`<div class="mk-three"><p class="mk-three-h" id="mk-three-h">${M.three.label}</p><div class="mk-mode" role="group" aria-labelledby="mk-three-h">${one('word', M.three.word)}${one('repair', M.three.repair)}</div>
-<p class="mk-why">${M.three.hint}</p>${c.on === 'gauge' || c.on === 'compare' ? html`<p class="mk-why">${M.three.object}</p>` : ''}${c.changed ? html`<p class="mk-why mk-fresh" role="status">${M.three.old}</p>` : ''}</div>`;
+  return html`<div class="mk-three"><p class="mk-three-h" id="mk-three-h">${M.three.label}</p><div class="mk-mode" role="group" aria-labelledby="mk-three-h">${one('word', M.three.word)}${one('repair', M.three.repair)}${line.object3d ? one('object', fmt(M.three.thing, { name: line.object3d })) : ''}</div>
+<p class="mk-why">${M.three.hint}${line.object3d ? ` ${M.three.thingHint}` : ''}</p>${c.on === 'gauge' || c.on === 'compare' ? html`<p class="mk-why">${M.three.object}</p>` : ''}${c.changed ? html`<p class="mk-why mk-fresh" role="status">${M.three.old}</p>` : ''}</div>`;
 }
 
 /** The full-size 3D shot of the line (P06 C1): its state sentence, why it waits or failed, and its one button; or the one off sentence. Nothing for any other line. */

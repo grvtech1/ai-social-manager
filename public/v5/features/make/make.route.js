@@ -157,7 +157,7 @@ export function createEvents(ctx, loader) {
     remake: () => actions.remake(selectedLine(ctx.state, ctx.ui.selected).lineId), undo: () => actions.sideUndo(),
     master: () => actions.master(selectedLine(ctx.state, ctx.ui.selected).lineId), promote: () => actions.promote(selectedLine(ctx.state, ctx.ui.selected).lineId),
     reuse: () => actions.reuse(selectedLine(ctx.state, ctx.ui.selected).lineId),
-    'three-word': () => actions.pickAction('word'), 'three-repair': () => actions.pickAction('repair'),
+    'three-word': () => actions.pickAction('word'), 'three-repair': () => actions.pickAction('repair'), 'three-object': () => actions.pickAction('object'),
     rest: () => actions.makeRest(), plan: () => actions.plan(), 'one-cancel': closeOne,
     next: () => actions.next(), 'apply-confirm': () => actions.apply(true), 'apply-cancel': () => actions.cancelApply(),
     'vw-save': () => ctx.voiceWords.save(), 'vw-dismiss': () => ctx.voiceWords.dismiss(),

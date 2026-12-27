@@ -138,7 +138,8 @@ export function sideButtons(state, line, session = {}) {
 export function threeChoice(state, line, draft) {
   if (line?.look !== '3d') return null;
   const shot = shotOf(state, line.lineId, '3d');
-  const made = shot?.action ?? 'word';
+  // With no shot yet, Make shows the object the line names, else the word (src/looks/adapters/3d.js): the button that is on says the same.
+  const made = (!shot || shot.state === 'none') && line.object3d ? 'object' : shot?.action ?? 'word';
   const on = draft ?? made;
   return Object.freeze({ on, changed: on !== made && shot !== null && shot.state !== 'none', off: !state.canWrite, wait: MASTER_ACTIVE.has(shot?.state) || MASTER_ACTIVE.has(shot?.master?.state) });
 }

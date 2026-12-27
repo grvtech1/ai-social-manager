@@ -104,11 +104,11 @@ test('a press on Word or Repair reaches the choice', () => {
   const picked = [];
   const ctx = { actions: { pickAction: (a) => picked.push(a) }, player: {}, state: make(), ui: { selected: 'l4' } };
   const events = createEvents(ctx, {});
-  for (const act of ['three-repair', 'three-word']) {
+  for (const act of ['three-repair', 'three-word', 'three-object']) {
     const el = { dataset: { act }, disabled: false, getAttribute: () => null, hasAttribute: () => false, matches: () => false };
     events.onClick({ target: { closest: () => el } });
   }
-  assert.deepEqual(picked, ['repair', 'word']);
+  assert.deepEqual(picked, ['repair', 'word', 'object']);
 });
 
 test('an object shot presses neither Word nor Repair; the 3D tile says what it shows and why', () => {
@@ -121,4 +121,29 @@ test('an object shot presses neither Word nor Repair; the 3D tile says what it s
   assert.ok(object.includes(why));
   assert.equal(tile(withWhy({ state: 'none' })), why);
   assert.notEqual(tile(withWhy({ state: 'ready', action: 'repair' })), why, 'a shot of his own choice: the tile does not speak for it');
+});
+
+const thingLine = (shot, thing = 'cash register') => make(shot, (m) => ({ ...m, lines: m.lines.map((l) => (l.lineId === 'l4' ? { ...l, object3d: thing } : l)) }));
+
+test('a line that names an object has a third button for it, named by the object; a line with none has two', () => {
+  const markup = view(thingLine({ action: 'word' }));
+  assert.match(markup, /data-act="three-object"[^>]*>Object: cash register</);
+  assert.match(button(markup, 'three-object'), /aria-pressed="false"/);
+  assert.match(button(markup, 'three-word'), /aria-pressed="true"/);
+  assert.match(markup, /Object: a real thing this line names\./);
+  assert.equal(button(view(make()), 'three-object'), '');
+  assert.doesNotMatch(view(make()), /Object: a real thing/);
+});
+
+test('with no shot yet a line with an object has the object on, as Make would make it; a press on Word changes it', () => {
+  const fresh = view(thingLine({ state: 'none' }));
+  assert.match(button(fresh, 'three-object'), /aria-pressed="true"/);
+  assert.match(button(fresh, 'three-word'), /aria-pressed="false"/);
+  assert.match(button(view(thingLine({ state: 'none' }), { threeAction: { l4: 'word' } }), 'three-word'), /aria-pressed="true"/);
+});
+
+test('after Word or Repair the object can be chosen again, and the made shot is marked as the old choice', () => {
+  const again = view(thingLine({ action: 'repair' }), { threeAction: { l4: 'object' } });
+  assert.match(button(again, 'three-object'), /aria-pressed="true"/);
+  assert.match(again, OLD);
 });

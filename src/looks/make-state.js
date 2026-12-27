@@ -18,7 +18,7 @@ import { makeSignals } from './make-signals.js';
 import { voiceOf } from './make-voice.js';
 import { pictureCheck, previewsRoot } from './preview-files.js';
 import { modelObjects } from '../reels/engine-config.js';
-import { NOTHING, whatToShow } from '../reels/what-to-show.js';
+import { NOTHING, objectName, whatToShow } from '../reels/what-to-show.js';
 import { risoLineCount } from './adapters/riso-still.js';
 import { withPickStates } from './pick-rows.js';
 import { withRisoStates } from './riso-rows.js';
@@ -80,6 +80,7 @@ function timedLines(view, voice, pkg, evidence, blocks, objects) {
     const start = measured ? round2(measured[i].start) : line.at;
     const end = measured ? round2(measured[i].end) : Math.max(start, view.lines[i + 1]?.at ?? seconds ?? start);
     const timing = lineTiming(view, voice, i); // the one length of this line: shown, checked for 3D and given to its shot job
+    const show = whatToShow({ narration: line.narration, objects });
     return freeze({
       lineId: line.lineId, n: line.n, role: line.role, text: line.narration, start, end, timeApprox: !measured,
       look: line.look, source: line.source, reason: line.reason, rev: line.rev, frame: line.frame, pickId: line.pickId,
@@ -87,7 +88,8 @@ function timedLines(view, voice, pkg, evidence, blocks, objects) {
       evidence: evidenceView(evidence.get(line.lineId)),
       timing,
       long3d: tooLongFor3d(timing.seconds),
-      show3d: whatToShow({ narration: line.narration, objects })?.why ?? NOTHING, // what a 3D shot of this line would show, or that it has nothing
+      show3d: show?.why ?? NOTHING, // what a 3D shot of this line would show, or that it has no object or name
+      object3d: objectName(show?.object), // the object's button on the 3D shot; '' when the line names none that can be drawn
       ...(blockOf(pkg, blocks, line) ? { block: blockOf(pkg, blocks, line) } : remakeBlockOf(blocks, line) ? { remakeBlock: remakeBlockOf(blocks, line) } : {}),
     });
   });

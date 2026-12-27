@@ -85,6 +85,7 @@ const lineOf = (l, i) => Object.freeze({
   inVideo: l.inVideo === true,
   long3d: l.long3d === true,
   show3d: text(l.show3d),
+  object3d: text(l.object3d),
   canApply: typeof l.canApply === 'boolean' ? l.canApply : null, // a 3D line only (switch on): its saved full-size shot can go into the video (true) or not (false); null = not said
   remakeBlock: l.remakeBlock === 'media' || l.remakeBlock === 'opening' ? l.remakeBlock : null, // an exempt clip or page the remake route would still refuse (a new run could never show)
   block: l.block === 'media' || l.block === 'opening' ? l.block : null, // a 3D or Paper line: why no shot can go into this line (his own media, or the opening of a face-first video); null = nothing
