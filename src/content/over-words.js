@@ -10,6 +10,7 @@ import { OPENING_SECONDS } from '../media/over-draw.js';
 import { CARD_VISUALS, chooseLayout, coldOpenPlays, sceneLayouts } from '../media/render.js';
 import { CHOOSE_FILE, isMoving, OVER_KINDS } from './edit-inserts.js';
 import { wordCutsOf } from './edit-words.js';
+import { withHisTakes } from './editor-source.js';
 import { secondsOf } from './files-list.js';
 
 const KINDS = new Set([...OVER_KINDS.clip, ...OVER_KINDS.picture]);
@@ -53,7 +54,8 @@ const hasCard = (scene) => scene.shot === 'cutaway' || ['page', 'motion', 'ai'].
  * placeReader({ db, settings, pkg }) -> (insert) -> what already stands at its words, so that nothing of his can be laid
  * there: null, or a key of PLACE_WORDS. Words that only touch such a place count. One reader for the refusal and the note.
  */
-export function placeReader({ db, settings, pkg }) {
+export function placeReader({ db, settings, pkg: saved }) {
+  const pkg = withHisTakes(saved);
   const kept = pkg.scenes.flatMap((s) => (pkg.takePlan?.lines ?? []).filter((l) => l.sceneId === s.id && l.status === 'kept' && l.end > l.start));
   const under = (insert) => kept.filter((l) => l.takeId === insert.takeId && l.start < insert.to - EPS && l.end > insert.from + EPS);
   /** Seconds of kept words before the insert. The pauses between them add a little: the render counts the real frames. */

@@ -4,6 +4,7 @@ import { enqueue } from '../jobs/queue.js';
 import { currentVersion } from './store.js';
 import { conflict } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
+import { isRecordingOrigin } from './recording-origin.js';
 
 export function editorSource(db, contentId, versionId) {
   const rows = db.all("SELECT * FROM assets WHERE content_id = ? AND kind = 'presenter_video' AND CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.editorVersionId') END = ? ORDER BY created_at DESC, rowid DESC", contentId, versionId);
@@ -15,6 +16,10 @@ export function editorSourcePackage(db, version) {
   if(required && !source)throw conflict('The edited takes have not joined successfully for this version','Retry its editor join in Operations. The old presenter clip cannot be rendered as this edit.');
   return source ? { ...version.package, presenter: { ...version.package.presenter, mode:'camera',assetId:source.id } } : version.package;
 }
+/** A video started from his recording whose takes are not joined into a clip yet: nothing joins before he edits (recording-start.js), so its package names no presenter. */
+export const beforeFirstJoin = (pkg) => isRecordingOrigin(pkg) && Boolean(pkg.takePlan) && pkg.presenter?.mode === undefined;
+/** The package as its video is made: before the first join it is him, from his takes, as takes-job.js puts it then. */
+export const withHisTakes = (pkg) => (beforeFirstJoin(pkg) ? { ...pkg, presenter: { ...pkg.presenter, mode: 'camera' } } : pkg);
 /**
  * `pkg` was made from the package of `version` as saved (a page's save, another hook, a rewritten line) and is about to be a new
  * version. While it names the version's own presenter it gets the clip Edit joined for that version, as editorSourcePackage

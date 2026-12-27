@@ -10,6 +10,7 @@ import { drawnIn } from '../media/over-draw.js';
 import { chooseLayout, coldOpenPlays, sceneLayouts } from '../media/render.js';
 import { fileInserts } from './edit-inserts.js';
 import { insideLine, isCutIn, keptLinesOf, wordCutsOf } from './edit-words.js';
+import { beforeFirstJoin, withHisTakes } from './editor-source.js';
 import { fileHere, PLACE_WORDS, placeReader } from './over-words.js';
 import { getItem, latestRender } from './store.js';
 import { DRAFT_REFUSED_STATES } from '../media/locked-states.js';
@@ -25,7 +26,8 @@ function drawnBy(db, version) {
 }
 
 /** [{ takeId, fromWord, code, count? }] for the inserts of `pkg` that are not in the video, each with its one reason. */
-export function insertNotes({ db, settings, version, pkg, contentId }) {
+export function insertNotes({ db, settings, version, pkg: saved, contentId }) {
+  const pkg = withHisTakes(saved);
   const inserts = pkg?.editSettings?.inserts ?? [];
   if (!inserts.length) return [];
   const drawable = new Set(drawableInserts(pkg));
@@ -63,6 +65,7 @@ export function insertNotes({ db, settings, version, pkg, contentId }) {
     return Array.from({ length: insert.toWord - insert.fromWord + 1 }, (_, k) => insert.fromWord + k).every(isCut) ? { code: 'all-cut' } : null;
   };
   const noCuts = () => {
+    if (beforeFirstJoin(saved)) return null; // its clip is made when he presses Next, with its cuts
     geometry ??= clipGeometry(pkg.presenter?.assetId ? db.get('SELECT * FROM assets WHERE id = ?', pkg.presenter.assetId) : null);
     return geometry ? null : { code: 'no-geometry' };
   };

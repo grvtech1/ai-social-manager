@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { currentVersion } from './store.js';
 import { getEditorDraft } from './edit-drafts.js';
+import { withHisTakes } from './editor-source.js';
 import { LINES_ENGINE, planStoryJoin, storedGeometry } from './story-plan.js';
 import { takesOf } from './takes-job.js';
 import { rangeSettings } from './editor-range-preview.js';
@@ -70,7 +71,7 @@ function recordingDraft(db, contentId, rev) {
   if (draft.rev !== rev) throw conflict('This draft changed in another window', 'Reload the draft, then preview the section again.');
   // A draft made on an older version shows the video as it was: the editor only lets him reset it, so no preview either.
   if (draft.stale) throw conflict('A newer saved version is available', 'Reset the draft to the new version, then preview the section.');
-  const pkg = draft.project.package;
+  const pkg = withHisTakes(draft.project.package);
   if (pkg.presenter?.mode !== 'camera' || pkg.takePlan?.engine !== LINES_ENGINE) {
     throw conflict('Preview this section works on a recording made from your takes', 'Record your takes and join them in AI Edit first.');
   }

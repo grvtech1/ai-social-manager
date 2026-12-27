@@ -6,7 +6,7 @@ import { editorCaptions } from './editor-preview.js';
 import { followVersion, refusalOf } from './draft-follow.js';
 import { waitingFor } from './presenter-actions.js';
 import { editorSourcePackage } from './editor-source.js';
-import { editorSource } from './editor-source.js';
+import { beforeFirstJoin, editorSource } from './editor-source.js';
 import { savedTranscript } from '../media/transcript.js';
 import { getSettings } from '../core/settings.js';
 import { applyTranscriptAligned } from '../cloud/align-hindi.js';
@@ -463,7 +463,7 @@ function enqueueApplied(db, settings, id, previous, version,{forceJoin=false}={}
   const takeChanged = canonicalJson(previous.takePlan ?? null) !== canonicalJson(pkg.takePlan ?? null)
     || canonicalJson(previous.scenes.map(s => ({ id:s.id, narration:s.narration, layout:s.layout, shot:s.shot }))) !== canonicalJson(pkg.scenes.map(s => ({ id:s.id, narration:s.narration, layout:s.layout, shot:s.shot })));
   const presenter = pkg.presenter?.assetId ? db.get('SELECT meta_json FROM assets WHERE id = ?', pkg.presenter.assetId) : null;
-  const mustJoin = Boolean(pkg.takePlan && (takeChanged||forceJoin) && (parseJson(presenter?.meta_json,{}).joinedFrom || pkg.takePlan.points.some(p => p.takeId)));
+  const mustJoin = Boolean(pkg.takePlan && (takeChanged||forceJoin||beforeFirstJoin(pkg)) && (parseJson(presenter?.meta_json,{}).joinedFrom || pkg.takePlan.points.some(p => p.takeId)));
   if (mustJoin) return { job: enqueue(db,{ type:'takes.join',payload:{contentId:id,editorVersionId:version.id}, idempotencyKey:`editor-join:${version.id}`,maxAttempts:1 }), rejoining:true };
   // Slice 5 (29 Oct 2026): manual voice seed picks need a WAV join before preview.
   // Takes-join wins over voice-join if both are somehow needed (different media types).
