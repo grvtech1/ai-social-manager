@@ -316,6 +316,26 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     }
   });
 
+  it('at the end of the text every sentence in the window is drawn, and the timeline stands right under the last one', async () => {
+    for (const [name, width, height] of [['long', 1440, 900], ['long', 390, 844], ['talk3', 1280, 620], ['talk3', 390, 844]]) {
+      await openEdit(ids[name], width, height);
+      const seen = async (after) => {
+        await sleep(250);
+        const now = await evalJs(`(() => { const rows = [...document.querySelectorAll('.tx .ln')]; const inWindow = rows.filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; });
+          return { blank: inWindow.filter((e) => !e.firstElementChild.checkVisibility({ contentVisibilityAuto: true })).length, room: Math.round(document.querySelector('#e-tline').getBoundingClientRect().top - document.querySelector('.tx').lastElementChild.getBoundingClientRect().bottom), last: rows.at(-1).getBoundingClientRect().bottom <= innerHeight }; })()`);
+        console.log(`${name} ${width}px, ${after}: ${JSON.stringify(now)}`);
+        assert.ok(now.blank === 0 && now.room >= 0 && now.room < 40, `${name} ${width}, ${after}: ${JSON.stringify(now)}`);
+      };
+      const end = () => evalJs('document.querySelector("#e-tline").scrollIntoView({ block: "end" })');
+      await end(); await seen('the end');
+      const at = await evalJs('Number([...document.querySelectorAll(".tx .ln:not(.retake):not(.dropped)")].at(-1).querySelector("button.w:not(.cut)").dataset.w)');
+      await click(`[data-w="${at}"]`); await wait(isCut(at)); await seen('a cut in the last sentence');
+      await evalJs('window.scrollTo(0, 0)'); await sleep(150); await end(); await seen('up and down again');
+      await click('#e-undo'); await wait(`!${isCut(at)}`); await end(); await seen('Undo');
+      await click('[data-tab="cuts"]'); await click('[data-tab="all"]'); await end(); await seen('Cuts and back to All');
+    }
+  });
+
   it('the page asks before it is left only while a change has not reached the server', async () => {
     await openEdit(ids.talk3);
     const asked = () => evalJs('(() => { const e = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; })()');

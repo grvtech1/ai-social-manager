@@ -224,6 +224,7 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
       const word = (line, n) => evalJs(`Number([...document.querySelectorAll(".ln:not(.retake):not(.dropped)")][${line}].querySelectorAll("button.w")[${n}].dataset.w)`);
       await openEdit(ids[name], width, height);
       const { rev } = await draftOf(ids[name]);
+      await shoot(`first-view-${width}`);
       await click('[data-part="pick"]');
       await says('#e-part', 'Press the first sentence of the part.');
       await shoot(`part-first-${width}`);
@@ -284,6 +285,23 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
     await shoot('web-back-390');
     assert.deepEqual(errors, []);
   });
+
+  for (const [width, height, name] of [[1440, 900, 'wide'], [390, 844, 'phone']]) {
+    it(`at ${width}: "Show over these words" puts Ask for changes away, and Ask for changes puts it away; one black button at a time`, async () => {
+      await openEdit(ids[name], width, height);
+      await openAsk();
+      await click('.ln[data-line="2"] [data-goline]');
+      await click('.edock [data-ov-open^="line"]');
+      await wait(`${q('#e-ov .fxp')} !== null && ${q('#e-ask .fxp')} === null`);
+      assert.ok((await blacks()).length <= 1, String(await blacks()));
+      await noSideways(width);
+      await shoot(`over-${width}`);
+      await openAsk();
+      await wait(`${q('#e-ov .fxp')} === null`);
+      assert.deepEqual(await blacks(), ['Ask']);
+      assert.deepEqual(errors, []);
+    });
+  }
 
   it('none of these, an answer that got old, and the finished answer that finds him in the page', async () => {
     const id = ids.states;
