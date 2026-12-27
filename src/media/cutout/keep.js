@@ -60,17 +60,13 @@ function factsOf(dir) {
   }
 }
 
-const dirOf = (root, key) => path.join(root, sha256(canonicalJson(key)).slice(0, 32));
-/** The facts kept for `key`, or null: nothing is made and nothing is marked as used. */
-export const keptFacts = (key, root) => factsOf(dirOf(root, key));
-
 /**
  * The folder for `key` and its facts. make(dir) writes the files into a folder of its own and returns the facts; the
  * folder gets its name only when all of it is there, and is removed when make() throws. -> { dir, facts, again: it was
  * kept }. An error with a `refusal` is one to tell him in a sentence. statfs, prune: for tests.
  */
 export async function keptFor(key, make, { root = cutOutDir(), log = () => {}, statfs = fs.statfsSync, prune = pruneCutOuts } = {}) {
-  const dir = dirOf(root, key);
+  const dir = path.join(root, sha256(canonicalJson(key)).slice(0, 32));
   const kept = factsOf(dir);
   if (kept) {
     const now = new Date();

@@ -1,82 +1,124 @@
-// Where his head is in what he recorded: measured once a take, on this computer, from a few of its pictures with the cut-out the app already has, and kept
-// under what is in the file. Shares of the height of the 9:16 picture a video shows of it (filled, the middle kept: assemble.js takePicture). Nothing is
-// guessed here: without the model, or when nobody is found, the answer is null.
+// A take's face through the take (AI Edit plan, stages 3–4), measured on this PC by the MediaPipe
+// Python the covers already use (scripts/creator/look/take_scan.py): where his eyes look, whether
+// they are open, how sharp his face is, where it sits in the frame. The take chooser uses it for
+// the picture part of an attempt's score and for how far a cut between two takes jumps; the
+// test-take check for "eyes on the lens". It never leaves this PC and is never shown to an AI (his
+// choice of 15 Oct: the AI reads transcripts only). Without that Python it is simply left out.
 import fs from 'node:fs';
 import path from 'node:path';
-import { paths } from '../config.js';
-import { jobSignal } from '../core/job-context.js';
-import { keptFacts, keptFor } from './cutout/keep.js';
-import { durationOf, ffmpeg } from './ffmpeg.js';
-import { cutOut, matteEngine, matteModelReady } from './matte.js';
-import { SAMPLE_FPS, silhouette } from './silhouette.js';
+import { fileURLToPath } from 'node:url';
+import { locateFfmpeg, runBinary } from './ffmpeg.js';
+import { localTools } from '../core/local-tools.js';
+import { AppError } from '../core/errors.js';
 
-const PICTURES = 8;
-const [W, H] = [540, 960];
-const rootDir = () => path.join(paths.data, 'cache', 'take-face');
-const keyOf = (file) => ({ what: 'take-face-1', take: file.sha256 });
-const canMeasure = () => matteEngine() === 'rvm' || matteModelReady(); // never a download for this
-const round = (x) => Math.round(x * 1000) / 1000;
-/** The value one in eight of the pictures lies beyond, so that a single raised hand does not count as his hair. */
-const nearEnd = (values, end) => [...values].sort((a, b) => (a - b) * end)[Math.floor(values.length / PICTURES)];
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const SCRIPT = path.join(HERE, '..', '..', 'scripts', 'creator', 'look', 'take_scan.py');
+// The scan's columns.
+const COL = Object.freeze({ t: 0, gaze: 1, down: 2, open: 3, sharp: 4, cx: 5, cy: 6, h: 7, alone: 8 });
+// Eyes on the lens: the gaze measure under this (0 = straight into it; the covers' scale).
+export const GAZE_ON = 0.16;
+// Eyes shut: the lid gap per eye width under this (a blink, or eyes closed).
+export const EYES_SHUT = 0.12;
+// A long take is scanned more sparsely (its scan stays small enough to keep with it).
+const LONG_TAKE = 360;
 
-/** Cuts him out of eight pictures of the take and reads his head from them. The folder is left empty. */
-async function measure(dir, file, { cut, read, log }) {
-  const at = (name) => path.join(dir, name);
-  const seconds = await durationOf(file.path);
-  for (let i = 0; i < PICTURES; i += 1) {
-    await ffmpeg(['-y', '-v', 'error', '-ss', ((seconds * (i + 0.5)) / PICTURES).toFixed(3), '-i', file.path, '-frames:v', '1', '-vf', `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1`, at(`${i}.png`)]);
+/** The Python with MediaPipe named on this PC (data/local-tools.json), or null. */
+export function facePython() {
+  const exe = localTools().pythonExe;
+  return exe && fs.existsSync(exe) ? exe : null;
+}
+
+/**
+ * A take's face scan { fps, rows: [[t, gaze, down, open, sharp, cx, cy, h, alone]], tall? }, or null when
+ * this PC has no Python with MediaPipe. `seconds`: the take's length (a long one is scanned at 1 fps);
+ * `maxSeconds`: read at most that much (a file's header can claim any length); `timeoutMs`: the
+ * longest the scan may run. `run(args)`: for the tests.
+ */
+export async function scanTakeFace(file, { seconds = null, maxSeconds = null, timeoutMs = 20 * 60_000, run = null, rate = null } = {}) {
+  const python = run ? null : facePython();
+  if (!run && !python) return null;
+  const { ffmpeg, ffprobe } = locateFfmpeg();
+  const fps = rate ?? (seconds && seconds > LONG_TAKE ? 1 : 2);
+  const args = [SCRIPT, file, '--fps', String(fps), ...(maxSeconds > 0 ? ['--max-seconds', String(Math.ceil(maxSeconds))] : []), '--ffmpeg', ffmpeg, '--ffprobe', ffprobe];
+  const { stdout } = await (run ? run(args) : runBinary(python, ['-I', ...args], { timeoutMs }));
+  const last = String(stdout).trim().split('\n').at(-1) ?? '';
+  let out;
+  try {
+    out = JSON.parse(last);
+  } catch {
+    throw new AppError('face_scan_failed', `The face scan gave no result: ${last.slice(0, 160) || 'no output'}`, { hint: 'Check that the Python named as pythonExe in data\\local-tools.json has mediapipe and opencv-python.' });
   }
-  await ffmpeg(['-y', '-v', 'error', '-framerate', String(SAMPLE_FPS), '-i', at('%d.png'), '-c:v', 'libx264', '-crf', '8', '-pix_fmt', 'yuv420p', at('few.mp4')]);
-  const made = await cut({ video: at('few.mp4'), out: at('matte.mkv'), rate: SAMPLE_FPS, label: 'your face', log });
-  const shape = made ? await read(at('matte.mkv'), { dir, seconds: PICTURES / SAMPLE_FPS }) : null;
-  for (const name of fs.readdirSync(dir)) fs.rmSync(at(name), { force: true });
-  if (!shape) return { face: null };
-  const of = (name) => shape.samples.map((s) => s[name]);
-  return { face: { faceY: shape.faceY, headTop: round(nearEnd(of('headTop'), 1)), neck: round(nearEnd(of('neck'), -1)) } };
+  const rows = (Array.isArray(out?.rows) ? out.rows : []).filter((r) => Array.isArray(r) && r.length === 9 && r.every(Number.isFinite));
+  const tall = Math.round((out.height / out.width) * 1000) / 1000; // kept for a picture taller than 9:16: only its middle is shown
+  return { fps: Number(out?.fps) || fps, rows, ...(tall > 1.79 ? { tall } : {}) };
 }
 
-/** What is kept of a take { path, sha256 }: { faceY, headTop, neck }, null (nobody was found), or undefined (not measured yet). */
-export function keptFace(file, { root = rootDir() } = {}) {
-  return keptFacts(keyOf(file), root)?.face;
+const median = (xs) => {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)];
+};
+
+/**
+ * The face over [start, end] of a take: { samples, onLens, shut, down, sharp, cy, h } — shares of
+ * the samples with the eyes on the lens and shut, how far the eyes look down (the median; above
+ * about 0.05 he reads below the lens), the sharpness against the take's sharpest moments (0–1),
+ * and where the face sits — or null with fewer than 2 samples.
+ */
+export function faceOver(scan, start, end) {
+  if (!scan?.rows?.length) return null;
+  const rows = scan.rows.filter((r) => r[COL.t] >= start - 0.25 && r[COL.t] <= end + 0.25);
+  if (rows.length < 2) return null;
+  const best = scan.rows.map((r) => r[COL.sharp]).sort((a, b) => b - a)[Math.min(2, scan.rows.length - 1)] || 1;
+  const r3 = (x) => Math.round(x * 1000) / 1000;
+  return {
+    samples: rows.length,
+    onLens: r3(rows.filter((r) => r[COL.gaze] < GAZE_ON).length / rows.length),
+    shut: r3(rows.filter((r) => r[COL.open] < EYES_SHUT).length / rows.length),
+    down: r3(median(rows.map((r) => r[COL.down]))),
+    sharp: r3(Math.min(1, median(rows.map((r) => r[COL.sharp])) / best)),
+    cy: r3(median(rows.map((r) => r[COL.cy]))),
+    h: r3(median(rows.map((r) => r[COL.h]))),
+  };
 }
 
-/** His head in each of these files, measured where it is not known yet; null for one that cannot be measured (a video is made without it). */
-export async function facesIn(files, { log = () => {}, root = rootDir(), ready = canMeasure, cut = cutOut, read = silhouette } = {}) {
-  const faces = [];
-  for (const file of files) {
-    const kept = keptFace(file, { root });
-    if (kept !== undefined || !ready()) {
-      faces.push(kept ?? null);
-      continue;
-    }
-    faces.push(await keptFor(keyOf(file), (dir) => measure(dir, file, { cut, read, log }), { root }).then((k) => k.facts.face, (err) => {
-      if (jobSignal()?.aborted) throw err; // a cancelled job ends here
-      log(`your face could not be measured in this take (${String(err.message).slice(0, 160)})`, null, 'warn');
-      return null;
-    }));
-  }
-  return faces;
+/** The picture part of an attempt, 0–1: eyes on the lens most, then eyes open, then a sharp face. */
+export const pictureOf = (f) => (f ? Math.round((0.6 * f.onLens + 0.25 * (1 - f.shut) + 0.15 * Math.min(1, f.sharp / 0.6)) * 1000) / 1000 : null);
+
+/** Where a take's face sits, over the whole take: { cy, h } medians, or null. */
+export function faceSpot(scan) {
+  if (!scan?.rows?.length) return null;
+  return { cy: median(scan.rows.map((r) => r[COL.cy])), h: median(scan.rows.map((r) => r[COL.h])) };
 }
 
-/** His head over the takes of one video: his face in the middle of them, his hair where it is highest, his neck where it is lowest; null when none was measured. */
-export function faceOf(faces) {
-  const known = faces.filter(Boolean);
-  if (!known.length) return null;
-  const of = (name) => known.map((f) => f[name]).sort((a, b) => a - b);
-  return { faceY: of('faceY')[Math.floor(known.length / 2)], headTop: of('headTop')[0], neck: of('neck').at(-1) };
+/**
+ * How far a cut from one take's face to another's jumps, 0–1 (0 = the same place and size; a
+ * tenth of the frame's height, or a quarter of the face's size, is a full jump), or null when unknown.
+ */
+export function faceJump(a, b) {
+  if (!a || !b || !(a.h > 0) || !(b.h > 0)) return null;
+  const pos = Math.abs(a.cy - b.cy) / 0.1;
+  const size = Math.abs(a.h - b.h) / Math.max(a.h, b.h) / 0.25;
+  return Math.round(Math.min(1, Math.max(pos, size)) * 1000) / 1000;
 }
 
-/** The same head as shares of the height of a picture of iw x ih, which may be taller than the 9:16 part it was measured in. */
-export function ownFace(face, { iw, ih }) {
-  const over = Math.max(1, ((ih / iw) * 9) / 16); // how many times as tall
-  const own = (y) => (over === 1 ? y : (y + (over - 1) / 2) / over);
-  return face && { faceY: own(face.faceY), headTop: own(face.headTop), neck: own(face.neck) };
-}
+// His hair and his beard reach past the face a scan measures (hairline to chin): shares of its height from its middle, read off real takes.
+const HAIR = -0.85;
+const BEARD = 0.55;
+const OUTLIERS = 1 / 8; // so many of the samples may lie beyond: he leans once, a hand is in front of his face
 
-/** The files a video's picture of him comes from: the takes it keeps, all on this computer, else its own clip. */
-export function picturesOf(db, pkg, clip) {
-  const ids = [...new Set((pkg.takePlan?.lines ?? []).filter((l) => l.status === 'kept').map((l) => l.takeId))];
-  const takes = ids.map((id) => db.get("SELECT path, sha256 FROM assets WHERE id = ? AND kind = 'take_video'", id)).filter((t) => t && fs.existsSync(t.path));
-  if (ids.length && takes.length === ids.length) return takes;
-  return clip ? [clip] : [];
+/**
+ * His head over the parts [{ scan, start, end }] of his takes that a video shows, as place.rule.js reads it (shares of the height of the 9:16 picture that is
+ * shown of a take): { faceY: the middle of his face, headTop: his hair where it is highest, neck: the end of his chin and beard where it is lowest }.
+ * Null when one of the parts was not scanned, or his face was not found there.
+ */
+export function headOver(parts) {
+  const over = (part) => (part.scan?.rows ?? []).filter((r) => r[COL.t] >= part.start - 0.25 && r[COL.t] <= part.end + 0.25).map((r) => ({ row: r, tall: Math.max(1, ((part.scan.tall ?? 0) * 9) / 16) }));
+  const samples = parts.map(over);
+  if (!parts.length || samples.some((rows) => !rows.length)) return null;
+  const at = (share, part) => {
+    const rows = samples.flat().map(({ row, tall }) => 0.5 + (row[COL.cy] + share * row[COL.h] - 0.5) * tall).sort((a, b) => a - b);
+    return Math.round(rows[Math.floor((rows.length - 1) * part)] * 1000) / 1000;
+  };
+  return { faceY: at(0, 0.5), headTop: at(HAIR, OUTLIERS), neck: at(BEARD, 1 - OUTLIERS) };
 }
