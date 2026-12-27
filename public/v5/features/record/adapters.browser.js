@@ -33,14 +33,14 @@ export const devices = Object.freeze({
 });
 
 export const recorder = Object.freeze({
-  start(stream) {
+  start(stream, { onPiece } = {}) {
     const picture = stream.getVideoTracks().length > 0;
     const mime = pickType(picture ? VIDEO_TYPES : AUDIO_TYPES);
     const rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), ...(picture ? { videoBitsPerSecond: 8_000_000 } : {}), audioBitsPerSecond: 128_000 });
     const chunks = [];
     let size = 0;
     let onError = () => {};
-    rec.ondataavailable = (ev) => { if (ev.data?.size) { chunks.push(ev.data); size += ev.data.size; } };
+    rec.ondataavailable = (ev) => { if (ev.data?.size) { chunks.push(ev.data); size += ev.data.size; onPiece?.(ev.data, chunks.length - 1); } };
     rec.onerror = (ev) => onError(ev.error ?? new Error('recorder'));
     // A microphone or camera pulled out in the middle ends its track: the take so far is kept and the screen says what happened.
     const gone = () => onError('unplugged');

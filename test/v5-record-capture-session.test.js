@@ -23,7 +23,12 @@ function rig({ openError = null, openErrors = [], stopResult = null, recorderErr
     close(stream) { log.push(['close']); stream.stop(); },
   };
   const handle = { errorCb: null, stop: async () => stopResult ?? { blob: { size: 5000 }, mime: 'video/webm' }, onError(fn) { handle.errorCb = fn; } };
-  const recorder = { start(stream, o) { if (startError) throw new Error('no recorder'); log.push(['rec', o.source]); return handle; } };
+  const recorder = { start(stream, o) { if (startError) throw new Error('no recorder'); log.push(['rec', o.source]); handle.piece = o.onPiece; return handle; } };
+  const kept = { log: [], answer: '' }; // the stand-in for keep.browser.js
+  const keep = {
+    writer: (take) => { kept.log.push(['writer', take]); return { put: async (n) => { kept.log.push(['put', take.id, n]); return kept.answer; } }; },
+    drop: (id) => kept.log.push(['drop', id]), hold: (id) => kept.log.push(['hold', id]), letGo: (id) => kept.log.push(['letGo', id]),
+  };
   const levels = { cb: null, detached: 0 };
   const meter = { attach(stream, cb) { if (meterError) throw new Error('no audio context'); levels.cb = cb; return () => { levels.detached += 1; }; } };
   const timers = {
@@ -31,10 +36,10 @@ function rig({ openError = null, openErrors = [], stopResult = null, recorderErr
     clearInterval: (id) => intervals.delete(id),
   };
   const urls = { made: 0, revoked: [] };
-  const s = createSession({ devices, recorder, meter, timers, now: () => clock, makeUrl: () => `blob:${++urls.made}`, revokeUrl: (u) => urls.revoked.push(u), makeId: (() => { let n = 0; return () => `t${++n}`; })(), onChange: () => log.push(['change']) });
+  const s = createSession({ devices, recorder, meter, timers, now: () => clock, makeUrl: () => `blob:${++urls.made}`, revokeUrl: (u) => urls.revoked.push(u), makeId: (() => { let n = 0; return () => `t${++n}`; })(), onChange: () => log.push(['change']), keep, video: 'v1', scriptVersion: 'ver1' });
   const go = (line) => { s.begin(line); for (let i = 0; i < 3; i += 1) tickAll(1000); };
   const tickAll = (ms) => { clock += ms; for (const { fn } of [...intervals.values()]) fn(); };
-  return { s, go, log, tickAll, intervals, handle, levels, tracks, urls, advance: (ms) => { clock += ms; } };
+  return { s, go, log, tickAll, intervals, handle, levels, tracks, urls, advance: (ms) => { clock += ms; }, kept, said: (what) => kept.log.filter((l) => l[0] === what).map((l) => l[1]) };
 }
 
 test('opening asks the browser, then lists the devices and picks the first', async () => {
@@ -372,4 +377,96 @@ test('the page being put away while recording finishes the take first, then the 
   assert.equal(r.s.state().takes[0].length, 1, 'the take was finished and kept');
   assert.notEqual(r.s.state().phase, 'recording', 'the phase does not stay on recording');
   assert.equal(r.s.canRecord(1), false);
+});
+
+const settle = () => new Promise((r) => setImmediate(r));
+const recordOne = async (r, line = 0) => { r.go(line); r.advance(2000); await r.s.stop(); };
+
+test('the take has its id when the recording starts, and every piece goes to the store as it comes', async () => {
+  const r = rig();
+  await r.s.open();
+  r.go(2);
+  assert.deepEqual(r.kept.log[0], ['writer', { id: 't1', video: 'v1', line: 2, source: 'voice', version: 'ver1' }]);
+  r.handle.piece({ size: 10 }, 0);
+  r.handle.piece({ size: 10 }, 1);
+  assert.deepEqual(r.kept.log.slice(1), [['put', 't1', 0], ['put', 't1', 1]]);
+  r.advance(2000);
+  await r.s.stop();
+  assert.equal(r.s.state().takes[2][0].id, 't1');
+  assert.deepEqual(r.said('drop'), [], 'not saved yet: the pieces stay');
+});
+
+test('Use this take, Delete and leaving the page delete the pieces; the page being put away does not', async () => {
+  const r = rig();
+  await r.s.open();
+  await recordOne(r);
+  r.s.saved(0, 't1');
+  assert.deepEqual(r.said('drop'), ['t1']);
+  await recordOne(r);
+  r.s.remove(0, 't2');
+  assert.deepEqual(r.said('drop'), ['t1', 't2']);
+  await recordOne(r);
+  r.s.release();
+  assert.deepEqual(r.said('drop'), ['t1', 't2']);
+  r.s.close();
+  assert.deepEqual(r.said('drop'), ['t1', 't2', 't3']);
+});
+
+test('leaving while it records deletes that recording, and a piece that still arrives is not stored', async () => {
+  const r = rig();
+  await r.s.open();
+  r.go(0);
+  r.s.close();
+  r.handle.piece({ size: 10 }, 0);
+  assert.deepEqual(r.said('drop'), ['t1']);
+  assert.deepEqual(r.said('put'), []);
+});
+
+test('a failed write does not stop the recording; the state says the take is only in this page', async () => {
+  for (const why of ['failed', 'space']) {
+    const r = rig();
+    await r.s.open();
+    r.go(0);
+    assert.deepEqual(r.s.state().onlyPage, {});
+    r.kept.answer = why;
+    r.handle.piece({ size: 10 }, 0);
+    await settle();
+    assert.deepEqual([r.s.state().phase, r.s.state().onlyPage.t1], ['recording', why]);
+  }
+});
+
+test('an empty take leaves nothing behind; a recorder that gives nothing back keeps the pieces for later', async () => {
+  let r = rig();
+  await r.s.open();
+  r.go(0);
+  await r.s.stop(); // no time passed: empty
+  assert.deepEqual(r.said('drop'), ['t1']);
+  r = rig();
+  await r.s.open();
+  r.handle.stop = async () => { throw new Error('gone'); };
+  await recordOne(r);
+  assert.deepEqual([r.said('drop'), r.said('letGo')], [[], ['t1']]);
+  r.s.close();
+  assert.deepEqual(r.said('drop'), []);
+});
+
+test('a recorder that cannot start leaves nothing behind', async () => {
+  const r = rig({ startError: true });
+  await r.s.open();
+  r.go(0);
+  assert.deepEqual(r.said('drop'), ['t1']);
+});
+
+test('a kept take comes back as a take of its line, held by this page, with the script it was read from', () => {
+  const r = rig();
+  const blob = { size: 4000, type: 'video/webm' };
+  assert.equal(r.s.restore({ id: 'old', line: 1, source: 'camera', seconds: 48, version: 'ver0' }, blob), true);
+  const [take] = r.s.state().takes[1];
+  assert.deepEqual([take.id, take.seconds, take.bytes, take.source, take.mime, take.used, take.readVersion], ['old', 48, 4000, 'camera', 'video/webm', false, 'ver0']);
+  assert.deepEqual(r.s.blobOf('old'), { blob, mime: 'video/webm' });
+  assert.deepEqual(r.said('hold'), ['old']);
+  for (let i = 0; i < 4; i += 1) assert.equal(r.s.restore({ id: 'n' + i, line: 1, source: 'camera', seconds: 1 }, blob), true);
+  assert.equal(r.s.restore({ id: 'sixth', line: 1, source: 'camera', seconds: 1 }, blob), false, 'the line is full');
+  r.s.close();
+  assert.equal(r.said('drop').length, 5, 'leaving is his choice for these too; the sixth stays in the store');
 });
