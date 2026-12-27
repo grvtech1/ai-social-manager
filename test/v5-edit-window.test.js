@@ -59,6 +59,7 @@ test('fromAnswer: nothing to follow (no job and no own-file section) fails at on
 
 test('statusText and notesOf: simple English for every phase', () => {
   assert.equal(statusText(IDLE), E.winIdle);
+  assert.match(E.winIdle, /finished video/, 'it says what he will see: the final look, not the plain player');
   assert.equal(statusText({ ...IDLE, phase: 'making', from: 75 }), E.winMaking.replace('{from}', '1:15'));
   assert.equal(statusText({ ...IDLE, phase: 'making', from: 75, preview: READY }), E.winMakingKept.replace('{from}', '1:15'));
   assert.equal(statusText({ ...IDLE, phase: 'ready', preview: READY }), E.winReady.replace('{from}', '0:12').replace('{to}', '0:20'));

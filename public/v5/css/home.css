@@ -24,7 +24,7 @@ details.band.tech-only:not([open]) { display: block; } /* no chip leads to a tec
 .band-row.block { background: var(--warn-bg); color: var(--warn-ink); }
 .band-row.block b { color: var(--warn-strong); }
 .band-row.warn { background: var(--warn-soft); color: var(--warn-ink); border: 1px solid var(--warn-soft-line); }
-.band-done { justify-self: start; margin: 0; padding: 6px 14px; border-radius: var(--r-ctl); background: var(--card); box-shadow: var(--sh-flat); font-size: 13px; font-weight: 700; color: var(--ink); }
+.band-done { justify-self: start; display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; margin: 0; padding: 6px 14px; border-radius: var(--r-ctl); background: var(--card); box-shadow: var(--sh-flat); font-size: 13px; font-weight: 700; color: var(--ink); }
 .band-row .fix { margin-left: auto; padding-left: 12px; font-size: 13px; text-align: right; }
 .band-row .band-go { flex: none; margin-left: auto; }
 .hm .band-row .band-go { min-height: 40px; padding: 0 12px; font-size: 13.5px; }

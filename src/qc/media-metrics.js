@@ -98,23 +98,26 @@ export function seriesFromRaw(buf) {
   return { m, mz, lumaMeans, darkShares };
 }
 
-/** Mean motion, the lowest 2 s window (mean of 20 steps) and the longest run of still steps, in seconds. */
+/** Mean motion, the lowest 2 s window (mean of 20 steps) and the longest run of still steps, in seconds, and where each of the two begins. */
 export function motionStats(m) {
-  if (m.length === 0) return { mean: 0, low2s: 0, stillRunS: 0 };
+  if (m.length === 0) return { mean: 0, low2s: 0, lowAt: null, stillRunS: 0, stillAt: null };
   // muse-eval divides a window by 20 even when the clip is shorter than 2 s; here a short clip is averaged over what it has
   let low = Infinity;
+  let lowAt = null;
   const windows = Math.max(1, m.length - (DETECTOR.windowSamples - 1));
   for (let i = 0; i < windows; i++) {
     const w = m.slice(i, i + DETECTOR.windowSamples);
-    low = Math.min(low, sum(w) / w.length);
+    const mean = sum(w) / w.length;
+    if (mean < low) [low, lowAt] = [mean, i / FPS];
   }
   let run = 0;
   let best = 0;
-  for (const x of m) {
+  let stillAt = null;
+  for (const [i, x] of m.entries()) {
     run = x < DETECTOR.stillBelow ? run + 1 : 0;
-    best = Math.max(best, run);
+    if (run > best) [best, stillAt] = [run, (i + 1 - run) / FPS];
   }
-  return { mean: sum(m) / m.length, low2s: low, stillRunS: best / FPS };
+  return { mean: sum(m) / m.length, low2s: low, lowAt, stillRunS: best / FPS, stillAt };
 }
 
 // numpy's median: the mean of the two middle values for an even count (the 12 neighbours of a step)
@@ -160,7 +163,9 @@ export function measuresOf(series) {
   return {
     motionMean: stats.mean,
     motionLow2s: stats.low2s,
+    lowAt: stats.lowAt,
     stillRunS: stats.stillRunS,
+    stillAt: stats.stillAt,
     cutsPerMin: +((changeTimes.length * 60) / durationS).toFixed(1),
     changeTimes,
     firstChangeS: changeTimes.length ? changeTimes[0] : null,
@@ -216,6 +221,8 @@ export async function measureAudio(file) {
 // ── the rows ──────────────────────────────────────────────────────────────────────────────────────
 
 const one = (x) => Number(x).toFixed(1);
+// The review page makes a button of a number after "at" (public/v5/features/review/jump.model.js).
+const where = (t) => (Number.isFinite(t) ? `, at ${one(t)} s` : '');
 // id -> [group, label]: the words of each row, used by the judged rows and by the skipped ones
 const LABELS = Object.freeze({
   'motion.mean': ['Video', 'The picture keeps moving'],
@@ -237,10 +244,10 @@ function pictureRows(m, lim) {
     judged('motion.mean', m.motionMean >= lim.motionMean,
       `Average motion is ${one(m.motionMean)} (wanted: ${lim.motionMean} or more).`, 'Add more movement: faster cuts, zooms or moving graphics.'),
     judged('motion.low2s', noLow || m.motionLow2s >= lim.motionLow2s,
-      `The quietest 2 seconds move ${one(m.motionLow2s)} (${noLow ? 'no limit is set for this kind of video' : `wanted: ${lim.motionLow2s} or more`}).`,
+      `The quietest 2 seconds${where(m.lowAt)}${Number.isFinite(m.lowAt) ? ',' : ''} move ${one(m.motionLow2s)} (${noLow ? 'no limit is set for this kind of video' : `wanted: ${lim.motionLow2s} or more`}).`,
       'Find the quiet stretch and add a cut, a zoom or a moving graphic there.'),
     judged('motion.still_run', m.stillRunS <= lim.stillRunS,
-      `The longest frozen stretch is ${one(m.stillRunS)} s (wanted: ${lim.stillRunS} s or less).`, 'Change the picture sooner: cut, zoom or move something.'),
+      `The longest frozen stretch is ${one(m.stillRunS)} s${where(m.stillAt)} (wanted: ${lim.stillRunS} s or less).`, 'Change the picture sooner: cut, zoom or move something.'),
     judged('cuts.per_min', m.cutsPerMin >= lim.cutsPerMin,
       `${one(m.cutsPerMin)} changes a minute (wanted: ${lim.cutsPerMin} or more).`, 'Add more cuts or new pictures.'),
     judged('video.black_frames', m.blackSeconds === 0,

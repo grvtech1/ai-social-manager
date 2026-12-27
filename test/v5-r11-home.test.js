@@ -76,7 +76,7 @@ const CHECKS = [
 test('setup: what only a technician can do says so and is not counted as his', () => {
   const rows = preflightRows({ checks: CHECKS });
   assert.deepEqual(hisRows(rows).map((r) => r.id), ['ffmpeg']);
-  const out = String(bandView(rows, { done: 4, total: 6 }));
+  const out = String(bandView(rows, { done: 4, total: 6, open: ['facebook', 'phone'] }));
   const [head, list] = out.split('</summary>');
   assert.match(head, /Setup needs 1 thing</, 'one count: his own');
   assert.doesNotMatch(out, /tools file/, 'no words of a technician');
@@ -84,14 +84,14 @@ test('setup: what only a technician can do says so and is not counted as his', (
   assert.equal(list.match(/A technician sets this up\. It is not counted as yours\./g).length, 2);
   assert.ok(list.indexOf('data-row="ffmpeg"') < list.indexOf('data-row="whisper"'), 'his own first');
   assert.doesNotMatch(out, /of 6/, 'one number in the list');
-  assert.match(list, /Brand, accounts, voice and phone are not all set up yet\./);
+  assert.match(list, /Not set up yet:/);
 });
 
 test('setup: with only a technician\'s rows the line is quiet, and the six steps keep their count', () => {
-  const out = String(bandView(preflightRows({ checks: CHECKS.slice(1) }), { done: 4, total: 6 }));
+  const out = String(bandView(preflightRows({ checks: CHECKS.slice(1) }), { done: 4, total: 6, open: ['facebook', 'phone'] }));
   assert.match(out, /<details class="band tech-only/);
   assert.match(out, /2 things wait for a technician/);
-  assert.match(out, /4 of 6 done/);
+  assert.match(out, /4 of 6 setup steps are done/);
 });
 
 test('Home has a quiet way into today\'s brief only when there is one', () => {

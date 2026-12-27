@@ -61,6 +61,8 @@ test('the server still writes its sentences the way they are read here', async (
   assert.match(still.detail, /^OK: The first change is at 0\.2 s/m);
   assert.deepEqual(seconds(still.detail), [], 'how long it stands still is no place, and a line that is fine is nothing to look at');
   assert.deepEqual(seconds(numbers({ firstChangeS: 4.2 }).detail), [4.2]);
+  assert.deepEqual(seconds(numbers({ stillRunS: 9.4, stillAt: 12.3 }).detail), [12.3], 'where it stands still is one');
+  assert.deepEqual(seconds(numbers({ motionLow2s: 1, lowAt: 20 }).detail), [20], 'and where it is dullest');
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jump-'));
   try {

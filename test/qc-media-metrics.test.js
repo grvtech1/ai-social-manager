@@ -73,16 +73,18 @@ test('seriesFromRaw: motion is the mean absolute step /255 units, content is the
 
 test('motionStats: mean, lowest 2 s window, longest still run in seconds', () => {
   const m = [...Array(20).fill(10), ...Array(20).fill(2)];
-  assert.deepEqual(motionStats(m), { mean: 6, low2s: 2, stillRunS: 0 });
+  assert.deepEqual(motionStats(m), { mean: 6, low2s: 2, lowAt: 2, stillRunS: 0, stillAt: null });
   const withStill = [5, ...Array(10).fill(0.2), 5, 0.1, 0.1, 5];
   assert.equal(motionStats(withStill).stillRunS, 1, '10 samples under 0.5 at 10 fps = 1.0 s');
+  assert.equal(motionStats(withStill).stillAt, 0.1, 'where the longest one begins');
+  assert.equal(motionStats([0.1, 5, 0.1, 0.1, 5, 0.1, 0.1]).stillAt, 0.2, 'of two that are as long: the first');
 });
 
 test('motionStats: still means strictly under 0.5; a clip shorter than 2 s uses what it has; nothing gives zeros', () => {
   assert.equal(motionStats([0.5, 0.5, 0.5]).stillRunS, 0);
   assert.equal(motionStats([0.49, 0.49, 0.5, 0.49]).stillRunS, 0.2);
   assert.equal(motionStats([4, 4, 4]).low2s, 4);
-  assert.deepEqual(motionStats([]), { mean: 0, low2s: 0, stillRunS: 0 });
+  assert.deepEqual(motionStats([]), { mean: 0, low2s: 0, lowAt: null, stillRunS: 0, stillAt: null });
 });
 
 // ── changes (muse-eval.py lines 102-111, with the content rule of the Bijli gate) ─────────────────
@@ -247,6 +249,13 @@ test('every limit is inclusive at its edge and warns just past it', () => {
   assert.equal(peak(-1.49), 'warn');
   assert.equal(st({ blackSeconds: 0.1, blackFirstAt: 0 }, 'A', 'video.black_frames'), 'warn');
   assert.equal(st({}, 'A', 'video.black_frames'), 'pass');
+});
+
+test('the still part and the dullest two seconds say where they are, once that is known', () => {
+  const r = rowsFor({ stillRunS: 4.2, stillAt: 12.3, motionLow2s: 1, lowAt: 20 }, 'A');
+  assert.equal(r['motion.still_run'].detail, 'The longest frozen stretch is 4.2 s, at 12.3 s (wanted: 1 s or less).');
+  assert.equal(r['motion.low2s'].detail, 'The quietest 2 seconds, at 20.0 s, move 1.0 (wanted: 3 or more).');
+  assert.equal(rowsFor({ stillRunS: 0, stillAt: null }, 'A')['motion.still_run'].detail, 'The longest frozen stretch is 0.0 s (wanted: 1 s or less).');
 });
 
 test('warn-only: seven rows in a fixed order, never a fail or a manual, even for the worst possible video', () => {

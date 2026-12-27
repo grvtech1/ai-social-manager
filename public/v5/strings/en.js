@@ -511,7 +511,7 @@ export const STRINGS = Object.freeze({
     // Editor 2c: a few seconds of the edit as it will look, made from his takes (no full render).
     winButton: 'Preview this section',
     winSection: 'Section {from} to {to}',
-    winIdle: 'Choose a sentence, then preview a few seconds of your edit from there.',
+    winIdle: 'Choose a sentence, then see a few seconds from there as the finished video will look.',
     winMaking: 'Making the section from {from}. This takes about half a minute.',
     winMakingKept: 'Making the section from {from}. The last one stays here until the new one is ready.',
     winReady: 'Section {from} to {to} is ready.',

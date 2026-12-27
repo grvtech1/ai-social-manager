@@ -35,8 +35,10 @@ test('setup steps done, today’s brief, the four keys', { skip, timeout: 600_00
       await open(width);
       await click(page, 'a[href="#preflight"]');
       await page.wait('document.querySelector("#preflight .band-done") !== null');
-      // release 11: with lines of his own the list has that one number, and says the six steps in words
-      assert.match(await textOf(page, '#preflight .band-done'), /^Brand, accounts, voice and phone are not all set up yet\.\s+Finish in Settings$/);
+      // with lines of his own the list has that one number, and names the steps that are missing: each is a way to its place
+      assert.match(await textOf(page, '#preflight .band-done'), /^Not set up yet:\s*YouTube\s*Instagram\s*Facebook\s*Phone$/);
+      const steps = await page.evalJs('[...document.querySelectorAll("#preflight .band-done a")].map((a) => [a.getAttribute("href"), a.getBoundingClientRect().height >= 44])');
+      assert.deepEqual(steps, ['youtube', 'instagram', 'facebook', 'phone'].map((f) => [`#/settings/accounts?field=${f}`, true]));
       assert.equal(await sideways(), false);
       await shot(`home-setup-${width}`);
     }

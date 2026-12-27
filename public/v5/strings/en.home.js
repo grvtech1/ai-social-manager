@@ -93,7 +93,7 @@ export const home = Object.freeze({
   setup: Object.freeze({
     again: 'Check again',
     checking: 'Checking…',
-    done: 'Brand, accounts, voice and phone: {done} of {total} done',
+    done: '{done} of {total} setup steps are done. Not yet:',
     same: 'Checked again, still the same. The app looks once a minute: after a fix, press again in a minute.',
     unread: 'The check did not answer. Is the app still running? Then press again.',
     gain: Object.freeze({
@@ -106,8 +106,8 @@ export const home = Object.freeze({
     technician: 'A technician sets this up. It is not counted as yours.',
     waitOne: '1 thing waits for a technician',
     waitMany: '{n} things wait for a technician',
-    notDone: 'Brand, accounts, voice and phone are not all set up yet.',
-    finish: 'Finish in Settings',
+    notDone: 'Not set up yet:',
+    steps: Object.freeze({ brand: 'Channel name and handle', youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook', voice: 'Voice', phone: 'Phone' }),
     aiFix: 'The app tries the other free AIs by itself. If scripts keep failing, look at the free AIs in AI settings.',
     places: Object.freeze({ operations: 'Open Backups and repairs', accounts: 'Open Accounts', ai: 'Open AI settings', personal: 'Open Your voice and photo' }),
   }),

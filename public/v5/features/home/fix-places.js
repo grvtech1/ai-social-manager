@@ -18,6 +18,14 @@ const PLACES = new Map([
 
 export const placeOf = (id) => PLACES.get(id) ?? null;
 
+const STEPS = new Map([
+  ['brand', '#/settings/brand?field=brand.name'],
+  ...['youtube', 'instagram', 'facebook', 'phone'].map((part) => [part, account(part).href]),
+  ['voice', '#/settings/voice?field=production.voice.provider'],
+]);
+/** Where one of the six setup steps (home.model.js setupDone) is done. */
+export const stepHref = (id) => STEPS.get(id);
+
 // Only a technician can do these (they are folders and programs named in a file of the app): they say so and are not his points.
 const TECHNICIAN = new Set(['whisper', 'zonos']);
 export const hisRows = (rows) => rows.filter((r) => !TECHNICIAN.has(r.id));

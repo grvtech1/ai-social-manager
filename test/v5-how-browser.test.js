@@ -162,6 +162,9 @@ test('how it looks: the drawing follows each choice and one press saves them all
     await open(videos.main.id);
     await sees("document.querySelector('.hs-frame image')");
     assert.equal(await sideways(), 0);
+    const seen = await page.evalJs("(() => { const box = (s, n = 0) => document.querySelectorAll(s)[n].getBoundingClientRect(); return { second: box('.hw-strip .hw-opts', 1).bottom, press: box('.hw-press').top, tall: box('.hw-frame').height }; })()");
+    assert.ok(seen.second <= seen.press, `the first two choices are in sight at once (${Math.round(seen.second)} px, the press begins at ${Math.round(seen.press)} px)`);
+    assert.ok(seen.tall >= 130, `the drawing can still be read (${Math.round(seen.tall)} px)`);
     await picture('open-390');
     await click(page, option('cardStyle', 'blue'));
     await says('This makes one new version');

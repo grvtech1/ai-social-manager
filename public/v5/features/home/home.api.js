@@ -20,7 +20,7 @@ async function phoneAdded(api) {
   }
 }
 
-/** The count in the head of the setup list -> { done, total }, or null when a reading failed. */
+/** The six setup steps -> { done, total, open }, or null when a reading failed. */
 export async function loadSetupDone(api) {
   try {
     const [core, accounts, phone] = await Promise.all([api('GET', '/api/settings'), api('GET', '/api/accounts'), phoneAdded(api)]);

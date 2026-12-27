@@ -2,7 +2,7 @@
 // (css/home.css).
 import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
-import { fixWords, gainWords, hisRows, placeOf } from './fix-places.js';
+import { fixWords, gainWords, hisRows, placeOf, stepHref } from './fix-places.js';
 import { briefModel } from '../../ui/brief.model.js';
 import { brief as B } from '../../strings/en.brief.js';
 import { storiesLink } from '../ideas/ways-in.js';
@@ -22,7 +22,8 @@ function goView(id, i) {
  * The setup list: his own lines first, a technician's after them. Closed, none of it is on the page (home.css): the chip in
  * the top bar says how many and opens it, and its own head closes it. With only a technician's lines there is no chip, so
  * the closed head stays as a quiet line. Nothing when there are no rows.
- * One number in the list: how many he has to do, and only without any of those the six setup steps ({ done, total } or null).
+ * One number in the list: how many he has to do, and only without any of those the six setup steps ({ done, total, open } or null).
+ * The steps that are missing are named, each a way to its place.
  */
 export function bandView(rows, done = null) {
   if (!rows.length) return html``;
@@ -40,9 +41,7 @@ export function bandView(rows, done = null) {
     const fix = fixWords(r);
     return html`<div class="band-row ${r.level}" data-row="${r.id}">${icon('warn', { small: true })}<span><b id="band-why-${i}">${r.message}</b>${gain ? html`<span class="gain">${gain}</span>` : ''}</span>${fix ? html`<span class="fix">${fix}</span>` : ''}${goView(r.id, i)}</div>`;
   });
-  const steps = !open ? '' : tech
-    ? html`<p class="band-done">${fmt(W.setup.done, done)}</p>`
-    : html`<p class="band-done">${W.setup.notDone} <a class="tlink" href="#/settings">${W.setup.finish}</a></p>`;
+  const steps = !open ? '' : html`<p class="band-done"><span>${tech ? fmt(W.setup.done, done) : W.setup.notDone}</span>${done.open.map((id) => html` <a class="tlink" href="${stepHref(id)}">${W.setup.steps[id]}</a>`)}</p>`;
   const most = done && done.done * 3 >= done.total * 2 ? ' small' : '';
   return html`<details class="band${tech ? ' tech-only' : ''}${most}" id="preflight"><summary class="band-chip ${level}">${icon('warn', { small: true })}<span>${label}</span>${heard}<span class="shut">${W.closeSetup}</span></summary><div class="band-list" role="group" aria-label="${H.preflightTitle}">${list}${steps}<p class="band-said" role="status" aria-live="polite"></p></div></details>`;
 }
