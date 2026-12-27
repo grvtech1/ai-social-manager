@@ -39,13 +39,13 @@ export function mountArrange({ view, editor, getRaw, getShown, useLine, reload, 
       view.querySelector('#pic-arr')?.scrollIntoView({ block: 'start', behavior: 'instant' });
       view.querySelector('.pic-pr[aria-selected="true"]')?.focus({ preventScroll: true });
     },
-    /** The desk; `more` = what stands under it, after the other lines for the cover. */
-    markup(more) {
+    /** The desk; `first` stands right under the row of slides, `more` under the other lines for the cover. */
+    markup(more, first = '') {
       const st = flow.state();
       const doc = editor.doc();
       const desk = deskOf({ doc, look: look(), shown: getShown(), at: st.at, drawing: drawing() });
       const other = linesView({ lines: lines(), src: desk.slides[0].src, low: lineIsLow(look(), doc.slides[0]), drawing: desk.drawing, st: line.state() });
-      return arrangeView(desk, { say: st, conflict: conflictView(editor.view()), more: html`${other}${more}` });
+      return arrangeView(desk, { say: st, conflict: conflictView(editor.view()), more: html`${first}${other}${more}` });
     },
   });
 }

@@ -7,6 +7,7 @@ import { MAKE } from '../../strings/en.pictures-make.js';
 import { fmt } from '../../strings/en.js';
 import { stateWord } from './pictures.list.model.js';
 import { isSetAside } from './again.model.js';
+import { smallLetters } from './small.model.js';
 
 const S = PIC.slide;
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -50,13 +51,14 @@ export function pictureModel(d, { keep = [] } = {}) {
     slides: Object.freeze(slides), total: slides.length, dimmed: reused, noSlides: slides.length === 0,
     caption: typeof d.caption === 'string' ? d.caption : null,
     issues: Object.freeze((Array.isArray(d.renderIssues) ? d.renderIssues : []).filter((x) => typeof x === 'string' && x.trim())),
+    small: smallLetters(d),   // the same notes, with the slide each one is about
     why: whyOf(d),
     links: Object.freeze({ instagram: safeLink(d.igUrl), facebook: safeLink(d.fbUrl), youtube: safeLink(d.ytUrl) }),
   });
 }
 
-/** How long the page waits before it reads the post again: null when nothing is running (it does not ask), a minute when the job is paused, a few seconds otherwise. */
-export const pollMs = (d) => (!d?.job ? null : d.job.status === 'paused' ? 60_000 : 3000);
+/** How long the page waits before it reads the post again (a job, or the checks of an imported design): null when nothing is running (it does not ask), a minute when the job is paused, a few seconds otherwise. */
+export const pollMs = (d) => (d?.job ? (d.job.status === 'paused' ? 60_000 : 3000) : d?.checking ? 3000 : null);
 
 /** The slide an arrow key (or Home or End) moves to: one step at a time, never past the ends; any other key keeps the slide. */
 export function slideKey(index, key, count) {

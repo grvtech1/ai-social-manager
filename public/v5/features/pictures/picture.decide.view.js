@@ -9,6 +9,7 @@ import { LOGO } from '../post/post.view.js';
 import { NAME } from '../../../v2/features/posts/publish-words.js';
 import { MAKE } from '../../strings/en.pictures-make.js';
 import { againAskView } from './again.view.js';
+import { MORE } from '../../strings/en.pictures-more.js';
 
 const A = PIC.act;
 const R = PIC.rows;
@@ -27,7 +28,8 @@ function sayView(st) {
 function mainView(main, st) {
   const why = main.disabled && main.reason && !st.hold && !st.busy ? main.reason : '';
   const button = html`<button type="button" class="btn k pic-main" data-pic="${main.key}" data-focus="main"${st.busy ? html` aria-busy="true"` : ''}${why ? html` aria-describedby="pic-why"` : ''}${main.disabled ? html` disabled` : ''}>${main.label}</button>`;
-  return { button, why: why ? html`<p class="pic-bar-why" id="pic-why">${why}</p>` : '' };
+  const anyway = main.anyway && why ? html`<button type="button" class="btn pic-anyway" data-pic="anyway" data-focus="anyway">${MORE.small.anyway}</button>` : '';
+  return { button: html`${anyway}${button}`, why: why ? html`<p class="pic-bar-why" id="pic-why">${why}</p>` : '' };
 }
 
 const againButton = html`<button type="button" class="btn pic-again-btn" data-pic="rewrite" data-focus="rewrite">${MAKE.again.open}</button>`;

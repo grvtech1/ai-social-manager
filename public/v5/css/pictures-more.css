@@ -1,0 +1,74 @@
+/* Picture posts, second half: a photo or his own picture on a slide (photo.view.js). The tokens of the paper desk; no dark surface, nothing under 13 px. */
+
+/* under the slides: a slip with two ways to put a picture on a slide */
+.pic-more { display: grid; gap: 8px; justify-self: start; max-width: 100%; padding: 14px 16px; background: var(--card); box-shadow: var(--sh-flat); }
+.pic-more .pic-h { margin: 0; }
+.pic-more-acts { display: flex; flex-wrap: wrap; gap: 10px; }
+.pic-more-say { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.pic-more-say:empty { display: none; }
+.pic-more-say.is-no { color: var(--red); }
+
+/* the sheet */
+.pic-ph { width: min(94vw, 640px); max-width: none; }
+.pic-dlg.pic-ph[open] { display: flex; flex-direction: column; width: min(94vw, 640px); }
+.pic-ph > * { flex: none; }
+.pic-ph .btn { min-height: 44px; }
+.pic-ph > .btn { align-self: flex-start; justify-content: center; }
+.pic-ph .pic-radios { margin: 0; padding: 0; }
+.pic-ph input[type=file] { padding: 9px 10px; }
+.pic-tick { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 10px 12px; background: var(--card); box-shadow: var(--sh-flat); }
+.pic-tick input { flex: none; width: 22px; height: 22px; }
+.pic-ph-picked { display: flex; align-items: center; gap: 14px; }
+.pic-ph-picked img { max-width: 120px; max-height: 160px; border: 6px solid var(--card); box-shadow: var(--sh); background: var(--well); }
+.pic-ph-picked p { min-width: 0; overflow-wrap: anywhere; }
+
+/* what the search found: prints with the name of who took each */
+.pic-ph-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 18px 16px; margin: 4px 0 0; padding: 0; list-style: none; }
+.pic-ph-row { display: grid; gap: 8px; align-content: start; min-width: 0; padding: 8px; background: var(--card); box-shadow: var(--sh); }
+.pic-ph-row img, .pic-ph-none { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--well); }
+.pic-ph-none { display: grid; place-items: center; font-size: var(--fs-help); color: var(--muted); }
+.pic-ph-credit { font-size: var(--fs-help); color: var(--ink2); overflow-wrap: anywhere; }
+.pic-ph-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pic-ph-acts .btn { min-height: 44px; }
+.pic-ph-acts .link { display: inline-flex; align-items: center; min-height: 44px; }
+
+/* small letters: the note itself is the press */
+.pic-small { display: block; width: 100%; min-height: 44px; border: 0; text-align: left; font: inherit; font-size: var(--fs-help); cursor: pointer; }
+.pic-small u { font-weight: 700; text-underline-offset: 3px; }
+
+/* an imported design: its one press sits in the line that says why */
+.pic-inline-act { display: inline-flex; align-items: center; min-height: 44px; margin: -12px 0; padding: 0; color: var(--link); font-size: var(--fs-help); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.pic-problems { margin: 0; padding-left: 18px; font-size: var(--fs-help); overflow-wrap: anywhere; }
+
+/* for another app: one small press in the caption's own heading line, and its sheet */
+.pic-cap-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pic-cap-head .pic-h { min-width: 0; }
+.pic-cap-head .pic-inline-act { flex: none; white-space: nowrap; }
+.pic-dlg.pic-sh[open] { display: flex; flex-direction: column; width: min(94vw, 520px); }
+.pic-sh > * { flex: none; }
+.pic-sh .btn { min-height: 44px; justify-content: center; }
+.pic-sh-files { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.pic-sh-files a { display: grid; gap: 4px; justify-items: center; min-height: 44px; font-size: var(--fs-help); font-weight: 700; color: var(--link); }
+.pic-sh-files img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border: 4px solid var(--card); box-shadow: var(--sh-flat); background: var(--well); }
+
+/* drafts every morning: one folded slip under the list */
+.pic-daily { max-width: 620px; margin: 22px 0 0; background: var(--card); box-shadow: var(--sh-flat); }
+.pic-daily summary { display: flex; align-items: center; min-height: 44px; padding: 8px 16px; font-weight: 900; cursor: pointer; }
+.pic-daily summary::before { content: '+'; margin-right: 10px; font-size: 20px; }
+.pic-daily[open] summary::before { content: '-'; }
+.pic-daily-body { display: grid; gap: 12px; padding: 4px 16px 16px; }
+.pic-daily-body .pic-radios { margin: 0; padding: 0; }
+.pic-daily-row { grid-template-columns: repeat(4, max-content); gap: 2px 24px; }
+.pic-daily-save { justify-self: start; min-height: 44px; }
+
+/* the AI label: one tick, with the slides or under Where it goes */
+.pic-ai { display: grid; gap: 4px; justify-self: start; max-width: 100%; }
+.pic-ai .pic-tick { align-items: center; }
+
+/* one picture instead of slides, and the short description of a single */
+.pic-single { display: grid; gap: 8px; justify-self: start; max-width: 100%; padding: 14px 16px; background: var(--card); box-shadow: var(--sh-flat); }
+.pic-single .pic-h { margin: 0; }
+.pic-single .btn { justify-self: start; min-height: 44px; }
+.pic-single .link, .pic-alt .link { display: inline-flex; align-items: center; min-height: 44px; }
+.pic-alt { display: grid; gap: 8px; }
+.pic-alt .btn { justify-self: start; min-height: 44px; }

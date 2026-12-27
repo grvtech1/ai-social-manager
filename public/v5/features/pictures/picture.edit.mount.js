@@ -53,7 +53,7 @@ export function mountEditing({ view, id, raw, read, getRaw, repaint, patchBar, o
     /** The editing parts for pictureView, in the post's own slots. */
     parts() {
       const v = editor.view();
-      return { section: editView(v), caption: v.open ? captionEditView(v) : null, ask: editAskView(v), bar: editBarView(v) };
+      return { section: editView({ ...v, single: getRaw()?.spec?.format === 'single' }), caption: v.open ? captionEditView(v) : null, ask: editAskView(v), bar: editBarView(v), canWrite: v.can };
     },
     /** Draws the whole page without the fields that go counting as "he left the field", keeping the caret of the box he types in. */
     around: (draw) => { heldFocus = focusKeyIn(view); wire.quiet(() => keepCaret(view, draw)); },
