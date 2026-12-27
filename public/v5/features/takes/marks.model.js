@@ -32,7 +32,10 @@ export function numbersText(numbers) {
 }
 
 /** "line 3", "lines 1 to 4" (or points, for an older choice made point by point). */
-export const namedText = (unit, numbers) => fmt(numbers.length === 1 ? TAKES[unit] : TAKES[`${unit}s`], { a: numbersText(numbers) });
+export function namedText(numbers) {
+  const once = [...new Set(numbers)]; // two sentences of one line name it once
+  return fmt(once.length === 1 ? TAKES.line : TAKES.lines, { a: numbersText(once) });
+}
 
 const OVERLAP = 0.2; // seconds: a range that only touches a used part does not change the choice
 /** The used parts ({ start, end, n }) a range takes something from. */
