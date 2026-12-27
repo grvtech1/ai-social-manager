@@ -9,7 +9,8 @@ details.band.tech-only:not([open]) { display: block; } /* no chip leads to a tec
 .band.small .band-row { padding-block: 4px; }
 .band.small .gain { display: none; }
 .hmore { display: none; }
-.brief-link { justify-self: start; min-height: 44px; margin: 0 0 8px; padding: 0; border: 0; background: none; }
+.brief-link { justify-self: start; min-height: 44px; margin: 0 0 8px; padding: 0; border: 0; background: none; color: var(--link); font-size: var(--fs-help); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.band-done .tlink { display: inline-flex; align-items: center; min-height: 44px; color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
 .band-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 14px; border-radius: var(--r); font-size: 13.5px; font-weight: 700; color: var(--warn-ink); cursor: pointer; list-style: none; }
 .band-chip::-webkit-details-marker { display: none; }
 .band-chip.warn { background: var(--warn-soft); border: 1px solid var(--warn-soft-line); }
