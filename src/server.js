@@ -336,7 +336,8 @@ async function main() {
     let url;
     const matched = freeze.watch(req, res);
     try {
-      url = new URL(req.url, `http://${HOST}:${PORT}`);
+      url = URL.parse(req.url, `http://${HOST}:${PORT}`);
+      if (!url) return send(res, 404, { ok: false, data: null, error: { code: 'not_found', message: 'Unknown endpoint' } }); // "//" is no address
       // /b/<hash>/v5|v2|js/... is the same file as the path without the start. It is cut off HERE, before the guard, the phone's
       // block list and the shell check, so no rule is passed by. Only GET; anything else under /b/ is not found.
       let asset = null;
