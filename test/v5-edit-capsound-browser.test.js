@@ -592,30 +592,28 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
     for (const width of [1440, 390]) {
       await open(width);
       await click(page, '[data-goline="3"]');
-      await sleep(1500);
-      console.log('P5DIAG', width, await evalJs(`JSON.stringify({ cap: document.querySelector('#e-cap')?.innerHTML.slice(0, 600), on: document.querySelector('.ln.is-on, .ln[aria-current]')?.dataset.line, lines: document.querySelectorAll('.ln[data-line]').length, three: document.querySelector('.ln[data-line="3"]')?.textContent.slice(0, 90) })`));
       await click(page, `[data-goline="${LINE}"]`);
       await has('#e-cap-text');
-      await has('#e-cap [data-cs="earlier"]');
+      await has('.cap-move [data-cs="earlier"]');
       await stands('As it is spoken');
       for (const words of ['0.1 s earlier', '0.2 s earlier']) {
-        await click(page, '#e-cap [data-cs="earlier"]');
+        await click(page, '.cap-move [data-cs="earlier"]');
         await stands(words);
       }
       assert.deepEqual(stored(), [-2]);
       await calm(width, `the move row at ${width}`);
       await page.evalJs("document.querySelector('.cap-move').scrollIntoView({ block: 'nearest' })");
       await seen(`caption-moved-${width}`);
-      await click(page, '#e-cap [data-cs="unmove"]');
+      await click(page, '.cap-move [data-cs="unmove"]');
       await stands('As it is spoken');
       assert.deepEqual(stored(), []);
     }
     for (let n = 1; n <= 5; n += 1) {
-      await click(page, '#e-cap [data-cs="later"]');
+      await click(page, '.cap-move [data-cs="later"]');
       await stands(`0.${n} s later`);
     }
-    assert.equal(await evalJs(`document.querySelector('#e-cap [data-cs="later"]').getAttribute('aria-disabled')`), 'true');
-    await click(page, '#e-cap [data-cs="unmove"]');
+    assert.equal(await evalJs(`document.querySelector('.cap-move [data-cs="later"]').getAttribute('aria-disabled')`), 'true');
+    await click(page, '.cap-move [data-cs="unmove"]');
     await stands('As it is spoken');
   });
 });
