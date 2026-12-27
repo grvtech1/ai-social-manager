@@ -81,7 +81,7 @@ button.fe-cut:hover::after { border-top-color: var(--ink2); }
 @media (max-width: 640px) {
   .fe-bar { padding-left: 10px; }
   .fe-open { margin-left: 0; }
-  .edoc { padding-top: 10px; }
+  .edoc:has(.fe-slip) { padding-top: 10px; }
   .fe-slip { gap: 7px; margin-top: 4px; padding: 13px 12px 10px; }
   .fe-q { gap: 8px; padding-top: 7px; }
   .fe-short { padding: 12px 12px 8px; }
