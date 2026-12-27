@@ -32,7 +32,8 @@ const browserState = /\b(?:document|window|localStorage|location)\b|\bfetch\s*\(
 /** Checks one file's source and returns what it imports. */
 function check(file, source) {
   const src = source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
-  assert.doesNotMatch(src.replace(imports, ''), browserState, file);
+  // A quoted key such as 'editor.window-preview': is the name of a type of job, not the browser's window.
+  assert.doesNotMatch(src.replace(imports, '').replace(/'[a-z]+(?:\.[a-z_-]+)+'\s*:/g, ''), browserState, file);
   return [...src.matchAll(imports)].map(([, spec]) => {
     const target = path.posix.resolve('/' + path.posix.dirname(file), spec).slice(1);
     // Windows resolves any letter case, so the rules compare in lower case.
@@ -60,6 +61,8 @@ test('the guard catches browser state, network calls and a mixed-case import', (
     assert.throws(() => check(file, source), /a\.model|->/, source);
   }
   assert.deepEqual(check(file, "export const BY = ['import', 'reels.render'];"), []);
+  assert.deepEqual(check(file, "export const N = { 'editor.window-preview': 'A part' };"), []);
+  assert.throws(() => check(file, "const w = { at: window.name };"), /a\.model/);
   assert.doesNotThrow(() => check(file, "import { a } from '../../../v2/features/stats/best-of.js'; const fetched = 1;"));
 });
 
