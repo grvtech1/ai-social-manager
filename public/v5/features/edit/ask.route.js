@@ -26,6 +26,7 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, r
   let shown = false;
   let on = null; // the switch, as the settings and then the server say; null: not looked at yet
   let view = null; // the server's last answer
+  let gone = ''; // the list the server would not take any more, though it may still call it ready (his words were heard anew)
   let text = ''; // his wish, as it stands in the box
   let seen = ''; // the answer he looked at last, with where it stood
   let last = { wish: '', tries: 0 }; // the wish asked last on this page
@@ -38,7 +39,7 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, r
   let drawn = { slot: null, markup: '', line: null, lineText: '' };
 
   const rev = () => state().s.draft.rev;
-  const phase = () => phaseOf(view, rev());
+  const phase = () => { const is = phaseOf(view, rev()); return is === 'ready' && view.id === gone ? 'stale' : is; };
   const facts = () => { const { s, doc, clock } = state(); return { doc, clock, roll: s.take.roll, pkg: s.plan, settings: s.raw.settings, speed: s.speed }; };
   const items = () => (phase() === 'ready' ? askItems(view, facts()).map((it) => (only.can() ? it : { ...it, play: null })) : []);
   const answerNow = () => `${view?.id} ${phase()}`;
@@ -140,6 +141,7 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, r
     const misfits = misfitsOf(err);
     if (misfits.size) { picked = { ...picked, misfits, ticks: new Set([...picked.ticks].filter((i) => !misfits.has(i))) }; say = null; tell([...misfits.values()][0]); return false; }
     if (err?.code === 'suggest_not_enabled') { on = false; return false; }
+    if (err?.code === 'suggest_stale') gone = view.id;
     if (['suggest_stale', 'suggest_used'].includes(err?.code)) await readAgain();
     await read({ inTurn: true });
     if (n && lostReply(err) && phase() === 'accepted') { await readAgain(); took(n); return true; }

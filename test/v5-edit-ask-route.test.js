@@ -195,7 +195,7 @@ test('one panel at a time: What changed puts it away, and the other way round', 
 
 /** Another window of the app changed the edit: the server holds a newer one than this page. */
 const elsewhere = (p) => { p.state.rev += 1; p.state.pkg = { ...p.state.pkg, takePlan: { ...p.state.pkg.takePlan, lines: p.state.pkg.takePlan.lines.map((l) => (l.id === 's2:1' ? { ...l, status: 'dropped' } : l)) } }; };
-const at = (draftRev) => ready({ proposal: { ...ready().proposal, draftRev } });
+const at = (draftRev) => ready({ id: 'job_2', proposal: { ...ready().proposal, draftRev } });
 
 test('the edit was changed in another window: the answer for that edit gives its list here, over the newest words', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -229,6 +229,18 @@ test('"Do these" on a list that another window made old: the edit is read again,
   t.mock.timers.tick(2000);
   await settle();
   assert.match(panel(p), /Do these 2/);
+});
+
+test('"Do these" on words a new listening changed: the server still calls the list ready, but it goes, and he can ask again with his wish', async (t) => {
+  const { p } = await screen(t, ready());
+  await p.click({ askfor: 'show' });
+  p.refuseWrite(1, 409, { code: 'suggest_stale', message: 'The video changed since this suggestion: ask again' });
+  await p.click({ askfor: 'do' });
+  assert.match(panel(p), /the list you had does not fit any more\. Ask again\./);
+  assert.doesNotMatch(panel(p), /Do these/, 'a list that can never be used is not shown again');
+  assert.match(panel(p), /<textarea[^>]*>cut what I say twice<\/textarea>/);
+  await p.click({ askfor: 'send' });
+  assert.deepEqual(posts(p, '/propose').map((w) => w.body.request), ['cut what I say twice']);
 });
 
 test('what he typed stays in the box when what stands above it goes, and only what stands in the box is sent', async (t) => {
