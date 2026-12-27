@@ -13,7 +13,7 @@ details.band.tech-only:not([open]) { display: block; } /* no chip leads to a tec
 .hmore { display: none; }
 .dcol { display: grid; justify-items: start; min-width: 0; }
 .brief-link { min-height: 40px; margin: 0; padding: 0; border: 0; background: none; color: var(--link); font-size: var(--fs-help); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-.band-done .tlink { display: inline-flex; align-items: center; min-height: 44px; color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
+.band-done .tlink { display: flex; align-items: center; min-height: 44px; color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
 .band-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 14px; border-radius: var(--r); font-size: 13.5px; font-weight: 700; color: var(--warn-ink); cursor: pointer; list-style: none; }
 .band-chip::-webkit-details-marker { display: none; }
 .band-chip.warn { background: var(--warn-soft); border: 1px solid var(--warn-soft-line); }
@@ -103,7 +103,7 @@ h1.sec { font-size: 32px; }
 .hf img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .hf.paper { display: grid; place-content: center; padding: 10%; background: var(--cream); color: var(--ink2); }
 .hf.slip { background: var(--slip); }
-.pt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; font-size: var(--fs-min); font-weight: 900; line-height: 1.2; overflow-wrap: anywhere; }
+.pt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; font-size: var(--fs-min); font-weight: 900; line-height: 1.2; overflow-wrap: anywhere; hyphens: auto; }
 
 /* the one thing now, and beside it the pile of what else needs him */
 .desk { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 40px; }
