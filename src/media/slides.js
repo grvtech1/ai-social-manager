@@ -7,7 +7,8 @@ import { Resvg, renderAsync } from '@resvg/resvg-js';
 import { evenLines, fitText, fontPaths, measure } from './fonts.js';
 import { truncate } from '../core/util.js';
 import { styleOfSettings, styleDefs, badgeSvg, badgeInk, tagSvg } from './card-style.js';
-import { facePlacement } from '../../public/v5/features/edit/place.rule.js';
+import { wallSvg } from './wall-above.js';
+import { HAIR_GAP, hisPlace } from '../../public/v5/features/edit/place.rule.js';
 
 export const W = 1080;
 export const H = 1920;
@@ -100,7 +101,6 @@ export const FACE_SPLIT_AT = 0.56;
 // Face-first layout: where he stands in the frame is one rule for the render, the player and the sketch. With cards over him the
 // middle of his face sits at 56 % of the height, which leaves the upper part for them.
 export { CARDS_AT as FACE_FULL_AT, facePlacement } from '../../public/v5/features/edit/place.rule.js';
-export const FACE_FEATHER = 90;
 
 /**
  * Face-first geometry: your face fills the frame; each point's visual is a floating card over
@@ -150,6 +150,10 @@ export function floatingCardSvg(innerSvg, card) {
 }
 
 const HOOK_LEAST = 44; // the smallest letters of the hook line
+const HOOK_PAD = 14; // round the hook line's own picture, for its shadow
+
+/** The most the hook line's own picture may be high to stay clear of hair at this row. */
+export const hookRoom = (settings, hairAt) => hairAt - HAIR_GAP + HOOK_PAD - faceFrame(settings).hookY;
 
 /** The white-box hook line (bold black text) at most `maxH` high, as content placed at (x, y), plus its size. */
 function hookBox(line, x = 0, y = 0, maxH = Infinity) {
@@ -173,33 +177,25 @@ const HOOK_SHADOW = '<defs><filter id="hs" x="-10%" y="-20%" width="120%" height
 
 /** The hook line as its own transparent PNG-ready SVG (overlaid over your face at the start), at most `maxH` high while its letters still read. */
 export function hookBoxSvg(line, maxH = Infinity) {
-  const pad = 14;
+  const pad = HOOK_PAD;
   const box = hookBox(line, pad, pad, maxH - pad * 2);
   return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${box.w + pad * 2}" height="${box.h + pad * 2}">${HOOK_SHADOW}${box.svg}</svg>`, w: box.w + pad * 2, h: box.h + pad * 2, overflow: box.overflow };
 }
 
-/** Cover for the face-first layout: your face full frame and the hook line in the white box. */
-export function coverFaceSvg(pkg, settings, still, line) {
+/** Cover for the face-first layout: your face full frame, at its `place` in the video (place.rule.js), and the hook line in the white box above your hair. */
+export function coverFaceSvg(pkg, settings, still, line, place = hisPlace({ iw: still.width, ih: still.height, focusY: pkg.presenter?.focusY ?? settings.presenter.focusY })) {
   const mime = /.png$/i.test(still.file) ? 'image/png' : 'image/jpeg';
   const b64 = fs.readFileSync(still.file).toString('base64');
-  const faceY = pkg.presenter?.focusY ?? settings.presenter.focusY;
-  // Same placement as the video (facePlacement), so the cover matches the first frame.
-  const place = facePlacement({ iw: still.width, ih: still.height, faceY });
   const iw = Math.round(still.width * place.scale);
   const ih = Math.round(still.height * place.scale);
-  const ix = Math.round((W - iw) / 2);
-  const href = `data:${mime};base64,${b64}`;
-  const sharp = `<image href="${href}" x="${ix}" y="${place.shift - place.cropY}" width="${iw}" height="${ih}" preserveAspectRatio="none"/>`;
+  const him = `<image id="him" href="data:${mime};base64,${b64}" x="${Math.round((W - iw) / 2)}" y="${-place.cropY}" width="${iw}" height="${ih}" preserveAspectRatio="none"/>`;
   const picture = place.shift
-    ? `<defs><filter id="bl"><feGaussianBlur stdDeviation="28"/></filter>`
-      + `<linearGradient id="fe" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff" stop-opacity="1"/></linearGradient>`
-      + `<mask id="mk"><rect x="0" y="${place.shift}" width="${W}" height="${FACE_FEATHER}" fill="url(#fe)"/><rect x="0" y="${place.shift + FACE_FEATHER}" width="${W}" height="${H}" fill="#fff"/></mask></defs>`
-      + `<image href="${href}" x="${ix}" y="0" width="${iw}" height="${ih}" preserveAspectRatio="none" filter="url(#bl)"/><rect width="${W}" height="${H}" fill="#000" fill-opacity="0.25"/>`
-      + `<g mask="url(#mk)">${sharp}</g>`
-    : sharp;
+    ? `<defs>${him}</defs><use href="#him" y="${place.shift}"/>${wallSvg({ w: W, shift: place.shift, hair: place.hairAt - place.shift, picture: '#him' })}`
+    : him;
   const frame = faceFrame(settings);
-  const probe = hookBox(line);
-  const box = hookBox(line, Math.round((W - probe.w) / 2), frame.hookY);
+  const room = hookRoom(settings, place.hairAt) - HOOK_PAD;
+  const probe = hookBox(line, 0, 0, room);
+  const box = hookBox(line, Math.round((W - probe.w) / 2), frame.hookY, room);
   return {
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${HOOK_SHADOW}${picture}${box.svg}</svg>`,
     overflow: box.overflow ? ['cover hook line too long'] : [],

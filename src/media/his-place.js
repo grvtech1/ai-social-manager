@@ -1,0 +1,55 @@
+// His place in a video built round his face (place.rule.js), from what the app knows before anything is encoded: what the whole video plans above him and where
+// his head is in his takes. The finished video, a quick look, one section of it and the player all ask here, so they all show him in the same place.
+import { parseJson } from '../core/util.js';
+import { layoutAwareApprovedKey } from '../moves/index.js';
+import { placeOf } from '../../public/v5/features/edit/place.rule.js';
+import { aboveHim } from './above-him.js';
+import { insertDrawState } from './insert-overlay.js';
+import { lookOf } from './look.js';
+import { matteEngine, matteModelReady } from './matte.js';
+import { headOver, scanTakeFace } from './take-face.js';
+
+const rowOf = (db, id) => (id ? db.get('SELECT * FROM assets WHERE id = ?', id) : null);
+const notesOf = (row) => parseJson(row?.meta_json, null) ?? {};
+const SPARSE = Object.freeze({ rate: 0.5, maxSeconds: 120, timeoutMs: 3 * 60_000 }); // one picture every two seconds says where he sits
+
+/**
+ * His head in what the video shows of him { faceY, headTop, neck } (take-face.js headOver), or null when nobody measured it: over the parts of the takes his
+ * clip is (or will be) joined from, else over the clip itself. The cloud's copy of a clip brings it along (`head`): the scans stay on this computer.
+ */
+export function headIn(db, pkg, clip = rowOf(db, pkg.presenter?.assetId)) {
+  const notes = notesOf(clip);
+  if (notes.head) return notes.head;
+  const parts = clip && !notes.joinedFrom ? [] : (pkg.takePlan?.points ?? []).filter((p) => p.takeId);
+  if (parts.length) return headOver(parts.map((p) => ({ scan: notesOf(rowOf(db, p.takeId)).takeFace, start: p.start, end: p.end })));
+  return headOver([{ scan: notes.takeFace, start: 0, end: Infinity }]);
+}
+
+/** A clip that was not joined from takes is scanned once, as the takes are (takes-job.js), and keeps its scan. Without the Python of the covers nothing happens. */
+export async function scanOwnClip(db, pkg, { log = () => {}, scan = scanTakeFace } = {}) {
+  const clip = rowOf(db, pkg.presenter?.assetId);
+  const notes = notesOf(clip);
+  if (!clip || notes.joinedFrom || notes.takeFace || notes.head) return;
+  const takeFace = await scan(clip.path, SPARSE).catch((err) => {
+    log(`your face could not be measured in this clip (${String(err.message).slice(0, 160)})`, null, 'warn');
+    return null;
+  });
+  if (takeFace) db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...notes, takeFace }), clip.id);
+}
+
+/** Whether the finished video has his cut-out, so that its title stands behind his head; a quick look has none, and shows him in that place all the same. */
+const willCutOut = (pkg) => (pkg.presenter?.background === 'studio' || lookOf(pkg) === 'depth') && (matteEngine() === 'rvm' || matteModelReady() || process.env.ASM_NO_MODEL_DOWNLOADS !== '1');
+
+/** A row of the whole picture as a row of what is left when its black bars are cut off. */
+const inside = (head, bars) => (bars && head ? Object.fromEntries(Object.entries(head).map(([k, y]) => [k, (y * bars.ih - bars.y) / bars.h])) : head);
+
+/**
+ * { above: what the whole video plans above him (place.rule.js NOTHING_ABOVE), head, at(size, { cutOut, bars }) }: at() is his place for his picture of
+ * iw x ih, with `faceY`, the height of that picture he is framed by.
+ */
+export function placing({ db, settings, version, pkg }) {
+  const cards = insertDrawState({ db, settings, version, pkg, clip: null }) !== null || layoutAwareApprovedKey(db, version.id, true) !== null;
+  const above = { ...aboveHim({ db, settings, pkg, cards }), cutOut: willCutOut(pkg) };
+  const head = headIn(db, pkg);
+  return { above, head, at: (size, { cutOut, bars = null } = {}) => placeOf({ settings, pkg, known: { above, head: inside(head, bars) }, size, cutOut }) };
+}

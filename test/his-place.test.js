@@ -2,7 +2,7 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CARDS_AT, facePlacement, hisPlace, NOTHING_ABOVE, standsLow } from '../public/v5/features/edit/place.rule.js';
+import { CARDS_AT, facePlacement, framedBy, hisPlace, NOTHING_ABOVE, ownFace, standsLow } from '../public/v5/features/edit/place.rule.js';
 
 const PORTRAIT = { iw: 1080, ih: 1920 };
 const LANDSCAPE = { iw: 1920, ih: 1080 };
@@ -87,6 +87,25 @@ test('no picture is moved by more than a quarter of the height, nor lower than t
   assert.equal(at(PORTRAIT, 0.2, far).shift, 480);
   assert.equal(Math.round(at(PORTRAIT, 0.5, far).faceAt * 100), 56);
   assert.equal(at(PORTRAIT, 0.6, far).shift, 0);
+});
+
+test('his own number of "How it looks" frames him where cards lie over him, and the rows told are still those of his real face', () => {
+  const settings = { presenter: { focusY: 0.4 } };
+  const face = measured(0.37);
+  assert.equal(framedBy(settings, { presenter: { focusY: 0.4 } }, face), 0.37, 'the number of Setup is no choice of his');
+  assert.equal(framedBy(settings, {}, null), 0.4);
+  assert.equal(framedBy(settings, { presenter: { focusY: 0.3 } }, face), 0.3);
+  const lower = hisPlace({ ...PORTRAIT, focusY: 0.3, face, above: CARD, safeTop: 220 });
+  assert.deepEqual([lower.shift, Math.round(lower.faceAt * 1920)], [480, 1190]);
+  assert.equal(hisPlace({ ...PORTRAIT, focusY: 0.3, face, above: TITLE, safeTop: 220 }).shift, 0, 'without cards he stays as he filmed himself');
+});
+
+test('what was measured in the 9:16 middle of a picture is told as shares of the whole picture', () => {
+  const face = { faceY: 0.4, headTop: 0.3, neck: 0.5 };
+  assert.deepEqual(ownFace(face, PORTRAIT), face);
+  assert.deepEqual(ownFace(face, LANDSCAPE), face);
+  assert.ok(Math.abs(ownFace(face, { iw: 1080, ih: 2160 }).faceY - (0.4 * 1920 + 120) / 2160) < 1e-9);
+  assert.equal(ownFace(null, { iw: 1080, ih: 2160 }), null);
 });
 
 test('asked again about the picture it moved, it moves nothing more (the studio places him first, the frame after it)', () => {

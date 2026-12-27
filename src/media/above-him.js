@@ -3,13 +3,13 @@
 import { fileInserts } from '../content/edit-inserts.js';
 import { hookLineOf } from '../qc/hook.js';
 import { leastBeatZone, sceneBeats } from './beats.js';
-import { HAIR_GAP, insertCardBox } from './insert-overlay.js';
+import { insertCardBox } from './insert-overlay.js';
 import { CARD_VISUALS, clipSourceFor, opensWithFace, sceneLayouts } from './render.js';
-import { faceFrame, hookBoxSvg } from './slides.js';
+import { hookBoxSvg, hookRoom } from './slides.js';
+import { HAIR_GAP } from '../../public/v5/features/edit/place.rule.js';
 
 /** The room a print of his own file needs above his head. */
 export const PRINT_ROOM = 300;
-const HOOK_EDGE = 14; // of the title's picture that is only shadow
 const FOOTAGE = new Set(['stock', 'recording', 'ai']);
 const FILLS = new Set(['page', 'motion', 'ai']); // they cover the whole frame of a point that is not split
 
@@ -30,24 +30,18 @@ function leastZone(scene, w) {
 
 /**
  * { cards, title, hair, zone }: whether cards lie above him (`cards`: some that its points do not name), whether it opens with a title, the row his hair has to
- * stay under for the title, the pop-ups and his prints at their smallest (0: nothing is there), and the height the pop-ups need.
+ * stay under for the title, the pop-ups and his prints at their smallest (0: nothing is there), and the height the pop-ups and prints need.
  */
 export function aboveHim({ db, settings, pkg, cards = false }) {
   const layouts = sceneLayouts(db, settings, pkg);
   const over = pkg.scenes.map((scene, i) => overPoint(db, scene, i, layouts[i]));
   const box = insertCardBox({ safeTop: settings.production.safeArea.top, headTopY: 0 });
   const title = over.includes('title');
-  const zone = Math.max(0, ...pkg.scenes.filter((_, i) => over[i] === 'beats').map((scene) => leastZone(scene, box.w)));
-  const print = fileInserts(pkg).some((insert) => insert.file.place === 'print');
+  const print = fileInserts(pkg).some((insert) => insert.file.place === 'print') ? PRINT_ROOM : 0;
+  const zone = Math.max(print, ...pkg.scenes.filter((_, i) => over[i] === 'beats').map((scene) => leastZone(scene, box.w)));
   const hair = Math.max(
-    title ? titleTop(settings) + hookBoxSvg(hookLineOf(pkg), 0).h - HOOK_EDGE + HAIR_GAP : 0,
+    title ? hookBoxSvg(hookLineOf(pkg), 0).h - hookRoom(settings, 0) : 0,
     zone ? box.y + zone + HAIR_GAP : 0,
-    print ? box.y + PRINT_ROOM + HAIR_GAP : 0,
   );
   return { cards: cards || over.includes('cards'), title, hair, zone };
 }
-
-const titleTop = (settings) => faceFrame(settings).hookY;
-
-/** The most the opening title's picture may be high to stay clear of hair at this row. */
-export const titleRoom = (settings, hairAt) => hairAt - HAIR_GAP + HOOK_EDGE - titleTop(settings);

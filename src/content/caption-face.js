@@ -1,17 +1,37 @@
-// Where the face of a face-first video stands for its captions, as the render will have it (src/media/render.js captionClearance, face-caption-zone.js). The render
-// measures it on the cut-out it makes of him, for the studio or for his look with depth; without one the captions keep Setup's bottom safe area. Read by the player
-// of the Edit screen (cap.sample.js captionSpot) and by the still of Captions and sound.
+// Where the face of a face-first video stands for its captions, as the render will have it (src/media/render.js captionClearance, face-caption-zone.js): in his place
+// in the frame, when his head was measured in his takes; else as the render measures it on the cut-out it makes of him, for the studio or for his look with depth.
+// Without either the captions keep Setup's bottom safe area. Read by the player of the Edit screen (cap.sample.js captionSpot) and by the still of Captions and sound.
+import { chinAt } from '../../public/v5/features/edit/place.rule.js';
 import { parseJson } from '../core/util.js';
+import { withEditSettings } from '../media/edit-settings.js';
+import { placing } from '../media/his-place.js';
+import { JUMP_ZOOM } from '../media/split.js';
+import { currentVersion } from './store.js';
 import { faceFirstVideo } from '../looks/shot-blocks.js';
 import { faceCaptionZone } from '../media/face-caption-zone.js';
 import { lookOf } from '../media/look.js';
 
 const RECENT = 8;
+const FRAME = { iw: 1080, ih: 1920 }; // his takes are joined at the size of the video
 const cutOut = (pkg) => pkg.presenter?.background === 'studio' || lookOf(pkg) === 'depth';
 
-/** { safeBottom, faceTop?, faceBottom? } in px of the 1080x1920 frame (head and neck once it was made that way), or null: this video does not measure his face. */
-export function captionFace(db, settings, contentId, pkg) {
-  if (!faceFirstVideo(settings, pkg) || !cutOut(pkg)) return null;
+/** His hair and the lowest row of his chin in his place, and the bottom safe area of captions under it; null when nobody measured his head. */
+function inHisPlace(settings, pkg, his) {
+  const place = his.at(FRAME);
+  if (!place.measured) return null;
+  const edited = withEditSettings(settings, pkg);
+  const faceBottom = chinAt(place, edited.presenter.jumpZoom ? JUMP_ZOOM : 0);
+  return { safeBottom: faceCaptionZone(edited, { face: true, faceMeasured: true, chin: faceBottom }).safeBottom, faceTop: place.hairAt, faceBottom };
+}
+
+/**
+ * { safeBottom, faceTop?, faceBottom? } in px of the 1080x1920 frame (head and neck once they are known), or null: this video does not measure his face.
+ * `his`: his place in it (src/media/his-place.js), when the caller has it already.
+ */
+export function captionFace(db, settings, contentId, pkg, his = null) {
+  if (!faceFirstVideo(settings, pkg)) return null;
+  const known = inHisPlace(settings, pkg, his ?? placing({ db, settings, version: currentVersion(db, contentId), pkg }));
+  if (known || !cutOut(pkg)) return known;
   const last = db.all(
     `SELECT r.timings_json, v.package_json FROM renders r JOIN content_versions v ON v.id = r.version_id
      WHERE r.content_id = ? AND r.status IN ('succeeded', 'preview') ORDER BY r.created_at DESC, r.rowid DESC LIMIT ?`,

@@ -9,6 +9,8 @@ export const CARDS_AT = 0.56;
 export const MAX_SHIFT = 0.25;
 const HIGH_FACE = 0.3; // hair under the platform's icons brings his face down to here at most
 const HAIR_OVER_FACE = 330; // where his hair is taken to be, over the middle of his face, while nobody measured it
+/** Between his hair and what stands above it. */
+export const HAIR_GAP = 30;
 /** What a video plans above him: cards, its opening title, his cut-out (the title can stand behind his head), and the row his hair has to stay under. */
 export const NOTHING_ABOVE = Object.freeze({ cards: false, title: false, cutOut: false, hair: 0 });
 
@@ -38,19 +40,45 @@ function ownPlace({ tall, middle, hair, needs, safeTop }) {
 }
 
 /**
+ * The height his face is framed by: his own choice in "How it looks" (the video's number, when it is not simply the one of Setup),
+ * else as it was measured, else the number of Setup.
+ */
+export const framedBy = (settings, pkg, face) => {
+  const [his, usual] = [pkg.presenter?.focusY, settings.presenter.focusY];
+  return his !== undefined && his !== null && his !== usual ? his : face?.faceY ?? usual;
+};
+
+/** A head measured in the 9:16 middle of a picture (as the player and the joined takes show it), as shares of the height of the whole picture. */
+export function ownFace(face, { iw, ih }) {
+  const over = Math.max(1, ((ih / iw) * W) / H); // how many times as tall as the frame
+  const own = (y) => (over === 1 ? y : (y + (over - 1) / 2) / over);
+  return face && { faceY: own(face.faceY), headTop: own(face.headTop), neck: own(face.neck) };
+}
+
+/**
  * His place in the finished frame. `face` = his head as it was measured in this take, or null: then `focusY` says where his face
- * is, and a guess moves nobody (what is planned above him gets smaller instead). Returns the cut and the push of his picture and
- * where he ends up: faceAt (0-1 of the frame), hairAt and neckAt (rows; no neck without a measured one).
+ * is, and a guess moves nobody (what is planned above him gets smaller instead). With cards over him he is framed by `focusY`
+ * (framedBy). Returns the cut and the push of his picture and where he ends up: faceAt (0-1 of the frame), hairAt and neckAt (rows;
+ * no neck without a measured one).
  */
 export function hisPlace({ iw, ih, focusY, face = null, above = NOTHING_ABOVE, safeTop = 220 }) {
   const scale = Math.max(W / iw, H / ih);
   const tall = ih * scale;
-  const faceY = face?.faceY ?? focusY;
-  const middle = faceY * tall;
+  const middle = (face?.faceY ?? focusY) * tall;
   const hair = face ? face.headTop * tall : middle - HAIR_OVER_FACE;
   const { cropY, shift } = standsLow(above)
-    ? facePlacement({ iw, ih, faceY })
+    ? facePlacement({ iw, ih, faceY: focusY })
     : ownPlace({ tall, middle, hair, needs: face ? above.hair : 0, safeTop });
   const row = (y) => Math.round(y - cropY + shift);
   return { scale, cropY, shift, faceAt: (middle - cropY + shift) / H, hairAt: row(hair), neckAt: face ? row(face.neck * tall) : null, measured: Boolean(face) };
 }
+
+/** His place for a picture of iw x ih from what the app knows of the video, { above, head } (src/media/his-place.js); `faceY`: the height of the picture he is framed by. */
+export function placeOf({ settings, pkg, known: { above, head }, size, cutOut = above.cutOut }) {
+  const face = ownFace(head, size);
+  const faceY = framedBy(settings, pkg, face);
+  return { ...hisPlace({ ...size, focusY: faceY, face, above: { ...above, cutOut }, safeTop: settings.production.safeArea.top }), faceY };
+}
+
+/** The lowest row his chin reaches in a place that was measured. `punch`: how much the punch-in grows his picture round his face (0: it does not). */
+export const chinAt = (place, punch) => Math.round(place.neckAt + punch * (place.neckAt - place.faceAt * H));
