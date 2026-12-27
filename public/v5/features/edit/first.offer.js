@@ -12,15 +12,17 @@ export function createOffer({ make, state, draw, signal, timers = globalThis }) 
   const look = () => new Promise((resolve) => { timers.setTimeout(resolve, EVERY); });
   const now = () => { const { s } = state(); return s && !s.approved && !s.draft.stale && !s.draft.canUndo ? s.raw.editor.firstEdit ?? null : null; };
 
+  /** '' when it is made, else what to say: "not made" only when the job says so. */
   async function follow(id) {
+    let job = null;
     for (let left = TRIES; left > 0 && !signal.aborted; left -= 1) {
       await look();
-      if (signal.aborted) return false;
-      const job = await make.job(id).catch(() => null); // a lost look is tried again
-      if (job?.status === 'succeeded') return true;
-      if (['failed', 'cancelled'].includes(job?.status)) return false;
+      if (signal.aborted) break;
+      job = await make.job(id).catch(() => null); // a lost look is tried again
+      if (job?.status === 'succeeded') return '';
+      if (['failed', 'cancelled'].includes(job?.status)) return F.makeFailed;
     }
-    return false;
+    return job ? F.makeSlow : F.makeUnknown;
   }
   return Object.freeze({
     now, state: () => ({ making, error }),
@@ -29,17 +31,15 @@ export function createOffer({ make, state, draw, signal, timers = globalThis }) 
       if (making || !offer) return;
       making = true; error = '';
       draw();
-      let ready = false;
       try {
         const { job } = await make.start(ai && offer.ai !== 'none');
-        ready = await follow(job.id);
+        error = await follow(job.id);
       } catch (err) {
-        error = Number.isInteger(err?.status) && err.status < 500 ? String(err.message) : '';
+        error = !Number.isInteger(err?.status) ? F.makeUnknown : (err.status < 500 && err.message) || F.makeFailed; // no status: the answer was lost
       }
       making = false;
       if (signal.aborted) return;
-      if (ready) { await make.done(); return; }
-      error = error || F.makeFailed;
+      if (!error) { await make.done(); return; }
       draw();
     },
   });
