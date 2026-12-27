@@ -152,7 +152,7 @@ test('the routes: PUT saves, POST check saves nothing, a body without its versio
   const versionId = v.version().id;
   for (const body of [{ cardStyle: 'pink' }, { versionId, layouts: [] }, { versionId, look: 7 }, { versionId, coldOpen: 'No Such Line!' }, { versionId, presenter: { focusY: 3 } }]) {
     const refused = await callRoute(app, 'PUT', url, body);
-    assert.equal(refused.status, 400, JSON.stringify(body));
+    assert.equal(refused.status, 422, JSON.stringify(body));
   }
   const before = versionCount(v.db, v.id);
   const checked = await callRoute(app, 'POST', `${url}/check`, { versionId, cardStyle: 'pink' });
