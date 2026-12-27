@@ -112,3 +112,46 @@ test('each line that cannot be used says why in plain words, by its line number 
     db.close();
   }
 });
+
+test('a number split by a comma is refused, never cut to its first part', async () => {
+  const db = freshDb('own-table-comma');
+  try {
+    await posted(db);
+    const head = 'platform,post,metric,as_of,value,note';
+    const row = (rest) => `instagram,${LINK},views,2026-12-05,${rest}`;
+    const look = importMetricsCsv(db, [head, row('1,200,'), row('1,200'), row('1,00,000'), row('"1,200",ok'), row('"1,200'), row('7,"good, very good"'), row('8,seen, twice'), row('9,'), row('10,2 reels')].join('\n'));
+    assert.deepEqual(look.errors.map((e) => e.line), [2, 3, 4, 5, 6, 8]);
+    assert.match(look.errors[0].error, /comma/);
+    assert.match(look.errors[4].error, /quote/);
+    assert.deepEqual(db.all('SELECT value FROM metric_observations ORDER BY value').map((r) => r.value), [7, 9, 10]);
+    const spare = importMetricsCsv(db, `${HEAD}\ninstagram,${LINK},views,11,2026-12-05,`, { dryRun: true });
+    assert.deepEqual([spare.imported, spare.rejected], [1, 0], 'a spare comma at the end changes nothing');
+  } finally { db.close(); }
+});
+
+test('the same table read before 05:30 and again later that day is stored once', async (t) => {
+  process.env.TZ = 'Asia/Kolkata';
+  const db = freshDb('own-table-day');
+  try {
+    await posted(db);
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-27T23:00:00Z') }); // 04:30 on the 28th
+    const table = `${HEAD}\ninstagram,${LINK},views,9,2026-12-28`;
+    assert.equal(importMetricsCsv(db, table).imported, 1);
+    t.mock.timers.setTime(Date.parse('2026-12-28T06:30:00Z'));
+    const again = importMetricsCsv(db, table);
+    assert.deepEqual([again.imported, again.alreadyThere], [0, 1]);
+  } finally { db.close(); }
+});
+
+test('a time later today is refused; an earlier one is taken', async (t) => {
+  process.env.TZ = 'Asia/Kolkata';
+  const db = freshDb('own-table-time');
+  try {
+    await posted(db);
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-28T06:30:00Z') }); // noon on the 28th
+    const rows = ['2026-12-28 19:41', '2026-12-28T06:31:00Z', '2026-12-28 11:00'].map((when, i) => `instagram,${LINK},views,${i + 1},${when}`);
+    const look = importMetricsCsv(db, [HEAD, ...rows].join('\n'), { dryRun: true });
+    assert.deepEqual([look.imported, look.errors.map((e) => e.line)], [1, [2, 3]]);
+    assert.match(look.errors[0].error, /later than now/);
+  } finally { db.close(); }
+});

@@ -6,9 +6,10 @@ import { instagramInsights, instagramResolveShortcode, instagramToken } from '..
 import { facebookReelInsights, facebookToken } from '../publishing/facebook.js';
 import { getAccount } from '../publishing/oauth.js';
 import { invalid, notFound } from '../core/errors.js';
-import { hoursBetween, newId, nowIso, parseJson } from '../core/util.js';
+import { hoursBetween, localDate, newId, nowIso, parseJson } from '../core/util.js';
 import { createYoutubePublic } from '../research/youtube-public.js';
-import { alreadyThere, findPost } from './native-import.js';
+import { findPost } from './native-import.js';
+import { loadSettings } from '../core/settings.js';
 
 function recordUnavailable(db, postId, platform, metric, reason) {
   db.run('INSERT OR REPLACE INTO metric_unavailable (post_id, platform, metric, reason, checked_at) VALUES (?, ?, ?, ?, ?)', postId, platform, metric, String(reason).slice(0, 300), nowIso());
@@ -174,6 +175,18 @@ const NOT_A_NUMBER = 'The value must be a number, 0 or more.';
 const NOT_A_DAY = 'Write the day as year-month-day, like 2026-12-20.';
 const NO_LINK = 'The post column needs the link to the post.';
 const LATER_DAY = 'This day is after today. Check the year.';
+const LATER_TIME = 'This time is later than now. Check the day and time.';
+const TOO_MANY_CELLS = 'This line has more cells than the first line. Write numbers without commas.';
+const OPEN_QUOTE = 'This line has a quote that is never closed.';
+// "1,200" or "1,00,000" cut in two by the table: the value and the cells after it read as one grouped number.
+const CUT_NUMBER = /^\d{1,3}(,\d{2,3})*,\d{3}(\.\d+)?(,|$)/;
+
+/** The cells of one line; a comma inside quotes stays in its cell. null: a quote is never closed. */
+function cellsOf(text) {
+  const parts = text.split('"');
+  if (parts.length % 2 === 0) return null;
+  return parts.map((part, i) => (i % 2 ? part.replaceAll(',', '\0') : part)).join('"').split(',').map((c) => c.replaceAll('\0', ',').trim().replace(/^"|"$/g, '').trim());
+}
 const importRow = z.object({
   platform: z.enum(['youtube', 'instagram', 'facebook'], { error: 'The platform must be youtube, instagram or facebook.' }),
   post: z.string({ error: NO_LINK }).trim().min(3, NO_LINK).max(300, NO_LINK),
@@ -181,7 +194,8 @@ const importRow = z.object({
   value: z.string({ error: NOT_A_NUMBER }).trim().min(1, NOT_A_NUMBER).pipe(z.coerce.number({ error: NOT_A_NUMBER }).finite(NOT_A_NUMBER).min(0, NOT_A_NUMBER)),
   // Year first only: 05/12 could be May or December.
   as_of: z.string({ error: NOT_A_DAY }).trim().refine((v) => /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}.*)?$/.test(v) && !Number.isNaN(Date.parse(v)), NOT_A_DAY)
-    .refine((v) => !(Date.parse(`${v.slice(0, 10)}T00:00:00`) > Date.now()), LATER_DAY),
+    .refine((v) => !(Date.parse(`${v.slice(0, 10)}T00:00:00`) > Date.now()), LATER_DAY)
+    .refine((v) => v.length === 10 || !(Date.parse(v) > Date.now()), LATER_TIME),
 });
 const PLATFORM_NAMES = Object.freeze({ youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' });
 const YOUTUBE_ID = /(?:shorts\/|[?&]v=|youtu\.be\/)([\w-]{11})/;
@@ -196,18 +210,26 @@ function postNamed(db, platform, name) {
   return findPost(db, platform, platform === 'youtube' ? name.match(YOUTUBE_ID)?.[1] : name);
 }
 
+/** A reading already there, by his own day: the stored time is UTC, which is the day before until the morning. */
+const alreadyRead = (db, postId, metric, value, day, timeZone) => db
+  .all('SELECT collected_at FROM metric_observations WHERE post_id = ? AND metric = ? AND value = ?', postId, metric, value)
+  .some((row) => localDate(new Date(row.collected_at), timeZone) === day);
+
 /**
- * CSV columns: platform,post,metric,value,as_of  (post = post URL or remote ID). A reading already there is left out.
+ * CSV columns: platform,post,metric,value,as_of (post = post URL or remote ID). A reading already there is left out.
  * `dryRun`: the same checks with nothing written; `found` has one line per post the numbers belong to.
  */
 export function importMetricsCsv(db, csvText, { dryRun = false } = {}) {
   const lines = String(csvText ?? '').split(/\r?\n/).map((l, i) => ({ text: l.trim(), at: i + 1 })).filter((l) => l.text.replace(/[,;"\s]/g, ''));
   if (lines.length < 2) throw invalid('CSV needs a header row and at least one data row');
-  const header = lines[0].text.split(',').map((h) => h.trim().replace(/^"|"$/g, '').trim().toLowerCase()); // a spreadsheet quotes them
+  const header = (cellsOf(lines[0].text) ?? []).map((h) => h.toLowerCase()); // a spreadsheet quotes them
   const required = ['platform', 'post', 'metric', 'value', 'as_of'];
   if (!required.every((h) => header.includes(h))) throw invalid(`Header must contain: ${required.join(', ')}`);
   if (lines.length > 5001) throw invalid('Import at most 5000 rows at a time');
   const importId = newId('imp');
+  const timeZone = loadSettings(db).settings.publishing.timezone;
+  const valueAt = header.indexOf('value');
+  const cutCanHide = !required.includes(header[valueAt + 1]); // a checked column after the value would refuse the second part itself
   const errors = [];
   const found = new Map();
   const planned = new Set(); // the same reading twice inside one table
@@ -216,9 +238,10 @@ export function importMetricsCsv(db, csvText, { dryRun = false } = {}) {
   db.tx(() => {
     for (const { text, at: line } of lines.slice(1)) {
       const refuse = (error) => errors.push({ line, error });
-      const cells = text.split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
-      // "1,200" would be read as 1: said, not guessed.
-      if (cells.slice(header.length).some(Boolean)) { refuse('This line has more cells than the first line. Write numbers without commas.'); continue; }
+      const cells = cellsOf(text);
+      if (!cells) { refuse(OPEN_QUOTE); continue; }
+      // "1,200" would be read as 1: said, not guessed. Empty cells at the end are a spreadsheet's and harm nothing.
+      if (cells.slice(header.length).some(Boolean) || (cutCanHide && CUT_NUMBER.test(cells.slice(valueAt).join(',')))) { refuse(TOO_MANY_CELLS); continue; }
       const parsed = importRow.safeParse(Object.fromEntries(header.map((h, j) => [h, cells[j]])));
       if (!parsed.success) { refuse(parsed.error.issues[0].message); continue; }
       const r = parsed.data;
@@ -230,8 +253,9 @@ export function importMetricsCsv(db, csvText, { dryRun = false } = {}) {
       const age = hoursBetween(post.published_at, read.toISOString());
       if (age < 0) { refuse('The day is before the post went up.'); continue; }
       const entry = found.get(post.id) ?? { title: db.get('SELECT title FROM content_items WHERE id = ?', post.content_id)?.title ?? '', platform: r.platform, add: 0, already: 0 };
-      const reading = `${post.id} ${r.metric} ${r.value} ${read.toISOString().slice(0, 10)}`;
-      if (planned.has(reading) || alreadyThere(db, post.id, r.metric, r.value, read.toISOString().slice(0, 10))) {
+      const day = localDate(read, timeZone);
+      const reading = `${post.id} ${r.metric} ${r.value} ${day}`;
+      if (planned.has(reading) || alreadyRead(db, post.id, r.metric, r.value, day, timeZone)) {
         already += 1;
         found.set(post.id, { ...entry, already: entry.already + 1 });
         continue;

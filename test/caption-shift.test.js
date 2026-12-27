@@ -6,9 +6,11 @@ import assert from 'node:assert/strict';
 import { applyEditorCommand } from '../src/content/edit-project.js';
 import { validatePackage } from '../src/content/package-schema.js';
 import { captionLinesFor, withCaptions } from '../src/content/caption-lines.js';
-import { besideHidden, moveShifted, markShifts, onScreenWords } from '../src/edit/captions.js';
+import { besideHidden, moveShifted, markShifts, onScreenWords, pointAt } from '../src/edit/captions.js';
 import { diffSummary } from '../public/js/editor-diff-lines.js';
-import { mergeShortCues } from '../src/media/captions.js';
+import { buildAss, mergeShortCues } from '../src/media/captions.js';
+import { splitFrame } from '../src/media/slides.js';
+import { defaultSettings } from '../src/core/settings.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { outputClock, pauseRules } from '../public/v5/features/edit/clock.model.js';
 import * as M from '../public/v5/features/edit/cap.model.js';
@@ -112,6 +114,83 @@ test('the older look says a move in words, not as an empty line', () => {
   const said = diffSummary(item).lines.join(' | ');
   assert.match(said, /When a caption shows: as it is spoken to 0\.2 s earlier/);
   assert.doesNotMatch(said, /Caption  /);
+});
+
+/** A seeded made-up video: n captions of one to five words, one after another, some ran together, about half moved by `step`. */
+function madeUp(step, n = 400) {
+  let seed = 1000 + step;
+  const rand = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
+  const r3 = (x) => Math.round(x * 1000) / 1000;
+  let t = 0;
+  const cues = Array.from({ length: n }, (_, c) => {
+    t += rand() < 0.5 ? 0 : rand() * 0.5;
+    const words = Array.from({ length: 1 + Math.floor(rand() * 5) }, (_u, w) => {
+      const start = r3(t);
+      t += 0.08 + rand() * 0.3;
+      const end = r3(t);
+      t += rand() * 0.06;
+      return { text: `c${c}w${w}`, start, end };
+    });
+    return { start: words[0].start, end: words.at(-1).end, text: words.map((w) => w.text).join(' '), wordTimes: words.map(({ start, end }) => ({ start, end })), ...(rand() < 0.5 ? { shift: step } : {}) };
+  });
+  return cues;
+}
+
+const drawnSettings = (more = {}) => {
+  const s = defaultSettings();
+  return { ...s, production: { ...s.production, captions: { ...s.production.captions, highlightWord: true, popScale: false, ...more } } };
+};
+const seconds = (clock) => clock.split(':').reduce((sum, part) => sum * 60 + Number(part), 0);
+/** Every drawn event of the burned-in captions: which caption it belongs to, from when to when. */
+const drawn = (cues) => buildAss(cues, { settings: drawnSettings(), frame: { w: 1080, captionBottom: 1500 } }).ass.split('\n')
+  .filter((l) => l.startsWith('Dialogue'))
+  .map((l) => { const [, start, end] = l.split(','); return { of: Number(/c(\d+)w/.exec(l)[1]), start: seconds(start), end: seconds(end) }; });
+
+test('400 made-up captions for every step: no two drawn words of different captions are on screen together', () => {
+  for (const step of [-5, -4, -3, -2, -1, 1, 2, 3, 4, 5]) {
+    const events = drawn(moveShifted(madeUp(step)));
+    assert.equal(new Set(events.map((e) => e.of)).size, 400, `step ${step}: every caption is drawn`);
+    assert.deepEqual(events.filter((e) => !(e.end > e.start)).slice(0, 3), [], `step ${step}: every word is on screen for a time`);
+    const clashes = events.filter((e, i) => i && e.start < events[i - 1].end - 1e-9);
+    assert.deepEqual(clashes.slice(0, 3), [], `step ${step}: ${clashes.length} words drawn over the one before`);
+  }
+});
+
+test('the words of a moved video stay inside their caption, in order; an unmoved video is the same list', () => {
+  for (const step of [-5, 5]) {
+    for (const cue of moveShifted(madeUp(step))) {
+      assert.ok(cue.wordTimes.every((w, i) => w.start >= cue.start && w.end <= cue.end && w.end > w.start && (!i || w.start > cue.wordTimes[i - 1].start)), JSON.stringify(cue));
+    }
+  }
+  const still = madeUp(0).map(({ shift: _s, ...cue }) => cue);
+  assert.equal(moveShifted(still), still);
+});
+
+// The place of a caption follows the point it was said in, also when it was moved across the change to the next one.
+const TIMINGS = [{ start: 0, end: 4 }, { start: 4, end: 8 }];
+const word = (text, start) => ({ start, end: start + 0.5, text, wordTimes: [{ start, end: start + 0.5 }] });
+/** What render.js does: a caption of a half-screen point sits on the seam, one of a full-face point under the face. */
+function placed(cues, perScene, settings) {
+  const seam = 1920 - splitFrame(settings, 'faceTop').captionBottom;
+  const ready = cues.map((cue) => (perScene[pointAt(TIMINGS, cue)] === 'split' ? { ...cue, marginV: seam } : { ...cue, faceTop: 300, faceBottom: 1100 }));
+  return buildAss(ready, { settings, frame: { w: 1080, captionBottom: 1500 } });
+}
+const moved = (cues, at, shift) => moveShifted(markShifts(cues, [{ start: at, end: at + 1, shift }]));
+
+test('a full-face sentence moved earlier keeps its place under the face', () => {
+  const cues = moved([word('one two', 3), word('three four', 4)], 4, -5);
+  assert.equal(cues[1].start, 3.5, 'it now starts in the half-screen point');
+  const { placements } = placed(cues, ['split', 'full'], drawnSettings());
+  assert.ok(placements[1].bottom - placements[1].height >= 1100, JSON.stringify(placements[1]));
+});
+
+test('a half-screen sentence moved earlier stays on the seam and makes no header, with his own caption place', () => {
+  const cues = moved([word('one two', 3), word('three four', 4)], 4, -5);
+  const own = drawnSettings({ position: { x: 0.5, y: 0.4, scale: 1 } });
+  const out = placed(cues, ['full', 'split'], own);
+  const unmoved = placed([word('one two', 3), word('three four', 4)], ['full', 'split'], own);
+  assert.equal(out.headerHeight, unmoved.headerHeight);
+  assert.equal(out.placements[1].bottom, unmoved.placements[1].bottom);
 });
 
 test('a moved caption is never joined with one that stays', () => {
