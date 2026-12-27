@@ -25,7 +25,7 @@ function frameView(m, at) {
   return html`<div class="pic-frame${state}">${picture}${m.making ? html`<p class="pic-draw" role="status">${m.paused ? S.drawingPaused : m.writing ? MAKE.writing.frame : S.drawing}</p>` : ''}</div>`;
 }
 
-const captionView = (m) => html`<section class="pic-caption" aria-labelledby="pic-cap-h"><h2 id="pic-cap-h" class="pic-h">${m.key === 'posted' ? PIC.caption.headingPosted : PIC.caption.heading}</h2>${m.caption === null ? html`<p class="muted">${m.writing ? MAKE.writing.caption : PIC.caption.none}</p>` : html`<p class="pic-cap-text">${m.caption}</p>`}</section>`;
+const captionView = (m) => html`<section class="pic-caption" aria-labelledby="pic-cap-h"><div class="pic-cap-head"><h2 id="pic-cap-h" class="pic-h">${m.key === 'posted' ? PIC.caption.headingPosted : PIC.caption.heading}</h2>${m.caption === null ? '' : html`<button type="button" class="pic-inline-act" data-share="open" data-focus="share">${MORE.share.open}</button>`}</div>${m.caption === null ? html`<p class="muted">${m.writing ? MAKE.writing.caption : PIC.caption.none}</p>` : html`<p class="pic-cap-text">${m.caption}</p>`}</section>`;
 
 const keyLink = html` <a class="link" href="#/settings/accounts?field=gemini_api_key">${MAKE.writing.key}</a>`;
 

@@ -4,14 +4,16 @@ import { api } from '../../../v2/core/dom.js';
 import { moreApi } from './more.api.js';
 import { mountPhoto } from './photo.mount.js';
 import { createImported, importedView } from './imported.js';
+import { mountShare } from './share.js';
 
 /**
- * editor = the post's editor (picture.editor.js); raw() = the last reading; reload() reads the post again; repaint() draws the page again;
+ * editor = the post's editor (picture.editor.js); raw() = the last reading; model() = the page's model of it; reload() reads the post again; repaint() draws the page again;
  * at() = the slide in his hand on the desk; go(id) opens another post (only while he is still on this one).
  */
-export function mountMore({ view, id, editor, raw, reload, repaint, at, go, signal }) {
+export function mountMore({ view, id, editor, raw, model, reload, repaint, at, go, signal }) {
   const calls = moreApi(api, id);
   const photo = mountPhoto({ view, id, calls, editor, reload, raw, at, repaint, signal });
+  mountShare({ view, model, editor, signal });
   const imported = createImported({ calls, reload, go, onChange: repaint });
   view.addEventListener('click', (ev) => {
     const press = ev.target.closest?.('[data-imp]');
