@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import zlib from 'node:zlib';
 import { ensureDataDirs, paths } from '../src/config.js';
 import { openDatabase } from '../src/db/database.js';
@@ -125,6 +126,19 @@ test('a file that changes while the app runs is sent, but not kept under the has
   fs.writeFileSync(path.join(publicDir, 'v5/core/new-one.js'), 'export {};');
   assert.equal(await cacheOf('new-one.js'), 'no-cache');
   assert.equal(await cacheOf('router.js'), KEEP, 'the other files are kept as before');
+});
+
+test('the list of files is made soon after a start, not at the first open (that open waited up to 2.6 s for it)', async (t) => {
+  const publicDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-public-warm-'));
+  t.after(() => fs.rmSync(publicDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  for (const name of ['index.html', 'v5', 'v2', 'js']) fs.cpSync(path.join('public', name), path.join(publicDir, name), { recursive: true });
+  const server = await startW32Server(t, { publicDir });
+  await sleep(5500);
+  assert.equal((await ask(server.base, '/api/health', { headers: signedIn(server) })).status, 200); // answered only when the list is done
+  fs.writeFileSync(path.join(publicDir, 'v5/core/press-guard.js'), 'export {};'); // so a list made from here on would hold it as it is now
+  const hash = (await shellOf(server)).text.match(/src="\/b\/([0-9a-f]{12})\/v5\/app\.js"/)[1];
+  const res = await ask(server.base, `/b/${hash}/v5/core/press-guard.js`, { headers: signedIn(server) });
+  assert.equal(res.headers['cache-control'], 'no-cache', 'the hash is older than this change: it was made before the first open');
 });
 
 test('ASM_PLAIN_ASSETS=1: the shell is the file as it is, and an open tab with /b/ addresses still works', async (t) => {
