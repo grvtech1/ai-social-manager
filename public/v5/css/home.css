@@ -288,6 +288,10 @@ a.slot:hover, button.slot:hover { border-style: solid; background: var(--card); 
   .rail { grid-template-columns: minmax(0, 1fr); margin-top: 28px; }
 }
 
-/* The labels under the bar take 52 px: on a laptop's height Home gives them back, so the whole week stays on the first screen. */
-.labels ~ * .day { padding-top: 8px; }
-@media (min-width: 1181px) and (max-height: 940px) { .hnow { grid-template-columns: 228px minmax(0, 1fr); } }
+/* The labels under the bar take 52 px: on a laptop's height Home gives them back (less air above the box, a smaller print),
+   so the whole week stays on the first screen. */
+div:has(> .labels) + #view .day { padding-top: 8px; }
+@media (min-width: 1181px) and (max-height: 940px) {
+  .hnow:not(.solo) { grid-template-columns: 248px minmax(0, 1fr) 210px; }
+  .desk:has(.hnow > .hf) + .wk .sec { padding-left: 266px; }
+}
