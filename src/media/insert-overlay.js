@@ -22,10 +22,13 @@ export const INSERT_CARD_COLOR = Object.freeze([245, 239, 224]);
 // Test seam (the trace sets it): with ASM_TEST_INSERT_CARD_SOLID=1 the card is this flat colour in its box; the only place that reads it.
 export const solidTestCard = (env = process.env) => (env.ASM_TEST_INSERT_CARD_SOLID === '1' ? INSERT_CARD_COLOR : null);
 
-/** The pop-up zone of a face-first frame (the pop-ups use it too): from `safeTop + 40` down to 30 px above his head. */
-export function insertCardBox({ safeTop, headTopY }) {
+/** Between his hair and what stands above it. */
+export const HAIR_GAP = 30;
+
+/** The pop-up zone of a face-first frame (the pop-ups use it too): from `safeTop + 40` down to 30 px above his head, never lower than `least`. */
+export function insertCardBox({ safeTop, headTopY, least = 200 }) {
   const y = safeTop + 40;
-  return { x: 72, y, w: 1080 - 144, h: Math.max(200, headTopY - 30 - y) };
+  return { x: 72, y, w: 1080 - 144, h: Math.max(least, headTopY - HAIR_GAP - y) };
 }
 
 /**

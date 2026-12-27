@@ -11,6 +11,7 @@ export const BEAT_FPS = 30;
 const POP_SCALES = [0.55, 0.78, 0.96, 1.07, 1.03, 1]; // ~0.2 s, settles with a small overshoot
 const POP_PEAK = Math.max(...POP_SCALES);
 const POP_MARGIN = { x: 20, y: 10 }; // room for the outline and the soft shadow at the top of the bounce
+const READS = { number: 90, label: 34, check: 44, warn: 48, keyword: 70 }; // the smallest letters each kind is drawn with
 const COUNT_FRAMES = 14; // an amount counts up over ~0.45 s
 const COUNT_FROM = 10;
 export const BEAT_MIN_GAP = 1.2; // seconds between two pop-ups
@@ -199,15 +200,15 @@ function beatBody(beat, { w, h, colors, shown = null, stack = [], fresh = 1 }) {
   const cx = w / 2;
   const maxWidth = w - 40;
   if (beat.kind === 'number') {
-    const fit = fitText(beat.text, { maxSize: 230, minSize: 90, weight: 800, maxWidth, maxLines: 1 }); // sized for the final number, so it does not jump as digits come
+    const fit = fitText(beat.text, { maxSize: 230, minSize: READS.number, weight: 800, maxWidth, maxLines: 1 }); // sized for the final number, so it does not jump as digits come
     const line = shown ? shown.split(/\s+/).slice(0, fit.lines[0].split(' ').length).join(' ') : fit.lines[0];
-    const label = beat.label ? fitText(upper(beat.label), { maxSize: 56, minSize: 34, weight: 700, maxWidth, maxLines: 2 }) : null;
+    const label = beat.label ? fitText(upper(beat.label), { maxSize: 56, minSize: READS.label, weight: 700, maxWidth, maxLines: 2 }) : null;
     const blockH = fit.size + (label ? 24 + label.lines.length * label.size * 1.05 : 0);
     const top = (h - blockH) / 2 + fit.size * 0.82;
     const width = Math.max(measure(fit.lines[0], fit.size, 800) + fit.size * 0.07, ...(label?.lines ?? []).map((l) => measure(l, label.size, 700)));
     const svg = textBlock({ lines: [line], size: fit.size, cx, y: top, fill: colors.accent })
       + (label ? textBlock({ lines: label.lines, size: label.size, cx, y: top + 24 + label.size * 0.95, fill: '#ffffff', weight: 700 }) : '');
-    return { svg, width, height: blockH };
+    return { svg, width, height: blockH, least: Math.max(READS.number / fit.size, label ? READS.label / label.size : 0) };
   }
   if (beat.kind === 'check') {
     // A checklist: earlier items of the scene stay, the newest is the one popping in.
@@ -234,7 +235,7 @@ function beatBody(beat, { w, h, colors, shown = null, stack = [], fresh = 1 }) {
     return { svg, width: 0, height: 0, ink: items.length * rowH }; // sized to fit above, and it does not bounce
   }
   if (beat.kind === 'warn') {
-    const fit = fitText(upper(beat.text), { maxSize: 96, minSize: 48, weight: 800, maxWidth: maxWidth - 80, maxLines: 2 });
+    const fit = fitText(upper(beat.text), { maxSize: 96, minSize: READS.warn, weight: 800, maxWidth: maxWidth - 80, maxLines: 2 });
     const tw = Math.max(...fit.lines.map((l) => measure(l, fit.size, 800)));
     const bw = tw + 80;
     const bh = fit.lines.length * fit.size * 1.05 + 50;
@@ -242,10 +243,10 @@ function beatBody(beat, { w, h, colors, shown = null, stack = [], fresh = 1 }) {
     const by = (h - bh) / 2;
     const svg = `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="${Math.min(40, bh / 2)}" fill="${colors.warning}"/>`
       + fit.lines.map((l, i) => `<text x="${cx}" y="${by + 25 + fit.size * 0.86 + i * fit.size * 1.05}" font-family="Inter" font-weight="800" font-size="${fit.size}" text-anchor="middle" fill="#111111">${esc(l)}</text>`).join('');
-    return { svg, width: bw, height: bh };
+    return { svg, width: bw, height: bh, least: READS.warn / fit.size };
   }
   // keyword: big white words with a short accent bar under them.
-  const fit = fitText(upper(beat.text), { maxSize: 170, minSize: 70, weight: 800, maxWidth, maxLines: 2 });
+  const fit = fitText(upper(beat.text), { maxSize: 170, minSize: READS.keyword, weight: 800, maxWidth, maxLines: 2 });
   const blockH = fit.lines.length * fit.size * 1.02;
   const top = (h - blockH - 26) / 2 + fit.size * 0.82;
   const lastW = measure(fit.lines.at(-1), fit.size, 800);
@@ -253,11 +254,18 @@ function beatBody(beat, { w, h, colors, shown = null, stack = [], fresh = 1 }) {
   const barY = Math.round(top + (fit.lines.length - 1) * fit.size * 1.02 + fit.size * 0.24);
   const svg = textBlock({ lines: fit.lines, size: fit.size, cx, y: top, fill: '#ffffff' })
     + `<rect x="${Math.round(cx - barW / 2)}" y="${barY}" width="${barW}" height="14" rx="7" fill="${colors.accent}"/>`;
-  return { svg, width: Math.max(...fit.lines.map((l) => measure(l, fit.size, 800))) + fit.size * 0.07, height: blockH + 26 };
+  return { svg, width: Math.max(...fit.lines.map((l) => measure(l, fit.size, 800))) + fit.size * 0.07, height: blockH + 26, least: READS.keyword / fit.size };
 }
 
 /** How much a beat of this size is made smaller so the top of its bounce fits the w×h zone. */
 const roomIn = ({ width, height }, w, h) => Math.min(1, (w - 2 * POP_MARGIN.x) / (width * POP_PEAK), (h - 2 * POP_MARGIN.y) / (height * POP_PEAK));
+
+/** The lowest zone a beat can be drawn in with letters that still read (`stack`: how many items of its checklist stand already). */
+export function leastBeatZone(beat, { w, stack = 0 }) {
+  if (beat.kind === 'check') return Math.ceil((stack + 1) * 1.35 * READS.check + 20);
+  const { height, least } = beatBody(beat, { w, h: 0, colors: {} });
+  return Math.ceil(height * least * POP_PEAK + 2 * POP_MARGIN.y);
+}
 
 /** How far down a beat's text reaches in its w×h zone (px from the zone's top), at the top of its bounce. */
 export function beatBottom(beat, { w, h, colors, stack = [] }) {
