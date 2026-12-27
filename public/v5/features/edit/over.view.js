@@ -1,0 +1,112 @@
+// "Show over these words": the panel, with his files as prints to choose from, and the one that is there with its part and
+// its place. Pure: markup only; positions are SVG attributes. The panel's frame and buttons are those of the effects
+// (css/effects.css .fxp), its own looks are css/over.css.
+import { html } from '../../core/html.js';
+import { ownPath } from '../../core/own-path.js';
+import { fmt } from '../../strings/en.js';
+import { OVER } from '../../strings/en.over.js';
+import { icon } from '../../ui/icons.js';
+import { kindText, momentText, nameText, pictureOf, secondsText, stripOf } from './over.model.js';
+import { EDGE, printOf, TURN } from './over.shape.js';
+
+const NARROW = 0.045; // of the strip: a part of a long clip stays wide enough to take hold of
+const own = (url) => (url && ownPath(url, ['/api/files/', '/files/', '/api/takes/']) !== null ? url : null);
+const pct = (x) => `${Math.round(x * 10000) / 100}%`;
+
+/** The frame every state of the panel stands in. `on`: his words; `note`: why it is not in the video; `say`: what the last press did. */
+function sheet({ title, on = '', seconds = 0, note = '', say = '' }, body) {
+  return html`<section class="fxp ovp" aria-label="${OVER.title}"><div class="fxp-head"><h2 tabindex="-1">${title}</h2><button type="button" class="btn sm" data-ov-do="close">${OVER.close}</button></div>
+${on ? html`<p class="fxp-on">${OVER.on} <q>${on}</q> <span class="ov-secs">${secondsText(seconds)}</span></p>` : ''}${note ? html`<p class="fxp-note">${note}</p>` : ''}<p class="fxp-say">${say}</p>${body}</section>`;
+}
+
+// ---- choosing ----
+function fileView(item, { current, busy }) {
+  const shown = own(pictureOf(item));
+  const off = busy || Boolean(item.why);
+  const here = item.id === current;
+  return html`<li class="ov-file"><button type="button" data-ov-file="${item.id}" aria-label="${nameText(item)}. ${kindText(item)}${here ? `. ${OVER.inUse}` : ''}"${off ? html` aria-disabled="true"` : ''}><span class="ov-pic">${shown ? html`<img src="${shown}" alt="" loading="lazy" decoding="async">` : ''}${item.moving ? html`<span class="ov-len">${item.seconds ? momentText(Math.round(item.seconds)) : icon('play', { small: true })}</span>` : ''}${here ? html`<span class="ov-use">${OVER.inUse}</span>` : ''}</span><span class="nm" aria-hidden="true">${nameText(item)}</span></button>${item.why ? html`<p class="fxc-why">${item.why}</p>` : ''}</li>`;
+}
+
+/**
+ * head: { on, seconds, say }; list: { files, next, q, taken, busy ('list' | 'older' | 'putting' | ''), why }; `current`: the
+ * file that is there already (he chooses another one); `ways`: more ways to get one (markup).
+ */
+export function chooseView(head, { files = [], next = null, q = '', taken = '', busy = '', why = '' } = {}, { current = null, ways = '' } = {}) {
+  if (taken) return sheet({ title: OVER.title, ...head, note: taken }, '');
+  const bring = html`<li class="ov-file"><button type="button" class="ov-new" data-ov-do="bring"><span class="ov-pic">${icon('upload')}</span><span class="nm">${OVER.bring}</span></button></li>`;
+  const none = busy || why ? '' : files.length ? '' : html`<p class="ov-none">${q ? fmt(OVER.nothing, { q }) : OVER.none}</p>`;
+  const wait = busy === 'list' ? html`<p class="ov-none">${OVER.reading}</p>` : '';
+  const failed = why ? html`<p class="fxp-note" role="alert">${fmt(OVER.readFailed, { why })} <button type="button" class="link" data-ov-do="again">${OVER.again}</button></p>` : '';
+  const older = next ? html`<button type="button" class="btn sm" data-ov-do="older"${busy ? html` aria-disabled="true"` : ''}>${busy === 'older' ? OVER.olderBusy : OVER.older}</button>` : '';
+  return sheet({ title: OVER.title, ...head }, html`<label class="ov-find"><span class="lb">${OVER.find}</span><input type="search" data-ov-find value="${q}" maxlength="80" autocomplete="off"></label>
+<ul class="ov-files"${busy ? html` aria-busy="true"` : ''} aria-label="${OVER.yours}">${bring}${files.map((f) => fileView(f, { current, busy: busy === 'putting' }))}</ul>${wait}${none}${failed}
+${older}${ways}${current ? html`<button type="button" class="link" data-ov-do="back">${OVER.back}</button>` : ''}`);
+}
+
+// ---- the one that is there ----
+/** The strip of a clip with the part that plays: a slider he can drag or move with the arrow keys. */
+function partView(item, part, need) {
+  const { start, latest, window: { x, w } } = part;
+  const wide = Math.max(w, NARROW);
+  const at = Math.min(x, 1 - wide);
+  const says = `${fmt(OVER.startsAt, { at: momentText(start) })}, ${fmt(OVER.endsAt, { at: momentText(start + need) })}`;
+  return html`<div class="ov-part"><div class="fxp-lb"><h3 class="lb" id="ov-which">${OVER.which}</h3><b class="ov-at">${fmt(OVER.startsAt, { at: momentText(start) })}</b></div>
+<div class="ov-strip" data-ov-strip role="slider" tabindex="0" aria-labelledby="ov-which" aria-describedby="ov-how" aria-valuemin="0" aria-valuemax="${latest}" aria-valuenow="${start}" aria-valuetext="${says}"><span class="ov-stills">${stripOf(item, item.seconds).map((url) => (own(url) ? html`<img src="${url}" alt="" draggable="false" decoding="async">` : ''))}</span><svg class="ov-win" aria-hidden="true"><rect class="out" x="0" y="0" width="${pct(at)}" height="100%"/><rect class="out" x="${pct(at + wide)}" y="0" width="${pct(Math.max(0, 1 - at - wide))}" height="100%"/><rect class="in" x="${pct(at)}" y="0" width="${pct(wide)}" height="100%"/></svg></div>
+<p class="fxp-help" id="ov-how">${OVER.drag}</p></div>`;
+}
+
+/** A clip that ends before the words do: what the video shows then, with the press that helps. */
+function shortView(item, part, need, fewer) {
+  const r1 = (s) => Math.round(s * 10) / 10;
+  const says = part.short ? fmt(OVER.short, { clip: r1(item.seconds), words: r1(need), rest: r1(part.rest) }) : fmt(OVER.late, { rest: r1(part.rest) });
+  const help = !part.short ? html`<button type="button" class="btn sm" data-ov-do="earlier">${OVER.earlier}</button>`
+    : fewer ? html`<button type="button" class="btn sm" data-ov-do="fewer">${OVER.fewer}</button>` : '';
+  return html`<div class="ov-short"><p>${says}</p>${help}</div>`;
+}
+
+/** One place as a small picture of the video: his still, with the file where it would stand. */
+function placePicture(key, { him, file, size, lay, whole }) {
+  const [still, pic] = [own(him), own(file)];
+  const image = (url, x, y, w, h, fit) => (url ? html`<image href="${url}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="${fit}"/>` : html`<rect class="ov-blank" x="${x}" y="${y}" width="${w}" height="${h}"/>`);
+  const all = image(still, 0, 0, 1080, 1920, 'xMidYMid slice');
+  if (key === 'print') {
+    const { hole, x, y } = printOf(lay.zone, size, whole);
+    const [w, h] = [hole.w + 2 * EDGE, hole.h + 2 * EDGE];
+    return html`${all}<g transform="rotate(${TURN} ${x} ${y})"><rect class="ov-sheet" x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}"/>${image(pic, x - hole.w / 2, y - hole.h / 2, hole.w, hole.h, 'xMidYMin slice')}</g>`;
+  }
+  const wide = size.iw / size.ih > 0.75 || whole;
+  const box = key === 'above' ? lay.half.clipH : 1920;
+  const over = html`<rect class="ov-blank" x="0" y="0" width="1080" height="${box}"/>${wide ? html`<g class="ov-soft">${image(pic, 0, 0, 1080, box, 'xMidYMid slice')}</g>` : ''}${image(pic, 0, 0, 1080, box, wide ? 'xMidYMid meet' : 'xMidYMid slice')}`;
+  if (key === 'full') return over;
+  const row = Math.min(1100, Math.max(0, 1920 * lay.faceY - lay.half.presH * lay.half.faceAt));
+  return html`<svg x="0" y="${lay.half.seamY}" width="1080" height="${lay.half.presH}" viewBox="0 ${row} 1080 ${lay.half.presH}">${all}</svg>${over}`;
+}
+
+function placesView(places, current, drawn) {
+  const offered = places.filter((p) => !p.why || p.key === current);
+  return html`<div class="ov-where"><h3 class="lb" id="ov-where">${OVER.where}</h3><div class="ov-places" role="group" aria-labelledby="ov-where">${offered.map(({ key }) => html`<button type="button" data-ov-place="${key}" aria-pressed="${key === current ? 'true' : 'false'}"><svg viewBox="0 0 1080 1920" aria-hidden="true" focusable="false">${placePicture(key, drawn)}</svg><span class="nm">${OVER.places[key]}</span></button>`)}</div>${places.filter((p) => p.why && p.key !== current).map((p) => html`<p class="fxp-help">${p.why}</p>`)}</div>`;
+}
+
+/**
+ * head: { on, seconds, note, say }; item: the file; part (partOf) or null while its length is not known; need: seconds of the
+ * words; places; place; drawn: { him, file, size, lay, whole } for the small pictures; fewer: whether fewer words would help;
+ * playing; still: this browser cannot play the clip.
+ */
+export function adjustView(head, { item, part, need, places, place, drawn, fewer = false, playing = false, still = false }) {
+  const wait = item.moving && !part ? html`<p class="ov-none">${OVER.loading}</p>` : '';
+  const longer = part && !part.short && part.latest > 0;
+  const about = [item.moving ? OVER.mute : OVER.grows, item.ai ? OVER.made : '', still ? OVER.stillOnly : ''].filter(Boolean).join(' ');
+  return sheet({ title: item.moving ? OVER.isClip : OVER.isPicture, ...head }, html`${wait}${longer ? partView(item, part, need) : ''}${part?.rest ? shortView(item, part, need, fewer) : ''}
+${placesView(places, place, drawn)}<p class="fxp-help">${about}</p>
+<div class="fxp-acts"><button type="button" class="btn sm k" data-ov-do="play">${playing ? OVER.stop : OVER.play}</button><button type="button" class="btn sm" data-ov-do="other">${OVER.other}</button></div>
+<div class="fxp-acts fxp-end"><button type="button" class="link" data-ov-do="move">${OVER.move}</button><button type="button" class="link fxp-remove" data-ov-do="off">${OVER.off}</button></div>`);
+}
+
+/** While he chooses other words in the text; `here`: the words he has chosen, or ''. */
+export const moveView = (head, { here = '' } = {}) => sheet({ title: OVER.move, ...head }, html`<p>${OVER.moveHow}</p>${here ? html`<p class="fxp-on">${OVER.on} <q>${here}</q></p>` : ''}
+<div class="fxp-acts"><button type="button" class="btn sm k" data-ov-do="here"${here ? '' : html` aria-disabled="true"`}>${OVER.moveHere}</button><button type="button" class="btn sm" data-ov-do="stay">${OVER.moveStop}</button></div>`);
+
+/** The file is gone, or cannot be shown: only what still helps. */
+export const lostView = (head, why) => sheet({ title: OVER.title, ...head, note: why }, html`<div class="fxp-acts"><button type="button" class="btn sm k" data-ov-do="other">${OVER.other}</button><button type="button" class="link fxp-remove" data-ov-do="off">${OVER.off}</button></div>`);
+
+export const waitView = (head) => sheet({ title: OVER.title, ...head }, html`<p class="ov-none">${OVER.loading}</p>`);

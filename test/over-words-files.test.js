@@ -110,6 +110,7 @@ test('where it can stand: the measures of this video, and no print when there is
   assert.deepEqual(usual.places.map((p) => [p.key, p.why ?? null]), [['full', null], ['above', null], ['print', null]]);
   assert.deepEqual([usual.lay.half.presH, usual.lay.half.clipH, usual.lay.half.seamY], [820, 1100, 1100]);
   assert.deepEqual([usual.lay.zone.x, usual.lay.zone.w], [72, 936]);
+  assert.deepEqual(usual.lay.corner, { x: w.settings.production.safeArea.left, y: w.settings.production.safeArea.top + 24 });
   assert.equal(usual.lay.faceY, w.settings.presenter.focusY);
   fileRender(w, { presenter: { faceY: 0.41, headTopY: 560 } });
   const high = await ask(w);

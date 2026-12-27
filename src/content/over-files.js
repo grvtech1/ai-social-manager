@@ -60,11 +60,13 @@ function filesFor(db, contentId, { q, after }, item) {
 function layOf(db, settings, contentId, pkg) {
   const last = db.get("SELECT timings_json FROM renders WHERE content_id = ? AND status = 'succeeded' ORDER BY created_at DESC, rowid DESC LIMIT 1", contentId);
   const { faceY, headTopY } = parseJson(last?.timings_json, {})?.presenter ?? {};
-  const { presH, clipH, seamY, seamBand, faceAt } = splitFrame(settings, 'clipTop');
+  const { presH, clipH, seamY, seamBand, faceAt, captionBottom, x, top } = splitFrame(settings, 'clipTop');
+  const { left, top: safeTop } = settings.production.safeArea;
   return {
-    half: { presH, clipH, seamY, seamBand, faceAt },
+    half: { presH, clipH, seamY, seamBand, faceAt, captionBottom, x, top },
+    corner: { x: left, y: safeTop + 24 }, // where a file that fills the picture says it is made by AI (render.js)
     faceY: faceY ?? pkg.presenter?.focusY ?? settings.presenter.focusY,
-    zone: insertCardBox({ safeTop: settings.production.safeArea.top, headTopY: headTopY ?? HEAD_TOP }),
+    zone: insertCardBox({ safeTop, headTopY: headTopY ?? HEAD_TOP }),
   };
 }
 
