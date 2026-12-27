@@ -49,3 +49,10 @@
 
 /* the ways out of a sentence (a web page, his files), inside the row of the sentence tools */
 .edock .dock-way { display: inline-flex; align-items: center; min-height: var(--ctl); font-size: var(--fs-help); }
+/* on a phone the two ways must not cost the dock a row of their own: Close stands beside the sentence tools, the note about the page may take two lines */
+@media (max-width: 640px) {
+  .edock .edrow { column-gap: 6px; }
+  .edock #e-line-actions { order: -2; }
+  .edock [data-dock="close"] { order: -1; margin-left: auto; }
+  .edock span.dock-way { flex: 1 1 96px; min-width: 0; }
+}
