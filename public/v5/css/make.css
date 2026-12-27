@@ -354,11 +354,10 @@
 
 /* a low window: the way to captions stands beside the next step, not in a row of its own, so the first shot is whole */
 @media (min-width: 1101px) and (max-height: 700px) {
-  .mk-head { padding-bottom: 8px; }
+  .mk-head { padding: 0 0 6px; }
   .mk-next { display: grid; grid-template-columns: auto auto; justify-content: end; justify-items: end; align-items: center; column-gap: 14px; }
   .mk-next > .btn { grid-column: 2; }
   .mk-next > a:not(.mk-reel) { grid-column: 1; grid-row: 1; }
   .mk-next > .mk-why, .mk-next > .mk-reel { grid-column: 1 / -1; }
   .mk-next > .mk-why:empty { display: none; }
-  .mk-next .mk-why:not(:empty) { max-width: 390px; margin-top: 0; } /* two lines, not three: the shots start higher */
 }
