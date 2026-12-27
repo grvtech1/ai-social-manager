@@ -20,7 +20,7 @@ test('joinArgs: one exact seek per part, fades at both ends, tone-mapping only f
   assert.match(graph, /\[1:v\]setpts=PTS-STARTPTS,zscale=t=linear/);
   assert.match(graph, /afade=t=in:d=0\.012,afade=t=out:st=1\.488:d=0\.012\[a0\]/);
   assert.match(graph, /anullsrc=r=48000:cl=stereo,atrim=0:1\.000\[a2\]/, 'a take without sound gets silence');
-  assert.match(graph, /\[v0\]\[a0\]\[v1\]\[a1\]\[v2\]\[a2\]concat=n=3:v=1:a=1\[v\]\[a\]$/);
+  assert.match(graph, /\[v0\]\[a0\]\[v1\]\[a1\]\[v2\]\[a2\]concat=n=3:v=1:a=1\[all\]\[a\];\[all\]scale=out_range=tv:out_color_matrix=bt709,format=yuv420p,setparams=[a-z0-9_=:]+\[v\]$/, "the joined picture goes out as BT.709");
   assert.equal(args.at(-1), 'out.mp4');
   // A part that is not whole frames long is cut to whole frames, sound and picture alike.
   const odd = joinArgs([{ file: 'a.mp4', in: 1, out: 2.51 }], facts, 'o.mp4');
@@ -217,7 +217,8 @@ test('joinTakes out of memory (19 Oct, his real 1080x1920 takes: a decoder could
 const GOLDEN_FACTS = { 'a.mp4': { hdr: false, audio: true }, 'b.mov': { hdr: true, audio: true } };
 const GOLDEN_SEGS = [{ file: 'a.mp4', in: 1.5, out: 3 }, { file: 'b.mov', in: 0, out: 2 }];
 // Recorded from the code before this change: the arguments of every existing join must stay byte for byte the same.
-const GOLDEN_SHA256 = 'a151d525c22ffe97569f05900bcb6ee480d56f906dd7c3b6591f9c52864dd378';
+// Recorded again on 27 Dec, when the joined picture was first converted and tagged BT.709: only the end of the graph changed.
+const GOLDEN_SHA256 = '4c7d0208ebb09b2c30ce3e0b4fd2c7553c80bb115eb1e8df1f769e050900f5e6';
 
 test('joinArgs golden: without outsideSource the arguments are byte-identical to before (sha-256 of the JSON)', async () => {
   const { createHash } = await import('node:crypto');
