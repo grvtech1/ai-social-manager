@@ -82,12 +82,16 @@ export function fileLines(query, files = []) {
 }
 
 /**
- * The lines to show: every kind that has a match keeps its best one, the other places go to the best of the rest. Two lines that lead to
- * the same place are one. In the order of how well they fit.
+ * The lines to show: every kind that has a match keeps its best one, the other places go to the best of the rest. In the order of how
+ * well they fit. Two lines of one kind that lead to the same place are one, and a setting that only repeats an automatic job's place
+ * gives way to the job (the jobs themselves all stay: several are started from one card).
  */
 export function pickLines(lists, max = MAX_LINES) {
+  const every = lists.flat().toSorted((a, b) => b.score - a.score);
+  const jobPlaces = new Set(every.filter((l) => l.kind === 'job').map((l) => l.href));
   const seen = new Set();
-  const all = lists.flat().toSorted((a, b) => b.score - a.score).filter((l) => !seen.has(l.href) && seen.add(l.href));
+  const once = (l) => !seen.has(l.href) && seen.add(l.href);
+  const all = every.filter((l) => l.kind === 'job' || (!(l.kind === 'setting' && jobPlaces.has(l.href)) && once(l)));
   const kinds = new Set();
   const first = all.filter((l) => !kinds.has(l.kind) && kinds.add(l.kind)).slice(0, max);
   const chosen = new Set([...first, ...all.filter((l) => !first.includes(l)).slice(0, max - first.length)]);

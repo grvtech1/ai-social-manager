@@ -72,13 +72,15 @@ test('settings: a name fits best, a match by another word still counts, and the 
   assert.deepEqual(out.map((l) => l.sub), ['Hidden', 'In Settings, Voice']);
 });
 
-test('at most 8 lines; every kind that has a match keeps one; two lines to the same place are one', () => {
+test('at most 8 lines; every kind that has a match keeps one; a setting does not repeat a job, and jobs on one card all stay', () => {
   const many = (kind, n, score) => Array.from({ length: n }, (_, i) => ({ kind, label: `${kind}${i}`, href: `#/${kind}/${i}`, score: score - i }));
   const out = pickLines([many('video', 20, 80), many('setting', 20, 60), many('file', 1, 20), many('picture', 1, 10)]);
   assert.equal(out.length, MAX_LINES);
   assert.deepEqual([...new Set(out.map((l) => l.kind))].sort(), ['file', 'picture', 'setting', 'video']);
   assert.deepEqual(out.map((l) => l.score), out.map((l) => l.score).toSorted((a, b) => b - a));
-  assert.equal(pickLines([[{ kind: 'job', href: '#/x', score: 100 }], [{ kind: 'setting', href: '#/x', score: 80 }]]).length, 1);
+  assert.deepEqual(pickLines([[{ kind: 'job', href: '#/x', score: 100 }], [{ kind: 'setting', href: '#/x', score: 80 }]]).map((l) => l.kind), ['job']);
+  assert.equal(pickLines([[{ kind: 'job', href: '#/x', score: 60 }, { kind: 'job', href: '#/x', score: 60 }]]).length, 2);
+  assert.equal(pickLines([[{ kind: 'setting', href: '#/y', score: 60 }, { kind: 'setting', href: '#/y', score: 40 }]]).length, 1);
   assert.equal(pickLines([[]]).length, 0);
 });
 
@@ -125,9 +127,14 @@ function rig({ fail = [] } = {}) {
   });
   let changes = 0;
   const sources = createFindSources({ changed: () => { changes += 1; }, api, appData, timers: { setTimeout: (fn) => { waits.push(fn); return waits.length; }, clearTimeout: (n) => { if (n) waits[n - 1] = null; } } });
-  const settle = async () => {
-    for (const [i, fn] of waits.entries()) { if (fn) { waits[i] = null; await fn(); } }
-    for (let i = 0; i < 40; i += 1) await new Promise((r) => setImmediate(r));
+  // Turns the test's clock and waits until everything asked for these words has arrived (some of it is code loaded on first use).
+  const settle = async (words) => {
+    for (let turn = 0; turn < 500; turn += 1) {
+      for (const [i, fn] of waits.entries()) { if (fn) { waits[i] = null; await fn(); } }
+      await new Promise((r) => setTimeout(r, 10));
+      if (!sources.read(words).busy) return;
+    }
+    assert.fail(`still reading: ${words}`);
   };
   return { asked, sources, settle, changes: () => changes };
 }
@@ -138,9 +145,9 @@ test('nothing is read before he types; videos, posts and settings once for an op
   assert.equal(sources.read('la').busy, true);
   sources.read('lam');
   sources.read('lamp');
-  await settle();
-  await settle();
+  await settle('lamp');
   const now = sources.read('lamp');
+  assert.equal(sources.read('l').busy, false, 'one letter asks for no file and leaves nothing waiting');
   assert.deepEqual(asked.filter((a) => a.includes('/api/files')), ['GET /api/files?q=lamp'], 'only the words he stopped at');
   assert.equal(asked.filter((a) => a === 'GET /api/image-posts').length, 1);
   assert.ok(asked.every((a) => a.startsWith('GET ')));
@@ -155,8 +162,7 @@ test('nothing is read before he types; videos, posts and settings once for an op
 test('a setting that waits on another choice says which one and leads to it', async () => {
   const { sources, settle } = rig();
   sources.read('voice');
-  for (let i = 0; i < 100 && !sources.read('voice').settings.length; i += 1) await settle();
-  await settle();
+  await settle('voice');
   const found = sources.read('voice').settings;
   assert.ok(found.length > 1);
   for (const e of found) assert.match(e.href, /^#\/settings\//, e.label);
@@ -169,8 +175,7 @@ test('a part that cannot be read is named, and the rest still shows', async () =
   try {
     const { sources, settle } = rig({ fail: ['/api/files', '/api/image-posts', 'videos'] });
     sources.read('lamp');
-    await settle();
-    await settle();
+    await settle('lamp');
     const now = sources.read('lamp');
     assert.deepEqual([...now.failed].sort(), ['files', 'pictures', 'videos']);
     assert.deepEqual([now.videos, now.pictures, now.files], [[], [], []]);

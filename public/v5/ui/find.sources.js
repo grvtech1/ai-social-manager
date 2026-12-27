@@ -56,7 +56,7 @@ export function createFindSources({ changed, api = appApi, appData = getAppData,
   let timer = null;
 
   function start() {
-    const mine = { videos: null, pictures: null, search: null, store: null, files: new Map(), pending: new Set(), failed: new Set() };
+    const mine = { videos: null, pictures: null, search: null, store: null, files: new Map(), asking: new Set(), pending: new Set(), failed: new Set() };
     held = mine;
     const get = (key, what, job) => {
       mine.pending.add(key);
@@ -76,9 +76,9 @@ export function createFindSources({ changed, api = appApi, appData = getAppData,
 
   function askFiles(mine, query) {
     timers.clearTimeout(timer);
-    if (query.length < 2 || mine.files.has(query)) return;
-    mine.pending.add('files');
+    if (query.length < 2 || mine.files.has(query) || mine.asking.has(query)) return;
     timer = timers.setTimeout(async () => {
+      mine.asking.add(query);
       try {
         mine.files.set(query, filesOf(await api('GET', `/api/files?q=${encodeURIComponent(query)}`)));
       } catch (err) {
@@ -86,7 +86,7 @@ export function createFindSources({ changed, api = appApi, appData = getAppData,
         mine.files.set(query, []);
         mine.failed.add('files');
       }
-      mine.pending.delete('files');
+      mine.asking.delete(query);
       if (held === mine) changed();
     }, FILE_WAIT_MS);
   }
@@ -102,7 +102,7 @@ export function createFindSources({ changed, api = appApi, appData = getAppData,
         files: held.files.get(q) ?? [],
         settings: held.search ? held.search.find(q, held.store) : [],
         fieldHref: held.search?.fieldHref,
-        busy: held.pending.size > 0,
+        busy: held.pending.size > 0 || (q.length >= 2 && !held.files.has(q)),
         failed: [...held.failed],
       };
     },

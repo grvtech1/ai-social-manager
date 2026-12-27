@@ -81,6 +81,7 @@ test('the frame: search, older look, marked place', { skip, timeout: 300_000 }, 
       await page.wait('!document.querySelector("#find-keys").hidden');
       assert.ok((await textOf(page, '#find-keys')).includes('Ctrl K'));
       assert.equal(await active(page), null);
+      assert.equal(await count(page, lines), 0, 'the keys stand alone');
       await shot(`find-keys-${width}`);
       await page.guards(width);
       await press.escape(page);

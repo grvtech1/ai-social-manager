@@ -48,14 +48,14 @@ export function mountFindBox(el, { go, picked = () => {}, sources = createFindSo
   function paint() {
     const query = box.value;
     if (!query.trim()) { close(); return; }
-    const now = read.read(query);
-    const keys = isKeysWord(query);
-    lines = findLines(query, now, { routes: ROUTES, nameOf: screenName });
+    const keys = isKeysWord(query); // the list of keys stands alone: nothing to read, nothing to choose, Up and Down scroll it
+    const now = keys ? { busy: false, failed: [] } : read.read(query);
+    lines = keys ? [] : findLines(query, now, { routes: ROUTES, nameOf: screenName });
     const kept = chosen === null ? -1 : lines.findIndex((l) => l.href === chosen);
-    active = kept >= 0 ? kept : lines.length && !keys && !onVideos() ? 0 : -1;
+    active = kept >= 0 ? kept : lines.length && !onVideos() ? 0 : -1;
     pop.hidden = false;
     // On a narrow window the list covers the page from the foot of the bar down.
-    pop.style.setProperty('--find-top', `${Math.round(el.getBoundingClientRect?.().bottom ?? 0)}px`);
+    pop.style.setProperty('--find-top', `${Math.max(0, Math.round(el.getBoundingClientRect?.().bottom ?? 0))}px`);
     box.setAttribute('aria-expanded', 'true');
     keysEl.hidden = !keys;
     keysEl.innerHTML = keys ? String(keysView(screenName)) : '';
@@ -89,7 +89,7 @@ export function mountFindBox(el, { go, picked = () => {}, sources = createFindSo
 
   function move(step) {
     if (!open()) { paint(); return; }
-    if (!keysEl.hidden && !lines.length) { pop.scrollBy?.({ top: step * 80 }); return; }
+    if (!keysEl.hidden) { pop.scrollBy?.({ top: step * 80 }); return; }
     if (!lines.length) return;
     active = active < 0 ? (step > 0 ? 0 : lines.length - 1) : (active + step + lines.length) % lines.length;
     chosen = lines[active].href;
@@ -102,7 +102,7 @@ export function mountFindBox(el, { go, picked = () => {}, sources = createFindSo
     Enter: () => {
       if (!open()) { paint(); return; }
       if (lines[active]) { pick(lines[active]); return; }
-      const reading = read.read(box.value).busy;
+      const reading = !isKeysWord(box.value) && read.read(box.value).busy;
       close();
       // Nothing found anywhere: My videos shows what the box holds, as it always has.
       if (!reading && !onVideos() && !isKeysWord(box.value)) go('#/videos');
