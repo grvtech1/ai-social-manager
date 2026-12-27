@@ -80,8 +80,9 @@
 .pic-bar-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
 .pic-main { justify-content: center; white-space: normal; text-align: center; }
 /* in the place of a button that cannot be pressed: why, and the way on */
-.pic-bar-off { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; }
-.pic-bar-off .link { display: inline-flex; align-items: center; min-height: 44px; }
+.pic-bar-off { align-self: center; }
+.pic-bar-way { display: inline-flex; align-items: center; min-height: 44px; }
+@media (max-width: 640px) { .pic-bar-off { flex-basis: 100%; order: -1; } } /* the reason over Reject and the way on: the bar gets no higher */
 .pic-reject { justify-content: center; }
 
 .pic-where { display: grid; gap: 10px; }

@@ -242,6 +242,11 @@ test('five screens in a 1280 x 580 window', { skip, timeout: 900_000 }, async (t
       assert.match(acts, /Saving the picture needs the design tools\. They are off\./);
       const way = await at(page, '.pic-bar-acts a[href="#/settings/ai"]');
       assert.ok(way && way.height >= (width < 600 ? 44 : 40), `the way on is big enough to press: ${q(way)}`);
+      if (width < 600) {
+        const bar = await at(page, '.pic-bar-in');
+        console.log(`MEASURE picture-single-off bar ${q(bar)}`);
+        assert.ok(bar.height <= 130, `the bar is no higher than it was with the button: ${bar.height} px`);
+      }
     }
     model.detail[id] = d;
   });
