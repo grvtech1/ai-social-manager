@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const FILES = ['tokens', 'base', 'components', 'home', 'videos', 'post', 'edit', 'script', 'line-edit', 'script-tries', 'make', 'make-files', 'results', 'results-draw', 'review', 'review-change', 'settings', 'how'];
+const FILES = ['tokens', 'base', 'components', 'home', 'videos', 'add', 'post', 'edit', 'script', 'line-edit', 'script-tries', 'make', 'make-files', 'results', 'results-draw', 'review', 'review-change', 'settings', 'how'];
 // Home keeps its own larger scale (17 px, 48-56 px buttons); every other screen follows the shared tokens.
 const SCREENS = FILES.filter((f) => !['tokens', 'base', 'home'].includes(f));
 const strip = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -111,7 +111,7 @@ test('no screen rule can make a button shorter than its shared height: a .btn se
 const CONTROLS = [
   ['post', '.back'], ['components', '.pick .u'], ['post', '.st-link'], ['post', '.tg'], ['post', '.seg button'],
   ['edit', '.pb'], ['make', '.mk-watch'], ['make', '.mk-mode button'], ['script', '.script-page .lk > .tag'],
-  ['script', '.script-page .ask-chip'], ['script', '.script-page .lo'], ['edit', '.estate .consent'],
+  ['script', '.script-page .ask-chip'], ['script', '.script-page .lo'], ['add', '.add-tick'], ['add', '.add-out'], ['add', '.add-about .in'],
 ];
 test('D1/D2: back, undo, step, switch, tab, watch, look and chip controls take the control height (40 px laptop, 44 px phone)', () => {
   const bad = [];
