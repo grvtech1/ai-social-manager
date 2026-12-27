@@ -254,6 +254,30 @@ test('Edit, Check and Captions in his window', { skip, timeout: 870_000 }, async
     assert.ok(b.panel[1] >= 0 && b.panel[3] <= HIS[1], `the panel is whole (${b.panel})`);
   });
 
+  await t.test('6: leaving Edit while the picture of a web page is being taken asks first, as for a change that is not saved', async () => {
+    await edit(HIS);
+    const hold = await intercept(page, '*/pages/capture', () => 'hold'); // no site is opened: the answer is made up below
+    try {
+      await opened('show');
+      await press('.ovp [data-ov-do="web"]');
+      await wait(`document.activeElement?.id === 'ov-weblink'`);
+      await type(page, 'https://example.org/seeds');
+      await press('.ovp [data-ov-do="getpage"]');
+      for (let i = 0; i < 50 && !hold.held.length; i += 1) await sleep(100);
+      assert.equal(hold.held.length, 1, 'the page is being taken');
+      await evalJs(`location.hash = '#/videos'`);
+      for (let i = 0; i < 40 && !(await evalJs(`document.querySelector('#e-leave-dialog')?.open === true`)); i += 1) await sleep(100);
+      await seen('edit-leave');
+      assert.equal(await evalJs(`document.querySelector('#e-leave-dialog')?.open === true`), true, 'he is asked');
+      await press('[data-leave-do="stay"]');
+      await wait(`document.querySelector('#e-leave-dialog') === null`);
+      assert.equal(await evalJs('location.hash'), `#/edit/${ids.edit}`);
+    } finally {
+      await hold.release(errorJson(503, 'busy', 'The app is busy.'));
+      await hold.off();
+    }
+  });
+
   // ---- Check ----
   const check = async (id, size) => {
     await sized(size);
