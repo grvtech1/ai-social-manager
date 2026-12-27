@@ -1,4 +1,4 @@
-// Only the approve folder may call the approval endpoint. Review can request checks, make a video, cancel waiting work and confirm a source.
+// Only the approve folder may call the approval endpoint. Review can request checks, make a video, cancel waiting work, confirm a source and have one page read.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -36,7 +36,7 @@ test('only features/approve/ names the approve endpoint or calls an approve func
   assert.deepEqual(hits.map(rel), []);
 });
 
-test('Review has no approve identifier and only the two remake requests and the source confirmation can write', () => {
+test('Review has no approve identifier and only the two remake requests, the source confirmation and the page read for Facts you said can write', () => {
   const dir = path.join(V5, 'features/review');
   const own = files(dir).filter((f) => path.basename(f) !== 'review.slots.js');
   assert.ok(own.length >= 4, 'the review files are there');
@@ -56,6 +56,11 @@ test('Review has no approve identifier and only the two remake requests and the 
     }
     if (rel(f) === 'features/review/sources.api.js') {
       const call = "api('POST', `/api/content/${encodeURIComponent(id)}/sources/${encodeURIComponent(sourceId)}/confirm`, { expectedVersionId })";
+      assert.ok(rest.includes(call), call);
+      rest = rest.replace(call, '');
+    }
+    if (rel(f) === 'features/review/facts.api.js') {
+      const call = "api('POST', `/api/content/${encodeURIComponent(id)}/said-facts`, { url })"; // reads one page; approves and posts nothing
       assert.ok(rest.includes(call), call);
       rest = rest.replace(call, '');
     }
