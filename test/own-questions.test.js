@@ -65,12 +65,21 @@ test('one side empty: the question has videos on one side only and is left out',
   assert.equal(questionOf('own_toString'), null);
 });
 
-test('the number that fits: the first one both sides have, else the next; views last', () => {
-  const posts = (values) => values.map(([variant, raw]) => ({ experiment: { variant }, raw, calc: { skip_rate: raw.reels_skip_rate } }));
-  const of = (list) => metricFor(QUESTIONS.opening, posts(list), ['asks', 'tells']);
-  assert.equal(of([['asks', { reels_skip_rate: 40, views: 9 }], ['tells', { reels_skip_rate: 50, views: 9 }]]), 'skip_rate');
-  assert.equal(of([['asks', { reels_skip_rate: 40, views: 9 }], ['tells', { views: 9 }]]), 'views', 'one side has no skip rate');
-  assert.equal(of([['asks', {}], ['tells', {}]]), 'skip_rate');
+const readings = (values) => values.map(([variant, raw]) => ({ experiment: { variant }, raw, calc: { skip_rate: raw.reels_skip_rate, avg_view_pct: raw.share } }));
+
+test('length, time and title are judged by views, never by the share watched: a longer video always loses a larger share', () => {
+  for (const [key, sides] of [['length', ['under:35', 'from:35']], ['time', ['day', 'evening']], ['title', ['number', 'plain']]]) {
+    const posts = readings(sides.map((side) => [side, { views: 9, share: 50 }]));
+    assert.equal(metricFor(QUESTIONS[key], posts, sides), 'views', key);
+  }
+});
+
+test('the first line is judged by who left at once: the skip rate, else stayed to watch, else the share watched', () => {
+  const of = (asks, tells) => metricFor(QUESTIONS.opening, readings([['asks', asks], ['tells', tells]]), ['asks', 'tells']);
+  assert.equal(of({ reels_skip_rate: 40, share: 60 }, { reels_skip_rate: 50, share: 50 }), 'skip_rate');
+  assert.equal(of({ stayedToWatchPct: 70, share: 60 }, { stayedToWatchPct: 60, share: 50 }), 'stayedToWatchPct');
+  assert.equal(of({ stayedToWatchPct: 70, share: 60 }, { share: 50 }), 'avg_view_pct', 'one side has no stayed to watch');
+  assert.equal(of({}, {}), 'skip_rate');
 });
 
 /** A published video on YouTube and Instagram: its length, when it went up, its first line and YouTube title, numbers at day 3. */
@@ -98,16 +107,16 @@ test('the answer: per platform, never a winner below five a side; Keep watching 
   const db = freshDb('own-answers');
   try {
     const settings = settingsFor(db);
-    for (let i = 0; i < 4; i += 1) await video(db, settings, { seconds: 20 + i, yt: { averageViewPercentage: 70 + i, views: 100 } });
-    for (let i = 0; i < 4; i += 1) await video(db, settings, { seconds: 50 + i, yt: { averageViewPercentage: 30 + i, views: 100 } });
+    for (let i = 0; i < 4; i += 1) await video(db, settings, { seconds: 20 + i, yt: { averageViewPercentage: 70, views: 100 + i } });
+    for (let i = 0; i < 4; i += 1) await video(db, settings, { seconds: 50 + i, yt: { averageViewPercentage: 30, views: 200 + i } });
 
     const early = ownAnswers(db).find((q) => q.key === 'length');
     const yt = early.platforms.find((p) => p.platform === 'youtube');
-    assert.equal(yt.metric, 'avg_view_pct');
+    assert.equal(yt.metric, 'views');
     assert.equal(yt.state, 'need');
     assert.equal(yt.leader, null, 'four videos on a side: no winner');
     assert.equal(yt.missing, 1);
-    assert.deepEqual(yt.arms, [{ variant: 'under:37', n: 4, value: 71.5 }, { variant: 'from:37', n: 4, value: 31.5 }]);
+    assert.deepEqual(yt.arms, [{ variant: 'under:37', n: 4, value: 101.5, seconds: null }, { variant: 'from:37', n: 4, value: 201.5, seconds: null }]);
   } finally {
     db.close();
   }
@@ -117,8 +126,9 @@ test('the answer with enough videos, kept, stopped and kept again', async () => 
   const db = freshDb('own-keep');
   try {
     const settings = settingsFor(db);
-    for (let i = 0; i < 6; i += 1) await video(db, settings, { seconds: 20 + i, line: 'Why is it slow?', yt: { averageViewPercentage: 70 + i }, ig: { views: 100 } });
-    for (let i = 0; i < 6; i += 1) await video(db, settings, { seconds: 50 + i, yt: { averageViewPercentage: 30 + i }, ig: { views: 100 } });
+    // The short ones are watched further through, and the long ones are seen twice as much: the answer is the views.
+    for (let i = 0; i < 6; i += 1) await video(db, settings, { seconds: 20 + i, line: 'Why is it slow?', yt: { views: 100 + i, averageViewPercentage: 70, averageViewDuration: 14 }, ig: { views: 100 } });
+    for (let i = 0; i < 6; i += 1) await video(db, settings, { seconds: 50 + i, yt: { views: 200 + i, averageViewPercentage: 40, averageViewDuration: 22 }, ig: { views: 100 } });
 
     const answers = ownAnswers(db);
     assert.deepEqual(answers.map((q) => q.key), ['length', 'opening'], 'all in the day and no number in a title: those two are left out');
@@ -126,10 +136,12 @@ test('the answer with enough videos, kept, stopped and kept again', async () => 
     assert.equal(length.watching, false);
     const yt = length.platforms.find((p) => p.platform === 'youtube');
     assert.equal(yt.state, 'ahead');
-    assert.match(yt.leader, /^under:/);
+    assert.equal(yt.metric, 'views');
+    assert.match(yt.leader, /^from:/);
+    assert.deepEqual(yt.arms.map((a) => a.seconds), [14, 22], 'the seconds watched stand beside, they do not judge');
     const ig = length.platforms.find((p) => p.platform === 'instagram');
-    assert.equal(ig.metric, 'views', 'no watching number on Instagram here: views, and it says so');
     assert.equal(ig.state, 'same');
+    assert.deepEqual(ig.arms.map((a) => a.seconds), [null, null]);
     assert.equal(db.get('SELECT COUNT(*) n FROM experiments').n, 0, 'looking stores nothing');
 
     const kept = keepQuestion(db, 'length');
@@ -141,7 +153,7 @@ test('the answer with enough videos, kept, stopped and kept again', async () => 
     assert.equal(stored.platforms.youtube.verdict.label, 'directional');
 
     // New, much longer videos move his middle length; the kept question keeps the one he saw and counts them.
-    for (let i = 0; i < 3; i += 1) await video(db, settings, { seconds: 90, yt: { averageViewPercentage: 20 } });
+    for (let i = 0; i < 3; i += 1) await video(db, settings, { seconds: 90, yt: { views: 210 } });
     refreshOwn(db);
     const after = ownAnswers(db).find((q) => q.key === 'length');
     assert.equal(after.watching, true);

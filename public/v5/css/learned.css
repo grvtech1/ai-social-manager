@@ -47,6 +47,10 @@
 .ask-list { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
 .learned .ask-list .btn { white-space: normal; text-align: left; }
 .learned .ask-list .btn small { color: inherit; }
+/* What is chosen is yellow; black is only the next step. */
+.learned .ask-q[aria-pressed="true"] { background: var(--yellow); }
+.learned .ask-side .ask-seconds { display: block; margin-top: 2px; }
+.learned .ask-side.leads .ask-seconds { color: var(--ink2); }
 .ask-platform { margin-top: 14px; padding-top: 10px; border-top: 2px solid var(--ink); }
 .ask-platform h4 small { display: block; }
 .learned .ask-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 8px; }
@@ -71,15 +75,20 @@
 /* the answer for the next video */
 .learn-kicker { font-weight: 900; font-size: var(--fs-help); text-transform: uppercase; letter-spacing: .08em; color: var(--accent-ink); }
 .learn-say { margin-top: 6px; font-size: clamp(22px, 3vw, 32px); font-weight: 900; letter-spacing: -.03em; line-height: 1.2; max-width: 30ch; }
-.learn-next { margin-top: 10px; font-size: 18px; max-width: 58ch; }
+.learn-next { margin-top: 10px; font-size: 18px; max-width: 80ch; }
+/* The first view holds card 1 whole and the head of the rules under it. */
+.learn-book > section[data-part="lead"] { padding-bottom: 10px; }
+.learn-book > section[data-part="rules"] { padding-top: 14px; }
+.learn-book > section[data-part="lead"] .learn-basis { max-width: none; }
+@media (max-width: 899px) { .learned ul.learn-prints { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .learn-acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 
 /* pinned prints of the videos */
-.learned ul.learn-prints { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 18px 14px; margin-top: 18px; align-items: start; }
+.learned ul.learn-prints { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 18px 14px; margin-top: 16px; align-items: start; }
 .learn-print { position: relative; min-width: 0; padding: 9px 9px 12px; background: #fff; box-shadow: var(--sh); transform: rotate(-1.1deg); font-size: var(--fs-help); }
 .learn-print:nth-child(even) { transform: rotate(.9deg); }
 .learn-print::before { content: ''; position: absolute; z-index: 1; top: -7px; left: calc(50% - 8px); width: 16px; height: 16px; border-radius: 50%; background: var(--red); border: 2px solid #fff; box-shadow: 0 3px 4px rgba(60,42,14,.4); }
-.learn-pic { display: block; height: 112px; overflow: hidden; background: var(--well); }
+.learn-pic { display: block; height: 96px; overflow: hidden; background: var(--well); }
 .learn-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .learn-pic:empty { display: none; }
 .learn-pic:empty + h3 { font-size: var(--fs-body); }
@@ -128,6 +137,8 @@
   .learned ul.learn-prints { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 12px; }
   .learn-pic { height: 150px; }
   .learn-folds > .learn-line { padding: 0 16px; }
+  .learn-answer { flex: 1 1 100%; padding-left: 24px; }
+  .learn-answer::before { content: none; }
   .learn-line > section { padding-left: 0; }
   .learned .ask-sides { grid-template-columns: 1fr; gap: 4px; }
   .learned .ask-list .btn { flex: 1 1 100%; }

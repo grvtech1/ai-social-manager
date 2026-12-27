@@ -12,15 +12,27 @@ const rowOf = (db, key) => db.get('SELECT * FROM experiments WHERE variable = ? 
 
 const mean = (xs) => (xs.length ? Math.round((xs.reduce((sum, x) => sum + x, 0) / xs.length) * 10) / 10 : null);
 
+/** The measured seconds watched on average, under each platform's own name for it. */
+const secondsOf = (post) => {
+  if (post.platform === 'youtube') return post.raw?.averageViewDuration;
+  const ms = post.platform === 'facebook' ? post.raw?.fb_reels_avg_watch_time : post.raw?.ig_reels_avg_watch_time;
+  return Number.isFinite(ms) ? ms / 1000 : undefined;
+};
+
 /** One platform of an answer. Views are shown as the middle video's (what the statistics compare), a rate as the average. */
-function platformAnswer(platform, result, posts) {
+function platformAnswer(key, platform, result, posts) {
   const { metric, verdict } = result;
   const on = posts.filter((p) => p.platform === platform);
   const counted = videoValues(on, metric, (p) => valueOf(p, metric));
-  const arms = result.arms.map((arm) => {
-    const values = on.filter((p) => p.experiment.variant === arm.variant).map((p) => valueOf(p, metric)).filter(Number.isFinite);
-    return { variant: arm.variant, n: arm.n, value: metric === 'views' ? arm.median : mean(values) };
-  });
+  const numbersOf = (variant, read) => on.filter((p) => p.experiment.variant === variant).map(read).filter(Number.isFinite);
+  // For the length question the seconds watched stand beside the views, when every side has them. They never judge.
+  const seconds = key === 'length' ? result.arms.map((arm) => mean(numbersOf(arm.variant, secondsOf))) : [];
+  const beside = seconds.every((s) => s !== null);
+  const arms = result.arms.map((arm, i) => ({
+    variant: arm.variant, n: arm.n,
+    value: metric === 'views' ? arm.median : mean(numbersOf(arm.variant, (p) => valueOf(p, metric))),
+    seconds: beside ? seconds[i] ?? null : null,
+  }));
   const have = result.arms.map((arm) => counted.filter((x) => x.post.experiment.variant === arm.variant).length);
   const missing = Math.max(0, MIN_PER_SIDE - Math.min(...have));
   const state = missing ? 'need' : ({ directional: 'ahead', no_clear_difference: 'same' })[verdict.label] ?? 'unseen';
@@ -40,7 +52,7 @@ export function ownAnswers(db) {
     const results = compareSides(sides.posts, { variants: sides.variants, need: MIN_PER_SIDE, atHours: AT_HOURS, metricOn: (on) => metricFor(QUESTIONS[key], on, sides.variants) });
     return [{
       key, id: watching ? row.id : null, watching, variants: sides.variants,
-      platforms: Object.entries(results).map(([platform, result]) => platformAnswer(platform, result, sides.posts)),
+      platforms: Object.entries(results).map(([platform, result]) => platformAnswer(key, platform, result, sides.posts)),
     }];
   });
 }

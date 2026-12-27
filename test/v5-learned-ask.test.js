@@ -11,20 +11,27 @@ import { rulesModel, steerModel } from '../public/v5/features/learned/rules.mode
 import { rulesView } from '../public/v5/features/learned/rules.view.js';
 import { isTable, tableLook, tableProblem } from '../public/v5/features/learned/bring.table.js';
 import { pageView } from '../public/v5/features/learned/learned.view.js';
+import { leadView } from '../public/v5/features/learned/why.view.js';
 
-const arm = (variant, n, value) => ({ variant, n, value });
+const arm = (variant, n, value, seconds = null) => ({ variant, n, value, seconds });
 const length = (platforms, extra = {}) => ({ key: 'length', id: null, watching: false, variants: ['under:35', 'from:35'], platforms, ...extra });
-const youtube = (extra) => ({ platform: 'youtube', metric: 'avg_view_pct', arms: [arm('under:35', 12, 41.2), arm('from:35', 9, 33)], state: 'ahead', missing: 0, leader: 'under:35', without: 0, ...extra });
+const youtube = (extra) => ({ platform: 'youtube', metric: 'views', arms: [arm('under:35', 12, 410, 14.4), arm('from:35', 9, 330, 21.6)], state: 'ahead', missing: 0, leader: 'under:35', without: 0, ...extra });
 
 test('an answer names both sides with their number and count, and says how sure in the words of the experiments', () => {
   const [q] = askModel([length([youtube()])]);
   assert.equal(q.label, 'Shorter or longer?');
-  assert.deepEqual(q.platforms[0].sides.map((s) => [s.label, s.value, s.videos, s.leads]), [['Under 35 s', '41%', '12 videos', true], ['35 s or longer', '33%', '9 videos', false]]);
-  assert.equal(q.platforms[0].sure, 'YouTube: Under 35 s is ahead so far. An early answer: it can change as you post more.');
+  assert.deepEqual(q.platforms[0].sides.map((s) => [s.label, s.value, s.videos, s.leads]), [['Under 35 s', '410', '12 videos', true], ['35 s or longer', '330', '9 videos', false]]);
+  assert.deepEqual(q.platforms[0].sides.map((s) => s.seconds), ['watched 14 s on average', 'watched 22 s on average']);
+  assert.equal(q.platforms[0].measure, 'Views of the middle video, 3 days after posting');
+  assert.equal(q.platforms[0].sure, 'Under 35 s is ahead so far. An early answer: it can change as you post more.', 'the platform stands above, once');
   const page = String(askView([q], 'length'));
+  assert.equal(page.match(/Longer videos always lose a larger share, so this counts views\./g).length, 1);
+  assert.doesNotMatch(String(askView(askModel([{ ...length([youtube()]), key: 'time' }]), 'time')), /lose a larger share/);
+  assert.match(page, /<button type="button" class="btn ask-q" aria-pressed="true"/, 'what is chosen is not another black button');
+  assert.doesNotMatch(page, /btn (k|y)\b/);
   assert.equal(page.match(/This compares what you made\. Other things differed too\./g).length, 1);
   assert.match(page, /data-act="ask-keep" data-id="length"/);
-  assert.match(spoken(q), /YouTube\. Under 35 s: 41%, 35 s or longer: 33%\./);
+  assert.match(spoken(q), /YouTube\. Under 35 s: 410, 35 s or longer: 330\./);
 });
 
 test('too few videos: how many are missing, and no side is marked ahead; views are a count, not a percent', () => {
@@ -52,7 +59,8 @@ test('a kept question stands among the things being tried, in its own words, wit
   assert.equal(t.question, 'Shorter or longer?');
   assert.equal(t.platforms[0].counted, 'Counted on YouTube. Under 35 s: 3, 35 s or longer: 8.');
   assert.equal(t.platforms[0].state, '2 more videos are needed on the side with fewer.');
-  assert.equal(t.measure, 'Compared 72 hours after posting, by the number each platform gives.');
+  assert.equal(t.measure, 'Compared by: views, 72 hours after posting.');
+  assert.equal(triesModel([{ ...row, variable: 'own_opening', primary_metric: 'skip_rate' }], [])[0].measure, 'Compared by who left at once, 72 hours after posting.');
   assert.match(String(triesView([t])), /Stop watching/);
   assert.match(String(triesView(triesModel([{ ...row, status: 'stopped' }], []))), /You stopped watching this\./);
 });
@@ -65,12 +73,12 @@ test('a folded line already gives its answer', () => {
   assert.equal(ANSWERS.why({ lead: { enough: true }, groups: [group('opening', 2), group('good', 2)] }), 'no single place stands out');
   assert.equal(ANSWERS.why({ lead: { enough: false }, groups: [] }), 'too few numbers yet');
   const speak = (columns) => ANSWERS.speak({ speak: { columns } });
-  assert.equal(speak([column('face', 'Your face', 3, '41%'), column('ai', 'AI voice', 4, '70%')]), 'swiped away: Your face: 41%, AI voice: 70%');
+  assert.equal(speak([column('face', 'Your face', 3, '41%'), column('ai', 'AI voice', 4, '70%')]), 'swiped away: your face 41%, AI voice 70%');
   assert.equal(speak([column('face', 'Your face', 1, '41%'), column('ai', 'AI voice', 4, '70%')]), 'Your face: 1, AI voice: 4');
   assert.equal(speak([column('face', 'Your face', 0, 'no number')]), 'no video yet');
   assert.equal(ANSWERS.tries([{ stopped: false }, { stopped: true }, { stopped: false }]), '2 running');
   assert.equal(ANSWERS.tries([]), 'nothing running');
-  assert.equal(ANSWERS.diary([{ week: '18 May 2026', items: [{}, {}] }, { week: '4 May 2026', items: [{}] }]), '3 notes, the newest week from 18 May 2026');
+  assert.equal(ANSWERS.diary([{ week: '18 May 2026', items: [{}, {}] }, { week: '4 May 2026', items: [{}] }]), '3 notes, the newest week of 18 May 2026');
   assert.equal(ANSWERS.diary([]), 'empty');
   assert.equal(ANSWERS.steer(steerModel({ series: [{ name: 'A', ready: true, weight: 1.3, n: 5 }] })), '1 series picked more or less often');
   assert.equal(ANSWERS.steer(steerModel(null)), 'nothing yet');
@@ -103,4 +111,16 @@ test('his own table: known by its first line; the look names the lines that cann
   assert.equal(look.bad.at(-1), 'And 2 more lines.');
   assert.deepEqual(look.rows, ['Made up (Instagram): 1 new, 2 already in']);
   assert.equal(look.add, 'Add this 1 number');
+});
+
+const item = (i) => ({ id: `v${i}`, title: `Made up ${i}`, lines: [], age: '', cover: null });
+
+test('the first card shows one row of prints, as many as the window holds, and folds the rest', () => {
+  const lead = { enough: true, sentence: 's', next: 'n', basis: '', items: [1, 2, 3, 4, 5, 6, 7].map(item) };
+  for (const [shown, more] of [[5, '2 more of these videos'], [2, '5 more of these videos']]) {
+    const page = String(leadView({ lead }, shown));
+    assert.equal(page.match(/<li class="learn-print">/g).length, shown);
+    assert.match(page, new RegExp(more));
+  }
+  assert.doesNotMatch(String(leadView({ lead: { ...lead, items: [item(1)] } }, 2)), /more of these/);
 });

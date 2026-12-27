@@ -17,17 +17,18 @@ const print = (item) => html`<li class="learn-print">
   <span class="learn-pic">${item.cover ? html`<img src="${item.cover}" alt="" loading="lazy" decoding="async">` : ''}</span>
   <h3>${item.title}</h3>${numbers(item)}</li>`;
 
-function prints(items) {
+/** One row of prints (`shown`, as many as the window holds); the rest wait in the fold under it. */
+function prints(items, shown) {
   if (!items.length) return '';
-  const rest = items.slice(PRINTS);
-  return html`<ul class="learn-prints" aria-label="${T.prints}">${items.slice(0, PRINTS).map(print)}</ul>
+  const rest = items.slice(shown);
+  return html`<ul class="learn-prints" aria-label="${T.prints}">${items.slice(0, shown).map(print)}</ul>
     ${rest.length ? html`<details class="learn-fold"><summary data-focus="lead-more">${fill(T.more, { n: rest.length })}</summary>
       <ul class="learn-lines">${rest.map(videoLine)}</ul></details>` : ''}`;
 }
 
 const videoLine = (item) => html`<li><h4>${item.title}</h4>${numbers(item)}</li>`;
 
-export function leadView({ lead }) {
+export function leadView({ lead }, shown = 5) {
   return html`<h2 class="sr">${T.heading}</h2>
     <p class="learn-kicker" aria-hidden="true">${T.heading}</p>
     <p class="learn-say">${lead.sentence}</p>
@@ -37,9 +38,9 @@ export function leadView({ lead }) {
       ${lead.noNumbers ? html`<p class="learn-basis">${fill(T.noNumbers, { n: lead.noNumbers })}</p>` : ''}`}
     ${lead.basis ? html`<p class="learn-basis">${lead.basis}</p>` : ''}
     <div class="learn-acts">${lead.enough
-    ? html`<a class="btn k" href="#/home">${T.write}</a>`
-    : html`<button type="button" class="btn k" data-act="go-bring">${T.bring}</button>`}</div>
-    ${prints(lead.items)}`;
+    ? html`<a class="btn y" href="#/home">${T.write}</a>`
+    : html`<button type="button" class="btn y" data-act="go-bring">${T.bring}</button>`}</div>
+    ${prints(lead.items, shown)}`;
 }
 
 const groupCount = (n) => (n === 1 ? L.why.countOne : fill(L.why.count, { n }));

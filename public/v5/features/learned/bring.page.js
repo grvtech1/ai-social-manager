@@ -32,7 +32,9 @@ export function createBring(page, api, { signal, after }) {
     try {
       let model;
       let send;
-      if (input.platform === 'table' || (input.platform === '' && isTable(input.csv))) {
+      const table = input.platform === 'table' || (input.platform === '' && isTable(input.csv));
+      form.querySelector('[data-day]').hidden = table; // each line of his table names its own day
+      if (table) {
         const problem = tableProblem(input.csv);
         if (problem) { look.innerHTML = String(lookError(problem)); return; }
         const result = await api('POST', URL_TABLE, { csv: input.csv, dryRun: true });
@@ -74,7 +76,7 @@ export function createBring(page, api, { signal, after }) {
   }
 
   form.addEventListener('submit', (ev) => ev.preventDefault(), { signal });
-  /** His own table has its own help and no day box: each line of it names its day. */
+  /** His own table has its own help and no day box. */
   const kind = () => {
     const own = form.elements.platform.value === 'table';
     form.querySelector('[data-own]').hidden = !own;

@@ -17,7 +17,8 @@ function speak({ speak: { columns } }) {
   if (!have.length) return F.speak.none;
   const pair = ['face', 'ai'].map((kind) => have.find((c) => c.kind === kind));
   if (pair.every((c) => c && !c.early && c.skip.text !== L.speak.none)) {
-    return fill(F.speak.skip, { list: pair.map((c) => fill(F.speak.count, { label: c.label, n: c.skip.text })).join(', ') });
+    // Inside the sentence "Your face" starts small; "AI voice" keeps its letters.
+    return fill(F.speak.skip, { list: pair.map((c) => fill(F.speak.part, { label: c.label.replace(/^Your\b/, 'your'), n: c.skip.text })).join(', ') });
   }
   return have.map((c) => fill(F.speak.count, { label: c.label, n: c.videos })).join(', ');
 }

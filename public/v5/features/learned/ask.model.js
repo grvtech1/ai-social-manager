@@ -11,11 +11,11 @@ const shown = (metric, value) => {
   return metric === 'views' ? Math.round(value).toLocaleString('en-IN') : fill(A.percent, { n: Math.round(value) });
 };
 
-/** How sure, in the words the experiments use. */
-function sure(p, name) {
+/** How sure, in the words the experiments use; the platform's name stands above it already. */
+function sure(p) {
   if (p.state === 'need') return p.missing === 1 ? T.needOne : fill(T.needMany, { n: p.missing });
-  if (p.state === 'ahead' && p.leader) return fill(T.ahead, { platform: name, side: sideName(p.leader) });
-  return p.state === 'same' ? fill(T.same, { platform: name }) : A.unseen;
+  if (p.state === 'ahead' && p.leader) return fill(A.ahead, { side: sideName(p.leader) });
+  return p.state === 'same' ? A.same : A.unseen;
 }
 
 function platform(p) {
@@ -23,8 +23,11 @@ function platform(p) {
   return {
     name,
     measure: A.metric[p.metric] ?? p.metric,
-    sides: p.arms.map((a) => ({ label: sideName(a.variant), value: shown(p.metric, a.value), videos: a.n === 1 ? A.video : fill(A.videos, { n: a.n }), leads: p.leader === a.variant })),
-    sure: sure(p, name),
+    sides: p.arms.map((a) => ({
+      label: sideName(a.variant), value: shown(p.metric, a.value), videos: a.n === 1 ? A.video : fill(A.videos, { n: a.n }),
+      seconds: Number.isFinite(a.seconds) ? fill(A.seconds, { n: Math.round(a.seconds) }) : '', leads: p.leader === a.variant,
+    })),
+    sure: sure(p),
     without: !p.without ? '' : p.without === 1 ? A.withoutOne : fill(A.without, { n: p.without }),
   };
 }

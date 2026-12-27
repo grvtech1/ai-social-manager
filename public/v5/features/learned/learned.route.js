@@ -41,7 +41,12 @@ export async function mount(view, route) {
   const models = (why) => ({ ...whyModel(why, { now: Date.now(), covers }), speak: speakModel(why, { now: Date.now() }) });
   let numbers;
   const numbersView = (name, render, answer) => createPart(page, name, { load: async () => models(await (numbers ??= whyData())), view: render, answer });
-  const lead = numbersView('lead', leadView);
+  // One row of prints: as many as the window holds; the lead is drawn again when the window changes.
+  const narrow = window.matchMedia('(max-width: 640px)');
+  const wide = window.matchMedia('(min-width: 900px)');
+  const inARow = () => { if (narrow.matches) return 2; return wide.matches ? 5 : 3; };
+  const lead = numbersView('lead', (m) => leadView(m, inARow()));
+  for (const width of [narrow, wide]) width.addEventListener('change', () => lead.draw(), { signal: stop.signal });
   const where = numbersView('why', whyView, ANSWERS.why);
   const speak = numbersView('speak', (m) => speakView(m.speak), ANSWERS.speak);
   const tries = createPart(page, 'tries', { load: () => loadTries(api), view: triesView, answer: ANSWERS.tries });

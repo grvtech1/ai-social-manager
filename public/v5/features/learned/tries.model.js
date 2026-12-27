@@ -19,7 +19,8 @@ export function sideName(variant) {
 const asked = (row) => (row.variable?.startsWith('own_') ? row.variable.slice(4) : null);
 
 function measure(row) {
-  if (asked(row)) return fill(T.ownMeasure, { h: row.compare_at_hours });
+  if (asked(row) === 'opening') return fill(T.ownOpening, { h: row.compare_at_hours });
+  if (asked(row)) return fill(T.measure.views, { h: row.compare_at_hours });
   const text = own(T.measure, row.primary_metric) ?? T.measure.other;
   return fill(text, { h: row.compare_at_hours, metric: row.primary_metric });
 }

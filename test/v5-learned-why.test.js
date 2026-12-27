@@ -45,13 +45,13 @@ test('a tie is said as a tie, the thing to mend first', () => {
   assert.equal(lead.key, 'middle');
 });
 
-test('sixty videos: the biggest group leads, six prints show and the rest are folded away', () => {
+test('sixty videos: the biggest group leads, one row of prints shows and the rest are folded away', () => {
   const videos = [...Array.from({ length: 40 }, () => video('middle')), ...Array.from({ length: 20 }, () => video('opening'))];
   const m = model(videos);
   assert.equal(m.lead.sentence, '40 of your 60 videos with numbers were watched less than a quarter through.');
   const page = String(leadView(m));
-  assert.equal(page.match(/class="learn-print"/g).length, 6);
-  assert.match(page, /34 more of these videos/);
+  assert.equal(page.match(/class="learn-print"/g).length, 5);
+  assert.match(page, /35 more of these videos/);
   assert.match(String(whyView(m)), /14 more of these videos/);
 });
 

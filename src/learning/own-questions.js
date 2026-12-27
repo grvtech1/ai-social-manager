@@ -23,7 +23,8 @@ export const QUESTIONS = Object.freeze({
   length: Object.freeze({
     key: 'length',
     text: 'Shorter or longer?',
-    metrics: Object.freeze(['avg_view_pct', 'views']),
+    // Never the share watched: a longer video always loses a larger share, so that answer would be "shorter" for ever.
+    metrics: Object.freeze(['views']),
     sides(posts) {
       const middle = middleLength(posts);
       return middle ? [`under:${middle}`, `from:${middle}`] : null;
@@ -37,7 +38,7 @@ export const QUESTIONS = Object.freeze({
   time: Object.freeze({
     key: 'time',
     text: 'Evening or daytime?',
-    metrics: Object.freeze(['avg_view_pct', 'views']),
+    metrics: Object.freeze(['views']), // the hour decides how many see it, not how long they stay
     sides: () => ['day', 'evening'],
     sideOf(post, sides, { timeZone }) {
       if (!post.publishedAt) return null;
@@ -48,7 +49,7 @@ export const QUESTIONS = Object.freeze({
   title: Object.freeze({
     key: 'title',
     text: 'Does a number in the title help?',
-    metrics: Object.freeze(['avg_view_pct', 'views']),
+    metrics: Object.freeze(['views']),
     sides: () => ['number', 'plain'],
     // Only YouTube shows the title.
     sideOf: (post) => (post.platform === 'youtube' && post.ytTitle ? (/\p{Nd}/u.test(post.ytTitle) ? 'number' : 'plain') : null),
@@ -56,7 +57,8 @@ export const QUESTIONS = Object.freeze({
   opening: Object.freeze({
     key: 'opening',
     text: 'Does a question in the first line help?',
-    metrics: Object.freeze(['skip_rate', 'avg_view_pct', 'views']),
+    // Who left at once: Instagram's skip rate, YouTube's "stayed to watch" when he typed it, else the share watched.
+    metrics: Object.freeze(['skip_rate', 'stayedToWatchPct', 'avg_view_pct', 'views']),
     sides: () => ['asks', 'tells'],
     sideOf(post) {
       const said = String(post.firstLine ?? '').trim();
