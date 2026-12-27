@@ -18,7 +18,7 @@ test('words, then one press on a file: it stands over them and plays once', asyn
   assert.deepEqual(s.me.chosen(), [14, 15, 16, 17, 18, 19], 'they are marked in the text');
   await s.press({ ovFile: CLIP.id });
   assert.deepEqual(s.sent, [[{ type: 'insert.set', takeId: 'tk1', fromWord: 14, toWord: 19, look: 'file', file: file() }]]);
-  assert.match(s.text(), /Your clip over these words .*It stands over these words now\./);
+  assert.match(s.text(), /Your clip Close .*It stands over these words now\./);
   assert.deepEqual(s.told, ['seek 7.02', 'seek 7', 'play']);
   assert.equal(s.only.key(), 'over');
   assert.deepEqual(s.stage.plan.list.map((x) => [x.item.id, x.place]), [[CLIP.id, 'full']]);
@@ -39,12 +39,12 @@ test('it plays when the file can be seen, and not much later when it cannot', as
   assert.equal(slow.told.at(-1), 'play');
 });
 
-test('with less movement asked for, nothing starts by itself', async () => {
+test('with less movement asked for, nothing starts by itself: the player only goes to the words', async () => {
   const s = await screen({ calm: true });
   await s.open(14, 19);
   await s.press({ ovFile: CLIP.id });
   await s.pass(3000);
-  assert.deepEqual(s.told, []);
+  assert.deepEqual(s.told, ['seek 7.02']);
   await s.press({ ovDo: 'play' });
   assert.equal(s.told.at(-1), 'play');
 });
@@ -179,7 +179,7 @@ test('putting it on other words is one step, and Escape leaves it where it is', 
   assert.equal(s.me.moving(), true);
   assert.deepEqual(s.me.picking(30), { from: 30, to: 30 });
   await s.key('Escape', { strip: false });
-  assert.match(s.text(), /Your clip over these words/);
+  assert.match(s.text(), /Your clip Close/);
   assert.equal(s.me.moving(), false);
   await s.press({ ovDo: 'move' });
   s.select(17, 22);
@@ -198,11 +198,11 @@ test('another file takes its words and its place; the one in use can be kept', a
   await s.press({ ovDo: 'other' });
   assert.match(s.html(), /class="ov-use"/);
   await s.press({ ovDo: 'back' });
-  assert.match(s.text(), /Your clip over these words/);
+  assert.match(s.text(), /Your clip Close/);
   await s.press({ ovDo: 'other' });
   await s.press({ ovFile: PICTURE.id });
   assert.deepEqual(s.inserts(), [{ fromWord: 14, toWord: 19, look: 'file', file: { assetId: PICTURE.id, start: 0, place: 'above' } }]);
-  assert.match(s.text(), /Your picture over these words/);
+  assert.match(s.text(), /Your picture Close/);
 });
 
 test('taking it off closes the panel; Undo brings it back', async () => {
@@ -322,7 +322,7 @@ test('a web page: its link, one press, and its picture stands over the words', a
   await t.settle(); // the page, then the step in the queue
   assert.deepEqual(t.captured, [{ url: LINK, top: 'Water them', tall: true }]);
   assert.deepEqual(t.inserts(), [{ fromWord: 14, toWord: 19, look: 'file', file: file({ assetId: PAGE.id }) }]);
-  assert.match(t.text(), /Your picture over these words/);
+  assert.match(t.text(), /Your picture Close/);
 });
 
 test('a page that cannot be taken says so, and the link stays', async () => {

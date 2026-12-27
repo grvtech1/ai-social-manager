@@ -33,7 +33,7 @@ async function prepare(db) {
     newId('ast'), take, contentId, nowIso(), JSON.stringify(meta));
   startRecordingEdit(db, contentId);
   const made = await gardenFiles(path.join(paths.uploads, 'garden'));
-  const KINDS = { planner: 'screen_recording', sprouts: 'stock_video', short: 'stock_video', list: 'screenshot', packets: 'image' };
+  const KINDS = { planner: 'screen_recording', sprouts: 'stock_video', shortleaf: 'stock_video', list: 'screenshot', packets: 'image' };
   Object.entries(KINDS).forEach(([key, kind], i) => {
     addFile(db, null, `ast_${key}`, kind, { onDisk: false, file: made[key].file, seconds: made[key].seconds, name: path.basename(made[key].file) });
     db.run('UPDATE assets SET created_at = ? WHERE id = ?', `2026-12-2${i}T10:00:00.000Z`, `ast_${key}`);
@@ -130,6 +130,8 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
   await t.test('which part plays: the frame follows the mouse and the arrow keys; one Undo for each', async () => {
     assert.equal(await startsAt(), 'Starts at 0:00');
     const box = await strip();
+    const sheet = await rectOf(page, '.ovp');
+    assert.ok(box.x > sheet.x && box.x + box.w < sheet.x + sheet.w - 8, `the whole clip lies inside the panel: ${JSON.stringify([box, sheet])}`);
     const mouse = (kind, share) => page.send('Input.dispatchMouseEvent', { type: kind, x: box.x + box.w * share, y: box.y + box.h / 2, button: 'left', buttons: kind === 'mouseReleased' ? 0 : 1, clickCount: 1 });
     await mouse('mousePressed', 0.05);
     for (const share of [0.12, 0.2, 0.3, 0.4]) { await mouse('mouseMoved', share); await sleep(40); }
@@ -222,7 +224,7 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
     await click(page, '.ovp [data-ov-do="other"]');
     await wait(`document.querySelector('${file('planner')} .ov-use') !== null`);
     await seen('other-1440');
-    await click(page, file('short'));
+    await click(page, file('shortleaf'));
     await wait(`document.querySelector('.ov-short')?.textContent.includes('This clip is 1.5 s')`, 30_000);
     await still();
     await seen('short-1440');
@@ -255,7 +257,7 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
     await click(page, '#e-undo');
     await wait(`document.querySelector('.tx .tag.lk-file') !== null`);
     await click(page, '.tx .tag.lk-file');
-    await wait(`document.querySelector('.ovp h2')?.textContent === 'Your clip over these words'`);
+    await wait(`document.querySelector('.ovp h2')?.textContent === 'Your clip'`);
     await page.key('Escape', 'Escape', 27);
     await wait(`document.querySelector('.ovp') === null`);
     assert.equal(await evalJs(`document.activeElement?.matches('.tag.lk-file')`), true, 'the focus goes back to where it was opened');
@@ -275,8 +277,8 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
   });
 
   await t.test('a new picture is brought in on the spot and stands over the words', async () => {
-    first = await wordOf(0, 2);
-    await select(first, 6);
+    first = await wordOf(0, 4); // nothing stands over the first second
+    await select(first, 5);
     await click(page, '.esel [data-sel="over"]');
     await wait(`document.querySelectorAll('.ovp [data-ov-file]').length === 5`);
     await click(page, '.ovp [data-ov-do="bring"]');

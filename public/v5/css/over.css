@@ -29,7 +29,7 @@
 .ov-web:empty { display: none; }
 
 /* ---- which part plays ---- */
-.ov-part, .ov-where { display: grid; gap: 6px; min-width: 0; }
+.ov-part, .ov-where { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
 .ov-at { font-variant-numeric: tabular-nums; }
 .ov-strip { position: relative; height: 64px; background: var(--well); box-shadow: var(--sh-flat); cursor: ew-resize; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .ov-strip:focus-visible { outline: 3px solid var(--blue); outline-offset: 4px; }
@@ -50,7 +50,7 @@
 .ov-places [aria-pressed="true"] .nm { background: var(--yellow); font-weight: 900; }
 .ov-blank { fill: var(--well); }
 .ov-sheet { fill: #fff; stroke: rgba(60, 42, 14, .4); stroke-width: 6; }
-.ov-soft { filter: blur(40px) brightness(.8); }
+.ov-soft { filter: blur(110px) brightness(.75); }
 
 /* ---- in the text: the words it covers, and a small print with its name ---- */
 .ins.lk-file { background: rgba(18, 104, 143, .13); box-shadow: inset 0 -2px 0 var(--teal); }

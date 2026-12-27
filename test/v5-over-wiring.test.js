@@ -50,12 +50,25 @@ test('words, one press on a file: it stands in the text and on the timeline, and
   assert.deepEqual(commands(p), [[{ type: 'insert.set', takeId: 'tk_a', fromWord: 2, toWord: 6, look: 'file', file: { assetId: CLIP.id, start: 0, place: 'full' } }]]);
   assert.match(p.shown('#e-doc'), /class="tag lk-file"[^>]*data-over="2"[^>]*>.*settings page\.mp4/);
   assert.match(p.shown('#e-tline'), /class="blk lk-file/);
-  assert.match(p.shown('#e-ov'), /Your clip over these words/);
+  assert.match(p.shown('#e-ov'), /<h2 tabindex="-1">Your clip</);
   assert.match(p.shown('#e-head'), /id="e-next"/);
   assert.doesNotMatch(p.shown('#e-head').match(/<button[^>]*id="e-next"[^>]*>/)[0], /\bk\b/, 'one black button: the one of the panel');
   await p.click({ travel: 'undo' });
   assert.doesNotMatch(p.shown('#e-doc'), /lk-file/);
   assert.equal(p.shown('#e-ov'), '', 'the panel of something that is gone closes');
+});
+
+test('one black button: "Next" is quiet while the panel has it, also for the link of a web page', async (t) => {
+  const p = await open(t);
+  const next = () => /btn k"/.test(p.shown('#e-head').match(/<button([^>]*)id="e-next"/)[1]);
+  assert.equal(next(), true);
+  await select(p, 2, 6);
+  await p.click({ sel: 'over' });
+  assert.equal(next(), true, 'his files have no black button');
+  await p.click({ ovDo: 'web' });
+  assert.equal(next(), false);
+  await p.click({ ovDo: 'web' });
+  assert.equal(next(), true);
 });
 
 test('the tag in the text opens the panel, not the tools of the sentence; another panel closes it', async (t) => {
@@ -66,7 +79,7 @@ test('the tag in the text opens the panel, not the tools of the sentence; anothe
   await p.key('Escape');
   assert.equal(p.shown('#e-ov'), '');
   await p.click({ ins: '1', over: '2' });
-  assert.match(p.shown('#e-ov'), /Your picture over these words/);
+  assert.match(p.shown('#e-ov'), /<h2 tabindex="-1">Your picture</);
   assert.doesNotMatch(p.shown('#e-doc'), /class="edock"/);
   await p.click({ cs: 'open:captions' });
   assert.equal(p.shown('#e-ov'), '');

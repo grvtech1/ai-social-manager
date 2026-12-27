@@ -5,12 +5,11 @@
 // plan: { list (shownOver), lay (GET .../editor/over), outputAt(take time) }. box: the player; video: his recording in it.
 import { pictureOf } from './over.model.js';
 import { clipTime, grownAt, H, himBelow, nearest, pictureIn, standingAt, W } from './over.stage.model.js';
-import { EDGE, fillOf, PAPER, PRINT_FOCUS, printOf, TURN } from './over.shape.js';
+import { EDGE, fillOf, PAPER, PRINT_FOCUS, printOf, TURN, WASH } from './over.shape.js';
 
 const SCALE = 0.5; // the canvas is half the size of the video
 const DRIFT = 0.12; // s: a clip that is further off than this is put right while it plays
 const STILL = 1 / 60;
-const SOFT = 45; // px: the width of the small copy that makes the soft fill
 
 export function createOverStage({ box, video, onRead = () => {}, onReady = () => {}, onTrouble = () => {}, signal, win = globalThis }) {
   const doc = win.document;
@@ -78,13 +77,15 @@ export function createOverStage({ box, video, onRead = () => {}, onReady = () =>
   function filled(ctx, el, size, to, grown, whole) {
     const fill = fillOf(size, to, whole);
     const read = (p) => [el, p.sx, p.sy, p.sw, p.sh, p.x, p.y, p.w, p.h];
-    if (fill.fit) { // whole, over a soft fill of itself (split.js fitOverFill)
+    if (fill.fit) { // whole, over a wash of its own colours (over-piece.js overWash)
       soft ??= doc.createElement('canvas');
-      Object.assign(soft, { width: SOFT, height: Math.round((SOFT * to.h) / to.w) });
+      Object.assign(soft, { width: WASH.w, height: Math.round((WASH.w * to.h) / to.w) });
       const small = { x: 0, y: 0, w: soft.width, h: soft.height };
-      soft.getContext('2d').drawImage(...read(pictureIn(size, small, { fit: false, focus: 0.5 })));
+      const wash = soft.getContext('2d');
+      wash.imageSmoothingQuality = 'high';
+      wash.drawImage(...read(pictureIn(size, small, { fit: false, focus: 0.5 })));
       ctx.drawImage(soft, to.x, to.y, to.w, to.h);
-      ctx.fillStyle = 'rgba(0, 0, 0, .35)';
+      ctx.fillStyle = `rgba(0, 0, 0, ${WASH.dark})`;
       ctx.fillRect(to.x, to.y, to.w, to.h);
     }
     ctx.drawImage(...read(pictureIn(size, to, fill, grown)));
@@ -113,6 +114,8 @@ export function createOverStage({ box, video, onRead = () => {}, onReady = () =>
     ctx.shadowColor = 'transparent';
     const p = pictureIn(size, { x: -hole.w / 2, y: -hole.h / 2, w: hole.w, h: hole.h }, { fit: false, focus: PRINT_FOCUS }, grown);
     ctx.drawImage(el, p.sx, p.sy, p.sw, p.sh, p.x, p.y, p.w, p.h);
+    Object.assign(ctx, { strokeStyle: PAPER, lineWidth: 4 }); // a turned picture has steps at its edge: the paper lies over them
+    ctx.strokeRect(-hole.w / 2, -hole.h / 2, hole.w, hole.h);
     ctx.restore();
     return { x: x - hole.w / 2 + 14, y: y + hole.h / 2 - 74 };
   }

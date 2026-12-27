@@ -26,6 +26,7 @@ const skip = skipUnlessFfmpeg() || (process.platform !== 'win32' && 'needs the v
 const OVER = [[1, 0, 9, 'planner', 'full', 0], [2, 0, 9, 'list', 'print', 0], [3, 5, 9, 'sprouts', 'above', 0]];
 
 test('from a new recording to the finished video: each file stands over exactly its words', { skip, timeout: 1_500_000 }, async (t) => {
+  for (const d of [paths.tmp, SHOTS]) fs.mkdirSync(d, { recursive: true });
   const dir = fs.mkdtempSync(path.join(paths.tmp, 'over-sample-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const db = freshDb();

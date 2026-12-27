@@ -38,8 +38,8 @@ export const OVER = Object.freeze({
   wordsTaken: 'Something stands over some of these words already. Take that off first, or choose other words.',
   many: 'A video holds at most 20 of these. Take one off first.',
   // ---- the one that is there ----
-  isClip: 'Your clip over these words',
-  isPicture: 'Your picture over these words',
+  isClip: 'Your clip',
+  isPicture: 'Your picture',
   which: 'Which part plays',
   startsAt: 'Starts at {at}',
   endsAt: 'ends at {at}',

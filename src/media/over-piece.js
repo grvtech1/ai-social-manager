@@ -5,12 +5,12 @@
 // A clip plays as it is and holds its last picture when it is shorter than the words. A picture grows very slowly.
 import fs from 'node:fs';
 import path from 'node:path';
-import { COS, EDGE, fillOf, GROW, PAPER, PRINT_FOCUS, printOf, SIN, TURN } from '../../public/v5/features/edit/over.shape.js';
+import { COS, EDGE, fillOf, GROW, PAPER, PRINT_FOCUS, printOf, SIN, TURN, WASH } from '../../public/v5/features/edit/over.shape.js';
 import { invalid } from '../core/errors.js';
 import { BT709, readColours, TO_BT709 } from './encoder.js';
 import { ffmpeg, locateFfmpeg, probe, runBinary } from './ffmpeg.js';
 import { svgToPngAsync } from './slides.js';
-import { coverCrop, displaySize, fitOverFill, SEG } from './split.js';
+import { coverCrop, displaySize, SEG } from './split.js';
 
 const FPS = 30;
 const [W, H] = [1080, 1920];
@@ -49,6 +49,13 @@ const SEE_THROUGH = /^(rgba|bgra|argb|abgr|ya\d|pal8|gbrap|yuva)/;
 /** A picture with see-through parts (a logo) lies on paper: without it they would come out black. */
 const onPaper = (pix) => (SEE_THROUGH.test(pix ?? '') ? `format=rgba,split=2[pic][und];[und]drawbox=x=0:y=0:w=iw:h=ih:color=0x${PAPER.slice(1)}@1:t=fill:replace=1[sheet];[sheet][pic]overlay=format=rgb,` : '');
 
+/** The whole file over a wash of its own colours. `share`: how much of w x h it may take (1: as large as fits). */
+function overWash(w, h, share = 1) {
+  const light = (v, zero) => `${v}=(val-${zero})*${1 - WASH.dark}+${zero}`;
+  return `split=2[own][back];[back]${coverCrop(WASH.w, even((WASH.w * h) / w), 0.5)},gblur=sigma=0.8,scale=${w}:${h}:flags=bicubic,lutyuv=${light('y', 16)}:${light('u', 128)}:${light('v', 128)}[wash];`
+    + `[own]scale=${Math.round(w * share)}:${Math.round(h * share)}:force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2[whole];[wash][whole]overlay=(W-w)/2:(H-h)/2`;
+}
+
 /** Input 0, the file, as a w x h stream of `frames` frames from 0 on, in the colours of the video. `fill`: how it fills that (fillOf). */
 function fileGraph({ probed, fill: { fit, focus }, w, h, moving, frames }) {
   const pix = probed.streams.find((s) => s.codec_type === 'video')?.pix_fmt;
@@ -56,10 +63,10 @@ function fileGraph({ probed, fill: { fit, focus }, w, h, moving, frames }) {
   const read = `${readColours(probed)}${moving ? '' : onPaper(pix)}scale=w=iw*sar:h=ih,setsar=1,${TO_BT709}`;
   if (moving) {
     // start_time: with an uneven clip (a phone records its screen only when it changes) the picture that is up at that second, as the player shows it
-    return `[0:v]fps=${FPS}:start_time=0,${read},${fit ? fitOverFill(w, h) : coverCrop(w, h, focus)},setsar=1,tpad=stop_mode=clone:stop_duration=${(frames / FPS + 1).toFixed(3)}`;
+    return `[0:v]fps=${FPS}:start_time=0,${read},${fit ? overWash(w, h) : coverCrop(w, h, focus)},setsar=1,tpad=stop_mode=clone:stop_duration=${(frames / FPS + 1).toFixed(3)}`;
   }
   // shown whole, it starts a little smaller and has just its full width when it has grown: no edge of it is cut
-  return `[0:v]${read},${fit ? fitOverFill(w, h, '', 1 / (1 + GROW)) : coverCrop(w, h, focus)},setsar=1,format=yuv420p,loop=loop=${frames - 1}:size=1:start=0,settb=1/${FPS},setpts=N,${grow(frames)}`;
+  return `[0:v]${read},${fit ? overWash(w, h, 1 / (1 + GROW)) : coverCrop(w, h, focus)},setsar=1,format=yuv420p,loop=loop=${frames - 1}:size=1:start=0,settb=1/${FPS},setpts=N,${grow(frames)}`;
 }
 
 /** Where a clip starts to be read: never past its last picture, which then stays. */
