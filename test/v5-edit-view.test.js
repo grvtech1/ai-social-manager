@@ -134,12 +134,12 @@ test('dockView: his own insert has no AI note; a sentence without an insert; not
 test('previewView is the player: his take (own files only) and its play bar; sideView has the length before and after cuts, platform chips', () => {
   const out = String(previewView({ url: '/files/uploads/a.mp4' }));
   assert.match(out, /<video[^>]*src="\/files\/uploads\/a\.mp4"/);
-  const side = String(sideView({ length: '1:12 → 0:54', chips: { ready: 'Instagram and YouTube ready', fixes: [{ text: 'Facebook needs a fix', why: 'Not <connected>' }] } }));
+  const side = String(sideView({ length: '1:12 → 0:54', chips: { ready: 'Instagram and YouTube ready', fixes: [{ text: 'Facebook not connected', done: false }] } }));
   assert.match(side, /1:12 → 0:54/);
   assert.match(side, /chip ok[^>]*>Instagram and YouTube ready/);
-  // the reason is printed under the label: a tooltip is no help on a phone
-  assert.match(side, /chip warn[^>]*>Facebook needs a fix<\/(a|span)><span class="fix-why">Not &lt;connected&gt;<\/span>/);
-  assert.doesNotMatch(side, /title="Not/);
+  // the chip says the reason itself: a tooltip is no help on a phone
+  assert.match(side, /chip warn[^>]*>Facebook not connected<\/(a|span)>/);
+  assert.doesNotMatch(side, /title="[^"]*connected/);
   noStyle(out + side);
   assert.doesNotMatch(String(previewView({ url: 'https://evil.example/x.mp4' })), /<video/);
   const still = String(previewView({ url: '/files/uploads/a.mp4', poster: '/api/takes/ast_1/frame?t=0.5' }));

@@ -42,6 +42,8 @@ const reelLink = (state) => (paperReelHref(state) ? html`<a class="link mk-reel"
 const restShown = (state) => heavyNotMade(state).length > 0 && state.canWrite;
 const step = (black) => (black ? html` aria-describedby="mk-next-why"` : ''); // the sentence under the next step says what is missing
 const restButton = (black, busy) => html`<button type="button" class="btn${black ? ' k' : ' sm'}"${step(black)} data-act="rest"${offAttr(false, busy)}>${M.makeRest}</button>`;
+/** Beside Make the rest: when that press starts an AI clip, where it is made and what it uses. '' = no clip among them. */
+const restClip = (state) => { const c = restShown(state) ? heavyNotMade(state).find((x) => x.look === 'clip') : null; return c ? fmt(W.restClip, { n: c.n }) : ''; };
 const fixButton = (fix, black) => html`<button type="button" class="btn${black ? ' k' : ' sm'}"${step(black)} data-fix="${fix.lineId}">${fix.label}</button>`;
 
 /** While nothing is made the head is the question; the three ways stand under it (start.view.js). `video` = its own record, once read. */
@@ -62,7 +64,7 @@ export function orView(state, { busy = false } = {}) {
   const { fix } = readout(state);
   // lines on looks that need no work can go into the video as they are; nothing is made, so there is nothing to play yet
   const next = nextState(state).can ? html`<button type="button" class="btn sm" data-act="next"${offAttr(false, busy)}>${nextTarget(state).label}</button>` : '';
-  return html`<div class="mk-or"><h3>${W.or}</h3>${next}${fix ? fixButton(fix, false) : ''}${restShown(state) ? restButton(false, busy) : ''}${captionsLink(state.id, 'make')}${reelLink(state)}</div>`;
+  return html`<div class="mk-or"><h3>${W.or}</h3>${next}${fix ? fixButton(fix, false) : ''}${restShown(state) ? restButton(false, busy) : ''}${captionsLink(state.id, 'make')}${reelLink(state)}${restClip(state) ? html`<p class="mk-why">${restClip(state)}</p>` : ''}</div>`;
 }
 
 /** The shot to open next: the first one that cannot go in, else the first that is not made and not being made. */
@@ -96,7 +98,7 @@ export function headView(state, { note = null, busy = false, detail = null, pane
   const count = r.ready > 0 || hasActiveShot(state) ? html`<div class="mk-prog">${progressView(r.pct, r.text)}<span class="mk-rt"><b>${r.text}</b>${r.left ? html` · ${r.left}` : ''}</span></div>` : '';
   return html`<section class="mk-head"><div class="mk-htext"><h2>${M.heading}</h2>${hintView(state, note)}</div>
 <div class="mk-acts">${count}${playButton(state)}
-<div class="mk-next">${stepButton(state, go, r.fix, busy, !panelOpen)}<p class="mk-why" id="mk-next-why">${go.why}</p>${captionsLink(state.id, 'make')}${reelLink(state)}</div></div></section>`;
+<div class="mk-next">${stepButton(state, go, r.fix, busy, !panelOpen)}<p class="mk-why" id="mk-next-why">${[go.why, go.can || r.fix ? '' : restClip(state)].filter(Boolean).join(' ')}</p>${captionsLink(state.id, 'make')}${reelLink(state)}</div></div></section>`;
 }
 
 /** The ready screen, or the state page (recording-first, no script) under the same top row. */

@@ -176,7 +176,7 @@ describe('v5 Edit: loose ends, in the browser', { skip }, () => {
       await sleep(300);
       const moved = (await topOf(AFTER)) - top;
       console.log(`${width}px: the sentence moved ${moved} px when its line came back`);
-      assert.ok(Math.abs(moved) <= 40, `${width}: the sentence stayed in place (${moved} px)`);
+      assert.ok(Math.abs(moved) <= 2, `${width}: the sentence stayed in place (${moved} px)`);
       await bring(STOCK);
       await shoot(`loose-back-${width}`);
 
@@ -187,9 +187,9 @@ describe('v5 Edit: loose ends, in the browser', { skip }, () => {
       await press(q('#e-chg-open'));
       await wait(`${q('#e-changes .chg-open')} === null`);
 
-      // One Undo takes it back: cut again, and its slip with it.
+      // One Undo takes it back: cut again (a video with a first edit folds it into a thin row), and its slip with it.
       await click('#e-undo');
-      await wait(`(${lineWith(STOCK)}).classList.contains("dropped") && !!(${lineWith(AFTER)}).querySelector(".loose")`);
+      await wait(`!(${lineWith(STOCK)}) && !!(${lineWith(AFTER)}).querySelector(".loose")`);
       assert.deepEqual((await slips()).map((s) => s.under), [AFTER, SECOND, THIRD]);
 
       // The one he called fine stays away after the page is opened again.

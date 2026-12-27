@@ -83,7 +83,7 @@ test('GET /make: the { ok, data, error } envelope and the keys the Make screen r
   assert.deepEqual(Object.keys(reply.body).sort(), ['data', 'error', 'ok']);
   assert.deepEqual([reply.body.ok, reply.body.error], [true, null]);
   const d = reply.body.data;
-  assert.deepEqual(Object.keys(d).sort(), ['availability', 'canWrite', 'capabilities', 'estimates', 'item', 'lines', 'looks', 'madeAs', 'pickId', 'queue', 'seconds', 'shotPromotion', 'shots', 'state', 'unplanned', 'versionId', 'voice']);
+  assert.deepEqual(Object.keys(d).sort(), ['availability', 'canWrite', 'capabilities', 'editable', 'estimates', 'item', 'lines', 'looks', 'madeAs', 'pickId', 'presenter', 'queue', 'seconds', 'shotPromotion', 'shots', 'state', 'unplanned', 'versionId', 'voice']);
   assert.equal(d.lines.length, f.lineIds.length);
   assert.deepEqual(d.looks.map((l) => l.key), LOOK_KEYS);
   assert.deepEqual(d.item.id, f.id);

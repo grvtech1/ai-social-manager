@@ -30,7 +30,7 @@ export const LINKS = Object.freeze({
   'the presenter for new videos in Settings': fieldHref('presenter.defaultMode'),
   'Add the Kaggle sign-in in Settings': keyHref('kaggle_api_token'),
   'Turn on Paper drawing in Settings': fieldHref('risoReels.enabled'),
-  'Choose a pack in Settings, under Paper drawing': '#/settings/operations?field=riso', // the pack card of the Operations group (a part, not a setting)
+  'Choose a pack in Settings, under Backups and repairs': '#/settings/operations?field=riso', // the pack card of the Operations group (a part, not a setting)
   'Finish the 3D set-up in Settings': REEL_CHECK,
 });
 

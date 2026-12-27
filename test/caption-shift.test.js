@@ -110,7 +110,7 @@ test('a moved sentence starts its own caption, also when the one before has no f
 test('the older look says a move in words, not as an empty line', () => {
   const item = { kind: 'captions_text', labelKey: 'diff.captions.time', before: { shift: 0 }, after: { shift: -2 } };
   const said = diffSummary(item).lines.join(' | ');
-  assert.match(said, /When a caption shows: As it is spoken to 0\.2 s earlier/);
+  assert.match(said, /When a caption shows: as it is spoken to 0\.2 s earlier/);
   assert.doesNotMatch(said, /Caption  /);
 });
 
@@ -137,24 +137,20 @@ test('the player moves the same sentence by the same time, at once', () => {
   assert.ok(Math.abs(after[at].words[0].at - (before[at].words[0].at - 0.4)) < 1e-9, 'the colour follows too');
 });
 
-test('under the sentence: Earlier and Later, how far it stands, and Put back; the ends of the range are held', () => {
+test('beside the caption: Earlier and Later, and under it how far it stands; the ends of the range are held', () => {
   const row = { id: 'hook:1', k: 0, text: 'Seeds need water.', said: 'Seeds need water.' };
   const plain = String(onScreenView(row));
   assert.match(plain, /data-cs="earlier"[^>]*>Earlier</);
   assert.match(plain, /data-cs="later"[^>]*>Later</);
-  assert.match(plain, /As it is spoken/);
-  assert.doesNotMatch(plain, /data-cs="unmove"/);
-  const moved = String(onScreenView({ ...row, shift: -2 }));
-  assert.match(moved, /0\.2 s earlier/);
-  assert.match(moved, /data-cs="unmove"[^>]*>Put back</);
-  assert.match(String(onScreenView({ ...row, shift: 5 })), /0\.5 s later/);
+  assert.match(plain, /Shows as it is spoken\.<span class="cap-voice"> Your voice stays as it is\.<\/span>/);
+  assert.match(String(onScreenView({ ...row, shift: -2 })), /Shows 0\.2 s earlier\./);
+  assert.match(String(onScreenView({ ...row, shift: 5 })), /Shows 0\.5 s later\./);
   assert.match(String(onScreenView({ ...row, shift: 5 })), /data-cs="later"[^>]*aria-disabled="true"/);
   assert.match(String(onScreenView({ ...row, shift: -5 })), /data-cs="earlier"[^>]*aria-disabled="true"/);
   assert.deepEqual(M.shiftCommand(row, -1), { type: 'caption.line', lineId: 'hook:1', shift: -1 });
   assert.deepEqual(M.shiftCommand({ ...row, shift: -1 }, 1), { type: 'caption.line', lineId: 'hook:1', shift: 0 });
-  assert.deepEqual(M.shiftCommand({ ...row, shift: 3 }, 0), { type: 'caption.line', lineId: 'hook:1', shift: 0 });
   assert.equal(M.shiftCommand({ ...row, shift: 5 }, 1), null);
-  assert.equal(M.shiftCommand(row, 0), null);
+  assert.equal(M.shiftCommand(undefined, 1), null);
 });
 
 test('what changed says the move by itself, not as new words', () => {
@@ -169,6 +165,6 @@ test('what changed says the move by itself, not as new words', () => {
 test('the change card names the move in words', () => {
   const { cards: [card] } = detailOf({ summary: { items: [{ kind: 'captions_text', labelKey: 'diff.captions.time', command: 'caption.line', before: { shift: 0 }, after: { shift: -2 } }] } }, { doc: {} });
   assert.match(JSON.stringify(card), /When the caption shows/);
-  assert.match(JSON.stringify(card), /As it is spoken/);
+  assert.match(JSON.stringify(card), /as it is spoken/);
   assert.match(JSON.stringify(card), /0\.2 s earlier/);
 });

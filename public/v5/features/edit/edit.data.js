@@ -116,12 +116,17 @@ export const nextTarget = ({ dirty, approved }) => (!dirty && approved ? 'post' 
 
 export const applyStep = ({ dirty, approved, scheduled, confirmed }) => (dirty && (approved || scheduled) && !confirmed ? 'warn' : 'go');
 
-/** The platform chips: { ready: 'Instagram and YouTube ready' | '', fixes: [{ text, why }] }; switched-off platforms are left out. */
+const DONE = new Set(['posted', 'uploaded', 'scheduled']); // nothing to fix: it went out, or it will
+
+/**
+ * The platform chips: { ready: 'Instagram and YouTube ready' | '', fixes: [{ text, done }] }: one chip for each thing that keeps the video from a platform, with
+ * the platforms it is about ("Instagram and YouTube not connected"); switched-off platforms are left out.
+ */
 export function readiness(rows) {
-  const offered = rows.filter((r) => r.reason !== STRINGS.post.switchedOff);
-  const ready = offered.filter((r) => r.canPost).map((r) => NAMES[r.key]);
+  const names = (block) => LIST.format(rows.filter((r) => r.block === block).map((r) => NAMES[r.key]));
+  const kinds = [...new Set(rows.map((r) => r.block))].filter((block) => block && block !== 'off');
   return {
-    ready: ready.length ? fmt(E.readyOne, { names: LIST.format(ready) }) : '',
-    fixes: offered.filter((r) => !r.canPost).map((r) => ({ text: fmt(E.needsFix, { name: NAMES[r.key] }), why: r.reason })),
+    ready: rows.some((r) => r.canPost) ? fmt(E.readyOne, { names: names('') }) : '',
+    fixes: kinds.map((block) => ({ text: fmt(E.blocked[block], { names: names(block) }), done: DONE.has(block) })),
   };
 }

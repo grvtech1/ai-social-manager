@@ -583,18 +583,18 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
     } finally { db.close(); }
   });
 
-  await t.test('Earlier and Later under a sentence: each press is saved and said, the ends are held, Put back returns it', async () => {
+  await t.test('Earlier and Later beside a caption: each press is saved and said, the keyboard stays on the button, the ends are held', async () => {
     const stored = () => {
       const db = openDatabase(paths.db);
       try { return (getEditorDraft(db, seed.contentId).project.package.editSettings?.captions?.lines ?? []).map((e) => e.shift).filter(Boolean); } finally { db.close(); }
     };
-    const stands = (words) => saysIn('.cap-move .cap-help', words);
+    const stands = (words) => saysIn('#e-cap-help', `Shows ${words}. Your voice stays as it is.`);
     for (const width of [1440, 390]) {
       await open(width);
       await click(page, `[data-goline="${LINE}"]`);
       await has('#e-cap-text');
       await has('.cap-move [data-cs="earlier"]');
-      await stands('As it is spoken');
+      await stands('as it is spoken');
       for (const words of ['0.1 s earlier', '0.2 s earlier']) {
         await click(page, '.cap-move [data-cs="earlier"]');
         await stands(words);
@@ -603,8 +603,11 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
       await calm(width, `the move row at ${width}`);
       await page.evalJs("document.querySelector('.cap-move').scrollIntoView({ block: 'nearest' })");
       await seen(`caption-moved-${width}`);
-      await click(page, '.cap-move [data-cs="unmove"]');
-      await stands('As it is spoken');
+      assert.equal(await evalJs('document.activeElement?.id'), 'e-cap-earlier', 'the next press of the keyboard is the same button');
+      for (const words of ['0.1 s earlier', 'as it is spoken']) {
+        await click(page, '.cap-move [data-cs="later"]');
+        await stands(words);
+      }
       assert.deepEqual(stored(), []);
     }
     for (let n = 1; n <= 5; n += 1) {
@@ -612,7 +615,5 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
       await stands(`0.${n} s later`);
     }
     assert.equal(await evalJs(`document.querySelector('.cap-move [data-cs="later"]').getAttribute('aria-disabled')`), 'true');
-    await click(page, '.cap-move [data-cs="unmove"]');
-    await stands('As it is spoken');
   });
 });

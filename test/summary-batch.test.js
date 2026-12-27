@@ -45,6 +45,7 @@ function referencePublishedPosts(db, ageHours = 72) {
         hookAngle: hookAngleOf(pkg), opening: OPENING_LABELS[openingTypeOf(pkg)], experiment: pkg.experiment ?? null, mode: p.mode, url: p.remote_url,
         hookChoice: pkg.hookChoice ?? null, trial: p.platform === 'instagram' ? trialType(p.options_json) : null,
         presenterMode: pkg.presenter?.mode ?? null, ttsProvider: p.tts_provider ?? null,
+        firstLine: pkg.scenes?.[0]?.narration ?? null, ytTitle: pkg.platforms?.youtube?.title ?? null,
         publishedAt: p.published_at, raw: snap.values, rawMeta: snap.meta, calc: calculated(p.platform, snap.values, p.duration_s), sample: Boolean(p.sample),
         unavailable: db.all('SELECT metric, reason, checked_at FROM metric_unavailable WHERE post_id = ?', p.id),
       };

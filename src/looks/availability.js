@@ -114,7 +114,7 @@ function makerRule({ key, signals }) {
 
 function paperSetupRule({ settings, signals }) {
   if (settings?.risoReels?.enabled !== true) return bad('Paper drawing is switched off.', 'Turn on Paper drawing in Settings.');
-  return signals?.risoPack ? null : bad('No Paper drawing pack is active.', 'Choose a pack in Settings, under Paper drawing.');
+  return signals?.risoPack ? null : bad('No Paper drawing pack is active.', 'Choose a pack in Settings, under Backups and repairs.');
 }
 
 /** Paper drawing is made only from a Hinglish script. A signal that is missing is no "no": the press says it (the same words). */

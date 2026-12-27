@@ -129,11 +129,8 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     return press(`hide ${row.id}`, () => hideCommand(row), () => tell(row.hide ? CS.nowShown : CS.nowHidden));
   };
 
-  /** "Earlier" (-1), "Later" (1) or "Put back" (0) under the sentence: each press is saved at once, from where it then stands. */
-  const move = (row, step) => press(`move ${row.id}`, () => shiftCommand(rowOf(row.id), step), () => {
-    const shift = rowOf(row.id)?.shift;
-    tell(shift ? fmt(CS.movedTo, { how: shiftWords(shift) }) : CS.unmoved);
-  });
+  /** "Earlier" (-1) or "Later" (1) beside the caption of the sentence: each press is saved at once, from where it then stands. */
+  const move = (row, step) => press(`move ${row.id}`, () => shiftCommand(rowOf(row.id), step), () => tell(fmt(CS.movedTo, { how: shiftWords(rowOf(row.id)?.shift) })));
 
   // ---- the panel ----
   /** Two words of the sentence he is on, over a picture of that moment, for the prints. */
@@ -221,7 +218,6 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     hide: () => { const row = dockRow(); return row && hide(row); },
     earlier: () => { const row = dockRow(); return row && move(row, -1); },
     later: () => { const row = dockRow(); return row && move(row, 1); },
-    unmove: () => { const row = dockRow(); return row && move(row, 0); },
     size: (name) => press(`size ${name}`, () => sizeCommand(name, now().look, settings())),
     drop: (lineId) => press(`drop ${lineId}`, () => ({ type: 'caption.line', lineId, text: null })),
     voice: () => press('voice', () => (now().look.hand ? { type: 'captions.set', cues: null } : null)),
