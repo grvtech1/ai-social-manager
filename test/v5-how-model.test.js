@@ -130,8 +130,6 @@ test('the back link is one of three screens of this video, never an address out 
   assert.equal(backOf('https://elsewhere.example', 'cnt_1').href, '#/plan/cnt_1');
 });
 
-test('his unsaved changes on Edit are read, and a stale draft does not count', () => {
-  assert.equal(screen({ editor: { dirty: true, stale: false, takes: [] } }).dirty, true);
-  assert.equal(screen({ editor: { dirty: true, stale: true } }).dirty, false);
-  assert.equal(screen({ editor: { dirty: false, takes: [{ id: 't0', seconds: null }, { id: 't1', seconds: 8 }] } }).take.id, 't1');
+test('the still of his take is one that has been measured', () => {
+  assert.equal(screen({ editor: { takes: [{ id: 't0', seconds: null }, { id: 't1', seconds: 8 }] } }).take.id, 't1');
 });

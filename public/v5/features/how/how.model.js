@@ -95,7 +95,6 @@ export function screenOf(id, { presenter, plan, cold, editor = null }) {
     coldMode: cold?.mode ?? 'auto',
     suggestion: cold?.suggestion?.sceneId ?? null,
     openers: Object.freeze(openers),
-    dirty: Boolean(editor?.dirty && !editor?.stale),
     take: (editor?.takes ?? []).find((t) => t.seconds > 0) ?? null, // the still of his own take stands in the drawing
   });
 }
@@ -186,7 +185,7 @@ export const endsOk = (check) => Boolean(check?.approvalId) || (check?.waitingPo
 export const namedOf = (check) => (endsOk(check) ? { expectedApprovalId: check.approvalId, expectedWaitingPostIds: check.waitingPostIds } : {});
 
 /** Whether he is asked before the press. */
-export const asksFirst = (screen, check) => screen.dirty || endsOk(check);
+export const asksFirst = (check) => endsOk(check);
 
 /** True when the drawing of `view` shows him at all. */
 const showsHim = (screen, draft, view) => {

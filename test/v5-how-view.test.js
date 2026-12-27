@@ -8,7 +8,7 @@ import { cardsView, firstView, himView, linesView, pressView, sayPress, whoView 
 import { editHeadView } from '../public/v5/features/edit/edit.view.js';
 
 const scene = (id, clip) => ({ id, narration: `<b>${id}</b>`, clip, layout: null, shot: null });
-const screen = ({ dirty = false, canWrite = true } = {}) => screenOf('cnt_1', {
+const screen = ({ canWrite = true } = {}) => screenOf('cnt_1', {
   presenter: {
     presenter: { mode: 'camera', assetId: 'cam1', focusY: 0.4 },
     defaults: { focusY: 0.4, presenterHeight: 820, background: 'original', look: 'polish', cameraLayout: 'face' },
@@ -17,7 +17,7 @@ const screen = ({ dirty = false, canWrite = true } = {}) => screenOf('cnt_1', {
   },
   plan: { versionId: 'ver_1', canWrite, video: {}, splitOrder: { now: 'faceTop' }, cardStyle: { chosen: 'auto', autoLabel: 'Blue & White' } },
   cold: { coValue: 'off', mode: 'auto', suggestion: null, options: [{ sceneId: 's3' }] },
-  editor: { dirty, stale: false },
+  editor: null,
 });
 const UI = Object.freeze({ check: { changed: ['cardStyle'], waitingFor: null }, checkError: '', saving: false, saveError: '', asking: false, done: null });
 const still = { url: '/files/made-up/still.jpg', w: 1080, h: 1920 };
@@ -57,10 +57,11 @@ test('the drawing holds his still, says in one sentence what it shows, and needs
 });
 
 test('the line before the press says what starts and what ends', () => {
-  const s = screen({ dirty: true });
+  const s = screen();
   const d = choose(s, startDraft(s), 'cardStyle', 'pink');
-  assert.deepEqual(sayPress(s, d, { ...UI, check: { waitingFor: 'your voice recording', appVoice: true, endsPlanOk: true } }, true), [
-    'This makes one new version. The video then waits for your voice recording.', "The app's voice will speak the words, not you.", 'Your OK on the picture plan ends.', 'Your unsaved changes on Edit will be left behind.']);
+  assert.deepEqual(sayPress(s, d, { ...UI, check: { waitingFor: 'your voice recording', appVoice: true, endsPlanOk: true, approvalId: 'apr_1', waitingPostIds: ['pst_1'] } }, true), [
+    'This makes one new version. The video then waits for your voice recording.', "The app's voice will speak the words, not you.", 'Your OK on the picture plan ends.',
+    'Your OK on this video ends and the waiting posts are cancelled. You check the video again after.']);
   assert.deepEqual(sayPress(s, d, { ...UI, check: null }, true), ['Checking what this starts...']);
   assert.deepEqual(sayPress(s, d, UI, false), ['Nothing changed yet.']);
 });
@@ -72,9 +73,10 @@ test('one main button; off until the choices are checked, on a phone, or with no
   assert.equal([...press(UI).matchAll(/class="btn y"/g)].length, 1);
   assert.doesNotMatch(press(UI), /data-act="use"[^>]*aria-disabled/);
   for (const off of [press({ ...UI, check: null }), press(UI, false), press({ ...UI, checkError: 'No.' }), press(UI, true, screen({ canWrite: false }))]) assert.match(off, /data-act="use"[^>]*aria-disabled="true"/);
-  const asking = press({ ...UI, asking: true }, true, screen({ dirty: true }));
-  assert.match(asking, /role="alertdialog"/);
-  assert.match(asking, /href="#\/edit\/cnt_1"/);
+  const asking = press({ ...UI, check: { ...UI.check, approvalId: 'apr_1', waitingPostIds: [] }, asking: true });
+  assert.match(asking, /role="alertdialog"[\s\S]*Your OK on this video ends\./);
+  const stopped = press({ ...UI, saveError: 'You have changes in Edit that are not saved.', toEdit: true });
+  assert.match(stopped, /role="alert"[\s\S]*href="#\/edit\/cnt_1"/, 'unsaved work on Edit: the sentence and the way there');
 });
 
 test('Edit offers How it looks under More', () => {

@@ -61,3 +61,31 @@ test('an OK given meanwhile: the server refuses, the check is read again and he 
   assert.deepEqual([page.ui().asking, page.ui().saving, page.ui().check.approvalId], [true, false, 'apr_2']);
   assert.equal(page.names().includes('reload'), false);
 });
+
+test('unsaved work on Edit is read right before the save: it stops the press and links to Edit', async () => {
+  const page = pageWith({ draft: { dirty: true, stale: false, rev: 4 } });
+  await page.press.use();
+  assert.equal(page.names().includes('save'), false);
+  assert.deepEqual([page.ui().saving, page.ui().toEdit], [false, true]);
+  assert.match(page.ui().saveError, /changes in Edit that are not saved/);
+});
+
+test('saved work that cannot be read stops the press too', async () => {
+  const page = pageWith({ draft: failed('server_error', 500, 'The app had a problem.') });
+  await page.press.use();
+  assert.equal(page.names().includes('save'), false);
+  assert.ok(page.ui().saveError);
+});
+
+test('a clean draft is put on the new version, so Edit is not locked after the press', async () => {
+  const page = pageWith();
+  await page.press.use();
+  assert.deepEqual(page.names().filter((n) => n !== 'check'), ['draft', 'save', 'draftReset', 'reload']);
+  assert.equal(page.log.find((c) => c[0] === 'draftReset')[1], 3);
+});
+
+test('a video Edit refuses to open keeps nothing of his there: the press goes on', async () => {
+  const page = pageWith({ draft: failed('conflict', 409) });
+  await page.press.use();
+  assert.ok(page.names().includes('save'));
+});

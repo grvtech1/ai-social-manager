@@ -3,6 +3,7 @@
 import { fmt } from '../../strings/en.js';
 import { HOW as W } from '../../strings/en.how.js';
 import { placeNames } from '../../core/place-names.js';
+import { keepingEdit } from '../script/edit-draft.js';
 import { asksFirst, changesOf, namedOf } from './how.model.js';
 
 const WAIT_MS = 250;
@@ -45,20 +46,26 @@ export function createPress(page) {
     const mine = asked;
     try {
       const check = await page.calls.check(page.id, bodyNow());
-      if (mine === asked && !page.gone()) page.setUi({ saving: false, saveError: why, check, asking: asksFirst(page.get().screen, check) });
+      if (mine === asked && !page.gone()) page.setUi({ saving: false, saveError: why, check, asking: asksFirst(check) });
     } catch (err) {
       if (mine === asked && !page.gone()) page.setUi({ saving: false, check: null, checkError: err?.message || W.generic });
     }
   }
 
-  /** The one press that changes the video. It names the OK and the posts of the check he was shown, so they cannot go unasked. */
+  /**
+   * The one press that changes the video. Unsaved work on Edit stops it here, however long the sheet has been open. It names
+   * the OK and the posts of the check he was shown, so they cannot go unasked.
+   */
   async function save() {
     const { ui } = page.get();
     if (ui.saving) return;
-    page.setUi({ saving: true, asking: false, saveError: '' });
+    page.setUi({ saving: true, asking: false, saveError: '', toEdit: false });
     try {
-      const saved = await page.calls.save(page.id, { ...bodyNow(), ...namedOf(ui.check) });
+      const body = { ...bodyNow(), ...namedOf(ui.check) };
+      const sent = await keepingEdit({ id: page.id, calls: page.calls }, () => page.calls.save(page.id, body));
       if (page.gone()) return;
+      if (sent.stop) { page.setUi({ saving: false, saveError: sent.stop, toEdit: Boolean(sent.toEdit) }); return; }
+      const saved = sent.answer;
       const done = saved.unchanged ? W.press.same
         : saved.waitingFor ? fmt(W.press.doneWaits, { n: saved.versionNo, what: placeNames(saved.waitingFor) })
           : fmt(W.press.done, { n: saved.versionNo });
@@ -74,7 +81,7 @@ export function createPress(page) {
   async function use() {
     const { screen, ui } = page.get();
     if (!screen.laptop || !page.somethingChanged() || !ui.check || ui.check.unchanged || ui.saving) return;
-    if (asksFirst(screen, ui.check)) { page.setUi({ asking: true }); return; }
+    if (asksFirst(ui.check)) { page.setUi({ asking: true }); return; }
     await save();
   }
 

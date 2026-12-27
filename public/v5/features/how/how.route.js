@@ -15,7 +15,7 @@ import { HOW as W } from '../../strings/en.how.js';
 import { blockView, cardsView, failedView, firstView, headView, himView, leaveView, linesView, loadingView, pressView, sayPress, standNote, standView, topView, whoView } from './how.view.js';
 
 const LANG = Object.freeze({ en: 'en', hi: 'hi', hinglish: 'hi-Latn' });
-const UI = Object.freeze({ check: null, checkError: '', saving: false, saveError: '', asking: false, done: null, leaving: false });
+const UI = Object.freeze({ check: null, checkError: '', saving: false, saveError: '', toEdit: false, asking: false, done: null, leaving: false });
 const SLOTS = ['top', 'head', 'leave', 'state', 'sketch', 'caption', 'who', 'stand', 'standNote', 'him', 'lines', 'cards', 'first', 'press'];
 const PAGE = html`<div class="wrap hw-page"><div data-slot="top"></div><p class="sr" role="status" aria-live="polite" data-slot="live"></p><div data-slot="head"></div><div data-slot="leave"></div><div data-slot="state">${loadingView()}</div><div class="hw-desk" data-desk hidden><figure class="hw-board"><span class="hw-tape">${W.drawing.tape}</span><div data-slot="sketch"></div><figcaption data-slot="caption"></figcaption></figure><div class="hw-choices"><div data-slot="who"></div><div data-slot="stand"></div><div data-slot="standNote"></div><div data-slot="him"></div><div data-slot="lines"></div><div data-slot="cards"></div><div data-slot="first"></div></div></div><div class="hw-press" data-slot="press"></div></div>`;
 
@@ -107,7 +107,7 @@ export async function mount(view, route) {
 
   /** A new draft: what was said about the last press no longer stands, and the server is asked again. */
   function draftTo(draft) {
-    set({ draft, ui: Object.freeze({ ...state.ui, saveError: '', asking: false, done: null }) });
+    set({ draft, ui: Object.freeze({ ...state.ui, saveError: '', toEdit: false, asking: false, done: null }) });
     press.recheck();
     needStill();
   }
