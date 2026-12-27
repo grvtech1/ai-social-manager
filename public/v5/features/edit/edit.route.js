@@ -130,6 +130,7 @@ export async function mount(view, route) {
   };
   const drawTop = () => { if (!paintStatus(view, chip())) into('#e-top', editTopView({ title: s.title, lang: s.lang, status: chip() })); };
   const drawHead = () => { syncOpen(); into('#e-head', editHeadView({
+    videoId: id,
     canUndo: s.draft.canUndo || pending.length > 0, // a cut waiting to be saved can be undone once it is
     canRedo: s.draft.canRedo && pending.length === 0, // a new change ends the redo
     cleanup: s.cleanup ? { ...s.cleanup, busy: ui.cleanupBusy, unchanged: ui.unchanged } : null,

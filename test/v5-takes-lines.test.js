@@ -10,7 +10,8 @@ const strips = [{ id: 't1', label: 'Take 1' }, { id: 't2', label: 'Take 2' }];
 const line = (id, text, more = {}) => ({ id, sceneId: id.split(':')[0], text, status: 'kept', takeId: 't1', start: 41, end: 46, ...more });
 const MISSING = line('cta:1', 'Tell me what you do', { status: 'missing', takeId: null, start: 0, end: 0 });
 const PLAN = { engine: 'lines', lines: [line('hook:1', 'A made up first line'), line('ctx:1', 'A second line', { status: 'dropped', decision: 'drop' }), MISSING] };
-const answer = (plan = PLAN) => ({ plan, lines: [{ sceneId: 'hook', narration: 'A made up first line' }] });
+const SCENES = ['hook', 'ctx', 'cta'].map((sceneId, i) => ({ n: i + 1, sceneId, narration: 'A made up first line' }));
+const answer = (plan = PLAN) => ({ plan, lines: SCENES });
 const words = (text) => text.split(' ').map((t, index) => ({ index, text: t, start: index, end: index + 0.5 }));
 const draft = (plan = PLAN, more = {}) => ({
   rev: 3, stale: false, dirty: false, project: { package: { takePlan: plan } },
@@ -42,7 +43,7 @@ test('what he changed in Edit shows over the saved choice and says it is not sav
 
 test('a choice made point by point is read only, with the way to record again', () => {
   const plan = { points: [{ sceneId: 'hook', takeId: null, start: 0, end: 0 }] };
-  const m = linesModel({ answer: answer(plan), strips });
+  const m = linesModel({ answer: { plan, lines: [SCENES[0]] }, strips });
   assert.equal(m.pointOnly, true);
   const html = view(m);
   assert.doesNotMatch(html, /data-act="line-choose"/);

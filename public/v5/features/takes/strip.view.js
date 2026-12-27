@@ -56,7 +56,7 @@ function markBar(ui, strip) {
   if (m.first === null) return html`<div class="tk-markbar"><p><b>${TAKES.markFirst}</b></p>${stop}</div>`;
   const range = partFor(strip.words, m.first, m.last ?? m.first);
   const under = strip.used ? partsUnder(strip.used.parts, range) : [];
-  const hits = under.length ? html`<p class="tk-note">${fmt(TAKES.markUsed, { what: namedText(strip.used.unit, under.map((p) => p.n)) })}</p>` : '';
+  const hits = under.length ? html`<p class="tk-note">${fmt(TAKES.markUsed, { what: namedText(under.map((p) => p.n)) })}</p>` : '';
   return html`<div class="tk-markbar">${m.last === null ? html`<p><b>${TAKES.markLast}</b></p>` : ''}<p>${fmt(TAKES.markPicked, { text: partText(strip.words, range) })}</p>${hits}
 <div class="acts">${button(ui, 'mark-save', strip.id, TAKES.markSave, { cls: 'btn sm k' })}${stop}</div></div>`;
 }

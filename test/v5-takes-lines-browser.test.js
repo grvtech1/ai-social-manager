@@ -78,7 +78,8 @@ test('a line no take holds is chosen from a take; before recording he sees what 
 
   await t.test('1440: the missing line is first; its words are chosen, heard and used, with no new version', async () => {
     await takes(1440);
-    assert.match(await textOf(page, '.tk-line:first-child'), /Tell me which plant you almost lost[\s\S]*in no take/);
+    assert.match(await textOf(page, '.tk-point:first-child'), /Line 3[\s\S]*Tell me which plant you almost lost[\s\S]*in no take[\s\S]*Record line 3 again/);
+    assert.equal(await count(page, '.tk-point'), 3, 'four sentences under the three lines of the script');
     assert.equal(commands(), 0, 'opening the page changes nothing');
     await shot('lines-1440-list');
     await click(page, act('line-choose'));
@@ -111,7 +112,7 @@ test('a line no take holds is chosen from a take; before recording he sees what 
     await noSideScroll('takes 390');
     await shot('lines-390-kept');
     await page.go(`#/record/${freshId}?line=cta`, `!!document.querySelector('#rec-script')`);
-    assert.match(await textOf(page, '#rec-script'), /Tell me which plant you almost lost/);
+    assert.match(await textOf(page, '#rec-script'), /Line 3 of 3[\s\S]*Tell me which plant you almost lost/);
   });
 
   await t.test('Before you record: at most three things, each with the way to Script; the sheet is one page', async () => {

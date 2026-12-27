@@ -12,10 +12,11 @@ import { LEARN } from '../strings/en.learned.js';
 import { FILES } from '../strings/en.files.js';
 import { PAGECARD } from '../strings/en.pagecard.js';
 import { RISO } from '../strings/en.riso-desk.js';
+import { HOW } from '../strings/en.how.js';
 import { CD } from '../strings/en.captions.js';
 
 const [script, , edit, review, post] = STRINGS.post.stageNames; // the step bar's own words for the screens that make one video
-const NAMES = new Map(Object.entries({ home: W.nav.home, videos: W.nav.videos, results: W.nav.results, calendar: CAL.title, pictures: PIC.navTitle, comments: COM.title, ideas: IDEAS.title, settings: W.nav.settings, script, make: STRINGS.shell.make, record: RECORD.tab, edit, review, post, plan: PLAN.title, takes: TAKES.navTitle, learned: LEARN.title, files: FILES.title, page: PAGECARD.title, riso: RISO.title, captions: CD.title }));
+const NAMES = new Map(Object.entries({ home: W.nav.home, videos: W.nav.videos, results: W.nav.results, calendar: CAL.title, pictures: PIC.navTitle, comments: COM.title, ideas: IDEAS.title, settings: W.nav.settings, script, make: STRINGS.shell.make, record: RECORD.tab, edit, review, post, plan: PLAN.title, takes: TAKES.navTitle, learned: LEARN.title, files: FILES.title, page: PAGECARD.title, riso: RISO.title, how: HOW.title, captions: CD.title }));
 
 /** What a screen is called, by its route name; '' for a name it does not know. */
 export const screenName = (name) => NAMES.get(name) ?? '';

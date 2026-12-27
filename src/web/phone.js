@@ -205,6 +205,8 @@ const PHONE_BLOCKED = [
   [/^\/api\/ai-picks\/[^/]+\/undo$/, 'write', 'Undo is done at the laptop: it can change the script or the cover, and the next render needs your attention there.'],
   // Cold-open choice: a new version (it cancels an approval): at the laptop.
   [/^\/api\/content\/[^/]+\/cold-open$/, 'write'],
+  // How it looks (the new look): one new version with every choice (it cancels an approval): at the laptop.
+  [/^\/api\/content\/[^/]+\/how(\/check)?$/, 'write', 'Change how a video looks at the laptop.'],
   // Making the Facebook cut runs ffmpeg here; imported renders can only be fixed on the laptop.
   [/^\/api\/content\/[^/]+\/fb-version$/, 'write'],
   // Confirming the FB cut is an editorial decision that unlocks Facebook publishing: laptop-only.

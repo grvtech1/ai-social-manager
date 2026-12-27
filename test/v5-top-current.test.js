@@ -15,14 +15,14 @@ test('every screen of the route table has one of the four places, and the bar ma
 });
 
 test('the screens of one video belong to Videos; Your files, Calendar and Ideas to Home; Comments and What the app learned to Results', () => {
-  for (const name of ['script', 'make', 'edit', 'review', 'post', 'record', 'plan', 'takes', 'page', 'riso', 'pictures']) assert.equal(currentPage(name), 'videos', name);
+  for (const name of ['script', 'make', 'edit', 'review', 'post', 'record', 'plan', 'takes', 'page', 'riso', 'how', 'pictures']) assert.equal(currentPage(name), 'videos', name);
   for (const name of ['files', 'calendar', 'ideas']) assert.equal(currentPage(name), 'home', name);
   for (const name of ['comments', 'learned']) assert.equal(currentPage(name), 'results', name);
 });
 
 test('a screen whose address ends in a video id says so', () => {
   const ofVideo = Object.entries(ROUTES).filter(([, route]) => route.video).map(([name]) => name).sort();
-  assert.deepEqual(ofVideo, ['captions', 'edit', 'make', 'page', 'plan', 'post', 'record', 'review', 'script', 'takes']);
+  assert.deepEqual(ofVideo, ['captions', 'edit', 'how', 'make', 'page', 'plan', 'post', 'record', 'review', 'script', 'takes']);
 });
 
 test('currentPage: the four places mark themselves; a name that is no screen marks nothing', () => {

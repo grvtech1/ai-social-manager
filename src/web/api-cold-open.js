@@ -9,7 +9,7 @@
 // Writing is laptop-only (the next render needs attention there).
 
 import { invalid, notFound } from '../core/errors.js';
-import { coldOpenOptions, resolveColdOpen, suggestColdOpen } from '../content/cold-open.js';
+import { coldOpenOptions, coldOpenStep, resolveColdOpen, suggestColdOpen } from '../content/cold-open.js';
 import { editablePackage, holdIfWaiting } from '../content/presenter-actions.js';
 import { addVersion, currentVersion } from '../content/store.js';
 import { enqueue } from '../jobs/queue.js';
@@ -18,38 +18,15 @@ import { ok, readJson } from './http.js';
 // A scene id as the package schema has it (src/content/package-schema.js sceneSchema).
 const SCENE_ID = /^[a-z0-9-]{1,12}$/;
 
-/** What the package says now, in the PUT's terms: 'auto', null (off) or a scene id. */
-const storedChoice = (pkg) => (pkg.coldOpen === undefined ? 'auto' : pkg.coldOpen === null ? null : pkg.coldOpen.sceneId);
-
 /**
  * Save the owner's cold-open choice and queue a render.
  * Returns the new version info, or { unchanged: true } when the choice is already saved (no new version, so an
  * approval stays and nothing renders again).
  */
 export function setColdOpen(db, settings, contentId, { sceneId }) {
-  const pkg = editablePackage(db, contentId);
-  if (storedChoice(pkg) === sceneId) return { unchanged: true };
-
-  // 'auto': remove the explicit field so auto-suggestion takes over.
-  if (sceneId === 'auto') {
-    const { coldOpen: _dropped, ...rest } = pkg;
-    const v = addVersion(db, contentId, rest, { createdBy: 'owner', note: 'Cold open: back to auto', actor: 'owner' });
-    return { versionNo: v.version_no };
-  }
-
-  // null: explicit off.
-  if (sceneId === null) {
-    const v = addVersion(db, contentId, { ...pkg, coldOpen: null }, { createdBy: 'owner', note: 'Cold open: off', actor: 'owner' });
-    return { versionNo: v.version_no };
-  }
-
-  // Scene id: must still be eligible (real clip, not AI, not hook).
-  const options = coldOpenOptions(pkg);
-  if (!options.find((o) => o.sceneId === sceneId)) {
-    throw invalid('That point cannot open the video: a cold open needs a stock clip or your screen recording there (not a page, a motion card or an AI clip)');
-  }
-
-  const v = addVersion(db, contentId, { ...pkg, coldOpen: { sceneId } }, { createdBy: 'owner', note: 'Cold open: chosen', actor: 'owner' });
+  const step = coldOpenStep(editablePackage(db, contentId), sceneId);
+  if (step.unchanged) return { unchanged: true };
+  const v = addVersion(db, contentId, step.pkg, { createdBy: 'owner', note: step.note, actor: 'owner' });
   return { versionNo: v.version_no };
 }
 

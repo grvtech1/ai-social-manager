@@ -4,6 +4,8 @@
 // do (his rule), and a page or motion card would need its own renderer in the clip half (until then it
 // showed a black half, 23 Oct review). All functions are pure (no DB, no side effects).
 
+import { invalid } from '../core/errors.js';
+
 export const WORDS_PER_SECOND = 2.6;
 export const COLD_OPEN_MIN_S = 1.0;
 export const COLD_OPEN_MAX_S = 3.0;
@@ -79,4 +81,27 @@ export function coldOpenDuration(narration, wordTimes, hookDuration) {
     end = sentenceWords / WORDS_PER_SECOND;
   }
   return Math.min(hookDuration, Math.max(COLD_OPEN_MIN_S, Math.min(COLD_OPEN_MAX_S, end)));
+}
+
+/** What the package says now, in the owner's terms: 'auto', null (off) or a scene id. */
+const storedChoice = (pkg) => (pkg.coldOpen === undefined ? 'auto' : pkg.coldOpen === null ? null : pkg.coldOpen.sceneId);
+
+/**
+ * The owner's cold-open choice on a package: { unchanged: true } when it is already the choice, else { pkg, note }.
+ * Saves nothing (api-cold-open.js and how-save.js save it).
+ */
+export function coldOpenStep(pkg, sceneId) {
+  if (storedChoice(pkg) === sceneId) return { unchanged: true };
+  // 'auto': remove the explicit field so auto-suggestion takes over.
+  if (sceneId === 'auto') {
+    const { coldOpen: _dropped, ...rest } = pkg;
+    return { pkg: rest, note: 'Cold open: back to auto' };
+  }
+  // null: explicit off.
+  if (sceneId === null) return { pkg: { ...pkg, coldOpen: null }, note: 'Cold open: off' };
+  // Scene id: must still be eligible (real clip, not AI, not hook).
+  if (!coldOpenOptions(pkg).some((o) => o.sceneId === sceneId)) {
+    throw invalid('That point cannot open the video: a cold open needs a stock clip or your screen recording there (not a page, a motion card or an AI clip)');
+  }
+  return { pkg: { ...pkg, coldOpen: { sceneId } }, note: 'Cold open: chosen' };
 }

@@ -17,14 +17,14 @@ export function keysView(nameOf) {
 /** The quiet line under the list: still reading, nothing found, what could not be read, else how to use it. */
 export function noteText({ lines, query, busy, failed = [], keys = false }) {
   const broken = failed.length ? fmt(T.failed, { what: failed.map((f) => T.what[f]).join(T.and) }) : '';
-  if (keys) return broken;
+  if (keys || (broken && !lines.length && !busy)) return broken; // not all was read: "nothing called that" would be a guess
   const main = lines.length ? T.hint : busy ? T.looking : fmt(T.none, { query: query.trim() });
   return broken ? `${main} ${broken}` : main;
 }
 
 /** What a screen reader hears once the typing stops. */
-export function saidText({ lines, busy, keys = false }) {
+export function saidText({ lines, busy, failed = [], keys = false }) {
   if (keys) return T.keysSaid;
-  if (!lines.length) return busy ? '' : T.noResults;
+  if (!lines.length) return busy ? '' : failed.length ? noteText({ lines, query: '', busy, failed }) : T.noResults;
   return lines.length === 1 ? T.oneResult : fmt(T.results, { n: lines.length });
 }

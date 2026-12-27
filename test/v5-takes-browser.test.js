@@ -111,7 +111,7 @@ test('Your takes: listen, mark a part, leave out and back, hear again, stop, rem
     assert.equal(await page.evalJs(`document.querySelector('.tk-strip').dataset.strip`), 'ast_takefour', 'the one that could not be read is first');
     assert.match(await textOf(page, '[data-strip="ast_takefour"]'), /Could not be read[\s\S]*no words were heard/);
     assert.match(await textOf(page, '[data-strip="ast_takethree"]'), /No words yet/);
-    assert.match(await textOf(page, '[data-strip="ast_taketwo"]'), /Says \d of 5 lines/);
+    assert.match(await textOf(page, '[data-strip="ast_taketwo"]'), /Says \d of 5 sentences/);
     assert.match(await textOf(page, '[data-strip="ast_takeone"]'), /too loud/);
     await shot('takes-first-1440');
     await openStrip('ast_taketwo');

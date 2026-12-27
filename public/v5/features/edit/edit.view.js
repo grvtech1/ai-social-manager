@@ -15,6 +15,7 @@ import { statusView } from './status.view.js';
 import { pageOf } from './kind.model.js';
 import { captionsLink } from '../captions/way-in.view.js';
 import { moreView } from './more.view.js';
+import { HOW } from '../../strings/en.how.js';
 
 const E = STRINGS.edit;
 const EDIT_STAGE = 2; // Script, Make or Record, Edit, Check, Post
@@ -61,13 +62,14 @@ const travelButton = (step, label, name, off) => html`<button type="button" clas
 /**
  * Undo, Redo, What changed (the list of his changes, changes.route.js), the one main button (Next) and More (a recording's cleanup action, with its reason). No-op feedback is local to the current revision.
  */
-export function editHeadView({ summary, cleanup, next = {}, error = '', stale = false, finishedVideo = false, canUndo = false, canRedo = false, moreOpen = false, effects = '', changesOpen = false }) {
+export function editHeadView({ summary, cleanup, next = {}, error = '', stale = false, finishedVideo = false, canUndo = false, canRedo = false, moreOpen = false, effects = '', changesOpen = false, videoId = '' }) {
   const reason = stale ? E.resetFirst : cleanup ? cleanupWhy(cleanup) : '';
   const action = cleanup ? cleanupButton(cleanup, stale, reason) : '';
+  const howLink = videoId ? html`<a class="btn" href="#/how/${encodeURIComponent(videoId)}?from=edit">${HOW.link}</a>` : null;
   const result = cleanup?.unchanged ? {} : cleanup?.canUndo ? cleanup.summary : null;
   const nextBtn = html`<button type="button" class="btn k" id="e-next"${finishedVideo ? html` aria-describedby="e-finished"` : ''}${next.busy || next.off || stale ? html` disabled` : ''}>${next.busy ? E.saving : next.to === 'post' ? E.nextPost : E.next}${icon('arrow', { small: true })}</button>`;
   return html`<section class="phead ehead"><div class="hl"><h1>${E.heading}</h1><p class="line" role="status">${result ? cleanupText(result) : summary}</p>${effects ? html`<div class="fx-listed">${effects}</div>` : ''}</div>
-<div class="acts"><div class="row">${travelButton('undo', E.undo, 'undo', stale || !canUndo)}${travelButton('redo', E.redo, 'redo', stale || !canRedo)}<button type="button" class="btn" id="e-chg-open" data-chg="toggle" aria-expanded="${changesOpen ? 'true' : 'false'}"${stale ? html` aria-disabled="true"` : ''}>${CHANGES.open}</button>${moreView({ open: moreOpen, items: action ? [action] : [], note: reason ? html`<p class="why" id="e-cleanup-why">${reason}</p>` : '' })}${nextBtn}</div>${finishedVideo ? html`<p class="why" id="e-finished">${E.finishedVideo}</p>` : ''}${next.step === 'warn' ? confirmView(next.scheduled) : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</div></section>`;
+<div class="acts"><div class="row">${travelButton('undo', E.undo, 'undo', stale || !canUndo)}${travelButton('redo', E.redo, 'redo', stale || !canRedo)}<button type="button" class="btn" id="e-chg-open" data-chg="toggle" aria-expanded="${changesOpen ? 'true' : 'false'}"${stale ? html` aria-disabled="true"` : ''}>${CHANGES.open}</button>${moreView({ open: moreOpen, items: [howLink, action || null].filter(Boolean), note: reason ? html`<p class="why" id="e-cleanup-why">${reason}</p>` : '' })}${nextBtn}</div>${finishedVideo ? html`<p class="why" id="e-finished">${E.finishedVideo}</p>` : ''}${next.step === 'warn' ? confirmView(next.scheduled) : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</div></section>`;
 }
 
 /** A reason from the server ends with a full stop before the next sentence ("…3.0 GB free" has none). */
