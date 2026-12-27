@@ -19,6 +19,7 @@ export function wireNew({ view, flow, signal, allow = createWriteGuard() }) {
     const { name, value } = ev.target;
     if (name === 'pic-about') { flow.pick(value); if (value === 'own' && pressed) view.querySelector('#pn-own')?.focus(); } // the arrow keys walk over the choices: they stay there
     else if (name === 'pic-own-kind') flow.ownKind(value);
+    else if (name === 'pic-shape') flow.shape(value);
     else if (name === 'pic-look') flow.look(value);
   }, { signal });
   view.addEventListener('input', (ev) => {

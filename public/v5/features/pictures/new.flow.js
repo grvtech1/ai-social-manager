@@ -59,6 +59,7 @@ export function createNewFlow({ load, create, go, onChange = () => {}, words = {
     own(text) { const own = String(text ?? ''); keep('own', own); choose({ own, about: 'own' }); },
     ownKind(k) { const ownKind = k === 'work' ? 'work' : 'daily'; keep('ownKind', ownKind); choose({ ownKind, about: 'own' }); },
     note(text) { const note = String(text ?? '').slice(0, NOTE_MAX); keep('note', note); st = Object.freeze({ ...st, note }); },
+    shape: (s) => set('looks', { shape: s === 'guide' ? 'guide' : 'carousel' }),
     look: (id) => set('bar', { look: id }),
     looks: (on) => set('looks', { looksOpen: Boolean(on) }),
     lookNow: () => lookFor(st.model, st.look, kind()),

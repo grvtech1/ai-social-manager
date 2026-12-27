@@ -175,3 +175,16 @@ label:has(> input:checked) .pic-mk { background: linear-gradient(transparent 6%,
   .pic-ln-strip { padding: 9px 9px 11px; font-size: 16px; }
   .pic-ln .btn { width: 100%; justify-content: center; }
 }
+
+/* which kind of post: two slips with a small drawing each */
+.pic-shapes { border: 0; padding: 0; margin: 0 0 18px; min-width: 0; }
+.pic-shapes legend { padding: 0; margin-bottom: 8px; }
+.pic-shape-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; max-width: 760px; }
+.pic-shape { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 10px 14px; background: var(--cream); box-shadow: var(--sh); cursor: pointer; }
+.pic-shape:has(input:checked) { background: var(--yellow); }
+.pic-shape:focus-within { outline: 3px solid var(--ink); outline-offset: 2px; }
+.pic-shape input { flex: none; }
+.pic-shape svg { flex: none; fill: #fff; stroke: var(--ink); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+.pic-shape span { display: grid; gap: 2px; }
+.pic-shape small { font-size: var(--fs-help); color: var(--ink2); }
+.pic-shapes > p { margin-top: 8px; }

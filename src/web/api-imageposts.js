@@ -175,6 +175,7 @@ export function registerImagePosts(router, ctx) {
         publisher: evidence[0]?.publisher ?? null, publishedAt: evidence[0]?.published_at ?? null,
       })),
       themes: { daily: { next: nextTheme(db, 'daily'), all: THEMES.daily }, work: { next: nextTheme(db, 'work'), all: THEMES.work } },
+      designTools: settings.imagePosts.designTools === true,
       daily: { perDay: settings.imagePosts.autoDraftPerDay, ai: settings.imagePosts.ai, maxWaiting: settings.imagePosts.maxWaitingForReview, aiNote: settings.imagePosts.aiNote !== false },
       creator: creatorStatus(db, settings),
       // the template picker: each template with the kinds it suits and a picture of its cover (with his photo)
