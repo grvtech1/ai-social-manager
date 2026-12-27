@@ -54,6 +54,12 @@ function around(sentence, at) {
   return `${from ? '…' : ''}${part}${from + part.length < sentence.length ? '…' : ''}`;
 }
 
+/** How many of the facts a text has: one quick read of the whole of it, to offer a page (factsOnPage reads it by sentence). */
+export function howMany(facts, text) {
+  const read = { dates: datesIn(text), figures: figuresIn(text, { spelled: true }) };
+  return facts.filter((fact) => matchIn(fact, read)).length;
+}
+
 /** { [fact.key]: the page's own sentence } for the facts the page has. */
 export function factsOnPage(facts, text) {
   const read = sentencesIn(text).flatMap((s) => s.split(/(?<=[।॥])\s+/))
