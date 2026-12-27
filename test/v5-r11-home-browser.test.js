@@ -15,6 +15,9 @@ const CHECKS = [
 ];
 
 const HOME = 'document.querySelectorAll(".dy").length === 7 && document.querySelector(".brief-link") !== null && document.querySelector("#preflight") !== null && document.querySelector("#days-slot .sbox p:not([role])") !== null';
+// The words (or the one letter) of every slip that is seen use its width: a grid that sizes itself to them leaves them a few pixels wide.
+const NARROW = `[...document.querySelectorAll('.slip > .pt')].filter((e) => e.getClientRects().length && e.offsetWidth < e.parentElement.clientWidth * 0.7)
+  .map((e) => e.parentElement.className + ' ' + e.offsetWidth + '/' + e.parentElement.clientWidth)`;
 const sideways = (page) => page.evalJs('document.documentElement.scrollWidth - document.documentElement.clientWidth');
 const height = (page) => page.evalJs('document.documentElement.scrollHeight');
 const seen = (page, selector) => page.evalJs(`[...document.querySelectorAll(${JSON.stringify(selector)})].filter((e) => e.checkVisibility()).length`);
@@ -111,6 +114,7 @@ test('the release 11 Home round', { skip, timeout: 540_000 }, async (t) => {
       await page.size(width);
       await page.go('#/calendar', 'document.querySelectorAll(".cal-day").length === 7 && document.querySelector(".cal-pic") !== null');
       assert.equal(await sideways(page), 0);
+      assert.deepEqual(await page.evalJs(NARROW), [], `${width}: the words on a small slip have the slip's width`);
       await shot(`r11-calendar-${width}`);
       await page.guards(width);
     }
@@ -121,6 +125,7 @@ test('the release 11 Home round', { skip, timeout: 540_000 }, async (t) => {
       await page.evalJs('document.querySelector("#search").select()');
       await type(page, 'sample');
       await page.wait('document.querySelector(".find-pic") !== null');
+      assert.deepEqual(await page.evalJs(NARROW), [], `${width}: the letter on a tiny slip is not cut`);
       await shot(`r11-search-${width}`);
     }
   });
