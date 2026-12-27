@@ -13,8 +13,7 @@ export const STRINGS = Object.freeze({
   results,
   home: Object.freeze({
     title: "What's your next video about?",
-    placeholder: 'Type your topic',
-    example: 'For example: Gemini can now do your work for free',
+    placeholder: 'Topic, like Gemini works for free',
     write: 'Write the script',
     writing: 'Starting...',
     tooShort: 'Write a topic of 5 to 120 characters.',

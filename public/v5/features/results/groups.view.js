@@ -3,6 +3,7 @@ import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { DRAW, GROUPS } from '../../strings/en.results-draw.js';
 import { groupsModel } from './groups.model.js';
+import { METRICS } from './draw.model.js';
 import { lang, valueText } from './draw.view.js';
 
 const names = STRINGS.post.platform;
@@ -42,6 +43,20 @@ function dimensionView({ id, groups }, metric, series) {
     ${groups.length === 1 ? html`<p class="rg-only">${onlyLine(groups, id, series)}</p>`
       : html`<ul class="rg-list">${groups.map(g => groupView(g, id, metric, series))}</ul>`}
     ${id === 'opening' ? html`<a class="rg-why" href="#/learned">${GROUPS.why}</a>` : ''}</div>`;
+}
+
+/** The closed line's answer: the best group of the first way of grouping that has two groups to set side by side. */
+export function groupsAnswer(posts, pick, series = {}) {
+  const m = groupsModel(posts, pick.platform, pick.metric);
+  const lower = METRICS[m.metric].lower;
+  for (const { id, groups } of m.dimensions) {
+    const [first, second] = groups.filter(g => g.key !== null && g.usual !== null).toSorted((a, b) => (lower ? a.usual - b.usual : b.usual - a.usual));
+    if (!second || first.usual === second.usual) continue;
+    const name = groupName(id, first.key, series);
+    if (id === 'length') return fmt(GROUPS.best, { name: name.toLowerCase() });
+    return fmt(id === 'opening' ? GROUPS.bestOpening : GROUPS.bestNamed, { name });
+  }
+  return GROUPS.noBest;
 }
 
 export function groupsBody(posts, pick, series = {}) {

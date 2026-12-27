@@ -5,7 +5,7 @@ import { bestModel } from '../public/v5/features/results/best.model.js';
 import { bestView } from '../public/v5/features/results/best.view.js';
 import { drawModel } from '../public/v5/features/results/draw.model.js';
 import { drawBody } from '../public/v5/features/results/draw.view.js';
-import { groupsBody } from '../public/v5/features/results/groups.view.js';
+import { groupsAnswer, groupsBody } from '../public/v5/features/results/groups.view.js';
 import { nextView } from '../public/v5/features/results/next.view.js';
 import { nextStep } from '../public/v5/features/results/next.model.js';
 import { dueView } from '../public/v5/features/results/due.view.js';
@@ -78,6 +78,14 @@ test('a long number gets a wider column in every row, and the bar of the named v
   assert.equal(out.split(' is-lead').length - 1, 1);
   assert.match(out, /is-lead"><a href="#\/post\/v0"/);
   assert.doesNotMatch(String(drawBody(many([395, 245, 232]), pick, false)), /dw-long|is-lead/);
+});
+
+test('the closed line of the groups says which does best, or that there is not enough yet', () => {
+  const pick = { platform: 'youtube', metric: 'views' };
+  const of = (views, durationBucket) => views.map((v, i) => post(`${durationBucket}${i}`, v, { durationBucket }));
+  assert.equal(groupsAnswer([...of([400, 410, 420, 430, 440], '<30s'), ...of([100, 110, 120, 130, 140], '45s+')], pick), 'under 30 seconds does best');
+  assert.equal(groupsAnswer(of([400, 410, 420, 430, 440], '<30s'), pick), 'not enough videos yet'); // one group: nothing to set it against
+  assert.equal(groupsAnswer([...of([400, 410], '<30s'), ...of([100, 110], '45s+')], pick), 'not enough videos yet');
 });
 
 test('views are whole numbers', () => {
@@ -164,8 +172,9 @@ test('the labels under the bar: on the four places and their pages, never on the
 // ---- Home ----
 test('Home: the topic box does not cut its own example, and the words say what happens', () => {
   const box = String(promptView());
-  assert.match(box, /placeholder="Type your topic"/);
-  assert.match(box, /topic-eg">For example: /);
+  assert.match(box, /placeholder="Topic, like Gemini works for free"/);
+  assert.match(box, /aria-labelledby="prompt-title"/); // the field keeps its name for a screen reader
+  assert.doesNotMatch(box, /topic-eg|For example/); // no strip under the field: it looked like a list of suggestions
   assert.match(box, /First the script\. Then you choose: your own recording, an AI voice or 3D\./);
   assert.equal(HOME.now.fix.button, 'Open the post');
 });

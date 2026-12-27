@@ -50,6 +50,10 @@ export const GROUPS = freeze({
   note: '{platform}, {metric}. Change these above the bars.',
   by: freeze({ length: 'By length', series: 'By series', topic: 'By topic', opening: 'By opening' }),
   guess: 'Topic and opening are the app’s guess from the words and can be wrong.',
+  best: '{name} does best',
+  bestNamed: '“{name}” does best',
+  bestOpening: 'opening with “{name}” does best',
+  noBest: 'not enough videos yet',
   why: 'Why people leave',
   one: '1 video',
   many: '{n} videos',
@@ -86,6 +90,7 @@ export const ASKED = freeze({
 
 export const COST = freeze({
   title: 'Time and money',
+  inside: 'minutes and money for each video',
   span: 'The last {n} days.',
   time: 'Your time',
   money: 'Money',

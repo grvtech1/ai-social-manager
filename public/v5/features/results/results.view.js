@@ -14,7 +14,7 @@ import { allVideos, PAGE } from './all.model.js';
 import { allSection } from './all.view.js';
 import { defaultPick } from './draw.model.js';
 import { drawSection } from './draw.view.js';
-import { groupsSection } from './groups.view.js';
+import { groupsAnswer, groupsSection } from './groups.view.js';
 import { askedSection } from './asked.view.js';
 import { costSection } from './cost.view.js';
 
@@ -107,11 +107,11 @@ function sections(summary, now, selected) {
     <div id="res-due"><p class="res-said" role="status" tabindex="-1" data-said></p><div data-body></div></div>
     ${drawSection(rows, summary.viewsByPlatform, now)}
     <div class="res-folds">
-    ${fold('groups', GROUPS.title, '', groupsSection(rows, defaultPick(rows), seriesNames(summary.series)))}
+    ${fold('groups', GROUPS.title, groupsAnswer(rows, defaultPick(rows), seriesNames(summary.series)), groupsSection(rows, defaultPick(rows), seriesNames(summary.series)))}
     ${fold('asked', ASKED.title, questions === null ? '' : questions.length || T.noneYet, askedSection(summary.audienceQuestions))}
     ${fold('all', T.all.title, allVideos(rows).length, allSection(allVideos(rows), { shown: PAGE, picked: [] }))}
     ${fold('report', T.report.title, '', html`<div id="res-report"></div>`)}
-    ${fold('cost', COST.title, '', costSection())}
+    ${fold('cost', COST.title, COST.inside, costSection())}
     ${fold('more', T.moreNumbers, perWeek(week), html`<div class="res-more"><p class="res-intro">${cadence(week)}</p>
       ${weekView(rows, now, selected ?? defaultPlatform(rows, now))}
       ${outcomesView(rows, now)}

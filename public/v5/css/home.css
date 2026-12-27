@@ -80,8 +80,6 @@ h1.sec { font-size: 32px; }
 .hm .prow .btn { align-self: stretch; border-radius: 0; }
 .hm .prow .say { grid-column: 1 / -1; order: 1; padding: 6px 14px 8px; font-size: 15px; }
 .hm .prow .say:empty { display: none; }
-.hm .prompt .topic-eg { grid-column: 1 / -1; order: 2; margin: 0; padding: 2px 14px 3px; font-size: 13px; }
-@media (max-width: 640px) { .hm .prompt .topic-eg { display: none; } }
 /* One black button: while the card under it has one, writing a script is the other way. */
 .hm:has(.hnow .btn.y) .prompt .btn.k { background: var(--card); color: var(--ink); border: 1.5px solid var(--ink); }
 .hm:has(.hnow .btn.y) .prompt .btn.k svg { color: var(--ink); }
@@ -290,7 +288,8 @@ a.slot:hover, button.slot:hover { border-style: solid; background: var(--card); 
 
 /* The labels under the bar take 52 px: on a laptop's height Home gives them back (less air above the box, a smaller print),
    so the whole week stays on the first screen. */
-div:has(> .labels) + #view .day { padding-top: 8px; }
+@media (min-width: 641px) { div:has(> .labels) + #view .day { padding-top: 8px; } }
+@media (max-width: 640px) { div:has(> .labels) + #view .day { padding-top: 26px; } } /* on a phone the card stands above: the date gets the air of any block */
 @media (min-width: 1181px) and (max-width: 1379px) and (max-height: 940px) {
   .hnow:not(.solo) { grid-template-columns: 224px minmax(0, 1fr); }
   .desk:has(.hnow > .hf) + .wk .sec { padding-left: 240px; }
