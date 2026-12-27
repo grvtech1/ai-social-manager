@@ -200,3 +200,23 @@ test('both screens send the time of the look with a press', () => {
   assert.match(read('js/views/screen-panel.js'), /screen\/items\/\$\{itemId\}`, \{ keep, at: screen\.at \}/);
   assert.match(read('v5/features/files/private.route.js'), /calls\.keep\(mine, one\.id, keep, at\)/);
 });
+
+test('a new look that reads nothing does not take the hidden copy away', async () => {
+  for (const reader of [{ ocrAvailable: async () => false }, { scanPages: async () => ({ samples: [], read: 0 }) }]) {
+    const kit = setup();
+    const fake = { ...looking(kit, deps()), scanPages: async () => ({ samples: [], read: 3 }), ...reader };
+    fake.privacyTracks = () => [];
+    await assert.rejects(runInJob(() => screen.analyzeScreenRecording({ db: kit.db, asset: kit.read(), settings: kit.settings, deps: fake, force: true })), /could not be read/);
+    assert.equal(kit.sc().clean.file, kit.copyFile);
+    assert.ok(fs.existsSync(kit.copyFile));
+    assert.equal(source(kit), kit.copyFile);
+  }
+});
+
+test('a redraw while hiding is switched off still draws what the look was made to hide', async () => {
+  const kit = setup();
+  const off = settingsFor(kit.db, { production: { screenTutorial: { privacyBlur: false } } });
+  const fake = deps();
+  await runInJob(() => screen.analyzeScreenRecording({ db: kit.db, asset: kit.read(), settings: off, deps: fake, reblur: true }));
+  assert.equal(kit.sc().clean.blurred, 2);
+});

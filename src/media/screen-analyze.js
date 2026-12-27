@@ -254,6 +254,11 @@ export async function analyzeScreenRecording({
     items = privacyTracksFn(samples, { step: STEP, duration: ocrLimit, phrases, salt: asset.sha256 });
   }
 
+  // A look that read nothing never takes away what an earlier look of this file hid.
+  if (ocrFrameCount === 0 && prior?.sha === asset.sha256 && (prior.clean?.blurred > 0 || prior.privacy?.blurs?.length)) {
+    throw new MissingRequirementError('The words on screen could not be read this time, so the hidden copy is kept as it was.', 'Press Look again. The last copy stays until then.');
+  }
+
   const keep = prior?.keep ?? [];
   const privBlurOn = Boolean(st.privacyBlur);
   const blurWindowsFn = await dep(deps, 'blurWindows');
@@ -335,7 +340,8 @@ async function _reblur({ db, asset, settings, prior, blurWindowsFn, blurGraphFn,
   do {
     await heartbeat?.();
     drawn = keepNow(db, asset.id);
-    const windows = st.privacyBlur ? blurWindowsFn(items, { w, h, keep: drawn }) : [];
+    // Switched off since the look: what it was made to hide stays hidden until a new look says otherwise.
+    const windows = st.privacyBlur || prior.privacy?.status !== 'off' ? blurWindowsFn(items, { w, h, keep: drawn }) : [];
     const cleanMeta = windows.length > 0 || stab
       ? await _writeClean({ asset, analysisPath: stab?.file ?? asset.path, windows, size: { w, h }, stab, blurGraphFn, ffmpegRun, signal })
       : null;

@@ -104,7 +104,7 @@ export const FILES = Object.freeze({
   }),
   adding: Object.freeze({
     title: 'Add a file',
-    stays: 'The file is copied into the app on this laptop. It is not sent anywhere.',
+    stays: 'The file is copied into the app on this laptop. It is sent out only if a video that uses it is made in the cloud.',
     pick: 'Choose a file',
     pickOther: 'Choose another file',
     goOn: 'Go on with the others',
