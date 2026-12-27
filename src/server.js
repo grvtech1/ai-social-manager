@@ -199,8 +199,9 @@ async function main() {
     return Object.freeze({ ui, html, isShell: sameFileAs(file) });
   });
   const shellHtml = (ui) => (ui === 1 ? indexHtml : extraShells.find((s) => s.ui === ui)?.html ?? null);
-  // The v5 shell is served with its files named /b/<hash>/..., so the browser keeps them (web/asset-map.js). Filled once, at
-  // the first ask: it is about half a second of disk work, and the health answer of a start must not wait for it.
+  // The v5 shell is served with its files named /b/<hash>/..., so the browser keeps them (web/asset-map.js). Filled once, five
+  // seconds after the start or at an earlier ask: it is about half a second of disk work, and the health answer of a start
+  // must not wait for it.
   // ASM_PLAIN_ASSETS=1: plain paths, as before (the way back, and for someone who changes files while the app runs).
   let filled = null;
   const v5Shell = () => {
@@ -459,6 +460,8 @@ async function main() {
     }
     findPhoneHost();
     setInterval(findPhoneHost, 3 * 60_000).unref();
+    // In a quiet moment, so that the first open of the new screens need not wait for it. An open before that makes it itself.
+    setTimeout(v5Shell, 5000).unref();
   });
   // A stopped or crashed app never leaves the phone address forwarded to a free port, nor a temporary link open.
   process.on('exit', () => {
