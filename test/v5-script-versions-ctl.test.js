@@ -190,7 +190,7 @@ async function realWorld() {
 test('on the real routes: a line is changed, the render is done, and the version before comes back word for word as a new version', async () => {
   const w = await realWorld();
   const first = w.now();
-  getEditorDraft(w.db, w.id); // Edit was opened once: its draft stands on version 1 and falls behind with the next one
+  getEditorDraft(w.db, w.id); // Edit was opened once: its draft has no change and follows the next version by itself
   await w.edit('s2', WORDS);
   await w.ctl.reload();
   const versions = w.versions();
@@ -204,7 +204,8 @@ test('on the real routes: a line is changed, the render is done, and the version
   assert.equal(w.versions(), versions + 1);
   assert.deepEqual(w.now().package.scenes.map((s) => s.narration), first.package.scenes.map((s) => s.narration));
   assert.equal(w.now().change_note, `Restored version ${first.version_no}`);
-  assert.ok(w.calls.includes('POST /api/content/ID/editor/reset'), 'the clean draft was put on the version in use');
+  assert.ok(!w.calls.includes('POST /api/content/ID/editor/reset'), 'the clean draft followed by itself: no Reset was needed');
+  assert.equal(getEditorDraft(w.db, w.id).stale, false);
 });
 
 test('on the real routes: changes in Edit that are not saved are kept, and the old version does not come back over them', async () => {

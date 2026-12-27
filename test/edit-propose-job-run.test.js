@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { AppError } from '../src/core/errors.js';
 import { assertNoFeedbackText, resolvePrivacyClass } from '../src/ai/egress-guard.js';
-import { getEditorDraft } from '../src/content/edit-drafts.js';
+import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { proposeEdits } from '../src/content/edit-propose/propose.js';
 import { nowIso } from '../src/core/util.js';
 import { TAKE_ID, item } from './edit-propose-fixture.js';
@@ -214,7 +214,8 @@ test('"Try again" (attempt n) changes the text sent, so the cache cannot hand ba
 test('a draft older than the saved version gets no suggestions: the plain conflict, before any AI call', async () => {
   const f = jobFixture();
   const { addVersion } = await import('../src/content/store.js');
-  addVersion(f.db, f.contentId, { ...f.version.package, hook: 'a new hook' }, { createdBy: 'user' });
+  commandEditorDraft(f.db, f.contentId, getEditorDraft(f.db, f.contentId).rev, { type: 'style.set', cardStyle: 'neo' });
+  addVersion(f.db, f.contentId, { ...f.version.package, cardStyle: 'pink' }, { createdBy: 'user' }); // both changed the card colour: the draft cannot follow
   const ai = mockAi(answer(GOOD.pace));
   await assert.rejects(proposeEdits(runArgs(f, ai)), (e) => e.status === 409 && /newer saved version/.test(e.message));
   assert.equal(ai.calls.length, 0);

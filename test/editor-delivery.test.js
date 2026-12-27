@@ -7,7 +7,7 @@ import { freshDb, settingsFor } from './helpers.js';
 import { createContentItem, addVersion, currentVersion } from '../src/content/store.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
-import { getEditorDraft, undoEditorDraft } from '../src/content/edit-drafts.js';
+import { commandEditorDraft, getEditorDraft, undoEditorDraft } from '../src/content/edit-drafts.js';
 import { applyEditorFormat, deliveryGeometry, editorDeliveryStatus, editorFormats, queueEditorDelivery, renderEditorDelivery } from '../src/content/editor-delivery.js';
 import { paths } from '../src/config.js';
 import { newId, nowIso, sha256File } from '../src/core/util.js';
@@ -83,9 +83,11 @@ test('stale, unmet, duplicate and unknown proposal changes cannot be applied', (
   assert.throws(() => applyEditorFormat(f.db, f.item.id, f.settings, ask), /required source/);
   assert.throws(() => applyEditorFormat(f.db, f.item.id, f.settings, { ...ask, selectedChangeIds: ['style:card', 'style:card'] }), /distinct/);
   assert.throws(() => applyEditorFormat(f.db, f.item.id, f.settings, { ...ask, rev: offered.rev + 1 }), /draft changed/);
-  const g = fixture({ screen: true }); const o = editorFormats(g.db, g.item.id, g.settings);
+  const g = fixture({ screen: true });
+  commandEditorDraft(g.db, g.item.id, getEditorDraft(g.db, g.item.id).rev, { type: 'music.set', volumeDb: -12 });
+  const o = editorFormats(g.db, g.item.id, g.settings);
   assert.throws(() => applyEditorFormat(g.db, g.item.id, g.settings, { rev: o.rev, formatId: 'screen-walkthrough', selectedChangeIds: ['posted-command'] }), /no longer/);
-  addVersion(g.db, g.item.id, g.version.package, { createdBy: 'test' });
+  addVersion(g.db, g.item.id, { ...g.version.package, editSettings: { music: { volumeDb: -30 } } }, { createdBy: 'test' }); // the same thing as his
   assert.throws(() => applyEditorFormat(g.db, g.item.id, g.settings, { rev: o.rev, formatId: 'screen-walkthrough', selectedChangeIds: ['style:card'] }), /draft changed/);
 });
 test('format application rolls every draft command back if a later command cannot persist', () => {

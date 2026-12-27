@@ -188,7 +188,7 @@ test('concurrency: two writers with the same expectedRev on two connections - ex
   } finally { second.close(); }
 });
 
-test('a stale draft (a newer saved version exists) blocks batch, undo and redo with today\'s message, and nothing changes', () => {
+test('a stale draft (both changed the card colour) blocks batch, undo and redo, names it, and nothing changes', () => {
   const { db, item } = fixture();
   const d0 = open(db, item);
   const d1 = batch(db, item, d0, batchOf(2));
@@ -196,9 +196,9 @@ test('a stale draft (a newer saved version exists) blocks batch, undo and redo w
   addVersion(db, item.id, { ...current.package, cardStyle: 'neo' }, { createdBy: 'test' });
   const before = rawRow(db, item.id);
   assert.equal(getEditorDraft(db, item.id).stale, true);
-  assert.throws(() => batch(db, item, d1, batchOf(1, 30)), /newer saved version/);
-  assert.throws(() => undoEditorDraft(db, item.id, d1.rev), /newer saved version/);
-  assert.throws(() => redoEditorDraft(db, item.id, d1.rev), /newer saved version/);
+  assert.throws(() => batch(db, item, d1, batchOf(1, 30)), /card colour also changed on another screen/);
+  assert.throws(() => undoEditorDraft(db, item.id, d1.rev), /card colour also changed on another screen/);
+  assert.throws(() => redoEditorDraft(db, item.id, d1.rev), /card colour also changed on another screen/);
   assert.deepEqual(rawRow(db, item.id), before);
   const reset = resetEditorDraft(db, item.id, d1.rev);
   assert.equal(reset.history.length, 0, 'reset clears the log, as before');
@@ -436,7 +436,7 @@ test('old rows: an empty log, a clean row and a stale row all decode as before',
   assert.equal(d.canRedo, false);
   assert.equal(rawRow(db, item.id).commands_json, '[]');
   const d1 = commandEditorDraft(db, item.id, d.rev, nthCommand(0));
-  addVersion(db, item.id, { ...currentVersion(db, item.id).package, cardStyle: 'pink' }, { createdBy: 'test' });
+  addVersion(db, item.id, { ...currentVersion(db, item.id).package, editSettings: { music: { volumeDb: -40 } } }, { createdBy: 'test' }); // the same thing as his
   const stale = getEditorDraft(db, item.id);
   assert.equal(stale.stale, true);
   assert.deepEqual(stale.history.map((h) => [h.type, h.by, h.applied]), [['music.set', 'owner', true]]);
