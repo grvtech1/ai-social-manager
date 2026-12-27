@@ -27,4 +27,5 @@ export const ROUTES = Object.freeze({
   page: screen('videos', () => import('../features/pagecard/page.route.js'), ofVideo),
   riso: screen('videos', () => import('../features/riso/riso.route.js')),
   how: screen('videos', () => import('../features/how/how.route.js'), ofVideo),
+  captions: screen('videos', () => import('../features/captions/captions.route.js'), ofVideo),
 });

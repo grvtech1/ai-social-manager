@@ -28,27 +28,27 @@ test('each bar is a link to its video, and its words say the name, the day and t
 
 test('one mark in red for the one that stands out, with words for it', () => {
   const out = String(drawBody(many([100, 110, 900, 90, 120]), pick, false));
-  assert.equal(count(out, 'class="rd-ring"'), 1);
+  assert.equal(count(out, 'class="dw-ring"'), 1);
   assert.equal(count(out, DRAW.standout.views), 1);
-  assert.match(out, /class="rd-row is-mark"><a href="#\/post\/v2">/);
+  assert.match(out, /class="dw-row is-mark"><a href="#\/post\/v2">/);
   assert.ok(!out.includes(DRAW.flat));
 });
 
 test('few videos are said, and nothing is marked or called usual from them', () => {
   const two = String(drawBody(many([5, 500]), pick, false));
   assert.ok(two.includes('Only 2 videos here. Too few to say what is usual.'));
-  assert.ok(!two.includes('rd-axis') && !two.includes('rd-ring'));
+  assert.ok(!two.includes('dw-axis') && !two.includes('dw-ring'));
   const four = String(drawBody(many([5, 500, 5, 5]), pick, false));
   assert.ok(four.includes('Only 4 videos here, so the usual value can still move a lot.'));
-  assert.ok(!four.includes('rd-ring'));
+  assert.ok(!four.includes('dw-ring'));
 });
 
 test('a number a platform does not have is said in words, not drawn as zero', () => {
   const out = String(drawBody(many([500]), { platform: 'instagram', metric: 'views' }, false));
   assert.ok(out.includes('No number to draw for Instagram yet.'));
-  assert.ok(!out.includes('rd-row'));
+  assert.ok(!out.includes('dw-row'));
   const skip = String(drawSection(many([500]), null, now, pick));
-  assert.match(skip, /data-draw-metric="skipped" aria-pressed="false" aria-controls="rd-body" hidden/);
+  assert.match(skip, /data-draw-metric="skipped" aria-pressed="false" aria-controls="dw-body" hidden/);
 });
 
 test('one line says when the newest numbers of each platform came, or that it could not be read', () => {
@@ -63,10 +63,10 @@ test('one line says when the newest numbers of each platform came, or that it co
 test('a long list shows the best and the weakest with one press for the middle', () => {
   const posts = many(Array.from({ length: 20 }, (_, i) => 1000 - i));
   const out = String(drawBody(posts, pick, false));
-  assert.equal(count(out, 'class="rd-row'), 12);
+  assert.equal(count(out, 'class="dw-row'), 12);
   assert.ok(out.includes('Show 8 more in between'));
-  assert.ok(out.includes('<ol class="rd-bars" start="17">'));
-  assert.equal(count(drawBody(posts, pick, true), 'class="rd-row'), 20);
+  assert.ok(out.includes('<ol class="dw-bars" start="17">'));
+  assert.equal(count(drawBody(posts, pick, true), 'class="dw-row'), 20);
 });
 
 test('a title is escaped everywhere, and Hinglish is marked', () => {
@@ -160,8 +160,8 @@ test('an answer that cannot be read is a failed read with a retry, never zero', 
 test('the Results page holds the drawing, the groups, the questions and the time box, and no drawing without videos', () => {
   const summary = { posts: many([1, 2]), byTopic: [], byOpening: [], audienceQuestions: [] };
   const out = String(resultsView({ summary }, now));
-  for (const id of ['rd-title', 'rg-title', 'ra-title', 'rc-title']) assert.equal(count(out, `id="${id}"`), 1, id);
-  assert.ok(out.indexOf('rd-title') < out.indexOf('res-all-title'), 'the drawing stands above the list');
+  for (const id of ['dw-title', 'rg-title', 'ra-title', 'rc-title']) assert.equal(count(out, `id="${id}"`), 1, id);
+  assert.ok(out.indexOf('dw-title') < out.indexOf('res-all-title'), 'the drawing stands above the list');
   const empty = String(resultsView({ summary: { posts: [], byTopic: [], byOpening: [] } }, now));
-  assert.ok(!empty.includes('rd-title'));
+  assert.ok(!empty.includes('dw-title'));
 });

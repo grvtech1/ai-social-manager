@@ -27,31 +27,31 @@ function ageWords(age) {
 
 export function freshView(byPlatform, now) {
   const rows = freshness(byPlatform, now);
-  if (!rows) return html`<p class="rd-fresh">${FRESH.failed}</p>`;
+  if (!rows) return html`<p class="dw-fresh">${FRESH.failed}</p>`;
   const list = rows.map(r => fmt(FRESH.one, { platform: names[r.platform],
     age: r.posts === 0 ? FRESH.nothing : r.age === null ? FRESH.none : ageWords(r.age) })).join(' · ');
-  return html`<p class="rd-fresh">${fmt(FRESH.line, { list })}</p>`;
+  return html`<p class="dw-fresh">${fmt(FRESH.line, { list })}</p>`;
 }
 
-const ring = html`<svg class="rd-ring" viewBox="0 0 100 44" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M15 11C37 2 81 3 94 17c8 12-17 24-47 23C20 39 3 32 6 22 9 12 31 5 60 7"/></svg>`;
+const ring = html`<svg class="dw-ring" viewBox="0 0 100 44" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M15 11C37 2 81 3 94 17c8 12-17 24-47 23C20 39 3 32 6 22 9 12 31 5 60 7"/></svg>`;
 
-const usualLine = at => at === null ? '' : html`<line class="rd-usual" x1="${pc(at)}" x2="${pc(at)}" y1="0" y2="22"/>`;
+const usualLine = at => at === null ? '' : html`<line class="dw-usual" x1="${pc(at)}" x2="${pc(at)}" y1="0" y2="22"/>`;
 
 function barRow(row, m) {
-  return html`<li class="rd-row${row.mark ? ' is-mark' : ''}"><a href="#/post/${encodeURIComponent(row.id)}">
-    <span class="rd-name"><b${lang(row.title)}>${row.title}</b><small>${day(row.publishedAt)}</small></span>
-    <svg class="rd-track" width="100%" height="22" aria-hidden="true" focusable="false"><rect class="rd-ink" x="0" y="5" width="${pc(row.width)}" height="12"/>${usualLine(m.usualAt)}</svg>
-    <span class="rd-value"><strong>${valueText(row.value, m.metric)}</strong>${row.mark ? ring : ''}</span>
-    ${row.mark ? html`<em class="rd-hand">${DRAW.standout[m.metric]}</em>` : ''}</a></li>`;
+  return html`<li class="dw-row${row.mark ? ' is-mark' : ''}"><a href="#/post/${encodeURIComponent(row.id)}">
+    <span class="dw-name"><b${lang(row.title)}>${row.title}</b><small>${day(row.publishedAt)}</small></span>
+    <svg class="dw-track" width="100%" height="22" aria-hidden="true" focusable="false"><rect class="dw-ink" x="0" y="5" width="${pc(row.width)}" height="12"/>${usualLine(m.usualAt)}</svg>
+    <span class="dw-value"><strong>${valueText(row.value, m.metric)}</strong>${row.mark ? ring : ''}</span>
+    ${row.mark ? html`<em class="dw-hand">${DRAW.standout[m.metric]}</em>` : ''}</a></li>`;
 }
 
 // "usual 210" stands over its line; near an edge it turns inwards so it is never cut.
 function axis(m) {
   if (m.usual === null) return '';
   const anchor = m.usualAt < 18 ? 'start' : m.usualAt > 82 ? 'end' : 'middle';
-  return html`<div class="rd-axis" aria-hidden="true"><svg width="100%" height="22" focusable="false">
+  return html`<div class="dw-axis" aria-hidden="true"><svg width="100%" height="22" focusable="false">
     <text x="${pc(m.usualAt)}" y="14" text-anchor="${anchor}">${fmt(DRAW.usual, { v: valueText(m.usual, m.metric) })}</text>
-    <line class="rd-usual" x1="${pc(m.usualAt)}" x2="${pc(m.usualAt)}" y1="17" y2="22"/></svg></div>`;
+    <line class="dw-usual" x1="${pc(m.usualAt)}" x2="${pc(m.usualAt)}" y1="17" y2="22"/></svg></div>`;
 }
 
 /** What the drawing does not say, in words: how sure the usual value is, and which videos are not in it. */
@@ -64,17 +64,17 @@ function notes(m) {
   if (m.low) lines.push(count(m.low, DRAW.lowOne, DRAW.lowMany));
   if (m.unread) lines.push(count(m.unread, DRAW.unreadOne, DRAW.unreadMany));
   if (m.n && m.platform === 'facebook' && m.metric === 'watched') lines.push(DRAW.replays);
-  return lines.length ? html`<ul class="rd-notes">${lines.map(line => html`<li>${line}</li>`)}</ul>` : '';
+  return lines.length ? html`<ul class="dw-notes">${lines.map(line => html`<li>${line}</li>`)}</ul>` : '';
 }
 
 export function drawBody(posts, pick, open) {
   const m = drawModel(posts, pick.platform, pick.metric);
-  if (!m.n) return html`<p class="rd-empty">${fmt(DRAW.empty, { platform: names[m.platform] })}</p>${notes(m)}`;
+  if (!m.n) return html`<p class="dw-empty">${fmt(DRAW.empty, { platform: names[m.platform] })}</p>${notes(m)}`;
   const { head, hidden, tail } = folded(m.rows, open);
-  return html`<p class="rd-what">${DRAW.what[m.metric]}</p>${axis(m)}
-    <ol class="rd-bars">${head.map(row => barRow(row, m))}</ol>
-    ${hidden ? html`<button type="button" class="btn rd-more" data-draw-all>${fmt(DRAW.more, { n: hidden })}</button>
-      <ol class="rd-bars" start="${head.length + hidden + 1}">${tail.map(row => barRow(row, m))}</ol>` : ''}
+  return html`<p class="dw-what">${DRAW.what[m.metric]}</p>${axis(m)}
+    <ol class="dw-bars">${head.map(row => barRow(row, m))}</ol>
+    ${hidden ? html`<button type="button" class="btn dw-more" data-draw-all>${fmt(DRAW.more, { n: hidden })}</button>
+      <ol class="dw-bars" start="${head.length + hidden + 1}">${tail.map(row => barRow(row, m))}</ol>` : ''}
     ${notes(m)}`;
 }
 
@@ -86,17 +86,17 @@ export function drawSaid(posts, pick) {
 }
 
 const button = (attr, value, pressed, label, hidden) =>
-  html`<button type="button" ${attr}="${value}" aria-pressed="${String(pressed)}" aria-controls="rd-body"${hidden ? html` hidden` : ''}>${label}</button>`;
+  html`<button type="button" ${attr}="${value}" aria-pressed="${String(pressed)}" aria-controls="dw-body"${hidden ? html` hidden` : ''}>${label}</button>`;
 
 export function drawSection(posts, byPlatform, now, pick = defaultPick(posts)) {
   const offered = metricsFor(pick.platform);
-  return html`<section class="rd" aria-labelledby="rd-title">
-    <h2 id="rd-title">${DRAW.title}</h2><div id="rd-fresh">${freshView(byPlatform, now)}</div>
-    <div class="rd-switches">
+  return html`<section class="dw" aria-labelledby="dw-title">
+    <h2 id="dw-title">${DRAW.title}</h2><div id="dw-fresh">${freshView(byPlatform, now)}</div>
+    <div class="dw-switches">
       <div class="res-switch" role="group" aria-label="${DRAW.platform}">${PLATFORMS.map(p =>
         button('data-draw-platform', p, p === pick.platform, names[p]))}</div>
       <div class="res-switch" role="group" aria-label="${DRAW.number}">${Object.keys(METRICS).map(key =>
         button('data-draw-metric', key, key === pick.metric, DRAW.metric[key], !offered.includes(key)))}</div></div>
-    <p class="sr" role="status" id="rd-said"></p>
-    <div id="rd-body">${drawBody(posts, pick, false)}</div></section>`;
+    <p class="sr" role="status" id="dw-said"></p>
+    <div id="dw-body">${drawBody(posts, pick, false)}</div></section>`;
 }

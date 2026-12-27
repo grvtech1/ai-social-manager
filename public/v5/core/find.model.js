@@ -36,7 +36,7 @@ export function screenLines(query, routes, nameOf) {
 const JOB_PLACES = Object.freeze({
   research: ['button', '#/settings/operations?field=jobs'],
   scripts: ['switch', { field: 'production.autoDraftDaysAhead' }],
-  imageposts: ['older', '/?ui=2&to=posts'],
+  imageposts: ['slip', '#/pictures?daily=1'], // the folded slip under the list (pictures.route.js opens it)
   brief: ['pause', '#/settings/safety'],
   comments: ['switch', { field: 'community.fetchComments' }],
   dm: ['switch', { field: 'community.keywordDm.enabled' }],

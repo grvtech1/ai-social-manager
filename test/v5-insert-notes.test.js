@@ -105,5 +105,6 @@ test('the approved-video line is on the Edit screen\'s insert panel only: no oth
   const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public', 'v5');
   const files = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(dir, e.name)) : /\.js$/.test(e.name) ? [path.join(dir, e.name)] : []));
   const users = files(root).filter((f) => /cardApproved|insertNotes/.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(root, f).replaceAll('\\', '/')).sort();
-  assert.deepEqual(users, ['features/edit/edit.data.js', 'features/edit/edit.route.js', 'features/edit/insert-note.model.js', 'strings/en.js']);
+  // roll.plan.model.js puts the notes of several takes under one another for the same panel
+  assert.deepEqual(users, ['features/edit/edit.data.js', 'features/edit/edit.route.js', 'features/edit/insert-note.model.js', 'features/edit/roll.plan.model.js', 'strings/en.js']);
 });

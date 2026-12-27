@@ -42,7 +42,7 @@ export function groupsBody(posts, pick, series = {}) {
   const note = fmt(GROUPS.note, { platform: names[m.platform], metric: DRAW.metric[m.metric] });
   return html`<p class="res-note">${note}</p>
     ${m.n ? html`<div class="rg-blocks">${m.dimensions.map(d => dimensionView(d, m.metric, series))}</div>`
-      : html`<p class="rd-empty">${GROUPS.none}</p>`}`;
+      : html`<p class="dw-empty">${GROUPS.none}</p>`}`;
 }
 
 export function groupsSection(posts, pick, series) {

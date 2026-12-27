@@ -58,7 +58,7 @@ export const JOB_WAYS = Object.freeze({
   switch: 'Its switch is in Settings',
   button: 'Start it by hand in Settings',
   pause: 'Runs by itself. The pauses are in Settings, Safety',
-  older: 'Its switch is in the older look. The app stays there until you press New screens',
+  slip: 'Its switch is under the list of Picture posts',
 });
 
 /** The keys that work, screen by screen. `screen` is a route name; '' is every screen. Each row is read from the screen's own key handler. */

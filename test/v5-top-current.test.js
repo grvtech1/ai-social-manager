@@ -22,7 +22,7 @@ test('the screens of one video belong to Videos; Your files, Calendar and Ideas 
 
 test('a screen whose address ends in a video id says so', () => {
   const ofVideo = Object.entries(ROUTES).filter(([, route]) => route.video).map(([name]) => name).sort();
-  assert.deepEqual(ofVideo, ['edit', 'make', 'page', 'plan', 'post', 'record', 'review', 'script', 'takes']);
+  assert.deepEqual(ofVideo, ['captions', 'edit', 'how', 'make', 'page', 'plan', 'post', 'record', 'review', 'script', 'takes']);
 });
 
 test('currentPage: the four places mark themselves; a name that is no screen marks nothing', () => {
