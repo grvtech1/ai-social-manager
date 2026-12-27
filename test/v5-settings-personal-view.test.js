@@ -184,7 +184,7 @@ test('the memory card: the four lists in the older screen\'s words, read-only, h
   assert.doesNotMatch(out, /<img src=x|<input|<textarea|<button/);
   assert.ok(out.includes('&quot;&gt;&lt;img src=x onerror=alert(1)&gt;'));
   assert.match(out, /<p class="per-notes">/);
-  assert.match(out, /href="#\/settings\/brand\?field=memory\.doList">Change brand memory<\/a>/);
+  assert.match(out, /href="#\/settings\/brand\?field=memory\.doList">Change these notes<\/a>/);
   assert.equal(view(null).match(/Nothing is written here yet/g).length, 4);
 });
 
