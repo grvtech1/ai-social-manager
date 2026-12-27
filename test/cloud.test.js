@@ -152,7 +152,9 @@ test('the job file holds the video, its files, safe settings and the app code â€
   assert.ok(names.includes('job.json') && names.includes('app/src/cloud/runner.mjs') && names.includes('app/package-lock.json'));
   assert.ok(names.includes(`files/${c.assetId}.wav`));
   assert.ok(names.some((n) => n.startsWith('app/assets/fonts/')));
-  assert.ok(!names.some((n) => /^(app\/)?(data|test|public|node_modules|\.git)\//.test(n)), 'no data, tests, dashboard or modules');
+  const shared = 'app/public/v5/features/edit/fx.page.from.js'; // the one file of the pages that the render reads too
+  assert.ok(names.includes(shared), 'the render finds the words of a page');
+  assert.ok(!names.some((n) => n !== shared && /^(app\/)?(data|test|public|node_modules|\.git)\//.test(n)), 'no data, tests, dashboard or modules');
   const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'job.json'), 'utf8'));
   assert.equal(manifest.batchId, 'cb_test1234');
   assert.equal(manifest.jobs[0].assets[0].path, `files/${c.assetId}.wav`, 'no PC paths in the job');
