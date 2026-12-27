@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { CD } from '../public/v5/strings/en.captions.js';
 import { pageTitle } from '../public/v5/core/page-title.js';
 import { ROUTES } from '../public/v5/core/routes.js';
-import { captionMarks, stillSvg, lookPrint } from '../public/v5/features/captions/captions.draw.js';
+import { captionMarks, cutSvg, stillSvg, lookPrint } from '../public/v5/features/captions/captions.draw.js';
 import { makesLine, postOnItsWay, saveCost, screenOf, timeLine, timeText } from '../public/v5/features/captions/captions.model.js';
 import { awayView, captionsSheet, savedView, soundSheet, stillView } from '../public/v5/features/captions/captions.view.js';
 import { captionsLink } from '../public/v5/features/captions/way-in.view.js';
@@ -62,6 +62,24 @@ test('the still writes the server\'s own lines, at its place, and says it in wor
   assert.ok(frame.includes('viewBox="0 0 1080 1920"') && frame.includes('href="/files/media/a/scene_0.png"'));
   assert.ok(!String(stillSvg({ picture: 'https://example.com/a.png', caption, look, label: 'x' })).includes('example.com'), 'only the app\'s own files');
   assert.ok(String(lookPrint({ picture: null, caption, look })).includes('cd-print'));
+});
+
+test('the piece that stands large in a low window: as wide as the picture, the caption in its middle third at every place; the small whole picture is light just there', () => {
+  for (const bottom of [320, 652.8, 1152, 1450, 1710]) {
+    for (const lines of [[['Do', 'not']], caption.lines]) {
+      const his = { ...caption, lines, bottom };
+      const cut = String(cutSvg({ picture: '/files/a.png', caption: his, look }));
+      const [x, y, w, h] = cut.match(/viewBox="(\d+) (\d+) (\d+) (\d+)"/).slice(1).map(Number);
+      const middle = bottom - (lines.length * caption.size) / 2;
+      assert.deepEqual([x, w], [0, 1080], 'the whole width');
+      assert.ok(y >= 0 && y + h <= 1920, `${bottom}: inside the picture (${y} to ${y + h})`);
+      assert.ok(middle > y + h / 3 && middle < y + (h * 2) / 3, `${bottom}, ${lines.length} lines: the caption at ${middle} in ${y} to ${y + h}`);
+      assert.ok(cut.includes('href="/files/a.png"') && cut.includes(String(captionMarks({ caption: his, look }))), 'the same picture and the same caption');
+      assert.ok(cut.includes('aria-hidden="true"'), 'said once, by the whole picture');
+      assert.ok(String(stillSvg({ picture: null, caption: his, look, label: 'x' })).includes(`M0 ${y}V${y + h}H1080V${y}Z`), 'the light part');
+    }
+  }
+  assert.ok(String(cutSvg({ picture: null, caption: null, look })).includes('viewBox="0 1104 1080 540"'), 'without a caption: where one would stand');
 });
 
 test('the note under the still says what it is: a picture of this video, or a paper frame', () => {

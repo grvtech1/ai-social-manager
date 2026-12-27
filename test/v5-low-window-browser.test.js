@@ -83,7 +83,7 @@ async function prepare(db, seed) {
   }
   const asks = await spoken(db, 'A made-up video that is approved');
   db.run("UPDATE content_items SET state = 'approved', approved_version_id = current_version_id WHERE id = ?", asks);
-  return { ids: { edit: await recorded(db), check, refuse, approved, asks, captions: await spoken(db, 'A made-up video about asking twice') } };
+  return { ids: { edit: await recorded(db), check, refuse, approved, asks, judged: await spoken(db, 'A made-up video whose captions are looked at closely'), captions: await spoken(db, 'A made-up video about asking twice') } };
 }
 
 test('Edit, Check and Captions in his window', { skip, timeout: 870_000 }, async (t) => {
@@ -386,6 +386,63 @@ test('Edit, Check and Captions in his window', { skip, timeout: 870_000 }, async
       await says('end');
       await page.guards(size[0]);
     }
+    all.done();
+  });
+
+  /** The picture he judges the caption by: the piece shown large, or else the whole one. Letters: the height of a capital, px on the screen. */
+  const judged = () => evalJs(`(() => {
+    const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
+    const cut = document.querySelector('.cd-cut');
+    const whole = document.querySelector('.cd-frame');
+    const seen = cut?.getClientRects().length ? cut : whole;
+    const texts = [...seen.querySelectorAll('text')];
+    const m = texts[0].getScreenCTM();
+    const words = texts.map(box);
+    return { cut: seen === cut, letters: Number(texts[0].getAttribute('font-size')) * Math.hypot(m.a, m.b) * 0.727, picture: box(seen), whole: box(whole), at: Number(whole.querySelector('text').getAttribute('y')) / 1920,
+      caption: { left: Math.min(...words.map((r) => r.left)), right: Math.max(...words.map((r) => r.right)), top: Math.min(...words.map((r) => r.top)), bottom: Math.max(...words.map((r) => r.bottom)) } };
+  })()`);
+  const drawn = () => evalJs(`document.querySelector('.cd-frame').innerHTML`);
+  const setTo = async (button) => {
+    const was = await drawn();
+    await evalJs(`document.querySelector('${button}').click()`);
+    await wait(`document.querySelector('${button}')?.getAttribute('aria-pressed') === 'true'`);
+    for (let i = 0; i < 40 && (await drawn()) === was; i += 1) await sleep(60); // the server's answer ("Bottom" and "Auto" can be one place)
+    await still();
+  };
+
+  await t.test('5: the caption is large enough to judge: a wide piece of the picture round it, and a small whole picture that says where', async (t) => {
+    const all = list();
+    const near = (a, b, px = 4) => Math.abs(a - b) <= px;
+    for (const [k, size] of [HIS, ...LOW].entries()) { // from the second time on with the slip about changes from before
+      await captions(ids.judged, size);
+      const save = (await boxes({ save: '#cd-save' })).save;
+      if (size === HIS) all.ok(near(save[1], 479) && near(save[3], 527), `Save stands from ${save[1]} to ${save[3]}, before this from 479 to 527`);
+      const letters = {};
+      for (const name of ['small', 'big', 'made']) {
+        await setTo(`[data-cs="size:${name}"]`);
+        letters[name] = (await judged()).letters;
+        if (k < 2) await seen(`captions-size-${name}${k ? '-slip' : ''}`);
+      }
+      t.diagnostic(`${at(size)}: a capital is ${JSON.stringify(letters)} px high`);
+      all.ok(letters.made >= 16, `${at(size)}: the letters are ${letters.made.toFixed(1)} px high`);
+      all.ok(letters.made - letters.small >= 2.5 && letters.big - letters.made >= 2.5, `${at(size)}: the three sizes look alike (${JSON.stringify(letters)})`);
+      const places = {};
+      for (const place of ['top', 'middle', 'bottom', 'auto']) {
+        await setTo(`[data-place="${place}"]`);
+        const { cut, caption: c, picture: p, whole: w, at: where } = await judged();
+        if (k < 2) await seen(`captions-place-${place}${k ? '-slip' : ''}`);
+        const middle = ((c.top + c.bottom) / 2 - p.top) / (p.bottom - p.top);
+        places[place] = where;
+        all.ok(cut && middle > 1 / 3 && middle < 2 / 3, `${at(size)}, ${place}: the caption stands at ${middle.toFixed(2)} of the picture's height`);
+        all.ok(c.left >= p.left && c.right <= Math.min(p.right, w.left), `${at(size)}, ${place}: the caption is cut, or the small picture lies on it (${JSON.stringify({ c, w })})`);
+        all.ok(w.right - w.left >= 40 && w.top >= p.top && w.bottom <= p.bottom && w.right <= p.right, `${at(size)}, ${place}: the whole picture stands small in the corner (${JSON.stringify(w)})`);
+      }
+      all.ok(places.top < places.middle && places.middle < places.bottom, `the small picture tells the places apart (${JSON.stringify(places)})`);
+      await page.guards(size[0]);
+    }
+    await captions(ids.judged, TALL);
+    const { cut, picture } = await judged();
+    all.ok(!cut && picture.right - picture.left > 280, 'in a high window the whole picture is large, as before');
     all.done();
   });
 
