@@ -255,3 +255,24 @@ test('while the preview is being made there is nothing to hear, and it says so',
   await page.click({ first: 'cut:again' });
   assert.equal(page.writes.filter((w) => w.path.includes('/editor/')).length, 1, 'cutting needs no preview');
 });
+
+test('a sentence said three times: "3 of 3" shows the others, each heard in its place, and one press uses it', async (t) => {
+  const page = await openFirst(t);
+  const [, k] = page.shown('#e-doc').match(/data-first="tell:(\d+)"[^>]*>3 of 3</);
+  await page.click({ first: `tell:${k}` });
+  assert.match(docText(page), /1 of 3 Most people .*? Hear Use this one 2 of 3 Most people .*? Hear Use this one/);
+  await page.click({ first: `told:${k}.1` });
+  assert.equal(page.video.paused, false);
+  page.runFrames();
+  assert.equal(page.video.playbackRate, 1, 'at the speed it was said');
+  play(page, () => false);
+  await later(20);
+  assert.equal(page.writes.length, 0);
+  const said = page.truth().takePlan.lines;
+  await page.click({ first: `use:${k}.1` });
+  assert.equal(page.writes.length, 1);
+  assert.match(docText(page), /1 of 3/);
+  assert.equal(page.text('#e-firstsay'), 'The sentence is told the other way now.');
+  await page.ctrlZ();
+  assert.deepEqual(page.truth().takePlan.lines, said);
+});

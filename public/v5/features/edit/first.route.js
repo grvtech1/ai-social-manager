@@ -1,11 +1,13 @@
 // The first edit on the Edit screen: the slip above the text (first.view.js) and what a press on it does. An answer is
 // one request with every line in it, so one Undo takes it back.
 import { FIRST as F } from '../../strings/en.first.js';
-import { answerCommands, everythingBack, firstModel, lostMarks, textOf } from './first.model.js';
+import { answerCommands, everythingBack, firstModel, lostMarks, tellingCommands, textOf } from './first.model.js';
 import { createHear } from './first.hear.js';
 import { answerOf } from './first.hear.model.js';
 import { lineTime, clockText } from './clock.model.js';
 import { doneText, everythingButton, slipView } from './first.view.js';
+
+const AROUND = 1.5; // s of the sentences round another telling
 
 /**
  * state(): { s, doc, clock }; into(selector, markup); select(selector); send(commands, after): one request in its turn, `after`
@@ -19,6 +21,7 @@ export function createFirst({ state, into, select, send, undo, draw, drawText, c
   let lost = 0;
   let opened = new Set(); // the lines (ids) of the places he opened
   let askOpen = null; // the line whose small question is open
+  let tellOpen = null; // the sentence whose other tellings are open
   let read = { doc: null, plan: null, model: null };
 
   /** The first edit as the screen shows it now; null when this video has none. */
@@ -54,7 +57,7 @@ export function createFirst({ state, into, select, send, undo, draw, drawText, c
     drawSlip();
     let saved = false;
     try {
-      await send(commands, () => { saved = true; askOpen = null; done = typeof result === 'string' ? null : { ...result, now: model()?.now ?? 0, rev: state().s.draft.rev }; });
+      await send(commands, () => { saved = true; askOpen = null; tellOpen = null; done = typeof result === 'string' ? null : { ...result, now: model()?.now ?? 0, rev: state().s.draft.rev }; });
     } finally {
       busy = false;
     }
@@ -88,6 +91,30 @@ export function createFirst({ state, into, select, send, undo, draw, drawText, c
     const place = model()?.scissors.find((p) => p.lines.some((l) => l.id === line.id));
     if (document.activeElement === document.body) (place ? select(`[data-first="open:${place.key}"]`) : select(`.ln[data-line="${state().doc.lines.find((l) => l.id === line.id)?.k}"] [data-goline]`))?.focus({ preventScroll: true });
   }
+  const told = (which) => { const [k, n] = which.split('.').map(Number); return { line: state().doc.lines[k], telling: model()?.tellings[k]?.others.find((o) => o.n === n) }; };
+  /** Another telling, heard where it would stand: the end of the sentence before, it, and the start of the one after. */
+  function hearTold(which) {
+    const { line, telling } = told(which);
+    if (!telling) return;
+    const { doc } = state();
+    const kept = doc.lines.filter((l) => l.kind === 'kept');
+    const at = kept.indexOf(line);
+    const [before, after] = [kept[at - 1], kept[at + 1]].map((l) => (l ? pieces([l.k])[0] : null));
+    const words = telling.words.map((i) => doc.words[i]);
+    player.begin();
+    hear.start('one', [
+      ...(before ? [{ ...before, from: Math.max(before.from, before.to - AROUND) }] : []),
+      { id: line.id, from: words[0].start, to: words.at(-1).end },
+      ...(after ? [{ ...after, to: Math.min(after.to, after.from + AROUND) }] : []),
+    ].map((p) => ({ ...p, rate: 1 })));
+  }
+  async function useTold(which) {
+    const { line, telling } = told(which);
+    if (!telling) return;
+    await answer(tellingCommands(state().doc, line, telling), F.usedSay);
+    const k = state().doc.lines.find((l) => l.id === line.id)?.k;
+    if (document.activeElement === document.body) select(`[data-first="tell:${k}"]`)?.focus({ preventScroll: true });
+  }
   function put(kind, decision) {
     const q = model()?.questions.find((x) => x.kind === kind);
     if (!q) return undefined;
@@ -104,6 +131,9 @@ export function createFirst({ state, into, select, send, undo, draw, drawText, c
       focusOn('pause');
     },
     one: (k) => { player.begin(); hear.start('one', pieces([Number(k)])); },
+    told: hearTold,
+    use: useTold,
+    tell: (k) => { tellOpen = tellOpen === Number(k) ? null : Number(k); drawText(); },
     pause: () => hear.on() && hear.pause(),
     next: () => hear.on() && hear.next(),
     stop: () => hear.on() && hear.stop(),
@@ -145,6 +175,7 @@ export function createFirst({ state, into, select, send, undo, draw, drawText, c
         locked, hear: hearing(),
         scissors: m.scissors.map((p) => ({ ...p, open: p.lines.some((l) => opened.has(l.id) || (hear.slip()?.cuts === false && l.id === hear.current())) })),
         asks: locked ? {} : Object.fromEntries(Object.entries(m.asks).map(([k, kind]) => [k, { kind, open: askOpen === Number(k), hear: hearing() }])),
+        tellings: locked ? {} : Object.fromEntries(Object.entries(m.tellings).map(([k, x]) => [k, { ...x, open: tellOpen === Number(k), hear: hearing() }])),
       };
     },
     /** The entry in More, while there is something to put back. */

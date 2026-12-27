@@ -18,6 +18,11 @@ export function scissorView(place, first, { open = place.open, fixed = false } =
   return html`${fixed ? html`<p class="fe-cut">${row}</p>` : html`<button type="button" class="fe-cut" data-first="open:${place.key}" aria-expanded="${open ? 'true' : 'false'}"${open ? html` aria-controls="fe-open-${place.key}"` : ''}>${row}</button>`}${open ? outLines(place, first) : ''}`;
 }
 
+/** "1 of 3" at the end of a sentence that was said more than once. */
+export const tellingMark = (k, { at, n, open }) => html` <button type="button" class="fe-n" data-first="tell:${k}" aria-expanded="${open ? 'true' : 'false'}" aria-label="${fmt(F.tellingSay, { at, n })}">${fmt(F.telling, { at, n })}</button>`;
+/** The other tellings, under the sentence: each heard in its place, and used. */
+export const tellingList = (k, { n, others, hear }) => html`<div class="fe-open">${others.map((o) => html`<p><span class="fe-why">${fmt(F.telling, { at: o.n, n })}</span><span class="fe-other">${o.text}</span>${hear === 'on' ? small(`told:${k}.${o.n}`, F.hearWord, { mark: 'play', more: o.text }) : ''}${small(`use:${k}.${o.n}`, F.use, { more: o.text })}</p>`)}</div>`;
+
 /** Under the line that plays: keep it, and for a line said again the one it is like. */
 export const keepBar = ({ key, kept, like, aside }) => html`<div class="fe-bar" data-key="${key}"><button type="button" class="btn sm" data-first="keepit" aria-pressed="${kept ? 'true' : 'false'}" aria-keyshortcuts="k">${kept ? icon('check', { small: true }) : ''}${kept ? F.kept : F.keepThis} <small>K</small></button>${like ? html`<p><b>${fmt(F.like, { time: like.time })}</b> "${like.text}"</p><button type="button" class="btn sm" data-first="like"${aside ? html` aria-disabled="true"` : ''}>${icon('play', { small: true })}${F.hearOne}</button>` : ''}</div>`;
 export const keptMark = () => html` <span class="fe-kept">${F.kept}</span>`;

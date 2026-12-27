@@ -42,6 +42,12 @@ button.fe-cut:hover::after { border-top-color: var(--ink2); }
 .fe-doubt:hover { text-decoration: underline; text-underline-offset: 3px; }
 .fe-one { display: inline-flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 4px 6px; vertical-align: middle; }
 
+/* a sentence that was said more than once */
+.fe-n { position: relative; margin-left: 4px; padding: 0 7px; border: 1.5px dashed var(--ctl-line); border-radius: var(--r-ctl); background: none; color: var(--ink2); font-family: inherit; font-size: var(--fs-help); font-weight: 700; line-height: 1.6; cursor: pointer; }
+.fe-n::after { content: ''; position: absolute; inset: -8px -6px; }
+.fe-n:hover, .fe-n[aria-expanded="true"] { background: var(--well); }
+.fe-other { flex: 1 1 260px; min-width: 0; color: var(--ink2); }
+
 /* listening: the slip stays in view, the line that plays is lit and carries "Keep this one" */
 #e-first.stays { position: sticky; top: 0; z-index: 6; padding-top: 12px; margin-top: 12px; background: var(--card); }
 #e-first.stays .fe-slip { margin: 0 0 14px; }
