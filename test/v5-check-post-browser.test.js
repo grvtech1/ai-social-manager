@@ -187,7 +187,7 @@ test('Check and Post: play a place, read the claims, a new cover, a wide copy', 
     const net = await intercept(page, '*/api/posts/*/cover', () => 'hold');
     await openPost(1440);
     assert.equal(lists(), 0, 'no picture is read before he asks');
-    assert.match(await textOf(page, '#p-live'), /Instagram lets you change the cover only in its own app\./);
+    assert.match(await textOf(page, '#p-states'), /Instagram lets you change the cover only in its own app\./, 'small print in the Instagram row');
     assert.deepEqual(await page.evalJs('[...document.querySelectorAll("#p-live [data-post]")].map((e) => e.dataset.post)'), ['pst-h1-youtube', 'pst-h1-facebook'], 'in the order of "Your posts"');
     await jpg('post-live-1440');
     await click(page, YOUTUBE);

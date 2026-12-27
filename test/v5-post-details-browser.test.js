@@ -69,7 +69,7 @@ test('Post: the Before it goes out slip in a real browser', { skip, timeout: 420
     await t.test(`${width}: closed it is one look; open, each thing is changed where it is read`, async () => {
       await open(id, width);
       await page.guards(width);
-      assert.match(await slip(), /Before it goes out[\s\S]*YouTube: \d+ tags?, not marked as altered\.[\s\S]*Instagram and Facebook: [\s\S]*No paid partnership\./);
+      assert.match(await slip(), /Before it goes out[\s\S]*YouTube: \d+ tags?, not marked as altered\.[\s\S]*Instagram: marked[\s\S]*No paid partnership\./); // Facebook is not connected: the video does not go there, so it is not named
       assert.equal(await page.evalJs('document.querySelector("#bg-more") === null'), true);
       await firstScreen(page, `slip-first-screen-${width}`);
       await show();

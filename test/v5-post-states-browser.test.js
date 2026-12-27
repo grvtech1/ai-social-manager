@@ -101,7 +101,8 @@ test('the Post screen says what each post is doing, and the Posted column opens 
   const failed = await read(videoOf('failed'));
   assert.deepEqual(failed.words, ['Failed']);
   assert.equal(failed.button, 'none', 'no account is connected here, so nothing can be scheduled from this screen');
-  assert.ok(!failed.page.includes('HINT-TEXT') && !failed.page.includes('ERROR-TEXT'));
+  assert.ok(!failed.page.includes('HINT-TEXT'), 'the hint is never shown');
+  assert.ok(failed.page.includes('ERROR-TEXT'), 'a failed post says why, in the saved words when no known cause fits');
 
   const privately = await read(videoOf('uploaded_private'));
   assert.deepEqual(privately.words, ['Private upload']);
