@@ -16,7 +16,7 @@ const SAY_AFTER_MS = 600;
  * el = the top bar, with the box (#search) in it. go(href) goes where a picked line leads; picked(line) is told first, so the app
  * can empty the box. Returns { close() }.
  */
-export function mountFindBox(el, { go, picked = () => {}, sources = createFindSources, doc = globalThis.document, win = globalThis.window, timers = globalThis }) {
+export function mountFindBox(el, { go, picked = () => {}, brief = () => {}, sources = createFindSources, doc = globalThis.document, win = globalThis.window, timers = globalThis }) {
   const box = el.querySelector('#search');
   const pop = doc.createElement('div');
   pop.className = 'find-pop';
@@ -90,7 +90,8 @@ export function mountFindBox(el, { go, picked = () => {}, sources = createFindSo
   function pick(line) {
     close();
     picked(line);
-    go(line.href);
+    if (line.kind === 'brief') brief();
+    else go(line.href);
   }
 
   function move(step) {

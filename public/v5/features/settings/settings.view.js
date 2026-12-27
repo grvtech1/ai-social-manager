@@ -14,6 +14,7 @@ import { systemWords, systemOptionLabel } from './system.words.js';
 import { system as SYS } from '../../strings/en.system.js';
 import { ai as AI } from '../../strings/en.ai.js';
 import { opsRoutines as RT } from '../../strings/en.ops-routines.js';
+import { brief as BRIEF } from '../../strings/en.brief.js';
 import { GROUPS, LIVE_GROUPS, GLOBAL_SWITCHES, valueNow, isShown, formatControl } from './settings.model.js';
 
 const T = V2.settingsB;
@@ -92,15 +93,17 @@ function byHand(path) {
 
 /** One setting: the control (or, with readOnly, its name and value as words), tied to its label, hint and error line. `hidden` = it waits on another choice. */
 export function controlView(def, value, { hidden = false, readOnly = false } = {}) {
+  // the morning phone message's switch: the same words can be read here (ui/brief.sheet.js answers the press)
+  const read = def.path === 'notifications.dailyBrief' ? html`<button type="button" class="tlink set-read" data-brief>${BRIEF.read}</button>` : '';
   const id = idFor(def.path);
   const w = fieldWords(def.path);
   const attrs = html`data-path="${def.path}" data-kind="${def.kind}"${flag('hidden', hidden)}`;
   if (readOnly || def.fileOnly) { // words, never a box: a phone sees every setting so, and a setting only the laptop's own file may change says so (AI: the address of the AI on this PC)
     const note = def.fileOnly ? html`<span class="set-hint set-ro-note">${AI.fileOnly}</span>` : '';
-    return html`<div class="set-ro" ${attrs}><span class="set-ro-l">${w.label}</span><span class="set-ro-v">${readOnlyText(def, value)}</span>${note}</div>`;
+    return html`<div class="set-ro" ${attrs}><span class="set-ro-l">${w.label}</span><span class="set-ro-v">${readOnlyText(def, value)}</span>${note}${read}</div>`;
   }
   const inner = (CONTROL[def.kind] ?? textControl)(def, value, id, w);
-  return html`<div class="set-ctl" ${attrs}>${inner}${byHand(def.path)}<p class="set-err" id="${id}-err" hidden></p></div>`;
+  return html`<div class="set-ctl" ${attrs}>${inner}${read}${byHand(def.path)}<p class="set-err" id="${id}-err" hidden></p></div>`;
 }
 
 export const cardTitle = (card) => card.title ?? T.tabs[card.section][card.tab];
