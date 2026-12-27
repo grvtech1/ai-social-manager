@@ -109,13 +109,13 @@ test('the polished screens', { skip, timeout: 540_000 }, async (t) => {
   await t.test('Home with nothing waiting for him', async () => {
     await rewrite(page, '*/api/content', () => []);
     await page.size(390);
-    await page.evalJs('location.hash = "#/home"; location.reload()');
-    await page.wait('document.readyState === "complete" && document.querySelector("#topic") !== null && document.querySelector(".week li") !== null');
+    await page.evalJs('window.__old = 1; location.hash = "#/home"; location.reload()');
+    await page.wait('!window.__old && document.readyState === "complete" && document.querySelector("#topic") !== null && document.querySelector(".week li") !== null');
     assert.equal((await black(page)).length, 1);
     await shot('polish-home-nothing-390');
     await page.send('Fetch.disable');
-    await page.evalJs('location.reload()');
-    await page.wait('document.readyState === "complete" && document.querySelector(".hnow .btn.y") !== null');
+    await page.evalJs('window.__old = 1; location.reload()');
+    await page.wait('!window.__old && document.readyState === "complete" && document.querySelector(".hnow .btn.y") !== null');
   });
 
   await t.test('the smallest phone: nothing scrolls sideways', async () => {

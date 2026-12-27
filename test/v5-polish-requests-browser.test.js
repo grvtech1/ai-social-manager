@@ -12,8 +12,8 @@ test('the requests of each page, opened cold', { skip, timeout: 240_000 }, async
   const { page } = await startKit(t);
   await page.size(1280);
   for (const name of PAGES) {
-    await page.evalJs(`location.hash = '#/${name}'; location.reload()`);
-    await page.wait(`document.readyState === 'complete' && location.hash === '#/${name}' && document.querySelector('h1') !== null`);
+    await page.evalJs(`window.__old = 1; location.hash = '#/${name}'; location.reload()`); // the mark is gone in the new page
+    await page.wait(`!window.__old && document.readyState === 'complete' && location.hash === '#/${name}' && document.querySelector('h1') !== null`);
     await new Promise((done) => setTimeout(done, 3000));
     const asked = await page.evalJs(ASKED);
     t.diagnostic(`REQUESTS ${name}: ${asked.length} ${asked.join(' ')}`);
