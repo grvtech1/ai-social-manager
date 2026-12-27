@@ -22,8 +22,7 @@ import { click, count, intercept, skip as noBrowser, sleep, startKit, textOf, ty
 const skip = noBrowser || (locateFfmpeg() ? false : 'no ffmpeg');
 const ADDRESS = 'https://news.example/seeds';
 const SENTENCE = 'A seed coat keeps water out until the warm rain of spring arrives';
-// the paper of the article is a pale blue, and nothing light in the made-up recording is bluish: bluish in the player = the
-// page is drawn (the passage itself is set on white; the soft page behind it keeps its blue)
+// the wall of the made-up recording is a warm cream, the paper of the article a pale blue: where the page is drawn, the cream is gone
 const PAPER = [191, 217, 242];
 const ARTICLE = `<!doctype html><meta charset="utf-8"><title>How seeds wait</title>
 <body style="margin:0;background:rgb(${PAPER.join()});color:#111;font:22px/1.5 Georgia,serif">
@@ -102,8 +101,8 @@ test('the page at your words', { skip, timeout: 600_000 }, async (t) => {
     const small = (await evalJs(TARGETS)).filter((x) => x.h < (width <= 640 ? 43.5 : 39.5));
     assert.deepEqual(small, [], `${label}: controls of ${width <= 640 ? 44 : 40} px`);
   };
-  /** How much of the player is light and bluish, 0 to 1: cut out of a picture of what is on screen. */
-  const paperShown = async () => {
+  /** How much of the player is the warm cream of his wall, 0 to 1: cut out of a picture of what is on screen. */
+  const wallShown = async () => {
     const r = await evalJs(`(() => { const r = document.querySelector('#e-preview .phone').getBoundingClientRect(); const x = Math.max(0, r.left), y = Math.max(0, r.top); return { x: x / innerWidth, y: y / innerHeight, w: (Math.min(innerWidth, r.right) - x) / innerWidth, h: (Math.min(innerHeight, r.bottom) - y) / innerHeight }; })()`);
     const image = await page.send('Page.captureScreenshot', { format: 'png' });
     const png = path.join(paths.data, 'player.png');
@@ -112,21 +111,21 @@ test('the page at your words', { skip, timeout: 600_000 }, async (t) => {
     await ffmpeg(['-y', '-i', png, '-vf', `crop=iw*${r.w}:ih*${r.h}:iw*${r.x}:ih*${r.y},scale=180:320`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', raw]);
     const px = fs.readFileSync(raw);
     let same = 0;
-    for (let i = 0; i < px.length; i += 3) if (px[i] > 140 && px[i + 2] - px[i] > 12) same += 1;
+    for (let i = 0; i < px.length; i += 3) if (px[i] - px[i + 2] > 12) same += 1;
     return same / (px.length / 3);
   };
   let without = 0; // the recording alone
   /** The effect plays in a loop: looked at until the page is up. */
   const pageStands = async () => {
-    let most = 0;
-    for (let k = 0; k < 60 && most < without + 0.15; k += 1) { most = Math.max(most, await paperShown()); await sleep(150); }
-    return most;
+    let least = 1;
+    for (let k = 0; k < 60 && least > without / 3; k += 1) { least = Math.min(least, await wallShown()); if (least > without / 3) await sleep(150); }
+    return least;
   };
 
   await t.test('1440: the close-up asks for the link and the words', async () => {
     await open(1440);
-    without = await paperShown();
-    assert.ok(without < 0.05, `the recording alone already looks bluish: ${without}`);
+    without = await wallShown();
+    assert.ok(without > 0.6, `the recording alone shows its wall on only ${Math.round(without * 100)} percent`);
     await library();
     assert.match(await textOf(page, '#fxr-page'), /You give its web page next\./);
     await click(page, '.fxp [data-fx-lib="page"]');
@@ -154,9 +153,9 @@ test('the page at your words', { skip, timeout: 600_000 }, async (t) => {
     assert.deepEqual(await tags(), ['Page close-up']);
     assert.deepEqual(effects().map((e) => [e.effect, e.params.from]), [['page', { assetId: seed.assetId, text: 'water out until the warm rain' }]]);
     assert.equal(captured.length, 1, 'the page taken a moment ago holds the words, so it is not taken again');
-    const most = await pageStands();
+    const wall = await pageStands();
     await shot('page-words-drawn-1440'); // taken before the judgement, so that a red case can be looked at
-    assert.ok(most >= without + 0.15, `the page shows on only ${Math.round(most * 100)} percent of the player`);
+    assert.ok(wall <= without / 3, `his wall still shows on ${Math.round(wall * 100)} percent of the player: the page does not stand large`);
     assert.doesNotMatch(await textOf(page, '.fxp'), /Not in video/);
     assert.match(await textOf(page, '.fxp-own'), /Its page: news\.example \(2026-12-03\)/);
     await calm(1440, 'the settings at 1440');
@@ -185,9 +184,9 @@ test('the page at your words', { skip, timeout: 600_000 }, async (t) => {
     await page.key('Enter', 'Enter', 13);
     await wait(`document.querySelectorAll('.tx .ln .fxtag').length === 1`, 60_000);
     assert.equal(captured.length, 1, 'a page he has is not taken again');
-    const most = await pageStands();
+    const wall = await pageStands();
     await shot('page-words-drawn-390');
-    assert.ok(most >= without + 0.15, `the page shows on only ${Math.round(most * 100)} percent of the player`);
+    assert.ok(wall <= without / 3, `his wall still shows on ${Math.round(wall * 100)} percent of the player: the page does not stand large`);
     await click(page, '.fxp-another summary');
     await wait(`document.querySelector('.fxp-another[open] [data-fx-page="url"]') !== null`);
     await calm(390, 'the settings at 390');
