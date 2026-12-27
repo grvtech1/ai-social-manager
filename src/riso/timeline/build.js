@@ -7,16 +7,14 @@
 // Outputs: timeline.json + mouth.json written into the snapshot stage dir.
 // Returns: { timelineJson, readcheck, engineSha, voiceDir }.
 // Security: all paths are absolute and resolved; never shell: true; timeout enforced.
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
+import { runBehind } from '../../core/priority.js';
 import { snapshotEpisode } from '../engine/snapshot.js';
 import { parseReadcheck } from './readcheck-parse.js';
 import { soundEnv } from './sound-env.js';
 import { stripAbsPaths } from '../../core/strip-paths.js';
 import { baseChildEnv } from '../render/run-render.js';
-const execFileAsync = promisify(execFile);
 /** Millisecond timeouts per step. */
 const STEP_TIMEOUT = {
   buildTimeline: 90_000,
@@ -54,7 +52,7 @@ export async function prepareStage({ reelDir, snapDir, engineDir, engineSha, voi
   fs.mkdirSync(path.dirname(snapDir), { recursive: true });
   await snapshotEpisode(reelDir, snapDir, { acceptedVoiceDir: voiceDir });
   const stageDir = path.join(snapDir, 'stage');
-  await execFileAsync(process.execPath, [path.join(engineDir, 'sync.mjs'), stageDir, '--pack', engineSha], {
+  await runBehind(process.execPath, [path.join(engineDir, 'sync.mjs'), stageDir, '--pack', engineSha], {
     cwd: stageDir, env: baseChildEnv(), timeout: STEP_TIMEOUT.buildTimeline, windowsHide: true, maxBuffer: MAX_OUTPUT,
   });
   return stageDir;
@@ -81,7 +79,7 @@ export async function buildTimeline(opts) {
     const tl = path.join(stageDir, 'build-timeline.mjs');
     const voiceDirAbs = path.join(snapDir, 'voice', voiceDir);
     log(`running build-timeline.mjs (voice: ${voiceDir})...`);
-    const { stdout: tlOut } = await execFileAsync(
+    const { stdout: tlOut } = await runBehind(
       process.execPath,
       [tl, voiceDirAbs],
       {
@@ -105,7 +103,7 @@ export async function buildTimeline(opts) {
     const eventsScript = path.join(lemoLibDir, 'core', 'render', 'events.mjs');
     const eventsOut = path.join(outDir, 'events.json');
     log('running events.mjs...');
-    await execFileAsync(
+    await runBehind(
       process.execPath,
       [eventsScript, stageDir, '--size', '1080x1920', '--out', eventsOut],
       {
@@ -122,7 +120,7 @@ export async function buildTimeline(opts) {
     const mixWav = path.join(outDir, 'mix.wav');
     const voWav = path.join(snapDir, 'voice', voiceDir, 'vo.wav');
     log('running score.py...');
-    await execFileAsync(
+    await runBehind(
       risoPythonExe,
       // -E (ignore PYTHON* env vars) but not -I or -s: score.py imports sfx_lib.py from its own folder, and the lemo venv
       // finds scipy in the user site (as build.sh runs it).
@@ -141,7 +139,7 @@ export async function buildTimeline(opts) {
     let rcExitCode = 0;
     let rcStdout = '';
     try {
-      const { stdout } = await execFileAsync(
+      const { stdout } = await runBehind(
         process.execPath,
         [readcheckScript, stageDir, '--size', '1080x1920'],
         {

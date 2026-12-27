@@ -3,12 +3,14 @@
 // [Console]::In.ReadToEnd()). Sensitive values must always travel as `input`: Windows writes
 // script text it finds suspicious to the PowerShell event log, whatever the logging policy,
 // so a value pasted into a script would sit in that log in the clear.
+// `heavy`: work of minutes (a voice, reading pictures), not a small question: it goes behind the app.
 import { spawn } from 'node:child_process';
 import { AppError } from './errors.js';
+import { behind } from './priority.js';
 
 const BASE_ARGS = ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass'];
 
-export function runPowerShell(script, { timeoutMs = 60000, input = null } = {}) {
+export function runPowerShell(script, { timeoutMs = 60000, input = null, heavy = false } = {}) {
   return new Promise((resolve, reject) => {
     const withData = input !== null;
     // An encoded command reports progress ("Preparing modules…") as XML on stderr, which would
@@ -16,6 +18,7 @@ export function runPowerShell(script, { timeoutMs = 60000, input = null } = {}) 
     const encoded = () => Buffer.from(`$ProgressPreference = 'SilentlyContinue'\n${script}`, 'utf16le').toString('base64');
     const args = withData ? [...BASE_ARGS, '-OutputFormat', 'Text', '-EncodedCommand', encoded()] : [...BASE_ARGS, '-Command', '-'];
     const child = spawn('powershell.exe', args, { windowsHide: true });
+    if (heavy) behind(child);
     let out = '';
     let err = '';
     const timer = setTimeout(() => {

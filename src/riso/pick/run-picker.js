@@ -4,16 +4,13 @@
 // Security: shell:false, windowsHide, absolute .exe from local-tools only, timeout,
 //           capped output, abs paths stripped from messages.
 // Exports isAllowedAudioName for the audio-route allow-list.
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { runBehind } from '../../core/priority.js';
 import { stripAbsPaths } from '../../core/strip-paths.js';
 import { baseChildEnv } from '../render/run-render.js';
 import { applyOverrides } from './overrides.js';
-
-const execFileAsync = promisify(execFile);
 
 /** Allowed audio filename pattern: v_<unit>_s<seed>.wav or vo.wav. */
 const AUDIO_ALLOW_RE = /^(?:vo\.wav|v_[A-Za-z0-9_]{1,40}_s\d+\.wav)$/;
@@ -119,7 +116,7 @@ export async function runPicker(opts) {
   let stdout = '';
   try {
     const env = { ...baseChildEnv(), ...(risoWorkDir ? { RISO_WORK: risoWorkDir } : {}) };
-    const result = await execFileAsync(pythonExe, args, {
+    const result = await runBehind(pythonExe, args, {
       env,
       timeout: PICKER_TIMEOUT,
       windowsHide: true,

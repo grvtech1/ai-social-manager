@@ -1,14 +1,11 @@
 // Phase 4: Build a contact sheet from still images using ffmpeg's tile filter.
 // Replaces the PIL-based sheet.py (plan §4.5: "sheet = ffmpeg tile filter (drops PIL)").
 // Also exports stageTreeSha for stage-changed detection.
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { runBehind } from '../../core/priority.js';
 import { baseChildEnv } from '../render/run-render.js';
-
-const execFileAsync = promisify(execFile);
 
 /** Glob-sort still images in a directory (JPG/JPEG/PNG, sorted by name). */
 function listStills(dir) {
@@ -45,7 +42,7 @@ export async function buildSheet(stillsDir, sheetPath, opts = {}) {
   fs.writeFileSync(listFile, lines + '\n', 'utf8');
 
   try {
-    await execFileAsync(ffmpegExe, [
+    await runBehind(ffmpegExe, [
       '-y',
       '-f', 'concat',
       '-safe', '0',

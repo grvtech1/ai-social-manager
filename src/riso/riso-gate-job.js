@@ -4,10 +4,9 @@
 // Gate results go into step result_json; never retried on disk/ffprobe failure.
 // M4a: the render job's in-between files are removed after the gate; out/final.mp4 is kept.
 // A passed render is also placed at <reel>/app/final.mp4 for the File step (place-final.js).
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
+import { runBehind } from '../core/priority.js';
 import { localTools } from '../core/local-tools.js';
 import { risoScratchBase, fromScratchRel } from './render/scratch-paths.js';
 import { getStepById, getEpisodeById, insertStep, updateStep } from './steps-store.js';
@@ -22,14 +21,12 @@ import { baseChildEnv } from './render/run-render.js';
 import { pruneRenderScratch, placeFinal } from './render/place-final.js';
 import { reelsProjectsRoot } from '../web/reels-paths.js';
 
-const execFileAsync = promisify(execFile);
-
 /**
  * Extract ink-coverage samples at 1 fps using ffmpeg signalstats filter.
  * M3a: inkCoverage = 1 - (yavg / 255); yavg=255 is all-white (blank paper).
  * Falls back to [] if ffmpeg is unavailable (gate passes by default).
  */
-async function extractInkSamples(mp4, { _execFile = execFileAsync } = {}) {
+async function extractInkSamples(mp4, { _execFile = runBehind } = {}) {
   try {
     const ffmpegExe = process.env.FFMPEG_PATH || 'ffmpeg';
     const { stderr } = await _execFile(ffmpegExe, [

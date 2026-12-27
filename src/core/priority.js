@@ -3,7 +3,8 @@
 // answer took up to 19 s (27 Dec). A child gets a low class by itself only from a parent that is low, so each heavy one is put there here;
 // what it starts itself follows it.
 import os from 'node:os';
-import { ChildProcess } from 'node:child_process';
+import { ChildProcess, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 
 const { PRIORITY_NORMAL, PRIORITY_BELOW_NORMAL } = os.constants.priority;
 
@@ -22,4 +23,12 @@ export const answerFirst = () => put(process.pid, PRIORITY_NORMAL);
 export function behind(child) {
   if (child instanceof ChildProcess && child.pid) put(child.pid, PRIORITY_BELOW_NORMAL);
   return child;
+}
+
+const run = promisify(execFile);
+/** Runs a heavy program to its end, behind the app: execFile as a promise, with the same arguments, result and errors. */
+export function runBehind(...args) {
+  const ended = run(...args);
+  behind(ended.child);
+  return ended;
 }

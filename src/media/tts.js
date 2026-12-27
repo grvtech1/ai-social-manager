@@ -99,7 +99,7 @@ async function sapi(jobs, voice) {
     'foreach ($j in $jobs) { $s.SetOutputToWaveFile($j.out); $s.Speak($j.text) }',
     '$s.SetOutputToNull(); $s.Dispose(); [Console]::Out.Write("ok")',
   ].join('\n');
-  await runPowerShell(script, { timeoutMs: 5 * 60_000 });
+  await runPowerShell(script, { timeoutMs: 5 * 60_000, heavy: true });
 }
 
 export const KOKORO_VOICES = Object.freeze([

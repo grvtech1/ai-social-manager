@@ -110,6 +110,7 @@ export async function ocrFrames(files, { signal } = {}) {
       raw = await runPowerShell(OCR_SCRIPT, {
         input: JSON.stringify(chunk),
         timeoutMs: 120_000,
+        heavy: true,
       });
     } catch (err) {
       throw new AppError('ocr_failed', `OCR failed on chunk starting at index ${i}: ${err.message}`, {

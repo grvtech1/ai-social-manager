@@ -1,16 +1,13 @@
 // Phase 4: Capture one portrait still per script line using the engine's stills.mjs,
 // then build a contact sheet with ffmpeg. Outputs are written to reels/<reel>/app/stills/<stepId>/.
 // Security: all paths absolute and resolved; shell:false; timeout; paths stripped from messages.
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { runBehind } from '../../core/priority.js';
 import { buildSheet, stageTreeSha } from './sheet.js';
 import { stripAbsPaths } from '../../core/strip-paths.js';
 import { baseChildEnv } from '../render/run-render.js';
-
-const execFileAsync = promisify(execFile);
 
 const STILLS_TIMEOUT = 5 * 60_000; // 5 minutes
 const MAX_OUTPUT = 256 * 1024;
@@ -42,7 +39,7 @@ export async function captureStills(opts) {
 
   log('capturing stills...');
   try {
-    const { stdout } = await execFileAsync(
+    const { stdout } = await runBehind(
       process.execPath,
       [stillsScript, stageDir, stillsOut, ...(at === 'mid' ? [] : ['--at', at])],
       {

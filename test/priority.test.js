@@ -8,7 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { behind } from '../src/core/priority.js';
+import { behind, runBehind } from '../src/core/priority.js';
+import { runPowerShell } from '../src/core/powershell.js';
 
 const { PRIORITY_NORMAL, PRIORITY_BELOW_NORMAL } = os.constants.priority;
 const root = path.join(import.meta.dirname, '..');
@@ -38,6 +39,22 @@ test('a program that could not start, or a stand-in of a test, is given back unt
   assert.equal(os.getPriority(), mine, 'the number of a stand-in may belong to any program');
 });
 
+test('a program that is run to its end goes behind too, and gives what execFile gives', { skip }, async () => {
+  const { stdout, stderr } = await runBehind(process.execPath, ['-e', 'setTimeout(() => console.log(os.getPriority()), 400)'], { windowsHide: true });
+  assert.deepEqual([stdout.trim(), stderr], [String(PRIORITY_BELOW_NORMAL), '']);
+  await assert.rejects(runBehind(process.execPath, ['-e', "console.error('the reason'); process.exit(3)"]), (e) => e.code === 3 && /the reason/.test(e.stderr));
+  await assert.rejects(runBehind(path.join(root, 'no-such-program.exe'), []), (e) => e.code === 'ENOENT');
+});
+
+test('PowerShell: a small question stays beside the app, work of minutes goes behind', { skip }, async () => {
+  const ask = 'Start-Sleep -Milliseconds 300; [string](Get-Process -Id $PID).PriorityClass';
+  assert.equal(await runPowerShell(ask, { heavy: true }), 'BelowNormal');
+  assert.equal(await runPowerShell(ask), { [PRIORITY_NORMAL]: 'Normal', [PRIORITY_BELOW_NORMAL]: 'BelowNormal' }[os.getPriority()]);
+  const src = (f) => fs.readFileSync(path.join(root, 'src', f), 'utf8');
+  assert.match(src('media/tts.js'), /runPowerShell\(script, \{ timeoutMs: 5 \* 60_000, heavy: true \}\)/, 'the Windows voice');
+  assert.match(src('media/screen-ocr.js'), /runPowerShell\(OCR_SCRIPT, \{[^}]*heavy: true/, 'reading the pictures of a screen recording');
+});
+
 test('the app started by a scheduled task takes the class of an ordinary program', { skip }, async () => {
   const code = "import(process.argv[1]).then(({ answerFirst }) => setTimeout(() => { answerFirst(); console.log(os.getPriority()); }, 400))";
   const child = spawn(process.execPath, ['-e', code, new URL('../src/core/priority.js', import.meta.url).href], { windowsHide: true });
@@ -57,9 +74,11 @@ test('the start task is made with the priority of an ordinary program', () => {
 
 // Done in a moment, or in time with what he does: they stay in the class of the app.
 const QUICK = {
-  'core/powershell.js': 'the key store and small questions to Windows',
+  'core/powershell.js': 'the key store and small questions to Windows; minutes of work ask for `heavy`',
+  'core/priority.js': 'puts them there',
   'media/cursor-track.js': 'reads the mouse while he records',
   'publishing/quick-tunnel.js': 'passes a video on to Instagram',
+  'web/phone.js': 'small questions to Tailscale',
 };
 
 test('every other program the app starts goes behind', () => {
@@ -67,7 +86,8 @@ test('every other program the app starts goes behind', () => {
   const files = fs.readdirSync(src, { recursive: true }).map((f) => f.split(path.sep).join('/')).filter((f) => f.endsWith('.js') && !f.startsWith('reels/engine/') && !(f in QUICK));
   const loose = files.flatMap((f) => fs.readFileSync(path.join(src, f), 'utf8').split('\n').flatMap((line, i) => {
     const starts = /(?<![\w.])(?:_?spawn|spawnFn|spawnImpl)\(/.test(line) && !/^\s*(?:\/\/|\*)/.test(line) && !/'\/T', '\/F'/.test(line); // taskkill ends a program
-    return starts && !/behind\((?:_?spawn|spawnFn|spawnImpl)\(/.test(line) ? [`${f}:${i + 1}`] : [];
+    const runs = /(?<![\w.])execFile\b/.test(line) && !/^\s*(?:\/\/|\*)/.test(line); // runBehind (core/priority.js) runs one to its end
+    return (starts && !/behind\((?:_?spawn|spawnFn|spawnImpl)\(/.test(line)) || runs ? [`${f}:${i + 1}`] : [];
   }));
   assert.deepEqual(loose, []);
 });
