@@ -1,7 +1,7 @@
 // UI3 "Your files": the rules of the list and of adding a file (no DOM, no server). Made-up data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addressOf, canSayLooked, dayText, elsewhereLink, lengthText, previewOf, usedRows, usedText, viewOfAddress, withItem, withMore } from '../public/v5/features/files/files.model.js';
+import { addressOf, canSayLooked, dayText, elsewhereLink, lengthText, nameOf, previewOf, usedRows, usedText, viewOfAddress, withItem, withMore } from '../public/v5/features/files/files.model.js';
 import { MAX_BYTES, fileProblem, kindsOf, paramsOf, pastedName, problemsOf, sizeText } from '../public/v5/features/files/add.model.js';
 import { filesApi } from '../public/v5/features/files/files.api.js';
 
@@ -119,4 +119,9 @@ test('the calls go to the asset routes, and adding sends the file as it is', asy
   ]);
   assert.equal(calls[4][2], body);
   assert.deepEqual(calls[4][3], { raw: true, headers: { 'Content-Type': 'image/png' } });
+});
+
+test('a file is named in plain words: the underscores the server puts for spaces are read as spaces', () => {
+  assert.equal(nameOf({ name: 'screen_recording_2026-12-27_09.37.mp4' }), 'screen recording 2026-12-27 09.37.mp4');
+  assert.equal(nameOf({ name: 'pexels-4242.mp4' }), 'pexels-4242.mp4');
 });

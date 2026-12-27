@@ -5,13 +5,12 @@ import { icon } from '../../ui/icons.js';
 import { fmt } from '../../strings/en.js';
 import { FILES as F } from '../../strings/en.files.js';
 import { REPLACE as R } from '../../strings/en.files-more.js';
-import { dayText, lengthText, previewOf } from './files.model.js';
+import { dayText, lengthText, nameOf, previewOf } from './files.model.js';
 import { addable, whereElse, whyText } from './replace.model.js';
 
 export const REPLACE_DIALOG = html`<dialog class="fl-dlg fl-repdlg" id="fl-repdlg" aria-labelledby="fl-rep-h"><div class="fl-dhead"><h2 id="fl-rep-h">${R.title}</h2><button type="button" class="btn sm" data-rep="close" data-focus="rep:close">${icon('close', { small: true })}${R.close}</button></div>
 <div id="fl-repbody"></div><p class="sr" id="fl-repsay" role="status"></p></dialog>`;
 
-const nameOf = (file) => file.name || F.unnamed;
 const videoName = (video) => video.title || R.untitled;
 
 function face(choice) {

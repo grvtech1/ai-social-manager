@@ -14,7 +14,8 @@ export function addressOf({ kind = '', q = '' } = {}) {
   return `#/files${params ? `?${params}` : ''}`;
 }
 
-export const nameOf = (item) => item.name || F.unnamed;
+/** The server writes an underscore for a space in a file's name; he reads it as the space. */
+export const nameOf = (item) => (item.name ? item.name.replace(/_+/g, ' ') : F.unnamed);
 export const kindName = (item) => F.kind[item.kind] ?? item.kind;
 
 export function lengthText(seconds) {
