@@ -26,6 +26,7 @@
 .cd-warn { font-size: var(--fs-help); font-weight: 700; color: var(--warn-strong); }
 .cd-help { margin-top: 8px; font-size: var(--fs-help); color: var(--muted); }
 .cd-link { justify-self: start; min-height: var(--ctl); }
+.cd-ask { scroll-margin-block: 10px; }
 .cd-ask p { margin: 0; }
 .cd-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .cd-save .cd-acts .btn { width: auto; flex: 1 1 auto; justify-content: center; }

@@ -378,7 +378,7 @@ test('Edit, Check and Captions in his window', { skip, timeout: 870_000 }, async
     const b = await boxes({ ask: '.cd-ask', yes: '[data-cs="save:yes"]', no: '[data-cs="save:no"]' });
     t.diagnostic(`the question: ${JSON.stringify(b)}`);
     await seen('captions-asks');
-    assert.ok(b.ask[1] >= 0 && b.ask[3] <= HIS[1], `the question stands from ${b.ask[1]} to ${b.ask[3]}`);
+    assert.ok(b.ask[1] >= 0 && b.ask[3] <= HIS[1] - 8, `the question stands from ${b.ask[1]} to ${b.ask[3]}`);
     for (const answer of ['yes', 'no']) assert.ok((await spot(`[data-cs="save:${answer}"]`)).hit, answer);
   });
 

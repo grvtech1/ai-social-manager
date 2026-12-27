@@ -136,7 +136,7 @@
 /* document */
 .edoc .tools { display: flex; align-items: center; justify-content: space-between; gap: 0 10px; margin-bottom: 8px; flex-wrap: wrap; }
 .edoc .tools .link { display: inline-flex; align-items: center; min-height: var(--ctl); } /* the way to his takes: beside the tabs; on a phone beside the note under them */
-.edoc .tools .note { flex: 1 1 0; min-width: 100px; text-align: right; } /* beside a panel it takes two lines, so the words stay where they are when one opens */
+.edoc .tools .note { flex: 1 1 0; min-width: 96px; text-align: right; } /* beside a panel it takes two lines, so the words stay where they are when one opens */
 .edoc .seg .ct { font-weight: 400; margin-left: 3px; }
 .edoc .note { font-size: var(--fs-help); }
 .edoc .confirm { margin-bottom: 8px; }
