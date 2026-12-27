@@ -157,21 +157,34 @@ test('how it looks: the drawing follows each choice and one press saves them all
     assert.equal(await page.evalJs("document.querySelector('.hw-desk').offsetParent"), null);
   });
 
+  await t.test('1280 x 720: the whole drawing and its sentence are above the press, and the drawing has its edge', async () => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    await open(videos.main.id);
+    await sees("document.querySelector('.hs-frame image')");
+    const seen = await page.evalJs("(() => { const box = (s) => document.querySelector(s).getBoundingClientRect(); const f = box('.hs-frame'); return { foot: box('.hw-board figcaption').bottom, press: box('.hw-press').top, shape: f.width / f.height, edge: getComputedStyle(document.querySelector('.hs-frame')).outlineStyle }; })()");
+    assert.ok(seen.foot <= seen.press, `the sentence ends at ${Math.round(seen.foot)} px, the press begins at ${Math.round(seen.press)} px`);
+    assert.ok(Math.abs(seen.shape - 9 / 16) < 0.01, `the drawing has the shape of the video (${seen.shape.toFixed(3)})`);
+    assert.equal(seen.edge, 'solid');
+    await picture('open-1280');
+  });
+
   await t.test('390: no sideways scroll, the drawing stays in sight, the press is at the foot', async () => {
     await page.size(390, 844);
     await open(videos.main.id);
     await sees("document.querySelector('.hs-frame image')");
+    await picture('open-390');
     assert.equal(await sideways(), 0);
-    const seen = await page.evalJs("(() => { const box = (s, n = 0) => document.querySelectorAll(s)[n].getBoundingClientRect(); return { second: box('.hw-strip .hw-opts', 1).bottom, press: box('.hw-press').top, tall: box('.hw-frame').height }; })()");
+    const seen = await page.evalJs("(() => { const box = (s, n = 0) => document.querySelectorAll(s)[n].getBoundingClientRect(); return { second: box('.hw-strip', 1).bottom, press: box('.hw-press').top, tall: box('.hs-frame').height }; })()");
     assert.ok(seen.second <= seen.press, `the first two choices are in sight at once (${Math.round(seen.second)} px, the press begins at ${Math.round(seen.press)} px)`);
     assert.ok(seen.tall >= 130, `the drawing can still be read (${Math.round(seen.tall)} px)`);
-    await picture('open-390');
     await click(page, option('cardStyle', 'blue'));
     await says('This makes one new version');
     assert.equal(await sideways(), 0);
     const board = await page.evalJs("document.querySelector('.hw-board').getBoundingClientRect().bottom");
     const foot = await page.evalJs("document.querySelector('.hw-press').getBoundingClientRect().top");
     assert.ok(foot - board > 250, `room to choose between the drawing and the press (${Math.round(foot - board)} px)`);
+    const print = await page.evalJs(`(() => { const s = getComputedStyle(document.querySelector('input[name="cardStyle"][value="blue"] + svg')); return [s.width, s.borderStyle, s.transform !== 'none']; })()`);
+    assert.deepEqual(print, ['60px', 'solid', true], 'a card style is a small print, and the chosen one stands out');
     await picture('choosing-390');
   });
 });

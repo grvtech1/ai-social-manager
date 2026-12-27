@@ -73,6 +73,16 @@ test('the v5 shell links every stylesheet of the list, once, and no other v5 sty
   assert.deepEqual([...linked].sort(), [...FILES].sort());
 });
 
+// A style whose class nobody has does nothing, and nothing says so: How it looks was without its frame and its small prints that way.
+test('every class the styles name is in the code, or is put together there from its first part', () => {
+  const code = ['public/v5', 'public/v2'].flatMap((dir) => fs.readdirSync(path.resolve(dir), { recursive: true }).filter((f) => /\.(?:js|html)$/.test(f)).map((f) => fs.readFileSync(path.resolve(dir, f), 'utf8'))).join('\n');
+  const words = new Set(code.match(/[\w-]+/g));
+  const starts = new Set([...code.matchAll(/([\w-]+)\$\{/g)].map((m) => m[1])); // "is-${state}", "c${n}"
+  const known = (name) => words.has(name) || [...name].some((_, i) => (name[i - 1] === '-' || /^\d+$/.test(name.slice(i))) && starts.has(name.slice(0, i)));
+  const lost = FILES.flatMap((f) => [...new Set(rules(read(f)).flatMap((r) => [...r.selector.matchAll(/\.([a-z_][\w-]*)/gi)].map((m) => m[1])))].filter((name) => !known(name)).map((name) => `${f}: .${name}`));
+  assert.deepEqual(lost, []);
+});
+
 test('no violet anywhere, pale lilac included (the Text card is the v5 yellow)', () => {
   const css = all();
   assert.doesNotMatch(css, /\b(?:violet|purple|indigo|magenta)\b/i);

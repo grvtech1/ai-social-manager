@@ -12,7 +12,8 @@
 /* the print of the frame */
 .hw-board { position: sticky; top: 16px; margin: 0; padding: 18px 14px 12px; background: var(--card); box-shadow: var(--sh); border-radius: var(--r); }
 .hw-tape { position: absolute; z-index: 1; left: 22px; top: -12px; padding: 4px 16px; background: rgba(236,219,150,.92); box-shadow: 0 1px 2px rgba(60,42,14,.25); transform: rotate(-1.5deg); font-size: var(--fs-help); font-weight: 700; }
-.hw-frame { display: block; width: 100%; height: auto; max-height: max(320px, calc(100vh - 300px)); margin: 0 auto; }
+/* as tall as the window lets it be, so that the whole drawing and its sentence stay above the press */
+.hs-frame { display: block; width: min(100%, max(320px, 100vh - 330px) * 9 / 16); height: auto; margin: 0 auto; }
 .hw-board figcaption { margin-top: 10px; font-weight: 700; }
 
 /* the slips */
@@ -48,11 +49,11 @@
 .hw-s-cardStyle .hw-opts { gap: 14px; align-items: flex-start; }
 .hw-s-cardStyle .hw-opt { width: 108px; justify-content: flex-start; text-align: center; }
 .hw-s-cardStyle .hw-opt span { padding: 0 6px; min-height: 30px; border-color: transparent; font-size: var(--fs-help); }
-.hw-print { width: 60px; height: 80px; border: 3px solid var(--card); box-shadow: var(--sh-flat); }
-.hw-print .hs-sheet { stroke-width: 2; }
-.hw-print .hs-pen { stroke-width: 4; }
-.hw-opt input:checked + .hw-print { transform: rotate(-3deg) scale(1.08); box-shadow: var(--sh), 0 0 0 2px var(--ink); }
-.hw-opt input:focus-visible + .hw-print { outline: 3px solid var(--blue); outline-offset: 3px; }
+.hs-print { width: 60px; height: 80px; border: 3px solid var(--card); box-shadow: var(--sh-flat); }
+.hs-print .hs-sheet { stroke-width: 2; }
+.hs-print .hs-pen { stroke-width: 4; }
+.hw-opt input:checked + .hs-print { transform: rotate(-3deg) scale(1.08); box-shadow: var(--sh), 0 0 0 2px var(--ink); }
+.hw-opt input:focus-visible + .hs-print { outline: 3px solid var(--blue); outline-offset: 3px; }
 
 /* the foot: what the press starts, then the press */
 .hw-press { position: sticky; bottom: 0; z-index: 4; margin-top: 4px; padding: 12px 18px 16px; background: var(--card); box-shadow: 0 -1px 2px rgba(60,42,14,.22), 0 -10px 18px -12px rgba(60,42,14,.4); }
@@ -62,7 +63,7 @@
 .hw-leave { margin-bottom: 14px; max-width: 560px; padding: 14px 16px; background: var(--card); box-shadow: var(--sh); }
 
 /* the ink of the drawing */
-.hw-frame { background: var(--well); outline: 1.5px solid var(--ink); }
+.hs-frame { background: var(--well); outline: 1.5px solid var(--ink); }
 .hs-back { fill: var(--well); }
 .hs-wall { fill: var(--paper); }
 .hs-pen { fill: none; stroke: var(--ink); stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; }
@@ -87,12 +88,13 @@
 .hs-c-neo .hs-accent { fill: #3D5AFE; }
 
 @media (max-width: 1080px) { .hw-desk { grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 24px; } }
-/* phones: the drawing stays at the top while he chooses, a quarter of the width, so two choices are in the first view; its sentence beside it at reading size */
+/* phones: the drawing stays at the top while he chooses, a quarter of the width, its sentence beside it at reading size. Two choices are in the first view: the line under the title is left out there, the strip at the foot says that nothing has changed yet */
 @media (max-width: 760px) {
+  .hw-head p { display: none; }
   .hw-desk { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .hw-board { top: 0; z-index: 3; display: grid; grid-template-columns: minmax(0, 26%) minmax(0, 1fr); gap: 14px; align-items: center; padding: 14px 10px 10px; }
   .hw-board figcaption { margin: 0; font-size: var(--fs-body); }
-  .hw-frame { max-height: none; }
+  .hs-frame { width: 100%; }
   .hw-lines li { flex-wrap: wrap; }
   .hw-press { padding: 10px 12px 12px; }
   .hw-foot, .hw-ask { justify-content: stretch; }

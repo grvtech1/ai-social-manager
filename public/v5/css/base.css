@@ -21,7 +21,6 @@ svg.i.s { width: 14px; height: 14px; }
 svg.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 mark { background: linear-gradient(transparent 8%, var(--yellow) 8% 94%, transparent 94%); color: inherit; padding: 0 .12em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .muted { color: var(--muted); }
-.nw { white-space: nowrap; }
 .skip { position: absolute; left: 12px; top: -60px; z-index: 10; padding: 8px 12px; border-radius: var(--r-ctl); background: var(--yellow); color: var(--ink); font-weight: 700; }
 .skip:focus { top: 12px; }
 main { padding-top: 14px; } /* clear of the paper edge the tabs stand on */

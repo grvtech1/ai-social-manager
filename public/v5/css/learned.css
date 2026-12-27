@@ -148,7 +148,6 @@
 .learned .learn-sub { margin-top: 18px; padding-bottom: 4px; border-bottom: 2px solid var(--ink); }
 .learned .learn-sub + p { margin-top: 10px; }
 .learned summary h2 { display: inline; }
-.learn-effect { color: var(--ink2); }
 
 /* forms: labels over their boxes, two or three across */
 .learn-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 16px; margin-top: 12px; align-items: start; }

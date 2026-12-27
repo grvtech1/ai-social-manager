@@ -14,7 +14,7 @@ The picture tour of the app is in the [README](README.md).
 - **Home:** the setup line names the steps that are still open, and each name opens its setting.
 - **Check:** when a video stands still for too long, Check says at which second, and one press plays that place.
 - **Edit, ask for changes:** a suggestion whose words you have changed since says so, also after you open the page again.
-- **How it looks:** on the phone two rows of choices are in view at once.
+- **How it looks:** on the phone two choices are in view at once, and on a low window the whole drawing is.
 - **A busy laptop:** the app answers first. Videos, speech and pictures are made behind it.
 
 ### Release 11, 27 Dec [0f80ec6]
