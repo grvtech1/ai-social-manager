@@ -1,6 +1,6 @@
 // "How it looks" (?ui=3, #/how/<video>) in a real browser with made-up videos (flat shapes drawn by ffmpeg, no person): the
-// drawing follows each choice, one press makes one version and one render job, an approved video says why, and the phone
-// width has no sideways scroll. ASM_SHOTS_DIR saves pictures of the window.
+// drawing follows each choice, one press makes one version and one render job, a planned post is not cancelled without a yes,
+// an approved video says why, and the phone width has no sideways scroll. ASM_SHOTS_DIR saves pictures of the window.
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +9,7 @@ import path from 'node:path';
 import { click, sleep, skip as noBrowser, startKit } from './v5-ui3-browser-kit.mjs';
 import { planVideo } from './plan-hold-helpers.js';
 import { ffmpeg, locateFfmpeg } from '../src/media/ffmpeg.js';
-import { addVersion } from '../src/content/store.js';
+import { addVersion, currentVersion } from '../src/content/store.js';
 import { applyPresenter, setBroll } from '../src/content/presenter.js';
 import { paths } from '../src/config.js';
 import { nowIso } from '../src/core/util.js';
@@ -40,9 +40,18 @@ function makeVideo(db, title, clipFile) {
   return { id: v.id, lines };
 }
 
+/** His OK and a YouTube post still planned, after another platform failed for good: the state does not say there is an OK. */
+function planAPost(db, contentId) {
+  const version = currentVersion(db, contentId);
+  db.run("INSERT INTO approvals (id, content_id, version_id, content_hash, decision, reviewer, created_at) VALUES ('apr_how', ?, ?, 'h', 'approved', 'owner', ?)", contentId, version.id, nowIso());
+  db.run("INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, created_at, updated_at) VALUES ('pst_how', ?, 'youtube', ?, 'apr_how', 'scheduled', 'api', ?, ?)", contentId, version.id, nowIso(), nowIso());
+  db.run("UPDATE content_items SET state = 'failed', approved_version_id = ? WHERE id = ?", version.id, contentId);
+}
+
 async function prepare(db) {
   const clip = await madeClip();
-  const videos = { main: makeVideo(db, 'Library laptops', clip), approved: makeVideo(db, 'Library laptops: video approved', clip) };
+  const videos = { main: makeVideo(db, 'Library laptops', clip), approved: makeVideo(db, 'Library laptops: video approved', clip), planned: makeVideo(db, 'Library laptops: post planned', clip) };
+  planAPost(db, videos.planned.id);
   db.run("UPDATE content_items SET state = 'approved' WHERE id = ?", videos.approved.id);
   return { videos };
 }
@@ -77,6 +86,7 @@ test('how it looks: the drawing follows each choice and one press saves them all
     await sees("document.querySelector('.hs-frame image')");
     assert.match(await sentence(), /Line 2: You on top, the card below\./);
     await says('Nothing changed yet.');
+    assert.match(await page.evalJs("document.querySelector('.hw-s-mode').textContent"), /File: made-up-recording[.]mp4/);
     assert.equal(await page.evalJs("document.querySelector('[data-act=\"use\"]').getAttribute('aria-disabled')"), 'true');
     assert.equal(versions(), before);
     await picture('open-1440');
@@ -121,6 +131,21 @@ test('how it looks: the drawing follows each choice and one press saves them all
     const pkg = latest();
     assert.deepEqual([pkg.cardStyle, pkg.presenter.splitOrder, pkg.coldOpen], ['pink', 'clipTop', null]);
     await picture('saved-1440');
+  });
+
+  await t.test('a planned post is not cancelled without a yes', async () => {
+    const post = () => kit.db("SELECT state FROM posts WHERE id = 'pst_how'")[0].state;
+    await open(videos.planned.id);
+    await click(page, option('cardStyle', 'pink'));
+    await says('Your OK on this video ends and the waiting posts are cancelled.');
+    await sleep(600);
+    await click(page, '[data-act="use"]');
+    await sees("document.querySelector('.hw-ask button.y')");
+    assert.equal(post(), 'scheduled');
+    await picture('ask-1440');
+    await click(page, '[data-act="anyway"]');
+    await says('The video is being made again.');
+    assert.equal(post(), 'cancelled');
   });
 
   await t.test('an approved video says to take the OK back, with the way to Check', async () => {
