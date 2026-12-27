@@ -59,8 +59,8 @@ export function server(over = {}) {
   let held = [];
   let refusals = new Map(); // write number (from 1) -> { status, error, after } ; after = true: the server saved it, then the reply is lost
   let always = null;
-  // over.history: the list of steps, one per change kept for Undo, the taken back ones after them (the address of a step: over.reads).
-  const steps = () => Array.from({ length: state.undo.length + state.redo.length }, (_, i) => ({ type: 'words.cut', at: `2026-12-27T00:00:0${i}.000Z`, applied: i < state.undo.length, by: 'owner', why: null, commandKinds: ['words.cut'] }));
+  // over.history: the list of steps, one per change kept for Undo, the taken back ones after them (the address of a step: over.reads; where it acted: over.spots).
+  const steps = () => Array.from({ length: state.undo.length + state.redo.length }, (_, i) => ({ type: 'words.cut', at: `2026-12-27T00:00:0${i}.000Z`, applied: i < state.undo.length, by: 'owner', why: null, commandKinds: ['words.cut'], ...(over.spots?.[i] ? { spots: over.spots[i] } : {}) }));
   const editor = () => ({
     rev: state.rev, baseVersionId: 'ver_2', project: { package: state.pkg }, canUndo: state.undo.length > 0, canRedo: state.redo.length > 0,
     captionLines: captionLinesFor(state.pkg, wordsBy), dirty: state.undo.length > 0, stale: over.stale === true, history: over.history ? steps() : [], takes,

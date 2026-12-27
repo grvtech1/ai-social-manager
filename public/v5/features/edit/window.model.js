@@ -4,6 +4,7 @@
 // in the state while a new one is made or when one fails.
 import { ownFile } from '../../core/own-path.js';
 import { STRINGS, fmt } from '../../strings/en.js';
+import { PART } from '../../strings/en.part.js';
 import { clockText } from './clock.model.js';
 
 const E = STRINGS.edit;
@@ -28,18 +29,25 @@ export function startHint(doc, clock, focusLine) {
 
 const SHORTEST = 5; // s, as the server takes them (src/web/api-editor-window.js)
 const LONGEST = 10;
+const keptOf = (clock, { fromWord, toWord }) => Array.from({ length: toWord - fromWord + 1 }, (_, k) => fromWord + k).filter((i) => typeof clock.starts[i] === 'number');
+/** Where the words are heard in the video: { from, to } in its seconds, or null when all of them are out. */
+export function heardFromTo(doc, clock, words) {
+  const kept = keptOf(clock, words);
+  const last = kept.at(-1);
+  return last === undefined ? null : { from: clock.starts[kept[0]], to: clock.starts[last] + (doc.words[last].end - doc.words[last].start) / clock.pace };
+}
+
 /**
  * The section that holds the words { fromWord, toWord }: { from, length } in seconds of the video. The server starts it at the
- * sentence `from` falls in; it ends after the last of the words, or after 10 seconds.
+ * sentence `from` falls in; it ends after the last of the words, or after 10 seconds (`over`: the words go on longer than that).
  */
 export function sectionOf(doc, clock, { fromWord, toWord }) {
-  const kept = Array.from({ length: toWord - fromWord + 1 }, (_, k) => fromWord + k).filter((i) => typeof clock.starts[i] === 'number');
+  const kept = keptOf(clock, { fromWord, toWord });
   const line = doc.lines[doc.words[kept[0] ?? fromWord]?.line];
   const from = startHint(doc, clock, line?.k);
   const begins = clock.starts[line?.words.find((i) => typeof clock.starts[i] === 'number')] ?? from;
-  const last = kept.at(-1);
-  const ends = last === undefined ? begins : clock.starts[last] + (doc.words[last].end - doc.words[last].start) / clock.pace;
-  return { from, length: Math.min(LONGEST, Math.max(SHORTEST, tenth(ends - begins + 0.5))) };
+  const ends = heardFromTo(doc, clock, { fromWord, toWord })?.to ?? begins;
+  return { from, length: Math.min(LONGEST, Math.max(SHORTEST, tenth(ends - begins + 0.5))), over: ends - begins > LONGEST };
 }
 
 /** A preview the screen may show (this app's own file), as { url, from, to, seconds, key, approximate }, else null. */
@@ -70,11 +78,12 @@ export function fromJob(job, state) {
   return state;
 }
 
-/** The status line. */
+/** The status line. `state.over`: he chose more than a section can hold, which is said. */
 export function statusText(state) {
   const p = state.preview;
-  if (state.phase === 'making') return fmt(p ? E.winMakingKept : E.winMaking, { from: clockText(state.from) });
-  if (state.phase === 'ready' && p) return fmt(E.winReady, { from: clockText(p.from), to: clockText(p.to) });
+  const over = state.over ? ` ${PART.over}` : '';
+  if (state.phase === 'making') return fmt(p ? E.winMakingKept : E.winMaking, { from: clockText(state.from) }) + over;
+  if (state.phase === 'ready' && p) return fmt(E.winReady, { from: clockText(p.from), to: clockText(p.to) }) + over;
   if (state.phase === 'failed') return state.why ? fmt(E.winFailed, { why: state.why }) : E.winGone;
   return E.winIdle;
 }

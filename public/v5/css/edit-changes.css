@@ -2,7 +2,9 @@
    the whole video in the Sound panel. The panel is a .fxp like Captions and Sound; only one of them is open at a time. */
 #e-changes:empty { display: none; }
 .chg-list { margin: 0; padding: 0; list-style: none; }
-.chg-row { border-top: 1px solid var(--line); }
+.chg-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 0 8px; border-top: 1px solid var(--line); }
+.chg-row > .chg-open:last-child, .chg-row > .chg-detail { grid-column: 1 / -1; }
+.chg-play { margin-top: 8px; }
 .chg-open { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 2px 10px; width: 100%; min-height: var(--ctl); padding: 9px 4px; text-align: left; background: none; border: 0; }
 .chg-open > * { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; }
 .chg-open > .chg-what { grid-column: 1; grid-row: 1; font-size: var(--fs-body); }

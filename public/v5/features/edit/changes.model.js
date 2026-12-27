@@ -63,6 +63,25 @@ export function linesOfSpots(spots, doc, roll = null) {
   return [...new Set(numbers.filter((k) => k >= 0 && doc.lines[k] && doc.lines[k].kind !== 'retake'))].sort((a, b) => a - b);
 }
 
+/** The last word of what stands from word `i` on in its sentence: a file or an effect to its end, a cut or a speed as far as it goes. */
+function endOfPlace(doc, i) {
+  const on = [...doc.inserts, ...doc.effects].find((x) => x.fromWord === i);
+  if (on) return on.toWord;
+  const { cut, speed, line } = doc.words[i];
+  let end = i;
+  while (doc.words[end + 1]?.line === line && doc.words[end + 1].cut === cut && doc.words[end + 1].speed === speed) end += 1;
+  return end;
+}
+/** The words of the first sentence a step acted on, to hear that place: { fromWord, toWord }, or null when it names none. */
+export function placeWords(spots, doc, roll = null) {
+  const [k] = linesOfSpots(spots, doc, roll);
+  if (k === undefined) return null;
+  const { id, words } = doc.lines[k];
+  if (spots.some((s) => s.lineId === id)) return { fromWord: words[0], toWord: words.at(-1) };
+  const own = spots.map((s) => (s.lineId ? -1 : screenWord(doc, roll, s.takeId, s.word))).filter((i) => doc.words[i]?.line === k);
+  return { fromWord: Math.min(...own), toWord: Math.max(...own.map((i) => endOfPlace(doc, i))) };
+}
+
 /** A sentence by its first words. */
 export function quoteOf(doc, k) {
   const words = doc.lines[k]?.words ?? [];
@@ -87,6 +106,7 @@ export function rowsOf({ history = [], doc, roll = null, now }) {
     when: whenText(item.at, now),
     why: typeof item.why === 'string' ? item.why : '',
     place: placeOf(item.spots, doc, roll),
+    play: item.applied === true ? placeWords(item.spots, doc, roll) : null,
     applied: item.applied === true,
     count: item.applied === true ? goBackCount(history, index) : 0,
   })).reverse();

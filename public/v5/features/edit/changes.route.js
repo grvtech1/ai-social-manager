@@ -1,17 +1,19 @@
 // The history of this edit on the Edit screen: Undo, Redo, and "What changed" with its way back. Browser only. Everything goes through the page's
 // own queue, one call at a time, each with the newest rev.
 //   createChanges({ root, api, calls, id, state(), run(task, opts), blocked(), apply(draft), readAgain(), flush(), mark(), failed(mark), skipped(),
-//     travelled(), onOpen(), signal }) -> { travel, draw, click (own listener), key, close, isOpen }
+//     travelled(), onOpen(), only, stopPlay, signal }) -> { travel, draw, click (own listener), key, close, isOpen }
 // mark(): the last change queued and not saved yet; failed(mark): it was refused or its answer never came. skipped(): Undo did nothing because of
-// that. travelled(): a step was taken or brought back, so what failed before is out of date.
+// that. travelled(): a step was taken or brought back, so what failed before is out of date. only (play.only.js), stopPlay(): the place of a step is heard.
 import { fmt } from '../../strings/en.js';
 import { CHANGES as C } from '../../strings/en.edit-changes.js';
-import { detailOf, goBackCount, rowsOf, stepKey } from './changes.model.js';
+import { detailOf, goBackCount, linesOfSpots, placeWords, rowsOf, stepKey } from './changes.model.js';
 import { changesPanel } from './changes.view.js';
+
+const BESIDE = 1; // s heard before and after the place
 
 const why = (err) => (Number.isInteger(err?.status) ? [err.message, err.hint].filter(Boolean).join(' ') : C.noAnswer);
 
-export function createChanges({ root, api, calls, id, state, run, blocked, apply, readAgain, flush, mark, failed, skipped, travelled, onOpen = () => {}, signal, win = globalThis, now = Date.now }) {
+export function createChanges({ root, api, calls, id, state, run, blocked, apply, readAgain, flush, mark, failed, skipped, travelled, onOpen = () => {}, only = { key: () => null }, stopPlay = () => {}, signal, win = globalThis, now = Date.now }) {
   const $ = (sel) => root.querySelector(sel);
   let shown = false;
   let open = null; // { index, key } of the opened line
@@ -28,12 +30,24 @@ export function createChanges({ root, api, calls, id, state, run, blocked, apply
   const tell = (text) => { win.setTimeout(() => { const line = $('#e-chgsay'); if (line && !signal?.aborted) line.textContent = text; }, 30); };
   const report = (text, bad = false) => { say = { text, bad, rev: draft().rev }; tell(text); };
 
+  const playing = () => { const key = only.key(); return typeof key === 'string' && key.startsWith('change:') ? Number(key.slice(7)) : null; };
+  /** The place of a step, as the video is now, with a second of it before and after. A second press stops it. */
+  function play(index) {
+    if (playing() === index) { stopPlay(); only.release(); return; }
+    const { s, doc } = state();
+    const spots = draft().history[index]?.spots;
+    const words = placeWords(spots, doc, s.take.roll);
+    if (!words) return;
+    $(`.ln[data-line="${linesOfSpots(spots, doc, s.take.roll)[0]}"]`)?.scrollIntoView({ block: 'center' });
+    only.start(`change:${index}`, words, { beside: BESIDE });
+  }
+
   function markup() {
     const { s, doc } = state();
     const rows = rowsOf({ history: s.draft.history, doc, roll: s.take.roll, now: now() });
     const item = open && s.draft.history[open.index];
     const words = item && detail ? (detail.failed === undefined ? detailOf(detail, { doc, roll: s.take.roll, applied: item.applied }) : detail) : null;
-    return String(changesPanel({ rows, open: open?.index ?? null, detail: words, say: say?.rev === s.draft.rev ? say : null, busy, locked: s.draft.stale }));
+    return String(changesPanel({ rows, open: open?.index ?? null, detail: words, say: say?.rev === s.draft.rev ? say : null, busy, locked: s.draft.stale, playing: playing() }));
   }
 
   /** Called after every redraw of the screen. Written only when something differs, so the focus and the scroll stay. */
@@ -73,6 +87,7 @@ export function createChanges({ root, api, calls, id, state, run, blocked, apply
     open = null;
     asked = null;
     detail = null;
+    if (playing() !== null) { stopPlay(); only.release(); }
     draw();
     if (focus) $('#e-chg-open')?.focus({ preventScroll: true });
   }
@@ -146,7 +161,7 @@ export function createChanges({ root, api, calls, id, state, run, blocked, apply
     }, { retry: false, track: false }).finally(() => { busy = false; draw(); });
   }
 
-  const DO = Object.freeze({ toggle: () => show(), close: () => close({ focus: true }), open: (n) => openLine(Number(n)), back: (n) => goBack(Number(n)) });
+  const DO = Object.freeze({ toggle: () => show(), close: () => close({ focus: true }), open: (n) => openLine(Number(n)), back: (n) => goBack(Number(n)), play: (n) => play(Number(n)) });
   root.addEventListener('click', (ev) => {
     const t = ev.target.closest?.('button');
     const want = t?.dataset?.chg;

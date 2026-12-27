@@ -328,8 +328,8 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
     await click(page, '.ovp [data-ov-do="off"]');
     await wait(`document.querySelector('.ovp') === null`);
     await saved();
-    await wait(`document.querySelector('#e-touched')?.hidden === false`);
-    await click(page, '#e-touched');
+    await wait(`document.querySelector('[data-part="changed"]') !== null`);
+    await click(page, '[data-part="changed"]');
     await wait(`!document.querySelector('#e-video').paused`);
     await seen('changed-1440');
     await wait(`document.querySelector('#e-video').paused`, 20_000);

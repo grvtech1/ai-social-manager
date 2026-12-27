@@ -10,24 +10,19 @@ import { world } from './v5-over-fixture.js';
 const doc = (over) => world(over).doc;
 const over = (fromWord, toWord, file = {}) => ({ fromWord, toWord, file: { assetId: 'ast_clip01', start: 0, place: 'full', ...file } });
 
-test('a cut: two words before it to two words after it; nothing changed, or another recording: nothing to play', () => {
+test('a cut: exactly its words (what is beside them is added in seconds); nothing changed, or another recording: nothing to play', () => {
   const plain = doc();
-  assert.deepEqual(touchedWords(plain, doc({ cut: [[5, 6]] })), { fromWord: 3, toWord: 8 });
-  assert.deepEqual(touchedWords(doc({ cut: [[5, 6]] }), plain), { fromWord: 3, toWord: 8 }, 'taken back: the same place');
+  assert.deepEqual(touchedWords(plain, doc({ cut: [[5, 6]] })), { fromWord: 5, toWord: 6 });
+  assert.deepEqual(touchedWords(doc({ cut: [[5, 6]] }), plain), { fromWord: 5, toWord: 6 }, 'taken back: the same place');
   assert.equal(touchedWords(plain, doc()), null);
   assert.equal(touchedWords(null, plain), null);
   assert.equal(touchedWords(plain, { ...plain, takeId: 'tk2' }), null);
 });
 
-test('the first and the last words of the video have fewer beside them; words that are out are passed over', () => {
-  assert.deepEqual(touchedWords(doc(), doc({ cut: [[0, 1]] })), { fromWord: 2, toWord: 3 });
-  assert.deepEqual(touchedWords(doc(), doc({ cut: [[22, 23]] })), { fromWord: 20, toWord: 29 }, 'the false start after them (24 to 27) is no neighbour');
-});
-
 test('a file over the words, another file, another part of it: exactly there; its number in the list says nothing', () => {
-  assert.deepEqual(touchedWords(doc(), doc({ inserts: [over(14, 19)] })), { fromWord: 12, toWord: 21 });
-  assert.deepEqual(touchedWords(doc({ inserts: [over(14, 19)] }), doc({ inserts: [over(14, 19, { start: 3 })] })), { fromWord: 12, toWord: 21 });
-  assert.deepEqual(touchedWords(doc({ inserts: [over(30, 34)] }), doc({ inserts: [over(2, 5), over(30, 34)] })), { fromWord: 0, toWord: 7 });
+  assert.deepEqual(touchedWords(doc(), doc({ inserts: [over(14, 19)] })), { fromWord: 14, toWord: 19 });
+  assert.deepEqual(touchedWords(doc({ inserts: [over(14, 19)] }), doc({ inserts: [over(14, 19, { start: 3 })] })), { fromWord: 14, toWord: 19 });
+  assert.deepEqual(touchedWords(doc({ inserts: [over(30, 34)] }), doc({ inserts: [over(2, 5), over(30, 34)] })), { fromWord: 2, toWord: 5 });
 });
 
 test('a change all over the video is not played as a whole', () => {
@@ -46,16 +41,17 @@ test('the section of the real video: from the sentence the words begin in, to th
 test('on the screen: the button comes with the first change, plays that place only, and goes when there is nothing to play', async (t) => {
   const video = fakeVideo();
   const p = await open(t, { video });
-  assert.equal(p.node('#e-touched').hidden, true);
+  assert.doesNotMatch(p.shown('#e-part'), /Play what changed/);
   await p.click({ w: '6' });
-  assert.equal(p.node('#e-touched').hidden, false);
-  await p.click({}, { id: 'e-touched' });
+  assert.match(p.shown('#e-part'), /Play what changed/);
+  await p.click({ part: 'changed' });
   assert.equal(video.paused, false);
-  assert.equal(video.currentTime, 2, 'word 4');
-  video.currentTime = 4.45; // word 8 is over at 4.4 s
+  assert.ok(Math.abs(video.currentTime - 2) < 0.2, `a second before word 6 (3 s): ${video.currentTime}`);
+  video.currentTime = 4.65; // a second after it (3.4 s) is over
   p.runFrames();
   assert.equal(video.paused, true);
 });
+
 
 test('Preview this section with chosen words asks for the section that holds them', async (t) => {
   const p = await open(t, { realCommands: false });

@@ -215,6 +215,53 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
     });
   }
 
+  for (const [width, height, name] of [[1440, 900, 'wide'], [390, 844, 'phone']]) {
+    it(`at ${width}: a part from one sentence to another plays alone, and what changed is one press away`, async () => {
+      const playing = '[...document.querySelectorAll("#view video")].some((v) => !v.paused)';
+      const inSight = (selector) => evalJs(`(() => { const r = ${q(selector)}?.getBoundingClientRect(); return !!r && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight; })()`);
+      const word = (line, n) => evalJs(`Number([...document.querySelectorAll(".ln:not(.retake):not(.dropped)")][${line}].querySelectorAll("button.w")[${n}].dataset.w)`);
+      await openEdit(ids[name], width, height);
+      const { rev } = await draftOf(ids[name]);
+      await click('[data-part="pick"]');
+      await says('#e-part', 'Press the first sentence of the part in your text.');
+      await shoot(`part-first-${width}`);
+      await click(`[data-w="${await word(3, 2)}"]`);
+      await says('#e-part', 'Now press the last sentence.');
+      assert.equal(await inSight('#e-part .epart-say'), true, 'what to do next is in sight while the text scrolls');
+      await click(`[data-w="${await word(5, 1)}"]`);
+      await says('#e-part', 'Play this part');
+      assert.equal(await evalJs('document.activeElement?.dataset?.part'), 'play');
+      assert.equal(await inSight('[data-part="play"]'), true);
+      await noSideways(width);
+      await shoot(`part-chosen-${width}`);
+      await click('[data-part="play"]');
+      await wait(playing);
+      await says('#e-part', 'Stop');
+      await shoot(`part-plays-${width}`);
+      await click('[data-part="play"]');
+      await wait(`!(${playing})`);
+      await click('[data-part="clear"]');
+      assert.equal((await draftOf(ids[name])).rev, rev, 'nothing was cut by these presses');
+
+      // a change of his: at once one press plays it, and so does its line in What changed
+      await click(`[data-w="${await word(4, 1)}"]`);
+      await wait('document.querySelector(".saved")?.innerText.includes("Saved in your draft") && document.querySelector(\'[data-part="changed"]\') !== null');
+      assert.equal(await inSight('[data-part="changed"]'), true);
+      await noSideways(width);
+      await shoot(`changed-play-${width}`);
+      await click('[data-part="changed"]');
+      await wait(playing);
+      await wait(`!(${playing})`, 8000); // that place only: about two seconds
+      await click('#e-chg-open');
+      await click('.chg-play');
+      await wait(`${playing} && document.querySelector(".chg-play")?.textContent === "Stop"`);
+      await shoot(`changed-list-${width}`);
+      await noSideways(width);
+      await wait(`!(${playing}) && document.querySelector(".chg-play")?.textContent === "Play"`, 8000);
+      assert.deepEqual(errors, []);
+    });
+  }
+
   it('none of these, an answer that got old, and the finished answer that finds him in the page', async () => {
     const id = ids.states;
     await openEdit(id, 1280, 800);

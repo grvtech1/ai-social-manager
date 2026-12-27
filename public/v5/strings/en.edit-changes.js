@@ -12,6 +12,9 @@ export const CHANGES = Object.freeze({
   hours: '{n} h ago',
   takenBack: 'Taken back',
   redoBrings: 'Redo brings it again.',
+  play: 'Play',
+  stop: 'Stop',
+  playPlace: 'Play this place: {quote}',
   morePlaces: 'and {n} more sentences',
   morePlace: 'and 1 more sentence',
   // ---- what one press did ----
