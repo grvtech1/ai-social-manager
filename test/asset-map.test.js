@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { assetPath, buildAssetMap, fillShell, keptShell, publicHash } from '../src/web/asset-map.js';
+import { assetPath, buildAssetMap, fillShell, keptShell, publicState } from '../src/web/asset-map.js';
 import { createRouter } from '../public/v5/core/router.js';
 import { ROUTES } from '../public/v5/core/routes.js';
 import { kept, startOf } from '../public/v5/core/kept.js';
@@ -44,24 +44,59 @@ test('every file of the app code has a name that the rule takes', () => {
   }
 });
 
-test('one short hash over name, size and time of every file: any change gives another', (t) => {
+/** A public folder of its own with one old file: write(name, text) puts a file there with the same old time. */
+function smallPublic(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-public-hash-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const file = path.join(dir, 'v5', 'a.js');
   const stamp = new Date('2026-01-01T00:00:00Z');
   const write = (name, text) => { fs.mkdirSync(path.dirname(name), { recursive: true }); fs.writeFileSync(name, text); fs.utimesSync(name, stamp, stamp); };
   write(file, 'one');
-  const first = publicHash(dir);
+  return { dir, file, stamp, write };
+}
+
+test('one short hash over name, size and time of every file: any change gives another', (t) => {
+  const { dir, file, stamp, write } = smallPublic(t);
+  const hashOf = () => publicState(dir).hash;
+  const first = hashOf();
   assert.match(first, /^[0-9a-f]{12}$/);
-  assert.equal(publicHash(dir), first, 'the same files, the same hash');
+  assert.equal(hashOf(), first, 'the same files, the same hash');
   fs.utimesSync(file, stamp, new Date('2026-01-02T00:00:00Z'));
-  const time = publicHash(dir);
+  const time = hashOf();
   assert.notEqual(time, first, 'only the time');
   write(file, 'three');
-  const size = publicHash(dir);
+  const size = hashOf();
   assert.ok(size !== first && size !== time, 'the size');
   write(path.join(dir, 'b.css'), 'x');
-  assert.notEqual(publicHash(dir), size, 'one more file');
+  assert.notEqual(hashOf(), size, 'one more file');
+});
+
+test('the hash also stands for what sends the files: a repaired header or file type gives new addresses', (t) => {
+  const { dir, write } = smallPublic(t);
+  const sender = path.join(os.tmpdir(), `asm-sender-${process.pid}.js`);
+  t.after(() => fs.rmSync(sender, { force: true }));
+  write(sender, 'js: text/plain');
+  const wrong = publicState(dir, sender).hash;
+  assert.equal(publicState(dir, sender).hash, wrong);
+  write(sender, 'js: text/javascript');
+  assert.notEqual(publicState(dir, sender).hash, wrong);
+});
+
+test('a file is unchanged only while it has the size and time it had when the hash was made', (t) => {
+  const { dir, file, stamp, write } = smallPublic(t);
+  const { unchanged } = publicState(dir);
+  assert.equal(unchanged(file), true);
+  fs.utimesSync(file, stamp, new Date('2026-01-02T00:00:00Z'));
+  assert.equal(unchanged(file), false, 'another time');
+  write(file, 'one');
+  assert.equal(unchanged(file), true, 'put back as it was');
+  write(file, '');
+  assert.equal(unchanged(file), false, 'empty, as in the middle of an update');
+  fs.rmSync(file);
+  assert.equal(unchanged(file), false, 'gone');
+  const late = path.join(dir, 'v5', 'late.js');
+  write(late, 'new');
+  assert.equal(unchanged(late), false, 'a file that came later');
 });
 
 const map = buildAssetMap(PUBLIC);

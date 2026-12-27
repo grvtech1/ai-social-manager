@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { ensureDataDirs, paths } from '../src/config.js';
@@ -105,6 +106,25 @@ test('the v5 shell names /b/<hash>/ files, kept for good; no rule of the server 
     assert.equal((await ask(server.base, `/b/${hash}/v5/app.js`, { headers: { ...headers, Host: 'evil.example' } })).status, 403);
     assert.equal((await ask(server.base, `/b/${hash}/js/app.js`, { headers: { Host: 'evil.example' } })).status, 403);
   });
+});
+
+test('a file that changes while the app runs is sent, but not kept under the hash made before', async (t) => {
+  const publicDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-public-live-'));
+  t.after(() => fs.rmSync(publicDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  for (const name of ['index.html', 'v5', 'v2', 'js']) fs.cpSync(path.join('public', name), path.join(publicDir, name), { recursive: true });
+  const server = await startW32Server(t, { publicDir });
+  const hash = (await shellOf(server)).text.match(/src="\/b\/([0-9a-f]{12})\/v5\/app\.js"/)[1];
+  const cacheOf = async (name) => {
+    const res = await ask(server.base, `/b/${hash}/v5/core/${name}`, { headers: signedIn(server) });
+    assert.equal(res.status, 200, name);
+    return res.headers['cache-control'];
+  };
+  assert.equal(await cacheOf('press-guard.js'), KEEP);
+  fs.writeFileSync(path.join(publicDir, 'v5/core/press-guard.js'), 'export const half = ('); // as an update leaves it for a moment
+  assert.equal(await cacheOf('press-guard.js'), 'no-cache');
+  fs.writeFileSync(path.join(publicDir, 'v5/core/new-one.js'), 'export {};');
+  assert.equal(await cacheOf('new-one.js'), 'no-cache');
+  assert.equal(await cacheOf('router.js'), KEEP, 'the other files are kept as before');
 });
 
 test('ASM_PLAIN_ASSETS=1: the shell is the file as it is, and an open tab with /b/ addresses still works', async (t) => {

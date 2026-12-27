@@ -410,9 +410,12 @@ async function main() {
         // R4-V2 F1: the second shell is served only through "/" (the raw file holds the token placeholder). Decided by the
         // real path of the file asked for, so no spelling of its name (case, //, 8.3 name, ::$DATA ...) gets it as a static file.
         if (isExtraShell(path.join(paths.public, url.pathname))) return send(res, 404, { ok: false, data: null, error: { code: 'not_found', message: 'Unknown endpoint' } });
-        // An old hash (a tab left open during an update) gets today's file, asked for again each time.
-        const cache = asset && asset.hash === v5Shell().hash ? KEEP_FOR_GOOD : undefined;
-        return serveFile(req, res, path.join(paths.public, url.pathname), paths.public, { compress: true, log, cache });
+        // Kept for good only under today's hash, and only while the file is as it was when the hash was made. An old hash (a tab
+        // left open during an update) gets today's file, asked for again each time.
+        const file = path.join(paths.public, url.pathname);
+        const shell = asset ? v5Shell() : null;
+        const cache = shell && asset.hash === shell.hash && shell.unchanged(file) ? KEEP_FOR_GOOD : undefined;
+        return serveFile(req, res, file, paths.public, { compress: true, log, cache });
       }
       send(res, 404, { ok: false, data: null, error: { code: 'not_found', message: 'Unknown endpoint' } });
     } catch (err) {
