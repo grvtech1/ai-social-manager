@@ -62,12 +62,12 @@
 }
 /* a low window (as in edit.css): the video takes the height there is; its title is one line, the sentence about it stands beside it */
 @media (min-width: 1101px) and (max-height: 700px) {
-  .rv-grid { grid-template-columns: 372px minmax(0, 1fr); }
+  .rv-grid { --tall: min(100vh - 206px, 440px); grid-template-columns: calc((var(--tall) - 12px) * 9 / 16 + 168px) minmax(0, 1fr); }
   .rv-head { padding: 0 0 8px; }
   .rv-head h2 { font-size: 24px; }
   .rv-video { grid-template-columns: auto minmax(0, 1fr); gap: 12px; }
   .rv-video figcaption { grid-area: 1 / 2; text-align: left; }
-  .review-video, .rv-ghost-video { height: min(100vh - 206px, 440px); }
+  .review-video, .rv-ghost-video { height: var(--tall); }
 }
 /* Phone: once the big video has scrolled away it is a small strip at the top edge (features/review/dock.js); a check that gets the focus stops below it. */
 @media (max-width: 760px) {
