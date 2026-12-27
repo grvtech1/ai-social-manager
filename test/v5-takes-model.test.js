@@ -12,8 +12,8 @@ const take = (id, extra = {}) => ({
 const PLAN = {
   engine: 'lines', madeAt: '2026-12-21T10:00:00.000Z', by: 'lines', points: [{ sceneId: 'hook', takeId: 'ast_b', start: 0, end: 4 }],
   lines: [
-    { id: 'hook:1', status: 'kept', takeId: 'ast_b', start: 0, end: 1.8 }, { id: 'hook:2', status: 'kept', takeId: 'ast_b', start: 2, end: 3.8 },
-    { id: 'ctx:1', status: 'kept', takeId: 'ast_a', start: 0, end: 1.8 }, { id: 'cta:1', status: 'kept', takeId: 'ast_b', start: 4, end: 5.8 },
+    { id: 'hook:1', sceneId: 'hook', status: 'kept', takeId: 'ast_b', start: 0, end: 1.8 }, { id: 'hook:2', sceneId: 'hook', status: 'kept', takeId: 'ast_b', start: 2, end: 3.8 },
+    { id: 'ctx:1', sceneId: 'ctx', status: 'kept', takeId: 'ast_a', start: 0, end: 1.8 }, { id: 'cta:1', sceneId: 'cta', status: 'kept', takeId: 'ast_b', start: 4, end: 5.8 },
   ],
   pieces: [], leftOut: [],
 };
@@ -30,14 +30,14 @@ test('the take used most is first; each says what it holds, what it is used for 
   assert.deepEqual(m.strips.map((s) => [s.id, s.label]), [['ast_b', 'Take 2'], ['ast_a', 'Take 1']]);
   assert.equal(m.first, 'ast_b');
   const b = strip(m, 'ast_b');
-  assert.equal(b.used.text, 'Used for lines 1, 2 and 4');
-  assert.equal(b.saysText, 'Says 3 of 4 lines');
+  assert.equal(b.used.text, 'Used for lines 1 and 3'); // the two sentences of line 1 name it once
+  assert.equal(b.saysText, 'Says 3 of 4 sentences');
   assert.equal(b.sound, 'The sound is not too loud.');
   assert.equal(b.length, '0:42');
   assert.equal(b.state, 'ready');
   assert.equal(b.frames.length, 6);
   assert.equal(b.frames[0], '3.50');
-  assert.equal(strip(m, 'ast_a').used.text, 'Used for line 3');
+  assert.equal(strip(m, 'ast_a').used.text, 'Used for line 2');
 });
 
 test('a take with no words yet, one that could not be read (and why) and an old take without measures', () => {
@@ -52,7 +52,7 @@ test('a take with no words yet, one that could not be read (and why) and an old 
   assert.equal(strip(m, 'ast_a').why, 'no words were heard');
   assert.equal(strip(m, 'ast_b').state, 'unheard');
   assert.deepEqual([strip(m, 'ast_b').length, strip(m, 'ast_b').frames, strip(m, 'ast_b').sound], ['', [], '']);
-  assert.equal(strip(m, 'ast_c').saysText, 'Says 0 of 4 lines');
+  assert.equal(strip(m, 'ast_c').saysText, 'Says 0 of 4 sentences');
   assert.deepEqual([m.choice.first, m.choice.text], [true, 'The app has not chosen a take for each line yet.'], 'words but no choice: the way to choose');
   assert.equal(m.notInVideo, false);
 });
@@ -106,7 +106,7 @@ test('the choice is old after a part it uses is left out, a newer take, hearing 
   assert.equal(model().editsDropped, false);
   assert.equal(model({ plan: { ...PLAN, takeExcludes: [{ takeId: 'ast_a', ranges: [] }] } }).editsDropped, true);
   assert.equal(strip(out, 'ast_a').out, true);
-  assert.equal(strip(out, 'ast_a').outText, 'Left out. The video still uses line 3 from it.');
+  assert.equal(strip(out, 'ast_a').outText, 'Left out. The video still uses line 2 from it.');
   const newer = model({ takes: [take('ast_a'), take('ast_b'), take('ast_c', { createdAt: '2026-12-22T10:00:00.000Z' })] });
   assert.match(newer.choice.text, /newer take/);
   const heard = model({ jobs: { transcribe: { status: 'succeeded', at: '2026-12-22T10:00:00.000Z', result: { transcribed: 1 } } } });
