@@ -12,7 +12,7 @@ import { coverFaceSvg, coverSplitSvg, coverSvg, FACE_FULL_AT, faceFrame, facePla
 import { buildAss, reachesYourHalf, CAPTION_LAYOUT_VERSION, captionKeyTerms, chunkNarration, cueFitter, expandWords, lineFitter, mergeShortCues, sentenceCues, spokenSentenceCues, timeChunks, toSrt, toVtt, wordTimedCues } from './captions.js';
 import { buildKineticAss, resolveAccent as resolveKineticAccent } from '../moves/captions-kinetic.js';
 import { captionZoneReport, faceCaptionZone } from './face-caption-zone.js';
-import { BT709, lastPassArgs, TO_BT709, untaggedAs709, withEncoder } from './encoder.js';
+import { BT709, lastPassArgs, readColours, TO_BT709, withEncoder } from './encoder.js';
 import { composeFace, displaySize, encodeGapClip, encodePresenter, encodeStockClip, INTERMEDIATE_CRF, JUMP_ZOOM, labelTagPng, colourTags, layParts, MIN_SHOT, presenterLook, presenterStill, splitLift, stackSplit, studioLift, aiFill } from './split.js';
 import { bounceForRender } from './bounce.js';
 import { LOOK_VERSION, lookOf } from './look.js';
@@ -427,10 +427,10 @@ export async function encodeScene({ dir, index, steps, duration, settings, asset
       ? `split=2[rf][rb];[rb]scale=${pw}:${ph}:force_original_aspect_ratio=increase,crop=${pw}:${ph},boxblur=24:2,eq=brightness=-0.18:saturation=0.8[rbg];[rf]scale=${fw}:${fh}[rfg];[rbg][rfg]overlay=${ox}:${oy}`
       : `scale=${ew}:${eh}:force_original_aspect_ratio=decrease,pad=${ew}:${eh}:(ow-iw)/2:(oh-ih)/2:color=black`;
     const zoomGraph = zoom ? `,${zoomFilter(views, { pw, ph, ox, oy, fw, fh, ow: ew, oh: eh, fps: FPS })}` : '';
-    const said = untaggedAs709(await probe(asset.path).catch(() => null));
+    const read = readColours(await probe(asset.path).catch(() => null));
     await ffmpeg(
       ['-loop', '1', '-framerate', String(FPS), '-t', duration.toFixed(3), '-i', steps[0].file, '-i', asset.path,
-        '-filter_complex', `[0:v]${TO_BT709}[bg];[1:v]${said}${timing},fps=${FPS},setsar=1,${canvasGraph}${zoomGraph},setsar=1,tpad=stop_mode=clone:stop_duration=${duration.toFixed(3)},${TO_BT709}[r];[bg][r]overlay=${x}:${y}:shortest=1,format=yuv420p,${BT709}[v]`,
+        '-filter_complex', `[0:v]${TO_BT709}[bg];[1:v]${read}${timing},fps=${FPS},setsar=1,${canvasGraph}${zoomGraph},setsar=1,tpad=stop_mode=clone:stop_duration=${duration.toFixed(3)},${TO_BT709}[r];[bg][r]overlay=${x}:${y}:shortest=1,format=yuv420p,${BT709}[v]`,
         '-map', '[v]', ...common],
       { cwd: dir, timeoutMs: 20 * 60_000, signal }
     );

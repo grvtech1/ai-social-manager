@@ -40,9 +40,20 @@ const r3 = (x) => Math.round(x * 1000) / 1000;
 
 /** The settings a section key hashes: never the switches `editorCards` (told by `cardsV` alone), `footageEffects` and `footageHim` (told by `footageV` alone), so their defaults move no saved key. */
 export function keySettings(settings) {
+  return withoutChipOff(withoutSwitches(settings));
+}
+
+function withoutSwitches(settings) {
   if (!settings?.production || !['editorCards', 'footageEffects', 'footageHim'].some((k) => Object.hasOwn(settings.production, k))) return settings;
   const { editorCards: _cards, footageEffects: _effects, footageHim: _him, ...production } = settings.production;
   return { ...settings, production };
+}
+
+/** The video chip is in the key only when it is asked for, so that its default moves no saved key either. */
+function withoutChipOff(settings) {
+  if (!settings?.hardware || settings.hardware.encoder === 'auto') return settings;
+  const { encoder: _encoder, ...hardware } = settings.hardware;
+  return { ...settings, hardware };
 }
 
 /** In a section key only when the section has effects to draw: the engine that draws them. */

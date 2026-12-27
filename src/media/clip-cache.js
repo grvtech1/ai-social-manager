@@ -13,8 +13,11 @@ const MAX_CLIPS = 120;
 const dir = () => path.join(paths.media, 'clip-cache');
 const stable = (v) => (Array.isArray(v) ? v.map(stable) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable(v[k])])) : v);
 
-/** The cache key of a clip: the sha256 of its inputs (key order does not matter). */
-export const clipKey = (inputs) => crypto.createHash('sha256').update(JSON.stringify(stable(inputs))).digest('hex');
+/**
+ * The cache key of a clip: the sha256 of its inputs (key order does not matter) and of the colours clips are drawn in:
+ * one kept from before 27 Dec holds BT.601 numbers without a tag, and is drawn again.
+ */
+export const clipKey = (inputs) => crypto.createHash('sha256').update(JSON.stringify(stable({ ...inputs, colour: 'bt709' }))).digest('hex');
 
 /** Oldest clips out once the cache holds more than MAX_CLIPS (their notes go with them). */
 function prune() {

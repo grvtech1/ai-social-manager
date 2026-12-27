@@ -11,6 +11,7 @@
 //     A timeout (media_timeout) and a lack of memory (media_out_of_memory) are their own plain sentences; any other failure is pick_type for `kind` ('clip': MP4). `run` = the FFmpeg call (a seam for tests).
 import fs from 'node:fs';
 import { AppError } from '../core/errors.js';
+import { BT709 } from '../media/encoder.js';
 import { ffmpeg, probeImage, probeMp4 } from '../media/ffmpeg.js';
 import { sniffMedia } from '../web/http.js';
 
@@ -139,7 +140,7 @@ export async function makeMaster(source, out, { seconds, signal, kind = 'drawing
     ? ['-protocol_whitelist', 'file', '-f', 'image2', '-framerate', String(FPS), '-i', source.path]
     : ['-protocol_whitelist', 'file', '-f', 'mp4', '-i', source.path];
   const filter = source.picture
-    ? `scale=1080:1920:flags=lanczos,setsar=1,tpad=stop_mode=clone:stop=${frames - 1},fps=${FPS}`
+    ? `scale=1080:1920:flags=lanczos:out_range=tv:out_color_matrix=bt709,format=yuv420p,setsar=1,tpad=stop_mode=clone:stop=${frames - 1},fps=${FPS},${BT709}`
     : `scale=1080:1920:flags=lanczos,fps=${FPS},setsar=1`;
   try {
     await run([...input, '-map', '0:v:0', '-an', '-vf', filter, '-frames:v', String(frames), ...ENCODE, '-f', 'mp4', out], { timeoutMs: 5 * 60_000, signal });

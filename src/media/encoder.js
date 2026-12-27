@@ -12,10 +12,20 @@ export const BT709 = 'setparams=range=tv:colorspace=bt709:color_primaries=bt709:
  */
 export const TO_BT709 = 'scale=out_range=tv:out_color_matrix=bt709,format=yuv420p';
 
-/** A video that does not say what its colours are is taken as BT.709 (as the take copies are, take-proxy.js). */
-export function untaggedAs709(probed) {
+export const HDR = new Set(['arib-std-b67', 'smpte2084']);
+// HLG or PQ → SDR BT.709 (the studio compositor and the platforms expect SDR).
+export const TONEMAP = 'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv';
+
+/**
+ * What goes first on a video from outside, so that the conversion after it starts from the truth: an HDR one is brought
+ * into BT.709 light (as the join brings it); one that does not say its colours is taken as BT.709 (as the take copies
+ * are, take-proxy.js).
+ */
+export function readColours(probed) {
   const v = probed?.streams?.find((s) => s.codec_type === 'video');
-  const unsaid = v && (!v.color_space || v.color_space === 'unknown') && !/rgb|bgr|gbr|pal8/.test(v.pix_fmt ?? '');
+  if (!v) return '';
+  if (HDR.has(v.color_transfer)) return `${TONEMAP},`;
+  const unsaid = (!v.color_space || v.color_space === 'unknown') && !/rgb|bgr|gbr|pal8/.test(v.pix_fmt ?? '');
   return unsaid ? 'setparams=colorspace=bt709,' : '';
 }
 

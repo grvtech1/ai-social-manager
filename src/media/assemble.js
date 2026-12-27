@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BT709, joinArgs as encoderArgs, TO_BT709, withEncoder } from './encoder.js';
+import { BT709, HDR, joinArgs as encoderArgs, TO_BT709, TONEMAP, withEncoder } from './encoder.js';
 import { ffmpeg, probe, probeMp4 } from './ffmpeg.js';
 import { withX264Threads, x264Threads } from './memory.js';
 import { AppError } from '../core/errors.js';
@@ -20,7 +20,7 @@ import { paths } from '../config.js';
 import { checkedRangeSpeed } from '../edit/speed-ranges.js';
 
 export const JOIN = Object.freeze({ w: 1080, h: 1920, fps: 30, fade: 0.012, crf: 17 });
-export const HDR = new Set(['arib-std-b67', 'smpte2084']);
+export { HDR, TONEMAP };
 const MAX_SEGMENTS = 60; // in one pass
 const MAX_BATCHED = 400; // in batches
 const BATCH = 12; // parts per batch: the decoders one FFmpeg holds open
@@ -45,9 +45,6 @@ const outFrames = (s, speed = 1) => (Number.isInteger(s.frames) && s.frames > 0 
 const partSeconds = (s, speed = 1) => outFrames(s, speed) / JOIN.fps;
 // A part he chose to play faster (speed-ranges.js) plays at its own speed instead of the pace: never both.
 const rateOf = (s, pace) => (s.speed === undefined || s.speed === null ? pace : Number(s.speed));
-// HLG or PQ → SDR BT.709 (the studio compositor and the platforms expect SDR).
-export const TONEMAP = 'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv';
-
 // A video that came from outside the app (an imported or finished render) is read as a local MP4 and nothing else: a
 // manifest named .mp4 would otherwise make FFmpeg fetch the addresses inside it. Input options, before each `-i`.
 const OUTSIDE_INPUT = Object.freeze(['-protocol_whitelist', 'file', '-f', 'mp4']);
@@ -187,14 +184,14 @@ export function joinArgs(segments, facts, out, { preset = 'veryfast', match = {}
     // up with atempo, which keeps his pitch (never a pitch change).
     const retime = rate !== 1 ? `setpts=(PTS-STARTPTS)/${rate},` : 'setpts=PTS-STARTPTS,';
     const exact = rate !== 1 || batch || Number.isInteger(s.frames) ? `,tpad=stop_mode=clone:stop=2,trim=end_frame=${frames},setpts=PTS-STARTPTS` : '';
-    const picture = `[${k}:v]${retime}${takePicture(f.hdr)},fps=${JOIN.fps}${exact},setsar=1,format=yuv420p${lutFor(m)}[v${k}]`;
+    const picture = `[${k}:v]${retime}${takePicture(f.hdr)},fps=${JOIN.fps}${exact},setsar=1,format=yuv420p${lutFor(m)},${TO_BT709},${BT709}[v${k}]`;
     const tempo = rate !== 1 ? `atempo=${rate}` : '';
     const sound = f.audio
       ? `[${k}:a]${['asetpts=PTS-STARTPTS', 'aresample=48000:async=1', 'aformat=sample_rates=48000:channel_layouts=stereo', ...(tempo ? [tempo] : []), `apad=whole_dur=${d.toFixed(3)}`, `atrim=0:${d.toFixed(3)}`, ...(m?.db ? [`volume=${m.db}dB`] : []), ...fades(d, k > 0 ? s.speedSeam : seamBefore, k < segments.length - 1 ? segments[k + 1].speedSeam : seamAfter)].join(',')}[a${k}]`
       : `anullsrc=r=48000:cl=stereo,atrim=0:${d.toFixed(3)}[a${k}]`;
     return [picture, sound];
   });
-  const joined = `${segments.map((_, k) => `[v${k}][a${k}]`).join('')}concat=n=${segments.length}:v=1:a=1[all][a];[all]${TO_BT709},${BT709}[v]`;
+  const joined = `${segments.map((_, k) => `[v${k}][a${k}]`).join('')}concat=n=${segments.length}:v=1:a=1[v][a]`;
   const picture = [...encoderArgs(encoder, { preset, crf: JOIN.crf, extra: batch ? ['-bf', '0'] : [] }), '-color_range', 'tv', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709'];
   const sound = batch ? ['-c:a', 'pcm_s16le'] : ['-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart'];
   return [...inputs, '-filter_complex', [...chains, joined].join(';'), '-map', '[v]', '-map', '[a]', ...picture, ...sound, out];
