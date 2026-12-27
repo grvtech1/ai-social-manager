@@ -42,3 +42,7 @@
   .find-keys dl div { grid-template-columns: minmax(0, 130px) minmax(0, 1fr); }
   .find-close { display: block; margin: 4px 16px 20px; min-height: 44px; }
 }
+
+/* Nothing found: one way on, a full row for a thumb. */
+.find-on { display: flex; align-items: center; justify-content: center; min-height: 48px; height: auto; margin: 4px 18px 16px; padding: 8px 14px; white-space: normal; text-align: center; }
+.find-on[hidden] { display: none; }

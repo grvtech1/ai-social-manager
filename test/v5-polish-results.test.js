@@ -12,6 +12,7 @@ import { dueView } from '../public/v5/features/results/due.view.js';
 import { resultsView } from '../public/v5/features/results/results.view.js';
 import { promptView } from '../public/v5/features/home/home.view.js';
 import { home as HOME } from '../public/v5/strings/en.home.js';
+import { findLines, MAX_LINES } from '../public/v5/core/find.model.js';
 import { videosPage } from '../public/v5/features/videos/videos.model.js';
 import { pageView } from '../public/v5/features/videos/videos.view.js';
 import { labelsFor, labelsView } from '../public/v5/ui/sub-labels.js';
@@ -155,4 +156,18 @@ test('Home: the topic box does not cut its own example, and the words say what h
   assert.match(box, /topic-eg">For example: /);
   assert.match(box, /First the script\. Then you choose: your own recording, an AI voice or 3D\./);
   assert.equal(HOME.now.fix.button, 'Open the post');
+});
+
+// ---- Search ----
+test('search ends with "All videos with the word" when there are more than it shows', () => {
+  const videos = Array.from({ length: 12 }, (_, i) => ({ id: `v${i}`, title: `Gemini tip ${i}`, href: `#/post/v${i}`, note: '' }));
+  const read = { videos };
+  const lines = findLines('gemini', read, { routes: {}, nameOf: () => '' });
+  const last = lines.at(-1);
+  assert.equal(last.label, 'All videos with “gemini” · 12');
+  assert.equal(last.search, 'gemini');
+  assert.match(last.href, /^#\/videos/);
+  assert.ok(lines.length <= MAX_LINES + 1);
+  const few = findLines('gemini', { videos: videos.slice(0, 2) }, { routes: {}, nameOf: () => '' });
+  assert.equal(few.some((l) => l.kind === 'all'), false);
 });
