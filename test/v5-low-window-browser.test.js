@@ -181,9 +181,9 @@ test('Edit, Check and Captions in his window', { skip, timeout: 870_000 }, async
     } finally { await hold.off(); }
     const b = await boxes({ ...top, act: '.etop #e-sacts .btn' });
     await seen('edit-not-saved');
+    await press('.etop [data-dismiss]'); // else the page asks before it is left
     assert.ok(b.title[2] - b.title[0] >= 120, `the title has ${b.title[2] - b.title[0]} px beside a failure`);
     assert.ok(b.title[2] <= b.note[0] && b.note[2] <= b.steps[0] && b.act[3] - b.act[1] >= 39.5, `the failure stands between them (${b.note}; the steps ${b.steps}; its button ${b.act})`);
-    await press('.etop [data-dismiss]');
   });
 
   /** Words of the second sentence are chosen with the keys, where they stand. */
