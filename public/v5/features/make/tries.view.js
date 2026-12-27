@@ -28,7 +28,7 @@ export function triesFootView(state, t) {
   if (!t?.data || !t.open || !t.data.units.length) return '';
   const error = t.error ? html`<p class="mk-err" role="alert">${t.error}${t.fix ? html` <span>${t.fix}</span>` : ''}</p>` : '';
   if (t.ask) {
-    return html`<div class="confirm tr-ask" role="alertdialog" aria-label="${T.use}" aria-describedby="tr-ask-say"><p id="tr-ask-say">${T.ask}</p><div class="acts"><button type="button" class="btn sm" data-tries="keep">${T.no}</button><button type="button" class="btn sm k" data-tries="yes">${T.yes}</button></div></div>`;
+    return html`<div class="confirm tr-ask" role="alertdialog" aria-label="${T.use}" aria-describedby="tr-ask-say"><p id="tr-ask-say">${T.ask}</p><div class="acts"><button type="button" class="btn sm" data-tries="cancel">${T.no}</button><button type="button" class="btn sm k" data-tries="yes">${T.yes}</button></div></div>`;
   }
   const n = selectionsOf(t.data, t.picks).length;
   return html`<div class="tr-foot"><p role="status">${n === 0 ? T.changedNone : n === 1 ? T.changedOne : fmt(T.changedMany, { n })}</p>${error}<button type="button" class="btn k" data-tries="use"${offAttr(!state.canWrite, n === 0 || t.busy)}>${t.busy ? T.using : T.use}</button></div>`;

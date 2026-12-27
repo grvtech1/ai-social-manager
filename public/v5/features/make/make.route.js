@@ -176,10 +176,10 @@ export function createEvents(ctx, loader) {
   }
   const FILE_ACTS = Object.freeze({
     open: () => ctx.lineFile.open(selectedLine(ctx.state, ctx.ui.selected).lineId), close: () => ctx.lineFile.close(), again: () => ctx.lineFile.again(),
-    send: () => ctx.lineFile.send(), yes: () => ctx.lineFile.send(true), keep: () => ctx.lineFile.keep(),
+    send: () => ctx.lineFile.send(), yes: () => ctx.lineFile.send(true), cancel: () => ctx.lineFile.keep(),
     'at-start': () => ctx.lineFile.atPlayer('start'), 'at-end': () => ctx.lineFile.atPlayer('end'),
   });
-  const TRY_ACTS = Object.freeze({ show: () => ctx.tries.show(true), hide: () => ctx.tries.show(false), use: () => ctx.tries.use(), yes: () => ctx.tries.use(true), keep: () => ctx.tries.keep() });
+  const TRY_ACTS = Object.freeze({ show: () => ctx.tries.show(true), hide: () => ctx.tries.show(false), use: () => ctx.tries.use(), yes: () => ctx.tries.use(true), cancel: () => ctx.tries.keep() });
   const allow = createWriteGuard();
   function onClick(ev) {
     const el = ev.target.closest(CLICKABLE);

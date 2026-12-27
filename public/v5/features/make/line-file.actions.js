@@ -87,7 +87,7 @@ export function createLineFile(ctx) {
     if (!yes && (ctx.state.approval.approved || ctx.state.approval.scheduled)) {
       set({ ask: true, error: '', fix: '' });
       ctx.draw();
-      focusInPlace(ctx.$('[data-lf="keep"]')); // never the yes: a second Enter must not send
+      focusInPlace(ctx.$('[data-lf="cancel"]')); // never the yes: a second Enter must not send
       return;
     }
     set({ busy: true, ask: false, error: '', fix: '' });

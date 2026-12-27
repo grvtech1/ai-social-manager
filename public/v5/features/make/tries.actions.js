@@ -38,7 +38,7 @@ export function createTries(ctx) {
     if (!yes && (ctx.state.approval.approved || ctx.state.approval.scheduled)) {
       set({ ask: true, error: '', fix: '' });
       ctx.draw();
-      focusInPlace(ctx.$('[data-tries="keep"]')); // never the yes: a second Enter must not send
+      focusInPlace(ctx.$('[data-tries="cancel"]')); // never the yes: a second Enter must not send
       return;
     }
     set({ busy: true, ask: false, error: '', fix: '' });

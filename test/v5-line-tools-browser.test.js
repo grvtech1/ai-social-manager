@@ -170,7 +170,7 @@ test('one line of the video, at 1440 and 390', { skip, timeout: 110_000 }, async
       await page.wait("document.querySelector('#mk-tries-foot').innerText.includes('2 sentences')");
       await shot(page, `tries-${width}`, { full: true });
       assert.equal(state.writes.length, 0);
-      await click(page, '[data-tries="use"]');
+      await answer(page, '[data-tries="use"]');
       const [sent] = await written(state, `POST ${C}/voice-candidates/select`);
       assert.deepEqual(sent.body.selections, [{ unitId: 'u1', candidateId: 'c2' }, { unitId: 'u2', candidateId: 'c4' }]);
       await page.guards(width);
@@ -183,7 +183,7 @@ test('one line of the video, at 1440 and 390', { skip, timeout: 110_000 }, async
     await openLine();
     await page.evalJs("(() => { const e = document.querySelector('#mk-shot-text'); e.focus(); e.select(); return true; })()");
     await type(page, 'A red mug on a shelf in morning light.');
-    await click(page, '[data-act="remake"]');
+    await answer(page, '[data-act="remake"]');
     assert.equal((await written(state, `POST ${C}/shots/`))[0].body.shot, 'A red mug on a shelf in morning light.');
 
     state.approved = true;
@@ -197,7 +197,7 @@ test('one line of the video, at 1440 and 390', { skip, timeout: 110_000 }, async
     await page.wait("document.querySelector('.lf-ask') !== null");
     await shot(page, 'file-ask-1440');
     assert.equal(state.writes.length, 0);
-    assert.equal(await page.evalJs("document.activeElement?.dataset.lf"), 'keep', 'the focus is on the safe answer');
+    assert.equal(await page.evalJs("document.activeElement?.dataset.lf"), 'cancel', 'the focus is on the safe answer');
     await page.key('Escape', 'Escape', 27);
     await page.wait("!document.querySelector('#lf-dlg').open");
     assert.equal(await page.evalJs("document.activeElement?.dataset.lf"), 'open', 'the focus is back on its button');
@@ -220,7 +220,7 @@ test('one line of the video, at 1440 and 390', { skip, timeout: 110_000 }, async
       await page.evalJs("document.querySelector('.al').scrollIntoView({ block: 'center' })");
       await shot(page, `add-line-${width}`);
       assert.equal(state.writes.length, 0);
-      await click(page, '[data-al="save"]');
+      await answer(page, '[data-al="save"]');
       const [sent] = await written(state, `PUT ${C}/package`);
       assert.equal(sent.body.package.scenes.length, 3);
       assert.deepEqual(sent.body.package.scenes[1].visual, { type: 'media', assetId: 'a_pic', label: 'Real screenshot' });

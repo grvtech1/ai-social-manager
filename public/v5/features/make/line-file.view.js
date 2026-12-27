@@ -58,7 +58,7 @@ export function footView(file) {
   if (file.phase === 'loading') return html`<p class="lf-note" role="status">${O.loading}</p>`;
   if (file.phase === 'failed') return html`${problem(file)}<div class="lf-acts"><button type="button" class="btn sm" data-lf="again">${O.again}</button></div>`;
   if (file.ask) {
-    return html`<div class="confirm lf-ask" role="alertdialog" aria-label="${O.send}" aria-describedby="lf-ask-say"><p id="lf-ask-say">${O.ask}</p><div class="acts"><button type="button" class="btn sm" data-lf="keep">${O.no}</button><button type="button" class="btn sm k" data-lf="yes">${O.yes}</button></div></div>`;
+    return html`<div class="confirm lf-ask" role="alertdialog" aria-label="${O.send}" aria-describedby="lf-ask-say"><p id="lf-ask-say">${O.ask}</p><div class="acts"><button type="button" class="btn sm" data-lf="cancel">${O.no}</button><button type="button" class="btn sm k" data-lf="yes">${O.yes}</button></div></div>`;
   }
   return html`${problem(file)}<div class="lf-acts"><button type="button" class="btn k" data-lf="send"${offAttr(false, file.busy)}>${file.busy ? O.sending : O.send}</button></div>`;
 }
