@@ -391,6 +391,8 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
       openFor(wordsFor(state().doc, range, standing(at)), keyboard, at);
     },
     openInsert: DOORS.insert,
+    /** The words of the one the panel is about, for "Preview this section"; else null. */
+    words: () => (ui.mode === 'adjust' ? mine() : null),
     /** A press on a word while he chooses words: { from, to }, else null (the press is the text's own). */
     picking(i) {
       if (!waits()) return null;

@@ -35,7 +35,7 @@ import { selectionOf, selectionCommand, stepRange } from './selection.model.js';
 import { selectionBarView } from './selection.view.js';
 import { createPointerSelect } from './pointer-select.js';
 import { previewView, previewMetaView, sideView, vplayParts, vzoomParts } from './preview.view.js';
-import { IDLE, startHint } from './window.model.js';
+import { IDLE, sectionOf, startHint } from './window.model.js';
 import { windowParts } from './window.view.js';
 import { askWindow } from './edit.window.js';
 import { editTopView, editHeadView, bandsView, statePageView, summaryText, editSkeleton } from './edit.view.js';
@@ -56,6 +56,7 @@ import { createChanges } from './changes.route.js';
 import { createOver } from './over.route.js';
 import { isOver } from './over.model.js';
 import { createPlayOnly } from './play.only.js';
+import { touchedWords } from './touched.model.js';
 
 const E = STRINGS.edit;
 const ID = /^[\w-]{1,80}$/;
@@ -86,6 +87,7 @@ export async function mount(view, route) {
   let pending = []; // cuts clicked and not answered yet (pending.model.js); `doc` is `truth` with these predicted on top
   let doc = null; // what the screen shows
   let clock = null;
+  let touched = null; // the words the last change was about: "Play what changed"
   let docDrawn = null; // what the transcript on the page was drawn from { slot, args }: the next draw changes only what differs (doc.patch.js)
   let waiting = 0; // changes asked for and not settled: the page asks before it is left while there is one
   let ui = { tab: 'all', sel: null, focusLine: null, anchor: null, offer: null, docError: '', headError: '', saving: false, cleanupBusy: false, unchanged: false,
@@ -155,7 +157,7 @@ export async function mount(view, route) {
   const chips = () => readiness(platformRows({ ...s.rowsInput, media: { ...s.rowsInput.media, durationS: clock.end } }));
   const lengthNow = () => (first.model() ? '' : lengthText(s.take.seconds, clock.end)); // the slip of a first edit says it
   // The side of the player: the length and platform chips.
-  const drawMeta = () => into('#e-pmeta', previewMetaView({ length: lengthNow(), chips: chips(), postHref }));
+  const drawMeta = () => { into('#e-pmeta', previewMetaView({ length: lengthNow(), chips: chips(), postHref })); const b = $('#e-touched'); if (b) b.hidden = !touched; };
   // The player's one Play button follows the state of the player.
   const drawPlay = () => {
     const b = $('#e-vplay');
@@ -354,10 +356,11 @@ export async function mount(view, route) {
   }
   const applyDraft = (draft, unchanged = false) => {
     set({ unchanged });
-    const before = s.take;
+    const [before, had] = [s.take, truth];
     first.changed(s.pkg?.takePlan, draft.project?.package?.takePlan);
     s = withDraft(s, draft);
     rebuild();
+    touched = touchedWords(had, truth);
     rolls.check();
     if (s.take && (before?.roll || s.take.roll)) return rollMoved(before);
     if (s.take && playerTakeId && playerTakeId !== s.take.id) {
@@ -538,11 +541,12 @@ export async function mount(view, route) {
   const previewSection = () => {
     if (ui.win.phase === 'making' || blocked()) return;
     wholeAgain(); player?.stop(); // an effect playing round and round would talk over the section
-    const from = startHint(doc, clock, ui.focusLine);
+    const words = ui.range ? { fromWord: Math.min(ui.range.from, ui.range.to), toWord: Math.max(ui.range.from, ui.range.to) } : ov.words();
+    const { from, length } = words ? sectionOf(doc, clock, words) : { from: startHint(doc, clock, ui.focusLine) };
     const kept = ui.win.preview;
     set({ win: { ...ui.win, phase: 'making', from, why: '' } }); drawWin();
     queue.add(() => (here() ? askWindow({
-      ask: () => calls.windowPreview(id, s.draft.rev, from), job: calls.job, from, kept, signal: stop.signal,
+      ask: () => calls.windowPreview(id, s.draft.rev, from, length), job: calls.job, from, kept, signal: stop.signal,
       onState: (win) => { set({ win }); if (here()) drawWin(); },
     }) : undefined));
   };
@@ -706,6 +710,7 @@ export async function mount(view, route) {
     if (t.id === 'e-play' || t.id === 'e-vplay') { lineActions.close(); wholeAgain(); return player?.toggle(); }
     if (t.id === 'e-next') return next(false);
     if (t.id === 'e-winbtn') return previewSection();
+    if (t.id === 'e-touched' && touched) return only.start('changed', touched);
   }
 
   function clickState(ev) {

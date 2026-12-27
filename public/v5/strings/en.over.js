@@ -64,6 +64,7 @@ export const OVER = Object.freeze({
   fewerDone: 'It stands over fewer words now, so it moves until the end.',
   loading: 'Reading the clip…',
   deleted: 'This file is not in the app any more. Choose another one, or take it off.',
+  playChanged: 'Play what changed',
   // ---- in the text, on the timeline and in the list of changes ----
   tag: 'Your file: {name}. Open it.',
   what: '{name}: {place}',
