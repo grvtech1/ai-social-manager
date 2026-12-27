@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { screenState, withDraft, applyStep, nextTarget, readiness } from '../public/v5/features/edit/edit.data.js';
-import { platformRows } from '../public/v5/features/post/post.model.js';
+import { platformRows, HELD } from '../public/v5/features/post/post.model.js';
 import { PKG, TAKE, TAKE_ID, WORDS, deepFreeze } from './v5-edit-fixture.js';
 
 const LINES_VERSION = { id: 'ver_2', created_by: 'system', change_note: 'Lines from your recording' };
@@ -152,7 +152,8 @@ test('readiness: the ready platforms in one chip, and one chip for each thing th
   assert.deepEqual(chips({ posts: [{ platform: 'instagram', state: 'published' }, { platform: 'youtube', state: 'scheduled' }] }), { ready: 'Facebook ready', fixes: [{ text: 'Posted on Instagram', done: true }, { text: 'Scheduled on YouTube', done: true }] }, 'what went out is no fault');
   assert.deepEqual(chips({ media: { durationS: 132 } }).fixes, [{ text: 'Facebook needs a shorter cut', done: false }]);
   assert.deepEqual(chips({ media: { durationS: 132, fbReady: true, fbNeedsReview: true } }).fixes, [{ text: 'Facebook cut not confirmed yet', done: false }]);
-  for (const [held, text] of [[{ block: 'limit', reason: 'x' }, 'YouTube limit used up for now'], [{ block: 'byHand', reason: 'x' }, 'Upload to YouTube yourself']]) assert.deepEqual(chips({ held: { youtube: held } }).fixes, [{ text, done: false }]);
+  for (const [held, text] of [[{ block: 'limit', reason: 'x' }, 'YouTube limit used up for now'], [{ block: 'byHand', reason: 'x' }, 'Upload to YouTube yourself'], [{ block: 'refused', reason: 'x' }, 'YouTube refused it as it is']]) assert.deepEqual(chips({ held: { youtube: held } }).fixes, [{ text, done: false }]);
+  for (const block of HELD) assert.doesNotMatch(chips({ held: { youtube: { block, reason: 'x' } } }).fixes[0].text, /undefined/, `a chip without words: ${block}`);
   assert.deepEqual(chips({ accounts: null }).fixes, [{ text: 'Your accounts could not be read', done: false }], 'not known is not "not connected"');
   for (const [state, word] of [['uploading', 'Upload to'], ['uploaded_private', 'Uploaded to']]) assert.match(chips({ posts: [{ platform: 'youtube', state }] }).fixes[0].text, new RegExp(word));
   const off = platformRows({ targets: ['youtube'], enabled: ['youtube'], accounts: { youtube: { status: 'connected' } }, media: {} });

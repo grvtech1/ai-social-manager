@@ -116,6 +116,27 @@ test('a refusal he can still do something about: the sentence and the button are
   }
 });
 
+test('refused for what it says: only its own post offers it, until a new OK; another reason in the way is said first', () => {
+  const held = read([failed(TITLE)]);
+  assert.deepEqual([youtube(held.rows).canPost, youtube(held.rows).block], [false, 'refused']);
+  assert.equal(youtube(held.rows).reason, 'YouTube refused it as it is. See its post above.');
+  assert.equal(chooseRows(held.rows, held.data.states).some((r) => r.key === 'youtube'), false, 'Where does not offer it a second time');
+  assert.equal(held.rows.find((r) => r.key === 'instagram').canPost, true, 'the others can go');
+
+  const anew = { ...detail([failed(TITLE)]), approvals: [{ id: 'a2', version_id: 'v1', render_id: 'r1', decision: 'approved', revoked_at: null }, { id: 'a1', version_id: 'v1', render_id: 'r1', decision: 'approved', revoked_at: '2026-12-07T11:10:00Z' }] };
+  const rows = platformRows(fromDetail({ detail: anew, accounts: ACCOUNTS, settings: settings(), now: EVENING }).rowsInput);
+  assert.equal(youtube(rows).canPost, true, 'a new OK offers it again');
+
+  const two = read([failed(TITLE), { ...failed('Instagram said: caption is too long'), id: 'p-instagram', platform: 'instagram' }]);
+  assert.deepEqual(two.rows.filter((r) => r.block === 'refused').map((r) => r.key), ['instagram', 'youtube']);
+
+  const gone = read([failed(TITLE)], { accounts: { ...ACCOUNTS, youtube: { status: 'expired' } } });
+  assert.equal(youtube(gone.rows).block, 'account', 'not connected comes first: Try again would fail');
+  const long = { ...failed('This video is 200 s long. A Facebook Reel can be at most 90 seconds'), id: 'p-facebook', platform: 'facebook' };
+  const cut = platformRows(fromDetail({ detail: { ...detail([long]), render: { id: 'r1', duration_s: 200 } }, accounts: ACCOUNTS, settings: settings(), now: EVENING }).rowsInput).find((r) => r.key === 'facebook');
+  assert.deepEqual([cut.block, cut.fix], ['make', 'make'], 'the shorter cut can still be made here');
+});
+
 test('a locked slip says it only shows', () => {
   const html = String(slipView({ pkg: PKG, on: { youtube: true, meta: [] }, lock: 'Locked.' }));
   assert.match(html, /data-bg="toggle"[^>]*>See them</);

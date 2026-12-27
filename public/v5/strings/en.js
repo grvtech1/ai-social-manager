@@ -459,7 +459,7 @@ export const STRINGS = Object.freeze({
     noVideo: 'No video file yet.',
     length: 'Length before and after cuts',
     readyOne: '{names} ready',
-    blocked: Object.freeze({ account: '{names} not connected', posted: 'Posted on {names}', uploaded: 'Uploaded to {names}', open: 'Upload to {names} not finished', scheduled: 'Scheduled on {names}', make: '{names} needs a shorter cut', review: '{names} cut not confirmed yet', unknown: 'Your accounts could not be read', limit: '{names} limit used up for now', byHand: 'Upload to {names} yourself' }), // why a platform cannot take the video (post.model.js blockOf)
+    blocked: Object.freeze({ account: '{names} not connected', posted: 'Posted on {names}', uploaded: 'Uploaded to {names}', open: 'Upload to {names} not finished', scheduled: 'Scheduled on {names}', make: '{names} needs a shorter cut', review: '{names} cut not confirmed yet', unknown: 'Your accounts could not be read', limit: '{names} limit used up for now', byHand: 'Upload to {names} yourself', refused: '{names} refused it as it is' }), // why a platform cannot take the video (post.model.js blockOf)
     // Editor 3a + 3b: where the captions sit, and his sound levels (dB on top of each track as made).
     capPlace: 'Caption place',
     placeAuto: 'Auto',

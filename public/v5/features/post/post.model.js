@@ -34,7 +34,8 @@ function noteOf(key, pkg) {
 function blockOf(key, { offered, enabled, accounts, media, posts, held }) {
   const name = P.platform[key];
   if (!offered.includes(key) || !enabled.includes(key)) return { reason: P.switchedOff, fix: null, block: 'off' };
-  if (held?.[key]) return { fix: null, ...held[key] }; // this post cannot go from here now (post.data.js says why)
+  const hold = held?.[key] ? { fix: null, ...held[key] } : null; // this post cannot go from here now (post.data.js says why)
+  if (hold && hold.block !== 'refused') return hold;
   // unknown is not "not connected": the list could not be read
   if (!accounts) return { reason: CHECK_POST.off.unknown, fix: null, block: 'unknown' };
   if (accounts[key]?.status !== 'connected') return { reason: key === 'facebook' ? P.notConnectedFacebook : fmt(P.notConnected, { name }), fix: null, block: 'account' };
@@ -47,7 +48,7 @@ function blockOf(key, { offered, enabled, accounts, media, posts, held }) {
     const fb = facebookBlock({ durationS: Number(media?.durationS), fbReady: Boolean(media?.fbReady), fbNeedsReview: Boolean(media?.fbNeedsReview) });
     if (fb.blocked) return { reason: fb.fix === 'review' ? postExtra.fbCut.row : fb.reason, fix: fb.fix, block: fb.fix }; // the button is on this screen
   }
-  return { reason: '', fix: null, block: '' };
+  return hold ?? { reason: '', fix: null, block: '' }; // refused as it is: said last, his post offers it again
 }
 
 /**
