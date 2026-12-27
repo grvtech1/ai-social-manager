@@ -7,6 +7,7 @@ import { Resvg, renderAsync } from '@resvg/resvg-js';
 import { fitText, fontPaths, measure } from './fonts.js';
 import { truncate } from '../core/util.js';
 import { styleOfSettings, styleDefs, badgeSvg, badgeInk, tagSvg } from './card-style.js';
+import { facePlacement } from '../../public/v5/features/edit/place.rule.js';
 
 export const W = 1080;
 export const H = 1920;
@@ -96,26 +97,10 @@ export function splitFrame(settings, order = settings.presenter.splitOrder ?? 'f
 // (split.js FACE_AT is the same number; it is kept here so the geometry has no import cycle.)
 export const FACE_SPLIT_AT = 0.56;
 
-// Face-first layout: the face centre sits at 56 % of the frame height, leaving the upper part
-// free for the floating cards and the hook line.
-export const FACE_FULL_AT = 0.56;
-// A face higher than that (a normal selfie) pushes the picture down by at most this share of
-// the height; the gap on top is a soft, blurred copy of the frame.
-export const FACE_MAX_SHIFT = 0.25;
+// Face-first layout: where he stands in the frame is one rule for the render, the player and the sketch. With cards over him the
+// middle of his face sits at 56 % of the height, which leaves the upper part for them.
+export { CARDS_AT as FACE_FULL_AT, facePlacement } from '../../public/v5/features/edit/place.rule.js';
 export const FACE_FEATHER = 90;
-
-/**
- * Where a source of iw×ih goes in the w×h frame so the face centre (faceY of the source
- * height) lands at `at`: cover-scale, crop from cropY, and push down by `shift` px when the
- * face sits too high to reach `at` by cropping alone.
- */
-export function facePlacement({ iw, ih, w = W, h = H, faceY, at = FACE_FULL_AT, maxShift = FACE_MAX_SHIFT }) {
-  const scale = Math.max(w / iw, h / ih);
-  const sh = ih * scale;
-  const want = faceY * sh - h * at;
-  if (want >= 0) return { scale, cropY: Math.round(Math.min(want, sh - h)), shift: 0 };
-  return { scale, cropY: 0, shift: Math.round(Math.min(-want, h * maxShift) / 2) * 2 };
-}
 
 /**
  * Face-first geometry: your face fills the frame; each point's visual is a floating card over
