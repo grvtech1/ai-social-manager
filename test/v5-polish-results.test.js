@@ -105,7 +105,7 @@ test('the numbers that are due are one line until he asks for the form', () => {
 test('the page opens with the result; everything after the drawing is one folded line each', () => {
   const summary = { posts: many([395, 100, 200, 265, 232]), audienceQuestions: [{ id: 'q1', text: 'Which app?', platform: 'youtube' }], outcomes: null };
   const html = String(resultsView({ summary }, now));
-  const order = ['res-best', 'class="res-next', 'id="res-due"', 'class="dw"', 'data-res-fold="groups"', 'data-res-fold="asked"', 'data-res-fold="all"', 'data-res-fold="report"', 'data-res-fold="cost"', 'data-res-fold="more"', 'class="res-learned"']
+  const order = ['res-best', 'class="res-next', 'id="res-due"', 'class="dw"', 'data-res-fold="groups"', 'data-res-fold="asked"', 'data-res-fold="all"', 'data-res-fold="report"', 'data-res-fold="cost"', 'data-res-fold="more"']
     .map((mark) => html.indexOf(mark));
   assert.ok(order.every((n) => n >= 0), JSON.stringify(order));
   assert.deepEqual(order, order.toSorted((a, b) => a - b));

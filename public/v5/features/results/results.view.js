@@ -12,7 +12,6 @@ import { seriesNames } from './groups.model.js';
 import { ASKED, COST, GROUPS } from '../../strings/en.results-draw.js';
 import { allVideos, PAGE } from './all.model.js';
 import { allSection } from './all.view.js';
-import { LEARN } from '../../strings/en.learned.js';
 import { defaultPick } from './draw.model.js';
 import { drawSection } from './draw.view.js';
 import { groupsSection } from './groups.view.js';
@@ -121,13 +120,12 @@ function sections(summary, now, selected) {
 }
 
 export function resultsView({ summary, failed }, now, selected) {
-  const learned = summary || failed ? html`<p class="res-learned"><a href="#/learned">${LEARN.title}</a></p>` : '';
-  if (!failed && summary?.posts.length) return html`<div class="wrap results">${sections(summary, now, selected)}${learned}</div>`;
+  if (!failed && summary?.posts.length) return html`<div class="wrap results">${sections(summary, now, selected)}</div>`;
   if (!failed && summary) {
     return html`<div class="wrap results"><h1>${T.empty}</h1><div class="res-state"><p>${T.afterFirst}</p>
-      <a class="btn y" href="#/home">${T.next.start}</a></div>${learned}</div>`;
+      <a class="btn y" href="#/home">${T.next.start}</a></div></div>`;
   }
   const content = failed ? html`<div class="res-state" role="alert"><p>${T.failed}</p>
     <button type="button" class="btn y" data-retry>${T.retry}</button></div>` : html`<p role="status" class="res-note">${T.loading}</p>`;
-  return html`<div class="wrap results"><h1>${T.title}</h1>${content}${learned}</div>`;
+  return html`<div class="wrap results"><h1>${T.title}</h1>${content}</div>`;
 }

@@ -80,4 +80,4 @@
 .vreels { margin-top: 14px; }
 
 /* The one black button of the page (.btn.y): the first row that waits for him. */
-.vc .vl.btn { grid-row: 1 / span 2; margin-right: 4px; }
+.vc .vl.btn { margin-right: 4px; } /* it keeps the place of every row's button, only black */

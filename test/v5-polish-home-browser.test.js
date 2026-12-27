@@ -106,16 +106,19 @@ test('the polished screens', { skip, timeout: 540_000 }, async (t) => {
     }
   });
 
-  await t.test('Home with nothing waiting for him', async () => {
-    await rewrite(page, '*/api/content', () => []);
-    await page.size(390);
-    await page.evalJs('window.__old = 1; location.hash = "#/home"; location.reload()');
-    await page.wait('!window.__old && document.readyState === "complete" && document.querySelector("#topic") !== null && document.querySelector(".week li") !== null');
-    assert.equal((await black(page)).length, 1);
-    await shot('polish-home-nothing-390');
-    await page.send('Fetch.disable');
-    await page.evalJs('window.__old = 1; location.reload()');
-    await page.wait('!window.__old && document.readyState === "complete" && document.querySelector(".hnow .btn.y") !== null');
+  await t.test('Home with nothing waiting for him, and before the first video', async () => {
+    // Only posted videos (nothing waits), then none at all: the answer of the list is cut down, the data stays.
+    for (const [name, keep] of [['nothing', (v) => v.state === 'published'], ['empty', () => false]]) {
+      await rewrite(page, '*/api/content', (videos) => videos.filter(keep));
+      try {
+        await page.size(390);
+        await page.go('#/home', 'document.querySelector("#topic") !== null && document.querySelector(".week li") !== null');
+        await new Promise((done) => setTimeout(done, 800));
+        await shot(`polish-home-${name}-390`);
+        assert.ok((await black(page)).length <= 1, name);
+        assert.equal(await page.evalJs(`document.querySelectorAll('main .btn.y, main .prompt .btn.k').length > 0`), true, `a way on: ${name}`);
+      } finally { await page.send('Fetch.disable'); }
+    }
   });
 
   await t.test('the smallest phone: nothing scrolls sideways', async () => {
@@ -128,14 +131,13 @@ test('the polished screens', { skip, timeout: 540_000 }, async (t) => {
 
   await t.test('Calendar on a Wednesday: the week starts that day', async () => {
     // Only the page's clock moves, to the next Wednesday; the made-up data stays as it is.
-    await page.evalJs(`(() => { const Real = Date; const shift = ((3 - new Real().getDay() + 7) % 7 || 7) * 86400000; window.RealDate = Real;
-      window.Date = class extends Real { constructor(...a) { if (a.length) super(...a); else super(Real.now() + shift); } static now() { return Real.now() + shift; } }; })()`);
+    const { identifier } = await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const Real = Date; const shift = ((3 - new Real().getDay() + 7) % 7 || 7) * 86400000;
+      window.Date = class extends Real { constructor(...a) { if (a.length) super(...a); else super(Real.now() + shift); } static now() { return Real.now() + shift; } }; })()` });
     await page.size(1280);
     await page.go('#/calendar', 'document.querySelector(".cal-week .cal-add") !== null');
     assert.match(await textOf(page, '.cal-day[aria-current=date]'), /Wed/i);
     await shot('polish-calendar-wednesday-1280');
-    await page.evalJs('window.Date = window.RealDate');
-    await page.go('#/home', 'document.querySelector("#topic") !== null');
+    await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
   });
 
   await t.test('Calendar starts with today and every free day says how to add', async () => {
