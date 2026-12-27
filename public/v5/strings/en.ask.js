@@ -19,7 +19,7 @@ export const ASK = Object.freeze({
   again: 'Ask again',
   short: 'Write a little more: 3 letters or more.',
   reads: Object.freeze({
-    google: "Your wish and the words of the video go to Google's free AI as text, never the picture or the sound.",
+    google: "Your wish and everything you say in the takes of this video go to Google's free AI as text, never the picture or the sound.",
     here: 'The AI on this computer reads your words. Nothing is sent.',
   }),
   // ---- while it works ----
@@ -59,6 +59,7 @@ export const ASK = Object.freeze({
   billed: 'It does not work now: your Gemini key has billing on, and this uses only free AI.',
   main: 'It does not work now: Edit uses your main AI, which may cost money. This uses only free AI.',
   baked: 'This video was made in another place, so it is changed there.',
+  unknown: 'This video was made in a way the app does not know, so the free AI cannot suggest changes here.',
   settings: 'Open this in Settings',
   phone: 'Asking works on the laptop. Here you can read and hear the answer.',
   phoneNone: 'Asking works on the laptop, not on the phone.',
@@ -76,6 +77,8 @@ export const ASK = Object.freeze({
   lineReadyOne: '1 change waits for your yes.',
   lineReadyMany: '{n} changes wait for your yes.',
   lineFailed: 'Your wish got no answer.',
+  lineStale: 'Your video changed, so the answer does not fit any more.',
+  lineEmpty: 'No change was found for your wish.',
   lineShow: 'Show',
   // ---- what one item does ----
   does: Object.freeze({

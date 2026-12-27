@@ -100,15 +100,15 @@ function placesView(places, current, drawn) {
 /**
  * head: { on, seconds, note, say }; item: the file; part (partOf) or null while its length is not known; need: seconds of the
  * words; places; place; drawn: { him, file, size, lay, whole } for the small pictures; fewer: whether fewer words would help;
- * playing; trouble: why the player does not show the clip ('still': this browser cannot play it, 'unread', or '').
+ * playing; canPlay: there is a video on the page; trouble: why the player does not show the clip ('still': this browser cannot play it, 'unread', or '').
  */
-export function adjustView(head, { item, part, need, places, place, drawn, fewer = false, playing = false, trouble = '' }) {
+export function adjustView(head, { item, part, need, places, place, drawn, fewer = false, playing = false, canPlay = true, trouble = '' }) {
   const wait = item.moving && !part ? html`<p class="ov-none">${OVER.loading}</p>` : '';
   const longer = part && !part.short && part.latest > 0;
   const about = [item.moving ? OVER.mute : OVER.grows, item.ai ? OVER.made : '', OVER.troubles[trouble] ?? ''].filter(Boolean).join(' ');
   return sheet({ title: item.moving ? OVER.isClip : OVER.isPicture, ...head }, html`${wait}${longer ? partView(item, part, need) : ''}${part?.rest ? shortView(item, part, need, fewer) : ''}
 ${placesView(places, place, drawn)}<p class="fxp-help">${about}</p>
-<div class="fxp-acts"><button type="button" class="btn sm k" data-ov-do="play">${playing ? OVER.stop : OVER.play}</button><button type="button" class="btn sm" data-ov-do="other">${OVER.other}</button></div>
+<div class="fxp-acts">${canPlay ? html`<button type="button" class="btn sm k" data-ov-do="play">${playing ? OVER.stop : OVER.play}</button>` : ''}<button type="button" class="btn sm" data-ov-do="other">${OVER.other}</button></div>
 <div class="fxp-acts fxp-end"><button type="button" class="link" data-ov-do="move">${OVER.move}</button><button type="button" class="link fxp-remove" data-ov-do="off">${OVER.off}</button></div>`);
 }
 

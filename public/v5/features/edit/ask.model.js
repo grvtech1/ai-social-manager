@@ -3,6 +3,7 @@
 import { suggestionModel } from '../../../js/editor-suggest-model.js';
 import { fmt } from '../../strings/en.js';
 import { ASK } from '../../strings/en.ask.js';
+import { fieldHref, keyHref } from '../settings/settings.model.js';
 import { clockText, lineTime } from './clock.model.js';
 import { screenWord } from './changes.model.js';
 import { wordsIn } from './cap.cues.js';
@@ -13,8 +14,9 @@ const isNum = (n) => typeof n === 'number' && Number.isFinite(n);
 /** The wishes to start from: only what the server can do for this video. A caption list made by hand is not shown on this screen, so its spelling is not offered. */
 export const wishesFor = (pkg) => Object.keys(ASK.wishes).filter((key) => key !== 'spelling' || !pkg?.editSettings?.captions?.cues?.length);
 
-/** Where the screen stands: none, asking, failed, ready, stale, accepted or skipped. An answer made for an older state of the edit is stale, whatever the server said when it was read. */
+/** Where the screen stands: none, asking, failed, ready, stale, accepted or skipped. An answer made for an older state of the edit is stale, whatever the server said when it was read; a wish he stopped himself is none. */
 export function phaseOf(view, rev) {
+  if (view?.status === 'cancelled') return 'none';
   const { phase } = suggestionModel(view);
   return phase === 'ready' && view.proposal.draftRev !== rev ? 'stale' : phase;
 }
@@ -129,9 +131,11 @@ export const errorText = (err) => CODES[err?.code] ?? (Number.isInteger(err?.sta
 /** The numbers and reasons of the ticked items that do not fit any more: Map(index -> sentence). */
 export const misfitsOf = (err) => new Map((err?.details?.items ?? []).filter((x) => Number.isInteger(x?.index)).map((x) => [x.index, fmt(ASK.misfit, { why: String(x.reason ?? '') }).trim()]));
 
-/** Why he cannot ask here now: { text, settings (a link helps) } or null. enabled: the switch; reader, canWrite: said by the server with the answer. */
+// Where in Settings each reason is put right; '' where nothing there helps.
+const CURE = Object.freeze({ noKey: keyHref('gemini_api_key'), billed: fieldHref('ai.gemini.freeTier'), main: '#/settings/ai', baked: '', unknown: '' });
+/** Why he cannot ask here now: { text, href } or null. enabled: the switch; reader, canWrite: said by the server with the answer. */
 export function hinder({ enabled, reader, canWrite = true }) {
-  if (!enabled) return { text: ASK.off, settings: true };
-  if (!canWrite) return { text: ASK.phoneNone, settings: false };
-  return ['noKey', 'billed', 'main', 'baked'].includes(reader) ? { text: ASK[reader], settings: reader !== 'baked' } : null;
+  if (!enabled) return { text: ASK.off, href: fieldHref('aiEdit.proposals') };
+  if (!canWrite) return { text: ASK.phoneNone, href: '' };
+  return Object.hasOwn(CURE, reader) ? { text: ASK[reader], href: CURE[reader] } : null;
 }

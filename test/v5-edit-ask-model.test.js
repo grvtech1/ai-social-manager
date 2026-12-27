@@ -63,6 +63,7 @@ test('an answer for an older state of the edit is stale, whatever the server sai
   assert.equal(phaseOf({ status: 'running', id: 'j' }, 3), 'asking');
   assert.equal(phaseOf({ status: 'none' }, 3), 'none');
   assert.equal(phaseOf(null, 3), 'none');
+  assert.equal(phaseOf({ status: 'cancelled', id: 'j', error: 'Cancelled' }, 3), 'none', 'he stopped it himself: no failure');
 });
 
 test('the ready wishes are only what the server can do for this video', () => {
@@ -71,10 +72,11 @@ test('the ready wishes are only what the server can do for this video', () => {
 });
 
 test('why he cannot ask is said for each reason, with the way to Settings where that helps', () => {
-  assert.deepEqual(hinder({ enabled: false }), { text: ASK.off, settings: true });
-  assert.deepEqual(hinder({ enabled: true, reader: 'google', canWrite: false }), { text: ASK.phoneNone, settings: false });
-  for (const reader of ['noKey', 'billed', 'main']) assert.deepEqual(hinder({ enabled: true, reader }), { text: ASK[reader], settings: true });
-  assert.equal(hinder({ enabled: true, reader: 'baked' }).settings, false);
+  assert.deepEqual(hinder({ enabled: false }), { text: ASK.off, href: '#/settings/ai?field=aiEdit.proposals' });
+  assert.deepEqual(hinder({ enabled: true, reader: 'google', canWrite: false }), { text: ASK.phoneNone, href: '' });
+  const places = { noKey: '#/settings/accounts?field=gemini_api_key', billed: '#/settings/ai?field=ai.gemini.freeTier', main: '#/settings/ai', baked: '', unknown: '' };
+  for (const [reader, href] of Object.entries(places)) assert.deepEqual(hinder({ enabled: true, reader }), { text: ASK[reader], href });
+  assert.equal(ASK.unknown, 'This video was made in a way the app does not know, so the free AI cannot suggest changes here.');
   for (const reader of ['google', 'here', undefined]) assert.equal(hinder({ enabled: true, reader }), null);
 });
 
@@ -90,7 +92,7 @@ test('failures and refusals are told in this screen\'s words', () => {
 
 test('the panel: nothing he wrote or the AI wrote can become markup, one black button at most, no style attribute', () => {
   const items = askItems(answer([{ ...cut(9, 10), why: '<img src=x>' }]), facts);
-  const list = { items, ticks: new Set([0]), misfits: new Map(), playing: null, canWrite: true, busy: false, main: true, left: leftOver(answer([])) };
+  const list = { items, ticks: new Set([0]), misfits: new Map(), playing: null, off: null, busy: false, main: true, left: leftOver(answer([])) };
   const markup = String(askPanel({ list }));
   assert.match(markup, /&lt;img src=x&gt;/);
   assert.match(markup, /Do this one/);
@@ -106,7 +108,7 @@ test('the panel: nothing he wrote or the AI wrote can become markup, one black b
 
 test('on the phone the answer can be read and heard, not used', () => {
   const items = askItems(answer([cut(9, 10)]), facts);
-  const markup = String(askPanel({ list: { items, ticks: new Set([0]), misfits: new Map(), playing: null, canWrite: false, busy: false, main: true, left: leftOver(answer([])) } }));
+  const markup = String(askPanel({ list: { items, ticks: new Set([0]), misfits: new Map(), playing: null, off: { text: ASK.phone, href: '' }, busy: false, main: true, left: leftOver(answer([])) } }));
   assert.doesNotMatch(markup, /type="checkbox"|data-askfor="do"|data-askfor="none"/);
   assert.match(markup, /data-askfor="play:0"/);
   assert.match(markup, /works on the laptop/);
@@ -116,7 +118,9 @@ test('the line over the text says only what he has to know', () => {
   assert.match(String(askLine({ phase: 'asking' })), /Looking through your words/);
   assert.match(String(askLine({ phase: 'ready', n: 4 })), /4 changes wait for your yes\./);
   assert.match(String(askLine({ phase: 'ready', n: 1 })), /1 change waits/);
-  for (const state of [{ phase: 'none' }, { phase: 'stale' }, { phase: 'ready', n: 0 }, { phase: 'accepted' }]) assert.equal(String(askLine(state)), '');
+  assert.match(String(askLine({ phase: 'ready', n: 0 })), /No change was found for your wish\./);
+  assert.match(String(askLine({ phase: 'stale' })), /the answer does not fit any more\./);
+  for (const state of [{ phase: 'none' }, { phase: 'accepted' }, { phase: 'skipped' }]) assert.equal(String(askLine(state)), '');
 });
 
 test('a place is heard with a second of the video before and after it, over what is cut', () => {

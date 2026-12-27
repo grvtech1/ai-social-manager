@@ -1,5 +1,6 @@
-// The captions of the edit in time (pure): which words stand on screen together and when, on the clock of the recording, for the picture over the player. The rules
-// are the render's own (src/media/captions.js chunkNarration, wordTimedCues, mergeShortCues, wrapText); test/v5-cap-cues.test.js holds these to them.
+// The captions of the edit in time (pure): which words stand on screen together and when, in seconds of the video, for the picture over the player (clock.model.js
+// videoTime turns its place in the recording into that). The rules are the render's own (src/media/captions.js chunkNarration, wordTimedCues, mergeShortCues,
+// wrapText); test/v5-cap-cues.test.js holds these to them.
 const ENDS = /[.!?…]["'’)]*$/;
 const PART = /[:;,]$/;
 const READABLE = 0.8; // seconds: a caption shorter than this takes a neighbour along
@@ -54,7 +55,7 @@ export function captionGroups(words, { maxWords, lines, chars, size }, { width, 
   return readable(cues, inBlock).map((c) => c.words);
 }
 
-/** The words a sentence shows, each with its time on the recording (at, end) and in the finished video (from, to). The server names the times where they are not word for word as heard. */
+/** The words a sentence shows, each with its time in the finished video. The server names the times (on the recording) where they are not word for word as heard. */
 function timed({ k, text, at: times }, spoken, clock) {
   const inVideo = (t) => {
     const n = Math.max(0, spoken.findLastIndex((w) => w.start <= t));
@@ -65,7 +66,7 @@ function timed({ k, text, at: times }, spoken, clock) {
   const step = spoken.length / texts.length; // 1, but in the moment after a cut, before the server has answered
   return texts.map((word, j) => {
     const [at, end] = times?.[j] ?? [spoken[Math.floor(j * step)].start, spoken[Math.min(spoken.length, Math.ceil((j + 1) * step)) - 1].end];
-    return { text: word, k, at, end, from: inVideo(at), to: inVideo(end) };
+    return { text: word, k, from: inVideo(at), to: inVideo(end) };
   });
 }
 
@@ -74,69 +75,65 @@ const READ = 0.4; // what a short caption keeps of its time when a neighbour com
 
 /** The words drawn inside their caption's new times, as the render does (src/edit/captions.js inside): in order, and each keeps a moment of its own. */
 function inside(words, from, to) {
-  const [t0, t1] = [words[0].at, words.at(-1).end];
-  if (words.every((w, i) => w.at >= from && w.end > w.at && w.end <= to && (!i || w.at > words[i - 1].at))) return words;
+  const [t0, t1] = [words[0].from, words.at(-1).to];
+  if (words.every((w, i) => w.from >= from && w.to > w.from && w.to <= to && (!i || w.from > words[i - 1].from))) return words;
   const own = [Math.max(from, t0), Math.min(to, t1)];
   const [a, b] = own[1] - own[0] >= (to - from) / 2 ? own : [from, to];
   const place = (t) => a + ((t - t0) * (b - a)) / (t1 - t0 || 1);
   const least = Math.min(0.02, (to - from) / words.length);
   return words.reduce((out, w, i) => {
-    const at = Math.min(Math.max(place(w.at), i ? out[i - 1].at + least : from), to - (words.length - i) * least);
-    return [...out, { ...w, at, end: Math.min(to, Math.max(place(w.end), at + least)) }];
+    const at = Math.min(Math.max(place(w.from), i ? out[i - 1].from + least : from), to - (words.length - i) * least);
+    return [...out, { ...w, from: at, to: Math.min(to, Math.max(place(w.to), at + least)) }];
   }, []);
 }
 
 /**
- * The sentences he moved, by the render's rule (src/edit/captions.js moveShifted): the caption on each side gives way, so two are never
- * up together, and every word stays inside its caption. A caption from another place in the recording (its sentence was moved in the video) is no neighbour.
+ * The sentences he moved, by the render's rule (src/edit/captions.js moveShifted): the caption on each side in the video gives way, so two are never
+ * up together, and every word stays inside its caption.
  */
 function moved(cues) {
   if (!cues.some((c) => c.by)) return cues;
-  const follows = (i) => i > 0 && i < cues.length && cues[i].from >= cues[i - 1].from;
   const kept = (c) => Math.max(AT_LEAST, Math.min(READ, c.to - c.from));
-  const starts = cues.reduce((out, c, i) => [...out, Math.max(follows(i) ? out[i - 1] + kept(cues[i - 1]) : 0, c.from + (c.by ?? 0))], []);
+  const starts = cues.reduce((out, c, i) => [...out, Math.max(i ? out[i - 1] + kept(cues[i - 1]) : 0, c.from + (c.by ?? 0))], []);
   return cues.map(({ by = 0, ...cue }, i) => {
-    const next = follows(i + 1) ? cues[i + 1] : null;
-    const ranOn = next && cue.to >= next.from - 0.001;
-    const goes = ranOn ? starts[i + 1] : Math.min(cue.to + by, next ? starts[i + 1] : Infinity);
-    const to = Math.max(goes, starts[i] + AT_LEAST);
-    const words = by ? cue.words.map((w) => ({ ...w, at: Math.max(0, w.at + by), end: Math.max(0, w.end + by) })) : cue.words;
-    return { ...cue, from: starts[i], to, words: words.length ? inside(words, starts[i], to) : words };
+    const ranOn = i + 1 < cues.length && cue.to >= cues[i + 1].from - 0.001;
+    const to = Math.max(ranOn ? starts[i + 1] : Math.min(cue.to + by, starts[i + 1] ?? Infinity), starts[i] + AT_LEAST);
+    const words = by ? cue.words.map((w) => ({ ...w, from: Math.max(0, w.from + by), to: Math.max(0, w.to + by) })) : cue.words;
+    return { ...cue, from: starts[i], to, words: inside(words, starts[i], to) };
   });
 }
 
 /**
- * [{ k, from, to, words: [{ text, k, at }] }]: every caption of the edit, in order, on the clock of the recording; one with no words = a sentence whose caption he hid.
- * rows: captionRows(); look: captionStyle(); clock: outputClock(); width(text), room: as linesOf.
+ * [{ k, from, to, words: [{ text, k, from, to }] }]: every caption of the edit, in seconds of the video and in its order; after them, with no words, the sentences
+ * whose caption he hid. rows: captionRows(); look: captionStyle(); clock: videoClock(); width(text), room: as linesOf.
  */
 export function captionCues(doc, rows, look, { clock, width, room }) {
   const runs = rows.flatMap((r) => {
     const spoken = doc.lines[r.k].words.map((i) => doc.words[i]).filter((w) => w.kept);
     if (!spoken.length) return [];
-    // His move is in seconds of the video; a sentence played faster takes more of the recording for it.
-    const by = r.hide ? 0 : ((r.shift ?? 0) / 10) * clock.rates[spoken[0].i];
-    return [{ k: r.k, point: pointOf(r.id), by, at: spoken[0].start, end: spoken.at(-1).end, from: clock.starts[spoken[0].i], words: r.hide ? [] : timed(r, spoken, clock) }];
+    const last = spoken.at(-1);
+    return [{ k: r.k, point: pointOf(r.id), by: r.hide ? 0 : (r.shift ?? 0) / 10, from: clock.starts[spoken[0].i], to: clock.starts[last.i] + (last.end - last.start) / clock.rates[last.i], words: r.hide ? [] : timed(r, spoken, clock) }];
   }).reduce((out, next) => {
     const last = out.at(-1);
-    return last?.point === next.point && last.by === next.by && last.words.length && next.words.length ? [...out.slice(0, -1), { ...last, end: next.end, words: [...last.words, ...next.words] }] : [...out, next];
+    return last?.point === next.point && last.by === next.by && last.words.length && next.words.length ? [...out.slice(0, -1), { ...last, to: next.to, words: [...last.words, ...next.words] }] : [...out, next];
   }, []);
-  return moved(runs.flatMap((run, i) => {
-    if (!run.words.length) return [{ k: run.k, from: run.at, to: run.end, words: [] }];
+  const shown = runs.flatMap((run, i) => {
     const next = runs[i + 1];
     const more = runs.slice(i + 1).some((r) => r.point === run.point && r.words.length); // after a hidden sentence
-    const goes = (last, start) => (more ? start : Math.min(last + STAYS, start ?? Infinity));
-    const groups = captionGroups(run.words, look, { width, room, until: goes(run.words.at(-1).to, next?.from) });
-    return groups.map((words, j) => ({ k: words[0].k, from: words[0].at, to: Math.max(words.at(-1).end, groups[j + 1]?.[0].at ?? goes(run.end, next?.at)), words, ...(run.by ? { by: run.by } : {}) }));
-  }));
+    const goes = (last) => (more ? next.from : Math.min(last + STAYS, next?.from ?? Infinity));
+    const groups = run.words.length ? captionGroups(run.words, look, { width, room, until: goes(run.words.at(-1).to) }) : [];
+    return groups.map((words, j) => ({ k: words[0].k, from: words[0].from, to: Math.max(words.at(-1).to, groups[j + 1]?.[0].from ?? goes(run.to)), words, ...(run.by ? { by: run.by } : {}) }));
+  });
+  return [...moved(shown), ...runs.filter((r) => !r.words.length).map(({ k, from, to }) => ({ k, from, to, words: [] }))];
 }
 
-/** The caption at time t; with `near`, between two sentences, the next one (or the last), so a still player shows one too. None in a sentence without a caption. */
+/** The caption at second t of the video; with `near`, between two sentences, the next one (or the last), so a still player shows one too. None in a sentence without a caption. */
 export function cueAt(cues, t, { near = false } = {}) {
-  const there = cues.find((c) => t >= c.from && t < c.to);
-  if (there) return there.words.length ? there : null;
-  const full = near ? cues.filter((c) => c.words.length) : [];
+  const there = cues.filter((c) => t >= c.from && t < c.to);
+  const full = cues.filter((c) => c.words.length);
+  if (there.length || !near) return there.find((c) => c.words.length) ?? null;
   return full.find((c) => c.from >= t) ?? full.at(-1) ?? null;
 }
 
 /** The number of the word being said in a caption. */
-export const wordAt = (cue, t) => Math.max(0, cue.words.findLastIndex((w) => w.at <= t));
+export const wordAt = (cue, t) => Math.max(0, cue.words.findLastIndex((w) => w.from <= t));

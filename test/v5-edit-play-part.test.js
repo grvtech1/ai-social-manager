@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { placeWords, rowsOf } from '../public/v5/features/edit/changes.model.js';
 import { heardFromTo, sectionOf, statusText } from '../public/v5/features/edit/window.model.js';
 import { PART } from '../public/v5/strings/en.part.js';
-import { TAKE_ID, fakeVideo, open } from './v5-edit-route-kit.js';
-import { world } from './v5-over-fixture.js';
+import { TAKE_ID, fakeVideo, open, place } from './v5-edit-route-kit.js';
+import { CLIP, LAY, PLACES, world } from './v5-over-fixture.js';
 
 const part = (p) => p.shown('#e-part').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -58,7 +58,7 @@ test('two presses choose a part, in any order, and cut nothing; it plays alone; 
 });
 
 test('a sentence that is out is not taken, and is said; Escape gives up', async (t) => {
-  const p = await open(t, {});
+  const p = await open(t, { video: fakeVideo() });
   await p.click({ part: 'pick' });
   await p.click({ goline: '99' });
   assert.match(part(p), new RegExp(PART.out));
@@ -67,7 +67,7 @@ test('a sentence that is out is not taken, and is said; Escape gives up', async 
 });
 
 test('Preview this section takes the chosen part, and says that a section is shorter', async (t) => {
-  const p = await open(t, { realCommands: false });
+  const p = await open(t, { video: fakeVideo(), realCommands: false });
   await p.click({ part: 'pick' });
   await p.click({ w: '1' });
   await p.click({ w: '30' });
@@ -90,4 +90,51 @@ test('in What changed: Play plays the place of that change, a second press stops
   assert.match(p.shown('#e-changes'), /data-chg="play:0"[^>]*>Stop</);
   await p.click({ chg: 'play:0' });
   assert.equal(video.paused, true);
+});
+
+const over = { files: [CLIP], reads: { '/api/content/cnt_1/editor/over': () => ({ taken: null, places: PLACES, lay: LAY, used: [CLIP], files: [CLIP], next: null }) } };
+/** He begins to choose a part; `first`: he has pressed its first sentence too. */
+async function choosing(p, first) { await p.click({ part: 'pick' }); if (first) await p.click({ w: '30' }); }
+
+test('another panel opens: "Play a part" ends, so his presses and Escape are the panel\'s', async (t) => {
+  for (const [name, press, slot] of [['effects', { fxline: '1' }, '#e-fx'], ['captions', { cs: 'open:captions' }, '#e-cs'], ['what changed', { chg: 'toggle' }, '#e-changes'], ['ask', { askfor: 'open' }, '#e-ask'], ['a file over his words', { ovOpen: 'line 1' }, '#e-ov']]) {
+    const p = await open(t, { ...over, video: fakeVideo(), history: true });
+    p.node('#e-fx').querySelector = () => place(); // the box of the effects' panel
+    await choosing(p, name !== 'ask');
+    await p.click(press);
+    assert.notEqual(p.shown(slot), '', name);
+    assert.equal(part(p), PART.open, `${name}: nothing is chosen under it`);
+    await p.key('Escape');
+    assert.equal(p.shown(slot), '', `${name}: Escape closes the panel`);
+  }
+});
+
+test('"Put it on other words" gets both presses, and "Preview this section" takes the words of the file, although a part was chosen before', async (t) => {
+  const p = await open(t, { ...over, video: fakeVideo() });
+  await p.click({ goline: '0' });
+  await p.click({ ovOpen: 'line 0' });
+  await p.click({ ovFile: CLIP.id });
+  await p.key('Escape');
+  await choosing(p, true);
+  await p.click({ w: '40' });
+  assert.match(part(p), /Play this part/);
+  await p.click({ ins: '1', over: '0' });
+  await p.click({}, { id: 'e-winbtn' });
+  assert.equal(p.writes.find((w) => w.path.endsWith('/window-preview')).body.fromWord ?? 0, 0);
+  assert.ok(!p.texts('#e-winsay').some((said) => said.includes(PART.over)), 'the short file, not the long part');
+  await p.click({ ovDo: 'move' });
+  await p.click({ w: '1' });
+  await p.click({ w: '4' });
+  assert.match(p.shown('#e-doc'), /data-sel="over">Put it here</);
+});
+
+test('without a video on the page there is nothing to play: no part, no last change, no Play in What changed and in the bar over chosen words', async (t) => {
+  const p = await open(t, { history: true, spots: [[{ takeId: TAKE_ID, word: 20 }]] });
+  await p.click({ w: '20' });
+  assert.equal(part(p), '');
+  await p.click({ chg: 'toggle' });
+  assert.doesNotMatch(p.shown('#e-changes'), /data-chg="play/);
+  await p.key('ArrowRight', { shift: true, word: 2 });
+  assert.match(p.shown('#e-doc'), /data-sel="apply"/);
+  assert.doesNotMatch(p.shown('#e-doc'), /data-sel="play"/);
 });

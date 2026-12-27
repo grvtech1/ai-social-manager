@@ -12,7 +12,7 @@ import { measure, wrapText } from '../src/media/fonts.js';
 import { captionCues, cueAt, linesOf, wordAt } from '../public/v5/features/edit/cap.cues.js';
 import { captionRows, captionStyle, hideCommand } from '../public/v5/features/edit/cap.model.js';
 import { captionSpot, DROP, EM } from '../public/v5/features/edit/cap.sample.js';
-import { outputClock, pauseRules } from '../public/v5/features/edit/clock.model.js';
+import { outputClock, pauseRules, videoClock, videoTime } from '../public/v5/features/edit/clock.model.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { baseProject, takeWords } from './edit-diff-helpers.js';
 
@@ -135,6 +135,8 @@ test('the letters are as large, and stand as high, as the renderer sets them: by
 const words = takeWords(48);
 const run = (pkg, command) => applyEditorCommand({ package: pkg }, command, { takeWords: words, takeLimit: 30 }).project.package;
 const docOf = (pkg) => buildDoc({ pkg, take: { id: 'tk_a', words }, rules: pauseRules(1) });
+/** A time in his recording as a time of the video. */
+const inVideo = (pkg, t) => { const doc = docOf(pkg); return videoTime(doc, outputClock(doc))(t); };
 function cuesOf(pkg, opts) {
   const doc = docOf(pkg);
   const look = captionStyle(pkg, withCaptions({}));
@@ -146,42 +148,91 @@ test('at a time: the caption and the word being said; between two sentences a st
   const cues = cuesOf(pkg);
   assert.ok(cues.every((c, i) => c.to > c.from && (i === 0 || c.from >= cues[i - 1].to - 1e-9)), 'in order, one at a time');
   const heard = cuesOf(pkg, { heard: true });
-  const at = words[3].start + 0.01;
+  const at = inVideo(pkg, words[3].start + 0.01);
   const cue = cueAt(heard, at);
   assert.equal(cue.words[wordAt(cue, at)].text, 'w3', 'word for word when the words are his');
   assert.equal(cueAt(heard, 9999), null);
   assert.equal(cueAt(heard, 9999, { near: true }), heard.at(-1));
   const row = captionRows(docOf(pkg), captionLinesFor(pkg, { tk_a: words }))[0];
   const quiet = cuesOf(run(pkg, hideCommand(row)));
-  assert.equal(cueAt(cues, words[1].start).k, 0);
-  for (const near of [false, true]) assert.equal(cueAt(quiet, words[1].start, { near }), null);
+  const second = inVideo(pkg, words[1].start);
+  assert.equal(cueAt(cues, second).k, 0);
+  for (const near of [false, true]) assert.equal(cueAt(quiet, second, { near }), null);
   assert.equal(cueAt(quiet, -1, { near: true }).k, 1, 'the next one that has words');
-  const cut = cuesOf(run(pkg, { type: 'words.cut', takeId: 'tk_a', ranges: [{ firstWord: 0, lastWord: 1 }], cut: true }));
-  assert.equal(cut[0].from, words[2].start, 'it starts with the first word he keeps');
+  const cut = run(pkg, { type: 'words.cut', takeId: 'tk_a', ranges: [{ firstWord: 0, lastWord: 1 }], cut: true });
+  assert.equal(cuesOf(cut)[0].from, inVideo(cut, words[2].start), 'it starts with the first word he keeps');
 });
 
-test('a caption he moved: it and its neighbours stand as long, and colour each word at the same moment, as in the video', () => {
+/** A recording of a few sentences with words cut out of it, some sentences without a caption, and its sentences in another order in the video. */
+function talk(roll) {
+  const sentences = point(roll);
+  const said = sentences.flat();
+  const words = said.map((w) => ({ ...w, line: sentences.findIndex((s) => s.includes(w)), kept: roll() > 0.25 }));
+  const lines = sentences.map((s, k) => ({ k, words: s.map((w) => w.i) }));
+  const order = roll() < 0.5 ? lines : lines.map((l) => ({ l, at: roll() })).sort((a, b) => a.at - b.at).map(({ l }) => l);
+  return { doc: { words, lines, rules: pauseRules(1) }, order: order.filter((l) => l.words.some((i) => words[i].kept)) };
+}
+const ms = (t) => Math.round(t * 1000) / 1000; // the clip's words come in whole milliseconds (src/edit/plan.js)
+
+test('a caption he moved, with words cut out before it and sentences in another order: at every moment that is played the page shows the caption of the video, with the same word coloured', () => {
   const roll = dice(23);
   const look = captionStyle({ editSettings: { captions: {} } }, withCaptions({}));
-  let squeezed = 0;
-  for (let n = 0; n < 200; n += 1) {
-    const sentences = point(roll);
-    const said = sentences.flat();
-    const doc = { words: said, lines: sentences.map((s, k) => ({ k, words: s.map((w) => w.i) })) };
-    const shifts = sentences.map(() => (roll() < 0.5 ? 0 : Math.round(roll() * 30 - 15)));
-    const cuesWith = (shiftOf) => captionCues(doc, sentences.map((s, k) => ({ k, id: `p${k}:1`, text: textOf(s), shift: shiftOf(k) })), look, { clock: { starts: said.map((w) => w.start), rates: said.map(() => 1) }, width: (text) => measure(text, look.size, 800), room: 1047 });
-    const still = cuesWith(() => 0);
-    const ms = (t) => Math.round(t * 1000) / 1000; // the clip's words come in whole milliseconds (src/edit/plan.js)
-    const video = moveShifted(still.map((c) => ({ start: ms(c.from), end: ms(c.to), shift: shifts[c.k], wordTimes: c.words.map((w) => ({ start: ms(w.at), end: ms(w.end) })) })));
-    const mine = cuesWith((k) => shifts[k]);
-    assert.deepEqual(mine.map((c) => textOf(c.words)), still.map((c) => textOf(c.words)), `recording ${n}: the same words together`);
+  let [squeezed, seen, elsewhere] = [0, 0, 0];
+  for (let n = 0; n < 300; n += 1) {
+    const { doc, order } = talk(roll);
+    const shifts = doc.lines.map(() => (roll() < 0.5 ? 0 : Math.round(roll() * 30 - 15)));
+    const hidden = order.length > 2 && n % 4 === 0 ? order[1].k : -1;
+    const rows = (shiftOf) => order.map(({ k, words }) => ({ k, id: `p${k}:1`, text: textOf(words.map((i) => doc.words[i]).filter((w) => w.kept)), shift: shiftOf(k), ...(k === hidden ? { hide: true } : {}) }));
+    const clock = videoClock(doc, rows(() => 0), outputClock(doc, { rules: doc.rules }));
+    const cuesWith = (shiftOf) => captionCues(doc, rows(shiftOf), look, { clock, width: (text) => measure(text, look.size, 800), room: 1047 });
+    const still = cuesWith(() => 0).filter((c) => c.words.length);
+    const video = moveShifted(still.map((c) => ({ start: ms(c.from), end: ms(c.to), text: textOf(c.words), shift: shifts[c.k], wordTimes: c.words.map((w) => ({ start: ms(w.from), end: ms(w.to) })) })));
+    const cues = cuesWith((k) => shifts[k]);
+    const mine = cues.filter((c) => c.words.length);
+    assert.deepEqual(mine.map((c) => textOf(c.words)), video.map((c) => c.text), `recording ${n}: the same words together`);
     const near = (a, b, what) => assert.ok(Math.abs(a - b) < 0.004, `recording ${n}, ${what}: ${a}, in the video ${b}`);
     mine.forEach((c, j) => {
       near(c.from, video[j].start, `caption ${j} comes`);
       near(c.to, video[j].end, `caption ${j} goes`);
-      c.words.forEach((w, i) => { near(w.at, video[j].wordTimes[i].start, `caption ${j}, word ${i} starts`); near(w.end, video[j].wordTimes[i].end, `caption ${j}, word ${i} ends`); });
-      if (c.words.some((w, i) => Math.abs(w.at - still[j].words[i].at - (shifts[c.k] / 10)) > 0.01)) squeezed += 1;
+      c.words.forEach((w, i) => { near(w.from, video[j].wordTimes[i].start, `caption ${j}, word ${i} starts`); near(w.to, video[j].wordTimes[i].end, `caption ${j}, word ${i} ends`); });
+      if (c.words.some((w, i) => Math.abs(w.from - still[j].words[i].from - (shifts[c.k] / 10)) > 0.01)) squeezed += 1;
     });
+    // what he sees while the recording plays: the moments of each word he keeps
+    const inVideo = videoTime(doc, clock);
+    for (const w of doc.words.filter((x) => x.kept)) {
+      for (const part of [0.1, 0.5, 0.9]) {
+        const t = w.start + (w.end - w.start) * part;
+        const at = clock.starts[w.i] + t - w.start;
+        near(inVideo(t), at, `the moment of word ${w.i}`);
+        if (video.some((c) => [c.start, c.end, ...c.wordTimes.map((x) => x.start)].some((edge) => Math.abs(edge - at) < 0.01))) continue;
+        const there = video.find((c) => at >= c.start && at < c.end) ?? null;
+        const shown = cueAt(cues, inVideo(t));
+        assert.equal(shown && textOf(shown.words), there && there.text, `recording ${n}, ${at.toFixed(2)} s of the video`);
+        if (there) assert.equal(wordAt(shown, inVideo(t)), Math.max(0, there.wordTimes.findLastIndex((x) => x.start <= at)), `recording ${n}, the word at ${at.toFixed(2)} s`);
+        seen += 1;
+        if (there && !doc.lines[w.line].words.some((i) => there.text.includes(doc.words[i].text))) elsewhere += 1;
+      }
+    }
   }
-  assert.ok(squeezed > 50, `captions whose words had to be drawn inside: ${squeezed}`);
+  assert.ok(squeezed > 50 && seen > 3000 && elsewhere > 20, `captions whose words had to be drawn inside: ${squeezed}; moments looked at: ${seen}; under the words of another sentence: ${elsewhere}`);
+});
+
+test('"Earlier" over a cut: 4 seconds are cut out between two sentences, and the second one\'s caption comes a second earlier, under the last words of the first', () => {
+  const at = (start, end, text, kept, line) => ({ start, end, text, kept, line });
+  const words = [at(0, 1, 'Seeds', true, 0), at(1, 2, 'grow.', true, 0), at(2, 3, 'umm', false, 1), at(3, 6, 'umm', false, 1), at(6, 7, 'Roots', true, 2), at(7, 8, 'too.', true, 2)].map((w, i) => ({ ...w, i }));
+  const doc = { words, lines: [0, 1, 2].map((k) => ({ k, words: words.filter((w) => w.line === k).map((w) => w.i) })), rules: pauseRules(1) };
+  const look = captionStyle({ editSettings: { captions: {} } }, withCaptions({}));
+  const clock = outputClock(doc, { rules: doc.rules });
+  const cues = captionCues(doc, [{ k: 0, id: 'a:1', text: 'Seeds grow.', shift: 0 }, { k: 2, id: 'b:1', text: 'Roots too.', shift: -10 }], look, { clock, width: (text) => measure(text, look.size, 800), room: 1047 });
+  const shown = (t) => cueAt(cues, videoTime(doc, clock)(t))?.k;
+  assert.deepEqual([0.25, 0.75, 1.25, 1.75].map(shown), [0, 0, 2, 2]);
+});
+
+test('in a pause that the video makes shorter the caption waits with him, and comes as long before its words as in the video', () => {
+  const words = [['Seeds', 0, 0.5], ['grow.', 0.5, 1], ['Roots', 4, 4.5], ['too.', 4.5, 5]].map(([text, start, end], i) => ({ i, text, start, end, kept: true, line: i < 2 ? 0 : 1 }));
+  const doc = { words, lines: [{ k: 0, words: [0, 1] }, { k: 1, words: [2, 3] }], rules: pauseRules(1) };
+  const clock = outputClock(doc, { rules: doc.rules });
+  assert.equal(clock.starts[2], 1.3);
+  const inVideo = videoTime(doc, clock);
+  assert.deepEqual([1, 2, 3.7, 3.9, 4].map((t) => Math.round(inVideo(t) * 100) / 100), [1, 1, 1, 1.2, 1.3]);
 });

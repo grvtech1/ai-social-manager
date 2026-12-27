@@ -71,7 +71,6 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
   const press = async (key, code) => {
     for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code });
   };
-  const text = (selector) => evalJs(`${q(selector)}?.innerText ?? ""`);
   const says = (selector, words) => wait(`(${q(selector)}?.innerText ?? "").includes(${JSON.stringify(words)})`);
   const draftOf = (id) => evalJs(`fetch("/api/content/${id}/editor").then((r) => r.json()).then((j) => j.data)`);
   const openEdit = async (id, width, height) => {
@@ -89,6 +88,8 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
     fs.writeFileSync(path.join(SHOTS, `${name}.jpg`), Buffer.from(shot.data, 'base64'));
   };
   const noSideways = async (width) => assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, `${width}: no sideways scroll`);
+  /** On a phone: these words stand between the player and the open sheet, so he sees what plays. */
+  const inBetween = (words, sheet) => evalJs(`(() => { const box = (e) => e.getBoundingClientRect(); const on = [...document.querySelectorAll(${JSON.stringify(words)})].map(box); const [top, bottom] = [box(document.querySelector('#e-preview')).bottom, box(document.querySelector(${JSON.stringify(sheet)})).top]; return on.length > 0 && on.every((r) => r.top >= top && r.bottom <= bottom) ? '' : JSON.stringify({ top, bottom, on: on.map((r) => [r.top, r.bottom]) }); })()`);
   /** Every black button he can see; a view has one at the most. */
   const blacks = () => evalJs('[...document.querySelectorAll("#view .btn.k")].filter((b) => b.getClientRects().length && getComputedStyle(b).visibility !== "hidden").map((b) => b.innerText)');
   /** The worker's part, in this process: the waiting wish is taken, the made-up AI answers it. Returns the wish. */
@@ -195,6 +196,7 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
       const play = `.afc-item:nth-child(${item + 1}) [data-askfor^="play:"]`;
       await click(play);
       await wait('document.querySelector(".afc-item.on") !== null && [...document.querySelectorAll("#view video")].some((v) => !v.paused)');
+      if (width < 640) assert.equal(await inBetween('.tx .w.sel', '#e-ask .fxp'), '', 'what plays is in sight');
       await shoot(`ask-play-${width}`);
       await click('.afc-item.on [data-askfor^="play:"]');
       await wait('document.querySelector(".afc-item.on") === null');
@@ -210,9 +212,22 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
       await shoot(`ask-done-${width}`);
       await noSideways(width);
 
+      // he writes his next wish; what is said above the box goes with Undo, his words and the keyboard stay
+      await evalJs(`(() => { window.box = ${q('#e-ask-text')}; window.box.focus(); })()`);
+      await send('Input.insertText', { text: 'music thoda kam karo' });
       await click('#e-ask [data-askfor="undo"]');
       await wait(`fetch("/api/content/${id}/editor").then((r) => r.json()).then((j) => j.data.project.package.takePlan.lines.every((l) => l.status !== "dropped"))`);
       assert.equal(await evalJs('document.querySelectorAll(".w.cut").length'), 0, 'one Undo took all of them back');
+      await wait(`${q('.afc-done')} === null`);
+      assert.deepEqual(await evalJs(`[${q('#e-ask-text')} === window.box, window.box.value, document.activeElement?.closest('#e-ask') !== null]`), [true, 'music thoda kam karo', true]);
+      await evalJs(`(() => { window.box.value = ''; window.box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await click('[data-askfor="send"]');
+      await says('#e-ask', '3 letters or more');
+      await evalJs('window.box.focus()');
+      await send('Input.insertText', { text: 'captions bade karo' });
+      await click(`[data-w="${await evalJs('document.querySelectorAll(".ln:not(.dropped) button.w")[8].dataset.w')}"]`);
+      await wait('document.querySelectorAll(".w.cut").length > 0 && document.querySelector(".saved")?.innerText.includes("Saved in your draft")');
+      assert.deepEqual(await evalJs(`[${q('#e-ask-text')} === window.box, window.box.value]`), [true, 'captions bade karo'], 'a cut in between takes nothing from the box');
       assert.deepEqual(errors, []);
     });
   }
@@ -251,7 +266,8 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
       assert.equal((await draftOf(ids[name])).rev, rev, 'nothing was cut by these presses');
 
       // a change of his: at once one press plays it, and so does its line in What changed
-      await click(`[data-w="${await word(4, 1)}"]`);
+      const changed = await word(4, 1);
+      await click(`[data-w="${changed}"]`);
       await wait('document.querySelector(".saved")?.innerText.includes("Saved in your draft") && document.querySelector(\'[data-part="changed"]\') !== null');
       assert.equal(await inSight('[data-part="changed"]'), true);
       await noSideways(width);
@@ -262,6 +278,7 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
       await click('#e-chg-open');
       await click('.chg-play');
       await wait(`${playing} && document.querySelector(".chg-play")?.textContent === "Stop"`);
+      if (width < 640) assert.equal(await inBetween(`.tx [data-w="${changed}"]`, '#e-changes .fxp'), '', 'the place that plays is in sight');
       await shoot(`changed-list-${width}`);
       await noSideways(width);
       await wait(`!(${playing}) && document.querySelector(".chg-play")?.textContent === "Play"`, 8000);
@@ -330,10 +347,13 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
     await click('[data-askfor="close"]');
     await click('.ln:nth-of-type(1) button.w:nth-of-type(6), button.w[data-w="5"]');
     await wait('document.querySelector(".saved")?.innerText.includes("Saved in your draft")');
-    assert.equal(await text('#e-askline'), '', 'an old answer is no news');
+    await says('#e-askline', 'Your video changed, so the answer does not fit any more.');
+    await shoot('ask-stale-closed-1280');
     await openAsk();
     await says('#e-ask', 'does not fit any more. Ask again.');
     await shoot('ask-stale-1280');
+    await click('[data-askfor="close"]');
+    await wait(`${q('#e-askline')}.innerText === ''`); // he has seen it
     assert.deepEqual(errors, []);
   });
 
@@ -341,7 +361,8 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
   const none = { baseVersionId: 'v', draftRev: null, request: 'x', items: [], skipped: [], reply: '', by: 'ai', model: 'm', truncated: false };
   for (const [name, status, body, words, has] of [
     ['off', 404, { ok: false, data: null, error: { code: 'suggest_not_enabled', message: 'Off' } }, 'Ask for changes is switched off.', 'a[href^="#/settings/ai"]'],
-    ['nokey', 200, data({ reader: 'noKey' }), 'It needs a free Gemini key, and none is saved.', 'a[href^="#/settings/ai"]'],
+    ['nokey', 200, data({ reader: 'noKey' }), 'It needs a free Gemini key, and none is saved.', 'a[href^="#/settings/accounts?field=gemini_api_key"]'],
+    ['unknown', 200, data({ reader: 'unknown' }), 'the free AI cannot suggest changes here.', '#e-ask-title'],
     ['google', 200, data({}), "Google's free AI as text, never the picture or the sound.", '#e-ask-text'],
     ['phone', 200, data({ canWrite: false }), 'Asking works on the laptop, not on the phone.', '#e-ask-title'],
     ['failed', 200, data({ id: 'job_x', status: 'failed', request: 'Cut what I say twice', error: 'The free AI limit is reached' }), 'There is no answer.', '#e-ask-text'],

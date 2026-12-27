@@ -8,12 +8,13 @@ import { fmt } from '../../strings/en.js';
 import { CHANGES as C } from '../../strings/en.edit-changes.js';
 import { detailOf, goBackCount, linesOfSpots, placeWords, rowsOf, stepKey } from './changes.model.js';
 import { changesPanel } from './changes.view.js';
+import { bringInSight } from './in-sight.js';
 
 const BESIDE = 1; // s heard before and after the place
 
 const why = (err) => (Number.isInteger(err?.status) ? [err.message, err.hint].filter(Boolean).join(' ') : C.noAnswer);
 
-export function createChanges({ root, api, calls, id, state, run, blocked, apply, readAgain, flush, mark, failed, skipped, travelled, onOpen = () => {}, only = { key: () => null }, stopPlay = () => {}, signal, win = globalThis, now = Date.now }) {
+export function createChanges({ root, api, calls, id, state, run, blocked, apply, readAgain, flush, mark, failed, skipped, travelled, onOpen = () => {}, only = { key: () => null, can: () => false }, stopPlay = () => {}, signal, win = globalThis, now = Date.now }) {
   const $ = (sel) => root.querySelector(sel);
   let shown = false;
   let open = null; // { index, key } of the opened line
@@ -38,13 +39,13 @@ export function createChanges({ root, api, calls, id, state, run, blocked, apply
     const spots = draft().history[index]?.spots;
     const words = placeWords(spots, doc, s.take.roll);
     if (!words) return;
-    $(`.ln[data-line="${linesOfSpots(spots, doc, s.take.roll)[0]}"]`)?.scrollIntoView({ block: 'center' });
+    bringInSight($, win, { k: linesOfSpots(spots, doc, s.take.roll)[0], word: words.fromWord });
     only.start(`change:${index}`, words, { beside: BESIDE });
   }
 
   function markup() {
     const { s, doc } = state();
-    const rows = rowsOf({ history: s.draft.history, doc, roll: s.take.roll, now: now() });
+    const rows = rowsOf({ history: s.draft.history, doc, roll: s.take.roll, now: now() }).map((r) => (only.can() ? r : { ...r, play: null }));
     const item = open && s.draft.history[open.index];
     const words = item && detail ? (detail.failed === undefined ? detailOf(detail, { doc, roll: s.take.roll, applied: item.applied }) : detail) : null;
     return String(changesPanel({ rows, open: open?.index ?? null, detail: words, say: say?.rev === s.draft.rev ? say : null, busy, locked: s.draft.stale, playing: playing() }));

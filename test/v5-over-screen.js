@@ -60,7 +60,7 @@ export async function screen(over = {}) {
   const told = [];
   const video = { currentTime: 0, paused: true };
   const player = {
-    video: () => video, now: () => video.currentTime, paused: () => video.paused,
+    video: () => video, ready: () => true, now: () => video.currentTime, paused: () => video.paused,
     seek: (t) => { video.currentTime = t; told.push(`seek ${Math.round(t * 100) / 100}`); },
     play: () => { video.paused = false; told.push('play'); },
     stop: () => { if (!video.paused) told.push('stop'); video.paused = true; only.playing(false); },

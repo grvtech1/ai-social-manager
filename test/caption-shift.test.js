@@ -213,7 +213,7 @@ test('the player moves the same sentence by the same time, at once', () => {
   assert.equal(after.length, before.length);
   assert.ok(Math.abs(after[at].from - (before[at].from - 0.4)) < 1e-9, `${after[at].from} ${before[at].from}`);
   assert.ok(after.every((c, i) => i === 0 || c.from >= after[i - 1].to - 1e-9), 'never two at once');
-  assert.ok(Math.abs(after[at].words[0].at - (before[at].words[0].at - 0.4)) < 1e-9, 'the colour follows too');
+  assert.ok(Math.abs(after[at].words[0].from - (before[at].words[0].from - 0.4)) < 1e-9, 'the colour follows too');
 });
 
 test('beside the caption: Earlier and Later, and under it how far it stands; the ends of the range are held', () => {

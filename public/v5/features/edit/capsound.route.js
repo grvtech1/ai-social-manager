@@ -9,6 +9,7 @@ import { html } from '../../core/html.js';
 import { focusKey, focusTarget } from './controls.model.js';
 import { captionRows, captionStyle, hideCommand, lineCommand, shiftCommand, shiftWords, sizeCommand, slipsOf } from './cap.model.js';
 import { captionCues } from './cap.cues.js';
+import { videoClock, videoTime } from './clock.model.js';
 import { capRows } from './roll.plan.model.js';
 import { captionsLine, captionsPanel, onScreenView } from './cap.view.js';
 import { captionSpot } from './cap.sample.js';
@@ -49,8 +50,9 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     const heard = s.pkg?.language === 'en' && settings()?.production?.captions?.source === 'spoken';
     const rows = captionRows(doc, s.captionLines, { heard });
     const spot = captionSpot(s.pkg, settings());
-    const cues = captionCues(doc, s.take?.roll ? capRows(rows, doc, s.take.roll) : rows, look, { clock, width: (text) => measure(text, look.size), room: spot.room });
-    known = { doc, editor: s.raw.editor, look, rows, unused: s.captionLines?.unused ?? [], cues, spot };
+    const played = videoClock(doc, rows, clock);
+    const cues = captionCues(doc, s.take?.roll ? capRows(rows, doc, s.take.roll) : rows, look, { clock: played, width: (text) => measure(text, look.size), room: spot.room });
+    known = { doc, editor: s.raw.editor, look, rows, unused: s.captionLines?.unused ?? [], cues, inVideo: videoTime(doc, played), spot };
     return known;
   }
   const rowAt = (k) => now().rows.find((r) => r.k === k);
@@ -181,9 +183,9 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
   /** Called after every redraw of the screen. */
   function draw() {
     if (signal.aborted || !state().doc) return;
-    const { cues, look, spot } = now();
+    const { cues, inVideo, look, spot } = now();
     bar();
-    stage.show({ cues, look, spot, near: still || mode === 'captions' });
+    stage.show({ cues, inVideo, look, spot, near: still || mode === 'captions' });
     drawPanel();
     sound.drawn();
   }
