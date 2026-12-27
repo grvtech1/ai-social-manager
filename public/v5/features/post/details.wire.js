@@ -27,6 +27,7 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
   const lock = () => lockOf({
     posts: detail()?.posts ?? [], itemState: detail()?.item?.state ?? '', stopped: Boolean(stoppedLine(detail())),
     settled: settled(state().rows, data().states, data().closed),
+    left: data().states.some((s) => !s.sent) || state().rows.some((r) => r.canPost),
   });
   const current = () => values(data().pkg, ui.draft);
   const torn = () => conflicts(data().pkg, ui).length > 0; // a saved value moved under his: he chooses before anything is saved

@@ -24,6 +24,8 @@ const TRY_AGAIN = new Set(['failed', 'missed', 'cancelled']); // ended without r
 const DROPPED = Object.freeze({ rejected: 'videoRejected', cancelled: 'videoCancelled' }); // video states that send nothing more
 // Video states in which, with no approval, approving is refused (store.js approve needs review_required) and nothing moves it back.
 const CLOSED = Object.freeze({ published: 'closed', approved: 'noApproval' });
+/** For this long after its time a waiting post is being sent, not late: the worker takes a moment ("Post now", "Try again"). */
+const SENDING_MS = 3 * 60_000;
 const WARN = new Set(['held_for_review', 'needs_reconciliation', 'failed', 'missed']);
 // The reasons publisher.js writes on the approval it takes back when it holds a post.
 const HELD_BY = Object.freeze({
@@ -72,7 +74,9 @@ function caseKey(row, { currentApprovalId, itemState, paused, exportOnly, closed
     if (Object.hasOwn(DROPPED, itemState)) return DROPPED[itemState];
     if (paused) return 'paused';
     if (exportOnly) return 'exportOnly';
-    return Date.parse(row.scheduled_at ?? '') <= now ? 'late' : '';
+    const past = now - Date.parse(row.scheduled_at ?? '');
+    if (!(past >= 0)) return ''; // its time is ahead, or it has none
+    return past < SENDING_MS ? 'sending' : 'late';
   }
   if (row.state === 'needs_reconciliation') {
     if (!row.needsManualCheck) return '';
@@ -98,7 +102,7 @@ function textOf(row, ctx) {
   const todo = fmt(words, values);
   const tone = row.state === 'published' ? 'ok' : WARN.has(row.state) || known === S.unknown ? 'warn' : 'len';
   const again = TRY_AGAIN.has(row.state) && !Object.hasOwn(DROPPED, ctx.itemState) && !closed;
-  return line(known.word, todo, tone, { open: again, again, say });
+  return line(say === 'sending' ? S.uploading.word : known.word, todo, tone, { open: again, again, say });
 }
 
 /** The reason a post failed. Connected again since then: no connect button, the reason stays as what happened. */
@@ -121,7 +125,8 @@ export function postStates({ posts = [], approvals = [], versionId = null, curre
     const text = textOf(row, ctx);
     const act = actionsOf(row, text.say, { currentApprovalId, canMove });
     // Where Choose a new time is a button of this row, the line points at it instead of at "below".
-    const why = row.state === 'failed' ? whyFailed(row, accounts?.[key], { tz, now }) : null;
+    const byHand = act.more.some((a) => a.kind === 'postedMyself');
+    const why = row.state === 'failed' ? whyFailed(row, accounts?.[key], { tz, now, out: itemState === 'published', byHand }) : null;
     // What helps for this cause stands where the general line stood; with no such help, or about something else, the line stays.
     const todo = why?.help && !text.say ? '' : act.primary?.kind === 'chooseTime' ? afterPost.says.missed : act.primary?.ask ? afterPost.says.missedTry : text.todo;
     return [Object.freeze({ key, name: P.rowName[key], postId: row.id, state: row.state, sent, earlier, ...text, todo, act, why, looked: lookedOf(row, { tz, now }) })];

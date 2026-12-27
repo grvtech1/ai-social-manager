@@ -261,7 +261,7 @@ test('a posted video is read only and says why', async (t) => {
   // a save here would take the OK away for good: a published video is never approved again (content/store.js addVersion)
   const p = await open(t, { approved: true, posts: published(), itemState: 'published' });
   await p.bg('toggle');
-  assert.match(p.slip(), /already posted/);
+  assert.match(p.slip(), /This video is already out on Instagram and YouTube, so these stay as they are\./); // Facebook can still take it
   assert.doesNotMatch(p.slip(), /role="switch"|data-bg="save"/);
   await p.bg('yt');
   assert.deepEqual(p.writes, []);

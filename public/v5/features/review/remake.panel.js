@@ -20,7 +20,9 @@ export function mountRemake(panel, { detail, api, reload, onFree = () => {} }) {
     // Under "Change something" (change.view.js): work on the video, or what came of it, is shown without a press.
     const more = panel.closest?.('[data-change-more]');
     if (more) {
-      more.dataset.busy = String(!['idle', 'loading', 'reading'].includes(state.phase));
+      // After a make that failed, "make it again" is what the page speaks of: it shows without a press too.
+      const broken = ['failed', 'cancelled'].includes(detail.render?.status) && choices(detail).render;
+      more.dataset.busy = String(broken || !['idle', 'loading', 'reading'].includes(state.phase));
       more.hidden = !(more.dataset.busy === 'true' || more.dataset.open === 'true');
     }
     const markup = String(remakeView(state));
@@ -37,6 +39,7 @@ export function mountRemake(panel, { detail, api, reload, onFree = () => {} }) {
   body.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape' && previous?.phase === 'ask') {
       ev.preventDefault();
+      ev.stopPropagation(); // the panel around it (change.controller.js) closes on Escape too
       controller.press('back');
     }
   }, { signal: stop.signal });

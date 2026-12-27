@@ -37,7 +37,7 @@ async function prepare(db, seed) {
     await clipFor(db, id, await drawnClip(id, DRAWN));
     return id;
   };
-  const ids = { ready: await made(), scheduled: await made(), posted: await made(), failed: await made(), signIn: await made(), refused: await made(), ended: await made() };
+  const ids = { ready: await made(), scheduled: await made(), posted: await made(), failed: await made(), signIn: await made(), refused: await made(), words: await made(), ended: await made() };
   const clean = seed.review.camera.open;
   const warned = seed.review.avatar.open;
   const never = seed.review.narration.open;
@@ -61,10 +61,11 @@ async function prepare(db, seed) {
     [ids.failed, 'YouTube upload failed: quotaExceeded \u2014 The request cannot be completed because you have exceeded your quota.'],
     [ids.signIn, 'YouTube access expired'],
     [ids.refused, 'YouTube upload failed: forbiddenPrivacy \u2014 The privacy setting is not allowed for this channel.'],
+    [ids.words, 'YouTube upload failed: invalidTitle \u2014 Title is not allowed.'],
   ]) {
     addPosts(db, id, [out('instagram'), ['youtube', 'failed', { at: dayOf(21) }]]);
     db.run('UPDATE posts SET last_error = ?, updated_at = ? WHERE id = ?', said, anHourAgo, `pst-${id}-youtube`);
-    db.run("UPDATE content_items SET state = 'failed' WHERE id = ?", id);
+    db.run("UPDATE content_items SET state = 'published' WHERE id = ?", id); // one platform has it: as the server leaves it
   }
   db.run("UPDATE approvals SET revoked_at = ?, revoked_reason = 'superseded by v2' WHERE content_id = ?", dayOf(22), ids.ended);
   db.run("UPDATE content_items SET state = 'review_required', approved_version_id = NULL WHERE id = ?", ids.ended);
@@ -166,16 +167,23 @@ test('Check and Post: each state says itself, with at most one black button in t
   });
   const failed = async (name, id, says, lead) => each(post, name, id, async () => {
     // before any scrolling, the bar at the foot of a phone is not on top of the failed post's button
-    assert.equal(await page.evalJs('(() => { const b = document.querySelector("#p-states .pa-btn.k"); const r = b.getBoundingClientRect(); return r.bottom > innerHeight || b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()'), true, 'the post button is not covered');
+    assert.equal(await page.evalJs('(() => { const b = document.querySelector("#p-states a.pa-btn, #p-states [data-after=tryAgain]"); const r = b.getBoundingClientRect(); return r.bottom > innerHeight || b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()'), true, 'the post button is not covered');
     assert.match(await h2(), /^YouTube did not post\./);
     assert.match(await textOf(page, '#p-states .pl-why'), says);
-    assert.deepEqual(await black(), [lead], 'one button leads, and the post bar is not black beside it');
+    assert.deepEqual(await black(), lead ? [lead] : [], 'black only where pressing it now helps, and the post bar is not black beside it');
+    for (const [key, word] of [['caption', 'words stay'], ['cover', 'cover stays']]) {
+      assert.match(await textOf(page, `#ph-${key}`), new RegExp(`already out on Instagram, so its ${word}`));
+      assert.equal(await count(page, `#ph-${key} [data-plan]`), 0, `${key} is locked`);
+    }
+    assert.match(await textOf(page, '#p-before'), /This video is already out on Instagram, so these stay as they are\./);
     assert.doesNotMatch(await textOf(page, '#p-before'), /Facebook: marked/, 'a platform this video does not go to is not named');
     assert.equal(await page.evalJs('document.querySelector("#p-states details.pa-more").open'), false);
   });
-  await failed('post-failed-limit', ids.failed, /limit for posting is used up for today\. It failed today at /, 'Try again');
+  await failed('post-failed-limit', ids.failed, /limit for posting is used up for today\. It failed today at /, '');
   await failed('post-failed-signin', ids.signIn, /The YouTube sign-in ran out\./, 'Connect again');
   await failed('post-failed-refused', ids.refused, /YouTube said: "The privacy setting is not allowed for this channel\."/, 'Try again');
+  await failed('post-failed-words', ids.words, /YouTube refused the title or caption\./, '');
+  assert.match(await textOf(page, '#p-states'), /Upload the video on YouTube yourself and write the words there\. Then open More and press "I posted it myself"\./);
 
   // the other buttons of a failed post: under More, opened by keyboard, and it stays open while one of them asks
   await post(ids.failed, 390);

@@ -22,6 +22,7 @@ export const CHECK_POST = Object.freeze({
     paused: Object.freeze({ one: '{names} waits: publishing is paused', many: '{names} wait: publishing is paused' }),
     exportOnly: Object.freeze({ one: '{names} waits: the app only exports now', many: '{names} wait: the app only exports now' }),
     late: Object.freeze({ one: '{names} is late', many: '{names} are late' }),
+    unconnected: Object.freeze({ one: '{names} cannot go out', many: '{names} cannot go out' }),
     still: '{names} can still be posted.',
     noPlace: 'No platform can take this video yet',
     notConnected: '{names} are not connected. Connect them in Settings, under {section}.', // the section's name: en.settings.js
@@ -37,6 +38,12 @@ export const CHECK_POST = Object.freeze({
     fix: Object.freeze({ one: 'See what to fix', many: 'See {n} things to fix' }),
     warn: Object.freeze({ one: 'See 1 warning', many: 'See {n} warnings' }),
   }),
+  // features/post/plan.model.js: the video is out somewhere and a post is still to come, so a change would take its OK away for good.
+  lock: Object.freeze({
+    caption: 'This video is already out on {names}, so its words stay as they are.',
+    cover: 'This video is already out on {names}, so its cover stays as it is.',
+  }),
+
   // features/post/fail.model.js: why a post failed. {name} = the platform, {section} = Settings' own name of the section.
   fail: Object.freeze({
     when: 'It failed on {day} at {time}.',
@@ -47,12 +54,18 @@ export const CHECK_POST = Object.freeze({
     permission: Object.freeze({ say: 'The app is not allowed to post on {name}.', help: 'Connect again in Settings, under {section}, and allow posting.', connect: 'Connect again' }),
     limit: Object.freeze({ say: '{name}\u2019s limit for posting is used up for today.', help: 'Try again tomorrow.' }),
     busy: Object.freeze({ say: '{name} asked the app to wait.', help: 'Try again in a few minutes.' }),
-    words: Object.freeze({ say: '{name} refused the title or caption.', help: 'Change it under Caption below, then check the video and post it again. Sent as it is, it will fail again.' }),
-    size: Object.freeze({ say: 'The video is too long or too big for {name}.', help: 'Make a shorter video in Edit, then check it and post it again.' }),
+    words: Object.freeze({ say: '{name} refused the title or caption.', help: 'Change it under Caption below, then check the video and post it again. Sent as it is, it will fail again.', helpOut: 'Upload the video on {name} yourself and write the words there. Then open More and press "I posted it myself".' }),
+    tags: Object.freeze({ say: '{name} refused the tags.', help: 'Change them under {slip}, then check the video and post it again.', helpOut: 'Upload the video on {name} yourself and add the tags there. Then open More and press "I posted it myself".' }),
+    fbCut: Object.freeze({ say: 'This video is too long for a Facebook Reel, and its shorter Facebook version is not made yet.', help: 'Make the Facebook version under Where, then post it again.' }),
+    size: Object.freeze({ say: 'The video is too long or too big for {name}.', help: 'Make a shorter video in Edit, then check it and post it again.', helpOut: 'Upload a shorter copy on {name} yourself. Then open More and press "I posted it myself".' }),
     link: Object.freeze({ say: '{name} could not fetch the video from this laptop.', help: 'Keep the laptop online and the app open, then try again.' }),
     offline: Object.freeze({ say: 'The app could not reach {name}.', help: 'Check the internet, then try again.' }),
     twin: Object.freeze({ say: 'Another post of this video is on {name}, or may be, so nothing was sent.', help: 'Look at {name} before you try again.' }),
     own: Object.freeze({ say: 'The app hit a problem of its own while sending.', help: 'Try again once. If it fails again, upload it yourself.' }),
+    down: Object.freeze({ say: '{name} did not answer when the app signed in.', help: 'Try again later.' }),
+    tunnel: Object.freeze({ say: 'The helper that lets {name} fetch the video did not work.', help: 'Try again. If it fails again, upload it yourself.' }),
+    page: Object.freeze({ say: 'The saved {name} Page cannot be used.', help: 'Connect your Page again in Settings, under {section}.', connect: 'Connect again' }),
+    code: Object.freeze({ say: '{name} refused the video and gave only the code {words}.', help: 'Try again. If it fails again, upload it yourself.' }),
     said: '{name} said: "{words}"',
     none: '{name} gave no reason.',
   }),

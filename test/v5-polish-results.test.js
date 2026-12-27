@@ -153,7 +153,7 @@ test('videos whose post did not go out stand first, say so in the headline and h
   const rows = page.groups[0].rows;
   assert.deepEqual(rows.map((r) => r.id).slice(0, 2).toSorted(), ['b', 'c']);
   const html = String(pageView(page));
-  assert.match(html, /<h1 class="sec">2 posts did not go out/);
+  assert.match(html, /<h1 class="sec">2 videos did not go out/);
   assert.equal(html.match(/btn y/g).length, 1);
   assert.ok(html.indexOf('btn y') < html.indexOf(rows[1].title), 'the first row');
 });

@@ -19,7 +19,7 @@ const CASES = [
   ['permission', 'YouTube account does not have upload permission', 'The app is not allowed to post on YouTube.', 'Connect again in Settings, under Accounts, and allow posting.', 'Connect again'],
   ['limit', 'YouTube upload failed: quotaExceeded — The request cannot be completed because you have exceeded your quota.', 'YouTube\u2019s limit for posting is used up for today.', 'Try again tomorrow.', ''],
   ['busy', 'Instagram asked to wait (rate limit, code 4) during upload', 'YouTube asked the app to wait.', 'Try again in a few minutes.', ''],
-  ['size', 'This video is 95 s, longer than a Facebook Reel (90 s), and its Facebook version is not made yet', 'The video is too long or too big for YouTube.', 'Make a shorter video in Edit, then check it and post it again.', ''],
+  ['size', 'This video is 200 s long, longer than a YouTube Reel', 'The video is too long or too big for YouTube.', 'Make a shorter video in Edit, then check it and post it again.', ''],
   ['offline', 'Network error calling www.googleapis.com: ETIMEDOUT', 'The app could not reach YouTube.', 'Check the internet, then try again.', ''],
   ['link', "Instagram could not download the file from the app's temporary link", 'YouTube could not fetch the video from this laptop.', 'Keep the laptop online and the app open, then try again.', ''],
   ['words', 'YouTube upload failed: invalidTitle — The request metadata specifies an invalid or empty video title.', 'YouTube refused the title or caption.', 'Change it under Caption below, then check the video and post it again. Sent as it is, it will fail again.', ''],
@@ -74,8 +74,8 @@ const panel = (post, more = {}) => {
 };
 
 test('the row says why, then one button; the other buttons wait under More', () => {
-  const { markup } = panel(row('YouTube upload failed: quotaExceeded — quota.'));
-  assert.match(markup, /limit for posting is used up for today\./);
+  const { markup } = panel(row('Network error calling YouTube'));
+  assert.match(markup, /The app could not reach YouTube\./);
   assert.match(markup, /It failed today at 6:30 pm\./);
   assert.doesNotMatch(markup, /Choose a time below and post it again/);
   assert.match(markup, /<button type="button" class="btn sm k pa-btn" data-after="tryAgain"[^>]*>Try again<\/button>\s*<details class="pa-more" data-key="youtube">\s*<summary>More<\/summary>/);
