@@ -5,6 +5,7 @@ import { api } from '../../../v2/core/dom.js';
 import { parseHash } from '../../../v2/core/route-parse.js';
 import { createPictureRedraw } from './picture.redraw.js';
 import { PIC } from '../../strings/en.pictures.js';
+import { html } from '../../core/html.js';
 import { drawAgain, isPostId, loadOptions, loadPost, picturesApi, useLine, writeAgain } from './pictures.api.js';
 import { pictureModel, pollMs } from './picture.model.js';
 import { pictureError, pictureLoading, picturePlain, pictureView } from './picture.view.js';
@@ -67,7 +68,7 @@ export async function mountPicture(view, id) {
     edit?.showing(model.total); // the text panel walks by itself when there are fewer pictures than slides
     const c = flow.choices();
     const st = flow.state();
-    const markup = String(pictureView(model, { active, next: nextView(c, st, ui), bar: barView(c, st), ask: askView(c, st), edit: edit ? more.parts(edit.parts()) : null, desk: desk ? slidesDesk.markup(rewriteRow(c), more.desk()) : null }));
+    const markup = String(pictureView(model, { active, next: html`${nextView(c, st, ui)}${c.rows ? more.where() : ''}`, bar: barView(c, st), ask: askView(c, st), edit: edit ? more.parts(edit.parts()) : null, desk: desk ? slidesDesk.markup(rewriteRow(c), more.desk()) : null }));
     if (edit) edit.around(() => (desk ? aroundRow(view, () => draw(markup, true)) : draw(markup))); else draw(markup);
     view.removeAttribute('aria-busy');
     afterPaint(view, st, decideWire.opener());

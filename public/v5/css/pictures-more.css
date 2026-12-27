@@ -60,3 +60,7 @@
 .pic-daily-body .pic-radios { margin: 0; padding: 0; }
 .pic-daily-row { grid-template-columns: repeat(4, max-content); gap: 2px 24px; }
 .pic-daily-save { justify-self: start; min-height: 44px; }
+
+/* the AI label: one tick, with the slides or under Where it goes */
+.pic-ai { display: grid; gap: 4px; justify-self: start; max-width: 100%; }
+.pic-ai .pic-tick { align-items: center; }
