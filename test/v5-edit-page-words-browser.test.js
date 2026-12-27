@@ -155,11 +155,11 @@ test('the page at your words', { skip, timeout: 600_000 }, async (t) => {
     assert.deepEqual(effects().map((e) => [e.effect, e.params.from]), [['page', { assetId: seed.assetId, text: 'water out until the warm rain' }]]);
     assert.equal(captured.length, 1, 'the page taken a moment ago holds the words, so it is not taken again');
     const most = await pageStands();
+    await shot('page-words-drawn-1440'); // taken before the judgement, so that a red case can be looked at
     assert.ok(most >= without + 0.15, `the page shows on only ${Math.round(most * 100)} percent of the player`);
     assert.doesNotMatch(await textOf(page, '.fxp'), /Not in video/);
     assert.match(await textOf(page, '.fxp-own'), /Its page: news\.example \(2026-12-03\)/);
     await calm(1440, 'the settings at 1440');
-    await shot('page-words-drawn-1440');
   });
 
   await t.test('one Undo takes it back', async () => {
@@ -186,6 +186,7 @@ test('the page at your words', { skip, timeout: 600_000 }, async (t) => {
     await wait(`document.querySelectorAll('.tx .ln .fxtag').length === 1`, 60_000);
     assert.equal(captured.length, 1, 'a page he has is not taken again');
     const most = await pageStands();
+    await shot('page-words-drawn-390');
     assert.ok(most >= without + 0.15, `the page shows on only ${Math.round(most * 100)} percent of the player`);
     await click(page, '.fxp-another summary');
     await wait(`document.querySelector('.fxp-another[open] [data-fx-page="url"]') !== null`);
