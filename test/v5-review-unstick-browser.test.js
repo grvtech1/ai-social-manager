@@ -33,7 +33,7 @@ const FAKE = (id) => `(() => {
   };
 })();`;
 
-const small = 'JSON.stringify([...document.querySelectorAll("#view a[href], #view button, #view summary")].filter((e) => !e.hidden && e.getBoundingClientRect().height < 44).map((e) => e.outerHTML.slice(0, 90)))';
+const small = 'JSON.stringify([...document.querySelectorAll("#view a[href], #view button, #view summary")].filter((e) => e.checkVisibility() && e.getBoundingClientRect().height < 44).map((e) => e.outerHTML.slice(0, 90)))';
 
 test('Review: confirm a changed source, and a video that was not made', { skip, timeout: 240_000 }, async (t) => {
   const { startW32Server } = await import('./v5-w32-server-helper.mjs');
@@ -49,6 +49,10 @@ test('Review: confirm a changed source, and a video that was not made', { skip, 
     await page.size(width);
     await page.go(`#/review/${id}`, 'document.querySelector("[data-source-act=ask]") !== null && document.querySelector("[data-remake=qc]") !== null');
     assert.equal(await page.evalJs(small), '[]', 'controls under 44 px');
+    // "Check again" lies under "Change something": open it, so it is measured too.
+    await page.evalJs('document.querySelector("[data-change=open]").click()');
+    await page.wait('document.querySelector("[data-remake=qc]")?.getBoundingClientRect().height > 0');
+    assert.equal(await page.evalJs(small), '[]', 'controls under 44 px with Change something open');
     await page.guards(width);
     await page.evalJs('document.querySelector("[data-source-act=ask]").focus()');
     await page.key('Enter', 'Enter', 13);
