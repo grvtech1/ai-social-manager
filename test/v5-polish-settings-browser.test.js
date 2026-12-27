@@ -92,7 +92,7 @@ test('Settings: the search and the six notes, one open sheet, the bar only for a
         assert.match(await focused(page), /h2#set-g-brand/);
         assert.equal(await seen('.set-go'), 0, 'the drawer is behind the sheet');
       }
-      for (const at of ['production.captions.enabled', 'production.motion']) {
+      for (const at of ['production.editorCards', 'production.motion']) {
         const flip = `[data-path="${at}"] [role="switch"], [data-path="${at}"] select`;
         await js(`(() => { const e = document.querySelector(${JSON.stringify(flip)}); if (!e) throw new Error('${at}'); if (e.matches('select')) { e.selectedIndex = (e.selectedIndex + 1) % e.options.length; e.dispatchEvent(new Event('change', { bubbles: true })); } else e.click(); })()`);
       }
