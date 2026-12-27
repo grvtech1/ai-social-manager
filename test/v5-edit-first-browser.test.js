@@ -34,7 +34,8 @@ async function standingIn(page, over = {}) {
     [`/api/content/${ID}/editor/effects/suggest`]: () => ({ popups: [], dismissed: [] }),
     ...over.reads,
   } });
-  const fulfil = (requestId, status, type, body) => page.send('Fetch.fulfillRequest', { requestId, responseCode: status, responseHeaders: [{ name: 'Content-Type', value: type }], body: body.toString('base64') });
+  const fulfil = (requestId, status, type, body) => page.send('Fetch.fulfillRequest', { requestId, responseCode: status, responseHeaders: [{ name: 'Content-Type', value: type }], body: body.toString('base64') })
+    .catch((e) => { if (!/Invalid InterceptionId/.test(e.message)) throw e; }); // the page moved on before its answer: nobody waits for it
   page.on('Fetch.requestPaused', async ({ requestId, request }) => {
     const url = new URL(request.url);
     const frame = /^\/api\/takes\/(\w+)\/frame$/.exec(url.pathname);
