@@ -16,8 +16,8 @@ const reader = (who) => (A.reads[who] ? html`<p class="fxp-help">${A.reads[who]}
 /** form: { text, wishes: [key], reader, again, main (its button is the black one), busy } */
 function formView({ text, wishes, reader: who, again, main, busy }) {
   return html`<div class="afc-form"><label class="lb" for="e-ask-text">${A.box}</label><textarea id="e-ask-text" rows="3" maxlength="${MOST}" aria-describedby="e-ask-help">${text}</textarea>
-<p class="fxp-help" id="e-ask-help">${A.boxHelp}</p><div class="afc-wishes">${wishes.map((key) => html`<button type="button" class="fe-b" data-askfor="wish:${key}">${A.wishes[key]}</button>`)}</div>
-${press('send', again ? A.again : A.send, { main, small: false, busy })}<p class="fxp-help">${A.can}</p>${reader(who)}</div>`;
+<p class="fxp-help" id="e-ask-help">${A.boxHelp}</p>${press('send', again ? A.again : A.send, { main, small: false, busy })}${reader(who)}
+<div class="afc-wishes"><p class="fxp-help">${A.start}</p>${wishes.map((key) => html`<button type="button" class="fe-b" data-askfor="wish:${key}">${A.wishes[key]}</button>`)}<p class="fxp-help">${A.can}</p></div></div>`;
 }
 
 const wordView = ({ text, mark }) => (mark === 'del' ? html`<del>${text}</del> ` : mark === 'ins' ? html`<ins>${text}</ins> ` : html`${text} `);

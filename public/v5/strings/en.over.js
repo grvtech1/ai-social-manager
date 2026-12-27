@@ -11,6 +11,7 @@ export const OVER = Object.freeze({
   find: 'Find one of your files',
   bring: 'Bring in a new one',
   web: 'A web page',
+  webBack: 'Back to your files',
   webTop: 'Words on the page to start at (or leave this empty for its top)',
   webHow: 'The app opens the page and takes a picture of it, as a phone shows it.',
   older: 'Show older files',

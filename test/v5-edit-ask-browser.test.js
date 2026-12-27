@@ -181,10 +181,10 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
       await click('[data-askfor="show"]');
       await wait(`${q('.afc-list')} !== null`);
       const rows = await evalJs('[...document.querySelectorAll(".afc-item")].map((li) => ({ what: li.querySelector(".afc-what").textContent, on: li.querySelector("input").checked, when: li.querySelector(".afc-when").textContent }))');
-      assert.deepEqual(rows.map((r) => r.what), ['Play the whole video faster', 'Leave out this sentence', 'Cut these words', 'Correct the caption']);
-      assert.deepEqual(rows.map((r) => r.on), [true, true, true, false], 'only he can hear whether a caption is wrong');
-      const times = rows.slice(1).map((r) => r.when);
-      assert.deepEqual([...times].sort(), times, 'in the order of the video');
+      assert.deepEqual(rows.map((r) => r.what), ['Leave out this sentence', 'Cut these words', 'Correct the caption', 'Play the whole video faster']);
+      assert.deepEqual(rows.map((r) => r.on), [true, true, false, true], 'only he can hear whether a caption is wrong');
+      const times = rows.slice(0, 3).map((r) => r.when);
+      assert.deepEqual([...times].sort(), times, 'in the order of the video, what is about all of it at the end');
       assert.deepEqual(await blacks(), ['Do these 3']);
       assert.ok((await evalJs('[...document.querySelectorAll("#e-ask button, #e-ask label")].filter((b) => b.getClientRects().length).map((b) => Math.round(b.getBoundingClientRect().height))')).every((h) => h >= (width < 640 ? 44 : 40)), 'every target is large enough');
       await noSideways(width);
@@ -262,6 +262,23 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
     });
   }
 
+  it('on a phone the link of a web page takes the whole sheet, with its way back at the top', async () => {
+    await openEdit(ids.phone, 390, 844);
+    await click('.ln[data-line="2"] [data-goline]');
+    await shoot('dock-390');
+    await click('.edock [data-ov-open^="line"]');
+    await click('#e-ov [data-ov-do="web"]');
+    await wait(`${q('#ov-weblink')} !== null`);
+    const sheet = await evalJs('(() => { const r = document.querySelector("#e-ov .fxp").getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; })()');
+    assert.deepEqual(sheet, [0, 844]);
+    await noSideways(390);
+    await shoot('web-form-390');
+    await click('#e-ov .fxp-back');
+    await wait(`${q('#ov-weblink')} === null && document.querySelector("#e-ov .ov-files").getClientRects().length > 0`);
+    await shoot('web-back-390');
+    assert.deepEqual(errors, []);
+  });
+
   it('none of these, an answer that got old, and the finished answer that finds him in the page', async () => {
     const id = ids.states;
     await openEdit(id, 1280, 800);
@@ -301,7 +318,7 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
     ['nokey', 200, data({ reader: 'noKey' }), 'It needs a free Gemini key, and none is saved.', 'a[href^="#/settings/ai"]'],
     ['google', 200, data({}), "Google's free AI as text, never the picture or the sound.", '#e-ask-text'],
     ['phone', 200, data({ canWrite: false }), 'Asking works on the laptop, not on the phone.', '#e-ask-title'],
-    ['failed', 200, data({ id: 'job_x', status: 'failed', request: 'Cut what I say twice', error: { code: 'rate_limited', message: 'limit reached' } }), 'There is no answer.', '#e-ask-text'],
+    ['failed', 200, data({ id: 'job_x', status: 'failed', request: 'Cut what I say twice', error: 'The free AI limit is reached' }), 'There is no answer.', '#e-ask-text'],
     ['empty', 200, data({ id: 'job_x', status: 'succeeded', state: 'ready', request: 'Cut what I say twice', proposal: none }), 'No change was found for this.', '#e-ask-text'],
   ]) {
     it(`the state "${name}" says what is so and what he can do, at 1280 and 390`, async () => {

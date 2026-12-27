@@ -172,7 +172,7 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
     const time = FILLED[at].end - 0.05;
     await evalJs(`document.querySelector('#e-video').currentTime = ${time}`);
     await wait(`[...document.querySelectorAll('#e-cap text[fill="none"]')].map((e) => e.textContent).join(' ').includes('3.5 lakh')`);
-    assert.equal(await textOf(page, '#e-capsay'), 'Captions: close to the final look');
+    assert.equal(await textOf(page, '#e-capsay'), '', 'the caption is the one of the video: nothing to say about it');
     await shot('fix-saved-1440');
     assert.equal(await count(page, '#e-cap text[fill="none"]'), 2, 'on two lines, as in the video');
     await evalJs(`document.activeElement.blur()`);

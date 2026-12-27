@@ -115,6 +115,32 @@ describe('v5 Edit: what changed, one speed, and the ways out of a sentence, in t
     for (const end of teardown) await end();
   });
 
+  it('the title stays where it is, whatever the line about saving says; on a phone the first sentence is in the first screen, and the four tools stay in view with the player', async () => {
+    const left = () => evalJs('Math.round(document.querySelector(".etop .vt").getBoundingClientRect().left)');
+    const says = (words) => evalJs(`(() => { document.querySelector('#e-status').textContent = ${JSON.stringify(words)}; })()`);
+    for (const width of [1440, 1280, 1061, 1000]) {
+      await openEdit(ids.wide, width, 900);
+      const at = await left();
+      for (const words of ['Saved in your video.', 'Saved in your draft. Not in your video yet.', 'Could not save. The last change is not in your draft, press Retry to send it again.']) {
+        await says(words);
+        assert.equal(await left(), at, `${width}: "${words}"`);
+      }
+      await noSideways(width);
+    }
+    await openEdit(ids.phone, 390, 844);
+    const at = (selector) => evalJs(`(() => { const r = ${q(selector)}.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right) }; })()`);
+    const [next, line] = [await at('#e-next'), await at('.tx .ln')];
+    assert.ok(line.bottom <= 844, `the first sentence ends at ${line.bottom}`);
+    assert.ok(next.top >= 0 && next.bottom <= 844);
+    await shoot('head-top-390');
+    await evalJs('window.scrollTo(0, 500)');
+    await wait('scrollY > 300');
+    const [undo, more, player] = [await at('#e-undo'), await at('#e-more'), await at('#e-preview')];
+    assert.ok(player.top === 0 && undo.top > 0 && undo.bottom < player.bottom && undo.top === more.top && more.right <= 390, `the tools stay with the player: ${JSON.stringify({ undo, more, player })}`);
+    await shoot('head-scrolled-390');
+    await noSideways(390);
+  });
+
   for (const [width, height, name] of [[1440, 900, 'wide'], [390, 844, 'phone']]) {
     it(`at ${width}: two cuts, the list, the words of one, back to before it, and Redo`, async () => {
       const id = ids[name];

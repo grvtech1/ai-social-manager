@@ -35,7 +35,7 @@ export const CS = Object.freeze({
   handLocked: 'This video has a caption list made by hand, so a single sentence cannot be changed here.',
 
   // the picture over the player
-  close: 'Captions: close to the final look',
+  notHere: 'The captions of this video do not show here. Preview this section shows them.',
 
   // the Captions panel
   closePanel: 'Close',

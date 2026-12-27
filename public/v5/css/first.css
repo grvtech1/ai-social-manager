@@ -85,16 +85,17 @@ button.fe-cut:hover::after { border-top-color: var(--ink2); }
   .fe-bar { padding-left: 10px; }
   .fe-open { margin-left: 0; }
   .edoc:has(.fe-slip) { padding-top: 6px; }
-  /* the first question and its two buttons are in the first view of a phone with its browser bars (390 x 700): the name stands beside the way back, "Saved" beside the steps */
-  .edit-page:has(.fe-slip) .etop { display: flex; flex-wrap: wrap; gap: 2px 8px; }
-  .edit-page:has(.fe-slip) .etop .vt { flex: 1 1 calc(100% - 120px); }
-  .edit-page:has(.fe-slip) .etop .steps { gap: 4px; }
-  .edit-page:has(.fe-slip) .etop .saved { flex: 1 1 140px; min-width: 0; }
-  .edit-page:has(.fe-slip) .ehead { gap: 10px; padding: 2px 0 8px; }
+  /* his words, and the first question with its two buttons, are in the first view of a phone (the question also with its browser bars, 390 x 700): the name stands beside the
+     way back, "Saved" beside the steps */
+  .edit-page .etop { display: flex; flex-wrap: wrap; gap: 2px 8px; }
+  .edit-page .etop .vt { flex: 1 1 calc(100% - 120px); }
+  .edit-page .etop .steps { gap: 4px; }
+  .edit-page .etop .saved { flex: 1 1 140px; min-width: 0; }
   .fe-q[data-ask="again"] p { display: contents; }
   .fe-q[data-ask="again"] b { flex: 1 1 100%; }
   .fe-q[data-ask="again"] p small { order: 1; margin-top: 0; }
-  /* while something is asked the player is a smaller print */
+  /* while something is asked the player is a smaller print, and a part to hear is no question of that moment */
+  .edit-page:has(#e-fold.later) .epv:not(.big) .epart { display: none; }
   .edit-page:has(#e-fold.later) .epv:not(.big) { grid-template-columns: 64px minmax(0, 1fr); }
   .edit-page:has(#e-fold.later) .epv:not(.big) .phone:not(.empty) { width: 64px; max-width: 64px; }
   .edit-page:has(#e-fold.later) #e-first { scroll-margin-top: 138px; }

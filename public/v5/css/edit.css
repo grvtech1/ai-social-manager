@@ -15,10 +15,13 @@
 /* the chip is persistent nodes: an empty one takes no room (and no gap) */
 .saved > :empty, .saved > [hidden] { display: none; }
 #e-sacts:not(:empty) { display: inline-flex; gap: 6px; }
-/* no room for the status beside the steps: it stands under them; in a narrower window the steps leave the title's line too, so that it can be read (a phone has a line for each) */
+/* the status stands under the steps, over the whole row: in the column of the way back it made that column wider, and the title jumped with every new word of it */
+@media (min-width: 801px) {
+  .etop .saved { grid-column: 1 / -1; justify-self: end; }
+}
+/* in a narrower window the steps leave the title's line too, so that it can be read (a phone has a line for each) */
 @media (min-width: 801px) and (max-width: 1060px) {
   .etop { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 4px; }
-  .etop .saved { grid-column: 1 / -1; justify-self: end; }
 }
 @media (min-width: 641px) and (max-width: 800px) {
   .etop { grid-template-columns: auto minmax(0, 1fr); row-gap: 8px; }
@@ -33,6 +36,7 @@
 .ehead h1 { font-size: 30px; font-weight: 900; letter-spacing: -.02em; line-height: 1.1; }
 .ehead .hl { min-width: 0; flex: 1 1 420px; }
 .ehead .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.etools { display: contents; } /* Undo, Redo, What changed, More: one row of their own on a phone */
 .ehead .row .btn:hover { transform: none; box-shadow: 0 2px 0 var(--ink); }
 .ehead .confirm { max-width: 460px; }
 /* More: a native fold-out menu in the head; the menu opens under its button, never wider than the screen */
@@ -250,13 +254,23 @@
 }
 /* phone: nothing wider than the screen */
 @media (max-width: 640px) {
-  .edit-page { padding: 0 14px 32px; }
-  .ehead h1 { font-size: 24px; }
-  .ehead .hl { flex-basis: 100%; }
-  .ehead .row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-  .ehead .acts { flex: 1 1 100%; min-width: 0; }
-  .ehead .row > .btn, .ehead .row .emore > summary { width: 100%; justify-content: center; }
-  .ehead .row #e-next { grid-column: 1 / -1; }
+  .edit-page { display: flex; flex-wrap: wrap; align-content: flex-start; column-gap: 8px; padding: 0 14px 32px; }
+  .edit-page > * { flex: 0 0 100%; min-width: 0; }
+  /* the head comes apart, so that his words are in the first screen: Next stands beside the title, and the four tools go to the player */
+  #e-head, .edit-page :is(.ehead, .egrid), .ehead > :is(.hl, .acts), .ehead > .acts > .row { display: contents; }
+  .ehead h1 { order: 1; flex: 0 1 auto; align-self: center; font-size: 22px; }
+  .ehead #e-next { order: 1; margin-left: auto; padding: 0 12px; }
+  .ehead :is(.line, .fx-listed) { order: 2; flex: 0 0 100%; margin: 6px 0 8px; }
+  .ehead > .acts > :not(.row) { order: 3; flex: 0 0 100%; max-width: none; margin-bottom: 8px; }
+  #e-bands, #e-pace { order: 4; }
+  .etools { order: 5; display: flex; flex: 0 0 100%; gap: 6px; margin-bottom: 8px; }
+  .etools > .btn, .etools .emore > summary { min-height: 44px; padding: 0 10px; font-size: 13px; }
+  .edit-page :is(.epv, .edoc, .eside, #e-fold) { flex: 0 0 100%; min-width: 0; margin-bottom: 12px; }
+  .edit-page .epv { order: 6; align-items: start; grid-template-rows: auto auto 1fr; }
+  .edit-page #e-fold { order: 7; }
+  .edit-page .edoc { order: 8; }
+  .edit-page #e-fold.later { order: 9; }
+  .edit-page .eside { order: 10; }
   .tlh .keys { display: none; }
   .edock .spd { display: grid; gap: 4px; }
   .edock .spd .seg { max-width: none; }
@@ -265,4 +279,15 @@
   .eband .btn { margin-left: 0; }
   /* the band's button goes under the text, not into the icon column (which widened it and pushed the text right) */
   .eband .band-row .btn { grid-column: 2; justify-self: start; }
+}
+@media (max-width: 379px) {
+  .etools :is(#e-undo, #e-redo) { width: 44px; padding: 0; justify-content: center; font-size: 0; } /* the arrow alone: the name stays for a screen reader */
+}
+/* on a phone the four tools stand under the play bar, beside the small picture, and stay in view with it: they take no height of their own (50px of the player are kept free
+   for them). Not while the player is large, stands elsewhere over an open panel, or is not there; and not on the narrowest phones */
+@media (min-width: 380px) and (max-width: 640px) {
+  .edit-page:not(.fxopen):not(.csopen):not(.ovopen):not(.askopen):has(.epv:not(.big) > .vbar) .etools { position: sticky; top: 56px; z-index: 6; flex-basis: calc(100% - 100px); height: 44px; margin: 56px 0 -100px 100px; }
+  .edit-page:not(.fxopen):not(.csopen):not(.ovopen):not(.askopen):has(.epv:not(.big) > .vbar) :is(#e-undo, #e-redo) { width: 44px; padding: 0; justify-content: center; font-size: 0; }
+  .edit-page .epv:not(.big) :is(.epart, .capst-say) { margin-top: 0; }
+  .edit-page .epv:not(.big) .vbar { margin-bottom: 52px; }
 }

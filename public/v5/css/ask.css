@@ -24,6 +24,8 @@
 /* what goes stands marked in red, what comes in yellow, as in "What changed" */
 .afc-words del { color: var(--red); background: var(--red-bg); font-weight: 700; text-decoration: line-through; }
 .afc-words ins { background: var(--yellow); font-weight: 700; text-decoration: none; }
+.afc-item > :is(.afc-why, .afc-check) { grid-column: 1; }
+.afc-item > .btn { grid-column: 2; grid-row: 3 / span 2; align-self: end; } /* beside the reason: the list stays short */
 .afc-why { font-size: var(--fs-help); color: var(--muted); overflow-wrap: anywhere; }
 .afc-check { font-size: var(--fs-help); font-weight: 700; color: var(--warn-ink); }
 .afc-more summary { display: flex; align-items: center; min-height: var(--ctl); font-size: var(--fs-help); font-weight: 700; cursor: pointer; }

@@ -365,7 +365,7 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
   it('the head has Undo, Redo, What changed, Next and More and nothing else visible; More holds Clean up my recording; the player has the one Play button', async () => {
     for (const [width, height] of [[1440, 900], [390, 844]]) {
       await openEdit(ids.talk, width, height);
-      const labels = await evalJs('[...document.querySelectorAll(".ehead .row > .btn, .ehead .row > details > summary")].map((b) => b.textContent.trim())');
+      const labels = await evalJs('[...document.querySelectorAll(".etools > .btn, .etools > details > summary, #e-next")].map((b) => b.textContent.trim())');
       assert.deepEqual(labels, ['Undo', 'Redo', 'What changed', 'More', 'Next: Check'], `${width}: the visible buttons of the head`);
       assert.equal(await evalJs('document.getElementById("e-play") === null'), true);
       assert.equal(await evalJs('document.querySelector(".emore").open'), false);
@@ -376,11 +376,12 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
       assert.ok(menu.left >= 0 && menu.right <= width, `${width}: the menu is inside the screen`);
       await click('.emore > summary');
       assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, `${width}: no sideways scroll`);
-      const [undo, more, next, row] = [await box('#e-undo'), await box('.emore > summary'), await box('#e-next'), await box('.ehead .row')];
-      assert.ok(Math.abs(more.height - undo.height) <= 1 && Math.abs(more.height - next.height) <= 1, `${width}: More is as tall as its neighbours (${more.height} / ${undo.height} / ${next.height})`);
+      const [undo, more, next, title, player] = [await box('#e-undo'), await box('.emore > summary'), await box('#e-next'), await box('.ehead h1'), await box('#e-preview')];
+      assert.ok(Math.abs(more.height - undo.height) <= 1, `${width}: More is as tall as its neighbours (${more.height} / ${undo.height})`);
+      if (width > 640) assert.ok(Math.abs(more.height - next.height) <= 1, `${width}: and as Next (${next.height})`);
       if (width <= 640) {
-        assert.ok(next.right - next.left >= row.right - row.left - 1, `${width}: Next: Check has the full width (${next.right - next.left} of ${row.right - row.left})`);
-        assert.ok(next.top > more.bottom, `${width}: Next is alone on its row`);
+        assert.ok(next.top < title.bottom && next.bottom > title.top && next.left >= title.right - 1, `${width}: Next: Check stands beside the title`);
+        assert.ok(undo.top > player.top && undo.bottom < player.bottom && more.right <= player.right + 1, `${width}: the four stand under the play bar, beside the small picture`);
         assert.ok(undo.top === more.top && Math.abs(undo.top - (await box('#e-redo')).top) <= 1, `${width}: Undo, Redo, What changed and More are in one row`);
         assert.equal(await evalJs('getComputedStyle(document.querySelector(".tlh .keys")).display'), 'none', `${width}: no key hint`);
       }

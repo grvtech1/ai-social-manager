@@ -5,7 +5,8 @@ export const ASK = Object.freeze({
   title: 'Ask for changes',
   close: 'Close',
   box: 'What should be different?',
-  boxHelp: 'Write it in your own words, or start from one of these.',
+  boxHelp: 'Write it the way you talk, Hinglish is fine.',
+  start: 'Or start from one of these:',
   // Each one is only what the server can do (src/content/edit-propose/prompt.js): cut words, leave a sentence out, correct a caption's spelling.
   wishes: Object.freeze({
     twice: 'Cut what I say twice',

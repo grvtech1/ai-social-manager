@@ -108,6 +108,14 @@ button.fxtag:hover { background: var(--card); transform: rotate(-1deg); }
 .fxc-next { margin: 4px 0 0; font-size: var(--fs-help); color: var(--muted); }
 .fxp-save input { flex: 1 1 140px; min-width: 0; min-height: var(--ctl); }
 
+/* on a phone the link of a web page takes the whole sheet, and its way back stands first; elsewhere the panel is as it was */
+.fxp-back { display: none; justify-self: start; }
+@media (max-width: 640px) {
+  .edit-page:is(.fxopen, .ovopen) .fxp:has(> .fxp-web:not(:empty)) { height: 100dvh; max-height: 100dvh; align-content: start; }
+  .fxp:has(> .fxp-web:not(:empty)) .fxp-back { display: inline-flex; }
+  .fxp > .ov-find:has(~ .ov-web:not(:empty)), .fxp > .ov-web:not(:empty) ~ * { display: none; }
+}
+
 /* ---- where the panel stands ---- */
 /* wide: a column inside the white sheet of words, with one strip of tape */
 /* Suggest places: a few torn slips, laid a little askew, not a row of equal cards */
