@@ -9,15 +9,13 @@ import { summarise } from './checks.js';
 
 const OF_CLAIMS = new Set(['claims.sourced', 'claims.attribution', 'claims.prediction', 'claims.rumor', 'claims.quoted', 'claims.dates']);
 const OF_SOURCES = new Set(['sources.fresh', 'sources.verified']);
-const SHOWN = 5;
 
 export function factsPageCheck(facts) {
   const base = { id: 'facts.page', group: 'Accuracy', label: 'Dates and numbers you said are on a page' };
-  const open = facts.filter((f) => f.state !== 'on').map((f) => f.said);
-  if (!facts.length) return { ...base, status: 'pass', detail: 'You say no date and no number in this video.', fix: null };
-  if (!open.length) return { ...base, status: 'pass', detail: `Each date and number you say is on a page you checked (${facts.length}).`, fix: null };
-  const more = open.length > SHOWN ? ` and ${open.length - SHOWN} more` : '';
-  return { ...base, status: 'warn', detail: `Not on a page you checked: ${open.slice(0, SHOWN).join(', ')}${more}.`, fix: 'On Check, under "Facts you said", paste the link of the page you read.' };
+  if (!facts.length) return { ...base, status: 'pass', detail: 'Nothing to look up on a page. Years and small counts are not listed.', fix: null };
+  if (facts.every((f) => f.state === 'on')) return { ...base, status: 'pass', detail: `Each date and number listed is on a page you checked (${facts.length}).`, fix: null };
+  // No list of them here: the block names each one, and a list kept in the report would be old after the next press.
+  return { ...base, status: 'warn', detail: 'Some dates or numbers you said are not on a page you checked.', fix: 'On Check, under "Facts you said", paste the link of the page you read.' };
 }
 
 export function recordingChecks(db, contentId, pkg, checks) {

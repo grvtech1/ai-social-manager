@@ -339,6 +339,7 @@ export async function fetchPage(url) {
     ok: res.ok && !blocked,
     blocked,
     finalUrl: res.finalUrl,
+    contentType: res.contentType,
     title,
     description,
     published,

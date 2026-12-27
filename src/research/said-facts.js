@@ -39,18 +39,24 @@ export function saidFacts(sentences) {
   return all.filter((f, i) => all.findIndex((g) => g.key === f.key) === i);
 }
 
-/** Where a page's sentence has this fact: { at, exact } (exact: the year or the unit is the same too), or null. */
+/** Where a page's sentence has this fact: { at, exact } (exact: a date with the same year too), or null. */
 function matchIn(fact, { dates, figures }) {
-  const hits = fact.kind === 'date'
-    ? dates.filter((d) => d.day === fact.day && d.month === fact.month && (!d.year || !fact.year || d.year === fact.year)).map((d) => ({ at: d.index, exact: d.year === fact.year }))
-    : figures.filter((g) => sameFigure(fact, g)).map((g) => ({ at: g.index, exact: g.unit === fact.unit }));
+  if (fact.kind !== 'date') {
+    // The unit is on both sides or on neither: "999 users" is not "₹999", and "$5 million" is not "5 million users".
+    const hit = figures.find((g) => g.unit === fact.unit && sameFigure(fact, g));
+    return hit ? { at: hit.index, exact: true } : null;
+  }
+  // "only 10 may apply" is not the tenth of May: a page writes the month with a capital.
+  const hits = dates.filter((d) => d.day === fact.day && d.month === fact.month && (!d.year || !fact.year || d.year === fact.year) && !/\bmay\b/.test(d.text))
+    .map((d) => ({ at: d.index, exact: d.year === fact.year }));
   return hits.find((h) => h.exact) ?? hits[0] ?? null;
 }
 
 function around(sentence, at) {
   if (sentence.length <= SHOWN) return sentence;
   const from = at > 90 ? sentence.indexOf(' ', at - 90) + 1 : 0;
-  const part = sentence.slice(from, from + SHOWN).replace(/\s+\S*$/, '');
+  const cut = sentence.slice(from, from + SHOWN);
+  const part = from + SHOWN < sentence.length ? cut.replace(/\s+\S*$/, '') : cut; // the last word goes only when it may be half a word
   return `${from ? '…' : ''}${part}${from + part.length < sentence.length ? '…' : ''}`;
 }
 

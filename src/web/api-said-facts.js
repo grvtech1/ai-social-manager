@@ -22,6 +22,7 @@ const Body = z.object({ url: z.string().trim().max(500).refine(isHttpUrl) }).str
 const PRIVATE = new Set(['blocked_address', 'blocked_port']);
 const OFFER_DAYS = 60;
 const OFFER_PAGES = 60; // the newest pages: reading 60 takes about a quarter of a second
+const TEXT_PAGE = /^\s*(text\/(html|plain)|application\/xhtml\+xml)\b/i;
 
 function recordingOf(db, id) {
   getItem(db, id); // 404 for an unknown video
@@ -49,8 +50,9 @@ function answer(db, id) {
 async function readPage(url) {
   try {
     const page = await fetchPage(url);
-    // A PDF comes back as its raw bytes: no fact can be read in it.
-    return page.ok && page.excerpt.trim() && !page.excerpt.startsWith('%PDF') ? { page } : { problem: 'unread' };
+    // A picture or a PDF comes back as its raw bytes: a run of digits in them would pass for a number of the page.
+    const words = (!page.contentType || TEXT_PAGE.test(page.contentType)) && !page.excerpt.startsWith('%PDF');
+    return page.ok && words && page.excerpt.trim() ? { page } : { problem: 'unread' };
   } catch (err) {
     return { problem: PRIVATE.has(err.code) ? 'private' : 'unread' };
   }
