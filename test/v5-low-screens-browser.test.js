@@ -262,9 +262,9 @@ test('the other screens in a 1280 x 580 window', { skip, timeout: 900_000 }, asy
       await page.evalJs(`document.querySelector(${q(selector)}).click()`);
       await sleep(600);
     };
-    const open = async () => {
+    const open = async (scene = -1) => {
       await go(`#/plan/${seed.split}`, "!!document.querySelector('.pl-strip .pl-print')");
-      await click(page, `[data-scene="${await page.evalJs("[...document.querySelectorAll('.pl-strip .pl-print')].at(-1).dataset.scene")}"]`);
+      await click(page, `[data-scene="${await page.evalJs("[...document.querySelectorAll('.pl-strip .pl-print')].at(${scene}).dataset.scene")}"]`);
       await page.wait("!!document.querySelector('.pl-sheet')");
     };
     const found = [];
@@ -285,6 +285,9 @@ test('the other screens in a 1280 x 580 window', { skip, timeout: 900_000 }, asy
     await open();
     await press('.pl-sheet [data-tool="twice"]');
     await ends('plan-twice-phone');
+    await open(-2); // the closing line stays: the one before it can be taken out
+    await press('.pl-sheet [data-tool="out"]');
+    await ends('plan-out-phone');
     await go(`#/plan/${seed.split}`, "!!document.querySelector('[data-plan=ask-again]')");
     await press('[data-plan="ask-again"]');
     await ends('plan-again-phone');
