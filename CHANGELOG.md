@@ -9,6 +9,14 @@ The picture tour of the app is in the [README](README.md).
 
 "The new look" is the set of new screens. You switch it on by adding `?ui=3` to the app's address.
 
+### Release 9, 27 Dec
+
+- **Opening:** a screen of the new look opens at once on your second visit. The browser keeps the app's files until the next update.
+- **Edit:** it says when a sentence you kept leans on one you cut, and puts that sentence back with one press.
+- **Facts you said:** Check lists the numbers and claims in your recording, each beside the source page's own sentence.
+- **Effects:** drawn effects are kept, so a changed caption does not draw them again.
+- **Repaired:** split screens, pictures and HDR phone videos keep their right colours, and every finished video names its colours correctly.
+
 ### Release 8, 27 Dec [24fddfc]
 
 - **Find and choose:** one search finds things across the app and marks the place. "How it looks" sets one video's look on one sheet.
