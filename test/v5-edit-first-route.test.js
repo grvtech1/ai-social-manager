@@ -107,7 +107,7 @@ test('a place where a line is out is one thin row: it opens, says why, and puts 
   assert.doesNotMatch(page.shown('#e-doc'), /ln dropped/, 'no struck lines between the others');
   assert.match(docText(page), /Cuts 34 /);
   await page.click({ first: dataOf(page, 'open') });
-  assert.match(docText(page), /1 line out 0:\d\d Most people water them every single morning\. said again Put back/);
+  assert.match(docText(page), /1 line out 0:\d\d Most people water them every single morning\. said again Hear Put back/);
   const before = keptLines(page);
   await page.click({ first: dataOf(page, 'back') });
   assert.equal(page.writes.length, 1);
@@ -155,4 +155,103 @@ test('the arrow keys pass over what is out', async (t) => {
   for (let i = 0; i < 45; i += 1) { await page.key('ArrowDown'); seen.add(page.shown('#e-doc').match(/class="ln[^"]* focus" data-line="(\d+)"/)?.[1]); }
   assert.equal(seen.has(undefined), false);
   assert.equal(seen.size, 36);
+});
+
+/** Plays on, a tenth of a second a frame, until `until()` or the video stops. */
+const play = (page, until, most = 4000) => { for (let i = 0; i < most && !until() && !page.video.paused; i += 1) { page.video.currentTime += 0.1; page.runFrames(); } };
+const at = (page) => Number(slip(page).match(/Hearing (\d+) of/)?.[1] ?? 0);
+const later = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+test('"Hear them": the lines play faster, he keeps two, and the rest leaves in one step with one Undo', async (t) => {
+  const page = await openFirst(t);
+  const before = keptLines(page);
+  await page.click({ first: 'hear:again' });
+  assert.equal(page.video.paused, false);
+  assert.match(slip(page), /Hearing 1 of 10\. What you do not keep is cut at the end\. Pause Next Stop/);
+  page.runFrames();
+  assert.equal(page.video.playbackRate, 1.5);
+  play(page, () => at(page) === 3);
+  await page.key('k'); // in the first second of the third line: the second one is meant
+  play(page, () => at(page) === 5);
+  play(page, () => page.video.paused, 25);
+  await page.click({ first: 'keepit' });
+  assert.match(slip(page), /Hearing 5 of 10, 2 kept\./);
+  play(page, () => false);
+  assert.equal(page.video.paused, true);
+  assert.equal(page.writes.length, 0, 'a moment to keep the last one');
+  await later(1100);
+  await page.click({}); // settles
+  assert.deepEqual(page.writes.map((w) => w.body.commands.map((c) => [c.lineIds.length, c.decision])), [[[8, 'drop'], [2, null]]]);
+  assert.equal(keptLines(page), before - 8);
+  assert.match(slip(page), /8 lines out, 2 kept\. \d:\d\d now\. Undo/);
+  assert.doesNotMatch(slip(page), /say something again/, 'what he kept is not asked again');
+  await page.click({ first: 'undo' });
+  assert.equal(keptLines(page), before);
+  assert.match(slip(page), /10 lines say something again/);
+});
+
+test('Stop, Escape and moving the player cut nothing; Pause waits', async (t) => {
+  const page = await openFirst(t);
+  await page.click({ first: 'hear:side' });
+  play(page, () => at(page) === 2);
+  await page.click({ first: 'pause' });
+  assert.equal(page.video.paused, true);
+  assert.match(slip(page), /Go on Next Stop/);
+  await page.click({ first: 'pause' });
+  assert.equal(page.video.paused, false);
+  await page.click({ first: 'stop' });
+  assert.equal(page.video.paused, true);
+  assert.match(slip(page), /7 lines look like side talk/);
+  assert.equal(page.text('#e-firstsay'), 'Stopped. Nothing was cut.');
+  await page.click({ first: 'hear:side' });
+  await page.key('Escape');
+  assert.equal(at(page), 0);
+  await page.click({ first: 'hear:side' });
+  await page.click({ seek: '' }, { clientX: 90, getBoundingClientRect: () => ({ left: 0, width: 100 }) });
+  assert.equal(at(page), 0, 'the timeline moved the player');
+  await later(1100);
+  assert.equal(page.writes.length, 0);
+});
+
+test('Next goes on; after the last line it is the end', async (t) => {
+  const page = await openFirst(t);
+  await page.click({ first: 'hear:side' });
+  for (let i = 0; i < 6; i += 1) await page.click({ first: 'next' });
+  assert.equal(at(page), 7);
+  await page.click({ first: 'next' });
+  assert.equal(page.writes.length, 1);
+  assert.match(slip(page), /7 lines out\./);
+});
+
+test('"Hear what I cut" plays every line that is out and changes nothing; one line can be heard in its place', async (t) => {
+  const page = await openFirst(t);
+  await page.click({ first: 'hear:out' });
+  assert.match(slip(page), /Hearing 1 of 3\. These lines are out\./);
+  assert.match(docText(page), /1 line out 0:\d\d Most people .*? said again Hear Put back/, 'the place of the line that plays stands open');
+  play(page, () => false);
+  await later(20);
+  assert.equal(at(page), 0);
+  await page.click({ first: dataOf(page, 'open') });
+  await page.click({ first: dataOf(page, 'one') });
+  assert.equal(page.video.paused, false);
+  play(page, () => false);
+  await later(20);
+  assert.equal(page.writes.length, 0);
+});
+
+test('leaving while it plays, or in the last second, cuts nothing', async (t) => {
+  const page = await openFirst(t);
+  await page.click({ first: 'hear:side' });
+  play(page, () => false);
+  page.unmount();
+  await later(1100);
+  assert.equal(page.writes.length, 0);
+});
+
+test('while the preview is being made there is nothing to hear, and it says so', async (t) => {
+  const page = await openFirst(t, { reads: { [`/api/content/${ID}/takes`]: () => ({ ...takesAnswer(TAKES), roll: { ...takesAnswer(TAKES).roll, state: 'making', url: null } }) } });
+  assert.match(page.shown('#e-first'), /data-first="hear:again" aria-disabled="true"/);
+  assert.match(slip(page), /You can hear them when the preview is ready\./);
+  await page.click({ first: 'cut:again' });
+  assert.equal(page.writes.filter((w) => w.path.includes('/editor/')).length, 1, 'cutting needs no preview');
 });

@@ -184,7 +184,7 @@ export async function open(t, over = {}) {
     click: async (dataset, extra = {}) => {
       const target = button(dataset, extra);
       if (extra.focused) globalThis.document.activeElement = target;
-      view.emit('click', { target, shiftKey: extra.shiftKey === true });
+      view.emit('click', { target, shiftKey: extra.shiftKey === true, clientX: extra.clientX });
       await settle();
       return target;
     },

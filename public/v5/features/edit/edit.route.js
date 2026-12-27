@@ -174,6 +174,7 @@ export async function mount(view, route) {
       lineActions.draw(); // the slot is new
     }
     docDrawn = { slot, args, rev: s.draft.rev };
+    first.hear.paint();
   };
   // What sits right under a sentence: the dock of the chosen sentence, and the selection bar under the last selected word.
   const dockAt = () => (ui.dockOpen ? dockLine(doc, selected()) : null);
@@ -278,7 +279,7 @@ export async function mount(view, route) {
     const video = element && rolls.bind(element, bindingSignal);
     if (!video) player = null;
     if (video) {
-      player = createPlayer({ video, spans: () => playSpans(doc, clock.pace), onTime: playhead, onState: (playing) => { set({ playing }); if (playing) lineActions.close(); cs.playing(playing); if (here()) drawPlay(); }, signal: playerStop.signal });
+      player = createPlayer({ video, spans: () => first.hear.spans() ?? playSpans(doc, clock.pace), onEnd: first.hear.onEnd, onTime: (t) => { playhead(t); first.hear.onTime(t); }, onState: (playing) => { set({ playing }); first.hear.onState(playing); if (playing) lineActions.close(); cs.playing(playing); if (here()) drawPlay(); }, signal: playerStop.signal });
       // Seeking his phone's originals is slow: the light copy takes over once the server has made it.
       if (!s.take.proxyUrl) watchProxy({ takeId: s.take.id, ask: calls.proxy, use: (url) => swapSource(video, url, bindingSignal), signal: bindingSignal });
     }
@@ -437,7 +438,9 @@ export async function mount(view, route) {
   const loose = createLoose({ state: () => ({ s, doc }), keep: (lineId) => calls.looseFine(id, lineId), send, draw: () => { if (here()) drawDoc(); }, time: (k) => $(`.ln[data-line="${k}"] [data-goline]`), why: (err) => (lostReply(err) ? WRITE.unknown : fmt(E.failed, { why: why(err) })) }); // the slip under a sentence that leans on a cut one
   const closeMore = () => { set({ moreOpen: false }); $('.emore')?.removeAttribute('open'); };
   // The first edit's slip and its questions: first.route.js.
-  const first = createFirst({ state: () => ({ s, doc }), into, select: $, closeMore, drawText: () => drawDoc(), draw: () => { if (here()) drawEdit(); }, undo: () => past.travel('undo'),
+  const first = createFirst({ state: () => ({ s, doc, clock }), into, select: $, find: (sel) => view.querySelectorAll?.(sel) ?? [], signal: stop.signal, showAll: () => { if (ui.tab !== 'all') { set({ tab: 'all' }); drawDoc(); } },
+    player: { now: () => rolls.video()?.currentTime ?? 0, play: () => { if (rolls.video()?.paused) player?.toggle(); }, stop: () => player?.stop(), seek: (t) => player?.seek(t), ready: () => Boolean(player), wait: () => Boolean(rollWait(s.take)), begin: () => { lineActions.close(); fx.playerPressed(); } },
+    closeMore, drawText: () => drawDoc(), draw: () => { if (here()) drawEdit(); }, undo: () => past.travel('undo'),
     send: (list, after) => blocked() || run(async () => { applyDraft(await calls.commands(id, s.draft.rev, list)); after(); }, { retry: false }) });
   // Undo, Redo and "What changed" with its way back.
   const past = createChanges({ root: view, api: door, calls, id, signal: stop.signal, state: () => ({ s, doc }), run, blocked, apply: applyDraft, readAgain, flush: () => { fx.flush(); cs.flush(); }, mark: () => lastMark, failed: (m) => failedMarks.has(m),
@@ -523,7 +526,7 @@ export async function mount(view, route) {
   function next(confirmed) {
     if (ui.nextBusy || blocked()) return;
     set({ nextStep: 'edit', nextBusy: true }); drawHead();
-    fx.flush(); cs.flush(); fx.playerPressed(); player?.stop(); lineActions.close();
+    fx.flush(); cs.flush(); fx.playerPressed(); first.hear.end(); player?.stop(); lineActions.close();
     run(async () => {
       // A change before this that failed, or whose answer never came, is not in the draft: nothing is applied over it. The chip keeps Retry and Dismiss.
       if (lostChanges()) { set({ headError: chip().retry ? E.nextBlocked : E.nextBlockedDismiss }); return; }

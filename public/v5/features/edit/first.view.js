@@ -42,15 +42,20 @@ export function doneText({ cut, kept, now, all = false }) {
   return fmt(F.done, { what: [counted('doneOut', cut), ...(kept ? [fmt(F.doneKept, { n: kept })] : [])].join(', '), now: clockText(now) });
 }
 
+/** While lines are heard, in place of the questions: how far it is, Pause, Next and Stop. The bar's width is an attribute. */
+const hearingView = (x) => html`<div class="fe-q"><p><b>${fmt(x.kept ? F.hearingKept : F.hearing, x)}</b> ${x.cuts ? F.willCut : F.areOut}</p><div class="fe-acts">${press('pause', x.paused ? F.goOn : F.pause, { mark: x.paused ? 'play' : 'pause' })}${press('next', F.next)}${press('stop', F.stop)}</div></div><svg class="fe-run" aria-hidden="true"><rect class="bg" x="0" y="0" width="100%" height="100%" rx="2"/><rect class="fg" id="e-firstbar" x="0" y="0" width="0%" height="100%" rx="2"/></svg>`;
+
 /**
  * m: firstModel(); opts: { done: { cut, kept, now } | null (what the last answer did, while one Undo takes it back),
  * hear: 'on' | 'wait' (the preview is being made) | 'none', busy (an answer is on its way), confirm (the question of
- * "Start from everything I said"), lost (lines that changed under their question) }.
+ * "Start from everything I said"), lost (lines that changed under their question), hearing: first.hear.js slip() while lines play }.
  */
-export function slipView(m, { done = null, hear = 'none', busy = false, confirm = false, lost = 0 } = {}) {
-  const note = notes(m, lost);
+export function slipView(m, { done = null, hear = 'none', busy = false, confirm = false, lost = 0, hearing = null } = {}) {
+  const head = html`<div class="fe-h"><h2>${F.name}</h2><span>${fmt(F.lengths, { before: clockText(m.before), now: clockText(m.now) })}</span></div>`;
+  if (hearing) return html`<section class="fe-slip" aria-label="${F.name}">${head}${hearingView(hearing)}</section>`;
+  const note = [notes(m, lost), hear === 'wait' && (m.questions.length || m.out.n) ? F.hearLater : ''].filter(Boolean).join(' ');
   const over = m.over ? html`<p class="fe-over">${counted('over', m.over, { max: MAX_SECONDS / 60, now: clockText(m.now) })}</p>` : '';
   const result = done ? html`<div class="fe-q"><p><b>${doneText(done)}</b></p><div class="fe-acts">${press('undo', F.undo, { mark: 'undo', off: busy })}</div></div>` : '';
   const out = m.out.n ? html`<p class="fe-foot"><span>${counted(done ? 'outAll' : 'out', m.out.n)}</span>${hear === 'none' ? '' : html` <button type="button" class="fe-link" data-first="hear:out"${hear === 'wait' || busy ? html` aria-disabled="true"` : ''}>${F.hearOut} (${clockText(m.out.hear)})</button>`}</p>` : '';
-  return html`<section class="fe-slip" aria-label="${F.name}"><div class="fe-h"><h2>${F.name}</h2><span>${fmt(F.lengths, { before: clockText(m.before), now: clockText(m.now) })}</span></div>${note ? html`<p class="fe-note">${note}</p>` : ''}${confirm ? confirmView() : ''}${result}${m.questions.map((q, i) => questionView(q, { main: i === 0 && !confirm, hear, busy }))}${over}${out}</section>`;
+  return html`<section class="fe-slip" aria-label="${F.name}">${head}${note ? html`<p class="fe-note">${note}</p>` : ''}${confirm ? confirmView() : ''}${result}${m.questions.map((q, i) => questionView(q, { main: i === 0 && !confirm, hear, busy }))}${over}${out}</section>`;
 }
