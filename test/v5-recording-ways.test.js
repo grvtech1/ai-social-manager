@@ -22,6 +22,7 @@ import { problemText } from '../public/v5/features/record/errors.model.js';
 import { placeNames } from '../public/v5/core/place-names.js';
 
 const HERE = '#/recording';
+const css = (name) => fs.readFileSync(`public/v5/css/${name}.css`, 'utf8');
 
 test('the page is a screen of its own under Videos, with its name on the tab and in the labels', () => {
   assert.deepEqual([ROUTES.recording.place, ROUTES.recording.video], ['videos', undefined]);
@@ -56,6 +57,7 @@ test('Home with videos: one short line at the topic box, and the same in the box
   assert.match(String(filmedLine), line);
   const script = { id: 'a1', title: 'One', lang: 'en', state: 'scripted', jobs: [], posts: [], updatedAt: '2026-12-11', editable: false, fromRecording: false };
   for (const list of [[], [script]]) assert.ok(String(chooserView(recordChoices(list))).includes(String(filmedLine)), `${list.length} scripts`);
+  assert.match(css('home'), /@media \(max-width: 640px\) \{ \.filmed-line \.link \{ [^}]*min-height: var\(--ctl\)/, 'a thumb finds it');
 });
 
 test('Home draws it at once and again when the first video comes: it never waits for the list', () => {
@@ -64,9 +66,10 @@ test('Home draws it at once and again when the first video comes: it never waits
   assert.match(route, /put\('filmed', filmedView\(/);
 });
 
-test('Videos without a video: the way stands beside Go to Home', () => {
+test('Videos without a video: the way stands beside Go to Home; on a narrow screen they take a second row', () => {
   const page = String(pageView(videosPage([], {})));
-  assert.match(page, /<span>No videos yet\. [^<]*<\/span><a class="btn" href="#\/home">Go to Home<\/a><a class="btn" href="#\/recording"[^>]*>Edit your recording<\/a>/);
+  assert.match(page, /<div class="board-state vnone"><span>No videos yet\. [^<]*<\/span><a class="btn" href="#\/home">Go to Home<\/a><a class="btn" href="#\/recording"[^>]*>Edit your recording<\/a>/);
+  assert.match(css('videos'), /^\.vnone \{ flex-wrap: wrap; \}/m);
 });
 
 test('Your files: what is said about his takes leads to the page, and nothing is promised that cannot be done there', () => {
