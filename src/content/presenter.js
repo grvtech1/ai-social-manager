@@ -13,6 +13,23 @@ const FIXED_LINES = [
   'Some video clips are AI-generated (Google Veo) and labelled on screen.',
 ];
 
+/** Where the end of a text starts that is kept when it has to be shortened: its sources, else its line of hashtags. */
+function endOf(lines) {
+  const sources = lines.findLastIndex((l) => /^Sources:/.test(l));
+  return sources > 0 ? sources : /^#\S+(\s+#\S+)*$/.test(lines.at(-1).trim()) ? lines.length - 1 : lines.length;
+}
+/** `text` in at most `room` characters: the words before its end give way (all of it does when that end alone is too long). */
+function shortened(text, room) {
+  if (text.length <= room) return text;
+  const lines = text.split('\n');
+  const at = endOf(lines);
+  const end = lines.slice(at).map((l) => `\n${l}`).join('');
+  const fits = end && end.length < room / 2;
+  const words = fits ? lines.slice(0, at).join('\n') : text;
+  const left = Math.max(0, room - (fits ? end.length + 2 : 1));
+  return `${words.slice(0, left).trimEnd()}…${fits ? `\n${end}` : ''}`;
+}
+
 /**
  * Remove every known disclosure sentence from a text block, then append the current ones.
  * Over the platform limit, the body is shortened — the disclosure is always kept whole.
@@ -23,9 +40,7 @@ function rewriteDisclosureBlock(text, before, after, max) {
   while (kept.length && !kept.at(-1).trim()) kept.pop();
   const block = ALL_DISCLOSURE_LINES(after).join('\n');
   const tail = block ? `\n\n${block}` : '';
-  const body = kept.join('\n');
-  const room = max - tail.length;
-  return `${body.length > room ? `${body.slice(0, Math.max(0, room - 1)).trimEnd()}…` : body}${tail}`;
+  return `${shortened(kept.join('\n'), max - tail.length)}${tail}`;
 }
 
 const needsAiInfo = (d) => Boolean(d.syntheticVoice || d.aiGeneratedVisuals || d.syntheticPresenter || d.syntheticVideo);

@@ -9,7 +9,7 @@ import { savedTranscript } from '../media/transcript.js';
 import { getEditorDraft } from './edit-drafts.js';
 import { isMoving, OVER_KINDS, overAssetIds } from './edit-inserts.js';
 import { cursorOf, matcher, metaOf, olderThan } from './files-list.js';
-import { isAiFile } from './line-facts.js';
+import { isAiFile, labelOf } from './line-facts.js';
 import { fileHere, PLACE_WORDS, placeReader } from './over-words.js';
 
 export const OVER_PAGE = 18;
@@ -39,6 +39,7 @@ const itemOf = (db, settings, row, url) => ({
   moving: isMoving(row.kind),
   seconds: isMoving(row.kind) ? metaOf(db, row).seconds : null,
   ai: isAiFile(row),
+  label: labelOf(row), // what the video writes on it
   ...addressOf(db, settings, row, url),
 });
 
@@ -91,7 +92,7 @@ function takenAt(db, settings, contentId, pkg, { takeId, fromWord, toWord }) {
 
 /**
  * { taken, places: [{ key, why? }], lay, used, files, next } for GET /api/content/:id/editor/over. `words`: { takeId, fromWord,
- * toWord } or none; `url(file)` its address. A file: { id, kind, name, addedAt, moving, seconds, ai, url, why? }.
+ * toWord } or none; `url(file)` its address. A file: { id, kind, name, addedAt, moving, seconds, ai, label, url, why? }.
  */
 export function overChoices(db, settings, contentId, { words = {}, q = '', after = '' }, url) {
   const pkg = getEditorDraft(db, contentId).project.package;

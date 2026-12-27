@@ -39,7 +39,7 @@ const LOCAL_SUFFIX = /(^|\.)(localhost|local|internal|lan|home\.arpa)$/;
 const BOT_WALL = /(captcha|human verification|(verify|confirm) (that )?you('re| are) (a )?human|are you (a )?(robot|human)|you('re| are) not a (ro)?bot|complete the security check|performing security verification|checking (your browser|if the site connection is secure)|just a moment\.\.\.|access denied|you have been blocked|request blocked|attention required|unusual traffic|enable javascript and cookies to continue|press (and|&) hold)/i;
 // A bot wall is a short page; the region of a real article holds far more words than this.
 const BOT_WALL_WORDS = 80;
-const RIGHTS_NOTE = 'Screenshot of a public web page, shown briefly as a cited source (news reporting and commentary). The source is named on screen and linked in the description.';
+const RIGHTS_NOTE = 'Screenshot of a public web page, shown briefly as a cited source (news reporting and commentary). The source is named on screen and in the description.';
 
 /**
  * True when a capture is a bot check or a block page instead of the page itself: few words, and its title or

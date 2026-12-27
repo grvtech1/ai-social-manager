@@ -31,3 +31,13 @@ test('the print is as large as the free space above his head allows, and never l
   }
   assert.ok(Math.abs(printOf(zone, { iw: 1080, ih: 1920 }, true).hole.w / printOf(zone, { iw: 1080, ih: 1920 }, true).hole.h - 0.5625) < 0.02, 'an AI file keeps its shape');
 });
+
+test('what stands on the picture itself: "AI-generated", the site of a web page, else nothing', async () => {
+  const { labelOf } = await import('../src/content/line-facts.js');
+  assert.equal(labelOf({ kind: 'generated_image', origin: 'generated' }), 'AI-generated');
+  assert.equal(labelOf({ kind: 'page_still', origin: 'web_capture', attribution: 'The Example Times — https://www.example-times.org/2026/a-long-story' }), 'example-times.org');
+  assert.equal(labelOf({ kind: 'page_still', origin: 'web_capture', attribution: `example.org — https://example.org/${'x'.repeat(170)}…` }), 'example.org', 'a cut-off address still has its site');
+  assert.equal(labelOf({ kind: 'page_still', origin: 'web_capture', attribution: '' }), null);
+  assert.equal(labelOf({ kind: 'screenshot', origin: 'user_upload', attribution: 'Me — https://example.org' }), null);
+  assert.equal(labelOf(null), null);
+});

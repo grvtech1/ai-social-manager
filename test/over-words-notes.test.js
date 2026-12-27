@@ -80,3 +80,16 @@ test('beside a text card each has its own reason', () => {
   assert.deepEqual(notes(approve(overWorld({ inserts: [HERE, card] }), null)).map((n) => [n.fromWord, n.code, n.count]), [[10, 'approved', 1], [14, 'off', undefined]]);
   assert.deepEqual(notes(approve(overWorld({ inserts: [HERE, card] }), null), { editorCards: true }).map((n) => [n.fromWord, n.code, n.count]), [[10, 'approved', 2], [14, 'approved', 2]]);
 });
+
+test('the layout of the video is worked out once for all his files, not again for each', async () => {
+  const { placeReader } = await import('../src/content/over-words.js');
+  const reads = (count) => {
+    const w = overWorld();
+    let n = 0;
+    const db = new Proxy(w.db, { get: (to, name) => (typeof to[name] === 'function' ? (...args) => { n += 1; return to[name](...args); } : to[name]) });
+    const at = placeReader({ db, settings: settingsFor(w.db), pkg: w.now().package });
+    for (let k = 0; k < count; k += 1) at(overInsert(4 + 3 * k, 5 + 3 * k, over('ast_clip')));
+    return n;
+  };
+  assert.equal(reads(8), reads(1));
+});

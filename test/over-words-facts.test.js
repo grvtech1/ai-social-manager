@@ -151,3 +151,34 @@ test('Check: an AI clip over his words that no label names fails, a stock clip w
   assert.equal(checks(stock, { stockShown: Boolean(stockCredit(w.db, stock)) }).find((c) => c.id === 'disclosure.stock').status, 'warn');
   assert.equal(checks(w.version.package.disclosures ? { ...pkg, editSettings: { ...pkg.editSettings, inserts: undefined } } : pkg).some((c) => c.id === 'disclosure.stock'), false);
 });
+
+test('a web page over his words is named in both texts, by its publisher and its site; one the script already lists as a source is not named twice', () => {
+  const w = overWorld({ change: quiet });
+  addFile(w.db, null, 'ast_page', 'page_still', { origin: 'web_capture', rights: 'quoted', attribution: 'The Example Times — https://www.example-times.org/2026/a-long-story' });
+  addFile(w.db, null, 'ast_bare', 'page_still', { origin: 'web_capture', rights: 'quoted', attribution: 'example.org — https://example.org/notes' });
+  const before = facts(w);
+  const on = save(w, setOver(4, 8, over('ast_page')), setOver(12, 14, over('ast_bare')));
+  assert.deepEqual(on.says('Credit: The Example Times (example-times.org); example.org'), [1, 1]);
+  assert.deepEqual(save(w, clear(4), clear(12)).texts, before.texts);
+  const source = { id: 's1', url: 'https://example-times.org/another', publisher: 'The Example Times', title: 'Another story', publishedAt: null, retrievedAt: null, evidenceId: null, verifiedAt: null, linkTrusted: true };
+  const known = overWorld({ change: (pkg) => ({ ...quiet(pkg), sources: [source] }) });
+  addFile(known.db, null, 'ast_page', 'page_still', { origin: 'web_capture', rights: 'quoted', attribution: 'The Example Times — https://www.example-times.org/2026/a-long-story' });
+  const was = facts(known);
+  assert.deepEqual(save(known, setOver(4, 8, over('ast_page'))).texts, was.texts);
+});
+
+test('a name with an address in < > brings the name alone: those signs would stop the video in Check', () => {
+  const w = overWorld({ change: quiet });
+  addFile(w.db, null, 'ast_photo', 'image', { rights: 'cc', license: 'CC BY 4.0', attribution: 'A. Maker <maker@example.com>' });
+  assert.deepEqual(save(w, setOver(4, 8, over('ast_photo'))).says('Credit: A. Maker (CC BY 4.0)'), [1, 1]);
+});
+
+test('a caption near the limit gives way before its hashtags, not with them', () => {
+  const tags = '#one #two #three #four';
+  const w = overWorld({ change: (pkg) => { const p = quiet(pkg); return { ...p, platforms: { ...p.platforms, instagram: { ...p.platforms.instagram, caption: `${'word '.repeat(430).trim()}\n\n${tags}` } } }; } });
+  addFile(w.db, null, 'ast_photo', 'image', { rights: 'cc', license: 'CC BY 4.0', attribution: 'A maker with a name of some length, so that the caption is too long' });
+  const [, caption] = save(w, setOver(4, 8, over('ast_photo'))).texts;
+  assert.ok(caption.length <= 2200, String(caption.length));
+  assert.ok(caption.includes(`\n\n${tags}\n\nCredit: A maker`), caption.slice(-200));
+  assert.match(caption, /^word word .*…\n\n#one/);
+});

@@ -38,7 +38,7 @@ test('his clips and pictures of this video and of the library, newest first; no 
   addFile(w.db, null, 'ast_newest', 'stock_video', { seconds: 4 });
   w.db.run("UPDATE assets SET created_at = '2099-01-01T00:00:00.000Z' WHERE id = 'ast_newest'");
   const [first] = (await ask(w)).files;
-  assert.deepEqual(first, { id: 'ast_newest', kind: 'stock_video', name: w.db.get("SELECT original_name AS n FROM assets WHERE id = 'ast_newest'").n, addedAt: '2099-01-01T00:00:00.000Z', moving: true, seconds: 4, ai: false, url: '/files/uploads/ast_newest.bin' });
+  assert.deepEqual(first, { id: 'ast_newest', kind: 'stock_video', name: w.db.get("SELECT original_name AS n FROM assets WHERE id = 'ast_newest'").n, addedAt: '2099-01-01T00:00:00.000Z', moving: true, seconds: 4, ai: false, label: null, url: '/files/uploads/ast_newest.bin' });
 });
 
 test('a picture has no length, an AI file says so, and the answer never holds a path of this computer', async () => {
@@ -47,7 +47,7 @@ test('a picture has no length, an AI file says so, and the answer never holds a 
   const data = await ask(w);
   const of = (id) => data.files.find((f) => f.id === id);
   assert.deepEqual([of('ast_pic').moving, of('ast_pic').seconds, of('ast_pic').ai], [false, null, false]);
-  assert.equal(of('ast_robot').ai, true);
+  assert.deepEqual([of('ast_robot').ai, of('ast_robot').label], [true, 'AI-generated'], 'the player writes on it what the video does');
   const text = JSON.stringify(data);
   assert.ok(!text.includes(JSON.stringify(paths.data).slice(1, -1)) && !text.includes(paths.data.replaceAll('\\', '/')), text.slice(0, 300));
 });

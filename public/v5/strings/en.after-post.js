@@ -24,6 +24,7 @@ export const afterPost = Object.freeze({
     again: 'Press Try again to send it now.',
     missed: 'It did not go out. Press Choose a new time to pick another time, or Try again to send it now.',
     missedTry: 'It did not go out. Press Try again, or choose a new time below.',
+    againPaused: 'Publishing is paused. After Try again it waits until publishing is turned back on in Settings, under Stop and pause.',
   }),
   manualFor: 'I posted it on {name} myself',
   // The panel before the app has posted anything: the two ways to upload by hand.

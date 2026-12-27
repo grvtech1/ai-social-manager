@@ -387,3 +387,15 @@ test('only the whole word Review becomes a link', () => {
   assert.doesNotMatch(String(pointed('Check the platform before you try again.', 'c1')), /<a /);
   assert.equal(String(pointed('Check it. Then approve it in Check.', 'c1')), 'Check it. Then approve it in <a class="tlink" href="#/review/c1">Check</a>.');
 });
+
+test('a post that did not go out never promises to be sent now while publishing is paused or set to Export only', () => {
+  for (const state of ['failed', 'missed']) {
+    const paused = one(post({ state }), { itemState: 'approved', paused: true });
+    assert.equal(paused.todo, 'Publishing is paused. After Try again it waits until publishing is turned back on in Settings, under Stop and pause.', state);
+    assert.ok([paused.act.primary, paused.act.secondary].some((a) => a?.kind === 'tryAgain'), 'he may still press it');
+    const only = one(post({ state }), { itemState: 'approved', exportOnly: true });
+    assert.equal(only.todo, 'Publishing is set to Export only, so it will not go out from the app.', state);
+    assert.deepEqual([only.act.primary, only.act.secondary], [null, null], 'a button that sends nothing is not offered');
+    assert.deepEqual(only.act.more, one(post({ state }), { itemState: 'approved' }).act.more, 'I posted it myself stays');
+  }
+});
