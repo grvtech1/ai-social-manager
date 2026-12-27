@@ -9,13 +9,14 @@ import { paths } from '../src/config.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { addVersion, createContentItem, currentVersion } from '../src/content/store.js';
 import { captionOfAss, captionStill } from '../src/content/caption-still.js';
-import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
+import { commandEditorDraft, getEditorDraft, undoEditorDraft } from '../src/content/edit-drafts.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
 import { createRouter } from '../src/web/http.js';
 import { registerEditorResources } from '../src/web/api-editor-resources.js';
 import { captionStyle, lookCommand, sizeCommand } from '../public/v5/features/edit/cap.model.js';
-import { placeCommand } from '../public/v5/features/edit/controls.model.js';
+import { mixCommand, mixOf, placeCommand } from '../public/v5/features/edit/controls.model.js';
+import { sfxCommand } from '../public/v5/features/edit/sound.model.js';
 
 function fixture(patch = {}) {
   const db = freshDb('captions-still');
@@ -124,4 +125,24 @@ test('a picture drawn in another card style is not shown', () => {
   assert.ok(captionStill(db, settings, item.id).picture);
   addVersion(db, item.id, { ...version.package, cardStyle: 'pink' }, { createdBy: 'test' });
   assert.equal(captionStill(db, settings, item.id).picture, null);
+});
+
+test('on the real draft each press of this screen is one step, so taking them back leaves the work from before exactly', () => {
+  const { db, settings, item, change } = fixture();
+  change({ type: 'style.set', cardStyle: 'pink' }); // work he did on Edit and did not save
+  const before = getEditorDraft(db, item.id);
+  const look = () => captionStyle(getEditorDraft(db, item.id).project.package, settings);
+  const presses = [() => lookCommand('box', look()), () => sizeCommand('big', look(), settings), () => placeCommand('top', 'auto'),
+    () => mixCommand(mixOf(getEditorDraft(db, item.id).project.package), 'voice', 'up'), () => sfxCommand('off', { sfx: true })];
+  let { rev } = before;
+  for (const press of presses) {
+    const answer = change(press());
+    assert.equal(answer.rev, rev + 1);
+    rev = answer.rev;
+  }
+  assert.equal(getEditorDraft(db, item.id).history.length, before.history.length + presses.length);
+  for (let left = presses.length; left > 0; left -= 1) rev = undoEditorDraft(db, item.id, rev).rev;
+  const after = getEditorDraft(db, item.id);
+  assert.deepEqual(after.project, before.project);
+  assert.equal(after.dirty, true, 'the work from before is still there');
 });
