@@ -225,5 +225,5 @@ test('a draft the server cannot read shows a page with Reset behind the same que
 
 test('the open Edit screen leads to the takes of this video', async (t) => {
   const p = await open(t);
-  assert.ok(p.shown().includes(`href="#/takes/${ID}"`));
+  assert.ok(p.shown('#e-doc').includes(`href="#/takes/${ID}"`), 'beside the tabs, in the sheet of his words');
 });
