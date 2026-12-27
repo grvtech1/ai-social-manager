@@ -1,0 +1,84 @@
+# The whole test suite on GitHub's free Windows machines, in 20 parts side by side: the gate before a deploy.
+# It starts only for a branch named full/<release> that the owner pushes. On the laptop the same tests take hours.
+# Safety: read-only token, no secrets, no pull_request_target, actions pinned by commit SHA, ffmpeg checked by its SHA-256.
+name: full
+
+on:
+  push:
+    branches: ['full/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: full-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  part:
+    name: part ${{ matrix.part }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+    defaults:
+      run:
+        shell: bash
+    env:
+      FFMPEG: ffmpeg-9.0.1-essentials_build
+      FFMPEG_SHA256: 49a73bdf0850092a252ac4641d922f3048d63ed113e196cc65ce1e4f7fb33e85
+    steps:
+      # The whole history (65 MB): four test files read an older version of a file out of git.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          path: wt/app
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.1'
+          cache: npm
+          cache-dependency-path: wt/app/package-lock.json
+
+      - name: Key and secret-file scan
+        working-directory: wt/app
+        run: node scripts/ci-key-scan.mjs
+
+      # The packages lie two folders above the code and the tests' TEMP lies next to them, as on the laptop: a test that
+      # writes a module into TEMP finds the packages from there.
+      - name: Install
+        run: |
+          cp wt/app/package.json wt/app/package-lock.json .
+          npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: ffmpeg, the version the app is used with
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o ffmpeg.7z "https://github.com/GyanD/codexffmpeg/releases/download/9.0.1/$FFMPEG.7z"
+          echo "$FFMPEG_SHA256  ffmpeg.7z" | sha256sum -c -
+          7z x -y ffmpeg.7z > /dev/null
+          "./$FFMPEG/bin/ffmpeg.exe" -hide_banner -version | head -1
+          echo "$RUNNER_TEMP/$FFMPEG/bin" >> "$GITHUB_PATH"
+
+      - name: Tests, part ${{ matrix.part }} of 20
+        working-directory: wt/app
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/tmp" "$GITHUB_WORKSPACE/out/shots"
+          T="$(cygpath -w "$GITHUB_WORKSPACE/tmp")"
+          export TEMP="$T" TMP="$T" TMPDIR="$T" ASM_REELS_PROJECTS_ROOT="$T"
+          export ASM_SHOTS_DIR="$(cygpath -w "$GITHUB_WORKSPACE/out/shots")"
+          node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 \
+            --test-shard=${{ matrix.part }}/20 \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=tap --test-reporter-destination="$GITHUB_WORKSPACE/out/part.tap" \
+            "test/*.test.js"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: part-${{ matrix.part }}
+          path: out/
+          retention-days: 7
