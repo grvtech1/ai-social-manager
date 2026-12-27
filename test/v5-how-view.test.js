@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { choose, chooseLine, screenOf, startDraft } from '../public/v5/features/how/how.model.js';
 import { sketchOf } from '../public/v5/features/how/sketch.model.js';
 import { sketchView } from '../public/v5/features/how/how.sketch.js';
-import { stillOf } from '../public/v5/features/how/how.still.js';
-import { cardsView, firstView, himView, linesView, pressView, sayPress, whoView } from '../public/v5/features/how/how.view.js';
+import { ownFrame, stillOf } from '../public/v5/features/how/how.still.js';
+import { cardsView, firstView, himView, linesView, pressView, sayPress, topView, whoView } from '../public/v5/features/how/how.view.js';
 import { editHeadView } from '../public/v5/features/edit/edit.view.js';
 import { html } from '../public/v5/core/html.js';
 import { REMAKE } from '../public/v5/strings/en.remake.js';
@@ -114,4 +114,45 @@ test('the still of his recording is drawn from that file, never from another tak
   const s = { ...screen(), take: { id: 't1', seconds: 8 } };
   await stillOf(s, 'camera', { createElement: () => video, defaultView: { Image: class { set src(url) { asked.push(url); queueMicrotask(() => this.onerror()); } } } });
   assert.deepEqual(asked, ['/files/made-up/cam1']);
+});
+
+// Release 11: the drawing shows this video, and the page has the step bar of the others.
+test('the step bar stands here too, with step 2 lit', () => {
+  const top = String(topView({ back: { href: '#/make/cnt_1', label: 'Make' }, title: 'Made up', lang: 'en', id: 'cnt_1' }));
+  assert.match(top, /<li class="st now" aria-current="step"><b>2<\/b>/);
+  assert.match(top, /<a class="st-link" href="#\/script\/cnt_1">/);
+  assert.match(top, /<a class="st-link" href="#\/edit\/cnt_1">/);
+});
+
+/** A document whose video and picture load at once; `asked` collects the addresses. */
+function fakeDoc(asked) {
+  const video = {
+    set src(url) { asked.push(url); queueMicrotask(() => { Object.assign(this, { videoWidth: 720, videoHeight: 1280, duration: 4 }); this.onloadeddata(); }); },
+    set currentTime(t) { queueMicrotask(() => this.onseeked()); },
+    removeAttribute() {}, load() {},
+  };
+  const canvas = { getContext: () => ({ drawImage() {} }), toDataURL: () => 'data:image/jpeg;base64,made' };
+  class Image { set src(url) { asked.push(url); Object.assign(this, { naturalWidth: 1080, naturalHeight: 1920 }); queueMicrotask(() => this.onload()); } }
+  return { createElement: (tag) => (tag === 'canvas' ? canvas : video), defaultView: { Image } };
+}
+
+test("this video's own first frame: of the made video, else of a take that has stills, else none", async () => {
+  const asked = [];
+  const made = await ownFrame({ urls: { video: '/files/made-up/final.mp4' } }, async () => { throw new Error('the takes are not asked for'); }, fakeDoc(asked));
+  assert.deepEqual([made.url, made.w, made.h], ['data:image/jpeg;base64,made', 720, 1280]);
+  const take = await ownFrame({ urls: null }, async () => ({ takes: [{ id: 't0', measured: false }, { id: 't1', measured: true }] }), fakeDoc(asked));
+  assert.equal(take.url, '/api/takes/t1/frame?t=0.5');
+  assert.equal(await ownFrame({ urls: null }, async () => ({ takes: [] }), fakeDoc(asked)), null);
+  assert.equal(await ownFrame(null, async () => { throw new Error('no answer'); }, fakeDoc(asked)), null);
+});
+
+test('a video with nobody in the picture is drawn with its own first frame; its captions are not drawn twice', () => {
+  const s = screenOf('cnt_1', { presenter: { presenter: { mode: 'none' }, defaults: {}, scenes: [scene('s1', 'visual')], files: {} }, plan: { versionId: 'ver_1', canWrite: true, video: {}, splitOrder: { now: 'faceTop' }, cardStyle: { chosen: 'auto', autoLabel: 'Blue & White' } }, cold: { options: [] } });
+  const sketch = sketchOf(s, startDraft(s));
+  assert.equal(sketch.kind, 'alone');
+  const drawn = String(sketchView(sketch, null, still));
+  assert.match(drawn, /<image class="hs-scene" href="\/files\/made-up\/still\.jpg"/);
+  assert.doesNotMatch(drawn, /hs-sheet|hs-cap/);
+  assert.match(String(sketchView(sketch, null)), /hs-sheet/, 'no frame: the blocks stand in');
+  noStyle(drawn);
 });
