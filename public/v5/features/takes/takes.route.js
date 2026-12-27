@@ -47,7 +47,7 @@ export async function mount(view, route, { apiCall = api } = {}) {
   function draw() {
     if (gone || !model) return;
     model = { ...model, lines: linesModel({ answer: data.answer, strips: model.strips, draft: ui.draft, choosing: ui.choosing }) };
-    drawTop(String(topView(data.video)));
+    drawTop(String(topView({ ...data.video, id })));
     const read = body.querySelector('.tk-paper')?.scrollTop ?? 0; // a press on a word far down does not throw the words back to the top
     redraw(String(bodyView(model, ui)));
     const paper = body.querySelector('.tk-paper');
