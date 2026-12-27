@@ -31,7 +31,7 @@ function countWords(page, search) {
 
 const tabView = (t, page) => html`<button type="button" class="vtab" data-tab="${t.key}" data-focus="tab-${t.key}" aria-pressed="${t.key === page.tab ? 'true' : 'false'}"${page.searching && !t.count ? html` disabled` : ''}>${t.label} <span class="n">${t.count}</span></button>`;
 
-const pictureView = (row) => html`<span class="fr${pictureOf(row) ? '' : ' slip'}">${videoPicture(row, { lazy: true })}</span>`;
+const pictureView = (row, tiny) => html`<span class="fr${pictureOf(row) ? '' : ' slip'}">${videoPicture(row, { lazy: true, tiny })}</span>`;
 
 const platformsView = (keys) => (keys.length
   ? html`${keys.map((k) => icon(PLATFORM_ICON[k], { small: true }))}<span class="sr"> ${fmt(V.onPlatforms, { platforms: LIST.format(keys.map((k) => STRINGS.post.platform[k])) })}</span>`
@@ -39,7 +39,7 @@ const platformsView = (keys) => (keys.length
 
 /** One row with its one next action: the link covers the whole row. Make, Edit and the other steps are on the screen it opens. */
 function rowView(row, reels, main, quiet) {
-  return html`<li class="vc${quiet ? ' vq' : ''}">${pictureView(row)}<h3 class="vname"${row.lang ? html` lang="${row.lang}"` : ''}>${row.title}</h3>
+  return html`<li class="vc${quiet ? ' vq' : ''}">${pictureView(row, quiet)}<h3 class="vname"${row.lang ? html` lang="${row.lang}"` : ''}>${row.title}</h3>
 <div class="m"><span class="chip ${row.tone}">${row.note}${platformsView(row.platforms)}</span>${row.date ? html`<time datetime="${row.at}">${row.date}</time>` : ''}</div>
 <a class="vl${main ? ' btn y' : ''}" href="#/${row.to}/${encodeURIComponent(row.id)}">${row.action}<span class="sr">: ${row.title}</span></a>${reels?.has(row.id) ? html`<a class="vreel" href="${reels.get(row.id)}">${RISO.link}<span class="sr">: ${row.title}</span></a>` : ''}</li>`;
 }

@@ -6,7 +6,7 @@ import { pictureOf, videoPicture } from './video-picture.js';
 
 export const optionId = (i) => `find-o-${i}`;
 
-const pictureView = (v) => html`<span class="find-pic${pictureOf(v) ? '' : ' slip'}" aria-hidden="true">${videoPicture(v, { lazy: true })}</span>`;
+const pictureView = (v) => html`<span class="find-pic${pictureOf(v) ? '' : ' slip'}" aria-hidden="true">${videoPicture(v, { lazy: true, tiny: true })}</span>`;
 
 const lineView = (l, i, active) => html`<li role="option" class="find-line" id="${optionId(i)}" data-i="${i}" aria-selected="${i === active ? 'true' : 'false'}">${l.video ? pictureView(l.video) : ''}<span class="find-name">${l.label}</span><span class="find-kind">${T.kind[l.kind]}</span>${l.sub ? html`<span class="find-sub">${l.sub}</span>` : ''}</li>`;
 

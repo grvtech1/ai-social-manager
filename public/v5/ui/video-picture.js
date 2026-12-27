@@ -9,12 +9,15 @@ export function slipWords(title) {
   return words.length > WORDS ? `${words.slice(0, WORDS).join(' ')}…` : words.join(' ');
 }
 
+// In a frame too small for words (a search line, a quiet row) the slip has the first letter of the title instead.
+const initialOf = (title) => [...String(title ?? '').trim()][0]?.toUpperCase() ?? '';
+
 /** The address of its picture, or '' when it has none and gets a slip. */
 export const pictureOf = (video) => video.coverUrl || video.frameUrl || '';
 
-export function videoPicture(video, { lazy = false, words = slipWords(video.title) } = {}) {
+export function videoPicture(video, { lazy = false, tiny = false, words = slipWords(video.title) } = {}) {
   const src = pictureOf(video);
-  if (!src) return html`<span class="pt" aria-hidden="true"${video.lang ? html` lang="${video.lang}"` : ''}>${words}</span>`;
+  if (!src) return html`<span class="pt${tiny ? ' initial' : ''}" aria-hidden="true"${video.lang ? html` lang="${video.lang}"` : ''}>${tiny ? initialOf(video.title) : words}</span>`;
   return html`<img src="${src}" alt=""${lazy ? html` loading="lazy"` : ''} decoding="async" data-title="${video.title}">`;
 }
 

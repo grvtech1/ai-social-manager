@@ -23,7 +23,6 @@
 .vq-head h3 { font-size: var(--fs-body); font-weight: 700; }
 .vc.vq { grid-template-columns: 44px minmax(0, 1fr) auto; background: none; box-shadow: none; border-bottom: 1px solid var(--line); padding-block: 4px; }
 .vc.vq .fr { aspect-ratio: 3 / 4; }
-.vc.vq .fr.slip .pt { visibility: hidden; }
 .vc.vq .vname { font-weight: 400; -webkit-line-clamp: 1; }
 .vc.vq .chip { display: none; }
 .vc.vq .vl { border-color: transparent; text-decoration: underline; text-underline-offset: 3px; color: var(--link); }
@@ -80,6 +79,8 @@
   .vc .chip { white-space: normal; } /* two lines rather than a cut word */
   .vname { grid-column: 2 / -1; }
   .vl { grid-row: 2; padding: 0 10px; }
+  .vc.vq .vname { grid-column: 2; } /* a quiet row stays one line high: its link beside the name */
+  .vc.vq .vl { grid-row: 1 / span 2; }
   .looks { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .txtcard { font-size: 18px; padding-bottom: 34px; }
 }

@@ -33,6 +33,7 @@ test('one picture: the cover, else the still of his take, else the first words o
   assert.equal(pictureOf({ coverUrl: null }), '');
   assert.equal(slipWords('  Two   words '), 'Two words');
   assert.equal(slipWords(''), '');
+  assert.match(String(videoPicture({ title: ' gemini can', coverUrl: null }, { tiny: true })), /<span class="pt initial" aria-hidden="true">G<\/span>/);
 });
 
 test('GET /api/content: a video with no cover gets the still of its newest measured take', () => {

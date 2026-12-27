@@ -5,7 +5,9 @@
 .band { display: block; margin: 0 0 16px; }
 details.band:not([open]) { display: none; }
 details.band.tech-only:not([open]) { display: block; } /* no chip leads to a technician's lines: the closed head stays */
+.band.tech-only:not([open]) .shut { display: none; }
 .band-row .gain { display: block; font-size: 13px; }
+.pt.initial { font: italic 400 24px/1 Serif, Georgia, serif; } /* a tiny slip: the title's first letter */
 .band.small .band-row { padding-block: 4px; }
 .band.small .gain { display: none; }
 .hmore { display: none; }
