@@ -33,7 +33,7 @@ const FAKE = (id) => `(() => {
   };
 })();`;
 
-const small = 'JSON.stringify([...document.querySelectorAll("#view a[href], #view button, #view summary")].filter((e) => e.getBoundingClientRect().height < 44).map((e) => e.outerHTML.slice(0, 90)))';
+const small = 'JSON.stringify([...document.querySelectorAll("#view a[href], #view button, #view summary")].filter((e) => !e.hidden && e.getBoundingClientRect().height < 44).map((e) => e.outerHTML.slice(0, 90)))';
 
 test('Review: confirm a changed source, and a video that was not made', { skip, timeout: 240_000 }, async (t) => {
   const { startW32Server } = await import('./v5-w32-server-helper.mjs');

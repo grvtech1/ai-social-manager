@@ -2,7 +2,7 @@
 // Every click is a real mouse press at the element's centre and is counted; Videos is one click from Home and opens on Needs you:
 //   0  the views of the last 7 days
 //   1  the Results cards, the best and worst and the outcome row (the top bar's one Results link)
-//   2  the Review screen's counts and the exact video (Videos, a card in review)
+//   2  the Review screen's checks and the exact video (Videos, a card in review)
 //   3  the post states (Videos, the Posted tab, a card opens Post)
 //   <= 3  a held video's state on its Review screen (Videos, "Show more" when it is not among the first cards, the card)
 import test from 'node:test';
@@ -60,7 +60,7 @@ test('W3.2 reach: every place is at most 3 clicks from Home, at 390 and 1440', {
     await videos();
     await click('.vgrid a.vl[href^="#/review/"]');
     await page.wait('document.querySelector(".review-video") !== null');
-    assert.match(await page.evalJs('document.querySelector("#view").innerText'), /This is the exact video that will be posted: version \d+[\s\S]*\d+ passed/);
+    assert.match(await page.evalJs('document.querySelector("#view").innerText'), /This is the exact video that will be posted: version \d+[\s\S]*Passed\s*\d+/);
     assert.equal(clicks, 2, 'Review in 2 clicks');
 
     // 3 clicks: the post states of a posted video.

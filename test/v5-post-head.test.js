@@ -2,11 +2,13 @@
 // platforms the Where sheet offers, and what a live post's row shows from what the app already holds. Made-up data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { postHead, chooseRows, offRows, endedOk } from '../public/v5/features/post/head.model.js';
+import { postHead, chooseRows, offLines, endedOk } from '../public/v5/features/post/head.model.js';
 import { liveFacts, liveIds } from '../public/v5/features/post/live.model.js';
-import { headView, offView } from '../public/v5/features/post/post.view.js';
+import { headView } from '../public/v5/features/post/post.view.js';
 import { statesView } from '../public/v5/features/post/states.view.js';
 import { panelView } from '../public/v5/features/post/decide.view.js';
+import { planRows } from '../public/v5/features/post/plan.model.js';
+import { planRowView } from '../public/v5/features/post/plan.view.js';
 
 const TZ = 'Asia/Kolkata';
 const NOW = Date.parse('2026-12-06T04:30:00Z'); // Sunday 10:00 am there
@@ -83,16 +85,33 @@ test('approved, but no platform can take it: the head says so and opens Settings
   assert.deepEqual(h.open, { href: '#/settings/accounts', label: 'Open Settings' });
 });
 
-test('the Where sheet offers only what can be chosen; the others get one line each, a posted one gets none', () => {
+test('the Where sheet offers only what can be chosen; the others are one short list in the head, a posted one is not in it', () => {
   const rows = [row('instagram', { canPost: false, reason: 'Already posted on Instagram.' }), row('youtube'),
     row('facebook', { canPost: false, reason: 'Facebook is not connected. Connect your Page in Settings, under Accounts.' })];
   const states = [entry('instagram', 'published')];
   assert.deepEqual(chooseRows(rows, states).map((r) => r.key), ['youtube']);
-  assert.deepEqual(offRows(rows, states).map((r) => r.key), ['facebook']);
-  const out = String(offView(offRows(rows, states))[0]);
-  assert.match(out, /^<p class="p-off">Facebook is not connected\..*<a class="tlink" href="#\/settings\/accounts/);
+  assert.deepEqual(offLines(rows, states), ['Facebook is not connected. Connect your Page in Settings, under Accounts.']);
+  const out = String(headView({ line: 'x', action: {}, off: offLines(rows, states) }));
+  assert.match(out, /<ul class="p-off"><li>Facebook is not connected\..*<a class="tlink" href="#\/settings\/accounts/s);
   const failed = [entry('facebook', 'failed', { again: true })];
   assert.deepEqual(chooseRows(rows, failed).map((r) => r.key), ['youtube', 'facebook'], 'a post to send again keeps its row: its line points there');
+});
+
+test('platforms with no account are named together once; a switched off one is named beside its reason', () => {
+  const no = (key, reason) => row(key, { canPost: false, reason });
+  const rows = [no('instagram', 'Instagram is not connected. Connect it in Settings, under Accounts.'),
+    no('youtube', 'YouTube is not connected. Connect it in Settings, under Accounts.'),
+    no('facebook', 'Switched off for this video. Turn it on in Settings, under Publishing rules.')];
+  assert.deepEqual(offLines(rows, []), ['Instagram and YouTube are not connected. Connect them in Settings, under Accounts.',
+    'Facebook: Switched off for this video. Turn it on in Settings, under Publishing rules.']);
+  assert.equal(head({ rows }).line, '');
+});
+
+test('without a finished video the cover row says so once, with no button that must fail', () => {
+  const cover = planRows({ rows: [], choice: 'now', slot: null, picked: {}, tz: TZ, now: NOW, noVideo: true, covers: null, typed: { instagram: { caption: '', hashtags: '' }, youtube: { title: '', description: '' } }, lang: '', open: 'cover' }).find((r) => r.key === 'cover');
+  assert.equal(cover.text, 'The cover comes from the finished video. Make the video first.');
+  assert.equal(cover.open, false);
+  assert.doesNotMatch(String(planRowView(cover)), /<button/);
 });
 
 test('the head has the button only when there is one, and keeps the place of the answer while the bar is away', () => {

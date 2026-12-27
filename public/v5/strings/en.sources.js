@@ -3,6 +3,7 @@ export const SOURCES = Object.freeze({
   status: Object.freeze({ active: 'The page is still online', changed: 'The page has changed', disputed: 'Needs your check', retracted: 'The page is gone', none: 'No copy kept' }),
   // the folded line: {n} pages, {k} of them in the worst state
   sum: Object.freeze({ active: '{n}, still online', changed: '{n}, {k} changed', disputed: '{n}, {k} to check', none: '{n}, {k} with no copy kept', unchecked: '{n}, {k} not checked again', retracted: '{n}, {k} gone' }),
+  sumAll: Object.freeze({ active: '{n}, still online', changed: '{n}, changed', disputed: '{n}, to check', none: '{n}, no copy kept', unchecked: '{n}, not checked again', retracted: '{n}, gone' }),
   notChecked: 'Not checked again yet',
   body: 'Open the page and read it. If it still says what the video says, press the button.',
   note: 'What the last check found: {note}',

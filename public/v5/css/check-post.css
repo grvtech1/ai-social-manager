@@ -34,6 +34,7 @@
 
 /* What is wrong stands on the first paper; "Check again" lies under "Change something". */
 .rv-problems .rv-list:last-child { margin-bottom: 0; }
+.rv-again .btn { min-height: 44px; }
 .rv-again > .box { margin-top: 12px; padding: 14px 0 0; background: none; box-shadow: none; border-radius: 0; border-top: 1.5px dashed var(--dash); }
 
 /* "What it claims" (features/review/claims.view.js): a list to read; a thin line between two claims, the page's own sentence on the well. */
@@ -109,7 +110,8 @@
 .pdecide.post-fold { padding-block: 4px; }
 .pdecide.post-fold[open] { padding-bottom: 16px; }
 .pdecide.post-fold .pd-acts { margin-top: 6px; }
-.p-off { font-size: var(--fs-help); color: var(--ink2); }
+.p-off { list-style: none; display: grid; gap: 2px; margin-top: 8px; font-size: var(--fs-help); color: var(--ink2); }
+.pr-t.wrap { white-space: normal; }
 .pl-nums { font-weight: 700; }
 
 /* Edit: a platform that needs a fix says why under its label */

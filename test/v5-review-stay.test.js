@@ -54,7 +54,7 @@ test('phone: big at first, a strip once it has scrolled away, big again on the w
   p.log.fire();
   assert.equal(p.docked(), true);
   assert.equal(p.box.style.minHeight, '620px', 'the checks do not jump');
-  p.at.bottom = 40;
+  p.at.bottom = 200; // enough of it is back to be of use (under that it stays a strip)
   p.log.fire();
   assert.equal(p.docked(), false);
   assert.equal(p.box.style.minHeight, '');

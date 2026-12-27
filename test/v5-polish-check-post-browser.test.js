@@ -74,7 +74,7 @@ test('Check and Post: each state says itself, with at most one black button in t
   const { ids } = seed;
   const black = () => page.evalJs(BLACK);
   const settle = async () => {
-    await page.wait('[...document.images].every((i) => i.complete)');
+    await page.wait('[...document.images].every((i) => i.complete || i.loading === "lazy")'); // a lazy picture out of view never loads
     await sleep(700);
   };
   const check = async (id, width) => {
@@ -128,7 +128,7 @@ test('Check and Post: each state says itself, with at most one black button in t
     assert.match(await h2(), /^Goes out /);
     assert.deepEqual(await black(), []);
     assert.equal(await page.evalJs('document.querySelector("#p-where").hidden'), true);
-    assert.match(await textOf(page, '#p-off'), /Facebook is not connected/);
+    assert.match(await textOf(page, '.phead .p-off'), /Facebook is not connected/);
   });
   await each(post, 'post-posted', ids.posted, async () => {
     assert.equal(await h2(), 'Posted on Instagram, YouTube and Facebook');

@@ -1,7 +1,6 @@
 // App v5 P1A (PR 2): the Post screen (#/post/<contentId>). Browser only: loads the existing API answers, draws the pure views and
 // wires the clicks. Every message is set through textContent; every markup string comes from the escaping views.
 import { api } from '../../../v2/core/dom.js';
-import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { platformRows, togglePlatform, keepOff, offKeys, mainAction, doneText, whenLabel, slotOnClick } from './post.model.js';
 import { fromDetail, headLine } from './post.data.js';
@@ -16,9 +15,9 @@ import { createCoverMaker } from './cover-maker.js';
 import { trialView, trialPick } from './trial.view.js';
 import { newRunSince } from './cover-options.js';
 import { drawOptions, readOptions } from './cover-box.js';
-import { postHead, chooseRows, offRows } from './head.model.js';
+import { postHead, chooseRows, offLines } from './head.model.js';
 import { liveFacts, liveIds } from './live.model.js';
-import { postTopView, doneSteps, headView, offView, platformsView, whenView, previewView, captionView, coverView } from './post.view.js';
+import { postTopView, doneSteps, headView, platformsView, whenView, previewView, captionView, coverView } from './post.view.js';
 import { goLine, goNotes, planRows } from './plan.model.js';
 import { goView } from './plan.view.js';
 import { PLAN } from '../../strings/en.post-plan.js';
@@ -88,7 +87,9 @@ export async function mount(view, route) {
   const promise = () => ({ line: goLine(chosen()), notes: goNotes(chosen()) }); // the sentence and its notes, as true at this moment
   let promised = ''; // the ones on the screen
   const rowsOnPage = createPlanDraw($);
-  const drawPlan = () => rowsOnPage(planRows({ ...chosen(), covers: st.covers, coverMaking: st.coverMaking, coverNeeds: st.coverStep === 'warn' || Boolean(st.coverError),
+  // A cover is made from the finished video: without one there is nothing to make or choose, and the row says so.
+  const noVideo = () => !coverChoices(st.covers).items.length && (st.noVideo || !st.data.renderId || !st.data.videoUrl);
+  const drawPlan = () => rowsOnPage(planRows({ ...chosen(), noVideo: noVideo(), covers: st.covers, coverMaking: st.coverMaking, coverNeeds: st.coverStep === 'warn' || Boolean(st.coverError),
     typed: st.typed, lang: st.data.lang, unsaved: changed(), captionNeeds: st.capStep === 'warn' || st.capBusy || Boolean(st.capError || st.notice), open: st.open }));
   function drawHead() {
     unsayHeld(); // saved or undone: the "save first" lines beside the posts go
@@ -98,7 +99,7 @@ export async function mount(view, route) {
     // The bar is there only while this video can be scheduled from here: an OK and a connected account are got elsewhere.
     const canSend = st.rows.some((r) => r.canPost);
     const bar = !over && canSend && Boolean(st.data.approvalId);
-    $('#p-head').innerHTML = String(headView({ line: headLine(st.rows), action: action(), done: done(), stopped, state, bar, note: homeDayNote({ day: st.homeDay, choice: st.choice, picked: st.picked, from: st.homeFrom }) }));
+    $('#p-head').innerHTML = String(headView({ line: headLine(chooseRows(st.rows, st.data.states)), off: stopped ? [] : offLines(st.rows, st.data.states), action: action(), done: done(), stopped, state, bar, note: homeDayNote({ day: st.homeDay, choice: st.choice, picked: st.picked, from: st.homeFrom }) }));
     const now = promise();
     promised = JSON.stringify(now);
     $('#p-go').innerHTML = bar ? String(goView({ ...now, action: action(), busy: st.busy, held: Boolean(postHold), id })) : '';
@@ -107,7 +108,6 @@ export async function mount(view, route) {
     $('#p-edit').hidden = allOut() || Boolean(stopped);
     $('#p-cover-box').hidden = (allOut() && !liveWire.offered()) || Boolean(stopped); // a live post can still take another cover
     $('#p-where').hidden = Boolean(stopped) || !chooseRows(st.rows, st.data.states).length;
-    $('#p-off').innerHTML = stopped ? '' : String(html`${offView(offRows(st.rows, st.data.states))}`);
     const msg = $('#post-done');
     msg.textContent = postHold || st.done || st.error;
     msg.className = postHold ? 'say bad' : st.done ? 'chip ok' : st.error ? 'say bad' : '';
@@ -202,7 +202,9 @@ export async function mount(view, route) {
   async function load() {
     const got = await loadPost(api, id);
     const data = fromDetail({ ...got, now: Date.now() });
-    const covers = await loadCovers(api, data.renderId).catch((err) => { set({ coverError: fmt(V.loadFailed, { why: why(err) }) }); return null; });
+    // 409 = the render has no finished video (src/media/cover-choice.js): a normal state, not a fault to report.
+    set({ noVideo: false });
+    const covers = await loadCovers(api, data.renderId).catch((err) => { set(err?.status === 409 ? { noVideo: true } : { coverError: fmt(V.loadFailed, { why: why(err) }) }); return null; });
     const picked = await readPicks(covers);
     const posts = got.detail?.posts ?? [];
     const live = liveFacts(posts, await loadViews(api, liveIds(posts)));

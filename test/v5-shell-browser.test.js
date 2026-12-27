@@ -288,7 +288,7 @@ describe('v5 Home in the browser', { skip }, () => {
   const openPost = async (width, height, id = postId) => {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await send('Page.navigate', { url: `${base}/#/post/${id}` });
-    await wait('document.readyState === "complete" && document.querySelectorAll(".pl").length === 3 && !document.getElementById("view").hasAttribute("aria-busy")');
+    await wait('document.readyState === "complete" && document.querySelector(".phead h2") !== null && !document.getElementById("view").hasAttribute("aria-busy")');
     await sleep(400);
   };
   const shoot = async (name, width, height) => {
@@ -328,7 +328,7 @@ describe('v5 Home in the browser', { skip }, () => {
     }
   };
 
-  it('Post at 1440: top row and stage track, the preview beside the four folded decisions, the sentence beside the one main button, Facebook off with its reason, covers with AI PICK', async () => {
+  it('Post at 1440: top row and stage track, the preview beside the four folded decisions, the sentence beside the one main button, why Facebook is not offered, covers with AI PICK', async () => {
     assert.ok(postId, 'a video to post');
     await openPost(1440, 900);
     assert.deepEqual(await evalJs('window.__csp'), []);
@@ -347,7 +347,7 @@ describe('v5 Home in the browser', { skip }, () => {
       assert.equal(await evalJs('document.getElementById("post-go").textContent'), 'Schedule');
       assert.equal(await evalJs('document.getElementById("post-go").disabled'), false);
       assert.equal(await evalJs('document.querySelector("[data-pf=facebook]")'), null, 'a platform that is not connected has no switch');
-      assert.match(await evalJs('document.querySelector("#p-off .p-off").textContent'), /Facebook is not connected/);
+      assert.match(await evalJs('document.querySelector(".phead .p-off").textContent'), /Facebook is not connected/);
       assert.equal(await evalJs('document.querySelectorAll(".cv").length'), 2);
       assert.equal(await evalJs('document.querySelectorAll(".cv.on").length'), 1);
       assert.match(await evalJs('document.querySelector("#p-cover .pick")?.textContent ?? ""'), /AI pick.*The AI picked this cover/);
@@ -357,6 +357,9 @@ describe('v5 Home in the browser', { skip }, () => {
     // The knob is a ::after of the track: it must really be drawn (content set, size, colour, side), not only named in the CSS.
     const knob = (sel) => evalJs(`(() => { const t = document.querySelector(${JSON.stringify(sel)} + " .trk"); if (!t) return null; const k = getComputedStyle(t, "::after"); const tr = getComputedStyle(t);
       return { content: k.content, w: parseFloat(k.width), h: parseFloat(k.height), bg: k.backgroundColor, left: k.left, right: k.right, track: tr.backgroundColor, trackW: parseFloat(tr.width) }; })()`);
+    // Only platforms that can be chosen have a switch, so one is turned off to look at both looks of it.
+    await evalJs('document.querySelector("[data-pf=youtube]").click()');
+    await sleep(300);
     const on = await knob('.tg.on');
     assert.ok(on, 'an On switch is shown');
     assert.ok(on.content !== 'none' && on.content !== 'normal', `the On knob is drawn (content is ${on.content})`);
@@ -371,6 +374,7 @@ describe('v5 Home in the browser', { skip }, () => {
     assert.equal(off.bg, 'rgb(255, 255, 255)', 'the Off knob is white');
     assert.notEqual(off.bg, off.track, 'the Off knob differs from its track');
     assert.ok(off.left === '3px' && off.right !== '3px', `the Off knob sits on the left (left ${off.left}, right ${off.right})`);
+    await evalJs('document.querySelector("[data-pf=youtube]").click()');
     await shoot('post-1440.png', 1440, 900);
   });
 

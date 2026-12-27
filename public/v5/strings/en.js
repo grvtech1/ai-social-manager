@@ -309,7 +309,6 @@ export const STRINGS = Object.freeze({
     title: 'Cover',
     one: 'Cover {n}',
     aiReason: 'The AI picked this cover from the frames of your video.',
-    none: 'No covers made for this video yet.',
     make: 'Make covers',
     making: 'Making covers…',
     makeFailed: 'Could not make covers: {why}',

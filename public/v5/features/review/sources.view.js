@@ -29,7 +29,9 @@ export function sourcesView(s) {
 const WORST = Object.freeze(['retracted', 'changed', 'disputed', 'none', 'unchecked']);
 function summaryOf(sources) {
   const state = WORST.find((key) => sources.some((s) => s.state === key)) ?? 'active';
-  return fmt(T.sum[state], { n: sources.length, k: sources.filter((s) => s.state === state).length });
+  const k = sources.filter((s) => s.state === state).length;
+  // "1, 1 with no copy kept" reads as a mistake: when it is all of them, the number is said once
+  return fmt(k === sources.length ? T.sumAll[state] : T.sum[state], { n: sources.length, k });
 }
 
 /** The whole box: what needs him (filled by sources.panel.js), then every source with its link. */

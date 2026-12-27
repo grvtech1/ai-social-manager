@@ -113,7 +113,7 @@ test('the Post screen says what each post is doing, and the Posted column opens 
   assert.equal(done.whenHidden, true);
   assert.equal(done.editHidden, true, 'nothing to edit: the copies are already on the platforms');
   assert.equal(held.editHidden, false);
-  assert.match(done.head, /Your posts are below\./);
+  assert.match(done.head, /^Posted on Instagram, YouTube and Facebook/);
 
   // The door: the whole card of a Posted video opens its Post screen; a held video is not there.
   await page.go('#/videos?tab=posted', 'document.querySelector(".vgrid.posted a.vl") !== null');

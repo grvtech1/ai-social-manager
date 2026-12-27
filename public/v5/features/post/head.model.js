@@ -98,7 +98,7 @@ export function postHead({ states = [], posts = [], rows = [], detail = null, ap
   const connect = rows.some((r) => r.reason === P.notConnectedFacebook || r.reason === fmt(P.notConnected, { name: P.platform[r.key] }));
   return Object.freeze({
     title: H.noPlace,
-    line: connect ? H.connect : H.switchOn,
+    line: '', // the list under it says why, platform by platform
     open: Object.freeze({ href: connect ? '#/settings/accounts' : '#/settings', label: H.openSettings }),
   });
 }
@@ -106,8 +106,15 @@ export function postHead({ states = [], posts = [], rows = [], detail = null, ap
 /** The rows the Where sheet offers: he can switch them, make what they need, or a post of theirs waits to be sent again. */
 export const chooseRows = (rows, states) => rows.filter((r) => r.canPost || r.fix || states.some((s) => s.key === r.key && s.again));
 
-/** The other platforms that have no post to show: one small line each, with why they are not offered. */
-export const offRows = (rows, states) => {
+/**
+ * Why the other platforms are not offered, as one short list for the head: those with no account together in one sentence, the
+ * rest with their own reason. A platform that has a post to show says nothing here. The place names are the app's own sentences'.
+ */
+export function offLines(rows, states) {
   const offered = chooseRows(rows, states);
-  return rows.filter((r) => !offered.includes(r) && !states.some((s) => s.key === r.key && kindOf(s)));
-};
+  const off = rows.filter((r) => !offered.includes(r) && !states.some((s) => s.key === r.key && kindOf(s)));
+  const apart = off.filter((r) => r.reason === P.notConnectedFacebook || r.reason === fmt(P.notConnected, { name: P.platform[r.key] }));
+  const together = apart.length > 1 ? [fmt(H.notConnected, { names: NAMES.format(apart.map((r) => P.platform[r.key])) })] : [];
+  return Object.freeze([...together, ...off.filter((r) => !together.length || !apart.includes(r))
+    .map((r) => (r.reason === P.switchedOff ? fmt(H.offFor, { name: P.platform[r.key], why: r.reason }) : r.reason))]);
+}

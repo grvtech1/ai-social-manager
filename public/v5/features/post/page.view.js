@@ -26,7 +26,6 @@ ${row('cover', 'p-cover-box', html`<div id="p-cover"></div><div id="p-cover-opts
 ${row('caption', 'p-edit', html`<div id="p-cap"></div>`)}
 <section class="bg" id="p-before" aria-labelledby="bg-h" hidden><div id="p-bg-body"></div>${say('p-bg-say')}</section>
 <details class="box shapes" id="p-shapes" hidden>${partHead()}<div id="p-shapes-body"></div>${say('p-shapes-say')}</details>
-<div id="p-off"></div>
 </div></div><div id="p-go"></div><div id="p-decide"></div></div>`;
 
 /** retry = the video could not be read, and reading it again may work. */

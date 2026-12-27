@@ -86,7 +86,7 @@ function cropNotes(items) {
 export function coverView(model, { step = 'edit', error = '', canMake = false, making = false, busy = false, pickId = null, canUndo = false } = {}) {
   if (!model.items.length) {
     const make = canMake ? html`<button type="button" class="btn sm" data-cv="make"${making ? html` disabled aria-busy="true"` : ''}>${making ? V.making : V.make}</button>` : '';
-    return html`<p class="empty">${V.none}</p>${make}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}`;
+    return html`${make}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}`;
   }
   const items = model.items.map((c, i) => html`<button type="button" class="cv${c.on ? ' on' : ''}" data-run="${c.run}" data-id="${c.id}"${busy ? html` disabled aria-busy="true"` : ''} aria-pressed="${c.on ? 'true' : 'false'}" aria-label="${isCrop(c) ? fmt(CROP_WORDS.label, { n: i + 1, crop: CROP_WORDS.names[c.crop] }) : fmt(V.one, { n: i + 1 })}"${isCrop(c) ? html` aria-describedby="${noteId(c)}"` : ''}>${ownFile(c.url) ? html`<img src="${c.url}" alt="" loading="lazy" decoding="async">` : ''}</button>`);
   return html`<div class="covers">${items}</div>${cropNotes(model.items)}${model.aiPick ? aiPick({ reason: model.aiPick.reason, undoId: canUndo ? (pickId ?? 'cover') : null }) : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}${step === 'warn' ? confirmView({ title: V.warn, why: V.warnWhy, yes: V.confirm, no: V.cancel, attr: 'cv' }) : ''}`;
@@ -133,21 +133,21 @@ export const postTopView = ({ title, lang = '', id = null, make = false, done = 
  * bar at all then, so nothing offers to post it again, and what happened is said here.
  * state = postHead()'s words for any other state (head.model.js); bar = the bar with the button is on the page, else #post-done is here.
  */
-export function headView({ line, action, done = false, stopped = '', note = '', state = null, bar = true }) {
+export function headView({ line, action, done = false, stopped = '', note = '', state = null, bar = true, off = [] }) {
   if (state && !stopped) {
     const open = state.open ? html`<a class="btn k" href="${state.open.href}">${state.open.label}</a>` : '';
-    return html`<section class="phead"><div><h2>${state.title}</h2>${state.line ? html`<p class="line">${linked(state.line)}</p>` : ''}</div>
+    return html`<section class="phead"><div><h2>${state.title}</h2>${state.line ? html`<p class="line">${linked(state.line)}</p>` : ''}${offView(off)}</div>
 <div class="acts">${open}${bar ? '' : html`<span id="post-done" role="status" tabindex="-1" aria-live="polite"></span>`}</div></section>`;
   }
   if (done || stopped) {
     return html`<section class="phead"><div><h2>${stopped ? decide.stopped.head : P.doneHeading}</h2><p class="line">${stopped || P.doneLine}</p></div>
 <div class="acts"><span id="post-done" role="status" tabindex="-1" aria-live="polite"></span></div></section>`;
   }
-  return html`<section class="phead"><div><h2>${action.disabled ? PLAN.notYet : P.heading}</h2><p class="line">${line}</p>${note ? html`<p class="from-home">${note}</p>` : ''}</div>${bar ? '' : html`<div class="acts"><span id="post-done" role="status" tabindex="-1" aria-live="polite"></span></div>`}</section>`;
+  return html`<section class="phead"><div><h2>${action.disabled ? PLAN.notYet : P.heading}</h2><p class="line">${line}</p>${note ? html`<p class="from-home">${note}</p>` : ''}${offView(off)}</div>${bar ? '' : html`<div class="acts"><span id="post-done" role="status" tabindex="-1" aria-live="polite"></span></div>`}</section>`;
 }
 
-/** The platforms that are not offered and have no post: one small line each. */
-export const offView = (rows) => rows.map((r) => html`<p class="p-off">${linked(r.reason)}</p>`);
+/** Why some platforms are not offered (head.model.js offLines): one short list, the place to mend it as a link. */
+export const offView = (lines) => (lines.length ? html`<ul class="p-off">${lines.map((line) => html`<li>${linked(line)}</li>`)}</ul>` : '');
 
 /** The 3 platform rows: logo, name, note or reason, the On/Off switch in words; Facebook's "Make the Facebook version" when it can. */
 export function platformsView(rows, { fbBusy = false } = {}) {
