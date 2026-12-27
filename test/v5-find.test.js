@@ -41,8 +41,8 @@ test('the 13 automatic jobs have the names of the older page, and each leads to 
     const [line] = jobLines(name, fieldHref);
     assert.equal(line.label, name);
     assert.ok(line.sub.length > 10, 'it says whether it is a switch or a button');
-    if (line.href.startsWith('/?')) continue;
     const at = parseHash(line.href);
+    if (id === 'imageposts') { assert.deepEqual([at.name, at.params], ['pictures', { daily: '1' }]); continue; }
     assert.equal(at.name, 'settings', id);
     assert.notEqual(line.href, '#/settings', `${id}: the setting it names is not on the screen`);
     const target = resolveTarget(at.rest, at.params);
