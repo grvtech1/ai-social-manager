@@ -33,6 +33,7 @@ import { mountWaiting } from '../pictures/pictures.waiting.js';
 import { mountCommentsLine } from '../comments/comments.waiting.js';
 import { recordChoices } from '../record/chooser.model.js';
 import { chooserView } from '../record/chooser.view.js';
+import { filmedLine, filmedView } from '../recording/ways-in.js';
 import { buildStrip, dayLine } from './week.model.js';
 import { weekView } from './week.view.js';
 
@@ -45,7 +46,7 @@ const putOff = (keys) => {
 
 const HAS_VIDEO = new Set(['review', 'post']); // the screens an item opens when it has a finished video: only then is its length asked for
 
-const PAGE = html`<div class="wrap hm"><div class="day" id="day"><div class="dcol" id="dcol"><p class="date" id="day-slot"></p><div id="brief-slot"></div></div><div id="prompt-slot"></div><div class="posting" id="posting-slot"></div></div><div id="band-slot"></div><div id="comments-slot"></div>
+const PAGE = html`<div class="wrap hm"><div class="day" id="day"><div class="dcol" id="dcol"><p class="date" id="day-slot"></p><div id="brief-slot"></div></div><div id="prompt-slot"><div id="topic-slot"></div><div id="filmed-slot">${filmedLine}</div></div><div class="posting" id="posting-slot"></div></div><div id="band-slot"></div><div id="comments-slot"></div>
 <div class="desk" id="desk"><div id="now-slot"></div><p class="sr" id="now-say" role="status"></p><div id="pile-slot"></div></div><div class="wk" id="week-slot"></div>
 <div class="hgrid"><div class="hmain" id="after-slot"></div>
 <div class="rail"><div id="work-slot"></div><button type="button" class="hmore" aria-expanded="false" aria-controls="record-slot days-slot">${W.more}</button><div id="record-slot"></div><div id="pics-slot"></div><div id="days-slot"></div></div></div></div>`;
@@ -89,7 +90,7 @@ export async function mount(view, route) {
   view.innerHTML = String(PAGE);
   const $ = (id) => view.querySelector(`#${id}`);
   const order = orderForWidth($);
-  const redraws = Object.freeze(Object.fromEntries(['now', 'pile', 'week', 'after', 'work', 'record', 'days'].map((name) => [name, createRedraw($(`${name}-slot`), document)])));
+  const redraws = Object.freeze(Object.fromEntries(['now', 'filmed', 'pile', 'week', 'after', 'work', 'record', 'days'].map((name) => [name, createRedraw($(`${name}-slot`), document)])));
   /** Draws a slot. When the control he was on is gone (its item changed), the focus goes to the heading: Enter must not act on another item. */
   const put = (name, markup) => {
     const slot = $(`${name}-slot`);
@@ -183,7 +184,7 @@ export async function mount(view, route) {
   const onToggle = (ev) => { if (ev.target.id === 'preflight' && !ev.target.open) document.querySelector('.top .needs')?.focus(); };
   view.addEventListener('toggle', onToggle, true);
 
-  const prompt = mountPrompt({ slot: $('prompt-slot'), api, onStarted: () => appData.load({ force: true }) });
+  const prompt = mountPrompt({ slot: $('topic-slot'), api, onStarted: () => appData.load({ force: true }) });
   const posting = mountPosting({ slot: $('posting-slot'), doc: document, request: api, facts: () => ({ mode, signIn: signInState(setup, settings?.publishing?.platforms), offline }), onChange: draw });
   /** Everything the posting line says is read together: the state, the mode and the sign-ins. */
   function readPosting() {
@@ -224,6 +225,7 @@ export async function mount(view, route) {
     const canWait = plan.needs.count + plan.ready.count + plan.ideas.count > 0;
     put('now', first ? heroView(first, { facts: hero.facts, canWait, manual: byHand() }) : calmView(snapshot.videos.length > 0));
     placePrompt(!first && !snapshot.videos.length);
+    put('filmed', filmedView(!first && !snapshot.videos.length));
     put('pile', pileView(plan, { manual: byHand() }));
     put('after', afterView(plan, { manual: byHand() }));
   }

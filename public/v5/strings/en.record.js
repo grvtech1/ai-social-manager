@@ -89,7 +89,6 @@ export const CAPTURE = Object.freeze({
   usedLine: 'This line is saved.',
   needConsent: 'Tick the box above to say the voice and face are yours.',
   local: 'Nothing leaves this page until you press Use this take.',
-  filmed: 'Already filmed it?',
   addFiles: 'Add the files',
   toRecorder: 'Back to the recorder',
   voiceWhole: 'A voice-only recording is one take of the whole script. Read the lines in order, then press Stop.',

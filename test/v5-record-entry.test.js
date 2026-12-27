@@ -16,7 +16,7 @@ test('#/record/<id> is a known v5 route that keeps the id', () => {
 test('Edit with no recording yet offers to record it here, next to the upload', () => {
   const out = String(statePageView({ mode: 'noTake', id: 'v1' }));
   assert.match(out, /href="#\/record\/v1">Record it here instead/);
-  assert.match(out, /type="file"/);
+  assert.match(out, /<div id="e-add"><\/div>/); // the shared part (add/add.part.js) is drawn here
   assert.doesNotMatch(String(statePageView({ mode: 'noTake' })), /#\/record/, 'no video id, no link');
 });
 

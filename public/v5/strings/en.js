@@ -58,7 +58,7 @@ export const STRINGS = Object.freeze({
     earlier: 'Earlier',
     empty: 'Nothing here yet',
     nothingNeeded: 'Nothing needs you now.',
-    none: 'No videos yet. Write a topic on Home to start one.',
+    none: 'No videos yet. Write a topic on Home to start one, or edit a video you have filmed.',
     start: 'Go to Home',
     looks: 'Your looks',
     looksNote: 'You pick one for each line on the Script screen. This is what each is best for.',

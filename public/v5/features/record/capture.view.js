@@ -9,6 +9,7 @@ import { problemText } from './errors.model.js';
 import { sendsShortView } from '../../core/send-truth.view.js';
 import { makeReturn } from '../../core/return-target.js';
 import { TAKES } from '../../strings/en.takes.js';
+import { ADD } from '../../strings/en.add.js';
 
 const option = (d, id) => html`<option value="${d.id}"${d.id === id ? html` selected` : ''}>${d.label || d.id}</option>`;
 const select = (key, label, list, id) => html`<label class="rec-field"><span>${label}</span><select class="in" id="rec-${key}" data-device="${key}">${list.map((d) => option(d, id))}</select></label>`;
@@ -64,7 +65,7 @@ ${goBar(html`<button type="button" class="btn${black ? ' k' : ''}" data-act="rec
 }
 
 /** The other way in, while nothing is recorded and no take waits to be saved: the videos he filmed with something else (add/add.sheet.js). */
-const filmed = (st) => (['idle', 'problem'].includes(st.phase) && !unsaved(st).length ? html`<p class="rec-filmed">${K.filmed} <button type="button" class="btn sm" data-act="addFiles">${K.addFiles}</button></p>` : '');
+const filmed = (st) => (['idle', 'problem'].includes(st.phase) && !unsaved(st).length ? html`<p class="rec-filmed">${ADD.filmed} <button type="button" class="btn sm" data-act="addFiles">${K.addFiles}</button></p>` : '');
 
 /** One sentence when the browser could not store a take: the one being recorded, or one of this line that is not saved. */
 function onlyPageNote(st, list) {
