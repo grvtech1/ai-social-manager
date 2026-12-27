@@ -40,7 +40,7 @@ export const REMAKE = Object.freeze({
   cloud: 'This video is with the cloud. A new copy can still replace the one on this screen, so approving waits until the cloud work ends.',
   cloudEnded: 'The cloud work ended without a new video for this review. The video on this screen has not changed.',
   late: 'It had already started, so it wasn’t cancelled.',
-  changed: 'This video changed. Review the latest copy before trying again.',
+  changed: 'This video changed. Look at the latest copy before trying again.',
   finished: 'Checks finished. Loading the latest review…',
   noVideo: 'Make the video before running the checks.',
   waiting: 'Wait for the other work on this video to finish, then check the status.',

@@ -57,7 +57,7 @@ test('the line the server really writes when comments are off is said with this 
   const model = briefModel(dailyBrief(db, { ...settings, community: { ...settings.community, fetchComments: false } }));
   const off = model.points.find((p) => p.key === 'comments');
   assert.equal(off.href, '#/settings/rules?field=community.fetchComments');
-  assert.match(off.lines[0], /in Settings, under Publishing rules/);
+  assert.match(off.lines[0], /in Settings, under Posting rules/);
   assert.doesNotMatch(off.lines.join(' '), /Setup|⚙/);
 });
 

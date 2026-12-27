@@ -101,9 +101,9 @@ test('platforms with no account are named together once; a switched off one is n
   const no = (key, reason) => row(key, { canPost: false, reason });
   const rows = [no('instagram', 'Instagram is not connected. Connect it in Settings, under Accounts.'),
     no('youtube', 'YouTube is not connected. Connect it in Settings, under Accounts.'),
-    no('facebook', 'Switched off for this video. Turn it on in Settings, under Publishing rules.')];
+    no('facebook', 'Switched off for this video. Turn it on in Settings, under Posting rules.')];
   assert.deepEqual(offLines(rows, []), ['Instagram and YouTube are not connected. Connect them in Settings, under Accounts.',
-    'Facebook: Switched off for this video. Turn it on in Settings, under Publishing rules.']);
+    'Facebook: Switched off for this video. Turn it on in Settings, under Posting rules.']);
   assert.equal(head({ rows }).line, '');
 });
 
