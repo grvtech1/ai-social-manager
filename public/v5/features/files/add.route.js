@@ -4,6 +4,7 @@ import { FILES as F } from '../../strings/en.files.js';
 import { fmt } from '../../strings/en.js';
 import { ACCEPT, fileProblem, paramsOf, pastedName, problemsOf } from './add.model.js';
 import { addFormView, refusedView } from './add.view.js';
+import { onFileDrop } from '../../ui/file-drop.js';
 
 const A = F.adding;
 const why = (err) => [err?.message, err?.hint].filter(Boolean).join(' ');
@@ -20,7 +21,6 @@ export function createAdder({ page, dialog, calls, say, added, target = () => nu
   let sending = false;
   let src = '';
   let alive = true;
-  let drags = 0;
   let unshown = null; // added while more files were still waiting: shown when the last form is left
 
   const release = () => { if (src) win.URL.revokeObjectURL(src); src = ''; };
@@ -168,30 +168,21 @@ export function createAdder({ page, dialog, calls, say, added, target = () => nu
   // Esc leaves the form, never an upload that is on its way.
   dialog.addEventListener('cancel', (ev) => { ev.preventDefault(); if (!sending) close(); }, { signal: gone.signal });
 
-  const hasFiles = (ev) => [...(ev.dataTransfer?.types ?? [])].includes('Files');
-  const marked = (on) => page.classList.toggle('dropping', on);
-  const onDrag = {
-    dragenter: (ev) => { if (!hasFiles(ev)) return; ev.preventDefault(); drags += 1; marked(true); },
-    dragover: (ev) => { if (hasFiles(ev)) ev.preventDefault(); },
-    dragleave: (ev) => { if (!hasFiles(ev)) return; drags = Math.max(0, drags - 1); if (!drags) marked(false); },
-    drop: (ev) => { if (!hasFiles(ev)) return; ev.preventDefault(); drags = 0; marked(false); if (!dialog.open) take([...ev.dataTransfer.files]); }, // an open form keeps its own files
-    paste: (ev) => {
-      if (dialog.open) return;
-      const pictures = [...(ev.clipboardData?.files ?? [])].filter((f) => f.type === 'image/png' || f.type === 'image/jpeg');
-      if (!pictures.length) return;
-      ev.preventDefault();
-      take(pictures.map((f) => new win.File([f], f.name && f.name !== 'image.png' ? f.name : pastedName(f.type), { type: f.type })), { pasted: true });
-    },
-  };
-  page.dataset.drop = A.dropHere;
-  for (const [type, handler] of Object.entries(onDrag)) doc.addEventListener(type, handler);
+  const stopDrop = onFileDrop({ page, words: A.dropHere, take: (files) => { if (!dialog.open) take(files); }, doc }); // an open form keeps its own files
+  doc.addEventListener('paste', (ev) => {
+    if (dialog.open) return;
+    const pictures = [...(ev.clipboardData?.files ?? [])].filter((f) => f.type === 'image/png' || f.type === 'image/jpeg');
+    if (!pictures.length) return;
+    ev.preventDefault();
+    take(pictures.map((f) => new win.File([f], f.name && f.name !== 'image.png' ? f.name : pastedName(f.type), { type: f.type })), { pasted: true });
+  }, { signal: gone.signal });
 
   return Object.freeze({
     choose,
     busy: () => sending,
     destroy() {
       alive = false;
-      for (const [type, handler] of Object.entries(onDrag)) doc.removeEventListener(type, handler);
+      stopDrop();
       release();
       if (dialog.open) dialog.close();
       field.remove();

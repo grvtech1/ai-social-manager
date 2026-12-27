@@ -6,10 +6,8 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { CAPTURE as K, RECORD } from '../../strings/en.record.js';
 import { WHOLE, clock, sizeText, limitStatus, limitOf, takesOf, chosenOf, canAdd, whyNoAdd, MAX_TAKES } from './capture.model.js';
 import { problemText } from './errors.model.js';
-import { sendsLines, truthOf } from './truth.model.js';
-import { linked } from '../../ui/text-links.js';
+import { sendsShortView } from '../../core/send-truth.view.js';
 import { makeReturn } from '../../core/return-target.js';
-import { TRUTH } from '../../strings/en.record.truth.js';
 import { TAKES } from '../../strings/en.takes.js';
 
 const option = (d, id) => html`<option value="${d.id}"${d.id === id ? html` selected` : ''}>${d.label || d.id}</option>`;
@@ -37,18 +35,6 @@ function takeRow(t, i, chosen) {
   return html`<li class="rec-take${t.id === chosen?.id ? ' on' : ''}"><button type="button" class="btn sm" data-act="pick" data-take="${t.id}" aria-pressed="${t.id === chosen?.id ? 'true' : 'false'}">${fmt(K.takeN, { n: i + 1, s: clock(t.seconds) })}${t.used ? html` · ${K.usedLine}` : t.id === chosen?.id ? html` · ${K.picked}` : ''}</button></li>`;
 }
 
-/**
- * Where the take goes when he presses Use this take, said before he presses (what the server does is in src/content/takes-job.js and
- * recording-route.js). A long Kaggle sentence is one short line, its whole text behind "More".
- */
-function sends(source, id, truth) {
-  const lines = sendsLines(source, truthOf(truth));
-  const short = (line) => Object.entries(TRUTH.short).find(([key]) => TRUTH[key] === line)?.[1] ?? line;
-  const long = lines.filter((line) => short(line) !== line);
-  const say = (line) => html`<p class="rec-hint">${linked(line, { back: makeReturn({ route: 'record', id }) })}</p>`;
-  return html`<div class="rec-sends" id="rec-sends">${lines.map((line) => say(short(line)))}${long.length ? html`<details class="rec-more"><summary>${TRUTH.more}</summary>${long.map(say)}</details>` : ''}</div>`;
-}
-
 function review(st, line, ui) {
   const take = chosenOf(st, line);
   if (!take) return '';
@@ -58,7 +44,7 @@ function review(st, line, ui) {
   const copy = st.saveProblem ? { url: take.url, name: `${line === WHOLE ? 'script' : `line-${line + 1}`}-take.webm` } : null;
   return html`<div class="rec-review">${media}
 <label class="consent"><input type="checkbox" id="rec-consent"${ui.consent ? html` checked` : ''}${busy ? html` disabled` : ''}>${STRINGS.edit.consent}</label>${ui.consentMsg ? html`<p class="say bad" role="alert">${K.needConsent}</p>` : ''}
-${sends(take.source, ui.id, ui.truth)}<div class="rec-row"><button type="button" class="btn k" data-act="use" aria-describedby="rec-sends"${busy ? html` disabled aria-busy="true"` : ''}>${busy ? K.using : K.use}</button><button type="button" class="btn" data-act="record"${busy || !canAdd(st, line) ? html` disabled` : ''}>${K.again}</button><button type="button" class="btn" data-act="del" data-take="${take.id}"${busy ? html` disabled` : ''}>${K.del}</button></div>
+${sendsShortView({ source: take.source, truth: ui.truth, back: makeReturn({ route: 'record', id: ui.id }) })}<div class="rec-row"><button type="button" class="btn k" data-act="use" aria-describedby="rec-sends"${busy ? html` disabled aria-busy="true"` : ''}>${busy ? K.using : K.use}</button><button type="button" class="btn" data-act="record"${busy || !canAdd(st, line) ? html` disabled` : ''}>${K.again}</button><button type="button" class="btn" data-act="del" data-take="${take.id}"${busy ? html` disabled` : ''}>${K.del}</button></div>
 ${st.saveProblem ? problemView(st.saveProblem.key, st.saveProblem.why, { copy, fixAct: st.saveProblem.key === 'unchecked' ? 'recheck' : 'use' }) : ''}</div>`;
 }
 

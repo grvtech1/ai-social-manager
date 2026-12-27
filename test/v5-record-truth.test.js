@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { truthOf, sendsLines } from '../public/v5/features/record/truth.model.js';
+import { freshLines } from '../public/v5/core/send-truth.model.js';
 import { TRUTH as T } from '../public/v5/strings/en.record.truth.js';
 import { linked } from '../public/v5/ui/text-links.js';
 
@@ -68,4 +69,24 @@ test('a voice that is only kept says so, and does not talk about making the vide
 test('the keys the page sends are the server\'s own, per kind', () => {
   const t = truthOf(raw({}));
   assert.deepEqual([t.keys.camera, t.keys.voice], ['k1', 'k2']);
+});
+
+test('files added to a video that is there: the same sentences, opened as what he does there', () => {
+  const lines = sendsLines('camera', truthOf(raw({ soundGoes: 'kaggle', rendersInCloud: true })), 'add');
+  assert.deepEqual(lines, [T.addBase, T.cameraKaggle, T.cameraRender]);
+  assert.deepEqual(sendsLines('camera', truthOf(null), 'add'), [T.addUnknown]);
+  assert.doesNotMatch(T.addUnknown, /Use this take|Upload/);
+});
+
+const FRESH = [
+  ['sound and video in the cloud, words to Google', { soundGoes: 'kaggle', rendersInCloud: true, reader: 'google' }, [T.fresh.sound.kaggle, T.fresh.words.google, T.fresh.video.kaggle, T.fresh.change]],
+  ['sound to Kaggle, the video stays', { soundGoes: 'kaggle', reader: 'google' }, [T.fresh.sound.kaggle, T.fresh.words.google, T.fresh.video.stays, T.fresh.change]],
+  ['all on this laptop', { soundGoes: 'pc', reader: 'here' }, [T.fresh.sound.pc, T.fresh.words.here, T.fresh.video.stays]],
+  ['no reader', { soundGoes: 'pc', reader: 'none' }, [T.fresh.sound.pc, T.fresh.words.none, T.fresh.video.stays]],
+  ['the edit does not start by itself: why, and nothing about words nobody finds', { soundGoes: 'nowhere', why: 'off', rendersInCloud: true, reader: 'google' }, [T.fresh.sound.nowhere, T.why.off, T.fresh.video.stays]],
+];
+for (const [name, patch, lines] of FRESH) test(`Edit your recording, ${name}`, () => assert.deepEqual(freshLines(raw(patch)), lines));
+
+test('Edit your recording: an answer that is not whole, or one without a reader, is unknown', () => {
+  for (const bad of [null, undefined, {}, raw({ soundGoes: 'kaggle' }), raw({ soundGoes: 'kaggle', reader: 'someone' })]) assert.deepEqual(freshLines(bad), [T.addUnknown]);
 });

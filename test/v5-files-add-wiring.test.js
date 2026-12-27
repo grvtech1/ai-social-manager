@@ -25,7 +25,7 @@ function adder() {
   const dialog = stub();
   const doc = { ...stub(), createElement: () => stub() };
   const listeners = {};
-  doc.addEventListener = (type, handler) => { listeners[type] = handler; };
+  doc.addEventListener = (type, handler, { signal } = {}) => { listeners[type] = handler; signal?.addEventListener('abort', () => { delete listeners[type]; }); };
   doc.removeEventListener = (type) => { delete listeners[type]; };
   const win = { File, FormData: class { get() { return ''; } has() { return false; } }, URL: { createObjectURL: () => 'blob:made-up', revokeObjectURL() {} } };
   const made = createAdder({ page, dialog, calls: {}, say() {}, added() {}, doc, win });

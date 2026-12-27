@@ -13,11 +13,25 @@ export function truthOf(raw) {
   return Object.freeze({ known: true, soundGoes: raw.soundGoes, rendersInCloud: raw.rendersInCloud, voiceHeard: raw.voiceHeard, voiceMakes: raw.voiceMakes, keys: Object.freeze({ camera: raw.keys.camera, voice: raw.keys.voice }), why: typeof raw.why === 'string' && T.why[raw.why] ? raw.why : null });
 }
 
-/** The sentences (strings: the setting names inside become links) said before the take is saved: for a 'voice' or 'camera' take; `screen` 'edit' opens as the Edit upload does. */
+// How a camera take's sentences open: Record's own take, the Edit screen's upload, files added to a video that is there.
+const BASE = Object.freeze({ record: T.cameraBase, edit: T.uploadBase, add: T.addBase });
+
+/** The sentences (strings: the setting names inside become links) said before the take is saved: for a 'voice' or 'camera' take; `screen` 'edit' or 'add' opens as that page does. */
 export function sendsLines(source, truth, screen = 'record') {
-  if (!truth?.known) return Object.freeze([T.unknown]);
+  if (!truth?.known) return Object.freeze([screen === 'add' ? T.addUnknown : T.unknown]);
   if (source === 'voice' && !truth.voiceMakes) return Object.freeze([T.voiceKept, T.voiceHeard[truth.voiceHeard]]);
   if (source === 'voice') return Object.freeze([T.voiceBase, T.voiceHeard[truth.voiceHeard], ...(truth.rendersInCloud ? [T.voiceRender] : [])]);
   const sound = truth.soundGoes === 'kaggle' ? [T.cameraKaggle] : truth.soundGoes === 'pc' ? [T.cameraPc] : [T.cameraNowhere, ...(truth.why ? [T.why[truth.why]] : [])];
-  return Object.freeze([screen === 'edit' ? T.uploadBase : T.cameraBase, ...sound, ...(truth.rendersInCloud && truth.soundGoes !== 'nowhere' ? [T.cameraRender] : [])]);
+  return Object.freeze([BASE[screen], ...sound, ...(truth.rendersInCloud && truth.soundGoes !== 'nowhere' ? [T.cameraRender] : [])]);
+}
+
+/** The sentences of "Edit your recording": where the sound, the words and the video go. `raw` is the answer of GET /api/recordings/truth. */
+export function freshLines(raw) {
+  const truth = truthOf(raw);
+  const words = T.fresh.words[raw?.reader];
+  if (!truth.known || !words) return Object.freeze([T.addUnknown]);
+  const { sound, video, change } = T.fresh;
+  if (truth.soundGoes === 'nowhere') return Object.freeze([sound.nowhere, ...(truth.why ? [T.why[truth.why]] : []), video.stays]);
+  const cloud = truth.soundGoes === 'kaggle' || truth.rendersInCloud;
+  return Object.freeze([sound[truth.soundGoes], words, truth.rendersInCloud ? video.kaggle : video.stays, ...(cloud ? [change] : [])]);
 }
