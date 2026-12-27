@@ -5,9 +5,21 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
-## 24 - 27 Dec: the new look grows up (newest first)
+## 24 - 28 Dec: the new look grows up (newest first)
 
 "The new look" is the set of new screens. You switch it on by adding `?ui=3` to the app's address.
+
+### Fits a laptop window, 28 Dec
+
+- **Edit:** on a low window a panel that you open slides into view whole, with its black button. The way to your takes stands beside the tabs.
+- **Check:** the whole video and your answer beside it fit a low window.
+- **Captions and sound:** Save stays in sight, and so does the question it asks.
+- **Make, Record, Picture posts, Picture plan, How it looks, Comments and Ideas:** the main button is in view without scrolling.
+- **Post:** a platform that refused a post is offered in one place, not in two, and the bar at the bottom no longer lies over the reason.
+- **Your files:** a question comes into sight with both its answers, and a long file name is no longer cut.
+- **The desktop shortcut:** it opens the new look where you have chosen it.
+- **After a start:** the first open of the new look no longer waits for its list of files.
+- **3D objects:** an object can stand on the paper like a cut-out you can see through, and object shots are steadier.
 
 ### Small repairs, 27 Dec
 
