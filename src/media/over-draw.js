@@ -121,9 +121,10 @@ const WHY = {
 const r3 = (x) => Math.round(x * 1000) / 1000;
 
 /**
- * The pieces of `runs`, made one after another: { overlays, drawn, files } (files: the rows of those drawn, once each). `rows`: overRows; `screens`: the clean copies of his
- * screen recordings (screen-render.js), which is what plays; `talk`: { presenterFile, half, faceRow, zone } for the places in
- * which he stays in the picture (over-piece.js); `stage`, `alone`: the render's own (a kept piece is copied, not made again).
+ * The pieces of `runs`, made one after another: { overlays, drawn, files } (files: the rows of those drawn, once each).
+ * `rows`: overRows; `screens`: the clean copies of his screen recordings (screen-render.js), which is what plays;
+ * `talk`: { above, print, half, zone }, his picture for the two places in which he stays, and where they lie (over-piece.js);
+ * `stage`, `alone`: the render's own (a kept piece is copied, not made again).
  * An overlay starts a quarter of a frame after its first frame: composeFace counts frames down from the rounded second.
  */
 export async function drawOverWords({ runs, rows, screens = new Map(), dir, talk, tag, stage, alone }) {
@@ -137,7 +138,7 @@ export async function drawOverWords({ runs, rows, screens = new Map(), dir, talk
     const opts = {
       dir, file, moving, whole: made, place, frames: to - from, tag: made ? tag() : null,
       ...(moving ? { from: r3(start + skip / FPS) } : {}),
-      ...(place === 'full' ? {} : { ...talk, at: from }),
+      ...(place === 'full' ? {} : { him: talk[place], half: talk.half, zone: talk.zone, at: from }),
     };
     const out = `over_${n}.mp4`;
     const piece = await alone(() => stage('picture over his words', opts, encodeOver, out, { out }));

@@ -1807,8 +1807,10 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       }
       // His files over his words: whole pictures, so nothing of his own frame shows beside them, and one thing is on screen at a time.
       if (overPlan.runs.length) {
+        // Below his file he is framed as in the app's own half picture (a split point with the clip on top).
         const half = splitFrame(settings, 'clipTop');
-        const talk = { presenterFile, half, zone, lift: splitLift({ ...sourceSize, faceY: place.faceY ?? pkg.presenter.focusY ?? settings.presenter.focusY, presH: half.presH, shift: place.shift ?? 0, fullAt: FACE_FULL_AT, windowAt: half.faceAt, order: half.order }) };
+        const lower = overPlan.runs.some((r) => r.insert.file.place === 'above') ? await presenter({ ...shot, sourceFile, frame: half, faceAt: half.faceAt, shift: 0, out: 'presenter_above.mp4' }) : null;
+        const talk = { above: lower, print: presenterFile, half, zone };
         const laid = await drawOverWords({ runs: overPlan.runs, rows: overRows(db, pkg), screens, dir, talk, tag: () => ({ ...aiTag(), x: sa.left, y: sa.top + 24 }), stage, alone });
         faceOverlays.push(...laid.overlays);
         usedAssets.push(...laid.files.map(assetUse));
