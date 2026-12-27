@@ -82,7 +82,7 @@ html:has(.set-page) { scroll-padding-top: 1rem; scroll-padding-bottom: 7rem; }
 .set-need .set-note { margin: 10px 0 2px; }
 .set-ops { margin-top: 12px; }
 .set-ops .tlink { display: inline-flex; align-items: center; min-height: 32px; }
-.set-stamp { display: inline-block; padding: 1px 9px; border: 2.5px solid var(--red); border-radius: var(--r-ctl); color: var(--red); font-size: 15px; font-weight: 900; letter-spacing: .04em; text-transform: uppercase; transform: rotate(-2deg); }
+.set-stamp { display: inline-block; padding: 1px 9px; border: 2.5px solid var(--red); border-radius: var(--r-ctl); color: var(--red); font-size: 16px; font-weight: 900; letter-spacing: .04em; text-transform: uppercase; transform: rotate(-2deg); }
 
 /* A row: name and help on the left, the control on the right. A long text and a list of choices need the whole width. */
 .set-fields { display: grid; }
@@ -109,7 +109,7 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 .set-seg legend { padding: 0; }
 .set-seg-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .set-seg .set-hint { margin-top: 6px; }
-.set-opt { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 12px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); font-weight: 700; font-size: 14px; cursor: pointer; }
+.set-opt { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 12px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); font-weight: 700; font-size: 16px; cursor: pointer; }
 .set-opt input { width: 18px; height: 18px; accent-color: var(--ink); }
 .set-opt:has(input:checked) { background: var(--yellow); border-color: var(--ink); }
 .set-opt:has(:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
@@ -122,7 +122,7 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 .set-pick { width: 56px; height: 44px; padding: 2px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); }
 .set-hex { font-family: Mono, monospace; font-size: 13px; color: var(--muted); }
 
-.set-more summary { display: flex; align-items: center; min-height: 44px; font-weight: 700; font-size: 14px; cursor: pointer; }
+.set-more summary { display: flex; align-items: center; min-height: 44px; font-weight: 700; font-size: 16px; cursor: pointer; }
 .set-more[open] { border-bottom: 1.5px dashed var(--dash); }
 
 .set-ro { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; }
@@ -131,7 +131,7 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 .set-ro-v { color: var(--ink2); text-align: right; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* The bar is there only while something is not saved: a slip of paper with the count and one black button. After a save one quiet line stands there. */
-.set-bar { position: sticky; bottom: 10px; z-index: 5; margin: 18px 0 0 328px; max-width: 860px; }
+.set-bar { position: sticky; bottom: 0; z-index: 5; margin: 18px 0 0 328px; padding-bottom: 10px; max-width: 860px; }
 .set-savebar { display: flex; justify-content: space-between; align-items: center; gap: 8px 14px; flex-wrap: wrap; padding: 10px 14px 10px 20px; border-radius: var(--r); background: var(--card); box-shadow: 0 -2px 10px rgba(60,42,14,.14), var(--sh); }
 .set-count { margin: 0; font-size: 17px; font-weight: 900; }
 .set-act { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -141,7 +141,7 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 @media (hover: hover) and (pointer: fine) and (min-width: 1000px) { .set-keys { display: inline; } }
 .set-savebar .set-status { flex: 1 0 100%; margin: 0; font-size: 13px; font-weight: 700; color: var(--ink); }
 .set-savebar .set-status[data-tone="error"] { color: var(--red); }
-.set-bar > .set-status { width: fit-content; margin: 0; padding: 6px 14px; border-radius: var(--r-ctl); box-shadow: var(--sh-flat); font-size: 14px; font-weight: 700; background: var(--ok-bg); color: var(--green); }
+.set-bar > .set-status { width: fit-content; margin: 0; padding: 6px 14px; border-radius: var(--r-ctl); box-shadow: var(--sh-flat); font-size: 13px; font-weight: 700; background: var(--ok-bg); color: var(--green); }
 .set-bar > .set-status[data-tone="error"] { background: var(--red-bg); color: var(--red); }
 .set-all { display: block; }
 .set-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -258,8 +258,8 @@ textarea.set-in { min-height: 96px; resize: vertical; }
   .set-bar { margin-left: 0; }
 }
 /* A phone shows one thing at a time: the search, the notes and the drawer, or the open sheet with the way back over it. */
-@media (max-width: 720px) {
-  html:has(.set-page) { scroll-padding-bottom: 9rem; }
+@media (max-width: 640px) {
+  html:has(.set-page) { scroll-padding-bottom: 13rem; }
   .set-head { margin-top: 6px; }
   .set-find [role="search"] { grid-template-columns: minmax(0, 1fr); padding: 12px 14px 10px; }
   .set-find .set-hint, #set-find-out { grid-column: 1; }
