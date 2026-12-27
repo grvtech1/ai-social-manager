@@ -23,7 +23,7 @@ test('the Piper paths come only from data/local-tools.json', () => {
   } finally {
     fs.rmSync(file, { force: true });
   }
-  assert.deepEqual(LOCAL_ONLY_SETTINGS.map((k) => k.join('.')), ['production.voice.piperExe', 'production.voice.piperModel', 'publishing.instagram.publicBaseUrl', 'ai.local.baseUrl', 'presenter.animated.rigDir', 'presenter.animated.rhubarbPath', 'presenter.animated.gsapPath', 'engineReels.chromeExe', 'engineReels.puppeteerDir', 'engineReels.scratchDir', 'risoReels.workDir', 'risoReels.libDir', 'risoReels.pythonExe', 'risoReels.scratchDir']);
+  assert.deepEqual(LOCAL_ONLY_SETTINGS.map((k) => k.join('.')), ['production.voice.piperExe', 'production.voice.piperModel', 'publishing.instagram.publicBaseUrl', 'ai.local.baseUrl', 'presenter.animated.rigDir', 'presenter.animated.rhubarbPath', 'presenter.animated.gsapPath', 'engineReels.chromeExe', 'engineReels.puppeteerDir', 'engineReels.scratchDir', 'engineReels.modelsDir', 'risoReels.workDir', 'risoReels.libDir', 'risoReels.pythonExe', 'risoReels.scratchDir']);
 });
 
 // ---- Fix 3: AI baseUrl allow-list (guards against SSRF via a stolen session) ----
