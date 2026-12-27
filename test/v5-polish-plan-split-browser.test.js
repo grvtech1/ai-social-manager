@@ -13,13 +13,14 @@ async function prepare(db) {
   const pkg = v.pkg();
   const { addVersion } = await import('../src/content/store.js');
   addVersion(db, v.id, { ...pkg, scenes: pkg.scenes.map((s, i) => (i === 1 ? { ...s, narration: WORDS, beats: [] } : s)) }, { createdBy: 'test' });
-  return { videoId: v.id, count: pkg.scenes.length };
+  return { videoId: v.id };
 }
 
 test('split a line in two and say one again, on a wide window and on a phone', { skip, timeout: 600_000 }, async (t) => {
   const kit = await startKit(t, { prepare });
   const { page, shot } = kit;
-  const { videoId, count } = kit.seed;
+  const { videoId } = kit.seed;
+  let count; // the prints of the strip before anything is changed (the first scene stands apart from it)
   const prints = () => page.evalJs("document.querySelectorAll('.pl-strip .pl-print').length");
   const open = async (n) => {
     await page.go(`#/plan/${videoId}`, "!!document.querySelector('.pl-strip .pl-print')");
@@ -31,7 +32,8 @@ test('split a line in two and say one again, on a wide window and on a phone', {
 
   for (const width of [1440, 390]) {
     await page.size(width);
-    await open(1);
+    await open(0);
+    count ??= await prints();
     await page.guards(width);
     await shot(`plan-tools-${width}`);
     await click(page, '[data-tool="split"]');
@@ -51,7 +53,7 @@ test('split a line in two and say one again, on a wide window and on a phone', {
   assert.equal(await prints(), count, 'looking and saying no changes nothing');
 
   await page.size(1440);
-  await open(1);
+  await open(0);
   await click(page, '[data-tool="split"]');
   await page.wait("!!document.querySelector('.pl-split')");
   await sleep(600);
@@ -62,7 +64,7 @@ test('split a line in two and say one again, on a wide window and on a phone', {
   await page.wait(`document.querySelectorAll('.pl-strip .pl-print').length === ${count + 1}`);
   await shot('plan-split-done-1440');
 
-  await open(1);
+  await open(0);
   await click(page, '[data-tool="twice"]');
   await page.wait("!!document.querySelector('[data-plan-ask=\"go\"]')");
   await page.evalJs("document.querySelector('.pl-ask').scrollIntoView({ block: 'center' })");
