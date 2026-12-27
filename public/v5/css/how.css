@@ -88,11 +88,11 @@
 .hs-c-neo .hs-accent { fill: #3D5AFE; }
 
 @media (max-width: 1080px) { .hw-desk { grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 24px; } }
-/* phones: the drawing stays small at the top while he chooses, its sentence beside it */
+/* phones: the drawing stays at the top while he chooses, about half the width, its sentence beside it at reading size */
 @media (max-width: 760px) {
   .hw-desk { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .hw-board { top: 0; z-index: 3; display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 12px; align-items: end; padding: 14px 10px 10px; }
-  .hw-board figcaption { margin: 0; font-size: var(--fs-help); }
+  .hw-board { top: 0; z-index: 3; display: grid; grid-template-columns: minmax(0, 46%) minmax(0, 1fr); gap: 14px; align-items: center; padding: 14px 10px 10px; }
+  .hw-board figcaption { margin: 0; font-size: var(--fs-body); }
   .hw-frame { max-height: none; }
   .hw-lines li { flex-wrap: wrap; }
   .hw-press { padding: 10px 12px 12px; }
