@@ -89,8 +89,8 @@ export async function mount(view, route) {
   const rowsOnPage = createPlanDraw($);
   // A cover is made from the finished video: without one there is nothing to make or choose, and the row says so.
   const noVideo = () => !coverChoices(st.covers).items.length && (st.noVideo || !st.data.renderId || !st.data.videoUrl);
-  const locks = (detail, data) => outLocks(detail?.item?.state ?? '', data.states, st.rows);
-  const drawPlan = () => rowsOnPage(planRows({ ...chosen(), locked: locks(st.raw?.detail, st.data), noVideo: noVideo(), covers: st.covers, coverMaking: st.coverMaking, coverNeeds: st.coverStep === 'warn' || Boolean(st.coverError),
+  const locks = (detail, data, rows) => outLocks(detail?.item?.state ?? '', data.states, rows);
+  const drawPlan = () => rowsOnPage(planRows({ ...chosen(), locked: locks(st.raw?.detail, st.data, st.rows), noVideo: noVideo(), covers: st.covers, coverMaking: st.coverMaking, coverNeeds: st.coverStep === 'warn' || Boolean(st.coverError),
     typed: st.typed, lang: st.data.lang, unsaved: changed(), captionNeeds: st.capStep === 'warn' || st.capBusy || Boolean(st.capError || st.notice), open: st.open }));
   function drawHead() {
     unsayHeld(); // saved or undone: the "save first" lines beside the posts go
@@ -212,9 +212,10 @@ export async function mount(view, route) {
     if (!here()) return;
     writer.flush(); // typing still waiting for its 500 ms is kept now, so the fresh read below does not show the old words
     // Locked words show what is saved: unsaved typing could never be saved now, and would hold "Try again" for good.
-    const { typed, notice } = locks(got.detail, data) ? { typed: captionsOf(data.pkg), notice: null } : restoreDrafts(drafts, id, data.pkg);
+    const rows = keepOff(platformRows(data.rowsInput), st.off);
+    const { typed, notice } = locks(got.detail, data, rows) ? { typed: captionsOf(data.pkg), notice: null } : restoreDrafts(drafts, id, data.pkg);
     const fromHome = st.data ? null : pickedFromHome(route.params?.day, data.usualTime, { tz: data.tz, now: Date.now(), from: route.params?.from }); // the free day he pressed on Home: the first load only
-    set({ raw: got, data, live, rows: keepOff(platformRows(data.rowsInput), st.off), covers, ...picked, typed, notice, choice: data.slot.date ? st.choice : 'pick',
+    set({ raw: got, data, live, rows, covers, ...picked, typed, notice, choice: data.slot.date ? st.choice : 'pick',
       ...(fromHome ? { choice: 'pick', picked: fromHome, homeDay: fromHome.date, homeFrom: route.params?.from === 'calendar' ? 'calendar' : '' } : {}) });
     drawAll();
   }
