@@ -52,7 +52,7 @@ import { canScanFaces, joinPlannedTakes, planJoins, scanTakeFaces, sweepAsrLefto
 import { holdChainStep } from '../content/record-promise.js';
 import { limitsOf, renderSettings, takePromises } from '../content/promise-limits.js';
 import { afterPlan, afterPlanChain, afterTranscribe, afterTranscribeChain, asRecordedOnError, clearAiEditWaitingReport, fileRecordingAsTake, insertAiEditWaitingReport, noteChainStopped, noteTranscribeFailed, renderAsRecorded, routesThroughAiEdit, SWITCHED_OFF } from '../content/recording-route.js';
-import { firstEditAhead, meaningForRecording } from '../content/recording-start.js';
+import { firstEditAhead, meaningForRecording, startRecordingEdit } from '../content/recording-start.js';
 import { kaggleFor, kaggleForOwner } from '../cloud/accounts.js';
 import { fbVersionJob } from '../content/fb-version-job.js';
 import { chatChange } from '../content/edit-chat.js';
@@ -365,6 +365,13 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       if (auto) return { ...done, ...(await asRecordedOnError(db, contentId, true, 'the next step could not start', ctx.log, async () => afterTranscribe(db, contentId, done, ctx.log, { meaning, ahead }))) };
       // chain: no renderAsRecorded fallback — the job fails and the user retries manually
       return { ...done, ...afterTranscribeChain(db, contentId, done, ctx.log, { meaning, ahead }) };
+    },
+    // The first edit of one video, asked for on its Edit screen (api-editor-first.js), whatever the setting says.
+    'editor.first-edit': async ({ contentId, ai }, ctx) => {
+      const settings = getSettings();
+      const answer = ai ? await meaningForRecording({ db, secrets, settings, contentId, jobId: ctx.job.id, log: ctx.log, all: true }) : null;
+      const ahead = await firstEditAhead({ db, contentId, answer, all: true });
+      return startRecordingEdit(db, contentId, ctx.log, { answer, ahead, all: true });
     },
     'takes.face': ({ contentId }, ctx) => scanTakeFaces({ db, contentId, log: ctx.log, heartbeat: ctx.heartbeat }),
     // Screen tutorial mode (docs/SCREEN-TUTORIAL.md): scan a screen recording on this PC (private details blurred, a

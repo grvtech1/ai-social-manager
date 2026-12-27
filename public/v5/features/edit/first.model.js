@@ -1,0 +1,143 @@
+// The first edit as he sees it (the plan's cuts, marks and tellings, src/content/recording-package.js), read from the
+// document of the Edit screen. Pure: what the slip says, which lines a press cuts, where the paper was cut, and which
+// sentences have other tellings. What the server refuses (the last sentence of a point) is never promised here.
+import { outputClock } from './clock.model.js';
+
+export const HEAR_RATE = 1.5; // what he listens to plays this fast
+export const MAX_SECONDS = 180; // src/qc/checks.js video.duration
+const AT_ONCE = 2; // questions on the slip
+const LINES_AT_ONCE = 200; // the server takes this many lines in one command
+const BY_RULES = 'first edit: simple rules'; // src/content/recording-package.js
+const BY_MODEL = 'first edit: simple rules and the free AI';
+
+export const isFirstEdit = (plan) => plan?.by === BY_RULES || plan?.by === BY_MODEL;
+
+const spanOf = (doc, line) => ({ from: doc.words[line.words[0]].start, to: doc.words[line.words.at(-1)].end });
+const secondsOf = (doc, line) => { const { from, to } = spanOf(doc, line); return to - from; };
+const total = (numbers) => numbers.reduce((sum, n) => sum + n, 0);
+
+/** The length of the video when these words are in it: kept(word, line) decides. */
+const lengthWhen = (doc, rate, kept) => outputClock({ ...doc, words: doc.words.map((w) => ({ ...w, kept: !w.est && kept(w, doc.lines[w.line]) })) }, rate).end;
+
+/** The asked lines that can leave: a point always keeps one sentence, and a line that carries an insert is his choice. */
+function askedLines(doc, plan) {
+  const scene = new Map((plan.lines ?? []).map((l) => [l.id, l.sceneId]));
+  const left = new Map();
+  for (const l of doc.lines) if (l.kind === 'kept') left.set(scene.get(l.id), (left.get(scene.get(l.id)) ?? 0) + 1);
+  const byId = new Map(doc.lines.map((l) => [l.id, l]));
+  return ['again', 'side', 'fact'].flatMap((ask) => (plan.marks ?? []).filter((m) => m.ask === ask && !m.kept).flatMap((m) => {
+    const line = byId.get(m.lineId);
+    const point = scene.get(m.lineId);
+    if (line?.kind !== 'kept' || line.inserts.length || left.get(point) < 2) return [];
+    left.set(point, left.get(point) - 1);
+    return [{ ask, line, mark: m }];
+  }));
+}
+
+/** "Every number in them stays" was checked when the edit was made: true only while nothing else of the talk has left. */
+function numbersStay(doc, plan) {
+  const known = new Set([...(plan.cuts ?? []), ...(plan.marks ?? []).filter((m) => m.ask !== 'fact')].map((m) => m.lineId));
+  return doc.cutRanges.length === 0 && doc.lines.every((l) => l.kind === 'kept' || known.has(l.id));
+}
+
+function questionsOf(doc, plan, rate) {
+  const asked = askedLines(doc, plan);
+  const groups = [
+    ...['again', 'side'].map((kind) => ({ kind, list: asked.filter((a) => a.ask === kind) })),
+    ...asked.filter((a) => a.ask === 'fact').map((a) => ({ kind: 'fact', list: [a] })),
+  ].filter((g) => g.list.length);
+  return groups.slice(0, AT_ONCE).map(({ kind, list }) => {
+    const lines = list.map((a) => a.line).sort((a, b) => a.k - b.k);
+    const out = new Set(lines.map((l) => l.k));
+    return {
+      kind, ids: lines.map((l) => l.id), n: lines.length,
+      hear: total(lines.map((l) => secondsOf(doc, l))) / HEAR_RATE,
+      left: lengthWhen(doc, rate, (w, line) => w.kept && !out.has(line.k)),
+      ...(kind === 'again' ? { numbers: numbersStay(doc, plan) } : {}),
+      ...(kind === 'fact' ? { facts: list[0].mark.facts ?? [], text: textOf(doc, lines[0]) } : {}),
+    };
+  });
+}
+
+export const textOf = (doc, line) => line.words.map((i) => doc.words[i].text).join(' ');
+
+/** Why a line is out: again, broke, filler, side or fact; what he cut himself is 'you', words in no line are 'unused'. */
+const reasons = (plan) => new Map([...(plan.marks ?? []).map((m) => [m.lineId, m.ask]), ...(plan.cuts ?? []).map((c) => [c.lineId, c.why])]);
+
+/** Where lines are out: one entry per place, between two lines that stay. */
+function scissorsOf(doc, plan) {
+  const why = reasons(plan);
+  return doc.lines.reduce((out, line) => {
+    if (line.kind === 'kept') return [...out, null];
+    const row = { k: line.k, id: line.id, text: textOf(doc, line), seconds: secondsOf(doc, line), why: line.kind === 'retake' ? 'unused' : why.get(line.id) ?? 'you' };
+    const open = out.at(-1);
+    return open ? [...out.slice(0, -1), [...open, row]] : [...out, [row]];
+  }, []).filter(Boolean).map((lines) => ({ key: lines[0].k, n: lines.length, seconds: total(lines.map((l) => l.seconds)), lines }));
+}
+
+/**
+ * The other tellings of each sentence that stays: { [k]: { at, n, others: [{ n, lineId, takeId, firstWord, lastWord, words, text }] } }.
+ * wordsOf(takeId, first, last): a take's words as the screen's.
+ */
+function tellingsOf(doc, plan, wordsOf, asked) {
+  const groupOf = new Map((plan.tellings ?? []).flatMap((g) => g.map((t) => [t.lineId, g])));
+  return Object.fromEntries(doc.lines.filter((l) => l.kind === 'kept' && groupOf.has(l.id) && !asked.has(l.id)).flatMap((l) => {
+    const all = groupOf.get(l.id).map((t, i) => ({ n: i + 1, ...t, words: wordsOf(t.takeId, t.firstWord, t.lastWord) })).filter((t) => t.words.length);
+    const mine = all.find((t) => t.words.includes(l.words[0])) ?? all.find((t) => t.lineId === l.id);
+    const others = all.filter((t) => t !== mine).map((t) => ({ ...t, text: t.words.map((i) => doc.words[i].text).join(' ') }));
+    return mine && others.length ? [[l.k, { at: mine.n, n: all.length, others }]] : [];
+  }));
+}
+
+/**
+ * { doc, plan (as the screen reads it), rate: { rules, speed } (as the screen's clock), wordsOf } -> null when the video
+ * has no first edit (or one take of which nothing was cut or asked: that is the plain screen), else, frozen:
+ * { before, now, takes, byRules, questions, asks: { [k]: kind }, scissors, out: { n, parts, pauses, hear, ks } (its three counts are the number on the tab Cuts), tellings, over, nothing }.
+ */
+export function firstModel({ doc, plan, rate, wordsOf }) {
+  if (!isFirstEdit(plan)) return null;
+  const takes = new Set((plan.lineChoices ?? []).map((c) => c.takeId)).size || 1;
+  const untouched = !plan.cuts?.length && !plan.marks?.length;
+  if (takes < 2 && untouched) return null;
+  const now = lengthWhen(doc, rate, (w) => w.kept);
+  const asked = askedLines(doc, plan);
+  const scissors = scissorsOf(doc, plan);
+  const cut = scissors.flatMap((s) => s.lines);
+  const ids = new Set(asked.map((a) => a.line.id));
+  const least = lengthWhen(doc, rate, (w, line) => w.kept && !ids.has(line.id));
+  return Object.freeze({
+    before: lengthWhen(doc, { ...rate, rules: { ...rate.rules, long: Infinity } }, (w, line) => line.kind !== 'retake'), // as it was said, long pauses too
+    now, takes,
+    byRules: plan.by === BY_RULES,
+    questions: questionsOf(doc, plan, rate),
+    asks: Object.fromEntries(asked.map((a) => [a.line.k, a.ask])),
+    scissors,
+    out: { n: cut.length, parts: doc.cutRanges.length, pauses: doc.pauses.length, hear: total(cut.map((l) => l.seconds)) / HEAR_RATE, ks: cut.map((l) => l.k) },
+    tellings: tellingsOf(doc, plan, wordsOf, ids),
+    over: least > MAX_SECONDS ? Math.ceil(now - MAX_SECONDS) : 0,
+    nothing: untouched && !cut.length && !doc.pauses.length && !doc.cutRanges.length,
+  });
+}
+
+/** The commands of an answer: what leaves, and what he keeps (asked no more). One request, so one Undo. */
+const inParts = (list) => Array.from({ length: Math.ceil(list.length / LINES_AT_ONCE) }, (_, i) => list.slice(i * LINES_AT_ONCE, (i + 1) * LINES_AT_ONCE));
+export const answerCommands = ({ drop = [], keep = [] }) => [['drop', drop], [null, keep]]
+  .flatMap(([decision, ids]) => inParts(ids).map((lineIds) => ({ type: 'lines.decision', lineIds, decision })));
+
+/** "Use this one": the sentence takes the words of another telling; that telling's own line leaves when it stands in the video too. */
+export function tellingCommands(doc, line, telling) {
+  const twin = doc.lines.find((l) => l.id === telling.lineId);
+  return [
+    { type: 'line.take', lineId: line.id, takeId: telling.takeId, firstWord: telling.firstWord, lastWord: telling.lastWord },
+    ...(twin?.kind === 'kept' && twin.id !== line.id ? answerCommands({ drop: [twin.id] }) : []),
+  ];
+}
+
+/** Everything he said, back in, and nothing asked any more. */
+export const everythingBack = (plan) => answerCommands({ keep: [...new Set([...(plan.lines ?? []).filter((l) => l.status === 'dropped').map((l) => l.id), ...(plan.marks ?? []).filter((m) => !m.kept).map((m) => m.lineId)])] });
+
+/** How many asked lines are not the same line any more (their words changed elsewhere), so they are asked no longer. */
+export const lostMarks = (before, after) => {
+  const still = new Set((after?.marks ?? []).map((m) => m.lineId));
+  return (before?.marks ?? []).filter((m) => !m.kept && !still.has(m.lineId)).length;
+};

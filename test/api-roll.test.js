@@ -96,7 +96,7 @@ test('a cut over two takes is one step: all or nothing, and one Undo takes both 
     assert.match(bad.body.error.message, /2 of 2/);
     assert.equal((await v.draft()).body.data.rev, rev, 'nothing was written');
     const other = await v.post('commands', { rev, commands: [{ type: 'pace.set', speed: 1.02 }] });
-    assert.match(other.body.error.message, /Only cuts, inserts, effects and speeds/);
+    assert.match(other.body.error.message, /Only cuts, takes, inserts, effects and speeds/);
     assert.equal((await v.post('commands', { rev, commands: Array.from({ length: 13 }, () => commands[0]) })).status >= 400, true, 'at most 12');
 
     const done = (await v.post('commands', { rev, commands })).body.data;
@@ -104,6 +104,12 @@ test('a cut over two takes is one step: all or nothing, and one Undo takes both 
     assert.equal(done.history.length, 1, 'one history entry');
     const back = (await v.post('undo', { rev: done.rev })).body.data;
     assert.equal(back.project.package.takePlan.wordCuts, undefined, 'one Undo takes both back');
+
+    // an answer to the first edit's question: some lines leave, others are kept, in one step
+    const [out, stays] = back.project.package.takePlan.lines.filter((l) => l.takeId === v.ids[0]).map((l) => l.id);
+    const answer = (await v.post('commands', { rev: back.rev, commands: [{ type: 'lines.decision', lineIds: [out], decision: 'drop' }, { type: 'lines.decision', lineIds: [stays], decision: null }] })).body.data;
+    assert.equal(answer.project.package.takePlan.lines.find((l) => l.id === out).status, 'dropped');
+    assert.equal(answer.history.length, 1);
   } finally {
     for (const id of v.ids) removeProxy(id);
     v.db.close();

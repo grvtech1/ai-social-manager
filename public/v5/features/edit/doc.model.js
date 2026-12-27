@@ -38,7 +38,8 @@ const takeLines = (plan, takeId) => (plan?.lines ?? [])
 /** Lines with their word indices; words in no line are grouped into "retake, not used" lines between them. */
 function groupLines(words, lines) {
   const out = words.reduce((acc, w, i) => {
-    const li = lines.findIndex((l) => insideLine(w, l));
+    const inVideo = lines.findIndex((l) => l.status === 'kept' && insideLine(w, l)); // before one that is out: a sentence may play another one's telling
+    const li = inVideo < 0 ? lines.findIndex((l) => insideLine(w, l)) : inVideo;
     const key = li < 0 ? 'retake' : `line:${li}`;
     const last = acc.at(-1);
     if (last && last.key === key) return [...acc.slice(0, -1), { ...last, words: [...last.words, i] }];

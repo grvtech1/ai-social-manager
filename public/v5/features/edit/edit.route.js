@@ -17,14 +17,15 @@ import { createPlayer } from './edit.player.js';
 import { createLineActions } from './edit.line-actions.js';
 import { watchProxy, swapSource } from './edit.proxy.js';
 import { WRITE } from '../../strings/en.write.js';
+import { FIRST } from '../../strings/en.first.js';
 import { createWriteGuard, lostReply } from '../../core/write-guard.js';
-import { LEAVE_WAIT_MS, createQueue, editPresses, pressWatch } from './edit.queue.js';
+import { createQueue, editPresses, pressWatch } from './edit.queue.js';
 import { createLoose } from './loose.route.js';
 import { entryOf, addPending, dropPending, hasPending, replay } from './pending.model.js';
 import { diffDocView, applyOps } from './doc.patch.js';
-import { leaveDialogView } from './leave-dialog.view.js';
+import { createQuestions } from './edit.questions.js';
+import { createFirst } from './first.route.js';
 import { guardUnsaved } from '../record/leave.js';
-import { askLeave } from '../calendar/draft.js';
 import { leaveGuard } from '../../../v2/core/leave-guard.js';
 import { docView } from './doc.view.js';
 import { timelineView } from './timeline.view.js';
@@ -36,10 +37,9 @@ import { previewView, previewMetaView, sideView, vplayParts, vzoomParts } from '
 import { IDLE, startHint } from './window.model.js';
 import { windowParts } from './window.view.js';
 import { askWindow } from './edit.window.js';
-import { editTopView, editHeadView, bandsView, statePageView, unreadablePageView, summaryText, editSkeleton } from './edit.view.js';
+import { editTopView, editHeadView, bandsView, statePageView, summaryText, editSkeleton } from './edit.view.js';
 import { chipOf, failureOf, afterDismiss } from './status.model.js';
 import { paintStatus } from './status.view.js';
-import { resetDialogView } from './reset-dialog.view.js';
 import { pacingView } from './pacing.view.js';
 import { keepFailure, seekTimeFor } from './pacing.model.js';
 import { focusKey, focusTarget, mixCommand, placeCommand } from './controls.model.js';
@@ -135,9 +135,11 @@ export async function mount(view, route) {
     canUndo: s.draft.canUndo || pending.length > 0, // a cut waiting to be saved can be undone once it is
     canRedo: s.draft.canRedo && pending.length === 0, // a new change ends the redo
     cleanup: s.cleanup ? { ...s.cleanup, busy: ui.cleanupBusy, unchanged: ui.unchanged } : null,
-    summary: summaryText(summaryOf(doc)),
+    summary: first.from() || summaryText(summaryOf(doc)), // the slip of a first edit says what was cut
+    first: first.entry(),
+    heading: first.model() ? FIRST.heading : undefined,
     effects: effectsHead(doc, fx.notes(), { off: s.raw.settings?.production?.footageEffects === false }),
-    next: { step: ui.nextStep, scheduled: s.scheduled, busy: ui.nextBusy, to: nextTarget({ dirty: s.draft.dirty || pending.length > 0, approved: s.approved }) },
+    next: { step: ui.nextStep, scheduled: s.scheduled, busy: ui.nextBusy, quiet: first.black(), to: nextTarget({ dirty: s.draft.dirty || pending.length > 0, approved: s.approved }) },
     error: ui.headError,
     moreOpen: ui.moreOpen,
     changesOpen: past.isOpen(),
@@ -145,21 +147,11 @@ export async function mount(view, route) {
     finishedVideo: s.draft.finishedVideo,
   })); };
   const drawBands = () => into('#e-bands', bandsView({ staleWords: ui.staleWords || doc.stale || Boolean(s.take.stale), staleVersion: s.draft.stale, carried: s.draft.carried, conflicts: s.draft.conflicts, editExists: s.editExists, renderBlock: s.renderBlock, resetBusy: ui.resetBusy }));
-  // The Reset question is a native <dialog> opened with showModal(); it is drawn only when it opens or closes (drawing the page again would close it).
-  const drawDialog = () => {
-    into('#e-dialog', ui.leaveAsk ? leaveDialogView() : ui.resetAsk ? resetDialogView() : html``);
-    const box = $('#e-leave-dialog') ?? $('#e-reset-dialog');
-    if (box && !box.open) box.showModal?.();
-  };
-  // A saved draft the server cannot read: the page offers Reset (behind the same question) instead of a dead end.
-  const drawDamaged = () => {
-    view.innerHTML = String(unreadablePageView({ busy: ui.resetBusy, error: ui.damagedError, reloadOnly: Boolean(ui.damaged?.reset) }));
-    root = view.firstElementChild;
-  };
   const postHref = `#/post/${encodeURIComponent(id)}`;
   const chips = () => readiness(platformRows({ ...s.rowsInput, media: { ...s.rowsInput.media, durationS: clock.end } }));
+  const lengthNow = () => (first.model() ? '' : lengthText(s.take.seconds, clock.end)); // the slip of a first edit says it
   // The side of the player: the length and platform chips.
-  const drawMeta = () => into('#e-pmeta', previewMetaView({ length: lengthText(s.take.seconds, clock.end), chips: chips(), postHref }));
+  const drawMeta = () => into('#e-pmeta', previewMetaView({ length: lengthNow(), chips: chips(), postHref }));
   // The player's one Play button follows the state of the player.
   const drawPlay = () => {
     const b = $('#e-vplay');
@@ -172,7 +164,7 @@ export async function mount(view, route) {
   const drawDoc = () => {
     const slot = $('#e-doc');
     if (!slot) return;
-    const args = { doc, clock, tab: ui.tab, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale, after: afterOf(), marked: ui.range ? selectionOf(doc, ui.range).words : [], fxNotes: fx.notes(), caps: cs.slips(), loose: loose.slips(), suggest: !s.approved && !s.draft.stale };
+    const args = { doc, clock, tab: ui.tab, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale, after: afterOf(), marked: ui.range ? selectionOf(doc, ui.range).words : [], fxNotes: fx.notes(), caps: cs.slips(), loose: first.asking() ? {} : loose.slips(), first: first.text(), suggest: !s.approved && !s.draft.stale };
     const ops = docDrawn?.slot === slot ? diffDocView(docDrawn.args, args) : null;
     const patched = ops && applyOps(slot, ops);
     if (patched) { if (docDrawn.rev !== s.draft.rev) lineActions.draw(); } // the sentence tools keep their own history and lock: the draft moved on
@@ -183,6 +175,7 @@ export async function mount(view, route) {
       lineActions.draw(); // the slot is new
     }
     docDrawn = { slot, args, rev: s.draft.rev };
+    first.hear.paint();
   };
   // What sits right under a sentence: the dock of the chosen sentence, and the selection bar under the last selected word.
   const dockAt = () => (ui.dockOpen ? dockLine(doc, selected()) : null);
@@ -194,7 +187,7 @@ export async function mount(view, route) {
   };
   const drawTimeline = () => into('#e-tline', timelineView({ doc, seconds: s.take.seconds, takeId: s.take.id, peaks: ui.peaks, selected: selected(), frame: s.take.frame }));
   const drawPace = () => { if (pace) into('#e-pace', pacingView({ ...pace, ready: Boolean(player) && Boolean(s.take?.proxyUrl ?? s.take?.url), stale: s.draft.stale, ...paceState })); };
-  const drawEdit = () => { drawTop(); drawHead(); drawBands(); drawPace(); drawMeta(); drawDoc(); drawTimeline(); fx.draw(); cs.draw(); past.draw(); };
+  const drawEdit = () => { drawTop(); drawHead(); first.draw(); drawBands(); drawPace(); drawMeta(); drawDoc(); drawTimeline(); fx.draw(); cs.draw(); past.draw(); };
   // Preview this section changes in parts: the same button (busy = aria-disabled, so it keeps the focus), the same status
   // line (only its words, so a screen reader reads each one) and the section, redrawn only when the section changes.
   let winDrawn = { box: null, key: '' };
@@ -219,7 +212,7 @@ export async function mount(view, route) {
     showPending();
   };
   // A cut, or a restore, shows at once; the page parts that depend on the cuts are drawn from the shown document.
-  const drawShown = () => { drawHead(); drawMeta(); drawDoc(); drawTimeline(); fx.draw(); cs.draw(); past.draw(); };
+  const drawShown = () => { drawHead(); first.draw(); drawMeta(); drawDoc(); drawTimeline(); fx.draw(); cs.draw(); past.draw(); };
   const playhead = (t) => {
     const pct = s.take.seconds > 0 ? `${Math.min(100, (t / s.take.seconds) * 100)}%` : '0%';
     $('#e-ph')?.setAttribute('x1', pct);
@@ -240,13 +233,19 @@ export async function mount(view, route) {
   }
   // Two columns: the side (chips, Preview this section, Captions and sound) is the second part of the left column. One column: it comes after the words, and so does
   // its place in the Tab order (CSS draws the same order without this).
+  let keepOrder = () => {};
   function keepSideInOrder() {
     const narrow = globalThis.matchMedia?.('(max-width: 1100px)');
     if (!narrow) return;
     const place = () => {
-      const [side, left, words] = ['#e-side', '#e-left', '.edoc'].map($);
-      if (side && left && words) { if (narrow.matches) words.after(side); else left.append(side); }
+      const [side, left, words, fold] = ['#e-side', '#e-left', '.edoc', '#e-fold'].map($);
+      if (!side || !left || !words || !fold) return;
+      if (narrow.matches && words.nextElementSibling !== side) words.after(side);
+      if (!narrow.matches && side.parentElement !== left) left.append(side);
+      const later = narrow.matches && first.asking(); // a question of the first edit comes before captions and sound
+      if (later !== (fold.parentElement !== left)) { fold.classList.toggle('later', later); if (later) side.before(fold); else $('#e-preview').after(fold); }
     };
+    keepOrder = place;
     narrow.addEventListener?.('change', place, { signal: stop.signal });
     place();
   }
@@ -263,7 +262,7 @@ export async function mount(view, route) {
     keepSideInOrder();
     rebuild();
     drawPlayer();
-    into('#e-side', sideView({ length: lengthText(s.take.seconds, clock.end), chips: chips(), postHref }));
+    into('#e-side', sideView({ length: lengthNow(), chips: chips(), postHref }));
     drawWin();
     if (!ui.sel) {
       // The panel opens on the first insert, else the first sentence, so its look buttons are in view at once.
@@ -287,7 +286,7 @@ export async function mount(view, route) {
     const video = element && rolls.bind(element, bindingSignal);
     if (!video) player = null;
     if (video) {
-      player = createPlayer({ video, spans: () => playSpans(doc, clock.pace), onTime: playhead, onState: (playing) => { set({ playing }); if (playing) lineActions.close(); cs.playing(playing); if (here()) drawPlay(); }, signal: playerStop.signal });
+      player = createPlayer({ video, spans: () => first.hear.spans() ?? playSpans(doc, clock.pace), onEnd: first.hear.onEnd, onTime: (t) => { playhead(t); first.hear.onTime(t); }, onState: (playing) => { set({ playing }); first.hear.onState(playing); if (playing) lineActions.close(); cs.playing(playing); if (here()) drawPlay(); }, signal: playerStop.signal });
       // Seeking his phone's originals is slow: the light copy takes over once the server has made it.
       if (!s.take.proxyUrl) watchProxy({ takeId: s.take.id, ask: calls.proxy, use: (url) => swapSource(video, url, bindingSignal), signal: bindingSignal });
     }
@@ -351,6 +350,7 @@ export async function mount(view, route) {
   const applyDraft = (draft, unchanged = false) => {
     set({ unchanged });
     const before = s.take;
+    first.changed(s.pkg?.takePlan, draft.project?.package?.takePlan);
     s = withDraft(s, draft);
     rebuild();
     rolls.check();
@@ -443,6 +443,13 @@ export async function mount(view, route) {
     player: { now: () => rolls.video()?.currentTime ?? 0, play: () => { if (!ui.playing) player?.toggle(); }, stop: () => { fx.playerPressed(); player?.stop(); }, seek: (t) => player?.seek(t) },
     openSentence: (k) => { if (!ui.dockOpen || ui.focusLine !== k) { set({ dockOpen: false }); chooseLine(k, { open: true }); } $(`.ln[data-line="${k}"]`)?.scrollIntoView({ block: 'nearest' }); }, onOpen: () => { fx.close(); past.close(); } });
   const loose = createLoose({ state: () => ({ s, doc }), keep: (lineId) => calls.looseFine(id, lineId), send, draw: () => { if (here()) drawDoc(); }, time: (k) => $(`.ln[data-line="${k}"] [data-goline]`), why: (err) => (lostReply(err) ? WRITE.unknown : fmt(E.failed, { why: why(err) })) }); // the slip under a sentence that leans on a cut one
+  const closeMore = () => { set({ moreOpen: false }); $('.emore')?.removeAttribute('open'); };
+  // The first edit's slip and its questions: first.route.js.
+  const first = createFirst({ state: () => ({ s, doc, clock }), into, select: $, find: (sel) => view.querySelectorAll?.(sel) ?? [], signal: stop.signal, keepInOrder: () => keepOrder(),
+    make: { start: (ai) => calls.makeFirst(id, ai), job: calls.job, done: () => { doc = null; set({ sel: null, focusLine: null, anchor: null, range: null, offer: null, dockOpen: false, peaks: null }); return load(); } }, heard: (counts) => { calls.firstHeard(id, counts).catch(() => {}); }, showAll: () => { if (ui.tab !== 'all') { set({ tab: 'all' }); drawDoc(); } },
+    player: { now: () => rolls.video()?.currentTime ?? 0, play: () => { if (rolls.video()?.paused) player?.toggle(); }, stop: () => player?.stop(), seek: (t) => player?.seek(t), ready: () => Boolean(player), wait: () => Boolean(rollWait(s.take)), begin: () => { lineActions.close(); fx.playerPressed(); } },
+    closeMore, drawText: () => drawDoc(), draw: () => { if (here()) drawEdit(); }, undo: () => past.travel('undo'),
+    send: (list, after) => blocked() || run(async () => { applyDraft(await calls.commands(id, s.draft.rev, list)); after(); }, { retry: false }) });
   // Undo, Redo and "What changed" with its way back.
   const past = createChanges({ root: view, api: door, calls, id, signal: stop.signal, state: () => ({ s, doc }), run, blocked, apply: applyDraft, readAgain, flush: () => { fx.flush(); cs.flush(); }, mark: () => lastMark, failed: (m) => failedMarks.has(m),
     skipped: () => set({ headError: E.undoSkipped }), travelled: () => set({ fails: ui.fails.map((f) => ({ ...f, task: null })) }), onOpen: () => { fx.close(); cs.close({ focus: false }); } });
@@ -488,61 +495,14 @@ export async function mount(view, route) {
     }, { onError: (err) => { set({ headError: why(err) }); return true; } })
       .finally(() => { if (here()) { set({ cleanupBusy: false }); drawHead(); } });
   };
-  // Reset takes away the draft's changes and its undo history, so it asks first (a native dialog that names the loss). Cancel is the default and sends nothing.
-  const askReset = () => { if (ui.resetBusy) return; set({ resetAsk: true }); drawDialog(); };
-  const stayReset = () => { set({ resetAsk: false }); drawDialog(); $('[data-reset]')?.focus(); };
-  // The answer is yes. resetBusy is cleared inside the task, so the redraw after it (done or failed) gives the button back.
-  const reset = () => {
-    if (ui.resetBusy) return;
-    set({ resetAsk: false, resetBusy: true }); drawDialog();
-    if (ui.damaged) return resetDamaged();
-    drawBands();
-    return run(async () => {
-      try { applyDraft(await calls.reset(id, s.draft.rev)); set({ staleWords: false, offer: null, fails: [], unsure: false }); } finally { set({ resetBusy: false }); }
-    }, { retry: false }).finally(() => { if (here()) sensibleFocus(); }); // the yes button and the Reset band are gone
-  };
-  // The draft cannot be read, so there is no screen yet: reset it with the revision the server named, then open the edit. `damaged` is cleared only once
-  // the edit has opened. When the reset worked but the opening failed, the page offers Reload (never a second Reset: the old rev is gone).
-  async function resetDamaged() {
-    set({ damagedError: '' }); drawDamaged();
-    try {
-      if (!ui.damaged.reset) { await calls.reset(id, ui.damaged.rev); set({ damaged: { ...ui.damaged, reset: true } }); }
-      await load();
-      set({ damaged: null, resetBusy: false });
-      if (here()) sensibleFocus();
-    } catch (err) {
-      if (!here()) return;
-      set({ resetBusy: false, damagedError: lostReply(err) ? WRITE.unknown : fmt(E.failed, { why: why(err) }) });
-      drawDamaged();
-    }
-  }
-  const reloadDamaged = () => { if (ui.resetBusy || !ui.damaged) return; set({ resetBusy: true }); return resetDamaged(); };
-  // The question when he leaves with a change not saved (the router's leave guard asks it). Stay keeps the page; Leave anyway goes, and what was queued is still sent.
-  const asker = askLeave();
   // Only a change of his counts: a refused Next or Clean up changed nothing in the draft (`notChange`).
   const lostChanges = () => ui.fails.filter((f) => !f.notChange).length + (ui.unsure ? 1 : 0);
   const unsaved = () => waiting + lostChanges() + fx.unsaved() + cs.unsaved();
-  // A save that is only on its way is waited for first: when it lands within LEAVE_WAIT_MS there is nothing to ask.
-  const mayLeave = async () => {
-    fx.flush(); cs.flush();
-    if (lostChanges() === 0) await Promise.race([queue.add(async () => {}), new Promise((done) => { setTimeout(done, LEAVE_WAIT_MS); })]);
-    if (!here() || unsaved() === 0) return true;
-    set({ leaveAsk: true, resetAsk: false });
-    drawDialog();
-    return asker.ask('leave');
-  };
-  const answerLeave = (yes) => { asker.answer(yes); set({ leaveAsk: false }); if (here()) drawDialog(); };
-  const resetClick = (d) => {
-    if ('reset' in d) askReset();
-    else if (d.resetDo === 'cancel') stayReset();
-    else if (d.resetDo === 'go') { if (allow('reset')) reset(); }
-    else if ('reload' in d) { if (allow('reload')) reloadDamaged(); }
-    else if ('leaveDo' in d) answerLeave(d.leaveDo === 'go');
-    else return false;
-    return true;
-  };
   // The real control the focus goes to when a button that had it goes away (Retry, Dismiss, the yes of the Reset question): the focused sentence's first word, else Play.
   const sensibleFocus = () => ($(`.ln[data-line="${ui.focusLine}"] [data-w]`) ?? $('#e-vplay'))?.focus({ preventScroll: true });
+  // Reset, leaving with unsaved changes, and the draft that cannot be read: edit.questions.js.
+  const asking = createQuestions({ calls, id, ui: () => ui, set, rev: () => s.draft.rev, page: (markup) => { view.innerHTML = String(markup); root = view.firstElementChild; }, into, select: $, here, run, apply: applyDraft, load: () => load(), drawBands,
+    sensibleFocus: () => sensibleFocus(), allow, why, lost: () => lostChanges(), unsaved: () => unsaved(), flush: () => { fx.flush(); cs.flush(); }, settled: () => queue.add(async () => {}) });
   const retryFailed = (button) => {
     const retried = ui.fails.filter((f) => f.task);
     if (!retried.length) return;
@@ -574,7 +534,7 @@ export async function mount(view, route) {
   function next(confirmed) {
     if (ui.nextBusy || blocked()) return;
     set({ nextStep: 'edit', nextBusy: true }); drawHead();
-    fx.flush(); cs.flush(); fx.playerPressed(); player?.stop(); lineActions.close();
+    fx.flush(); cs.flush(); fx.playerPressed(); first.hear.end(); player?.stop(); lineActions.close();
     run(async () => {
       // A change before this that failed, or whose answer never came, is not in the draft: nothing is applied over it. The chip keeps Retry and Dismiss.
       if (lostChanges()) { set({ headError: chip().retry ? E.nextBlocked : E.nextBlockedDismiss }); return; }
@@ -629,7 +589,7 @@ export async function mount(view, route) {
   // Keep independent words and ranges usable while a change saves. Louder and Quieter are never locked: each press is one step.
   view.addEventListener('click', (ev) => {
     const own = ev.target.closest('button');
-    if (own && !own.disabled && resetClick(own.dataset)) return;
+    if (own && !own.disabled && asking.click(own.dataset)) return;
     if (!s || s.mode !== 'ready' || !doc) return clickState(ev);
     const t = ev.target.closest('button, [data-ins], [data-seek], [data-fx], [data-capline]');
     if (!t || t.disabled) return;
@@ -667,7 +627,7 @@ export async function mount(view, route) {
 
   function clickEdit(ev, t) {
     const d = t.dataset;
-    if (fx.click(ev, t) || cs.click(ev, t) || lineActions.click(d)) return;
+    if (first.click(d) || fx.click(ev, t) || cs.click(ev, t) || lineActions.click(d)) return;
     if ('pseek' in d) {
       fx.playerPressed();
       const hint = pace?.hints.find((h) => h.key === d.pseek);
@@ -716,8 +676,7 @@ export async function mount(view, route) {
     if ('dismiss' in d) return dismissFailed(t);
     if (d.next) { if (d.next === 'confirm') next(true); else keepEditing(); return; }
     if (t.id === 'e-cleanup') {
-      set({ moreOpen: false }); // pressing an entry puts the menu away; the focus goes to its title (the entry is hidden now)
-      $('.emore')?.removeAttribute('open');
+      closeMore(); // pressing an entry puts the menu away; the focus goes to its title (the entry is hidden now)
       return cleanup()?.finally(() => {
         if (here() && document.activeElement === document.body) $('#e-more')?.focus({ preventScroll: true });
       });
@@ -741,18 +700,14 @@ export async function mount(view, route) {
   // `toggle` does not bubble: the head is drawn again with every cut, so the page remembers whether More is open.
   view.addEventListener('toggle', (ev) => { if (ev.target?.classList?.contains('emore')) set({ moreOpen: ev.target.open === true }); }, { signal: stop.signal, capture: true });
 
-  // Esc closes a modal dialog by itself; the question is answered "Cancel" instead, so the page and the dialog agree (as on the Record screen).
-  view.addEventListener('cancel', (ev) => {
-    if (ev.target.id === 'e-reset-dialog') { ev.preventDefault(); stayReset(); }
-    if (ev.target.id === 'e-leave-dialog') { ev.preventDefault(); answerLeave(false); }
-  }, { signal: stop.signal, capture: true });
+  view.addEventListener('cancel', asking.cancel, { signal: stop.signal, capture: true });
 
   // ---- keys: Up/Down move between sentences, Space plays (unless a word or button has focus), Ctrl+Z undo, Ctrl+Shift+Z redo ----
   document.addEventListener('keydown', (ev) => {
     if (!here() || !doc || ev.isComposing || ev.altKey || ui.resetAsk || ui.leaveAsk) return; // behind the open Reset question no key acts
     if (ev.key === 'Escape' && ui.nextStep === 'warn') { ev.preventDefault(); keepEditing(); return; }
     if (ev.key === 'Escape' && ui.range) { ev.preventDefault(); dragging.cancel(); select(null); return; }
-    if (fx.key(ev) || cs.key(ev) || past.key(ev)) return;
+    if (first.key(ev) || fx.key(ev) || cs.key(ev) || past.key(ev)) return;
     if (ev.key === 'Escape' && ui.dockOpen && !$('.emore[open]')) { ev.preventDefault(); closeDock(); return; }
     if (ev.key === 'Escape') { const open = $('.emore[open]'); if (open) { ev.preventDefault(); open.removeAttribute('open'); open.querySelector('summary')?.focus(); return; } }
     if (ev.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
@@ -773,7 +728,7 @@ export async function mount(view, route) {
       return;
     }
     if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && !ev.target.closest?.('#e-fx, #e-cs, #e-changes')) {
-      const lines = visibleLines(doc, ui.tab).filter((l) => l.kind !== 'retake');
+      const lines = visibleLines(doc, ui.tab).filter((l) => l.kind === 'kept' || (l.kind === 'dropped' && !first.model())); // a first edit's lines that are out stand folded in one row
       if (!lines.length) return;
       ev.preventDefault();
       const at = lines.findIndex((l) => l.k === ui.focusLine);
@@ -784,7 +739,7 @@ export async function mount(view, route) {
   }, { signal: stop.signal });
 
   // The page asks before it is left (in the app: the router's leave question; closing the tab: the browser's) while a change is on its way, failed, or not confirmed.
-  const unguard = guardUnsaved({ register: leaveGuard.set, count: unsaved, ask: mayLeave, win: window });
+  const unguard = guardUnsaved({ register: leaveGuard.set, count: unsaved, ask: asking.mayLeave, win: window });
 
   // The cleanup goes back at once and the edit loads after: leaving mid-load must not draw into the next screen.
   view.innerHTML = STATE_PAGE;
@@ -793,10 +748,10 @@ export async function mount(view, route) {
     if (!alive || !view.contains(root)) return;
     // A saved draft the server cannot read (409 with details { rev, resettable }): Reset is on offer, not a dead end.
     const rev = err?.status === 409 && err.details?.resettable === true ? err.details.rev : null;
-    if (Number.isSafeInteger(rev)) { set({ damaged: { rev } }); drawDamaged(); return; }
+    if (Number.isSafeInteger(rev)) { set({ damaged: { rev } }); asking.drawDamaged(); return; }
     view.innerHTML = plainPage(fmt(E.loadFailed, { why: why(err) }));
   }).finally(() => {
     if (alive) view.removeAttribute('aria-busy');
   });
-  return () => { alive = false; asker.answer(false); unguard(); player?.stop(); playerStop?.abort(); if (poll) clearInterval(poll); stop.abort(); };
+  return () => { alive = false; asking.end(); unguard(); player?.stop(); playerStop?.abort(); if (poll) clearInterval(poll); stop.abort(); };
 }

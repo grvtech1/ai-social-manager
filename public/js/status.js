@@ -34,6 +34,7 @@ const JOB_RUNNING = Object.freeze({
   'takes.transcribe':    'Transcribing your recording…',
   'takes.plan':          'Planning the edit…',
   'takes.join':          'Joining the edit…',
+  'editor.first-edit':   'Making the first edit…',
   'takes.face':          'Scanning for faces…',
 });
 

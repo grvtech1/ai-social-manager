@@ -223,7 +223,7 @@ const ALL_JOB_TYPES = [
   'content.storyboard', 'content.scene', 'content.edit_chat', 'content.fb_version',
   'content.stock_autopick', 'voice.transliterate', 'voice.dispatch', 'voice.poll',
   'voice.candidates.join', 'ideas.refill', 'ai.compare', 'takes.from_recording',
-  'takes.transcribe', 'takes.plan', 'takes.join', 'takes.face',
+  'takes.transcribe', 'takes.plan', 'takes.join', 'takes.face', 'editor.first-edit',
 ];
 
 test('every JOB_RUNNING type: line1 is non-empty and has no raw underscores', () => {

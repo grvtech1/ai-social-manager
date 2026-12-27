@@ -5,10 +5,14 @@ import { freshDb, settingsFor } from './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { Readable } from 'node:stream';
+import { createRouter } from '../src/web/http.js';
+import { offerFor, registerEditorFirst } from '../src/web/api-editor-first.js';
+import { createHandlers } from '../src/jobs/handlers.js';
 import { paths } from '../src/config.js';
 import { currentVersion, getItem } from '../src/content/store.js';
 import { commandEditorDraft, getEditorDraft, undoEditorDraft } from '../src/content/edit-drafts.js';
-import { createRecording, meaningForRecording, startRecordingEdit, EDIT_EXISTS } from '../src/content/recording-start.js';
+import { createRecording, firstEditOffer, meaningForRecording, startRecordingEdit, EDIT_EXISTS } from '../src/content/recording-start.js';
 import { afterTranscribe, afterTranscribeChain } from '../src/content/recording-route.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { take } from './first-edit-helpers.js';
@@ -132,4 +136,40 @@ test('the answer reaches the edit after a transcription, from either chain', () 
     after(v.db, v.contentId, { where: 'kaggle' }, () => {}, { meaning: answer });
     assert.equal(planOf(v).marks.length, 1, after.name);
   }
+});
+
+test('on the Edit screen a first edit is offered and made for one video, whatever the setting says', async () => {
+  const v = video();
+  addTake(v.db, v.contentId, FIRST);
+  startRecordingEdit(v.db, v.contentId);
+  assert.equal(firstEditOffer(v.db, v.contentId), null, 'one take');
+  addTake(v.db, v.contentId, SECOND);
+  startRecordingEdit(v.db, v.contentId);
+  assert.deepEqual(firstEditOffer(v.db, v.contentId), { takes: 2 });
+
+  const asked = [];
+  const router = createRouter();
+  registerEditorFirst(router, { db: v.db, getSettings: () => v.settings, secrets: { has: () => false } });
+  const post = async (body) => {
+    const url = `/api/content/${v.contentId}/editor/first/make`;
+    const { handler, params } = router.match('POST', url);
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { method: 'POST', url, headers: { 'content-type': 'application/json' } });
+    let out;
+    await handler(req, { writeHead() { return this; }, setHeader() {}, end(text) { out = JSON.parse(text); } }, params);
+    return out.data;
+  };
+  await assert.rejects(post({ ai: 'yes' }), /free AI may read/);
+  const { job } = await post({ ai: false });
+  assert.equal(job.type, 'editor.first-edit');
+  assert.equal((await post({ ai: false })).job.id, job.id, 'a second press makes no second job');
+  assert.deepEqual(await offerFor({ db: v.db, getSettings: () => v.settings, secrets: { has: () => false } }, v.contentId), { firstEdit: { takes: 2, ai: 'none' } });
+  assert.equal((await offerFor({ db: v.db, getSettings: () => v.settings, secrets: { has: () => true } }, v.contentId)).firstEdit.ai, 'google');
+
+  const run = createHandlers({ db: v.db, getSettings: () => v.settings, secrets: { has: () => { asked.push(1); return false; } } })['editor.first-edit'];
+  const done = await run({ contentId: v.contentId, ai: false }, { job: { id: job.id }, log: () => {} });
+  assert.equal(done.editReady, true);
+  assert.deepEqual(asked, [], 'without his word the free AI is not even looked for');
+  assert.equal(planOf(v).by, 'first edit: simple rules');
+  assert.equal(takesUsed(v).length, 2);
+  assert.equal(firstEditOffer(v.db, v.contentId), null, 'it has one now');
 });

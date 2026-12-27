@@ -9,6 +9,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { visibleLines } from './doc.model.js';
 import { lineTime, clockText } from './clock.model.js';
 import { looseSlip } from './loose.view.js';
+import { countOf } from './doc.view.js';
 
 const E = STRINGS.edit;
 const TABS = Object.freeze(['all', 'cuts', 'inserts']);
@@ -46,7 +47,7 @@ const looseOps = (prev, next) => visibleLines(next.doc, next.tab)
 
 export function diffDocView(prev, next) {
   if (!prev || !next) return null;
-  if (prev.tab !== next.tab || prev.offer !== next.offer || prev.error !== next.error || prev.locked !== next.locked || !same(prev.selected, next.selected)) return null;
+  if (prev.tab !== next.tab || prev.offer !== next.offer || prev.error !== next.error || prev.locked !== next.locked || !same(prev.selected, next.selected) || !same(prev.first, next.first)) return null;
   if (!same(prev.after ?? {}, next.after ?? {}) || !same(prev.marked ?? [], next.marked ?? []) || !same(prev.fxNotes, next.fxNotes) || !same(prev.caps, next.caps)) return null; // the dock, the selection bar, the marked words, the effect tags and the caption slips are drawn with the sentences
   const p = prev.doc;
   const n = next.doc;
@@ -57,7 +58,7 @@ export function diffDocView(prev, next) {
     ...pauseOps(p, n),
     ...looseOps(prev, next),
     ...n.lines.filter((l) => l.kind === 'kept' && timeOf(prev, p.lines[l.k]) !== timeOf(next, l)).map((l) => ({ op: 'time', k: l.k, text: timeOf(next, l) })),
-    ...TABS.filter((t) => n.counts[t] !== p.counts[t]).map((tab) => ({ op: 'count', tab, n: n.counts[tab] })),
+    ...TABS.filter((t) => n.counts[t] !== p.counts[t]).map((tab) => ({ op: 'count', tab, n: countOf(n, tab, next.first) })),
     ...(prev.focusLine !== next.focusLine ? [{ op: 'focus', from: prev.focusLine, to: next.focusLine }] : []),
   ];
 }

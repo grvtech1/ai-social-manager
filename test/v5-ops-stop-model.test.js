@@ -19,7 +19,7 @@ const ENDS = ['ends', 'ends'];
 const EXPECTED = new Map([
   ...['noop', 'research.run', 'research.youtube', 'research.trending', 'research.revisit', 'research.recap', 'ideas.refill', 'ai.compare', 'learning.update',
     'content.stock_autopick', 'content.storyboard', 'content.scene', 'content.script', 'content.preview', 'content.render', 'content.edit_chat', 'content.edit_propose', 'content.fb_version', 'content.qc', 'content.covers',
-    'takes.from_recording', 'takes.transcribe', 'takes.face', 'takes.plan', 'takes.join', 'screen.analyze', 'editor.range', 'editor.range-draft', 'editor.window-preview', 'editor.delivery', 'reels.render', 'shot.render',
+    'takes.from_recording', 'takes.transcribe', 'takes.face', 'takes.plan', 'takes.join', 'screen.analyze', 'editor.range', 'editor.first-edit', 'editor.range-draft', 'editor.window-preview', 'editor.delivery', 'reels.render', 'shot.render',
     'imagepost.make', 'imagepost.publish', 'imagepost.publish_facebook', 'imagepost.import_check', 'imagepost.autodraft', 'publish.reconcile', 'publish.verify',
     'analytics.collect', 'analytics.tracked_refresh', 'analytics.numbers_reminder', 'brief.daily', 'experiments.analyze', 'report.weekly', 'community.fetch', 'community.send_reply', 'community.keyword_dm',
     'ops.backup', 'ops.prune', 'export.weekly_bundle', 'accounts.refresh', 'planning.autodraft',
