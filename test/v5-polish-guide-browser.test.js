@@ -58,6 +58,9 @@ test('Picture posts: a short guide is chosen, asked for once and opens', { skip,
   assert.equal(getImagePost(db, id).spec.guide, true);
   await page.wait('!!document.querySelector(".pic-img") && !!document.querySelector(\'[data-pic="approve"]\')', 30_000);
   await page.wait('[...document.querySelectorAll("img.pic-img")].every((i) => i.complete && i.naturalWidth > 0)', 30_000);
+  // The job the press queued has no worker here: say it is done, so the picture shows the guide after it was drawn.
+  db.run("UPDATE jobs SET status = 'succeeded' WHERE status IN ('queued', 'running')");
+  await page.wait('!document.querySelector("#view").textContent.includes("Drawing your post")', 30_000);
   await shot('guide-opened-1440');
 
   // Without the design tools the server takes no kind, so none is offered.
