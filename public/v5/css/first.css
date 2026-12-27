@@ -96,6 +96,7 @@ button.fe-cut:hover::after { border-top-color: var(--ink2); }
   .fe-q[data-ask="again"] p small { order: 1; margin-top: 0; }
   /* while something is asked the player is a smaller print, and a part to hear is no question of that moment */
   .edit-page:has(#e-fold.later) .epv:not(.big) .epart { display: none; }
+  .edit-page:has(#e-fold.later) { --thumb: 76px; }
   .edit-page:has(#e-fold.later) .epv:not(.big) { grid-template-columns: 64px minmax(0, 1fr); }
   .edit-page:has(#e-fold.later) .epv:not(.big) .phone:not(.empty) { width: 64px; max-width: 64px; }
   .edit-page:has(#e-fold.later) #e-first { scroll-margin-top: 138px; }

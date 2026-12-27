@@ -266,7 +266,7 @@
   .edit-page > * { flex: 0 0 100%; min-width: 0; }
   /* the head comes apart, so that his words are in the first screen: Next stands beside the title, and the four tools go to the player */
   #e-head, .edit-page :is(.ehead, .egrid), .edit-page .ehead > :is(.hl, .acts), .ehead > .acts > .row { display: contents; }
-  .ehead h1 { order: 1; flex: 0 1 auto; align-self: center; font-size: 20px; }
+  .ehead h1 { order: 1; flex: 0 1 auto; align-self: center; max-width: calc(100% - 152px); font-size: 20px; text-wrap: balance; } /* the room of Next: a long title takes two lines */
   .ehead #e-next { order: 1; margin-left: auto; padding: 0 12px; }
   .ehead :is(.line, .fx-listed) { order: 2; flex: 0 0 100%; margin: 6px 0 8px; }
   .ehead > .acts > :not(.row) { order: 3; flex: 0 0 100%; max-width: none; margin-bottom: 8px; }
@@ -291,11 +291,12 @@
 @media (max-width: 385px) {
   .etools :is(#e-undo, #e-redo) { width: 44px; padding: 0; justify-content: center; font-size: 0; } /* the arrow alone: the name stays for a screen reader */
   .ehead #e-next .i { display: none; } /* so that it still fits beside the title */
+  .ehead h1 { max-width: calc(100% - 131px); }
 }
 /* on a phone the four tools stand under the play bar, beside the small picture, and stay in view with it: they take no height of their own (50px of the player are kept free
    for them). Not while the player is large, stands elsewhere over an open panel, or is not there; and not on the narrowest phones */
 @media (min-width: 386px) and (max-width: 640px) {
-  .edit-page:not(.fxopen):not(.csopen):not(.ovopen):not(.askopen):has(.epv:not(.big) > .vbar) .etools { position: sticky; top: 56px; z-index: 6; flex-basis: calc(100% - 100px); gap: 4px; height: 44px; margin: 56px 0 -100px 100px; }
+  .edit-page:not(.fxopen):not(.csopen):not(.ovopen):not(.askopen):has(.epv:not(.big) > .vbar) .etools { position: sticky; top: 56px; z-index: 6; flex-basis: calc(100% - var(--thumb, 100px)); gap: 4px; height: 44px; margin: 56px 0 -100px var(--thumb, 100px); }
   .edit-page:not(.fxopen):not(.csopen):not(.ovopen):not(.askopen):has(.epv:not(.big) > .vbar) :is(#e-undo, #e-redo) { width: 44px; padding: 0; justify-content: center; font-size: 0; }
   .edit-page .epv:not(.big) :is(.epart, .capst-say) { margin-top: 0; }
   .edit-page .epv:not(.big) .vbar { margin-bottom: 52px; }
