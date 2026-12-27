@@ -149,9 +149,9 @@ export function streamToFile(req, file, limit, { copies = 1 } = {}) {
 }
 
 // R4-V2 F1: gzip + weak ETag for the static code under public/. The caller opts in with { compress: true }; data/, media,
-// the HTML shell and API answers never do. Text types get gzip + ETag; fonts and images that are already compressed get the
+// the HTML shell and API answers never do. Text types and TrueType fonts get gzip + ETag; fonts and images that are already compressed get the
 // ETag (and 304) only, so a page load does not download them again; audio, video and everything else are not touched.
-const COMPRESSIBLE = new Set(['.js', '.mjs', '.css', '.svg', '.json', '.txt', '.map']);
+const COMPRESSIBLE = new Set(['.js', '.mjs', '.css', '.svg', '.json', '.txt', '.map', '.ttf']);
 const TAG_ONLY = new Set(['.woff2', '.woff', '.png', '.jpg', '.jpeg', '.webp', '.ico']);
 const GZIP_LEVEL = 6;
 

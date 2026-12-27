@@ -1,0 +1,177 @@
+// Settings in a real browser, on made-up data only (a scratch database, a test server without a worker and without a network, never the live app): the page
+// as it opens, the search, an open section with a change that waits, and a sign-in that ended, at 1440, 1280 and 390 px. Nothing is ever saved here.
+// Screenshots (JPG) are saved only when ASM_SHOTS_DIR is set.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { settingsFor } from './helpers.js';
+import { click, count, focused, intercept, okJson, rectOf, skip, sleep, startKit, textOf, type } from './v5-ui3-browser-kit.mjs';
+import { settings as W } from '../public/v5/strings/en.settings.js';
+import { GROUP_IDS } from '../public/v5/features/settings/settings.model.js';
+
+const WIDTHS = [1440, 1280, 390];
+const DAY = 86_400_000;
+const account = (over = {}) => ({ status: 'connected', account_name: 'Demo channel', clientConfigured: true, appConfigured: true, token_expires_at: new Date(Date.now() + 40 * DAY).toISOString(), details: {}, ...over });
+const OPS = { ops: { emergencyStop: false, paused: { worker: false, scheduler: false, paidGeneration: false, publishing: false } }, worker: { running: true, current: null, health: { ok: true } } };
+
+const prepare = async (db) => {
+  settingsFor(db, { publishing: { mode: 'export_only', platforms: ['youtube', 'instagram'], postTimes: { youtube: '18:30' } }, production: { voice: { provider: 'kokoro' }, sfx: { enabled: true } } });
+  return {};
+};
+
+test('Settings: the search and the six notes, one open sheet, the bar only for a change, and a sign-in that ended', { skip, timeout: 420_000 }, async (t) => {
+  const { page, shot } = await startKit(t, { prepare });
+  const { evalJs: js, wait, send } = page;
+  let accounts = { youtube: account(), instagram: account(), facebook: account({ status: 'disconnected', account_name: null, token_expires_at: null }) };
+  const net = await intercept(page, '*/api/*', ({ method, url }) => {
+    if (method !== 'GET') return undefined;
+    const at = new URL(url).pathname;
+    if (at === '/api/accounts') return okJson(accounts);
+    return at === '/api/ops' ? okJson(OPS) : undefined;
+  });
+  t.after(() => net.off());
+  /** What he sees without scrolling (a picture of the window), and the whole page when `whole` is asked for. */
+  const shoot = async (name, { whole = false } = {}) => {
+    const dir = process.env.ASM_SHOTS_DIR;
+    if (!dir) return;
+    if (whole) { await shot(`${name}-whole`); return; }
+    await sleep(300);
+    fs.mkdirSync(dir, { recursive: true });
+    const image = await send('Page.captureScreenshot', { format: 'jpeg', quality: 84 });
+    fs.writeFileSync(path.join(dir, `${name}.jpg`), Buffer.from(image.data, 'base64'));
+  };
+  const seen = (selector) => js(`[...document.querySelectorAll(${JSON.stringify(selector)})].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.top < innerHeight && r.bottom > 0; }).length`);
+  /** Words that are wider than the box they stand in, on the whole page. */
+  const cut = () => js('[...document.querySelectorAll(".set-page button, .set-page a, .set-page b, .set-page h2, .set-page h3, .set-page .set-in")].filter((e) => e.offsetParent && !e.matches(".set-live, select, input") && e.scrollWidth > e.clientWidth + 2 && getComputedStyle(e).display !== "inline").map((e) => e.textContent.trim().slice(0, 40))');
+  const start = async () => { await page.go('#/settings', 'document.querySelector(".set-memo") && document.querySelector("#set-now").textContent'); await js('scrollTo(0, 0)'); };
+
+  for (const width of WIDTHS) {
+    const phone = width < 600;
+    await t.test(`the page as it opens at ${width}`, async () => {
+      await page.size(width);
+      await start();
+      assert.equal(await textOf(page, '#set-now'), 'Nothing is stopped, and your sign-ins work.');
+      const notes = await js('[...document.querySelectorAll(".set-memo b")].map((b) => b.textContent)');
+      assert.deepEqual(notes.slice(0, 4), ['6:30 pm', 'I post by hand, the app makes the files', 'YouTube, Instagram', 'Kokoro, free, on this laptop']);
+      assert.ok(await seen('.set-memo') >= (phone ? 4 : 6), 'the notes are in the first view');
+      assert.equal(await seen('.btn.k'), 0, 'nothing to press in black: he came to look for something');
+      assert.equal(await count(page, '.set-panel:not([hidden])'), 0);
+      assert.ok((await rectOf(page, '#set-find-in')).h >= 48);
+      assert.deepEqual(await cut(), []);
+      await page.guards(width);
+      await shoot(`settings-open-${width}`);
+      await shoot(`settings-open-${width}`, { whole: true });
+    });
+
+    await t.test(`the search at ${width}: results with their place, an old name, and nothing found`, async () => {
+      await start();
+      await click(page, '#set-find-in');
+      await type(page, 'captions');
+      await wait('document.querySelectorAll("#set-find-out .set-hit").length > 3');
+      await shoot(`settings-search-${width}`);
+      await js('document.querySelector("#set-find-in").select()');
+      await type(page, 'personalization');
+      await wait('document.querySelector(\'[data-find="part:group:section-personal"]\')');
+      await js('document.querySelector("#set-find-in").select()');
+      await type(page, 'zebra');
+      await wait('document.querySelector(".set-find-none")');
+      await shoot(`settings-search-none-${width}`);
+      await page.guards(width);
+    });
+
+    await t.test(`a section with a change at ${width}: the bar comes, one black button, and goes when it is undone`, async () => {
+      await start();
+      await click(page, '.set-go[data-go="brand"]');
+      await wait('!document.querySelector("#set-p-brand").hidden');
+      assert.equal(await count(page, '.set-savebar'), 0, 'no bar before a change');
+      await js('scrollTo(0, 0)');
+      await shoot(`settings-section-${width}`);
+      await shoot(`settings-section-${width}`, { whole: true });
+      if (phone) {
+        assert.match(await focused(page), /h2#set-g-brand/);
+        assert.equal(await seen('.set-go'), 0, 'the drawer is behind the sheet');
+      }
+      for (const at of ['production.editorCards', 'production.motion']) {
+        const flip = `[data-path="${at}"] [role="switch"], [data-path="${at}"] select`;
+        await js(`(() => { const e = document.querySelector(${JSON.stringify(flip)}); if (!e) throw new Error('${at}'); if (e.matches('select')) { e.selectedIndex = (e.selectedIndex + 1) % e.options.length; e.dispatchEvent(new Event('change', { bubbles: true })); } else e.click(); })()`);
+      }
+      assert.match(await textOf(page, '.set-savebar'), /2 changes not saved/);
+      assert.equal(await seen('.btn.k'), 1, 'Save is the one black button');
+      assert.equal(await js('getComputedStyle(document.querySelector(".set-keys")).display !== "none"'), !phone, 'the keys are named only where there is a keyboard');
+      assert.deepEqual(await cut(), []);
+      await page.guards(width);
+      await js('scrollTo(0, 0)');
+      await shoot(`settings-change-${width}`);
+      await click(page, '[data-act="discard"]');
+      await wait('!document.querySelector(".set-savebar")');
+      // The line of caption follows a number he types, before it is saved.
+      const sample = () => js('document.querySelector("[data-caption-sample]").textContent');
+      const before = await sample();
+      const box = '[data-path="production.captions.maxWordsPerChunk"] input';
+      await js(`document.querySelector('${box}').scrollIntoView({ block: 'center' })`);
+      await click(page, box);
+      await js(`document.querySelector('${box}').select()`);
+      await type(page, '4');
+      await wait(`document.querySelector("[data-caption-sample]").textContent !== ${JSON.stringify(before)}`);
+      await click(page, '[data-act="discard"]');
+      await wait(`!document.querySelector(".set-savebar") && document.querySelector("[data-caption-sample]").textContent === ${JSON.stringify(before)}`);
+      await click(page, phone ? '.set-up' : '.set-go[data-go=""]');
+      assert.equal(await js('document.querySelector("#set-start").hidden'), false);
+      if (phone) assert.match(await focused(page), /button/);
+    });
+
+    await t.test(`a sign-in that ended at ${width}: the first line names it and leads to it`, async () => {
+      const well = accounts;
+      accounts = { ...accounts, instagram: account({ status: 'expired' }) };
+      try {
+        await start();
+        assert.match(await textOf(page, '#set-now'), /^Instagram needs you to sign in again\./);
+        await shoot(`settings-signin-line-${width}`);
+        await click(page, '#set-now [data-find]');
+        await wait('document.querySelector("#acc-instagram") && !document.querySelector("#set-p-accounts").hidden');
+        await sleep(400);
+        await shoot(`settings-signin-${width}`);
+        assert.ok(await seen('.btn.k') <= 1);
+        await page.guards(width);
+      } finally { accounts = well; }
+    });
+  }
+
+  await t.test('every section opens, fits and has at most one black button in its first view; Kaggle says what it needs', async () => {
+    for (const width of [1440, 390]) {
+      await page.size(width);
+      for (const id of GROUP_IDS.filter((g) => g !== 'operations')) {
+        await page.go(`#/settings/${id}`, `document.querySelector("#set-p-${id}") && !document.querySelector("#set-p-${id}").hidden`);
+        await sleep(400);
+        await js('scrollTo(0, 0)');
+        assert.equal(await textOf(page, `#set-g-${id}`), W.groups[id]);
+        assert.ok(await seen('.btn.k') <= 1, `${id} at ${width}: ${await js('[...document.querySelectorAll(".btn.k")].map((b) => b.textContent).join(", ")')}`);
+        assert.deepEqual(await cut(), [], `${id} at ${width}`);
+        await page.guards(width);
+        await shoot(`section-${id}-${width}`);
+      }
+    }
+    await page.size(1440);
+    await page.go('#/settings/system', 'document.querySelector("[data-need=kaggle]:not([hidden])")');
+    assert.match(await textOf(page, '[data-need="kaggle"]'), /needs a Kaggle token, and none is saved\. Add it/);
+    await click(page, '[data-need="kaggle"] [data-find]');
+    await wait('!document.querySelector("#set-p-accounts").hidden');
+  });
+
+  await t.test('by keyboard: from the search into a note, and through the drawer', async () => {
+    await page.size(1280);
+    await start();
+    await js('document.querySelector("#set-find-in").focus()');
+    await page.key('Tab', 'Tab', 9);
+    assert.match(await focused(page), /button/);
+    assert.equal(await js('document.activeElement.className'), 'set-go');
+    await page.key('Tab', 'Tab', 9);
+    assert.equal(await js('document.activeElement.dataset.go'), 'brand');
+    await page.key('Enter', 'Enter', 13);
+    await wait('!document.querySelector("#set-p-brand").hidden');
+    assert.equal(await js('document.activeElement.dataset.go'), 'brand', 'on a wide screen he stays in the drawer');
+  });
+
+  assert.deepEqual(page.writes(), [], 'nothing was written');
+});

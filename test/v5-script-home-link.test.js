@@ -9,7 +9,8 @@ import { changeBody } from '../public/v5/features/review/change.view.js';
 
 const render = [{ id: 'j', type: 'content.render', status: 'running', payload: { contentId: 'cnt_a&1' } }];
 const view = (state, over = {}, jobs = []) => String(pageView(videosPage(buildVideos({ items: [{ id: 'cnt_a&1', title: 'A script', state, updated_at: '2026-12-01T10:00:00Z', ...over }], jobs }))));
-const main = (out) => /<a class="vl" href="([^"]+)"/.exec(out)?.[1];
+// The first row's link is the screen's one black button (polish round, 27 Dec), so its class can carry "btn y".
+const main = (out) => /<a class="vl(?: btn y)?" href="([^"]+)"/.exec(out)?.[1];
 
 test('a draft opens the Script screen, with its id encoded; one Edit can open opens Edit', () => {
   assert.equal(main(view('scripted')), '#/script/cnt_a%261');

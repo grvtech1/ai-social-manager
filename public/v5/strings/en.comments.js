@@ -289,5 +289,4 @@ export const COM = Object.freeze({
     open: 'Answer them',
     openOne: 'Answer it',
   }),
-  results: 'Answer your comments',
 });

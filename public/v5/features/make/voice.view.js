@@ -8,6 +8,7 @@ import { segments } from './board.model.js';
 import { OWN } from '../../strings/en.record.js';
 import { START } from '../../strings/en.make-start.js';
 import { needsTitle } from './voice-words.view.js';
+import { WAYS as W } from '../../strings/en.make-ways.js';
 
 const M = STRINGS.make;
 const BARS = 180;
@@ -39,8 +40,11 @@ function statusView(state, words) {
   return html`<span class="mk-vs">${M.voiceUnknown}</span>`;
 }
 
-/** { peaks (null while loading), selected (lineId), words (the stop-and-ask list state, or null) } -> the voice row. */
+const nameView = (name) => html`<span class="mk-vl">${icon('mic', { small: true })}<b>${name}</b></span>`;
+
+/** { peaks (null while loading), selected (lineId), words (the stop-and-ask list state, or null) } -> the voice row. A video that plays its own clip has nothing to make here. */
 export function voiceView(state, { peaks = null, selected = null, words = null } = {}) {
+  if (state.voice.clip) return html`<div class="mk-voice mk-vclip">${nameView(state.voice.clip === 'camera' ? W.own : W.clipVoice)}</div>`;
   const segs = segments(state);
   const sel = segs.find((s) => s.lineId === selected);
   const wave = bars(peaks);
@@ -48,5 +52,5 @@ export function voiceView(state, { peaks = null, selected = null, words = null }
     ? wave.map((p, k) => { const h = Math.max(8, p * 100); return html`<rect class="mk-bar" x="${pct((k / wave.length) * 100)}" y="${pct((100 - h) / 2)}" width="${pct(55 / wave.length)}" height="${pct(h)}" rx="1"/>`; })
     : html`<line class="mk-flat" x1="0" x2="100%" y1="50%" y2="50%"/>`;
   const cuts = segs.slice(1).map((s) => html`<line class="mk-cut" x1="${pct(s.from)}" x2="${pct(s.from)}" y1="0" y2="100%"/>`);
-  return html`<div class="mk-voice"><span class="mk-vl">${icon('mic', { small: true })}<b>${M.voice}</b></span><svg class="mk-wave" aria-hidden="true">${sel ? html`<rect class="mk-span" x="${pct(sel.from)}" y="0" width="${pct(sel.width)}" height="100%" rx="4"/>` : ''}${drawn}${cuts}</svg><span class="mk-vst">${statusView(state, words)}</span></div>`;
+  return html`<div class="mk-voice">${nameView(state.voice.own ? W.ownShort : M.voice)}<svg class="mk-wave" aria-hidden="true">${sel ? html`<rect class="mk-span" x="${pct(sel.from)}" y="0" width="${pct(sel.width)}" height="100%" rx="4"/>` : ''}${drawn}${cuts}</svg><span class="mk-vst">${statusView(state, words)}</span></div>`;
 }

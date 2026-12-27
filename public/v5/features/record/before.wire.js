@@ -2,13 +2,13 @@
 // the sheet on the page for printing. Read only. Browser only.
 import { SHEET } from '../../strings/en.record-before.js';
 import { beforeModel } from './before.model.js';
-import { beforeView } from './before.view.js';
+import { beforeView, sheetView } from './before.view.js';
 import { cardView } from './card.view.js';
 
 const enc = encodeURIComponent;
 
-/** box: #rec-before. recorded(): whether a take was made on this page. -> { draw, remove } */
-export function wireBefore({ box, id, detail, api, recorded, doc = document, print = () => window.print() }) {
+/** box: #rec-before (the slip); sheetBox: #rec-sheet (the printed sheet's line). recorded(): whether a take was made on this page. -> { draw, remove } */
+export function wireBefore({ box, sheetBox, id, detail, api, recorded, doc = document, print = () => window.print() }) {
   const sheet = doc.createElement('article');
   sheet.className = 'rec-card';
   sheet.setAttribute('aria-label', SHEET.label);
@@ -17,11 +17,14 @@ export function wireBefore({ box, id, detail, api, recorded, doc = document, pri
   let earlier = 0; // takes the app already has
   let state = 'reading';
   let shown = '';
+  let shownSheet = '';
 
   function draw() {
     if (gone) return;
-    const next = beforeView({ id, model, first: !earlier && !recorded(), sheet: state });
+    const next = beforeView({ id, model, first: !earlier && !recorded() });
     if (next !== shown) { box.innerHTML = next; shown = next; }
+    const line = sheetView(state);
+    if (line !== shownSheet) { sheetBox.innerHTML = line; shownSheet = line; }
   }
   const read = (path) => api('GET', `/api/content/${enc(id)}/${path}`).catch(() => null);
 
@@ -35,7 +38,7 @@ export function wireBefore({ box, id, detail, api, recorded, doc = document, pri
     draw();
   }
 
-  box.addEventListener('click', (ev) => {
+  sheetBox.addEventListener('click', (ev) => {
     const act = ev.target.closest('[data-before]')?.dataset.before;
     if (act === 'print') print();
     if (act === 'retry') readSheet();

@@ -11,7 +11,7 @@ import { createWake } from './wake.js';
 import { createRecordController } from './record.controller.js';
 import { guardUnsaved } from './leave.js';
 import { useTake } from './upload.flow.js';
-import { lineCues, savePlace } from './read.model.js';
+import { lineCues, savePlace, presetSource } from './read.model.js';
 import { lineIndex } from './before.model.js';
 import { wireBefore } from './before.wire.js';
 import { wireFound } from './found.wire.js';
@@ -44,6 +44,12 @@ function repaint(view, ctl, prompter, parts) {
   const want = args.ui.leave ? '[data-act="leaveStay"]' : phase === 'counting' ? '[data-act="cancel"]' : phase === 'recording' ? '[data-act="stop"]' : keep;
   const el = want ? view.querySelector(want) : null;
   if (el && el !== document.activeElement) el.focus({ preventScroll: true });
+}
+
+/** The take he has just stopped is brought into sight (on a phone it stands above the words, and he is at the bottom bar). */
+function showTake(view, was, phase) {
+  if (was === 'recording' && phase === 'ready') view.querySelector('.rec-review')?.scrollIntoView({ block: 'nearest' });
+  return phase;
 }
 
 /** The meter, the level sentence and the clock change many times a second: only their text moves, nothing is drawn again. */
@@ -119,17 +125,18 @@ export async function mount(view, route) {
     const live = (fn) => (...args) => { if (!stop.signal.aborted) fn(...args); }; // nothing is drawn after the page is left
     let ctl;
     const keep = createKeep();
-    const session = createSession({ ...real, keep, video: id, scriptVersion: detail.version?.id ?? null, makeUrl: (b) => URL.createObjectURL(b), revokeUrl: (u) => URL.revokeObjectURL(u), makeId: () => crypto.randomUUID(), now: () => performance.now(), onChange: live(() => ctl.sessionChanged()) });
+    const storage = (() => { try { return window.localStorage; } catch { return null; } })();
+    const session = createSession({ ...real, keep, video: id, source: presetSource(detail, storage), scriptVersion: detail.version?.id ?? null, makeUrl: (b) => URL.createObjectURL(b), revokeUrl: (u) => URL.revokeObjectURL(u), makeId: () => crypto.randomUUID(), now: () => performance.now(), onChange: live(() => ctl.sessionChanged()) });
     const prompter = createPrompterRun({ box: () => view.querySelector('#rec-ptext'), raf: (fn) => requestAnimationFrame(fn), caf: (n) => cancelAnimationFrame(n), now: () => performance.now(), reduced: real.prefersLessMotion(), onChange: live(() => ctl.prompterChanged()) });
     const wake = createWake({ request: real.wakeRequest, doc: document, onChange: live((s) => ctl.setWake(s)) });
     const calls = recordApi(api);
     const refreshTruth = async () => { const next = await calls.truth(id); if (!stop.signal.aborted) ctl.setTruth(next); };
-    const storage = (() => { try { return window.localStorage; } catch { return null; } })();
     // Another screen can ask for a line (Takes, "Record it again"): it becomes the saved place.
     const asked = lineIndex(detail, route.params?.line);
     if (asked >= 0) savePlace(storage, id, asked, model.lines);
     let before = null;
     let found = null;
+    let was = '';
     ctl = createRecordController({
       id, truth, recheck: refreshTruth, model, storage, session, prompter, wake, fullscreen: real.fullscreen,
       upload: async (line, takeId) => {
@@ -137,13 +144,13 @@ export async function mount(view, route) {
         if (out.key === 'changed' && !out.refreshed) await refreshTruth(); // the server said a setting changed: read it again, so the new sentence is under the take
         return out;
       },
-      paint: live((parts) => { repaint(view, ctl, prompter, parts); before?.draw(); found?.draw(); }),
+      paint: live((parts) => { repaint(view, ctl, prompter, parts); before?.draw(); found?.draw(); was = showTake(view, was, ctl.args().st.phase); }),
       live: live((st) => patchLive(view, st)),
       say: live((text) => { const el = view.querySelector('#rec-say'); if (el) el.textContent = text; }),
       box: () => view.querySelector('#rec-script'), // full screen is taken on the box a redraw never replaces
     });
     view.innerHTML = recordView(ctl.args());
-    before = wireBefore({ box: view.querySelector('#rec-before'), id, detail, api, recorded: () => Object.keys(session.state().takes).length > 0 });
+    before = wireBefore({ box: view.querySelector('#rec-before'), sheetBox: view.querySelector('#rec-sheet'), id, detail, api, recorded: () => Object.keys(session.state().takes).length > 0 });
     found = wireFound({ box: view.querySelector('#rec-found'), keep, video: id, keepTake: ctl.keepFound, busy: ctl.busy, say: live((text) => { const el = view.querySelector('#rec-say'); if (el) el.textContent = text; }) });
     wireEvents(view, ctl, prompter, stop.signal);
     const unguard = guardUnsaved({ register: leaveGuard.set, count: ctl.unsavedCount, ask: ctl.askLeave, win: window });

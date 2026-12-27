@@ -12,7 +12,8 @@ const langOf = (x) => (x.lang ? html` lang="${x.lang}"` : '');
 export function workingView(rows, note = '', { offline = false } = {}) {
   const list = rows.length
     ? html`<ul class="work">${rows.map((r) => html`<li><b${langOf(r)}>${r.id ? r.title : W.working.shared[r.what] ?? W.working.shared.other}</b><span>${W.working[r.doing]}</span></li>`)}</ul>`
-    : html`<p class="hquiet">${offline ? W.working.unknown : W.working.none}</p>`;
+    : offline ? html`<p class="hquiet">${W.working.unknown}</p>` : '';
+  if (!list && !note) return ''; // nothing runs and nothing is wrong: no sheet that only says so
   return html`<section class="sbox"><h2>${W.working.title}</h2>${list}${note ? html`<p class="hquiet">${note}</p>` : ''}</section>`;
 }
 

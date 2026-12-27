@@ -131,14 +131,16 @@ test('the blocked shots are counted whether or not they are made; the first one 
   assert.equal(r.fix.n, 3);
 });
 
-test('the head shows the headline, Fix shot N as a button that selects it, and the exact sentence under the off Next: Check; no inline style', () => {
+test('the head shows the headline, Fix shot N as a button that selects it, and the exact sentence beside it, with no Next button that cannot be pressed; no inline style', () => {
   const markup = String(headView(make(blockedOf({ 4: ['clip', 'media'], 1: ['screen', 'opening'] }))));
   const text = textOf(markup);
   assert.ok(text.includes('6 of 8 shots can go in. 2 need a change.'), text);
   assert.doesNotMatch(text, /shots ready/);
   assert.match(markup, /<button[^>]*data-fix="l1"[^>]*>\s*Fix shot 1\s*<\/button>/);
-  assert.ok(text.includes(`${MEDIA_CLIP} ${OPEN_PAGE}`), 'the exact sentence under Next: Check');
-  assert.match(markup, /data-act="next"[^>]*disabled/);
+  assert.ok(text.includes(`${MEDIA_CLIP} ${OPEN_PAGE}`), 'the exact sentence beside the button');
+  assert.doesNotMatch(markup, /data-act="next"/, 'no grey Next: a button that cannot be pressed is not the next step');
+  assert.match(markup, /<button[^>]*class="btn k[^"]*"[^>]*aria-describedby="mk-next-why"[^>]*data-fix="l1"/, 'the one black button opens the shot, and the sentence is its description');
+  assert.match(markup, /id="mk-next-why"/);
   assert.doesNotMatch(markup, / style=/);
   const clean = String(headView(make(ready)));
   assert.doesNotMatch(clean, /data-fix/);

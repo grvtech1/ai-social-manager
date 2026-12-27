@@ -3,9 +3,11 @@ export const FIND = Object.freeze({
   box: 'Search everything',
   close: 'Close',
   list: 'Search results',
-  kind: Object.freeze({ screen: 'Screen', setting: 'Setting', job: 'Automatic job', video: 'Video', picture: 'Picture post', file: 'Your file' }),
+  kind: Object.freeze({ screen: 'Screen', setting: 'Setting', job: 'Automatic job', video: 'Video', all: 'Videos', picture: 'Picture post', file: 'Your file' }),
   looking: 'Looking…',
   none: 'Nothing called "{query}". Try another word.',
+  all: 'All videos with “{query}” · {n}',
+  lookVideos: 'Enter opens Videos with “{query}”',
   hint: 'Up and Down choose. Enter opens. Type "keys" to see the keys that work.',
   oneResult: '1 result',
   results: '{n} results',
@@ -57,7 +59,7 @@ export const JOBS = Object.freeze({
 export const JOB_WAYS = Object.freeze({
   switch: 'Its switch is in Settings',
   button: 'Start it by hand in Settings',
-  pause: 'Runs by itself. The pauses are in Settings, Safety',
+  pause: 'Runs by itself. The pauses are in Settings, under Stop and pause',
   slip: 'Its switch is under the list of Picture posts',
 });
 

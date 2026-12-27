@@ -13,7 +13,13 @@ import { ROLE_KEYS, SLOTS, canRetry, canCancel, packOf, typedPackOf } from './op
 import { stopPlan, jobName } from './ops.stop.model.js';
 import { linksPlan, scriptsPlan, weekPlan } from './ops.routines.model.js';
 
-export const PART_IDS = Object.freeze(['scripts', 'week', 'jobs', 'health', 'costs', 'cloud', 'data', 'backups', 'vault', 'cleanup', 'system', 'riso']);
+/** The three sheets of the page, each with its rows in order: what goes on now, what he can start, and what he can look up. */
+export const SHEETS = Object.freeze([
+  Object.freeze({ id: 'now', parts: Object.freeze(['jobs', 'system']) }),
+  Object.freeze({ id: 'start', parts: Object.freeze(['scripts', 'week', 'links', 'backups', 'run', 'cleanup', 'takes', 'riso']) }),
+  Object.freeze({ id: 'look', parts: Object.freeze(['health', 'vault', 'costs', 'cloud', 'data']) }),
+]);
+export const PART_IDS = Object.freeze(SHEETS.flatMap((s) => s.parts));
 /** The parts a link may bring into view (#/settings/operations?field=<part>): looked up in a Map, never as a property. */
 const PARTS = new Map(PART_IDS.map((id) => [id, id]));
 export const partOf = (id) => (typeof id === 'string' ? PARTS.get(id) ?? null : null);
@@ -58,7 +64,7 @@ const risoReady = (data) => data.riso?.enabled === true && data.riso.engine?.scr
 const MAKERS = new Map([
   ['job-run', (type) => {
     const name = RUN_NAMES.get(type);
-    return RUNNABLE.includes(type) && name ? confirmed('jobs', fill(S.jobs.runTitleAsk, { name }), fill(S.jobs.runScope, { name }), S.jobs.runEffect, fill(S.jobs.runConfirm, { name }), { request: post(`/api/jobs/run/${type}`), danger: false, reread: ['jobs'] }) : null;
+    return RUNNABLE.includes(type) && name ? confirmed('run', fill(S.jobs.runTitleAsk, { name }), fill(S.jobs.runScope, { name }), S.jobs.runEffect, fill(S.jobs.runConfirm, { name }), { request: post(`/api/jobs/run/${type}`), danger: false, reread: ['jobs'] }) : null;
   }],
   ['job-retry', (id, data) => {
     const row = data.jobs?.rows.find((r) => r.id === id);
@@ -107,7 +113,7 @@ const MAKERS = new Map([
   ['riso-free-takes', (_target, data) => {
     const takes = data.riso?.enabled === true ? data.riso.takes : null;
     return takes?.count
-      ? confirmed('riso', S.riso.takesTitle, fill(S.riso.takesScope, { n: takes.count, mb: takes.mb }), S.riso.takesEffect, S.riso.takesConfirm, { request: post('/api/riso/takes/free', { runIds: takes.runIds }), danger: true, reread: ['riso'] }) : null;
+      ? confirmed('takes', S.riso.takesTitle, fill(S.riso.takesScope, { n: takes.count, mb: takes.mb }), S.riso.takesEffect, S.riso.takesConfirm, { request: post('/api/riso/takes/free', { runIds: takes.runIds }), danger: true, reread: ['riso'] }) : null;
   }],
   ['riso-activate', (typed, data) => {
     const sha = typedPackOf(typed);
@@ -116,8 +122,8 @@ const MAKERS = new Map([
   }],
 ]);
 
-const PART_OF_KIND = new Map([['job-run', 'jobs'], ['job-retry', 'jobs'], ['job-cancel', 'jobs'], ['backup-now', 'backups'], ['backup-verify', 'backups'], ['backup-restore', 'backups'], ['backup-delete', 'backups'],
-  ['vault-verify', 'vault'], ['vault-restore', 'vault'], ['vault-trust', 'vault'], ['prune', 'cleanup'], ['cloud-check', 'cloud'], ['cloud-conn', 'cloud'], ['cloud-roles', 'cloud'], ['riso-update', 'riso'], ['riso-activate', 'riso'], ['riso-free-takes', 'riso']]);
+const PART_OF_KIND = new Map([['job-run', 'run'], ['job-retry', 'jobs'], ['job-cancel', 'jobs'], ['backup-now', 'backups'], ['backup-verify', 'backups'], ['backup-restore', 'backups'], ['backup-delete', 'backups'],
+  ['vault-verify', 'vault'], ['vault-restore', 'vault'], ['vault-trust', 'vault'], ['prune', 'cleanup'], ['cloud-check', 'cloud'], ['cloud-conn', 'cloud'], ['cloud-roles', 'cloud'], ['riso-update', 'riso'], ['riso-activate', 'riso'], ['riso-free-takes', 'takes']]);
 /** The card an action belongs to, or null for a name that is not an action. */
 export const partOfKind = (kind) => (typeof kind === 'string' ? PART_OF_KIND.get(kind) ?? MORE.get(kind)?.part ?? null : null);
 
@@ -129,7 +135,7 @@ const MORE = new Map([
   ['job-stop', { part: 'jobs', make: (id, data) => stopPlan(data.jobs?.rows.find((r) => r.id === id)) }], // the run itself, not only the job that follows it
   ['scripts-write', { part: 'scripts', make: (_target, data) => scriptsPlan(data) }],
   ['week-make', { part: 'week', make: (_target, data) => weekPlan(data) }],
-  ['links-read', { part: 'week', make: (text) => linksPlan(text) }],
+  ['links-read', { part: 'links', make: (text) => linksPlan(text) }],
 ]);
 
 /**

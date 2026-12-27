@@ -1,14 +1,18 @@
 // Results: reads the weekly reports (GET /api/reports) and opens one. It only reads: the report is made from Settings.
 import { parseReport, videosOfWeek, weeksOf } from './report.model.js';
-import { reportView } from './report.view.js';
+import { reportAnswer, reportView } from './report.view.js';
 
 /** `slot` takes the whole block; `posts` are the published posts, for the links to the week's videos. */
-export function createReport({ slot, posts, api, live }) {
+export function createReport({ slot, posts, api, live, answer }) {
   if (!slot?.addEventListener) return;
   let weeks = [];
   let turn = 0; // the answer of an earlier press is dropped
 
-  const draw = state => { slot.innerHTML = String(reportView({ weeks, ...state })); };
+  const draw = state => {
+    slot.innerHTML = String(reportView({ weeks, ...state }));
+    const words = reportAnswer({ weeks, ...state });
+    if (answer) answer.textContent = words ? `· ${words}` : '';
+  };
 
   async function show(week) {
     const mine = ++turn;

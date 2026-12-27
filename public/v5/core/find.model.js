@@ -34,17 +34,17 @@ export function screenLines(query, routes, nameOf) {
 
 // Where each automatic job is switched or started. `field` is a setting; the others are places of the Settings screen.
 const JOB_PLACES = Object.freeze({
-  research: ['button', '#/settings/operations?field=jobs'],
+  research: ['button', '#/settings/operations?field=run'],
   scripts: ['switch', { field: 'production.autoDraftDaysAhead' }],
   imageposts: ['slip', '#/pictures?daily=1'], // the folded slip under the list (pictures.route.js opens it)
   brief: ['pause', '#/settings/safety'],
   comments: ['switch', { field: 'community.fetchComments' }],
   dm: ['switch', { field: 'community.keywordDm.enabled' }],
   numbers: ['pause', '#/settings/safety'],
-  experiments: ['button', '#/settings/operations?field=jobs'],
-  report: ['button', '#/settings/operations?field=jobs'],
+  experiments: ['button', '#/settings/operations?field=run'],
+  report: ['button', '#/settings/operations?field=run'],
   bundle: ['switch', { field: 'export.weeklyBundle' }],
-  accounts: ['button', '#/settings/operations?field=jobs'],
+  accounts: ['button', '#/settings/operations?field=run'],
   backup: ['button', '#/settings/operations?field=backups'],
   publish: ['pause', '#/settings/safety'],
 });
@@ -101,7 +101,7 @@ export function pickLines(lists, max = MAX_LINES) {
 /** read = what has been read so far: { videos, pictures, files, settings, fieldHref }. A part that has not arrived is just not there yet. */
 export function findLines(query, read, { routes, nameOf }) {
   if (!plain(query)) return Object.freeze([]);
-  return pickLines([
+  const picked = pickLines([
     screenLines(query, routes, nameOf),
     jobLines(query, read.fieldHref),
     videoLines(query, read.videos ?? []),
@@ -109,4 +109,9 @@ export function findLines(query, read, { routes, nameOf }) {
     fileLines(query, read.files ?? []),
     settingLines(query, read.settings ?? []),
   ]);
+  // More videos carry the word than the list shows: the last line leads to all of them.
+  const matched = (read.videos ?? []).filter((v) => rank(v.title, query)).length;
+  if (matched <= picked.filter((l) => l.kind === 'video').length) return picked;
+  const word = String(query).trim();
+  return Object.freeze([...picked, line('all', fmt(T.all, { query: word, n: matched }), '#/videos?found=all', 0, '', { search: word })]);
 }

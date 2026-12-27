@@ -1,9 +1,5 @@
 /* "Your files" (#/files): a drawer of things on the desk. Each kind has its own shape: a video tape (takes), a screen
    print, a photo print, a sheet of paper (web pages), a strip of film (clips), a cassette (music). No inline styles: CSP. */
-/* the line on Home under the week; below 1180 px Home moves the week down (order: 1), and this line goes with it */
-.fl-wayin { margin-top: 10px; text-align: right; }
-.fl-wayin .link { display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; }
-@media (max-width: 1180px) { .hm .fl-wayin { order: 1; text-align: left; } }
 
 .fl-page { padding-bottom: 72px; }
 .fl-page .btn { min-height: 44px; }

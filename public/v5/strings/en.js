@@ -13,7 +13,7 @@ export const STRINGS = Object.freeze({
   results,
   home: Object.freeze({
     title: "What's your next video about?",
-    placeholder: 'Type the topic, for example: Gemini can now do your work for free',
+    placeholder: 'Topic, like Gemini works for free',
     write: 'Write the script',
     writing: 'Starting...',
     tooShort: 'Write a topic of 5 to 120 characters.',
@@ -37,6 +37,11 @@ export const STRINGS = Object.freeze({
   }),
   videos: Object.freeze({
     title: 'My videos',
+    // The headline says the state.
+    notOut: '{n} posts did not go out',
+    notOutOne: '1 post did not go out',
+    needs: '{n} videos need you',
+    needsOne: '1 video needs you',
     count: '{n} videos',
     countOne: '1 video',
     tabs: 'Which videos to show',
@@ -108,7 +113,7 @@ export const STRINGS = Object.freeze({
     noteFacebook: 'Uses the Instagram caption',
     notConnected: '{name} is not connected. Connect it in Settings, under Accounts.',
     notConnectedFacebook: 'Facebook is not connected. Connect your Page in Settings, under Accounts.',
-    switchedOff: 'Switched off for this video. Turn it on in Settings, under Publishing rules.',
+    switchedOff: 'Switched off for this video. Turn it on in Settings, under Posting rules.',
     alreadyPosted: 'Already posted on {name}.',
     alreadyScheduled: 'Already scheduled on {name}.',
     alreadyUploaded: 'Already uploaded to {name}.',
@@ -180,7 +185,7 @@ export const STRINGS = Object.freeze({
     missed: Object.freeze({ word: 'Missed', todo: 'It did not go out. Choose a new time below.' }),
     cancelled: Object.freeze({ word: 'Cancelled', todo: 'It will not go out. Post it again below if you still want it.' }),
     unknown: Object.freeze({ word: 'Needs attention', todo: 'Open Review to see what happened.' }),
-    paused: 'Publishing is paused. It will not go out until publishing is turned back on in Safety settings.',
+    paused: 'Publishing is paused. It will not go out until publishing is turned back on in Settings, under Stop and pause.',
     late: 'Its time has passed and it has not gone out yet. Wait a little.',
     stuck: 'Approve it in Review first. Then press Cancel this post and post it again.',
     stuckApproved: 'It will not go out like this. Press Cancel this post, then post it again.',
@@ -539,8 +544,14 @@ export const STRINGS = Object.freeze({
     madeAi: 'Full AI video',
     madeFace: 'Your face video',
     next: 'Next: Make',
+    nextRecord: 'Next: Record',
+    otherWays: 'Other ways to make it',
     linesTitle: "What you'll hear, and what you'll see",
-    linesNote: 'The AI picks a look for each line',
+    // A sentence the server gives many lines stands once above them (lines.model.js). `said` is the server's own (src/looks/from-storyboard.js).
+    shared: Object.freeze([
+      Object.freeze({ said: 'You say this to the camera.', all: 'You say every line to the camera.', some: 'You say the lines marked Your face to the camera.' }),
+      Object.freeze({ said: 'This video has no face, so a card shows this line.', all: 'This video has no face, so a card shows every line.', some: 'This video has no face, so a card shows the lines marked Text card.' }),
+    ]),
     timesNote: 'Times are about',
     own: 'Your pick',
     pickLook: 'Pick a look',
@@ -588,7 +599,8 @@ export const STRINGS = Object.freeze({
     hooks: Object.freeze({
       title: 'Pick a hook',
       topic: 'Topic:',
-      overTime: 'Longer than the hook time',
+      overTime: 'Too long for the first 3 seconds',
+      answersIt: 'Your script answers this one',
       unsupported: 'No source backs the number in this hook yet.',
       noAnswer: 'No line of the script answers this hook yet.',
       noAnswerNext: 'Add a line that answers the hook, or pick another hook.',
@@ -644,10 +656,7 @@ export const STRINGS = Object.freeze({
     needChangeMany: '{k} need a change.',
     fixShot: 'Fix shot {n}',
     left: 'about {m} min left',
-    leftPlusOne: 'about {m} min left + 1 shot with no history yet',
-    leftPlusMany: 'about {m} min left + {k} shots with no history yet',
-    noHistory: 'no history yet',
-    leftNone: 'nothing left to make',
+    leftAtLeast: 'at least {m} min left', // some shots have no time yet
     playAll: 'Play all · {length}',
     next: 'Next: Check',
     notMadeOne: 'Shot {list} is not made yet.',
@@ -665,6 +674,7 @@ export const STRINGS = Object.freeze({
     blockOpening: 'Shot {list} is the opening, where your face comes first, so {what} cannot go in there. Choose another look for it.',
     recapture: Object.freeze({ message: 'The saved page of this shot is gone.', fix: 'Remake to capture again.' }),
     confirmYes: 'Put the shots in and go to Check',
+    confirmYesEdit: 'Put the shots in and go to Edit',
     confirmNo: 'Cancel',
     confirmFix: 'Confirm to go on, or leave the looks as they are.',
     makeRest: 'Make the rest',
@@ -717,7 +727,7 @@ export const STRINGS = Object.freeze({
     }),
     timeline: 'Timeline',
     timelineAria: 'Each shot by its length. Click one to choose it.',
-    voice: 'Your cloned voice',
+    voice: 'Voice',
     voiceMatch: 'All {n} lines match the voice',
     voiceMismatch: 'The voice does not match the script: make the voice again',
     voiceMismatchFix: 'Make it again here, so it says the new words.',
@@ -745,7 +755,7 @@ export const STRINGS = Object.freeze({
     showAs: 'Show this line as',
     inUse: 'In use',
     lookNames: Object.freeze({ '3d': '3D title' }), // Make-only names: the catalog label stays '3D' (Home and the Script screen share it); the 3D look makes a one-word title of the line
-    previewOnly: 'Preview only',
+    previewOnly: 'Not in videos yet',
     previewOnlyHint: 'You can look at it, but it cannot go into the video yet.',
     freshStale: 'Out of date: the voice is a different length now. Make it again to match.',
     freshUnverified: 'Length not checked.',
@@ -759,7 +769,7 @@ export const STRINGS = Object.freeze({
       old: 'This shot still shows your old choice. Press "Make it again" to change it.',
       object: 'This shot shows a checked gauge or comparison. Press Word or Repair, then "Make it again", to change it.',
     }),
-    // The full-size 3D shot (P06 C1): drawn only while Settings, Reel engine, "Save finished 3D shots" is on. Every saved-shot reason ends with pickKept.
+    // The full-size 3D shot (P06 C1): drawn only while Settings, under 3D and paper reels, "Save finished 3D shots" is on. Every saved-shot reason ends with pickKept.
     full: Object.freeze({
       notSaved: 'Not saved yet.',
       make: 'Make full-size shot',
@@ -785,7 +795,7 @@ export const STRINGS = Object.freeze({
       save: 'Save this shot for this line',
       saved: 'Saved. It matches your voice.',
       savedChecks: 'Saved. Run checks again.',
-      off: 'Saving 3D shots is switched off. Turn it on in Settings, Reel engine.',
+      off: 'Saving 3D shots is switched off. Turn it on in Settings, under 3D and paper reels.',
       pickKept: 'Your pick is kept.',
       why: Object.freeze({
         digest_mismatch: 'The saved file changed. Make the shot again.',

@@ -11,8 +11,10 @@ import { createReport } from './report.page.js';
 import { createDraw } from './draw.page.js';
 import { createAsked } from './asked.page.js';
 import { createCost } from './cost.page.js';
+import { getAppData } from '../../../v2/core/store.js';
+import { html } from '../../core/html.js';
 
-export function mount(view) {
+export function mount(view, route) {
   let active = true;
   let summary;
   let now;
@@ -48,11 +50,29 @@ export function mount(view) {
       drawing.update(summary.posts, summary.viewsByPlatform);
       where.redraw();
     };
-    const drawing = createDraw({ view, posts: posts(), byPlatform: summary.viewsByPlatform, draw, api, live, now });
+    const drawing = createDraw({ view, posts: posts(), byPlatform: summary.viewsByPlatform, draw, live, now, series: summary.series });
     added = [drawing, createAsked({ view, list: summary.audienceQuestions, api, live }), createCost({ view, api, live })];
     where = createWhere({ view, posts, api, live });
-    createDue({ slot: view.querySelector('#res-due'), api, live, onSaved, storage: browserStorage() });
-    createReport({ slot: view.querySelector('#res-report'), posts: posts(), api, live });
+    createDue({ slot: view.querySelector('#res-due'), api, live, onSaved, storage: browserStorage(), ages: summary.checkInHours, openFor: route?.params?.post ?? '' });
+    cover(live);
+    createReport({ slot: view.querySelector('#res-report'), posts: posts(), api, live, answer: view.querySelector('[data-answer="report"]') });
+  }
+
+  // The best video's picture: from the app's shared list of videos when a page already read it, else one read of the list of items.
+  // It comes after the page is drawn; without it the print keeps the title.
+  async function cover(live) {
+    const box = view.querySelector('[data-best-pic]');
+    const id = box?.dataset?.bestPic;
+    if (!id) return;
+    let url = getAppData().store.get().snapshot?.videos.find(v => v.id === id)?.coverUrl;
+    if (url === undefined) {
+      try {
+        url = (await api('GET', '/api/content')).find(item => item.id === id)?.coverUrl;
+      } catch {
+        return;
+      }
+    }
+    if (url && live()) box.innerHTML = String(html`<img src="${url}" alt="" decoding="async">`);
   }
 
   async function load(retry = false) {

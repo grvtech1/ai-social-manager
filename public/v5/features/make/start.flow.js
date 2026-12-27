@@ -13,7 +13,7 @@ const EMPTY = Object.freeze({ options: null, detail: null, animated: null });
 const enc = encodeURIComponent;
 
 export function createStart({ id, call, reload, showWords = () => {}, alive = () => true, blocked = () => false, onChange, timers = globalThis, hidden = () => false }) {
-  let ui = Object.freeze({ open: '', loading: false, error: false, data: EMPTY, picked: '', clips: '', stopping: false, stopError: false });
+  let ui = Object.freeze({ open: '', loading: false, error: false, data: EMPTY, peek: null, picked: '', clips: '', stopping: false, stopError: false });
   let turn = 0; // the newest read wins
   let timer = null;
   const at = `/api/content/${enc(id)}`;
@@ -33,6 +33,12 @@ export function createStart({ id, call, reload, showWords = () => {}, alive = ()
     if (data) set({ data, loading: false, error: false }); else if (!quiet) set({ loading: false, error: true }); // a failed look at the steps keeps the last ones
     follow();
     return data !== null;
+  }
+  /** While nothing is made, the three ways say what holds one back: the video and the presenter's status, both from this laptop (never the voice list, which asks the paid service). */
+  async function peek() {
+    if (ui.peek) return;
+    const data = await read('animated').catch(() => null); // not read: the cards keep their presses and the panel says why
+    if (data && alive()) set({ peek: data });
   }
   /** Something he waits for: a step of the AI voice video is moving, or other work holds the start. */
   function waiting() {
@@ -96,6 +102,7 @@ export function createStart({ id, call, reload, showWords = () => {}, alive = ()
     escape: () => { if (!ask.state().asking || ask.state().busy) return false; ask.cancel(); return true; },
     /** Something else started the voice again (the words he spelled): an open panel looks again. */
     refresh: async () => { if (ui.open) await load({ quiet: true }); },
+    peek,
     dispose: () => timers.clearTimeout(timer),
   });
 }

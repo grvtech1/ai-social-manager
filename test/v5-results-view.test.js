@@ -28,7 +28,9 @@ test('the top bar always has one direct Results link, with or without setup need
 test('loading, failed and empty keep one heading and only failure offers retry', () => {
   for (const [state, words] of [[{}, T.loading], [{ failed: true }, T.failed], [{ summary: { posts: [] } }, T.empty]]) {
     const s = String(resultsView(state, now));
-    assert.equal(s.match(/<h1>Results<\/h1>/g)?.length, 1);
+    assert.equal(s.match(/<h1/g)?.length, 1);
+    // Polish round (27 Dec): the headline says the state, so with nothing posted it says that, not the name of the page.
+    assert.ok(s.includes(state.summary ? `<h1>${T.empty}</h1>` : '<h1>Results</h1>'));
     assert.ok(s.includes(words));
     assert.equal(s.includes('<button'), !!state.failed);
     if (state.failed) assert.ok(s.includes(T.retry));

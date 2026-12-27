@@ -1,7 +1,7 @@
 // "Facts you said": each date and number in the words of his recording that stay in the video, and the sentence of a
 // page that has the same one. Words and page are both read by the app's number reader (figures.js), with the rule
 // post.facts has for small counts. Nothing here says true or wrong: a fact is on a page, or it is not. Pure.
-import { datesIn, figuresIn, numbersIn, sameFigure, small } from './figures.js';
+import { datesIn, figuresIn, isYear, numbersIn, sameFigure, small } from './figures.js';
 import { sentencesIn } from './fact-match.js';
 import { insideLine, isCutIn, wordCutsOf } from '../content/edit-words.js';
 import { scriptLines } from '../edit/lines.js';
@@ -43,7 +43,8 @@ export function saidFacts(sentences) {
 function matchIn(fact, { dates, figures }) {
   if (fact.kind !== 'date') {
     // The unit is on both sides or on neither: "999 users" is not "₹999", and "$5 million" is not "5 million users".
-    const hit = figures.find((g) => g.unit === fact.unit && sameFigure(fact, g));
+    // A year of the page is no count: "founded in 2000" does not say that 2000 people left.
+    const hit = figures.find((g) => !isYear(g) && g.unit === fact.unit && sameFigure(fact, g));
     return hit ? { at: hit.index, exact: true } : null;
   }
   // "only 10 may apply" is not the tenth of May: a page writes the month with a capital.

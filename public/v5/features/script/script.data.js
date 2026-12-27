@@ -88,6 +88,7 @@ export function fromLooks(data, { approved = false, scheduled = false, video = n
     title: text(d?.title),
     lang: langAttr(d?.lang),
     madeAs: d?.madeAs === 'face' ? 'face' : 'ai',
+    recordNext: d?.recordNext === true,
     seconds: seconds(d?.seconds),
     lineCount: Number.isInteger(d?.lineCount) ? d.lineCount : lines.length,
     unplanned: Number.isInteger(d?.unplanned) ? d.unplanned : lines.filter((l) => l.look === null).length,

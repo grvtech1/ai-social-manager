@@ -11,14 +11,14 @@
 .tk-ways { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin-bottom: 14px; }
 
 /* what needs him or is happening: a paper slip each */
-.tk-slip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; max-width: 860px; margin-bottom: 12px; padding: 10px 14px; background: var(--card); box-shadow: var(--sh-flat); border-left: 4px solid var(--teal); }
+.tk-slip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; max-width: 860px; margin-bottom: 12px; padding: 10px 14px; background: var(--card); box-shadow: var(--sh-flat); }
 .tk-slip p { flex: 1 1 320px; max-width: 74ch; }
-.tk-slip.old { border-left-color: var(--warn-ink); background: var(--warn-soft); }
-.tk-slip.bad { border-left-color: var(--red); }
+.tk-slip.old { background: var(--warn-soft); }
+.tk-slip.bad { border: 2px solid var(--red); }
 .tk-slip .tk-ask { flex: 1 0 100%; }
 
-.tk-said-line { width: fit-content; max-width: 70ch; margin: 6px 0 10px; padding: 7px 12px; background: var(--card); box-shadow: var(--sh-flat); border-left: 4px solid var(--green); font-weight: 700; }
-.tk-said-line.bad { border-left-color: var(--red); }
+.tk-said-line { width: fit-content; max-width: 70ch; margin: 6px 0 10px; padding: 7px 12px; background: var(--card); box-shadow: var(--sh-flat); font-weight: 700; }
+.tk-said-line.bad { border: 2px solid var(--red); }
 
 /* a question before anything changes or is lost */
 .tk-ask { margin: 10px 0; padding: 12px 14px; background: var(--card); border: 2px solid var(--ink); border-radius: var(--r); box-shadow: var(--sh-flat); }

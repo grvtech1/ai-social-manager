@@ -33,7 +33,7 @@ const band = (cls, title, fix) => html`<div class="mk-band ${cls}" role="status"
 
 /** The "needs a new OK" strip of Next: Check (the same strip as the Post screen, css/post.css .confirm): the server's words, two visible buttons.
  *  data-q says which question it is, so the press guard never takes the 3D question's buttons for the looks question's. */
-const confirmStrip = ({ message, fix, threeD }) => html`<div class="confirm" role="alert"><b>${message}</b><span>${fix || M.confirmFix}</span><div class="acts"><button type="button" class="btn sm k" data-act="apply-confirm" data-q="${threeD ? '3d' : 'looks'}">${M.confirmYes}</button><button type="button" class="btn sm" data-act="apply-cancel" data-q="${threeD ? '3d' : 'looks'}">${M.confirmNo}</button></div></div>`;
+const confirmStrip = ({ message, fix, threeD }, editable) => html`<div class="confirm" role="alert"><b>${message}</b><span>${fix || M.confirmFix}</span><div class="acts"><button type="button" class="btn sm k" data-act="apply-confirm" data-q="${threeD ? '3d' : 'looks'}">${editable ? M.confirmYesEdit : M.confirmYes}</button><button type="button" class="btn sm" data-act="apply-cancel" data-q="${threeD ? '3d' : 'looks'}">${M.confirmNo}</button></div></div>`;
 
 /** ui = { pollError, pollFix, error, confirm }. The C: band names the server's own words; the PC band shows when the checks did not load. */
 export function bandsView(state, { pollError = '', pollFix = '', error = null, confirm = null } = {}) {
@@ -42,7 +42,7 @@ export function bandsView(state, { pollError = '', pollFix = '', error = null, c
     state.pc.checked ? '' : band('warn', M.pcUnchecked, M.pcUncheckedFix),
     pollError ? band('bad', pollError, pollFix || M.fixGeneric) : '',
     error?.where === 'next' ? band('bad', error.message, error.fix || M.fixGeneric) : '',
-    confirm ? confirmStrip(confirm) : '',
+    confirm ? confirmStrip(confirm, state.editable) : '',
   ].filter((b) => b !== '');
   return bands.length ? html`<div class="mk-bands">${bands}</div>` : '';
 }

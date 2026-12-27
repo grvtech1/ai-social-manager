@@ -34,16 +34,20 @@ const noStyle = (s) => assert.doesNotMatch(String(s), /\sstyle\s*=/i);
 const rx = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const attrs = (tag) => Object.fromEntries([...tag.matchAll(/([\w-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
 
-test('the page has one h1, the ten groups in order in the menu (Safety first), and the first group is the one shown', () => {
+test('the page has one h1, the start and the ten sections in order in the drawer; it opens at the start, with no section open', () => {
   const out = page('localhost');
   assert.equal(out.match(/<h1\b/g).length, 1);
   assert.match(out, new RegExp(`<h1[^>]*>${W.title}</h1>`));
   const nav = [...out.matchAll(/<button[^>]*data-go="([\w-]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(nav, ['safety', 'reel-engine', 'brand', 'voice', 'ai', 'accounts', 'personal', 'system', 'operations', 'rules']);
+  const ids = ['brand', 'voice', 'reel-engine', 'personal', 'accounts', 'rules', 'safety', 'ai', 'system', 'operations'];
+  assert.deepEqual(nav, ids);
+  assert.equal(out.match(/data-go=""/g).length, 2, 'the first card, and the way back on a phone');
   const panels = [...out.matchAll(/<section class="set-panel"([^>]*)>/g)].map((m) => attrs(m[1]));
-  assert.deepEqual(panels.map((p) => p.id), ['set-p-safety', 'set-p-reel-engine', 'set-p-brand', 'set-p-voice', 'set-p-ai', 'set-p-accounts', 'set-p-personal', 'set-p-system', 'set-p-operations', 'set-p-rules']);
-  assert.deepEqual(panels.map((p) => 'hidden' in p || /\shidden\b/.test(out.match(new RegExp(`<section class="set-panel"[^>]*id="${p.id}"[^>]*>`))[0])), [false, ...panels.slice(1).map(() => true)]);
-  assert.match(out, /data-go="safety"[^>]*aria-current="true"/);
+  assert.deepEqual(panels.map((p) => p.id), ids.map((id) => `set-p-${id}`));
+  assert.deepEqual(panels.map((p) => 'hidden' in p || /\shidden\b/.test(out.match(new RegExp(`<section class="set-panel"[^>]*id="${p.id}"[^>]*>`))[0])), panels.map(() => true));
+  assert.match(out, /data-go=""[^>]*aria-current="true"/);
+  assert.doesNotMatch(out.match(/<div class="set-start"[^>]*>/)[0], /hidden/);
+  assert.match(page('localhost', 'brand').match(/<div class="set-start"[^>]*>/)[0], /hidden/, 'an open section takes the place of the start');
   assert.doesNotMatch(out.match(/data-go="brand"[^>]*>/)[0], /aria-current/);
   noStyle(out);
 });
@@ -51,7 +55,7 @@ test('the page has one h1, the ten groups in order in the menu (Safety first), a
 test('the Safety panel leaves one slot for its own file, with the group name and a line about it, and no field control', () => {
   const out = page('localhost');
   const safety = out.match(/<section class="set-panel"[^>]*id="set-p-safety"[\s\S]*?<\/section>/)[0];
-  assert.match(safety, /<h2 id="set-g-safety">Safety<\/h2>/);
+  assert.match(safety, /<h2 id="set-g-safety" tabindex="-1">Stop and pause<\/h2>/);
   assert.match(safety, /<div class="saf-slot" data-slot="safety"><\/div>/);
   assert.doesNotMatch(safety, /class="set-ctl|class="set-ro/);
   assert.equal(out.match(/data-slot="safety"/g).length, 1);
@@ -61,7 +65,7 @@ test('the Safety panel leaves one slot for its own file, with the group name and
   assert.match(ai, /<div class="ai-slot" data-slot="ai"><\/div>/, 'the AI group leaves its own slot above its cards');
   assert.equal(out.match(/data-slot="ai"/g).length, 1);
   const accounts = out.match(/<section class="set-panel"[^>]*id="set-p-accounts"[\s\S]*?<\/section>/)[0];
-  assert.match(accounts, /<h2 id="set-g-accounts">Accounts<\/h2>/);
+  assert.match(accounts, /<h2 id="set-g-accounts" tabindex="-1">Accounts<\/h2>/);
   assert.match(accounts, /<div class="acc-slot" data-slot="accounts"><\/div>/, 'the Accounts group leaves its own slot');
   assert.doesNotMatch(accounts, /class="set-ctl|class="set-ro/);
   assert.match(accounts, /<div class="keys-slot" data-slot="keys"><\/div>/, 'and a second one for its keys');
@@ -80,14 +84,14 @@ test('a link to a field opens its group: that panel is shown, the others are hid
   assert.match(out, /data-go="voice"[^>]*aria-current="true"/);
 });
 
-test('the Reel engine and sound group draws the two reel switches, Sound design and the cold open, and the Voice group has no cold open', () => {
+test('3D and paper reels draws the switches of the two drawn kinds; Voice and sound has the sound design and the cold open', () => {
   const out = page('localhost');
   const panel = (id) => out.match(new RegExp(`<section class="set-panel"[^>]*id="set-p-${id}"[\\s\\S]*?</section>\\s*(?=<section class="set-panel"|</div>)`))?.[0] ?? '';
   const first = panel('reel-engine');
-  for (const p of ['engineReels.enabled', 'engineReels.shotPromotion', 'production.sfx.enabled', 'production.coldOpen']) assert.match(first, new RegExp(`data-path="${p.replaceAll('.', '\\.')}"`), p);
-  assert.doesNotMatch(panel('voice'), /data-path="production\.coldOpen"/);
+  for (const p of ['engineReels.enabled', 'engineReels.shotPromotion', 'risoReels.enabled']) assert.match(first, new RegExp(`data-path="${p.replaceAll('.', '\\.')}"`), p);
+  for (const p of ['sfx\\.enabled', 'coldOpen']) assert.match(panel('voice'), new RegExp(`data-path="production\\.${p}"`), p);
   assert.match(first, />Reel engine</);
-  assert.match(first, />Sound and cuts</);
+  assert.match(panel('voice'), />Sound and cuts</);
 });
 
 test('all 204 fields (141 older, 32 AI and 31 System) are drawn once each, whatever the group', () => {
@@ -212,7 +216,7 @@ test('every id that a label, a description or a control group points at exists, 
 });
 
 test('every one of the 141 fields has its words, and every choice of a pick has a name (so no dotted key is ever shown)', () => {
-  const defs = CARDS.filter((c) => c.group !== 'ai' && c.group !== 'system').flatMap((c) => c.defs); // the 32 AI fields have their words in v5-settings-ai-view, the 31 System fields in v5-settings-system-view
+  const defs = CARDS.filter((c) => c.group !== 'ai' && c.section !== 'system').flatMap((c) => c.defs); // the 32 AI fields have their words in v5-settings-ai-view, the 31 System fields in v5-settings-system-view
   assert.equal(defs.length, 141);
   for (const d of defs) {
     assert.ok(T.f[d.path]?.label, `${d.path} has a label`);
@@ -251,9 +255,9 @@ test('a phone gets words and values only: no input, select, text area, switch or
   noStyle(out);
 });
 
-test('on the laptop the page offers the save shortcut and does not say the laptop line', () => {
+test('on the laptop the page says nothing about saving until there is something to save, and does not say the laptop line', () => {
   const out = page('localhost');
-  assert.match(out, new RegExp(W.saveHint.replace('+', '\\+')));
+  assert.doesNotMatch(out, /Ctrl\+S|press Save|changes? not saved/);
   assert.doesNotMatch(out, new RegExp(W.phoneLine));
 });
 
@@ -275,14 +279,16 @@ test('a value from the data is escaped everywhere, also in the phone rows', () =
 });
 
 // ---------- the bar, the notes and the states ----------
-test('the bar shows the count, Discard and Save with the count; nothing when nothing changed; a status line when there is one', () => {
+test('the bar shows the count, Undo and one black Save; nothing when nothing changed; a status line when there is one', () => {
   assert.equal(String(barView({ count: 0, status: null })).trim(), '');
   const out = String(barView({ count: 2, status: null }));
   assert.match(out, /role="region"[^>]*aria-label="Unsaved changes"/);
-  assert.match(out, /2 unsaved changes/);
-  assert.match(out, /<button type="button"[^>]*data-act="discard"[^>]*>Discard<\/button>/);
-  assert.match(out, /<button type="button"[^>]*data-act="save"[^>]*>Save 2 changes<\/button>/);
-  assert.match(String(barView({ count: 1, status: null })), /Save 1 change</);
+  assert.match(out, /2 changes not saved/);
+  assert.match(out, /<button type="button"[^>]*data-act="discard"[^>]*>Undo them<\/button>/);
+  assert.match(out, /<button type="button"[^>]*data-act="save"[^>]*>Save<\/button>/);
+  assert.match(String(barView({ count: 1, status: null })), /1 change not saved<[\s\S]*>Undo it</);
+  assert.equal(out.match(/class="btn k"/g).length, 1);
+  assert.match(out, /<span class="set-keys">or press Ctrl\+S<\/span>/);
   const said = String(barView({ count: 0, status: { text: 'Saved 2 changes.', tone: 'ok' } }));
   assert.match(said, /<p class="set-status"[^>]*data-tone="ok"[^>]*>Saved 2 changes\.<\/p>/);
   assert.doesNotMatch(said, /data-act="save"/);
@@ -314,9 +320,9 @@ test('the loading and failed states: one sentence each, and a retry button only 
 });
 
 test('the menu lists the groups with their names; the current one is marked', () => {
-  const out = String(navView(GROUPS, 'voice'));
+  const out = String(navView('voice'));
   assert.match(out, /aria-label="Settings sections"/);
-  assert.match(out, /data-go="voice"[^>]*aria-current="true"[^>]*>Voice and video</);
+  assert.match(out, /data-go="voice"[^>]*aria-current="true"[^>]*><b>Voice and sound<\/b><span>Voice, sound effects, recordings</);
   assert.equal((out.match(/aria-current/g) ?? []).length, 1);
 });
 
@@ -373,21 +379,15 @@ test('F6b: a colour with no saved colour says "Not set", has no empty hex, and s
   assert.equal(W.notSet, 'Not set');
 });
 
-test('B-7: the phone page drops the "press Save" intro and the Ctrl+S hint; the laptop page keeps both; the one line is there once', () => {
+test('B-7: a phone is told once that it only reads; nothing about saving is said there', () => {
   const phone = page('192.168.1.20');
-  assert.doesNotMatch(phone, /A change counts only after you press Save|Press Ctrl\+S/);
-  assert.doesNotMatch(phone, /class="set-intro"/);
+  assert.doesNotMatch(phone, /Ctrl\+S/);
   assert.equal(phone.match(/Change this at the laptop/g).length, 1);
-  const laptop = page('localhost');
-  assert.match(laptop, /class="set-intro"[^>]*>[^<]*A change counts only after you press Save/);
-  assert.match(laptop, /Press Ctrl\+S/);
 });
 
-test('B-7: the note on the automatic rules names the card, not a tab', () => {
+test('B-7: the note on the automatic rules names the setting it waits for and leads to it', () => {
   const out = page('localhost', 'rules');
-  assert.match(out, /\(in the card called When and where\)/);
-  assert.doesNotMatch(out, /When and where tab/);
-  assert.equal(W.autoOnly, 'These rules apply only when "How videos go out" is set to "Post by itself" (in the card called When and where).');
+  assert.match(out, /These rules work only when[^<]*<button type="button" class="tlink" data-find="publishing\.mode">Open that setting<\/button>/);
   const waits = CARDS.filter((c) => c.defs.length > 0 && c.defs.every((d) => d.showIf));
   assert.ok(waits.length >= 1, 'at least one card waits on the mode');
 });

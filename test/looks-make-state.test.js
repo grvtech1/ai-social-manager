@@ -28,7 +28,7 @@ const pick = (f, id, look) => setOwnerLook(f.ctx, f.item.id, id, { look, rev: 0 
 test('the answer has the keys the Make screen reads, for a scripted video', async () => {
   const f = setupScript();
   const d = await state(f);
-  assert.deepEqual(Object.keys(d).sort(), ['availability', 'canWrite', 'capabilities', 'estimates', 'item', 'lines', 'looks', 'madeAs', 'pickId', 'queue', 'seconds', 'shotPromotion', 'shots', 'state', 'unplanned', 'versionId', 'voice']);
+  assert.deepEqual(Object.keys(d).sort(), ['availability', 'canWrite', 'capabilities', 'editable', 'estimates', 'item', 'lines', 'looks', 'madeAs', 'pickId', 'presenter', 'queue', 'seconds', 'shotPromotion', 'shots', 'state', 'unplanned', 'versionId', 'voice']);
   assert.equal(d.state, 'ready');
   assert.deepEqual(d.item, { id: f.item.id, title: f.pkg.topic.title, lang: f.pkg.language, state: 'scripted', approved: false, scheduled: false });
   assert.equal(d.madeAs, 'face');
@@ -144,7 +144,7 @@ test('timing: without a measured voice the times are "about" and run from the sc
   assert.ok(d.lines.every((l, i) => l.end >= l.start && (i === 0 || l.start >= d.lines[i - 1].start)));
   assert.ok(d.lines.slice(0, -1).every((l, i) => l.end === d.lines[i + 1].start), 'a line ends where the next begins');
   assert.equal(d.lines.at(-1).end, d.seconds);
-  assert.deepEqual(d.voice, { assetId: null, matches: null, measured: false, audioUrl: null });
+  assert.deepEqual(d.voice, { assetId: null, matches: null, measured: false, audioUrl: null, clip: 'camera' }); // the helper's presenter is a camera clip
 });
 
 test('timing: with a voice that matches the script the times are the measured ones', async () => {
@@ -153,14 +153,14 @@ test('timing: with a voice that matches the script the times are the measured on
   const d = await state(f);
   assert.ok(d.lines.every((l, i) => l.timeApprox === false && l.start === i * 5 && l.end === (i + 1) * 5));
   assert.equal(d.seconds, f.lineIds.length * 5);
-  assert.deepEqual(d.voice, { assetId, matches: true, measured: true, audioUrl: '/files/voices/voice.wav' });
+  assert.deepEqual(d.voice, { assetId, matches: true, measured: true, audioUrl: '/files/voices/voice.wav', clip: 'camera' }); // the helper's presenter is a camera clip
 });
 
 test('a voice made for another script does not match: times stay "about", the voice is named, no audio link', async () => {
   const f = setupScript();
   const assetId = voiceAsset(f.db, { contentId: f.item.id, ids: f.lineIds, fingerprint: 'not-this-script' });
   const d = await state(f);
-  assert.deepEqual(d.voice, { assetId, matches: false, measured: false, audioUrl: null });
+  assert.deepEqual(d.voice, { assetId, matches: false, measured: false, audioUrl: null, clip: 'camera' }); // the helper's presenter is a camera clip
   assert.ok(d.lines.every((l) => l.timeApprox === true));
 });
 

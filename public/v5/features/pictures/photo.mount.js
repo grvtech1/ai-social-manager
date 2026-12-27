@@ -19,6 +19,7 @@ export function mountPhoto({ view, id, calls, editor, reload, raw, at, repaint, 
   doc.body.append(dialog);
   const draw = createPictureRedraw(dialog, doc);
   let preview = { file: null, url: '' };
+  let seenRows = null; // the photos already brought into sight
 
   const showPreview = (file) => {
     if (preview.file !== file) {
@@ -35,6 +36,8 @@ export function mountPhoto({ view, id, calls, editor, reload, raw, at, repaint, 
       draw(String(photoSheet(st, { doc: editor.doc(), raw: raw(), at: at() })));
       if (!dialog.open) dialog.showModal();
       showPreview(st.file);
+      if (st.rows !== seenRows) dialog.querySelector('.pic-ph-row')?.scrollIntoView({ block: 'nearest' }); // new photos arrive under the fold on a phone
+      seenRows = st.rows;
     } else if (dialog.open) {
       dialog.close();
       view.querySelector(`[data-photo-open="${st.way}"]`)?.focus({ preventScroll: true });

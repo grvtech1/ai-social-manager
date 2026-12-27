@@ -119,7 +119,7 @@ test('the card sits in the System group after Research and before Reports, once,
 
 test('opening the group reads the settings once and nothing else; the card is drawn from that read (no request of its own, nothing sent)', async () => {
   const r = await rig();
-  assert.deepEqual(r.calls, [['GET', '/api/settings', undefined]]);
+  assert.deepEqual(r.calls, [['GET', '/api/settings', undefined], ['GET', '/api/secrets', undefined]], 'the settings, and which keys are saved (the Kaggle card says when its token is missing)');
   assert.equal(r.seriesBox.frames, 1);
   assert.equal(r.dom.nodes().filter((n) => n.dataset.field === 'name').length, SAVED().length);
   assert.equal(r.barText(), '', 'a series change is not a change of the Save bar');
@@ -130,12 +130,12 @@ test('Save series sends ONE request with only { series }; the Save bar still has
   const r = await rig();
   r.typeKeep('12');
   r.type(r.field(0, 'name'), 'New name');
-  assert.match(r.barText(), /1 unsaved change/, 'only the setting is counted by the bar');
+  assert.match(r.barText(), /1 change not saved/, 'only the setting is counted by the bar');
   r.press(r.dom.byFid('save'));
   await flush();
   assert.deepEqual(r.puts().map(([, , b]) => Object.keys(b)), [['series']]);
   assert.equal(r.puts()[0][2].series[0].name, 'New name');
-  assert.match(r.barText(), /1 unsaved change/, 'the bar still holds its change');
+  assert.match(r.barText(), /1 change not saved/, 'the bar still holds its change');
   r.fire('click', r.act('save'));
   await flush();
   assert.deepEqual(r.puts().map(([, , b]) => Object.keys(b)), [['series'], ['backup']]);
@@ -201,7 +201,7 @@ test('an unsaved series change makes the leave guard ask, in the same words as f
 
 test('its deep link opens the System group, scrolls to the card and sends nothing', async () => {
   const r = await rig({ route: { rest: [], params: { field: 'series' } } });
-  assert.deepEqual(r.calls, [['GET', '/api/settings', undefined]]);
+  assert.deepEqual(r.calls, [['GET', '/api/settings', undefined], ['GET', '/api/secrets', undefined]], 'the settings, and which keys are saved (the Kaggle card says when its token is missing)');
   assert.doesNotMatch(panelOf(r.view.innerHTML, 'system').split('>')[0], /hidden/);
   assert.match(r.view.innerHTML, /data-go="system"[^>]*aria-current="true"/);
   assert.equal(r.dom.card().scrolled, 1);
@@ -271,5 +271,5 @@ test('leaving the page removes every listener and takes the guard with it; a lat
   release();
   await flush();
   assert.deepEqual(['ser-top', 'ser-items', 'ser-foot'].map((id) => r.dom.region(id).writes), writes, 'nothing was drawn after the page was left');
-  assert.deepEqual(r.calls.map(([m]) => m), ['GET', 'PUT'], 'no read after the page was left');
+  assert.deepEqual(r.calls.map(([m]) => m), ['GET', 'GET', 'PUT'], 'no read after the page was left');
 });

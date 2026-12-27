@@ -2,6 +2,7 @@
 // every shot is made and none is being made. Otherwise it is off and `why` says what to do, in the words the screen already uses.
 import { STRINGS, fmt } from '../../strings/en.js';
 import { APPLY_LOOKS, canPickFile, notReadyNumbers, stoppers } from './board.model.js';
+import { WAYS as W } from '../../strings/en.make-ways.js';
 
 const M = STRINGS.make;
 export { APPLY_LOOKS }; // board.model.js: the looks that could go into the video before the server said what each look can do
@@ -33,6 +34,11 @@ export function blockedSentence(lines) {
 
 /** The button that takes his own file, named after the sentence "cannot go into the video yet" where it is on the shot (a Paper line with no drawing yet). '' = none. */
 const pickClause = (state, line) => (line.look === 'riso' && canPickFile(state, line) ? ` ${fmt(M.orPick, { button: M.reuse.drawingButton })}` : '');
+
+/** Where Next goes, as { label, href }: Edit when it has his own takes to cut, else Check. The same press puts the shots into the video first. */
+export const nextTarget = (state) => (state.editable
+  ? Object.freeze({ label: W.nextEdit, href: `#/edit/${encodeURIComponent(state.id)}` })
+  : Object.freeze({ label: M.next, href: `#/review/${encodeURIComponent(state.id)}` }));
 
 /** { can, why }: `why` is the sentence under the button (what to do when it is off). The lines it stops on are `stoppers` (board.model.js): the headline counts the same ones. */
 export function nextState(state) {

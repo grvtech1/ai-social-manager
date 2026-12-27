@@ -7,7 +7,7 @@ import { addVersion, createContentItem, currentVersion } from './store.js';
 import { editablePackage } from './presenter-actions.js';
 import { takesOf } from './takes-job.js';
 import { hasDraftSteps, trimTakeWords } from './edit-drafts.js';
-import { isRecordingOrigin, packageFromRecording, placeholderPackage } from './recording-package.js';
+import { isFirstEdit, isRecordingOrigin, packageFromRecording, placeholderPackage } from './recording-package.js';
 import { fitting, makeFirstEdit, newTelling } from './first-edit-make.js';
 import { askMeaning } from '../edit/ask-meaning.js';
 import { mergeRetakes, sentencesFromWords } from '../edit/transcript-sentences.js';
@@ -48,6 +48,9 @@ const linesKey = (pkg) => canonicalJson({
   decisions: (pkg.takePlan?.lines ?? []).map((l) => l.decision ?? null), marks: pkg.takePlan?.marks ?? null,
 });
 
+/** The setting: a first edit from every take, or the newest take as it is. */
+const fromAll = (db) => getSettings(db).aiEdit.firstEdit === 'all';
+
 const heardTakes = (db, contentId) => takesOf(db, contentId).filter((t) => savedTranscript(t));
 
 /** Every take with heard words, oldest first, each word on the trim's clock: what the first edit reads. */
@@ -86,9 +89,9 @@ const offThread = (step, input) => new Promise((resolve) => {
  * (seconds for a very long talk): { step, of, result }, or null. It is used only if nothing changed in between.
  * Never throws: startRecordingEdit then does the work and reports the error where the job expects it.
  */
-export async function firstEditAhead({ db, contentId, answer = null }) {
+export async function firstEditAhead({ db, contentId, answer = null, all = fromAll(db) }) {
   try {
-    if (getSettings(db).aiEdit.firstEdit !== 'all' || !isRecordingItem(db, contentId)) return null;
+    if (!all || !isRecordingItem(db, contentId)) return null;
     const pkg = editablePackage(db, contentId, { asStored: true });
     const takes = allTakes(db, contentId);
     if (!takes.length) return null;
@@ -110,9 +113,9 @@ function stepNow(ahead, step, input) {
  * What the free AI says each sentence of his takes means, asked before startRecordingEdit; null when the edit would not
  * use it (the setting, a version of his own) or no answer came. Never throws: the edit is then made by rules alone.
  */
-export async function meaningForRecording({ db, secrets, settings, contentId, jobId = null, log = () => {}, ask = askMeaning }) {
+export async function meaningForRecording({ db, secrets, settings, contentId, jobId = null, log = () => {}, ask = askMeaning, all = settings.aiEdit?.firstEdit === 'all' }) {
   try {
-    if (settings.aiEdit?.firstEdit !== 'all' || !isRecordingItem(db, contentId)) return null;
+    if (!all || !isRecordingItem(db, contentId)) return null;
     const pkg = editablePackage(db, contentId, { asStored: true });
     if (!mayMake(db, contentId, pkg, currentVersion(db, contentId), true)) return null;
     const takes = allTakes(db, contentId);
@@ -134,17 +137,28 @@ function fromAllTakes(db, contentId, pkg, { answer, ahead }) {
 }
 
 /**
+ * What the Edit screen may offer for a video that has no first edit, whatever the setting says: { takes }, or null.
+ * Only with several heard takes, and only while the lines are as the app made them (no version, no draft step of his).
+ */
+export function firstEditOffer(db, contentId) {
+  if (!isRecordingItem(db, contentId)) return null;
+  const pkg = editablePackage(db, contentId, { asStored: true });
+  if (!pkg.takePlan || isFirstEdit(pkg.takePlan) || !mayMake(db, contentId, pkg, currentVersion(db, contentId), true)) return null;
+  const takes = allTakes(db, contentId).length;
+  return takes > 1 ? { takes } : null;
+}
+
+/**
  * His recording's sentences as the lines of a new version (the newest take with heard words, or the first edit of every
  * take; the trim's clock, aligned when that setting is on). Only over the placeholder or the lines version itself: once
  * he has a version of his own (an applied edit; with every take, also a draft step) it is never replaced, and the video
  * says so. The same takes and words again change nothing.
  * Returns { editReady: true, versionId, versionNo, lines, unchanged? } or { editExists: true, versionId }. No join, no render.
  */
-export function startRecordingEdit(db, contentId, log = () => {}, { answer = null, ahead = null } = {}) {
+export function startRecordingEdit(db, contentId, log = () => {}, { answer = null, ahead = null, all = fromAll(db) } = {}) {
   const pkg = editablePackage(db, contentId, { asStored: true });
   if (!isRecordingOrigin(pkg)) throw conflict('This video was not started from a recording');
   const current = currentVersion(db, contentId);
-  const all = getSettings(db).aiEdit.firstEdit === 'all';
   if (!mayMake(db, contentId, pkg, current, all)) {
     db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', (all && stepNow(ahead, 'newTelling', { pkg, takes: allTakes(db, contentId), answer })) || EDIT_EXISTS, contentId);
     log('your own edit of this recording exists: its lines are not made again');

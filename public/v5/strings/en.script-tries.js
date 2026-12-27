@@ -61,7 +61,7 @@ export const OLD = Object.freeze({
   busy: 'Bringing it back...',
 
   done: 'Version {n} is back in use.',
-  preview: ' The app is making a quick preview. For the finished video, go on with Next: Make.',
+  preview: ' The app is making a quick preview. For the finished video, go on to Make.',
   held: ' The video is not made yet. It waits for {what}.',
   sound: ' The app is putting its sound together again.',
   file: ' Its finished video file comes back with it.',

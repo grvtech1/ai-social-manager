@@ -12,8 +12,8 @@ import { deviceProblem } from './errors.model.js';
 const COUNT_FROM = 3;
 const CLOCK_MS = 250;
 
-export function createSession({ devices, recorder, meter, timers, now, makeUrl, revokeUrl, makeId, onChange = () => {}, keep = null, video = '', scriptVersion = null }) {
-  let st = C.initial();
+export function createSession({ devices, recorder, meter, timers, now, makeUrl, revokeUrl, makeId, onChange = () => {}, keep = null, video = '', scriptVersion = null, source = 'voice' }) {
+  let st = C.withSource(C.initial(), source);
   let open = null; // { stream, detach }
   let rec = null; // { handle, id, line, startedAt, clockTimer }
   let countTimer = null;

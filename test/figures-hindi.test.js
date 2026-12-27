@@ -22,6 +22,34 @@ test('प्रतिशत, डॉलर and रुपये say what the numbe
   assert.deepEqual(numbersIn('सिर्फ़ 5 प्रतिशत').map((f) => [f.value, f.unit]), [[5, '%']]);
 });
 
+test('मिलियन, बिलियन and अरब are sizes; परसेंट and फीसदी are percent', () => {
+  assert.deepEqual(values('50 मिलियन यूज़र, 2 बिलियन डॉलर, 10 अरब डॉलर'), [[50_000_000, ''], [2_000_000_000, '$'], [10_000_000_000, '$']]);
+  assert.deepEqual(values('15 अरब देशों में'), [[15, '']], 'fifteen Arab countries');
+  for (const word of ['परसेंट', 'पर्सेंट', 'परसेन्ट', 'फीसदी', 'फ\u093Cीसदी', '\u095Eीसदी', 'फीसद']) {
+    assert.deepEqual(numbersIn(`सिर्फ 5 ${word} लोग`).map((f) => [f.value, f.unit]), [[5, '%']], word);
+  }
+});
+
+test('Hindi unit words are the same units as the English ones', () => {
+  const same = {
+    h: ['घंटा', 'घंटे', 'घंटों', 'घण्टे'], min: ['मिनट', 'मिनटों'], s: ['सेकंड', 'सेकेंड', 'सेकण्ड'], day: ['दिन', 'दिनों'], week: ['हफ्ते', 'हफ\u093C्ते', 'ह\u095E्ते', 'सप्ताह'],
+    month: ['महीना', 'महीने', 'महीनों'], year: ['साल', 'सालों', 'वर्ष'], gb: ['जीबी'], mp: ['मेगापिक्सल'], tokens: ['टोकन'], x: ['गुना'],
+  };
+  for (const [unit, words] of Object.entries(same)) for (const word of words) assert.deepEqual(values(`12 ${word} में`), [[12, unit]], word);
+  assert.deepEqual(numbersIn('3 महीने फ्री, 5 गुना तेज़', { counted: true }).map((f) => f.label), ['3 महीने', '5 गुना'], 'as "3 mahine" and "5 guna"');
+  assert.deepEqual(numbersIn('3 महीने फ्री, 2 फोन'), [], 'a bare small count is no figure, as before');
+});
+
+test('a number at the end of a Hindi sentence keeps its size, unit and month', () => {
+  assert.deepEqual(values('यूज़र हैं 50 लाख। दाम है 20 डॉलर। लगे 10 मिनट॥'), [[5_000_000, ''], [20, '$'], [10, 'min']]);
+  assert.deepEqual(days('यह आया 19 जुलाई। फिर 5 अगस्त॥'), [[19, 6, null], [5, 7, null]]);
+});
+
+test('2010 to 2039 before a Hindi word is that year, never a count', () => {
+  for (const year of ['2026 बस आने वाला है', '2025 सबसे बड़ा साल था', '2025 साल में', '2024 लोगों के लिए अच्छा था', '1999 सबसे अच्छा था']) assert.deepEqual(numbersIn(year), [], year);
+  assert.deepEqual(numbersIn('2000 साल पुरानी').map((f) => [f.value, f.unit]), [[2000, 'year']], 'an age');
+});
+
 test('the twelve Hindi months, only beside a day number', () => {
   const months = ['जनवरी', 'फ़रवरी', 'मार्च', 'अप्रैल', 'मई', 'जून', 'जुलाई', 'अगस्त', 'सितंबर', 'अक्टूबर', 'नवंबर', 'दिसंबर'];
   months.forEach((month, i) => assert.deepEqual(days(`28 ${month} को`), [[28, i, null]], month));

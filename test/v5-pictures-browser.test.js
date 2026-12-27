@@ -69,9 +69,10 @@ test('Picture posts: list, post, approve, post with a question first, reject, dr
     });
 
     await t.test(`${width}: My videos links here and Home says how many wait`, async () => {
-      await page.go('#/videos', '/wait for you/.test(document.querySelector(".pic-vlink")?.textContent ?? "")');
-      assert.match(await textOf(page, '.pic-vlink'), /Picture posts \(2 wait for you\)/);
-      await click(page, '.pic-vlink');
+      // Polish round (27 Dec): the link above the list became a paper label under the bar, with the same number.
+      await page.go('#/videos', 'document.querySelector(".labels [data-waiting=pictures]")?.textContent === "2"');
+      assert.match(await textOf(page, '.labels a[href="#/pictures"]'), /Picture posts\s*2/);
+      await click(page, '.labels a[href="#/pictures"]');
       await page.wait('location.hash === "#/pictures"');
       await page.go('#/home', 'document.querySelector("#pics-slot .pic-wait") !== null');
       assert.match(await textOf(page, '#pics-slot'), /2 picture posts wait for you\./);
@@ -180,7 +181,7 @@ test('Picture posts: list, post, approve, post with a question first, reject, dr
 
   for (const width of SIZES) {
     await t.test(`${width}: approved with posting switched off: the one plain reason is said once, in the bar, and the places do not repeat it`, async () => {
-      const OFF = 'Posting from the app is off. Turn it on in Settings, under Publishing rules, in the card called When and where: set "How videos go out" to "Post after I approve".';
+      const OFF = 'Posting from the app is off. Turn it on in Settings, under Posting rules, in the card called When and where: set "How videos go out" to "Post after I approve".';
       const id = ids.approved;
       await page.size(width);
       model.detail[id] = { ...model.detail[id], job: null, instagram: { ready: false, missing: [OFF, 'x'] }, facebook: { ready: false, missing: [OFF] } };

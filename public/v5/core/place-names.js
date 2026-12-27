@@ -6,11 +6,13 @@
 
 const ACCOUNTS = 'Settings, under Accounts';
 const AI = 'Settings, under AI';
-const VOICE = 'Settings, under Voice and video';
-const SYSTEM = 'Settings, under System';
-const RULES = 'Settings, under Publishing rules';
-const OPS = 'Settings, under Operations';
-const PERSONAL = 'Settings, under Personalization';
+const LOOK = 'Settings, under Look and captions';
+const VOICE = 'Settings, under Voice and sound';
+const REELS = 'Settings, under 3D and paper reels';
+const SYSTEM = 'Settings, under Cloud and research';
+const RULES = 'Settings, under Posting rules';
+const OPS = 'Settings, under Backups and repairs';
+const PERSONAL = 'Settings, under Your voice and photo';
 const OLDER = 'the older app';
 const LAYOUT = `${OLDER}, under Layout and media`;
 
@@ -47,14 +49,14 @@ export const PLACES = new Map([
   ['Comment → DM is off (Setup → Advanced)', `Comment → DM is off (${RULES})`, to('rules')],
   ['Switch it on in Setup → Advanced first', `Switch it on in ${RULES}, first`, to('rules')],
   // Setup: presenter, voice, video, publishing
-  ['Setup → Presenter', 'Settings, under Brand and look, Presenter', to('brand')],
+  ['Setup → Presenter', `${LOOK}, Presenter`, to('brand')],
   ['Setup → Presenter → upload your photo', `Upload your photo in ${PERSONAL}`, to('personal', 'photo')],
   ['presenter photo (Setup → Presenter', `presenter photo (${PERSONAL}`, to('personal', 'photo')],
   ['Upload your photo first (Setup → Presenter', `Upload your photo first (${PERSONAL}`, to('personal', 'photo')],
   ['Setup → Production & voice', VOICE, to('voice')],
   ['Setup → Production & voice → preview a Kokoro voice once', `Press Hear the voice in ${PERSONAL}`, to('personal', 'sample')],
   ['Setup → Production', VOICE, to('voice')],
-  ['set Setup → Production → Motion to dynamic', `set Motion to Dynamic in ${VOICE}`, to('voice', 'production.motion')],
+  ['set Setup → Production → Motion to dynamic', `set Motion to Dynamic in ${LOOK}`, to('brand', 'production.motion')],
   ['Setup → Voice', VOICE, to('voice')],
   ['Setup → Voice → IndicF5 reference clip', `${PERSONAL}, Your cloned voice`, to('personal', 'ref')],
   ['upload a new one in Setup → Voice', `upload a new one in ${PERSONAL}`, to('personal', 'ref')],
@@ -68,11 +70,12 @@ export const PLACES = new Map([
   ['Settings → AI', AI, to('ai')],
   ['Settings → Accounts', ACCOUNTS, to('accounts')],
   ['Settings → Secrets', ACCOUNTS, to('accounts')],
+  ['Settings, Reel engine', REELS, to('reel-engine', 'engineReels.enabled')], // the server's own words for the 3D switch
   ['Settings → Operations', OPS, to('operations')],
   ['Settings → Publishing rules', RULES, to('rules')],
   ['Settings → Research', `${SYSTEM}, Research and content mix`, to('system')],
-  ['Settings → Riso engine', `${OPS}, Riso engine`, to('operations', 'riso')],
-  ['Settings → Riso reels', `${SYSTEM}, Series (Riso)`, to('system', 'risoReels.enabled')],
+  ['Settings → Riso engine', `${OPS}, Engine of the paper reels`, to('operations', 'riso')],
+  ['Settings → Riso reels', `${REELS}, Series (Riso)`, to('reel-engine', 'risoReels.enabled')],
   ['Settings → production: max waiting scripts = 0', `max waiting scripts = 0 in ${OLDER}`, older],
   // Studio and AI Edit: recordings and takes
   ['Studio → AI Edit', 'Edit', null],
@@ -114,6 +117,7 @@ export const PLACES = new Map([
   ['Edit → Hooks / CTA', 'Script', null],
   ['Edit → YouTube title', 'Post, under Title', null],
   ['Edit room → Media', `the Edit room of ${OLDER}, under Media`, older],
+  ['Settings, under Publishing rules', RULES, to('rules', 'publishing.mode')], // the older look still calls the section so
   // Publishing
   ['Publishing → Accounts', ACCOUNTS, to('accounts')],
   ['Publishing → Instagram', `${ACCOUNTS}, Instagram Reels`, to('accounts', 'instagram')],
@@ -149,12 +153,12 @@ export const PLACES = new Map([
     '"This page still says it" if it still holds (on Review, under Sources)', null],
   ['Community → Corrections', 'Comments, under Corrections', '#/comments'],
   ['Community → Comment → DM first', 'Comments, under Comment to DM, first', '#/comments'],
-  ['Operations → Jobs', `${OPS}, Jobs`, to('operations', 'jobs')],
-  ['Operations → Costs', `${OPS}, Costs`, to('operations', 'costs')],
-  ['Operations → Costs → Kaggle accounts', `${OPS}, Cloud accounts`, to('operations', 'cloud')],
-  ['Operations → Backups', `${OPS}, Backups on this PC`, to('operations', 'backups')],
-  ['Operations → Ops Pulse', `${OPS}, Health`, to('operations', 'health')],
-  ['Operations → clean up old renders', `${OPS}, Clean-up`, to('operations', 'cleanup')],
+  ['Operations → Jobs', OPS, to('operations', 'jobs')],
+  ['Operations → Costs', `${OPS}, What it cost`, to('operations', 'costs')],
+  ['Operations → Costs → Kaggle accounts', `${OPS}, Kaggle accounts`, to('operations', 'cloud')],
+  ['Operations → Backups', `${OPS}, Save a backup`, to('operations', 'backups')],
+  ['Operations → Ops Pulse', `${OPS}, Connections`, to('operations', 'health')],
+  ['Operations → clean up old renders', `${OPS}, Old files and disk room`, to('operations', 'cleanup')],
   // the few places the server names without an arrow
   ['in Setup', 'in Settings', '#/settings'],
   ['(Setup)', '(Settings)', '#/settings'],

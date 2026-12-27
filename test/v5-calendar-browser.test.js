@@ -67,7 +67,7 @@ test('Calendar: weeks, days, plans, scheduling from a day, and plan changes that
     assert.equal(await js('document.querySelectorAll(".cal-day[tabindex=\\"0\\"]").length'), 1);
     assert.equal(await js('[...document.querySelectorAll(".cal-day")].every((b) => b.getAttribute("aria-label").length > 12)'), true, 'each day has a name');
     assert.equal(await js('document.querySelector(".cal-day[aria-current=date]") !== null'), true, 'today is marked');
-    const small = await js('[...document.querySelectorAll(".cal-page button, .cal-page a.btn, .cal-page .cal-head .back")].filter((el) => el.getBoundingClientRect().height < 40).length');
+    const small = await js('[...document.querySelectorAll(".cal-page button, .cal-page a.btn, .labels a")].filter((el) => el.getBoundingClientRect().height < 40).length');
     assert.equal(small, 0, `controls are at least 40 px at ${width}`);
     if (width === 390) assert.equal(await js('[...document.querySelectorAll(".cal-page button, .cal-page a.btn")].filter((el) => el.getBoundingClientRect().height < 44).length'), 0, '44 px on a phone');
     await js('document.querySelector(".cal-day[tabindex=\\"0\\"]").focus()');
@@ -78,7 +78,7 @@ test('Calendar: weeks, days, plans, scheduling from a day, and plan changes that
   // 2. Arrow keys move between days; the end of the week goes on to the next week; Page Up comes back.
   await page.size(1280);
   await page.go('#/calendar', READY);
-  const first = await js('document.querySelector(".cal-day").dataset.day'); // Monday
+  const first = await js('document.querySelector(".cal-day").dataset.day'); // today: this week begins with it
   await js('document.querySelector(".cal-day").focus()');
   await page.key('ArrowRight', 'ArrowRight', 39);
   assert.notEqual(await js('document.activeElement.dataset.day'), first);
@@ -174,11 +174,11 @@ test('Calendar: weeks, days, plans, scheduling from a day, and plan changes that
   assert.ok(Array.isArray(body.skipDates));
   assert.equal(shown > 0, true);
 
-  // 8. Back to Home, and Home links in; never anything published.
-  await page.go('#/home', 'document.querySelector("[data-focus=\\"week:calendar\\"]") !== null');
-  await press('[data-focus="week:calendar"]');
+  // 8. Home leads here with the label under the bar, and the bar leads back; never anything published.
+  await page.go('#/home', 'document.querySelector(".labels a[href=\\"#/calendar\\"]") !== null');
+  await press('.labels a[href="#/calendar"]');
   await page.wait(READY);
-  await press('.cal-head .back');
+  await press('.top .home-link');
   await page.wait('location.hash === "#/home"');
   assert.equal(page.writes().filter(([, url]) => /publish|approve|cancel/.test(url)).length, 0);
   assert.ok(ready);

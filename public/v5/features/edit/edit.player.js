@@ -5,9 +5,9 @@ import { playFrom, playStep, rateAt } from './play.model.js';
 
 /**
  * video: the <video>; spans(): the kept stretches now (playSpans of the current doc); onTime(t): each frame and on seek;
- * onState(playing): when it starts or stops; signal: removes the listeners. Returns { toggle(), seek(t), stop() }.
+ * onState(playing): when it starts or stops; onEnd(): after the last stretch, the time to go on from (null = stop); signal: removes the listeners. Returns { toggle(), seek(t), stop() }.
  */
-export function createPlayer({ video, spans, onTime, onState, signal, frames = globalThis }) {
+export function createPlayer({ video, spans, onTime, onState, onEnd = () => null, signal, frames = globalThis }) {
   let raf = 0;
   // A part he sped up plays at its speed here too, his voice at its own pitch (as the join's atempo keeps it).
   video.preservesPitch = true;
@@ -16,8 +16,10 @@ export function createPlayer({ video, spans, onTime, onState, signal, frames = g
     raf = 0;
     if (video.paused) return;
     const step = playStep(spans(), video.currentTime);
-    if (step.stop) { video.pause(); return; }
-    if (step.seek !== null) video.currentTime = step.seek;
+    const goOn = step.stop ? onEnd() : null;
+    if (step.stop && goOn === null) { video.pause(); return; }
+    const to = goOn ?? step.seek;
+    if (to !== null) video.currentTime = to;
     const rate = rateAt(spans(), video.currentTime);
     if (video.playbackRate !== rate) video.playbackRate = rate;
     onTime(video.currentTime);

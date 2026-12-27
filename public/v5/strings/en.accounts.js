@@ -8,7 +8,7 @@ export const accounts = Object.freeze({
   sectionFailed: 'This could not be read right now, so nothing is claimed about it.',
   retry: 'Try again',
   reload: 'Reload page',
-  refresh: 'Refresh',
+  refresh: 'Check again',
   cancel: 'Cancel',
   onlyLaptop: 'Do this on the laptop.',
   phoneLine: 'On a phone you can look at your accounts. Connecting, disconnecting, pairing and keys are done on the laptop.',

@@ -68,9 +68,9 @@ test('the summary does not say "Everything is running" while the background work
   assert.equal(summaryOf(readOps({ ...answer({ ops: { emergencyStop: true } }), worker: undefined })), S.summary.stopped, 'a stop is still said first');
 });
 
-test('the summary: stopped first, then "some parts are paused", else running', () => {
+test('the summary: stopped first, then the paused parts by name, else nothing is stopped', () => {
   assert.equal(summaryOf(readOps(answer({ ops: { emergencyStop: true } }))), S.summary.stopped);
-  assert.equal(summaryOf(readOps(answer({ ops: { paused: { worker: false, scheduler: true, paidGeneration: false, publishing: false } } }))), S.summary.paused);
+  assert.equal(summaryOf(readOps(answer({ ops: { paused: { worker: false, scheduler: true, paidGeneration: false, publishing: false } } }))), 'Paused: Scheduled work.');
   assert.equal(summaryOf(readOps(answer())), S.summary.running);
 });
 

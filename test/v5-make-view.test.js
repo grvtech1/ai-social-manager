@@ -29,12 +29,13 @@ test('the whole page: no style attribute, no emoji, no inline handler', () => {
   assert.doesNotMatch(markup, /\son[a-z]+=/i);
 });
 
-test('the page has the heading, the readout, Play all with its length, Next: Check and the stage track', () => {
+test('the page has the heading, the readout, Play all with its length, the next step and the stage track', () => {
   const t = textOf(page(make()));
-  for (const s of ['Your video, shot by shot', '6 of 8 ready', 'about 4 min left', 'Play all · 0:48', 'Next: Check', 'Looks in this video', 'Mix looks for me', 'One look for all', 'Show this line as', 'Make it again', 'Undo last change', 'All 8 lines match the voice']) {
+  for (const s of ['Your video, shot by shot', '6 of 8 ready', 'about 4 min left', 'Play all · 0:48', 'Go to shot 2', 'Looks in this video', 'Mix looks for me', 'One look for all', 'Show this line as', 'Make it again', 'Undo last change', 'All 8 lines match the voice']) {
     assert.ok(t.includes(s), s);
   }
   assert.ok(page(make()).includes('href="#/script/cnt_makefixture01"'), 'the stage track links back to Script');
+  assert.doesNotMatch(page(make()), /data-act="next"/, 'four shots stop the video, so there is no Next to press yet: the button opens the first of them');
 });
 
 test('the hint says AI chose every look only when every line is an AI pick and none is Paper drawing (his hand pick)', () => {

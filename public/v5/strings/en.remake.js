@@ -26,7 +26,7 @@ export const REMAKE = Object.freeze({
   failed: { qc: 'The checks failed to run. Try again when you’re ready.', render: 'Making the video failed. You can try again.' },
   why: 'What stopped it: {why}',
   whyUnclear: 'The reason is not clear.',
-  jobs: 'See the list of jobs',
+  jobs: 'See what the app is doing',
   cancelled: { qc: 'The checks were cancelled.', render: 'Making the video was cancelled.' },
   lost: 'We can’t confirm the status. Check again before starting more work.',
   unknown: 'No answer yet. Your request may have gone through. Check the status before trying again.',

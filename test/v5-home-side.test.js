@@ -42,7 +42,7 @@ test('working on: a making job without a video is one general row, so "Nothing r
     assert.equal(list.length, 1, type);
     assert.equal(list[0].id, '');
     const said = String(workingView(list)).replace(/<[^>]*>/g, ' ');
-    assert.ok(!said.includes(W.working.none) && !/undefined/.test(said), type);
+    assert.ok(said.includes(W.working.title) && !/undefined/.test(said), type);
   }
   assert.deepEqual(workingOn([], [active('voice.dispatch'), active('voice.poll', {}, 'queued'), active('cloud.poll', {}, 'queued')]).map((r) => `${r.what} ${r.doing}`), ['voice voice', 'video video'], 'one row for each kind of work');
   assert.equal(workingOn([], [active('cloud.dispatch', {}, 'queued')])[0].doing, 'queued');
@@ -52,7 +52,9 @@ test('working on: a making job without a video is one general row, so "Nothing r
 
 test('working on: when the app cannot be read, an empty list is not "nothing"', () => {
   assert.ok(String(workingView([], '', { offline: true })).includes(W.working.unknown));
-  assert.ok(!String(workingView([], '', { offline: true })).includes(W.working.none));
+  // Polish round (27 Dec): "Nothing right now." is gone. Nothing running and nothing wrong draws no sheet.
+  assert.equal(String(workingView([])), '');
+  assert.match(String(workingView([], 'Background work is not running.')), /Background work is not running\./);
 });
 
 test('last 7 days: the views of the posts of the week, the best video over its platforms, older posts left out', () => {

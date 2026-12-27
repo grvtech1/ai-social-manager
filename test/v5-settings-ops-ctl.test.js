@@ -96,7 +96,7 @@ test('a change opens a confirm that says what it touches and what happens; nothi
   const c = confirmOf(ctl);
   assert.equal(c.kind, 'backup-restore');
   assert.equal(c.part, 'backups');
-  assert.match(c.words.scope, /20 Dec, 02:00/);
+  assert.match(c.words.scope, /20 Dec, 2:00 am/);
   assert.match(c.words.effect, /pre-restore/);
   assert.deepEqual(app.calls, []);
   ctl.cancelConfirm();
@@ -146,12 +146,13 @@ test('starting a job: one request, then the list is read again and the card says
   assert.match(confirmOf(ctl).words.title, /Start research now\?/);
   await ctl.confirmYes();
   assert.deepEqual(lines(app.calls), ['POST /api/jobs/run/research.run', 'GET /api/jobs']);
-  assert.equal(note(ctl, 'jobs').text, 'Started. The job is waiting now. Press Refresh to see how it goes.');
+  assert.equal(note(ctl, 'run').text, 'Started. It is waiting now, and stands at the top of this page.');
+  assert.equal(ctl.state().at.run, 'research.run', 'the answer stands under the row that was pressed');
   const unlisted = standIn({ rules: { 'GET /api/jobs': { answer: [] } } });
   const o = await open(unlisted);
   o.ctl.ask('job-run', 'report.weekly');
   await o.ctl.confirmYes();
-  assert.equal(note(o.ctl, 'jobs').text, S.jobs.said.startedUnlisted);
+  assert.equal(note(o.ctl, 'run').text, S.jobs.said.startedUnlisted);
 });
 
 test('cancel says "cancelled" only when the list shows it; a job that is not cancelled says its real phase', { timeout: 10000 }, async () => {
@@ -207,7 +208,7 @@ test('back up now: one request, the job is read back, and the card says its phas
   await ctl.confirmYes();
   const id = ctl.state().follow.backups.id;
   assert.deepEqual(lines(app.calls), ['POST /api/ops/backup', 'GET /api/ops', 'GET /api/jobs', `GET /api/jobs/${id}`]);
-  assert.equal(note(ctl, 'backups').text, 'Backup started. The job is waiting now. Press Refresh to see how it goes.');
+  assert.equal(note(ctl, 'backups'), undefined, 'the line of its job says how it goes: it is not said twice');
   assert.equal(ctl.state().follow.backups.phase, 'queued');
   const job = app.state.jobs.find((j) => j.id === id);
   job.status = 'succeeded';
@@ -343,7 +344,7 @@ test('clean-up: a confirm that says what goes, one request, then the job is read
   await ctl.confirmYes();
   const id = ctl.state().follow.cleanup.id;
   assert.deepEqual(lines(app.calls), ['POST /api/jobs/run/ops.prune', 'GET /api/jobs', `GET /api/jobs/${id}`]);
-  assert.equal(note(ctl, 'cleanup').text, 'Clean-up started. The job is waiting now. Press Refresh to see how it went.');
+  assert.equal(note(ctl, 'cleanup'), undefined, 'the line of its job says how it goes');
   const job = app.state.jobs.find((j) => j.id === id);
   job.status = 'succeeded';
   job.result = { jobEvents: 7, logs: 2, evil: 5 };
@@ -373,7 +374,7 @@ test('cloud accounts: saving which account does which job sends the four roles, 
   const { ctl } = await open(app);
   app.calls.length = 0;
   ctl.ask('cloud-roles', { render: '2', transcribe: '2', clips: '2', voice: '1' });
-  assert.match(confirmOf(ctl).words.scope, /Video make: Account 2/);
+  assert.match(confirmOf(ctl).words.scope, /Making videos: Account 2/);
   await ctl.confirmYes();
   assert.deepEqual(app.posts(), [['PUT', '/api/settings', { cloud: { accounts: { render: 2, transcribe: 2, clips: 2, voice: 1 } } }]]);
   assert.equal(note(ctl, 'cloud').text, S.cloud.said.saved);
@@ -748,6 +749,6 @@ test('Riso old takes: how much room they use, a confirm first, one request namin
   await ctl.confirmYes();
   await flush();
   assert.deepEqual(app.posts(), [['POST', '/api/riso/takes/free', { runIds: ['rvr_old1'] }]]);
-  assert.equal(note(ctl, 'riso').text, S.riso.said.takesDeleted);
+  assert.equal(note(ctl, 'takes').text, S.riso.said.takesDeleted);
 });
 

@@ -1,14 +1,19 @@
 /* Record, before the first take: one paper slip with a yellow edge, its points side by side; and the sheet, which is on the
    page only for the printer. Every selector starts with .rec-. No style attributes. */
-.rec-before { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; gap: 8px 14px; margin: 0 0 12px; }
-.rec-before-slip { flex: 1 0 100%; padding: 10px 16px 12px; background: var(--card); box-shadow: var(--sh-flat); border-left: 6px solid var(--yellow); }
+.rec-before { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 14px; margin: 0 0 12px; }
+.rec-before:empty { display: none; }
+.rec-before-slip { position: relative; flex: 1 0 100%; margin-top: 8px; padding: 14px 16px 12px; background: var(--card); box-shadow: var(--sh-flat); }
+.rec-before-slip::before { content: ''; position: absolute; left: 18px; top: -10px; width: 84px; height: 20px; background: rgba(236,219,150,.82); box-shadow: 0 1px 2px rgba(60,42,14,.25); transform: rotate(-2deg); }
 .rec-before-slip h2 { margin-bottom: 4px; font-size: var(--fs-body); font-weight: 900; }
 .rec-before-slip ol { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 6px 22px; list-style: none; }
 .rec-before-slip li + li { padding-left: 18px; border-left: 1.5px dashed var(--dash-soft); }
 .rec-before-slip a { display: inline-block; min-height: 32px; padding-top: 4px; color: var(--link); font-weight: 700; }
 .rec-before-quote { color: var(--ink2); font-size: var(--fs-help); overflow-wrap: anywhere; }
 .rec-before-ok { flex: 1 1 260px; align-self: center; font-weight: 700; color: var(--green); }
-.rec-before-nosheet { color: var(--red); }
+/* the printed sheet: side matter, quietly under the words */
+.rec-sheet { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.rec-sheet:empty { display: none; }
+.rec-before-nosheet { font-size: var(--fs-help); color: var(--ink2); }
 
 .rec-card { display: none; }
 

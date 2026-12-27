@@ -178,23 +178,25 @@ test('readout: "6 of 8 ready" and "about 4 min left" from history', () => {
   assert.equal(r.pct, 75);
 });
 
-test('readout: unknown shots are added, never given a number; no history at all says so', () => {
+test('readout: unknown shots make the time "at least", never given a number; with no time at all nothing is said', () => {
   const est = structuredClone(FIX.estimates);
   est.totals = { remainingMinutes: 4, unknownShots: 2 };
-  assert.equal(readout(deepFreeze(fromMake(structuredClone(FIX.make), { estimates: est }))).left, 'about 4 min left + 2 shots with no history yet');
+  assert.equal(readout(deepFreeze(fromMake(structuredClone(FIX.make), { estimates: est }))).left, 'at least 4 min left');
   est.totals = { remainingMinutes: 4, unknownShots: 1 };
-  assert.equal(readout(deepFreeze(fromMake(structuredClone(FIX.make), { estimates: est }))).left, 'about 4 min left + 1 shot with no history yet');
+  assert.equal(readout(deepFreeze(fromMake(structuredClone(FIX.make), { estimates: est }))).left, 'at least 4 min left');
   est.totals = { remainingMinutes: null, unknownShots: 2 };
-  assert.equal(readout(deepFreeze(fromMake(structuredClone(FIX.make), { estimates: est }))).left, 'no history yet');
+  assert.equal(readout(deepFreeze(fromMake(structuredClone(FIX.make), { estimates: est }))).left, '');
   assert.equal(readout(deepFreeze(fromMake(structuredClone(FIX.make)))).left, '', 'estimates not loaded: no time at all');
 });
 
-test('readout: 0 minutes left (the server\'s "nothing left to make") is not "no history yet"', () => {
+test('readout: 0 minutes left is never said as "nothing left to make": shots can be missing and still cost no time', () => {
   const est = structuredClone(FIX.estimates);
   est.totals = { remainingMinutes: 0, unknownShots: 0 };
-  assert.equal(readout(deepFreeze(fromMake(structuredClone(FIX.make), { estimates: est }))).left, 'nothing left to make');
+  const out = readout(deepFreeze(fromMake(structuredClone(FIX.make), { estimates: est })));
+  assert.ok(out.ready < out.total, 'the fixture has shots that are not ready');
+  assert.equal(out.left, '', 'the count already says how many are ready');
   est.totals = { remainingMinutes: 0, unknownShots: 2 };
-  assert.equal(readout(deepFreeze(fromMake(structuredClone(FIX.make), { estimates: est }))).left, 'no history yet', 'shots with no history still say so');
+  assert.equal(readout(deepFreeze(fromMake(structuredClone(FIX.make), { estimates: est }))).left, '');
 });
 
 test('readout when every shot is ready: "All 8 shots ready" only where Next: Check is open for every one', () => {

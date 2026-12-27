@@ -11,7 +11,7 @@ const deepFrozen = (o) => o === null || typeof o !== 'object' || (Object.isFroze
 
 test('the fixture is the envelope of the contract: { ok, data, error } with data holding every field of section 3', () => {
   assert.deepEqual(Object.keys(FIXTURE).sort(), ['data', 'error', 'ok']);
-  assert.deepEqual(Object.keys(DATA).sort(), ['canWrite', 'hookPick', 'hooks', 'lang', 'lineCount', 'lineVoice', 'lines', 'looks', 'madeAs', 'script', 'seconds', 'title', 'unplanned', 'versionId']);
+  assert.deepEqual(Object.keys(DATA).sort(), ['canWrite', 'hookPick', 'hooks', 'lang', 'lineCount', 'lineVoice', 'lines', 'looks', 'madeAs', 'recordNext', 'script', 'seconds', 'title', 'unplanned', 'versionId']);
   for (const l of DATA.lines) assert.deepEqual(Object.keys(l).sort(), ['at', 'frame', 'lineId', 'look', 'n', 'narration', 'pickId', 'reason', 'rev', 'role', 'source']);
   for (const h of DATA.hooks) assert.deepEqual(Object.keys(h).sort(), ['answer', 'checksPassed', 'checksTotal', 'chosen', 'index', 'overTime', 'rationale', 'supported', 'text', 'why']);
 });

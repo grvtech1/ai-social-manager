@@ -1,12 +1,12 @@
 // App v5 (UI3 Settings slice C3): what the Operations cards DO, with no DOM in it (so the rules run under node --test).
-//   - Opening the group only READS (jobs, health, costs, cloud accounts, data and logs, the state of the app). Each card has its own Refresh, which only reads.
+//   - Opening the group only READS (jobs, health, costs, cloud accounts, data and logs, the state of the app). Try again and Look again only read.
 //   - A change is a PLAN made from the list the app last reported. It opens a confirm first (the page starts focus on Cancel); nothing is sent until it is
 //     confirmed. The second, explicit step of a restore from an unknown copy exists only after the app asked for it.
 //   - ONE change at a time: a second press while one runs does nothing (so a double click sends one request). After EVERY change the state is read again;
 //     what the card then says comes from that reading, never from what was pressed. A failure never says "nothing changed" unless it is the app's own refusal.
 //   - A phone is offered no change: no request is built, nothing is sent. The app refuses them for a phone anyway (src/web/phone.js).
-//   - Nothing resumes, retries or undoes by itself. "Try again" and Refresh read; they never send a change again. The only thing that looks again by itself is
-//     a routine he just started: its job is read a few times, for some seconds, so that the card can say what came of it.
+//   - Nothing resumes, retries or undoes by itself. "Try again" and "Look again" read; they never send a change again. What looks again by itself only reads:
+//     the job of a routine he just started (for some seconds), and the list of jobs while work goes on (quiet(), asked for by the page).
 // Every message comes from a code or from the state read back; the app's own words never come through as they are.
 import { operations as S } from '../../strings/en.operations.js';
 import { opsStop } from '../../strings/en.ops-stop.js';
@@ -21,7 +21,7 @@ import { readScriptsState, readWeekState } from './ops.routines.api.js';
 
 const READERS = new Map([['scripts', readScriptsState], ['week', readWeekState], ['jobs', readJobList], ['health', readHealthState], ['costs', readCostState], ['cloud', readCloudState], ['data', readDataState], ['ops', readOpsState], ['riso', readRisoState]]);
 const USABLE = new Map([['scripts', Boolean], ['week', Boolean], ['jobs', Boolean], ['health', (d) => Boolean(d?.doctor)], ['costs', Boolean], ['cloud', (d) => Boolean(d?.cloud)], ['data', (d) => Boolean(d?.flows || d?.logs)], ['ops', Boolean], ['riso', Boolean]]);
-const SOURCE_OF = new Map([['scripts', 'scripts'], ['week', 'week'], ['jobs', 'jobs'], ['health', 'health'], ['costs', 'costs'], ['cloud', 'cloud'], ['data', 'data'], ['backups', 'ops'], ['vault', 'ops'], ['system', 'ops'], ['cleanup', 'jobs'], ['riso', 'riso']]);
+const SOURCE_OF = new Map([['scripts', 'scripts'], ['week', 'week'], ['jobs', 'jobs'], ['health', 'health'], ['costs', 'costs'], ['cloud', 'cloud'], ['data', 'data'], ['backups', 'ops'], ['vault', 'ops'], ['system', 'ops'], ['cleanup', 'jobs'], ['run', 'jobs'], ['links', 'week'], ['riso', 'riso'], ['takes', 'riso']]);
 const FOLLOWED = new Set(['backups', 'cleanup', 'scripts', 'week']); // the cards that start a job and then read that job's phase
 const ROUTINES = new Set(['scripts', 'week']); // the cards with a routine: whether it is going already is read from the list of jobs
 const LOOKS = Object.freeze([500, 800, 1200, 2000, 3000, 4000]); // how long to wait before each look at a routine he started: about 12 seconds in all, then the card says it is still going
@@ -39,14 +39,16 @@ const without = (obj, key) => Object.freeze(Object.fromEntries(Object.entries(ob
 /**
  * createOperationsController({ request, phone, onPhone, timeZone }): request(method, path, body) is the Settings screen's own request function; phone()
  * says whether this page is limited to a phone's rights; onPhone() is called when the app says "laptop only" (the page then limits itself too);
- * wait(ms) is the pause between two looks at a routine that was started.
+ * wait(ms) is the pause between two looks at a routine that was started; now() is the clock.
  */
-export function createOperationsController({ request, phone = () => false, onPhone = () => {}, timeZone, wait = (ms) => new Promise((done) => { setTimeout(done, ms); }) } = {}) {
+export function createOperationsController({ request, phone = () => false, onPhone = () => {}, timeZone, now = () => Date.now(), wait = (ms) => new Promise((done) => { setTimeout(done, ms); }) } = {}) {
   let state = Object.freeze({
     src: Object.freeze(Object.fromEntries([...READERS.keys()].map((id) => [id, idle]))),
     busy: null, confirm: null, notes: Object.freeze({}), follow: Object.freeze({}), log: null, trustFor: null, conn: null,
     stopped: Object.freeze([]), // the runs he stopped here: their job stays on the list until the app has tidied up, and gets no second Stop
     links: null, // what the app said about the links he read in last
+    at: Object.freeze({}), // which thing of a card the last press was about (a job, a timed job): its question and its answer stand there
+    readAt: null, // when the list of jobs was read last
   });
   let alive = true;
   const reads = new Map(); // the newest read of a source wins: an older, slower answer is dropped
@@ -87,6 +89,7 @@ export function createOperationsController({ request, phone = () => false, onPho
       if (mine !== reads.get(id)) return false;
       if (!USABLE.get(id)(got)) { setSrc(id, { status: 'failed', data: afterFailure(id), kind: 'unread', reading: false }); fitConfirm(); return false; }
       setSrc(id, { status: 'ready', data: got, kind: null, reading: false });
+      if (id === 'jobs') set({ readAt: now() });
       fitConfirm();
       return true;
     } catch (err) {
@@ -135,7 +138,36 @@ export function createOperationsController({ request, phone = () => false, onPho
     await Promise.all([...READERS.keys()].map((id) => readSource(id)));
   }
 
-  /** A card's Refresh, and Try again: reads only, never sends a change again. */
+  /** Reads one source without a word about it: no "reading", and an answer that does not come leaves what stands. */
+  async function readQuietly(id) {
+    if (state.src[id].reading || state.src[id].status !== 'ready') return;
+    const mine = turn(id);
+    try {
+      const got = await READERS.get(id)(request);
+      if (mine !== reads.get(id) || !USABLE.get(id)(got)) return;
+      setSrc(id, { data: got });
+      if (id === 'jobs') set({ readAt: now() });
+    } catch {
+      // the next look tries again; until then "Updated ..." says how old the page is
+    }
+  }
+
+  const openFollows = () => Object.entries(state.follow).filter(([, f]) => OPEN_PHASES.has(f.phase));
+  let looking = false;
+  /** While work goes on: how is it now? What he started and has ended is read to its end, with the card it belongs to. Never while a question is open. */
+  async function quiet() {
+    if (!alive || looking || state.busy || state.confirm) return;
+    looking = true;
+    try {
+      await readQuietly('jobs');
+      for (const [part, { id }] of openFollows()) {
+        const follow = await readFollow(part, id);
+        if (follow && !OPEN_PHASES.has(follow.phase)) await readQuietly(sourceOfPart(part));
+      }
+    } finally { looking = false; }
+  }
+
+  /** Try again: reads only, never sends a change again. */
   async function refresh(part) {
     if (!alive || state.busy || !PART_IDS.includes(part)) return;
     setNote(part, null);
@@ -206,10 +238,8 @@ export function createOperationsController({ request, phone = () => false, onPho
         return links ? null : note('info', plan.kind, opsRoutines.week.links.unclear);
       }
       case 'backup-now': case 'prune': {
-        const part = plan.part;
-        const follow = await readFollow(part, answer?.id);
-        const W = part === 'cleanup' ? S.cleanup : S.backups.said;
-        return follow && follow.phase !== 'unknown' ? note('ok', plan.kind, fill(W.started, { phase: phaseLower(follow.phase) })) : note('info', plan.kind, W.startedUnknown);
+        const follow = await readFollow(plan.part, answer?.id);
+        return follow && follow.phase !== 'unknown' ? null : note('info', plan.kind, (plan.part === 'cleanup' ? S.cleanup : S.backups.said).startedUnknown); // how it goes is read from its job (followWords)
       }
       case 'backup-verify': return withTone(testOutcome(answer, S.backups.said, 'assets'), plan.kind);
       case 'backup-restore': return withTone(stagedOutcome(answer, S.backups.said), plan.kind);
@@ -262,6 +292,9 @@ export function createOperationsController({ request, phone = () => false, onPho
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     show,
     refresh,
+    quiet,
+    /** True while something may still change by itself: a job runs or waits, or one that was started here has not ended. */
+    going: () => Boolean(state.src.jobs.data?.rows.some((r) => OPEN_PHASES.has(r.phase))) || openFollows().length > 0,
     openLog,
     closeLog,
     /**
@@ -271,7 +304,8 @@ export function createOperationsController({ request, phone = () => false, onPho
     async ask(kind, target) {
       const part = partOfKind(kind);
       if (!alive || state.busy || !part || kind === 'vault-trust' || reading(part)) return; // the step after "not made by this app" is never asked for by a press
-      if (ROUTINES.has(part) && kind !== 'links-read') {
+      set({ at: withKey(state.at, part, typeof target === 'string' ? target : null) });
+      if (ROUTINES.has(part)) {
         await Promise.all([readSource(part), readSource('jobs')]);
         if (!alive || state.busy) return;
       }

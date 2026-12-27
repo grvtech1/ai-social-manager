@@ -37,8 +37,8 @@ export function search(index, query) {
   return index.map((entry) => {
     const text = readable(entry);
     const fits = words.map((w) => fit(w, text));
-    // Between equal fits: the exact name, then a setting that changes often, then one that is not under "More options".
-    const extra = (text.name === whole ? 10 : text.name.startsWith(whole) ? 1 : 0) + (entry.often ? 2 : 0) - (entry.more ? 0.5 : 0);
+    // Between equal fits: the exact name, then a setting that changes often, then one that is not under "More options"; a whole section comes after a setting that fits as well.
+    const extra = (text.name === whole ? 10 : text.name.startsWith(whole) ? 1 : 0) + (entry.often ? 2 : 0) - (entry.more ? 0.5 : 0) - (entry.section ? 1 : 0);
     const score = fits.includes(0) ? 0 : fits.reduce((a, b) => a + b, 0) / words.length + extra;
     return { entry, score };
   }).filter((r) => r.score > 0).toSorted((a, b) => b.score - a.score).map((r) => r.entry); // a stable sort: a tie keeps the order of the screen

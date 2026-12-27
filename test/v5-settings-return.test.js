@@ -146,7 +146,7 @@ test('pageView: with a return target there is one link, right after the title an
   assert.equal(mine[0].label, 'Back to shot 3 of your video');
   assert.match(mine[0].attrs, /class="tlink"/);
   assert.ok(out.indexOf('id="set-h"') < out.indexOf('id="set-back"'), 'after the title');
-  assert.ok(out.indexOf('id="set-back"') < out.indexOf('class="set-intro"'), 'before the intro and the first control');
+  assert.ok(out.indexOf('id="set-back"') < out.indexOf('id="set-find"'), 'before the first control');
   assert.doesNotMatch(String(pageView(model, { current: 'reel-engine' })), /id="set-back"/); // the id, not the text: a field id such as set-backup-keep starts the same way
   const noNumber = String(pageView(model, { current: 'reel-engine', back: { ...back, n: null } }));
   assert.match(noNumber, />Back to your video</);
@@ -163,7 +163,7 @@ test('pageView: a phone still shows the way back', () => {
 test('barView: Save and go back sits next to Save, only with a return target and only while something is unsaved on a laptop', () => {
   const back = { hash: GO, route: 'make', id: 'cnt_x1', shot: 'l3', n: 3 };
   const withBack = String(barView({ count: 2, back }));
-  assert.match(withBack, /data-act="save">Save 2 changes<\/button><button type="button" class="btn" data-act="save-back">Save and go back<\/button>/);
+  assert.match(withBack, /data-act="save-back">Save and go back<\/button><button type="button" class="btn k" data-act="save">Save<\/button>/);
   assert.equal((withBack.match(/data-act="save-back"/g) ?? []).length, 1);
   assert.doesNotMatch(String(barView({ count: 2 })), /save-back|Save and go back/);
   assert.equal(String(barView({ count: 0, back })), '', 'nothing unsaved: the Back link is the way, there is nothing to save');
@@ -231,7 +231,7 @@ test('A-R2: a partial save (settings saved, brand memory refused) keeps him on t
   await r.press('save-back');
   assert.deepEqual(r.hashes, [], 'no navigation on a partial save');
   assert.match(r.barText(), /Your settings were saved, but your brand memory was not\. Notes are too long\./);
-  assert.match(r.barText(), /1 unsaved change/, 'the notes are still a change');
+  assert.match(r.barText(), /1 change not saved/, 'the notes are still a change');
   assert.equal(r.by['memory.notes'].control.value, 'new notes', 'his edit is still there');
   assert.match(r.view.innerHTML, /id="set-back"/, 'the way back is still offered');
   assert.match(r.barHtml(), /data-act="save-back"/, 'and he can try again');
@@ -259,7 +259,7 @@ test('a refused save (422 naming a field) keeps him here with his edit and the r
   assert.deepEqual(r.hashes, []);
   assert.match(r.barText(), /Settings were not saved\./);
   assert.match(r.barText(), /Your changes are still here\./);
-  assert.match(r.barText(), /1 unsaved change/);
+  assert.match(r.barText(), /1 change not saved/);
   assert.equal(r.by['engineReels.shotPromotion'].control.getAttribute('aria-checked'), 'true', 'the switch he turned is still turned');
   assert.match(r.view.innerHTML, /id="set-back"/);
 });
@@ -270,7 +270,7 @@ test('a network failure keeps him here with his edit; the link stays and he can 
   r.flip('engineReels.shotPromotion');
   await r.press('save-back');
   assert.deepEqual(r.hashes, []);
-  assert.match(r.barText(), /1 unsaved change/);
+  assert.match(r.barText(), /1 change not saved/);
   assert.match(r.view.innerHTML, /id="set-back"/);
   up = true;
   await r.press('save-back');
@@ -304,7 +304,7 @@ test('an edit typed while the save runs: the save finishes but he stays, because
   release();
   await flush();
   assert.deepEqual(r.hashes, [], 'the newer edit is not thrown away');
-  assert.match(r.barText(), /1 unsaved change/);
+  assert.match(r.barText(), /1 change not saved/);
   assert.equal(r.by['memory.notes'].control.value, 'typed while saving');
 });
 

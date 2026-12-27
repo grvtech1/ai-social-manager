@@ -167,8 +167,9 @@ test('D5: the border of a control is 3:1 against white, the paper, the well and 
 const BORDERED = [
   ['components', '.search'], ['home', '.hm .btn:not(.y, .k)'], ['home', '.hm .prompt .in'], ['make', '.make-page .btn.q'], ['make', '.mk-onebtn'],
   ['make', '.vw-in'], ['make', '.mk-ta'], ['make', '.mk-reuse input'], ['post', '.post-page .in'], ['post', '.wn'], ['script', '.script-page .hk'],
-  ['script', '.script-page .ask'], ['settings', '.set-go'], ['settings', '.set-in'], ['settings', '.set-opt'], ['settings', '.set-pick'], ['videos', '.vtab'],
+  ['script', '.script-page .ask'], ['settings', '.set-in'], ['settings', '.set-opt'], ['settings', '.set-pick'], ['videos', '.vtab'],
 ];
+// The cards of the Settings drawer are paper with a shadow, like the slips of Comments: no border, so they are not in the list.
 test('D5: every control in the list draws its border with --ctl-line, not the light divider colours', () => {
   const bad = [];
   for (const [file, selector] of BORDERED) {

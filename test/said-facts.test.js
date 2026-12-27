@@ -17,8 +17,31 @@ test('dates and numbers are read in Hindi letters and in Latin letters, in the o
   assert.equal(facts[0].sentence, LINES[0]);
 });
 
-test('small counts that are no fact are left out, as beside the title (post.facts)', () => {
-  assert.deepEqual(factsOf('मेरे पास 2 महीने से है और 5 लोग इसे बनाते हैं। Just 3 reasons.'), []);
+test('small counts that are no fact are left out, as beside the title (post.facts); with a unit they are a fact', () => {
+  assert.deepEqual(factsOf('मेरे पास 2 फोन हैं और 5 लोग इसे बनाते हैं। Just 3 reasons.'), []);
+  assert.deepEqual(said(factsOf('ये 3 महीने फ्री है।')), ['3 महीने']);
+  assert.deepEqual(said(factsOf('Ye 3 mahine free hai.')), ['3 mahine']);
+});
+
+test('units and sizes in Hindi letters are found on an English page, and are not mixed up with another count', () => {
+  const on = (text, page) => assert.equal(firstOf(text, page), page, `${text} | ${page}`);
+  const none = (text, page) => assert.equal(firstOf(text, page), null, `${text} | ${page}`);
+  on('10 मिनट में हो गया।', 'It takes 10 minutes.');
+  on('25 साल पुरानी कंपनी है।', 'A 25-year-old firm made it.');
+  on('ये 30 परसेंट सस्ता है।', 'It is 30% off.');
+  on('ये 30 फीसदी सस्ता है।', 'It is 30% off.');
+  on('48 घंटे की बैटरी है।', 'The battery lasts 48 hours.');
+  on('50 मिलियन यूज़र हैं।', 'It has 50 million users.');
+  on('2 बिलियन डॉलर मिले।', 'It raised $2 billion.');
+  on('इसके यूज़र हैं 50 लाख।', 'It has 5 million users.');
+  on('5 गुना तेज़ है।', 'It is 5x faster.');
+  none('48 घंटे की बैटरी है।', 'It is out in 48 countries.');
+  none('50 मिलियन यूज़र हैं।', 'It is out in 50 countries.');
+});
+
+test('a year on the page is no count', () => {
+  assert.equal(firstOf('2000 लोगों को निकाला।', 'The firm was founded in 2000.'), null);
+  assert.equal(firstOf('2000 लोगों को निकाला।', 'It let 2,000 people go.'), 'It let 2,000 people go.');
 });
 
 test('the same fact said twice is one row, with the first sentence', () => {

@@ -8,9 +8,10 @@ import { shellState } from './core/shell-state.js';
 import { createSearchNav } from './core/search-nav.js';
 import { mountFindBox } from './ui/find.box.js';
 import { installPressGuard } from './core/press-guard.js';
-import { setErrorWords } from '../v2/core/dom.js';
+import { api, setErrorWords } from '../v2/core/dom.js';
 import { placeNames } from './core/place-names.js';
 import { mountOlderLink } from './ui/older-link.js';
+import { mountLabels } from './ui/sub-labels.js';
 
 setErrorWords(placeNames); // a refusal names a place of this look
 installPressGuard(document); // first: a double press must not reach any screen's own handler
@@ -31,4 +32,5 @@ document.addEventListener('click', (ev) => {
 });
 const view = document.getElementById('view');
 const olderLink = mountOlderLink(view);
-createRouter({ routes: ROUTES, view, onShown: (name) => { document.title = pageTitle(name); olderLink(); } });
+const labels = mountLabels(view, { api });
+createRouter({ routes: ROUTES, view, onOpening: (name) => { document.title = pageTitle(name); labels(); }, onShown: (name) => { document.title = pageTitle(name); olderLink(); } });

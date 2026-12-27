@@ -14,7 +14,8 @@ import { systemWords, systemOptionLabel } from './system.words.js';
 import { system as SYS } from '../../strings/en.system.js';
 import { ai as AI } from '../../strings/en.ai.js';
 import { opsRoutines as RT } from '../../strings/en.ops-routines.js';
-import { GROUPS, LIVE_GROUPS, GLOBAL_SWITCHES, valueNow, isShown, formatControl } from './settings.model.js';
+import { timeText } from '../../core/clock.js';
+import { DRAWER, GROUPS, LIVE_GROUPS, GLOBAL_SWITCHES, valueNow, isShown, formatControl } from './settings.model.js';
 
 const T = V2.settingsB;
 const plural = (n, forms) => fmt(forms[n === 1 ? 'one' : 'other'], { n });
@@ -80,7 +81,7 @@ export function readOnlyText(def, value) {
   if (def.kind === 'switch') return value === true ? W.on : W.off;
   if (def.kind === 'select' || def.kind === 'seg') return value === undefined || value === null || value === '' ? '—' : optionLabel(def.path, value);
   if (def.kind === 'multi') return Array.isArray(value) && value.length ? value.map((v) => optionLabel(def.path, v)).join(', ') : '—';
-  return formatControl(def.kind, value) || '—';
+  return (def.kind === 'time' ? timeText(value) : '') || formatControl(def.kind, value) || '—'; // a time reads the same everywhere: 6:30 pm
 }
 
 /** A routine that he can also start by hand says where, under the setting that starts it by itself. */
@@ -100,10 +101,14 @@ export function controlView(def, value, { hidden = false, readOnly = false } = {
     return html`<div class="set-ro" ${attrs}><span class="set-ro-l">${w.label}</span><span class="set-ro-v">${readOnlyText(def, value)}</span>${note}</div>`;
   }
   const inner = (CONTROL[def.kind] ?? textControl)(def, value, id, w);
-  return html`<div class="set-ctl" ${attrs}>${inner}${byHand(def.path)}<p class="set-err" id="${id}-err" hidden></p></div>`;
+  return html`<div class="set-ctl" ${attrs}>${inner}${byHand(def.path)}${def.path === 'production.voice.provider' ? needSlot('voice') : ''}<p class="set-err" id="${id}-err" hidden></p></div>`;
 }
 
-export const cardTitle = (card) => card.title ?? T.tabs[card.section][card.tab];
+/** Where a choice that cannot work yet says what is missing (needs.page.js fills it; empty = nothing is missing, or it is not known). */
+const needSlot = (id) => html`<div class="set-need" data-need="${id}" hidden></div>`;
+const NEEDS_AT = new Map([['system-cloud', 'kaggle'], ['system-clips', 'kaggle']]);
+
+export const cardTitle = (card) => card.title ?? W.titles[card.id] ?? T.tabs[card.section][card.tab];
 
 /** A card = one older tab: its fields in order, then the optional ones ("more") in a fold that opens by itself when one of them has a change. */
 export function cardView(card, { store, readOnly = false }) {
@@ -116,12 +121,14 @@ export function cardView(card, { store, readOnly = false }) {
   const moreShown = more.filter(shownNow);
   const open = moreShown.some((d) => edits.has(d.path));
   const waits = card.defs.length > 0 && card.defs.every((d) => d.showIf);
-  const note = waits ? html`<p class="set-note" data-when-empty${flag('hidden', card.defs.some(shownNow))}>${W.autoOnly}</p>` : '';
+  const note = waits ? html`<p class="set-note" data-when-empty${flag('hidden', card.defs.some(shownNow))}>${W.autoOnly} <button type="button" class="tlink" data-find="publishing.mode">${W.autoOpen}</button></p>` : '';
   const fold = more.length ? html`<details class="set-more"${flag('open', open)}${flag('hidden', moreShown.length === 0)}><summary>${fmt(W.more, { n: moreShown.length })}</summary><div class="set-fields">${more.map(draw)}</div></details>` : '';
   const id = `set-c-${card.id}`;
   const sub = card.sub ? html`<p class="set-hint set-card-sub">${card.sub}</p>` : '';
-  const ops = card.ops ? html`<p class="set-note set-ops">${card.ops}</p>` : ''; // a card whose buttons live under Operations says so in one line (System)
-  return html`<section class="set-card" aria-labelledby="${id}"><h3 id="${id}">${cardTitle(card)}</h3>${sub}${note}<div class="set-fields">${main.map(draw)}</div>${fold}${ops}</section>`;
+  const ops = card.ops ? html`<p class="set-ops"><a class="tlink" href="#/settings/operations?field=${card.opsPart}">${card.ops}</a></p>` : ''; // the buttons of this card stand in Backups and repairs
+  const need = !readOnly && NEEDS_AT.has(card.id) ? needSlot(NEEDS_AT.get(card.id)) : '';
+  const sample = card.id === 'voice-captions' ? html`<div data-caption-sample></div>` : ''; // drawn by sample.page.js
+  return html`<section class="set-card" aria-labelledby="${id}"><h3 id="${id}" tabindex="-1">${cardTitle(card)}</h3>${sub}${need}${note}${sample}<div class="set-fields">${main.map(draw)}</div>${fold}${ops}</section>`;
 }
 
 // A live group leaves a slot at the top of its panel: its own file draws what is not a field (the stop and the pauses; the AI chooser and switches).
@@ -130,10 +137,20 @@ const keysSlot = html`<div class="keys-slot" data-slot="keys"></div>`; // the Ac
 const liveSlot = (group) => (LIVE_GROUPS.includes(group.id) ? html`<div class="${SLOT_CLASS.get(group.id) ?? ''}" data-slot="${group.id}"></div>${group.id === 'accounts' ? keysSlot : ''}` : '');
 // A part that is not a setting sits between two cards of its group: the Series list (System) goes after the Research card (series.page.js draws it).
 const SLOT_AFTER = new Map([['system-research', html`<div class="ser-slot" data-slot="series"></div>`], ['voice-reel', html`<div data-slot="reel-check"></div>`]]); // and the 3D check after its switch (reel-check.page.js)
-const panelView = (group, ctx, current) => html`<section class="set-panel" id="set-p-${group.id}" aria-labelledby="set-g-${group.id}"${flag('hidden', group.id !== current)}><h2 id="set-g-${group.id}">${W.groups[group.id]}</h2><p class="set-about">${W.about[group.id]}</p>${liveSlot(group)}${group.cards.map((c) => html`${cardView(c, ctx)}${SLOT_AFTER.get(c.id) ?? ''}`)}</section>`;
+const aboutView = (id, readOnly) => (W.about[id] && !readOnly ? html`<p class="set-about">${W.about[id]}</p>` : '');
+const MANY = 4; // a sheet with this many parts names them under its title
+/** One line of plain links under the title of a long sheet: each leads to one part of it. The address stays (settings.page.js moves the page and the focus). */
+function jumpsView(group) {
+  const parts = W.jumps[group.id] ?? group.cards.map((c) => [`set-c-${c.id}`, cardTitle(c)]);
+  return parts.length < MANY ? '' : html`<ul class="set-jumps" aria-label="${W.jumpsLabel}">${parts.map(([id, label]) => html`<li><button type="button" class="tlink" data-jump="${id}">${label}</button></li>`)}</ul>`;
+}
+const panelView = (group, ctx, current) => html`<section class="set-panel" id="set-p-${group.id}" aria-labelledby="set-g-${group.id}"${flag('hidden', group.id !== current)}><h2 id="set-g-${group.id}" tabindex="-1">${W.groups[group.id]}</h2>${jumpsView(group)}${aboutView(group.id, ctx.readOnly)}${liveSlot(group)}${group.cards.map((c) => html`${cardView(c, ctx)}${SLOT_AFTER.get(c.id) ?? ''}`)}</section>`;
 
-/** The menu of groups: buttons, not links, so changing group keeps what has been typed. */
-export const navView = (groups, current) => html`<nav class="set-nav" aria-label="${W.sectionsLabel}"><ul>${groups.map((g) => html`<li><button type="button" class="set-go" data-go="${g.id}" aria-controls="set-p-${g.id}"${g.id === current ? raw(' aria-current="true"') : ''}>${W.groups[g.id]}</button></li>`)}</ul></nav>`;
+const here = (on) => (on ? raw(' aria-current="true"') : '');
+const slip = (id, current) => html`<li><button type="button" class="set-go" data-go="${id}" aria-controls="set-p-${id}"${here(id === current)}><b>${W.groups[id]}</b><span>${W.inside[id]}</span></button></li>`;
+
+/** The drawer: index cards behind three dividers. Buttons, not links, so opening another card keeps what has been typed. The first card is the page as it opens. */
+export const navView = (current) => html`<nav class="set-nav" aria-label="${W.sectionsLabel}"><ul class="set-first"><li><button type="button" class="set-go" data-go="" aria-controls="set-start"${here(current === null)}><b>${W.start}</b></button></li></ul>${DRAWER.map((d) => html`<h2 class="set-div" id="set-d-${d.id}">${W.drawer[d.id]}</h2><ul aria-labelledby="set-d-${d.id}">${d.groups.map((id) => slip(id, current))}</ul>`)}</nav>`;
 
 const problemNames = (problems) => [...new Set(problems.map((p) => {
   if (!p?.path) return T.page.allSettings;
@@ -155,7 +172,7 @@ export function barView({ count = 0, status = null, readOnly = false, back = nul
   const off = busy ? html` disabled aria-busy="true"` : '';
   const line = status ? html`<p class="set-status" id="set-status" tabindex="-1" data-tone="${status.tone}">${status.text}</p>` : '';
   if (readOnly || !Number.isInteger(count) || count <= 0) return line;
-  return html`<div class="set-savebar" role="region" aria-label="${W.bar.region}"><p class="set-count">${plural(count, W.bar.unsaved)}</p><div class="set-act"><button type="button" class="btn sm" data-act="discard"${off}>${W.bar.discard}</button><button type="button" class="btn k" data-act="save"${off}>${plural(count, W.bar.save)}</button>${back ? html`<button type="button" class="btn" data-act="save-back"${off}>${RW.saveGo}</button>` : ''}</div>${line}</div>`;
+  return html`<div class="set-savebar" role="region" aria-label="${W.bar.region}"><p class="set-count">${plural(count, W.bar.unsaved)}</p><div class="set-act"><span class="set-keys">${W.bar.keys}</span><button type="button" class="btn" data-act="discard"${off}>${plural(count, W.bar.discard)}</button>${back ? html`<button type="button" class="btn" data-act="save-back"${off}>${RW.saveGo}</button>` : ''}<button type="button" class="btn k" data-act="save"${off}>${W.bar.save}</button></div>${line}</div>`;
 }
 
 export const loadingView = () => html`<div class="wrap"><p class="board-state" role="status">${W.loading}</p></div>`;
@@ -165,10 +182,14 @@ export const failedView = (message, { retry = true, back = null } = {}) => html`
 /** The one plain line that leads back to where he came from (a blocked shot), in the focus order right after the title. Nothing without an accepted target. */
 export const backLine = (back) => (back ? html`<p class="set-back"><a class="tlink" id="set-back" href="${back.hash}">${backLabel(back)}</a></p>` : '');
 
-/** The whole screen: heading, notes, the menu, every group (only `current` is shown), the bar slot, two live lines and the "Older screens" line. */
-export function pageView(model, { current = GROUPS[0].id, back = null } = {}) {
+const olderLine = html`<p class="set-older"><b>${W.olderTitle}</b> ${W.olderHelp} <a class="tlink" href="${`${uiHref(2)}&to=settings`}">${W.olderLink}</a> ${OLDER.stays}</p>`;
+
+/**
+ * The whole screen: heading with the line that says what is true now, the search, the drawer, the start (six notes) or the sheet of the open section, the
+ * bar slot and two live lines. `current` = the open section, or null for the start. `data-open` lets a phone show either the drawer or the open sheet.
+ */
+export function pageView(model, { current = null, back = null } = {}) {
   const ctx = { store: model.store, readOnly: model.readOnly };
-  const note = model.readOnly ? html`<p class="set-note" data-tone="info">${W.phoneLine}</p>` : html`<p class="set-note">${W.saveHint}</p>`;
-  const intro = model.readOnly ? '' : html`<p class="set-intro">${W.intro}</p>`; // "a change counts only after you press Save" means nothing where nothing can change
-  return html`<div class="wrap set-page" data-screen="settings"><header class="set-head"><h1 id="set-h">${W.title}</h1>${backLine(back)}${intro}</header>${note}${problemsNote(model.problems)}<div class="set-find" id="set-find"></div><div class="set-layout">${navView(GROUPS, current)}<div class="set-main">${GROUPS.map((g) => panelView(g, ctx, current))}</div></div><div class="set-bar" id="set-bar"></div><p class="set-live" id="set-say" role="status" aria-live="polite"></p><p class="set-live" id="set-alert" role="alert"></p><p class="set-older"><b>${W.olderTitle}</b> ${W.olderHelp} <a class="tlink" href="${`${uiHref(2)}&to=settings`}">${W.olderLink}</a> ${OLDER.stays}</p></div>`;
+  const note = model.readOnly ? html`<p class="set-note" data-tone="info">${W.phoneLine}</p>` : '';
+  return html`<div class="wrap set-page" data-screen="settings" data-open="${current ?? ''}"><header class="set-head"><h1 id="set-h">${W.title}</h1><p class="set-now" id="set-now" role="status"></p>${backLine(back)}</header>${note}${problemsNote(model.problems)}<div class="set-find" id="set-find"></div><div class="set-layout">${navView(current)}<div class="set-main"><button type="button" class="set-up" data-go="">${W.back}</button><div class="set-start" id="set-start"${flag('hidden', current !== null)}><section class="set-quick" id="set-quick" aria-label="${W.start}"></section>${olderLine}</div>${GROUPS.map((g) => panelView(g, ctx, current))}</div></div><div class="set-bar" id="set-bar"></div><p class="set-live" id="set-say" role="status" aria-live="polite"></p><p class="set-live" id="set-alert" role="alert"></p></div>`;
 }

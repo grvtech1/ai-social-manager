@@ -50,12 +50,14 @@ function prepare(db) {
 
 const body = page => textOf(page, BODY);
 const box = (post, name) => `form[data-post="${post}"] input[name="${name}"]`;
-const fold = post => `details:has(form[data-post="${post}"]) > summary`;
+// The panel stands inside the folded line "All your videos" (polish round, 27 Dec), so the box's own details is named.
+const fold = post => `details.res-add:has(form[data-post="${post}"]) > summary`;
 const active = page => page.evalJs('document.activeElement.id || document.activeElement.name || document.activeElement.tagName');
 const noScroll = async (page, width) => assert.ok(await page.evalJs('document.documentElement.scrollWidth') <= width, 'no sideways scroll at ' + width);
 
 /** The seeded app has more than 20 videos: show them all, then tick the two invented ones. */
 async function pickTwo(page) {
+  await page.evalJs('document.querySelector("[data-res-fold=all]").open = true'); // All your videos is a folded line now
   if (await page.evalJs('document.querySelector("[data-more]") !== null')) await click(page, '[data-more]');
   for (const id of [ONE, TWO]) await click(page, `[data-pick="${id}"]`);
 }

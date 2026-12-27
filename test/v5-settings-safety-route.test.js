@@ -17,7 +17,7 @@ const flush = async () => { for (let i = 0; i < 14; i += 1) await tick(); };
 const BACK = '#/make/cnt_x1?shot=l3&n=3';
 const GO = '#/make/cnt_x1?shot=l3';
 
-function rig({ hostname = 'localhost', route = { rest: [], params: {} }, stopped = false, paused = {}, opsRule = null } = {}) {
+function rig({ hostname = 'localhost', route = { rest: ['safety'], params: {} }, stopped = false, paused = {}, opsRule = null } = {}) {
   const doc = { activeElement: null, body: { name: 'body' }, added: 0, removed: 0, addEventListener() { doc.added += 1; }, removeEventListener() { doc.removed += 1; } };
   doc.activeElement = doc.body;
   let nodes = [];
@@ -67,11 +67,11 @@ function rig({ hostname = 'localhost', route = { rest: [], params: {} }, stopped
   return { slot, doc, calls, view, win, stop, counts, node, press, goSafety, fire, posts: () => calls.filter(([m]) => m === 'POST'), puts: () => calls.filter(([m]) => m === 'PUT'), view_: view };
 }
 
-test('opened with no group named, the page opens on Safety and reads the state of the app once', async () => {
-  const r = rig({ stopped: true });
+test('opened with no group named, the page opens at the start: it reads the stop and the sign-ins once for the line beside its name, and no section is open', async () => {
+  const r = rig({ stopped: true, route: { rest: [], params: {} } });
   await flush();
-  assert.deepEqual(r.calls.map(([m, p]) => `${m} ${p}`), ['GET /api/settings', 'GET /api/ops']);
-  assert.match(r.slot.innerHTML, new RegExp(S.summary.stopped.replace('.', '\\.')));
+  assert.deepEqual(r.calls.map(([m, p]) => `${m} ${p}`), ['GET /api/settings', 'GET /api/ops', 'GET /api/accounts']);
+  assert.match(r.view.innerHTML, /data-open=""/);
   assert.match(r.view.innerHTML, /data-slot="safety"/);
   r.stop();
 });

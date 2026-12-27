@@ -50,6 +50,8 @@ export function server(over = {}) {
   const state = { rev: 2, pkg: first, undo: [], redo: [], unreadable: over.unreadable === true, loadFails: false };
   const writes = [];
   const gets = [];
+  const heard = [];
+  const made = [];
   let poison = false; // the next write's answer is one the screen cannot use (a throw after the server wrote)
   let holding = false;
   let held = [];
@@ -63,7 +65,7 @@ export function server(over = {}) {
   });
   const reads = {
     [`/api/content/${ID}`]: () => ({ item: { id: ID, title: 'My recording', language: 'hinglish', current_version_id: 'ver_2', targetPlatforms: ['instagram'] }, version: { id: 'ver_2', package: first }, versions: [], approvals: over.approved ? [{ decision: 'approved', version_id: 'ver_2' }] : [], posts: [], render: null, urls: {} }),
-    [`/api/content/${ID}/editor`]: editor,
+    [`/api/content/${ID}/editor`]: () => ({ ...editor(), ...over.editorExtra }), // editorExtra: what only the read carries
     [`/api/content/${ID}/takes`]: () => ({ takes: [{ id: TAKE_ID, url: '/files/uploads/tk_a.mp4', ...(over.video ? { proxyUrl: '/files/uploads/tk_a-light.mp4' } : {}), seconds: 24 }], pauses: { face: 1.4, broll: 1 }, speed: 1 }),
     '/api/accounts': () => ({ instagram: { status: 'connected' } }),
     '/api/settings': () => ({ settings: { publishing: { platforms: ['instagram'] } } }),
@@ -95,6 +97,8 @@ export function server(over = {}) {
       return reply(reads[path]?.() ?? []);
     }
     const body = JSON.parse(opts.body);
+    if (path.endsWith('/editor/first/make')) { made.push(body); return reply({ job: { id: 'j1' } }); }
+    if (path.endsWith('/editor/first/heard')) { heard.push(body); return reply({ counted: true }); } // counts of a listening: no change of the draft
     writes.push({ path, body });
     const n = writes.length;
     if (holding) await new Promise((resolve) => { held = [...held, resolve]; });
@@ -109,7 +113,7 @@ export function server(over = {}) {
     return bad ? refused(bad.status, bad.error) : done;
   };
   return {
-    writes, gets, fetch, state,
+    writes, gets, heard, made, fetch, state,
     poisonNext: () => { poison = true; },
     refuseWrite: (n, status, error, { after = false } = {}) => { refusals = new Map([...refusals, [n, { status, error, after }]]); },
     refuseWrites: (status, error) => { always = { status, error }; },
@@ -184,7 +188,7 @@ export async function open(t, over = {}) {
     click: async (dataset, extra = {}) => {
       const target = button(dataset, extra);
       if (extra.focused) globalThis.document.activeElement = target;
-      view.emit('click', { target, shiftKey: extra.shiftKey === true });
+      view.emit('click', { target, shiftKey: extra.shiftKey === true, clientX: extra.clientX });
       await settle();
       return target;
     },

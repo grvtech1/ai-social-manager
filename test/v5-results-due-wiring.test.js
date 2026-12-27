@@ -60,6 +60,7 @@ async function slip(app, extra = {}) {
   const timers = manualTimers();
   createDue({ slot, api: app.api, live: () => true, onSaved: () => saved.push(1), timers, ...extra });
   await settle();
+  slot.click('[data-due-open]'); // the form is one line until he asks for it (polish round, 27 Dec)
   return { slot, saved, timers };
 }
 
@@ -300,7 +301,7 @@ test('the newest report opens as a page with its videos; another week opens on a
   assert.match(shown, /href="#\/post\/v1"/);
   assert.match(shown, /data-week="r1"/);
   assert.doesNotMatch(shown, /data-week="r2"/);
-  assert.match(shown, /href="#\/settings\/operations\?field=jobs"/);
+  assert.match(shown, /href="#\/settings\/operations\?field=run"/);
   slot.click('[data-week]', { week: 'r1' });
   await settle();
   shown = String(slot.innerHTML);
@@ -382,6 +383,7 @@ test('a job that ends never moves his typing into another post’s box', async (
     const timers = manualTimers();
     createDue({ slot, api: app.api, live: () => true, timers });
     await settle();
+    slot.click('[data-due-open]');
     slot.click('[data-due-ask]');
     await settle();
     box.focused = 0;

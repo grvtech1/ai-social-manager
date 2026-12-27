@@ -41,7 +41,7 @@ const refusal = (code, message, hint, status = 409) => Object.assign(new Error(m
 
 // ---- P07 S9 (C3): a saved full-size shot goes into the video ----
 // The server sends `canApply` on a 3D line (true: its saved shot is accepted and can go in; false: not) only while the switch is on. Next: Check reads it,
-// the "Preview only" tag of the shot box goes away for a line that can go in, and the confirm strip shows the server's 3D sentence as it is.
+// the "Not in videos yet" tag of the shot box goes away for a line that can go in, and the confirm strip shows the server's 3D sentence as it is.
 
 const USING_APPROVED = 'Using this 3D shot makes a new version. It needs a new OK.';
 const USING_SCHEDULED = 'Using this 3D shot makes a new version. It needs a new OK. Your scheduled post will stop.';
@@ -105,8 +105,8 @@ test('RED: a 3D line that can go in is not named with a line that cannot (Paper 
   assert.match(paper.why, /^Shot 5 uses Paper drawing, which cannot go into the video yet\./);
 });
 
-test('RED: a 3D line that can go in no longer shows the "Preview only" tag and its hint in the shot box; one that cannot, or the switch off, shows it as today', () => {
-  const tag = (change) => { const panel = panelOf(make(change)); return { box: times(textOf(shotBoxOf(panel)), 'Preview only'), hint: times(textOf(shotBoxOf(panel)), 'cannot go into the video yet'), all: times(textOf(panel), 'Preview only') }; };
+test('RED: a 3D line that can go in no longer shows the "Not in videos yet" tag and its hint in the shot box; one that cannot, or the switch off, shows it as today', () => {
+  const tag = (change) => { const panel = panelOf(make(change)); return { box: times(textOf(shotBoxOf(panel)), 'Not in videos yet'), hint: times(textOf(shotBoxOf(panel)), 'cannot go into the video yet'), all: times(textOf(panel), 'Not in videos yet') }; };
   const today = tag((m) => m);
   assert.deepEqual([today.box, today.hint], [1, 1], 'today the shot box says it once, with its hint');
   const saved = tag(two({ canApply: true }));
@@ -117,13 +117,13 @@ test('RED: a 3D line that can go in no longer shows the "Preview only" tag and i
   assert.deepEqual(tag(two({ canApply: true }, { state: 'gone', previewUrl: null })).box, 0);
 });
 
-// ---- P07 review L1: the look tile says "Preview only" only when the shot cannot be used ----
+// ---- P07 review L1: the look tile says "Not in videos yet" only when the shot cannot be used ----
 
 /** The markup of the "Show this line as" tile of one look, for line `lineId`. */
 const tileMarkup = (state, lineId, key) => String(optionsView(optionTiles(state, selectedLine(state, lineId)))).split('<li ').find((li) => li.includes(`data-look="${key}"`));
 
-test('RED (L1): the 3D tile shows no "Preview only" chip nor its hint when the line\'s saved shot can go in (switch on); a shot that cannot, the switch off, another line or another tile: as today', () => {
-  const chip = (change, lineId = 'l4', key = '3d') => { const li = tileMarkup(make(change), lineId, key); return { chip: times(textOf(li), 'Preview only'), hint: times(textOf(li), 'cannot go into the video yet') }; };
+test('RED (L1): the 3D tile shows no "Not in videos yet" chip nor its hint when the line\'s saved shot can go in (switch on); a shot that cannot, the switch off, another line or another tile: as today', () => {
+  const chip = (change, lineId = 'l4', key = '3d') => { const li = tileMarkup(make(change), lineId, key); return { chip: times(textOf(li), 'Not in videos yet'), hint: times(textOf(li), 'cannot go into the video yet') }; };
   assert.deepEqual(chip((m) => m), { chip: 1, hint: 1 }, 'today: the tile says it once, with its hint');
   assert.deepEqual(chip(two({ canApply: true })), { chip: 0, hint: 0 }, 'ready, in use, the switch on');
   assert.deepEqual(chip(two({ canApply: true }, { state: 'gone', previewUrl: null })), { chip: 0, hint: 0 }, 'the preview is gone: the saved shot is what goes in');
@@ -286,11 +286,11 @@ test('RED (C5): a 3D line shows the button "Use a clip from one of my reels" and
   assert.equal(times(textOf(panel(two({ block: 'media' }))), REUSE), 0, 'a line the video would never play a shot on');
 });
 
-test('RED (C5): after a pick the line says it is saved and has no make steps; the shot box loses "Preview only"; a pick made this visit says "Run checks again"', () => {
+test('RED (C5): after a pick the line says it is saved and has no make steps; the shot box loses "Not in videos yet"; a pick made this visit says "Run checks again"', () => {
   const ok = panelOf(make(picked()));
   assert.equal(times(textOf(ok), 'Saved. It matches your voice.'), 1);
   for (const gone of MAKE_STEPS) assert.equal(ok.includes(gone), false, gone);
-  assert.equal(times(textOf(shotBoxOf(ok)), 'Preview only'), 0, 'it can go into the video');
+  assert.equal(times(textOf(shotBoxOf(ok)), 'Not in videos yet'), 0, 'it can go into the video');
   assert.equal(times(textOf(panelOf(make(picked()), 'l4', { savedNow: ['l4'] })), 'Saved. Run checks again.'), 1);
   const phone = panelOf(make((m) => { picked()(m); m.canWrite = false; return m; }));
   assert.equal(times(textOf(phone), 'Saved. It matches your voice.'), 1);
@@ -309,11 +309,11 @@ const WHY_CLIP = Object.freeze({
   proxy_not_master: 'This is only a preview. Choose the full-size clip.',
 });
 
-test('RED (C5): a pick the reader does not accept says why in the words of "choose the clip again", ends with "Your pick is kept.", keeps "Preview only" and has no make steps', () => {
+test('RED (C5): a pick the reader does not accept says why in the words of "choose the clip again", ends with "Your pick is kept.", keeps "Not in videos yet" and has no make steps', () => {
   for (const [reason, sentence] of Object.entries(WHY_CLIP)) {
     const panel = panelOf(make(picked({ verdict: 'unverified', reason })));
     assert.equal(times(textOf(panel), `${sentence} Your pick is kept.`), 1, reason);
-    assert.equal(times(textOf(shotBoxOf(panel)), 'Preview only'), 1, `${reason}: the shot cannot go into the video yet, so the explanation stays`);
+    assert.equal(times(textOf(shotBoxOf(panel)), 'Not in videos yet'), 1, `${reason}: the shot cannot go into the video yet, so the explanation stays`);
     for (const gone of MAKE_STEPS) assert.equal(panel.includes(gone), false, `${reason}: ${gone}`);
     assert.equal(times(textOf(panel), REUSE), 1, `${reason}: the same button chooses it again`);
   }

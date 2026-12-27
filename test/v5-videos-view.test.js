@@ -17,7 +17,7 @@ test('the tabs are buttons with counts; the one shown is pressed; only its rows 
   assert.match(out, /data-tab="ready"[^>]*aria-pressed="false"[^>]*>Ready\s*<span class="n">2</);
   assert.match(out, /data-focus="tab-needs"/, 'a redraw gives the focus back');
   assert.equal((out.match(/<li class="vc/g) ?? []).length, 1);
-  assert.match(out, /<h1 class="sec">My videos <span>3 videos<\/span><\/h1>/);
+  assert.match(out, /<h1 class="sec">1 video needs you <span>3 videos<\/span><\/h1>/);
   noStyle(out);
 });
 
@@ -28,7 +28,7 @@ test('a row: escaped title with its lang, picture, chip, date and one action nam
   assert.match(out, /<img src="\/files\/media\/a\/cover.png" alt="" loading="lazy"/);
   assert.match(out, /<span class="chip ok">Ready to post<\/span>/);
   assert.match(out, /<time datetime="2026-12-01T10:00:00Z">/);
-  assert.match(out, /<a class="vl" href="#\/post\/a%261">Post it<span class="sr">: &lt;script&gt;/);
+  assert.match(out, /<a class="vl btn y" href="#\/post\/a%261">Post it<span class="sr">: &lt;script&gt;/);
   assert.equal((out.match(/<a /g) ?? []).length, 1);
 });
 
@@ -79,7 +79,7 @@ test('when the app stops answering the last list stays, says it may be old and o
   const data = { items: [item('a', 'approved')] };
   const out = view(data, { stale: true });
   assert.match(out, /role="status"><span>The app did not answer just now, so this list may be old\.<\/span>[\s\S]*data-retry/);
-  assert.match(out, /class="vl"/, 'the rows are still there');
+  assert.match(out, /class="vl[ "]/, 'the rows are still there');
   assert.doesNotMatch(view(data), /may be old/);
   assert.match(view(data, { stale: true, search: 'zzz' }), /may be old/);
 });

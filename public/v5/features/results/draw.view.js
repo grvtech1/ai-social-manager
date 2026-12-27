@@ -4,6 +4,7 @@
 import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { DRAW, FRESH } from '../../strings/en.results-draw.js';
+import { bestModel } from './best.model.js';
 import { isHinglish, PLATFORMS } from '../../../v2/features/stats/best-of.js';
 import { defaultPick, drawModel, folded, freshness, METRICS, metricsFor, MIN_CLEAR, MIN_USUAL } from './draw.model.js';
 
@@ -12,7 +13,7 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
 const number = n => n.toLocaleString('en-IN', { maximumFractionDigits: 1 });
-export const valueText = (n, metric) => METRICS[metric].percent ? fmt(DRAW.percent, { n: number(n) }) : number(n);
+export const valueText = (n, metric) => METRICS[metric].percent ? fmt(DRAW.percent, { n: number(n) }) : number(Math.round(n)); // views are whole
 export const lang = title => isHinglish(title) ? html` lang="hi-Latn"` : '';
 const day = at => new Date(at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 const pc = n => `${n}%`;
@@ -37,10 +38,13 @@ const ring = html`<svg class="dw-ring" viewBox="0 0 100 44" preserveAspectRatio=
 
 const usualLine = at => at === null ? '' : html`<line class="dw-usual" x1="${pc(at)}" x2="${pc(at)}" y1="0" y2="22"/>`;
 
-function barRow(row, m) {
-  return html`<li class="dw-row${row.mark ? ' is-mark' : ''}"><a href="#/post/${encodeURIComponent(row.id)}">
+// The torn edge near the end of a bar that is not drawn at its full length.
+const torn = html`<svg class="dw-torn" x="100%" overflow="visible"><path d="M-18 2h6l-4 6 5 5-5 7h-6l5-7-5-5z"/></svg>`;
+
+function barRow(row, m, lead = false) {
+  return html`<li class="dw-row${row.mark ? ' is-mark' : ''}${lead ? ' is-lead' : ''}"><a href="#/post/${encodeURIComponent(row.id)}">
     <span class="dw-name"><b${lang(row.title)}>${row.title}</b><small>${day(row.publishedAt)}</small></span>
-    <svg class="dw-track" width="100%" height="22" aria-hidden="true" focusable="false"><rect class="dw-ink" x="0" y="5" width="${pc(row.width)}" height="12"/>${usualLine(m.usualAt)}</svg>
+    <svg class="dw-track" width="100%" height="22" aria-hidden="true" focusable="false"><rect class="dw-ink" x="0" y="5" width="${pc(row.width)}" height="12"/>${m.cut === row.value ? torn : usualLine(m.usualAt)}${m.cut === row.value ? usualLine(m.usualAt) : ''}</svg>
     <span class="dw-value"><strong>${valueText(row.value, m.metric)}</strong>${row.mark ? ring : ''}</span>
     ${row.mark ? html`<em class="dw-hand">${DRAW.standout[m.metric]}</em>` : ''}</a></li>`;
 }
@@ -57,6 +61,7 @@ function axis(m) {
 /** What the drawing does not say, in words: how sure the usual value is, and which videos are not in it. */
 function notes(m) {
   const lines = [];
+  if (m.cut !== null) lines.push(fmt(DRAW.cut, { v: valueText(m.cut, m.metric) }));
   if (m.usual !== null) lines.push(fmt(DRAW.usualWhy, { v: valueText(m.usual, m.metric), n: m.n }));
   if (m.n && m.n < MIN_USUAL) lines.push(count(m.n, DRAW.fewOne, DRAW.fewMany));
   else if (m.n && m.n < MIN_CLEAR) lines.push(fmt(DRAW.thin, { n: m.n }));
@@ -67,15 +72,18 @@ function notes(m) {
   return lines.length ? html`<ul class="dw-notes">${lines.map(line => html`<li>${line}</li>`)}</ul>` : '';
 }
 
-export function drawBody(posts, pick, open) {
+export function drawBody(posts, pick, open, lead = null) {
   const m = drawModel(posts, pick.platform, pick.metric);
   if (!m.n) return html`<p class="dw-empty">${fmt(DRAW.empty, { platform: names[m.platform] })}</p>${notes(m)}`;
   const { head, hidden, tail } = folded(m.rows, open);
-  return html`<p class="dw-what">${DRAW.what[m.metric]}</p>${axis(m)}
-    <ol class="dw-bars">${head.map(row => barRow(row, m))}</ol>
+  const long = m.rows.some(row => String(valueText(row.value, m.metric)).length >= 6);
+  const named = lead?.kind === 'best' && lead.platform === m.platform && m.metric === 'views' ? lead.id : null;
+  const bar = row => barRow(row, m, row.id === named);
+  return html`<div class="dw-chart${long ? ' dw-long' : ''}"><p class="dw-what">${DRAW.what[m.metric]}</p>${axis(m)}
+    <ol class="dw-bars">${head.map(bar)}</ol>
     ${hidden ? html`<button type="button" class="btn dw-more" data-draw-all>${fmt(DRAW.more, { n: hidden })}</button>
-      <ol class="dw-bars" start="${head.length + hidden + 1}">${tail.map(row => barRow(row, m))}</ol>` : ''}
-    ${notes(m)}`;
+      <ol class="dw-bars" start="${head.length + hidden + 1}">${tail.map(bar)}</ol>` : ''}
+    ${notes(m)}</div>`;
 }
 
 /** The sentence a screen reader hears after a switch. */
@@ -89,6 +97,7 @@ const button = (attr, value, pressed, label, hidden) =>
   html`<button type="button" ${attr}="${value}" aria-pressed="${String(pressed)}" aria-controls="dw-body"${hidden ? html` hidden` : ''}>${label}</button>`;
 
 export function drawSection(posts, byPlatform, now, pick = defaultPick(posts)) {
+  const lead = bestModel(posts, now);
   const offered = metricsFor(pick.platform);
   return html`<section class="dw" aria-labelledby="dw-title">
     <h2 id="dw-title">${DRAW.title}</h2><div id="dw-fresh">${freshView(byPlatform, now)}</div>
@@ -98,5 +107,5 @@ export function drawSection(posts, byPlatform, now, pick = defaultPick(posts)) {
       <div class="res-switch" role="group" aria-label="${DRAW.number}">${Object.keys(METRICS).map(key =>
         button('data-draw-metric', key, key === pick.metric, DRAW.metric[key], !offered.includes(key)))}</div></div>
     <p class="sr" role="status" id="dw-said"></p>
-    <div id="dw-body">${drawBody(posts, pick, false)}</div></section>`;
+    <div id="dw-body">${drawBody(posts, pick, false, lead)}</div></section>`;
 }

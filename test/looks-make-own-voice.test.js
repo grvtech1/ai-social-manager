@@ -49,3 +49,26 @@ test('an AI voice carries no own flag, and his recording is never remade line by
   recorded(f);
   assert.equal(lineVoiceKind(f.db, f.settings, f.item.id, currentVersion(f.db, f.item.id).package), 'own');
 });
+
+test('a camera clip is the sound of the video, whatever older voice files lie beside it (the render plays the clip)', async () => {
+  const f = setupScript(); // the helper's presenter is his camera clip; a mixed video has the same one
+  voiceAsset(f.db, { contentId: f.item.id, ids: f.lineIds, fingerprint: 'old-ai-voice' });
+  const s = await state(f);
+  assert.equal(s.voice.clip, 'camera');
+  assert.equal(s.presenter, 'camera');
+  assert.equal(lineVoiceKind(f.db, f.settings, f.item.id, f.pkg), 'own', 'the line editor says the same');
+});
+
+test('no clip, no clip voice: a video without a face, and a camera video that still waits for his clip', async () => {
+  const none = await state(setupScript({ presenter: null }));
+  assert.equal('clip' in none.voice, false);
+  assert.equal(none.presenter, 'none');
+  const waiting = await state(setupScript({ presenter: { mode: 'camera', assetId: null } }));
+  assert.equal('clip' in waiting.voice, false);
+});
+
+test('Edit has his own takes only when the take plan holds kept lines', async () => {
+  assert.equal((await state(setupScript())).editable, false);
+  const takePlan = (p) => ({ madeAt: '2027-01-02T10:00:00.000Z', by: 'test', engine: 'lines', points: [], lines: [{ id: 'l1', sceneId: p.scenes[0].id, text: 'One line.', status: 'kept', takeId: 'ast_take1', start: 0, end: 2, why: '' }] });
+  assert.equal((await state(setupScript({ mutate: (p) => ({ ...p, takePlan: takePlan(p) }) }))).editable, true);
+});

@@ -90,9 +90,9 @@ const REEL_CHECK = '#/settings/reel-engine?field=engineReels.enabled'; // the sw
 const SENTENCES = [
   ['not connected', fmt(P.notConnected, { name: 'YouTube' }), 'Settings, under Accounts', ACCOUNTS],
   ['Facebook not connected', P.notConnectedFacebook, 'Settings, under Accounts', ACCOUNTS],
-  ['switched off for this video', P.switchedOff, 'Settings, under Publishing rules', '#/settings/rules?field=publishing.platforms'],
-  ['cards are off', fmt(STRINGS.edit.cardOff, { n: 2 }), 'Settings, turn on: Show editor cards in the video', '#/settings/voice?field=production.editorCards'],
-  ['3D shots are off', STRINGS.make.full.off, 'Settings, Reel engine', '#/settings/reel-engine?field=engineReels.shotPromotion'],
+  ['switched off for this video', P.switchedOff, 'Settings, under Posting rules', '#/settings/rules?field=publishing.platforms'],
+  ['cards are off', fmt(STRINGS.edit.cardOff, { n: 2 }), 'Settings, turn on: Show editor cards in the video', '#/settings/brand?field=production.editorCards'],
+  ['3D shots are off', STRINGS.make.full.off, 'Settings, under 3D and paper reels', '#/settings/reel-engine?field=engineReels.shotPromotion'],
   ['3D reels are off', 'Turn on 3D reels in Settings.', 'Turn on 3D reels in Settings', '#/settings/reel-engine?field=engineReels.enabled'], // the server's own Fix line (src/looks/availability.js)
   ['PC not checked', STRINGS.make.notCheckedFix, 'open Settings and run the checks', REEL_CHECK],
 ];
@@ -178,7 +178,7 @@ test('Edit: the line that says the cards are off links to the switch', () => {
   const clock = outputClock(doc, { rules: RULES, speed: 1 });
   const [first] = doc.inserts;
   const out = String(dockView({ doc, clock, selected: { insert: first.n }, notes: [{ takeId: first.takeId, fromWord: first.fromWord, code: 'off' }] }));
-  assert.match(out, /<a class="tlink" href="#\/settings\/voice\?field=production\.editorCards">Settings, turn on: Show editor cards in the video<\/a>\./);
+  assert.match(out, /<a class="tlink" href="#\/settings\/brand\?field=production\.editorCards">Settings, turn on: Show editor cards in the video<\/a>\./);
 });
 
 test('Make: the off sentence of the full-size 3D shot links to the switch; a PC that was not checked links to the 3D check', () => {
@@ -187,7 +187,7 @@ test('Make: the off sentence of the full-size 3D shot links to the switch; a PC 
   const off = make((m) => { m.shotPromotion = false; m.shots[3] = { ...m.shots[3], saved: { verdict: 'verified', reason: null } }; return m; });
   const panel = String(detailView(off, selectedLine(off, 'l4'), {}));
   // U1a: the link remembers this video and this shot (test/v5-make-return.test.js has the whole story)
-  assert.match(panel, /<a class="tlink" href="#\/settings\/reel-engine\?field=engineReels\.shotPromotion&amp;back=%23%2Fmake%2Fcnt_makefixture01%3Fshot%3Dl4%26n%3D4">Settings, Reel engine<\/a>\./);
+  assert.match(panel, /<a class="tlink" href="#\/settings\/reel-engine\?field=engineReels\.shotPromotion&amp;back=%23%2Fmake%2Fcnt_makefixture01%3Fshot%3Dl4%26n%3D4">Settings, under 3D and paper reels<\/a>\./);
   const unchecked = make((m) => m, { preflight: null });
   const tiles = optionsView(optionTiles(unchecked, selectedLine(unchecked, 'l4')));
   assert.match(String(tiles), /<a class="tlink" href="#\/settings\/reel-engine\?field=engineReels\.enabled(&amp;back=[^"]*)?">open Settings and run the checks<\/a>\./);
@@ -209,7 +209,7 @@ test('F6a: the Settings link is the current page on #/settings and on any group 
   mountTopBar(el, { doc: other, win });
   assert.equal(marks.settings.get('aria-current'), 'page');
   assert.equal(marks.results.has('aria-current'), false);
-  for (const hash of ['#/settings/voice', '#/settings/voice?field=production.editorCards', '#/settings?x=1']) {
+  for (const hash of ['#/settings/voice', '#/settings/brand?field=production.editorCards', '#/settings?x=1']) {
     win.location.hash = hash;
     onHash();
     assert.equal(marks.settings.get('aria-current'), 'page', hash);

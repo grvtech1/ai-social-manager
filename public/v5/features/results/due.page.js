@@ -17,13 +17,14 @@ const sentence = text => String(text).replace(/\.?$/, '.');
  * `slot` holds [data-said] (the live line, which stays) and [data-body] (the slip). `live()` is false once the page was left or drawn again;
  * `onSaved()` is called when the numbers of a post may have changed. `storage` keeps what is typed and not saved.
  */
-export function createDue({ slot, api, live, onSaved = () => {}, timers = globalThis, storage = null, now = Date.now }) {
+export function createDue({ slot, api, live, onSaved = () => {}, timers = globalThis, storage = null, now = Date.now, ages: given, openFor = '' }) {
   const said = slot?.querySelector?.('[data-said]');
   const body = slot?.querySelector?.('[data-body]');
   if (!said || !body) return;
   const drafts = createNumberDrafts({ storage, now }); // what he typed: a redraw, another print or leaving Results keeps it
   let queue = [];
-  let ages = DEFAULT_AGES;
+  const ages = Array.isArray(given) && given.length ? given : DEFAULT_AGES; // the check-in ages come with the page's own numbers
+  let open = false; // the form: only when he asks, or came by a link that names a post
   let connected = {};
   let picked = '';
   let errors = [];
@@ -45,7 +46,7 @@ export function createDue({ slot, api, live, onSaved = () => {}, timers = global
     const active = body.ownerDocument?.activeElement;
     const typing = same && active?.name && body.contains(active) ? active.name : '';
     body.innerHTML = String(dueView({
-      failed, queue, item, errors, busy, asking, showAll, draft: item ? drafts.get(item) : {}, typedAt: item ? drafts.typedAt(item) : null, connected: Boolean(connected[item?.platform]),
+      failed, queue, item, open, errors, busy, asking, showAll, draft: item ? drafts.get(item) : {}, typedAt: item ? drafts.typedAt(item) : null, connected: Boolean(connected[item?.platform]),
     }));
     const box = typing && body.querySelector(`[name="${typing}"]`);
     if (box) {
@@ -71,11 +72,12 @@ export function createDue({ slot, api, live, onSaved = () => {}, timers = global
   }
 
   async function load() {
-    const [settings, accounts] = await Promise.all([api('GET', '/api/settings').catch(() => null), connectedPlatforms(api)]);
-    const own = settings?.settings?.analytics?.snapshotAgesHours;
-    if (Array.isArray(own) && own.length) ages = own;
-    connected = accounts;
+    connected = await connectedPlatforms(api);
     failed = !(await read());
+    if (openFor && queue.some(row => row.postId === openFor)) {
+      picked = openFor;
+      open = true;
+    }
     // He comes back to the post he was typing on.
     picked ||= queue.find(row => drafts.has(row))?.postId ?? '';
     if (live()) draw();
@@ -169,7 +171,12 @@ export function createDue({ slot, api, live, onSaved = () => {}, timers = global
   slot.addEventListener('click', event => {
     const at = selector => event.target.closest(selector);
     const print = at('[data-due-pick]');
-    if (print) {
+    if (at('[data-due-open]')) {
+      open = true;
+      draw();
+      (body.querySelector('[data-due-ask]') ?? body.querySelector('input'))?.focus();
+      slot.scrollIntoView?.({ block: 'nearest' }); // the whole form comes into sight, not only its first button
+    } else if (print) {
       picked = print.dataset.duePick;
       errors = [];
       draw();

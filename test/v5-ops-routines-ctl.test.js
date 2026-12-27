@@ -40,10 +40,10 @@ test('opening reads the plan, the waiting scripts, the videos with his OK and th
   assert.ok(reads.every((r) => r.startsWith('GET ')));
   assert.match(card('scripts'), /have 2 topics without a video/);
   assert.match(card('scripts'), /Made-up topic A/);
-  assert.match(card('scripts'), /class="btn k"[^>]*data-kind="scripts-write"[^>]*>Write the scripts of my plan now</);
+  assert.match(card('scripts'), /class="btn"[^>]*data-kind="scripts-write"[^>]*>Write them now</);
   assert.match(card('week'), /1 video has your OK\./);
-  assert.match(card('week'), /class="btn k"[^>]*data-kind="week-make"[^>]*>Make this week(?:'|&#39;|&#x27;)s folder now</);
-  assert.match(card('week'), /every Sunday at 19:00/);
+  assert.match(card('week'), /class="btn"[^>]*data-kind="week-make"[^>]*>Make the folder</);
+  assert.match(card('week'), /every Sunday at 7:00 pm/);
   assert.deepEqual(sent(), []);
 });
 
@@ -70,7 +70,7 @@ test('a question that stood open is asked again when its numbers changed: nothin
   assert.ok(ctl.state().notes.scripts, 'the card says that it changed');
 });
 
-test('a job that takes longer is said to be still going, never to be done; Refresh looks again', async () => {
+test('a job that takes longer is said to be still going, never to be done; reading again shows how it ended', async () => {
   const { ctl, card, waits, app } = await open({ rules: { [NEW_JOB]: jobTurns(...Array.from({ length: 6 }, () => job('running')), job('succeeded', { started: [], skipped: 2, waiting: 3, limit: 3 })) } });
   await ctl.ask('scripts-write');
   await ctl.confirmYes();
@@ -137,8 +137,8 @@ test('the folder: the question says it is a copy and that nothing is posted; aft
   assert.deepEqual(sent(), [['POST', '/api/bundles/weekly', undefined]]);
   const m = card('week');
   assert.match(m, /The folder is made, with 2 videos in it\./);
-  assert.match(m, /Mon 28 Dec to Sun 3 Jan[\s\S]*2 videos\. 1 has no day in this week\. Made 27 Dec, 01:00\./);
-  assert.match(m, /Where it lies<\/b> <code[^>]*>\/made-up\/exports\/week_2026-12-28<\/code>/);
+  assert.match(m, /Mon 28 Dec to Sun 3 Jan[\s\S]*2 videos\. 1 has no day in this week\. Made 27 Dec, 1:00 am\./);
+  assert.match(m, /Where it is<\/b> <code[^>]*>\/made-up\/exports\/week_2026-12-28<\/code>/);
   assert.match(m, /Left out[\s\S]*Made-up C/);
   assert.match(m, /<summary>1 older folder<\/summary>/);
 });
@@ -148,42 +148,42 @@ const CSV = 'content_id,title,platform,url\r\ncnt_a,Made-up A,youtube,https://yo
 test('the links: the lines stand on the page first; one press sends the file once; the lines that were not taken are shown with the reason', async () => {
   const { ctl, card, sent } = await open({ rules: { 'POST /api/bundles/posted-urls': { answer: { recorded: 1, skipped: 1, errors: [{ line: 4, error: 'Only approved content can be recorded as posted' }] } } } });
   const picks = { links: { name: 'posted_urls.csv', text: CSV } };
-  assert.match(card('week', picks), /What stands in posted_urls\.csv<\/b> 2 links, 1 line is empty\./);
-  assert.match(card('week', picks), /Made-up, B<\/b> <span>YouTube<\/span> <span class="rt-url">https:\/\/youtu\.be\/bcdefghijkl</);
-  assert.doesNotMatch(card('week', picks), /href="https/, 'a link he posted is never something to press');
-  assert.match(card('week', picks), /data-kind="links-read"[^>]*>Note these 2 links</);
+  assert.match(card('links', picks), /What stands in posted_urls\.csv<\/b> 2 links, 1 line is empty\./);
+  assert.match(card('links', picks), /Made-up, B<\/b> <span>YouTube<\/span> <span class="rt-url">https:\/\/youtu\.be\/bcdefghijkl</);
+  assert.doesNotMatch(card('links', picks), /href="https/, 'a link he posted is never something to press');
+  assert.match(card('links', picks), /data-kind="links-read"[^>]*>Note these 2 links</);
   assert.deepEqual(sent(), []);
   ctl.ask('links-read', CSV);
   ctl.ask('links-read', CSV);
   assert.equal(ctl.state().confirm, null, 'the lines were the question: no second one');
   while (ctl.state().busy) await new Promise((done) => { setTimeout(done, 0); });
   assert.deepEqual(sent(), [['POST', '/api/bundles/posted-urls', { csv: CSV }]]);
-  assert.match(card('week'), /1 link is noted\. 1 line was empty\. 1 line was not taken:/);
-  assert.match(card('week'), /Line 4<\/b> Made-up, B, YouTube: This video does not have your OK/);
+  assert.match(card('links'), /1 link is noted\. 1 line was empty\. 1 line was not taken:/);
+  assert.match(card('links'), /Line 4<\/b> Made-up, B, YouTube: This video does not have your OK/);
 });
 
 test('a file that is not the list of links says so and offers nothing to send', async () => {
   const { ctl, card, sent } = await open();
   for (const [links, words] of [[{ name: 'x.csv', text: 'a,b\n1,2' }, R.week.links.bad.other], [{ name: 'x.csv', why: 'big' }, R.week.links.bad.big], [{ name: 'x.csv', why: 'unreadable' }, R.week.links.bad.unreadable]]) {
-    const m = card('week', { links });
+    const m = card('links', { links });
     assert.ok(m.includes(words.replaceAll("'", '&#39;')) || m.includes(words), words);
     assert.doesNotMatch(m, /links-read/);
   }
-  assert.match(card('week', { links: { name: 'x.csv', text: 'content_id,platform,url\ncnt_a,youtube,' } }), /No line has a link yet/);
+  assert.match(card('links', { links: { name: 'x.csv', text: 'content_id,platform,url\ncnt_a,youtube,' } }), /No line has a link yet/);
   ctl.ask('links-read', 'a,b\n1,2');
   assert.deepEqual(sent(), []);
 });
 
 test('a hostile title, folder or link is only text', async () => {
   const { card } = await open({ state: { plan: [{ topic_id: 't1', content_id: null, status: 'planned', date: '2026-12-28', title: HOSTILE }], bundles: [{ period_start: '2026-12-21', period_end: '2026-12-27', created_at: null, data: { dir: HOSTILE, videos: 1, spare: 0, problems: [HOSTILE] } }] } });
-  const m = card('scripts') + card('week', { links: { name: HOSTILE, text: `content_id,title,platform,url\nx,<b>t</b>,youtube,${HOSTILE.replaceAll('"', '')}` } });
+  const m = card('scripts') + card('week') + card('links', { links: { name: HOSTILE, text: `content_id,title,platform,url\nx,<b>t</b>,youtube,${HOSTILE.replaceAll('"', '')}` } });
   assert.doesNotMatch(m, /<img|<b>t</);
   assert.doesNotMatch(m, /\sstyle=/);
 });
 
 test('a phone sees the numbers and starts nothing; the place of the folder stays on the laptop', async () => {
   const { ctl, card, sent } = await open({ phone: true });
-  const m = card('scripts') + card('week');
+  const m = card('scripts') + card('week') + card('links');
   assert.match(m, /have 2 topics without a video/);
   assert.doesNotMatch(m, /data-kind=|type="file"|made-up\/exports/);
   for (const kind of ['scripts-write', 'week-make']) await ctl.ask(kind);

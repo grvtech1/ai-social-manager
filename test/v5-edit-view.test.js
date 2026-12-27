@@ -301,7 +301,7 @@ test('the skeleton with the switch off is today\'s Edit screen, byte for byte; o
   const off = editSkeleton({ pace: false });
   assert.equal(off, editSkeleton({}), 'off is the default');
   assert.doesNotMatch(off, /e-pace/);
-  assert.match(editSkeleton({ id: 'cnt_1' }), /<section class="box edoc"><a class="link e-takes" href="#\/takes\/cnt_1">See your takes<\/a>/);
+  assert.match(editSkeleton({ id: 'cnt_1' }), /<section class="box edoc"><div id="e-first"><\/div><p class="sr" id="e-firstsay" role="status"><\/p><a class="link e-takes" href="#\/takes\/cnt_1">See your takes<\/a>/);
   assert.doesNotMatch(off, /#\/takes/, 'no link without the video\'s id');
   const on = editSkeleton({ pace: true });
   assert.match(on, /<div id="e-bands"><\/div>\s*<div id="e-pace"><\/div>/);

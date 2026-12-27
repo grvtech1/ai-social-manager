@@ -1,0 +1,110 @@
+/* The first edit (features/edit/first.view.js): one taped slip above the text, a thin scissor line where lines are out, dots under what is asked.
+   One frame, no bars, no pills: rows are parted by the slip's own dashed fold. */
+.fe-slip { position: relative; display: grid; gap: 10px; margin: 14px 0 18px; padding: 16px 18px 12px; border: 1.5px solid var(--ink); border-radius: var(--r); background: var(--card); box-shadow: var(--sh-flat); }
+.fe-slip::before { content: ''; position: absolute; left: 26px; top: -11px; width: 74px; height: 20px; background: rgba(236, 219, 150, .86); box-shadow: 0 1px 2px rgba(60, 42, 14, .25); transform: rotate(-2deg); }
+.fe-h { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.fe-h h2 { margin: 0; font-size: 19px; font-weight: 900; }
+.fe-len { font-family: Mono, monospace; font-size: 15px; color: var(--ink2); white-space: nowrap; }
+.fe-slip p { margin: 0; line-height: 1.45; }
+.fe-note { color: var(--muted); font-size: var(--fs-help); }
+.fe-q { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 18px; padding-top: 10px; border-top: 1.5px dashed var(--dash); }
+.fe-q p { flex: 1 1 260px; min-width: 0; max-width: 62ch; }
+.fe-q p small { display: block; margin-top: 2px; font-size: var(--fs-help); color: var(--muted); }
+.fe-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.fe-acts .btn small { font-family: Mono, monospace; font-size: 13px; font-weight: 400; }
+.fe-over { font-weight: 700; }
+.fe-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin-bottom: -6px; border-top: 1.5px dashed var(--dash); font-size: var(--fs-help); color: var(--muted); }
+/* nothing is asked: one line */
+.fe-short { gap: 6px; padding: 10px 14px 8px; }
+.fe-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; color: var(--muted); font-size: var(--fs-help); }
+.fe-line h2 { margin: 0; font-size: var(--fs-body); font-weight: 900; color: var(--ink); }
+.fe-line b { color: var(--ink); }
+.fe-line .btn { margin-left: auto; color: var(--ink); }
+#e-first { scroll-margin-top: 24px; }
+.fe-link { min-height: var(--ctl); padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-weight: 700; cursor: pointer; }
+.fe-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.fe-link[aria-disabled="true"] { color: var(--muted); cursor: not-allowed; text-decoration: none; }
+
+/* where lines are out: the paper was cut here */
+.fe-cut { display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--ctl); margin: 0; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--fs-help); line-height: 1.4; text-align: left; }
+button.fe-cut { cursor: pointer; }
+.fe-cut .i { flex: none; width: 17px; height: 17px; margin-left: 10px; color: var(--ink2); }
+.fe-cut b { font-weight: 700; color: var(--ink2); }
+.fe-cut span { font-family: Mono, monospace; }
+.fe-cut::after { content: ''; flex: 1; border-top: 1.5px dashed var(--dash); }
+button.fe-cut:hover::after { border-top-color: var(--ink2); }
+.fe-open { margin: 0 0 10px 38px; padding: 2px 12px 6px; background: var(--cream); border-radius: var(--r); }
+.fe-open p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; padding: 6px 0; line-height: 1.45; }
+.fe-open p + p { border-top: 1.5px dashed var(--dash-soft); }
+.fe-said { flex: 1 1 260px; min-width: 0; color: var(--ink2); text-decoration: line-through; text-decoration-color: var(--faint); }
+.fe-why { font-size: var(--fs-help); font-weight: 700; color: var(--muted); }
+.fe-b { display: inline-flex; align-items: center; gap: 6px; min-height: var(--ctl); padding: 0 12px; border: 1.5px solid var(--ink); border-radius: var(--r-ctl); background: var(--card); color: var(--ink); font-family: inherit; font-size: var(--fs-help); font-weight: 700; line-height: 1.3; cursor: pointer; }
+.fe-b:hover { background: var(--well); }
+.fe-b[aria-disabled="true"] { border: 1.5px dashed var(--dash); background: var(--well); color: var(--muted); cursor: not-allowed; }
+
+/* a line that is asked about: dots under its words, the question in small letters after it */
+.tx .ln.asked .w:not(.cut) { text-decoration: underline dotted 2px var(--warn-ink); text-underline-offset: 6px; }
+.fe-doubt { position: relative; padding: 0 4px; border: 0; background: none; color: var(--warn-ink); font-family: inherit; font-size: var(--fs-help); font-weight: 700; line-height: 1.5; cursor: pointer; }
+.fe-doubt::after { content: ''; position: absolute; inset: -9px -6px; } /* a finger's size without a taller line */
+.fe-doubt:hover { text-decoration: underline; text-underline-offset: 3px; }
+.fe-one { display: inline-flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 4px 6px; vertical-align: middle; }
+
+/* a sentence that was said more than once */
+.fe-n { position: relative; margin-left: 4px; padding: 0 7px; border: 1.5px dashed var(--ctl-line); border-radius: var(--r-ctl); background: none; color: var(--ink2); font-family: inherit; font-size: var(--fs-help); font-weight: 700; line-height: 1.6; cursor: pointer; }
+.fe-n::after { content: ''; position: absolute; inset: -8px -6px; }
+.fe-n:hover, .fe-n[aria-expanded="true"] { background: var(--well); }
+.fe-other { flex: 1 1 260px; min-width: 0; color: var(--ink2); }
+
+/* listening: the slip stays in view, the line that plays is lit and carries "Keep this one" */
+#e-first.stays { position: sticky; top: 0; z-index: 6; margin: 0 -6px; padding: 12px 6px 0; background: var(--card); }
+#e-first.stays .fe-slip { margin: 0 0 14px; }
+.fe-run { display: block; width: 100%; height: 5px; }
+.fe-run .bg { fill: var(--dash-soft); }
+.fe-run .fg { fill: var(--ink); }
+.tx .ln.playing, .fe-open p.playing { background: var(--warn-bg); scroll-margin: 210px 0 150px; }
+.fe-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 -6px 10px; padding: 8px 10px 10px 44px; background: var(--warn-bg); border-radius: 0 0 var(--r-ctl) var(--r-ctl); line-height: 1.45; }
+.fe-bar p { flex: 0 1 auto; min-width: 0; margin: 0; font-size: 15px; color: var(--ink2); }
+.fe-bar small { font-family: Mono, monospace; font-size: 13px; font-weight: 400; }
+.fe-bar .btn[aria-pressed="true"] { background: var(--ok-bg); }
+.fe-kept { font-size: var(--fs-help); font-weight: 700; color: var(--green); }
+
+/* no keyboard, no key to name */
+@media (hover: none) and (pointer: coarse) { .fe-key { display: none; } }
+
+/* one column: the small player stays on top, the slip under it (88 px of picture, 9:16, and its room) */
+@media (max-width: 1100px) {
+  #e-first { scroll-margin-top: 180px; }
+  #e-first.stays { top: 168px; z-index: 4; padding-top: 6px; }
+  #e-first.stays .fe-slip { gap: 8px; margin-bottom: 8px; padding: 8px 12px 10px; }
+  #e-first.stays .fe-slip::before, #e-first.stays .fe-h { display: none; }
+  #e-first.stays .fe-q { padding-top: 0; border-top: 0; }
+  .tx .ln.playing, .fe-open p.playing { scroll-margin: 350px 0 200px; }
+  #e-fold.later { order: 3; }
+}
+@media (max-width: 640px) {
+  .fe-bar { padding-left: 10px; }
+  .fe-open { margin-left: 0; }
+  .edoc:has(.fe-slip) { padding-top: 6px; }
+  /* the first question and its two buttons are in the first view of a phone with its browser bars (390 x 700): the name stands beside the way back, "Saved" beside the steps */
+  .edit-page:has(.fe-slip) .etop { display: flex; flex-wrap: wrap; gap: 2px 8px; }
+  .edit-page:has(.fe-slip) .etop .vt { flex: 1 1 calc(100% - 120px); }
+  .edit-page:has(.fe-slip) .etop .steps { gap: 4px; }
+  .edit-page:has(.fe-slip) .etop .saved { flex: 1 1 140px; min-width: 0; }
+  .edit-page:has(.fe-slip) .ehead { gap: 10px; padding: 2px 0 8px; }
+  .fe-q[data-ask="again"] p { display: contents; }
+  .fe-q[data-ask="again"] b { flex: 1 1 100%; }
+  .fe-q[data-ask="again"] p small { order: 1; margin-top: 0; }
+  /* while something is asked the player is a smaller print */
+  .edit-page:has(#e-fold.later) .epv:not(.big) { grid-template-columns: 64px minmax(0, 1fr); }
+  .edit-page:has(#e-fold.later) .epv:not(.big) .phone:not(.empty) { width: 64px; max-width: 64px; }
+  .edit-page:has(#e-fold.later) #e-first { scroll-margin-top: 138px; }
+  .edit-page:has(#e-fold.later) #e-first.stays { top: 126px; }
+  .fe-slip { gap: 7px; margin-top: 4px; padding: 11px 12px 10px; }
+  .fe-q { gap: 8px; padding-top: 7px; }
+  .fe-short { padding: 12px 12px 8px; }
+  .fe-q p { flex-basis: 100%; }
+  .fe-acts { width: 100%; }
+  .fe-acts .btn { flex: 1 1 130px; justify-content: center; gap: 5px; padding: 0 6px; font-size: 15px; }
+  #e-first.stays .fe-acts .btn { flex-basis: 66px; padding: 0 2px; }
+  .fe-bar p { flex: 1 1 100%; order: 1; }
+}

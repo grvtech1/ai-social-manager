@@ -12,16 +12,17 @@ import { RECORDING_PROVIDER } from '../src/content/recording-origin.js';
 const item = (over) => ({ id: 'c1', title: 'Clip', state: 'failed', updated_at: '2026-12-01T10:00:00Z', current_version_id: 'v1', ...over });
 const board = (over, jobs = []) => String(pageView(videosPage(buildVideos({ items: [item(over)], jobs }))));
 
+// The first row's link is the screen's one black button (polish round, 27 Dec), so its class can carry "btn y".
 test('a failed video in My videos opens Review, and that is the one next action of its row', () => {
-  assert.match(board({}), /class="vl" href="#\/review\/c1"/);
-  assert.match(board({ fromRecording: true }), /class="vl" href="#\/review\/c1"/);
+  assert.match(board({}), /class="vl(?: btn y)?" href="#\/review\/c1"/);
+  assert.match(board({ fromRecording: true }), /class="vl(?: btn y)?" href="#\/review\/c1"/);
   for (const out of [board({}), board({ fromRecording: true })]) assert.doesNotMatch(out, /href="#\/(make|edit)\//, 'Make and Edit are on Review (the test below)');
 });
 
 test('a video still being made, or failed on a platform only, opens the screen it did before', () => {
-  assert.match(board({ state: 'scripted' }, [{ id: 'j', type: 'content.render', status: 'running', payload: { contentId: 'c1' } }]), /class="vl" href="#\/make\/c1"/);
+  assert.match(board({ state: 'scripted' }, [{ id: 'j', type: 'content.render', status: 'running', payload: { contentId: 'c1' } }]), /class="vl(?: btn y)?" href="#\/make\/c1"/);
   const posts = [{ id: 'p', content_id: 'c1', platform: 'youtube', state: 'failed', version_id: 'v1' }];
-  assert.match(String(pageView(videosPage(buildVideos({ items: [item()], posts })))), /class="vl" href="#\/post\/c1"/);
+  assert.match(String(pageView(videosPage(buildVideos({ items: [item()], posts })))), /class="vl(?: btn y)?" href="#\/post\/c1"/);
 });
 
 test('Review of a video that was not made links to the screen where its shots or cuts are changed', () => {
@@ -36,7 +37,7 @@ test('Review of a video that was not made links to the screen where its shots or
 
 test('a failed video that was scheduled once: its cancelled posts do not hide the reason and the way to make it again', () => {
   const posts = [{ id: 'p', content_id: 'c1', platform: 'youtube', state: 'cancelled', version_id: 'v1' }];
-  assert.match(String(pageView(videosPage(buildVideos({ items: [item()], posts })))), /class="vl" href="#\/review\/c1"/);
+  assert.match(String(pageView(videosPage(buildVideos({ items: [item()], posts })))), /class="vl(?: btn y)?" href="#\/review\/c1"/);
   const [next] = nextItems({ videos: buildVideos({ items: [item()], posts }) });
   assert.deepEqual([next.kind, next.to], ['failed', 'review']);
   const detail = { item: { id: 'c1', title: 'Clip', state: 'failed', current_version_id: 'v1' }, version: { id: 'v1', package: {} }, render: null };

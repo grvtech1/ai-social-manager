@@ -22,7 +22,7 @@ function stopCard(ops, { phone, busy, confirm }) {
   const described = ['saf-stop-scope', plan.allowed ? '' : 'saf-stop-why'].filter(Boolean).join(' ');
   const why = plan.allowed ? '' : html`<span class="set-hint" id="saf-stop-why">${plan.reason}</span>`;
   const sure = asked ? confirmView(stopPlan({ stopped: confirm.kind === 'release', phone })) : '';
-  const chip = known ? html`<p class="saf-chip-row"><span class="chip ${ops.stopped ? 'warn' : 'ok'}">${ops.stopped ? S.estop.on : S.estop.off}</span></p>` : '';
+  const chip = known && ops.stopped ? html`<p class="saf-chip-row"><span class="set-stamp">${S.estop.on}</span></p>` : ''; // "not stopped" is in the line on top already
   const scope = known ? (ops.stopped ? S.estop.scopeOn : S.estop.scopeOff) : `${S.estop.scopeUnknown} ${S.estop.scopeOff}`;
   return html`<section class="set-card" aria-labelledby="saf-stop-h"><h3 id="saf-stop-h">${S.estop.title}</h3>${chip}<p class="set-hint" id="saf-stop-scope">${scope}</p><div class="saf-act"><button type="button" class="btn${plan.danger ? ' k' : ''}" data-saf="stop" aria-describedby="${described}"${flag('aria-disabled="true"', locked)}${flag('aria-busy="true"', busy === 'stop')}>${plan.label}</button>${why}</div>${sure}</section>`;
 }
@@ -59,5 +59,5 @@ export function safetyView(state, { phone = false } = {}) {
   const ctx = { phone, busy: state.busy ?? null, confirm: state.confirm ?? null };
   const rows = PAUSE_KEYS.map((key) => pauseRow(key, ops, ctx));
   const note = phone ? html`<p class="set-note" data-tone="info">${S.phoneLine}</p>` : '';
-  return html`${note}<p class="saf-sum" id="saf-sum" tabindex="-1">${summaryOf(ops)}</p>${messageView(state.message)}${stopCard(ops, ctx)}<section class="set-card" aria-labelledby="saf-pause-h"><h3 id="saf-pause-h">${S.pauses.title}</h3><p class="set-hint">${S.pauses.sub}</p><ul class="saf-list">${rows}</ul></section><section class="set-card" aria-labelledby="saf-bg-h"><h3 id="saf-bg-h">${S.worker.title}</h3><p>${workerLine(ops)}</p></section>`;
+  return html`${note}<p class="saf-sum" id="saf-sum" tabindex="-1">${summaryOf(ops)} <span id="saf-work">${workerLine(ops)}</span></p>${messageView(state.message)}${stopCard(ops, ctx)}<section class="set-card" aria-labelledby="saf-pause-h"><h3 id="saf-pause-h">${S.pauses.title}</h3><p class="set-hint">${S.pauses.sub}</p><ul class="saf-list">${rows}</ul></section>`;
 }

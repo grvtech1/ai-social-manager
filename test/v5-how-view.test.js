@@ -68,13 +68,19 @@ test('the line before the press says what starts and what ends', () => {
   assert.deepEqual(sayPress(s, d, UI, false), ['Nothing changed yet.']);
 });
 
-test('one main button; off until the choices are checked, on a phone, or with nothing changed', () => {
+test('one main button; off until the choices are checked; left out on a phone and with nothing changed', () => {
   const s = screen();
   const d = choose(s, startDraft(s), 'cardStyle', 'pink');
   const press = (ui, moved = true, sc = s) => String(pressView(sc, d, ui, moved));
   assert.equal([...press(UI).matchAll(/class="btn y"/g)].length, 1);
   assert.doesNotMatch(press(UI), /data-act="use"[^>]*aria-disabled/);
-  for (const off of [press({ ...UI, check: null }), press(UI, false), press({ ...UI, checkError: 'No.' }), press(UI, true, screen({ canWrite: false }))]) assert.match(off, /data-act="use"[^>]*aria-disabled="true"/);
+  for (const off of [press({ ...UI, check: null }), press({ ...UI, checkError: 'No.' })]) assert.match(off, /data-act="use"[^>]*aria-disabled="true"/);
+  // a button that cannot be pressed is no next step: the sentence says why instead
+  for (const [none, why] of [[press(UI, false), /Nothing changed yet\./], [press(UI, true, screen({ canWrite: false })), /laptop/]]) {
+    assert.doesNotMatch(none, /data-act="use"/);
+    assert.match(none, why);
+  }
+  assert.match(press({ ...UI, done: 'Saved.' }, false), /<a class="btn k" href="#\/review\/cnt_1">/, 'after a save the way to Check is the one black button');
   const asking = press({ ...UI, check: { ...UI.check, approvalId: 'apr_1', waitingPostIds: [] }, asking: true });
   assert.match(asking, /role="alertdialog"[\s\S]*Your OK on this video ends\./);
   const stopped = press({ ...UI, saveError: 'You have changes in Edit that are not saved.', toEdit: true });

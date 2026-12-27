@@ -8,7 +8,7 @@ const R = STRINGS.results;
 const T = R.report;
 const lang = title => isHinglish(title) ? html` lang="hi-Latn"` : '';
 const weekWords = week => fmt(T.week, { from: dayWords(week.period_start), to: dayWords(week.period_end) });
-const make = () => html`<a class="btn res-make" href="#/settings/operations?field=jobs">${T.make}</a>`;
+const make = () => html`<a class="btn res-make" href="#/settings/operations?field=run">${T.make}</a>`;
 
 const part = section => html`<h4>${section.title}</h4><ul>${section.items.map(item => html`<li>${item}</li>`)}</ul>`;
 
@@ -19,6 +19,13 @@ function page(week, report, videos) {
       ${report.rest.length ? html`<details><summary>${T.more}</summary>${report.rest.map(part)}</details>` : ''}
       ${videos.length ? html`<h4>${T.videos}</h4><ul class="res-page-videos">${videos.map(v => html`<li><a class="link" href="#/post/${encodeURIComponent(v.contentId)}"${lang(v.title)}>${v.title}</a></li>`)}</ul>` : ''}`
       : html`<p class="res-err">${T.broken}</p>`}</article>`;
+}
+
+/** The closed line's answer: the newest week, or that there is none. */
+export function reportAnswer({ status, weeks }) {
+  if (status === 'loading') return '';
+  if (status === 'failed') return R.unreadShort;
+  return weeks.length ? weekWords(weeks[0]) : R.noneYet;
 }
 
 /** state: { status: 'loading' | 'failed' | 'ready', weeks, week (the open one), report (parsed, or null when broken), videos } */

@@ -20,7 +20,7 @@ import { pace } from './v5-mouse-pace.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SHOTS = process.env.V5_SHOTS_DIR ?? '';
+const SHOTS = process.env.V5_SHOTS_DIR ?? process.env.ASM_SHOTS_DIR ?? ''; // the second is the runner's folder on GitHub
 const skip = !locateBrowser() ? 'no browser installed' : false;
 const VIOLET = '(() => { const hsl = (r, g, b) => { r /= 255; g /= 255; b /= 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2; if (mx === mn) return [0, 0, l]; const d = mx - mn; const s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn); const h = mx === r ? ((g - b) / d + (g < b ? 6 : 0)) * 60 : mx === g ? ((b - r) / d + 2) * 60 : ((r - g) / d + 4) * 60; return [h, s, l]; }; const bad = []; for (const e of document.querySelectorAll("#view *")) { const cs = getComputedStyle(e); for (const p of ["color", "background-color", "border-top-color", "outline-color", "fill", "stroke"]) { const m = cs[p] && cs[p].match(/rgba?\\((\\d+), (\\d+), (\\d+)(?:, ([\\d.]+))?\\)/); if (!m || (m[4] !== undefined && Number(m[4]) === 0)) continue; const [h, s, l] = hsl(+m[1], +m[2], +m[3]); if (h >= 250 && h <= 330 && s >= .3 && l > .1 && l < .8) bad.push(e.tagName + "." + e.className + " " + p + " " + cs[p]); } } return bad.slice(0, 10); })()';
 const WRAPPED = '[...document.querySelectorAll("#view button, #view .btn, #view .chip, #view .tag, #view .ask-chip")].filter((e) => e.offsetParent && (e.scrollWidth > e.clientWidth + 1 || e.getClientRects().length > 1)).map((e) => e.textContent.trim())';
@@ -314,6 +314,37 @@ describe('v5 Script in the browser', { skip }, () => {
     assert.equal(await text('.sstate h2'), 'The script could not be written');
     assert.equal(await text('.sstate .why'), 'The AI did not answer in time.');
     assert.equal(await evalJs('document.querySelector("[data-act=retry]").disabled'), false);
+  });
+
+  it('the pick with fewer checks says why it is the pick, a video with no face says so once, and the phone fits', async () => {
+    const FACE_LESS = 'This video has no face, so a card shows this line.';
+    fake.reset();
+    const hooks = fake.data.hooks.map((h, i) => ({ ...h, chosen: i === 0, checksPassed: 2 + i, checksTotal: 4, overTime: i === 0, supported: i === 0, why: i === 0 ? undefined : 'no_answer' }));
+    const lines = fake.data.lines.map((l) => ({ ...l, look: 'text', source: 'ai', reason: FACE_LESS, frame: { kind: 'card', text: l.narration } }));
+    for (const [width, height] of [[1440, 900], [390, 844]]) {
+      await openScript(width, height, { data: { hooks, lines, unplanned: 0, canWrite: width > 600 } }, 'document.querySelector(".lines-all") !== null');
+      assert.equal(await text('.hk.on .mine'), 'Your script answers this one');
+      assert.equal(await text('.hk.on .late'), 'Too long for the first 3 seconds');
+      assert.equal(await text('.lines-all'), 'This video has no face, so a card shows every line.');
+      assert.equal(await evalJs(`document.querySelector(".lines").textContent.includes(${JSON.stringify(FACE_LESS)})`), false);
+      // on the phone nothing is changed, so Next is off and says why; on the laptop it is the one black button
+      assert.equal(await evalJs('[...document.querySelectorAll("#view .btn.k, #view .btn.y")].filter((b) => !b.disabled && b.getClientRects().length && b.getBoundingClientRect().top < innerHeight).length'), width > 600 ? 1 : 0);
+      if (width <= 600) assert.equal(await text('.shead .laptop'), 'Change this at the laptop');
+      assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true);
+      await shoot(`polish-script-noface-${width}.png`, width, height);
+    }
+    await cleanPage();
+  });
+
+  it('a face script with nothing recorded: Next: Record is the black button and Make is the other way on', async () => {
+    fake.reset();
+    await openScript(1440, 900, { data: { madeAs: 'face', recordNext: true, canWrite: true } });
+    assert.equal(await text('.shead a.btn.k'), 'Next: Record');
+    assert.equal(await evalJs('document.querySelector(".shead a.btn.k").getAttribute("href")'), `#/record/${ID}`);
+    assert.equal(await text('.shead [data-act=next]'), 'Other ways to make it');
+    assert.equal(await evalJs('document.querySelectorAll(".shead .btn.k, .shead .btn.y").length'), 1);
+    await shoot('polish-script-face-1440.png', 1440, 900);
+    await cleanPage();
   });
 
   it('Next: Make opens the new Make screen for this id, in the same interface (no page load, no old interface)', async () => {

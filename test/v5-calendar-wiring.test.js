@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { ROUTES } from '../public/v5/core/routes.js';
 import { pageTitle } from '../public/v5/core/page-title.js';
 import { currentPage, topBarView } from '../public/v5/ui/top-bar.js';
-import { calendarLink } from '../public/v5/features/home/week.view.js';
+import { labelsFor } from '../public/v5/ui/sub-labels.js';
 import { resolveRoute } from '../public/v5/core/router.js';
 
 test('the Calendar is a route of its own, with its own tab title', () => {
@@ -22,10 +22,11 @@ test('the top bar stays four places: no fifth link, and Home is marked while the
   assert.equal(currentPage('videos'), 'videos');
 });
 
-test('Home links to the Calendar under the week strip, in words, with a link of its own', () => {
-  assert.match(String(calendarLink()), /<a class="link" href="#\/calendar" data-focus="week:calendar">See other weeks and your plan<\/a>/);
+// Polish round (27 Dec): the link under the week became the "Calendar" label under the bar.
+test('Home leads to the Calendar with a label under the bar, not with a second link', () => {
+  assert.ok(labelsFor('#/home').names.includes('calendar'));
   const route = fs.readFileSync(new URL('../public/v5/features/home/home.route.js', import.meta.url), 'utf8');
-  assert.match(route, /\$\{weekView\([^`]*\)\}\$\{calendarLink\(\)\}/);
+  assert.doesNotMatch(route, /#\/calendar|calendarLink/);
 });
 
 test('the Calendar page stylesheet is linked once and the page has a way back to Home', () => {

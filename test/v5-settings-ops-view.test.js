@@ -1,7 +1,7 @@
-// App v5 (UI3 Settings slice C3): the Operations cards as markup (pure: state in, markup out; no DOM needed).
-// What this proves: every card has its own Refresh and a plain status line; whatever the app reports is escaped (a hostile job name, file name, user name or
+// App v5 (UI3 Settings slice C3): Backups and repairs as markup (pure: state in, markup out; no DOM needed).
+// What this proves: every row has a name and a plain status line, and one "Look again" reads them all; whatever the app reports is escaped (a hostile job name, file name, user name or
 // log line is text, never markup); no style attribute; a phone is drawn no button that would send a change; a confirm lists Cancel first and says what it touches
-// and what happens; every id is unique and every label points at something; a missing number says "Not reported", never zero; the Riso card is drawn only while the
+// and what happens; every id is unique and every label points at something; a missing number says "Not reported", never zero; the rows of the paper reels are drawn only while the
 // saved Riso switch is exactly on.
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -12,8 +12,11 @@ import { PART_IDS } from '../public/v5/features/settings/ops.model.js';
 import { operations as S } from '../public/v5/strings/en.operations.js';
 import { standIn, freshState, risoState, refusal, HOSTILE, NAME_A, STAMP_A } from './v5-ops-fixtures.mjs';
 
-const NONE = { vault: null, cloud: null, riso: null };
-const regionsOf = (ctl, ctx = {}) => Object.fromEntries(regionViews(ctl.state(), { phone: false, timeZone: 'UTC', picks: NONE, ...ctx }));
+const NONE = { open: [], vault: null, cloud: null, riso: null };
+const NOW = Date.parse('2026-12-22T12:00:00.000Z');
+const RISO = ['riso', 'takes']; // on the page only while the switch of the paper reels is on
+const UNNAMED = ['jobs', 'system', 'run']; // these say what they are in their own rows
+const regionsOf = (ctl, ctx = {}) => Object.fromEntries(regionViews(ctl.state(), { phone: false, timeZone: 'UTC', now: NOW, picks: NONE, ...ctx }));
 const allOf = (regions) => Object.values(regions).join('\n');
 const open = async (app, { phone = false } = {}) => {
   const ctl = createOperationsController({ request: app.request, phone: () => phone, timeZone: 'UTC' });
@@ -31,12 +34,12 @@ test('the frame has one hidden card for every part, in order, and nothing else i
   assert.doesNotMatch(frame, /\sstyle=/);
 });
 
-test('before it is read, every card says it is reading and offers Refresh; nothing else', () => {
+test('before it is read, every row says it is reading; nothing can be started', () => {
   const ctl = createOperationsController({ request: standIn().request });
   const regions = regionsOf(ctl);
-  for (const part of PART_IDS.filter((p) => p !== 'riso')) {
+  for (const part of PART_IDS.filter((p) => !RISO.includes(p))) {
     assert.ok(regions[part], `${part} has markup`);
-    assert.match(regions[part], new RegExp(`id="ops-h-${part}"`), part);
+    if (!UNNAMED.includes(part)) assert.match(regions[part], new RegExp(`id="ops-h-${part}"`), part);
   }
   assert.match(regions.jobs, /Reading…/);
   assert.equal(regions.riso, '', 'the Riso card has nothing to say before the switch is read');
@@ -44,15 +47,13 @@ test('before it is read, every card says it is reading and offers Refresh; nothi
   for (const b of buttons) assert.match(b, /aria-disabled="true"/, 'a change cannot be started from a card that has not been read');
 });
 
-test('read: every card has its own plain status line and its own read-only Refresh; the Riso card is empty while the switch is off', async () => {
+test('read: every row has its name and a plain status line, one "Look again" stands for all; the rows of the paper reels are empty while their switch is off', async () => {
   const ctl = await open(standIn());
   const regions = regionsOf(ctl);
   assert.equal(regions.riso, '');
-  for (const part of PART_IDS.filter((p) => p !== 'riso')) {
-    assert.match(regions[part], new RegExp(`data-ops="refresh" data-part="${part}"`), `${part}: Refresh`);
-    assert.match(regions[part], new RegExp(`aria-label="Refresh [^"]+\\. This only reads\\."`), `${part}: Refresh says it only reads`);
-    assert.match(regions[part], /<h3 id="ops-h-/, `${part}: a heading`);
-  }
+  assert.equal(regions.takes, '');
+  assert.equal(allOf(regions).match(/data-ops="look"/g).length, 1);
+  for (const part of PART_IDS.filter((p) => !RISO.includes(p) && !UNNAMED.includes(p))) assert.match(regions[part], new RegExp(`<h4 id="ops-h-${part}">${S.parts[part]}</h4>`), `${part}: a heading`);
   for (const part of ['jobs', 'health', 'costs', 'cloud', 'data', 'backups', 'vault', 'cleanup', 'system']) {
     assert.match(regions[part], /role="status"|class="ops-line"|ops-msg|set-hint/, `${part}: a status line`);
   }
@@ -104,7 +105,8 @@ test('a very long name is cut, not drawn whole', async () => {
 test('a laptop sees the buttons of every change; each carries its kind and what it names, never a path', async () => {
   const regions = regionsOf(await open(standIn()));
   const kinds = (m) => [...m.matchAll(/<button[^>]*data-kind="([a-z-]+)"/g)].map((x) => x[1]);
-  assert.deepEqual([...new Set(kinds(regions.jobs))].sort(), ['job-cancel', 'job-retry', 'job-run']);
+  assert.deepEqual([...new Set(kinds(regions.jobs))].sort(), ['job-cancel', 'job-retry']);
+  assert.deepEqual([...new Set(kinds(regions.run))], ['job-run']);
   assert.deepEqual([...new Set(kinds(regions.backups))].sort(), ['backup-delete', 'backup-now', 'backup-restore', 'backup-verify']);
   assert.deepEqual([...new Set(kinds(regions.vault))].sort(), ['vault-restore', 'vault-verify']);
   assert.deepEqual(kinds(regions.cleanup), ['prune']);
@@ -124,9 +126,9 @@ test('a phone is drawn no button that would send a change, says so in words, and
   assert.doesNotMatch(page, /<button[^>]*data-kind=/, 'not one change button');
   assert.doesNotMatch(page, /<select|<input/, 'no choice that only feeds a change');
   assert.match(regions.top, new RegExp(S.phoneLine.slice(0, 40)));
-  for (const part of ['backups', 'vault', 'cleanup', 'cloud', 'riso']) assert.match(regions[part], new RegExp(S.laptopOnly), `${part}: says it is laptop only`);
+  assert.equal(page.split(S.phoneLine).length, 2, 'said once, at the top, and not again on every row');
   assert.match(regions.jobs, /data-ops="log"/, 'the log of a job is a read');
-  for (const part of PART_IDS) assert.match(regions[part], new RegExp(`data-ops="refresh" data-part="${part}"`), `${part}: Refresh still reads`);
+  assert.match(regions.top, /data-ops="look"/, 'looking again is a read');
 });
 
 test('a confirm names what it touches and what happens, puts Cancel first, and has ids of its own; the others stay quiet', async () => {
@@ -137,13 +139,13 @@ test('a confirm names what it touches and what happens, puts Cancel first, and h
   assert.match(m, /role="alertdialog"/);
   assert.match(m, new RegExp(S.scopeLabel));
   assert.match(m, new RegExp(S.effectLabel));
-  assert.match(m, /20 Dec, 02:00/);
+  assert.match(m, /20 Dec, 2:00 am/);
   assert.ok(m.indexOf('data-ops="cancel"') > -1 && m.indexOf('data-ops="cancel"') < m.indexOf('data-ops="confirm"'), 'Cancel comes before Confirm');
   assert.match(m, /data-fid="cancel:backups"/);
   assert.doesNotMatch(allOf({ ...regions, backups: '' }), /alertdialog/, 'one question at a time');
   const ids = idsOf(allOf(regions));
   assert.equal(new Set(ids).size, ids.length, 'every id is unique');
-  for (const [, list] of allOf(regions).matchAll(/aria-(?:labelledby|describedby)="([^"]+)"/g)) {
+  for (const [, list] of allOf(regions).matchAll(/aria-(?:labelledby|describedby|controls)="([^"]+)"/g)) {
     for (const id of list.split(' ')) assert.ok(ids.includes(id), `an id that a label points at exists: ${id}`);
   }
 });
@@ -193,17 +195,16 @@ test('a number the app did not report says "Not reported", never zero', async ()
   assert.doesNotMatch(regions.costs, /\$0\.00/);
 });
 
-test('the clean-up card: Refresh always; the last clean-up job on the list is named; a job started here says its phase', async () => {
+test('old files: when the last clean-up was; one that was started here says how it goes', async () => {
   const state = freshState();
   state.jobs.push({ id: 'job_prune1', type: 'ops.prune', status: 'succeeded', attempts: 1, max_attempts: 1, updated_at: '2026-12-21T03:00:00.000Z', result: null });
   const ctl = await open(standIn({ state }));
-  assert.match(regionsOf(ctl).cleanup, /data-ops="refresh" data-part="cleanup"/);
-  assert.match(regionsOf(ctl).cleanup, /The last clean-up job on the list is done, 21 Dec, 03:00\./);
+  assert.match(regionsOf(ctl).cleanup, /Last done 21 Dec, 3:00 am\./);
   const none = await open(standIn());
-  assert.match(regionsOf(none).cleanup, new RegExp(S.cleanup.none));
+  assert.match(regionsOf(none).cleanup, new RegExp(S.board.last.none));
   none.ask('prune');
   await none.confirmYes();
-  assert.match(regionsOf(none).cleanup, /The clean-up job is waiting\./);
+  assert.match(regionsOf(none).cleanup, /The clean-up is waiting\./);
 });
 
 test('a note after a change is a status line, an error is an alert; Try again only where reading again can help', async () => {
@@ -229,20 +230,20 @@ test('Riso, switch off or not read: the card has no markup at all (not even a he
 test('Riso, switch on, laptop: the active pack is named, with its time and file count; Update and Activate are there, the name box is bounded', async () => {
   const regions = regionsOf(await open(withRiso()));
   const m = regions.riso;
-  assert.match(m, /<h3 id="ops-h-riso">Riso engine<\/h3>/);
-  assert.match(m, /Active pack: a1b2c3d4e5f6\. Made: 18 Dec, 09:00\. Files: 42\./);
+  assert.match(m, /<h4 id="ops-h-riso">Engine of the paper reels<\/h4>/);
+  assert.match(m, /The one in use was made 18 Dec, 9:00 am\./);
+  assert.match(m, /In use: a1b2c3d4e5f6, 42 files\./);
   assert.match(m, /data-kind="riso-update"/);
   assert.match(m, /data-kind="riso-activate"/);
   assert.match(m, /<input[^>]*id="ops-riso-sha"[^>]*maxlength="12"/);
   assert.match(m, /<label[^>]*for="ops-riso-sha">/);
-  assert.match(m, /data-ops="refresh" data-part="riso"/);
   assert.doesNotMatch(m, /data-kind="job-run"|render/i, 'neither button makes a video');
   assert.equal(m.match(/\sstyle=/g), null);
 });
 
 test('Riso: a number or time the app did not report says so; no pack and no folder have their own sentences and no buttons they cannot use', async () => {
   const bare = withRiso({ fileCount: null, createdAt: null });
-  assert.match(regionsOf(await open(bare)).riso, /Made: Not reported\. Files: Not reported\./);
+  assert.match(regionsOf(await open(bare)).riso, /was made Not reported\.[\s\S]*In use: a1b2c3d4e5f6\./);
   const none = regionsOf(await open(withRiso({ active: null }))).riso;
   assert.match(none, new RegExp(S.riso.noneActive));
   assert.match(none, /data-kind="riso-update"/, 'with a folder but no pack, a pack can be made');
@@ -251,15 +252,14 @@ test('Riso: a number or time the app did not report says so; no pack and no fold
   assert.doesNotMatch(unset, /<button[^>]*data-kind=|<input/);
 });
 
-test('Riso: an engine that cannot be read keeps the card with Try again; a phone sees the status and "Do this on the laptop"', async () => {
+test('Riso: an engine that cannot be read keeps the card with Try again; a phone sees the status and no button', async () => {
   const broken = withRiso({}, { 'GET /api/riso/engine': { throw: refusal('boom', 500) } });
   const m = regionsOf(await open(broken)).riso;
   assert.match(m, /role="alert"/);
   assert.match(m, /data-ops="retry"/);
   assert.doesNotMatch(m, /<button[^>]*data-kind=/);
   const phone = regionsOf(await open(withRiso(), { phone: true }), { phone: true }).riso;
-  assert.match(phone, /Active pack: a1b2c3d4e5f6/);
-  assert.match(phone, new RegExp(S.laptopOnly));
+  assert.match(phone, /In use: a1b2c3d4e5f6/);
   assert.doesNotMatch(phone, /<button[^>]*data-kind=|<input/);
 });
 
@@ -281,11 +281,13 @@ test('Riso: the typed pack name is only a value, escaped; a confirm for it names
 });
 
 // ---------- fix round ----------
-test('the Run list has five buttons (the auto-draft has its own card), and a failed cloud or paid job has no Try again button, only its Log', async () => {
+test('four timed jobs have a row with a button (the backup and the scripts have rows of their own), and a failed cloud or paid job has no Try again button, only its Log', async () => {
   const state = freshState();
   state.jobs.unshift({ id: 'job_cloud1', type: 'cloud.dispatch', status: 'failed', attempts: 1, max_attempts: 3 }, { id: 'job_veo1', type: 'veo.submit', status: 'queued', attempts: 0, max_attempts: 1 });
-  const m = regionsOf(await open(standIn({ state }))).jobs;
-  assert.deepEqual([...m.matchAll(/data-kind="job-run" data-key="([^"]+)"/g)].map((x) => x[1]), ['research.run', 'report.weekly', 'ops.backup', 'accounts.refresh', 'experiments.analyze']);
+  const regions = regionsOf(await open(standIn({ state })));
+  const m = regions.jobs;
+  assert.deepEqual([...regions.run.matchAll(/data-kind="job-run" data-key="([^"]+)"/g)].map((x) => x[1]), ['research.run', 'report.weekly', 'accounts.refresh', 'experiments.analyze']);
+  assert.match(regions.backups, /data-kind="backup-now"/, 'the fifth job of the older screen, a backup, is this button');
   assert.doesNotMatch(m, /planning\.autodraft/);
   assert.doesNotMatch(m, /data-kind="job-retry" data-key="job_cloud1"/);
   assert.doesNotMatch(m, /data-kind="job-cancel" data-key="job_veo1"/);
@@ -309,5 +311,5 @@ test('a Riso card whose read failed after it was on says "could not be read"; a 
   await ctl.refresh('riso');
   const m = regionsOf(ctl).riso;
   assert.match(m, /data-ops="reload"/);
-  assert.doesNotMatch(m, /Active pack|data-kind=/);
+  assert.doesNotMatch(m, /In use|data-kind=/);
 });

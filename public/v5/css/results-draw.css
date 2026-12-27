@@ -74,3 +74,12 @@
 }
 /* Results is used on a phone: every button of the drawing, the questions and the money box can be pressed there. */
 .dw .btn, .ra .btn, .rc .btn { min-height: 44px; }
+.dw-torn path { fill: var(--card); }
+.rg-only { margin-top: 4px; }
+
+/* A number never breaks. From six characters on ("12,400") every row of the drawing gives the number more room, so bars stay comparable. */
+.dw-value { white-space: nowrap; }
+.dw-long .dw-axis, .dw-long .dw-row a { grid-template-columns: minmax(0, 250px) minmax(0, 1fr) 116px; }
+@media (max-width: 720px) { .dw-long .dw-axis, .dw-long .dw-row a { grid-template-columns: minmax(0, 1fr) 116px; } }
+/* The bar of the video the first sheet names. */
+.dw-row.is-lead .dw-ink { fill: var(--ink); }

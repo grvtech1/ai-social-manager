@@ -69,11 +69,13 @@ test('UI3 step 5a: Videos, Home "Later", Results and Settings', { skip, timeout:
       try {
         await page.go('#/results', 'document.querySelector("[data-lead]") !== null');
         assert.equal(await page.evalJs('document.title'), 'Results · AI PopUp');
-        const lead = await textOf(page, '[data-lead]');
+        // Polish round (27 Dec): the page opens with the best video; what to make next stands beside it, still on the first screen.
+        const lead = await textOf(page, '#res-next-title');
         assert.ok(lead.includes('News') && !lead.includes(N.few), lead);
-        assert.ok(await inView(page, '[data-lead]'), 'the answer is on the first screen');
+        assert.ok(await inView(page, '#res-next-title'), 'the answer is on the first screen');
         assert.ok(await count(page, '.res-kind') >= 2);
         await shot(`step5a-results-${width}`);
+        await page.evalJs('document.querySelectorAll(".res-fold").forEach((d) => { d.open = true; })'); // the later parts are folded now
         const pick = (n) => `.res-video:nth-child(${n}) [data-pick]`;
         await click(page, pick(1));
         assert.ok((await textOf(page, '#res-pick-bar')).includes(A.one));
@@ -89,7 +91,7 @@ test('UI3 step 5a: Videos, Home "Later", Results and Settings', { skip, timeout:
         assert.equal(await focused(page), 'h2#res-all-title');
         assert.equal(await count(page, '.res-table'), 0);
         assert.equal(await count(page, '[data-pick]:disabled'), 0);
-        for (const box of ['.res-pick', '.res-which summary', '.res-more > summary']) assert.ok((await rectOf(page, box)).h >= 44, box);
+        for (const box of ['.res-pick', '.res-which summary', '[data-res-fold=more] > summary']) assert.ok((await rectOf(page, box)).h >= 44, box); // 'More numbers' is a folded line now
         await page.guards(width);
       } finally { await changed.off(); }
     });
@@ -98,7 +100,9 @@ test('UI3 step 5a: Videos, Home "Later", Results and Settings', { skip, timeout:
       const changed = await rewrite(page, '*/api/analytics/summary*', (s) => ({ ...s, posts: twoKinds(s).posts.slice(0, 6), byTopic: [], byOpening: [] }));
       try {
         await page.go('#/results', 'document.querySelector("[data-lead]") !== null');
-        assert.equal(await textOf(page, '[data-lead]'), N.few);
+        // Polish round (27 Dec): the first sheet says why no best video is named; what to make next keeps its own words beside it.
+        assert.equal(await textOf(page, '[data-lead]'), STRINGS.results.top.noName);
+        assert.equal(await textOf(page, '#res-next-title'), N.few);
         await shot(`step5a-results-few-${width}`);
       } finally { await changed.off(); }
     });
@@ -106,7 +110,7 @@ test('UI3 step 5a: Videos, Home "Later", Results and Settings', { skip, timeout:
     await t.test(`Settings at ${width}: find a setting, jump to it and see it marked`, async () => {
       await page.size(width);
       await page.go('#/settings', 'document.querySelector("#set-find-in") !== null');
-      assert.equal(await count(page, '#set-quick .set-hit'), 6);
+      assert.equal(await count(page, '#set-quick .set-memo'), 6); // paper notes now, with the value on each
       await shot(`step5a-settings-${width}`);
       const input = await rectOf(page, '#set-find-in');
       assert.ok(input.h >= 44);
@@ -122,6 +126,8 @@ test('UI3 step 5a: Videos, Home "Later", Results and Settings', { skip, timeout:
       assert.equal(await page.evalJs('document.querySelector(".set-found").closest(".set-panel").hidden'), false);
       assert.ok(await inView(page, '.set-found'));
       await shot(`step5a-settings-found-${width}`);
+      // A phone shows one thing at a time: the way back leads to the search again. On a wide screen the first card of the drawer does.
+      await click(page, width < 600 ? '.set-up' : '.set-go[data-go=""]');
       await page.evalJs('(() => { const i = document.querySelector("#set-find-in"); i.focus(); i.select(); })()');
       await type(page, 'zebra');
       await page.wait(`document.querySelector("#set-find-out").textContent.includes(${JSON.stringify(F.noneHelp)})`);

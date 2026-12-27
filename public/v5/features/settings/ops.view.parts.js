@@ -1,4 +1,4 @@
-// App v5 (UI3 Settings slice C3): the small pieces the Operations markup is made of (a button, a chip, a row, a message, a confirm, the head of a card, the
+// App v5 (UI3 Settings slice C3): the small pieces the Operations markup is made of (a button, a chip, a row, a message, a confirm, the
 // line for a card that is being read or could not be read). Pure: values in, markup out (core/html.js escapes every value, whatever the app reported).
 // Nothing here carries a style attribute (the CSP blocks it). A state is always a word first (a chip says it), never colour alone.
 import { html, raw } from '../../core/html.js';
@@ -9,7 +9,7 @@ import { jobName } from './ops.stop.model.js';
 export const flag = (name, on) => (on ? raw(` ${name}`) : '');
 
 /**
- * A button of this group. `act` is what the page does with a press (data-ops): refresh, act (a change: data-kind and data-key name it), log, cancel,
+ * A button of this group. `act` is what the page does with a press (data-ops): open (the details), look (read everything again), act (a change: data-kind and data-key name it), log, cancel,
  * confirm, retry, reload, close-log. `fid` finds it again after the card is drawn again (focus). A control that cannot be used now is aria-disabled (it
  * can still be reached); a change that was refused for a phone is not drawn at all (the card says "Do this on the laptop" instead).
  */
@@ -39,11 +39,15 @@ export const moreLine = (shown, total) => (total > shown ? html`<p class="set-hi
 /** "2 entries could not be read and are left out." when a row of the app's answer was damaged. */
 export const unreadableLine = (n) => (n > 0 ? html`<p class="set-hint">${plural(n, S.unreadable)}</p>` : '');
 
-/** The head of a card: its name and its Refresh (reads only). */
-export function headView(part, { locked = false, busy = false, refresh: withRefresh = true } = {}) {
-  const name = S.parts[part];
-  const refresh = withRefresh ? button({ act: 'refresh', fid: `refresh:${part}`, label: S.refresh, part, locked, busy, aria: fill(S.refreshAria, { name }) }) : '';
-  return html`<div class="ops-head"><h3 id="ops-h-${part}">${name}</h3>${refresh}</div>`;
+/**
+ * One row of the page: what it is called, what it does, the truth about it now, and its one button (outline: nothing here is the next step). Under the row
+ * comes `said` (the question that is open, or what came of the last press), then the details. They open with one line that says what is inside, and stay in
+ * the page while they are closed, so that a link can open them.
+ */
+export function partRow(part, { does = '', line = '', action = '', said = '', body = '', ctx = {} }) {
+  const open = (ctx.picks?.open ?? []).includes(part);
+  const fold = body ? html`<button type="button" class="ops-open" data-ops="open" data-part="${part}" data-fid="open:${part}" aria-expanded="${open ? 'true' : 'false'}" aria-controls="ops-b-${part}">${S.open[part]}</button>` : '';
+  return html`<div class="ops-item"><div class="ops-what"><h4 id="ops-h-${part}">${S.parts[part]}</h4>${does ? html`<p class="ops-does">${does}</p>` : ''}${line}</div>${action ? html`<div class="ops-act">${action}</div>` : ''}</div>${said}${fold}${body ? html`<div class="ops-body" id="ops-b-${part}"${flag('hidden', !open)}>${body}</div>` : ''}`;
 }
 
 /** The status line of a card: one plain sentence, read out when it changes. */
@@ -75,5 +79,5 @@ export function confirmView(confirm) {
   return html`<div class="confirm ops-confirm" role="alertdialog" aria-labelledby="ops-cf-${part}-t" aria-describedby="ops-cf-${part}-d" data-ops-confirm="${confirm.kind}"><b id="ops-cf-${part}-t">${w.title}</b><div id="ops-cf-${part}-d"><p><strong>${S.scopeLabel}:</strong> ${w.scope}</p><p><strong>${S.effectLabel}:</strong> ${w.effect}</p></div><div class="acts">${button({ act: 'cancel', fid: `cancel:${part}`, label: w.cancelLabel, part })}${button({ act: 'confirm', fid: `confirm:${part}`, label: w.confirmLabel, part, primary: true })}</div></div>`;
 }
 
-/** What a phone sees instead of a change: words, no button. */
-export const laptopLine = () => html`<p class="set-hint ops-laptop">${S.laptopOnly}</p>`;
+/** The question or the answer of a card, one after the other: what stands right under its row. */
+export const saidOf = (state, part) => html`${messageView(state.notes[part], part)}${state.confirm?.part === part ? confirmView(state.confirm) : ''}`;

@@ -331,7 +331,7 @@ async function tools({ page, shot, db, seed }) {
   await press(page, '.cm-homeline a');
   await page.wait(READY);
   assert.equal(await page.evalJs('document.querySelector(".top .nav a[aria-current=page]").textContent'), 'Results');
-  await page.go('#/results', '!!document.querySelector(".cm-res-link")');
+  await page.go('#/results', '!!document.querySelector(".labels a[href=\'#/comments\']")'); // the link on Results became a label (polish round)
   await both('15-results');
 
   await page.go('#/comments?view=paste', '!!document.querySelector("#cm-paste")');

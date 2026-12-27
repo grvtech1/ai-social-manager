@@ -5,7 +5,7 @@ import { linked } from '../../ui/text-links.js';
 
 export function pointed(text, id = null) {
   const sentence = String(text ?? '');
-  const places = [['Safety settings', '#/settings/safety'], ['Review', id ? `#/review/${encodeURIComponent(id)}` : null]];
+  const places = [['Settings, under Stop and pause', '#/settings/safety'], ['Review', id ? `#/review/${encodeURIComponent(id)}` : null]];
   const found = places.map(([word, href]) => ({ word, href, at: href ? sentence.search(new RegExp(`\\b${word}\\b`)) : -1 })).find((p) => p.at >= 0); // whole words only
   if (!found) return linked(sentence);
   const { word, href, at } = found;

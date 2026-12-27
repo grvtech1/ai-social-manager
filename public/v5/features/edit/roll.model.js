@@ -17,14 +17,19 @@ const inPlan = (l) => Boolean(l.takeId) && (l.status === 'kept' || l.status === 
 /** The takes the plan's lines use, in the order the video first uses them. */
 export const takesUsed = (pkg) => [...new Set((pkg?.takePlan?.lines ?? []).filter(inPlan).map((l) => l.takeId))];
 
-/** Each line with the indices of the take's words that are its own (a word belongs to the first line that holds it). */
+/**
+ * Each line with the indices of the take's words that are its own: a word belongs to the first line that holds it, one
+ * that is in the video before one that is out (a sentence may play the words of another one's telling).
+ */
 function blocksOf(lines, byId) {
   const claimed = new Set();
-  return lines.filter((l) => inPlan(l) && byId.has(l.takeId)).map((l) => {
+  const all = lines.filter((l) => inPlan(l) && byId.has(l.takeId));
+  const own = new Map([...all.filter((l) => l.status === 'kept'), ...all.filter((l) => l.status !== 'kept')].map((l) => {
     const words = byId.get(l.takeId).words.flatMap((w, i) => (!claimed.has(`${l.takeId}:${i}`) && w.start >= l.start - EPS && w.end <= l.end + EPS ? [i] : []));
     words.forEach((i) => claimed.add(`${l.takeId}:${i}`));
-    return { id: l.id, takeId: l.takeId, words };
-  }).filter((b) => b.words.length);
+    return [l, words];
+  }));
+  return all.map((l) => ({ id: l.id, takeId: l.takeId, words: own.get(l) })).filter((b) => b.words.length);
 }
 
 /**
