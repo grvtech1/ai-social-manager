@@ -5,9 +5,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../src/config.js';
+import { sha256File } from '../src/core/util.js';
 import { addVersion, currentVersion } from '../src/content/store.js';
 import { setSceneClip } from '../src/content/presenter-actions.js';
-
+import { setBroll, withDisclosures } from '../src/content/presenter.js';
+import { applyEditorDraft, commandEditorDraft, getEditorDraft, prepareEditorCommand } from '../src/content/edit-drafts.js';
 import { runQc } from '../src/qc/run.js';
 import { ffmpeg } from '../src/media/ffmpeg.js';
 import { packageWith } from '../public/v5/features/make/line-file.model.js';
@@ -147,4 +149,28 @@ test('the check fails for an AI video on a line that is not declared', async () 
   const checks = JSON.parse(w.db.get('SELECT checks_json FROM qc_reports WHERE id = ?', report.qcId).checks_json);
   assert.equal(checks.find((c) => c.id === 'disclosure.ai').status, 'fail');
   assert.ok(checks.some((c) => c.id === 'presenter.review'), 'he is asked to watch the AI clip');
+});
+
+/** A line plays a stock clip whose file is gone, and the texts credit its author. */
+async function lostClip(replacementKind, replacementOrigin, attribution) {
+  const w = video('import');
+  fs.mkdirSync(paths.uploads, { recursive: true });
+  const file = path.join(paths.uploads, `${w.id}-new.mp4`);
+  fs.writeFileSync(file, `made-up clip ${w.id}`);
+  addAsset(w, `${w.id}_old`, 'stock_video', 'pexels', { attribution: 'Video by Jane on Pexels', file: path.join(paths.uploads, `${w.id}-lost.mp4`) });
+  addAsset(w, `${w.id}_new`, replacementKind, replacementOrigin, { attribution, file, hash: await sha256File(file) });
+  const pkg = currentVersion(w.db, w.id).package;
+  addVersion(w.db, w.id, withDisclosures(setBroll(pkg, pkg.scenes[1].id, { kind: 'stock', assetId: `${w.id}_old` }), { stockFootage: CREDIT }), { createdBy: 'user' });
+  const command = { type: 'asset.relink', assetId: `${w.id}_old`, replacementAssetId: `${w.id}_new` };
+  const prepared = await prepareEditorCommand(w.db, w.id, command, { probeMedia: async () => ({ format: { duration: '5' } }) });
+  const draft = commandEditorDraft(w.db, w.id, getEditorDraft(w.db, w.id).rev, command, prepared);
+  applyEditorDraft(w.db, w.settings(), w.id, draft.rev);
+  return facts(w);
+}
+
+test('a replaced stock clip is credited to its own author', async () => {
+  const got = await lostClip('stock_video', 'pexels', 'Video by Ravi on Pexels');
+  assert.equal(got.d.stockFootage, 'Pexels (pexels.com) — Ravi');
+  assert.deepEqual(got.says(`Stock video: ${CREDIT}`), [false, false]);
+  assert.deepEqual(got.says('Stock video: Pexels (pexels.com) — Ravi'), [true, true]);
 });
