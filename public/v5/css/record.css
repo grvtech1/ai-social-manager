@@ -85,3 +85,7 @@
 .rec-found-slip .rec-hint { flex: 1 0 100%; color: var(--red); }
 .rec-found-ask { border-left: 6px solid var(--red); }
 @media (hover: none), (max-width: 640px) { .rec-page .rec-found .btn { min-height: 48px; } }
+/* his tick before a take is sent: the box beside its words, a whole row to press */
+.rec-review .consent { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: var(--fs-body); color: var(--ink); cursor: pointer; }
+.rec-review .consent input { flex: none; width: 20px; height: 20px; accent-color: var(--ink); cursor: pointer; }
+.rec-review .consent:focus-within { outline: 3px solid var(--blue); outline-offset: 2px; border-radius: var(--r); }

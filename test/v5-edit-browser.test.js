@@ -29,6 +29,7 @@ import { getEditorDraft, resetEditorDraft } from '../src/content/edit-drafts.js'
 import { addVersion, currentVersion } from '../src/content/store.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { settingsFor } from './helpers.js';
+import { leaveDraftBehind } from './edit-draft-behind.mjs';
 import { FILLED } from './editor-ai-pass-helpers.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { outputClock, pauseRules } from '../public/v5/features/edit/clock.model.js';
@@ -194,17 +195,14 @@ describe('v5 Edit in the browser', { skip }, () => {
     ids.upload = createRecording(db, settings, { title: 'Upload here' }).contentId;
     ids.uploadFail = createRecording(db, settings, { title: 'Upload refused' }).contentId;
     ids.other = readyVideo(db, settings, file, 'Changed in another window');
-    // A draft made on an older version (the Reset band shows), and a draft he already reset (rev moved on, empty history).
+    // A draft made on an older version that cannot follow the new one (the Reset band shows), and a draft he already reset (rev moved on, empty history).
     ids.stale = readyVideo(db, settings, file, 'Older version draft');
-    getEditorDraft(db, ids.stale);
-    addVersion(db, ids.stale, currentVersion(db, ids.stale).package, { createdBy: 'owner', note: 'Another version', actor: 'owner' });
+    leaveDraftBehind(db, ids.stale);
     // UI3 step 8: a second older-version draft (the Reset question), a draft the server cannot read, and videos of the other kinds (no take).
     ids.stale2 = readyVideo(db, settings, file, 'Older version draft two');
-    getEditorDraft(db, ids.stale2);
-    addVersion(db, ids.stale2, currentVersion(db, ids.stale2).package, { createdBy: 'owner', note: 'Another version', actor: 'owner' });
+    leaveDraftBehind(db, ids.stale2);
     ids.stale3 = readyVideo(db, settings, file, 'Older version draft three');
-    getEditorDraft(db, ids.stale3);
-    addVersion(db, ids.stale3, currentVersion(db, ids.stale3).package, { createdBy: 'owner', note: 'Another version', actor: 'owner' });
+    leaveDraftBehind(db, ids.stale3);
     ids.unreadable = readyVideo(db, settings, file, 'Unreadable draft');
     getEditorDraft(db, ids.unreadable);
     db.run("UPDATE edit_drafts SET project_json = '{broken' WHERE content_id = ?", ids.unreadable);

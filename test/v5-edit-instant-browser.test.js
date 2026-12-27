@@ -20,6 +20,7 @@ import { getEditorDraft } from '../src/content/edit-drafts.js';
 import { addVersion, currentVersion } from '../src/content/store.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { settingsFor } from './helpers.js';
+import { leaveDraftBehind } from './edit-draft-behind.mjs';
 import { wordsOf } from './editor-ai-pass-helpers.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -154,8 +155,7 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     ids.long = video('Lambi recording: saath ghante ki baat', LONG, long);
     ids.long2 = video('Lambi recording: dusri', LONG, long);
     ids.stale = video('Purana draft', SHORT, short);
-    getEditorDraft(db, ids.stale);
-    addVersion(db, ids.stale, currentVersion(db, ids.stale).package, { createdBy: 'owner', note: 'Another version', actor: 'owner' });
+    leaveDraftBehind(db, ids.stale);
     const ofKind = (title, change, createdBy = 'owner') => {
       const { contentId } = createRecording(db, settings, { title });
       addVersion(db, contentId, change(currentVersion(db, contentId).package), { createdBy, note: title, actor: 'owner' });
