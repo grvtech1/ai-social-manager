@@ -2,7 +2,7 @@
 // v5-edit-route-kit.js: the selection bar, the panel, the text, the timeline, Undo, the keys and what the player plays.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fakeVideo, open as openEdit } from './v5-edit-route-kit.js';
+import { fakeVideo, open as openEdit, WORDS } from './v5-edit-route-kit.js';
 import { CLIP, LAY, PICTURE, PLACES } from './v5-over-fixture.js';
 import { captionStyle } from '../public/v5/features/edit/cap.model.js';
 import { createCaptionStage } from '../public/v5/features/edit/cap.stage.js';
@@ -157,4 +157,112 @@ test('while a clip fills the upper half the live caption stands on the line betw
   stage.at(3);
   const seam = Number(svg.innerHTML.match(/ y="(\d+)"/)[1]);
   assert.equal(low - seam, 1500 - 1172);
+});
+
+const GONE = Object.freeze({ code: 'validation_failed', message: 'This file is gone from this computer. Choose another one.' });
+const inDraft = (p) => p.truth().editSettings.inserts.map((x) => x.file.place);
+const steps = (p) => p.writes.map((w) => w.path.split('/').at(-1));
+/** His clip over the words 2 to 6, its panel open; the next change waits for its answer. */
+async function placed(t) {
+  const p = await open(t);
+  await select(p, 2, 6);
+  await p.click({ sel: 'over' });
+  await p.click({ ovFile: CLIP.id });
+  p.hold();
+  return p;
+}
+
+test('a change that is refused after its panel was closed is a lost change: the page says it, Next stops and leaving asks', async (t) => {
+  const p = await placed(t);
+  p.refuseWrite(2, 422, GONE);
+  await p.click({ ovPlace: 'above' });
+  await p.click({ ovDo: 'close' });
+  await p.release();
+  assert.deepEqual(inDraft(p), ['full']);
+  assert.match(p.shown('#e-doc'), /This file is gone from this computer/);
+  assert.equal(p.leave(), true);
+  await p.click({}, { id: 'e-next' });
+  assert.ok(!steps(p).includes('apply'), steps(p).join());
+});
+
+test('a refused change with Next behind it stops Next', async (t) => {
+  const p = await placed(t);
+  p.refuseWrite(2, 422, GONE);
+  await p.click({ ovPlace: 'above' });
+  await p.click({}, { id: 'e-next' });
+  await p.release();
+  assert.equal(steps(p).length, 2, 'the place, once, and nothing after it');
+  assert.equal(globalThis.window.location.hash, '');
+  assert.match(p.shown('#e-ov'), /This file is gone from this computer/, 'the panel says why');
+  assert.match(p.shown('#e-head'), /Your last change may not be saved/);
+  assert.equal(p.leave(), true);
+});
+
+test('a refusal is never told in the panel of another file', async (t) => {
+  const p = await placed(t);
+  await p.release();
+  await p.click({ ovDo: 'close' });
+  await select(p, 8, 11);
+  await p.click({ sel: 'over' });
+  await p.click({ ovFile: PICTURE.id });
+  p.hold();
+  p.refuseWrite(3, 422, GONE);
+  await p.click({ ovPlace: 'above' });
+  await p.click({ ins: '1', over: '2' });
+  await p.release();
+  assert.match(p.shown('#e-ov'), /<h2 tabindex="-1">Your clip</);
+  assert.doesNotMatch(p.shown('#e-ov'), /gone from this computer/);
+  assert.match(p.shown('#e-doc'), /gone from this computer/);
+});
+
+test('he changes his mind before the app has answered: the last press counts, and nothing is sent twice', async (t) => {
+  const p = await placed(t);
+  await p.click({ ovPlace: 'above' });
+  await p.click({ ovPlace: 'full' });
+  await p.release();
+  assert.deepEqual(inDraft(p), ['full']);
+  const q = await placed(t);
+  await q.click({ ovPlace: 'above' });
+  await q.click({ ovPlace: 'above' });
+  await q.click({ ovDo: 'play' });
+  await q.release();
+  assert.deepEqual([inDraft(q), q.writes.length], [['above'], 2]);
+  await q.click({ travel: 'undo' });
+  assert.match(q.shown('#e-ov'), /data-ov-place="full" aria-pressed="true"/, 'Undo is seen: nothing old is kept over it');
+});
+
+test('what is on its way goes along to other words', async (t) => {
+  const p = await placed(t);
+  await p.click({ ovPlace: 'above' });
+  await p.click({ ovDo: 'move' });
+  await p.click(word(8));
+  await p.click(word(12));
+  await p.click({ sel: 'over' });
+  await p.release();
+  assert.deepEqual(p.truth().editSettings.inserts.map((x) => [x.fromWord, x.file.place]), [[8, 'above']]);
+});
+
+test('no clear reply: the open panel says it too', async (t) => {
+  const p = await open(t);
+  await select(p, 2, 6);
+  await p.click({ sel: 'over' });
+  p.refuseWrites(500, { code: 'internal_error', message: 'x' });
+  await p.click({ ovFile: CLIP.id });
+  assert.match(p.shown('#e-ov'), /No clear reply\. Your change may have gone through/);
+  assert.match(p.shown('#e-head'), /No clear reply/);
+});
+
+test('the first of his two presses is on a long word: the second one ends the choice and cuts nothing', async (t) => {
+  const words = WORDS.map((w, i) => (i === 5 ? { ...w, end: w.start + 0.85 } : i === 6 ? { ...w, start: w.start + 0.36 } : w));
+  let taken = 'Your opening clip plays over these words.';
+  const p = await open(t, { words, reads: { '/api/content/cnt_1/editor/over': () => ({ taken, places: PLACES, lay: LAY, used: [], files: FILES, next: null }) } });
+  await select(p, 0, 3);
+  await p.click({ sel: 'over' });
+  taken = null;
+  await p.click(word(5));
+  assert.doesNotMatch(p.shown('#e-ov'), /data-ov-file/);
+  await p.click(word(9));
+  assert.deepEqual(p.writes, []);
+  assert.match(asked(p).at(-1), /fromWord=5&toWord=9/);
+  assert.match(p.shown('#e-ov'), /data-ov-file/);
 });

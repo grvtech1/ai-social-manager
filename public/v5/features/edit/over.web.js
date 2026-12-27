@@ -6,8 +6,8 @@ import { sayOf, WEB_ADDRESS } from './fx.page.form.js';
 
 const BLANK = Object.freeze({ open: false, url: '', top: '', busy: false, said: '' });
 
-/** words() -> what he chooses a file for now, or null; arrived(assetId): the picture is there, and these are still the words. */
-export function createOverWeb({ api, id, words, arrived, changed, signal }) {
+/** words() -> what he chooses a file for now, or null; arrived(assetId): the picture is there, and these are still the words; late(): it is there, and he has gone on to something else. */
+export function createOverWeb({ api, id, words, arrived, late, changed, signal }) {
   const web = pageApi(api);
   let f = BLANK;
   const set = (patch) => { f = Object.freeze({ ...f, ...patch }); };
@@ -21,7 +21,7 @@ export function createOverWeb({ api, id, words, arrived, changed, signal }) {
     try {
       const { asset } = await web.capture(id, { url, top: f.top.trim(), tall: true });
       set(BLANK);
-      if (!signal.aborted && forWords && words() === forWords) await arrived(asset.id);
+      if (!signal.aborted) { if (forWords && words() === forWords) await arrived(asset.id); else late(); }
     } catch (err) {
       set({ busy: false, said: sayOf(err) });
     }

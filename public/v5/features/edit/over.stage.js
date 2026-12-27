@@ -10,6 +10,7 @@ import { EDGE, fillOf, PAPER, PRINT_FOCUS, printOf, TURN, WASH } from './over.sh
 const SCALE = 0.5; // the canvas is half the size of the video
 const DRIFT = 0.12; // s: a clip that is further off than this is put right while it plays
 const STILL = 1 / 60;
+const BROKE_OFF = 2; // MediaError: the network, not the clip
 
 export function createOverStage({ box, video, onRead = () => {}, onReady = () => {}, onTrouble = () => {}, signal, win = globalThis }) {
   const doc = win.document;
@@ -26,17 +27,20 @@ export function createOverStage({ box, video, onRead = () => {}, onReady = () =>
     drop(one.key);
     take(one, one.item.url, one.item.moving);
   }
-  function take(one, url, moving) {
+  /** `said`: what the panel is told about a clip once this picture of it can be seen ('': it plays). */
+  function take(one, url, moving, said = '') {
     const el = doc.createElement(moving ? 'video' : 'img');
     const file = { el, moving, item: one.item, bad: false };
     held.set(one.key, file);
     if (moving) Object.assign(el, { muted: true, playsInline: true, preload: 'auto' });
-    const here = () => { paint(); onReady(); };
+    const here = () => { paint(); onReady(); if (one.item.moving) onTrouble(one.item.id, said); };
     listen(el, moving ? 'loadeddata' : 'load', here);
     listen(el, 'error', () => {
       if (held.get(one.key) !== file) return;
-      // a clip this browser cannot play is shown as one still of it, and the panel says so
-      if (moving) { onTrouble(one.item.id); take(one, pictureOf(one.item, one.start), false); } else file.bad = true;
+      // a clip that does not play is shown as one still of it, and the panel says so. A missing file and a clip this browser cannot
+      // play fail in the same way: only when the still comes, the clip itself is there.
+      if (moving) take(one, pictureOf(one.item, one.start), false, el.error?.code === BROKE_OFF ? 'unread' : 'still');
+      else { file.bad = true; if (one.item.moving) onTrouble(one.item.id, 'unread'); }
       paint();
     });
     if (moving) {

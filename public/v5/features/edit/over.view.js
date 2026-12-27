@@ -18,6 +18,8 @@ function sheet({ title, on = '', seconds = 0, note = '', say = '' }, body) {
 ${on ? html`<p class="fxp-on">${OVER.on} <q>${on}</q> <span class="ov-secs">${secondsText(seconds)}</span></p>` : ''}${note ? html`<p class="fxp-note">${note}</p>` : ''}<p class="fxp-say">${say}</p>${body}</section>`;
 }
 
+const unread = (why) => html`<p class="fxp-note" role="alert">${fmt(OVER.readFailed, { why })} <button type="button" class="link" data-ov-do="again">${OVER.again}</button></p>`;
+
 // ---- choosing ----
 function fileView(item, { current, busy }) {
   const shown = pictureOf(item);
@@ -43,7 +45,7 @@ export function chooseView(head, { files = [], next = null, q = '', busy = '', w
   const ways = html`${tile('bring', 'upload', OVER.bring)}${tile('web', 'web', OVER.web, html` aria-expanded="${web.open}"`)}`;
   const none = busy || why ? '' : files.length ? '' : html`<p class="ov-none">${q ? fmt(OVER.nothing, { q }) : OVER.none}</p>`;
   const wait = busy === 'list' ? html`<p class="ov-none">${OVER.reading}</p>` : '';
-  const failed = why ? html`<p class="fxp-note" role="alert">${fmt(OVER.readFailed, { why })} <button type="button" class="link" data-ov-do="again">${OVER.again}</button></p>` : '';
+  const failed = why ? unread(why) : '';
   const older = next ? html`<button type="button" class="btn sm" data-ov-do="older"${busy ? html` aria-disabled="true"` : ''}>${busy === 'older' ? OVER.olderBusy : OVER.older}</button>` : '';
   return sheet({ title: OVER.title, ...head }, html`<label class="ov-find"><span class="lb">${OVER.find}</span><input type="search" data-ov-find value="${q}" maxlength="80" autocomplete="off"></label>
 <div class="fxp-web ov-web">${web.open ? webView(web) : ''}</div><ul class="ov-files"${busy ? html` aria-busy="true"` : ''} aria-label="${OVER.yours}">${ways}${files.map((f) => fileView(f, { current, busy: busy === 'putting' }))}</ul>${wait}${none}${failed}
@@ -65,9 +67,9 @@ function partView(item, part, need) {
 /** A clip that ends before the words do: what the video shows then, with the press that helps. */
 function shortView(item, part, need, fewer) {
   const r1 = (s) => Math.round(s * 10) / 10;
-  const says = part.short ? fmt(OVER.short, { clip: r1(item.seconds), words: r1(need), rest: r1(part.rest) }) : fmt(OVER.late, { rest: r1(part.rest) });
-  const help = !part.short ? html`<button type="button" class="btn sm" data-ov-do="earlier">${OVER.earlier}</button>`
-    : fewer ? html`<button type="button" class="btn sm" data-ov-do="fewer">${OVER.fewer}</button>` : '';
+  const says = part.short && !part.start ? fmt(OVER.short, { clip: r1(item.seconds), words: r1(need), rest: r1(part.rest) }) : fmt(OVER.late, { rest: r1(part.rest) });
+  const help = fewer ? html`<button type="button" class="btn sm" data-ov-do="fewer">${OVER.fewer}</button>`
+    : part.start ? html`<button type="button" class="btn sm" data-ov-do="earlier">${OVER.earlier}</button>` : '';
   return html`<div class="ov-short"><p>${says}</p>${help}</div>`;
 }
 
@@ -98,12 +100,12 @@ function placesView(places, current, drawn) {
 /**
  * head: { on, seconds, note, say }; item: the file; part (partOf) or null while its length is not known; need: seconds of the
  * words; places; place; drawn: { him, file, size, lay, whole } for the small pictures; fewer: whether fewer words would help;
- * playing; still: this browser cannot play the clip.
+ * playing; trouble: why the player does not show the clip ('still': this browser cannot play it, 'unread', or '').
  */
-export function adjustView(head, { item, part, need, places, place, drawn, fewer = false, playing = false, still = false }) {
+export function adjustView(head, { item, part, need, places, place, drawn, fewer = false, playing = false, trouble = '' }) {
   const wait = item.moving && !part ? html`<p class="ov-none">${OVER.loading}</p>` : '';
   const longer = part && !part.short && part.latest > 0;
-  const about = [item.moving ? OVER.mute : OVER.grows, item.ai ? OVER.made : '', still ? OVER.stillOnly : ''].filter(Boolean).join(' ');
+  const about = [item.moving ? OVER.mute : OVER.grows, item.ai ? OVER.made : '', OVER.troubles[trouble] ?? ''].filter(Boolean).join(' ');
   return sheet({ title: item.moving ? OVER.isClip : OVER.isPicture, ...head }, html`${wait}${longer ? partView(item, part, need) : ''}${part?.rest ? shortView(item, part, need, fewer) : ''}
 ${placesView(places, place, drawn)}<p class="fxp-help">${about}</p>
 <div class="fxp-acts"><button type="button" class="btn sm k" data-ov-do="play">${playing ? OVER.stop : OVER.play}</button><button type="button" class="btn sm" data-ov-do="other">${OVER.other}</button></div>
@@ -117,4 +119,5 @@ ${move ? html`<div class="fxp-acts"><button type="button" class="btn sm" data-ov
 /** The file is gone, or (with `move`) all its words are cut: only what still helps. */
 export const lostView = (head, why, { move = false } = {}) => sheet({ title: OVER.title, ...head, note: why }, html`<div class="fxp-acts">${move ? html`<button type="button" class="btn sm k" data-ov-do="move">${OVER.move}</button>` : html`<button type="button" class="btn sm k" data-ov-do="other">${OVER.other}</button>`}<button type="button" class="link fxp-remove" data-ov-do="off">${OVER.off}</button></div>`);
 
-export const waitView = (head) => sheet({ title: OVER.title, ...head }, html`<p class="ov-none">${OVER.loading}</p>`);
+/** Nothing is known of the file yet. `why`: the app could not be asked. */
+export const waitView = (head, why = '') => sheet({ title: OVER.title, ...head }, why ? unread(why) : html`<p class="ov-none">${OVER.loading}</p>`);

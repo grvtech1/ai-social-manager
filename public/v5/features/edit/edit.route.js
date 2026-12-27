@@ -385,7 +385,7 @@ export async function mount(view, route) {
   const failedMarks = new WeakSet();
   let lastMark = null;
   // `readOnly`: it asks and changes nothing (Compare, Suggest): its failure is told where it was asked, never counted as a lost change, and Undo ignores it.
-  function run(task, { onError, retry = true, words = null, mark = {}, track = true, readOnly = false } = {}) {
+  function run(task, { onError, noReply, retry = true, words = null, mark = {}, track = true, readOnly = false } = {}) {
     if (!readOnly) waiting += 1; // a question is not a change of his: leaving does not wait for it
     if (track && !readOnly) lastMark = mark;
     return queue.add(async () => {
@@ -409,6 +409,7 @@ export async function mount(view, route) {
         if (!here()) return;
         if (!answered || lostReply(err)) {
           set({ unsure: true });
+          noReply?.(WRITE.unknown);
           if (onError) set({ headError: WRITE.unknown });
           else set({ docError: WRITE.unknown });
           return;
@@ -439,10 +440,11 @@ export async function mount(view, route) {
   const wire = (command, refused = (text) => { set({ docError: text, offer: null }); drawDoc(); }) => {
     try { return [command].flat().flatMap((c) => rolls.wire(c)); } catch (err) { refused(err.message); return null; }
   };
-  // Several commands are one step (one Undo). `refused(text)`: the panel that asked says why not, instead of the text.
+  // Several commands are one step (one Undo). `refused(text)`: the panel that asked says why not, instead of the text. When that panel has gone (false), or Next
+  // waits behind the change, it is a lost change like any other.
   const send = (command, after, refused) => {
     const list = blocked() ? null : wire(command, refused);
-    return list ? run(async () => { applyDraft(await calls.commands(id, s.draft.rev, list)); after?.(); }, { retry: false, onError: refused && ((err) => { refused(why(err)); return 'said'; }) }) : undefined;
+    return list ? run(async () => { applyDraft(await calls.commands(id, s.draft.rev, list)); after?.(); }, { retry: false, noReply: refused, onError: refused && ((err) => (refused(why(err)) !== false && !ui.nextBusy ? 'said' : null)) }) : undefined;
   };
   // Only some of his words are played (play.only.js); wholeAgain(): he moves the player himself, so an effect going round and those words end.
   const only = createPlayOnly({ state: () => ({ doc, clock }), changed: () => ov.playing(), player: { play: () => { if (rolls.video()?.paused) player?.toggle(); },

@@ -112,12 +112,19 @@ test('an app that does not answer is not asked again with every drawing', async 
   const { files, asked, answer, drawn, wait } = desk();
   files.need([CLIP.id]);
   await answer(new Error('no'));
-  assert.equal(drawn(), 0);
+  assert.deepEqual([drawn(), files.trouble()], [1, 'no'], 'the panel can say why nothing is there');
   files.need([CLIP.id]);
   assert.equal(asked.length, 1);
   wait(6000);
   files.need([CLIP.id]);
   assert.equal(asked.length, 2);
+  await answer(new Error('no'));
+  files.retry();
+  assert.equal(files.trouble(), '');
+  files.need([CLIP.id]);
+  assert.equal(asked.length, 3, '"Try again" does not wait');
+  await answer({ used: [CLIP] });
+  assert.equal(files.trouble(), '');
 });
 
 test('the shape of a file, and a length the app does not know, come from the player and stay', async () => {

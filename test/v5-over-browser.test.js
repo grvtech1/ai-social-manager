@@ -373,6 +373,20 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
     }
   });
 
+  await t.test('other words: the search box is empty again, and all his files are there', async () => {
+    await open(1440);
+    await select(await wordOf(2, 0), 6);
+    await click(page, '.esel [data-sel="over"]');
+    await wait(`document.querySelectorAll('.ovp [data-ov-file]').length === 7`);
+    await click(page, '.ovp [data-ov-find]');
+    await type(page, 'planner');
+    await wait(`document.querySelectorAll('.ovp [data-ov-file]').length === 1`);
+    await select(await wordOf(4, 0), 5);
+    await click(page, '.esel [data-sel="over"]');
+    await wait(`document.querySelectorAll('.ovp [data-ov-file]').length === 7`);
+    assert.equal(await evalJs(`document.querySelector('.ovp [data-ov-find]').value`), '');
+  });
+
   await t.test('with less movement asked for nothing starts by itself', async () => {
     await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     await open(1440);
@@ -385,5 +399,33 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
     assert.equal(await evalJs(`document.querySelector('#e-video').paused`), true);
     await wait(`document.querySelector('.ov-canvas')?.hidden === false`);
     await page.guards(1440);
+  });
+
+  await t.test('on a phone: a finger that scrolls the page over the strip changes nothing, one that goes sideways moves the part', async (t) => {
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await open(390);
+    await click(page, `.tx .tag.lk-file[data-over="${await wordOf(4, 0)}"]`);
+    await wait(`document.querySelector('.ovp [data-ov-strip]') !== null && document.querySelector('.ovp .ov-at') !== null`, 30_000);
+    await still();
+    await evalJs(`(() => { window.taken = 0; document.addEventListener('pointercancel', () => { window.taken += 1; }, true); })()`);
+    const before = page.calls.length;
+    const changes = () => page.calls.slice(before).filter(([method, url]) => method !== 'GET' && url.includes('/api/')).length;
+    const from = await startsAt();
+    const finger = async (points) => {
+      const box = await strip();
+      const at = ([x, y]) => [{ x: box.x + box.w * x, y: box.y + box.h / 2 + y }];
+      await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(points[0]) });
+      for (const p of points.slice(1)) { await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(p) }); await sleep(40); }
+      await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(700);
+    };
+    await finger([[0.9, 0], [0.9, -20], [0.9, -45], [0.9, -80], [0.9, -120]]);
+    t.diagnostic(`the browser took ${await evalJs('window.taken')} finger for the page`);
+    assert.deepEqual([await startsAt(), changes()], [from, 0]);
+    await finger([[0.3, 0], [0.4, 0], [0.55, 0], [0.7, 0]]);
+    await saved();
+    assert.notEqual(await startsAt(), from);
+    assert.equal(changes(), 1);
+    await seen('finger-390');
   });
 });

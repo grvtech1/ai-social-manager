@@ -67,7 +67,7 @@ test('words something else stands on: he is told, and a press on words chooses o
   assert.deepEqual(s.me.picking(30), { from: 30, to: 30 });
   s.select(30, 30);
   s.me.ranged();
-  assert.match(s.text(), /These words last 0\.4 s/);
+  assert.doesNotMatch(s.text(), /These words last/, 'one press is not a choice yet');
   assert.deepEqual(s.me.picking(28), { from: 28, to: 30 }, 'the second press ends the run, either way round');
   s.select(28, 30);
   s.me.ranged();
@@ -346,4 +346,122 @@ test('while the page is taken he can go on: a picture that comes too late is amo
   assert.deepEqual(s.inserts().map((x) => x.file.assetId), [CLIP.id]);
   await s.press({ ovDo: 'other' });
   assert.match(s.html(), /data-ov-file="ast_page"/);
+});
+
+test('one word alone: he presses it twice', async () => {
+  const s = await screen({ answer: (q) => ({ taken: q.fromWord === '14' ? 'Your opening clip plays over these words.' : null }) });
+  await s.open(14, 19);
+  const press = async (i) => { const { from, to } = s.me.picking(i); s.select(from, to); s.me.ranged(); await s.settle(); };
+  await press(30);
+  assert.equal(s.asked.length, 1, 'the app is asked when he has chosen');
+  await press(30);
+  assert.match(s.text(), /These words last 0\.4 s\. Choose words that last at least 0\.8 s\./);
+  await press(28);
+  await press(31);
+  assert.equal(s.asked.at(-1).fromWord, '28', 'after a choice that would not do he begins again');
+});
+
+test('a finger that scrolls the page over the strip changes nothing; one that goes sideways drags it, a tap beside the frame brings it', async () => {
+  const s = await screen({ inserts: [at(14, 19, { start: 6 })] });
+  s.me.openInsert(1, false);
+  const start = () => s.stage.plan.list[0].start;
+  s.down(0.9, 'touch');
+  assert.equal(start(), 6, 'the finger is down, nothing moves yet');
+  s.move(0.905);
+  assert.equal(start(), 6);
+  await s.cancel();
+  assert.deepEqual([start(), s.sent], [6, []]);
+  s.down(0.21, 'touch');
+  s.move(0.5);
+  assert.ok(start() > 14, String(start()));
+  await s.cancel();
+  assert.deepEqual([start(), s.sent], [6, []], 'taken away in the middle: as it was');
+  s.down(0.21, 'touch');
+  s.move(0.41);
+  await s.up(0.41);
+  assert.deepEqual(starts(s), [12]);
+  s.down(0.9, 'touch');
+  await s.up(0.9);
+  assert.equal(s.sent.length, 2, 'a tap');
+  assert.ok(start() > 25, String(start()));
+});
+
+test('his files that could not be read once: the panel says why, and "Try again" asks at once', async () => {
+  let down = true;
+  const s = await screen({ inserts: [at(14, 19)], answer: () => { if (down) throw new Error('The app did not answer.'); return {}; } });
+  s.me.openInsert(1, false);
+  await s.settle();
+  assert.match(s.text(), /Your files could not be read\. The app did not answer\. Try again/);
+  assert.doesNotMatch(s.text(), /Reading the clip/);
+  down = false;
+  await s.press({ ovDo: 'again' });
+  assert.match(s.text(), /Your clip Close .*Where it stands/);
+});
+
+test('fewer words count from the second he chose; when none are left there, starting earlier helps', async () => {
+  const s = await screen({ inserts: [at(14, 19, { start: 1 })], files: [{ ...CLIP, seconds: 2.6 }] });
+  s.me.openInsert(1, false);
+  assert.match(s.text(), /The clip ends before the words do\. Its last picture stays for 1\.3 s\. Use fewer words/);
+  await s.press({ ovDo: 'fewer' });
+  assert.deepEqual(s.inserts().map((x) => [x.fromWord, x.toWord, x.file.start]), [[14, 16, 1]]);
+  assert.match(s.text(), /it moves until the end/);
+  assert.doesNotMatch(s.text(), /Its last picture stays/, 'and that is true');
+  const late = await screen({ inserts: [at(14, 19, { start: 2 })], files: [{ ...CLIP, seconds: 2.6 }] });
+  late.me.openInsert(1, false);
+  assert.match(late.text(), /Its last picture stays for 2\.3 s\. Start it earlier/);
+  await late.press({ ovDo: 'earlier' });
+  assert.deepEqual(starts(late), [0]);
+  assert.match(late.text(), /This clip is 2\.6 s, the words are 2\.9 s\. .*Use fewer words/);
+});
+
+test('other words: the search box is a new one, so what it shows is what is searched', async () => {
+  const s = await screen();
+  // a page that keeps what he has typed when the panel is drawn over (core/draw-parts.js): the stand-in changes nothing then
+  Object.assign(s.slots['#e-ov'], { childNodes: [], ownerDocument: { createElement: () => ({ content: { childNodes: [] } }) } });
+  await s.open(14, 19);
+  s.type('receipt');
+  await s.pass(250);
+  await s.open(30, 35);
+  assert.match(s.html(), /<q>w30 /, 'drawn anew');
+  assert.deepEqual([s.asked.at(-1).fromWord, s.asked.at(-1).q ?? ''], ['30', '']);
+  await s.pass(1000);
+  assert.equal(s.asked.length, 3, 'and an old search does not come after it');
+});
+
+test('a page that comes after he chose other words: the list is read again and says that it is there', async () => {
+  let come;
+  const s = await linked({ capture: (body, add) => new Promise((done) => { come = () => { add(PAGE); done(PAGE); }; }) });
+  await s.press({ ovDo: 'getpage' });
+  await s.open(30, 35);
+  assert.doesNotMatch(s.html(), /data-ov-file="ast_page"/);
+  come();
+  await s.settle();
+  await s.settle();
+  assert.match(s.html(), /data-ov-file="ast_page"/);
+  assert.match(s.text(), /The picture of the web page is in your files now\./);
+  assert.deepEqual(s.inserts(), [], 'he chose it for other words');
+});
+
+test('a clip that cannot be shown: the browser that does not play it is one thing, a file that cannot be read another', async () => {
+  const s = await screen({ inserts: [at(14, 19)] });
+  s.me.openInsert(1, false);
+  s.stage.hooks.onTrouble(CLIP.id, 'still');
+  assert.match(s.text(), /This browser cannot play this clip/);
+  s.stage.hooks.onTrouble(CLIP.id, 'unread');
+  assert.match(s.text(), /The app could not read this clip/);
+  assert.doesNotMatch(s.text(), /This browser cannot play/);
+  s.stage.hooks.onTrouble(CLIP.id, '');
+  assert.doesNotMatch(s.text(), /could not read|cannot play/, 'it was read after all');
+});
+
+test('a new file that is still on its way counts as not saved, also when the panel has gone', async () => {
+  const s = await screen();
+  await s.open(14, 19);
+  assert.equal(s.me.unsaved(), 0);
+  s.adders[0].sending = true;
+  assert.equal(s.me.unsaved(), 1);
+  await s.press({ ovDo: 'close' });
+  assert.equal(s.me.unsaved(), 1);
+  s.adders[0].sending = false;
+  assert.equal(s.me.unsaved(), 0);
 });
