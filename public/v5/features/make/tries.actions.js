@@ -1,9 +1,10 @@
 // UI3, "Other tries" of the voice: reads them once for each version of the video (nothing is drawn for a voice that keeps
 // none), remembers his choices, and sends them all in one press. A new choice makes a new version and ends an OK without the
-// server asking, so the screen asks first.
+// server asking, so the screen reads the video again and asks first.
 import { focusInPlace } from '../../core/focus-in-place.js';
+import { fmt } from '../../strings/en.js';
 import { TRIES as T } from '../../strings/en.make-files.js';
-import { errorParts } from './make.api.js';
+import { errorParts, plainError } from './make.api.js';
 import { lineApi } from './line.api.js';
 import { selectionsOf, triesOf } from './tries.model.js';
 
@@ -35,14 +36,23 @@ export function createTries(ctx) {
     const t = now();
     const selections = selectionsOf(t.data, t.picks);
     if (t.busy || !selections.length || !ctx.state.canWrite) return;
+    const stop = (error) => { set({ busy: false, error, fix: '' }); ctx.draw(); };
+    set({ busy: true, ask: false, error: '', fix: '' });
+    ctx.draw();
+    try {
+      await ctx.refresh(); // an OK or a post made on the phone or in another tab meanwhile
+    } catch (err) {
+      if (ctx.alive()) stop(fmt(T.notRead, { why: plainError(err) }));
+      return;
+    }
+    if (!ctx.alive()) return;
+    if (ctx.state.versionId !== t.data.versionId) { stop(T.stale); return; }
     if (!yes && (ctx.state.approval.approved || ctx.state.approval.scheduled)) {
-      set({ ask: true, error: '', fix: '' });
+      set({ busy: false, ask: true });
       ctx.draw();
       focusInPlace(ctx.$('[data-tries="cancel"]')); // never the yes: a second Enter must not send
       return;
     }
-    set({ busy: true, ask: false, error: '', fix: '' });
-    ctx.draw();
     try {
       await calls.chooseTries(ctx.id, t.data.versionId, selections);
     } catch (err) {

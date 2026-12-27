@@ -28,6 +28,13 @@ export const dailyPatch = (form, options) => ({
   ...(options?.creator?.set ? { creator: { onCover: form.onCover } } : {}),
 });
 
+/** The options with what the app has just taken, for a slip that cannot be read again. */
+const withSaved = (options, f) => ({
+  ...options, template: f.template,
+  daily: { ...options.daily, perDay: f.perDay, ai: f.ai, aiNote: f.aiNote },
+  creator: { ...options.creator, onCover: f.onCover },
+});
+
 /** load() -> the options; save(imagePosts) writes them. */
 export function createDaily({ load, save, onChange = () => {} }) {
   let st = Object.freeze({ open: false, phase: 'idle', options: null, form: null, busy: false, say: '', bad: false });
@@ -59,14 +66,15 @@ export function createDaily({ load, save, onChange = () => {} }) {
   async function press() {
     if (st.busy || !st.form) return;
     set({ busy: true, say: '', bad: false });
+    const sent = st.form;
     try {
-      await save(dailyPatch(st.form, st.options));
+      await save(dailyPatch(sent, st.options));
     } catch (err) {
-      if (lostReply(err)) await read({ busy: false, say: D.unsure, bad: true }); // the slip then shows what the app holds
-      else set({ busy: false, say: fmt(D.failed, { why: whyText(err) }), bad: true });
+      if (!lostReply(err)) set({ busy: false, say: fmt(D.failed, { why: whyText(err) }), bad: true });
+      else if (!(await read({ busy: false, say: D.unsure, bad: true }))) set({ say: D.unsure }); // read: the slip shows what the app holds
       return;
     }
-    await read({ busy: false, say: D.saved, bad: false });
+    if (!(await read({ busy: false, say: D.saved, bad: false }))) set({ options: withSaved(st.options, sent), say: D.savedUnread, bad: false });
   }
 
   return Object.freeze({ state: () => st, open, pick, save: press, retry: () => { set({ phase: 'loading', say: '' }); return read(); } });

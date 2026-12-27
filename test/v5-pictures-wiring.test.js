@@ -68,9 +68,10 @@ test('the calls: reading sends nothing but GETs; a write exists only as a named 
   assert.deepEqual(seen, [['GET', '/api/image-posts', undefined], ['GET', '/api/image-posts/ip_a1', undefined]]);
   seen.length = 0;
   const calls = picturesApi(api, 'ip_a1');
-  assert.deepEqual(Object.keys(calls).sort(), ['approve', 'markPosted', 'postBoth', 'postFacebook', 'postInstagram', 'reject', 'sendFacebookAgain']);
+  assert.deepEqual(Object.keys(calls).sort(), ['approve', 'approveSmall', 'markPosted', 'postBoth', 'postFacebook', 'postInstagram', 'reject', 'sendFacebookAgain']);
   assert.equal(seen.length, 0, 'making the calls object sends nothing');
   await calls.approve();
+  await calls.approveSmall();
   await calls.reject('Too wordy');
   await calls.postBoth();
   await calls.postInstagram();
@@ -80,6 +81,7 @@ test('the calls: reading sends nothing but GETs; a write exists only as a named 
   await calls.markPosted('instagram', '');
   assert.deepEqual(seen, [
     ['POST', '/api/image-posts/ip_a1/approve', {}],
+    ['POST', '/api/image-posts/ip_a1/approve', { smallText: true }],
     ['POST', '/api/image-posts/ip_a1/reject', { reason: 'Too wordy' }],
     ['POST', '/api/image-posts/ip_a1/publish-all', {}],
     ['POST', '/api/image-posts/ip_a1/publish', {}],

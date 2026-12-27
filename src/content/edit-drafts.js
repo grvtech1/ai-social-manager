@@ -21,6 +21,7 @@ import { BATCH_KINDS, MAX_DRAFT_BYTES, MAX_HISTORY, appendEntries, batchEntry, c
 import { historyContext } from './edit-history-context.js';
 import { bakedNotice } from './baked.js';
 import { assertReelFile, finishedReelOf, keepReel } from './finished-reel.js';
+import { withChangedFiles } from './line-facts.js';
 import { insertNotes } from './insert-notes.js';
 import { assertBehindOff, effectNotes, effectsOf } from './edit-effects.js';
 import { captionSaveContext, withAnchoredLegacyCues } from './caption-anchor-context.js';
@@ -113,6 +114,18 @@ function createRow(db, id, version) {
 export function hasDraftSteps(db, id) {
   const row = db.get('SELECT commands_json FROM edit_drafts WHERE content_id = ?', id);
   return Boolean(row) && JSON.parse(row.commands_json).length > 0;
+}
+
+/**
+ * A version made outside Edit would leave his unsaved changes there behind (Edit takes no step on a draft of an older
+ * version): refused while there are some. A draft that is stale already loses nothing more; an unreadable one holds nothing.
+ */
+export function assertEditSaved(db, id) {
+  const row = readRow(db, id);
+  if (!row || row.base_version_id !== currentVersion(db, id)?.id) return;
+  const project = parseJson(row.project_json, null);
+  const base = parseJson(row.base_json, null);
+  if (project && base && !sameProject(project, base)) throw conflict('You have changes in Edit that are not saved', 'Open Edit, save or reset them, then do this again.');
 }
 
 export function getEditorDraft(db, id) {
@@ -442,7 +455,8 @@ export function applyEditorDraft(db,settings,id,rev) {
     assertEditableState(db,id);
     assertNoMutatingJob(db,id);
     assertMusic(db,id,draft.project.package.editSettings?.music);
-    const nextPackage = withAnchoredLegacyCues(db, previous, draft.project.package); // old captions that map exactly get their anchor now
+    const anchored = withAnchoredLegacyCues(db, previous, draft.project.package); // old captions that map exactly get their anchor now
+    const nextPackage = withChangedFiles(db, previous.package, anchored); // a replaced clip brings its own credit
     // A previous editor join is derived media for its immutable version. Carry it into the next
     // package when the owner changed only visual/audio controls, never their selected take plan.
     const previousNeedsJoin=Boolean(db.get("SELECT id FROM jobs WHERE type='takes.join' AND json_extract(payload_json,'$.editorVersionId')=? LIMIT 1",previous.id));

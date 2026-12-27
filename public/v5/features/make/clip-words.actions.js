@@ -9,7 +9,7 @@ const soft = (p) => p.catch(() => null);
 /** ctx = the Make screen's; copyText (tests) = (words) => Promise. */
 export function createClipWords(ctx, { copyText = (words) => navigator.clipboard.writeText(words) } = {}) {
   const calls = lineApi(ctx.api);
-  let asked = null; // the version the answers were asked for: a failed read is not repeated on every redraw
+  let asked = null; // the version the answers were asked for: a failed read is not repeated on every redraw, only on his press
 
   /** Called after every draw: loads when the line on screen needs it and this version has not been asked for. */
   async function wanted() {
@@ -20,6 +20,12 @@ export function createClipWords(ctx, { copyText = (words) => navigator.clipboard
     if (!ctx.alive() || asked !== state.versionId) return;
     ctx.set({ clipInfo: clipInfoOf(state.versionId, clips, presenter) });
     ctx.draw();
+  }
+  async function again() {
+    asked = null;
+    ctx.set({ clipInfo: null, clipCopy: null });
+    ctx.draw();
+    await wanted();
   }
   async function copy() {
     const line = selectedLine(ctx.state, ctx.ui.selected);
@@ -33,5 +39,5 @@ export function createClipWords(ctx, { copyText = (words) => navigator.clipboard
     ctx.set({ clipCopy: { lineId: line.lineId, ok, words } });
     ctx.draw();
   }
-  return Object.freeze({ wanted, copy });
+  return Object.freeze({ wanted, again, copy });
 }

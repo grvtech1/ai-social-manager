@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRouter } from '../src/web/http.js';
 import { registerPresenter } from '../src/web/api-presenter.js';
+import { getEditorDraft, resetEditorDraft } from '../src/content/edit-drafts.js';
 import { nowIso } from '../src/core/util.js';
 import { callRoute, planVideo, versionCount } from './plan-hold-helpers.js';
 
@@ -55,4 +56,18 @@ test('a start that is not a number is refused, never read as zero', async () => 
   const answer = await v.send({ clipStart: 'soon' });
   assert.ok(answer.status >= 400 && answer.status < 500, `status ${answer.status}`);
   assert.equal(versionCount(v.db, v.id), made);
+});
+
+test('changes in Edit that are not saved refuse the file, as they refuse a try of the voice', async () => {
+  const v = routed('line-file-draft');
+  getEditorDraft(v.db, v.id);
+  const { project_json: saved } = v.db.get('SELECT project_json FROM edit_drafts WHERE content_id = ?', v.id);
+  const project = JSON.parse(saved);
+  project.package.scenes[0].narration = 'Words changed in Edit and not saved.';
+  v.db.run('UPDATE edit_drafts SET project_json = ? WHERE content_id = ?', JSON.stringify(project), v.id);
+  const made = versionCount(v.db, v.id);
+  assert.equal((await v.send({})).status, 409);
+  assert.equal(versionCount(v.db, v.id), made);
+  resetEditorDraft(v.db, v.id, getEditorDraft(v.db, v.id).rev);
+  assert.equal((await v.send({})).status, 200);
 });

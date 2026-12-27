@@ -226,3 +226,17 @@ test('the conflict says what each choice does: Keep my version saves ALL he sees
   assert.match(html, /Use the saved version drops your changes/);
   assert.ok(html.indexOf('Keep my version saves all') < html.indexOf('data-edit="keep"'), 'said before the buttons');
 });
+
+test('asked before the slides of an approved post, the question says what each press does', () => {
+  const plain = String(editAskView(view({ ask: 'unlock', wants: 'slides' })));
+  assert.match(plain, /Changing, adding or moving a slide takes your approval back/);
+  assert.match(plain, /data-edit="unlock-go"[^>]*>Open the slides</);
+  assert.doesNotMatch(plain, /This takes your approval back|one picture/i);
+  const one = String(editAskView(view({ ask: 'unlock', wants: 'slides', oneToo: true })));
+  assert.match(one, /Making one picture from a slide does not: this post stays approved\./);
+  assert.ok(one.indexOf('unlock-stay') < one.indexOf('unlock-go'), 'the safe button comes first');
+  const text = String(editAskView(view({ ask: 'unlock', wants: 'text', oneToo: true })));
+  assert.match(text, /This takes your approval back/);
+  assert.doesNotMatch(text, /one picture/i);
+  clean(plain + one + text);
+});

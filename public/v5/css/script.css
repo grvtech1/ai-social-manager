@@ -101,6 +101,19 @@
 .script-page .sstate .acts .why { color: var(--warn-ink); font-weight: 400; }
 
 /* small laptop */
+/* Script: a new line for something he shows, a slip under the lines */
+.script-page .al-way { margin-top: 12px; }
+.script-page .al { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 12px; padding: 14px 16px 16px; background: var(--card); box-shadow: var(--sh-flat); border-left: 5px solid var(--accent); }
+.script-page .al h4 { font-size: var(--fs-body); font-weight: 900; }
+.script-page .al .acts { display: flex; flex-wrap: wrap; gap: 10px; }
+.script-page .al-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.script-page .al-field span { font-size: var(--fs-help); font-weight: 700; }
+.script-page .al-field textarea, .script-page .al-field select, .script-page .al-field input { width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); color: var(--ink); font: inherit; }
+.script-page .al-field textarea { resize: vertical; }
+.script-page .al-note { font-size: var(--fs-help); color: var(--ink2); }
+.script-page .al-print { justify-self: start; max-width: 100%; padding: 8px; background: var(--card); box-shadow: var(--sh); }
+.script-page .al-print video, .script-page .al-print img { display: block; max-width: 100%; max-height: 240px; }
+
 @media (max-width: 1100px) {
   .script-page .sgrid { grid-template-columns: 320px minmax(0, 1fr); }
 }

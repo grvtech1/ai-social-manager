@@ -81,10 +81,15 @@ test('Approved with nothing ready: the main button is grey and its reason is the
   assert.match(c.sentence, /cannot be posted from here yet/);
 });
 
-test('a single picture cannot go to Instagram or Facebook: the reason is the server\u2019s own sentence', () => {
-  const c = choose({ state: 'approved', spec: { format: 'single', slides: [{}] }, slideFiles: files(1) });
-  assert.equal(c.main.disabled, true);
-  assert.match(c.main.reason, /not a carousel/);
+test('a single picture cannot go to Instagram or Facebook: both places say the server\u2019s own sentence, and the one button saves the picture', () => {
+  const single = { state: 'approved', spec: { format: 'single', slides: [{}] }, slideFiles: files(1) };
+  const c = choose({ ...single, undoSteps: 0 });
+  assert.deepEqual(c.rows.map((r) => [r.key, r.canPost, r.on]), [['instagram', false, false], ['facebook', false, false]]);
+  for (const r of c.rows) assert.match(r.reason, /not a carousel/);
+  assert.deepEqual([c.main.key, c.main.disabled, c.main.reason], ['export', false, null]);
+  const off = choose(single); // the design tools off: saving the picture needs them
+  for (const r of off.rows) assert.match(r.reason, /not a carousel/);
+  assert.deepEqual([off.main.key, off.main.disabled, off.main.reason], ['export', true, 'Needs the design tools. They are off.']);
   assert.equal(rowsOf(detail({ slideFiles: files(1), spec: { slides: [{}] } }))[0].canPost, false);
 });
 

@@ -91,3 +91,9 @@ test('a recording through the script keeps what he chose for a longer one, its s
   const next = packageWith(pkg, { scene: scene('s4'), file: file('a_rec'), name: 'Real screen recording', fit: 'trim', start: '1', end: '6' });
   assert.deepEqual(next.scenes[0].visual, { type: 'media', assetId: 'a_rec', label: 'Real screen recording', caption: 'My caption', fit: 'trim', clipStart: 1, clipEnd: 6 });
 });
+
+test('the day of a file is his own day, not the day in London', () => {
+  process.env.TZ = 'Asia/Kolkata';
+  const [file] = filesOf([{ id: 'a1', kind: 'screenshot', original_name: 'a.png', url: '/files/a.png', created_at: '2026-01-01T20:00:00.000Z' }]);
+  assert.match(file.day, /^2 Jan/);
+});

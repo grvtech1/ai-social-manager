@@ -21,8 +21,8 @@ export const DEFAULT_UI = Object.freeze({
 /** A CSS attribute selector for a focus hint; null when the value is not a plain id. */
 export const selector = (attr, value) => (/^[\w-]{1,40}$/.test(String(value)) ? `[${attr}="${value}"]` : null);
 
-export function createContext({ id, load, calls, redraw, timers, go, pollMs, maxPolls }) {
-  const ctx = { id, calls, timers, go, pollMs, maxPolls, state: null, ui: DEFAULT_UI, loadError: '', alive: true, planTried: false, focusSel: null, timer: null };
+export function createContext({ id, load, calls, redraw, timers, go, pollMs, maxPolls, drafts = null }) {
+  const ctx = { id, calls, drafts, timers, go, pollMs, maxPolls, state: null, ui: DEFAULT_UI, loadError: '', alive: true, planTried: false, focusSel: null, timer: null };
   ctx.draw = () => { if (ctx.alive) redraw(); };
   /** A new `ui` (never edited in place), then a redraw. */
   ctx.update = (patch) => { ctx.ui = Object.freeze({ ...ctx.ui, ...patch }); ctx.draw(); };

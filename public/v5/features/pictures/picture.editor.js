@@ -225,7 +225,7 @@ export function createEditor({ id, raw, put, check, timers, keeper, onChange = (
     const asked = saver.state();
     const notes = { ...fieldNotes(work, asked.refused ? refusalOf(asked.error, work) : null), ...(tagsError ? { [draftName.tags]: { text: fmt(PIC.edit.tagsBad, { why: tagsError }), bad: true } } : {}) };
     return Object.freeze({
-      can: rules.can, locked: rules.locked && !unlocked, why: rules.why, open: live, arranging: editable() && arranging, waiting, ask, notice,
+      can: rules.can, locked: rules.locked && !unlocked, why: rules.why, open: live, arranging: editable() && arranging, waiting, ask, wants, notice,
       slide: Object.freeze({ index, total, walk: total > pictures, missing: pictures > 0 && total > pictures ? Object.freeze({ from: pictures + 1, to: total }) : null, fields: Object.freeze(fields) }),
       caption: Object.freeze({ text, tags, tagsError, counts: captionCounts({ caption: work?.caption ?? '', hashtags: work?.hashtags ?? [] }), limit: LIMIT }),
       notes: Object.freeze(notes),
