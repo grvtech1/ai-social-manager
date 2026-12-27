@@ -21,6 +21,7 @@ scripts\install-shortcut.ps1    # optional: "AI PopUp" Desktop + Start shortcut 
 
 The shortcut opens the dashboard in its own Edge window (app mode; the default browser if Edge is missing). It runs
 without a console, so a start-up failure is shown in a message box with the end of `data\logs\stderr.log`.
+It opens the v2 screens. When you have chosen the new screens in that window (press "New screens"), it keeps opening those.
 
 Single instance: a second start is refused while the first is running.
 

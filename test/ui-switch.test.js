@@ -264,6 +264,12 @@ describe('with a second shell', () => {
       assert.deepEqual(cookies(await s.call({ path: `/launch?k=${encodeURIComponent(key)}&ui=${bad}` })), [s.cookie], `ui=${bad}`);
     }
     assert.deepEqual(cookies(await s.call({ path: `/launch?k=${encodeURIComponent(key)}` })), [s.cookie], 'no ui: the old behaviour');
+    // the shortcut always asks for 2: a browser in which he chose the new screens (3) keeps them, any other one gets 2; an asked 1 or 3 always counts
+    const from = async (had, asked) => cookies(await s.call({ path: `/launch?k=${encodeURIComponent(key)}&ui=${asked}`, headers: { Cookie: `ui=${had}` } }));
+    assert.deepEqual(await from('3', 2), [s.cookie], 'the new screens stay');
+    for (const had of ['1', '2', '4', '']) assert.deepEqual(await from(had, 2), [s.cookie, 'ui=2'], `had ${had}`);
+    assert.deepEqual(await from('3', 1), [s.cookie, 'ui=1']);
+    assert.deepEqual(await from('2', 3), [s.cookie, 'ui=3']);
     const wrong = await s.call({ path: '/launch?k=not-the-key&ui=2' });
     assert.equal(wrong.status, 403);
     assert.equal(wrong.headers['set-cookie'], undefined);
