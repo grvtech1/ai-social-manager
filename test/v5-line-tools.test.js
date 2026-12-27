@@ -103,16 +103,19 @@ test('only a changed sentence is sent', () => {
   assert.deepEqual(selectionsOf(data, { u1: 'c2', u2: 'c9' }), [{ unitId: 'u1', candidateId: 'c2' }]);
 });
 
-function screen(state, api) {
+/** reads: what the server says when the screen is read again (null = the same as before), or a function that throws. */
+function screen(state, api, reads = null) {
+  let current = state;
   const box = { ui: { selected: state.lines[1].lineId } };
   const calls = [];
   const ctx = {
     id: 'cnt_makefixture01',
-    get state() { return state; },
+    get state() { return current; },
     get ui() { return box.ui; },
     set: (p) => { box.ui = { ...box.ui, ...p }; },
     draw: () => {}, $: () => null, alive: () => true,
     api: async (method, path, body) => { calls.push([method, path, body]); return api(method, path, body); },
+    refresh: async () => { current = typeof reads === 'function' ? reads() : reads ?? current; },
     refresher: { wrote() {} }, poller: { resume() {}, kick() {} }, refreshAfterChange: async () => {},
   };
   return { ctx, box, calls, writes: () => calls.filter((c) => c[0] !== 'GET') };
@@ -157,8 +160,8 @@ const fileApi = async (method, path) => {
 const tick = () => new Promise((r) => setImmediate(r));
 /** The sends of the video itself: putting a clean Edit draft on the new version is not one. */
 const sent = (s) => s.writes().filter((c) => !c[1].endsWith('/editor/reset'));
-const opened = async (state, assetId, api = fileApi, drafts = null) => {
-  const s = screen(state, api);
+const opened = async (state, assetId, api = fileApi, drafts = null, reads = null) => {
+  const s = screen(state, api, reads);
   s.ctx.drafts = drafts;
   const file = createLineFile(s.ctx);
   file.open(L2);
@@ -313,4 +316,90 @@ test('a save that fails after the dialog was shut opens it again to say so', asy
   await sending;
   assert.equal(dlg.open, true);
   assert.match(s.box.ui.file.error, /said no/);
+});
+
+// ---- the OK and the waiting posts, read again before a send (second reader, 27 Dec) ----
+const down = () => { throw new Error('The laptop did not answer'); };
+const inState = (itemState, ok = false) => make((m) => { m.item.state = itemState; m.item.approved = ok; return m; });
+const withDetail = (more, refusal = null) => async (method, path) => {
+  if (method === 'PUT' && refusal) throw Object.assign(new Error('The OK changed'), { status: 409, code: refusal });
+  const answer = await fileApi(method, path);
+  return method === 'GET' && /\/api\/content\/[^/]+$/.test(path) ? { ...answer, ...more } : answer;
+};
+
+test('an OK given on the phone while Make stood open: he is asked, for a file and for a try', async () => {
+  for (const assetId of ['a_rec', 'a_pic']) {
+    const s = await opened(make(), assetId, fileApi, null, approved());
+    await s.file.send();
+    assert.equal(s.box.ui.file.ask, true);
+    assert.equal(s.writes().length, 0);
+  }
+  const s = screen(make(), async (method) => (method === 'GET' ? triesAnswer() : { versionId: 'v2' }), approved());
+  const tries = createTries(s.ctx);
+  await tries.wanted();
+  tries.pick('u1', 'c2');
+  await tries.use();
+  assert.equal(s.box.ui.tries.ask, true);
+  assert.equal(s.writes().length, 0);
+});
+
+test('when the video cannot be read again nothing is sent, and it is said', async () => {
+  const s = await opened(make(), 'a_rec', fileApi, null, down);
+  await s.file.send();
+  assert.equal(s.writes().length, 0);
+  assert.match(s.box.ui.file.error, /Nothing was sent\. The laptop did not answer/);
+  assert.equal(s.box.ui.file.busy, false);
+  const t = screen(make(), async (method) => (method === 'GET' ? triesAnswer() : {}), down);
+  const tries = createTries(t.ctx);
+  await tries.wanted();
+  tries.pick('u1', 'c2');
+  await tries.use();
+  assert.equal(t.writes().length, 0);
+  assert.match(t.box.ui.tries.error, /Nothing was sent/);
+});
+
+test('a file that goes in through the script says which OK and posts he knows of; a change there asks him', async () => {
+  const none = await opened(make(), 'a_pic');
+  await none.file.send();
+  const [, , body] = sent(none)[0];
+  assert.deepEqual([body.expectedApprovalId, body.expectedWaitingPostIds], [null, []]);
+
+  const waiting = { approvals: [{ id: 'apr_1', decision: 'approved', revoked_at: null }], posts: [{ id: 'pst_1', state: 'scheduled' }, { id: 'pst_0', state: 'cancelled' }] };
+  const unseen = await opened(make(), 'a_pic', withDetail(waiting));
+  await unseen.file.send();
+  assert.equal(unseen.writes().length, 0, 'the screen did not show an OK, the video has one: asked first');
+  assert.equal(unseen.box.ui.file.ask, true);
+  await unseen.file.send(true);
+  const [, , yes] = sent(unseen)[0];
+  assert.deepEqual([yes.expectedApprovalId, yes.expectedWaitingPostIds], ['apr_1', ['pst_1']]);
+
+  const raced = await opened(make(), 'a_pic', withDetail({}, 'approval_changed'));
+  await raced.file.send();
+  assert.equal(raced.box.ui.file.ask, true);
+  assert.equal(raced.box.ui.file.error, '');
+});
+
+test('a video that is posted or being posted takes no file: the button is off with the reason', async () => {
+  for (const itemState of ['uploading', 'published']) {
+    const state = inState(itemState);
+    assert.equal(state.itemState, itemState);
+    const markup = String(detailView(state, state.lines[1], {}));
+    assert.match(markup, /data-lf="open" disabled/);
+    assert.match(textOf(markup), /posted or being posted/);
+    const s = await opened(make(), 'a_rec', fileApi, null, state);
+    await s.file.send(true);
+    assert.equal(s.writes().length, 0);
+    assert.match(s.box.ui.file.error, /posted or being posted/);
+  }
+});
+
+test('a clip for an approved video is not asked about: the server refuses it and its reason is shown', async () => {
+  const refusing = async (method, path) => {
+    if (method === 'POST' && path.endsWith('/clips')) throw Object.assign(new Error('This video is approved'), { status: 409, hint: 'Edit the script first.' });
+    return fileApi(method, path);
+  };
+  const s = await opened(inState('approved', true), 'a_rec', refusing);
+  await s.file.send();
+  assert.equal(s.box.ui.file.ask, false);
+  assert.match(s.box.ui.file.error, /This video is approved/);
 });

@@ -133,3 +133,19 @@ export function packageWith(pkg, { scene, file, name, fit, start, end }) {
     platforms: { ...pkg.platforms, instagram: { ...pkg.platforms?.instagram, isAiGenerated: true } },
   };
 }
+
+// ---- what a new version would cost him ----
+const WAITING_POSTS = new Set(['pending', 'scheduled', 'missed']); // the posts a new version cancels with the OK (src/content/store.js)
+
+/** The OK and the waiting posts of GET /api/content/:id, as PUT .../package compares them. */
+export const believesOf = (detail) => Object.freeze({
+  approvalId: list(detail?.approvals).find((a) => a.decision === 'approved' && !a.revoked_at)?.id ?? null,
+  waitingPostIds: Object.freeze(list(detail?.posts).filter((p) => WAITING_POSTS.has(p.state)).map((p) => p.id)),
+});
+/** What is sent while he has not said yes: no OK and no waiting post. A server that finds one refuses and saves nothing. */
+export const NO_OK = Object.freeze({ approvalId: null, waitingPostIds: Object.freeze([]) });
+export const costsOk = (believes) => Boolean(believes.approvalId) || believes.waitingPostIds.length > 0;
+/** Posted or being posted somewhere: a new version would cancel the posts that still wait, and no new OK can be given. */
+export const isPosted = (itemState) => itemState === 'uploading' || itemState === 'published';
+/** The server takes no clip on these (presenter-actions.js LOCKED): it says why itself. */
+export const takesNoClip = (itemState) => itemState === 'approved' || itemState === 'scheduled' || isPosted(itemState);

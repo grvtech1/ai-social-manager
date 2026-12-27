@@ -56,18 +56,28 @@ test('a press on the button is an action', () => {
 });
 
 // ---- the controller, with a made-up world ----
-function world({ approved = false, dirty = false, drafts = null } = {}) {
+function world({ approved = false, dirty = false, drafts = null, later = null, detail = {}, refusal = null } = {}) {
+  let loads = 0;
   const calls = [];
   const note = (name, answer) => async (...args) => { calls.push([name, ...args]); return answer; };
   const versionId = state().versionId;
   const ctl = createScriptController({
     id: 'cnt_1', drafts, redraw: () => {}, go: () => {}, timers: { set: () => 0, clear: () => {} }, pollMs: 1, maxPolls: 1,
-    load: async () => ({ looks: { ...DATA, canWrite: true, lineVoice: 'free' }, approved, scheduled: false, video: null }),
+    // later: what a second read says, or a function that throws
+    load: async () => {
+      loads += 1;
+      const now = loads > 1 && later ? (typeof later === 'function' ? later() : later) : { approved };
+      return { looks: { ...DATA, canWrite: true, lineVoice: 'free' }, approved: now.approved, scheduled: false, video: null };
+    },
     calls: {
       plan: note('plan', {}), runs: note('runs', []),
       files: note('files', [{ id: 'a_shot', kind: 'screenshot', original_name: 'page.png', url: '/files/uploads/a.png' }]),
-      detail: note('detail', { version: { id: versionId, package: PACKAGE() } }),
-      savePackage: note('savePackage', { versionId: 'v2' }),
+      detail: note('detail', { version: { id: versionId, package: PACKAGE() }, ...detail }),
+      savePackage: async (...args) => {
+        calls.push(['savePackage', ...args]);
+        if (refusal) throw Object.assign(new Error('The OK changed'), { status: 409, code: refusal });
+        return { versionId: 'v2' };
+      },
       draft: note('draft', { dirty, stale: false, rev: 1 }),
       draftReset: note('draftReset', {}),
     },
@@ -136,4 +146,54 @@ test('his words and note come back after he left to add a file; keeping the scri
   await filled(second);
   await second.ctl.addSave();
   assert.equal((await reopened()).ctl.ui.addLine.words, '');
+});
+
+test('an OK given elsewhere while Script stood open: he is asked before the line is added', async () => {
+  const w = world({ later: { approved: true } });
+  await filled(w);
+  await w.ctl.addSave();
+  assert.equal(w.sent().length, 0);
+  assert.equal(w.ctl.ui.addLine.ask, true);
+});
+
+test('when the video cannot be read again the line is not sent, and his words stay', async () => {
+  const w = world({ later: () => { throw new Error('The laptop did not answer'); } });
+  await filled(w);
+  await w.ctl.addSave();
+  assert.equal(w.sent().length, 0);
+  assert.match(w.ctl.ui.addLine.error, /Nothing was sent/);
+  assert.equal(w.ctl.ui.addLine.words, 'Look at this page.');
+});
+
+test('the line says which OK and posts he knows of; a change there asks him', async () => {
+  const plain = world();
+  await filled(plain);
+  await plain.ctl.addSave();
+  assert.deepEqual(plain.sent()[0][5], { approvalId: null, waitingPostIds: [] });
+
+  const waiting = world({ detail: { approvals: [{ id: 'apr_1', decision: 'approved', revoked_at: null }], posts: [{ id: 'pst_1', state: 'pending' }] } });
+  await filled(waiting);
+  await waiting.ctl.addSave();
+  assert.equal(waiting.sent().length, 0);
+  assert.equal(waiting.ctl.ui.addLine.ask, true);
+  await waiting.ctl.addSave(true);
+  assert.deepEqual(waiting.sent()[0][5], { approvalId: 'apr_1', waitingPostIds: ['pst_1'] });
+
+  const raced = world({ refusal: 'approval_changed' });
+  await filled(raced);
+  await raced.ctl.addSave();
+  assert.equal(raced.ctl.ui.addLine.ask, true);
+  assert.equal(raced.ctl.ui.addLine.error, '');
+});
+
+test('a video that is posted or being posted takes no new line, and says why', async () => {
+  for (const itemState of ['uploading', 'published']) {
+    const w = world({ detail: { item: { state: itemState } } });
+    await w.ctl.reload();
+    await w.ctl.addOpen();
+    assert.equal(w.ctl.ui.addLine.phase, 'closed');
+    assert.match(textOf(scriptView(state(), { addLine: w.ctl.ui.addLine }, { id: 'cnt_1' })), /posted or being posted/);
+    await w.ctl.addSave();
+    assert.equal(w.sent().length, 0);
+  }
 });

@@ -38,6 +38,7 @@ const PHASES = Object.freeze({
   loading: () => html`<p class="say" role="status">${A.loading}</p>`,
   failed: (state, add) => html`<p class="say bad" role="alert">${add.error}</p><div class="acts"><button type="button" class="btn sm" data-al="again">${A.again}</button><button type="button" class="btn sm" data-al="close">${A.keep}</button></div>`,
   ready: formView,
+  closed: () => html`<p class="al-note">${A.posted}</p><div class="acts"><button type="button" class="btn sm" data-al="close">${A.keep}</button></div>`,
 });
 
 /** The button, or the open slip; what the last save did stands above it. */

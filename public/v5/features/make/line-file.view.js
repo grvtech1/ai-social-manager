@@ -6,13 +6,14 @@ import { toEditView } from '../script/ways.view.js';
 import { fmt } from '../../strings/en.js';
 import { OWN_FILE as O } from '../../strings/en.make-files.js';
 import { offAttr } from './off.js';
-import { FITS, filesFor, firstName, fitShown, lengthSentences, limitOf, namesFor, playsText } from './line-file.model.js';
+import { FITS, filesFor, isPosted, firstName, fitShown, lengthSentences, limitOf, namesFor, playsText } from './line-file.model.js';
 
 export const DIALOG = html`<dialog class="lf-dlg" id="lf-dlg" aria-labelledby="lf-title"><div id="lf-head"></div><div id="lf-see"></div><div id="lf-form"></div><div id="lf-foot"></div></dialog>`;
 
 /** The button in the shot's side box, and what the last send did. Off on the phone, like every change. */
 export function fileButton(state, line, done = '') {
-  return html`<div class="lf-way"><button type="button" class="btn sm" data-lf="open"${offAttr(!state.canWrite)}>${O.open}</button>${done ? html`<p class="lf-done" role="status">${done}</p>` : ''}</div>`;
+  const posted = isPosted(state.itemState);
+  return html`<div class="lf-way"><button type="button" class="btn sm" data-lf="open"${offAttr(!state.canWrite || posted)}>${O.open}</button>${posted ? html`<p class="mk-why">${O.posted}</p>` : ''}${done ? html`<p class="lf-done" role="status">${done}</p>` : ''}</div>`;
 }
 
 export const headView = (line, file) => (file ? html`<div class="lf-top"><h2 id="lf-title">${fmt(O.title, { n: line?.n ?? '' })}</h2><button type="button" class="btn sm q" data-lf="close">${O.close}</button></div>

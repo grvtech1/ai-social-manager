@@ -1,6 +1,6 @@
 // UI3, "Use my own file": opening the dialog, what he chooses in it, and the one send at the end. ui.file holds what he has
 // chosen; nothing is written before "Use this file". The video's OK ends with a new file, so on an approved or scheduled
-// video he is asked first. Changes on Edit that are not saved stop the send (edit-draft.js). What he set is kept in the browser
+// video he is asked first: the video is read again before that is decided. Changes on Edit that are not saved stop the send (edit-draft.js). What he set is kept in the browser
 // until he closes the dialog or the file is sent: "Add a file" leaves the screen.
 import { fmt } from '../../strings/en.js';
 import { OWN_FILE as O } from '../../strings/en.make-files.js';
@@ -8,7 +8,7 @@ import { focusInPlace } from '../../core/focus-in-place.js';
 import { errorParts, plainError } from './make.api.js';
 import { keepingEdit } from '../script/edit-draft.js';
 import { lineApi } from './line.api.js';
-import { FITS, clipsBody, filesFor, filesOf, firstName, packageWith, problemOf, routeOf, sceneOf } from './line-file.model.js';
+import { FITS, NO_OK, believesOf, costsOk, isPosted, takesNoClip, clipsBody, filesFor, filesOf, firstName, packageWith, problemOf, routeOf, sceneOf } from './line-file.model.js';
 
 const EMPTY = Object.freeze({ phase: 'loading', scene: null, files: Object.freeze([]), assetId: null, name: '', fit: 'speed', start: '', end: '', duration: null, error: '', fix: '', toEdit: null, ask: false, busy: false });
 const stale = () => Object.assign(new Error(O.stale), { hint: O.staleFix });
@@ -16,7 +16,7 @@ const sentence = (answer) => (answer?.unchanged ? O.same : typeof answer?.waitin
 
 const keptField = (lineId) => `ownfile-${lineId}`;
 
-/** ctx = the Make screen's (make.route.js): { id, api, state, ui, set, draw, $, alive, refresher, refreshAfterChange, poller, drafts }. */
+/** ctx = the Make screen's (make.route.js): { id, api, state, ui, set, draw, $, alive, refresher, refreshAfterChange, poller, refresh, drafts }. */
 export function createLineFile(ctx) {
   const calls = lineApi(ctx.api);
   let turn = 0; // the answers of an older opening are dropped
@@ -104,12 +104,22 @@ export function createLineFile(ctx) {
   }
   const keep = () => { set({ ask: false }); ctx.draw(); focusInPlace(ctx.$('[data-lf="send"]')); };
 
-  async function deliver(form, versionId) {
+  const asksFirst = (form) => (ctx.state.approval.approved || ctx.state.approval.scheduled)
+    && !(routeOf(form.scene, form.file) === 'clips' && takesNoClip(ctx.state.itemState));
+  function ask() {
+    set({ busy: false, ask: true, error: '', fix: '' });
+    ctx.draw();
+    show();
+    focusInPlace(ctx.$('[data-lf="cancel"]')); // never the yes: a second Enter must not send
+  }
+  async function deliver(form, versionId, yes) {
     if (routeOf(form.scene, form.file) === 'clips') return calls.clips(ctx.id, clipsBody(form, versionId));
     const detail = await calls.detail(ctx.id);
     if (detail?.version?.id !== versionId) throw stale();
     const n = ctx.state.lines.find((l) => l.lineId === form.scene.id)?.n ?? form.scene.index + 1;
-    return calls.savePackage(ctx.id, packageWith(detail.version.package, form), versionId, fmt(O.noteClip, { n }));
+    const believes = believesOf(detail);
+    if (!yes && costsOk(believes)) throw Object.assign(new Error(O.ask), { code: 'approval_changed' });
+    return calls.savePackage(ctx.id, packageWith(detail.version.package, form), versionId, fmt(O.noteClip, { n }), yes ? believes : NO_OK);
   }
   /** A send that did not happen is said where he can see it, also when he shut the dialog while it ran. */
   const refused = (patch) => { set({ busy: false, ...patch }); ctx.draw(); show(); };
@@ -118,21 +128,26 @@ export function createLineFile(ctx) {
     if (!f || f.phase !== 'ready' || f.busy) return;
     const file = chosen();
     const form = { scene: f.scene, file, name: f.name || (file ? firstName(f.scene, file) : ''), fit: f.fit, start: f.start, end: f.end };
-    const wrong = ctx.state.versionId !== f.versionId ? `${O.stale} ${O.staleFix}` : problemOf(form, f.duration);
+    const wrong = problemOf(form, f.duration);
     if (wrong) { set({ error: wrong, fix: '', toEdit: null, ask: false }); ctx.draw(); return; }
-    if (!yes && (ctx.state.approval.approved || ctx.state.approval.scheduled)) {
-      set({ ask: true, error: '', fix: '' });
-      ctx.draw();
-      focusInPlace(ctx.$('[data-lf="cancel"]')); // never the yes: a second Enter must not send
-      return;
-    }
     set({ busy: true, ask: false, error: '', fix: '', toEdit: null });
     ctx.draw();
+    try {
+      await ctx.refresh(); // an OK or a post made on the phone or in another tab meanwhile
+    } catch (err) {
+      if (ctx.alive()) refused({ error: fmt(O.notRead, { why: plainError(err) }) });
+      return;
+    }
+    if (!ctx.alive()) return;
+    if (ctx.state.versionId !== f.versionId) { refused({ error: `${O.stale} ${O.staleFix}` }); return; }
+    if (isPosted(ctx.state.itemState)) { refused({ error: O.posted }); return; }
+    if (!yes && asksFirst(form)) { ask(); return; }
     let done;
     try {
-      done = await keepingEdit({ id: ctx.id, calls }, () => deliver(form, f.versionId));
+      done = await keepingEdit({ id: ctx.id, calls }, () => deliver(form, f.versionId, yes));
     } catch (err) {
       if (!ctx.alive()) return;
+      if (err?.code === 'approval_changed') { ask(); return; }
       const parts = errorParts(err);
       refused({ error: parts.message, fix: parts.fix });
       return;

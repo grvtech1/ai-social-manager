@@ -56,6 +56,8 @@ export const OWN_FILE = Object.freeze({
   held: 'Saved. The video is made when this is there: {what}.',
   same: 'Nothing changed: this line already shows that file that way.',
   noteClip: 'Shot {n}: my own file',
+  posted: 'This video is posted or being posted, so its file cannot change: the posts that still wait would be cancelled.',
+  notRead: 'Could not check whether this video has your OK. Nothing was sent. {why}',
   stale: 'This video changed while this was open.',
   staleFix: 'Close this and press Use my own file again.',
   problems: Object.freeze({
@@ -108,6 +110,8 @@ export const TRIES = Object.freeze({
   changedOne: '1 sentence gets another try.',
   changedMany: '{n} sentences get another try.',
   use: 'Use these',
+  notRead: 'Could not check whether this video has your OK. Nothing was sent. {why}',
+  stale: 'This video changed while this was open. Nothing was sent. Hear the tries again and choose.',
   using: 'Saving...',
   ask: 'This video has your OK. Another try ends it, and waiting posts are cancelled. You check the video again after.',
   yes: 'Yes, use these',
@@ -144,5 +148,7 @@ export const ADD_LINE = Object.freeze({
   done: 'The line is added. A new version of the video is being made.',
   held: 'The line is added. The video is made when this is there: {what}.',
   noName: 'Say what the file is.',
+  posted: 'This video is posted or being posted, so no line can be added: the posts that still wait would be cancelled.',
+  notRead: 'Could not check whether this video has your OK. Nothing was sent. {why}',
   noFile: 'Choose a file first.',
 });

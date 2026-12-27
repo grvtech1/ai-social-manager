@@ -4,7 +4,7 @@
 // The words and the note are kept in the browser until he adds the line or keeps the script: "Add a file" leaves the screen.
 import { fmt } from '../../strings/en.js';
 import { ADD_LINE as A } from '../../strings/en.make-files.js';
-import { filesOf } from '../make/line-file.model.js';
+import { NO_OK, believesOf, costsOk, filesOf, isPosted } from '../make/line-file.model.js';
 import { plainError } from './script.api.js';
 import { keepingEdit } from './edit-draft.js';
 import { checkLine, isFull, mayAddLine, packageWithLine } from './add-line.model.js';
@@ -21,8 +21,8 @@ export function addLineActions(ctx, changed = () => {}) {
 
   async function load() {
     try {
-      const assets = await ctx.calls.files(ctx.id);
-      if (ctx.alive) set({ phase: 'ready', files: filesOf(assets), error: '' });
+      const [assets, detail] = await Promise.all([ctx.calls.files(ctx.id), ctx.calls.detail(ctx.id)]);
+      if (ctx.alive) set({ phase: isPosted(detail?.item?.state) ? 'closed' : 'ready', files: filesOf(assets), error: '' });
     } catch (err) {
       if (ctx.alive) set({ phase: 'failed', error: fmt(A.failed, { why: plainError(err, { read: true }) }) });
     }
@@ -52,11 +52,18 @@ export function addLineActions(ctx, changed = () => {}) {
   };
   const keep = () => { ctx.focusSel = '[data-al="save"]'; set({ ask: false }); };
 
-  async function write(versionId, form) {
+  const ask = () => {
+    ctx.focusSel = '[data-hold="al"]'; // the question, not a button: a second Enter does not send
+    set({ busy: false, ask: true, error: '', toEdit: null });
+  };
+  async function write(versionId, form, yes) {
     const detail = await ctx.calls.detail(ctx.id);
     if (detail?.version?.id !== versionId) throw Object.assign(new Error(A.stale), { code: 'version_stale' });
+    if (isPosted(detail.item?.state)) throw new Error(A.posted);
+    const believes = believesOf(detail);
+    if (!yes && costsOk(believes)) throw Object.assign(new Error(A.ask), { code: 'approval_changed' });
     const note = now().note.trim() || A.noteDefault;
-    return ctx.calls.savePackage(ctx.id, packageWithLine(detail.version.package, form), versionId, note);
+    return ctx.calls.savePackage(ctx.id, packageWithLine(detail.version.package, form), versionId, note, yes ? believes : NO_OK);
   }
   async function save(yes = false) {
     const add = now();
@@ -64,18 +71,19 @@ export function addLineActions(ctx, changed = () => {}) {
     const file = add.files.find((f) => f.id === add.assetId) ?? null;
     const checked = checkLine({ words: add.words, file, name: add.name });
     if (!checked.ok) { set({ error: checked.error, ask: false, toEdit: null }); return; }
-    if (!yes && (ctx.state.approval.approved || ctx.state.approval.scheduled)) {
-      ctx.focusSel = '[data-hold="al"]'; // the question, not a button: a second Enter does not send
-      set({ ask: true, error: '', toEdit: null });
-      return;
-    }
-    const versionId = ctx.state.versionId;
+    const versionId = ctx.state.versionId; // what he was looking at
     set({ busy: true, ask: false, error: '', toEdit: null });
+    const read = await ctx.reload(); // an OK or a post made on the phone or in another tab meanwhile
+    if (!ctx.alive) return;
+    if (!read) { set({ busy: false, error: fmt(A.notRead, { why: ctx.loadError }) }); return; }
+    if (ctx.state.versionId !== versionId) { set({ busy: false, error: A.stale }); return; }
+    if (!yes && (ctx.state.approval.approved || ctx.state.approval.scheduled)) { ask(); return; }
     let done;
     try {
-      done = await keepingEdit(ctx, () => write(versionId, { words: checked.words, file, name: checked.name }));
+      done = await keepingEdit(ctx, () => write(versionId, { words: checked.words, file, name: checked.name }, yes));
     } catch (err) {
       if (!ctx.alive) return;
+      if (err?.code === 'approval_changed') { ask(); return; }
       await ctx.reload(); // another version, or a lost reply: what is there now is shown, his words stay in the boxes
       if (ctx.alive) set({ busy: false, error: err?.code === 'version_stale' ? A.stale : plainError(err) });
       return;
