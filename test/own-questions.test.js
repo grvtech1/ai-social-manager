@@ -7,7 +7,7 @@ import { newId } from '../src/core/util.js';
 import { addVersion, approve, createContentItem } from '../src/content/store.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
-import { analyzeExperiment } from '../src/analytics/learning.js';
+import { analyzeExperiment, publishedPosts } from '../src/analytics/learning.js';
 import { keepQuestion, ownAnswers, refreshOwn } from '../src/analytics/own-answers.js';
 import { QUESTIONS, metricFor, questionOf, sidesOf } from '../src/learning/own-questions.js';
 
@@ -89,14 +89,14 @@ test('the first line is judged by who left at once: the skip rate, else stayed t
 });
 
 /** A published video on YouTube and Instagram: its length, when it went up, its first line and YouTube title, numbers at day 3. */
-async function video(db, settings, { seconds, line = 'A plain line.', title = 'A title', published = '2026-10-01T06:00:00Z', yt = {}, ig = {} }) {
+async function video(db, settings, { seconds, line = 'A plain line.', title = 'A title', published = '2026-10-01T06:00:00Z', yt = {}, ig = {}, takeLines = null }) {
   const item = createContentItem(db, { title: `Made up ${newId('t')}`, series: 'ai-in-30', pillar: 'tutorial' });
   const pkg = packageFromIdea(getIdea('agents-explained'), settings);
   const v = addVersion(db, item.id, pkg, { createdBy: 'test' });
   const { renderId } = await fakeRenderAndQc(db, item.id, v.id);
   await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
   const scenes = pkg.scenes.map((s, i) => (i ? s : { ...s, narration: line }));
-  db.run('UPDATE content_versions SET package_json = ? WHERE id = ?', JSON.stringify({ ...pkg, scenes, platforms: { ...pkg.platforms, youtube: { ...pkg.platforms.youtube, title } } }), v.id);
+  db.run('UPDATE content_versions SET package_json = ? WHERE id = ?', JSON.stringify({ ...pkg, scenes, ...(takeLines ? { takePlan: { lines: takeLines } } : {}), platforms: { ...pkg.platforms, youtube: { ...pkg.platforms.youtube, title } } }), v.id);
   db.run('UPDATE renders SET duration_s = ? WHERE id = ?', seconds, renderId);
   const approval = db.get('SELECT id FROM approvals WHERE content_id = ? ORDER BY created_at DESC LIMIT 1', item.id);
   for (const [platform, numbers] of [['youtube', yt], ['instagram', ig]]) {
@@ -126,6 +126,36 @@ test('the answer: per platform, never a winner below five a side; Keep watching 
   } finally {
     db.close();
   }
+});
+
+test('the first line is the first one he kept on Edit, not a sentence he cut', async () => {
+  const db = freshDb('own-cut-first');
+  try {
+    const settings = settingsFor(db);
+    const takeLines = [{ text: 'Why is it slow?', status: 'dropped' }, { text: 'Never said?', status: 'missing' }, { text: 'Here is the fix.', status: 'kept' }];
+    await video(db, settings, { seconds: 30, line: 'Why is it slow? Here is the fix.', takeLines, yt: { views: 1 } });
+    const post = publishedPosts(db, 72).find((p) => p.platform === 'youtube');
+    assert.equal(post.firstLine, 'Here is the fix.');
+    assert.equal(at('opening', post), 'tells');
+  } finally { db.close(); }
+});
+
+test('what the weekly report prints names the sides in words, never by their stored keys', async () => {
+  const db = freshDb('own-names');
+  try {
+    const settings = settingsFor(db);
+    for (let i = 0; i < 6; i += 1) await video(db, settings, { seconds: 20 + i, line: 'Why is it slow?', yt: { views: 100 + i }, ig: { views: 100 } });
+    for (let i = 0; i < 6; i += 1) await video(db, settings, { seconds: 50 + i, yt: { views: 200 + i }, ig: { views: 100 } });
+    await video(db, settings, { seconds: 22, yt: { views: 1 } });
+    const said = () => ['length', 'opening'].flatMap((key) => Object.values(JSON.parse(keepQuestion(db, key).result_json).platforms).map((r) => r.verdict.text));
+    const enough = said().join('\n');
+    assert.doesNotMatch(enough, /under:|from:|"asks"|"tells"/);
+    assert.match(enough, /"\d+ s or longer"|"Under \d+ s"/);
+    db.run("DELETE FROM metric_observations WHERE value > 150");
+    const few = said().join('\n');
+    assert.match(few, /Not enough posts yet/);
+    assert.doesNotMatch(few, /under:|from:|asks: |tells: /);
+  } finally { db.close(); }
 });
 
 test('the answer with enough videos, kept, stopped and kept again', async () => {
