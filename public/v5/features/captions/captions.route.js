@@ -34,9 +34,12 @@ export async function mount(view, route, { apiCall = api, win = window, tune = c
   let stillTurn = 0;
   let tunes = null;
   let tunesFailed = false;
-  let ui = Object.freeze({ saving: false, asking: null, error: '', said: '', saved: null, full: Object.freeze({ state: 'no' }), old: false, playing: null, say: '', more: false });
+  let ui = Object.freeze({ saving: false, asking: null, error: '', said: '', saved: null, full: Object.freeze({ state: 'no' }), old: false, oldAsk: false, throwing: false, throwAsk: null, playing: null, say: '', more: false });
   let chain = Promise.resolve(); // one change after the other: each needs the rev the one before it got
   let busy = new Set();
+  // The steps made on this screen since it opened (or since the last save or reset), and the revision the last of them left.
+  // They can be taken back one by one only while nothing else has written to the draft in between (sure).
+  let made = Object.freeze({ steps: 0, rev: 0, sure: true });
   let wantFocus = null;
   let timer = 0;
 
@@ -44,6 +47,9 @@ export async function mount(view, route, { apiCall = api, win = window, tune = c
   const slot = (name) => view.querySelector(`[data-slot="${name}"]`);
   const set = (patch) => { ui = Object.freeze({ ...ui, ...patch }); };
   const screen = () => screenOf(data);
+  const startOver = (rev) => { made = Object.freeze({ steps: 0, rev, sure: true }); };
+  const stepByStep = () => made.sure && data.editor.rev === made.rev;
+  const notSaved = () => (data.editor.history ?? []).filter((h) => h.applied).length;
   const tell = (text) => { win.setTimeout(() => { const line = view.querySelector('#cd-say'); if (line && !gone) line.textContent = text; }, 30); };
 
   // ---- drawing ----
@@ -71,14 +77,14 @@ export async function mount(view, route, { apiCall = api, win = window, tune = c
     slot('desk').hidden = s.page !== 'ready';
     if (s.page !== 'ready') return;
     set({ more: view.querySelector('.cd-more')?.open ?? ui.more });
-    into('old', s.stale || (ui.old && s.dirty) ? oldView(s) : '');
+    into('old', s.stale || (ui.old && s.dirty) ? oldView({ stale: s.stale, ask: ui.oldAsk ? notSaved() : null }) : '');
     into('still', stillView({ still, failed: stillFailed, look: s.look, measure }));
     into('captions', captionsSheet({ look: s.look, place: s.place, still, measure }));
     into('sound', soundSheet({ tunes: tunes && tuneRows(tunes, { now: s.tune }), failed: tunesFailed, playing: ui.playing, say: ui.say, mix: s.mix, on: s.sound, fades: s.fades, more: ui.more }));
     into('keep', `${keep.offer()}${keep.view()}`);
     into('save', ui.saved && !s.dirty
       ? savedView({ saved: ui.saved, full: ui.full, id })
-      : saveView({ dirty: s.dirty, saving: ui.saving, makes: makesLine(data), asking: ui.asking, blocked: postOnItsWay(data.detail) ? CD.blocked : '', error: ui.error, said: ui.said }));
+      : saveView({ dirty: s.dirty, mine: made.steps > 0, throwAsk: ui.throwAsk, saving: ui.saving, makes: makesLine(data), asking: ui.asking, blocked: postOnItsWay(data.detail) ? CD.blocked : '', error: ui.error, said: ui.said }));
     if (wantFocus) {
       const el = view.querySelector(wantFocus);
       if (el) { el.focus({ preventScroll: true }); wantFocus = null; }
@@ -109,12 +115,37 @@ export async function mount(view, route, { apiCall = api, win = window, tune = c
     const [detail, editor, settings, preview] = await Promise.all([calls.detail(id), calls.editor(id), calls.settings(), calls.preview(id)]);
     if (gone) return;
     data = Object.freeze({ detail, editor, settings, preview });
-    set({ old: Boolean(editor.dirty || editor.stale) }); // there before he touched anything: from another screen or visit
+    if (screen().page === 'ready') await freshen();
+    if (gone) return;
+    startOver(data.editor.rev);
+    set({ old: Boolean(data.editor.dirty || data.editor.stale) }); // there before he touched anything: from another screen or visit
     draw();
     if (screen().page !== 'ready') return;
     await Promise.all([readStill(), readTunes(), keep.start()]);
   }
   const merge = (draft) => { data = Object.freeze({ ...data, editor: { ...data.editor, ...draft } }); };
+
+  /** A draft of an older version that holds no change has nothing to lose: it is made new without a word. */
+  async function freshen() {
+    if (!data.editor.stale || data.editor.dirty) return false;
+    merge(await calls.reset(id, data.editor.rev));
+    data = Object.freeze({ ...data, detail: await calls.detail(id) });
+    startOver(data.editor.rev);
+    return true;
+  }
+  /** After a refused change: was it only that a newer version came, and the draft held nothing? Then it is new now. */
+  async function renewed() {
+    const editor = await calls.editor(id);
+    if (!editor.stale || editor.dirty) return false;
+    merge(editor);
+    return freshen();
+  }
+  async function send(command) {
+    const sent = data.editor.rev;
+    const answer = await calls.command(id, sent, command);
+    if (answer.rev !== sent) made = Object.freeze({ steps: made.steps + 1, rev: answer.rev, sure: made.steps === 0 || (made.sure && sent === made.rev) });
+    return answer;
+  }
 
   /** A change that failed: the draft is read again, so the page shows what the server holds. */
   async function failed(err) {
@@ -132,15 +163,22 @@ export async function mount(view, route, { apiCall = api, win = window, tune = c
   // ---- changes ----
   /** make() works the command out in its turn, on the newest draft (null: nothing to send). key: the same press again waits for nothing (null: it counts). */
   function press(key, make, done) {
-    if (ui.saving || (key && busy.has(key))) return Promise.resolve();
+    if (ui.saving || ui.throwing || (key && busy.has(key))) return Promise.resolve();
     if (key) busy = new Set([...busy, key]);
     chain = chain.then(async () => {
-      const command = screen().stale ? null : make();
+      await freshen();
+      let command = screen().stale ? null : make();
       if (!command || gone) return;
-      const answer = await calls.command(id, data.editor.rev, command);
+      let answer;
+      try { answer = await send(command); } catch (err) {
+        if (!(await renewed())) throw err;
+        command = make(); // on the new version
+        if (!command || gone) { draw(); return; }
+        answer = await send(command);
+      }
       if (gone) return;
       merge(answer);
-      set({ error: '', said: '', saved: null, asking: null });
+      set({ error: '', said: '', saved: null, asking: null, oldAsk: false, throwAsk: null });
       done?.();
       draw();
       await readStill();
@@ -148,18 +186,39 @@ export async function mount(view, route, { apiCall = api, win = window, tune = c
     return chain;
   }
 
-  async function throwAway() {
-    if (ui.saving) return;
+  // ---- throwing away ----
+  /** One at a time, after the presses before it. */
+  async function alone(work) {
+    if (ui.saving || ui.throwing) return;
+    set({ throwing: true });
     await chain;
-    try {
-      merge(await calls.reset(id, data.editor.rev));
-    } catch (err) { await failed(err); return; }
-    set({ old: false, saved: null, asking: null, error: '', said: CD.thrown });
-    tell(CD.thrown);
+    try { await work(); } catch (err) { await failed(err); }
+    set({ throwing: false });
+    draw();
+  }
+  async function thrown(said) {
+    startOver(data.editor.rev);
+    set({ oldAsk: false, throwAsk: null, saved: null, asking: null, error: '', said });
+    tell(said);
     wantFocus = '.cd-head h2';
     draw();
     await readStill();
   }
+  /** Everything that is not saved, also what was made on Edit: only after the question that says so. */
+  const throwAll = () => alone(async () => {
+    merge(await calls.reset(id, data.editor.rev));
+    await thrown(CD.thrown);
+  });
+  /** "Throw away my changes": the steps made here, one by one. When that is not safe, the question instead. */
+  const takeBack = () => alone(async () => {
+    if (!stepByStep()) {
+      set({ throwAsk: notSaved() });
+      wantFocus = '[data-cs="throw:no"]';
+      return;
+    }
+    for (let left = made.steps; left > 0; left -= 1) merge(await calls.undo(id, data.editor.rev));
+    await thrown(data.editor.dirty ? CD.thrownMine : CD.thrown);
+  });
 
   // ---- hearing a tune, by itself ----
   function quiet() {
@@ -195,7 +254,7 @@ export async function mount(view, route, { apiCall = api, win = window, tune = c
   // ---- save ----
   /** confirmed: he pressed "Yes, save" on the question. What it costs is read again now: an OK or a post may have come since the page opened. */
   async function save(confirmed) {
-    if (ui.saving || !screen().dirty) return;
+    if (ui.saving || ui.throwing || !screen().dirty) return;
     quiet();
     const asked = ui.asking;
     set({ saving: true, error: '' });
@@ -211,6 +270,7 @@ export async function mount(view, route, { apiCall = api, win = window, tune = c
       if (cost.asks && !agreed) { set({ asking: cost }); wantFocus = '[data-cs="save:no"]'; return; } // never the yes: a second Enter must not save
       const answer = await calls.apply(id, data.editor.rev);
       merge(answer.draft);
+      startOver(data.editor.rev);
       const [next, preview] = await Promise.all([calls.detail(id).catch(() => detail), calls.preview(id)]);
       data = Object.freeze({ ...data, detail: next, preview });
       const saved = answer.unchanged ? null : Object.freeze({ waitingFor: answer.waitingFor ?? '', previewable: preview?.allowed !== false, time: timeLine({ preview, detail }) });
@@ -276,13 +336,21 @@ export async function mount(view, route, { apiCall = api, win = window, tune = c
       return makeFull(answer === 'yes');
     },
     old: (what) => {
-      if (what === 'throw') return throwAway();
-      set({ old: false });
-      wantFocus = '.cd-head h2';
+      if (what === 'yes') return throwAll();
+      if (what === 'throw') { set({ oldAsk: true }); wantFocus = '[data-cs="old:no"]'; }
+      else if (what === 'no') { set({ oldAsk: false }); wantFocus = '[data-cs="old:throw"]'; }
+      else { set({ old: false }); wantFocus = '.cd-head h2'; }
       draw();
       return undefined;
     },
-    throw: () => throwAway(),
+    throw: (answer) => {
+      if (answer === 'yes') return throwAll();
+      if (answer !== 'no') return takeBack();
+      set({ throwAsk: null });
+      wantFocus = '#cd-save';
+      draw();
+      return undefined;
+    },
   });
 
   view.addEventListener('click', (ev) => {
@@ -305,7 +373,9 @@ export async function mount(view, route, { apiCall = api, win = window, tune = c
   }, { signal: stop.signal });
   view.addEventListener('keydown', (ev) => {
     if (keep.key(ev)) return;
-    if (ev.key === 'Escape' && ui.asking && !ui.saving) { ev.preventDefault(); DO.save('no'); }
+    if (ev.key !== 'Escape' || ui.saving || ui.throwing) return;
+    const open = ui.asking ? DO.save : ui.throwAsk !== null ? DO.throw : ui.oldAsk ? DO.old : null; // Escape is "no" to the open question
+    if (open) { ev.preventDefault(); open('no'); }
   }, { signal: stop.signal });
 
   function cannot(err) {

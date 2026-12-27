@@ -15,6 +15,7 @@ import { privateDetail } from '../core/pii.js';
 import { pointKind, recordDecision } from '../analytics/edit-learning.js';
 import { enqueue } from '../jobs/queue.js';
 import { stockCredit } from '../media/stock.js';
+import { usesAiClips } from './line-facts.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
 import { getSettings } from '../core/settings.js';
@@ -236,9 +237,6 @@ export function setCardStyle(db, settings, contentId, cardStyle) {
 
 const CLIP_ASSET_KIND = { stock: 'stock_video', recording: 'screen_recording', ai: 'ai_video' };
 
-/** True when any scene plays an AI-generated clip (they are always disclosed). */
-export const usesAiClips = (pkg) => pkg.scenes.some((s) => s.broll?.kind === 'ai' && s.broll.assetId);
-
 /** Where his clip starts and ends, as the script may hold them (package-schema.js brollSchema): numbers, and an end after the start. */
 function assertClipEnds(pkg, sceneId) {
   const parsed = brollSchema.safeParse(pkg.scenes.find((s) => s.id === sceneId)?.broll ?? { kind: 'visual' });
@@ -258,7 +256,7 @@ export function setSceneClip(db, settings, contentId, { sceneId, kind, assetId =
   const withClip = setBroll(pkg, sceneId, { kind, assetId, ...(kind === 'ai' && prompt ? { prompt } : {}), ...(kind === 'visual' ? {} : { clipStart, clipEnd }) });
   assertClipEnds(withClip, sceneId);
   // Realistic AI video is labelled on screen (render) and on both platforms (these flags).
-  const next = withDisclosures(withClip, { stockFootage: stockCredit(db, withClip), syntheticVideo: usesAiClips(withClip) });
+  const next = withDisclosures(withClip, { stockFootage: stockCredit(db, withClip), syntheticVideo: usesAiClips(db, withClip) });
   if (samePlan(pkg, next)) return { unchanged: true };
   return saveAndRender(db, settings, contentId, markOwn(next, sceneId, kind), `Scene ${pkg.scenes.indexOf(scene) + 1}: ${kind === 'ai' ? 'AI' : kind} clip`);
 }
@@ -287,7 +285,7 @@ export function setScenePage(db, settings, contentId, { sceneId, assetId, page, 
   if (spec.sourceId && !pkg.sources.some((s) => s.id === spec.sourceId)) throw invalid('That source is not in this script');
   // Face-first videos: half (you on top, the page below) or full screen (the page over your face).
   const withClip = setBroll(withShow(pkg, sceneId, show), sceneId, { kind: 'page', assetId, page: spec });
-  const next = withDisclosures(withClip, { stockFootage: stockCredit(db, withClip), syntheticVideo: usesAiClips(withClip) });
+  const next = withDisclosures(withClip, { stockFootage: stockCredit(db, withClip), syntheticVideo: usesAiClips(db, withClip) });
   const checked = validatePackage(next);
   if (!checked.ok) throw invalid(`The page clip does not fit this point: ${checked.issues.map((i) => i.message).join('; ')}`);
   if (samePlan(pkg, next)) return { unchanged: true };
@@ -364,7 +362,7 @@ export function setSceneMotion(db, settings, contentId, { sceneId, motion, show 
   if (parsed.data.sourceId && !pkg.sources.some((s) => s.id === parsed.data.sourceId)) throw invalid('That source is not in this script');
   if (parsed.data.type === 'quote') assertQuoted(db, pkg, parsed.data);
   const withClip = setBroll(withShow(pkg, sceneId, show), sceneId, { kind: 'motion', motion: parsed.data });
-  const next = withDisclosures(withClip, { stockFootage: stockCredit(db, withClip), syntheticVideo: usesAiClips(withClip) });
+  const next = withDisclosures(withClip, { stockFootage: stockCredit(db, withClip), syntheticVideo: usesAiClips(db, withClip) });
   const checked = validatePackage(next);
   if (!checked.ok) throw invalid(`The motion card does not fit this point: ${checked.issues.map((i) => i.message).join('; ')}`);
   if (samePlan(pkg, next)) return { unchanged: true };
@@ -391,7 +389,7 @@ export function applyStockPicks(db, settings, contentId, picks) {
   let next = pkg;
   for (const [sceneId, assetId] of Object.entries(picks)) next = setBroll(next, sceneId, { kind: 'stock', assetId });
   if (next === pkg) return { picked: 0 };
-  next = withDisclosures(next, { stockFootage: stockCredit(db, next), syntheticVideo: usesAiClips(next) });
+  next = withDisclosures(next, { stockFootage: stockCredit(db, next), syntheticVideo: usesAiClips(db, next) });
   return { picked: Object.keys(picks).length, ...saveAndRender(db, settings, contentId, next, `Stock clips for ${Object.keys(picks).length} scene(s)`) };
 }
 

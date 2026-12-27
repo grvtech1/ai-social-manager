@@ -1,7 +1,7 @@
 // "Captions and sound" (#/captions): Save never surprises him. The real route is mounted on a stand-in page with a stand-in server.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { STRINGS } from '../public/v5/strings/en.js';
+import { STRINGS, fmt } from '../public/v5/strings/en.js';
 import { CD } from '../public/v5/strings/en.captions.js';
 
 const E = STRINGS.edit;
@@ -22,16 +22,21 @@ function place() {
   };
 }
 
-/** what: { item, posts, approvals, voice, settings, dirty } over an unapproved draft with one change to save. */
+/**
+ * what: { item, posts, approvals, voice, settings, dirty } over an unapproved draft with one change to save.
+ * steps: changes the draft held before he came; stale: it was started on an older version.
+ */
 function server(what = {}) {
-  const draft = { rev: 4, dirty: what.dirty ?? true };
+  const held = what.steps ?? ((what.dirty ?? true) ? 1 : 0);
+  const draft = { rev: 4, steps: Array.from({ length: held }, (_, i) => `before ${i + 1}`), stale: what.stale ?? false };
   const calls = [];
   let posts = what.posts ?? [];
-  const editor = () => ({ rev: draft.rev, dirty: draft.dirty, stale: false, takes: [], project: { package: pkg } });
+  const editor = () => ({ rev: draft.rev, dirty: draft.steps.length > 0, stale: draft.stale, takes: [], history: draft.steps.map(() => ({ type: 'x', applied: true })), project: { package: pkg } });
   const detail = () => ({
     item: { id: ID, title: 'A made up video', language: 'en', state: 'review_required', current_version_id: 'v2', approved_version_id: null, ...what.item },
     version: { id: 'v2', package: pkg }, render: null, approvals: what.approvals ?? [], posts,
   });
+  const refuse = () => { throw Object.assign(new Error('A newer saved version is available'), { status: 409 }); };
   const api = async (method, path, body) => {
     calls.push({ method, path, body });
     if (method === 'GET') {
@@ -42,11 +47,24 @@ function server(what = {}) {
       if (path === `${AT}/preview`) return { allowed: true, preview: null, job: null };
       return [];
     }
-    if (path === `${AT}/editor/command`) { draft.rev += 1; draft.dirty = true; return editor(); }
-    if (path === `${AT}/editor/apply`) { draft.rev += 1; draft.dirty = false; return { draft: editor(), version: { id: 'v3' }, job: { id: 'job_1' } }; }
-    return { id: 'job_2' };
+    if (path === `${AT}/regenerate`) return { id: 'job_2' };
+    if (body.rev !== draft.rev) refuse();
+    if (path === `${AT}/editor/reset`) { draft.steps = []; draft.stale = false; draft.rev += 1; return editor(); }
+    if (draft.stale) refuse();
+    if (path === `${AT}/editor/command`) { draft.steps = [...draft.steps, body.command.type]; draft.rev += 1; return editor(); }
+    if (path === `${AT}/editor/undo`) { draft.steps = draft.steps.slice(0, -1); draft.rev += 1; return editor(); }
+    draft.steps = [];
+    draft.rev += 1;
+    return { draft: editor(), version: { id: 'v3' }, job: { id: 'job_1' } };
   };
-  return { api, calls, writes: () => calls.filter((c) => c.method !== 'GET').map((c) => c.path.replace(AT, '')), setPosts: (p) => { posts = p; } };
+  return {
+    api, calls,
+    writes: () => calls.filter((c) => c.method !== 'GET').map((c) => c.path.replace(AT, '')),
+    steps: () => draft.steps,
+    setPosts: (p) => { posts = p; },
+    newVersion: () => { draft.stale = true; }, // made on another screen
+    otherWindow: () => { draft.steps = [...draft.steps, 'another window']; draft.rev += 1; },
+  };
 }
 
 async function open(t, what = {}) {
@@ -152,4 +170,77 @@ test('the full video: asked first when it can post by itself, and started only b
   await p.click({ cs: 'full:yes' });
   assert.deepEqual(p.writes(), ['/editor/apply', '/regenerate']);
   assert.deepEqual(p.calls.at(-1).body, { stage: 'render' });
+});
+
+// ---- "Throw away" never takes more than it says ----
+const WITH_WORK = { steps: 2 }; // two cuts he made on Edit and did not save
+
+test('"Throw away my changes" takes back only what was changed here: the work from before stays', async (t) => {
+  const p = await open(t, WITH_WORK);
+  assert.ok(!p.slot('save').includes('data-cs="throw"'), 'nothing was changed here yet, so there is nothing of this screen to throw away');
+  await p.click({ cs: 'old:keep' });
+  await p.click({ cap: 'box' });
+  await p.click({ place: 'top' });
+  await p.click({ cs: 'throw' });
+  assert.deepEqual(p.writes(), ['/editor/command', '/editor/command', '/editor/undo', '/editor/undo']);
+  assert.deepEqual(p.steps(), ['before 1', 'before 2']);
+  assert.ok(p.slot('save').includes(CD.thrownMine), p.slot('save'));
+  assert.ok(!p.slot('save').includes('data-cs="throw"'));
+});
+
+test('"Throw them away" on the slip asks once more, says how many, and "Keep them" keeps them', async (t) => {
+  const p = await open(t, WITH_WORK);
+  await p.click({ cs: 'old:throw' });
+  assert.deepEqual(p.writes(), [], 'one press deletes nothing');
+  assert.ok(p.slot('old').includes(fmt(CD.throwAskMany, { n: 2 })), p.slot('old'));
+  await p.click({ cs: 'old:no' });
+  assert.ok(!p.slot('old').includes('data-cs="old:yes"'));
+  assert.deepEqual(p.writes(), []);
+  await p.click({ cs: 'old:throw' });
+  await p.click({ cs: 'old:yes' });
+  assert.deepEqual(p.writes(), ['/editor/reset']);
+  assert.deepEqual(p.steps(), []);
+});
+
+test('another window changed the draft in between: taking back step by step is not safe, so it asks first', async (t) => {
+  const p = await open(t, { dirty: false });
+  await p.click({ cap: 'box' });
+  p.otherWindow();
+  await p.click({ place: 'top' }); // refused: the page reads the draft again
+  await p.click({ cs: 'throw' });
+  assert.ok(!p.writes().includes('/editor/reset') && !p.writes().includes('/editor/undo'), p.writes().join(' '));
+  assert.ok(p.slot('save').includes(fmt(CD.throwAskMany, { n: 2 })), p.slot('save'));
+  await p.click({ cs: 'throw:no' });
+  assert.equal(p.steps().length, 2);
+  await p.click({ cs: 'throw' });
+  await p.click({ cs: 'throw:yes' });
+  assert.deepEqual(p.steps(), []);
+});
+
+// ---- a new version from another screen ----
+test('a draft of an older version that holds no change is made new without a word, and the presses work', async (t) => {
+  const p = await open(t, { dirty: false, stale: true });
+  assert.deepEqual(p.writes(), ['/editor/reset']);
+  assert.ok(!p.slot('old').includes(CD.staleText), p.slot('old'));
+  await p.click({ cap: 'box' });
+  assert.deepEqual(p.steps(), ['captions.set']);
+});
+
+test('a new version made while the page is open: the press still does what it says', async (t) => {
+  const p = await open(t, { dirty: false });
+  p.newVersion();
+  await p.click({ cap: 'box' });
+  assert.deepEqual(p.steps(), ['captions.set']);
+  assert.ok(!p.slot('old').includes(CD.staleText) && !p.slot('save').includes(CD.moved), p.slot('save'));
+});
+
+test('a draft of an older version that does hold changes is never thrown away by itself', async (t) => {
+  const p = await open(t, { steps: 3, stale: true });
+  assert.deepEqual(p.writes(), []);
+  assert.ok(p.slot('old').includes(CD.staleText));
+  await p.click({ cap: 'box' });
+  await p.click({ cs: 'old:throw' });
+  assert.deepEqual(p.writes(), []);
+  await p.click({ cs: 'old:yes' });
+  assert.deepEqual(p.writes(), ['/editor/reset']);
 });

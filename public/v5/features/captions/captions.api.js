@@ -14,6 +14,7 @@ export const captionsApi = (api) => {
     tunes: (id) => api('GET', `/api/editor/media?${new URLSearchParams({ contentId: id, kind: 'music' })}`),
     command: (id, rev, command) => api('POST', `${at(id)}/editor/command`, { rev, command }),
     apply: (id, rev) => api('POST', `${at(id)}/editor/apply`, { rev }),
+    undo: (id, rev) => api('POST', `${at(id)}/editor/undo`, { rev }),
     reset: (id, rev) => api('POST', `${at(id)}/editor/reset`, { rev }),
   });
 };

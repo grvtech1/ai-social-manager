@@ -9,7 +9,8 @@
 import { addVersion, currentVersion } from './store.js';
 import { assertPlanSeen, planApproved, planHash, sceneMarks } from './plan-approval.js';
 import { setBroll, withDisclosures } from './presenter.js';
-import { editablePackage, saveAndRender, usesAiClips } from './presenter-actions.js';
+import { editablePackage, saveAndRender } from './presenter-actions.js';
+import { usesAiClips } from './line-facts.js';
 import { validatePackage } from './package-schema.js';
 import { evidenceByIds } from '../research/evidence.js';
 import { quoteFits, sourceText } from '../research/source-words.js';
@@ -171,7 +172,7 @@ export async function makeStoryboard({ db, secrets, settings, contentId, jobId =
     }
   }
   const withChoices = choices.reduce(applyChoice, pkg);
-  const withDisc = withDisclosures(withChoices, { stockFootage: stockCredit(db, withChoices), syntheticVideo: usesAiClips(withChoices) });
+  const withDisc = withDisclosures(withChoices, { stockFootage: stockCredit(db, withChoices), syntheticVideo: usesAiClips(db, withChoices) });
   // Cold-open carry-forward: keep the explicit choice if its scene is still eligible after the new
   // storyboard; drop to auto (remove the field) if the scene was removed or lost its real clip.
   const newIds = new Set((withDisc.scenes ?? []).map((s) => s.id));
