@@ -2,7 +2,8 @@
 // nothing to draw, a render's settings and fingerprints are exactly what they were before (the golden file was recorded
 // from the code before the switch existed). A card is drawn only for a version that is not approved or scheduled
 // (cardsAllowed). Heavy checks (a real render, the decoded frames) are the trace: test/editor-insert-trace.test.js.
-// The recorded fingerprints were taken again on 26 Dec: the scenario says "about 3.5", and such a number no longer counts up (fingerprintFixes, pops).
+// The recorded fingerprints were taken again on 26 Dec: the scenario says "about 3.5", and such a number no longer counts up (fingerprintFixes, pops);
+// and on 28 Dec: he stands where he filmed himself (fingerprintFixes, place). The render settings are the first ones.
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -304,7 +305,7 @@ test('the cards are pushed into faceOverlays after the hook box, the pop-ups and
     assert.ok(i >= 0, `render.js has ${needle}`);
     return i;
   };
-  const hook = at('const hook = hookBoxSvg(hookLine);');
+  const hook = at('const hook = hookBoxSvg(hookLine, hookRoom(settings, headTopY));');
   const hookPush = at("faceOverlays.push({ file, x: (1080 - hook.w) / 2, y: frame.hookY");
   const pops = at('faceOverlays.push({ sequence: { pattern: `beat_${n}_%02d.png` }');
   const moves = at('for (const o of moveOvs) faceOverlays.push(o);');
@@ -312,7 +313,7 @@ test('the cards are pushed into faceOverlays after the hook box, the pop-ups and
   const compose = at("stage('compose'");
   assert.ok(hook < hookPush && hookPush < pops && pops < moves && moves < cardsAt && cardsAt < compose, `order: hook ${hookPush}, pop-ups ${pops}, moves ${moves}, cards ${cardsAt}, compose ${compose}`);
   assert.ok(at('const headTopY') < cardsAt, 'the box needs the head position');
-  assert.match(src, /const zone = insertCardBox\(\{ safeTop: sa\.top, headTopY \}\);/, 'the pop-ups and the cards use one zone formula');
+  assert.match(src, /const zone = insertCardBox\(\{ safeTop: sa\.top, headTopY, least: his\.above\.zone \|\| undefined \}\);/, 'the pop-ups and the cards use one zone formula');
 });
 
 test('composeFace draws overlays in list order: a card at the end lies over the hook box (what the order guard protects)', async () => {

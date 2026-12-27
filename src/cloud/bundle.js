@@ -11,11 +11,11 @@ import { nowIso, parseJson } from '../core/util.js';
 import { writeTar } from './tar.js';
 import { presenterMode } from '../content/presenter.js';
 import { voiceFor, STORED_NARRATION_ENGINES } from '../media/voice-engines.js';
+import { headIn } from '../media/his-place.js';
 import { isNetworkPath } from '../core/safe-paths.js';
 import { ensureScreenAnalysis, screenSourcePath } from '../media/screen-analyze.js';
 import { withMarkedLines } from '../content/caption-words.js';
 import { fileInserts } from '../content/edit-inserts.js';
-import { headIn } from '../media/his-place.js';
 
 export const BUNDLE_FORMAT = 1;
 export const BUNDLE_FILE = 'bundle.asmjob'; // not a known archive extension, so Kaggle keeps it as one file

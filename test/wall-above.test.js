@@ -44,7 +44,7 @@ async function make() {
   await clip('room.png', 'take.mp4', ',noise=alls=5:allf=t');
   await clip('matte.png', 'matte.mp4', '');
   const settings = settingsFor(freshDb('wall-above'));
-  const encode = (out, more) => encodePresenter({ dir, settings, pkg: { presenter: { mode: 'camera' } }, asset: { path: at('take.mp4') }, total: SECONDS, narrationWav: null, frame: { presH: H }, sceneStarts: [0, 0.8], faceAt: FACE / H, stand: { cropY: 0, shift: 0, hairAt: HAIR }, out, ...more });
+  const encode = (out, more) => encodePresenter({ dir, settings, pkg: { presenter: { mode: 'camera' } }, asset: { path: at('take.mp4') }, total: SECONDS, narrationWav: null, frame: { presH: H }, sceneStarts: [0], cutTimes: [0.8], faceAt: FACE / H, stand: { cropY: 0, shift: 0, hairAt: HAIR }, out, ...more });
   const grey = async (file, seconds) => {
     await ffmpeg(['-y', '-ss', String(seconds), '-i', file, '-frames:v', '1', '-vf', 'format=gray', '-f', 'rawvideo', at('one.gray')]);
     return fs.readFileSync(at('one.gray'));

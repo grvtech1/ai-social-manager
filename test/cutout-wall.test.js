@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defaultSettings } from '../src/core/settings.js';
-import { judge, ON_COPY } from '../src/media/cutout/check.js';
+import { judge } from '../src/media/cutout/check.js';
 import { himFor, WALL_SHOT } from '../src/media/cutout/him.js';
 import { openWall } from '../src/media/cutout/light.js';
 import { runWorker } from '../src/media/cutout/process.js';
@@ -68,12 +68,12 @@ test('the wall of a recording: the empty room before he sits down, behind him in
   assert.ok(besideHim(punched, plain) > 5, `the two differ: ${besideHim(punched, plain)}`);
 });
 
-test('the wall of a recording: his face is high and his picture was pushed down, the wall still fits, with the punch-in too', async () => {
-  const shot = { dir, settings: { ...defaultSettings(), presenter: { ...defaultSettings().presenter, jumpZoom: true } }, pkg: { presenter: { mode: 'camera', focusY: 0.32 } }, asset: { path: take }, frame: { presH: 1920 }, faceAt: 0.56, shift: 460 };
+test('the wall of a recording: his face is high and his picture was pushed down, the wall still fits, with the punch-in too, and there is nothing of him above', async () => {
+  const shot = { dir, settings: { ...defaultSettings(), presenter: { ...defaultSettings().presenter, jumpZoom: true } }, pkg: { presenter: { mode: 'camera', focusY: 0.32 } }, asset: { path: take }, frame: { presH: 1920 }, faceAt: 0.56, stand: { cropY: 0, shift: 460, hairAt: 760 } };
   const presenter = await encodePresenter({ ...shot, sceneStarts: [0, 1.7], total: 3.6, out: 'pushed.mp4' });
   let wall = null;
   const him = himFor({
-    db: { get: () => ({ id: 't2', path: take, sha256: 'aa' }) }, contentId: 'c1', effects: [{ id: 'fx1', anchor: { takeId: 't2' } }], presenter, zooms: [], shift: shot.shift, ownRoom: true, log: () => {}, models: async () => ({}),
+    db: { get: () => ({ id: 't2', path: take, sha256: 'aa' }) }, contentId: 'c1', effects: [{ id: 'fx1', anchor: { takeId: 't2' } }], presenter, zooms: [], stand: { shift: 460, faceAt: 0.56 }, ownRoom: true, log: () => {}, models: async () => ({}),
     encode: (file, out, more) => encodePresenter({ ...shot, ...WALL_SHOT, sourceFile: file, out, ...more }),
     find: () => look(take), cut: async (asked) => { wall = asked.wall; return {}; },
   });
@@ -84,10 +84,8 @@ test('the wall of a recording: his face is high and his picture was pushed down,
   };
   assert.deepEqual(await verdict(50, 0, wall.tops.plain), { ok: true, over: {}, reason: null });
   assert.deepEqual(await verdict(95, wall.zoomedAt, wall.tops.near), { ok: true, over: {}, reason: null });
-  assert.equal((await verdict(50, 0, undefined)).ok, false, 'the soft copy of him above the picture');
-  // a word on the soft copy: beside him there it can stay, over him it is told where to go
-  assert.equal((await verdict(50, 0, wall.tops.plain, { left: 0, top: 120, right: 240, bottom: 420 })).ok, true);
-  assert.equal((await verdict(50, 0, wall.tops.plain, { left: 360, top: 300, right: 720, bottom: 480 })).reason, ON_COPY);
+  // a word up there stands on his wall, beside him and over him
+  for (const [left, right] of [[0, 240], [360, 720]]) assert.equal((await verdict(50, 0, wall.tops.plain, { left, top: 120, right, bottom: 420 })).ok, true);
 });
 
 test('the wall of a recording: looked for once, and again only for another recording', async () => {

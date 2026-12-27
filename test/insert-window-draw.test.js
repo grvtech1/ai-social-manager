@@ -17,6 +17,7 @@ import { takesOf } from '../src/content/takes-job.js';
 import * as windowPreview from '../src/content/editor-window-preview.js';
 import { sliceEdit, windowOf } from '../src/edit/window.js';
 import { FPS } from '../src/edit/cut.js';
+import { placing } from '../src/media/his-place.js';
 import { PREVIEW } from '../src/media/render.js';
 import { windowFixture, handEdit } from './editor-window-fixture.js';
 
@@ -99,8 +100,9 @@ function windowKeyBefore(f) {
   const mini = windowPreview.miniPackage(draftPackage(f), part, { edit, t0: win.f0 / FPS });
   const take = (id) => ({ path: takeRows[id]?.path, sha256: takeRows[id]?.sha256, lufs: takeRows[id]?.meta?.takeLook?.lufs ?? null });
   const segments = part.segments.map((s) => ({ ...s, take: take(s.takeId) }));
+  const { above, head } = placing({ db: f.db, settings: f.settings, version: currentVersion(f.db, f.item.id), pkg: draftPackage(f) }); // his place came with version 3
   const whole = edit.segments.map((s) => ({ takeId: s.takeId, in: s.in, out: s.out, frames: s.frames, take: take(s.takeId) }));
-  return sha256(canonicalJson({ v: windowPreview.WINDOW_PREVIEW_VERSION, frames: [win.f0, win.f1], segments, whole, speed: part.speed, words: part.words, lines: mini.lines, markers: mini.markers, pkg: mini.pkg, settings: asBefore(f.settings), preview: PREVIEW }));
+  return sha256(canonicalJson({ v: windowPreview.WINDOW_PREVIEW_VERSION, frames: [win.f0, win.f1], segments, whole, speed: part.speed, words: part.words, lines: mini.lines, markers: mini.markers, pkg: mini.pkg, place: { above, head }, settings: asBefore(f.settings), preview: PREVIEW }));
 }
 
 test('no inserts at all: both keys are the pre-B1 keys (the new schema default production.editorCards: false must not move a saved key)', async () => {
@@ -144,8 +146,8 @@ test('CK1 (c): a video that is approved, or scheduled, gets no cards in a sectio
   }
 });
 
-test('WINDOW_PREVIEW_VERSION moves only for a change every kept preview must pick up (2: the 23 Dec sound and caption place); the cards have their own version', () => {
-  assert.equal(windowPreview.WINDOW_PREVIEW_VERSION, 2);
+test('WINDOW_PREVIEW_VERSION moves only for a change every kept preview must pick up (3: he stands where he filmed himself, 28 Dec); the cards have their own version', () => {
+  assert.equal(windowPreview.WINDOW_PREVIEW_VERSION, 3);
   assert.equal(windowPreview.WINDOW_CARDS_VERSION, 1);
 });
 
