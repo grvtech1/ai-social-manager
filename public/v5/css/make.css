@@ -332,6 +332,7 @@
   .mk-vst { align-items: flex-start; }
   .mk-vs { white-space: normal; }
   .make-page .mk-vfix .tlink { display: inline-flex; align-items: center; min-height: 44px; } /* the "older app" link: a 44 px target */
+  .mk-reel { display: inline-flex; align-items: center; min-height: 44px; } /* the way to the paper reel, the same */
   .mk-shotbox { grid-template-columns: 124px minmax(0, 1fr); }
   .make-page .mk-bfr .tag.t-riso, .make-page .mk-fr .tag.t-riso { text-transform: none; letter-spacing: 0; font-size: 12px; overflow: visible; text-overflow: clip; } /* "Paper drawing" is the one long look name: at the 12 px floor it needs the 124 px frame (was 110), never cut to "PAPER DRA..." */
   .mk-info .pick { flex-wrap: wrap; row-gap: 6px; } /* the note goes under the tag, not into a one-word column */
