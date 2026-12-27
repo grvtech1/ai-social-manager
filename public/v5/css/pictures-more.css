@@ -62,8 +62,9 @@
 .pic-daily-save { justify-self: start; min-height: 44px; }
 
 /* the AI label: one tick, with the slides or under Where it goes */
-.pic-ai { display: grid; gap: 4px; justify-self: start; max-width: 100%; }
-.pic-ai .pic-tick { align-items: center; }
+.pic-ai { display: grid; gap: 4px; justify-self: start; max-width: 100%; background: var(--card); box-shadow: var(--sh-flat); }
+.pic-ai .pic-tick { align-items: center; box-shadow: none; }
+.pic-ai :is(.pic-more-say, .pic-help) { padding: 0 12px 10px; } /* what was saved stands inside the card it speaks of */
 
 /* one picture instead of slides, and the short description of a single */
 .pic-single { display: grid; gap: 8px; justify-self: start; max-width: 100%; padding: 14px 16px; background: var(--card); box-shadow: var(--sh-flat); }

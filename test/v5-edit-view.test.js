@@ -137,7 +137,9 @@ test('previewView is the player: his take (own files only) and its play bar; sid
   const side = String(sideView({ length: '1:12 → 0:54', chips: { ready: 'Instagram and YouTube ready', fixes: [{ text: 'Facebook needs a fix', why: 'Not <connected>' }] } }));
   assert.match(side, /1:12 → 0:54/);
   assert.match(side, /chip ok[^>]*>Instagram and YouTube ready/);
-  assert.match(side, /chip warn[^>]*title="Not &lt;connected&gt;"[^>]*>Facebook needs a fix/);
+  // the reason is printed under the label: a tooltip is no help on a phone
+  assert.match(side, /chip warn[^>]*>Facebook needs a fix<\/(a|span)><span class="fix-why">Not &lt;connected&gt;<\/span>/);
+  assert.doesNotMatch(side, /title="Not/);
   noStyle(out + side);
   assert.doesNotMatch(String(previewView({ url: 'https://evil.example/x.mp4' })), /<video/);
   const still = String(previewView({ url: '/files/uploads/a.mp4', poster: '/api/takes/ast_1/frame?t=0.5' }));
@@ -263,14 +265,14 @@ test('editTopView: back to My videos, the title (escaped), the stage track with 
   assert.match(String(editTopView({ title: 'x', saving: true })), /Saving\.\.\./);
 });
 
-test('Home: a video being made from his recording links to Edit; any other video being made links to Make (P1D D8); Post: "Back to edit"', () => {
+test('Home: a video being made from his recording links to Edit; any other video being made links to Make (P1D D8); Post: its Edit step', () => {
   const made = (id, title, over) => String(pageView(videosPage(buildVideos({ items: [{ id, title, state: 'scripted', updated_at: '2026-12-01', ...over }], jobs: [{ id: 'j', type: 'content.render', status: 'running', payload: { contentId: id } }] }))));
   assert.match(made('cnt_1', 'Rec', { editable: true, fromRecording: true }), /href="#\/edit\/cnt_1"/);
   const script = made('cnt_2', 'Script video', {});
   assert.doesNotMatch(script, /href="#\/edit\//, 'a script video would land on "not split into sentences"');
   assert.match(script, /href="#\/make\/cnt_2"[^>]*>See progress</);
-  assert.match(String(postTopView({ title: 'Rec', id: 'cnt_1' })), /href="#\/edit\/cnt_1"[^>]*>.*Back to edit/s);
-  assert.doesNotMatch(String(postTopView({ title: 'Rec' })), /Back to edit/, 'no id, no link');
+  assert.match(String(postTopView({ title: 'Rec', id: 'cnt_1' })), /<a class="st-link" href="#\/edit\/cnt_1">/);
+  assert.doesNotMatch(String(postTopView({ title: 'Rec' })), /href="#\/edit\//, 'no id, no link');
 });
 
 test('the Edit strings are simple English: no Hinglish word, no emoji', () => {

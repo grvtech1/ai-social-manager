@@ -111,3 +111,7 @@
 .pdecide.post-fold .pd-acts { margin-top: 6px; }
 .p-off { font-size: var(--fs-help); color: var(--ink2); }
 .pl-nums { font-weight: 700; }
+
+/* Edit: a platform that needs a fix says why under its label */
+#e-pmeta .fix { display: grid; gap: 2px; justify-items: start; flex: 1 0 100%; }
+#e-pmeta .fix-why { font-size: var(--fs-help); line-height: 1.4; color: var(--ink2); }
