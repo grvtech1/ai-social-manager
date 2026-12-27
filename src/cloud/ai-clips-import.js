@@ -13,6 +13,7 @@ import { stockCredit } from '../media/stock.js';
 import { addVersion, currentVersion, getItem, getVersion } from '../content/store.js';
 import { setBroll, withDisclosures } from '../content/presenter.js';
 import { saveAndRender } from '../content/presenter-actions.js';
+import { withJoinedClip } from '../content/editor-source.js';
 import { usesAiClips } from '../content/line-facts.js';
 import { restampApproval } from '../content/plan-approval.js';
 import { AppError } from '../core/errors.js';
@@ -241,7 +242,7 @@ export function attachClips({ db, settings, run, engine, kept: made, log = () =>
   const points = attached.map((id) => next.scenes.findIndex((s) => s.id === id) + 1);
   try {
     const note = `AI clip${points.length > 1 ? 's' : ''} for point${points.length > 1 ? 's' : ''} ${points.join(', ')} (${engine.label})`;
-    const done = restampApproval(current.package, next);
+    const done = restampApproval(current.package, withJoinedClip(db, current, next));
     // His approval waits for a voice or another clips run that is still going: it makes the video when that one is back (approval-step.js), not this one.
     const saved = run.id && approvalWaits(db, current.package, run.id)
       ? { versionNo: addVersion(db, run.content_id, done, { createdBy: 'owner', note, actor: 'owner' }).version_no }

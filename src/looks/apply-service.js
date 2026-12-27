@@ -12,6 +12,7 @@ import { AppError, conflict } from '../core/errors.js';
 import { getSettings } from '../core/settings.js';
 import { currentVersion, getItem } from '../content/store.js';
 import { saveAndRender } from '../content/presenter-actions.js';
+import { withJoinedClip } from '../content/editor-source.js';
 import { stockCredit } from '../media/stock.js';
 import { applyLooks, blockedShots, listText, needsClip, needsPage, sameScenes, showsMaster, unsupportedMessage, unsupportedShots, withLookDisclosures } from './apply-looks.js';
 import { capturedPages } from './apply-pages.js';
@@ -204,7 +205,7 @@ function write(ctx, contentId, plan) {
   return db.tx(() => {
     const { version, settings } = assertUnmoved(ctx, contentId, plan);
     const next = applyLooks({ pkg: version.package, looks: plan.looks, pages: plan.pages, clips: plan.clips, masters: plan.masters, settings });
-    const done = withLookDisclosures(next, { db, stockFootage: stockCredit(db, next) });
+    const done = withLookDisclosures(withJoinedClip(db, version, next), { db, stockFootage: stockCredit(db, next) });
     const saved = saveAndRender(db, ctx.settings, contentId, done, NOTE);
     const made = currentVersion(db, contentId);
     const job = db.get('SELECT id, status FROM jobs WHERE idempotency_key = ?', `render:${made.id}`);

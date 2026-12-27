@@ -6,10 +6,11 @@ import { conflict } from '../core/errors.js';
 import { canonicalJson, parseJson } from '../core/util.js';
 import { enqueue, getJob, retryJob } from '../jobs/queue.js';
 import { REFUSAL } from './edit-propose/policy.js';
+import { withJoinedClip } from './editor-source.js';
 import { withDelivery } from './delivery.js';
 import { withLineFacts } from './line-facts.js';
 import { renderFingerprintInput, validatePackage } from './package-schema.js';
-import { addVersion, getItem } from './store.js';
+import { addVersion, currentVersion, getItem } from './store.js';
 
 const CAN_CHANGE = 'You can change its title, description, caption and hashtags: the finished video stays as it is.';
 const WAY_OUT = '"Write a new script" makes a new version.';
@@ -103,13 +104,16 @@ export function reelForJob(db, version, { versionId = null, keepRender = null })
 
 /**
  * His saved package (PUT /api/content/:id/package) as a new version: { version, keepsReel }. A finished reel keeps its video
- * (its job is queued here, with the version); a change of its picture or sound is refused and nothing is stored.
+ * (its job is queued here, with the version); a change of its picture or sound is refused and nothing is stored. On any other
+ * video his Edit cuts stay: a page sends the presenter as saved, and the joined clip takes its place (editor-source.js).
  */
 export function saveOwnerEdit(db, contentId, pkg, note) {
   return db.tx(() => {
     const { current_version_id: before } = getItem(db, contentId);
     const reel = currentReel(db, contentId);
-    const version = addVersion(db, contentId, withLineFacts(db, pkg), { createdBy: 'user', note, actor: 'owner' });
+    const saved = currentVersion(db, contentId);
+    const whole = reel || !saved ? pkg : withJoinedClip(db, saved, pkg);
+    const version = addVersion(db, contentId, withLineFacts(db, whole), { createdBy: 'user', note, actor: 'owner' });
     if (!reel) return { version, keepsReel: false };
     const was = packageOf(db, before);
     const refused = was ? whyNotKept(was, version.package) : REFUSAL.baked;

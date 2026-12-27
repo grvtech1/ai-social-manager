@@ -15,6 +15,18 @@ export function editorSourcePackage(db, version) {
   if(required && !source)throw conflict('The edited takes have not joined successfully for this version','Retry its editor join in Operations. The old presenter clip cannot be rendered as this edit.');
   return source ? { ...version.package, presenter: { ...version.package.presenter, mode:'camera',assetId:source.id } } : version.package;
 }
+/**
+ * `pkg` was made from the package of `version` as saved (a page's save, another hook, a rewritten line) and is about to be a new
+ * version. While it names the version's own presenter it gets the clip Edit joined for that version, as editorSourcePackage
+ * gives it, so his cuts stay; another file put on the video stays. While that join is unfinished this refuses.
+ */
+export function withJoinedClip(db, version, pkg) {
+  const named = (p) => `${p?.presenter?.mode ?? 'none'} ${p?.presenter?.assetId ?? ''}`;
+  if (named(pkg) !== named(version.package)) return pkg;
+  const shown = editorSourcePackage(db, version);
+  if (shown === version.package) return pkg;
+  return { ...pkg, presenter: { ...pkg.presenter, mode: shown.presenter.mode, assetId: shown.presenter.assetId } };
+}
 export function editorJoinReady(db, contentId, versionId, assetId) {
   const cv = currentVersion(db, contentId);
   if (cv?.id !== versionId) throw conflict('The edit changed while its takes were joining', 'Apply the current draft again; the earlier joined media stays as a candidate.');

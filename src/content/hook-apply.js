@@ -6,6 +6,7 @@ import { chooseHook } from './hook-choice.js';
 import { assertNotFinished } from './finished-reel.js';
 import { holdIfWaiting } from './presenter-actions.js';
 import { addVersion, currentVersion, getItem } from './store.js';
+import { withJoinedClip } from './editor-source.js';
 import { enqueue } from '../jobs/queue.js';
 
 /**
@@ -22,7 +23,7 @@ export function chooseHookVersion({ db, settings, log }, contentId, index, { not
     return { version: version.version_no, unchanged: true, approvalRevoked: false, captionChanged: false, waitingFor: null };
   }
   const hadApproval = Boolean(getItem(db, contentId).approved_version_id);
-  const newVersion = addVersion(db, contentId, chosen.pkg, { createdBy: actor, note, actor });
+  const newVersion = addVersion(db, contentId, withJoinedClip(db, version, chosen.pkg), { createdBy: actor, note, actor });
   const wait = holdIfWaiting(db, settings, contentId);
   if (!wait) enqueue(db, { type: 'content.render', payload: { contentId, chain: true }, idempotencyKey: `render:${newVersion.id}`, maxAttempts: 2 });
   log?.info?.(`hooks: ${contentId} hook changed to index ${index} (v${newVersion.version_no})`);
