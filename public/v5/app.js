@@ -10,6 +10,7 @@ import { installPressGuard } from './core/press-guard.js';
 import { leaveGuard } from '../v2/core/leave-guard.js';
 import { setErrorWords } from '../v2/core/dom.js';
 import { placeNames } from './core/place-names.js';
+import { mountOlderLink } from './ui/older-link.js';
 
 setErrorWords(placeNames); // a refusal names a place of this look
 installPressGuard(document); // first: a double press must not reach any screen's own handler
@@ -29,4 +30,6 @@ document.addEventListener('click', (ev) => {
   ev.preventDefault();
   window.location.hash = '#/home?setup=1';
 });
-createRouter({ routes: ROUTES, view: document.getElementById('view'), onShown: (name) => { document.title = pageTitle(name); } });
+const view = document.getElementById('view');
+const olderLink = mountOlderLink(view);
+createRouter({ routes: ROUTES, view, onShown: (name) => { document.title = pageTitle(name); olderLink(); } });

@@ -24,6 +24,8 @@ export function commandItems({ extraDo = [], singleKeysOn = true, settingsIndex 
     ...extraDo.map((o) => frozen({ ...o, group: 'do' })),
     frozen({ id: 'do-new-video', group: 'do', label: S.shell.newVideo, action: 'newVideo' }),
     frozen({ id: 'do-single-keys', group: 'do', label: singleKeysOn ? C.singleKeysOff : C.singleKeysOn, action: 'toggleSingleKeys' }),
+    // The way back to the third look on every width: the bar's own "New screens" button shows only on a very wide window.
+    frozen({ id: 'do-new-screens', group: 'do', label: S.shell.newScreens, run: () => globalThis.window.location.assign('/?ui=3') }),
     ...NAV.map((n) => frozen({ id: `go-${n.key}`, group: 'go', label: S.nav[n.key], hash: n.hash })),
     ...SETTINGS_SECTIONS.map((s) => frozen({ id: `settings-${s}`, group: 'settings', label: C.settingsNames[s], hash: `#/settings/${s}` })),
     ...fieldItems,

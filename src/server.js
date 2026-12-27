@@ -25,7 +25,7 @@ import { revokeAllShares } from './publishing/shares.js';
 import { recoverDrafts } from './content/edit-drafts.js';
 import { createGuard, createRouter, fail, readBody, send, serveFile, SECURITY_HEADERS } from './web/http.js';
 import { newSessionKey, safeEqual, sessionCookie } from './web/session.js';
-import { SHELLS, pickShell, parseUi, readUiCookie, sameFileAs, switchAllowed, uiCookie, uiSettingFrom } from './web/ui-switch.js'; // R4-V2 F1
+import { SHELLS, pickShell, parseUi, readUiCookie, sameFileAs, switchAllowed, switchTarget, uiCookie, uiSettingFrom } from './web/ui-switch.js'; // R4-V2 F1
 import { clearTakeLeftovers } from './media/take-check.js';
 import { clearBrowserLeftovers } from './media/cdp.js';
 import { registerCore } from './web/api-core.js';
@@ -356,14 +356,15 @@ async function main() {
       // A handler that refuses the phone for one kind of job (the path alone cannot tell) reads this.
       req.viaPhone = Boolean(access?.viaPhone);
       // R4-V2 F1: /?ui=1|2 picks the interface for this browser. Only here, after the guard: a request that is not signed in
-      // (or an unpaired phone) never gets this far, so it never receives the cookie. The answer is always 303 to "/"
-      // (nothing from the request in it); any other value is ignored, and 2 is ignored while there is no second shell.
+      // (or an unpaired phone) never gets this far, so it never receives the cookie. The answer is always 303 to "/" or to one of
+      // a few fixed pages of look 2 (switchTarget: nothing else of the request is in it); any other value is ignored, and 2 is
+      // ignored while there is no second shell.
       // A request that came from a link on another site (Sec-Fetch-Site) is ignored too: the normal shell is served.
       if (req.method === 'GET' && url.pathname === '/' && url.searchParams.has('ui') && switchAllowed(req)) {
         const choice = parseUi(url.searchParams.get('ui'));
         if (offered(choice)) {
           log.info(`ui switched to ${choice}`);
-          res.writeHead(303, { ...SECURITY_HEADERS, 'Set-Cookie': uiCookie(choice, { secure: req.viaPhone }), Location: '/', 'Cache-Control': 'no-store' });
+          res.writeHead(303, { ...SECURITY_HEADERS, 'Set-Cookie': uiCookie(choice, { secure: req.viaPhone }), Location: switchTarget(choice, url.searchParams), 'Cache-Control': 'no-store' });
           return res.end();
         }
       }

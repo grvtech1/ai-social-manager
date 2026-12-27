@@ -49,6 +49,21 @@ export function uiSettingFrom(getSettings, log) {
   }
 }
 
+// Where the switch to the older look may open it (row 1.2): a name from this list, and for a video an id of one fixed shape.
+// Nothing else of the request reaches the Location header.
+const VIDEO_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const OLDER_PLACES = new Map([
+  ['video', (id) => (VIDEO_ID.test(id) ? `/#/videos/${id}` : '/')],
+  ['posts', () => '/#/posts'],
+  ['settings', () => '/#/settings'],
+]);
+
+/** The Location of a switch: "/" unless look 2 was asked for with a known `to` (and, for a video, a well-formed `id`). */
+export function switchTarget(choice, params) {
+  const place = choice === 2 ? OLDER_PLACES.get(params.get('to')) : undefined;
+  return place ? place(params.get('id') ?? '') : '/';
+}
+
 /**
  * May this request switch the interface? Yes when the browser says it came from a typed address or a bookmark
  * (Sec-Fetch-Site: none) or from this same site (same-origin), or sends no such header (curl, older browsers).

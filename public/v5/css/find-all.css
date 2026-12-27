@@ -1,0 +1,5 @@
+/* The frame: the line under a screen that leads to the older look, and the search list of the top bar (Ctrl K). */
+.older-at { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin: 0; padding: 8px 40px 32px; color: var(--muted); font-size: var(--fs-help); }
+.older-at a { display: inline-flex; align-items: center; min-height: var(--ctl); font-size: 16px; }
+@media (max-width: 1080px) { .older-at { padding-inline: 28px; } }
+@media (max-width: 860px) { .older-at { padding-inline: 16px; } }
