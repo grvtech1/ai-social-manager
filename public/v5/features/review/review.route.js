@@ -12,6 +12,7 @@ import { reviewModel } from './review.model.js';
 import { reviewView, plainPage } from './review.view.js';
 import { loadingPage } from './loading.view.js';
 import { mountDock } from './dock.js';
+import { watchWarnings } from './warned.js';
 import { createJump } from './jump.js';
 import { mountClaims } from './claims.panel.js';
 import { SLOTS } from './review.slots.js';
@@ -41,6 +42,8 @@ export function mount(view, route) {
   let seen;
   let claims;
   let dock;
+  let warned = false; // what is wrong was on the screen: the phone's button goes on to his ticks
+  let stopWatching = () => {};
   let notice = ''; // what he just did (the video was rejected), said once where the page is drawn again
   let confirmed = false; // he said a page still holds: said once after the redraw
   let factsChecked = false; // he checked his facts and the report changed: its sentence takes the focus after the redraw
@@ -62,6 +65,7 @@ export function mount(view, route) {
     claims = null;
     dock?.cleanup();
     dock = null;
+    stopWatching();
   }
   const holds = createHolds({ host, remake: () => remake, sources: () => sources, change: () => change, facts: () => facts });
   const stop = new AbortController();
@@ -85,6 +89,7 @@ export function mount(view, route) {
     claims = mountClaims(view.querySelector('[data-claims]'), { ...ctx, id, lang: model.lang });
     dock = mountDock(view.querySelector('.rv-watch'));
     showFirst();
+    stopWatching = warned ? () => {} : watchWarnings(view.querySelector('.rv-problems'), seeWarnings);
     // Drawn again under his keyboard (after Approve, or a reload): the focus goes to the heading, not to the top of the page.
     if (hadFocus && !view.contains(doc.activeElement)) view.querySelector('.rv-head h2')?.focus();
     if (notice) { view.querySelector('#rv-notice')?.focus(); notice = ''; } // the change he made: the focus goes to its sentence, not to the page
@@ -114,9 +119,17 @@ export function mount(view, route) {
   function showFirst() {
     const button = view.querySelector('[data-first]');
     if (!button) return;
+    if (button.dataset?.see && !warned && view.querySelector('.rv-problems')) { button.hidden = false; button.textContent = button.dataset.see; return; }
     button.hidden = !firstTarget();
     const left = view.querySelectorAll?.('.rv-slot input[type="checkbox"]:not(:checked)').length;
     if (left) button.textContent = fmt(left === 1 ? R.tick.one : R.tick.many, { n: left });
+    else if (button.textContent === button.dataset?.see) button.textContent = R.first;
+  }
+
+  /** What is wrong has been on the screen: from now the button counts his ticks. */
+  function seeWarnings() {
+    warned = true;
+    showFirst();
   }
 
   /** A flagged screen's "Play from" button: the review video jumps there and plays, with the focus on it for the keyboard. */
@@ -142,6 +155,14 @@ export function mount(view, route) {
     if (button.hasAttribute('data-seek')) { playFrom(Number(button.dataset.seek)); return; }
     if (button.hasAttribute('data-play')) { jump.play(Number(button.dataset.play)); return; }
     if (!button.hasAttribute('data-first')) return;
+    const wrong = button.dataset?.see && !warned ? view.querySelector('.rv-problems') : null;
+    if (wrong) {
+      wrong.tabIndex = -1;
+      wrong.scrollIntoView({ block: 'start' });
+      wrong.focus({ preventScroll: true });
+      seeWarnings();
+      return;
+    }
     const target = firstTarget();
     target?.scrollIntoView({ block: 'center' });
     target?.focus();

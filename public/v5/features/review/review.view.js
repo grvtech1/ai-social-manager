@@ -3,6 +3,7 @@
 import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
+import { CHECK_POST } from '../../strings/en.check-post.js';
 import { LOGO, stageTrackView, stageLinks, doneSteps } from '../post/post.view.js';
 import { REMAKE } from '../../strings/en.remake.js';
 import { remakePanel } from './remake.view.js';
@@ -49,10 +50,18 @@ const folds = (...rows) => html`<div class="box rv-folds">${rows}</div>`;
 
 const postLink = (m, main = true) => html`<a class="btn${main ? ' k' : ''}" href="#/post/${encodeURIComponent(m.id)}">${R.openPost}</a>`;
 
-/** On a phone only: the way down to his own ticks, which stand under the video there. */
+/** The words for what is wrong, or '' when nothing is. */
+const seeLabel = (m) => {
+  const count = (key) => m.groups.find((g) => g.key === key)?.checks.length ?? 0;
+  if (count('fix')) return many(count('fix'), CHECK_POST.see.fix);
+  return count('warn') ? many(count('warn'), CHECK_POST.see.warn) : '';
+};
+
+/** On a phone only: the way down, which all stands under the video there. First to what is wrong, then to his own ticks. */
 const tickButton = (m) => {
   const n = (m.counts?.manual ?? 0) + m.screens;
-  return html`<button type="button" class="btn k rv-tick" data-first>${n ? many(n, R.tick) : R.first}</button>`;
+  const see = seeLabel(m);
+  return html`<button type="button" class="btn k rv-tick" data-first${see ? html` data-see="${see}"` : ''}>${see || (n ? many(n, R.tick) : R.first)}</button>`;
 };
 
 const linksView = (m, inReview) => (inReview || m.workshop === 'make'

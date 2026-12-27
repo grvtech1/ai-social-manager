@@ -28,7 +28,10 @@ test('the checks in groups, the passed ones folded with their number, and a way 
   assert.match(m, /Warnings <span>1<\/span>/);
   assert.match(m, /For you to check/);
   assert.match(m, /data-check="creator.visuals" tabindex="-1"/);
-  assert.match(m, /<button type="button" class="btn k rv-tick" data-first>Tick your check<\/button>/);
+  // with a warning the phone's button names it first (review.route.js turns it to the ticks once it was on the screen)
+  assert.match(m, /<button type="button" class="btn k rv-tick" data-first data-see="See 1 warning">See 1 warning<\/button>/);
+  const clean = view({ qc: { ...detail().qc, checks: detail().qc.checks.filter((c) => c.status !== 'warn') } });
+  assert.match(clean, /<button type="button" class="btn k rv-tick" data-first>Tick your check<\/button>/);
   assert.match(m, /<details class="box rv-fold rv-passed"><summary><b>Passed<\/b> <span>1<\/span><\/summary>/);
 });
 
