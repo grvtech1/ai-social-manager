@@ -4,6 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { paths } from '../config.js';
 import { IntegrationError, MissingRequirementError } from '../core/errors.js';
+import { takeLevels } from '../edit/levels.js';
+import { HINDI, hearingWindows, withoutEcho } from './asr-recipe.js';
 import { probe, runBinary } from './ffmpeg.js';
 
 const worker = fileURLToPath(new URL('./faster-whisper-worker.py', import.meta.url));
@@ -47,10 +49,12 @@ export async function fasterWhisperStatus({ tools = fasterWhisperTools(), run = 
  *   (INVALID_WORD_THRESHOLD).  Clamped-but-kept words are not counted as invalid.
  */
 const INVALID_WORD_THRESHOLD = 0.20;
+const noWords = (message) => new IntegrationError(message, { details: { silent: true } }); // it ran, and there were none
 const BROKEN = '\uFFFD';
 
 export function checkedWhisperResult(out) {
-  if (!out || typeof out.text !== 'string' || out.text.length > 300000 || !Array.isArray(out.words) || !out.words.length || out.words.length > 12000
+  if (Array.isArray(out?.words) && !out.words.length) throw noWords('Offline Whisper returned no usable word timestamps: no words were heard');
+  if (!out || typeof out.text !== 'string' || out.text.length > 300000 || !Array.isArray(out.words) || out.words.length > 12000
     || !Number.isFinite(out.seconds) || out.seconds <= 0 || out.seconds > 3600) throw new IntegrationError('Offline Whisper returned no usable word timestamps');
   const total = out.words.length;
   let dropped = 0;
@@ -66,7 +70,7 @@ export function checkedWhisperResult(out) {
     const start = Math.max(word.start, previous);
     // Zero-length after clamping (or originally zero-length) → drop.
     if (word.end <= start) { dropped++; continue; }
-    kept.push({ text: word.text.trim(), start, end: word.end });
+    kept.push({ text: word.text.trim(), start, end: word.end, ...(typeof word.p === 'number' ? { p: word.p } : {}) });
     previous = word.end;
   }
   if (dropped / total > INVALID_WORD_THRESHOLD) {
@@ -77,31 +81,44 @@ export function checkedWhisperResult(out) {
 }
 
 const MIN_TIMEOUT_MS = 15 * 60_000; // 15 minutes
+// 1.1 to 2.8 minutes for a minute of sound were measured with four threads (28 Dec 2026); the app gives the model two.
+const PACE = 5;
+const LOADING_MS = 3 * 60_000; // the model itself, read from the disk of a busy laptop
+const LANGUAGES = { hindi: 'hi', hinglish: 'hi', hi: 'hi', english: 'en', en: 'en' };
 
 /**
  * Transcribe an audio file with the offline faster-whisper worker.
  *
- * Timeout: `timeoutMs` is a lower bound; if the audio file can be probed and its
- * duration exceeds what 3× would cover, the timeout is extended to
- * max(timeoutMs, ceil(3 × durationSeconds × 1000)): hearing takes about 1.7 minutes for a
- * minute of sound on his laptop (28 Dec 2026), so 1.5× cut off every take over ten minutes.
- * `probeAudio` is injectable so tests can supply a mock without running ffprobe.
+ * Hindi and Hinglish are asked with the recipe of asr-recipe.js; every other language plainly.
+ * Timeout: `timeoutMs` is a lower bound; when the length of the sound is known it is at least
+ * five times that and the loading of the model.
+ * `probeAudio` and `levels` are injectable so tests need no FFmpeg.
  */
-export async function transcribeFasterWhisper(audioFile, { language = null, timeoutMs = MIN_TIMEOUT_MS, tools = fasterWhisperTools(), run = runBinary, probeAudio = probe } = {}) {
+export async function transcribeFasterWhisper(audioFile, { language = null, timeoutMs = MIN_TIMEOUT_MS, tools = fasterWhisperTools(), run = runBinary, probeAudio = probe, levels = takeLevels } = {}) {
   if (!fasterWhisperFiles(tools)) throw new MissingRequirementError('Offline Whisper needs its Python and local model files', 'See docs/FREE-PRODUCTION.md. Nothing is downloaded automatically.');
   if (!path.isAbsolute(audioFile) || !fs.statSync(audioFile).isFile()) throw new IntegrationError('Offline Whisper needs a local audio file');
   // Scale timeout with media duration so a long recording does not hit the fixed 15-min cap.
-  let resolvedTimeout = timeoutMs;
+  let durationS = 0;
   try {
-    const info = await probeAudio(audioFile);
-    const durationS = Number(info?.format?.duration ?? 0);
-    if (durationS > 0) resolvedTimeout = Math.max(timeoutMs, Math.ceil(3 * durationS * 1000));
+    durationS = Number((await probeAudio(audioFile))?.format?.duration ?? 0);
   } catch { /* ffprobe unavailable or not a recognised media file: keep the caller's timeout */ }
-  const languageCode = { hindi: 'hi', hinglish: 'hi', hi: 'hi', english: 'en', en: 'en' }[language] ?? null;
-  const { stdout } = await run(tools.python, ['-I', '-X', 'utf8', worker], { timeoutMs: resolvedTimeout, input: JSON.stringify({ audioFile, modelDir: tools.modelDir, language: languageCode, threads: 2 }) });
+  const resolvedTimeout = durationS > 0 ? Math.max(timeoutMs, Math.ceil(PACE * durationS * 1000) + LOADING_MS) : timeoutMs;
+  const languageCode = LANGUAGES[language] ?? null;
+  const sound = languageCode === 'hi' ? await levels(audioFile, { seconds: durationS || null }) : null;
+  const windows = sound && hearingWindows(sound);
+  if (windows && !windows.length) throw noWords('Offline Whisper was not started: there is no voice in this sound');
+  const out = await askWorker(tools, run, resolvedTimeout, { audioFile, modelDir: tools.modelDir, language: languageCode, threads: 2, ...(windows ? { ...HINDI, clips: windows.flat() } : {}) });
+  const heard = checkedWhisperResult(out);
+  if (!sound) return heard;
+  const words = withoutEcho(heard.words, sound);
+  if (!words.length) throw noWords('Offline Whisper heard no words of his');
+  return { ...heard, words, text: words.map((w) => w.text).join(' ') };
+}
+
+/** The worker's answer to one request, as it said it. */
+async function askWorker(tools, run, timeoutMs, request) {
+  const { stdout } = await run(tools.python, ['-I', '-X', 'utf8', worker], { timeoutMs, input: JSON.stringify(request) });
   // The worker writes ASCII only (other letters as escapes), so a broken character in what came through means that the pipe cut one in two.
   if (stdout.includes(BROKEN)) throw new IntegrationError('Offline Whisper transcript contains corrupted characters (U+FFFD): the JSON was decoded with a split multi-byte sequence; check that runBinary uses setEncoding(\'utf8\')');
-  let out;
-  try { out = JSON.parse(stdout); } catch { throw new IntegrationError('Offline Whisper did not return usable transcription'); }
-  return checkedWhisperResult(out);
+  try { return JSON.parse(stdout); } catch { throw new IntegrationError('Offline Whisper did not return usable transcription'); }
 }

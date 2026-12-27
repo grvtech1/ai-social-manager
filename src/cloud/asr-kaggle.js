@@ -132,7 +132,7 @@ export const soundArgs = (input, out, exclude = []) => {
   return ['-y', '-v', 'error', '-i', input, '-vn', '-af', ['aresample=async=1:first_pts=0', ...(quiet ? [quiet] : [])].join(','), '-ac', '1', '-ar', '16000', out];
 };
 
-const DOUBT_BELOW = 0.5; // the recogniser's own certainty of a word, under which it is kept as doubtful
+export const DOUBT_BELOW = 0.5; // the recogniser's own certainty of a word, under which it is kept as doubtful
 // Sounds no English word is written with in Hindi letters: a word with one of them is Hindi. The last one is the dot
 // (\u093C), once it is taken off the borrowed sounds (ज़, फ़): what keeps it is ड़ or ढ़.
 const HINDI_ONLY = /[खघछझढणथधभऋषः\u093C]/u;

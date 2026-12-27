@@ -30,6 +30,7 @@ export const isHeard = (take) => Boolean(savedTranscript(take)) && !isWeak(take)
 
 /** The key of WHY for a hearing that threw. */
 export function whyFailed(err) {
+  if (err?.details?.silent) return 'silent'; // it was heard to the end, and nobody speaks in it (asr-faster-whisper.js)
   if (err?.code === 'media_timeout') return 'late';
   return /does not contain any stream|matches no streams/i.test(String(err?.message)) ? 'noSound' : 'failed';
 }

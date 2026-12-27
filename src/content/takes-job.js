@@ -1,8 +1,8 @@
 // His recorded takes, from upload to one camera clip (AI Edit plan, stage 4). Takes are uploaded as
 // assets of kind 'take_video' (one shot per file, or several attempts in one). Then:
 //   1. transcribe — Whisper large-v3 on Kaggle (only the sound goes up; deleted after, checked)
-//      when he turned cloud rendering on (Setup → Cloud, with its token), else Whisper base on this PC
-//      (weak on Hinglish; never another service); the parts he left out of a take are silenced first;
+//      when he turned cloud rendering on (Setup → Cloud, with its token), else the offline model on this PC, and without
+//      that Whisper base here (weak on Hinglish); never another service; the parts he left out of a take are silenced first;
 //      each take's look and sound are measured; a Kaggle run cut short is cleaned up later;
 //   2. plan — the attempts at every point found and scored from the transcripts, chosen together,
 //      reviewed by the AI on the transcripts only (src/content/take-plan.js); saved with the script;
@@ -27,7 +27,7 @@ import { joinPart } from '../edit/speed-ranges.js';
 import { hearRecording } from '../media/timing.js';
 import { romaniseToken } from '../media/romanise.js';
 import { ffmpeg, probe } from '../media/ffmpeg.js';
-import { ASR_SOURCE, TRANSCRIPT_CLOCK, alignedTimesOf, romanisedWords, soundArgs, transcribeOnKaggle } from '../cloud/asr-kaggle.js';
+import { ASR_SOURCE, DOUBT_BELOW, TRANSCRIPT_CLOCK, alignedTimesOf, romanisedWords, soundArgs, transcribeOnKaggle } from '../cloud/asr-kaggle.js';
 import { LINES_ENGINE, MAX_STORY_WORDS, decisionsOf, planStoryJoin, storedGeometry, storyPlan, undecided } from './story-plan.js';
 import { isFirstEdit, isRecordingOrigin } from './recording-package.js';
 import { carryWordEdits } from './word-edits-carry.js';
@@ -105,6 +105,11 @@ function setMeta(db, take, patch) {
   db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...now, ...patch }), take.id);
 }
 
+/** Words heard on this PC as a transcript keeps them: in Roman letters, and marked when the recogniser was not sure (as Kaggle's are). */
+export const heardWords = (words) => words
+  .map((w) => ({ text: romaniseToken(String(w.text).trim()).replace(/[<>]/g, '').slice(0, 40), start: w.start, end: w.end, ...(w.p < DOUBT_BELOW ? { doubt: true } : {}) }))
+  .filter((w) => /[\p{L}\p{N}]/u.test(w.text));
+
 /** A take's words heard on this PC (romanised), or null when it has none; a hearing that failed throws. Whisper here, never another service. `hearing` is for the tests. */
 export async function hearOnPc({ take, pkg, settings, log, hearing = hearRecording }) {
   // Determine the ASR method first — before the (expensive) WAV conversion.
@@ -127,7 +132,7 @@ export async function hearOnPc({ take, pkg, settings, log, hearing = hearRecordi
     const local = { ...settings, production: { ...settings.production, timing: { ...settings.production.timing, method } } };
     const { heard, error } = await hearing({ wav, language: pkg.language, settings: local, secrets: null, keyterms, log });
     if (!heard && error) throw error;
-    return heard?.words?.length ? { words: heard.words.map((w) => ({ text: romaniseToken(String(w.text).trim()).replace(/[<>]/g, '').slice(0, 40), start: w.start, end: w.end })).filter((w) => /[\p{L}\p{N}]/u.test(w.text)), engine: heard.engine ?? WEAK_SOURCE, clock: TRANSCRIPT_CLOCK } : null;
+    return heard?.words?.length ? { words: heardWords(heard.words), engine: heard.engine ?? WEAK_SOURCE, clock: TRANSCRIPT_CLOCK } : null;
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }

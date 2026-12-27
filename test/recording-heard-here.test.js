@@ -12,7 +12,8 @@ import { getIdea } from '../src/research/ideas.js';
 import { EDIT_READY, startRecordingEdit } from '../src/content/recording-start.js';
 import { noteRecordingNotStarted } from '../src/content/recording-route.js';
 import { filesWithoutWords } from '../src/content/takes-heard.js';
-import { takesOf } from '../src/content/takes-job.js';
+import { heardWords, takesOf } from '../src/content/takes-job.js';
+import { maxRunFor } from '../src/jobs/worker.js';
 import { paths } from '../src/config.js';
 import { AppError } from '../src/core/errors.js';
 import fs from 'node:fs';
@@ -53,6 +54,28 @@ test('three files heard on this laptop: one edit from all three', async () => {
     assert.deepEqual([...usedIn(v)].sort(), [...ids].sort());
     assert.equal(without(v), null);
   } finally { back(); }
+});
+
+test('a file in which nobody speaks says so, not that the hearing did not finish', async () => {
+  const back = offlineModel();
+  try {
+    const v = filmed();
+    addFile(v, 'talk.mp4');
+    addFile(v, 'shop.mp4');
+    const noWords = Object.assign(new Error('there is no voice in this sound'), { details: { silent: true } });
+    const done = await hearJob(v, { 'talk.mp4': says(HELLO, BILL, END), 'shop.mp4': noWords });
+    assert.equal(done.editReady, true);
+    assert.deepEqual(without(v).without.map((f) => [f.name, f.why]), [['shop.mp4', 'No words were heard in it.']]);
+  } finally { back(); }
+});
+
+test('a word the model was not sure of is marked, as Kaggle marks it; words without a certainty stay plain', () => {
+  const heard = [{ text: 'dukaan', start: 0, end: 0.4, p: 0.93 }, { text: 'jyoti', start: 0.5, end: 0.9, p: 0.31 }, { text: '<b>', start: 1, end: 1.2 }, { text: '...', start: 1.3, end: 1.4, p: 0.1 }, { text: 'नमस्ते', start: 1.5, end: 2 }];
+  assert.deepEqual(heardWords(heard), [{ text: 'dukaan', start: 0, end: 0.4 }, { text: 'jyoti', start: 0.5, end: 0.9, doubt: true }, { text: 'b', start: 1, end: 1.2 }, { text: 'namaste', start: 1.5, end: 2 }]);
+});
+
+test('the job may run as long as twenty minutes of sound need on this laptop, at the slowest measured', () => {
+  assert.ok(maxRunFor('takes.transcribe') >= (20 * 5 + 3 + 20) * 60_000);
 });
 
 test('one of three fails: the edit is made from the other two, and the video names the third with its reason', async () => {

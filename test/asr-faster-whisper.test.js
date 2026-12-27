@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { paths } from '../src/config.js';
 import { checkedWhisperResult, fasterWhisperFiles, fasterWhisperStatus, transcribeFasterWhisper } from '../src/media/asr-faster-whisper.js';
+import { HINT } from '../src/media/asr-recipe.js';
 import { hearRecording } from '../src/media/timing.js';
 
 function installed() {
@@ -14,6 +15,8 @@ function installed() {
   for (const name of ['python.exe', 'model.bin', 'config.json', 'tokenizer.json', 'vocabulary.json', 'audio.wav']) fs.writeFileSync(path.join(dir, name), 'fixture');
   return { dir, tools: { python: path.join(dir, 'python.exe'), modelDir: dir }, audio: path.join(dir, 'audio.wav') };
 }
+// Made-up sound levels (10 ms, dB): three seconds of voice; the tests never read a real sound.
+const VOICE = async () => new Float32Array(300).fill(-20);
 const result = { text: 'Aapka data safe hai.', seconds: 2.8, words: [{ text: ' Aapka', start: 0.12, end: 0.48 }, { text: 'data', start: 0.5, end: 1.1 }, { text: 'safe', start: 1.2, end: 1.7 }, { text: 'hai.', start: 1.9, end: 2.3 }] };
 
 test('missing model or executable fails before any process, upload or download', async () => {
@@ -54,16 +57,56 @@ test('CPU offline recognition passes Hindi and local paths; returned times keep 
     const run = async (bin, args, options) => {
       assert.equal(bin, f.tools.python);
       assert.equal(args[0], '-I');
-      assert.deepEqual(JSON.parse(options.input), { audioFile: f.audio, modelDir: f.dir, language: 'hi', threads: 2 });
+      assert.deepEqual(JSON.parse(options.input), { audioFile: f.audio, modelDir: f.dir, language: 'hi', threads: 2, latin: true, hotwords: HINT, temperature: [0, 0.4], clips: [0, 3] });
       assert.equal(options.timeoutMs, 12000);
       return { stdout: JSON.stringify(result) };
     };
-    const out = await transcribeFasterWhisper(f.audio, { language: 'hindi', tools: f.tools, run, timeoutMs: 12000 });
+    const out = await transcribeFasterWhisper(f.audio, { language: 'hindi', tools: f.tools, run, timeoutMs: 12000, levels: VOICE });
     assert.equal(out.clock, 'file');
     assert.equal(out.words[0].start, 0.12, 'no automatic shift, speed-up or silence removal');
     assert.equal(out.words.at(-1).end, 2.3);
     assert.equal(out.words[0].text, 'Aapka');
     assert.equal(out.engine, 'faster-whisper-cpu-int8');
+  } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
+});
+
+test('English, and a language the app does not know, are asked exactly as before: no hint, no letters rule, no windows', async () => {
+  const f = installed();
+  try {
+    const asked = [];
+    const run = async (_bin, _args, options) => { asked.push(JSON.parse(options.input)); return { stdout: JSON.stringify(result) }; };
+    const levels = async () => { throw new Error('its sound is not measured'); };
+    for (const language of ['english', null]) await transcribeFasterWhisper(f.audio, { language, tools: f.tools, run, timeoutMs: 12000, levels });
+    assert.deepEqual(asked, [{ audioFile: f.audio, modelDir: f.dir, language: 'en', threads: 2 }, { audioFile: f.audio, modelDir: f.dir, language: null, threads: 2 }]);
+  } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
+});
+
+test('a take without any voice: the model is not started, and the reason is "no words", not "it did not finish"', async () => {
+  const f = installed();
+  try {
+    const silent = (e) => e.code === 'integration_error' && e.details.silent === true;
+    const never = () => { throw new Error('must not run'); };
+    await assert.rejects(transcribeFasterWhisper(f.audio, { language: 'hindi', tools: f.tools, run: never, levels: async () => new Float32Array(3000).fill(-70) }), silent);
+    const nothing = async () => ({ stdout: JSON.stringify({ text: '', words: [], seconds: 3 }) });
+    await assert.rejects(transcribeFasterWhisper(f.audio, { language: 'hindi', tools: f.tools, run: nothing, levels: VOICE }), silent);
+  } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
+});
+
+test('how sure the model was of each word comes through; an older answer without it reads as before', () => {
+  const words = result.words.map((w, i) => (i === 1 ? { ...w, p: 0.31 } : i === 2 ? { ...w, p: 'x' } : w));
+  assert.deepEqual(checkedWhisperResult({ ...result, words }).words.map((w) => w.p), [undefined, 0.31, undefined, undefined]);
+  assert.equal(checkedWhisperResult(result).words.some((w) => 'p' in w), false);
+});
+
+test('the hint the model was given never comes back as his words', async () => {
+  const f = installed();
+  try {
+    const echo = HINT.split(' ').slice(0, 10).map((text, i) => ({ text, start: 1 + i * 0.1, end: 1.08 + i * 0.1 }));
+    const words = [{ text: 'Dukaan', start: 0.1, end: 0.6 }, ...echo, { text: 'band', start: 2.5, end: 2.8 }];
+    const run = async () => ({ stdout: JSON.stringify({ text: 'x', words, seconds: 3 }) });
+    const out = await transcribeFasterWhisper(f.audio, { language: 'hinglish', tools: f.tools, run, levels: VOICE });
+    assert.equal(out.text, 'Dukaan band');
+    assert.equal(out.words.length, 2);
   } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
 });
 
@@ -79,13 +122,13 @@ test('an answer whose letters were cut in two on the way here is refused: the wo
   } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
 });
 
-test('a long take has the time its length needs: three times its sound, never under the given limit', async () => {
+test('a long take has the time its length needs: five times its sound and the loading of the model, never under the given limit', async () => {
   const f = installed();
   try {
     const limits = [];
     const run = async (_bin, _args, options) => { limits.push(options.timeoutMs); return { stdout: JSON.stringify(result) }; };
     for (const seconds of [60, 1200]) await transcribeFasterWhisper(f.audio, { tools: f.tools, run, probeAudio: async () => ({ format: { duration: seconds } }) });
-    assert.deepEqual(limits, [15 * 60_000, 60 * 60_000]);
+    assert.deepEqual(limits, [15 * 60_000, 103 * 60_000]);
   } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
 });
 
