@@ -22,7 +22,7 @@ test('the drawer: his videos, then posting, then the app behind them; each card 
   assert.deepEqual(GROUPS.map((g) => g.id), GROUP_IDS);
   for (const id of GROUP_IDS) assert.ok(W.groups[id] && W.groups[id].split(' ').length <= 5, `a name for ${id}`);
   for (const id of GROUP_IDS) assert.ok(W.inside[id], `what is inside ${id}`);
-  assert.deepEqual(Object.keys(W.about), ['safety', 'ai', 'accounts', 'personal', 'operations'], 'only a section that acts at once says how it saves');
+  assert.deepEqual(Object.keys(W.about), ['safety', 'ai', 'accounts', 'personal'], 'only a section that acts at once says how it saves; Backups and repairs says it over the buttons themselves');
 });
 
 test('Safety is a live group: it has no field card (the stop and the pauses act at once, not through Save), and the page leaves a slot for it', () => {
