@@ -247,9 +247,11 @@ test('Settings: the search and the six notes, one open sheet, the bar only for a
 
   await t.test('a phone: Back goes from a section to the list and then out of Settings; a wide window adds no step', async () => {
     await page.size(390);
-    await page.go('#/videos', 'location.hash === "#/videos"');
+    await page.go('#/videos', 'location.hash === "#/videos" && document.readyState === "complete" && document.querySelector("main h1")'); // before the page has loaded, a new address replaces the step instead of adding one
+    const steps = await js('history.length');
     await js('location.hash = "#/settings"'); // a step inside the app: the helper's own go() puts an empty page in between
     await wait('document.querySelector(".set-memo") && document.querySelector("#set-now").textContent');
+    assert.equal(await js('history.length'), Math.min(steps + 1, 50), 'Settings is a step of its own');
     await click(page, '.set-go[data-go="voice"]');
     await wait('!document.querySelector("#set-p-voice").hidden');
     assert.equal(await js('location.hash'), '#/settings');
