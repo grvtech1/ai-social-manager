@@ -20,6 +20,7 @@ import { docOf } from './picture.doc.model.js';
 import { asLeft, keptSlides, pictureAt, shownOf } from './arrange.prints.js';
 import { mountArrange } from './arrange.mount.js';
 import { aroundRow } from './arrange.paint.js';
+import { mountMore } from './more.mount.js';
 
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
 
@@ -39,6 +40,7 @@ export async function mountPicture(view, id) {
   let timer = null;
   let desk = false; // the slides lie open on the page now
   let edit = null; // the editing parts (picture.edit.mount.js), made when the post is first read
+  let more = null; // the photo sheet and what else stands with the post (more.mount.js)
   let slidesDesk = null; // "Change the slides" (arrange.mount.js), on the same editor
   const ui = { markOpen: false, markPlatform: '', markUrl: '' }; // what he did in the "I posted it myself" box: it survives a redraw
   const still = () => !stop.signal.aborted && parseHash(window.location.hash)?.name === 'pictures' && parseHash(window.location.hash).rest[0] === id;
@@ -57,13 +59,13 @@ export async function mountPicture(view, id) {
     if (!model || slidesDesk?.held()) return; // a slide is in his hand: the page is drawn when he lets it go
     const was = desk;
     desk = slidesDesk?.open() ?? false;
-    if (desk && !was) slidesDesk.start(active);
+    if (desk && !was) { slidesDesk.start(active); more.opened(); }
     if (was && !desk) leaveDesk();
     active = Math.min(active, Math.max(0, model.total - 1));
     edit?.showing(model.total); // the text panel walks by itself when there are fewer pictures than slides
     const c = flow.choices();
     const st = flow.state();
-    const markup = String(pictureView(model, { active, next: nextView(c, st, ui), bar: barView(c, st), ask: askView(c, st), edit: edit?.parts() ?? null, desk: desk ? slidesDesk.markup(rewriteRow(c)) : null }));
+    const markup = String(pictureView(model, { active, next: nextView(c, st, ui), bar: barView(c, st), ask: askView(c, st), edit: edit?.parts() ?? null, desk: desk ? slidesDesk.markup(rewriteRow(c), more.desk()) : null }));
     if (edit) edit.around(() => (desk ? aroundRow(view, () => draw(markup, true)) : draw(markup))); else draw(markup);
     view.removeAttribute('aria-busy');
     afterPaint(view, st, decideWire.opener());
@@ -100,7 +102,13 @@ export async function mountPicture(view, id) {
     if (!model.making) shown = shownOf(raw) ?? shown;
     if (edit?.editor.unsaved()) model = asLeft(model, docOf(raw), edit.editor.doc(), shown);
     if (edit) edit.sync(raw);
-    else { edit = mountEditing({ view, id, raw, read, getRaw: () => raw, repaint: paint, patchBar, onSaved: () => { read().then(() => schedule()).catch(() => {}); }, signal: stop.signal }); slidesDesk = mountArrange({ view, editor: edit.editor, getRaw: () => raw, getShown: () => shown, useLine: (body) => useLine(api, id, body), reload: async () => { await read(); schedule(); }, repaint: paint, signal: stop.signal }); active = Math.min(edit.slideOn(), Math.max(0, model.total - 1)); } // text brought back from a later slide opens on that slide
+    else {
+      const reload = async () => { await read(); schedule(); };
+      edit = mountEditing({ view, id, raw, read, getRaw: () => raw, repaint: paint, patchBar, onSaved: () => { read().then(() => schedule()).catch(() => {}); }, signal: stop.signal });
+      slidesDesk = mountArrange({ view, editor: edit.editor, getRaw: () => raw, getShown: () => shown, useLine: (body) => useLine(api, id, body), reload, repaint: paint, signal: stop.signal });
+      more = mountMore({ view, id, editor: edit.editor, raw: () => raw, reload, repaint: paint, at: () => slidesDesk.at(), signal: stop.signal });
+      active = Math.min(edit.slideOn(), Math.max(0, model.total - 1)); // text brought back from a later slide opens on that slide
+    }
     edit.showing(model.total);
     flow.refresh(); // a question the post no longer offers closes
     paint();

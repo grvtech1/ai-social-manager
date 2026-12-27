@@ -1,0 +1,33 @@
+/* Picture posts, second half: a photo or his own picture on a slide (photo.view.js). The tokens of the paper desk; no dark surface, nothing under 13 px. */
+
+/* under the slides: a slip with two ways to put a picture on a slide */
+.pic-more { display: grid; gap: 8px; justify-self: start; max-width: 100%; padding: 14px 16px; background: var(--card); box-shadow: var(--sh-flat); }
+.pic-more .pic-h { margin: 0; }
+.pic-more-acts { display: flex; flex-wrap: wrap; gap: 10px; }
+.pic-more-say { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.pic-more-say:empty { display: none; }
+.pic-more-say.is-no { color: var(--red); }
+
+/* the sheet */
+.pic-ph { width: min(94vw, 640px); max-width: none; }
+.pic-dlg.pic-ph[open] { display: flex; flex-direction: column; width: min(94vw, 640px); }
+.pic-ph > * { flex: none; }
+.pic-ph .btn { min-height: 44px; }
+.pic-ph > .btn { align-self: flex-start; justify-content: center; }
+.pic-ph .pic-radios { margin: 0; padding: 0; }
+.pic-ph input[type=file] { padding: 9px 10px; }
+.pic-tick { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 10px 12px; background: var(--card); box-shadow: var(--sh-flat); }
+.pic-tick input { flex: none; width: 22px; height: 22px; }
+.pic-ph-picked { display: flex; align-items: center; gap: 14px; }
+.pic-ph-picked img { max-width: 120px; max-height: 160px; border: 6px solid var(--card); box-shadow: var(--sh); background: var(--well); }
+.pic-ph-picked p { min-width: 0; overflow-wrap: anywhere; }
+
+/* what the search found: prints with the name of who took each */
+.pic-ph-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 18px 16px; margin: 4px 0 0; padding: 0; list-style: none; }
+.pic-ph-row { display: grid; gap: 8px; align-content: start; min-width: 0; padding: 8px; background: var(--card); box-shadow: var(--sh); }
+.pic-ph-row img, .pic-ph-none { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--well); }
+.pic-ph-none { display: grid; place-items: center; font-size: var(--fs-help); color: var(--muted); }
+.pic-ph-credit { font-size: var(--fs-help); color: var(--ink2); overflow-wrap: anywhere; }
+.pic-ph-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pic-ph-acts .btn { min-height: 44px; }
+.pic-ph-acts .link { display: inline-flex; align-items: center; min-height: 44px; }
