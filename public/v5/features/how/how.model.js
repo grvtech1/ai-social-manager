@@ -81,7 +81,8 @@ export function screenOf(id, { presenter, plan, cold, editor = null }) {
     copiedVoice: copiedVoice(files.avatar),
     assetId: now.assetId ?? null,
     focusY: now.focusY ?? defaults.focusY ?? 0.4,
-    background: now.background ?? (mode === 'camera' ? defaults.background ?? 'original' : 'original'),
+    ownRoom: now.background ?? null,
+    firstRoom: defaults.background ?? 'original',
     ownLook: now.look ?? null,
     firstLook: defaults.look ?? 'original',
     splitOrder: plan?.splitOrder?.now ?? 'faceTop',
@@ -115,13 +116,16 @@ export function startDraft(screen) {
 /** The look this presenter would have before he chooses one (a video's first camera clip starts with Settings' look). */
 const baseLook = (screen, mode) => screen.ownLook ?? (mode === 'camera' && screen.mode !== 'camera' ? screen.firstLook : 'original');
 
+/** The room this presenter would have before he chooses one (only his own clip starts with Settings' choice). */
+const baseRoom = (screen, mode) => screen.ownRoom ?? (mode === 'camera' ? screen.firstRoom : 'original');
+
 /** The video as it would look: the draft laid over what it has. */
 export function effective(screen, draft) {
   const { mode } = draft;
   return Object.freeze({
     mode,
     focusY: draft.focusY ?? screen.focusY,
-    background: draft.background ?? screen.background,
+    background: draft.background ?? baseRoom(screen, mode),
     look: draft.look ?? baseLook(screen, mode),
     splitOrder: draft.splitOrder ?? screen.splitOrder,
     cardStyle: draft.cardStyle ?? screen.cardStyle,
@@ -153,7 +157,7 @@ export function changesOf(screen, draft) {
   const can = controlsOf(screen, draft);
   const swapped = draft.mode !== screen.mode;
   const moved = can.stand && draft.focusY !== null && draft.focusY !== screen.focusY;
-  const roomed = can.room && draft.background !== null && draft.background !== screen.background;
+  const roomed = can.room && draft.background !== null && draft.background !== baseRoom(screen, now.mode);
   const presenter = swapped || moved || roomed
     ? {
       mode: now.mode,

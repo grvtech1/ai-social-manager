@@ -2,7 +2,7 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backOf, changesOf, choose, chooseLine, controlsOf, screenOf, showOf, startDraft } from '../public/v5/features/how/how.model.js';
+import { backOf, changesOf, choose, chooseLine, controlsOf, effective, screenOf, seeView, showOf, startDraft } from '../public/v5/features/how/how.model.js';
 import { atTop, halves, placeFace, sketchOf } from '../public/v5/features/how/sketch.model.js';
 import { facePlacement, splitFrame } from '../src/media/slides.js';
 import { showOf as serverShowOf } from '../src/content/presenter-actions.js';
@@ -66,6 +66,12 @@ test('a video that gets his clip for the first time starts with the look of Sett
   assert.deepEqual(changesOf(s, draftOf(s, ['mode', 'camera'], ['look', 'original'])), { presenter: { mode: 'camera', assetId: 'cam1' }, look: 'original' });
 });
 
+test('the room of Settings is what a new camera clip starts in, whoever was on screen before', () => {
+  const s = screen({ presenter: { mode: 'none', assetId: null }, defaults: { background: 'studio' } });
+  assert.equal(effective(s, draftOf(s, ['mode', 'camera'])).background, 'studio');
+  assert.deepEqual(changesOf(s, draftOf(s, ['mode', 'camera'], ['background', 'original'])), { presenter: { mode: 'camera', assetId: 'cam1', background: 'original' } });
+});
+
 test('half or full is offered for the lines with a page or a card after the first one, on a video built around his face', () => {
   assert.deepEqual(controlsOf(screen(), startDraft(screen())).lines.map((l) => [l.id, l.show]), [['s2', 'half'], ['s4', 'full']]);
   const split = screen({ presenter: { layout: 'split' } });
@@ -111,10 +117,11 @@ test('the drawing follows each choice: who, which half, half or full, the card, 
 });
 
 test('on the whole screen a face that was filmed low cannot go higher, and the sheet knows it', () => {
-  const s = screen({ presenter: { focusY: 0.7 } });
-  assert.equal(atTop(s, choose(s, startDraft(s), 'focusY', 0.7)), true);
-  const low = screen({ presenter: { focusY: 0.4 } });
-  assert.equal(atTop(low, choose(low, startDraft(low), 'focusY', 0.4)), false);
+  const whole = (focusY) => { const s = screen({ presenter: { focusY } }); return atTop(s, seeView(startDraft(s), 'face')); };
+  assert.equal(whole(0.7), true);
+  assert.equal(whole(0.4), false);
+  const half = screen({ presenter: { focusY: 0.7 } });
+  assert.equal(atTop(half, startDraft(half)), false, 'on a half screen he can still go higher');
 });
 
 test('the back link is one of three screens of this video, never an address out of the link', () => {
