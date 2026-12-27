@@ -109,12 +109,12 @@ test('the release 11 Home round', { skip, timeout: 540_000 }, async (t) => {
     }
   });
 
-  await t.test('Calendar and Search draw the same small picture', async () => {
+  await t.test('Calendar has no slip that repeats the title beside it; Search draws the same small picture', async () => {
     for (const width of WIDTHS) {
       await page.size(width);
-      await page.go('#/calendar', 'document.querySelectorAll(".cal-day").length === 7 && document.querySelector(".cal-pic") !== null');
+      await page.go('#/calendar', 'document.querySelectorAll(".cal-day").length === 7 && document.querySelector(".cal-line .ti") !== null');
       assert.equal(await sideways(page), 0);
-      assert.deepEqual(await page.evalJs(NARROW), [], `${width}: the words on a small slip have the slip's width`);
+      assert.equal(await count(page, '.cal-pic.nopic'), 0);
       await shot(`r11-calendar-${width}`);
       await page.guards(width);
     }
