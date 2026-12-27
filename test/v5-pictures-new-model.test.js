@@ -92,3 +92,15 @@ test('an empty or broken answer is an empty page model, never a crash; pickOf ig
   }
   assert.equal(pickOf(model, { ...START, about: 'news:tp_gone' }).kind, null);
 });
+
+test('the kind of post is offered only when the server takes it; a short guide is asked for by name, in no chosen look', () => {
+  const theme = { themes: { daily: { next: 'a made up trick', all: [] } }, templates: [{ id: 'classic', kinds: ['daily'] }] };
+  const off = newModel(theme);
+  assert.equal(off.shapes, false);
+  assert.equal('shape' in bodyOf(off, { ...START, about: 'daily:0', shape: 'guide' }).body, false, 'never sent with the design tools off');
+  const on = newModel({ ...theme, designTools: true });
+  assert.equal(on.shapes, true);
+  assert.equal(START.shape, 'carousel', 'the first stays chosen');
+  assert.deepEqual(bodyOf(on, { ...START, about: 'daily:0' }).body, { kind: 'daily', theme: 'a made up trick', template: 'auto' });
+  assert.deepEqual(bodyOf(on, { ...START, about: 'daily:0', shape: 'guide', look: 'classic', note: 'short' }).body, { kind: 'daily', theme: 'a made up trick', shape: 'guide', instructions: 'short' });
+});

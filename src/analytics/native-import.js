@@ -59,7 +59,7 @@ export function detectPlatform(header) {
   return null;
 }
 
-function findPost(db, platform, id) {
+export function findPost(db, platform, id) {
   if (!id) return null;
   if (platform === 'youtube') return db.get("SELECT * FROM posts WHERE platform = 'youtube' AND remote_id = ? AND published_at IS NOT NULL", id);
   // A permalink matches by shortcode — in remote_id (manual posts) or inside remote_url
@@ -75,7 +75,7 @@ function findPost(db, platform, id) {
  * A reading that is already there is the same post, metric and value on the same day: the same file read again must not count twice
  * (metric_observations has no unique key). A number that moved, or another day, is a new reading.
  */
-const alreadyThere = (db, postId, metric, value, day) => Boolean(db.get('SELECT 1 FROM metric_observations WHERE post_id = ? AND metric = ? AND value = ? AND substr(collected_at, 1, 10) = ? LIMIT 1', postId, metric, value, day));
+export const alreadyThere = (db, postId, metric, value, day) => Boolean(db.get('SELECT 1 FROM metric_observations WHERE post_id = ? AND metric = ? AND value = ? AND substr(collected_at, 1, 10) = ? LIMIT 1', postId, metric, value, day));
 
 /** dryRun: the same reading of the file with nothing written, so he sees what would be added (`found`, one line per matched post). */
 export function importNativeCsv(db, { csv, platform: given = null, asOf = null, dryRun = false }) {

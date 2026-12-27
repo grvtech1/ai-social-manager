@@ -1,6 +1,7 @@
 // Pure: what one sentence shows on screen, when he wants something else than the script's words (editSettings.captions.lines):
-//   { lineId, was, from?, text?, hide? }   was: the script sentence it was made for; from: its caption when he typed; text: his words;
-//                                          hide: no caption for this sentence.
+//   { lineId, was, from?, text?, hide?, shift? }   was: the script sentence it was made for; from: its caption when he typed; text:
+//                                          his words; hide: no caption for this sentence; shift: its captions come sooner (below 0)
+//                                          or later, in tenths of a second, from where the voice puts them.
 // The voice is never touched. The render (caption-words.js) swaps the text of the sentence BEFORE its words are timed by the
 // voice, so a cut, or the sentence from another take, moves the caption with it. An entry stays with its sentence as long as the
 // sentence says the same; a sentence whose script changed is never given a caption made for other words.
@@ -74,10 +75,10 @@ export function captionLinesFor(pkg, wordsByTake = {}) {
     const said = shownText(line.text, unsaidOf(line.text, line.id));
     const edit = editFor(edits, line, plan.lines);
     if (!edit) return { id: line.id, text: said, said };
-    const hide = edit.hide ? { hide: true } : {};
-    if (!edit.text) return { id: line.id, text: said, said, ...hide };
+    const kept = { ...(edit.hide ? { hide: true } : {}), ...(edit.shift ? { shift: edit.shift } : {}) };
+    if (!edit.text) return { id: line.id, text: said, said, ...kept };
     const mark = diffWords(edit.from, edit.text).filter((d) => d.op === 'added').map((d) => d.text).join(' ');
-    return { id: line.id, text: shownText(edit.text, unsaidIn(edit, (text) => unsaidOf(text, line.id))), said, mark, ...hide, ...(needsCheck(edit, line, unsaidOf) ? { check: true } : {}) };
+    return { id: line.id, text: shownText(edit.text, unsaidIn(edit, (text) => unsaidOf(text, line.id))), said, mark, ...kept, ...(needsCheck(edit, line, unsaidOf) ? { check: true } : {}) };
   };
   const lines = plan.lines.filter((l) => l.status === 'kept' && l.takeId).map((line) => {
     const row = shown(line);
@@ -85,14 +86,16 @@ export function captionLinesFor(pkg, wordsByTake = {}) {
     return at ? { ...row, at } : row;
   });
   const unused = edits.filter((e) => !plan.lines.some((l) => editFor([e], l, plan.lines)));
-  return { lines, ...(unused.length ? { unused: unused.map((e) => ({ lineId: e.lineId, text: e.text ?? '' })) } : {}) };
+  const lost = unused.filter((e) => e.text || e.hide); // a move alone is nothing to tell him about once its sentence is gone
+  return { lines, ...(lost.length ? { unused: lost.map((e) => ({ lineId: e.lineId, text: e.text ?? '' })) } : {}) };
 }
 
 /**
  * caption.line: { lineId, text } sets what the sentence shows (null: back to the voice's caption);
- * { lineId, hide } takes its caption off the screen, or puts it back. takeWords: the saved words of the sentence's take.
+ * { lineId, hide } takes its caption off the screen, or puts it back; { lineId, shift } moves it in time (0: where the voice
+ * puts it). takeWords: the saved words of the sentence's take.
  */
-export function applyCaptionLine(pkg, { lineId, text, hide }, { takeWords = [] } = {}) {
+export function applyCaptionLine(pkg, { lineId, text, hide, shift }, { takeWords = [] } = {}) {
   const plan = pkg.takePlan;
   const edits = captionLineEdits(pkg);
   const line = plan?.lines?.find((l) => l.id === lineId);
@@ -107,9 +110,10 @@ export function applyCaptionLine(pkg, { lineId, text, hide }, { takeWords = [] }
   if (text != null && !typed) throw invalid('Type what the caption shall say.', 'To show no caption for this sentence, press Hide caption.');
   const words = typed === null ? { ...(old?.text ? { from: old.from, text: old.text } : {}) } : typed ? { from, text: typed } : {};
   const hidden = hide === undefined ? Boolean(old?.hide) : hide;
-  const next = { lineId, was: line.text, ...words, ...(hidden ? { hide: true } : {}) };
+  const moved = shift === undefined ? old?.shift : shift;
+  const next = { lineId, was: line.text, ...words, ...(hidden ? { hide: true } : {}), ...(moved ? { shift: moved } : {}) };
   const others = edits.filter((e) => e !== old && e !== orphan); // the words it had before its script changed make room
-  return withLines(pkg, next.text || next.hide ? [...others, next] : others);
+  return withLines(pkg, next.text || next.hide || next.shift ? [...others, next] : others);
 }
 
 function withLines(pkg, lines) {
@@ -119,8 +123,8 @@ function withLines(pkg, lines) {
 }
 
 /**
- * The joined clip's lines, each with what it shows instead (`caption`: { hide } or { text, unsaid }); without an entry the SAME
- * list. mark(lines): the lines with the words he never says (`unsaid`) worked out on their text. A line that has one keeps it.
+ * The joined clip's lines, each with what it shows instead (`caption`: { hide } or { text, unsaid }) and how far its captions
+ * are moved (`shift`); without an entry the SAME list. mark(lines): the lines with the words he never says (`unsaid`) worked out on their text. A line that has one keeps it.
  */
 export function withCaptions(lines, pkg, mark) {
   const edits = captionLineEdits(pkg);
@@ -130,8 +134,9 @@ export function withCaptions(lines, pkg, mark) {
     const text = line.text ?? plan.find((l) => l.id === line.id)?.text;
     const edit = line.caption || !text ? null : editFor(edits, { id: line.id, text }, plan);
     if (edit?.hide) return { ...line, caption: { hide: true } };
-    if (!edit?.text) return line;
+    const moved = edit?.shift ? { ...line, shift: edit.shift } : line;
+    if (!edit?.text) return moved;
     const unsaidOf = (words) => mark([{ ...line, text: words, unsaid: undefined }])[0].unsaid ?? [];
-    return { ...line, caption: { text: edit.text, unsaid: unsaidIn(edit, unsaidOf) } };
+    return { ...moved, caption: { text: edit.text, unsaid: unsaidIn(edit, unsaidOf) } };
   });
 }

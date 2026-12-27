@@ -1,7 +1,7 @@
 // Pure, validated editor commands. A gesture changes a draft only: no queue, disk or network work.
 import { z } from 'zod';
 import { decideLine, rememberKept, savedCheck, settleMarks } from './story-plan.js';
-import { INSERT_LOOKS, RECORDING_LIMITS, captionCueInput, effectNameSchema, effectParamsSchema, packageSchema, validatePackage } from './package-schema.js';
+import { INSERT_LOOKS, RECORDING_LIMITS, MAX_CAPTION_SHIFT, captionCueInput, effectNameSchema, effectParamsSchema, packageSchema, validatePackage } from './package-schema.js';
 import { isRecordingOrigin } from './recording-origin.js';
 import { anchorSaved, assertCuesFollow, captionNotices, followDuplicate, followLineTake, followRemoved, followSplit, settleCues } from './caption-follow.js';
 import { applyWordCut } from './edit-words.js';
@@ -57,7 +57,7 @@ export const editorCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('preset.apply'), editSettings: packageSchema.shape.editSettings.unwrap().omit({ inserts: true, effects: true }), cardStyle: z.enum(['auto', 'blue', 'pink', 'neo']).optional() }).strict(),
   z.object({ type: z.literal('asset.relink'), assetId: sid, replacementAssetId: sid }).strict(),
   // What one sentence shows on screen (caption-lines.js): his own words (null = the script's again), or no caption. No render is needed.
-  z.object({ type: z.literal('caption.line'), lineId: sid, text: z.string().trim().min(1).max(400).nullable().optional(), hide: z.boolean().optional() }).strict().refine((o) => o.text !== undefined || o.hide !== undefined, 'Name what the caption shall show'),
+  z.object({ type: z.literal('caption.line'), lineId: sid, text: z.string().trim().min(1).max(400).nullable().optional(), hide: z.boolean().optional(), shift: z.number().int().min(-MAX_CAPTION_SHIFT).max(MAX_CAPTION_SHIFT).optional() }).strict().refine((o) => o.text !== undefined || o.hide !== undefined || o.shift !== undefined, 'Name what the caption shall show'),
   // Slice 4 (M2): per-cue time and text edit. Times in milliseconds (avoids float rounding in the UI).
   z.object({
     type: z.literal('caption.override'),

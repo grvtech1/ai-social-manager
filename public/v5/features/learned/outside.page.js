@@ -3,6 +3,7 @@
 import { focusInPlace } from '../../core/focus-in-place.js';
 import { LEARN as L } from '../../strings/en.learned.js';
 import { fill } from './age.js';
+import { ANSWERS } from './folds.model.js';
 import { addProblem, outsideModel, typedValues } from './outside.model.js';
 import { outsideView } from './outside.view.js';
 import { createPart, press } from './parts.js';
@@ -40,7 +41,7 @@ async function load(api) {
 
 export function createOutside(page, api, { signal }) {
   const slot = page.slot('outside');
-  const part = createPart(page, 'outside', { load: () => load(api), view: (m) => outsideView(m, today()) });
+  const part = createPart(page, 'outside', { load: () => load(api), view: (m) => outsideView(m, today()), answer: ANSWERS.outside });
   const entryOf = (button) => button.closest('[data-link]');
   const submitter = (form) => form.querySelector('button[type="submit"]');
   const again = (saved) => async () => { const restore = held(slot, saved); await part.read(); restore(); };

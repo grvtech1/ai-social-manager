@@ -89,3 +89,13 @@ export function lineCommand(row, typed) {
   return { type: 'caption.line', lineId: row.id, text };
 }
 export const hideCommand = (row) => ({ type: 'caption.line', lineId: row.id, hide: !row.hide });
+
+// ---- when it shows ----
+export const MAX_SHIFT = 5; // tenths of a second each way (src/content/package-schema.js MAX_CAPTION_SHIFT)
+export const shiftWords = (shift = 0) => (shift ? fmt(shift < 0 ? CS.byEarlier : CS.byLater, { n: (Math.abs(shift) / 10).toFixed(1) }) : CS.asSpoken);
+/** "Earlier" (-1), "Later" (1) or "Put back" (0) from where the sentence stands; null when there is nothing to do. */
+export function shiftCommand(row, step) {
+  const now = row?.shift ?? 0;
+  const next = step === 0 ? 0 : now + step;
+  return !row || next === now || Math.abs(next) > MAX_SHIFT ? null : { type: 'caption.line', lineId: row.id, shift: next };
+}

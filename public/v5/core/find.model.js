@@ -2,6 +2,7 @@
 // and files. Pure: what was read is passed in; no DOM, no network. A line is { kind, label, sub, href, score, search? }.
 import { fmt } from '../strings/en.js';
 import { FIND as T, SCREEN_WORDS, JOBS, JOB_WAYS } from '../strings/en.find-all.js';
+import { brief as BRIEF } from '../strings/en.brief.js';
 
 export const MAX_LINES = 8;
 
@@ -30,6 +31,11 @@ export function screenLines(query, routes, nameOf) {
     const score = rank(nameOf(name), query) || (rank(SCREEN_WORDS[name] ?? '', query) ? 50 : 0);
     return line('screen', nameOf(name), `#/${name}`, score);
   }));
+}
+
+/** Today's brief opens in its own sheet (ui/brief.sheet.js), not on a screen. */
+export function briefLines(query) {
+  return best([line('brief', BRIEF.name, '#brief', rank(BRIEF.name, query))]);
 }
 
 // Where each automatic job is switched or started. `field` is a setting; the others are places of the Settings screen.
@@ -103,6 +109,7 @@ export function findLines(query, read, { routes, nameOf }) {
   if (!plain(query)) return Object.freeze([]);
   const picked = pickLines([
     screenLines(query, routes, nameOf),
+    briefLines(query),
     jobLines(query, read.fieldHref),
     videoLines(query, read.videos ?? []),
     pictureLines(query, read.pictures ?? []),

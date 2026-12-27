@@ -39,12 +39,15 @@ export function newModel(options) {
     work: themesOf('work', o.themes?.work),
     looks: Object.freeze(looks),
     look: looks.some((l) => l.id === o.template) ? o.template : 'auto',
+    shapes: o.designTools === true, // the server takes a kind of post only with the design tools on
     ai: o.daily?.ai ?? null,
   });
 }
 
 /** What he did on the page. `about` = the key of a story or a theme, or 'own'; look null = his usual one. */
-export const START = Object.freeze({ about: null, own: '', ownKind: 'daily', note: '', look: null });
+export const START = Object.freeze({ about: null, own: '', ownKind: 'daily', note: '', look: null, shape: 'carousel' });
+/** Whether what he is making is a short guide. */
+export const isGuide = (model, st) => Boolean(model?.shapes) && st.shape === 'guide';
 
 /** What the post is about: { kind, topicId } or { kind, theme }, with its words; or { why }: what is still missing. */
 export function pickOf(model, st) {
@@ -82,7 +85,9 @@ export function bodyOf(model, st) {
   if (pick.why) return { body: null, why: pick.why };
   const about = pick.kind === 'news' ? { topicId: pick.topicId } : { theme: pick.theme };
   const note = st.note.trim().slice(0, NOTE_MAX);
-  return { body: { kind: pick.kind, ...about, template: lookFor(model, st.look, pick.kind).id, ...(note ? { instructions: note } : {}) }, why: null };
+  // A guide is always in the classic look (the server sets it).
+  const look = isGuide(model, st) ? { shape: 'guide' } : { template: lookFor(model, st.look, pick.kind).id };
+  return { body: { kind: pick.kind, ...about, ...look, ...(note ? { instructions: note } : {}) }, why: null };
 }
 
 /** Who writes it and what that costs, in one line. */

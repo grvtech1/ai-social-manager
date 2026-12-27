@@ -25,7 +25,8 @@ const skip = !locateBrowser() ? 'no browser installed' : false;
 const PRESS = 600; // longer than the press guard's 500 ms
 const DAY = 86_400_000;
 const daysAgo = (n) => new Date(Date.now() - n * DAY).toISOString();
-const READY = 'document.querySelector(".learn-say") && document.querySelector("[data-part=tries] h3") && document.querySelector("[data-part=rules] h3") && document.querySelector("[data-part=outside] h2")';
+const READY = 'document.querySelector(".learn-say") && document.querySelector("[data-part=tries] h3") && document.querySelector("[data-part=rules] h3") && document.querySelector("[data-part=ask] h2") && document.querySelector("[data-part=outside] .learn-note")';
+const FOLD = (name) => `[data-line="${name}"] > summary`;
 const SAID = '[data-said]';
 
 /** Made-up videos: what they are called, who spoke, their cover colour and their numbers. */
@@ -111,11 +112,17 @@ test('What the app learned: the answer, the presses that write, the file looked 
   // 1. Opening only reads; the answer is in sight without scrolling.
   await page.size(1440);
   await page.go('#/learned', READY);
-  await page.wait('document.querySelectorAll(".learn-print img").length >= 3');
+  await page.wait('document.querySelectorAll(".learn-print img").length >= 2');
   assert.match(await textOf(page, '.learn-say'), /3 of your 5 videos with numbers lost people in the first seconds\./);
   assert.match(await textOf(page, '[data-part=lead]'), /The oldest of these numbers was read \d+ days ago/);
   assert.equal(await page.evalJs('document.querySelector("[data-part=lead] .btn").getBoundingClientRect().bottom < innerHeight'), true, 'the main button is in the first screen');
   assert.equal(await page.evalJs('document.title'), 'What the app learned · AI PopUp');
+  await shot('learned-first-view-1440');
+  const [card, head, high] = await page.evalJs('[document.querySelector("[data-part=lead]").getBoundingClientRect().bottom, document.querySelector("[data-part=rules] h2").getBoundingClientRect().bottom, innerHeight]');
+  assert.ok(card < high && head < high, `first view: the first card ends at ${card}, the head of the rules at ${head}, of ${high}`);
+  assert.equal(await page.evalJs('[...document.querySelectorAll(".learned .btn.k, .learned .btn.y")].filter((b) => b.getClientRects().length && b.getBoundingClientRect().top < innerHeight).length'), 1, 'one black button in the first view');
+  assert.match(await textOf(page, '[data-line=why] > summary'), /most in the first seconds/);
+  assert.match(await textOf(page, '[data-line=tries] > summary'), /\d running/);
   await page.guards(1440);
   assert.deepEqual(page.writes(), [], 'looking writes nothing');
   assert.deepEqual(await small(), []);
@@ -130,12 +137,14 @@ test('What the app learned: the answer, the presses that write, the file looked 
   await shot('learned-rule-on-1440');
   await page.wait('!!document.querySelector(\'[data-act="rule-off"][data-id="length.max_88"]\')');
   assert.equal(longest(), 88);
+  await press('[data-part=rules] [data-fold="on"] > summary');
   await press('[data-act="rule-off"][data-id="length.max_88"]');
   await said('Turned off.');
   assert.equal(longest(), before);
 
   // 3. Stop a test; it says it stays stopped, and Start again starts it.
   const running = () => db.get("SELECT COUNT(*) AS n FROM experiments WHERE status = 'stopped'").n;
+  await press(FOLD('tries'));
   await press('[data-act="try-stop"]');
   await said('Stopped.');
   await page.wait('!!document.querySelector("[data-act=try-start]")');
@@ -145,6 +154,7 @@ test('What the app learned: the answer, the presses that write, the file looked 
   assert.equal(running(), 0);
 
   // 4. A post made outside the app: the day is asked for; followed, numbers typed, then dropped after one question.
+  await press(FOLD('outside'));
   await page.evalJs('document.querySelector(\'[data-form="follow"] [name="url"]\').value = "https://www.instagram.com/reel/MadeUp123/"; document.querySelector(\'[data-form="follow"] [name="platform"]\').value = "instagram"');
   await press('[data-form="follow"] button[type="submit"]');
   await page.wait('document.querySelector("[data-problem]").textContent.includes("day")');
@@ -175,6 +185,7 @@ test('What the app learned: the answer, the presses that write, the file looked 
     await page.wait('!!document.querySelector("[data-look] .learn-slip")');
   };
   const had = readings();
+  await press(FOLD('bring'));
   await choose();
   assert.equal(readings(), had, 'the look writes nothing');
   assert.match(await textOf(page, '[data-look]'), /New numbers: 4\. Posts they belong to: 2\./);
@@ -190,14 +201,14 @@ test('What the app learned: the answer, the presses that write, the file looked 
 
   // 6. "How you judge" reads when opened, and says "you".
   assert.equal(page.calls.filter(([, url]) => url.includes('how-he-judges')).length, 0);
-  await press('[data-judges] > summary');
+  await press(FOLD('judges'));
   await page.wait('document.querySelector("[data-judges-body] h3") !== null');
   assert.doesNotMatch(await textOf(page, '[data-judges-body]'), /\bHis\b|[A-Z]:\\/);
 
   // 7. A phone.
   await page.size(390);
   await page.go('#/learned', READY);
-  await page.wait('document.querySelectorAll(".learn-print img").length >= 3');
+  await page.wait('document.querySelectorAll(".learn-print img").length >= 2');
   await page.guards(390);
   assert.deepEqual(await small(), []);
   await shot('learned-390');
@@ -217,6 +228,10 @@ test('What the app learned: the answer, the presses that write, the file looked 
     if (n === 60) assert.match(words, /20 of your 50 videos with numbers were watched less than a quarter through\./);
     await made.off();
   }
+
+  // An address with a part's name opens that part.
+  await page.go('#/learned/outside', READY);
+  await page.wait('document.querySelector("[data-line=outside]").open && document.activeElement === document.querySelector("[data-part=outside]")');
 
   // 9. The way in: one link at the end of Results.
   await page.size(1440);

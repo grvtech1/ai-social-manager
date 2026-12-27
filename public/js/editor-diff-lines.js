@@ -3,6 +3,7 @@
 // server goes out as text only (the views set it with textContent or the escaping html helper).
 import { EDITOR_SUGGEST as S } from './strings.js';
 import { levelText } from '../v5/features/edit/controls.model.js';
+import { shiftWords } from '../v5/features/edit/cap.model.js';
 
 const isNum = (n) => typeof n === 'number' && Number.isFinite(n);
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -71,6 +72,7 @@ function cueLines(item) {
   if (item.labelKey === 'diff.captions.cues_set') return [fill(S.lines.captionList, show(item.before?.count ?? 0), show(item.after?.count ?? 0))];
   const was = isObj(item.before) && isNum(item.before.startMs) ? formatClock(item.before.startMs / 1000) : '';
   const now = isObj(item.after) && isNum(item.after.startMs) ? formatClock(item.after.startMs / 1000) : '';
+  if (isNum(item.after?.shift)) return [fill(S.lines.captionShift, '', move(shiftWords(item.before?.shift), shiftWords(item.after.shift)))]; // a sentence's caption moved (v5 Edit)
   if (item.labelKey === 'diff.captions.time') return [fill(S.lines.captionMoves, no, move(was, now))];
   const whole = (cue, template) => (isObj(cue) && typeof cue.text === 'string' && cue.text ? fill(template, cue.text.slice(0, 400)) : '');
   return [fill(S.lines.caption, no) + (was ? `, ${was}` : ''), whole(item.before, S.lines.textBefore), whole(item.after, S.lines.textAfter)];

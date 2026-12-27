@@ -133,6 +133,14 @@
 .pl-word { display: flex; flex-direction: column; gap: 3px; width: 100%; max-width: 420px; font-size: var(--fs-help); font-weight: 700; }
 .pl-word input { min-height: var(--ctl); padding: 0 10px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); font-size: var(--fs-body); font-weight: 400; }
 .pl-order .pl-out { margin-left: 16px; color: var(--red); border-color: var(--red); }
+/* "Split in two": his line as words to press; the chosen one is yellow. */
+.pl-split { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+span.pl-split-word { padding: 0 4px; }
+button.pl-split-word { min-height: 32px; min-width: 32px; padding: 0 6px; background: #fff; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); font: inherit; cursor: pointer; }
+button.pl-split-word[aria-pressed="true"] { background: var(--yellow); border-color: var(--ink); font-weight: 700; }
+.pl-halves dt { margin-top: 6px; font-size: var(--fs-help); font-weight: 900; }
+.pl-halves dd { padding: 6px 8px; background: #fff; box-shadow: var(--sh); }
+@media (max-width: 900px), (pointer: coarse) { button.pl-split-word { min-height: var(--ctl); min-width: var(--ctl); } }
 .pl-tools .confirm { align-self: start; }
 .pl-again { margin-top: 12px; }
 .pl-again .confirm { max-width: 520px; }

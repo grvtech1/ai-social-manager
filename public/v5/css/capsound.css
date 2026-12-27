@@ -30,6 +30,9 @@
 .cap-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: var(--ctl-main); } /* the row keeps its height when Save comes and goes */
 .cap-help { font-size: var(--fs-help); color: var(--muted); }
 .capline .cap-help { grid-column: 2 / -1; }
+/* "When it shows": the row under the sentence, on the same three columns. */
+.cap-move { grid-column: 1 / -1; display: grid; grid-template-columns: 132px minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; }
+.capline .cap-move .cap-help { grid-column: auto; }
 .cap-help.warn { color: var(--red); font-weight: 700; }
 
 /* ---- the caption over the player ---- */
@@ -77,6 +80,7 @@
   .cap-looks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .capline { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .capline .cap-help { grid-column: auto; }
+  .cap-move { grid-template-columns: minmax(0, 1fr); gap: 6px; }
 }
 @media (prefers-reduced-motion: reduce) { .cap-print { transition: none; } .cap-look:hover .cap-print { transform: none; } }
 

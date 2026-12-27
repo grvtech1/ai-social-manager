@@ -6,14 +6,18 @@ import { partError } from './learned.view.js';
 
 export const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
 
-/** A part of the page that reads for itself: read() loads and draws, draw() draws what it holds. */
-export function createPart(page, name, { load, view }) {
+/**
+ * A part of the page that reads for itself: read() loads and draws, draw() draws what it holds. `answer` is what its folded line
+ * says while it is shut.
+ */
+export function createPart(page, name, { load, view, answer }) {
   const slot = page.slot(name);
   const redraw = createRedraw(slot, document);
   let data;
   // A fold he opened stays open through a redraw.
   const draw = () => {
     if (data === undefined || !page.live()) return;
+    if (answer) page.answer(name, answer(data));
     const open = [...slot.querySelectorAll('details[data-fold][open]')].map((fold) => fold.dataset.fold);
     if (!redraw(String(view(data)))) return;
     for (const fold of slot.querySelectorAll('details[data-fold]')) if (open.includes(fold.dataset.fold)) fold.open = true;
@@ -28,6 +32,7 @@ export function createPart(page, name, { load, view }) {
       if (!page.live()) return;
       console.error(`What the app learned: ${name} could not be read`, err);
       redraw(String(partError(why(err), name)));
+      if (answer) page.answer(name, L.folds.failed);
     }
   }
   return { read, draw, data: () => data };

@@ -39,7 +39,7 @@ export function joinedCaptionWords({ db, pkg, joinedFrom, words }) {
   const lines = markedLines(db, pkg, joinedFrom);
   const cut = holdsCutWords(lines);
   const everyWord = cut ? heardCaptionWords({ scenes: pkg.scenes, lines: lines.map(({ unsaid: _u, ...l }) => l), words }) : null;
-  const onScreen = lines.some((l) => l.caption) ? onScreenWords({ scenes: pkg.scenes, lines, words }) : null;
+  const onScreen = lines.some((l) => l.caption || l.shift) ? onScreenWords({ scenes: pkg.scenes, lines, words }) : null;
   return { words: heardCaptionWords({ scenes: pkg.scenes, lines, words }), lines, cut, everyWord, onScreen };
 }
 

@@ -31,9 +31,12 @@ const endsAfterStart = [c => c.end > c.start, 'A caption must end after it start
 export const captionCueInput = z.object(cueShape).strict().refine(...endsAfterStart);
 const captionCue = z.object({ ...cueShape, anchor: captionAnchorSchema.optional() }).strict().refine(...endsAfterStart);
 
-// What one sentence shows on screen instead of the script's words, or no caption at all (src/content/caption-lines.js).
-const captionLineSchema = z.object({ lineId: text(60), was: text(400), from: text(400).optional(), text: text(400).optional(), hide: z.literal(true).optional() }).strict()
-  .refine(l => l.hide || (l.text && l.from), 'A caption change names its new words, or hides the caption');
+// What one sentence shows on screen instead of the script's words, or no caption at all, or when it shows (`shift`: tenths of a
+// second, earlier below 0) (src/content/caption-lines.js).
+export const MAX_CAPTION_SHIFT = 5;
+const captionShift = z.number().int().min(-MAX_CAPTION_SHIFT).max(MAX_CAPTION_SHIFT).refine(n => n !== 0, 'A caption move of nothing is not stored');
+const captionLineSchema = z.object({ lineId: text(60), was: text(400), from: text(400).optional(), text: text(400).optional(), hide: z.literal(true).optional(), shift: captionShift.optional() }).strict()
+  .refine(l => l.hide || l.shift !== undefined || (l.text && l.from), 'A caption change names its new words, hides the caption or moves it');
 
 // An effect on his footage over a run of his words (src/content/edit-effects.js). The data layer knows no effect: `params`
 // is the effect's own small plain object, read by the engine (src/footage-fx/registry.js), so an effect of a newer app, or one

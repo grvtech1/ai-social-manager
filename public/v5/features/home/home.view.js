@@ -20,8 +20,10 @@ function goView(id, i) {
  * The setup list (block rows, then lighter warn rows). Closed, none of it is on the page (home.css): the chip in the top bar says how many
  * and opens it, and its own head closes it. Nothing when there are no rows.
  */
-export function bandView(rows) {
+/** `done`: { done, total } of the six setup steps, or null when not known. Said above the rows until all are done. */
+export function bandView(rows, done = null) {
   if (!rows.length) return html``;
+  const head = done && done.done < done.total ? html`<p class="band-done">${fmt(W.setup.done, done)}</p>` : '';
   const level = rows.some((r) => r.level === 'block') ? 'block' : 'warn';
   const label = fmt(rows.length === 1 ? H.setupOne : H.setupMany, { n: rows.length });
   const blocking = rows.filter((r) => r.level === 'block').length;
@@ -30,7 +32,7 @@ export function bandView(rows) {
     const fix = fixWords(r);
     return html`<div class="band-row ${r.level}">${icon('warn', { small: true })}<span><b id="band-why-${i}">${r.message}</b></span>${fix ? html`<span class="fix">${fix}</span>` : ''}${goView(r.id, i)}</div>`;
   });
-  return html`<details class="band" id="preflight"><summary class="band-chip ${level}">${icon('warn', { small: true })}<span>${label}</span>${heard}<span class="shut">${W.closeSetup}</span></summary><div class="band-list" role="group" aria-label="${H.preflightTitle}">${list}<p class="band-said" role="status" aria-live="polite"></p></div></details>`;
+  return html`<details class="band" id="preflight"><summary class="band-chip ${level}">${icon('warn', { small: true })}<span>${label}</span>${heard}<span class="shut">${W.closeSetup}</span></summary><div class="band-list" role="group" aria-label="${H.preflightTitle}">${head}${list}<p class="band-said" role="status" aria-live="polite"></p></div></details>`;
 }
 
 /** The new video box: its heading labels the textarea; the main button starts the script. */

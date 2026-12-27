@@ -102,17 +102,22 @@ function cueListItems(before, after) {
 function lineItems(before, after) {
   const entries = (pkg) => new Map((pkg.editSettings?.captions?.lines ?? []).map((e) => [e.lineId, e]));
   const [was, now] = [entries(before), entries(after)];
+  // What the entry changes on screen, without its move in time: an entry that only moves says nothing about the words.
+  const words = ({ shift: _s, ...e } = {}) => (e.text || e.hide ? e : null);
   return [...new Set([...was.keys(), ...now.keys()])].flatMap((lineId) => {
     const [old, next] = [was.get(lineId), now.get(lineId)];
-    if (sameValue(old, next)) return [];
+    const sceneId = (after.takePlan?.lines ?? []).find((l) => l.id === lineId)?.sceneId ?? null;
+    const item = (more) => makeItem({ kind: 'captions_text', command: 'caption.line', sceneId, at: sceneId ? { type: 'scene', sceneId } : { type: 'whole' }, ...more });
+    const [from, to] = [old?.shift ?? 0, next?.shift ?? 0];
+    const moved = from === to ? [] : [item({ id: `captions:line:${lineId}:time`, labelKey: 'diff.captions.time', before: { shift: from }, after: { shift: to } })];
+    if (sameValue(words(old), words(next))) return moved;
     const said = (next ?? old).from ?? (next ?? old).was;
     const shown = (e) => (e?.hide ? null : { text: e?.text ?? said });
     const [a, b] = [shown(old), shown(next)];
-    const sceneId = (after.takePlan?.lines ?? []).find((l) => l.id === lineId)?.sceneId ?? null;
-    return [makeItem({
-      id: `captions:line:${lineId}`, kind: 'captions_text', labelKey: 'diff.captions.text', command: 'caption.line', sceneId, before: a, after: b,
-      words: a && b ? diffWords(a.text, b.text) : [], checkAgainstVoice: Boolean(next?.text && !next.hide), at: sceneId ? { type: 'scene', sceneId } : { type: 'whole' },
-    })];
+    return [item({
+      id: `captions:line:${lineId}`, labelKey: 'diff.captions.text', before: a, after: b,
+      words: a && b ? diffWords(a.text, b.text) : [], checkAgainstVoice: Boolean(next?.text && !next.hide),
+    }), ...moved];
   });
 }
 

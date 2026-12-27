@@ -69,6 +69,24 @@ function timed({ k, text, at: times }, spoken, clock) {
   });
 }
 
+const AT_LEAST = 0.1;
+/**
+ * The sentences he moved, by the render's rule (src/edit/captions.js moveShifted): the caption on each side gives way, so two are never
+ * up together. A caption from another place in the recording (its sentence was moved in the video) is no neighbour.
+ */
+function moved(cues) {
+  if (!cues.some((c) => c.by)) return cues;
+  const follows = (i) => i > 0 && i < cues.length && cues[i].from >= cues[i - 1].from;
+  const starts = cues.reduce((out, c, i) => [...out, Math.max(follows(i) ? out[i - 1] + AT_LEAST : 0, c.from + (c.by ?? 0))], []);
+  return cues.map(({ by = 0, ...cue }, i) => {
+    const next = follows(i + 1) ? cues[i + 1] : null;
+    const ranOn = next && cue.to >= next.from - 0.001;
+    const to = ranOn ? starts[i + 1] : Math.min(cue.to + by, next ? starts[i + 1] : Infinity);
+    const words = by ? cue.words.map((w) => ({ ...w, at: w.at + by, end: w.end + by })) : cue.words;
+    return { ...cue, from: starts[i], to: Math.max(to, starts[i] + AT_LEAST), words };
+  });
+}
+
 /**
  * [{ k, from, to, words: [{ text, k, at }] }]: every caption of the edit, in order, on the clock of the recording; one with no words = a sentence whose caption he hid.
  * rows: captionRows(); look: captionStyle(); clock: outputClock(); width(text), room: as linesOf.
@@ -77,19 +95,21 @@ export function captionCues(doc, rows, look, { clock, width, room }) {
   const runs = rows.flatMap((r) => {
     const spoken = doc.lines[r.k].words.map((i) => doc.words[i]).filter((w) => w.kept);
     if (!spoken.length) return [];
-    return [{ k: r.k, point: pointOf(r.id), at: spoken[0].start, end: spoken.at(-1).end, from: clock.starts[spoken[0].i], words: r.hide ? [] : timed(r, spoken, clock) }];
+    // His move is in seconds of the video; a sentence played faster takes more of the recording for it.
+    const by = r.hide ? 0 : ((r.shift ?? 0) / 10) * clock.rates[spoken[0].i];
+    return [{ k: r.k, point: pointOf(r.id), by, at: spoken[0].start, end: spoken.at(-1).end, from: clock.starts[spoken[0].i], words: r.hide ? [] : timed(r, spoken, clock) }];
   }).reduce((out, next) => {
     const last = out.at(-1);
-    return last?.point === next.point && last.words.length && next.words.length ? [...out.slice(0, -1), { ...last, end: next.end, words: [...last.words, ...next.words] }] : [...out, next];
+    return last?.point === next.point && last.by === next.by && last.words.length && next.words.length ? [...out.slice(0, -1), { ...last, end: next.end, words: [...last.words, ...next.words] }] : [...out, next];
   }, []);
-  return runs.flatMap((run, i) => {
+  return moved(runs.flatMap((run, i) => {
     if (!run.words.length) return [{ k: run.k, from: run.at, to: run.end, words: [] }];
     const next = runs[i + 1];
     const more = runs.slice(i + 1).some((r) => r.point === run.point && r.words.length); // after a hidden sentence
     const goes = (last, start) => (more ? start : Math.min(last + STAYS, start ?? Infinity));
     const groups = captionGroups(run.words, look, { width, room, until: goes(run.words.at(-1).to, next?.from) });
-    return groups.map((words, j) => ({ k: words[0].k, from: words[0].at, to: Math.max(words.at(-1).end, groups[j + 1]?.[0].at ?? goes(run.end, next?.at)), words }));
-  });
+    return groups.map((words, j) => ({ k: words[0].k, from: words[0].at, to: Math.max(words.at(-1).end, groups[j + 1]?.[0].at ?? goes(run.end, next?.at)), words, ...(run.by ? { by: run.by } : {}) }));
+  }));
 }
 
 /** The caption at time t; with `near`, between two sentences, the next one (or the last), so a still player shows one too. None in a sentence without a caption. */

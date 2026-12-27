@@ -4,6 +4,12 @@ export const MAKE = Object.freeze({
   new: Object.freeze({
     title: 'New picture post',
     lead: 'Pick what it is about. The AI writes the slides and the caption, then the app draws them. Nothing is posted.',
+    shape: Object.freeze({
+      legend: 'What kind of post?',
+      carousel: Object.freeze({ title: 'Several pictures', help: 'For a story or a trick, told swipe by swipe.' }),
+      guide: Object.freeze({ title: 'A short guide', help: 'To help someone choose: 6 slides with examples and what can go wrong.' }),
+      one: 'For one picture alone, open a post you have and make it from one of its slides.',
+    }),
     news: Object.freeze({
       title: 'From today\u2019s AI news',
       why: 'Fresh stories from sources the app trusts, the best one first. A story that already has a post is left out.',
@@ -44,6 +50,7 @@ export const MAKE = Object.freeze({
   }),
   look: Object.freeze({
     title: 'The look',
+    guide: 'A short guide is always drawn in the classic look.',
     auto: 'Let the app choose',
     autoHelp: 'It takes one your last posts did not have.',
     same: 'The same look',
