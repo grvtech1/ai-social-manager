@@ -38,6 +38,15 @@ test('Devanagari digits are read like the others', () => {
   assert.deepEqual(days('२८ सितंबर २०२६'), [[28, 8, 2026]]);
 });
 
+test('2000 before the Hindi word it counts is a count; before a small word or a verb, or after साल or a month, it is a year', () => {
+  const read = (text) => numbersIn(text).map((f) => f.value);
+  for (const count of ['2000 लोगों ने देखा', 'इसे 2000 यूज़र चलाते हैं', '२००० गाने', 'करीब 2000-लोग', 'साल 2025 में 2000 लोग']) assert.deepEqual(read(count), [2000], count);
+  for (const year of [
+    '2019 में आया', '2025 से', '2025 के बाद', '2025 तक', 'यह 2025 है।', '2019।', '2019, लोग आए', '2025 और 2026 में', '2025 वाला फ़ोन', '2025 आया', '2025 ख़त्म हुआ', '2025 शुरू हुआ',
+    'साल 2025 लोगों के लिए अच्छा था', 'सन 2000 लोगों को याद है', 'मार्च 2026 लॉन्च', '2025 मार्च में',
+  ]) assert.deepEqual(read(year), [], year);
+});
+
 // What the reader answered for Latin letters before Hindi was added: [text, figures, dates, numbers, parts].
 const BEFORE = [
   ['It costs $0.60 and ₹1,499, up 72% in 2025.', '0.6 $ and; 1499 ₹ ; 72 % in; 2025  ', '', '$0.60; ₹1,499; 72%', ''],

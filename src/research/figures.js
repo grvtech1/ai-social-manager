@@ -103,6 +103,17 @@ const nextWord = (s, end) => {
 
 // The word right before a position ("in" of "in 2025"), lower case, or ''.
 const prevWord = (s, at) => s.slice(Math.max(0, at - 20), at).match(/([a-z]+)\.?[\s,-]*$/i)?.[1].toLowerCase() ?? '';
+
+// Hindi words after a year that count nothing ("2019 में", "2025 आया"), and the words for "year" before one ("साल 2025"). Only the year rule reads them.
+const HI_NOT_COUNTED = new Set(['में', 'मे', 'से', 'तक', 'के', 'का', 'की', 'को', 'ने', 'पर', 'पे', 'और', 'या', 'भी', 'ही', 'तो', 'है', 'हैं', 'हो', 'था', 'थी', 'थे', 'वाला', 'वाली', 'वाले', 'आ', 'आया', 'आई', 'आए', 'आने', 'गया', 'गई', 'गए', 'चल', 'शुरू', 'शुरु', 'खत्म', 'ख़त्म', '\u0959त्म', 'यानी', 'कि', 'जो', 'जब', 'तब', 'अब', 'यह', 'ये', 'वह', 'वो', 'हम', 'मैं', 'आप', 'लेकिन', 'मगर', 'नहीं']);
+const HI_YEAR = new Set(['साल', 'सन', 'सन्', 'वर्ष']);
+/** The Hindi word a bare figure counts ("लोगों" of "2000 लोगों"), or ''. */
+function hindiCounted(s, at, end) {
+  const after = s.slice(end, end + 30).match(/^[\s-]?([\u0900-\u0963\u0970-\u097F]+)/)?.[1];
+  const before = s.slice(Math.max(0, at - 14), at).match(/([\u0900-\u0963\u0970-\u097F]+)[\s,-]*$/)?.[1];
+  const dated = before && (HI_YEAR.has(before) || monthOf(before) >= 0);
+  return !after || dated || HI_NOT_COUNTED.has(after) || monthOf(after) >= 0 ? '' : after;
+}
 // "Rs" or "Rs." right before a figure is the rupee sign ("Rsomething" is not).
 const RS_BEFORE = /(?<![A-Za-z])Rs\.?\s?$/i;
 // The dot of "Rs." before a figure ends no sentence ("Rs. 1,999"), but only where the words before "Rs." clearly lead into a price: the start of
@@ -126,7 +137,7 @@ export const rsGoesOn = (text, at) => {
 
 /**
  * Every figure in a text, single digits and years too: [{ text, label, digits, index, value, unit, decimals, size, next }].
- * next is the word it counts ("user" of "5 million users"), or ''.
+ * next is the word it counts ("user" of "5 million users"), or ''; hindiNext: the same in Hindi letters, read only to tell a year from a count.
  * label is the figure with its unit word ("9 h"); spelled: also numbers written as words, as pages do for small ones
  * ("nine hours" is 9 hours).
  */
@@ -136,7 +147,8 @@ export function figuresIn(text, { spelled = false } = {}) {
   const skip = [DAY_MONTH, MONTH_DAY, ...hindiDates(s), ...NOT_FIGURES].flatMap((re) => [...s.matchAll(re)].map((m) => [m.index, m.index + m[0].length])).sort((a, b) => a[0] - b[0]);
   let k = 0;
   const out = [];
-  for (const m of s.matchAll(DEVANAGARI.test(s) ? HI_NUMBER : NUMBER)) {
+  const hindi = DEVANAGARI.test(s);
+  for (const m of s.matchAll(hindi ? HI_NUMBER : NUMBER)) {
     const at = m.index + (m[1] ? m[0].indexOf(m[2]) : 0);
     while (k < skip.length && skip[k][1] <= at) k += 1;
     if (k < skip.length && skip[k][0] <= at) continue;
@@ -147,7 +159,7 @@ export function figuresIn(text, { spelled = false } = {}) {
     const rs = !m[1] && RS_BEFORE.test(s.slice(Math.max(0, m.index - 5), m.index)); // "Rs 9,000" is ₹9,000
     const unit = m[1] ?? (rs ? '₹' : PERCENT.has(word) ? '%' : word === 'x' ? 'x' : after?.unit ?? '');
     const label = `${m[0]}${after && !m[1] && !word ? after.raw : ''}`.trim();
-    out.push({ text: m[0].trim(), label, digits, index: m.index, value: Number(digits) * size, unit, decimals: digits.split('.')[1]?.length ?? 0, size, next: nextWord(s, m.index + m[0].length), prev: prevWord(s, m.index) });
+    out.push({ text: m[0].trim(), label, digits, index: m.index, value: Number(digits) * size, unit, decimals: digits.split('.')[1]?.length ?? 0, size, next: nextWord(s, m.index + m[0].length), prev: prevWord(s, m.index), hindiNext: hindi ? hindiCounted(s, m.index, m.index + m[0].length) : '' });
   }
   if (spelled) {
     for (const m of s.matchAll(SPELLED)) {
@@ -175,9 +187,9 @@ const DATE_WORDS = new Set(['in', 'since', 'by', 'from', 'until', 'till', 'of', 
 const MONTH_WORDS = new Set([...MONTHS, 'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec']);
 
 // A year is a BARE four-digit number (no comma, currency sign, size word, percent or unit word: "₹1,999", "$2,000", "2000K" are figures) that
-// is dated by a date word before it ("in 2025"), a month beside it ("October 2025"), or counts no word ("Launched 2025.", "2025 and"). "2000 users" and "2000 a month" count something: a figure.
+// is dated by a date word before it ("in 2025"), a month beside it ("October 2025"), or counts no word ("Launched 2025.", "2025 and"). "2000 users", "2000 a month" and "2000 लोग" count something: a figure.
 export const isYear = (f) => /^(19|20)\d\d$/.test(f.digits) && !f.text.includes(',') && !f.unit && f.size === 1
-  && (DATE_WORDS.has(f.prev) || MONTH_WORDS.has(f.prev) || MONTH_WORDS.has(f.next) || !f.next || (NOT_COUNTED.has(f.next) && f.next !== 'a' && f.next !== 'an'));
+  && (DATE_WORDS.has(f.prev) || MONTH_WORDS.has(f.prev) || MONTH_WORDS.has(f.next) || (!f.next && !f.hindiNext) || (NOT_COUNTED.has(f.next) && f.next !== 'a' && f.next !== 'an'));
 
 // "3 of 5" and "1,2,3" hold digits too small to be checked one by one, so each is compared whole. They are kept apart from the figures: a part
 // never backs a figure. "out of" is "of".
