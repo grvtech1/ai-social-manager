@@ -81,7 +81,7 @@ test('Picture posts, second half, in a real browser', { skip, timeout: 900_000 }
       let release; const held = new Promise((r) => { release = r; });
       const rows = { results: [{ title: 'File:Synthetic bridge.jpg', credit: 'Synthetic Author, CC BY 4.0', license: 'CC BY 4.0', restrictions: '', thumb, page: 'https://commons.wikimedia.org/wiki/File:Synthetic_bridge.jpg' }] };
       fake.handle = (w) => (w.route.endsWith('/photos/search') ? held.then(() => okJson(rows)) : w.route.endsWith('/photos') ? okJson({}) : standard(w));
-      await press('[data-photo-search]');
+      await page.key('Enter', 'Enter', 13); // Enter in the box searches
       await press('[data-photo-search]');
       release();
       await page.wait('document.querySelector(".pic-ph-row img")?.naturalWidth > 0');
@@ -175,8 +175,9 @@ test('Picture posts, second half, in a real browser', { skip, timeout: 900_000 }
 
     await t.test(`${width}: an imported design says why it stays, and one press opens a copy he can change`, async () => {
       const id = ids.review;
-      await open(id, width, { importStatus: 'saved_unchecked', importChecks: 'failed', generation: { import: { problems: ['A synthetic problem'] } } });
+      await open(id, width, { importStatus: 'saved_unchecked', importChecks: 'failed', generation: { import: { problems: ['Slide 2: the picture is missing or changed after it was saved.'] } } });
       assert.ok((await textOf(page, '.pic-ro')).includes(MORE.imported.why));
+      assert.ok((await textOf(page, '#pic-edit')).includes('Slide 2: its saved picture is gone or changed.'), 'in plain words');
       await readable('.pic-page', width);
       await shot(`more-imported-${width}`);
       fake.handle = (w) => (w.route.endsWith('/copy-to-template') ? okJson({ post: { id: ids.approved }, job: null }) : standard(w));

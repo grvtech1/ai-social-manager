@@ -68,3 +68,21 @@ test('the slip stands under the list, also under an empty one', () => {
   const rows = [{ id: 'ip_a', title: 'Made up', state: 'review', slides: 5, slideImages: [] }];
   assert.ok(String(listView(listModel(rows), slip)).includes('pic-daily'));
 });
+
+test('saved, but it could not be read again: it says both, and the heading shows what was saved', async () => {
+  for (const fail of [null, Object.assign(new Error('no reply'), { status: 0, code: 'offline' })]) {
+    const app = { reads: 0 };
+    const flow = createDaily({
+      load: async () => { app.reads += 1; if (app.reads > 1) throw Object.assign(new Error('no reply'), { status: 0, code: 'offline' }); return options(0); },
+      save: async () => { if (fail) throw fail; },
+    });
+    await flow.open(true);
+    flow.pick('perDay', '2');
+    await flow.save();
+    const view = String(dailyView(flow.state()));
+    assert.equal(flow.state().say, fail ? D.unsure : D.savedUnread);
+    assert.equal(flow.state().busy, false);
+    assert.ok(view.includes(fail ? D.titleOff : 'Drafts every morning: 2'), 'the heading: what the app was last known to hold');
+    assert.ok(view.includes('data-daily="save"'), 'the slip stays');
+  }
+});

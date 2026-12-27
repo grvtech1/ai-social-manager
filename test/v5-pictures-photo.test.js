@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPhoto } from '../public/v5/features/pictures/photo.flow.js';
-import { FILE_MAX, afterChoices, afterOf, ownProblem, photoBody, photoRows, shotBody, uploadQuery } from '../public/v5/features/pictures/photo.model.js';
+import { FILE_MAX, afterChoices, afterOf, isSearchKey, ownProblem, photoBody, photoRows, shotBody, uploadQuery } from '../public/v5/features/pictures/photo.model.js';
 import { photoRow, photoSheet } from '../public/v5/features/pictures/photo.view.js';
 import { moreApi } from '../public/v5/features/pictures/more.api.js';
 import { MORE } from '../public/v5/strings/en.pictures-more.js';
@@ -14,10 +14,11 @@ const slides = () => [{ type: 'cover', hook: 'Made up hook' }, { type: 'point', 
 const lost = () => Object.assign(new Error('no reply'), { status: 0, code: 'offline' });
 
 /** A page on a fake app. `answers[name]` = an Error to throw once; `arrives` = the slide is stored although the reply is lost. */
-function rig({ saved = true, job = null, open = true, arrives = true, search = null } = {}) {
+function rig({ saved = true, job = null, open = true, arrives = true, search = null, hold = () => null } = {}) {
   const app = { slides: slides(), sent: [], answers: {}, job, open, words: {} };
   const send = (name, value, answer, change) => async () => {
     app.sent.push([name, value]);
+    await hold(name);
     const bad = app.answers[name];
     if (bad) { delete app.answers[name]; if (bad.code === 'offline' && arrives) change?.(); throw bad; }
     change?.();
@@ -197,4 +198,60 @@ test('the sheet: says where the words go before the first search, escapes what c
   assert.ok(String(photoSheet({ ...base, rows }, { doc, raw: { coverPhoto: true }, at: 0 })).includes('data-photo-use="cover"'));
   const full = { slides: Array.from({ length: 9 }, () => ({ type: 'point' })) };
   assert.match(String(photoRow({ open: false, busy: '', say: '', error: '' }, full)), /disabled/);
+});
+
+/** rig() with one call held until release(); `fail` = the reply is then lost, although the slide arrived. */
+function rigHeld(name, fail = null) {
+  let release, reach;
+  const gate = new Promise((r) => { release = r; });
+  const reached = new Promise((r) => { reach = r; });
+  const made = rig({ hold: (n) => (n === name ? (reach(), gate) : null) });
+  if (fail) made.app.answers[name] = fail;
+  return { ...made, release, reached };
+}
+
+test('words typed while a found photo goes in are not erased, nor their kept copy; only what was sent is emptied', async () => {
+  const { app, flow, release, reached } = rigHeld('addPhoto');
+  flow.open('real');
+  await flow.search();
+  flow.typed('heading', 'Sent heading');
+  flow.typed('line', 'Sent line');
+  const going = flow.use(0, 'slide');
+  await reached;
+  flow.typed('heading', 'Typed while it was added');
+  release();
+  await going;
+  assert.equal(app.sent.find(([n]) => n === 'addPhoto')[1].heading, 'Sent heading');
+  assert.equal(flow.state().heading, 'Typed while it was added');
+  assert.equal(app.words.heading, 'Typed while it was added');
+  assert.equal(flow.state().line, '', 'the line that went is emptied');
+  assert.equal(app.words.line, '');
+});
+
+test('words typed while his own picture goes in are kept too, also when the reply is lost but the slide arrived', async () => {
+  for (const fail of [null, lost()]) {
+    const { app, flow, release, reached } = rigHeld('shot', fail);
+    flow.open('own');
+    flow.file(PNG);
+    flow.typed('tick', true);
+    flow.typed('heading', 'Sent heading');
+    const going = flow.addOwn();
+    await reached;
+    flow.typed('line', 'Typed while it was added');
+    release();
+    await going;
+    assert.equal(flow.state().line, 'Typed while it was added');
+    assert.equal(app.words.line, 'Typed while it was added');
+    assert.equal(flow.state().heading, '');
+    assert.equal(flow.state().say, P.addedOwn);
+  }
+});
+
+test('Enter in the search box searches; held down, or while words are being composed, it does not', () => {
+  const box = { id: 'pic-ph-q' };
+  assert.equal(isSearchKey({ key: 'Enter', target: box }), true);
+  assert.equal(isSearchKey({ key: 'Enter', target: box, repeat: true }), false);
+  assert.equal(isSearchKey({ key: 'Enter', target: box, isComposing: true }), false);
+  assert.equal(isSearchKey({ key: 'Enter', target: { id: 'pic-ph-heading' } }), false);
+  assert.equal(isSearchKey({ key: 'a', target: box }), false);
 });

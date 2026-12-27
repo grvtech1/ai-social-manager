@@ -56,6 +56,9 @@ export const photoBody = ({ title, use, heading, line, after }, max) => (use ===
   ? { title, use }
   : { title, use, after, heading: words(heading, HEADING_MAX), caption: words(line, max) });
 
+/** Enter in the search box is the Search press (a key held down, or one that only ends a composed word, is not). */
+export const isSearchKey = (ev) => ev.key === 'Enter' && !ev.repeat && !ev.isComposing && ev.target?.id === 'pic-ph-q';
+
 /** The answer of the search as rows the page may show: only our own small pictures and https pages. */
 export const photoRows = (answer) => Object.freeze((Array.isArray(answer?.results) ? answer.results : []).filter((r) => typeof r?.title === 'string' && r.title.startsWith('File:')).map((r) => Object.freeze({
   title: r.title,

@@ -111,8 +111,10 @@ export function conflictView(v) {
 export function editAskView(v) {
   if (v.ask === 'unlock') {
     const L = E.lock;
-    return html`<dialog class="pic-dlg" id="pic-edit-dialog" role="alertdialog" aria-labelledby="pic-ed-t" aria-describedby="pic-ed-b"><h2 id="pic-ed-t">${L.title}</h2><p id="pic-ed-b">${L.body}</p>
-<div class="pic-dlg-acts"><button type="button" class="btn" data-edit="unlock-stay">${L.stay}</button><button type="button" class="btn k" data-edit="unlock-go">${L.go}</button></div></dialog>`;
+    const slides = v.wants === 'slides';
+    const body = slides ? `${L.slidesBody}${v.oneToo ? ` ${L.slidesOne}` : ''}` : L.body;
+    return html`<dialog class="pic-dlg" id="pic-edit-dialog" role="alertdialog" aria-labelledby="pic-ed-t" aria-describedby="pic-ed-b"><h2 id="pic-ed-t">${L.title}</h2><p id="pic-ed-b">${body}</p>
+<div class="pic-dlg-acts"><button type="button" class="btn" data-edit="unlock-stay">${L.stay}</button><button type="button" class="btn k" data-edit="unlock-go">${slides ? L.slidesGo : L.go}</button></div></dialog>`;
   }
   if (v.ask === 'leave') {
     const L = E.leave;

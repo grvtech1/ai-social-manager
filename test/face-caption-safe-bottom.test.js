@@ -258,8 +258,9 @@ const pkgWith = (layout) => ({ scenes: [], presenter: { mode: 'camera', assetId:
 
 // Recomputed on main (7ec64de) with renderSettings(defaultSettings(), null, <a camera presenter, face-first>): sha-256 of
 // canonicalJson of what goes into the fingerprint. Review M3/L3 (4 Nov 2026): a video whose face is not (yet) measured
-// must keep exactly this, so a deploy does not make it re-render for nothing.
-const MAIN_RENDER_SETTINGS_SHA = '0dc91ad3f2d540402428d759eaae10d5eb37b7ff3bf05ec01ff4c27628eb86a9';
+// must keep exactly this, so a deploy does not make it re-render for nothing. It moved once with release 7, on purpose: the framing
+// changes at every cut, so EDITING in src/media/render.js has a new name (with the old name this still prints 0dc91ad3...).
+const MAIN_RENDER_SETTINGS_SHA = 'fc360b35322142851610793a9ed860f19abcfdf2acdb9a949fe49b2ed7778207';
 const settingsSha = (settings, pkg, measured) => sha(canonicalJson(renderSettings(settings, null, pkg, null, null, null, measured)));
 
 test('fingerprint: a face-first video whose face is not measured keeps the fingerprint input it had on main', () => {
