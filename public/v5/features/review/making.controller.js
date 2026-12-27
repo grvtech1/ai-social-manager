@@ -15,10 +15,10 @@ const HEADING = '#mv-h';
 /** What the making stands at: a change of this is heard, once. */
 const standing = ({ making }) => [making?.state, making?.needs, making?.doing, making?.steps?.find((s) => s.state !== 'done')?.id].join();
 
-function heardOf(page, kindBefore) {
+function heardOf(page, titleBefore) {
   const at = page.rows.find((r) => r.look === 'now' || r.look === 'wait');
-  const now = page.kind === 'making' ? fmt(M.now, { step: at?.name }) : page.why || page.lines.join(' ');
-  return [page.kind === kindBefore ? '' : `${page.title}.`, now].filter(Boolean).join(' ');
+  const now = at && page.title !== M.title.paused ? fmt(M.now, { step: at.name }) : page.why || page.lines.join(' ');
+  return [page.title === titleBefore ? '' : `${page.title}.`, now].filter(Boolean).join(' ');
 }
 
 /** What he has to know before the app starts: it may cost, or post by itself after. His own voice costs nothing. */
@@ -44,11 +44,11 @@ export function makingController({ detail, api, jobs, workshop, stays, paint, sa
   }
 
   function take(next, patch, focus) {
-    const [kind, stood] = [page().kind, standing(detail)];
+    const [title, stood] = [page().title, standing(detail)];
     detail = next;
     at = now();
     if (!stays(next)) { cleanup(); leave(next); return; }
-    if (standing(next) !== stood) say(heardOf(page(), kind));
+    if (standing(next) !== stood || page().title !== title) say(heardOf(page(), title));
     show({ error: '', offline: false, ...patch }, focus);
   }
 

@@ -8,6 +8,7 @@ import { safety } from '../../strings/en.safety.js';
 import { doingOf } from '../home/side.model.js';
 
 const OPEN = STRINGS.review.workshop;
+const SAFETY = Object.freeze({ href: '#/settings/safety', label: home.posting.safety });
 const PLACE = Object.freeze({ script: 'script', recording: 'record', words: 'edit', clip: 'how', plan: 'plan', voice: 'make', animated: 'make' });
 const LOOK = Object.freeze({ done: 'done', running: 'now', waiting: 'wait', held: 'wait', failed: 'bad', later: 'next' });
 const MINUTES_FROM = 300; // an estimate this long is said in whole minutes, a shorter one in steps of ten seconds: it never looks exact
@@ -23,11 +24,17 @@ const aboutOf = (seconds) => spanOf(seconds < MINUTES_FROM ? Math.max(10, Math.r
 const waits = (step) => step.state === 'waiting' || step.state === 'held';
 
 /** What a waiting step waits for. */
-function waitText(step, { ahead, paused }, plain) {
-  if (step.state === 'held') { const why = plain(step.why); return why ? fmt(M.held, { why }) : M.paused; }
-  if (paused) return M.paused;
+function waitText(step, { ahead, paused }) {
+  if (paused || step.state === 'held') return M.paused;
   if (step.again) return M.again;
   return ahead ? fmt(ahead === 1 ? M.ahead.one : M.ahead.many, { n: ahead }) : M.starts;
+}
+
+/** Why nothing goes on until he switches it back on (Settings, "Stop and pause"), as a sentence; '' while nothing holds the work. */
+function holdOf(making, plain) {
+  const at = making.steps.find(waits);
+  if (at?.state === 'held') return plain(at.why) || M.held;
+  return at && making.paused ? safety.worker.paused : '';
 }
 
 /** The two texts that go on with the clock, `since` seconds after the server's answer: ready (when all of it is done; '' = not known) and now (the running step). */
@@ -37,16 +44,16 @@ export function timesOf(making, since) {
   const so = at.state === 'running' ? at.seconds + since : 0;
   const left = at.about - so;
   const over = at.about !== null && left < 0;
-  const free = !waits(at) || waitText(at, making, String) === M.starts; // nothing of the app or of his comes before it
+  const free = !waits(at) || waitText(at, making) === M.starts; // nothing of the app or of his comes before it
   const ready = free && !over && open.every((s) => s.about !== null) ? fmt(M.ready, { time: aboutOf(left + open.slice(1).reduce((sum, s) => sum + s.about, 0)) }) : '';
   const time = spanOf(so);
   const now = at.state !== 'running' ? '' : at.about === null ? fmt(M.soFar, { time }) : over ? fmt(M.longer, { time }) : fmt(M.left, { time, left: aboutOf(left) });
   return { ready, now };
 }
 
-function rowsOf(making, plain) {
+function rowsOf(making) {
   const said = (s) => {
-    if (waits(s)) return waitText(s, making, plain);
+    if (waits(s)) return waitText(s, making);
     if (s.state === 'failed') return M.stopped;
     return s.state === 'later' && s.about !== null && making.state === 'making' ? fmt(M.about, { time: aboutOf(s.about) }) : '';
   };
@@ -54,20 +61,20 @@ function rowsOf(making, plain) {
 }
 
 function notesOf(making) {
-  if (making.paused && making.steps.some(waits)) return [safety.worker.paused];
   if (making.where === 'kaggle') return [M.kaggle];
   return [...(making.steps.some((s) => s.about === null) ? [M.noTime] : []), M.keepOn];
 }
 
 const OF = Object.freeze({
-  making: (m, { plain }) => ({
-    lines: [...(m.seconds ? [fmt(M.long, { time: spanOf(m.seconds) })] : []), M.leave],
-    rows: rowsOf(m, plain), notes: notesOf(m), pausedLink: m.paused && m.steps.some(waits), stop: m.stop,
-  }),
+  making: (m, { plain }) => {
+    const hold = holdOf(m, plain);
+    const goesOn = () => ({ lines: [...(m.seconds ? [fmt(M.long, { time: spanOf(m.seconds) })] : []), M.leave], notes: notesOf(m) });
+    return { rows: rowsOf(m), stop: m.stop, ...(hold ? { title: M.title.paused, lines: [hold], main: SAFETY } : goesOn()) };
+  },
   failed: (m, { plain }) => {
     const step = m.steps.find((s) => s.state === 'failed');
     const why = plain(step.why);
-    return { rows: rowsOf(m, plain), why: why ? fmt(REMAKE.why, { why }) : REMAKE.whyUnclear, go: step.id === 'check' ? { stage: 'qc', label: M.checkAgain } : { stage: 'render', label: M.makeAgain } };
+    return { rows: rowsOf(m), why: why ? fmt(REMAKE.why, { why }) : REMAKE.whyUnclear, go: step.id === 'check' ? { stage: 'qc', label: M.checkAgain } : { stage: 'render', label: M.makeAgain } };
   },
   notMade: (m, { edited }) => ({ lines: [edited ? M.editSaved : M.scriptReady], go: { stage: 'render', label: M.make } }),
   needs: (m, { id }) => ({ lines: [M.needs[m.needs].line], to: null, main: { href: `#/${PLACE[m.needs]}/${id}`, label: M.needs[m.needs].button } }),
@@ -76,7 +83,7 @@ const OF = Object.freeze({
 
 /**
  * The page, or null when there is a finished video (or none is to be made now): { kind, title, lines, rows: [{ id, name, look, say }], notes, why,
- * go: the black button (stage: what it starts, for the question before it), main: the black link, to: the white link, stop: the job he can take back, pausedLink, edited }.
+ * go: the black button (stage: what it starts, for the question before it), main: the black link, to: the white link, stop: the job he can take back, edited }.
  * plain(text) turns a reason of the server into plain words, '' = it is not clear. workshop: where this kind of video is changed ('edit' or 'make').
  */
 export function makingPage(detail, { workshop = 'make', plain = () => '' } = {}) {
@@ -85,7 +92,7 @@ export function makingPage(detail, { workshop = 'make', plain = () => '' } = {})
   const id = encodeURIComponent(detail.item.id);
   const edited = making.steps ? making.steps[0].id === 'edit' : workshop === 'edit';
   const to = edited ? { href: `#/edit/${id}`, label: OPEN.edit } : { href: `#/make/${id}`, label: OPEN.make };
-  return { kind: making.state, title: M.title[making.state], edited, needs: making.needs, doing: making.doing, lines: [], rows: [], notes: [], why: '', go: null, main: null, to, stop: null, pausedLink: false, ...OF[making.state](making, { id, edited, plain }) };
+  return { kind: making.state, title: M.title[making.state], edited, needs: making.needs, doing: making.doing, lines: [], rows: [], notes: [], why: '', go: null, main: null, to, stop: null, ...OF[making.state](making, { id, edited, plain }) };
 }
 
 /** The video is there while he is typing on the page: it waits for his press. */
@@ -94,6 +101,7 @@ export const READY_PAGE = Object.freeze({ kind: 'ready', title: M.title.ready, l
 /** The step bar on Check for this page: the steps before Check that happened, and the link to his edit. */
 export function barOf(page, contentId) {
   const { kind, edited } = page;
-  if (kind === 'needs' || kind === 'busy') return { done: page.needs === 'script' || page.doing === 'content.script' ? [] : [0], links: {} };
+  const filmed = page.needs === 'words' || page.doing?.startsWith('takes.');
+  if (kind === 'needs' || kind === 'busy') return { done: page.needs === 'script' || page.doing === 'content.script' ? [] : filmed ? [0, 1] : [0], links: {} };
   return { done: edited ? [0, 1, 2] : kind === 'making' ? [0, 1] : [0], links: edited ? { 2: `#/edit/${encodeURIComponent(contentId)}` } : {} };
 }

@@ -37,7 +37,7 @@ async function prepare(db) {
   }
   ids.broken = await recorded(db, 'A page for every Sunday');
   press(db, ids.broken, { make: 'full' });
-  while (work.begin()) await work.end('Could not read the recording: no such file C:\\made\\up\\take.mp4');
+  while (work.begin()) await work.end('This laptop has no room left on the disk. — Free some space, then try again.');
   ids.recording = await recorded(db, 'Nothing filmed yet', { take: false });
   ids.words = await recorded(db, 'Filmed, not heard yet', { words: false });
   ids.plan = planVideo({ db, fullAi: true }).id;
@@ -111,10 +111,11 @@ test('from Edit to the finished video on Check', { skip, timeout: 870_000 }, asy
 
     await work.end();
     await rows('done done wait next');
-    ranBefore(db, ids.older);
+    ranBefore(db, ids.older, { video: 8 });
     assert.equal(work.begin(), 'content.render');
     work.since(70);
     await rows('done done now next');
+    assert.match(await textOf(page, '.mv-sheet'), /^Ready in about 2 min \d0 s\.[\s\S]*1 min 1\d s so far, about 2 min \d0 s left/);
     assert.equal(await focused(page).then((f) => f.includes('[data-focus=mv-to]')), true, 'the focus stays where he left it');
     assert.equal(await textOf(page, '[data-mv-heard]'), 'Now: Making the picture and sound.');
     await look('3-makes-the-picture');
@@ -142,7 +143,8 @@ test('from Edit to the finished video on Check', { skip, timeout: 870_000 }, asy
   await t.test('it failed: the step and the reason in plain words, and one press goes on from there (keyboard only)', async () => {
     await open(ids.broken);
     assert.deepEqual(await card(), { title: M.title.failed, rows: 'done bad next next', black: ['Make it again'], white: ['Open the Edit screen'], bar: 3 });
-    assert.doesNotMatch(await textOf(page, '#view'), /not ready to review|made\\up|take\.mp4|\bjob\b|\brender/i);
+    assert.equal(await textOf(page, '.mv-why'), 'What stopped it: This laptop has no room left on the disk. Free some space, then try again.');
+    assert.doesNotMatch(await textOf(page, '#view'), /not ready to review|\bjob\b|\brender/i);
     await look('7-failed');
     await evalJs("document.querySelector('.st-link').focus()");
     for (let i = 0; i < 12 && !(await focused(page)).includes('mv-go'); i += 1) await key('Tab', 'Tab', 9);
@@ -205,7 +207,7 @@ test('from Edit to the finished video on Check', { skip, timeout: 870_000 }, asy
     await look('11-behind');
     updateOps(db, { paused: { worker: true } }, 'test');
     await open(ids.asked);
-    await wait("document.querySelector('.mv-note a[href=\"#/settings/safety\"]') !== null");
+    assert.deepEqual([(await card()).title, (await card()).black], [M.title.paused, ['Open Stop and pause']]);
     await look('12-paused');
     updateOps(db, { paused: { worker: false } }, 'test');
     db.run("DELETE FROM jobs WHERE type = 'ops.backup'");

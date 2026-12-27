@@ -29,6 +29,7 @@
 .rv-folds > * { margin: 0; padding-inline: 0; background: none; box-shadow: none; border-radius: 0; }
 .rv-folds > :is(.rv-seen) { padding-block: 0; }
 .rv-folds > .rv-seen:has(.seen-list) { padding-block: 14px; }
+.rv-folds .seen-none + .seen-quiet { margin: -6px 0 12px; } /* what could not be compared, under its closed line */
 .rv-folds > :not([hidden]) ~ :not([hidden]) { border-top: 1.5px dashed var(--dash); }
 .rv-folds > details:not([open]) { padding-block: 0; }
 

@@ -34,7 +34,7 @@ test('imported drawings and a video not made yet are said without opening anythi
   const out = view(answer([], { drawings: true, makeFirst: true, unread: 2 }));
   const shown = text(out.replace(/<details[\s\S]*<\/details>/, ''));
   assert.match(shown, /Drawings inside imported videos are not compared yet\./);
-  assert.match(shown, /Make the video first\./);
+  assert.match(shown, /Only the words and the first line on screen are compared until the video is made\./);
   assert.match(shown, /2 older videos could not be read\./);
 });
 

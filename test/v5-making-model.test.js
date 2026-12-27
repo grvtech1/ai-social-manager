@@ -49,11 +49,16 @@ test('a step that waits says for what; then nothing is promised about when it is
   assert.deepEqual(waits({ ahead: 1 }), ['Waits for 1 other thing the app does first', '']);
   assert.deepEqual(waits({ ahead: 3 }), ['Waits for 3 other things the app does first', '']);
   assert.deepEqual(waits({}, { again: true }), ['It stopped once. The app tries again by itself.', '']);
-  const paused = making({ paused: true }, { join: { state: 'waiting', seconds: undefined } });
-  assert.deepEqual([row(page(paused), 'join').say, page(paused).pausedLink, timesOf(paused, 0).ready], ['Paused', true, '']);
-  const held = making({}, { join: { state: 'held', seconds: undefined, why: 'The app needs 3 GB free on this laptop' } });
-  assert.deepEqual([row(page(held), 'join').say, timesOf(held, 0).ready], ['Paused. The app needs 3 GB free on this laptop', '']);
-  assert.equal(row(page(making({ paused: true })), 'join').say, '', 'one that runs already is not held by the pause');
+});
+
+test('it is paused: the headline says so, why it is, and the black button leads to the switch', () => {
+  const see = (over, step) => { const m = making({ stop: 'job_7', ...over }, { join: { state: 'waiting', seconds: undefined, ...step } }); const p = page(m); return [p.title, p.lines, row(p, 'join').say, p.notes, p.main, timesOf(m, 0).ready, p.stop]; };
+  const page_ = (line) => ['Making your video is paused', [line], 'Paused', [], { href: '#/settings/safety', label: 'Open Stop and pause' }, '', 'job_7'];
+  assert.deepEqual(see({ paused: true }), page_('Background work is paused. Nothing runs until you switch it back on.'));
+  assert.deepEqual(see({}, { state: 'held', why: 'Paid AI and voice is paused' }), page_('Paid AI and voice is paused'));
+  assert.deepEqual(see({}, { state: 'held', why: 'Error: job.payload is undefined' }), page_('It goes on when you switch it back on.'), 'never the words of the builder');
+  const runs = page(making({ paused: true }));
+  assert.deepEqual([runs.title, runs.main], ['Your video is being made', null], 'one that runs already is not held by the pause');
 });
 
 test('made on Kaggle: it says where, and gives no number', () => {
@@ -79,7 +84,7 @@ test('it failed: which step, why in plain words, and one button that goes on fro
 test('the reason has no path, no code and no word of the builder', () => {
   assert.equal(plainWhy('The studio photo for this video is missing'), 'The studio photo for this video is missing');
   for (const raw of ['ffmpeg exited with code 1: Invalid argument', 'No take has a transcript yet: transcribe the takes first', 'The editor version changed before the join started', 'Cannot read properties of undefined (reading \'path\')',
-    'Rendering is locked while content is "approved"', 'ENOENT: no such file or directory, open C:/x/y.mp4', 'Retry its editor join in Operations', 'ffmpeg timed out after 900s', '', null]) assert.equal(plainWhy(raw), '', String(raw));
+    'Could not read the recording: no such file <path>', 'Rendering is locked while content is "approved"', 'ENOENT: no such file or directory, open C:/x/y.mp4', 'Retry its editor join in Operations', 'ffmpeg timed out after 900s', '', null]) assert.equal(plainWhy(raw), '', String(raw));
   assert.equal(plainWhy('This laptop has no room left on the disk. — Free some space, then try again.'), 'This laptop has no room left on the disk. Free some space, then try again.');
   assert.equal(plainWhy('The clip for scene 2 is missing — Choose another one'), 'The clip for scene 2 is missing. Choose another one');
 });
@@ -122,6 +127,7 @@ test('the step bar: what happened before Check is ticked; his edit is linked', (
   assert.deepEqual(bar(making({ steps: script })), { done: [0, 1], links: {} });
   assert.deepEqual(bar({ ...making({ steps: script }), state: 'notMade' }).done, [0]);
   assert.deepEqual([bar({ state: 'needs', needs: 'script' }).done, bar({ state: 'needs', needs: 'plan' }).done, bar({ state: 'busy', doing: 'content.script' }).done], [[], [0], []]);
+  assert.deepEqual([bar({ state: 'needs', needs: 'words' }).done, bar({ state: 'busy', doing: 'takes.transcribe' }).done], [[0, 1], [0, 1]], 'he has filmed: only the words are missing');
 });
 
 test('a length in his words', () => {

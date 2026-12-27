@@ -4,7 +4,6 @@
 import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { pictureOf, videoPicture } from '../../ui/video-picture.js';
-import { home } from '../../strings/en.home.js';
 import { MAKING as M } from '../../strings/en.making.js';
 import { REMAKE } from '../../strings/en.remake.js';
 
@@ -38,7 +37,7 @@ export function makingView(p, { picture = null, ask = null, busy = false, stoppi
     p.lines.length ? html`<p class="mv-line">${times}${p.lines.join(' ')}</p>` : ''}${
     p.rows.length ? html`<ol class="mv-steps" aria-label="${M.list}">${p.rows.map(stepView)}</ol>` : ''}${
     p.why ? html`<p class="mv-why">${p.why}</p>` : ''}${
-    p.notes.length ? html`<p class="mv-note">${p.notes.join(' ')}${p.pausedLink ? html` <a class="tlink" href="#/settings/safety">${home.posting.safety}</a>` : ''}</p>` : ''}${
+    p.notes.length ? html`<p class="mv-note">${p.notes.join(' ')}</p>` : ''}${
     offline ? html`<p class="mv-note">${M.offline}</p>` : ''}${
     ask ? askView(ask, p.go.label) : actsView(p, { busy, stopping })}${
     error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</div>`;

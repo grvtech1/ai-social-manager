@@ -60,6 +60,21 @@ test('a step that ends is drawn and heard once; the same step read again says no
   assert.deepEqual([h.state.page.kind, h.said.at(-1)], ['failed', 'Your video was not made. The reason is not clear.']);
 });
 
+test('he pauses background work, and switches it on again: both are heard, though the step is the same', async () => {
+  const waiting = { ...MAKING, steps: steps('waiting') };
+  const h = open(waiting);
+  await h.tick('queued');
+  h.latest = video({ ...waiting, paused: true });
+  await h.tick('queued', 'queued');
+  assert.deepEqual(h.said, ['Making your video is paused. Background work is paused. Nothing runs until you switch it back on.']);
+  h.latest = video(waiting);
+  await h.tick('queued');
+  assert.equal(h.said.at(-1), 'Your video is being made. Now: Joining your takes.');
+  h.latest = video({ state: 'busy', doing: 'takes.transcribe' });
+  await h.tick('running');
+  assert.equal(h.said.at(-1), 'The app is working on this video. Now: Writing down what you say.');
+});
+
 test('the clock goes on from the last answer', async () => {
   const h = open(joining);
   h.now = 4_000;

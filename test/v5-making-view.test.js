@@ -88,10 +88,11 @@ test('it failed: the step, the reason, one black button and the way back to Edit
   assert.doesNotMatch(out, /data-mv="now"|about 1 min/);
 });
 
-test('paused background work: the sentence and the way to switch it on', () => {
-  const out = card(making({ paused: true, steps: joinIs({ state: 'waiting' }) }));
-  assert.match(out, /Background work is paused\. Nothing runs until you switch it back on\. <a class="tlink" href="#\/settings\/safety">Open Stop and pause<\/a>/);
+test('paused background work: the headline, the sentence, and the black button that leads to the switch', () => {
+  const out = card(making({ paused: true, stop: 'job_1', steps: joinIs({ state: 'waiting' }) }));
+  assert.match(out, />Making your video is paused<\/h2>[\s\S]*Background work is paused\. Nothing runs until you switch it back on\./);
   assert.match(out, /<li class="mv-row is-wait" aria-current="step">/);
+  assert.deepEqual(out.match(/class="btn[^>]*>[^<]*/g).map((b) => [b.startsWith('class="btn k"'), b.split('>')[1]]), [[true, 'Open Stop and pause'], [false, 'Open the Edit screen'], [false, 'Stop']]);
 });
 
 test('the question before it starts: every sentence, the yes in the words of the button, and Go back; the other buttons wait', () => {

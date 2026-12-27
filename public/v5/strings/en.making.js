@@ -2,7 +2,7 @@
 // (features/review/making.*.js). Simple English, no dash. {name} is filled in by code. Pure: no imports.
 export const MAKING = Object.freeze({
   title: Object.freeze({
-    making: 'Your video is being made', failed: 'Your video was not made', notMade: 'This video is not made yet', needs: 'This video is not made yet', busy: 'The app is working on this video',
+    making: 'Your video is being made', paused: 'Making your video is paused', failed: 'Your video was not made', notMade: 'This video is not made yet', needs: 'This video is not made yet', busy: 'The app is working on this video',
     ready: 'Your video is ready',
   }),
   list: 'What the app does',
@@ -23,7 +23,7 @@ export const MAKING = Object.freeze({
   ahead: Object.freeze({ one: 'Waits for 1 other thing the app does first', many: 'Waits for {n} other things the app does first' }),
   again: 'It stopped once. The app tries again by itself.',
   paused: 'Paused',
-  held: 'Paused. {why}',
+  held: 'It goes on when you switch it back on.',
   noTime: 'The app has not made one like this here yet, so it cannot say how long it takes.',
   keepOn: 'It is made on this laptop, so keep the laptop on.',
   kaggle: 'The picture is made on Kaggle, a free computer in the cloud. The app cannot say how long that takes.',

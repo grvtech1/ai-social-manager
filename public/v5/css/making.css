@@ -24,7 +24,6 @@
 
 .mv-why { font-weight: 700; overflow-wrap: anywhere; }
 .mv-note { font-size: var(--fs-help); color: var(--ink2); }
-.mv-note .tlink { display: inline-flex; align-items: center; min-height: var(--ctl); }
 .mv-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .mv-sheet .say.bad { color: var(--red); font-weight: 700; }
 

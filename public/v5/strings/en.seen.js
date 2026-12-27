@@ -29,7 +29,7 @@ export const SEEN = Object.freeze({
   onlyApp: 'Only videos posted from this app are compared.',
   onlyAppWaiting: 'Only videos posted or queued from this app are compared.',
   drawings: 'Drawings inside imported videos are not compared yet.',
-  makeFirst: 'Make the video first. Until then only the words and the first line on screen are compared.',
+  makeFirst: 'Only the words and the first line on screen are compared until the video is made.',
   unread: Object.freeze({ one: '1 older video could not be read.', many: '{n} older videos could not be read.' }),
   moreRepeats: Object.freeze({ one: '1 more repeat is not shown.', many: '{n} more repeats are not shown.' }),
   // one sentence per way the other video is known: posted on a day, a link he added on a day, or still waiting to go out
