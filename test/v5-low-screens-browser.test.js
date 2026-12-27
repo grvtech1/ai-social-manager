@@ -52,17 +52,17 @@ function approvedVideo(db) {
   return v.id;
 }
 
-/** A failed YouTube post, the other places out, as the server leaves it. */
-async function failedPost(db, said, hint = null) {
+/** A failed YouTube post, as the server leaves it: by default Instagram has it, with `out: false` nothing is out. */
+async function failedPost(db, said, hint = null, { out = true } = {}) {
   const id = await seedPostVideo(db);
   const approval = db.get('SELECT id, version_id FROM approvals WHERE content_id = ?', id);
   const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
-  for (const [platform, state] of [['instagram', 'published'], ['youtube', 'failed']]) {
+  for (const [platform, state] of [...(out ? [['instagram', 'published']] : []), ['youtube', 'failed']]) {
     db.run('INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, scheduled_at, published_at, remote_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       `pst-${id}-${platform}`, id, platform, approval.version_id, approval.id, state, 'publish_approved', dayOf(21), state === 'published' ? dayOf(20) : null, state === 'published' ? 'https://example.com/p' : null, dayOf(20), hourAgo);
   }
   db.run('UPDATE posts SET last_error = ?, recovery_hint = ? WHERE id = ?', said, hint, `pst-${id}-youtube`);
-  db.run("UPDATE content_items SET state = 'published' WHERE id = ?", id);
+  db.run('UPDATE content_items SET state = ? WHERE id = ?', out ? 'published' : 'failed', id);
   return id;
 }
 
@@ -105,11 +105,13 @@ async function prepare(db, seed) {
   comments(db, seed);
   ideas(db);
   const posts = {
+    change: await failedPost(db, 'YouTube upload failed: invalidTitle \u2014 Title is not allowed.', null, { out: false }),
     words: await failedPost(db, 'YouTube upload failed: invalidTitle \u2014 Title is not allowed.'),
     refused: await failedPost(db, 'YouTube upload failed: forbiddenPrivacy \u2014 The privacy setting is not allowed for this channel.'),
     limit: await failedPost(db, 'YouTube upload failed: uploadLimitExceeded \u2014 Too many uploads today.', 'The app looked at YouTube. The video is not there. Nothing was sent now. Press Try again if you want to send it.'),
   };
-  return { ...pictures, how: how.id, split: split.id, approved, record, posts2: posts };
+  const fresh = await seedPostVideo(db); // approved, nothing posted: the post plan with both places
+  return { ...pictures, how: how.id, split: split.id, approved, record, fresh, posts2: posts };
 }
 
 // ---- the window ------------------------------------------------------------------------------------------------------
@@ -187,12 +189,22 @@ test('the other screens in a 1280 x 580 window', { skip, timeout: 900_000 }, asy
   }
 
   await t.test('2. Make, all ready: the first shot is whole; why and the way to captions share a row; 10e: the looks switch is one line', async () => {
-    const found = await both('make-ready', { shot: '.mk-shot', why: '#mk-next-why', captions: '.mk-next a', one: '[data-mode="one"]', mix: '[data-mode="mix"]' },
+    const found = await both('make-ready', { shot: '.mk-shot .mk-fr', why: '#mk-next-why', captions: '.mk-next a', one: '[data-mode="one"]', mix: '[data-mode="mix"]' },
       () => openMake('ai', '.mk-shot'));
     allWhole({ shot: found.shot }, 'make-ready');
     const middle = (b) => (b.top + b.bottom) / 2;
     assert.ok(Math.abs(middle(found.why) - middle(found.captions)) < 12, `two rows: ${q([found.why, found.captions])}`);
-    assert.equal(found.one.top, found.mix.top, 'the switch between one picture and a mix is one line');
+    for (const [width, height] of [[1440, 900], [1280, 580]]) {
+      await size(page, width, height);
+      await openMake('ai', '.mk-shot');
+      await page.evalJs("document.querySelector('.mk-lrow').scrollIntoView({ block: 'center' })");
+      await sleep(400);
+      const row = await measure(page, `make-looks ${width}x${height}`, { row: '.mk-lrow', chips: '.mk-lookrow', switch: '.mk-mode', one: '[data-mode="one"]', mix: '[data-mode="mix"]' });
+      await view(page, 'make-looks');
+      if (width !== 1280) continue;
+      assert.equal(row.one.top, row.mix.top, 'the switch between one look and a mix is one line');
+      assert.ok(Math.abs(middle(row.switch) - middle(row.chips)) < 8, `the switch dropped under the looks: ${q([row.chips, row.switch])}`);
+    }
   });
 
   await t.test('2. Make, the AI voice with AI clips or none: the start button is whole when the panel opens', async () => {
@@ -299,6 +311,8 @@ test('the other screens in a 1280 x 580 window', { skip, timeout: 900_000 }, asy
     };` });
     await size(page, 1280, 580);
     await go(`#/record/${seed.record}`, "!!document.querySelector('[data-act=\"open\"]')");
+    await click(page, '[data-source="camera"]');
+    await sleep(600);
     await click(page, '[data-act="open"]');
     await page.wait("!!document.querySelector('[data-act=\"record\"]')");
     await sleep(600);
@@ -307,6 +321,10 @@ test('the other screens in a 1280 x 580 window', { skip, timeout: 900_000 }, asy
     await sleep(1500);
     await click(page, '[data-act="stop"]');
     await page.wait("!!document.querySelector('[data-act=\"use\"]')");
+    await sleep(600);
+    console.log(`MEASURE record-after-stop ${q(await at(page, '[data-act="use"]'))}`);
+    await click(page, '[data-act="release"]');
+    await page.wait("!!document.querySelector('[data-act=\"open\"]')");
     await page.evalJs('window.scrollTo(0, 0)');
     await sleep(600);
     const found = await measure(page, 'record 1280x580', { use: '[data-act="use"]' });
@@ -315,6 +333,8 @@ test('the other screens in a 1280 x 580 window', { skip, timeout: 900_000 }, asy
     await sleep(600);
     await view(page, 'record');
     await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+    await page.send('Page.navigate', { url: 'about:blank' }); // the take that waits is asked about once, here
+    await sleep(1500);
     allWhole(found, 'record');
   });
 
@@ -329,9 +349,11 @@ test('the other screens in a 1280 x 580 window', { skip, timeout: 900_000 }, asy
 
   await t.test('10a. Post, a refusal he can change: what YouTube needs is said once', async () => {
     await size(page, 1280, 580);
-    await go(`#/post/${seed.posts2.words}`, "!!document.querySelector('#p-states .pa-btn')");
+    await go(`#/post/${seed.posts2.change}`, "!!document.querySelector('#p-states .pa-btn')");
+    await view(page, 'post-change');
+    console.log(`MEASURE post-change bar ${q(await page.evalJs("document.querySelector('#p-go')?.innerText ?? ''"))}`);
     const lines = await page.evalJs("document.querySelector('#view').innerText.split('\\n').map((s) => s.trim()).filter((s) => s.length > 12)");
-    console.log(`MEASURE post-words lines ${q(lines)}`);
+    console.log(`MEASURE post-change lines ${q(lines.slice(0, 24))}`);
     const twice = lines.filter((line, i) => lines.some((other, j) => j !== i && other.includes(line)));
     assert.deepEqual(twice, [], 'no sentence stands twice');
   });
@@ -346,8 +368,10 @@ test('the other screens in a 1280 x 580 window', { skip, timeout: 900_000 }, asy
 
   await t.test('10c. Post on a phone: the names in the row Where can be read', async () => {
     await size(page, 390, 844);
-    await go(`#/post/${seed.posts2.refused}`, "!!document.querySelector('#p-states .pl')");
-    const cut = await page.evalJs(`[...document.querySelectorAll('#view summary *, #view .pd-sum *')].filter((e) => e.childElementCount === 0 && e.getClientRects().length && e.scrollWidth > e.clientWidth + 1).map((e) => e.className + ': ' + e.textContent)`);
+    await go(`#/post/${seed.fresh}`, "!!document.querySelector('#pr-where')");
+    await page.evalJs("document.querySelector('#pr-where').scrollIntoView({ block: 'center' })");
+    await sleep(400);
+    const cut = await page.evalJs(`[...document.querySelectorAll('#pr-where + .pr-s .pr-t')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent)`);
     console.log(`MEASURE post-where-390 ${q(cut)}`);
     await view(page, 'post-where');
     assert.deepEqual(cut, []);
@@ -401,13 +425,14 @@ async function makeStandIn(page, id) {
   const engine = (key, estimate = { minutes: 10 }) => ({ id: key, label: key, ownVoice: key !== 'kokoro', ready: true, missing: [], estimate: { chars: 640, ...estimate } });
   const options = { engines: [engine('elevenlabs', { credits: 1640, minutes: 1 }), engine('kokoro'), engine('zonos')], elevenlabsCredits: { left: 12000, limit: 30000 }, humanOnly: false,
     status: { started: false, steps: [] }, voiceRun: null, aiClips: { ready: true, lines: 3, left: 1200, minutes: { wan: 87, ltx: 45, h3: 105, h3fast: 57 } } };
-  const ready = (d, look, extra) => {
-    const lines = d.lines.map((l) => ({ ...l, look }));
-    return { ...d, ...extra, lines, unplanned: 0, shots: lines.map((l) => ({ lineId: l.lineId, look, state: 'ready' })) };
+  const LOOKS = ['text', 'screen', 'big', 'stock', 'riso']; // a mix, so the looks row has all its chips
+  const ready = (d, extra) => {
+    const lines = d.lines.map((l, i) => ({ ...l, look: LOOKS[i % LOOKS.length] }));
+    return { ...d, ...extra, lines, unplanned: 0, shots: lines.map((l) => ({ lineId: l.lineId, look: l.look, state: 'ready' })) };
   };
   const states = {
     face: (d) => d, three: (d) => d, held: (d) => d,
-    ai: (d) => ready(d, 'text', { presenter: 'none', madeAs: 'ai', editable: false, voice: { assetId: 'ast_madeup1', matches: true, measured: true } }),
+    ai: (d) => ready(d, { presenter: 'none', madeAs: 'ai', editable: false, voice: { assetId: 'ast_madeup1', matches: true, measured: true } }),
   };
   await page.send('Fetch.enable', { patterns: [{ urlPattern: `*/api/content/${id}/make`, requestStage: 'Response' }, { urlPattern: `*/api/content/${id}`, requestStage: 'Response' },
     { urlPattern: `*/api/content/${id}/full-ai`, requestStage: 'Request' }, { urlPattern: '*/api/presenter/animated/status', requestStage: 'Request' }] });

@@ -188,3 +188,13 @@ label:has(> input:checked) .pic-mk { background: linear-gradient(transparent 6%,
 .pic-shape span { display: grid; gap: 2px; }
 .pic-shape small { font-size: var(--fs-help); color: var(--ink2); }
 .pic-shapes > p { margin-top: 8px; }
+
+/* a low window: smaller prints and less air, so that the four buttons of the picked print stay above the bar */
+@media (min-width: 1101px) and (max-height: 700px) {
+  .pic-arr { gap: 8px; margin-top: 4px; }
+  .pic-arr .pic-src-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+  .pic-arr h2 { margin: 0; }
+  .pic-pr { max-width: 160px; }
+  .pic-row-prints { padding: 14px 14px 6px; }
+  .pic-slipline { padding: 6px 16px; }
+}

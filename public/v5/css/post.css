@@ -196,6 +196,7 @@
 .p-ghost-row { height: 72px; }
 
 @media (max-width: 640px) {
+  #pr-where + .pr-s .pr-t { white-space: normal; } /* the names of the places are read whole */
   .pr-row { padding: 10px 12px 10px 14px; }
   .pr-head { grid-template-columns: minmax(0, 1fr) auto; }
   .pr-n, .pr-s { grid-column: 1; }
@@ -205,3 +206,6 @@
   .pgo-line { font-size: var(--fs-body); }
   .post-page:has(.pgo-note) .pplan :is(button, input, textarea, select, summary, a) { scroll-margin-bottom: 240px; } /* a bar with a note is taller */
 }
+
+/* a low window: a bar whose button is not the next step stays in its own place, else it lies over a failed post's button */
+@media (min-width: 1101px) and (max-height: 700px) { #p-go:has(#post-go:not(.k)) { position: static; } }

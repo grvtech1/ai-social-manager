@@ -103,3 +103,6 @@
 .rec-review .consent { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: var(--fs-body); color: var(--ink); cursor: pointer; }
 .rec-review .consent input { flex: none; width: 20px; height: 20px; accent-color: var(--ink); cursor: pointer; }
 .rec-review .consent:focus-within { outline: 3px solid var(--blue); outline-offset: 2px; border-radius: var(--r); }
+
+/* a low window: a smaller picture of the take, so that Use this take is in the first view */
+@media (min-width: 1101px) and (max-height: 700px) { .rec-media { max-height: 180px; } }

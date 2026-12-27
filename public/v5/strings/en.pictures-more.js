@@ -169,5 +169,6 @@ export const MORE = Object.freeze({
     exporting: 'Saving…',
     exported: 'Saved in this folder on your laptop: {dir}',
     ready: 'Approved. Save it and post it yourself.',
+    approved: 'Approved.',
   }),
 });

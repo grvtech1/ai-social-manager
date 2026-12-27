@@ -54,3 +54,6 @@
   .w-animated .mk-way-pic img { object-fit: cover; object-position: 50% 0; }
   .mk-slip.open { padding: 4px 12px 12px; }
 }
+
+/* a low window: a smaller picture, so that a card with a reason keeps its button in the first view */
+@media (min-width: 1101px) and (max-height: 700px) { .mk-way-pic { height: clamp(96px, 17vh, 188px); } }

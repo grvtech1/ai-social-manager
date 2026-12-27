@@ -23,7 +23,7 @@ const forAnotherScene = (spec) => ({
   ...(spec.click && { click: untimed(spec.click) }),
 });
 
-export function createPlanActions({ id, calls, load, setUi, focus, get, gone }) {
+export function createPlanActions({ id, calls, load, setUi, focus, reveal = () => {}, get, gone }) {
   const busy = () => get().ui.busy;
   const model = () => get().model;
   const sceneOf = (sceneId) => model()?.scenes.find((s) => s.id === sceneId) ?? null;
@@ -133,7 +133,9 @@ export function createPlanActions({ id, calls, load, setUi, focus, get, gone }) 
   /** The word where the second line starts. */
   function pickWord(at) {
     const open = get().ui.ask;
-    if (open?.kind === 'split') setUi({ ask: Object.freeze({ ...open, at }) });
+    if (open?.kind !== 'split') return;
+    setUi({ ask: Object.freeze({ ...open, at }) });
+    reveal(); // the two halves push the answers out of sight
   }
 
   /** A button of the open scene's tools. */

@@ -46,7 +46,7 @@ function sharedReason(rows) {
 
 function sentenceOf(step, d, rows, shared) {
   if (step === 'partly') return fmt(N.partly, { live: names(known(d.publishLive)), left: names(known(d.publishMissing).filter((k) => !isPosted(d, k))) });
-  if (step === 'approved' && d.spec?.format === 'single') return MORE.single.ready;
+  if (step === 'approved' && d.spec?.format === 'single') return typeof d.undoSteps === 'number' ? MORE.single.ready : MORE.single.approved; // tools off: the bar says why, nothing tells him to save
   if (step === 'approved') return rows.some((r) => r.canPost) ? N.approved : shared ? N.approvedNothing : N.approvedNothingEach;
   if (step === 'other') return fmt(N.other, { state: d.state });
   if (step === 'rejected' && isSetAside(d)) return MAKE.again.setAside;

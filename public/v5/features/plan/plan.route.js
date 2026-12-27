@@ -3,7 +3,7 @@
 import { api } from '../../../v2/core/dom.js';
 import { html } from '../../core/html.js';
 import { createRedraw } from '../../core/redraw.js';
-import { focusInPlace } from '../../core/focus-in-place.js';
+import { focusInPlace, revealBox } from '../../core/focus-in-place.js';
 import { planApi } from './plan.api.js';
 import { keptSaid, liveDrafts, planOf, planError } from './plan.model.js';
 import { placeSheet } from './plan.place.js';
@@ -109,7 +109,8 @@ export async function mount(view, route) {
     timer = setTimeout(() => { if (document.hidden) wait(); else load({ quiet: true }); }, POLL_MS);
   }
 
-  const parts = { id, calls, load, setUi, focus, get: () => state, gone: () => gone };
+  const reveal = () => revealBox(body.querySelector('.pl-ask'));
+  const parts = { id, calls, load, setUi, focus, reveal, get: () => state, gone: () => gone };
   const actions = createPlanActions(parts);
   const say = createSay(parts);
 

@@ -101,3 +101,6 @@
   .hw-say, .hw-ask p { flex-basis: 100%; font-size: var(--fs-help); }
   .hw-foot .btn, .hw-ask .btn { flex: 1 1 auto; justify-content: center; }
 }
+
+/* a low window (a 1080p laptop at 150 %): the drawing may be smaller, so that its sentence stays above the press */
+@media (min-width: 1101px) and (max-height: 700px) { .hs-frame { width: min(100%, max(270px, 100vh - 330px) * 9 / 16); } }

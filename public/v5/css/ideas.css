@@ -326,3 +326,10 @@ a.id-way { display: inline-flex; align-items: center; min-height: var(--ctl); te
 
 /* on a phone a thin row has one button; Later and "Not for me" are inside the open story */
 @media (max-width: 640px) { .cut-thin [data-act="later"], .cut-thin [data-act="nfm"] { display: none; } }
+
+/* a low window: less air above the stories, so that the button of the first one is whole */
+@media (min-width: 1101px) and (max-height: 700px) {
+  .id-page { padding-top: 0; }
+  .id-head { margin-bottom: 4px; }
+  .id-tabs { margin-bottom: 8px; }
+}
