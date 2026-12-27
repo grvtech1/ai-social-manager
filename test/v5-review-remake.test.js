@@ -320,9 +320,24 @@ test('keyboard confirmation starts on Go back, Escape returns focus, approval an
   await ready();
   assert.equal(doc.activeElement.dataset.remake, 'back');
   assert.ok(ctl.blocked());
-  events.keydown({ key: 'Escape', preventDefault() {} });
+  let kept = false;
+  events.keydown({ key: 'Escape', preventDefault() {}, stopPropagation() { kept = true; } });
+  assert.ok(kept, 'Escape closes the question only, not the panel around it');
   assert.equal(doc.activeElement.dataset.remake, 'render');
   assert.equal(ctl.blocked(), '');
+  ctl.cleanup();
+});
+
+test('after a make that failed, "make it again" shows without opening Change something', async () => {
+  const { mountRemake } = await import('../public/v5/features/review/remake.panel.js');
+  const more = { dataset: {}, hidden: true };
+  const body = { ownerDocument: {}, contains: () => false, addEventListener() {}, querySelector: () => null };
+  const panel = { querySelector: () => body, closest: () => more };
+  const detail = { ...video(), render: { status: 'failed', id: 'r1' } };
+  const ctl = mountRemake(panel, { detail, api: async (method, path) => (path === '/api/jobs' ? [] : detail) });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(more.hidden, false);
+  assert.match(body.innerHTML, /data-remake="render"/);
   ctl.cleanup();
 });
 

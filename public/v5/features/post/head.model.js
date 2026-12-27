@@ -19,14 +19,15 @@ const ENDED_BY = Object.freeze({
   'sources changed before publishing': X.heldWhy.sources,
 });
 const STUCK = new Set(['stuck', 'stuckApproved', 'videoRejected', 'videoCancelled', 'closed', 'noApproval']);
-const WAITS = new Set(['paused', 'exportOnly', 'late']);
+const WAITS = new Set(['paused', 'exportOnly', 'late', 'sending']);
+const QUEUED = new Set(['pending', 'scheduled']);
 const BY_STATE = Object.freeze({
   published: 'posted', failed: 'failed', missed: 'missed', held_for_review: 'held', needs_reconciliation: 'unknown',
   uploaded_private: 'hidden', uploaded_unlisted: 'hidden', uploading: 'sending', processing_remote: 'sending',
   pending: 'goes', scheduled: 'goes', scheduled_remote: 'goes',
 });
 /** Problems first, then what is out, then what is coming. */
-const ORDER = Object.freeze(['failed', 'missed', 'held', 'unknown', 'stopped', 'hidden', 'paused', 'exportOnly', 'late', 'posted', 'sending', 'goes']);
+const ORDER = Object.freeze(['failed', 'unconnected', 'missed', 'held', 'unknown', 'stopped', 'hidden', 'paused', 'exportOnly', 'late', 'posted', 'sending', 'goes']);
 
 /** Why the last OK ended, or '' when this video never had one (or still has it). */
 export function endedOk(detail, approvalId = null) {
@@ -54,10 +55,15 @@ function timeOf(entry, posts, clock) {
   return Number.isFinite(at) ? whenLabel(localParts(at, clock.tz), clock).replace(/^(Today|Tomorrow)\b/, (day) => day.toLowerCase()) : '';
 }
 
+/** A post that still has to go out on a platform whose account is not connected: it will not, until he connects. */
+const cutOff = (entry, rows) => (QUEUED.has(entry.state) || entry.state === 'missed') && rows.some((r) => r.key === entry.key && r.block === 'account');
+const UNSENT = new Set(['goes', 'late', 'sending']);
+
 /** [{ kind, keys, when }] for the posts, problems first; platforms that stand the same are named together. */
-function groupsOf(states, posts, clock) {
+function groupsOf(states, posts, clock, on) {
   const rows = states.flatMap((s) => {
-    const kind = kindOf(s);
+    const stands = kindOf(s);
+    const kind = UNSENT.has(stands) && cutOff(s, on) ? 'unconnected' : stands;
     return kind ? [{ kind, key: s.key, when: kind === 'goes' ? timeOf(s, posts, clock) : '' }] : [];
   });
   const ids = [...new Set(rows.map((r) => `${r.kind}|${r.when}`))];
@@ -89,7 +95,7 @@ export function postHead({ states = [], posts = [], rows = [], detail = null, ap
   const check = contentId ? { href: `#/review/${encodeURIComponent(contentId)}`, label: H.openCheck } : null;
   const boxBelow = Boolean(ended) && state === 'review_required'; // the Approve box stands under the head then
   const open = !approvalId && !boxBelow && state !== 'published' ? check : null;
-  const groups = groupsOf(states, posts, { tz, now });
+  const groups = groupsOf(states, posts, { tz, now }, rows);
   if (groups.length) return Object.freeze({ ...fromPosts(groups, { rows, states, approvalId, ended }), open: ended ? open : null });
   if (!approvalId) {
     if (ended) return Object.freeze({ title: H.again, line: [ended, beforeApproval(state)].filter(Boolean).join(' '), open });
@@ -100,7 +106,7 @@ export function postHead({ states = [], posts = [], rows = [], detail = null, ap
   return Object.freeze({
     title: H.noPlace,
     line: '', // the list under it says why, platform by platform
-    open: Object.freeze({ href: connect ? '#/settings/accounts' : '#/settings', label: H.openSettings }),
+    open: Object.freeze({ href: connect ? '#/settings/accounts' : rows.some((r) => r.block === 'off') ? '#/settings/rules' : '#/settings', label: H.openSettings }),
   });
 }
 
@@ -113,7 +119,7 @@ export const chooseRows = (rows, states) => rows.filter((r) => r.canPost || r.fi
  */
 export function offLines(rows, states) {
   const offered = chooseRows(rows, states);
-  const off = rows.filter((r) => !offered.includes(r) && !states.some((s) => s.key === r.key && kindOf(s)));
+  const off = rows.filter((r) => !offered.includes(r) && !states.some((s) => s.key === r.key && kindOf(s) && !cutOff(s, rows)));
   const apart = off.filter((r) => r.reason === P.notConnectedFacebook || r.reason === fmt(P.notConnected, { name: P.platform[r.key] }));
   const together = apart.length > 1 ? [fmt(H.notConnected, { names: NAMES.format(apart.map((r) => P.platform[r.key])), section: settings.groups.accounts })] : [];
   return Object.freeze([...together, ...off.filter((r) => !together.length || !apart.includes(r))

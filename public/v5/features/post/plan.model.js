@@ -9,6 +9,7 @@ import { coverChoices } from './cover.model.js';
 import { onKeys, whenLabel, whenParts } from './post.model.js';
 
 const P = STRINGS.post;
+const NAMES = new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' });
 const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
 export const PLAN_ROWS = Object.freeze(['where', 'when', 'cover', 'caption']);
 
@@ -54,6 +55,21 @@ function whenRow({ choice, slot, picked, tz, now }) {
   return { text: whenLabel(at ?? {}, { now, tz }) || W.noTime, note: choice === 'slot' ? (slot?.planned ? P.plannedNote : P.slotNote) : '', needs: wrong };
 }
 
+/** A row he may not change: its choice still reads, with why, and there is no Change button. */
+const still = (row, why) => ({ ...row, note: why, needs: false, fixed: true });
+
+/**
+ * { caption, cover }: why both stay as they are, or null. Once the video is out somewhere it cannot be approved again, so a new
+ * caption or cover would end the OK that the posts still to come need. With nothing left to send, nothing is locked.
+ */
+export function outLocks(itemState, states = [], rows = []) {
+  const sent = states.filter((s) => s.sent).map((s) => s.key);
+  const left = states.some((s) => !s.sent) || rows.some((r) => r.canPost);
+  if (itemState !== 'published' || !sent.length || !left) return null;
+  const values = { names: NAMES.format(sent.map((k) => P.platform[k])) };
+  return Object.freeze({ caption: fmt(CHECK_POST.lock.caption, values), cover: fmt(CHECK_POST.lock.cover, values) });
+}
+
 function coverRow({ covers, coverMaking, coverNeeds, noVideo = false }) {
   if (noVideo) return { text: CHECK_POST.head.coverLater, note: '', needs: false, fixed: true }; // nothing to choose yet
   const { items, aiPick } = coverChoices(covers);
@@ -79,5 +95,7 @@ function captionRow({ rows, typed, lang, unsaved, captionNeeds }) {
  */
 export function planRows(state) {
   const made = { where: whereRow(state), when: whenRow(state), cover: coverRow(state), caption: captionRow(state) };
+  const { locked } = state;
+  if (locked) Object.assign(made, { cover: still(made.cover, locked.cover), caption: still(made.caption, locked.caption) });
   return Object.freeze(PLAN_ROWS.map((key) => Object.freeze({ key, logos: [], thumb: '', lang: '', ...made[key], open: !made[key].fixed && (made[key].needs || state.open === key) })));
 }

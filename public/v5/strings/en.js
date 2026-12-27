@@ -38,8 +38,8 @@ export const STRINGS = Object.freeze({
   videos: Object.freeze({
     title: 'My videos',
     // The headline says the state.
-    notOut: '{n} posts did not go out',
-    notOutOne: '1 post did not go out',
+    notOut: '{n} videos did not go out',
+    notOutOne: '1 video did not go out',
     needs: '{n} videos need you',
     needsOne: '1 video needs you',
     count: '{n} videos',

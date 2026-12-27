@@ -5,6 +5,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { afterPost } from '../../strings/en.after-post.js';
 import { postExtra } from '../../strings/en.post-extra.js';
 import { buttonsOf } from './after-post.model.js';
+import { NOT_NOW } from './fail.model.js';
 import { CHECK_POST } from '../../strings/en.check-post.js';
 
 const A = afterPost;
@@ -42,7 +43,7 @@ function failedButtons(entry, after) {
   const rest = lead ? list.slice(1) : list;
   const busy = after.state.action?.key === entry.key && Boolean(after.state.step || after.state.busy || after.state.error);
   const open = busy || Boolean(after.moreOpen?.includes(entry.key));
-  const first = connect ? html`<a class="btn sm k pa-btn" href="#/settings/accounts">${connect}</a>` : lead ? button(lead, after, A.labels[lead.kind], true) : '';
+  const first = connect ? html`<a class="btn sm k pa-btn" href="#/settings/accounts">${connect}</a>` : lead ? button(lead, after, A.labels[lead.kind], !NOT_NOW.has(entry.why.cause)) : '';
   const others = rest.length ? html`<details class="pa-more" data-key="${entry.key}"${open ? html` open` : ''}><summary>${CHECK_POST.fail.more}</summary><div class="pa">${rest.map((a) => button(a, after))}</div></details>` : '';
   return first || others ? html`<div class="pa">${first}${others}</div>` : '';
 }
