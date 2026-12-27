@@ -9,7 +9,18 @@ The picture tour of the app is in the [README](README.md).
 
 "The new look" is the set of new screens. You switch it on by adding `?ui=3` to the app's address.
 
-### Release 10, 27 Dec
+### Release 11, 27 Dec
+
+- **Edit, over your words:** choose words and put your own clip, picture or a web page there: over the whole picture, above you, or as a paper print beside you. Your voice goes on.
+- **Edit, ask for changes:** the app reads your cut and suggests changes, each with its reason. You hear one, then take it or leave it. Undo takes it back.
+- **Edit, play a part:** play only the words you chose, or only what you just changed.
+- **Post:** after a daily limit or a refusal, Post offers the way that works: the next free time, or posting it yourself.
+- **Settings:** the AI page first says which AI writes your scripts and whether it is free. Backups and repairs says how things are in one sentence.
+- **Make, Script and How it looks:** Make shows the shots first. Script has one main button and says which opening to take. How it looks draws your own first picture.
+- **Home and Videos:** one small picture of a video on every screen, today's brief one press away, and a shorter Home on the phone.
+- **Credit:** a file with a licence that asks for a credit gets it in the description.
+
+### Release 10, 27 Dec [3b5f0e9]
 
 - **First edit:** record without a script, open it in Edit, and the app's first cut is there. It says what it left out, asks you where it is not sure and plays the choices. Undo takes an answer back.
 - **What the app learned:** it starts with what your videos say about the next one. Four ready questions, such as "Shorter or longer?", are answered from your own posts.
