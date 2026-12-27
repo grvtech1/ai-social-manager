@@ -112,7 +112,7 @@ export function createRecordController({ id, truth: firstTruth = null, recheck =
       mode = m;
       paint(['script', 'side']);
     },
-    source: ({ source }) => session.setSource(source),
+    source: ({ source }) => { R.saveSource(storage, source); return session.setSource(source); },
     device: ({ device, value }) => session.choose(device, value),
     open: () => session.open(),
     fix: () => session.recover(),

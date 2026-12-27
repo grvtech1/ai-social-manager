@@ -145,7 +145,7 @@ test('before the voice is made: what stopped, and watching the plan', { skip, ti
       for (const [name, options] of Object.entries(STOPS)) {
         answerNow = options;
         await page.size(width);
-        await page.go(`#/make/${id}`, 'document.querySelector(".mk-startbox") !== null');
+        await page.go(`#/make/${id}`, 'document.querySelector(".mk-startbox, .mk-way") !== null');
         await click(page, '.mk-vfix [data-start="aivoice"]');
         await page.wait('document.querySelector(".ms-stopped") !== null');
         assert.equal(await focused(page), 'div#ms-body', `${name}: the focus came to the panel`);
@@ -236,7 +236,7 @@ test('before the voice is made: what stopped, and watching the plan', { skip, ti
     const net = await intercept(page, `*/api/content/${id}/full-ai`, () => okJson(answers));
     for (const width of [1440, 390]) {
       await page.size(width);
-      await page.go(`#/make/${id}`, 'document.querySelector(".mk-startbox") !== null');
+      await page.go(`#/make/${id}`, 'document.querySelector(".mk-startbox, .mk-way") !== null');
       await click(page, '[data-start="aivoice"]');
       await page.wait('document.querySelectorAll("[data-startclips]").length === 4');
       assert.equal(await page.evalJs('document.querySelector("[data-startclips]:checked").value'), 'none');

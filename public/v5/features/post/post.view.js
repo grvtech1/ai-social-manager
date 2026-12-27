@@ -4,6 +4,7 @@ import { linked } from '../../ui/text-links.js';
 import { aiPick } from '../../ui/ai-pick.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
+import { WAYS } from '../../strings/en.make-ways.js';
 import { CROP_WORDS } from '../../strings/cover-crops.js';
 import { decide } from '../../strings/en.decide.js';
 import { PLAN } from '../../strings/en.post-plan.js';
@@ -111,15 +112,19 @@ export const doneSteps = ({ made = false, approved = false } = {}) => (made ? (a
 /**
  * Script, Make or Record, Edit, Check and Post: the video's stages. `now` = the index of this screen (default Post); later ones are open.
  * links = { [index]: href } makes a done step a link back to its screen (P1D: Make links back to Script).
+ * ahead = a later step with a link opens too (Make, Record and Takes); optionalEdit = step 3 reads "Edit, if you like".
  * done = the indexes that happened; an earlier step not in it shows its number, not a tick (still a link when it has one). Without it every earlier step is done.
  */
-export function stageTrackView(now = P.stageNames.length - 1, { links = {}, done = null } = {}) {
-  const steps = P.stageNames.map((name, i) => {
+export function stageTrackView(now = P.stageNames.length - 1, { links = {}, done = null, ahead = false, optionalEdit = false } = {}) {
+  const steps = P.stageNames.map((word, i) => {
+    const soft = optionalEdit && i === 2; // nothing has to be cut: the step says so, in quiet ink
+    const name = soft ? WAYS.editIfYouLike : word;
     if (i < now && done && !done.includes(i)) return links[i] ? html`<li class="st next"><a class="st-link" href="${links[i]}"><b>${i + 1}</b><span>${name}</span></a></li>` : html`<li class="st next"><b>${i + 1}</b><span>${name}</span></li>`;
     if (i < now && links[i]) return html`<li class="st done"><a class="st-link" href="${links[i]}">${icon('check', { small: true })}<span>${name}</span></a></li>`;
     if (i < now) return html`<li class="st done">${icon('check', { small: true })}<span>${name}</span></li>`;
     if (i === now) return html`<li class="st now" aria-current="step"><b>${i + 1}</b><span>${name}</span></li>`;
-    return html`<li class="st next"><b>${i + 1}</b><span>${name}</span></li>`;
+    const inner = html`<b>${i + 1}</b><span>${name}</span>`;
+    return html`<li class="st next${soft ? ' soft' : ''}">${ahead && links[i] ? html`<a class="st-link" href="${links[i]}">${inner}</a>` : inner}</li>`;
   });
   return html`<ol class="steps" aria-label="${P.stages}">${steps}</ol>`;
 }

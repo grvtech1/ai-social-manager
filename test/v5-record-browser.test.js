@@ -33,7 +33,7 @@ describe('v5 Record in the browser', { skip }, () => {
   let opened = 0;
   const errors = [];
   const uploads = [];
-  const fake = { uploadStatus: 200, truth: structuredClone(TRUTH), truthReads: 0 };
+  const fake = { uploadStatus: 200, truth: structuredClone(TRUTH), truthReads: 0, detail: DETAIL };
   const sentSize = () => evalJs('window.__sent.at(-1)?.size ?? 0'); // a File body gives CDP no postData: the page says how big it was
   const allEnded = () => evalJs('window.__streams.length > 0 && window.__streams.every((s) => s.getTracks().every((t) => t.readyState === "ended"))');
 
@@ -151,7 +151,7 @@ describe('v5 Record in the browser', { skip }, () => {
       const u = new URL(p.request.url);
       const answer = (m, q) => cdp.send(m, q, sid);
       const reply = (status, body) => answer('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: status, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }, { name: 'Cache-Control', value: 'no-store' }], body: Buffer.from(JSON.stringify(body)).toString('base64') }).catch(() => {});
-      if (p.request.method === 'GET' && u.pathname === `/api/content/${ID}`) { await reply(200, { ok: true, data: DETAIL }); return; }
+      if (p.request.method === 'GET' && u.pathname === `/api/content/${ID}`) { await reply(200, { ok: true, data: fake.detail }); return; }
       if (p.request.method === 'GET' && u.pathname === `/api/content/${ID}/record-truth`) { fake.truthReads += 1; await reply(200, { ok: true, data: fake.truth }); return; }
       if (p.request.method === 'POST' && u.pathname === '/api/assets') {
         uploads.push({ query: Object.fromEntries(u.searchParams), type: p.request.headers['Content-Type'] });
@@ -167,7 +167,7 @@ describe('v5 Record in the browser', { skip }, () => {
       send = (m, p = {}) => cdp.send(m, p, sessionId);
       await send('Page.enable');
       await send('Runtime.enable');
-      await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__streams = []; window.__sent = []; if (navigator.mediaDevices) { const md = navigator.mediaDevices; const gum = md.getUserMedia.bind(md); md.getUserMedia = async (c) => { const st = await gum(c); window.__streams.push(st); return st; }; const f = window.fetch; window.fetch = (u, o) => { if (String(u).includes("/api/assets") && o?.body) window.__sent.push({ size: o.body.size ?? o.body.length ?? 0 }); return f(u, o); }; } window.__csp = []; document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(e.violatedDirective + " " + e.blockedURI));' });
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: 'try { localStorage.removeItem("v5.record.source"); } catch {} window.__streams = []; window.__sent = []; if (navigator.mediaDevices) { const md = navigator.mediaDevices; const gum = md.getUserMedia.bind(md); md.getUserMedia = async (c) => { const st = await gum(c); window.__streams.push(st); return st; }; const f = window.fetch; window.fetch = (u, o) => { if (String(u).includes("/api/assets") && o?.body) window.__sent.push({ size: o.body.size ?? o.body.length ?? 0 }); return f(u, o); }; } window.__csp = []; document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(e.violatedDirective + " " + e.blockedURI));' });
       await send('Fetch.enable', { patterns: [`*/api/content/${ID}*`, '*/api/assets*'].map((urlPattern) => ({ urlPattern })) });
       await send('Network.setCookie', { name: SESSION_COOKIE, value: server.key, url: base, httpOnly: true, sameSite: 'Strict' });
       await send('Network.setCookie', { name: 'ui', value: '3', url: base, httpOnly: true, sameSite: 'Strict' });
@@ -484,6 +484,47 @@ describe('v5 Record in the browser', { skip }, () => {
     await wait('document.querySelector(".rec-found-ask") !== null');
     assert.deepEqual(await low(), []);
     await shot('record-found-ask-390');
+    await cleanPage();
+  });
+
+  it('a face video starts on Camera and voice; the one black button leads to recording, on a phone as a bar at the bottom', async () => {
+    fake.detail = { ...DETAIL, version: { ...DETAIL.version, package: { ...DETAIL.version.package, presenter: { mode: 'camera' } } } };
+    const black = () => evalJs('[...document.querySelectorAll("#view .btn.k, #view .btn.y")].filter((b) => !b.disabled && b.getClientRects().length).map((b) => b.dataset.act || b.textContent.trim())');
+    const bar = async (label) => {
+      const [height, under] = await evalJs('(() => { const r = document.querySelector(".rec-go .btn").getBoundingClientRect(); return [r.height, innerHeight - r.bottom]; })()');
+      assert.ok(height >= 56 && under >= 0 && under <= 24, `${label}: a 56 px bar at the bottom (height ${height}, ${under} px under it)`);
+      assert.ok(await evalJs('(() => { scrollTo(0, document.body.scrollHeight); const last = document.querySelector(".rec-page > :last-child").getBoundingClientRect().bottom; const top = document.querySelector(".rec-go").getBoundingClientRect().top; scrollTo(0, 0); return last <= top + 1; })()'), `${label}: the page ends above the bar`);
+    };
+    try {
+      for (const [width, height] of [[390, 844], [1440, 900]]) {
+        const phone = width < 600;
+        await open(width, height);
+        assert.equal(await evalJs('document.querySelector("input[name=rec-source]:checked").value'), 'camera');
+        assert.equal(await evalJs('window.__streams.length'), 0, 'the camera waits for his press');
+        assert.deepEqual(await black(), ['open']);
+        if (phone) await bar('first open');
+        await shot(`polish-record-first-${width}`);
+        await press('[data-act="open"]');
+        await wait('document.querySelector("[data-act=record]") !== null', 10_000);
+        assert.deepEqual(await black(), ['record']);
+        if (phone) await bar('get ready');
+        await shot(`polish-record-ready-${width}`);
+        await press('[data-act="record"]');
+        await wait('document.querySelector("[data-act=stop]") !== null', 10_000);
+        assert.deepEqual(await black(), ['stop']);
+        if (phone) await bar('recording');
+        await sleep(1200);
+        await shot(`polish-record-recording-${width}`);
+        await press('[data-act="stop"]');
+        await wait('document.querySelector("#rec-media") !== null');
+        assert.deepEqual(await black(), ['use']);
+        await sleep(300);
+        assert.ok(await evalJs('(() => { const r = document.querySelector(".rec-review").getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0; })()'), 'the take he just stopped is in sight');
+        assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true);
+        await shot(`polish-record-stopped-${width}`);
+        await press('[data-act="release"]');
+      }
+    } finally { fake.detail = DETAIL; }
     await cleanPage();
   });
 });

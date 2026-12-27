@@ -89,3 +89,16 @@ export function lookNotes(state, { planning = false, undone = false } = {}) {
   else if (linesWithoutLook(state) > 0) notes.push(Object.freeze({ kind: 'missing' }));
   return Object.freeze(notes);
 }
+
+/**
+ * A sentence the server gave many lines stands once above them: "You say this to the camera." under all five lines says nothing five
+ * times. Returns { said, text } (lines that carry `said` leave it out; text says which lines it is about) or null.
+ */
+export function sharedSentence(lines) {
+  const saidBy = (l) => (!l.unknownLook && l.source === 'ai' ? l.reason : '');
+  for (const s of S.shared) {
+    const n = lines.filter((l) => saidBy(l) === s.said).length;
+    if (n > 1) return Object.freeze({ said: s.said, text: n === lines.length ? s.all : s.some });
+  }
+  return null;
+}

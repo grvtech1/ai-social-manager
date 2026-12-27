@@ -1,7 +1,7 @@
 // App v5 P1D (PR D4): the Make screen (#/make/<contentId>). Browser only: loads the answers, then hands the work to small
 // controllers: make.draw.js (slots), make.actions.js (changes, one at a time), make.play.js (Play all) and make.poll.js
 // (polls while a shot is queued or making: stops on a 4xx, backs off on a 5xx, waits while the tab is hidden). Nothing is
-// written just by opening the page. Only Next: Check (make.actions.js) makes a version of the video, after it asked and he confirmed.
+// written just by opening the page. Only Next (make.actions.js) makes a version of the video, after it asked and he confirmed.
 import { api } from '../../../v2/core/dom.js';
 import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
@@ -22,6 +22,7 @@ import { createDraftWriter } from '../../core/draft-writer.js';
 import { createShotDrafts } from './shot-drafts.js';
 import { chooseFiles } from './choose-files.js';
 import { createStart } from './start.flow.js';
+import { nothingStarted } from './choose.model.js';
 import { createLineFile } from './line-file.actions.js';
 import { createTries } from './tries.actions.js';
 import { createClipWords } from './clip-words.actions.js';
@@ -32,6 +33,12 @@ const ID = /^[\w-]{1,80}$/;
 const CLICKABLE = '[data-shot],[data-seg],[data-fix],[data-look],[data-mode],[data-one],[data-undo],[data-retry],[data-act],[data-shotdraft],[data-start],[data-startask],[data-lf],[data-tries],[data-cw]';
 const START_FOCUS = Object.freeze({ safe: '[data-startask="no"]', opener: '[data-start="ask"]', status: '#ms-say', panel: '#ms-body' }); // where the start panel puts the focus
 const FIRST_UI = Object.freeze({ selected: null, peaks: null, oneOpen: false, note: null, busy: false, error: null, confirm: null, recapture: [], session: { changes: [], mixPickId: null }, remaking: null, wait: null, masterJobs: {}, savedNow: [], reuseFrom: {}, threeAction: {}, pollError: '', pollFix: '', playOpen: false, playing: false, playIndex: 0, playT: 0, playMarkT: 0 });
+/** A card was pressed: its panel opens under all three, so it is scrolled to, once when it opens and once more when its words are in. */
+function inSight(ctx, shown) {
+  const { open, loading } = ctx.start.state();
+  if (open && open !== shown) ctx.$('.mk-slip')?.scrollIntoView({ block: 'nearest' });
+  return loading ? '' : open;
+}
 const plainPage = (text) => String(html`<div class="wrap make-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/videos">${M.back}</a></div></div>`);
 
 /** A failed refresh: a 4xx stops the polling and says so with the server's words (a 401 tells him how to sign in again). */
@@ -95,9 +102,10 @@ function createContext(view, id, { call = api, shot = null } = {}) {
   ctx.actions = createActions(ctx);
   ctx.player = createPlayer(ctx);
   ctx.voiceWords = createVoiceWords(ctx);
+  let shown = ''; // the way whose panel under the three cards has been brought into sight
   ctx.start = createStart({
     id, call, showWords: () => ctx.voiceWords.show(), reload: () => ctx.refreshAfterChange(), alive: () => box.alive, blocked: () => box.ui.busy, hidden: () => document.hidden,
-    onChange: (focus) => { ctx.draw(); const el = START_FOCUS[focus] ? ctx.$(START_FOCUS[focus]) : null; if (el) focusInPlace(el); },
+    onChange: (focus) => { ctx.draw(); const el = START_FOCUS[focus] ? ctx.$(START_FOCUS[focus]) : null; if (el) focusInPlace(el); shown = inSight(ctx, shown); },
   });
   ctx.dispose = () => { box.alive = false; writer.flush(); stop.abort(); ctx.poller.stop(); ctx.player.dispose(); ctx.start.dispose(); };
   return ctx;
@@ -131,6 +139,7 @@ function createLoader(ctx) {
       ctx.poller.resume(); // Try again after a stop starts the polling over
       loadWave(ctx);
       ctx.voiceWords.load(); // W0.3: the words a ZONOS voice run stopped on (nothing when there are none)
+      if (s.canWrite && nothingStarted(s)) ctx.start.peek(); // the three ways say what holds one back
     } catch (err) {
       if (ctx.alive()) ctx.view.innerHTML = String(errorView(fmt(M.loadFailed, { why: plainError(err) })));
     } finally {

@@ -51,7 +51,7 @@ test('tiles: In use on the line\'s look; frames prefer the made preview, then th
   assert.equal(t('text').cardText, 'India mein free hai, bina subscription.');
 });
 
-test('tiles: estimates read "ready", "about 1 min" or "no history yet" from the server, never a default number', () => {
+test('tiles: estimates read "ready" or "about 1 min" from the server, and nothing when it cannot say: never a default number', () => {
   const s = make();
   const tiles = optionTiles(s, line(s, 'l4'));
   const t = (k) => tiles.find((x) => x.key === k);
@@ -65,7 +65,7 @@ test('tiles: estimates read "ready", "about 1 min" or "no history yet" from the 
   const empty = structuredClone(FIX.estimates);
   empty.lines[3].byLook.screen = { minutes: null, label: '', basis: 'none', samples: 0 };
   const s3 = make((m) => m, { estimates: empty });
-  assert.equal(optionTiles(s3, line(s3, 'l4')).find((x) => x.key === 'screen').est, 'no history yet');
+  assert.equal(optionTiles(s3, line(s3, 'l4')).find((x) => x.key === 'screen').est, '', 'no time to tell is no words at all');
 });
 
 test('tiles: an unavailable look stays visible, dimmed, with its reason AND Fix, and cannot be picked', () => {

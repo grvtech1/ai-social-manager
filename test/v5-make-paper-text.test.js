@@ -85,16 +85,16 @@ test('RED (C5): a Paper drawing line shows "Use my own Paper drawing" and no sta
   assert.equal(times(textOf(panelOf(three({ block: 'media' }))), DRAW), 0, 'a line the video would never play a shot on');
 });
 
-test('RED (C5): a picked still says "Finished image. Not editable." once; a picked drawing video does not; the line says Saved, with no make steps, and no "Preview only"', () => {
+test('RED (C5): a picked still says "Finished image. Not editable." once; a picked drawing video does not; the line says Saved, with no make steps, and no "Not in videos yet"', () => {
   const still = panelOf(pickedPaper());
   assert.equal(times(textOf(still), 'Finished image. Not editable.'), 1);
   assert.equal(times(textOf(still), 'Saved. It matches your voice.'), 1);
   for (const gone of MAKE_STEPS) assert.equal(still.includes(gone), false, gone);
-  assert.equal(times(textOf(shotBoxOf(still)), 'Preview only'), 0, 'it can go into the video');
+  assert.equal(times(textOf(shotBoxOf(still)), 'Not in videos yet'), 0, 'it can go into the video');
   assert.equal(times(textOf(panelOf(pickedPaper(VERIFIED, 'riso-segment'))), 'Finished image'), 0);
   assert.equal(times(textOf(panelOf(pickedPaper(VERIFIED, 'riso-segment'))), 'Saved. It matches your voice.'), 1);
   assert.equal(times(textOf(panelOf(pickedPaper(), 'l5', { savedNow: ['l5'] })), 'Saved. Run checks again.'), 1);
-  assert.equal(times(textOf(shotBoxOf(panelOf(three()))), 'Preview only'), 1, 'today, with no pick: as it was');
+  assert.equal(times(textOf(shotBoxOf(panelOf(three()))), 'Not in videos yet'), 1, 'today, with no pick: as it was');
   assert.equal(times(textOf(panelOf(three())), 'Finished image'), 0);
 });
 
@@ -110,11 +110,11 @@ const WHY_DRAWING = Object.freeze({
   proxy_not_master: 'This is only a preview. Choose the full-size drawing.',
 });
 
-test('RED (C5): a drawing the reader does not accept says why in "drawing" words, ends with "Your pick is kept.", keeps "Preview only" and the disclosure, and has no make steps', () => {
+test('RED (C5): a drawing the reader does not accept says why in "drawing" words, ends with "Your pick is kept.", keeps "Not in videos yet" and the disclosure, and has no make steps', () => {
   for (const [reason, sentence] of Object.entries(WHY_DRAWING)) {
     const panel = panelOf(pickedPaper({ verdict: 'unverified', reason }));
     assert.equal(times(textOf(panel), `${sentence} Your pick is kept.`), 1, reason);
-    assert.equal(times(textOf(shotBoxOf(panel)), 'Preview only'), 1, `${reason}: the explanation stays`);
+    assert.equal(times(textOf(shotBoxOf(panel)), 'Not in videos yet'), 1, `${reason}: the explanation stays`);
     assert.equal(times(textOf(panel), 'Finished image. Not editable.'), 1, `${reason}: what the file is does not change`);
     for (const gone of MAKE_STEPS) assert.equal(panel.includes(gone), false, `${reason}: ${gone}`);
     assert.equal(times(textOf(panel), DRAW), 1, `${reason}: the same button chooses it again`);

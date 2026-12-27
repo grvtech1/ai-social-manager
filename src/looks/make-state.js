@@ -15,7 +15,7 @@ import { withEngineRecords } from './engine-record.js';
 import { estimateLook } from './estimate.js';
 import { allSamples } from './history.js';
 import { makeSignals } from './make-signals.js';
-import { voiceOf } from './make-voice.js';
+import { clipVoice, voiceOf } from './make-voice.js';
 import { pictureCheck, previewsRoot } from './preview-files.js';
 import { modelObjects } from '../reels/engine-config.js';
 import { NOTHING, objectName, whatToShow } from '../reels/what-to-show.js';
@@ -192,11 +192,14 @@ export async function makeState(ctx, contentId, { canWrite, checks, deps }) {
   const { view, pkg, versionId, availability, capabilities } = await readEnvironment(ctx, contentId, { canWrite, checks, deps });
   const board = boardOf(ctx, contentId, view, pkg, deps);
   const { voice } = board;
+  const clip = clipVoice(pkg);
   return freeze({
     item: itemOf(ctx.db, view, contentId),
     versionId, // sent back by Mix, One look, Make it again and Next: Check: a change is made only on the version the screen showed
     state: screenState(view, pkg),
     madeAs: view.madeAs,
+    presenter: pkg?.presenter?.mode ?? 'none', // which way the script is written for (the Make screen puts that way first)
+    editable: pkg?.takePlan?.engine === 'lines' && (pkg.takePlan.lines ?? []).some((l) => l.status === 'kept'), // Edit has his own takes to cut
     canWrite: view.canWrite,
     shotPromotion: ctx.settings?.engineReels?.shotPromotion === true, // the switch for saving a full-size 3D shot (default off): the screen shows its buttons only when on
     seconds: board.seconds,
@@ -208,7 +211,7 @@ export async function makeState(ctx, contentId, { canWrite, checks, deps }) {
     capabilities,
     estimates: board.estimates,
     shots: board.shots,
-    voice: freeze({ assetId: voice.assetId, matches: voice.matches, measured: voice.measured, audioUrl: voice.audioUrl, ...(voice.own ? { own: true, ...(voice.readFrom ? { readFrom: voice.readFrom } : {}) } : {}) }),
+    voice: freeze({ assetId: voice.assetId, matches: voice.matches, measured: voice.measured, audioUrl: voice.audioUrl, ...(voice.own ? { own: true, ...(voice.readFrom ? { readFrom: voice.readFrom } : {}) } : {}), ...(clip ? { clip } : {}) }),
     queue: queueCounts(board.queue),
   });
 }

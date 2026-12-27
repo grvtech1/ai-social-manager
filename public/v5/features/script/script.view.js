@@ -28,8 +28,16 @@ export const scriptTopView = ({ title, lang }) => html`<div class="ptop"><a clas
 function headView(state, id) {
   const made = state.madeAs === 'face' ? S.madeFace : S.madeAi;
   const off = !state.canWrite;
+  const record = `#/record/${encodeURIComponent(id)}`;
+  // his script with nothing recorded: recording is the next step and Make is the other way on (not on the phone, where nothing is changed)
+  const toRecord = state.recordNext && !off;
+  const entry = toRecord ? '' : html`<a class="btn" href="#/record/${encodeURIComponent(id)}">${ENTRY.script}</a>`;
+  const nextStep = toRecord
+    ? html`<button type="button" class="btn" data-act="next">${S.otherWays}</button>`
+    : html`<button type="button" class="btn k" data-act="next"${off ? html` disabled` : ''}>${S.next}${icon('arrow', { small: true })}</button>`;
+  const recordStep = toRecord ? html`<a class="btn k" href="${record}">${S.nextRecord}${icon('arrow', { small: true })}</a>` : '';
   return html`<section class="shead"><div><h2>${S.heading}</h2><p class="line">${headline(state)} · ${S.sub}</p></div>
-<div class="acts"><a class="btn" href="#/record/${encodeURIComponent(id)}">${ENTRY.script}</a><span class="made">${S.madeAs} <b>${made}</b></span><button type="button" class="btn k" data-act="next"${off ? html` disabled` : ''}>${S.next}${icon('arrow', { small: true })}</button>${off ? html`<p class="why laptop" role="status">${S.laptop}</p>` : ''}</div></section>`;
+<div class="acts">${entry}<span class="made">${S.madeAs} <b>${made}</b></span>${nextStep}${recordStep}${off ? html`<p class="why laptop" role="status">${S.laptop}</p>` : ''}</div></section>`;
 }
 
 export function scriptView(state, ui = {}, { id }) {
@@ -41,6 +49,6 @@ export function scriptView(state, ui = {}, { id }) {
   }
   const notes = lookNotes(state, { planning: ui.planning === true, undone: ui.undone === true });
   return html`<div class="script-page">${top}${headView(state, id)}
-<div class="sgrid">${hooksView(state, ui)}<section class="lpanel" aria-labelledby="ln-title"><div class="lh"><h3 id="ln-title">${S.linesTitle}</h3><span class="muted">${S.linesNote} · ${S.timesNote}</span></div>
+<div class="sgrid">${hooksView(state, ui)}<section class="lpanel" aria-labelledby="ln-title"><div class="lh"><h3 id="ln-title">${S.linesTitle}</h3><span class="muted">${S.timesNote}</span></div>
 ${lookNotesView(notes, { canWrite: state.canWrite })}${ui.noteMessage ? html`<p class="say" role="status" aria-live="polite">${ui.noteMessage}</p>` : ''}${ui.noteError ? html`<p class="say bad" role="alert">${ui.noteError}</p>` : ''}${ui.editMessage ? html`<p class="say" role="status" aria-live="polite">${ui.editMessage}</p>` : ''}${linesView(state, ui)}${addLineView(state, ui)}${askView(state, ui)}</section></div>${twoView(state, ui.two, { under: tellView(ui.tell, 'two') })}${versionsView(state, ui.old ?? OLD_QUIET, { id, under: tellView(ui.tell, 'old') })}</div>`;
 }

@@ -28,7 +28,7 @@ test('hookCards: no check numbers from the server gives no check line; the over-
   assert.deepEqual(hookCards(state({ hooks })).map((c) => c.checks), ['', '', '']);
   const cards = hookCards(state());
   assert.deepEqual(cards.map((c) => c.overTime), [false, false, true]);
-  assert.equal(cards[2].overTimeText, 'Longer than the hook time');
+  assert.equal(cards[2].overTimeText, 'Too long for the first 3 seconds');
   assert.equal(cards[0].overTimeText, '');
 });
 

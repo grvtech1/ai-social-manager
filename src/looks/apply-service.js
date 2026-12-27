@@ -79,7 +79,7 @@ function assertNoActiveShot(db, contentId, versionId, lines) {
   if (!active.size) return;
   const ns = lines.filter((l) => active.has(l.lineId)).map((l) => l.n);
   const message = ns.length ? `${shotWords(ns)} ${ns.length === 1 ? 'is' : 'are'} still being made.` : 'A shot of this video is still being made.';
-  throw refuse('shot_job_active', message, 'Wait for it to finish, then press Next: Check again.', { shots: ns });
+  throw refuse('shot_job_active', message, 'Wait for it to finish, then press Next again.', { shots: ns });
 }
 
 /**

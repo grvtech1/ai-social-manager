@@ -5,8 +5,8 @@ import { STRINGS, fmt } from '../../strings/en.js';
 
 const M = STRINGS.make;
 const ST = M.state;
-const INSTANT = new Set(['face', 'text']);
-const ACTIVE = new Set(['queued', 'making', 'paused']); // paused: a job waiting for D: or space on C: (it can start any moment)
+export const INSTANT = new Set(['face', 'text']); // looks that are there the moment a line has them: nothing is made for them
+export const ACTIVE = new Set(['queued', 'making', 'paused']); // paused: a job waiting for D: or space on C: (it can start any moment)
 const WAITING = new Set(['drive', 'kaggle', 'disk', 'setup']);
 
 /** 75 -> '1:15'; with approx -> 'about 1:15'. '' when unknown. */
@@ -146,10 +146,7 @@ export function readout(state) {
   const m = totals.remainingMinutes;
   const k = totals.unknownShots;
   let left = '';
-  if (loaded && m > 0) left = k === 0 ? fmt(M.left, { m }) : fmt(k === 1 ? M.leftPlusOne : M.leftPlusMany, { m, k });
-  else if (loaded && k > 0) left = M.noHistory;
-  // the server's 0: nothing left to make (null stays "no history yet"); a line with no look has no shot yet, so it is not "nothing left"
-  else if (loaded && m === 0 && state.lines.every((l) => l.look)) left = M.leftNone;
+  if (loaded && m > 0) left = fmt(k === 0 ? M.left : M.leftAtLeast, { m });
   if (holding.size && (stop.blocked.length || cards.every((c) => c.kind === 'ready'))) {
     const first = state.lines.find((l) => holding.has(l.lineId));
     const text = `${fmt(M.canGoIn, { n: total - holding.size, total })} ${holding.size === 1 ? M.needChangeOne : fmt(M.needChangeMany, { k: holding.size })}`;

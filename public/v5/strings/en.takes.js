@@ -6,6 +6,7 @@ export const TAKES = Object.freeze({
   back: 'My videos',
   entry: 'See your takes',
   record: 'Record another take',
+  recordFirst: 'Record a take',
   edit: 'Go to Edit',
   loading: 'Opening your takes…',
   empty: 'This video has no takes yet.',

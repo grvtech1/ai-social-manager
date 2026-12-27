@@ -23,8 +23,8 @@ const oneLookUsed = (lines) => lines.length > 1 && lines.every((l) => l.look && 
 function oneListView(state, busy) {
   const ordered = [...state.looks.filter((l) => l.mixable), ...state.looks.filter((l) => !l.mixable)].map((l) => ({ ...l, ...state.availability[l.key] }));
   const off = (l) => l.available === false;
-  const pick = (l) => html`<button type="button" class="mk-onebtn" data-one="${l.key}"${offAttr(off(l), busy)}><span class="mk-th lk-${l.key}">${thumb(l.img)}</span><span>${l.name}</span>${previewTag(l.previewOnly)}${l.mixable ? '' : html`<span class="mk-hand">${M.pickByHand}</span>`}</button>`;
-  return html`<div class="mk-one" role="group" aria-labelledby="mk-one-h"><p class="mk-oneh" id="mk-one-h">${M.oneTitle}</p><ul>${ordered.filter((l) => !off(l)).map((l) => html`<li>${pick(l)}</li>`)}</ul>${notReadyView(ordered.filter(off), pick)}<button type="button" class="btn sm q" data-act="one-cancel">${M.oneCancel}</button></div>`;
+  const pick = (l, tagged = true) => html`<button type="button" class="mk-onebtn" data-one="${l.key}"${offAttr(off(l), busy)}><span class="mk-th lk-${l.key}">${thumb(l.img)}</span><span>${l.name}</span>${tagged ? previewTag(l.previewOnly) : ''}${l.mixable ? '' : html`<span class="mk-hand">${M.pickByHand}</span>`}</button>`;
+  return html`<div class="mk-one" role="group" aria-labelledby="mk-one-h"><p class="mk-oneh" id="mk-one-h">${M.oneTitle}</p><ul>${ordered.filter((l) => !off(l)).map((l) => html`<li>${pick(l)}</li>`)}</ul>${notReadyView(ordered.filter(off), (l) => pick(l, false))}<button type="button" class="btn sm q" data-act="one-cancel">${M.oneCancel}</button></div>`;
 }
 
 /**

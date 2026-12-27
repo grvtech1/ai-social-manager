@@ -1,0 +1,46 @@
+/* Make with nothing made (features/make/choose.view.js): the question is the head, then the three ways as paper prints, then the
+   shot by shot way. The card his script is written for stands first, with tape on it and the one black button. */
+.mk-choose { margin-bottom: 22px; }
+.mk-ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; padding-top: 10px; list-style: none; }
+.mk-way { position: relative; display: grid; grid-template-rows: auto 1fr auto; gap: 12px; min-width: 0; padding: 10px 14px 14px; border-radius: var(--r); background: var(--card); box-shadow: var(--sh); }
+.mk-way.fits::before { content: ''; position: absolute; left: 50%; top: -11px; width: 96px; height: 22px; margin-left: -48px; background: rgba(236,219,150,.82); box-shadow: 0 1px 2px rgba(60,42,14,.25); transform: rotate(-2deg); z-index: 1; }
+.mk-way.on { box-shadow: 0 0 0 4px var(--yellow), var(--sh); } /* yellow is what he chose: its panel is open under the cards */
+.mk-way-pic { height: clamp(112px, 22vh, 188px); overflow: hidden; border-radius: var(--r); background: var(--well); }
+.mk-way-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.w-voice .mk-way-pic img { object-position: 50% 8%; } /* the words and the screen the voice speaks over */
+.w-animated .mk-way-pic img { object-fit: contain; object-position: 50% 100%; }
+.mk-way-say { display: grid; align-content: start; justify-items: start; gap: 6px; min-width: 0; }
+.mk-way h3 { font-size: 22px; font-weight: 900; letter-spacing: -.02em; line-height: 1.15; }
+.mk-way-fits { padding: 2px 8px; border-radius: var(--r); background: var(--yellow); font-size: var(--fs-help); font-weight: 700; }
+.mk-way-cost { font-size: var(--fs-help); color: var(--muted); }
+.mk-way-stop { font-size: var(--fs-help); font-weight: 700; color: var(--warn-ink); }
+.mk-way-go .btn { justify-content: center; width: 100%; min-height: var(--ctl-main); }
+.mk-way-go:empty { display: none; }
+
+/* a wide card holds no upright picture without cutting the face: the recording stands in it as a small print, all of it */
+@media (min-width: 901px) {
+  .w-record .mk-way-pic { padding: 6px 0; }
+  .w-record .mk-way-pic img { width: auto; margin: 0 auto; border: 4px solid var(--card); box-shadow: var(--sh-flat); }
+}
+
+/* the panel of the way he pressed (the same start panel as above a video that has something made) */
+.mk-slip.open { margin-top: 14px; padding: 6px 18px 14px; border-radius: var(--r); background: var(--card); box-shadow: var(--sh-flat); }
+
+.mk-or { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 14px; }
+.mk-or:empty { display: none; }
+.mk-or h3 { flex: 1 1 100%; font-size: var(--fs-body); font-weight: 700; color: var(--ink2); }
+
+/* nothing has to be cut: the Edit step says so, quieter than the steps he has to take */
+.st.next.soft { font-weight: 400; }
+.st.next.soft b { border-style: dashed; }
+
+/* one column: a small picture beside the words, the button under both, so the first button is in the first view on a phone */
+@media (max-width: 900px) {
+  .mk-ways { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .mk-way { grid-template-columns: 92px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 12px; padding: 14px 12px 12px; }
+  .mk-way-pic { height: 100%; min-height: 112px; max-height: 190px; }
+  .mk-way h3 { font-size: 20px; }
+  .mk-way-go { grid-column: 1 / -1; }
+  .w-animated .mk-way-pic img { object-fit: cover; object-position: 50% 0; }
+  .mk-slip.open { padding: 4px 12px 12px; }
+}

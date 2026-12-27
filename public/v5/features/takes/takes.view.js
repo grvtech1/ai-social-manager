@@ -4,14 +4,15 @@ import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { askView, stripView } from './strip.view.js';
 import { linesView } from './lines.view.js';
+import { stageTrackView } from '../post/post.view.js';
 
 const enc = encodeURIComponent;
 
 export const loadingView = () => String(html`<div class="board-state"><span>${TAKES.loading}</span></div>`);
 export const errorView = ({ message, fix }) => html`<div class="board-state" role="alert"><span><b>${message}</b> ${fix}</span><button type="button" class="btn k" data-act="retry">${TAKES.retry}</button></div>`;
 
-export const topView = ({ title = '', lang = '' }) => html`<div class="ptop"><a class="back" href="#/videos">${icon('back', { small: true })}${TAKES.back}</a></div>
-<div class="tk-title"><h1>${TAKES.title}</h1>${title ? html`<p class="tk-video"${lang ? html` lang="${lang}"` : ''}>${title}</p>` : ''}<p class="tk-intro">${TAKES.intro}</p></div>`;
+export const topView = ({ title = '', lang = '', id = '', empty = false }) => html`<div class="ptop"><a class="back" href="#/videos">${icon('back', { small: true })}${TAKES.back}</a><span></span>${stageTrackView(1, { links: { 0: `#/script/${enc(id)}`, 2: `#/edit/${enc(id)}` }, ahead: true })}</div>
+<div class="tk-title"><h1>${TAKES.title}</h1>${title ? html`<p class="tk-video"${lang ? html` lang="${lang}"` : ''}>${title}</p>` : ''}${empty ? '' : html`<p class="tk-intro">${TAKES.intro}</p>`}</div>`;
 
 /** What needs him or is happening: running work, a failed job, an old choice, a choice not yet in the video. */
 function notices(model, ui) {
@@ -41,6 +42,6 @@ const ways = (model, ui) => {
 };
 
 export function bodyView(model, ui) {
-  if (!model.strips.length) return html`${notices(model, ui)}<div class="tk-empty"><p><b>${TAKES.empty}</b> ${TAKES.emptyNext}</p><a class="btn k" href="#/record/${enc(ui.id)}">${TAKES.record}</a></div>`;
-  return html`${ways(model, ui)}${notices(model, ui)}${linesView(model.lines, ui)}<ol class="tk-sheet">${model.strips.map((s) => stripView(s, model, ui))}</ol>`;
+  if (!model.strips.length) return html`${notices(model, ui)}<div class="tk-empty"><p><b>${TAKES.empty}</b> ${TAKES.emptyNext}</p><a class="btn k" href="#/record/${enc(ui.id)}">${TAKES.recordFirst}</a></div>`;
+  return html`${notices(model, ui)}${ways(model, ui)}${linesView(model.lines, ui)}<ol class="tk-sheet">${model.strips.map((s) => stripView(s, model, ui))}</ol>`;
 }

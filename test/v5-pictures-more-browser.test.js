@@ -85,6 +85,7 @@ test('Picture posts, second half, in a real browser', { skip, timeout: 900_000 }
       await press('[data-photo-search]');
       release();
       await page.wait('document.querySelector(".pic-ph-row img")?.naturalWidth > 0');
+      assert.ok(await page.evalJs('(() => { const box = document.querySelector(".pic-ph").getBoundingClientRect(); const row = document.querySelector(".pic-ph-row").getBoundingClientRect(); return row.top >= box.top - 1 && row.top < box.bottom - 80; })()'), 'the first row of photos is in sight');
       assert.deepEqual(fake.writes.map((w) => [w.route.split('/').slice(4).join('/'), w.body]), [['photos/search', { q: 'test bridge' }]]);
       await readable('.pic-ph', width);
       await page.guards(width);

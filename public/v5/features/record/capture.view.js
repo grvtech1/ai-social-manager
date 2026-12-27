@@ -15,6 +15,9 @@ const select = (key, label, list, id) => html`<label class="rec-field"><span>${l
 const sources = (st) => html`<fieldset class="rec-source"><legend>${K.sourceName}</legend>
 ${['voice', 'camera'].map((v) => html`<label class="rec-radio"><input type="radio" id="rec-src-${v}" name="rec-source" value="${v}" data-source="${v}"${st.source === v ? html` checked` : ''}${['asking', 'counting', 'recording'].includes(st.phase) ? html` disabled` : ''}><span>${v === 'voice' ? K.voiceOnly : K.camera}</span></label>`)}</fieldset>`;
 
+/** The button that records (and what goes with it) stands in its own box: the phone keeps that box at the bottom, in thumb reach. */
+const goBar = (inside) => html`<div class="rec-go">${inside}</div>`;
+
 /** A problem: one sentence, the next step, and the one button that does it. `copy` = { url, name } adds "keep a copy". */
 /** The live words of a recording: its length and size, and the warning from 80% of the most the server keeps. */
 export const clockText = (st) => fmt(K.recordingSize, { s: clock(st.seconds), size: sizeText(st.bytes) });
@@ -48,16 +51,18 @@ ${st.saveProblem ? problemView(st.saveProblem.key, st.saveProblem.why, { copy, f
 }
 
 function controls(st, line) {
+  const waiting = chosenOf(st, line);
+  const black = !(waiting && !waiting.used); // a take that waits for Use this take has the black button, under it
   if (st.phase === 'idle' || st.phase === 'asking') {
-    return html`<button type="button" class="btn k" data-act="open"${st.phase === 'asking' ? html` disabled aria-busy="true"` : ''}>${icon('mic', { small: true })}${st.phase === 'asking' ? K.opening : K.open}</button>`;
+    return goBar(html`<button type="button" class="btn${black ? ' k' : ''}" data-act="open"${st.phase === 'asking' ? html` disabled aria-busy="true"` : ''}>${icon('mic', { small: true })}${st.phase === 'asking' ? K.opening : K.open}</button>`);
   }
-  if (st.phase === 'counting') return html`<p class="rec-count-big" role="status" aria-live="assertive">${fmt(K.counting, { n: st.count })}</p><button type="button" class="btn" data-act="cancel">${K.cancelCount}</button>`;
-  if (st.phase === 'recording') return html`<p class="rec-live" role="status"><span class="rec-dot" aria-hidden="true"></span><span id="rec-clock">${clockText(st)}</span></p><p class="rec-hint" id="rec-warn" role="status">${warnText(st)}</p><button type="button" class="btn k" data-act="stop">${K.stop}</button>`;
+  if (st.phase === 'counting') return goBar(html`<p class="rec-count-big" role="status" aria-live="assertive">${fmt(K.counting, { n: st.count })}</p><button type="button" class="btn" data-act="cancel">${K.cancelCount}</button>`);
+  if (st.phase === 'recording') return goBar(html`<p class="rec-live" role="status"><span class="rec-dot" aria-hidden="true"></span><span id="rec-clock">${clockText(st)}</span></p><p class="rec-hint" id="rec-warn" role="status">${warnText(st)}</p><button type="button" class="btn k" data-act="stop">${K.stop}</button>`);
   const no = whyNoAdd(st, line);
   const full = no !== null;
   const note = st.notice === 'limit' ? html`<p class="rec-problem" role="status">${K.limitStop}</p>` : '';
   return html`${note}${st.source === 'voice' ? html`<p class="rec-hint">${K.voiceWhole}</p>` : ''}${select('mic', K.mic, st.mics, st.micId)}${st.source === 'camera' ? select('cam', K.cam, st.cams, st.camId) : ''}${meter(st.level)}
-<div class="rec-row"><button type="button" class="btn k" data-act="record"${full ? html` disabled aria-describedby="rec-full"` : ''}><span class="rec-dot" aria-hidden="true"></span>${K.record}</button><button type="button" class="btn sm" data-act="release">${K.closeCam}</button></div>${full ? html`<p class="rec-hint" id="rec-full">${no === 'memory' ? K.memoryFull : fmt(K.tooMany, { n: MAX_TAKES })}</p>` : ''}`;
+${goBar(html`<button type="button" class="btn${black ? ' k' : ''}" data-act="record"${full ? html` disabled aria-describedby="rec-full"` : ''}><span class="rec-dot" aria-hidden="true"></span>${K.record}</button>`)}<div class="rec-row"><button type="button" class="btn sm" data-act="release">${K.closeCam}</button></div>${full ? html`<p class="rec-hint" id="rec-full">${no === 'memory' ? K.memoryFull : fmt(K.tooMany, { n: MAX_TAKES })}</p>` : ''}`;
 }
 
 /** One sentence when the browser could not store a take: the one being recorded, or one of this line that is not saved. */

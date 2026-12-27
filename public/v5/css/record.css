@@ -2,7 +2,8 @@
    tokens.css; text 12 px or more; every control 44 px or more. No animation, so "less motion" needs no special case except the prompter itself. */
 .rec-page .btn { min-height: 44px; }
 .rec-page .btn.sm { min-width: 44px; }
-.rec-modes { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.rec-modes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
+.rec-modes-name { font-size: var(--fs-body); font-weight: 700; }
 .rec-modes .btn[aria-pressed="true"] { background: var(--yellow); border-color: var(--ink); }
 .rec-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
 @media (max-width: 900px) { .rec-grid { grid-template-columns: minmax(0, 1fr); } }
@@ -46,18 +47,20 @@
 .rec-source { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .rec-source legend { font-weight: 700; padding: 0; margin-bottom: 4px; }
 .rec-radio { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
-.rec-radio input { width: 24px; height: 24px; }
+.rec-radio input { width: 24px; height: 24px; accent-color: var(--ink); }
 .rec-field { display: flex; flex-direction: column; gap: 4px; }
 .rec-field select { min-height: 44px; max-width: 100%; padding: 8px 10px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); color: inherit; font: inherit; font-size: var(--fs-body); }
 .rec-level { display: flex; flex-direction: column; gap: 4px; }
 .rec-level meter { width: 100%; height: 20px; }
 .rec-count-big { margin: 0; font-size: 2rem; font-weight: 900; }
 .rec-live { margin: 0; display: flex; align-items: center; gap: 8px; font-weight: 700; }
+/* the button that records, with its count or clock */
+.rec-go { display: flex; flex-direction: column; gap: 8px; }
 .rec-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--red); margin-right: 6px; }
 .rec-takes ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .rec-take.on .btn { background: var(--yellow); border-color: var(--ink); }
 .rec-media { width: 100%; max-height: 320px; }
-.rec-review { display: flex; flex-direction: column; gap: 10px; }
+.rec-review { display: flex; flex-direction: column; gap: 10px; scroll-margin: 16px 0 120px; }
 .rec-problem { background: var(--warn-bg); color: var(--warn-ink); border-radius: var(--r-ctl); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .rec-problem p { margin: 0; }
 .rec-leave { background: var(--warn-bg); color: var(--warn-ink); border: 2px solid var(--warn-strong); border-radius: var(--r); padding: 14px 16px; max-width: min(92vw, 520px); }
@@ -73,6 +76,17 @@
 .rec-choose .btn { min-height: 44px; min-width: 44px; }
 .rec-sends { display: flex; flex-direction: column; gap: 4px; }
 .rec-sends .rec-hint { color: var(--ink2); }
+/* a phone: the recording button is a bar at the bottom, in thumb reach; the page ends above it, so no words lie under it */
+@media (max-width: 640px) {
+  .rec-go { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; gap: 4px; padding: 8px 14px calc(8px + env(safe-area-inset-bottom)); background: var(--paper); box-shadow: 0 -3px 10px rgba(60,42,14,.22); }
+  .rec-page .rec-go .btn { justify-content: center; min-height: 56px; }
+  .rec-go .rec-count-big, .rec-go .rec-live { justify-content: center; text-align: center; }
+  .rec-go .rec-hint:empty { display: none; }
+  body:has(.rec-go) .rec-page { padding-bottom: 104px; }
+  body:has(.rec-go .rec-live, .rec-go .rec-count-big) .rec-page { padding-bottom: 144px; }
+  /* a take that waits: it and Use this take come first, above the words */
+  .rec-grid:has(.rec-review) > #rec-side { order: -1; }
+}
 /* The keys are of no use without a keyboard. */
 @media (hover: none), (max-width: 640px) { .rec-keys { display: none; } }
 /* In the prompter the hint how to say a line must not look like words to read out. */
@@ -80,10 +94,10 @@
 /* A take that was recorded and never saved (found.view.js): a paper slip with a red edge, above everything else. */
 .rec-found { display: flex; flex-direction: column; gap: 8px; }
 .rec-found:not(:empty) { margin: 0 0 12px; }
-.rec-found-slip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 16px 12px; background: var(--card); box-shadow: var(--sh-flat); border-left: 6px solid var(--red); }
+.rec-found-slip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 16px 12px; border: 2px solid var(--red); border-radius: var(--r); background: var(--card); box-shadow: var(--sh-flat); }
 .rec-found-say { margin: 0; flex: 1 1 260px; font-size: var(--fs-body); font-weight: 900; }
 .rec-found-slip .rec-hint { flex: 1 0 100%; color: var(--red); }
-.rec-found-ask { border-left: 6px solid var(--red); }
+.rec-found-ask { border: 2px solid var(--red); }
 @media (hover: none), (max-width: 640px) { .rec-page .rec-found .btn { min-height: 48px; } }
 /* his tick before a take is sent: the box beside its words, a whole row to press */
 .rec-review .consent { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: var(--fs-body); color: var(--ink); cursor: pointer; }

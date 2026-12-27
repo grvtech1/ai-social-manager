@@ -84,10 +84,10 @@ test('a script with no lines has nothing to put in: off', () => {
 
 // ---- the markup ----
 
-test('the head: Next: Check is a real button, off with a reason it points to, on when it can go', () => {
+test('the head: no grey Next; the press that gets there points to what is missing, and Next: Check is a real button when it can go', () => {
   const off = String(headView(make()));
-  assert.match(off, /<button[^>]*data-act="next"[^>]*\sdisabled/);
-  assert.match(off, /aria-describedby="mk-next-why"/);
+  assert.doesNotMatch(off, /data-act="next"|\sdisabled/);
+  assert.match(off, /<button[^>]*class="btn k" aria-describedby="mk-next-why"/);
   assert.ok(textOf(off).includes('cannot go into the video yet'));
   assert.ok(!textOf(off).includes('next update'), 'the "comes in the next update" note is gone');
   const on = String(headView(make(ready)));

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BEFORE, SHEET } from '../public/v5/strings/en.record-before.js';
 import { beforeModel, lineIndex } from '../public/v5/features/record/before.model.js';
-import { beforeView } from '../public/v5/features/record/before.view.js';
+import { beforeView, sheetView } from '../public/v5/features/record/before.view.js';
 import { cardView } from '../public/v5/features/record/card.view.js';
 
 const detail = { version: { package: { scenes: [{ id: 'hook', narration: 'A made up first line.' }, { id: 'gap', narration: ' ' }, { id: 'ctx', narration: 'Let us delve into it / today.' }] } } };
@@ -16,10 +16,10 @@ test('at most three things, in own words, the written line named by its number',
   const model = beforeModel({ detail, hooks: verdicts('hook.formula', 'hook.first_frame', 'title.keyword'), quality: { warnings: [rhythm, written] } });
   assert.deepEqual(model.items.map((i) => i.what), [BEFORE.opening, BEFORE.written, BEFORE.noWord]);
   assert.equal(model.items[1].quote, 'Line 2: “delve into”');
-  const html = beforeView({ id: 'v1', model, first: true, sheet: 'ready' });
+  const html = beforeView({ id: 'v1', model, first: true });
   assert.doesNotMatch(html, /SERVER SENTENCE|score/i);
   assert.equal(html.match(/href="#\/script\/v1"/g).length, 3);
-  assert.match(html, /data-before="print"/);
+  assert.match(sheetView('ready'), /data-before="print"/);
 });
 
 test('a phrase in no line he reads is not listed; the even rhythm is said when it is all there is', () => {
@@ -35,17 +35,17 @@ test('a line with no verb at its end is called a line that stops short', () => {
 
 test('nothing to change is one line; a check that could not be read or a video with no script says nothing', () => {
   const clean = beforeModel({ detail, hooks: verdicts(), quality: none });
-  assert.match(beforeView({ id: 'v1', model: clean, first: true, sheet: 'reading' }), new RegExp(BEFORE.nothing));
+  assert.match(beforeView({ id: 'v1', model: clean, first: true }), new RegExp(BEFORE.nothing));
   assert.equal(beforeModel({ detail, hooks: null, quality: none }), null);
   assert.equal(beforeModel({ detail: { version: { package: { scenes: [] } } }, hooks: verdicts(), quality: none }), null);
 });
 
 test('after the first take the slip is gone and the sheet stays', () => {
   const model = beforeModel({ detail, hooks: verdicts('hook.formula'), quality: none });
-  const html = beforeView({ id: 'v1', model, first: false, sheet: 'ready' });
+  const html = beforeView({ id: 'v1', model, first: false });
   assert.doesNotMatch(html, /rec-before-slip/);
-  assert.match(html, /data-before="print"/);
-  assert.match(beforeView({ id: 'v1', model: null, first: true, sheet: 'failed' }), /data-before="retry"/);
+  assert.match(sheetView('ready'), /data-before="print"/);
+  assert.match(sheetView('failed'), /data-before="retry"/);
 });
 
 test('the line asked for is counted among the lines Record shows', () => {
