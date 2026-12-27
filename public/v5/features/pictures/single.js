@@ -107,8 +107,9 @@ export function altView(raw, st, view) {
   if (!isSingle(raw)) return '';
   const from = raw.generation?.madeFrom?.postId;
   const open = isPostId(from) ? html`<p class="muted pic-help">${S.from}. <a class="link" href="#/pictures/${from}">${S.open}</a></p>` : '';
-  const value = st.text ?? String(raw.spec.altText ?? '');
+  const held = String(raw.spec.altText ?? '');
   const live = view.can && !view.locked && designOn(raw);
+  const value = live ? st.text ?? held : held; // words not saved are never shown as if the app had them
   const body = live
     ? html`<label class="pic-lab" for="pic-alt">${S.altTitle}</label><textarea class="pic-in" id="pic-alt" data-field="alt" data-focus="alt" rows="3" maxlength="${ALT_MAX}" aria-describedby="pic-alt-help">${value}</textarea><p class="muted pic-help" id="pic-alt-help">${S.altHelp}</p><button type="button" class="btn sm" data-single="alt" data-focus="alt-save"${st.busy ? html` disabled aria-busy="true"` : ''}>${st.busy ? S.altSaving : S.altSave}</button>`
     : html`<h2 class="pic-h">${S.altTitle}</h2><p>${value}</p>${view.can && view.locked ? html`<p class="muted pic-help">${S.altLocked}</p>` : ''}${designOn(raw) ? '' : html`<p class="muted pic-help">${S.off} <a class="link" href="#/settings/ai">${S.offLink}</a></p>`}`;
