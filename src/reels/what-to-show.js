@@ -7,11 +7,8 @@
 // The object list and its keywords are the engine's (engine/lib/object-pick.mjs, a byte-exact copy): what is too weak to go by is kept here.
 import { OBJECT_IDS, pickObject } from './engine/lib/object-pick.mjs';
 
-export const NOTHING = 'Nothing to show in 3D for this line.';
+export const NOTHING = 'No object or name to show in 3D.'; // not "nothing": a proven number or Repair can still be made
 export const TITLE_MAX = 8; // the engine's lint: 1 to 8 letters and no digit (a number on screen needs a source)
-
-/** Words that name no thing on their own: an object matched by nothing else is left out. */
-export const WEAK_WORDS = new Set(['app', 'apps', 'code', 'link', 'links', 'click', 'catch', 'demo', 'story', 'project', 'smart', 'plan', 'guide', 'form', 'file', 'files', 'jaldi', 'fast']);
 
 const OBJECT_NAMES = Object.freeze({
   classic_laptop: 'Laptop', alarm_clock_01: 'Alarm clock', vintage_video_camera: 'Video camera', filmstrip_projector_8mm: 'Film projector',
@@ -21,6 +18,30 @@ const OBJECT_NAMES = Object.freeze({
 });
 
 const words = (text) => new Set(text.split(/\s+/).filter(Boolean));
+
+// Words of the object list that are said every day without meaning the thing ("theek hai", "scroll down", "is time", "in order to", "salary package",
+// "is video ko save karo", "link pe click karo"). One counts only beside a telling word of the same object; two of them together still name nothing.
+const WEAK_WORDS = words(`
+  app apps code update upgrade program programs
+  time minute minutes second seconds hour hours ghanta ghante samay waqt jaldi fast slow speed tez dheere late der wait urgent
+  video videos reel reels film record recording youtube
+  demo present story project preview screening
+  track tracked tracking monitor watching logs audit
+  idea smart learn seekho samajh sochna tarika hack
+  safe
+  media channel breaking
+  viral notification notifications promotion awaaz
+  fix build setup utility utilities workshop sudharo theek
+  path raasta rasta guide plan lost north
+  package packages deliver ship release order orders
+  pay store
+  down fail failed failure error errors alarm broken
+  link click catch fake cheat
+  note doc docs report resume paper form records file files
+`);
+const WEAK_STEMS = Object.freeze(['install', 'updat', 'upgrad']); // the list's "update*", "upgrade*", "install*" also match "installment" and "updated"
+
+export const isWeak = (word) => WEAK_WORDS.has(word) || WEAK_STEMS.some((stem) => word.startsWith(stem));
 // Product names that count wherever they stand, also as the first word of a sentence.
 const KNOWN_NAMES = words('GOOGLE CLAUDE GEMINI GMAIL CANVA NOTION EXCEL CHROME LINUX DOCKER ANDROID APPLE AMAZON NETFLIX META PAYTM ZOOM SLACK FIGMA GROK SORA COPILOT SIRI ALEXA NVIDIA TESLA REDDIT ZOMATO SWIGGY FLIPKART AIRTEL');
 // Ordinary words that a script writes in capitals to stress them, or with a first capital: none of them is a name.
@@ -62,9 +83,12 @@ export function titleWord(narration) {
 function objectOf(narration, skip) {
   const pick = pickObject(narration, { exclude: skip });
   if (!pick) return null;
-  const strong = pick.matched.filter((w) => !WEAK_WORDS.has(w));
+  const strong = pick.matched.filter((w) => !isWeak(w));
   return strong.length ? { id: pick.id, words: strong } : objectOf(narration, [...skip, pick.id]);
 }
+
+/** The object's name inside a sentence or on a button: 'cash register'; '' with none. */
+export const objectName = (id) => OBJECT_NAMES[id]?.toLowerCase() ?? '';
 
 /** The one sentence that says what is shown and why. */
 export function showSentence({ action, object, word, words: said }) {
