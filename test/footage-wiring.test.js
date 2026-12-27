@@ -20,6 +20,7 @@ import { keptFor } from '../src/media/cutout/keep.js';
 import { FINDING } from '../src/media/cutout/model.js';
 import { WALL_VERSION } from '../src/media/cutout/wall.js';
 import { frameReader } from '../src/media/footage-render-frames.js';
+import { runQc } from '../src/qc/run.js';
 
 const noFfmpeg = !ffmpegVersion() && 'FFmpeg not installed';
 const PERSON = path.join(import.meta.dirname, 'fixtures', 'fake-rvm-person-worker.mjs');
@@ -163,4 +164,20 @@ test('a video is still made, without its effects, when the picture cannot be put
   assert.ok(fs.existsSync(made.file));
   assert.deepEqual(made.notes.map((n) => [n.effect, n.drawn]), [['zoom', false]]);
   assert.match(made.notes[0].message, /could not be put together/);
+});
+
+test('a page an effect brings with it: the close-up is drawn where there is no page, and the privacy check asks for your look', { skip: noFfmpeg, timeout: 380_000 }, async () => {
+  const from = { assetId: 'ast_own_w', text: 'flagged as spam' };
+  const made = await video('own', [{ effect: 'page', scene: 3, first: 1, last: 4, params: { from } }]);
+  const still = made.db.get('SELECT path FROM assets WHERE id = ?', 'ast_page_w').path;
+  await addAsset(made.db, made.item.id, from.assetId, 'page_still', still, PAGE_META);
+  made.db.run('UPDATE assets SET privacy_checked = 0 WHERE id = ?', from.assetId);
+  const drawn = [];
+  const out = await render(made, { draw: async (job) => { drawn.push(...job.parts.map((p) => [p.inputs.page?.ref, p.cardOf])); return pictures()(job); } });
+  assert.deepEqual(drawn, [[from.assetId, undefined]], out.lines.join('\n'));
+  const files = JSON.parse(made.db.get('SELECT assets_json FROM renders WHERE content_id = ? ORDER BY created_at DESC LIMIT 1', made.item.id).assets_json);
+  assert.deepEqual(files.filter((a) => a.assetId === from.assetId).map((a) => [a.kind, a.privacy_checked]), [['page_still', false]]);
+  await runQc({ db: made.db, settings: made.settings, contentId: made.item.id });
+  const checks = JSON.parse(made.db.get('SELECT checks_json FROM qc_reports WHERE content_id = ? ORDER BY created_at DESC LIMIT 1', made.item.id).checks_json);
+  assert.equal(checks.find((c) => c.id === 'privacy.media').status, 'fail');
 });
