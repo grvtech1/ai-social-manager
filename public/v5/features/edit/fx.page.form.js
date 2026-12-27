@@ -21,6 +21,7 @@ export function createPageForm({ api, contentId, pages, redraw }) {
   let f = BLANK;
   let offers = NONE;
   let asked = false;
+  let round = 0; // a press belongs to the form as it stood: closed or opened anew, its answer is dropped
   let taken = null; // { url, assetId }: a page already taken for this link, on which the words were not found
   const set = (patch) => { f = Object.freeze({ ...f, ...patch }); };
 
@@ -37,7 +38,7 @@ export function createPageForm({ api, contentId, pages, redraw }) {
   function type(name, value) {
     if (name === 'words') set({ words: value, said: '' });
     else if (name === 'url') set({ url: value, pick: '', said: '' });
-    else if (value.startsWith('src:')) set({ url: offers.sources.find((s) => `src:${s.id}` === value)?.url ?? '', pick: '', said: '' });
+    else if (value.startsWith('src:')) set({ url: offers.sources.find((s) => `src:${s.id}` === value)?.url ?? '', pick: value, said: '' });
     else set({ pick: value, url: '', said: '' });
   }
 
@@ -58,10 +59,10 @@ export function createPageForm({ api, contentId, pages, redraw }) {
     if (f.busy) return;
     const words = f.words.trim();
     const url = f.url.trim();
-    if (!f.pick && !WEB_ADDRESS.test(url)) { set({ said: W.needLink }); redraw(); return; }
+    if (!f.pick.startsWith('pic:') && !WEB_ADDRESS.test(url)) { set({ said: W.needLink }); redraw(); return; }
     if (!words) { set({ said: W.needWords }); redraw(); return; }
-    const { key } = f;
-    const here = () => f.key === key && still();
+    const mine = round;
+    const here = () => round === mine && still();
     set({ busy: true, said: '' });
     redraw();
     try {
@@ -81,13 +82,13 @@ export function createPageForm({ api, contentId, pages, redraw }) {
 
   return Object.freeze({
     view(key, { marks = false, pick = '' } = {}) {
-      if (f.key !== key) f = Object.freeze({ ...BLANK, key, pick });
+      if (f.key !== key) { round += 1; f = Object.freeze({ ...BLANK, key, pick }); }
       askOffers();
       return pageFormView({ ...f, offers, marks });
     },
     type,
     submit,
     said: () => f.said,
-    reset() { f = BLANK; },
+    reset() { round += 1; f = BLANK; },
   });
 }

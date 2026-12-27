@@ -105,19 +105,23 @@ test('a source chosen from the list fills the link', async () => {
   const { p, captured } = await asking();
   p.change({ fxPage: 'pick' }, 'src:src1');
   assert.ok(shown(p).includes(`value="${LINK}"`));
+  assert.ok(shown(p).includes('value="src:src1" selected'), 'the list shows what he chose');
   await p.type({ fxPage: 'words' }, 'until spring');
   await p.press({ fxDo: 'getpage' });
   await turn();
   assert.deepEqual(captured, [{ url: LINK, top: 'until spring' }]);
 });
 
-test('two presses take one page, and a panel closed meanwhile adds nothing', async () => {
+test('two presses take one page, and a panel closed meanwhile adds nothing, also when opened again on the same words', async () => {
   const { p, captured, release } = await asking({ hold: true });
   await give(p, LINK, 'the water out');
   assert.ok(shown(p).includes(FX.web.getting));
   await p.press({ fxDo: 'getpage' });
   assert.equal(captured.length, 1);
   await p.press({ fxDo: 'close' });
+  await p.outside({ fxline: '1' });
+  await turn();
+  await p.press({ fxLib: 'page', fxAsks: '' });
   release();
   await turn();
   assert.equal(p.sent.length, 0);
