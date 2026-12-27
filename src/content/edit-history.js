@@ -129,14 +129,34 @@ function kindsOf(entries, { start, end }) {
   return Array.isArray(stored) && stored.length && stored.every((kind) => typeof kind === 'string') ? stored.slice(0, MAX_BATCH) : entries.slice(start, end).map((entry) => entry.command.type);
 }
 
+// Where a step acted, from its commands alone (no snapshot is read), so the list of changes can name the sentence.
+const MAX_SPOTS = 60;
+const inTake = (takeId, word) => (typeof takeId === 'string' && Number.isInteger(word) ? [{ takeId, word }] : []);
+function spotsOfCommand(command) {
+  if (typeof command?.lineId === 'string') return [{ lineId: command.lineId }];
+  if (Array.isArray(command?.lineIds)) return command.lineIds.filter((id) => typeof id === 'string').map((lineId) => ({ lineId }));
+  if (command?.type === 'words.cut' && Array.isArray(command.ranges)) return command.ranges.flatMap((range) => inTake(command.takeId, range?.firstWord));
+  return inTake(command?.takeId, command?.firstWord ?? command?.fromWord);
+}
+/** It puts something back instead of taking it out, so the list does not call it a cut. */
+const putsBack = (command) => (command?.type === 'words.cut' && command.cut === false)
+  || ((command?.type === 'line.decision' || command?.type === 'lines.decision') && command.decision === null)
+  || (command?.type === 'speed.range' && command.speed === null);
+
+function placeOfStep(entries, { start, end }) {
+  const commands = entries.slice(start, end).flatMap((entry) => (Array.isArray(entry.batch?.commands) && entry.batch.commands.length ? entry.batch.commands : [entry.command]));
+  const spots = [...new Map(commands.flatMap(spotsOfCommand).map((spot) => [JSON.stringify(spot), spot])).values()].slice(0, MAX_SPOTS);
+  return { ...(spots.length ? { spots } : {}), ...(commands.every(putsBack) ? { back: true } : {}) };
+}
+
 function stepItem(entries, step, cursor) {
   const first = entries[step.start];
   const kind = BATCH_KINDS.includes(first.kind) ? { kind: first.kind } : {};
   return { type: first.command.type, at: first.at, applied: step.end <= cursor, by: authorOf(first), why: whyOf(first), commandKinds: kindsOf(entries, step), ...kind,
-    ...(['cleanup','line-cut','line-cut-undo'].includes(first.kind) && first.summary ? { summary: first.summary } : {}) };
+    ...(['cleanup','line-cut','line-cut-undo'].includes(first.kind) && first.summary ? { summary: first.summary } : {}), ...placeOfStep(entries, step) };
 }
 
-/** The cheap list for the API, one item per step: type (its first command), at, applied, by, why, commandKinds. Never reads a snapshot. */
+/** The cheap list for the API, one item per step: type (its first command), at, applied, by, why, commandKinds, and where (spots, back). Never reads a snapshot. */
 export function historyItems(entries, cursor) {
   return groupSteps(entries).map((step) => stepItem(entries, step, cursor));
 }

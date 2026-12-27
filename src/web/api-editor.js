@@ -2,7 +2,6 @@
 import { ok, readJson } from './http.js';
 import { applyEditorDraft, commandEditorDraft, commandsEditorDraft, editorTakeWords, getEditorDraft, getEditorHistoryItem, prepareEditorCommand, redoEditorDraft, resetEditorDraft, restoreEditorVersion, undoEditorDraft } from '../content/edit-drafts.js';
 import { invalid } from '../core/errors.js';
-import { assertEnabled } from '../content/edit-propose/job.js';
 import { forScreen } from '../content/caption-anchor-context.js';
 
 // What a screen that shows several takes as one sends together: one change in each take it covers.
@@ -15,10 +14,8 @@ function bodyShape(body, keys) {
 export function registerEditor(router,ctx) {
   const {db,getSettings} = ctx;
   router.get('/api/content/:id/editor',(req,res,{id}) => ok(res,{...forScreen(db,id,getEditorDraft(db,id)),takes:editorTakeWords(db,id)}));
-  router.get('/api/content/:id/editor/history/:index',(req,res,{id,index},url) => {
-    assertEnabled(getSettings()); // the Changes log belongs to Suggest edits: off = the same plain 404 as its routes
-    ok(res,getEditorHistoryItem(db,id,index,url.searchParams.get('rev')));
-  });
+  // The words before and after one step of his own edit ("What changed"): no switch. Suggest edits has its own routes behind it.
+  router.get('/api/content/:id/editor/history/:index',(req,res,{id,index},url) => ok(res,getEditorHistoryItem(db,id,index,url.searchParams.get('rev'))));
   router.post('/api/content/:id/editor/command',async(req,res,{id}) => {
     const b=bodyShape(await readJson(req,256*1024),['rev','command']);
     const prepared=await prepareEditorCommand(db,id,b.command);
