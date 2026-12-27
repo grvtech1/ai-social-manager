@@ -52,7 +52,7 @@ const postLink = (m, main = true) => html`<a class="btn${main ? ' k' : ''}" href
 /** On a phone only: the way down to his own ticks, which stand under the video there. */
 const tickButton = (m) => {
   const n = (m.counts?.manual ?? 0) + m.screens;
-  return html`<button type="button" class="btn rv-tick" data-first>${n ? many(n, R.tick) : R.first}</button>`;
+  return html`<button type="button" class="btn k rv-tick" data-first>${n ? many(n, R.tick) : R.first}</button>`;
 };
 
 const linksView = (m, inReview) => (inReview || m.workshop === 'make'

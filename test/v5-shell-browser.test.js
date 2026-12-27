@@ -346,9 +346,8 @@ describe('v5 Home in the browser', { skip }, () => {
       assert.match(await evalJs('document.getElementById("post-line").textContent'), /^Goes to Instagram and YouTube (today|tomorrow|on (Mon|Tue|Wed|Thu|Fri|Sat|Sun)[^,]*), \d{1,2}:\d\d [ap]m\.$/);
       assert.equal(await evalJs('document.getElementById("post-go").textContent'), 'Schedule');
       assert.equal(await evalJs('document.getElementById("post-go").disabled'), false);
-      assert.equal(await evalJs('document.querySelector(".pl.bad [data-pf]").dataset.pf'), 'facebook');
-      assert.match(await evalJs('document.querySelector(".pl.bad .d").textContent'), /Facebook is not connected/);
-      assert.equal(await evalJs('document.querySelector("[data-pf=facebook]").textContent'), 'Off');
+      assert.equal(await evalJs('document.querySelector("[data-pf=facebook]")'), null, 'a platform that is not connected has no switch');
+      assert.match(await evalJs('document.querySelector("#p-off .p-off").textContent'), /Facebook is not connected/);
       assert.equal(await evalJs('document.querySelectorAll(".cv").length'), 2);
       assert.equal(await evalJs('document.querySelectorAll(".cv.on").length'), 1);
       assert.match(await evalJs('document.querySelector("#p-cover .pick")?.textContent ?? ""'), /AI pick.*The AI picked this cover/);
@@ -519,7 +518,8 @@ describe('v5 Home in the browser', { skip }, () => {
     assert.ok((await evalJs('document.querySelector("#post-done").textContent')).endsWith(` ${timeText(body.time)}`), 'the chip names the same time as the sentence');
     const posts = await evalJs(`fetch("/api/posts").then((r) => r.json()).then((j) => j.data.filter((p) => p.content_id === ${JSON.stringify(postId)}).map((p) => p.platform + ":" + p.state).sort())`);
     assert.deepEqual(posts, ['instagram:scheduled', 'youtube:scheduled']);
-    assert.match(await evalJs('document.querySelector("[data-pf=instagram]").closest(".pl").textContent'), /Already scheduled on Instagram/);
+    assert.match(await evalJs('document.querySelector(".phead h2").textContent'), /^Goes out /);
+    assert.equal(await evalJs('document.querySelector("#p-where").hidden'), true, 'no platform is left to choose');
     assert.deepEqual(errors, []);
   });
 
@@ -560,7 +560,7 @@ describe('v5 Home in the browser', { skip }, () => {
     assert.match(shown, /Pehla\./, 'the saved words are shown');
     assert.doesNotMatch(shown, /Doosra/, 'words typed during the save were not saved');
     assert.equal(await evalJs('document.getElementById("cap-text").readOnly'), false, 'editable again after the save');
-    assert.equal(await evalJs('document.getElementById("post-go").disabled'), true, 'the new version has no OK yet');
+    assert.equal(await evalJs('document.getElementById("post-go")'), null, 'the new version has no OK yet, so there is no post button');
     assert.deepEqual(errors, []);
   });
 
@@ -586,7 +586,7 @@ describe('v5 Home in the browser', { skip }, () => {
     }
     assert.equal(await versionsOf(capId), before + 1, 'the save did happen');
     assert.equal(await evalJs('document.querySelector("[data-cap=save]").disabled'), true, 'nothing left to save: no second version by accident');
-    assert.equal(await evalJs('document.getElementById("post-go").disabled'), true, 'the new version has no OK yet');
+    assert.equal(await evalJs('document.getElementById("post-go")'), null, 'the new version has no OK yet, so there is no post button');
     assert.deepEqual(errors, []);
   });
 

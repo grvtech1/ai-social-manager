@@ -161,7 +161,9 @@ test('Check: "Have I shown this before?" in a real browser', { skip, timeout: 40
     scene('usual', (db) => { for (let i = 1; i <= 6; i += 1) addVideo(db, `old-u${i}`, { posted: dayOf(i), pkg: packageOf({ first: OPENING, line: `doosri line ${i}` }) }); });
     for (const width of [1440, 390]) {
       await open(width, 'seen-usual');
-      assert.match(await textOf(page, '.rv-seen summary'), /No new repeat\. You also start like this in 6 older videos: “Ye setting/);
+      // the closed line answers the question; how he usually starts is inside it
+      assert.match(await textOf(page, '.rv-seen summary'), /No new repeat/);
+      assert.match(await page.evalJs('document.querySelector(".rv-seen details").textContent'), /You also start like this in 6 older videos: “Ye setting/);
     }
   });
 

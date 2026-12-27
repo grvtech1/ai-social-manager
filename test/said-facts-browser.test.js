@@ -60,7 +60,12 @@ test('Facts you said: one field, one button, each fact on the page or not on it'
   const rows = () => count(page, '.rv-facts .sf-row');
   const said = () => textOf(page, '[data-facts-say]');
   const says = (part) => page.wait(`(document.querySelector("[data-facts-say]")?.textContent ?? "").includes(${JSON.stringify(part)})`);
-  const open = (id) => page.go(`#/review/${id}`, 'document.querySelector(".rv-facts:not([hidden]) .sf-row") !== null && document.querySelector(".review-video") !== null');
+  // the block is one folded line; it opens by itself only when a fact needs him, else he opens it
+  const unfold = () => page.evalJs('(() => { const d = document.querySelector(".rv-facts"); if (!d.open) d.querySelector("summary").click(); })()');
+  const open = async (id) => {
+    await page.go(`#/review/${id}`, 'document.querySelector(".rv-facts:not([hidden]) .sf-row") !== null && document.querySelector(".review-video") !== null');
+    await unfold();
+  };
   const address = async (url) => {
     await click(page, '#rv-facts-url');
     await page.evalJs('document.querySelector("#rv-facts-url").select()');
@@ -82,7 +87,7 @@ test('Facts you said: one field, one button, each fact on the page or not on it'
   assert.equal(await count(page, '.rv-facts .chip'), 0, 'nothing is claimed before a page is read');
   assert.equal(await count(page, '.rv-facts input'), 1);
   assert.equal(await count(page, '.rv-facts button'), 1);
-  assert.ok(await page.evalJs('document.querySelector(".rv-facts [data-facts-go]").getBoundingClientRect().bottom') <= 900, 'the button is in sight without scrolling');
+  assert.ok(await page.evalJs('document.querySelector(".rv-facts summary").getBoundingClientRect().bottom') <= 900, 'the line that answers is in sight without scrolling');
   await block('facts-8-before-1440');
 
   // by keyboard: an address of this computer is refused
@@ -141,6 +146,7 @@ test('Facts you said: one field, one button, each fact on the page or not on it'
   await page.size(390);
   await open(seed.again);
   await page.wait('document.querySelector("[data-facts-offered]") !== null');
+  await unfold();
   assert.match(await textOf(page, '.sf-offer'), /Is it this page\?/);
   await block('facts-8-offer-390');
   await page.size(1440);

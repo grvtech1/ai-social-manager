@@ -201,7 +201,9 @@ test('Review: Change something in a real browser', { skip, timeout: 240_000 }, a
 
   await t.test('Check again and Make the video again are where they were, and the screen is clean', async () => {
     await review(page, k.script, 1280);
+    // "Check again" is one of the changes now: it shows when "Change something" is opened.
     await page.wait('document.querySelector("[data-remake-panel]:not([hidden])") !== null');
+    await click(page, OPEN);
     assert.match(await textOf(page, '[data-remake-panel]'), /Need another look\?/);
     await page.guards(1280);
   });

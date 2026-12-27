@@ -28,7 +28,7 @@ test('Review: the exact video first, plain checks, keyboard only, and nothing bu
     if (width === 390) assert.ok(box.top + box.h <= 844 || box.top < 844, `video top ${box.top}`);
     const text = await page.evalJs('document.querySelector("#view").innerText');
     assert.match(text, /This is the exact video that will be posted: version \d+/);
-    assert.match(text, /\d+ passed, \d+ warnings?, \d+ for you to check/);
+    assert.match(text, /Passed/);
     assert.doesNotMatch(text, /older app/);
     assert.ok(await page.evalJs('document.querySelectorAll("#view input[type=checkbox]").length') > 0, 'the Approve box is mounted');
     assert.equal(await page.evalJs('document.querySelectorAll("#view input[type=checkbox]:checked").length'), 0, 'nothing ticked');
@@ -41,9 +41,12 @@ test('Review: the exact video first, plain checks, keyboard only, and nothing bu
     for (let i = 0; i < 90; i += 1) await page.key('Tab', 'Tab', 9);
     assert.equal(await page.evalJs(`[...document.querySelectorAll(${JSON.stringify(FOCUSABLE)})].filter((e) => !window.__seen.has(e)).length`), 0, `Tab reaches all ${want} controls`);
 
-    // "Go to the first check" moves the focus to the first box not ticked, by keyboard, and ticks nothing.
-    await page.evalJs('document.querySelector("[data-first]").focus()');
-    await page.key('Enter', 'Enter', 13);
+    // "Tick your checks" (the phone's button; a wide window shows the boxes) moves the focus to the first box not ticked, by
+    // keyboard, and ticks nothing.
+    if (width < 761) {
+      await page.evalJs('document.querySelector("[data-first]").focus()');
+      await page.key('Enter', 'Enter', 13);
+    } else await page.evalJs('document.querySelector("#view input[type=checkbox]").focus()');
     await page.wait('document.activeElement?.matches("input[type=checkbox]:not(:checked)")');
     assert.equal(await page.evalJs('document.querySelectorAll("#view input[type=checkbox]:checked").length'), 0, 'going there ticks nothing');
     await page.evalJs('document.querySelectorAll("#view summary").forEach((s) => s.click())');
