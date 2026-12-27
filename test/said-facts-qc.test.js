@@ -3,6 +3,7 @@
 import { freshDb, settingsFor } from './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { factsPageCheck } from '../src/qc/recording-facts.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../src/config.js';
@@ -63,7 +64,9 @@ test('a video from his recording loses the checks that only read empty lists and
   assert.deepEqual(ids.filter((id) => NOT_FOR_A_RECORDING.includes(id)), []);
   const facts = checks.find((c) => c.id === 'facts.page');
   assert.equal(facts.status, 'warn', 'a warning, never a stop');
-  assert.match(facts.detail, /19 जुलाई, 20 डॉलर, 50 लाख, 28 September/);
+  assert.match(facts.detail, /not on a page you checked/);
+  assert.doesNotMatch(facts.detail, /जुलाई|September/, 'the block names them: a list here would be old after the next press');
+  assert.doesNotMatch(factsPageCheck([]).detail, /no date and no number/i, 'years and small counts are not listed, so this would be a false sentence');
 });
 
 test('the list is left alone for a script and for a recording that has claims; a cited source keeps the source checks', () => {

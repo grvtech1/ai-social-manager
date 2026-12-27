@@ -42,8 +42,33 @@ test('a wrong day, another year and another currency are not on the page', () =>
   assert.equal(firstOf('19 July 2025 ko aaya.', 'It came out on 19 July.'), 'It came out on 19 July.');
 });
 
-test('a sentence with the same unit is shown before one with only the same number', () => {
+test('a number with a unit on one side only is not on the page', () => {
+  const none = (text, page) => assert.equal(firstOf(text, page), null, `${text} | ${page}`);
+  none('कीमत ₹999 है।', 'Over 999 users joined.');
+  none('5 million users हैं।', 'The firm raised $5 million.');
+  none('ये 50% तेज़ है।', 'About fifty million people use it.');
+  none('इसका दाम ₹2000 है।', 'They have sold it since 2000.');
+  none('प्लान 20 डॉलर का है।', 'The list has 20 entries.');
   assert.equal(firstOf('प्लान 20 डॉलर का है।', 'The list has 20 entries. The plan costs $20 a month.'), 'The plan costs $20 a month.');
+});
+
+test('the same unit written another way is still on the page', () => {
+  const on = (text, page) => assert.equal(firstOf(text, page), page, `${text} | ${page}`);
+  on('इसका दाम 1700 रुपये है।', 'The price is Rs. 1,700 a month.');
+  on('इसका दाम ₹1700 है।', 'The price is 1,700 rupees.');
+  on('प्लान 20 डॉलर का है।', 'The plan is 20 dollars.');
+  on('ये 40 प्रतिशत तेज़ है।', 'It is 40% faster.');
+  on('इसमें 12 GB मेमोरी है।', 'It has 12GB of memory.');
+});
+
+test('the verb "may" on a page is not the month', () => {
+  assert.equal(firstOf('10 May ko aaya.', 'Only 10 may apply.'), null);
+  assert.equal(firstOf('10 May ko aaya.', 'It came out on 10 May.'), 'It came out on 10 May.');
+});
+
+test('a number at the very end of a long sentence stays in what is shown', () => {
+  const shown = firstOf('इसका दाम ₹499 है।', `${'many words here '.repeat(30)}it can be had for just ₹499.`);
+  assert.match(shown, /for just ₹499\.$/);
 });
 
 test('a page sentence that goes on and on is shown around the number', () => {

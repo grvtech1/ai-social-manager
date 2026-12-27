@@ -99,8 +99,7 @@ test('the warning of the report turns into a pass only when each fact is on a pa
   const one = await calls.post(id, PAGE);
   assert.equal(one.changed, false);
   assert.equal(facts().status, 'warn');
-  assert.match(facts().detail, /28 September/);
-  assert.doesNotMatch(facts().detail, /जुलाई/);
+  assert.match(facts().detail, /not on a page you checked/);
 
   const two = await calls.post(id, OTHER);
   assert.deepEqual(states(two), ['19 जुलाई: on', '20 डॉलर: on', '50 लाख: on', '28 September: on']);
@@ -139,13 +138,14 @@ test('an address of this computer or the home network is refused, also after a r
   assert.equal(db.get("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'facts.page'").n, 0);
 });
 
-test('a page that blocks, is gone, is a PDF or cannot be reached says so and saves nothing', async (t) => {
+test('a page that blocks, is gone, is a PDF or a picture, or cannot be reached says so and saves nothing', async (t) => {
   const db = freshDb();
   const { id } = recordingVideo(db);
   const pages = {
     'https://93.184.216.34/blocked': new Response('no', { status: 403 }),
     'https://93.184.216.34/gone': new Response('<p>not found</p>', { status: 404 }),
     'https://93.184.216.34/paper.pdf': '%PDF-1.7 1 0 obj << >>',
+    'https://93.184.216.34/shot.png': new Response('PNG 19 July 20 $20 5 million 28 September', { status: 200, headers: { 'content-type': 'image/png' } }),
     'https://93.184.216.34/down': new Error('socket hang up'),
   };
   serve(t, pages);
