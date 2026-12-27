@@ -440,6 +440,11 @@ test('Edit, Check and Captions in his window', { skip, timeout: 870_000 }, async
       all.ok(places.top < places.middle && places.middle < places.bottom, `the small picture tells the places apart (${JSON.stringify(places)})`);
       await page.guards(size[0]);
     }
+    await captions(ids.judged, [1101, 620]); // the narrowest window with this arrangement
+    const narrow = await judged();
+    await seen('captions-opened', [1101, 620]);
+    all.ok(narrow.letters >= 14 && narrow.caption.right <= narrow.whole.left && (await boxes({ line: '.cd-state' })).line[3] <= 620, `1101 x 620: ${JSON.stringify(narrow)}`);
+    await page.guards(1101);
     await captions(ids.judged, TALL);
     const { cut, picture } = await judged();
     all.ok(!cut && picture.right - picture.left > 280, 'in a high window the whole picture is large, as before');

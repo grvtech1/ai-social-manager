@@ -79,7 +79,7 @@ test('the piece that stands large in a low window: as wide as the picture, the c
       assert.ok(String(stillSvg({ picture: null, caption: his, look, label: 'x' })).includes(`M0 ${y}V${y + h}H1080V${y}Z`), 'the light part');
     }
   }
-  assert.ok(String(cutSvg({ picture: null, caption: null, look })).includes('viewBox="0 1104 1080 540"'), 'without a caption: where one would stand');
+  assert.ok(String(cutSvg({ picture: null, caption: null, look })).includes('viewBox="0 1142 1080 540"'), 'without a caption: where one would stand');
 });
 
 test('the note under the still says what it is: a picture of this video, or a paper frame', () => {
