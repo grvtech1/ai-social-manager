@@ -24,6 +24,7 @@ const EVERYDAY = [
   'safe side pe', 'apni aadat sudharo', 'free workshop join karo', 'desk setup', 'career build karo', 'kal fix karte hain',
   'cheat sheet', 'fake smile', 'app store kholo', 'pay attention', '500 ka note', 'doc ke paas jao', 'record tod diya', 'present sir', 'phone preview',
   'screen ko slide karo', 'privacy setting on karo', 'meri fitness journey', 'is app ke creator ne',
+  'log reports ginte hain', 'kisi se bhi chatgpt ki baat',
 ];
 
 test('a word said every day brings no object on its own', () => {
@@ -93,6 +94,13 @@ test('a filler word is never a title word', () => {
     'BAS EK KAAM KARO',
     'Instagram pe Kubernetes', // longer than 8 letters: a word is never cut
     'GPT4 se 10x aur 90% tez', // the engine shows no digit in 3D letters: a number on screen needs its source
+    'Subah 9:20 AM IST se band hai',
+    'neeche Sources dikhata hai, ek Source kholo',
+    'profile mein Contact info kholo',
+    'Jab Hugging Face par dekho',
+    'Sabse pehle Super aayega',
+    'phir woh bola, Haan',
+    'apna Email kholo aur US mein dekho',
     'नमस्ते दोस्तों',
     '',
   ]) assert.equal(titleWord(narration), null, narration);
@@ -113,4 +121,9 @@ test('the ladder: a proven number first, then an object, then a name, else nothi
 test('the answer is frozen', () => {
   assert.ok(Object.isFrozen(show('Aaj deadline hai.')));
   assert.ok(Object.isFrozen(show('apna UPI kholo')));
+});
+
+test('a chatbot named in the line is shown by its name, not as a laptop', () => {
+  const shown = show('Aapko ChatGPT ke Thinking ka matlab pata hai?');
+  assert.deepEqual([shown.action, shown.word, shown.object], ['word', 'CHATGPT', null]);
 });

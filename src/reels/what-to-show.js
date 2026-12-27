@@ -22,7 +22,7 @@ const words = (text) => new Set(text.split(/\s+/).filter(Boolean));
 // Words of the object list that are said every day without meaning the thing ("theek hai", "scroll down", "is time", "in order to", "salary package",
 // "is video ko save karo", "link pe click karo"). One counts only beside a telling word of the same object; two of them together still name nothing.
 const WEAK_WORDS = words(`
-  app apps code update upgrade program programs
+  app apps code update upgrade program programs chatgpt
   time minute minutes second seconds hour hours ghanta ghante samay waqt jaldi fast slow speed tez dheere late der wait urgent
   video videos reel reels film record recording youtube
   demo present story project preview screening slide
@@ -38,7 +38,7 @@ const WEAK_WORDS = words(`
   pay store
   down fail failed failure error errors alarm broken
   link click catch fake cheat
-  note doc docs report resume paper form records file files
+  note doc docs report reports resume paper form records file files
 `);
 const WEAK_STEMS = Object.freeze(['install', 'updat', 'upgrad']); // the list's "update*", "upgrade*", "install*" also match "installment" and "updated"
 
@@ -53,6 +53,7 @@ const ORDINARY = words(`
   SETTINGS SETTING PRIVACY EXPORT SEARCH UPLOAD DOWNLOAD MENU PROFILE CHAT HOME TOOLS TOOL DATA FILE HINDI ENGLISH HINGLISH MONDAY FRIDAY SUNDAY
   KYA KYU KYUN NAHI NAHIN HAI HAIN HO MAT BAS SIRF AB YEH WOH YE WO AAP AAPKO TUM MAIN HUM KAB KAISE KAHAN PEHLE BAAD SAB KUCH EK DO TEEN AUR
   YA LEKIN PAR TOH TO BHI HI SE KA KI KE KO MEIN PE AAJ KAL ABHI PHIR FIR AGAR JAB TAB JO JAISE BILKUL SACH DHYAN RUKO SUNO DEKHO SOCHO
+  HAAN AM PM IST SOURCE SOURCES CONTACT FACE HUGGING SUPER EMAIL US
 `);
 
 const TOKEN = /[\p{L}\p{M}\p{N}]+(?:[-'’][\p{L}\p{M}\p{N}]+)*/gu;
