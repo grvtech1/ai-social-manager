@@ -74,6 +74,9 @@ test('GET: recordNext says that recording is the next step, only for his camera 
   assert.equal(await as('photo'), true);
   for (const mode of ['none', 'avatar', 'animated']) assert.equal(await as(mode), false, mode);
   await as('camera');
+  const state = (s) => f.db.run('UPDATE content_items SET state = ? WHERE id = ?', s, f.item.id);
+  for (const s of ['rendered', 'review_required', 'approved', 'published']) { state(s); assert.equal((await f.get()).recordNext, false, `${s}: the video is made, recording is not the next step`); }
+  state('scripted');
   f.db.run("INSERT INTO assets (id, kind, path, original_name, origin, usage_rights, privacy_checked, voice_consent, content_id, created_at, meta_json) VALUES ('ast_madeup_take', 'take_video', 'made-up.mp4', 'made-up.mp4', 'own', 'own', 1, 1, ?, ?, '{}')", f.item.id, new Date().toISOString());
   assert.equal((await f.get()).recordNext, false, 'a take is saved: the next step is not recording any more');
 });
