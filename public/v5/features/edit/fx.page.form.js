@@ -13,7 +13,7 @@ export const sayOf = (err) => SAID[err?.code] ?? fill(W.failed, { why: [err?.mes
 export const WEB_ADDRESS = /^https?:\/\/\S+$/i;
 
 /**
- * { view(key, more), type(name, value), submit(still, done), said(), reset() }. `key` names what the form is for: another
+ * { view(key, more), type(name, value), submit(still, done), busy(), said(), reset() }. `key` names what the form is for: another
  * key starts it empty. `pages` is createPages (fx.data.js); redraw() draws the panel again.
  */
 export function createPageForm({ api, contentId, pages, redraw }) {
@@ -88,6 +88,7 @@ export function createPageForm({ api, contentId, pages, redraw }) {
     },
     type,
     submit,
+    busy: () => f.busy, // a page is being taken for this form
     said: () => f.said,
     reset() { round += 1; f = BLANK; },
   });

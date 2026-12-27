@@ -18,6 +18,7 @@ import { createOutlines, createPages, looksApi } from './fx.data.js';
 import { createThrottle } from './fx.send.js';
 import { createSuggest } from './fx.suggest.js';
 import { suggestButton } from './fx.suggest.view.js';
+import { bringWhole } from './in-sight.js';
 
 const ONE_COLUMN = '(max-width: 1100px)';
 const NUDGE = 0.05;
@@ -275,6 +276,7 @@ export function createEffects({ root, api, contentId, state, send, onNotes = () 
     }
     draw();
     if (ui.target) reveal(ui.target.firstWord);
+    bringWhole($('#e-fx'), win);
   }
 
   function openSuggest(keyboard) {
@@ -587,7 +589,7 @@ export function createEffects({ root, api, contentId, state, send, onNotes = () 
     /** Another panel opens: this one goes away, and the focus stays where he pressed. */
     close: () => { if (ui.mode) close({ focus: false }); },
     flush: () => throttle.flush(),
-    unsaved: () => throttle.pending(),
+    unsaved: () => throttle.pending() + (pageForm.busy() ? 1 : 0),
     /** He pressed Play, or sought: the player is his again. */
     playerPressed: () => { if (!live.looping()) return; suggest.stopSeeing(); live.stopLoop({ pause: false }); drawPanel(); },
   });

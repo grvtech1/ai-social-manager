@@ -480,6 +480,19 @@ test('a page that comes after he chose other words: the list is read again and s
   assert.deepEqual(s.inserts(), [], 'he chose it for other words');
 });
 
+test('while a page is being taken for his words, leaving Edit has something to lose; once he chose other words it only comes to his files', async () => {
+  let come;
+  const s = await linked({ capture: (body, add) => new Promise((done) => { come = () => { add(PAGE); done(PAGE); }; }) });
+  assert.equal(s.me.unsaved(), 0);
+  await s.press({ ovDo: 'getpage' });
+  assert.equal(s.me.unsaved(), 1, 'the page would not go over his words');
+  await s.open(30, 35);
+  assert.equal(s.me.unsaved(), 0);
+  come();
+  await s.settle();
+  assert.equal(s.me.unsaved(), 0);
+});
+
 test('a clip that cannot be shown: the browser that does not play it is one thing, a file that cannot be read another', async () => {
   const s = await screen({ inserts: [at(14, 19)] });
   s.me.openInsert(1, false);

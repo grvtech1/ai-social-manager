@@ -344,6 +344,10 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
       await wait(`document.querySelector('.ovp [data-ov-do="off"]') !== null && document.querySelector('.ov-canvas')?.hidden === false`, 30_000);
       await calm(width, first, `the one that is there at ${width}`);
       await seen(`there-${width}`);
+      if (width === 390) {
+        const [sheet, play] = [await rectOf(page, '.ovp'), await rectOf(page, '.ovp [data-ov-do="play"]')];
+        assert.ok(play.h >= 43.5 && play.y + play.h <= sheet.y + sheet.h - 6, `the black button is whole in the sheet: it ends at ${Math.round(play.y + play.h)}, the sheet at ${Math.round(sheet.y + sheet.h)}`);
+      }
       await click(page, '.ovp [data-ov-do="other"]');
       await wait(`document.querySelectorAll('.ovp [data-ov-file]').length === 7 && [...document.querySelectorAll('.ovp .ov-file img')].every((i) => i.complete)`);
       await calm(width, first, `his files at ${width}`);

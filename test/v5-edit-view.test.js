@@ -42,8 +42,14 @@ test('docView: tabs with counts, his words as buttons (cut ones red and pressed)
   assert.match(out, />0:00</);
   assert.match(out, />0:01</);
   assert.match(out, />0:03</);
+  assert.doesNotMatch(out, /#\/takes/, 'no link without the video\'s id');
   noStyle(out);
   noViolet(out);
+});
+
+test('docView: the way to his takes stands in the row of the tabs, between them and the note about the times', () => {
+  const out = String(docView(doc, { tab: 'all', clock, takes: 'cnt_1' }));
+  assert.match(out, /<\/button><\/div><a class="link" id="e-takes" href="#\/takes\/cnt_1">See your takes<\/a><span class="muted note">/);
 });
 
 test('docView: the false start shows "retake, not used" (plain words, no buttons); inserts are tagged by look', () => {
@@ -299,8 +305,6 @@ test('the skeleton with the switch off is today\'s Edit screen, byte for byte; o
   const off = editSkeleton({ pace: false });
   assert.equal(off, editSkeleton({}), 'off is the default');
   assert.doesNotMatch(off, /e-pace/);
-  assert.match(editSkeleton({ id: 'cnt_1' }), /<section class="box edoc"><div id="e-first"><\/div><p class="sr" id="e-firstsay" role="status"><\/p><div id="e-askline"><\/div><a class="link e-takes" href="#\/takes\/cnt_1">See your takes<\/a>/);
-  assert.doesNotMatch(off, /#\/takes/, 'no link without the video\'s id');
   const on = editSkeleton({ pace: true });
   assert.match(on, /<div id="e-bands"><\/div>\s*<div id="e-pace"><\/div>/);
   assert.equal(on.replace(/\s*<div id="e-pace"><\/div>/, ''), off, 'nothing else changes');

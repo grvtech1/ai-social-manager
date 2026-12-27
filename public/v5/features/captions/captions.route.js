@@ -87,7 +87,11 @@ export async function mount(view, route, { apiCall = api, win = window, tune = c
       : saveView({ dirty: s.dirty, mine: made.steps > 0, throwAsk: ui.throwAsk, saving: ui.saving, makes: makesLine(data), asking: ui.asking, blocked: postOnItsWay(data.detail) ? CD.blocked : '', error: ui.error, said: ui.said }));
     if (wantFocus) {
       const el = view.querySelector(wantFocus);
-      if (el) { el.focus({ preventScroll: true }); wantFocus = null; }
+      if (el) {
+        el.focus({ preventScroll: true });
+        el.closest?.('.cd-ask')?.scrollIntoView({ block: 'nearest' }); // the question stands under the button he pressed: it may be under the window
+        wantFocus = null;
+      }
     }
   }
 

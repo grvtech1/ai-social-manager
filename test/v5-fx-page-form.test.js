@@ -127,6 +127,21 @@ test('two presses take one page, and a panel closed meanwhile adds nothing, also
   assert.equal(p.sent.length, 0);
 });
 
+test('while a page is being taken, leaving Edit has something to lose; a panel he closed has not', async () => {
+  const { p, release } = await asking({ hold: true });
+  assert.equal(p.fx.unsaved(), 0);
+  await give(p, LINK, 'the water out');
+  assert.equal(p.fx.unsaved(), 1, 'the page would not go in');
+  release();
+  await turn();
+  assert.deepEqual([p.sent.length, p.fx.unsaved()], [1, 0], 'it is in');
+  const other = await asking({ hold: true });
+  await give(other.p, LINK, 'the water out');
+  await other.p.press({ fxDo: 'close' });
+  assert.equal(other.p.fx.unsaved(), 0, 'he let it go himself');
+  other.release();
+});
+
 test('a page the app could not take says what to do', async () => {
   const { p } = await asking({ capture: Object.assign(new Error('busy'), { code: 'busy' }) });
   await give(p, LINK, 'the water out');

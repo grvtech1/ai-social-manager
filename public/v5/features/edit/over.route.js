@@ -14,6 +14,7 @@ import { createOverStage } from './over.stage.js';
 import { keyOf, shownOver, standingAt } from './over.stage.model.js';
 import { adjustView, chooseView, lostView, waitView, wordsView } from './over.view.js';
 import { createOverWeb } from './over.web.js';
+import { bringWhole } from './in-sight.js';
 
 const ONE_COLUMN = '(max-width: 1100px)';
 const CALM = '(prefers-reduced-motion: reduce)';
@@ -206,6 +207,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     if (ui.mode === 'choose') read(); else draw();
     const word = ui.at ?? ui.words?.fromWord ?? null;
     if (word !== null) reveal(word);
+    bringWhole($('#e-ov'), win);
   }
   /** One column: the words he works on are brought between the player and the sheet. */
   function reveal(word) {
@@ -488,7 +490,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     /** Another panel opens: this one goes away, and the focus stays where he pressed. */
     close: () => { if (ui.mode) close({ back: false }); },
     flush: save,
-    unsaved: () => (timer === null ? 0 : 1) + (adder?.busy() ? 1 : 0),
+    unsaved: () => (timer === null ? 0 : 1) + (adder?.busy() ? 1 : 0) + (web.coming() ? 1 : 0),
     /** While something of his plays or is asked here, the black button of the screen is quiet. */
     black,
   });

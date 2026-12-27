@@ -9,7 +9,7 @@ import { SUGGEST_LIMITS, checkRequest } from '../../../js/editor-suggest-model.j
 import { askItems, errorText, failedText, firstTicks, hinder, leftOver, misfitsOf, phaseOf, replyOf, wishesFor } from './ask.model.js';
 import { askLine, askPanel } from './ask.view.js';
 import { createWatch } from './ask.watch.js';
-import { bringInSight } from './in-sight.js';
+import { bringInSight, bringWhole } from './in-sight.js';
 
 const MOST_TRIES = 20; // the server's "try again" count
 const BESIDE = 1; // s heard before and after a place
@@ -241,6 +241,7 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, r
       fillBox();
       draw();
       if (on === null || (on && !view)) read();
+      bringWhole($('#e-ask'), win);
     }
     $(`#e-ask ${stops() || items().length || phase() === 'asking' ? OPEN.list : OPEN.form}`)?.focus?.({ preventScroll: true });
   }
