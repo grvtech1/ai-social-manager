@@ -1,6 +1,7 @@
 // Review owns the player, approval slots and the lifetime of the work status reader.
 import { mountRemake } from './remake.panel.js';
 import { mountSources } from './sources.panel.js';
+import { mountFacts } from './facts.panel.js';
 import { mountSeen } from './seen.panel.js';
 import { mountChange } from './change.controller.js';
 import { api } from '../../../v2/core/dom.js';
@@ -35,12 +36,14 @@ export function mount(view, route) {
   const host = slotHost(SLOTS);
   let remake;
   let sources;
+  let facts;
   let change;
   let seen;
   let claims;
   let dock;
   let notice = ''; // what he just did (the video was rejected), said once where the page is drawn again
   let confirmed = false; // he said a page still holds: said once after the redraw
+  let factsChecked = false; // he checked his facts and the report changed: its sentence takes the focus after the redraw
   const jump = createJump({ find: () => view.querySelector('.review-video') });
   function cleanup() {
     jump.forget();
@@ -49,6 +52,8 @@ export function mount(view, route) {
     remake = null;
     sources?.cleanup();
     sources = null;
+    facts?.cleanup();
+    facts = null;
     change?.cleanup();
     change = null;
     seen?.cleanup();
@@ -58,7 +63,7 @@ export function mount(view, route) {
     dock?.cleanup();
     dock = null;
   }
-  const holds = createHolds({ host, remake: () => remake, sources: () => sources, change: () => change });
+  const holds = createHolds({ host, remake: () => remake, sources: () => sources, change: () => change, facts: () => facts });
   const stop = new AbortController();
 
   function draw(detail, changed = false) {
@@ -71,6 +76,8 @@ export function mount(view, route) {
     remake = mountRemake(view.querySelector('[data-remake-panel]'), { ...ctx, onFree: () => { host.unsay(REMAKE.blocked); sources?.unsay(); change?.settled(); } });
     sources = mountSources(view.querySelector('[data-sources-body]'), { ...ctx, done: confirmed, followed: Boolean(remake), blocked: () => remake?.blocked() ?? '', onBusy: (v) => remake?.onBusy(v), onDone: () => { confirmed = true; } });
     confirmed = false;
+    facts = mountFacts(view.querySelector('[data-facts]'), { id, api, reload: load, lang: model.lang, done: factsChecked, onDone: () => { factsChecked = true; } });
+    factsChecked = false;
     host.mount((i) => view.querySelector(`#rv-slot-${i}`), { ...ctx, blocked: holds.first.blocked, onBusy: holds.first.onBusy });
     // The panel's Reject holds the other boxes while it is on its way; the OK on its way holds the panel.
     change = mountChange(view.querySelector('[data-change-panel]'), { ...ctx, model, onDone: (text) => { notice = text; }, blocked: holds.change.blocked, onBusy: holds.change.onBusy });
