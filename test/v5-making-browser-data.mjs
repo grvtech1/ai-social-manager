@@ -88,8 +88,12 @@ export function worker(db) {
   const begin = () => { job = claimNext(db, 'test', 3_600_000); return job?.type ?? null; };
   return {
     begin,
-    /** It has been at work for so many seconds. */
-    since(seconds) { db.run('UPDATE jobs SET started_at = ? WHERE id = ?', new Date(Date.now() - seconds * 1000).toISOString(), job.id); },
+    /** It has been at work for so many seconds, on an edit he saved a minute before that. */
+    since(seconds) {
+      const ago = (s) => new Date(Date.now() - s * 1000).toISOString();
+      db.run('UPDATE jobs SET started_at = ? WHERE id = ?', ago(seconds), job.id);
+      db.run('UPDATE content_versions SET created_at = ? WHERE id = ?', ago(seconds + 60), currentVersion(db, job.payload.contentId).id);
+    },
     async end(reason = '') {
       if (reason) fail(db, job.id, new Error(reason));
       else complete(db, job.id, (await handlers[job.type](job.payload, { job, log: () => {}, heartbeat: () => {} })) ?? null);

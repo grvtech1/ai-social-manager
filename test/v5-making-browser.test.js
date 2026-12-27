@@ -28,12 +28,12 @@ const press = (db, id, make) => applyEditorDraft(db, getSettings(db), id, getEdi
 async function prepare(db) {
   const work = worker(db);
   const ids = { way: await recorded(db, 'How I plan my whole week on one page'), older: await recorded(db, 'The list of things for later'), asked: await recorded(db, 'Three things that must happen'), typed: await recorded(db, 'What I really do in a month') };
-  // He pressed "Next: Check" before the app made the finished video: joined, a quick copy, and nothing after it.
+  // He pressed "Next: Check" before the app made the finished video: his takes are joined, and nothing comes after it.
   for (const id of [ids.older, ids.asked]) {
-    press(db, id);
+    press(db, id, { make: 'full' });
     work.begin();
     await work.end();
-    db.run("DELETE FROM jobs WHERE type = 'content.preview'");
+    db.run("DELETE FROM jobs WHERE type = 'content.render'");
   }
   ids.broken = await recorded(db, 'A page for every Sunday');
   press(db, ids.broken, { make: 'full' });
