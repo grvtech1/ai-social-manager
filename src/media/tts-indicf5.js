@@ -40,7 +40,7 @@ export function narrationFingerprint(scenes) {
  *   { asset: null,             status: 'changed' } — fingerprinted asset(s) exist but none match
  *   { asset: null,             status: 'missing' } — no voice_narration assets at all
  */
-function findNarrationAsset(db, contentId, fingerprint) {
+export function findNarrationAsset(db, contentId, fingerprint) {
   // 1. Try fingerprint match (new-style assets from importRun).
   const byFp = db.get(
     `SELECT * FROM assets

@@ -5,6 +5,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { applyEditorDraft, commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
+import { makingOf } from '../src/content/making.js';
+import { aboutSeconds } from '../src/content/making-times.js';
 import { currentVersion, getItem } from '../src/content/store.js';
 import { createHandlers } from '../src/jobs/handlers.js';
 import { createWorker } from '../src/jobs/worker.js';
@@ -80,6 +82,9 @@ test('one press of Next: Check: his takes are joined, the finished 1080 x 1920 v
     const render = await assertFinished(v);
     assert.deepEqual(kindsOf(v.db, v.id), ['takes.join succeeded', 'content.render succeeded', 'content.qc succeeded']);
     assert.deepEqual([press(v).make, press(v).started], ['ready', false], 'a second press makes nothing again');
+    assert.equal(makingOf(v.db, v.settings, v.id).state, 'made');
+    const next = ['join', 'video', 'check'].map((step) => aboutSeconds(v.db, step, render.duration_s));
+    assert.ok(next.every((s) => s >= 1 && s < 900), `what a video as long as this one takes, read from this very run: ${next}`);
     t.diagnostic(`a video of ${render.duration_s.toFixed(1)} s: ${took(v)}`);
   } finally { v.db.close(); }
 });

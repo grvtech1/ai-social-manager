@@ -167,7 +167,7 @@ test('a video that waits for his OK of the picture plan is not made by this', ()
 test('a video of the animated presenter is started on Make, not by this: a job that ends with nothing is never queued', () => {
   const v = recordingVideo();
   v.db.run("UPDATE content_versions SET package_json = json_set(package_json, '$.presenter', json('{\"mode\":\"animated\",\"assetId\":null}')) WHERE id = ?", version(v).id);
-  assert.throws(() => makeVideo(v.db, v.settings, v.id), (e) => e.status === 409 && /animated presenter/.test(e.message));
+  assert.throws(() => makeVideo(v.db, v.settings, v.id), (e) => e.status === 409 && e.message === 'This video waits for a new animated video');
   assert.deepEqual(jobsOf(v.db, v.id), []);
 });
 
