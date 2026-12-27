@@ -66,10 +66,12 @@
 .cd-old .cd-acts { margin-top: 0; }
 .cd-away { display: grid; justify-items: start; gap: 12px; max-width: 520px; padding: 18px 20px; background: var(--card); box-shadow: var(--sh); }
 
-/* a low window (as in edit.css): Save stays in sight. The note stands beside the picture, not under it, the picture is as high as the rest leaves it, and the title and its
-   sentence share a row */
+/* a low window (as in edit.css): Save and the line under it stay in sight. The note stands beside the picture, not under it, the picture is as high as the rest leaves it (less
+   with the slip about changes from before), and the title and its sentence share a row */
 @media (min-width: 1101px) and (max-height: 700px) {
-  .cd-page { --print: calc((100vh - 295px) * 9 / 16); }
+  .cd-page { --print: calc((100vh - 315px) * 9 / 16); }
+  .cd-page:has(.cd-old) { --print: calc((100vh - 371px) * 9 / 16); }
+  .cd-old { margin-bottom: 8px; padding-block: 4px; }
   .cd-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; padding: 0 0 8px; }
   .cd-head p { margin: 0; }
   .cd-desk { grid-template-columns: calc(var(--print) + 130px) minmax(0, 1fr); }

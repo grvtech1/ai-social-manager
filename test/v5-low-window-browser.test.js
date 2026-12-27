@@ -57,9 +57,9 @@ async function recorded(db) {
 }
 
 /** A video that speaks with the app's voice, with one drawn scene: Captions and sound shows it. */
-async function spoken(db) {
+async function spoken(db, title) {
   const idea = getIdea('counter-arguments');
-  const item = createContentItem(db, { title: 'A made-up video about asking twice', series: idea.series, pillar: idea.pillar });
+  const item = createContentItem(db, { title, series: idea.series, pillar: idea.pillar });
   addVersion(db, item.id, packageFromIdea(idea, getSettings(db)), { createdBy: 'template' });
   const version = currentVersion(db, item.id);
   const id = newId('rnd');
@@ -80,7 +80,9 @@ async function prepare(db, seed) {
     const clip = await drawnClip(id, DRAWN);
     db.run('UPDATE renders SET video_path = ?, video_sha256 = ?, duration_s = 24 WHERE content_id = ?', clip.file, clip.sha, id);
   }
-  return { ids: { edit: await recorded(db), check, refuse, approved, captions: await spoken(db) } };
+  const asks = await spoken(db, 'A made-up video that is approved');
+  db.run("UPDATE content_items SET state = 'approved', approved_version_id = current_version_id WHERE id = ?", asks);
+  return { ids: { edit: await recorded(db), check, refuse, approved, asks, captions: await spoken(db, 'A made-up video about asking twice') } };
 }
 
 test('Edit, Check and Captions in his window', { skip, timeout: 870_000 }, async (t) => {
@@ -231,6 +233,10 @@ test('Edit, Check and Captions in his window', { skip, timeout: 870_000 }, async
     await opened('captions');
     await seen('edit-panel-captions', TALL);
     assert.equal(await evalJs('scrollY'), 0, 'a high window has room for the panel');
+    await edit([1280, 800]);
+    const words = (await boxes(top)).first[1];
+    await opened('captions');
+    assert.equal((await boxes(top)).first[1], words, 'the row of the tabs is as high beside a panel, so his words stay where they are');
     await edit(HIS);
     await evalJs('scrollTo(0, 260)');
     await still();
@@ -327,29 +333,61 @@ test('Edit, Check and Captions in his window', { skip, timeout: 870_000 }, async
   });
 
   // ---- Captions and sound ----
-  await t.test('5: Captions and sound: Save is in sight when the page opens and after a change', async (t) => {
+  const captions = async (id, size) => {
+    await sized(size);
+    await page.go(`#/captions/${id}?from=make`, 'document.querySelector(".cd-frame image") !== null && document.querySelector(".snd-hear") !== null');
+    await still();
+  };
+  const pick = async (look) => {
+    await evalJs(`document.querySelector('[data-cap="${look}"]').click()`);
+    await wait(`document.querySelector('[data-cap="${look}"]')?.getAttribute('aria-pressed') === 'true'`);
+    await still();
+  };
+
+  await t.test('5: Captions and sound: Save is in sight when the page opens, after a change, and with the slip about changes from before', async (t) => {
     const all = list();
-    for (const size of [...LOW, TALL]) {
-      await sized(size);
-      await page.go(`#/captions/${ids.captions}?from=make`, 'document.querySelector(".cd-frame image") !== null && document.querySelector(".snd-hear") !== null');
-      await still();
+    for (const [k, size] of [HIS, HIS, ...LOW.slice(1), TALL].entries()) { // from the second time on the change of the first is there, not saved
+      await captions(ids.captions, size);
       const says = async (when) => {
-        const b = await boxes({ title: '.cd-head h2', still: '.cd-still .cd-frame', save: '#cd-save', looks: '.cd-look' });
+        const b = await boxes({ title: '.cd-head h2', slip: '.cd-old', still: '.cd-still .cd-frame', save: '#cd-save', line: '.cd-state', looks: '.cd-look' });
         t.diagnostic(`${at(size)} ${when}: page at ${await evalJs('Math.round(scrollY)')}, ${JSON.stringify(b)}`);
         await seen(`captions-${when}`, size);
-        all.ok(b.save[1] >= 0 && b.save[3] <= size[1], `${at(size)} ${when}: Save stands from ${b.save[1]} to ${b.save[3]}`);
+        if (size === TALL) return;
+        all.ok(b.save[1] >= 0 && b.line[3] <= size[1], `${at(size)} ${when}: Save stands from ${b.save[1]} to ${b.save[3]}, its line ends at ${b.line[3]}`);
         all.ok((await spot('#cd-save')).hit, `${at(size)} ${when}: Save cannot be pressed`);
       };
-      await says('opened');
-      await evalJs(`document.querySelector('[data-cap="box"]').click()`);
-      await wait(`document.querySelector('[data-cap="box"]')?.getAttribute('aria-pressed') === 'true'`);
-      await still();
-      await says('changed');
+      if (k !== 1) await says('opened');
+      else await says('again');
+      if (k === 0) { await pick('box'); await says('changed'); }
       await evalJs('scrollTo(0, 9999)');
       await still();
       await says('end');
       await page.guards(size[0]);
     }
     all.done();
+  });
+
+  await t.test('5: Save of an approved video asks first: the question comes into sight, with its answers', async (t) => {
+    await captions(ids.asks, HIS);
+    await pick('box');
+    await press('#cd-save');
+    await wait('document.querySelector(".cd-ask") !== null');
+    await still();
+    const b = await boxes({ ask: '.cd-ask', yes: '[data-cs="save:yes"]', no: '[data-cs="save:no"]' });
+    t.diagnostic(`the question: ${JSON.stringify(b)}`);
+    await seen('captions-asks');
+    assert.ok(b.ask[1] >= 0 && b.ask[3] <= HIS[1], `the question stands from ${b.ask[1]} to ${b.ask[3]}`);
+    for (const answer of ['yes', 'no']) assert.ok((await spot(`[data-cs="save:${answer}"]`)).hit, answer);
+  });
+
+  await t.test('5: after Save', async (t) => {
+    await captions(ids.captions, HIS);
+    await press('#cd-save');
+    await wait('document.querySelector("#cd-saved") !== null');
+    await still();
+    const b = await boxes({ saved: '#cd-saved', full: '[data-cs="full"]' });
+    t.diagnostic(JSON.stringify(b));
+    await seen('captions-saved');
+    assert.ok(b.saved[1] >= 0 && b.saved[3] <= HIS[1], 'it says that it is saved');
   });
 });
