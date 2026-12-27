@@ -102,7 +102,7 @@ h1.sec { font-size: 32px; }
 .hf { position: relative; display: block; aspect-ratio: 9 / 16; overflow: hidden; border: 4px solid var(--card); background: var(--well); box-shadow: var(--sh-flat); }
 .hf img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .hf.paper { display: grid; place-content: center; padding: 10%; background: var(--cream); color: var(--ink2); }
-.hf.slip { background: var(--slip); }
+.hf.nopic { background: var(--slip); }
 .pt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; font-size: var(--fs-min); font-weight: 900; line-height: 1.2; overflow-wrap: anywhere; hyphens: auto; }
 
 /* the one thing now, and beside it the pile of what else needs him */
@@ -172,9 +172,9 @@ h1.sec { font-size: 32px; }
 .en:hover .hf { transform: rotate(-2deg) translateY(-3px); }
 /* a video with no picture, small: a slip with the first words of its title (ui/video-picture.js) */
 /* a grid that sizes itself to a slip's words leaves them a few pixels wide: they get the slip's width */
-.hf.slip, .cal-pic.slip, .find-pic.slip, .fr.slip { grid-template-columns: minmax(0, 1fr); }
-.slip > .pt { justify-self: stretch; width: 100%; letter-spacing: -.02em; }
-.en .slip, .queue .slip { padding: 4px 1px 4px 7px; }
+.hf.nopic, .cal-pic.nopic, .find-pic.nopic, .fr.nopic { grid-template-columns: minmax(0, 1fr); }
+.nopic > .pt { justify-self: stretch; width: 100%; letter-spacing: -.02em; }
+.en .nopic, .queue .nopic { padding: 4px 1px 4px 7px; }
 .en .pt, .queue .pt { -webkit-line-clamp: 4; }
 .en:hover .ti, .queue a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .et { display: contents; font-size: 13px; color: var(--muted); }

@@ -22,7 +22,7 @@ export const headView = ({ range = '', isThisWeek = true, busy = false, taken = 
 <nav class="cal-nav" aria-label="${CAL.week.nav}"><button type="button" class="btn" data-go="prev"${busy ? html` aria-busy="true"` : ''}>${CAL.week.prev}</button><button type="button" class="btn" data-go="now"${isThisWeek ? html` aria-current="date"` : ''}>${CAL.week.now}</button><button type="button" class="btn" data-go="next"${busy ? html` aria-busy="true"` : ''}>${CAL.week.next}</button></nav>
 <p class="cal-range" id="cal-range" role="status" aria-live="polite">${range ? fmt(CAL.week.heading, { range }) : ''}</p></div>`;
 
-const smallPicture = (e) => html`<span class="cal-pic${pictureOf(e) ? '' : ' slip'}" aria-hidden="true">${videoPicture(e, { lazy: true })}</span>`;
+const smallPicture = (e) => html`<span class="cal-pic${pictureOf(e) ? '' : ' nopic'}" aria-hidden="true">${videoPicture(e, { lazy: true })}</span>`;
 
 /** The lines a day shows: its videos (Home's words), its open plans, and whether it is free. */
 function linesOf(day, first) {

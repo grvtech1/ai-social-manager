@@ -31,7 +31,7 @@ function countWords(page, search) {
 
 const tabView = (t, page) => html`<button type="button" class="vtab" data-tab="${t.key}" data-focus="tab-${t.key}" aria-pressed="${t.key === page.tab ? 'true' : 'false'}"${page.searching && !t.count ? html` disabled` : ''}>${t.label} <span class="n">${t.count}</span></button>`;
 
-const pictureView = (row, tiny) => html`<span class="fr${pictureOf(row) ? '' : ' slip'}">${videoPicture(row, { lazy: true, tiny })}</span>`;
+const pictureView = (row, tiny) => html`<span class="fr${pictureOf(row) ? '' : ' nopic'}">${videoPicture(row, { lazy: true, tiny })}</span>`;
 
 const platformsView = (keys) => (keys.length
   ? html`${keys.map((k) => icon(PLATFORM_ICON[k], { small: true }))}<span class="sr"> ${fmt(V.onPlatforms, { platforms: LIST.format(keys.map((k) => STRINGS.post.platform[k])) })}</span>`

@@ -25,6 +25,6 @@ export function videoPicture(video, { lazy = false, tiny = false, words = slipWo
 export function onPictureError(ev) {
   const { title } = ev.target.dataset ?? {};
   if (ev.target.tagName !== 'IMG' || title === undefined) return;
-  ev.target.parentElement.classList.add('slip');
+  ev.target.parentElement.classList.add('nopic');
   ev.target.replaceWith(Object.assign(ev.target.ownerDocument.createElement('span'), { className: 'pt', textContent: slipWords(title) }));
 }

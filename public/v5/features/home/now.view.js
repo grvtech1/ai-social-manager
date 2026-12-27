@@ -23,7 +23,7 @@ export const hrefOf = (item) => (item.kind === 'stopped' ? '#/settings/safety' :
 
 /** The inside of a video's small frame (ui/video-picture.js draws it the same on every screen), and the frame's class. */
 export const pictureView = (v, options) => videoPicture(v, options);
-export const frameClass = (v) => (pictureOf(v) ? 'hf' : 'hf paper slip');
+export const frameClass = (v) => (pictureOf(v) ? 'hf' : 'hf paper nopic');
 
 function factsView(facts) {
   if (!facts?.total) return '';

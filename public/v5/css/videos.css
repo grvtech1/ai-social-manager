@@ -17,7 +17,7 @@
 .vc .fr { grid-row: 1 / span 2; aspect-ratio: 9 / 16; transform: rotate(-1.5deg); transition: transform .3s var(--ease); }
 .vc:nth-child(3n+2) .fr { transform: rotate(1.2deg); }
 .vc:hover .fr { transform: rotate(0) scale(1.04); }
-.vc .fr.slip { display: grid; place-content: center; padding: 4px 1px 4px 7px; background: var(--slip); color: var(--ink2); }
+.vc .fr.nopic { display: grid; place-content: center; padding: 4px 1px 4px 7px; background: var(--slip); color: var(--ink2); }
 /* after the first three that need him, the repeated rows are quiet: a line each, the same link */
 .vq-head { grid-column: 1 / -1; margin-top: 12px; color: var(--muted); }
 .vq-head h3 { font-size: var(--fs-body); font-weight: 700; }

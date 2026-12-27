@@ -16,7 +16,7 @@ const CHECKS = [
 
 const HOME = 'document.querySelectorAll(".dy").length === 7 && document.querySelector(".brief-link") !== null && document.querySelector("#preflight") !== null && document.querySelector("#days-slot .sbox p:not([role])") !== null';
 // The words (or the one letter) of every slip that is seen use its width: a grid that sizes itself to them leaves them a few pixels wide.
-const NARROW = `[...document.querySelectorAll('.slip > .pt')].filter((e) => e.getClientRects().length && e.offsetWidth < e.parentElement.clientWidth * 0.7)
+const NARROW = `[...document.querySelectorAll('.nopic > .pt')].filter((e) => e.getClientRects().length && e.offsetWidth < e.parentElement.clientWidth * 0.7)
   .map((e) => { const [c, p] = [getComputedStyle(e), getComputedStyle(e.parentElement)]; return [e.parentElement.className, e.offsetWidth + '/' + e.parentElement.clientWidth, c.display, c.width, c.justifySelf, p.display, p.gridTemplateColumns].join(' '); })`;
 const sideways = (page) => page.evalJs('document.documentElement.scrollWidth - document.documentElement.clientWidth');
 const height = (page) => page.evalJs('document.documentElement.scrollHeight');
@@ -32,7 +32,7 @@ test('the release 11 Home round', { skip, timeout: 540_000 }, async (t) => {
     for (const width of WIDTHS) {
       await page.size(width);
       await page.go('#/home', HOME);
-      assert.ok(await seen(page, '.queue .hf.slip .pt') > 0, `slips show words at ${width}`);
+      assert.ok(await seen(page, '.queue .hf.nopic .pt') > 0, `slips show words at ${width}`);
       assert.equal(await sideways(page), 0);
       t.diagnostic(`HOME ${width}: page ${await height(page)} px`);
       assert.match(await textOf(page, '.top .needs'), /^Setup: 2 to do/);
