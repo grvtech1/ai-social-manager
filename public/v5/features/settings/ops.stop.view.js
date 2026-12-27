@@ -4,7 +4,7 @@ import { html } from '../../core/html.js';
 import { ROUTES } from '../../core/routes.js';
 import { opsStop as T } from '../../strings/en.ops-stop.js';
 import { fill } from './ops.text.model.js';
-import { stopOf } from './ops.stop.model.js';
+import { stopOf, jobName } from './ops.stop.model.js';
 import { button } from './ops.view.parts.js';
 
 const stoppedHere = (stop, stopped = []) => stop?.way === 'run' && stopped.includes(stop.id);
@@ -27,5 +27,5 @@ export function stopButton(row, { locked, stopped } = {}) {
   const stop = stopOf(row);
   if (stop?.way !== 'run' || stoppedHere(stop, stopped)) return '';
   const label = T.runs[stop.run].button;
-  return button({ act: 'act', kind: 'job-stop', key: row.id, fid: `job-stop:${row.id}`, part: 'jobs', label, aria: fill(T.aria, { button: label, type: row.type }), locked });
+  return button({ act: 'act', kind: 'job-stop', key: row.id, fid: `job-stop:${row.id}`, part: 'jobs', label, aria: fill(T.aria, { button: label, type: jobName(row.type) }), locked });
 }

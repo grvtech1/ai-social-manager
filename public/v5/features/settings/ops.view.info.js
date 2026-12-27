@@ -4,7 +4,7 @@
 import { html } from '../../core/html.js';
 import { operations as S } from '../../strings/en.operations.js';
 import { fill, plural, whenText, usd } from './ops.text.model.js';
-import { chip, rowView, listView, moreLine, unreadableLine, headView, lineView, stateLine, messageView } from './ops.view.parts.js';
+import { chip, rowView, listView, moreLine, unreadableLine, headView, lineView, stateLine, messageView, jobTitle } from './ops.view.parts.js';
 
 const HEALTH_TONE = new Map([['green', 'ok'], ['amber', 'warn'], ['red', 'bad'], ['unknown', 'off']]);
 const LEVEL_TONE = new Map([['error', 'bad'], ['warn', 'warn'], ['info', 'off']]);
@@ -17,7 +17,7 @@ function pulseRows(rows, label) {
   const H = S.health.head;
   if (!rows.length) return html`<p class="set-hint">${S.health.noJobs}</p>`;
   return listView(label, rows.map((t) => rowView({
-    title: t.type, chip: t.total >= 5 && t.rate !== null && t.rate >= 30 ? chip('warn', S.health.watch) : '',
+    title: jobTitle(t.type), chip: t.total >= 5 && t.rate !== null && t.rate >= 30 ? chip('warn', S.health.watch) : '',
     fields: [[H.total, t.total], [H.done, t.done ?? S.unknown], [H.failed, t.failed ?? S.unknown], [H.rate, t.rate === null ? S.health.noRate : `${t.rate}%`]],
   })));
 }
@@ -25,7 +25,7 @@ function pulseRows(rows, label) {
 function pulseView(pulse) {
   if (!pulse) return html`<h4>${S.health.pulseTitle}</h4><p class="set-hint">${S.health.pulseUnknown}</p>`;
   const E = S.health.errorsHead;
-  const errors = pulse.errors.length ? html`<h4>${S.health.errorsTitle}</h4>${listView(S.health.errorsTitle, pulse.errors.map((g) => rowView({ title: g.type || S.noName, fields: [[E.error, g.problem || S.health.noMessage], [E.times, g.count ?? S.unknown]] })))}` : '';
+  const errors = pulse.errors.length ? html`<h4>${S.health.errorsTitle}</h4>${listView(S.health.errorsTitle, pulse.errors.map((g) => rowView({ title: g.type ? jobTitle(g.type) : S.noName, fields: [[E.error, g.problem || S.health.noMessage], [E.times, g.count ?? S.unknown]] })))}` : '';
   return html`<h4>${S.health.pulseTitle}</h4><h5>${S.health.last24}</h5>${pulseRows(pulse.day, S.health.last24)}${errors}<h5>${S.health.last7}</h5>${pulseRows(pulse.week, S.health.last7)}`;
 }
 
