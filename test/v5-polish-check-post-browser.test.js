@@ -77,7 +77,7 @@ async function prepare(db, seed) {
   // a make that failed, of a video brought in as a file and of one by the AI presenter
   for (const id of [ids.imported, ids.presenter]) {
     db.run("UPDATE approvals SET revoked_at = ?, revoked_reason = 'superseded by v2' WHERE content_id = ?", dayOf(22), id);
-    db.run("UPDATE content_items SET state = 'failed', approved_version_id = NULL WHERE id = ?", id);
+    db.run("UPDATE content_items SET state = 'review_required', approved_version_id = NULL WHERE id = ?", id); // a later make failed
     db.run("UPDATE renders SET status = 'failed' WHERE content_id = ?", id);
   }
   db.run("UPDATE content_versions SET created_by = 'import' WHERE content_id = ?", ids.imported);
