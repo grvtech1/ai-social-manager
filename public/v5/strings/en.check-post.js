@@ -50,6 +50,7 @@ export const CHECK_POST = Object.freeze({
   off: Object.freeze({
     unknown: 'The app could not read your accounts. Reload the page.',
     byHand: 'Upload it on {name} yourself. See its post above.',
+    refused: '{name} refused it as it is. See its post above.',
     limit: '{name}\u2019s limit is used up until {when}.',
   }),
   // features/post/plan.model.js: a used-up limit moved the offered time, or the chosen one is before it starts again.

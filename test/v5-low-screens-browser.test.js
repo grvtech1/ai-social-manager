@@ -150,7 +150,7 @@ const settle = async (page) => {
 };
 
 test('the other screens in a 1280 x 580 window', { skip, timeout: 900_000 }, async (t) => {
-  const { seed, server, page } = await startKit(t, { prepare });
+  const { seed, server, page, db } = await startKit(t, { prepare });
   page.on('Page.javascriptDialogOpening', () => page.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {})); // a take that waits asks before the page is left
   const go = async (hash, ready) => { await page.go(hash, ready); await page.evalJs('window.scrollTo(0, 0)'); await settle(page); };
   /** The same screen at 580 and at 900: a picture of each, the numbers of both. -> the numbers at 580. */
@@ -327,7 +327,9 @@ test('the other screens in a 1280 x 580 window', { skip, timeout: 900_000 }, asy
     await page.wait("!!document.querySelector('[data-act=\"open\"]')");
     await page.evalJs('window.scrollTo(0, 0)');
     await sleep(600);
-    const found = await measure(page, 'record 1280x580', { use: '[data-act="use"]' });
+    // the longest thing that stands above the button: what he reads when the words are found on Kaggle
+    await page.evalJs(`document.querySelector('.rec-sends > :last-child').textContent = 'About 2 minutes after your last take, the app sends only the sound to Kaggle to find the words, and deletes it there afterwards. The picture stays on this laptop. To save takes without sending any sound, switch off Join recordings by themselves in Settings.'`);
+    const found = await measure(page, 'record 1280x580', { use: '[data-act="use"]', video: '#rec-media', consent: '.rec-review .consent' });
     await view(page, 'record');
     await size(page, 1440, 900);
     await sleep(600);
@@ -347,15 +349,23 @@ test('the other screens in a 1280 x 580 window', { skip, timeout: 900_000 }, asy
     }
   });
 
-  await t.test('10a. Post, a refusal he can change: what YouTube needs is said once', async () => {
+  await t.test('10a. Post, a refusal he can change: what YouTube refused is offered by its row only', async () => {
     await size(page, 1280, 580);
-    await go(`#/post/${seed.posts2.change}`, "!!document.querySelector('#p-states .pa-btn')");
+    const open = () => go(`#/post/${seed.posts2.change}`, "!!document.querySelector('#p-states .pa-btn') && !!document.querySelector('#p-go')?.innerText");
+    const bar = () => page.evalJs("document.querySelector('#p-go').innerText");
+    await open();
     await view(page, 'post-change');
-    console.log(`MEASURE post-change bar ${q(await page.evalJs("document.querySelector('#p-go')?.innerText ?? ''"))}`);
-    const lines = await page.evalJs("document.querySelector('#view').innerText.split('\\n').map((s) => s.trim()).filter((s) => s.length > 12)");
-    console.log(`MEASURE post-change lines ${q(lines.slice(0, 24))}`);
-    const twice = lines.filter((line, i) => lines.some((other, j) => j !== i && other.includes(line)));
-    assert.deepEqual(twice, [], 'no sentence stands twice');
+    console.log(`MEASURE post-change bar ${q(await bar())}`);
+    assert.match(await page.evalJs("document.querySelector('#p-states .pa-btn').innerText"), /Change the caption/);
+    assert.match(await bar(), /Instagram/, 'the bar still sends to the other place');
+    assert.doesNotMatch(await bar(), /YouTube/, 'the refused words are not offered a second time, by the bar');
+    // the OK he has now is a newer one than the refused post had: its words may be others, so the bar offers YouTube again
+    const id = seed.posts2.change;
+    const then = '2026-01-01T00:00:00.000Z';
+    db("INSERT INTO approvals (id, content_id, version_id, content_hash, decision, reviewer, created_at, revoked_at) SELECT 'apr_before', content_id, version_id, content_hash, decision, reviewer, ?, ? FROM approvals WHERE content_id = ?", then, then, id);
+    db("UPDATE posts SET approval_id = 'apr_before' WHERE id = ?", `pst-${id}-youtube`);
+    await open();
+    assert.match(await bar(), /YouTube/, 'approved again: offered');
   });
 
   await t.test('10b. Post, after a daily limit with a result he has looked at: "Press Try again" stands once', async () => {
