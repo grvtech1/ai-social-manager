@@ -4,15 +4,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { overRuns, quietUnder } from '../src/media/over-draw.js';
 
-/** Parts of a clip in the order of the video: [take, in, out, speed?]; the words fill each part but `lead` and `tail` s at its ends. */
+/** Parts of a clip in the order of the video: [take, in, out, speed?] (f0, f1: frames of the take's file); the words fill each part but `lead` and `tail` s at its ends. */
 function clip(parts, { lead = 0, tail = 0 } = {}) {
-  let f0 = 0;
-  const segments = parts.map(([takeId, from, to, speed]) => {
-    const frames = Math.round(((to - from) * 30) / (speed ?? 1));
-    const part = { takeId, in: from, out: to, wordsIn: from + lead, wordsOut: to - tail, f0, f1: f0 + frames, frames, ...(speed ? { speed } : {}) };
-    f0 += frames;
-    return part;
-  });
+  const segments = parts.map(([takeId, from, to, speed]) => (
+    { takeId, in: from, out: to, wordsIn: from + lead, wordsOut: to - tail, f0: Math.round(from * 30), f1: Math.round(to * 30), frames: Math.round(((to - from) * 30) / (speed ?? 1)), ...(speed ? { speed } : {}) }));
   return { segments, speed: 1, shifts: { tk_a: 0, tk_b: 0 } };
 }
 const insert = (from, to, takeId = 'tk_a', fromWord = 1) => ({ takeId, fromWord, toWord: fromWord + 1, from, to, look: 'file' });

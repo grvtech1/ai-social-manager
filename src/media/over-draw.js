@@ -43,6 +43,12 @@ export function overState({ db, version, pkg, clip = null, draft = false }) {
   return { v: OVER_DRAW_VERSION, geometry: clipGeometry(talk) !== null, files };
 }
 
+/** drawnIn(render) -> (insert) -> whether that finished video shows this file, from this second and at this place, over these words. */
+export function drawnIn(render) {
+  const drawn = parseJson(render?.timings_json, {})?.overWords?.drawn ?? [];
+  return ({ takeId, fromWord, toWord, file }) => drawn.some((d) => d.takeId === takeId && d.fromWord === fromWord && d.toWord === toWord && d.assetId === file.assetId && d.start === file.start && d.place === file.place);
+}
+
 /** The first kept sentence an insert stands on, in his words; '' when none of them is kept. */
 export const sentenceOf = (pkg, insert) => (pkg.takePlan?.lines ?? [])
   .find((l) => l.status === 'kept' && l.takeId === insert.takeId && l.start < insert.to - EPS && l.end > insert.from + EPS)?.text ?? '';
@@ -55,14 +61,21 @@ export function assertFilesHere(pkg, rows) {
   throw conflict(`The file over "${sentenceOf(pkg, gone)}" is gone from this computer${name ? ` (${name})` : ''}`, 'Edit → these words → choose another clip or picture, or take it off.');
 }
 
+/** The parts of the clip with the frames of the video they fill, [at, until). (A part's own f0 and f1 are frames of the take's file.) */
+const onVideo = (segments) => segments.reduce((all, part) => {
+  const at = all.at(-1)?.until ?? 0;
+  return [...all, { ...part, at, until: at + part.frames }];
+}, []);
+
 /** A span that begins with the first kept word after a cut, or ends with the last one before it, reaches the cut itself. */
 function toTheCut({ segments, shifts }, insert, { startFrame, endFrame }) {
   const shift = shifts?.[insert.takeId] ?? 0;
-  const first = segments.find((s) => startFrame >= s.f0 && startFrame < s.f1);
-  const last = segments.find((s) => endFrame > s.f0 && endFrame <= s.f1);
-  const arrives = first && insert.from + shift <= first.wordsIn + EPS && startFrame - first.f0 <= CUT_PAUSE;
-  const leaves = last && insert.to + shift >= last.wordsOut - EPS && last.f1 - endFrame <= CUT_PAUSE;
-  return { from: arrives ? first.f0 : startFrame, to: leaves ? last.f1 : endFrame };
+  const parts = onVideo(segments);
+  const first = parts.find((p) => startFrame >= p.at && startFrame < p.until);
+  const last = parts.find((p) => endFrame > p.at && endFrame <= p.until);
+  const arrives = first && insert.from + shift <= first.wordsIn + EPS && startFrame - first.at <= CUT_PAUSE;
+  const leaves = last && insert.to + shift >= last.wordsOut - EPS && last.until - endFrame <= CUT_PAUSE;
+  return { from: arrives ? first.at : startFrame, to: leaves ? last.until : endFrame };
 }
 
 /**
@@ -86,6 +99,9 @@ export function overRuns(geometry, inserts, windows = []) {
   });
   return { runs: made.flatMap((m) => m.runs), left: made.flatMap((m) => m.left) };
 }
+
+/** How many frames of an insert's file have played when the video comes to frame `f0`, where a section of it starts. */
+export const playedBy = (geometry, insert, f0) => overRuns(geometry, [insert]).runs.reduce((sum, r) => sum + Math.max(0, Math.min(r.to, f0) - r.from), 0);
 
 export const NO_RUNS = Object.freeze({ runs: [], left: [] });
 const frameOf = (s) => Math.round(s * FPS);
