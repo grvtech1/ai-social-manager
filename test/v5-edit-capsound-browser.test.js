@@ -591,7 +591,6 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
     const stands = (words) => saysIn('.cap-move .cap-help', words);
     for (const width of [1440, 390]) {
       await open(width);
-      await click(page, '[data-goline="3"]');
       await click(page, `[data-goline="${LINE}"]`);
       await has('#e-cap-text');
       await has('.cap-move [data-cs="earlier"]');
