@@ -26,6 +26,7 @@ import { getEpisodeById, setEpisodeContentId, insertStep, updateStep } from '../
 import { reelsProjectsRoot } from '../../web/reels-paths.js';
 import { safeParseEpisodeManifest } from '../episode/manifest-schema.js';
 import { AppError, invalid, notFound } from '../../core/errors.js';
+import { stripAbsPaths } from '../../core/strip-paths.js';
 
 const TIMELINE_REL = 'stage/timeline.json';
 const VIDEO_REL = 'app/final.mp4';
@@ -40,7 +41,7 @@ function strictlyInside(parent, child) {
 
 /** Read and JSON.parse a file; throw with a clear message if missing or too large. */
 function readJsonFile(absPath, label) {
-  if (!fs.existsSync(absPath)) throw new AppError('riso_file_missing', `${label} not found at ${absPath}`);
+  if (!fs.existsSync(absPath)) throw new AppError('riso_file_missing', `${label} not found in the reel folder`);
   const stat = fs.statSync(absPath);
   if (stat.size > FILE_SIZE_CAP) throw new AppError('riso_file_too_large', `${label} is too large (${stat.size} bytes)`);
   return JSON.parse(fs.readFileSync(absPath, 'utf8'));
@@ -50,12 +51,12 @@ function readJsonFile(absPath, label) {
 function resolveReelDir(reelRel, reelsRoot) {
   let realRoot;
   try { realRoot = fs.realpathSync.native(reelsRoot); }
-  catch { throw new AppError('riso_root_missing', `Reels root not found: ${reelsRoot}`); }
+  catch { throw new AppError('riso_root_missing', 'Reels root not found'); }
 
   const reelDir = path.join(realRoot, reelRel);
   let realReelDir;
   try { realReelDir = fs.realpathSync.native(reelDir); }
-  catch { throw new AppError('riso_reel_missing', `Reel folder not found: ${reelDir}`); }
+  catch { throw new AppError('riso_reel_missing', `Reel folder not found: ${stripAbsPaths(reelRel)}`); }
 
   if (!strictlyInside(realRoot, realReelDir)) {
     throw new AppError('riso_path_escape', `Reel folder is not inside the reels root`);
@@ -68,7 +69,7 @@ function resolveRelPath(reelDir, relFile, label) {
   const abs = path.join(reelDir, relFile);
   let real;
   try { real = fs.realpathSync.native(abs); }
-  catch { throw new AppError('riso_file_missing', `${label} not found: ${abs}`); }
+  catch { throw new AppError('riso_file_missing', `${label} not found: ${stripAbsPaths(relFile)}`); }
   if (!strictlyInside(reelDir, real)) {
     throw new AppError('riso_path_escape', `${label} escapes the reel folder`);
   }
@@ -153,7 +154,7 @@ export async function risoFileJob(payload, { db, paths, getSettings, appMods, lo
   // 7. Find the final video at app/final.mp4 (convention)
   const videoPath = path.join(reelDir, VIDEO_REL);
   if (!fs.existsSync(videoPath)) {
-    throw new AppError('riso_video_missing', `Video not found at ${videoPath}. Place the finished mp4 at app/final.mp4 inside the reel folder.`);
+    throw new AppError('riso_video_missing', `Video not found. Place the finished mp4 at ${VIDEO_REL} inside the reel folder.`);
   }
   // Real-path check: video must stay inside the reels root
   let realVideo;

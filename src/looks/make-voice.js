@@ -48,6 +48,10 @@ export function voiceOf(db, dataDir, contentId, pkg) {
     : null;
   const found = pinned ? (assets.find((a) => a.id === pinned) ?? (pinnedRow && withMeta(pinnedRow))) : assets.find((a) => a.meta.narrationFingerprint === fingerprint);
   if (!found) return Object.freeze({ assetId: assets[0].id, matches: false, measured: false, audioUrl: null, scenes: NONE.scenes, ...ownOf(assets[0]) });
+  // An AI voice chosen by hand stays chosen when a line changes: then it says the old words, and the render refuses it (src/media/tts-indicf5.js).
+  // His own recording carries the words only when he read them in the app; without that note its lines alone are compared.
+  const stamp = found.meta.narrationFingerprint;
+  if (pinned && stamp !== fingerprint && (stamp || found.kind === 'voice_narration')) return Object.freeze({ assetId: found.id, matches: false, measured: false, audioUrl: null, scenes: NONE.scenes, ...ownOf(found) });
   const scenes = measuredScenes(found.meta, pkg);
   // A voice chosen by hand for this script counts when its lines are this script's. One found by its words matches by them,
   // unless it lists other lines (then it was cut for another script); an older voice with no list matches but is not measured.

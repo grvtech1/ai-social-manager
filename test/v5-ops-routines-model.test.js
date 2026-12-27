@@ -19,6 +19,7 @@ const NOW = new Date('2026-12-27T01:00:00.000Z'); // in the made-up time zone be
 const settings = (production = {}, more = {}) => ({ production: { autoDraftDaysAhead: 2, maxWaitingScripts: 3, ...production }, publishing: { timezone: 'Asia/Kolkata' }, export: { weeklyBundle: true, weeklyBundleDay: 'Sun', weeklyBundleTime: '19:00' }, ...more });
 const slot = (n, over = {}) => ({ id: `slot_${n}`, date: `2026-12-${27 + n}`, topic_id: `topic_${n}`, content_id: null, status: 'planned', title: `Topic ${n}`, ...over });
 const read = (slots, waiting, production) => { const s = settings(production); return readScripts({ settings: s, slots, scripted: Array.from({ length: waiting }, (_, i) => ({ id: `v${i}` })), days: planDays(s, NOW) }); };
+const IDLE = Object.freeze({ rows: Object.freeze([]) }); // the list of jobs was read, and nothing runs
 const done = (result, phase = 'succeeded') => ({ id: 'job_1', phase, result, problem: '' });
 
 test('the days are today and the days ahead that are set, where he posts; a damaged setting is "not known"', () => {
@@ -35,14 +36,15 @@ test('the question names the number first, then what follows a script and what i
   assert.equal(s.starts, 1);
   assert.equal(scriptsNumbers(s), 'The next 3 days of your plan, today included, have 2 topics without a video. 1 script is written now: 2 already wait for your recording, and you allow 3.');
   assert.equal(scriptsNumbers(read([slot(0)], 0, { autoDraftDaysAhead: 0 })), 'Today your plan has 1 topic without a video. 1 script is written now: none waits for your recording yet, and you allow 3.');
-  const plan = scriptsPlan({ scripts: s, cloud: { cloudOn: true } });
+  const plan = scriptsPlan({ scripts: s, jobs: IDLE, cloud: { cloudOn: true } });
   assert.deepEqual(plan.request, { method: 'POST', path: '/api/jobs/run/planning.autodraft' });
   assert.equal(plan.scope, scriptsNumbers(s));
   for (const words of [/needs your recording waits for you/, /waits for your OK on its plan/, /Kaggle GPU minutes/, /AI service/, /Nothing is posted/]) assert.match(plan.effect, words);
-  assert.match(scriptsPlan({ scripts: s, cloud: { cloudOn: false } }).effect, /made on this laptop/);
-  assert.match(scriptsPlan({ scripts: s, cloud: null }).effect, /in the cloud with Kaggle GPU minutes or on this laptop/, 'when the app did not say, both are named');
-  assert.equal(scriptsPlan({ scripts: read([slot(0)], 3) }), null, 'no question when nothing would start');
+  assert.match(scriptsPlan({ scripts: s, jobs: IDLE, cloud: { cloudOn: false } }).effect, /made on this laptop/);
+  assert.match(scriptsPlan({ scripts: s, jobs: IDLE, cloud: null }).effect, /in the cloud with Kaggle GPU minutes or on this laptop/, 'when the app did not say, both are named');
+  assert.equal(scriptsPlan({ scripts: read([slot(0)], 3), jobs: IDLE }), null, 'no question when nothing would start');
   assert.equal(scriptsPlan({}), null);
+  assert.equal(scriptsPlan({ scripts: s, jobs: null, cloud: null }), null, 'the list of jobs could not be read: it may run already, so nothing is started');
 });
 
 test('"nothing started" has three reasons, before the press and after it, in the order the job looks', () => {
@@ -99,14 +101,15 @@ test('the week: the seven days from tomorrow, the videos with his OK, one line f
   assert.deepEqual([week.start, week.end, week.ready, week.again], ['2026-12-28', '2027-01-03', 2, true]);
   assert.deepEqual(week.folders.map((f) => [f.start, f.videos]), [['2026-12-28', 2], ['2026-12-21', 2]], 'made twice is one folder, as it was made last');
   assert.deepEqual(week.auto, { day: 'every Sunday', time: '19:00' });
-  const plan = weekPlan({ week });
+  const plan = weekPlan({ week, jobs: IDLE });
+  assert.equal(weekPlan({ week, jobs: null }), null, 'a second folder job would empty the list of links again');
   assert.equal(plan.title, 'Make the folder for Mon 28 Dec to Sun 3 Jan?');
   assert.deepEqual(plan.request, { method: 'POST', path: '/api/bundles/weekly' });
   assert.match(plan.effect, /Nothing is posted/);
   assert.match(plan.effect, /made again in the same folder/);
   const fresh = readWeek({ settings: settings(), bundles: [], approved: [ok('a')] }, NOW);
-  assert.doesNotMatch(weekPlan({ week: fresh }).effect, /again/);
-  assert.equal(weekPlan({ week: readWeek({ settings: settings(), bundles: [], approved: [] }, NOW) }), null, 'no video with his OK: no empty folder');
+  assert.doesNotMatch(weekPlan({ week: fresh, jobs: IDLE }).effect, /again/);
+  assert.equal(weekPlan({ week: readWeek({ settings: settings(), bundles: [], approved: [] }, NOW), jobs: IDLE }), null, 'no video with his OK: no empty folder');
   for (const odd of [{ bundles: 'x' }, { approved: null }, { settings: {} }]) assert.equal(readWeek({ settings: settings(), bundles: [], approved: [], ...odd }, NOW), null);
   assert.equal(readWeek({ settings: settings({}, { export: { weeklyBundle: false } }), bundles: [{ data: {} }, null], approved: [] }, NOW).folders.length, 0, 'a damaged folder is left out');
 });

@@ -11,6 +11,7 @@ import { ffmpeg } from '../src/media/ffmpeg.js';
 import { outlineOf } from '../src/media/fx-outline.js';
 import { createRouter } from '../src/web/http.js';
 import { registerFxOutline } from '../src/web/api-fx-outline.js';
+import { phoneBlocked } from '../src/web/phone.js';
 import { TAKE, seedVideo } from './caption-anchors-helpers.js';
 
 /** A head, a neck and shoulders as white boxes on black: what the model would give for a drawn figure. */
@@ -68,7 +69,8 @@ test('one at a time: the same picture asked twice is one job, another one waits 
   assert.equal(cuts.length, 1);
 });
 
-test('the route checks what it is given', async () => {
+test('the route checks what it is given, and the phone cannot start it', async () => {
+  assert.equal(phoneBlocked('POST', '/api/fx-outline'), true);
   const router = createRouter();
   registerFxOutline(router, { db: freshDb('fx-outline-route') });
   const post = async (body) => {

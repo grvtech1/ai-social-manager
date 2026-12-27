@@ -215,6 +215,17 @@ test('makeCard: a brand or an office written in capitals is not printed on a pag
   assert.equal(pagesOf(screen.card).length, 1);
 });
 
+test('names on a page that looks like a paper: known firms and offices, and any capital in the middle of a sentence; a screen may show them', async () => {
+  const { namesSomeone, pageMax } = await import('../src/riso/from-content/pages.js');
+  for (const name of ['Google ne band kiya', 'paytm ka notice', 'Sebi ka naya rule', 'Aadhaar card band', 'WHATSAPP band hoga', 'OpenAI ka jawab']) assert.equal(namesSomeone('cutting', name), true, name);
+  assert.equal(namesSomeone('letter', 'Asha ne likha', 'Kal Asha ne likha tha'), true, 'a capital in the middle of what is said is a name');
+  assert.equal(namesSomeone('letter', 'Naya rule aaya', 'Naya rule aaya hai'), false, 'the first word of a line has a capital anyway');
+  assert.equal(namesSomeone('letter', 'Naya rule aaya', 'Suno. Naya rule aaya hai'), false, 'so has the first word of a sentence');
+  assert.equal(namesSomeone('letter', 'sahi AI jawab'), false);
+  assert.equal(namesSomeone('laptop', 'Google ne band kiya'), false, 'a screen shows an app, not a paper');
+  for (const odd of ['constructor', 'toString', '__proto__']) assert.deepEqual(pageMax(odd), [14, 12], odd);
+});
+
 test('makeCard: each view takes only as many letters as it holds', async () => {
   const texts = textsOf(16).map((t) => t.replace(/^(\S+ \S+) \S+ \S+/, '$1 sawaal poochho'));
   const onLetter = pageAi(['letter']);

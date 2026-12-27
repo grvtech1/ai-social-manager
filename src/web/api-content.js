@@ -507,10 +507,12 @@ export function registerContent(router, ctx) {
   });
 
   // ---- assets ----
+  /** A file's row for the page that asked: the phone does not get its place on the laptop's disk (it uses `url`). */
+  const forPage = (req, { path: disk, ...row }) => (req.viaPhone ? row : { ...row, path: disk });
   router.get('/api/assets', (req, res, p, url) => {
     const contentId = url.searchParams.get('content_id');
     const rows = contentId ? db.all('SELECT * FROM assets WHERE content_id = ? OR content_id IS NULL ORDER BY created_at DESC', contentId) : db.all('SELECT * FROM assets ORDER BY created_at DESC LIMIT 200');
-    ok(res, rows.map((a) => ({ ...a, meta_json: withoutScreenScan(a.meta_json), url: mediaUrl(paths.data, a.path), platforms: parseJson(a.platforms_allowed_json, []) })));
+    ok(res, rows.map((a) => forPage(req, { ...a, meta_json: withoutScreenScan(a.meta_json), url: mediaUrl(paths.data, a.path), platforms: parseJson(a.platforms_allowed_json, []) })));
   });
   router.post('/api/assets', async (req, res, p, url) => {
     const q = Object.fromEntries(url.searchParams);
@@ -670,14 +672,14 @@ export function registerContent(router, ctx) {
     const chain = !notApplied && takeUploadStartsChain(db, settings, secrets, take) ? queueUploadChain(db, saved.content_id, { takeId: saved.id }) : null;
     // A video started from his recording (P1C) whose chain does not start says what to do, here and on the video.
     const waits = chain || notApplied ? null : noteRecordingNotStarted(db, settings, secrets, take);
-    ok(res, { ...saved, applied, ...(notApplied ? { notApplied } : {}), ...(stamp.note ? { narrationNote: stamp.note } : {}), ...(chain ? { aiEditStarts: chain.run_after } : {}), ...(waits ? { aiEditWaits: waits } : {}) }, 201);
+    ok(res, forPage(req, { ...saved, applied, ...(notApplied ? { notApplied } : {}), ...(stamp.note ? { narrationNote: stamp.note } : {}), ...(chain ? { aiEditStarts: chain.run_after } : {}), ...(waits ? { aiEditWaits: waits } : {}) }), 201);
   }, { raw: true });
   router.post('/api/assets/:id/privacy-checked', (req, res, { id }) => {
     if (!db.get('SELECT id FROM assets WHERE id = ?', id)) throw notFound('Asset');
     db.run('UPDATE assets SET privacy_checked = 1 WHERE id = ?', id);
     db.audit('owner', 'asset.privacy_checked', id);
     // The videos in review that show this file are checked again (the block clears without a new render).
-    ok(res, { ...db.get('SELECT * FROM assets WHERE id = ?', id), rechecking: qcAfterPrivacyTick(db, id) });
+    ok(res, forPage(req, { ...db.get('SELECT * FROM assets WHERE id = ?', id), rechecking: qcAfterPrivacyTick(db, id) }));
   });
   // A transcript of a recording (word times on its own clock, e.g. from a larger Whisper model,
   // romanised): the render times scenes and captions from it. The video using it renders again.

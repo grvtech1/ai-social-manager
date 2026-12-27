@@ -65,10 +65,10 @@ function checkedThing({ kind, words, at }, want, shot, { kinds, views }) {
 const wantsOf = (pick) => (pick.template === 'page' ? TEMPLATES.page.things.map((t, i) => ({ ...t, max: pageMax(pick.things[0]?.kind)[i] })) : TEMPLATES[pick.template].things);
 
 /** What is wrong with a page as a whole, or ''. */
-function pageProblem([title, line]) {
+function pageProblem([title, line], said) {
   if (title.text.toLowerCase() === line.text.toLowerCase()) return 'the title and the marked line of a page are two different things';
-  const named = [title.text, line.text].find((text) => namesSomeone(title.kind, text));
-  return named ? `"${named}" names a brand or an office: on a ${title.kind} page it would look like their own paper (pick other words, or a screen page)` : '';
+  const named = [title.text, line.text].find((text) => namesSomeone(title.kind, text, said));
+  return named ? `"${named}" names somebody (a brand, an office, a person): on a ${title.kind} page it would look like their own paper (pick other words, or a screen page)` : '';
 }
 
 /** One shot's pick, checked: { fill } or { problem }. */
@@ -83,7 +83,7 @@ function checkedPick(shot, pick, lists) {
   const bad = checked.find((c) => c.problem);
   if (bad) return bad;
   const fill = { template: pick.template, things: checked.map((c) => c.thing) };
-  const problem = pick.template === 'page' ? pageProblem(fill.things) : '';
+  const problem = pick.template === 'page' ? pageProblem(fill.things, shot.text) : '';
   return problem ? { problem } : { fill };
 }
 

@@ -59,6 +59,17 @@ test('the scripts: the number comes first in the question, a yes is one request,
   assert.equal(ctl.state().busy, null);
 });
 
+test('a question that stood open is asked again when its numbers changed: nothing is sent for what he did not read', async () => {
+  const { ctl, app, sent } = await open();
+  await ctl.ask('scripts-write');
+  assert.ok(ctl.state().confirm);
+  app.state.content = [...app.state.content, { id: 'cnt_s3', state: 'scripted' }]; // meanwhile a third script waits for his recording: none more is allowed
+  await ctl.confirmYes();
+  assert.deepEqual(sent(), []);
+  assert.equal(ctl.state().confirm, null);
+  assert.ok(ctl.state().notes.scripts, 'the card says that it changed');
+});
+
 test('a job that takes longer is said to be still going, never to be done; Refresh looks again', async () => {
   const { ctl, card, waits, app } = await open({ rules: { [NEW_JOB]: jobTurns(...Array.from({ length: 6 }, () => job('running')), job('succeeded', { started: [], skipped: 2, waiting: 3, limit: 3 })) } });
   await ctl.ask('scripts-write');

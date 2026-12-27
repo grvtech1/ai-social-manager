@@ -338,6 +338,9 @@ test('a voice chosen by hand is found even when more than 20 newer narrations ex
   const pinned = { ...f.pkg, voice: { ...(f.pkg.voice ?? {}), narrationAssetId: first } };
   const voice = voiceOf(f.db, '.', f.item.id, pinned);
   assert.deepEqual([voice.assetId, voice.matches, voice.measured], [first, true, true]);
+  const changed = { ...pinned, scenes: pinned.scenes.map((s, i) => (i === 0 ? { ...s, narration: `${s.narration} aur ek baat` } : s)) };
+  const old = voiceOf(f.db, '.', f.item.id, changed);
+  assert.deepEqual([old.assetId, old.matches, old.measured, old.audioUrl, old.scenes.length], [first, false, false, null, 0], 'a line changed: the chosen voice still says the old words');
   const other = voiceOf(f.db, '.', f.item.id, { ...f.pkg, voice: { narrationAssetId: 'ast_not_there' } });
   assert.deepEqual([other.matches, other.measured], [false, false]);
 });

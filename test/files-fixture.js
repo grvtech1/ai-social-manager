@@ -64,14 +64,14 @@ export function contentRouter(db) {
   return router;
 }
 
-export async function call(router, method, url, body) {
+export async function call(router, method, url, body, { viaPhone = false } = {}) {
   const u = new URL(url, 'http://127.0.0.1');
   const route = router.match(method, u.pathname);
   if (!route) return { status: 'no-route' };
   const reply = {};
   const res = { writeHead(status) { reply.status = status; }, end(value) { reply.body = JSON.parse(value); } };
   const req = Readable.from(body === undefined ? [] : [body]);
-  req.viaPhone = false;
+  req.viaPhone = viaPhone;
   req.headers = {};
   try {
     await route.handler(req, res, route.params, u);

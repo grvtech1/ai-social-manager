@@ -8,7 +8,7 @@ import { paths } from '../src/config.js';
 import { createRouter } from '../src/web/http.js';
 import { registerFiles } from '../src/web/api-files.js';
 import { PAGE_SIZE, SHEET_SIZE } from '../src/content/files-list.js';
-import { addFile, addPicturePost, addVideo, call, filesDb } from './files-fixture.js';
+import { addFile, addPicturePost, addVideo, call, contentRouter, filesDb } from './files-fixture.js';
 
 const get = async (db, query = '') => {
   const router = createRouter();
@@ -131,4 +131,17 @@ test('1,500 files and 300 videos answer in under 60 ms', async () => {
   const figures = { cold, all: await best(''), one: await best('?kind=takes'), search: await best('?q=word7%20file') };
   console.log(`# files timing ms ${JSON.stringify(Object.fromEntries(Object.entries(figures).map(([k, v]) => [k, Math.round(v)])))}`);
   for (const name of ['all', 'one', 'search']) assert.ok(figures[name] < 60, `${name}: ${Math.round(figures[name])} ms`);
+});
+
+test('where a file lies on the laptop is not told to the phone; the laptop still gets it', async () => {
+  const db = filesDb();
+  const id = addFile(db, { name: 'made up.png' });
+  const router = contentRouter(db);
+  const [atLaptop] = (await call(router, 'GET', '/api/assets')).data;
+  const [onPhone] = (await call(router, 'GET', '/api/assets', undefined, { viaPhone: true })).data;
+  assert.equal(typeof atLaptop.path, 'string');
+  assert.equal('path' in onPhone, false);
+  assert.deepEqual([onPhone.id, onPhone.url], [id, atLaptop.url]);
+  const ticked = (await call(router, 'POST', `/api/assets/${id}/privacy-checked`, undefined, { viaPhone: true })).data;
+  assert.deepEqual([ticked.privacy_checked, 'path' in ticked], [1, false]);
 });

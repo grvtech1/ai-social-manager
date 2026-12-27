@@ -219,6 +219,8 @@ const PHONE_BLOCKED = [
   [/^\/api\/reels\/render$/, 'any'],
   // Slice 8: move save/approve/suggest change editorial timelines — laptop-only writes.
   [/^\/api\/content\/[^/]+\/moves\/(save|approve|suggest)$/, 'write'],
+  // "Play it" of an effect behind him runs the cut-out model here (three FFmpeg runs and the model for each new second).
+  [/^\/api\/fx-outline$/, 'write', 'Play the effect at the laptop.'],
   // Animated presenter build + HyperFrames render: reads local rig files, copies WAV, runs reels.render — laptop only.
   [/^\/api\/content\/[^/]+\/animated-render$/, 'any'],
   // R3-PORT: the 3D reel engine runs a browser and local programs on the laptop; its preview file is laptop only too.

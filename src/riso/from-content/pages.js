@@ -14,13 +14,30 @@ const VIEWS = Object.freeze({
   galley: { say: 'a text being corrected: the title is the old wording and gets crossed out, the marked line is the new one', max: [18, 24] },
 });
 const UNKNOWN = Object.freeze({ max: [14, 12], paper: true }); // a view of a newer engine: offered by its name, and held to the strictest rule
-const viewOf = (view) => VIEWS[view] ?? { ...UNKNOWN, say: view };
+const viewOf = (view) => (Object.hasOwn(VIEWS, view) ? VIEWS[view] : { ...UNKNOWN, say: view });
 export const pageSay = (view) => viewOf(view).say;
 export const pageMax = (view) => viewOf(view).max;
 
 // a brand or an office spelled as one (ChatGPT, OpenAI, RBI): printed on a letter or a newspaper it would look like their own
 const SPELLED_NAME = /\p{Ll}\p{Lu}|(?<![\p{L}])(?!AI(?![\p{L}]))\p{Lu}{2,6}(?![\p{L}])/u;
-export const namesSomeone = (view, text) => Boolean(viewOf(view).paper) && SPELLED_NAME.test(text);
+// names that are spelled like any other word: firms and offices his videos speak about
+const KNOWN_NAMES = new Set(('aadhaar aadhar adobe airtel amazon android anthropic apple canva claude copilot deepseek facebook flipkart gemini gmail google grok ' +
+  'infosys instagram iphone irctc jio linkedin meta microsoft netflix nvidia paytm perplexity phonepe reliance samsung sebi spotify swiggy tata telegram ' +
+  'tesla twitter uber whatsapp windows youtube zomato').split(' '));
+const CAPITAL = /^[^\p{L}]*\p{Lu}/u;
+const wordsOf = (text) => text.split(/\s+/).filter(Boolean);
+/**
+ * True when a page that looks like a paper would carry a name: one spelled like a brand or an office, one of the known ones, or a word with a capital in the
+ * middle of a sentence. `said` = the whole line the words come from: it tells whether they open a sentence (there every word has a capital).
+ */
+export function namesSomeone(view, text, said = text) {
+  if (!viewOf(view).paper) return false;
+  const words = wordsOf(text);
+  if (SPELLED_NAME.test(text) || words.some((w) => KNOWN_NAMES.has(w.toLowerCase().replace(/[^\p{L}]+/gu, '')))) return true;
+  const at = said.indexOf(text);
+  const opens = at <= 0 || /[.!?:|\u0964]\s*$/.test(said.slice(0, at));
+  return words.slice(opens ? 1 : 0).some((w) => CAPITAL.test(w) && !/^[^\p{L}]*AI[^\p{L}]*$/u.test(w));
+}
 
 // The small print. A sentence that holds words of the page itself is left out: the engine refuses small print that repeats them.
 const SMALL_PRINT = Object.freeze([

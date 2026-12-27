@@ -217,7 +217,7 @@ function savedPublishRetry(db, job) {
  */
 const FOLLOWS_A_RUN = Object.freeze({
   'aiclips.': 'This job only follows AI clips that Kaggle is making, so cancelling it would not stop them. Stop the run itself: Studio, More tools, AI clips, Cancel.',
-  'cloud.': 'This job belongs to a cloud render on Kaggle, and a cloud render cannot be stopped from the app. It ends by itself.',
+  'cloud.': 'This job belongs to a cloud render on Kaggle, and a cloud render cannot be stopped from the app. It ends by itself. As long as its files are not sent, turning cloud renders off in Setup brings it back to this laptop.',
   'riso.voice.': 'This job only follows a Riso voice run on Kaggle, so cancelling it would not stop the run. Stop the run itself on its Riso page.',
 });
 

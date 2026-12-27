@@ -287,10 +287,14 @@ export function createOperationsController({ request, phone = () => false, onPho
       set({ confirm: Object.freeze({ kind, target, part, words: wordsOf(plan) }), notes: without(state.notes, part), trustFor: null });
     },
     cancelConfirm() { if (alive && state.confirm && !state.busy) set({ confirm: null, trustFor: null }); },
-    /** The confirm was confirmed. The plan is made again from what the app reports now and the phone rule of now. */
+    /** The confirm was confirmed. The plan is made again from what the app reports now and the phone rule of now; a routine's numbers are read again for it. */
     async confirmYes() {
       if (!alive || state.busy || !state.confirm) return;
       const c = state.confirm;
+      if (ROUTINES.has(c.part)) {
+        await Promise.all([readSource(c.part), readSource('jobs')]); // reading closes a question whose numbers are no longer those (fitConfirm)
+        if (!alive || state.busy || state.confirm !== c) return;
+      }
       const plan = planFor(c.kind, c.target);
       if (!plan) { set({ confirm: null, notes: withKey(state.notes, c.part, note('info', 'gone', S.said.notNow)) }); return; }
       if (!plan.allowed) { set({ confirm: null, notes: withKey(state.notes, c.part, note('error', 'laptop', S.errors.laptop)) }); return; }

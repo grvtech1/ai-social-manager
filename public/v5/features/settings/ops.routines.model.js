@@ -68,7 +68,7 @@ export const scriptsLine = (s) => topicsLine(s);
 /** The question before the scripts: the number first, then what follows a script and what it uses. */
 export function scriptsPlan(data) {
   const s = data?.scripts;
-  if (!s?.starts || isGoing('scripts', data.jobs)) return null;
+  if (!s?.starts || !data.jobs || isGoing('scripts', data.jobs)) return null; // no list of jobs = nobody knows whether it runs already
   const where = data.cloud?.cloudOn === true ? W.ask.cloud : data.cloud?.cloudOn === false ? W.ask.laptop : W.ask.either;
   return {
     part: 'scripts', title: plural(s.starts, W.ask.title), scope: scriptsNumbers(s), effect: [W.ask.sent, W.ask.after, where, W.ask.never].join(' '),
@@ -104,7 +104,7 @@ export function readWeek({ settings, bundles, approved }, now = new Date()) {
 
 export function weekPlan(data) {
   const w = data?.week;
-  if (!w?.ready || isGoing('week', data.jobs)) return null;
+  if (!w?.ready || !data.jobs || isGoing('week', data.jobs)) return null;
   return {
     part: 'week', title: fill(F.ask.title, { range: rangeOf(w.start, w.end) }), scope: plural(w.ready, F.ask.scope), effect: w.again ? `${F.ask.effect} ${F.ask.again}` : F.ask.effect,
     confirmLabel: F.ask.confirm, cancelLabel: R.keep, danger: false, request: post('/api/bundles/weekly'), reread: Object.freeze([]),
