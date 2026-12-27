@@ -12,8 +12,8 @@ import { TAKE_ID, deepFreeze, makeCtx, makeProject } from './edit-propose-fixtur
 
 const REQUEST = 'cut the slips in point 2 and fix caption spelling';
 const inputsFor = (project = makeProject(), ctx = makeCtx(), request = REQUEST) => buildInputs(project, ctx, request);
-const ALLOWED = ['line.decision', 'take.exclude', 'trim.atWord', 'caption.override', 'scene.layout', 'pace.set', 'pauses.set', 'music.set', 'sfx.set', 'point.move'];
-const NEVER = ['asset.relink', 'scene.clip', 'voice.pick', 'preset.apply', 'line.take', 'take.switch', 'point.split', 'point.duplicate', 'point.remove', 'motion.control', 'style.set', 'captions.set', 'caption.position'];
+const ALLOWED = ['line.decision', 'take.exclude', 'caption.override', 'scene.layout', 'pace.set', 'pauses.set', 'music.set', 'sfx.set', 'point.move'];
+const NEVER = ['trim.atWord', 'asset.relink', 'scene.clip', 'voice.pick', 'preset.apply', 'line.take', 'take.switch', 'point.split', 'point.duplicate', 'point.remove', 'motion.control', 'style.set', 'captions.set', 'caption.position'];
 
 test('the prompt is { system, user } text and nothing else', () => {
   const prompt = buildPrompt(inputsFor());
@@ -22,7 +22,7 @@ test('the prompt is { system, user } text and nothing else', () => {
   assert.equal(typeof prompt.user, 'string');
 });
 
-test('the system text lists the ten allowed changes, the rules and the untrusted rule, and no forbidden kind', () => {
+test('the system text lists the nine changes it may suggest, the rules and the untrusted rule, and no forbidden kind', () => {
   const { system } = buildPrompt(inputsFor());
   for (const kind of ALLOWED) assert.ok(system.includes(`"${kind}"`), kind);
   for (const kind of NEVER) assert.ok(!system.includes(kind), kind);

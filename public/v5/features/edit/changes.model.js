@@ -49,7 +49,7 @@ export function whenText(at, now) {
 }
 
 /** The screen's number of a take's word, or -1 when the screen does not show it. */
-function screenWord(doc, roll, takeId, word) {
+export function screenWord(doc, roll, takeId, word) {
   if (!roll) return takeId === doc.takeId && doc.words[word] ? word : -1;
   return roll.toWords(takeId, word, word)[0] ?? -1;
 }

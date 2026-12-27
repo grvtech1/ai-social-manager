@@ -30,6 +30,9 @@ export const GOOD = {
 };
 export const answer = (...items) => ({ items, reply: 'Here are some changes.' });
 
+/** The fixture's package cut point by point (no sentences): its captions are the render's own. */
+export const byPoint = ({ takePlan: { engine: _engine, lines: _lines, ...takePlan }, ...pkg }) => ({ ...pkg, takePlan });
+
 /** One content item with a saved version (`createdBy`), a take of 120 measured words, 8 caption cues and an open draft. */
 export function jobFixture({ createdBy = 'owner', proposals = true, aiPatch = {}, withCues = true, patch = (pkg) => pkg } = {}) {
   const db = freshDb('edit-propose-job');
@@ -83,7 +86,7 @@ export async function storeProposal(f, items, { request = 'cut the slips in poin
 
 /** The same commands applied one by one with the editor's pure function and the contexts the editor gives them: the oracle for "equals the dry run". */
 export function applyByHand(project, commands, { words = makeWords(), cues = makeCues(), duration = null, captionSource = 'project' } = {}) {
-  const contexts = { 'take.exclude': { takeWords: words, takeLimit: 60 }, 'caption.override': { cues, duration, captionSource } };
+  const contexts = { 'words.cut': { takeWords: words }, 'caption.override': { cues, duration, captionSource } };
   return commands.reduce((current, command) => applyEditorCommand(current, command, contexts[command.type] ?? {}).project, project);
 }
 

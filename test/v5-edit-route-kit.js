@@ -40,6 +40,7 @@ export const button = (dataset, extra = {}) => ({ dataset, id: '', disabled: fal
  * over.patchable: the transcript slot takes in-place patches (a route test of the patched redraw).
  * over.reads: more answers, by address (one that throws is a read that failed).
  * over.files: his files, as a file over his words needs them (over-words.js overFile).
+ * over.proposal(): what GET .../editor/proposal answers ("Ask for changes"); its ticked commands are really applied.
  * over.realCommands: false = every command is just counted (no package change).
  */
 export function server(over = {}) {
@@ -71,12 +72,19 @@ export function server(over = {}) {
     '/api/accounts': () => ({ instagram: { status: 'connected' } }),
     '/api/settings': () => ({ settings: { publishing: { platforms: ['instagram'] } } }),
     '/api/preflight': () => ({ checks: [] }),
+    ...(over.proposal ? { [`/api/content/${ID}/editor/proposal`]: () => over.proposal(state) } : {}),
     ...over.reads,
   };
   const reply = (data) => ({ ok: true, status: 200, json: async () => structuredClone({ ok: true, data }) });
   const refused = (status, error) => ({ ok: false, status, json: async () => ({ ok: false, error }) });
   const keep = (next) => { state.undo = [...state.undo, state.pkg]; state.redo = []; state.pkg = next; state.rev += 1; };
   const doWrite = (path, body) => {
+    if (path.endsWith('/propose')) return reply({ jobId: 'job_1', status: 'queued', alreadyRunning: false });
+    if (path.endsWith('/proposal/skip')) return reply({ proposal: { id: body.proposalId, state: 'skipped' } });
+    if (path.endsWith('/proposal/accept')) {
+      keep(over.proposal(state).proposal.items.filter((it) => body.pick.includes(it.index)).map((it) => it.command).reduce(apply, state.pkg));
+      return reply({ ...editor(), proposal: { id: body.proposalId, picked: body.pick } });
+    }
     if (path.endsWith('/reset')) { state.pkg = first; state.undo = []; state.redo = []; state.rev += 1; state.unreadable = false; return reply(editor()); }
     if (body.rev !== state.rev) return refused(409, { code: 'conflict', message: 'This edit changed in another window' });
     if (path.endsWith('/undo')) { state.redo = [...state.redo, state.pkg]; state.pkg = state.undo.at(-1); state.undo = state.undo.slice(0, -1); state.rev += 1; return reply(editor()); }

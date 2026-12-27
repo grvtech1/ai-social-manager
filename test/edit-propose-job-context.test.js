@@ -9,7 +9,7 @@ import { baseFacts, proposalContext } from '../src/content/edit-propose/context.
 import { refusalFor } from '../src/content/edit-propose/policy.js';
 import { nowIso } from '../src/core/util.js';
 import { TAKE_ID, makeProject } from './edit-propose-fixture.js';
-import { addSrtRender, jobFixture, withSettings } from './edit-propose-job-helpers.js';
+import { addSrtRender, byPoint, jobFixture, withSettings } from './edit-propose-job-helpers.js';
 
 const ctxOf = (f) => proposalContext(f.db, withSettings(f, {}), f.contentId, getEditorDraft(f.db, f.contentId).project);
 const render = (f, timings) => f.db.run("INSERT INTO renders (id, content_id, version_id, status, duration_s, timings_json, created_at) VALUES (?, ?, ?, 'succeeded', 41.5, ?, ?)", `rnd_${Math.random().toString(36).slice(2)}`, f.contentId, f.version.id, JSON.stringify(timings), nowIso());
@@ -67,7 +67,7 @@ test('only this video\'s takes with a saved transcript are listed', () => {
 });
 
 test('without cues in the project and without a render the captions are "not-rendered" and no cue is listed', () => {
-  const f = jobFixture({ withCues: false });
+  const f = jobFixture({ withCues: false, patch: byPoint });
   const ctx = ctxOf(f);
   assert.deepEqual(ctx.cues, []);
   assert.equal(ctx.captionSource, 'not-rendered');
@@ -105,7 +105,7 @@ test('a video without a saved version is refused in plain words', () => {
 });
 
 test('with a render and no cues in the project, the cues are read from the captions file of the render (seconds) and say so', () => {
-  const f = jobFixture({ withCues: false });
+  const f = jobFixture({ withCues: false, patch: byPoint });
   const cues = addSrtRender(f);
   const ctx = ctxOf(f);
   assert.equal(ctx.captionSource, 'render');

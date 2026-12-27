@@ -30,7 +30,7 @@ test('a good answer becomes a stored proposal: real ids, timed captions, flags, 
   assert.equal(result.by, 'ai:gemini/gemini-test');
   assert.equal(result.request, 'cut the slips in point 2 and fix caption spelling');
   assert.equal(result.reply, 'Here are some changes.');
-  assert.deepEqual(result.items.map((i) => [i.index, i.command.type]), [[0, 'take.exclude'], [1, 'pace.set'], [2, 'caption.override']]);
+  assert.deepEqual(result.items.map((i) => [i.index, i.command.type]), [[0, 'words.cut'], [1, 'pace.set'], [2, 'caption.override']]);
   assert.equal(result.items[0].command.takeId, TAKE_ID, 'the real id, not the alias the model wrote');
   assert.deepEqual(result.items[0].ask, GOOD.cut.cmd, 'what the model wrote is kept so that accepting can check it again');
   assert.deepEqual([result.items[2].command.startMs, result.items[2].command.endMs], [1000, 2200], 'caption times come from the cue');

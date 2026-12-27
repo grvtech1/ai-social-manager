@@ -6,6 +6,7 @@ import { parseJson } from '../../core/util.js';
 import { savedTranscript } from '../../media/transcript.js';
 import { assertMovableRecording, trimTakeWords } from '../edit-drafts.js';
 import { editorCaptions } from '../editor-preview.js';
+import { captionLinesFor } from '../caption-lines.js';
 import { currentVersion, latestRender } from '../store.js';
 
 const MAX_TAKES = 30; // the editor lists at most this many takes
@@ -35,9 +36,18 @@ function takesOf(db, contentId) {
   }));
 }
 
+/** On a video cut sentence by sentence: what each sentence shows on screen (seconds of its take). A fix belongs to the sentence (`lineId`), not to a caption of an older render. */
+function sentenceCaptions(pkg, takes) {
+  const words = Object.fromEntries(Object.entries(takes).map(([id, take]) => [id, take.words]));
+  const lines = new Map(pkg.takePlan.lines.map((l) => [l.id, l]));
+  const cues = (captionLinesFor(pkg, words)?.lines ?? []).filter((l) => !l.hide && l.text).map(({ id, text }) => ({ start: lines.get(id).start, end: lines.get(id).end, text, lineId: id }));
+  return { cues, durationS: null, captionSource: 'sentences' };
+}
+
 /** Caption cues (seconds), the length of the video and where the cues come from; without any, no cues and 'not-rendered'. */
-function captionsOf(db, contentId) {
+function captionsOf(db, contentId, pkg, takes) {
   try {
+    if (pkg?.takePlan?.engine === 'lines' && !pkg.editSettings?.captions?.cues?.length) return sentenceCaptions(pkg, takes);
     const found = editorCaptions(db, contentId);
     return { cues: found.cues, durationS: latestRender(db, found.versionId)?.duration_s ?? null, captionSource: found.source };
   } catch {
@@ -60,5 +70,6 @@ function orderFixed(db, contentId, pkg) {
 
 /** The whole context for one video and its draft `project`. A frozen plain object (no handle, no function). */
 export function proposalContext(db, settings, contentId, project) {
-  return Object.freeze({ ...baseFacts(db, settings, contentId), takes: takesOf(db, contentId), ...captionsOf(db, contentId), pointOrderFixed: orderFixed(db, contentId, project?.package) });
+  const takes = takesOf(db, contentId);
+  return Object.freeze({ ...baseFacts(db, settings, contentId), takes, ...captionsOf(db, contentId, project?.package, takes), pointOrderFixed: orderFixed(db, contentId, project?.package) });
 }

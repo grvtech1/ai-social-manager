@@ -10,7 +10,7 @@ import { getEditorDraft } from '../src/content/edit-drafts.js';
 import { sameProject } from '../src/content/edit-project.js';
 import { proposeEdits } from '../src/content/edit-propose/propose.js';
 import { claimNext, complete, getJob } from '../src/jobs/queue.js';
-import { GOOD, answer, applyByHand, callRoute, counts, jobFixture, mockAi, runArgs } from './edit-propose-job-helpers.js';
+import { GOOD, answer, applyByHand, callRoute, counts, jobFixture, mockAi, noGeminiKey, runArgs } from './edit-propose-job-helpers.js';
 
 const PAID = 'Suggestions use only free AI. Switch AI Edit to Free in Settings.';
 const REQUEST = 'cut the slips in point 2 and fix caption spelling';
@@ -156,7 +156,7 @@ test('a video without a saved script gets a plain refusal, not a crash', async (
 
 test('the whole flow: ask, the worker runs it, read it, tick two, use them, read it again; then Undo', async () => {
   const { f, call } = setup();
-  assert.deepEqual((await call('GET', '/proposal')).data, { status: 'none' });
+  assert.deepEqual((await call('GET', '/proposal')).data, { status: 'none', reader: 'google', canWrite: true });
   const asked = await call('POST', '/propose', { request: REQUEST });
   assert.equal((await call('GET', '/proposal')).data.status, 'queued');
   const base = getEditorDraft(f.db, f.contentId);
@@ -200,6 +200,22 @@ test('accept and skip take only {proposalId, pick} / {proposalId}: nothing else'
   const skipped = await call('POST', '/proposal/skip', { proposalId: job.id });
   assert.deepEqual(skipped.data, { proposal: { id: job.id, state: 'skipped' } });
   assert.equal((await call('GET', '/proposal')).data.state, 'skipped');
+});
+
+test('the answer says who would read his words, or why nobody can', async () => {
+  const of = async (options, patch = {}) => { const { call } = setup({ ...options, aiPatch: patch }); return (await call('GET', '/proposal')).data; };
+  assert.equal((await of({}, { ai: 'local' })).reader, 'here');
+  assert.equal((await of({ billed: true })).reader, 'main', 'the main AI may cost money: it is never asked');
+  assert.equal((await of({ createdBy: 'import' })).reader, 'baked');
+  const f = jobFixture();
+  const router = createRouter();
+  registerEditorPropose(router, { db: f.db, secrets: noGeminiKey, getSettings: () => settingsFor(f.db) });
+  const read = async () => (await callRoute(router, 'GET', `/api/content/${f.contentId}/editor/proposal`)).data;
+  assert.equal((await read()).reader, 'noKey');
+  const billed = createRouter();
+  const settings = settingsFor(f.db);
+  registerEditorPropose(billed, { db: f.db, secrets: f.secrets, getSettings: () => ({ ...settings, ai: { ...settings.ai, gemini: { ...settings.ai.gemini, freeTier: false } } }) });
+  assert.equal((await callRoute(billed, 'GET', `/api/content/${f.contentId}/editor/proposal`)).data.reader, 'billed');
 });
 
 test('a failed job is shown with its plain message and no proposal', async () => {

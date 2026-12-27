@@ -136,7 +136,7 @@ test('garbage answers never throw and nothing unsafe is ever accepted (2,400 see
       accepted += 1;
       moved = moved || a.command.type === 'point.move';
       if (moved && a.command.type === 'trim.atWord') failures.push(`${i}: a trim accepted after a move`);
-      const ok = AI_KINDS.includes(a.command.type) && typeof a.index === 'number' && a.why.length > 0 && a.why.length <= 160 && unsafeKind(a.why) === null && !/[<>]/.test(a.why);
+      const ok = [...AI_KINDS, 'words.cut'].includes(a.command.type) && typeof a.index === 'number' && a.why.length > 0 && a.why.length <= 160 && unsafeKind(a.why) === null && !/[<>]/.test(a.why);
       if (!ok) failures.push(`${i}: unsafe accepted ${JSON.stringify(a)}`);
       try { parseEditorCommand(a.command); } catch { failures.push(`${i}: accepted command the editor refuses`); }
       if (a.command.type === 'caption.override' && !isPlainCaption(a.command.text)) failures.push(`${i}: impure caption`);

@@ -1,0 +1,267 @@
+// "Ask for changes" on the Edit screen: the wiring. He writes what should be different; the server asks the free AI (a job), and the answer comes back as a
+// list. He hears each place, ticks what he wants, and "Do these" puts it into his draft as one step of the page's own queue (one Undo). Browser only; the
+// rules are ask.model.js, the markup ask.view.js, the waiting ask.watch.js.
+import { drawParts } from '../../core/draw-parts.js';
+import { makeReturn, withReturn } from '../../core/return-target.js';
+import { ASK as A } from '../../strings/en.ask.js';
+import { SUGGEST_LIMITS, checkRequest } from '../../../js/editor-suggest-model.js';
+import { askItems, errorText, failedText, firstTicks, hinder, leftOver, misfitsOf, phaseOf, replyOf, wishesFor } from './ask.model.js';
+import { askLine, askPanel } from './ask.view.js';
+import { createWatch } from './ask.watch.js';
+
+const SWITCH = '#/settings/ai?field=aiEdit.proposals';
+const MOST_TRIES = 20; // the server's "try again" count
+const BESIDE = 1; // s heard before and after a place
+const OPEN = Object.freeze({ list: 'h2', form: '#e-ask-text' });
+
+/**
+ * state() -> { s, doc, clock }; run(task, opts): the page's queue; blocked(): the draft is of an older version; apply(draft); only: play.only.js; touched(): the
+ * words of the last change; undo(); quiet(): another question has the black button; onOpen(): the other panels close; onMarks(): the words are drawn anew;
+ * onHead(): the head is drawn anew (which button is black).
+ */
+export function createAsk({ root, api, id, signal, state, run, blocked, apply, only, stopPlay = () => {}, touched = () => null, undo = () => {}, quiet = () => false, onOpen = () => {}, onMarks = () => {}, onHead = () => {}, win = globalThis, now = Date.now }) {
+  const $ = (sel) => root.querySelector(sel);
+  const base = `/api/content/${encodeURIComponent(id)}/editor`;
+  let shown = false;
+  let on = null; // the switch, as the settings and then the server say; null: not looked at yet
+  let view = null; // the server's last answer
+  let text = ''; // his wish, as it stands in the box
+  let seed = ''; // ... and as it was when the box was drawn
+  let last = { wish: '', tries: 0 }; // the wish asked last on this page
+  let busy = false;
+  let late = false;
+  let say = null;
+  let done = null; // { n, rev }: what "Do these" put in, until the edit moves on
+  let picked = { id: null, ticks: new Set(), misfits: new Map() };
+  let marked = [];
+  let drawn = { slot: null, markup: '', line: null, lineText: '' };
+
+  const rev = () => state().s.draft.rev;
+  const phase = () => phaseOf(view, rev());
+  const facts = () => { const { s, doc, clock } = state(); return { doc, clock, roll: s.take.roll, pkg: s.plan, settings: s.raw.settings, speed: s.speed }; };
+  const items = () => (phase() === 'ready' ? askItems(view, facts()) : []);
+  const stops = () => hinder({ enabled: on, reader: view?.reader, canWrite: view?.canWrite });
+  const tell = (words) => { win.setTimeout(() => { const line = $('#e-asksay'); if (line && !signal?.aborted) line.textContent = words; }, 30); };
+  const report = (words, bad = false) => { say = { text: words, bad }; tell(words); };
+  const playing = () => { const key = only.key(); return typeof key === 'string' && key.startsWith('ask:') ? Number(key.slice(4)) : null; };
+  const watch = createWatch({ read: () => read(), late: () => { late = true; draw(); }, signal, win, now });
+
+  // ---- the server ----
+  /** The answer as it is now. The first read, each look while the AI works, and after a press that was refused. */
+  async function read() {
+    try {
+      const answer = await api('GET', `${base}/proposal`);
+      if (signal?.aborted) return;
+      const was = view && phase();
+      view = answer;
+      on = true;
+      if (phase() === 'asking') watch.next(); else { watch.stop(); late = false; if (was === 'asking') came(); }
+    } catch (err) {
+      if (signal?.aborted) return;
+      if (err?.code === 'suggest_not_enabled') { on = false; watch.stop(); } else if (view && phase() === 'asking') watch.next(); // one look got lost: the next one comes
+      else if (shown) report(errorText(err), true);
+    }
+    draw();
+  }
+  /** The answer has just come: said once, and his list is ticked anew. */
+  function came() {
+    const is = phase();
+    fillBox();
+    if (is === 'failed') report(A.failed.replace('{why}', () => failedText(view.error)), true);
+    else { say = null; const n = items().length; tell(is === 'ready' ? (n ? (n === 1 ? A.lineReadyOne : A.lineReadyMany.replace('{n}', String(n))) : A.empty) : A.stale); }
+  }
+
+  const wishNow = () => { const typed = $('#e-ask-text')?.value; return typeof typed === 'string' && typed !== '' ? typed : text; };
+  /** His wish goes to the server in the queue's turn, so that the AI reads the words as his last press left them. */
+  function send() {
+    text = wishNow();
+    const asked = checkRequest(text);
+    if (!asked.ok) { report(A.short, true); draw(); $('#e-ask-text')?.focus?.({ preventScroll: true }); return undefined; }
+    if (busy || blocked()) return undefined;
+    last = { wish: asked.text, tries: last.wish === asked.text ? Math.min(MOST_TRIES, last.tries + 1) : 1 };
+    busy = true; say = null; done = null; seed = text; draw();
+    return run(async () => {
+      try {
+        const { jobId, status } = await api('POST', `${base}/propose`, { request: last.wish, attempt: last.tries });
+        view = { ...view, id: jobId, status, request: last.wish, state: undefined, proposal: undefined, error: undefined };
+        tell(A.working);
+        watch.stop(); late = false; watch.next();
+      } catch (err) {
+        if (err?.code === 'suggest_not_enabled') on = false;
+        report(errorText(err), true);
+      }
+    }, { readOnly: true }).finally(() => { busy = false; settle('h2'); });
+  }
+
+  /** Draws, and keeps the keyboard in the panel when the button he pressed is gone. */
+  function settle(to) {
+    if (signal?.aborted) return;
+    const had = $('#e-ask')?.contains(win.document?.activeElement) === true;
+    draw();
+    if (shown && (had || win.document?.activeElement === win.document?.body)) $(`#e-ask ${to}`)?.focus?.({ preventScroll: true });
+  }
+
+  /** "Do these": the ticked ones become one step of his edit. */
+  function use() {
+    const pick = items().map((it) => it.index).filter((i) => ticksNow().has(i)).sort((a, b) => a - b);
+    if (busy || !pick.length || blocked()) return undefined;
+    const proposalId = view.id;
+    leaveItem();
+    busy = true; say = null; draw();
+    return run(async () => {
+      try {
+        const { proposal, ...draft } = await api('POST', `${base}/proposal/accept`, { proposalId, pick });
+        apply(draft);
+        view = { ...view, state: 'accepted' };
+        text = ''; last = { wish: '', tries: 0 };
+        done = { n: proposal.picked.length, rev: rev() };
+        tell(done.n === 1 ? A.doneOne : A.doneMany.replace('{n}', String(done.n)));
+      } catch (err) {
+        await refused(err);
+        throw err;
+      }
+    }, { retry: false, onError: () => 'said' }).finally(() => { busy = false; settle('h2'); });
+  }
+  /** The server did not take them: what does not fit is unticked with its reason; else the answer is read again, for it may be used, out of date, or saved after all. */
+  async function refused(err) {
+    const misfits = misfitsOf(err);
+    if (misfits.size) { picked = { ...picked, misfits, ticks: new Set([...picked.ticks].filter((i) => !misfits.has(i))) }; say = null; tell([...misfits.values()][0]); return; }
+    await read();
+    report(errorText(err), true);
+  }
+
+  /** "None of these": the list is put away, his edit stays as it is. */
+  function none() {
+    if (busy) return undefined;
+    const proposalId = view.id;
+    leaveItem();
+    busy = true; draw();
+    return run(async () => {
+      try {
+        await api('POST', `${base}/proposal/skip`, { proposalId });
+        view = { ...view, state: 'skipped' };
+        report(A.skipped);
+      } catch (err) { await refused(err); }
+    }, { readOnly: true }).finally(() => { busy = false; settle('h2'); });
+  }
+
+  // ---- the list ----
+  function ticksNow() {
+    if (picked.id !== view?.id) picked = { id: view?.id, ticks: new Set(firstTicks(items())), misfits: new Map() };
+    return picked.ticks;
+  }
+  function tick(index, yes) {
+    const ticks = new Set(ticksNow());
+    if (yes) ticks.add(index); else ticks.delete(index);
+    picked = { ...picked, ticks };
+    draw();
+  }
+  /** The words of an item stand marked in the text while it plays, and come into view. */
+  function mark(words) { marked = words; onMarks(); }
+  function leaveItem() { if (playing() !== null) { stopPlay(); only.release(); } if (marked.length) mark([]); }
+  function play(index) {
+    if (playing() === index) { stopPlay(); only.release(); draw(); return; }
+    const it = items().find((x) => x.index === index);
+    if (!it?.play) return;
+    mark(Array.from({ length: it.play.toWord - it.play.fromWord + 1 }, (_, n) => it.play.fromWord + n));
+    $(`.ln[data-line="${it.k}"]`)?.scrollIntoView({ block: 'center' });
+    only.start(`ask:${index}`, it.play, { beside: BESIDE });
+    draw();
+  }
+
+  // ---- drawing ----
+  function markup() {
+    const stop = stops();
+    const is = phase();
+    if (stop && is !== 'ready') return askPanel({ hinder: { text: stop.text, href: stop.settings ? withReturn(SWITCH, makeReturn({ route: 'edit', id })) : '' } });
+    if (is === 'asking') return askPanel({ wait: { wish: view.request, late }, say });
+    const list = items();
+    if (list.length) return askPanel({ say, list: { items: list, ticks: ticksNow(), misfits: picked.misfits, playing: playing(), canWrite: view.canWrite !== false && !stop, busy, main: !quiet(), left: leftOver(view) } });
+    const old = say ? null : is === 'failed' ? { text: A.failed.replace('{why}', () => failedText(view.error)), bad: true } : is === 'stale' ? { text: A.stale, bad: false } : null;
+    return askPanel({ say: say ?? old, done: done && done.rev === rev() ? { n: done.n, undo: true, play: Boolean(touched()) } : null, empty: is === 'ready' ? { reply: replyOf(view), left: leftOver(view) } : null,
+      form: { text: seed, wishes: wishesFor(state().s.pkg), reader: view?.reader, again: ['failed', 'stale', 'ready'].includes(is), main: !quiet() && !(done && done.rev === rev()), busy } });
+  }
+  /** The wish he asked with stands in the box again when it got no answer he could use. */
+  function fillBox() { if (!text && ['failed', 'stale'].includes(phase())) text = String(view.request ?? '').slice(0, SUGGEST_LIMITS.ASK_MAX); seed = text; }
+
+  function drawLine() {
+    const slot = $('#e-askline');
+    if (!slot) return;
+    const is = phase();
+    const lines = !shown && on ? String(askLine({ phase: is === 'failed' && !last.wish ? 'none' : is, n: items().length })) : ''; // a failure of another day is no news
+    if (slot === drawn.line && lines === drawn.lineText) return;
+    slot.innerHTML = lines;
+    drawn = { ...drawn, line: slot, lineText: lines };
+  }
+  /** Called after every redraw of the screen. Written only where something differs: what he types, the focus and the scroll stay. */
+  function draw() {
+    const slot = $('#e-ask');
+    if (!slot || !state().doc || signal?.aborted) return;
+    $('.edit-page')?.classList?.toggle('askopen', shown);
+    drawLine();
+    const next = shown ? String(markup()) : '';
+    if (slot === drawn.slot && next === drawn.markup) return;
+    if (slot === drawn.slot && shown && drawn.markup) drawParts(slot, next); else slot.innerHTML = next;
+    drawn = { ...drawn, slot, markup: next };
+    for (const box of slot.querySelectorAll?.('[data-askpick]') ?? []) box.checked = picked.ticks.has(Number(box.dataset.askpick)); // what he ticked himself is not in the markup
+    onHead();
+  }
+
+  function open() {
+    if (!shown) {
+      onOpen(); // one panel beside his words at a time
+      shown = true;
+      say = null;
+      fillBox();
+      draw();
+      if (on === null || (on && !view)) read();
+    }
+    $(`#e-ask ${stops() || items().length || phase() === 'asking' ? OPEN.list : OPEN.form}`)?.focus?.({ preventScroll: true });
+  }
+  function close({ focus = false } = {}) {
+    if (!shown) return;
+    text = wishNow();
+    leaveItem();
+    shown = false;
+    say = null;
+    draw();
+    if (focus) ($('#e-askline button') ?? $('#e-more'))?.focus?.({ preventScroll: true });
+  }
+  function wish(key) {
+    text = A.wishes[key] ?? '';
+    seed = text;
+    const box = $('#e-ask-text');
+    draw();
+    if (box) { box.value = text; box.focus?.({ preventScroll: true }); }
+  }
+
+  const DO = Object.freeze({ open, show: open, close: () => close({ focus: true }), send, wish, do: use, none, look: () => { late = false; read(); }, play: (n) => play(Number(n)), hear: () => { const words = touched(); if (words) only.start('changed', words, { beside: BESIDE }); }, undo });
+  root.addEventListener('click', (ev) => {
+    const t = ev.target.closest?.('button');
+    const want = t?.dataset?.askfor;
+    if (!want || t.disabled || t.getAttribute('aria-disabled') === 'true') return;
+    const [what, arg] = want.split(':');
+    DO[what]?.(arg);
+  }, { signal });
+  root.addEventListener('input', (ev) => { if (ev.target.id === 'e-ask-text') text = ev.target.value; }, { signal });
+  root.addEventListener('change', (ev) => { const n = ev.target.dataset?.askpick; if (n !== undefined) tick(Number(n), ev.target.checked === true); }, { signal });
+
+  /** Escape puts the panel away; true when the key was used. */
+  function key(ev) {
+    if (!shown || ev.key !== 'Escape') return false;
+    ev.preventDefault();
+    close({ focus: true });
+    return true;
+  }
+
+  return Object.freeze({
+    draw, key, close: () => close(),
+    /** The screen is up: an answer that waits, or is on its way, is found again. */
+    start() { on = state().s.raw.settings?.aiEdit?.proposals === true; if (on) read(); },
+    /** The player started or stopped, or something else plays now. */
+    playing() { if (!shown) return; if (playing() === null && marked.length) mark([]); draw(); },
+    marked: () => marked,
+    /** While he asks or ticks here, the black button of the screen is quiet. */
+    black: () => shown && !stops() && phase() !== 'asking' && !(done && done.rev === rev()),
+  });
+}

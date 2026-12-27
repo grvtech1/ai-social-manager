@@ -140,7 +140,10 @@ function excludeCheck(command, world) {
   if (to > take.limitS + EPSILON) return { reason: 'The cut is outside the take' };
   const guard = touched(world, command.takeId, from, to);
   if (guard) return touches(guard);
-  return { ...plainCheck(command), context: { takeWords: take.words, takeLimit: take.limitS }, cutS: to - from };
+  // The model's short cut becomes the cut he makes by hand: an excluded range would make the join drop the whole telling of
+  // that sentence (edit-words.js), and the Edit screen would not show it.
+  const cut = { type: 'words.cut', takeId: command.takeId, ranges: [{ firstWord, lastWord }], cut: true };
+  return { ...plainCheck(cut), context: { takeWords: take.words }, cutS: to - from };
 }
 
 function trimCheck(command, world) {
@@ -166,6 +169,10 @@ function captionCheck(command, world) {
   if (!isPlainCaption(command.text)) return { reason: 'Caption text must stay plain text: no markup, tags, links or hidden characters' };
   if (changesAllCapitals(cue.text, command.text)) return { reason: 'All-capital captions are not changed by suggestions: edit them yourself' };
   if (!isSpellingOnly(cue.text, command.text)) return { reason: 'AI changed what you said: suggestions may only fix spelling' };
+  if (cue.lineId) {
+    const words = world.takes.get(world.lines.get(cue.lineId)?.takeId)?.words;
+    return { ...plainCheck({ type: 'caption.line', lineId: cue.lineId, text: command.text }), context: { takeWords: words ?? [] }, flags: [CHECK_AGAINST_VOICE] };
+  }
   const timed = { ...command, startMs: Math.round(cue.start * 1000), endMs: Math.round(cue.end * 1000) };
   return { ...plainCheck(timed), context: { cues: world.cues, duration: world.durationS, captionSource: world.captionSource }, flags: [CHECK_AGAINST_VOICE] };
 }
@@ -191,7 +198,7 @@ function prepare(command, world) {
   }
 }
 
-const BY_ID = { 'point.move': (c) => [`move:${c.sceneId}`], 'line.decision': (c) => [`line:${c.lineId}`], 'scene.layout': (c) => [`layout:${c.sceneId}`], 'caption.override': (c) => [`caption:${c.cueIndex}`], 'trim.atWord': (c) => [`trim:${c.sceneIndex}:${c.side}`] };
+const BY_ID = { 'point.move': (c) => [`move:${c.sceneId}`], 'line.decision': (c) => [`line:${c.lineId}`], 'scene.layout': (c) => [`layout:${c.sceneId}`], 'caption.override': (c) => [`caption:${c.cueIndex}`], 'caption.line': (c) => [`caption:${c.lineId}`], 'trim.atWord': (c) => [`trim:${c.sceneIndex}:${c.side}`] };
 const BY_FIELD = new Set(['pace.set', 'pauses.set', 'music.set', 'sfx.set']);
 
 /** What a command decides, so that two that decide the same thing differently are seen: one key per id, or per control. */

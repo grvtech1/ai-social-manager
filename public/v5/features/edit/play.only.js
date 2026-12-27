@@ -6,6 +6,17 @@ import { playSpans } from './play.model.js';
 /** The kept stretches of the video between two seconds of his recording. */
 export const within = (spans, { from, to }) => spans.map((s) => ({ ...s, from: Math.max(s.from, from), to: Math.min(s.to, to) })).filter((s) => s.to > s.from);
 
+/** The stretch with `s` more seconds of the video before and after it; what is cut there is stepped over. */
+export function widened(spans, { from, to }, s) {
+  const grow = (list, start, end) => list.reduce(({ at, left }, x) => {
+    const room = Math.abs(end(x) - start(x));
+    return left <= 0 ? { at, left } : { at: start(x) + Math.sign(end(x) - start(x)) * Math.min(room, left), left: left - room };
+  }, { at: null, left: s }).at;
+  const before = grow(within(spans, { from: 0, to: from }).reverse(), (x) => x.to, (x) => x.from);
+  const after = grow(within(spans, { from: to, to: Infinity }), (x) => x.from, (x) => x.to);
+  return { from: before ?? from, to: after ?? to };
+}
+
 /** state() -> { doc, clock }; player: { play(), stop(), seek(t), paused() }; changed(): another stretch plays, or none. */
 export function createPlayOnly({ state, player, changed = () => {} }) {
   let only = null; // { key, from, to } in seconds of his recording
@@ -13,10 +24,12 @@ export function createPlayOnly({ state, player, changed = () => {} }) {
   return Object.freeze({
     /** Which stretch plays now, by the name `start` gave it; null when it is not one of these. */
     key: () => only?.key ?? null,
-    start(key, { fromWord, toWord }) {
-      const { words } = state().doc;
+    /** `beside`: seconds of the video heard before and after these words too. */
+    start(key, { fromWord, toWord }, { beside = 0 } = {}) {
+      const { doc, clock } = state();
+      const range = { from: doc.words[fromWord].start, to: doc.words[toWord].end };
       player.stop();
-      set({ key, from: words[fromWord].start, to: words[toWord].end });
+      set({ key, ...(beside ? widened(playSpans(doc, clock.pace), range, beside) : range) });
       player.seek(only.from);
       player.play();
     },
