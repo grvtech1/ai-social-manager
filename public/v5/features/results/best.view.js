@@ -13,7 +13,7 @@ const day = at => new Date(at).toLocaleDateString('en-IN', { day: 'numeric', mon
 function headline({ views, platform, usual, times }) {
   const words = { views: number(views), platform: names[platform], usual: number(usual) };
   if (times === null) return fmt(T.plain, words);
-  if (times >= AHEAD) return fmt(T.times, { ...words, times: times.toLocaleString('en-IN', { maximumFractionDigits: 1 }) });
+  if (times >= AHEAD) return fmt(T.times, { ...words, times: times.toLocaleString('en-IN', { maximumFractionDigits: times < 10 ? 1 : 0 }) });
   return fmt(times < UNDER ? T.under : T.about, words);
 }
 

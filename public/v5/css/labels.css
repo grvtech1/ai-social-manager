@@ -1,10 +1,9 @@
 /* The small paper labels under the bar. One row; on a narrow screen it moves sideways inside itself, the page does not. */
-.labels { display: flex; gap: 8px; max-width: 1240px; margin: 8px auto 0; padding: 2px 40px 4px; overflow-x: auto; scrollbar-width: none; }
+.labels { display: flex; gap: 8px; max-width: 1240px; margin: 8px auto 0; padding: 2px 28px 4px; overflow-x: auto; scrollbar-width: none; }
 .labels a { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; background: var(--card); box-shadow: var(--sh-flat); color: var(--ink); font-size: var(--fs-help); font-weight: 700; text-decoration: none; white-space: nowrap; }
 .labels a:nth-child(odd) { transform: rotate(-.6deg); }
 .labels a:hover { box-shadow: var(--sh); }
 .labels a[aria-current="page"] { background: var(--yellow); }
 .labels a:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
 .labels b { font-weight: 900; }
-@media (max-width: 1080px) { .labels { padding-inline: 28px; } }
 @media (max-width: 620px) { .labels { padding-inline: 16px; } }

@@ -41,6 +41,8 @@ test('a best video near the usual, under it, or beside a tiny usual is said hone
   assert.match(text(bestView(bestModel(many([210, 200, 195]), now))), /210 views on YouTube, about your usual/);
   const under = [...many([100, 110]), post('a', 900, { days: 40 }), post('b', 950, { days: 41 }), post('c', 990, { days: 42 })];
   assert.match(text(bestView(bestModel(under, now))), /110 views on YouTube, under your usual of 900/);
+  // From ten times on, a part of a time says nothing: a whole number.
+  assert.match(text(bestView(bestModel(many([12400, 245, 232, 220]), now))), /12,400 views on YouTube, 52 times your usual/);
   assert.equal(text(bestView(bestModel(many([8, 2, 1]), now))).includes('times'), false);
 });
 
