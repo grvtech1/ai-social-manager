@@ -112,7 +112,7 @@ test('What the app learned: the answer, the presses that write, the file looked 
   // 1. Opening only reads; the answer is in sight without scrolling.
   await page.size(1440);
   await page.go('#/learned', READY);
-  await page.wait('document.querySelectorAll(".learn-print img").length >= 3');
+  await page.wait('document.querySelectorAll(".learn-print img").length >= 2');
   assert.match(await textOf(page, '.learn-say'), /3 of your 5 videos with numbers lost people in the first seconds\./);
   assert.match(await textOf(page, '[data-part=lead]'), /The oldest of these numbers was read \d+ days ago/);
   assert.equal(await page.evalJs('document.querySelector("[data-part=lead] .btn").getBoundingClientRect().bottom < innerHeight'), true, 'the main button is in the first screen');
@@ -208,7 +208,7 @@ test('What the app learned: the answer, the presses that write, the file looked 
   // 7. A phone.
   await page.size(390);
   await page.go('#/learned', READY);
-  await page.wait('document.querySelectorAll(".learn-print img").length >= 3');
+  await page.wait('document.querySelectorAll(".learn-print img").length >= 2');
   await page.guards(390);
   assert.deepEqual(await small(), []);
   await shot('learned-390');

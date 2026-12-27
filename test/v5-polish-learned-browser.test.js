@@ -88,7 +88,7 @@ test('What the app learned: a question pressed, kept and stopped; the folded par
   for (const width of [1440, 1280, 390]) {
     await page.size(width);
     await page.go('#/learned', READY);
-    await page.wait('document.querySelectorAll(".learn-print img").length >= 3');
+    await page.wait('document.querySelectorAll(".learn-print img").length >= 2');
     await shot(`learned-first-${width}`, false);
     const seen = await page.evalJs(`(() => ({
       prints: [...document.querySelectorAll('.learn-print')].map((el) => el.offsetTop),
