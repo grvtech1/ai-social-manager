@@ -32,6 +32,8 @@ export const editApi = (api) => {
     // Apply = one new version of the video (src/content/edit-drafts.js applyEditorDraft): the OK is taken back, if any.
     apply: (id, rev) => draft(id, 'apply')(rev),
     lineAction: (id, step, body) => api('POST', `/api/content/${enc(id)}/editor/line-actions/${enc(step)}`, body),
+    // "Fine as it is" under a sentence that leans on a cut one (api-editor-loose.js).
+    looseFine: (id, lineId) => api('POST', `/api/content/${enc(id)}/editor/loose-ends/fine`, { lineId }),
     cleanup: (id, rev) => draft(id, 'cleanup')(rev),
     undoCleanup: (id, rev) => draft(id, 'cleanup/undo')(rev),
     editor: (id) => api('GET', `/api/content/${enc(id)}/editor`),
