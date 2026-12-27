@@ -89,7 +89,7 @@ export function createHear({ player, like, select, find, draw, drawText, say, en
       moved();
       player.seek(pieceOf(h).from);
       player.play();
-      if (endsInCuts(h)) say(fmt(F.hearSay, { n: lines.length }));
+      if (endsInCuts(h)) say(fmt(globalThis.matchMedia?.('(hover: none) and (pointer: coarse)').matches ? F.hearSayTouch : F.hearSay, { n: lines.length }));
     },
     onTime(t) {
       if (!h) return;

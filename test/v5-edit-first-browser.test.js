@@ -110,6 +110,7 @@ test('the first edit on Edit: asked, heard, cut, undone; places opened; keyboard
     await sleep(700);
     assert.equal(await page.evalJs('document.querySelector("#e-video").playbackRate'), 1.5);
     await shot(page, '1440-hear');
+    assert.notEqual(await page.evalJs('getComputedStyle(document.querySelector(".fe-bar .fe-key")).display'), 'none', 'with a keyboard the key is named');
     assert.match(await page.evalJs('document.querySelector(".fe-bar").textContent'), /Keep this one.*Like this one at \d:\d\d\?/);
     await click(page, '[data-first="keepit"]');
     await slipSays(page, 'Hearing 4 of 10');
@@ -167,10 +168,20 @@ test('the first edit on Edit: asked, heard, cut, undone; places opened; keyboard
     await t.test(`${width}: no sideways scroll, fingers fit, and it can be answered`, async () => {
       while (app.state.undo.length) { app.state.pkg = app.state.undo.at(-1); app.state.undo = app.state.undo.slice(0, -1); app.state.rev += 1; }
       await page.size(width);
+      await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
       await page.go('#/videos', 'location.hash === "#/videos"');
       await page.go(`#/edit/${ID}`, READY);
       await sleep(900);
       assert.ok(await sideways(page) <= 0, 'sideways');
+      const high = (height) => page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+      await high(700); // a phone that shows its browser bars
+      await sleep(200);
+      await shot(page, `${width}x700-top`);
+      const at = await page.evalJs('Object.fromEntries([["way", ".etop .back"], ["name", ".etop .vt"], ["steps", ".etop .steps"], ["saved", ".etop .saved"], ["title", ".ehead h1"], ["next", "#e-next"], ["player", "#e-preview"], ["slip", ".fe-slip"], ["hear", "[data-first=\\"hear:again\\"]"], ["cut", "[data-first=\\"cut:again\\"]"]].map(([k, q]) => { const r = document.querySelector(q).getBoundingClientRect(); return [k, [Math.round(r.top), Math.round(r.bottom)]]; }))');
+      t.diagnostic(`${width}: ${JSON.stringify(at)}`);
+      await high(844);
+      await sleep(200);
+      if (width === 390) assert.ok(Math.max(at.hear[1], at.cut[1]) <= 700, `both buttons are whole in 390 x 700: ${JSON.stringify(at)}`);
       await shot(page, `${width}-top`);
       const first = await page.evalJs('(() => { const box = (q) => document.querySelector(q).getBoundingClientRect(); const row = [...document.querySelectorAll(".ehead .row > .btn, .ehead .emore > summary")].map((b) => b.getBoundingClientRect()); return { cut: Math.round(box("[data-first=\\"cut:again\\"]").bottom), captions: box("#e-fold").top > box("#e-doc").bottom - 1, over: row.some((a, i) => row.some((b, j) => i < j && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1)), cutText: [...document.querySelectorAll(".ehead .row .btn")].filter((b) => b.scrollWidth > b.clientWidth + 1).length }; })()');
       assert.deepEqual({ ...first, cut: first.cut <= 844 || width < 390 ? true : first.cut }, { cut: true, captions: true, over: false, cutText: 0 });
@@ -186,6 +197,7 @@ test('the first edit on Edit: asked, heard, cut, undone; places opened; keyboard
       assert.ok(await sideways(page) <= 0, 'sideways while it plays');
       const seen = await page.evalJs('(() => { const a = document.querySelector("#e-first").getBoundingClientRect(); const b = document.querySelector(".fe-bar [data-first=keepit]").getBoundingClientRect(); return { stop: a.top >= -1 && a.top < innerHeight, keep: b.top >= a.bottom - 1 && b.bottom <= innerHeight }; })()');
       assert.deepEqual(seen, { stop: true, keep: true }, 'the slip and "Keep this one" are both in view');
+      assert.equal(await page.evalJs('getComputedStyle(document.querySelector(".fe-bar .fe-key")).display'), 'none', 'no key is named where there is no keyboard');
       await click(page, '[data-first="stop"]');
       await click(page, '[data-first^="open:"]');
       await shot(page, `${width}-open`);
@@ -200,6 +212,7 @@ test('the first edit on Edit: asked, heard, cut, undone; places opened; keyboard
         await shot(page, '390-answered-slip');
       }
       assert.ok(await sideways(page) <= 0, 'sideways with a place open');
+      await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
     });
   }
 
