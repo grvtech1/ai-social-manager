@@ -64,6 +64,18 @@ test('a photo: saved and read first, one request for a double press, then the sh
   assert.equal(flow.state().say, P.addedPhoto);
 });
 
+test('a photo on the cover empties nothing he typed for a slide, nor the picture he picked', async () => {
+  const { flow, app } = rig();
+  flow.open('real');
+  await flow.search();
+  flow.typed('heading', 'Kept words');
+  flow.file(PNG);
+  await flow.use(0, 'cover');
+  assert.equal(flow.state().heading, 'Kept words');
+  assert.equal(app.words.heading, 'Kept words');
+  assert.equal(flow.state().file, PNG);
+});
+
 test('nothing is added while his words are not saved, while the app draws, or when the post can no longer be changed', async () => {
   for (const [options, why] of [[{ saved: false }, P.notSaved], [{ job: { type: 'imagepost.make' } }, P.wait], [{ open: false }, P.moved]]) {
     const { app, flow, names } = rig(options);

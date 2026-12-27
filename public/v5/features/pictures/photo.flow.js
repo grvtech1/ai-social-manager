@@ -10,7 +10,9 @@ import { Q_MIN, USAGE, afterOf, captionMax, hasAsset, ownProblem, photoBody, pho
 
 const P = MORE.photo;
 export const KEPT = Object.freeze(['q', 'heading', 'line', 'credit']);
-const CLEAN = Object.freeze({ heading: '', line: '', credit: '', tick: false, rights: false, file: null, asset: null, picked: null, error: '' });
+// what is emptied once a picture is in: only what went with it (a heading he typed is not lost by putting a photo on the cover)
+const SENT = Object.freeze({ cover: [], slide: ['heading', 'line'], own: ['heading', 'line', 'credit', 'tick', 'rights', 'file', 'asset'] });
+const EMPTY = Object.freeze({ heading: '', line: '', credit: '', tick: false, rights: false, file: null, asset: null });
 
 /**
  * calls = moreApi(); editor = { saveNow(), doc(), view() }; reload() reads the post again (throws when it cannot); raw() = the last reading;
@@ -18,7 +20,7 @@ const CLEAN = Object.freeze({ heading: '', line: '', credit: '', tick: false, ri
  */
 export function createPhoto({ calls, editor, reload, raw, kept, at = () => 0, onChange = () => {} }) {
   const words = Object.fromEntries(KEPT.map((k) => [k, kept.read(k)]));
-  let st = Object.freeze({ ...CLEAN, ...words, open: false, way: 'real', rows: null, searching: false, kind: 'screenshot', usage: 'owned', busy: '', say: '' });
+  let st = Object.freeze({ ...EMPTY, picked: null, error: '', ...words, open: false, way: 'real', rows: null, searching: false, kind: 'screenshot', usage: 'owned', busy: '', say: '' });
   const assign = (patch) => { st = Object.freeze({ ...st, ...patch }); return st; };
   const set = (patch) => { assign(patch); onChange(st); };
 
@@ -70,12 +72,17 @@ export function createPhoto({ calls, editor, reload, raw, kept, at = () => 0, on
   }
 
   const read = async () => { try { await reload(); return true; } catch { return false; } };
-  const done = (say) => { for (const k of ['heading', 'line', 'credit']) kept.keep(k, ''); set({ ...CLEAN, busy: '', open: false, say }); };
+  /** `sent` = 'cover', 'slide' or 'own'. The sheet closes, unless he has turned it to the other way meanwhile. */
+  const done = (sent, say) => {
+    for (const k of SENT[sent]) if (KEPT.includes(k)) kept.keep(k, '');
+    const way = sent === 'own' ? 'own' : 'real';
+    set({ ...Object.fromEntries(SENT[sent].map((k) => [k, EMPTY[k]])), picked: null, error: '', busy: '', open: st.way === way ? false : st.open, say });
+  };
   /** A request failed: the reason, or (no clear reply) what the app holds now. `arrived()` = the picture is there. */
-  async function failed(err, arrived, say) {
+  async function failed(err, arrived, sent, say) {
     const known = await read();
     if (!lostReply(err)) { set({ busy: '', error: fmt(P.failed, { why: whyText(err) }) }); return; }
-    if (known && arrived()) done(say);
+    if (known && arrived()) done(sent, say);
     else set({ busy: '', error: P.unsure });
   }
 
@@ -89,9 +96,9 @@ export function createPhoto({ calls, editor, reload, raw, kept, at = () => 0, on
     const doc = editor.doc();
     const before = pictureSignature(doc);
     const body = photoBody({ title: row.title, use, heading: st.heading, line: st.line, after: afterOf(doc, st.picked, at()) }, captionMax(raw()));
-    try { await calls.addPhoto(body); } catch (err) { await failed(err, () => pictureSignature(editor.doc()) !== before, P.addedPhoto); return; }
+    try { await calls.addPhoto(body); } catch (err) { await failed(err, () => pictureSignature(editor.doc()) !== before, use, P.addedPhoto); return; }
     await read();
-    done(P.addedPhoto);
+    done(use, P.addedPhoto);
   }
 
   async function addOwn() {
@@ -113,9 +120,9 @@ export function createPhoto({ calls, editor, reload, raw, kept, at = () => 0, on
     }
     const doc = editor.doc();
     const body = shotBody({ assetId: asset.id, kind, heading: st.heading, line: st.line, credit: st.credit, after: afterOf(doc, st.picked, at()) }, captionMax(raw()));
-    try { await calls.addShot(body); } catch (err) { await failed(err, () => hasAsset(editor.doc(), asset.id), P.addedOwn); return; }
+    try { await calls.addShot(body); } catch (err) { await failed(err, () => hasAsset(editor.doc(), asset.id), 'own', P.addedOwn); return; }
     await read();
-    done(P.addedOwn);
+    done('own', P.addedOwn);
   }
 
   return Object.freeze({ state: () => st, typed, choose, file, open, close, search, use: usePhoto, addOwn, /** He opened the slides again: an old sentence is not news. */ quiet() { assign({ say: '' }); } });
