@@ -1,6 +1,6 @@
 // Screen tutorial API: read scan state, trigger a scan, toggle keep on privacy items.
 //
-// GET  /api/assets/:id/screen              → { state, screen, cleanUrl }
+// GET  /api/assets/:id/screen              → { state, screen, cleanUrl, stale, redraw: { video, again } }
 // POST /api/assets/:id/screen/scan         → { queued, jobId }
 // POST /api/assets/:id/screen/items/:iid   { keep: boolean } → { queued, jobId } | { unchanged }
 //
@@ -10,6 +10,7 @@ import { paths } from '../config.js';
 import { invalid, notFound } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
 import { enqueue } from '../jobs/queue.js';
+import { screenMeta, screenRerenderTarget } from '../media/screen-analyze.js';
 import { mediaUrl, ok, readJson } from './http.js';
 
 // itemId: p followed by 1–4 digits (e.g. p1, p12, p1234).
@@ -94,7 +95,10 @@ export function registerScreen(router, ctx) {
       };
     }
 
-    ok(res, { state: jobState(db, params.id), screen: publicSc, cleanUrl });
+    // stale: the scan was made for another file or with other settings (a word added to "Always blur"), or its clean copy is gone.
+    const stale = Boolean(sc) && screenMeta(asset, settings) === null;
+    const { video, again } = screenRerenderTarget(db, params.id);
+    ok(res, { state: jobState(db, params.id), screen: publicSc, cleanUrl, stale, redraw: { video, again } });
   });
 
   // ---- POST /api/assets/:id/screen/scan ------------------------------------

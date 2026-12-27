@@ -211,6 +211,8 @@ const PHONE_BLOCKED = [
   [/^\/api\/content\/[^/]+\/fb-version\/ok$/, 'write'],
   // Screen recorder: starting a cursor track or stopping it uses local hardware.
   [/^\/api\/screen-record(\/|$)/, 'any'],
+  // Your files: a free clip is downloaded onto the laptop with its own key.
+  [/^\/api\/files\/stock$/, 'write', 'Add a free clip at the laptop.'],
   // Screen scans run OCR and encodes on the laptop; a "not private" choice unblurs a detail: both at the laptop.
   [/^\/api\/assets\/[^/]+\/screen\/(scan|items\/[^/]+)$/, 'write'],
   // Learned rules: confirming or undoing one can change Setup values (like settings above). Feedback itself is fine.

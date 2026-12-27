@@ -3,6 +3,7 @@
 import { html } from '../../core/html.js';
 import { fmt } from '../../strings/en.js';
 import { FILES as F } from '../../strings/en.files.js';
+import { REPLACE } from '../../strings/en.files-more.js';
 import { kindsOf, previewKind, sizeText } from './add.model.js';
 
 const A = F.adding;
@@ -19,13 +20,16 @@ function preview(file, src) {
   return html`<audio src="${src}" controls preload="metadata" aria-label="${file.name}"></audio>`;
 }
 
-/** `item` = { file, pasted }, `src` = a blob: address of it, `at` = { i, n } in the files he chose together. */
-export function addFormView({ file, pasted = false }, src, { i = 1, n = 1 } = {}) {
+/**
+ * `item` = { file, pasted }, `src` = a blob: address of it, `at` = { i, n } in the files he chose together, and for a file
+ * that replaces a missing one { want: its kind, video: the title of the video it is added for }.
+ */
+export function addFormView({ file, pasted = false }, src, { i = 1, n = 1, want = '', video = '' } = {}) {
   const kinds = kindsOf(file.name);
-  const chosen = kinds.length === 1 ? kinds[0] : pasted ? 'screenshot' : '';
+  const chosen = kinds.includes(want) ? want : kinds.length === 1 ? kinds[0] : pasted ? 'screenshot' : '';
   return html`<form class="fl-form" novalidate>
 <div class="fl-dhead"><h2 id="fl-ah">${A.title}</h2>${n > 1 ? html`<span class="fl-queue">${fmt(A.queue, { i, n })}</span>` : ''}</div>
-<p class="fl-stays">${A.stays}</p>
+<p class="fl-stays">${A.stays}${video ? html` <b>${fmt(REPLACE.forVideo, { video })}</b>` : ''}</p>
 <div class="fl-dmain"><div class="fl-preview">${preview(file, src)}<p class="fl-help">${fmt(A.size, { name: file.name, size: sizeText(file.size) })}</p></div>
 <div>
 <fieldset data-group="kind"><legend>${A.kind}</legend>${kinds.map((kind) => radio('kind', kind, A.kinds[kind], kind === chosen))}${problem('kind')}</fieldset>

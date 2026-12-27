@@ -1,13 +1,15 @@
 // UI3 "Your files" (#/files?kind=&q=): everything he recorded, added or captured, as a drawer on the desk. One press lifts
 // a file out: see or hear it, where it is used, his "I looked", and Delete where nothing uses it. Browser only: the rules
-// are in files.model.js and add.model.js.
+// are in files.model.js and add.model.js; the four boxes beside the drawer are wired in files.tools.js.
 import { api } from '../../../v2/core/dom.js';
 import { parseHash } from '../../../v2/core/route-parse.js';
 import { leaveGuard } from '../../../v2/core/leave-guard.js';
+import { isLaptopHost } from '../../../v2/shared/laptop-host.js';
 import { guardUnsaved } from '../record/leave.js';
 import { html } from '../../core/html.js';
 import { createRedraw } from '../../core/redraw.js';
 import { FILES as F } from '../../strings/en.files.js';
+import { RECORDING } from '../../strings/en.files-more.js';
 import { fmt } from '../../strings/en.js';
 import { filesApi } from './files.api.js';
 import { addressOf, findItem, nameOf, viewOfAddress, withItem, withMore } from './files.model.js';
@@ -15,13 +17,17 @@ import { dividersView, drawerView, failedView, foundText, headView, loadingView,
 import { DIALOG, detailBodyView, detailHeadView, previewView } from './detail.view.js';
 import { ADD_DIALOG } from './add.view.js';
 import { createAdder } from './add.route.js';
+import { TOOL_DIALOGS, createTools } from './files.tools.js';
+import { verdictOf } from './private.model.js';
+import { POLL_MS } from './private.route.js';
+import { replaceOfAddress } from './replace.model.js';
 
-const PAGE = html`<div class="wrap fl-page">${headView()}${searchView()}<div id="fl-tabs"></div><p class="fl-done" id="fl-done" hidden></p><p class="sr" id="fl-say" role="status"></p><div id="fl-body"></div>${DIALOG}${ADD_DIALOG}</div>`;
+const pageView = (laptop) => html`<div class="wrap fl-page">${headView({ laptop })}${searchView()}<div id="fl-tabs"></div><p class="fl-done" id="fl-done" hidden></p><p class="sr" id="fl-say" role="status"></p><div id="fl-body"></div>${DIALOG}${ADD_DIALOG}${TOOL_DIALOGS}</div>`;
 const CLOSED = Object.freeze({ id: '', played: false, shown: false, asking: false, busy: '', problem: '' });
 const why = (err) => [err?.message, err?.hint].filter(Boolean).join(' ');
 
 export async function mount(container, route) {
-  container.innerHTML = String(PAGE);
+  container.innerHTML = String(pageView(isLaptopHost(window.location.hostname)));
   const $ = (id) => container.querySelector(`#${id}`);
   const page = container.querySelector('.fl-page');
   const dialog = $('fl-dlg');
@@ -109,10 +115,25 @@ export async function mount(container, route) {
     ui = Object.freeze({ ...ui, ...change });
     drawDetail();
   }
+  // Where a screen recording stands: asked when it is lifted out, and again while the app is looking through it.
+  let scanTimer = null;
+  async function askScan(id) {
+    clearTimeout(scanTimer);
+    let scan;
+    try {
+      scan = verdictOf(await calls.screen(id));
+    } catch {
+      scan = { code: 'unknown', count: 0 }; // never taken as "all clear"
+    }
+    if (!alive || ui.id !== id) return;
+    patch({ scan });
+    if (scan.code === 'running') scanTimer = setTimeout(() => askScan(id), POLL_MS);
+  }
   function openFile(id, words = '') {
     const item = findItem(data, id);
     if (!item) return;
-    ui = Object.freeze({ ...CLOSED, id });
+    const screen = item.kind === 'screen_recording' && !item.missing;
+    ui = Object.freeze({ ...CLOSED, id, ...(screen ? { scan: null } : {}) });
     $('fl-dhead').innerHTML = String(detailHeadView(item));
     $('fl-preview').innerHTML = String(previewView(item));
     $('fl-preview').className = `fl-preview is-${item.kind}`;
@@ -120,10 +141,12 @@ export async function mount(container, route) {
     if (!dialog.open) dialog.showModal();
     dialog.querySelector('[data-act="close"]').focus();
     if (words) say(words);
+    if (screen) askScan(id);
   }
   function closeFile() {
     const { id } = ui;
     ui = CLOSED;
+    clearTimeout(scanTimer);
     $('fl-preview').textContent = ''; // a playing sound stops with it
     if (dialog.open) dialog.close();
     focusKey(`file:${id}`);
@@ -169,13 +192,16 @@ export async function mount(container, route) {
   }
 
   // ---- adding ----
+  /** A new file is put on screen: every kind (or the one it is), no search. */
+  function showAll(kind = '') {
+    view = { kind, q: '' };
+    $('fl-q').value = '';
+    window.history.replaceState(null, '', addressOf(view));
+  }
   async function added(id, { last, name }) {
     if (!last) { await load(); return; }
-    if (view.q || view.kind) { // the new file must be on screen
-      view = { kind: '', q: '' };
-      $('fl-q').value = '';
-      window.history.replaceState(null, '', addressOf(view));
-    }
+    if (tools.addedForReplace(name)) { await load(); return; }
+    if (view.q || view.kind) showAll(); // the new file must be on screen
     if (!await load() || !alive) return;
     const item = findItem(data, id);
     const words = item?.needsLook ? F.adding.lookNow : fmt(F.adding.done, { name });
@@ -183,7 +209,30 @@ export async function mount(container, route) {
     if (item?.needsLook) openFile(id, words);
     else focusKey(`file:${id}`);
   }
-  const adder = createAdder({ page, dialog: $('fl-adddlg'), calls, say, added });
+  const adder = createAdder({ page, dialog: $('fl-adddlg'), calls, say, added, target: () => tools.target() });
+  const tools = createTools({
+    container,
+    calls,
+    hooks: {
+      async showNew(kind, id, words) {
+        showAll(kind);
+        if (!await load() || !alive) return;
+        done(words);
+        openFile(id, words);
+      },
+      reload: () => load(),
+      choose: () => adder.choose(),
+      privateClosed() {
+        if (!ui.id) return;
+        askScan(ui.id);
+        focusKey('private');
+      },
+      replaceClosed() {
+        window.history.replaceState(null, '', addressOf(view));
+        load();
+      },
+    },
+  });
 
   // ---- presses ----
   page.addEventListener('click', (ev) => {
@@ -195,6 +244,8 @@ export async function mount(container, route) {
     if (name === 'add') { done(''); adder.choose(); } else if (name === 'close') closeFile(); else if (name === 'more') more(); else if (name === 'retry') { failed = ''; data = null; draw(); load(); }
     else if (name === 'clear') { $('fl-q').value = ''; setView({ ...view, q: '' }); $('fl-q').focus(); } else if (name === 'looked') looked(); else if (name === 'ask-delete') { patch({ asking: true, problem: '' }); dialog.querySelector('[data-act="keep"]').focus(); }
     else if (name === 'keep') { patch({ asking: false }); dialog.querySelector('[data-act="ask-delete"]').focus(); } else if (name === 'delete') remove();
+    else if (name === 'record') { done(''); tools.record(); } else if (name === 'stock') { done(''); tools.stock(); }
+    else if (name === 'private' && current()) { $('fl-preview').querySelector('video')?.pause(); tools.private(current()); }
   });
   // He has had it in front of him: the player ran, or the picture came up.
   $('fl-preview').addEventListener('play', () => patch({ played: true }), true);
@@ -219,6 +270,12 @@ export async function mount(container, route) {
   function onHash() {
     const at = parseHash(window.location.hash);
     if (!at || at.name !== 'files') return;
+    const swap = replaceOfAddress(at.params);
+    if (swap) {
+      if (ui.id) closeFile();
+      tools.replace(swap);
+      return;
+    }
     const next = viewOfAddress(at.params);
     if (next.kind === view.kind && next.q === view.q) return;
     if (ui.id) closeFile();
@@ -229,18 +286,22 @@ export async function mount(container, route) {
     load({ announce: true });
   }
   window.addEventListener('hashchange', onHash);
-  const unguard = guardUnsaved({ register: leaveGuard.set, count: () => (adder.busy() ? 1 : 0), ask: () => window.confirm(F.adding.leave), win: window });
+  const unguard = guardUnsaved({ register: leaveGuard.set, count: () => tools.unsaved() + (adder.busy() ? 1 : 0), ask: () => window.confirm(tools.unsaved() ? RECORDING.leave : F.adding.leave), win: window });
 
   $('fl-q').value = view.q;
   draw();
   load();
+  const swap = replaceOfAddress(route.params);
+  if (swap) tools.replace(swap); // the Edit screen's link opens it by its address
 
   return () => {
     alive = false;
     clearTimeout(timer);
+    clearTimeout(scanTimer);
     window.removeEventListener('hashchange', onHash);
     unguard();
     adder.destroy();
+    tools.destroy();
     if (dialog.open) dialog.close();
   };
 }

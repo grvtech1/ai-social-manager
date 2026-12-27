@@ -358,12 +358,15 @@ export async function prepareEditorCommand(db,id,input,{probeMedia=probe}={}) {
     let repDuration=null;
     try{repDuration=Number((await probeMedia(replacement.path)).format?.duration);}catch{/* probe failed — skip duration check */}
     if(Number.isFinite(repDuration) && repDuration>0) {
-      const tolerance=Math.max(2,originalMeta.durationS*0.15);
+      const tolerance=relinkTolerance(originalMeta.durationS);
       if(Math.abs(repDuration-originalMeta.durationS)>tolerance) throw invalid(`Replacement duration (${repDuration.toFixed(1)} s) differs too much from the original (${originalMeta.durationS.toFixed(1)} s); choose a clip of similar length`);
     }
   }
   return {verifiedReplacement:replacement.id,size:after.size,mtimeMs:after.mtimeMs};
 }
+
+/** How many seconds a replacement may differ in length from the missing file (Your files says it before he presses). */
+export const relinkTolerance = (seconds) => Math.max(2, seconds * 0.15);
 
 function clipAsset(db,id,pkg,sceneId) {
   const {assetId}=clipSource(pkg,sceneId);
