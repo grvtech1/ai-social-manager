@@ -15,9 +15,8 @@ import { mountOlderLink } from './ui/older-link.js';
 setErrorWords(placeNames); // a refusal names a place of this look
 installPressGuard(document); // first: a double press must not reach any screen's own handler
 document.body.insertAdjacentHTML('afterbegin', SPRITE);
-const top = document.getElementById('top');
-const bar = mountTopBar(top, { onSearch: (search) => shellState.patch({ search }) });
-mountFindBox(top, {
+const bar = mountTopBar(document.getElementById('top'), { onSearch: (search) => shellState.patch({ search }) });
+mountFindBox(document.getElementById('top'), {
   go: createSearchNav({ win: window }),
   // A picked line is where he goes: the box is emptied, so My videos is not left filtered by it (a video with no screen of its own keeps its title there).
   picked: (line) => shellState.patch({ search: line.search ?? '' }),
