@@ -156,8 +156,8 @@
 .tx .loose { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; width: fit-content; max-width: 100%; margin: 2px 0 4px 38px; padding: 4px 4px 4px 10px; background: var(--cream); box-shadow: var(--sh-flat); border-radius: var(--r); font-size: var(--fs-help); line-height: 1.45; color: var(--ink); }
 .tx .loose .lt { min-width: 0; color: var(--ink2); }
 .tx .loose .la { display: flex; flex-wrap: wrap; gap: 8px; }
-/* the answer to take, in ink but no taller than its neighbour: the one big button of this screen stays Next */
-.tx .loose .lb { background: var(--ink); color: var(--card); }
+/* the answer to take, marked like the current step; not a black button: the one big one of this screen stays Next */
+.tx .loose .lb { background: var(--yellow); }
 .tx .loose .say { flex: 1 0 100%; }
 /* dense: the time and the look mark sit inside running text, so they cannot be 40 px tall; an invisible hit area stays inside the mark's own line (about 30 px tall: look mark 21 px + 2 above + 7 below; time 22 px + 8 above in the gap between sentences + 4 below), so it cannot take a click from a word on the next line, and moves nothing */
 .tx .ts::after { content: ''; position: absolute; inset: -8px 0 -4px -6px; }
