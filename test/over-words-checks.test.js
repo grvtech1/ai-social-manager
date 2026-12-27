@@ -39,6 +39,17 @@ test('one is not in it: named by its sentence and its file, with the reason and 
   assert.equal(checkClass('edit.over_words').kind, 'hard');
 });
 
+test('one that another picture hides in part is not called there: for how long it is seen, and why', () => {
+  const w = overWorld({ inserts: [HERE, overInsert(18, 20, over('ast_pic'))] });
+  const said = check(w, [drawn(HERE, 5, 0.4), drawn(overInsert(18, 20, over('ast_pic')), 9, 1.3)]);
+  assert.equal(said.status, 'warn', 'a few frames at the edge of a cut are nothing, a second is');
+  assert.match(said.detail, /^Only a part of it is in this video: ".*" \(ast_clip\.bin\): it is seen for 0\.4 of 1\.4 s, another picture stands there\.$/);
+  assert.match(said.fix, /Edit/);
+  const later = overInsert(18, 20, over('ast_clip'));
+  const split = check(overWorld({ inserts: [later], scenes: { s2: { layout: 'split' } } }), [drawn(later, 9, 0.4)]);
+  assert.match(split.detail, /0\.4 of 1\.4 s, the video is split there/);
+});
+
 test('the reasons are said in words: the split video, a cut sentence, a file that was changed since', () => {
   const reason = (options, shown = []) => check(overWorld({ inserts: [HERE], ...options }), shown).detail;
   assert.match(reason({ layout: 'split' }), /the video is split/);

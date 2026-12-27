@@ -43,11 +43,15 @@ export function overState({ db, version, pkg, clip = null, draft = false }) {
   return { v: OVER_DRAW_VERSION, geometry: clipGeometry(talk) !== null, files };
 }
 
-/** drawnIn(render) -> (insert) -> whether that finished video shows this file, from this second and at this place, over these words. */
-export function drawnIn(render) {
+/** secondsIn(render) -> (insert) -> how long that finished video shows this file, from this second and at this place, over these words. */
+export function secondsIn(render) {
   const drawn = parseJson(render?.timings_json, {})?.overWords?.drawn ?? [];
-  return ({ takeId, fromWord, toWord, file }) => drawn.some((d) => d.takeId === takeId && d.fromWord === fromWord && d.toWord === toWord && d.assetId === file.assetId && d.start === file.start && d.place === file.place);
+  return ({ takeId, fromWord, toWord, file }) => drawn
+    .filter((d) => d.takeId === takeId && d.fromWord === fromWord && d.toWord === toWord && d.assetId === file.assetId && d.start === file.start && d.place === file.place)
+    .reduce((sum, d) => sum + d.seconds, 0);
 }
+/** drawnIn(render) -> (insert) -> whether it shows it at all. */
+export const drawnIn = (render) => { const seconds = secondsIn(render); return (insert) => seconds(insert) > 0; };
 
 /** The first sentence an insert stands on, in his words, a kept one before one that is out; '' when there is none. */
 export function sentenceOf(pkg, insert) {
@@ -101,6 +105,9 @@ export function overRuns(geometry, inserts, windows = []) {
   });
   return { runs: made.flatMap((m) => m.runs), left: made.flatMap((m) => m.left) };
 }
+
+/** How long the words of an insert last in this clip, whatever else stands there. */
+export const secondsOfWords = (clip, insert) => overRuns(clipGeometry(clip), [insert]).runs.reduce((sum, r) => sum + r.to - r.from, 0) / FPS;
 
 /** How many frames of an insert's file have played when the video comes to frame `f0`, where a section of it starts. */
 export const playedBy = (geometry, insert, f0) => overRuns(geometry, [insert]).runs.reduce((sum, r) => sum + Math.max(0, Math.min(r.to, f0) - r.from), 0);

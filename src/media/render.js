@@ -84,7 +84,7 @@ import { cardStyleId, styleOfSettings, withCardStyle } from './card-style.js';
 import { cachedClip } from './clip-cache.js';
 import { joinedCuts } from './assemble.js';
 import { dropIntermediates } from './render-files.js';
-import { insertCardBox, insertCards, insertDrawState, skippedInserts, solidTestCard } from './insert-overlay.js';
+import { cardsAllowed, insertCardBox, insertCards, insertDrawState, skippedInserts, solidTestCard } from './insert-overlay.js';
 import { assertFilesHere, drawOverWords, NO_RUNS, overRows, overState, planOver, quietUnder, secondsOfRuns } from './over-draw.js';
 import { seamCues, seamOf } from './over-captions.js';
 import { LOCKED_STATES } from './locked-states.js';
@@ -1222,7 +1222,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   // filmed screen steadied), and every read below takes that clean copy (docs/SCREEN-TUTORIAL.md).
   // His files over his words (over-draw.js): null unless this version draws any. A range of points on the whole clip has no place for them.
   const over = isRange && !presenterOverride ? null : overState({ db, version, pkg, clip: presenterOverride, draft: Boolean(packageHint) });
-  if (over) assertFilesHere(pkg, overRows(db, pkg));
+  const filesHere = () => { if (over) assertFilesHere(pkg, overRows(db, pkg)); };
+  if (force || preview || cardsAllowed(db, version)) filesHere(); // else its finished video may still be used again, below
   const sceneAssets = () => [...pkg.scenes.map((s) => clipSourceFor(db, s).asset), ...(over ? overRows(db, pkg).values() : [])];
   const screens = await screenSources(db, screenAssets(sceneAssets()), { settings, log, signal: jobSignal() });
   const sourceOf = (scene) => withScreenSource(clipSourceFor(db, scene), screens);
@@ -1260,6 +1261,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       if (item.state !== 'rendered') transition(db, contentId, 'rendered', { reason: `Render reused for v${version.version_no}` });
       return { renderId: reused, reused: true };
     }
+    filesHere();
   }
 
   // The stage cache gives way first: it is never why a render cannot start (src/media/stage-cache.js).
@@ -1300,6 +1302,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     let lifted = null;
     // Where your face is in the clip as used, measured from your outline (studio), else the set height.
     let measuredFaceY = null;
+    let faceYInTake = null; // where it was before the studio moved him
     // Your cut-out, frame for frame with the studio clip: text can then be set behind you.
     let matteSrc = null;
     // A camera clip, or an avatar clip made from one (your lip-synced twin), can stand in the studio.
@@ -1318,6 +1321,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         matteSrc = studioMatteOf(studio);
         const placed = studioPlacement(studio);
         if (size && Number.isFinite(placed.faceY)) {
+          faceYInTake = placed.faceY;
           measuredFaceY = placed.faceY + (placed.lift ?? 0) / size.ih;
           if (placed.lift) lifted = { lift: placed.lift, faceY: measuredFaceY };
         }
@@ -2092,7 +2096,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         ...(screens.size ? { screen: screenTimings(screens, idleSaved) } : {}),
         // Which retention features this video had (Bundle 2), so its numbers are read against them honestly.
         retention: { captionWords: settings.production.captions.maxWordsPerChunk, popScale: Boolean(settings.production.captions.popScale), coldOpen: Boolean(coldOpenTimings), openingHit: hitTimes.length > 0, autoPunchIns: autoPunch.length },
-        presenter: withPresenter ? { mode, assetId: presenterAsset.id, ...(facePlace ? { pushedDownPx: measuredFaceY !== null || lifted ? 0 : facePlace.shift } : {}), ...(measuredFaceY !== null ? { faceY: Math.round(measuredFaceY * 1000) / 1000 } : {}), ...(shape ? { headTopY: Math.round(shape.headTop * 1920) } : {}), ...(mode === 'camera' ? { background: studioUsed ? 'studio' : 'original' } : {}) } : null,
+        presenter: withPresenter ? { mode, assetId: presenterAsset.id, ...(facePlace ? { pushedDownPx: measuredFaceY !== null || lifted ? 0 : facePlace.shift } : {}), ...(measuredFaceY !== null ? { faceY: Math.round(measuredFaceY * 1000) / 1000, faceYInTake: Math.round(faceYInTake * 1000) / 1000 } : {}), ...(shape ? { headTopY: Math.round(shape.headTop * 1920) } : {}), ...(mode === 'camera' ? { background: studioUsed ? 'studio' : 'original' } : {}) } : null,
         // Camera renders always record whether AI Edit ran: { ran: false, reason, step, at } when
         // renderAsRecorded queued this job (aiEditSkip in payload), { ran: true } otherwise.
         // Non-camera videos (face, split, mixed, none) have no AI Edit path: nothing recorded.

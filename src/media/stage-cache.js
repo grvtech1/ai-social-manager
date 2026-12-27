@@ -45,11 +45,13 @@ function freeBytes() {
 
 // Once per process: the code is loaded once too (a deploy restarts the app), so its hash cannot go stale.
 let code = null;
-/** The media and core code (src/media, src/core) and the ffmpeg build the stages run with, as one hash. */
+// The measures of a file over his words, which the player of the Edit screen shares.
+const SHAPE = path.join(here, '..', '..', 'public', 'v5', 'features', 'edit', 'over.shape.js');
+/** The media and core code (src/media, src/core, SHAPE) and the ffmpeg build the stages run with, as one hash. */
 export function codeVersion() {
   if (code) return code;
   const dirs = [here, path.join(here, '..', 'core')];
-  const files = dirs.flatMap((d) => fs.readdirSync(d).filter((n) => /\.(js|mjs|py)$/.test(n)).map((n) => path.join(d, n))).sort();
+  const files = dirs.flatMap((d) => fs.readdirSync(d).filter((n) => /\.(js|mjs|py)$/.test(n)).map((n) => path.join(d, n))).concat(SHAPE).sort();
   const h = crypto.createHash('sha256');
   for (const f of files) h.update(`${path.basename(path.dirname(f))}/${path.basename(f)}\n`).update(fs.readFileSync(f));
   h.update(ffmpegVersion() ?? 'no ffmpeg');

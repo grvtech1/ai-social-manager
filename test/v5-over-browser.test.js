@@ -292,7 +292,7 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
     await click(page, '#e-ovadd input[value="owned"]');
     await answer(page, '#e-ovadd [data-send]');
     await says('It stands over these words now.');
-    await wait(`[...document.querySelectorAll('.tx .tag.lk-file')].some((e) => e.textContent === 'new packets.png')`);
+    await wait(`[...document.querySelectorAll('.tx .tag.lk-file')].some((e) => e.textContent === 'new_packets.png')`);
     await still();
     await goTo(first + 2);
     await seen('two-1440');

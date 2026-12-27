@@ -7,7 +7,7 @@ import { stockCredit } from '../media/stock.js';
 import { overAssetIds } from './edit-inserts.js';
 import { labelsByHand, withDisclosures } from './presenter.js';
 import { withDelivery } from './delivery.js';
-import { validatePackage } from './package-schema.js';
+import { MAX_FILE_CREDIT, validatePackage } from './package-schema.js';
 
 const AI_KINDS = new Set(['ai_video', 'generated_image']);
 const AI_ORIGINS = new Set(['generated', 'google-cloud']);
@@ -40,12 +40,13 @@ export const usesAiClips = (db, pkg) => pkg.scenes.some((s) => s.broll?.kind ===
 /** The credit of the files that ask for one and are not from Pexels: "A. Maker (CC BY 4.0); B. Maker", or null. */
 function fileCredit(db, pkg) {
   const names = [...onLines(pkg), ...overWords(pkg)].flatMap(({ id }) => {
-    const file = db.get("SELECT attribution, license, usage_rights FROM assets WHERE id = ? AND origin = 'user_upload' AND usage_rights IN ('cc', 'licensed')", id);
-    const name = String(file?.attribution ?? '').trim();
-    const license = file?.usage_rights === 'cc' ? String(file.license ?? '').trim() : '';
+    const file = db.get("SELECT origin, attribution, license, usage_rights FROM assets WHERE id = ? AND origin IN ('user_upload', 'wikimedia') AND usage_rights IN ('cc', 'licensed')", id);
+    const commons = file?.origin === 'wikimedia'; // its credit is a whole line that names the licence (imageposts/photos.js creditLine)
+    const name = String(file?.attribution ?? '').trim().replace(commons ? /^Photo: / : '', '');
+    const license = !commons && file?.usage_rights === 'cc' ? String(file.license ?? '').trim() : '';
     return name ? [license ? `${name} (${license})` : name] : [];
   });
-  return names.length ? truncate([...new Set(names)].join('; '), 200) : null;
+  return names.length ? truncate([...new Set(names)].join('; '), MAX_FILE_CREDIT) : null;
 }
 
 /** The facts to switch ON for the files the lines show now; a fact nothing brings is left as it was. */

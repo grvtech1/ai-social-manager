@@ -231,6 +231,8 @@ const cutoutSchema = z.object({
 const wordIndex = z.number().int().min(0).max(12000);
 const wordRangeSchema = z.object({ firstWord: wordIndex, lastWord: wordIndex, from: z.number().min(0).max(36000), to: z.number().min(0).max(36000) }).strict()
   .refine(r => r.lastWord >= r.firstWord && r.to > r.from, 'A word range must end after it starts');
+/** Characters: the credits of ten files and more. A licence that asks for one wants it whole. */
+export const MAX_FILE_CREDIT = 1000;
 /** The most speed ranges a video holds (all takes together). */
 export const MAX_SPEED_RANGES = 100;
 /** The most words all speed ranges of a video cover together: 120 for each range it may hold. */
@@ -509,7 +511,7 @@ export const packageSchema = z.object({
     // Credit line for stock clips used in the clip half (e.g. "Pexels — Jane Doe, Ravi K").
     stockFootage: z.string().max(200).nullable().default(null),
     // Who made the other files in the picture that ask for a credit (e.g. "A. Maker (CC BY 4.0)"); absent when no file asked for one.
-    fileCredit: z.string().max(200).nullable().optional(),
+    fileCredit: z.string().max(MAX_FILE_CREDIT).nullable().optional(),
     sponsorship: z.string().max(120).nullable(),
     notes: z.array(z.string().max(200)).max(6),
   }),

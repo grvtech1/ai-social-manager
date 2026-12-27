@@ -23,7 +23,7 @@ import { GARDEN_TALK, gardenFiles, presenterTake, spokenTalk } from './over-word
 const SHOTS = process.env.ASM_SHOTS_DIR ?? '';
 const skip = skipUnlessFfmpeg() || (process.platform !== 'win32' && 'needs the voice of Windows') || (!SHOTS && 'only where its video is kept (ASM_SHOTS_DIR)');
 /** What he puts over which words of which sentence: [sentence, first word, last word, file, place, start]. */
-const OVER = [[1, 0, 9, 'planner', 'full', 0], [2, 0, 9, 'list', 'print', 0], [3, 5, 9, 'sprouts', 'above', 0]];
+const OVER = [[1, 0, 9, 'planner', 'full', 0], [2, 0, 9, 'list', 'print', 0], [3, 5, 9, 'sprouts', 'above', 5]];
 
 test('from a new recording to the finished video: each file stands over exactly its words', { skip, timeout: 1_500_000 }, async (t) => {
   for (const d of [paths.tmp, SHOTS]) fs.mkdirSync(d, { recursive: true });
