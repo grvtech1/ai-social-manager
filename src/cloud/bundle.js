@@ -18,7 +18,8 @@ import { withMarkedLines } from '../content/caption-words.js';
 export const BUNDLE_FORMAT = 1;
 export const BUNDLE_FILE = 'bundle.asmjob'; // not a known archive extension, so Kaggle keeps it as one file
 // What the render needs from the app; nothing else (no data folder, tests or dashboard) is sent.
-const CODE = ['src', 'config', path.join('assets', 'fonts'), 'package.json', 'package-lock.json'];
+// The one page file: the render (src/media/footage-effects.js) and the Edit screen read from it which words of a page an effect marks.
+const CODE = ['src', 'config', path.join('assets', 'fonts'), path.join('public', 'v5', 'features', 'edit', 'fx.page.from.js'), 'package.json', 'package-lock.json'];
 // Only code, config and font files are packed; anything else that lands in those folders (a stray
 // key file, a .env, a secret) stays on this PC.
 const CODE_FILE = /\.(js|mjs|cjs|json|py|ttf|otf|txt)$/i;
