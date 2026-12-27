@@ -50,6 +50,7 @@ import { rollApi } from './roll.door.js';
 import { createRollPart, rollWait } from './roll.route.js';
 import { captionStyle, lookCommand as captionLook } from './cap.model.js';
 import { effectsHead } from './fx.tags.view.js';
+import { createChanges } from './changes.route.js';
 
 const E = STRINGS.edit;
 const ID = /^[\w-]{1,80}$/;
@@ -137,6 +138,7 @@ export async function mount(view, route) {
     next: { step: ui.nextStep, scheduled: s.scheduled, busy: ui.nextBusy, to: nextTarget({ dirty: s.draft.dirty || pending.length > 0, approved: s.approved }) },
     error: ui.headError,
     moreOpen: ui.moreOpen,
+    changesOpen: past.isOpen(),
     stale: s.draft.stale,
     finishedVideo: s.draft.finishedVideo,
   })); };
@@ -190,7 +192,7 @@ export async function mount(view, route) {
   };
   const drawTimeline = () => into('#e-tline', timelineView({ doc, seconds: s.take.seconds, takeId: s.take.id, peaks: ui.peaks, selected: selected(), frame: s.take.frame }));
   const drawPace = () => { if (pace) into('#e-pace', pacingView({ ...pace, ready: Boolean(player) && Boolean(s.take?.proxyUrl ?? s.take?.url), stale: s.draft.stale, ...paceState })); };
-  const drawEdit = () => { drawTop(); drawHead(); drawBands(); drawPace(); drawMeta(); drawDoc(); drawTimeline(); fx.draw(); cs.draw(); };
+  const drawEdit = () => { drawTop(); drawHead(); drawBands(); drawPace(); drawMeta(); drawDoc(); drawTimeline(); fx.draw(); cs.draw(); past.draw(); };
   // Preview this section changes in parts: the same button (busy = aria-disabled, so it keeps the focus), the same status
   // line (only its words, so a screen reader reads each one) and the section, redrawn only when the section changes.
   let winDrawn = { box: null, key: '' };
@@ -215,7 +217,7 @@ export async function mount(view, route) {
     showPending();
   };
   // A cut, or a restore, shows at once; the page parts that depend on the cuts are drawn from the shown document.
-  const drawShown = () => { drawHead(); drawMeta(); drawDoc(); drawTimeline(); fx.draw(); cs.draw(); };
+  const drawShown = () => { drawHead(); drawMeta(); drawDoc(); drawTimeline(); fx.draw(); cs.draw(); past.draw(); };
   const playhead = (t) => {
     const pct = s.take.seconds > 0 ? `${Math.min(100, (t / s.take.seconds) * 100)}%` : '0%';
     $('#e-ph')?.setAttribute('x1', pct);
@@ -429,13 +431,16 @@ export async function mount(view, route) {
     return list ? run(async () => { applyDraft(await calls.commands(id, s.draft.rev, list)); after?.(); }, { retry: false }) : undefined;
   };
   // Effects on his footage (words -> effect -> adjust, seen live in the player): fx.route.js, saved through `send`.
-  const fx = createEffects({ root: view, api: door, video: rolls.video, place: rolls.place, contentId: id, signal: stop.signal, state: () => ({ s, doc, clock }), send, onNotes: () => { drawHead(); drawDoc(); }, onOpen: () => cs.close({ focus: false }) });
+  const fx = createEffects({ root: view, api: door, video: rolls.video, place: rolls.place, contentId: id, signal: stop.signal, state: () => ({ s, doc, clock }), send, onNotes: () => { drawHead(); drawDoc(); }, onOpen: () => { cs.close({ focus: false }); past.close(); } });
   // Captions and sound: the two slips under the player, their panel, the "On screen" row and the caption on the player (capsound.route.js). `make` works the
   // command out in the queue's turn, on the newest draft.
   const change = (make, after) => blocked() || run(async () => { const c = make(); if (!c) return; applyDraft(await calls.command(id, s.draft.rev, c)); after?.(); }, { retry: false });
   const cs = createCapSound({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock, dock: doc && dockAt() }), change,
     player: { now: () => rolls.video()?.currentTime ?? 0, play: () => { if (!ui.playing) player?.toggle(); }, stop: () => { fx.playerPressed(); player?.stop(); }, seek: (t) => player?.seek(t) },
-    openSentence: (k) => { if (!ui.dockOpen || ui.focusLine !== k) { set({ dockOpen: false }); chooseLine(k, { open: true }); } $(`.ln[data-line="${k}"]`)?.scrollIntoView({ block: 'nearest' }); }, onOpen: () => fx.close() });
+    openSentence: (k) => { if (!ui.dockOpen || ui.focusLine !== k) { set({ dockOpen: false }); chooseLine(k, { open: true }); } $(`.ln[data-line="${k}"]`)?.scrollIntoView({ block: 'nearest' }); }, onOpen: () => { fx.close(); past.close(); } });
+  // Undo, Redo and "What changed" with its way back.
+  const past = createChanges({ root: view, api: door, calls, id, signal: stop.signal, state: () => ({ s, doc }), run, blocked, apply: applyDraft, readAgain, flush: () => { fx.flush(); cs.flush(); }, mark: () => lastMark, failed: (m) => failedMarks.has(m),
+    skipped: () => set({ headError: E.undoSkipped }), travelled: () => set({ fails: ui.fails.map((f) => ({ ...f, task: null })) }), onOpen: () => { fx.close(); cs.close({ focus: false }); } });
   // A word click is worked out at once on what the screen shows (the server's document and the cuts waiting). A cut or a restore shows at once and is sent in its
   // turn on the newest rev; its answer replaces the prediction. Refused, or no reply: only its own prediction goes, and the screen is what the server holds.
   function sendCut(command) {
@@ -477,19 +482,6 @@ export async function mount(view, route) {
       applyDraft(result.draft, result.unchanged === true);
     }, { onError: (err) => { set({ headError: why(err) }); return true; } })
       .finally(() => { if (here()) { set({ cleanupBusy: false }); drawHead(); } });
-  };
-  // Undo and Redo follow the cut that waits in front of them: if that cut is refused or its answer never comes, they do nothing (they would undo something older).
-  // They are order dependent: they get no Retry, and once one is saved the older failures cannot be sent again either.
-  const travel = (step) => {
-    if (blocked()) return;
-    fx.flush(); cs.flush(); // a value he is moving, or a caption he is typing, is saved first, so this step takes it back too
-    const after = lastMark;
-    return run(async () => {
-      if (after && failedMarks.has(after)) { set({ headError: E.undoSkipped }); return; }
-      if (!(step === 'undo' ? s.draft.canUndo : s.draft.canRedo)) return;
-      applyDraft(await calls[step](id, s.draft.rev));
-      set({ fails: ui.fails.map((f) => ({ ...f, task: null })) });
-    }, { retry: false, track: false });
   };
   // Reset takes away the draft's changes and its undo history, so it asks first (a native dialog that names the loss). Cancel is the default and sends nothing.
   const askReset = () => { if (ui.resetBusy) return; set({ resetAsk: true }); drawDialog(); };
@@ -713,7 +705,7 @@ export async function mount(view, route) {
     if (d.place) return blocked() || run(async () => { const c = placeCommand(d.place, s.place); if (c) applyDraft(await calls.command(id, s.draft.rev, c)); }, { retry: false });
     if (d.mix) { const [ch, dir] = d.mix.split('-'); return blocked() || run(async () => { const c = mixCommand(s.mix, ch, dir); if (c) applyDraft(await calls.command(id, s.draft.rev, c)); }, { retry: false }); }
     if ('seek' in d) { fx.playerPressed(); const box = t.getBoundingClientRect(); player?.seek(((ev.clientX - box.left) / box.width) * s.take.seconds); return; }
-    if (d.travel) return travel(d.travel);
+    if (d.travel) return past.travel(d.travel);
     if ('retry' in d) return retryFailed(t);
     if ('dismiss' in d) return dismissFailed(t);
     if (d.next) { if (d.next === 'confirm') next(true); else keepEditing(); return; }
@@ -754,12 +746,12 @@ export async function mount(view, route) {
     if (!here() || !doc || ev.isComposing || ev.altKey || ui.resetAsk || ui.leaveAsk) return; // behind the open Reset question no key acts
     if (ev.key === 'Escape' && ui.nextStep === 'warn') { ev.preventDefault(); keepEditing(); return; }
     if (ev.key === 'Escape' && ui.range) { ev.preventDefault(); dragging.cancel(); select(null); return; }
-    if (fx.key(ev) || cs.key(ev)) return;
+    if (fx.key(ev) || cs.key(ev) || past.key(ev)) return;
     if (ev.key === 'Escape' && ui.dockOpen && !$('.emore[open]')) { ev.preventDefault(); closeDock(); return; }
     if (ev.key === 'Escape') { const open = $('.emore[open]'); if (open) { ev.preventDefault(); open.removeAttribute('open'); open.querySelector('summary')?.focus(); return; } }
     if (ev.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
     const ctrl = ev.ctrlKey || ev.metaKey;
-    if (ctrl && (ev.key === 'z' || ev.key === 'Z')) { ev.preventDefault(); if (!ev.repeat) travel(ev.shiftKey ? 'redo' : 'undo'); return; }
+    if (ctrl && (ev.key === 'z' || ev.key === 'Z')) { ev.preventDefault(); if (!ev.repeat) past.travel(ev.shiftKey ? 'redo' : 'undo'); return; }
     if (ctrl) return;
     if (ev.key === ' ') {
       if (ev.target.closest?.(OWN_SPACE)) return; // a focused word or button: Space presses it (Tab + Space cuts a word)
@@ -774,7 +766,7 @@ export async function mount(view, route) {
       select(selectionOf(doc, moved).mode ? moved : null);
       return;
     }
-    if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && !ev.target.closest?.('#e-fx, #e-cs')) {
+    if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && !ev.target.closest?.('#e-fx, #e-cs, #e-changes')) {
       const lines = visibleLines(doc, ui.tab).filter((l) => l.kind !== 'retake');
       if (!lines.length) return;
       ev.preventDefault();
