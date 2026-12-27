@@ -191,7 +191,7 @@ export async function mount(view, route) {
     const k = dockAt();
     const out = k === null ? {} : { [k]: String(dockView({ doc, selected: selected(), notes: s.draft.insertNotes, fxNotes: fx.notes(), over: { marks: ov.marks(), cards: s.raw.settings?.production?.editorCards === true }, onScreen: cs.dock(k), video: { id: s.id, lines: s.pkg?.takePlan?.lines, unsaved: s.draft.dirty || pending.length > 0 } })) };
     const bar = ui.range ? selectionOf(doc, ui.range) : null;
-    return bar?.mode ? { ...out, [bar.line]: `${selectionBarView(bar, { over: ov.moving() ? 'move' : ov.waits() ? 'new' : null })}${out[bar.line] ?? ''}` } : out;
+    return bar?.mode ? { ...out, [bar.line]: `${selectionBarView(bar, { over: ov.moving() ? 'move' : ov.waits() ? 'new' : null, play: only.can() })}${out[bar.line] ?? ''}` } : out;
   };
   const drawTimeline = () => into('#e-tline', timelineView({ doc, seconds: s.take.seconds, takeId: s.take.id, peaks: ui.peaks, selected: selected(), frame: s.take.frame, over: ov.marks() }));
   const drawPace = () => { if (pace) into('#e-pace', pacingView({ ...pace, ready: Boolean(player) && Boolean(s.take?.proxyUrl ?? s.take?.url), stale: s.draft.stale, ...paceState })); };
@@ -436,22 +436,22 @@ export async function mount(view, route) {
     return list ? run(async () => { applyDraft(await calls.commands(id, s.draft.rev, list)); after?.(); }, { retry: false, noReply: refused, onError: refused && ((err) => (refused(why(err)) !== false && !ui.nextBusy ? 'said' : null)) }) : undefined;
   };
   // Only some of his words are played (play.only.js); wholeAgain(): he moves the player himself, so an effect going round and those words end.
-  const only = createPlayOnly({ state: () => ({ doc, clock }), changed: () => { ov.playing(); ask.playing(); past.draw(); part.draw(); }, player: { play: () => { if (rolls.video()?.paused) player?.toggle(); },
+  const only = createPlayOnly({ state: () => ({ doc, clock }), changed: () => { ov.playing(); ask.playing(); past.draw(); part.draw(); }, player: { ready: () => Boolean(player), play: () => { if (rolls.video()?.paused) player?.toggle(); },
     stop: () => { fx.playerPressed(); first.hear.end(); player?.stop(); }, seek: (t) => player?.seek(t), paused: () => rolls.video()?.paused !== false } });
   const wholeAgain = () => { fx.playerPressed(); only.release(); };
   // One of his files over his words: over.route.js.
   const ov = createOver({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock, range: ui.range }), send, asked: (command) => rolls.wire(command)[0], only,
     player: { video: rolls.video, now: () => rolls.video()?.currentTime ?? 0, stop: () => { wholeAgain(); player?.stop(); }, seek: (t) => player?.seek(t) }, unselect: () => set({ range: null }),
     stand: (word) => { set({ sel: { insertFrom: word }, focusLine: doc.words[word]?.line ?? null }); drawDoc(); drawTimeline(); },
-    onOpen: () => { fx.close(); cs.close({ focus: false }); past.close(); ask.close(); lineActions.close(); }, onMarks: () => { drawDoc(); drawTimeline(); }, onBlack: () => drawHead(), onShown: () => cs.at(rolls.video()?.currentTime ?? 0) });
+    onOpen: () => { part.close(); fx.close(); cs.close({ focus: false }); past.close(); ask.close(); lineActions.close(); }, onMarks: () => { drawDoc(); drawTimeline(); }, onBlack: () => drawHead(), onShown: () => cs.at(rolls.video()?.currentTime ?? 0) });
   // Effects on his footage (words -> effect -> adjust, seen live in the player): fx.route.js, saved through `send`.
-  const fx = createEffects({ root: view, api: door, video: rolls.video, place: rolls.place, contentId: id, signal: stop.signal, state: () => ({ s, doc, clock }), send, onNotes: () => { drawHead(); drawDoc(); }, onOpen: () => { cs.close({ focus: false }); past.close(); ask.close(); ov.close(); } });
+  const fx = createEffects({ root: view, api: door, video: rolls.video, place: rolls.place, contentId: id, signal: stop.signal, state: () => ({ s, doc, clock }), send, onNotes: () => { drawHead(); drawDoc(); }, onOpen: () => { part.close(); cs.close({ focus: false }); past.close(); ask.close(); ov.close(); } });
   // Captions and sound: the two slips under the player, their panel, the "On screen" row and the caption on the player (capsound.route.js). `make` works the
   // command out in the queue's turn, on the newest draft.
   const change = (make, after) => blocked() || run(async () => { const c = make(); if (!c) return; applyDraft(await calls.command(id, s.draft.rev, c)); after?.(); }, { retry: false });
   const cs = createCapSound({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock, dock: doc && dockAt() }), change,
     player: { now: () => rolls.video()?.currentTime ?? 0, play: () => { if (!ui.playing) player?.toggle(); }, stop: () => { wholeAgain(); player?.stop(); }, seek: (t) => player?.seek(t) }, seam: (t) => ov.seamAt(t),
-    openSentence: (k) => { if (!ui.dockOpen || ui.focusLine !== k) { set({ dockOpen: false }); chooseLine(k, { open: true }); } $(`.ln[data-line="${k}"]`)?.scrollIntoView({ block: 'nearest' }); }, onOpen: () => { fx.close(); past.close(); ask.close(); ov.close(); } });
+    openSentence: (k) => { if (!ui.dockOpen || ui.focusLine !== k) { set({ dockOpen: false }); chooseLine(k, { open: true }); } $(`.ln[data-line="${k}"]`)?.scrollIntoView({ block: 'nearest' }); }, onOpen: () => { part.close(); fx.close(); past.close(); ask.close(); ov.close(); } });
   const loose = createLoose({ state: () => ({ s, doc }), keep: (lineId) => calls.looseFine(id, lineId), send, draw: () => { if (here()) drawDoc(); }, time: (k) => $(`.ln[data-line="${k}"] [data-goline]`), why: (err) => (lostReply(err) ? WRITE.unknown : fmt(E.failed, { why: why(err) })) }); // the slip under a sentence that leans on a cut one
   const closeMore = () => { set({ moreOpen: false }); $('.emore')?.removeAttribute('open'); };
   // The first edit's slip and its questions: first.route.js.
@@ -462,10 +462,10 @@ export async function mount(view, route) {
     send: (list, after) => blocked() || run(async () => { applyDraft(await calls.commands(id, s.draft.rev, list)); after(); }, { retry: false }) });
   // Undo, Redo and "What changed" with its way back.
   const past = createChanges({ root: view, api: door, calls, id, signal: stop.signal, state: () => ({ s, doc }), run, blocked, apply: applyDraft, readAgain, flush: () => flush(), mark: () => lastMark, failed: (m) => failedMarks.has(m),
-    skipped: () => set({ headError: E.undoSkipped }), travelled: () => set({ fails: ui.fails.map((f) => ({ ...f, task: null })) }), onOpen: () => { fx.close(); cs.close({ focus: false }); ask.close(); ov.close(); }, only, stopPlay: () => player?.stop() });
+    skipped: () => set({ headError: E.undoSkipped }), travelled: () => set({ fails: ui.fails.map((f) => ({ ...f, task: null })) }), onOpen: () => { part.close(); fx.close(); cs.close({ focus: false }); ask.close(); ov.close(); }, only, stopPlay: () => player?.stop() });
   // "Ask for changes": his wish in his own words, the answer as a list he ticks: ask.route.js.
-  const ask = createAsk({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock }), run, blocked, apply: applyDraft, only, stopPlay: () => player?.stop(), touched: () => touched, undo: () => past.travel('undo'), quiet: () => first.black(),
-    onOpen: () => { closeMore(); fx.close(); cs.close({ focus: false }); past.close(); ov.close(); lineActions.close(); }, onMarks: () => drawDoc(), onHead: () => drawHead() });
+  const ask = createAsk({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock }), run, blocked, apply: applyDraft, readAgain, only, stopPlay: () => player?.stop(), touched: () => touched, undo: () => past.travel('undo'), quiet: () => first.black(),
+    onOpen: () => { closeMore(); part.close(); fx.close(); cs.close({ focus: false }); past.close(); ov.close(); lineActions.close(); }, onMarks: () => drawDoc(), onHead: () => drawHead() });
   // Under his video: a part of it alone, what the last change touched (play-part.route.js), and a few seconds of the real video (window.route.js).
   const part = createPlayPart({ root: view, signal: stop.signal, state: () => ({ doc, clock }), only, stopPlay: () => player?.stop(), touched: () => touched, onOpen: () => { fx.close(); cs.close({ focus: false }); past.close(); ov.close(); ask.close(); set({ range: null }); }, onMarks: () => drawDoc() });
   const section = createSection({ root: view, id, calls, queue, signal: stop.signal, state: () => ({ s, doc, clock, line: ui.focusLine }), blocked, here, quiet: () => { wholeAgain(); player?.stop(); },

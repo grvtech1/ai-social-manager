@@ -8,7 +8,7 @@ function desk(over = {}) {
   const told = [];
   let changes = 0;
   let paused = true;
-  const player = { play: () => { paused = false; told.push('play'); }, stop: () => { paused = true; told.push('stop'); }, seek: (t) => told.push(`seek ${t}`), paused: () => paused };
+  const player = { ready: () => over.ready !== false, play: () => { paused = false; told.push('play'); }, stop: () => { paused = true; told.push('stop'); }, seek: (t) => told.push(`seek ${t}`), paused: () => paused };
   const { doc, clock } = world(over);
   const only = createPlayOnly({ state: () => ({ doc, clock }), player, changed: () => { changes += 1; } });
   return { only, told, player, changes: () => changes };
@@ -49,6 +49,14 @@ test('Play, or a press on the recording, gives him the whole video back at once'
   only.release();
   assert.equal(only.spans(), null);
   assert.equal(changes(), 2, 'said once');
+});
+
+test('without a video on the page nothing starts', () => {
+  const { only, told, changes } = desk({ ready: false });
+  assert.equal(only.can(), false);
+  only.start('sel', { fromWord: 4, toWord: 9 });
+  assert.deepEqual([only.key(), told, changes()], [null, [], 0]);
+  assert.equal(desk().only.can(), true);
 });
 
 test('a stretch that ends between two words keeps what is inside', () => {

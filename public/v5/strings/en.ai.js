@@ -43,10 +43,10 @@ export const ai = Object.freeze({
     label: 'Ask for changes in Edit',
     help: 'In Edit you write in your own words what should be different. The app answers with a list of changes: you tick the ones you want, and they go into your draft. One Undo takes them back. No video is made or posted.',
     needsFree: 'Not possible while the AI for editing is the main AI, because that can cost money.',
-    savedOn: 'Ask for changes is on. You find it in Edit.',
+    savedOn: 'Ask for changes is on. You find it in Edit, under More.',
     savedOff: 'Ask for changes is off.',
     reader: Object.freeze({
-      google: 'Your wish and the words of the video go to Google\'s free AI as text, never the picture or the sound.',
+      google: 'Your wish and everything you say in the takes of the video go to Google\'s free AI as text, never the picture or the sound.',
       here: 'The AI on this computer reads your words. Nothing is sent.',
       noKey: 'It needs a free Gemini key, and none is saved.',
       billed: 'It does not work now: your Gemini key has billing on, and this uses only free AI.',

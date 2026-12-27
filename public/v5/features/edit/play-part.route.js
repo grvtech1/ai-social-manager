@@ -28,10 +28,11 @@ export function createPlayPart({ root, state, only, stopPlay, touched, onOpen = 
   function draw() {
     const slot = $('#e-part');
     if (!slot || !state().doc) return;
+    if (!only.can()) forget(); // no video on the page now: nothing here can be played
     const part = words();
     const time = part && heardFromTo(state().doc, state().clock, part);
     if (phase() === 'chosen' && !time) at = null; // nothing of it is in the video any more
-    const markup = String(partView({ phase: phase(), say, playing: only.key() === KEY, changed: Boolean(touched()),
+    const markup = !only.can() ? '' : String(partView({ phase: phase(), say, playing: only.key() === KEY, changed: Boolean(touched()),
       time: time && { from: clockText(time.from), to: clockText(time.to), s: Math.max(1, Math.round(time.to - time.from)) } }));
     if (slot === drawn.slot && markup === drawn.markup) return;
     const had = slot.contains?.(win.document?.activeElement) === true;

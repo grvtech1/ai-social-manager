@@ -27,7 +27,7 @@ export function place(name = '') {
     emit: (type, ev) => { for (const l of listeners.filter((x) => x.type === type)) l.fn(ev); },
     contains: () => false, focus() { node.focusCount += 1; globalThis.document.activeElement = node; }, setAttribute(k, v) { node.attrs[k] = String(v); }, removeAttribute(k) { delete node.attrs[k]; },
     removeEventListener: (type, fn) => { listeners = listeners.filter((l) => l.type !== type || l.fn !== fn); },
-    getAttribute: (k) => node.attrs[k] ?? null, scrollIntoView() {}, append() {}, remove() {}, querySelector: () => null, closest: () => null,
+    getAttribute: (k) => node.attrs[k] ?? null, scrollIntoView() {}, append() {}, remove() {}, pause() {}, querySelector: () => null, closest: () => null,
   };
   return node;
 }
@@ -40,7 +40,7 @@ export const button = (dataset, extra = {}) => ({ dataset, id: '', disabled: fal
  * over.patchable: the transcript slot takes in-place patches (a route test of the patched redraw).
  * over.reads: more answers, by address (one that throws is a read that failed).
  * over.files: his files, as a file over his words needs them (over-words.js overFile).
- * over.proposal(): what GET .../editor/proposal answers ("Ask for changes"); its ticked commands are really applied.
+ * over.proposal(state): what GET .../editor/proposal answers ("Ask for changes"); its ticked commands are really applied. over.running: another wish of this video is at work.
  * over.realCommands: false = every command is just counted (no package change).
  */
 export function server(over = {}) {
@@ -79,7 +79,7 @@ export function server(over = {}) {
   const refused = (status, error) => ({ ok: false, status, json: async () => ({ ok: false, error }) });
   const keep = (next) => { state.undo = [...state.undo, state.pkg]; state.redo = []; state.pkg = next; state.rev += 1; };
   const doWrite = (path, body) => {
-    if (path.endsWith('/propose')) return reply({ jobId: 'job_1', status: 'queued', alreadyRunning: false });
+    if (path.endsWith('/propose')) return reply({ jobId: 'job_1', status: 'queued', alreadyRunning: over.running === true });
     if (path.endsWith('/proposal/skip')) return reply({ proposal: { id: body.proposalId, state: 'skipped' } });
     if (path.endsWith('/proposal/accept')) {
       keep(over.proposal(state).proposal.items.filter((it) => body.pick.includes(it.index)).map((it) => it.command).reduce(apply, state.pkg));

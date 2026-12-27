@@ -108,7 +108,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
       item, part, need, place: file.place, places: files.places(),
       drawn: { him: s.take.frame?.(at) ?? `/api/takes/${encodeURIComponent(s.take.id)}/frame?t=${at}`, file: pictureOf(item, ins.file.start), size: { iw: item.iw ?? 16, ih: item.ih ?? 9 }, lay: files.lay(), whole: item.ai },
       fewer: Boolean(part?.short) && fewerWords(doc, clock, ins, item.seconds - part.start) !== null,
-      playing: only.key() === 'over', trouble: troubles.get(item.id) ?? '',
+      playing: only.key() === 'over', canPlay: only.can(), trouble: troubles.get(item.id) ?? '',
     });
   }
 

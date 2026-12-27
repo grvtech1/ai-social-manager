@@ -17,15 +17,18 @@ export function widened(spans, { from, to }, s) {
   return { from: before ?? from, to: after ?? to };
 }
 
-/** state() -> { doc, clock }; player: { play(), stop(), seek(t), paused() }; changed(): another stretch plays, or none. */
+/** state() -> { doc, clock }; player: { ready(): there is a video on the page, play(), stop(), seek(t), paused() }; changed(): another stretch plays, or none. */
 export function createPlayOnly({ state, player, changed = () => {} }) {
   let only = null; // { key, from, to } in seconds of his recording
   const set = (next) => { const was = only?.key; only = next; if (was !== next?.key) changed(); };
   return Object.freeze({
     /** Which stretch plays now, by the name `start` gave it; null when it is not one of these. */
     key: () => only?.key ?? null,
+    /** Can anything be played now? While the preview of several takes is made there is no video on the page. */
+    can: () => player.ready(),
     /** `beside`: seconds of the video heard before and after these words too. */
     start(key, { fromWord, toWord }, { beside = 0 } = {}) {
+      if (!player.ready()) return;
       const { doc, clock } = state();
       const range = { from: doc.words[fromWord].start, to: doc.words[toWord].end };
       player.stop();

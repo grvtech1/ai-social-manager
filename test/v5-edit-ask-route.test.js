@@ -20,9 +20,16 @@ const posts = (p, end) => p.writes.filter((w) => w.path.endsWith(end));
 /** Opens Edit with the switch on; `answer` is what the server says now (it can be changed by the test). */
 async function screen(t, answer = NONE, over = {}) {
   const now = { answer };
-  const p = await open(t, { proposal: () => now.answer, reads: settings(), ...over });
+  const p = await open(t, { proposal: (state) => (typeof now.answer === 'function' ? now.answer(state) : now.answer), reads: settings(), ...over });
   return { p, now };
 }
+/** He writes in the box, as the browser tells it. */
+async function type(p, value) {
+  const box = p.node('#e-ask-text');
+  box.value = value;
+  await p.tell('input', { id: 'e-ask-text', value, dataset: {} });
+}
+const inBox = (p) => p.node('#e-ask-text').value;
 
 test('the way in stands in More, and nothing is asked of the server while it is switched off', async (t) => {
   const p = await open(t, { reads: settings(false) });
@@ -42,7 +49,7 @@ test('he asks in his own words; it says so while it works, and the edit stays us
   await p.click({ askfor: 'open' });
   assert.match(panel(p), /What should be different\?/);
   assert.match(panel(p), /Google(&#39;|')s free AI/);
-  await p.tell('input', { id: 'e-ask-text', value: 'jo do baar bola hai woh kaat do', dataset: {} });
+  await type(p, 'jo do baar bola hai woh kaat do');
   await p.click({ askfor: 'send' });
   assert.deepEqual(posts(p, '/propose').map((w) => w.body), [{ request: 'jo do baar bola hai woh kaat do', attempt: 1 }]);
   assert.match(panel(p), /Looking through your words/);
@@ -184,4 +191,149 @@ test('one panel at a time: What changed puts it away, and the other way round', 
   assert.equal(p.shown('#e-changes'), '');
   await p.click({ chg: 'toggle' });
   assert.equal(panel(p), '');
+});
+
+/** Another window of the app changed the edit: the server holds a newer one than this page. */
+const elsewhere = (p) => { p.state.rev += 1; p.state.pkg = { ...p.state.pkg, takePlan: { ...p.state.pkg.takePlan, lines: p.state.pkg.takePlan.lines.map((l) => (l.id === 's2:1' ? { ...l, status: 'dropped' } : l)) } }; };
+const at = (draftRev) => ready({ proposal: { ...ready().proposal, draftRev } });
+
+test('the edit was changed in another window: the answer for that edit gives its list here, over the newest words', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { p, now } = await screen(t);
+  await p.click({ askfor: 'open' });
+  await p.click({ askfor: 'wish:twice' });
+  elsewhere(p);
+  await p.click({ askfor: 'send' });
+  now.answer = at(3);
+  t.mock.timers.tick(2000);
+  await settle();
+  assert.match(panel(p), /Do these 2/);
+  assert.equal(p.writes.length, 1, 'the edit was only read');
+  await p.click({ askfor: 'do' });
+  assert.match(panel(p), /2 changes are made/);
+});
+
+test('"Do these" on a list that another window made old: the edit is read again, his wish stands in the box, and Ask again gives a list', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { p, now } = await screen(t, ready());
+  await p.click({ askfor: 'show' });
+  elsewhere(p);
+  now.answer = ready({ state: 'stale' });
+  p.refuseWrite(1, 409, { code: 'suggest_stale', message: 'The video changed since this suggestion: ask again' });
+  await p.click({ askfor: 'do' });
+  assert.match(panel(p), /the list you had does not fit any more\. Ask again\./);
+  assert.match(panel(p), /<textarea[^>]*>cut what I say twice<\/textarea>/);
+  await p.click({ askfor: 'send' });
+  assert.deepEqual(posts(p, '/propose').map((w) => w.body.request), ['cut what I say twice']);
+  now.answer = at(3);
+  t.mock.timers.tick(2000);
+  await settle();
+  assert.match(panel(p), /Do these 2/);
+});
+
+test('what he typed stays in the box when what stands above it goes, and only what stands in the box is sent', async (t) => {
+  const { p } = await screen(t, ready());
+  await p.click({ askfor: 'show' });
+  await p.click({ askfor: 'do' });
+  assert.match(panel(p), /changes are made/);
+  await type(p, 'music thoda kam karo');
+  p.node('#e-ask-text').value = ''; // a drawing gave the page a new box
+  await p.click({ w: '20' });
+  assert.doesNotMatch(panel(p), /changes are made/);
+  assert.equal(inBox(p), 'music thoda kam karo');
+  await type(p, '');
+  await p.click({ askfor: 'send' });
+  assert.match(panel(p), /3 letters or more/);
+  assert.equal(posts(p, '/propose').length, 0, 'an empty box sends nothing');
+});
+
+test('"Do these" was saved but its answer got lost: it says so, once, with Undo', async (t) => {
+  const { p, now } = await screen(t, ready());
+  await p.click({ askfor: 'show' });
+  p.refuseWrite(1, 502, {}, { after: true });
+  now.answer = (state) => (state.rev > 2 ? ready({ state: 'accepted' }) : ready());
+  await p.click({ askfor: 'do' });
+  assert.match(panel(p), /2 changes are made\. One Undo takes them back\./);
+  assert.match(panel(p), /data-askfor="undo"/);
+  assert.doesNotMatch(panel(p), /class="say bad"/);
+  assert.equal(p.truth().takePlan.wordCuts[0].ranges.length, 1);
+  assert.equal(p.leave(), false, 'nothing is in doubt any more');
+});
+
+test('an answer that comes while the panel is closed is told in one line, also one that does not fit and one with nothing in it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const line = (p) => p.shown('#e-askline').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  for (const [answer, words] of [[{ ...ready(), proposal: { ...ready().proposal, items: [] } }, 'No change was found for your wish. Show'], [ready({ state: 'stale' }), 'Your video changed, so the answer does not fit any more. Show']]) {
+    const { p, now } = await screen(t);
+    await p.click({ askfor: 'open' });
+    await p.click({ askfor: 'wish:twice' });
+    await p.click({ askfor: 'send' });
+    await p.click({ askfor: 'close' });
+    now.answer = answer;
+    t.mock.timers.tick(2000);
+    await settle();
+    assert.equal(line(p), words);
+    await p.click({ askfor: 'show' });
+    await p.click({ askfor: 'close' });
+    assert.equal(line(p), '', 'he has seen it');
+  }
+});
+
+test('the switch went off, or the key went, while a list is there: that is the reason that is said, not the laptop', async (t) => {
+  for (const [more, words, link] of [[{ reader: 'noKey' }, /It needs a free Gemini key/, /href="#\/settings\/accounts\?field=gemini_api_key&(amp;)?back=/], [{ canWrite: false }, /Asking works on the laptop\. Here you can read/, null]]) {
+    const { p } = await screen(t, ready(more));
+    await p.click({ askfor: 'show' });
+    assert.match(panel(p), words);
+    if (link) assert.match(panel(p), link); else assert.doesNotMatch(panel(p), /settings/);
+    if (link) assert.doesNotMatch(panel(p), /laptop/);
+    assert.doesNotMatch(panel(p), /data-askfor="do"/);
+  }
+  const { p } = await screen(t, ready());
+  await p.click({ askfor: 'show' });
+  p.refuseWrites(404, { code: 'suggest_not_enabled', message: 'AI suggestions are not switched on' });
+  await p.click({ askfor: 'do' });
+  assert.match(panel(p), /Ask for changes is switched off\./);
+  assert.doesNotMatch(panel(p), /laptop/);
+});
+
+test('on the phone, Show opens the wait of an answer that is on its way', async (t) => {
+  const { p } = await screen(t, { id: 'job_1', status: 'running', request: 'cut what I say twice', reader: 'google', canWrite: false });
+  assert.match(p.shown('#e-askline'), /Looking through your words/);
+  await p.click({ askfor: 'show' });
+  assert.match(panel(p), /You asked: cut what I say twice/);
+  assert.doesNotMatch(panel(p), /laptop/);
+});
+
+test('another wish is at work already (another window): it shows that one, and his own stays in the box', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { p, now } = await screen(t, NONE, { running: true });
+  await p.click({ askfor: 'open' });
+  await type(p, 'captions theek karo');
+  now.answer = { id: 'job_0', status: 'running', request: 'cut what I say twice', reader: 'google', canWrite: true };
+  await p.click({ askfor: 'send' });
+  assert.match(panel(p), /You asked: cut what I say twice/);
+  now.answer = ready({ proposal: { ...ready().proposal, items: [] } });
+  t.mock.timers.tick(2000);
+  await settle();
+  assert.equal(inBox(p), 'captions theek karo');
+});
+
+test('Undo in the panel keeps the keyboard there', async (t) => {
+  const { p } = await screen(t, ready());
+  await p.click({ askfor: 'show' });
+  await p.click({ askfor: 'do' });
+  const before = p.focusCount('#e-ask h2');
+  globalThis.document.activeElement = globalThis.document.body; // the button he pressed goes away with what it said
+  await p.click({ askfor: 'undo' });
+  assert.equal(p.focusCount('#e-ask h2'), before + 1);
+});
+
+test('without a video on the page there is no Play in the list, and none after "Do these"', async (t) => {
+  const { p } = await screen(t, ready());
+  await p.click({ askfor: 'show' });
+  assert.match(panel(p), /Do these 2/);
+  assert.doesNotMatch(panel(p), /data-askfor="play/);
+  await p.click({ askfor: 'do' });
+  assert.match(panel(p), /changes are made/);
+  assert.doesNotMatch(panel(p), /data-askfor="hear"/);
 });

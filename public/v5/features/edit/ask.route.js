@@ -3,30 +3,31 @@
 // rules are ask.model.js, the markup ask.view.js, the waiting ask.watch.js.
 import { drawParts } from '../../core/draw-parts.js';
 import { makeReturn, withReturn } from '../../core/return-target.js';
+import { lostReply } from '../../core/write-guard.js';
 import { ASK as A } from '../../strings/en.ask.js';
 import { SUGGEST_LIMITS, checkRequest } from '../../../js/editor-suggest-model.js';
 import { askItems, errorText, failedText, firstTicks, hinder, leftOver, misfitsOf, phaseOf, replyOf, wishesFor } from './ask.model.js';
 import { askLine, askPanel } from './ask.view.js';
 import { createWatch } from './ask.watch.js';
+import { bringInSight } from './in-sight.js';
 
-const SWITCH = '#/settings/ai?field=aiEdit.proposals';
 const MOST_TRIES = 20; // the server's "try again" count
 const BESIDE = 1; // s heard before and after a place
 const OPEN = Object.freeze({ list: 'h2', form: '#e-ask-text' });
 
 /**
- * state() -> { s, doc, clock }; run(task, opts): the page's queue; blocked(): the draft is of an older version; apply(draft); only: play.only.js; touched(): the
+ * state() -> { s, doc, clock }; run(task, opts): the page's queue; blocked(): the draft is of an older version; apply(draft); readAgain(): the draft is read from the server; only: play.only.js; touched(): the
  * words of the last change; undo(); quiet(): another question has the black button; onOpen(): the other panels close; onMarks(): the words are drawn anew;
  * onHead(): the head is drawn anew (which button is black).
  */
-export function createAsk({ root, api, id, signal, state, run, blocked, apply, only, stopPlay = () => {}, touched = () => null, undo = () => {}, quiet = () => false, onOpen = () => {}, onMarks = () => {}, onHead = () => {}, win = globalThis, now = Date.now }) {
+export function createAsk({ root, api, id, signal, state, run, blocked, apply, readAgain, only, stopPlay = () => {}, touched = () => null, undo = () => {}, quiet = () => false, onOpen = () => {}, onMarks = () => {}, onHead = () => {}, win = globalThis, now = Date.now }) {
   const $ = (sel) => root.querySelector(sel);
   const base = `/api/content/${encodeURIComponent(id)}/editor`;
   let shown = false;
   let on = null; // the switch, as the settings and then the server say; null: not looked at yet
   let view = null; // the server's last answer
   let text = ''; // his wish, as it stands in the box
-  let seed = ''; // ... and as it was when the box was drawn
+  let seen = ''; // the answer he looked at last, with where it stood
   let last = { wish: '', tries: 0 }; // the wish asked last on this page
   let busy = false;
   let late = false;
@@ -39,7 +40,8 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, o
   const rev = () => state().s.draft.rev;
   const phase = () => phaseOf(view, rev());
   const facts = () => { const { s, doc, clock } = state(); return { doc, clock, roll: s.take.roll, pkg: s.plan, settings: s.raw.settings, speed: s.speed }; };
-  const items = () => (phase() === 'ready' ? askItems(view, facts()) : []);
+  const items = () => (phase() === 'ready' ? askItems(view, facts()).map((it) => (only.can() ? it : { ...it, play: null })) : []);
+  const answerNow = () => `${view?.id} ${phase()}`;
   const stops = () => hinder({ enabled: on, reader: view?.reader, canWrite: view?.canWrite });
   const tell = (words) => { win.setTimeout(() => { const line = $('#e-asksay'); if (line && !signal?.aborted) line.textContent = words; }, 30); };
   const report = (words, bad = false) => { say = { text: words, bad }; tell(words); };
@@ -47,10 +49,13 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, o
   const watch = createWatch({ read: () => read(), late: () => { late = true; draw(); }, signal, win, now });
 
   // ---- the server ----
-  /** The answer as it is now. The first read, each look while the AI works, and after a press that was refused. */
-  async function read() {
+  /** The answer as it is now. The first read, each look while the AI works, and after a press that was refused. inTurn: it is asked from inside the queue. */
+  async function read({ inTurn = false } = {}) {
     try {
       const answer = await api('GET', `${base}/proposal`);
+      // Made for a newer edit than this page shows (he changed it in another window): the edit is read again, after what waits to be saved.
+      const behind = () => !signal?.aborted && answer.state === 'ready' && answer.proposal?.draftRev !== rev();
+      if (behind()) await (inTurn ? readAgain() : run(async () => { if (behind()) await readAgain(); }, { readOnly: true }));
       if (signal?.aborted) return;
       const was = view && phase();
       view = answer;
@@ -68,10 +73,10 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, o
     const is = phase();
     fillBox();
     if (is === 'failed') report(A.failed.replace('{why}', () => failedText(view.error)), true);
-    else { say = null; const n = items().length; tell(is === 'ready' ? (n ? (n === 1 ? A.lineReadyOne : A.lineReadyMany.replace('{n}', String(n))) : A.empty) : A.stale); }
+    else { say = null; const n = items().length; tell(is === 'ready' ? (n ? (n === 1 ? A.lineReadyOne : A.lineReadyMany.replace('{n}', String(n))) : A.empty) : is === 'stale' ? A.stale : ''); }
   }
 
-  const wishNow = () => { const typed = $('#e-ask-text')?.value; return typeof typed === 'string' && typed !== '' ? typed : text; };
+  const wishNow = () => $('#e-ask-text')?.value ?? text;
   /** His wish goes to the server in the queue's turn, so that the AI reads the words as his last press left them. */
   function send() {
     text = wishNow();
@@ -79,16 +84,16 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, o
     if (!asked.ok) { report(A.short, true); draw(); $('#e-ask-text')?.focus?.({ preventScroll: true }); return undefined; }
     if (busy || blocked()) return undefined;
     last = { wish: asked.text, tries: last.wish === asked.text ? Math.min(MOST_TRIES, last.tries + 1) : 1 };
-    busy = true; say = null; done = null; seed = text; draw();
+    busy = true; say = null; done = null; draw();
     return run(async () => {
       try {
-        const { jobId, status } = await api('POST', `${base}/propose`, { request: last.wish, attempt: last.tries });
+        const { jobId, status, alreadyRunning } = await api('POST', `${base}/propose`, { request: last.wish, attempt: last.tries });
+        if (alreadyRunning) { last = { ...last, tries: last.tries - 1 }; watch.stop(); await read({ inTurn: true }); return; } // another window's wish: that one is shown, his own stays in the box
         view = { ...view, id: jobId, status, request: last.wish, state: undefined, proposal: undefined, error: undefined };
         tell(A.working);
         watch.stop(); late = false; watch.next();
       } catch (err) {
-        if (err?.code === 'suggest_not_enabled') on = false;
-        report(errorText(err), true);
+        if (err?.code === 'suggest_not_enabled') on = false; else report(errorText(err), true);
       }
     }, { readOnly: true }).finally(() => { busy = false; settle('h2'); });
   }
@@ -103,6 +108,13 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, o
     if (shown && (had || win.document?.activeElement === win.document?.body)) $(`#e-ask ${to}`)?.focus?.({ preventScroll: true });
   }
 
+  /** "Do these" is saved: `n` changes stand in his edit. */
+  function took(n) {
+    view = { ...view, state: 'accepted' };
+    text = ''; last = { wish: '', tries: 0 };
+    done = { n, rev: rev() };
+    tell(n === 1 ? A.doneOne : A.doneMany.replace('{n}', String(n)));
+  }
   /** "Do these": the ticked ones become one step of his edit. */
   function use() {
     const pick = items().map((it) => it.index).filter((i) => ticksNow().has(i)).sort((a, b) => a - b);
@@ -114,22 +126,26 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, o
       try {
         const { proposal, ...draft } = await api('POST', `${base}/proposal/accept`, { proposalId, pick });
         apply(draft);
-        view = { ...view, state: 'accepted' };
-        text = ''; seed = ''; last = { wish: '', tries: 0 };
-        done = { n: proposal.picked.length, rev: rev() };
-        tell(done.n === 1 ? A.doneOne : A.doneMany.replace('{n}', String(done.n)));
+        took(proposal.picked.length);
       } catch (err) {
-        await refused(err);
-        throw err;
+        if (!(await refused(err, pick.length))) throw err;
       }
     }, { retry: false, onError: () => 'said' }).finally(() => { busy = false; settle('h2'); });
   }
-  /** The server did not take them: what does not fit is unticked with its reason; else the answer is read again, for it may be used, out of date, or saved after all. */
-  async function refused(err) {
+  /**
+   * The server did not take them: what does not fit is unticked with its reason; else the answer is read again, for it may be used or out of date (so the
+   * edit moved on elsewhere). True when only the reply got lost and the `n` changes are saved.
+   */
+  async function refused(err, n = 0) {
     const misfits = misfitsOf(err);
-    if (misfits.size) { picked = { ...picked, misfits, ticks: new Set([...picked.ticks].filter((i) => !misfits.has(i))) }; say = null; tell([...misfits.values()][0]); return; }
-    await read();
+    if (misfits.size) { picked = { ...picked, misfits, ticks: new Set([...picked.ticks].filter((i) => !misfits.has(i))) }; say = null; tell([...misfits.values()][0]); return false; }
+    if (err?.code === 'suggest_not_enabled') { on = false; return false; }
+    if (['suggest_stale', 'suggest_used'].includes(err?.code)) await readAgain();
+    await read({ inTurn: true });
+    if (n && lostReply(err) && phase() === 'accepted') { await readAgain(); took(n); return true; }
+    fillBox();
     report(errorText(err), true);
+    return false;
   }
 
   /** "None of these": the list is put away, his edit stays as it is. */
@@ -166,31 +182,34 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, o
     const it = items().find((x) => x.index === index);
     if (!it?.play) return;
     mark(Array.from({ length: it.play.toWord - it.play.fromWord + 1 }, (_, n) => it.play.fromWord + n));
-    $(`.ln[data-line="${it.k}"]`)?.scrollIntoView({ block: 'center' });
+    bringInSight($, win, { k: it.k, word: it.play.fromWord });
     only.start(`ask:${index}`, it.play, { beside: BESIDE });
     draw();
   }
 
   // ---- drawing ----
+  const cured = (why) => why && { ...why, href: withReturn(why.href, makeReturn({ route: 'edit', id })) };
   function markup() {
     const stop = stops();
     const is = phase();
-    if (stop && is !== 'ready') return askPanel({ hinder: { text: stop.text, href: stop.settings ? withReturn(SWITCH, makeReturn({ route: 'edit', id })) : '' } });
-    if (is === 'asking') return askPanel({ wait: { wish: view.request, late }, say });
+    if (is === 'asking' && on) return askPanel({ wait: { wish: view.request, late }, say });
     const list = items();
-    if (list.length) return askPanel({ say, list: { items: list, ticks: ticksNow(), misfits: picked.misfits, playing: playing(), canWrite: view.canWrite !== false && !stop, busy, main: !quiet(), left: leftOver(view) } });
+    if (stop && !list.length) return askPanel({ hinder: cured(stop) });
+    if (list.length) return askPanel({ say, list: { items: list, ticks: ticksNow(), misfits: picked.misfits, playing: playing(), off: view.canWrite === false ? { text: A.phone, href: '' } : cured(stop), busy, main: !quiet(), left: leftOver(view) } });
     const old = say ? null : is === 'failed' ? { text: A.failed.replace('{why}', () => failedText(view.error)), bad: true } : is === 'stale' ? { text: A.stale, bad: false } : null;
-    return askPanel({ say: say ?? old, done: done && done.rev === rev() ? { n: done.n, undo: true, play: Boolean(touched()) } : null, empty: is === 'ready' ? { reply: replyOf(view), left: leftOver(view) } : null,
-      form: { text: seed, wishes: wishesFor(state().s.pkg), reader: view?.reader, again: ['failed', 'stale', 'ready'].includes(is), main: !quiet() && !(done && done.rev === rev()), busy } });
+    return askPanel({ say: say ?? old, done: done && done.rev === rev() ? { n: done.n, undo: true, play: Boolean(touched()) && only.can() } : null, empty: is === 'ready' ? { reply: replyOf(view), left: leftOver(view) } : null,
+      form: { text, wishes: wishesFor(state().s.pkg), reader: view?.reader, again: ['failed', 'stale', 'ready'].includes(is), main: !quiet() && !(done && done.rev === rev()), busy } });
   }
   /** The wish he asked with stands in the box again when it got no answer he could use. */
-  function fillBox() { if (!text && (['failed', 'stale'].includes(phase()) || (phase() === 'ready' && !items().length))) text = String(view.request ?? '').slice(0, SUGGEST_LIMITS.ASK_MAX); seed = text; }
+  function fillBox() { if (!text && (['failed', 'stale'].includes(phase()) || (phase() === 'ready' && !items().length))) text = String(view.request ?? '').slice(0, SUGGEST_LIMITS.ASK_MAX); }
 
   function drawLine() {
     const slot = $('#e-askline');
     if (!slot) return;
     const is = phase();
-    const lines = !shown && on ? String(askLine({ phase: is === 'failed' && !last.wish ? 'none' : is, n: items().length })) : ''; // a failure of another day is no news
+    const n = items().length;
+    const news = is === 'asking' || n > 0 || (last.wish !== '' && seen !== answerNow()); // no answer, or one he cannot use: told once, and not one of another day
+    const lines = !shown && on && news ? String(askLine({ phase: is, n })) : '';
     if (slot === drawn.line && lines === drawn.lineText) return;
     slot.innerHTML = lines;
     drawn = { ...drawn, line: slot, lineText: lines };
@@ -201,11 +220,14 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, o
     if (!slot || !state().doc || signal?.aborted) return;
     $('.edit-page')?.classList?.toggle('askopen', shown);
     drawLine();
+    if (shown) seen = answerNow();
     const next = shown ? String(markup()) : '';
     if (slot === drawn.slot && next === drawn.markup) return;
     if (slot === drawn.slot && shown && drawn.markup) drawParts(slot, next); else slot.innerHTML = next;
     drawn = { ...drawn, slot, markup: next };
     for (const box of slot.querySelectorAll?.('[data-askpick]') ?? []) box.checked = picked.ticks.has(Number(box.dataset.askpick)); // what he ticked himself is not in the markup
+    const box = $('#e-ask-text');
+    if (box && box.value !== text) box.value = text; // nor what he typed: the box and his wish are one
     onHead();
   }
 
@@ -231,13 +253,11 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, o
   }
   function wish(key) {
     text = A.wishes[key] ?? '';
-    seed = text;
-    const box = $('#e-ask-text');
     draw();
-    if (box) { box.value = text; box.focus?.({ preventScroll: true }); }
+    $('#e-ask-text')?.focus?.({ preventScroll: true });
   }
 
-  const DO = Object.freeze({ open, show: open, close: () => close({ focus: true }), send, wish, do: use, none, look: () => { late = false; read(); }, play: (n) => play(Number(n)), hear: () => { const words = touched(); if (words) only.start('changed', words, { beside: BESIDE }); }, undo });
+  const DO = Object.freeze({ open, show: open, close: () => close({ focus: true }), send, wish, do: use, none, look: () => { late = false; read(); }, play: (n) => play(Number(n)), hear: () => { const words = touched(); if (words) only.start('changed', words, { beside: BESIDE }); }, undo: () => undo()?.then(() => { if (!$('#e-ask')?.contains(win.document?.activeElement)) settle('h2'); }) });
   root.addEventListener('click', (ev) => {
     const t = ev.target.closest?.('button');
     const want = t?.dataset?.askfor;

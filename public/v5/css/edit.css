@@ -260,6 +260,10 @@
   .edoc { order: 2; }
   .eside { order: 3; }
   .tx .ln { scroll-margin-top: 190px; }
+  /* with "Ask for changes" or "What changed" open, what plays stands between the player and the sheet (in-sight.js) */
+  .edit-page.askopen .tx .ln { scroll-margin-top: calc(35vh + 20px); }
+  .edit-page.askopen .tx .w { scroll-margin: calc(35vh + 20px) 0 calc(50vh + 10px); }
+  .edit-page.chgopen .tx .w { scroll-margin: 190px 0 calc(60vh + 10px); }
 }
 /* phone: nothing wider than the screen */
 @media (max-width: 640px) {

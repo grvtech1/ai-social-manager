@@ -22,9 +22,9 @@ function formView({ text, wishes, reader: who, again, main, busy }) {
 
 const wordView = ({ text, mark }) => (mark === 'del' ? html`<del>${text}</del> ` : mark === 'ins' ? html`<ins>${text}</ins> ` : html`${text} `);
 
-function itemView(it, { ticked, misfit, playing, canWrite, busy }) {
+function itemView(it, { ticked, misfit, playing, off, busy }) {
   const name = html`<b class="afc-what" id="e-ask-w${it.index}">${it.what}</b>`;
-  const pick = canWrite ? html`<label class="afc-pick"><input type="checkbox" data-askpick="${it.index}"${ticked ? html` checked` : ''}${busy ? html` disabled` : ''}>${name}</label>` : html`<span class="afc-pick">${name}</span>`;
+  const pick = off ? html`<span class="afc-pick">${name}</span>` : html`<label class="afc-pick"><input type="checkbox" data-askpick="${it.index}"${ticked ? html` checked` : ''}${busy ? html` disabled` : ''}>${name}</label>`;
   const play = it.play ? press(`play:${it.index}`, playing ? A.stop : A.play, { aria: playing ? A.stop : fmt(A.playFrom, { time: it.time }) }) : '';
   return html`<li class="afc-item${playing ? ' on' : ''}">${pick}<span class="afc-when">${it.time || (it.k === null ? A.whole : '')}</span>${it.words.length ? html`<p class="afc-words">${it.words.map(wordView)}</p>` : ''}${it.why ? html`<p class="afc-why">${it.why}</p>` : ''}${it.check ? html`<p class="afc-check">${A.check}</p>` : ''}${misfit ? html`<p class="say bad">${misfit}</p>` : ''}${play}</li>`;
 }
@@ -32,12 +32,14 @@ function itemView(it, { ticked, misfit, playing, canWrite, busy }) {
 const count = (n, one, many) => (n === 1 ? one : fmt(many, { n }));
 const foldView = (reasons) => (reasons.length ? html`<details class="afc-more"><summary>${count(reasons.length, A.skippedOne, A.skippedMany)}</summary><ul>${reasons.map((r) => html`<li>${r}</li>`)}</ul></details>` : '');
 
-/** list: { items, ticks: Set, misfits: Map, playing (the item that plays, or null), canWrite, busy, main, left: { reasons, cut } } */
-function listView({ items, ticks, misfits, playing, canWrite, busy, main, left }) {
+const cureView = (href) => (href ? html`<a class="btn" href="${href}">${A.settings}</a>` : '');
+
+/** list: { items, ticks: Set, misfits: Map, playing (the item that plays, or null), off: { text, href } why it can only be read here now, or null, busy, main, left: { reasons, cut } } */
+function listView({ items, ticks, misfits, playing, off, busy, main, left }) {
   const n = items.filter((it) => ticks.has(it.index)).length;
-  const rows = items.map((it) => itemView(it, { ticked: ticks.has(it.index), misfit: misfits.get(it.index), playing: playing === it.index, canWrite, busy }));
-  const acts = canWrite ? html`<div class="afc-acts">${press('do', busy ? A.doing : n === 0 ? A.doNone : count(n, A.doOne, A.doMany), { main: main && n > 0, small: false, off: n === 0, busy })}${press('none', A.none, { small: false, off: busy })}</div>` : html`<p class="fxp-note">${A.phone}</p>`;
-  return html`<p class="afc-count"><b>${count(items.length, A.one, A.many)}</b>${canWrite ? html` <span class="fxp-help">${A.still}</span>` : ''}</p><ol class="afc-list">${rows}</ol>${left.cut ? html`<p class="fxp-help">${A.cut}</p>` : ''}${foldView(left.reasons)}${acts}`;
+  const rows = items.map((it) => itemView(it, { ticked: ticks.has(it.index), misfit: misfits.get(it.index), playing: playing === it.index, off, busy }));
+  const acts = off ? html`<p class="fxp-note">${off.text}</p>${cureView(off.href)}` : html`<div class="afc-acts">${press('do', busy ? A.doing : n === 0 ? A.doNone : count(n, A.doOne, A.doMany), { main: main && n > 0, small: false, off: n === 0, busy })}${press('none', A.none, { small: false, off: busy })}</div>`;
+  return html`<p class="afc-count"><b>${count(items.length, A.one, A.many)}</b>${off ? '' : html` <span class="fxp-help">${A.still}</span>`}</p><ol class="afc-list">${rows}</ol>${left.cut ? html`<p class="fxp-help">${A.cut}</p>` : ''}${foldView(left.reasons)}${acts}`;
 }
 
 const waitView = ({ wish, late }) => html`<p class="afc-wait"><b>${late ? A.slow : A.working}</b></p>${wish ? html`<p class="fxp-on">${fmt(A.workingFor, { wish })}</p>` : ''}<p class="fxp-help">${A.workingNote}</p>${late ? press('look', A.look) : ''}`;
@@ -46,15 +48,16 @@ const doneView = ({ n, undo, play }) => html`<div class="afc-done"><p><b>${count
 
 /**
  * hinder: { text, href } when he cannot ask here now; say: { text, bad } what the last press did; done: { n, undo, play } after "Do these"; wait: { wish, late };
- * empty: { reply, left } an answer with nothing in it; list, form: see above. Only what is given is drawn.
+ * empty: { reply, left } an answer with nothing in it; list, form: see above. Only what is given is drawn. What comes and goes over the form stands in one
+ * element, so that the box he types in stays the same one (core/draw-parts.js goes by place).
  */
 export function askPanel({ hinder = null, say = null, done = null, wait = null, empty = null, list = null, form = null }) {
   return html`<section class="fxp ask" aria-labelledby="e-ask-title"><div class="fxp-head"><h2 id="e-ask-title" tabindex="-1">${A.title}</h2>${press('close', A.close)}</div>
-${hinder ? html`<p class="afc-off">${hinder.text}</p>${hinder.href ? html`<a class="btn" href="${hinder.href}">${A.settings}</a>` : ''}` : ''}${say ? html`<p class="say${say.bad ? ' bad' : ''}">${say.text}</p>` : ''}${done ? doneView(done) : ''}${wait ? waitView(wait) : ''}${empty ? html`<p><b>${A.empty}</b></p>${empty.reply ? html`<p>${empty.reply}</p>` : ''}${foldView(empty.left.reasons)}` : ''}${list ? listView(list) : ''}${form ? formView(form) : ''}</section>`;
+<div class="afc-now">${hinder ? html`<p class="afc-off">${hinder.text}</p>${cureView(hinder.href)}` : ''}${say ? html`<p class="say${say.bad ? ' bad' : ''}">${say.text}</p>` : ''}${done ? doneView(done) : ''}${wait ? waitView(wait) : ''}${empty ? html`<p><b>${A.empty}</b></p>${empty.reply ? html`<p>${empty.reply}</p>` : ''}${foldView(empty.left.reasons)}` : ''}</div>${list ? listView(list) : ''}${form ? formView(form) : ''}</section>`;
 }
 
-/** The line over the text while the panel is closed: only when there is something to know. phase: asking, ready (n items) or failed. */
+/** The line over the text while the panel is closed: only when there is something to know. phase: asking, ready (n items), failed or stale. */
 export function askLine({ phase, n = 0 }) {
-  const text = phase === 'asking' ? A.lineWorking : phase === 'failed' ? A.lineFailed : phase === 'ready' && n ? count(n, A.lineReadyOne, A.lineReadyMany) : '';
+  const text = phase === 'asking' ? A.lineWorking : phase === 'failed' ? A.lineFailed : phase === 'stale' ? A.lineStale : phase === 'ready' ? (n ? count(n, A.lineReadyOne, A.lineReadyMany) : A.lineEmpty) : '';
   return text ? html`<p class="afc-line"><span>${text}</span>${press('show', A.lineShow)}</p>` : '';
 }
