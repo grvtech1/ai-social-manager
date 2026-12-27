@@ -189,7 +189,8 @@ test('the confirm of Next names the screen it goes on to', () => {
 test('the Settings group the AI voice panel names is the one Settings shows, not a typed copy', () => {
   const options = { engines: [{ id: 'kokoro', ready: true, estimate: {} }], humanOnly: true, status: { steps: [] } };
   const panel = text(String(startView({ ...CLOSED, open: 'voice', data: { detail: detail('camera'), options, animated: null } }, make())));
-  assert.ok(panel.includes(`in Settings, under ${SETTINGS.groups.rules}.`), panel.slice(0, 200));
+  assert.ok(panel.includes(`Settings, under ${SETTINGS.groups.rules}`), panel); // the phrase is a link, so the tags are gone first
+  assert.doesNotMatch(panel, /\{rules\}/);
   assert.doesNotMatch(S.voice.humanOnly, /Publishing rules/, 'the name is filled in from the Settings strings');
 });
 
