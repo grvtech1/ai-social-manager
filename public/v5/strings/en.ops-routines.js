@@ -83,6 +83,7 @@ export const opsRoutines = Object.freeze({
       checks: 'Its checks need you once more. Look at it and give your OK again.',
       file: 'Its video file is gone. Make the video again.',
       changed: 'It changed after your OK. Look at it and give your OK again.',
+      disk: 'The disk of this laptop was full. Free some space, then make the folder again.',
       other: 'It could not be copied. Make the folder again.',
     }),
     links: Object.freeze({

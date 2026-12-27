@@ -5,6 +5,7 @@ import { operations as S } from '../../strings/en.operations.js';
 import { boardLine, boardOf } from './ops.board.model.js';
 import { fill, plural, whenText } from './ops.text.model.js';
 import { keyHref } from './settings.model.js';
+import { summaryOf } from './safety.model.js';
 
 const N = S.needs;
 /** The row that can put a broken connection right: a backup is saved, disk room is made; the others are listed under Connections. */
@@ -16,6 +17,14 @@ const CURES = new Map([
   ['youtube', accounts], ['instagram', accounts], ['facebook', accounts],
 ]);
 const KEYS = new Set(['gemini', 'voice']);
+const SAFETY = Object.freeze({ href: '#/settings/safety', text: N.cure.safety });
+
+/** The stop or the pause he set himself, as Stop and pause says it, or ''. Paid AI switched off holds none of his work, so it is not named here. */
+function heldSay(safety) {
+  if (!safety) return '';
+  const free = Object.freeze({ ...safety, paused: Object.freeze({ ...safety.paused, paidGeneration: false }) });
+  return free.stopped || Object.values(free.paused).some(Boolean) ? summaryOf(free) : '';
+}
 const labels = (rows) => rows.map((r) => r.label).join(', ');
 
 function backupsSay(list, timeZone) {
@@ -48,13 +57,16 @@ export function needsOf(state, { now, timeZone }) {
   const work = board ? boardLine({ ...board, failed: [] }) : '';
   const is = (line, see = null, cure = null) => Object.freeze({ parts: Object.freeze(parts), line, more: work, see, cure });
 
+  const held = heldSay(ops.data?.safety);
   const all = [...(board?.failed.length ? [plural(board.failed.length, S.board.line.failed)] : []), ...says.values()];
   const first = !board?.failed.length && parts[0] === 'health'; // the sentence is about a connection
+  if (all.length && held) return is(`${held} ${plural(all.length, N.more)}`, null, SAFETY);
   if (all.length) return is(all.length > 1 ? `${all[0]} ${plural(all.length - 1, N.more)}` : all[0], first ? 'health' : null, first && broken.length === 1 ? CURES.get(only.source) ?? null : null);
   if (jobs.status === 'failed' || unread.length) return is(jobs.status === 'failed' ? S.board.unread : N.unread);
   if (!board || !health.data || !ops.data) return is(S.loading);
   const look = doctor.filter((r) => r.status === 'amber');
   const last = backups?.rows.length ? fill(N.lastBackup, { when: whenText(backups.rows[0].at, timeZone) || S.unknown }) : '';
+  if (held) return is(`${held} ${last}`.trim(), null, SAFETY);
   const fine = look.length ? `${N.notBroken} ${plural(look.length, S.health.checks, { list: labels(look) })}` : doctor.length ? N.fine : N.notBroken;
   return is(`${fine} ${last}`.trim(), look.length ? 'health' : null);
 }

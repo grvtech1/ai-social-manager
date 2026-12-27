@@ -108,6 +108,9 @@ export function mountOperations({ view, doc, request, listen, isAlive, reload = 
     return kind === 'riso-activate' ? valueOf(box, '#ops-riso-sha') : el.dataset.key ?? null;
   };
 
+  /** The question is about the file it was asked for: another file, or none, closes it. */
+  const dropLinksQuestion = () => { if (ctl.state().confirm?.part === 'links') ctl.cancelConfirm(); };
+
   /** The file of links he chose: read here only to show its lines. Nothing is sent. */
   async function takeLinks(file) {
     if (!file) return;
@@ -116,6 +119,7 @@ export function mountOperations({ view, doc, request, listen, isAlive, reload = 
     try { links = file.size > MAX_CHARS ? { name, why: 'big' } : { name, text: await file.text() }; } catch (err) { /* open in another program: the page says so */ }
     if (!isAlive()) return;
     picks = { ...picks, links };
+    dropLinksQuestion();
     want = { fid: 'links-head', part: 'links' };
     paint();
   }
@@ -137,7 +141,7 @@ export function mountOperations({ view, doc, request, listen, isAlive, reload = 
       case 'confirm': want = opener ?? { fid: null, part }; ctl.confirmYes(); break;
       case 'log': logOpener = { fid: fidOf(el), part }; want = { fid: 'log-head', part }; ctl.openLog(el.dataset.key); break;
       case 'close-log': want = logOpener ?? { fid: null, part }; ctl.closeLog(); break;
-      case 'drop-links': want = { fid: 'links-file', part }; picks = { ...picks, links: null }; paint(); break;
+      case 'drop-links': picks = { ...picks, links: null }; dropLinksQuestion(); want = { fid: 'links-file', part }; paint(); break;
       default: break;
     }
   });

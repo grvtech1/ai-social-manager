@@ -84,11 +84,13 @@ const LEFT_OUT = Object.freeze([
   [/quality requirements/i, F.why.checks],
   [/file is missing/i, F.why.file],
   [/no longer matches|does not match|changed (on disk|while)/i, F.why.changed],
+  [/ENOSPC|no space left/i, F.why.disk],
 ]);
+const SYSTEM_ERROR = /: (?=E[A-Z]{3,}: )/; // an error of Windows has a ": " of its own, so the title ends before it
 /** "A title: a reason of the app" -> { title, why }, or null for anything else. */
 function leftOutOf(raw) {
   if (typeof raw !== 'string') return null;
-  const cut = raw.lastIndexOf(': ');
+  const cut = SYSTEM_ERROR.exec(raw)?.index ?? raw.lastIndexOf(': ');
   const title = plainLine(cut > 0 ? raw.slice(0, cut) : raw);
   return title ? Object.freeze({ title, why: LEFT_OUT.find(([re]) => re.test(raw.slice(cut + 1)))?.[1] ?? F.why.other }) : null;
 }

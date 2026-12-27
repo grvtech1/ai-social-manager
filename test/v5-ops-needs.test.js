@@ -11,8 +11,9 @@ const ready = (data) => ({ status: 'ready', data });
 const row = (source, status, label = source) => ({ source, label, status, detail: '' });
 const job = (phase, over = {}) => ({ id: `job_${phase}`, type: 'content.render', phase, contentId: 'cnt_a', changed: '2026-12-27T08:00:00.000Z', made: '2026-12-27T07:00:00.000Z', runAfter: null, started: null, tries: { done: 3, max: 3 }, ...over });
 const WELL = { rows: [{ at: '2026-12-27T02:00:00.000Z' }], last: { ok: true }, unreadable: 0 };
-const state = ({ jobs = [], health = [row('youtube', 'green', 'YouTube')], backups = WELL, vault = null, src = {} } = {}) => ({
-  src: { jobs: ready({ rows: jobs }), health: ready({ doctor: { rows: health } }), ops: ready({ backups, vault }), ...src },
+const RUNS = Object.freeze({ stopped: false, paused: Object.freeze({ worker: false, scheduler: false, paidGeneration: false, publishing: false }) });
+const state = ({ jobs = [], health = [row('youtube', 'green', 'YouTube')], backups = WELL, vault = null, safety = RUNS, src = {} } = {}) => ({
+  src: { jobs: ready({ rows: jobs }), health: ready({ doctor: { rows: health } }), ops: ready({ backups, vault, safety }), ...src },
 });
 const of = (over) => needsOf(state(over), { now: NOW, timeZone: 'UTC' });
 
@@ -22,6 +23,18 @@ test('all is well: it says so with the last backup, and nothing comes up', () =>
   assert.deepEqual(n.parts, []);
   assert.equal(n.more, S.board.nothing);
   assert.match(of({ jobs: [job('running')] }).more, /1 runs now/);
+});
+
+test('a stop or a pause he set is said first, with the way to it: "Everything works" would not be true', () => {
+  const paused = (...keys) => ({ ...RUNS, paused: { ...RUNS.paused, ...Object.fromEntries(keys.map((k) => [k, true])) } });
+  const stopped = of({ safety: { ...RUNS, stopped: true } });
+  assert.equal(stopped.line, 'Posting is stopped. Nothing goes out. The last backup was made 27 Dec, 2:00 am.');
+  assert.deepEqual(stopped.cure, { href: '#/settings/safety', text: 'Open Stop and pause' });
+  assert.match(of({ safety: paused('worker', 'publishing') }).line, /^Paused: Background work, Posting\. The last backup/);
+  assert.match(of({ safety: paused('paidGeneration') }).line, /^Everything works\./, 'paid AI switched off holds none of his work');
+  const both = of({ safety: { ...RUNS, stopped: true }, health: [row('youtube', 'red', 'YouTube')] });
+  assert.equal(both.line, 'Posting is stopped. Nothing goes out. 1 more thing needs you.');
+  assert.deepEqual([both.parts, both.cure.href], [['health'], '#/settings/safety'], 'the row that needs him still comes up');
 });
 
 test('the one thing that needs him is the sentence, and its row comes up', () => {

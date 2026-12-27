@@ -230,7 +230,8 @@ export const STRINGS = Object.freeze({
     workshop: Object.freeze({ make: 'Open the Make screen', edit: 'Open the Edit screen' }),
     stopped: 'This video was stopped, so there is nothing to review.',
     notMade: 'This video is still being made.',
-    makeFailed: 'Making this video failed. You can make it again on this page.',
+    makeFailed: 'Making this video failed. You can make it again below, under "Change something".',
+    makeFailedPost: 'Making this video failed. You can make it again in Check, under "Change something".',
     openPost: 'Open the Post screen',
     first: 'Go to the first check you have not done',
     olderApp: 'Approving did not load on this screen. Reload the page.',
@@ -461,7 +462,7 @@ export const STRINGS = Object.freeze({
     noVideo: 'No video file yet.',
     length: 'Length before and after cuts',
     readyOne: '{names} ready',
-    blocked: Object.freeze({ account: '{names} not connected', posted: 'Posted on {names}', uploaded: 'Uploaded to {names}', open: 'Upload to {names} not finished', scheduled: 'Scheduled on {names}', make: '{names} needs a shorter cut', review: '{names} cut not confirmed yet' }), // why a platform cannot take the video (post.model.js blockOf)
+    blocked: Object.freeze({ account: '{names} not connected', posted: 'Posted on {names}', uploaded: 'Uploaded to {names}', open: 'Upload to {names} not finished', scheduled: 'Scheduled on {names}', make: '{names} needs a shorter cut', review: '{names} cut not confirmed yet', unknown: 'Your accounts could not be read', limit: '{names} limit used up for now', byHand: 'Upload to {names} yourself' }), // why a platform cannot take the video (post.model.js blockOf)
     // Editor 3a + 3b: where the captions sit, and his sound levels (dB on top of each track as made).
     capPlace: 'Caption place',
     placeAuto: 'Auto',

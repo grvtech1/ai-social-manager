@@ -24,7 +24,8 @@ export const hookUndoNeedsOk = (state) => Boolean(state.approval.approved && sta
 /**
  * The AI PICK mark and the check counts can disagree: the writer chose by judgment, the checks are the app's own rules. Then one
  * line says which hook to take and why. { take: the index to take, or null to keep the pick; text } — null when the pick is not
- * beaten, when he chose the hook himself (no AI PICK), or when there are no numbers to compare.
+ * beaten, when he chose the hook himself (no AI PICK), when there are no numbers to compare, or when neither it nor a better one
+ * is supported (the cards say what is missing).
  */
 export function hookAdvice(state) {
   const pick = state.hooks.find((h) => h.chosen);
@@ -32,9 +33,11 @@ export function hookAdvice(state) {
   const more = state.hooks.filter((h) => h.checksPassed > pick.checksPassed);
   if (!more.length) return null;
   const good = [...more].sort((a, b) => b.checksPassed - a.checksPassed).find((h) => h.supported !== false) ?? null;
+  if (!good && pick.supported === false) return null;
+  const keep = more.every((h) => unsupportedBy(h) === 'no_answer') ? A.keep : A.keepOther;
   const list = (pick.misses ?? []).map((id) => A.miss[id]).filter(Boolean).join(', ');
   const words = { a: pick.checksPassed, t: pick.checksTotal, misses: list ? fmt(A.misses, { list }) : '', b: good?.checksPassed };
-  return Object.freeze({ take: good ? good.index : null, text: fmt(good ? A.take : A.keep, words) });
+  return Object.freeze({ take: good ? good.index : null, text: fmt(good ? A.take : keep, words) });
 }
 
 /**

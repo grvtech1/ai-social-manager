@@ -68,8 +68,20 @@ test('the When row and the bar say why the time moved, and "Post now" says it ca
 test('a limit that has started again no longer holds anything', () => {
   const s = read([failed(QUOTA, '2026-12-05T11:00:00Z')]);
   assert.equal(slotFor(s.data, s.rows).date, '2026-12-07');
-  assert.equal(youtube(s.data.states).why.help, 'It has started again. Press Try again to send it now.');
+  assert.match(youtube(s.data.states).why.say, /was used up\. It has started again\.$/);
+  assert.equal(youtube(s.data.states).todo, 'Press Try again to send it now.');
   assert.deepEqual([lead(drawn(s)).words, lead(drawn(s)).black], ['Try again', true]);
+});
+
+test('a look at the platform moves the time of the row, not the limit: nothing is held longer, and Try again stays black', () => {
+  const looked = { ...failed(QUOTA, '2026-12-07T11:29:00Z'), recovery_hint: 'Nothing was found on YouTube. Nothing was sent now. Press Try again if you want to send it.' };
+  for (const yt of [undefined, { uploadEarlyWithPublishAt: true }]) {
+    const s = read([looked], { yt });
+    assert.equal(slotFor(s.data, s.rows).date, '2026-12-07', 'the offered time is not moved');
+    assert.equal(youtube(s.rows).canPost, true);
+    assert.match(youtube(s.data.states).why.say, /was used up\. It may have started again\.$/);
+    assert.deepEqual([lead(drawn(s)).words, lead(drawn(s)).black], ['Try again', true]);
+  }
 });
 
 test('with early upload on, scheduling would upload now: YouTube is not offered until the limit starts again', () => {
@@ -134,7 +146,7 @@ test('a failed make with no button says where he can make it again', () => {
   const presenter = page({ version: { id: 'v1', version_no: 1, package: { presenter: { mode: 'animated' } } } });
   assert.match(presenter, /Make it again on the Make screen\./);
   assert.match(presenter, /href="#\/make\/c1"/);
-  assert.match(page({}), /You can make it again on this page\./);
+  assert.match(page({}), /You can make it again below, under &quot;Change something&quot;\./);
   assert.doesNotMatch(String(reviewView(reviewModel(video({}), { tz: TZ }), { slots: [{}] })), /rv-slot/, 'nothing to approve: there is no video');
 });
 
@@ -146,4 +158,6 @@ test('posting by hand is one folded line under the posts, and stands open while 
   assert.match(inside, /I posted it on Facebook myself[\s\S]*Export for a manual upload/);
   const asking = String(statesView(s.data.states, { ...after, state: { step: 'confirm', action: after.manual[0], input: { url: '' } } }));
   assert.match(asking, /<details class="by-hand pa-hand" open>/);
+  const only = String(statesView(s.data.states, { ...after, exportOnly: true }));
+  assert.match(only, /<details class="by-hand pa-hand" open>/, 'the app sends nothing itself: by hand is the only way');
 });

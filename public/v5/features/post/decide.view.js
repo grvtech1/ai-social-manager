@@ -9,7 +9,7 @@ import { question, waiting } from './decide.question.js';
 
 const R = STRINGS.review;
 // The Review screen's sentence for a video that cannot be judged (review.model.js problem).
-const PROBLEMS = Object.freeze({ noVideo: R.noVideo, notMade: R.notMade, makeFailed: R.makeFailed, noChecks: R.noChecks });
+const PROBLEMS = Object.freeze({ noVideo: R.noVideo, notMade: R.notMade, makeFailed: R.makeFailedPost, noChecks: R.noChecks });
 const off = (yes) => (yes ? html` disabled` : '');
 
 /** The Reject and Cancel video buttons (only where offered), the open question, or what went wrong. */

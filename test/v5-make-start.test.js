@@ -306,6 +306,9 @@ test('an approved video has no start, and the way to Check; on the phone both wa
   await s.settle();
   assert.match(s.html(), new RegExp(`href="#/review/${ID}"`));
   assert.doesNotMatch(s.html(), /type="radio"|data-start="ask"/);
+  const shut = String(startView(screen().flow.state(), MAKE));
+  assert.doesNotMatch(shut, /<details class="mk-startbox" open>/);
+  assert.match(String(startView({ ...screen().flow.state(), unfolded: true }, MAKE)), /<details class="mk-startbox" open>/, 'he opened it: closing a way inside it does not shut it under his focus');
   const phone = String(startView(screen().flow.state(), { ...MAKE, canWrite: false }));
   assert.equal([...phone.matchAll(/data-start="(?:voice|animated)"[^>]* disabled/g)].length, 2);
   assert.match(text(phone), /laptop/);

@@ -29,7 +29,7 @@ export const operations = Object.freeze({
     backupFailed: 'The last backup did not work.',
     oldBackup: 'The newest backup is from {when}. Save a new one.',
     noKey: '{name} has no key yet.',
-    cure: Object.freeze({ keys: 'Open the AI keys', voice: 'Open the keys', accounts: 'Open your accounts' }),
+    cure: Object.freeze({ keys: 'Open the AI keys', voice: 'Open the keys', accounts: 'Open your accounts', safety: 'Open Stop and pause' }),
     disk: 'The disk of this laptop is almost full.',
     vault: 'The backup copy away from this laptop needs you.',
     unread: 'Not everything could be read, so it is not known whether all is well.',

@@ -141,6 +141,14 @@ test('the ones that pass more are not answered by the script: the line says keep
   assert.deepEqual(hookCards(s).map((c) => c.take), [false, false, false]);
 });
 
+test('"your script answers it" is only said when that is so', () => {
+  const figure = { supported: false, why: 'figure_unsupported' };
+  const noSource = hookAdvice(state({ hooks: marks([2, 2, 4], { 2: figure }), hookPick: PICKED }));
+  assert.equal(noSource.take, null);
+  assert.match(noSource.text, /^Keep this hook: the ones with more checks have a number without a source, or no answer in your script\. This one passes 2 of 4\./);
+  assert.equal(hookAdvice(state({ hooks: marks([2, 2, 4], { 0: { supported: false, why: 'no_answer' }, 2: figure }), hookPick: PICKED })), null, 'the pick is not supported either: nothing says to keep it');
+});
+
 test('no line when the two marks agree, when he chose the hook himself, or with no check numbers', () => {
   assert.equal(hookAdvice(state({ hooks: marks([4, 4, 2]), hookPick: PICKED })), null);
   assert.equal(hookAdvice(state({ hooks: marks([2, 3, 4]), hookPick: null })), null);

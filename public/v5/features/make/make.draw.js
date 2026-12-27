@@ -75,10 +75,13 @@ export function createDrawer(view, ctx) {
   /** First while nothing is made (the three ways are the question) and while the run it shows moves or has stopped; else under the shots. */
   function drawStart(start, state, unmade) {
     const first = unmade || (Boolean(start.open) && (startSteps(start.data.options)?.moving === true || stopOf(start.data.options, start.data.detail) !== null));
-    const panel = String(startView({ ...start, quiet: wordsAsked(ctx.ui.vw) }, state));
+    const panel = String(startView({ ...start, quiet: wordsAsked(ctx.ui.vw), unfolded: Boolean($('.mk-startbox')?.open) }, state));
+    const moved = panelFirst !== null && panelFirst !== first;
+    const had = moved && Boolean($(panelFirst ? '#mk-choose' : '#mk-start')?.contains(document.activeElement));
     into('#mk-choose', first ? panel : '');
     into('#mk-start', first ? '' : panel);
-    if (start.open && panelFirst !== null && panelFirst !== first) $(first ? '#mk-choose' : '#mk-start')?.scrollIntoView?.({ block: 'nearest' });
+    if (start.open && moved) $(first ? '#mk-choose' : '#mk-start')?.scrollIntoView?.({ block: 'nearest' });
+    if (had) $('#ms-body')?.focus({ preventScroll: true }); // the panel went to its other place with his focus in it
     panelFirst = first;
   }
   function draw() {

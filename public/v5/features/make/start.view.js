@@ -86,6 +86,7 @@ const slot = (ui, state) => html`<div id="ms-body" tabindex="-1"${ui.open ? html
 
 /**
  * ui = createStart().state(): { open: '' | 'voice' | 'animated', loading, error, data, peek, picked, clips, ask, stopping, stopError }. state = the Make state.
+ * unfolded = the fold stood open at the last draw: it stays open when he closes a way inside it.
  * While nothing is made: the three ways as prints, under the head's question. After that: one folded line under the shots,
  * open while a way is in use or the app has just answered a press.
  */
@@ -95,6 +96,6 @@ export function startView(ui, state) {
     return html`<section class="mk-choose" aria-labelledby="mk-how">${chooseView(chooseCards(state, read), ui.open || (ui.quiet ? 'words' : ''))}<div class="mk-slip${ui.open ? ' open' : ''}">${slot(ui, state)}</div></section>`;
   }
   const way = (key, label) => html`<button type="button" class="btn sm" data-start="${key}" aria-expanded="${ui.open === key ? 'true' : 'false'}" aria-controls="ms-body"${offAttr(!state.canWrite)}>${label}</button>`;
-  return html`<details class="mk-startbox"${ui.open || ui.ask.said ? html` open` : ''}><summary><h3 id="ms-h">${S.title}</h3></summary><div class="ms-head"><div class="ms-ways" role="group" aria-labelledby="ms-h">${way('voice', V.open)}${way('animated', A.open)}<a class="btn sm" href="#/record/${encodeURIComponent(state.id)}">${ENTRY.make}</a></div>${state.canWrite ? '' : html`<p class="mk-why">${STRINGS.make.laptop}</p>`}</div>
+  return html`<details class="mk-startbox"${ui.open || ui.ask.said || ui.unfolded ? html` open` : ''}><summary><h3 id="ms-h">${S.title}</h3></summary><div class="ms-head"><div class="ms-ways" role="group" aria-labelledby="ms-h">${way('voice', V.open)}${way('animated', A.open)}<a class="btn sm" href="#/record/${encodeURIComponent(state.id)}">${ENTRY.make}</a></div>${state.canWrite ? '' : html`<p class="mk-why">${STRINGS.make.laptop}</p>`}</div>
 ${slot(ui, state)}</details>`;
 }

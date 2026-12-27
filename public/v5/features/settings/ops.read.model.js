@@ -5,6 +5,7 @@
 // Pure: no DOM, no network, no timers.
 import { isObject, clip, isoOf, countOf, numberOf, flagOf, baseName, plainProblem, plainLine } from './ops.text.model.js';
 import { cancelsJob } from './ops.stop.model.js';
+import { readOps } from './safety.model.js';
 
 export const ROLE_KEYS = Object.freeze(['render', 'transcribe', 'clips', 'voice']);
 export const SLOTS = Object.freeze([1, 2, 3]);
@@ -200,7 +201,7 @@ function vaultOf(v) {
   });
 }
 
-/** GET /api/ops -> { system, backups, vault } or null when the answer is not an object. A part the app did not report is null (not known). */
+/** GET /api/ops -> { system, backups, vault, safety } or null when the answer is not an object. A part the app did not report is null (not known). */
 export function readOpsParts(answer) {
   if (!isObject(answer)) return null;
   const list = Array.isArray(answer.backups) ? rowsOf(answer.backups, backupRow, MAX_LIST) : null;
@@ -210,6 +211,7 @@ export function readOpsParts(answer) {
     system: Object.freeze({ tickAt: isoOf(answer.lastSchedulerTick), asleep: lines(answer.sleepGaps), tickKnown: 'lastSchedulerTick' in answer }),
     backups: list ? Object.freeze({ rows: Object.freeze([...list.rows].sort((a, b) => String(b.at).localeCompare(String(a.at)))), unreadable: list.unreadable, last }) : null,
     vault: vaultOf(answer.vault),
+    safety: readOps(answer), // the emergency stop and the pauses
   });
 }
 

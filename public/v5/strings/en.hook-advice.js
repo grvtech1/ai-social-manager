@@ -3,6 +3,7 @@
 export const HOOK_ADVICE = Object.freeze({
   take: 'Take the one marked Better take: it passes {b} checks, this one {a}.{misses}',
   keep: 'Keep this hook: your script answers it, not the ones with more checks. This one passes {a} of {t}.{misses}',
+  keepOther: 'Keep this hook: the ones with more checks have a number without a source, or no answer in your script. This one passes {a} of {t}.{misses}',
   misses: ' Missing here: {list}.',
   tag: 'Better take',
   miss: Object.freeze({

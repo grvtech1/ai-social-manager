@@ -18,13 +18,13 @@ export const pictureOf = (video) => video.coverUrl || video.frameUrl || '';
 export function videoPicture(video, { lazy = false, tiny = false, words = slipWords(video.title) } = {}) {
   const src = pictureOf(video);
   if (!src) return html`<span class="pt${tiny ? ' initial' : ''}" aria-hidden="true"${video.lang ? html` lang="${video.lang}"` : ''}>${tiny ? initialOf(video.title) : words}</span>`;
-  return html`<img src="${src}" alt=""${lazy ? html` loading="lazy"` : ''} decoding="async" data-title="${video.title}">`;
+  return html`<img src="${src}" alt=""${lazy ? html` loading="lazy"` : ''} decoding="async" data-title="${video.title}"${tiny ? html` data-tiny="1"` : ''}>`;
 }
 
 /** A picture that did not load (its file is gone, or the still could not be made) turns into the slip. For a capture listener. */
 export function onPictureError(ev) {
-  const { title } = ev.target.dataset ?? {};
+  const { title, tiny } = ev.target.dataset ?? {};
   if (ev.target.tagName !== 'IMG' || title === undefined) return;
   ev.target.parentElement.classList.add('nopic');
-  ev.target.replaceWith(Object.assign(ev.target.ownerDocument.createElement('span'), { className: 'pt', textContent: slipWords(title) }));
+  ev.target.replaceWith(Object.assign(ev.target.ownerDocument.createElement('span'), { className: tiny ? 'pt initial' : 'pt', textContent: tiny ? initialOf(title) : slipWords(title) }));
 }
