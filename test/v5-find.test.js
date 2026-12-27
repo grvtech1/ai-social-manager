@@ -6,7 +6,6 @@ import { MAX_LINES, rank, isKeysWord, screenLines, jobLines, settingLines, video
 import { ROUTES } from '../public/v5/core/routes.js';
 import { screenName } from '../public/v5/core/page-title.js';
 import { linesView, keysView, noteText, saidText } from '../public/v5/ui/find.view.js';
-import { createFindSources } from '../public/v5/ui/find.sources.js';
 import { FIND, JOBS, KEY_LIST, SCREEN_WORDS } from '../public/v5/strings/en.find-all.js';
 import { fieldHref, resolveTarget } from '../public/v5/features/settings/settings.model.js';
 import { viewOfAddress } from '../public/v5/features/files/files.model.js';
@@ -14,6 +13,8 @@ import { DEFS } from '../public/v2/features/automations/automations.defs.js';
 import { STRINGS as OLD } from '../public/v2/strings/en.js';
 import { parseHash } from '../public/v2/core/route-parse.js';
 
+globalThis.document ??= { querySelector: () => null }; // the shell's api looks for the page's own tag when it loads; the test hands over its own api
+const { createFindSources } = await import('../public/v5/ui/find.sources.js');
 const app = { routes: ROUTES, nameOf: screenName };
 const quiet = () => { const was = console.error; console.error = () => {}; return () => { console.error = was; }; };
 

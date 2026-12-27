@@ -25,7 +25,7 @@ export function createDraw({ view, posts, byPlatform, draw, api, live, now }) {
     place.innerHTML = markup;
     return true;
   };
-  const bars = () => put('#rd-body', () => drawBody(posts, pick, open));
+  const bars = () => put('#dw-body', () => drawBody(posts, pick, open));
   // A group he opened stays open through a redraw.
   function groups() {
     const wasOpen = [...view.querySelectorAll('#rg-body details[open]')].map(d => d.dataset.fold);
@@ -47,7 +47,7 @@ export function createDraw({ view, posts, byPlatform, draw, api, live, now }) {
     }
     if (!bars()) return;
     groups();
-    const said = view.querySelector('#rd-said');
+    const said = view.querySelector('#dw-said');
     if (said) said.textContent = drawSaid(posts, pick);
   }
 
@@ -55,7 +55,7 @@ export function createDraw({ view, posts, byPlatform, draw, api, live, now }) {
   function showAll() {
     const first = folded(drawModel(posts, pick.platform, pick.metric).rows, false).head.length;
     open = true;
-    if (bars()) view.querySelectorAll('#rd-body .rd-row a')[first]?.focus();
+    if (bars()) view.querySelectorAll('#dw-body .dw-row a')[first]?.focus();
   }
 
   async function readNames() {
@@ -82,7 +82,7 @@ export function createDraw({ view, posts, byPlatform, draw, api, live, now }) {
     update(nextPosts, nextByPlatform) {
       posts = nextPosts;
       byPlatform = nextByPlatform;
-      put('#rd-fresh', () => freshView(byPlatform, now));
+      put('#dw-fresh', () => freshView(byPlatform, now));
       if (bars()) groups();
     },
   };
