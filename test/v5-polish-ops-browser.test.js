@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { answer, click, count, focused, intercept, okJson, skip, sleep, startKit, textOf } from './v5-ui3-browser-kit.mjs';
+import { answer, click, count, focused, okJson, skip, sleep, startKit, textOf } from './v5-ui3-browser-kit.mjs';
 import { freshState, standIn } from './v5-ops-fixtures.mjs';
 
 const MINUTE = 60_000;
@@ -35,13 +35,18 @@ test('Backups and repairs: what the app is doing, one row for each thing he can 
   const { page, shot } = await startKit(t);
   const { evalJs: js, wait, send } = page;
   let app = standIn({ state: quiet() });
-  const net = await intercept(page, '*/api/*', async ({ method, url }) => {
-    if (method !== 'GET') return undefined;
-    const at = new URL(url);
-    if (at.pathname === '/api/settings') return undefined; // the real settings: the page around these sheets needs all of them
-    try { return okJson(await app.request('GET', `${at.pathname}${at.search}`)); } catch { return undefined; }
-  });
-  t.after(() => net.off());
+  // The kit's intercept answers in the same moment; the made-up app answers a moment later, so this test waits for it.
+  const pass = (requestId) => send('Fetch.continueRequest', { requestId }).catch(() => {});
+  await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/*', requestStage: 'Request' }] });
+  t.after(page.on('Fetch.requestPaused', async ({ requestId, request }) => {
+    const at = new URL(request.url);
+    if (request.method !== 'GET' || at.pathname === '/api/settings') return pass(requestId); // the page around these sheets needs all of the real settings
+    try {
+      const { status, json } = okJson(await app.request('GET', `${at.pathname}${at.search}`));
+      await send('Fetch.fulfillRequest', { requestId, responseCode: status, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(JSON.stringify(json)).toString('base64') });
+    } catch { await pass(requestId); } // not one of its addresses: the test server answers
+    return undefined;
+  }));
 
   const shoot = async (name, { whole = false } = {}) => {
     const dir = process.env.ASM_SHOTS_DIR;
