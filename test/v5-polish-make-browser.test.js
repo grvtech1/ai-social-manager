@@ -86,6 +86,14 @@ test('Make: nothing made, partly made and all made, in a real browser', { skip, 
       await page.wait('[...document.querySelectorAll(".mk-way-pic img")].every((i) => i.complete && i.naturalWidth > 0)');
       await page.guards(width);
       await shot(`polish-make-nothing-face-${width}`);
+      assert.equal(await count(page, '.mk-shot'), 0, 'the shot board waits under "Or go shot by shot"');
+      assert.match(await textOf(page, '.mk-fold[aria-expanded="false"]'), /Or go shot by shot.*\d+ lines, /s);
+      assert.ok((await rectOf(page, '.mk-fold')).h >= 44, 'the folded line is a full target');
+      await click(page, '.mk-fold');
+      await page.wait('document.querySelector(".mk-shot") !== null');
+      assert.equal(await count(page, '.mk-fold[aria-expanded="true"]'), 1);
+      await page.guards(width);
+      await shot(`polish-make-nothing-opened-${width}`);
     });
 
     await t.test(`${width}: nothing made, no face in the script: the AI voice stands first`, async () => {
@@ -120,6 +128,10 @@ test('Make: nothing made, partly made and all made, in a real browser', { skip, 
       assert.match(await textOf(page, '.mk-vclip'), /Your own voice, from your recording/);
       assert.equal(await count(page, '.mk-vclip button'), 0);
       assert.equal(await oneBlack(page, `own ${width}`), 'Next: Edit');
+      const frame = await rectOf(page, '.mk-shot .mk-fr');
+      const view = await page.evalJs('innerHeight');
+      assert.ok(frame.y + frame.h <= view, `the first shot is whole in the first screen (${frame.y} + ${frame.h} of ${view})`);
+      assert.equal(await count(page, '.mk-startbox:not([open])'), 1, 'the other ways wait under the shots');
       await page.guards(width);
       await shot(`polish-make-all-own-${width}`);
     });
@@ -169,6 +181,9 @@ test('Make: nothing made, partly made and all made, in a real browser', { skip, 
     await page.guards(320);
     const card = await rectOf(page, '.mk-way-go .btn');
     assert.ok(card.h >= 44, `card button ${card.h}`);
+    await click(page, '.mk-fold');
+    await page.wait('document.querySelector(".mk-or a.cd-way") !== null');
+    await page.guards(320);
     const captions = await rectOf(page, '.mk-or a.cd-way');
     if (captions) assert.ok(captions.h >= 44, `captions link ${captions.h}`);
     await shot('polish-make-nothing-face-320');

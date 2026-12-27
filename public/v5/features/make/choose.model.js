@@ -59,7 +59,8 @@ const BUILD = Object.freeze({
  */
 export function chooseCards(state, { detail = null, animated = null } = {}) {
   const fit = fitting(state);
-  const list = [fit, ...KEYS.filter((k) => k !== fit)].map((key) => ({ key, fits: key === fit, ...BUILD[key](state, { detail, animated }) }));
+  const fitsNone = state.presenter === 'photo' || state.presenter === 'avatar'; // a script for a photo or an avatar is for none of the three
+  const list = [fit, ...KEYS.filter((k) => k !== fit)].map((key) => ({ key, fits: key === fit && !fitsNone, ...BUILD[key](state, { detail, animated }) }));
   const main = list.findIndex((c) => c.href || c.act || c.lead);
   return Object.freeze(list.map((c, i) => Object.freeze({ ...c, main: i === main })));
 }

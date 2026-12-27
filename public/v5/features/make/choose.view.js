@@ -15,6 +15,9 @@ function pressView(c, open) {
   return '';
 }
 
-const cardView = (c, open) => html`<li class="mk-way w-${c.key}${c.fits ? ' fits' : ''}${open && open === c.act ? ' on' : ''}"><figure class="mk-way-pic"><img src="${c.img}" alt="" decoding="async"></figure><div class="mk-way-say"><h3>${c.name}</h3>${c.fits ? html`<p class="mk-way-fits">${W.fits}</p>` : ''}<p>${c.what}</p>${c.stop ? html`<p class="mk-way-stop">${linked(c.stop)}${c.needs ? html` <span class="mk-fix">${c.needs}</span>` : ''}</p>` : html`<p class="mk-way-cost">${c.cost}</p>`}</div><div class="mk-way-go">${pressView(c, open)}</div></li>`;
+const cardView = (c, open) => html`<li class="mk-way w-${c.key}${c.fits ? ' fits' : ''}${open && open === c.act ? ' on' : ''}"><figure class="mk-way-pic"><img src="${c.img}" alt="" decoding="async"></figure><div class="mk-way-say"><h3>${c.name}</h3>${c.fits ? html`<p class="mk-way-fits">${W.fits}</p>` : ''}<p>${c.what}</p>${c.stop ? html`<p class="mk-way-stop">${linked(c.stop)}</p>` : html`<p class="mk-way-cost">${c.cost}</p>`}</div><div class="mk-way-go">${pressView(c, open)}</div></li>`;
 
-export const chooseView = (cards, open = '') => html`<ul class="mk-ways">${cards.map((c) => cardView(c, open))}</ul>`;
+/** A way the app itself cannot set up: no picture and no promise, just its name and what it needs. */
+const smallView = (c) => html`<li class="mk-way w-${c.key} small"><div class="mk-way-say"><h3>${c.name}</h3><p class="mk-way-stop">${linked(c.stop)} <span class="mk-fix">${c.needs}</span></p></div></li>`;
+
+export const chooseView = (cards, open = '') => html`<ul class="mk-ways">${cards.map((c) => (c.needs ? smallView(c) : cardView(c, open)))}</ul>`;

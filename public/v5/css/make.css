@@ -39,8 +39,14 @@
 .mk-band.bad { background: var(--red-bg); color: var(--red); }
 .mk-band span { color: var(--ink2); }
 
-/* another way to make the whole video (features/make/start.view.js): one quiet row; open, one column of plain choices */
-.mk-startbox { margin-bottom: 14px; padding: 10px 14px; border-radius: var(--r); background: var(--card); box-shadow: var(--sh-flat); }
+/* another way to make the whole video (features/make/start.view.js): one folded line under the shots; open, plain choices */
+.mk-startbox { margin-top: 14px; padding: 0 14px; border-radius: var(--r); background: var(--card); box-shadow: var(--sh-flat); }
+.mk-startbox[open] { padding-bottom: 10px; }
+.mk-startbox > summary { display: flex; align-items: center; gap: 10px; min-height: var(--ctl-main); cursor: pointer; list-style: none; }
+.mk-startbox > summary::-webkit-details-marker { display: none; }
+.mk-startbox > summary::before { content: '+'; width: 1ch; font-weight: 900; }
+.mk-startbox[open] > summary::before { content: '\2212'; }
+.mk-startbox > summary h3 { font-size: var(--fs-body); }
 .ms-head { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
 .ms-ways { display: flex; gap: 8px; flex-wrap: wrap; }
 .ms-ways .btn { border-color: var(--ctl-line); }
@@ -316,9 +322,12 @@
 @media (max-width: 640px) {
   .make-page { padding: 0 14px 32px; }
   .mk-head h2 { font-size: 24px; }
+  /* the head stays short, so the first shot is in the first screen: no plain hint, Play all and the next step share a row */
+  .mk-hint.plain { display: none; }
+  .mk-head { padding-bottom: 10px; }
   .mk-acts { width: 100%; }
   .mk-prog { width: 100%; }
-  .mk-next { align-items: flex-start; }
+  .mk-next { flex: 1 1 160px; min-width: 0; align-items: flex-start; }
   .mk-next .mk-why { text-align: left; max-width: none; }
   .mk-lookrow { flex-wrap: nowrap; width: 100%; overflow-x: auto; padding: 0 28px 4px 0; mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); } /* the fading right edge says there is more */
   .mk-lookrow:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
