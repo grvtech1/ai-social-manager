@@ -29,23 +29,26 @@ export function caretAfter(before, after, caret) {
 // own unsaved) and no composition is open; the caret stays with the words.
 function settleBox(box, next, composing) {
   if (composing.now || box.value === next || box.value.replace(/^\n/, '') === next) return; // (the page parser drops a first line break of a text box)
-  const at = box.selectionStart ?? box.value.length;
+  const at = box.selectionStart; // null: this kind of box (a number, a date) has no caret, and placing one would throw
   const end = box.selectionEnd ?? at;
   const old = box.value;
   box.value = next;
-  if (box.setSelectionRange) box.setSelectionRange(caretAfter(old, next, at), caretAfter(old, next, end));
+  if (typeof at === 'number') box.setSelectionRange(caretAfter(old, next, at), caretAfter(old, next, end));
+}
+
+/** A box he types in takes the new words. A tick or a radio button has none, and no caret: only whether it is on. `inUse` = it has the focus. */
+export function patchBox(from, to, inUse, composing) {
+  if (from.type === 'checkbox' || from.type === 'radio') { from.checked = to.hasAttribute('checked'); return; }
+  const next = from.nodeName === 'TEXTAREA' ? to.textContent : to.getAttribute('value') ?? '';
+  if (inUse) settleBox(from, next, composing);
+  else if (from.value !== next) from.value = next;
 }
 
 /** Makes `from` (a live element) look like `to` (the same element in the new markup). The box in use keeps its text, caret and composition. */
 function patchElement(from, to, doc, composing) {
   patchAttributes(from, to);
   const tag = from.nodeName;
-  if (tag === 'TEXTAREA' || tag === 'INPUT') {
-    const next = tag === 'TEXTAREA' ? to.textContent : to.getAttribute('value') ?? '';
-    if (from === doc.activeElement) settleBox(from, next, composing);
-    else if (from.value !== next) from.value = next;
-    return;
-  }
+  if (tag === 'TEXTAREA' || tag === 'INPUT') { patchBox(from, to, from === doc.activeElement, composing); return; }
   patchChildren(from, to, doc, composing);
 }
 

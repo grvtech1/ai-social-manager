@@ -70,8 +70,8 @@ test('Picture posts, second half, in a real browser', { skip, timeout: 900_000 }
 
     await t.test(`${width}: he reads where the words go before the first search; one press is one search; a photo goes in as one request`, async () => {
       await open(ids.review, width);
+      const thumb = await page.evalJs('document.querySelector(".pic-img").getAttribute("src")'); // the desk has no large picture
       await openDesk();
-      const thumb = await page.evalJs('document.querySelector(".pic-img").getAttribute("src")');
       await click(page, '[data-photo-open="real"]');
       await page.wait('document.querySelector(".pic-ph[open]") !== null');
       assert.ok((await textOf(page, '.pic-ph')).includes(MORE.photo.warn));

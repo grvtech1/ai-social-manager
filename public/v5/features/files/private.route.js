@@ -5,6 +5,7 @@ import { fmt } from '../../strings/en.js';
 import { createRedraw } from '../../core/redraw.js';
 import { changesOf, copyOf, itemsOf, verdictOf, verdictText } from './private.model.js';
 import { scanBodyView, scanHeadView, scanVideoView } from './private.view.js';
+import { nameOf } from './files.model.js';
 
 export const POLL_MS = 3000;
 const why = (err) => [err?.message, err?.hint].filter(Boolean).join(' ');
@@ -127,7 +128,7 @@ export function createPrivateSheet({ dialog, calls, closed, doc = document, win 
     close();
     item = next;
     ui = fresh();
-    $('fl-scanhead').innerHTML = String(scanHeadView(next.name));
+    $('fl-scanhead').innerHTML = String(scanHeadView(nameOf(next)));
     $('fl-scancap').textContent = '';
     say('');
     draw();
