@@ -108,7 +108,11 @@ function assetOfKind(db, id, kinds) {
   return a;
 }
 
-export function setPresenter(db, settings, contentId, { mode, assetId = null, focusY = null, background = null, studioGrade = null, backdropAssetId = null, renderLimits = null }) {
+// Each setting below is a pure step (package in, package and note out: it reads, saves nothing) and a setter that saves it.
+// "How it looks" (how-save.js) runs several steps and saves once.
+
+/** What is wrong with a presenter choice whatever the video is: thrown before the video is even looked at. */
+export function assertPresenterChoice(db, settings, { mode, assetId = null, background = null, studioGrade = null, backdropAssetId = null }) {
   if (!PRESENTER_MODES.includes(mode)) throw invalid('Choose none, photo, camera or avatar');
   // 'animated' is in PRESENTER_MODES (package-schema.js) but is set by the animated-render pipeline,
   // not by this presenter-settings action.  PRESENTER_KIND['animated'] is undefined, so guard early.
@@ -118,7 +122,9 @@ export function setPresenter(db, settings, contentId, { mode, assetId = null, fo
   if (assetId) assetOfKind(db, assetId, [PRESENTER_KIND[mode]]);
   if (backdropAssetId) assetOfKind(db, backdropAssetId, ['studio_backdrop']);
   if (mode === 'photo' && !assetId && !settings.presenter.photoAssetId) throw invalid('Upload your photo first (Setup → Presenter, or here)');
-  const pkg = editablePackage(db, contentId);
+}
+
+export function presenterStep(db, settings, contentId, pkg, { mode, assetId = null, focusY = null, background = null, studioGrade = null, backdropAssetId = null }) {
   const face = focusY === null || focusY === undefined ? pkg.presenter?.focusY ?? settings.presenter.focusY : Math.min(1, Math.max(0, Number(focusY)));
   // Camera clips: this video's background choice, else the one it had, else the Setup default.
   // Avatar clips: this video's choice or the one it had (a photo avatar keeps its own background).
@@ -127,7 +133,13 @@ export function setPresenter(db, settings, contentId, { mode, assetId = null, fo
   const clonedVoice = mode === 'avatar' && assetId ? parseJson(db.get('SELECT meta_json FROM assets WHERE id = ?', assetId)?.meta_json, {})?.voice === 'clone' : false;
   const look = newCameraLook(settings, pkg, mode);
   const next = applyPresenter(pkg, { mode, assetId, focusY: face, background: bg, studioGrade, clonedVoice, ...(look ? { look } : {}), ...(backdropAssetId ? { backdrop: { assetId: backdropAssetId } } : {}) }, { ownVoice: hasOwnNarration(db, contentId) });
-  return saveAndRender(db, settings, contentId, next, `Presenter: ${mode}`, { limits: renderLimits });
+  return { pkg: next, note: `Presenter: ${mode}` };
+}
+
+export function setPresenter(db, settings, contentId, { renderLimits = null, ...choice }) {
+  assertPresenterChoice(db, settings, choice);
+  const { pkg, note } = presenterStep(db, settings, contentId, editablePackage(db, contentId), choice);
+  return saveAndRender(db, settings, contentId, pkg, note, { limits: renderLimits });
 }
 
 /**
@@ -144,53 +156,82 @@ export function newCameraLook(settings, pkg, mode) {
  * with his room softly out of focus behind him) or "original" (as recorded). A new version, rendered again; a video in
  * the studio keeps the studio's own grade instead.
  */
-export function setLook(db, settings, contentId, look) {
+const assertLookName = (look) => {
   if (!LOOK_NAMES.includes(look)) throw invalid('Choose the light polish (polish), the polish with your room out of focus (depth) or as recorded (original)');
-  const pkg = editablePackage(db, contentId);
+};
+
+export function lookStep(pkg, look) {
+  assertLookName(look);
   if (presenterMode(pkg) !== 'camera') throw invalid('The look is for your camera clip', 'Use your camera recording first (AI Edit → Takes, or Studio → Layout & media).');
   if (pkg.presenter.background === 'studio') throw invalid('In the studio your clip takes the studio\'s colour profile', 'Choose your own room (Studio → Layout & media) to use the look.');
   const now = pkg.presenter.look ?? 'original';
-  if (now === look) return { unchanged: true, look };
-  const next = { ...pkg, presenter: { ...pkg.presenter, look } };
-  const checked = validatePackage(next);
-  if (!checked.ok) throw invalid(`The look does not fit this script: ${checked.issues.map((i) => i.message).join('; ')}`);
-  recordDecision(db, contentId, 'look.presenter', { from: now, to: look });
-  return { ...saveAndRender(db, settings, contentId, next, `Look: ${LOOK_LABELS[look]}`), look };
+  if (now === look) return { unchanged: true };
+  return { pkg: { ...pkg, presenter: { ...pkg.presenter, look } }, note: `Look: ${LOOK_LABELS[look]}`, decision: ['look.presenter', { from: now, to: look }] };
+}
+
+/** A setter's end: the step's package checked, his choice remembered, one version and one render. */
+function saveStep(db, settings, contentId, step, misfit) {
+  const checked = validatePackage(step.pkg);
+  if (!checked.ok) throw invalid(`${misfit}: ${checked.issues.map((i) => i.message).join('; ')}`);
+  recordDecision(db, contentId, ...step.decision);
+  return saveAndRender(db, settings, contentId, step.pkg, step.note);
+}
+
+export function setLook(db, settings, contentId, look) {
+  assertLookName(look);
+  const step = lookStep(editablePackage(db, contentId), look);
+  if (step.unchanged) return { unchanged: true, look };
+  return { ...saveStep(db, settings, contentId, step, 'The look does not fit this script'), look };
 }
 
 /**
  * Which half you take when a point is on half the screen, for this video: "faceTop" (you on top, the clip below)
  * or "clipTop" (the clip on top, you below). A new version, rendered again. 18 Oct: his choice per video.
  */
-export function setSplitOrder(db, settings, contentId, order) {
+const assertSplitOrder = (order) => {
   if (!SPLIT_ORDERS.includes(order)) throw invalid('Choose you on top (faceTop) or the clip on top (clipTop)');
-  const pkg = editablePackage(db, contentId);
+};
+
+export function splitOrderStep(settings, pkg, order) {
+  assertSplitOrder(order);
   if (presenterMode(pkg) === 'none') throw invalid('This video has no presenter, so there is no half screen to arrange', 'Choose your camera clip, photo or avatar first (Studio → Layout & media).');
   const now = pkg.presenter?.splitOrder ?? settings.presenter.splitOrder;
-  if (now === order && pkg.presenter?.splitOrder) return { unchanged: true, splitOrder: order };
-  const next = { ...pkg, presenter: { ...pkg.presenter, splitOrder: order } };
-  const checked = validatePackage(next);
-  if (!checked.ok) throw invalid(`The half-screen choice does not fit this script: ${checked.issues.map((i) => i.message).join('; ')}`);
-  recordDecision(db, contentId, 'layout.split_order', { from: now ?? null, to: order });
-  return { ...saveAndRender(db, settings, contentId, next, order === 'clipTop' ? 'Half screen: the clip on top, you below' : 'Half screen: you on top, the clip below'), splitOrder: order };
+  if (now === order && pkg.presenter?.splitOrder) return { unchanged: true };
+  return {
+    pkg: { ...pkg, presenter: { ...pkg.presenter, splitOrder: order } },
+    note: order === 'clipTop' ? 'Half screen: the clip on top, you below' : 'Half screen: you on top, the clip below',
+    decision: ['layout.split_order', { from: now ?? null, to: order }],
+  };
+}
+
+export function setSplitOrder(db, settings, contentId, order) {
+  assertSplitOrder(order);
+  const step = splitOrderStep(settings, editablePackage(db, contentId), order);
+  if (step.unchanged) return { unchanged: true, splitOrder: order };
+  return { ...saveStep(db, settings, contentId, step, 'The half-screen choice does not fit this script'), splitOrder: order };
 }
 
 /**
  * Per-video card style override: 'auto' clears the override (the topic-based Setup map decides),
  * 'blue' / 'pink' / 'neo' pins a specific style. A new version, rendered again.
  */
-export function setCardStyle(db, settings, contentId, cardStyle) {
-  const VALID = ['auto', 'blue', 'pink', 'neo'];
-  if (!VALID.includes(cardStyle)) throw invalid('Choose auto, blue, pink or neo');
-  const pkg = editablePackage(db, contentId);
+const assertCardStyle = (cardStyle) => {
+  if (!['auto', 'blue', 'pink', 'neo'].includes(cardStyle)) throw invalid('Choose auto, blue, pink or neo');
+};
+
+export function cardStyleStep(pkg, cardStyle) {
+  assertCardStyle(cardStyle);
   const now = pkg.cardStyle ?? 'auto';
-  if (now === cardStyle) return { unchanged: true, cardStyle };
+  if (now === cardStyle) return { unchanged: true };
   const { cardStyle: _previous, ...withoutChoice } = pkg;
-  const next = cardStyle === 'auto' ? withoutChoice : { ...pkg, cardStyle };
-  const checked = validatePackage(next);
-  if (!checked.ok) throw invalid(`The card style choice does not fit this script: ${checked.issues.map((i) => i.message).join('; ')}`);
-  recordDecision(db, contentId, 'card_style', { from: now, to: cardStyle });
-  return { ...saveAndRender(db, settings, contentId, next, `Card style: ${cardStyle}`), cardStyle };
+  return { pkg: cardStyle === 'auto' ? withoutChoice : { ...pkg, cardStyle }, note: `Card style: ${cardStyle}`, decision: ['card_style', { from: now, to: cardStyle }] };
+}
+
+export function setCardStyle(db, settings, contentId, cardStyle) {
+  assertCardStyle(cardStyle);
+  const step = cardStyleStep(editablePackage(db, contentId), cardStyle);
+  if (step.unchanged) return { unchanged: true, cardStyle };
+  return { ...saveStep(db, settings, contentId, step, 'The card style choice does not fit this script'), cardStyle };
 }
 
 const CLIP_ASSET_KIND = { stock: 'stock_video', recording: 'screen_recording', ai: 'ai_video' };
@@ -281,6 +322,32 @@ export function withShow(pkg, sceneId, show) {
     const { shot: _s, layout: _l, ...rest } = s;
     return show === 'full' ? { ...rest, layout: 'face', shot: 'cutaway' } : { ...rest, layout: 'split' };
   }) };
+}
+
+/** Where a page or card point plays now, as the render reads it: its layout, else a cutaway is full and the rest half. */
+export const showOf = (scene) => (scene.layout ? (scene.layout === 'split' ? 'half' : 'full') : scene.shot === 'cutaway' ? 'full' : 'half');
+
+/** Half or full for each named point with a page or a card ({ sceneId: show }), recorded as his choice. `lines`: what changed. */
+export function layoutStep(pkg, layouts) {
+  const wanted = Object.entries(layouts);
+  if (wanted.length && presenterMode(pkg) === 'none') throw invalid('This video has no presenter, so there is no half screen to arrange', 'Choose who is on screen first.');
+  const lines = wanted.flatMap(([sceneId, show]) => {
+    const n = pkg.scenes.findIndex((s) => s.id === sceneId) + 1;
+    if (!n) throw notFound('Scene');
+    const scene = pkg.scenes[n - 1];
+    if (!['page', 'motion'].includes(scene.broll?.kind)) throw invalid(`Line ${n} has no page or card: there is nothing to show on half or full`);
+    if (!['half', 'full'].includes(show)) throw invalid('Show it on half the screen or full screen');
+    return showOf(scene) === show ? [] : [{ n, sceneId, show, kind: scene.broll.kind === 'page' ? 'page' : scene.broll.motion.type }];
+  });
+  if (!lines.length) return { unchanged: true };
+  const next = lines.reduce((p, l) => {
+    const shown = withShow(p, l.sceneId, l.show);
+    if (!shown.storyboard) return shown;
+    const why = `Changed by you: ${l.show === 'full' ? 'full screen' : 'half screen'}.`;
+    const scenes = shown.storyboard.scenes.map((s) => (s.sceneId === l.sceneId ? { ...s, kind: l.kind, by: 'owner', why, notes: [] } : s));
+    return { ...shown, storyboard: { ...shown.storyboard, scenes } };
+  }, pkg);
+  return { pkg: next, lines };
 }
 
 /**
