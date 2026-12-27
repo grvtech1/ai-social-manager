@@ -38,6 +38,7 @@ test('Backups and repairs: what the app is doing, one row for each thing he can 
   const net = await intercept(page, '*/api/*', async ({ method, url }) => {
     if (method !== 'GET') return undefined;
     const at = new URL(url);
+    if (at.pathname === '/api/settings') return undefined; // the real settings: the page around these sheets needs all of them
     try { return okJson(await app.request('GET', `${at.pathname}${at.search}`)); } catch { return undefined; }
   });
   t.after(() => net.off());

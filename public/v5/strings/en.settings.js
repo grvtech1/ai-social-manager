@@ -29,10 +29,10 @@ export const settings = Object.freeze({
   }),
   // Only a section that does not wait for Save says so. In the others the bar at the bottom says it, when there is something to save.
   about: Object.freeze({
-    safety: 'A press here works at once.',
+    safety: 'A switch here works at once. The emergency stop asks first.',
     ai: 'Three switches here work at once. Everything else waits for Save.',
-    accounts: 'Every button here works at once.',
-    personal: 'Every button here works at once, and asks first. Videos you already made stay as they are.',
+    accounts: 'Each button works at once. Disconnecting or removing something asks first.',
+    personal: 'A change here asks first, and then works at once. Videos you already made stay as they are.',
   }),
   more: 'More options ({n})',
   allVideos: 'This changes it for all your videos.', // under the switches that act on every video

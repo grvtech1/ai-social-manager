@@ -106,6 +106,7 @@ html:has(.set-page) { scroll-padding-top: 1rem; scroll-padding-bottom: 7rem; }
 .set-label { display: block; font-weight: 700; font-size: 16px; line-height: 22px; }
 .set-hint { display: block; margin-top: 2px; font-size: var(--fs-help); color: var(--muted); }
 .set-hint { max-width: 75ch; text-wrap: pretty; }
+.set-ctl { scroll-margin-block: 16px; }
 .set-sample { width: min(100%, 340px); margin: 14px 0 4px; }
 .set-sample .set-hint { margin: 0 0 6px; }
 .set-in { display: block; width: 100%; min-height: 44px; padding: 8px 12px; border-radius: var(--r-ctl); border: 1.5px solid var(--ctl-line); background: var(--card); font-size: var(--fs-body); }

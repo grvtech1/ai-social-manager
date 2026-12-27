@@ -78,7 +78,7 @@ export function reveal(root, path, showGroup) {
   for (let fold = box.closest('details'); fold; fold = fold.parentElement?.closest('details')) fold.open = true;
   if (box.hidden) return false;
   const field = box.querySelector(`${FIELD}, [role="switch"], input[type="radio"]:checked, input[type="radio"], input[type="checkbox"]`);
-  if (field) field.focus();
+  if (field) { field.focus(); box.scrollIntoView?.({ block: 'nearest' }); } // the whole field with its help line, not only the box he types in
   else box.scrollIntoView?.({ block: 'center' }); // shown as words only (set on the laptop): nothing to focus, so it is brought into view
   return true;
 }
