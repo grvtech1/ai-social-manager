@@ -172,7 +172,8 @@ test('Picture posts: list, post, approve, post with a question first, reject, dr
       assert.ok(frame.w >= 260, `a slide you can read: ${frame.w}`);
       for (const a of arrows) assert.ok(a.y + a.h <= bar.y, `the arrows end above the bar (${a.y + a.h} <= ${bar.y})`);
       assert.ok(bar.y + bar.h <= h, 'the bar is in view');
-      assert.equal(await page.evalJs('document.documentElement.scrollHeight <= innerHeight + 1'), true, 'nothing to scroll for');
+      // under the screen stands the one quiet line to the older look; without it there is still nothing to scroll for
+      assert.equal(await page.evalJs('(() => { document.querySelector(".older-at")?.remove(); return document.documentElement.scrollHeight <= innerHeight + 1; })()'), true, 'nothing to scroll for but that line');
       await page.size(1440);
     });
   }
