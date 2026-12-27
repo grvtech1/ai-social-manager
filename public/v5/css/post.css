@@ -207,5 +207,12 @@
   .post-page:has(.pgo-note) .pplan :is(button, input, textarea, select, summary, a) { scroll-margin-bottom: 240px; } /* a bar with a note is taller */
 }
 
-/* a low window: a bar whose button is not the next step stays in its own place, else it lies over a failed post's button */
-@media (min-width: 1101px) and (max-height: 700px) { #p-go:has(#post-go:not(.k)) { position: static; } }
+/* a low window, a bar whose button is not the next step: it stands beside the heading, in the first view and over no button of a row */
+@media (min-width: 1101px) and (max-height: 700px) {
+  .post-page:has(#post-go:not(.k)) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 440px); align-content: start; reading-flow: grid-rows; } /* Tab as the eye goes */
+  .post-page:has(#post-go:not(.k)) > * { grid-column: 1 / -1; min-width: 0; }
+  .post-page:has(#post-go:not(.k)) > :is(#p-head, #p-go) { grid-row: 3; }
+  .post-page:has(#post-go:not(.k)) > #p-head { grid-column: 1; }
+  .post-page > #p-go:has(#post-go:not(.k)) { grid-column: 2; position: static; align-self: start; margin: 6px 0 0 16px; }
+  .post-page:has(#post-go:not(.k)) .pgo-line { font-size: var(--fs-body); }
+}
