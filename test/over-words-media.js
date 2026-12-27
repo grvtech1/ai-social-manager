@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { ffmpeg } from '../src/media/ffmpeg.js';
+import { ffmpeg, runBinary } from '../src/media/ffmpeg.js';
 import { PAGE_TALL, capturePage } from '../src/media/page-capture.js';
 import { svgToPng } from '../src/media/slides.js';
 
@@ -71,14 +71,42 @@ export const GARDEN_TALK = Object.freeze([
   ['In the end it needs ten minutes a day.', 0.5],
 ].map(Object.freeze));
 
-/** His recording, drawn: the cartoon presenter of the app in front of a shelf, with a quiet tone in place of a voice. */
-export async function presenterTake(file, seconds) {
+const SPEAK = `param([string]$Say, [string]$Wav, [string]$Words)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Speech
+$voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+$voice.SelectVoiceByHints([System.Speech.Synthesis.VoiceGender]::Male, [System.Speech.Synthesis.VoiceAge]::Adult, 0, [System.Globalization.CultureInfo]'en-US')
+$voice.SetOutputToWaveFile($Wav)
+$heard = New-Object System.Collections.ArrayList
+$voice.add_SpeakProgress({ param($from, $e) [void]$heard.Add(('{0}|{1}|{2}' -f $e.CharacterPosition, $e.CharacterCount, $e.AudioPosition.TotalSeconds.ToString([System.Globalization.CultureInfo]::InvariantCulture))) })
+$voice.Speak([System.IO.File]::ReadAllText($Say))
+$voice.Dispose()
+[System.IO.File]::WriteAllLines($Words, [string[]]$heard)
+`;
+/** The talk said by the voice that comes with Windows: { wav, words: [{ text, start, end }], seconds }. */
+export async function spokenTalk(dir, talk = GARDEN_TALK) {
+  const [script, say, wav, list] = ['speak.ps1', 'say.txt', 'talk.wav', 'words.txt'].map((name) => path.join(dir, name));
+  fs.mkdirSync(dir, { recursive: true });
+  const text = talk.map(([sentence]) => sentence).join('\n');
+  fs.writeFileSync(script, SPEAK);
+  fs.writeFileSync(say, text);
+  await runBinary('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Say', say, '-Wav', wav, '-Words', list]);
+  const sound = fs.readFileSync(wav);
+  const seconds = (sound.length - 46) / sound.readUInt32LE(28); // the bytes of one second stand in the head of the file
+  const starts = fs.readFileSync(list, 'utf8').split(/\r?\n/).filter(Boolean).map((row) => { const [at, count, t] = row.split('|').map(Number); return { at, count, t }; });
+  const words = [...text.matchAll(/\S+/g)].map((m) => ({ text: m[0], start: starts.find((s) => s.at >= m.index && s.at < m.index + m[0].length)?.t }));
+  const r3 = (t) => Math.round(t * 1000) / 1000;
+  return { wav, seconds, words: words.map((w, i) => ({ text: w.text, start: r3(w.start), end: r3(Math.min(w.start + 0.08 + w.text.length * 0.075, words[i + 1]?.start ?? seconds)) })) };
+}
+
+/** His recording, drawn: the cartoon presenter of the app in front of a shelf, with a quiet tone in place of a voice, or with `voice` (a sound file). */
+export async function presenterTake(file, seconds, { voice = null } = {}) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const wall = path.join(path.dirname(file), 'wall.png');
   const pot = (x, colour, leaf) => `${rect(x, 236, 86, 74, colour, 6)}<path d="M${x + 43} 236 q-46 -70 -8 -120 q40 44 8 120 Z" fill="${leaf}"/><path d="M${x + 43} 236 q52 -58 66 -96 q-60 10 -66 96 Z" fill="${leaf}"/>`;
   fs.writeFileSync(wall, svgToPng(svg(540, 960, `${rect(0, 0, 540, 960, '#EFE6D0')}${rect(0, 310, 540, 12, '#8A7A58')}${pot(50, '#C0342B', '#4F8F4A')}${pot(190, '#1F2A5C', '#6FA35F')}${pot(400, '#E08A1E', '#4F8F4A')}`)));
-  await ffmpeg(['-loop', '1', '-framerate', '30', '-t', String(seconds), '-i', wall, '-i', path.resolve('public/v5/look/me.webp'), '-f', 'lavfi', '-i', `sine=frequency=170:duration=${seconds},volume=0.4,tremolo=f=3:d=0.8`,
-    '-filter_complex', '[1:v]scale=580:-2[me];[0:v][me]overlay=-20:H-h+14,format=yuv420p[v]', '-map', '[v]', '-map', '2:a', '-t', String(seconds), '-c:v', 'libx264', '-preset', 'veryfast', '-g', '15', '-c:a', 'aac', file]);
+  await ffmpeg(['-loop', '1', '-framerate', '30', '-t', String(seconds), '-i', wall, '-i', path.resolve('public/v5/look/me.webp'), ...(voice ? ['-i', voice] : ['-f', 'lavfi', '-i', `sine=frequency=170:duration=${seconds},volume=0.4,tremolo=f=3:d=0.8`]),
+    '-filter_complex', '[1:v]scale=580:-2[me];[0:v][me]overlay=-20:H-h+14+5*sin(2.6*t):eval=frame,format=yuv420p[v]', '-map', '[v]', '-map', '2:a', ...(voice ? ['-af', 'apad'] : []), '-t', String(seconds), '-c:v', 'libx264', '-preset', 'veryfast', '-g', '15', '-c:a', 'aac', file]);
   fs.rmSync(wall);
   return file;
 }
