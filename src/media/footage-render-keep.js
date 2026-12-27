@@ -5,15 +5,17 @@ import fs from 'node:fs';
 import { covers, sourceFrame } from '../footage-fx/frames.js';
 import { ENGINE_VERSION } from '../footage-fx/version.js';
 import { canonicalJson } from '../core/util.js';
-import { locateBrowser } from './cdp.js';
+import { browserCandidates } from './cdp.js';
 import { framesHash } from './footage-render-frames.js';
 
-/** The browser draws the page and the letters: an update of it may shade an edge another way. */
-function drawingBrowser() {
-  const at = locateBrowser();
-  const stat = at ? fs.statSync(at) : null;
-  return stat && { bytes: stat.size, changed: stat.mtimeMs };
-}
+/**
+ * The browser draws the page and the letters, and an update may shade an edge another way. Every installed one counts:
+ * when the first does not start, the next one draws.
+ */
+const drawingBrowsers = () => browserCandidates().map((at) => {
+  const { size, mtimeMs } = fs.statSync(at);
+  return { bytes: size, changed: mtimeMs };
+});
 
 /**
  * `inputs`, `size`: the videos of the part, as the host opens them; `him`: his cut-out, or null; `software`: drawn without
@@ -37,7 +39,7 @@ export async function partKey({ part, inputs, size, files, him, software, font }
   }
   return {
     engine: ENGINE_VERSION,
-    browser: drawingBrowser(),
+    browsers: drawingBrowsers(),
     software,
     size,
     part: canonicalJson(part), // as one string, so no word of the plan is taken for the name of a file

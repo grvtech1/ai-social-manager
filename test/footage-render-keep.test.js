@@ -49,7 +49,7 @@ test('a second render draws not one picture, opens no browser, and gives the sam
   const parts = [still(), paged()];
   const first = bytes(await draw(parts));
   assert.equal(drawn, 12);
-  const again = await draw(parts, { launch: () => assert.fail('no browser for parts drawn before'), freeMb: async () => 100 });
+  const again = await draw(parts, { launch: () => assert.fail('no browser for parts drawn before'), freeMb: async () => 100, memoryWaitMs: 40, memoryPollMs: 10 });
   assert.equal(drawn, 0);
   assert.deepEqual(again.map((done) => done.kept), [true, true]);
   assert.deepEqual(bytes(again), first);
