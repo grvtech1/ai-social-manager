@@ -122,7 +122,8 @@ export function wordTimedCues(chunks, sceneWords, sceneEnd) {
  */
 export function mergeShortCues(cues, { fits, minSeconds = MIN_CUE, maxGap = 0.3 } = {}) {
   const short = (c) => c.end - c.start < minSeconds;
-  const can = (a, b) => b.start - a.end <= maxGap && (a.marginV ?? null) === (b.marginV ?? null) && fits(`${a.text} ${b.text}`);
+  // Never across a change of height, nor between a caption he moved in time and one that stays (edit/captions.js markShifts).
+  const can = (a, b) => b.start - a.end <= maxGap && (a.marginV ?? null) === (b.marginV ?? null) && (a.shift ?? 0) === (b.shift ?? 0) && fits(`${a.text} ${b.text}`);
   const join = (a, b) => {
     const { wordTimes: _w, ...rest } = a;
     const wordTimes = a.wordTimes && b.wordTimes ? [...a.wordTimes, ...b.wordTimes] : null;

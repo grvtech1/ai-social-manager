@@ -4,9 +4,10 @@
 // player: the page's player { now(), play(), stop(), seek(t) }.
 // change(make, after): make() works the command out in the queue's turn, on the newest draft (null = nothing to send); after() runs once it is saved.
 import { CS } from '../../strings/en.capsound.js';
+import { fmt } from '../../strings/en.js';
 import { html } from '../../core/html.js';
 import { focusKey, focusTarget } from './controls.model.js';
-import { captionRows, captionStyle, hideCommand, lineCommand, sizeCommand, slipsOf } from './cap.model.js';
+import { captionRows, captionStyle, hideCommand, lineCommand, shiftCommand, shiftWords, sizeCommand, slipsOf } from './cap.model.js';
 import { captionCues } from './cap.cues.js';
 import { capRows } from './roll.plan.model.js';
 import { captionsLine, captionsPanel, onScreenView } from './cap.view.js';
@@ -128,6 +129,12 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     return press(`hide ${row.id}`, () => hideCommand(row), () => tell(row.hide ? CS.nowShown : CS.nowHidden));
   };
 
+  /** "Earlier" (-1), "Later" (1) or "Put back" (0) under the sentence: each press is saved at once, from where it then stands. */
+  const move = (row, step) => press(`move ${row.id}`, () => shiftCommand(rowOf(row.id), step), () => {
+    const shift = rowOf(row.id)?.shift;
+    tell(shift ? fmt(CS.movedTo, { how: shiftWords(shift) }) : CS.unmoved);
+  });
+
   // ---- the panel ----
   /** Two words of the sentence he is on, over a picture of that moment, for the prints. */
   function sample() {
@@ -212,6 +219,9 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     save: () => save($('#e-cap-text')?.dataset.capRow),
     back: () => { const row = dockRow(); return row && back(row); },
     hide: () => { const row = dockRow(); return row && hide(row); },
+    earlier: () => { const row = dockRow(); return row && move(row, -1); },
+    later: () => { const row = dockRow(); return row && move(row, 1); },
+    unmove: () => { const row = dockRow(); return row && move(row, 0); },
     size: (name) => press(`size ${name}`, () => sizeCommand(name, now().look, settings())),
     drop: (lineId) => press(`drop ${lineId}`, () => ({ type: 'caption.line', lineId, text: null })),
     voice: () => press('voice', () => (now().look.hand ? { type: 'captions.set', cues: null } : null)),

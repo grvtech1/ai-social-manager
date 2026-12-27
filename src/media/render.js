@@ -25,7 +25,7 @@ import { faceExtentForCue, silhouette } from './silhouette.js';
 import { withEditSettings, editedCaptionCues } from './edit-settings.js';
 import { projectedCaptionPackage } from '../content/caption-anchor-context.js';
 import { captionsUnplaced } from '../content/caption-lines.js';
-import { besideHidden, quietIn, withChanged } from '../edit/captions.js';
+import { besideHidden, markShifts, moveShifted, quietIn, withChanged } from '../edit/captions.js';
 import { hitSound, audioMixGraph, bedGain, LIMITER, placeSounds, VOICE_STEREO, voiceLift } from './audio-mix.js';
 import { shotPlay, shotSoundKey, stemSounds, storedFingerprint } from './shot-stem.js';
 import { cutSlot, pictureSlots } from './frame-cuts.js';
@@ -1890,7 +1890,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       const chunksIn = (ws) => pieces(ws, i).flatMap((part) => chunksOf(part.map((w) => w.text).join(' ')));
       // A caption too short to read joins a neighbour of its point, when the two fit together.
       const fitsCue = onSeam ? cueFitter(seamSettings, splitF, splitF.captionMaxLines) : cueFitter(capSettings, capFrame, c.maxLines);
-      const at = (all) => { const list = quietIn(all, onScreen?.[i]?.changed); return mergeShortCues(onSeam ? list.map((q) => ({ ...q, marginV: 1920 - splitF.captionBottom })) : list, { fits: fitsCue }); };
+      const at = (all) => { const list = markShifts(quietIn(all, onScreen?.[i]?.changed), onScreen?.[i]?.shifted); return mergeShortCues(onSeam ? list.map((q) => ({ ...q, marginV: 1920 - splitF.captionBottom })) : list, { fits: fitsCue }); };
       if (captionSpoken) {
         const said = captionSpoken[i];
         if (!said.length) return [];
@@ -1903,6 +1903,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       if (sw) return at(wordTimedCues(chunks, sw, sc.end));
       return at(audio.words?.[i]?.length ? wordTimedCues(chunks, audio.words[i], sc.end) : timeChunks(chunks, sc.start, sc.speech));
     });
+    cues = moveShifted(cues); // his "Earlier" and "Later", over the whole video: a neighbour in another point gives way too
     const overrideIssues = captionsUnplaced(pkg, audio.timing) ? [{ text: 'Your own caption words', reason: 'the captions you changed could not be placed on this video, so it shows the words of the script', severity: 'warn' }] : [];
     const projected = projectedCaptionPackage(pkg, presenterAsset, total, { log, preview: preview || isRange }); // hand-made captions on the clip rendered; a caption it cannot place stops an export
     overrideIssues.push(...projected.issues);
