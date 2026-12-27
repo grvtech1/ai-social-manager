@@ -9,6 +9,22 @@ const TOPIC_MAX = 120;
  * GET /api/preflight data ({ checks: [{ id, level, message, fix }] }) -> the band's rows: block first, then warn.
  * Anything missing or malformed gives no rows, so the band stays hidden.
  */
+/**
+ * How far the six setup steps are, as the older look counts them: the brand (a name and a handle), the three accounts, the voice and
+ * the phone. null when one of the three readings is missing (`phone`: is one added, or null): nothing is counted by guess.
+ */
+export function setupDone({ settings, accounts, phone }) {
+  if (!settings || !accounts || typeof phone !== 'boolean') return null;
+  const handles = settings.brand?.handles ?? {};
+  const facts = [
+    Boolean(settings.brand?.name && (handles.instagram || handles.youtube)),
+    ...['youtube', 'instagram', 'facebook'].map((p) => accounts[p]?.status === 'connected'),
+    Boolean(settings.production?.voice?.provider),
+    phone,
+  ];
+  return Object.freeze({ done: facts.filter(Boolean).length, total: facts.length });
+}
+
 export function preflightRows(answer) {
   const checks = Array.isArray(answer?.checks) ? answer.checks : [];
   const rows = checks
