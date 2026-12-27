@@ -1,12 +1,12 @@
 // Persistent local drafts. Every change uses compare-and-swap; versions/jobs change only on Apply.
-import { applyEditorCommand, createEditProject, parseEditorCommand, sameProject } from './edit-project.js';
+import { applyEditorCommand, createEditProject, editorCommandSchema, parseEditorCommand, sameProject } from './edit-project.js';
 import fs from 'node:fs';
 import { addVersion, currentVersion, getItem, getVersion, latestRender } from './store.js';
 import { editorCaptions } from './editor-preview.js';
 import { followVersion, refusalOf } from './draft-follow.js';
 import { waitingFor } from './presenter-actions.js';
 import { editorSourcePackage } from './editor-source.js';
-import { editorSource } from './editor-source.js';
+import { beforeFirstJoin, editorSource } from './editor-source.js';
 import { savedTranscript } from '../media/transcript.js';
 import { getSettings } from '../core/settings.js';
 import { applyTranscriptAligned } from '../cloud/align-hindi.js';
@@ -24,6 +24,7 @@ import { bakedNotice } from './baked.js';
 import { assertReelFile, finishedReelOf, keepReel } from './finished-reel.js';
 import { withChangedFiles } from './line-facts.js';
 import { insertNotes } from './insert-notes.js';
+import { assertPlaceFree, measureOver, overFile } from './over-words.js';
 import { looseEndNotes } from './loose-end-notes.js';
 import { assertBehindOff, effectNotes, effectsOf } from './edit-effects.js';
 import { captionSaveContext, withAnchoredLegacyCues } from './caption-anchor-context.js';
@@ -193,7 +194,10 @@ function commandContext(db, id, command, prepared, project) {
   if (command.type.startsWith('take.') || ['line.take', 'words.cut', 'insert.set', 'speed.range'].includes(command.type) || (command.type.startsWith('effect.') && command.takeId)) {
     const take = ownedTake(db, id, command.takeId);
     const transcript = savedTranscript(take);
-    return { takeWords: transcript?.words ?? [], takeLimit: take.meta.takeLook?.seconds ?? transcript?.words.at(-1)?.end ?? 0 };
+    return {
+      takeWords: transcript?.words ?? [], takeLimit: take.meta.takeLook?.seconds ?? transcript?.words.at(-1)?.end ?? 0,
+      ...(command.type === 'insert.set' && command.file ? { overFile: overFile(db, id, command.file.assetId, prepared?.measured) } : {}),
+    };
   }
   if (command.type === 'caption.line') {
     const { takeId } = project.package.takePlan?.lines?.find((l) => l.id === command.lineId) ?? {};
@@ -257,7 +261,12 @@ function applyChecked(db, id, project, command, prepared, author = 'owner') {
   if (command.type === 'effect.set' && !getSettings(db).production?.footageHim) assertBehindOff(project.package, command);
   if (command.type === 'music.set') assertMusic(db, id, command);
   if (command.type === 'preset.apply') assertMusic(db,id,command.editSettings.music);
-  return applyEditorCommand(project, command, { ...commandContext(db, id, command, prepared,project), author });
+  const result = applyEditorCommand(project, command, { ...commandContext(db, id, command, prepared,project), author });
+  if (command.type === 'insert.set' && command.file) {
+    const pkg = result.project.package;
+    assertPlaceFree({ db, settings: getSettings(db), pkg }, pkg.editSettings.inserts.find((i) => i.takeId === command.takeId && i.fromWord === command.fromWord));
+  }
+  return result;
 }
 
 export function commandEditorDraft(db, id, rev, input, prepared = {}) {
@@ -290,12 +299,12 @@ export function commandEditorDraft(db, id, rev, input, prepared = {}) {
 }
 
 /** The effective steps of a batch: a command that changes nothing leaves no step; the first failure names its place in the list. */
-function applyBatch(db, id, project, commands, by) {
+function applyBatch(db, id, project, commands, by, prepared) {
   let current = project;
   const steps = [];
   commands.forEach((command, i) => {
     try {
-      const result = applyChecked(db, id, current, command, {}, by); // checkBatch already refused the two kinds that need a server-made file marker
+      const result = applyChecked(db, id, current, command, prepared, by); // checkBatch already refused the two kinds that need a server-made file marker
       if (!sameProject(current, result.project)) steps.push({ command: result.command, before: current, after: result.project });
       current = result.project;
     } catch (error) { throw failedAt(i, commands.length, error); }
@@ -308,13 +317,13 @@ function applyBatch(db, id, project, commands, by) {
  * Same compare-and-swap, stale-version and size rules as one command. If any command fails nothing is written and the
  * error names it ("Command 3 of 4 failed"). Undo and redo move over the whole batch; the oldest entries make room.
  */
-export function commandsEditorDraft(db, id, input, { kind = null, summary = null } = {}) {
+export function commandsEditorDraft(db, id, input, { kind = null, summary = null, prepared = {} } = {}) {
   const { commands, by, why } = checkBatch(input);
   // `kind` marks the AI first pass and its inverse (editor-ai-pass.js); it is a server argument, never read from `input`.
   if (kind !== null && !BATCH_KINDS.includes(kind)) throw invalid('Unknown batch kind');
   return db.tx(() => {
     const { row, said } = checkedRow(db, id, input.expectedRev, { commands });
-    const steps = applyBatch(db, id, JSON.parse(row.project_json), commands, by);
+    const steps = applyBatch(db, id, JSON.parse(row.project_json), commands, by, prepared);
     if (!steps.length) return { ...decode(row, requireVersion(db, id), db), ...said };
     const project = steps.at(-1).after;
     const batch = batchEntry(steps, { by, why, at: nowIso(), batchId: newId('bat'), kind });
@@ -370,6 +379,7 @@ export async function prepareEditorCommand(db,id,input,{probeMedia=probe}={}) {
     if(!Number.isFinite(duration) || duration<=0 || before.size!==after.size || before.mtimeMs!==after.mtimeMs)throw invalid('This clip\'s duration could not be measured reliably');
     return {verifiedClip:source.id,clipLimit:duration,size:after.size,mtimeMs:after.mtimeMs};
   }
+  if (command.type === 'insert.set') return { measured: await measureOver(db, command.file, probeMedia) };
   if (command.type !== 'asset.relink') return {};
   const {original,replacement}=relinkAssets(db,id,command);
   const before=fs.statSync(replacement.path);
@@ -389,6 +399,16 @@ export async function prepareEditorCommand(db,id,input,{probeMedia=probe}={}) {
     }
   }
   return {verifiedReplacement:replacement.id,size:after.size,mtimeMs:after.mtimeMs};
+}
+
+/** The same for commands sent together: the lengths of the clips they start inside of. A command that is not right is left for the batch to name. */
+export async function prepareEditorCommands(db, inputs, { probeMedia = probe } = {}) {
+  const measured = {};
+  for (const input of inputs) {
+    const { success, data } = editorCommandSchema.safeParse(input);
+    if (success && data.type === 'insert.set') Object.assign(measured, await measureOver(db, data.file, probeMedia));
+  }
+  return { measured };
 }
 
 /** How many seconds a replacement may differ in length from the missing file (Your files says it before he presses). */
@@ -443,7 +463,7 @@ function enqueueApplied(db, settings, id, previous, version,{forceJoin=false}={}
   const takeChanged = canonicalJson(previous.takePlan ?? null) !== canonicalJson(pkg.takePlan ?? null)
     || canonicalJson(previous.scenes.map(s => ({ id:s.id, narration:s.narration, layout:s.layout, shot:s.shot }))) !== canonicalJson(pkg.scenes.map(s => ({ id:s.id, narration:s.narration, layout:s.layout, shot:s.shot })));
   const presenter = pkg.presenter?.assetId ? db.get('SELECT meta_json FROM assets WHERE id = ?', pkg.presenter.assetId) : null;
-  const mustJoin = Boolean(pkg.takePlan && (takeChanged||forceJoin) && (parseJson(presenter?.meta_json,{}).joinedFrom || pkg.takePlan.points.some(p => p.takeId)));
+  const mustJoin = Boolean(pkg.takePlan && (takeChanged||forceJoin||beforeFirstJoin(pkg)) && (parseJson(presenter?.meta_json,{}).joinedFrom || pkg.takePlan.points.some(p => p.takeId)));
   if (mustJoin) return { job: enqueue(db,{ type:'takes.join',payload:{contentId:id,editorVersionId:version.id}, idempotencyKey:`editor-join:${version.id}`,maxAttempts:1 }), rejoining:true };
   // Slice 5 (29 Oct 2026): manual voice seed picks need a WAV join before preview.
   // Takes-join wins over voice-join if both are somehow needed (different media types).
@@ -467,7 +487,7 @@ export function applyEditorDraft(db,settings,id,rev) {
     assertNoMutatingJob(db,id);
     assertMusic(db,id,draft.project.package.editSettings?.music);
     const anchored = withAnchoredLegacyCues(db, previous, draft.project.package); // old captions that map exactly get their anchor now
-    const nextPackage = withChangedFiles(db, previous.package, anchored); // a replaced clip brings its own credit
+    const nextPackage = withChangedFiles(db, previous.package, anchored, id); // a replaced clip brings its own credit
     // A previous editor join is derived media for its immutable version. Carry it into the next
     // package when the owner changed only visual/audio controls, never their selected take plan.
     const previousNeedsJoin=Boolean(db.get("SELECT id FROM jobs WHERE type='takes.join' AND json_extract(payload_json,'$.editorVersionId')=? LIMIT 1",previous.id));

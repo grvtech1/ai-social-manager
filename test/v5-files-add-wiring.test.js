@@ -10,9 +10,9 @@ function stub() {
     open: false, hidden: false, value: '', textContent: '', innerHTML: '', dataset: {}, files: [],
     classList: { toggle() {} },
     querySelector: () => stub(), querySelectorAll: () => [],
-    addEventListener: (type, handler) => { listeners[type] = handler; },
+    addEventListener: (type, handler, { signal } = {}) => { listeners[type] = handler; signal?.addEventListener('abort', () => { delete listeners[type]; }); },
     removeEventListener: (type) => { delete listeners[type]; },
-    setAttribute() {}, removeAttribute() {}, append() {}, focus() {}, click() {},
+    setAttribute() {}, removeAttribute() {}, append() {}, remove() { el.gone = true; }, focus() {}, click() {},
     showModal() { el.open = true; }, close() { el.open = false; },
     fire: (type, ev) => listeners[type]?.(ev),
     has: (type) => type in listeners,
@@ -71,4 +71,5 @@ test('pasted words are left to the browser, and leaving the page takes the liste
   assert.equal(dialog.open, false);
   made.destroy();
   assert.deepEqual(Object.keys(listeners), []);
+  assert.deepEqual(['submit', 'change', 'input', 'click', 'cancel'].filter(dialog.has), [], 'the dialog is free for the next one that uses it');
 });

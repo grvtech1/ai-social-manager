@@ -73,7 +73,7 @@ export function skippedInserts(pkg, why) {
 }
 
 /** The runs of the frames [from, to) that no split window covers; `windows` are [startFrame, endFrame] on the output clock. */
-function outsideSplit(from, to, windows) {
+export function outsideSplit(from, to, windows) {
   return windows.reduce((runs, [w0, w1]) => runs.flatMap(([a, b]) => (w1 <= a || w0 >= b ? [[a, b]] : [[a, Math.min(b, w0)], [Math.max(a, w1), b]].filter(([x, y]) => y > x))), [[from, to]]);
 }
 

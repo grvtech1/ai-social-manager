@@ -231,17 +231,25 @@ const cutoutSchema = z.object({
 const wordIndex = z.number().int().min(0).max(12000);
 const wordRangeSchema = z.object({ firstWord: wordIndex, lastWord: wordIndex, from: z.number().min(0).max(36000), to: z.number().min(0).max(36000) }).strict()
   .refine(r => r.lastWord >= r.firstWord && r.to > r.from, 'A word range must end after it starts');
+/** Characters: the credits of ten files and more. A licence that asks for one wants it whole. */
+export const MAX_FILE_CREDIT = 1000;
 /** The most speed ranges a video holds (all takes together). */
 export const MAX_SPEED_RANGES = 100;
 /** The most words all speed ranges of a video cover together: 120 for each range it may hold. */
 export const MAX_SPEED_WORDS = MAX_SPEED_RANGES * 120;
 const rangeSpeed = z.union(RANGE_SPEEDS.map((s) => z.literal(s)));
-/** The looks an insert over his words can have (P1C). */
-export const INSERT_LOOKS = Object.freeze(['text', '3d', 'screen', 'paper']);
+/** The looks an insert over his words can have (P1C). `file`: his own clip or picture over the words. */
+export const INSERT_LOOKS = Object.freeze(['text', '3d', 'screen', 'paper', 'file']);
+/** Where his clip or picture stands: over the whole picture, above him, or as a paper print. */
+export const OVER_PLACES = Object.freeze(['full', 'above', 'print']);
+/** The file of an insert, the second of it the first word starts with, and the place. */
+export const insertFileSchema = z.object({ assetId: text(60), start: z.number().min(0).max(36000), place: z.enum(OVER_PLACES) }).strict();
+/** A file belongs to the look `file` and to no other, and carries no words of a card. */
+export const fileFitsLook = (i) => (i.look === 'file' ? i.file !== undefined && i.text === undefined : i.file === undefined);
 const insertSchema = z.object({
   takeId: text(60), fromWord: wordIndex, toWord: wordIndex, from: z.number().min(0).max(36000), to: z.number().min(0).max(36000),
-  look: z.enum(INSERT_LOOKS), by: z.enum(['owner', 'rules', 'ai']), why: z.string().max(160).optional(), text: z.string().max(120).optional(),
-}).strict().refine(r => r.toWord >= r.fromWord && r.to > r.from, 'An insert must end after it starts');
+  look: z.enum(INSERT_LOOKS), by: z.enum(['owner', 'rules', 'ai']), why: z.string().max(160).optional(), text: z.string().max(120).optional(), file: insertFileSchema.optional(),
+}).strict().refine(r => r.toWord >= r.fromWord && r.to > r.from, 'An insert must end after it starts').refine(fileFitsLook, 'An insert with a file holds the file and no words');
 export const takePlanSchema = z.object({
   madeAt: z.string().max(40),
   by: z.string().max(120),
@@ -502,6 +510,8 @@ export const packageSchema = z.object({
     virtualBackground: z.boolean().default(false),
     // Credit line for stock clips used in the clip half (e.g. "Pexels — Jane Doe, Ravi K").
     stockFootage: z.string().max(200).nullable().default(null),
+    // Who made the other files in the picture that ask for a credit (e.g. "A. Maker (CC BY 4.0)"); absent when no file asked for one.
+    fileCredit: z.string().max(MAX_FILE_CREDIT).nullable().optional(),
     sponsorship: z.string().max(120).nullable(),
     notes: z.array(z.string().max(200)).max(6),
   }),

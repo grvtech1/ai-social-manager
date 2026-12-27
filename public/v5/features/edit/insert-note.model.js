@@ -1,6 +1,8 @@
 // App v5 B1 (S5b): the line the insert panel shows for a card that is not, or may not be, in the video. Pure. The server says
 // which reason (the draft's `insertNotes`, src/content/insert-notes.js); the words are here, in simple English. No note, no line.
+// A 3D, screen or paper card was never drawn: its row in the tools of the sentence says that itself (over.tags.view.js).
 import { STRINGS, fmt } from '../../strings/en.js';
+import { OVER } from '../../strings/en.over.js';
 
 const E = STRINGS.edit;
 
@@ -16,13 +18,14 @@ const SENTENCES = Object.freeze({
   'take-gone': (n) => fmt(E.cardTakeGone, { n }),
   'line-out': (n) => fmt(E.cardLineOut, { n }),
   'all-cut': (n) => fmt(E.cardAllCut, { n }),
-  'waits-3d': () => E.waits3d,
-  'waits-screen': () => E.waitsScreen,
-  'waits-paper': () => E.waitsPaper,
 });
 
-/** The sentence for one note ({ code, count? }) of the card the screen calls Insert `n`; '' for no note or a code this screen does not know. */
-export function noteLine(note, n) {
-  const say = note && Object.hasOwn(SENTENCES, note.code) ? SENTENCES[note.code] : null;
-  return say ? say(n, note) : '';
+/**
+ * The sentence for one note ({ code, count?, say? }) of an insert of the document; '' for no note or a code this screen does
+ * not know. For a file of his over the words: what already stands there comes in the app's own words (`say`).
+ */
+export function noteLine(note, { n, look }) {
+  if (!note) return '';
+  if (look === 'file') return note.say ?? OVER.notes[note.code] ?? '';
+  return Object.hasOwn(SENTENCES, note.code) ? SENTENCES[note.code](n, note) : '';
 }

@@ -1,0 +1,181 @@
+// The live picture of a file over his words: one canvas over the player, under the captions, drawn from a muted copy of the
+// clip or from the picture itself, in step with the player. The files that stand next are held ready, so nothing is asked of
+// the app while it plays. Browser only; which file, which second and where it goes: over.stage.model.js.
+//   createOverStage({ box(), video(), onRead(id, { seconds, iw, ih }), onReady(), onTrouble(id), signal }) -> { show(plan), paint(), ready(key) }
+// plan: { list (shownOver), lay (GET .../editor/over), outputAt(take time) }. box: the player; video: his recording in it.
+import { pictureOf } from './over.model.js';
+import { clipTime, grownAt, H, himBelow, nearest, pictureIn, standingAt, W } from './over.stage.model.js';
+import { EDGE, fillOf, PAPER, PRINT_FOCUS, printOf, TURN, WASH } from './over.shape.js';
+
+const SCALE = 0.5; // the canvas is half the size of the video
+const DRIFT = 0.12; // s: a clip that is further off than this is put right while it plays
+const STILL = 1 / 60;
+
+export function createOverStage({ box, video, onRead = () => {}, onReady = () => {}, onTrouble = () => {}, signal, win = globalThis }) {
+  const doc = win.document;
+  const held = new Map(); // key -> { el, moving (it is a <video>), item, bad }
+  let plan = null;
+  let canvas = null;
+  let soft = null;
+  let shown = null; // the key of the file on the canvas
+
+  const listen = (el, type, fn) => el.addEventListener(type, fn, { signal });
+
+  function hold(one) {
+    if (held.get(one.key)?.item.url === one.item.url) return;
+    drop(one.key);
+    take(one, one.item.url, one.item.moving);
+  }
+  function take(one, url, moving) {
+    const el = doc.createElement(moving ? 'video' : 'img');
+    const file = { el, moving, item: one.item, bad: false };
+    held.set(one.key, file);
+    if (moving) Object.assign(el, { muted: true, playsInline: true, preload: 'auto' });
+    const here = () => { paint(); onReady(); };
+    listen(el, moving ? 'loadeddata' : 'load', here);
+    listen(el, 'error', () => {
+      if (held.get(one.key) !== file) return;
+      // a clip this browser cannot play is shown as one still of it, and the panel says so
+      if (moving) { onTrouble(one.item.id); take(one, pictureOf(one.item, one.start), false); } else file.bad = true;
+      paint();
+    });
+    if (moving) {
+      listen(el, 'loadedmetadata', () => { el.currentTime = one.start; onRead(one.item.id, { seconds: Number.isFinite(el.duration) ? el.duration : null, iw: el.videoWidth, ih: el.videoHeight }); });
+      listen(el, 'seeked', here);
+    } else listen(el, 'load', () => onRead(one.item.id, { iw: el.naturalWidth, ih: el.naturalHeight }));
+    el.src = url;
+  }
+  function drop(key) {
+    const file = held.get(key);
+    if (!file) return;
+    held.delete(key);
+    if (file.moving) { file.el.pause(); file.el.removeAttribute('src'); file.el.load(); }
+  }
+
+  function mount() {
+    const place = box();
+    if (!place) return null;
+    if (canvas?.parentNode === place) return canvas;
+    canvas?.remove();
+    canvas = Object.assign(doc.createElement('canvas'), { width: W * SCALE, height: H * SCALE, className: 'ov-canvas', hidden: true });
+    canvas.setAttribute('aria-hidden', 'true');
+    const captions = place.querySelector('#e-cap');
+    if (captions) captions.before(canvas); else place.append(canvas);
+    return canvas;
+  }
+
+  const hide = () => { if (canvas) canvas.hidden = true; shown = null; };
+  const ready = ({ el, moving }) => (moving ? el.readyState >= 2 && !el.seeking && el.videoWidth > 0 : el.complete && el.naturalWidth > 0);
+
+  /** The clip stands on the second the video shows, and runs with it while he plays. */
+  function inStep(el, want, playing) {
+    const off = Math.abs(el.currentTime - want);
+    if (!el.seeking && off > (playing ? DRIFT : STILL)) el.currentTime = want;
+    if (playing && want < el.duration - DRIFT) { if (el.paused) el.play().catch(() => {}); } else if (!el.paused) el.pause();
+  }
+
+  function filled(ctx, el, size, to, grown, whole) {
+    const fill = fillOf(size, to, whole);
+    const read = (p) => [el, p.sx, p.sy, p.sw, p.sh, p.x, p.y, p.w, p.h];
+    if (fill.fit) { // whole, over a wash of its own colours (over-piece.js overWash)
+      soft ??= doc.createElement('canvas');
+      Object.assign(soft, { width: WASH.w, height: Math.round((WASH.w * to.h) / to.w) });
+      const small = { x: 0, y: 0, w: soft.width, h: soft.height };
+      const wash = soft.getContext('2d');
+      wash.imageSmoothingQuality = 'high';
+      wash.drawImage(...read(pictureIn(size, small, { fit: false, focus: 0.5 })));
+      ctx.drawImage(soft, to.x, to.y, to.w, to.h);
+      ctx.fillStyle = `rgba(0, 0, 0, ${WASH.dark})`;
+      ctx.fillRect(to.x, to.y, to.w, to.h);
+    }
+    ctx.drawImage(...read(pictureIn(size, to, fill, grown)));
+  }
+
+  function below(ctx, main, { half, faceY }) {
+    ctx.fillStyle = 'rgba(0, 0, 0, .35)';
+    ctx.fillRect(0, half.clipH - half.seamBand, W, half.seamBand);
+    const part = himBelow({ vw: main.videoWidth, vh: main.videoHeight }, { half, faceY });
+    if (main.videoWidth) ctx.drawImage(main.element ?? main, part.sx, part.sy, part.sw, part.sh, 0, half.seamY, W, half.presH);
+    ctx.fillStyle = 'rgba(255, 255, 255, .22)';
+    ctx.fillRect(0, half.seamY - 3, W, 6);
+  }
+
+  function hung(ctx, el, size, zone, grown, whole) {
+    const { hole, x, y } = printOf(zone, size, whole);
+    const [w, h] = [hole.w + 2 * EDGE, hole.h + 2 * EDGE];
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate((TURN * Math.PI) / 180);
+    ctx.fillStyle = PAPER;
+    for (const [down, blur, dark] of [[20, 22, 0.42], [4, 5, 0.3]]) { // over-piece.js printPaperSvg; a canvas counts its shadow in its own px
+      Object.assign(ctx, { shadowColor: `rgba(28, 20, 12, ${dark})`, shadowBlur: 2 * blur * SCALE, shadowOffsetY: down * SCALE });
+      ctx.fillRect(-w / 2, -h / 2, w, h);
+    }
+    ctx.shadowColor = 'transparent';
+    const p = pictureIn(size, { x: -hole.w / 2, y: -hole.h / 2, w: hole.w, h: hole.h }, { fit: false, focus: PRINT_FOCUS }, grown);
+    ctx.drawImage(el, p.sx, p.sy, p.sw, p.sh, p.x, p.y, p.w, p.h);
+    Object.assign(ctx, { strokeStyle: PAPER, lineWidth: 4 }); // a turned picture has steps at its edge: the paper lies over them
+    ctx.strokeRect(-hole.w / 2, -hole.h / 2, hole.w, hole.h);
+    ctx.restore();
+    return { x: x - hole.w / 2 + 14, y: y + hole.h / 2 - 74 };
+  }
+
+  function labelled(ctx, { x, y }) { // split.js labelTagPng
+    ctx.fillStyle = 'rgba(17, 17, 17, .72)';
+    ctx.beginPath();
+    ctx.roundRect(x, y, 268, 60, 30);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = '700 28px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('AI-generated', x + 134, y + 40);
+  }
+
+  function draw(one, { el, moving }, main, t) {
+    const { lay } = plan;
+    const ctx = canvas.getContext('2d');
+    const size = moving ? { iw: el.videoWidth, ih: el.videoHeight } : { iw: el.naturalWidth, ih: el.naturalHeight };
+    const grown = one.item.moving ? null : grownAt(one, t);
+    const whole = one.item.ai;
+    ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.clearRect(0, 0, W, H);
+    let corner = lay.corner;
+    if (one.place === 'print') corner = hung(ctx, el, size, lay.zone, grown, whole);
+    else if (one.place === 'above') {
+      filled(ctx, el, size, { x: 0, y: 0, w: W, h: lay.half.clipH }, grown, whole);
+      below(ctx, main, lay);
+      corner = { x: lay.half.x, y: lay.half.top + 16 };
+    } else filled(ctx, el, size, { x: 0, y: 0, w: W, h: H }, grown, whole);
+    if (whole) labelled(ctx, corner);
+  }
+
+  /** What stands at the second the player is at: called with every frame of it, and when a file is ready. */
+  function paint() {
+    const main = video();
+    if (!plan || !main || signal.aborted || !mount()) { hide(); return; }
+    const t = plan.outputAt(main.currentTime);
+    const near = nearest(plan.list, t);
+    for (const key of [...held.keys()]) if (!near.some((x) => x.key === key)) drop(key);
+    for (const one of near) hold(one);
+    const one = standingAt(plan.list, t);
+    for (const [key, file] of held) if (file.moving && key !== one?.key && !file.el.paused) file.el.pause();
+    const file = one && held.get(one.key);
+    if (!file || file.bad) { hide(); return; }
+    if (file.moving && file.el.readyState >= 1) inStep(file.el, clipTime(one, t, file.el.duration), !main.paused && !main.seeking);
+    // on its way to another second, the picture that is there stays; one that was never here lets him be seen
+    if (!ready(file)) { if (shown !== one.key) hide(); return; }
+    draw(one, file, main, t);
+    canvas.hidden = false;
+    shown = one.key;
+  }
+
+  signal.addEventListener('abort', () => { for (const key of [...held.keys()]) drop(key); canvas?.remove(); }, { once: true });
+
+  return Object.freeze({
+    show(next) { plan = next; paint(); },
+    paint,
+    /** Whether the file of this key can be drawn at once (or never can, so nothing waits for it). */
+    ready: (key) => { const file = held.get(key); return Boolean(file) && (file.bad || ready(file)); },
+  });
+}

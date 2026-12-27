@@ -20,8 +20,8 @@ const clear = (fromWord, takeId = 'tk_a') => ({ type: 'insert.clear', takeId, fr
 const run = (project, command, context = ctx()) => applyEditorCommand(project, command, context).project;
 const insertsOf = (project) => project.package.editSettings?.inserts;
 
-test('the looks are the four the plan names', () => {
-  assert.deepEqual(INSERT_LOOKS, ['text', '3d', 'screen', 'paper']);
+test('the looks are the four the plan names, and his own file (over-words-command.test.js)', () => {
+  assert.deepEqual(INSERT_LOOKS, ['text', '3d', 'screen', 'paper', 'file']);
 });
 
 test('set stores the insert with its words, times and the server-made author', () => {

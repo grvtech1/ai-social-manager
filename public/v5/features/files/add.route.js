@@ -9,11 +9,12 @@ const A = F.adding;
 const why = (err) => [err?.message, err?.hint].filter(Boolean).join(' ');
 
 /**
- * `deps` = { page, dialog, calls, say(text), added(id, { last }), target(), doc, win }. `target()` is the video a new
- * file is for ({ contentId, title, kind }), or null.
+ * `deps` = { page, dialog, calls, say(text), added(id, { last }), target(), only, doc, win }. `target()` is the video a new
+ * file is for ({ contentId, title, kind }), or null. `only`: one file at a time, of these kinds ({ accept, problem(file) }).
  * Returns { choose(), busy(), destroy() }.
  */
-export function createAdder({ page, dialog, calls, say, added, target = () => null, doc = document, win = window }) {
+export function createAdder({ page, dialog, calls, say, added, target = () => null, only = null, doc = document, win = window }) {
+  const problem = only?.problem ?? fileProblem;
   let queue = []; // the chosen files still to add: [{ file, pasted }]
   let total = 0;
   let sending = false;
@@ -81,9 +82,9 @@ export function createAdder({ page, dialog, calls, say, added, target = () => nu
   /** Files from the chooser, a drop or the clipboard. The ones that cannot be added are named; the rest get a form each. */
   function take(files, { pasted = false } = {}) {
     if (!alive || sending || !files.length) return;
-    const list = files.map((file) => ({ file, pasted }));
-    const refused = list.map(({ file }) => fileProblem(file)).filter(Boolean);
-    queue = list.filter(({ file }) => !fileProblem(file));
+    const list = (only ? files.slice(0, 1) : files).map((file) => ({ file, pasted }));
+    const refused = list.map(({ file }) => problem(file)).filter(Boolean);
+    queue = list.filter(({ file }) => !problem(file));
     total = queue.length;
     if (!refused.length) { next(); return; }
     release();
@@ -95,8 +96,8 @@ export function createAdder({ page, dialog, calls, say, added, target = () => nu
   // One hidden file field for the whole page; the browser's own dialog opens inside his press (it allows it only there).
   const field = doc.createElement('input');
   field.type = 'file';
-  field.accept = ACCEPT;
-  field.multiple = true;
+  field.accept = only?.accept ?? ACCEPT;
+  field.multiple = !only;
   field.hidden = true;
   field.dataset.flChoose = '';
   field.addEventListener('change', () => {
@@ -155,16 +156,17 @@ export function createAdder({ page, dialog, calls, say, added, target = () => nu
     }
   }
 
-  dialog.addEventListener('submit', (ev) => { ev.preventDefault(); send(ev.target); });
-  dialog.addEventListener('change', (ev) => { const form = ev.target.closest('form'); if (form) { showFields(form); settle(form); } });
-  dialog.addEventListener('input', (ev) => { const form = ev.target.closest('form'); if (form) settle(form); });
+  const gone = new AbortController(); // the dialog stays in the page when this one goes
+  dialog.addEventListener('submit', (ev) => { ev.preventDefault(); send(ev.target); }, { signal: gone.signal });
+  dialog.addEventListener('change', (ev) => { const form = ev.target.closest('form'); if (form) { showFields(form); settle(form); } }, { signal: gone.signal });
+  dialog.addEventListener('input', (ev) => { const form = ev.target.closest('form'); if (form) settle(form); }, { signal: gone.signal });
   dialog.addEventListener('click', (ev) => {
     if (sending) return;
     if (ev.target.closest('[data-again]')) { close(); choose(); } else if (ev.target.closest('[data-skip]')) { queue = queue.slice(1); next(); }
     else if (ev.target.closest('[data-go]')) next(); else if (ev.target.closest('[data-cancel]')) close();
-  });
+  }, { signal: gone.signal });
   // Esc leaves the form, never an upload that is on its way.
-  dialog.addEventListener('cancel', (ev) => { ev.preventDefault(); if (!sending) close(); });
+  dialog.addEventListener('cancel', (ev) => { ev.preventDefault(); if (!sending) close(); }, { signal: gone.signal });
 
   const hasFiles = (ev) => [...(ev.dataTransfer?.types ?? [])].includes('Files');
   const marked = (on) => page.classList.toggle('dropping', on);
@@ -192,6 +194,8 @@ export function createAdder({ page, dialog, calls, say, added, target = () => nu
       for (const [type, handler] of Object.entries(onDrag)) doc.removeEventListener(type, handler);
       release();
       if (dialog.open) dialog.close();
+      field.remove();
+      gone.abort();
     },
   });
 }

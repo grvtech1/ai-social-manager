@@ -36,6 +36,7 @@ export function privacyGroups(db, render, pkg) {
   const timings = parseJson(render?.timings_json, {}) ?? {};
   const scenes = Array.isArray(timings.scenes) ? timings.scenes : [];
   const scans = Array.isArray(timings.screen) ? timings.screen : [];
+  const overWords = (Array.isArray(timings.overWords?.drawn) ? timings.overWords.drawn : []).map((d) => ({ assetId: d.assetId, start: d.at, end: d.at + d.seconds })); // his files over his words
   const out = [];
   const seen = new Set();
   for (const a of Array.isArray(assets) ? assets : []) {
@@ -48,7 +49,7 @@ export function privacyGroups(db, render, pkg) {
     // A flagged screen with no asset id and no name cannot be shown here, so it can never be confirmed (confirmPrivacy refuses).
     if (!key) { out.push({ key: '', assetId: null, name: '', kind: SCREEN_KINDS[a.kind], moments: [], scan: BY_EYE, path: null, unusable: true }); continue; }
     const sceneIds = new Set((pkg?.scenes ?? []).filter((s) => a.assetId && sceneAsset(s) === a.assetId).map((s) => s.id));
-    const moments = scenes.filter((t) => sceneIds.has(t.sceneId) && Number.isFinite(t.start) && Number.isFinite(t.end)).map((t) => ({ start: round2(t.start), end: round2(t.end) }));
+    const moments = [...scenes.filter((t) => sceneIds.has(t.sceneId)), ...overWords.filter((d) => d.assetId === a.assetId)].filter((t) => Number.isFinite(t.start) && Number.isFinite(t.end)).map((t) => ({ start: round2(t.start), end: round2(t.end) }));
     out.push({ key, assetId: a.assetId ?? null, name: String(a.name ?? key), kind: SCREEN_KINDS[a.kind], moments, scan: a.kind === 'screen_recording' ? scanWords(scans.find((s) => s?.assetId === a.assetId)) : BY_EYE, path: row?.path ?? null });
   }
   return out;

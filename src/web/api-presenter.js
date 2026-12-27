@@ -12,7 +12,7 @@ import { assertEditSaved } from '../content/edit-drafts.js';
 import { PRESENTER_KIND, setPresenter, setSceneClip, setSceneMotion, setScenePage, recordingNeededFor, hasOwnNarration } from '../content/presenter-actions.js';
 import { editorSourcePackage } from '../content/editor-source.js';
 import { setBroll } from '../content/presenter.js';
-import { capturePageAsset, isBotWall } from '../media/page-capture.js';
+import { PAGE_TALL, capturePageAsset, isBotWall } from '../media/page-capture.js';
 import { pageFrameFor, renderPageStills } from '../media/page-motion.js';
 import { renderMotionStills } from '../media/motion-cards.js';
 import { chooseLayout, motionSpecFor, pageSpecFor, sceneLayouts, splitOrderOf } from '../media/render.js';
@@ -132,7 +132,7 @@ export function registerPresenter(router, ctx) {
 
   // ---- Real web pages (page B-roll) ----
 
-  // Capture a page for this video: one of the script's sources (by id), or a web address.
+  // Capture a page for this video: one of the script's sources (by id), or a web address. `tall`: in the shape of the video, to fill it.
   router.post('/api/content/:id/pages/capture', async (req, res, { id }) => {
     const b = await readJson(req);
     const version = currentVersion(db, id);
@@ -142,7 +142,7 @@ export function registerPresenter(router, ctx) {
     const url = source?.url ?? String(b.url ?? '').trim();
     if (!/^https?:\/\//i.test(url) || url.length > 500) throw invalid('Give the page\'s full web address (https://…)');
     const top = b.top ? String(b.top).trim().slice(0, 200) : null;
-    const asset = await capturePageAsset({ db, url, contentId: id, publisher: source?.publisher ?? null, top, log: (m) => log.info(m) });
+    const asset = await capturePageAsset({ db, url, contentId: id, publisher: source?.publisher ?? null, top, ...(b.tall === true ? PAGE_TALL : {}), log: (m) => log.info(m) });
     const meta = parseJson(asset.meta_json, {});
     ok(res, { asset: pageAsset(asset), page: pageSummary(meta) }, 201);
   });

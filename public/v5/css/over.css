@@ -1,0 +1,82 @@
+/* "Show over these words" on the Edit screen: his clip or picture over chosen words. The panel is a .fxp like the effects (effects.css has its frame and
+   where it stands); here is what is its own: his files as prints, the strip of a clip with the part that plays, the three places, and how a file looks in the
+   text, on the timeline and in the tools of a sentence. */
+#e-ov:empty { display: none; }
+.ovp > .link { justify-self: start; }
+.ov-secs { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ov-none { padding: 6px 0; color: var(--ink2); }
+
+/* ---- his files: contact prints, with the name written under each ---- */
+.ov-find { display: grid; gap: 4px; }
+.ov-find input { width: 100%; min-width: 0; min-height: var(--ctl); padding: 0 10px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); }
+.ov-files { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 10px; margin: 0; padding: 2px; list-style: none; }
+.ov-file { min-width: 0; }
+.ov-file > button { display: grid; gap: 5px; width: 100%; padding: 0; text-align: left; border-radius: var(--r); }
+.ov-pic { position: relative; display: grid; place-items: center; aspect-ratio: 4 / 5; padding: 4px; background: #fff; box-shadow: var(--sh-flat); transition: transform .16s var(--ease), box-shadow .16s var(--ease); }
+.ov-pic img { position: absolute; inset: 4px; width: calc(100% - 8px); height: calc(100% - 8px); object-fit: cover; }
+.ov-file > button:is(:hover, :focus-visible):not([aria-disabled="true"]) .ov-pic { transform: rotate(-1.4deg); box-shadow: var(--sh); }
+.ov-file .nm { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: var(--fs-help); font-weight: 700; line-height: 1.3; }
+.ov-file > button[aria-disabled="true"] { cursor: not-allowed; }
+.ov-file > button[aria-disabled="true"] .ov-pic img { filter: grayscale(1); opacity: .5; }
+.ov-len { position: absolute; right: 6px; bottom: 6px; display: inline-flex; align-items: center; min-height: 20px; padding: 0 5px; background: var(--card); font-size: var(--fs-min); font-weight: 700; font-variant-numeric: tabular-nums; }
+.ov-use { position: absolute; left: 6px; top: 6px; padding: 1px 5px; background: var(--yellow); font-size: var(--fs-min); font-weight: 900; }
+/* a new one: an empty place on the sheet */
+.ov-new .ov-pic { background: none; border: 2px dashed var(--ctl-line); box-shadow: none; }
+.ov-new:is(:hover, :focus-visible) .ov-pic { background: var(--cream); }
+
+/* the link of a web page, on its own strip between the search and the files */
+.ov-web { padding: 10px 12px 12px; background: var(--cream); }
+.ov-web:empty { display: none; }
+
+/* ---- which part plays ---- */
+.ov-part, .ov-where { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
+.ov-at { font-variant-numeric: tabular-nums; }
+.ov-strip { position: relative; height: 64px; background: var(--well); box-shadow: var(--sh-flat); cursor: ew-resize; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.ov-strip:focus-visible { outline: 3px solid var(--blue); outline-offset: 4px; }
+.ov-stills { display: flex; height: 100%; overflow: hidden; }
+.ov-stills img { flex: 1 1 0; min-width: 0; height: 100%; object-fit: cover; pointer-events: none; }
+.ov-win { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.ov-win .out { fill: rgba(251, 246, 232, .74); }
+.ov-win .in { fill: none; stroke: var(--ink); stroke-width: 4; paint-order: stroke; }
+.ov-short { display: grid; gap: 8px; justify-items: start; padding: 9px 10px; background: var(--warn-bg); color: var(--warn-strong); }
+
+/* ---- where it stands: his own picture with the file in it ---- */
+.ov-places { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ov-places button { display: grid; gap: 6px; align-content: start; padding: 0; text-align: left; border-radius: var(--r); }
+.ov-places svg:not(svg svg) { display: block; width: 100%; height: auto; padding: 3px; background: #fff; box-shadow: var(--sh-flat); transition: transform .16s var(--ease); }
+.ov-places button:hover svg:not(svg svg) { transform: rotate(-1.2deg); }
+.ov-places .nm { justify-self: start; padding: 0 5px; font-size: var(--fs-help); font-weight: 700; line-height: 1.5; }
+.ov-places [aria-pressed="true"] svg:not(svg svg) { outline: 2.5px solid var(--ink); }
+.ov-places [aria-pressed="true"] .nm { background: var(--yellow); font-weight: 900; }
+.ov-blank { fill: var(--well); }
+.ov-sheet { fill: #fff; stroke: rgba(60, 42, 14, .4); stroke-width: 6; }
+.ov-soft { filter: blur(110px) brightness(.75); }
+
+/* ---- in the text: the words it covers, and a small print with its name ---- */
+.ins.lk-file { background: rgba(18, 104, 143, .13); box-shadow: inset 0 -2px 0 var(--teal); }
+.tx .tag.lk-file { display: inline-flex; align-items: center; gap: 5px; max-width: 190px; padding: 2px 6px 2px 2px; border: 0; background: #fff; box-shadow: var(--sh-flat); letter-spacing: 0; text-transform: none; vertical-align: middle; }
+.tx .tag.lk-file:hover { box-shadow: var(--sh); }
+.ov-print { position: relative; flex: none; width: 26px; height: 20px; overflow: hidden; background: var(--well); }
+.ov-print img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.tag.lk-file .nm, .ov-there .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- on the timeline ---- */
+.blk.lk-file .bg { fill: #fff; }
+.blk.lk-file text { text-transform: none; letter-spacing: 0; font-weight: 700; }
+
+/* ---- in the tools of a sentence ---- */
+.ov-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.ov-row .sh { margin-right: 4px; }
+.ov-old { flex: 1 1 220px; min-width: 0; margin: 0; font-size: var(--fs-help); line-height: 1.4; }
+.ov-there { display: inline-flex; align-items: center; gap: 9px; min-width: 0; max-width: 100%; min-height: var(--ctl); padding: 3px 12px 3px 4px; background: #fff; box-shadow: var(--sh-flat); text-align: left; font-size: var(--fs-help); font-weight: 700; }
+.ov-there:hover { box-shadow: var(--sh); }
+.ov-there .ov-print { width: 46px; height: 34px; }
+
+@media (max-width: 640px) {
+  .ov-row .sh { flex-basis: 100%; }
+  .ov-strip { height: 72px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ov-pic, .ov-places svg:not(svg svg) { transition: none; }
+  .ov-file > button:is(:hover, :focus-visible):not([aria-disabled="true"]) .ov-pic, .ov-places button:hover svg:not(svg svg) { transform: none; }
+}

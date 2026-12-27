@@ -105,19 +105,15 @@ test('docView: a pause chip always shows one decimal ("pause 1.0 s")', () => {
   assert.match(out, /pause 1\.0 s/);
 });
 
-test('dockView: the chosen insert with its AI PICK + reason + Undo; looks in order, Paper drawing last, then No insert, as one compact row; no time, no copy of the words', () => {
+test('dockView: the chosen insert with its AI PICK + reason + Undo, and what can be done with it; no time, no copy of the words', () => {
   const out = String(dockView({ doc, selected: { insert: 1 } }));
   assert.doesNotMatch(out, /0:01 - 0:03|Ye galti aapki hai\./, 'the insert is marked in the transcript just above: no second copy of its words and times');
   assert.match(out, /AI pick/);
   assert.match(out, /You name a tool here, so a card names it\./);
   assert.match(out, /data-undo="ins"/);
-  const looks = [...out.matchAll(/data-look="([\w-]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(looks, ['text', '3d', 'screen', 'paper', 'none']);
-  assert.match(out, /data-look="text" aria-pressed="true"/);
-  assert.match(out, /In use/);
-  assert.match(out, /class="why">Waits for the 3D engine</, 'what a look waits for is said before he picks it');
-  assert.match(out, /class="why">Waits for screen capture</);
-  assert.doesNotMatch(out, /Only your face/);
+  assert.deepEqual([...out.matchAll(/data-look="([\w-]+)"/g)].map((m) => m[1]), ['none'], 'no look that is never drawn');
+  assert.match(out, /data-ov-open="card 1">.*?Put your clip or picture here</);
+  assert.doesNotMatch(out, /Only your face|Waits for/);
   noStyle(out);
   noViolet(out);
 });
@@ -125,9 +121,9 @@ test('dockView: the chosen insert with its AI PICK + reason + Undo; looks in ord
 test('dockView: his own insert has no AI note; a sentence without an insert; nothing chosen', () => {
   const his = String(dockView({ doc, selected: { insert: 2 } }));
   assert.doesNotMatch(his, /AI pick/);
-  assert.match(his, /data-look="3d" aria-pressed="true"/);
+  assert.match(his, /The app never drew this card/);
   const line = String(dockView({ doc, selected: { line: 0 } }));
-  assert.match(line, /data-look="none" aria-pressed="true"/);
+  assert.match(line, /data-ov-open="line 0"/);
   assert.equal(String(dockView({ doc, selected: null })), '', 'nothing chosen: no dock (the transcript says how to choose)');
 });
 

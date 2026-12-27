@@ -61,7 +61,7 @@ export function labelTagPng(dir, settings, label, name) {
 const avatarTagPng = (dir, settings) => labelTagPng(dir, settings, 'AI avatar', 'tag_avatar.png').file;
 
 /** Fill W×H (cover), cropping around `focus` of the source height (0.5 = centre). */
-const coverCrop = (w, h, focus) => `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h}:(iw-${w})/2:(ih-${h})*${focus.toFixed(3)}`;
+export const coverCrop = (w, h, focus) => `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h}:(iw-${w})/2:(ih-${h})*${focus.toFixed(3)}`;
 
 // The face centre lands at FACE_AT of the presenter height — below the platform's top buttons.
 export const FACE_AT = 0.56;

@@ -61,7 +61,7 @@ export function addTake(db, contentId, words) {
 /** { db, settings, id, takeId, words, draft, base }: a recording-first video ready to edit (base = the draft's project). */
 export function recordingVideo(words = FILLED) {
   const db = freshDb();
-  const settings = settingsFor(db);
+  const settings = settingsFor(db, { production: { editorCards: true } }); // the pass adds text cards only where they are drawn
   const { contentId } = createRecording(db, settings, { title: 'Gemini in one minute', language: 'hinglish' });
   const takeId = addTake(db, contentId, words);
   startRecordingEdit(db, contentId);

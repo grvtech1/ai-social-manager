@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../config.js';
+import { overAssetIds } from '../content/edit-inserts.js';
 import { IntegrationError, MissingRequirementError, invalid } from '../core/errors.js';
 import { keywords, newId, nowIso, sha256File, truncate } from '../core/util.js';
 import { probe } from './ffmpeg.js';
@@ -148,13 +149,13 @@ export function sceneQuery(scene, pkg) {
   return [...new Set([...words.slice(0, 3), ...topic])].slice(0, 4).join(' ');
 }
 
-/** Credit line for the descriptions from the stock assets a package uses: clips behind a line and Pexels files shown as a line. */
+/** Credit line for the descriptions from the stock assets a package uses: clips behind a line, and Pexels files shown as a line or over his words. */
 export function stockCredit(db, pkg) {
   const fromPexels = (id) => db.get("SELECT 1 AS yes FROM assets WHERE id = ? AND origin = 'pexels'", id);
   const ids = pkg.scenes.flatMap((s) => [
     s.broll?.kind === 'stock' ? s.broll.assetId : null,
     s.visual?.type === 'media' && fromPexels(s.visual.assetId) ? s.visual.assetId : null,
-  ]).filter(Boolean);
+  ]).concat(overAssetIds(pkg).filter(fromPexels)).filter(Boolean);
   if (!ids.length) return null;
   const names = [...new Set(ids.map((id) => db.get('SELECT attribution FROM assets WHERE id = ?', id)?.attribution).filter(Boolean).map((a) => a.replace(/^Video by /, '').replace(/ on Pexels$/, '')))];
   return truncate(`Pexels (pexels.com)${names.length ? ` — ${names.join(', ')}` : ''}`, 200);

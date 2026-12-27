@@ -29,7 +29,9 @@ import { recordDelivery, syncLedger } from '../learning/ledger.js';
 import { narrationMatchesScriptCheck } from './narration.js';
 import { afterRenderFiledSafe } from '../content/after-render.js';
 import { usesAiClips } from '../content/line-facts.js';
+import { stockCredit } from '../media/stock.js';
 import { laneOf, mediaMetricChecks } from './media-metrics.js';
+import { overWordsCheck } from './over-words.js';
 
 /**
  * The render's file list with today's privacy ticks: the list was saved when the video was
@@ -149,7 +151,7 @@ export async function runQc({ db, settings, contentId, log = () => {}, recheck =
     log(`source re-check: ${r.ok.length} ok, ${r.changed.length} changed, ${r.removed.length} removed, ${r.unverifiable.length} unverifiable`);
   }
   const evidence = evidenceByIds(db, evidenceIds);
-  const checks = [...contentChecks(pkg, { settings, evidence, lineAiVideo: usesAiClips(db, pkg) }), repeatStoryCheck(db, contentId, pkg), ...(await renderChecks(withCurrentPrivacy(db, render), { settings, pkg }))];
+  const checks = [...contentChecks(pkg, { settings, evidence, lineAiVideo: usesAiClips(db, pkg), stockShown: stockCredit(db, pkg) !== null }), repeatStoryCheck(db, contentId, pkg), ...(await renderChecks(withCurrentPrivacy(db, render), { settings, pkg }))];
   // The critic: the finished video itself, measured (sound, cuts, changes of picture, page cards, cover).
   // A clip joined line by line: its story is checked line by line against the script (and his decisions).
   const joined = pkg.presenter?.assetId ? parseJson(db.get('SELECT meta_json FROM assets WHERE id = ?', pkg.presenter.assetId)?.meta_json, {})?.joinedFrom ?? null : null;
@@ -167,6 +169,8 @@ export async function runQc({ db, settings, contentId, log = () => {}, recheck =
     checks.push({ id: 'disclosure.voice_match', group: 'Platform', label: 'Voice disclosure matches the narration', status: 'warn', detail: recorded ? 'Narration is your own recording, but the descriptions say the voice is synthetic.' : 'Narration is synthetic, but the package does not disclose it.', fix: 'Edit the script (disclosures) so descriptions match the actual narration.' });
   }
   checks.push(...humanChecks({ db, settings, pkg, render, recorded }));
+  const overWords = overWordsCheck({ db, settings, version, render });
+  if (overWords) checks.push(overWords);
   // Motion, changes, black frames, peak and first change, judged by the lane of the video. Hints only: never a fail.
   checks.push(...(await mediaMetricChecks({ render, lane: laneOf({ timings: parseJson(render.timings_json, {}), recorded }), log })));
   // Narration heard vs script: compares each selected take's Whisper transcript

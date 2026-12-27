@@ -25,18 +25,24 @@ export const SHEET_SIZE = 8; // of each kind, when every kind is shown together
 const caches = new WeakMap();
 const wordOf = (w) => (typeof w === 'string' ? w : Array.isArray(w) ? w[0] : w?.w ?? w?.word ?? w?.text ?? '');
 
+/** The seconds a file is known to last, or null (a saved 3D shot keeps them in its own papers). */
+export function secondsOf(meta) {
+  const seconds = Number(meta?.durationS ?? meta?.seconds ?? meta?.shot?.master?.durationS);
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+}
+
 function readMeta(metaJson) {
   const meta = parseJson(metaJson, null) ?? {};
   const words = [meta.title ?? '', ...(meta.words ?? []).map(wordOf), ...(meta.transcript?.words ?? []).map(wordOf)];
-  const seconds = Number(meta.durationS ?? meta.seconds);
   return {
-    seconds: Number.isFinite(seconds) && seconds > 0 ? seconds : null,
+    seconds: secondsOf(meta),
     words: words.join(' ').toLowerCase(),
     copy: Boolean(meta.fromRecording), // the app's own copy of a recording, made into a take
   };
 }
 
-function metaOf(db, row) {
+/** { seconds, words, copy } of a row with `meta_size` (allRows). */
+export function metaOf(db, row) {
   let cache = caches.get(db);
   if (!cache) caches.set(db, (cache = new Map()));
   const hit = cache.get(row.id);
@@ -56,14 +62,14 @@ function allRows(db) {
   );
 }
 
-const cursorOf = (row) => `${row.created_at}|${row.id}`;
-function olderThan(after) {
+export const cursorOf = (row) => `${row.created_at}|${row.id}`;
+export function olderThan(after) {
   if (!after) return () => true;
   const [at, id = ''] = String(after).split('|');
   return (row) => row.created_at < at || (row.created_at === at && row.id < id);
 }
 
-function matcher(db, q) {
+export function matcher(db, q) {
   const terms = String(q ?? '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
   if (!terms.length) return () => true;
   return (row) => {

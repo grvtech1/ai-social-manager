@@ -45,6 +45,14 @@ test('an insert added, changed and removed reads as such', () => {
   assert.deepEqual(diffProjects(added, removed, baseContext()).filter((i) => i.field === 'insert').map((i) => [i.labelKey, i.command, i.after]), [['diff.insert.remove', 'insert.clear', null]]);
 });
 
+test('another part or another place of the same file over the words is a change, and says which', () => {
+  const file = (start, place) => ({ ...set(0, 3)[0], look: 'file', file: { assetId: 'ast_clip', start, place } });
+  const project = (command) => afterCommands(baseProject(), [command, { ...ctx, overFile: { id: 'ast_clip', moving: true, seconds: 10 } }]);
+  const [item, ...more] = diffProjects(project(file(0, 'full')), project(file(2.5, 'above')), baseContext()).filter((i) => i.field === 'insert');
+  assert.equal(more.length, 0);
+  assert.deepEqual([item.labelKey, item.before.file, item.after.file], ['diff.insert.change', { assetId: 'ast_clip', start: 0, place: 'full' }, { assetId: 'ast_clip', start: 2.5, place: 'above' }]);
+});
+
 test('every new label has plain text on the client', () => {
   for (const key of ['diff.cut.cut_words', 'diff.cut.restore_words', 'diff.insert.add', 'diff.insert.change', 'diff.insert.remove']) {
     assert.equal(typeof EDITOR_SUGGEST.diffTitles[key], 'string', key);

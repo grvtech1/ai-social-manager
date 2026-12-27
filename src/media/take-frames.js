@@ -6,12 +6,16 @@ import path from 'node:path';
 import { paths } from '../config.js';
 import { ffmpeg } from './ffmpeg.js';
 import { insideDir } from '../core/safe-paths.js';
+import { sha256 } from '../core/util.js';
 import { AppError } from '../core/errors.js';
 
 const MAX_PER_TAKE = 120;
 // Stills waiting to be made: more than this and the next is refused (a page never asks for so many).
 const MAX_PENDING = 20;
 export const FRAME = Object.freeze({ w: 216, h: 384 });
+const UPRIGHT = `scale=${FRAME.w}:${FRAME.h}:force_original_aspect_ratio=increase,crop=${FRAME.w}:${FRAME.h}`;
+/** The whole picture instead: for a clip of any shape. */
+export const WHOLE_STILL = 'scale=w=iw*sar:h=ih,scale=320:320:force_original_aspect_ratio=decrease';
 // An asset id as the app makes them (also what an imported cloud result must look like).
 const ID = /^[a-z]{2,4}_[a-z0-9]{6,40}$/;
 let queue = Promise.resolve();
@@ -29,13 +33,13 @@ export function takeFramesDir(takeId) {
   return insideDir(root(), path.join(dir, 'x.jpg')) ? dir : null;
 }
 
-/** The still of `take` ({ id, path }) at `t` seconds: its file, made the first time it is asked for. */
-export function takeFrame(take, t) {
+/** The still of `take` ({ id, path }) at `t` seconds: its file, made the first time it is asked for. `copy`: `path` is a changed copy of it (its name says which), so its stills are not those of the original. */
+export function takeFrame(take, t, shape = UPRIGHT, { copy = false } = {}) {
   // To a tenth of a second: a still for every millisecond would be the same picture made again.
   const ms = Math.max(0, Math.round(t * 10) * 100);
   const dir = takeFramesDir(take.id);
   if (!dir) return Promise.reject(new AppError('invalid', 'Not a take of this app', { status: 404 }));
-  const file = path.join(dir, `${ms}.jpg`);
+  const file = path.join(dir, `${ms}${copy ? `-${sha256(path.basename(take.path)).slice(0, 8)}` : ''}.jpg`);
   if (fs.existsSync(file)) return Promise.resolve(file);
   if (!fs.existsSync(take.path)) return Promise.reject(new AppError('not_found', 'The file of this take is gone', { status: 404 }));
   if (pending >= MAX_PENDING) return Promise.reject(new AppError('busy', 'Too many stills asked for at once: try again in a moment', { status: 503 }));
@@ -52,7 +56,7 @@ export function takeFrame(take, t) {
     try {
       // Past the end of the take FFmpeg writes nothing (and may say so as an error): no still to show.
       const none = () => new AppError('not_found', 'No picture at that time', { status: 404 });
-      await ffmpeg(['-y', '-v', 'error', '-ss', (ms / 1000).toFixed(3), '-i', take.path, '-frames:v', '1', '-vf', `scale=${FRAME.w}:${FRAME.h}:force_original_aspect_ratio=increase,crop=${FRAME.w}:${FRAME.h}`, '-q:v', '5', part], { timeoutMs: 60_000 }).catch((err) => {
+      await ffmpeg(['-y', '-v', 'error', '-ss', (ms / 1000).toFixed(3), '-i', take.path, '-frames:v', '1', '-vf', shape, '-q:v', '5', part], { timeoutMs: 60_000 }).catch((err) => {
         throw fs.existsSync(part) ? err : none();
       });
       if (!fs.existsSync(part)) throw none();

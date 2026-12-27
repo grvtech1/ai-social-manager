@@ -3,9 +3,11 @@
 // (GET .../editor, `history`); the difference from GET .../editor/history/:index. A video of several takes (`roll`) is told in screen words.
 import { STRINGS, fmt } from '../../strings/en.js';
 import { CHANGES as C } from '../../strings/en.edit-changes.js';
+import { OVER } from '../../strings/en.over.js';
 import { clockText } from './clock.model.js';
 import { levelText } from './controls.model.js';
 import { shiftWords } from './cap.model.js';
+import { momentText, secondsText } from './over.model.js';
 
 const QUOTE_WORDS = 7;
 const MOST_CARDS = 6;
@@ -162,7 +164,15 @@ const speedName = (speed) => {
 };
 const MIX = Object.freeze({ voiceDb: ['voice', 'voice'], musicDb: ['music', 'music'], sfxDb: ['sfx', 'sfx'] });
 const levels = (side, keys) => keys.map((k) => `${C[MIX[k][0]]}: ${levelText(side?.[k], MIX[k][1])}`).join(', ');
-const insertText = (side) => (side ? [own(LOOKS, side.look) ?? side.look, side.text].filter(Boolean).join(': ') : C.nothing);
+/** A file of his over the words: its place, the second it starts at and how long it stands there; `other` = the other side of the step. */
+const fileText = ({ file, from, to }, other) => fmt(file.start > 0 ? OVER.hisFrom : OVER.his, {
+  file: other?.file && other.file.assetId !== file.assetId ? OVER.another : OVER.one, place: own(OVER.places, file.place)?.toLowerCase() ?? '',
+  s: secondsText(to - from), at: momentText(file.start),
+});
+function insertText(side, other = null) {
+  if (!side) return C.nothing;
+  return side.file ? fileText(side, other) : [own(LOOKS, side.look) ?? side.look, side.text].filter(Boolean).join(': ');
+}
 
 function captionCard(item, applied) {
   if (item.labelKey === 'diff.captions.cues_set') return note(C.cards.captionList);
@@ -191,7 +201,7 @@ function audioCard(item, applied) {
 
 function otherCard(item, applied) {
   const key = String(item.labelKey ?? '');
-  if (key.startsWith('diff.insert.')) return textPair(C.cards.over, insertText(item.before), insertText(item.after), applied);
+  if (key.startsWith('diff.insert.')) return textPair(C.cards.over, insertText(item.before), insertText(item.after, item.before), applied);
   if (key.startsWith('diff.effect.')) return textPair(C.cards.effect, item.before ? C.added : C.nothing, item.after ? C.added : C.removed, applied);
   if (item.field === 'narration') return textPair(C.cards.narration, String(item.before?.text ?? ''), String(item.after?.text ?? ''), applied);
   return note(C.cards.else);

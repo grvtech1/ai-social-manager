@@ -446,7 +446,7 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true);
   });
 
-  it('the tools of the chosen sentence sit under that sentence (speed, a compact row of looks, the sentence tools); no right column, no picker above the words, Close preview only when a preview is open', async () => {
+  it('the tools of the chosen sentence sit under that sentence (speed, what stands over it, the sentence tools); no right column, no picker above the words, Close preview only when a preview is open', async () => {
     for (const [width, height] of [[1440, 900], [390, 844]]) {
       await openEdit(ids.talk, width, height);
       assert.equal(await evalJs('document.getElementById("e-ins") === null && document.getElementById("e-action-line") === null'), true);
@@ -459,7 +459,7 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
       assert.ok(dh <= (width <= 640 ? 470 : 285), `${width}: the dock is compact (${Math.round(dh)} px)`);
       const [ln, dock] = [await box(`.ln[data-line="${line}"]`), await box('.tx .edock')];
       assert.ok(dock && dock.top >= ln.bottom - 1 && dock.top - ln.bottom < 24, `${width}: the dock is right under the chosen sentence`);
-      assert.equal(await evalJs('document.querySelectorAll(".tx .edock [data-look]").length'), 5);
+      assert.equal(await evalJs('document.querySelectorAll(".tx .edock [data-ov-open]").length'), 1);
       assert.equal(await evalJs('document.querySelectorAll(".tx .edock [data-speed]").length'), 4);
       assert.equal(await evalJs('!!document.querySelector("[data-line-action=cancel]")'), false);
       assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, `${width}: no sideways scroll`);

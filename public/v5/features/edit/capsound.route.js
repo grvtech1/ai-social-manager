@@ -23,7 +23,7 @@ const keyOf = (el) => (el?.dataset?.cs ? `[data-cs="${el.dataset.cs}"]` : focusK
 /** The two paper slips under the player, each with what is set now. A press opens its panel. offer: the look he kept, first on a video with none of its own. */
 export const slipsView = ({ open = null, captions = '', sound = '', offer = '' }) => html`<div class="cs-slips">${offer}${[['captions', CS.captions, captions], ['sound', CS.sound, sound]].map(([key, name, line]) => html`<button type="button" class="cs-slip" data-cs="open:${key}" aria-expanded="${open === key ? 'true' : 'false'}"><b>${name}</b><span>${line}</span></button>`)}</div>`;
 
-export function createCapSound({ root, api, id, state, change, openSentence, player, onOpen = () => {}, signal, win = globalThis, hearing }) {
+export function createCapSound({ root, api, id, state, change, openSentence, player, onOpen = () => {}, seam, signal, win = globalThis, hearing }) {
   const $ = (sel) => root.querySelector(sel);
   const page = globalThis.document;
   let mode = null; // the open panel: 'captions', 'sound'
@@ -37,7 +37,7 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
   let still = true; // the player stands: the caption that comes next stands on it, to be read and pressed
   let known = { doc: null, editor: null }; // what the last draw worked out
   const measure = createMeasure(page);
-  const stage = createCaptionStage({ slot: () => $('#e-cap'), say: () => $('#e-capsay'), measure });
+  const stage = createCaptionStage({ slot: () => $('#e-cap'), say: () => $('#e-capsay'), measure, seam });
 
   // ---- what the draft says ----
   const pkg = () => state().s.pkg;

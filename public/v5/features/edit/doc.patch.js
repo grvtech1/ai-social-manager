@@ -48,7 +48,7 @@ const looseOps = (prev, next) => visibleLines(next.doc, next.tab)
 export function diffDocView(prev, next) {
   if (!prev || !next) return null;
   if (prev.tab !== next.tab || prev.offer !== next.offer || prev.error !== next.error || prev.locked !== next.locked || !same(prev.selected, next.selected) || !same(prev.first, next.first)) return null;
-  if (!same(prev.after ?? {}, next.after ?? {}) || !same(prev.marked ?? [], next.marked ?? []) || !same(prev.fxNotes, next.fxNotes) || !same(prev.caps, next.caps)) return null; // the dock, the selection bar, the marked words, the effect tags and the caption slips are drawn with the sentences
+  if (!same(prev.after ?? {}, next.after ?? {}) || !same(prev.marked ?? [], next.marked ?? []) || !same(prev.fxNotes, next.fxNotes) || !same(prev.caps, next.caps) || !same(prev.over, next.over)) return null; // the dock, the selection bar, the marked words, the effect tags and the caption slips are drawn with the sentences
   const p = prev.doc;
   const n = next.doc;
   if (!sameStructure(p, n)) return null;

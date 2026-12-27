@@ -58,7 +58,7 @@ function openingOf(pkg, scene) {
   return lines.filter((l) => l.status !== 'dropped').map((l) => l.text).join(' ');
 }
 
-export function contentChecks(pkg, { settings, evidence = [], now = new Date(), lineAiVideo = false }) {
+export function contentChecks(pkg, { settings, evidence = [], now = new Date(), lineAiVideo = false, stockShown = false }) {
   const out = [];
   const v = validatePackage(pkg);
   out.push(v.ok ? check('package.valid', 'Content', 'Package structure', 'pass', 'All required fields are present.') : check('package.valid', 'Content', 'Package structure', 'fail', v.issues.slice(0, 5).map((i) => `${i.path}: ${i.message}`).join('; '), 'Edit the script to fix these fields.'));
@@ -235,8 +235,8 @@ export function contentChecks(pkg, { settings, evidence = [], now = new Date(), 
   // A standing decision covers only the standard case: no AI images and no sponsorship.
   const standard = !d.aiGeneratedVisuals && !d.sponsorship && !d.syntheticPresenter && !d.syntheticVideo && ig.isAiGenerated === Boolean(d.syntheticVoice) && !yt.containsSyntheticMedia;
   const nothing = !needs.length && !ig.isAiGenerated && !yt.containsSyntheticMedia;
-  const stockUsed = pkg.scenes.some((s) => s.broll?.kind === 'stock');
-  // `lineAiVideo`: an AI video shown as a line itself, which only the assets table can tell (content/line-facts.js).
+  // `stockShown`, `lineAiVideo`: a stock clip or an AI video shown as a line itself or over his words, which only the assets table can tell (media/stock.js, content/line-facts.js).
+  const stockUsed = stockShown || pkg.scenes.some((s) => s.broll?.kind === 'stock');
   const aiClips = lineAiVideo || pkg.scenes.some((s) => s.broll?.kind === 'ai' && s.broll.assetId);
   // Real people on screen (you, or strangers in stock footage) always get a human look before
   // publishing — this check cannot be pre-acknowledged for auto-publishing.

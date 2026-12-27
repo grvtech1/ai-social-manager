@@ -10,10 +10,12 @@ import { effectsElsewhere, fxTag } from './fx.tags.view.js';
 import { suggestButton } from './fx.suggest.view.js';
 import { captionSlip } from './cap.view.js';
 import { looseSlip } from './loose.view.js';
+import { isOver } from './over.model.js';
+import { overTag } from './over.tags.view.js';
 import { askView, scissorView, tellingList, tellingMark } from './first.text.view.js';
 
 const E = STRINGS.edit;
-export const LOOK_CLASS = Object.freeze({ text: 'lk-text', '3d': 'lk-3d', screen: 'lk-screen', paper: 'lk-paper' });
+export const LOOK_CLASS = Object.freeze({ text: 'lk-text', '3d': 'lk-3d', screen: 'lk-screen', paper: 'lk-paper', file: 'lk-file' });
 const TABS = Object.freeze([['all', E.tabAll, 'all'], ['cuts', E.tabCuts, 'cuts'], ['inserts', E.tabInserts, 'inserts'], ['effects', FX.tab, 'effects']]);
 
 // An estimated word (time not measured) cannot be cut: plain text with the reason, never a button.
@@ -24,7 +26,7 @@ const wordButton = (w, locked, marked, fx = '') => (w.est
 const pauseChip = (p) => html`<span class="pz" data-pz="${p.afterWord}">${fmt(E.pauseChip, { s: Number(p.seconds).toFixed(1) })}</span>`;
 
 /** One line's words: runs inside an insert are wrapped in its highlight, followed by the look tag; pause chips between. */
-function lineWords(doc, line, selected, locked, marked, fxNotes) {
+function lineWords(doc, line, selected, locked, marked, fxNotes, over) {
   // the words of an effect carry a thin ink line, and its tag stands after the last of them
   const under = new Set(doc.effects.flatMap((e) => line.words.filter((i) => i >= e.fromWord && i <= e.toWord)));
   const tagsAt = (i) => doc.effects.filter((e) => e.toWord === i).map((e) => fxTag(doc, e, { fxNotes, locked }));
@@ -40,11 +42,11 @@ function lineWords(doc, line, selected, locked, marked, fxNotes) {
     if (!run.n) return parts(run.words);
     const ins = doc.inserts[run.n - 1];
     const on = selected?.insert === ins.n ? ' on' : '';
-    return html`<span class="ins ${LOOK_CLASS[ins.look]}${on}" data-ins="${ins.n}">${parts(run.words)}</span><button type="button" class="tag ${LOOK_CLASS[ins.look]}" data-ins="${ins.n}" aria-label="${fmt(E.insert, { n: ins.n })}">${E.looks[ins.look]}</button>${ins.allCut ? html`<span class="pz">${E.allCut}</span>` : ''} `;
+    return html`<span class="ins ${LOOK_CLASS[ins.look]}${on}" data-ins="${ins.n}">${parts(run.words)}</span>${isOver(ins) ? overTag(ins, over) : html`<button type="button" class="tag ${LOOK_CLASS[ins.look]}" data-ins="${ins.n}" aria-label="${fmt(E.insert, { n: ins.n })}">${E.looks[ins.look]}</button>`}${ins.allCut ? html`<span class="pz">${E.allCut}</span>` : ''} `;
   });
 }
 
-function lineView(doc, line, { clock, selected, focusLine, locked, marked, fxNotes, slip, loose, ask, telling, lineId }) {
+function lineView(doc, line, { clock, selected, focusLine, locked, marked, fxNotes, over, slip, loose, ask, telling, lineId }) {
   const focus = focusLine === line.k ? ' focus' : '';
   if (line.kind === 'retake') {
     return html`<p class="ln retake${focus}" data-line="${line.k}"><span class="ts"></span><span class="rt">${line.words.map((i) => doc.words[i].text).join(' ')}</span> <span class="pz">${E.retake}</span></p>`;
@@ -52,7 +54,7 @@ function lineView(doc, line, { clock, selected, focusLine, locked, marked, fxNot
   const at = lineTime(doc, clock, line);
   const dropped = line.kind === 'dropped';
   const time = html`<button type="button" class="ts" data-goline="${line.k}">${dropped ? '' : clockText(at)}</button>`;
-  return html`<p class="ln${dropped ? ' dropped' : ''}${ask ? ' asked' : ''}${focus}" data-line="${line.k}"${lineId ? html` data-lineid="${line.id}"` : ''}>${time}${lineWords(doc, line, selected, locked, marked, fxNotes)}${dropped ? html`<span class="pz">${E.leftOut}</span>` : ''}${ask ? askView(line.k, ask) : ''}${telling ? tellingMark(line.k, telling) : ''}${slip ? captionSlip(slip, line.k) : ''}${loose ? looseSlip(loose) : ''}</p>`;
+  return html`<p class="ln${dropped ? ' dropped' : ''}${ask ? ' asked' : ''}${focus}" data-line="${line.k}"${lineId ? html` data-lineid="${line.id}"` : ''}>${time}${lineWords(doc, line, selected, locked, marked, fxNotes, over)}${dropped ? html`<span class="pz">${E.leftOut}</span>` : ''}${ask ? askView(line.k, ask) : ''}${telling ? tellingMark(line.k, telling) : ''}${slip ? captionSlip(slip, line.k) : ''}${loose ? looseSlip(loose) : ''}</p>`;
 }
 
 /** How many changes a tab counts: with a first edit, the lines that are out are cuts too. */
@@ -67,9 +69,10 @@ const offerView = () => html`<div class="confirm" role="alert"><b>${E.leaveOutWh
  * caps: { [sentence number]: the slip of a caption that is not what he says } (cap.model.js slipsOf),
  * loose: { [sentence number]: the slip of a sentence that leans on a cut one } (loose.view.js looseSlips),
  * first: the first edit in the text (first.route.js text()): the places where lines are out, the lines that are asked about, the other tellings,
- * suggest: the "Suggest places" button stands on the Effects tab }.
+ * suggest: the "Suggest places" button stands on the Effects tab,
+ * over: { [first word]: { name, picture } } of his files over his words (over.model.js marksOf) }.
  */
-export function docView(doc, { tab = 'all', clock, selected = null, focusLine = null, offer = null, error = '', locked = false, after = {}, marked = [], fxNotes = [], caps = {}, loose = {}, first = null, suggest = false } = {}) {
+export function docView(doc, { tab = 'all', clock, selected = null, focusLine = null, offer = null, error = '', locked = false, after = {}, marked = [], fxNotes = [], over = {}, caps = {}, loose = {}, first = null, suggest = false } = {}) {
   const mark = new Set(marked);
   const tabs = TABS.map(([key, name, countKey]) => html`<button type="button" role="tab" aria-selected="${key === tab ? 'true' : 'false'}" data-tab="${key}"${key === tab ? '' : html` tabindex="-1"`}>${name} <span class="ct">${countOf(doc, countKey, first)}</span></button>`);
   const lines = visibleLines(doc, tab);
@@ -80,7 +83,7 @@ export function docView(doc, { tab = 'all', clock, selected = null, focusLine = 
   const places = new Map(first && (tab === 'all' || tab === 'cuts') ? first.scissors.map((p) => [p.key, p]) : []);
   const row = (l) => {
     if (places.size && l.kind !== 'kept') return places.has(l.k) ? scissorView(places.get(l.k), first, tab === 'cuts' ? { open: true, fixed: true } : {}) : '';
-    return html`${lineView(doc, l, { clock, selected, focusLine, locked, marked: mark, fxNotes, slip: caps[l.k], loose: loose[l.k], ask: first?.asks[l.k], telling: first?.tellings[l.k], lineId: Boolean(first) })}${first?.tellings[l.k]?.open ? tellingList(l.k, first.tellings[l.k]) : ''}${under(l)}`;
+    return html`${lineView(doc, l, { clock, selected, focusLine, locked, marked: mark, fxNotes, over, slip: caps[l.k], loose: loose[l.k], ask: first?.asks[l.k], telling: first?.tellings[l.k], lineId: Boolean(first) })}${first?.tellings[l.k]?.open ? tellingList(l.k, first.tellings[l.k]) : ''}${under(l)}`;
   };
   return html`<div class="tools"><div class="seg" role="tablist" aria-label="${E.tabs}">${tabs}</div><span class="muted note">${E.timesNote}</span></div>
 ${offer && !offerAt ? offerView() : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}

@@ -9,8 +9,8 @@ const W = FX.web;
 const BLANK = Object.freeze({ key: null, url: '', words: '', pick: '', busy: false, said: '' });
 const NONE = Object.freeze({ sources: Object.freeze([]), taken: Object.freeze([]) });
 const SAID = Object.freeze({ busy: W.busy, capture_blocked: W.blocked, capture_timeout: W.slow });
-const sayOf = (err) => SAID[err?.code] ?? fill(W.failed, { why: [err?.message, err?.hint].filter(Boolean).join(' ') });
-const WEB_ADDRESS = /^https?:\/\/\S+$/i;
+export const sayOf = (err) => SAID[err?.code] ?? fill(W.failed, { why: [err?.message, err?.hint].filter(Boolean).join(' ') });
+export const WEB_ADDRESS = /^https?:\/\/\S+$/i;
 
 /**
  * { view(key, more), type(name, value), submit(still, done), said(), reset() }. `key` names what the form is for: another

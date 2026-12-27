@@ -57,6 +57,7 @@ import { PRIVACY_CHECK, privacyGroups } from '../qc/privacy-confirm.js';
 import { keywordDmView } from '../community/keyword-dm.js';
 import { LINES_ENGINE, undecided } from '../content/story-plan.js';
 import { assetUses, usedWords } from '../content/asset-uses.js';
+import { isMoving } from '../content/edit-inserts.js';
 
 // The words the Studio list shows while a step of AI Edit is queued or running for a video.
 const AI_EDIT_STEP = Object.freeze({ 'takes.transcribe': 'transcribing', 'takes.plan': 'choosing', 'takes.join': 'joining' });
@@ -719,8 +720,8 @@ export function registerContent(router, ctx) {
     if (insideDir(paths.uploads, a.path)) fs.rmSync(a.path, { force: true });
     // A saved 3D shot's own sound (<id>.stem.wav and its receipt) sits beside it and goes with it.
     if (a.kind === 'ai_video' && insideDir(paths.uploads, a.path)) for (const name of [`${a.id}.stem.wav`, `${a.id}.sfx-receipt.json`]) fs.rmSync(path.join(path.dirname(a.path), name), { force: true });
-    // A take's stills for the Takes tab go with it.
-    const stills = a.kind === 'take_video' ? takeFramesDir(a.id) : null;
+    // A take's stills for the Takes tab go with it, and those of a clip for the Edit screen.
+    const stills = a.kind === 'take_video' || isMoving(a.kind) ? takeFramesDir(a.id) : null;
     if (stills) fs.rmSync(stills, { recursive: true, force: true });
     // ...and its light copy for the Edit screen.
     if (a.kind === 'take_video') removeProxy(a.id);

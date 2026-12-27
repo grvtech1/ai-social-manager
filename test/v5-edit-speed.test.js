@@ -124,12 +124,12 @@ test('panel: a chosen sentence or insert shows the speed buttons; nothing chosen
   assert.doesNotMatch(String(dockView({ doc: plain, clock, selected: null })), /data-speed/);
 });
 
-test('panel: the speed buttons come before the big look tiles, for a sentence and for an insert', () => {
+test('panel: the speed buttons come before what stands over the words, for a sentence and for an insert', () => {
   const clock = outputClock(plain, { rules: RULES });
   for (const selected of [{ line: 0 }, { insert: 1 }]) {
     const out = String(dockView({ doc: plain, clock, selected }));
     assert.ok(out.indexOf('class="spd"') > 0, JSON.stringify(selected));
-    assert.ok(out.indexOf('class="spd"') < out.indexOf('class="opts"'), `speed above the looks for ${JSON.stringify(selected)}`);
+    assert.ok(out.indexOf('class="spd"') < out.indexOf('class="ov-row"'), `speed above it for ${JSON.stringify(selected)}`);
   }
 });
 

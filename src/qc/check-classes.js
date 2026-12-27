@@ -117,6 +117,7 @@ export const CHECK_CLASSES = Object.freeze({
   'demo.recording_fit': hard(WARN_ONLY),
   'moves.warnings': hard(WARN_ONLY),
   'edit.ai_skipped': hard(WARN_ONLY),
+  'edit.over_words': hard('A clip or picture you put over your words is not in this video: choose another one or take it off.'),
   'recording.quality': hard(WARN_ONLY),
   'look.applied': hard(WARN_ONLY),
   'content.language': hard(WARN_ONLY),
