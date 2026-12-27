@@ -20,7 +20,7 @@ export const START = Object.freeze({
       kaggle: Object.freeze({ reason: 'No Kaggle sign-in is saved.', fix: 'Add the Kaggle sign-in in Settings.' }),
       laptop: Object.freeze({ reason: 'The voice files are not set up on this laptop.', fix: 'Choose another voice for now.' }),
     }),
-    humanOnly: 'Your rules allow only human voices, so the checks will stop this video. You can change that in Settings, under Publishing rules.',
+    humanOnly: 'Your rules allow only human voices, so the checks will stop this video. You can change that in Settings, under {rules}.',
     go: 'Start the AI voice video',
     again: 'Start again with this voice',
     ask: 'Start the AI voice video?',

@@ -16,6 +16,7 @@ import { bandsView } from '../public/v5/features/make/states.view.js';
 import { START as S } from '../public/v5/strings/en.make-start.js';
 import { WAYS as W } from '../public/v5/strings/en.make-ways.js';
 import { STRINGS } from '../public/v5/strings/en.js';
+import { settings as SETTINGS } from '../public/v5/strings/en.settings.js';
 
 const FIX = JSON.parse(fs.readFileSync(new URL('./fixtures/v5-make.json', import.meta.url), 'utf8'));
 const make = (change = (m) => m, opts = {}) => fromMake(change(structuredClone(FIX.make)), { estimates: structuredClone(FIX.estimates), preflight: FIX.preflight, ...opts });
@@ -183,6 +184,13 @@ test('the confirm of Next names the screen it goes on to', () => {
   const asked = { confirm: { message: 'Made-up question.', fix: '' } };
   assert.ok(String(bandsView(make(), asked)).includes('Put the shots in and go to Check'));
   assert.ok(String(bandsView(make((m) => ({ ...m, editable: true })), asked)).includes('Put the shots in and go to Edit'));
+});
+
+test('the Settings group the AI voice panel names is the one Settings shows, not a typed copy', () => {
+  const options = { engines: [{ id: 'kokoro', ready: true, estimate: {} }], humanOnly: true, status: { steps: [] } };
+  const panel = text(String(startView({ ...CLOSED, open: 'voice', data: { detail: detail('camera'), options, animated: null } }, make())));
+  assert.ok(panel.includes(`in Settings, under ${SETTINGS.groups.rules}.`), panel.slice(0, 200));
+  assert.doesNotMatch(S.voice.humanOnly, /Publishing rules/, 'the name is filled in from the Settings strings');
 });
 
 test('his own clip: the voice row says so, with no button and no cloned voice', () => {

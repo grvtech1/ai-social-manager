@@ -2,7 +2,8 @@
 // buttons; open it shows one way: what it does, what it costs, and one button, which always asks first (post/ask.view.js, the safe button first).
 import { html } from '../../core/html.js';
 import { linked } from '../../ui/text-links.js';
-import { STRINGS } from '../../strings/en.js';
+import { STRINGS, fmt } from '../../strings/en.js';
+import { settings as SETTINGS } from '../../strings/en.settings.js';
 import { START as S } from '../../strings/en.make-start.js';
 import { ENTRY } from '../../strings/en.record.js';
 import { askView } from '../post/ask.view.js';
@@ -57,7 +58,7 @@ function voiceView(ui, state) {
   const clips = clipChoices(ui.data.options);
   const go = ui.ask.asking ? question(voiceQuestion(ui.ask.asking.voice, ui.data.options, ui.data.detail, ui.ask.asking.clips), ui.ask.busy)
     : html`<button type="button" class="btn${stop && stop.go !== 'again' ? '' : ' y'}" data-start="ask"${offAttr(false, held || !voice || shut !== '')}${shut ? html` aria-describedby="ms-shut"` : ''}>${steps ? V.again : V.go}</button>${shut ? html`<p class="ms-line warn" id="ms-shut">${shut}</p>` : ''}`;
-  return html`${stoppedView(stop, state.id)}<p class="ms-line">${V.lead}</p>${ui.data.options?.humanOnly === true ? html`<p class="ms-line warn">${linked(V.humanOnly)}</p>` : ''}
+  return html`${stoppedView(stop, state.id)}<p class="ms-line">${V.lead}</p>${ui.data.options?.humanOnly === true ? html`<p class="ms-line warn">${linked(fmt(V.humanOnly, { rules: SETTINGS.groups.rules }))}</p>` : ''}
 <div class="ms-choose"><div><fieldset class="ms-voices"><legend>${V.pick}</legend>${ready}</fieldset>${notReadyView(voices.filter((v) => !v.ready), (v) => html`<b class="mk-nrn">${v.name}</b>`)}</div>${clipsView(clips, chosenClips(clips, ui.clips)?.id ?? '', held || Boolean(ui.ask.asking))}</div>
 ${go}${steps ? stepsView(steps, { id: state.id, stopping: ui.stopping, stopError: ui.stopError }) : ''}`;
 }
