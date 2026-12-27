@@ -7,6 +7,7 @@ import { canonicalJson, parseJson } from '../core/util.js';
 import { enqueue, getJob, retryJob } from '../jobs/queue.js';
 import { REFUSAL } from './edit-propose/policy.js';
 import { withDelivery } from './delivery.js';
+import { withLineFacts } from './line-facts.js';
 import { renderFingerprintInput, validatePackage } from './package-schema.js';
 import { addVersion, getItem } from './store.js';
 
@@ -108,7 +109,7 @@ export function saveOwnerEdit(db, contentId, pkg, note) {
   return db.tx(() => {
     const { current_version_id: before } = getItem(db, contentId);
     const reel = currentReel(db, contentId);
-    const version = addVersion(db, contentId, pkg, { createdBy: 'user', note, actor: 'owner' });
+    const version = addVersion(db, contentId, withLineFacts(db, pkg), { createdBy: 'user', note, actor: 'owner' });
     if (!reel) return { version, keepsReel: false };
     const was = packageOf(db, before);
     const refused = was ? whyNotKept(was, version.package) : REFUSAL.baked;

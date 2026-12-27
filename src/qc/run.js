@@ -27,6 +27,7 @@ import { applyMutes, mutedChecks } from '../learning/rules.js';
 import { recordDelivery, syncLedger } from '../learning/ledger.js';
 import { narrationMatchesScriptCheck } from './narration.js';
 import { afterRenderFiledSafe } from '../content/after-render.js';
+import { usesAiClips } from '../content/line-facts.js';
 import { laneOf, mediaMetricChecks } from './media-metrics.js';
 
 /**
@@ -147,7 +148,7 @@ export async function runQc({ db, settings, contentId, log = () => {}, recheck =
     log(`source re-check: ${r.ok.length} ok, ${r.changed.length} changed, ${r.removed.length} removed, ${r.unverifiable.length} unverifiable`);
   }
   const evidence = evidenceByIds(db, evidenceIds);
-  const checks = [...contentChecks(pkg, { settings, evidence }), repeatStoryCheck(db, contentId, pkg), ...(await renderChecks(withCurrentPrivacy(db, render), { settings, pkg }))];
+  const checks = [...contentChecks(pkg, { settings, evidence, lineAiVideo: usesAiClips(db, pkg) }), repeatStoryCheck(db, contentId, pkg), ...(await renderChecks(withCurrentPrivacy(db, render), { settings, pkg }))];
   // The critic: the finished video itself, measured (sound, cuts, changes of picture, page cards, cover).
   // A clip joined line by line: its story is checked line by line against the script (and his decisions).
   const joined = pkg.presenter?.assetId ? parseJson(db.get('SELECT meta_json FROM assets WHERE id = ?', pkg.presenter.assetId)?.meta_json, {})?.joinedFrom ?? null : null;
