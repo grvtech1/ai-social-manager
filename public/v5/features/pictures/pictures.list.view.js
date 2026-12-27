@@ -25,10 +25,10 @@ const rowView = (r) => html`<li class="pic-row">${thumbView(r)}<h3 class="pic-na
 <a class="pic-go" href="${r.href}" data-focus="open:${r.id}">${r.action}<span class="sr">: ${r.title}</span></a></li>`;
 
 /** The screen for a read list. */
-export function listView(model) {
-  if (model.empty) return html`<div class="wrap pic-page">${headView()}<div class="board-state"><span>${L.empty}</span><span class="muted">${L.emptyHelp}</span></div></div>`;
+export function listView(model, daily = '') {
+  if (model.empty) return html`<div class="wrap pic-page">${headView()}<div class="board-state"><span>${L.empty}</span><span class="muted">${L.emptyHelp}</span></div>${daily}</div>`;
   const cap = model.capped ? html`<p class="pic-cap muted">${fmt(L.capped, { n: LIMITS.listCap })}</p>` : '';
-  return html`<div class="wrap pic-page">${headView(model)}<ul class="pic-rows">${model.rows.map(rowView)}</ul>${cap}</div>`;
+  return html`<div class="wrap pic-page">${headView(model)}<ul class="pic-rows">${model.rows.map(rowView)}</ul>${cap}${daily}</div>`;
 }
 
 /** Until the first answer. */

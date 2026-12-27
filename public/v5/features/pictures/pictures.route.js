@@ -4,7 +4,9 @@ import { api } from '../../../v2/core/dom.js';
 import { parseHash } from '../../../v2/core/route-parse.js';
 import { html } from '../../core/html.js';
 import { createRedraw } from '../../core/redraw.js';
-import { loadList } from './pictures.api.js';
+import { loadList, loadOptions } from './pictures.api.js';
+import { saveDaily } from './more.api.js';
+import { createDaily, dailyView } from './daily.js';
 import { listModel, listPollMs } from './pictures.list.model.js';
 import { listError, listLoading, listView } from './pictures.list.view.js';
 
@@ -17,10 +19,25 @@ async function mountList(view) {
   const draw = createRedraw(view, document); // an unchanged list is not written again, and the button that has the focus keeps it
   const still = () => !gone && parseHash(window.location.hash)?.name === 'pictures' && parseHash(window.location.hash).rest.length === 0;
 
+  let shown = null; // the rows on screen
+  const show = () => { if (shown && still()) draw(String(listView(listModel(shown), dailyView(daily.state())))); };
+  const daily = createDaily({ load: () => loadOptions(api), save: (imagePosts) => saveDaily(api, imagePosts), onChange: show });
+  view.addEventListener('toggle', (ev) => { if (ev.target.classList?.contains('pic-daily')) daily.open(ev.target.open); }, { capture: true, signal: stop.signal });
+  view.addEventListener('change', (ev) => {
+    const { dataset } = ev.target;
+    if (dataset.dailyPick) daily.pick(dataset.dailyPick, ev.target.value);
+    else if (dataset.dailyTick) daily.pick(dataset.dailyTick, ev.target.checked);
+  }, { signal: stop.signal });
+  view.addEventListener('click', (ev) => {
+    const act = ev.target.closest?.('[data-daily]')?.dataset.daily;
+    if (act === 'save') daily.save(); else if (act === 'retry') daily.retry();
+  }, { signal: stop.signal });
+
   async function read() {
     const rows = await loadList(api);
     if (!still()) return;
-    draw(String(listView(listModel(rows))));
+    shown = rows;
+    show();
     schedule(rows);
   }
 
