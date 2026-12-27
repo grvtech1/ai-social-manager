@@ -264,7 +264,7 @@ test('the other screens in a 1280 x 580 window', { skip, timeout: 900_000 }, asy
     };
     const open = async (scene = -1) => {
       await go(`#/plan/${seed.split}`, "!!document.querySelector('.pl-strip .pl-print')");
-      await click(page, `[data-scene="${await page.evalJs("[...document.querySelectorAll('.pl-strip .pl-print')].at(${scene}).dataset.scene")}"]`);
+      await click(page, `[data-scene="${await page.evalJs(`[...document.querySelectorAll('.pl-strip .pl-print')].at(${scene}).dataset.scene`)}"]`);
       await page.wait("!!document.querySelector('.pl-sheet')");
     };
     const found = [];
