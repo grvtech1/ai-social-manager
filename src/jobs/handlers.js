@@ -576,7 +576,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     // Issue 2 fix (30 Oct 2026): idempotency check at the top — if a previous run already stripped
     // pickedSeeds (committed the tx) but crashed before returning, the retry must not create V3.
     // manualSeed is now stamped inside selectVoiceCandidates' tx; no post-tx write-back needed.
-    'voice.candidates.join': async ({ contentId }, ctx) => {
+    'voice.candidates.join': async ({ contentId, make }, ctx) => {
       const version = currentVersion(db, contentId);
       const picks = version?.package?.voice?.pickedSeeds ?? [];
       if (!picks.length) {
@@ -584,9 +584,11 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
         return { skipped: 'done' };
       }
       const selections = readCandidates(db, contentId);
+      // He waits for the finished video: ending here with nothing made would say that all is well.
+      if (!selections && make) throw new AppError('conflict', 'The voice takes you picked no longer fit the words. Make the voice again.');
       if (!selections) { ctx.log('voice.candidates.join: no matching candidate set — skipping'); return { skipped: 'no_candidates' }; }
       ctx.log(`voice.candidates.join: joining ${selections.length} units for ${contentId}`);
-      const result = await selectVoiceCandidates({ db, contentId, versionId: version.id, selections });
+      const result = await selectVoiceCandidates({ db, contentId, versionId: version.id, selections, byJob: true });
       ctx.log(`voice.candidates.join: done; assetId=${result.assetId}`);
       return result;
     },

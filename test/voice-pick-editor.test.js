@@ -22,6 +22,8 @@ import {
 } from '../src/content/edit-drafts.js';
 import { parseEditorCommand } from '../src/content/edit-project.js';
 import { registerVoiceCandidates } from '../src/web/api-voice-candidates.js';
+import { queueTakesJoin } from '../src/content/make-queue.js';
+import { handlersFor, jobsOf, runNext } from './make-video-helpers.js';
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -433,4 +435,52 @@ test('routes registered by registerVoiceCandidates are exactly the GET list and 
     { method: 'GET', path: '/api/content/:id/voice-candidates' },
     { method: 'POST', path: '/api/content/:id/voice-candidates/select' },
   ]);
+});
+
+// ── "Next: Check" (28 Dec): the finished video follows the join of his picks ──
+
+const pickOne = (f, make) => {
+  const d = commandEditorDraft(f.db, f.item.id, getEditorDraft(f.db, f.item.id).rev, { type: 'voice.pick', unitId: f.candidateSet.units[0].id, seed: 21 });
+  return applyEditorDraft(f.db, settingsFor(f.db), f.item.id, d.rev, { make });
+};
+
+test('picks applied with make: full: the join of the voice says so, and the finished video of the new version follows it', async () => {
+  for (const make of ['full', undefined]) {
+    const f = await fixture();
+    try {
+      assert.equal(pickOne(f, make).make, make && 'voice');
+      await runNext(f.db, handlersFor({ db: f.db, settings: settingsFor(f.db) }));
+      const { id } = currentVersion(f.db, f.item.id);
+      const [join, after] = jobsOf(f.db, f.item.id);
+      assert.deepEqual(join.payload, { contentId: f.item.id, ...(make ? { make } : {}) });
+      assert.deepEqual([after.type, after.key, after.payload], make
+        ? ['content.render', `render:${id}`, { contentId: f.item.id, chain: true }]
+        : ['content.preview', `voice-candidates-preview:${id}`, { contentId: f.item.id }]);
+    } finally { f.db.close(); }
+  }
+});
+
+test('a join of takes that the finished video follows hands that on to the join of the voice', async () => {
+  const f = await fixture();
+  try {
+    pickOne(f);
+    f.db.run('DELETE FROM jobs');
+    queueTakesJoin(f.db, f.item.id, currentVersion(f.db, f.item.id).id, true);
+    await runNext(f.db, handlersFor({ db: f.db, settings: settingsFor(f.db) }));
+    assert.deepEqual(jobsOf(f.db, f.item.id).at(-1).payload, { contentId: f.item.id, make: 'full' });
+    assert.equal(jobsOf(f.db, f.item.id).at(-1).type, 'voice.candidates.join');
+  } finally { f.db.close(); }
+});
+
+test('picks that no longer fit the words: with make: full the join says so instead of ending with nothing', async () => {
+  for (const make of ['full', undefined]) {
+    const f = await fixture();
+    try {
+      pickOne(f, make);
+      f.db.run("DELETE FROM assets WHERE kind = 'voice_narration'");
+      const job = await runNext(f.db, handlersFor({ db: f.db, settings: settingsFor(f.db) }));
+      assert.deepEqual([job.status, job.result], make ? ['failed', null] : ['succeeded', { skipped: 'no_candidates' }]);
+      if (make) assert.match(job.last_error, /voice takes you picked no longer fit the words/);
+    } finally { f.db.close(); }
+  }
 });

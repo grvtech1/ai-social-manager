@@ -4,13 +4,12 @@ import fs from 'node:fs';
 import { addVersion, currentVersion, getItem, getVersion, latestRender } from './store.js';
 import { editorCaptions } from './editor-preview.js';
 import { followVersion, refusalOf } from './draft-follow.js';
-import { waitingFor } from './presenter-actions.js';
+import { makeUnchanged, startNext } from './make-video.js';
 import { editorSourcePackage } from './editor-source.js';
 import { beforeFirstJoin, editorSource } from './editor-source.js';
 import { savedTranscript } from '../media/transcript.js';
 import { getSettings } from '../core/settings.js';
 import { applyTranscriptAligned } from '../cloud/align-hindi.js';
-import { enqueue } from '../jobs/queue.js';
 import { canonicalJson, newId, nowIso, parseJson, sha256File } from '../core/util.js';
 import { paths } from '../config.js';
 import { insideDir } from '../core/safe-paths.js';
@@ -458,31 +457,23 @@ function assertEditableState(db,id) {
   const item = getItem(db,id);
   if (DRAFT_REFUSED_STATES.includes(item.state)) throw conflict(`This video is ${item.state}`, 'Create a separate editable video instead of replacing this publication.');
 }
-function enqueueApplied(db, settings, id, previous, version,{forceJoin=false}={}) {
+function enqueueApplied(db, settings, previous, version,{forceJoin=false,full=false}={}) {
   const pkg = version.package;
   const takeChanged = canonicalJson(previous.takePlan ?? null) !== canonicalJson(pkg.takePlan ?? null)
     || canonicalJson(previous.scenes.map(s => ({ id:s.id, narration:s.narration, layout:s.layout, shot:s.shot }))) !== canonicalJson(pkg.scenes.map(s => ({ id:s.id, narration:s.narration, layout:s.layout, shot:s.shot })));
   const presenter = pkg.presenter?.assetId ? db.get('SELECT meta_json FROM assets WHERE id = ?', pkg.presenter.assetId) : null;
   const mustJoin = Boolean(pkg.takePlan && (takeChanged||forceJoin||beforeFirstJoin(pkg)) && (parseJson(presenter?.meta_json,{}).joinedFrom || pkg.takePlan.points.some(p => p.takeId)));
-  if (mustJoin) return { job: enqueue(db,{ type:'takes.join',payload:{contentId:id,editorVersionId:version.id}, idempotencyKey:`editor-join:${version.id}`,maxAttempts:1 }), rejoining:true };
-  // Slice 5 (29 Oct 2026): manual voice seed picks need a WAV join before preview.
-  // Takes-join wins over voice-join if both are somehow needed (different media types).
-  const hasPicks = (pkg.voice?.pickedSeeds?.length ?? 0) > 0;
-  if (hasPicks) return { job: enqueue(db,{ type:'voice.candidates.join',payload:{contentId:id},idempotencyKey:`voice-picks:${version.id}`,maxAttempts:2 }), voiceJoin:true };
-  const wait = waitingFor(db,settings,id,pkg);
-  if (wait) {
-    db.run('UPDATE content_items SET state_reason = ? WHERE id = ?',`Waiting for ${wait}`,id);
-    return { job:null,waitingFor:wait };
-  }
-  return { job: enqueue(db,{ type:'content.preview',payload:{contentId:id},idempotencyKey:`editor-preview:${version.id}`,maxAttempts:1 }) };
+  return startNext(db,settings,version,{join:mustJoin,full});
 }
 
-export function applyEditorDraft(db,settings,id,rev) {
+/** `make: 'full'`: the finished video is made after it, also when nothing changed but it is not there yet (make-video.js); else the older look's quick copy. */
+export function applyEditorDraft(db,settings,id,rev,{make=null}={}) {
+  const full = make === 'full';
   return db.tx(() => {
     const { row, version:previous } = checkedRow(db,id,rev);
     const draft = decode(row,previous);
     recordCleanupApply(db, id, draft);
-    if (!draft.dirty) return { draft,version:previous,job:null,unchanged:true };
+    if (!draft.dirty) return { draft,version:previous,job:null,unchanged:true,...(full?makeUnchanged(db,settings,id):{}) };
     assertEditableState(db,id);
     assertNoMutatingJob(db,id);
     assertMusic(db,id,draft.project.package.editSettings?.music);
@@ -497,7 +488,7 @@ export function applyEditorDraft(db,settings,id,rev) {
       && canonicalJson(nextPackage.takePlan ?? null) === canonicalJson(previous.package.takePlan ?? null)
       && canonicalJson(nextPackage.scenes.map(s => ({id:s.id,narration:s.narration}))) === canonicalJson(previous.package.scenes.map(s => ({id:s.id,narration:s.narration})));
     const version = addVersion(db,id,carrySource ? {...nextPackage,presenter:effectivePrevious.presenter} : nextPackage,{ createdBy:'owner',note:'Editor draft applied',actor:'owner' });
-    const queued = enqueueApplied(db,settings,id,previous.package,version,{forceJoin});
+    const queued = enqueueApplied(db,settings,previous.package,version,{forceJoin,full});
     const project = createEditProject(version.package);
     const saved = persist(db,id,row,project,[],0,{baseVersionId:version.id,baseJson:json(project)});
     db.audit('owner','editor.apply',id,{rev:saved.rev,versionId:version.id});
@@ -518,7 +509,7 @@ export function restoreEditorVersion(db,settings,id,rev,versionId) {
     const reel = finishedReelOf(db,source.id); // a finished version comes back with its own file, never as an app preview
     if (reel) assertReelFile(reel);
     const version = addVersion(db,id,forceJoin?source.package:editorSourcePackage(db,source),{createdBy:'owner',note:`Restored version ${source.version_no}`,actor:'owner',restoredFrom:source.id});
-    const queued = reel ? { job:keepReel(db,id,version.id,reel) } : enqueueApplied(db,settings,id,previous.package,version,{forceJoin});
+    const queued = reel ? { job:keepReel(db,id,version.id,reel) } : enqueueApplied(db,settings,previous.package,version,{forceJoin});
     const project = createEditProject(version.package);
     const draft = persist(db,id,row,project,[],0,{baseVersionId:version.id,baseJson:json(project)});
     db.audit('owner','editor.restore',id,{sourceVersionId:source.id,versionId:version.id});

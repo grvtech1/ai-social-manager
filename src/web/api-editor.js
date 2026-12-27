@@ -42,8 +42,9 @@ export function registerEditor(router,ctx) {
     });
   }
   router.post('/api/content/:id/editor/apply',async(req,res,{id}) => {
-    const b=bodyShape(await readJson(req,4096),['rev']);
-    ok(res,forScreen(db,id,applyEditorDraft(db,getSettings(),id,b.rev)));
+    const b=bodyShape(await readJson(req,4096),['rev','make']);
+    if (b.make !== undefined && b.make !== 'full') throw invalid('The editor request has unknown fields');
+    ok(res,forScreen(db,id,applyEditorDraft(db,getSettings(),id,b.rev,{make:b.make})));
   });
   router.post('/api/content/:id/editor/restore',async(req,res,{id}) => {
     const b=bodyShape(await readJson(req,4096),['rev','versionId']);
