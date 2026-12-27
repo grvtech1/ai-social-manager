@@ -150,6 +150,10 @@ test('Results: two posts at the same age, in a real browser', { skip, timeout: 4
     await noScroll(page, 390);
     await shot('results-compare-folds-390');
     await click(page, fold(`${TWO}-yt`));
+    console.log('HIT ' + await page.evalJs(`(() => { const e = document.querySelector(${JSON.stringify(box(`${TWO}-yt`, 'shownInFeed'))}); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect();
+      const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); const chain = []; for (let n = e; n && n !== document.body; n = n.parentElement) { const q = n.getBoundingClientRect();
+      chain.push(n.tagName + '.' + n.className + ' ' + Math.round(q.x) + ',' + Math.round(q.y) + ' ' + Math.round(q.width) + 'x' + Math.round(q.height) + (n.tagName === 'DETAILS' ? ' open=' + n.open : '')); }
+      return JSON.stringify({ r: [r.x, r.y, r.width, r.height].map(Math.round), vw: innerWidth, vh: innerHeight, sx: scrollX, sy: Math.round(scrollY), t: t && t.tagName + '.' + t.className, chain }); })()`));
     const hit = await page.evalJs('(() => { const e = document.querySelector(' + JSON.stringify(box(`${TWO}-yt`, "shownInFeed")) + '); e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === e; })()');
     assert.equal(hit, true, 'nothing lies over the number box');
     await shot('results-compare-fold-open-390');
