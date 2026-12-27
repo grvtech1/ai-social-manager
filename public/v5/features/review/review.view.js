@@ -25,9 +25,18 @@ export const plainPage = (text, { retry = false } = {}) => html`<div class="wrap
 
 const topView = (m) => html`<div class="ptop"><a class="back" href="#/videos">${icon('back', { small: true })}${R.back}</a><h1 class="vt"${m.lang ? html` lang="${m.lang}"` : ''}>${m.title}</h1>${stageTrackView(CHECK_STAGE, { links: stageLinks({ id: m.id, make: m.workshop === 'make' }), done: doneSteps({ made: !m.problem || m.problem === 'noChecks' }) })}</div>`;
 
+/** "You can make it again on this page" only where the button is (remake.panel.js); else where he can. */
+function failedMake({ id, remake }) {
+  const words = CHECK_POST.madeElsewhere;
+  if (!remake || remake.render) return html`<p class="say bad">${R.makeFailed}</p>`;
+  if (!remake.open) return html`<p class="say bad">${words.closed}</p>`;
+  if (remake.imported) return html`<p class="say bad">${words.imported}</p>`;
+  return html`<p class="say bad">${words.presenter} <a class="tlink" href="#/make/${encodeURIComponent(id)}">${words.open}</a></p>`;
+}
+
 function videoView(m) {
   if (m.problem === 'noVideo' || m.problem === 'notMade') return html`<p class="empty">${m.problem === 'notMade' ? R.notMade : R.noVideo}</p>`;
-  if (m.problem === 'makeFailed') return html`<p class="say bad">${R.makeFailed}</p>`;
+  if (m.problem === 'makeFailed') return failedMake(m);
   if (!m.videoUrl) return html`<p class="say bad">${R.missingFile}</p>`;
   const label = m.versionNo ? fmt(R.exact, { n: m.versionNo }) : R.exactNoNo;
   return html`<figure class="rv-video"><figcaption>${label}</figcaption><video class="review-video" src="${m.videoUrl}"${m.posterUrl ? html` poster="${m.posterUrl}"` : ''} controls preload="metadata" playsinline aria-label="${label}"></video><p class="say bad rv-missing" role="status" hidden>${R.missingFile}</p></figure>${m.fbCut ? html`<p class="rv-note">${R.fbCut} <a class="tlink" href="#/post/${encodeURIComponent(m.id)}">${R.openPost}</a></p>` : ''}`;

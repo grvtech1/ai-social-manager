@@ -1,6 +1,6 @@
 // UI3 step 5b (F14): the four decisions of the Post screen, each as one line (Where, When, Cover, Caption), and the sentence beside the main
 // button that says exactly what will happen. Pure: no DOM, no network. The rules stay in post.model.js; this only says them.
-import { buildPublishRequest, uploadsEarly, zonedMs } from '../../../js/publish-spacing.js';
+import { buildPublishRequest, uploadsEarly, zonedMs, localParts } from '../../../js/publish-spacing.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { CHECK_POST } from '../../strings/en.check-post.js';
 import { PLAN as W } from '../../strings/en.post-plan.js';
@@ -32,15 +32,17 @@ const zoneName = (timeZone, at) => new Intl.DateTimeFormat('en', { timeZone, tim
  * What the sentence leaves out: publishing paused or export-only, a YouTube video that will not be public (the server's own rule: private
  * until its time only when it is uploaded early), and a time that is not in the time zone of this computer (localTz).
  */
-export function goNotes({ rows, choice, slot, picked, tz, now = Date.now(), localTz = tz, rules }) {
+export function goNotes({ rows, choice, slot, picked, tz, now = Date.now(), localTz = tz, rules, waits = {} }) {
   const keys = onKeys(rows);
   if (!keys.length) return Object.freeze([]);
   const when = choice === 'now' ? null : choice === 'slot' ? slot : picked;
   const at = when ? zonedMs(when.date, when.time, tz) : now;
+  // a platform whose limit has not started again by then cannot take it at that time
+  const early = keys.filter((k) => waits[k] > at).map((k) => fmt(CHECK_POST.limit.early, { name: P.platform[k], when: whenLabel(localParts(waits[k], tz), { now, tz }).replace(/^(Today|Tomorrow)\b/, (day) => day.toLowerCase()) }));
   const opens = Number.isNaN(at) ? rules.publicOnTime : uploadsEarly(rules.publicOnTime, at, now);
   const hidden = keys.includes('youtube') && !opens ? W.youtubeAs[rules.youtubeAs] : '';
   const zone = when && zoneName(tz, now) !== zoneName(localTz, now) ? fmt(W.otherZone, { zone: zoneName(tz, now) }) : '';
-  return Object.freeze([rules.exportOnly ? STRINGS.postStates.exportOnly : rules.paused ? STRINGS.postStates.paused : '', hidden ?? '', zone].filter(Boolean));
+  return Object.freeze([rules.exportOnly ? STRINGS.postStates.exportOnly : rules.paused ? STRINGS.postStates.paused : '', ...early, hidden ?? '', zone].filter(Boolean));
 }
 
 function whereRow({ rows, trial }) {
@@ -52,7 +54,8 @@ function whenRow({ choice, slot, picked, tz, now }) {
   if (choice === 'now') return { text: W.now, note: '', needs: false };
   const at = choice === 'slot' ? slot : picked;
   const wrong = Boolean(buildPublishRequest({ choice, slot, picked, platforms: ['youtube'], tz, now }).error); // no time, or one that has passed
-  return { text: whenLabel(at ?? {}, { now, tz }) || W.noTime, note: choice === 'slot' ? (slot?.planned ? P.plannedNote : P.slotNote) : '', needs: wrong };
+  const why = slot?.after ? fmt(CHECK_POST.limit.moved, { names: slot.after }) : slot?.planned ? P.plannedNote : P.slotNote;
+  return { text: whenLabel(at ?? {}, { now, tz }) || W.noTime, note: choice === 'slot' ? why : '', needs: wrong };
 }
 
 /** A row he may not change: its choice still reads, with why, and there is no Change button. */

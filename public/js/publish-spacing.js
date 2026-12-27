@@ -74,14 +74,15 @@ const addDays = (date, n) => {
  * { date, time, ms, planned }. R4-W1 review fix (F3): when no day can be worked out (the usual time is empty or unreadable) it returns
  * a safe empty slot { date: '', time: '', ms: NaN, planned: false }, never null: slotText() reads it as '' and buildPublishRequest() refuses it.
  */
-export function nextFreeSlot(posts, { contentId, now = Date.now(), time = '18:30', tz, plannedAt = null, hours = SPACING_HOURS }) {
+export function nextFreeSlot(posts, { contentId, now = Date.now(), time = '18:30', tz, plannedAt = null, hours = SPACING_HOURS, notBefore = 0 }) {
+  const earliest = Math.max(now + SLOT_MARGIN_MS, notBefore); // notBefore: a platform that can take nothing until then
   const planned = Date.parse(plannedAt ?? '');
-  if (Number.isFinite(planned) && planned > now + SLOT_MARGIN_MS) return { ...localParts(planned, tz), ms: planned, planned: true };
+  if (Number.isFinite(planned) && planned > earliest) return { ...localParts(planned, tz), ms: planned, planned: true };
   let first = null;
   let date = localParts(now, tz).date;
   for (let i = 0; i < SLOT_SEARCH_DAYS; i++, date = addDays(date, 1)) {
     const ms = zonedMs(date, time, tz);
-    if (!(ms > now + SLOT_MARGIN_MS)) continue;
+    if (!(ms > earliest)) continue;
     first ??= { date, time, ms, planned: false };
     if (nearbyVideos(posts, { contentId, at: ms, hours }).length === 0) return { date, time, ms, planned: false };
   }

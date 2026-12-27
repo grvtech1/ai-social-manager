@@ -6,7 +6,7 @@ import { CHECK_POST } from '../../strings/en.check-post.js';
 import { settings } from '../../strings/en.settings.js';
 import { BG } from '../../strings/en.post-details.js';
 import { placeNames } from '../../core/place-names.js';
-import { localParts } from '../../../js/publish-spacing.js';
+import { localParts, zonedMs } from '../../../js/publish-spacing.js';
 import { whenParts } from './post.model.js';
 
 const F = CHECK_POST.fail;
@@ -68,6 +68,28 @@ export function safeWords(text) {
   return clean.length > LONGEST ? `${clean.slice(0, LONGEST).trimEnd()}\u2026` : clean;
 }
 
+const DAY_MS = 86_400_000;
+/**
+ * When a limit used up at `ms` starts again. YouTube counts its quota by the Pacific day; the channel's own upload limit and
+ * Instagram's are a rolling day.
+ */
+function freeAgain(ms, message, platform) {
+  if (platform !== 'youtube' || /uploadLimitExceeded/i.test(message)) return ms + DAY_MS;
+  const zone = 'America/Los_Angeles';
+  const next = new Date(Date.parse(`${localParts(ms, zone).date}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
+  return zonedMs(next, '00:00', zone);
+}
+
+/** A used-up limit: { say, help, free, wait }. free = when it starts again (0 = it has, or no time is known), wait = not now. */
+function limitWords(row, message, { tz, now }, values) {
+  const ms = Date.parse(row?.updated_at ?? '');
+  const free = Number.isFinite(ms) ? freeAgain(ms, message, row.platform) : NaN;
+  if (free <= now) return { say: fmt(F.limit.saidBefore, values), help: F.limit.helpFree, free: 0, wait: false };
+  const parts = Number.isFinite(free) ? whenParts(localParts(free, tz), { now, tz }) : null;
+  const today = parts && localParts(free, tz).date === localParts(now, tz).date;
+  return { say: fmt(F.limit.say, values), help: today ? fmt(F.limit.helpToday, { time: parts.time }) : F.limit.help, free: free || 0, wait: true };
+}
+
 function failedAt(updatedAt, { tz, now }) {
   const ms = Date.parse(updatedAt ?? '');
   const parts = Number.isFinite(ms) ? whenParts(localParts(ms, tz), { now, tz }) : null;
@@ -76,8 +98,10 @@ function failedAt(updatedAt, { tz, now }) {
 }
 
 /**
- * A failed post row -> { cause, say, help, when, connect }. connect = the words of the connect button, or ''. out = the video is
- * already on a platform, so it cannot be changed here; byHand = the row offers "I posted it myself".
+ * A failed post row -> { cause, say, help, when, connect, wait, hand, fix, free }. connect = the words of the connect button, or ''.
+ * out = the video is already on a platform, so it cannot be changed here; byHand = the row offers "I posted it myself".
+ * wait = sending it again now cannot work; hand = only uploading it himself can; fix = 'words' | 'tags' | 'size', the change that
+ * can still be made; free = when a used-up limit starts again.
  */
 export function failOf(row, { tz, now = Date.now(), out = false, byHand = false } = {}) {
   const hint = String(row?.recovery_hint ?? '');
@@ -86,13 +110,18 @@ export function failOf(row, { tz, now = Date.now(), out = false, byHand = false 
   const values = { name, section: settings.groups.accounts, slip: BG.title };
   const looked = /Nothing was sent now\./.test(hint); // the row's time is then the look, not the failure
   const when = looked ? '' : failedAt(row?.updated_at, { tz, now });
-  const done = (cause, say, help = '', connect = '') => Object.freeze({ cause, say, help, when, connect });
+  const done = (cause, say, help = '', connect = '', more = {}) => Object.freeze({ cause, say, help, when, connect, wait: NOT_NOW.has(cause), hand: false, fix: '', free: 0, ...more });
   if (!message) return done('none', fmt(F.none, values));
   const cause = CAUSES.find(([, re]) => re.test(message))?.[0];
+  if (cause === 'limit') {
+    const limit = limitWords(row, message, { tz, now }, values);
+    return done(cause, limit.say, limit.help, '', { free: limit.free, wait: limit.wait });
+  }
   if (cause) {
-    const changed = out && CHANGE.has(cause);
-    const help = !changed ? F[cause].help : byHand ? F[cause].helpOut : '';
-    return done(cause, fmt(F[cause].say, values), fmt(help, values), CONNECT.has(cause) ? fmt(F[cause].connect, values) : '');
+    const change = CHANGE.has(cause);
+    const help = !change || !out ? F[cause].help : byHand ? F[cause].helpOut : '';
+    const more = change ? { hand: out && byHand, fix: out ? '' : cause } : {};
+    return done(cause, fmt(F[cause].say, values), fmt(help, values), CONNECT.has(cause) ? fmt(F[cause].connect, values) : '', more);
   }
   const words = safeWords(platformWords(message));
   if (/^\d+$/.test(words)) return done('code', fmt(F.code.say, { name, words }), fmt(F.code.help, values));

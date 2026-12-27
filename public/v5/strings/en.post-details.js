@@ -3,6 +3,7 @@ export const BG = Object.freeze({
   title: 'Before it goes out',
   outTitle: 'How it went out',
   open: 'Check or change',
+  see: 'See them', // locked: it only shows
   close: 'Close',
   about: 'what each platform is told',
   unsaved: 'Changes are not saved yet.',

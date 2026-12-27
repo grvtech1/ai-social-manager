@@ -5,7 +5,6 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { afterPost } from '../../strings/en.after-post.js';
 import { postExtra } from '../../strings/en.post-extra.js';
 import { buttonsOf } from './after-post.model.js';
-import { NOT_NOW } from './fail.model.js';
 import { CHECK_POST } from '../../strings/en.check-post.js';
 
 const A = afterPost;
@@ -39,13 +38,22 @@ function button(a, { state, phone, limited }, label = A.labels[a.kind], main = f
 function failedButtons(entry, after) {
   const list = buttonsOf(entry.act);
   const connect = entry.why.connect;
-  const lead = !connect && list[0]?.kind === 'tryAgain' ? list[0] : null;
-  const rest = lead ? list.slice(1) : list;
+  const { hand, fix, wait } = entry.why;
+  // One button, the way that works: connect, upload it himself, change what was refused, or send it again.
+  const lead = connect || fix ? null : (hand ? list.find((a) => a.kind === 'postedMyself') : list[0]?.kind === 'tryAgain' ? list[0] : null) ?? null;
+  const rest = list.filter((a) => a !== lead);
   const busy = after.state.action?.key === entry.key && Boolean(after.state.step || after.state.busy || after.state.error);
   const open = busy || Boolean(after.moreOpen?.includes(entry.key));
-  const first = connect ? html`<a class="btn sm k pa-btn" href="#/settings/accounts">${connect}</a>` : lead ? button(lead, after, A.labels[lead.kind], !NOT_NOW.has(entry.why.cause)) : '';
+  const first = connect ? html`<a class="btn sm k pa-btn" href="#/settings/accounts">${connect}</a>` : fix ? fixButton(entry, fix, after.contentId) : lead ? button(lead, after, A.labels[lead.kind], hand || !wait) : '';
   const others = rest.length ? html`<details class="pa-more" data-key="${entry.key}"${open ? html` open` : ''}><summary>${CHECK_POST.fail.more}</summary><div class="pa">${rest.map((a) => button(a, after))}</div></details>` : '';
   return first || others ? html`<div class="pa">${first}${others}</div>` : '';
+}
+
+/** The change that is still possible: the Caption row, the tags under "Before it goes out", or Edit. */
+function fixButton(entry, fix, contentId) {
+  const words = CHECK_POST.fail.fixes[fix];
+  if (fix === 'size') return html`<a class="btn sm k pa-btn" href="#/edit/${encodeURIComponent(contentId)}">${words}</a>`;
+  return html`<button type="button" class="btn sm k pa-btn" data-go="${fix === 'tags' ? 'tags' : 'caption'}" data-key="${entry.key}">${words}</button>`;
 }
 
 /** The buttons under one post's line ('' when it has none, or when the page has no after-Post state). */
@@ -90,11 +98,29 @@ const exportBlock = ({ state, phone, limited }, canExport) => {
 const manualBlock = (after) => (after.manual?.length ? html`<div class="pa">${after.manual.map((a) => button(a, after, fmt(A.manualFor, { name: NAME[a.key] })))}</div>` : '');
 
 /** Under the rows: the open form or question, a failure with Try again, the hand-posted links, and Export for a manual upload. */
-export function afterView(after) {
+function outside(after) {
   const { state } = after;
   const open = state.step && state.action ? (state.step === 'time' ? timeForm(state, after.tz) : question(state)) : '';
   const failure = state.error && !state.step
     ? html`<div class="say bad pa-err" role="alert"><span>${state.error}</span>${state.failed ? html`<button type="button" class="btn sm pa-btn" data-after="repeat"${state.busy ? html` disabled` : ''}>${A.repeatLabels[state.failed.kind] ?? A.repeatLabels.tryAgain}</button>` : ''}</div>`
     : '';
-  return html`${open}${failure}${manualBlock(after)}${exportBlock(after, after.canExport)}`;
+  return html`${open}${failure}`;
+}
+
+/** The same, not folded: the panel that is all about uploading by hand (no post yet). */
+export function afterView(after) {
+  return html`${outside(after)}${manualBlock(after)}${exportBlock(after, after.canExport)}`;
+}
+
+/**
+ * Under the posts: uploading by hand is the rare way, so its buttons stand in one folded line that says what it is. The open
+ * question and a failure stay outside it; it stands open while one of its buttons is asking or working, or a folder is named.
+ */
+export function byHandView(after) {
+  const { state } = after;
+  const inside = html`${manualBlock(after)}${exportBlock(after, after.canExport)}`;
+  if (!String(inside)) return afterView(after);
+  const own = state.action?.kind === 'export' || (state.action?.kind === 'postedMyself' && !state.action.postId);
+  const open = Boolean(after.unfolded || state.folder || (own && (state.step || state.busy || state.error)));
+  return html`${outside(after)}<details class="by-hand pa-hand"${open ? html` open` : ''}><summary>${A.upload.heading}</summary><p class="d">${A.upload.say}</p>${inside}</details>`;
 }

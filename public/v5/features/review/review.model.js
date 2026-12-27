@@ -1,5 +1,6 @@
 // App v5 W3.2 S4: the Review screen's model. Pure and immutable: no DOM, no network.
 // Input: GET /api/content/:id. Every check uses the app's own words (strings/checks.js); the server's labels and details are never shown.
+import { choices } from './remake.model.js';
 import { qcView } from '../../../v2/features/videos/approve.model.js';
 import { reviewCounts } from '../../../v2/features/videos/review-counts.js';
 import { ownFile } from '../../core/own-path.js';
@@ -79,6 +80,7 @@ export function reviewModel(d, { now = Date.now(), tz } = {}) {
     files: Object.freeze(problem && problem !== 'noChecks' ? [] : FILES.filter((key) => ownFile(d?.urls?.[key])).map((key) => Object.freeze({ name: R.files[key], url: d.urls[key] }))),
     fbCut: Boolean(d?.urls?.fbNeedsReview),
     problem,
+    remake: problem === 'makeFailed' ? choices(d) : null, // can it be made again from this page?
     counts: q ? Object.freeze(reviewCounts(q)) : null,
     screens: screens > 0 ? 1 : 0,
     groups,
