@@ -184,6 +184,7 @@ test('"Hear them": the lines play faster, he keeps two, and the rest leaves in o
   assert.deepEqual(page.writes.map((w) => w.body.commands.map((c) => [c.lineIds.length, c.decision])), [[[8, 'drop'], [2, null]]]);
   assert.equal(keptLines(page), before - 8);
   assert.match(slip(page), /8 lines out, 2 kept\. \d:\d\d now\. Undo/);
+  assert.deepEqual(page.heard.map(({ seconds, ...x }) => [x, seconds > 10]), [[{ kind: 'again', lines: 10, heard: 10, kept: 2, ended: true }, true]]);
   assert.doesNotMatch(slip(page), /say something again/, 'what he kept is not asked again');
   await page.click({ first: 'undo' });
   assert.equal(keptLines(page), before);

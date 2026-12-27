@@ -34,6 +34,8 @@ export const editApi = (api) => {
     lineAction: (id, step, body) => api('POST', `/api/content/${enc(id)}/editor/line-actions/${enc(step)}`, body),
     // "Fine as it is" under a sentence that leans on a cut one (api-editor-loose.js).
     looseFine: (id, lineId) => api('POST', `/api/content/${enc(id)}/editor/loose-ends/fine`, { lineId }),
+    // How a question of the first edit was listened to: counts only (api-editor-first.js).
+    firstHeard: (id, counts) => api('POST', `/api/content/${enc(id)}/editor/first/heard`, counts),
     cleanup: (id, rev) => draft(id, 'cleanup')(rev),
     undoCleanup: (id, rev) => draft(id, 'cleanup/undo')(rev),
     editor: (id) => api('GET', `/api/content/${enc(id)}/editor`),

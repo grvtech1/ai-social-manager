@@ -3,7 +3,7 @@
 import { FIRST as F } from '../../strings/en.first.js';
 import { answerCommands, everythingBack, firstModel, lostMarks, tellingCommands, textOf } from './first.model.js';
 import { createHear } from './first.hear.js';
-import { answerOf } from './first.hear.model.js';
+import { answerOf, heardLines } from './first.hear.model.js';
 import { lineTime, clockText } from './clock.model.js';
 import { doneText, everythingButton, slipView } from './first.view.js';
 
@@ -12,9 +12,9 @@ const AROUND = 1.5; // s of the sentences round another telling
 /**
  * state(): { s, doc, clock }; into(selector, markup); select(selector); send(commands, after): one request in its turn, `after`
  * only when it was saved; undo(): one step back; draw(): the whole screen; drawText(): the text only; closeMore(): puts the More menu away; showAll(): the tab with
- * every line; find(selector): all of them; player: the page's (first.hear.js), with wait() while its preview is being made; signal: the page goes away.
+ * every line; find(selector): all of them; player: the page's (first.hear.js), with wait() while its preview is being made; heard(counts): how a listening went; signal: the page goes away.
  */
-export function createFirst({ state, into, select, send, undo, draw, drawText, closeMore, showAll, find, player, signal }) {
+export function createFirst({ state, into, select, send, undo, draw, drawText, closeMore, showAll, find, player, heard, signal }) {
   let done = null; // what the last answer did { cut, kept, now, rev }: shown while one Undo takes exactly that back
   let busy = false;
   let confirm = false; // the question of "Start from everything I said" is open
@@ -75,6 +75,7 @@ export function createFirst({ state, into, select, send, undo, draw, drawText, c
       return line ? { text: textOf(doc, line), time: clockText(lineTime(doc, clock, line)), piece: pieces([line.k])[0] } : null;
     },
     ended(h, all) {
+      if (h.kind !== 'one') heard({ kind: h.kind, lines: h.pieces.length, heard: heardLines(h).length, kept: h.kept.length, seconds: Math.round(h.seconds.reduce((n, s) => n + s, 0)), ended: all });
       const open = model()?.questions.find((q) => q.kind === h.kind)?.ids;
       const { drop, keep } = all && open ? answerOf(h, open) : { drop: [], keep: [] };
       if (drop.length + keep.length) { asked(answerCommands({ drop, keep }), { cut: drop.length, kept: keep.length }); return; }
