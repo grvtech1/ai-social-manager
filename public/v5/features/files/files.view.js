@@ -4,10 +4,14 @@ import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { fmt } from '../../strings/en.js';
 import { FILES as F } from '../../strings/en.files.js';
+import { RECORDING, STOCK } from '../../strings/en.files-more.js';
 import { GROUP_ORDER, SHAPE, addressOf, dayText, kindName, lengthText, nameOf, previewOf, usedText } from './files.model.js';
 
-export const headView = () => html`<div class="fl-head"><a class="back" href="#/home">${icon('back', { small: true })}${F.home}</a>
-<h1>${F.title}</h1><div class="fl-add"><button type="button" class="btn y" data-act="add" data-focus="add">${icon('upload')}${F.add}</button><p class="fl-hint">${F.drop}</p></div></div>`;
+/** On the phone only adding: the screen is recorded, and a free clip fetched, at the laptop. */
+export const headView = ({ laptop = true } = {}) => html`<div class="fl-head"><a class="back" href="#/home">${icon('back', { small: true })}${F.home}</a>
+<h1>${F.title}</h1><div class="fl-add"><div class="fl-ways"><button type="button" class="btn y" data-act="add" data-focus="add">${icon('upload')}${F.add}</button>${laptop
+  ? html`<button type="button" class="btn" data-act="record" data-focus="record">${RECORDING.press}</button><button type="button" class="btn" data-act="stock" data-focus="stock">${STOCK.press}</button>`
+  : ''}</div><p class="fl-hint">${F.drop}</p>${laptop ? '' : html`<p class="fl-phone">${RECORDING.atLaptop}</p>`}</div></div>`;
 
 export const searchView = () => html`<form class="fl-search" role="search" data-act="search">${icon('search')}<input id="fl-q" type="search" maxlength="80" autocomplete="off" placeholder="${F.search}" aria-label="${F.search}"></form>`;
 

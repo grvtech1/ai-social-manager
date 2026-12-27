@@ -26,7 +26,7 @@ export const FILES = Object.freeze({
   empty: 'No files yet. Add a picture, a screen recording, an AI clip or music. Your takes show here after you record them.',
   emptyKind: Object.freeze({
     takes: 'No takes yet. Record one on the Record screen of a video.',
-    screens: 'No screen recordings yet. Press Add a file and choose your recording.',
+    screens: 'No screen recordings yet. Press Record your screen, or Add a file.',
     pictures: 'No pictures yet. Press Add a file, drop one here, or paste it.',
     pages: 'No web pages yet. They are saved when you add a page to a video.',
     clips: 'No clips yet. Press Add a file and choose your AI clip.',

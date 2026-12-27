@@ -9,10 +9,11 @@ const A = F.adding;
 const why = (err) => [err?.message, err?.hint].filter(Boolean).join(' ');
 
 /**
- * `deps` = { page, dialog, calls, say(text), added(id, { last }), doc, win }.
+ * `deps` = { page, dialog, calls, say(text), added(id, { last }), target(), doc, win }. `target()` is the video a new
+ * file is for ({ contentId, title, kind }), or null.
  * Returns { choose(), busy(), destroy() }.
  */
-export function createAdder({ page, dialog, calls, say, added, doc = document, win = window }) {
+export function createAdder({ page, dialog, calls, say, added, target = () => null, doc = document, win = window }) {
   let queue = []; // the chosen files still to add: [{ file, pasted }]
   let total = 0;
   let sending = false;
@@ -69,7 +70,8 @@ export function createAdder({ page, dialog, calls, say, added, doc = document, w
     if (!queue.length) { close(); return; }
     const item = queue[0];
     src = win.URL.createObjectURL(item.file);
-    dialog.innerHTML = String(addFormView(item, src, { i: total - queue.length + 1, n: total }));
+    const to = target();
+    dialog.innerHTML = String(addFormView(item, src, { i: total - queue.length + 1, n: total, want: to?.kind, video: to?.title }));
     open();
     const form = dialog.querySelector('form');
     showFields(form);
@@ -130,7 +132,8 @@ export function createAdder({ page, dialog, calls, say, added, doc = document, w
     form.querySelector('[data-skip]').hidden = true;
     say(working.textContent);
     try {
-      const row = await calls.add(file, paramsOf(values, file));
+      const to = target();
+      const row = await calls.add(file, { ...paramsOf(values, file), ...(to ? { content_id: to.contentId } : {}) });
       sending = false;
       if (!alive) return;
       queue = queue.slice(1);

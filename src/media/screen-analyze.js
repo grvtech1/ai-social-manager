@@ -172,7 +172,7 @@ export async function analyzeScreenRecording({
     const blurWindowsFn = await dep(deps, 'blurWindows');
     const blurGraphFn = await dep(deps, 'blurGraph');
     const ffmpegRun = await dep(deps, 'ffmpeg');
-    return _reblur({ db, asset, settings, prior, blurWindowsFn, blurGraphFn, ffmpegRun, signal, heartbeat, existingMeta });
+    return _reblur({ db, asset, settings, prior, blurWindowsFn, blurGraphFn, ffmpegRun, signal, heartbeat });
   }
 
   // Step 1: probe
@@ -283,35 +283,51 @@ export async function analyzeScreenRecording({
   };
 
   // Step 7: merge into existing meta_json, preserving other keys (markers, cursor, etc.)
-  const merged = { ...existingMeta, screen };
-  db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify(merged), asset.id);
-  return screen;
+  // A choice he made while this scan ran is not written over: it is stored, and the copy is drawn once more with it.
+  const chosen = keepNow(db, asset.id);
+  const late = !sameChoices(chosen, keep);
+  const written = late ? { ...screen, keep: chosen } : screen;
+  db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...existingMeta, screen: written }), asset.id);
+  if (!late) return written;
+  return _reblur({ db, asset, settings, prior: written, blurWindowsFn: await dep(deps, 'blurWindows'), blurGraphFn: await dep(deps, 'blurGraph'), ffmpegRun: await dep(deps, 'ffmpeg'), signal, heartbeat });
 }
+
+/** The values he has marked "not private", as they stand now (he may choose while a copy is being drawn). */
+const keepNow = (db, assetId) => parseJson(db.get('SELECT meta_json FROM assets WHERE id = ?', assetId)?.meta_json, {})?.screen?.keep ?? [];
+const sameChoices = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // ---- reblur (steps 5–7 only) -----------------------------------------------
 
-async function _reblur({ db, asset, settings, prior, blurWindowsFn, blurGraphFn, ffmpegRun, signal, heartbeat, existingMeta }) {
+async function _reblur({ db, asset, settings, prior, blurWindowsFn, blurGraphFn, ffmpegRun, signal, heartbeat }) {
   const st = settings.production?.screenTutorial ?? {};
   const items = prior.privacy?.items ?? [];
-  const keep = prior.keep ?? [];
   const { w, h } = prior.video ?? {};
   // The boxes were found on the steadied copy when there is one: the blur is drawn on that same copy.
   const stab = prior.stab?.file && fs.existsSync(prior.stab.file) ? prior.stab : null;
 
-  await heartbeat?.();
-  const windows = st.privacyBlur ? blurWindowsFn(items, { w, h, keep }) : [];
-  let cleanMeta = null;
-  if (windows.length > 0 || stab) {
-    cleanMeta = await _writeClean({ asset, analysisPath: stab?.file ?? asset.path, windows, size: { w, h }, stab, blurGraphFn, ffmpegRun, signal });
-  } else {
-    _removeCleanFiles(asset.id, path.dirname(asset.path));
-  }
+  // He may choose several details one after the other, also while a copy is being drawn: it is drawn until what is
+  // drawn is what he last chose. A "hide it again" that arrives late must never be lost.
+  let keep;
+  let windows;
+  let cleanMeta;
+  do {
+    await heartbeat?.();
+    keep = keepNow(db, asset.id);
+    windows = st.privacyBlur ? blurWindowsFn(items, { w, h, keep }) : [];
+    cleanMeta = null;
+    if (windows.length > 0 || stab) {
+      cleanMeta = await _writeClean({ asset, analysisPath: stab?.file ?? asset.path, windows, size: { w, h }, stab, blurGraphFn, ffmpegRun, signal });
+    } else {
+      _removeCleanFiles(asset.id, path.dirname(asset.path));
+    }
+  } while (!sameChoices(keepNow(db, asset.id), keep));
 
   // The settings hash stays the one the items were found with: a word added since is still searched for by the
   // full scan the next render runs (a reblur reads nothing new).
   const screen = {
     ...prior,
     at: nowIso(),
+    keep,
     privacy: {
       ...prior.privacy,
       blurs: windows,
@@ -319,7 +335,7 @@ async function _reblur({ db, asset, settings, prior, blurWindowsFn, blurGraphFn,
     },
     clean: cleanMeta,
   };
-  const meta = parseJson(asset.meta_json, {});
+  const meta = parseJson(db.get('SELECT meta_json FROM assets WHERE id = ?', asset.id)?.meta_json, {});
   db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...meta, screen }), asset.id);
   return screen;
 }
@@ -419,22 +435,31 @@ export async function ensureScreenAnalysis({ db, asset, settings, log, heartbeat
 
 // ---- queueScreenRerender ---------------------------------------------------
 
+const LOCKED_STATES = new Set(['approved', 'scheduled', 'uploading', 'published']);
+
+/**
+ * What a new hidden copy draws again besides itself: { video: { id, title } | null, again, versionId }. Only the video
+ * the recording was added for; an approved, scheduled or posted one stays as it is.
+ */
+export function screenRerenderTarget(db, assetId) {
+  const asset = db.get('SELECT content_id FROM assets WHERE id = ?', assetId);
+  const item = asset?.content_id ? db.get('SELECT id, title, state FROM content_items WHERE id = ?', asset.content_id) : null;
+  if (!item) return { video: null, again: false, versionId: null };
+  const version = LOCKED_STATES.has(item.state) ? null : db.get('SELECT id FROM content_versions WHERE content_id = ? ORDER BY version_no DESC LIMIT 1', item.id);
+  return { video: { id: item.id, title: item.title }, again: Boolean(version), versionId: version?.id ?? null };
+}
+
 /**
  * After a rescan or keep change, enqueue a render for the asset's content item if it is not
  * in a locked state. Uses an idempotency key per version to avoid duplicate renders.
  */
 export function queueScreenRerender(db, assetId) {
-  const LOCKED_STATES = new Set(['approved', 'scheduled', 'uploading', 'published']);
-  const asset = db.get('SELECT * FROM assets WHERE id = ?', assetId);
-  if (!asset?.content_id) return;
-  const item = db.get('SELECT * FROM content_items WHERE id = ?', asset.content_id);
-  if (!item || LOCKED_STATES.has(item.state)) return;
-  const version = db.get('SELECT id FROM content_versions WHERE content_id = ? ORDER BY version_no DESC LIMIT 1', asset.content_id);
-  if (!version) return;
+  const { video, again, versionId } = screenRerenderTarget(db, assetId);
+  if (!again) return;
   enqueue(db, {
     type: 'content.render',
-    payload: { contentId: asset.content_id, chain: true },
-    idempotencyKey: `render:screen:${assetId}:${version.id}`,
+    payload: { contentId: video.id, chain: true },
+    idempotencyKey: `render:screen:${assetId}:${versionId}`,
     allowRepeat: true,
     maxAttempts: 2,
   });
