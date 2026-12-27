@@ -18,7 +18,32 @@
 .fe-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .fe-link[aria-disabled="true"] { color: var(--muted); cursor: not-allowed; text-decoration: none; }
 
+/* where lines are out: the paper was cut here */
+.fe-cut { display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--ctl); margin: 0; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--fs-help); line-height: 1.4; text-align: left; }
+button.fe-cut { cursor: pointer; }
+.fe-cut .i { flex: none; width: 17px; height: 17px; margin-left: 10px; color: var(--ink2); }
+.fe-cut b { font-weight: 700; color: var(--ink2); }
+.fe-cut span { font-family: Mono, monospace; }
+.fe-cut::after { content: ''; flex: 1; border-top: 1.5px dashed var(--dash); }
+button.fe-cut:hover::after { border-top-color: var(--ink2); }
+.fe-open { margin: 0 0 10px 38px; padding: 2px 12px 6px; background: var(--cream); border-radius: var(--r); }
+.fe-open p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; padding: 6px 0; line-height: 1.45; }
+.fe-open p + p { border-top: 1.5px dashed var(--dash-soft); }
+.fe-said { flex: 1 1 260px; min-width: 0; color: var(--ink2); text-decoration: line-through; text-decoration-color: var(--faint); }
+.fe-why { font-size: var(--fs-help); font-weight: 700; color: var(--muted); }
+.fe-b { display: inline-flex; align-items: center; gap: 6px; min-height: var(--ctl); padding: 0 12px; border: 1.5px solid var(--ink); border-radius: var(--r-ctl); background: var(--card); color: var(--ink); font-family: inherit; font-size: var(--fs-help); font-weight: 700; line-height: 1.3; cursor: pointer; }
+.fe-b:hover { background: var(--well); }
+.fe-b[aria-disabled="true"] { border: 1.5px dashed var(--dash); background: var(--well); color: var(--muted); cursor: not-allowed; }
+
+/* a line that is asked about: dots under its words, the question in small letters after it */
+.tx .ln.asked .w:not(.cut) { text-decoration: underline dotted 2px var(--warn-ink); text-underline-offset: 6px; }
+.fe-doubt { position: relative; padding: 0 4px; border: 0; background: none; color: var(--warn-ink); font-family: inherit; font-size: var(--fs-help); font-weight: 700; line-height: 1.5; cursor: pointer; }
+.fe-doubt::after { content: ''; position: absolute; inset: -9px -6px; } /* a finger's size without a taller line */
+.fe-doubt:hover { text-decoration: underline; text-underline-offset: 3px; }
+.fe-one { display: inline-flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 4px 6px; vertical-align: middle; }
+
 @media (max-width: 640px) {
+  .fe-open { margin-left: 0; }
   .fe-slip { padding: 16px 12px 12px; }
   .fe-q p { flex-basis: 100%; }
   .fe-acts { width: 100%; }

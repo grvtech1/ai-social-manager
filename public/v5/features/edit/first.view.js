@@ -25,7 +25,7 @@ function questionView(q, { main, hear, busy }) {
   return html`<div class="fe-q" data-ask="${q.kind}"><p><b>${words(q)}</b>${under(q) ? html`<small>${under(q)}</small>` : ''}</p><div class="fe-acts">${listen}${keep}${cut}</div></div>`;
 }
 
-const confirmView = () => html`<div class="confirm" role="alert"><b>${F.everythingAsk}</b><div class="acts"><button type="button" class="btn sm k" data-first="all:yes">${F.everythingYes}</button><button type="button" class="btn sm" data-first="all:no">${F.everythingNo}</button></div></div>`;
+const confirmView = () => html`<div class="confirm" role="alert"><b>${F.everythingAsk}</b><div class="acts"><button type="button" class="btn sm k" data-first="all:yes">${F.everythingYes}</button><button type="button" class="btn sm" data-first="all:keep-cancel">${F.everythingNo}</button></div></div>`;
 
 /** In More: every line back in (asked first, in the slip). */
 export const everythingButton = () => html`<button type="button" class="btn" data-first="all:ask">${F.everything}</button>`;

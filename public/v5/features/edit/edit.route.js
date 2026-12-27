@@ -163,7 +163,7 @@ export async function mount(view, route) {
   const drawDoc = () => {
     const slot = $('#e-doc');
     if (!slot) return;
-    const args = { doc, clock, tab: ui.tab, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale, after: afterOf(), marked: ui.range ? selectionOf(doc, ui.range).words : [], fxNotes: fx.notes(), caps: cs.slips(), loose: first.asking() ? {} : loose.slips(), suggest: !s.approved && !s.draft.stale };
+    const args = { doc, clock, tab: ui.tab, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale, after: afterOf(), marked: ui.range ? selectionOf(doc, ui.range).words : [], fxNotes: fx.notes(), caps: cs.slips(), loose: first.asking() ? {} : loose.slips(), first: first.text(), suggest: !s.approved && !s.draft.stale };
     const ops = docDrawn?.slot === slot ? diffDocView(docDrawn.args, args) : null;
     const patched = ops && applyOps(slot, ops);
     if (patched) { if (docDrawn.rev !== s.draft.rev) lineActions.draw(); } // the sentence tools keep their own history and lock: the draft moved on
@@ -437,7 +437,7 @@ export async function mount(view, route) {
   const loose = createLoose({ state: () => ({ s, doc }), keep: (lineId) => calls.looseFine(id, lineId), send, draw: () => { if (here()) drawDoc(); }, time: (k) => $(`.ln[data-line="${k}"] [data-goline]`), why: (err) => (lostReply(err) ? WRITE.unknown : fmt(E.failed, { why: why(err) })) }); // the slip under a sentence that leans on a cut one
   const closeMore = () => { set({ moreOpen: false }); $('.emore')?.removeAttribute('open'); };
   // The first edit's slip and its questions: first.route.js.
-  const first = createFirst({ state: () => ({ s, doc }), into, select: $, closeMore, draw: () => { if (here()) drawEdit(); }, undo: () => past.travel('undo'),
+  const first = createFirst({ state: () => ({ s, doc }), into, select: $, closeMore, drawText: () => drawDoc(), draw: () => { if (here()) drawEdit(); }, undo: () => past.travel('undo'),
     send: (list, after) => blocked() || run(async () => { applyDraft(await calls.commands(id, s.draft.rev, list)); after(); }, { retry: false }) });
   // Undo, Redo and "What changed" with its way back.
   const past = createChanges({ root: view, api: door, calls, id, signal: stop.signal, state: () => ({ s, doc }), run, blocked, apply: applyDraft, readAgain, flush: () => { fx.flush(); cs.flush(); }, mark: () => lastMark, failed: (m) => failedMarks.has(m),
@@ -717,7 +717,7 @@ export async function mount(view, route) {
       return;
     }
     if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && !ev.target.closest?.('#e-fx, #e-cs, #e-changes')) {
-      const lines = visibleLines(doc, ui.tab).filter((l) => l.kind !== 'retake');
+      const lines = visibleLines(doc, ui.tab).filter((l) => l.kind === 'kept' || (l.kind === 'dropped' && !first.model())); // a first edit's lines that are out stand folded in one row
       if (!lines.length) return;
       ev.preventDefault();
       const at = lines.findIndex((l) => l.k === ui.focusLine);

@@ -97,3 +97,62 @@ test('a draft of an older version is not asked anything', async (t) => {
   const page = await openFirst(t, { stale: true });
   assert.equal(page.shown('#e-first').includes('data-ask'), false);
 });
+
+const docText = (page) => plain(page.shown('#e-doc'));
+const dataOf = (page, name) => page.shown('#e-doc').match(new RegExp(`data-first="(${name}:\\d+)"`))?.[1];
+
+test('a place where a line is out is one thin row: it opens, says why, and puts the line back in one request', async (t) => {
+  const page = await openFirst(t);
+  assert.equal((page.shown('#e-doc').match(/data-first="open:/g) ?? []).length, 3);
+  assert.doesNotMatch(page.shown('#e-doc'), /ln dropped/, 'no struck lines between the others');
+  assert.match(docText(page), /Cuts 34 /);
+  await page.click({ first: dataOf(page, 'open') });
+  assert.match(docText(page), /1 line out 0:\d\d Most people water them every single morning\. said again Put back/);
+  const before = keptLines(page);
+  await page.click({ first: dataOf(page, 'back') });
+  assert.equal(page.writes.length, 1);
+  assert.equal(keptLines(page), before + 1);
+  assert.equal((page.shown('#e-doc').match(/data-first="open:/g) ?? []).length, 2);
+  assert.doesNotMatch(slip(page), /Undo/, 'the text does not move under him: the head has Undo');
+  assert.equal(page.text('#e-firstsay'), 'The line is back in.');
+  await page.ctrlZ();
+  assert.equal(keptLines(page), before);
+});
+
+test('the Cuts tab shows every place open, and a word he cuts himself is counted with them', async (t) => {
+  const page = await openFirst(t);
+  await page.click({ tab: 'cuts' });
+  assert.equal((docText(page).match(/Put back/g) ?? []).length, 3);
+  assert.match(docText(page), /broke off/);
+  assert.equal(page.shown('#e-doc').includes('data-first="open:'), false);
+  await page.click({ tab: 'all' });
+  await page.click({ w: '2' });
+  assert.match(docText(page), /Cuts 35 /);
+});
+
+test('an asked line carries its question; the press shows Cut and Keep for this one line', async (t) => {
+  const page = await openFirst(t);
+  assert.equal((page.shown('#e-doc').match(/class="ln asked/g) ?? []).length, 18, 'ten, seven and one');
+  assert.match(docText(page), /only here\?/);
+  const [, k] = page.shown('#e-doc').match(/data-first="ask:(\d+)" aria-expanded="false">side talk\?/);
+  await page.click({ first: `ask:${k}` });
+  assert.ok(page.shown('#e-doc').includes(`data-first="cut1:${k}"`));
+  const before = keptLines(page);
+  await page.click({ first: `cut1:${k}` });
+  assert.equal(keptLines(page), before - 1);
+  assert.match(slip(page), /6 lines look like side talk/);
+  const [, j] = page.shown('#e-doc').match(/data-first="ask:(\d+)" aria-expanded="false">side talk\?/);
+  await page.click({ first: `keep1:${j}` });
+  assert.equal(keptLines(page), before - 1);
+  assert.match(slip(page), /5 lines look like side talk/);
+});
+
+test('the arrow keys pass over what is out', async (t) => {
+  const page = await openFirst(t);
+  const out = page.truth().takePlan.lines.filter((l) => l.status === 'dropped').length;
+  assert.ok(out > 0);
+  const seen = new Set();
+  for (let i = 0; i < 45; i += 1) { await page.key('ArrowDown'); seen.add(page.shown('#e-doc').match(/class="ln[^"]* focus" data-line="(\d+)"/)?.[1]); }
+  assert.equal(seen.has(undefined), false);
+  assert.equal(seen.size, 36);
+});
