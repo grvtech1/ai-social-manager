@@ -31,7 +31,7 @@ function headView(state, id) {
   const record = `#/record/${encodeURIComponent(id)}`;
   // his script with nothing recorded: recording is the next step and Make is the other way on (not on the phone, where nothing is changed)
   const toRecord = state.recordNext && !off;
-  const entry = toRecord ? '' : html`<a class="btn" href="${record}">${ENTRY.script}</a>`;
+  const entry = toRecord ? '' : html`<a class="btn" href="#/record/${encodeURIComponent(id)}">${ENTRY.script}</a>`;
   const nextStep = toRecord
     ? html`<button type="button" class="btn" data-act="next">${S.otherWays}</button>`
     : html`<button type="button" class="btn k" data-act="next"${off ? html` disabled` : ''}>${S.next}${icon('arrow', { small: true })}</button>`;
