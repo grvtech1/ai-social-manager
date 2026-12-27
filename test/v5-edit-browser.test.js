@@ -476,17 +476,17 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
-  it('an insert: choosing it opens the dock; a look changes it; No insert clears it', async () => {
+  it('the tools of a sentence offer his clip or picture, and nothing that is never in the video', async () => {
     await openEdit(ids.main);
     const line = await evalJs('Number([...document.querySelectorAll(".ln:not(.retake):not(.dropped)")].find((l) => !l.querySelector(".ins") && l.querySelectorAll(".w:not(.cut)").length >= 4)?.dataset.line)');
     await click(`[data-goline="${line}"]`);
-    await wait('document.querySelector(".tx .edock [data-look=\\"text\\"]") !== null');
-    await click('.tx .edock [data-look="screen"]');
-    await wait(`document.querySelector('.ln[data-line="${line}"] .ins.lk-screen') !== null`);
-    assert.match(await evalJs('document.querySelector(".tx .edock").textContent'), /Waits for screen capture/);
-    assert.equal(await evalJs('document.querySelector(".tx .edock [data-look=\\"screen\\"] .use")?.textContent'), 'In use', 'the look in use has its small tag');
-    await click('.tx .edock [data-look="none"]');
-    await wait(`document.querySelector('.ln[data-line="${line}"] .ins') === null`);
+    await wait('document.querySelector(".tx .edock [data-ov-open]") !== null');
+    assert.equal(await evalJs('document.querySelectorAll(".tx .edock [data-look]").length'), 0);
+    await click('.tx .edock [data-ov-open]');
+    await wait('document.querySelector(".ovp [data-ov-do=bring]") !== null');
+    assert.equal(await evalJs('document.activeElement?.matches(".ovp h2")'), true, 'the panel has the focus');
+    await click('.ovp [data-ov-do="close"]');
+    await wait('document.querySelector(".ovp") === null');
     assert.deepEqual(errors, []);
   });
 
