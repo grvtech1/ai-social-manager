@@ -34,21 +34,21 @@ const SENTENCES = [
 export const PAGE_TEXT = SENTENCES.join('\n');
 export const PAGE_HTML = `<html><head><title>Lumo ships a new model</title></head><body><main><h1>Lumo ships a new model</h1>${SENTENCES.map((s) => `<p>${s}</p>`).join('')}</main></body></html>`;
 
-export function recordingPackage(lines = LINES) {
+export function recordingPackage(lines = LINES, takeId = TAKE) {
   const words = say(lines);
   const pkg = packageFromRecording(placeholderPackage({ title: 'Lumo update', language: 'hinglish', settings: defaultSettings() }), {
-    takeId: TAKE, words, sentences: mergeRetakes(sentencesFromWords(words), words),
+    takeId, words, sentences: mergeRetakes(sentencesFromWords(words), words),
   });
   return { pkg, words };
 }
 
 /** A video made from a recording of these sentences, with its take and the take's words, in this database. */
-export function recordingVideo(db, lines = LINES) {
-  const { pkg, words } = recordingPackage(lines);
+export function recordingVideo(db, lines = LINES, takeId = TAKE) {
+  const { pkg, words } = recordingPackage(lines, takeId);
   const item = createContentItem(db, { title: 'Lumo update', series: pkg.topic.series, pillar: pkg.topic.pillar, language: 'hinglish' });
   db.run(
     "INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, content_id, created_at, meta_json) VALUES (?, 'take_video', 'take.mp4', 'take.mp4', 'seed', 'user_upload', 'owned', ?, datetime('now'), ?)",
-    TAKE, item.id, JSON.stringify({ transcript: { source: 'seed', words } }),
+    takeId, item.id, JSON.stringify({ transcript: { source: 'seed', words } }),
   );
   const version = addVersion(db, item.id, pkg, { createdBy: 'import' });
   return { id: item.id, versionId: version.id, pkg, words };
