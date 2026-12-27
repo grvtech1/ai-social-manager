@@ -41,7 +41,8 @@ function readMeta(metaJson) {
   };
 }
 
-function metaOf(db, row) {
+/** { seconds, words, copy } of a row with `meta_size` (allRows). */
+export function metaOf(db, row) {
   let cache = caches.get(db);
   if (!cache) caches.set(db, (cache = new Map()));
   const hit = cache.get(row.id);
@@ -61,14 +62,14 @@ function allRows(db) {
   );
 }
 
-const cursorOf = (row) => `${row.created_at}|${row.id}`;
-function olderThan(after) {
+export const cursorOf = (row) => `${row.created_at}|${row.id}`;
+export function olderThan(after) {
   if (!after) return () => true;
   const [at, id = ''] = String(after).split('|');
   return (row) => row.created_at < at || (row.created_at === at && row.id < id);
 }
 
-function matcher(db, q) {
+export function matcher(db, q) {
   const terms = String(q ?? '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
   if (!terms.length) return () => true;
   return (row) => {

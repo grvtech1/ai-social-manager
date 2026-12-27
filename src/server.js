@@ -54,6 +54,7 @@ import { registerHow } from './web/api-how.js';
 import { registerWaveform } from './web/api-waveform.js';
 import { registerScreenRecord } from './web/api-screen-record.js';
 import { registerFiles } from './web/api-files.js';
+import { registerOverWords } from './web/api-over-words.js';
 import { registerScreen } from './web/api-screen.js';
 import { registerAiHealth } from './web/api-ai-health.js';
 import { registerPreflight } from './web/api-preflight.js';
@@ -274,6 +275,7 @@ async function main() {
   registerVoiceWords(router, ctx); // W0.3: the words a ZONOS voice could not spell, and his spelling
   registerEditor(router, ctx);
   registerEditorResources(router, ctx);
+  registerOverWords(router, ctx); // his own clip or picture over his words
   registerEditorWindow(router, ctx); // Editor 2c: "Preview this section" of a recording from takes
   registerSeen(router, ctx); // "Have I shown this before?" on Check
   registerSaidFacts(router, ctx); // .../said-facts: his dates and numbers on the page he read

@@ -145,12 +145,15 @@ test('his files over his words are in the finished video: on the frames of the w
 
   await t.test('his voice goes on under them, and the sound of the clips is not heard', async () => {
     const { from, to } = runOf('ctx:1');
-    const span = [from / FPS, to / FPS];
-    assert.ok(await loudness(first.video_path, 330, span) > -40, 'the words are heard');
-    const total = talk.length / FPS;
+    const heard = await loudness(first.video_path, 330, [from / FPS, to / FPS]);
+    assert.ok(heard > -40, `the words are heard: ${heard} dB`);
     const file = s.db.get("SELECT path FROM assets WHERE id = 'ast_long'").path;
     assert.ok(await loudness(file, TONE, [0, 4]) > -30, 'the clip has a loud tone of its own');
-    assert.ok(await loudness(first.video_path, TONE, [0, total]) < -60, 'and none of it is in the video');
+    // His tone is switched on and off with every word, which reaches a little into every pitch: the clip may add nothing to that.
+    const whole = [0, talk.length / FPS];
+    const beside = async (video) => (await loudness(video, TONE, whole)) - (await loudness(video, 330, whole));
+    const [finished, spoken] = [await beside(first.video_path), await beside(clip.path)];
+    assert.ok(finished < spoken + 3, `none of it is in the video: ${finished} dB beside his voice, ${spoken} dB in the talk alone`);
   });
 
   await t.test('the record of the render names what was drawn and what was left out', () => {

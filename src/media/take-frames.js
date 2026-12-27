@@ -12,6 +12,9 @@ const MAX_PER_TAKE = 120;
 // Stills waiting to be made: more than this and the next is refused (a page never asks for so many).
 const MAX_PENDING = 20;
 export const FRAME = Object.freeze({ w: 216, h: 384 });
+const UPRIGHT = `scale=${FRAME.w}:${FRAME.h}:force_original_aspect_ratio=increase,crop=${FRAME.w}:${FRAME.h}`;
+/** The whole picture instead: for a clip of any shape. */
+export const WHOLE_STILL = 'scale=w=iw*sar:h=ih,scale=320:320:force_original_aspect_ratio=decrease';
 // An asset id as the app makes them (also what an imported cloud result must look like).
 const ID = /^[a-z]{2,4}_[a-z0-9]{6,40}$/;
 let queue = Promise.resolve();
@@ -30,7 +33,7 @@ export function takeFramesDir(takeId) {
 }
 
 /** The still of `take` ({ id, path }) at `t` seconds: its file, made the first time it is asked for. */
-export function takeFrame(take, t) {
+export function takeFrame(take, t, shape = UPRIGHT) {
   // To a tenth of a second: a still for every millisecond would be the same picture made again.
   const ms = Math.max(0, Math.round(t * 10) * 100);
   const dir = takeFramesDir(take.id);
@@ -51,7 +54,7 @@ export function takeFrame(take, t) {
     try {
       // Past the end of the take FFmpeg writes nothing (and may say so as an error): no still to show.
       const none = () => new AppError('not_found', 'No picture at that time', { status: 404 });
-      await ffmpeg(['-y', '-v', 'error', '-ss', (ms / 1000).toFixed(3), '-i', take.path, '-frames:v', '1', '-vf', `scale=${FRAME.w}:${FRAME.h}:force_original_aspect_ratio=increase,crop=${FRAME.w}:${FRAME.h}`, '-q:v', '5', part], { timeoutMs: 60_000 }).catch((err) => {
+      await ffmpeg(['-y', '-v', 'error', '-ss', (ms / 1000).toFixed(3), '-i', take.path, '-frames:v', '1', '-vf', shape, '-q:v', '5', part], { timeoutMs: 60_000 }).catch((err) => {
         throw fs.existsSync(part) ? err : none();
       });
       if (!fs.existsSync(part)) throw none();

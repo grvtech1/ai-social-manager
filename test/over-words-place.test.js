@@ -1,10 +1,11 @@
 // "Show something real over the words": how a file fills its place and how large a print hangs above his head
-// (src/media/over-piece.js). Only measures, nothing is encoded here; the real pieces: over-words-piece.test.js.
+// (public/v5/features/edit/over.shape.js, read by the video and by the player). Only measures, nothing is encoded here; the real
+// pieces: over-words-piece.test.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultSettings } from './helpers.js';
 import { insertCardBox } from '../src/media/insert-overlay.js';
-import { fillOf, printOf } from '../src/media/over-piece.js';
+import { fillOf, printOf } from '../public/v5/features/edit/over.shape.js';
 
 const zone = insertCardBox({ safeTop: defaultSettings().production.safeArea.top, headTopY: 745 });
 
