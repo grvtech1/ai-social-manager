@@ -11,7 +11,7 @@ const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).jo
 
 /**
  * -> { state, text, bad, held, reload?, refresh?, response? }. `held` is the file to send again after he read the new note (never when it was saved).
- * state: 'consent' | 'changed' | 'unchecked' (nothing was sent) | 'queued' | 'waits' | 'kept' | 'saved' | 'held' (saved) | 'lost' | 'failed'.
+ * state: 'consent' | 'changed' | 'unchecked' (nothing was sent) | 'queued' | 'waits' | 'kept' | 'saved' | 'held' (saved) | 'lost' | 'failed' (with `err`).
  */
 export async function uploadRecording({ calls, id, file, consent, truth, now = Date.now() }) {
   if (consent !== true) return { state: 'consent', text: UP.consent, bad: true, held: file };
@@ -31,7 +31,7 @@ export async function uploadRecording({ calls, id, file, consent, truth, now = D
       return { state: 'changed', text: UP.changed, bad: true, held: file };
     }
     if (lostReply(err)) return { state: 'lost', text: WRITE.unknown, bad: true, held: null, reload: true };
-    return { state: 'failed', text: fmt(STRINGS.edit.uploadFailed, { why: why(err) }), bad: true, held: null };
+    return { state: 'failed', text: fmt(STRINGS.edit.uploadFailed, { why: why(err) }), bad: true, held: null, err };
   }
 }
 

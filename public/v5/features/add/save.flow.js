@@ -1,0 +1,42 @@
+// UI3: the videos of the list are saved one after the other, each through the one upload the Edit screen uses (edit.upload.js): the key of
+// what the page said goes with every file, and after "a setting changed" nothing is sent before he has read the new note and presses again.
+// No DOM: the list, the calls and the truth come in, so node tests run it with fakes.
+import { uploadRecording } from '../edit/edit.upload.js';
+import { again, counts, failed, saved, sending, share, waiting } from './list.model.js';
+import { problemOf } from './problems.model.js';
+
+const HOLDS = Object.freeze(['consent', 'changed', 'unchecked']); // nothing was sent: the file waits for his next press
+
+/**
+ * store = { get(), set(list) }; upload(file, { consent, truthKey, onProgress, signal }); takes() -> how many takes the video has now;
+ * had = how many it had before this list; truth = { keys(), refresh(), answer() } (edit.upload.js).
+ * -> { end, last }. end: 'done' (every file is saved or says why not) | 'consent' | 'changed' | 'unchecked' (stopped before a file) |
+ * 'stopped' (he left). last = { state, text } of the last file saved, or null.
+ */
+export async function saveFiles({ store, upload, takes, had, truth, consent, signal = null }) {
+  const put = (list) => store.set(list);
+  // Whether a file whose answer was lost is there after all: true, false, or null when the app cannot be asked.
+  const arrived = async () => { try { return (await takes()) > had + counts(store.get()).saved; } catch { return null; } };
+  const settle = (id, there) => put(there ? saved(store.get(), id) : failed(store.get(), id, { key: 'offline', why: '', unsure: there === null }));
+  let last = null;
+  for (let row = waiting(store.get())[0]; row; row = waiting(store.get())[0]) {
+    const { id, file } = row;
+    if (row.unsure) {
+      const there = await arrived();
+      if (there !== false) { settle(id, there); continue; }
+    }
+    put(sending(store.get(), id));
+    const calls = { upload: (_video, chosen, opts) => upload(chosen, { ...opts, signal, onProgress: (part) => put(share(store.get(), id, part)) }) };
+    const out = await uploadRecording({ calls, file, consent, truth });
+    if (signal?.aborted) return { end: 'stopped', last };
+    if (HOLDS.includes(out.state)) { put(again(store.get(), id)); return { end: out.state, last }; }
+    if (out.state === 'lost') { settle(id, await arrived()); continue; }
+    if (out.state === 'failed') { put(failed(store.get(), id, problemOf(out.err))); continue; }
+    put(saved(store.get(), id));
+    last = { state: out.state, text: out.text };
+    // Saved, but a setting changed on the way: the files behind it wait for the new note.
+    if (out.refresh) await truth.refresh();
+    if (out.refresh && waiting(store.get()).length) return { end: 'changed', last };
+  }
+  return { end: 'done', last };
+}

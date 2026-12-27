@@ -15,4 +15,12 @@ export const ADD = Object.freeze({
     many: '{name} does not fit in: a video takes 30 files at most.',
     manyMore: '{n} files do not fit in: a video takes 30 files at most.',
   }),
+  problems: Object.freeze({
+    full: 'Not saved: this laptop has no room for it. Free some space, then try again.',
+    tooBig: 'Not saved: it is larger than 2 GB.',
+    offline: 'Not saved: the app did not answer. Check that it is running, then try again.',
+    phone: 'Not saved: adding videos only works on the laptop.',
+    unreadable: 'Not saved: the app cannot read this file. Copy it from the phone again, then add the new copy.',
+    failed: 'Not saved: {why}',
+  }),
 });
