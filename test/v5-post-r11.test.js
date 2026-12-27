@@ -46,6 +46,9 @@ test('after today\u2019s YouTube limit the offered time is one after it, unless 
   const { data, rows } = read([failed(QUOTA)]);
   assert.deepEqual([slotFor(data, rows).date, slotFor(data, rows).time], ['2026-12-08', '18:30']);
   assert.equal(slotFor(data, rows).after, 'YouTube');
+  const row = drawn({ data, rows }).split('lg-youtube')[1].split('<details class="pa-more"')[0];
+  assert.doesNotMatch(row, /<button/, 'no button that would fail now: the one below is the way');
+  assert.equal(rowLeads(data.states, rows), false, 'so the bar below is the black one');
   const off = rows.map((r) => (r.key === 'youtube' ? { ...r, on: false } : r));
   assert.equal(slotFor(data, off).date, '2026-12-07', 'the others can still go today');
   const morning = read([failed(QUOTA, '2026-12-07T03:00:00Z')], { now: at('2026-12-07T04:30:00Z') });

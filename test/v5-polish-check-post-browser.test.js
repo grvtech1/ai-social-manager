@@ -3,7 +3,7 @@
 // Pictures are saved only when ASM_SHOTS_DIR is set.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startKit, skip, count, focused, sleep, textOf } from './v5-ui3-browser-kit.mjs';
+import { startKit, skip, count, focused, sleep, textOf, intercept } from './v5-ui3-browser-kit.mjs';
 import { seedPostVideo } from './v5-post-seed.mjs';
 import { addVideo, packageOf, dayOf } from './seen-seed.mjs';
 import { openDatabase } from '../src/db/database.js';
@@ -37,7 +37,7 @@ async function prepare(db, seed) {
     await clipFor(db, id, await drawnClip(id, DRAWN));
     return id;
   };
-  const ids = { ready: await made(), scheduled: await made(), posted: await made(), failed: await made(), signIn: await made(), refused: await made(), words: await made(), ended: await made() };
+  const ids = { ready: await made(), scheduled: await made(), posted: await made(), failed: await made(), signIn: await made(), refused: await made(), words: await made(), change: await made(), imported: await made(), presenter: await made(), ended: await made() };
   const clean = seed.review.camera.open;
   const warned = seed.review.avatar.open;
   const never = seed.review.narration.open;
@@ -58,7 +58,7 @@ async function prepare(db, seed) {
   // three failed posts, one cause each: the day's limit, a sign-in that ran out, and a refusal the app does not know
   const anHourAgo = new Date(Date.now() - 3_600_000).toISOString();
   for (const [id, said] of [
-    [ids.failed, 'YouTube upload failed: quotaExceeded \u2014 The request cannot be completed because you have exceeded your quota.'],
+    [ids.failed, 'YouTube upload failed: uploadLimitExceeded \u2014 The channel has uploaded as much as it may today.'], // a rolling day: the same at any hour
     [ids.signIn, 'YouTube access expired'],
     [ids.refused, 'YouTube upload failed: forbiddenPrivacy \u2014 The privacy setting is not allowed for this channel.'],
     [ids.words, 'YouTube upload failed: invalidTitle \u2014 Title is not allowed.'],
@@ -67,8 +67,22 @@ async function prepare(db, seed) {
     db.run('UPDATE posts SET last_error = ?, updated_at = ? WHERE id = ?', said, anHourAgo, `pst-${id}-youtube`);
     db.run("UPDATE content_items SET state = 'published' WHERE id = ?", id); // one platform has it: as the server leaves it
   }
+  // refused and not out anywhere: the words can still be changed
+  addPosts(db, ids.change, [['youtube', 'failed', { at: dayOf(21) }]]);
+  db.run('UPDATE posts SET last_error = ?, updated_at = ? WHERE id = ?', 'YouTube upload failed: invalidTitle \u2014 Title is not allowed.', anHourAgo, `pst-${ids.change}-youtube`);
+  db.run("UPDATE content_items SET state = 'failed' WHERE id = ?", ids.change);
   db.run("UPDATE approvals SET revoked_at = ?, revoked_reason = 'superseded by v2' WHERE content_id = ?", dayOf(22), ids.ended);
   db.run("UPDATE content_items SET state = 'review_required', approved_version_id = NULL WHERE id = ?", ids.ended);
+
+  // a make that failed, of a video brought in as a file and of one by the AI presenter
+  for (const id of [ids.imported, ids.presenter]) {
+    db.run("UPDATE approvals SET revoked_at = ?, revoked_reason = 'superseded by v2' WHERE content_id = ?", dayOf(22), id);
+    db.run("UPDATE content_items SET state = 'failed', approved_version_id = NULL WHERE id = ?", id);
+    db.run("UPDATE renders SET status = 'failed' WHERE content_id = ?", id);
+  }
+  db.run("UPDATE content_versions SET created_by = 'import' WHERE content_id = ?", ids.imported);
+  const ai = db.get('SELECT v.id, v.package_json FROM content_versions v JOIN content_items c ON c.current_version_id = v.id WHERE c.id = ?', ids.presenter);
+  db.run("UPDATE content_versions SET created_by = 'ai', package_json = ? WHERE id = ?", JSON.stringify({ ...JSON.parse(ai.package_json), presenter: { mode: 'animated' } }), ai.id);
 
   // an older posted video that began with the same words: the repeat finding
   const row = db.get('SELECT v.id, v.package_json FROM content_versions v JOIN content_items c ON c.current_version_id = v.id WHERE c.id = ?', never);
@@ -82,7 +96,7 @@ async function prepare(db, seed) {
 /** The black (and yellow-shadow) buttons a person sees without scrolling. */
 const BLACK = `[...document.querySelectorAll('#view .btn.k, #view .btn.y')].filter((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.top < innerHeight && r.bottom > 0 && getComputedStyle(b).visibility !== 'hidden'; }).map((b) => b.innerText.trim())`;
 
-test('Check and Post: each state says itself, with at most one black button in the first view', { skip, timeout: 400_000 }, async (t) => {
+test('Check and Post: each state says itself, with at most one black button in the first view', { skip, timeout: 600_000 }, async (t) => {
   const { seed, page, shot } = await startKit(t, { prepare });
   const { ids } = seed;
   const black = () => page.evalJs(BLACK);
@@ -122,6 +136,15 @@ test('Check and Post: each state says itself, with at most one black button in t
   await each(check, 'check-repeat', ids.never, async () => {
     await page.wait('document.querySelector(".rv-seen .seen-item") !== null');
   });
+  for (const [name, id, says, link] of [
+    ['check-make-imported', ids.imported, 'Making this video failed. Make it again where you made it, then import it.', 0],
+    ['check-make-presenter', ids.presenter, 'Making this video failed. Make it again on the Make screen. Open Make', 1],
+  ]) {
+    await each(check, name, id, async () => {
+      assert.equal(await textOf(page, '#view p.say.bad:not([hidden])'), says);
+      assert.equal(await count(page, `#view p.say.bad a[href="#/make/${id}"]`), link);
+    });
+  }
   await each(check, 'check-approved', ids.ready, async () => {
     assert.deepEqual(await black(), ['Open the Post screen']);
   });
@@ -167,10 +190,10 @@ test('Check and Post: each state says itself, with at most one black button in t
   });
   const failed = async (name, id, says, lead) => each(post, name, id, async () => {
     // before any scrolling, the bar at the foot of a phone is not on top of the failed post's button
-    assert.equal(await page.evalJs('(() => { const b = document.querySelector("#p-states a.pa-btn, #p-states [data-after=tryAgain]"); const r = b.getBoundingClientRect(); return r.bottom > innerHeight || b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()'), true, 'the post button is not covered');
+    if (lead && lead !== 'Schedule') assert.equal(await page.evalJs('(() => { const b = [...document.querySelectorAll("#p-states .pl")].at(-1).querySelector(".pa-btn"); const r = b.getBoundingClientRect(); return r.bottom > innerHeight || b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()'), true, 'the post button is not covered');
     assert.match(await h2(), /^YouTube did not post\./);
     assert.match(await textOf(page, '#p-states .pl-why'), says);
-    assert.deepEqual(await black(), lead ? [lead] : [], 'black only where pressing it now helps, and the post bar is not black beside it');
+    assert.deepEqual(await black(), [lead], 'one black button, the way that works');
     for (const [key, word] of [['caption', 'words stay'], ['cover', 'cover stays']]) {
       assert.match(await textOf(page, `#ph-${key}`), new RegExp(`already out on Instagram, so its ${word}`));
       assert.equal(await count(page, `#ph-${key} [data-plan]`), 0, `${key} is locked`);
@@ -180,11 +203,44 @@ test('Check and Post: each state says itself, with at most one black button in t
     assert.doesNotMatch(await textOf(page, '#p-before'), /Facebook: marked/, 'a platform this video does not go to is not named');
     assert.equal(await page.evalJs('document.querySelector("#p-states details.pa-more").open'), false);
   });
-  await failed('post-failed-limit', ids.failed, /limit for posting is used up for today\. It failed today at /, '');
+  await failed('post-failed-limit', ids.failed, /limit for posting is used up for today\. It failed today at /, 'Schedule');
+  assert.match(await textOf(page, '#ph-when'), /after YouTube\u2019s daily limit/);
+  assert.doesNotMatch(await textOf(page, '#post-line'), /today/);
   await failed('post-failed-signin', ids.signIn, /The YouTube sign-in ran out\./, 'Connect again');
   await failed('post-failed-refused', ids.refused, /YouTube said: "The privacy setting is not allowed for this channel\."/, 'Try again');
-  await failed('post-failed-words', ids.words, /YouTube refused the title or caption\./, '');
-  assert.match(await textOf(page, '#p-states'), /Upload the video on YouTube yourself and write the words there\. Then open More and press "I posted it myself"\./);
+  assert.match(await textOf(page, '#p-states'), /Press Try again to send it now\./);
+  await failed('post-failed-words', ids.words, /YouTube refused the title or caption\./, 'I posted it myself');
+  assert.equal(await count(page, '#post-go'), 0, 'nothing offers to send the same words');
+  assert.equal(await page.evalJs('document.querySelector("#p-where").hidden'), true);
+  assert.match(await textOf(page, '#p-before [data-bg="toggle"]'), /^See them/);
+  // posting by hand: one folded line, opened by keyboard
+  await page.evalJs('document.querySelector("#p-states .pa-hand summary").focus()');
+  await page.key('Enter', 'Enter', 13);
+  await page.wait('document.querySelector("#p-states .pa-hand").open');
+  assert.match(await textOf(page, '#p-states .pa-hand'), /I posted it on Facebook myself|Export for a manual upload/);
+  await shot('post-by-hand-open-390');
+  await post(ids.words, 1440);
+  await page.evalJs('document.querySelector("#p-states .pa-hand summary").click()');
+  await page.guards(1440);
+  await shot('post-by-hand-open-1440');
+  assert.match(await textOf(page, '#p-states'), /Upload the video on YouTube yourself and write the words there\. Then press "I posted it myself"\./);
+
+  // refused and still changeable: the button is the change, and it lands him in the caption
+  await each(post, 'post-failed-change', ids.change, async () => {
+    assert.deepEqual(await black(), ['Change the caption']);
+    assert.equal(await page.evalJs('document.querySelector("#p-states .pa-hand")?.open ?? false'), false);
+  });
+  await page.evalJs('document.querySelector("#p-states [data-go=caption]").click()');
+  await page.wait('document.activeElement?.dataset.tab === "youtube" && !document.querySelector("#pb-caption").hidden');
+  await shot('post-failed-change-caption');
+
+  // the list of accounts could not be read: nothing is said about the sign-in
+  const off = await intercept(page, '*/api/accounts*', () => ({ status: 500, json: { error: 'no' } }));
+  await each(post, 'post-accounts-unread', ids.scheduled, async () => {
+    assert.doesNotMatch(await h2(), /cannot go out/);
+    assert.doesNotMatch(await textOf(page, '.phead'), /not connected/);
+  });
+  await off.off();
 
   // the other buttons of a failed post: under More, opened by keyboard, and it stays open while one of them asks
   await post(ids.failed, 390);

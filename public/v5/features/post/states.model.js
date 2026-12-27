@@ -143,8 +143,10 @@ export const linesFor = (states, rows) => Object.freeze(states.map((s) => (s.aga
   ? Object.freeze({ ...s, todo: S.blocked, act: withoutSend(s.act) })
   : s)));
 
+/** A used-up limit: nothing on the row helps now, the time offered below is after it. */
+export const waitsForLimit = (why) => why.cause === 'limit' && why.wait;
 /** A failed post's row has the screen's black button (Try again or Connect again): the post bar's button is then not black. */
-export const rowLeads = (states, rows) => linesFor(states, rows).some((s) => Boolean(s.why) && (Boolean(s.why.connect) || s.why.hand || Boolean(s.why.fix) || s.act.primary?.kind === 'tryAgain'));
+export const rowLeads = (states, rows) => linesFor(states, rows).some((s) => Boolean(s.why) && (Boolean(s.why.connect) || s.why.hand || Boolean(s.why.fix) || (s.act.primary?.kind === 'tryAgain' && !waitsForLimit(s.why))));
 
 /**
  * The screen then has no post button: there are posts to show and either no approval can be given any more (closed), or no

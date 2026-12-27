@@ -5,6 +5,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { afterPost } from '../../strings/en.after-post.js';
 import { postExtra } from '../../strings/en.post-extra.js';
 import { buttonsOf } from './after-post.model.js';
+import { waitsForLimit } from './states.model.js';
 import { CHECK_POST } from '../../strings/en.check-post.js';
 
 const A = afterPost;
@@ -40,7 +41,7 @@ function failedButtons(entry, after) {
   const connect = entry.why.connect;
   const { hand, fix, wait } = entry.why;
   // One button, the way that works: connect, upload it himself, change what was refused, or send it again.
-  const lead = connect || fix ? null : (hand ? list.find((a) => a.kind === 'postedMyself') : list[0]?.kind === 'tryAgain' ? list[0] : null) ?? null;
+  const lead = connect || fix || waitsForLimit(entry.why) ? null : (hand ? list.find((a) => a.kind === 'postedMyself') : list[0]?.kind === 'tryAgain' ? list[0] : null) ?? null;
   const rest = list.filter((a) => a !== lead);
   const busy = after.state.action?.key === entry.key && Boolean(after.state.step || after.state.busy || after.state.error);
   const open = busy || Boolean(after.moreOpen?.includes(entry.key));
