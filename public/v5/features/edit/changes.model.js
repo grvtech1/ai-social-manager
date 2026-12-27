@@ -28,7 +28,7 @@ export function actionOf(item) {
   const kinds = Array.isArray(item.commandKinds) && item.commandKinds.length ? item.commandKinds : [item.type];
   const names = [...new Set(kinds.map((k) => (item.back && own(C.back, k)) || own(C.actions, k) || C.other))];
   if (names.length === 1) return names[0];
-  const shown = names.slice(0, NAMES_SHOWN).map((n, i) => (i ? lower(n) : n)).join(', ');
+  const shown = names.slice(0, NAMES_SHOWN).map(lower).join(', ');
   return fmt(C.many, { n: kinds.length, what: names.length > NAMES_SHOWN ? `${shown}…` : shown });
 }
 
@@ -64,7 +64,7 @@ export function linesOfSpots(spots, doc, roll = null) {
 export function quoteOf(doc, k) {
   const words = doc.lines[k]?.words ?? [];
   const head = words.slice(0, QUOTE_WORDS).map((i) => doc.words[i].text).join(' ');
-  return words.length > QUOTE_WORDS ? `${head}…` : head;
+  return words.length > QUOTE_WORDS ? `${head.replace(/[.,;:!?।]+$/, '')}…` : head;
 }
 
 function placeOf(spots, doc, roll) {

@@ -36,7 +36,7 @@ function rowView(row, { open, detail, busy, locked }) {
 /** rows: rowsOf(); open: the number of the opened step or null; say: { text, bad } or null. */
 export function changesPanel({ rows, open = null, detail = null, say = null, busy = false, locked = false }) {
   const list = rows.length
-    ? html`<p class="fxp-help">${C.since}</p><ol class="chg-list" reversed>${rows.map((r) => rowView(r, { open, detail, busy, locked }))}</ol>`
+    ? html`<p class="fxp-help">${C.since}</p><ol class="chg-list">${rows.map((r) => rowView(r, { open, detail, busy, locked }))}</ol>`
     : html`<p class="fxp-help">${C.empty}</p>`;
   return html`<section class="fxp chg" aria-labelledby="e-chg-title"><div class="fxp-head"><h2 id="e-chg-title" tabindex="-1">${C.title}</h2><button type="button" class="btn sm" data-chg="close">${C.close}</button></div>${say ? html`<p class="say${say.bad ? ' bad' : ''}">${say.text}</p>` : ''}${list}</section>`;
 }

@@ -35,7 +35,7 @@ test('the rows: newest first, what it was, at which sentence, when and who, and 
 test('a long sentence is named by its first words', () => {
   const long = withPlan((plan) => ({ ...plan, lines: [{ ...plan.lines[0], end: WORDS[17].end }] }));
   const one = buildDoc({ pkg: long, take: TAKE, rules: RULES });
-  assert.equal(rowsOf({ history: [step('line.decision', { spots: [{ lineId: 'l1' }] })], doc: one, now: NOW })[0].place.quote, 'Hi dosto, toh ChatGPT se PDF nahi.…');
+  assert.equal(rowsOf({ history: [step('line.decision', { spots: [{ lineId: 'l1' }] })], doc: one, now: NOW })[0].place.quote, 'Hi dosto, toh ChatGPT se PDF nahi…');
 });
 
 test('a word of another take names no sentence; a video of several takes is told in screen words', () => {
@@ -49,7 +49,7 @@ test('what one press did: its own name, putting back, a clean up, several things
   assert.equal(actionOf(step('words.cut', { commandKinds: ['words.cut', 'words.cut'] })), 'Cut words');
   assert.equal(actionOf(step('words.cut', { kind: 'cleanup', commandKinds: ['words.cut', 'speed.range'] })), 'Cleaned up the recording');
   assert.equal(actionOf(step('words.cut', { kind: 'roll' })), 'Cut words');
-  assert.equal(actionOf(step('pace.set', { commandKinds: ['pace.set', 'music.set'] })), '2 changes: Changed the speed of the video, changed the music');
+  assert.equal(actionOf(step('pace.set', { commandKinds: ['pace.set', 'music.set'] })), '2 changes: changed the speed of the video, changed the music');
   assert.equal(actionOf(step('new.thing')), 'A change');
 });
 

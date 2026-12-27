@@ -17,8 +17,10 @@
 .chg-card dl { display: grid; gap: 6px; margin: 4px 0 0; }
 .chg-side dt { font-size: var(--fs-help); color: var(--muted); }
 .chg-side dd { margin: 0; font-size: var(--fs-body); line-height: 1.6; overflow-wrap: anywhere; }
-.chg-side del { color: var(--red); background: var(--red-bg); text-decoration-thickness: 2px; }
-.chg-side ins { background: var(--yellow); text-decoration: none; }
+/* the words this change is about: what it takes out stands marked in red on the side that still has it, what it puts back in yellow. Not struck
+   through: on that side the word is there. */
+.chg-side del { color: var(--red); background: var(--red-bg); font-weight: 700; text-decoration: underline 2px; }
+.chg-side ins { background: var(--yellow); font-weight: 700; text-decoration: none; }
 .chg-back { display: grid; gap: 6px; }
 
 /* the speed of the whole video: each choice with the length it gives */
