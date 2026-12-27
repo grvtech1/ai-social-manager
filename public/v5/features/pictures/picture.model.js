@@ -57,8 +57,8 @@ export function pictureModel(d, { keep = [] } = {}) {
   });
 }
 
-/** How long the page waits before it reads the post again: null when nothing is running (it does not ask), a minute when the job is paused, a few seconds otherwise. */
-export const pollMs = (d) => (!d?.job ? null : d.job.status === 'paused' ? 60_000 : 3000);
+/** How long the page waits before it reads the post again (a job, or the checks of an imported design): null when nothing is running (it does not ask), a minute when the job is paused, a few seconds otherwise. */
+export const pollMs = (d) => (d?.job ? (d.job.status === 'paused' ? 60_000 : 3000) : d?.checking ? 3000 : null);
 
 /** The slide an arrow key (or Home or End) moves to: one step at a time, never past the ends; any other key keeps the slide. */
 export function slideKey(index, key, count) {

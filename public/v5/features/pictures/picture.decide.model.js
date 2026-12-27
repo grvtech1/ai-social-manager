@@ -8,6 +8,7 @@ import { MAKE } from '../../strings/en.pictures-make.js';
 import { isPosted, rowsOf } from './picture.rows.model.js';
 import { canWriteAgain, isSetAside } from './again.model.js';
 import { smallOnPhone } from './small.model.js';
+import { MORE } from '../../strings/en.pictures-more.js';
 
 const A = PIC.act;
 const N = PIC.next;
@@ -66,7 +67,8 @@ function wayOut(d, { held, busy }) {
 function mainOf(step, d, m, rows, { held, busy, blocked }) {
   if (step === 'making' && d.spec) return { key: 'approve', label: A.approve, disabled: true, reason: PIC.edit.approveDrawing, platforms: [] };
   if (step === 'review') {
-    const reason = blocked || (!d.spec ? PIC.rows.noSpec : m.noSlides ? PIC.slide.none : null);
+    const unchecked = d.importStatus === 'saved_unchecked' ? MORE.imported.blocked : null; // the server refuses it until its checks are done
+    const reason = blocked || unchecked || (!d.spec ? PIC.rows.noSpec : m.noSlides ? PIC.slide.none : null);
     const small = reason || held || busy ? '' : smallOnPhone(d); // a short guide with small letters: Approve says so, and he may all the same
     return { key: 'approve', label: busy === 'approve' ? A.approving : A.approve, disabled: Boolean(reason || small) || Boolean(busy) || Boolean(held), reason: held || reason || small || null, platforms: [], ...(small ? { anyway: true } : {}) };
   }

@@ -67,6 +67,7 @@ export const MORE = Object.freeze({
     anyway: 'Approve with small letters',
   }),
   imported: Object.freeze({
+    why: 'Imported, so it stays as it is.',
     copy: 'Make a copy I can change',
     copying: 'Making the copy…',
     copyNote: 'The copy is a new post. This design stays as it is.',

@@ -49,10 +49,11 @@ export async function mountPicture(view, id) {
   const slides = wireSlides({ view, at: () => active, slides: () => model?.slides ?? [], set: (i) => { active = i; edit?.show(i); }, signal: stop.signal });
 
   const calls = Object.freeze({ ...picturesApi(api, id, () => raw?.specHash), options: () => loadOptions(api), writeAgain: (words) => writeAgain(api, id, words), drawAgain: () => drawAgain(api, id) });
+  const go = (next) => { if (still()) window.location.hash = `#/pictures/${next}`; }; // he left meanwhile: the list shows the new post being made
   const flow = createFlow({
     calls, detail: () => raw, reload: async () => { await read(); schedule(); }, block: () => edit?.block() ?? '',
     onChange: (st, part) => (part === 'again' ? paintAgain(st) : paint()),
-    go: (next) => { if (still()) window.location.hash = `#/pictures/${next}`; }, // he left meanwhile: the list shows the new post being made
+    go,
   });
   const decideWire = wireDecide({ view, flow, ui, signal: stop.signal });
 
@@ -66,7 +67,7 @@ export async function mountPicture(view, id) {
     edit?.showing(model.total); // the text panel walks by itself when there are fewer pictures than slides
     const c = flow.choices();
     const st = flow.state();
-    const markup = String(pictureView(model, { active, next: nextView(c, st, ui), bar: barView(c, st), ask: askView(c, st), edit: edit?.parts() ?? null, desk: desk ? slidesDesk.markup(rewriteRow(c), more.desk()) : null }));
+    const markup = String(pictureView(model, { active, next: nextView(c, st, ui), bar: barView(c, st), ask: askView(c, st), edit: edit ? more.parts(edit.parts()) : null, desk: desk ? slidesDesk.markup(rewriteRow(c), more.desk()) : null }));
     if (edit) edit.around(() => (desk ? aroundRow(view, () => draw(markup, true)) : draw(markup))); else draw(markup);
     view.removeAttribute('aria-busy');
     afterPaint(view, st, decideWire.opener());
@@ -107,7 +108,7 @@ export async function mountPicture(view, id) {
       const reload = async () => { await read(); schedule(); };
       edit = mountEditing({ view, id, raw, read, getRaw: () => raw, repaint: paint, patchBar, onSaved: () => { read().then(() => schedule()).catch(() => {}); }, signal: stop.signal });
       slidesDesk = mountArrange({ view, editor: edit.editor, getRaw: () => raw, getShown: () => shown, useLine: (body) => useLine(api, id, body), reload, repaint: paint, signal: stop.signal });
-      more = mountMore({ view, id, editor: edit.editor, raw: () => raw, reload, repaint: paint, at: () => slidesDesk.at(), signal: stop.signal });
+      more = mountMore({ view, id, editor: edit.editor, raw: () => raw, reload, repaint: paint, at: () => slidesDesk.at(), go, signal: stop.signal });
       active = Math.min(edit.slideOn(), Math.max(0, model.total - 1)); // text brought back from a later slide opens on that slide
     }
     edit.showing(model.total);
