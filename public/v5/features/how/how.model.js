@@ -179,6 +179,15 @@ export function changesOf(screen, draft) {
 
 export const changed = (screen, draft) => Object.keys(changesOf(screen, draft)).length > 0;
 
+/** True when the press would end his OK on the video, and with it the posts that wait. */
+export const endsOk = (check) => Boolean(check?.approvalId) || (check?.waitingPostIds?.length ?? 0) > 0;
+
+/** What the press names so that the server ends exactly the OK and the posts he was asked about, and no others. */
+export const namedOf = (check) => (endsOk(check) ? { expectedApprovalId: check.approvalId, expectedWaitingPostIds: check.waitingPostIds } : {});
+
+/** Whether he is asked before the press. */
+export const asksFirst = (screen, check) => screen.dirty || endsOk(check);
+
 /** True when the drawing of `view` shows him at all. */
 const showsHim = (screen, draft, view) => {
   const now = effective(screen, draft);

@@ -129,7 +129,7 @@ export async function mount(view, route) {
     see: (el) => draftTo(seeView(state.draft, `line:${el.dataset.line}`)),
     reset: () => { draftTo(seeView(startDraft(state.screen), state.draft.view)); focus(`mode-${state.screen.mode}`); },
     use: async () => { await press.use(); if (state.ui.asking) focus('back'); },
-    anyway: () => press.save(),
+    anyway: async () => { await press.save(); if (state.ui.asking) focus('back'); },
     back: () => { setUi({ asking: false }); focus('use'); },
     reload: () => { put('state', loadingView()); load(); },
     'leave-yes': () => answerLeave?.(true),

@@ -8,9 +8,9 @@ import {
   LOCKED, assertPresenterChoice, assertUnchanged, cardStyleStep, editablePackage, layoutStep, lookStep, noteChange,
   planHeldFor, presenterStep, saveAndRender, splitOrderStep, usesAppVoice, waitingFor,
 } from './presenter-actions.js';
-import { getItem } from './store.js';
+import { editCost, getItem } from './store.js';
 import { recordDecision } from '../analytics/edit-learning.js';
-import { conflict, invalid } from '../core/errors.js';
+import { AppError, conflict, invalid } from '../core/errors.js';
 
 const TAKE_BACK = 'Take the OK back on Check first, then change how it looks.';
 // What he is told for a video that may not change any more (LOCKED in presenter-actions.js).
@@ -31,6 +31,18 @@ function startOf(db, contentId, versionId) {
   const pkg = editablePackage(db, contentId);
   assertUnchanged(db, contentId, versionId, 'The script changed while this was open. Open How it looks again.');
   return pkg;
+}
+
+/**
+ * A new version takes his OK back and cancels the posts that wait (store.js addVersion), also on a video whose state does not
+ * say so (one platform failed for good, another is still planned). The page must name exactly these, so that he was asked
+ * about them; this is how PUT .../package has it.
+ */
+function assertNamed(db, contentId, { expectedApprovalId = null, expectedWaitingPostIds = [] }) {
+  const { approvalId, waitingPostIds } = editCost(db, contentId);
+  const same = expectedApprovalId === approvalId && expectedWaitingPostIds.length === waitingPostIds.length
+    && waitingPostIds.every((id) => expectedWaitingPostIds.includes(id));
+  if (!same) throw new AppError('approval_changed', 'The OK or the waiting posts of this video changed since you opened it. Nothing was saved.', { status: 409 });
 }
 
 /** His presenter choice over what the video has: what he leaves out stays. The same choice again changes nothing. */
@@ -76,8 +88,9 @@ function planHow(db, settings, contentId, choice) {
 }
 
 /**
- * What the press would do, with nothing saved: { unchanged: true } or { changed, waitingFor, appVoice, endsPlanOk }.
- * `appVoice`: his own sound is replaced by the app's voice. `endsPlanOk`: his OK on the picture plan ends.
+ * What the press would do, with nothing saved: { unchanged: true } or { changed, waitingFor, appVoice, endsPlanOk,
+ * approvalId, waitingPostIds }. `appVoice`: his own sound is replaced by the app's voice. `endsPlanOk`: his OK on the picture
+ * plan ends. `approvalId`, `waitingPostIds`: his OK on the video and the posts that would be cancelled with it.
  */
 export function checkHow(db, settings, contentId, choice) {
   const { pkg, next, changed } = planHow(db, settings, contentId, choice);
@@ -88,6 +101,7 @@ export function checkHow(db, settings, contentId, choice) {
     waitingFor: waitingFor(db, settings, contentId, after) ?? (planHeldFor(db, settings, contentId, after) ? PLAN_WAIT : null),
     appVoice: !usesAppVoice(db, settings, contentId, pkg) && usesAppVoice(db, settings, contentId, after),
     endsPlanOk: Boolean(pkg.fullAi) && planApproved(pkg) && !planApproved(after),
+    ...editCost(db, contentId),
   };
 }
 
@@ -95,6 +109,7 @@ export function checkHow(db, settings, contentId, choice) {
 export function saveHow(db, settings, contentId, choice) {
   const { pkg, next, changed, results } = planHow(db, settings, contentId, choice);
   if (!changed.length) return { unchanged: true };
+  assertNamed(db, contentId, choice);
   const saved = saveAndRender(db, settings, contentId, next, `How it looks: ${changed.map((c) => NOTE[c]).join(', ')}`);
   for (const step of results) {
     if (step.decision) recordDecision(db, contentId, ...step.decision);

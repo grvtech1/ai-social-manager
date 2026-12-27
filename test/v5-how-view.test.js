@@ -72,7 +72,7 @@ test('one main button; off until the choices are checked, on a phone, or with no
   assert.equal([...press(UI).matchAll(/class="btn y"/g)].length, 1);
   assert.doesNotMatch(press(UI), /data-act="use"[^>]*aria-disabled/);
   for (const off of [press({ ...UI, check: null }), press(UI, false), press({ ...UI, checkError: 'No.' }), press(UI, true, screen({ canWrite: false }))]) assert.match(off, /data-act="use"[^>]*aria-disabled="true"/);
-  const asking = press({ ...UI, asking: true });
+  const asking = press({ ...UI, asking: true }, true, screen({ dirty: true }));
   assert.match(asking, /role="alertdialog"/);
   assert.match(asking, /href="#\/edit\/cnt_1"/);
 });

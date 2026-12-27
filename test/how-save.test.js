@@ -96,7 +96,7 @@ test('an approved video says to take the OK back, and saves nothing', () => {
 test('the check says what a press would start and saves nothing', () => {
   const v = cameraVideo();
   nothingSaved(v, () => {
-    assert.deepEqual(check(v, { cardStyle: 'blue' }), { changed: ['cardStyle'], waitingFor: null, appVoice: false, endsPlanOk: false });
+    assert.deepEqual(check(v, { cardStyle: 'blue' }), { changed: ['cardStyle'], waitingFor: null, appVoice: false, endsPlanOk: false, approvalId: null, waitingPostIds: [] });
     assert.deepEqual(check(v, { cardStyle: 'auto' }), { unchanged: true });
   });
   assert.equal(v.db.get("SELECT COUNT(*) AS n FROM edit_decisions").n, 0, 'nothing is learned from a look');

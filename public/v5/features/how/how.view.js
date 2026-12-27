@@ -5,7 +5,7 @@ import { placeNames } from '../../core/place-names.js';
 import { fmt } from '../../strings/en.js';
 import { HOW as W } from '../../strings/en.how.js';
 import { icon } from '../../ui/icons.js';
-import { CARDS, LOOKS, ORDERS, ROOMS, controlsOf, effective } from './how.model.js';
+import { CARDS, LOOKS, ORDERS, ROOMS, controlsOf, effective, endsOk } from './how.model.js';
 import { cardPrint } from './how.sketch.js';
 
 const off = (yes) => (yes ? html` aria-disabled="true"` : '');
@@ -69,6 +69,15 @@ export function firstView(screen, draft) {
   return strip('coldOpen', W.first.title, options, note);
 }
 
+/** What the press would end or start that he must say yes to, as the check found it. */
+function costs(screen, check) {
+  const P = W.press;
+  return [
+    endsOk(check) ? (check.waitingPostIds?.length ? P.endsOkPosts : P.endsOk) : null,
+    screen.dirty ? P.dirty : null,
+  ].filter(Boolean);
+}
+
 /** What the press starts and ends, one sentence after another. `ui.check` is the server's answer for exactly these choices. */
 export function sayPress(screen, draft, ui, somethingChanged) {
   const P = W.press;
@@ -82,7 +91,7 @@ export function sayPress(screen, draft, ui, somethingChanged) {
     waitingFor ? fmt(P.waits, { what: placeNames(waitingFor) }) : P.starts,
     appVoice ? P.appVoice : null,
     endsPlanOk ? P.endsPlan : null,
-    screen.dirty ? P.dirty : null,
+    ...costs(screen, ui.check),
   ].filter(Boolean);
 }
 
@@ -93,7 +102,7 @@ export function pressView(screen, draft, ui, somethingChanged) {
   const openCheck = ui.done && !somethingChanged ? html`<a class="btn" href="#/review/${encodeURIComponent(screen.id)}">${W.openCheck}</a>` : null;
   const error = ui.saveError ? html`<p class="hw-said bad" role="alert">${ui.saveError}</p>` : null;
   if (ui.asking) {
-    return html`${error}<div class="hw-ask" role="alertdialog" aria-labelledby="hw-ask-t"><p id="hw-ask-t">${P.ask}</p><button type="button" class="btn y" data-act="anyway" data-focus="anyway">${P.anyway}</button><a class="btn" href="#/edit/${encodeURIComponent(screen.id)}">${P.finish}</a><button type="button" class="btn" data-act="back" data-focus="back">${P.keep}</button></div>`;
+    return html`${error}<div class="hw-ask" role="alertdialog" aria-labelledby="hw-ask-t"><p id="hw-ask-t">${costs(screen, ui.check).map((s) => html`<span>${s}</span> `)}${P.ask}</p><button type="button" class="btn y" data-act="anyway" data-focus="anyway">${P.anyway}</button>${screen.dirty ? html`<a class="btn" href="#/edit/${encodeURIComponent(screen.id)}">${P.finish}</a>` : null}<button type="button" class="btn" data-act="back" data-focus="back">${P.keep}</button></div>`;
   }
   return html`${error}<div class="hw-foot"><p class="hw-say">${says.map((s) => html`<span>${s}</span> `)}</p>${openCheck}${somethingChanged ? html`<button type="button" class="btn" data-act="reset" data-focus="reset">${P.reset}</button>` : null}<button type="button" class="btn y" data-act="use" data-focus="use"${off(!ready || ui.saving)}>${ui.saving ? P.saving : P.use}</button></div>`;
 }
