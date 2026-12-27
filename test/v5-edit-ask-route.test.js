@@ -142,7 +142,7 @@ test('no change found: the reason is told and he can ask for something else', as
   await p.click({ askfor: 'open' });
   assert.match(panel(p), /No change was found for this\./);
   assert.match(panel(p), /Nothing is said twice\./);
-  assert.match(panel(p), /<textarea/);
+  assert.match(panel(p), /<textarea[^>]*>[^<]{3,}<\/textarea>/, 'his wish stands there, to be said in another way');
 });
 
 test('a failure and the limit of an hour are told in plain words, and he can ask again', async (t) => {

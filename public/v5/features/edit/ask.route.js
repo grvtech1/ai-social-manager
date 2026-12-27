@@ -184,7 +184,7 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, o
       form: { text: seed, wishes: wishesFor(state().s.pkg), reader: view?.reader, again: ['failed', 'stale', 'ready'].includes(is), main: !quiet() && !(done && done.rev === rev()), busy } });
   }
   /** The wish he asked with stands in the box again when it got no answer he could use. */
-  function fillBox() { if (!text && ['failed', 'stale'].includes(phase())) text = String(view.request ?? '').slice(0, SUGGEST_LIMITS.ASK_MAX); seed = text; }
+  function fillBox() { if (!text && (['failed', 'stale'].includes(phase()) || (phase() === 'ready' && !items().length))) text = String(view.request ?? '').slice(0, SUGGEST_LIMITS.ASK_MAX); seed = text; }
 
   function drawLine() {
     const slot = $('#e-askline');
