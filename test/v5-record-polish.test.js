@@ -70,6 +70,12 @@ test('the button that records stands in its own bar (the phone keeps it at the b
   }
 });
 
+test('with a take that waits and the microphone closed, only Use this take is black', () => {
+  const out = blacks(draw({ st: C.addTake(C.initial(), C.WHOLE, take('a')) }));
+  assert.equal(out.length, 1);
+  assert.match(out[0], /data-act="use"/);
+});
+
 test('the step bar of the other screens stands on Record with step 2 lit, and Script is a way back', () => {
   const out = draw();
   assert.match(out, /<li class="st now" aria-current="step"><b>2<\/b>/);

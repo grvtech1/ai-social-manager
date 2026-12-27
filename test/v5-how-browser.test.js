@@ -88,7 +88,7 @@ test('how it looks: the drawing follows each choice and one press saves them all
     assert.match(await sentence(), /Line 2: You on top, the card below\./);
     await says('Nothing changed yet.');
     assert.match(await page.evalJs("document.querySelector('.hw-s-mode').textContent"), /File: made-up-recording[.]mp4/);
-    assert.equal(await page.evalJs("document.querySelector('[data-act=\"use\"]').getAttribute('aria-disabled')"), 'true');
+    assert.equal(await page.evalJs("document.querySelector('[data-act=\"use\"]')"), null, 'nothing changed: no grey button');
     assert.equal(versions(), before);
     await picture('open-1440');
   });

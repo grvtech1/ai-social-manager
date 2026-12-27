@@ -104,12 +104,14 @@ export function pressView(screen, draft, ui, somethingChanged) {
   const P = W.press;
   const says = sayPress(screen, draft, ui, somethingChanged);
   const ready = screen.laptop && somethingChanged && ui.check && !ui.check.unchanged && !ui.checkError;
-  const openCheck = ui.done && !somethingChanged ? html`<a class="btn" href="#/review/${encodeURIComponent(screen.id)}">${W.openCheck}</a>` : null;
+  const openCheck = ui.done && !somethingChanged ? html`<a class="btn k" href="#/review/${encodeURIComponent(screen.id)}">${W.openCheck}</a>` : null; // after a save: the next step
+  // with nothing changed (or on the phone) there is nothing to press: the sentence says why, in place of a grey button
+  const use = screen.laptop && somethingChanged ? html`<button type="button" class="btn y" data-act="use" data-focus="use"${off(!ready || ui.saving)}>${ui.saving ? P.saving : P.use}</button>` : null;
   const error = ui.saveError ? html`<p class="hw-said bad" role="alert">${ui.saveError}${toEditView({ toEdit: ui.toEdit ? screen.id : null })}</p>` : null;
   if (ui.asking) {
     return html`${error}<div class="hw-ask" role="alertdialog" aria-labelledby="hw-ask-t"><p id="hw-ask-t">${costs(ui.check).map((s) => html`<span>${s}</span> `)}${P.ask}</p><button type="button" class="btn y" data-act="anyway" data-focus="anyway">${P.anyway}</button><button type="button" class="btn" data-act="back" data-focus="back">${P.keep}</button></div>`;
   }
-  return html`${error}<div class="hw-foot"><p class="hw-say">${says.map((s) => html`<span>${s}</span> `)}</p>${openCheck}${somethingChanged ? html`<button type="button" class="btn" data-act="reset" data-focus="reset">${P.reset}</button>` : null}<button type="button" class="btn y" data-act="use" data-focus="use"${off(!ready || ui.saving)}>${ui.saving ? P.saving : P.use}</button></div>`;
+  return html`${error}<div class="hw-foot"><p class="hw-say">${says.map((s) => html`<span>${s}</span> `)}</p>${openCheck}${somethingChanged ? html`<button type="button" class="btn" data-act="reset" data-focus="reset">${P.reset}</button>` : null}${use}</div>`;
 }
 
 export const leaveView = () => html`<div class="hw-ask hw-leave" role="alertdialog" aria-labelledby="hw-leave-t"><p id="hw-leave-t">${W.leave.text}</p><button type="button" class="btn" data-act="leave-yes" data-focus="leave-yes">${W.leave.yes}</button><button type="button" class="btn k" data-act="leave-no" data-focus="leave-no">${W.leave.no}</button></div>`;
