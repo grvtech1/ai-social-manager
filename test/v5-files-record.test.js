@@ -7,6 +7,7 @@ import { createScreenSession } from '../public/v5/features/files/record.session.
 import { MAX_MS, clockOf, fileNameOf, pickType, uploadParams } from '../public/v5/features/files/record.model.js';
 import { RECORD_DIALOG, recordBodyView } from '../public/v5/features/files/record.view.js';
 import { headView } from '../public/v5/features/files/files.view.js';
+import { RECORDING } from '../public/v5/strings/en.files-more.js';
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -188,4 +189,8 @@ test('on the phone there is no way to record, and it says where', () => {
   assert.doesNotMatch(phone, /data-act="(record|stock)"/);
   assert.match(phone, /done at the laptop/);
   assert.match(String(headView()), /data-act="record"/);
+});
+
+test('the promise says the one way it leaves: a video that uses it, made in the cloud', () => {
+  assert.equal(RECORDING.stays, 'The recording stays on this laptop unless a video that uses it is made in the cloud.');
 });

@@ -275,3 +275,20 @@ test('a voice upload whose promise broke during the upload: kept, not added, no 
   assert.equal(jobsOf(f.db, 'content.render').length, 0, 'the video is not made again');
   assert.equal(getItem(f.db, f.id).state_reason, PROMISE_BROKEN_VOICE);
 });
+
+test('the "kept, not sent" answer to the phone names no path on the laptop', { skip: SKIP }, async () => {
+  const f = setup({ cloud: { enabled: false } });
+  const key = recordTruth(f.db, f.live.settings, KAGGLE, { contentId: f.id, viaPhone: true }).keys.camera;
+  const bytes = await recordingFile();
+  const req = Object.assign(new PassThrough(), { viaPhone: true });
+  const pending = post(f.router, upUrl(f.id, key), req);
+  req.write(bytes.subarray(0, 100));
+  await new Promise((r) => setTimeout(r, 30));
+  f.change({ cloud: { enabled: true } });
+  req.end(bytes.subarray(100));
+  const up = await pending;
+  assert.equal(up.status, 201, JSON.stringify(up.body.error));
+  assert.equal(up.body.data.promiseBroken, true);
+  assert.equal(up.body.data.path, undefined);
+  assert.ok(!JSON.stringify(up.body).includes(JSON.stringify(paths.data).slice(1, -1)));
+});

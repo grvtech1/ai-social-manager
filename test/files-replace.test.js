@@ -9,12 +9,14 @@ import { settingsFor } from './helpers.js';
 import { createRouter } from '../src/web/http.js';
 import { registerFiles } from '../src/web/api-files.js';
 import { replaceChoices } from '../src/content/files-replace.js';
-import { relinkTolerance } from '../src/content/edit-drafts.js';
+import { prepareEditorCommand, relinkTolerance } from '../src/content/edit-drafts.js';
+import crypto from 'node:crypto';
 import { phoneBlocked } from '../src/web/phone.js';
 
 const look = Object.freeze({ url: (file) => `/files/${file.split(/[\\/]/).pop()}`, exists: (file) => fs.existsSync(file) });
 const uses = (...ids) => ({ scenes: ids.map((assetId) => ({ broll: { assetId } })) });
 const file = (db, over) => addFile(db, { kind: 'screen_recording', content: 'cnt_one', meta: { durationS: 60 }, ...over });
+const sha = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 
 function setup() {
   const db = filesDb();
@@ -113,4 +115,44 @@ test('the download is done at the laptop only; the lists can be read from the ph
   assert.ok(phoneBlocked('POST', '/api/files/stock'));
   assert.ok(!phoneBlocked('GET', '/api/files'));
   assert.ok(!phoneBlocked('GET', '/api/files/replace'));
+});
+
+// ---- a take is one reading: its cuts and word times belong to that very file ----
+
+test('a lost take: only the very same file fits, here and in Edit', async () => {
+  const db = filesDb();
+  addVideo(db, 'cnt_one', 'A made-up video', [uses('ast_take00')]);
+  file(db, { id: 'ast_take00', kind: 'take_video', missing: true });
+  const same = file(db, { id: 'ast_take01', kind: 'take_video' });
+  const other = file(db, { id: 'ast_take02', kind: 'take_video' });
+  const bytes = fs.readFileSync(db.get('SELECT path FROM assets WHERE id = ?', same).path);
+  db.run('UPDATE assets SET sha256 = ? WHERE id IN (?, ?)', sha(bytes), 'ast_take00', same);
+  db.run('UPDATE assets SET sha256 = ? WHERE id = ?', sha('another reading'), other);
+  fs.writeFileSync(db.get('SELECT path FROM assets WHERE id = ?', other).path, 'another reading');
+  const why = Object.fromEntries(ask(db, 'ast_take00').choices.map((c) => [c.id, c.why]));
+  assert.deepEqual(why, { [same]: null, [other]: 'otherTake' });
+  const relink = (replacementAssetId) => prepareEditorCommand(db, 'cnt_one', { type: 'asset.relink', assetId: 'ast_take00', replacementAssetId }, { probeMedia: async () => ({ format: { duration: '60' } }) });
+  await assert.rejects(relink(other), /only the very same file/);
+  assert.equal((await relink(same)).verifiedReplacement, same);
+});
+
+// ---- a length the app does not know is not "fits" ----
+
+test('a clip with no stored length is listed as unknown, after the ones that fit', () => {
+  const { db, ids } = setup();
+  const dark = file(db, { name: 'no length.mp4', meta: null });
+  db.run('UPDATE assets SET sha256 = ? WHERE id = ?', sha('another file'), dark); // the fixture gives every file one hash
+  const choices = ask(db).choices;
+  assert.deepEqual(choices.slice(0, 2).map((c) => [c.id, c.why, Boolean(c.unsure)]), [[ids.fits, null, false], [dark, null, true]]);
+});
+
+test('a lost clip with no stored length: nothing is said to fit; a picture has no length to know', () => {
+  const db = filesDb();
+  addVideo(db, 'cnt_one', 'A made-up video', [uses('ast_old01', 'ast_pic01')]);
+  file(db, { id: 'ast_old01', kind: 'stock_video', missing: true, meta: null });
+  db.run('UPDATE assets SET sha256 = ? WHERE id = ?', sha('another clip'), file(db, { kind: 'stock_video' }));
+  assert.deepEqual(ask(db, 'ast_old01').choices.map((c) => [c.why, c.unsure]), [[null, true]]);
+  file(db, { id: 'ast_pic01', kind: 'screenshot', missing: true, meta: null });
+  file(db, { kind: 'screenshot', meta: null });
+  assert.deepEqual(ask(db, 'ast_pic01').choices.map((c) => [c.why, c.unsure]), [[null, undefined]]);
 });

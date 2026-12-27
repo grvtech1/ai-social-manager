@@ -66,3 +66,19 @@ test('a file added for a missing one has its sort chosen already and says which 
   assert.match(view, /value="screen_recording" checked/);
   assert.match(view, /added for the video “A made-up video”/);
 });
+
+test('a file whose length is not known is not listed as one that fits, and can still be picked', () => {
+  const view = String(replaceBodyView(data({ choices: [choice('ok'), choice('dark', null, { seconds: null, unsure: true })] }), ui()));
+  assert.ok(view.indexOf('These fit') < view.indexOf('data-use="ok"'));
+  assert.ok(view.indexOf('data-use="ok"') < view.indexOf('Length not known'), 'under its own heading, after the ones that fit');
+  assert.ok(view.indexOf('Length not known') < view.indexOf('data-use="dark"'));
+  const only = String(replaceBodyView(data({ choices: [choice('dark', null, { seconds: null, unsure: true })] }), ui()));
+  assert.doesNotMatch(only, /These fit/);
+  assert.match(only, /id="fl-rep-before"/);
+});
+
+test('another reading of a lost take says why it cannot stand in', () => {
+  const view = String(replaceBodyView(data({ missing: { id: 'a', kind: 'take_video', name: 'take.mp4', seconds: 40 }, choices: [choice('again', 'otherTake', { kind: 'take_video' })] }), ui()));
+  assert.doesNotMatch(view, /data-use=/);
+  assert.match(view, /Only the very same file fits/);
+});

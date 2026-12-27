@@ -156,6 +156,7 @@ test('stock clips: search, server-side re-lookup, host allow-list, size cap and 
   const asset = await downloadStock({ db, settings, apiKey: 'k', videoId: '11', fetchImpl: fake });
   assert.equal(asset.kind, 'stock_video');
   assert.equal(asset.attribution, 'Video by Asha R on Pexels');
+  assert.ok(JSON.parse(asset.meta_json).durationS > 0.5, 'the length is stored: a clip without one cannot be said to fit a missing one');
   assert.ok(calls.some((c) => c.endsWith('/videos/11')), 'the pick is looked up again by id on the server');
   const again = await downloadStock({ db, settings, apiKey: 'k', videoId: '11', fetchImpl: fake });
   assert.equal(again.id, asset.id, 'downloaded once, reused after');

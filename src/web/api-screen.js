@@ -1,16 +1,17 @@
 // Screen tutorial API: read scan state, trigger a scan, toggle keep on privacy items.
 //
-// GET  /api/assets/:id/screen              → { state, screen, cleanUrl, stale, redraw: { video, again } }
+// GET  /api/assets/:id/screen              → { state, screen, cleanUrl, stale, drawn, redraw: { video, again } }
 // POST /api/assets/:id/screen/scan         → { queued, jobId }
-// POST /api/assets/:id/screen/items/:iid   { keep: boolean } → { queued, jobId } | { unchanged }
+// POST /api/assets/:id/screen/items/:iid   { keep: boolean, at } → { queued, jobId } | { unchanged }; 409 when `at` is
+//                                          not the time of the look the list is from (a new look numbers them again)
 //
 // All laptop-only (phone.js PHONE_BLOCKED list blocks these writes).
 import path from 'node:path';
 import { paths } from '../config.js';
-import { invalid, notFound } from '../core/errors.js';
+import { conflict, invalid, notFound } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
 import { enqueue } from '../jobs/queue.js';
-import { screenMeta, screenRerenderTarget } from '../media/screen-analyze.js';
+import { isDrawn, screenMeta, screenRerenderTarget } from '../media/screen-analyze.js';
 import { mediaUrl, ok, readJson } from './http.js';
 
 // itemId: p followed by 1–4 digits (e.g. p1, p12, p1234).
@@ -98,7 +99,8 @@ export function registerScreen(router, ctx) {
     // stale: the scan was made for another file or with other settings (a word added to "Always blur"), or its clean copy is gone.
     const stale = Boolean(sc) && screenMeta(asset, settings) === null;
     const { video, again } = screenRerenderTarget(db, params.id);
-    ok(res, { state: jobState(db, params.id), screen: publicSc, cleanUrl, stale, redraw: { video, again } });
+    // drawn: false = a choice of his is not in the hidden copy (it waits, or making it failed).
+    ok(res, { state: jobState(db, params.id), screen: publicSc, cleanUrl, stale, drawn: !sc || isDrawn(sc), redraw: { video, again } });
   });
 
   // ---- POST /api/assets/:id/screen/scan ------------------------------------
@@ -128,15 +130,17 @@ export function registerScreen(router, ctx) {
     // Validate itemId format.
     if (!ITEM_ID_RE.test(itemId)) throw invalid('Item id must be p followed by 1–4 digits (e.g. p1, p12)');
 
-    const asset = db.get('SELECT * FROM assets WHERE id = ?', params.id);
-    if (!asset || asset.kind !== 'screen_recording') throw notFound('Screen recording');
-
+    // The body first: nothing is awaited between reading the record and writing it.
     const body = await readJson(req, 4096);
     if (!body || typeof body.keep !== 'boolean') throw invalid('"keep" must be a boolean');
+
+    const asset = db.get('SELECT * FROM assets WHERE id = ?', params.id);
+    if (!asset || asset.kind !== 'screen_recording') throw notFound('Screen recording');
 
     const meta = parseJson(asset.meta_json, {});
     const sc = meta.screen;
     if (!sc) throw notFound('Screen analysis');
+    if (body.at !== sc.at) throw conflict('The recording was looked through again since this list was made. Read the new list, then choose.');
 
     const items = sc.privacy?.items ?? [];
     const item = items.find((it) => it.id === itemId);
@@ -149,13 +153,15 @@ export function registerScreen(router, ctx) {
     const keep = sc.keep ?? [];
     const sameValue = (k) => k.kind === item.kind && k.vk === item.vk;
     const alreadyKept = keep.some(sameValue);
-    if ((body.keep && alreadyKept) || (!body.keep && !alreadyKept)) {
+    // Unchanged only when the drawn copy agrees too: a choice whose redraw failed is pressed again.
+    if (body.keep === alreadyKept && Boolean(item.keep) === body.keep) {
       ok(res, { unchanged: true });
       return;
     }
 
     // Update the keep list (immutable: build a new array).
-    const newKeep = body.keep ? [...keep, { kind: item.kind, vk: item.vk }] : keep.filter((k) => !sameValue(k));
+    const others = keep.filter((k) => !sameValue(k));
+    const newKeep = body.keep ? [...others, { kind: item.kind, vk: item.vk }] : others;
 
     const updatedMeta = { ...meta, screen: { ...sc, keep: newKeep } };
     db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify(updatedMeta), params.id);

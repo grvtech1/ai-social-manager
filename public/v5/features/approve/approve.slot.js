@@ -38,7 +38,7 @@ export const approveSlot = Object.freeze({
     let minutes = was?.minutes ?? '';
     // A note belongs to the press that made it: still the same ticks (nothing changed), or for 'refused' ticks just dropped.
     const same = ticks === was?.ticks;
-    let say = was?.note === 'unknown' ? (same ? A.unknown : '') : was?.note === 'refused' ? (same ? A.refused : A.changed) : '';
+    let say = was?.note === 'unknown' ? (same ? A.unknown : '') : was?.note === 'refused' ? (same ? was.why || A.refused : A.changed) : '';
     const keep = (next) => { ticks = next; memo.set(Object.freeze({ ticks, note: '', minutes })); };
     keep(ticks);
 
@@ -115,7 +115,9 @@ export const approveSlot = Object.freeze({
       } catch (err) {
         if (!alive) return;
         busy = false;
-        memo.set(Object.freeze({ ticks, note: unknownEnd(err) ? 'unknown' : 'refused', minutes }));
+        // A hidden copy that still waits greys nothing out, so the server's own sentence is what says why (screen-hold.js).
+        const why = err?.code === 'screen_waiting' ? err.message : '';
+        memo.set(Object.freeze({ ticks, note: unknownEnd(err) ? 'unknown' : 'refused', why, minutes }));
         await reload();
       } finally {
         onBusy(false);

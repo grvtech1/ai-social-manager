@@ -52,11 +52,14 @@ export function replaceBodyView(data, ui) {
   }
   const head = html`<p class="fl-rep-lead">${fmt(R.missing, { name: nameOf(data.missing), video: videoName(data.video) })}</p>`;
   if (data.problem) return html`<div class="fl-rep-text"><p>${R.problems[data.problem]}</p><a class="btn" href="${edit}">${R.openEdit}</a></div>`;
-  const fits = data.choices.filter((c) => !c.why);
+  const usable = data.choices.filter((c) => !c.why);
+  const fits = usable.filter((c) => !c.unsure);
+  const unsure = usable.filter((c) => c.unsure);
   const others = data.choices.filter((c) => c.why);
   return html`<div class="fl-rep-text">${head}${ui.note ? html`<p class="fl-got">${ui.note}</p>` : ''}${ui.problem ? html`<p class="fl-problem" role="alert">${ui.problem}</p>` : ''}
-${fits.length ? html`<p class="fl-help" id="fl-rep-before">${R.before}</p><h3>${R.fits}</h3>` : html`<p>${R.noneFit}</p>`}</div>
+${usable.length ? html`<p class="fl-help" id="fl-rep-before">${R.before}</p>` : ''}${fits.length ? html`<h3>${R.fits}</h3>` : html`<p>${R.noneFit}</p>`}</div>
 ${fits.length ? html`<ul class="fl-fits">${fits.map((choice) => fitView(choice, ui.busy))}</ul>` : ''}
-<div class="fl-rep-ways">${waysView(data, !fits.length)}</div>
+${unsure.length ? html`<div class="fl-rep-text"><h3>${R.unsure}</h3><p class="fl-help">${R.unsureHelp}</p></div><ul class="fl-fits">${unsure.map((choice) => fitView(choice, ui.busy))}</ul>` : ''}
+<div class="fl-rep-ways">${waysView(data, !usable.length)}</div>
 ${others.length ? html`<details class="fl-others"><summary>${others.length === 1 ? R.otherOne : fmt(R.others, { n: others.length })}</summary><ul>${others.map((c) => html`<li><b>${nameOf(c)}</b> <span>${whyText(c, data)}</span></li>`)}</ul></details>` : ''}`;
 }

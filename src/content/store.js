@@ -2,7 +2,7 @@
 import { withDelivery } from './delivery.js';
 import fs from 'node:fs';
 import { canonicalJson, newId, nowIso, parseJson, sha256, sha256File } from '../core/util.js';
-import { conflict, invalid, notFound } from '../core/errors.js';
+import { AppError, conflict, invalid, notFound } from '../core/errors.js';
 import { transition } from './states.js';
 import { validatePackage } from './package-schema.js';
 import { settleApproval } from './plan-approval.js';
@@ -16,6 +16,7 @@ import { chosenCoverSha } from '../media/cover-choice.js';
 import { manualCheckState } from '../publishing/post-check.js';
 import { noteWithCarry, planEffectsCarry, saveEffectsCarry } from '../moves/carry-store.js';
 import { flagPackage } from './hook-answer.js';
+import { screenHold } from './screen-hold.js';
 
 export function packageHash(pkg) {
   return sha256(canonicalJson(pkg));
@@ -269,6 +270,9 @@ export async function approve(db, contentId, { versionId, acknowledged = [], ove
     }
     // The overrides and ticks were checked against this QC report: one that ran again meanwhile is reviewed first.
     if (latestQc(db, versionId)?.id !== qc.id) throw conflict('Quality checks ran again while approval was being checked', 'Review the new quality checks.');
+    // Once approved it is never made again: a hidden copy or a new render that still waits holds it (screen-hold.js).
+    const held = screenHold(db, contentId, fresh);
+    if (held) throw new AppError('screen_waiting', held, { status: 409 });
     const id = newId('apr');
     db.run(
       `INSERT INTO approvals (id, content_id, version_id, render_id, content_hash, video_sha256, cover_sha256, decision, reviewer, note, acknowledged_json, overrides_json, minutes_spent, created_at)

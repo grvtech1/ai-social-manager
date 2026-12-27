@@ -11,6 +11,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { paths } from '../config.js';
 import { parseJson, sha256File, nowIso } from '../core/util.js';
+import { MissingRequirementError } from '../core/errors.js';
 import { enqueue } from '../jobs/queue.js';
 import { STEP } from './screen-frames.js';
 
@@ -61,7 +62,7 @@ export function optsHash(settings) {
 /**
  * Return the stored meta.screen when it is valid for the current asset sha256, version and
  * settings opts hash, and when any clean file it references actually exists (or was shipped
- * to the cloud). Return null otherwise so the caller re-analyses.
+ * to the cloud), and the copy is drawn as he last chose. Return null otherwise so the caller re-analyses.
  */
 export function screenMeta(asset, settings) {
   const meta = parseJson(asset.meta_json, {});
@@ -74,8 +75,24 @@ export function screenMeta(asset, settings) {
   if (sc.clean && !sc.clean.shipped) {
     if (!sc.clean.file || !fs.existsSync(sc.clean.file)) return null;
   }
+  // A choice that was never drawn (the redraw failed, was cancelled or still waits), or a copy that was never written.
+  if (!isDrawn(sc) || (!sc.packed && !sc.clean && sc.privacy?.blurs?.length)) return null;
   return sc;
 }
+
+/**
+ * Whether the drawn copy (the items' `keep`) is what he chose (`keep`). A cloud bundle carries no choices: its copy was
+ * checked here before it was packed.
+ */
+export const isDrawn = (sc) => Boolean(sc.packed) || (sc.privacy?.items ?? []).every((it) => Boolean(it.keep) === isKept(sc.keep ?? [], it));
+
+/** The copy leaves visible something he wants hidden. */
+const showsTooMuch = (sc) => !sc.packed && (sc.privacy?.items ?? []).some((it) => it.keep && !isKept(sc.keep ?? [], it));
+
+const notReady = (asset) => new MissingRequirementError(
+  `The hidden copy of "${asset.original_name ?? asset.id}" is not ready, so the video is not made with this recording.`,
+  'Open the recording in Your files, press Look again, then make the video.',
+);
 
 // ---- source path -----------------------------------------------------------
 
@@ -84,13 +101,19 @@ export function screenMeta(asset, settings) {
  * true the cloud already has the blurred file at asset.path.
  * A scan made with other settings (a new always-blur word) still has its clean copy played until the new scan is in:
  * the last blurred copy, never the unblurred original (security review, 24 Oct). Its record says it is out of date.
+ * Throws when the record says something is hidden and there is no copy that hides it: neither the old copy nor the
+ * original stands in.
  */
 export function screenSourcePath(asset, settings) {
   const sc = screenMeta(asset, settings) ?? lastScan(asset);
+  if (sc && showsTooMuch(sc)) throw notReady(asset);
   if (sc?.clean) {
     if (sc.clean.shipped) return asset.path;
     if (sc.clean.file && fs.existsSync(sc.clean.file)) return sc.clean.file;
   }
+  // A record of this very file from an older version of the scan still says that something was hidden.
+  const stored = sc ?? parseJson(asset.meta_json, {})?.screen;
+  if (stored && stored.sha === asset.sha256 && (stored.clean?.blurred > 0 || stored.privacy?.blurs?.length)) throw notReady(asset);
   return asset.path;
 }
 
@@ -243,8 +266,6 @@ export async function analyzeScreenRecording({
     const blurGraphFn = await dep(deps, 'blurGraph');
     const ffmpegRun = await dep(deps, 'ffmpeg');
     cleanMeta = await _writeClean({ asset, analysisPath, windows, size: { w, h }, stab, blurGraphFn, ffmpegRun, signal });
-  } else {
-    _removeCleanFiles(asset.id, path.dirname(asset.path));
   }
 
   // Read nothing (no OCR here) is never "nothing found": QC then asks for his eyes.
@@ -288,6 +309,7 @@ export async function analyzeScreenRecording({
   const late = !sameChoices(chosen, keep);
   const written = late ? { ...screen, keep: chosen } : screen;
   db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...existingMeta, screen: written }), asset.id);
+  _sweepCopies(asset, cleanMeta);
   if (!late) return written;
   return _reblur({ db, asset, settings, prior: written, blurWindowsFn: await dep(deps, 'blurWindows'), blurGraphFn: await dep(deps, 'blurGraph'), ffmpegRun: await dep(deps, 'ffmpeg'), signal, heartbeat });
 }
@@ -306,37 +328,34 @@ async function _reblur({ db, asset, settings, prior, blurWindowsFn, blurGraphFn,
   const stab = prior.stab?.file && fs.existsSync(prior.stab.file) ? prior.stab : null;
 
   // He may choose several details one after the other, also while a copy is being drawn: it is drawn until what is
-  // drawn is what he last chose. A "hide it again" that arrives late must never be lost.
-  let keep;
-  let windows;
-  let cleanMeta;
+  // drawn is what he last chose. A "hide it again" that arrives late must never be lost. The record is written after
+  // every copy, so it never names a file that is gone, also when a later copy fails.
+  let screen;
+  let drawn;
   do {
     await heartbeat?.();
-    keep = keepNow(db, asset.id);
-    windows = st.privacyBlur ? blurWindowsFn(items, { w, h, keep }) : [];
-    cleanMeta = null;
-    if (windows.length > 0 || stab) {
-      cleanMeta = await _writeClean({ asset, analysisPath: stab?.file ?? asset.path, windows, size: { w, h }, stab, blurGraphFn, ffmpegRun, signal });
-    } else {
-      _removeCleanFiles(asset.id, path.dirname(asset.path));
-    }
-  } while (!sameChoices(keepNow(db, asset.id), keep));
-
-  // The settings hash stays the one the items were found with: a word added since is still searched for by the
-  // full scan the next render runs (a reblur reads nothing new).
-  const screen = {
-    ...prior,
-    at: nowIso(),
-    keep,
-    privacy: {
-      ...prior.privacy,
-      blurs: windows,
-      items: items.map((it) => ({ ...it, keep: isKept(keep, it) })),
-    },
-    clean: cleanMeta,
-  };
-  const meta = parseJson(db.get('SELECT meta_json FROM assets WHERE id = ?', asset.id)?.meta_json, {});
-  db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...meta, screen }), asset.id);
+    drawn = keepNow(db, asset.id);
+    const windows = st.privacyBlur ? blurWindowsFn(items, { w, h, keep: drawn }) : [];
+    const cleanMeta = windows.length > 0 || stab
+      ? await _writeClean({ asset, analysisPath: stab?.file ?? asset.path, windows, size: { w, h }, stab, blurGraphFn, ffmpegRun, signal })
+      : null;
+    const meta = parseJson(db.get('SELECT meta_json FROM assets WHERE id = ?', asset.id)?.meta_json, {});
+    // The settings hash stays the one the items were found with: a word added since is still searched for by the full
+    // scan the next render runs (a reblur reads nothing new). `at` stays too: it names the look whose list numbers the
+    // items, and a press says which list it was made on.
+    screen = {
+      ...prior,
+      keep: meta.screen?.keep ?? [],
+      privacy: {
+        ...prior.privacy,
+        blurs: windows,
+        items: items.map((it) => ({ ...it, keep: isKept(drawn, it) })),
+      },
+      clean: cleanMeta,
+    };
+    db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...meta, screen }), asset.id);
+    _sweepCopies(asset, cleanMeta);
+  } while (!sameChoices(screen.keep, drawn));
   return screen;
 }
 
@@ -346,7 +365,6 @@ async function _writeClean({ asset, analysisPath, windows, size, stab = null, bl
   const dir = path.dirname(asset.path);
   // Steadied with nothing to blur: the steadied copy is the clean copy (no second encode, no quality lost).
   if (!windows.length && stab) {
-    _removeCleanFiles(asset.id, dir);
     return { file: stab.file, sha: stab.sha, blurred: 0, stabilized: true };
   }
   // A temp name the clean-copy sweep never matches (another scan of this recording may be writing one).
@@ -360,13 +378,16 @@ async function _writeClean({ asset, analysisPath, windows, size, stab = null, bl
     if (!fs.existsSync(tmpPath)) return null;
     const sha = await sha256File(tmpPath);
     const finalPath = path.join(dir, `${asset.id}.clean-${sha.slice(0, 8)}.mp4`);
-    // Older clean copies go only once the new one is written.
-    _removeCleanFiles(asset.id, dir, [tmpPath]);
     fs.renameSync(tmpPath, finalPath);
     return { file: finalPath, sha, blurred: windows.length, stabilized: Boolean(stab) };
   } finally {
     fs.rmSync(tmpPath, { force: true });
   }
+}
+
+/** Takes away every hidden copy but the one the record names. Called only once the record is written. */
+function _sweepCopies(asset, clean) {
+  _removeCleanFiles(asset.id, path.dirname(asset.path), clean?.file ? [clean.file] : []);
 }
 
 /** A steadied copy kept next to the recording (<assetId>.stab-<sha8>.mp4): every blur, and every reblur, is drawn on it. */

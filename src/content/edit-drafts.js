@@ -328,6 +328,8 @@ function relinkAssets(db,id,command) {
   // [slice3-relink] Sha256 cross-match removed: replacement need not have the same hash
   // as the original. Kind match + duration tolerance (prepareEditorCommand) + file-
   // integrity check (hash matches the replacement's own DB record) are the new gate.
+  // A take is one reading: the cuts and word times were made for that very file, so another reading never stands in.
+  if (original.kind === 'take_video' && original.sha256 !== replacement.sha256) throw invalid('The cuts were made for the lost take, so only the very same file can take its place');
   if (fs.existsSync(original.path)) throw invalid('The original file is available; relink only missing media');
   if (!replacement.path || !fs.existsSync(replacement.path) || !insideDir(paths.data,fs.realpathSync(replacement.path)) || !fs.statSync(replacement.path).isFile()) throw invalid('Choose an available replacement imported into the app');
   return {original,replacement};

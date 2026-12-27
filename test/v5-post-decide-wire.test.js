@@ -174,6 +174,17 @@ test('a refused Approve: the screen is read again and says the app did not appro
   assert.equal(s.writes().length, 1);
 });
 
+test('refused because a hidden copy still waits: Approve is not grey, so the box says the server\'s own sentence', async () => {
+  const sentence = 'A screen recording or this video is still being made. Approve it when that is done.';
+  const s = await setup({}, { approveError: Object.assign(new Error(sentence), { status: 409, code: 'screen_waiting' }) });
+  await ticked(s);
+  await press(s.approve, 'data-go');
+  await press(s.approve, 'data-yes');
+  await tick();
+  assert.ok(s.approve.innerHTML.includes(sentence), s.approve.innerHTML);
+  assert.ok(!s.approve.innerHTML.includes(STRINGS.approve.refused));
+});
+
 test('a lost answer: the page says it may or may not be approved', async () => {
   const s = await setup({}, { approveError: Object.assign(new Error('Failed to fetch'), { status: 0 }) });
   await ticked(s);

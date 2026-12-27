@@ -73,6 +73,7 @@ export async function downloadStock({ db, settings, apiKey, videoId, contentId =
   const file = path.join(dir, name);
   // A unique temp file per download: two picks of the same clip can never corrupt each other.
   const tmp = path.join(dir, `${name}.${newId('dl')}.part`);
+  let durationS = 0;
   try {
     const res = await fetchAllowed(video.file.link, fetchImpl);
     if (!res.ok || !res.body) throw new IntegrationError(`Download failed (HTTP ${res.status})`, { retryable: true });
@@ -92,7 +93,7 @@ export async function downloadStock({ db, settings, apiKey, videoId, contentId =
     }
     // Only a real MP4 reaches FFmpeg (no playlists or other demuxer tricks).
     if (!isMp4(tmp)) throw new IntegrationError('The downloaded file is not an MP4 video');
-    await probe(tmp);
+    durationS = Number((await probe(tmp)).format?.duration);
     const raced = db.get("SELECT * FROM assets WHERE kind = 'stock_video' AND original_name = ? ORDER BY created_at DESC LIMIT 1", name);
     if (raced && fs.existsSync(raced.path)) return raced;
     fs.renameSync(tmp, file);
@@ -100,11 +101,13 @@ export async function downloadStock({ db, settings, apiKey, videoId, contentId =
     fs.rmSync(tmp, { force: true });
   }
   const id = newId('ast');
+  // The length is kept: a clip without one cannot be said to fit in the place of a missing one.
   db.run(
-    `INSERT INTO assets (id, kind, path, original_name, sha256, origin, license, attribution, usage_rights, rights_note, platforms_allowed_json, voice_consent, illustrative, privacy_checked, content_id, created_at)
-     VALUES (?, 'stock_video', ?, ?, ?, 'pexels', ?, ?, 'licensed', ?, '["youtube","instagram"]', 0, 1, 0, ?, ?)`,
+    `INSERT INTO assets (id, kind, path, original_name, sha256, origin, license, attribution, usage_rights, rights_note, platforms_allowed_json, voice_consent, illustrative, privacy_checked, content_id, created_at, meta_json)
+     VALUES (?, 'stock_video', ?, ?, ?, 'pexels', ?, ?, 'licensed', ?, '["youtube","instagram"]', 0, 1, 0, ?, ?, ?)`,
     id, file, name, await sha256File(file), 'Pexels License — free to use and modify; no endorsement implied; people not shown in a bad light',
-    truncate(`Video by ${video.author} on Pexels`, 200), truncate(video.pageUrl ?? '', 300), contentId, nowIso()
+    truncate(`Video by ${video.author} on Pexels`, 200), truncate(video.pageUrl ?? '', 300), contentId, nowIso(),
+    JSON.stringify(Number.isFinite(durationS) && durationS > 0 ? { durationS } : {})
   );
   return db.get('SELECT * FROM assets WHERE id = ?', id);
 }
