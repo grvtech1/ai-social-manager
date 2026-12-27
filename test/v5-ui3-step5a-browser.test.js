@@ -106,7 +106,7 @@ test('UI3 step 5a: Videos, Home "Later", Results and Settings', { skip, timeout:
     await t.test(`Settings at ${width}: find a setting, jump to it and see it marked`, async () => {
       await page.size(width);
       await page.go('#/settings', 'document.querySelector("#set-find-in") !== null');
-      assert.equal(await count(page, '#set-quick .set-hit'), 6);
+      assert.equal(await count(page, '#set-quick .set-memo'), 6); // paper notes now, with the value on each
       await shot(`step5a-settings-${width}`);
       const input = await rectOf(page, '#set-find-in');
       assert.ok(input.h >= 44);

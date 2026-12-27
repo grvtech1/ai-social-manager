@@ -30,7 +30,7 @@ export const QUICK_WORDS = Object.freeze({
 
 /** What the sections were called before: a name he remembers still finds its page. */
 export const OLD_NAMES = Object.freeze({
-  brand: 'brand and look', voice: 'voice and video', 'reel-engine': 'reel engine and sound', personal: 'personalization', rules: 'publishing rules',
+  brand: 'brand and look brand memory', voice: 'voice and video', 'reel-engine': 'reel engine and sound', personal: 'personalization', rules: 'publishing rules',
   safety: 'safety emergency', system: 'system', operations: 'operations jobs repair', accounts: 'connections sign in', ai: 'main ai',
 });
 

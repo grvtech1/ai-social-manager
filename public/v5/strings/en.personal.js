@@ -83,9 +83,9 @@ export const personal = Object.freeze({
     removing: 'Taking the photo out of use…',
   }),
   memory: Object.freeze({
-    title: 'Brand memory',
+    title: 'Notes for the AI',
     body: 'The notes the AI reads every time it writes a script. They are changed in Look and captions. Scripts already written are not changed.',
-    edit: 'Change brand memory',
+    edit: 'Change these notes',
     empty: 'Nothing is written here yet.',
     lines: Object.freeze({ one: '{n} line', other: '{n} lines' }),
   }),

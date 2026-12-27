@@ -298,9 +298,18 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     if (isSaveKey(ev) && (ev.repeat || switchBusy())) { ev.preventDefault?.(); return; }
     controller.onKeydown(ev);
   });
+  /** A part of a long sheet: its heading comes to the top of the window and has the focus. */
+  function jumpTo(heading) {
+    if (!heading) return;
+    heading.tabIndex = -1; // a live part draws its own heading
+    heading.scrollIntoView?.({ block: 'start' });
+    heading.focus?.({ preventScroll: true });
+  }
   listen('click', (ev) => {
     const go = ev.target.closest('[data-go]');
     if (go) { const id = go.dataset.go || null; if (mayOpen(id)) openCard(id); return; }
+    const jump = ev.target.closest('[data-jump]');
+    if (jump) { jumpTo(view.querySelector(`#${jump.dataset.jump}`)); return; }
     const toggle = ev.target.closest('.set-ctl [role="switch"]');
     if (toggle) { flipSwitch(toggle); changed(toggle.closest('.set-ctl')); return; }
     const act = ev.target.closest('[data-act]')?.dataset.act;

@@ -6,7 +6,9 @@ import { mountStart } from '../public/v5/features/settings/start.page.js';
 import { needOf, mountNeeds } from '../public/v5/features/settings/needs.page.js';
 import { readKeys } from '../public/v5/features/settings/keys.model.js';
 import { INDEX } from '../public/v5/features/settings/find.index.js';
-import { createEditStore } from '../public/v5/features/settings/settings.model.js';
+import { createEditStore, openModel } from '../public/v5/features/settings/settings.model.js';
+import { pageView } from '../public/v5/features/settings/settings.view.js';
+import { leadOf } from '../public/v5/features/settings/accounts.view.js';
 
 const ops = (over = {}) => ({ stopped: false, paused: { worker: false, scheduler: false, paidGeneration: false, publishing: false, ...over.paused }, ...(over.stopped ? { stopped: true } : {}) });
 const card = (id, status = 'connected', kind = null) => ({ id, status, expiry: kind && { kind, day: '3 Jan' } });
@@ -70,4 +72,24 @@ test('the missing key is drawn with its way there, follows the voice he picks, a
   store.apply('production.voice.provider', 'kokoro', null);
   needs.redraw();
   assert.deepEqual([slot.hidden, slot.innerHTML], [true, '']);
+});
+
+test('a long sheet names its parts in one line of links, a short one does not; every link has its heading', () => {
+  const model = openModel({ settings: {}, memory: {} });
+  const page = String(pageView(model, { current: 'brand' }));
+  const sheet = (id) => page.slice(page.indexOf(`id="set-p-${id}"`)).split('</section><section class="set-panel"')[0];
+  const jumps = (id) => [...sheet(id).matchAll(/data-jump="([^"]+)">([^<]+)</g)].map((m) => [m[1], m[2]]);
+  const brand = jumps('brand');
+  assert.deepEqual(brand.map(([, label]) => label), ['Captions', 'Video', 'Brand', 'Colours and cards', 'Presenter', 'Notes for the AI']);
+  for (const [id] of brand) assert.ok(sheet('brand').includes(`<h3 id="${id}" tabindex="-1">`), id);
+  assert.deepEqual(jumps('accounts').map(([, label]) => label), ['YouTube', 'Instagram', 'Facebook', 'Phone', 'Telegram', 'Keys']);
+  assert.deepEqual(jumps('safety'), []);
+});
+
+test('of the accounts only the one that waits for him has the black button', () => {
+  const all = (youtube, instagram, facebook) => ({ youtube: { status: youtube }, instagram: { status: instagram }, facebook: { status: facebook } });
+  assert.equal(leadOf(all('connected', 'needs', 'off')), 'instagram');
+  assert.equal(leadOf(all('connected', 'connected', 'off')), null, 'one left out on purpose is not a task');
+  assert.equal(leadOf(all('off', 'off', 'off')), 'youtube');
+  assert.equal(leadOf(null), null);
 });

@@ -108,7 +108,7 @@ export function controlView(def, value, { hidden = false, readOnly = false } = {
 const needSlot = (id) => html`<div class="set-need" data-need="${id}" hidden></div>`;
 const NEEDS_AT = new Map([['system-cloud', 'kaggle'], ['system-clips', 'kaggle']]);
 
-export const cardTitle = (card) => card.title ?? T.tabs[card.section][card.tab];
+export const cardTitle = (card) => card.title ?? W.titles[card.id] ?? T.tabs[card.section][card.tab];
 
 /** A card = one older tab: its fields in order, then the optional ones ("more") in a fold that opens by itself when one of them has a change. */
 export function cardView(card, { store, readOnly = false }) {
@@ -127,7 +127,7 @@ export function cardView(card, { store, readOnly = false }) {
   const sub = card.sub ? html`<p class="set-hint set-card-sub">${card.sub}</p>` : '';
   const ops = card.ops ? html`<p class="set-ops"><a class="tlink" href="#/settings/operations?field=${card.opsPart}">${card.ops}</a></p>` : ''; // the buttons of this card stand in Backups and repairs
   const need = !readOnly && NEEDS_AT.has(card.id) ? needSlot(NEEDS_AT.get(card.id)) : '';
-  return html`<section class="set-card" aria-labelledby="${id}"><h3 id="${id}">${cardTitle(card)}</h3>${sub}${need}${note}<div class="set-fields">${main.map(draw)}</div>${fold}${ops}</section>`;
+  return html`<section class="set-card" aria-labelledby="${id}"><h3 id="${id}" tabindex="-1">${cardTitle(card)}</h3>${sub}${need}${note}<div class="set-fields">${main.map(draw)}</div>${fold}${ops}</section>`;
 }
 
 // A live group leaves a slot at the top of its panel: its own file draws what is not a field (the stop and the pauses; the AI chooser and switches).
@@ -136,8 +136,14 @@ const keysSlot = html`<div class="keys-slot" data-slot="keys"></div>`; // the Ac
 const liveSlot = (group) => (LIVE_GROUPS.includes(group.id) ? html`<div class="${SLOT_CLASS.get(group.id) ?? ''}" data-slot="${group.id}"></div>${group.id === 'accounts' ? keysSlot : ''}` : '');
 // A part that is not a setting sits between two cards of its group: the Series list (System) goes after the Research card (series.page.js draws it).
 const SLOT_AFTER = new Map([['system-research', html`<div class="ser-slot" data-slot="series"></div>`], ['voice-reel', html`<div data-slot="reel-check"></div>`]]); // and the 3D check after its switch (reel-check.page.js)
-const aboutView = (id) => (W.about[id] ? html`<p class="set-about">${W.about[id]}</p>` : '');
-const panelView = (group, ctx, current) => html`<section class="set-panel" id="set-p-${group.id}" aria-labelledby="set-g-${group.id}"${flag('hidden', group.id !== current)}><h2 id="set-g-${group.id}" tabindex="-1">${W.groups[group.id]}</h2>${aboutView(group.id)}${liveSlot(group)}${group.cards.map((c) => html`${cardView(c, ctx)}${SLOT_AFTER.get(c.id) ?? ''}`)}</section>`;
+const aboutView = (id, readOnly) => (W.about[id] && !readOnly ? html`<p class="set-about">${W.about[id]}</p>` : '');
+const MANY = 4; // a sheet with this many parts names them under its title
+/** One line of plain links under the title of a long sheet: each leads to one part of it. The address stays (settings.page.js moves the page and the focus). */
+function jumpsView(group) {
+  const parts = W.jumps[group.id] ?? group.cards.map((c) => [`set-c-${c.id}`, cardTitle(c)]);
+  return parts.length < MANY ? '' : html`<ul class="set-jumps" aria-label="${W.jumpsLabel}">${parts.map(([id, label]) => html`<li><button type="button" class="tlink" data-jump="${id}">${label}</button></li>`)}</ul>`;
+}
+const panelView = (group, ctx, current) => html`<section class="set-panel" id="set-p-${group.id}" aria-labelledby="set-g-${group.id}"${flag('hidden', group.id !== current)}><h2 id="set-g-${group.id}" tabindex="-1">${W.groups[group.id]}</h2>${jumpsView(group)}${aboutView(group.id, ctx.readOnly)}${liveSlot(group)}${group.cards.map((c) => html`${cardView(c, ctx)}${SLOT_AFTER.get(c.id) ?? ''}`)}</section>`;
 
 const here = (on) => (on ? raw(' aria-current="true"') : '');
 const slip = (id, current) => html`<li><button type="button" class="set-go" data-go="${id}" aria-controls="set-p-${id}"${here(id === current)}><b>${W.groups[id]}</b><span>${W.inside[id]}</span></button></li>`;

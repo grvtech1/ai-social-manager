@@ -6,6 +6,10 @@ export const settings = Object.freeze({
   title: 'Settings',
   link: 'Settings', // the top bar link
   sectionsLabel: 'Settings sections',
+  jumpsLabel: 'Parts of this section',
+  /** Names that replace the older look's, and the parts of a live section (its headings are drawn by its own file). */
+  titles: Object.freeze({ 'brand-memory': 'Notes for the AI' }),
+  jumps: Object.freeze({ accounts: Object.freeze([['acc-h-youtube', 'YouTube'], ['acc-h-instagram', 'Instagram'], ['acc-h-facebook', 'Facebook'], ['acc-h-phone', 'Phone'], ['acc-h-telegram', 'Telegram'], ['acc-h-keys', 'Keys']]) }),
   start: 'Often changed', // the first card of the drawer: the page as it opens
   back: 'All settings', // on a phone an open section fills the page: this leads back to the drawer
   drawer: Object.freeze({ videos: 'Your videos', posting: 'Posting', app: 'Behind the app' }),
