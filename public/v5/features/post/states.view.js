@@ -6,7 +6,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { CHECK_POST } from '../../strings/en.check-post.js';
 import { afterPost } from '../../strings/en.after-post.js';
 import { LOGO } from './post.view.js';
-import { rowButtons, afterView } from './after-post.view.js';
+import { rowButtons, afterView, byHandView } from './after-post.view.js';
 
 const S = STRINGS.postStates;
 
@@ -37,5 +37,5 @@ export function statesView(entries, after = null) {
     return html`<details class="box pstates by-hand"${after.unfolded || step || error || busy ? html` open` : ''}><summary class="sh">${afterPost.upload.heading}</summary><p class="d">${afterPost.upload.say}</p>${afterView(after)}</details>`;
   }
   const rows = entries.map((e) => html`<div class="pl"><span class="lg lg-${e.key}">${icon(LOGO[e.key])}</span><div><b>${e.name}</b>${whyLines(e.why, after?.contentId)}${e.todo && !waiting(e) ? html`<span class="d">${pointed(e.todo, after?.contentId)}</span>` : ''}${e.looked ? html`<span class="d pa-look">${e.looked.text} ${e.looked.when}</span>` : ''}${liveLine(e, after?.live?.[e.postId])}${e.key === 'instagram' && e.sent ? html`<span class="d">${CHECK_POST.live.instagram}</span>` : ''}${rowButtons(e, after)}</div><div class="rt"><span class="chip ${e.tone}">${e.word}</span></div></div>`);
-  return html`<section class="box pstates" aria-label="${S.heading}"><h3 class="sh">${S.heading}</h3><div class="plats">${rows}</div>${after ? afterView(after) : ''}</section>`;
+  return html`<section class="box pstates" aria-label="${S.heading}"><h3 class="sh">${S.heading}</h3><div class="plats">${rows}</div>${after ? byHandView(after) : ''}</section>`;
 }

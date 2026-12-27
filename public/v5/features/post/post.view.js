@@ -4,6 +4,7 @@ import { linked } from '../../ui/text-links.js';
 import { aiPick } from '../../ui/ai-pick.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
+import { CHECK_POST } from '../../strings/en.check-post.js';
 import { WAYS } from '../../strings/en.make-ways.js';
 import { CROP_WORDS } from '../../strings/cover-crops.js';
 import { decide } from '../../strings/en.decide.js';
@@ -166,12 +167,12 @@ export function platformsView(rows, { fbBusy = false } = {}) {
 }
 
 /** When: Now, the next free day at his usual time (or his planned time), or Pick a time (day and time fields). */
-export function whenView({ choice = 'slot', slotLabel = '', planned = false, picked = { date: '', time: '' } }) {
+export function whenView({ choice = 'slot', slotLabel = '', planned = false, after = '', picked = { date: '', time: '' } }) {
   const opt = (key, title, note, disabled = false) => html`<button type="button" class="wn${choice === key ? ' on' : ''}" data-when="${key}" aria-pressed="${choice === key ? 'true' : 'false'}"${disabled ? html` disabled` : ''}><b>${title}</b><span>${note}</span></button>`;
   const fields = choice === 'pick'
     ? html`<div class="pick-at"><div><label class="fl" for="pick-date">${P.day}</label><input class="in" id="pick-date" type="date" value="${picked.date}"></div><div><label class="fl" for="pick-time">${P.time}</label><input class="in" id="pick-time" type="time" value="${picked.time}"></div></div>`
     : '';
-  return html`<div class="when">${opt('now', P.now, P.nowNote)}${opt('slot', slotLabel || P.noSlot, planned ? P.plannedNote : P.slotNote, !slotLabel)}${opt('pick', P.pick, P.pickNote)}</div>${fields}`;
+  return html`<div class="when">${opt('now', P.now, P.nowNote)}${opt('slot', slotLabel || P.noSlot, after ? fmt(CHECK_POST.limit.moved, { names: after }) : planned ? P.plannedNote : P.slotNote, !slotLabel)}${opt('pick', P.pick, P.pickNote)}</div>${fields}`;
 }
 
 /** His real video in a light frame, the cover as its poster; nothing is loaded until he presses play. */

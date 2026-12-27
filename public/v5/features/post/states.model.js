@@ -5,7 +5,7 @@ import { localParts } from '../../../js/publish-spacing.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { afterPost } from '../../strings/en.after-post.js';
 import { postExtra } from '../../strings/en.post-extra.js';
-import { PLATFORM_ORDER, ON_PLATFORM_STATES, whenLabel } from './post.model.js';
+import { PLATFORM_ORDER, ON_PLATFORM_STATES, HELD, whenLabel } from './post.model.js';
 import { actionsOf, moveAllowed, lookedOf } from './after-post.model.js';
 import { failOf } from './fail.model.js';
 
@@ -128,7 +128,9 @@ export function postStates({ posts = [], approvals = [], versionId = null, curre
     const byHand = act.more.some((a) => a.kind === 'postedMyself');
     const why = row.state === 'failed' ? whyFailed(row, accounts?.[key], { tz, now, out: itemState === 'published', byHand }) : null;
     // What helps for this cause stands where the general line stood; with no such help, or about something else, the line stays.
-    const todo = why?.help && !text.say ? '' : act.primary?.kind === 'chooseTime' ? afterPost.says.missed : act.primary?.ask ? afterPost.says.missedTry : text.todo;
+    // A failed post that can be sent again says that one way, the one its button is for.
+    const again = why && !text.say && act.primary?.kind === 'tryAgain' ? afterPost.says.again : text.todo;
+    const todo = why?.help && !text.say ? '' : act.primary?.kind === 'chooseTime' ? afterPost.says.missed : act.primary?.ask ? afterPost.says.missedTry : again;
     return [Object.freeze({ key, name: P.rowName[key], postId: row.id, state: row.state, sent, earlier, ...text, todo, act, why, looked: lookedOf(row, { tz, now }) })];
   }));
 }
@@ -137,12 +139,14 @@ export function postStates({ posts = [], approvals = [], versionId = null, curre
 const withoutSend = (act) => Object.freeze({ primary: null, secondary: null, more: act.more, exportToo: act.exportToo });
 
 /** An ended post on a platform that cannot take the video now: its line points at the reason, not at a time to choose. */
-export const linesFor = (states, rows) => Object.freeze(states.map((s) => (s.again && !rows.find((r) => r.key === s.key)?.canPost
+export const linesFor = (states, rows) => Object.freeze(states.map((s) => (s.again && !rows.find((r) => r.key === s.key)?.canPost && !HELD.has(rows.find((r) => r.key === s.key)?.block)
   ? Object.freeze({ ...s, todo: S.blocked, act: withoutSend(s.act) })
   : s)));
 
+/** A used-up limit: nothing on the row helps now, the time offered below is after it. */
+export const waitsForLimit = (why) => why.cause === 'limit' && why.wait;
 /** A failed post's row has the screen's black button (Try again or Connect again): the post bar's button is then not black. */
-export const rowLeads = (states, rows) => linesFor(states, rows).some((s) => Boolean(s.why) && (Boolean(s.why.connect) || s.act.primary?.kind === 'tryAgain'));
+export const rowLeads = (states, rows) => linesFor(states, rows).some((s) => Boolean(s.why) && (Boolean(s.why.connect) || s.why.hand || Boolean(s.why.fix) || (s.act.primary?.kind === 'tryAgain' && !waitsForLimit(s.why))));
 
 /**
  * The screen then has no post button: there are posts to show and either no approval can be given any more (closed), or no

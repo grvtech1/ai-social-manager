@@ -21,6 +21,7 @@ export const afterPost = Object.freeze({
     stuck: 'It will not go out until you approve the video again. Approve it in Check, then press Cancel this post and post it again.',
     stuckApproved: 'It will not go out like this. Press Cancel this post, then post it again.',
     sending: 'It is being sent now. Keep the app open.',
+    again: 'Press Try again to send it now.',
     missed: 'It did not go out. Press Choose a new time to pick another time, or Try again to send it now.',
     missedTry: 'It did not go out. Press Try again, or choose a new time below.',
   }),
