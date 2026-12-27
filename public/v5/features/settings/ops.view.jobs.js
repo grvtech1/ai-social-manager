@@ -19,8 +19,8 @@ const postHref = (id) => `#/post/${encodeURIComponent(id)}`;
 
 /** The first line: how things are, or the one thing that needs him; under it what runs or waits, and how old this page is. */
 export function headline(state, { now, timeZone }) {
-  const { line, more, see } = needsOf(state, { now, timeZone });
-  const go = see ? html`<button type="button" class="tlink" data-ops="see" data-part="health" data-fid="go:health">${S.health.seeIt}</button>` : '';
+  const { line, more, see, cure } = needsOf(state, { now, timeZone });
+  const go = cure ? html`<a class="tlink" href="${cure.href}">${cure.text}</a>` : see ? html`<button type="button" class="tlink" data-ops="see" data-part="health" data-fid="go:health">${S.health.seeIt}</button>` : '';
   const age = state.readAt === null ? '' : html`<p class="ops-ago">${fill(S.updated.text, { ago: agoText(now - state.readAt, S.updated) })} <button type="button" class="tlink" data-ops="look" data-part="jobs" data-fid="look"${flag('aria-disabled="true"', state.busy !== null)}>${S.updated.again}</button></p>`;
   return html`<p class="ops-headline" role="status">${line.replace(/(\d) /g, '$1\u00a0')}</p>${go}<div class="ops-second">${more ? html`<p class="ops-work">${more}</p>` : ''}${age}</div>`;
 }

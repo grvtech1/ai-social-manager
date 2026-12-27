@@ -25,7 +25,12 @@ test('all is well: it says so with the last backup, and nothing comes up', () =>
 });
 
 test('the one thing that needs him is the sentence, and its row comes up', () => {
-  assert.deepEqual(of({ health: [row('youtube', 'red', 'YouTube')] }), { parts: ['health'], line: 'YouTube has a problem.', more: S.board.nothing, see: 'health' });
+  assert.deepEqual(of({ health: [row('youtube', 'red', 'YouTube')] }), { parts: ['health'], line: 'YouTube has a problem.', more: S.board.nothing, see: 'health', cure: { href: '#/settings/accounts', text: 'Open your accounts' } });
+  const gemini = of({ health: [row('gemini', 'red', 'Gemini')] });
+  assert.equal(gemini.line, 'Gemini has no key yet.', 'the only thing the app reports as broken there');
+  assert.deepEqual(gemini.cure, { href: '#/settings/accounts?field=gemini_api_key', text: 'Open the AI keys' });
+  assert.equal(of({ health: [row('worker', 'red', 'Background work')] }).cure, null, 'no page of the app can put it right');
+  assert.equal(of({ health: [row('gemini', 'red', 'Gemini'), row('youtube', 'red', 'YouTube')] }).cure, null, 'two things: the row lists them');
   assert.deepEqual(of({ backups: { rows: [], last: null, unreadable: 0 }, health: [row('backup', 'red', 'Backup')] }).parts, ['backups'], 'the backup is said once, by the row that can save one');
   assert.equal(of({ backups: { ...WELL, last: { ok: false } } }).line, S.needs.backupFailed);
   assert.match(of({ health: [row('backup', 'red', 'Backup')] }).line, /^The newest backup is from 27 Dec/);
@@ -36,7 +41,7 @@ test('the one thing that needs him is the sentence, and its row comes up', () =>
 
 test('several things: the first is said and the others are counted; failed work comes first and stays where it is', () => {
   const n = of({ jobs: [job('failed')], health: [row('youtube', 'red', 'YouTube')], backups: { rows: [], last: null } });
-  assert.equal(n.line, '1 did not finish. 2 more things need you.');
+  assert.equal(n.line, '1 piece of work did not finish. 2 more things need you.');
   assert.deepEqual(n.parts, ['backups', 'health']);
   assert.equal(n.see, null);
 });

@@ -24,8 +24,8 @@ test('every job stands in one place: what needs him, what runs, what waits, what
     job('f1', 'content.storyboard', 'failed', 20), job('f2', 'research.run', 'failed', 4), job('d1', 'ops.backup', 'succeeded', 9), job('d2', 'research.run', 'cancelled', 8),
   );
   assert.deepEqual([ids(b.failed), ids(b.running), ids(b.waiting), ids(b.done)], [['f2', 'f1'], ['r2', 'r1'], ['w2', 'w1'], ['d2', 'd1']]);
-  assert.equal(boardLine(b), '2 did not finish. 2 run now. 2 wait.');
-  assert.equal(boardLine(boardFrom(job('f', 'research.run', 'failed', 1), job('r', 'content.render', 'running', 1))), '1 did not finish. 1 runs now.');
+  assert.equal(boardLine(b), '2 pieces of work did not finish. 2 run now. 2 wait.');
+  assert.equal(boardLine(boardFrom(job('f', 'research.run', 'failed', 1), job('r', 'content.render', 'running', 1))), '1 piece of work did not finish. 1 runs now.');
   assert.equal(boardLine(boardFrom(job('d', 'research.run', 'succeeded', 1))), 'Nothing is running and nothing waits.');
 });
 
@@ -75,7 +75,7 @@ const open = async (jobs, rules = {}) => {
 test('a row has the plain name, the video it is for, since when, and one way on; only the first failure has the black button', async () => {
   const { regions } = await open([job('f1', 'content.storyboard', 'failed', 1, { about: { contentId: 'cnt_b', title: 'Second' }, last_error: 'Model busy' }), job('f2', 'research.run', 'failed', 2), job('r1', 'content.render', 'running', 2, { about: VIDEO }), job('d1', 'ops.backup', 'succeeded', 9)]);
   const m = regions();
-  assert.match(m.top, /1|2 did not finish\. 1 runs now\./);
+  assert.match(m.top, /2\spieces of work did not finish\./);
   assert.match(m.top, /Updated just now/);
   assert.match(m.jobs, /Make the video<\/p><p class="ops-about"><a href="#\/post\/cnt_a">Three free AI tools<\/a><\/p><p class="ops-line">Running since 4:00 pm/);
   assert.equal(Object.values(m).join('').match(/class="btn[^"]* k"/g).length, 1, 'one black button on the page: the first thing that needs him');

@@ -28,6 +28,8 @@ export const operations = Object.freeze({
     noBackup: 'There is no backup yet.',
     backupFailed: 'The last backup did not work.',
     oldBackup: 'The newest backup is from {when}. Save a new one.',
+    noKey: '{name} has no key yet.',
+    cure: Object.freeze({ keys: 'Open the AI keys', voice: 'Open the keys', accounts: 'Open your accounts' }),
     disk: 'The disk of this laptop is almost full.',
     vault: 'The backup copy away from this laptop needs you.',
     unread: 'Not everything could be read, so it is not known whether all is well.',
@@ -143,7 +145,7 @@ export const operations = Object.freeze({
   /** What goes on now (ops.board.model.js). */
   board: Object.freeze({
     line: Object.freeze({
-      failed: Object.freeze({ one: '1 did not finish.', other: '{n} did not finish.' }),
+      failed: Object.freeze({ one: '1 piece of work did not finish.', other: '{n} pieces of work did not finish.' }),
       running: Object.freeze({ one: '1 runs now.', other: '{n} run now.' }),
       waiting: Object.freeze({ one: '1 waits.', other: '{n} wait.' }),
     }),

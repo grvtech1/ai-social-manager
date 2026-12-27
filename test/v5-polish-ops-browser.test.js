@@ -72,7 +72,7 @@ test('Backups and repairs: what the app is doing, one row for each thing he can 
     await t.test(`nothing is running, ${width}`, async () => {
       await page.size(width);
       await open(quiet());
-      assert.match(await textOf(page, '.ops-headline'), /^Everything works\. The last backup was made \d+ \w+, /, 'one sentence on how things are');
+      assert.match(await textOf(page, '.ops-headline'), /^Everything works\. The last backup was made \d+\s\w+, /, 'one sentence on how things are');
       assert.match(await textOf(page, '.ops-work'), /^Nothing is running and nothing/);
       assert.deepEqual(await js('[...document.querySelectorAll("#set-p-operations h4")].filter((e) => e.checkVisibility()).length'), 0, 'the long lists are folded');
       assert.equal(await js('[...document.querySelectorAll(".ops-more > summary .set-hint")].filter((e) => e.checkVisibility()).length'), 2, 'each says what is inside');
@@ -87,7 +87,7 @@ test('Backups and repairs: what the app is doing, one row for each thing he can 
 
     await t.test(`two run, one waits and one did not finish, ${width}`, async () => {
       await open(busy());
-      assert.match(await textOf(page, '.ops-headline'), /^1\sdid not finish\.$/);
+      assert.match(await textOf(page, '.ops-headline'), /^1\spiece of work did not finish\.$/);
       assert.match(await textOf(page, '.ops-work'), /^2 run now\. 1 waits\.$/);
       assert.deepEqual(await js('[...document.querySelectorAll("#ops-card-jobs .ops-job")].filter((e) => e.offsetParent).slice(0, 4).map((e) => e.dataset.phase)'), ['failed', 'running', 'running', 'queued']);
       assert.ok(await count(page, '#set-p-operations .btn.k') <= 1, 'at most one black button: the way on for what did not finish');
@@ -100,7 +100,7 @@ test('Backups and repairs: what the app is doing, one row for each thing he can 
 
     await t.test(`one row is opened, and something is broken, ${width}`, async () => {
       await open(broken());
-      assert.match(await textOf(page, '.ops-headline'), /^Gemini has a problem\.$/);
+      assert.match(await textOf(page, '.ops-headline'), /^Gemini has no key yet\.$/);
       assert.equal(await js('[...document.querySelectorAll(".ops-needs > .ops-card")].map((e) => e.dataset.part).join()'), 'health', 'the row that needs him came up out of its fold');
       assert.equal(await js('document.querySelector("#ops-h-health").checkVisibility()'), true);
       await shoot(`ops-needs-${width}`);

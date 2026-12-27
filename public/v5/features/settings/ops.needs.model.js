@@ -4,10 +4,18 @@
 import { operations as S } from '../../strings/en.operations.js';
 import { boardLine, boardOf } from './ops.board.model.js';
 import { fill, plural, whenText } from './ops.text.model.js';
+import { keyHref } from './settings.model.js';
 
 const N = S.needs;
 /** The row that can put a broken connection right: a backup is saved, disk room is made; the others are listed under Connections. */
 const ROW_OF = new Map([['backup', 'backups'], ['disk', 'cleanup']]);
+/** Where he puts a broken connection right. For the two keys the app reports one fault only: there is no key (src/ops/health.js). */
+const accounts = Object.freeze({ href: keyHref(null), text: N.cure.accounts });
+const CURES = new Map([
+  ['gemini', Object.freeze({ href: keyHref('gemini_api_key'), text: N.cure.keys })], ['voice', Object.freeze({ href: keyHref(null), text: N.cure.voice })],
+  ['youtube', accounts], ['instagram', accounts], ['facebook', accounts],
+]);
+const KEYS = new Set(['gemini', 'voice']);
 const labels = (rows) => rows.map((r) => r.label).join(', ');
 
 function backupsSay(list, timeZone) {
@@ -18,8 +26,8 @@ function backupsSay(list, timeZone) {
 }
 
 /**
- * { parts, line, more, see }: the rows that need him (in order), the sentence, what runs or waits (a second, small line), and the row the link of the
- * sentence leads to (null = there is no link: the row that needs him stands right under it).
+ * { parts, line, more, see, cure }: the rows that need him (in order), the sentence, what runs or waits (a second, small line), the row the link of the
+ * sentence leads to (null = there is no link: the row that needs him stands right under it), and the page that puts it right, which is offered instead.
  */
 export function needsOf(state, { now, timeZone }) {
   const { jobs, health, ops } = state.src;
@@ -31,15 +39,18 @@ export function needsOf(state, { now, timeZone }) {
   if (backups && (!backups.rows.length || backups.last?.ok === false || red.some((r) => r.source === 'backup'))) says.set('backups', backupsSay(backups, timeZone));
   if (red.some((r) => r.source === 'disk')) says.set('cleanup', N.disk);
   const broken = red.filter((r) => !says.has(ROW_OF.get(r.source)));
-  if (broken.length) says.set('health', plural(broken.length, S.health.problems, { list: labels(broken) }));
+  const [only] = broken;
+  if (broken.length === 1 && KEYS.has(only.source)) says.set('health', fill(N.noKey, { name: only.label }));
+  else if (broken.length) says.set('health', plural(broken.length, S.health.problems, { list: labels(broken) }));
   if (vault?.configured && (!vault.reachable || vault.lastFailed || (vault.count && vault.stale))) says.set('vault', N.vault);
   const unread = [['health', health], ['backups', ops]].filter(([, src]) => src.status === 'failed').map(([id]) => id);
   const parts = [...says.keys(), ...unread.filter((id) => !says.has(id))];
   const work = board ? boardLine({ ...board, failed: [] }) : '';
-  const is = (line, see = null) => Object.freeze({ parts: Object.freeze(parts), line, more: work, see });
+  const is = (line, see = null, cure = null) => Object.freeze({ parts: Object.freeze(parts), line, more: work, see, cure });
 
   const all = [...(board?.failed.length ? [plural(board.failed.length, S.board.line.failed)] : []), ...says.values()];
-  if (all.length) return is(all.length > 1 ? `${all[0]} ${plural(all.length - 1, N.more)}` : all[0], !board?.failed.length && parts[0] === 'health' ? 'health' : null);
+  const first = !board?.failed.length && parts[0] === 'health'; // the sentence is about a connection
+  if (all.length) return is(all.length > 1 ? `${all[0]} ${plural(all.length - 1, N.more)}` : all[0], first ? 'health' : null, first && broken.length === 1 ? CURES.get(only.source) ?? null : null);
   if (jobs.status === 'failed' || unread.length) return is(jobs.status === 'failed' ? S.board.unread : N.unread);
   if (!board || !health.data || !ops.data) return is(S.loading);
   const look = doctor.filter((r) => r.status === 'amber');

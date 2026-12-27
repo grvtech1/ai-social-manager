@@ -5,7 +5,7 @@
 export const ai = Object.freeze({
   fileOnly: 'This is set on the laptop, in a file. It cannot be changed here.', // under a setting the app only lets the laptop's own file change
   cards: Object.freeze({
-    free: Object.freeze({ title: 'Free AIs', sub: 'These run after the main AI, or when it is busy. Each one needs its own key, saved under Accounts.' }),
+    free: Object.freeze({ title: 'Free AIs', sub: 'Each one needs its own key, saved under Accounts. The list below says which one does which task.' }),
     tasks: Object.freeze({ title: 'Which AI does each task', sub: 'If the chosen AI is busy, the next free AI runs and the job records which one wrote it.' }),
     spending: Object.freeze({ title: 'Spending limits', sub: 'Paid calls above these limits are refused.' }),
     advanced: Object.freeze({ title: 'Advanced', sub: 'Most people never change these. The Claude settings show only while Claude is the main AI.' }),

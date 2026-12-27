@@ -200,6 +200,8 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 .ai-card .set-card-sub, .set-card-sub { margin: -6px 0 12px; max-width: 70ch; }
 .ai-answer { margin-bottom: 18px; font-size: 20px; line-height: 28px; font-weight: 900; max-width: 58ch; text-wrap: pretty; overflow-wrap: anywhere; }
 .ai-answer .tlink { font-size: 16px; font-weight: 700; }
+#ai-main-sub { margin-bottom: 12px; }
+.set-page .chip.bad { background: var(--red-bg); color: var(--red); }
 .ai-choice-list { display: grid; gap: 8px; max-width: 640px; }
 .ai-choice { display: flex; flex-wrap: wrap; width: 100%; }
 .ai-name { font-weight: 800; }
