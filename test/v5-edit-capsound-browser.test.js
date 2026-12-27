@@ -574,6 +574,44 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
       assert.ok(all(mineBy, hid, (n) => n < 40), 'the sentence he hid has no caption, and no other one stands there');
       assert.ok(all(beforeBy, hid, (n) => n > 200) && all(mineBy, first, (n) => n > 200) && all(mineBy, typed, (n) => n > 200), 'without his change it had one, and the sentences beside it have theirs');
       assert.ok(mine.slice(typed[0], typed[1] + 1).some((s, i) => apart(s, before[typed[0] + i]) > 200), 'his typed words stand there');
+      // "Earlier" in the picture itself: the sentence's caption is up a quarter of a second before the voice says it.
+      const lines = asCamera.editSettings.captions.lines.map((e) => (e.text?.startsWith('Roots') ? { ...e, shift: -5 } : e));
+      const moved = await render({ ...asCamera, editSettings: { ...asCamera.editSettings, captions: { ...asCamera.editSettings.captions, lines } } }, 'cs-moved');
+      const early = Math.round((spanOf(2)[0] - made.from - 0.25) * 10);
+      assert.ok(mineBy[early] < 40, `without the move nothing stands there yet: ${mineBy[early]}`);
+      assert.ok(apart((await strips(moved.file))[early], bare) > 200, 'moved earlier, it is up before the voice');
     } finally { db.close(); }
+  });
+
+  await t.test('Earlier and Later under a sentence: each press is saved and said, the ends are held, Put back returns it', async () => {
+    const stored = () => {
+      const db = openDatabase(paths.db);
+      try { return (getEditorDraft(db, seed.contentId).project.package.editSettings?.captions?.lines ?? []).map((e) => e.shift).filter(Boolean); } finally { db.close(); }
+    };
+    const stands = (words) => saysIn('.cap-move .cap-help', words);
+    for (const width of [1440, 390]) {
+      await open(width);
+      await click(page, '[data-goline="3"]');
+      await has('#e-cap [data-cs="earlier"]');
+      await stands('As it is spoken');
+      for (const words of ['0.1 s earlier', '0.2 s earlier']) {
+        await click(page, '#e-cap [data-cs="earlier"]');
+        await stands(words);
+      }
+      assert.deepEqual(stored(), [-2]);
+      await calm(width, `the move row at ${width}`);
+      await page.evalJs("document.querySelector('.cap-move').scrollIntoView({ block: 'nearest' })");
+      await seen(`caption-moved-${width}`);
+      await click(page, '#e-cap [data-cs="unmove"]');
+      await stands('As it is spoken');
+      assert.deepEqual(stored(), []);
+    }
+    for (let n = 1; n <= 5; n += 1) {
+      await click(page, '#e-cap [data-cs="later"]');
+      await stands(`0.${n} s later`);
+    }
+    assert.equal(await evalJs(`document.querySelector('#e-cap [data-cs="later"]').getAttribute('aria-disabled')`), 'true');
+    await click(page, '#e-cap [data-cs="unmove"]');
+    await stands('As it is spoken');
   });
 });
