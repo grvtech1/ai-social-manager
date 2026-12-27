@@ -77,7 +77,7 @@
    is in sight: at most 480px (as wide as the column), at least 350px with its bar and the row under it (152px wide; in a lower window the column scrolls) */
 @media (min-width: 1101px) {
   .eleft { grid-template-rows: minmax(350px, 1fr); }
-  .eleft:has(.epart-say) { grid-template-rows: minmax(400px, 1fr); }
+  .eleft:has(.epart-say) { grid-template-rows: minmax(388px, 1fr); }
   .epv { position: relative; display: grid; grid-template-rows: minmax(0, 480px); }
   .epv .phone { height: 100%; }
   /* a ready section is not part of that sum: the player keeps its size, the column scrolls to the section; the line over it keeps the room of two lines */
@@ -92,11 +92,12 @@
 .epart { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .epart:empty { display: none; }
 .epart-say { flex: 1 1 100%; margin: 0; font-size: var(--fs-help); font-weight: 700; }
-/* beside the words this row is as low as it can be, for the picture over it takes what is left: two links, and buttons only while he chooses a part */
+/* beside the words this row is as low as it can be, for the picture over it takes what is left: two links (their 40px reach into the space around them), and buttons only while
+   he chooses a part */
 @media (min-width: 1101px) {
-  .epart { gap: 4px 14px; margin-top: 6px; }
-  .epart .btn { min-height: 32px; }
-  .epart:not(:has(.epart-say)) .btn { min-height: 24px; padding: 0; border: 0; background: none; color: var(--link); }
+  .epart { gap: 4px 14px; margin: 0 0 -8px; }
+  .epart:has(.epart-say) { margin: 6px 0 0; }
+  .epart:not(:has(.epart-say)) .btn { padding: 0; border: 0; background: none; color: var(--link); }
   .epart:not(:has(.epart-say)) .btn:hover { box-shadow: none; transform: none; text-decoration: underline; text-underline-offset: 3px; }
 }
 .edit-page.partpick .tx .w { cursor: pointer; }
