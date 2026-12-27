@@ -32,7 +32,6 @@ const KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp
 
 export async function mount(view, route) {
   view.innerHTML = String(PAGE);
-  view.addEventListener('error', onPictureError, true);
   const $ = (id) => view.querySelector(`#${id}`);
   const draw = Object.fromEntries(['head', 'state', 'week'].map((name) => [name, createRedraw($(`${name}-slot`), document)]));
   const drawDay = createRedraw($('cal-day-slot'), document);
@@ -253,6 +252,7 @@ export async function mount(view, route) {
   };
   // The view outlives this page: every listener is tied to the page's own controller, so leaving takes them all away.
   const control = new AbortController();
+  listen(view, { error: onPictureError }, { signal: control.signal, alive: () => alive, capture: true }); // a picture that did not load
   listen(view, { click: onClick, submit: onSubmit, keydown: onKeydown, input: onInput }, { signal: control.signal, alive: () => alive });
   window.addEventListener('hashchange', followAddress, { signal: control.signal });
   const unguard = guardUnsaved({ register: leaveGuard.set, count: () => (dirty() ? 1 : 0), ask: mayLeave, win: window });
