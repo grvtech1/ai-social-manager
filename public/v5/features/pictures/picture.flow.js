@@ -11,6 +11,7 @@ import { callFor, decide, markChoice } from './picture.decide.model.js';
 import { isPosted } from './picture.rows.model.js';
 import { pictureModel } from './picture.model.js';
 import { MAKE } from '../../strings/en.pictures-make.js';
+import { MORE } from '../../strings/en.pictures-more.js';
 import { AGAIN, askOf, bodyAgain, isAsAsked } from './again.model.js';
 import { newModel, NOTE_MAX } from './new.model.js';
 import { storyGone } from './new.flow.js';
@@ -47,8 +48,8 @@ export function createFlow({ calls, detail, reload, onChange = () => {}, block =
 
   async function send(kind, run, doneText, shows) {
     set({ busy: kind, ask: null, error: '', done: '' });
-    let failure = null;
-    try { await run(); } catch (err) { failure = err ?? new Error(''); }
+    let [failure, out] = [null, null];
+    try { out = await run(); } catch (err) { failure = err ?? new Error(''); }
     const hold = PUBLIC.has(kind) ? WRITE.postUnknown : WRITE.unknown;
     if (failure && lostReply(failure)) {
       await reload().catch(() => {});
@@ -63,7 +64,7 @@ export function createFlow({ calls, detail, reload, onChange = () => {}, block =
     }
     if (!read) { set({ busy: '', hold: PUBLIC.has(kind) ? WRITE.postSaved : PIC.error.unread, focus: 'status' }); return; }
     if (shows && !shows(detail())) { set({ busy: '', error: PIC.done.notShown, focus: 'error' }); return; }
-    set({ busy: '', done: doneText, reason: '', focus: 'status' });
+    set({ busy: '', done: typeof doneText === 'function' ? doneText(out) : doneText, reason: '', focus: 'status' });
   }
 
   const again = (patch) => assign({ again: Object.freeze({ ...st.again, ...patch }) });
@@ -102,6 +103,7 @@ export function createFlow({ calls, detail, reload, onChange = () => {}, block =
     }
     if (kind === 'approve' && c.main?.key === 'approve' && !c.main.disabled) { await send('approve', calls.approve, PIC.done.approved, (d) => d.state === 'approved'); return; }
     if (kind === 'anyway' && c.main?.anyway) { await send('approve', calls.approveSmall, PIC.done.approved, (d) => d.state === 'approved'); return; }
+    if (kind === 'export' && c.main?.key === 'export' && !c.main.disabled) { await send('export', calls.exportSingle, (out) => fmt(MORE.single.exported, { dir: out?.dir ?? '' })); return; }
     if (kind === 'post' && c.main?.key === 'post' && !c.main.disabled) { set({ ask: { kind: 'post', platforms: [...c.main.platforms] }, error: '', done: '', focus: 'ask' }); return; }
     if (kind === 'reject' && c.reject) { set({ ask: { kind: 'reject' }, error: '', done: '', focus: 'ask' }); return; }
     if (kind === 'again' && c.again) { set({ ask: { kind: 'again', sentAt: c.again.sentAt }, error: '', done: '', focus: 'ask' }); }

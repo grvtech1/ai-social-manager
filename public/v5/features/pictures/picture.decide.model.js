@@ -46,6 +46,7 @@ function sharedReason(rows) {
 
 function sentenceOf(step, d, rows, shared) {
   if (step === 'partly') return fmt(N.partly, { live: names(known(d.publishLive)), left: names(known(d.publishMissing).filter((k) => !isPosted(d, k))) });
+  if (step === 'approved' && d.spec?.format === 'single') return MORE.single.ready;
   if (step === 'approved') return rows.some((r) => r.canPost) ? N.approved : shared ? N.approvedNothing : N.approvedNothingEach;
   if (step === 'other') return fmt(N.other, { state: d.state });
   if (step === 'rejected' && isSetAside(d)) return MAKE.again.setAside;
@@ -68,11 +69,16 @@ function mainOf(step, d, m, rows, { held, busy, blocked }) {
   if (step === 'making' && d.spec) return { key: 'approve', label: A.approve, disabled: true, reason: PIC.edit.approveDrawing, platforms: [] };
   if (step === 'review') {
     const unchecked = d.importStatus === 'saved_unchecked' ? MORE.imported.blocked : null; // the server refuses it until its checks are done
-    const reason = blocked || unchecked || (!d.spec ? PIC.rows.noSpec : m.noSlides ? PIC.slide.none : null);
+    const nameless = d.spec?.format === 'single' && !String(d.spec.altText ?? '').trim() ? MORE.single.altEmpty : null;
+    const reason = blocked || unchecked || nameless || (!d.spec ? PIC.rows.noSpec : m.noSlides ? PIC.slide.none : null);
     const small = reason || held || busy ? '' : smallOnPhone(d); // a short guide with small letters: Approve says so, and he may all the same
     return { key: 'approve', label: busy === 'approve' ? A.approving : A.approve, disabled: Boolean(reason || small) || Boolean(busy) || Boolean(held), reason: held || reason || small || null, platforms: [], ...(small ? { anyway: true } : {}) };
   }
   if (step === 'failed' || step === 'drawingStopped') return wayOut(d, { held, busy });
+  if (step === 'approved' && d.spec?.format === 'single') { // never posted by the app: saved, for him to post
+    const off = typeof d.undoSteps === 'number' ? null : MORE.single.off; // the server saves it only with the design tools on
+    return { key: 'export', label: busy === 'export' ? MORE.single.exporting : MORE.single.export, disabled: Boolean(busy || held || off), reason: held || off, platforms: [] };
+  }
   if (!['approved', 'publishingStopped', 'partly'].includes(step)) return null;
   const left = step === 'partly' ? known(d.publishMissing) : null;
   const inScope = rows.filter((r) => !left || left.includes(r.key));

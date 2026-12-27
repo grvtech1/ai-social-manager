@@ -64,3 +64,11 @@
 /* the AI label: one tick, with the slides or under Where it goes */
 .pic-ai { display: grid; gap: 4px; justify-self: start; max-width: 100%; }
 .pic-ai .pic-tick { align-items: center; }
+
+/* one picture instead of slides, and the short description of a single */
+.pic-single { display: grid; gap: 8px; justify-self: start; max-width: 100%; padding: 14px 16px; background: var(--card); box-shadow: var(--sh-flat); }
+.pic-single .pic-h { margin: 0; }
+.pic-single .btn { justify-self: start; min-height: 44px; }
+.pic-single .link, .pic-alt .link { display: inline-flex; align-items: center; min-height: 44px; }
+.pic-alt { display: grid; gap: 8px; }
+.pic-alt .btn { justify-self: start; min-height: 44px; }

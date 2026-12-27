@@ -40,7 +40,7 @@ export function fieldsView(v) {
 }
 
 /** The two ways in: the text, the slides (an approved post asks first to take the approval back). While one is open, Done sits in the bar (editBarView). */
-const openButtons = (v) => html`${v.locked ? html`<p class="pic-lock">${E.lock.line}</p>` : ''}<button type="button" class="btn sm" data-edit="${v.locked ? 'unlock' : 'open'}" data-focus="edit-open">${E.open}</button><button type="button" class="btn sm" data-edit="${v.locked ? 'unlock-slides' : 'slides'}" data-focus="slides-open"${v.waiting ? html` disabled` : ''}>${v.waiting ? MAKE.slides.waiting : MAKE.slides.open}</button>`;
+const openButtons = (v) => html`${v.locked ? html`<p class="pic-lock">${E.lock.line}</p>` : ''}<button type="button" class="btn sm" data-edit="${v.locked ? 'unlock' : 'open'}" data-focus="edit-open">${E.open}</button>${v.single ? '' : html`<button type="button" class="btn sm" data-edit="${v.locked ? 'unlock-slides' : 'slides'}" data-focus="slides-open"${v.waiting ? html` disabled` : ''}>${v.waiting ? MAKE.slides.waiting : MAKE.slides.open}</button>`}`;
 
 /** The section above the caption. `v` = the editor's view(). The slots are empty here: the page fills them (see statusView, histView). */
 export function editView(v) {
