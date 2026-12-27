@@ -132,7 +132,7 @@ test('an approved video with no approval says to make a new version, and offers 
   assert.equal(data.closed, true);
   assert.equal(postingDone(platformRows(data.rowsInput), data.states, data.closed), true);
   // An approved video WITH its approval is open as before.
-  assert.equal(one(post({ state: 'failed' }), { itemState: 'approved' }).todo, 'Choose a time below and post it again.');
+  assert.equal(one(post({ state: 'failed' }), { itemState: 'approved' }).todo, 'Press Try again to send it now.');
 });
 
 test('a rejected or cancelled video never asks for an approval', () => {
@@ -219,7 +219,7 @@ test('the panel shows the platform, the word and the line; with no posts it is e
   assert.match(markup, /Your posts/);
   assert.match(markup, /YouTube Short/);
   assert.match(markup, /Failed/);
-  assert.match(markup, /Choose a time below and post it again\./);
+  assert.match(markup, /Press Try again to send it now\./);
   assert.equal(String(statesView([])), '');
 });
 
@@ -293,7 +293,7 @@ test('a failed post on a platform that cannot take it says where the reason is, 
   const states = statesOf([post({ platform: 'facebook', state: 'failed' }), post({ platform: 'youtube', state: 'failed' })]);
   const rows = [{ key: 'youtube', canPost: true, fix: null }, { key: 'facebook', canPost: false, fix: 'make' }];
   const lines = linesFor(states, rows).map((e) => [e.key, e.todo]);
-  assert.deepEqual(lines, [['youtube', 'Choose a time below and post it again.'], ['facebook', 'It did not go out. Why it is off is shown under Where, below.']]);
+  assert.deepEqual(lines, [['youtube', 'Press Try again to send it now.'], ['facebook', 'It did not go out. Why it is off is shown under Where, below.']]);
   const held = statesOf([post({ state: 'held_for_review' })], { currentApprovalId: null });
   assert.equal(linesFor(held, [{ key: 'youtube', canPost: false, fix: null }])[0].todo, held[0].todo);
 });

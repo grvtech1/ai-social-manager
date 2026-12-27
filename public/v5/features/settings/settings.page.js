@@ -6,7 +6,9 @@ import { createWriteGuard } from '../../core/write-guard.js';
 import { createSaveController, guardLeaving } from '../../../v2/features/settings/settings-b.save.js';
 import { STRINGS as V2 } from '../../../v2/strings/en.js';
 import { settings as W } from '../../strings/en.settings.js';
-import { openModel, defOf, parseFor, hiddenErrors } from './settings.model.js';
+import { switchOf } from './ai.model.js';
+import { openModel, defOf, groupOf, parseFor, hiddenErrors, waitsForSave } from './settings.model.js';
+import { mountSheetHistory } from './sheet-history.js';
 import { pageView, barView } from './settings.view.js';
 import { rawOf, flipSwitch, showError, syncShown, reveal, resetBox, boxOf } from './settings.dom.js';
 import { mountSafety } from './safety.page.js';
@@ -46,9 +48,11 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   const paintBar = (count) => {
     if (state.status?.tone === 'ok' && count > 0) state.status = null; // a new change ends "Saved"
     const slot = $('#set-bar');
-    if (slot) slot.innerHTML = String(barView({ count, status: state.status, readOnly: state.readOnly, back, busy: state.running > 0 }));
+    const elsewhere = count > 0 && !waitsForSave(state.current) ? groupOf([...store.entries().keys()][0]) : null;
+    if (slot) slot.innerHTML = String(barView({ count, elsewhere, status: state.status, readOnly: state.readOnly, back, busy: state.running > 0 }));
   };
   const paintPage = () => {
+    const open = [...view.querySelectorAll('details[id]')].filter((d) => d.open).map((d) => d.id); // a fold he opened stays open
     view.innerHTML = String(pageView({ ...model, readOnly: state.readOnly }, { current: state.current, back }));
     paintBar(store.count());
     safety.redraw(); // the page's markup was written again: the Safety panel is drawn from what it already knows
@@ -63,18 +67,22 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     sample.redraw(); // and the line of caption
     series?.redraw(); // and the Series list card of System (its frame is written again; the list that was typed is kept by its controller)
     reelCheck?.redraw(); // and the 3D check card
+    for (const id of open) { const fold = $(`#${id}`); if (fold) fold.open = true; }
   };
   const say = (kind, text) => { const line = $(kind === 'assertive' ? '#set-alert' : '#set-say'); if (line) line.textContent = text; };
   const focusStatus = () => { if (!view.contains(doc.activeElement)) $('#set-status')?.focus({ preventScroll: true }); };
   const topOf = (id) => $(id === null ? '#set-start' : `#set-g-${id}`);
+  let steps = null; // the phone's Back button (sheet-history.js)
   const showGroup = (id) => {
+    steps?.opened(state.current, id);
     state.current = id;
     $('.set-page')?.setAttribute('data-open', id ?? ''); // a phone shows either the drawer or the open sheet
     const first = $('#set-start');
     if (first) first.hidden = id !== null;
     for (const panel of view.querySelectorAll('.set-panel')) panel.hidden = panel.id !== `set-p-${id}`;
     for (const go of view.querySelectorAll('.set-go')) { if (go.dataset.go === (id ?? '')) go.setAttribute('aria-current', 'true'); else go.removeAttribute('aria-current'); }
-    if (state.status?.tone === 'ok') { state.status = null; paintBar(store.count()); } // he moved on: "Saved" is old news
+    if (state.status?.tone === 'ok') state.status = null; // he moved on: "Saved" is old news
+    paintBar(store.count()); // a section that works at once has no Save bar
     say('polite', id === null ? W.start : W.groups[id]);
     if (id === null) { start.show(); find.show(); }
     needs.show(id); // is a key or token missing for a choice of this section (reads only)
@@ -221,7 +229,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   reelCheck = mountReelCheck({ view, request, listen, isAlive, phone: () => state.readOnly });
 
   // Find a setting: a result opens the group of the setting and puts focus on it, the way a deep link does. It moves nothing and saves nothing.
-  const parts = { accounts, keys, personal, operations, series };
+  const parts = { ai, accounts, keys, personal, operations, series };
   // Leaving the Accounts or Personalization group empties what is typed there, so the menu and a search result ask first (false = he stays).
   const typedHere = () => accounts.typed() || keys.typed() || personal.typed();
   const mayOpen = (group) => group === state.current || !typedHere() || win.confirm(W.dropTyped);
@@ -235,6 +243,8 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     head?.focus?.({ preventScroll: true });
     return null;
   };
+  steps = mountSheetHistory({ win, onBack: (id) => { if (!mayOpen(id)) return false; if (id !== state.current) openCard(id); return true; } });
+  stops.push(() => steps.destroy());
   const find = mountFind({ view, store, listen, say: (text) => say('polite', text), open: openFound });
   const start = mountStart({ view, request, isAlive });
   const needs = mountNeeds({ view, request, isAlive, store, phone: () => state.readOnly });
@@ -291,6 +301,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   if (target.group === 'accounts') { accounts.show(target.field); keys.show(target.field); } // a deep link names a part or a key: it only scrolls to it
   else if (target.group === 'personal') personal.show(target.field); // a deep link names a card: it only scrolls to it
   else if (target.group === 'operations') operations.show(target.field); // a deep link names a card: it only scrolls to it
+  else if (switchOf(target.field)) ai.reveal(switchOf(target.field)); // a deep link to a switch of the AI group only scrolls to it
   else if (target.field === SERIES_PART) series.show(target.field); // a deep link to the Series list card only scrolls to it
   else if (target.field) reveal(view, target.field, showGroup);
 
@@ -311,7 +322,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   }
   listen('click', (ev) => {
     const go = ev.target.closest('[data-go]');
-    if (go) { const id = go.dataset.go || null; if (mayOpen(id)) openCard(id); return; }
+    if (go) { const id = go.dataset.go || null; if (id === null && steps.back()) return; if (mayOpen(id)) openCard(id); return; }
     const jump = ev.target.closest('[data-jump]');
     if (jump) { jumpTo(view.querySelector(`#${jump.dataset.jump}`)); return; }
     const toggle = ev.target.closest('.set-ctl [role="switch"]');

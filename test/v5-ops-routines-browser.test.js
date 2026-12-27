@@ -87,7 +87,8 @@ test('Operations: his scripts, the folder of a week, the links he posted and the
   // 1. What he sees first, at both widths: the topics with their days, one button in each row and none of them black, nothing sent.
   for (const width of [390, 1440]) {
     await page.size(width);
-    await page.go('#/settings/operations', READY);
+    await page.go('#/settings', 'document.querySelector("#set-find-in")');
+    await page.go('#/settings/operations?field=scripts', READY); // a link to a row opens the fold it stands in
     await page.guards(width);
     assert.match(await textOf(page, CARD('scripts')), /The next 3 days of your plan, today included, have 2 topics without a video\./);
     for (const [part, kind] of [['scripts', 'scripts-write'], ['week', 'week-make']]) assert.deepEqual([await count(page, `${CARD(part)} ${KIND(kind)}`), await count(page, `${CARD(part)} .btn.k`)], [1, 0], `${part}: one button, an outline`);
@@ -155,7 +156,10 @@ test('Operations: his scripts, the folder of a week, the links he posted and the
   await wait('!document.querySelector(".rt-sheet")');
   assert.equal(writes().length, before, 'nothing was sent');
   await choose();
-  await answer(page, KIND('links-read'));
+  await click(page, KIND('links-read'));
+  await wait('document.querySelector(\'[data-ops-confirm="links-read"]\')');
+  assert.match(await focused(page), /cancel:links/, 'the question starts on Not now');
+  await answer(page, '[data-ops="confirm"]');
   await wait(`!document.querySelector(".rt-sheet") && /is noted/.test(document.querySelector('${CARD('links')}').innerText)`);
   await settled('links');
   assert.match(await textOf(page, CARD('links')), /1 link is noted\. 1 line was empty\. 1 line was not taken:\s*Line 4 A video that has no OK yet, YouTube: This video does not have your OK/);

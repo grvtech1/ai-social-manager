@@ -17,6 +17,7 @@ import { detailView } from './detail.view.js';
 import { stateView, bandsView } from './states.view.js';
 import { playView } from './play.view.js';
 import { offAttr } from './off.js';
+import { wordsAsked } from './voice-words.view.js';
 import { triesFootView, triesHeadView, triesListView } from './tries.view.js';
 import { captionsLink } from '../captions/way-in.view.js';
 
@@ -34,7 +35,7 @@ function hintView(state, note) {
   const said = note?.notes?.[0];
   if (said) return html`<p class="mk-hint">${said}</p>`;
   if (allByAi(state.lines) && looksDiffer(state.lines)) return html`<p class="mk-hint">${M.hintA}<b>${M.hintB}</b>${M.hintC}</p>`;
-  return html`<p class="mk-hint">${M.hintPlain}</p>`;
+  return html`<p class="mk-hint plain">${M.hintPlain}</p>`; // "plain" says nothing about this video: a narrow screen leaves it out
 }
 
 const playButton = (state) => html`<button type="button" class="btn" data-act="play"${state.lines.length ? '' : html` disabled`}>${icon('play', { small: true })}${fmt(M.playAll, { length: clockText(playLength(playSpans(state))) })}</button>`;
@@ -58,13 +59,22 @@ function askHead(state, note, video) {
   return html`<section class="mk-head mk-how"><div class="mk-htext"><h2 id="mk-how">${W.question}</h2>${said ? html`<p class="mk-hint">${said}</p>` : ''}</div></section>`;
 }
 
-/** "Or go shot by shot": the head's buttons, under the three ways, while nothing is made. */
-export function orView(state, { busy = false } = {}) {
+/** What "Or go shot by shot" holds, in a few words: the lines, and how many of them have no look. */
+function insideWords(lines) {
+  const count = lines.length === 1 ? W.oneLine : fmt(W.manyLines, { n: lines.length });
+  const none = lines.filter((l) => !l.look).length;
+  return fmt(none === 0 ? W.inAllLook : none === lines.length ? W.inNoLook : W.inSomeLook, { lines: count, n: none });
+}
+
+/** "Or go shot by shot" while nothing is made: one folded line. Open, it has the head's buttons, and the shots follow it. */
+export function orView(state, { busy = false, shotsOpen = false } = {}) {
   if (!nothingStarted(state)) return '';
+  const fold = html`<h3><button type="button" class="mk-fold" data-act="shots" aria-expanded="${shotsOpen ? 'true' : 'false'}"><b>${W.or}</b><span>${insideWords(state.lines)}</span></button></h3>`;
+  if (!shotsOpen) return html`<div class="mk-or">${fold}</div>`;
   const { fix } = readout(state);
   // lines on looks that need no work can go into the video as they are; nothing is made, so there is nothing to play yet
   const next = nextState(state).can ? html`<button type="button" class="btn sm" data-act="next"${offAttr(false, busy)}>${nextTarget(state).label}</button>` : '';
-  return html`<div class="mk-or"><h3>${W.or}</h3>${next}${fix ? fixButton(fix, false) : ''}${restShown(state) ? restButton(false, busy) : ''}${captionsLink(state.id, 'make')}${reelLink(state)}${restClip(state) ? html`<p class="mk-why">${restClip(state)}</p>` : ''}</div>`;
+  return html`<div class="mk-or">${fold}${next}${fix ? fixButton(fix, false) : ''}${restShown(state) ? restButton(false, busy) : ''}${captionsLink(state.id, 'make')}${reelLink(state)}${restClip(state) ? html`<p class="mk-why">${restClip(state)}</p>` : ''}</div>`;
 }
 
 /** The shot to open next: the first one that cannot go in, else the first that is not made and not being made. */
@@ -91,14 +101,14 @@ function stepButton(state, go, fix, busy, black) {
 }
 
 /** The head: heading, hint, the readout (bar, "6 of 8 ready", time left), Play all and the next step with what is still missing under it. */
-export function headView(state, { note = null, busy = false, detail = null, panelOpen = false } = {}) {
+export function headView(state, { note = null, busy = false, detail = null, panelOpen = false, vw = null } = {}) {
   if (nothingStarted(state)) return askHead(state, note, detail);
   const r = readout(state);
   const go = nextState(state);
   const count = r.ready > 0 || hasActiveShot(state) ? html`<div class="mk-prog">${progressView(r.pct, r.text)}<span class="mk-rt"><b>${r.text}</b>${r.left ? html` · ${r.left}` : ''}</span></div>` : '';
   return html`<section class="mk-head"><div class="mk-htext"><h2>${M.heading}</h2>${hintView(state, note)}</div>
 <div class="mk-acts">${count}${playButton(state)}
-<div class="mk-next">${stepButton(state, go, r.fix, busy, !panelOpen)}<p class="mk-why" id="mk-next-why">${[go.why, go.can || r.fix ? '' : restClip(state)].filter(Boolean).join(' ')}</p>${captionsLink(state.id, 'make')}${reelLink(state)}</div></div></section>`;
+<div class="mk-next">${stepButton(state, go, r.fix, busy, !panelOpen && !wordsAsked(vw))}<p class="mk-why" id="mk-next-why">${[go.why, go.can || r.fix ? '' : restClip(state)].filter(Boolean).join(' ')}</p>${captionsLink(state.id, 'make')}${reelLink(state)}</div></div></section>`;
 }
 
 /** The ready screen, or the state page (recording-first, no script) under the same top row. */
@@ -107,8 +117,11 @@ export function makePageView(state, ui = {}) {
   const other = stateView(state);
   if (other) return html`<div class="wrap make-page">${top}${other}</div>`;
   const line = selectedLine(state, ui.selected);
-  return html`<div class="wrap make-page">${top}${headView(state, ui)}${bandsView(state, ui)}${orView(state, ui)}${looksBarView(state, ui)}
-${boardView(state, { selected: line?.lineId ?? null, peaks: ui.peaks ?? null, busy: ui.busy === true })}
+  const board = boardView(state, { selected: line?.lineId ?? null, peaks: ui.peaks ?? null, busy: ui.busy === true });
+  // Something made: the shots come first and the looks stand under them (make.draw.js has the same order).
+  const [above, under] = nothingStarted(state) ? [looksBarView(state, ui), ''] : ['', looksBarView(state, ui)];
+  return html`<div class="wrap make-page">${top}${headView(state, ui)}${bandsView(state, ui)}${orView(state, ui)}${above}
+${board}${under}
 ${triesHeadView(state, ui.tries)}${triesListView(state, ui.tries)}${triesFootView(state, ui.tries)}
 ${detailView(state, line, ui)}<p class="mk-keys">${M.keys}</p>
 ${ui.playOpen ? playView(state, { index: ui.playIndex ?? 0, t: ui.playT ?? 0, playing: ui.playing === true }) : ''}</div>`;

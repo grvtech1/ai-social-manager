@@ -142,7 +142,7 @@ export function slipView({ pkg, on, sent = [], exportOnly = false, draft = {}, b
   // out = every platform has it: a record of how it went out, with nothing to press.
   const shown = !out && (open || dirty || step !== 'edit');
   const { lines, warnings } = summary(pkg, on, sent, goes);
-  const toggle = html`<button type="button" class="btn sm" data-bg="toggle"${gone(dirty || step !== 'edit')} aria-expanded="${shown ? 'true' : 'false'}" aria-controls="bg-more">${shown ? BG.close : BG.open}<span class="sr"> ${BG.about}</span></button>`;
+  const toggle = html`<button type="button" class="btn sm" data-bg="toggle"${gone(dirty || step !== 'edit')} aria-expanded="${shown ? 'true' : 'false'}" aria-controls="bg-more">${shown ? BG.close : lock ? BG.see : BG.open}<span class="sr"> ${BG.about}</span></button>`;
   const v = values(pkg, lock ? {} : draft);
   const other = lock ? [] : conflicts(pkg, { draft, base });
   const all = { pkg, on, sent, v, draft, busy, lock, finished, tagText, tagSay, other, saved: values(pkg) };

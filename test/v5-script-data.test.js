@@ -13,7 +13,7 @@ test('the fixture is the envelope of the contract: { ok, data, error } with data
   assert.deepEqual(Object.keys(FIXTURE).sort(), ['data', 'error', 'ok']);
   assert.deepEqual(Object.keys(DATA).sort(), ['canWrite', 'hookPick', 'hooks', 'lang', 'lineCount', 'lineVoice', 'lines', 'looks', 'madeAs', 'recordNext', 'script', 'seconds', 'title', 'unplanned', 'versionId']);
   for (const l of DATA.lines) assert.deepEqual(Object.keys(l).sort(), ['at', 'frame', 'lineId', 'look', 'n', 'narration', 'pickId', 'reason', 'rev', 'role', 'source']);
-  for (const h of DATA.hooks) assert.deepEqual(Object.keys(h).sort(), ['answer', 'checksPassed', 'checksTotal', 'chosen', 'index', 'overTime', 'rationale', 'supported', 'text', 'why']);
+  for (const h of DATA.hooks) assert.deepEqual(Object.keys(h).sort(), ['answer', 'checksPassed', 'checksTotal', 'chosen', 'index', 'misses', 'overTime', 'rationale', 'supported', 'text', 'why']);
 });
 
 test('the fixture maps to the screen state with no loss: every line, hook and look keeps its fields', () => {

@@ -1,7 +1,15 @@
 // Words of four small things on Check and Post: "Play it" at a check, what a video claims, a new cover on a live post, a square or wide copy.
 export const CHECK_POST = Object.freeze({
   // features/post/head.model.js and live.model.js: what the head of Post says, and the live line of a post.
+  // features/review/review.view.js: making failed and this page has no button to make it again.
+  madeElsewhere: Object.freeze({
+    imported: 'Making this video failed. Make it again where you made it, then import it.',
+    presenter: 'Making this video failed. Make it again on the Make screen.', open: 'Open Make',
+    closed: 'Making this video failed.',
+  }),
+
   head: Object.freeze({
+    unread: 'Your accounts could not be read',
     check: 'Check this video first',
     notApproved: 'Posting starts after you approve it on Check.',
     openCheck: 'Open Check',
@@ -38,6 +46,15 @@ export const CHECK_POST = Object.freeze({
     fix: Object.freeze({ one: 'See what to fix', many: 'See {n} things to fix' }),
     warn: Object.freeze({ one: 'See 1 warning', many: 'See {n} warnings' }),
   }),
+  // Why a platform cannot be sent from this page (post.data.js); it shows under Where.
+  off: Object.freeze({
+    unknown: 'The app could not read your accounts. Reload the page.',
+    byHand: 'Upload it on {name} yourself. See its post above.',
+    limit: '{name}\u2019s limit is used up until {when}.',
+  }),
+  // features/post/plan.model.js: a used-up limit moved the offered time, or the chosen one is before it starts again.
+  limit: Object.freeze({ moved: 'after {names}\u2019s daily limit', early: '{name}\u2019s limit is used up until {when}.' }),
+
   // features/post/plan.model.js: the video is out somewhere and a post is still to come, so a change would take its OK away for good.
   lock: Object.freeze({
     caption: 'This video is already out on {names}, so its words stay as they are.',
@@ -52,12 +69,12 @@ export const CHECK_POST = Object.freeze({
     signin: Object.freeze({ say: 'The {name} sign-in ran out.', help: 'Connect again in Settings, under {section}.', connect: 'Connect again' }),
     notConnected: Object.freeze({ say: '{name} is not connected.', help: 'Connect it in Settings, under {section}.', connect: 'Connect {name}' }),
     permission: Object.freeze({ say: 'The app is not allowed to post on {name}.', help: 'Connect again in Settings, under {section}, and allow posting.', connect: 'Connect again' }),
-    limit: Object.freeze({ say: '{name}\u2019s limit for posting is used up for today.', help: 'Try again tomorrow.' }),
+    limit: Object.freeze({ say: '{name}\u2019s limit for posting is used up for today.', help: 'Try again tomorrow.', helpToday: 'Try again after {time}.', saidBefore: '{name}\u2019s limit for posting was used up.', helpFree: 'It has started again. Press Try again to send it now.' }),
     busy: Object.freeze({ say: '{name} asked the app to wait.', help: 'Try again in a few minutes.' }),
-    words: Object.freeze({ say: '{name} refused the title or caption.', help: 'Change it under Caption below, then check the video and post it again. Sent as it is, it will fail again.', helpOut: 'Upload the video on {name} yourself and write the words there. Then open More and press "I posted it myself".' }),
-    tags: Object.freeze({ say: '{name} refused the tags.', help: 'Change them under {slip}, then check the video and post it again.', helpOut: 'Upload the video on {name} yourself and add the tags there. Then open More and press "I posted it myself".' }),
+    words: Object.freeze({ say: '{name} refused the title or caption.', help: 'Change it under Caption below, then check the video and post it again. Sent as it is, it will fail again.', helpOut: 'Upload the video on {name} yourself and write the words there. Then press "I posted it myself".' }),
+    tags: Object.freeze({ say: '{name} refused the tags.', help: 'Change them under {slip}, then check the video and post it again.', helpOut: 'Upload the video on {name} yourself and add the tags there. Then press "I posted it myself".' }),
     fbCut: Object.freeze({ say: 'This video is too long for a Facebook Reel, and its shorter Facebook version is not made yet.', help: 'Make the Facebook version under Where, then post it again.' }),
-    size: Object.freeze({ say: 'The video is too long or too big for {name}.', help: 'Make a shorter video in Edit, then check it and post it again.', helpOut: 'Upload a shorter copy on {name} yourself. Then open More and press "I posted it myself".' }),
+    size: Object.freeze({ say: 'The video is too long or too big for {name}.', help: 'Make a shorter video in Edit, then check it and post it again.', helpOut: 'Upload a shorter copy on {name} yourself. Then press "I posted it myself".' }),
     link: Object.freeze({ say: '{name} could not fetch the video from this laptop.', help: 'Keep the laptop online and the app open, then try again.' }),
     offline: Object.freeze({ say: 'The app could not reach {name}.', help: 'Check the internet, then try again.' }),
     twin: Object.freeze({ say: 'Another post of this video is on {name}, or may be, so nothing was sent.', help: 'Look at {name} before you try again.' }),
@@ -67,6 +84,7 @@ export const CHECK_POST = Object.freeze({
     page: Object.freeze({ say: 'The saved {name} Page cannot be used.', help: 'Connect your Page again in Settings, under {section}.', connect: 'Connect again' }),
     code: Object.freeze({ say: '{name} refused the video and gave only the code {words}.', help: 'Try again. If it fails again, upload it yourself.' }),
     said: '{name} said: "{words}"',
+    fixes: Object.freeze({ words: 'Change the caption', tags: 'Change the tags', size: 'Open Edit' }),
     none: '{name} gave no reason.',
   }),
   // features/review/jump.*.js

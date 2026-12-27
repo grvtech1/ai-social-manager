@@ -7,6 +7,7 @@ import { STRINGS } from '../../strings/en.js';
 import { ENTRY } from '../../strings/en.record.js';
 import { stageTrackView } from '../post/post.view.js';
 import { headline, lookNotes } from './lines.model.js';
+import { makeHref } from './script.data.js';
 import { stateModel } from './states.model.js';
 import { linesView, lookNotesView } from './lines.view.js';
 import { hooksView } from './hooks.view.js';
@@ -31,13 +32,14 @@ function headView(state, id) {
   const record = `#/record/${encodeURIComponent(id)}`;
   // his script with nothing recorded: recording is the next step and Make is the other way on (not on the phone, where nothing is changed)
   const toRecord = state.recordNext && !off;
-  const entry = toRecord ? '' : html`<a class="btn" href="#/record/${encodeURIComponent(id)}">${ENTRY.script}</a>`;
+  const entry = toRecord ? '' : html`<a class="link" href="#/record/${encodeURIComponent(id)}">${ENTRY.script}</a>`; // one button, the other way is text
   const nextStep = toRecord
-    ? html`<button type="button" class="btn" data-act="next">${S.otherWays}</button>`
-    : html`<button type="button" class="btn k" data-act="next"${off ? html` disabled` : ''}>${S.next}${icon('arrow', { small: true })}</button>`;
+    ? html`<button type="button" class="link" data-act="next">${S.otherWays}</button>`
+    : off ? html`<a class="btn" href="${makeHref(id)}">${S.seeMake}</a>`
+      : html`<button type="button" class="btn k" data-act="next">${S.next}${icon('arrow', { small: true })}</button>`;
   const recordStep = toRecord ? html`<a class="btn k" href="${record}">${S.nextRecord}${icon('arrow', { small: true })}</a>` : '';
   return html`<section class="shead"><div><h2>${S.heading}</h2><p class="line">${headline(state)} · ${S.sub}</p></div>
-<div class="acts">${entry}<span class="made">${S.madeAs} <b>${made}</b></span>${nextStep}${recordStep}${off ? html`<p class="why laptop" role="status">${S.laptop}</p>` : ''}</div></section>`;
+<div class="acts"><span class="made">${S.madeAs} <b>${made}</b></span>${toRecord ? recordStep : nextStep}${toRecord ? nextStep : entry}${off ? html`<p class="why laptop" role="status">${S.laptop}</p>` : ''}</div></section>`;
 }
 
 export function scriptView(state, ui = {}, { id }) {

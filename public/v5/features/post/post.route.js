@@ -2,7 +2,7 @@
 // wires the clicks. Every message is set through textContent; every markup string comes from the escaping views.
 import { api } from '../../../v2/core/dom.js';
 import { STRINGS, fmt } from '../../strings/en.js';
-import { platformRows, togglePlatform, keepOff, offKeys, mainAction, doneText, whenLabel, slotOnClick } from './post.model.js';
+import { platformRows, togglePlatform, keepOff, offKeys, mainAction, doneText, whenLabel, slotOnClick, slotFor } from './post.model.js';
 import { fromDetail, headLine } from './post.data.js';
 import { homeDayNote, pickedFromHome } from './from-home.model.js';
 import { postingDone, settled, rowLeads } from './states.model.js';
@@ -80,10 +80,11 @@ export async function mount(view, route) {
 
   // ---- drawing ----
   const changed = () => EDITABLE.some((k) => captionChanged(st.data.pkg, k, st.typed[k])); // any tab typed but not saved
-  const action = () => holdFor(mainAction({ rows: st.rows, choice: st.choice, slot: st.data.slot, picked: st.picked, tz: st.data.tz, now: Date.now(), approvalId: st.data.approvalId, captionDirty: changed(), noOk: reasonNoOk(st.raw?.detail), trial: trialPick(st.raw?.accounts ?? null, st.trial) }), slip.dirty());
+  const slot = () => slotFor(st.data, st.rows); // a platform at its limit moves the offered time while it is on
+  const action = () => holdFor(mainAction({ rows: st.rows, choice: st.choice, slot: slot(), picked: st.picked, tz: st.data.tz, now: Date.now(), approvalId: st.data.approvalId, captionDirty: changed(), noOk: reasonNoOk(st.raw?.detail), trial: trialPick(st.raw?.accounts ?? null, st.trial) }), slip.dirty());
   const done = () => postingDone(st.rows, st.data.states, st.data.closed);
   const allOut = () => settled(st.rows, st.data.states, st.data.closed);
-  const chosen = () => ({ rows: st.rows, choice: st.choice, slot: st.data.slot, picked: st.picked, tz: st.data.tz, now: Date.now(), trial: trialPick(st.raw?.accounts ?? null, st.trial), rules: st.data.rules, localTz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+  const chosen = () => ({ rows: st.rows, choice: st.choice, waits: st.data.waits, slot: slot(), picked: st.picked, tz: st.data.tz, now: Date.now(), trial: trialPick(st.raw?.accounts ?? null, st.trial), rules: st.data.rules, localTz: Intl.DateTimeFormat().resolvedOptions().timeZone });
   const promise = () => ({ line: goLine(chosen()), notes: goNotes(chosen()) }); // the sentence and its notes, as true at this moment
   let promised = ''; // the ones on the screen
   const rowsOnPage = createPlanDraw($);
@@ -115,7 +116,7 @@ export async function mount(view, route) {
   }
   const igOn = () => st.rows.some((r) => r.key === 'instagram' && r.on && r.canPost);
   const drawPlats = () => { $('#p-plats').innerHTML = String(platformsView(chooseRows(st.rows, st.data.states), { fbBusy: st.fbBusy })) + (igOn() ? String(trialView({ accounts: st.raw?.accounts ?? null, value: st.trial })) : ''); };
-  const drawWhen = () => { $('#p-when').innerHTML = String(whenView({ choice: st.choice, slotLabel: whenLabel(st.data.slot, { tz: st.data.tz }), planned: st.data.slot.planned, picked: st.picked })); };
+  const drawWhen = () => { $('#p-when').innerHTML = String(whenView({ choice: st.choice, slotLabel: whenLabel(slot(), { tz: st.data.tz }), planned: slot().planned, after: slot().after, picked: st.picked })); };
   const drawCover = () => {
     $('#p-cover').innerHTML = String(coverView(coverChoices(st.covers), { step: st.coverStep, error: st.coverError, canMake: Boolean(st.data.renderId), making: st.coverMaking, busy: st.coverBusy, pickId: st.coverPick?.pickId ?? null, canUndo: st.canWrite !== false }));
     const undo = $('#p-cover [data-undo]');
@@ -254,6 +255,7 @@ export async function mount(view, route) {
     if ((t.dataset.catch || t.dataset.after) && unsavedWhy() && sendsNow({ catchKind: t.dataset.catch, afterKind: t.dataset.after, open: wire.flow.state().action?.kind })) {
       return sayHeld(t.dataset.catch ? '#p-catch-say' : '#p-after-say', unsavedWhy());
     }
+    if (t.dataset.go) return goFix(t.dataset.go, t.dataset.key);
     if (t.dataset.after) return may(t.dataset.after === 'no' ? 'afterKeep' : 'after') ? wire.onClick(t) : undefined;
     if (t.dataset.pd) return decideWire.onClick(t);
     if (t.dataset.catch) return catchWire.onClick(t);
@@ -262,7 +264,7 @@ export async function mount(view, route) {
     if (t.dataset.fbok) { set({ open: 'where' }); return fbWire.onClick(t); } // the row stays open: he reads there what came of it
     if (t.dataset.seek) return playFrom(Number(t.dataset.seek));
     if (t.dataset.play) return jump.play(Number(t.dataset.play));
-    if (t.dataset.pf) { const rows = togglePlatform(st.rows, t.dataset.pf); set({ rows, off: offKeys(rows, st.off), done: '', error: '', open: 'where' }); drawPlats(); drawHead(); slip.draw(); $(`[data-pf="${t.dataset.pf}"]`)?.focus(); return; }
+    if (t.dataset.pf) { const rows = togglePlatform(st.rows, t.dataset.pf); set({ rows, off: offKeys(rows, st.off), done: '', error: '', open: 'where' }); drawPlats(); drawWhen(); drawHead(); slip.draw(); $(`[data-pf="${t.dataset.pf}"]`)?.focus(); return; }
     if (t.dataset.fbfix === 'make') return makeFb();
     if (t.dataset.when) { set({ choice: t.dataset.when, done: '', error: '', open: 'when' }); drawWhen(); drawHead(); $(`[data-when="${t.dataset.when}"]`)?.focus(); return; }
     if (t.dataset.plan) { set({ open: st.open === t.dataset.plan ? '' : t.dataset.plan }); drawPlan(); $(`[data-plan="${t.dataset.plan}"]`)?.focus(); return; }
@@ -302,10 +304,10 @@ export async function mount(view, route) {
     if (!allow('publish')) return; // first: a press that only shows the next slot counts too, so its second tap sends nothing
     // The slot shown may have passed while the page stayed open: offer the next free one (worked out now) instead of doing nothing.
     const now = Date.now();
-    const fresh = st.choice === 'slot' ? fromDetail({ ...st.raw, now }).slot : null;
-    const check = slotOnClick({ choice: st.choice, slot: st.data.slot, fresh, tz: st.data.tz, now });
+    const fresh = st.choice === 'slot' ? slotFor(fromDetail({ ...st.raw, now }), st.rows) : null;
+    const check = slotOnClick({ choice: st.choice, slot: slot(), fresh, tz: st.data.tz, now });
     if (check.step !== 'send') {
-      set({ data: check.slot ? Object.freeze({ ...st.data, slot: check.slot }) : st.data, choice: check.step === 'pick' ? 'pick' : st.choice, done: '', error: check.note });
+      set({ data: check.slot ? Object.freeze({ ...st.data, [slot() === st.data.later ? 'later' : 'slot']: check.slot }) : st.data, choice: check.step === 'pick' ? 'pick' : st.choice, done: '', error: check.note });
       drawWhen(); drawHead(); $('#post-go')?.focus();
       return;
     }
@@ -316,7 +318,7 @@ export async function mount(view, route) {
     }
     const a = action();
     if (a.disabled) { drawHead(); return; } // the button was drawn on before something changed: show why it is off
-    const when = a.mode === 'now' ? '' : whenLabel(st.choice === 'slot' ? st.data.slot : st.picked, { tz: st.data.tz });
+    const when = a.mode === 'now' ? '' : whenLabel(st.choice === 'slot' ? slot() : st.picked, { tz: st.data.tz });
     set({ busy: true, done: '', error: '' }); drawHead(); syncCapButtons();
     try {
       await calls.publish(id, a.body);
@@ -376,6 +378,17 @@ export async function mount(view, route) {
     syncCapButtons();
     drawHead(); // an unsaved caption holds the main button (the head is outside the caption: the focus stays in the field)
   }, { signal: stop.signal });
+
+  /** A failed post's "Change the caption / the tags": takes him to the place where that is changed. */
+  function goFix(what, key) {
+    if (what === 'tags') {
+      const toggle = $('#p-before [data-bg="toggle"]');
+      if (toggle?.getAttribute('aria-expanded') !== 'true') toggle?.click();
+      return toggle?.focus();
+    }
+    set({ open: 'caption', tab: key === 'youtube' ? 'youtube' : 'instagram', capStep: 'edit', capError: '' });
+    drawPlan(); drawCaption(); $(`[data-tab="${st.tab}"]`)?.focus();
+  }
 
   // ---- Caption ----
   async function captionAction(kind) {

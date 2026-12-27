@@ -1,6 +1,7 @@
 /* "Your lines" on the Takes screen: a ruled sheet, one line of the script on each rule, and under an open one the words of a
    take on a strip of paper with a yellow marker over the ones he chose. Every selector starts with .tk-. No style attributes. */
 .tk-lines { margin: 4px 0 18px; padding: 14px 22px 6px; background: var(--card); box-shadow: var(--sh); border-radius: var(--r); }
+.tk-sheet + .tk-lines { margin-top: 24px; } /* the table under the sheet of takes */
 .tk-lines header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding-bottom: 8px; border-bottom: 2px solid var(--ink); }
 .tk-lines h2 { font-size: 22px; font-weight: 900; letter-spacing: -.02em; }
 .tk-lines-sum { color: var(--ink2); font-weight: 700; }

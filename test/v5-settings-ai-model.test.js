@@ -97,11 +97,12 @@ test('every one of the 32 is found by the screen, opens the AI group by its addr
   assert.deepEqual(resolveTarget(['ai'], {}), { group: 'ai', field: null });
 });
 
-test('what is not a field is not found: the chooser and the three instant switches are live parts, not paths the Save bar could send', () => {
+test('what is not a field is not found: the chooser and the three instant switches are live parts, not paths the Save bar could send (a switch only has an address)', () => {
   for (const odd of ['ai.provider', 'ai.openaiCompatible.model', 'ai.gemini.model', 'ai.anthropic.model', 'ai.local.model', 'aiEdit.proposals', 'aiEdit.pacingHints', 'imagePosts.designTools', 'ai.apiKey', 'secrets.openai_api_key']) {
     assert.equal(defOf(odd), null, odd);
-    assert.equal(fieldHref(odd), '#/settings', odd);
-    assert.equal(resolveTarget([], { field: odd }).field, null, odd);
+    const isSwitch = Object.values(SWITCHES).some((s) => s.path === odd); // a link may lead to it: it scrolls there and switches nothing
+    assert.equal(fieldHref(odd), isSwitch ? `#/settings/ai?field=${odd}` : '#/settings', odd);
+    assert.equal(resolveTarget([], { field: odd }).field, isSwitch ? odd : null, odd);
   }
 });
 

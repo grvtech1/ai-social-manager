@@ -9,10 +9,11 @@ import { icon } from '../../ui/icons.js';
 import { CARDS, LOOKS, ORDERS, ROOMS, controlsOf, effective, endsOk } from './how.model.js';
 import { cardPrint } from './how.sketch.js';
 import { toEditView } from '../script/ways.view.js';
+import { stageTrackView } from '../post/post.view.js';
 
 const off = (yes) => (yes ? html` aria-disabled="true"` : '');
 
-export const topView = ({ back, title = '', lang = '' }) => html`<div class="ptop hw-top"><a class="back" href="${back.href}">${icon('back', { small: true })}${back.label}</a><h1 class="vt"${lang ? html` lang="${lang}"` : ''}>${title}</h1></div>`;
+export const topView = ({ back, title = '', lang = '', id = '' }) => html`<div class="ptop hw-top"><a class="back" href="${back.href}">${icon('back', { small: true })}${back.label}</a><h1 class="vt"${lang ? html` lang="${lang}"` : ''}>${title}</h1>${stageTrackView(1, { links: { 0: `#/script/${encodeURIComponent(id)}`, 2: `#/edit/${encodeURIComponent(id)}` }, ahead: true })}</div>`;
 export const headView = () => html`<header class="hw-head"><h2>${W.title}</h2><p>${W.intro}</p></header>`;
 export const loadingView = () => html`<div class="board-state" role="status"><span>${W.loading}</span></div>`;
 export const failedView = (problem) => html`<div class="board-state hw-wide" role="alert"><b>${problem.message}</b>${problem.fix ? html`<span>${problem.fix}</span>` : null}${problem.final ? html`<a class="btn" href="#/videos">${W.videos}</a>` : html`<button type="button" class="btn" data-act="reload" data-focus="reload">${W.again}</button>`}</div>`;

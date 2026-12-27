@@ -6,7 +6,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { CHECK_POST } from '../../strings/en.check-post.js';
 import { postExtra } from '../../strings/en.post-extra.js';
 import { settings } from '../../strings/en.settings.js';
-import { PLATFORM_ORDER, whenLabel } from './post.model.js';
+import { PLATFORM_ORDER, HELD, whenLabel } from './post.model.js';
 import { beforeApproval } from './states.model.js';
 
 const H = CHECK_POST.head;
@@ -102,6 +102,7 @@ export function postHead({ states = [], posts = [], rows = [], detail = null, ap
     return Object.freeze({ title: H.check, line: beforeApproval(state) || H.notApproved, open });
   }
   if (rows.some((r) => r.canPost || r.fix)) return null;
+  if (rows.some((r) => r.block === 'unknown')) return Object.freeze({ title: H.unread, line: '', open: null }); // the list under it says what to do
   const connect = rows.some((r) => r.reason === P.notConnectedFacebook || r.reason === fmt(P.notConnected, { name: P.platform[r.key] }));
   return Object.freeze({
     title: H.noPlace,
@@ -111,7 +112,7 @@ export function postHead({ states = [], posts = [], rows = [], detail = null, ap
 }
 
 /** The rows the Where sheet offers: he can switch them, make what they need, or a post of theirs waits to be sent again. */
-export const chooseRows = (rows, states) => rows.filter((r) => r.canPost || r.fix || states.some((s) => s.key === r.key && s.again));
+export const chooseRows = (rows, states) => rows.filter((r) => r.canPost || r.fix || (!HELD.has(r.block) && states.some((s) => s.key === r.key && s.again)));
 
 /**
  * Why the other platforms are not offered, as one short list for the head: those with no account together in one sentence, the
@@ -122,6 +123,7 @@ export function offLines(rows, states) {
   const off = rows.filter((r) => !offered.includes(r) && !states.some((s) => s.key === r.key && kindOf(s) && !cutOff(s, rows)));
   const apart = off.filter((r) => r.reason === P.notConnectedFacebook || r.reason === fmt(P.notConnected, { name: P.platform[r.key] }));
   const together = apart.length > 1 ? [fmt(H.notConnected, { names: NAMES.format(apart.map((r) => P.platform[r.key])), section: settings.groups.accounts })] : [];
-  return Object.freeze([...together, ...off.filter((r) => !together.length || !apart.includes(r))
-    .map((r) => (r.reason === P.switchedOff ? fmt(H.offFor, { name: P.platform[r.key], why: r.reason }) : r.reason))]);
+  const lines = [...together, ...off.filter((r) => !together.length || !apart.includes(r))
+    .map((r) => (r.reason === P.switchedOff ? fmt(H.offFor, { name: P.platform[r.key], why: r.reason }) : r.reason))];
+  return Object.freeze([...new Set(lines)]); // one sentence may stand for several platforms
 }

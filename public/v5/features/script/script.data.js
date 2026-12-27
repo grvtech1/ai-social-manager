@@ -63,6 +63,8 @@ const hookOf =(h, i) => Object.freeze({
   supported: typeof h.supported === 'boolean' ? h.supported : null,
   // Why it is not supported: no line answers it, or a figure in it has no source. Anything else: unknown.
   why: h.why === 'no_answer' || h.why === 'figure_unsupported' ? h.why : null,
+  // The ids of the checks it did not pass (only the Script screen's answer names them).
+  misses: Object.freeze(Array.isArray(h.misses) ? h.misses.filter((id) => typeof id === 'string') : []),
 });
 
 // What a hand edit of a line does to the sound (src/content/line-edit-voice.js); anything else is 'unknown' and read as the strongest warning.

@@ -9,7 +9,7 @@
 //   - Nothing here spends money: every call is a list or a read, and no key value is ever read.
 // Messages are codes ({ tone, kind }); the words are chosen by the view. The app's own error text is never shown.
 import { valueNow } from './settings.model.js';
-import { CHOICE_IDS, choiceOf, stagePlan, readModels, readHealth, keySetOf, chooserModel, legRows, notesOf, switchState, switchPatch } from './ai.model.js';
+import { CHOICE_IDS, changesReader, choiceOf, stagePlan, readModels, readHealth, keySetOf, chooserModel, legRows, notesOf, switchState, switchPatch, writerOf } from './ai.model.js';
 import { loadModels, loadHealth, loadKeys, saveSwitch, readSettings } from './ai.api.js';
 import { errorKind } from './safety.model.js';
 
@@ -56,6 +56,8 @@ export function createAiController({ request, store, aiPause = null, phone = () 
       refreshing: state.refreshing,
       legs: legRows({ now, legs: state.legs, keys: state.keys }),
       notes: notesOf({ aiPause, freeFallbacks: now('ai.freeFallbacks'), keys: state.keys }),
+      writer: writerOf({ settings: store.settings(), keys: state.keys, legs: state.legs, lists: state.lists, pause: aiPause }),
+      reader: changesReader({ ai: store.settings()?.aiEdit?.ai, freeTier: store.settings()?.ai?.gemini?.freeTier, keys: state.keys }),
       switches: Object.freeze(Object.fromEntries(SWITCH_IDS.map((id) => [id, switchState(id, state.switches)]))),
       busy: state.busy,
       saving: saving(),

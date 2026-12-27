@@ -534,6 +534,7 @@ export const STRINGS = Object.freeze({
     madeFace: 'Your face video',
     next: 'Next: Make',
     nextRecord: 'Next: Record',
+    seeMake: 'See it in Make', // the phone: a way to look, nothing is made there
     otherWays: 'Other ways to make it',
     linesTitle: "What you'll hear, and what you'll see",
     // A sentence the server gives many lines stands once above them (lines.model.js). `said` is the server's own (src/looks/from-storyboard.js).

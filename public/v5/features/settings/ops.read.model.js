@@ -90,7 +90,7 @@ export function readJobDetail(answer) {
 export function readDoctor(answer) {
   if (!Array.isArray(answer?.sources)) return null;
   const got = rowsOf(answer.sources, (s) => (isObject(s) && clip(s.label, 60)
-    ? Object.freeze({ label: clip(s.label, 60), status: HEALTH.get(s.status) ?? 'unknown', detail: plainLine(s.detail) }) : null));
+    ? Object.freeze({ source: clip(s.source, 30), label: clip(s.label, 60), status: HEALTH.get(s.status) ?? 'unknown', detail: plainLine(s.detail) }) : null));
   return Object.freeze({ ...got, counts: Object.freeze({ good: got.rows.filter((r) => r.status === 'green').length, check: got.rows.filter((r) => r.status === 'amber').length, problem: got.rows.filter((r) => r.status === 'red').length, unknown: got.rows.filter((r) => r.status === 'unknown').length }) });
 }
 

@@ -1,15 +1,37 @@
 // App v5 P1A (PR 2): the Post screen's inputs from the existing API answers. Pure and immutable.
 // detail = GET /api/content/:id, accounts = GET /api/accounts, settings = GET /api/settings .settings, posts = GET /api/posts (all videos).
 import { currentApproval } from '../../../v2/features/videos/publishing.model.js';
-import { nextFreeSlot } from '../../../js/publish-spacing.js';
+import { nextFreeSlot, localParts } from '../../../js/publish-spacing.js';
 import { STRINGS, fmt } from '../../strings/en.js';
-import { PLATFORM_ORDER, ON_PLATFORM_STATES } from './post.model.js';
+import { PLATFORM_ORDER, ON_PLATFORM_STATES, whenLabel } from './post.model.js';
+import { CHECK_POST } from '../../strings/en.check-post.js';
 import { postStates, approvalClosed } from './states.model.js';
 import { exportOffered, manualOffers } from './after-post.model.js';
 
 const P = STRINGS.post;
 const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
 const DEFAULT_TIME = '18:30'; // the same default as the v2 publish sheet
+const AFTER_RESET_MS = 10 * 60_000; // a little after a limit starts again, not on the minute
+
+/**
+ * What this video's failed posts hold back: waits { key: when its limit starts again }, held { key: { block, reason } } for a
+ * platform nothing can be sent to from here. YouTube with early upload takes the file when he presses Schedule, so no later
+ * time helps before its limit starts again.
+ */
+function holdsOf(states, { tz, now, early }) {
+  const waits = {};
+  const held = {};
+  for (const { key, why } of states) {
+    if (!why) continue;
+    const values = { name: P.platform[key] };
+    if (why.hand) held[key] = { block: 'byHand', reason: fmt(CHECK_POST.off.byHand, values) };
+    else if (why.free > now && key === 'youtube' && early) {
+      const when = whenLabel(localParts(why.free, tz), { now, tz }).replace(/^(Today|Tomorrow)\b/, (day) => day.toLowerCase());
+      held[key] = { block: 'limit', reason: fmt(CHECK_POST.off.limit, { ...values, when }) };
+    } else if (why.free > now) waits[key] = why.free;
+  }
+  return { waits, held };
+}
 
 /** The posts that block a platform: copies on the platform of any version, and queued ones of the current version (the server's rules). */
 const blockingPosts = (posts, versionId) => posts.filter((p) => ON_PLATFORM_STATES.includes(p.state) || !versionId || !p.version_id || p.version_id === versionId);
@@ -32,6 +54,12 @@ export function fromDetail({ detail, accounts = null, settings, ops = null, post
   const paused = Boolean(ops?.emergencyStop || ops?.paused?.publishing);
   const exportOnly = pub.mode === 'export_only';
   const states = postStates({ accounts, posts: posted, approvals: detail?.approvals ?? [], versionId, currentApprovalId: approvalId, itemState: item.state ?? '', paused, exportOnly, tz, now });
+  const { waits, held } = holdsOf(states, { tz, now, early: pub.youtube?.uploadEarlyWithPublishAt === true });
+  const waiting = PLATFORM_ORDER.filter((k) => waits[k]);
+  const later = waiting.length ? Object.freeze({
+    ...nextFreeSlot(posts, { contentId: item.id, now, time: usualTime, tz, plannedAt: item.scheduled_at ?? null, notBefore: Math.max(...waiting.map((k) => waits[k])) + AFTER_RESET_MS }),
+    after: LIST.format(waiting.map((k) => P.platform[k])),
+  }) : null;
   const manual = manualOffers({ itemState: item.state ?? '', approvalId, renderId: detail?.render?.id ?? null, targets: Array.isArray(item.targetPlatforms) ? item.targetPlatforms : [], entries: states });
   return Object.freeze({
     id: item.id ?? null,
@@ -55,6 +83,8 @@ export function fromDetail({ detail, accounts = null, settings, ops = null, post
     posterUrl: detail?.urls?.cover ?? null,
     tz,
     slot: Object.freeze(slot),
+    later, // the offered slot while a platform waits for its limit (post.model.js slotFor)
+    waits: Object.freeze(waits),
     // what the Settings change about "goes to ...": nothing goes out, or YouTube does not show it to everyone (public on time = the upload waits private, then opens)
     rules: Object.freeze({ paused, exportOnly, youtubeAs: pub.youtube?.privacyStatus ?? 'public', publicOnTime: pub.youtube?.uploadEarlyWithPublishAt === true }),
     usualTime,
@@ -65,6 +95,7 @@ export function fromDetail({ detail, accounts = null, settings, ops = null, post
       media: Object.freeze({ durationS: duration > 0 ? duration : null, fbReady: Boolean(detail?.urls?.fb), fbNeedsReview: Boolean(detail?.urls?.fbNeedsReview) }),
       posts: blockingPosts(posted, versionId),
       pkg: detail?.version?.package ?? null,
+      held: Object.freeze(held),
     }),
   });
 }
