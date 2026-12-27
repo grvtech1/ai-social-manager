@@ -4,6 +4,7 @@ import { html } from '../../core/html.js';
 import { placeNames } from '../../core/place-names.js';
 import { fmt } from '../../strings/en.js';
 import { HOW as W } from '../../strings/en.how.js';
+import { REMAKE } from '../../strings/en.remake.js';
 import { icon } from '../../ui/icons.js';
 import { CARDS, LOOKS, ORDERS, ROOMS, controlsOf, effective, endsOk } from './how.model.js';
 import { cardPrint } from './how.sketch.js';
@@ -70,11 +71,13 @@ export function firstView(screen, draft) {
   return strip('coldOpen', W.first.title, options, note);
 }
 
-/** What the press would end or start that he must say yes to, as the check found it. */
+/** What the press would end or start that he must say yes to, as the check found it (money and auto-post in Check's words). */
 function costs(check) {
   const P = W.press;
   return [
     endsOk(check) ? (check.waitingPostIds?.length ? P.endsOkPosts : P.endsOk) : null,
+    check?.paidVoice ? REMAKE.paid : null,
+    check?.autoPost ? REMAKE.autoOn : null,
   ].filter(Boolean);
 }
 

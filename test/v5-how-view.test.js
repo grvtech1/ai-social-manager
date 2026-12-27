@@ -6,6 +6,8 @@ import { sketchOf } from '../public/v5/features/how/sketch.model.js';
 import { sketchView } from '../public/v5/features/how/how.sketch.js';
 import { cardsView, firstView, himView, linesView, pressView, sayPress, whoView } from '../public/v5/features/how/how.view.js';
 import { editHeadView } from '../public/v5/features/edit/edit.view.js';
+import { html } from '../public/v5/core/html.js';
+import { REMAKE } from '../public/v5/strings/en.remake.js';
 
 const scene = (id, clip) => ({ id, narration: `<b>${id}</b>`, clip, layout: null, shot: null });
 const screen = ({ canWrite = true } = {}) => screenOf('cnt_1', {
@@ -82,4 +84,13 @@ test('one main button; off until the choices are checked, on a phone, or with no
 test('Edit offers How it looks under More', () => {
   const out = String(editHeadView({ summary: 'Ready', videoId: 'cnt_1' }));
   assert.match(/<details[\s\S]*?<\/details>/.exec(out)[0], /href="#\/how\/cnt_1\?from=edit">How it looks</);
+});
+
+test('the money and auto-post warnings of Check stand beside the button and in the question', () => {
+  const s = screen();
+  const d = choose(s, startDraft(s), 'cardStyle', 'pink');
+  const check = { changed: ['cardStyle'], waitingFor: null, autoPost: true, paidVoice: true };
+  const beside = String(pressView(s, d, { ...UI, check }, true));
+  const asking = String(pressView(s, d, { ...UI, check, asking: true }, true));
+  for (const markup of [beside, asking]) assert.ok(markup.includes(String(html`${REMAKE.paid}`)) && markup.includes(String(html`${REMAKE.autoOn}`)), markup);
 });

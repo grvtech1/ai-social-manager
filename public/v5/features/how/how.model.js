@@ -184,8 +184,8 @@ export const endsOk = (check) => Boolean(check?.approvalId) || (check?.waitingPo
 /** What the press names so that the server ends exactly the OK and the posts he was asked about, and no others. */
 export const namedOf = (check) => (endsOk(check) ? { expectedApprovalId: check.approvalId, expectedWaitingPostIds: check.waitingPostIds } : {});
 
-/** Whether he is asked before the press. */
-export const asksFirst = (check) => endsOk(check);
+/** Whether he is asked before the press: something of his ends, or the new video may post itself or cost credits. */
+export const asksFirst = (check) => endsOk(check) || Boolean(check?.autoPost) || Boolean(check?.paidVoice);
 
 /** True when the drawing of `view` shows him at all. */
 const showsHim = (screen, draft, view) => {

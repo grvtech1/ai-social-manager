@@ -89,3 +89,13 @@ test('a video Edit refuses to open keeps nothing of his there: the press goes on
   await page.press.use();
   assert.ok(page.names().includes('save'));
 });
+
+test('a new video that may post itself, or costs credits, is asked about first', async () => {
+  for (const warned of [{ autoPost: true }, { paidVoice: true }]) {
+    const page = pageWith({ check: { ...PLAIN, ...warned } });
+    await page.press.use();
+    assert.deepEqual([page.ui().asking, page.names().includes('save'), page.names().includes('draft')], [true, false, false], JSON.stringify(warned));
+    await page.press.save();
+    assert.ok(page.names().includes('save'), 'his yes sends it');
+  }
+});
