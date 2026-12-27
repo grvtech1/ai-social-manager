@@ -6,7 +6,7 @@
 // Optional: ASM_SHOTS_DIR=<folder> saves review-change-<state>-<width>.png. Expected time: about 45 s.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { skip, startKit, click, type, focused, intercept, okJson, errorJson, textOf, count, rectOf } from './v5-ui3-browser-kit.mjs';
+import { skip, startKit, click, answer, type, focused, intercept, okJson, errorJson, textOf, count, rectOf } from './v5-ui3-browser-kit.mjs';
 import { decide as D } from '../public/v5/strings/en.decide.js';
 import { CHANGE } from '../public/v5/strings/en.change.js';
 import { REMAKE } from '../public/v5/strings/en.remake.js';
@@ -114,7 +114,7 @@ test('Review: Change something in a real browser', { skip, timeout: 240_000 }, a
     // the server says no: the words show, the panel stays, and the Approve box holds no wait sentence afterwards
     const hold = await intercept(page, '*/reject', () => 'hold');
     await click(page, '[data-pd="reject"]');
-    await click(page, '#pd-why');
+    await answer(page, '#pd-why'); // in a low window the box comes to where the button was, and a press there within WAIT_MS is a double press
     await type(page, 'Too slow at the start');
     await click(page, '[data-pd="go"]');
     for (let i = 0; i < 50 && !hold.held.length; i += 1) await new Promise((r) => { setTimeout(r, 100); });
@@ -155,7 +155,7 @@ test('Review: Change something in a real browser', { skip, timeout: 240_000 }, a
       await page.wait(JOBS_READ);
       await click(page, '[data-pd="reject"]');
       await shot(`review-change-question-${width}`);
-      await click(page, '#pd-why');
+      await answer(page, '#pd-why');
       await type(page, 'The start is too slow');
       await click(page, '[data-pd="go"]');
       await page.wait('document.querySelector("#rv-notice") !== null');
