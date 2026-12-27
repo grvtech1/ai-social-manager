@@ -1,9 +1,10 @@
 // "Loose ends": a kept sentence that starts with "because of this" or "after that" while the sentence he said just
 // before it, in the same take, is cut. A word rule only, so it stays a quiet note. Pure.
+import { cleanWord, onlyFiller } from './first-edit-words.js';
 import { fitsWords } from './word-times.js';
 
 const LEANING = [
-  /^(?:But |और |तो |पर |लेकिन |मगर )?(?:उससे|उस से|इससे|उसके बाद|इसके बाद|उसके लिए|इसके लिए|इसलिए|दूसर|तीसर)/i,
+  /^(?:But |और |तो |पर |लेकिन |मगर )?(?:उससे|उस से|इससे|इस से|उसके बाद|इसके बाद|उसके लिए|इसके लिए|इसलिए|इसलिये|दूसर|तीसर)/i,
   /^(?:but |aur |toh |to |par |lekin |magar )?(?:(?:usse|isse|uske baad|iske baad|uske liye|iske liye|isliye)\b|doosr|dusr|teesr|tisr)/i, // hinglish-ok: the words the rule looks for in what he said
 ];
 const EPS = 0.01;
@@ -26,9 +27,11 @@ function keptText(line, wordCuts, words) {
   return kept.length === mine.length ? line.text : kept.map(({ w }) => w.text).join(' ');
 }
 
-/** The sentence he said just before this one in the same take. */
+const says = (line) => !onlyFiller(String(line.text ?? '').split(/\s+/).map(cleanWord).filter(Boolean));
+
+/** The sentence he said just before this one in the same take; a "haan, okay" between them is none. */
 const saidBefore = (lines, line) => lines
-  .filter((l) => l.takeId === line.takeId && (l.status === 'kept' || l.status === 'dropped') && l.start < line.start)
+  .filter((l) => l.takeId === line.takeId && (l.status === 'kept' || l.status === 'dropped') && l.start < line.start && says(l))
   .reduce((best, l) => (!best || l.start > best.start ? l : best), null);
 
 /**

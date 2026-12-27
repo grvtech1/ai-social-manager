@@ -33,6 +33,9 @@ export const cleanWord = (text) => String(text).toLowerCase()
   .replace(/[^\p{L}\p{M}\p{N}.:]/gu, '')
   .replace(/(?<!\d)[.:]|[.:](?!\d)/g, '');
 
+/** "Haan, okay": three words at most (cleaned), all of them filler. */
+export const onlyFiller = (words) => words.length <= 3 && words.every((w) => FILLER_WORDS.has(w));
+
 /** The sound of words, each heard once: { key(word), alike(a, b) }. */
 export function createSound() {
   const ears = new Map();
@@ -142,7 +145,7 @@ export function readerOf(sentences) {
       const start = facts[i].all.slice(0, BROKE_WORDS);
       return j > i && j <= i + BROKE_REACH && start.length >= 3 && sameFacts(i, j) && start.filter((w) => facts[j].all.some((x) => same(w, x))).length / start.length >= NEED;
     },
-    onlyFiller: (i) => facts[i].all.length <= 3 && facts[i].all.every((w) => FILLER_WORDS.has(w)),
+    onlyFiller: (i) => onlyFiller(facts[i].all),
     /** The numbers and names of sentence i that none of the sentences `keep` says. */
     onlyIn: (i, keep) => [...new Set([
       ...[...facts[i].digits].filter((n) => !keep.some((j) => facts[j].digits.has(n))),

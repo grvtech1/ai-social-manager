@@ -30,6 +30,8 @@ test('a sentence that leans on the cut one is named with its first words, in Dev
     ['उसके बाद दुकान बंद करो।', 'उसके बाद'],
     ['इससे काम जल्दी होता है।', 'इससे'],
     ['उस से पूछो।', 'उस से'],
+    ['इस से काम जल्दी होता है।', 'इस से'],
+    ['इसलिये आज हम बात करेंगे।', 'इसलिये'],
     ['दूसरा तरीका आसान है।', 'दूसरा'],
     ['तीसरी बात याद रखो।', 'तीसरी'],
     ['तो इसलिए, printer साफ़ रखो।', 'तो इसलिए'],
@@ -80,6 +82,14 @@ test('a sentence that only stands in the script, said by no take, is nobody’s 
 test('two cuts in a row: the one he said just before it is offered', () => {
   const plan = planOf([['A kept one.'], ['First cut.', 'dropped'], ['Second cut.', 'dropped'], ['इसलिए आगे।']]);
   assert.deepEqual(hits(plan), [['s1:4', 'इसलिए', 's1:3']]);
+});
+
+test('a cut "haan, okay" is no sentence to lean on: the one he said before it counts', () => {
+  const rows = (before, filler) => planOf([['A made-up first sentence.'], ['The shop opened late.', before], [filler, 'dropped'], ['इसलिए आज हम बात करेंगे।']]);
+  for (const filler of ['Haan, okay.', 'हाँ']) {
+    assert.deepEqual(hits(rows('kept', filler)), [], `${filler}: nothing is missing`);
+    assert.deepEqual(hits(rows('dropped', filler)), [['s1:4', 'इसलिए', 's1:2']], `${filler}: the sentence before it is offered`);
+  }
 });
 
 test('no hit when another telling of the cut sentence stands before it now', () => {
