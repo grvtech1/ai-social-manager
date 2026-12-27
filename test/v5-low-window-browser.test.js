@@ -14,6 +14,7 @@ import { addVersion, createContentItem, currentVersion } from '../src/content/st
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
 import { WAIT_MS } from '../public/v5/core/press-guard.js';
+import { FX } from '../public/v5/strings/en.effects.js';
 import { settingsFor } from './helpers.js';
 import { wordsOf } from './editor-ai-pass-helpers.js';
 import { addFile } from './over-words-fixture.js';
@@ -280,6 +281,7 @@ test('Edit, Check and Captions in his window', { skip, timeout: 870_000 }, async
       assert.equal(await evalJs('location.hash'), `#/edit/${ids.edit}`);
     } finally {
       await hold.release(errorJson(503, 'busy', 'The app is busy.'));
+      await wait(`document.querySelector('.ovp')?.innerText.includes(${JSON.stringify(FX.web.busy)})`); // nothing is on its way any more: the page can be left
       await hold.off();
     }
   });
