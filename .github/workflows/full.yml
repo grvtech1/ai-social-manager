@@ -89,6 +89,14 @@ jobs:
             --test-reporter=tap --test-reporter-destination="$GITHUB_WORKSPACE/out/part.tap" \
             "test/*.test.js"
 
+      # The pictures go home as JPEG: a quarter of the size.
+      - name: Smaller pictures
+        if: always()
+        run: |
+          cd "$GITHUB_WORKSPACE/out" && find . -name '*.png' -print0 | while IFS= read -r -d '' f; do
+            ffmpeg -v error -y -i "$f" -pix_fmt yuvj420p -q:v 6 "$f.jpg" < /dev/null && rm "$f"
+          done || true
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
