@@ -8,6 +8,7 @@ import { isLaptopHost } from '../../../v2/shared/laptop-host.js';
 import { guardUnsaved } from '../record/leave.js';
 import { html } from '../../core/html.js';
 import { createRedraw } from '../../core/redraw.js';
+import { revealBox } from '../../core/focus-in-place.js';
 import { FILES as F } from '../../strings/en.files.js';
 import { RECORDING } from '../../strings/en.files-more.js';
 import { fmt } from '../../strings/en.js';
@@ -242,7 +243,7 @@ export async function mount(container, route) {
     if (!act || act.getAttribute('aria-disabled') === 'true') return;
     const name = act.dataset.act;
     if (name === 'add') { done(''); adder.choose(); } else if (name === 'close') closeFile(); else if (name === 'more') more(); else if (name === 'retry') { failed = ''; data = null; draw(); load(); }
-    else if (name === 'clear') { $('fl-q').value = ''; setView({ ...view, q: '' }); $('fl-q').focus(); } else if (name === 'looked') looked(); else if (name === 'ask-delete') { patch({ asking: true, problem: '' }); dialog.querySelector('[data-act="keep"]').focus(); }
+    else if (name === 'clear') { $('fl-q').value = ''; setView({ ...view, q: '' }); $('fl-q').focus(); } else if (name === 'looked') looked(); else if (name === 'ask-delete') { patch({ asking: true, problem: '' }); dialog.querySelector('[data-act="keep"]').focus(); revealBox(dialog.querySelector('.fl-del')); }
     else if (name === 'keep') { patch({ asking: false }); dialog.querySelector('[data-act="ask-delete"]').focus(); } else if (name === 'delete') remove();
     else if (name === 'record') { done(''); tools.record(); } else if (name === 'stock') { done(''); tools.stock(); }
     else if (name === 'private' && current()) { $('fl-preview').querySelector('video')?.pause(); tools.private(current()); }

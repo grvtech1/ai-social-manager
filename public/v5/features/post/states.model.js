@@ -136,8 +136,10 @@ export function postStates({ posts = [], approvals = [], versionId = null, curre
     const again = why && !text.say && act.primary?.kind === 'tryAgain' ? afterPost.says.again : text.todo;
     const said = act.primary?.kind === 'chooseTime' ? afterPost.says.missed : act.primary?.ask ? afterPost.says.missedTry : again;
     const waits = mayAgain && (exportOnly ? S.exportOnly : paused ? afterPost.says.againPaused : '');
-    const todo = waits || (why?.help && !text.say ? '' : said);
-    return [Object.freeze({ key, name: P.rowName[key], postId: row.id, state: row.state, sent, earlier, ...text, todo, act, why, looked: lookedOf(row, { tz, now }) })];
+    const looked = lookedOf(row, { tz, now });
+    const saidByLook = looked && said === afterPost.says.again; // what he saw on the platform already says what to press
+    const todo = waits || (saidByLook || (why?.help && !text.say) ? '' : said);
+    return [Object.freeze({ key, name: P.rowName[key], postId: row.id, state: row.state, sent, earlier, ...text, todo, act, why, looked })];
   }));
 }
 

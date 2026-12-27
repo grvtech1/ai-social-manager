@@ -266,3 +266,14 @@
   .cm-check-acts .btn, .cm-acts .btn { width: 100%; justify-content: center; }
   .cm-check .btn.cm-main { width: 100%; justify-content: center; }
 }
+
+/* a low window: less air and a shorter box to write in, so that the button is in the first view */
+@media (min-width: 1101px) and (max-height: 700px) {
+  .cm-head { margin: 4px 0 8px; }
+  .cm-sheet { padding-top: 6px; }
+  .cm-side { gap: 10px; }
+  .cm-quote { padding: 12px 20px 8px; }
+  .cm-said { margin: 6px 0 4px; }
+  .cm-answer { gap: 4px; padding: 8px 16px; }
+  .cm-answer textarea { height: 64px; min-height: 64px; }
+}

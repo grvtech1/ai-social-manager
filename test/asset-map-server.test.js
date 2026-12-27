@@ -92,6 +92,14 @@ test('the v5 shell names /b/<hash>/ files, kept for good; no rule of the server 
     }
   });
 
+  await t.test('two slashes and nothing else are no address: a plain 404, not a fault of the app', async () => {
+    for (const url of ['//', '///', '//?x=1', '//:8']) {
+      const res = await get(url);
+      assert.equal(res.status, 404, url);
+      assert.equal(res.headers['cache-control'], 'no-store', url);
+    }
+  });
+
   await t.test('only GET', async () => {
     for (const method of ['HEAD', 'POST', 'PUT', 'DELETE']) {
       assert.equal((await ask(server.base, `/b/${hash}/v5/app.js`, { method, headers })).status, 404, method);

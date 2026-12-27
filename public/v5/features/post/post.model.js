@@ -69,7 +69,7 @@ export function platformRows({ targets = [], enabled = [], accounts = null, medi
 export const togglePlatform = (rows, key) => Object.freeze(rows.map((r) => (r.key === key && r.canPost ? Object.freeze({ ...r, on: !r.on }) : r)));
 
 /** The blocks that come from a post of this video: its row keeps its buttons, and Where does not offer it. */
-export const HELD = Object.freeze(new Set(['byHand', 'limit']));
+export const HELD = Object.freeze(new Set(['byHand', 'limit', 'refused']));
 
 /** The offered time: after a used-up limit while a platform that is on waits for it (data.later), else the usual slot. */
 export const slotFor = (data, rows) => (data.later && onKeys(rows).some((k) => data.waits?.[k]) ? data.later : data.slot);

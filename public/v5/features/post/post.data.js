@@ -18,13 +18,15 @@ const AFTER_RESET_MS = 10 * 60_000; // a little after a limit starts again, not 
  * platform nothing can be sent to from here. YouTube with early upload takes the file when he presses Schedule, so no later
  * time helps before its limit starts again.
  */
-function holdsOf(states, { tz, now, early }) {
+function holdsOf(states, { tz, now, early, posted, approvalId }) {
   const waits = {};
   const held = {};
-  for (const { key, why } of states) {
+  for (const { key, why, postId } of states) {
     if (!why) continue;
     const values = { name: P.platform[key] };
     if (why.hand) held[key] = { block: 'byHand', reason: fmt(CHECK_POST.off.byHand, values) };
+    // Refused for what it says, and this OK still says the same: its post above is the one place that offers it (not the bar too).
+    else if (why.fix && posted.find((p) => p.id === postId)?.approval_id === approvalId) held[key] = { block: 'refused', reason: fmt(CHECK_POST.off.refused, values) };
     else if (why.free > now && key === 'youtube' && early) {
       const when = whenLabel(localParts(why.free, tz), { now, tz }).replace(/^(Today|Tomorrow)\b/, (day) => day.toLowerCase());
       held[key] = { block: 'limit', reason: fmt(CHECK_POST.off.limit, { ...values, when }) };
@@ -54,7 +56,7 @@ export function fromDetail({ detail, accounts = null, settings, ops = null, post
   const paused = Boolean(ops?.emergencyStop || ops?.paused?.publishing);
   const exportOnly = pub.mode === 'export_only';
   const states = postStates({ accounts, posts: posted, approvals: detail?.approvals ?? [], versionId, currentApprovalId: approvalId, itemState: item.state ?? '', paused, exportOnly, tz, now });
-  const { waits, held } = holdsOf(states, { tz, now, early: pub.youtube?.uploadEarlyWithPublishAt === true });
+  const { waits, held } = holdsOf(states, { tz, now, early: pub.youtube?.uploadEarlyWithPublishAt === true, posted, approvalId });
   const waiting = PLATFORM_ORDER.filter((k) => waits[k]);
   const later = waiting.length ? Object.freeze({
     ...nextFreeSlot(posts, { contentId: item.id, now, time: usualTime, tz, plannedAt: item.scheduled_at ?? null, notBefore: Math.max(...waiting.map((k) => waits[k])) + AFTER_RESET_MS }),

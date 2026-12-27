@@ -127,6 +127,8 @@
 
 /* the slide fits the screen: its height is what is left under the top bar and above the buttons and the bar, so slide, Previous/Next and the bar show without scrolling */
 .pic-stage { width: min(100%, max(260px, calc((100dvh - 330px) * .8))); justify-self: center; }
+/* a low window: the slide is a little smaller, so that Previous and Next stay above the bar */
+@media (min-width: 1101px) and (max-height: 700px) { .pic-stage { width: min(100%, max(220px, (100dvh - 280px) * .8)); gap: 8px; } }
 
 /* "I posted it myself" opens like the other fold-outs: a + that turns into a minus */
 .pic-summary { gap: 8px; }
