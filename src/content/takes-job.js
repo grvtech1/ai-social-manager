@@ -181,7 +181,7 @@ async function markUnheard(db, contentId, ids, { log, measure }) {
  * takeId, seconds }] }.
  */
 export async function transcribeTakes({ db, secrets, settings, contentId, again = [], only = null, log = () => {}, heartbeat = () => {}, kaggleClient = null, asr = transcribeOnKaggle, hear = hearOnPc, measure = unheardSpeech }) {
-  const pkg = editablePackage(db, contentId);
+  const pkg = editablePackage(db, contentId, { asStored: true });
   assertDiskSpace(paths.data);
   for (const take of takesOf(db, contentId).filter((t) => !t.meta.takeLook)) {
     setMeta(db, take, { takeLook: await measureTakeLook(take.path) });
@@ -296,7 +296,7 @@ const plannable = (db, contentId) => takesOf(db, contentId).map((t) => ({ t, tr:
  * Returns { versionNo, by, missing: [point numbers no take has] }.
  */
 export async function planJoins({ db, secrets, settings, contentId, jobId = null, log = () => {}, call = structuredCall }) {
-  const pkg = editablePackage(db, contentId);
+  const pkg = editablePackage(db, contentId, { asStored: true });
   const startVersion = currentVersion(db, contentId).id;
   const takes = plannable(db, contentId);
   if (!takes.length) throw invalid('No take has a transcript yet: transcribe the takes first');
@@ -371,7 +371,7 @@ export async function joinPlannedTakes({ db, settings, contentId, editorVersionI
     const cached = editorSource(db, contentId, editorVersionId);
     if (cached) return { assetId:cached.id,reused:true,job:editorJoinReady(db,contentId,editorVersionId,cached.id) };
   }
-  const pkg = editablePackage(db, contentId);
+  const pkg = editablePackage(db, contentId, { asStored: true });
   const plan = pkg.takePlan;
   if (!plan) throw invalid('Plan the takes first');
   assertDiskSpace(paths.data);

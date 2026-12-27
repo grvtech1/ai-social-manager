@@ -10,6 +10,7 @@ import { currentVersion } from '../content/store.js';
 import { assertPlanSeen } from '../content/plan-approval.js';
 import { assertEditSaved } from '../content/edit-drafts.js';
 import { PRESENTER_KIND, setPresenter, setSceneClip, setSceneMotion, setScenePage, recordingNeededFor, hasOwnNarration } from '../content/presenter-actions.js';
+import { editorSourcePackage } from '../content/editor-source.js';
 import { setBroll } from '../content/presenter.js';
 import { capturePageAsset, isBotWall } from '../media/page-capture.js';
 import { pageFrameFor, renderPageStills } from '../media/page-motion.js';
@@ -78,7 +79,13 @@ export function registerPresenter(router, ctx) {
     const settings = getSettings();
     const version = currentVersion(db, id);
     if (!version) throw conflict('There is no script yet');
-    const pkg = version.package;
+    // Who the render would show: after his Edit cuts, the joined clip. While that join is unfinished, the version as saved.
+    let pkg = version.package;
+    try {
+      pkg = editorSourcePackage(db, version);
+    } catch (err) {
+      if (err.status !== 409) throw err;
+    }
     const files = (kinds) => db.all(`SELECT * FROM assets WHERE kind IN (${kinds.map(() => '?').join(',')}) AND (content_id = ? OR content_id IS NULL) ORDER BY created_at DESC LIMIT 30`, ...kinds, id).map(withUrl);
     ok(res, {
       presenter: pkg.presenter ?? { mode: 'none', assetId: null, focusY: settings.presenter.focusY },

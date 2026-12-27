@@ -46,7 +46,7 @@ export function routeRecording(db, settings, asset, { focusY = null, background 
   if (asset.kind !== 'presenter_video' || !asset.content_id) return null;
   const item = getItem(db, asset.content_id);
   if (LOCKED.has(item.state) || !item.current_version_id) return null;
-  const pkg = editablePackage(db, asset.content_id);
+  const pkg = editablePackage(db, asset.content_id, { asStored: true });
   const face = focusY === null || focusY === undefined ? pkg.presenter?.focusY ?? settings.presenter.focusY : Math.min(1, Math.max(0, Number(focusY)));
   const bg = background ?? pkg.presenter?.background ?? settings.presenter.background;
   const look = newCameraLook(settings, pkg, 'camera');
@@ -65,7 +65,7 @@ export function routeRecording(db, settings, asset, { focusY = null, background 
  * Returns { takeId, seconds, already }.
  */
 export async function fileRecordingAsTake({ db, contentId, assetId, log = () => {} }) {
-  editablePackage(db, contentId);
+  editablePackage(db, contentId, { asStored: true });
   const rec = db.get("SELECT * FROM assets WHERE id = ? AND kind = 'presenter_video' AND content_id = ?", assetId, contentId);
   if (!rec?.path || !fs.existsSync(rec.path)) throw invalid('The recording is not on this PC any more');
   const done = takesOf(db, contentId).find((t) => t.meta.fromRecording === assetId);
@@ -119,7 +119,7 @@ export function inferStep(reason) {
 export function renderAsRecorded(db, contentId, reason, log = () => {}) {
   let pkg;
   try {
-    pkg = editablePackage(db, contentId);
+    pkg = editablePackage(db, contentId, { asStored: true });
   } catch (err) {
     if (err?.status) return null; // a refusal in plain words (approved, finished); anything else is a real fault, for the log
     throw err;

@@ -2,6 +2,7 @@
 // approval is revoked and the video is reviewed again) and queues a render — unless the video
 // is waiting for one of your recordings, in which case it waits instead of failing.
 import { addVersion, currentVersion, getItem } from './store.js';
+import { editorSourcePackage } from './editor-source.js';
 import { assertNotFinished, finishedReelOf } from './finished-reel.js';
 import { PLAN_WAIT, planHash, planHeld } from './plan-approval.js';
 import { applyPresenter, presenterMode, setBroll, withDisclosures } from './presenter.js';
@@ -70,14 +71,18 @@ export function holdIfWaiting(db, settings, contentId) {
 /**
  * The current script of a video that may still change (not approved, scheduled or published, and not a finished reel, which the
  * change would replace). `draft`: only the Edit screen's draft changes; its Apply says first that a finished reel is replaced.
+ * It is the script the render reads: after his Edit cuts, the joined clip is the presenter (editor-source.js), so a new version
+ * keeps the cuts, and while that join is unfinished this refuses. `asStored`: the version as saved, for a caller that works on
+ * the takes (the join itself) or puts another clip on the video.
  */
-export function editablePackage(db, contentId, { draft = false } = {}) {
+export function editablePackage(db, contentId, { draft = false, asStored = false } = {}) {
   const item = getItem(db, contentId);
   if (LOCKED.has(item.state)) throw conflict(`This video is ${item.state}`, 'Edit the script first (that creates a new version to review) if you want to change it.');
   const version = currentVersion(db, contentId);
   if (!version) throw conflict('There is no script yet');
-  if (!draft) assertNotFinished(db, contentId);
-  return version.package;
+  if (draft) return version.package;
+  assertNotFinished(db, contentId);
+  return asStored ? version.package : editorSourcePackage(db, version);
 }
 
 /**
@@ -138,7 +143,11 @@ export function presenterStep(db, settings, contentId, pkg, { mode, assetId = nu
 
 export function setPresenter(db, settings, contentId, { renderLimits = null, ...choice }) {
   assertPresenterChoice(db, settings, choice);
-  const { pkg, note } = presenterStep(db, settings, contentId, editablePackage(db, contentId), choice);
+  const stored = editablePackage(db, contentId, { asStored: true });
+  // The clip the video names already is the one with his cuts on it; any other file replaces what is there.
+  const keeps = choice.mode === 'camera' && Boolean(choice.assetId) && choice.assetId === stored.presenter?.assetId;
+  const from = keeps ? editablePackage(db, contentId) : stored;
+  const { pkg, note } = presenterStep(db, settings, contentId, from, keeps ? { ...choice, assetId: from.presenter.assetId } : choice);
   return saveAndRender(db, settings, contentId, pkg, note, { limits: renderLimits });
 }
 

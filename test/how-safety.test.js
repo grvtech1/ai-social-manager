@@ -3,13 +3,17 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { planVideo, renderJobs, versionCount, callRoute } from './plan-hold-helpers.js';
-import { addVersion } from '../src/content/store.js';
+import { addVersion, currentVersion } from '../src/content/store.js';
 import { applyPresenter } from '../src/content/presenter.js';
 import { checkHow, saveHow } from '../src/content/how-save.js';
+import { editablePackage, setLook, setPresenter } from '../src/content/presenter-actions.js';
 import { createRouter } from '../src/web/http.js';
 import { registerHow } from '../src/web/api-how.js';
 import { registerPresenter } from '../src/web/api-presenter.js';
+import { paths } from '../src/config.js';
 import { nowIso } from '../src/core/util.js';
 
 function asset(db, contentId, id, kind, { meta = {}, file = `made-up/${id}` } = {}) {
@@ -89,4 +93,71 @@ test('the route answers approval_changed and takes the OK and the posts the page
   }
   const saved = await callRoute(router(v), 'PUT', url, { ...body, expectedApprovalId: 'apr_how', expectedWaitingPostIds: ['pst_how'] });
   assert.equal(saved.status, 200);
+});
+
+/** Edit joined his cuts into a new clip for the version on screen; `done` false: the join has not finished. */
+function joined(v, { done = true } = {}) {
+  const versionId = v.version().id;
+  v.db.run("INSERT INTO jobs (id, type, payload_json, status, run_after, created_at, updated_at) VALUES (?, 'takes.join', ?, ?, ?, ?, ?)",
+    `job_${versionId}`, JSON.stringify({ contentId: v.id, editorVersionId: versionId }), done ? 'succeeded' : 'running', nowIso(), nowIso(), nowIso());
+  if (!done) return null;
+  fs.mkdirSync(paths.uploads, { recursive: true });
+  const file = path.join(paths.uploads, `joined-${versionId}.mp4`);
+  fs.writeFileSync(file, 'made up');
+  return asset(v.db, v.id, `ast_join_${versionId}`, 'presenter_video', { file, meta: { editorVersionId: versionId, joinedFrom: { engine: 'points', segments: [] } } });
+}
+
+test('after his Edit cuts the new version keeps the joined clip', () => {
+  const v = cameraVideo();
+  const clip = joined(v);
+  saveHow(v.db, v.settings, v.id, choice(v, { cardStyle: 'pink' }));
+  assert.equal(v.pkg().presenter.assetId, clip);
+});
+
+test('the older one-choice buttons keep the joined clip too', () => {
+  for (const press of [
+    (v) => setLook(v.db, v.settings, v.id, 'polish'),
+    (v) => setPresenter(v.db, v.settings, v.id, { mode: 'camera', assetId: v.clip, focusY: 0.55 }),
+  ]) {
+    const v = cameraVideo();
+    const clip = joined(v);
+    press(v);
+    assert.equal(v.pkg().presenter.assetId, clip);
+  }
+});
+
+test('while the join is unfinished nothing new is made from the old clip', () => {
+  const v = cameraVideo();
+  joined(v, { done: false });
+  nothingSaved(v, () => {
+    assert.throws(() => saveHow(v.db, v.settings, v.id, choice(v, { cardStyle: 'pink' })), /have not joined/);
+    assert.throws(() => checkHow(v.db, v.settings, v.id, choice(v, { cardStyle: 'pink' })), /have not joined/);
+    assert.throws(() => setLook(v.db, v.settings, v.id, 'polish'), /have not joined/);
+    assert.throws(() => setPresenter(v.db, v.settings, v.id, { mode: 'camera', assetId: v.clip, focusY: 0.55 }), /have not joined/);
+  });
+  assert.equal(editablePackage(v.db, v.id, { asStored: true }).presenter.assetId, v.clip, 'the join itself still reads the version');
+});
+
+test('another file replaces the clip also while a join is unfinished', () => {
+  const v = cameraVideo();
+  joined(v, { done: false });
+  const other = asset(v.db, v.id, `ast_new_${v.id}`, 'presenter_video');
+  setPresenter(v.db, v.settings, v.id, { mode: 'camera', assetId: other });
+  assert.equal(v.pkg().presenter.assetId, other);
+});
+
+test('a video without a join gives the same package as before', () => {
+  const v = cameraVideo();
+  assert.deepStrictEqual(editablePackage(v.db, v.id), currentVersion(v.db, v.id).package);
+});
+
+test('GET presenter names the clip the render would use', async () => {
+  const v = cameraVideo();
+  const clip = joined(v);
+  const got = await callRoute(router(v), 'GET', `/api/content/${v.id}/presenter`);
+  assert.equal(got.data.presenter.assetId, clip);
+  const waiting = cameraVideo();
+  joined(waiting, { done: false });
+  const stored = await callRoute(router(waiting), 'GET', `/api/content/${waiting.id}/presenter`);
+  assert.deepEqual([stored.status, stored.data.presenter.assetId], [200, waiting.clip], 'the page still opens while the join runs');
 });
