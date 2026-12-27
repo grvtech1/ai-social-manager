@@ -68,6 +68,20 @@ test('a list that comes later is looked at too, until he does something himself'
   }
 });
 
+test('he moves the page with its scroll bar, which sends no press: a list that comes later leaves it where he put it', () => {
+  const s = open();
+  s.run();
+  s.w.scrollY = 40;
+  s.grow(560);
+  s.run();
+  assert.equal(s.w.scrollY, 40, 'after the panel had come to its place');
+  const still = open({ high: 200 });
+  still.w.scrollY = 100;
+  still.grow(548);
+  still.run();
+  assert.equal(still.w.scrollY, 100, 'and when nothing had moved before');
+});
+
 test('a press or the wheel stops the page where it is; a key does not, for it lands where the focus is', () => {
   for (const his of ['pointerdown', 'wheel']) {
     const s = open();

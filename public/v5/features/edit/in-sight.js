@@ -21,15 +21,20 @@ export function bringInSight(select, win, { k, word }) {
 export function bringWhole(box, win) {
   if (!box || !win.matchMedia?.(LOW).matches) return;
   const calm = win.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let frame = 0;
+  let [frame, at] = [0, null]; // at: where this put the page
   const step = () => {
     const [left, was] = [box.getBoundingClientRect().top - PLACE, win.scrollY];
     frame = 0;
     if (left < 1 || !box.offsetHeight) return; // there, or closed on the way
     win.scrollBy({ top: calm ? left : Math.ceil(left / 4), behavior: 'instant' });
-    if (win.scrollY !== was) frame = win.requestAnimationFrame(step); // else the page ends here
+    at = win.scrollY;
+    if (at !== was) frame = win.requestAnimationFrame(step); // else the page ends here
   };
-  const grown = new win.ResizeObserver(() => { if (!frame && box.getBoundingClientRect().bottom > win.innerHeight) step(); });
+  const grown = new win.ResizeObserver(() => {
+    at ??= win.scrollY;
+    const moved = Math.abs(win.scrollY - at) > 1; // by him, with the scroll bar of the page: no press comes from it
+    if (!frame && !moved && box.getBoundingClientRect().bottom > win.innerHeight) step();
+  });
   grown.observe(box);
 
   const his = new AbortController();
