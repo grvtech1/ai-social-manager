@@ -32,7 +32,7 @@ export const settings = Object.freeze({
     safety: 'A switch here works at once. The emergency stop asks first.',
     ai: 'Three switches here work at once. Everything else waits for Save.',
     accounts: 'Each button works at once. Disconnecting or removing something asks first.',
-    personal: 'A change here asks first, and then works at once. Videos you already made stay as they are.',
+    personal: 'A change here asks first, and then works at once.',
   }),
   more: 'More options ({n})',
   allVideos: 'This changes it for all your videos.', // under the switches that act on every video
@@ -46,7 +46,7 @@ export const settings = Object.freeze({
   loadFailed: 'Your settings did not load. Try again.',
   retry: 'Try again',
   olderTitle: 'Older screens',
-  olderHelp: 'The older screens are still there if you want to compare.',
+  olderHelp: 'They are still there if you want to compare.',
   olderLink: 'Open the older screens',
   leave: 'You have changes that are not saved. If you leave now they are lost. Leave anyway?',
   dropTyped: 'What you typed or picked here is not saved. If you open another setting it is lost. Open it anyway?', // a token, a key or voice words, before a search result leaves their group

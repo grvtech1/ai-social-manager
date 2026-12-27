@@ -136,7 +136,7 @@ test('the card words are the older ones (same titles and lines), except the Kagg
     'system-clips': [A.clips, A.clipsSub], 'system-research': [A.research, A.researchSub], 'system-reports': [A.reports, A.reportsSub], 'system-riso': [A.riso, 'Reels made like cut and printed paper. When this is on, the menu shows the Series page.'],
   };
   for (const c of SYSTEM_CARDS) assert.deepEqual([c.title, c.sub], want[c.id], c.id);
-  assert.equal(A.kaggleSub, 'Render on a free Kaggle GPU instead of this PC. Needs the Kaggle token in Keys.', 'the older words say Keys; this screen says where the keys are now');
+  assert.equal(A.kaggleSub, 'Make videos on a free Kaggle GPU instead of this PC. Needs the Kaggle token in Keys.', 'the older words say Keys; this screen says where the keys are now');
   for (const c of SYSTEM_CARDS.filter((x) => !['system-cloud', 'system-riso'].includes(x.id))) assert.ok(Object.values(A).includes(c.sub), `${c.id}: the older line, word for word`);
   assert.doesNotMatch(SYSTEM_CARDS.map((c) => c.sub).join(' '), /older screens?|in Keys/);
 });

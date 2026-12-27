@@ -48,6 +48,7 @@ export const ALSO = Object.freeze({
   'publishing.platforms': 'youtube instagram facebook where to post',
   'production.captions.style': 'subtitles look',
   'production.sfx.enabled': 'music sfx effects',
+  'hardware.x264Preset': 'render',
   'budget.dailyUsd': 'max maximum',
   'review.humanOnly': 'ai voice avatar allowed',
 });
@@ -67,7 +68,7 @@ export const SAME_WORDS = Object.freeze([
   ['key', 'token', 'password', 'api', 'secret', 'login'],
   ['connect', 'account', 'accounts', 'login'],
   ['ai', 'model', 'llm', 'gpt', 'claude', 'gemini'],
-  ['kaggle', 'gpu', 'cloud'],
+  ['kaggle', 'gpu', 'cloud', 'render', 'renders'],
   ['length', 'duration', 'seconds', 'long', 'short'],
   ['speed', 'pace', 'fast', 'slow', 'rate'],
   ['backup', 'backups', 'restore', 'copy'],

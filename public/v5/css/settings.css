@@ -295,6 +295,8 @@ textarea.set-in { min-height: 96px; resize: vertical; }
   .set-ctl { grid-template-columns: minmax(0, 1fr); }
   .set-ctl > .set-in, .set-ctl > .set-colour { grid-column: 1; grid-row: auto; order: 1; margin-top: 8px; }
   .set-sw { gap: 16px; }
+  .set-jumps { gap: 0 20px; }
+  .set-jumps li:not(:last-child)::after { content: none; } /* a dot at the end of a line says nothing */
   .set-jumps .tlink { min-height: 44px; }
   .set-ro, .ai-ro { flex-direction: column; align-items: flex-start; gap: 2px; }
   .set-ro-v { text-align: left; }
