@@ -25,7 +25,7 @@ const NAMED = new Set(PART_IDS.filter((id) => !['jobs', 'system', 'run'].include
  */
 export function frameView() {
   const row = (id) => html`<div class="ops-card" id="ops-card-${id}" data-part="${id}" data-region="${id}" tabindex="-1" role="group"${NAMED.has(id) ? html` aria-labelledby="ops-h-${id}"` : html` aria-label="${S.parts[id]}"`} hidden></div>`;
-  const sheet = ({ id, parts }) => html`<section class="ops-sheet" id="ops-s-${id}" aria-labelledby="ops-sh-${id}"><h3 id="ops-sh-${id}">${S.sheets[id]}</h3>${id === 'now' ? html`<div class="ops-top" data-region="top"></div>` : ''}${id === 'start' ? html`<p class="set-hint ops-ask">${S.startSub}</p>` : ''}${parts.map(row)}</section>`;
+  const sheet = ({ id, parts }) => html`<section class="ops-sheet" id="ops-s-${id}" aria-labelledby="ops-sh-${id}"><h3 id="ops-sh-${id}">${S.sheets[id]}</h3>${id === 'now' ? html`<div class="ops-top" data-region="top"></div>` : ''}${id === 'start' ? html`<p class="set-hint ops-first">${S.startSub}</p>` : ''}${parts.map(row)}</section>`;
   return html`<div class="ops-wrap">${SHEETS.map(sheet)}</div>`;
 }
 

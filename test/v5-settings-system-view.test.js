@@ -140,7 +140,7 @@ test('the older buttons are NOT drawn here: no action button, no engine pack for
     assert.doesNotMatch(out, /data-act=|data-action=|data-acc=/);
     assert.doesNotMatch(out, /Back up now|Test restore|Check Kaggle|Check accounts|Update engine|Activate|Save series|Restore|Delete backup|Run /);
     assert.doesNotMatch(out, /riso-activate-sha|riso-engine|sys-riso-engine|\/api\/riso|\/api\/ops|\/api\/cloud/);
-    assert.deepEqual([...out.matchAll(/<button\b[^>]*>/g)].map((m) => attrs(m[0]).role).filter((r) => r !== 'switch'), [], `${host}: a button here is only ever a switch`);
+    assert.deepEqual([...out.matchAll(/<button(?! type="button" class="tlink" data-jump)\b[^>]*>/g)].map((m) => attrs(m[0]).role).filter((r) => r !== 'switch'), [], `${host}: a button here is only ever a switch, or a jump to a part of the sheet`);
     assert.doesNotMatch(out, /<table|<dialog|alertdialog/);
   }
 });
@@ -148,7 +148,7 @@ test('the older buttons are NOT drawn here: no action button, no engine pack for
 test('the phone gets words only: 30 rows, no control, the saved value read as words, and the same links', () => {
   const out = panelOf(page('192.168.0.9'));
   assert.equal([...out.matchAll(/class="set-ro"[^>]*data-path="([^"]+)"/g)].length, 30);
-  assert.doesNotMatch(out, /class="set-ctl|<input|<select|<textarea|role="switch"|<button/);
+  assert.doesNotMatch(out, /class="set-ctl|<input|<select|<textarea|role="switch"|<button(?! type="button" class="tlink" data-jump)/); // the jumps to a part of the sheet change nothing
   assert.match(out, /class="set-ro-v">One P100 GPU</);
   assert.match(out, /class="set-ro-v">Friday</);
   assert.match(out, /class="set-ro-v">1\n6\n24</, 'a list reads as lines');

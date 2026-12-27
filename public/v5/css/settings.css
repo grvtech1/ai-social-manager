@@ -343,7 +343,7 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 .ops-sheet { min-width: 0; padding: 28px 30px 18px; background: var(--paper); border-radius: var(--r); box-shadow: var(--sh); }
 .ops-sheet > h3 { position: relative; width: fit-content; max-width: 100%; margin: -44px 0 12px -14px; padding: 5px 14px 6px; background: var(--card); box-shadow: var(--sh-flat); font-size: 20px; line-height: 26px; font-weight: 900; transform: rotate(.4deg); }
 .ops-sheet:nth-child(even) > h3 { transform: rotate(-.5deg); }
-.ops-ask { margin: 0 0 12px; }
+.ops-first { margin: 0 0 12px; }
 .ops-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; margin-bottom: 8px; }
 .ops-headline { flex: 1 1 300px; min-width: 0; font-size: 20px; line-height: 27px; font-weight: 900; overflow-wrap: anywhere; }
 .ops-ago { font-size: 13px; color: var(--muted); }

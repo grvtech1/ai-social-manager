@@ -25,7 +25,7 @@ export function headline(state, { now }) {
   const work = src.data ? boardLine(boardOf(src.data.rows, now)) : src.status === 'failed' ? B.unread : S.loading;
   const broken = brokenOf(state);
   const also = broken.length ? html` ${plural(broken.length, S.health.problems, { list: broken.join(', ') })}` : '';
-  const go = broken.length ? html`<button type="button" class="tlink" data-ops="go" data-part="health" data-fid="go:health">${S.health.seeIt}</button>` : '';
+  const go = broken.length ? html`<button type="button" class="tlink" data-ops="see" data-part="health" data-fid="go:health">${S.health.seeIt}</button>` : '';
   const age = state.readAt === null ? '' : html`<p class="ops-ago">${fill(S.updated.text, { ago: agoText(now - state.readAt, S.updated) })} <button type="button" class="tlink" data-ops="look" data-part="jobs" data-fid="look"${flag('aria-disabled="true"', state.busy !== null)}>${S.updated.again}</button></p>`;
   return html`<p class="ops-headline" role="status">${work.replace(/(\d) /g, '$1\u00a0')}${also}</p>${go}${age}`;
 }

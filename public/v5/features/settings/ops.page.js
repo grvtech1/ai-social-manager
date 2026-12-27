@@ -118,7 +118,7 @@ export function mountOperations({ view, doc, request, listen, isAlive, reload = 
     if (!part || el.getAttribute('aria-disabled') === 'true') return;
     switch (el.dataset.ops) {
       case 'open': unfold(part, !picks.open.includes(part)); paint(); break;
-      case 'go': reveal(part); break;
+      case 'see': reveal(part); break;
       case 'look': want = { fid: 'look', part: 'top' }; ctl.show(); break;
       case 'retry': want = { fid: `open:${part}`, part }; ctl.refresh(part); break;
       case 'reload': reload(); break;

@@ -106,7 +106,7 @@ test('the question and the log stand under the row they belong to; the program n
 
 test('a broken connection is named in the first line, with the way to it', async () => {
   const { regions } = await open([], { 'GET /api/ops/health': { answer: { sources: [{ source: 'kaggle', label: 'Kaggle', status: 'red', detail: 'x' }, { source: 'disk', label: 'Disk', status: 'green', detail: 'x' }] } } });
-  assert.match(regions().top, /nothing waits\. Kaggle has a problem\.<\/p><button[^>]*data-ops="go" data-part="health"/);
+  assert.match(regions().top, /nothing waits\. Kaggle has a problem\.<\/p><button[^>]*data-ops="see" data-part="health"/);
   assert.match(regions().health, /id="ops-line-health" role="status">Kaggle has a problem\.</);
 });
 
