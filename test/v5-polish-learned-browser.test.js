@@ -155,7 +155,8 @@ test('What the app learned: a question pressed, kept and stopped; the folded par
   }
   await page.size(1440);
   const file = path.join(paths.data, 'my-table.csv');
-  fs.writeFileSync(file, `platform,post,metric,value,as_of\ninstagram,https://example.com/madei0,likes,12,2030-01-01\nyoutube,https://example.com/madey1,likes,4,2030-01-01\ninstagram,https://example.com/nobody,views,3,2030-01-01\ninstagram,https://example.com/madei2,views,1,200,2030-01-01\n`);
+  const today = new Date().toLocaleDateString('en-CA'); // a day after today is refused
+  fs.writeFileSync(file, `platform,post,metric,value,as_of\ninstagram,https://example.com/madei0,likes,12,${today}\nyoutube,https://example.com/madey1,likes,4,${today}\ninstagram,https://example.com/nobody,views,3,${today}\ninstagram,https://example.com/madei2,views,1,200,${today}\n`);
   await page.go('#/learned/bring', READY);
   await page.wait('document.querySelector("[data-line=bring]").open');
   const had = readings();
