@@ -3,6 +3,7 @@
 import { facebookBlock, buildPublishRequest, staleSlotAction } from '../../../js/publish-spacing.js';
 import { timeText } from '../../core/clock.js';
 import { STRINGS, fmt } from '../../strings/en.js';
+import { CHECK_POST } from '../../strings/en.check-post.js';
 import { postExtra } from '../../strings/en.post-extra.js';
 
 const P = STRINGS.post;
@@ -30,10 +31,13 @@ function noteOf(key, pkg) {
 }
 
 /** Why this platform cannot take the video now: { reason, fix, block } (reason '' = it can; block = the kind of reason, for a place with room for a few words). */
-function blockOf(key, { offered, enabled, accounts, media, posts }) {
+function blockOf(key, { offered, enabled, accounts, media, posts, held }) {
   const name = P.platform[key];
   if (!offered.includes(key) || !enabled.includes(key)) return { reason: P.switchedOff, fix: null, block: 'off' };
-  if (accounts?.[key]?.status !== 'connected') return { reason: key === 'facebook' ? P.notConnectedFacebook : fmt(P.notConnected, { name }), fix: null, block: 'account' };
+  if (held?.[key]) return { fix: null, ...held[key] }; // this post cannot go from here now (post.data.js says why)
+  // unknown is not "not connected": the list could not be read
+  if (!accounts) return { reason: CHECK_POST.off.unknown, fix: null, block: 'unknown' };
+  if (accounts[key]?.status !== 'connected') return { reason: key === 'facebook' ? P.notConnectedFacebook : fmt(P.notConnected, { name }), fix: null, block: 'account' };
   const mine = posts.filter((p) => p.platform === key);
   if (mine.some((p) => p.state === 'published')) return { reason: fmt(P.alreadyPosted, { name }), fix: null, block: 'posted' };
   if (mine.some((p) => UPLOADED_STATES.has(p.state))) return { reason: fmt(P.alreadyUploaded, { name }), fix: null, block: 'uploaded' };
@@ -52,8 +56,8 @@ function blockOf(key, { offered, enabled, accounts, media, posts }) {
  * Input: targets (the video's platforms), enabled (Settings), accounts (GET /api/accounts), media { durationS, fbReady, fbNeedsReview },
  * posts (this version's posts), pkg (the current package, for the notes).
  */
-export function platformRows({ targets = [], enabled = [], accounts = null, media = {}, posts = [], pkg = null }) {
-  const ctx = { offered: offeredOf(targets), enabled, accounts, media, posts };
+export function platformRows({ targets = [], enabled = [], accounts = null, media = {}, posts = [], pkg = null, held = null }) {
+  const ctx = { offered: offeredOf(targets), enabled, accounts, media, posts, held };
   return Object.freeze(PLATFORM_ORDER.map((key) => {
     const { reason, fix, block } = blockOf(key, ctx);
     const canPost = reason === '';
@@ -63,6 +67,12 @@ export function platformRows({ targets = [], enabled = [], accounts = null, medi
 
 /** New rows with platform `key` switched; a row that cannot post stays Off. */
 export const togglePlatform = (rows, key) => Object.freeze(rows.map((r) => (r.key === key && r.canPost ? Object.freeze({ ...r, on: !r.on }) : r)));
+
+/** The blocks that come from a post of this video: its row keeps its buttons, and Where does not offer it. */
+export const HELD = Object.freeze(new Set(['byHand', 'limit']));
+
+/** The offered time: after a used-up limit while a platform that is on waits for it (data.later), else the usual slot. */
+export const slotFor = (data, rows) => (data.later && onKeys(rows).some((k) => data.waits?.[k]) ? data.later : data.slot);
 
 /** Which platforms he turned off: the ones off now that could be on, and an earlier choice about one that cannot post at the moment. */
 export const offKeys = (rows, before = []) => Object.freeze(rows.filter((r) => (r.canPost ? !r.on : before.includes(r.key))).map((r) => r.key));
