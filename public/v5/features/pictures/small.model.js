@@ -16,13 +16,26 @@ export function slideOfPicture(raw, n) {
   return at < slides ? at : null;
 }
 
+/** The parts the drawing names when his words did not fit at a size a person can read (src/imageposts/render.js and templates/; the test pins them). */
+export const LETTER_PARTS = new Set(['answer word', 'call to action', 'caption', 'card', 'cell', 'column name', 'comment ask', 'event', 'follow button', 'heading',
+  'headline', 'hook', 'item', 'label', 'list item', 'message', 'name', 'note', 'number', 'option', 'point', 'prompt', 'question', 'quote', 'row label', 'source title',
+  'sources line', 'stamp', 'statement', 'step', 'subject', 'subtitle', 'tag', 'text', 'trademark line', 'truth', 'why']);
+/** The two boxes of a before-and-after slide are named by their labels. A box without one is drawn under a default name that starts with a capital; the
+ * drawing's other part names do not. */
+function boxName(raw, n, part) {
+  const s = raw?.spec?.slides?.[slideOfPicture(raw, n)];
+  if (s?.type !== 'compare') return false;
+  return s.beforeLabel === part || s.afterLabel === part || ((!s.beforeLabel || !s.afterLabel) && /^[A-Z]/.test(part));
+}
+
 const row = (raw, n, part, text) => Object.freeze({ text, part, picture: n - 1, slide: slideOfPicture(raw, n) });
 
-/** The notes of the app about the drawn slides: [{ text, part, picture (0-based), slide (0-based) | null }]. A note of another shape stays as it was written. */
+/** The notes of the app about the drawn slides: [{ text, part, picture (0-based), slide (0-based) | null }]. A note that is not about small letters (a missing
+ * picture, no credit line, too much on a slide) stays as it was written. */
 export function smallLetters(raw) {
   const drawn = (Array.isArray(raw?.renderIssues) ? raw.renderIssues : []).filter((x) => typeof x === 'string' && x.trim()).map((issue) => {
     const m = ISSUE.exec(issue);
-    return m ? row(raw, Number(m[1]), m[2].trim(), fmt(MORE.small.line, { n: m[1], part: m[2].trim() })) : Object.freeze({ text: null, issue, part: '', picture: 0, slide: null });
+    return m && (LETTER_PARTS.has(m[2].trim()) || boxName(raw, Number(m[1]), m[2].trim())) ? row(raw, Number(m[1]), m[2].trim(), fmt(MORE.small.line, { n: m[1], part: m[2].trim() })) : Object.freeze({ text: null, issue, part: '', picture: 0, slide: null });
   });
   const phone = (Array.isArray(raw?.phoneCheck?.issues) ? raw.phoneCheck.issues : []).filter((i) => typeof i?.sentence === 'string' && Number.isInteger(i.slide))
     .map((i) => row(raw, i.slide, String(i.element ?? ''), i.sentence));
