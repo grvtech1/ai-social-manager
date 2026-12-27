@@ -12,7 +12,8 @@ import { probeMp4 } from '../media/ffmpeg.js';
 import { stockCredit } from '../media/stock.js';
 import { addVersion, currentVersion, getItem, getVersion } from '../content/store.js';
 import { setBroll, withDisclosures } from '../content/presenter.js';
-import { saveAndRender, usesAiClips } from '../content/presenter-actions.js';
+import { saveAndRender } from '../content/presenter-actions.js';
+import { usesAiClips } from '../content/line-facts.js';
 import { restampApproval } from '../content/plan-approval.js';
 import { AppError } from '../core/errors.js';
 import { NOTEBOOK_SAYS, blockedReason } from './ai-clips-rules.js';
@@ -236,7 +237,7 @@ export function attachClips({ db, settings, run, engine, kept: made, log = () =>
   }
   if (!attached.length) return { attached: already, skipped, note: already.length ? null : `No point took its clip: ${KEEP_FOR_HIM}.` };
   // Realistic AI video is labelled on screen (render) and on both platforms (these flags).
-  next = withDisclosures(next, { stockFootage: stockCredit(db, next), syntheticVideo: usesAiClips(next) });
+  next = withDisclosures(next, { stockFootage: stockCredit(db, next), syntheticVideo: usesAiClips(db, next) });
   const points = attached.map((id) => next.scenes.findIndex((s) => s.id === id) + 1);
   try {
     const note = `AI clip${points.length > 1 ? 's' : ''} for point${points.length > 1 ? 's' : ''} ${points.join(', ')} (${engine.label})`;
