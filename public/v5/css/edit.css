@@ -135,7 +135,8 @@
 
 /* document */
 .edoc .tools { display: flex; align-items: center; justify-content: space-between; gap: 0 10px; margin-bottom: 8px; flex-wrap: wrap; }
-.edoc .tools .link { display: inline-flex; align-items: center; min-height: var(--ctl); margin-right: auto; } /* the way to his takes: beside the tabs; on a phone beside the note under them */
+.edoc .tools .link { display: inline-flex; align-items: center; min-height: var(--ctl); } /* the way to his takes: beside the tabs; on a phone beside the note under them */
+.edoc .tools .note { flex: 1 1 0; min-width: 100px; text-align: right; } /* beside a panel it takes two lines, so the words stay where they are when one opens */
 .edoc .seg .ct { font-weight: 400; margin-left: 3px; }
 .edoc .note { font-size: var(--fs-help); }
 .edoc .confirm { margin-bottom: 8px; }
@@ -245,7 +246,7 @@
   .etop { grid-template-columns: auto minmax(120px, 1fr) minmax(270px, auto) auto; padding: 0; }
   .etop .saved { grid-area: 1 / 3; }
   .etop .steps { grid-area: 1 / 4; }
-  .ehead { padding: 2px 0 8px; }
+  .ehead { padding: 4px 0 14px; }
   .edoc { padding-top: 10px; }
 }
 
