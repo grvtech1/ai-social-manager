@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { locateBrowser } from '../src/media/cdp.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { settingsFor } from './helpers.js';
-import { click, startKit, textOf } from './v5-ui3-browser-kit.mjs';
+import { click, intercept, okJson, startKit, textOf } from './v5-ui3-browser-kit.mjs';
 
 const skip = !locateBrowser() ? 'no browser installed' : false;
 const HOME = 'document.querySelector("#preflight .band-row") !== null';
@@ -29,15 +29,18 @@ test('setup steps done, today’s brief, the four keys', { skip, timeout: 600_00
   const at = () => page.evalJs('location.hash.split("?")[0]');
 
   await t.test('the head of the setup list says how many of the six are done', async () => {
+    // release 11: a line of his own is given (a test machine has only a technician's lines, which leave no chip to press)
+    const checks = await intercept(page, '*/api/preflight*', () => okJson({ checks: [{ id: 'disk', level: 'warn', message: 'Free space is low (made up)', fix: 'Free some space.' }] }));
     for (const width of [1440, 1280, 390]) {
       await open(width);
       await click(page, 'a[href="#preflight"]');
       await page.wait('document.querySelector("#preflight .band-done") !== null');
       // release 11: with lines of his own the list has that one number, and says the six steps in words
-      assert.match(await textOf(page, '#preflight .band-done'), /^Brand, accounts, voice and phone are not all set up yet\. Finish in Settings$|^Brand, accounts, voice and phone: [0-5] of 6 done$/);
+      assert.match(await textOf(page, '#preflight .band-done'), /^Brand, accounts, voice and phone are not all set up yet\. Finish in Settings$/);
       assert.equal(await sideways(), false);
       await shot(`home-setup-${width}`);
     }
+    await checks.off();
   });
 
   await t.test('the brief opens from the search, its links go to this look, Close and Escape take it away', async () => {
