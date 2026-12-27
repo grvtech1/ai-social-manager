@@ -140,7 +140,12 @@ test('Check and Post: each state says itself, with at most one black button in t
     ['check-make-imported', ids.imported, 'Making this video failed. Make it again where you made it, then import it.', 0],
     ['check-make-presenter', ids.presenter, 'Making this video failed. Make it again on the Make screen. Open Make', 1],
   ]) {
-    await each(check, name, id, async () => {
+    const failedMake = async (same, width) => { // no player on a video that was never made
+      await page.size(width);
+      await page.go(`#/review/${same}`, 'document.querySelector("#view .rv-head") !== null && document.querySelector("#view p.say.bad") !== null');
+      await settle();
+    };
+    await each(failedMake, name, id, async () => {
       assert.equal(await textOf(page, '#view p.say.bad:not([hidden])'), says);
       assert.equal(await count(page, `#view p.say.bad a[href="#/make/${id}"]`), link);
     });
