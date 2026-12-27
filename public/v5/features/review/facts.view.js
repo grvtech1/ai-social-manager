@@ -5,9 +5,11 @@ import { html } from '../../core/html.js';
 import { FACTS as T } from '../../strings/en.facts.js';
 
 /** The empty place. It stays hidden while there is no fact. */
-export const factsPanel = () => html`<section class="box rv-facts" data-facts aria-label="${T.title}" hidden></section>`;
+export const factsPanel = () => html`<details class="box rv-fold rv-facts" data-facts hidden></details>`;
 
-export const factsFrame = () => html`<h3 class="sh">${T.title}</h3>
+export const factsHead = () => html`<summary><b>${T.title}</b> <span data-facts-sum></span></summary>`;
+
+export const factsFrame = () => html`${factsHead()}
   <p class="sf-help">${T.help}</p>
   <form class="sf-form" data-facts-form novalidate>
     <label for="rv-facts-url">${T.field}</label>

@@ -15,7 +15,7 @@ import { loadResults } from '../results/results.api.js';
 import { loadReview } from '../review/review.api.js';
 import { loadSettings } from '../settings/settings.api.js';
 import { workerLine } from '../settings/safety.model.js';
-import { loadPreflight } from './home.api.js';
+import { loadPreflight, loadSetupDone } from './home.api.js';
 import { preflightRows } from './home.model.js';
 import { bandView } from './home.view.js';
 import { mountPosting } from './home.posting.js';
@@ -102,6 +102,12 @@ export async function mount(view, route) {
     if (had) slot.querySelector('summary')?.focus();
   };
   let band = null; // its markup: it is written again only when it changed
+  let setupCount = null; // "4 of 6 done" in its head, the last reading
+  const paintBand = (slot, rows) => {
+    const markup = String(bandView(rows, setupCount));
+    if (markup !== band) drawBand(slot, markup);
+    band = markup;
+  };
   const readSetup = (mine) => loadPreflight(api).then((answer) => {
     if (!alive) return;
     if (mine !== readings) return answer;
@@ -110,9 +116,12 @@ export async function mount(view, route) {
     posting.paint();
     if (!answer && !first) return answer; // the list that is there stays
     const rows = preflightRows(answer);
-    const markup = String(bandView(rows));
-    if (markup !== band) drawBand($('band-slot'), markup);
-    band = markup;
+    paintBand($('band-slot'), rows);
+    if (rows.length) loadSetupDone(api).then((count) => {
+      if (!alive || mine !== readings) return;
+      setupCount = count;
+      paintBand($('band-slot'), rows);
+    });
     shellState.patch({ needs: rows.length, needsBlock: rows.filter((r) => r.level === 'block').length });
     if (first && route?.params?.setup) openBand(); // he pressed "Setup: N to do" on another screen
     return answer;

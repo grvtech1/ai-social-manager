@@ -14,6 +14,12 @@ export async function loadPost(api, id) {
   return { detail, accounts, settings: settings?.settings ?? {}, ops: settings?.ops ?? null, posts: Array.isArray(posts) ? posts : [] };
 }
 
+/** { [postId]: raw numbers, newest first } of the posts that are live: only what the app already holds. A failed read shows none. */
+export async function loadViews(api, postIds) {
+  const answers = await Promise.all(postIds.map((postId) => soft(api('GET', `/api/analytics/observations/${enc(postId)}`), null)));
+  return Object.fromEntries(postIds.map((postId, i) => [postId, Array.isArray(answers[i]?.raw) ? answers[i].raw : []]));
+}
+
 /** GET /api/renders/:id/covers, or null when the video has no render yet. */
 export const loadCovers = async (api, renderId) => (renderId ? api('GET', `/api/renders/${enc(renderId)}/covers`) : null);
 

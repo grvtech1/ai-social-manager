@@ -1,6 +1,7 @@
 // Post, "Before it goes out": every word of the slip, in simple English. Pure.
 export const BG = Object.freeze({
   title: 'Before it goes out',
+  outTitle: 'How it went out',
   open: 'Check or change',
   close: 'Close',
   about: 'what each platform is told',

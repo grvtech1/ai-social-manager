@@ -124,10 +124,15 @@ export function heardCaptionWords({ scenes, lines, words }) {
 
 /**
  * The same for the captions alone, where he changed what a sentence shows (a line's `caption`: { hide } or { text, unsaid },
- * src/content/caption-lines.js): per point { words, changed: [{ start, end, words }] }, or null.
+ * src/content/caption-lines.js): per point { words, changed: [{ start, end, words }], shifted: [{ start, end, shift }] (the
+ * sentences whose captions he moved) }, or null.
  */
 export function onScreenWords({ scenes, lines, words }) {
-  return timedLines({ scenes, lines, words, onScreen: true }).map((point) => point && { words: point.flatMap((l) => l.words), changed: point.filter((l) => l.changed) });
+  return timedLines({ scenes, lines, words, onScreen: true }).map((point) => point && {
+    words: point.flatMap((l) => l.words),
+    changed: point.filter((l) => l.changed).map(({ shift: _s, ...line }) => line),
+    shifted: point.filter((l) => l.shift).map(({ start, end, shift }) => ({ start, end, shift })),
+  });
 }
 
 /** What the captions show of words timed another way (what he was heard saying): the sentences he changed are put in their stretch. */
@@ -137,10 +142,19 @@ export const withChanged = (words, changed = []) => (changed.length
 
 const hiddenIn = (changed = []) => changed.filter((c) => !c.words.length);
 
-/** The words before, between and after the sentences whose caption he hid, piece by piece: no caption may hold words of two pieces. */
-export function besideHidden(words, changed) {
+/**
+ * The words piece by piece, in order: a new piece after a sentence whose caption he hid, and where a moved sentence starts or
+ * ends (`moved`: its spans). No caption may hold words of two pieces, also when the sentence before has no full stop.
+ */
+export function besideHidden(words, changed, moved = []) {
   const hidden = hiddenIn(changed);
-  return Object.values(Object.groupBy(words, (w) => hidden.filter((c) => c.end <= (w.start + w.end) / 2).length));
+  const sideOf = (w) => {
+    const mid = (w.start + w.end) / 2;
+    return `${hidden.filter((c) => c.end <= mid).length}:${moved.findIndex((s) => mid >= s.start && mid < s.end)}`;
+  };
+  return words.reduce((pieces, w, i) => (i && sideOf(w) === sideOf(words[i - 1])
+    ? [...pieces.slice(0, -1), [...pieces.at(-1), w]]
+    : [...pieces, [w]]), []);
 }
 
 /** A caption stays up until the next one comes, but not into a sentence whose caption he hid: there it goes when that sentence starts. */
@@ -148,6 +162,39 @@ export function quietIn(cues, changed) {
   const hidden = hiddenIn(changed);
   if (!hidden.length) return cues;
   return cues.map((cue) => ({ ...cue, end: Math.min(cue.end, ...hidden.filter((c) => c.start > cue.start).map((c) => c.start)) }));
+}
+
+// ---- his "Earlier" and "Later" of a sentence ----
+const AT_LEAST = 0.1; // seconds a caption stays, whatever moves
+const READ = 0.4; // what a short caption keeps of its time when a neighbour comes into it
+const ms = (x) => Math.round(x * 1000) / 1000;
+
+/** Each caption that starts in a moved sentence says by how much; marked before short captions are joined, so none joins across. */
+export function markShifts(cues, spans = []) {
+  if (!spans.length) return cues;
+  return cues.map((cue) => {
+    const span = spans.find((s) => cue.start >= s.start - 0.05 && cue.start < s.end);
+    return span ? { ...cue, shift: span.shift } : cue;
+  });
+}
+
+/**
+ * The marked captions moved in time. The captions on each side give way: one that ran up to the next still does, so two are never
+ * on screen together and none is left blank between them. cues: the whole video's, in order.
+ */
+export function moveShifted(cues) {
+  if (!cues.some((c) => c.shift)) return cues;
+  const by = (cue) => (cue.shift ?? 0) / 10;
+  const kept = (cue) => Math.max(AT_LEAST, Math.min(READ, cue.end - cue.start));
+  const starts = cues.reduce((out, cue, i) => [...out, ms(Math.max(i ? out.at(-1) + kept(cues[i - 1]) : 0, cue.start + by(cue)))], []);
+  return cues.map((cue, i) => {
+    const { shift: _s, wordTimes, ...rest } = cue;
+    const next = cues[i + 1];
+    const ranOn = next && cue.end >= next.start - 0.001;
+    const end = ranOn ? starts[i + 1] : Math.min(cue.end + by(cue), starts[i + 1] ?? Infinity);
+    const times = wordTimes && (cue.shift ? wordTimes.map((w) => ({ start: ms(Math.max(0, w.start + by(cue))), end: ms(Math.max(0, w.end + by(cue))) })) : wordTimes);
+    return { ...rest, start: starts[i], end: ms(Math.max(end, starts[i] + AT_LEAST)), ...(times ? { wordTimes: times } : {}) };
+  });
 }
 
 function timedLines({ scenes, lines, words, onScreen = false }) {
@@ -162,7 +209,7 @@ function timedLines({ scenes, lines, words, onScreen = false }) {
       if (!text) return [];
       const heard = words.filter((w) => w.start >= l.start - 0.05 && w.start <= l.end + 0.05);
       const shown = caption?.hide ? [] : timeLine(text, caption ? { ...l, unsaid: caption.unsaid } : l, heard);
-      return [{ start: l.start, end: l.end, words: shown, changed: Boolean(caption) }];
+      return [{ start: l.start, end: l.end, words: shown, changed: Boolean(caption), ...(onScreen && l.shift ? { shift: l.shift } : {}) }];
     });
   });
 }

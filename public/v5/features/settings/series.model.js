@@ -1,5 +1,5 @@
 // App v5 (UI3 Settings B3, System): the Series list card, the pure side. The list of video series (src/core/settings.js: `series`, 1 to 20 items, each with a
-// code, a name, a kind, a format, a length in seconds and "needs a demo") is not one of the 204 settings the screen draws as fields: it is a list, saved
+// code, a name, a kind, a format, a length in seconds and "needs a demo") is not one of the 201 settings the screen draws as fields: it is a list, saved
 // on its own as { series: [...] } (the older System screen saves it the same way, from a box of text). This file decides what the page may show and send:
 //   - the list is read field by field: only the six known fields with the right kinds of value are kept; anything damaged is "not known", never a guess;
 //   - the checks are the app's own limits and may be no stricter (test/v5-settings-series-model.test.js asks the app's own check about every edge);

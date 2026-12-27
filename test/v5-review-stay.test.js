@@ -54,7 +54,7 @@ test('phone: big at first, a strip once it has scrolled away, big again on the w
   p.log.fire();
   assert.equal(p.docked(), true);
   assert.equal(p.box.style.minHeight, '620px', 'the checks do not jump');
-  p.at.bottom = 40;
+  p.at.bottom = 200; // enough of it is back to be of use (under that it stays a strip)
   p.log.fire();
   assert.equal(p.docked(), false);
   assert.equal(p.box.style.minHeight, '');
@@ -84,8 +84,9 @@ test('leaving stops the watching; a page with no video (or an old browser) has n
   mountDock(p.box, {}).cleanup();
 });
 
-test('the stylesheet: a sticky left column that fits the window on a wide screen, a fixed strip on a phone, room above a focused check', () => {
-  assert.match(css, /@media \(min-width: 761px\) \{\s*\.rv-left \{[^}]*position: sticky;[^}]*max-height: calc\(100vh - 24px\);[^}]*overflow-y: auto;/);
+test('the stylesheet: the video column stays in sight on a wide screen with no scroll of its own, a fixed strip on a phone, room above a focused check', () => {
+  assert.match(css, /@media \(min-width: 761px\) \{\s*\.rv-left \{[^}]*position: sticky;/);
+  assert.doesNotMatch(css, /\.rv-left \{[^}]*(max-height|overflow)/, 'its own scroll cut the card under the video');
   assert.match(css, /\.is-docked \.rv-video \{[^}]*position: fixed;/);
   assert.match(css, /scroll-margin-top/);
 });

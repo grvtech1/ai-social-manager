@@ -516,7 +516,7 @@ export const EDITOR_SUGGEST = Object.freeze({
   // small pieces of the diff lines; {a} and {b} are filled in by the model
   lines: Object.freeze({
     take: 'Take time {a} (the take\'s own clock)', now: 'In the video now: {a}', after: 'In the video after: {a}', delta: 'Length: {a}',
-    line: 'Line: "{a}"', textBefore: 'Before: "{a}"', textAfter: 'After: "{a}"', caption: 'Caption {a}', captionMoves: 'Caption {a} moves: {b}', captionList: 'Caption list: {a} cues to {b} cues',
+    line: 'Line: "{a}"', textBefore: 'Before: "{a}"', textAfter: 'After: "{a}"', caption: 'Caption {a}', captionMoves: 'Caption {a} moves: {b}', captionShift: 'When a caption shows: {b}', captionList: 'Caption list: {a} cues to {b} cues',
     change: '{a}: {b}', beforeAfter: '{a} to {b}', notSet: 'not set', normal: 'normal',
     layout: 'Point layout: {a}', cardStyle: 'Card style: {a}', clip: 'Clip start and end: {a}', motion: 'The card changes place or size',
     level: '{a} level: {b}', setting: '{a} {b}', music: 'Music', sfx: 'Sound effects', voice: 'Your voice',

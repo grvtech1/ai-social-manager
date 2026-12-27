@@ -5,6 +5,7 @@ import { settings as W } from '../../strings/en.settings.js';
 import { captionStyle } from '../edit/cap.model.js';
 import { captionSpot, sampleView } from '../edit/cap.sample.js';
 import { createMeasure } from '../edit/cap.stage.js';
+import { colourSample, coloursNow } from './colour.sample.js';
 import { valueNow } from './settings.model.js';
 
 const AT = 'production.captions';
@@ -23,7 +24,11 @@ export function sampleMarkup(captions, measure) {
 
 export function mountSample({ view, store, doc }) {
   const measure = createMeasure(doc);
-  const redraw = () => { const slot = view.querySelector('[data-caption-sample]'); if (slot) slot.innerHTML = String(sampleMarkup(captionsNow(store), measure)); };
+  const put = (where, markup) => { const slot = view.querySelector(where); if (slot) slot.innerHTML = String(markup()); };
+  const redraw = () => {
+    put('[data-caption-sample]', () => sampleMarkup(captionsNow(store), measure));
+    put('[data-colour-sample]', () => colourSample(coloursNow(store)));
+  };
   doc?.fonts?.load?.('800 60px Caption').then(redraw).catch(() => {}); // the letters are measured again once the font is there
   return { redraw };
 }

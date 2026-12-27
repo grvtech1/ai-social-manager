@@ -14,7 +14,7 @@ const text = s => String(s).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
 
 test('every field of the screen is in the list once, with real words', () => {
   const fields = CARDS.flatMap(c => c.defs.map(d => d.path));
-  assert.ok(fields.length >= 204);
+  assert.ok(fields.length >= 201);
   assert.deepEqual(INDEX.filter(e => e.path).map(e => e.path).toSorted(), fields.toSorted());
   assert.equal(new Set(INDEX.map(e => e.id)).size, INDEX.length);
   for (const e of INDEX) assert.ok(e.label && e.label !== e.path && e.place && !/undefined|null/.test(e.label + e.place + e.hint), e.id);
@@ -32,7 +32,7 @@ test('common other words find the setting', () => {
   const cases = { subtitle: 'production.captions.style', 'font size': 'production.captions.fontSize', whoosh: 'production.sfx.enabled',
     sfx: 'production.sfx.enabled', schedule: 'publishing.postTimes.youtube', 'upload time': 'publishing.postTimes.youtube',
     'max cost': 'budget.dailyUsd', silence: 'production.tighten.enabled', selfie: 'presenter.background', gpu: 'cloud.enabled',
-    colour: 'brand.colors.background', color: 'brand.colors.background', autopost: 'publishing.mode' };
+    colour: 'brand.colors.accent', color: 'brand.colors.accent', autopost: 'publishing.mode' };
   for (const [query, id] of Object.entries(cases)) assert.ok(top(query, 5).includes(id), `${query}: ${top(query, 5)}`);
   assert.ok(top('gemini api key').includes('part:keys:gemini_api_key'));
   assert.ok(top('password youtube', 6).length > 0);

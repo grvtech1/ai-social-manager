@@ -1,5 +1,5 @@
-// App v5 (UI3 Settings B3 fix round): the pure side of the Series list card in Settings > System. The list is not one of the 204 settings the
-// screen draws as fields (it is a list of items, saved on its own as { series: [...] }), so the field count must stay exactly 204. The rules of an
+// App v5 (UI3 Settings B3 fix round): the pure side of the Series list card in Settings > System. The list is not one of the 201 settings the
+// screen draws as fields (it is a list of items, saved on its own as { series: [...] }), so the field count must stay exactly 201. The rules of an
 // item are the app's own (src/core/settings.js: seriesSchema, 1 to 20 items); the page may refuse only what the app refuses, and every value at the
 // edge of a limit is asked of the app's own check. No DOM, no network.
 import test from 'node:test';
@@ -59,19 +59,19 @@ test('a long name in a sentence is cut by characters, never through the middle o
   assert.ok(words.includes('a' + EMOJI.repeat(39) + '…'));
 });
 
-// ---------- the count of fields stays 204: the list is not a field ----------
-test('the 204 count is untouched: the series list is not one of the settings drawn as fields (141 + 32 + 31)', () => {
+// ---------- the count of fields stays 201: the list is not a field ----------
+test('the 201 count is untouched: the series list is not one of the settings drawn as fields (138 + 32 + 31)', () => {
   const drawn = CARDS.flatMap((c) => c.defs);
-  assert.equal(drawn.length, 204);
-  assert.equal(new Set(drawn.map((d) => d.path)).size, 204);
+  assert.equal(drawn.length, 201);
+  assert.equal(new Set(drawn.map((d) => d.path)).size, 201);
   const older = Object.values(FIELDS).flatMap((tabs) => Object.values(tabs).flat()).length;
-  assert.equal(older + ALL_AI_FIELDS.length + ALL_SYSTEM_FIELDS.length, 204, `${older} + ${ALL_AI_FIELDS.length} + ${ALL_SYSTEM_FIELDS.length}`);
-  assert.equal(Object.keys(INDEX).length, 204);
+  assert.equal(older + ALL_AI_FIELDS.length + ALL_SYSTEM_FIELDS.length, 201, `${older} + ${ALL_AI_FIELDS.length} + ${ALL_SYSTEM_FIELDS.length}`);
+  assert.equal(Object.keys(INDEX).length, 201);
   assert.ok(!drawn.some((d) => d.path === 'series' || d.path.startsWith('series.')), 'no definition is the series list or a part of it');
   assert.ok(!Object.keys(INDEX).some((path) => path === 'series' || path.startsWith('series.')), 'the older registry of settings does not hold it either');
   assert.equal(defOf('series'), null);
   assert.equal(defOf('series.0.name'), null);
-  assert.equal(fieldHref('series'), '#/settings', 'a field address is only for the 204');
+  assert.equal(fieldHref('series'), '#/settings', 'a field address is only for the 201');
   const stands = ALL_SYSTEM_FIELDS.map((d) => GROUPS.find((g) => g.cards.some((c) => c.defs.some((x) => x.path === d.path)))?.id);
   assert.equal(stands.filter((id) => id === 'system').length, 30);
   assert.equal(stands.filter((id) => id === 'reel-engine').length, 1, 'the switch of the paper reels stands with the drawn reels: the 31 are all there');

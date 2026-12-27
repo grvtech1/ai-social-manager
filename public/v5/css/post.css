@@ -5,8 +5,7 @@
 .post-page .say:empty { display: none; }
 
 /* top row: back, title, stage track */
-.ptop { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 14px; padding: 4px 0 10px; }
-.plinks { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; }
+.ptop { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 4px 0 10px; }
 .st.next b { width: 22px; height: 22px; border-radius: 99px; border: 1.5px solid var(--line); display: grid; place-items: center; font-size: var(--fs-min); }
 .back { display: inline-flex; align-items: center; gap: 6px; min-height: var(--ctl); font-weight: 700; color: var(--muted); white-space: nowrap; }
 .back:hover { color: var(--ink); }
@@ -131,9 +130,6 @@
 .fbcut video { width: 100%; max-width: 220px; aspect-ratio: 9 / 16; border-radius: var(--r-ctl); background: var(--cream); }
 
 /* small laptop: a narrower preview, so a decision keeps its line */
-@media (max-width: 1000px) {
-  .plinks { grid-column: 1 / -1; } /* beside the step bar there is no room for them */
-}
 @media (max-width: 900px) {
   .pgrid { grid-template-columns: 200px minmax(0, 1fr); }
 }
@@ -189,7 +185,7 @@
 .pgo-line { font-size: 20px; font-weight: 900; line-height: 1.25; letter-spacing: -.01em; }
 .pgo-note { margin-top: 2px; font-size: var(--fs-help); color: var(--ink2); }
 .pgo .why { margin-top: 2px; font-size: var(--fs-body); color: var(--warn-ink); }
-.pgo .btn.k { min-width: 150px; justify-content: center; }
+.pgo .btn { min-width: 150px; justify-content: center; min-height: var(--ctl-main); }
 .pgo #post-done { grid-column: 1 / -1; justify-self: start; }
 
 /* while the video is read: one sentence and grey places; the drawn page waits behind them */
@@ -207,4 +203,5 @@
   #p-go { bottom: 0; margin: 14px -14px 0; }
   .pgo { grid-template-columns: minmax(0, 1fr); padding: 10px 14px; border-width: 1.5px 0; border-radius: 0; }
   .pgo-line { font-size: var(--fs-body); }
+  .post-page:has(.pgo-note) .pplan :is(button, input, textarea, select, summary, a) { scroll-margin-bottom: 240px; } /* a bar with a note is taller */
 }

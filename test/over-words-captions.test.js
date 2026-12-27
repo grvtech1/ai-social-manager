@@ -2,6 +2,7 @@
 // said when the picture comes or goes; no word is lost and no word moves in time. Pure.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { moveShifted } from '../src/edit/captions.js';
 import { seamCues } from '../src/media/over-captions.js';
 
 const MARGIN = 900;
@@ -58,4 +59,18 @@ test('a caption he wrote by hand has no word times: its time is shared out, and 
 
 test('two such stretches close together: each has its own captions', () => {
   assert.deepEqual(short(seamCues([cue('a b c d', 0, 2)], [[0, 1], [1, 2]], how)), [['a b', 0, 1, MARGIN], ['c d', 1, 2, MARGIN]]);
+});
+
+test('a sentence whose caption he moved, under or beside such a stretch: no word is lost, no two at once, each can be seen', () => {
+  const said = ['one two three four', 'five six seven eight', 'nine ten eleven twelve'];
+  for (const shift of [-5, -2, 2, 5]) for (const moved of [0, 1, 2]) for (const span of [[2, 4], [2, 3.9], [1.7, 4.05], [0, 2], [3.97, 6]]) {
+    const cues = moveShifted(said.map((text, i) => ({ ...cue(text, 2 * i, 2 * i + 2), ...(i === moved ? { shift } : {}) })));
+    const got = seamCues(cues, [span], how);
+    const at = `the ${moved + 1}. caption moved by ${shift / 10} s, the clip from ${span[0]} to ${span[1]} s: ${JSON.stringify(short(got))}`;
+    assert.equal(got.map((c) => c.text).join(' '), said.join(' '), at);
+    assert.ok(got.every((c) => c.end - c.start >= 0.099), at);
+    assert.ok(got.every((c, i) => !i || c.start >= got[i - 1].end - 0.001), at);
+    assert.ok(got.every((c) => (c.marginV === MARGIN) === (c.start >= span[0] - 0.001 && c.start < span[1] - 0.001)), at);
+    assert.ok(got.every((c) => c.wordTimes.length === c.text.split(' ').length && c.wordTimes.every((w) => w.end >= w.start)), at);
+  }
 });

@@ -1,6 +1,9 @@
 export const SOURCES = Object.freeze({
   title: 'Sources',
-  status: Object.freeze({ active: 'Still there', changed: 'Changed', disputed: 'Needs your check', retracted: 'Gone', none: 'Not saved' }),
+  status: Object.freeze({ active: 'The page is still online', changed: 'The page has changed', disputed: 'Needs your check', retracted: 'The page is gone', none: 'No copy kept' }),
+  // the folded line: {n} pages, {k} of them in the worst state
+  sum: Object.freeze({ active: '{n}, still online', changed: '{n}, {k} changed', disputed: '{n}, {k} to check', none: '{n}, {k} with no copy kept', unchecked: '{n}, {k} not checked again', retracted: '{n}, {k} gone' }),
+  sumAll: Object.freeze({ active: '{n}, still online', changed: '{n}, changed', disputed: '{n}, to check', none: '{n}, no copy kept', unchecked: '{n}, not checked again', retracted: '{n}, gone' }),
   notChecked: 'Not checked again yet',
   body: 'Open the page and read it. If it still says what the video says, press the button.',
   note: 'What the last check found: {note}',
@@ -15,7 +18,7 @@ export const SOURCES = Object.freeze({
   unread: 'The app couldn’t check that this review is still the latest. Nothing was sent. Reload the review and try again.',
   unknown: 'No answer yet. Your answer may have gone through. Reload the review before trying again.',
   refused: 'The app couldn’t mark this page. Reload the review and try again.',
-  holds: 'If a check does not pass, the app can hold the post when its time comes. The video then comes back to Review for your approval. The Post screen shows if a post is held.',
+  holds: 'If a check does not pass, the app can hold the post when its time comes. The video then comes back to Check for your approval. The Post screen shows if a post is held.',
   post: 'Open the Post screen',
   done: 'Marked as checked. The checks are running again.',
 });

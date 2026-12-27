@@ -84,6 +84,7 @@ export const CHANGES = Object.freeze({
     words: 'Words',
     sentence: 'Sentence',
     caption: 'Caption',
+    captionTime: 'When the caption shows',
     captionLook: 'Caption look',
     captionPlace: 'Place of the captions',
     captionList: 'Caption list',

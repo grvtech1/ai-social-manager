@@ -289,7 +289,7 @@ describe('v5 Home in the browser', { skip }, () => {
   const openPost = async (width, height, id = postId) => {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await send('Page.navigate', { url: `${base}/#/post/${id}` });
-    await wait('document.readyState === "complete" && document.querySelectorAll(".pl").length === 3 && !document.getElementById("view").hasAttribute("aria-busy")');
+    await wait('document.readyState === "complete" && document.querySelector(".phead h2") !== null && !document.getElementById("view").hasAttribute("aria-busy")');
     await sleep(400);
   };
   const shoot = async (name, width, height) => {
@@ -329,7 +329,7 @@ describe('v5 Home in the browser', { skip }, () => {
     }
   };
 
-  it('Post at 1440: top row and stage track, the preview beside the four folded decisions, the sentence beside the one main button, Facebook off with its reason, covers with AI PICK', async () => {
+  it('Post at 1440: top row and stage track, the preview beside the four folded decisions, the sentence beside the one main button, why Facebook is not offered, covers with AI PICK', async () => {
     assert.ok(postId, 'a video to post');
     await openPost(1440, 900);
     assert.deepEqual(await evalJs('window.__csp'), []);
@@ -347,9 +347,8 @@ describe('v5 Home in the browser', { skip }, () => {
       assert.match(await evalJs('document.getElementById("post-line").textContent'), /^Goes to Instagram and YouTube (today|tomorrow|on (Mon|Tue|Wed|Thu|Fri|Sat|Sun)[^,]*), \d{1,2}:\d\d [ap]m\.$/);
       assert.equal(await evalJs('document.getElementById("post-go").textContent'), 'Schedule');
       assert.equal(await evalJs('document.getElementById("post-go").disabled'), false);
-      assert.equal(await evalJs('document.querySelector(".pl.bad [data-pf]").dataset.pf'), 'facebook');
-      assert.match(await evalJs('document.querySelector(".pl.bad .d").textContent'), /Facebook is not connected/);
-      assert.equal(await evalJs('document.querySelector("[data-pf=facebook]").textContent'), 'Off');
+      assert.equal(await evalJs('document.querySelector("[data-pf=facebook]")'), null, 'a platform that is not connected has no switch');
+      assert.match(await evalJs('document.querySelector(".phead .p-off").textContent'), /Facebook is not connected/);
       assert.equal(await evalJs('document.querySelectorAll(".cv").length'), 2);
       assert.equal(await evalJs('document.querySelectorAll(".cv.on").length'), 1);
       assert.match(await evalJs('document.querySelector("#p-cover .pick")?.textContent ?? ""'), /AI pick.*The AI picked this cover/);
@@ -359,6 +358,9 @@ describe('v5 Home in the browser', { skip }, () => {
     // The knob is a ::after of the track: it must really be drawn (content set, size, colour, side), not only named in the CSS.
     const knob = (sel) => evalJs(`(() => { const t = document.querySelector(${JSON.stringify(sel)} + " .trk"); if (!t) return null; const k = getComputedStyle(t, "::after"); const tr = getComputedStyle(t);
       return { content: k.content, w: parseFloat(k.width), h: parseFloat(k.height), bg: k.backgroundColor, left: k.left, right: k.right, track: tr.backgroundColor, trackW: parseFloat(tr.width) }; })()`);
+    // Only platforms that can be chosen have a switch, so one is turned off to look at both looks of it.
+    await evalJs('document.querySelector("[data-pf=youtube]").click()');
+    await sleep(300);
     const on = await knob('.tg.on');
     assert.ok(on, 'an On switch is shown');
     assert.ok(on.content !== 'none' && on.content !== 'normal', `the On knob is drawn (content is ${on.content})`);
@@ -373,6 +375,7 @@ describe('v5 Home in the browser', { skip }, () => {
     assert.equal(off.bg, 'rgb(255, 255, 255)', 'the Off knob is white');
     assert.notEqual(off.bg, off.track, 'the Off knob differs from its track');
     assert.ok(off.left === '3px' && off.right !== '3px', `the Off knob sits on the left (left ${off.left}, right ${off.right})`);
+    await evalJs('document.querySelector("[data-pf=youtube]").click()');
     await shoot('post-1440.png', 1440, 900);
   });
 
@@ -520,7 +523,8 @@ describe('v5 Home in the browser', { skip }, () => {
     assert.ok((await evalJs('document.querySelector("#post-done").textContent')).endsWith(` ${timeText(body.time)}`), 'the chip names the same time as the sentence');
     const posts = await evalJs(`fetch("/api/posts").then((r) => r.json()).then((j) => j.data.filter((p) => p.content_id === ${JSON.stringify(postId)}).map((p) => p.platform + ":" + p.state).sort())`);
     assert.deepEqual(posts, ['instagram:scheduled', 'youtube:scheduled']);
-    assert.match(await evalJs('document.querySelector("[data-pf=instagram]").closest(".pl").textContent'), /Already scheduled on Instagram/);
+    assert.match(await evalJs('document.querySelector(".phead h2").textContent'), /^Goes out /);
+    assert.equal(await evalJs('document.querySelector("#p-where").hidden'), true, 'no platform is left to choose');
     assert.deepEqual(errors, []);
   });
 
@@ -561,7 +565,7 @@ describe('v5 Home in the browser', { skip }, () => {
     assert.match(shown, /Pehla\./, 'the saved words are shown');
     assert.doesNotMatch(shown, /Doosra/, 'words typed during the save were not saved');
     assert.equal(await evalJs('document.getElementById("cap-text").readOnly'), false, 'editable again after the save');
-    assert.equal(await evalJs('document.getElementById("post-go").disabled'), true, 'the new version has no OK yet');
+    assert.equal(await evalJs('document.getElementById("post-go")'), null, 'the new version has no OK yet, so there is no post button');
     assert.deepEqual(errors, []);
   });
 
@@ -587,7 +591,7 @@ describe('v5 Home in the browser', { skip }, () => {
     }
     assert.equal(await versionsOf(capId), before + 1, 'the save did happen');
     assert.equal(await evalJs('document.querySelector("[data-cap=save]").disabled'), true, 'nothing left to save: no second version by accident');
-    assert.equal(await evalJs('document.getElementById("post-go").disabled'), true, 'the new version has no OK yet');
+    assert.equal(await evalJs('document.getElementById("post-go")'), null, 'the new version has no OK yet, so there is no post button');
     assert.deepEqual(errors, []);
   });
 

@@ -14,6 +14,7 @@ import { systemWords, systemOptionLabel } from './system.words.js';
 import { system as SYS } from '../../strings/en.system.js';
 import { ai as AI } from '../../strings/en.ai.js';
 import { opsRoutines as RT } from '../../strings/en.ops-routines.js';
+import { brief as BRIEF } from '../../strings/en.brief.js';
 import { timeText } from '../../core/clock.js';
 import { DRAWER, GROUPS, LIVE_GROUPS, GLOBAL_SWITCHES, valueNow, isShown, formatControl } from './settings.model.js';
 
@@ -22,7 +23,9 @@ const plural = (n, forms) => fmt(forms[n === 1 ? 'one' : 'other'], { n });
 const flag = (name, on) => (on ? raw(` ${name}`) : '');
 
 export const idFor = (path) => `set-${String(path).replace(/[^a-z0-9]+/gi, '-')}`;
-export const fieldWords = (path) => T.f[path] ?? aiWords(path) ?? systemWords(path) ?? { label: path }; // the AI fields' words are the older AI screen's (ai.words.js)
+// The first edit says who reads his words on a line of its own (needs.page.js), so its help is only the first sentence here.
+const HERE = new Map([['aiEdit.firstEdit', { ...T.f['aiEdit.firstEdit'], hint: W.firstEdit }]]);
+export const fieldWords = (path) => HERE.get(path) ?? T.f[path] ?? aiWords(path) ?? systemWords(path) ?? { label: path }; // the AI fields' words are the older AI screen's (ai.words.js)
 // Own names only: a saved value such as 'constructor' must not find a function on the object's prototype.
 export const optionLabel = (path, value) => {
   const names = Object.hasOwn(T.opt, path) ? T.opt[path] : null;
@@ -93,15 +96,17 @@ function byHand(path) {
 
 /** One setting: the control (or, with readOnly, its name and value as words), tied to its label, hint and error line. `hidden` = it waits on another choice. */
 export function controlView(def, value, { hidden = false, readOnly = false } = {}) {
+  // the morning phone message's switch: the same words can be read here (ui/brief.sheet.js answers the press)
+  const read = def.path === 'notifications.dailyBrief' ? html`<button type="button" class="tlink set-read" data-brief>${BRIEF.read}</button>` : '';
   const id = idFor(def.path);
   const w = fieldWords(def.path);
   const attrs = html`data-path="${def.path}" data-kind="${def.kind}"${flag('hidden', hidden)}`;
   if (readOnly || def.fileOnly) { // words, never a box: a phone sees every setting so, and a setting only the laptop's own file may change says so (AI: the address of the AI on this PC)
     const note = def.fileOnly ? html`<span class="set-hint set-ro-note">${AI.fileOnly}</span>` : '';
-    return html`<div class="set-ro" ${attrs}><span class="set-ro-l">${w.label}</span><span class="set-ro-v">${readOnlyText(def, value)}</span>${note}</div>`;
+    return html`<div class="set-ro" ${attrs}><span class="set-ro-l">${w.label}</span><span class="set-ro-v">${readOnlyText(def, value)}</span>${note}${read}</div>`;
   }
   const inner = (CONTROL[def.kind] ?? textControl)(def, value, id, w);
-  return html`<div class="set-ctl" ${attrs}>${inner}${byHand(def.path)}${def.path === 'production.voice.provider' ? needSlot('voice') : ''}<p class="set-err" id="${id}-err" hidden></p></div>`;
+  return html`<div class="set-ctl" ${attrs}>${inner}${read}${byHand(def.path)}${def.path === 'production.voice.provider' ? needSlot('voice') : ''}${def.path === 'aiEdit.firstEdit' ? html`<p class="set-hint" data-reader></p>` : ''}<p class="set-err" id="${id}-err" hidden></p></div>`;
 }
 
 /** Where a choice that cannot work yet says what is missing (needs.page.js fills it; empty = nothing is missing, or it is not known). */
@@ -127,7 +132,7 @@ export function cardView(card, { store, readOnly = false }) {
   const sub = card.sub ? html`<p class="set-hint set-card-sub">${card.sub}</p>` : '';
   const ops = card.ops ? html`<p class="set-ops"><a class="tlink" href="#/settings/operations?field=${card.opsPart}">${card.ops}</a></p>` : ''; // the buttons of this card stand in Backups and repairs
   const need = !readOnly && NEEDS_AT.has(card.id) ? needSlot(NEEDS_AT.get(card.id)) : '';
-  const sample = card.id === 'voice-captions' ? html`<div data-caption-sample></div>` : ''; // drawn by sample.page.js
+  const sample = card.id === 'voice-captions' ? html`<div data-caption-sample></div>` : card.id === 'brand-look' && !readOnly ? html`<div data-colour-sample></div>` : ''; // drawn by sample.page.js
   return html`<section class="set-card" aria-labelledby="${id}"><h3 id="${id}" tabindex="-1">${cardTitle(card)}</h3>${sub}${need}${note}${sample}<div class="set-fields">${main.map(draw)}</div>${fold}${ops}</section>`;
 }
 

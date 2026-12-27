@@ -20,7 +20,7 @@ import { productionNotes } from '../scripting/production-notes.js';
 import { recordingCard, recordingCardMarkdown } from '../scripting/recording-card.js';
 import { enqueue } from '../jobs/queue.js';
 import { CHAT_MAX, quickLayout } from '../content/edit-chat.js';
-import { movePoint, removePoint } from '../content/point-order.js';
+import { lineTools, movePoint, removePoint, repeatPoint, splitLine } from '../content/point-order.js';
 import { LOCKED, setCardStyle, setLook, setSplitOrder, usesAppVoice, waitingFor } from '../content/presenter-actions.js';
 import { cardStyleId, CARD_STYLE_LABELS } from '../media/card-style.js';
 import { latestPreview, previewAllowed } from '../content/preview-job.js';
@@ -139,6 +139,7 @@ export function registerStoryboard(router, ctx) {
       canWrite: !req.viaPhone,
       // Half-screen points: which half he takes (this video's choice, else Setup's), and whether it is this video's own.
       splitOrder: { now: pkg.presenter?.splitOrder ?? settings.presenter.splitOrder, own: Boolean(pkg.presenter?.splitOrder), presenter: pkg.presenter?.mode ?? 'none' },
+      lineTools: lineTools(db, settings, id, pkg),
       // His camera clip's look (Phase 3): polish or as recorded; only a camera clip in his own room has one.
       look: { now: pkg.presenter?.look ?? 'original', available: pkg.presenter?.mode === 'camera' && pkg.presenter?.background !== 'studio' },
       // Card style: his choice for the video or auto (Setup's map for the topic's kind), what it draws in, what auto picks.
@@ -218,6 +219,16 @@ export function registerStoryboard(router, ctx) {
     const b = await readJson(req);
     assertPlanSeen(versionOf(id), b.versionId);
     ok(res, removePoint(db, getSettings(), id, sceneId));
+  });
+  router.post('/api/content/:id/points/:sceneId/split', async (req, res, { id, sceneId }) => {
+    const b = await readJson(req);
+    assertPlanSeen(versionOf(id), b.versionId);
+    ok(res, splitLine(db, getSettings(), id, sceneId, b.wordIndex));
+  });
+  router.post('/api/content/:id/points/:sceneId/again', async (req, res, { id, sceneId }) => {
+    const b = await readJson(req);
+    assertPlanSeen(versionOf(id), b.versionId);
+    ok(res, repeatPoint(db, getSettings(), id, sceneId));
   });
 
   // The quick look: a fast 540×960 preview of the current version, made on this PC.

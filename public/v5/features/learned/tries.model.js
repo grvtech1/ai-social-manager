@@ -10,9 +10,17 @@ const LIVE_MIN = 5;
 const ORDER = Object.freeze(['youtube', 'instagram', 'facebook']);
 
 const own = (map, key) => (Object.hasOwn(map, key) ? map[key] : null);
-const side = (variant) => own(T.side, variant) ?? String(variant);
+/** A side in words. A length side carries its seconds: "under:35". */
+export function sideName(variant) {
+  const [kind, seconds] = String(variant).split(':');
+  return seconds === undefined ? own(T.side, kind) ?? String(variant) : fill(own(T.side, kind) ?? String(variant), { n: seconds });
+}
+/** The key of a question he asked his own videos ("own_length" is "length"), or null. */
+const asked = (row) => (row.variable?.startsWith('own_') ? row.variable.slice(4) : null);
 
 function measure(row) {
+  if (asked(row) === 'opening') return fill(T.ownOpening, { h: row.compare_at_hours });
+  if (asked(row)) return fill(T.measure.views, { h: row.compare_at_hours });
   const text = own(T.measure, row.primary_metric) ?? T.measure.other;
   return fill(text, { h: row.compare_at_hours, metric: row.primary_metric });
 }
@@ -20,14 +28,14 @@ function measure(row) {
 function platformLine([platform, result], need, doubted) {
   const name = L.platform[platform] ?? platform;
   const arms = result.arms ?? [];
-  const counted = fill(T.counted, { platform: name, sides: arms.map((a) => fill(T.have, { side: side(a.variant), n: a.n })).join(', ') });
+  const counted = fill(T.counted, { platform: name, sides: arms.map((a) => fill(T.have, { side: sideName(a.variant), n: a.n })).join(', ') });
   const missing = need - Math.min(...arms.map((a) => a.n));
   const label = result.verdict?.label;
   if (missing > 0) return { counted, state: missing === 1 ? T.needOne : fill(T.needMany, { n: missing }), answered: null };
   if (doubted) return { counted, state: '', answered: null };
   if (label === 'directional' && Number.isFinite(result.pBetter) && arms.length >= 2) {
     const leader = result.pBetter >= 0.5 ? arms[1] : arms[0];
-    return { counted, state: fill(T.ahead, { platform: name, side: side(leader.variant) }), answered: leader.variant };
+    return { counted, state: fill(T.ahead, { platform: name, side: sideName(leader.variant) }), answered: leader.variant };
   }
   if (label === 'no_clear_difference') return { counted, state: fill(T.same, { platform: name }), answered: null };
   return { counted, state: T.incomplete, answered: null };
@@ -45,14 +53,15 @@ function entry(row, live) {
   const coming = live?.next ? (live.rules ?? []).find((r) => r.label === live.next) : null;
   return {
     id: row.id,
-    question: (live && own(T.hypothesis, row.variable)) || row.hypothesis,
-    sides: (row.variants ?? []).map(side),
+    question: (live && own(T.hypothesis, row.variable)) || own(L.ask.q, asked(row) ?? '') || row.hypothesis,
+    own: Boolean(asked(row)),
+    sides: (row.variants ?? []).map(sideName),
     measure: measure(row),
     platforms: platforms.map(({ counted, state }) => ({ counted, state })),
     empty: platforms.length ? '' : fill(T.needStart, { n: need }),
     stamp: leaders.length === 1 && !stopped ? 'likely' : 'early',
     doubt: doubted ? T.topicDoubt : '',
-    next: coming && !stopped ? fill(T.next, { side: side(coming.variant) }) : '',
+    next: coming && !stopped ? fill(T.next, { side: sideName(coming.variant) }) : '',
     stopped,
   };
 }

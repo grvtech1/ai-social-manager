@@ -20,6 +20,8 @@ export const planApi = (api) => Object.freeze({
   card: (id, body) => api('POST', `/api/content/${enc(id)}/clips/motion`, body),
   move: (id, sceneId, dir, versionId) => api('POST', `/api/content/${enc(id)}/points/${enc(sceneId)}/move`, { dir, versionId }),
   takeOut: (id, sceneId, versionId) => api('DELETE', `/api/content/${enc(id)}/points/${enc(sceneId)}`, { versionId }),
+  split: (id, sceneId, wordIndex, versionId) => api('POST', `/api/content/${enc(id)}/points/${enc(sceneId)}/split`, { wordIndex, versionId }),
+  twice: (id, sceneId, versionId) => api('POST', `/api/content/${enc(id)}/points/${enc(sceneId)}/again`, { versionId }),
   // His order in words: a job, one at a time per video; what became of it is `chat` in read().
   say: (id, text) => api('POST', `/api/content/${enc(id)}/chat`, { text }),
   // The quick video, a small picture made on this laptop (a job; it changes no version): { allowed, preview, job }.

@@ -4,6 +4,7 @@
 import { chunkNarration, cueFitter, lineFitter, mergeShortCues } from './captions.js';
 import { splitFrame } from './slides.js';
 
+const AT_LEAST = 0.1; // seconds each part of a divided caption stays
 const tokens = (text) => String(text).split(/\s+/).filter(Boolean);
 
 /** The words of a caption with their times: as measured, else its time shared out by their length. */
@@ -23,30 +24,31 @@ function stretchAt(spans, t) {
   return { n: null, from: Math.max(-Infinity, ...spans.map(([, b]) => b).filter((b) => b <= t)), to: Math.min(Infinity, ...spans.map(([a]) => a).filter((a) => a > t)) };
 }
 
+const within = (t, from, to) => Math.min(Math.max(t, from), to);
 /** `words` as one caption from `start` to `end`. */
 const captionOf = (words, start, end, timed) => ({
-  start, end, text: words.map((w) => w.text).join(' '), ...(timed ? { wordTimes: words.map((w) => ({ start: Math.max(start, w.start), end: Math.min(end, w.end) })) } : {}),
+  start, end, text: words.map((w) => w.text).join(' '), ...(timed ? { wordTimes: words.map((w) => ({ start: within(w.start, start, end), end: within(w.end, start, end) })) } : {}),
 });
 
-/** One caption divided at the edges of the stretches: [{ n, cue }]. */
+/**
+ * One caption divided at the edges of the stretches: [{ n, cue }]. A word counts at its middle, held inside the caption's own
+ * time: a caption he moved (captions.js moveShifted) can be over before its last word is said.
+ */
 function divided(cue, spans, chunksOf) {
   const groups = timedWords(cue).reduce((all, word) => {
-    const stretch = stretchAt(spans, (word.start + word.end) / 2);
+    const stretch = stretchAt(spans, within((word.start + word.end) / 2, cue.start + AT_LEAST, cue.end - AT_LEAST));
     const last = all.at(-1);
     return last?.stretch.n === stretch.n && last.stretch.from === stretch.from ? [...all.slice(0, -1), { ...last, words: [...last.words, word] }] : [...all, { stretch, words: [word] }];
   }, []);
   const timed = Boolean(cue.wordTimes);
   return groups.flatMap(({ stretch: { n, from, to }, words }, g) => {
-    const start = Math.max(from, g ? words[0].start : cue.start);
     const end = Math.min(to, groups[g + 1]?.words[0].start ?? cue.end);
+    const start = Math.max(from, g ? Math.min(words[0].start, end - AT_LEAST) : cue.start);
     if (n === null) return [{ n, cue: { ...cue, wordTimes: undefined, ...captionOf(words, start, end, timed) } }];
     const lines = chunksOf(words.map((w) => w.text).join(' ')).map((line) => tokens(line).length);
     const firsts = lines.map((_, i) => lines.slice(0, i).reduce((a, b) => a + b, 0));
-    return lines.map((count, i) => {
-      const mine = words.slice(firsts[i], firsts[i] + count);
-      const until = i + 1 < lines.length ? words[firsts[i + 1]].start : end;
-      return { n, cue: captionOf(mine, i ? mine[0].start : start, until, timed) };
-    });
+    const starts = firsts.map((first, i) => (i ? Math.min(words[first].start, end - AT_LEAST * (lines.length - i)) : start));
+    return lines.map((count, i) => ({ n, cue: captionOf(words.slice(firsts[i], firsts[i] + count), starts[i], starts[i + 1] ?? end, timed) }));
   });
 }
 

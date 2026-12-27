@@ -44,9 +44,15 @@ test('Approve: nothing ticked sends nothing; every box then Approve approves exa
     // Pressing the grey button sends nothing.
     await page.evalJs('document.querySelector("[data-go]").click()');
 
-    // "Go to the first check" lands on the first box and ticks nothing.
-    await page.evalJs('document.querySelector("[data-first]").focus()');
-    await page.key('Enter', 'Enter', 13);
+    // On the phone "Tick your checks" lands on the first box and ticks nothing. On a wide window the boxes are in sight, so there is
+    // no such button and Tab goes to them.
+    if (width < 761) {
+      await page.evalJs('document.querySelector("[data-first]").focus()');
+      await page.key('Enter', 'Enter', 13);
+    } else {
+      assert.equal(await page.evalJs('document.querySelector("[data-first]").getClientRects().length'), 0);
+      await page.evalJs(`document.querySelector("${BOXES}").focus()`);
+    }
     await page.wait('document.activeElement?.matches("input[type=checkbox]:not(:checked)")');
     assert.equal(await count(`${BOXES}:checked`), 0);
 
@@ -87,7 +93,7 @@ test('Approve: nothing ticked sends nothing; every box then Approve approves exa
   assert.equal(clicks, ids.length + 1, 'each tick and the Approve press counted once');
 
   // The approved layout: "Approved, version N", no box, a link to Post.
-  await page.wait('/Approved, version \\d+/.test(document.querySelector(".rv-head")?.innerText ?? "")');
+  await page.wait('/Approved, version\\s\\d+/.test(document.querySelector(".rv-head")?.innerText ?? "")');
   assert.equal(await count(BOXES), 0);
   assert.equal(await count('[data-go]'), 0);
   assert.equal(await count(`#view a[href="#/post/${id}"]`), 1);

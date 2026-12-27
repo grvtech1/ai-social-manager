@@ -6,7 +6,7 @@ import { afterPost } from '../../strings/en.after-post.js';
 import { focusInPlace } from '../../core/focus-in-place.js';
 import { afterWhy, isLost } from './after-post.model.js';
 import { createAsk } from './ask.flow.js';
-import { coverPosts, coverToSend, onInstagram } from './live-cover.model.js';
+import { coverPosts, coverToSend } from './live-cover.model.js';
 import { liveCoverView } from './live-cover.view.js';
 
 const T = CHECK_POST.live;
@@ -51,7 +51,7 @@ export function createLiveCoverWire({ api, $, here, state, load, blocked = () =>
 
   function draw() {
     const el = $('#p-live');
-    const next = String(liveCoverView({ posts: posts(), instagram: onInstagram(state().raw?.detail), ...ask.state() }));
+    const next = String(liveCoverView({ posts: posts(), ...ask.state() }));
     if (!el || next === drawn) return; // unchanged: the focus stays where it is
     el.innerHTML = next;
     drawn = next;

@@ -5,6 +5,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { CHANGES as C } from '../../strings/en.edit-changes.js';
 import { clockText } from './clock.model.js';
 import { levelText } from './controls.model.js';
+import { shiftWords } from './cap.model.js';
 
 const QUOTE_WORDS = 7;
 const MOST_CARDS = 6;
@@ -165,6 +166,8 @@ const insertText = (side) => (side ? [own(LOOKS, side.look) ?? side.look, side.t
 
 function captionCard(item, applied) {
   if (item.labelKey === 'diff.captions.cues_set') return note(C.cards.captionList);
+  // His "Earlier" / "Later" of one sentence: how it stood and how it stands.
+  if (item.command === 'caption.line' && item.labelKey === 'diff.captions.time') return textPair(C.cards.captionTime, shiftWords(item.before?.shift), shiftWords(item.after?.shift), applied);
   const text = (side) => (side ? String(side.text ?? '') : C.noCaption);
   return textPair(C.cards.caption, text(item.before), text(item.after), applied);
 }

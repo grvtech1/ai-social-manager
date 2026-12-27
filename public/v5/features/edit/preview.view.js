@@ -30,8 +30,9 @@ export function previewView({ url, poster = null, playing = false, wait = null }
 /** The part that changes with each edit: the length and the platform chips. */
 export function previewMetaView({ length = '', chips = { ready: '', fixes: [] }, postHref = '' }) {
   const ready = chips.ready ? html`<span class="chip ok">${chips.ready}</span>` : '';
-  // A chip that asks for a fix leads to the Post page, where each platform's reason and fix are.
-  const fixes = chips.fixes.map((f) => (postHref ? html`<a class="chip warn" href="${postHref}" title="${f.why}">${f.text}</a>` : html`<span class="chip warn" title="${f.why}">${f.text}</span>`));
+  // A chip that asks for a fix leads to the Post page; its reason is printed under it.
+  const chip = (f) => (postHref ? html`<a class="chip warn" href="${postHref}">${f.text}</a>` : html`<span class="chip warn">${f.text}</span>`);
+  const fixes = chips.fixes.map((f) => html`<span class="fix">${chip(f)}<span class="fix-why">${f.why}</span></span>`);
   return html`<div class="meta">${length ? html`<span class="chip len" title="${E.length}">${length}</span>` : ''}${ready}${fixes}</div>`;
 }
 

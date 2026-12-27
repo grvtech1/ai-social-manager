@@ -94,15 +94,15 @@ test('3D and paper reels draws the switches of the two drawn kinds; Voice and so
   assert.match(panel('voice'), />Sound and cuts</);
 });
 
-test('all 204 fields (141 older, 32 AI and 31 System) are drawn once each, whatever the group', () => {
+test('all 201 fields (138 older, 32 AI and 31 System) are drawn once each, whatever the group', () => {
   const out = page('localhost');
   const paths = [...out.matchAll(/class="set-(?:ctl|ro)[^"]*"[^>]*data-path="([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(paths.length, 204);
-  assert.equal(new Set(paths).size, 204);
+  assert.equal(paths.length, 201);
+  assert.equal(new Set(paths).size, 201);
   const words = [...out.matchAll(/class="set-ro[^"]*"[^>]*data-path="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(words, ['ai.local.baseUrl'], 'on the laptop one setting is words: the address of the AI on this PC (only the laptop file may change it)');
   const phone = page('192.168.0.9');
-  assert.equal([...phone.matchAll(/class="set-ro[^"]*"[^>]*data-path="([^"]+)"/g)].length, 204, 'the phone draws the same fields as rows');
+  assert.equal([...phone.matchAll(/class="set-ro[^"]*"[^>]*data-path="([^"]+)"/g)].length, 201, 'the phone draws the same fields as rows');
 });
 
 // ---------- the kinds of control ----------
@@ -215,9 +215,9 @@ test('every id that a label, a description or a control group points at exists, 
   assert.equal([...out.matchAll(/<fieldset/g)].length, [...out.matchAll(/<legend/g)].length, 'every group of choices has a legend');
 });
 
-test('every one of the 141 fields has its words, and every choice of a pick has a name (so no dotted key is ever shown)', () => {
+test('every one of the 138 fields has its words, and every choice of a pick has a name (so no dotted key is ever shown)', () => {
   const defs = CARDS.filter((c) => c.group !== 'ai' && c.section !== 'system').flatMap((c) => c.defs); // the 32 AI fields have their words in v5-settings-ai-view, the 31 System fields in v5-settings-system-view
-  assert.equal(defs.length, 141);
+  assert.equal(defs.length, 138);
   for (const d of defs) {
     assert.ok(T.f[d.path]?.label, `${d.path} has a label`);
     // The voice list is the one pick with no names: ui=2 shows each voice by its own id too (the server list replaces it on the older page).

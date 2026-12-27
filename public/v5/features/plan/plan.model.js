@@ -177,6 +177,7 @@ export function planOf(answer) {
     tools: Object.freeze({ on: toolsOn, why: toolsOn ? '' : notAi ? PLAN.tools.notAi : readOnly ? PLAN.note.phone : PLAN.tools.off }),
     presenter,
     recordings: Object.freeze((answer.recordings ?? []).map((r) => Object.freeze({ assetId: r.assetId, name: text(r.name) }))),
+    lineTools: answer.lineTools ? Object.freeze({ again: answer.lineTools.again }) : null,
     ownPicks: scenes.filter((s) => s.by === 'owner').length,
     ownScenes: Object.freeze(scenes.filter((s) => s.by === 'owner').map((s) => s.n)),
     pagesToLook: Object.freeze(scenes.filter((s) => s.page && !s.page.looked).map((s) => Object.freeze({ n: s.n, ...s.page }))),

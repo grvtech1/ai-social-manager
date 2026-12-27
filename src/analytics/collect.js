@@ -8,6 +8,7 @@ import { getAccount } from '../publishing/oauth.js';
 import { invalid, notFound } from '../core/errors.js';
 import { hoursBetween, newId, nowIso, parseJson } from '../core/util.js';
 import { createYoutubePublic } from '../research/youtube-public.js';
+import { alreadyThere, findPost } from './native-import.js';
 
 function recordUnavailable(db, postId, platform, metric, reason) {
   db.run('INSERT OR REPLACE INTO metric_unavailable (post_id, platform, metric, reason, checked_at) VALUES (?, ?, ?, ?, ?)', postId, platform, metric, String(reason).slice(0, 300), nowIso());
@@ -168,57 +169,84 @@ export async function collectSnapshot({ db, secrets, settings, postId, label = '
   return { metrics: Object.keys(values).length };
 }
 
+// What is wrong with a line is said in plain words: the page shows it beside the line's number.
+const NOT_A_NUMBER = 'The value must be a number, 0 or more.';
+const NOT_A_DAY = 'Write the day as year-month-day, like 2026-12-20.';
+const NO_LINK = 'The post column needs the link to the post.';
+const LATER_DAY = 'This day is after today. Check the year.';
 const importRow = z.object({
-  platform: z.enum(['youtube', 'instagram', 'facebook']),
-  post: z.string().trim().min(3).max(300),
-  metric: z.string().trim().min(2).max(60),
-  value: z.coerce.number().finite().min(0),
-  as_of: z.string().trim().refine((v) => !Number.isNaN(Date.parse(v)), 'as_of must be a date/time'),
+  platform: z.enum(['youtube', 'instagram', 'facebook'], { error: 'The platform must be youtube, instagram or facebook.' }),
+  post: z.string({ error: NO_LINK }).trim().min(3, NO_LINK).max(300, NO_LINK),
+  metric: z.string({ error: 'The metric column is empty.' }).trim().min(2, 'The metric column is empty.').max(60, 'The metric column is too long.'),
+  value: z.string({ error: NOT_A_NUMBER }).trim().min(1, NOT_A_NUMBER).pipe(z.coerce.number({ error: NOT_A_NUMBER }).finite(NOT_A_NUMBER).min(0, NOT_A_NUMBER)),
+  // Year first only: 05/12 could be May or December.
+  as_of: z.string({ error: NOT_A_DAY }).trim().refine((v) => /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}.*)?$/.test(v) && !Number.isNaN(Date.parse(v)), NOT_A_DAY)
+    .refine((v) => !(Date.parse(`${v.slice(0, 10)}T00:00:00`) > Date.now()), LATER_DAY),
 });
+const PLATFORM_NAMES = Object.freeze({ youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' });
+const YOUTUBE_ID = /(?:shorts\/|[?&]v=|youtu\.be\/)([\w-]{11})/;
 
-/** CSV columns: platform,post,metric,value,as_of  (post = post URL or remote ID). */
-export function importMetricsCsv(db, csvText) {
-  const lines = String(csvText ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+/** A day alone is its end (the numbers were read during that day), never later than now. */
+const readAt = (asOf) => (asOf.length === 10 ? new Date(Math.min(new Date(`${asOf}T23:59:00`).getTime(), Date.now())) : new Date(asOf));
+
+/** The published post a line names: by its link or id, and a copied link by the video's id inside it. */
+function postNamed(db, platform, name) {
+  const exact = db.get('SELECT * FROM posts WHERE platform = ? AND (remote_id = ? OR remote_url = ? OR id = ?) AND published_at IS NOT NULL', platform, name, name, name);
+  if (exact || platform === 'facebook') return exact;
+  return findPost(db, platform, platform === 'youtube' ? name.match(YOUTUBE_ID)?.[1] : name);
+}
+
+/**
+ * CSV columns: platform,post,metric,value,as_of  (post = post URL or remote ID). A reading already there is left out.
+ * `dryRun`: the same checks with nothing written; `found` has one line per post the numbers belong to.
+ */
+export function importMetricsCsv(db, csvText, { dryRun = false } = {}) {
+  const lines = String(csvText ?? '').split(/\r?\n/).map((l, i) => ({ text: l.trim(), at: i + 1 })).filter((l) => l.text.replace(/[,;"\s]/g, ''));
   if (lines.length < 2) throw invalid('CSV needs a header row and at least one data row');
-  const header = lines[0].split(',').map((h) => h.trim().toLowerCase());
+  const header = lines[0].text.split(',').map((h) => h.trim().replace(/^"|"$/g, '').trim().toLowerCase()); // a spreadsheet quotes them
   const required = ['platform', 'post', 'metric', 'value', 'as_of'];
   if (!required.every((h) => header.includes(h))) throw invalid(`Header must contain: ${required.join(', ')}`);
   if (lines.length > 5001) throw invalid('Import at most 5000 rows at a time');
   const importId = newId('imp');
   const errors = [];
+  const found = new Map();
+  const planned = new Set(); // the same reading twice inside one table
   let imported = 0;
+  let already = 0;
   db.tx(() => {
-    lines.slice(1).forEach((line, i) => {
-      const cells = line.split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
-      const row = Object.fromEntries(header.map((h, j) => [h, cells[j]]));
-      const parsed = importRow.safeParse(row);
-      if (!parsed.success) {
-        errors.push({ line: i + 2, error: parsed.error.issues[0].message });
-        return;
-      }
+    for (const { text, at: line } of lines.slice(1)) {
+      const refuse = (error) => errors.push({ line, error });
+      const cells = text.split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
+      // "1,200" would be read as 1: said, not guessed.
+      if (cells.slice(header.length).some(Boolean)) { refuse('This line has more cells than the first line. Write numbers without commas.'); continue; }
+      const parsed = importRow.safeParse(Object.fromEntries(header.map((h, j) => [h, cells[j]])));
+      if (!parsed.success) { refuse(parsed.error.issues[0].message); continue; }
       const r = parsed.data;
-      if (!db.get('SELECT metric FROM metric_definitions WHERE platform = ? AND metric = ?', r.platform, r.metric)) {
-        errors.push({ line: i + 2, error: `Unknown ${r.platform} metric "${r.metric}" (see Analytics → Metric definitions)` });
-        return;
+      const name = PLATFORM_NAMES[r.platform];
+      if (!db.get('SELECT metric FROM metric_definitions WHERE platform = ? AND metric = ?', r.platform, r.metric)) { refuse(`${name} has no number called "${r.metric}".`); continue; }
+      const post = postNamed(db, r.platform, r.post);
+      if (!post) { refuse(`No video posted from the app on ${name} has this link.`); continue; }
+      const read = readAt(r.as_of);
+      const age = hoursBetween(post.published_at, read.toISOString());
+      if (age < 0) { refuse('The day is before the post went up.'); continue; }
+      const entry = found.get(post.id) ?? { title: db.get('SELECT title FROM content_items WHERE id = ?', post.content_id)?.title ?? '', platform: r.platform, add: 0, already: 0 };
+      const reading = `${post.id} ${r.metric} ${r.value} ${read.toISOString().slice(0, 10)}`;
+      if (planned.has(reading) || alreadyThere(db, post.id, r.metric, r.value, read.toISOString().slice(0, 10))) {
+        already += 1;
+        found.set(post.id, { ...entry, already: entry.already + 1 });
+        continue;
       }
-      const post = db.get('SELECT * FROM posts WHERE platform = ? AND (remote_id = ? OR remote_url = ? OR id = ?)', r.platform, r.post, r.post, r.post);
-      if (!post || !post.published_at) {
-        errors.push({ line: i + 2, error: `No published ${r.platform} post matches "${r.post}" (record the post URL in the Studio first)` });
-        return;
-      }
-      const age = hoursBetween(post.published_at, r.as_of);
-      if (age < 0) {
-        errors.push({ line: i + 2, error: 'as_of is before the post was published' });
-        return;
-      }
+      planned.add(reading);
+      imported += 1;
+      found.set(post.id, { ...entry, add: entry.add + 1 });
+      if (dryRun) continue;
       db.run(
         'INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source, import_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        post.id, r.platform, r.metric, r.value, new Date(r.as_of).toISOString(), age, 'manual', 'manual_import', importId
+        post.id, r.platform, r.metric, r.value, read.toISOString(), age, 'manual', 'manual_import', importId
       );
-      imported += 1;
-    });
+    }
   });
-  return { importId, imported, errors: errors.slice(0, 50), rejected: errors.length };
+  return { importId, imported, alreadyThere: already, errors: errors.slice(0, 50), rejected: errors.length, found: [...found.values()] };
 }
 
 /** Value of each metric closest to (and not before) the target age, within ±35%. */

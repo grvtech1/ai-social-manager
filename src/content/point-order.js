@@ -5,15 +5,19 @@
 // a recording made in one go (a camera or avatar clip, a recorded voice) says the points in its own
 // order, so it cannot be cut to a new one — that is said, with what to do instead.
 import { addVersion, currentVersion } from './store.js';
-import { assertUnchanged, editablePackage, saveAndRender } from './presenter-actions.js';
+import { assertUnchanged, editablePackage, saveAndRender, usesAppVoice } from './presenter-actions.js';
 import { presenterMode } from './presenter.js';
+import { applyEditorCommand, createEditProject } from './edit-project.js';
+import { PAID_VOICES } from './line-edit-voice.js';
+import { STORED_NARRATION_ENGINES, voiceFor } from '../media/voice-engines.js';
 import { enqueue } from '../jobs/queue.js';
 import { recordDecision } from '../analytics/edit-learning.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
 
-// A script has at least this many points (the package schema's floor).
+// A script has at least this many points, and at most this many (the package schema's floor and ceiling).
 const MIN_POINTS = 3;
+const MAX_POINTS = 10;
 
 /**
  * The recording a new order would not fit, in words, or null when the order can change: a camera or
@@ -115,3 +119,34 @@ export function removePoint(db, settings, contentId, sceneId) {
   recordDecision(db, contentId, 'point.remove', { at: at + 1, role: pkg.scenes[at].role, of: pkg.scenes.length });
   return saved;
 }
+
+/**
+ * Whether "Split in two" and "Say it again" are offered, and what the new voice then costs him; null for a recording. They are for
+ * a video the app speaks with its own AI voice: a recording says its words once, in one piece. A voice run makes every line again
+ * (src/cloud/voice-runs.js), and such a video is held after a change, so nothing is made before he approves the plan again.
+ */
+export function lineTools(db, settings, contentId, pkg) {
+  if (!pkg?.fullAi || pkg.takePlan || !usesAppVoice(db, settings, contentId, pkg) || fixedRecording(db, pkg, contentId)) return null;
+  const { provider } = voiceFor(settings, pkg);
+  if (PAID_VOICES.has(provider)) return { again: 'paid' };
+  return { again: STORED_NARRATION_ENGINES.has(provider) && provider !== 'zonos' ? 'kaggle' : 'here' };
+}
+
+/** One of the editor's own point commands (edit-project.js), saved as a change of the plan. */
+function changeLine(db, settings, contentId, sceneId, command, note) {
+  const { pkg, at } = pointAt(db, contentId, sceneId);
+  if (!lineTools(db, settings, contentId, pkg)) throw conflict('This is for a video the app speaks with an AI voice', 'In a recording, say the new line yourself and record it.');
+  if (pkg.scenes.length >= MAX_POINTS) throw invalid(`A video has at most ${MAX_POINTS} points`);
+  const startVersion = currentVersion(db, contentId).id;
+  const next = applyEditorCommand(createEditProject(pkg), command).project.package;
+  assertUnchanged(db, contentId, startVersion, 'The script changed meanwhile: try again');
+  return saveJoinedChange(db, settings, contentId, pkg, next, note(at));
+}
+
+/** `wordIndex` counts the words that stay in the first line. */
+export const splitLine = (db, settings, contentId, sceneId, wordIndex) => changeLine(db, settings, contentId, sceneId,
+  { type: 'point.split', sceneId, wordIndex }, (at) => `Point ${at + 1} split in two`);
+
+/** A copy right after the point; a closing call to action gets its copy before it, so it stays last. */
+export const repeatPoint = (db, settings, contentId, sceneId) => changeLine(db, settings, contentId, sceneId,
+  { type: 'point.duplicate', sceneId }, (at) => `Point ${at + 1} said again`);

@@ -14,6 +14,7 @@ export const SEEN = Object.freeze({
   noSpoken: 'This video has no spoken words to compare yet.',
   noneCompared: 'No older video could be compared.',
   usualLine: 'No new repeat. {usual}',
+  noNew: 'No new repeat',
   usual: Object.freeze({
     start: 'You also start like this in {n} older videos: “{words}”.',
     title: 'Your first line on screen is also like this in {n} older videos: “{words}”.',

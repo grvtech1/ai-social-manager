@@ -18,6 +18,8 @@ export function mountChange(panel, { detail: first, model, api, reload, onDone =
   if (!panel) return null;
   const body = panel.querySelector('[data-change-body]');
   const opener = panel.querySelector('[data-change="open"]');
+  const more = panel.querySelector('[data-change-more]'); // "Check again" (remake.panel.js sets data-busy while it has something to say)
+  const showMore = () => { if (more) { more.dataset.open = String(open); more.hidden = !(open || more.dataset.busy === 'true'); } };
   if (!body || !opener) return null;
   const stop = new AbortController();
   let detail = first;
@@ -73,6 +75,7 @@ export function mountChange(panel, { detail: first, model, api, reload, onDone =
     opener.setAttribute('aria-expanded', 'true');
     body.hidden = false;
     body.innerHTML = markup();
+    showMore();
     focusInPlace(body.querySelector('.rv-ch-row') ?? body);
     flow.checkJobs(); // the Reject row waits for this reading
   }
@@ -84,6 +87,7 @@ export function mountChange(panel, { detail: first, model, api, reload, onDone =
     opener.setAttribute('aria-expanded', 'false');
     body.hidden = true;
     body.innerHTML = '';
+    showMore();
     focusInPlace(opener);
   }
 

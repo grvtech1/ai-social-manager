@@ -9,6 +9,8 @@ import { openBrowser } from './v5-cdp-page.mjs';
 
 const skip = !locateBrowser() ? 'no browser installed' : false;
 const FOCUSABLE = '#view a[href], #view button:not([disabled]), #view summary, #view video[controls], #view input:not([disabled])';
+// "Check again" lies under "Change something": what is not on the screen is measured after that opens.
+const SHOWN = `[...document.querySelectorAll(${JSON.stringify(FOCUSABLE)})].filter((e) => e.checkVisibility())`;
 
 test('Review: the exact video first, plain checks, keyboard only, and nothing but GET with the Approve box mounted', { skip, timeout: 240_000 }, async (t) => {
   const { startW32Server } = await import('./v5-w32-server-helper.mjs');
@@ -27,23 +29,30 @@ test('Review: the exact video first, plain checks, keyboard only, and nothing bu
     assert.ok(Math.abs(box.w / box.h - 0.5625) < 0.02, `video box ratio ${box.w}x${box.h}`);
     if (width === 390) assert.ok(box.top + box.h <= 844 || box.top < 844, `video top ${box.top}`);
     const text = await page.evalJs('document.querySelector("#view").innerText');
-    assert.match(text, /This is the exact video that will be posted: version \d+/);
-    assert.match(text, /\d+ passed, \d+ warnings?, \d+ for you to check/);
+    assert.match(text, /This is the exact video that will be posted: version\s\d+/);
+    assert.match(text, /Passed/);
     assert.doesNotMatch(text, /older app/);
     assert.ok(await page.evalJs('document.querySelectorAll("#view input[type=checkbox]").length') > 0, 'the Approve box is mounted');
     assert.equal(await page.evalJs('document.querySelectorAll("#view input[type=checkbox]:checked").length'), 0, 'nothing ticked');
 
     // Every control is at least 44 px tall and Tab reaches each one.
-    const small = await page.evalJs(`[...document.querySelectorAll(${JSON.stringify(FOCUSABLE)})].map((e) => (e.tagName === 'INPUT' ? e.closest('label') ?? e : e)).filter((e) => e.tagName !== 'VIDEO' && e.getBoundingClientRect().height < 44).map((e) => e.outerHTML.slice(0, 80))`);
+    const small = await page.evalJs(`${SHOWN}.map((e) => (e.tagName === 'INPUT' ? e.closest('label') ?? e : e)).filter((e) => e.tagName !== 'VIDEO' && e.getBoundingClientRect().height < 44).map((e) => e.outerHTML.slice(0, 80))`);
     assert.deepEqual(small, [], 'controls under 44 px');
-    const want = await page.evalJs(`document.querySelectorAll(${JSON.stringify(FOCUSABLE)}).length`);
+    const want = await page.evalJs(`${SHOWN}.length`);
     await page.evalJs('document.activeElement?.blur(); window.__seen = new Set(); document.addEventListener("focusin", (e) => { if (e.target.closest("#view")) window.__seen.add(e.target); });');
     for (let i = 0; i < 90; i += 1) await page.key('Tab', 'Tab', 9);
-    assert.equal(await page.evalJs(`[...document.querySelectorAll(${JSON.stringify(FOCUSABLE)})].filter((e) => !window.__seen.has(e)).length`), 0, `Tab reaches all ${want} controls`);
+    assert.equal(await page.evalJs(`${SHOWN}.filter((e) => !window.__seen.has(e)).length`), 0, `Tab reaches all ${want} controls`);
+    await page.evalJs('document.querySelector("[data-change=open]").click()');
+    await page.wait('document.querySelector("[data-remake=qc]")?.getBoundingClientRect().height > 0');
+    assert.ok(await page.evalJs('document.querySelector("[data-remake=qc]").getBoundingClientRect().height >= 44'), 'Check again under Change something is 44 px');
+    await page.evalJs('document.querySelector("[data-change=open]").click()');
 
-    // "Go to the first check" moves the focus to the first box not ticked, by keyboard, and ticks nothing.
-    await page.evalJs('document.querySelector("[data-first]").focus()');
-    await page.key('Enter', 'Enter', 13);
+    // "Tick your checks" (the phone's button; a wide window shows the boxes) moves the focus to the first box not ticked, by
+    // keyboard, and ticks nothing.
+    if (width < 761) {
+      await page.evalJs('document.querySelector("[data-first]").focus()');
+      await page.key('Enter', 'Enter', 13);
+    } else await page.evalJs('document.querySelector("#view input[type=checkbox]").focus()');
     await page.wait('document.activeElement?.matches("input[type=checkbox]:not(:checked)")');
     assert.equal(await page.evalJs('document.querySelectorAll("#view input[type=checkbox]:checked").length'), 0, 'going there ticks nothing');
     await page.evalJs('document.querySelectorAll("#view summary").forEach((s) => s.click())');

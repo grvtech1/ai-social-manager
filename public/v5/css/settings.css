@@ -109,6 +109,9 @@ html:has(.set-page) { scroll-padding-top: 1rem; scroll-padding-bottom: 7rem; }
 .set-ctl { scroll-margin-block: 16px; }
 .set-sample { width: min(100%, 340px); margin: 14px 0 4px; }
 .set-sample .set-hint { margin: 0 0 6px; }
+.set-colours ul { list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 150px)); align-items: end; gap: 0 20px; margin: 0; padding: 0; }
+.set-colours li .set-hint { margin: 6px 0 0; }
+.set-shot { display: block; width: 100%; height: auto; padding: 3px; background: #fff; box-shadow: var(--sh-flat); }
 .set-in { display: block; width: 100%; min-height: 44px; padding: 8px 12px; border-radius: var(--r-ctl); border: 1.5px solid var(--ctl-line); background: var(--card); font-size: var(--fs-body); }
 .set-in:hover { border-color: var(--ink); }
 textarea.set-in { min-height: 96px; resize: vertical; }

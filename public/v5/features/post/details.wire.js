@@ -11,7 +11,7 @@ import { guardUnsaved } from '../record/leave.js';
 import { changeStep } from './caption.model.js';
 import { stoppedLine } from './decide.wire.js';
 import { settled } from './states.model.js';
-import { addTags, askLines, buildPackage, changes, conflicts, drafted, keepMine, lockOf, partNote, platformsOf, savedDetails, sentKeys, tagDraft, useSaved, values } from './details.model.js';
+import { addTags, askLines, buildPackage, changes, conflicts, drafted, goesTo, keepMine, lockOf, partNote, platformsOf, savedDetails, sentKeys, tagDraft, useSaved, values } from './details.model.js';
 import { paidLine, slipView, tagCount, tagListView } from './details.view.js';
 
 export const NOTE = 'Before it goes out, edited on the Post screen';
@@ -51,8 +51,11 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     if (box) box.hidden = !data()?.pkg;
     if (!data()?.pkg) return;
     const locked = lock();
+    // Every platform has it: each post there is was sent, and no platform can still take one.
+    const states = data().states;
+    const out = locked === BG.lock.posted && states.length > 0 && states.every((s) => s.sent) && !state().rows.some((r) => r.canPost);
     $('#p-bg-body').innerHTML = String(slipView({
-      ...ui, pkg: data().pkg, on: platformsOf(data().rowsInput), lock: locked, partly: partNote(data().states), sent: sentKeys(data().states), exportOnly: Boolean(data().rules?.exportOnly),
+      ...ui, pkg: data().pkg, on: platformsOf(data().rowsInput), lock: locked, partly: partNote(data().states), sent: sentKeys(data().states), goes: goesTo(data().states, state().rows), out, exportOnly: Boolean(data().rules?.exportOnly),
       finished: Boolean(detail()?.keepsFinishedReel),
       ask: ui.step === 'warn' ? askLines({ changed: changes(data().pkg, ui.draft), posts: detail()?.posts ?? [] }) : [],
     }));
@@ -312,6 +315,7 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
       version = data().versionId;
       draw();
     },
+    draw, // a platform was switched under Where: the slip names the ones it goes to
     dirty,
     busy: () => ui.busy,
     stop: () => { unguard(); leaving?.answer(false); leaving = null; },

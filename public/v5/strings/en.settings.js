@@ -75,6 +75,20 @@ export const settings = Object.freeze({
     words: 'Three free tools for your notes today and all of next week',
     moves: 'Word by word moves, so a still picture cannot show it.',
   }),
+  colours: Object.freeze({
+    hook: Object.freeze(['3 FREE', 'AI TOOLS']),
+    post: Object.freeze(['3 free', 'AI tools', 'to try']),
+    video: 'In a video',
+    picture: 'On a picture post',
+  }),
+  firstEdit: 'From all my takes: after you record without a script, the app makes a first edit from all your takes and asks you where it is not sure.',
+  // Who reads his words for the first edit (needs.page.js readerOf): the reader that is saved, not one that is only chosen.
+  reader: Object.freeze({
+    google: 'The words of your recording go to Google\'s free AI as text, never the picture or the sound.',
+    here: 'The AI on this computer reads your words. Nothing is sent.',
+    none: 'The app uses simple rules. Nothing is sent.',
+    unknown: 'If Google is your free AI, the words of your recording go to it as text, never the picture or the sound.',
+  }),
   needs: Object.freeze({
     kaggle: 'This needs a Kaggle token, and none is saved.',
     voice: 'This voice needs its key, and none is saved.',

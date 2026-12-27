@@ -7,6 +7,7 @@ import { pageTitle } from './core/page-title.js';
 import { shellState } from './core/shell-state.js';
 import { createSearchNav } from './core/search-nav.js';
 import { mountFindBox } from './ui/find.box.js';
+import { mountBrief } from './ui/brief.sheet.js';
 import { installPressGuard } from './core/press-guard.js';
 import { api, setErrorWords } from '../v2/core/dom.js';
 import { placeNames } from './core/place-names.js';
@@ -17,7 +18,9 @@ setErrorWords(placeNames); // a refusal names a place of this look
 installPressGuard(document); // first: a double press must not reach any screen's own handler
 document.body.insertAdjacentHTML('afterbegin', SPRITE);
 const bar = mountTopBar(document.getElementById('top'), { onSearch: (search) => shellState.patch({ search }) });
+const openBrief = mountBrief({ doc: document, win: window, api });
 mountFindBox(document.getElementById('top'), {
+  brief: openBrief,
   go: createSearchNav({ win: window }),
   // A picked line is where he goes: the box is emptied, so My videos is not left filtered by it (a video with no screen of its own keeps its title there).
   picked: (line) => shellState.patch({ search: line.search ?? '' }),

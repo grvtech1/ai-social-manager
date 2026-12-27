@@ -1,5 +1,5 @@
 // App v5 (UI3 parity, slice A): the Settings screen's pure side. It draws the SAME field definitions as the older screens
-// (public/v2/features/settings/settings-b.fields.js: voice, brand and rules, 141 fields) and uses their edit store and save patch, so the two
+// (public/v2/features/settings/settings-b.fields.js: voice, brand and rules, 138 fields) and uses their edit store and save patch, so the two
 // looks cannot disagree about what a field is, which values it takes or what a save sends. This file only lays the fields out in groups.
 // Pure: no DOM, no network.
 import { FIELDS, TAB_ORDER } from '../../../v2/features/settings/settings-b.fields.js';

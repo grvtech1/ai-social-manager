@@ -2,6 +2,7 @@
 // button that says exactly what will happen. Pure: no DOM, no network. The rules stay in post.model.js; this only says them.
 import { buildPublishRequest, uploadsEarly, zonedMs } from '../../../js/publish-spacing.js';
 import { STRINGS, fmt } from '../../strings/en.js';
+import { CHECK_POST } from '../../strings/en.check-post.js';
 import { PLAN as W } from '../../strings/en.post-plan.js';
 import { captionIssue } from './caption.model.js';
 import { coverChoices } from './cover.model.js';
@@ -53,7 +54,8 @@ function whenRow({ choice, slot, picked, tz, now }) {
   return { text: whenLabel(at ?? {}, { now, tz }) || W.noTime, note: choice === 'slot' ? (slot?.planned ? P.plannedNote : P.slotNote) : '', needs: wrong };
 }
 
-function coverRow({ covers, coverMaking, coverNeeds }) {
+function coverRow({ covers, coverMaking, coverNeeds, noVideo = false }) {
+  if (noVideo) return { text: CHECK_POST.head.coverLater, note: '', needs: false, fixed: true }; // nothing to choose yet
   const { items, aiPick } = coverChoices(covers);
   const at = items.findIndex((c) => c.on);
   const text = coverMaking ? STRINGS.cover.making : at >= 0 ? fmt(W.cover, { n: at + 1, total: items.length }) : items.length ? W.noCoverChosen : W.noCover;
@@ -77,5 +79,5 @@ function captionRow({ rows, typed, lang, unsaved, captionNeeds }) {
  */
 export function planRows(state) {
   const made = { where: whereRow(state), when: whenRow(state), cover: coverRow(state), caption: captionRow(state) };
-  return Object.freeze(PLAN_ROWS.map((key) => Object.freeze({ key, logos: [], thumb: '', lang: '', ...made[key], open: made[key].needs || state.open === key })));
+  return Object.freeze(PLAN_ROWS.map((key) => Object.freeze({ key, logos: [], thumb: '', lang: '', ...made[key], open: !made[key].fixed && (made[key].needs || state.open === key) })));
 }

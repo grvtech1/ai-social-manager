@@ -86,8 +86,8 @@ function cropNotes(items) {
 /** The cover choices (picture buttons; pressed = chosen), the AI PICK note with Undo, and (step 'warn') the "needs a new OK" strip. */
 export function coverView(model, { step = 'edit', error = '', canMake = false, making = false, busy = false, pickId = null, canUndo = false } = {}) {
   if (!model.items.length) {
-    const make = canMake ? html`<button type="button" class="btn sm y" data-cv="make"${making ? html` disabled aria-busy="true"` : ''}>${making ? V.making : V.make}</button>` : '';
-    return html`<p class="empty">${V.none}</p>${make}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}`;
+    const make = canMake ? html`<button type="button" class="btn sm" data-cv="make"${making ? html` disabled aria-busy="true"` : ''}>${making ? V.making : V.make}</button>` : '';
+    return html`${make}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}`;
   }
   const items = model.items.map((c, i) => html`<button type="button" class="cv${c.on ? ' on' : ''}" data-run="${c.run}" data-id="${c.id}"${busy ? html` disabled aria-busy="true"` : ''} aria-pressed="${c.on ? 'true' : 'false'}" aria-label="${isCrop(c) ? fmt(CROP_WORDS.label, { n: i + 1, crop: CROP_WORDS.names[c.crop] }) : fmt(V.one, { n: i + 1 })}"${isCrop(c) ? html` aria-describedby="${noteId(c)}"` : ''}>${ownFile(c.url) ? html`<img src="${c.url}" alt="" loading="lazy" decoding="async">` : ''}</button>`);
   return html`<div class="covers">${items}</div>${cropNotes(model.items)}${model.aiPick ? aiPick({ reason: model.aiPick.reason, undoId: canUndo ? (pickId ?? 'cover') : null }) : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}${step === 'warn' ? confirmView({ title: V.warn, why: V.warnWhy, yes: V.confirm, no: V.cancel, attr: 'cv' }) : ''}`;
@@ -129,30 +129,36 @@ export function stageTrackView(now = P.stageNames.length - 1, { links = {}, done
   return html`<ol class="steps" aria-label="${P.stages}">${steps}</ol>`;
 }
 
-/**
- * The screen's top row: back to My videos, the video title, the stage track, and (with an id) "Back to edit". `make` (a video made
- * from a script, not from his recording) adds "Back to Make" before it.
- */
-export const postTopView = ({ title, lang = '', id = null, make = false, done = null }) => html`<div class="ptop"><a class="back" href="#/videos">${icon('back', { small: true })}${P.back}</a><h1 class="vt"${lang ? html` lang="${lang}"` : ''}>${title}</h1>${stageTrackView(undefined, { links: stageLinks({ id, make }), done })}${id ? html`<span class="plinks">${make ? html`<a class="back to-make" href="#/make/${encodeURIComponent(id)}">${icon('back', { small: true })}${P.backToMake}</a>` : ''}<a class="back to-edit" href="#/edit/${encodeURIComponent(id)}">${icon('pen', { small: true })}${P.backToEdit}</a></span>` : ''}</div>`;
+/** The screen's top row: back to My videos, the video title, the stage track (its done steps are the links back). */
+export const postTopView = ({ title, lang = '', id = null, make = false, done = null }) => html`<div class="ptop"><a class="back" href="#/videos">${icon('back', { small: true })}${P.back}</a><h1 class="vt"${lang ? html` lang="${lang}"` : ''}>${title}</h1>${stageTrackView(undefined, { links: stageLinks({ id, make }), done })}</div>`;
 
 /**
  * The head: "Ready to post" (or not yet, while something holds the button), one line, and where the filled-in day came from (note). The button
  * and its sentence are in the bar (goView, plan.view.js). done = no platform can take the video and its posts are shown below: there is no
  * bar at all then, so nothing offers to post it again, and what happened is said here.
+ * state = postHead()'s words for any other state (head.model.js); bar = the bar with the button is on the page, else #post-done is here.
  */
-export function headView({ line, action, done = false, stopped = '', note = '' }) {
+export function headView({ line, action, done = false, stopped = '', note = '', state = null, bar = true, off = [] }) {
+  if (state && !stopped) {
+    const open = state.open ? html`<a class="btn k" href="${state.open.href}">${state.open.label}</a>` : '';
+    return html`<section class="phead"><div><h2>${state.title}</h2>${state.line ? html`<p class="line">${linked(state.line)}</p>` : ''}${offView(off)}</div>
+<div class="acts">${open}${bar ? '' : html`<span id="post-done" role="status" tabindex="-1" aria-live="polite"></span>`}</div></section>`;
+  }
   if (done || stopped) {
     return html`<section class="phead"><div><h2>${stopped ? decide.stopped.head : P.doneHeading}</h2><p class="line">${stopped || P.doneLine}</p></div>
 <div class="acts"><span id="post-done" role="status" tabindex="-1" aria-live="polite"></span></div></section>`;
   }
-  return html`<section class="phead"><div><h2>${action.disabled ? PLAN.notYet : P.heading}</h2><p class="line">${line}</p>${note ? html`<p class="from-home">${note}</p>` : ''}</div></section>`;
+  return html`<section class="phead"><div><h2>${action.disabled ? PLAN.notYet : P.heading}</h2><p class="line">${line}</p>${note ? html`<p class="from-home">${note}</p>` : ''}${offView(off)}</div>${bar ? '' : html`<div class="acts"><span id="post-done" role="status" tabindex="-1" aria-live="polite"></span></div>`}</section>`;
 }
+
+/** Why some platforms are not offered (head.model.js offLines): one short list, the place to mend it as a link. */
+export const offView = (lines) => (lines.length ? html`<ul class="p-off">${lines.map((line) => html`<li>${linked(line)}</li>`)}</ul>` : '');
 
 /** The 3 platform rows: logo, name, note or reason, the On/Off switch in words; Facebook's "Make the Facebook version" when it can. */
 export function platformsView(rows, { fbBusy = false } = {}) {
   return html`<div class="plats">${rows.map((r) => {
     const fix = r.fix === 'make'
-      ? html`<button type="button" class="btn sm y" data-fbfix="make"${fbBusy ? html` disabled` : ''}>${fbBusy ? P.makingFb : P.makeFb}</button>`
+      ? html`<button type="button" class="btn sm" data-fbfix="make"${fbBusy ? html` disabled` : ''}>${fbBusy ? P.makingFb : P.makeFb}</button>`
       : '';
     const tg = html`<button type="button" class="tg${r.on ? ' on' : ''}" role="switch" aria-checked="${r.on ? 'true' : 'false'}" data-pf="${r.key}" aria-label="${r.name}"${r.canPost ? '' : html` disabled`}><span class="trk" aria-hidden="true"></span>${r.on ? P.on : P.off}</button>`;
     return html`<div class="pl${r.canPost ? '' : ' bad'}"><span class="lg lg-${r.key}">${icon(LOGO[r.key])}</span><div><b>${r.name}</b><span class="d">${r.canPost ? r.note : linked(r.reason)}</span></div><div class="rt">${fix}${tg}</div></div>`;

@@ -17,17 +17,18 @@ const print = (item) => html`<li class="learn-print">
   <span class="learn-pic">${item.cover ? html`<img src="${item.cover}" alt="" loading="lazy" decoding="async">` : ''}</span>
   <h3>${item.title}</h3>${numbers(item)}</li>`;
 
-function prints(items) {
+/** One row of prints (`shown`, as many as the window holds); the rest wait in the fold under it. */
+function prints(items, shown) {
   if (!items.length) return '';
-  const rest = items.slice(PRINTS);
-  return html`<ul class="learn-prints" aria-label="${T.prints}">${items.slice(0, PRINTS).map(print)}</ul>
+  const rest = items.slice(shown);
+  return html`<ul class="learn-prints" aria-label="${T.prints}">${items.slice(0, shown).map(print)}</ul>
     ${rest.length ? html`<details class="learn-fold"><summary data-focus="lead-more">${fill(T.more, { n: rest.length })}</summary>
       <ul class="learn-lines">${rest.map(videoLine)}</ul></details>` : ''}`;
 }
 
 const videoLine = (item) => html`<li><h4>${item.title}</h4>${numbers(item)}</li>`;
 
-export function leadView({ lead }) {
+export function leadView({ lead }, shown = 5) {
   return html`<h2 class="sr">${T.heading}</h2>
     <p class="learn-kicker" aria-hidden="true">${T.heading}</p>
     <p class="learn-say">${lead.sentence}</p>
@@ -39,7 +40,7 @@ export function leadView({ lead }) {
     <div class="learn-acts">${lead.enough
     ? html`<a class="btn y" href="#/home">${T.write}</a>`
     : html`<button type="button" class="btn y" data-act="go-bring">${T.bring}</button>`}</div>
-    ${prints(lead.items)}`;
+    ${prints(lead.items, shown)}`;
 }
 
 const groupCount = (n) => (n === 1 ? L.why.countOne : fill(L.why.count, { n }));
@@ -53,14 +54,14 @@ export function whyView({ lead, groups, min }) {
     : html`<ul class="learn-lines">${group.items.slice(0, PRINTS).map(videoLine)}</ul>
         ${group.items.length > PRINTS ? html`<details class="learn-fold"><summary data-focus="why-more-${group.key}">${fill(T.more, { n: group.items.length - PRINTS })}</summary>
           <ul class="learn-lines">${group.items.slice(PRINTS).map(videoLine)}</ul></details>` : ''}`}</div>`)}`;
-  return html`<h2>${L.why.heading}</h2>${body}`;
+  return body;
 }
 
 export function speakView({ columns, ages, min }) {
-  if (!columns.some((c) => c.videos)) return html`<h2>${L.speak.heading}</h2><p>${L.speak.nothing}</p>`;
+  if (!columns.some((c) => c.videos)) return html`<p>${L.speak.nothing}</p>`;
   const row = (label, value) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`;
   const cell = (label, c) => row(label, html`${c.text}${c.from ? html`<small>${c.from}</small>` : ''}`);
-  return html`<h2>${L.speak.heading}</h2><p class="learn-note">${fill(L.speak.note, { min })}</p>
+  return html`<p class="learn-note">${fill(L.speak.note, { min })}</p>
     <ul class="learn-speak">${columns.map((c) => html`<li><h3>${c.label}</h3>${c.early ? stamp('early') : ''}
       <dl>${row(L.speak.videos, c.videos)}${c.videos ? html`${cell(L.speak.skip, c.skip)}${cell(L.speak.watched, c.watched)}${cell(L.speak.yt, c.yt)}${cell(L.speak.ig, c.ig)}` : ''}</dl></li>`)}</ul>
     ${ages ? html`<p class="learn-basis">${ages}</p>` : ''}`;

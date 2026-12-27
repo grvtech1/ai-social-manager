@@ -87,8 +87,8 @@ test('the Post screen says what each post is doing, and the Posted column opens 
 
   const held = await read(seed.held);
   assert.deepEqual(held.words, ['Approval needed again']);
-  assert.deepEqual(held.lines, ['Something changed after your approval. Look at the video and approve again in Review.']);
-  assert.equal(held.button, 'off');
+  assert.deepEqual(held.lines, ['Something changed after your approval. Look at the video and approve again in Check.']);
+  assert.equal(held.button, 'none', 'no OK: the button is not there until it can be pressed');
   assert.equal(held.review, `#/review/${seed.held}`, 'the held line links to Review');
 
   const processing = await read(videoOf('processing_remote'));
@@ -100,8 +100,9 @@ test('the Post screen says what each post is doing, and the Posted column opens 
 
   const failed = await read(videoOf('failed'));
   assert.deepEqual(failed.words, ['Failed']);
-  assert.notEqual(failed.button, 'none', 'a failed post still needs him: the button stays');
-  assert.ok(!failed.page.includes('HINT-TEXT') && !failed.page.includes('ERROR-TEXT'));
+  assert.equal(failed.button, 'none', 'no account is connected here, so nothing can be scheduled from this screen');
+  assert.ok(!failed.page.includes('HINT-TEXT'), 'the hint is never shown');
+  assert.ok(failed.page.includes('ERROR-TEXT'), 'a failed post says why, in the saved words when no known cause fits');
 
   const privately = await read(videoOf('uploaded_private'));
   assert.deepEqual(privately.words, ['Private upload']);
@@ -113,7 +114,7 @@ test('the Post screen says what each post is doing, and the Posted column opens 
   assert.equal(done.whenHidden, true);
   assert.equal(done.editHidden, true, 'nothing to edit: the copies are already on the platforms');
   assert.equal(held.editHidden, false);
-  assert.match(done.head, /Your posts are below\./);
+  assert.match(done.head, /^Posted on Instagram, YouTube and Facebook/);
 
   // The door: the whole card of a Posted video opens its Post screen; a held video is not there.
   await page.go('#/videos?tab=posted', 'document.querySelector(".vgrid.posted a.vl") !== null');

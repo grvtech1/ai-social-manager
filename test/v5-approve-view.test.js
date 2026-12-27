@@ -32,10 +32,10 @@ test('one box per check, per screen, and the one tick: none ticked, each with it
   assert.doesNotMatch(m, /SERVER-|style=/);
 });
 
-test('Approve is a real disabled button, named by version, with the reason it is grey right next to it', () => {
+test('until it can be pressed Approve is not shown: the sentence in its place says what is missing', () => {
   const m = draw(detail());
   assert.match(m, /<p class="ap-why" id="ap-why">Look at 1 screen and tick its box\.<\/p>/);
-  assert.match(m, /<button type="button" class="btn k ap-go" data-go disabled aria-describedby="ap-why">Approve version 3<\/button>/);
+  assert.match(m, /<button type="button" class="btn k ap-go" data-go disabled hidden aria-describedby="ap-why">Approve version\s3<\/button>/);
 });
 
 test('a ticked box is drawn ticked; when everything is done the button is on and no reason is shown', () => {
@@ -43,7 +43,7 @@ test('a ticked box is drawn ticked; when everything is done the button is on and
   const t = tickBox(d, freshTicks(d, EMPTY_TICKS), 'creator.visuals', true);
   const m = draw(d, t);
   assert.match(m, /data-box="creator.visuals" checked>/);
-  assert.match(m, /<button type="button" class="btn k ap-go" data-go>Approve version 3<\/button>/);
+  assert.match(m, /<button type="button" class="btn k ap-go" data-go>Approve version\s3<\/button>/);
   assert.match(m, /<p class="ap-why" id="ap-why"><\/p>/);
 });
 
@@ -89,6 +89,6 @@ test('each screen shows its picture (a still from this app only) and a button pe
 test('with its question open, Approve is off with aria-disabled: a second press on it can be answered', () => {
   const d = detail({ qc: { ...detail().qc, checks: [check('creator.visuals', 'manual')] }, qcOverridable: [], qcAccept: null });
   const m = draw(d, tickBox(d, freshTicks(d, EMPTY_TICKS), 'creator.visuals', true), { asking: true });
-  assert.match(m, /data-go aria-disabled="true">Approve version 3<\/button>/);
+  assert.match(m, /data-go aria-disabled="true">Approve version\s3<\/button>/);
   assert.doesNotMatch(m, /data-go[^>]*\sdisabled/);
 });

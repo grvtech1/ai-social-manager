@@ -42,7 +42,7 @@ const harness = (detail = video()) => {
 
 test('the watch card keeps the exact video, counts and focus-only jump together, before recovery', () => {
   const page = String(reviewView(reviewModel(video()), { slots: [{}] }));
-  const pos = ['Watch once with sound', 'version 2', '<video', '1 for you to check', 'data-first', 'data-remake-panel'].map(t => page.indexOf(t));
+  const pos = ['Watch once with sound', 'version\u00a02', '<video', 'data-first', 'data-remake-panel'].map(t => page.indexOf(t));
   assert.ok(pos.every((p, i) => p >= 0 && (!i || p > pos[i - 1])), page);
   assert.doesNotMatch(page, / style=| autoplay| muted[ >]/);
   const d = video();

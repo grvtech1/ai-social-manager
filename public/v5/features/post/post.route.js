@@ -5,7 +5,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { platformRows, togglePlatform, keepOff, offKeys, mainAction, doneText, whenLabel, slotOnClick } from './post.model.js';
 import { fromDetail, headLine } from './post.data.js';
 import { homeDayNote, pickedFromHome } from './from-home.model.js';
-import { postingDone, settled } from './states.model.js';
+import { postingDone, settled, rowLeads } from './states.model.js';
 import { captionsOf, withCaption, captionChanged, changeStep, joinCaption, orphanTags } from './caption.model.js';
 import { restoreDrafts, bringBack, forgetPlatform, forgetAll, heldFields } from './caption-drafts.js';
 import { createDrafts, browserStorage } from '../../core/drafts.js';
@@ -15,13 +15,15 @@ import { createCoverMaker } from './cover-maker.js';
 import { trialView, trialPick } from './trial.view.js';
 import { newRunSince } from './cover-options.js';
 import { drawOptions, readOptions } from './cover-box.js';
+import { postHead, chooseRows, offLines } from './head.model.js';
+import { liveFacts, liveIds } from './live.model.js';
 import { postTopView, doneSteps, headView, platformsView, whenView, previewView, captionView, coverView } from './post.view.js';
 import { goLine, goNotes, planRows } from './plan.model.js';
 import { goView } from './plan.view.js';
 import { PLAN } from '../../strings/en.post-plan.js';
 import { createPlanDraw } from './plan.draw.js';
 import { PAGE_CLASS, plainPage, postPage } from './page.view.js';
-import { loadPost, loadCovers, loadCoverPicks, postApi } from './post.api.js';
+import { loadPost, loadCovers, loadCoverPicks, loadViews, postApi } from './post.api.js';
 import { createAfterWire } from './after-post.wire.js';
 import { createDecideWire, stoppedLine, reasonNoOk } from './decide.wire.js';
 import { anyInFlight, mayPress } from './post.gate.js';
@@ -85,27 +87,33 @@ export async function mount(view, route) {
   const promise = () => ({ line: goLine(chosen()), notes: goNotes(chosen()) }); // the sentence and its notes, as true at this moment
   let promised = ''; // the ones on the screen
   const rowsOnPage = createPlanDraw($);
-  const drawPlan = () => rowsOnPage(planRows({ ...chosen(), covers: st.covers, coverMaking: st.coverMaking, coverNeeds: st.coverStep === 'warn' || Boolean(st.coverError),
+  // A cover is made from the finished video: without one there is nothing to make or choose, and the row says so.
+  const noVideo = () => !coverChoices(st.covers).items.length && (st.noVideo || !st.data.renderId || !st.data.videoUrl);
+  const drawPlan = () => rowsOnPage(planRows({ ...chosen(), noVideo: noVideo(), covers: st.covers, coverMaking: st.coverMaking, coverNeeds: st.coverStep === 'warn' || Boolean(st.coverError),
     typed: st.typed, lang: st.data.lang, unsaved: changed(), captionNeeds: st.capStep === 'warn' || st.capBusy || Boolean(st.capError || st.notice), open: st.open }));
   function drawHead() {
     unsayHeld(); // saved or undone: the "save first" lines beside the posts go
     const stopped = stoppedLine(st.raw?.detail); // rejected or cancelled: no post button, nothing to set up
     const over = done() || Boolean(stopped);
-    $('#p-head').innerHTML = String(headView({ line: headLine(st.rows), action: action(), done: done(), stopped, note: homeDayNote({ day: st.homeDay, choice: st.choice, picked: st.picked, from: st.homeFrom }) }));
+    const state = postHead({ states: st.data.states, posts: st.raw?.detail?.posts ?? [], rows: st.rows, detail: st.raw?.detail, approvalId: st.data.approvalId, contentId: id, tz: st.data.tz, now: Date.now() });
+    // The bar is there only while this video can be scheduled from here: an OK and a connected account are got elsewhere.
+    const canSend = st.rows.some((r) => r.canPost);
+    const bar = !over && canSend && Boolean(st.data.approvalId);
+    $('#p-head').innerHTML = String(headView({ line: headLine(chooseRows(st.rows, st.data.states)), off: stopped ? [] : offLines(st.rows, st.data.states), action: action(), done: done(), stopped, state, bar, note: homeDayNote({ day: st.homeDay, choice: st.choice, picked: st.picked, from: st.homeFrom }) }));
     const now = promise();
     promised = JSON.stringify(now);
-    $('#p-go').innerHTML = over ? '' : String(goView({ ...now, action: action(), busy: st.busy, held: Boolean(postHold), id }));
+    $('#p-go').innerHTML = bar ? String(goView({ ...now, action: action(), busy: st.busy, held: Boolean(postHold), quiet: rowLeads(st.data.states, st.rows), id })) : '';
     drawPlan();
-    $('#p-when-box').hidden = over;
+    $('#p-when-box').hidden = over || !canSend;
     $('#p-edit').hidden = allOut() || Boolean(stopped);
     $('#p-cover-box').hidden = (allOut() && !liveWire.offered()) || Boolean(stopped); // a live post can still take another cover
-    $('#p-where').hidden = Boolean(stopped);
+    $('#p-where').hidden = Boolean(stopped) || !chooseRows(st.rows, st.data.states).length;
     const msg = $('#post-done');
     msg.textContent = postHold || st.done || st.error;
     msg.className = postHold ? 'say bad' : st.done ? 'chip ok' : st.error ? 'say bad' : '';
   }
   const igOn = () => st.rows.some((r) => r.key === 'instagram' && r.on && r.canPost);
-  const drawPlats = () => { $('#p-plats').innerHTML = String(platformsView(st.rows, { fbBusy: st.fbBusy })) + (igOn() ? String(trialView({ accounts: st.raw?.accounts ?? null, value: st.trial })) : ''); };
+  const drawPlats = () => { $('#p-plats').innerHTML = String(platformsView(chooseRows(st.rows, st.data.states), { fbBusy: st.fbBusy })) + (igOn() ? String(trialView({ accounts: st.raw?.accounts ?? null, value: st.trial })) : ''); };
   const drawWhen = () => { $('#p-when').innerHTML = String(whenView({ choice: st.choice, slotLabel: whenLabel(st.data.slot, { tz: st.data.tz }), planned: st.data.slot.planned, picked: st.picked })); };
   const drawCover = () => {
     $('#p-cover').innerHTML = String(coverView(coverChoices(st.covers), { step: st.coverStep, error: st.coverError, canMake: Boolean(st.data.renderId), making: st.coverMaking, busy: st.coverBusy, pickId: st.coverPick?.pickId ?? null, canUndo: st.canWrite !== false }));
@@ -194,13 +202,17 @@ export async function mount(view, route) {
   async function load() {
     const got = await loadPost(api, id);
     const data = fromDetail({ ...got, now: Date.now() });
-    const covers = await loadCovers(api, data.renderId).catch((err) => { set({ coverError: fmt(V.loadFailed, { why: why(err) }) }); return null; });
+    // 409 = the render has no finished video (src/media/cover-choice.js): a normal state, not a fault to report.
+    set({ noVideo: false });
+    const covers = await loadCovers(api, data.renderId).catch((err) => { set(err?.status === 409 ? { noVideo: true } : { coverError: fmt(V.loadFailed, { why: why(err) }) }); return null; });
     const picked = await readPicks(covers);
+    const posts = got.detail?.posts ?? [];
+    const live = liveFacts(posts, await loadViews(api, liveIds(posts)));
     if (!here()) return;
     writer.flush(); // typing still waiting for its 500 ms is kept now, so the fresh read below does not show the old words
     const { typed, notice } = restoreDrafts(drafts, id, data.pkg);
     const fromHome = st.data ? null : pickedFromHome(route.params?.day, data.usualTime, { tz: data.tz, now: Date.now(), from: route.params?.from }); // the free day he pressed on Home: the first load only
-    set({ raw: got, data, rows: keepOff(platformRows(data.rowsInput), st.off), covers, ...picked, typed, notice, choice: data.slot.date ? st.choice : 'pick',
+    set({ raw: got, data, live, rows: keepOff(platformRows(data.rowsInput), st.off), covers, ...picked, typed, notice, choice: data.slot.date ? st.choice : 'pick',
       ...(fromHome ? { choice: 'pick', picked: fromHome, homeDay: fromHome.date, homeFrom: route.params?.from === 'calendar' ? 'calendar' : '' } : {}) });
     drawAll();
   }
@@ -247,7 +259,7 @@ export async function mount(view, route) {
     if (t.dataset.fbok) { set({ open: 'where' }); return fbWire.onClick(t); } // the row stays open: he reads there what came of it
     if (t.dataset.seek) return playFrom(Number(t.dataset.seek));
     if (t.dataset.play) return jump.play(Number(t.dataset.play));
-    if (t.dataset.pf) { const rows = togglePlatform(st.rows, t.dataset.pf); set({ rows, off: offKeys(rows, st.off), done: '', error: '', open: 'where' }); drawPlats(); drawHead(); $(`[data-pf="${t.dataset.pf}"]`)?.focus(); return; }
+    if (t.dataset.pf) { const rows = togglePlatform(st.rows, t.dataset.pf); set({ rows, off: offKeys(rows, st.off), done: '', error: '', open: 'where' }); drawPlats(); drawHead(); slip.draw(); $(`[data-pf="${t.dataset.pf}"]`)?.focus(); return; }
     if (t.dataset.fbfix === 'make') return makeFb();
     if (t.dataset.when) { set({ choice: t.dataset.when, done: '', error: '', open: 'when' }); drawWhen(); drawHead(); $(`[data-when="${t.dataset.when}"]`)?.focus(); return; }
     if (t.dataset.plan) { set({ open: st.open === t.dataset.plan ? '' : t.dataset.plan }); drawPlan(); $(`[data-plan="${t.dataset.plan}"]`)?.focus(); return; }

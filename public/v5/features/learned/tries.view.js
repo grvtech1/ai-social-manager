@@ -12,12 +12,12 @@ function entry(t) {
     ${t.empty ? html`<p>${t.empty}</p>` : t.platforms.map((p) => html`<p>${p.counted} ${p.state ? html`<b>${p.state}</b>` : ''}</p>`)}
     ${t.doubt ? html`<p>${t.doubt}</p>` : ''}
     ${t.next ? html`<p class="learn-note">${t.next}</p>` : ''}
-    ${t.stopped ? html`<p class="learn-note">${T.stopped}</p>
+    ${t.stopped ? html`<p class="learn-note">${t.own ? T.ownStopped : T.stopped}</p>
       <button type="button" class="btn" data-act="try-start" data-id="${t.id}" data-focus="try-${t.id}">${T.start}</button>`
-    : html`<button type="button" class="btn" data-act="try-stop" data-id="${t.id}" data-focus="try-${t.id}">${T.stop}</button>`}</div>`;
+    : html`<button type="button" class="btn" data-act="try-stop" data-id="${t.id}" data-focus="try-${t.id}">${t.own ? T.ownStop : T.stop}</button>`}</div>`;
 }
 
 export function triesView(tries) {
-  return html`<h2>${T.heading}</h2><p class="learn-note">${T.note}</p>
+  return html`<p class="learn-note">${T.note}</p>
     ${tries.length ? tries.map(entry) : html`<p>${T.none}</p>`}`;
 }

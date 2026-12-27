@@ -2,7 +2,7 @@
 // The cover is public at once: nothing is read or sent before his press, the question shows the picture and the platform, one cover a minute.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { coverPosts, coverToSend, onInstagram } from '../public/v5/features/post/live-cover.model.js';
+import { coverPosts, coverToSend } from '../public/v5/features/post/live-cover.model.js';
 import { liveCoverView } from '../public/v5/features/post/live-cover.view.js';
 import { createLiveCoverWire } from '../public/v5/features/post/live-cover.wire.js';
 import { CHECK_POST } from '../public/v5/strings/en.check-post.js';
@@ -29,7 +29,6 @@ test('only a live YouTube or Facebook post that the app published can take anoth
   assert.deepEqual(coverPosts({ posts }, states).map((p) => [p.id, p.name]), [['p1', 'YouTube'], ['p2', 'Facebook']]);
   assert.deepEqual(coverPosts({ posts }, [...states].reverse()).map((p) => p.id), ['p2', 'p1'], 'in the order of "Your posts"');
   assert.deepEqual(coverPosts({ posts }, [{ key: 'youtube', postId: 'p6' }]), [], 'only a post the page shows');
-  assert.deepEqual([onInstagram({ posts: [YT] }), onInstagram({ posts: [IG] }), onInstagram(null)], [false, true, false]);
   assert.deepEqual(coverPosts(null, undefined), []);
 });
 
@@ -46,9 +45,10 @@ test('the cover that would go is the one the server names for that post, with it
 
 test('a live post has the button; opening the page reads no picture and sends nothing', async (t) => {
   const p = await page(t, [YT, FB, IG]);
-  assert.match(p.html('#p-live'), /The video is live on YouTube\.<\/span><button [^>]*data-post="p1"[^>]*>Put a new cover on it</);
+  assert.match(p.html('#p-live'), /The cover on YouTube<\/span><button [^>]*data-post="p1"[^>]*>Put a new cover on it</);
   assert.match(p.html('#p-live'), /data-post="p2"/);
-  assert.match(p.html('#p-live'), /Instagram lets you change the cover only in its own app\./);
+  assert.match(p.html('#p-states'), /Instagram lets you change the cover only in its own app\./, 'small print in the Instagram row');
+  assert.doesNotMatch(p.html('#p-live'), /Instagram lets you/);
   assert.doesNotMatch(p.html('#p-live'), /data-post="p3"/);
   assert.equal(p.reads('/api/posts'), 0);
   assert.equal(p.reads('/api/posts?covers=0'), 1);
@@ -77,12 +77,12 @@ test('his press asks once which cover would go and shows it with the platform; t
 
 test('the question stands under the line of its own post', async (t) => {
   const p = await page(t, [YT, FB, IG]);
-  const order = () => ['data-post="p1"', 'data-post="p2"', 'live-ask-h', 'only in its own app'].map((x) => [p.html('#p-live').indexOf(x), x]).sort(([a], [b]) => a - b).map(([, x]) => x);
+  const order = () => ['data-post="p1"', 'data-post="p2"', 'live-ask-h'].map((x) => [p.html('#p-live').indexOf(x), x]).sort(([a], [b]) => a - b).map(([, x]) => x);
   await p.click(PRESS);
-  assert.deepEqual(order(), ['data-post="p1"', 'live-ask-h', 'data-post="p2"', 'only in its own app']);
+  assert.deepEqual(order(), ['data-post="p1"', 'live-ask-h', 'data-post="p2"']);
   await p.click({ live: 'no' });
   await p.click({ live: 'open', post: 'p2' });
-  assert.deepEqual(order(), ['data-post="p1"', 'data-post="p2"', 'live-ask-h', 'only in its own app']);
+  assert.deepEqual(order(), ['data-post="p1"', 'data-post="p2"', 'live-ask-h']);
 });
 
 test('Keep, Escape or any other press closes the question and sends nothing', async (t) => {
@@ -210,8 +210,8 @@ test('while a post of the video still waits, a new cover keeps its question', as
 
 test('only Instagram is live: the sentence, no button, and the cover choice stays away', async (t) => {
   const p = await page(t, [IG, live('p4', 'youtube', { mode: 'manual' }), live('p5', 'facebook', { mode: 'manual' })]);
-  assert.match(p.html('#p-live'), /only in its own app/);
-  assert.doesNotMatch(p.html('#p-live'), /<button/);
+  assert.match(p.html('#p-states'), /only in its own app/, 'the sentence stands in the Instagram row');
+  assert.equal(p.html('#p-live'), '', 'no strip of its own');
   assert.equal(p.at('#p-cover-box').hidden, true);
 });
 

@@ -1,4 +1,4 @@
-// App v5: the name of every quality check, keyed by the check's id, in simple English. Pure: no imports.
+// App v5: the words of every quality check, keyed by the check's id, in simple English: as passed (CHECK_NAMES) and as a fault. Pure: no imports.
 // The app never shows the server's own label in the new app. test/v5-review-model.test.js fails when a check the server
 // knows (src/qc/check-classes.js CHECK_CLASSES) has no name here. An id not in this list shows STRINGS.review.unknownCheck.
 export const CHECK_NAMES = Object.freeze({
@@ -116,3 +116,138 @@ export const CHECK_NAMES = Object.freeze({
   'metadata.limits': 'Titles and captions are within limits',
   'youtube.chapters': 'The YouTube chapters are right',
 });
+
+// The same checks when they warn or stop: what is wrong, never the sentence of a check that passed. test/v5-check-faults.test.js
+// fails when a check the server knows has no words here.
+export const FAULT_NAMES = Object.freeze({
+  'creator.visuals': 'Pictures or captions may look wrong at phone size',
+  'creator.payoff': 'The opening may not earn attention or show the result',
+  'creator.delivery': 'The delivery may not sound natural',
+  'creator.voice': 'The cloned voice may not sound like you',
+  'creator.avatar_identity': 'Your face, mouth or teeth may not look like you',
+  'presenter.review': 'The presenter may look or move wrong',
+  'privacy.media': 'Something private may show on screen',
+  'video.present': 'The finished video is missing',
+  'video.format': 'The video format is wrong',
+  'video.faststart': 'The video will start slowly online',
+  'video.size': 'The file is too big',
+  'video.duration': 'The video is too short or too long',
+  'video.stream_durations': 'Sound and picture do not end together',
+  'video.black_frames': 'There is black picture in the video',
+  'quality.numbers': 'The picture quality numbers need work',
+  'cost.summary': 'Look at what this video has cost',
+  'package.valid': 'The video plan is not complete',
+  'edit.ai_skipped': 'The automatic edit did not run',
+  'qc.unexplained_fail': 'A check failed and the report does not say why',
+  'audio.clipping': 'The sound crackles',
+  'audio.intelligible': 'The voice is hard to hear',
+  'audio.loudness': 'The sound is too loud or too quiet',
+  'audio.true_peak': 'The loudest moments can distort',
+  'audio.silence': 'There is a long silent gap',
+  'critic.loudness': 'The sound level is not even',
+  'critic.word_ends': 'A word is cut off at the end',
+  'critic.first_word': 'The first word comes late',
+  'narration.matches_script': 'The voice does not say what the script says',
+  'captions.fit': 'Captions are hard to read or cut off',
+  'captions.followed': 'A hand-made caption is not on its words',
+  'captions.face_clearance': 'A caption covers the face',
+  'captions.match': 'Captions do not match the voice',
+  'slides.fit': 'Words on screen go outside the safe area',
+  'critic.broll': 'An extra clip does not fill the frame',
+  'critic.cover': 'The cover is not right',
+  'critic.transitions': 'A change between parts looks rough',
+  'critic.first_frame_motion': 'Nothing moves in the first second',
+  'critic.static_stretch': 'Nothing moves for a while',
+  'cuts.frames': 'A stray frame shows at a cut',
+  'cuts.per_min': 'The picture changes too seldom',
+  'motion.fit': 'A moving card does not fit its words',
+  'motion.mean': 'There is too little movement',
+  'motion.low2s': 'Two seconds of the video look dull',
+  'motion.still_run': 'A part stands still too long',
+  'motion.quotes': 'A quote card shows a quote that is not real',
+  'motion.quote_who': 'A quote card names the wrong person',
+  'moves.warnings': 'An effect is placed wrong',
+  'pages.highlights': 'A highlight sits on the wrong page',
+  'look.applied': 'Your look is not used',
+  'recording.quality': 'Your recording has a problem with light, focus or sound',
+  'hook.matches': 'The opening line does not start the video',
+  'hook.formula': 'The opening line could be worded better',
+  'hook.length': 'The opening is too long',
+  'hook.early_value': 'The value comes late',
+  'hook.opener_style': 'The opening style is not right',
+  'hook.rehook': 'No second pull early in the video',
+  'hook.title_words': 'The opening uses no word from the title',
+  'hook.first_frame': 'The first picture is weak',
+  'hook.first_change': 'The picture changes late',
+  'content.takeaway': 'No one clear takeaway',
+  'content.cta': 'Not exactly one ask at the end',
+  'cta.spoken': 'The ask is not said out loud',
+  'content.original_value': 'The video may not teach anything of its own',
+  'content.no_fake_experience': 'A personal experience may be made up',
+  'content.placeholders': 'Placeholder text is still in the script',
+  'content.language': 'The language does not fit the channel',
+  'content.repeat_story': 'The story repeats an earlier video',
+  'content.links': 'A link may not be safe to show',
+  'critic.story': 'A script line may be missing',
+  'writing.human': 'The script does not sound like a person',
+  'writing.rhythm': 'The lines sound too much alike',
+  'writing.spoken': 'A line sounds unfinished when spoken',
+  'language.hype': 'A claim is exaggerated',
+  'title.keyword': 'The title has no word people search for',
+  'series.length': 'The length breaks the series promise',
+  'claims.sourced': 'A fact has no source',
+  'claims.rumor': 'A rumour is shown as a fact',
+  'claims.attribution': 'A company claim does not say who made it',
+  'claims.prediction': 'A prediction is not marked as one',
+  'claims.numbers': 'A number is not backed by a source',
+  'post.facts': 'A number in the title or caption is not in the video',
+  'claims.quoted': 'A quote is not accurate',
+  'claims.dates': 'The sources do not agree on a date',
+  'sources.fresh': 'A source is old',
+  'sources.verified': 'A source does not say what the video says',
+  'facts.onscreen': 'A fact on screen shows no source',
+  'facts.spoken': 'A number is said wrong',
+  'facts.page': 'A date or number you said is not on a page',
+  'facts.pack': 'A fact that was not checked is used',
+  'demo.present': 'There is no real demo',
+  'demo.real': 'The demo does not show the real screen',
+  'demo.recording_fit': 'A screen recording does not fit its part',
+  'privacy.screen_scan': 'A screen was not scanned for private details',
+  'privacy.text': 'A password or personal detail may be in the words',
+  'assets.rights': 'A clip or picture may not be yours to use',
+  'assets.voice': 'The voice may not be yours to use',
+  'disclosure.stock': 'A stock clip is not credited',
+  'disclosure.ai': 'The AI label is missing',
+  'disclosure.voice_match': 'The voice label does not match the voice',
+  'human.only': 'Not your own voice, or an AI presenter',
+  'instagram.safe': 'The format does not suit Instagram',
+  'instagram.caption_hashtags': 'The Instagram caption tags are wrong',
+  'facebook.version': 'The Facebook version is not ready',
+  'metadata.limits': 'A title or caption is too long',
+  'youtube.chapters': 'The YouTube chapters are wrong',
+});
+
+// What the server measured, where its sentence holds it: [check id, what to read, the fault with that number]. Only the number is shown.
+const secs = (n) => `${Math.round(Number(n) * 10) / 10} s`;
+const FIGURES = Object.freeze({
+  'critic.static_stretch': [/static stretch (\d+(?:\.\d+)?) s/, (n) => `Nothing moves for ${secs(n)}`],
+  'motion.still_run': [/frozen stretch is (\d+(?:\.\d+)?) s/, (n) => `A part stands still for ${secs(n)}`],
+  'audio.silence': [/\(max (\d+(?:\.\d+)?) ?s\)/, (n) => `A silent gap of ${secs(n)}`],
+  'critic.first_word': [/first word starts at (\d+) ms/, (n) => `The first word comes only after ${secs(n / 1000)}`],
+  'video.black_frames': [/(\d+(?:\.\d+)?) s of black/, (n) => `${secs(n)} of black picture`],
+});
+
+const faultOf = (id, detail) => {
+  const [read, say] = Object.hasOwn(FIGURES, id) ? FIGURES[id] : [];
+  const found = read?.exec(String(detail ?? ''));
+  return found ? say(found[1]) : Object.hasOwn(FAULT_NAMES, id) ? FAULT_NAMES[id] : '';
+};
+
+/** The words for a check that warns or stops; '' for a check this app has no words for. */
+export function faultText(check) {
+  const id = String(check?.id ?? '');
+  // The one row of picture numbers (src/qc/media-metrics.js qualityRow) says which numbers missed.
+  const missed = id === 'quality.numbers' ? Object.entries(check?.metrics ?? {}).filter(([, status]) => status === 'warn') : [];
+  const named = missed.map(([metric]) => faultOf(metric, check?.detail)).filter(Boolean);
+  return named.length ? named.join('. ') : faultOf(id, check?.detail);
+}

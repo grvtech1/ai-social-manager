@@ -65,7 +65,7 @@ export const JOB_WAYS = Object.freeze({
 
 /** The keys that work, screen by screen. `screen` is a route name; '' is every screen. Each row is read from the screen's own key handler. */
 export const KEY_LIST = Object.freeze([
-  ['', [['Ctrl K', 'Search'], ['Up and Down', 'Choose a line of the search'], ['Enter', 'Open the chosen line'], ['Escape', 'Close the list or an open question'], ['Tab', 'Go to the next button or box']]],
+  ['', [['Ctrl K', 'Search'], ['Alt 1, 2, 3, 4', 'Home, Videos, Results, Settings'], ['Up and Down', 'Choose a line of the search'], ['Enter', 'Open the chosen line'], ['Escape', 'Close the list or an open question'], ['Tab', 'Go to the next button or box']]],
   ['edit', [['Space', 'Play or stop'], ['Up and Down', 'The sentence before or after'], ['Shift and Left or Right', 'Mark fewer or more words'], ['Ctrl Z', 'Undo'], ['Ctrl Shift Z', 'Redo']]],
   ['make', [['Arrows', 'The shot before or after'], ['Home and End', 'The first or the last shot']]],
   ['record', [['Space or Right', 'The next line'], ['Left', 'The line before'], ['+ and -', 'Bigger or smaller text'], ['R', 'Record'], ['Scrolling text: Space', 'Start or stop'], ['Scrolling text: Up and Down', 'Faster or slower'], ['Scrolling text: M and F', 'Mirror, full screen']]],

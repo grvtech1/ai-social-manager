@@ -9,7 +9,19 @@ The picture tour of the app is in the [README](README.md).
 
 "The new look" is the set of new screens. You switch it on by adding `?ui=3` to the app's address.
 
-### Release 9, 27 Dec
+### Release 10, 27 Dec
+
+- **First edit:** record without a script, open it in Edit, and the app's first cut is there. It says what it left out, asks you where it is not sure and plays the choices. Undo takes an answer back.
+- **What the app learned:** it starts with what your videos say about the next one. Four ready questions, such as "Shorter or longer?", are answered from your own posts.
+- **Check and Post:** Check says first what is wrong. A post that failed says why, and what helps.
+- **Make and Record:** Make asks how you want to make the video. Record and Your takes have one main button and show the step you are on.
+- **Home, Results and Calendar:** the thing that needs you comes first, your best video leads Results, and the week starts with today.
+- **Settings:** plain names, one open sheet at a time, and a sample of your captions and colours before you save.
+- **Captions and picture plan:** move the caption of a sentence a little earlier or later. For an AI voice, split a line in two or say it again.
+- **Everywhere:** read today's brief in the app, press Alt and 1 to 4 for the four tabs, and search for "keys" to see the rest.
+- **Picture posts:** you can start a short guide of 6 slides.
+
+### Release 9, 27 Dec [dccdfca]
 
 - **Opening:** a screen of the new look opens at once on your second visit. The browser keeps the app's files until the next update.
 - **Edit:** it says when a sentence you kept leans on one you cut, and puts that sentence back with one press.

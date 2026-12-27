@@ -12,7 +12,6 @@
 .rv-list li { min-height: 44px; display: flex; align-items: center; padding: 8px 12px; border-radius: var(--r-ctl); background: var(--well); font-size: 13.5px; }
 .rv-list li:focus { outline: 3px solid var(--ink); outline-offset: 2px; }
 .rv-checks .line { color: var(--ink2); font-size: var(--fs-body); margin: 2px 0 10px; }
-.rv-passed summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; font-size: var(--fs-body); }
 .rv-sources li { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .rv-sources .tlink { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
 .rv-files { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; font-size: 13.5px; }
@@ -25,6 +24,7 @@
 .rv-stands { margin-bottom: 0; }
 @media (max-width: 760px) {
   .rv-grid { grid-template-columns: minmax(0, 1fr); }
+  .rv-tick { width: 100%; justify-content: center; min-height: 44px; margin-top: 12px; }
   .rv-head h2 { font-size: 24px; }
   .rv-head .btn { width: 100%; justify-content: center; }
 }
@@ -41,20 +41,24 @@
 .ap-shot { display: block; max-width: 100%; height: 160px; max-height: 220px; border-radius: var(--r-ctl); border: 1px solid var(--line); object-fit: contain; background: var(--well); }
 .ap-at { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
 .ap-seek { min-height: 44px; }
-.ap-min { display: grid; justify-items: start; gap: 4px; margin: 0 0 12px; }
+.ap-min { display: grid; grid-template-columns: auto auto; justify-content: start; align-items: center; gap: 4px 12px; margin: 0 0 10px; }
 .ap-min label { font-weight: 800; font-size: var(--fs-body); }
 .ap-min input { width: 7em; min-height: 44px; padding: 0 10px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); font-size: var(--fs-body); }
 .ap-min input:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
-.ap-min small { color: var(--muted); font-size: var(--fs-help); }
-.ap-why { font-size: 13.5px; font-weight: 700; color: var(--ink2); margin: 4px 0 8px; }
+.ap-min small { grid-column: 1 / -1; color: var(--muted); font-size: var(--fs-help); }
+.ap-clean { font-size: var(--fs-help); color: var(--ink2); margin: 0 0 8px; }
+/* Why Approve is not there yet, in the place where it will come. */
+.ap-why { display: flex; align-items: center; min-height: 44px; margin: 4px 0 0; padding: 8px 14px; border: 1.5px dashed var(--dash); border-radius: var(--r-ctl); background: var(--well); font-size: var(--fs-body); font-weight: 700; color: var(--ink2); }
 .ap-why:empty { display: none; }
 .ap-go { min-height: 44px; }
 @media (max-width: 760px) {
   .ap-go { width: 100%; justify-content: center; }
 }
-/* UI3 step 5b. F15: the video stays in view while he ticks the checks. Wide screen: the left column holds still and scrolls inside itself when it is taller than the window. */
+/* UI3 step 5b. F15: the video stays in view while he ticks the checks. Wide screen: only the video's column holds still; nothing scrolls inside it.
+   The button down to his ticks is for the phone: on a wide window Approve is beside the video. */
 @media (min-width: 761px) {
-  .rv-left { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; margin: 0 -14px; padding: 0 14px 18px; } /* the side room keeps the card's shadow from being cut */
+  .rv-left { position: sticky; top: 12px; }
+  .rv-tick { display: none; }
 }
 /* Phone: once the big video has scrolled away it is a small strip at the top edge (features/review/dock.js); a check that gets the focus stops below it. */
 @media (max-width: 760px) {
@@ -73,8 +77,6 @@
 .rv-seen { position: relative; }
 .rv-page > .rv-seen { margin-top: 16px; }
 .seen-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.seen-none summary { min-height: 44px; padding: 10px 0; cursor: pointer; color: var(--ink2); line-height: 1.5; }
-.seen-h { color: var(--ink); }
 .seen-sum { font-size: var(--fs-help); color: var(--ink2); margin: -4px 0 4px; }
 .seen-quiet { font-size: var(--fs-help); color: var(--muted); margin-top: 8px; }
 .seen-list { list-style: none; margin: 0; padding: 0; }

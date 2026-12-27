@@ -161,7 +161,9 @@ test('Check: "Have I shown this before?" in a real browser', { skip, timeout: 40
     scene('usual', (db) => { for (let i = 1; i <= 6; i += 1) addVideo(db, `old-u${i}`, { posted: dayOf(i), pkg: packageOf({ first: OPENING, line: `doosri line ${i}` }) }); });
     for (const width of [1440, 390]) {
       await open(width, 'seen-usual');
-      assert.match(await textOf(page, '.rv-seen summary'), /No new repeat\. You also start like this in 6 older videos: “Ye setting/);
+      // the closed line answers the question; how he usually starts is inside it
+      assert.match(await textOf(page, '.rv-seen summary'), /No new repeat/);
+      assert.match(await page.evalJs('document.querySelector(".rv-seen details").textContent'), /You also start like this in 6 older videos: “Ye setting/);
     }
   });
 
@@ -206,7 +208,7 @@ test('Check: "Have I shown this before?" in a real browser', { skip, timeout: 40
     await page.evalJs(`[...document.querySelectorAll('${boxes}')].map((b) => b.dataset.box ?? b.dataset.screen ?? 'accept').forEach((id) => document.querySelector(id === 'accept' ? '[data-accept]' : \`[data-box="\${id}"], [data-screen="\${id}"]\`).click())`);
     await page.wait('document.querySelector("#view [data-go]")?.disabled === false');
     await answer(page, '#view [data-go]'); // the app drops a press that comes right after the one before (press-guard.js)
-    await page.wait('/Approved, version \\d+/.test(document.querySelector(".rv-head")?.innerText ?? "")');
+    await page.wait('/Approved, version\\s\\d+/.test(document.querySelector(".rv-head")?.innerText ?? "")');
     assert.equal(write((db) => db.get('SELECT state FROM content_items WHERE id = ?', me).state), 'approved');
     assert.match(await textOf(page, '.rv-seen'), /You started like this on 12 Dec\./, 'the slip is still there, and still only tells him');
   });

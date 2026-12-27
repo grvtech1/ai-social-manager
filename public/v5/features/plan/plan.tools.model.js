@@ -6,6 +6,7 @@ import { PLAN } from '../../strings/en.plan.js';
 
 const W = PLAN.tools;
 const MIN_SCENES = 3;
+const MAX_SCENES = 10;
 const CARDS = new Set(['big', 'rules', 'timeline', 'access', 'end']);
 
 const field = (name, label, max, value, required = true) => Object.freeze({ name, label, max, value: String(value ?? ''), required });
@@ -69,6 +70,20 @@ function placesOf(scene, model) {
   });
 }
 
+const SAYS = /[\p{L}\p{N}]/u;
+/** The places a line can be split (the server's own rule): how many words stay, with a real word on each side of the cut. */
+export function splitPoints(line) {
+  const words = String(line ?? '').match(/\S+/g) ?? [];
+  return words.map((_word, i) => i).filter((i) => i > 0 && SAYS.test(words[i - 1]) && SAYS.test(words[i]));
+}
+
+/** "Split in two" and "Say it again": only when the server offers them (an AI voice), and only while there is room. */
+function newLinesOf(scene, model) {
+  if (!model.lineTools) return {};
+  const room = model.scenes.length < MAX_SCENES;
+  return { split: room && splitPoints(scene.line).length > 0, twice: room };
+}
+
 function orderOf(scene, model) {
   const count = model.scenes.length;
   const next = model.scenes[scene.n];
@@ -76,6 +91,7 @@ function orderOf(scene, model) {
     earlier: scene.n > 2 && scene.role !== 'cta',
     later: scene.n > 1 && scene.n < count && next?.role !== 'cta',
     takeOut: scene.n > 1 && count > MIN_SCENES,
+    ...newLinesOf(scene, model),
   });
 }
 

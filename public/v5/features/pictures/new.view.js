@@ -8,7 +8,7 @@ import { PIC } from '../../strings/en.pictures.js';
 import { langOf } from '../../../v2/features/posts/posts.api.js';
 import { whenText } from '../ideas/words.js';
 import { AUTO, looksView } from './looks.view.js';
-import { aiLine, bodyOf, FIRST_STORIES, lookFor, looksFor, NOTE_MAX, OWN, pickOf } from './new.model.js';
+import { aiLine, bodyOf, FIRST_STORIES, isGuide, lookFor, looksFor, NOTE_MAX, OWN, pickOf } from './new.model.js';
 
 const N = MAKE.new;
 const L = MAKE.look;
@@ -50,6 +50,7 @@ const ownView = (st) => html`<section class="pic-slip pic-src-own" aria-labelled
 
 /** The look: one line with the look in force; the covers only while he is choosing. */
 export function lookPart(st) {
+  if (isGuide(st.model, st)) return html`<div class="pic-looks pic-looks-shut"><h2 class="pic-src-h">${L.title}</h2><p>${L.guide}</p></div>`;
   const { kind } = pickOf(st.model, st);
   const now = lookFor(st.model, st.look, kind);
   const dropped = now.dropped ? html`<p class="pic-look-gone" role="status">${fmt(L.dropped, { name: now.dropped })}</p>` : '';
@@ -72,6 +73,19 @@ export function newBar(st) {
   return html`<div class="pic-bar-in"><div class="pic-bar-text">${say}${line}</div><div class="pic-bar-acts"><button type="button" class="btn y pic-main" data-new="make" data-focus="main"${st.busy ? html` aria-busy="true"` : ''}${body ? '' : html` aria-describedby="pic-why"`}${off ? html` disabled` : ''}>${st.busy ? N.bar.making : N.bar.make}</button></div></div>`;
 }
 
+/* Small drawings of the two kinds: a fan of pictures, a page with a list. */
+const DRAWING = Object.freeze({
+  carousel: html`<svg viewBox="0 0 48 44" width="48" height="44" aria-hidden="true"><rect x="3" y="8" width="24" height="30"/><rect x="11" y="5" width="24" height="33"/><rect x="19" y="2" width="26" height="36"/><path d="M24 30l6-8 4 5 3-3 4 6z"/></svg>`,
+  guide: html`<svg viewBox="0 0 48 44" width="48" height="44" aria-hidden="true"><rect x="9" y="2" width="30" height="40"/><path d="M14 10h20M14 19l2 2 3-4M23 20h11M14 27l2 2 3-4M23 28h11M14 36h20"/></svg>`,
+});
+
+/** Which kind of post, before what it is about. Only where the server takes the choice. */
+const shapeView = (st) => {
+  if (!st.model.shapes) return '';
+  const choice = (key) => html`<label class="pic-shape"><input type="radio" name="pic-shape" value="${key}"${st.shape === key ? html` checked` : ''}>${DRAWING[key]}<span><b>${N.shape[key].title}</b><small>${N.shape[key].help}</small></span></label>`;
+  return html`<fieldset class="pic-shapes"><legend class="pic-src-h">${N.shape.legend}</legend><div class="pic-shape-row">${choice('carousel')}${choice('guide')}</div><p class="muted pic-help">${N.shape.one}</p></fieldset>`;
+};
+
 const head = html`<p class="pic-crumb"><a class="back" href="#/pictures">${icon('back', { small: true })}${PIC.backToList}</a></p><h1 class="sec">${N.title}</h1>`;
 
 /** The page. `now` = the time the ages are counted from. */
@@ -79,7 +93,7 @@ export function newView(st, now = Date.now()) {
   if (st.phase === 'loading') return html`<div class="wrap pic-page pic-new" aria-busy="true">${head}<p class="muted" role="status">${PIC.opening}</p></div>`;
   if (st.phase === 'failed') return html`<div class="wrap pic-page pic-new">${head}<div class="board-state" role="alert"><span>${fmt(PIC.loadFailed, { why: st.why })}</span><button type="button" class="btn sm" data-new="retry">${PIC.retry}</button></div></div>`;
   const m = st.model;
-  return html`<div class="wrap pic-page pic-new">${head}<p class="pic-new-lead">${N.lead}</p>
+  return html`<div class="wrap pic-page pic-new">${head}<p class="pic-new-lead">${N.lead}</p>${shapeView(st)}
 <div class="pic-desk" role="radiogroup" aria-label="${N.own.label}">${newsView(m, st, now)}<div class="pic-desk-side">${themeView('daily', m, st)}${themeView('work', m, st)}${ownView(st)}</div></div>
 <div class="pic-extra"><div id="pn-look">${lookPart(st)}</div>${noteView(st)}</div>
 <div class="pic-bar" id="pn-bar">${newBar(st)}</div></div>`;

@@ -53,10 +53,10 @@ test('the frame: top, head, bands, then the player, the Captions and Sound slips
   assert.match(editSkeleton({ pace: true }), /id="e-pace"/);
 });
 
-test('a platform chip that asks for a fix is a link to the Post page, where the fix is; with no place to go it stays plain text; the reason is on the chip', () => {
+test('a platform chip that asks for a fix is a link to the Post page, where the fix is; with no place to go it stays plain text; the reason is printed under it', () => {
   const chips = { ready: 'Instagram ready', fixes: [{ text: 'Facebook needs a fix', why: 'Not <connected>' }] };
   const link = String(previewMetaView({ length: '0:32 → 0:25', chips, postHref: '#/post/v9' }));
-  assert.match(link, /<a class="chip warn" href="#\/post\/v9" title="Not &lt;connected&gt;">Facebook needs a fix<\/a>/);
+  assert.match(link, /<a class="chip warn" href="#\/post\/v9">Facebook needs a fix<\/a><span class="fix-why">Not &lt;connected&gt;<\/span>/);
   assert.doesNotMatch(link, /<a class="chip ok|<a class="chip len/, 'only a chip with a fix is pressable');
   const plain = String(previewMetaView({ length: '', chips }));
   assert.match(plain, /<span class="chip warn"/);

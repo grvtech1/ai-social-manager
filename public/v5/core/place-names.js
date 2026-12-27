@@ -146,11 +146,11 @@ export const PLACES = new Map([
   ['with Add URL (Research page, or Ideas → More tools)', 'with Paste a link on Ideas', '#/ideas'],
   ['Research → Topics → "Use in calendar"', 'Ideas, under All topics', '#/ideas'],
   ['Research → Idea inbox', 'Ideas', '#/ideas'],
-  ['More → Sources', 'Review, under Sources', null],
+  ['More → Sources', 'Check, under Sources', null],
   ['(More → Sources): if the page still says what the video cites, press "Page still says this"',
-    '(on Review, under Sources): if the page still says what the video cites, press "This page still says it"', null],
+    '(on Check, under Sources): if the page still says what the video cites, press "This page still says it"', null],
   ['"Page still says this" if it still holds (in Checks; in the old Studio: More → Sources)',
-    '"This page still says it" if it still holds (on Review, under Sources)', null],
+    '"This page still says it" if it still holds (on Check, under Sources)', null],
   ['Community → Corrections', 'Comments, under Corrections', '#/comments'],
   ['Community → Comment → DM first', 'Comments, under Comment to DM, first', '#/comments'],
   ['Operations → Jobs', OPS, to('operations', 'jobs')],
@@ -200,7 +200,7 @@ const source = ([...PLACES.keys()]).sort((a, b) => b.length - a.length).map((old
 }).join('|');
 // a further step after a known place ("Setup → AI → Groq model") becomes a comma
 const KNOWN = new RegExp(`(\\b(?:in|In) )??(?<!→ )(?<!YouTube )(${source})( → )?`, 'gu');
-const SCREEN = /^(Post|Edit|Make|Record|Ideas|Results|Review|Comments|Your takes)\b/;
+const SCREEN = /^(Post|Edit|Make|Record|Ideas|Results|Check|Comments|Your takes)\b/;
 
 /** The known places only: the sentence with their new names. */
 export function knownPlaces(text) {

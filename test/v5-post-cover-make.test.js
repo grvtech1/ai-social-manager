@@ -139,8 +139,8 @@ test('stop() (the screen closes) clears the timer and nothing more is called', a
 test('the empty cover state offers "Make covers"; while making it says so and is off; a message shows', () => {
   const none = coverChoices(null);
   const html = String(coverView(none, { canMake: true }));
-  assert.match(html, /No covers made for this video yet\./);
-  assert.match(html, /<button type="button" class="btn sm y" data-cv="make">Make covers<\/button>/);
+  assert.doesNotMatch(html, /<p/, 'the row above already says there is no cover: the body is the button alone');
+  assert.match(html, /<button type="button" class="btn sm" data-cv="make">Make covers<\/button>/);
   const busy = String(coverView(none, { canMake: true, making: true }));
   assert.match(busy, /data-cv="make" disabled aria-busy="true">Making covers…<\/button>/);
   const bad = String(coverView(none, { canMake: true, error: 'Could not make covers: x' }));
