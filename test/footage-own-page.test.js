@@ -93,3 +93,11 @@ test('a drawn page of an effect is named among the video’s files, so the priva
   assert.deepEqual(ownPagesShown(db, null, pkg, []), []);
   assert.ok(referencedAssets(pkg).includes('ast_own'), 'the project keeps the file');
 });
+
+test('the same words of the same page are drawn the same, in the same letter size, whether the effect or its point names it', () => {
+  const planned = (effect, scene) => plan(printedOn([effect], { scenes: [scene] }, sheetById).effects, []).parts[0];
+  const own = planned(brought('fx1'), { id: 's1' });
+  const point = planned(bare('fx1', 'page'), { id: 's1', broll: { kind: 'page', assetId: 'ast_own', page: { marks: [{ text: 'real source' }] } } });
+  assert.ok(own.scene.page.sheet, 'a close-up is laid out');
+  assert.deepEqual(own.scene, point.scene);
+});
