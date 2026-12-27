@@ -53,6 +53,13 @@ export const MAKING = Object.freeze({
   }),
   after: 'You can leave this page. It goes on here by itself.',
 
+  // in Edit, while the app makes the video
+  edit: Object.freeze({
+    now: 'The app is making your video. What you change now is saved, but it is not in that video.',
+    notNow: 'The app still makes this video without your last change. Press Next: Check again when it is ready.',
+    see: 'See how far it is',
+  }),
+
   // heard when it changes, and said on the page when the video is there
   now: 'Now: {step}.',
   isReady: 'Your video is ready. Watch it once with sound.',

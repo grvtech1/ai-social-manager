@@ -267,12 +267,9 @@ test('editTopView: back to My videos, the title (escaped), the stage track with 
   assert.match(String(editTopView({ title: 'x', saving: true })), /Saving\.\.\./);
 });
 
-test('Home: a video being made from his recording links to Edit; any other video being made links to Make (P1D D8); Post: its Edit step', () => {
+test('Videos: a video being made links to Check, which has the way to Edit or Make (28 Dec); Post: its Edit step', () => {
   const made = (id, title, over) => String(pageView(videosPage(buildVideos({ items: [{ id, title, state: 'scripted', updated_at: '2026-12-01', ...over }], jobs: [{ id: 'j', type: 'content.render', status: 'running', payload: { contentId: id } }] }))));
-  assert.match(made('cnt_1', 'Rec', { editable: true, fromRecording: true }), /href="#\/edit\/cnt_1"/);
-  const script = made('cnt_2', 'Script video', {});
-  assert.doesNotMatch(script, /href="#\/edit\//, 'a script video would land on "not split into sentences"');
-  assert.match(script, /href="#\/make\/cnt_2"[^>]*>See progress</);
+  for (const over of [{ editable: true, fromRecording: true }, {}]) assert.match(made('cnt_1', 'Rec', over), /href="#\/review\/cnt_1"[^>]*>See progress</);
   assert.match(String(postTopView({ title: 'Rec', id: 'cnt_1' })), /<a class="st-link" href="#\/edit\/cnt_1">/);
   assert.doesNotMatch(String(postTopView({ title: 'Rec' })), /href="#\/edit\//, 'no id, no link');
 });

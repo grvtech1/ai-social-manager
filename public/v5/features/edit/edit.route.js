@@ -3,6 +3,7 @@
 // newest rev); Next applies the draft as a new version and opens Check (Post, when nothing changed and it was approved already). No style attribute is ever
 // written: timeline positions are SVG attributes made by the views.
 import { api } from '../../../v2/core/dom.js';
+import { getJobs } from '../../../v2/core/jobs.js';
 import { html } from '../../core/html.js';
 import { ownFile } from '../../core/own-path.js';
 import { STRINGS, fmt } from '../../strings/en.js';
@@ -10,6 +11,7 @@ import { platformRows } from '../post/post.model.js';
 import { loadEdit, editApi } from './edit.api.js';
 import { screenState, withDraft, nextTarget, readiness } from './edit.data.js';
 import { nextAsk } from './next.model.js';
+import { createMaking } from './making.route.js';
 import { buildDoc, toggleWord, rangeCommand, lookCommand, summaryOf, visibleLines } from './doc.model.js';
 import { outputClock, clockText, lengthText } from './clock.model.js';
 import { playSpans } from './play.model.js';
@@ -156,7 +158,8 @@ export async function mount(view, route) {
     stale: s.draft.stale,
     finishedVideo: s.draft.finishedVideo,
   })); };
-  const drawBands = () => into('#e-bands', bandsView({ staleWords: ui.staleWords || doc.stale || Boolean(s.take.stale), staleVersion: s.draft.stale, carried: s.draft.carried, conflicts: s.draft.conflicts, editExists: s.editExists, renderBlock: s.renderBlock, resetBusy: ui.resetBusy }));
+  const drawBands = () => into('#e-bands', bandsView({ staleWords: ui.staleWords || doc.stale || Boolean(s.take.stale), staleVersion: s.draft.stale, carried: s.draft.carried, conflicts: s.draft.conflicts, editExists: s.editExists, renderBlock: s.renderBlock, resetBusy: ui.resetBusy, making: making.line() }));
+  const making = createMaking({ api, id, jobs: getJobs(), signal: stop.signal, changed: () => { if (here() && doc) drawBands(); } });
   const postHref = `#/post/${encodeURIComponent(id)}`;
   const chips = () => readiness(platformRows({ ...s.rowsInput, media: { ...s.rowsInput.media, durationS: clock.end } }));
   const lengthNow = () => (first.model() ? '' : lengthText(s.take.seconds, clock.end)); // the slip of a first edit says it
@@ -293,6 +296,7 @@ export async function mount(view, route) {
     if (!alive) return;
     s = screenState(got);
     touched = null; part.forget(); // they name words of the edit before
+    making.take(got.detail);
     if (s.mode === 'ready') { if (!doc || !$('#e-doc')) showEdit(); else { rebuild(); drawEdit(); } } else showStatePage();
   }
   // The hints are read once the screen is up; a 404 means the switch was turned off meanwhile (no panel), any other failure is said in the head.
@@ -554,7 +558,7 @@ export async function mount(view, route) {
       }
       await calls.apply(id, s.draft.rev);
       if (here()) window.location.hash = `#/${to === 'post' ? 'post' : 'review'}/${encodeURIComponent(id)}`;
-    }, { onError: (err) => { set({ headError: why(err) }); return true; } }).finally(() => {
+    }, { onError: (err) => { if (making.refused(err)) return 'said'; set({ headError: why(err) }); return true; } }).finally(() => {
       set({ nextBusy: false });
       if (!here()) return;
       drawHead();
