@@ -1,14 +1,34 @@
-// UI3 step 2 (review F20): on the screens that make one video (Script, Make, Edit, Check, Post) the top menu marks "Videos".
+// UI3 step 2 (review F20) and row 1.5: the top menu marks one of its four places on EVERY screen, and the screen list is the route table
+// itself, so a new screen without a place fails here.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { currentPage, mountTopBar } from '../public/v5/ui/top-bar.js';
+import { ROUTES } from '../public/v5/core/routes.js';
 
-test('currentPage: the four places mark themselves, the one-video screens mark Videos', () => {
+const PLACES = ['home', 'videos', 'results', 'settings'];
+
+test('every screen of the route table has one of the four places, and the bar marks it', () => {
+  for (const [name, route] of Object.entries(ROUTES)) {
+    assert.ok(PLACES.includes(route.place), `${name} has no place in the bar`);
+    assert.equal(currentPage(name), route.place, name);
+  }
+});
+
+test('the screens of one video belong to Videos; Your files, Calendar and Ideas to Home; Comments and What the app learned to Results', () => {
+  for (const name of ['script', 'make', 'edit', 'review', 'post', 'record', 'plan', 'takes', 'page', 'riso', 'pictures']) assert.equal(currentPage(name), 'videos', name);
+  for (const name of ['files', 'calendar', 'ideas']) assert.equal(currentPage(name), 'home', name);
+  for (const name of ['comments', 'learned']) assert.equal(currentPage(name), 'results', name);
+});
+
+test('a screen whose address ends in a video id says so', () => {
+  const ofVideo = Object.entries(ROUTES).filter(([, route]) => route.video).map(([name]) => name).sort();
+  assert.deepEqual(ofVideo, ['edit', 'make', 'page', 'plan', 'post', 'record', 'review', 'script', 'takes']);
+});
+
+test('currentPage: the four places mark themselves; a name that is no screen marks nothing', () => {
   assert.equal(currentPage(''), 'home');
-  assert.equal(currentPage('home'), 'home');
-  for (const name of ['videos', 'results', 'settings']) assert.equal(currentPage(name), name);
-  for (const name of ['script', 'make', 'edit', 'review', 'post']) assert.equal(currentPage(name), 'videos', name);
-  assert.equal(currentPage('nowhere'), null);
+  for (const name of PLACES) assert.equal(currentPage(name), name);
+  for (const odd of ['nowhere', 'constructor', '__proto__']) assert.equal(currentPage(odd), null, odd);
 });
 
 // A bar on a fake page: links remember which one has aria-current.

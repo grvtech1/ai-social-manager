@@ -2,6 +2,7 @@
 // "Setup: N to do" chip that opens the setup list on Home (the only place that says it; strong when a row blocks making videos), and the search box (it filters My videos by title; Ctrl K jumps to it).
 import { parseHash } from '../../v2/core/route-parse.js';
 import { html } from '../core/html.js';
+import { ROUTES } from '../core/routes.js';
 import { icon } from './icons.js';
 import { STRINGS, fmt } from '../strings/en.js';
 import { home as W } from '../strings/en.home.js';
@@ -11,15 +12,10 @@ const T = STRINGS.top;
 const [AI, ...NAME] = STRINGS.app.name.split(' '); // his logo: "AI" on a yellow tile, then the name
 const PAGES = Object.freeze(['home', 'videos', 'results', 'settings']);
 const H = STRINGS.home;
-const OF_VIDEOS = Object.freeze(['script', 'make', 'edit', 'review', 'post', 'pictures']); // the screens that make one video, and Picture posts, belong to My videos
-const OF_RESULTS = Object.freeze(['comments', 'learned']); // Comments opens from Home's line and from Results, and belongs to Results
-const OF_HOME = Object.freeze(['calendar', 'ideas', 'files']); // Calendar, Ideas and Your files open from Home, so Home stays the marked place (the bar keeps four places)
-/** Which of the four places a route name belongs to, or null (a name the bar does not know). */
+/** Which of the four places a route name belongs to (the route table says it), or null for a name that is no screen. */
 export const currentPage = (name) => {
   const page = name || 'home';
-  if (OF_HOME.includes(page)) return 'home';
-  if (OF_RESULTS.includes(page)) return 'results';
-  return OF_VIDEOS.includes(page) ? 'videos' : PAGES.includes(page) ? page : null;
+  return Object.hasOwn(ROUTES, page) ? ROUTES[page].place : null;
 };
 function needsChip(n, blocks) {
   if (!(n > 0)) return '';
