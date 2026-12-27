@@ -31,10 +31,10 @@ if (Test-AppRunning) {
   }
   $p = Start-Process -FilePath $node -ArgumentList '--disable-warning=ExperimentalWarning', 'src/server.js' -WorkingDirectory $Root -WindowStyle Hidden `
        -RedirectStandardOutput (Join-Path $logDir 'stdout.log') -RedirectStandardError (Join-Path $logDir 'stderr.log') -PassThru
-  $deadline = (Get-Date).AddSeconds(30)
+  $deadline = (Get-Date).AddSeconds(90) # as long as deploy.ps1 waits: on a busy laptop a start has taken 70 s
   while (-not (Test-AppRunning)) {
     if ($p.HasExited) { throw "The app exited during start-up. See $logDir\stderr.log`n$((Get-Content (Join-Path $logDir 'stderr.log') -Tail 20) -join "`n")" }
-    if ((Get-Date) -gt $deadline) { throw "No response after 30 s. See $logDir\stderr.log" }
+    if ((Get-Date) -gt $deadline) { throw "No response after 90 s. See $logDir\stderr.log" }
     Start-Sleep -Milliseconds 500
   }
   Write-Host "Started (pid $($p.Id)) at $BaseUrl" -ForegroundColor Green
