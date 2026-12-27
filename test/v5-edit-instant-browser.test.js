@@ -71,8 +71,8 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
   const openEdit = async (id, width = 1440, height = 900) => {
     await readFailures();
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-    // the same address again would keep the page (and its open dock and fold) as it was: leave it first, so every open is a fresh one
-    if ((await evalJs('location.hash').catch(() => '')) === `#/edit/${id}`) { await send('Page.navigate', { url: `${base}/#/videos` }); await wait('(() => { document.querySelector("[data-leave-do=go]")?.click(); return document.querySelector(".edit-page") === null && location.hash === "#/videos"; })()'); await sleep(250); } // (a question about a save still on its way is answered with Leave anyway)
+    // the same address again would keep the page (and its open dock and fold) as it was, and another video's words would stand there for a moment: leave it first, so every open is a fresh one
+    if (await evalJs('location.hash.startsWith("#/edit/")').catch(() => false)) { await send('Page.navigate', { url: `${base}/#/videos` }); await wait('(() => { document.querySelector("[data-leave-do=go]")?.click(); return document.querySelector(".edit-page") === null && location.hash === "#/videos"; })()'); await sleep(250); } // (a question about a save still on its way is answered with Leave anyway)
     await send('Page.navigate', { url: `${base}/#/edit/${id}` });
     await wait('document.readyState === "complete" && !document.getElementById("view").hasAttribute("aria-busy") && document.querySelector(".tx .w") !== null');
     await sleep(300);

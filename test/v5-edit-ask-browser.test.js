@@ -101,9 +101,9 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
       return request;
     } finally { db.close(); }
   };
-  const openAsk = async () => {
-    await click('.emore > summary');
-    await click('[data-askfor="open"]');
+  const openAsk = async (up = 0) => {
+    await click('.emore > summary', up);
+    await click('[data-askfor="open"]', up);
     await wait(`${q('#e-ask-text')} !== null`);
   };
   /** The page gets this answer to "where is my proposal": for the states a test server does not get into by itself. */
@@ -298,7 +298,7 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
       await noSideways(width);
       if (width > 1100) assert.ok(await evalJs('document.querySelector("#e-tline").getBoundingClientRect().top - document.querySelector(".tx").getBoundingClientRect().bottom < 40'), 'the timeline stands right under the words, however long the panel beside them is');
       await shoot(`over-${width}`);
-      await openAsk();
+      await openAsk(free);
       await wait(`${q('#e-ov .fxp')} === null`);
       assert.deepEqual(await blacks(), ['Ask']);
       assert.deepEqual(errors, []);
