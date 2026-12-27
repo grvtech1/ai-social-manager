@@ -15,6 +15,7 @@ import { isNetworkPath } from '../core/safe-paths.js';
 import { ensureScreenAnalysis, screenSourcePath } from '../media/screen-analyze.js';
 import { withMarkedLines } from '../content/caption-words.js';
 import { fileInserts } from '../content/edit-inserts.js';
+import { editorSource } from '../content/editor-source.js';
 
 export const BUNDLE_FORMAT = 1;
 export const BUNDLE_FILE = 'bundle.asmjob'; // not a known archive extension, so Kaggle keeps it as one file
@@ -52,6 +53,9 @@ function packageAssetIds(value, out = new Set()) {
 /** The asset rows a render of this version reads: the same lookups render.js makes. */
 export function renderAssets(db, settings, contentId, pkg) {
   const ids = packageAssetIds(pkg);
+  // The clip Edit joined for the version he has now: its package does not name it, the render reads it all the same (editor-source.js).
+  const joined = editorSource(db, contentId, db.get('SELECT current_version_id AS id FROM content_items WHERE id = ?', contentId)?.id ?? '');
+  if (joined) ids.add(joined.id);
   // Your default photo is only used by a photo video that names no photo of its own.
   if (settings.presenter.photoAssetId && presenterMode(pkg) === 'photo' && !pkg.presenter?.assetId) ids.add(settings.presenter.photoAssetId);
   if (settings.production.music.enabled && settings.production.music.assetId) ids.add(settings.production.music.assetId);

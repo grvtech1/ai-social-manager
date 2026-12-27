@@ -29,6 +29,7 @@ import { getAccount } from '../publishing/oauth.js';
 import { qcAfterPrivacyTick } from '../qc/run.js';
 import { numbersDue } from '../analytics/manual-numbers.js';
 import { isWorking } from '../content/working.js';
+import { makeVideo } from '../content/make-video.js';
 import { finishedReelOf, hasFinishedVideo, notAppliedNote, saveOwnerEdit } from '../content/finished-reel.js';
 import { recordTruth } from '../content/record-truth.js';
 import { keepWithoutSending, uploadPromise } from '../content/record-promise.js';
@@ -408,6 +409,8 @@ export function registerContent(router, ctx) {
     const b = await readJson(req);
     ok(res, regenerate(db, id, b.stage, { instructions: b.instructions ? String(b.instructions).slice(0, 600) : null }));
   });
+  // The button on Check: the finished video of the version he has now, from whatever step is missing (make-video.js). No draft needed.
+  router.post('/api/content/:id/make-video', (req, res, { id }) => ok(res, makeVideo(db, getSettings(), id)));
   // His note or reason goes into the feedback ledger at once (src/learning/ledger.js); a failure there never
   // undoes his approval or rejection.
   const keepWords = () => {
