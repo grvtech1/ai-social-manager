@@ -131,7 +131,7 @@ button.fxtag:hover { background: var(--card); transform: rotate(-1deg); }
 .fxs-why { font-size: var(--fs-help); }
 .fxs .fxp-acts { clear: both; margin-top: 8px; }
 
-/* the panel beside the words. The rows: the slip of a first edit, the way to the takes, the words, the timeline; what the panel is longer than them is left free under the timeline */
+/* the panel beside the words. The rows: the slip of a first edit, the words, the timeline; what the panel is longer than them is left free under the timeline */
 @media (min-width: 1101px) {
   .edit-page:is(.fxopen, .csopen, .ovopen, .askopen) .edoc { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto auto auto 1fr; column-gap: 18px; align-items: start; }
   .edit-page:is(.fxopen, .csopen, .ovopen, .askopen) .edoc > * { grid-column: 1; min-width: 0; }

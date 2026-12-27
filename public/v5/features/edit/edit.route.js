@@ -172,7 +172,7 @@ export async function mount(view, route) {
   const drawDoc = () => {
     const slot = $('#e-doc');
     if (!slot) return;
-    const args = { doc, clock, tab: ui.tab, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale, after: afterOf(), marked: ui.range ? selectionOf(doc, ui.range).words : ask.marked().length ? ask.marked() : part.marked().length ? part.marked() : ov.chosen(), fxNotes: fx.notes(), over: ov.marks(), caps: cs.slips(), loose: first.asking() ? {} : loose.slips(), first: first.text(), suggest: !s.approved && !s.draft.stale };
+    const args = { doc, clock, takes: id, tab: ui.tab, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale, after: afterOf(), marked: ui.range ? selectionOf(doc, ui.range).words : ask.marked().length ? ask.marked() : part.marked().length ? part.marked() : ov.chosen(), fxNotes: fx.notes(), over: ov.marks(), caps: cs.slips(), loose: first.asking() ? {} : loose.slips(), first: first.text(), suggest: !s.approved && !s.draft.stale };
     const ops = docDrawn?.slot === slot ? diffDocView(docDrawn.args, args) : null;
     const patched = ops && applyOps(slot, ops);
     if (patched) { if (docDrawn.rev !== s.draft.rev) lineActions.draw(); } // the sentence tools keep their own history and lock: the draft moved on
@@ -252,7 +252,7 @@ export async function mount(view, route) {
   }
   function showEdit() {
     if (poll) { clearInterval(poll); poll = null; }
-    view.innerHTML = editSkeleton({ pace: s.pacingOn, id });
+    view.innerHTML = editSkeleton({ pace: s.pacingOn });
     root = view.firstElementChild;
     keepSideInOrder();
     rebuild();
