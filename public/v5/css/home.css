@@ -9,7 +9,7 @@ details.band.tech-only:not([open]) { display: block; } /* no chip leads to a tec
 .band.small .band-row { padding-block: 4px; }
 .band.small .gain { display: none; }
 .hmore { display: none; }
-.brief-link { justify-self: start; min-height: 44px; margin: 0 0 8px; padding: 0; border: 0; background: none; color: var(--link); font-size: var(--fs-help); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.brief-link { min-height: 28px; margin: 0 0 0 16px; padding: 0; border: 0; background: none; color: var(--link); font-size: var(--fs-help); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .band-done .tlink { display: inline-flex; align-items: center; min-height: 44px; color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
 .band-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 14px; border-radius: var(--r); font-size: 13.5px; font-weight: 700; color: var(--warn-ink); cursor: pointer; list-style: none; }
 .band-chip::-webkit-details-marker { display: none; }
@@ -293,6 +293,7 @@ a.slot:hover, button.slot:hover { border-style: solid; background: var(--card); 
   .plat { font-size: 13px; }
   .queue li { grid-template-columns: 72px minmax(0, 1fr); gap: 8px 14px; padding: 12px; } /* the button stands beside the print: a shorter page */
   .queue li > .hf { grid-row: 1 / span 2; align-self: start; }
+  .brief-link { min-height: 44px; }
   .queue .btn { grid-column: 2; justify-content: center; white-space: normal; }
   /* the free days stand three in a row, a day with a video keeps its own line */
   .hm .wk .week { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 10px; }

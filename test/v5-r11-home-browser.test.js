@@ -98,7 +98,8 @@ test('the release 11 Home round', { skip, timeout: 540_000 }, async (t) => {
       assert.equal(await count(page, '.results h1'), 1);
       const [head, card, labels] = [await rectOf(page, '.res-title'), await rectOf(page, '.res-top > section'), await rectOf(page, '.labels')];
       t.diagnostic(`RESULTS ${width}: labels end ${Math.round(labels.y + labels.h)}, title ${Math.round(head.y)}..${Math.round(head.y + head.h)}, first card ${Math.round(card.y)}`);
-      assert.ok(card.y - (labels.y + labels.h) <= 56, `the first card is ${card.y - (labels.y + labels.h)} px under the labels`);
+      // release 10 had the first card 43 px under the labels
+      assert.ok(card.y - (labels.y + labels.h) <= 44, `the first card is ${card.y - (labels.y + labels.h)} px under the labels`);
       assert.equal(await sideways(page), 0);
       await shot(`r11-results-${width}`);
       await page.guards(width);
