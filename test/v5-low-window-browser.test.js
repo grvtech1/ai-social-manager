@@ -301,6 +301,9 @@ test('Edit, Check and Captions in his window', { skip, timeout: 870_000 }, async
     await evalJs('scrollTo(0, 0)');
     await still();
     await seen('edit-draft');
+    const first = (await boxes(top)).first[1];
+    t.diagnostic(`the first sentence starts at ${first} px`);
+    assert.ok(first <= 295, `with two lines over the player the first sentence starts at ${first} px`);
   });
 
   // ---- Check ----
