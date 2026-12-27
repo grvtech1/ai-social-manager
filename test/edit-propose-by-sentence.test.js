@@ -10,7 +10,8 @@ import { validateProposal } from '../src/content/edit-propose/validate.js';
 import { proposalContext } from '../src/content/edit-propose/context.js';
 import { acceptProposal, proposalView } from '../src/content/edit-propose/accept.js';
 import { getEditorDraft } from '../src/content/edit-drafts.js';
-import { TAKE_ID, item, makeCtx, makeProject, proposal } from './edit-propose-fixture.js';
+import { captionLinesFor } from '../src/content/caption-lines.js';
+import { TAKE_ID, item, makeCtx, makeProject, makeWords, proposal } from './edit-propose-fixture.js';
 import { jobFixture, storeProposal } from './edit-propose-job-helpers.js';
 
 const cut = (firstWord, lastWord) => item({ type: 'take.exclude', takeId: 't1', firstWord, lastWord });
@@ -71,4 +72,62 @@ test('still spelling only: other words, a number or a second fix of the same sen
   assert.match(validateProposal(proposal(fix('Claude is the paid AI.')), project, ctx).rejected[0].reason, /only fix spelling/);
   const twice = validateProposal(proposal(fix('Gemini is the free AI.'), fix('Gemni is the free Al.')), project, ctx);
   assert.deepEqual([twice.accepted.length, twice.rejected.length], [1, 1]);
+});
+
+/** The take's words with these five at 30 to 34, where the sentence s1:2 starts (second 15). */
+const TWICE = ['Gemni', 'matlab', 'matlab', 'free', 'AI'];
+const twiceWords = () => makeWords().map((w, k) => (k >= 30 && k < 35 ? { ...w, text: TWICE[k - 30] } : w));
+const saveWords = (f, words) => f.db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ takeLook: { seconds: 60 }, transcript: { source: 'fixture', method: 'manual', clock: 'file', words } }), TAKE_ID);
+function twiceFixture() {
+  const f = jobFixture({ withCues: false, patch: (pkg) => ({ ...pkg, takePlan: { ...pkg.takePlan, lines: pkg.takePlan.lines.map((l) => (l.id === 's1:2' ? { ...l, text: `${TWICE.join(' ')}.` } : l)) } }) });
+  saveWords(f, twiceWords());
+  return f;
+}
+const accept = (f, proposalId, pick) => acceptProposal({ db: f.db, settings: f.settings, contentId: f.contentId, proposalId, pick });
+
+test('a word cut and a spelling fix of one sentence: the cut words stay off the caption, whichever the AI wrote first', async () => {
+  const cutTwice = cut(31, 32);
+  const fix = item({ type: 'caption.override', cueIndex: 3, text: 'Gemini matlab matlab free AI.' }, 'Spelling of Gemini');
+  for (const items of [[fix, cutTwice], [cutTwice, fix]]) {
+    const f = twiceFixture();
+    const { jobId } = await storeProposal(f, items);
+    const { project } = accept(f, jobId, [0, 1]);
+    assert.equal(captionLinesFor(project.package, { [TAKE_ID]: twiceWords() }).lines.find((l) => l.id === 's1:2').text, 'Gemini free AI.');
+  }
+});
+
+/** The fixture where the closing point was told in a second take: the points keep one window each, in the first take. */
+const SECOND = 'ast_take_real_2';
+function twoTakes() {
+  const project = makeProject();
+  const plan = project.package.takePlan;
+  const lines = plan.lines.map((l) => (l.sceneId === 'cta' ? { ...l, takeId: SECOND, start: l.start - 50, end: l.end - 50 } : l));
+  return { ...project, package: { ...project.package, takePlan: { ...plan, lines, points: plan.points.map((p) => (p.sceneId === 'cta' ? { ...p, start: 55, end: 56 } : p)) } } };
+}
+const twoTakesCtx = () => makeCtx({ takes: { ...makeCtx().takes, [SECOND]: { words: makeWords().slice(0, 20), limitS: 10 } } });
+
+test('the closing told in another take is guarded there, and a quarter is counted of all that he says', () => {
+  const guarded = validateProposal(proposal(item({ type: 'take.exclude', takeId: 't2', firstWord: 3, lastWord: 4 })), twoTakes(), twoTakesCtx());
+  assert.match(guarded.rejected[0]?.reason ?? '', /touches the call to action/);
+  // 60 seconds are said, so 15 may go: three sentences of 5 seconds, not a fourth
+  const drops = ['l3', 'l5', 'l7', 'l9'].map((lineId) => item({ type: 'line.decision', lineId, decision: 'drop' }));
+  const { accepted, rejected } = validateProposal(proposal(...drops), twoTakes(), twoTakesCtx());
+  assert.equal(accepted.length, 3);
+  assert.match(rejected[0].reason, /at most a quarter/);
+});
+
+test('"leave" on a sentence he says takes it out like "drop", so it counts as a cut', () => {
+  const leave = ['l3', 'l5', 'l7', 'l9'].map((lineId) => item({ type: 'line.decision', lineId, decision: 'leave' }));
+  const { accepted, rejected } = validateProposal(proposal(...leave), makeProject(), makeCtx());
+  assert.deepEqual(accepted.map((a) => a.command.decision), ['drop', 'drop', 'drop']);
+  assert.match(rejected[0].reason, /at most a quarter/);
+});
+
+test('words cut by number are not cut when "Transcribe again" gave those numbers to other words', async () => {
+  const f = twiceFixture();
+  const { jobId } = await storeProposal(f, [cut(31, 32)]);
+  saveWords(f, twiceWords().map((w, k) => (k === 32 ? { ...w, text: 'free' } : k === 33 ? { ...w, text: 'AI' } : w)));
+  assert.throws(() => accept(f, jobId, [0]), (err) => err.status === 409);
+  saveWords(f, twiceWords());
+  assert.equal(accept(f, jobId, [0]).project.package.takePlan.wordCuts.length, 1);
 });

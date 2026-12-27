@@ -5,7 +5,7 @@
 // (including assertMovableRecording for a point.move). Nothing here saves a version, applies the draft or queues a job.
 import { z } from 'zod';
 import { invalid, notFound } from '../../core/errors.js';
-import { canonicalJson, parseJson } from '../../core/util.js';
+import { canonicalJson, parseJson, sha256 } from '../../core/util.js';
 import { getJob } from '../../jobs/queue.js';
 import { diffProjects } from '../edit-diff/index.js';
 import { commandsEditorDraft, getEditorDraft } from '../edit-drafts.js';
@@ -28,7 +28,8 @@ export const acceptBody = z.object({
 /** What the client sends to skip a proposal. */
 export const skipBody = z.object({ proposalId }).strict();
 
-const storedItem = z.object({ index: z.number().int().min(0).max(MAX_ITEMS - 1), command: z.unknown(), ask: z.unknown(), why: z.string().max(REASON_MAX), flags: z.array(z.string().max(40)).max(4) }).strict();
+/** said: the fingerprint of the words a word cut takes out. The cut names them by number, and "Transcribe again" may give those numbers to other words. */
+const storedItem = z.object({ index: z.number().int().min(0).max(MAX_ITEMS - 1), command: z.unknown(), ask: z.unknown(), why: z.string().max(REASON_MAX), flags: z.array(z.string().max(40)).max(4), said: z.string().length(64).optional() }).strict();
 const skippedItem = z.object({ index: z.number().int().min(0).max(MAX_ITEMS).nullable(), reason: z.string().max(300), kind: z.string().max(40).nullable().optional(), target: z.string().max(20).nullable().optional() }).strict();
 /** The stored proposal (a job's result), checked again every time it is read: it is only ever a claim. */
 const storedProposal = z.object({
@@ -68,7 +69,7 @@ function chosen(stored, pick) {
 }
 
 /**
- * The ticked items checked again against the CURRENT draft and database. Returns their commands, or throws: the billed route,
+ * The ticked items checked again against the CURRENT draft and database. Returns their commands in the order to apply them, or throws: the billed route,
  * "no longer fits" with each reason and its item number, or "changed" when what comes out is not what was stored.
  */
 function recheck(db, settings, contentId, draft, picked) {
@@ -77,7 +78,8 @@ function recheck(db, settings, contentId, draft, picked) {
   if (why) throw refused(why);
   const verdict = validateProposal({ items: picked.map((p) => ({ cmd: p.ask, why: p.why })), reply: '' }, draft.project, ctx);
   if (verdict.rejected.length > 0) throw noLongerFits(verdict.rejected.map((r) => ({ index: picked[r.index]?.index ?? null, reason: r.reason })));
-  const same = verdict.accepted.length === picked.length && verdict.accepted.every((a, i) => canonicalJson(a.command) === canonicalJson(picked[i].command));
+  const sameWords = (a, stored) => stored.said === undefined || stored.said === sha256(a.said ?? '');
+  const same = verdict.accepted.length === picked.length && verdict.accepted.every((a) => canonicalJson(a.command) === canonicalJson(picked[a.index].command) && sameWords(a, picked[a.index]));
   if (!same) throw stale();
   return verdict.accepted.map((a) => a.command);
 }

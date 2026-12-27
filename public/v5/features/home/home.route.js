@@ -52,7 +52,8 @@ const PAGE = html`<div class="wrap hm"><div class="day" id="day"><div class="dco
 
 // On a phone the thing that needs him comes first, then the topic box, the posting switch, the brief and the setup list; on a
 // wide window those stand on top. A setup list with only a technician's lines has no chip and only a quiet head: it stands at
-// the end of the page, out of the first screen. A part is moved only when its place changes: a move takes the focus away.
+// the end of the page, out of the first screen. A part is moved only when its place changes: a move takes the focus away, so
+// after a turn of the phone it is given back (the topic he types, an open question).
 function orderForWidth($, narrow = globalThis.matchMedia?.('(max-width: 640px)')) {
   let tech = false;
   const placeBand = () => {
@@ -70,13 +71,18 @@ function orderForWidth($, narrow = globalThis.matchMedia?.('(max-width: 640px)')
     placeBand();
   };
   place();
-  narrow?.addEventListener('change', place);
+  const turned = () => {
+    const on = document.activeElement;
+    place();
+    if (on !== document.activeElement) on?.focus({ preventScroll: true });
+  };
+  narrow?.addEventListener('change', turned);
   const technicianOnly = (next) => {
     if (next === tech) return;
     tech = next;
     placeBand();
   };
-  return Object.freeze({ technicianOnly, stop: () => narrow?.removeEventListener('change', place) });
+  return Object.freeze({ technicianOnly, stop: () => narrow?.removeEventListener('change', turned) });
 }
 
 export async function mount(view, route) {

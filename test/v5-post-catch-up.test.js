@@ -258,7 +258,7 @@ test('no offer: Try again is there as before; another post keeps its own', async
   const other = await open(t, missed({ video: videoWith({ posts: [MISSED, FAILED] }) }));
   assert.match(other.html('#p-states'), /data-after="tryAgain" data-key="youtube"/);
   const exportOnly = await open(t, missed({ mode: 'export_only' }));
-  assert.match(exportOnly.html('#p-states'), TRY);
+  assert.doesNotMatch(exportOnly.html('#p-states'), TRY, 'Export only: the app would send nothing');
 });
 
 // ---------- the question's subject goes while it is open (a reading that no press asked for): the wire by itself ----------
@@ -334,7 +334,7 @@ test('the model: a missed post’s Try again asks first, a failed one stays as i
 });
 
 test('without an offer, Try again on a missed post asks first and sends only from yes', async (t) => {
-  for (const over of [{ offers: [] }, { answer: null }, { mode: 'export_only' }]) {
+  for (const over of [{ offers: [] }, { answer: null }]) {
     const p = await open(t, missed(over));
     await again(p);
     await again(p);

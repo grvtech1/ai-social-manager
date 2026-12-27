@@ -128,13 +128,15 @@ export function postStates({ posts = [], approvals = [], versionId = null, curre
     const act = mayAgain && exportOnly ? withoutSend(offered) : offered;
     // Where Choose a new time is a button of this row, the line points at it instead of at "below".
     const byHand = act.more.some((a) => a.kind === 'postedMyself');
-    const why = row.state === 'failed' ? whyFailed(row, accounts?.[key], { tz, now, out: itemState === 'published', byHand }) : null;
+    const failed = row.state === 'failed' ? whyFailed(row, accounts?.[key], { tz, now, out: itemState === 'published', byHand }) : null;
+    // Export only: no button sends it again, so nothing here says to try again. A sign-in still has its own button.
+    const why = failed && mayAgain && exportOnly && !failed.connect ? Object.freeze({ ...failed, help: '' }) : failed;
     // What helps for this cause stands where the general line stood; with no such help, or about something else, the line stays.
     // A failed post that can be sent again says that one way, the one its button is for.
     const again = why && !text.say && act.primary?.kind === 'tryAgain' ? afterPost.says.again : text.todo;
     const said = act.primary?.kind === 'chooseTime' ? afterPost.says.missed : act.primary?.ask ? afterPost.says.missedTry : again;
     const waits = mayAgain && (exportOnly ? S.exportOnly : paused ? afterPost.says.againPaused : '');
-    const todo = why?.help && !text.say ? '' : waits || said;
+    const todo = waits || (why?.help && !text.say ? '' : said);
     return [Object.freeze({ key, name: P.rowName[key], postId: row.id, state: row.state, sent, earlier, ...text, todo, act, why, looked: lookedOf(row, { tz, now }) })];
   }));
 }

@@ -1,5 +1,6 @@
 // R5 P3a (plan 3, "Validation layers"): what the model answered is checked here, and only what passes is ever a command.
-// validateProposal(raw, project, ctx) -> { accepted: [{ index, command, why, flags }], rejected: [{ index, reason[, kind, target] }], reply }.
+// validateProposal(raw, project, ctx) -> { accepted: [{ index, command, why, flags[, said] }], rejected: [{ index, reason[, kind, target] }], reply }.
+// accepted is in the order the changes are applied (inOrder); said = the words a word cut takes out, as they were heard.
 // It never throws and changes nothing it is given. Layers, per item, in this order: forbidden names (publish, approve,
 // settings, files, prototype keys, size) -> the strict schema -> aliases back to real ids -> bounds against the real take
 // words and cues (hook and call to action untouched, at most a quarter of the spoken time cut, captions spelling only)
@@ -101,12 +102,14 @@ function worldOf(project, ctx) {
   const plan = pkg.takePlan;
   const windows = (Array.isArray(plan?.points) ? plan.points : []).filter((w) => typeof w?.sceneId === 'string' && finite(w.start) && finite(w.end) && w.end > w.start).map((w) => ({ sceneId: w.sceneId, takeId: w.takeId, start: w.start, end: w.end }));
   const lines = (Array.isArray(plan?.lines) ? plan.lines.slice(0, MAX_LINES) : []).filter((l) => typeof l?.id === 'string');
+  // Cut sentence by sentence, a point is told where its kept sentences are, in any take; its window is only one stretch of one take.
+  const told = plan?.engine === 'lines' && Array.isArray(plan.lines) ? plan.lines.filter((l) => l?.status === 'kept' && finite(l.start) && finite(l.end) && l.end > l.start) : windows;
   const guarded = scenes.flatMap((s, i) => (i === 0 || s?.role === 'hook' ? [[s.id, 'the hook']] : s?.role === 'cta' ? [[s.id, 'the call to action']] : []));
-  const spokenS = windows.filter((w) => typeof w.takeId === 'string').reduce((sum, w) => sum + (w.end - w.start), 0);
+  const spokenS = told.filter((w) => typeof w.takeId === 'string').reduce((sum, w) => sum + (w.end - w.start), 0);
   return {
     aliases: aliasesFor(project, takes.map((t) => t.id)),
     takes: new Map(takes.map((t) => [t.id, t])),
-    scenes, windows, cues: shownCues(ctx),
+    scenes, windows, told, cues: shownCues(ctx),
     lines: new Map(lines.map((l) => [l.id, l])),
     guarded: new Map(guarded),
     cutLimitS: MAX_CUT_SHARE * spokenS,
@@ -117,7 +120,7 @@ function worldOf(project, ctx) {
 }
 
 const span = (from, to) => (finite(from) && finite(to) && to > from ? to - from : 0);
-const touched = (world, takeId, from, to) => world.windows.filter((w) => w.takeId === takeId && world.guarded.has(w.sceneId) && from < w.end && to > w.start).map((w) => world.guarded.get(w.sceneId))[0] ?? null;
+const touched = (world, takeId, from, to) => world.told.filter((w) => w.takeId === takeId && world.guarded.has(w.sceneId) && from < w.end && to > w.start).map((w) => world.guarded.get(w.sceneId))[0] ?? null;
 const touches = (what) => ({ reason: `This change touches ${what}` });
 const plainCheck = (command) => ({ command, context: {}, cutS: 0, flags: [] });
 
@@ -125,7 +128,9 @@ function lineCheck(command, world) {
   const line = world.lines.get(command.lineId);
   if (!line) return { reason: 'That script line does not exist' };
   if (command.decision !== null && world.guarded.has(line.sceneId)) return touches(world.guarded.get(line.sceneId));
-  return { ...plainCheck(command), cutS: command.decision === 'drop' ? span(line.start, line.end) : 0 };
+  // The editor takes a sentence he says out for "leave" too: it is that same cut, and is counted as one.
+  const decision = command.decision === 'leave' && line.status === 'kept' ? 'drop' : command.decision;
+  return { ...plainCheck({ ...command, decision }), cutS: decision === 'drop' ? span(line.start, line.end) : 0 };
 }
 
 function excludeCheck(command, world) {
@@ -143,7 +148,7 @@ function excludeCheck(command, world) {
   // The model's short cut becomes the cut he makes by hand: an excluded range would make the join drop the whole telling of
   // that sentence (edit-words.js), and the Edit screen would not show it.
   const cut = { type: 'words.cut', takeId: command.takeId, ranges: [{ firstWord, lastWord }], cut: true };
-  return { ...plainCheck(cut), context: { takeWords: take.words }, cutS: to - from };
+  return { ...plainCheck(cut), context: { takeWords: take.words }, cutS: to - from, said: take.words.slice(firstWord, lastWord + 1).map((w) => w.text).join(' ') };
 }
 
 function trimCheck(command, world) {
@@ -252,7 +257,7 @@ function judge(item, state, world) {
   if (state.cutS + prepared.cutS > world.cutLimitS + 1e-9) return { reason: 'Too much cut: suggestions may remove at most a quarter of the spoken time' };
   const ran = dryRun(state.project, prepared);
   if (ran.reason) return ran;
-  return { project: ran.next, command: ran.command, why, flags: prepared.flags, cutS: prepared.cutS };
+  return { project: ran.next, command: ran.command, why, flags: prepared.flags, cutS: prepared.cutS, said: prepared.said };
 }
 
 const ALIAS = /^[plt][1-9]\d{0,3}$/;
@@ -272,8 +277,20 @@ function step(state, item, index, world) {
   const done = judge(item, state, world);
   if (done.reason) return { ...state, rejected: [...state.rejected, no(index, done.reason, summaryOf(item, world))] };
   const seen = [...state.seen, { index, canonical: canonicalJson(done.command), keys: targetsOf(done.command) }];
-  const accepted = [...state.accepted, { index, command: done.command, why: done.why, flags: done.flags }];
+  const accepted = [...state.accepted, { index, command: done.command, why: done.why, flags: done.flags, ...(done.said === undefined ? {} : { said: done.said }) }];
   return { accepted, rejected: state.rejected, project: done.project, seen, cutS: state.cutS + done.cutS };
+}
+
+/**
+ * The items as [item, index] in the order they are applied. On captions that belong to their sentences a spelling fix comes before the cuts: it was
+ * written for the sentence as the AI read it, and a cut after it takes its words off the caption again (caption-lines.js). After the
+ * cut, the fix would put the cut words back on the screen.
+ */
+function inOrder(items, world) {
+  const all = items.map((item, index) => [item, index]);
+  if (world.captionSource !== 'sentences') return all;
+  const isFix = ([item]) => item?.cmd?.type === 'caption.override';
+  return [...all.filter(isFix), ...all.filter((x) => !isFix(x))];
 }
 
 function check(raw, project, ctx) {
@@ -284,7 +301,7 @@ function check(raw, project, ctx) {
   const world = worldOf(project, ctx);
   if (!world) return outcome([], [no(null, 'The project could not be read')], '');
   const looked = raw.items.slice(0, MAX_ITEMS);
-  const end = looked.reduce((state, item, index) => step(state, item, index, world), { accepted: [], rejected: [], project, seen: [], cutS: 0 });
+  const end = inOrder(looked, world).reduce((state, [item, index]) => step(state, item, index, world), { accepted: [], rejected: [], project, seen: [], cutS: 0 });
   const ignored = raw.items.length - looked.length;
   const rejected = ignored > 0 ? [...end.rejected, no(MAX_ITEMS, `${ignored} more changes were ignored: at most ${MAX_ITEMS} at a time`)] : end.rejected;
   return outcome(end.accepted, rejected, typeof raw.reply === 'string' ? plainText(raw.reply, REPLY_MAX) : '');

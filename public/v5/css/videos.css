@@ -72,6 +72,7 @@
 /* phones: the title has the full width, the state and the action share the line under it; 2 looks per row */
 @media (max-width: 640px) {
   .videos-page { padding-bottom: 32px; }
+  .videos-page h1.sec { margin-top: 14px; font-size: 29px; } /* "2 videos did not go out" is one line, and three videos fit on the first screen */
   .vtabs { gap: 6px; }
   .vtab { padding: 0 8px 0 12px; font-size: var(--fs-body); }
   .vgrid { gap: 10px; }
