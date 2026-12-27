@@ -41,6 +41,7 @@ export const button = (dataset, extra = {}) => ({ dataset, id: '', disabled: fal
  * over.reads: more answers, by address (one that throws is a read that failed).
  * over.files: his files, as a file over his words needs them (over-words.js overFile).
  * over.proposal(state): what GET .../editor/proposal answers ("Ask for changes"); its ticked commands are really applied. over.running: another wish of this video is at work.
+ * over.saveSettings(body): the settings are changed (PUT /api/settings). over.hostname: the address the page was opened on (the laptop's own, if not given).
  * over.canvas(): the canvas the page measures its letters with; without it they are only counted.
  * over.realCommands: false = every command is just counted (no package change).
  */
@@ -80,6 +81,7 @@ export function server(over = {}) {
   const refused = (status, error) => ({ ok: false, status, json: async () => ({ ok: false, error }) });
   const keep = (next) => { state.undo = [...state.undo, state.pkg]; state.redo = []; state.pkg = next; state.rev += 1; };
   const doWrite = (path, body) => {
+    if (path === '/api/settings') return reply(over.saveSettings?.(body) ?? {});
     if (path.endsWith('/propose')) return reply({ jobId: 'job_1', status: 'queued', alreadyRunning: over.running === true });
     if (path.endsWith('/proposal/skip')) return reply({ proposal: { id: body.proposalId, state: 'skipped' } });
     if (path.endsWith('/proposal/accept')) {
@@ -164,7 +166,7 @@ export async function open(t, over = {}) {
   };
   const keys = place('keys');
   const win = place('window');
-  win.location = { hash: '' };
+  win.location = { hash: '', hostname: over.hostname ?? '127.0.0.1' };
   const app = server(over);
   const saved = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch, requestAnimationFrame: globalThis.requestAnimationFrame, cancelAnimationFrame: globalThis.cancelAnimationFrame };
   const frames = [];
