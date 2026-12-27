@@ -111,6 +111,7 @@
 .pdecide.post-fold .pd-acts { margin-top: 6px; }
 .p-off { list-style: none; display: grid; gap: 2px; margin-top: 8px; font-size: var(--fs-help); color: var(--ink2); }
 .pr-t.wrap { white-space: normal; max-width: none; margin: 0; padding: 0; } /* .wrap is also the page column (home.css) */
+#ph-caption .pr-t.wrap { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; } /* a locked caption is two lines, not the whole post */
 .pl-nums { font-weight: 700; }
 
 /* Edit: a chip says why a platform cannot take the video, on two lines when it names three */

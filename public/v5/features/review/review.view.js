@@ -85,7 +85,8 @@ export function reviewView(m, { slots = [], changed = false, notice = '' } = {})
   const inReview = m.kind === 'review';
   const inBox = inReview && slots.length > 0;
   const head = inReview ? R.heading : (m.versionNo ? fmt(R.approved, { n: m.versionNo }) : R.approvedNoNo);
-  const places = inReview ? (slots.length ? slots.map((_, i) => html`<div class="rv-slot" id="rv-slot-${i}"></div>`) : html`<p class="muted rv-older">${R.olderApp}</p>`) : '';
+  // A failed make leaves nothing to approve, so there is no Approve box.
+  const places = inReview && m.problem !== 'makeFailed' ? (slots.length ? slots.map((_, i) => html`<div class="rv-slot" id="rv-slot-${i}"></div>`) : html`<p class="muted rv-older">${R.olderApp}</p>`) : '';
   const watch = inReview && m.videoUrl && (!m.problem || m.problem === 'noChecks');
   const judged = !['noVideo', 'notMade', 'makeFailed'].includes(m.problem);
   const more = html`${seenPanel()}${factsOf(m)}${claimsPanel(m.claims)}${sourcesPanel(m.sources)}${judged ? html`${passedView(m)}${yoursView(m, { inBox, done: !inReview })}` : ''}`;

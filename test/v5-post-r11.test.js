@@ -135,6 +135,7 @@ test('a failed make with no button says where he can make it again', () => {
   assert.match(presenter, /Make it again on the Make screen\./);
   assert.match(presenter, /href="#\/make\/c1"/);
   assert.match(page({}), /You can make it again on this page\./);
+  assert.doesNotMatch(String(reviewView(reviewModel(video({}), { tz: TZ }), { slots: [{}] })), /rv-slot/, 'nothing to approve: there is no video');
 });
 
 test('posting by hand is one folded line under the posts, and stands open while it asks', () => {

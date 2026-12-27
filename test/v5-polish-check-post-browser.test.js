@@ -79,6 +79,7 @@ async function prepare(db, seed) {
     db.run("UPDATE approvals SET revoked_at = ?, revoked_reason = 'superseded by v2' WHERE content_id = ?", dayOf(22), id);
     db.run("UPDATE content_items SET state = 'review_required', approved_version_id = NULL WHERE id = ?", id); // a later make failed
     db.run("UPDATE renders SET status = 'failed' WHERE content_id = ?", id);
+    db.run('DELETE FROM qc_reports WHERE content_id = ?', id); // nothing was made, so nothing was checked
   }
   db.run("UPDATE content_versions SET created_by = 'import' WHERE content_id = ?", ids.imported);
   const ai = db.get('SELECT v.id, v.package_json FROM content_versions v JOIN content_items c ON c.current_version_id = v.id WHERE c.id = ?', ids.presenter);
@@ -148,6 +149,7 @@ test('Check and Post: each state says itself, with at most one black button in t
     await each(failedMake, name, id, async () => {
       assert.equal(await textOf(page, '#view p.say.bad:not([hidden])'), says);
       assert.equal(await count(page, `#view p.say.bad a[href="#/make/${id}"]`), link);
+      assert.equal(await count(page, '#view .rv-slot'), 0, 'no Approve box on a video that was not made');
     });
   }
   await each(check, 'check-approved', ids.ready, async () => {
@@ -216,6 +218,7 @@ test('Check and Post: each state says itself, with at most one black button in t
   assert.match(await textOf(page, '#p-states'), /Press Try again to send it now\./);
   await failed('post-failed-words', ids.words, /YouTube refused the title or caption\./, 'I posted it myself');
   assert.equal(await count(page, '#post-go'), 0, 'nothing offers to send the same words');
+  assert.ok(await page.evalJs('document.querySelector("#ph-caption .pr-t").getBoundingClientRect().height') <= 60, 'a locked caption is two lines');
   assert.equal(await page.evalJs('document.querySelector("#p-where").hidden'), true);
   assert.match(await textOf(page, '#p-before [data-bg="toggle"]'), /^See them/);
   // posting by hand: one folded line, opened by keyboard
