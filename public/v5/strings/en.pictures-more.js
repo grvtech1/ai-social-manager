@@ -83,7 +83,8 @@ export const MORE = Object.freeze({
     checkFailed: 'The checks did not start: {why}',
   }),
   share: Object.freeze({
-    open: 'Copy or save',
+    open: 'Share',
+    openLabel: 'Share: copy the caption or save the pictures',
     title: 'For another app',
     copy: 'Copy the caption',
     copyHelp: 'The caption with its hashtags.',
