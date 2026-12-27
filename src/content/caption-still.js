@@ -12,7 +12,7 @@ import { insideDir } from '../core/safe-paths.js';
 import { canonicalJson, parseJson } from '../core/util.js';
 import { mediaUrl } from '../web/http.js';
 import { getEditorDraft } from './edit-drafts.js';
-import { withEditSettings } from './edit-settings.js';
+import { withEditSettings } from '../media/edit-settings.js';
 import { presenterMode } from './presenter.js';
 import { currentVersion } from './store.js';
 
