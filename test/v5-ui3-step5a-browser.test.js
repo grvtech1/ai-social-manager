@@ -91,7 +91,7 @@ test('UI3 step 5a: Videos, Home "Later", Results and Settings', { skip, timeout:
         assert.equal(await focused(page), 'h2#res-all-title');
         assert.equal(await count(page, '.res-table'), 0);
         assert.equal(await count(page, '[data-pick]:disabled'), 0);
-        for (const box of ['.res-pick', '.res-which summary', '.res-more > summary']) assert.ok((await rectOf(page, box)).h >= 44, box);
+        for (const box of ['.res-pick', '.res-which summary', '[data-res-fold=more] > summary']) assert.ok((await rectOf(page, box)).h >= 44, box); // 'More numbers' is a folded line now
         await page.guards(width);
       } finally { await changed.off(); }
     });
