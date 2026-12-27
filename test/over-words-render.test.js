@@ -75,7 +75,7 @@ test('his files over his words are in the finished video: on the frames of the w
   const [begins, ends] = [s.lay.A.words[gone.first].start, s.lay.A.words[gone.last].end];
   const planned = pkg();
   const left = { takeId: s.takes.A, fromWord: gone.first, toWord: gone.last, from: begins, to: ends, look: 'file', by: 'owner', file: { assetId: 'ast_red', start: 0, place: 'full' } };
-  addVersion(s.db, s.item.id, { ...planned, editSettings: { ...planned.editSettings, inserts: [...planned.editSettings.inserts, left] } }, { createdBy: 'test' });
+  addVersion(s.db, s.item.id, { ...planned, presenter: { ...planned.presenter, assetId: joined.assetId }, editSettings: { ...planned.editSettings, inserts: [...planned.editSettings.inserts, left] } }, { createdBy: 'test' });
   const { runs, left: without } = overRuns(clipGeometry(clip), fileInserts(pkg()));
   const runOf = (line) => runs.find((r) => r.insert.takeId === s.takes[line === 'cta:2' ? 'B' : 'A'] && r.insert.fromWord >= s.lay[line === 'cta:2' ? 'B' : 'A'].index[line].first && r.insert.fromWord <= s.lay[line === 'cta:2' ? 'B' : 'A'].index[line].last);
   const render = async () => {
