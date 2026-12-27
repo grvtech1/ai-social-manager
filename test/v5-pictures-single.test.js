@@ -88,3 +88,46 @@ test('an approved single is saved, not posted; the folder is named', async () =>
   await flow.press('export');
   assert.match(flow.state().done, /made-up-folder/);
 });
+
+/** A description box whose save is held until release(). */
+function held() {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const app = { raw: single(), sent: [], kept: '' };
+  const flow = createAlt({
+    calls: { saveAlt: async (body) => { app.sent.push(body); await gate; app.raw = single({ spec: { ...app.raw.spec, altText: body.altText } }); } },
+    editor: { saveNow: async () => true, view: () => ({ can: true, locked: false }) },
+    reload: async () => {}, raw: () => app.raw, kept: { read: () => app.kept, keep: (t) => { app.kept = t; } },
+  });
+  return { app, flow, release };
+}
+
+test('words typed while the description saves are not thrown away: they stay in the box, unsaved, and Approve waits', async () => {
+  const { app, flow, release } = held();
+  flow.typed('A first description');
+  const saving = flow.save();
+  flow.typed('A first description, and more');
+  release();
+  await saving;
+  assert.equal(app.sent[0].altText, 'A first description', 'what was in the box when he pressed');
+  assert.equal(flow.state().text, 'A first description, and more');
+  assert.equal(app.kept, 'A first description, and more', 'still kept in this browser');
+  assert.equal(flow.block(), S.altUnsaved);
+  assert.equal(flow.state().say, S.altSavedPart);
+  assert.equal(flow.state().busy, false);
+  await flow.save();
+  assert.equal(app.sent[1].altText, 'A first description, and more');
+  assert.equal(flow.state().say, S.altSaved);
+  assert.equal(app.kept, '');
+});
+
+test('going back to the old description while the new one saves is still an unsaved change', async () => {
+  const { app, flow, release } = held();
+  flow.typed('New words');
+  const saving = flow.save();
+  flow.typed('A made up chart');
+  release();
+  await saving;
+  assert.equal(app.kept, 'A made up chart');
+  assert.equal(flow.block(), S.altUnsaved);
+});

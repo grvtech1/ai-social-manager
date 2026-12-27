@@ -6,7 +6,6 @@ import { MAX_LINES, rank, isKeysWord, screenLines, jobLines, settingLines, video
 import { ROUTES } from '../public/v5/core/routes.js';
 import { screenName } from '../public/v5/core/page-title.js';
 import { linesView, keysView, noteText, saidText } from '../public/v5/ui/find.view.js';
-import { createFindSources } from '../public/v5/ui/find.sources.js';
 import { FIND, JOBS, KEY_LIST, SCREEN_WORDS } from '../public/v5/strings/en.find-all.js';
 import { fieldHref, resolveTarget } from '../public/v5/features/settings/settings.model.js';
 import { viewOfAddress } from '../public/v5/features/files/files.model.js';
@@ -14,6 +13,8 @@ import { DEFS } from '../public/v2/features/automations/automations.defs.js';
 import { STRINGS as OLD } from '../public/v2/strings/en.js';
 import { parseHash } from '../public/v2/core/route-parse.js';
 
+globalThis.document ??= { querySelector: () => null }; // the shell's api looks for the page's own tag when it loads; the test hands over its own api
+const { createFindSources } = await import('../public/v5/ui/find.sources.js');
 const app = { routes: ROUTES, nameOf: screenName };
 const quiet = () => { const was = console.error; console.error = () => {}; return () => { console.error = was; }; };
 
@@ -40,8 +41,8 @@ test('the 13 automatic jobs have the names of the older page, and each leads to 
     const [line] = jobLines(name, fieldHref);
     assert.equal(line.label, name);
     assert.ok(line.sub.length > 10, 'it says whether it is a switch or a button');
-    if (line.href.startsWith('/?')) continue;
     const at = parseHash(line.href);
+    if (id === 'imageposts') { assert.deepEqual([at.name, at.params], ['pictures', { daily: '1' }]); continue; }
     assert.equal(at.name, 'settings', id);
     assert.notEqual(line.href, '#/settings', `${id}: the setting it names is not on the screen`);
     const target = resolveTarget(at.rest, at.params);
@@ -109,6 +110,10 @@ test('the markup escapes every value and marks one line; the note and the spoken
   assert.equal(saidText({ lines, busy: false }), '2 results');
   assert.equal(saidText({ lines: [], busy: true }), '', 'nothing is announced while it still reads');
   assert.equal(saidText({ lines: [], busy: false }), FIND.noResults);
+  const unread = noteText({ lines: [], query: 'zzz', busy: false, failed: ['files'] });
+  assert.match(unread, /^Could not read your files/);
+  assert.doesNotMatch(unread, /zzz/, 'what was not read cannot be called missing');
+  assert.equal(saidText({ lines: [], busy: false, failed: ['files'] }), unread);
 });
 
 /** The reads on a rig: answers by path, one clock the test turns. */

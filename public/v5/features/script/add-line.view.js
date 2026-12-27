@@ -1,5 +1,5 @@
 // UI3, Script screen: "Add a line for something I show", under the lines. Pure: state + ui.addLine in, markup out; every value
-// is escaped by core/html.js. Styles: css/make-files.css (al-). The controller is ctl.add-line.js.
+// is escaped by core/html.js. Styles: css/script.css (al-). The controller is ctl.add-line.js.
 import { html } from '../../core/html.js';
 import { fmt } from '../../strings/en.js';
 import { ADD_LINE as A, OWN_FILE as O } from '../../strings/en.make-files.js';
@@ -38,6 +38,7 @@ const PHASES = Object.freeze({
   loading: () => html`<p class="say" role="status">${A.loading}</p>`,
   failed: (state, add) => html`<p class="say bad" role="alert">${add.error}</p><div class="acts"><button type="button" class="btn sm" data-al="again">${A.again}</button><button type="button" class="btn sm" data-al="close">${A.keep}</button></div>`,
   ready: formView,
+  closed: () => html`<p class="al-note">${A.posted}</p><div class="acts"><button type="button" class="btn sm" data-al="close">${A.keep}</button></div>`,
 });
 
 /** The button, or the open slip; what the last save did stands above it. */

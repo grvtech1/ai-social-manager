@@ -3,18 +3,21 @@
 import { fmt } from '../../strings/en.js';
 import { TAKES } from '../../strings/en.takes.js';
 import { clockText, isWhole, namedText, partsOf, partsUnder, wordsOf } from './marks.model.js';
+import { pointNumbers } from './point-numbers.model.js';
 import { activeJobs, failedLines, hearingOf, whereText, workLine } from './work.model.js';
 
 const FRAMES = 6;
 const WHEN = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
 const MISSED_FROM = 1.5; // seconds of speech with no words that are worth saying
 
-/** The parts the choice uses: [{ takeId, start, end, n }], and whether it counts lines or points. */
-function usedOf(plan) {
-  if (!plan) return { unit: 'line', parts: [] };
+/** The parts the choice uses: [{ takeId, start, end, n }], n = the number of the script line (point) it is in. */
+function usedOf({ plan, lines: scenes }) {
+  if (!plan) return { parts: [] };
   const lines = plan.engine === 'lines' && Array.isArray(plan.lines);
-  const rows = (lines ? plan.lines : plan.points ?? []).map((row, i) => ({ takeId: row.takeId, start: row.start, end: row.end, n: i + 1, kept: !lines || row.status === 'kept' }));
-  return { unit: lines ? 'line' : 'point', parts: rows.filter((r) => r.kept && r.takeId) };
+  const source = lines ? plan.lines : plan.points ?? [];
+  const number = pointNumbers(scenes, source);
+  const rows = source.map((row) => ({ takeId: row.takeId, start: row.start, end: row.end, n: number(row), kept: !lines || row.status === 'kept' }));
+  return { parts: rows.filter((r) => r.kept && r.takeId) };
 }
 
 /** What plays of the takes: each piece without its cut-outs (a choice made point by point: the used parts). */
@@ -58,8 +61,8 @@ function stripOf({ answer, words, active, used }, take, n) {
   const exclude = take.exclude ?? [];
   const out = exclude.some((r) => isWhole(r, take.seconds));
   const usedParts = used.parts.filter((p) => p.takeId === take.id);
-  const numbers = usedParts.map((p) => p.n);
-  const named = numbers.length ? namedText(used.unit, numbers) : '';
+  const numbers = [...new Set(usedParts.map((p) => p.n))];
+  const named = numbers.length ? namedText(numbers) : '';
   const inPlan = Boolean(answer.plan) && JSON.stringify(answer.plan).includes(`"${take.id}"`);
   const busy = active.length > 0;
   const hearable = !take.transcript || Boolean(answer.kaggle || answer.offlineSpeech);
@@ -72,7 +75,7 @@ function stripOf({ answer, words, active, used }, take, n) {
     ...stateOf(answer, active, take),
     sound: soundOf(take),
     saysText: take.transcript && found?.says ? fmt(words.lines === 1 ? TAKES.saysOne : TAKES.says, { n: found.says.length, m: words.lines }) : '',
-    used: numbers.length ? Object.freeze({ numbers, unit: used.unit, parts: usedParts, what: named, text: fmt(TAKES.usedFor, { what: named }) }) : null,
+    used: numbers.length ? Object.freeze({ numbers, parts: usedParts, what: named, text: fmt(TAKES.usedFor, { what: named }) }) : null,
     out,
     outText: out ? (named ? fmt(TAKES.outUsed, { what: named }) : TAKES.outNot) : '',
     hasWords: Boolean(take.transcript),
@@ -131,7 +134,7 @@ function choiceOf({ answer, words, active, used, changed }) {
 /** id: the video; answer: GET .../takes; words: GET .../takes/words (or null); jobs: GET /api/jobs; video: { approved, finished }. */
 export function takesModel({ id = null, answer, words, jobs, video, changed, keepFirst = null }) {
   const active = activeJobs(answer, jobs, id);
-  const used = usedOf(answer.plan);
+  const used = usedOf(answer);
   const recorded = [...answer.takes].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const strips = recorded.map((take, i) => stripOf({ answer, words, active, used }, take, i + 1));
   // The one put on top when the screen opened stays there: nothing moves under his hand.
@@ -141,7 +144,7 @@ export function takesModel({ id = null, answer, words, jobs, video, changed, kee
   const { plan, joined } = answer;
   // A stuck choice can still be put in: the join reads what is left out (story-plan.js planStoryJoin).
   const waits = Boolean(plan) && !finished && (!choice || choice.stuck) && !active.length && !(joined && joined.madeAt >= plan.madeAt);
-  const lost = waits ? (plan.lines ?? []).filter((l) => l.status === 'missing' && !l.decision).length : 0;
+  const lost = waits ? new Set((plan.lines ?? []).filter((l) => l.status === 'missing' && !l.decision).map((l) => l.sceneId ?? l.id)).size : 0;
   return Object.freeze({
     strips: Object.freeze(first ? [first, ...strips.filter((s) => s !== first)] : []),
     first: first?.id ?? null,

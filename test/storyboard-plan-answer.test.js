@@ -11,6 +11,7 @@ import { addVersion } from '../src/content/store.js';
 import { aiClipChoices, clipsMinutes } from '../src/cloud/ai-clips.js';
 import { ENGINES } from '../src/cloud/ai-clips-rules.js';
 import { nowIso } from '../src/core/util.js';
+import { narrationFingerprint } from '../src/media/tts-indicf5.js';
 import { enqueue } from '../src/jobs/queue.js';
 import { settingsFor } from './helpers.js';
 import { callRoute, planVideo } from './plan-hold-helpers.js';
@@ -23,14 +24,14 @@ function answerOf(v, opts) {
   return callRoute(router, 'GET', `/api/content/${v.id}/storyboard`, undefined, opts);
 }
 
-/** A voice made for this script: the pinned voice with each line's start and end (4 seconds each). */
+/** A voice made for this script: the pinned voice with the mark of its words and each line's start and end (4 seconds each). */
 function addVoice(v) {
   const pkg = v.pkg();
   const scenes = pkg.scenes.map((s, i) => ({ id: s.id, start: i * 4, end: i * 4 + 4 }));
   v.db.run(
     `INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, illustrative, privacy_checked, content_id, meta_json, created_at)
      VALUES ('ast_voice1', 'voice_narration', 'voice.wav', 'voice.wav', 'abc', 'generated', 'owned', '[]', 1, 0, 1, ?, ?, ?)`,
-    v.id, JSON.stringify({ scenes }), nowIso(),
+    v.id, JSON.stringify({ narrationFingerprint: narrationFingerprint(pkg.scenes), scenes }), nowIso(),
   );
   addVersion(v.db, v.id, { ...pkg, voice: { ...pkg.voice, narrationAssetId: 'ast_voice1' } }, { createdBy: 'test' });
 }

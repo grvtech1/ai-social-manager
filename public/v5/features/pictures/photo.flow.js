@@ -26,7 +26,7 @@ export function createPhoto({ calls, editor, reload, raw, kept, at = () => 0, on
 
   /** What he types or ticks. Silent: the box already shows it. */
   function typed(name, value) {
-    if (!(name in st) || st.busy.startsWith('own')) return;
+    if (!(name in st) || (st.busy.startsWith('own') && !KEPT.includes(name))) return; // his words are always taken; a tick is not changed mid-way
     assign({ [name]: value });
     if (KEPT.includes(name)) kept.keep(name, value);
   }
@@ -72,17 +72,21 @@ export function createPhoto({ calls, editor, reload, raw, kept, at = () => 0, on
   }
 
   const read = async () => { try { await reload(); return true; } catch { return false; } };
-  /** `sent` = 'cover', 'slide' or 'own'. The sheet closes, unless he has turned it to the other way meanwhile. */
-  const done = (sent, say) => {
-    for (const k of SENT[sent]) if (KEPT.includes(k)) kept.keep(k, '');
+  /** His words as they go with a request. */
+  const nowSaid = () => Object.freeze({ heading: st.heading, line: st.line, credit: st.credit });
+  /** `sent` = 'cover', 'slide' or 'own'; `said` = the words that went with it: a box he has typed in since is left as it is.
+   * The sheet closes, unless he has turned it to the other way meanwhile. */
+  const done = (sent, said, say) => {
+    const gone = SENT[sent].filter((k) => !KEPT.includes(k) || st[k] === said[k]);
+    for (const k of gone) if (KEPT.includes(k)) kept.keep(k, '');
     const way = sent === 'own' ? 'own' : 'real';
-    set({ ...Object.fromEntries(SENT[sent].map((k) => [k, EMPTY[k]])), picked: null, error: '', busy: '', open: st.way === way ? false : st.open, say });
+    set({ ...Object.fromEntries(gone.map((k) => [k, EMPTY[k]])), picked: null, error: '', busy: '', open: st.way === way ? false : st.open, say });
   };
   /** A request failed: the reason, or (no clear reply) what the app holds now. `arrived()` = the picture is there. */
-  async function failed(err, arrived, sent, say) {
+  async function failed(err, arrived, sent, said, say) {
     const known = await read();
     if (!lostReply(err)) { set({ busy: '', error: fmt(P.failed, { why: whyText(err) }) }); return; }
-    if (known && arrived()) done(sent, say);
+    if (known && arrived()) done(sent, said, say);
     else set({ busy: '', error: P.unsure });
   }
 
@@ -95,10 +99,11 @@ export function createPhoto({ calls, editor, reload, raw, kept, at = () => 0, on
     if (stop) { set({ busy: '', error: stop }); return; }
     const doc = editor.doc();
     const before = pictureSignature(doc);
+    const said = nowSaid();
     const body = photoBody({ title: row.title, use, heading: st.heading, line: st.line, after: afterOf(doc, st.picked, at()) }, captionMax(raw()));
-    try { await calls.addPhoto(body); } catch (err) { await failed(err, () => pictureSignature(editor.doc()) !== before, use, P.addedPhoto); return; }
+    try { await calls.addPhoto(body); } catch (err) { await failed(err, () => pictureSignature(editor.doc()) !== before, use, said, P.addedPhoto); return; }
     await read();
-    done(use, P.addedPhoto);
+    done(use, said, P.addedPhoto);
   }
 
   async function addOwn() {
@@ -119,10 +124,11 @@ export function createPhoto({ calls, editor, reload, raw, kept, at = () => 0, on
       return;
     }
     const doc = editor.doc();
-    const body = shotBody({ assetId: asset.id, kind, heading: st.heading, line: st.line, credit: st.credit, after: afterOf(doc, st.picked, at()) }, captionMax(raw()));
-    try { await calls.addShot(body); } catch (err) { await failed(err, () => hasAsset(editor.doc(), asset.id), 'own', P.addedOwn); return; }
+    const said = nowSaid();
+    const body = shotBody({ assetId: asset.id, kind, ...said, after: afterOf(doc, st.picked, at()) }, captionMax(raw()));
+    try { await calls.addShot(body); } catch (err) { await failed(err, () => hasAsset(editor.doc(), asset.id), 'own', said, P.addedOwn); return; }
     await read();
-    done('own', P.addedOwn);
+    done('own', said, P.addedOwn);
   }
 
   return Object.freeze({ state: () => st, typed, choose, file, open, close, search, use: usePhoto, addOwn, /** He opened the slides again: an old sentence is not news. */ quiet() { assign({ say: '' }); } });

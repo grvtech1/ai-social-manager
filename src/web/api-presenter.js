@@ -8,6 +8,7 @@ import { newId, parseJson, safeFilename } from '../core/util.js';
 import { paths } from '../config.js';
 import { currentVersion } from '../content/store.js';
 import { assertPlanSeen } from '../content/plan-approval.js';
+import { assertEditSaved } from '../content/edit-drafts.js';
 import { PRESENTER_KIND, setPresenter, setSceneClip, setSceneMotion, setScenePage, recordingNeededFor, hasOwnNarration } from '../content/presenter-actions.js';
 import { setBroll } from '../content/presenter.js';
 import { capturePageAsset, isBotWall } from '../media/page-capture.js';
@@ -81,7 +82,7 @@ export function registerPresenter(router, ctx) {
     const files = (kinds) => db.all(`SELECT * FROM assets WHERE kind IN (${kinds.map(() => '?').join(',')}) AND (content_id = ? OR content_id IS NULL) ORDER BY created_at DESC LIMIT 30`, ...kinds, id).map(withUrl);
     ok(res, {
       presenter: pkg.presenter ?? { mode: 'none', assetId: null, focusY: settings.presenter.focusY },
-      defaults: { photoAssetId: settings.presenter.photoAssetId || null, focusY: settings.presenter.focusY, presenterHeight: settings.presenter.presenterHeight, background: settings.presenter.background },
+      defaults: { photoAssetId: settings.presenter.photoAssetId || null, focusY: settings.presenter.focusY, presenterHeight: settings.presenter.presenterHeight, background: settings.presenter.background, look: settings.presenter.look, cameraLayout: settings.presenter.cameraLayout },
       waitingFor: recordingNeededFor(db, settings, id, version),
       ownNarration: hasOwnNarration(db, id),
       scenes: pkg.scenes.map((s) => ({
@@ -113,6 +114,7 @@ export function registerPresenter(router, ctx) {
   router.post('/api/content/:id/clips', async (req, res, { id }) => {
     const b = await readJson(req);
     assertPlanSeen(currentVersion(db, id) ?? {}, b.versionId);
+    assertEditSaved(db, id);
     ok(res, setSceneClip(db, getSettings(), id, { sceneId: String(b.sceneId ?? ''), kind: String(b.kind ?? ''), assetId: b.assetId || null, prompt: b.prompt ? String(b.prompt).slice(0, AI_PROMPT_MAX) : null, clipStart: b.clipStart ?? null, clipEnd: b.clipEnd ?? null }));
   });
 

@@ -11,6 +11,7 @@ import { quickOf, quickView } from './quick.view.js';
 import { readerOf, sayOf } from './say.model.js';
 import { sayView } from './say.view.js';
 import { watchButtonView } from './watch.view.js';
+import { HOW } from '../../strings/en.how.js';
 
 export { lengthStep, scenePictureView };
 
@@ -27,7 +28,7 @@ export const planErrorView = (problem) => html`<div class="board-state" role="al
 
 const stampView = (model) => (model.state === 'approved' ? html`<p class="pl-stamp"><b>${W.approved}</b>${model.approvedOn ? html` <span>${model.approvedOn}</span>` : null}</p>` : null);
 
-const headView = (model, ui) => html`<section class="pl-head"><div class="pl-htext"><div class="pw-start"><h2>${PLAN.title}</h2>${watchButtonView(ui.film)}</div><p class="pl-note">${model.note}</p>${model.warn ? html`<p class="pl-said attention">${model.warn}</p>` : null}${ui.said?.text ? html`<p class="pl-said ${ui.said.tone}">${ui.said.text}</p>` : null}${againView(model, ui)}</div>${stampView(model)}</section>`;
+const headView = (model, ui) => html`<section class="pl-head"><div class="pl-htext"><div class="pw-start"><h2>${PLAN.title}</h2>${watchButtonView(ui.film)}<a class="btn sm" href="#/how/${enc(ui.id)}?from=plan">${HOW.link}</a></div><p class="pl-note">${model.note}</p>${model.warn ? html`<p class="pl-said attention">${model.warn}</p>` : null}${ui.said?.text ? html`<p class="pl-said ${ui.said.tone}">${ui.said.text}</p>` : null}${againView(model, ui)}</div>${stampView(model)}</section>`;
 
 /** The three-second check of scene 1: a ruled slip, one line per check, what to change under a line that needs it. */
 export function checkView(first) {

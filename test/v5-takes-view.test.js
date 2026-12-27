@@ -34,7 +34,7 @@ test('a strip for each take; only the open one has its words and player, the oth
   assert.equal(count(out, 'data-act="word"'), 5);
   assert.equal(count(out, 'data-act="open"'), 2);
   assert.match(out, /Used for line 1/);
-  assert.match(out, /Says 1 of 1 line\./);
+  assert.match(out, /Says 1 of 1 sentence\./);
   assert.match(out, /\/api\/takes\/ast_a\/frame\?t=3\.50/);
   assert.doesNotMatch(out, /<b>plant<\/b>/, 'his words are text, never markup');
   assert.doesNotMatch(out, /style=/);

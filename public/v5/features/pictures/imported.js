@@ -5,6 +5,7 @@ import { lostReply } from '../../core/write-guard.js';
 import { whyText } from '../../../v2/features/posts/posts.api.js';
 import { fmt } from '../../strings/en.js';
 import { MORE } from '../../strings/en.pictures-more.js';
+import { problemWords } from './imported.model.js';
 
 const M = MORE.imported;
 const SHOWN = 5;
@@ -45,7 +46,7 @@ export function importedView(raw, st = IDLE) {
   const unchecked = raw.importStatus === 'saved_unchecked';
   const failed = raw.importChecks === 'failed';
   const copy = html`<button type="button" class="pic-inline-act" data-imp="copy" data-focus="imp-copy"${st.busy ? html` disabled` : ''}>${st.busy === 'copy' ? M.copying : M.copy}</button>`;
-  const problems = unchecked && failed && Array.isArray(raw.generation?.import?.problems) ? raw.generation.import.problems.map(String) : [];
+  const problems = unchecked && failed && Array.isArray(raw.generation?.import?.problems) ? raw.generation.import.problems.map((x) => problemWords(x) ?? M.problem.other) : [];
   const checking = Boolean(raw.checking) || st.busy === 'check';
   const checks = unchecked
     ? html`<p class="pic-note">${failed ? M.failed : M.pending}</p>${problems.length ? html`<ul class="pic-problems">${problems.slice(0, SHOWN).map((p) => html`<li>${p}</li>`)}${problems.length > SHOWN ? html`<li>${fmt(M.more, { n: problems.length - SHOWN })}</li>` : ''}</ul>` : ''}<button type="button" class="btn sm" data-imp="check" data-focus="imp-check"${checking || st.busy ? html` disabled` : ''}>${checking ? M.checking : M.check}</button>`

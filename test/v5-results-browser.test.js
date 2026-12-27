@@ -124,7 +124,7 @@ async function checkLayout(b, width, summary) {
   await js('document.querySelector(".res-more").open = true');
   // The groups stand on the page itself, each of the four ways; the drawing has a bar to press.
   assert.deepEqual(await js('[...document.querySelectorAll(".rg-block h3")].map(e => e.textContent)'), ['By length', 'By series', 'By topic', 'By opening']);
-  assert.ok(await js('document.querySelectorAll(".rd-row a").length > 0'));
+  assert.ok(await js('document.querySelectorAll(".dw-row a").length > 0'));
   await b.wait('!!document.querySelector("#rc-body .rc-part")');
   assert.ok(await js('document.documentElement.scrollWidth <= innerWidth'));
   assert.equal(await js('document.querySelectorAll(".results [style]").length'), 0);
@@ -169,7 +169,7 @@ async function checkRetry(b, server, summary) {
     await wait('!!document.querySelector("#res-ranks")');
     // Each drawn page also asks which posts wait for numbers (the slip on top); the failed load does not.
     assert.deepEqual(reads.slice(before), [summaryPath, summaryPath, duePath, costPath]);
-    assert.ok(await js('document.querySelectorAll(".rd-row a").length > 0'), 'the drawing is there after the retry');
+    assert.ok(await js('document.querySelectorAll(".dw-row a").length > 0'), 'the drawing is there after the retry');
     assert.ok(await js('"lead" in document.activeElement.dataset'), 'after a retry the focus is on the answer');
     for (const width of [320, 390, 640, 768, 1024, 1440]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: false });

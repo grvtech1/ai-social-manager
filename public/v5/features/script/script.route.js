@@ -9,6 +9,7 @@ import { createScriptController } from './script.controller.js';
 import { scriptView } from './script.view.js';
 import { clickAction, keyAction, askingOf, runAction, focusSelector } from './script.events.js';
 import { createWriteGuard } from '../../core/write-guard.js';
+import { browserStorage, createDrafts } from '../../core/drafts.js';
 import { focusInPlace } from '../../core/focus-in-place.js';
 
 const S = STRINGS.script;
@@ -101,6 +102,7 @@ export async function mount(view, route) {
     id,
     load: () => loadScript(api, id),
     calls: scriptApi(api),
+    drafts: createDrafts({ storage: browserStorage() }), // the words of a new line, while he goes to add a file
     redraw: draw,
     timers: { set: (fn, ms) => window.setTimeout(fn, ms), clear: (n) => window.clearTimeout(n) },
     go: (url) => window.location.assign(url),

@@ -222,7 +222,9 @@ const NEW_WORDS = Object.freeze(['Not saved yet.', 'Make full-size shot', 'Makin
 const LAPTOP_P = '<p class="mk-laptop" role="status">Change this at the laptop</p>';
 // P06 repair: the Word or Repair box of a 3D line (test/v5-make-3d-choice.test.js) is taken out the same way: it is the only new markup.
 const CHOICE_BOX = /<div class="mk-three">[\s\S]*?<\/div>\s*<p class="mk-why">[^<]*<\/p><\/div>/;
-const asBefore = (whole) => laptopLast(whole.replace(CHOICE_BOX, ''));
+// UI3 G3: "Use my own file" (test/v5-line-tools.test.js) stands on every line now.
+const OWN_FILE_BUTTON = /<div class="lf-way"><button type="button" class="btn sm" data-lf="open"[^>]*>Use my own file<\/button><\/div>/;
+const asBefore = (whole) => laptopLast(whole.replace(CHOICE_BOX, '').replace(OWN_FILE_BUTTON, ''));
 const laptopLast = (panel) => (panel.includes(`<div class="box mk-side">${LAPTOP_P}`)
   ? panel.replace(`<div class="box mk-side">${LAPTOP_P}`, '<div class="box mk-side">').replace(/<\/div><\/section>(\s*)$/, `${LAPTOP_P}</div></section>$1`) : panel);
 

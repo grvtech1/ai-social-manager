@@ -254,6 +254,7 @@ export function fromMake(data, { estimates = null, preflight = undefined } = {})
     seconds: num(d.seconds),
     unplanned: int(d.unplanned, lines.filter((l) => !l.look).length),
     approval: Object.freeze({ approved: item.approved === true, scheduled: item.scheduled === true }),
+    itemState: text(item.state), // the video's own state (uploading, published ...); `state` above is this screen's
     pickId: orNull(d.pickId),
     lines: Object.freeze(lines),
     looks: catalog(caps),

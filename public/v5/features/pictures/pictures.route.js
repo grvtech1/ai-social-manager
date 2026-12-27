@@ -52,12 +52,19 @@ async function mountList(view) {
     }, wait);
   }
 
+  /** The search leads to the slip of the morning drafts (#/pictures?daily=1): open, in view, and the keyboard stands on it. */
+  async function showDaily() {
+    await daily.open(true);
+    if (still()) view.querySelector('.pic-daily > summary')?.focus();
+  }
+
   async function run() {
     clearTimeout(timer);
     view.setAttribute('aria-busy', 'true');
     draw(String(listLoading()));
     try { await read(); } catch (err) { if (still()) draw(String(listError(why(err)))); }
     if (still()) view.removeAttribute('aria-busy');
+    if (shown && still() && parseHash(window.location.hash).params.daily) showDaily();
   }
   view.addEventListener('click', (ev) => { if (ev.target.closest('[data-act="retry"]')) run(); }, { signal: stop.signal });
   // A picture whose file is gone shows the plain tile instead of a broken image.

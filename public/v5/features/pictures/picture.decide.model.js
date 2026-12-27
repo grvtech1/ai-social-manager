@@ -68,7 +68,7 @@ function wayOut(d, { held, busy }) {
 function mainOf(step, d, m, rows, { held, busy, blocked }) {
   if (step === 'making' && d.spec) return { key: 'approve', label: A.approve, disabled: true, reason: PIC.edit.approveDrawing, platforms: [] };
   if (step === 'review') {
-    const unchecked = d.importStatus === 'saved_unchecked' ? MORE.imported.blocked : null; // the server refuses it until its checks are done
+    const unchecked = d.importStatus === 'saved_unchecked' ? (d.importChecks === 'failed' ? MORE.imported.blockedFailed : MORE.imported.blocked) : null; // the server refuses it until its checks are done
     const nameless = d.spec?.format === 'single' && !String(d.spec.altText ?? '').trim() ? MORE.single.altEmpty : null;
     const reason = blocked || unchecked || nameless || (!d.spec ? PIC.rows.noSpec : m.noSlides ? PIC.slide.none : null);
     const small = reason || held || busy ? '' : smallOnPhone(d); // a short guide with small letters: Approve says so, and he may all the same

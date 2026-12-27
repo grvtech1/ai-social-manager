@@ -1,35 +1,34 @@
 /* Results as a drawing: a sheet of paper taped to the desk, pencil-grey bars, the usual value as a dashed ink line, and one
    red pen mark on the video that stands out. Then the groups, the questions, and time and money, each on its own sheet. */
-.rd, .rg, .ra, .rc { margin-top: 30px; padding: var(--inset); background: var(--card); box-shadow: var(--sh); }
-.rd { position: relative; padding-top: 30px; }
-.rd::before { content: ''; position: absolute; left: calc(50% - 50px); top: -14px; width: 100px; height: 28px; background: rgba(236,219,150,.82); box-shadow: 0 1px 2px rgba(60,42,14,.25); transform: rotate(-2deg); }
-.rd-fresh { margin-top: 4px; font-size: var(--fs-help); color: var(--muted); }
-.rd-switches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.rd-switches .res-switch { flex-wrap: wrap; }
-.results .rd .btn, .results .ra .btn, .results .rc .btn { min-height: 44px; }
-.rd-what { margin-top: 12px; font-size: var(--fs-help); color: var(--muted); }
+.dw, .rg, .ra, .rc { margin-top: 30px; padding: var(--inset); background: var(--card); box-shadow: var(--sh); }
+.dw { position: relative; padding-top: 30px; }
+.dw::before { content: ''; position: absolute; left: calc(50% - 50px); top: -14px; width: 100px; height: 28px; background: rgba(236,219,150,.82); box-shadow: 0 1px 2px rgba(60,42,14,.25); transform: rotate(-2deg); }
+.dw-fresh { margin-top: 4px; font-size: var(--fs-help); color: var(--muted); }
+.dw-switches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.dw-switches .res-switch { flex-wrap: wrap; }
+.dw-what { margin-top: 12px; font-size: var(--fs-help); color: var(--muted); }
 
 /* one row: the name, the bar, the number. The words "usual 210" stand over the same column as the bars. */
-.rd-axis, .rd-row a { display: grid; grid-template-columns: minmax(0, 250px) minmax(0, 1fr) 92px; column-gap: 16px; align-items: center; }
-.rd-axis { margin-top: 8px; }
-.rd-axis svg { grid-column: 2; overflow: visible; }
-.rd-axis text { font-size: var(--fs-help); font-weight: 700; fill: var(--ink); }
-.rd-row a { min-height: 52px; padding: 4px 0; border-top: 1px solid var(--line); }
-.rd-row a:hover { background: var(--cream); }
-.rd-name { min-width: 0; }
-.rd-name b { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.rd-track { display: block; overflow: visible; }
-.rd-ink { fill: #857D68; }
-.is-mark .rd-ink { fill: var(--ink); }
-.rd-usual { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 4 3; }
-.rd-value { position: relative; justify-self: end; margin-right: 9px; padding: 4px 6px; text-align: right; } /* the room on the right is for the red pen loop */
-.rd-value strong { font-size: 19px; letter-spacing: -.02em; }
-.rd-ring { position: absolute; left: -8px; top: -5px; width: calc(100% + 16px); height: calc(100% + 10px); fill: none; stroke: var(--red); stroke-width: 2.5; stroke-linecap: round; pointer-events: none; }
-.rd-ring path { vector-effect: non-scaling-stroke; }
-.rd-hand { grid-column: 2 / 4; justify-self: end; font-family: Serif, Georgia, serif; font-size: 20px; line-height: 1.1; color: var(--red); transform: rotate(-1.5deg); }
-.rd-more { margin: 8px 0; }
-.rd-notes { margin-top: 12px; padding-top: 10px; border-top: 1.5px solid var(--ink); font-size: var(--fs-help); color: var(--ink2); }
-.rd-empty { margin-top: 14px; font-size: var(--fs-body); font-weight: 700; }
+.dw-axis, .dw-row a { display: grid; grid-template-columns: minmax(0, 250px) minmax(0, 1fr) 92px; column-gap: 16px; align-items: center; }
+.dw-axis { margin-top: 8px; }
+.dw-axis svg { grid-column: 2; overflow: visible; }
+.dw-axis text { font-size: var(--fs-help); font-weight: 700; fill: var(--ink); }
+.dw-row a { min-height: 52px; padding: 4px 0; border-top: 1px solid var(--line); }
+.dw-row a:hover { background: var(--cream); }
+.dw-name { min-width: 0; }
+.dw-name b { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dw-track { display: block; overflow: visible; }
+.dw-ink { fill: #857D68; }
+.is-mark .dw-ink { fill: var(--ink); }
+.dw-usual { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.dw-value { position: relative; justify-self: end; margin-right: 9px; padding: 4px 6px; text-align: right; } /* the room on the right is for the red pen loop */
+.dw-value strong { font-size: 19px; letter-spacing: -.02em; }
+.dw-ring { position: absolute; left: -8px; top: -5px; width: calc(100% + 16px); height: calc(100% + 10px); fill: none; stroke: var(--red); stroke-width: 2.5; stroke-linecap: round; pointer-events: none; }
+.dw-ring path { vector-effect: non-scaling-stroke; }
+.dw-hand { grid-column: 2 / 4; justify-self: end; font-family: Serif, Georgia, serif; font-size: 20px; line-height: 1.1; color: var(--red); transform: rotate(-1.5deg); }
+.dw-more { margin: 8px 0; }
+.dw-notes { margin-top: 12px; padding-top: 10px; border-top: 1.5px solid var(--ink); font-size: var(--fs-help); color: var(--ink2); }
+.dw-empty { margin-top: 14px; font-size: var(--fs-body); font-weight: 700; }
 
 /* the groups: a fold each, with how many videos it holds */
 .rg-blocks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 32px; margin-top: 14px; align-items: start; }
@@ -65,11 +64,11 @@
 
 @media (max-width: 720px) {
   .rg-blocks, .rc-parts { grid-template-columns: minmax(0, 1fr); }
-  .rd-axis, .rd-row a { grid-template-columns: minmax(0, 1fr) 80px; }
-  .rd-axis svg { grid-column: 1; }
-  .rd-row a { padding: 8px 0; row-gap: 2px; }
-  .rd-name { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-  .rd-name b { flex: 1; min-width: 0; }
-  .rd-name small { flex: none; }
-  .rd-hand { grid-column: 1 / -1; }
+  .dw-axis, .dw-row a { grid-template-columns: minmax(0, 1fr) 80px; }
+  .dw-axis svg { grid-column: 1; }
+  .dw-row a { padding: 8px 0; row-gap: 2px; }
+  .dw-name { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .dw-name b { flex: 1; min-width: 0; }
+  .dw-name small { flex: none; }
+  .dw-hand { grid-column: 1 / -1; }
 }

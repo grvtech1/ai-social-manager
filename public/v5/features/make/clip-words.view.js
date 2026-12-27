@@ -11,10 +11,11 @@ export function clipExtraView(state, line, { clipInfo = null, clipCopy = null } 
   const minutes = info?.minutes[line.lineId] ?? null;
   const account = info?.account ?? null;
   const copied = clipCopy?.lineId === line.lineId ? clipCopy : null;
-  const cost = !info ? '' : account && !account.configured ? html`<p class="mk-why">${C.noAccount}</p>`
+  const failed = info?.failed ? html`<div class="cw-failed"><p class="mk-err" role="alert">${info.failed === 'words' ? C.failed : C.failedFlow}</p><button type="button" class="btn sm" data-cw="again">${C.again}</button></div>` : '';
+  const cost = !info || info.failed === 'words' ? '' : account && !account.configured ? html`<p class="mk-why">${C.noAccount}</p>`
     : html`<p class="mk-why">${minutes === null ? C.timeUnknown : fmt(C.time, { n: minutes })}${account && account.left !== null ? html` ${fmt(C.week, { left: account.left, budget: account.budget })}` : ''} ${C.two}</p>`;
   const model = info?.engine ? html`<p class="mk-why">${fmt(C.model, { name: info.engine })} <a class="link" href="#/settings/system">${C.settings}</a></p>` : '';
   const said = copied ? (copied.ok ? html`<p class="cw-said" role="status">${C.copied}</p>`
     : html`<p class="mk-err" role="alert">${copied.words ? C.copyFailed : C.writeFirst}</p>${copied.words ? html`<textarea class="mk-ta" rows="4" readonly aria-label="${C.wordsLabel}">${copied.words}</textarea>` : ''}`) : '';
-  return html`<div class="cw">${cost}${model}<div class="cw-flow"><button type="button" class="btn sm" data-cw="copy">${C.copy}</button>${info?.flowUrl ? html`<a class="btn sm" href="${info.flowUrl}" target="_blank" rel="noopener">${C.open}</a>` : ''}</div>${said}<p class="mk-why">${C.back}</p></div>`;
+  return html`<div class="cw">${failed}${cost}${model}<div class="cw-flow"><button type="button" class="btn sm" data-cw="copy">${C.copy}</button>${info?.flowUrl ? html`<a class="btn sm" href="${info.flowUrl}" target="_blank" rel="noopener">${C.open}</a>` : ''}</div>${said}<p class="mk-why">${C.back}</p></div>`;
 }

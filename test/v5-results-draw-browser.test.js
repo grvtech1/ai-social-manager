@@ -23,7 +23,7 @@ function prepare(db) {
   return { top: top.id };
 }
 
-const ready = 'document.querySelector(".rd-row") !== null && document.querySelector("#rc-body .rc-part") !== null';
+const ready = 'document.querySelector(".dw-row") !== null && document.querySelector("#rc-body .rc-part") !== null';
 
 test('Results as a drawing: read it, press it, make a video of a question', { skip, timeout: 300_000 }, async (t) => {
   const { page, shot, db } = await startKit(t, { prepare });
@@ -31,12 +31,12 @@ test('Results as a drawing: read it, press it, make a video of a question', { sk
   for (const width of [1440, 390]) {
     await page.size(width);
     await page.go('#/results', ready);
-    assert.equal(await count(page, '.rd-ring'), 1, 'one red mark');
-    assert.match(await textOf(page, '.rd-row.is-mark'), /4,200[\s\S]*far above the rest/);
-    assert.match(await page.evalJs('document.querySelector(".rd-axis text").textContent'), /^usual [\d,.]+$/);
-    assert.match(await textOf(page, '#rd-fresh'), /^Newest numbers: YouTube /);
+    assert.equal(await count(page, '.dw-ring'), 1, 'one red mark');
+    assert.match(await textOf(page, '.dw-row.is-mark'), /4,200[\s\S]*far above the rest/);
+    assert.match(await page.evalJs('document.querySelector(".dw-axis text").textContent'), /^usual [\d,.]+$/);
+    assert.match(await textOf(page, '#dw-fresh'), /^Newest numbers: YouTube /);
     assert.equal(await page.evalJs('document.querySelector("[data-draw-metric=skipped]").checkVisibility()'), false, 'YouTube has no skipped');
-    const small = await page.evalJs(`[...document.querySelectorAll('.rd a, .rd button, .rg summary, .ra button, .ra a, .rg-why')].filter((e) => e.checkVisibility())
+    const small = await page.evalJs(`[...document.querySelectorAll('.dw a, .dw button, .rg summary, .ra button, .ra a, .rg-why')].filter((e) => e.checkVisibility())
       .filter((e) => { const r = e.getBoundingClientRect(); return r.width < 44 || r.height < 44; }).map((e) => e.outerHTML.slice(0, 80))`);
     assert.deepEqual(small, [], 'every control is big enough to press');
     await shot(`results-draw-${width}`);
@@ -45,8 +45,8 @@ test('Results as a drawing: read it, press it, make a video of a question', { sk
     // Instagram, then the skipped number: the same page, the bars of one platform only.
     await click(page, '[data-draw-platform=instagram]');
     await click(page, '[data-draw-metric=skipped]');
-    await page.wait('/%/.test(document.querySelector(".rd-row .rd-value")?.innerText ?? "")');
-    assert.match(await textOf(page, '#rd-said'), /^Instagram, Skipped: \d+ videos\.$/);
+    await page.wait('/%/.test(document.querySelector(".dw-row .dw-value")?.innerText ?? "")');
+    assert.match(await textOf(page, '#dw-said'), /^Instagram, Skipped: \d+ videos\.$/);
     assert.match(await textOf(page, '#rg-body'), /Instagram, Skipped\. Change these above the bars\./);
     await click(page, '.rg-length summary');
     assert.ok(await count(page, '.rg-length details[open] .rg-videos a') > 0, 'the group shows its videos');
@@ -70,7 +70,7 @@ test('Results as a drawing: read it, press it, make a video of a question', { sk
   assert.ok((await textOf(page, '.ra')).includes(ASKED.had), 'it is not offered a second time');
 
   // A bar opens its video.
-  await click(page, '.rd-row a');
+  await click(page, '.dw-row a');
   await page.wait('location.hash.startsWith("#/post/")');
 });
 
@@ -84,7 +84,7 @@ test('a fault while reading is said, and the Approve box sends the minutes', { s
   await page.go('#/results', 'document.querySelector("[data-rc-retry]") !== null');
   assert.ok((await textOf(page, '#rc-body')).includes(COST.failed));
   assert.ok(!(await textOf(page, '#rc-body')).includes(COST.nothing));
-  assert.ok(await count(page, '.rd-row') > 0);
+  assert.ok(await count(page, '.dw-row') > 0);
   fail = false;
   await click(page, '[data-rc-retry]');
   await page.wait('document.querySelector("#rc-body .rc-part") !== null');
@@ -94,8 +94,8 @@ test('a fault while reading is said, and the Approve box sends the minutes', { s
 
   // An answer without the dates of the numbers or the questions: both are said as unread.
   const changed = await rewrite(page, '*/api/analytics/summary', (data) => ({ ...data, viewsByPlatform: null, audienceQuestions: null }));
-  await page.go('#/results', 'document.querySelector(".rd-row") !== null');
-  assert.ok((await textOf(page, '#rd-fresh')).includes(FRESH.failed));
+  await page.go('#/results', 'document.querySelector(".dw-row") !== null');
+  assert.ok((await textOf(page, '#dw-fresh')).includes(FRESH.failed));
   assert.ok((await textOf(page, '.ra')).includes(ASKED.unread));
   await changed.off();
 

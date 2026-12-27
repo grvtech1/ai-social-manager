@@ -1,0 +1,85 @@
+/* "Captions and sound" (#/captions/<id>): a print of the video on the left with Save under it, paper sheets on the right.
+   Every class is prefixed cd-. The tune rows are capsound.css (.snd), the kept looks too (.cs-offer). */
+.cd-way { display: inline-flex; align-items: center; min-height: var(--ctl); }
+
+.cd-head { padding: 2px 0 14px; }
+.cd-head h2 { font-size: 30px; font-weight: 900; letter-spacing: -.03em; line-height: 1.05; }
+.cd-head p { margin-top: 6px; color: var(--muted); }
+
+.cd-desk { display: grid; grid-template-columns: clamp(250px, calc((100vh - 360px) * 9 / 16), 320px) minmax(0, 1fr); align-items: start; gap: 0 32px; }
+.cd-desk[hidden] { display: none; }
+.cd-old-slot { grid-column: 1 / -1; }
+.cd-left { position: sticky; top: 12px; display: grid; gap: 14px; }
+
+/* the picture: a print taped to the desk */
+.cd-still { position: relative; margin: 8px 0 0; padding: 9px 9px 2px; background: var(--card); box-shadow: var(--sh); transform: rotate(-.5deg); }
+.cd-still::before { content: ''; position: absolute; left: calc(50% - 40px); top: -10px; width: 80px; height: 20px; background: rgba(236, 219, 150, .82); box-shadow: 0 1px 2px rgba(60, 42, 14, .25); transform: rotate(-2deg); }
+.cd-frame { display: block; width: 100%; height: auto; }
+.cd-still figcaption { padding: 8px 2px 6px; font-size: var(--fs-help); color: var(--ink2); }
+
+.cd-save { display: grid; gap: 8px; }
+.cd-save .btn.k { width: 100%; justify-content: center; }
+.cd-go { display: grid; gap: 6px; }
+.cd-state { font-size: var(--fs-help); font-weight: 700; }
+.cd-makes { font-size: var(--fs-help); color: var(--muted); }
+.cd-bad { font-size: var(--fs-help); font-weight: 700; color: var(--red); }
+.cd-warn { font-size: var(--fs-help); font-weight: 700; color: var(--warn-strong); }
+.cd-help { margin-top: 8px; font-size: var(--fs-help); color: var(--muted); }
+.cd-link { justify-self: start; min-height: var(--ctl); }
+.cd-ask p { margin: 0; }
+.cd-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.cd-save .cd-acts .btn { width: auto; flex: 1 1 auto; justify-content: center; }
+
+/* the sheets */
+.cd-sheets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 18px; margin-top: 8px; }
+.cd-sheet { padding: 14px 16px 16px; border-radius: var(--r); background: var(--card); box-shadow: var(--sh); }
+.cd-sheet:empty { display: none; }
+.cd-wide { grid-column: 1 / -1; }
+.cd-h { margin-bottom: 8px; font-size: var(--fs-body); font-weight: 900; }
+
+/* the five looks: small prints cut out of this video */
+.cd-looks { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.cd-look { display: grid; align-content: start; gap: 4px; min-width: 0; padding: 5px 5px 6px; border: 1.5px solid var(--ink); border-radius: var(--r); background: var(--card); box-shadow: var(--sh-flat); transform: rotate(-.6deg); }
+.cd-look:nth-child(even) { transform: rotate(.5deg); }
+.cd-look:hover { background: var(--cream); }
+.cd-look[aria-pressed="true"] { background: var(--yellow); outline: 2px solid var(--ink); outline-offset: 1px; }
+.cd-look .nm { font-size: var(--fs-help); font-weight: 700; }
+.cd-print { display: block; width: 100%; height: auto; }
+
+.cd-row { display: flex; flex-wrap: wrap; gap: 12px 28px; margin-top: 12px; }
+.cd-choice .lb, .cd-levels .lb { font-size: var(--fs-help); font-weight: 900; }
+.cd-ops { display: flex; flex-wrap: wrap; row-gap: 6px; margin-top: 4px; }
+.cd-op { min-width: var(--ctl); min-height: var(--ctl); margin-right: -1.5px; padding: 0 12px; border: 1.5px solid var(--ink); background: var(--card); font-weight: 700; }
+.cd-op[aria-pressed="true"] { background: var(--yellow); }
+
+.cd-levels { margin-top: 14px; }
+.cd-level { display: grid; grid-template-columns: minmax(0, 1fr) auto 76px auto; align-items: center; gap: 8px; min-height: var(--ctl-main); border-bottom: 1px solid var(--line); }
+.cd-level output { text-align: center; font-size: var(--fs-help); font-variant-numeric: tabular-nums; }
+.cd-more { margin-top: 8px; }
+.cd-more summary { display: flex; align-items: center; gap: 6px; min-height: var(--ctl); cursor: pointer; font-size: var(--fs-help); font-weight: 700; color: var(--link); }
+.cd-more summary::before { content: '+'; font-weight: 900; }
+.cd-more[open] summary::before { content: '-'; }
+.cd-more .cd-row { margin-top: 4px; }
+
+/* slips: changes left from before, and "not here" */
+.cd-old { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 14px; padding: 10px 14px; border-radius: var(--r); background: var(--warn-bg); color: var(--warn-strong); font-weight: 700; box-shadow: var(--sh-flat); }
+.cd-old .cd-acts { margin-top: 0; }
+.cd-away { display: grid; justify-items: start; gap: 12px; max-width: 520px; padding: 18px 20px; background: var(--card); box-shadow: var(--sh); }
+
+@media (max-width: 1100px) {
+  .cd-sheets { grid-template-columns: minmax(0, 1fr); }
+  .cd-looks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* phone: the picture, then the sheets; Save stays at the foot of the window */
+@media (max-width: 760px) {
+  .cd-desk { display: flex; flex-direction: column; gap: 16px; } /* not a grid: a grid item cannot stick to the foot past its own row */
+  .cd-left { display: contents; }
+  .cd-still { align-self: center; width: min(100%, 300px); }
+  .cd-sheets { margin-top: 0; }
+  .cd-save { position: sticky; z-index: 3; bottom: 0; order: 1; margin: 0 -16px; padding: 10px 16px 12px; border-top: 1.5px solid var(--ink); background: var(--card); }
+  .cd-head h2 { font-size: 26px; }
+  .cd-level { grid-template-columns: auto 1fr auto; }
+  .cd-level span { grid-column: 1 / -1; padding-top: 6px; font-weight: 700; }
+  .cd-level output { text-align: center; }
+}

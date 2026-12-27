@@ -70,7 +70,7 @@ export async function call(router, method, url, body, { viaPhone = false } = {})
   if (!route) return { status: 'no-route' };
   const reply = {};
   const res = { writeHead(status) { reply.status = status; }, end(value) { reply.body = JSON.parse(value); } };
-  const req = Readable.from(body === undefined ? [] : [body]);
+  const req = Readable.from(body === undefined ? [] : [Buffer.from(body)]);
   req.viaPhone = viaPhone;
   req.headers = {};
   try {

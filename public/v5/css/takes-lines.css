@@ -7,8 +7,12 @@
 .tk-lines-sum.bad { color: var(--red); }
 .tk-lines-note { margin-top: 10px; max-width: 74ch; padding: 8px 12px; background: var(--warn-soft); border-left: 4px solid var(--warn-ink); }
 .tk-line-list { list-style: none; }
-.tk-line { display: grid; grid-template-columns: 64px minmax(0, 1fr) minmax(150px, max-content); column-gap: 14px; align-items: baseline; padding: 8px 0; }
-.tk-line + .tk-line { border-top: 1.5px dashed var(--dash-soft); }
+/* one line of the script: its number in the margin, its sentences beside it */
+.tk-point { display: grid; grid-template-columns: 64px minmax(0, 1fr); column-gap: 14px; align-items: baseline; padding: 8px 0; }
+.tk-point + .tk-point { border-top: 1.5px dashed var(--dash-soft); }
+.tk-sentences { list-style: none; min-width: 0; }
+.tk-line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, max-content); column-gap: 14px; align-items: baseline; }
+.tk-line + .tk-line { margin-top: 8px; }
 .tk-line-n { font-size: var(--fs-help); font-weight: 700; color: var(--muted); }
 .tk-line-text { max-width: 68ch; overflow-wrap: anywhere; }
 .tk-line-from { justify-self: end; max-width: 30ch; text-align: right; font-size: var(--fs-help); color: var(--ink2); }
@@ -16,8 +20,8 @@
 .tk-line.missing .tk-line-from { padding: 1px 8px; border: 2px solid var(--red); border-radius: var(--r); color: var(--red); font-weight: 900; transform: rotate(-2deg); }
 .tk-line.left .tk-line-text { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--red); text-decoration-thickness: 2px; }
 .tk-line-unsaved { display: block; color: var(--warn-ink); }
-.tk-line-acts { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 6px; }
-.tk-line > .tk-said-line { grid-column: 2 / -1; }
+.tk-line-acts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 6px; }
+.tk-line > .tk-said-line { grid-column: 1 / -1; }
 .tk-link { min-height: var(--ctl); padding: 0 2px; background: none; border: 0; color: var(--link); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
 .tk-link:disabled { color: var(--muted); cursor: default; }
 
@@ -41,11 +45,9 @@
 
 @media (max-width: 640px) {
   .tk-lines { padding: 12px 12px 4px; }
-  .tk-line { grid-template-columns: minmax(0, 1fr) auto; row-gap: 3px; }
-  .tk-line-n { grid-column: 1; }
-  .tk-line-from { grid-column: 2; grid-row: 1; max-width: 24ch; }
-  .tk-line-text { grid-column: 1 / -1; }
-  .tk-line-acts, .tk-line > .tk-said-line { grid-column: 1 / -1; }
+  .tk-point { grid-template-columns: minmax(0, 1fr); row-gap: 3px; }
+  .tk-line { grid-template-columns: minmax(0, 1fr); row-gap: 3px; }
+  .tk-line-from { justify-self: start; text-align: left; }
   .tk-line-acts .btn, .tk-choose .btn, .tk-pick, .tk-link { min-height: 44px; }
   .tk-choose { padding: 10px 8px 12px; }
   .tk-choose-grid { grid-template-columns: minmax(0, 1fr); }

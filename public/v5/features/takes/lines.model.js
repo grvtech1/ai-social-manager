@@ -4,6 +4,7 @@
 import { fmt } from '../../strings/en.js';
 import { LINES } from '../../strings/en.takes-lines.js';
 import { clockText } from './marks.model.js';
+import { pointNumbers } from './point-numbers.model.js';
 
 const planLines = (plan) => (plan?.engine === 'lines' && Array.isArray(plan.lines) ? plan.lines : null);
 const same = (a, b) => a.status === b.status && (a.decision ?? null) === (b.decision ?? null) && a.takeId === b.takeId && a.start === b.start && a.end === b.end;
@@ -21,22 +22,36 @@ function fromText(strips, line) {
 
 /** A choice made point by point (older): one row for each point of the script, to read only. */
 function pointRows({ plan, lines = [] }, strips) {
-  return lines.map((scene, i) => {
+  return lines.map((scene) => {
     const point = plan.points.find((p) => p.sceneId === scene.sceneId) ?? {};
     const from = fromText(strips, point);
-    return { id: scene.sceneId, n: i + 1, sceneId: scene.sceneId, text: scene.narration ?? '', state: from === LINES.noTake ? 'missing' : 'used', from, inEdit: false };
+    return { id: scene.sceneId, n: scene.n, sceneId: scene.sceneId, text: scene.narration ?? '', state: from === LINES.noTake ? 'missing' : 'used', from, inEdit: false };
   });
 }
 
-function lineRows(saved, draft, strips) {
+function lineRows(saved, draft, strips, scenes) {
   const edited = draftLines(draft);
-  return saved.map((own, i) => {
+  const number = pointNumbers(scenes, saved);
+  return saved.map((own) => {
     const line = edited?.find((l) => l.id === own.id) ?? own;
     const left = line.status === 'dropped' || (line.status === 'missing' && Boolean(line.decision));
     const state = left ? 'left' : line.status === 'missing' ? 'missing' : 'used';
     const from = state === 'left' ? LINES.leftOut : state === 'missing' ? LINES.noTake : fromText(strips, line);
-    return { id: own.id, n: i + 1, sceneId: own.sceneId, text: own.text, state, from, inEdit: !same(own, line) };
+    return { id: own.id, n: number(own), sceneId: own.sceneId, text: own.text, state, from, inEdit: !same(own, line) };
   });
+}
+
+/**
+ * The rows under the number of their point, in script order; a point with words in no take stands first. `again` marks the
+ * one row that carries the button to record the whole line again.
+ */
+function byPoint(rows) {
+  const points = [...new Set(rows.map((r) => r.n))].map((n) => {
+    const own = rows.filter((r) => r.n === n);
+    const lost = own.filter((r) => r.state === 'missing').at(-1);
+    return { n, missing: Boolean(lost), rows: own.map((r) => ({ ...r, several: own.length > 1, again: r === lost })) };
+  });
+  return [...points.filter((p) => p.missing), ...points.filter((p) => !p.missing)];
 }
 
 const bare = (text) => String(text).toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
@@ -86,23 +101,27 @@ function chooserOf(choosing, row, draft, strips) {
     edge: w.index === first ? 'first' : w.index === last ? 'last' : '',
   }));
   const span = take && first !== null && last !== null ? { start: take.words.find((w) => w.index === first)?.start, end: take.words.find((w) => w.index === last)?.end } : null;
-  return { lineId: row.id, n: row.n, takes: takes.map((t) => ({ id: t.id, label: t.label, on: t.id === take?.id })), take: take ? { id: take.id, label: take.label } : null, words, span, verdict: verdict(choosing, row.text), canUse: Boolean(choosing.check?.holds) };
+  return { lineId: row.id, n: row.n, several: row.several, text: row.text, takes: takes.map((t) => ({ id: t.id, label: t.label, on: t.id === take?.id })), take: take ? { id: take.id, label: take.label } : null, words, span, verdict: verdict(choosing, row.text), canUse: Boolean(choosing.check?.holds) };
 }
 
 /**
  * answer: the takes answer. strips: the takes model's. draft: the editor answer, or null. choosing: see startChoosing.
- * -> null when there is no choice of takes yet, else { rows, summary, pointOnly, stale, chooser }.
+ * -> null when there is no choice of takes yet, else { points, rows, summary, pointOnly, stale, chooser }. `rows` are the
+ * rows of `points` one after another; `missing` counts lines of the script, not sentences.
  */
 export function linesModel({ answer, strips, draft = null, choosing = null }) {
   const plan = answer?.plan;
   const saved = planLines(plan);
   if (!saved && !plan?.points?.length) return null;
-  const rows = saved ? lineRows(saved, draft, strips) : pointRows(answer, strips);
-  if (!rows.length) return null;
-  const missing = rows.filter((r) => r.state === 'missing').length;
+  const all = saved ? lineRows(saved, draft, strips, answer.lines) : pointRows(answer, strips);
+  if (!all.length) return null;
+  const points = byPoint(all);
+  const rows = points.flatMap((p) => p.rows);
+  const missing = points.filter((p) => p.missing).length;
   const open = choosing && rows.find((r) => r.id === choosing.lineId && r.state === 'missing');
   return {
-    rows: [...rows.filter((r) => r.state === 'missing'), ...rows.filter((r) => r.state !== 'missing')],
+    points,
+    rows,
     summary: missing === 0 ? LINES.noneMissing : missing === 1 ? LINES.missingOne : fmt(LINES.missingMany, { n: missing }),
     missing,
     pointOnly: !saved,

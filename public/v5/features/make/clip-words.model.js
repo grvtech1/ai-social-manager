@@ -23,6 +23,7 @@ export function clipInfoOf(versionId, clips, presenter) {
   const url = text(presenter?.veo?.flowUrl);
   return Object.freeze({
     versionId,
+    failed: !clips ? 'words' : !presenter ? 'flow' : '',
     words: byScene(points.map((p) => [p?.sceneId, text(p?.shot)])),
     prompts: byScene(scenes.map((s) => [s?.id, text(s?.veoPrompt)])),
     minutes: byScene(points.map((p) => [p?.sceneId, setup === null || count(p?.gpuMinutes) === null ? null : Math.ceil(setup + p.gpuMinutes)])),

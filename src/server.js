@@ -49,6 +49,7 @@ import { registerAiPicks } from './web/api-ai-picks.js';
 import { registerLooksMake } from './web/api-looks-make.js';
 import { registerShotsMake } from './web/api-shots-make.js';
 import { registerColdOpen } from './web/api-cold-open.js';
+import { registerHow } from './web/api-how.js';
 import { registerWaveform } from './web/api-waveform.js';
 import { registerScreenRecord } from './web/api-screen-record.js';
 import { registerFiles } from './web/api-files.js';
@@ -245,6 +246,7 @@ async function main() {
   registerLooks(router, ctx); // P1B: the look of each script line
   registerAiPicks(router, ctx); // P1B: what the AI changed, and Undo
   registerColdOpen(router, ctx);
+  registerHow(router, ctx);
   registerWaveform(router, ctx);
   registerScreenRecord(router, ctx);
   registerFiles(router, ctx);

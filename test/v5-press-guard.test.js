@@ -242,6 +242,7 @@ const QUESTION_ROLES = /^(alertdialog|dialog|menu|listbox)$/;
 const NOT_A_QUESTION = Object.freeze([
   'ask', // the row where he types a change request; its question is a .confirm of its own
   'mk-play', // the preview player: play, pause and close send nothing
+  'find-list', // the search's answers: they open while he types, never under a press
   'pic-row-prints', // the slides of a picture post in one row on the page: he picks one in place, nothing opens under the pointer
 ]);
 
