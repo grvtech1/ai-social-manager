@@ -3,11 +3,13 @@
 import { LEARN as L } from '../../strings/en.learned.js';
 import { fill } from './age.js';
 import { dayValue, importBody, lookModel, MAX_BYTES } from './bring.model.js';
+import { EMPTY_TABLE, isTable, tableLook, tableProblem } from './bring.table.js';
 import { bringView, lookBusy, lookError, lookView } from './bring.view.js';
 import { press, why } from './parts.js';
 
 const T = L.bring;
 const URL_IMPORT = '/api/analytics/import-native';
+const URL_TABLE = '/api/analytics/import'; // his own table: platform, post, metric, value, as_of
 
 export function createBring(page, api, { signal, after }) {
   const slot = page.slot('bring');
@@ -15,7 +17,7 @@ export function createBring(page, api, { signal, after }) {
   const form = slot.querySelector('form');
   const look = slot.querySelector('[data-look]');
   let chosen = null; // { csv, fileTime }
-  let shown = null; // the request the look was made with
+  let shown = null; // { url, body }: the request the look was made with
   let turn = 0; // an answer for an earlier file or choice is dropped
 
   const clear = () => { turn += 1; shown = null; look.innerHTML = ''; };
@@ -28,11 +30,23 @@ export function createBring(page, api, { signal, after }) {
     look.innerHTML = String(lookBusy());
     const input = { csv: chosen.csv, fileTime: chosen.fileTime, platform: form.elements.platform.value, day: form.elements.day.value };
     try {
-      const body = importBody(input, { dryRun: true });
-      const result = await api('POST', URL_IMPORT, body);
+      let model;
+      let send;
+      if (input.platform === 'table' || (input.platform === '' && isTable(input.csv))) {
+        const problem = tableProblem(input.csv);
+        if (problem) { look.innerHTML = String(lookError(problem)); return; }
+        const result = await api('POST', URL_TABLE, { csv: input.csv, dryRun: true });
+        model = tableLook(result);
+        send = { url: URL_TABLE, body: { csv: input.csv } };
+      } else {
+        const body = importBody(input, { dryRun: true });
+        const result = await api('POST', URL_IMPORT, body);
+        model = lookModel(result, { asOf: body.asOf });
+        send = { url: URL_IMPORT, body: { csv: body.csv, platform: body.platform, asOf: body.asOf } };
+      }
       if (mine !== turn || !page.live()) return;
-      shown = { csv: body.csv, platform: body.platform, asOf: body.asOf };
-      look.innerHTML = String(lookView(lookModel(result, { asOf: body.asOf })));
+      shown = send;
+      look.innerHTML = String(lookView(model));
       if (focus) look.querySelector('[data-look-head]').focus({ preventScroll: true });
     } catch (err) {
       if (mine === turn && page.live()) look.innerHTML = String(lookError(why(err)));
@@ -60,7 +74,27 @@ export function createBring(page, api, { signal, after }) {
   }
 
   form.addEventListener('submit', (ev) => ev.preventDefault(), { signal });
-  form.addEventListener('change', (ev) => (ev.target.name === 'file' ? take(ev.target.files[0]) : preview()), { signal });
+  /** His own table has its own help and no day box: each line of it names its day. */
+  const kind = () => {
+    const own = form.elements.platform.value === 'table';
+    form.querySelector('[data-own]').hidden = !own;
+    form.querySelector('[data-day]').hidden = own;
+  };
+  form.addEventListener('change', (ev) => {
+    if (ev.target.name === 'file') { take(ev.target.files[0]); return; }
+    kind();
+    preview();
+  }, { signal });
+
+  function saveEmpty() {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([EMPTY_TABLE], { type: 'text/csv' }));
+    link.download = 'empty-table.csv';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    page.say(T.emptySaved);
+  }
+  const reset = () => { form.reset(); kind(); chosen = null; clear(); };
   // A file dropped anywhere on the section is taken; without this the browser would leave the page to show the file.
   slot.addEventListener('dragover', (ev) => ev.preventDefault(), { signal });
   slot.addEventListener('drop', (ev) => {
@@ -70,11 +104,12 @@ export function createBring(page, api, { signal, after }) {
 
   return {
     actions: {
-      'bring-add': (button) => shown && press(page, button, () => api('POST', URL_IMPORT, shown), {
-        done: (r) => (r.observations === 1 ? T.addedOne : fill(T.added, { n: r.observations })),
-        after: async () => { form.reset(); chosen = null; clear(); slot.focus({ preventScroll: true }); await after(); },
+      'bring-add': (button) => shown && press(page, button, () => api('POST', shown.url, shown.body), {
+        done: (r) => { const n = r.observations ?? r.imported; return n === 1 ? T.addedOne : fill(T.added, { n }); },
+        after: async () => { reset(); slot.focus({ preventScroll: true }); await after(); },
       }),
-      'bring-cancel': () => { form.reset(); chosen = null; clear(); form.elements.file.focus({ preventScroll: true }); },
+      'bring-cancel': () => { reset(); form.elements.file.focus({ preventScroll: true }); },
+      'bring-empty': saveEmpty,
     },
   };
 }

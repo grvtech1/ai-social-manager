@@ -37,8 +37,8 @@ export function leadView({ lead }) {
       ${lead.noNumbers ? html`<p class="learn-basis">${fill(T.noNumbers, { n: lead.noNumbers })}</p>` : ''}`}
     ${lead.basis ? html`<p class="learn-basis">${lead.basis}</p>` : ''}
     <div class="learn-acts">${lead.enough
-    ? html`<a class="btn y" href="#/home">${T.write}</a>`
-    : html`<button type="button" class="btn y" data-act="go-bring">${T.bring}</button>`}</div>
+    ? html`<a class="btn k" href="#/home">${T.write}</a>`
+    : html`<button type="button" class="btn k" data-act="go-bring">${T.bring}</button>`}</div>
     ${prints(lead.items)}`;
 }
 
@@ -53,14 +53,14 @@ export function whyView({ lead, groups, min }) {
     : html`<ul class="learn-lines">${group.items.slice(0, PRINTS).map(videoLine)}</ul>
         ${group.items.length > PRINTS ? html`<details class="learn-fold"><summary data-focus="why-more-${group.key}">${fill(T.more, { n: group.items.length - PRINTS })}</summary>
           <ul class="learn-lines">${group.items.slice(PRINTS).map(videoLine)}</ul></details>` : ''}`}</div>`)}`;
-  return html`<h2>${L.why.heading}</h2>${body}`;
+  return body;
 }
 
 export function speakView({ columns, ages, min }) {
-  if (!columns.some((c) => c.videos)) return html`<h2>${L.speak.heading}</h2><p>${L.speak.nothing}</p>`;
+  if (!columns.some((c) => c.videos)) return html`<p>${L.speak.nothing}</p>`;
   const row = (label, value) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`;
   const cell = (label, c) => row(label, html`${c.text}${c.from ? html`<small>${c.from}</small>` : ''}`);
-  return html`<h2>${L.speak.heading}</h2><p class="learn-note">${fill(L.speak.note, { min })}</p>
+  return html`<p class="learn-note">${fill(L.speak.note, { min })}</p>
     <ul class="learn-speak">${columns.map((c) => html`<li><h3>${c.label}</h3>${c.early ? stamp('early') : ''}
       <dl>${row(L.speak.videos, c.videos)}${c.videos ? html`${cell(L.speak.skip, c.skip)}${cell(L.speak.watched, c.watched)}${cell(L.speak.yt, c.yt)}${cell(L.speak.ig, c.ig)}` : ''}</dl></li>`)}</ul>
     ${ages ? html`<p class="learn-basis">${ages}</p>` : ''}`;

@@ -50,7 +50,7 @@ function entry(link, files) {
 
 export function outsideView({ links, files, sources }, today) {
   const count = links.length === 1 ? T.countOne : fill(T.count, { n: links.length });
-  return html`<h2>${T.heading}</h2><p class="learn-note">${T.note}</p>
+  return html`<p class="learn-note">${T.note}</p>
     <p class="learn-note">${sources.length ? fill(T.sources, { list: sources.join(', ') }) : T.noSources}</p>
     ${links.length ? html`<p><b>${count}</b></p>
       <button type="button" class="btn" data-act="fetch">${T.fetch}</button><p class="learn-note">${T.fetchNote}</p>

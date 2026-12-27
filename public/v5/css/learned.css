@@ -23,6 +23,51 @@
 .learn-note, .learn-basis { color: var(--muted); font-size: var(--fs-help); margin-top: 4px; max-width: 70ch; }
 .learn-book > section > .btn { margin-top: 10px; }
 
+/* the folded parts: one line each, with its answer */
+.learn-folds > .learn-line { padding: 0 32px 0 var(--inset); }
+.learn-folds > .learn-line + .learn-line { border-top: 1.5px solid var(--dash-soft); }
+.learn-line > summary { flex-wrap: wrap; column-gap: 10px; min-height: 52px; padding: 8px 0; }
+.learn-line > summary h2 { display: inline; font-size: 17px; }
+.learn-answer { font-weight: 400; color: var(--ink2); }
+.learn-answer::before { content: '·'; margin-right: 8px; }
+.learn-line > section { padding: 0 0 24px 24px; scroll-margin-top: 80px; }
+.learn-line > section:focus { outline: none; }
+.learn-line > section > .btn { margin-top: 10px; }
+
+/* a rule: the sentence and what it rests on, its buttons beside it */
+.learned ul.learn-rules { margin-top: 4px; }
+.learn-rule { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.learn-rule > div:first-child { flex: 1 1 320px; min-width: 0; }
+.learn-rule h3 { font-size: var(--fs-body); }
+.learned .learn-rule .learn-acts { margin-top: 0; flex-wrap: nowrap; }
+.learned .learn-rule .learn-acts > .btn { min-width: 72px; flex: 0 0 auto; justify-content: center; }
+.learn-book > section > .learn-fold { margin-top: 6px; }
+
+/* his own questions, and the answer on a slip */
+.ask-list { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.learned .ask-list .btn { white-space: normal; text-align: left; }
+.learned .ask-list .btn small { color: inherit; }
+.ask-platform { margin-top: 14px; padding-top: 10px; border-top: 2px solid var(--ink); }
+.ask-platform h4 small { display: block; }
+.learned .ask-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 8px; }
+.ask-side { padding: 8px 10px; }
+.ask-side.leads { background: var(--yellow); }
+.ask-side dt { font-size: var(--fs-help); }
+.ask-side dd b { font-size: 30px; font-weight: 900; letter-spacing: -.03em; margin-right: 6px; }
+.learned .ask-side.leads small { color: var(--ink2); }
+.ask-sure { margin-top: 8px; font-weight: 700; }
+.learn-slip.ask-slip { max-width: 640px; }
+.ask-slip > .btn { margin-top: 12px; }
+
+/* his own table */
+.learn-columns { margin: 8px 0; }
+.learn-columns > div { display: flex; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.learn-columns dt { flex: 0 0 84px; font-weight: 900; }
+.learn-example { font-family: ui-monospace, Consolas, monospace; font-size: var(--fs-help); overflow-wrap: anywhere; }
+.learn-own { margin-top: 0; }
+.learn-own > .btn { margin-top: 10px; }
+.learn-bad p { color: var(--red); }
+
 /* the answer for the next video */
 .learn-kicker { font-weight: 900; font-size: var(--fs-help); text-transform: uppercase; letter-spacing: .08em; color: var(--accent-ink); }
 .learn-say { margin-top: 6px; font-size: clamp(22px, 3vw, 32px); font-weight: 900; letter-spacing: -.03em; line-height: 1.2; max-width: 30ch; }
@@ -30,11 +75,11 @@
 .learn-acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 
 /* pinned prints of the videos */
-.learned ul.learn-prints { display: grid; grid-template-columns: repeat(auto-fill, minmax(144px, 1fr)); gap: 22px 14px; margin-top: 30px; align-items: start; }
+.learned ul.learn-prints { display: grid; grid-template-columns: repeat(auto-fill, minmax(144px, 1fr)); gap: 18px 14px; margin-top: 20px; align-items: start; }
 .learn-print { position: relative; min-width: 0; padding: 9px 9px 12px; background: #fff; box-shadow: var(--sh); transform: rotate(-1.1deg); font-size: var(--fs-help); }
 .learn-print:nth-child(even) { transform: rotate(.9deg); }
 .learn-print::before { content: ''; position: absolute; z-index: 1; top: -7px; left: calc(50% - 8px); width: 16px; height: 16px; border-radius: 50%; background: var(--red); border: 2px solid #fff; box-shadow: 0 3px 4px rgba(60,42,14,.4); }
-.learn-pic { display: block; height: 190px; overflow: hidden; background: var(--well); }
+.learn-pic { display: block; height: 130px; overflow: hidden; background: var(--well); }
 .learn-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .learn-pic:empty { display: none; }
 .learn-pic:empty + h3 { font-size: var(--fs-body); }
@@ -82,6 +127,10 @@
   .learn-book > section { padding: 20px 16px 22px; }
   .learned ul.learn-prints { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 12px; }
   .learn-pic { height: 150px; }
+  .learn-folds > .learn-line { padding: 0 16px; }
+  .learn-line > section { padding-left: 0; }
+  .learned .ask-sides { grid-template-columns: 1fr; gap: 4px; }
+  .learned .ask-list .btn { flex: 1 1 100%; }
   .learn-acts > .btn { flex: 1 1 100%; justify-content: center; }
 }
 

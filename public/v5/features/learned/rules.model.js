@@ -105,7 +105,7 @@ export function judgesModel(data) {
 
 /** What his results steer: the preferred first line and the series picked more or less often. */
 export function steerModel(state, { now = Date.now() } = {}) {
-  if (!state) return { lines: [], basis: '' };
+  if (!state) return { lines: [], basis: '', hook: '', moved: 0 };
   const S = L.steer;
   const moved = (state.series ?? []).filter((s) => s.ready && (s.weight >= 1.15 || s.weight <= 0.85));
   return {
@@ -114,5 +114,6 @@ export function steerModel(state, { now = Date.now() } = {}) {
       ...(moved.length ? moved.map((s) => fill(s.weight > 1 ? S.up : S.down, { name: s.name, n: s.n })) : [S.noSeries]),
     ],
     basis: fill(S.basis, { age: agoOf(state.computedAt, now), n: state.scoredPosts ?? 0 }),
+    hook: state.preferredHookAngle ?? '', moved: moved.length,
   };
 }

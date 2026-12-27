@@ -2,6 +2,7 @@
 import { diaryModel, judgesModel, rulesModel, steerModel } from './rules.model.js';
 import { triesModel } from './tries.model.js';
 import { coversByPost } from './why.model.js';
+import { askModel } from './ask.model.js';
 
 const unreadable = () => new Error('The app sent an answer this page cannot read. Reload the page.');
 
@@ -23,6 +24,13 @@ export async function loadTries(api) {
   if (!Array.isArray(live) || !Array.isArray(rows)) throw unreadable();
   return triesModel(rows, live);
 }
+
+export async function loadQuestions(api) {
+  const answers = await api('GET', '/api/learning/questions');
+  if (!Array.isArray(answers) || !answers.every((q) => Array.isArray(q?.platforms))) throw unreadable();
+  return askModel(answers);
+}
+export const keepQuestion = (api, key) => api('POST', `/api/learning/questions/${encodeURIComponent(key)}/keep`);
 
 export const setTry = (api, id, status) => api('POST', `/api/experiments/${encodeURIComponent(id)}/status`, { status });
 

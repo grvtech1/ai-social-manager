@@ -11,6 +11,7 @@ import { listPosts } from './posts-list.js';
 import { enqueue, RECONCILE_MAX_ATTEMPTS } from '../jobs/queue.js';
 import { analyzeExperiment, createExperiment, dashboardSummary, upsertLearning, weeklyReport } from '../analytics/learning.js';
 import { importMetricsCsv, retentionCurve } from '../analytics/collect.js';
+import { keepQuestion, ownAnswers, refreshOwn } from '../analytics/own-answers.js';
 import { retentionReport } from '../learning/retention-report.js';
 import { numbersDue, recordNumbers, verifyYoutubePost } from '../analytics/manual-numbers.js';
 import { addTrackedLink, listTrackedLinks, recordTrackedNumbers, removeTrackedLink, trackedRefreshSources } from '../analytics/tracked-links.js';
@@ -191,7 +192,10 @@ export function registerGrowth(router, ctx) {
   // The curve, and where viewers left with what was on screen there (src/learning/retention-report.js).
   router.get('/api/analytics/posts/:id/retention', (req, res, { id }) => ok(res, { ...(retentionCurve(db, id) ?? {}), report: retentionReport(db, id) }));
   router.get('/api/analytics/definitions', (req, res) => ok(res, db.all('SELECT * FROM metric_definitions ORDER BY platform, metric')));
-  router.post('/api/analytics/import', async (req, res) => ok(res, importMetricsCsv(db, (await readJson(req, 3_000_000)).csv)));
+  router.post('/api/analytics/import', async (req, res) => {
+    const b = await readJson(req, 3_000_000);
+    ok(res, importMetricsCsv(db, b.csv, { dryRun: b.dryRun === true }));
+  });
   // Posts made outside the app that you asked it to follow (Results → Published links).
   router.get('/api/tracked-links', (req, res) => ok(res, listTrackedLinks(db)));
   router.post('/api/tracked-links', async (req, res) => ok(res, addTrackedLink(db, await readJson(req)), 201));
@@ -224,6 +228,12 @@ export function registerGrowth(router, ctx) {
       return { id: exp.id, name: exp.name, hypothesis: exp.hypothesis, status: exp.status, source: liveSpec(exp)?.source ?? null, lines: [], verdict: `Could not read this experiment: ${String(err.message).slice(0, 160)}`, next: null, rules: [] };
     }
   })));
+  // "Ask your own videos" (own-answers.js). Looking counts the kept questions again and writes nothing else; keeping is his press.
+  router.get('/api/learning/questions', (req, res) => {
+    refreshOwn(db);
+    ok(res, ownAnswers(db));
+  });
+  router.post('/api/learning/questions/:key/keep', (req, res, { key }) => ok(res, keepQuestion(db, key), 201));
   router.post('/api/experiments', async (req, res) => ok(res, createExperiment(db, await readJson(req)), 201));
   router.post('/api/experiments/:id/analyze', (req, res, { id }) => ok(res, analyzeExperiment(db, id)));
   router.post('/api/experiments/:id/status', async (req, res, { id }) => {

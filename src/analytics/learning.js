@@ -7,6 +7,8 @@ import { buildOutcomes } from './outcome-cohorts.js';
 import { trialType } from './post-comparison.js';
 import { spendSummary } from '../core/costs.js';
 import { detectedVariant, isDetected, minPerArm } from '../learning/experiments-live.js';
+import { metricFor, questionOf, sidesOf } from '../learning/own-questions.js';
+import { loadSettings } from '../core/settings.js';
 import { OPENING_LABELS, openingTypeOf } from '../learning/opening-type.js';
 import { TOPIC_LABELS, topicTypeOf } from '../learning/topic-type.js';
 import { addDaysToDateStr, localDate, localTime, localWeekday, newId, nowIso, parseJson } from '../core/util.js';
@@ -50,11 +52,11 @@ export function bootstrapMedianDiff(a, b, iterations = 2000, seed = 42) {
 export const hookAngleOf = (pkg) => (isRecordingOrigin(pkg) ? null : pkg?.hooks?.[pkg.recommendedHook]?.angle ?? null);
 
 // The package fields the post list reads, in the order of the array the query returns (broken JSON gives none, as {} did).
-const USED_PACKAGE_PATHS = ['$.topic.series', '$.generation.method', '$.generation.provider', '$.recommendedHook', '$.hooks', '$.scenes[0].narration', '$.experiment', '$.hookChoice', '$.presenter.mode'];
+const USED_PACKAGE_PATHS = ['$.topic.series', '$.generation.method', '$.generation.provider', '$.recommendedHook', '$.hooks', '$.scenes[0].narration', '$.experiment', '$.hookChoice', '$.presenter.mode', '$.platforms.youtube.title'];
 const usedPackage = (text) => {
   if (!text) return {};
-  const [series, method, provider, recommendedHook, hooks, narration, experiment, hookChoice, presenterMode] = JSON.parse(text);
-  return { topic: { series }, generation: { method, provider }, recommendedHook, hooks, scenes: [{ narration }], experiment, hookChoice, presenter: { mode: presenterMode } };
+  const [series, method, provider, recommendedHook, hooks, narration, experiment, hookChoice, presenterMode, ytTitle] = JSON.parse(text);
+  return { topic: { series }, generation: { method, provider }, recommendedHook, hooks, scenes: [{ narration }], experiment, hookChoice, presenter: { mode: presenterMode }, platforms: { youtube: { title: ytTitle } } };
 };
 
 /** Published posts with their package facts and a snapshot at `ageHours`. */
@@ -81,6 +83,8 @@ export function publishedPosts(db, ageHours = 72) {
         hookChoice: pkg.hookChoice ?? null, trial: p.platform === 'instagram' ? trialType(p.options_json) : null,
         // Who spoke (why-views.js speakerOf), for the experiments that read it from the video itself.
         presenterMode: pkg.presenter?.mode ?? null, ttsProvider: p.tts_provider ?? null,
+        // What his own questions read (own-questions.js).
+        firstLine: pkg.scenes?.[0]?.narration ?? null, ytTitle: pkg.platforms?.youtube?.title ?? null,
         publishedAt: p.published_at, raw: snap.values, rawMeta: snap.meta, calc: calculated(p.platform, snap.values, p.duration_s), sample: Boolean(p.sample),
         unavailable: unavailable.get(p.id) ?? [],
       };
@@ -93,6 +97,48 @@ function primaryValue(post, metric) {
   return post.calc[metric] ?? post.raw[metric];
 }
 
+/** Per platform: each side's videos and middle value, and what can be said. `posts` carry their side in `experiment.variant`. */
+export function compareSides(posts, { variants, need, atHours, metricOn }) {
+  const byPlatform = {};
+  for (const platform of PLATFORMS) {
+    const on = posts.filter((p) => p.platform === platform);
+    const metric = metricOn(on);
+    const arms = variants.map((v) => {
+      const values = on.filter((p) => p.experiment.variant === v).map((p) => primaryValue(p, metric)).filter((x) => Number.isFinite(x));
+      return { variant: v, n: values.length, median: median(values), values };
+    });
+    if (!arms.some((a) => a.n)) continue;
+    // The videos each variant has with every number the comparison needs (a skip rate needs its views too).
+    const valued = videoValues(on, metric, (p) => primaryValue(p, metric));
+    const of = (variant) => valued.filter((x) => x.post.experiment.variant === variant).map((x) => x.value);
+    const enough = arms.every((a) => Math.min(a.n, of(a.variant).length) >= need);
+    // 0 against 1 view is a platform nobody sees, not a better kind of video.
+    const unseen = metric === 'views' && arms.every((a) => !(a.median >= MIN_MEDIAN_VIEWS));
+    let verdict;
+    let interval = null;
+    let chance = null;
+    if (!enough || arms.length < 2) {
+      verdict = { label: 'insufficient', text: `Not enough posts yet (need ${need} per variant with ${metric} at ~${atHours}h; have ${arms.map((a) => `${a.variant}: ${Math.min(a.n, of(a.variant).length)}`).join(', ')}).` };
+    } else if (unseen) {
+      verdict = { label: 'insufficient', text: `Almost no views on either side (both medians under ${MIN_MEDIAN_VIEWS}): nothing to compare yet.` };
+    } else {
+      interval = bootstrapMedianDiff(arms[0].values, arms[1].values);
+      // How likely the second variant is better, the video as the unit (bayes.js); for a skip rate, lower is better.
+      chance = pBetter(of(arms[0].variant), of(arms[1].variant), metric)?.pBetter ?? null;
+      const p = chance ?? 0.5;
+      const leader = p >= 0.5 ? arms[1].variant : arms[0].variant;
+      const direction = lowerIsBetter(metric) ? 'lower is better' : 'higher is better';
+      const diff = `median difference ${interval.point.toFixed(2)}, 90% interval ${interval.low.toFixed(2)} to ${interval.high.toFixed(2)}`;
+      verdict = Math.max(p, 1 - p) >= LIKELY
+        ? { label: 'directional', text: `"${leader}" is likely better on ${metric} (${direction}): ${Math.round(Math.max(p, 1 - p) * 100)}% likely, each video counted once (${diff}). Treat as a lead to re-test, not a rule.` }
+        : { label: 'no_clear_difference', text: `No clear difference: "${arms[1].variant}" is better with ${Math.round(p * 100)}% likelihood (${direction}; ${diff}).` };
+    }
+    const seriesMix = arms.map((a) => `${a.variant}: ${[...new Set(on.filter((p) => p.experiment.variant === a.variant).map((p) => p.series))].join('/') || '—'}`);
+    byPlatform[platform] = { metric, arms: arms.map(({ values, ...rest }) => rest), interval, pBetter: chance, verdict, confounders: [`Series per variant — ${seriesMix.join('; ')}`, 'Posting day/time and the news cycle differ between posts.', 'Platform distribution changes over time; small samples swing easily.'] };
+  }
+  return byPlatform;
+}
+
 export function analyzeExperiment(db, experimentId) {
   const exp = db.get('SELECT * FROM experiments WHERE id = ?', experimentId);
   if (!exp) throw notFound('Experiment');
@@ -100,49 +146,19 @@ export function analyzeExperiment(db, experimentId) {
   // A detected experiment (src/learning/experiments-live.js) reads each published video's own variant (who spoke,
   // problem-fix or news); any other, the variant its script was given.
   const detected = isDetected(exp);
-  const need = minPerArm(exp);
-  const posts = publishedPosts(db, exp.compare_at_hours)
-    .map((p) => {
-      if (!detected) return p;
-      const variant = detectedVariant(exp, p);
-      return { ...p, experiment: variant ? { id: experimentId, variable: exp.variable, variant } : null };
-    })
-    .filter((p) => p.experiment?.id === experimentId);
-  const byPlatform = {};
-  for (const platform of PLATFORMS) {
-    const arms = variants.map((v) => {
-      const values = posts.filter((p) => p.platform === platform && p.experiment.variant === v).map((p) => primaryValue(p, exp.primary_metric)).filter((x) => Number.isFinite(x));
-      return { variant: v, n: values.length, median: median(values), values };
-    });
-    if (!arms.some((a) => a.n)) continue;
-    // The videos each variant has with every number the comparison needs (a skip rate needs its views too).
-    const valued = videoValues(posts.filter((p) => p.platform === platform), exp.primary_metric, (p) => primaryValue(p, exp.primary_metric));
-    const of = (variant) => valued.filter((x) => x.post.experiment.variant === variant).map((x) => x.value);
-    const enough = arms.every((a) => Math.min(a.n, of(a.variant).length) >= need);
-    // 0 against 1 view is a platform nobody sees, not a better kind of video.
-    const unseen = exp.primary_metric === 'views' && arms.every((a) => !(a.median >= MIN_MEDIAN_VIEWS));
-    let verdict;
-    let interval = null;
-    let chance = null;
-    if (!enough || arms.length < 2) {
-      verdict = { label: 'insufficient', text: `Not enough posts yet (need ${need} per variant with ${exp.primary_metric} at ~${exp.compare_at_hours}h; have ${arms.map((a) => `${a.variant}: ${Math.min(a.n, of(a.variant).length)}`).join(', ')}).` };
-    } else if (unseen) {
-      verdict = { label: 'insufficient', text: `Almost no views on either side (both medians under ${MIN_MEDIAN_VIEWS}): nothing to compare yet.` };
-    } else {
-      interval = bootstrapMedianDiff(arms[0].values, arms[1].values);
-      // How likely the second variant is better, the video as the unit (bayes.js); for a skip rate, lower is better.
-      chance = pBetter(of(arms[0].variant), of(arms[1].variant), exp.primary_metric)?.pBetter ?? null;
-      const p = chance ?? 0.5;
-      const leader = p >= 0.5 ? arms[1].variant : arms[0].variant;
-      const direction = lowerIsBetter(exp.primary_metric) ? 'lower is better' : 'higher is better';
-      const diff = `median difference ${interval.point.toFixed(2)}, 90% interval ${interval.low.toFixed(2)} to ${interval.high.toFixed(2)}`;
-      verdict = Math.max(p, 1 - p) >= LIKELY
-        ? { label: 'directional', text: `"${leader}" is likely better on ${exp.primary_metric} (${direction}): ${Math.round(Math.max(p, 1 - p) * 100)}% likely, each video counted once (${diff}). Treat as a lead to re-test, not a rule.` }
-        : { label: 'no_clear_difference', text: `No clear difference: "${arms[1].variant}" is better with ${Math.round(p * 100)}% likelihood (${direction}; ${diff}).` };
-    }
-    const seriesMix = arms.map((a) => `${a.variant}: ${[...new Set(posts.filter((p) => p.platform === platform && p.experiment.variant === a.variant).map((p) => p.series))].join('/') || '—'}`);
-    byPlatform[platform] = { arms: arms.map(({ values, ...rest }) => rest), interval, pBetter: chance, verdict, confounders: [`Series per variant — ${seriesMix.join('; ')}`, 'Posting day/time and the news cycle differ between posts.', 'Platform distribution changes over time; small samples swing easily.'] };
-  }
+  // A question he asked his own videos (own-questions.js): its sides and its number are read per video and per platform.
+  const own = questionOf(exp.variable);
+  const all = publishedPosts(db, exp.compare_at_hours);
+  const posts = own
+    ? sidesOf(all, own.key, { timeZone: loadSettings(db).settings.publishing.timezone, variants }).posts
+    : all
+      .map((p) => {
+        if (!detected) return p;
+        const variant = detectedVariant(exp, p);
+        return { ...p, experiment: variant ? { id: experimentId, variable: exp.variable, variant } : null };
+      })
+      .filter((p) => p.experiment?.id === experimentId);
+  const byPlatform = compareSides(posts, { variants, need: minPerArm(exp), atHours: exp.compare_at_hours, metricOn: own ? (on) => metricFor(own, on, variants) : () => exp.primary_metric });
   const result = { analyzedAt: nowIso(), metric: exp.primary_metric, atHours: exp.compare_at_hours, platforms: byPlatform, postsConsidered: posts.length };
   db.run("UPDATE experiments SET result_json = ?, status = CASE WHEN status = 'planned' AND ? > 0 THEN 'running' ELSE status END, updated_at = ? WHERE id = ?", JSON.stringify(result), posts.length, nowIso(), experimentId);
   return result;
