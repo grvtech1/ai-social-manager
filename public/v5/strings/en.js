@@ -540,7 +540,11 @@ export const STRINGS = Object.freeze({
     madeFace: 'Your face video',
     next: 'Next: Make',
     linesTitle: "What you'll hear, and what you'll see",
-    linesNote: 'The AI picks a look for each line',
+    // A sentence the server gives many lines stands once above them (lines.model.js). `said` is the server's own (src/looks/from-storyboard.js).
+    shared: Object.freeze([
+      Object.freeze({ said: 'You say this to the camera.', all: 'You say every line to the camera.', some: 'You say the lines marked Your face to the camera.' }),
+      Object.freeze({ said: 'This video has no face, so a card shows this line.', all: 'This video has no face, so a card shows every line.', some: 'This video has no face, so a card shows the lines marked Text card.' }),
+    ]),
     timesNote: 'Times are about',
     own: 'Your pick',
     pickLook: 'Pick a look',
@@ -588,7 +592,8 @@ export const STRINGS = Object.freeze({
     hooks: Object.freeze({
       title: 'Pick a hook',
       topic: 'Topic:',
-      overTime: 'Longer than the hook time',
+      overTime: 'Too long for the first 3 seconds',
+      answersIt: 'Your script answers this one',
       unsupported: 'No source backs the number in this hook yet.',
       noAnswer: 'No line of the script answers this hook yet.',
       noAnswerNext: 'Add a line that answers the hook, or pick another hook.',

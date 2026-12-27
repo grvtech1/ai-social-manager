@@ -158,7 +158,7 @@ test('with a line that has no look the fixture shows the AI PICK with its Undo A
   const out = String(lookNotesView(lookNotes(state(), {}), { canWrite: true }));
   assert.match(out, /data-undo="pck_lookplan0001"/);
   assert.match(out, /Some lines have no look yet\./);
-  assert.match(out, /<button type="button" class="btn sm y" data-act="plan">Plan looks again<\/button>/);
+  assert.match(out, /<button type="button" class="btn sm" data-act="plan">Plan looks again<\/button>/);
   assert.ok(out.indexOf('class="pick"') < out.indexOf('pick-note'), 'the pick first, the strip under it');
 });
 
@@ -168,7 +168,7 @@ test('the note while planning says "Picking looks..."; after Undo it says "Looks
   assert.match(planning, /role="status" aria-live="polite">Picking looks\.\.\.</);
   const undone = String(lookNotesView(lookNotes(s, { undone: true }), { canWrite: true }));
   assert.match(undone, /Looks taken back/);
-  assert.match(undone, /<button type="button" class="btn sm y" data-act="plan">Plan looks again<\/button>/);
+  assert.match(undone, /<button type="button" class="btn sm" data-act="plan">Plan looks again<\/button>/);
   assert.doesNotMatch(undone, /data-undo/);
   const missing = String(lookNotesView(lookNotes(s, {}), { canWrite: true }));
   assert.match(missing, /Some lines have no look yet\./);
@@ -193,7 +193,7 @@ test('hooksView: "Pick a hook", the AI PICK note (no Undo without an id), 3 card
   assert.match(out, /<span class="sc">4 of 4 checks<\/span>/);
   assert.match(out, /<span class="sc">3 of 4 checks<\/span>/);
   assert.match(out, /<span class="why">Good, but &quot;assistant&quot; is vague\.<\/span>/);
-  assert.match(out, /<span class="late">Longer than the hook time<\/span>/);
+  assert.match(out, /<span class="late">Too long for the first 3 seconds<\/span>/);
   assert.match(out, /<p class="topic"><b>Topic:<\/b> <span lang="hi-Latn">Gemini ab aapka kaam khud karega<\/span><\/p>/);
   noStyle(out);
 });

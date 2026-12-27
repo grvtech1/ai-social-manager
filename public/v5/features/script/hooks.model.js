@@ -20,12 +20,18 @@ export const needsOk = (state, index) => state.approval.approved && !inUse(state
  */
 export const hookUndoNeedsOk = (state) => Boolean(state.approval.approved && state.hookPick?.undoId);
 
-/** The 3 cards: the words, the one reason line, "N of M checks", whether it is the one in use (`on`) and whether picking it asks first. */
+/**
+ * The 3 cards: the words, the one reason line, "N of M checks", whether it is the one in use (`on`) and whether picking it asks first.
+ * answersIt: the one in use is answered by the script while another card is not, which is why it can be the pick with fewer checks.
+ * The one in use leaves out a reason the AI PICK note above the cards already says.
+ */
 export function hookCards(state) {
+  const someUnanswered = state.hooks.some((h) => unsupportedBy(h) === 'no_answer');
   return Object.freeze(state.hooks.map((h) => Object.freeze({
     index: h.index,
     text: h.text,
-    why: h.rationale,
+    why: h.chosen && h.rationale === state.hookPick?.reason ? '' : h.rationale,
+    answersIt: Boolean(h.chosen && h.supported !== false && someUnanswered),
     checks: checksText(h.checksPassed, h.checksTotal),
     on: h.chosen,
     overTime: h.overTime,

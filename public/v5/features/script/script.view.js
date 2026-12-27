@@ -41,6 +41,6 @@ export function scriptView(state, ui = {}, { id }) {
   }
   const notes = lookNotes(state, { planning: ui.planning === true, undone: ui.undone === true });
   return html`<div class="script-page">${top}${headView(state, id)}
-<div class="sgrid">${hooksView(state, ui)}<section class="lpanel" aria-labelledby="ln-title"><div class="lh"><h3 id="ln-title">${S.linesTitle}</h3><span class="muted">${S.linesNote} · ${S.timesNote}</span></div>
+<div class="sgrid">${hooksView(state, ui)}<section class="lpanel" aria-labelledby="ln-title"><div class="lh"><h3 id="ln-title">${S.linesTitle}</h3><span class="muted">${S.timesNote}</span></div>
 ${lookNotesView(notes, { canWrite: state.canWrite })}${ui.noteMessage ? html`<p class="say" role="status" aria-live="polite">${ui.noteMessage}</p>` : ''}${ui.noteError ? html`<p class="say bad" role="alert">${ui.noteError}</p>` : ''}${ui.editMessage ? html`<p class="say" role="status" aria-live="polite">${ui.editMessage}</p>` : ''}${linesView(state, ui)}${addLineView(state, ui)}${askView(state, ui)}</section></div>${twoView(state, ui.two, { under: tellView(ui.tell, 'two') })}${versionsView(state, ui.old ?? OLD_QUIET, { id, under: tellView(ui.tell, 'old') })}</div>`;
 }
