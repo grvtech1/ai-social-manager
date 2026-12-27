@@ -5,8 +5,6 @@ import { fmt } from '../../strings/en.js';
 
 const W = PIC.waiting;
 
-/** The link on My videos; `waiting` = how many picture posts wait for him (0 says nothing about it). */
-export const videosLink = (waiting = 0) => html`<a class="link pic-vlink" href="#/pictures">${waiting === 1 ? PIC.videosLinkWaitingOne : waiting > 1 ? fmt(PIC.videosLinkWaiting, { n: waiting }) : PIC.videosLink}</a>`;
 
 /** The box in Home's side column: nothing at all when no picture post waits. */
 export const waitingView = (n) => (n > 0

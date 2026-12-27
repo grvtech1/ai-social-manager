@@ -253,7 +253,6 @@
 /* ways in from Home and My videos */
 .id-ways { margin-top: 2px; }
 a.id-way { display: inline-flex; align-items: center; min-height: var(--ctl); text-decoration: underline; text-underline-offset: 3px; }
-.videos-page .pic-vwrap { align-items: center; flex-wrap: wrap; gap: 4px 22px; }
 
 /* a wide window is set like a newspaper page: the big story, "Paste a link" and two columns of strips in the main column, the middle cuttings beside them */
 @media (min-width: 1100px) {

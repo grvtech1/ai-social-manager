@@ -2,14 +2,14 @@
 import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { isHinglish } from '../../../v2/features/stats/best-of.js';
-import { COM } from '../../strings/en.comments.js';
 
 const T = STRINGS.results.next;
 const R = STRINGS.results;
 const names = STRINGS.post.platform;
 const number = n => n.toLocaleString('en-IN', { maximumFractionDigits: 1 });
 const videos = n => n === 1 ? R.video : fmt(R.videos, { n });
-const valueText = (n, by) => by === 'opening' ? fmt(R.percent, { n: number(n) }) : number(n);
+const whole = (n, by) => number(by === 'opening' ? n : Math.round(n)); // views are whole, a share keeps one place
+const valueText = (n, by) => by === 'opening' ? fmt(R.percent, { n: number(n) }) : whole(n, by);
 
 function headline({ kind, by, groups }) {
   return typeof T[kind] === 'string' ? T[kind] : fmt(T[kind][by], { a: groups[0].label });
@@ -20,7 +20,7 @@ function reason({ kind, by, platform, n, groups: [a, b] }) {
   if (kind === 'waiting') return n === 0 ? T.waitingNone : n === 1 ? T.waitingOne : fmt(T.waitingMany, { n });
   if (kind === 'low') return fmt(T.lowWhy, where);
   if (kind === 'few') return T.fewWhy;
-  const pair = { ...where, a: a.label, b: b.label, am: number(a.median), bm: number(b.median) };
+  const pair = { ...where, a: a.label, b: b.label, am: whole(a.median, by), bm: whole(b.median, by) };
   return fmt(kind === 'close' ? T.closeWhy : by === 'topic' ? T.topicWhy : T.openingWhy, pair);
 }
 
@@ -58,9 +58,9 @@ function evidence({ kind, by, platform, groups, unknown, unread, trials }) {
     by === 'topic' ? counted(unknown, T.leftOutOne, T.leftOutMany) : '',
     by === 'topic' ? counted(unread, T.unreadOne, T.unreadMany) : counted(unread, T.thinOne, T.thinMany),
     counted(trials, T.trialsOne, T.trialsMany), T.limits];
-  return html`<div class="res-proof">${groups.length ? html`<h3>${fmt(T.evidence[by], { platform: names[platform] })}</h3>
+  return html`<details class="res-proof"><summary>${T.proof}</summary>${groups.length ? html`<h3>${fmt(T.evidence[by], { platform: names[platform] })}</h3>
     <ul class="res-kinds">${groups.map((g, i) => kindRow(g, by, most, i === 0))}</ul>` : ''}
-    <p class="res-note">${notes.filter(Boolean).join(' ')}</p></div>`;
+    <p class="res-note">${notes.filter(Boolean).join(' ')}</p></details>`;
 }
 
 /** The answer block at the top of Results. `data-lead` takes the focus after a retry. */
@@ -74,6 +74,5 @@ export function nextView(next) {
     <p class="res-why">${reason(next)}</p>
     ${how ? html`<p class="res-sure">${how}</p>` : ''}
     <a class="btn y" href="#/home">${T.start}</a>
-    <a class="link cm-res-link" href="#/comments">${COM.results}</a>
     ${evidence(next)}</section>`;
 }

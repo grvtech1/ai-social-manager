@@ -42,9 +42,12 @@ test('a day shows at most three lines and says how many more there are', () => {
 
 test('page head: a way back, the three week buttons, the range as a polite status', () => {
   const out = s(headView({ range: '21 – 27 Dec', isThisWeek: true }));
-  assert.match(out, /href="#\/home">Back to Home</);
+  assert.doesNotMatch(out, /Back to Home/, 'the label row and the bar lead back (polish round)');
+  assert.match(out, /<h1 class="sec">Calendar</, 'the name of the page only until the days are read');
+  assert.match(String(headView({ range: '21 – 27 Dec', taken: 0 })), /<h1 class="sec">Nothing is planned for the next 7 days</);
+  assert.match(String(headView({ range: '21 – 27 Dec', taken: 2, isThisWeek: false })), /2 of these 7 days have a video/);
   for (const word of ['Earlier week', 'This week', 'Later week']) assert.match(out, new RegExp(`>${word}<`));
-  assert.match(out, /role="status"[^>]*>Week of 21 – 27 Dec</);
+  assert.match(out, /role="status"[^>]*>21 – 27 Dec</);
   assert.match(out, /<h1[^>]*>Calendar</);
 });
 

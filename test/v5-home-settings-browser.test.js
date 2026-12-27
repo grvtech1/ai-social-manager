@@ -41,7 +41,6 @@ async function jpg(page, name) {
   fs.writeFileSync(path.join(dir, `${name}.jpg`), Buffer.from(image.data, 'base64'));
 }
 const show = (page, selector) => page.evalJs(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: 'start', behavior: 'instant' }), window.scrollBy(0, -70), true`);
-const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 test('the small things of Home, Accounts and This computer at 1440 and 390 px', { skip, timeout: 600_000 }, async (t) => {
   const { page } = await startKit(t);
@@ -62,14 +61,10 @@ test('the small things of Home, Accounts and This computer at 1440 and 390 px', 
     await page.go('#/home', `document.querySelector('.band') && document.querySelector('.choose-make') && document.querySelector('#week-slot a')`);
     await sleep(600);
     await jpg(page, `home-${width}`);
-    // the line to Your files lies on its own, under the week: it covers no other link
-    const boxes = await page.evalJs(`[...document.querySelectorAll('#view .hm a, #view .hm button')].filter((e) => e.getClientRects().length).map((e) => { const r = e.getBoundingClientRect(); return { say: e.textContent.trim(), href: e.getAttribute('href'), x: r.x, y: r.y, w: r.width, h: r.height }; })`);
-    const files = boxes.find((b) => b.href === '#/files');
-    assert.ok(files, 'the line to Your files is on Home');
-    assert.deepEqual(boxes.filter((b) => b !== files && overlap(b, files)).map((b) => b.say), [], `nothing lies over the Your files line at ${width}`);
+    // Polish round (27 Dec): Your files is a label under the bar, no longer a line under the week.
+    assert.ok(await page.evalJs(`document.querySelector('.labels a[href="#/files"]')?.getBoundingClientRect().height >= 44`), `the label to Your files at ${width}`);
     await show(page, '#week-slot');
     await jpg(page, `home-week-${width}`);
-    await page.evalJs(`document.querySelector('#view a[href="#/files"]').scrollIntoView({ block: 'center', behavior: 'instant' }), true`);
     await jpg(page, `home-files-${width}`);
 
     await page.evalJs('window.scrollTo(0, 0), true');

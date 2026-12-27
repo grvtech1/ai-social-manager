@@ -8,6 +8,7 @@ import { screenName } from '../core/page-title.js';
 import { linesView, keysView, noteText, saidText, optionId } from './find.view.js';
 import { createFindSources } from './find.sources.js';
 import { FIND as T } from '../strings/en.find-all.js';
+import { fmt } from '../strings/en.js';
 
 const SAY_AFTER_MS = 600;
 
@@ -20,13 +21,14 @@ export function mountFindBox(el, { go, picked = () => {}, sources = createFindSo
   const pop = doc.createElement('div');
   pop.className = 'find-pop';
   pop.hidden = true;
-  pop.innerHTML = `<div class="find-keys" id="find-keys" hidden></div><ul class="find-list" id="find-list" role="listbox" aria-label="${T.list}"></ul><p class="find-note" id="find-note"></p><button type="button" class="btn sm find-close">${T.close}</button>`;
+  pop.innerHTML = `<div class="find-keys" id="find-keys" hidden></div><ul class="find-list" id="find-list" role="listbox" aria-label="${T.list}"></ul><p class="find-note" id="find-note"></p><a class="btn find-on" href="#/videos" hidden></a><button type="button" class="btn sm find-close">${T.close}</button>`;
   const said = doc.createElement('p');
   said.className = 'sr';
   said.setAttribute('role', 'status');
   said.setAttribute('aria-live', 'polite');
   el.append(pop, said);
   const [keysEl, list, note] = ['#find-keys', '#find-list', '#find-note'].map((s) => pop.querySelector(s));
+  const on = pop.querySelector('.find-on');
   for (const [name, value] of [['role', 'combobox'], ['aria-autocomplete', 'list'], ['aria-controls', 'find-list'], ['aria-expanded', 'false']]) box.setAttribute(name, value);
 
   let lines = [];
@@ -61,6 +63,10 @@ export function mountFindBox(el, { go, picked = () => {}, sources = createFindSo
     keysEl.innerHTML = keys ? String(keysView(screenName)) : '';
     list.innerHTML = linesView(lines, active).map(String).join('');
     note.textContent = noteText({ lines, query, busy: now.busy, failed: now.failed, keys });
+    // Nothing anywhere: the sheet says what Enter does, and that line is the one way on (on Videos the page shows it already).
+    const nowhere = !keys && !lines.length && !now.busy && !now.failed?.length && !onVideos();
+    on.hidden = !nowhere;
+    on.textContent = nowhere ? fmt(T.lookVideos, { query: query.trim() }) : '';
     mark();
     timers.clearTimeout(sayTimer);
     sayTimer = timers.setTimeout(() => {

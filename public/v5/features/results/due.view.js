@@ -46,16 +46,22 @@ const print = item => html`<li><button type="button" data-due-pick="${item.postI
   <b${lang(item.title)}>${item.title}</b><small>${names[item.platform]}</small><small>${readingWords(item.hours)}</small></button></li>`;
 
 /**
- * state: { failed, queue, item (the open one), draft, errors, connected, busy, asking, showAll }. Nothing due: no slip at all.
+ * state: { failed, queue, item (the open one), open, draft, errors, connected, busy, asking, showAll }. Nothing due: no slip at all.
+ * Until he asks (or came by a link that names a post) it is one line: the form is homework, not the first thing on Results.
  */
 export function dueView(state) {
   if (state.failed) return html`<div class="res-due-failed"><p>${T.failed}</p><button type="button" class="btn" data-due-retry>${R.retry}</button></div>`;
   const { queue, item } = state;
   if (!queue.length) return '';
+  const title = queue.length === 1 ? T.one : fmt(T.many, { n: queue.length });
+  if (!state.open) {
+    return html`<section class="res-due closed" aria-labelledby="res-due-title"><h2 id="res-due-title">${title}</h2>
+      <button type="button" class="btn" data-due-open>${queue.length === 1 ? T.addOne : T.add}</button></section>`;
+  }
   const rest = queue.filter(row => row !== item);
   const shown = state.showAll ? rest : rest.slice(0, PRINTS);
   return html`<section class="res-due" aria-labelledby="res-due-title">
-    <h2 id="res-due-title">${queue.length === 1 ? T.one : fmt(T.many, { n: queue.length })}</h2>
+    <h2 id="res-due-title">${title}</h2>
     <div class="res-due-desk">${sheet(item, state)}
       ${rest.length ? html`<div class="res-due-rest"><ul class="res-due-prints" aria-label="${T.list}">${shown.map(print)}</ul>
         ${rest.length > shown.length ? html`<button type="button" class="btn sm" data-due-all>${fmt(T.all, { n: queue.length })}</button>` : ''}</div>` : ''}

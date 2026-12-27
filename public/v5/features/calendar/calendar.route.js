@@ -11,7 +11,7 @@ import { fmt } from '../../strings/en.js';
 import { CAL } from '../../strings/en.calendar.js';
 import { loadSettings } from '../settings/settings.api.js';
 import { readyId } from '../home/next.model.js';
-import { addDays, addressOf, buildWeek, moveDay, rangeLine, todayIn, viewOfAddress, weekStartOf } from './calendar.model.js';
+import { addDays, addressOf, buildWeek, moveDay, rangeLine, todayIn, viewOfAddress, pageStartOf, takenDays } from './calendar.model.js';
 import { loadPlan, perDayOf } from './calendar.api.js';
 import { failedView, headView, loadingView, noteView, weekView } from './calendar.view.js';
 import { dayView } from './day.view.js';
@@ -69,8 +69,8 @@ export async function mount(view, route) {
     if (!at) return;
     if (ui.editing && !ctx.item(ui.editing)) { ui = mergeUi(ui, FRESH, asker); lost = true; say(CAL.form.gone); } // not mine to keep: its row is gone
     const w = week();
-    focus = focus && focus >= w.start && focus <= w.end ? focus : (w.isThisWeek ? today() : w.start);
-    draw.head(String(headView({ range: w.range, isThisWeek: w.isThisWeek })));
+    focus = focus && focus >= w.start && focus <= w.end ? focus : w.start;
+    draw.head(String(headView({ range: w.range, isThisWeek: w.isThisWeek, taken: takenDays(w) })));
     draw.state(String(planFailed ? noteView(CAL.planUnread) : lost ? noteView(CAL.form.gone) : ''));
     draw.week(String(weekView(w, { focus, open: at.day })));
     drawDetail(w, fromState);
@@ -131,7 +131,7 @@ export async function mount(view, route) {
     if (!alive) return;
     if (settings) {
       at = viewOfAddress(route?.params, today());
-      focus = at.day || (at.start === weekStartOf(today()) ? today() : at.start);
+      focus = at.day || at.start;
       readPlan();
     }
     drawAll();
@@ -153,7 +153,7 @@ export async function mount(view, route) {
   async function goTo(start, day = '', onDay = '') {
     if (!(await mayLeave()) || !alive) { write(); return; }
     at = Object.freeze({ start, day });
-    focus = onDay || (start === weekStartOf(today()) ? today() : start);
+    focus = onDay || start;
     ui = mergeUi(ui, FRESH, asker);
     lost = false;
     plan = null;
@@ -212,7 +212,7 @@ export async function mount(view, route) {
     const day = t.closest('[data-day]');
     const go = t.closest('[data-go]')?.dataset.go;
     if (day) openDay(day.dataset.day);
-    else if (go) goTo(go === 'now' ? weekStartOf(today()) : addDays(at.start, go === 'prev' ? -7 : 7));
+    else if (go) goTo(go === 'now' ? today() : addDays(at.start, go === 'prev' ? -7 : 7));
     else if (t.closest('[data-close]')) closeDay();
     else if (t.closest('[data-retry]')) reload();
     else if (t.closest('[data-act]')) onAct(t.closest('[data-act]'));
@@ -234,10 +234,10 @@ export async function mount(view, route) {
   const onKeydown = (ev) => {
     const button = ev.target.closest?.('.cal-day');
     if (!button || !KEYS.has(ev.key) || ev.ctrlKey || ev.metaKey || ev.altKey || !at) return;
-    const date = moveDay(button.dataset.day, ev.key);
+    const date = moveDay(button.dataset.day, ev.key, at.start);
     if (!date) return;
     ev.preventDefault();
-    if (weekStartOf(date) !== at.start) { goTo(weekStartOf(date), '', date); return; }
+    if (pageStartOf(date, today()) !== at.start) { goTo(pageStartOf(date, today()), '', date); return; }
     focus = date;
     for (const b of view.querySelectorAll('.cal-day')) b.setAttribute('tabindex', b.dataset.day === date ? '0' : '-1');
     view.querySelector(`[data-day="${date}"]`)?.focus();

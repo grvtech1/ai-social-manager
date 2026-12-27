@@ -61,8 +61,11 @@ test('Results: numbers due, where viewers left and the weekly report, in a real 
   });
   t.after(() => net.off().catch(() => {}));
   const posted = () => page.writes().map(([method, url, body]) => [method, new URL(url).pathname, body && JSON.parse(body)]);
-  const open = async (ready = '#res-due .res-due-sheet') => {
+  const open = async (ready = '#res-due .res-due') => {
     await page.go('#/results', `!!document.querySelector('${ready}') && !!document.querySelector('#res-report .res-page')`);
+    // Polish round (27 Dec): the form is one line until he asks, and the later parts are folded.
+    await page.evalJs('document.querySelectorAll(".res-fold").forEach((d) => { d.open = true; })');
+    if (await count(page, '[data-due-open]')) await click(page, '[data-due-open]');
   };
 
   await t.test('1440: the slip is on top, its one main button is in sight without scrolling', async () => {

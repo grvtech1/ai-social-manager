@@ -119,7 +119,7 @@ describe('v5 Home in the browser', { skip }, () => {
       assert.equal(await evalJs('document.querySelector("link[href*=\'/v2/css\']")'), null, 'no v2 CSS');
       assert.deepEqual(await evalJs('window.__csp'), []);
       assert.deepEqual(errors, []);
-      assert.match(await evalJs('document.querySelector("h1").textContent'), /^My videos \d+ videos$/);
+      assert.match(await evalJs('document.querySelector("h1").textContent'), /^(My videos|\d+ videos? needs? you|\d+ posts? did not go out) \d+ videos?$/);
       assert.equal(await evalJs('document.querySelector(".looks-more").open'), false, 'the looks are closed');
       await evalJs('document.querySelector(".looks-more summary").click()');
       assert.equal(await evalJs('document.querySelectorAll(".lk").length'), 6);
@@ -208,12 +208,13 @@ describe('v5 Home in the browser', { skip }, () => {
   it('Tab order: skip link, the four places, (needs chip), search, the topic box, the way to the stories, (Safety), Stop, (setup chip), then the card', async () => {
     await open(1440, 900);
     const seen = [];
-    for (let i = 0; i < 14; i += 1) {
+    for (let i = 0; i < 17; i += 1) {
       await press('Tab', 'Tab', 9);
       seen.push(await evalJs('(() => { const e = document.activeElement; const r = e.getBoundingClientRect(); return (e.id || e.dataset.focus?.split(":")[0] || e.dataset.posting || e.className || e.tagName) + (r.width > 0 && r.height > 0 ? "" : " (hidden)"); })()'));
     }
     const order = seen.filter((s) => !['chip warn needs', 'safety'].includes(s) && !s.startsWith('band-chip'));
-    assert.deepEqual(order.slice(0, 12), ['skip', 'home-link', 'videos-link', 'results-link', 'settings-link', 'search', 'topic', 'btn k', 'stories', 'stop', 'main', 'later'], seen.join(' > '));
+    // Polish round (27 Dec): the three paper labels under the bar (Ideas, Calendar, Your files: plain links, 'A') come next.
+    assert.deepEqual(order.slice(0, 15), ['skip', 'home-link', 'videos-link', 'results-link', 'settings-link', 'search', 'A', 'A', 'A', 'topic', 'btn k', 'stories', 'stop', 'main', 'later'], seen.join(' > '));
     assert.ok(!seen.some((s) => s.endsWith('(hidden)')), seen.join(' > '));
   });
 

@@ -5,9 +5,13 @@ import { outcomeRow, postsPerWeek, weekOf } from './results.model.js';
 import { hookResultsView } from './hooks.view.js';
 import { nextStep } from './next.model.js';
 import { nextView } from './next.view.js';
+import { bestModel } from './best.model.js';
+import { bestView } from './best.view.js';
+import { askedModel } from './asked.model.js';
+import { seriesNames } from './groups.model.js';
+import { ASKED, COST, GROUPS } from '../../strings/en.results-draw.js';
 import { allVideos, PAGE } from './all.model.js';
 import { allSection } from './all.view.js';
-import { LEARN } from '../../strings/en.learned.js';
 import { defaultPick } from './draw.model.js';
 import { drawSection } from './draw.view.js';
 import { groupsSection } from './groups.view.js';
@@ -17,6 +21,7 @@ import { costSection } from './cost.view.js';
 const T = STRINGS.results;
 const names = STRINGS.post.platform;
 const number = n => n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const viewCount = n => typeof n === 'number' ? Math.round(n) : n; // half a view is no view
 const videos = n => n === 1 ? T.video : fmt(T.videos, { n });
 const age = days => days === 0 ? T.today : days === 1 ? T.yesterday : fmt(T.ago, { n: days });
 const cadence = n => n === 0 ? T.rare : n === 1 ? T.one : fmt(T.many, { n });
@@ -65,7 +70,7 @@ function outcome(platform, row) {
   return html`<div class="res-platform">
     <div class="res-heading">${heading(platform)}<b>${videos(n)}</b></div>
     <dl>${individual ? html`<div><dt>${T.views}</dt><dd><strong>${value}</strong><small>${videos(views.n)}</small></dd></div>`
-      : metric(T.median, { ...views, value: views.median })}
+      : metric(T.median, { ...views, value: viewCount(views.median) })}
     ${row.skipRate ? html`${metric(T.skipRate, row.skipRate, T.percent)}${metric(T.watch, row.watchSeconds, T.seconds)}` : ''}
     ${metric(T.followers, row.followersPer1000, '', 'res-followers')}</dl></div>`;
 }
@@ -77,29 +82,50 @@ export function outcomesView(rows, now) {
       <div class="res-grid">${PLATFORMS.map(p => outcome(p, platforms[p]))}</div></section>`;
 }
 
+/** One closed line that already says the answer; the block it holds is as it was, its own heading kept for a screen reader. */
+function fold(key, title, answer, body) {
+  return html`<details class="res-fold" data-res-fold="${key}"><summary><span class="res-fold-title">${title}</span> <span class="res-fold-answer" data-answer="${key}">${answer ? `· ${answer}` : ''}</span></summary>${body}</details>`;
+}
+
+function perWeek(n) {
+  return n === 0 ? T.perWeekRare : n === 1 ? T.perWeekOne : fmt(T.perWeek, { n });
+}
+
+/** The first view: the best video beside what to make next. With nothing to say in either, one sheet and not two. */
+function top(rows, now) {
+  const best = bestModel(rows, now);
+  const next = nextStep(rows);
+  if (best.kind !== 'best' && next.kind === 'waiting') return html`<div class="res-top one">${bestView(best, { start: true })}</div>`;
+  return html`<div class="res-top">${bestView(best)}${nextView(next)}</div>`;
+}
+
 function sections(summary, now, selected) {
   const { posts: rows } = summary;
-  return html`<div id="res-due"><p class="res-said" role="status" tabindex="-1" data-said></p><div data-body></div></div>
-    ${nextView(nextStep(rows))}
+  const questions = askedModel(summary.audienceQuestions);
+  const week = postsPerWeek(rows, now);
+  return html`${top(rows, now)}
+    <div id="res-due"><p class="res-said" role="status" tabindex="-1" data-said></p><div data-body></div></div>
     ${drawSection(rows, summary.viewsByPlatform, now)}
-    ${groupsSection(rows, defaultPick(rows))}
-    ${askedSection(summary.audienceQuestions)}
-    ${allSection(allVideos(rows), { shown: PAGE, picked: [] })}
-    <div id="res-report"></div>
-    ${costSection()}
-    <details class="res-more"><summary><b>${T.moreNumbers}</b><small>${T.moreNumbersNote}</small></summary>
-    <p class="res-intro">${cadence(postsPerWeek(rows, now))}</p>
-    ${weekView(rows, now, selected ?? defaultPlatform(rows, now))}
-    ${outcomesView(rows, now)}
-    ${hookResultsView(summary.outcomes)}</details>`;
+    <div class="res-folds">
+    ${fold('groups', GROUPS.title, '', groupsSection(rows, defaultPick(rows), seriesNames(summary.series)))}
+    ${fold('asked', ASKED.title, questions === null ? '' : questions.length || T.noneYet, askedSection(summary.audienceQuestions))}
+    ${fold('all', T.all.title, allVideos(rows).length, allSection(allVideos(rows), { shown: PAGE, picked: [] }))}
+    ${fold('report', T.report.title, '', html`<div id="res-report"></div>`)}
+    ${fold('cost', COST.title, '', costSection())}
+    ${fold('more', T.moreNumbers, perWeek(week), html`<div class="res-more"><p class="res-intro">${cadence(week)}</p>
+      ${weekView(rows, now, selected ?? defaultPlatform(rows, now))}
+      ${outcomesView(rows, now)}
+      ${hookResultsView(summary.outcomes)}</div>`)}
+    </div>`;
 }
 
 export function resultsView({ summary, failed }, now, selected) {
+  if (!failed && summary?.posts.length) return html`<div class="wrap results">${sections(summary, now, selected)}</div>`;
+  if (!failed && summary) {
+    return html`<div class="wrap results"><h1>${T.empty}</h1><div class="res-state"><p>${T.afterFirst}</p>
+      <a class="btn y" href="#/home">${T.next.start}</a></div></div>`;
+  }
   const content = failed ? html`<div class="res-state" role="alert"><p>${T.failed}</p>
-    <button type="button" class="btn y" data-retry>${T.retry}</button></div>`
-    : !summary ? html`<p role="status" class="res-note">${T.loading}</p>`
-      : !summary.posts.length ? html`<div class="res-state"><h2>${T.empty}</h2><p>${T.afterFirst}</p></div>`
-        : sections(summary, now, selected);
-  const learned = summary || failed ? html`<p class="res-learned"><a class="btn" href="#/learned">${LEARN.link}</a><small>${LEARN.linkNote}</small></p>` : '';
-  return html`<div class="wrap results"><h1>${T.title}</h1>${content}${learned}</div>`;
+    <button type="button" class="btn y" data-retry>${T.retry}</button></div>` : html`<p role="status" class="res-note">${T.loading}</p>`;
+  return html`<div class="wrap results"><h1>${T.title}</h1>${content}</div>`;
 }
