@@ -120,10 +120,10 @@
 .fl-look .fl-help { margin: 6px 0 0; }
 .fl-look.done { display: flex; gap: 8px; align-items: center; color: var(--green); font-weight: 700; }
 .fl-look.done p { margin: 0; color: var(--green); }
-.fl-del { display: grid; justify-items: start; gap: 8px; }
+.fl-del { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 8px; }
 .fl-del.ask p { font-weight: 700; overflow-wrap: anywhere; }
 .fl-del-acts { display: flex; flex-wrap: wrap; gap: 8px; }
-.fl-dlg .btn.danger { max-width: 100%; background: var(--red); border-color: var(--red); color: #fff; overflow-wrap: anywhere; text-align: left; }
+.fl-dlg .btn.danger { max-width: 100%; background: var(--red); border-color: var(--red); color: #fff; white-space: normal; overflow-wrap: anywhere; text-align: left; } /* a long file name wraps: the button stays inside the window */
 .fl-problem { color: var(--red); font-weight: 700; font-size: 14px; margin-top: 6px; }
 .fl-help { font-size: var(--fs-help); color: var(--muted); overflow-wrap: anywhere; }
 

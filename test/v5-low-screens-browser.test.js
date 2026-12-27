@@ -260,6 +260,8 @@ test('the other screens in a 1280 x 580 window', { skip, timeout: 900_000 }, asy
       await answer(page, '[data-act="ask-delete"]');
       await sleep(400);
     }), 'files delete');
+    const over = await page.evalJs(`[...document.querySelectorAll('.fl-del.ask p, .fl-del [data-act="delete"]')].map((el) => el.getBoundingClientRect().right - el.closest('dialog').getBoundingClientRect().right)`);
+    assert.ok(over.length === 2 && over.every((px) => px <= 0), `a long name wraps, nothing is cut at the side: ${q(over)}`);
   });
 
   await t.test('5. Make, "Use my own file" on a video with his OK: the question and both buttons come into sight', async () => {
