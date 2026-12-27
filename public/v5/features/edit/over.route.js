@@ -490,7 +490,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     /** Another panel opens: this one goes away, and the focus stays where he pressed. */
     close: () => { if (ui.mode) close({ back: false }); },
     flush: save,
-    unsaved: () => (timer === null ? 0 : 1) + (adder?.busy() ? 1 : 0),
+    unsaved: () => (timer === null ? 0 : 1) + (adder?.busy() ? 1 : 0) + (web.coming() ? 1 : 0),
     /** While something of his plays or is asked here, the black button of the screen is quiet. */
     black,
   });

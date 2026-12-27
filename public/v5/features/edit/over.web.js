@@ -10,13 +10,14 @@ const BLANK = Object.freeze({ open: false, url: '', top: '', busy: false, said: 
 export function createOverWeb({ api, id, words, arrived, late, changed, signal }) {
   const web = pageApi(api);
   let f = BLANK;
+  let forWords = null; // the words he pressed for
   const set = (patch) => { f = Object.freeze({ ...f, ...patch }); };
 
   async function get() {
     if (f.busy) return;
     const url = f.url.trim();
     if (!WEB_ADDRESS.test(url)) { set({ said: FX.web.needLink }); return; }
-    const forWords = words();
+    forWords = words();
     set({ busy: true, said: '' });
     try {
       const { asset } = await web.capture(id, { url, top: f.top.trim(), tall: true });
@@ -30,6 +31,8 @@ export function createOverWeb({ api, id, words, arrived, late, changed, signal }
 
   return Object.freeze({
     form: () => f,
+    /** A page is being taken, and it goes over his words when it is there. */
+    coming: () => f.busy && Boolean(forWords) && words() === forWords,
     /** The tile: the form comes, or goes again. */
     toggle: () => set({ open: !f.open, said: '' }),
     type: (name, value) => set({ [name]: value, said: '' }),

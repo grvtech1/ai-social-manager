@@ -589,7 +589,7 @@ export function createEffects({ root, api, contentId, state, send, onNotes = () 
     /** Another panel opens: this one goes away, and the focus stays where he pressed. */
     close: () => { if (ui.mode) close({ focus: false }); },
     flush: () => throttle.flush(),
-    unsaved: () => throttle.pending(),
+    unsaved: () => throttle.pending() + (pageForm.busy() ? 1 : 0),
     /** He pressed Play, or sought: the player is his again. */
     playerPressed: () => { if (!live.looping()) return; suggest.stopSeeing(); live.stopLoop({ pause: false }); drawPanel(); },
   });
