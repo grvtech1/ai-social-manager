@@ -68,7 +68,7 @@ test('every claim, with what the app found, in the words of the brief', () => {
 
 test('a claim that is found shows the sentence of the page, the link and when the page was checked', () => {
   const c1 = row('c1');
-  assert.deepEqual(c1.proofs, [{ lead: T.says, quote: 'On July 18, during a test, the tool sent a tip to a website.', page: { title: 'The page of Example report', url: 'https://example.com/s1', meta: 'Still there, checked 12 Dec' }, sourceId: 's1' }]);
+  assert.deepEqual(c1.proofs, [{ lead: T.says, quote: 'On July 18, during a test, the tool sent a tip to a website.', page: { title: 'The page of Example report', url: 'https://example.com/s1', meta: 'The page is still online, checked 12 Dec' }, sourceId: 's1' }]);
   assert.deepEqual(c1.pages, [], 'its page is not listed twice');
   assert.deepEqual([c1.tone, row('c3').tone, row('c5').tone, row('c6').tone], ['ok', 'warn', 'warn', '']);
   assert.deepEqual(row('c10').notes, ['Worked out: 50% ≈ (₹1,500 ÷ ₹1,000 − 1).']);
@@ -78,7 +78,7 @@ test('what is missing, not checked, said the other way round or dated differentl
   assert.deepEqual(row('c3').notes, ['Not on the page: 40%.']);
   assert.deepEqual(row('c11').proofs.map((p) => [p.lead, p.quote]), [['₹900 is on the page, but this sentence may say something else:', 'The basic plan does not cost ₹900 any more.']]);
   assert.deepEqual(row('c2').notes, ['The script says 8 October. Example office says 7 October 2026.']);
-  assert.deepEqual(row('c2').pages.map((p) => p.meta), ['Changed, checked 20 Dec'], 'the page with the other date is there to open');
+  assert.deepEqual(row('c2').pages.map((p) => p.meta), ['The page has changed, checked 20 Dec'], 'the page with the other date is there to open');
   assert.deepEqual(row('c5').notes, [`${T.why.notSaved} Not checked: ₹1,499, ₹14,990.`], 'one line for one reason');
   assert.deepEqual(['c7', 'c8', 'c9', 'c12'].map((id) => row(id).notes[0].split(' Not checked')[0]), [T.why.blocked, T.why.noWords, T.why.noPage, T.why.firstPart]);
   assert.deepEqual(row('c7').pages.map((p) => [p.title, p.url]), [['The page of Example shop', 'https://example.com/s4']], 'what the app could not read, he can');
@@ -120,12 +120,13 @@ test('markup: words are escaped, only a web address is a link, and there is noth
   assert.doesNotMatch(all, /<(input|button|select|textarea|form)\b/, 'this list is for reading');
 });
 
-test('Check has the folded list under the sources, with their number; without claims or without a finished video there is none', () => {
+test('Check has the folded list with the sources, with their number; without claims or without a finished video there is none', () => {
   const shown = (d) => String(reviewView(reviewModel(d, { now: NOW }), { slots: [{}] }));
   const m = shown(detail());
-  assert.match(m, /<details class="box rv-claims" data-claims><summary><b>What it claims<\/b> <span>12 claims<\/span><\/summary>/);
-  assert.ok(m.indexOf('data-sources-body') < m.indexOf('data-claims'));
-  assert.ok(m.indexOf('data-claims') < m.indexOf('id="rv-slot-0"'), 'the box he ticks in is another one');
+  assert.match(m, /<details class="box rv-fold rv-claims" data-claims><summary><b>What it claims<\/b> <span>12 claims<\/span><\/summary>/);
+  // the folded lines stand after the box he ticks in: claims, then sources
+  assert.ok(m.indexOf('id="rv-slot-0"') < m.indexOf('data-claims'));
+  assert.ok(m.indexOf('data-claims') < m.indexOf('data-sources-body'));
   assert.match(shown(detail(PKG, { item: { ...detail().item, state: 'published' }, posts: [{ id: 'p', platform: 'youtube', state: 'published', version_id: 'v2' }] })), /data-claims/);
   assert.doesNotMatch(shown(detail({ ...PKG, claims: [] })), /data-claims/);
   assert.equal(claimCount(detail(PKG, { render: null })), 0);
