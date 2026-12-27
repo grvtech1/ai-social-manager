@@ -23,7 +23,12 @@ import { AI_PROMPT_MAX, motionSchema, pageBrollSchema } from '../content/package
 import { enqueue } from '../jobs/queue.js';
 import { AppError, conflict, invalid, notFound } from '../core/errors.js';
 
-const withUrl = (a) => (a ? { ...a, url: mediaUrl(paths.data, a.path) } : null);
+// A file as a page gets it: its address in the app, never its place on this PC (the phone reads these answers too).
+const withUrl = (a) => {
+  if (!a) return null;
+  const { path: file, ...rest } = a;
+  return { ...rest, url: mediaUrl(paths.data, file) };
+};
 // A captured page as the Studio needs it: no path on this PC, no word map (its own route sends that).
 const pageAsset = (a) => (a ? { id: a.id, kind: a.kind, original_name: a.original_name, url: mediaUrl(paths.data, a.path), privacy_checked: a.privacy_checked, content_id: a.content_id, created_at: a.created_at } : null);
 // Content ids made by this app (one is used in a folder name below).

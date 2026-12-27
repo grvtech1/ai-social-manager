@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { planVideo, renderJobs, versionCount, callRoute } from './plan-hold-helpers.js';
-import { addVersion, currentVersion } from '../src/content/store.js';
+import { addVersion, createContentItem, currentVersion } from '../src/content/store.js';
 import { applyPresenter } from '../src/content/presenter.js';
 import { checkHow, saveHow } from '../src/content/how-save.js';
 import { editablePackage, setLook, setPresenter } from '../src/content/presenter-actions.js';
@@ -171,4 +171,24 @@ test('the check says when the new video may post itself or cost credits', () => 
   assert.deepEqual(warned(cameraVideo(), { cardStyle: 'pink' }), [false, false]);
   const waits = cameraVideo({ settingsPatch: { publishing, production: { voice: { provider: 'upload' } } } });
   assert.deepEqual(warned(waits, { presenter: { mode: 'none' } }), [false, false], 'nothing is made now: it waits for his recording');
+});
+
+test('a file of another video is refused; one of his library is taken', () => {
+  const v = cameraVideo();
+  const other = createContentItem(v.db, { title: 'Another', series: 'ai-in-30', pillar: 'tutorial' });
+  const theirs = asset(v.db, other.id, 'ast_theirs', 'presenter_video');
+  const library = asset(v.db, null, 'ast_library', 'presenter_video');
+  nothingSaved(v, () => {
+    assert.throws(() => setPresenter(v.db, v.settings, v.id, { mode: 'camera', assetId: theirs }), /another video/);
+    assert.throws(() => saveHow(v.db, v.settings, v.id, choice(v, { presenter: { mode: 'camera', assetId: theirs } })), /another video/);
+  });
+  setPresenter(v.db, v.settings, v.id, { mode: 'camera', assetId: library });
+  assert.equal(v.pkg().presenter.assetId, library);
+});
+
+test('GET presenter sends no path of this PC', async () => {
+  const v = cameraVideo();
+  const got = await callRoute(router(v), 'GET', `/api/content/${v.id}/presenter`);
+  assert.equal(got.data.files.camera.length, 1);
+  assert.doesNotMatch(JSON.stringify(got.data), /"path"|made-up\/ast_cam/);
 });

@@ -61,7 +61,7 @@ function presenterChange(db, settings, contentId, pkg, want) {
     && (background === null || background === room);
   if (same) return { unchanged: true };
   const choice = { mode, assetId, focusY, background };
-  assertPresenterChoice(db, settings, choice);
+  assertPresenterChoice(db, settings, choice, contentId);
   return presenterStep(db, settings, contentId, pkg, choice);
 }
 
