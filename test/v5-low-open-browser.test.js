@@ -188,6 +188,7 @@ test('five screens in a 1280 x 580 window', { skip, timeout: 900_000 }, async (t
       await size(page, 390, 844);
       await sleep(600);
       await view(page, `record-${shape}`);
+      await page.send('Storage.clearDataForOrigin', { origin: await page.evalJs('location.origin'), storageTypes: 'indexeddb' }); // a take of the run before is not offered again
       await page.send('Page.navigate', { url: 'about:blank' }); // the take that waits is asked about once, here
       await sleep(1500);
     }

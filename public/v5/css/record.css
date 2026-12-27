@@ -118,7 +118,7 @@
   .rec-capture:has([data-act="use"]):has([data-act="release"]) > :not(h2, .rec-problem, .rec-takes, .rec-review) { order: 1; }
   .rec-capture:has([data-act="use"]):has([data-act="release"]) > .rec-review ~ * { order: 2; }
   /* a camera take that waits is judged: it stands beside his OK and buttons, and the line he reads gives up room */
-  .rec-grid:has(video.rec-media):has([data-act="use"]):has([data-act="open"], [data-act="release"]) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+  .rec-grid:has(video.rec-media):has([data-act="use"]):has([data-act="open"], [data-act="release"]) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); }
   .rec-grid:has(video.rec-media):has([data-act="use"]):has([data-act="open"], [data-act="release"]) .rec-line { font-size: 1.75rem; }
   .rec-review:has(video) { display: grid; grid-template-columns: auto minmax(200px, 1fr); grid-template-rows: auto auto auto 1fr; gap: 4px 16px; align-items: start; }
   .rec-review:has(video) > * { grid-column: 2; min-width: 0; }
