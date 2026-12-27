@@ -20,7 +20,7 @@ import { pace } from './v5-mouse-pace.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SHOTS = process.env.V5_SHOTS_DIR ?? '';
+const SHOTS = process.env.V5_SHOTS_DIR ?? process.env.ASM_SHOTS_DIR ?? ''; // the second is the runner's folder on GitHub
 const skip = !locateBrowser() ? 'no browser installed' : false;
 const VIOLET = '(() => { const hsl = (r, g, b) => { r /= 255; g /= 255; b /= 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2; if (mx === mn) return [0, 0, l]; const d = mx - mn; const s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn); const h = mx === r ? ((g - b) / d + (g < b ? 6 : 0)) * 60 : mx === g ? ((b - r) / d + 2) * 60 : ((r - g) / d + 4) * 60; return [h, s, l]; }; const bad = []; for (const e of document.querySelectorAll("#view *")) { const cs = getComputedStyle(e); for (const p of ["color", "background-color", "border-top-color", "outline-color", "fill", "stroke"]) { const m = cs[p] && cs[p].match(/rgba?\\((\\d+), (\\d+), (\\d+)(?:, ([\\d.]+))?\\)/); if (!m || (m[4] !== undefined && Number(m[4]) === 0)) continue; const [h, s, l] = hsl(+m[1], +m[2], +m[3]); if (h >= 250 && h <= 330 && s >= .3 && l > .1 && l < .8) bad.push(e.tagName + "." + e.className + " " + p + " " + cs[p]); } } return bad.slice(0, 10); })()';
 const WRAPPED = '[...document.querySelectorAll("#view button, #view .btn, #view .chip, #view .tag, #view .ask-chip")].filter((e) => e.offsetParent && (e.scrollWidth > e.clientWidth + 1 || e.getClientRects().length > 1)).map((e) => e.textContent.trim())';
