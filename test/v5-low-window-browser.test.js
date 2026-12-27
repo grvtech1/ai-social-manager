@@ -96,6 +96,8 @@ test('Edit, Check and Captions in his window', { skip, timeout: 870_000 }, async
     const image = await page.send('Page.captureScreenshot', { format: 'jpeg', quality: 84 });
     fs.writeFileSync(path.join(SHOTS, `${name}-${w}x${h}.jpg`), Buffer.from(image.data, 'base64'));
   };
+  /** What is wrong is said at the end: every size is measured and looked at first. */
+  const list = () => { const wrong = []; return { ok: (is, text) => { if (!is) wrong.push(text); }, done: () => assert.deepEqual(wrong, []) }; };
   /** The box of each of these, in whole px of the window: [left, top, right, bottom] (null: not there). */
   const boxes = (names) => evalJs(`Object.fromEntries(Object.entries(${JSON.stringify(names)}).map(([k, s]) => { const e = document.querySelector(s); const r = e?.getBoundingClientRect(); return [k, r && r.width ? [r.left, r.top, r.right, r.bottom].map(Math.round) : null]; }))`);
   /** Nothing has moved for a third of a second. */
@@ -129,53 +131,58 @@ test('Edit, Check and Captions in his window', { skip, timeout: 870_000 }, async
   const top = { bar: '#top', back: '.etop .back', title: '.etop .vt', steps: '.etop .steps', note: '.etop .saved', heading: '.ehead h1', next: '#e-next', takes: '#e-takes, .e-takes', tabs: '.edoc .tools .seg', times: '.edoc .tools .note', first: '.tx .ln', player: '#e-preview .phone', play: '.epv .vbar', panel: '.fxp' };
 
   await t.test('1: the words of Edit start in the upper half of his window', async (t) => {
+    const all = list();
     for (const size of [...LOW, TALL]) {
       await edit(size);
       const b = await boxes(top);
       t.diagnostic(`${at(size)}: ${JSON.stringify(b)}`);
       await seen('edit-first', size);
-      if (size === TALL) continue;
-      assert.ok(b.first[1] <= 295, `${at(size)}: the first sentence starts at ${b.first[1]} px`);
-      const row = [b.back, b.title, b.steps, b.note].map(([, y1, , y2]) => (y1 + y2) / 2);
-      assert.ok(Math.max(...row) - Math.min(...row) <= 4, `${at(size)}: the way back, the title, the steps and the note stand in one row (${row})`);
-      assert.ok(b.title[2] - b.title[0] >= 120, `${at(size)}: the title has ${b.title[2] - b.title[0]} px`);
-      assert.ok(b.title[2] <= Math.min(b.note[0], b.steps[0]) && (b.note[2] <= b.steps[0] || b.steps[2] <= b.note[0]), `${at(size)}: nothing lies over another`);
-      assert.ok(b.play[3] <= size[1], `${at(size)}: the player is whole with its bar (it ends at ${b.play[3]})`);
       await page.guards(size[0]);
+      if (size === TALL) continue;
+      const row = [b.back, b.title, b.steps, b.note].map(([, y1, , y2]) => (y1 + y2) / 2);
+      all.ok(b.first[1] <= 295, `${at(size)}: the first sentence starts at ${b.first[1]} px`);
+      all.ok(Math.max(...row) - Math.min(...row) <= 4, `${at(size)}: the way back, the title, the steps and the note do not stand in one row (${row})`);
+      all.ok(b.title[2] - b.title[0] >= 120, `${at(size)}: the title has ${b.title[2] - b.title[0]} px`);
+      all.ok(b.title[2] <= Math.min(b.note[0], b.steps[0]) && (b.note[2] <= b.steps[0] || b.steps[2] <= b.note[0]), `${at(size)}: one lies over another`);
+      all.ok(b.play[3] <= size[1], `${at(size)}: the player with its bar ends at ${b.play[3]} px`);
     }
+    all.done();
   });
 
   await t.test('1: "See your takes" stands in the row of the tabs, at every size', async () => {
+    const all = list();
     for (const size of [HIS, TALL]) {
       await edit(size);
       const b = await boxes(top);
-      assert.ok(b.takes && b.takes[1] >= b.tabs[1] && b.takes[3] <= b.tabs[3] && b.takes[0] > b.tabs[2], `${at(size)}: beside the tabs (${b.takes}; the tabs ${b.tabs})`);
+      all.ok(b.takes[1] >= b.tabs[1] && b.takes[3] <= b.tabs[3] && b.takes[0] > b.tabs[2], `${at(size)}: not beside the tabs (${b.takes}; the tabs ${b.tabs})`);
     }
     await page.size(390);
     await page.go(`#/edit/${ids.edit}`, `document.querySelector('.tx .w') !== null`);
     await still();
     const b = await boxes(top);
     await seen('edit-first', [390, 844]);
-    assert.ok(b.takes[1] >= b.tabs[3] && Math.abs((b.takes[1] + b.takes[3]) - (b.times[1] + b.times[3])) <= 6, `390: beside the note under the tabs (${b.takes}; the note ${b.times})`);
+    all.ok(b.takes[1] >= b.tabs[3] && Math.abs((b.takes[1] + b.takes[3]) - (b.times[1] + b.times[3])) <= 6, `390: not beside the note under the tabs (${b.takes}; the note ${b.times}; the first words ${b.first})`);
     await page.guards(390);
+    all.done();
   });
 
   await t.test('1: the note about saving never moves the title, and a failure has its buttons in the row', async () => {
     await edit(HIS);
     const was = await boxes(top);
     const hold = await intercept(page, '*/api/content/*/editor*', (r) => (r.method === 'GET' ? null : 'hold'));
-    await press('.ln[data-line="1"] .w:nth-of-type(4)');
-    await wait(`(() => { const e = document.querySelector('#e-saving'); return Boolean(e) && !e.hidden; })()`);
-    const saving = await boxes(top);
-    assert.deepEqual([saving.title, saving.steps], [was.title, was.steps], 'while it is saving');
-    await hold.release(errorJson(500, 'internal', 'The disk is full.'));
-    await wait(`document.querySelector('.etop [data-retry]') !== null || document.querySelector('.etop [data-dismiss]') !== null`);
-    await still();
+    try {
+      await press('.ln[data-line="1"] .w:nth-of-type(4)');
+      await wait(`(() => { const e = document.querySelector('#e-saving'); return Boolean(e) && !e.hidden; })()`);
+      const saving = await boxes(top);
+      assert.deepEqual([saving.title, saving.steps], [was.title, was.steps], 'while it is saving');
+      await hold.release(errorJson(500, 'internal', 'The disk is full.'));
+      await wait(`document.querySelector('.etop [data-retry]') !== null`);
+      await still();
+    } finally { await hold.off(); }
     const b = await boxes({ ...top, act: '.etop #e-sacts .btn' });
     await seen('edit-not-saved');
     assert.ok(b.title[2] - b.title[0] >= 120, `the title has ${b.title[2] - b.title[0]} px beside a failure`);
     assert.ok(b.title[2] <= b.note[0] && b.note[2] <= b.steps[0] && b.act[3] - b.act[1] >= 39.5, `the failure stands between them (${b.note}; the steps ${b.steps}; its button ${b.act})`);
-    await hold.off();
     await press('.etop [data-dismiss]');
   });
 
@@ -256,6 +263,7 @@ test('Edit, Check and Captions in his window', { skip, timeout: 870_000 }, async
   const parts = { title: '.rv-head h2', video: '.review-video', says: '.rv-left figcaption', ok: '#rv-slot-0', change: '[data-change="open"]' };
 
   await t.test('3: in Check the video is as high as his window allows, and in its shape', async (t) => {
+    const all = list();
     for (const [name, id] of [['check', ids.check], ['check-approved', ids.approved]]) {
       for (const size of [...LOW, TALL]) {
         await check(id, size);
@@ -263,42 +271,40 @@ test('Edit, Check and Captions in his window', { skip, timeout: 870_000 }, async
         const inner = await evalJs(`(() => { const v = document.querySelector('.review-video'); return [v.clientWidth, v.clientHeight]; })()`);
         t.diagnostic(`${name} ${at(size)}: ${JSON.stringify(b)}, the picture ${inner.join(' x ')}`);
         await seen(name, size);
-        assert.ok(Math.abs(inner[1] / inner[0] - 16 / 9) < 0.03, `${name} ${at(size)}: its shape (${inner.join(' x ')})`);
-        if (size === TALL) continue;
-        assert.ok(b.video[3] <= size[1] - 8 && b.says[3] <= size[1], `${name} ${at(size)}: whole with its sentence (it ends at ${b.video[3]}, the sentence at ${b.says[3]})`);
-        assert.ok(b.video[3] - b.video[1] >= size[1] * 0.52, `${name} ${at(size)}: ${b.video[3] - b.video[1]} px of ${size[1]}`);
         await page.guards(size[0]);
+        all.ok(Math.abs(inner[1] / inner[0] - 16 / 9) < 0.03, `${name} ${at(size)}: its shape (${inner.join(' x ')})`);
+        if (size === TALL) continue;
+        all.ok(b.video[3] <= size[1] - 8 && b.says[3] <= size[1], `${name} ${at(size)}: it ends at ${b.video[3]}, its sentence at ${b.says[3]}`);
+        all.ok(b.video[3] - b.video[1] >= size[1] * 0.52, `${name} ${at(size)}: ${b.video[3] - b.video[1]} px of ${size[1]}`);
       }
     }
+    all.done();
   });
 
   await t.test('4: Reject at the pace of a hand: every button stands still under the press, and one request goes out', async (t) => {
     await check(ids.refuse, HIS);
     const hold = await intercept(page, '*/reject', () => 'hold');
     const near = (selector) => evalJs(`document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({ block: 'nearest' })`); // he scrolls until he sees it
-    for (const [selector, ready] of [['[data-change="open"]'], ['[data-pd="reject"]', 'document.querySelector("[data-pd=reject]:not([disabled])") !== null'], ['#pd-why']]) {
-      if (ready) await wait(ready);
-      await near(selector);
-      await still();
-      await sleep(WAIT_MS + 100);
-      await press(selector);
-    }
-    await type(page, 'Too slow at the start');
-    assert.equal(await evalJs(`document.querySelector('#pd-why').value`), 'Too slow at the start');
-    await near('[data-pd="go"]');
-    await still();
-    t.diagnostic(`the question: ${JSON.stringify(await boxes({ why: '#pd-why', go: '[data-pd="go"]', keep: '[data-pd="no"]' }))}`);
-    await seen('check-reject');
-    await sleep(WAIT_MS + 100);
-    await press('[data-pd="go"]');
-    for (let i = 0; i < 50 && !hold.held.length; i += 1) await sleep(100);
-    assert.equal(hold.held.length, 1, 'one reject request is on its way');
-    await hold.release(errorJson(409, 'conflict', 'This video cannot be rejected now.'));
-    await hold.off();
+    const hand = async (selector) => { await near(selector); await still(); await sleep(WAIT_MS + 100); await press(selector); };
+    try {
+      await hand('[data-change="open"]');
+      await wait('document.querySelector("[data-pd=reject]:not([disabled])") !== null'); // the job list is read
+      await hand('[data-pd="reject"]');
+      await hand('#pd-why');
+      await type(page, 'Too slow at the start');
+      assert.equal(await evalJs(`document.querySelector('#pd-why').value`), 'Too slow at the start');
+      t.diagnostic(`the question: ${JSON.stringify(await boxes({ why: '#pd-why', go: '[data-pd="go"]', keep: '[data-pd="no"]' }))}`);
+      await seen('check-reject');
+      await hand('[data-pd="go"]');
+      for (let i = 0; i < 50 && !hold.held.length; i += 1) await sleep(100);
+      assert.equal(hold.held.length, 1, 'one reject request is on its way');
+      await hold.release(errorJson(409, 'conflict', 'This video cannot be rejected now.'));
+    } finally { await hold.off(); }
   });
 
   // ---- Captions and sound ----
   await t.test('5: Captions and sound: Save is in sight when the page opens and after a change', async (t) => {
+    const all = list();
     for (const size of [...LOW, TALL]) {
       await sized(size);
       await page.go(`#/captions/${ids.captions}?from=make`, 'document.querySelector(".cd-frame image") !== null && document.querySelector(".snd-hear") !== null');
@@ -307,8 +313,8 @@ test('Edit, Check and Captions in his window', { skip, timeout: 870_000 }, async
         const b = await boxes({ title: '.cd-head h2', still: '.cd-still .cd-frame', save: '#cd-save', looks: '.cd-look' });
         t.diagnostic(`${at(size)} ${when}: page at ${await evalJs('Math.round(scrollY)')}, ${JSON.stringify(b)}`);
         await seen(`captions-${when}`, size);
-        assert.ok(b.save[1] >= 0 && b.save[3] <= size[1], `${at(size)} ${when}: Save stands from ${b.save[1]} to ${b.save[3]}`);
-        assert.ok((await spot('#cd-save')).hit, `${at(size)} ${when}: Save can be pressed`);
+        all.ok(b.save[1] >= 0 && b.save[3] <= size[1], `${at(size)} ${when}: Save stands from ${b.save[1]} to ${b.save[3]}`);
+        all.ok((await spot('#cd-save')).hit, `${at(size)} ${when}: Save cannot be pressed`);
       };
       await says('opened');
       await evalJs(`document.querySelector('[data-cap="box"]').click()`);
@@ -320,5 +326,6 @@ test('Edit, Check and Captions in his window', { skip, timeout: 870_000 }, async
       await says('end');
       await page.guards(size[0]);
     }
+    all.done();
   });
 });
