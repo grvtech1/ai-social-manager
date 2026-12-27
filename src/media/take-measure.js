@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { audioStats, ffmpeg, probe } from './ffmpeg.js';
+import { audioStats, ffmpeg, locateFfmpeg, probe, runBinary } from './ffmpeg.js';
 
 export const LOOK = Object.freeze({ w: 18, h: 32 });
 
@@ -20,10 +20,22 @@ export function soundStartOffset(info) {
   return Math.max(0, Math.round((a - f) * 1e6) / 1e6);
 }
 
+/** Seconds of a take. A browser writes no length into its recording (it cannot go back to fill it in): then the last packet says it. */
+async function lengthOf(file, info) {
+  if (Number(info.format?.duration) > 0) return Number(info.format.duration);
+  const stream = info.streams.some((s) => s.codec_type === 'audio') ? 'a:0' : 'v:0';
+  const { stdout } = await runBinary(locateFfmpeg().ffprobe, ['-v', 'error', '-select_streams', stream, '-show_entries', 'packet=pts_time,duration_time', '-of', 'csv=p=0', file], { timeoutMs: 5 * 60_000 });
+  const end = stdout.split('\n').reduce((last, row) => {
+    const [at, long] = row.split(',').map(Number);
+    return Math.max(last, (at + (long || 0)) || 0);
+  }, 0);
+  return Math.round(end * 1000) / 1000 || null;
+}
+
 /** { look: [w×h grey values], clipped, lufs, seconds, offset } of a take; look is null when no frame could be read. */
 export async function measureTakeLook(file) {
   const info = await probe(file);
-  const seconds = Number(info.format?.duration) || null;
+  const seconds = await lengthOf(file, info);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-look-'));
   try {
     const raw = path.join(work, 'look.gray');

@@ -390,7 +390,7 @@ export async function joinPlannedTakes({ db, settings, contentId, editorVersionI
     if (!tr) throw invalid('A planned take is gone or has no transcript: plan the takes again');
     shifts[p.takeId] ??= await transcriptShift(take, tr);
     const k = shifts[p.takeId];
-    words[p.takeId] = { words: tr.words.map((w) => ({ ...w, start: w.start + k, end: w.end + k })), duration: take.meta.takeLook?.seconds ?? Number((await probe(take.path)).format?.duration) };
+    words[p.takeId] = { words: tr.words.map((w) => ({ ...w, start: w.start + k, end: w.end + k })), duration: take.meta.takeLook?.seconds ?? (Number((await probe(take.path)).format?.duration) || Infinity) }; // a browser's file may not say its length
   }
   const moved = (takeId, x) => ({ ...x, start: x.start + (shifts[takeId] ?? 0), end: x.end + (shifts[takeId] ?? 0) });
   const choices = plan.points.map((p) => ({ sceneId: p.sceneId, attempt: p.takeId ? moved(p.takeId, { takeId: p.takeId, start: p.start, end: p.end }) : null }));

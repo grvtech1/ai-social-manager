@@ -98,6 +98,7 @@ test('a cut camera take uploads, keeps its sound and picture up to the cut, and 
   const look = await measureTakeLook(file);
   assert.ok(look.look, 'a frame was read');
   assert.ok(Number.isFinite(look.lufs), 'its sound was measured');
+  assert.ok(look.seconds >= cut.from - 0.2 && look.seconds <= cut.to + 0.2, `its length was read from the end of the file (${cut.from} to ${cut.to} s): ${look.seconds} s`);
   const heard = await heardSeconds(file);
   assert.ok(heard >= cut.from - 0.2 && heard <= cut.to + 0.2, `sound up to the cut (${cut.from} to ${cut.to} s): ${heard} s`);
   const seen = frames(file) / 15;
