@@ -66,7 +66,7 @@ test('the polished screens', { skip, timeout: 540_000 }, async (t) => {
       assert.equal(await count(page, '.dw-torn'), 1);
       await shot(`polish-results-big-${width}`);
     }
-    await intercept(page, '*/api/analytics/summary', () => okJson({ posts: [{ contentId: 'x', title: 'A made up clip', platform: 'youtube', publishedAt: nowIso(), raw: {}, calc: {} }],
+    const few = await intercept(page, '*/api/analytics/summary', () => okJson({ posts: [{ contentId: 'x', title: 'A made up clip', platform: 'youtube', publishedAt: nowIso(), raw: {}, calc: {} }],
       byTopic: [], byOpening: [], audienceQuestions: [] }));
     for (const width of [1440, 390]) {
       await page.size(width);
@@ -76,7 +76,7 @@ test('the polished screens', { skip, timeout: 540_000 }, async (t) => {
       assert.equal((await black(page)).length, 1);
       await shot(`polish-results-few-${width}`);
     }
-    await page.send('Fetch.disable');
+    await few.off(); // its answer must not reach the later screens
   });
 
   await t.test('Videos: what did not go out stands first with the black button', async () => {
@@ -109,7 +109,7 @@ test('the polished screens', { skip, timeout: 540_000 }, async (t) => {
   await t.test('Home with nothing waiting for him, and before the first video', async () => {
     // Only posted videos (nothing waits), then none at all: the answer of the list is cut down, the data stays.
     for (const [name, keep] of [['nothing', (v) => v.state === 'published'], ['empty', () => false]]) {
-      await rewrite(page, '*/api/content', (videos) => videos.filter(keep));
+      const cut = await rewrite(page, '*/api/content', (videos) => videos.filter(keep));
       try {
         await page.size(390);
         await page.go('#/home', 'document.querySelector("#topic") !== null && document.querySelector(".week li") !== null');
@@ -117,7 +117,7 @@ test('the polished screens', { skip, timeout: 540_000 }, async (t) => {
         await shot(`polish-home-${name}-390`);
         assert.ok((await black(page)).length <= 1, name);
         assert.equal(await page.evalJs(`document.querySelectorAll('main .btn.y, main .prompt .btn.k').length > 0`), true, `a way on: ${name}`);
-      } finally { await page.send('Fetch.disable'); }
+      } finally { await cut.off(); }
     }
   });
 
