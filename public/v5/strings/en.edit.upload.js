@@ -10,10 +10,12 @@ export const UP = Object.freeze({
   unchecked: 'Not saved. The app could not check where your recording would go. Press Check again, then upload it.',
   consent: 'Tick the box first: this is you, or you have the person\'s written consent.',
   checking: 'Checking where your recording would go...',
-  uploadAgain: 'Upload {name} again',
   running: 'Your recording is being transcribed. Your edit shows here when it is ready.',
   queued: 'Your recording is saved. Transcribing starts in about {n} minutes.',
   queuedSoon: 'Your recording is saved. Transcribing starts soon.',
+  start: 'Start now',
+  starting: 'Starting...',
+  startFailed: 'It did not start now: {why}',
   failed: 'Transcribing did not finish: {why} Press Transcribe to try again.',
   notStarted: 'Your recording is saved. Nothing is sent until you start transcribing.',
 });

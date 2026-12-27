@@ -913,12 +913,12 @@ describe('v5 Edit in the browser', { skip }, () => {
 
   // ---- UI3 step 8 S2: the right page for each kind of video ----
   const ESTATE = 'document.querySelector(".estate") !== null';
-  const NOT_UPLOAD = 'document.getElementById("e-file") === null && document.getElementById("e-consent") === null && !document.body.innerText.includes("Upload your recording")';
+  const NOT_UPLOAD = 'document.getElementById("e-add") === null && document.querySelector("[name=consent]") === null && !document.body.innerText.includes("Add your videos")';
   for (const [name, key, said, button, link] of [
     ['an AI voice video', 'aiVoice', /This voice is made from your text, so there are no recorded words to cut here\./, 'Open Script', '#/script/'],
     ['a finished reel', 'finished', /This is a finished video from Stage or 3D\./, 'Next: Check', '#/review/'],
   ]) {
-    it(`${name}: its own reason and a button to the right place, never "Upload your recording"`, async () => {
+    it(`${name}: its own reason and a button to the right place, never "Add your videos"`, async () => {
       for (const [width, height] of [[1440, 900], [390, 844]]) {
         await openEdit(ids[key], width, height, ESTATE);
         assert.match(await evalJs('document.querySelector(".estate").textContent'), said);
@@ -973,46 +973,53 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
-  it('upload: off until he ticks "This is me"; then his file is sent with the key it showed and the page says what the server did (here: saved, not started, Kaggle is off)', async () => {
-    await openEdit(ids.upload, 1440, 900, 'document.querySelector(".estate") !== null');
-    assert.equal(await evalJs('document.getElementById("e-file").disabled'), true);
-    await click('#e-consent');
-    await wait('!document.getElementById("e-file").disabled');
+  // His file, chosen in the shared part (features/add): it is in the list, nothing is sent.
+  const chooseTake = async () => {
     const { root: docRoot } = await send('DOM.getDocument', {});
-    const { nodeId } = await send('DOM.querySelector', { nodeId: docRoot.nodeId, selector: '#e-file' });
+    const { nodeId } = await send('DOM.querySelector', { nodeId: docRoot.nodeId, selector: '[data-add-field]' });
     await send('DOM.setFileInputFiles', { nodeId, files: [ids.takeFile] });
+    await wait('document.querySelector(".add-row") !== null');
+  };
+
+  it('his video: nothing goes until he ticks "This is me"; then it is sent with the key it showed and the page says what the server did (here: saved, not started, Kaggle is off)', async () => {
+    await openEdit(ids.upload, 1440, 900, 'document.querySelector(".add-empty") !== null');
+    await chooseTake();
+    await click('[data-focus="go"]');
+    await wait('document.querySelector(".add-beside.bad")?.textContent === "Tick the box first."');
+    await click('[name="consent"]');
+    await click('[data-focus="go"]');
     await wait('document.querySelector(".estate")?.textContent.includes("Saved, but not started.")', 30_000);
     assert.doesNotMatch(await evalJs('document.querySelector(".estate").textContent'), /Could not upload|is being transcribed/);
     assert.deepEqual(errors, []);
   });
 
-  it('a refused upload clears his tick: the next file needs a fresh "This is me" (consent is per file)', async () => {
-    await openEdit(ids.uploadFail, 1440, 900, 'document.querySelector(".estate") !== null');
-    await click('#e-consent');
-    await wait('!document.getElementById("e-file").disabled');
+  it('a refused file says why in its row; another file needs a fresh "This is me" (consent is per file)', async () => {
+    await openEdit(ids.uploadFail, 1440, 900, 'document.querySelector(".add-empty") !== null');
+    await chooseTake();
+    await click('[name="consent"]');
     await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/assets?*' }] });
     const refuse = (p) => send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 422, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(JSON.stringify({ ok: false, data: null, error: { message: 'This file is too big.' } })).toString('base64') }).catch(() => {});
     const stopRefusing = browser.cdp.on('Fetch.requestPaused', refuse);
     try {
-      const { root: docRoot } = await send('DOM.getDocument', {});
-      const { nodeId } = await send('DOM.querySelector', { nodeId: docRoot.nodeId, selector: '#e-file' });
-      await send('DOM.setFileInputFiles', { nodeId, files: [ids.takeFile] });
-      await wait('document.querySelector(".estate")?.textContent.includes("Could not upload your recording: This file is too big.")');
+      await click('[data-focus="go"]');
+      await wait('document.querySelector(".add-why")?.textContent.includes("Not saved: This file is too big.")');
     } finally {
       stopRefusing();
       await send('Fetch.disable');
     }
-    assert.deepEqual(await evalJs('[document.getElementById("e-consent").checked, document.getElementById("e-file").disabled]'), [false, true]);
+    assert.equal(await evalJs('document.querySelector("[name=consent]").checked'), true, 'the same file again needs no new tick');
+    await click('[data-add="out"]');
+    await chooseTake();
+    assert.equal(await evalJs('document.querySelector("[name=consent]").checked'), false);
     assert.deepEqual(errors, []);
   });
 
-  it('the states: no take ("Upload your recording"), waiting (the server reason and Check again)', async () => {
-    await openEdit(ids.noTake, 390, 844, 'document.querySelector(".estate") !== null');
+  it('the states: no take (his videos are added here), waiting (the server reason and Check again)', async () => {
+    await openEdit(ids.noTake, 390, 844, 'document.querySelector(".add-empty") !== null');
     await shoot('edit-notake-390.png', 390, 844);
-    await openEdit(ids.noTake, 1440, 900, 'document.querySelector(".estate") !== null');
+    await openEdit(ids.noTake, 1440, 900, 'document.querySelector(".add-empty") !== null');
     await shoot('edit-notake-1440.png', 1440, 900);
-    assert.match(await evalJs('document.querySelector(".estate").textContent'), /Upload your recording/);
-    assert.equal(await evalJs('document.querySelector("#e-file").type'), 'file');
+    assert.match(await evalJs('document.querySelector(".estate-add").textContent'), /Add your videos to start your edit/);
     await openEdit(ids.waiting, 1440, 900, 'document.querySelector(".estate") !== null');
     assert.match(await evalJs('document.querySelector(".estate").textContent'), new RegExp(WAIT_REASON.replace('.', '\\.')));
     assert.equal(await evalJs('document.querySelector("[data-check]").textContent'), 'Check again');

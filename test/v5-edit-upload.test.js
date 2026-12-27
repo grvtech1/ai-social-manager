@@ -139,15 +139,12 @@ test('after a reload the page agrees with the server: running, queued, failed, w
   assert.doesNotMatch(take({ status: 'cancelled' }), /being transcribed/);
 });
 
-test('the edit api sends the key the page showed, and reads the truth (a failure is null, never a guess)', async () => {
+test('the edit api reads the truth (a failure is null, never a guess), and Start now asks for this video', async () => {
   const seen = [];
-  const api = async (method, path, body, opts) => { seen.push([method, path, opts]); if (path.includes('record-truth')) throw new Error('down'); return {}; };
-  await editApi(api).upload('cnt_1', { name: 'a.mp4', type: 'video/mp4' }, { consent: true, truthKey: 'kaggle|false' });
-  await editApi(api).upload('cnt_1', { name: 'a.mp4', type: 'video/mp4' }, { consent: true });
-  assert.equal(new URL(seen[0][1], 'http://x').searchParams.get('truth_key'), 'kaggle|false');
-  assert.equal(new URL(seen[1][1], 'http://x').searchParams.get('truth_key'), null);
+  const api = async (method, path) => { seen.push([method, path]); if (path.includes('record-truth')) throw new Error('down'); return {}; };
   assert.equal(await editApi(api).truth('cnt_1'), null);
-  assert.deepEqual(seen.at(-1).slice(0, 2), ['GET', '/api/content/cnt_1/record-truth']);
+  await editApi(api).start('cnt_1');
+  assert.deepEqual(seen, [['GET', '/api/content/cnt_1/record-truth'], ['POST', '/api/content/cnt_1/takes/start']]);
 });
 
 test('the held reason (a setting changed) says where the recording would go: after a reload too', () => {

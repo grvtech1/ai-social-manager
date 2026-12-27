@@ -88,8 +88,10 @@ export function createAddControl({ calls, video = null, look, free, draw, share,
       const out = L.addFiles(list, files, { taken: had ?? 0 });
       list = out.list;
       left = out.left;
+      const more = list.rows.filter((r) => !shown.has(r.id));
+      if (more.length) consent = false; // his tick was for the people in the files he saw then
       paint();
-      for (const row of list.rows) if (!shown.has(row.id)) see(row);
+      for (const row of more) see(row);
     },
     out(id) {
       const row = list.rows.find((r) => r.id === id);

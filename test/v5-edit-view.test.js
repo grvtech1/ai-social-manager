@@ -205,8 +205,8 @@ test('bandsView and statePageView: each state in plain words with a visible acti
   assert.doesNotMatch(String(bandsView({ renderBlock: 'Done!' })), /Done!\./);
   assert.equal(String(bandsView({})), '');
   const noTake = String(statePageView({ mode: 'noTake' }));
-  assert.match(noTake, /Upload your recording/);
-  assert.match(noTake, /type="file"/);
+  assert.match(noTake, /Add your videos to start your edit/);
+  assert.match(noTake, /id="e-add"/);
   const waiting = String(statePageView({ mode: 'waiting', reason: 'Turn on Kaggle in Setup to transcribe your recording.' }));
   assert.match(waiting, /Turn on Kaggle in Setup to transcribe your recording\./);
   assert.match(waiting, /data-check/);
@@ -238,23 +238,6 @@ test('docView: an estimated word is plain text (not a button) with "Time not mea
   assert.match(out, /<span class="w est" title="Time not measured, cannot cut">se<\/span>/);
   assert.match(out, /<button[^>]*data-w="3"/);
   noStyle(out);
-});
-
-test('statePageView noTake: upload stays off until he ticks "This is me"; only the files the server takes', () => {
-  const off = String(statePageView({ mode: 'noTake' }));
-  assert.match(off, /<input type="checkbox" id="e-consent"[^>]*required/);
-  assert.doesNotMatch(off, /id="e-consent"[^>]*checked/);
-  assert.match(off, /This is me, or I have the person(?:'|&#39;)s written consent\./);
-  assert.match(off, /id="e-file"[^>]*disabled/);
-  assert.match(off, /class="btn k up off"/);
-  const on = String(statePageView({ mode: 'noTake', consent: true }));
-  assert.match(on, /id="e-consent"[^>]*checked/);
-  assert.doesNotMatch(on, /id="e-file"[^>]*disabled/);
-  assert.doesNotMatch(on, /class="btn k up off"/);
-  assert.match(String(statePageView({ mode: 'noTake', consent: true, busy: true })), /id="e-file"[^>]*disabled/);
-  const accept = on.match(/accept="([^"]*)"/)[1].split(',');
-  assert.deepEqual(accept, ['video/mp4', 'video/quicktime', 'video/webm', '.mp4', '.mov', '.webm']);
-  noStyle(off);
 });
 
 test('editTopView: back to My videos, the title (escaped), the stage track with Edit as the current step, Saved', () => {

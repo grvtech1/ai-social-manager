@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAddControl } from '../public/v5/features/add/add.control.js';
-import { filesView, goView, goWords, leaveView, whereView } from '../public/v5/features/add/add.view.js';
+import { filesView, frameView, goView, goWords, leaveView, whereView } from '../public/v5/features/add/add.view.js';
 import { ADD as A } from '../public/v5/strings/en.add.js';
 
 const KEYS = Object.freeze({ camera: 'kaggle|true', voice: 'pc|true|true' });
@@ -175,6 +175,28 @@ test('a picture of a file he leaves out is let go, also when it is read later', 
   assert.match(words(filesView(p.state())), /No picture: this browser cannot show it/);
   p.ctl.out(2);
   assert.match(words(filesView(p.state())), /^Drop your videos here/);
+});
+
+test('his tick is for the files he saw: another file needs a fresh one, the same file again does not', async () => {
+  const p = await part({ answers: { 'a.mp4': [refused('invalid', 'FFmpeg could not read this media file', 422)] } });
+  p.ctl.add([file('a.mp4', 1)]);
+  p.ctl.tick(true);
+  p.ctl.add([file('a.mp4', 1), file('notes.txt', 2)]);
+  assert.equal(p.state().consent, true, 'nothing new came in');
+  await p.ctl.press('');
+  assert.equal(p.state().consent, true);
+  p.ctl.add([file('b.mov', 2)]);
+  assert.equal(p.state().consent, false);
+});
+
+test('the frame: his tick is empty, only videos the app takes are offered, and the name is asked for a new one only', () => {
+  const out = String(frameView({ fresh: true }));
+  assert.match(out, /<input type="checkbox" name="consent">This is me, or I have the person&#39;s written consent\./);
+  assert.deepEqual(out.match(/accept="([^"]*)"/)[1].split(','), ['video/mp4', 'video/quicktime', 'video/webm', '.mp4', '.mov', '.webm']);
+  assert.match(out, /type="file"[^>]* multiple hidden/);
+  assert.match(words(out), /^What is it about\? You can leave this empty\. It is only a name/);
+  assert.doesNotMatch(String(frameView({ fresh: false })), /name="about"/);
+  assert.doesNotMatch(out, / style=/);
 });
 
 test('leaving while files are on their way asks, in words that fit the number', () => {

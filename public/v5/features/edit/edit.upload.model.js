@@ -27,11 +27,14 @@ export function outcomeOf({ response, now = Date.now(), truth = null }) {
   return { state: 'saved', text: UP.savedPlain };
 }
 
+/** The app waits before it starts, in case more files come: he may start it now. `job`: the video's own transcription ({ status, startsAt }). */
+export const startsLater = (job, now = Date.now()) => job?.status === 'queued' && Boolean(job.startsAt) && Date.parse(job.startsAt) - now > SOON_MS;
+
 /** The sentence of the waiting page: what the video's jobs and its own reason say now. `jobs` is the takes answer's `jobs` (a job: { status, error, result, startsAt }). */
 export function waitingText({ jobs, reason = '', now = Date.now() }) {
   const job = jobs?.transcribe ?? null;
   if (job?.status === 'running') return UP.running;
-  if (job?.status === 'queued') return job.startsAt && Date.parse(job.startsAt) - now > SOON_MS ? fmt(UP.queued, { n: minutesTo(job.startsAt, now) }) : UP.queuedSoon;
+  if (job?.status === 'queued') return startsLater(job, now) ? fmt(UP.queued, { n: minutesTo(job.startsAt, now) }) : UP.queuedSoon;
   if (job?.status === 'failed') return fmt(UP.failed, { why: sentence(String(job.error ?? 'no reason was given').slice(0, 200)) });
   return reason || UP.notStarted;
 }
