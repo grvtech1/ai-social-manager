@@ -316,6 +316,24 @@ describe('v5 Script in the browser', { skip }, () => {
     assert.equal(await evalJs('document.querySelector("[data-act=retry]").disabled'), false);
   });
 
+  it('the pick with fewer checks says why it is the pick, a video with no face says so once, and the phone fits', async () => {
+    const FACE_LESS = 'This video has no face, so a card shows this line.';
+    fake.reset();
+    const hooks = fake.data.hooks.map((h, i) => ({ ...h, chosen: i === 0, checksPassed: 2 + i, checksTotal: 4, overTime: i === 0, supported: i === 0, why: i === 0 ? undefined : 'no_answer' }));
+    const lines = fake.data.lines.map((l) => ({ ...l, look: 'text', source: 'ai', reason: FACE_LESS, frame: { kind: 'card', text: l.narration } }));
+    for (const [width, height] of [[1440, 900], [390, 844]]) {
+      await openScript(width, height, { data: { hooks, lines, unplanned: 0, canWrite: width > 600 } }, 'document.querySelector(".lines-all") !== null');
+      assert.equal(await text('.hk.on .mine'), 'Your script answers this one');
+      assert.equal(await text('.hk.on .late'), 'Too long for the first 3 seconds');
+      assert.equal(await text('.lines-all'), 'This video has no face, so a card shows every line.');
+      assert.equal(await evalJs(`document.querySelector(".lines").textContent.includes(${JSON.stringify(FACE_LESS)})`), false);
+      assert.equal(await evalJs('[...document.querySelectorAll("#view .btn.k, #view .btn.y")].filter((b) => !b.disabled && b.getClientRects().length && b.getBoundingClientRect().top < innerHeight).length'), 1, 'one black button in the first view');
+      assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true);
+      await shoot(`polish-script-noface-${width}.png`, width, height);
+    }
+    await cleanPage();
+  });
+
   it('Next: Make opens the new Make screen for this id, in the same interface (no page load, no old interface)', async () => {
     await openScript(1440, 900);
     const search = await evalJs('location.search');
