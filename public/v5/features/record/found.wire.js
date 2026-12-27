@@ -32,6 +32,7 @@ export function wireFound({ box, keep, video, keepTake, busy, say = () => {}, no
       const take = takes.find((t) => t.id === id);
       if (!take || busy() || !(await stillFree(id))) return;
       const blob = await keep.blobOf(id);
+      if (busy()) return; // he pressed Record while it was being read
       const no = blob ? keepTake(take, blob) : F.broken;
       if (no) { notes = Object.freeze({ ...notes, [id]: no }); return; }
       without(id);

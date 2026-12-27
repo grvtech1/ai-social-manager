@@ -2,7 +2,7 @@
 // words of a failure in errors.model.js. Every browser thing is an injected adapter (adapters.browser.js builds the real ones), so the failures
 // run under node --test with fakes.
 //   devices.open({ source, micId, camId }) -> { stream, mics, cams, micId, camId };  devices.close(stream)
-//   recorder.start(stream, { source }) -> { stop() -> Promise<{ blob, mime }>, onError(fn) }
+//   recorder.start(stream, { source, onPiece(piece, n) }) -> { stop() -> Promise<{ blob, mime }>, onError(fn) }
 //   meter.attach(stream, onLevel) -> detach();  timers.setInterval / clearInterval;  now() -> ms
 //   keep (keep.browser.js, or null): the pieces of a recording also go to this browser's store until the take is saved, deleted or left behind
 //   by his own choice. close() is that choice (the page asks first); a crash never calls it.

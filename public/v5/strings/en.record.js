@@ -126,7 +126,7 @@ export const FOUND = Object.freeze({
   askNo: 'No, leave it',
   kept: 'The take is back. Press Use this take to save it.',
   thrown: 'The take is thrown away.',
-  elsewhere: 'This take is open in another tab.',
+  elsewhere: 'This take was already opened in another tab.',
   broken: 'This take cannot be read. Throw it away and record it again.',
 });
 
