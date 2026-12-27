@@ -1,6 +1,6 @@
 // Local editor routes. The central router supplies the same laptop-only mutation/CSRF checks as Studio.
 import { ok, readJson } from './http.js';
-import { applyEditorDraft, commandEditorDraft, commandsEditorDraft, editorTakeWords, getEditorDraft, getEditorHistoryItem, prepareEditorCommand, redoEditorDraft, resetEditorDraft, restoreEditorVersion, undoEditorDraft } from '../content/edit-drafts.js';
+import { applyEditorDraft, commandEditorDraft, commandsEditorDraft, editorTakeWords, getEditorDraft, getEditorHistoryItem, prepareEditorCommand, prepareEditorCommands, redoEditorDraft, resetEditorDraft, restoreEditorVersion, undoEditorDraft } from '../content/edit-drafts.js';
 import { invalid } from '../core/errors.js';
 import { lineWords } from '../content/edit-line-words.js';
 import { forScreen } from '../content/caption-anchor-context.js';
@@ -31,7 +31,8 @@ export function registerEditor(router,ctx) {
   router.post('/api/content/:id/editor/commands',async(req,res,{id}) => {
     const b=bodyShape(await readJson(req,256*1024),['rev','commands']);
     if (!Array.isArray(b.commands) || !b.commands.every(c => TOGETHER.test(c?.type))) throw invalid('Only cuts, inserts, effects and speeds can be sent together');
-    ok(res,forScreen(db,id,commandsEditorDraft(db,id,{commands:b.commands,by:'owner',expectedRev:b.rev},{kind:'roll'})));
+    const prepared=await prepareEditorCommands(db,b.commands);
+    ok(res,forScreen(db,id,commandsEditorDraft(db,id,{commands:b.commands,by:'owner',expectedRev:b.rev},{kind:'roll',prepared})));
   });
   for (const [route,fn] of [['undo',undoEditorDraft],['redo',redoEditorDraft],['reset',resetEditorDraft]]) {
     router.post(`/api/content/:id/editor/${route}`,async(req,res,{id}) => {

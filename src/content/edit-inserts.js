@@ -11,11 +11,34 @@ export { INSERT_LOOKS };
 export const MAX_INSERTS = 20;
 export const INSERT_SECONDS = Object.freeze({ min: 0.8, max: 20 });
 const EPS = 1e-6;
+export const CHOOSE_FILE = 'Choose a clip or a picture from your files.';
 
 const sameInsert = (a, b) => a.takeId === b.takeId && a.fromWord === b.fromWord;
 
-/** A new package with the insert set; one with the same take and fromWord is replaced. context: { takeWords, author }. */
-export function setInsert(pkg, command, { takeWords, author = 'owner' } = {}) {
+/** The inserts that put one of his files over his words, and those files once each. */
+export const fileInserts = (pkg) => (pkg?.editSettings?.inserts ?? []).filter((i) => i.look === 'file');
+export const overAssetIds = (pkg) => [...new Set(fileInserts(pkg).map((i) => i.file.assetId))];
+/** The kinds of his files that can stand over his words: a clip plays, a picture stands. */
+export const OVER_KINDS = Object.freeze({
+  clip: Object.freeze(['screen_recording', 'ai_video', 'stock_video']),
+  picture: Object.freeze(['screenshot', 'image', 'generated_image', 'page_still']),
+});
+export const isMoving = (kind) => OVER_KINDS.clip.includes(kind);
+
+const seconds = (s) => String(Math.round(s * 10) / 10);
+/** His file on an insert: only he chooses it, and only a file the server looked at (`seen` = { id, moving, seconds }, over-words.js) is taken. */
+function checkFile(file, seen, author) {
+  if (author !== 'owner') throw invalid('Only you can put a clip or a picture over your words.');
+  if (seen?.id !== file.assetId) throw invalid(CHOOSE_FILE);
+  if (file.start === 0) return;
+  if (!seen.moving) throw invalid('A picture has no part to choose. It stands over the words as it is.');
+  if (!(seen.seconds > 0)) throw invalid('The length of this clip could not be measured, so it can only play from its start.');
+  if (file.start >= seen.seconds - EPS) throw invalid(`This clip is ${seconds(seen.seconds)} s long. Choose a part inside it.`);
+}
+
+/** A new package with the insert set; one with the same take and fromWord is replaced. context: { takeWords, author, overFile }. */
+export function setInsert(pkg, command, { takeWords, author = 'owner', overFile = null } = {}) {
+  if (command.look === 'file') checkFile(command.file, overFile, author);
   if (author === 'ai' && command.look === 'paper') throw invalid('The AI cannot choose the Paper drawing look. Choose it yourself if you want it.');
   if (!pkg.takePlan) throw invalid('Choose the takes first before adding an insert');
   const words = measuredWords(takeWords, command.fromWord, command.toWord);
@@ -39,7 +62,7 @@ export function setInsert(pkg, command, { takeWords, author = 'owner' } = {}) {
   const why = author === 'ai' ? cleanWhy(command.why) : null;
   const insert = {
     takeId: command.takeId, fromWord: command.fromWord, toWord: command.toWord, from, to, look: command.look, by: author,
-    ...(why ? { why } : {}), ...(text ? { text } : {}),
+    ...(why ? { why } : {}), ...(text ? { text } : {}), ...(command.file ? { file: command.file } : {}),
   };
   const inserts = [...others, insert].sort((a, b) => a.from - b.from || a.takeId.localeCompare(b.takeId));
   return { ...pkg, editSettings: { ...pkg.editSettings, inserts } };

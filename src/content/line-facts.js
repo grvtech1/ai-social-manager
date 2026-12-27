@@ -1,9 +1,11 @@
-// Which facts the files on the lines of a package bring. A clip played behind a line (scene.broll) and his file shown as
-// the line itself (scene.visual of type 'media') count alike, by what the file IS in the assets table and by the label he
-// chose for it, never by the flags a browser sent. The Pexels credit is read the same way (media/stock.js).
-import { canonicalJson } from '../core/util.js';
+// Which facts the files in the picture of a package bring. A clip played behind a line (scene.broll), his file shown as
+// the line itself (scene.visual of type 'media') and his file over his words (an insert) count alike, by what the file IS
+// in the assets table and by the label he chose for it, never by the flags a browser sent. The Pexels credit is read the
+// same way (media/stock.js).
+import { canonicalJson, parseJson, truncate } from '../core/util.js';
 import { stockCredit } from '../media/stock.js';
-import { withDisclosures } from './presenter.js';
+import { overAssetIds } from './edit-inserts.js';
+import { labelsByHand, withDisclosures } from './presenter.js';
 import { withDelivery } from './delivery.js';
 import { validatePackage } from './package-schema.js';
 
@@ -11,28 +13,49 @@ const AI_KINDS = new Set(['ai_video', 'generated_image']);
 const AI_ORIGINS = new Set(['generated', 'google-cloud']);
 const AI_LABEL = 'AI-generated illustration';
 
-/** His files shown as lines: { video, ai, namedAi }. A file that is not in the table has only its label. */
-const shownFiles = (db, pkg) => pkg.scenes.filter((s) => s.visual?.type === 'media').map((s) => {
-  const file = db.get('SELECT kind, origin FROM assets WHERE id = ?', s.visual.assetId);
-  const namedAi = s.visual.label === AI_LABEL;
+/** True for a file made by AI, as the assets table knows it. */
+export const isAiFile = (file) => Boolean(file) && (AI_KINDS.has(file.kind) || AI_ORIGINS.has(file.origin));
+
+/** { video, ai, namedAi } of each file. One that is not in the table has only its label. */
+const lookedAt = (db, files) => files.map(({ id, label = null }) => {
+  const file = db.get('SELECT kind, origin FROM assets WHERE id = ?', id);
+  const namedAi = label === AI_LABEL;
   return {
     namedAi,
     video: Boolean(file) && (file.kind === 'screen_recording' || file.kind.endsWith('_video')),
-    ai: namedAi || Boolean(file) && (AI_KINDS.has(file.kind) || AI_ORIGINS.has(file.origin)),
+    ai: namedAi || isAiFile(file),
   };
 });
+const onLines = (pkg) => pkg.scenes.filter((s) => s.visual?.type === 'media').map((s) => ({ id: s.visual.assetId, label: s.visual.label }));
+const overWords = (pkg) => overAssetIds(pkg).map((id) => ({ id }));
 
-/** True when any line plays an AI-made video (they are always disclosed). */
+const aiVideo = (files) => files.some((f) => f.ai && f.video);
+const aiPicture = (files) => files.some((f) => f.namedAi || f.ai && !f.video);
+const aiFacts = (video, picture) => ({ ...(video ? { syntheticVideo: true } : {}), ...(picture ? { aiGeneratedVisuals: true } : {}) });
+
+/** True when any line plays an AI-made video, or one stands over his words (they are always disclosed). */
 export const usesAiClips = (db, pkg) => pkg.scenes.some((s) => s.broll?.kind === 'ai' && s.broll.assetId)
-  || shownFiles(db, pkg).some((f) => f.ai && f.video);
+  || aiVideo(lookedAt(db, [...onLines(pkg), ...overWords(pkg)]));
+
+/** The credit of the files that ask for one and are not from Pexels: "A. Maker (CC BY 4.0); B. Maker", or null. */
+function fileCredit(db, pkg) {
+  const names = [...onLines(pkg), ...overWords(pkg)].flatMap(({ id }) => {
+    const file = db.get("SELECT attribution, license, usage_rights FROM assets WHERE id = ? AND origin = 'user_upload' AND usage_rights IN ('cc', 'licensed')", id);
+    const name = String(file?.attribution ?? '').trim();
+    const license = file?.usage_rights === 'cc' ? String(file.license ?? '').trim() : '';
+    return name ? [license ? `${name} (${license})` : name] : [];
+  });
+  return names.length ? truncate([...new Set(names)].join('; '), 200) : null;
+}
 
 /** The facts to switch ON for the files the lines show now; a fact nothing brings is left as it was. */
 export function lineFacts(db, pkg) {
-  const credit = stockCredit(db, pkg);
+  const stock = stockCredit(db, pkg);
+  const credit = fileCredit(db, pkg);
   return {
-    ...(usesAiClips(db, pkg) ? { syntheticVideo: true } : {}),
-    ...(shownFiles(db, pkg).some((f) => f.namedAi || f.ai && !f.video) ? { aiGeneratedVisuals: true } : {}),
-    ...(credit ? { stockFootage: credit } : {}),
+    ...aiFacts(usesAiClips(db, pkg), aiPicture(lookedAt(db, [...onLines(pkg), ...overWords(pkg)]))),
+    ...(stock ? { stockFootage: stock } : {}),
+    ...(credit ? { fileCredit: credit } : {}),
   };
 }
 
@@ -44,14 +67,50 @@ export function withLineFacts(db, pkg) {
   return whole && validatePackage(withDelivery(pkg)).ok ? told(pkg, lineFacts(db, pkg)) : pkg;
 }
 
-const lineFiles = (pkg) => canonicalJson(pkg.scenes.map((s) => [s.broll?.assetId ?? null, s.visual?.type === 'media' ? s.visual.assetId : null]));
+const lineFiles = (pkg) => canonicalJson([pkg.scenes.map((s) => [s.broll?.assetId ?? null, s.visual?.type === 'media' ? s.visual.assetId : null]), overAssetIds(pkg).sort()]);
+
+/** The AI facts the files over his words bring, by themselves. */
+const overFacts = (db, pkg) => { const files = lookedAt(db, overWords(pkg)); return aiFacts(aiVideo(files), aiPicture(files)); };
+
+/** The last saved version of this video whose files over his words did not bring any of these facts, or null. */
+function versionBefore(db, contentId, facts) {
+  for (const { package_json: json } of db.all('SELECT package_json FROM content_versions WHERE content_id = ? ORDER BY version_no DESC', contentId)) {
+    const pkg = parseJson(json, null);
+    const brought = pkg ? overFacts(db, pkg) : {};
+    if (pkg && !facts.some((fact) => brought[fact])) return pkg;
+  }
+  return null;
+}
+
+/** The labels he had put on by hand in `was` are on again: a file that came and went leaves them as they were. */
+function withLabelsOf(pkg, was) {
+  const hand = labelsByHand(was);
+  const { youtube, instagram } = pkg.platforms;
+  return {
+    ...pkg,
+    platforms: {
+      ...pkg.platforms,
+      youtube: { ...youtube, containsSyntheticMedia: youtube.containsSyntheticMedia || hand.youtube },
+      instagram: { ...instagram, isAiGenerated: instagram.isAiGenerated || hand.instagram },
+    },
+  };
+}
 
 /**
- * `after` an edit of `before`. When other files are on the lines, the facts follow them: the credit names who is on the
- * lines now, and goes when the files that brought it have left.
+ * `after` an edit of `before`, a version of the video `contentId`. When other files are in the picture, the facts follow
+ * them: a credit names who is there now, and goes when the files that brought it have left. An AI fact that a file over
+ * his words brought goes with that file, back to what it was before it came; one from a line is left as it was.
  */
-export function withChangedFiles(db, before, after) {
+export function withChangedFiles(db, before, after, contentId) {
   if (lineFiles(before) === lineFiles(after)) return after;
-  const gone = stockCredit(db, before) && !stockCredit(db, after);
-  return told(after, { ...lineFacts(db, after), ...(gone ? { stockFootage: null } : {}) });
+  const now = lineFacts(db, after);
+  const left = Object.keys(overFacts(db, before)).filter((fact) => !now[fact]);
+  const was = left.length ? versionBefore(db, contentId, left) : null;
+  const next = told(after, {
+    ...now,
+    ...(!now.stockFootage && stockCredit(db, before) ? { stockFootage: null } : {}),
+    ...(!now.fileCredit && fileCredit(db, before) ? { fileCredit: null } : {}),
+    ...Object.fromEntries(left.map((fact) => [fact, Boolean(was?.disclosures?.[fact])])),
+  });
+  return was ? withLabelsOf(next, was) : next;
 }

@@ -61,7 +61,7 @@ export function labelTagPng(dir, settings, label, name) {
 const avatarTagPng = (dir, settings) => labelTagPng(dir, settings, 'AI avatar', 'tag_avatar.png').file;
 
 /** Fill W×H (cover), cropping around `focus` of the source height (0.5 = centre). */
-const coverCrop = (w, h, focus) => `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h}:(iw-${w})/2:(ih-${h})*${focus.toFixed(3)}`;
+export const coverCrop = (w, h, focus) => `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h}:(iw-${w})/2:(ih-${h})*${focus.toFixed(3)}`;
 
 // The face centre lands at FACE_AT of the presenter height — below the platform's top buttons.
 export const FACE_AT = 0.56;
@@ -232,9 +232,10 @@ export function jumpZoom(w, h, sceneStarts, total, cy = h / 2) {
  * generator's corner watermark (Veo marks clips made on the Pro plan) stays on screen.
  * The optional `k` suffix makes the internal split labels unique when several fit overlays are
  * used in one composeFace filter graph (clashing labels corrupt the graph).
+ * `share`: how much of w×h the picture itself takes (1: as large as fits).
  */
-const fitOverFill = (w, h, k = '') => `split=2[ff${k}][fb${k}];[fb${k}]${coverCrop(w, h, 0.5)},boxblur=24:2,eq=brightness=-0.18:saturation=0.8[fbg${k}];`
-  + `[ff${k}]scale=${w}:${h}:force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2[ffg${k}];[fbg${k}][ffg${k}]overlay=(W-w)/2:(H-h)/2`;
+export const fitOverFill = (w, h, k = '', share = 1) => `split=2[ff${k}][fb${k}];[fb${k}]${coverCrop(w, h, 0.5)},boxblur=24:2,eq=brightness=-0.18:saturation=0.8[fbg${k}];`
+  + `[ff${k}]scale=${Math.round(w * share)}:${Math.round(h * share)}:force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2[ffg${k}];[fbg${k}][ffg${k}]overlay=(W-w)/2:(H-h)/2`;
 
 // An AI clip shorter than its point plays slower to fill it, up to this much (one slow shot, never a jump back to
 // its start); a longer point loops it as before.

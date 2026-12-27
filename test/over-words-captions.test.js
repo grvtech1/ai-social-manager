@@ -1,0 +1,61 @@
+// The captions while his clip stands above him (src/media/over-captions.js): one line on the seam, divided at the word that is
+// said when the picture comes or goes; no word is lost and no word moves in time. Pure.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { seamCues } from '../src/media/over-captions.js';
+
+const MARGIN = 900;
+const chunksOf = (text) => { const w = text.split(' '); return Array.from({ length: Math.ceil(w.length / 3) }, (_, i) => w.slice(i * 3, i * 3 + 3).join(' ')); };
+const how = { marginV: MARGIN, chunksOf, fits: (text) => text.split(' ').length <= 3 };
+/** A caption of words, half a second each, 0.4 s long, from `start` on; it stays up until `end`. */
+const cue = (text, start, end, more = {}) => ({ start, end, text, wordTimes: text.split(' ').map((_, i) => ({ start: start + i / 2, end: start + i / 2 + 0.4 })), ...more });
+const short = (cues) => cues.map((c) => [c.text, c.start, c.end, c.marginV ?? null]);
+const face = { faceTop: 700, faceBottom: 1250, upperBandOccupied: false };
+
+test('no such stretch: the very same list', () => {
+  const cues = [cue('one two', 0, 1)];
+  assert.equal(seamCues(cues, [], how), cues);
+});
+
+test('a caption outside stays exactly as it is; one inside goes on the seam and forgets where his face was', () => {
+  const [before, inside] = [cue('one two three', 0, 1.5, face), cue('four five six', 2, 3.5, face)];
+  const got = seamCues([before, inside], [[2, 4]], how);
+  assert.equal(got[0], before);
+  assert.deepEqual(got[1], { start: 2, end: 3.5, text: 'four five six', wordTimes: inside.wordTimes, marginV: MARGIN });
+});
+
+test('the picture comes in the middle of a caption: divided at that word, the part before keeps its place', () => {
+  const whole = cue('one two three four', 0, 2, face);
+  const got = seamCues([whole], [[1, 2]], how);
+  assert.deepEqual(short(got), [['one two', 0, 1, null], ['three four', 1, 2, MARGIN]]);
+  assert.equal(got[0].faceTop, 700);
+  assert.deepEqual(got.flatMap((c) => c.wordTimes), whole.wordTimes);
+});
+
+test('the picture goes in the middle of a caption, and one caption can hold both its edges', () => {
+  assert.deepEqual(short(seamCues([cue('one two three four', 0, 2)], [[-1, 1]], how)), [['one two', 0, 1, MARGIN], ['three four', 1, 2, null]]);
+  assert.deepEqual(short(seamCues([cue('a b c d e f', 0, 3)], [[1, 2]], how)), [['a b', 0, 1, null], ['c d', 1, 2, MARGIN], ['e f', 2, 3, null]]);
+});
+
+test('two lines low on the full picture become one line after the other on the seam', () => {
+  assert.deepEqual(short(seamCues([cue('a b c d e f', 0, 3)], [[0, 3]], how)), [['a b c', 0, 1.5, MARGIN], ['d e f', 1.5, 3, MARGIN]]);
+});
+
+test('a word left alone on the seam for a moment joins the caption after it', () => {
+  const got = seamCues([cue('one two three', 0, 1.5), cue('four five', 1.5, 2.5)], [[1, 2.5]], how);
+  assert.deepEqual(short(got), [['one two', 0, 1, null], ['three four five', 1, 2.5, MARGIN]]);
+});
+
+test('a caption that only stays up into the picture ends when the picture comes', () => {
+  assert.deepEqual(short(seamCues([cue('one two', 0, 1.4)], [[1, 3]], how)), [['one two', 0, 1, null]]);
+});
+
+test('a caption he wrote by hand has no word times: its time is shared out, and it is divided the same way', () => {
+  const got = seamCues([{ start: 0, end: 2, text: 'aaa bbb ccc ddd' }], [[1, 2]], how);
+  assert.deepEqual(short(got), [['aaa bbb', 0, 1, null], ['ccc ddd', 1, 2, MARGIN]]);
+  assert.equal('wordTimes' in got[1], false);
+});
+
+test('two such stretches close together: each has its own captions', () => {
+  assert.deepEqual(short(seamCues([cue('a b c d', 0, 2)], [[0, 1], [1, 2]], how)), [['a b', 0, 1, MARGIN], ['c d', 1, 2, MARGIN]]);
+});

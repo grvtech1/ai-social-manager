@@ -1,7 +1,7 @@
 // Pure, validated editor commands. A gesture changes a draft only: no queue, disk or network work.
 import { z } from 'zod';
 import { decideLine, rememberKept, savedCheck, settleMarks } from './story-plan.js';
-import { INSERT_LOOKS, RECORDING_LIMITS, captionCueInput, effectNameSchema, effectParamsSchema, packageSchema, validatePackage } from './package-schema.js';
+import { INSERT_LOOKS, RECORDING_LIMITS, captionCueInput, effectNameSchema, effectParamsSchema, fileFitsLook, insertFileSchema, packageSchema, validatePackage } from './package-schema.js';
 import { isRecordingOrigin } from './recording-origin.js';
 import { anchorSaved, assertCuesFollow, captionNotices, followDuplicate, followLineTake, followRemoved, followSplit, settleCues } from './caption-follow.js';
 import { applyWordCut } from './edit-words.js';
@@ -73,7 +73,9 @@ export const editorCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('trim.atWord'), sceneIndex: z.number().int().min(0).max(200), wordIndex: z.number().int().min(0).max(12000), side: z.enum(['start', 'end']), confirmDropLine: z.boolean().optional() }).strict(),
   // P1C: cut or keep single words inside kept lines (edit-words.js), and inserts over his words (edit-inserts.js).
   z.object({ type: z.literal('words.cut'), takeId: sid, ranges: z.array(z.object({ firstWord: wordIndex, lastWord: wordIndex }).strict()).min(1).max(100), cut: z.boolean() }).strict(),
-  z.object({ type: z.literal('insert.set'), takeId: sid, fromWord: wordIndex, toWord: wordIndex, look: z.enum(INSERT_LOOKS), text: z.string().trim().min(1).max(120).optional(), why: z.string().max(160).optional() }).strict(),
+  // `file` (look 'file'): his own clip or picture over the words; the server looks at the file and the place first (over-words.js).
+  z.object({ type: z.literal('insert.set'), takeId: sid, fromWord: wordIndex, toWord: wordIndex, look: z.enum(INSERT_LOOKS), text: z.string().trim().min(1).max(120).optional(), why: z.string().max(160).optional(), file: insertFileSchema.optional() }).strict()
+    .refine(fileFitsLook, 'Choose the clip or picture for these words'),
   z.object({ type: z.literal('insert.clear'), takeId: sid, fromWord: wordIndex }).strict(),
   // Effects on his footage (edit-effects.js). set: a new one on words, or (with id) a change of the settings sent; `reset` names settings that go back to their start.
   z.object({ type: z.literal('effect.set'), id: sid.optional(), effect: effectNameSchema.optional(), ...z.object(run).partial().shape, sceneId: sid.optional(), params: effectParamsSchema.optional(), reset: z.array(z.string().max(40)).max(20).optional(), why: z.string().max(160).optional() }).strict(),

@@ -18,6 +18,7 @@ export function disclosureLines(disclosures) {
   if (disclosures.aiGeneratedVisuals) lines.push('Some images are AI-generated and labelled on screen.');
   if (disclosures.illustrativeVisuals) lines.push('Diagrams are illustrations, not real product screens, unless labelled "Real screen recording".');
   if (disclosures.stockFootage) lines.push(`Stock video: ${disclosures.stockFootage}`);
+  if (disclosures.fileCredit) lines.push(`Credit: ${disclosures.fileCredit}`);
   if (disclosures.sponsorship) lines.push(`Paid partnership: ${disclosures.sponsorship}`);
   for (const n of disclosures.notes ?? []) lines.push(n);
   return lines;

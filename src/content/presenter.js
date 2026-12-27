@@ -30,6 +30,14 @@ function rewriteDisclosureBlock(text, before, after, max) {
 
 const needsAiInfo = (d) => Boolean(d.syntheticVoice || d.aiGeneratedVisuals || d.syntheticPresenter || d.syntheticVideo);
 
+/** The platform labels that are on although no fact of the package asks for them: he put them on by hand. */
+export function labelsByHand({ disclosures: d, platforms }) {
+  return {
+    youtube: platforms.youtube.containsSyntheticMedia && !d.syntheticPresenter && !d.syntheticVideo,
+    instagram: platforms.instagram.isAiGenerated && !needsAiInfo(d),
+  };
+}
+
 /**
  * Return a copy of the package with new disclosure facts, the description/caption disclosure
  * lines rewritten, and the YouTube "altered or synthetic" and Instagram "AI info" flags set.
