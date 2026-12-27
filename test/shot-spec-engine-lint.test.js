@@ -23,7 +23,7 @@ async function written(root, narration, seconds, n) {
 
 test('the numbers the app writes are the numbers of the engine shot profile (bar-shot.mjs)', async () => {
   const { SHOT_BAR } = await import('../src/reels/engine/bar-shot.mjs');
-  const { spec } = make('The biggest saving is hidden in plain sight.', 6.04);
+  const { spec } = make('The biggest UPI saving is hidden in plain sight.', 6.04);
   assert.equal(spec.fps, SHOT_BAR.fps);
   assert.deepEqual(plain(spec.size), plain(SHOT_BAR.size));
   assert.deepEqual([SHOT_SECONDS.min, SHOT_SECONDS.max], [SHOT_BAR.minDurS, SHOT_BAR.maxDurS]);
@@ -39,7 +39,7 @@ test('a shot of every kind of length the app can write is written, recognised an
     let n = 0;
     // 1 and 15 s = the limits; 8.0333 / 8.1 s = a 1-4 frame tail window after the first 8 s window; 6.04 = the usual case
     for (const seconds of [0.2, 1, 3.5, 6.04, 8, 8.0333, 8.1, 8.15, 14.99, 15]) {
-      const { S, spec } = await written(root, 'The biggest saving is hidden in plain sight.', seconds, ++n);
+      const { S, spec } = await written(root, 'The biggest UPI saving is hidden in plain sight.', seconds, ++n);
       assert.equal(isShotSpec(S.raw), true, `${seconds} s: not recognised as a shot`);
       assert.equal(renderProfile(S.raw).profile, 'shot', `${seconds} s`);
       assert.deepEqual(lintSpec(S).errors, [], `${seconds} s (duration ${spec.duration})`);
@@ -102,7 +102,7 @@ test('whatever the line says, the hero word the app picks (1-8 Latin letters, ne
   const root = sandbox();
   try {
     let n = 0;
-    for (const narration of ['Extraordinarily significant improvements', '10x faster in 2026', 'AI', 'ab cd', 'Naya feature aaya hai, ₹500 bachao', 'Unbelievable', 'Tool 5']) {
+    for (const narration of ['Extraordinarily significant WhatsApp improvements', '10x faster with UPI in 2026', 'GPT aaya hai', 'ab CD', 'Naya YouTube feature aaya hai, ₹500 bachao', 'Unbelievable iPhone', 'Tool 5 of Gemini']) {
       const { S, spec } = await written(root, narration, 5, ++n);
       assert.match(spec.beats[0].params.hero, /^[A-Z]{1,8}$/, narration);
       assert.deepEqual(lintSpec(S).errors, [], narration);
@@ -116,11 +116,32 @@ test('the scene the app writes is the engine hero3d template (the shot lint comp
   const { matchesShotTemplate } = await import('../src/reels/engine/lib/shot-profile.mjs');
   const root = sandbox();
   try {
-    const { S } = await written(root, 'The biggest saving.', 5, 1);
+    const { S } = await written(root, 'The biggest UPI saving.', 5, 1);
     const text = fs.readFileSync(path.join(S.dir, 'scenes', 'shot.js'), 'utf8');
     assert.equal(matchesShotTemplate(text), 'hero3d');
     assert.equal(matchesShotTemplate(text.replace(/\r?\n/g, '\r\n')), 'hero3d');
     assert.equal(matchesShotTemplate(text.replace(/\r?\n/g, '\n') + '// changed\n'), null);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('an object shot the app writes is the engine model3d template as it ships, and lints clean for every object of the engine list', async () => {
+  const { lintSpec } = await import('../src/reels/engine/lib/lint.mjs');
+  const { matchesShotTemplate, isShotSpec } = await import('../src/reels/engine/lib/shot-profile.mjs');
+  const { OBJECT_IDS } = await import('../src/reels/engine/lib/object-pick.mjs');
+  const { loadSpec } = await import('../src/reels/engine/lib/spec.mjs');
+  const root = sandbox();
+  try {
+    let n = 0;
+    for (const model of OBJECT_IDS) {
+      const { spec, files } = specFromLine({ line: { lineId: `s${++n}`, narration: 'Aaj deadline hai.' }, timing: { seconds: 5 }, action: 'object', model });
+      const { specFile } = writeShotSpec({ root, contentId: 'c1', lineId: `s${n}`, specName: 'shot.spec.json', spec, files });
+      const S = loadSpec(specFile);
+      assert.equal(matchesShotTemplate(fs.readFileSync(path.join(S.dir, 'scenes', 'object.js'), 'utf8')), 'model3d');
+      assert.equal(isShotSpec(S.raw), true, model);
+      assert.deepEqual(lintSpec(S).errors, [], model);
+    }
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

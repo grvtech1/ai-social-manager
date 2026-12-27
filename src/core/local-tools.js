@@ -32,6 +32,7 @@ export const LOCAL_ONLY_SETTINGS = Object.freeze([
   ['engineReels', 'chromeExe'],
   ['engineReels', 'puppeteerDir'],
   ['engineReels', 'scratchDir'],
+  ['engineReels', 'modelsDir'],
   // Phase 1: Riso (AI-andar-se) local paths. The work folder, lemo lib and Python envs are laptop-specific
   // executables and project roots — a stolen dashboard session must not be able to redirect them.
   // Set risoWorkDir, risoLibDir, risoPythonExe in data/local-tools.json only.
@@ -66,6 +67,7 @@ export function localTools() {
     reelChromeExe: pick('reelChromeExe'),
     reelPuppeteerDir: pick('reelPuppeteerDir'),
     reelEngineScratchDir: pick('reelEngineScratchDir'),
+    reelModelsDir: pick('reelModelsDir'), // the kit's CC0 models of the 3D object shot (or the environment variable REEL_MODELS)
     // Phase 1: Riso (AI-andar-se) laptop-only paths.
     // risoWorkDir: the AI-PopUp-work root (source of _riso engine, presenter rig, voice-data).
     // risoLibDir: the lemo playwright-core lib (D:\reel-engine-scratch\lemo\lib or similar).

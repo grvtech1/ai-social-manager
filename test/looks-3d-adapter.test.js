@@ -75,7 +75,7 @@ test('guard (green before and after, P07 C3): the default spec start writes is b
   const [row] = rows(w.db);
   assert.equal(
     fs.readFileSync(path.join(row.payload.projectDir, w.specName), 'utf8'),
-    '{"version":1,"title":"Shot s1","fps":30,"duration":6,"size":[1080,1920],"scenes":{"shot":"scenes/shot.js"},"beats":[{"id":"b1","a":0,"b":6,"scene":"shot","theme":"paper","hero":true,"params":{"hero":"BATAUNGA","color":"#FF6B35"}}]}',
+    '{"version":1,"title":"Shot s1","fps":30,"duration":6,"size":[1080,1920],"scenes":{"shot":"scenes/shot.js"},"beats":[{"id":"b1","a":0,"b":6,"scene":"shot","theme":"paper","hero":true,"params":{"hero":"UPI","color":"#FF6B35"}}]}',
   );
   assert.equal(
     fs.readFileSync(path.join(row.payload.projectDir, 'scenes', 'shot.js'), 'utf8'),

@@ -20,6 +20,7 @@ import { z } from 'zod';
 import { paths } from '../config.js';
 import { AppError } from '../core/errors.js';
 import { localTools } from '../core/local-tools.js';
+import { OBJECT_IDS } from './engine/lib/object-pick.mjs';
 
 export const ENGINE_REELS_DEFAULTS = Object.freeze({
   enabled: false,
@@ -57,6 +58,8 @@ const PATH_FIELDS = Object.freeze({
   // Where the engine keeps what is not a window: its Rhubarb cues and test reports (and, without a mouth section in a spec,
   // its shared mouth.json). Without this the engine writes them inside ITS OWN code folder, which is src/reels/engine here.
   outDir: { label: 'The output folder of the reel engine', env: 'REEL_OUT_DIR', tool: null },
+  // The CC0 models of the 3D object shot (32 MB, not in the app): the kit's folder, named on this PC. With none named, no object is offered.
+  modelsDir: { label: 'The 3D model folder of the reel engine', env: 'REEL_MODELS', tool: 'reelModelsDir' },
   // The tools the engine must find. Its own defaults count three folders up from ITSELF, which here (src/reels/engine) is the app
   // folder, so every one of them would point to a folder that does not exist. They are fixed by the app: the user's environment
   // never sets them (`fixed`: not read from the environment, and the name is dropped from the child's environment).
@@ -180,6 +183,17 @@ export function resolveEngineConfig({ settings, tools = localTools(), env = proc
     if (reason) reasons[name] = reason;
   }
   return Object.freeze({ ...config, sources: Object.freeze(sources), reasons: Object.freeze(reasons) });
+}
+
+/** The engine's object ids whose model file is on this PC, so that only an object that can be drawn is offered; none when no folder is named. */
+export function modelObjects(settings, { tools = localTools(), env = process.env, exists = fs.existsSync } = {}) {
+  let dir = '';
+  try {
+    dir = resolveEngineConfig({ settings, tools, env }).modelsDir;
+  } catch (err) {
+    if (err?.code !== 'engine_config_invalid') throw err; // a bad value: nothing is offered here, and the engine job says what is wrong with it
+  }
+  return Object.freeze(dir ? OBJECT_IDS.filter((id) => exists(path.join(dir, id, `${id}_1k.gltf`))) : []);
 }
 
 // ---- the child process environment ----

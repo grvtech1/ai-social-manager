@@ -15,7 +15,7 @@
 //            ('saved' = this line has a saved shot of the words it has now, whatever its verdict below; a saved shot of other words leaves the job's state)
 //   saved  = the reader's verdict { verdict, reason } (shot-manifest.js readShot) of the newest saved shot of this line, or null; the file is looked at (place, size)
 //            but not hashed again here: the sha256 and the facts are the ones recorded when it was saved
-// A row whose shot is Repair (his choice) also has `action: 'repair'`; Word, the default, says nothing.
+// A row whose shot is Repair or one real object also has `action: 'repair' | 'object'`; Word says nothing.
 import { parseJson } from '../core/util.js';
 import { threeD } from './adapters/3d.js';
 import { shotSeconds } from './line-seconds.js';
@@ -38,7 +38,7 @@ export function savedShots(db, contentId) {
 
 /**
  * The saved shot that counts among `list` (one line's saved shots of its words now, the newest first): the newest one, but a shot this app made only when it
- * shows `action` ('word' | 'repair' | 'gauge' | 'compare', choiceNow; null = not known: any), and for a gauge or comparison the object `key`. A file he chose counts only while it is the newest:
+ * shows `action` ('word' | 'repair' | 'object' | 'gauge' | 'compare', choiceNow; null = not known: any), and for a gauge or comparison the object `key`. A file he chose counts only while it is the newest:
  * it never comes back for a shot that does not fit.
  */
 export const savedFor = (list, action, key = null) => list.find(({ shot }, i) => {
@@ -46,7 +46,7 @@ export const savedFor = (list, action, key = null) => list.find(({ shot }, i) =>
   if (action === null) return true;
   if (OBJECT_ACTIONS.includes(action)) return shot.origin.template === TEMPLATES[action] && shot.origin.objectKey === key;
   const objectShot = OBJECT_ACTIONS.some((a) => TEMPLATES[a] === shot.origin.template); // a gauge or comparison is neither Word nor Repair
-  return !objectShot && (shot.origin.template === 'repair3d') === (action === 'repair');
+  return !objectShot && ['repair', 'object'].every((a) => (shot.origin.template === TEMPLATES[a]) === (action === a));
 });
 
 const OTHER_CHOICE = Object.freeze({ verdict: 'stale', reason: 'wrong_action' });

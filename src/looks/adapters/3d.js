@@ -1,5 +1,6 @@
 // 3D: a shot is a small engine.reels PREVIEW job for a one-line spec (src/reels/spec-from-line.js) written into
-// <reels folder>/_shots/<video id>/<line id>/<words hash>.spec.json (<words hash>.repair.spec.json when he chose Repair). The engine job is the one the engine routes queue (retries, stop,
+// <reels folder>/_shots/<video id>/<line id>/<words hash>.spec.json (<words hash>.repair.spec.json when he chose Repair, <words hash>.object.spec.json for one real object).
+// With nothing chosen a line shows what it has to show (src/reels/what-to-show.js): an object it names whose model is on this PC, else its name in 3D letters. The engine job is the one the engine routes queue (retries, stop,
 // progress, disk and memory guards, the preview file), so a shot does not run the engine inside a shot.render job. Nothing is
 // enqueued from inside a job: the state of a shot is read from its job row. The disclosure flags are the server's own (DISCLOSURE).
 // A line can also have a MASTER job (P06 C1: the full-size picture, start(..., { master: true }), no range, one attempt): its state is read on its own
@@ -12,7 +13,9 @@ import { WORDS_PER_SECOND } from '../../content/cold-open.js';
 import { currentVersion } from '../../content/store.js';
 import { parseJson, sha256 } from '../../core/util.js';
 import { enqueueEngineJob } from '../../jobs/engine-reels-enqueue.js';
+import { modelObjects } from '../../reels/engine-config.js';
 import { specFromLine } from '../../reels/spec-from-line.js';
+import { whatToShow } from '../../reels/what-to-show.js';
 import { writeShotSpec } from '../../reels/write-spec.js';
 import { DISCLOSURE, cleanText, jobDetail } from '../../web/engine-reels-support.js';
 import { reelsProjectsRoot } from '../../web/reels-paths.js';
@@ -98,19 +101,33 @@ function statusOfRow(db, shot, row, known, master) {
   }
 }
 
-/** What the line shows now, from `opts.action` (his choice) or the newest preview job; a gauge or comparison also has its checked object (`opts.object`, object-page.js) unless it is a master. */
-function chosen(jobs, shot, opts) {
+/**
+ * What the line shows now: his choice (`opts.action`) or the newest preview job's, else the object it names (a model on this PC), else the word. A gauge or
+ * comparison also has its checked object (`opts.object`, object-page.js) unless it is a master. `objects` = the models that can be drawn, `model` = the line's.
+ */
+function chosen(ctx, jobs, shot, narration, opts) {
   const now = choiceNow(jobs, shot);
-  return { action: opts.action ?? now?.action ?? 'word', now };
+  const objects = modelObjects(ctx.settings?.engineReels);
+  const model = whatToShow({ narration, objects })?.object ?? null;
+  const own = model && opts.master !== true ? 'object' : 'word'; // a full-size shot with no preview behind it stays the word, as its state is read
+  return { action: opts.action ?? now?.action ?? own, now, objects, model };
+}
+
+/** The preview of this shot's words with that choice, as its job and its spec file say; null when there is none or the file is gone. */
+function previewOf(jobs, shot, action, key) {
+  const name = fold(specNameOf(shot.textHash, action, key));
+  const job = jobs.find((j) => j.mode === 'preview' && j.row.status !== 'cancelled' && fold(j.lineId) === fold(shot.lineId) && fold(j.specName) === name);
+  const payload = job ? parseJson(job.row.payload_json, null) : null;
+  const spec = payload && fs.existsSync(payload.specFile) ? parseJson(fs.readFileSync(payload.specFile, 'utf8'), null) : null;
+  return spec ? { payload, spec } : null;
 }
 
 /** The spec of a gauge or comparison. A preview writes it from the checked object (named for it); a master takes the file its preview wrote, which has that name for good. */
 function objectSpec(ctx, root, shot, jobs, narration, { action, now }, opts) {
   if (opts.master === true && !opts.object) {
-    const preview = now?.action === action ? jobs.find((j) => j.mode === 'preview' && j.row.status !== 'cancelled' && fold(j.lineId) === fold(shot.lineId) && fold(j.specName) === fold(specNameOf(shot.textHash, action, now.key))) : null;
-    const payload = preview ? parseJson(preview.row.payload_json, null) : null;
-    const spec = payload && fs.existsSync(payload.specFile) ? parseJson(fs.readFileSync(payload.specFile, 'utf8'), null) : null;
-    if (!spec) throw new AppError('shot_gone', 'The picture of this shot is gone, so it cannot be made full size.', { status: 409, hint: 'Make the shot again.' });
+    const preview = now?.action === action ? previewOf(jobs, shot, action, now.key) : null;
+    if (!preview) throw new AppError('shot_gone', 'The picture of this shot is gone, so it cannot be made full size.', { status: 409, hint: 'Make the shot again.' });
+    const { payload, spec } = preview;
     // The preview spec is reused as it is, so the line must still be as long as it was made for (one frame is rounding).
     if (Math.abs(Math.round(secondsFor(opts.seconds, narration) * 30) - Math.round(spec.duration * 30)) > 1) throw new AppError('shot_obsolete', 'The line is a different length now, so this shot cannot be made full size.', { status: 409, hint: 'Make the shot again.' });
     return { projectDir: payload.projectDir, specFile: payload.specFile, spec, key: now.key };
@@ -130,10 +147,10 @@ function start(ctx, shot, opts = {}) {
     throw new AppError('shot_job_exists', 'This shot is already being made.', { status: 409, hint: 'Wait for it to finish.', details: { jobId: active.id } });
   }
   const narration = narrationOf(ctx.db, shot);
-  const pick = chosen(jobs, shot, opts); // his choice; not said (a master, "Make the rest"): the one the line has
+  const pick = chosen(ctx, jobs, shot, narration, opts); // his choice; not said (a master, "Make the rest"): the one the line has
   const { action } = pick;
   const isObject = OBJECT_ACTIONS.includes(action);
-  const { spec, projectDir, specFile, key } = isObject ? objectSpec(ctx, root, shot, jobs, narration, pick, opts) : plainSpec(root, shot, narration, action, opts);
+  const { spec, projectDir, specFile, key } = isObject ? objectSpec(ctx, root, shot, jobs, narration, pick, opts) : plainSpec(root, shot, jobs, narration, pick, opts);
   const master = opts.master === true; // the full-size shot: no range, and one attempt (a failed one is not run again by itself)
   // A master keeps the hash and the length of the spec it is made from: the next start of this line rewrites the same spec file, and saving must use these.
   const made = master ? { specSha256: sha256(fs.readFileSync(specFile)), specSeconds: spec.duration } : { range: { start: 0, end: spec.duration } };
@@ -147,9 +164,18 @@ function start(ctx, shot, opts = {}) {
   }
 }
 
-/** The spec of a Word or Repair shot, written for the words of the line. */
-function plainSpec(root, shot, narration, action, opts) {
-  const { spec, files } = specFromLine({ line: { lineId: shot.lineId, narration }, timing: { seconds: secondsFor(opts.seconds, narration) }, ...(action === 'word' ? {} : { action }) });
+/** The spec of a Word, Repair or object shot, written for the words of the line. A full-size shot keeps the word or object its preview showed. */
+function plainSpec(root, shot, jobs, narration, { action, now, objects, model }, opts) {
+  const shown = opts.master === true && now?.action === action ? previewOf(jobs, shot, action, now.key)?.spec.beats?.[0]?.params : null;
+  const thing = shown?.object ?? model;
+  if (action === 'object' && !objects.includes(thing)) throw invalid('This line has no 3D object to show.');
+  const { spec, files } = specFromLine({
+    line: { lineId: shot.lineId, narration },
+    timing: { seconds: secondsFor(opts.seconds, narration) },
+    ...(action === 'word' ? {} : { action }),
+    ...(action === 'object' ? { model: thing } : {}),
+    ...(action === 'word' && shown?.hero ? { word: shown.hero } : {}),
+  });
   return { spec, ...writeShotSpec({ root, contentId: shot.contentId, lineId: shot.lineId, specName: specNameOf(shot.textHash, action), spec, files }) };
 }
 
