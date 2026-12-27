@@ -110,6 +110,10 @@ test('the markup escapes every value and marks one line; the note and the spoken
   assert.equal(saidText({ lines, busy: false }), '2 results');
   assert.equal(saidText({ lines: [], busy: true }), '', 'nothing is announced while it still reads');
   assert.equal(saidText({ lines: [], busy: false }), FIND.noResults);
+  const unread = noteText({ lines: [], query: 'zzz', busy: false, failed: ['files'] });
+  assert.match(unread, /^Could not read your files/);
+  assert.doesNotMatch(unread, /zzz/, 'what was not read cannot be called missing');
+  assert.equal(saidText({ lines: [], busy: false, failed: ['files'] }), unread);
 });
 
 /** The reads on a rig: answers by path, one clock the test turns. */

@@ -64,7 +64,7 @@ export function mountFindBox(el, { go, picked = () => {}, sources = createFindSo
     mark();
     timers.clearTimeout(sayTimer);
     sayTimer = timers.setTimeout(() => {
-      const text = saidText({ lines, busy: now.busy, keys });
+      const text = saidText({ lines, busy: now.busy, failed: now.failed, keys });
       if (said.textContent !== text) said.textContent = text;
     }, SAY_AFTER_MS);
   }
@@ -103,9 +103,10 @@ export function mountFindBox(el, { go, picked = () => {}, sources = createFindSo
       if (!open()) { paint(); return; }
       if (lines[active]) { pick(lines[active]); return; }
       const reading = !isKeysWord(box.value) && read.read(box.value).busy;
+      if (reading && !onVideos()) return; // the list stays and fills by itself
       close();
       // Nothing found anywhere: My videos shows what the box holds, as it always has.
-      if (!reading && !onVideos() && !isKeysWord(box.value)) go('#/videos');
+      if (!onVideos() && !isKeysWord(box.value)) go('#/videos');
     },
     Escape: () => {
       if (open()) { close(); return; }

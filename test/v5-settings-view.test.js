@@ -323,8 +323,8 @@ test('the menu lists the groups with their names; the current one is marked', ()
 test('"Older screens": one quiet line with a link to the older look, and the page does not say "go to Settings"', () => {
   const out = page('localhost');
   assert.match(out, /class="set-older"[^>]*>[\s\S]*?Older screens/);
-  assert.equal((out.match(/href="\/\?ui=2"/g) ?? []).length, 1);
-  assert.match(out, /<a [^>]*href="\/\?ui=2"[^>]*>Open the older screens<\/a>/);
+  assert.equal((out.match(/href="\/\?ui=2&amp;to=settings"/g) ?? []).length, 1);
+  assert.match(out, /<a [^>]*href="\/\?ui=2&amp;to=settings"[^>]*>Open the older screens<\/a>/);
 });
 
 // ---------- fix round ----------

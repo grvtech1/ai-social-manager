@@ -19,6 +19,8 @@ export function createStockSheet({ dialog, calls, closed, doc = document }) {
   let state = fresh();
   let added = [];
   let turn = 0;
+  let opening = 0; // grows when the box opens and when it closes
+  let gone = false;
 
   const say = (text) => { $('fl-stocksay').textContent = text; };
   const patch = (change) => { state = { ...state, ...change }; body(String(stockBodyView(state))); };
@@ -47,11 +49,15 @@ export function createStockSheet({ dialog, calls, closed, doc = document }) {
     if (state.busy || state.done.has(id)) return;
     const clip = state.clips.find((c) => c.id === id);
     const mine = turn;
+    const at = opening;
+    const { contentId } = target;
     const notes = new Map(state.notes);
     notes.delete(id);
     patch({ busy: id, notes });
     try {
-      const row = await calls.stockAdd(id, target.contentId);
+      const row = await calls.stockAdd(id, contentId);
+      if (gone) return;
+      if (at !== opening) { closed({ added: [row.id], contentId }); return; } // the box was closed while the clip came
       added = [...added, row.id];
       if (mine !== turn) return;
       if (!row.forVideo) {
@@ -70,6 +76,7 @@ export function createStockSheet({ dialog, calls, closed, doc = document }) {
 
   function close() {
     turn += 1;
+    opening += 1;
     if (dialog.open) dialog.close();
   }
   function leave() {
@@ -80,6 +87,7 @@ export function createStockSheet({ dialog, calls, closed, doc = document }) {
 
   function open({ contentId = '', title = '' } = {}) {
     turn += 1;
+    opening += 1;
     target = { contentId, title };
     added = [];
     state = fresh();
@@ -101,5 +109,5 @@ export function createStockSheet({ dialog, calls, closed, doc = document }) {
   });
   dialog.addEventListener('cancel', (ev) => { ev.preventDefault(); leave(); });
 
-  return Object.freeze({ open, destroy: close });
+  return Object.freeze({ open, destroy() { gone = true; close(); } });
 }
