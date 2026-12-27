@@ -317,7 +317,6 @@ export function createOperationsController({ request, phone = () => false, onPho
         return;
       }
       if (!plan.allowed) { set({ confirm: null, notes: withKey(state.notes, part, note('error', 'laptop', S.errors.laptop)) }); return; }
-      if (plan.direct) { act(plan); return; } // what is sent stands on the page already, line by line: his press is the yes
       set({ confirm: Object.freeze({ kind, target, part, words: wordsOf(plan) }), notes: without(state.notes, part), trustFor: null });
     },
     cancelConfirm() { if (alive && state.confirm && !state.busy) set({ confirm: null, trustFor: null }); },

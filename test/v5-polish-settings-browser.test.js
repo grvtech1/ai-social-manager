@@ -16,7 +16,7 @@ const account = (over = {}) => ({ status: 'connected', account_name: 'Demo chann
 const OPS = { ops: { emergencyStop: false, paused: { worker: false, scheduler: false, paidGeneration: false, publishing: false } }, worker: { running: true, current: null, health: { ok: true } } };
 
 const prepare = async (db) => {
-  settingsFor(db, { publishing: { mode: 'export_only', platforms: ['youtube', 'instagram'], postTimes: { youtube: '18:30' } }, production: { voice: { provider: 'kokoro' }, sfx: { enabled: true } } });
+  settingsFor(db, { publishing: { mode: 'export_only', platforms: ['youtube', 'instagram'], postTimes: { youtube: '18:30' } }, production: { voice: { provider: 'kokoro' }, sfx: { enabled: true } }, ai: { provider: 'gemini', gemini: { model: 'gemini-4-hydrogen', freeTier: true } } });
   return {};
 };
 
@@ -29,6 +29,7 @@ test('Settings: the search and the six notes, one open sheet, the bar only for a
     if (method !== 'GET') return undefined;
     const at = new URL(url).pathname;
     if (at === '/api/accounts') return okJson(accounts);
+    if (at === '/api/ai/models' && secrets) return okJson({ models: [{ id: 'gemini-4-hydrogen', price: { freeTier: true } }], source: 'live', keySet: true });
     if (at === '/api/secrets' && secrets) return okJson(secrets);
     return at === '/api/ops' ? okJson(OPS) : undefined;
   });
@@ -189,6 +190,82 @@ test('Settings: the search and the six notes, one open sheet, the bar only for a
       } finally { secrets = null; }
     });
   }
+
+  for (const width of WIDTHS) {
+    const phone = width < 600;
+    await t.test(`AI at ${width}: one question with one answer, the rest behind More options, and a link opens it`, async () => {
+      await page.size(width);
+      await start();
+      await page.go('#/settings/ai', 'document.querySelector("#ai-answer")?.dataset.tone === "warn"');
+      assert.match(await textOf(page, '#ai-answer'), /^No AI can write a script now: none of the free AIs has a key\. Open the AI keys$/);
+      await page.guards(width);
+      await shoot(`ai-nokey-${width}`);
+      secrets = [{ name: 'gemini_api_key', configured: true }];
+      try {
+        await start();
+        await page.go('#/settings/ai', '/its key works/.test(document.querySelector("#ai-answer")?.textContent)');
+        assert.equal(await textOf(page, '#ai-answer'), 'Gemini 4 Hydrogen writes your scripts. It is free, and its key works.');
+        assert.equal(await js('[...document.querySelectorAll("#set-p-ai h3")].filter((e) => e.checkVisibility()).map((e) => e.textContent).join()'), 'Main AI');
+        assert.deepEqual(await cut(), []);
+        await page.guards(width);
+        await shoot(`ai-${width}`);
+        await shoot(`ai-${width}`, { whole: true });
+        await click(page, '#ai-more > summary');
+        assert.match(await textOf(page, '#ai-sw-suggest-reader'), /go to Google's free AI as text/);
+        assert.deepEqual(await cut(), []);
+        await page.guards(width);
+        await shoot(`ai-more-${width}`);
+        await shoot(`ai-more-${width}`, { whole: true });
+        for (const [field, at] of [['aiEdit.proposals', '#ai-sw-suggest'], ['ai.taskProviders.script', '[data-path="ai.taskProviders.script"] select'], ['budget.dailyUsd', '[data-path="budget.dailyUsd"] input']]) {
+          await start();
+          await page.go(`#/settings/ai?field=${field}`, `document.querySelector(${JSON.stringify(at)}) && document.activeElement === document.querySelector(${JSON.stringify(at)})`);
+          assert.equal(await js('document.querySelector("#ai-more").open'), true, field);
+        }
+        await shoot(`ai-link-${width}`);
+      } finally { secrets = null; }
+    });
+
+    await t.test(`a change that waits, seen from a section that works at once, ${width}`, async () => {
+      await start();
+      await click(page, '.set-go[data-go="brand"]');
+      await js('document.querySelector(\'[data-path="production.editorCards"] [role="switch"]\').click()');
+      await wait('document.querySelector(".set-savebar")');
+      await click(page, phone ? '.set-up' : '.set-go[data-go=""]');
+      await wait('!document.querySelector("#set-start").hidden');
+      await click(page, '.set-go[data-go="accounts"]');
+      await wait('document.querySelector(".set-elsewhere")');
+      assert.equal(await count(page, '.set-savebar'), 0);
+      await page.guards(width);
+      await js('document.querySelector(".set-elsewhere").scrollIntoView({ block: "end" })');
+      await shoot(`elsewhere-${width}`);
+      await click(page, '.set-elsewhere button');
+      await wait('!document.querySelector("#set-p-brand").hidden && document.querySelector(".set-savebar")');
+      await click(page, '[data-act="discard"]');
+      await wait('!document.querySelector(".set-savebar")');
+    });
+  }
+
+  await t.test('a phone: Back goes from a section to the list and then out of Settings; a wide window adds no step', async () => {
+    await page.size(390);
+    await page.go('#/videos', 'location.hash === "#/videos"');
+    await start();
+    await click(page, '.set-go[data-go="voice"]');
+    await wait('!document.querySelector("#set-p-voice").hidden');
+    assert.equal(await js('location.hash'), '#/settings');
+    await js('history.back()');
+    await wait('!document.querySelector("#set-start").hidden && document.querySelector("#set-p-voice").hidden');
+    assert.match(await focused(page), /button/, 'on the card he came from');
+    await click(page, '.set-go[data-go="rules"]');
+    await click(page, '.set-up');
+    await wait('!document.querySelector("#set-start").hidden');
+    await js('history.back()');
+    await wait('location.hash === "#/videos"');
+    await page.size(1440);
+    await start();
+    const wide = await js('history.length');
+    await click(page, '.set-go[data-go="voice"]');
+    assert.equal(await js('history.length'), wide);
+  });
 
   await t.test('every section opens, fits and has at most one black button in its first view; Kaggle says what it needs', async () => {
     for (const width of [1440, 390]) {

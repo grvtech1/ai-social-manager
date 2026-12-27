@@ -72,7 +72,10 @@ test('Backups and repairs: what the app is doing, one row for each thing he can 
     await t.test(`nothing is running, ${width}`, async () => {
       await page.size(width);
       await open(quiet());
-      assert.match(await textOf(page, '.ops-headline'), /^Nothing is running and nothing/);
+      assert.match(await textOf(page, '.ops-headline'), /^Everything works\. The last backup was made \d+ \w+, /, 'one sentence on how things are');
+      assert.match(await textOf(page, '.ops-work'), /^Nothing is running and nothing/);
+      assert.deepEqual(await js('[...document.querySelectorAll("#set-p-operations h4")].filter((e) => e.checkVisibility()).length'), 0, 'the long lists are folded');
+      assert.equal(await js('[...document.querySelectorAll(".ops-more > summary .set-hint")].filter((e) => e.checkVisibility()).length'), 2, 'each says what is inside');
       assert.equal(await count(page, '#set-p-operations .btn.k'), 0, 'nothing here has to be pressed');
       assert.doesNotMatch(await textOf(page, '#set-p-operations'), /posted_urls\.csv/, 'names of files stand in the details only');
       assert.deepEqual(await cut(), []);
@@ -84,7 +87,8 @@ test('Backups and repairs: what the app is doing, one row for each thing he can 
 
     await t.test(`two run, one waits and one did not finish, ${width}`, async () => {
       await open(busy());
-      assert.match(await textOf(page, '.ops-headline'), /^1\sdid not finish\. 2\srun now\. 1\swaits\./);
+      assert.match(await textOf(page, '.ops-headline'), /^1\sdid not finish\.$/);
+      assert.match(await textOf(page, '.ops-work'), /^2 run now\. 1 waits\.$/);
       assert.deepEqual(await js('[...document.querySelectorAll("#ops-card-jobs .ops-job")].filter((e) => e.offsetParent).slice(0, 4).map((e) => e.dataset.phase)'), ['failed', 'running', 'running', 'queued']);
       assert.ok(await count(page, '#set-p-operations .btn.k') <= 1, 'at most one black button: the way on for what did not finish');
       assert.deepEqual(await cut(), []);
@@ -96,7 +100,12 @@ test('Backups and repairs: what the app is doing, one row for each thing he can 
 
     await t.test(`one row is opened, and something is broken, ${width}`, async () => {
       await open(broken());
-      assert.match(await textOf(page, '.ops-headline'), /Gemini/);
+      assert.match(await textOf(page, '.ops-headline'), /^Gemini has a problem\.$/);
+      assert.equal(await js('[...document.querySelectorAll(".ops-needs > .ops-card")].map((e) => e.dataset.part).join()'), 'health', 'the row that needs him came up out of its fold');
+      assert.equal(await js('document.querySelector("#ops-h-health").checkVisibility()'), true);
+      await shoot(`ops-needs-${width}`);
+      await click(page, '#ops-s-start > summary');
+      assert.equal(await js('document.querySelector("#ops-h-backups").checkVisibility()'), true);
       const fold = '[data-fid="open:backups"]';
       await answer(page, fold);
       await wait(`document.querySelector('${fold}').getAttribute('aria-expanded') === 'true'`);
@@ -116,11 +125,22 @@ test('Backups and repairs: what the app is doing, one row for each thing he can 
     for (const width of [1440, 390]) {
       await page.size(width);
       await open(broken());
+      await js('for (const d of document.querySelectorAll(".ops-more")) d.open = true');
       for (const fid of await js('[...document.querySelectorAll("[data-ops=open]")].map((b) => b.dataset.fid)')) await answer(page, `[data-fid="${fid}"]`);
       assert.equal(await count(page, '[data-ops="open"][aria-expanded="false"]'), 0);
       assert.deepEqual(await cut(), []);
       await page.guards(width);
       await shoot(`ops-all-open-${width}`, { whole: true });
+    }
+  });
+
+  await t.test('a link from another screen lands open on its row', async () => {
+    for (const [width, part] of [[1440, 'cloud'], [390, 'run'], [390, 'backups']]) {
+      await page.size(width);
+      await page.go('#/settings', 'document.querySelector("#set-find-in")');
+      await page.go(`#/settings/operations?field=${part}`, `document.querySelector('#ops-card-${part}') && !document.querySelector('#ops-card-${part}').hidden && document.querySelector('#ops-card-${part}').checkVisibility()`);
+      await wait(`document.activeElement?.id === 'ops-card-${part}'`);
+      assert.equal(await count(page, '.ops-more[open]'), 1, 'only the fold of that row');
     }
   });
 

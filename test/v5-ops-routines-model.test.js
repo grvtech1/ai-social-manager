@@ -125,7 +125,10 @@ test('the lines of the file he chose are the lines the app reads: quotes, commas
   const twice = 'content_id,platform,url,url\ncnt_1,youtube,https://youtu.be/aaaaaaaaaaa,https://youtu.be/bbbbbbbbbbb';
   assert.equal(readLinks(twice).lines[0].url, csvObjects(twice).rows[0].url, 'a name that stands twice: the same one counts as in the app');
   assert.deepEqual(linksPlan(toCsv(rows)).request, { method: 'POST', path: '/api/bundles/posted-urls', body: { csv: toCsv(rows) } });
-  assert.equal(linksPlan(toCsv(rows)).direct, true, 'the lines on the page are the question');
+  const ask = linksPlan(toCsv(rows));
+  assert.match(ask.title, /^Note (this link|these \d+ links)\?$/, 'it asks like every other button here');
+  assert.match(ask.effect, /only notes that these videos are live/);
+  assert.equal(ask.direct, undefined);
   assert.equal(readLinks('').why, 'empty');
   assert.equal(readLinks('Title,Link\nx,y').why, 'other');
   assert.equal(readLinks('x'.repeat(MAX_CHARS + 1)).why, 'big');

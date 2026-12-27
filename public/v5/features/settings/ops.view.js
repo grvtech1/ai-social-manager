@@ -20,12 +20,14 @@ const VIEWS = new Map([
 const NAMED = new Set(PART_IDS.filter((id) => !['jobs', 'system', 'run'].includes(id)));
 
 /**
- * The fixed frame: a region for the first line, then the three sheets with a region for each row. Written once; the regions are filled by regionViews. Every
+ * The fixed frame: a region for the first line and a place for the rows that need him, then the work of the app; the two long lists are folds that say what is inside. Written once; the regions are filled by regionViews. Every
  * row starts hidden: the page shows it once it has markup, so the rows of the paper reels (none while their switch is not exactly on) leave no gap behind.
  */
 export function frameView() {
   const row = (id) => html`<div class="ops-card" id="ops-card-${id}" data-part="${id}" data-region="${id}" tabindex="-1" role="group"${NAMED.has(id) ? html` aria-labelledby="ops-h-${id}"` : html` aria-label="${S.parts[id]}"`} hidden></div>`;
-  const sheet = ({ id, parts }) => html`<section class="ops-sheet" id="ops-s-${id}" aria-labelledby="ops-sh-${id}"><h3 id="ops-sh-${id}">${S.sheets[id]}</h3>${id === 'now' ? html`<div class="ops-top" data-region="top"></div>` : ''}${id === 'start' ? html`<p class="set-hint ops-first">${S.startSub}</p>` : ''}${parts.map(row)}</section>`;
+  const sheet = ({ id, parts }) => (id === 'now'
+    ? html`<section class="ops-sheet" id="ops-s-now" aria-labelledby="ops-sh-now"><h3 id="ops-sh-now">${S.sheets.now}</h3><div class="ops-top" data-region="top"></div><div class="ops-needs" data-needs></div>${parts.map(row)}</section>`
+    : html`<details class="set-fold ops-more" id="ops-s-${id}"><summary><span class="fold-w"><b>${S.sheets[id]}</b><span class="set-hint">${S.inside[id]}</span></span></summary>${parts.map(row)}</details>`);
   return html`<div class="ops-wrap">${SHEETS.map(sheet)}</div>`;
 }
 

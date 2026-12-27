@@ -5,7 +5,7 @@
 import { FIELDS, TAB_ORDER } from '../../../v2/features/settings/settings-b.fields.js';
 import { createEditStore, buildPatch, valueNow, isShown, parseControl, formatControl, isLaptopHost } from '../../../v2/features/settings/settings-b.logic.js';
 import { settings as W } from '../../strings/en.settings.js';
-import { AI_CARDS } from './ai.model.js';
+import { AI_CARDS, switchOf } from './ai.model.js';
 import { partOf } from './accounts.model.js';
 import { slotOf as keySlotOf } from './keys.model.js';
 import { partOf as personalPartOf } from './personal.model.js';
@@ -70,14 +70,23 @@ export function resolveTarget(rest = [], params = {}) {
   const field = typeof params?.field === 'string' && GROUP_OF_FIELD.has(params.field) ? params.field : null;
   const named = Array.isArray(rest) && GROUP_IDS.includes(rest[0]) ? rest[0] : null;
   if (!field && params?.field === SERIES_PART) return { group: 'system', field: SERIES_PART }; // the Series list card of the System group (a part, not a setting)
+  if (!field && switchOf(params?.field)) return { group: 'ai', field: params.field }; // a switch of the AI group that saves at once
   if (!field && named === 'accounts') return { group: 'accounts', field: partOf(params?.field) ?? keySlotOf(params?.field) };
   if (!field && named === 'personal') return { group: 'personal', field: personalPartOf(params?.field) }; // a card of the Personalization group: it only scrolls there
   if (!field && named === 'operations') return { group: 'operations', field: opsPartOf(params?.field) }; // a card of the Operations group, from a fixed list
   return { group: field ? GROUP_OF_FIELD.get(field) : named, field };
 }
 
+/** Does this section have settings that wait for Save? The start (null) does; Accounts, Your voice and photo, Stop and pause, and Backups and repairs work at once. */
+export const waitsForSave = (group) => group === null || CARDS.some((c) => c.group === group && c.defs.length > 0);
+/** The section a change stands in (the main AI and its model are no fields of a card, but stand in AI). */
+export const groupOf = (path) => GROUP_OF_FIELD.get(path) ?? (String(path).startsWith('ai.') ? 'ai' : null);
+
 /** The address of a field of this screen; '#/settings' for anything else. */
-export const fieldHref = (path) => (typeof path === 'string' && GROUP_OF_FIELD.has(path) ? `#/settings/${GROUP_OF_FIELD.get(path)}?field=${encodeURIComponent(path)}` : '#/settings');
+export const fieldHref = (path) => {
+  const group = switchOf(path) ? 'ai' : typeof path === 'string' ? GROUP_OF_FIELD.get(path) : null;
+  return group ? `#/settings/${group}?field=${encodeURIComponent(path)}` : '#/settings';
+};
 
 /** The address of a key slot in the Accounts group (it only scrolls there and puts focus on the field); the group itself for a name that is not a slot. */
 export const keyHref = (name) => (keySlotOf(name) ? `#/settings/accounts?field=${encodeURIComponent(name)}` : '#/settings/accounts');
