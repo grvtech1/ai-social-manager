@@ -46,7 +46,7 @@ test('the cover that would go is the one the server names for that post, with it
 
 test('a live post has the button; opening the page reads no picture and sends nothing', async (t) => {
   const p = await page(t, [YT, FB, IG]);
-  assert.match(p.html('#p-live'), /The video is live on YouTube\.<\/span><button [^>]*data-post="p1"[^>]*>Put a new cover on it</);
+  assert.match(p.html('#p-live'), /The cover on YouTube<\/span><button [^>]*data-post="p1"[^>]*>Put a new cover on it</);
   assert.match(p.html('#p-live'), /data-post="p2"/);
   assert.match(p.html('#p-live'), /Instagram lets you change the cover only in its own app\./);
   assert.doesNotMatch(p.html('#p-live'), /data-post="p3"/);

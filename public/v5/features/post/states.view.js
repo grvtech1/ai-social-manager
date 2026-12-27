@@ -2,7 +2,8 @@
 import { html } from '../../core/html.js';
 import { pointed } from './post.links.js';
 import { icon } from '../../ui/icons.js';
-import { STRINGS } from '../../strings/en.js';
+import { STRINGS, fmt } from '../../strings/en.js';
+import { CHECK_POST } from '../../strings/en.check-post.js';
 import { afterPost } from '../../strings/en.after-post.js';
 import { LOGO } from './post.view.js';
 import { rowButtons, afterView } from './after-post.view.js';
@@ -12,8 +13,16 @@ const S = STRINGS.postStates;
 /**
  * One row per platform: logo, name, what to do, and the state in one word. '' when the video has no post to show.
  * `after` = { state (the after-Post flow's), phone, limited, canExport, tz, contentId }: with it each row also has its buttons (after-post.view.js)
- * and a sentence that names Review links to this video there; without it, neither.
+ * and a sentence that names Review links to this video there; without it, neither. after.live = liveFacts(): a live post's link and count.
+ * The time of a waiting post is said once, by the head of the page, so its row does not say it again.
  */
+const waiting = (e) => (e.state === 'scheduled' || e.state === 'pending' || e.state === 'scheduled_remote') && !e.say;
+
+function liveLine(e, facts) {
+  if (!facts) return '';
+  const link = facts.url ? html`<a class="btn sm pa-btn" href="${facts.url}" target="_blank" rel="noopener noreferrer">${fmt(CHECK_POST.head.openOn, { name: STRINGS.post.platform[e.key] })}</a>` : '';
+  return html`${facts.numbers ? html`<span class="d pl-nums">${facts.numbers}</span>` : ''}${link ? html`<span class="pa">${link}</span>` : ''}`;
+}
 export function statesView(entries, after = null) {
   if (!entries.length) {
     // No post yet: only Export and the hand-posted links can be here, so the panel is about uploading by hand. That is the rare way, so it is one
@@ -22,6 +31,6 @@ export function statesView(entries, after = null) {
     const { step, error, busy } = after.state;
     return html`<details class="box pstates by-hand"${after.unfolded || step || error || busy ? html` open` : ''}><summary class="sh">${afterPost.upload.heading}</summary><p class="d">${afterPost.upload.say}</p>${afterView(after)}</details>`;
   }
-  const rows = entries.map((e) => html`<div class="pl"><span class="lg lg-${e.key}">${icon(LOGO[e.key])}</span><div><b>${e.name}</b><span class="d">${pointed(e.todo, after?.contentId)}</span>${e.looked ? html`<span class="d pa-look">${e.looked.text} ${e.looked.when}</span>` : ''}${rowButtons(e, after)}</div><div class="rt"><span class="chip ${e.tone}">${e.word}</span></div></div>`);
+  const rows = entries.map((e) => html`<div class="pl"><span class="lg lg-${e.key}">${icon(LOGO[e.key])}</span><div><b>${e.name}</b>${e.todo && !waiting(e) ? html`<span class="d">${pointed(e.todo, after?.contentId)}</span>` : ''}${e.looked ? html`<span class="d pa-look">${e.looked.text} ${e.looked.when}</span>` : ''}${liveLine(e, after?.live?.[e.postId])}${rowButtons(e, after)}</div><div class="rt"><span class="chip ${e.tone}">${e.word}</span></div></div>`);
   return html`<section class="box pstates" aria-label="${S.heading}"><h3 class="sh">${S.heading}</h3><div class="plats">${rows}</div>${after ? afterView(after) : ''}</section>`;
 }

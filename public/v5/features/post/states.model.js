@@ -87,7 +87,7 @@ function textOf(row, ctx) {
   const approval = ctx.approvals.find((a) => a.id === row.approval_id);
   const closed = approvalClosed(ctx.itemState, ctx.currentApprovalId);
   if (row.state === 'held_for_review' || (QUEUED.has(row.state) && approval?.revoked_at)) return heldText(approval, row, { ...ctx, closed });
-  const known = Object.hasOwn(S, row.state) && S[row.state].todo ? S[row.state] : S.unknown;
+  const known = Object.hasOwn(S, row.state) && typeof S[row.state].todo === 'string' ? S[row.state] : S.unknown;
   const at = Date.parse(row.scheduled_at ?? '');
   const values = { name: P.platform[row.platform], when: (Number.isFinite(at) && whenLabel(localParts(at, ctx.tz), ctx)) || S.setTime };
   const say = caseKey(row, { ...ctx, closed });

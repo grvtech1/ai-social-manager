@@ -53,10 +53,14 @@ const control = (attr, value = '', more = {}) => ({
 const press = (el, attr, value) => el.emit('click', { target: control(attr, value) });
 const box = (id, checked) => control('data-box', id, { type: 'checkbox', checked });
 
+// The Post screen draws the Approve box only for a video whose OK ended (a new version, a changed cover); one that never had an OK is
+// approved on Check. So the box tests start from an ended OK.
+const ENDED = Object.freeze([{ id: 'a0', version_id: 'v1', render_id: 'r0', decision: 'approved', revoked_at: '2026-12-01T10:00:00Z', revoked_reason: 'superseded by v3' }]);
+
 async function setup(start = {}, { dirty = () => false, other = () => false, approveError = null, readFails = false, after = null, hold = null } = {}) {
   const log = [];
   const calls = [];
-  let detail = detailOf(start);
+  let detail = detailOf({ approvals: ENDED, ...start });
   const api = async (method, path, body) => {
     if (path.startsWith('/api/jobs?')) return [];
     calls.push({ method, path, body });
@@ -67,8 +71,9 @@ async function setup(start = {}, { dirty = () => false, other = () => false, app
     }
     return {};
   };
-  const places = { '#p-decide': place('panel', log), '#p-decide-say': place('say', log), '#p-approve': place('approve', log), '#p-decide-acts': place('acts', log) };
-  const $ = (sel) => (places[sel] && (sel === '#p-decide' || sel === '#p-decide-say' || places['#p-decide'].innerHTML.includes(`id="${sel.slice(1)}"`)) ? places[sel] : null);
+  const places = { '#p-decide': place('panel', log), '#p-again': place('again', log), '#p-decide-say': place('say', log), '#p-approve': place('approve', log), '#p-decide-acts': place('acts', log) };
+  const drawn = () => places['#p-again'].innerHTML + places['#p-decide'].innerHTML;
+  const $ = (sel) => (places[sel] && (['#p-decide', '#p-again', '#p-decide-say'].includes(sel) || drawn().includes(`id="${sel.slice(1)}"`)) ? places[sel] : null);
   let wire;
   const load = async () => {
     calls.push({ method: 'GET', path: `/api/content/${ID}` });
@@ -78,7 +83,7 @@ async function setup(start = {}, { dirty = () => false, other = () => false, app
   wire = createDecideWire({ id: ID, api, $, here: () => true, state: () => ({ raw: { detail }, data: { tz: 'Asia/Kolkata' } }), load, blocked: other, captionDirty: dirty });
   wire.afterLoad();
   await tick(); // the job list arrives
-  return { wire, calls, log, places, panel: () => places['#p-decide'].innerHTML, approve: places['#p-approve'], say: () => places['#p-decide-say'].textContent, set: (d) => { detail = d; }, detail: () => detail, writes: () => calls.filter((c) => c.method !== 'GET') };
+  return { wire, calls, log, places, panel: drawn, approve: places['#p-approve'], say: () => places['#p-decide-say'].textContent, set: (d) => { detail = d; }, detail: () => detail, writes: () => calls.filter((c) => c.method !== 'GET') };
 }
 const ticked = async (s) => { await s.approve.emit('change', { target: box('creator.visuals', true) }); };
 
@@ -100,10 +105,18 @@ test('no Approve box outside review, without checks for this file, or without th
   s.wire.afterLoad();
   assert.doesNotMatch(s.panel(), /p-approve/);
   assert.match(s.panel(), new RegExp(STRINGS.review.noChecks));
-  s.set({ ...detailOf(), urls: { video: null } });
+  s.set({ ...detailOf({ approvals: ENDED }), urls: { video: null } });
   s.wire.afterLoad();
   assert.doesNotMatch(s.panel(), /p-approve/);
   assert.match(s.panel(), new RegExp(STRINGS.review.missingFile));
+});
+
+test('a video that never had an OK has no box here, only the folded line with Reject and Cancel video', async () => {
+  const s = await setup({ approvals: [] });
+  assert.equal(s.places['#p-again'].innerHTML, '');
+  assert.doesNotMatch(s.panel(), /p-approve|rv-checks/);
+  assert.match(s.places['#p-decide'].innerHTML, /^<details class="box pdecide post-fold">/);
+  assert.match(s.places['#p-decide'].innerHTML, /<summary><b>This video<\/b> <span>Reject or cancel it<\/span><\/summary><div id="p-decide-acts"><\/div>/);
 });
 
 test('Approve asks first: keep button focused, the words say nothing is posted, Escape closes it, nothing sent', async () => {

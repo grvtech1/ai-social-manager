@@ -17,9 +17,9 @@
 :is(.rv-fold, .seen-none, .shapes, .post-fold) > summary { min-height: 44px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 6px 0; line-height: 1.45; cursor: pointer; }
 :is(.rv-fold, .seen-none, .shapes, .post-fold) > summary::before { content: '+'; width: 1ch; font-weight: 900; color: var(--ink); }
 :is(.rv-fold, .seen-none, .shapes, .post-fold)[open] > summary::before { content: '\2212'; }
-:is(.rv-fold, .seen-none, .shapes) > summary b { font-size: var(--fs-body); color: var(--ink); }
-:is(.rv-fold, .seen-none, .shapes) > summary span { font-size: var(--fs-help); color: var(--ink2); }
-:is(.rv-fold, .seen-none) > summary span:not(:empty)::before { content: '\00B7\00A0'; }
+:is(.rv-fold, .seen-none, .shapes, .post-fold) > summary b { font-size: var(--fs-body); color: var(--ink); }
+:is(.rv-fold, .seen-none, .shapes, .post-fold) > summary span { font-size: var(--fs-help); color: var(--ink2); }
+:is(.rv-fold, .seen-none, .post-fold) > summary span:not(:empty)::before { content: '\00B7\00A0'; }
 .rv-fold[open] { padding-bottom: 14px; }
 .rv-passed .rv-list, .rv-yours .rv-list { margin-bottom: 0; }
 
@@ -102,3 +102,12 @@
 .sf-cut blockquote:last-child { padding-bottom: 10px; }
 .sf-cut .tlink { align-items: flex-start; padding-top: 4px; font-size: var(--fs-help); }
 @container (max-width: 500px) { .sf-row, .sf-form { grid-template-columns: minmax(0, 1fr); } }
+
+/* Post: what stands under the head when the OK ended, the fold at the end, and the platforms that are not offered */
+.phead .acts { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pd-again { display: grid; gap: 12px; max-width: 720px; margin-bottom: 16px; }
+.pdecide.post-fold { padding-block: 4px; }
+.pdecide.post-fold[open] { padding-bottom: 16px; }
+.pdecide.post-fold .pd-acts { margin-top: 6px; }
+.p-off { font-size: var(--fs-help); color: var(--ink2); }
+.pl-nums { font-weight: 700; }

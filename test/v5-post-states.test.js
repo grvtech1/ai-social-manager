@@ -31,7 +31,7 @@ test('every state the app knows has its own word and one line on what to do', ()
   const unknown = one(post({ state: 'something_new' }));
   for (const state of POST_STATES) {
     const entry = one(post({ state }));
-    assert.ok(entry.word && entry.todo, state);
+    assert.ok(entry.word && (entry.todo || state === 'published'), state); // a published post has nothing to do, so it says nothing
     assert.notEqual(entry.word, unknown.word, `${state} has no text of its own`);
   }
 });
@@ -45,8 +45,8 @@ test('the words, one per state', () => {
 });
 
 test('a scheduled post says when it goes out', () => {
-  assert.equal(one(post({ state: 'scheduled' })).todo, 'Goes out Thu 4:30 pm. Nothing to do.');
-  assert.equal(one(post({ state: 'scheduled', scheduled_at: null })).todo, 'Goes out at the set time. Nothing to do.');
+  assert.equal(one(post({ state: 'scheduled' })).todo, 'Goes out Thu 4:30 pm.');
+  assert.equal(one(post({ state: 'scheduled', scheduled_at: null })).todo, 'Goes out at the set time.');
 });
 
 test('an unknown upload asks him to look only when the app cannot tell', () => {
@@ -170,7 +170,7 @@ test('a queued post does not promise a time that has passed, or any time while p
   for (const state of ['scheduled', 'pending']) {
     assert.equal(one(post({ state }), { paused: true }).todo, 'Publishing is paused. It will not go out until publishing is turned back on in Safety settings.', state);
   }
-  assert.equal(one(post({ state: 'scheduled_remote' }), { paused: true }).todo, 'YouTube publishes it on its own. Nothing to do.');
+  assert.equal(one(post({ state: 'scheduled_remote' }), { paused: true }).todo, 'YouTube publishes it on its own.');
   const data = fromDetail({ detail: detail([post({ state: 'scheduled' })]), accounts: CONNECTED, settings: { publishing: { timezone: TZ } }, ops: { paused: { publishing: true } }, now: NOW });
   assert.match(data.states[0].todo, /paused/);
 });

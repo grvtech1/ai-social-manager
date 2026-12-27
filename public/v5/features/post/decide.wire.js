@@ -13,7 +13,9 @@ import { createDecide } from './decide.flow.js';
 import { decideApi } from './decide.api.js';
 import { videoChoices, showsDone, boxShown } from './decide.model.js';
 import { anyInFlight } from './post.gate.js';
-import { panelView, actsView } from './decide.view.js';
+import { panelView, actsView, againView } from './decide.view.js';
+import { endedOk } from './head.model.js';
+import { currentApprovalId } from '../review/review.model.js';
 import { focusInPlace } from '../../core/focus-in-place.js';
 
 export function createDecideWire({ id, api, $, here, state, load, blocked = () => false, captionDirty = () => false, unsaved = () => '' }) {
@@ -38,6 +40,8 @@ export function createDecideWire({ id, api, $, here, state, load, blocked = () =
     const own = active && ['pd-why', 'pd-err'].includes(active.id) ? `#${active.id}` : active?.dataset?.pd && `[data-pd="${active.dataset.pd}"]`;
     const held = active && el.contains(active) ? own : '';
     el.innerHTML = String(actsView(videoChoices(detail()), flow.state()));
+    const fold = el.closest?.('details');
+    if (fold && (flow.state().step || flow.state().error)) fold.open = true; // an open question or a failure is never folded away
     if (!held) return;
     // The sentence he was on can go (its change ended): then the button that had asked, else the status line.
     focusInPlace(el.querySelector(held) ?? el.querySelector(`[data-pd="${flow.state().opener}"]`) ?? $('#p-decide-say'));
@@ -95,20 +99,26 @@ export function createDecideWire({ id, api, $, here, state, load, blocked = () =
     if (!here()) return;
     const panel = $('#p-decide');
     if (!panel) return;
-    const held = Boolean(globalThis.document?.activeElement) && panel.contains(globalThis.document.activeElement);
+    const again = $('#p-again');
+    const active = globalThis.document?.activeElement;
+    const inside = (el) => Boolean(active && el?.contains?.(active));
+    const held = inside(panel) || inside(again);
     dropSlot();
     say('');
     const now = detail();
     const before = flow.state();
     if (now) flow.refresh();
     const choices = videoChoices(now);
-    panel.innerHTML = now ? String(panelView(choices, choices.review ? reviewModel(now, { now: Date.now() }) : null, flow.state().error)) : '';
+    // Only an OK that ended brings the Approve box here: a video that never had one is approved on Check.
+    const ended = now && choices.review && endedOk(now, currentApprovalId(now));
+    if (again) again.innerHTML = ended ? String(againView(reviewModel(now, { now: Date.now() }))) : '';
+    panel.innerHTML = now ? String(panelView(choices, flow.state().error)) : '';
     if (!now) return;
     drawActs();
     mountSlot();
     flow.checkJobs();
     const closed = before.step && !flow.state().step;
-    if (closed || (held && !panel.contains(globalThis.document.activeElement))) errorOrStatus()?.focus();
+    if (closed || (held && !panel.contains(globalThis.document.activeElement) && !again?.contains?.(globalThis.document.activeElement))) errorOrStatus()?.focus();
   }
 
   /** A click on a button with data-pd. */

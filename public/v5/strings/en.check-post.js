@@ -1,5 +1,36 @@
 // Words of four small things on Check and Post: "Play it" at a check, what a video claims, a new cover on a live post, a square or wide copy.
 export const CHECK_POST = Object.freeze({
+  // features/post/head.model.js and live.model.js: what the head of Post says, and the live line of a post.
+  head: Object.freeze({
+    check: 'Check this video first',
+    notApproved: 'Posting starts after you approve it on Check.',
+    openCheck: 'Open Check',
+    again: 'Approve this video again',
+    changed: 'The video was changed after your approval.',
+    when: 'Goes out {when}',
+    on: 'On {names}.',
+    posted: Object.freeze({ one: 'Posted on {names}', many: 'Posted on {names}' }),
+    sending: Object.freeze({ one: 'Posting now on {names}', many: 'Posting now on {names}' }),
+    goes: Object.freeze({ one: '{names} goes out {when}', many: '{names} go out {when}' }),
+    own: Object.freeze({ one: '{names} goes out on its own', many: '{names} go out on their own' }),
+    failed: Object.freeze({ one: '{names} did not post', many: '{names} did not post' }),
+    missed: Object.freeze({ one: '{names} missed its time', many: '{names} missed their time' }),
+    held: Object.freeze({ one: '{names} is held', many: '{names} are held' }),
+    unknown: Object.freeze({ one: '{names} has not confirmed the upload', many: '{names} have not confirmed the upload' }),
+    hidden: Object.freeze({ one: '{names} has it, but not for everyone', many: '{names} have it, but not for everyone' }),
+    stopped: Object.freeze({ one: '{names} will not go out', many: '{names} will not go out' }),
+    paused: Object.freeze({ one: '{names} waits: publishing is paused', many: '{names} wait: publishing is paused' }),
+    exportOnly: Object.freeze({ one: '{names} waits: the app only exports now', many: '{names} wait: the app only exports now' }),
+    late: Object.freeze({ one: '{names} is late', many: '{names} are late' }),
+    still: '{names} can still be posted.',
+    noPlace: 'No platform can take this video yet',
+    connect: 'Connect one in Settings, under Accounts.',
+    switchOn: 'Turn one on in Settings.',
+    openSettings: 'Open Settings',
+    views: Object.freeze({ one: '1 view', many: '{n} views' }),
+    numbers: '{views}, {age}',
+    openOn: 'Open on {name}',
+  }),
   // features/review/jump.*.js
   play: Object.freeze({
     one: 'Play it at {time}',
@@ -51,7 +82,7 @@ export const CHECK_POST = Object.freeze({
   }),
   // features/post/live-cover.*.js
   live: Object.freeze({
-    line: 'The video is live on {name}.',
+    line: 'The cover on {name}',
     open: 'Put a new cover on it',
     openFor: 'Put a new cover on it on {name}',
     instagram: 'Instagram lets you change the cover only in its own app.',

@@ -1,6 +1,7 @@
 // App v5 P1A (PR 2): the Post screen (#/post/<contentId>). Browser only: loads the existing API answers, draws the pure views and
 // wires the clicks. Every message is set through textContent; every markup string comes from the escaping views.
 import { api } from '../../../v2/core/dom.js';
+import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { platformRows, togglePlatform, keepOff, offKeys, mainAction, doneText, whenLabel, slotOnClick } from './post.model.js';
 import { fromDetail, headLine } from './post.data.js';
@@ -15,13 +16,15 @@ import { createCoverMaker } from './cover-maker.js';
 import { trialView, trialPick } from './trial.view.js';
 import { newRunSince } from './cover-options.js';
 import { drawOptions, readOptions } from './cover-box.js';
-import { postTopView, doneSteps, headView, platformsView, whenView, previewView, captionView, coverView } from './post.view.js';
+import { postHead, chooseRows, offRows } from './head.model.js';
+import { liveFacts, liveIds } from './live.model.js';
+import { postTopView, doneSteps, headView, offView, platformsView, whenView, previewView, captionView, coverView } from './post.view.js';
 import { goLine, goNotes, planRows } from './plan.model.js';
 import { goView } from './plan.view.js';
 import { PLAN } from '../../strings/en.post-plan.js';
 import { createPlanDraw } from './plan.draw.js';
 import { PAGE_CLASS, plainPage, postPage } from './page.view.js';
-import { loadPost, loadCovers, loadCoverPicks, postApi } from './post.api.js';
+import { loadPost, loadCovers, loadCoverPicks, loadViews, postApi } from './post.api.js';
 import { createAfterWire } from './after-post.wire.js';
 import { createDecideWire, stoppedLine, reasonNoOk } from './decide.wire.js';
 import { anyInFlight, mayPress } from './post.gate.js';
@@ -91,21 +94,26 @@ export async function mount(view, route) {
     unsayHeld(); // saved or undone: the "save first" lines beside the posts go
     const stopped = stoppedLine(st.raw?.detail); // rejected or cancelled: no post button, nothing to set up
     const over = done() || Boolean(stopped);
-    $('#p-head').innerHTML = String(headView({ line: headLine(st.rows), action: action(), done: done(), stopped, note: homeDayNote({ day: st.homeDay, choice: st.choice, picked: st.picked, from: st.homeFrom }) }));
+    const state = postHead({ states: st.data.states, posts: st.raw?.detail?.posts ?? [], rows: st.rows, detail: st.raw?.detail, approvalId: st.data.approvalId, contentId: id, tz: st.data.tz, now: Date.now() });
+    // The bar is there only while this video can be scheduled from here: an OK and a connected account are got elsewhere.
+    const canSend = st.rows.some((r) => r.canPost);
+    const bar = !over && canSend && Boolean(st.data.approvalId);
+    $('#p-head').innerHTML = String(headView({ line: headLine(st.rows), action: action(), done: done(), stopped, state, bar, note: homeDayNote({ day: st.homeDay, choice: st.choice, picked: st.picked, from: st.homeFrom }) }));
     const now = promise();
     promised = JSON.stringify(now);
-    $('#p-go').innerHTML = over ? '' : String(goView({ ...now, action: action(), busy: st.busy, held: Boolean(postHold), id }));
+    $('#p-go').innerHTML = bar ? String(goView({ ...now, action: action(), busy: st.busy, held: Boolean(postHold), id })) : '';
     drawPlan();
-    $('#p-when-box').hidden = over;
+    $('#p-when-box').hidden = over || !canSend;
     $('#p-edit').hidden = allOut() || Boolean(stopped);
     $('#p-cover-box').hidden = (allOut() && !liveWire.offered()) || Boolean(stopped); // a live post can still take another cover
-    $('#p-where').hidden = Boolean(stopped);
+    $('#p-where').hidden = Boolean(stopped) || !chooseRows(st.rows, st.data.states).length;
+    $('#p-off').innerHTML = stopped ? '' : String(html`${offView(offRows(st.rows, st.data.states))}`);
     const msg = $('#post-done');
     msg.textContent = postHold || st.done || st.error;
     msg.className = postHold ? 'say bad' : st.done ? 'chip ok' : st.error ? 'say bad' : '';
   }
   const igOn = () => st.rows.some((r) => r.key === 'instagram' && r.on && r.canPost);
-  const drawPlats = () => { $('#p-plats').innerHTML = String(platformsView(st.rows, { fbBusy: st.fbBusy })) + (igOn() ? String(trialView({ accounts: st.raw?.accounts ?? null, value: st.trial })) : ''); };
+  const drawPlats = () => { $('#p-plats').innerHTML = String(platformsView(chooseRows(st.rows, st.data.states), { fbBusy: st.fbBusy })) + (igOn() ? String(trialView({ accounts: st.raw?.accounts ?? null, value: st.trial })) : ''); };
   const drawWhen = () => { $('#p-when').innerHTML = String(whenView({ choice: st.choice, slotLabel: whenLabel(st.data.slot, { tz: st.data.tz }), planned: st.data.slot.planned, picked: st.picked })); };
   const drawCover = () => {
     $('#p-cover').innerHTML = String(coverView(coverChoices(st.covers), { step: st.coverStep, error: st.coverError, canMake: Boolean(st.data.renderId), making: st.coverMaking, busy: st.coverBusy, pickId: st.coverPick?.pickId ?? null, canUndo: st.canWrite !== false }));
@@ -196,11 +204,13 @@ export async function mount(view, route) {
     const data = fromDetail({ ...got, now: Date.now() });
     const covers = await loadCovers(api, data.renderId).catch((err) => { set({ coverError: fmt(V.loadFailed, { why: why(err) }) }); return null; });
     const picked = await readPicks(covers);
+    const posts = got.detail?.posts ?? [];
+    const live = liveFacts(posts, await loadViews(api, liveIds(posts)));
     if (!here()) return;
     writer.flush(); // typing still waiting for its 500 ms is kept now, so the fresh read below does not show the old words
     const { typed, notice } = restoreDrafts(drafts, id, data.pkg);
     const fromHome = st.data ? null : pickedFromHome(route.params?.day, data.usualTime, { tz: data.tz, now: Date.now(), from: route.params?.from }); // the free day he pressed on Home: the first load only
-    set({ raw: got, data, rows: keepOff(platformRows(data.rowsInput), st.off), covers, ...picked, typed, notice, choice: data.slot.date ? st.choice : 'pick',
+    set({ raw: got, data, live, rows: keepOff(platformRows(data.rowsInput), st.off), covers, ...picked, typed, notice, choice: data.slot.date ? st.choice : 'pick',
       ...(fromHome ? { choice: 'pick', picked: fromHome, homeDay: fromHome.date, homeFrom: route.params?.from === 'calendar' ? 'calendar' : '' } : {}) });
     drawAll();
   }

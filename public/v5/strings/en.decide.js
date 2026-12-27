@@ -3,6 +3,7 @@
 // filled in by code.
 export const decide = Object.freeze({
   title: 'This video',
+  sum: Object.freeze({ both: 'Reject or cancel it', reject: 'Reject it', cancel: 'Cancel it' }),
   approve: Object.freeze({
     title: 'Approve version {n}?',
     titleNoNo: 'Approve this version?',
