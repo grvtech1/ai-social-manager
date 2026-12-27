@@ -3,6 +3,7 @@ import { TAKES } from '../../strings/en.takes.js';
 import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { askView, stripView } from './strip.view.js';
+import { linesView } from './lines.view.js';
 
 const enc = encodeURIComponent;
 
@@ -27,7 +28,7 @@ function notices(model, ui) {
     ...model.failed.map((text) => html`<div class="tk-slip bad"><p>${text}</p></div>`),
     choice ? html`<div class="tk-slip old"><p><b>${choice.text}</b></p>${ui.ask?.kind === 'choose' ? ask('choose') : choice.first ? main('choose', TAKES.chooseFirst, 'btn sm') : main('choose', TAKES.choose)}</div>` : '',
     model.notInVideo ? html`<div class="tk-slip old"><p><b>${TAKES.notInVideo}</b></p>${ui.ask?.kind === 'join' ? ask('join') : main('join', TAKES.join, choice && !choice.first ? 'btn sm' : 'btn k')}</div>` : '',
-    model.missing ? html`<div class="tk-slip old"><p><b>${model.missing}</b></p><a class="btn sm" href="#/record/${enc(ui.id)}">${TAKES.record}</a></div>` : '',
+    model.missing && !model.lines ? html`<div class="tk-slip old"><p><b>${model.missing}</b></p><a class="btn sm" href="#/record/${enc(ui.id)}">${TAKES.record}</a></div>` : '',
     model.older ? html`<div class="tk-slip"><p>${model.older}</p></div>` : '',
   ].filter(Boolean);
   const said = ui.said && !ui.said.take ? html`<p class="tk-said-line ${ui.said.tone}">${ui.said.text}</p>` : '';
@@ -41,5 +42,5 @@ const ways = (model, ui) => {
 
 export function bodyView(model, ui) {
   if (!model.strips.length) return html`${notices(model, ui)}<div class="tk-empty"><p><b>${TAKES.empty}</b> ${TAKES.emptyNext}</p><a class="btn k" href="#/record/${enc(ui.id)}">${TAKES.record}</a></div>`;
-  return html`${ways(model, ui)}${notices(model, ui)}<ol class="tk-sheet">${model.strips.map((s) => stripView(s, model, ui))}</ol>`;
+  return html`${ways(model, ui)}${notices(model, ui)}${linesView(model.lines, ui)}<ol class="tk-sheet">${model.strips.map((s) => stripView(s, model, ui))}</ol>`;
 }

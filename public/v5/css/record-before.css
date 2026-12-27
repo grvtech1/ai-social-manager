@@ -1,0 +1,36 @@
+/* Record, before the first take: one paper slip with a yellow edge, its points side by side; and the sheet, which is on the
+   page only for the printer. Every selector starts with .rec-. No style attributes. */
+.rec-before { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; gap: 8px 14px; margin: 0 0 12px; }
+.rec-before-slip { flex: 1 0 100%; padding: 10px 16px 12px; background: var(--card); box-shadow: var(--sh-flat); border-left: 6px solid var(--yellow); }
+.rec-before-slip h2 { margin-bottom: 4px; font-size: var(--fs-body); font-weight: 900; }
+.rec-before-slip ol { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 6px 22px; list-style: none; }
+.rec-before-slip li + li { padding-left: 18px; border-left: 1.5px dashed var(--dash-soft); }
+.rec-before-slip a { display: inline-block; min-height: 32px; padding-top: 4px; color: var(--link); font-weight: 700; }
+.rec-before-quote { color: var(--ink2); font-size: var(--fs-help); overflow-wrap: anywhere; }
+.rec-before-ok { flex: 1 1 260px; align-self: center; font-weight: 700; color: var(--green); }
+.rec-before-nosheet { color: var(--red); }
+
+.rec-card { display: none; }
+
+@media (max-width: 900px) {
+  .rec-before-slip ol { grid-template-columns: minmax(0, 1fr); }
+  .rec-before-slip li + li { padding: 6px 0 0; border-left: 0; border-top: 1.5px dashed var(--dash-soft); }
+  .rec-before-slip a { min-height: 44px; padding-top: 12px; }
+}
+
+@media print {
+  body:has(> .rec-card) > * { display: none !important; }
+  body:has(> .rec-card) { background: var(--card); }
+  body > .rec-card { display: block !important; color: var(--ink); font-size: 12px; line-height: 1.4; }
+  .rec-card h1 { font-size: 20px; line-height: 1.2; }
+  .rec-card h2 { margin-top: 10px; font-size: 14px; }
+  .rec-card ul, .rec-card ol { list-style: none; }
+  .rec-card-checks { columns: 2; column-gap: 24px; margin: 4px 0 8px; }
+  .rec-card-checks li::before { content: '\2610  '; }
+  .rec-card-how { padding-bottom: 6px; border-bottom: 2px solid var(--ink); }
+  .rec-card-lines > li { break-inside: avoid; padding: 6px 0; border-bottom: 1px solid var(--dash-soft); }
+  .rec-card-head { display: flex; gap: 10px; }
+  .rec-card-time { margin-left: auto; }
+  .rec-card-line { margin: 2px 0; font-size: 15px; }
+  .rec-card-pause { color: var(--muted); font-weight: 900; }
+}

@@ -18,4 +18,9 @@ export const takesApi = (api) => Object.freeze({
   choose: (id) => api('POST', `/api/content/${enc(id)}/takes/plan`, {}),
   join: (id) => api('POST', `/api/content/${enc(id)}/takes/join`, {}),
   remove: (takeId) => api('DELETE', `/api/assets/${enc(takeId)}`),
+  // "Your lines": the draft of Edit with every take's words, one change in it, and the check before it.
+  editor: (id) => api('GET', `/api/content/${enc(id)}/editor`),
+  draftReset: (id, rev) => api('POST', `/api/content/${enc(id)}/editor/reset`, { rev }),
+  command: (id, rev, command) => api('POST', `/api/content/${enc(id)}/editor/command`, { rev, command }),
+  lineWords: (id, ask) => api('GET', `/api/content/${enc(id)}/editor/line-words?${new URLSearchParams(ask)}`),
 });

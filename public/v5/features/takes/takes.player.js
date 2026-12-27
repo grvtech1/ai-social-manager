@@ -13,10 +13,12 @@ export function createTakePlayer({ doc, root, askProxy }) {
   video.preload = 'metadata';
   let take = null; // the strip whose take is loaded
   let watch = null;
+  let until = null; // where a part heard on its own ends
 
   /** Marks the word being said. Only classes change: nothing is drawn again while it plays. */
   function follow() {
     const t = video.currentTime;
+    if (until !== null && t >= until) { until = null; video.pause(); }
     const words = take?.words ?? [];
     const at = words.findIndex((w) => t >= w.start && t < w.end);
     root.querySelector('.tk-word.now')?.classList.remove('now');
@@ -28,6 +30,7 @@ export function createTakePlayer({ doc, root, askProxy }) {
     watch?.abort();
     watch = new AbortController();
     video.pause();
+    until = null;
     const url = [strip.proxyUrl, strip.url].find((u) => ownFile(u)) ?? '';
     const poster = strip.frames[0] ? `/api/takes/${encodeURIComponent(strip.id)}/frame?t=${strip.frames[0]}` : '';
     if (poster && ownPath(poster, ['/api/takes/'])) video.poster = poster; else video.removeAttribute('poster');
@@ -52,8 +55,10 @@ export function createTakePlayer({ doc, root, askProxy }) {
       if (video.parentNode !== slot) slot.append(video);
       follow();
     },
-    seek(seconds) {
+    /** Plays from `seconds`; with `end`, only up to there. */
+    seek(seconds, end = null) {
       if (!Number.isFinite(seconds)) return;
+      until = Number.isFinite(end) ? end : null;
       video.currentTime = seconds;
       video.play()?.catch(() => {});
     },

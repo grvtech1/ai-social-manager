@@ -2,6 +2,7 @@
 import { ok, readJson } from './http.js';
 import { applyEditorDraft, commandEditorDraft, commandsEditorDraft, editorTakeWords, getEditorDraft, getEditorHistoryItem, prepareEditorCommand, redoEditorDraft, resetEditorDraft, restoreEditorVersion, undoEditorDraft } from '../content/edit-drafts.js';
 import { invalid } from '../core/errors.js';
+import { lineWords } from '../content/edit-line-words.js';
 import { forScreen } from '../content/caption-anchor-context.js';
 
 // What a screen that shows several takes as one sends together: one change in each take it covers.
@@ -16,6 +17,11 @@ export function registerEditor(router,ctx) {
   router.get('/api/content/:id/editor',(req,res,{id}) => ok(res,{...forScreen(db,id,getEditorDraft(db,id)),takes:editorTakeWords(db,id)}));
   // The words before and after one step of his own edit ("What changed"): no switch. Suggest edits has its own routes behind it.
   router.get('/api/content/:id/editor/history/:index',(req,res,{id,index},url) => ok(res,getEditorHistoryItem(db,id,index,url.searchParams.get('rev'))));
+  // Read only: would these words of a take hold that line? Asked before line.take is sent.
+  router.get('/api/content/:id/editor/line-words',(req,res,{id},url) => {
+    const q=url.searchParams;
+    ok(res,lineWords(db,id,{lineId:q.get('lineId'),takeId:q.get('takeId'),firstWord:Number(q.get('firstWord')),lastWord:Number(q.get('lastWord'))}));
+  });
   router.post('/api/content/:id/editor/command',async(req,res,{id}) => {
     const b=bodyShape(await readJson(req,256*1024),['rev','command']);
     const prepared=await prepareEditorCommand(db,id,b.command);
