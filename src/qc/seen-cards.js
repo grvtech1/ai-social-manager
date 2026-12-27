@@ -76,6 +76,12 @@ function insertsOf(pkg, timings) {
   });
 }
 
+/** His files over his words that this render drew, as the clip or picture of a point is a card. */
+const filesOf = (timings, fileKey) => (timings.overWords?.drawn ?? []).map((d) => {
+  const point = (timings.scenes ?? []).find((s) => d.at >= s.start && d.at < s.end);
+  return timed({ key: `file:${fileKey(d.assetId)}`, start: d.start, kind: 'clip', words: '' }, point?.sceneId ?? `${d.takeId}:${d.fromWord}`, d.at, d.at + d.seconds);
+});
+
 /**
  * What the render kept off the screen (src/media/render.js): a face video opens on your face and the hook line, whatever the
  * first point holds, and a point kept on your face shows a clip only as a full screen cutaway.
@@ -99,5 +105,5 @@ export function cardsOf(pkg, timings, fileKey = (id) => id) {
     const card = cardOfPoint(scene, fileKey) ?? visualCard(scene, point);
     return card && !offScreen(point, index) ? [timed(card, scene.id, point?.start, point?.end)] : [];
   });
-  return [...fromPoints, ...insertsOf(pkg, timings)].sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
+  return [...fromPoints, ...insertsOf(pkg, timings), ...filesOf(timings, fileKey)].sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
 }

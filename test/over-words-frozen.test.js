@@ -12,7 +12,7 @@ import { newId, nowIso } from '../src/core/util.js';
 import { applyEditorDraft, commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { OVER_DRAW_VERSION, overState } from '../src/media/over-draw.js';
 import { canReuseRender, renderFingerprints } from '../src/media/render.js';
-import { fileRender, over, overInsert, overWorld, setOver } from './over-words-fixture.js';
+import { addFile, fileRender, over, overInsert, overWorld, setOver } from './over-words-fixture.js';
 
 const key = (w, extra = {}) => overState({ db: w.db, version: w.now(), pkg: w.now().package, ...extra });
 const prints = (w) => renderFingerprints(w.db, settingsFor(w.db), w.item.id);
@@ -120,4 +120,19 @@ test('the fingerprint follows the file, its part, its place and its words; it do
   assert.deepEqual(prints(w), before);
   w.db.run("UPDATE assets SET sha256 = 'another' WHERE id = 'ast_clip'");
   assert.notDeepEqual(prints(w), before, 'the file over his words is another one');
+});
+
+test('a file that is gone, replaced by another one: it stands over the same words, from the same second, and the video is made again', () => {
+  const w = overWorld({ inserts: [insert()] });
+  finished(w, { key: key(w), drawn: [] });
+  const [before, made] = [prints(w), key(w)];
+  fs.rmSync(w.db.get("SELECT path FROM assets WHERE id = 'ast_clip'").path);
+  addFile(w.db, w.item.id, 'ast_again', 'screen_recording', { seconds: 10 });
+  const { size, mtimeMs } = fs.statSync(w.db.get("SELECT path FROM assets WHERE id = 'ast_again'").path);
+  commandEditorDraft(w.db, w.item.id, getEditorDraft(w.db, w.item.id).rev, { type: 'asset.relink', assetId: 'ast_clip', replacementAssetId: 'ast_again' }, { verifiedReplacement: 'ast_again', size, mtimeMs });
+  applyEditorDraft(w.db, settingsFor(w.db), w.item.id, getEditorDraft(w.db, w.item.id).rev);
+  assert.deepEqual(w.now().package.editSettings.inserts, [{ ...insert(), file: over('ast_again', { start: 2 }) }]);
+  assert.notDeepEqual(key(w), made);
+  assert.notEqual(prints(w).plain, before.plain);
+  assert.equal(canReuseRender(w.db, settingsFor(w.db), w.item.id), false);
 });

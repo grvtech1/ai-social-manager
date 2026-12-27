@@ -1,5 +1,6 @@
 // One piece of "Show something real over the words" (src/media/over-piece.js), made from made-up files and read back: its
-// frames, which picture of a clip it begins with, how a file fills it, and its colours. The finished video: over-words-render.test.js.
+// frames, which picture of a clip it begins with, how a file fills it, and its colours. Its measures: over-words-place.test.js;
+// the finished video: over-words-render.test.js.
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ffmpeg, probe } from '../src/media/ffmpeg.js';
 import { insertCardBox } from '../src/media/insert-overlay.js';
-import { encodeOver, fillOf, printOf, shownSize } from '../src/media/over-piece.js';
+import { encodeOver, shownSize } from '../src/media/over-piece.js';
 import { splitFrame, svgToPngAsync } from '../src/media/slides.js';
 import { labelTagPng } from '../src/media/split.js';
 import { assertBt709, folder, near, PHONE, RED, redStill, redVideo, shown, skip } from './colour-helpers.js';
@@ -39,29 +40,6 @@ function redPart({ buf }, k = 0) {
   const side = (i) => (Math.max(...on.map((p) => p[i])) - Math.min(...on.map((p) => p[i])) + 1) * 6;
   return { w: side(0), h: side(1) };
 }
-
-test('how a file fills its place: cut when little is lost, else whole; a long page from its top; an AI file never cut', () => {
-  const full = { w: 1080, h: 1920 };
-  assert.deepEqual(fillOf({ iw: 1080, ih: 1920 }, full), { fit: false, focus: 0.5 });
-  assert.deepEqual(fillOf({ iw: 1080, ih: 2400 }, full), { fit: false, focus: 0.5 }, 'a phone screen, 20:9');
-  assert.deepEqual(fillOf({ iw: 1920, ih: 1080 }, full), { fit: true });
-  assert.deepEqual(fillOf({ iw: 1000, ih: 1000 }, full), { fit: true });
-  assert.deepEqual(fillOf({ iw: 1080, ih: 5200 }, full), { fit: false, focus: 0 });
-  assert.deepEqual(fillOf({ iw: 1080, ih: 1920 }, full, true), { fit: true });
-  assert.deepEqual(fillOf({ iw: 1080, ih: 5200 }, full, true), { fit: true });
-});
-
-test('the print is as large as the free space above his head allows, and never leaves it, turned as it hangs', () => {
-  const turned = ({ hole }) => ({ w: (hole.w + 44) * Math.cos(Math.PI / 90) + (hole.h + 44) * Math.sin(Math.PI / 90), h: (hole.w + 44) * Math.sin(Math.PI / 90) + (hole.h + 44) * Math.cos(Math.PI / 90) });
-  for (const size of [{ iw: 1920, ih: 1080 }, { iw: 1000, ih: 1000 }, { iw: 1080, ih: 1920 }, { iw: 4000, ih: 700 }]) {
-    const print = printOf(zone, size);
-    const outer = turned(print);
-    assert.ok(outer.w <= zone.w + 3 && outer.h <= zone.h + 3, `${JSON.stringify(size)}: ${JSON.stringify(outer)}`);
-    assert.ok(outer.w > zone.w - 6 || outer.h > zone.h - 6, 'as large as it fits');
-    assert.ok(Math.abs(print.hole.w / print.hole.h - Math.max(0.8, size.iw / size.ih)) < 0.02);
-  }
-  assert.ok(Math.abs(printOf(zone, { iw: 1080, ih: 1920 }, true).hole.w / printOf(zone, { iw: 1080, ih: 1920 }, true).hole.h - 0.5625) < 0.02, 'an AI file keeps its shape');
-});
 
 test('a clip: exactly its frames, silent, from the second he chose; when it is over its last picture stays', { skip }, async (t) => {
   const dir = folder(t);

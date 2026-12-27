@@ -65,7 +65,7 @@ const voiceOf = (pkg) => ({ narrationAssetId: pkg.voice?.narrationAssetId ?? nul
 
 // P1C inserts (editSettings.inserts), one per take and first word: added, changed or removed, on the point whose line holds it.
 const insertKey = (i) => `${i.takeId}:${i.fromWord}`;
-const insertView = (i) => (i ? summary({ look: i.look, from: i.from, to: i.to, words: `${i.fromWord + 1}-${i.toWord + 1}`, by: i.by, text: i.text }) : null);
+const insertView = (i) => (i ? { ...summary({ look: i.look, from: i.from, to: i.to, words: `${i.fromWord + 1}-${i.toWord + 1}`, by: i.by, text: i.text }), ...(i.file ? { file: i.file } : {}) } : null);
 const sceneOfInsert = (pkg, i) => (pkg.takePlan?.lines ?? []).find((l) => l.status === 'kept' && l.takeId === i.takeId && i.from >= l.start - 0.001 && i.from < l.end)?.sceneId ?? null;
 
 function diffInserts(before, after) {

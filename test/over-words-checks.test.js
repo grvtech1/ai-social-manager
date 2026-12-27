@@ -9,6 +9,7 @@ import { registerContent } from '../src/web/api-content.js';
 import { assetUses } from '../src/content/asset-uses.js';
 import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { checkClass } from '../src/qc/check-classes.js';
+import { cardsOf, sameCard } from '../src/qc/seen-cards.js';
 import { overWordsCheck } from '../src/qc/over-words.js';
 import { privacyGroups } from '../src/qc/privacy-confirm.js';
 import { addFile, fileRender, over, overInsert, overWorld, setOver } from './over-words-fixture.js';
@@ -52,6 +53,15 @@ test('a screen over his words is looked at where it plays', () => {
   w.db.run('UPDATE renders SET assets_json = ? WHERE id = ?', JSON.stringify([{ kind: 'screen_recording', name: 'clip.mp4', assetId: 'ast_clip', privacy_checked: false }]), id);
   const [group] = privacyGroups(w.db, w.db.get('SELECT * FROM renders WHERE id = ?', id), w.pkg);
   assert.deepEqual(group.moments, [{ start: 5.03, end: 6.43 }, { start: 9, end: 11 }]);
+});
+
+test('"Have I shown this before?" knows them: the same clip from about the same second, in a point or over his words', () => {
+  const pkg = { scenes: [{ id: 'a', broll: { kind: 'recording', assetId: 'ast_clip', clipStart: 1 } }] };
+  const scenes = [{ sceneId: 'a', role: 'point', start: 4, end: 9, layout: 'clipTop' }];
+  const [point, mine] = cardsOf(pkg, { scenes, overWords: { drawn: [drawn(HERE, 5, 1.4)] } }, (id) => `sha of ${id}`);
+  assert.deepEqual([mine.key, mine.start, mine.sceneId, mine.at, mine.shot], ['file:sha of ast_clip', 2, 'a', 5, 5.6]);
+  assert.ok(sameCard(point, mine));
+  assert.ok(!sameCard(mine, { ...mine, start: 6 }), 'another part of a long clip');
 });
 
 test('"Your files" keeps a file that stands over his words, in a saved version and in work that is not saved yet', async () => {

@@ -14,6 +14,7 @@ import { voiceFor, STORED_NARRATION_ENGINES } from '../media/voice-engines.js';
 import { isNetworkPath } from '../core/safe-paths.js';
 import { ensureScreenAnalysis, screenSourcePath } from '../media/screen-analyze.js';
 import { withMarkedLines } from '../content/caption-words.js';
+import { fileInserts } from '../content/edit-inserts.js';
 
 export const BUNDLE_FORMAT = 1;
 export const BUNDLE_FILE = 'bundle.asmjob'; // not a known archive extension, so Kaggle keeps it as one file
@@ -120,14 +121,15 @@ function linesForCloud(lines) {
  * the render reads (where the picture cuts, where each line landed, his pace): never the words the
  * edit cut out of his takes (a slip, an aside), which are not in the video. Where he cut single words, the lines
  * also keep their script sentence and which of its words are not shown (both already in the script he ships).
+ * `overWords`: his files stand over his words, so the clip also keeps its shifts (a number per take), which place those words.
  */
-export function metaForCloud(metaJson) {
+export function metaForCloud(metaJson, { overWords = false } = {}) {
   if (metaJson == null) return metaJson;
   const { takeFace: _face, ...meta } = parseJson(metaJson, {});
   if (meta.joinedFrom) {
     const { matched: _m, ...joined } = meta.joinedFrom;
     meta.joinedFrom = joined.engine === 'lines'
-      ? { madeAt: joined.madeAt, engine: joined.engine, tight: joined.tight, speed: joined.speed, segments: joined.segments, cuts: joined.cuts, lines: linesForCloud(joined.lines ?? []) }
+      ? { madeAt: joined.madeAt, engine: joined.engine, tight: joined.tight, speed: joined.speed, segments: joined.segments, cuts: joined.cuts, lines: linesForCloud(joined.lines ?? []), ...(overWords && joined.shifts ? { shifts: joined.shifts } : {}) }
       : joined;
   }
   // (c) Screen meta: keep only the fields the cloud render needs; strip labels, blurs, keep and paths.
@@ -191,7 +193,7 @@ export async function buildCloudBundle({ db, settings, contentIds, dir, batchId 
     const assets = [];
     const pkg = JSON.parse(version.package_json);
     // What he cut is worked out here: the take plan it needs stays on this PC.
-    const forCloud = (metaJson) => metaForCloud(withMarkedLines(db, pkg, metaJson));
+    const forCloud = (metaJson) => metaForCloud(withMarkedLines(db, pkg, metaJson), { overWords: fileInserts(pkg).length > 0 });
     for (const row of renderAssets(db, settings, contentId, pkg)) {
       // A screen recording is scanned here, on this PC, before anything is packed: it ships as its clean copy
       // (private details blurred, a filmed screen steadied), so what was hidden never leaves the laptop.

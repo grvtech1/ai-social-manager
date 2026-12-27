@@ -13,6 +13,7 @@ import { getSettings } from '../src/core/settings.js';
 import { sha256File } from '../src/core/util.js';
 import { applyEditorDraft, commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { fileInserts } from '../src/content/edit-inserts.js';
+import { renderEditorWindowPreview } from '../src/content/editor-window-preview.js';
 import { addVersion, currentVersion } from '../src/content/store.js';
 import { joinPlannedTakes } from '../src/content/takes-job.js';
 import { clipGeometry } from '../src/media/insert-overlay.js';
@@ -158,6 +159,24 @@ test('his files over his words are in the finished video: on the frames of the w
     assert.deepEqual(drawn.map((d) => [d.place, d.at, d.seconds]), runs.map((r) => [r.insert.file.place, Math.round((r.from / FPS) * 1000) / 1000, Math.round(((r.to - r.from) / FPS) * 1000) / 1000]));
     assert.ok(first.logs.some((m) => /left out: no word of it is left in the video/.test(m)));
     assert.ok(JSON.parse(first.assets_json).some((a) => a.assetId === 'ast_long'), 'the files are among what the video uses');
+  });
+
+  await t.test('a section of it, made from the draft: every frame is that of the finished video', async () => {
+    const draft = getEditorDraft(s.db, s.item.id);
+    const from = runOf('ctx:1').from / FPS + 0.2;
+    const out = await renderEditorWindowPreview({ db: s.db, secrets: null, settings: getSettings(s.db), contentId: s.item.id, rev: draft.rev, from, length: 8, log: () => {} });
+    const { buf, count } = await decode(path.join(paths.media, s.item.id, 'window-preview', `${out.key}.mp4`), dir, 'section');
+    const f0 = Math.round(out.from * FPS);
+    assert.ok(runs.filter((r) => r.from >= f0 && r.to <= f0 + count).length >= 2, `it holds several of them: ${f0} to ${f0 + count}`);
+    const wrong = [];
+    for (let k = 0; k < count; k += 1) {
+      const above = runs.some((r) => r.insert.file.place === 'above' && f0 + k >= r.from && f0 + k < r.to);
+      for (const place of above ? [UPPER, LOWER] : [WHOLE]) {
+        const [got, wanted] = [numberIn(buf, k, place), numberIn(frames.buf, f0 + k, place)];
+        if (got !== wanted) wrong.push(`frame ${k}: ${got}, in the finished video ${wanted}`);
+      }
+    }
+    assert.deepEqual(wrong.slice(0, 12), [], `${wrong.length} of ${count} frames are not those of the finished video`);
   });
 
   await t.test('another caption: the pieces are not made again, and the caption goes to the seam while the clip stands above him', async () => {
