@@ -219,7 +219,8 @@ test('one line of the video, at 1440 and 390', { skip, timeout: 110_000 }, async
       assert.equal(await value(page, '#al-words'), 'Here is the page I am talking about.', 'his words stay through the redraw');
       await page.evalJs("document.querySelector('.al').scrollIntoView({ block: 'center' })");
       await shot(page, `add-line-${width}`);
-      assert.equal(state.writes.length, 0);
+      // a line of this script has no look yet, so the screen plans the looks once when it opens; nothing of his is written before the press
+      assert.deepEqual(state.writes.map((w) => w.key).filter((k) => k !== `POST ${C}/looks/plan`), []);
       await answer(page, '[data-al="save"]');
       const [sent] = await written(state, `PUT ${C}/package`);
       assert.equal(sent.body.package.scenes.length, 3);

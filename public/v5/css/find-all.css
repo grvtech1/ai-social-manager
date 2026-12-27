@@ -1,6 +1,12 @@
 /* The frame: the line under a screen that leads to the older look, and the search list of the top bar (Ctrl K). */
 .older-at { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin: 0; padding: 8px 40px 32px; color: var(--ink2); font-size: var(--fs-help); }
 .older-at a { display: inline-flex; align-items: center; min-height: var(--ctl); font-size: 16px; }
+/* Edit, Check and Captions keep a column beside the page that fills the window: there the line takes the room that was under the screen, so it never
+   pushes that column off the top at the end of the page. */
+@media (min-width: 1101px) {
+  #view:has(+ div > .older-at) > :is(.edit-page, .rv-page, .cd-page) { padding-bottom: 0; }
+  #view:has(> :is(.edit-page, .rv-page, .cd-page)) + div > .older-at { padding-block: 0; }
+}
 
 /* The list is one long slip laid over the desk, under the box: a ruled line for each thing found, the chosen one marked like with a yellow marker. */
 .find-pop { position: absolute; top: calc(100% + 8px); right: 40px; z-index: 60; width: min(600px, calc(100% - 80px)); max-height: calc(100vh - 110px); overflow-y: auto; overscroll-behavior: contain; padding: 6px 0 0; background: var(--card); box-shadow: var(--sh); }

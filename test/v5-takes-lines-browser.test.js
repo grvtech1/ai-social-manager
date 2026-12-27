@@ -127,7 +127,7 @@ test('a line no take holds is chosen from a take; before recording he sees what 
       await noSideScroll(`record ${width}`);
       await shot(`before-${width}`);
     }
-    assert.ok((await rectOf(page, '.rec-before-slip')).width > 0);
+    assert.ok((await rectOf(page, '.rec-before-slip')).w > 0);
     await page.size(1440);
     await page.evalJs('window.__printed = 0; window.print = () => { window.__printed += 1; }');
     await click(page, '[data-before="print"]');
