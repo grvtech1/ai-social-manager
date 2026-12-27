@@ -2,6 +2,7 @@
 // page behind is drawn again. Its words (search, heading, line, credit) are also kept in this browser. It goes when the page goes.
 import { browserStorage, createDrafts } from '../../core/drafts.js';
 import { createPhoto } from './photo.flow.js';
+import { isSearchKey } from './photo.model.js';
 import { photoRow, photoSheet } from './photo.view.js';
 import { createPictureRedraw } from './picture.redraw.js';
 
@@ -56,6 +57,7 @@ export function mountPhoto({ view, id, calls, editor, reload, raw, at, repaint, 
     else if (button.matches('[data-photo-use]')) flow.use(Number(button.dataset.row), button.dataset.photoUse);
     else if (button.matches('[data-photo-add]')) flow.addOwn();
   }, { signal });
+  dialog.addEventListener('keydown', (ev) => { if (isSearchKey(ev)) { ev.preventDefault(); flow.search(); } }, { signal });
   dialog.addEventListener('input', (ev) => { if (ev.target.dataset?.field) flow.typed(ev.target.dataset.field, ev.target.value); }, { signal });
   dialog.addEventListener('change', (ev) => {
     const { dataset } = ev.target;

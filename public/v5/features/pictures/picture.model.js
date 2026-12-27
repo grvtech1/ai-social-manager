@@ -8,6 +8,7 @@ import { fmt } from '../../strings/en.js';
 import { stateWord } from './pictures.list.model.js';
 import { isSetAside } from './again.model.js';
 import { smallLetters } from './small.model.js';
+import { problemWords } from './imported.model.js';
 
 const S = PIC.slide;
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -29,7 +30,10 @@ function whyOf(d) {
   const raw = String(d.lastError ?? '').trim();
   if (!raw || isSetAside(d)) return null; // a post that was written again says so in its next step, in the page's own words
   if (d.state === 'failed') return plainReason(raw)?.plain ?? null;
-  return d.state === 'rejected' || NOTE_STATES.has(d.state) ? raw : null;
+  if (d.state !== 'rejected' && !NOTE_STATES.has(d.state)) return null;
+  const found = problemWords(raw); // what a check of an imported design found is said in plain words
+  if (found && d.importStatus === 'saved_unchecked' && d.importChecks === 'failed') return null; // listed with the design (imported.js)
+  return found ?? raw;
 }
 
 /** @param {object} d detail  @param {{ keep?: object[] }} [opts] */
