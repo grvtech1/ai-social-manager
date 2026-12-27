@@ -7,7 +7,7 @@ details.band:not([open]) { display: none; }
 details.band.tech-only:not([open]) { display: block; } /* no chip leads to a technician's lines: the closed head stays */
 .band.tech-only:not([open]) .shut { display: none; }
 .band-row .gain { display: block; font-size: 13px; }
-.pt.initial { font: italic 400 24px/1 Serif, Georgia, serif; } /* a tiny slip: the title's first letter */
+.pt.initial { font: italic 400 24px/1 Serif, Georgia, serif; text-align: center; } /* a tiny slip: the title's first letter */
 .band.small .band-row { padding-block: 4px; }
 .band.small .gain { display: none; }
 .hmore { display: none; }
@@ -171,6 +171,8 @@ h1.sec { font-size: 32px; }
 .en .hf { grid-row: 1 / span 2; width: 62px; transition: transform .3s var(--ease); }
 .en:hover .hf { transform: rotate(-2deg) translateY(-3px); }
 /* a video with no picture, small: a slip with the first words of its title (ui/video-picture.js) */
+/* a grid that sizes itself to a slip's words leaves them a few pixels wide: they get the slip's width */
+.hf.slip, .cal-pic.slip, .find-pic.slip, .fr.slip { grid-template-columns: minmax(0, 1fr); }
 .en .slip, .queue .slip { padding: 4px 2px 4px 8px; }
 .en .pt, .queue .pt { -webkit-line-clamp: 4; }
 .en:hover .ti, .queue a:hover { text-decoration: underline; text-underline-offset: 3px; }
