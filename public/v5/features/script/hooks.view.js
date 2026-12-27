@@ -10,7 +10,7 @@ import { HOOK_ADVICE } from '../../strings/en.hook-advice.js';
 const H = STRINGS.script.hooks;
 const lang = (l) => (l ? html` lang="${l}"` : '');
 
-const cardView = (c, state, off) => html`<button type="button" class="hk${c.on ? ' on' : ''}" data-hook="${c.index}" aria-pressed="${c.on ? 'true' : 'false'}"${off ? html` disabled` : ''}><span class="tx"${lang(state.lang)}>${c.text}</span>${c.checks ? html`<span class="sc">${c.checks}</span>` : ''}${c.take ? html`<span class="take">${HOOK_ADVICE.tag}</span>` : ''}${c.why ?html`<span class="why">${c.why}</span>` : ''}${c.answersIt ? html`<span class="mine">${H.answersIt}</span>` : ''}${c.answer ? html`<span class="why"${lang(state.lang)}>${c.answer}</span>` : ''}${c.overTime ? html`<span class="late">${c.overTimeText}</span>` : ''}${c.supported ? '' : html`<span class="late">${c.unsupportedText}</span>`}</button>`;
+const cardView = (c, state, off) => html`<button type="button" class="hk${c.on ? ' on' : ''}" data-hook="${c.index}" aria-pressed="${c.on ? 'true' : 'false'}"${off ? html` disabled` : ''}><span class="tx"${lang(state.lang)}>${c.text}</span>${c.checks ? html`<span class="sc">${c.checks}</span>` : ''}${c.take ? html`<span class="take">${HOOK_ADVICE.tag}</span>` : ''}${c.why ? html`<span class="why">${c.why}</span>` : ''}${c.answersIt ? html`<span class="mine">${H.answersIt}</span>` : ''}${c.answer ? html`<span class="why"${lang(state.lang)}>${c.answer}</span>` : ''}${c.overTime ? html`<span class="late">${c.overTimeText}</span>` : ''}${c.supported ? '' : html`<span class="late">${c.unsupportedText}</span>`}</button>`;
 
 export function hooksView(state, { hookStep = null, hookBusy = false, hookMessage = '', hookError = '' } = {}) {
   const note = hookNote(state);

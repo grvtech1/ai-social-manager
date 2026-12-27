@@ -37,7 +37,7 @@ export const WAYS = Object.freeze({
   inNoLook: '{lines}, no look yet', // what the folded "Or go shot by shot" holds
   inSomeLook: '{lines}, {n} with no look yet',
   inAllLook: '{lines}, each with a look',
-  working:'The app is working on this video now.',
+  working: 'The app is working on this video now.',
   hasScript: 'Your script has {lines}, about {s} seconds.',
   nextEdit: 'Next: Edit',
   editIfYouLike: 'Edit, if you like',

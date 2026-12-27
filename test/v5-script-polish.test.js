@@ -28,7 +28,8 @@ test('a face script with nothing recorded: Next: Record is the black button, the
   assert.equal(times(out, 'href="#/record/c"'), 1, 'one way to the recorder, not two');
   assert.doesNotMatch(out, /Next: Make/);
   const phone = String(scriptView(state({ madeAs: 'face', recordNext: true, canWrite: false }), {}, { id: 'c' }));
-  assert.match(phone, /data-act="next" disabled>Next: Make/, 'the phone is as before');
+  assert.match(phone, /<a class="btn" href="#\/make\/c">See it in Make<\/a>/, 'the phone can look at Make; no grey button that cannot be pressed');
+  assert.doesNotMatch(phone, /data-act="next"/);
   const other = String(scriptView(state({ madeAs: 'face', recordNext: false, canWrite: true }), {}, { id: 'c' }));
   assert.match(other, /<button type="button" class="btn k" data-act="next">Next: Make/);
   assert.match(other, /<a class="link" href="#\/record\/c">Record it yourself<\/a>/, 'two ways do not compete: one button, one line of text');
