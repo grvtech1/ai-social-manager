@@ -78,21 +78,23 @@ test('Operations: his scripts, the folder of a week, the links he posted and the
     const image = await send('Page.captureScreenshot', { format: 'jpeg', quality: 82 });
     fs.writeFileSync(path.join(dir, `${name}.jpg`), Buffer.from(image.data, 'base64'));
   };
-  const READY = `document.querySelector('${CARD('scripts')} .ops-line') && document.querySelector('${CARD('week')} .ops-line') && document.querySelector('${CARD('jobs')} .ops-rows')`;
+  const READY = `document.querySelector('${CARD('scripts')} .ops-line') && document.querySelector('${CARD('week')} .ops-line') && document.querySelector('${CARD('jobs')} .ops-jobs')`;
+  /** The details of a row stand under it, one press away. */
+  const open = async (part) => { if (await count(page, `[data-fid="open:${part}"][aria-expanded="false"]`)) await answer(page, `[data-fid="open:${part}"]`); await wait(`document.querySelector('[data-fid="open:${part}"]').getAttribute('aria-expanded') === 'true'`); };
   const settled = (part) => wait(`!document.querySelector('${CARD(part)} [aria-busy=true]') && !document.querySelector('.ops-confirm')`);
   const writes = () => page.writes().map(([method, url]) => `${method} ${new URL(url).pathname}`);
 
-  // 1. What he sees first, at both widths: the topics with their days, one main action in each card, nothing sent.
+  // 1. What he sees first, at both widths: the topics with their days, one button in each row and none of them black, nothing sent.
   for (const width of [390, 1440]) {
     await page.size(width);
     await page.go('#/settings/operations', READY);
     await page.guards(width);
     assert.match(await textOf(page, CARD('scripts')), /The next 3 days of your plan, today included, have 2 topics without a video\./);
-    for (const part of ['scripts', 'week']) assert.equal(await count(page, `${CARD(part)} .btn.k`), 1, `${part}: one main action`);
+    for (const [part, kind] of [['scripts', 'scripts-write'], ['week', 'week-make']]) assert.deepEqual([await count(page, `${CARD(part)} ${KIND(kind)}`), await count(page, `${CARD(part)} .btn.k`)], [1, 0], `${part}: one button, an outline`);
     assert.equal(await js(`[...document.querySelectorAll('${CARD('scripts')} .btn, ${CARD('week')} .btn, ${CARD('jobs')} .btn')].filter((b) => b.getBoundingClientRect().height < ${width < 600 ? 44 : 40}).length`), 0, `controls are tall enough at ${width}`);
     await shoot(`operations-first-${width}`, CARD('scripts'));
     await shoot(`operations-week-${width}`, CARD('week'));
-    await shoot(`operations-jobs-${width}`, `${CARD('jobs')} .ops-rows`);
+    await shoot(`operations-jobs-${width}`, `${CARD('jobs')} .ops-jobs`);
   }
   assert.deepEqual(writes(), [], 'opening sends nothing');
 
@@ -126,9 +128,10 @@ test('Operations: his scripts, the folder of a week, the links he posted and the
   const made = await work('export.weekly_bundle');
   await wait(`document.querySelector('${CARD('week')} .ops-msg') && !/working on it now/.test(document.querySelector('${CARD('week')}').innerText)`);
   await settled('week');
-  if (/still working on it/.test(await textOf(page, CARD('week')))) await click(page, `${CARD('week')} [data-ops="refresh"]`); // the copies took longer than the card looks
+  if (/still working on it/.test(await textOf(page, CARD('week')))) await click(page, '[data-ops="look"]'); // the copies took longer than the card looks
   await wait(`document.querySelectorAll('${CARD('week')} .rt-folder').length === 2`);
   assert.match(await textOf(page, CARD('week')), new RegExp(`The folder is made, with ${made.videos} video`));
+  await open('week');
   assert.ok((await textOf(page, `${CARD('week')} .rt-path`)).includes(`week_${made.start}`));
   assert.equal(db("SELECT COUNT(*) AS n FROM posts WHERE content_id = ?", seed.ready)[0].n, 0, 'nothing was posted');
   await shoot('operations-week-done-1440', CARD('week'));
@@ -153,12 +156,12 @@ test('Operations: his scripts, the folder of a week, the links he posted and the
   assert.equal(writes().length, before, 'nothing was sent');
   await choose();
   await answer(page, KIND('links-read'));
-  await wait(`!document.querySelector(".rt-sheet") && /is noted/.test(document.querySelector('${CARD('week')}').innerText)`);
-  await settled('week');
-  assert.match(await textOf(page, CARD('week')), /1 link is noted\. 1 line was empty\. 1 line was not taken:\s*Line 4 A video that has no OK yet, YouTube: This video does not have your OK/);
+  await wait(`!document.querySelector(".rt-sheet") && /is noted/.test(document.querySelector('${CARD('links')}').innerText)`);
+  await settled('links');
+  assert.match(await textOf(page, CARD('links')), /1 link is noted\. 1 line was empty\. 1 line was not taken:\s*Line 4 A video that has no OK yet, YouTube: This video does not have your OK/);
   assert.deepEqual(writes().slice(before), ['POST /api/bundles/posted-urls']);
   assert.deepEqual(db("SELECT platform, state, mode FROM posts WHERE content_id = ?", seed.ready).map((p) => ({ ...p })), [{ platform: 'youtube', state: 'published', mode: 'manual' }]);
-  await shoot('operations-links-done-1440', `${CARD('week')} .rt-file`);
+  await shoot('operations-links-done-1440', CARD('links'));
 
   // 5. The Stop: the run itself ends, and its row says so. What cannot be stopped says that.
   await page.size(390);

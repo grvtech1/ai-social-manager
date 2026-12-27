@@ -41,12 +41,28 @@ export function sizeText(bytes) {
 }
 
 /** "8 Nov, 14:30" in the given time zone (the browser's own when none is given); '' for anything that is not a date. */
+const clockText = (iso, timeZone) => new Intl.DateTimeFormat('en-GB', { hour: 'numeric', minute: '2-digit', hourCycle: 'h12', timeZone }).format(new Date(iso));
+
+/** '19:00' of a setting as he reads it: "7:00 pm". */
+export const hourText = (hhmm) => (/^\d{2}:\d{2}$/.test(String(hhmm)) ? clockText(`2026-01-01T${hhmm}:00Z`, 'UTC') : String(hhmm));
+
+/** A time of today is only the time ("6:20 pm"); any other has its day ("26 Dec, 6:20 pm"). */
+export function sinceText(iso, timeZone, now = Date.now()) {
+  const full = whenText(iso, timeZone);
+  return full && dayText(iso, timeZone) === dayText(new Date(now).toISOString(), timeZone) ? clockText(iso, timeZone) : full;
+}
+
+/** How long ago the page was read, in words: "just now", "2 min ago", "3 h ago". */
+export function agoText(ms, words) {
+  const min = Math.floor(Math.max(0, ms) / 60_000);
+  return min < 1 ? words.now : min < 60 ? fill(words.min, { n: min }) : fill(words.hours, { n: Math.floor(min / 60) });
+}
+
 export function whenText(iso, timeZone) {
   if (!isoOf(iso)) return '';
   try {
-    const time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone }).format(new Date(iso));
     const day = dayText(iso, timeZone);
-    return day ? `${day}, ${time}` : '';
+    return day ? `${day}, ${clockText(iso, timeZone)}` : '';
   } catch {
     return '';
   }

@@ -119,7 +119,7 @@ export const START = Object.freeze({
       storyboard: 'The video waits for its plan. You can make it again on its own page.',
       render: 'Your picture plan is kept. On Check you can make the video again.',
     }),
-    jobs: 'See the list of jobs',
+    jobs: 'See what the app is doing',
     words: 'Write the words',
   }),
 });

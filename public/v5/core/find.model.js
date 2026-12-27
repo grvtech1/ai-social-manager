@@ -34,17 +34,17 @@ export function screenLines(query, routes, nameOf) {
 
 // Where each automatic job is switched or started. `field` is a setting; the others are places of the Settings screen.
 const JOB_PLACES = Object.freeze({
-  research: ['button', '#/settings/operations?field=jobs'],
+  research: ['button', '#/settings/operations?field=run'],
   scripts: ['switch', { field: 'production.autoDraftDaysAhead' }],
   imageposts: ['slip', '#/pictures?daily=1'], // the folded slip under the list (pictures.route.js opens it)
   brief: ['pause', '#/settings/safety'],
   comments: ['switch', { field: 'community.fetchComments' }],
   dm: ['switch', { field: 'community.keywordDm.enabled' }],
   numbers: ['pause', '#/settings/safety'],
-  experiments: ['button', '#/settings/operations?field=jobs'],
-  report: ['button', '#/settings/operations?field=jobs'],
+  experiments: ['button', '#/settings/operations?field=run'],
+  report: ['button', '#/settings/operations?field=run'],
   bundle: ['switch', { field: 'export.weeklyBundle' }],
-  accounts: ['button', '#/settings/operations?field=jobs'],
+  accounts: ['button', '#/settings/operations?field=run'],
   backup: ['button', '#/settings/operations?field=backups'],
   publish: ['pause', '#/settings/safety'],
 });

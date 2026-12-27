@@ -47,6 +47,10 @@ function jobRow(j) {
     problem: plainProblem(j.last_error),
     artifact: artifactOf(j.result),
     target: targetOf(j.payload),
+    title: clip(j.about?.title, 90), // the video, the picture post or the paper reel it works for
+    contentId: jobIdOf(j.about?.contentId),
+    made: isoOf(j.created_at),
+    started: isoOf(j.started_at),
   });
 }
 

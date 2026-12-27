@@ -2,7 +2,7 @@
 // miss one; the live parts (stop, accounts, keys, voice and photo, jobs) are added by hand because they are not fields. Pure.
 import { settings as W } from '../../strings/en.settings.js';
 import { accounts as ACC } from '../../strings/en.accounts.js';
-import { ALSO, OLD_NAMES, find as FIND } from '../../strings/en.find.js';
+import { ALSO, OLD_NAMES, OPS_WORDS, find as FIND } from '../../strings/en.find.js';
 import { ai as AI } from '../../strings/en.ai.js';
 import { keys as KEYS } from '../../strings/en.keys.js';
 import { operations as OPS } from '../../strings/en.operations.js';
@@ -45,7 +45,7 @@ const PARTS = [
   ...KEY_SLOTS.map(({ name }) => part('accounts', 'keys', name, KEYS.names[name].label, KEYS.names[name].hint)),
   ...CARD_IDS.map((id) => part('personal', 'personal', id, PER[id].title, PER[id].sub)),
   part('system', 'series', SERIES_PART, SER.title, SER.sub),
-  ...OPS_PARTS.map((id) => part('operations', 'operations', id, OPS.parts[id], '', id === 'riso' ? RISO_ON : {})),
+  ...OPS_PARTS.map((id) => part('operations', 'operations', id, OPS.parts[id], '', { also: OPS_WORDS[id], ...(['riso', 'takes'].includes(id) ? RISO_ON : {}) })),
 ];
 
 export const INDEX = Object.freeze([...CARDS.flatMap((c) => c.defs.map((d) => field(c, d))), ...PARTS, ...SECTIONS]);

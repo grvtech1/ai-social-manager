@@ -34,6 +34,13 @@ export const OLD_NAMES = Object.freeze({
   safety: 'safety emergency', system: 'system', operations: 'operations jobs repair', accounts: 'connections sign in', ai: 'main ai',
 });
 
+/** The rows of Backups and repairs, by the names they had and by other words for them. */
+export const OPS_WORDS = Object.freeze({
+  jobs: 'jobs running waiting failed stop', system: 'background work asleep', scripts: 'autodraft plan', week: 'weekly bundle export', links: 'posted urls', backups: 'backups restore',
+  run: 'research weekly report account refresh experiments', cleanup: 'clean-up delete space', takes: 'free space', riso: 'riso engine pack', health: 'health check problems', vault: 'backup folder',
+  costs: 'costs money spent', cloud: 'cloud accounts', data: 'data and logs',
+});
+
 /** Words that belong to one setting only. */
 export const ALSO = Object.freeze({
   'publishing.postTimes.youtube': 'schedule when to post upload time',

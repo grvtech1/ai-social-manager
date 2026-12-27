@@ -23,7 +23,7 @@ test('every field of the screen is in the list once, with real words', () => {
 test('every setting is among the 8 shown results for its own name', () => {
   // The page shows the first 8 results, so a setting further down is not found. Every live part (keys, accounts, jobs) counts too.
   for (const e of INDEX) assert.ok(top(e.label, 8).includes(e.id), `${e.label}: ${top(e.label, 8)}`);
-  for (const name of ['Caption size', 'Usual posting time', 'Emergency stop', 'Cloud accounts']) {
+  for (const name of ['Caption size', 'Usual posting time', 'Emergency stop', 'Kaggle accounts']) {
     assert.equal(search(INDEX, name)[0].label, name);
   }
 });

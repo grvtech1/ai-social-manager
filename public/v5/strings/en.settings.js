@@ -33,7 +33,6 @@ export const settings = Object.freeze({
     ai: 'Three switches here work at once. Everything else waits for Save.',
     accounts: 'Every button here works at once.',
     personal: 'Every button here works at once, and asks first. Videos you already made stay as they are.',
-    operations: 'Every button here works at once. Anything that changes something asks first.',
   }),
   more: 'More options ({n})',
   allVideos: 'This changes it for all your videos.', // under the switches that act on every video

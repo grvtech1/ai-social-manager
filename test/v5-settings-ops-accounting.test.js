@@ -100,7 +100,7 @@ test('every ported change is a button on the page (the Riso pair only with the s
     if (a.kind) assert.match(page, new RegExp(`<button[^>]*data-kind="${a.kind}"`), `${name}: a button`);
   }
   assert.match(page, /data-ops="log"/, 'job-log: a Log button on every job');
-  for (const part of PART_IDS) assert.match(page, new RegExp(`data-ops="refresh" data-part="${part}"`), `${part}: its own Refresh (health-refresh and the rest)`);
+  assert.match(page, /data-ops="look"/, 'the one "Look again" reads every row again (health-refresh and the rest): the page also keeps itself up to date');
   const off = createOperationsController({ request: standIn().request });
   await off.show();
   const without = regionViews(off.state(), { phone: false, timeZone: 'UTC', picks: { vault: null, cloud: null, riso: null } }).map(([, m]) => m).join('');

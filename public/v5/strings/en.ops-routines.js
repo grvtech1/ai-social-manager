@@ -1,4 +1,4 @@
-// App v5: the words of the two routines he can start by hand on Settings > Operations: the scripts of his plan, and the folder of a week that he posts
+// App v5: the words of the two routines he can start by hand on Settings > Backups and repairs: the scripts of his plan, and the folder of a week that he posts
 // himself. Its own file, apart from en.operations.js. Same rules as en.js: plain words, no jargon; a number is only said when the app reported it.
 // {n}, {limit}, {days} and the like are filled in by code. Pure: no imports.
 export const opsRoutines = Object.freeze({
@@ -6,13 +6,13 @@ export const opsRoutines = Object.freeze({
   noName: 'No title',
   more: 'and {n} more',
   working: 'The app is working on it now…',
-  still: 'The app is still working on it. Press Refresh to see.',
-  notYet: 'It waits in the list of jobs and has not begun. Background work may be switched off in Safety. Press Refresh to see.',
+  still: 'The app is still working on it. This line says when it is done.',
+  notYet: 'It waits and has not begun. Background work may be switched off, under Stop and pause.',
   cancelled: 'The job was cancelled. Nothing more happens.',
-  unclear: 'It is done, but the app did not say what it did. The list of jobs has its log.',
-  startedUnknown: 'The app took this, but did not say which job it is. Press Refresh to see.',
+  unclear: 'It is done, but the app did not say what it did. "What it did" in the finished work has more.',
+  startedUnknown: 'The app took this, but did not say how it goes. It stands at the top of this page.',
   scripts: Object.freeze({
-    sub: 'The app takes the topics of your next plan days and writes a script for each one that has no video yet.',
+    sub: 'Writes a script for each topic on your next plan days that has no video yet.',
     byItself: 'The app also does this by itself, once a day.',
     notByItself: 'The app does not do this by itself: 0 days ahead is set.',
     setting: 'Change how many days ahead',
@@ -23,7 +23,7 @@ export const opsRoutines = Object.freeze({
     starts: Object.freeze({ one: '1 script is written now', other: '{n} scripts are written now' }),
     waits: Object.freeze({ none: 'none waits for your recording yet, and you allow {limit}', one: '1 already waits for your recording, and you allow {limit}', other: '{n} already wait for your recording, and you allow {limit}' }),
     list: 'The topics without a video',
-    button: 'Write the scripts of my plan now',
+    button: 'Write them now',
     why: Object.freeze({
       off: 'Nothing can be started: 0 scripts may wait, so writing them from the plan is switched off.',
       enough: Object.freeze({ one: 'Nothing can be started: 1 script waits for your recording, and you allow {limit}.', other: 'Nothing can be started: {n} scripts wait for your recording, and you allow {limit}.' }),
@@ -42,15 +42,16 @@ export const opsRoutines = Object.freeze({
     said: Object.freeze({
       started: 'Started: {list}.',
       failed: 'The scripts could not be started.',
-      none: 'No script was started. The list of jobs has the reason in its log.',
+      none: 'No script was started. "What it did" in the finished work has the reason.',
     }),
   }),
   week: Object.freeze({
-    sub: 'For a week that you post by hand, also with the laptop off. The app copies the videos that have your OK into one folder, with a plan for the seven days from tomorrow. It leaves out what is live, planned or on its way. Nothing is posted.',
+    sub: 'Copies the videos that have your OK into one folder, with a day for each. Nothing is posted.',
+    more: 'For a week that you post by hand, also with the laptop off. The plan is for the seven days from tomorrow. What is live, planned or on its way is left out.',
     ready: Object.freeze({ one: '1 video has your OK.', other: '{n} videos have your OK.' }),
     nothing: 'No video with your OK waits to be posted, so there is nothing to put into a folder.',
     videos: 'Open Videos',
-    button: 'Make this week\'s folder now',
+    button: 'Make the folder',
     auto: 'The app also makes it by itself: {day} at {time}.',
     notAuto: 'The app does not make it by itself.',
     setting: 'Change that',
@@ -68,16 +69,17 @@ export const opsRoutines = Object.freeze({
       empty: 'The folder is made, but no video is in it.',
       failed: 'The folder could not be made.',
     }),
-    folders: 'Your folders',
     older: Object.freeze({ one: '1 older folder', other: '{n} older folders' }),
     noFolder: 'No folder was made yet.',
     count: Object.freeze({ one: '1 video', other: '{n} videos' }),
     spare: Object.freeze({ one: '1 has no day in this week', other: '{n} have no day in this week' }),
     madeAt: 'Made {when}',
+    lastMade: 'The last folder was made {when}.',
     where: 'Where it lies',
     leftOut: 'Left out',
     links: Object.freeze({
-      title: 'Read in the links I posted',
+      title: 'Read in the links I posted', // of the plan: it is sent with one press and asks nothing
+      does: 'Tells the app which videos you posted by hand, from the list in the folder of the week.',
       how: 'Each folder has a file with the name posted_urls.csv. When a video is live, write its link into that file and save it. Then choose the file here.',
       choose: 'Choose the file',
       other: 'Choose another file',
@@ -91,7 +93,7 @@ export const opsRoutines = Object.freeze({
       bad: Object.freeze({
         empty: 'This file is empty.',
         big: 'This file is too big to be the list of links of a week.',
-        other: 'This is not the list of links of a week\'s folder: its first line has to name content_id, platform and url.',
+        other: 'This is not the list of links of a week\'s folder. Choose the file that lies in that folder, with its first line as it was.',
         unreadable: 'This file could not be opened. Close it in other programs, then choose it again.',
       }),
       done: Object.freeze({ none: 'No link was noted.', one: '1 link is noted.', other: '{n} links are noted.' }),
