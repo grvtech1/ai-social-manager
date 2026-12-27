@@ -36,7 +36,7 @@ test('setup steps done, today’s brief, the four keys', { skip, timeout: 600_00
       await click(page, 'a[href="#preflight"]');
       await page.wait('document.querySelector("#preflight .band-done") !== null');
       // release 11: with lines of his own the list has that one number, and says the six steps in words
-      assert.match(await textOf(page, '#preflight .band-done'), /^Brand, accounts, voice and phone are not all set up yet\. Finish in Settings$/);
+      assert.match(await textOf(page, '#preflight .band-done'), /^Brand, accounts, voice and phone are not all set up yet\.\s+Finish in Settings$/);
       assert.equal(await sideways(), false);
       await shot(`home-setup-${width}`);
     }

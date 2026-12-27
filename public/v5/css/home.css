@@ -173,6 +173,7 @@ h1.sec { font-size: 32px; }
 /* a video with no picture, small: a slip with the first words of its title (ui/video-picture.js) */
 /* a grid that sizes itself to a slip's words leaves them a few pixels wide: they get the slip's width */
 .hf.slip, .cal-pic.slip, .find-pic.slip, .fr.slip { grid-template-columns: minmax(0, 1fr); }
+.slip > .pt { justify-self: stretch; width: 100%; }
 .en .slip, .queue .slip { padding: 4px 2px 4px 8px; }
 .en .pt, .queue .pt { -webkit-line-clamp: 4; }
 .en:hover .ti, .queue a:hover { text-decoration: underline; text-underline-offset: 3px; }
