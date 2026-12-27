@@ -43,3 +43,6 @@
   .ehead .row > .btn { padding-inline: 8px; text-align: center; }
   .ehead .row:has(.emore) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* the ways out of a sentence (a web page, his files), inside the row of the sentence tools */
+.edock .dock-way { display: inline-flex; align-items: center; min-height: var(--ctl); font-size: var(--fs-help); }

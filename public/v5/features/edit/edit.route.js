@@ -186,7 +186,7 @@ export async function mount(view, route) {
   const dockAt = () => (ui.dockOpen ? dockLine(doc, selected()) : null);
   const afterOf = () => {
     const k = dockAt();
-    const out = k === null ? {} : { [k]: String(dockView({ doc, selected: selected(), notes: s.draft.insertNotes, fxNotes: fx.notes(), onScreen: cs.dock(k) })) };
+    const out = k === null ? {} : { [k]: String(dockView({ doc, selected: selected(), notes: s.draft.insertNotes, fxNotes: fx.notes(), onScreen: cs.dock(k), video: { id: s.id, lines: s.pkg?.takePlan?.lines, unsaved: s.draft.dirty || pending.length > 0 } })) };
     const bar = ui.range ? selectionOf(doc, ui.range) : null;
     return bar?.mode ? { ...out, [bar.line]: `${selectionBarView(bar)}${out[bar.line] ?? ''}` } : out;
   };

@@ -9,6 +9,7 @@ import { noteLine } from './insert-note.model.js';
 import { lineSpeed, speedLine } from './speed.model.js';
 import { speedView } from './speed.view.js';
 import { effectRow } from './fx.tags.view.js';
+import { WAYS } from '../../strings/en.edit-changes.js';
 
 const E = STRINGS.edit;
 const LOOKS = Object.freeze(['text', '3d', 'screen', 'paper', 'none']);
@@ -27,12 +28,24 @@ const lookButton = (look, current) => {
 
 const looksView = (current) => html`<div class="elooks"><h3 class="sh">${E.showOver}</h3><div class="opts" role="group" aria-label="${E.showOver}">${LOOKS.map((l) => lookButton(l, current))}</div></div>`;
 
+/**
+ * From this sentence to a real web page on it and to his files, in the row the sentence tools have. A saved page makes a new version of the video, which
+ * changes not yet saved here could not follow: with `unsaved` the page waits for Next. video: { id, lines (the take plan's, each with its sceneId), unsaved }.
+ */
+function waysView(line, video) {
+  if (!video?.id) return '';
+  const scene = video.lines?.find((l) => l.id === line.id)?.sceneId;
+  const page = !scene ? '' : video.unsaved ? html`<span class="muted dock-way">${WAYS.pageLater}</span>`
+    : html`<a class="link dock-way" href="#/page/${encodeURIComponent(video.id)}/${encodeURIComponent(scene)}?from=edit">${WAYS.page}</a>`;
+  return html`${page}<a class="link dock-way" href="#/files">${WAYS.files}</a>`;
+}
+
 /** { doc, selected: { insert: n } | { line: k } | null, notes, onScreen } -> the dock, or '' when no sentence is chosen. `onScreen`: its first row, the caption of the sentence (cap.view.js). `notes`: why a card is not in the video (the notes the draft carries). */
-export function dockView({ doc, selected, notes = [], fxNotes = [], onScreen = '' }) {
+export function dockView({ doc, selected, notes = [], fxNotes = [], onScreen = '', video = null }) {
   const line = speedLine(doc, selected);
   if (!line) return '';
   const ins = selected?.insert ? doc.inserts.find((x) => x.n === selected.insert) : null;
   const note = ins ? noteLine(notes.find((x) => x.takeId === ins.takeId && x.fromWord === ins.fromWord), ins.n) : '';
   const pick = ins && ins.by === 'ai' && ins.why ? aiPick({ reason: ins.why, undoId: 'ins' }) : '';
-  return html`<div class="edock" role="group" aria-label="${E.dock}">${raw(onScreen)}${note ? html`<p class="muted pickline">${linked(note)}</p>` : ''}${pick}${speedView({ current: lineSpeed(doc, line) })}${looksView(ins ? ins.look : 'none')}<div class="edrow"><div id="e-line-actions"></div>${effectRow(doc, line, { fxNotes })}<button type="button" class="btn sm" data-dock="close">${E.dockClose}</button></div></div>`;
+  return html`<div class="edock" role="group" aria-label="${E.dock}">${raw(onScreen)}${note ? html`<p class="muted pickline">${linked(note)}</p>` : ''}${pick}${speedView({ current: lineSpeed(doc, line) })}${looksView(ins ? ins.look : 'none')}<div class="edrow"><div id="e-line-actions"></div>${effectRow(doc, line, { fxNotes })}${waysView(line, video)}<button type="button" class="btn sm" data-dock="close">${E.dockClose}</button></div></div>`;
 }

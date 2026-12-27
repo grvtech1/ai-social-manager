@@ -125,3 +125,10 @@ export const CHANGES = Object.freeze({
   speedNote: 'The times show how long your video gets.',
   speedSet: 'Your video is now about {length} long.',
 });
+
+/** The ways out of one sentence (its dock). */
+export const WAYS = Object.freeze({
+  page: 'Show a web page',
+  pageLater: 'Web page: press Next first',
+  files: 'Your files',
+});

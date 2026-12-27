@@ -8,6 +8,7 @@ import { actionOf, detailOf, goBackCount, linesOfSpots, rowsOf, stepKey, whenTex
 import { changesPanel } from '../public/v5/features/edit/changes.view.js';
 import { speedRows, speedSetCommand } from '../public/v5/features/edit/sound.model.js';
 import { soundPanel } from '../public/v5/features/edit/sound.view.js';
+import { dockView } from '../public/v5/features/edit/dock.view.js';
 
 const doc = buildDoc({ pkg: PKG, take: TAKE, rules: RULES });
 const NOW = Date.parse('2026-12-27T12:00:00.000Z');
@@ -142,4 +143,18 @@ test('the Sound panel draws the speed beside the pauses, and nothing for a video
   assert.match(with3, /data-cs="speed:made" aria-pressed="true"/);
   assert.match(with3, /A little faster/);
   assert.doesNotMatch(String(soundPanel(base)), /Speed of the whole video/);
+});
+
+// ---- the ways out of a sentence ----
+const dockOf = (video) => String(dockView({ doc, selected: { line: 0 }, video }));
+
+test('a sentence leads to a web page on it and to his files; with changes not saved the page waits for Next', () => {
+  const video = { id: 'cnt_1', lines: PKG.takePlan.lines, unsaved: false };
+  assert.match(dockOf(video), /href="#\/page\/cnt_1\/s1\?from=edit"[^>]*>Show a web page</);
+  assert.match(dockOf(video), /href="#\/files"[^>]*>Your files</);
+  const waiting = dockOf({ ...video, unsaved: true });
+  assert.doesNotMatch(waiting, /#\/page\//);
+  assert.match(waiting, /Web page: press Next first/);
+  assert.match(waiting, /href="#\/files"/);
+  assert.doesNotMatch(dockOf(null), /#\/files|#\/page/);
 });
