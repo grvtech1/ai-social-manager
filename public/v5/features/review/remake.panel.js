@@ -17,6 +17,12 @@ export function mountRemake(panel, { detail, api, reload, onFree = () => {} }) {
     const freed = previous?.locked && !state.locked;
     previous = state;
     if (freed) onFree(); // the sentence that told him to wait is over
+    // Under "Change something" (change.view.js): work on the video, or what came of it, is shown without a press.
+    const more = panel.closest?.('[data-change-more]');
+    if (more) {
+      more.dataset.busy = String(!['idle', 'loading', 'reading'].includes(state.phase));
+      more.hidden = !(more.dataset.busy === 'true' || more.dataset.open === 'true');
+    }
     const markup = String(remakeView(state));
     if (lastMarkup === markup) return;
     lastMarkup = markup;

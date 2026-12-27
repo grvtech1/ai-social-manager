@@ -5,7 +5,7 @@ import { mountFacts } from './facts.panel.js';
 import { mountSeen } from './seen.panel.js';
 import { mountChange } from './change.controller.js';
 import { api } from '../../../v2/core/dom.js';
-import { STRINGS } from '../../strings/en.js';
+import { STRINGS, fmt } from '../../strings/en.js';
 import { REMAKE } from '../../strings/en.remake.js';
 import { loadReview } from './review.api.js';
 import { reviewModel } from './review.model.js';
@@ -110,10 +110,13 @@ export function mount(view, route) {
   const firstTarget = () => host.focusTarget()
     ?? (model?.firstOpen ? view.querySelector(`[data-check="${CSS.escape(model.firstOpen)}"]`) : null);
 
-  /** The button shows only while it leads somewhere (every box ticked: hidden; a box ticked off again: back). */
+  /** The button shows only while it leads somewhere (every box ticked: hidden; a box ticked off again: back), and counts what is left. */
   function showFirst() {
     const button = view.querySelector('[data-first]');
-    if (button) button.hidden = !firstTarget();
+    if (!button) return;
+    button.hidden = !firstTarget();
+    const left = view.querySelectorAll?.('.rv-slot input[type="checkbox"]:not(:checked)').length;
+    if (left) button.textContent = fmt(left === 1 ? R.tick.one : R.tick.many, { n: left });
   }
 
   /** A flagged screen's "Play from" button: the review video jumps there and plays, with the focus on it for the keyboard. */

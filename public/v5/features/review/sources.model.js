@@ -2,12 +2,15 @@
 import { sourcesToConfirm } from '../../../v2/features/videos/qc-accept.model.js';
 import { SOURCES as T } from '../../strings/en.sources.js';
 
+/** How its last check ended: the key of its word. 'none' = no check, 'unchecked' = saved and not checked again. */
+function stateOf(check) {
+  if (!check?.status || !Object.hasOwn(T.status, check.status)) return 'none';
+  return check.status === 'active' && !check.checkedAt ? 'unchecked' : check.status;
+}
+
 const webLink = (url) => (/^https?:\/\/[^\s"'<>]+$/i.test(String(url ?? '')) ? String(url) : null);
 
-function wordOf(check) {
-  if (!check?.status || !Object.hasOwn(T.status, check.status)) return T.status.none;
-  return check.status === 'active' && !check.checkedAt ? T.notChecked : T.status[check.status];
-}
+const wordOf = (check) => (stateOf(check) === 'unchecked' ? T.notChecked : T.status[stateOf(check)]);
 
 /** Every source of this version: [{ id, title, url, word, gone, flagged }] (flagged: it holds the video back, so the part that asks him draws it). Empty while there is no finished video to check. */
 export function sourcesOf(d) {
@@ -17,7 +20,7 @@ export function sourcesOf(d) {
   return Object.freeze((d.version?.package?.sources ?? []).map((s) => {
     const check = checks.get(s.id);
     const gone = check?.status === 'retracted';
-    return Object.freeze({ id: s.id, title: String(s.title ?? s.publisher ?? s.id), url: webLink(s.url), word: wordOf(check), gone, flagged: !out && Boolean(gone || check?.confirmable) });
+    return Object.freeze({ id: s.id, title: String(s.title ?? s.publisher ?? s.id), url: webLink(s.url), word: wordOf(check), state: stateOf(check), gone, flagged: !out && Boolean(gone || check?.confirmable) });
   }));
 }
 

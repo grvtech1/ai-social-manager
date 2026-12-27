@@ -6,7 +6,7 @@ import { CHECK_POST } from '../../strings/en.check-post.js';
 const T = CHECK_POST.claims;
 
 /** The folded box; claims.panel.js fills it when he opens it. '' for a video that claims nothing. */
-export const claimsPanel = (count) => (count ? html`<details class="box rv-claims" data-claims><summary><b>${T.title}</b> <span>${fmt(count === 1 ? T.count.one : T.count.many, { n: count })}</span></summary>
+export const claimsPanel = (count) => (count ? html`<details class="box rv-fold rv-claims" data-claims><summary><b>${T.title}</b> <span>${fmt(count === 1 ? T.count.one : T.count.many, { n: count })}</span></summary>
   <p class="line" data-claims-say role="status" tabindex="-1"></p><div data-claims-body></div></details>` : '');
 
 const pageView = (p) => html`<p class="cl-page">${p.url ? html`<a class="tlink" href="${p.url}" target="_blank" rel="noopener noreferrer">${p.title}</a>` : html`<b>${p.title}</b>`} <span>${p.meta}</span></p>`;

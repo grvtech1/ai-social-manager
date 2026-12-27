@@ -10,7 +10,7 @@ import { sourcesPanel } from './sources.view.js';
 import { factsPanel } from './facts.view.js';
 import { changePanel } from './change.view.js';
 import { seenPanel } from './seen.view.js';
-import { playsView } from './jump.view.js';
+import { problemsView, passedView, yoursView } from './checks.view.js';
 import { claimsPanel } from './claims.view.js';
 import { HOW } from '../../strings/en.how.js';
 import { captionsLink } from '../captions/way-in.view.js';
@@ -34,24 +34,6 @@ function videoView(m) {
 
 const filesView = (m) => (m.files.length ? html`<p class="rv-files"><b>${R.filesTitle}</b>${m.files.map((f) => html`<a class="tlink" href="${f.url}" download>${f.name}</a>`)}</p>` : '');
 
-const countsText = (c, screens, done) => [many(c.passed, R.counts.passed), many(c.warns, R.counts.warns), fmt(done ? R.counts.done : R.counts.manual, { n: c.manual + screens })].join(', ');
-const checkItem = (c) => html`<li data-check="${c.id}" tabindex="-1">${c.plays?.length ? html`<span>${c.name}</span>${playsView(c)}` : c.name}</li>`;
-
-// inBox: the Approve box below lists his checks, so this list points there instead of listing them twice. done: approved.
-function groupView(g, { inBox, done }) {
-  if (g.key === 'passed') return html`<details class="rv-passed"><summary>${fmt(R.passedCount, { n: g.checks.length })}</summary><ul class="rv-list">${g.checks.map(checkItem)}</ul></details>`;
-  if (g.key === 'yours' && inBox) return html`<p class="line rv-below">${many(g.checks.length, R.yoursBelow)}</p>`;
-  const title = g.key === 'yours' && done ? R.groups.yoursDone : R.groups[g.key];
-  return html`<h3 class="sh rv-${g.key}">${title} <span>${g.checks.length}</span></h3><ul class="rv-list">${g.checks.map(checkItem)}</ul>`;
-}
-
-export function checksView(m, opts) {
-  if (m.problem === 'noVideo' || m.problem === 'notMade' || m.problem === 'makeFailed') return '';
-  if (m.problem === 'noChecks') return html`<section class="box rv-checks"><p class="empty">${R.noChecks}</p></section>`;
-  const groups = m.groups.map((g) => groupView(g, opts));
-  return html`<section class="box rv-checks" aria-label="${R.checksTitle}"><h3 class="sh">${R.checksTitle}</h3>${opts.summaryAbove ? '' : html`<p class="line">${countsText(m.counts, m.screens, opts.done)}</p>`}${groups}</section>`;
-}
-
 /** Where each platform stands, in the Post screen's words (the word only: what to do is on the Post screen); a copy of an earlier version says so. */
 function standsView(m) {
   if (!m.states.length) return '';
@@ -60,31 +42,40 @@ function standsView(m) {
 }
 
 // A video from his recording has no sources of a script: its own dates and numbers are checked there.
-const pagesPanels = (m) => html`${m.workshop === 'edit' ? factsPanel() : ''}${sourcesPanel(m.sources)}`;
+const factsOf = (m) => (m.workshop === 'edit' ? factsPanel() : '');
 
-const postLink = (m) => html`<a class="btn" href="#/post/${encodeURIComponent(m.id)}">${R.openPost}</a>`;
+/** Everything that holds, one folded line each; a line opens by itself only when it holds something for him. */
+const folds = (...rows) => html`<div class="box rv-folds">${rows}</div>`;
+
+const postLink = (m, main = true) => html`<a class="btn${main ? ' k' : ''}" href="#/post/${encodeURIComponent(m.id)}">${R.openPost}</a>`;
+
+/** On a phone only: the way down to his own ticks, which stand under the video there. */
+const tickButton = (m) => {
+  const n = (m.counts?.manual ?? 0) + m.screens;
+  return html`<button type="button" class="btn rv-tick" data-first>${n ? many(n, R.tick) : R.first}</button>`;
+};
+
+const linksView = (m, inReview) => (inReview || m.workshop === 'make'
+  ? html`<p class="rv-acts">${inReview ? html`<a class="btn sm" href="#/how/${encodeURIComponent(m.id)}?from=check">${HOW.link}</a>` : ''}${m.workshop === 'make' ? captionsLink(m.id, 'check') : ''}</p>` : '');
 
 /** The whole screen. slots = the features that fill places here (review.slots.js); with none, the older app is named. */
 export function reviewView(m, { slots = [], changed = false, notice = '' } = {}) {
   // notice = what he just did (the video was rejected): a status line the focus can go to.
   const top = html`${topView(m)}${notice ? html`<p class="rv-note" id="rv-notice" role="status" tabindex="-1">${notice}</p>` : ''}${changed ? html`<p class="rv-note" role="status">${REMAKE.changed}</p>` : ''}`;
-  if (m.kind === 'notReady' || m.kind === 'stopped') return html`<div class="wrap rv-page">${top}<p class="empty rv-early">${m.kind === 'stopped' ? R.stopped : m.failed ? R.failed : R.notReady}</p>${m.kind === 'notReady' ? html`${seenPanel()}${pagesPanels(m)}${claimsPanel(m.claims)}${remakePanel()}<p class="rv-acts"><a class="btn" href="#/${m.workshop}/${encodeURIComponent(m.id)}">${R.workshop[m.workshop]}</a>${m.workshop === 'make' ? captionsLink(m.id, 'check') : ''}</p>` : ''}</div>`;
-  if (m.kind === 'posts') return html`<div class="wrap rv-page">${top}${standsView(m)}${filesView(m)}${pagesPanels(m)}${claimsPanel(m.claims)}<p class="rv-acts">${postLink(m)}</p></div>`;
+  if (m.kind === 'notReady' || m.kind === 'stopped') return html`<div class="wrap rv-page">${top}<p class="empty rv-early">${m.kind === 'stopped' ? R.stopped : m.failed ? R.failed : R.notReady}</p>${m.kind === 'notReady' ? html`${folds(seenPanel(), factsOf(m), claimsPanel(m.claims), sourcesPanel(m.sources))}${remakePanel()}<p class="rv-acts"><a class="btn" href="#/${m.workshop}/${encodeURIComponent(m.id)}">${R.workshop[m.workshop]}</a>${m.workshop === 'make' ? captionsLink(m.id, 'check') : ''}</p>` : ''}</div>`;
+  if (m.kind === 'posts') return html`<div class="wrap rv-page">${top}${standsView(m)}<p class="rv-acts">${postLink(m)}</p>${filesView(m)}${folds(factsOf(m), claimsPanel(m.claims), sourcesPanel(m.sources))}</div>`;
   const inReview = m.kind === 'review';
+  const inBox = inReview && slots.length > 0;
   const head = inReview ? R.heading : (m.versionNo ? fmt(R.approved, { n: m.versionNo }) : R.approvedNoNo);
-  const first = inReview && m.firstOpen ? html`<button type="button" class="btn k" data-first>${R.first}</button>` : '';
   const places = inReview ? (slots.length ? slots.map((_, i) => html`<div class="rv-slot" id="rv-slot-${i}"></div>`) : html`<p class="muted rv-older">${R.olderApp}</p>`) : '';
   const watch = inReview && m.videoUrl && (!m.problem || m.problem === 'noChecks');
-  const summary = watch && m.counts ? html`<p class="line">${countsText(m.counts, m.screens, false)}</p>` : '';
+  const judged = !['noVideo', 'notMade', 'makeFailed'].includes(m.problem);
+  const more = html`${seenPanel()}${factsOf(m)}${claimsPanel(m.claims)}${sourcesPanel(m.sources)}${judged ? html`${passedView(m)}${yoursView(m, { inBox, done: !inReview })}` : ''}`;
   return html`<div class="wrap rv-page">${top}
-    ${watch ? '' : html`<section class="rv-head"><h2 tabindex="-1">${head}</h2>${first}</section>`}
+    ${watch ? '' : html`<section class="rv-head"><h2 tabindex="-1">${head}</h2>${inReview ? '' : postLink(m)}</section>`}
     <div class="rv-grid"><div class="rv-left">
-      ${watch ? html`<section class="box rv-checks rv-watch"><div class="rv-head"><h2 tabindex="-1">${REMAKE.watch}</h2></div>
-        ${videoView(m)}${filesView(m)}${summary}</section>${first ? html`<div class="rv-head">${first}</div>` : ''}` : html`${videoView(m)}${filesView(m)}`}
-      ${inReview ? remakePanel() : ''}
-      ${inReview || m.workshop === 'make' ? html`<p class="rv-acts">${inReview ? html`<a class="btn sm" href="#/how/${encodeURIComponent(m.id)}?from=check">${HOW.link}</a>` : ''}${m.workshop === 'make' ? captionsLink(m.id, 'check') : ''}</p>` : ''}
-    </div><div class="rv-right">${standsView(m)}${seenPanel()}${pagesPanels(m)}${claimsPanel(m.claims)}
-      ${checksView(m, { inBox: inReview && slots.length > 0, done: m.kind === 'approved', summaryAbove: watch })}
-      ${places}${changePanel()}${inReview ? '' : html`<p class="rv-acts">${postLink(m)}</p>`}
-    </div></div></div>`;
+      ${watch ? html`<section class="box rv-watch"><div class="rv-head"><h2 tabindex="-1">${REMAKE.watch}</h2></div>
+        ${videoView(m)}${filesView(m)}</section>${m.firstOpen ? tickButton(m) : ''}` : html`${videoView(m)}${filesView(m)}`}
+      ${linksView(m, inReview)}
+    </div><div class="rv-right">${standsView(m)}${judged ? problemsView(m) : ''}${places}${folds(more)}${changePanel(inReview ? remakePanel() : '')}</div></div></div>`;
 }

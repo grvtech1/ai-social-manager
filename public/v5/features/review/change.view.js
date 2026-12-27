@@ -10,9 +10,11 @@ import { question } from '../post/decide.question.js';
 const NOTE = new Set(['imported', 'animated']); // the Remake panel's own sentence for a video that cannot be made again from a script
 
 /** The place for the button and the panel. The controller fills the body and shows the section once it is mounted. */
-export const changePanel = () => html`<section class="box rv-change" data-change-panel hidden>
+// more = "Need another look?" (remake.view.js): it stands inside, out of the way until he opens this or it has something to say.
+export const changePanel = (more = '') => html`<section class="box rv-change" data-change-panel hidden>
   <button type="button" class="btn rv-change-open" data-change="open" aria-expanded="false" aria-controls="rv-change-body">${T.open}</button>
-  <div id="rv-change-body" data-change-body tabindex="-1" hidden></div></section>`;
+  <div id="rv-change-body" data-change-body tabindex="-1" hidden></div>${more ? html`
+  <div class="rv-again" data-change-more hidden>${more}</div>` : ''}</section>`;
 
 // data-row marks a row so the controller finds it again after a redraw (it must not be data-change: the click handler reads that).
 const row = (key, href, words) => html`<a class="rv-ch-row" href="${href}" data-row="${key}"><b>${words.title}</b><span>${words.say}</span></a>`;

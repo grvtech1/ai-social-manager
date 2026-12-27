@@ -10,13 +10,31 @@
 /* The video file is gone (the player says so): nothing to play. */
 .rv-page:has(.review-video[hidden]) .rv-plays { display: none; }
 
-/* Two folded papers, one line high until he opens them: "What it claims" on Check, "A square or wide copy" on Post. */
-.rv-claims, .shapes { padding: 4px 18px; }
-:is(.rv-claims, .shapes)[open] { padding-bottom: 14px; }
-:is(.rv-claims, .shapes) summary { min-height: 44px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; cursor: pointer; }
-:is(.rv-claims, .shapes) summary::before { content: '+'; font-weight: 900; }
-:is(.rv-claims, .shapes)[open] summary::before { content: '\2212'; }
-:is(.rv-claims, .shapes) summary span { font-size: var(--fs-help); color: var(--ink2); }
+/* Folded lines, one line high until he opens them: what holds on Check ("Have I shown this before?", "Facts you said", "What it claims",
+   "Sources", "Passed") and "A square or wide copy" on Post. The closed line gives the answer. */
+.shapes { padding: 4px 18px; }
+.shapes[open] { padding-bottom: 14px; }
+:is(.rv-fold, .seen-none, .shapes, .post-fold) > summary { min-height: 44px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 6px 0; line-height: 1.45; cursor: pointer; }
+:is(.rv-fold, .seen-none, .shapes, .post-fold) > summary::before { content: '+'; width: 1ch; font-weight: 900; color: var(--ink); }
+:is(.rv-fold, .seen-none, .shapes, .post-fold)[open] > summary::before { content: '\2212'; }
+:is(.rv-fold, .seen-none, .shapes) > summary b { font-size: var(--fs-body); color: var(--ink); }
+:is(.rv-fold, .seen-none, .shapes) > summary span { font-size: var(--fs-help); color: var(--ink2); }
+:is(.rv-fold, .seen-none) > summary span:not(:empty)::before { content: '\00B7\00A0'; }
+.rv-fold[open] { padding-bottom: 14px; }
+.rv-passed .rv-list, .rv-yours .rv-list { margin-bottom: 0; }
+
+/* The folded lines of Check lie on one ruled paper. */
+.rv-folds { padding: 4px 18px; }
+.rv-folds:not(:has(> :not([hidden]))) { display: none; }
+.rv-folds > * { margin: 0; padding-inline: 0; background: none; box-shadow: none; border-radius: 0; }
+.rv-folds > :is(.rv-seen) { padding-block: 0; }
+.rv-folds > .rv-seen:has(.seen-list) { padding-block: 14px; }
+.rv-folds > :not([hidden]) ~ :not([hidden]) { border-top: 1.5px dashed var(--dash); }
+.rv-folds > details:not([open]) { padding-block: 0; }
+
+/* What is wrong stands on the first paper; "Check again" lies under "Change something". */
+.rv-problems .rv-list:last-child { margin-bottom: 0; }
+.rv-again > .box { margin-top: 12px; padding: 14px 0 0; background: none; box-shadow: none; border-radius: 0; border-top: 1.5px dashed var(--dash); }
 
 /* "What it claims" (features/review/claims.view.js): a list to read; a thin line between two claims, the page's own sentence on the well. */
 .rv-claims [data-claims-say] { margin: 0 0 12px; color: var(--ink2); }

@@ -29,7 +29,9 @@ const notesView = (notes) => notes.map((note) => html`<p class="seen-quiet">${no
 
 export function seenView(m) {
   if (!m.found) {
-    return html`<details class="seen-none"><summary><b class="seen-h">${T.title}</b> <span>${m.summary}</span></summary><p class="seen-quiet">${m.onlyApp}</p></details>${notesView(m.notes)}`;
+    // What he does every time is inside; a limit of the answer (not all could be compared) stays in sight under the closed line.
+    const inside = [...(m.said ? [m.said] : []), ...m.notes.slice(0, m.usualNotes)];
+    return html`<details class="seen-none"><summary><b class="seen-h">${T.title}</b> <span>${m.short}</span></summary>${notesView(inside)}<p class="seen-quiet">${m.onlyApp}</p></details>${notesView(m.notes.slice(m.usualNotes))}`;
   }
   const list = (items) => html`<ul class="seen-list">${items.map(itemView)}</ul>`;
   return html`<h3 class="sh seen-h">${T.title}</h3><p class="seen-sum"><b>${m.summary}</b>. ${T.onlyYou}</p>${list(m.open)}${m.folded.length ? html`<details class="seen-fold"><summary>${m.foldText}</summary>${list(m.folded)}</details>` : ''}${m.retryPictures ? html`<p class="seen-retry"><button type="button" class="btn sm" data-seen-pictures>${T.retryPictures}</button></p>` : ''}${notesView([...m.notes, m.onlyApp])}`;

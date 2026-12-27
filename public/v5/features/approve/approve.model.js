@@ -103,7 +103,7 @@ const screenOf = (g) => freeze({
 /**
  * The Approve box, or null when the video is not in review.
  * { boxes: [{ id, name, checked, plays }], screens: [{ key, name, times, checked, moments, picture }], taste: { count, ticked } | null,
- *   versionNo, reason, enabled, body }. body is null until every condition is met.
+ *   versionNo, reason, enabled, clean, body }. body is null until every condition is met. clean = the checks ran and none warns or stops.
  */
 export function approveModel(d, ticks) {
   if (d?.item?.state !== 'review_required') return null;
@@ -135,6 +135,7 @@ export function approveModel(d, ticks) {
     versionNo: Number.isInteger(d.version?.version_no) ? d.version.version_no : null,
     reason,
     enabled: reason === '',
+    clean: Boolean(q) && !blocked && q.fails.length === 0 && q.warns.length === 0,
     body: reason === '' ? bodyOf(d, t) : null,
   });
 }

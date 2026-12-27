@@ -3,7 +3,7 @@
 import { FACTS as T } from '../../strings/en.facts.js';
 import { checkPage, loadFacts } from './facts.api.js';
 import { factsModel } from './facts.model.js';
-import { factsFrame, factsOffer, factsPageLine, factsRows } from './facts.view.js';
+import { factsFrame, factsHead, factsOffer, factsPageLine, factsRows } from './facts.view.js';
 
 /** box = the hidden place (factsPanel) or null. done: he just checked a page and the screen was drawn again. */
 export function mountFacts(box, { id, api, reload, lang = '', done = false, onDone = () => {} }) {
@@ -20,6 +20,8 @@ export function mountFacts(box, { id, api, reload, lang = '', done = false, onDo
       box.innerHTML = String(factsFrame());
       box.hidden = false;
     }
+    at('sum').textContent = m.short;
+    if (m.needs || done) box.open = true;
     at('rows').innerHTML = String(factsRows(m, lang));
     at('offer').innerHTML = String(factsOffer(m));
     at('page').innerHTML = String(factsPageLine(m));
@@ -70,7 +72,8 @@ export function mountFacts(box, { id, api, reload, lang = '', done = false, onDo
     if (done && !box.hidden) at('say').focus();
   }, () => {
     if (stop.signal.aborted) return;
-    box.textContent = T.loadFailed;
+    box.innerHTML = String(factsHead());
+    at('sum').textContent = T.loadFailed;
     box.hidden = false;
   });
 
