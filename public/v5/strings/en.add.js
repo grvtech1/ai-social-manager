@@ -58,12 +58,14 @@ export const ADD = Object.freeze({
     none: 'Nothing was saved. The reason stands beside each video.',
     some: '{n} of {of} videos are saved. Try the others again, or leave them out.',
   }),
-  // leaving while files are on their way
+  // the part on a sheet of its own (Takes, Record)
+  sheet: 'Add videos you filmed',
+  // leaving the page, or closing that sheet, while files are on their way
   leave: Object.freeze({
-    title: 'Leave this page?',
-    one: '1 video is not saved yet. If you leave, it is not added.',
-    many: '{n} videos are not saved yet. If you leave, they are not added.',
-    stay: 'Stay',
+    title: 'Your videos are still being saved',
+    one: '1 video is not saved yet. If you leave now, it is not added.',
+    many: '{n} videos are not saved yet. If you leave now, they are not added.',
+    stay: 'Keep saving',
     go: 'Leave',
   }),
   // the page "Edit your recording"

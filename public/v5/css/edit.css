@@ -231,10 +231,6 @@
 
 /* states before an edit exists */
 .estate { margin-top: 16px; flex-wrap: wrap; }
-/* no recording yet: the part that adds his videos (add.css) stands on this sheet */
-.estate-add { margin-top: 16px; padding: 16px 20px 20px; }
-.estate-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 14px; }
-.estate-head h2 { font-size: 22px; font-weight: 900; letter-spacing: -.02em; }
 
 /* a low window (a laptop screen at 150 % leaves about 1280 x 580): his words start higher. The note about saving stands in the row of the steps, in a column of its own
    width, so that the title does not move with its words; and there is less air over the words */

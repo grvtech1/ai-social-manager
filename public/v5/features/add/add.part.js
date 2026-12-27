@@ -113,6 +113,7 @@ export function createAddPart({ root, video = null, back = null, done, calls = a
   return Object.freeze({
     count: ctl.onWay,
     ask: (n) => new Promise((resolve) => {
+      answer?.(false); // one question at a time
       const slot = $('[data-slot="ask"]');
       slot.innerHTML = String(leaveView(n));
       const dialog = slot.firstElementChild;

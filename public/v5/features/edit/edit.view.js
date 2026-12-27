@@ -112,7 +112,7 @@ export function statePageView({ mode, kind = 'recording', approved = false, reas
   const own = KIND_PAGES[page];
   if (own) return html`<div class="board-state estate"><span>${own.text}</span>${id || page === 'unknown' ? html`<a class="btn k" href="${own.to(id, approved)}">${own.label(approved)}</a>` : ''}${id && page === 'aiVoice' ? captionsLink(id, 'make') : ''}</div>`;
   // His videos are added by the shared part (features/add), which the route puts into #e-add.
-  if (page === 'upload') return html`<section class="box estate-add" aria-labelledby="e-addh"><header class="estate-head"><h2 id="e-addh">${E.noTake}</h2>${id ? html`<a class="btn" href="#/record/${encodeURIComponent(id)}">${ENTRY.edit}</a>` : ''}</header><div id="e-add"></div>${note}</section>`;
+  if (page === 'upload') return html`<section class="box add-own" aria-labelledby="e-addh"><header class="add-bar"><h2 id="e-addh">${E.noTake}</h2>${id ? html`<a class="btn" href="#/record/${encodeURIComponent(id)}">${ENTRY.edit}</a>` : ''}</header><div id="e-add"></div>${note}</section>`;
   if (mode === 'waiting') {
     // `where`: where a recording that was kept but not sent would go now; `later`: the app still waits for more files, so he may start it now.
     const start = later ? html`<button type="button" class="btn k" data-start${busy ? html` aria-disabled="true" aria-busy="true"` : ''}>${busy ? UP.starting : UP.start}</button>` : '';

@@ -125,6 +125,7 @@ export function createTakesActions({ id, calls, get, setUi, load, focus, changed
     },
     remove: ({ take }) => ask('remove', take),
     stop: ({ job }) => write(() => calls.stop(job), { done: TAKES.stopped, kind: 'stop' }),
+    start: () => write(() => calls.start(id)), // the page then says that they are being written
     choose: () => askFresh('choose'),
     join: () => askFresh('join'),
     'ask-no': () => {

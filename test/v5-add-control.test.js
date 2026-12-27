@@ -200,6 +200,6 @@ test('the frame: his tick is empty, only videos the app takes are offered, and t
 });
 
 test('leaving while files are on their way asks, in words that fit the number', () => {
-  assert.match(words(leaveView(1)), /1 video is not saved yet\. If you leave, it is not added\. Stay Leave$/);
-  assert.match(words(leaveView(3)), /3 videos are not saved yet\. If you leave, they are not added\./);
+  assert.match(words(leaveView(1)), /1 video is not saved yet\. If you leave now, it is not added\. Keep saving Leave$/);
+  assert.match(words(leaveView(3)), /3 videos are not saved yet\. If you leave now, they are not added\./);
 });

@@ -1019,7 +1019,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     await shoot('edit-notake-390.png', 390, 844);
     await openEdit(ids.noTake, 1440, 900, 'document.querySelector(".add-empty") !== null');
     await shoot('edit-notake-1440.png', 1440, 900);
-    assert.match(await evalJs('document.querySelector(".estate-add").textContent'), /Add your videos to start your edit/);
+    assert.match(await evalJs('document.querySelector(".add-own").textContent'), /Add your videos to start your edit/);
     await openEdit(ids.waiting, 1440, 900, 'document.querySelector(".estate") !== null');
     assert.match(await evalJs('document.querySelector(".estate").textContent'), new RegExp(WAIT_REASON.replace('.', '\\.')));
     assert.equal(await evalJs('document.querySelector("[data-check]").textContent'), 'Check again');
