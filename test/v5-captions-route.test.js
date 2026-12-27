@@ -57,10 +57,11 @@ async function open(t, what = {}) {
     if (!places.has(sel)) places.set(sel, place());
     return places.get(sel);
   };
-  const saved = globalThis.document;
+  const saved = { document: globalThis.document, window: globalThis.window };
   globalThis.document = { querySelector: () => ({ content: 't' }), addEventListener() {} }; // v2/core/dom.js reads it when it loads
+  globalThis.window = { addEventListener() {}, removeEventListener() {}, location: { hash: '' } };
   const { mount } = await import('../public/v5/features/captions/captions.route.js');
-  globalThis.document = saved;
+  Object.assign(globalThis, saved);
   const app = server(what);
   const win = { setTimeout: (fn) => { fn(); return 0; }, clearTimeout() {}, location: { replace() {} } };
   const tune = { wake() {}, load: async () => {}, play: async () => {}, stop() {}, close() {} };
