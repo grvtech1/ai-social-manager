@@ -636,7 +636,7 @@ export async function mount(view, route) {
     if ('travel' in t.dataset && t.getAttribute('aria-disabled') === 'true') return; // Undo or Redo that is off (aria-disabled keeps the focus)
     const d = t.dataset;
     const key = focusKey(t);
-    if (key && ('w' in d || d.place || d.look || d.speed || d.cap || d.undo === 'ins' || d.offer === 'drop' || d.looseback || d.loosefine)) {
+    if (key && ('w' in d || d.place || d.look || d.speed || d.cap || d.undo === 'ins' || d.offer === 'drop')) {
       const target = d.look || d.speed || d.undo === 'ins' ? JSON.stringify(ui.sel) : '';
       const lock = key + target;
       if (!('w' in d) && !allow(lock)) return;

@@ -115,7 +115,7 @@ describe('v5 Edit: loose ends, in the browser', { skip }, () => {
       const draft = getEditorDraft(db, item.id);
       const lines = draft.project.package.takePlan.lines;
       const lineIds = CUT.map((text) => lines.find((l) => l.text === `${text}.`).id);
-      commandsEditorDraft(db, item.id, { commands: [{ type: 'lines.decision', lineIds, decision: 'drop' }], expectedRev: draft.rev });
+      commandsEditorDraft(db, item.id, { commands: [{ type: 'lines.decision', lineIds, decision: 'drop' }], by: 'owner', expectedRev: draft.rev });
       return item.id;
     };
     ids.wide = await video('wide', 'Printer ki teen baatein');

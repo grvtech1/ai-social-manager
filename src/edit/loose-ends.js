@@ -4,7 +4,7 @@ import { fitsWords } from './word-times.js';
 
 const LEANING = [
   /^(?:But |और |तो |पर |लेकिन |मगर )?(?:उससे|उस से|इससे|उसके बाद|इसके बाद|उसके लिए|इसके लिए|इसलिए|दूसर|तीसर)/i,
-  /^(?:but |aur |toh |to |par |lekin |magar )?(?:(?:usse|isse|uske baad|iske baad|uske liye|iske liye|isliye)\b|doosr|dusr|teesr|tisr)/i,
+  /^(?:but |aur |toh |to |par |lekin |magar )?(?:(?:usse|isse|uske baad|iske baad|uske liye|iske liye|isliye)\b|doosr|dusr|teesr|tisr)/i, // hinglish-ok: the words the rule looks for in what he said
 ];
 const EPS = 0.01;
 
