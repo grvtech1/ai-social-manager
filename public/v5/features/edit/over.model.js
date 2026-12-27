@@ -102,7 +102,9 @@ export const stripOf = (item, seconds) => numbers(0, STILLS - 1).map((k) => pict
 
 /** What kind of file it is, for a reader that does not see it. */
 export const kindText = (item) => (!item.moving ? OVER.picture : item.seconds ? fmt(OVER.clip, { s: r1(item.seconds) }) : OVER.clipNoLength);
-export const nameText = (item) => item?.name || OVER.noName;
+// A shot he saved for a line of his script has the line's own number as its file name (src/looks/shot-promote.js).
+const SHOT_NAME = /^shot-[\w-]+\.mp4$/;
+export const nameText = (item) => (item?.kind === 'ai_video' && SHOT_NAME.test(item.name) ? OVER.shot : item?.name || OVER.noName);
 
 /** What the text and the timeline show of the files on them: { [first word]: { name, picture } }. */
 export const marksOf = (doc, known) => Object.fromEntries(doc.inserts.filter(isOver).map((ins) => {

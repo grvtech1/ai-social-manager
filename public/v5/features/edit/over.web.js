@@ -1,0 +1,38 @@
+// "A web page" among his files: the app takes a picture of the page he names (its own capture, which visits the site only on
+// this press), in the shape of the video. Then it is one of his files, and it stands over the words he chose.
+import { FX } from '../../strings/en.effects.js';
+import { pageApi } from '../pagecard/page.api.js';
+import { sayOf, WEB_ADDRESS } from './fx.page.form.js';
+
+const BLANK = Object.freeze({ open: false, url: '', top: '', busy: false, said: '' });
+
+/** words() -> what he chooses a file for now, or null; arrived(assetId): the picture is there, and these are still the words. */
+export function createOverWeb({ api, id, words, arrived, changed, signal }) {
+  const web = pageApi(api);
+  let f = BLANK;
+  const set = (patch) => { f = Object.freeze({ ...f, ...patch }); };
+
+  async function get() {
+    if (f.busy) return;
+    const url = f.url.trim();
+    if (!WEB_ADDRESS.test(url)) { set({ said: FX.web.needLink }); return; }
+    const forWords = words();
+    set({ busy: true, said: '' });
+    try {
+      const { asset } = await web.capture(id, { url, top: f.top.trim(), tall: true });
+      set(BLANK);
+      if (!signal.aborted && forWords && words() === forWords) await arrived(asset.id);
+    } catch (err) {
+      set({ busy: false, said: sayOf(err) });
+    }
+    if (!signal.aborted) changed();
+  }
+
+  return Object.freeze({
+    form: () => f,
+    /** The tile: the form comes, or goes again. */
+    toggle: () => set({ open: !f.open, said: '' }),
+    type: (name, value) => set({ [name]: value, said: '' }),
+    get,
+  });
+}

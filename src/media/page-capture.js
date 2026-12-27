@@ -25,6 +25,8 @@ import { isRejectLabel, piiBoxes } from './page-text.js';
 
 export const CAPTURE_WIDTH = 900;
 export const CAPTURE_HEIGHT = 1400;
+// A page that fills the video by itself (1080 x 1920) is taken as a phone shows it: twice the size on the video, so its words can be read there.
+export const PAGE_TALL = Object.freeze({ width: 540, height: 960 });
 const MAX_HEIGHT = 2600;
 const SCALE = 3; // picture pixels for each page pixel: the close-up on the video is about that large
 const MAX_WORDS = 8000;
@@ -413,7 +415,7 @@ let capturing = false;
  * Capture a page and keep it as a 'page_still' asset (data/uploads/pages/<id>.png) with its word
  * map in meta_json. One capture at a time (each runs a browser).
  */
-export async function capturePageAsset({ db, url, contentId = null, publisher = null, top = null, height = CAPTURE_HEIGHT, log = () => {} }) {
+export async function capturePageAsset({ db, url, contentId = null, publisher = null, top = null, height = CAPTURE_HEIGHT, width = CAPTURE_WIDTH, log = () => {} }) {
   if (capturing) throw new AppError('busy', 'A page is already being captured: wait a few seconds', { status: 429 });
   capturing = true;
   const id = newId('ast');
@@ -422,7 +424,7 @@ export async function capturePageAsset({ db, url, contentId = null, publisher = 
   const tmp = `${file}.part`;
   try {
     fs.mkdirSync(dir, { recursive: true });
-    const { meta } = await capturePage({ url, out: tmp, top, height, log });
+    const { meta } = await capturePage({ url, out: tmp, top, height, width, log });
     fs.renameSync(tmp, file);
     let host = '';
     try {

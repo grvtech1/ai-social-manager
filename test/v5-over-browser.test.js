@@ -17,8 +17,8 @@ import { createRecording, startRecordingEdit } from '../src/content/recording-st
 import { newId, nowIso } from '../src/core/util.js';
 import { wordsOf } from './editor-ai-pass-helpers.js';
 import { addFile } from './over-words-fixture.js';
-import { GARDEN_TALK, gardenFiles, presenterTake } from './over-words-media.js';
-import { answer, click, count, rectOf, skip as noBrowser, sleep, startKit, textOf, type } from './v5-ui3-browser-kit.mjs';
+import { GARDEN_TALK, gardenFiles, presenterTake, seedPage } from './over-words-media.js';
+import { answer, click, count, intercept, okJson, rectOf, skip as noBrowser, sleep, startKit, textOf, type } from './v5-ui3-browser-kit.mjs';
 
 const skip = noBrowser || (locateFfmpeg() ? false : 'no ffmpeg');
 const WORDS = wordsOf(GARDEN_TALK);
@@ -38,9 +38,11 @@ async function prepare(db) {
     addFile(db, null, `ast_${key}`, kind, { onDisk: false, file: made[key].file, seconds: made[key].seconds, name: path.basename(made[key].file) });
     db.run('UPDATE assets SET created_at = ? WHERE id = ?', `2026-12-2${i}T10:00:00.000Z`, `ast_${key}`);
   });
+  // what the app's own capture makes of a page: it is put among his files when he asks for it below
+  const page = await seedPage(path.join(paths.uploads, 'garden'));
   const fresh = path.join(paths.data, 'new packets.png');
   fs.copyFileSync(made.packets.file, fresh);
-  return { contentId, fresh };
+  return { contentId, fresh, page };
 }
 
 const TARGETS = `[...document.querySelectorAll('.ovp :is(button, input, [role=slider]), .esel button, .ov-row button')]
@@ -295,6 +297,44 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
     await page.guards(1440);
   });
 
+  await t.test('a web page: its link, one press, and its picture stands over the words', async () => {
+    const asked = await intercept(page, '*/pages/capture', (request) => {
+      const { url, tall } = JSON.parse(request.postData);
+      assert.deepEqual([url, tall], ['https://example.org/seeds', true]);
+      const db = openDatabase(paths.db);
+      try { addFile(db, seed.contentId, 'ast_page', 'page_still', { onDisk: false, file: seed.page, name: 'example.org (2026-12-20).png' }); } finally { db.close(); }
+      return okJson({ asset: { id: 'ast_page' }, page: {} });
+    });
+    const word = await wordOf(2, 0);
+    await select(word, 6);
+    await click(page, '.esel [data-sel="over"]');
+    await click(page, '.ovp [data-ov-do="web"]');
+    await wait(`document.activeElement?.id === 'ov-weblink'`);
+    await click(page, '.ovp [data-ov-do="getpage"]');
+    await wait(`document.querySelector('.ovp .ov-web .fxp-note') !== null`);
+    await calm(1440, word, 'the link of a web page at 1440');
+    await seen('web-1440');
+    await click(page, '#ov-weblink');
+    await type(page, 'https://example.org/seeds');
+    await click(page, '.ovp [data-ov-do="getpage"]');
+    await says('It stands over these words now.');
+    await asked.off();
+    await wait(`document.querySelector('.ov-canvas')?.hidden === false && !document.querySelector('#e-video').paused`, 30_000);
+    await still();
+    await goTo(word + 2);
+    await sleep(300);
+    await seen('page-1440');
+    await page.guards(1440);
+    await click(page, '.ovp [data-ov-do="off"]');
+    await wait(`document.querySelector('.ovp') === null`);
+    await saved();
+    await wait(`document.querySelector('#e-touched')?.hidden === false`);
+    await click(page, '#e-touched');
+    await wait(`!document.querySelector('#e-video').paused`);
+    await seen('changed-1440');
+    await wait(`document.querySelector('#e-video').paused`, 20_000);
+  });
+
   for (const width of [1280, 1100, 760, 390, 320]) {
     await t.test(`${width}: the panel covers neither the picture nor the words, and every control can be hit`, async () => {
       await open(width);
@@ -303,9 +343,15 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
       await calm(width, first, `the one that is there at ${width}`);
       await seen(`there-${width}`);
       await click(page, '.ovp [data-ov-do="other"]');
-      await wait(`document.querySelectorAll('.ovp [data-ov-file]').length === 6 && [...document.querySelectorAll('.ovp .ov-file img')].every((i) => i.complete)`);
+      await wait(`document.querySelectorAll('.ovp [data-ov-file]').length === 7 && [...document.querySelectorAll('.ovp .ov-file img')].every((i) => i.complete)`);
       await calm(width, first, `his files at ${width}`);
       await seen(`files-${width}`);
+      if (width === 390) {
+        await click(page, '.ovp [data-ov-do="web"]');
+        await wait(`document.activeElement?.id === 'ov-weblink'`);
+        await calm(width, first, 'the link of a web page at 390');
+        await seen('web-390');
+      }
       await page.key('Escape', 'Escape', 27);
       await wait(`document.querySelector('.ovp') === null`);
     });

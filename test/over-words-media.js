@@ -3,7 +3,9 @@
 // Everything is made up and drawn here: no person, no real page.
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { ffmpeg } from '../src/media/ffmpeg.js';
+import { PAGE_TALL, capturePage } from '../src/media/page-capture.js';
 import { svgToPng } from '../src/media/slides.js';
 
 const svg = (w, h, body) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`;
@@ -79,4 +81,20 @@ export async function presenterTake(file, seconds) {
     '-filter_complex', '[1:v]scale=580:-2[me];[0:v][me]overlay=-20:H-h+14,format=yuv420p[v]', '-map', '[v]', '-map', '2:a', '-t', String(seconds), '-c:v', 'libx264', '-preset', 'veryfast', '-g', '15', '-c:a', 'aac', file]);
   fs.rmSync(wall);
   return file;
+}
+
+/** A made-up web page about seeds, taken by the app's own capture in the shape of the video: its file. Needs a browser. */
+export async function seedPage(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  const [source, out] = [path.join(dir, 'seeds.html'), path.join(dir, 'seeds.png')];
+  const row = (name, when, colour) => `<li><i style="background:${colour}"></i><b>${name}</b><span>${when}</span></li>`;
+  fs.writeFileSync(source, `<!doctype html><html><head><meta charset="utf-8"><title>When to sow</title><style>
+    body { margin: 0; background: #fff; color: #1d2a1c; font: 18px/1.5 Inter, Arial, sans-serif }
+    header { padding: 16px 24px; background: #2f7d4f; color: #fff; font-weight: 700 } main { padding: 24px } h1 { margin: 0 0 12px; font-size: 36px; line-height: 1.15 }
+    ul { margin: 20px 0; padding: 0; list-style: none } li { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; padding: 13px 0; border-bottom: 1px solid #d9e2d5 } i { width: 20px; height: 20px; border-radius: 50% } p { margin: 0 0 14px }
+  </style></head><body><header>The Seed Table</header><main><h1>When to sow what</h1><p>Six plants for a small garden, and the week each one likes best.</p>
+    <ul>${row('Peas', 'First week of March', '#7fae3b')}${row('Carrots', 'Third week of March', '#e08a1e')}${row('Lettuce', 'First week of April', '#a7c957')}${row('Tomatoes', 'Indoors, from March', '#c0342b')}${row('Beans', 'Middle of May', '#3b7a8c')}${row('Pumpkins', 'End of May', '#d9691e')}</ul>
+    <h2>Before you start</h2><p>Loosen the soil as deep as your hand. Water the row, not the leaves. Write the date on a stick beside it.</p><p>If a night is still cold, lay an old sheet over the bed until morning.</p><p>Seeds from last year grow too. Put ten on wet paper and count how many open.</p></main></body></html>`);
+  await capturePage({ url: pathToFileURL(source).href, out, ...PAGE_TALL, verifyUrl: async () => {}, allowFile: true });
+  return out;
 }

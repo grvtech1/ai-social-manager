@@ -9,7 +9,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PassThrough } from 'node:stream';
 import { CdpClient, PipeTransport, clearBrowserLeftovers, locateBrowser } from '../src/media/cdp.js';
-import { compactCapture, requestVerdict, capturePage, isBotWall } from '../src/media/page-capture.js';
+import { PAGE_TALL, compactCapture, requestVerdict, capturePage, isBotWall } from '../src/media/page-capture.js';
 import { decodeRgba, pngSize } from '../src/media/page-pixels.js';
 
 test('locateBrowser: ASM_BROWSER first, then Edge, then Chrome; null when none', () => {
@@ -155,6 +155,23 @@ test('capturePage (live browser): a page still with every word and its box, cook
     assert.equal(r.meta.fields.filter((f) => f[5]).length, 1, 'the filled-in date field is known');
     assert.equal(r.meta.fields.filter((f) => f[4] === 'textarea').length, 1, 'the empty text box is known (a re-creation can type into it)');
     assert.ok(r.meta.buttons.some((b) => b[4] === 'Submit'), 'the submit button with its label (not text on the page)');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+});
+
+test('capturePage (live browser): a page for the whole picture of the video is laid out as on a phone and has its shape', { skip: !LIVE && 'set ASM_TEST_BROWSER=1 with Edge or Chrome installed' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-cap-'));
+  try {
+    const html = path.join(dir, 'page.html');
+    fs.writeFileSync(html, `<!doctype html><html><head><style>.wide { display: none } @media (min-width: 700px) { .wide { display: block } }</style></head><body style="margin:0;font:18px/1.5 Arial">
+      <h1>A made-up page about seeds</h1><p class="wide">Only beside a wide window</p><p>${'Water them in the morning. '.repeat(20)}</p><div style="height:1500px"></div></body></html>`);
+    const out = path.join(dir, 'still.png');
+    const r = await capturePage({ url: pathToFileURL(html).href, out, ...PAGE_TALL, verifyUrl: async () => {}, allowFile: true });
+    assert.deepEqual(pngSize(out), { w: 1620, h: 2880 }, '9 to 16, as the video');
+    assert.deepEqual(r.meta.css, { w: 540, h: 960 });
+    const text = r.meta.words.map((w) => w[0]).join(' ');
+    assert.match(text, /A made-up page about seeds Water them/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }

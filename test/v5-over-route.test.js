@@ -294,3 +294,56 @@ test('leaving the screen saves the part he moved last', async () => {
   await s.settle();
   assert.deepEqual(starts(s), [1]);
 });
+
+const PAGE = Object.freeze({ id: 'ast_page', kind: 'page_still', name: 'example.org (2026-01-02).png', addedAt: '2026-01-02T10:00:00.000Z', moving: false, seconds: null, ai: false, url: '/files/uploads/pages/ast_page.png' });
+const LINK = 'https://example.org/seeds';
+/** The list of files with the form for a web page open, and a link in it. */
+async function linked(over) {
+  const s = await screen({ capture: async (body, add) => { add(PAGE); return PAGE; }, ...over });
+  await s.open(14, 19);
+  await s.press({ ovDo: 'web' });
+  s.typeWeb('url', ` ${LINK} `);
+  return s;
+}
+
+test('a web page: its link, one press, and its picture stands over the words', async () => {
+  const s = await screen();
+  await s.open(14, 19);
+  assert.doesNotMatch(s.html(), /data-ov-web=/, 'the form comes when he asks for it');
+  await s.press({ ovDo: 'web' });
+  assert.match(s.html(), /data-ov-do="web" aria-expanded="true"/);
+  assert.equal(s.focused.at(-1), '#ov-weblink');
+  await s.press({ ovDo: 'getpage' });
+  assert.match(s.text(), /Paste the full link of the page/);
+  assert.deepEqual(s.captured, [], 'no site is opened without a link');
+  const t = await linked();
+  t.typeWeb('top', 'Water them');
+  await t.press({ ovDo: 'getpage' });
+  await t.settle(); // the page, then the step in the queue
+  assert.deepEqual(t.captured, [{ url: LINK, top: 'Water them', tall: true }]);
+  assert.deepEqual(t.inserts(), [{ fromWord: 14, toWord: 19, look: 'file', file: file({ assetId: PAGE.id }) }]);
+  assert.match(t.text(), /Your picture over these words/);
+});
+
+test('a page that cannot be taken says so, and the link stays', async () => {
+  const s = await linked({ capture: async () => { throw Object.assign(new Error('blocked'), { code: 'capture_blocked' }); } });
+  await s.press({ ovDo: 'getpage' });
+  assert.match(s.text(), /This site does not let the app in\. Paste the link of another page\./);
+  assert.match(s.html(), new RegExp(`value=" ${LINK} "`));
+  assert.deepEqual(s.inserts(), []);
+});
+
+test('while the page is taken he can go on: a picture that comes too late is among his files, and changes nothing', async () => {
+  let come;
+  const s = await linked({ capture: (body, add) => new Promise((done) => { come = () => { add(PAGE); done(PAGE); }; }) });
+  await s.press({ ovDo: 'getpage' });
+  assert.match(s.text(), /This can take a minute/);
+  await s.press({ ovDo: 'getpage' });
+  assert.equal(s.captured.length, 1, 'one page at a time');
+  await s.press({ ovFile: CLIP.id });
+  come();
+  await s.settle();
+  assert.deepEqual(s.inserts().map((x) => x.file.assetId), [CLIP.id]);
+  await s.press({ ovDo: 'other' });
+  assert.match(s.html(), /data-ov-file="ast_page"/);
+});

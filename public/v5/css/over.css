@@ -24,6 +24,10 @@
 .ov-new .ov-pic { background: none; border: 2px dashed var(--ctl-line); box-shadow: none; }
 .ov-new:is(:hover, :focus-visible) .ov-pic { background: var(--cream); }
 
+/* the link of a web page, on its own strip between the search and the files */
+.ov-web { padding: 10px 12px 12px; background: var(--cream); }
+.ov-web:empty { display: none; }
+
 /* ---- which part plays ---- */
 .ov-part, .ov-where { display: grid; gap: 6px; min-width: 0; }
 .ov-at { font-variant-numeric: tabular-nums; }

@@ -3,6 +3,7 @@
 // (css/effects.css .fxp), its own looks are css/over.css.
 import { html } from '../../core/html.js';
 import { fmt } from '../../strings/en.js';
+import { FX } from '../../strings/en.effects.js';
 import { OVER } from '../../strings/en.over.js';
 import { icon } from '../../ui/icons.js';
 import { kindText, momentText, nameText, ownPicture, pictureOf, secondsText, stripOf } from './over.model.js';
@@ -25,19 +26,28 @@ function fileView(item, { current, busy }) {
   return html`<li class="ov-file"><button type="button" data-ov-file="${item.id}" aria-label="${nameText(item)}. ${kindText(item)}${here ? `. ${OVER.inUse}` : ''}"${off ? html` aria-disabled="true"` : ''}><span class="ov-pic">${shown ? html`<img src="${shown}" alt="" loading="lazy" decoding="async">` : ''}${item.moving ? html`<span class="ov-len">${item.seconds ? momentText(Math.round(item.seconds)) : icon('play', { small: true })}</span>` : ''}${here ? html`<span class="ov-use">${OVER.inUse}</span>` : ''}</span><span class="nm" aria-hidden="true">${nameText(item)}</span></button>${item.why ? html`<p class="fxc-why">${item.why}</p>` : ''}</li>`;
 }
 
+/** The link of a web page and, if he wants, the words to start at. web: over.web.js form(). */
+function webView({ url, top, busy, said }) {
+  const W = FX.web;
+  return html`<label class="lb" for="ov-weblink">${W.link}</label><input type="text" inputmode="url" id="ov-weblink" data-ov-web="url" value="${url}" maxlength="500" autocomplete="off" spellcheck="false">
+<label class="lb" for="ov-webtop">${OVER.webTop}</label><input type="text" id="ov-webtop" data-ov-web="top" value="${top}" maxlength="200" autocomplete="off">
+<button type="button" class="btn k" data-ov-do="getpage"${busy ? html` aria-disabled="true" aria-busy="true"` : ''}>${busy ? W.getting : W.get}</button><p class="fxp-help">${busy ? W.wait : OVER.webHow}</p>${said ? html`<p class="fxp-note" role="alert">${said}</p>` : ''}`;
+}
+
 /**
  * head: { on, seconds, say }; list: { files, next, q, busy ('list' | 'older' | 'putting' | ''), why }; `current`: the
- * file that is there already (he chooses another one); `ways`: more ways to get one (markup).
+ * file that is there already (he chooses another one); `web`: the form for a web page (over.web.js).
  */
-export function chooseView(head, { files = [], next = null, q = '', busy = '', why = '' } = {}, { current = null, ways = '' } = {}) {
-  const bring = html`<li class="ov-file"><button type="button" class="ov-new" data-ov-do="bring"><span class="ov-pic">${icon('upload')}</span><span class="nm">${OVER.bring}</span></button></li>`;
+export function chooseView(head, { files = [], next = null, q = '', busy = '', why = '' } = {}, { current = null, web = { open: false } } = {}) {
+  const tile = (to, art, name, more = '') => html`<li class="ov-file"><button type="button" class="ov-new" data-ov-do="${to}"${more}><span class="ov-pic">${icon(art)}</span><span class="nm">${name}</span></button></li>`;
+  const ways = html`${tile('bring', 'upload', OVER.bring)}${tile('web', 'web', OVER.web, html` aria-expanded="${web.open}"`)}`;
   const none = busy || why ? '' : files.length ? '' : html`<p class="ov-none">${q ? fmt(OVER.nothing, { q }) : OVER.none}</p>`;
   const wait = busy === 'list' ? html`<p class="ov-none">${OVER.reading}</p>` : '';
   const failed = why ? html`<p class="fxp-note" role="alert">${fmt(OVER.readFailed, { why })} <button type="button" class="link" data-ov-do="again">${OVER.again}</button></p>` : '';
   const older = next ? html`<button type="button" class="btn sm" data-ov-do="older"${busy ? html` aria-disabled="true"` : ''}>${busy === 'older' ? OVER.olderBusy : OVER.older}</button>` : '';
   return sheet({ title: OVER.title, ...head }, html`<label class="ov-find"><span class="lb">${OVER.find}</span><input type="search" data-ov-find value="${q}" maxlength="80" autocomplete="off"></label>
-<ul class="ov-files"${busy ? html` aria-busy="true"` : ''} aria-label="${OVER.yours}">${bring}${files.map((f) => fileView(f, { current, busy: busy === 'putting' }))}</ul>${wait}${none}${failed}
-${older}${ways}${current ? html`<button type="button" class="link" data-ov-do="back">${OVER.back}</button>` : ''}`);
+<div class="fxp-web ov-web">${web.open ? webView(web) : ''}</div><ul class="ov-files"${busy ? html` aria-busy="true"` : ''} aria-label="${OVER.yours}">${ways}${files.map((f) => fileView(f, { current, busy: busy === 'putting' }))}</ul>${wait}${none}${failed}
+${older}${current ? html`<button type="button" class="link" data-ov-do="back">${OVER.back}</button>` : ''}`);
 }
 
 // ---- the one that is there ----

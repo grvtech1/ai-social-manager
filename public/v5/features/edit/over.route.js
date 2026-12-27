@@ -13,6 +13,7 @@ import { fewerWords, isOver, marksOf, offCommand, partOf, pictureOf, putCommands
 import { createOverStage } from './over.stage.js';
 import { keyOf, shownOver, standingAt } from './over.stage.model.js';
 import { adjustView, chooseView, lostView, waitView, wordsView } from './over.view.js';
+import { createOverWeb } from './over.web.js';
 
 const ONE_COLUMN = '(max-width: 1100px)';
 const CALM = '(prefers-reduced-motion: reduce)';
@@ -58,6 +59,8 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     onRead: (assetId, read) => files.learn(assetId, read), onReady: () => playSoon(),
     onTrouble: (assetId) => { cannotPlay = new Set([...cannotPlay, assetId]); draw(); },
   });
+
+  const web = createOverWeb({ api, id, signal, changed: () => draw(), words: () => (ui.mode === 'choose' ? ui.words : null), arrived: (assetId) => arrived(assetId) });
 
   // ---- what it is about ----
   const standing = (at) => (at === null ? null : state().doc.inserts.find((x) => x.fromWord === at) ?? null);
@@ -106,7 +109,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     }
     const { taken, ...list } = files.list();
     if (taken) return wordsView(head(ui.words), { why: taken });
-    return chooseView({ ...head(ui.words), ...(putting ? { say: OVER.choosing } : {}) }, { ...list, busy: putting ? 'putting' : list.busy }, { current: mine()?.file.assetId ?? null });
+    return chooseView({ ...head(ui.words), ...(putting ? { say: OVER.choosing } : {}) }, { ...list, busy: putting ? 'putting' : list.busy }, { current: mine()?.file.assetId ?? null, web: web.form() });
   }
 
   /** Said to a screen reader, a moment later so that it is heard. */
@@ -232,11 +235,12 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
   function adding(on) {
     if (on === Boolean(adder) || adder?.busy()) return;
     if (!on) { adder.destroy(); adder = null; return; }
-    adder = makeAdder({ page: $('.edit-page'), dialog: $('#e-ovadd'), calls: filesApi(api), say: tell, only: ONLY_SEEN, doc: page, win, added: async (assetId) => {
-      if (!assetId || signal.aborted || ui.mode !== 'choose') return;
-      await read();
-      if (!signal.aborted) choose(assetId);
-    } });
+    adder = makeAdder({ page: $('.edit-page'), dialog: $('#e-ovadd'), calls: filesApi(api), say: tell, only: ONLY_SEEN, doc: page, win, added: (assetId) => (assetId && !signal.aborted && ui.mode === 'choose' ? arrived(assetId) : null) });
+  }
+  /** A new file of his, for the words he chose: it stands over them at once. */
+  async function arrived(assetId) {
+    await read();
+    if (!signal.aborted) choose(assetId);
   }
 
   // ---- changes: one step each ----
@@ -328,13 +332,19 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
   on('pointermove', (ev) => { if (held) drag(ev); });
   on('pointerup', letGo);
   on('pointercancel', letGo);
-  on('input', (ev) => { if ('ovFind' in (ev.target.dataset ?? {})) files.find(ev.target.value); });
+  on('input', (ev) => {
+    const d = ev.target.dataset ?? {};
+    if ('ovFind' in d) files.find(ev.target.value);
+    else if (d.ovWeb) web.type(d.ovWeb, ev.target.value);
+  });
   signal.addEventListener('abort', () => { save(); adder?.destroy(); }, { once: true });
 
   // ---- presses and keys ----
   const DOS = {
     close: () => close(),
     bring: () => adder?.choose(),
+    web: () => { web.toggle(); if (web.form().open) focus = '#ov-weblink'; },
+    getpage: () => { web.get(); },
     again: () => files.again(),
     older: () => files.older(),
     back: () => { set({ mode: 'adjust', words: null }); focus = FIRST.adjust; },
@@ -371,6 +381,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
       if (moving()) { DOS.stay(); draw(); } else close();
       return true;
     }
+    if (ev.key === 'Enter' && ev.target.dataset?.ovWeb) { ev.preventDefault(); DOS.getpage(); draw(); return true; }
     if (!ev.target.closest?.('[data-ov-strip]') || ev.ctrlKey || ev.metaKey) return false;
     const part = partNow(mine());
     const to = { Home: 0, End: part?.latest }[ev.key] ?? (STEPS[ev.key] ? part?.start + STEPS[ev.key] * (ev.shiftKey ? 1 : 0.1) : null);

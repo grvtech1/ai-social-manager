@@ -8,9 +8,10 @@ import { CLIP, LAY, PICTURE, PLACES, WORDS, world } from './v5-over-fixture.js';
 const settle = async () => { for (let i = 0; i < 8; i += 1) await new Promise((done) => { setImmediate(done); }); };
 const node = (extra = {}) => ({ innerHTML: '', textContent: '', open: false, contains: () => false, querySelector: () => null, focus() {}, classList: { toggle() {} }, ...extra });
 
-/** over: { inserts, cut, files, answer (more of the app's answer), refuse (text), calm, dialogOpen, asked(command) }. */
+/** over: { inserts, cut, files, answer (more of the app's answer), refuse (text), calm, dialogOpen, asked(command),
+ * capture(body, add) -> the asset of a web page, which add(file) puts among his files }. */
 export async function screen(over = {}) {
-  const files = over.files ?? [CLIP, PICTURE];
+  const files = [...(over.files ?? [CLIP, PICTURE])];
   let clockNow = 0;
   let timers = [];
   const focused = [];
@@ -35,10 +36,12 @@ export async function screen(over = {}) {
   const rebuild = (next) => { pkg = next; ({ doc, clock } = world({ inserts: pkg.editSettings?.inserts, cut: over.cut })); };
   let range = null;
   const asked = [];
+  const captured = [];
   const sent = [];
   let refuse = over.refuse ?? '';
   const known = new Map(files.map((f) => [f.id, f]));
-  const api = async (method, path) => {
+  const api = async (method, path, body) => {
+    if (path.endsWith('/pages/capture')) { captured.push(body); return { asset: await over.capture(body, (file) => { files.unshift(file); known.set(file.id, file); }) }; }
     asked.push(Object.fromEntries(new URL(`http://app${path}`).searchParams));
     const used = doc.inserts.filter((x) => x.look === 'file').map((x) => known.get(x.file.assetId)).filter(Boolean);
     return { taken: null, places: PLACES, lay: LAY, used, files, next: null, ...(typeof over.answer === 'function' ? over.answer(asked.at(-1)) : over.answer) };
@@ -80,7 +83,7 @@ export async function screen(over = {}) {
   const tell = (type, ev) => { for (const fn of listeners[type] ?? []) fn(ev); };
   const target = (sel) => ({ closest: (s) => (s === sel ? strip : null) });
   return {
-    me, asked, sent, told, focused, stage, adders, player, only, video, settle, slots,
+    me, asked, captured, sent, told, focused, stage, adders, player, only, video, settle, slots,
     html: () => slots['#e-ov'].innerHTML,
     text: () => slots['#e-ov'].innerHTML.replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim(),
     inserts: () => doc.inserts.map(({ fromWord, toWord, look, file }) => ({ fromWord, toWord, look, file })),
@@ -100,6 +103,7 @@ export async function screen(over = {}) {
     move: (share) => tell('pointermove', { clientX: 100 + 300 * share }),
     async up() { tell('pointerup', {}); await settle(); },
     type: (value) => tell('input', { target: { dataset: { ovFind: '' }, value } }),
+    typeWeb: (name, value) => tell('input', { target: { dataset: { ovWeb: name }, value } }),
     async pass(ms) { clockNow += ms; const due = timers.filter((t) => t.at <= clockNow); timers = timers.filter((t) => t.at > clockNow); for (const t of due) t.fn(); await settle(); },
     async undo() { rebuild(past.pop()); me.draw(); await settle(); },
     leave: () => stop.abort(),

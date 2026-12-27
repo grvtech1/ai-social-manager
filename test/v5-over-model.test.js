@@ -2,7 +2,7 @@
 // sends (public/v5/features/edit/over.model.js). Made-up words and files.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fewerWords, kindText, marksOf, momentText, offCommand, partOf, pictureOf, putCommands, quoteOf, secondsOn, setCommand, startIn, stripOf, wordsFor, wordsOfLine } from '../public/v5/features/edit/over.model.js';
+import { fewerWords, kindText, marksOf, momentText, nameText, offCommand, partOf, pictureOf, putCommands, quoteOf, secondsOn, setCommand, startIn, stripOf, wordsFor, wordsOfLine } from '../public/v5/features/edit/over.model.js';
 import { OVER } from '../public/v5/strings/en.over.js';
 import { CLIP, PICTURE, world } from './v5-over-fixture.js';
 
@@ -123,4 +123,10 @@ test('the pictures of a file: a still of a clip, a picture as it is, the strip o
 test('times and kinds in words', () => {
   assert.deepEqual([momentText(12), momentText(12.4), momentText(0), momentText(75.96), momentText(59.99)], ['0:12', '0:12.4', '0:00', '1:16', '1:00']);
   assert.deepEqual([kindText(CLIP), kindText({ ...CLIP, seconds: null }), kindText(PICTURE)], ['Clip, 30 s', 'Clip', 'Picture']);
+});
+
+test('a file is called by its name; a shot saved for a script line has none a person would know', () => {
+  assert.deepEqual([nameText(CLIP), nameText({ ...CLIP, name: '' })], [CLIP.name, OVER.noName]);
+  assert.equal(nameText({ ...CLIP, kind: 'ai_video', name: 'shot-s3.mp4' }), 'A shot you saved for your script');
+  assert.equal(nameText({ ...CLIP, name: 'shot-s3.mp4' }), 'shot-s3.mp4', 'his own file keeps its name');
 });
