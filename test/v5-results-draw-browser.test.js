@@ -20,6 +20,8 @@ function prepare(db) {
     nowIso(), nowIso().slice(0, 10), nowIso().slice(0, 7));
   const approved = db.all("SELECT DISTINCT content_id FROM approvals WHERE decision = 'approved' LIMIT 3");
   for (const { content_id: id } of approved) db.run('UPDATE approvals SET minutes_spent = 40 WHERE content_id = ?', id);
+  // Every seeded render is 1 s long: give half of them another length, so there are two groups to open.
+  db.run('UPDATE renders SET duration_s = 40 WHERE rowid % 2 = 0');
   return { top: top.id };
 }
 
@@ -40,6 +42,7 @@ test('Results as a drawing', { skip, timeout: 420_000 }, async (t) => {
     for (const width of [1440, 390]) {
       await page.size(width);
       await page.go('#/results', ready);
+      await page.evalJs('document.querySelectorAll(".res-fold").forEach((d) => { d.open = true; })'); // the later parts are folded now
       await toMoney(page);
       assert.equal(await count(page, '.dw-ring'), 1, 'one red mark');
       assert.match(await textOf(page, '.dw-row.is-mark'), /4,200[\s\S]*far above the rest/);
@@ -77,6 +80,7 @@ test('Results as a drawing', { skip, timeout: 420_000 }, async (t) => {
     await click(page, '[data-ra-more]');
     await shot('results-draw-asked-390');
     await page.go('#/results', ready);
+    await page.evalJs('document.querySelectorAll(".res-fold").forEach((d) => { d.open = true; })'); // the later parts are folded now
     assert.ok((await textOf(page, '.ra')).includes(ASKED.had), 'it is not offered a second time');
 
     // A bar opens its video.
@@ -93,6 +97,7 @@ test('Results as a drawing', { skip, timeout: 420_000 }, async (t) => {
     let fail = true;
     const held = await intercept(page, EFFICIENCY, () => (fail ? errorJson(500, 'internal', 'no') : 'pass'));
     await page.go('#/results', ready);
+    await page.evalJs('document.querySelectorAll(".res-fold").forEach((d) => { d.open = true; })'); // the later parts are folded now
     await toMoney(page, '[data-rc-retry]');
     assert.ok((await textOf(page, '#rc-body')).includes(COST.failed));
     assert.ok(!(await textOf(page, '#rc-body')).includes(COST.nothing));
@@ -107,6 +112,7 @@ test('Results as a drawing', { skip, timeout: 420_000 }, async (t) => {
     // An answer without the dates of the numbers or the questions: both are said as unread.
     const changed = await rewrite(page, '*/api/analytics/summary', (data) => ({ ...data, viewsByPlatform: null, audienceQuestions: null }));
     await page.go('#/results', 'document.querySelector(".dw-row") !== null');
+    await page.evalJs('document.querySelectorAll(".res-fold").forEach((d) => { d.open = true; })'); // the later parts are folded now
     assert.ok((await textOf(page, '#dw-fresh')).includes(FRESH.failed));
     assert.ok((await textOf(page, '.ra')).includes(ASKED.unread));
     await changed.off();

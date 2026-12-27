@@ -175,6 +175,7 @@ export function createDue({ slot, api, live, onSaved = () => {}, timers = global
       open = true;
       draw();
       (body.querySelector('[data-due-ask]') ?? body.querySelector('input'))?.focus();
+      slot.scrollIntoView?.({ block: 'nearest' }); // the whole form comes into sight, not only its first button
     } else if (print) {
       picked = print.dataset.duePick;
       errors = [];

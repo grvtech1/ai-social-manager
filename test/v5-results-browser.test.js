@@ -107,21 +107,19 @@ async function fromHome(b, server, width) {
     await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
   }
   await wait('location.hash === "#/results" && !!document.querySelector("#res-ranks")');
-  assert.equal(await js('document.querySelector("h1").textContent'), 'Results');
+  assert.match(await js('document.querySelector("h1").textContent'), /views on |No best video/); // the headline says the state
   assert.equal(await js(`document.querySelectorAll('${link}').length`), 1);
   assert.equal(await js('document.querySelector("[data-platform][aria-pressed=true]").dataset.platform'), 'youtube');
 }
 
 async function checkLayout(b, width, summary, before) {
   const { js } = b;
-  // Posts that wait for their numbers lie on top of the page. On a wide screen the answer is still in sight under that slip; a phone shows
-  // the slip first, with its first box, and the answer follows.
-  await b.wait('!!document.querySelector("#res-due .res-due-sheet")');
+  // Polish round (27 Dec): the page opens with a result; the numbers that are due are one line until asked.
+  await b.wait('!!document.querySelector("[data-due-open]")');
   const inSight = selector => js(`document.querySelector("${selector}").getBoundingClientRect().bottom < innerHeight`);
-  if (width < 600) assert.ok(await inSight('#res-due .res-due-row input'), 'the first box to type in is on the first screen');
-  else assert.ok(await inSight('[data-lead]'), 'the answer is on the first screen');
-  assert.equal(await js('document.querySelector(".res-more").open'), false);
-  await js('document.querySelector(".res-more").open = true');
+  assert.ok(await inSight('[data-lead]'), 'the answer is on the first screen');
+  assert.equal(await js('document.querySelectorAll(".res-fold[open]").length'), 0);
+  await js('document.querySelectorAll("[data-res-fold=more], [data-res-fold=cost]").forEach(d => { d.open = true })');
   // The groups stand on the page itself, each of the four ways; the drawing has a bar to press.
   assert.deepEqual(await js('[...document.querySelectorAll(".rg-block h3")].map(e => e.textContent)'), ['By length', 'By series', 'By topic', 'By opening']);
   assert.ok(await js('document.querySelectorAll(".dw-row a").length > 0'));

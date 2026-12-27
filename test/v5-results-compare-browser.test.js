@@ -56,6 +56,7 @@ const noScroll = async (page, width) => assert.ok(await page.evalJs('document.do
 
 /** The seeded app has more than 20 videos: show them all, then tick the two invented ones. */
 async function pickTwo(page) {
+  await page.evalJs('document.querySelector("[data-res-fold=all]").open = true'); // All your videos is a folded line now
   if (await page.evalJs('document.querySelector("[data-more]") !== null')) await click(page, '[data-more]');
   for (const id of [ONE, TWO]) await click(page, `[data-pick="${id}"]`);
 }

@@ -119,7 +119,7 @@ describe('v5 Home in the browser', { skip }, () => {
       assert.equal(await evalJs('document.querySelector("link[href*=\'/v2/css\']")'), null, 'no v2 CSS');
       assert.deepEqual(await evalJs('window.__csp'), []);
       assert.deepEqual(errors, []);
-      assert.match(await evalJs('document.querySelector("h1").textContent'), /^My videos \d+ videos$/);
+      assert.match(await evalJs('document.querySelector("h1").textContent'), /^(My videos|\d+ videos? needs? you|\d+ posts? did not go out) \d+ videos?$/);
       assert.equal(await evalJs('document.querySelector(".looks-more").open'), false, 'the looks are closed');
       await evalJs('document.querySelector(".looks-more summary").click()');
       assert.equal(await evalJs('document.querySelectorAll(".lk").length'), 6);

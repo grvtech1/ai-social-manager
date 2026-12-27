@@ -31,7 +31,7 @@ export function bestView(m, { start = false } = {}) {
   }
   const href = `#/post/${encodeURIComponent(m.id)}`;
   return html`<section class="res-best">
-    <a class="res-best-pic" href="${href}" tabindex="-1" aria-hidden="true" data-best-pic="${m.id}"><span${lang(m.title)}>${m.title}</span></a>
+    <div class="res-best-pic" aria-hidden="true" data-best-pic="${m.id}"><span${lang(m.title)}>${m.title}</span></div>
     <div><p class="res-kicker">${T.kicker}</p><h1 data-lead tabindex="-1">${headline(m)}</h1>
       <p class="res-best-name"><a class="link" href="${href}"${lang(m.title)}>${m.title}</a> <small>${day(m.publishedAt)}</small></p></div></section>`;
 }
