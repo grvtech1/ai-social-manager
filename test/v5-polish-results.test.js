@@ -70,6 +70,16 @@ test('one very big video is cut, the others get a scale of their own, and a line
   assert.equal(drawModel(many([50, 0, 0]), 'youtube', 'views').cut, null, 'zeros give no scale');
 });
 
+test('a long number gets a wider column in every row, and the bar of the named video is the marked one', () => {
+  const pick = { platform: 'youtube', metric: 'views' };
+  const posts = many([124000, 245, 232]);
+  const out = String(drawBody(posts, pick, false, bestModel(posts, now)));
+  assert.match(out, /class="dw-chart dw-long"/);
+  assert.equal(out.split(' is-lead').length - 1, 1);
+  assert.match(out, /is-lead"><a href="#\/post\/v0"/);
+  assert.doesNotMatch(String(drawBody(many([395, 245, 232]), pick, false)), /dw-long|is-lead/);
+});
+
 test('views are whole numbers', () => {
   const html = String(drawBody(many([200, 210, 255, 265]), { platform: 'youtube', metric: 'views' }, false));
   assert.match(html, /usual 233/);

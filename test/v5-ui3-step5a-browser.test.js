@@ -69,9 +69,10 @@ test('UI3 step 5a: Videos, Home "Later", Results and Settings', { skip, timeout:
       try {
         await page.go('#/results', 'document.querySelector("[data-lead]") !== null');
         assert.equal(await page.evalJs('document.title'), 'Results · AI PopUp');
-        const lead = await textOf(page, '[data-lead]');
+        // Polish round (27 Dec): the page opens with the best video; what to make next stands beside it, still on the first screen.
+        const lead = await textOf(page, '#res-next-title');
         assert.ok(lead.includes('News') && !lead.includes(N.few), lead);
-        assert.ok(await inView(page, '[data-lead]'), 'the answer is on the first screen');
+        assert.ok(await inView(page, '#res-next-title'), 'the answer is on the first screen');
         assert.ok(await count(page, '.res-kind') >= 2);
         await shot(`step5a-results-${width}`);
         const pick = (n) => `.res-video:nth-child(${n}) [data-pick]`;
@@ -98,7 +99,10 @@ test('UI3 step 5a: Videos, Home "Later", Results and Settings', { skip, timeout:
       const changed = await rewrite(page, '*/api/analytics/summary*', (s) => ({ ...s, posts: twoKinds(s).posts.slice(0, 6), byTopic: [], byOpening: [] }));
       try {
         await page.go('#/results', 'document.querySelector("[data-lead]") !== null');
-        assert.equal(await textOf(page, '[data-lead]'), N.few);
+        // Polish round (27 Dec): when neither a best video nor a next step can be named, one sheet says it once.
+        assert.equal(await textOf(page, '[data-lead]'), STRINGS.results.top.noName);
+        assert.ok((await textOf(page, '.res-best-none p')).length > 10, 'what is missing is said');
+        assert.equal(await count(page, '.res-kind, .res-next'), 0, 'no invented lead');
         await shot(`step5a-results-few-${width}`);
       } finally { await changed.off(); }
     });

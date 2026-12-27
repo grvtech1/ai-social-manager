@@ -1,5 +1,6 @@
 // Results: the presses of the drawing and of the groups under it, which follow the same platform and number.
 import { defaultPick, folded, drawModel, nextPick, metricsFor } from './draw.model.js';
+import { bestModel } from './best.model.js';
 import { drawBody, drawSaid, freshView } from './draw.view.js';
 import { seriesNames } from './groups.model.js';
 import { groupsBody } from './groups.view.js';
@@ -25,7 +26,7 @@ export function createDraw({ view, posts, byPlatform, draw, live, now, series: l
     place.innerHTML = markup;
     return true;
   };
-  const bars = () => put('#dw-body', () => drawBody(posts, pick, open));
+  const bars = () => put('#dw-body', () => drawBody(posts, pick, open, bestModel(posts, now)));
   // A group he opened stays open through a redraw.
   function groups() {
     const wasOpen = [...view.querySelectorAll('#rg-body details[open]')].map(d => d.dataset.fold);

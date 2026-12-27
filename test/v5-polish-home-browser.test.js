@@ -101,8 +101,31 @@ test('the polished screens', { skip, timeout: 540_000 }, async (t) => {
       assert.equal(await sideways(page), 0);
       const [card, box] = [await firstTop(page, '.hnow'), await firstTop(page, '#topic')];
       assert.equal(width === 390 ? card < box : box < card, true, `the order at ${width}`);
+      if (width === 1440) {
+        const tops = await page.evalJs('[".hm .choose-make", ".hm .id-ways"].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().top))');
+        assert.ok(Math.abs(tops[0] - tops[1]) < 12, `the line under the box and the stories share a line: ${tops}`);
+      }
       await shot(`polish-home-${width}`);
       await page.guards(width);
+    }
+  });
+
+  await t.test('a long number never breaks inside its ring, at 390 and 320', async () => {
+    const top = db("SELECT p.id FROM posts p JOIN content_items c ON c.id = p.content_id WHERE p.platform = 'youtube' AND p.state = 'published' AND c.sample = 0 ORDER BY p.published_at DESC LIMIT 1")[0];
+    for (const [views, words] of [[12400, '12,400'], [124000, '1,24,000']]) {
+      db("UPDATE metric_observations SET value = ? WHERE post_id = ? AND metric = 'views'", views, top.id);
+      for (const width of [390, 320]) {
+        await page.size(width);
+        await page.go('#/results', RESULTS);
+        const at = await page.evalJs(`(() => { const row = document.querySelector('.dw-row.is-mark'); const n = row.querySelector('.dw-value strong'); row.scrollIntoView({ block: 'center' });
+          return { words: n.textContent, lines: n.getClientRects().length, high: n.getBoundingClientRect().height, wide: n.getBoundingClientRect().width, ring: row.querySelector('.dw-ring').getBoundingClientRect().width,
+            right: row.querySelector('.dw-ring').getBoundingClientRect().right, view: document.documentElement.clientWidth }; })()`);
+        assert.equal(at.words, words);
+        assert.ok(at.lines === 1 && at.high < 30, `one line at ${width}: ${JSON.stringify(at)}`);
+        assert.ok(at.ring >= at.wide && at.right <= at.view, `the ring goes round the number: ${JSON.stringify(at)}`);
+        assert.equal(await sideways(page), 0);
+        await shot(`polish-results-long-${views}-${width}`);
+      }
     }
   });
 
@@ -146,6 +169,10 @@ test('the polished screens', { skip, timeout: 540_000 }, async (t) => {
       await page.go('#/calendar', 'document.querySelector(".cal-week .cal-add") !== null');
       assert.equal(await page.evalJs('document.querySelector(".cal-day").getAttribute("aria-current")'), 'date');
       assert.equal(await count(page, '.cal-week .cal-add.y'), 1);
+      const sizes = await page.evalJs('[...document.querySelectorAll(".cal-week .cal-add")].map((e) => Math.round(e.offsetHeight))');
+      assert.equal(new Set(sizes).size, 1, `every "+ Add" is one size: ${sizes}`);
+      const covered = await page.evalJs('[...document.querySelectorAll(".cal-week .cal-line .hst + .ti")].filter((t) => t.getBoundingClientRect().top < t.previousElementSibling.getBoundingClientRect().bottom).map((t) => t.textContent)');
+      assert.deepEqual(covered, [], 'no stamp lies on a title');
       assert.equal(await sideways(page), 0);
       await shot(`polish-calendar-${width}`);
       await page.guards(width);

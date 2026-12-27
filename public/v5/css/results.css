@@ -181,7 +181,7 @@ html:has(.res-pick-bar:not(:empty)) { scroll-padding-bottom: 8rem; }
 .res-due.closed > h2 { font-size: 18px; }
 .results:has(.res-due-desk) .res-top .btn.y { background: var(--card); color: var(--ink); border: 1px solid var(--ink); box-shadow: none; }
 
-.res-folds { display: grid; gap: 10px; margin-top: 26px; }
+.res-folds { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 26px; }
 .res-fold { min-width: 0; background: var(--card); box-shadow: var(--sh-flat); }
 .res-fold > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-height: 44px; padding: 13px var(--inset); cursor: pointer; }
 .res-fold > summary::before { content: "+"; width: 12px; font-size: 20px; font-weight: 700; line-height: 1; }
