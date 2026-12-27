@@ -13,6 +13,9 @@ export function wordFrames({ start, end }) {
 export const overlaps = (a, b) => a.startFrame < b.startFrame + b.frames && b.startFrame < a.startFrame + a.frames;
 export const holds = (range, frame) => frame >= range.startFrame && frame < range.startFrame + range.frames;
 
+/** Whether the page close-up of a scene covers part frame k: no video picture is read or shown on it. */
+export const covers = (scene, k) => Boolean(scene.page) && k >= scene.page.at && k < scene.page.at + scene.page.frames;
+
 /** The frame of the video that input `role` of a part shows on part frame k: its real frames, then the last (or first) held. */
 export function sourceFrame(part, role, k) {
   const { first, count } = part.inputs[role];

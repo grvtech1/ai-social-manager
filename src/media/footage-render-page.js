@@ -1,14 +1,28 @@
 // Runs in the render's private browser (served by footage-render-server.js, never imported by Node). footage-render.js
-// calls it one frame at a time: the input frames come in as raw bytes, the drawn frame goes back the same way.
+// calls it one frame at a time: the input frames come in as raw bytes, the drawn frame goes back the same way. It is not
+// waited for: at most one drawn frame is on its way while the next is drawn, and flush() waits for the last.
 const canvas = document.createElement('canvas');
 let compositor = null;
 let size = null;
-let drawn = null; // the pixels of the frame just drawn, reused
+let drawn = null; // two pictures, reused: one is on its way back while the next is read
+let sending = null; // the picture on its way: resolves to null, or to what went wrong
 
 async function bytes(path) {
   const response = await fetch(path);
   if (!response.ok) throw new Error(`A picture could not be read (${response.status}).`);
   return new Uint8Array(await response.arrayBuffer());
+}
+
+const handBack = (k, body) => fetch(`out/${k}`, { method: 'POST', body }).then(
+  (sent) => (sent.ok ? null : new Error(`A drawn frame could not be handed back (${sent.status}).`)),
+  (error) => error,
+);
+
+/** Waits until the picture on its way is there; throws what went wrong with it. */
+async function handedBack() {
+  const failed = await sending;
+  sending = null;
+  if (failed) throw failed;
 }
 
 /** A made-up picture with every value of every channel, sharp against its neighbours. */
@@ -30,7 +44,7 @@ window.host = {
     const { createCompositor } = await import('./fx/runtime/index.js');
     size = { width, height };
     compositor = createCompositor(canvas, size);
-    drawn = new Uint8Array(width * height * 4);
+    drawn = [0, 1].map(() => new Uint8Array(width * height * 4));
     return compositor.info;
   },
 
@@ -39,9 +53,10 @@ window.host = {
     const picture = pattern(size);
     await compositor.load(part);
     compositor.draw(0, { a: picture }, { moments: 1 });
-    compositor.read(drawn);
+    const [back] = drawn;
+    compositor.read(back);
     let worst = 0;
-    for (let i = 0; i < drawn.length; i += 1) if (i % 4 !== 3) worst = Math.max(worst, Math.abs(drawn[i] - picture.data[i]));
+    for (let i = 0; i < back.length; i += 1) if (i % 4 !== 3) worst = Math.max(worst, Math.abs(back[i] - picture.data[i]));
     return worst;
   },
 
@@ -65,11 +80,22 @@ window.host = {
       // one pixel read back: the chip has finished drawing, so the time is the drawing's own
       canvas.getContext('webgl2').readPixels(0, 0, 1, 1, WebGL2RenderingContext.RGBA, WebGL2RenderingContext.UNSIGNED_BYTE, new Uint8Array(4));
       const t2 = performance.now();
-      compositor.read(drawn);
+      const picture = drawn[k % 2];
+      compositor.read(picture);
       if (compositor.isLost()) throw new Error('The graphics chip was lost.');
-      const sent = await fetch(`out/${k}`, { method: 'POST', body: drawn });
-      if (!sent.ok) throw new Error(`A drawn frame could not be handed back (${sent.status}).`);
+      await handedBack(); // the one before is there: they arrive in order, and never more than one is on its way
+      sending = handBack(k, picture);
       return { moments: made.moments, inMs: t1 - t0, drawMs: t2 - t1, outMs: performance.now() - t2 };
+    } catch (error) {
+      return { error: String(error?.message ?? error), lost: compositor.isLost() };
+    }
+  },
+
+  /** After the last frame: it is handed back too, or { error, lost } says why not. */
+  async flush() {
+    try {
+      await handedBack();
+      return {};
     } catch (error) {
       return { error: String(error?.message ?? error), lost: compositor.isLost() };
     }

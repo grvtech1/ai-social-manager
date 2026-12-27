@@ -15,6 +15,7 @@
 // core/frames.js: held frames are the caller's job, it hands in the same picture again. The role 'page' is not a video:
 // its picture goes to load(), and a frame it covers is drawn without reading the other sources.
 import { ROWS, tearProfile } from '../blocks/tear.js';
+import { covers } from '../core/frames.js';
 import { createPaper } from './paper.js';
 import { createBehind } from './behind.js';
 import { VERTEX, fragment, kindOf } from './shader.js';
@@ -142,7 +143,7 @@ export function createCompositor(canvas, { width, height }) {
 
     draw(k, sources, { moments = part.moments } = {}) {
       alive();
-      if (paper.covers(part.scene, k)) {
+      if (covers(part.scene, k)) {
         paper.drawPage(part.scene, k);
         return { moments: 1 };
       }

@@ -1810,6 +1810,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       }
       // A split point slides in: your frame moves up by this much as its clip half rises.
       const lift = (mixed || coldOpenTimings) ? splitLift({ ...sourceSize, faceY: place.faceY ?? pkg.presenter.focusY ?? settings.presenter.focusY, presH: splitF.presH, shift: place.shift ?? 0, fullAt: FACE_FULL_AT, windowAt: splitF.faceAt, order: splitF.order }) : 0;
+      const keep = preview && !isRange ? null : stage; // drawn effects are kept as the other stages are
       if (footage) {
         // Effects on your picture are drawn now, to lie under every card; the whips need the joined video, after it.
         const soundsOf = (shown) => (sfxOn ? [...entrancesOf(shown, splitWindows), ...shown.filter((o) => o.moveId).map((o) => o.start), ...(coldOpenTimings || hookPlan ? [0] : [])] : []);
@@ -1819,7 +1820,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         // for an effect behind him: the empty wall goes through the same crop, look and punch-in as his own picture
         const encode = (file, out, more) => presenter({ ...shot, ...WALL_SHOT, sourceFile: file, out, ...more });
         const cutHim = himFor({ db, contentId, effects: effectsOf(pkg), presenter: presenterFile, encode, zooms: fx.zooms, shift: shot.shift, ownRoom: !studioUsed && !depthRoom, log, ...footageSeams.him });
-        fx = await alone(() => drawFootage(fx, 'under', { presenter: presenterFile, him: cutHim }, { dir, log, draw: footageSeams.draw }));
+        fx = await alone(() => drawFootage(fx, 'under', { presenter: presenterFile, him: cutHim }, { dir, log, draw: footageSeams.draw, stage: keep }));
       }
       // with the effects under the cards; without them if the picture cannot be put together with them
       composePicture = (effects) => composeOrWithout(effects, (state) => {
@@ -1828,7 +1829,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         return alone(() => stage('compose', { dir, presenterFile, overlays: laidOverlays, total, matteFile: depthUsed ? matteFinal : null, splitFile, splitWindows, splitPresH: splitF?.presH, splitLift: lift, splitOrder: splitF?.order ?? 'faceTop', ...(state?.under.length ? { footage: state.under } : {}) }, composeFace, 'video.mp4'));
       }, log);
       fx = await composePicture(fx);
-      if (fx) fx = await drawOver(fx, (state) => alone(() => drawFootage(state, 'over', { joined: path.join(dir, 'video.mp4') }, { dir, log, draw: footageSeams.draw })), composePicture);
+      if (fx) fx = await drawOver(fx, (state) => alone(() => drawFootage(state, 'over', { joined: path.join(dir, 'video.mp4') }, { dir, log, draw: footageSeams.draw, stage: keep })), composePicture);
       if (lifted) log(`your face sits high in the frame: you were placed ${lifted.lift}px lower in the studio so the cards stay above your eyes`);
       else if (facePlace.shift && measuredFaceY === null) log(`your face sits high in the frame: picture pushed down ${facePlace.shift}px so the cards stay above your eyes`);
       log(`face-first video encoded: ${mode} clip full frame, ${beatPlans.length} pop-up(s)${depthUsed ? ', opening title behind your head' : ''}${mixed ? `, ${splitWindows.length} split point(s)` : ''}${coldOpenTimings ? `, cold open ${coldOpenTimings.end.toFixed(1)}s` : ''} (${total.toFixed(1)}s of video in ${Math.round((Date.now() - tScenes) / 1000)}s)`);
