@@ -18,6 +18,11 @@ const S = STRINGS.postStates;
  */
 const waiting = (e) => (e.state === 'scheduled' || e.state === 'pending' || e.state === 'scheduled_remote') && !e.say;
 
+/** What happened and when, then what helps (fail.model.js). */
+const whyLines = (why, contentId) => (why
+  ? html`<span class="d pl-why">${pointed(why.say, contentId)}${why.when ? html` <span class="pl-at">${why.when}</span>` : ''}</span>${why.help ? html`<span class="d">${pointed(why.help, contentId)}</span>` : ''}`
+  : '');
+
 function liveLine(e, facts) {
   if (!facts) return '';
   const link = facts.url ? html`<a class="btn sm pa-btn" href="${facts.url}" target="_blank" rel="noopener noreferrer">${fmt(CHECK_POST.head.openOn, { name: STRINGS.post.platform[e.key] })}</a>` : '';
@@ -31,6 +36,6 @@ export function statesView(entries, after = null) {
     const { step, error, busy } = after.state;
     return html`<details class="box pstates by-hand"${after.unfolded || step || error || busy ? html` open` : ''}><summary class="sh">${afterPost.upload.heading}</summary><p class="d">${afterPost.upload.say}</p>${afterView(after)}</details>`;
   }
-  const rows = entries.map((e) => html`<div class="pl"><span class="lg lg-${e.key}">${icon(LOGO[e.key])}</span><div><b>${e.name}</b>${e.todo && !waiting(e) ? html`<span class="d">${pointed(e.todo, after?.contentId)}</span>` : ''}${e.looked ? html`<span class="d pa-look">${e.looked.text} ${e.looked.when}</span>` : ''}${liveLine(e, after?.live?.[e.postId])}${rowButtons(e, after)}</div><div class="rt"><span class="chip ${e.tone}">${e.word}</span></div></div>`);
+  const rows = entries.map((e) => html`<div class="pl"><span class="lg lg-${e.key}">${icon(LOGO[e.key])}</span><div><b>${e.name}</b>${whyLines(e.why, after?.contentId)}${e.todo && !waiting(e) ? html`<span class="d">${pointed(e.todo, after?.contentId)}</span>` : ''}${e.looked ? html`<span class="d pa-look">${e.looked.text} ${e.looked.when}</span>` : ''}${liveLine(e, after?.live?.[e.postId])}${e.key === 'instagram' && e.sent ? html`<span class="d">${CHECK_POST.live.instagram}</span>` : ''}${rowButtons(e, after)}</div><div class="rt"><span class="chip ${e.tone}">${e.word}</span></div></div>`);
   return html`<section class="box pstates" aria-label="${S.heading}"><h3 class="sh">${S.heading}</h3><div class="plats">${rows}</div>${after ? afterView(after) : ''}</section>`;
 }

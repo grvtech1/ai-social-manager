@@ -18,9 +18,9 @@ export function planRowView({ key, text, note, needs, open, logos, thumb, lang, 
 }
 
 /** The bar that stays in view: the sentence, what the Settings change about it, why the button is off, the one main button, what happened. */
-export function goView({ line, notes = [], action, busy = false, held = false, id = null }) {
+export function goView({ line, notes = [], action, busy = false, held = false, quiet = false, id = null }) {
   const why = action.disabled && action.reason ? html`<p class="why" id="post-why">${pointed(action.reason, id)}</p>` : '';
   const off = action.disabled || busy || held ? html` disabled` : '';
   return html`<section class="pgo" aria-label="${W.bar}"><div class="pgo-t">${held ? '' : html`<p class="pgo-line" id="post-line">${line}</p>`}${notes.map((n) => html`<p class="pgo-note">${pointed(n, id)}</p>`)}${why}</div>
-<button type="button" class="btn k" id="post-go"${off} aria-describedby="post-line${why ? ' post-why' : ''}">${icon(action.mode === 'now' ? 'send' : 'cal', { small: true })}${busy ? STRINGS.post.sending : action.label}</button><span id="post-done" role="status" tabindex="-1" aria-live="polite"></span></section>`;
+<button type="button" class="btn${quiet ? '' : ' k'}" id="post-go"${off} aria-describedby="post-line${why ? ' post-why' : ''}">${icon(action.mode === 'now' ? 'send' : 'cal', { small: true })}${busy ? STRINGS.post.sending : action.label}</button><span id="post-done" role="status" tabindex="-1" aria-live="polite"></span></section>`;
 }

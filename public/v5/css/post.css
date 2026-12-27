@@ -185,7 +185,7 @@
 .pgo-line { font-size: 20px; font-weight: 900; line-height: 1.25; letter-spacing: -.01em; }
 .pgo-note { margin-top: 2px; font-size: var(--fs-help); color: var(--ink2); }
 .pgo .why { margin-top: 2px; font-size: var(--fs-body); color: var(--warn-ink); }
-.pgo .btn.k { min-width: 150px; justify-content: center; }
+.pgo .btn { min-width: 150px; justify-content: center; min-height: var(--ctl-main); }
 .pgo #post-done { grid-column: 1 / -1; justify-self: start; }
 
 /* while the video is read: one sentence and grey places; the drawn page waits behind them */

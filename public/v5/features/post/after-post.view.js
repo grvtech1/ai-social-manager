@@ -5,6 +5,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { afterPost } from '../../strings/en.after-post.js';
 import { postExtra } from '../../strings/en.post-extra.js';
 import { buttonsOf } from './after-post.model.js';
+import { CHECK_POST } from '../../strings/en.check-post.js';
 
 const A = afterPost;
 const NAME = STRINGS.post.platform;
@@ -23,15 +24,32 @@ const offAttr = (state, limitedHere) => {
 };
 
 /** One button of a post. Off while it is locked; off with its reason next to it where a phone may not press it. */
-function button(a, { state, phone, limited }, label = A.labels[a.kind]) {
+function button(a, { state, phone, limited }, label = A.labels[a.kind], main = false) {
   const limitedHere = phone && limited.includes(a.kind);
   const why = `after-why-${a.kind}-${a.key}`;
   const attrs = html`${offAttr(state, limitedHere)}${state.busy && same(state, a) ? html` aria-busy="true"` : ''}${limitedHere ? html` aria-describedby="${why}"` : ''}`;
-  return html`<button type="button" class="btn sm pa-btn" data-after="${a.kind}" data-key="${a.key}"${attrs}>${label}</button>${limitedHere ? html`<span class="d" id="${why}">${A.laptopOnly}</span>` : ''}`;
+  return html`<button type="button" class="btn sm${main ? ' k' : ''} pa-btn" data-after="${a.kind}" data-key="${a.key}"${attrs}>${label}</button>${limitedHere ? html`<span class="d" id="${why}">${A.laptopOnly}</span>` : ''}`;
+}
+
+/**
+ * A failed post: one button first (Connect again when signing in is the cause, else Try again), the others under "More".
+ * More stays open while he has it open, and while one of its buttons is asking or working.
+ */
+function failedButtons(entry, after) {
+  const list = buttonsOf(entry.act);
+  const connect = entry.why.connect;
+  const lead = !connect && list[0]?.kind === 'tryAgain' ? list[0] : null;
+  const rest = lead ? list.slice(1) : list;
+  const busy = after.state.action?.key === entry.key && Boolean(after.state.step || after.state.busy || after.state.error);
+  const open = busy || Boolean(after.moreOpen?.includes(entry.key));
+  const first = connect ? html`<a class="btn sm k pa-btn" href="#/settings/accounts">${connect}</a>` : lead ? button(lead, after, A.labels[lead.kind], true) : '';
+  const others = rest.length ? html`<details class="pa-more" data-key="${entry.key}"${open ? html` open` : ''}><summary>${CHECK_POST.fail.more}</summary><div class="pa">${rest.map((a) => button(a, after))}</div></details>` : '';
+  return first || others ? html`<div class="pa">${first}${others}</div>` : '';
 }
 
 /** The buttons under one post's line ('' when it has none, or when the page has no after-Post state). */
 export function rowButtons(entry, after) {
+  if (after && entry.why) return failedButtons(entry, after);
   const list = buttonsOf(entry.act);
   return after && list.length ? html`<div class="pa">${list.map((a) => button(a, after))}</div>` : '';
 }

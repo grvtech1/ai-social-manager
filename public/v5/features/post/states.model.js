@@ -1,11 +1,13 @@
 // App v5 W3.2 S3: what each platform's post is doing and what he can do about it. Pure and immutable: no DOM, no network.
-// Input: the post rows and approvals of GET /api/content/:id, newest first. The server's own hint and error text are not used.
+// Input: the post rows and approvals of GET /api/content/:id, newest first. The server's hint and error text are not shown as they are:
+// a failed post's reason goes through fail.model.js.
 import { localParts } from '../../../js/publish-spacing.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { afterPost } from '../../strings/en.after-post.js';
 import { postExtra } from '../../strings/en.post-extra.js';
 import { PLATFORM_ORDER, ON_PLATFORM_STATES, whenLabel } from './post.model.js';
 import { actionsOf, moveAllowed, lookedOf } from './after-post.model.js';
+import { failOf } from './fail.model.js';
 
 const P = STRINGS.post;
 const S = STRINGS.postStates;
@@ -99,8 +101,15 @@ function textOf(row, ctx) {
   return line(known.word, todo, tone, { open: again, again, say });
 }
 
+/** The reason a post failed. Connected again since then: no connect button, the reason stays as what happened. */
+function whyFailed(row, account, at) {
+  const why = failOf(row, at);
+  const since = Date.parse(account?.connected_at ?? '') > Date.parse(row.updated_at ?? '');
+  return why.connect && account?.status === 'connected' && since ? Object.freeze({ ...why, help: '', connect: '' }) : why;
+}
+
 /** One entry per platform that has a post worth showing: { key, name, postId, state, word, todo, tone, open, sent, earlier }, in the screen's platform order. */
-export function postStates({ posts = [], approvals = [], versionId = null, currentApprovalId = null, itemState = '', paused = false, exportOnly = false, tz, now = Date.now() }) {
+export function postStates({ posts = [], approvals = [], versionId = null, currentApprovalId = null, itemState = '', paused = false, exportOnly = false, tz, now = Date.now(), accounts = null }) {
   const ctx = { approvals, currentApprovalId, itemState, paused, exportOnly, tz, now };
   // Changing a time moves every waiting post of the video, the older ones this screen does not show too: asked once, over all of them.
   const canMove = moveAllowed(posts, currentApprovalId);
@@ -112,8 +121,10 @@ export function postStates({ posts = [], approvals = [], versionId = null, curre
     const text = textOf(row, ctx);
     const act = actionsOf(row, text.say, { currentApprovalId, canMove });
     // Where Choose a new time is a button of this row, the line points at it instead of at "below".
-    const todo = act.primary?.kind === 'chooseTime' ? afterPost.says.missed : act.primary?.ask ? afterPost.says.missedTry : text.todo;
-    return [Object.freeze({ key, name: P.rowName[key], postId: row.id, state: row.state, sent, earlier, ...text, todo, act, looked: lookedOf(row, { tz, now }) })];
+    const why = row.state === 'failed' ? whyFailed(row, accounts?.[key], { tz, now }) : null;
+    // What helps for this cause stands where the general line stood; with no such help, or about something else, the line stays.
+    const todo = why?.help && !text.say ? '' : act.primary?.kind === 'chooseTime' ? afterPost.says.missed : act.primary?.ask ? afterPost.says.missedTry : text.todo;
+    return [Object.freeze({ key, name: P.rowName[key], postId: row.id, state: row.state, sent, earlier, ...text, todo, act, why, looked: lookedOf(row, { tz, now }) })];
   }));
 }
 
@@ -124,6 +135,9 @@ const withoutSend = (act) => Object.freeze({ primary: null, secondary: null, mor
 export const linesFor = (states, rows) => Object.freeze(states.map((s) => (s.again && !rows.find((r) => r.key === s.key)?.canPost
   ? Object.freeze({ ...s, todo: S.blocked, act: withoutSend(s.act) })
   : s)));
+
+/** A failed post's row has the screen's black button (Try again or Connect again): the post bar's button is then not black. */
+export const rowLeads = (states, rows) => linesFor(states, rows).some((s) => Boolean(s.why) && (Boolean(s.why.connect) || s.act.primary?.kind === 'tryAgain'));
 
 /**
  * The screen then has no post button: there are posts to show and either no approval can be given any more (closed), or no

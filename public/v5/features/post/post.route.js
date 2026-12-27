@@ -5,7 +5,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { platformRows, togglePlatform, keepOff, offKeys, mainAction, doneText, whenLabel, slotOnClick } from './post.model.js';
 import { fromDetail, headLine } from './post.data.js';
 import { homeDayNote, pickedFromHome } from './from-home.model.js';
-import { postingDone, settled } from './states.model.js';
+import { postingDone, settled, rowLeads } from './states.model.js';
 import { captionsOf, withCaption, captionChanged, changeStep, joinCaption, orphanTags } from './caption.model.js';
 import { restoreDrafts, bringBack, forgetPlatform, forgetAll, heldFields } from './caption-drafts.js';
 import { createDrafts, browserStorage } from '../../core/drafts.js';
@@ -102,7 +102,7 @@ export async function mount(view, route) {
     $('#p-head').innerHTML = String(headView({ line: headLine(chooseRows(st.rows, st.data.states)), off: stopped ? [] : offLines(st.rows, st.data.states), action: action(), done: done(), stopped, state, bar, note: homeDayNote({ day: st.homeDay, choice: st.choice, picked: st.picked, from: st.homeFrom }) }));
     const now = promise();
     promised = JSON.stringify(now);
-    $('#p-go').innerHTML = bar ? String(goView({ ...now, action: action(), busy: st.busy, held: Boolean(postHold), id })) : '';
+    $('#p-go').innerHTML = bar ? String(goView({ ...now, action: action(), busy: st.busy, held: Boolean(postHold), quiet: rowLeads(st.data.states, st.rows), id })) : '';
     drawPlan();
     $('#p-when-box').hidden = over || !canSend;
     $('#p-edit').hidden = allOut() || Boolean(stopped);
@@ -259,7 +259,7 @@ export async function mount(view, route) {
     if (t.dataset.fbok) { set({ open: 'where' }); return fbWire.onClick(t); } // the row stays open: he reads there what came of it
     if (t.dataset.seek) return playFrom(Number(t.dataset.seek));
     if (t.dataset.play) return jump.play(Number(t.dataset.play));
-    if (t.dataset.pf) { const rows = togglePlatform(st.rows, t.dataset.pf); set({ rows, off: offKeys(rows, st.off), done: '', error: '', open: 'where' }); drawPlats(); drawHead(); $(`[data-pf="${t.dataset.pf}"]`)?.focus(); return; }
+    if (t.dataset.pf) { const rows = togglePlatform(st.rows, t.dataset.pf); set({ rows, off: offKeys(rows, st.off), done: '', error: '', open: 'where' }); drawPlats(); drawHead(); slip.draw(); $(`[data-pf="${t.dataset.pf}"]`)?.focus(); return; }
     if (t.dataset.fbfix === 'make') return makeFb();
     if (t.dataset.when) { set({ choice: t.dataset.when, done: '', error: '', open: 'when' }); drawWhen(); drawHead(); $(`[data-when="${t.dataset.when}"]`)?.focus(); return; }
     if (t.dataset.plan) { set({ open: st.open === t.dataset.plan ? '' : t.dataset.plan }); drawPlan(); $(`[data-plan="${t.dataset.plan}"]`)?.focus(); return; }

@@ -32,6 +32,30 @@ export const CHECK_POST = Object.freeze({
     numbers: '{views}, {age}',
     openOn: 'Open on {name}',
   }),
+  // features/review/review.view.js: the phone's black button while something is wrong that he has not scrolled to.
+  see: Object.freeze({
+    fix: Object.freeze({ one: 'See what to fix', many: 'See {n} things to fix' }),
+    warn: Object.freeze({ one: 'See 1 warning', many: 'See {n} warnings' }),
+  }),
+  // features/post/fail.model.js: why a post failed. {name} = the platform, {section} = Settings' own name of the section.
+  fail: Object.freeze({
+    when: 'It failed on {day} at {time}.',
+    whenNear: 'It failed {day} at {time}.',
+    more: 'More',
+    signin: Object.freeze({ say: 'The {name} sign-in ran out.', help: 'Connect again in Settings, under {section}.', connect: 'Connect again' }),
+    notConnected: Object.freeze({ say: '{name} is not connected.', help: 'Connect it in Settings, under {section}.', connect: 'Connect {name}' }),
+    permission: Object.freeze({ say: 'The app is not allowed to post on {name}.', help: 'Connect again in Settings, under {section}, and allow posting.', connect: 'Connect again' }),
+    limit: Object.freeze({ say: '{name}\u2019s limit for posting is used up for today.', help: 'Try again tomorrow.' }),
+    busy: Object.freeze({ say: '{name} asked the app to wait.', help: 'Try again in a few minutes.' }),
+    words: Object.freeze({ say: '{name} refused the title or caption.', help: 'Change it under Caption below, then check the video and post it again. Sent as it is, it will fail again.' }),
+    size: Object.freeze({ say: 'The video is too long or too big for {name}.', help: 'Make a shorter video in Edit, then check it and post it again.' }),
+    link: Object.freeze({ say: '{name} could not fetch the video from this laptop.', help: 'Keep the laptop online and the app open, then try again.' }),
+    offline: Object.freeze({ say: 'The app could not reach {name}.', help: 'Check the internet, then try again.' }),
+    twin: Object.freeze({ say: 'Another post of this video is on {name}, or may be, so nothing was sent.', help: 'Look at {name} before you try again.' }),
+    own: Object.freeze({ say: 'The app hit a problem of its own while sending.', help: 'Try again once. If it fails again, upload it yourself.' }),
+    said: '{name} said: "{words}"',
+    none: '{name} gave no reason.',
+  }),
   // features/review/jump.*.js
   play: Object.freeze({
     one: 'Play it at {time}',
