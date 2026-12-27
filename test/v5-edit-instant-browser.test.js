@@ -257,7 +257,8 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     await openEdit(ids.long2);
     for (const i of await evalJs('[...document.querySelectorAll(".ln:not(.retake):not(.dropped)")].slice(0, 6).map((l) => Number(l.querySelector("button.w:not(.cut)").dataset.w))')) await click(`[data-w="${i}"]`);
     await wait('document.querySelector(".saved").innerText.includes("Saved in your draft")');
-    const read = () => evalJs('document.querySelector(".tx").innerHTML.replace(/\\s+/g, " ")');
+    // (a row drawn again brings its old height along as a style: doc.place.js; that is not what the text shows)
+    const read = () => evalJs('document.querySelector(".tx").innerHTML.replace(/ style="[^"]*"/g, "").replace(/\\s+/g, " ")');
     const patched = await read();
     await click('[data-tab="cuts"]');
     await click('[data-tab="all"]');
@@ -286,6 +287,34 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     const edge = await evalJs(`(() => { const t = document.querySelector('.tx .ln:nth-child(5) .ts'); t.scrollIntoView({ block: 'center' }); const r = t.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top - 4); return hit === t; })()`);
     assert.equal(edge, true, 'a press just above the time button still lands on it');
     assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true);
+  });
+
+  it('far down a long text the sentence he presses stays where it is when its tools open and close, though the whole text is drawn again', async () => {
+    for (const [width, height] of [[1440, 900], [390, 844]]) {
+      await openEdit(ids.long, width, height);
+      // He reads his way down: every row was on the screen once, so each stands at its own height.
+      const steps = await evalJs('Math.ceil(document.documentElement.scrollHeight / 500) + 4');
+      for (let k = 0; k <= steps; k += 1) { await evalJs(`window.scrollTo(0, ${k * 500})`); await sleep(40); }
+      const line = await evalJs('Number([...document.querySelectorAll(".tx .ln:not(.retake):not(.dropped)")].at(-4).dataset.line)');
+      const top = () => evalJs(`Math.round(document.querySelector('.tx .ln[data-line="${line}"]').getBoundingClientRect().top)`);
+      await evalJs(`document.querySelector('.tx .ln[data-line="${line}"]').scrollIntoView({ block: 'center' })`);
+      await sleep(200);
+      const before = await top();
+      const press = async () => {
+        const at = await evalJs(`(() => { const r = document.querySelector('[data-goline="${line}"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+        for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 });
+      };
+      await press();
+      await wait('document.querySelector(".tx .edock") !== null');
+      await sleep(250);
+      const opened = (await top()) - before;
+      await press();
+      await wait('document.querySelector(".tx .edock") === null');
+      await sleep(250);
+      const closed = (await top()) - before;
+      console.log(`${width}px: the sentence moved ${opened} px when its tools opened, ${closed} px when they closed`);
+      assert.ok(Math.abs(opened) <= 2 && Math.abs(closed) <= 2, `${width}: the sentence stayed in place (${opened} px, ${closed} px)`);
+    }
   });
 
   it('the page asks before it is left only while a change has not reached the server', async () => {
