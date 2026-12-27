@@ -16,18 +16,18 @@ export function pauseRules(scale = 1) {
  * { starts: [output start or null per word], end, pace, rates: [each word's playback rate] }: where each kept word
  * starts on the output clock, and the length. A word in a part with its own speed (phase 1, doc word.speed) plays at
  * that speed, and so does the pause between two words of that same part (not between two separate parts); everything else plays at the pace.
+ * order: the words as they follow each other in the video, when that is not how he said them.
  */
-export function outputClock(doc, { rules = FACE, speed = 1 } = {}) {
+export function outputClock(doc, { rules = FACE, speed = 1, order = doc.words } = {}) {
   const pace = Number(speed) >= 1 ? Number(speed) : 1;
   const words = doc.words;
-  const gapBefore = (w, prev) => (w.i > prev.i + 1
-    ? Math.min(words[prev.i + 1].start - prev.end, w.start - words[w.i - 1].end, rules.keep)
+  const gapBefore = (w, prev) => (w.i !== prev.i + 1
+    ? Math.min((words[prev.i + 1]?.start ?? Infinity) - prev.end, w.start - (words[w.i - 1]?.end ?? -Infinity), rules.keep)
     : (w.start - prev.end > rules.long ? rules.keep : w.start - prev.end));
   let base = 0; // take seconds played at the pace (divided by it once, as the join does)
   let fast = 0; // output seconds of the parts at their own speed
   let prev = null;
-  const starts = words.map((w) => {
-    if (!w.kept) return null;
+  const startOf = new Map(order.filter((w) => w.kept).map((w) => {
     const gap = prev ? Math.max(0, gapBefore(w, prev)) : 0;
     if (prev && w.speed && prev.part === w.part) fast += gap / w.speed;
     else base += gap;
@@ -36,10 +36,35 @@ export function outputClock(doc, { rules = FACE, speed = 1 } = {}) {
     if (w.speed) fast += length / w.speed;
     else base += length;
     prev = w;
-    return at;
-  });
+    return [w.i, at];
+  }));
+  const starts = words.map((w) => startOf.get(w.i) ?? null);
   const rates = words.map((w) => w.speed || pace);
   return Object.freeze({ starts: Object.freeze(starts), end: base / pace + fast, pace, rates: Object.freeze(rates) });
+}
+
+/** The clock with the sentences in the order of the video (rows: cap.model.js captionRows): a point he moved stands somewhere else in the video than in his recording. */
+export function videoClock(doc, rows, clock) {
+  if (rows.every((r, n) => n === 0 || r.k > rows[n - 1].k)) return clock;
+  return outputClock(doc, { rules: doc.rules, speed: clock.pace, order: rows.flatMap((r) => doc.lines[r.k].words.map((i) => doc.words[i])) });
+}
+
+/**
+ * (seconds of his recording) -> seconds of the video. In a pause that the video makes shorter, or cuts out, it waits at the end of the word before
+ * and then runs up to the word that comes; when the video goes on somewhere else after that word, it only waits.
+ */
+export function videoTime(doc, clock) {
+  const kept = doc.words.filter((w) => typeof clock.starts[w.i] === 'number');
+  const inVideo = [...kept].sort((a, b) => clock.starts[a.i] - clock.starts[b.i]);
+  const after = new Map(inVideo.map((w, n) => [w.i, inVideo[n + 1]?.i]));
+  return (t) => {
+    const n = kept.findLastIndex((w) => w.start <= t);
+    const [w, next] = [kept[n], kept[n + 1]];
+    if (!w) return next ? clock.starts[next.i] - (next.start - t) : 0;
+    const at = (x) => clock.starts[w.i] + (x - w.start) / clock.rates[w.i];
+    if (t < w.end || !next) return at(t);
+    return after.get(w.i) === next.i ? Math.max(at(w.end), clock.starts[next.i] - (next.start - t) / clock.rates[next.i]) : at(w.end);
+  };
 }
 
 /** A line's output time: its first kept word's start, or null (nothing kept). */

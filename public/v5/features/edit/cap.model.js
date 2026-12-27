@@ -56,10 +56,12 @@ export function lookCommand(look, now) {
 export const sizeCommand = (name, now, settings) => (SIZES.includes(name) && name !== now.sizeName ? { type: 'captions.set', fontSize: sizeFor(name, settings) } : null);
 
 // ---- one sentence ----
-/** Every sentence of the document with what it shows on screen: { k, id, text, said, mark?, hide?, check?, at? }. A video in English shows the words he was heard saying. */
+/** Every sentence of the document, in the order of the video, with what it shows on screen: { k, id, text, said, mark?, hide?, check?, at? }. A video in English shows the words he was heard saying. */
 export function captionRows(doc, captionLines, { heard = false } = {}) {
-  const byId = new Map((captionLines?.lines ?? []).map((l) => [l.id, l]));
-  return doc.lines.filter((l) => l.kind === 'kept' && byId.has(l.id)).map((l) => {
+  const inVideo = captionLines?.lines ?? [];
+  const byId = new Map(inVideo.map((l) => [l.id, l]));
+  const nth = new Map(inVideo.map((l, n) => [l.id, n]));
+  return doc.lines.filter((l) => l.kind === 'kept' && byId.has(l.id)).sort((a, b) => nth.get(a.id) - nth.get(b.id)).map((l) => {
     const row = byId.get(l.id);
     const own = row.mark !== undefined;
     const said = heard ? l.words.filter((i) => doc.words[i].kept).map((i) => doc.words[i].text).join(' ') || row.said : row.said;
