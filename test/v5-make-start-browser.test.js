@@ -72,7 +72,9 @@ test('Make: another way to make the whole video, in a real browser', { skip, tim
   await t.test('the looks: the ones he can use come first, the others wait in one list with what is missing', async () => {
     for (const width of [1280, 390]) {
       await page.size(width);
-      await page.go(`#/make/${id}`, 'document.querySelector(".mk-opt") !== null');
+      await page.go(`#/make/${id}`, 'document.querySelector(".mk-fold") !== null');
+      await click(page, '.mk-fold'); // nothing made: the shots and their looks wait under "Or go shot by shot"
+      await page.wait('document.querySelector(".mk-opt") !== null');
       assert.equal(await count(page, '.mk-opts .mk-tile[disabled]'), 0, 'no dead tile among the looks he can use');
       const list = await rectOf(page, '.mk-opts + .mk-notready');
       if (list) assert.ok(list.y > (await rectOf(page, '.mk-opts .mk-opt')).y, 'the list comes after');

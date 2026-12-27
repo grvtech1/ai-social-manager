@@ -5,6 +5,7 @@ import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { segments } from './board.model.js';
+import { PAST_SCRIPT } from './choose.model.js';
 import { OWN } from '../../strings/en.record.js';
 import { START } from '../../strings/en.make-start.js';
 import { needsTitle } from './voice-words.view.js';
@@ -45,6 +46,11 @@ const nameView = (name) => html`<span class="mk-vl">${icon('mic', { small: true 
 /** { peaks (null while loading), selected (lineId), words (the stop-and-ask list state, or null) } -> the voice row. A video that plays its own clip has nothing to make here. */
 export function voiceView(state, { peaks = null, selected = null, words = null } = {}) {
   if (state.voice.clip) return html`<div class="mk-voice mk-vclip">${nameView(state.voice.clip === 'camera' ? W.own : W.clipVoice)}</div>`;
+  // A face video that is made already: its sound is his recording, whatever the video's answer kept of the clip.
+  if (!state.voice.assetId && state.presenter === 'camera' && PAST_SCRIPT.has(state.itemState)) return html`<div class="mk-voice mk-vclip">${nameView(W.own)}</div>`;
+  // A face video before its clip: the sound will be the clip's own (the render's rule), so there is no AI voice to make here.
+  if (!state.voice.assetId && state.presenter === 'camera') return html`<div class="mk-voice mk-vclip">${nameView(W.ownLater)}${state.canWrite === false ? '' : html`<a class="tlink" href="#/record/${encodeURIComponent(state.id)}">${W.record.name}</a>`}</div>`;
+  if (!state.voice.assetId && state.presenter === 'avatar') return html`<div class="mk-voice mk-vclip">${nameView(W.avatarLater)}</div>`;
   const segs = segments(state);
   const sel = segs.find((s) => s.lineId === selected);
   const wave = bars(peaks);

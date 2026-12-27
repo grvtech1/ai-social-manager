@@ -8,7 +8,7 @@ import { guardUnsaved } from '../record/leave.js';
 import { howApi } from './how.api.js';
 import { createPress } from './how.actions.js';
 import { backOf, changed, choose, chooseLine, effective, screenOf, seeView, startDraft } from './how.model.js';
-import { stillOf } from './how.still.js';
+import { ownFrame, stillOf } from './how.still.js';
 import { sketchView } from './how.sketch.js';
 import { atTop, sketchOf } from './sketch.model.js';
 import { HOW as W } from '../../strings/en.how.js';
@@ -27,7 +27,8 @@ export async function mount(view, route) {
   const stop = new AbortController(); // the listeners go with the page: the router reuses this element for the next one
   let gone = false;
   let answerLeave = null;
-  let state = Object.freeze({ screen: null, draft: null, ui: UI, stills: Object.freeze({}), video: { title: '', lang: '' } });
+  let state = Object.freeze({ screen: null, draft: null, ui: UI, stills: Object.freeze({}), frame: null, video: { title: '', lang: '' } });
+  let frameAsked = false;
 
   view.innerHTML = String(PAGE);
   const slot = (name) => view.querySelector(`[data-slot="${name}"]`);
@@ -40,7 +41,7 @@ export async function mount(view, route) {
   function draw() {
     if (gone) return;
     const { screen, draft, ui, stills, video } = state;
-    put('top', topView({ back, ...video }));
+    put('top', topView({ back, id, ...video }));
     if (!screen) return;
     view.removeAttribute('aria-busy');
     put('head', headView());
@@ -50,10 +51,13 @@ export async function mount(view, route) {
     slot('press').hidden = Boolean(screen.block);
     if (screen.block) return;
     const key = stillKey(screen, draft.mode);
-    const still = stills[key] ?? null;
+    // The video's own frame shows who is in it now: it stands in for his file, or is the whole drawing when nobody is in it.
+    const frame = draft.mode === screen.mode ? state.frame : null;
+    const still = stills[key] ?? (draft.mode === 'none' ? null : frame);
+    const scene = draft.mode === 'none' && draft.view === startDraft(screen).view ? frame : null;
     const sketch = sketchOf(screen, draft, still);
     const now = effective(screen, draft);
-    put('sketch', sketchView(sketch, still));
+    put('sketch', sketchView(sketch, still, scene));
     put('caption', html`<p>${sketch.sentence}</p>${!still && sketch.him && stills[key] === null ? html`<p class="hw-note">${W.drawing.noStill}</p>` : null}`);
     put('who', whoView(screen, draft));
     put('stand', standView(screen, draft));
@@ -87,6 +91,15 @@ export async function mount(view, route) {
     if (!gone) set({ stills: Object.freeze({ ...state.stills, [key]: still }) });
   }
 
+  /** This video's own first frame, read once, when the presenter it has now has no file to draw from (or there is none). */
+  async function needFrame() {
+    const { screen } = state;
+    if (frameAsked || (screen.mode !== 'none' && screen.files[screen.mode])) return;
+    frameAsked = true;
+    const frame = await ownFrame(await detailAsked, () => calls.takes(id), document).catch((err) => { console.warn('The frame could not be read', err); return null; });
+    if (!gone) set({ frame });
+  }
+
   async function load({ done = null } = {}) {
     try {
       const [presenter, plan, cold] = await Promise.all([calls.presenter(id), calls.storyboard(id), calls.coldOpen(id)]);
@@ -95,7 +108,7 @@ export async function mount(view, route) {
       const draft = startDraft(screen);
       set({ screen, draft: state.draft ? seeView(draft, state.draft.view) : draft, ui: Object.freeze({ ...UI, done }) });
       press.recheck();
-      if (!screen.block) await needStill();
+      if (!screen.block) { await needStill(); await needFrame(); }
     } catch (err) {
       if (gone) return;
       view.removeAttribute('aria-busy');
@@ -154,10 +167,11 @@ export async function mount(view, route) {
   });
 
   draw();
-  calls.video(id).then((detail) => {
-    if (gone) return;
-    set({ video: Object.freeze({ title: detail?.item?.title ?? '', lang: LANG[detail?.version?.package?.language] ?? '' }) });
-  }).catch((err) => console.warn('The name of the video could not be read', err));
+  const detailAsked = calls.video(id).catch((err) => { console.warn('The name of the video could not be read', err); return null; });
+  detailAsked.then((detail) => {
+    if (gone || !detail) return;
+    set({ video: Object.freeze({ title: detail.item?.title ?? '', lang: LANG[detail.version?.package?.language] ?? '' }) });
+  });
   await load();
   return () => { gone = true; press.stop(); stopGuard(); stop.abort(); };
 }

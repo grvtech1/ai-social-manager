@@ -2,7 +2,7 @@
 export const TAKES = Object.freeze({
   title: 'Your takes',
   navTitle: 'Takes',
-  intro: 'Every recording of this video. Play it, leave out what is not good, and have its words written again if they are wrong.',
+  intro: 'Play a take, or leave out what is not good.',
   back: 'My videos',
   entry: 'See your takes',
   record: 'Record another take',

@@ -42,6 +42,9 @@ export function voiceWordsView(vw) {
   if (!vw) return '';
   if (vw.notice) return noticeView(vw.notice);
   if (vw.done) return doneView();
-  if (vw.stopped && vw.words.length && !vw.hidden) return listView(vw);
+  if (wordsAsked(vw)) return listView(vw);
   return vw.twoReadings.length ? readingsView(vw.twoReadings) : '';
 }
+
+/** True while the list stands on the page: its Save is then the screen's next step, so no other button is black. */
+export const wordsAsked = (vw) => Boolean(vw && !vw.notice && !vw.done && vw.stopped && vw.words.length && !vw.hidden);
