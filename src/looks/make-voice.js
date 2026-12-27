@@ -10,6 +10,12 @@ import { parseJson } from '../core/util.js';
 import { speechText } from '../media/tts.js';
 import { mediaUrl } from '../web/http.js';
 
+/**
+ * 'camera' / 'avatar' when the sound of the video is that clip's own, else null. The render's rule (src/media/render.js CLIP_VOICE):
+ * it plays the clip, whatever voice files lie beside it, so voiceOf below says nothing about such a video.
+ */
+export const clipVoice = (pkg) => (['camera', 'avatar'].includes(pkg?.presenter?.mode) && pkg.presenter.assetId ? pkg.presenter.mode : null);
+
 const VOICE_KINDS = Object.freeze(['voice_narration', 'audio_narration']);
 const RECENT = 20;
 const EPSILON = 0.001;
