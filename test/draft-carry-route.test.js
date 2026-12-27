@@ -162,6 +162,31 @@ test('words changed elsewhere, his change is another thing: the old page reads a
   await t.command(next.rev, SFX);
 });
 
+const motion = (t) => t.ok(t.call('POST', '/clips/motion', { sceneId: 'p4', motion: { type: 'big', value: 'Made up' }, versionId: t.version().id }));
+const faceOn = (sceneId) => ({ type: 'scene.layout', sceneId, layout: 'face' });
+
+test('a step on the very line whose picture changed elsewhere is not applied to the new picture', async () => {
+  const t = opened();
+  const d = await t.read();
+  await motion(t);
+  const before = t.row();
+  const got = await t.send('command', { rev: d.rev, command: faceOn('p4') });
+  assert.equal(got.status, 409);
+  assert.equal(got.error.message, 'This video was changed on another screen');
+  assert.deepEqual(t.row(), before);
+  const next = await t.read();
+  await t.command(next.rev, faceOn('p4'));
+});
+
+test('a new picture read by another screen first: the page from before has to read again', async () => {
+  const t = opened();
+  const d = await t.read();
+  await motion(t);
+  await t.read(); // "How it looks" or a second window
+  const got = await t.send('command', { rev: d.rev, command: faceOn('p4') });
+  assert.equal(got.status, 409);
+});
+
 test('two windows of Edit are still told', async () => {
   const t = opened();
   const d = await twoChanges(t);

@@ -137,13 +137,13 @@ export function getEditorDraft(db, id) {
 }
 
 /** `said` goes into the answer of the step (draft-follow.js). */
-function checkedRow(db, id, rev, { allowStale = false, allowDamaged = false, cleanOnly = false } = {}) {
+function checkedRow(db, id, rev, { allowStale = false, allowDamaged = false, cleanOnly = false, commands = [] } = {}) {
   if (!Number.isSafeInteger(rev) || rev < 0) throw invalid('Send the revision of the draft you opened');
   const version = requireVersion(db, id);
   const found = readRow(db, id);
   if (!found) throw conflict('Open the editor draft first');
   if (found.rev !== rev) throw conflict('This draft changed in another window', 'Reload the draft before editing again. Your saved work has not been overwritten.');
-  const { row, said, reread } = allowStale ? { row: found, said: {} } : followVersion(db, found, version, { cleanOnly });
+  const { row, said, reread } = allowStale ? { row: found, said: {} } : followVersion(db, found, version, { cleanOnly, commands });
   // The throw takes the move back with it: the next read makes it again and says what happened.
   if (reread) throw conflict('This video was changed on another screen', 'Check the page, then do this again. Nothing of yours is lost.');
   if (!allowStale && row.base_version_id !== version.id) throw conflict(refusalOf(said.conflicts), 'Reset this draft to the new version, or keep it open while you inspect your saved history.');
@@ -257,7 +257,7 @@ function applyChecked(db, id, project, command, prepared, author = 'owner') {
 export function commandEditorDraft(db, id, rev, input, prepared = {}) {
   const command = parseEditorCommand(input);
   return db.tx(() => {
-    const { row, said } = checkedRow(db, id, rev);
+    const { row, said } = checkedRow(db, id, rev, { commands: [command] });
     const project = JSON.parse(row.project_json);
     const result = applyChecked(db, id, project, command, prepared);
     if (sameProject(project, result.project)) return { ...decode(row, requireVersion(db, id), db), ...said };
@@ -307,7 +307,7 @@ export function commandsEditorDraft(db, id, input, { kind = null, summary = null
   // `kind` marks the AI first pass and its inverse (editor-ai-pass.js); it is a server argument, never read from `input`.
   if (kind !== null && !BATCH_KINDS.includes(kind)) throw invalid('Unknown batch kind');
   return db.tx(() => {
-    const { row, said } = checkedRow(db, id, input.expectedRev);
+    const { row, said } = checkedRow(db, id, input.expectedRev, { commands });
     const steps = applyBatch(db, id, JSON.parse(row.project_json), commands, by);
     if (!steps.length) return { ...decode(row, requireVersion(db, id), db), ...said };
     const project = steps.at(-1).after;

@@ -17,7 +17,8 @@ const take = (o, keys, from) => ({ ...Object.fromEntries(Object.entries(o).filte
 const PACE = ['speed', 'pauseScale', 'pauseScales'];
 const APPROVAL = ['approvedAt', 'approvedHash', 'approvedScenes', 'over', 'waiting'];
 /** Fields of one line that only make sense together: its words, and its picture. Every other field stands alone. */
-const LINE_GROUPS = [['narration', 'delivery', 'beats', 'claimIds'], ['visual', 'broll', 'layout', 'shot']];
+const PICTURE = ['visual', 'broll', 'layout', 'shot'];
+const LINE_GROUPS = [['narration', 'delivery', 'beats', 'claimIds'], PICTURE];
 const NAMES = {
   topic: 'the title', scenes: 'the line order', takePlan: 'your takes and cuts', presenter: 'your picture settings',
   platforms: 'the text for posting', disclosures: 'the text for posting', voice: 'the voice', cardStyle: 'the card colour',
@@ -123,7 +124,13 @@ const ON_WORDS = {
 // The lines about AI media live in the text for posting.
 const POSTS = { get: (p) => p.platforms, names: () => [NAMES.platforms] };
 const LABELS = { get: (p) => p.disclosures, names: () => [NAMES.disclosures] };
-const PAIRS = [[WORDS, CUTTING], [WORDS, VOICE], [WORDS, ON_WORDS], [CUTTING, ON_WORDS], [POSTS, LABELS]];
+// Caption times typed as seconds: a change of pace moves the speech under them.
+const PACES = { get: (p) => pick(p.takePlan, PACE), names: () => ['the pace'] };
+const FIXED_TIMES = {
+  get: (p) => [p.editSettings?.captionOverride ?? null, (p.editSettings?.captions?.cues ?? []).filter((c) => !c.anchor)],
+  names: () => [SETTING_NAMES.captions],
+};
+const PAIRS = [[WORDS, CUTTING], [WORDS, VOICE], [WORDS, ON_WORDS], [CUTTING, ON_WORDS], [PACES, FIXED_TIMES], [POSTS, LABELS]];
 
 /** One side changed one fact of a pair outside, and Edit (now or in any step) the other. */
 function pairConflicts(base, next, states) {
@@ -143,6 +150,15 @@ function copyConflicts(base, next, states) {
   if (!same(base.disclosures, next.disclosures)) names.push(NAMES.disclosures);
   return names;
 }
+
+/** What a step of Edit can name and another screen swapped for something else: lines with a new picture, and 'voice'. */
+const replacedBy = (base, next) => [
+  ...ids(base).filter((id) => sceneOf(next, id) && !same(pick(sceneOf(base, id), PICTURE), pick(sceneOf(next, id), PICTURE))),
+  ...(same(base.voice, next.voice) ? [] : ['voice']),
+];
+
+/** What an OK of the picture plan is about. */
+const approvable = (pkg) => [pkg.scenes.map((s) => [s.id, s.narration, pick(s, PICTURE)]), pkg.cardStyle ?? null, pkg.editSettings?.transforms ?? null];
 
 /** What in the package points at a line that is not in it, as [field, line id]. */
 function dangling(pkg) {
@@ -180,16 +196,19 @@ function tidy(names) {
 
 /**
  * The draft on the new version. `entries` is the undo log; all projects are { package, notices? }.
- * Returns { project, base, entries, keys, moved, clean } or { conflict: [what both changed] }.
+ * Returns { project, base, entries, keys, moved, replaced, clean } or { conflict: [what both changed] }.
  * `keys`: what another screen changed. `moved`: it changed what Edit's steps count with (lines, words, cuts, what sits on
- * them), so a page opened before must read the draft again. `clean`: the draft had no change of its own.
+ * them), so a page opened before must read the draft again. `replaced`: line ids with another picture now, and 'voice': the
+ * same for a step that names one of them. `clean`: the draft had no change of its own.
  */
 export function carry(baseProject, draftProject, entries, newBaseProject) {
   const base = baseProject.package;
   const next = newBaseProject.package;
   const keys = keysOf(base, next).filter((k) => !same(base[k], next[k])).sort();
   const moved = [WORDS, CUTTING, ON_WORDS].some((fact) => !same(fact.get(base), fact.get(next)));
-  if (same(draftProject.package, base)) return { project: newBaseProject, base: newBaseProject, entries: [], keys, moved, clean: true };
+  const replaced = replacedBy(base, next);
+  const answer = { base: newBaseProject, keys, moved, replaced };
+  if (same(draftProject.package, base)) return { ...answer, project: newBaseProject, entries: [], clean: true };
 
   const states = [draftProject.package, ...entries.flatMap((e) => [e.before.package, e.after.package])];
   const units = keysOf(base, next).flatMap((k) => (same(base[k], next[k]) ? [] : unitsOf(k, base, next, states)))
@@ -200,10 +219,15 @@ export function carry(baseProject, draftProject, entries, newBaseProject) {
 
   // Each state takes what it had not changed itself.
   const onto = (pkg) => units.reduce((p, u) => (same(u.get(p), u.get(base)) ? u.set(p, next) : p), pkg);
+  // An OK given on the other screen is for the pictures shown there: a state with others has none.
+  const newOk = !same(pick(base.storyboard, APPROVAL), pick(next.storyboard, APPROVAL));
+  const honest = (pkg) => (newOk && pkg.storyboard?.approvedAt && !same(approvable(pkg), approvable(next))
+    ? { ...pkg, storyboard: { ...pkg.storyboard, approvedAt: null } }
+    : pkg);
   const check = checker();
   const lost = [];
   const carried = (project) => {
-    const merged = onto(project.package);
+    const merged = honest(onto(project.package));
     const before = new Set(dangling(project.package).map(String));
     lost.push(...dangling(merged).filter((pointer) => !before.has(String(pointer))).map(([, id]) => id));
     return check(merged);
@@ -212,5 +236,5 @@ export function carry(baseProject, draftProject, entries, newBaseProject) {
   const log = entries.map((e) => ({ ...e, before: carried(e.before), after: carried(e.after) }));
   if (lost.length) return { conflict: tidy(lost.map((id) => lineName(base, id))) };
   if (!project || log.some((e) => !e.before || !e.after)) return { conflict: [OTHER] };
-  return { project, base: newBaseProject, entries: log, keys, moved, clean: false };
+  return { ...answer, project, entries: log, clean: false };
 }

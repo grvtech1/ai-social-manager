@@ -31,10 +31,11 @@ function moved(version) {
 
 /**
  * { row, said, reread }. `said` goes into the draft's answer: { carried: keys } when changes of his were kept,
- * { conflicts: names } when both changed the same thing. `reread`: the lines or words changed, so the revision moved.
- * A draft without a change of his follows silently. With `cleanOnly` no other draft moves.
+ * { conflicts: names } when both changed the same thing. `reread`: the step in hand (`commands`) counts with or names
+ * something that is not what it was, so it must not be applied. A draft without a change of his follows silently; with
+ * `cleanOnly` no other draft moves.
  */
-export function followVersion(db, row, version, { cleanOnly = false } = {}) {
+export function followVersion(db, row, version, { cleanOnly = false, commands = [] } = {}) {
   const stays = { row, said: {}, reread: false };
   if (row.base_version_id === version.id) return stays;
   const draft = saved(row);
@@ -46,16 +47,17 @@ export function followVersion(db, row, version, { cleanOnly = false } = {}) {
   const project = JSON.stringify(result.project);
   const log = JSON.stringify(result.entries);
   if (Buffer.byteLength(project) + Buffer.byteLength(log) > MAX_DRAFT_BYTES) return stays;
-  // The revision stays where the open page's next step is as true as before: only two windows of Edit are told then.
+  const reread = result.moved || commands.some((c) => result.replaced.includes(c.type === 'voice.pick' ? 'voice' : c.sceneId));
+  // The revision moves when a page from before could aim at something that changed; else only two windows of Edit are told.
   const written = db.run(
     'UPDATE edit_drafts SET rev = rev + ?, project_json = ?, base_json = ?, commands_json = ?, cursor = ?, base_version_id = ?, updated_at = ? WHERE content_id = ? AND rev = ? AND base_version_id = ?',
-    result.moved ? 1 : 0, project, JSON.stringify(result.base), log, result.clean ? 0 : row.cursor, version.id, nowIso(), row.content_id, row.rev, row.base_version_id,
+    result.moved || result.replaced.length ? 1 : 0, project, JSON.stringify(result.base), log, result.clean ? 0 : row.cursor, version.id, nowIso(), row.content_id, row.rev, row.base_version_id,
   );
   if (Number(written.changes) !== 1) throw conflict('This draft changed in another window');
   const now = db.get('SELECT * FROM edit_drafts WHERE content_id = ?', row.content_id);
-  if (result.clean) return { row: now, said: {}, reread: result.moved };
+  if (result.clean) return { row: now, said: {}, reread };
   db.audit('system', 'editor.carried', row.content_id, { keys: result.keys, rev: now.rev, versionId: version.id });
-  return { row: now, said: result.keys.length ? { carried: result.keys } : {}, reread: result.moved };
+  return { row: now, said: result.keys.length ? { carried: result.keys } : {}, reread };
 }
 
 /** The refusal of a step on a draft that could not move, naming what both changed. */

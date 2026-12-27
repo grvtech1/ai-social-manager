@@ -139,6 +139,26 @@ test('a picture plan: his step still takes its OK back, the note of another line
   assert.equal(revoked.entries[0].before.package.storyboard.approvedAt, null, 'an OK taken back elsewhere never comes back with Undo');
 });
 
+const board = (approvedAt) => (p) => {
+  p.storyboard = { madeAt: '2026-12-01T00:00:00.000Z', by: 'rules', approvedAt, scenes: p.scenes.map((s) => ({ sceneId: s.id, kind: 'face', by: 'rules', why: 'Your face.', notes: [] })) };
+};
+
+test('an OK given on another screen never lands on pictures he changed here', () => {
+  const base = edit(plain, board(null));
+  const ok = '2026-12-03T00:00:00.000Z';
+  const r = run([layout(1)], (p) => { p.storyboard.approvedAt = ok; }, base);
+  assert.equal(r.project.package.storyboard.approvedAt, null);
+  assert.equal(r.entries[0].before.package.storyboard.approvedAt, ok, 'the step back shows the pictures he approved');
+  assert.equal(run([music(-12)], (p) => { p.storyboard.approvedAt = ok; }, base).project.package.storyboard.approvedAt, ok);
+});
+
+test('fixed caption times never mix with a change of pace', () => {
+  const timed = (p) => { p.editSettings = { ...p.editSettings, captionOverride: [{ cueIndex: 0, startMs: 0, endMs: 900, text: 'Point one' }] }; };
+  assert.deepEqual(conflictOf([timed], speed(1.03)), ['the pace']);
+  assert.deepEqual(conflictOf([speed(1.03)], timed), ['the captions']);
+  assert.deepEqual(conflictOf([captions({ cues: CUES })], pauses(0.8)), ['the pace']);
+});
+
 test('a merge the app itself would refuse is a conflict', () => {
   const base = edit(plain, (p) => { p.claims = [{ id: 'c1', text: 'A made-up claim.', type: 'prediction', sourceIds: [] }]; });
   assert.deepEqual(conflictOf([(p) => { p.scenes[2].claimIds = ['c1']; }], (p) => { p.claims = []; }, base), ['this video']);
@@ -160,6 +180,8 @@ test('moved says whether lines, words or what sits on them changed', () => {
   assert.equal(run([music(-12)], reword(2, 'Other words.')).moved, true);
   assert.equal(run([music(-12)], drop('p2:2')).moved, true);
   assert.equal(run([music(-12)], picture(2)).moved, false);
+  assert.deepEqual(run([music(-12)], picture(2)).replaced, ['p3']);
+  assert.deepEqual(run([music(-12)], caption('New')).replaced, []);
   assert.equal(run([music(-12)], caption('New')).moved, false);
 });
 
