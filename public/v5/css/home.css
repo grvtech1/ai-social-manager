@@ -173,8 +173,8 @@ h1.sec { font-size: 32px; }
 /* a video with no picture, small: a slip with the first words of its title (ui/video-picture.js) */
 /* a grid that sizes itself to a slip's words leaves them a few pixels wide: they get the slip's width */
 .hf.slip, .cal-pic.slip, .find-pic.slip, .fr.slip { grid-template-columns: minmax(0, 1fr); }
-.slip > .pt { justify-self: stretch; width: 100%; }
-.en .slip, .queue .slip { padding: 4px 2px 4px 8px; }
+.slip > .pt { justify-self: stretch; width: 100%; letter-spacing: -.02em; }
+.en .slip, .queue .slip { padding: 4px 1px 4px 7px; }
 .en .pt, .queue .pt { -webkit-line-clamp: 4; }
 .en:hover .ti, .queue a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .et { display: contents; font-size: 13px; color: var(--muted); }
@@ -292,7 +292,7 @@ a.slot:hover, button.slot:hover { border-style: solid; background: var(--card); 
   #pile-slot:not(:empty) { padding: 30px 0 28px; }
   .wk:not(:empty) { padding: 24px 16px 14px; }
   .desk:has(.hnow > .hf) + .wk .sec { padding-left: 0; } /* the print stands above the week here, not on it */
-  .en .hf { width: 54px; }
+  .en .hf { width: 62px; }
   .en { gap: 6px 12px; min-height: 44px; }
   .en:not(.also) { grid-template-columns: 54px minmax(0, 1fr); }
   .ti { font-size: 15px; }
