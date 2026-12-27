@@ -345,7 +345,7 @@ describe('v5 Edit in the browser', { skip }, () => {
       assert.match(await evalJs('document.querySelector(".ehead .line").textContent'), /^Cut 2 words\. Pauses, sound and captions are already handled when the video is made\./);
       assert.equal(await evalJs(isCut(umm)), true, 'the AI cut "umm"');
       const HEAD = '.ehead .row > .btn, .ehead .row > details > summary';
-      assert.deepEqual(await evalJs(`[...document.querySelectorAll('${HEAD}')].map((b) => b.textContent.trim())`), ['Undo', 'Redo', 'More', 'Next: Check']);
+      assert.deepEqual(await evalJs(`[...document.querySelectorAll('${HEAD}')].map((b) => b.textContent.trim())`), ['Undo', 'Redo', 'What changed', 'More', 'Next: Check']);
       assert.match(await evalJs('document.querySelector(".emenu #e-cleanup").textContent.trim()'), /^(Undo clean up|Clean up my recording)$/, 'the cleanup action lives in More');
       assert.match(await evalJs('document.getElementById("e-vplay").getAttribute("aria-label")'), /^Play your video$/, 'the one Play button is the player\'s');
       assert.equal(await evalJs(`new Set([...document.querySelectorAll('${HEAD}')].map((b) => Math.round(b.getBoundingClientRect().top))).size`), 1, 'the buttons in one row');

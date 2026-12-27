@@ -334,11 +334,11 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
 
   // ---- the calm layout (UI3 step 8 S4) ----
   const box = (sel) => evalJs(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const r = e.getBoundingClientRect(); return { top: r.top + scrollY, bottom: r.bottom + scrollY, left: r.left, right: r.right, height: r.height }; })()`);
-  it('the head has Undo, Redo, Next and More and nothing else visible; More holds Clean up my recording; the player has the one Play button', async () => {
+  it('the head has Undo, Redo, What changed, Next and More and nothing else visible; More holds Clean up my recording; the player has the one Play button', async () => {
     for (const [width, height] of [[1440, 900], [390, 844]]) {
       await openEdit(ids.talk, width, height);
       const labels = await evalJs('[...document.querySelectorAll(".ehead .row > .btn, .ehead .row > details > summary")].map((b) => b.textContent.trim())');
-      assert.deepEqual(labels, ['Undo', 'Redo', 'More', 'Next: Check'], `${width}: the visible buttons of the head`);
+      assert.deepEqual(labels, ['Undo', 'Redo', 'What changed', 'More', 'Next: Check'], `${width}: the visible buttons of the head`);
       assert.equal(await evalJs('document.getElementById("e-play") === null'), true);
       assert.equal(await evalJs('document.querySelector(".emore").open'), false);
       assert.equal(await evalJs('getComputedStyle(document.getElementById("e-cleanup")).display !== "none" && document.getElementById("e-cleanup").checkVisibility()'), false, `${width}: the cleanup button is hidden until More is opened`);
@@ -353,7 +353,7 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
       if (width <= 640) {
         assert.ok(next.right - next.left >= row.right - row.left - 1, `${width}: Next: Check has the full width (${next.right - next.left} of ${row.right - row.left})`);
         assert.ok(next.top > more.bottom, `${width}: Next is alone on its row`);
-        assert.ok(undo.top === more.top && Math.abs(undo.top - (await box('#e-redo')).top) <= 1, `${width}: Undo, Redo and More are in one row`);
+        assert.ok(undo.top === more.top && Math.abs(undo.top - (await box('#e-redo')).top) <= 1, `${width}: Undo, Redo, What changed and More are in one row`);
         assert.equal(await evalJs('getComputedStyle(document.querySelector(".tlh .keys")).display'), 'none', `${width}: no key hint`);
       }
     }

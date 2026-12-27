@@ -1,9 +1,9 @@
-// Music and sound on the Edit screen (pure): what is set now, in words, the tunes of his library, and the commands of a tune, the fades, the effect sounds and
-// the pauses.
+// Music and sound on the Edit screen (pure): what is set now, in words, the tunes of his library, and the commands of a tune, the fades, the effect sounds, the
+// pauses and the speed of the whole video.
 import { STRINGS, fmt } from '../../strings/en.js';
 import { CS } from '../../strings/en.capsound.js';
 import { ownFile } from '../../core/own-path.js';
-import { clockText } from './clock.model.js';
+import { clockText, outputClock } from './clock.model.js';
 import { levelText } from './controls.model.js';
 
 const E = STRINGS.edit;
@@ -15,6 +15,7 @@ const PAUSES = Object.freeze({ short: -0.3, made: 0, long: 0.3 });
 const PAUSE_LIMITS = Object.freeze({ min: 0.6, max: 1.4 }); // src/content/edit-project.js pauses.set
 export const FADE_NAMES = Object.freeze(['none', 'short', 'long']);
 export const PAUSE_NAMES = Object.freeze(['short', 'made', 'long']);
+const SPEEDS = Object.freeze({ made: 1, little: 1.02, faster: 1.05 }); // src/content/edit-project.js pace.set takes 1 to 1.05
 
 /** The levels he moved, in words: "music 2 steps quieter"; [] = as made. */
 export const movedLevels = (mix) => Object.keys(LEVELS).filter((k) => mix[k] !== 0).map((k) => `${lower(LEVELS[k])} ${levelText(mix[k], k)}`);
@@ -78,4 +79,17 @@ export function pausesNow(pkg, settings) {
 export function pauseCommand(kind, name, pkg, settings) {
   if (!['face', 'broll'].includes(kind) || !PAUSE_NAMES.includes(name) || pausesNow(pkg, settings)[kind] === name) return null;
   return { type: 'pauses.set', [kind]: pauseValue(name, pauseBase(pkg, settings)) };
+}
+
+// ---- the speed of the whole video ----
+/**
+ * The three speeds with how long the video gets at each: [{ name, on, length }], or null for a video that has no speed (only one cut from takes
+ * has: it has a take plan). `speed`: the one set now; another value than these three leaves none of them pressed.
+ */
+export function speedRows({ pkg, doc, rules, speed }) {
+  if (!pkg?.takePlan) return null;
+  return Object.entries(SPEEDS).map(([name, value]) => ({ name, on: value === speed, length: clockText(outputClock(doc, { rules, speed: value }).end) }));
+}
+export function speedSetCommand(name, now) {
+  return Object.hasOwn(SPEEDS, name) && SPEEDS[name] !== now ? { type: 'pace.set', speed: SPEEDS[name] } : null;
 }

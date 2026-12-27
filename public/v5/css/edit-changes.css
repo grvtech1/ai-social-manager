@@ -1,0 +1,51 @@
+/* "What changed" on the Edit screen: a ruled sheet that stands beside his words (a sheet at the bottom of a phone), one line per press. And the speed of
+   the whole video in the Sound panel. The panel is a .fxp like Captions and Sound; only one of them is open at a time. */
+#e-changes:empty { display: none; }
+.chg-list { margin: 0; padding: 0; list-style: none; }
+.chg-row { border-top: 1px solid var(--line); }
+.chg-open { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 2px 10px; width: 100%; min-height: var(--ctl); padding: 9px 4px; text-align: left; background: none; border: 0; }
+.chg-open > * { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; }
+.chg-open > .chg-what { grid-column: 1; grid-row: 1; font-size: var(--fs-body); }
+.chg-open > .chg-stamp { grid-column: 2; grid-row: 1; padding: 2px 5px 1px; border: 2px solid currentColor; font-size: 12px; font-weight: 700; text-transform: uppercase; color: color-mix(in srgb, var(--red) 80%, var(--ink)); transform: rotate(-3deg); }
+.chg-open:hover .chg-what { text-decoration: underline; }
+.chg-place { font-size: var(--fs-body); }
+.chg-place span { font-size: var(--fs-help); color: var(--muted); }
+.chg-meta { font-size: var(--fs-help); color: var(--muted); }
+.chg-row.off :is(.chg-what, .chg-place) { color: var(--muted); }
+.chg-detail { display: grid; gap: 12px; margin: 0 0 12px; padding: 2px 0 2px 12px; border-left: 4px solid var(--yellow); }
+.chg-card h4 { margin: 0; font-size: var(--fs-help); font-weight: 900; }
+.chg-card dl { display: grid; gap: 6px; margin: 4px 0 0; }
+.chg-side dt { font-size: var(--fs-help); color: var(--muted); }
+.chg-side dd { margin: 0; font-size: var(--fs-body); line-height: 1.6; overflow-wrap: anywhere; }
+/* the words this change is about: what it takes out stands marked in red on the side that still has it, what it puts back in yellow. Not struck
+   through: on that side the word is there. */
+.chg-side del { color: var(--red); background: var(--red-bg); font-weight: 700; text-decoration: underline 2px; }
+.chg-side ins { background: var(--yellow); font-weight: 700; text-decoration: none; }
+.chg-back { display: grid; gap: 6px; }
+
+/* the speed of the whole video: each choice with the length it gives */
+.snd-speed .fxp-op { display: grid; justify-items: center; align-content: center; padding-block: 4px; line-height: 1.25; }
+.snd-speed small { font-size: var(--fs-help); font-weight: 400; font-variant-numeric: tabular-nums; }
+
+@media (min-width: 1101px) {
+  .edit-page.chgopen .edoc { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto auto 1fr; column-gap: 18px; align-items: start; }
+  .edit-page.chgopen .edoc > * { grid-column: 1; min-width: 0; }
+  .edit-page.chgopen #e-changes { grid-column: 2; grid-row: 1 / -1; position: sticky; top: 14px; margin-top: 8px; }
+  .edit-page.chgopen #e-changes::before { content: ''; position: absolute; z-index: 1; left: calc(50% - 40px); top: -10px; width: 80px; height: 22px; background: rgba(236, 219, 150, .82); box-shadow: 0 1px 2px rgba(60, 42, 14, .25); transform: rotate(-2deg); pointer-events: none; }
+  .edit-page.chgopen .fxp { max-height: calc(100vh - 32px); overflow-y: auto; }
+}
+/* one column: a sheet at the bottom, his words above it */
+@media (max-width: 1100px) {
+  .edit-page.chgopen { padding-bottom: 62vh; }
+  .edit-page.chgopen #e-changes { position: fixed; z-index: 8; left: 0; right: 0; bottom: 0; max-width: 620px; margin-inline: auto; padding: 0 6px; }
+  .edit-page.chgopen .fxp { max-height: 60vh; overflow-y: auto; border-bottom: 0; }
+}
+/* phone: Undo, Redo, What changed (and More) stay in one row, each as wide as its words need */
+@media (max-width: 640px) {
+  .ehead .row { grid-template-columns: auto auto minmax(0, 1fr); }
+  .ehead .row:has(.emore) { grid-template-columns: auto auto minmax(0, 1fr) auto; }
+  .ehead .row > .btn, .ehead .row .emore > summary { padding-inline: 8px; gap: 5px; }
+}
+
+/* the ways out of a sentence (a web page, his files), inside the row of the sentence tools */
+.edock .dock-way { display: inline-flex; align-items: center; min-height: var(--ctl); font-size: var(--fs-help); }
