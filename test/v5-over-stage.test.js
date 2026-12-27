@@ -1,0 +1,82 @@
+// "Show over these words": what the player tells the panel about a clip it cannot show (public/v5/features/edit/over.stage.js),
+// on a stand-in page. Made-up files.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createOverStage } from '../public/v5/features/edit/over.stage.js';
+import { CLIP, LAY, PICTURE } from './v5-over-fixture.js';
+
+const [NETWORK, NOT_SUPPORTED] = [2, 4]; // MediaError
+
+/** The player with his clip (or another file) over seconds 1 to 3, every element it makes for a file, and what is written on the canvas. */
+function player(item = CLIP) {
+  const made = [];
+  const drawn = []; // ['fillText' | 'roundRect', ...]
+  const pen = new Proxy({}, { get: (_, name) => (...args) => { if (name === 'fillText' || name === 'roundRect') drawn.push([name, ...args]); }, set: () => true });
+  const element = (tag) => {
+    const listeners = {};
+    const el = {
+      tag, readyState: 0, videoWidth: 0, error: null, paused: true, currentTime: 0, duration: 30, width: 0, height: 0,
+      addEventListener: (type, fn) => { listeners[type] = [...(listeners[type] ?? []), fn]; }, emit: (type) => { for (const fn of listeners[type] ?? []) fn(); },
+      setAttribute() {}, removeAttribute() {}, remove() {}, load() {}, pause() {}, play: async () => {}, getContext: () => pen,
+    };
+    if (tag !== 'canvas') made.push(el);
+    return el;
+  };
+  const said = [];
+  const box = { querySelector: () => null, append(el) { el.parentNode = box; } };
+  const stage = createOverStage({
+    box: () => box, video: () => ({ currentTime: 2, paused: true, videoWidth: 1080, videoHeight: 1920 }), signal: new AbortController().signal,
+    win: { document: { createElement: element } }, onTrouble: (id, what) => said.push([id, what]),
+  });
+  const one = { key: 'k1', item, start: 0, place: 'full', from: 1, to: 3 };
+  stage.show({ list: [one], lay: LAY, outputAt: (t) => t });
+  return { made, said, stage, drawn };
+}
+const plays = (el) => { Object.assign(el, { readyState: 4, videoWidth: 1080, videoHeight: 1920 }); el.emit('loadeddata'); };
+const seen = (el) => { Object.assign(el, { complete: true, naturalWidth: 1080, naturalHeight: 1920 }); el.emit('load'); };
+const fails = (el, code) => { el.error = code ? { code } : null; el.emit('error'); };
+
+test('a clip whose picture can be read but not the clip: this browser does not play it', () => {
+  const { made, said } = player();
+  fails(made[0], NOT_SUPPORTED);
+  assert.deepEqual(said, [], 'not known before its still has come');
+  assert.equal(made[1].tag, 'img');
+  seen(made[1]);
+  assert.deepEqual(said, [[CLIP.id, 'still']]);
+});
+
+test('a file that is missing: neither the clip nor a picture of it comes, and that is what is told', () => {
+  const { made, said } = player();
+  fails(made[0], NOT_SUPPORTED); // a browser gives this number for a missing file too
+  fails(made[1]);
+  assert.deepEqual(said, [[CLIP.id, 'unread']]);
+});
+
+test('a clip that broke off on the way is not one this browser cannot play', () => {
+  const { made, said } = player();
+  fails(made[0], NETWORK);
+  seen(made[1]);
+  assert.deepEqual(said, [[CLIP.id, 'unread']]);
+});
+
+test('a clip that loads takes the message back', () => {
+  const { made, said } = player();
+  plays(made[0]);
+  assert.deepEqual(said, [[CLIP.id, '']]);
+});
+
+test('the site of a web page is written on it, as wide as the video writes it; a file without such words has none', () => {
+  const page = player({ ...PICTURE, id: 'ast_page', kind: 'page_still', label: 'example.org' });
+  seen(page.made[0]);
+  const { x, y } = LAY.corner;
+  assert.deepEqual(page.drawn.slice(0, 2), [['roundRect', x, y, 251, 60, 30], ['fillText', 'example.org', x + 125.5, y + 40]]);
+  const plain = player({ ...PICTURE, label: null });
+  seen(plain.made[0]);
+  assert.deepEqual(plain.drawn, []);
+});
+
+test('a file made with AI says so', () => {
+  const made = player({ ...PICTURE, ai: true, label: 'AI-generated' });
+  seen(made.made[0]);
+  assert.deepEqual(made.drawn.slice(0, 2).map(([, ...rest]) => rest[0] === 'AI-generated' ? rest[0] : rest[2]), [268, 'AI-generated']);
+});

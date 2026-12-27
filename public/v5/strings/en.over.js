@@ -14,6 +14,7 @@ export const OVER = Object.freeze({
   webBack: 'Back to your files',
   webTop: 'Words on the page to start at (or leave this empty for its top)',
   webHow: 'The app opens the page and takes a picture of it, as a phone shows it.',
+  webThere: 'The picture of the web page is in your files now.',
   older: 'Show older files',
   olderBusy: 'Reading older files…',
   reading: 'Reading your files…',
@@ -54,7 +55,11 @@ export const OVER = Object.freeze({
   made: 'Made with AI, so the video shows "AI-generated" on it.',
   mute: 'Your voice goes on. The sound of the clip is off.',
   grows: 'Your voice goes on. The picture grows very slowly.',
-  stillOnly: 'This browser cannot play this clip, so you see one picture of it here. In the video it moves.',
+  // why the player does not show the clip (over.stage.js)
+  troubles: Object.freeze({
+    still: 'This browser cannot play this clip, so you see one picture of it here. In the video it moves.',
+    unread: 'The app could not read this clip, so it does not play here. Reload the page, or choose another one.',
+  }),
   play: 'Play these words',
   stop: 'Stop',
   other: 'Choose another',

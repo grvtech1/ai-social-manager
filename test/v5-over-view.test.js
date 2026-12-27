@@ -92,7 +92,8 @@ test('one black button; what the video does with sound, a made picture and a cli
   assert.match(text(adjust()), /Play these words/);
   assert.match(text(adjust({ playing: true })), /\bStop\b/);
   assert.match(text(adjust({ item: { ...PICTURE, ai: true } })), /shows "AI-generated" on it/);
-  assert.match(text(adjust({ still: true })), /This browser cannot play this clip/);
+  assert.match(text(adjust({ trouble: 'still' })), /This browser cannot play this clip/);
+  assert.match(text(adjust({ trouble: 'unread' })), /The app could not read this clip/);
   assert.match(text(adjust({ item: { ...CLIP, seconds: null } })), /Reading the clip/);
   assert.equal(count(adjust(), /\sstyle=/g), 0);
 });

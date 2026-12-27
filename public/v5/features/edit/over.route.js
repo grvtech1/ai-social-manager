@@ -25,12 +25,13 @@ const STEPS = Object.freeze({ ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, Arrow
 const FIRST = Object.freeze({ choose: '[data-ov-find]', adjust: '[data-ov-do="play"]', words: 'h2' });
 // mode: 'words' (he chooses words in the text), 'choose' (one of his files for `words`), 'adjust' (the one that stands there).
 // at: the first word of the insert this is about: to adjust, to move, or to give its words to another file.
+const SIDEWAYS = 6; // px: a finger that goes this far to the side drags, it does not scroll
 const CLOSED = Object.freeze({ mode: null, at: null, words: null, say: '', why: '' });
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * state() -> { s, doc, clock, range (the words selected in the text, or null) }; send(command or list, after, refused(text)):
- * one step in the page's queue; asked(command) -> the same command in the takes' own numbers, or it throws why not;
+ * one step in the page's queue, where refused answers false when nobody would read the text here any more; asked(command) -> the same command in the takes' own numbers, or it throws why not;
  * player: { video(), now(), seek(t), stop() }; only: play.only.js; onOpen(): the other panels close; onMarks(): the words and
  * the timeline are drawn anew; onBlack(): the black button came to the panel or left it (black()); onShown(): the player shows his files in another way; unselect(): the selection in the text goes away; stand(word): the one that begins at this word is the one he is at.
  */
@@ -40,13 +41,17 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
   let ui = CLOSED;
   let local = {}; // { [first word]: { start?, place? } }: what he changes right now, until the draft has it
   let plan = null; // what the player shows of his files
+  let sent = {}; // { [first word]: file }: what is on its way to the draft
+  let visit = 0; // which opening of the panel this is: an answer to a change made in an earlier one is not told here
+  let pressed = null; // the first of his two presses on words
   let putting = false; // a file is on its way onto the words
+  let leaving = null; // the first word of the one he is taking off: nothing more is changed of it
   let soon = 0; // it plays once as soon as the file can be seen, at the latest then
   let going = false; // the player goes to the words when they are drawn next
   let held = null; // the strip of the clip under his finger: { strip, grab }
   let timer = null;
   let adder = null; // "Bring in a new one", while he chooses
-  let cannotPlay = new Set(); // clips this browser does not play
+  let troubles = new Map(); // clips the player cannot show: 'still' (this browser does not play it) or 'unread'
   let marked = '';
   let dark = false; // the panel had the black button at the last drawing
   let focus = null;
@@ -59,10 +64,11 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
   const stage = makeStage({
     box: () => $('#e-preview .phone'), video: player.video, signal, win,
     onRead: (assetId, read) => files.learn(assetId, read), onReady: () => playSoon(),
-    onTrouble: (assetId) => { cannotPlay = new Set([...cannotPlay, assetId]); draw(); },
+    onTrouble: (assetId, what) => { if ((troubles.get(assetId) ?? '') === what) return; troubles = new Map([...troubles, [assetId, what]]); draw(); },
   });
 
-  const web = createOverWeb({ api, id, signal, changed: () => draw(), words: () => (ui.mode === 'choose' ? ui.words : null), arrived: (assetId) => arrived(assetId) });
+  const web = createOverWeb({ api, id, signal, changed: () => draw(), words: () => (ui.mode === 'choose' ? ui.words : null), arrived: (assetId) => arrived(assetId),
+    late: () => { set({ say: OVER.webThere }); if (ui.mode === 'choose') files.again(); } });
 
   // ---- what it is about ----
   const standing = (at) => (at === null ? null : state().doc.inserts.find((x) => x.fromWord === at) ?? null);
@@ -77,6 +83,8 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
   const waits = () => ui.mode === 'words' || (ui.mode === 'choose' && Boolean(files.list().taken));
   /** ... for the one that is there, which goes to them when he says so. */
   const moving = () => ui.mode === 'words' && Boolean(mine());
+  /** He has pressed one word so far, and the last one is still to come. */
+  const halfWay = () => { const { range } = state(); return pressed !== null && range?.from === pressed && range.to === pressed; };
   /** The panel has the black button now. */
   const black = () => ui.mode === 'adjust' || moving() || (ui.mode === 'choose' && web.form().open);
   /** The words the open list of files is for: they are marked in the text. */
@@ -92,15 +100,15 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     const note = noteLine((s.draft.insertNotes ?? []).find((n) => n.takeId === ins.takeId && n.fromWord === ins.fromWord), ins);
     const need = secondsOn(doc, clock, ins);
     if (!need) return lostView(head(ins), note, { move: true });
-    if (!item) return files.lost(ins.file.assetId) ? lostView(head(ins), OVER.deleted) : waitView(head(ins));
+    if (!item) return files.lost(ins.file.assetId) ? lostView(head(ins), OVER.deleted) : waitView(head(ins), files.trouble());
     if (!item.url) return lostView(head(ins), item.why);
     const part = partNow(ins);
     const at = Math.round(doc.words[ins.fromWord].start * 10) / 10;
     return adjustView({ ...head(ins), note }, {
       item, part, need, place: file.place, places: files.places(),
       drawn: { him: s.take.frame?.(at) ?? `/api/takes/${encodeURIComponent(s.take.id)}/frame?t=${at}`, file: pictureOf(item, ins.file.start), size: { iw: item.iw ?? 16, ih: item.ih ?? 9 }, lay: files.lay(), whole: item.ai },
-      fewer: Boolean(part?.short) && fewerWords(doc, clock, ins, item.seconds) !== null,
-      playing: only.key() === 'over', still: cannotPlay.has(item.id),
+      fewer: Boolean(part?.short) && fewerWords(doc, clock, ins, item.seconds - part.start) !== null,
+      playing: only.key() === 'over', trouble: troubles.get(item.id) ?? '',
     });
   }
 
@@ -108,7 +116,8 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     if (ui.mode === 'adjust') return adjusting(mine());
     if (ui.mode === 'words') {
       const { doc, range } = state();
-      const words = range ? wordsFor(doc, range, standing(ui.at)) : null;
+      const found = range ? wordsFor(doc, range, standing(ui.at)) : null;
+      const words = halfWay() && found?.error ? null : found; // too few words are no news before the last one is pressed
       return wordsView(head(words?.error ? null : words), { move: moving(), why: words?.error ?? ui.why });
     }
     const { taken, ...list } = files.list();
@@ -116,6 +125,8 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     return chooseView({ ...head(ui.words), ...(putting ? { say: OVER.choosing } : {}) }, { ...list, busy: putting ? 'putting' : list.busy }, { current: mine()?.file.assetId ?? null, web: web.form() });
   }
 
+  /** The last message is about his last press: a new press takes it away, unless he has not seen it yet (nothing is drawn under his finger). */
+  const hush = () => { if (ui.say === drawn.say) set({ say: '' }); };
   /** Said to a screen reader, a moment later so that it is heard. */
   const tell = (text) => { win.setTimeout(() => { const line = $('#e-ovsay'); if (line && line.textContent !== text) line.textContent = text; }, 30); };
 
@@ -127,7 +138,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     const markup = ui.mode ? String(view()) : '';
     if (slot !== drawn.slot || markup !== drawn.markup) {
       if (slot === drawn.slot && ui.mode && ui.mode === drawn.mode) drawParts(slot, markup); else slot.innerHTML = markup;
-      drawn = { slot, markup, mode: ui.mode };
+      drawn = { slot, markup, mode: ui.mode, say: ui.say };
     }
     if (!ui.mode) return;
     // the control he pressed is gone: the keyboard stays in the panel
@@ -187,6 +198,9 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     save();
     player.stop();
     soon = 0;
+    visit += 1;
+    pressed = null;
+    drawn = { slot: null, markup: '', mode: null }; // a panel for other words is a new one, its search box too
     ui = { ...CLOSED, takeId: state().doc.takeId, ...next };
     focus = keyboard ? FIRST[ui.mode] : 'h2';
     if (ui.mode === 'choose') read(); else draw();
@@ -244,15 +258,18 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
   }
   /** A new file of his, for the words he chose: it stands over them at once. */
   async function arrived(assetId) {
+    const { words } = ui;
     await read();
-    if (!signal.aborted) choose(assetId);
+    if (!signal.aborted && ui.words === words) choose(assetId); // he may have gone on to other words
   }
 
   // ---- changes: one step each ----
+  /** For `send`: a refusal is told in the panel it came from, or not here at all (false). */
+  const sayHere = (then = visit) => (text) => { if (!ui.mode || visit !== then) return false; set({ say: text }); return true; };
   const change = (command, after) => {
     if (putting) return;
     putting = true;
-    Promise.resolve(send(command, after, (text) => set({ say: text }))).finally(() => { putting = false; draw(); });
+    Promise.resolve(send(command, after, sayHere())).finally(() => { putting = false; leaving = null; draw(); });
   };
   const settled = (at, say) => { set({ mode: 'adjust', at, words: null, say, why: '' }); focus = FIRST.adjust; going = true; stand(at); playOnce(); };
 
@@ -260,21 +277,23 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     const { words } = ui;
     if (!words || !files.item(assetId)?.url) return;
     const before = standing(ui.at);
-    const keeps = isOver(before) && files.places().some((p) => p.key === before.file.place && !p.why);
-    const file = { assetId, start: 0, place: keeps ? before.file.place : 'full' };
+    const keeps = isOver(before) && files.places().some((p) => p.key === fileOf(before).place && !p.why);
+    const file = { assetId, start: 0, place: keeps ? fileOf(before).place : 'full' };
     change(putCommands(state().doc, before, words, file), () => settled(words.fromWord, OVER.chosen));
   }
   /** "Put it here": the one that is there goes to the words he has selected. */
   function putHere() {
     const ins = mine();
     const { doc, range } = state();
+    pressed = null; // one word is enough when he says so
     const words = range ? wordsFor(doc, range, ins) : null;
-    if (!words || words.error) return;
-    change(putCommands(doc, ins, words, ins.file), () => { unselect(); settled(words.fromWord, OVER.moved); });
+    if (!words || words.error) { draw(); return; }
+    change(putCommands(doc, ins, words, fileOf(ins)), () => { unselect(); settled(words.fromWord, OVER.moved); });
   }
   function takeOff() {
     const ins = standing(ui.at);
     local = without(ins.fromWord);
+    if (!putting) leaving = ins.fromWord;
     change(offCommand(ins), () => {
       close({ back: false });
       tell(OVER.tookOff);
@@ -284,7 +303,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
   function useFewer() {
     const { doc, clock } = state();
     const ins = mine();
-    const toWord = fewerWords(doc, clock, ins, itemOf(ins).seconds);
+    const toWord = fewerWords(doc, clock, ins, itemOf(ins).seconds - partNow(ins).start);
     change(setCommand(doc, { fromWord: ins.fromWord, toWord }, fileOf(ins)), () => settled(ins.fromWord, OVER.fewerDone));
   }
 
@@ -296,15 +315,20 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     const ins = mine();
     const moved = ins && local[ins.fromWord];
     if (!moved) return;
-    const at = ins.fromWord;
-    if (same(fileOf(ins), ins.file)) { local = without(at); return; }
-    Promise.resolve(send(setCommand(state().doc, ins, fileOf(ins)), undefined, (text) => set({ say: text })))
-      .finally(() => { if (local[at] === moved) local = without(at); draw(); }); // unless he has moved on
+    const [at, file] = [ins.fromWord, fileOf(ins)];
+    if (same(file, sent[at] ?? ins.file)) { if (!sent[at]) local = without(at); return; } // the draft has it, or gets it now
+    sent = { ...sent, [at]: file };
+    Promise.resolve(send(setCommand(state().doc, ins, file), undefined, sayHere())).finally(() => {
+      if (sent[at] === file) sent = { ...sent, [at]: undefined };
+      const now = standing(at);
+      if (!isOver(now) || same(fileOf(now), file)) local = without(at); // unless he has moved on
+      draw();
+    });
   }
   function keep(patch) {
     const ins = mine();
+    if (ins.fromWord === leaving) return;
     local = { ...local, [ins.fromWord]: { ...local[ins.fromWord], ...patch } };
-    set({ say: '' });
     standIn(ins);
     show();
     drawPanel();
@@ -312,31 +336,51 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
   const startAt = (t) => keep({ start: startIn(partNow(mine()), t) });
   const shareAt = (strip, x) => { const { left, width } = strip.getBoundingClientRect(); return (x - left) / width; };
   const drag = (ev) => startAt((shareAt(held.strip, ev.clientX) - held.grab) * itemOf(mine()).seconds);
-  function letGo() {
-    if (!held) return;
+  /** A finger may still begin to scroll the page: it moves the part only when it goes sideways. */
+  function begin() {
+    held = { ...held, moves: true };
+    hush();
+    soon = 0;
+    player.stop();
+  }
+  function letGo(ev) {
+    if (!held || ev.pointerId !== held.id) return;
+    if (!held.moves && !held.inside) { begin(); drag(ev); } // a tap beside the frame
     held = null;
     const ins = mine();
     if (ins && fileOf(ins).start !== ins.file.start) playOnce();
     save();
   }
+  /** The browser took the finger for a scroll: as it was before. */
+  function takenAway(ev) {
+    if (!held || ev.pointerId !== held.id) return;
+    const { moves, start } = held;
+    held = null;
+    if (moves && mine()) keep({ start });
+    save();
+  }
   const on = (type, handler) => root.addEventListener(type, handler, { signal });
   on('pointerdown', (ev) => {
     const strip = ev.target.closest?.('[data-ov-strip]');
-    const part = strip && ev.button === 0 ? partNow(mine()) : null;
+    const part = strip && ev.button === 0 && ev.isPrimary !== false ? partNow(mine()) : null; // one finger at a time
     if (!part) return;
     const { x, w } = part.frame;
     const share = shareAt(strip, ev.clientX);
     const inside = share >= x && share <= x + w;
-    soon = 0;
-    player.stop();
-    held = { strip, grab: inside ? share - x : w / 2 }; // beside the frame: the frame comes to his finger
+    held = { id: ev.pointerId, strip, inside, grab: inside ? share - x : w / 2, start: part.start, x: ev.clientX, moves: false }; // beside the frame: the frame comes to his finger
     strip.setPointerCapture?.(ev.pointerId);
     strip.focus({ preventScroll: true });
+    if (ev.pointerType === 'touch') return;
+    begin();
     if (!inside) drag(ev);
   });
-  on('pointermove', (ev) => { if (held) drag(ev); });
+  on('pointermove', (ev) => {
+    if (!held || ev.pointerId !== held.id) return;
+    if (!held.moves) { if (Math.abs(ev.clientX - held.x) < SIDEWAYS) return; begin(); }
+    drag(ev);
+  });
   on('pointerup', letGo);
-  on('pointercancel', letGo);
+  on('pointercancel', takenAway);
   on('input', (ev) => {
     const d = ev.target.dataset ?? {};
     if ('ovFind' in d) files.find(ev.target.value);
@@ -352,7 +396,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     bring: () => adder?.choose(),
     web: () => { web.toggle(); if (web.form().open) focus = '#ov-weblink'; },
     getpage: () => { web.get(); },
-    again: () => files.again(),
+    again: () => (ui.mode === 'adjust' ? files.retry() : files.again()),
     older: () => files.older(),
     back: () => { set({ mode: 'adjust', words: null }); focus = FIRST.adjust; },
     play: () => { soon = 0; if (only.key() === 'over') { player.stop(); return; } save(); only.start('over', mine()); },
@@ -371,7 +415,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     if ('ovOpen' in d) { const [door, n] = d.ovOpen.split(' '); DOORS[door]?.(Number(n), ev.detail === 0); return true; }
     if (!('ovDo' in d || 'ovFile' in d || 'ovPlace' in d)) return false;
     if (t.getAttribute('aria-disabled') === 'true') return true;
-    set({ say: '' }); // the last message is about the last press
+    hush();
     focus = null;
     if ('ovFile' in d) choose(d.ovFile);
     else if ('ovPlace' in d) { keep({ place: d.ovPlace }); save(); } else DOS[d.ovDo]?.();
@@ -394,6 +438,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     const to = { Home: 0, End: part?.latest }[ev.key] ?? (STEPS[ev.key] ? part?.start + STEPS[ev.key] * (ev.shiftKey ? 1 : 0.1) : null);
     if (!part || to === null) return false;
     ev.preventDefault();
+    hush();
     startAt(to);
     win.clearTimeout(timer);
     timer = win.setTimeout(save, REST_MS);
@@ -411,16 +456,18 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     openInsert: DOORS.insert,
     /** The words of the one the panel is about, for "Preview this section"; else null. */
     words: () => (ui.mode === 'adjust' ? mine() : null),
-    /** A press on a word while he chooses words: { from, to }, else null (the press is the text's own). */
+    /** A press on a word while he chooses words: { from, to }, else null (the press is the text's own). The second press ends the choice; the same word twice is that word. */
     picking(i) {
       if (!waits()) return null;
-      const { range } = state();
-      return range && range.from === range.to && range.from !== i ? { from: Math.min(range.from, i), to: Math.max(range.from, i) } : { from: i, to: i };
+      const one = halfWay() ? pressed : null;
+      pressed = one === null ? i : null;
+      return { from: Math.min(one ?? i, i), to: Math.max(one ?? i, i) };
     },
     /** Other words are selected: for a new one his files come at once; to move one he still says "Put it here". */
     ranged() {
       const { doc, range } = state();
       if (!waits()) return;
+      if (halfWay()) { if (!mine()) set({ mode: 'words', words: null, why: '' }); draw(); return; }
       const words = range && !moving() ? wordsFor(doc, range, standing(ui.at)) : null;
       if (words?.error) set({ mode: 'words', words: null }); // the reason follows what he selects
       if (!words || words.error) { draw(); return; }
@@ -441,7 +488,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     /** Another panel opens: this one goes away, and the focus stays where he pressed. */
     close: () => { if (ui.mode) close({ back: false }); },
     flush: save,
-    unsaved: () => (timer === null ? 0 : 1),
+    unsaved: () => (timer === null ? 0 : 1) + (adder?.busy() ? 1 : 0),
     /** While something of his plays or is asked here, the black button of the screen is quiet. */
     black,
   });

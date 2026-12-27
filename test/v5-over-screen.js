@@ -75,7 +75,7 @@ export async function screen(over = {}) {
     state: () => ({ s: { take: { id: 'tk1' }, draft: { insertNotes: over.notes ?? [] } }, doc, clock, range }),
     asked: over.asked ?? ((command) => command), onMarks: () => { marks += 1; }, unselect: () => { range = null; },
     makeStage: (hooks) => { stage.hooks = hooks; return { show: (plan) => { stage.plan = plan; }, paint() {}, ready: () => stage.seen }; },
-    makeAdder: (deps) => { const adder = { deps, on: true, chosen: 0 }; adders.push(adder); return { choose: () => { adder.chosen += 1; }, busy: () => false, destroy: () => { adder.on = false; } }; },
+    makeAdder: (deps) => { const adder = { deps, on: true, chosen: 0, sending: false }; adders.push(adder); return { choose: () => { adder.chosen += 1; }, busy: () => adder.sending, destroy: () => { adder.on = false; } }; },
   });
   me.draw();
   await settle();
@@ -99,9 +99,12 @@ export async function screen(over = {}) {
       await settle();
       return taken;
     },
-    down: (share) => tell('pointerdown', { button: 0, pointerId: 1, clientX: 100 + 300 * share, target: target('[data-ov-strip]') }),
-    move: (share) => tell('pointermove', { clientX: 100 + 300 * share }),
-    async up() { tell('pointerup', {}); await settle(); },
+    /** `finger`: 2 is a second one, put down while the first is still there. */
+    down: (share, pointerType = 'mouse', finger = 1) => tell('pointerdown', { button: 0, pointerId: finger, isPrimary: finger === 1, pointerType, clientX: 100 + 300 * share, target: target('[data-ov-strip]') }),
+    move: (share, finger = 1) => tell('pointermove', { pointerId: finger, clientX: 100 + 300 * share }),
+    async up(share = 0, finger = 1) { tell('pointerup', { pointerId: finger, clientX: 100 + 300 * share }); await settle(); },
+    /** The browser takes the finger for itself: he scrolls. */
+    async cancel(finger = 1) { tell('pointercancel', { pointerId: finger, clientX: 0 }); await settle(); },
     type: (value) => tell('input', { target: { dataset: { ovFind: '' }, value } }),
     typeWeb: (name, value) => tell('input', { target: { dataset: { ovWeb: name }, value } }),
     async pass(ms) { clockNow += ms; const due = timers.filter((t) => t.at <= clockNow); timers = timers.filter((t) => t.at > clockNow); for (const t of due) t.fn(); await settle(); },

@@ -14,7 +14,7 @@ export function createOverFiles({ ask, changed, signal, timers = globalThis, now
   let words = null;
   let turn = 0; // an answer that a newer question has overtaken does not count
   let timer = null;
-  let [reading, rest] = [false, 0]; // of `need`
+  let [reading, rest, trouble] = [false, 0, '']; // of `need`
 
   /** What the player has read of a file (its length, its shape) stays when the app names the file again. */
   const withRead = (item, old = known.get(item.id)) => (old ? { ...item, seconds: item.seconds ?? old.seconds, ...(old.iw ? { iw: old.iw, ih: old.ih } : {}) } : item);
@@ -47,6 +47,10 @@ export function createOverFiles({ ask, changed, signal, timers = globalThis, now
     item: (id) => known.get(id) ?? null,
     known: () => known,
     lost: (id) => gone.has(id),
+    /** Why the files the draft uses could not be read; '' while they are asked for, or known. */
+    trouble: () => trouble,
+    /** "Try again": the next drawing asks at once. */
+    retry() { [rest, trouble] = [0, '']; },
     places: () => places,
     lay: () => lay,
     /** For which words he chooses now ({ takeId, fromWord, toWord }, as the app counts them). The files of the last time stay to be seen while they are read again. */
@@ -70,9 +74,12 @@ export function createOverFiles({ ask, changed, signal, timers = globalThis, now
         if (signal.aborted) return;
         take(got);
         gone = new Set(ids.filter((id) => !known.has(id)));
-        reading = false;
+        [reading, trouble] = [false, ''];
         changed();
-      }).catch(() => { reading = false; rest = now() + REST_MS; });
+      }).catch((err) => {
+        [reading, rest, trouble] = [false, now() + REST_MS, why(err)];
+        if (!signal.aborted) changed();
+      });
     },
     /** The player has read a file: its shape (iw x ih), and the length of a clip where the app did not know it. */
     learn(id, { seconds = null, iw, ih }) {
