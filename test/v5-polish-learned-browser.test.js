@@ -59,7 +59,7 @@ async function seed(db) {
     }
   }
   seedPack(db);
-  upsertLearning(db, { title: 'Openings with a question keep people', pattern: 'The videos that began with a question were swiped away less.', evidence: [{ key: 'a' }], status: 'supported' });
+  upsertLearning(db, { title: 'Openings with a question keep people', pattern: 'The videos that began with a question were swiped away less.', evidence: [{ key: 'a' }, { key: 'b' }], status: 'supported' });
 }
 
 test('What the app learned: a question pressed, kept and stopped; the folded parts; his own table looked at and added', { skip, timeout: 600_000 }, async (t) => {
