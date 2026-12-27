@@ -26,7 +26,7 @@ const READY = 'document.querySelector(".learn-say") && document.querySelector("[
 const COLOURS = ['0xE7C98F', '0x9FC3C9', '0xD9A3A0', '0xB9C99A', '0xC9B48C'];
 const TITLES = ['Five free tools for notes', '3 battery settings', 'A shortcut for long emails', 'Your phone can read a bill', '2 ways to find a file', 'Make a timetable fast', 'Clean your inbox today', '7 keys that save time', 'Scan a paper with the camera', 'Stop spam calls', '1 setting for a clear voice', 'Back up your photos', 'Read a QR code safely', '4 free study helpers'];
 
-/** 14 videos: the short ones are watched further; some ask in the first line; half go up in the day. */
+/** 14 videos: the short ones are watched further through; YouTube views do not go with length, Instagram views do; half go up by day. */
 async function seed(db) {
   const settings = settingsFor(db, { production: { durationMaxSeconds: 60 } });
   const base = packageFromIdea(getIdea('agents-explained'), settings);
@@ -47,8 +47,8 @@ async function seed(db) {
     const day = new Date(Date.now() - (i + 5) * DAY).toISOString().slice(0, 10);
     const at = `${day}T${i < 7 ? '06' : '14'}:00:00.000Z`; // 11:30 or 19:30 in India
     for (const [platform, numbers] of [
-      ['youtube', { views: 120 + i * 9, averageViewPercentage: short ? 62 + (i % 5) : 34 + (i % 4), stayedToWatchPct: 60 }],
-      ['instagram', { views: 90 + i * 4, reels_skip_rate: i % 3 === 0 ? 38 + (i % 6) : 66 + (i % 5) }],
+      ['youtube', { views: 120 + ((i * 37) % 50), averageViewPercentage: short ? 62 + (i % 5) : 34 + (i % 4), averageViewDuration: short ? 14 + (i % 3) : 21 + (i % 3), stayedToWatchPct: 58 + ((i * 7) % 9) }],
+      ['instagram', { views: short ? 90 + i * 2 : 300 + i * 4, reels_skip_rate: i % 3 === 0 ? 38 + (i % 6) : 66 + (i % 5) }],
     ]) {
       const id = newId('post');
       db.run(`INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, remote_id, remote_url, published_at, created_at, updated_at)
@@ -90,6 +90,16 @@ test('What the app learned: a question pressed, kept and stopped; the folded par
     await page.go('#/learned', READY);
     await page.wait('document.querySelectorAll(".learn-print img").length >= 3');
     await shot(`learned-first-${width}`, false);
+    const seen = await page.evalJs(`(() => ({
+      prints: [...document.querySelectorAll('.learn-print')].map((el) => el.offsetTop),
+      head: document.querySelector('[data-part=rules] h2').getBoundingClientRect().bottom + scrollY,
+      black: [...document.querySelectorAll('.learned .btn.k, .learned .btn.y')].filter((el) => !el.closest('details:not([open])')).length,
+    }))()`);
+    assert.equal(new Set(seen.prints).size, 1, `one row of prints at ${width}`);
+    assert.equal(seen.prints.length, width === 390 ? 2 : 5, `prints at ${width}`);
+    assert.equal(seen.black, 1, `one black button at ${width}`);
+    if (width === 1440) assert.ok(seen.head <= 900, `the head of the rules is in the first view: ${seen.head}`);
+    if (width === 390) assert.ok(seen.head <= 1688, `the rules come within two phone screens: ${seen.head}`);
     await shot(`learned-${width}`);
     await press('[data-act="ask"][data-id="length"]');
     await page.wait('!!document.querySelector(".ask-slip")');
@@ -106,10 +116,15 @@ test('What the app learned: a question pressed, kept and stopped; the folded par
   await press('[data-act="ask"][data-id="opening"]');
   await page.wait('!!document.querySelector(".ask-slip")');
   assert.match(await textOf(page, '.ask-slip'), /Swiped away in the first 3 seconds/);
+  assert.match(await textOf(page, '.ask-slip'), /Stayed to watch, on average/);
   assert.match(await textOf(page, '.ask-slip'), /First line asks a question/);
   assert.equal(await page.evalJs('document.activeElement.dataset.id'), 'opening', 'the focus stays on the question');
   await press('[data-act="ask"][data-id="length"]');
-  assert.match(await textOf(page, '.ask-slip'), /YouTube: Under \d+ s is ahead so far/);
+  const lengths = await textOf(page, '.ask-slip');
+  assert.match(lengths, /Longer videos always lose a larger share, so this counts views\./);
+  assert.match(lengths, /watched \d+ s on average/);
+  assert.match(lengths, /No clear difference yet\./, 'YouTube: the views do not go with the length');
+  assert.match(lengths, /\d+ s or longer is ahead so far/, 'Instagram: the longer ones are seen more');
   await press('[data-act="ask-keep"]');
   await said('Kept.');
   await page.wait('!!document.querySelector("[data-act=ask-stop]")');

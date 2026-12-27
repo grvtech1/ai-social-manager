@@ -120,7 +120,7 @@ test('What the app learned: the answer, the presses that write, the file looked 
   await shot('learned-first-view-1440');
   const [card, head, high] = await page.evalJs('[document.querySelector("[data-part=lead]").getBoundingClientRect().bottom, document.querySelector("[data-part=rules] h2").getBoundingClientRect().bottom, innerHeight]');
   assert.ok(card < high && head < high, `first view: the first card ends at ${card}, the head of the rules at ${head}, of ${high}`);
-  assert.equal(await page.evalJs('[...document.querySelectorAll(".learned .btn.k")].filter((b) => b.getClientRects().length && b.getBoundingClientRect().top < innerHeight).length'), 1, 'one black button in the first view');
+  assert.equal(await page.evalJs('[...document.querySelectorAll(".learned .btn.k, .learned .btn.y")].filter((b) => b.getClientRects().length && b.getBoundingClientRect().top < innerHeight).length'), 1, 'one black button in the first view');
   assert.match(await textOf(page, '[data-line=why] > summary'), /most in the first seconds/);
   assert.match(await textOf(page, '[data-line=tries] > summary'), /\d running/);
   await page.guards(1440);
