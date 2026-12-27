@@ -114,7 +114,7 @@ export const FILES = Object.freeze({
     pasted: 'pasted picture {when}.png',
     kind: 'What is it?',
     kinds: Object.freeze({
-      screenshot: 'A screenshot of a screen', image: 'A photo or a drawing', screen_recording: 'A recording of my screen', ai_video: 'A clip made by an AI tool', music: 'Music',
+      screenshot: 'A screenshot of a screen', image: 'A photo or a drawing', screen_recording: 'A recording of my screen, or a clip I filmed', ai_video: 'A clip made by an AI tool', music: 'Music',
     }),
     whose: 'Whose is it?',
     whoseOwn: 'It is mine. I made it or recorded it.',
@@ -139,6 +139,7 @@ export const FILES = Object.freeze({
     leave: 'A file is still being added. Leave this page?',
     errors: Object.freeze({
       type: '{name} cannot be added here. You can add PNG or JPG pictures, MP4, MOV or WEBM videos, and MP3, WAV or M4A music.',
+      unseen: '{name} is sound only. Choose a PNG or JPG picture, or an MP4, MOV or WEBM video.',
       big: '{name} is too big: {size} MB. The most for this kind is {max} MB.',
       empty: '{name} is empty.',
       kind: 'Choose what it is.',

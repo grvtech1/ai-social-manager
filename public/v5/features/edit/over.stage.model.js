@@ -1,13 +1,16 @@
 // What the player shows for a file over his words: which one stands at a second of the video, the second of the clip that plays
 // then, and where the pictures go. Pure; px of the 1080x1920 video. The measures are those of the video (over.shape.js).
 import { insertSpan } from './clock.model.js';
-import { isOver } from './over.model.js';
+import { isOver, ownPicture } from './over.model.js';
 import { GROW } from './over.shape.js';
 
 export const [W, H] = [1080, 1920];
 const HOLD = 0.05; // s before a clip's end: its last picture can still be shown
 const KEEP = 3; // files held ready: the one that stands and the next ones
 const within = (x, a, b) => Math.min(b, Math.max(a, x));
+
+/** One name for a file at its words: another file there, or the same one elsewhere, is another one. */
+export const keyOf = (ins) => `${ins.fromWord} ${ins.file.assetId}`;
 
 /**
  * The files over his words that can be shown: [{ key, item, start, place, from, to }], from and to in seconds of the video.
@@ -18,7 +21,7 @@ export function shownOver(doc, clock, known, local = {}) {
     const { assetId, start, place } = ins.file;
     const item = known.get(assetId);
     const span = insertSpan(doc, clock, ins);
-    return item?.url && span ? [{ key: `${ins.fromWord} ${assetId}`, item, start, place, ...local[ins.fromWord], from: span.from, to: span.to }] : [];
+    return ownPicture(item?.url) && span ? [{ key: keyOf(ins), item, start, place, ...local[ins.fromWord], from: span.from, to: span.to }] : [];
   });
 }
 

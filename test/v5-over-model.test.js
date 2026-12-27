@@ -2,7 +2,7 @@
 // sends (public/v5/features/edit/over.model.js). Made-up words and files.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fewerWords, kindText, momentText, moveCommands, offCommand, partOf, pictureOf, secondsOn, setCommand, startIn, stripOf, wordsFor, wordsOfLine } from '../public/v5/features/edit/over.model.js';
+import { fewerWords, kindText, marksOf, momentText, offCommand, partOf, pictureOf, putCommands, quoteOf, secondsOn, setCommand, startIn, stripOf, wordsFor, wordsOfLine } from '../public/v5/features/edit/over.model.js';
 import { OVER } from '../public/v5/strings/en.over.js';
 import { CLIP, PICTURE, world } from './v5-over-fixture.js';
 
@@ -81,13 +81,31 @@ test('fewer words: up to the last whole word the clip still covers', () => {
   assert.equal(fewerWords(cut.doc, cut.clock, ins, 1.6), 4, 'never a word that is not in the video');
 });
 
+test('the words are quoted, a long run by its two ends, without what is cut', () => {
+  const { doc } = world({ cut: [[4, 5]] });
+  assert.equal(quoteOf(doc, { fromWord: 3, toWord: 8 }), 'w3 w6 w7 w8');
+  assert.equal(quoteOf(doc, { fromWord: 0, toWord: 23 }), 'w0 w1 w2 w3 w6 … w21 w22 w23');
+});
+
 test('what each press sends', () => {
   const { doc } = world({ inserts: [{ fromWord: 12, toWord: 15, file: { assetId: CLIP.id, start: 3, place: 'above' } }] });
   const [ins] = doc.inserts;
   assert.deepEqual(setCommand(doc, { fromWord: 2, toWord: 5 }, { assetId: PICTURE.id, start: 0, place: 'full' }), { type: 'insert.set', takeId: 'tk1', fromWord: 2, toWord: 5, look: 'file', file: { assetId: PICTURE.id, start: 0, place: 'full' } });
   assert.deepEqual(offCommand(ins), { type: 'insert.clear', takeId: 'tk1', fromWord: 12 });
-  assert.deepEqual(moveCommands(doc, ins, { fromWord: 16, toWord: 20 }).map((c) => [c.type, c.fromWord, c.file?.start]), [['insert.clear', 12, undefined], ['insert.set', 16, 3]]);
-  assert.deepEqual(moveCommands(doc, ins, { fromWord: 12, toWord: 20 }).map((c) => c.type), ['insert.set'], 'the same first word: it is replaced');
+  const sent = (before, words) => putCommands(doc, before, words, ins.file).map((c) => [c.type, c.fromWord, c.file?.start]);
+  assert.deepEqual(sent(ins, { fromWord: 16, toWord: 20 }), [['insert.clear', 12, undefined], ['insert.set', 16, 3]], 'moved: one step, so one Undo');
+  assert.deepEqual(sent(ins, { fromWord: 12, toWord: 20 }), [['insert.set', 12, 3]], 'the same first word: it is replaced');
+  assert.deepEqual(sent(null, { fromWord: 16, toWord: 20 }), [['insert.set', 16, 3]]);
+});
+
+test('what the text and the timeline show of a file', () => {
+  const file = (assetId, start) => ({ assetId, start, place: 'full' });
+  const { doc } = world({ inserts: [{ fromWord: 2, toWord: 5, file: file(CLIP.id, 12) }, { fromWord: 12, toWord: 15, file: file(PICTURE.id, 0) }, { fromWord: 30, toWord: 33, file: file('ast_gone', 0) }, { fromWord: 35, toWord: 38, look: 'text', text: 'x' }] });
+  assert.deepEqual(marksOf(doc, new Map([[CLIP.id, CLIP], [PICTURE.id, PICTURE]])), {
+    2: { name: CLIP.name, picture: '/api/files/ast_clip01/still?t=12' },
+    12: { name: PICTURE.name, picture: PICTURE.url },
+    30: { name: '', picture: null },
+  });
 });
 
 test('the pictures of a file: a still of a clip, a picture as it is, the strip of a clip', () => {

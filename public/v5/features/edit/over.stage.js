@@ -1,7 +1,7 @@
 // The live picture of a file over his words: one canvas over the player, under the captions, drawn from a muted copy of the
 // clip or from the picture itself, in step with the player. The files that stand next are held ready, so nothing is asked of
 // the app while it plays. Browser only; which file, which second and where it goes: over.stage.model.js.
-//   createOverStage({ box(), video(), onLength(id, seconds), onTrouble(id), signal }) -> { show(plan), paint() }
+//   createOverStage({ box(), video(), onRead(id, { seconds, iw, ih }), onReady(), onTrouble(id), signal }) -> { show(plan), paint(), ready(key) }
 // plan: { list (shownOver), lay (GET .../editor/over), outputAt(take time) }. box: the player; video: his recording in it.
 import { pictureOf } from './over.model.js';
 import { clipTime, grownAt, H, himBelow, nearest, pictureIn, standingAt, W } from './over.stage.model.js';
@@ -12,7 +12,7 @@ const DRIFT = 0.12; // s: a clip that is further off than this is put right whil
 const STILL = 1 / 60;
 const SOFT = 45; // px: the width of the small copy that makes the soft fill
 
-export function createOverStage({ box, video, onLength = () => {}, onTrouble = () => {}, signal, win = globalThis }) {
+export function createOverStage({ box, video, onRead = () => {}, onReady = () => {}, onTrouble = () => {}, signal, win = globalThis }) {
   const doc = win.document;
   const held = new Map(); // key -> { el, moving (it is a <video>), item, bad }
   let plan = null;
@@ -32,7 +32,8 @@ export function createOverStage({ box, video, onLength = () => {}, onTrouble = (
     const file = { el, moving, item: one.item, bad: false };
     held.set(one.key, file);
     if (moving) Object.assign(el, { muted: true, playsInline: true, preload: 'auto' });
-    listen(el, moving ? 'loadeddata' : 'load', () => paint());
+    const here = () => { paint(); onReady(); };
+    listen(el, moving ? 'loadeddata' : 'load', here);
     listen(el, 'error', () => {
       if (held.get(one.key) !== file) return;
       // a clip this browser cannot play is shown as one still of it, and the panel says so
@@ -40,9 +41,9 @@ export function createOverStage({ box, video, onLength = () => {}, onTrouble = (
       paint();
     });
     if (moving) {
-      listen(el, 'loadedmetadata', () => { el.currentTime = one.start; if (Number.isFinite(el.duration)) onLength(one.item.id, el.duration); });
-      listen(el, 'seeked', () => paint());
-    }
+      listen(el, 'loadedmetadata', () => { el.currentTime = one.start; onRead(one.item.id, { seconds: Number.isFinite(el.duration) ? el.duration : null, iw: el.videoWidth, ih: el.videoHeight }); });
+      listen(el, 'seeked', here);
+    } else listen(el, 'load', () => onRead(one.item.id, { iw: el.naturalWidth, ih: el.naturalHeight }));
     el.src = url;
   }
   function drop(key) {
@@ -171,5 +172,7 @@ export function createOverStage({ box, video, onLength = () => {}, onTrouble = (
   return Object.freeze({
     show(next) { plan = next; paint(); },
     paint,
+    /** Whether the file of this key can be drawn at once (or never can, so nothing waits for it). */
+    ready: (key) => { const file = held.get(key); return Boolean(file) && (file.bad || ready(file)); },
   });
 }

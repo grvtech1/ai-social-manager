@@ -1,9 +1,11 @@
 // "Show over these words" with one of his files (Edit): what the chosen words, a part of a clip and a place come to. Pure:
 // the document and the clock of the screen in; words, numbers and the command of a press out. The server checks every command
 // again (src/content/edit-inserts.js, over-words.js).
+import { ownPath } from '../../core/own-path.js';
 import { fmt } from '../../strings/en.js';
 import { OVER } from '../../strings/en.over.js';
 import { clockText, insertSpan } from './clock.model.js';
+import { wordsText } from './fx.model.js';
 
 const [MIN, MAX] = [0.8, 20]; // s of his recording: edit-inserts.js INSERT_SECONDS
 const MOST = 20; // edit-inserts.js MAX_INSERTS
@@ -45,6 +47,12 @@ export function wordsOfLine(doc, k, own = null) {
   return wordsFor(doc, { from: kept[0], to: kept.findLast((i) => doc.words[i].end - start <= MAX + EPS) ?? kept[0] }, own);
 }
 
+/** The words as they are quoted: a long run by its first five and its last three. */
+export function quoteOf(doc, { fromWord, toWord }) {
+  const said = wordsText(doc, fromWord, toWord).split(' ');
+  return said.length > 9 ? `${said.slice(0, 5).join(' ')} … ${said.slice(-3).join(' ')}` : said.join(' ');
+}
+
 /** How long these words are in the video, after cuts and speed (about). */
 export function secondsOn(doc, clock, words) {
   const span = insertSpan(doc, clock, words);
@@ -79,15 +87,15 @@ export function fewerWords(doc, clock, { fromWord, toWord }, have) {
 
 export const setCommand = (doc, { fromWord, toWord }, file) => ({ type: 'insert.set', takeId: doc.takeId, fromWord, toWord, look: 'file', file });
 export const offCommand = (ins) => ({ type: 'insert.clear', takeId: ins.takeId, fromWord: ins.fromWord });
-/** The same file on other words, as one step: one Undo brings it back to where it was. */
-export const moveCommands = (doc, ins, words) => [...(words.fromWord === ins.fromWord ? [] : [offCommand(ins)]), setCommand(doc, words, ins.file)];
+/** A file on words, in place of the insert that was there (`before`: this file on other words, another file, or an old card). One step: one Undo brings all back. */
+export const putCommands = (doc, before, words, file) => [...(!before || words.fromWord === before.fromWord ? [] : [offCommand(before)]), setCommand(doc, words, file)];
 
-const enc = encodeURIComponent;
+/** An address of this app's own files, or null. */
+export const ownPicture = (url) => ownPath(url, ['/files/', '/api/files/', '/api/takes/']);
 /** The picture of a file: a still of a clip at `t` (a little way in when not said), a picture as it is; null when there is none to show. */
 export function pictureOf(item, t = null) {
   if (!item?.url) return null;
-  if (!item.moving) return item.url;
-  return `/api/files/${enc(item.id)}/still?t=${r1(t ?? (item.seconds ? Math.min(1, item.seconds / 2) : 0))}`;
+  return ownPicture(item.moving ? `/api/files/${encodeURIComponent(item.id)}/still?t=${r1(t ?? (item.seconds ? Math.min(1, item.seconds / 2) : 0))}` : item.url);
 }
 /** The stills of a clip's strip: the middle of each of eight equal parts. */
 export const stripOf = (item, seconds) => numbers(0, STILLS - 1).map((k) => pictureOf(item, down1(((k + 0.5) * seconds) / STILLS)));
@@ -95,3 +103,9 @@ export const stripOf = (item, seconds) => numbers(0, STILLS - 1).map((k) => pict
 /** What kind of file it is, for a reader that does not see it. */
 export const kindText = (item) => (!item.moving ? OVER.picture : item.seconds ? fmt(OVER.clip, { s: r1(item.seconds) }) : OVER.clipNoLength);
 export const nameText = (item) => item?.name || OVER.noName;
+
+/** What the text and the timeline show of the files on them: { [first word]: { name, picture } }. */
+export const marksOf = (doc, known) => Object.fromEntries(doc.inserts.filter(isOver).map((ins) => {
+  const item = known.get(ins.file.assetId);
+  return [ins.fromWord, { name: item ? nameText(item) : '', picture: pictureOf(item, ins.file.start) }];
+}));

@@ -4,13 +4,13 @@
 //   off > approved > no piece left (take gone > its line left out or moved > every word cut) > split layout >
 //   clip without cut geometry; a look that waits (3D, Real screen, Paper) has its own note. No note = the card is in the video.
 // A file of his over the words (over-words.js) is drawn whatever the switch says: approved > file gone > no piece left > what
-// already stands there, by its own name (PLACE_WORDS) > clip without cut geometry.
+// already stands there, by its own name and in his words (`say`, PLACE_WORDS) > clip without cut geometry.
 import { cardsAllowed, clipGeometry, drawableInserts } from '../media/insert-overlay.js';
 import { drawnIn } from '../media/over-draw.js';
 import { chooseLayout, coldOpenPlays, sceneLayouts } from '../media/render.js';
 import { fileInserts } from './edit-inserts.js';
 import { insideLine, isCutIn, keptLinesOf, wordCutsOf } from './edit-words.js';
-import { fileHere, placeReader } from './over-words.js';
+import { fileHere, PLACE_WORDS, placeReader } from './over-words.js';
 import { getItem, latestRender } from './store.js';
 import { DRAFT_REFUSED_STATES } from '../media/locked-states.js';
 import { parseJson } from '../core/util.js';
@@ -72,7 +72,7 @@ export function insertNotes({ db, settings, version, pkg, contentId }) {
     if (!fileHere(db.get('SELECT path FROM assets WHERE id = ?', insert.file.assetId)?.path)) return { code: 'file-gone' };
     const gone = wordsGone(insert);
     const taken = gone ? null : standsThere(insert);
-    return gone ?? (taken ? { code: taken } : noCuts());
+    return gone ?? (taken ? { code: taken, say: PLACE_WORDS[taken] } : noCuts());
   };
   const reasonOf = (insert) => {
     if (files.has(insert)) return fileReason(insert);

@@ -12,7 +12,7 @@ function stub() {
     querySelector: () => stub(), querySelectorAll: () => [],
     addEventListener: (type, handler) => { listeners[type] = handler; },
     removeEventListener: (type) => { delete listeners[type]; },
-    setAttribute() {}, removeAttribute() {}, append() {}, focus() {}, click() {},
+    setAttribute() {}, removeAttribute() {}, append() {}, remove() { el.gone = true; }, focus() {}, click() {},
     showModal() { el.open = true; }, close() { el.open = false; },
     fire: (type, ev) => listeners[type]?.(ev),
     has: (type) => type in listeners,

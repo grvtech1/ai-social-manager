@@ -10,7 +10,8 @@ const KINDS_OF = Object.freeze({
   mp4: ['screen_recording', 'ai_video'], mov: ['screen_recording', 'ai_video'], webm: ['screen_recording', 'ai_video'],
   mp3: ['music'], wav: ['music'], m4a: ['music'],
 });
-export const ACCEPT = Object.keys(KINDS_OF).map((ext) => `.${ext}`).join(',');
+const accept = (exts) => exts.map((ext) => `.${ext}`).join(',');
+export const ACCEPT = accept(Object.keys(KINDS_OF));
 export const RIGHTS = Object.freeze(['owned', 'cc', 'licensed']);
 
 export const extensionOf = (name) => String(name ?? '').toLowerCase().split('.').pop();
@@ -27,6 +28,12 @@ export function fileProblem(file) {
   const max = Math.max(...kinds.map((kind) => MAX_BYTES[kind]));
   return file.size > max ? fmt(A.errors.big, { name: file.name, size: megabytes(file.size), max: megabytes(max) }) : '';
 }
+
+/** For his words in the Edit screen: one file at a time, and one that can be seen (add.route.js `only`). */
+export const ONLY_SEEN = Object.freeze({
+  accept: accept(Object.keys(KINDS_OF).filter((ext) => !KINDS_OF[ext].includes('music'))),
+  problem: (file) => (kindsOf(file.name).includes('music') ? fmt(A.errors.unseen, { name: file.name }) : fileProblem(file)),
+});
 
 /** A clipboard picture has no real name ("image.png"): it gets one that says when it was pasted. */
 export function pastedName(type, now = new Date()) {

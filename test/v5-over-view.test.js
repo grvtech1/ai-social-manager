@@ -2,9 +2,8 @@
 // there with its part and its place. Made-up files; markup only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { adjustView, chooseView, lostView, moveView } from '../public/v5/features/edit/over.view.js';
+import { adjustView, chooseView, lostView, wordsView } from '../public/v5/features/edit/over.view.js';
 import { partOf } from '../public/v5/features/edit/over.model.js';
-import { OVER } from '../public/v5/strings/en.over.js';
 import { CLIP, LAY, PICTURE, PLACES } from './v5-over-fixture.js';
 
 const HEAD = { on: 'the third button here', seconds: 3.4 };
@@ -38,9 +37,6 @@ test('what stands in the way of choosing is said, and helps', () => {
   const failed = chooseView(HEAD, { why: 'The app does not answer.' });
   assert.match(text(failed), /could not be read\. The app does not answer\. Try again/);
   assert.doesNotMatch(text(failed), /no clip or picture yet/, 'not known is not none');
-  const taken = chooseView(HEAD, { files: [CLIP], taken: OVER.wordsTaken });
-  assert.match(text(taken), /Something stands over some of these words already/);
-  assert.equal(count(taken, /data-ov-file/g), 0, 'nothing to press that would be refused');
   assert.match(String(chooseView(HEAD, { files: [CLIP], next: 'c1' })), /data-ov-do="older"/);
 });
 
@@ -102,13 +98,25 @@ test('one black button; what the video does with sound, a made picture and a cli
 });
 
 test('moving it: how, the words he chose, and the way back', () => {
-  assert.match(String(moveView(HEAD)), /data-ov-do="here" aria-disabled="true"/);
-  const out = moveView(HEAD, { here: 'open the menu' });
+  const none = wordsView({}, { move: true });
+  assert.match(String(none), /data-ov-do="here" aria-disabled="true"/);
+  assert.match(text(none), /press the first one and the last one/);
+  const out = wordsView(HEAD, { move: true });
   assert.doesNotMatch(String(out), /aria-disabled/);
-  assert.match(text(out), /Over open the menu .*Put it here Leave it where it is/);
+  assert.match(text(out), /Over the third button here 3\.4 s .*Put it here Leave it where it is/);
+  const short = wordsView(HEAD, { move: true, why: 'These words last 0.4 s.' });
+  assert.match(String(short), /data-ov-do="here" aria-disabled="true"/);
+  assert.match(text(short), /These words last 0\.4 s\./);
+});
+
+test('no words yet: what to press, and why the ones he chose will not do', () => {
+  const out = wordsView({}, { why: 'These words last 0.4 s.' });
+  assert.match(text(out), /These words last 0\.4 s\. Choose the words in the text: .* Your files come next/);
+  assert.equal(count(out, /<button/g), 1, 'only Close');
 });
 
 test('a file that is gone: only what still helps', () => {
   const out = lostView(HEAD, 'This file is not on this laptop any more.');
   assert.match(text(out), /not on this laptop any more\. Choose another Take it off/);
+  assert.match(text(lostView({ on: '' }, 'All its words are cut.', { move: true })), /All its words are cut\. Put it on other words Take it off/);
 });
