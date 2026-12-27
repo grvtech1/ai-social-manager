@@ -77,6 +77,7 @@
 .rec-sends { display: flex; flex-direction: column; gap: 4px; }
 .rec-sends .rec-hint { color: var(--ink2); }
 .rec-more summary { display: inline-flex; align-items: center; min-height: 44px; color: var(--link); font-size: var(--fs-help); font-weight: 700; cursor: pointer; }
+.rec-more .rec-hint + .rec-hint { margin-top: 4px; }
 /* a phone: the recording button is a bar at the bottom, in thumb reach; the page ends above it, so no words lie under it */
 @media (max-width: 640px) {
   .rec-go { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; gap: 4px; padding: 8px 14px calc(8px + env(safe-area-inset-bottom)); background: var(--paper); box-shadow: 0 -3px 10px rgba(60,42,14,.22); }
@@ -122,5 +123,5 @@
   .rec-grid:has(video.rec-media):has([data-act="use"]):has([data-act="open"], [data-act="release"]) .rec-line { font-size: 1.75rem; }
   .rec-review:has(video) { display: grid; grid-template-columns: auto minmax(200px, 1fr); grid-template-rows: auto auto auto 1fr; gap: 4px 16px; align-items: start; }
   .rec-review:has(video) > * { grid-column: 2; min-width: 0; }
-  .rec-review > video.rec-media { grid-column: 1; grid-row: 1 / -1; width: auto; max-width: 400px; max-height: max(220px, min(360px, 100vh - 270px)); } /* 270 px: all that stands above it */
+  .rec-review > video.rec-media { grid-column: 1; grid-row: 1 / -1; width: auto; max-width: 376px; max-height: max(220px, min(360px, 100vh - 270px)); } /* 270 px: all that stands above it */
 }
