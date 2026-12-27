@@ -72,7 +72,7 @@ export function server(over = {}) {
     [`/api/content/${ID}/editor`]: () => ({ ...editor(), ...over.editorExtra }), // editorExtra: what only the read carries
     [`/api/content/${ID}/takes`]: () => ({ takes: [{ id: TAKE_ID, url: '/files/uploads/tk_a.mp4', ...(over.video ? { proxyUrl: '/files/uploads/tk_a-light.mp4' } : {}), seconds: 24 }], pauses: { face: 1.4, broll: 1 }, speed: 1 }),
     '/api/accounts': () => ({ instagram: { status: 'connected' } }),
-    '/api/settings': () => ({ settings: { publishing: { platforms: ['instagram'] } } }),
+    '/api/settings': () => ({ settings: { publishing: { mode: 'publish_approved', platforms: ['instagram'] } } }),
     '/api/preflight': () => ({ checks: [] }),
     ...(over.proposal ? { [`/api/content/${ID}/editor/proposal`]: () => over.proposal(state) } : {}),
     ...over.reads,

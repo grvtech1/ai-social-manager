@@ -172,11 +172,11 @@ test('report only actual changes and keep no-op feedback distinct from an undoab
   assert.doesNotMatch(sound, /Cut |Shortened|Captions on/);
 });
 test('editHeadView: the "needs a new OK" step before saving an approved or scheduled video', () => {
-  const warn = String(editHeadView({ summary: '', cleanup: { canRun: true }, play: { label: 'Play' }, next: { step: 'warn', scheduled: true } }));
+  const warn = String(editHeadView({ summary: '', cleanup: { canRun: true }, play: { label: 'Play' }, next: { step: 'warn', asks: [STRINGS.edit.warnScheduled], yes: STRINGS.edit.confirm } }));
   assert.match(warn, /Saving this edit needs a new OK\. Your scheduled post will stop\./);
   assert.match(warn, /data-next="confirm"/);
   assert.match(warn, /data-next="cancel"/);
-  const approvedOnly = String(editHeadView({ summary: '', cleanup: { canRun: true }, play: { label: 'Play' }, next: { step: 'warn', scheduled: false } }));
+  const approvedOnly = String(editHeadView({ summary: '', cleanup: { canRun: true }, play: { label: 'Play' }, next: { step: 'warn', asks: [STRINGS.edit.warn], yes: STRINGS.edit.confirm } }));
   assert.match(approvedOnly, /Saving this edit needs a new OK\./);
   assert.doesNotMatch(approvedOnly, /scheduled post/);
 });
