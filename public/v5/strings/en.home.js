@@ -71,6 +71,12 @@ export const home = Object.freeze({
     check: 'Checking the video',
     video: 'Making the video',
     image: 'Making the picture',
+    join: 'Joining your takes',
+    words: 'Writing down what you say',
+    pick: 'Choosing your best takes',
+    take: 'Getting your recording ready',
+    plan: 'Planning the pictures',
+    quick: 'Making a quick preview',
     other: 'Working on it',
     // The work of a job that does not say which video it is for.
     shared: Object.freeze({ voice: 'A voice for your videos', video: 'A video', image: 'An image post', other: 'Something for your videos' }),

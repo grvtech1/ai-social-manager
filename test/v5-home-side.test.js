@@ -18,12 +18,19 @@ test('working on: one row per video being made, with what is running; waiting an
     job('a', 'content.script'), job('b', 'voice.candidates.join'), job('c', 'content.render'), job('c', 'content.qc', 'queued'), job('d', 'content.render', 'queued'),
     job('e', 'content.render', 'paused'), job('f', 'publish.youtube', 'queued'), job('g', 'content.qc'), job('h', 'content.storyboard'),
   ));
-  assert.deepEqual(list.map((r) => `${r.id} ${r.doing}`), ['a script', 'b voice', 'c video', 'd queued', 'e paused', 'g check', 'h other']);
+  assert.deepEqual(list.map((r) => `${r.id} ${r.doing}`), ['a script', 'b voice', 'c video', 'd queued', 'e paused', 'g check', 'h plan']);
   assert.deepEqual(workingOn([]), []);
 });
 
 // The payloads the app really queues (src/jobs, src/cloud, src/content/full-ai.js): a run or a batch has no video id.
 const active = (type, payload = {}, status = 'running') => ({ id: `job-${type}`, type, status, contentId: payload.contentId ?? null });
+
+test('working on: the real step of a recording is named, not "Working on it"', () => {
+  const said = (type) => { const list = workingOn(videos(job('a', type))); return String(workingView(list)).match(/<span>([^<]*)<\/span>/)[1]; };
+  assert.deepEqual(['takes.join', 'content.render', 'takes.transcribe', 'content.preview', 'editor.window-preview', 'takes.plan', 'takes.from_recording', 'content.storyboard'].map(said), [
+    'Joining your takes', 'Making the video', 'Writing down what you say', 'Making a quick preview', 'Making a quick preview', 'Choosing your best takes', 'Getting your recording ready', 'Planning the pictures',
+  ]);
+});
 
 test('working on: the reel engines and the full AI step of a video are its own work', () => {
   const [a, b] = ['a', 'b'].map((id) => videos(job(id, 'publish.post'))[0]);

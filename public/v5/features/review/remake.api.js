@@ -7,4 +7,6 @@ export function startWork(api, id, stage) {
   if (stage !== 'qc' && stage !== 'render') throw new RangeError('Unsupported stage');
   return api('POST', `/api/content/${encodeURIComponent(id)}/regenerate`, { stage });
 }
+/** The finished video of the version he has now, from whatever step is missing. A second press starts nothing (src/content/make-video.js). */
+export const makeVideo = (api, id) => api('POST', `/api/content/${encodeURIComponent(id)}/make-video`, {});
 export const cancelWork = (api, id) => api('POST', `/api/jobs/${encodeURIComponent(id)}/cancel`, {});

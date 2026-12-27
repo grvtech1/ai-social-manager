@@ -1,0 +1,47 @@
+/* Check while there is no finished video to check (features/review/making.view.js): his print, and a sheet with what is true now, the steps of the app
+   and the ways on. The strip with the state is .phead (post.css), the sheet is .box, the print is .hf (home.css). */
+.mv { display: grid; grid-template-columns: 216px minmax(0, 760px); gap: 0 24px; align-items: start; margin-bottom: 16px; }
+.mv > .phead { grid-column: 1 / -1; }
+.mv-print { border-width: 6px 6px 22px; transform: rotate(-1.2deg); }
+.mv-print .pt { font-size: 17px; }
+.mv-sheet { display: grid; gap: 12px; }
+
+/* the steps: done has the tick of the step bar, the running one is marked yellow, the coming ones are quiet */
+.mv-steps { list-style: none; display: grid; gap: 4px; }
+.mv-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 0 10px; min-height: 40px; padding: 6px 12px 6px 8px; border-radius: var(--r-ctl); }
+.mv-mark { display: grid; place-items: center; width: 24px; height: 24px; border: 1.5px solid var(--dash); border-radius: 99px; font-size: var(--fs-min); font-weight: 700; }
+.mv-say { font-size: var(--fs-help); text-align: right; font-variant-numeric: tabular-nums; } /* the seconds go on without the line moving */
+.mv-row.is-done .mv-mark { border-color: var(--mint); background: var(--mint); }
+.mv-row.is-now { background: var(--yellow); }
+.mv-row.is-now .mv-mark { border: 3px solid rgba(22,20,15,.2); border-top-color: var(--ink); animation: mv-turn 1.4s linear infinite; }
+.mv-row.is-wait { background: var(--warn-bg); }
+.mv-row.is-wait .mv-mark { border-color: var(--ink); }
+.mv-row.is-next { color: var(--muted); }
+.mv-row.is-next b { font-weight: 400; }
+.mv-row.is-bad { background: var(--red-bg); color: var(--red); }
+.mv-row.is-bad .mv-mark { border-color: transparent; }
+@keyframes mv-turn { to { transform: rotate(1turn); } }
+
+.mv-why { font-weight: 700; overflow-wrap: anywhere; }
+.mv-note { font-size: var(--fs-help); color: var(--ink2); }
+.mv-note .tlink { display: inline-flex; align-items: center; min-height: var(--ctl); }
+.mv-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.mv-sheet .say.bad { color: var(--red); font-weight: 700; }
+
+/* a low window (as in edit.css): the strip, the sheet and its buttons stand in the first view */
+@media (min-width: 1101px) and (max-height: 700px) {
+  .rv-page .phead { padding: 0 0 8px; }
+  .rv-page .phead h2 { font-size: 24px; }
+  .mv { grid-template-columns: 196px minmax(0, 760px); }
+  .mv-sheet { gap: 8px; padding-block: 12px 14px; }
+}
+/* phone: the print stands beside the strip, the time of a step under its name */
+@media (max-width: 760px) {
+  .mv { grid-template-columns: 76px minmax(0, 1fr); gap: 12px 14px; }
+  .mv > .phead { grid-area: 1 / 2; align-self: center; padding: 0; }
+  .mv-print { grid-area: 1 / 1; border-width: 4px 4px 12px; }
+  .mv-print .pt { font-size: var(--fs-min); }
+  .mv-sheet { grid-column: 1 / -1; }
+  .mv-say { grid-column: 2; text-align: left; }
+  .mv-acts .btn { flex: 1 1 100%; justify-content: center; }
+}

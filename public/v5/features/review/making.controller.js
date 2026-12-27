@@ -1,0 +1,111 @@
+// Check while there is no finished video to check: keeps the card true, and starts or stops the making. The app's one jobs poller says when work moved;
+// then the video is read again. A video that is there goes back to Check (leave). No page here: making.panel.js draws.
+import { lostReply } from '../../core/write-guard.js';
+import { fmt } from '../../strings/en.js';
+import { MAKING as M } from '../../strings/en.making.js';
+import { REMAKE } from '../../strings/en.remake.js';
+import { makingPage, timesOf } from './making.model.js';
+import { plainWhy } from './making.why.js';
+import { cancelWork, makeVideo, readSettings } from './remake.api.js';
+import { warnings } from './remake.model.js';
+import { loadReview } from './review.api.js';
+
+const HEADING = '#mv-h';
+
+/** What the making stands at: a change of this is heard, once. */
+const standing = ({ making }) => [making?.state, making?.needs, making?.doing, making?.steps?.find((s) => s.state !== 'done')?.id].join();
+
+function heardOf(page, kindBefore) {
+  const at = page.rows.find((r) => r.look === 'now' || r.look === 'wait');
+  const now = page.kind === 'making' ? fmt(M.now, { step: at?.name }) : page.why || page.lines.join(' ');
+  return [page.kind === kindBefore ? '' : `${page.title}.`, now].filter(Boolean).join(' ');
+}
+
+/** What he has to know before the app starts: it may cost, or post by itself after. His own voice costs nothing. */
+function asksOf(detail, settings, { go, edited }) {
+  const { paid, auto } = warnings(detail, settings, go.stage);
+  return [paid && !edited && REMAKE.paid, auto && REMAKE[auto]].filter(Boolean);
+}
+
+/** stays(detail): is this still a page of the card. paint({ page, ask, busy, stopping, error, offline, focus }); say(text): heard once; leave(detail): the video is there. */
+export function makingController({ detail, api, jobs, workshop, stays, paint, say, leave, now = Date.now }) {
+  const id = detail.item.id;
+  let alive = true;
+  let at = now(); // when the newest answer came: the times go on from there
+  let asked = 0; // only the newest question may draw: a slow older answer is dropped
+  let work = null; // the active work of the app at the last look
+  let ui = Object.freeze({ ask: null, busy: false, stopping: false, error: '', offline: false });
+  const page = () => makingPage(detail, { workshop, plain: plainWhy });
+
+  function show(patch = {}, focus = null) {
+    if (!alive) return;
+    ui = Object.freeze({ ...ui, ...patch });
+    paint({ ...ui, page: page(), focus });
+  }
+
+  function take(next, patch, focus) {
+    const [kind, stood] = [page().kind, standing(detail)];
+    detail = next;
+    at = now();
+    if (!stays(next)) { cleanup(); leave(next); return; }
+    if (standing(next) !== stood) say(heardOf(page(), kind));
+    show({ error: '', offline: false, ...patch }, focus);
+  }
+
+  async function read(patch, focus) {
+    if (!alive) return;
+    const mine = ++asked;
+    const next = await loadReview(api, id);
+    if (alive && mine === asked) take(next, patch, focus);
+  }
+  const look = () => read().catch(() => show({ offline: true }));
+
+  async function start(confirmed) {
+    if (ui.busy) return;
+    show({ busy: true, ask: null, error: '' });
+    try {
+      if (!confirmed) {
+        const [next, settings] = await Promise.all([loadReview(api, id), readSettings(api)]);
+        if (!alive) return;
+        if (standing(next) !== standing(detail)) { take(next, { busy: false }, HEADING); return; } // it moved meanwhile: shown, nothing is sent
+        const ask = asksOf(next, settings, page());
+        if (ask.length) { show({ busy: false, ask }, '[data-mv-do="no"]'); return; } // never the yes: a second Enter must not start it
+      }
+      await makeVideo(api, id);
+      jobs.tickNow();
+      await read({ busy: false }, HEADING);
+    } catch (err) {
+      const stood = standing(detail);
+      await read({ busy: false }).catch(() => {});
+      if (alive && standing(detail) === stood) show({ busy: false, error: lostReply(err) ? M.noAnswer : M.notStarted });
+    }
+  }
+
+  async function stopIt() {
+    const { stop } = page();
+    if (!stop || ui.stopping) return;
+    show({ stopping: true, error: '' });
+    const error = await cancelWork(api, stop).then(() => '', (err) => (lostReply(err) ? M.offline : REMAKE.late));
+    await read({ stopping: false }).catch(() => show({ stopping: false }));
+    if (error) show({ error });
+  }
+
+  const off = jobs.subscribe((ev) => {
+    if (ev.type === 'error') { show({ offline: true }); return; }
+    if (ev.type !== 'tick') return;
+    const active = ev.jobs.map((j) => `${j.id}:${j.status}`).join();
+    if (active === work && !ui.offline) return;
+    work = active;
+    look();
+  });
+  function cleanup() { alive = false; off(); }
+
+  const DO = Object.freeze({ go: () => start(false), yes: () => start(true), no: () => show({ ask: null }, '[data-mv-do="go"]'), stop: stopIt });
+  show();
+  return Object.freeze({
+    press: (action) => DO[action](),
+    look,
+    times: () => (detail.making?.state === 'making' ? timesOf(detail.making, Math.max(0, Math.round((now() - at) / 1000))) : null),
+    cleanup,
+  });
+}

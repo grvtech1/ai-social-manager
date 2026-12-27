@@ -15,6 +15,9 @@ import { mountDock } from './dock.js';
 import { watchWarnings } from './warned.js';
 import { createJump } from './jump.js';
 import { mountClaims } from './claims.panel.js';
+import { mountMaking } from './making.panel.js';
+import { getJobs } from '../../../v2/core/jobs.js';
+import { getAppData } from '../../../v2/core/store.js';
 import { SLOTS } from './review.slots.js';
 import { slotHost } from './review.host.js';
 import { createHolds } from './review.holds.js';
@@ -41,6 +44,7 @@ export function mount(view, route) {
   let change;
   let seen;
   let claims;
+  let making;
   let dock;
   let warned = false; // what is wrong was on the screen: the phone's button goes on to his ticks
   let stopWatching = () => {};
@@ -63,6 +67,8 @@ export function mount(view, route) {
     seen = null;
     claims?.cleanup();
     claims = null;
+    making?.cleanup();
+    making = null;
     dock?.cleanup();
     dock = null;
     stopWatching();
@@ -70,15 +76,19 @@ export function mount(view, route) {
   const holds = createHolds({ host, remake: () => remake, sources: () => sources, change: () => change, facts: () => facts });
   const stop = new AbortController();
 
-  function draw(detail, changed = false) {
+  /** ready: the video was made while he had this page open. */
+  function draw(detail, { changed = false, ready = false } = {}) {
     const doc = globalThis.document;
     const hadFocus = view.contains(doc.activeElement) && doc.activeElement !== view;
+    const elsewhere = !hadFocus && ![doc.body, view, null].includes(doc.activeElement); // the search box: the focus stays with him
     cleanup();
     model = reviewModel(detail, { now: Date.now() });
-    view.innerHTML = String(reviewView(model, { slots: SLOTS, changed, notice }));
+    view.innerHTML = String(reviewView(model, { slots: SLOTS, changed, notice, ready }));
     const ctx = { detail, api, reload: load };
+    making = mountMaking(view.querySelector('[data-making]'), { detail, api, jobs: getJobs(), data: getAppData(), workshop: model.workshop, stays: (next) => Boolean(reviewModel(next).making),
+      writing: () => Boolean(view.querySelector('[data-facts] input')?.value.trim()), leave: showReady });
     remake = mountRemake(view.querySelector('[data-remake-panel]'), { ...ctx, onFree: () => { host.unsay(REMAKE.blocked); sources?.unsay(); change?.settled(); } });
-    sources = mountSources(view.querySelector('[data-sources-body]'), { ...ctx, done: confirmed, followed: Boolean(remake), blocked: () => remake?.blocked() ?? '', onBusy: (v) => remake?.onBusy(v), onDone: () => { confirmed = true; } });
+    sources = mountSources(view.querySelector('[data-sources-body]'), { ...ctx, done: confirmed, followed: Boolean(remake ?? making), blocked: () => remake?.blocked() ?? '', onBusy: (v) => remake?.onBusy(v), onDone: () => { confirmed = true; } });
     confirmed = false;
     facts = mountFacts(view.querySelector('[data-facts]'), { id, api, reload: load, lang: model.lang, done: factsChecked, onDone: () => { factsChecked = true; } });
     factsChecked = false;
@@ -91,8 +101,15 @@ export function mount(view, route) {
     showFirst();
     stopWatching = warned ? () => {} : watchWarnings(view.querySelector('.rv-problems'), seeWarnings);
     // Drawn again under his keyboard (after Approve, or a reload): the focus goes to the heading, not to the top of the page.
-    if (hadFocus && !view.contains(doc.activeElement)) view.querySelector('.rv-head h2')?.focus();
-    if (notice) { view.querySelector('#rv-notice')?.focus(); notice = ''; } // the change he made: the focus goes to its sentence, not to the page
+    if (hadFocus && !view.contains(doc.activeElement)) view.querySelector('.rv-head h2, #mv-h')?.focus();
+    if ((notice || ready) && !elsewhere) view.querySelector('#rv-notice')?.focus(); // the change he made, or the finished video: the focus goes to its sentence, not to the page
+    notice = '';
+  }
+
+  /** The finished video takes the place of the card by itself; an answer that was asked for before it is not drawn any more. */
+  function showReady(detail) {
+    asked += 1;
+    draw(detail, { ready: true });
   }
 
   async function load(fresh) {
@@ -100,7 +117,7 @@ export function mount(view, route) {
     const current = () => alive && mine === asked;
     try {
       const detail = fresh ?? await loadReview(api, id);
-      if (current()) draw(detail, Boolean(fresh));
+      if (current()) draw(detail, { changed: Boolean(fresh) });
     } catch (err) {
       if (!current()) return;
       cleanup();
