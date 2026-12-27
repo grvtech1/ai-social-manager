@@ -1,0 +1,26 @@
+/* The first edit (features/edit/first.view.js): one taped slip above the text, a thin scissor line where lines are out, dots under what is asked.
+   One frame, no bars, no pills: rows are parted by the slip's own dashed fold. */
+.fe-slip { position: relative; display: grid; gap: 10px; margin: 24px 0 18px; padding: 16px 18px 14px; border: 1.5px solid var(--ink); border-radius: var(--r); background: var(--card); box-shadow: var(--sh-flat); }
+.fe-slip::before { content: ''; position: absolute; left: 26px; top: -11px; width: 74px; height: 20px; background: rgba(236, 219, 150, .86); box-shadow: 0 1px 2px rgba(60, 42, 14, .25); transform: rotate(-2deg); }
+.fe-h { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.fe-h h2 { margin: 0; font-size: 19px; font-weight: 900; }
+.fe-h span { font-family: Mono, monospace; font-size: 15px; color: var(--ink2); white-space: nowrap; }
+.fe-slip p { margin: 0; line-height: 1.45; }
+.fe-note { color: var(--muted); font-size: var(--fs-help); }
+.fe-q { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 18px; padding-top: 10px; border-top: 1.5px dashed var(--dash); }
+.fe-q p { flex: 1 1 260px; min-width: 0; max-width: 62ch; }
+.fe-q p small { display: block; margin-top: 2px; font-size: var(--fs-help); color: var(--muted); }
+.fe-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.fe-acts .btn small { font-family: Mono, monospace; font-size: 13px; font-weight: 400; }
+.fe-over { font-weight: 700; }
+.fe-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; padding-top: 8px; border-top: 1.5px dashed var(--dash); font-size: var(--fs-help); color: var(--muted); }
+.fe-link { min-height: var(--ctl); padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-weight: 700; cursor: pointer; }
+.fe-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.fe-link[aria-disabled="true"] { color: var(--muted); cursor: not-allowed; text-decoration: none; }
+
+@media (max-width: 640px) {
+  .fe-slip { padding: 16px 12px 12px; }
+  .fe-q p { flex-basis: 100%; }
+  .fe-acts { width: 100%; }
+  .fe-acts .btn { flex: 1 1 auto; justify-content: center; padding: 0 12px; }
+}

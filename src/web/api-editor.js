@@ -6,7 +6,7 @@ import { lineWords } from '../content/edit-line-words.js';
 import { forScreen } from '../content/caption-anchor-context.js';
 
 // What a screen that shows several takes as one sends together: one change in each take it covers.
-const TOGETHER = /^(words\.cut|line\.decision|insert\.(set|clear)|effect\.(set|move|clear)|speed\.range)$/;
+const TOGETHER = /^(words\.cut|lines?\.decision|line\.take|insert\.(set|clear)|effect\.(set|move|clear)|speed\.range)$/;
 
 function bodyShape(body, keys) {
   if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => !keys.includes(k))) throw invalid('The editor request has unknown fields');
@@ -30,7 +30,7 @@ export function registerEditor(router,ctx) {
   // All or nothing, one history entry, one Undo.
   router.post('/api/content/:id/editor/commands',async(req,res,{id}) => {
     const b=bodyShape(await readJson(req,256*1024),['rev','commands']);
-    if (!Array.isArray(b.commands) || !b.commands.every(c => TOGETHER.test(c?.type))) throw invalid('Only cuts, inserts, effects and speeds can be sent together');
+    if (!Array.isArray(b.commands) || !b.commands.every(c => TOGETHER.test(c?.type))) throw invalid('Only cuts, takes, inserts, effects and speeds can be sent together');
     ok(res,forScreen(db,id,commandsEditorDraft(db,id,{commands:b.commands,by:'owner',expectedRev:b.rev},{kind:'roll'})));
   });
   for (const [route,fn] of [['undo',undoEditorDraft],['redo',redoEditorDraft],['reset',resetEditorDraft]]) {

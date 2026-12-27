@@ -22,7 +22,8 @@ const EDIT_STAGE = 2; // Script, Make or Record, Edit, Check, Post
 const UPLOAD_TYPES = 'video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm'; // what the server takes for a take_video
 
 /** The head's sentence: what is true now, whoever made the cuts (the AI pass, or him): how many cuts, how much shorter, and the inserts. */
-export function summaryText({ cuts, left = 0, seconds, inserts }) {
+export function summaryText({ cuts, left = 0, seconds, inserts }, first = '') {
+  if (first) return `${first} ${E.howTo}`; // the slip of the first edit says what was cut
   const cutText = cuts === 1 ? E.cutsOne : fmt(E.cutsMany, { n: cuts });
   const leftText = left === 1 ? E.leftOne : fmt(E.leftMany, { n: left });
   const c = !left ? cutText : cuts ? `${cutText}, ${leftText}` : leftText;
@@ -60,16 +61,17 @@ function cleanupButton(step, stale, reason) {
 const travelButton = (step, label, name, off) => html`<button type="button" class="btn" id="e-${step}" data-travel="${step}"${off ? html` aria-disabled="true"` : ''}>${icon(name, { small: true })}${label}</button>`;
 
 /**
+ * `first`: the entry of a first edit in More (first.view.js); `next.quiet`: its question has the black button.
  * Undo, Redo, What changed (the list of his changes, changes.route.js), the one main button (Next) and More (a recording's cleanup action, with its reason). No-op feedback is local to the current revision.
  */
-export function editHeadView({ summary, cleanup, next = {}, error = '', stale = false, finishedVideo = false, canUndo = false, canRedo = false, moreOpen = false, effects = '', changesOpen = false, videoId = '' }) {
+export function editHeadView({ summary, cleanup, next = {}, error = '', stale = false, finishedVideo = false, canUndo = false, canRedo = false, moreOpen = false, effects = '', changesOpen = false, videoId = '', first = '', heading = E.heading }) {
   const reason = stale ? E.resetFirst : cleanup ? cleanupWhy(cleanup) : '';
   const action = cleanup ? cleanupButton(cleanup, stale, reason) : '';
   const howLink = videoId ? html`<a class="btn" href="#/how/${encodeURIComponent(videoId)}?from=edit">${HOW.link}</a>` : null;
   const result = cleanup?.unchanged ? {} : cleanup?.canUndo ? cleanup.summary : null;
-  const nextBtn = html`<button type="button" class="btn k" id="e-next"${finishedVideo ? html` aria-describedby="e-finished"` : ''}${next.busy || next.off || stale ? html` disabled` : ''}>${next.busy ? E.saving : next.to === 'post' ? E.nextPost : E.next}${icon('arrow', { small: true })}</button>`;
-  return html`<section class="phead ehead"><div class="hl"><h1>${E.heading}</h1><p class="line" role="status">${result ? cleanupText(result) : summary}</p>${effects ? html`<div class="fx-listed">${effects}</div>` : ''}</div>
-<div class="acts"><div class="row">${travelButton('undo', E.undo, 'undo', stale || !canUndo)}${travelButton('redo', E.redo, 'redo', stale || !canRedo)}<button type="button" class="btn" id="e-chg-open" data-chg="toggle" aria-expanded="${changesOpen ? 'true' : 'false'}"${stale ? html` aria-disabled="true"` : ''}>${CHANGES.open}</button>${moreView({ open: moreOpen, items: [howLink, action || null].filter(Boolean), note: reason ? html`<p class="why" id="e-cleanup-why">${reason}</p>` : '' })}${nextBtn}</div>${finishedVideo ? html`<p class="why" id="e-finished">${E.finishedVideo}</p>` : ''}${next.step === 'warn' ? confirmView(next.scheduled) : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</div></section>`;
+  const nextBtn = html`<button type="button" class="btn${next.quiet ? '' : ' k'}" id="e-next"${finishedVideo ? html` aria-describedby="e-finished"` : ''}${next.busy || next.off || stale ? html` disabled` : ''}>${next.busy ? E.saving : next.to === 'post' ? E.nextPost : E.next}${icon('arrow', { small: true })}</button>`;
+  return html`<section class="phead ehead"><div class="hl"><h1>${heading}</h1><p class="line" role="status">${result ? cleanupText(result) : summary}</p>${effects ? html`<div class="fx-listed">${effects}</div>` : ''}</div>
+<div class="acts"><div class="row">${travelButton('undo', E.undo, 'undo', stale || !canUndo)}${travelButton('redo', E.redo, 'redo', stale || !canRedo)}<button type="button" class="btn" id="e-chg-open" data-chg="toggle" aria-expanded="${changesOpen ? 'true' : 'false'}"${stale ? html` aria-disabled="true"` : ''}>${CHANGES.open}</button>${moreView({ open: moreOpen, items: [howLink, action || null, first || null].filter(Boolean), note: reason ? html`<p class="why" id="e-cleanup-why">${reason}</p>` : '' })}${nextBtn}</div>${finishedVideo ? html`<p class="why" id="e-finished">${E.finishedVideo}</p>` : ''}${next.step === 'warn' ? confirmView(next.scheduled) : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</div></section>`;
 }
 
 /** A reason from the server ends with a full stop before the next sentence ("…3.0 GB free" has none). */
@@ -132,7 +134,7 @@ export function statePageView({ mode, kind = 'recording', approved = false, reas
 export const editSkeleton = ({ pace = false, id = '' } = {}) => String(html`<div class="wrap edit-page"><div id="e-top"></div><div id="e-head"></div><div id="e-bands"></div>${pace ? html`<div id="e-pace"></div>` : ''}
 <div class="egrid"><div class="eleft" id="e-left"><aside class="epv" id="e-preview" aria-label="${E.preview}"></aside><div id="e-fold"></div>
 <aside class="eside" id="e-side"></aside></div>
-<section class="box edoc">${id ? html`<a class="link e-takes" href="#/takes/${encodeURIComponent(id)}">${TAKES.entry}</a>` : ''}<div id="e-audition" hidden><video id="e-audition-video" class="screen" playsinline preload="none"></video></div><div id="e-doc"></div><div id="e-tline"></div><div id="e-fx"></div><p class="sr" id="e-fxsay" role="status"></p><div id="e-cs"></div><p class="sr" id="e-cssay" role="status"></p><div id="e-changes"></div><p class="sr" id="e-chgsay" role="status"></p></section></div><div id="e-dialog"></div></div>`);
+<section class="box edoc">${id ? html`<a class="link e-takes" href="#/takes/${encodeURIComponent(id)}">${TAKES.entry}</a>` : ''}<div id="e-audition" hidden><video id="e-audition-video" class="screen" playsinline preload="none"></video></div><div id="e-first"></div><p class="sr" id="e-firstsay" role="status"></p><div id="e-doc"></div><div id="e-tline"></div><div id="e-fx"></div><p class="sr" id="e-fxsay" role="status"></p><div id="e-cs"></div><p class="sr" id="e-cssay" role="status"></p><div id="e-changes"></div><p class="sr" id="e-chgsay" role="status"></p></section></div><div id="e-dialog"></div></div>`);
 
 /** A saved draft the server cannot read (409 with details { rev, resettable }): Reset is offered, behind the same question, never a dead end. */
 export const unreadablePageView = ({ busy = false, error = '', reloadOnly = false } = {}) => html`<div class="wrap edit-page"><div class="board-state estate">${reloadOnly ? html`<span><b>${E.resetOpenFailed}</b></span><button type="button" class="btn k" data-reload${busy ? html` disabled` : ''}>${busy ? E.opening : E.reload}</button>` : html`<span><b>${E.unreadable}</b> ${E.unreadableWhy}</span><button type="button" class="btn k" data-reset${busy ? html` disabled` : ''}>${busy ? E.resetting : E.reset}</button>`}<a class="btn" href="#/videos">${E.back}</a>${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</div><div id="e-dialog"></div></div>`;

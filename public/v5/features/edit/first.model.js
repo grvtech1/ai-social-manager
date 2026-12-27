@@ -6,6 +6,7 @@ import { outputClock } from './clock.model.js';
 export const HEAR_RATE = 1.5; // what he listens to plays this fast
 export const MAX_SECONDS = 180; // src/qc/checks.js video.duration
 const AT_ONCE = 2; // questions on the slip
+const LINES_AT_ONCE = 200; // the server takes this many lines in one command
 const BY_RULES = 'first edit: simple rules'; // src/content/recording-package.js
 const BY_MODEL = 'first edit: simple rules and the free AI';
 
@@ -119,10 +120,9 @@ export function firstModel({ doc, plan, rate, wordsOf }) {
 }
 
 /** The commands of an answer: what leaves, and what he keeps (asked no more). One request, so one Undo. */
-export const answerCommands = ({ drop = [], keep = [] }) => [
-  ...(drop.length ? [{ type: 'lines.decision', lineIds: drop, decision: 'drop' }] : []),
-  ...(keep.length ? [{ type: 'lines.decision', lineIds: keep, decision: null }] : []),
-];
+const inParts = (list) => Array.from({ length: Math.ceil(list.length / LINES_AT_ONCE) }, (_, i) => list.slice(i * LINES_AT_ONCE, (i + 1) * LINES_AT_ONCE));
+export const answerCommands = ({ drop = [], keep = [] }) => [['drop', drop], [null, keep]]
+  .flatMap(([decision, ids]) => inParts(ids).map((lineIds) => ({ type: 'lines.decision', lineIds, decision })));
 
 /** "Use this one": the sentence takes the words of another telling; that telling's own line leaves when it stands in the video too. */
 export function tellingCommands(doc, line, telling) {
