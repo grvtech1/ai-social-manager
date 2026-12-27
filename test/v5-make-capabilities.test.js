@@ -40,7 +40,7 @@ test('the fixture carries capabilities as the server sends them; the catalog lab
   assert.equal(s.looks.find((l) => l.key === 'riso').name, 'Paper drawing');
 });
 
-test('no capabilities at all (an old server): 3D and Paper drawing are not applicable and show Preview only; the rest keep going in', () => {
+test('no capabilities at all (an old server): 3D and Paper drawing are not applicable and show Not in videos yet; the rest keep going in', () => {
   const s = make((m) => { delete m.capabilities; return m; });
   assert.deepEqual(Object.keys(s.capabilities), LOOKS.map((l) => l.key));
   for (const key of ['3d', 'riso']) assert.deepEqual(s.capabilities[key], { canPreview: false, canApply: false, limit: 'preview_only' });
@@ -105,32 +105,32 @@ test('Your face and Text card are ready when the server says true, and still whe
   assert.equal(shotCards(no)[0].kind, 'notMade');
 });
 
-// ---- the words: 3D title and Preview only ----
-test('the picker: 3D reads "3D title" and carries Preview only; so does Paper drawing; the others do not', () => {
+// ---- the words: 3D title and Not in videos yet ----
+test('the picker: 3D reads "3D title" and carries Not in videos yet; so does Paper drawing; the others do not', () => {
   const s = make();
   const line = selectedLine(s, 'l4');
   const tiles = optionTiles(s, line);
   assert.deepEqual(tiles.filter((t) => t.previewOnly).map((t) => t.label), ['3D title', 'Paper drawing']);
   const markup = String(optionsView(tiles));
-  assert.equal(count(markup, 'Preview only'), 2);
-  assert.match(markup, /3D title<\/span><span class="mk-prev">Preview only/);
-  assert.match(markup, /Paper drawing<\/span><span class="mk-prev">Preview only/);
+  assert.equal(count(markup, 'Not in videos yet'), 2);
+  assert.match(markup, /3D title<\/span><span class="mk-prev">Not in videos yet/);
+  assert.match(markup, /Paper drawing<\/span><span class="mk-prev">Not in videos yet/);
   assert.doesNotMatch(markup, />3D</);
   assert.match(textOf(markup), /You can look at it, but it cannot go into the video yet\./, 'a hidden sentence names what it means');
 });
 
-test('Preview only shows before anything is made (nothing ready) and with no capabilities answer', () => {
+test('Not in videos yet shows before anything is made (nothing ready) and with no capabilities answer', () => {
   const none = make((m) => { m.shots = []; delete m.capabilities; return m; });
   const markup = String(optionsView(optionTiles(none, selectedLine(none, 'l2'))));
-  assert.equal(count(markup, 'Preview only'), 2);
+  assert.equal(count(markup, 'Not in videos yet'), 2);
   assert.match(markup, /3D title/);
 });
 
-test('the One look list and the counts say 3D title; the list carries Preview only for 3D and Paper drawing', () => {
+test('the One look list and the counts say 3D title; the list carries Not in videos yet for 3D and Paper drawing', () => {
   const s = make();
   const markup = String(looksBarView(s, { oneOpen: true }));
   assert.equal(count(markup, 'mk-prev'), 2);
-  assert.match(textOf(markup), /3D title Preview only/);
+  assert.match(textOf(markup), /3D title Not in videos yet/);
   assert.match(markup, /aria-label="3D title: 3 shots"|aria-label="[^"]*3D title[^"]*"/);
   assert.doesNotMatch(markup, />3D</);
   const closed = String(looksBarView(s));
@@ -146,7 +146,7 @@ test('the board card and the panel say 3D title; the panel of a preview-only loo
   assert.match(String(shotCardView(card, { canWrite: true })), /Shot 2, 3D title/);
   const panel = String(detailView(s, selectedLine(s, 'l2')));
   assert.match(panel, /<span class="tag t-3d">3D title<\/span>/);
-  assert.ok(count(panel, 'Preview only') >= 3, 'the panel header and the two tiles');
+  assert.ok(count(panel, 'Not in videos yet') >= 3, 'the panel header and the two tiles');
   const face = String(detailView(s, selectedLine(s, 'l1')));
   assert.equal(count(face, 'mk-prev'), 2, 'only the two tiles; the face shot has no tag of its own');
 });
@@ -178,7 +178,7 @@ test('on the phone the labels and the out-of-date line are read-only text', () =
   assert.match(markup, /Watch it on the laptop/);
   assert.equal(shotCards(s)[1].fresh, 'stale');
   const tiles = String(optionsView(optionTiles(phone, selectedLine(phone, 'l2'))));
-  assert.equal(count(tiles, 'Preview only'), 2);
+  assert.equal(count(tiles, 'Not in videos yet'), 2);
 });
 
 test('unverified says the length was not checked; fresh and a missing value say nothing extra', () => {

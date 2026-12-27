@@ -6,7 +6,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { createQueue } from '../edit/edit.queue.js';
 import { errorParts } from './make.api.js';
 import { heavyNotMade, shotOf } from './board.model.js';
-import { nextState } from './next.model.js';
+import { nextState, nextTarget } from './next.model.js';
 import { withRecapture } from './recapture.model.js';
 import { reuseButton, selectedLine, sideButtons } from './shot.model.js';
 import { focusInPlace } from '../../core/focus-in-place.js';
@@ -224,7 +224,7 @@ function looksActions(ctx, run) {
  * Next: Check, the one change that makes a new version of the video. The server asks first when that would take an OK back
  * (409 needs_confirm): the screen shows the warning (a question, not an error) and Confirm sends the same call with confirm:true, and with
  * confirmThreeD:true when the question was the 3D one (details.threeD): he confirms the sentence he read.
- * A refusal shows its words and Fix in the head; a good answer goes to Check (the Review screen).
+ * A refusal shows its words and Fix in the head; a good answer goes where the button said (nextTarget): Edit or Check.
  */
 function nextActions(ctx, run) {
   /** The server named shots whose captured page is gone: mark them (only lines this screen has) so each card says what to do. */
@@ -248,7 +248,7 @@ function nextActions(ctx, run) {
       focusInPlace(ctx.$('[data-act="apply-cancel"]')); // never the yes: a second Enter must not send
       return;
     }
-    ctx.go(`#/review/${encodeURIComponent(ctx.id)}`); // the new version is being made: Check follows the work and is the next step, Post comes after his OK
+    ctx.go(nextTarget(ctx.state).href); // the new version is being made: his own takes go on in Edit, the rest in Check, where Post comes after his OK
   };
   // the question is read before run: it clears the strip
   const apply = (confirm) => {

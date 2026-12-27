@@ -1,7 +1,7 @@
 // App v5 P1D (PR D4): the Make screen (#/make/<contentId>). Browser only: loads the answers, then hands the work to small
 // controllers: make.draw.js (slots), make.actions.js (changes, one at a time), make.play.js (Play all) and make.poll.js
 // (polls while a shot is queued or making: stops on a 4xx, backs off on a 5xx, waits while the tab is hidden). Nothing is
-// written just by opening the page. Only Next: Check (make.actions.js) makes a version of the video, after it asked and he confirmed.
+// written just by opening the page. Only Next (make.actions.js) makes a version of the video, after it asked and he confirmed.
 import { api } from '../../../v2/core/dom.js';
 import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
@@ -22,6 +22,7 @@ import { createDraftWriter } from '../../core/draft-writer.js';
 import { createShotDrafts } from './shot-drafts.js';
 import { chooseFiles } from './choose-files.js';
 import { createStart } from './start.flow.js';
+import { nothingStarted } from './choose.model.js';
 import { createLineFile } from './line-file.actions.js';
 import { createTries } from './tries.actions.js';
 import { createClipWords } from './clip-words.actions.js';
@@ -131,6 +132,7 @@ function createLoader(ctx) {
       ctx.poller.resume(); // Try again after a stop starts the polling over
       loadWave(ctx);
       ctx.voiceWords.load(); // W0.3: the words a ZONOS voice run stopped on (nothing when there are none)
+      if (s.canWrite && nothingStarted(s)) ctx.start.peek(); // the three ways say what holds one back
     } catch (err) {
       if (ctx.alive()) ctx.view.innerHTML = String(errorView(fmt(M.loadFailed, { why: plainError(err) })));
     } finally {

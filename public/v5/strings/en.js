@@ -644,9 +644,7 @@ export const STRINGS = Object.freeze({
     needChangeMany: '{k} need a change.',
     fixShot: 'Fix shot {n}',
     left: 'about {m} min left',
-    leftPlusOne: 'about {m} min left + 1 shot with no history yet',
-    leftPlusMany: 'about {m} min left + {k} shots with no history yet',
-    noHistory: 'no history yet',
+    leftAtLeast: 'at least {m} min left', // some shots have no time yet
     leftNone: 'nothing left to make',
     playAll: 'Play all · {length}',
     next: 'Next: Check',
@@ -717,7 +715,7 @@ export const STRINGS = Object.freeze({
     }),
     timeline: 'Timeline',
     timelineAria: 'Each shot by its length. Click one to choose it.',
-    voice: 'Your cloned voice',
+    voice: 'Voice',
     voiceMatch: 'All {n} lines match the voice',
     voiceMismatch: 'The voice does not match the script: make the voice again',
     voiceMismatchFix: 'Make it again here, so it says the new words.',
@@ -745,7 +743,7 @@ export const STRINGS = Object.freeze({
     showAs: 'Show this line as',
     inUse: 'In use',
     lookNames: Object.freeze({ '3d': '3D title' }), // Make-only names: the catalog label stays '3D' (Home and the Script screen share it); the 3D look makes a one-word title of the line
-    previewOnly: 'Preview only',
+    previewOnly: 'Not in videos yet',
     previewOnlyHint: 'You can look at it, but it cannot go into the video yet.',
     freshStale: 'Out of date: the voice is a different length now. Make it again to match.',
     freshUnverified: 'Length not checked.',

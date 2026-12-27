@@ -1,4 +1,4 @@
-// UI3 step 5b: "Make the whole video another way" on the Make screen. Pure: the panel's state (start.flow.js) in, markup out. Closed it is two
+// UI3 step 5b: starting a whole video from Make (three prints while nothing is made, then "Make the whole video another way"). Pure: the panel's state (start.flow.js) in, markup out. Closed it is two
 // buttons; open it shows one way: what it does, what it costs, and one button, which always asks first (post/ask.view.js, the safe button first).
 import { html } from '../../core/html.js';
 import { linked } from '../../ui/text-links.js';
@@ -9,6 +9,8 @@ import { askView } from '../post/ask.view.js';
 import { notReadyView } from './not-ready.view.js';
 import { leftWords } from '../../core/kaggle-words.js';
 import { offAttr } from './off.js';
+import { chooseCards, nothingStarted } from './choose.model.js';
+import { chooseView } from './choose.view.js';
 import { animatedStop, chosenClips, chosenVoice, clipChoices, startSteps, startStop, stopOf, voiceChoices, voiceQuestion, voiceStop } from './start.model.js';
 
 const V = S.voice;
@@ -78,10 +80,19 @@ function bodyView(ui, state) {
   return ui.open === 'voice' ? voiceView(ui, state) : animatedView(ui, state);
 }
 
-/** ui = createStart().state(): { open: '' | 'voice' | 'animated', loading, error, data, picked, clips, ask, stopping, stopError }. state = the Make state. */
+/** The open way, and what the app answered to a press. */
+const slot = (ui, state) => html`<div id="ms-body" tabindex="-1"${ui.open ? html` role="group" aria-label="${S[ui.open].open}"` : ''}>${ui.open ? bodyView(ui, state) : ''}</div><p class="ms-line${ui.ask.bad ? ' bad' : ''}" id="ms-say" role="status" tabindex="-1">${ui.ask.said}</p>`;
+
+/**
+ * ui = createStart().state(): { open: '' | 'voice' | 'animated', loading, error, data, peek, picked, clips, ask, stopping, stopError }. state = the Make state.
+ * While nothing is made: the three ways as prints, under the head's question. After that: one quiet row.
+ */
 export function startView(ui, state) {
+  if (nothingStarted(state)) {
+    const read = { detail: ui.data.detail ?? ui.peek?.detail ?? null, animated: ui.data.animated ?? ui.peek?.animated ?? null };
+    return html`<section class="mk-choose" aria-labelledby="mk-how">${chooseView(chooseCards(state, read), ui.open)}<div class="mk-slip${ui.open ? ' open' : ''}">${slot(ui, state)}</div></section>`;
+  }
   const way = (key, label) => html`<button type="button" class="btn sm" data-start="${key}" aria-expanded="${ui.open === key ? 'true' : 'false'}" aria-controls="ms-body"${offAttr(!state.canWrite)}>${label}</button>`;
-  const { said, bad } = ui.ask;
   return html`<section class="mk-startbox" aria-labelledby="ms-h"><div class="ms-head"><h3 id="ms-h">${S.title}</h3><div class="ms-ways">${way('voice', V.open)}${way('animated', A.open)}<a class="btn sm" href="#/record/${encodeURIComponent(state.id)}">${ENTRY.make}</a></div>${state.canWrite ? '' : html`<p class="mk-why">${STRINGS.make.laptop}</p>`}</div>
-<div id="ms-body" tabindex="-1"${ui.open ? html` role="group" aria-label="${S[ui.open].open}"` : ''}>${ui.open ? bodyView(ui, state) : ''}</div><p class="ms-line${bad ? ' bad' : ''}" id="ms-say" role="status" tabindex="-1">${said}</p></section>`;
+${slot(ui, state)}</section>`;
 }

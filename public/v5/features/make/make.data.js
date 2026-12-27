@@ -213,6 +213,7 @@ const voiceOf = (v) => Object.freeze({
   audioUrl: mediaPath(v?.audioUrl),
   own: v?.own === true,
   readFrom: v?.readFrom === 'record-screen' ? 'record-screen' : null, // the one source the server stamps
+  clip: v?.clip === 'camera' || v?.clip === 'avatar' ? v.clip : null, // the sound of the video is this clip's own
 });
 
 /**
@@ -250,6 +251,8 @@ export function fromMake(data, { estimates = null, preflight = undefined } = {})
     lang: langAttr(item.lang),
     state: SCREEN_STATES.has(d.state) ? d.state : lines.length ? 'ready' : 'no_lines',
     madeAs: d.madeAs === 'face' ? 'face' : 'ai',
+    presenter: d.presenter === 'animated' ? 'animated' : '', // the one presenter that changes what this screen puts first
+    editable: d.editable === true, // Edit has his own takes to cut
     canWrite: d.canWrite === true,
     shotPromotion: d.shotPromotion === true, // Settings, Reel engine, "Save finished 3D shots": the full-size shot is drawn only while it is on
     seconds: num(d.seconds),

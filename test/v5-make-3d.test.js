@@ -224,7 +224,9 @@ const LAPTOP_P = '<p class="mk-laptop" role="status">Change this at the laptop</
 const CHOICE_BOX = /<div class="mk-three">[\s\S]*?<\/div>\s*<p class="mk-why">[^<]*<\/p><\/div>/;
 // UI3 G3: "Use my own file" (test/v5-line-tools.test.js) stands on every line now.
 const OWN_FILE_BUTTON = /<div class="lf-way"><button type="button" class="btn sm" data-lf="open"[^>]*>Use my own file<\/button><\/div>/;
-const asBefore = (whole) => laptopLast(whole.replace(CHOICE_BOX, '').replace(OWN_FILE_BUTTON, ''));
+// Two changes of words, read back as they were: the tag of a look the video cannot hold says "Not in videos yet" (it said two words of the
+// builders), and the voice row says "Voice" (a video's voice need not be his clone).
+const asBefore = (whole) => laptopLast(whole.replace(CHOICE_BOX, '').replace(OWN_FILE_BUTTON, '').replaceAll('Not in videos yet', 'Preview only').replace('<b>Voice</b>', '<b>Your cloned voice</b>'));
 const laptopLast = (panel) => (panel.includes(`<div class="box mk-side">${LAPTOP_P}`)
   ? panel.replace(`<div class="box mk-side">${LAPTOP_P}`, '<div class="box mk-side">').replace(/<\/div><\/section>(\s*)$/, `${LAPTOP_P}</div></section>$1`) : panel);
 
@@ -236,7 +238,7 @@ test('guard (green before and after): with the switch off a 3D line looks exactl
         assert.equal(sha(asBefore(panelOf(state, id))), TODAY[`${name}:detail:${id}`], `${name} panel of ${id}`);
         assert.equal(sha(shotCardView(cardOf(state, id), { canWrite: state.canWrite })), TODAY[`${name}:card:${id}`], `${name} card of ${id}`);
       }
-      assert.equal(sha(boardView(state, { selected: 'l4' })), TODAY[`${name}:board`], `${name} board`);
+      assert.equal(sha(asBefore(String(boardView(state, { selected: 'l4' })))), TODAY[`${name}:board`], `${name} board`);
       const all = [panelOf(state, 'l4'), panelOf(state, 'l8')].map(textOf).join(' ');
       for (const w of NEW_WORDS) assert.ok(!all.includes(w), `"${w}" is not said with the switch off`);
       assert.equal(buttonOf(panelOf(state), 'master'), null);
@@ -284,7 +286,7 @@ test('RED: a damaged master or saved is no claim: an unknown state is "none", a 
 
 // ---- the states and their sentences ----
 
-test('RED: preview only, switch on: "Not saved yet." and a Make full-size shot button; "Preview only" is not said a second time', () => {
+test('RED: preview only, switch on: "Not saved yet." and a Make full-size shot button; "Not in videos yet" is not said a second time', () => {
   const on = make(full());
   const panel = panelOf(on);
   assert.equal(times(textOf(panel), 'Not saved yet.'), 1);
@@ -292,9 +294,9 @@ test('RED: preview only, switch on: "Not saved yet." and a Make full-size shot b
   assert.ok(b, 'the button is there');
   assert.ok(textOf(b).includes('Make full-size shot'));
   assert.ok(!isOff(b), 'the preview is ready: the button is on');
-  const today = times(textOf(panelOf(make())), 'Preview only');
+  const today = times(textOf(panelOf(make())), 'Not in videos yet');
   assert.ok(today >= 1);
-  assert.equal(times(textOf(panel), 'Preview only'), today, 'the tag that was there says it; the new line does not');
+  assert.equal(times(textOf(panel), 'Not in videos yet'), today, 'the tag that was there says it; the new line does not');
   assert.equal(buttonOf(panel, 'promote'), null);
 });
 

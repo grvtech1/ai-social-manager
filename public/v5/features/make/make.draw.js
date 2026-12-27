@@ -3,7 +3,7 @@
 import { html } from '../../core/html.js';
 import { STRINGS } from '../../strings/en.js';
 import { selectedLine } from './shot.model.js';
-import { makeTopView, headView } from './make.view.js';
+import { makeTopView, headView, orView } from './make.view.js';
 import { boardView } from './board.view.js';
 import { looksBarView } from './looks-bar.view.js';
 import { detailView } from './detail.view.js';
@@ -16,12 +16,12 @@ import { listKey, triesFootView, triesHeadView, triesListView } from './tries.vi
 import { DIALOG, footView, formView, headView as fileHeadView, seeView } from './line-file.view.js';
 
 const M = STRINGS.make;
-const SHELL = String(html`<div class="wrap make-page"><div id="mk-top"></div><div id="mk-head"></div><div id="mk-bands"></div><div id="mk-start"></div><div id="mk-looks"></div><div id="mk-board"></div><div id="mk-tries-head"></div><div id="mk-tries-list"></div><div id="mk-tries-foot"></div><div id="mk-words"></div><div id="mk-sel"></div><p class="mk-keys">${M.keys}</p><div id="mk-play"></div>${DIALOG}</div>`);
+const SHELL = String(html`<div class="wrap make-page"><div id="mk-top"></div><div id="mk-head"></div><div id="mk-bands"></div><div id="mk-start"></div><div id="mk-or"></div><div id="mk-looks"></div><div id="mk-board"></div><div id="mk-tries-head"></div><div id="mk-tries-list"></div><div id="mk-tries-foot"></div><div id="mk-words"></div><div id="mk-sel"></div><p class="mk-keys">${M.keys}</p><div id="mk-play"></div>${DIALOG}</div>`);
 const FOCUS_KEYS = ['shot', 'look', 'mode', 'one', 'act', 'undo', 'retry', 'seg', 'shottext', 'vw', 'start', 'startvoice', 'startclips', 'startask', 'lf', 'lfpick', 'lffield', 'tries', 'trypick', 'cw'];
 const KEEP_SCROLL = ['.mk-scroll', '.mk-lookrow'];
 // When the focused control is gone after a redraw (the note's Undo after it ran), the focus goes to the slot's main control.
 const FALLBACK = Object.freeze({ '#mk-start': '#ms-body', '#mk-looks': '[data-mode="mix"]', '#mk-sel': '[data-act="remake"]', '#mk-head': '[data-act="play"]', '#mk-board': '.mk-shot[tabindex="0"]', '#lf-foot': '[data-lf="send"]' });
-const OTHER_SLOTS = ['#mk-bands', '#mk-start', '#mk-looks', '#mk-board', '#mk-tries-head', '#mk-tries-list', '#mk-tries-foot', '#mk-words', '#mk-sel', '#mk-play'];
+const OTHER_SLOTS = ['#mk-bands', '#mk-start', '#mk-or', '#mk-looks', '#mk-board', '#mk-tries-head', '#mk-tries-list', '#mk-tries-foot', '#mk-words', '#mk-sel', '#mk-play'];
 
 /** A selector that finds the same control in the new markup (values escaped), or null. */
 export function focusKey(el) {
@@ -80,6 +80,7 @@ export function createDrawer(view, ctx) {
     into('#mk-head', headView(state, ui));
     into('#mk-bands', bandsView(state, ui));
     into('#mk-start', startView(ctx.start.state(), state));
+    into('#mk-or', orView(state, ui));
     into('#mk-looks', looksBarView(state, ui));
     into('#mk-board', boardView(state, { selected: line?.lineId ?? null, peaks: ui.peaks, busy: ui.busy, words: ui.vw }));
     into('#mk-tries-head', triesHeadView(state, ui.tries));
