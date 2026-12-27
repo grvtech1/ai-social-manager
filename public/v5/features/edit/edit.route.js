@@ -18,13 +18,12 @@ import { createLineActions } from './edit.line-actions.js';
 import { watchProxy, swapSource } from './edit.proxy.js';
 import { WRITE } from '../../strings/en.write.js';
 import { createWriteGuard, lostReply } from '../../core/write-guard.js';
-import { LEAVE_WAIT_MS, createQueue, editPresses, pressWatch } from './edit.queue.js';
+import { createQueue, editPresses, pressWatch } from './edit.queue.js';
 import { createLoose } from './loose.route.js';
 import { entryOf, addPending, dropPending, hasPending, replay } from './pending.model.js';
 import { diffDocView, applyOps } from './doc.patch.js';
-import { leaveDialogView } from './leave-dialog.view.js';
+import { createQuestions } from './edit.questions.js';
 import { guardUnsaved } from '../record/leave.js';
-import { askLeave } from '../calendar/draft.js';
 import { leaveGuard } from '../../../v2/core/leave-guard.js';
 import { docView } from './doc.view.js';
 import { timelineView } from './timeline.view.js';
@@ -36,10 +35,9 @@ import { previewView, previewMetaView, sideView, vplayParts, vzoomParts } from '
 import { IDLE, startHint } from './window.model.js';
 import { windowParts } from './window.view.js';
 import { askWindow } from './edit.window.js';
-import { editTopView, editHeadView, bandsView, statePageView, unreadablePageView, summaryText, editSkeleton } from './edit.view.js';
+import { editTopView, editHeadView, bandsView, statePageView, summaryText, editSkeleton } from './edit.view.js';
 import { chipOf, failureOf, afterDismiss } from './status.model.js';
 import { paintStatus } from './status.view.js';
-import { resetDialogView } from './reset-dialog.view.js';
 import { pacingView } from './pacing.view.js';
 import { keepFailure, seekTimeFor } from './pacing.model.js';
 import { focusKey, focusTarget, mixCommand, placeCommand } from './controls.model.js';
@@ -145,17 +143,6 @@ export async function mount(view, route) {
     finishedVideo: s.draft.finishedVideo,
   })); };
   const drawBands = () => into('#e-bands', bandsView({ staleWords: ui.staleWords || doc.stale || Boolean(s.take.stale), staleVersion: s.draft.stale, carried: s.draft.carried, conflicts: s.draft.conflicts, editExists: s.editExists, renderBlock: s.renderBlock, resetBusy: ui.resetBusy }));
-  // The Reset question is a native <dialog> opened with showModal(); it is drawn only when it opens or closes (drawing the page again would close it).
-  const drawDialog = () => {
-    into('#e-dialog', ui.leaveAsk ? leaveDialogView() : ui.resetAsk ? resetDialogView() : html``);
-    const box = $('#e-leave-dialog') ?? $('#e-reset-dialog');
-    if (box && !box.open) box.showModal?.();
-  };
-  // A saved draft the server cannot read: the page offers Reset (behind the same question) instead of a dead end.
-  const drawDamaged = () => {
-    view.innerHTML = String(unreadablePageView({ busy: ui.resetBusy, error: ui.damagedError, reloadOnly: Boolean(ui.damaged?.reset) }));
-    root = view.firstElementChild;
-  };
   const postHref = `#/post/${encodeURIComponent(id)}`;
   const chips = () => readiness(platformRows({ ...s.rowsInput, media: { ...s.rowsInput.media, durationS: clock.end } }));
   // The side of the player: the length and platform chips.
@@ -488,61 +475,14 @@ export async function mount(view, route) {
     }, { onError: (err) => { set({ headError: why(err) }); return true; } })
       .finally(() => { if (here()) { set({ cleanupBusy: false }); drawHead(); } });
   };
-  // Reset takes away the draft's changes and its undo history, so it asks first (a native dialog that names the loss). Cancel is the default and sends nothing.
-  const askReset = () => { if (ui.resetBusy) return; set({ resetAsk: true }); drawDialog(); };
-  const stayReset = () => { set({ resetAsk: false }); drawDialog(); $('[data-reset]')?.focus(); };
-  // The answer is yes. resetBusy is cleared inside the task, so the redraw after it (done or failed) gives the button back.
-  const reset = () => {
-    if (ui.resetBusy) return;
-    set({ resetAsk: false, resetBusy: true }); drawDialog();
-    if (ui.damaged) return resetDamaged();
-    drawBands();
-    return run(async () => {
-      try { applyDraft(await calls.reset(id, s.draft.rev)); set({ staleWords: false, offer: null, fails: [], unsure: false }); } finally { set({ resetBusy: false }); }
-    }, { retry: false }).finally(() => { if (here()) sensibleFocus(); }); // the yes button and the Reset band are gone
-  };
-  // The draft cannot be read, so there is no screen yet: reset it with the revision the server named, then open the edit. `damaged` is cleared only once
-  // the edit has opened. When the reset worked but the opening failed, the page offers Reload (never a second Reset: the old rev is gone).
-  async function resetDamaged() {
-    set({ damagedError: '' }); drawDamaged();
-    try {
-      if (!ui.damaged.reset) { await calls.reset(id, ui.damaged.rev); set({ damaged: { ...ui.damaged, reset: true } }); }
-      await load();
-      set({ damaged: null, resetBusy: false });
-      if (here()) sensibleFocus();
-    } catch (err) {
-      if (!here()) return;
-      set({ resetBusy: false, damagedError: lostReply(err) ? WRITE.unknown : fmt(E.failed, { why: why(err) }) });
-      drawDamaged();
-    }
-  }
-  const reloadDamaged = () => { if (ui.resetBusy || !ui.damaged) return; set({ resetBusy: true }); return resetDamaged(); };
-  // The question when he leaves with a change not saved (the router's leave guard asks it). Stay keeps the page; Leave anyway goes, and what was queued is still sent.
-  const asker = askLeave();
   // Only a change of his counts: a refused Next or Clean up changed nothing in the draft (`notChange`).
   const lostChanges = () => ui.fails.filter((f) => !f.notChange).length + (ui.unsure ? 1 : 0);
   const unsaved = () => waiting + lostChanges() + fx.unsaved() + cs.unsaved();
-  // A save that is only on its way is waited for first: when it lands within LEAVE_WAIT_MS there is nothing to ask.
-  const mayLeave = async () => {
-    fx.flush(); cs.flush();
-    if (lostChanges() === 0) await Promise.race([queue.add(async () => {}), new Promise((done) => { setTimeout(done, LEAVE_WAIT_MS); })]);
-    if (!here() || unsaved() === 0) return true;
-    set({ leaveAsk: true, resetAsk: false });
-    drawDialog();
-    return asker.ask('leave');
-  };
-  const answerLeave = (yes) => { asker.answer(yes); set({ leaveAsk: false }); if (here()) drawDialog(); };
-  const resetClick = (d) => {
-    if ('reset' in d) askReset();
-    else if (d.resetDo === 'cancel') stayReset();
-    else if (d.resetDo === 'go') { if (allow('reset')) reset(); }
-    else if ('reload' in d) { if (allow('reload')) reloadDamaged(); }
-    else if ('leaveDo' in d) answerLeave(d.leaveDo === 'go');
-    else return false;
-    return true;
-  };
   // The real control the focus goes to when a button that had it goes away (Retry, Dismiss, the yes of the Reset question): the focused sentence's first word, else Play.
   const sensibleFocus = () => ($(`.ln[data-line="${ui.focusLine}"] [data-w]`) ?? $('#e-vplay'))?.focus({ preventScroll: true });
+  // Reset, leaving with unsaved changes, and the draft that cannot be read: edit.questions.js.
+  const asking = createQuestions({ calls, id, ui: () => ui, set, rev: () => s.draft.rev, page: (markup) => { view.innerHTML = String(markup); root = view.firstElementChild; }, into, select: $, here, run, apply: applyDraft, load: () => load(), drawBands,
+    sensibleFocus: () => sensibleFocus(), allow, why, lost: () => lostChanges(), unsaved: () => unsaved(), flush: () => { fx.flush(); cs.flush(); }, settled: () => queue.add(async () => {}) });
   const retryFailed = (button) => {
     const retried = ui.fails.filter((f) => f.task);
     if (!retried.length) return;
@@ -629,7 +569,7 @@ export async function mount(view, route) {
   // Keep independent words and ranges usable while a change saves. Louder and Quieter are never locked: each press is one step.
   view.addEventListener('click', (ev) => {
     const own = ev.target.closest('button');
-    if (own && !own.disabled && resetClick(own.dataset)) return;
+    if (own && !own.disabled && asking.click(own.dataset)) return;
     if (!s || s.mode !== 'ready' || !doc) return clickState(ev);
     const t = ev.target.closest('button, [data-ins], [data-seek], [data-fx], [data-capline]');
     if (!t || t.disabled) return;
@@ -741,11 +681,7 @@ export async function mount(view, route) {
   // `toggle` does not bubble: the head is drawn again with every cut, so the page remembers whether More is open.
   view.addEventListener('toggle', (ev) => { if (ev.target?.classList?.contains('emore')) set({ moreOpen: ev.target.open === true }); }, { signal: stop.signal, capture: true });
 
-  // Esc closes a modal dialog by itself; the question is answered "Cancel" instead, so the page and the dialog agree (as on the Record screen).
-  view.addEventListener('cancel', (ev) => {
-    if (ev.target.id === 'e-reset-dialog') { ev.preventDefault(); stayReset(); }
-    if (ev.target.id === 'e-leave-dialog') { ev.preventDefault(); answerLeave(false); }
-  }, { signal: stop.signal, capture: true });
+  view.addEventListener('cancel', asking.cancel, { signal: stop.signal, capture: true });
 
   // ---- keys: Up/Down move between sentences, Space plays (unless a word or button has focus), Ctrl+Z undo, Ctrl+Shift+Z redo ----
   document.addEventListener('keydown', (ev) => {
@@ -784,7 +720,7 @@ export async function mount(view, route) {
   }, { signal: stop.signal });
 
   // The page asks before it is left (in the app: the router's leave question; closing the tab: the browser's) while a change is on its way, failed, or not confirmed.
-  const unguard = guardUnsaved({ register: leaveGuard.set, count: unsaved, ask: mayLeave, win: window });
+  const unguard = guardUnsaved({ register: leaveGuard.set, count: unsaved, ask: asking.mayLeave, win: window });
 
   // The cleanup goes back at once and the edit loads after: leaving mid-load must not draw into the next screen.
   view.innerHTML = STATE_PAGE;
@@ -793,10 +729,10 @@ export async function mount(view, route) {
     if (!alive || !view.contains(root)) return;
     // A saved draft the server cannot read (409 with details { rev, resettable }): Reset is on offer, not a dead end.
     const rev = err?.status === 409 && err.details?.resettable === true ? err.details.rev : null;
-    if (Number.isSafeInteger(rev)) { set({ damaged: { rev } }); drawDamaged(); return; }
+    if (Number.isSafeInteger(rev)) { set({ damaged: { rev } }); asking.drawDamaged(); return; }
     view.innerHTML = plainPage(fmt(E.loadFailed, { why: why(err) }));
   }).finally(() => {
     if (alive) view.removeAttribute('aria-busy');
   });
-  return () => { alive = false; asker.answer(false); unguard(); player?.stop(); playerStop?.abort(); if (poll) clearInterval(poll); stop.abort(); };
+  return () => { alive = false; asking.end(); unguard(); player?.stop(); playerStop?.abort(); if (poll) clearInterval(poll); stop.abort(); };
 }
