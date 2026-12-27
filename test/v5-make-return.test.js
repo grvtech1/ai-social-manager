@@ -26,7 +26,7 @@ const enc = encodeURIComponent;
 test('linked(): a sentence that names a Settings field gets the return value; an address of the older look never does', () => {
   const [a] = anchors(linked(STRINGS.make.full.off, { back: BACK4 }));
   assert.equal(a.href, `#/settings/reel-engine?field=engineReels.shotPromotion&back=${enc(BACK4)}`);
-  assert.equal(a.label, 'Settings, Reel engine');
+  assert.equal(a.label, 'Settings, under 3D and paper reels');
   assert.equal(String(linked(STRINGS.make.full.off, { back: BACK4 })).replace(/<[^>]+>/g, ''), STRINGS.make.full.off, 'the words are the same');
   const [check] = anchors(linked(STRINGS.make.notCheckedFix, { back: BACK4 }));
   assert.equal(check.href, `#/settings/reel-engine?field=engineReels.enabled&back=${enc(BACK4)}`);
@@ -66,7 +66,7 @@ test('the link and the server say the same words: the server\'s own Fix line for
 test('the full-size 3D shot sentence on shot 4 links to its switch and remembers video + shot 4', () => {
   const state = make(off);
   const out = String(detailView(state, selectedLine(state, 'l4'), {}));
-  const [a] = anchors(out).filter((x) => x.label === 'Settings, Reel engine');
+  const [a] = anchors(out).filter((x) => x.label === 'Settings, under 3D and paper reels');
   assert.ok(a, 'the link is there');
   assert.equal(a.href, `#/settings/reel-engine?field=engineReels.shotPromotion&back=${enc('#/make/cnt_makefixture01?shot=l4&n=4')}`);
   assert.match(a.attrs, /class="tlink"/);
@@ -77,7 +77,7 @@ test('the full-size 3D shot sentence on shot 4 links to its switch and remembers
 test('the return value follows the selected shot: the same sentence on another 3D shot names that shot', () => {
   const state = make((m) => { off(m); m.shots[1] = { ...m.shots[1], saved: { verdict: 'verified', reason: null } }; return m; }); // l2 is a 3D line too
   const out = String(detailView(state, selectedLine(state, 'l2'), {}));
-  const [a] = anchors(out).filter((x) => x.label === 'Settings, Reel engine');
+  const [a] = anchors(out).filter((x) => x.label === 'Settings, under 3D and paper reels');
   assert.equal(a.href, `#/settings/reel-engine?field=engineReels.shotPromotion&back=${enc('#/make/cnt_makefixture01?shot=l2&n=2')}`);
 });
 
@@ -100,7 +100,7 @@ test('optionsView on its own (no return value given) keeps the plain Settings li
 test('a video that has no id (never happens in real answers) gives no return value, only the plain link', () => {
   const state = { ...make(off), id: '' };
   const out = String(detailView(state, selectedLine(state, 'l4'), {}));
-  const [a] = anchors(out).filter((x) => x.label === 'Settings, Reel engine');
+  const [a] = anchors(out).filter((x) => x.label === 'Settings, under 3D and paper reels');
   assert.equal(a.href, '#/settings/reel-engine?field=engineReels.shotPromotion');
 });
 
@@ -174,7 +174,7 @@ test('coming back reads the screen again: with the switch on, the block sentence
   const answers = () => { const m = off(structuredClone(FIX.make)); m.shotPromotion = promotion; return m; };
   const before = await open({ params: { shot: 'l4' }, answers });
   assert.match(before.panel(), /mk-full-off/, 'with the switch off the sentence is there');
-  assert.match(before.panel(), /Settings, Reel engine/);
+  assert.match(before.panel(), /Settings, under 3D and paper reels/);
   before.close();
   promotion = true; // he turned it on in Settings and saved
   const after = await open({ params: { shot: 'l4' }, answers });

@@ -76,11 +76,11 @@ test('the Claude-only settings wait on the main AI being Claude, as in the older
 });
 
 test('the group list now has ten groups: Safety, Reel engine, Brand, Voice, AI (older order), Accounts, Personalization, System, Operations, Publishing rules', () => {
-  assert.deepEqual(GROUP_IDS, ['safety', 'reel-engine', 'brand', 'voice', 'ai', 'accounts', 'personal', 'system', 'operations', 'rules']);
+  assert.deepEqual(GROUP_IDS, ['brand', 'voice', 'reel-engine', 'personal', 'accounts', 'rules', 'safety', 'ai', 'system', 'operations']);
   assert.deepEqual(GROUPS.map((g) => g.id), GROUP_IDS);
   assert.deepEqual(LIVE_GROUPS, ['safety', 'ai', 'accounts', 'personal', 'operations']);
   assert.deepEqual(GROUPS.find((g) => g.id === 'ai').cards.map((c) => c.id), AI_CARDS.map((c) => c.id));
-  for (const id of GROUP_IDS) { assert.ok(W.groups[id], `a name for ${id}`); assert.ok(W.about[id], `a line about ${id}`); }
+  for (const id of GROUP_IDS) { assert.ok(W.groups[id], `a name for ${id}`); assert.ok(W.inside[id], `a line about ${id}`); }
   assert.ok(Object.isFrozen(GROUPS.find((g) => g.id === 'ai')));
 });
 

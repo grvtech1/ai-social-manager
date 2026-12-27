@@ -37,7 +37,7 @@ export const SAY = Object.freeze({
   noAi: 'The app could not read this by itself, and no AI is set up to read it. Say it like "scene 3 full screen", "scene 2 only my face" or "scene 4 again".',
   moved: 'The plan changed while this was being made, so your change was left out. Send it again.',
   stopped: 'It stopped.',
-  jobs: 'See the list of jobs',
+  jobs: 'See what the app is doing',
   refused: 'The app did not take this. Look at the plan, then try again.',
   lost: 'The app did not answer. Look at the plan before you press again.',
 });
@@ -53,7 +53,7 @@ export const QUICK = Object.freeze({
   old: 'Made of an earlier version. The plan may have changed since.',
   renew: 'Make it again',
   stopped: 'It stopped, so there is no new quick video.',
-  jobs: 'See the list of jobs',
+  jobs: 'See what the app is doing',
   again: 'Try again',
 });
 

@@ -108,7 +108,7 @@ export const STRINGS = Object.freeze({
     noteFacebook: 'Uses the Instagram caption',
     notConnected: '{name} is not connected. Connect it in Settings, under Accounts.',
     notConnectedFacebook: 'Facebook is not connected. Connect your Page in Settings, under Accounts.',
-    switchedOff: 'Switched off for this video. Turn it on in Settings, under Publishing rules.',
+    switchedOff: 'Switched off for this video. Turn it on in Settings, under Posting rules.',
     alreadyPosted: 'Already posted on {name}.',
     alreadyScheduled: 'Already scheduled on {name}.',
     alreadyUploaded: 'Already uploaded to {name}.',
@@ -180,7 +180,7 @@ export const STRINGS = Object.freeze({
     missed: Object.freeze({ word: 'Missed', todo: 'It did not go out. Choose a new time below.' }),
     cancelled: Object.freeze({ word: 'Cancelled', todo: 'It will not go out. Post it again below if you still want it.' }),
     unknown: Object.freeze({ word: 'Needs attention', todo: 'Open Review to see what happened.' }),
-    paused: 'Publishing is paused. It will not go out until publishing is turned back on in Safety settings.',
+    paused: 'Publishing is paused. It will not go out until publishing is turned back on in Settings, under Stop and pause.',
     late: 'Its time has passed and it has not gone out yet. Wait a little.',
     stuck: 'Approve it in Review first. Then press Cancel this post and post it again.',
     stuckApproved: 'It will not go out like this. Press Cancel this post, then post it again.',
@@ -764,7 +764,7 @@ export const STRINGS = Object.freeze({
       old: 'This shot still shows your old choice. Press "Make it again" to change it.',
       object: 'This shot shows a checked gauge or comparison. Press Word or Repair, then "Make it again", to change it.',
     }),
-    // The full-size 3D shot (P06 C1): drawn only while Settings, Reel engine, "Save finished 3D shots" is on. Every saved-shot reason ends with pickKept.
+    // The full-size 3D shot (P06 C1): drawn only while Settings, under 3D and paper reels, "Save finished 3D shots" is on. Every saved-shot reason ends with pickKept.
     full: Object.freeze({
       notSaved: 'Not saved yet.',
       make: 'Make full-size shot',
@@ -790,7 +790,7 @@ export const STRINGS = Object.freeze({
       save: 'Save this shot for this line',
       saved: 'Saved. It matches your voice.',
       savedChecks: 'Saved. Run checks again.',
-      off: 'Saving 3D shots is switched off. Turn it on in Settings, Reel engine.',
+      off: 'Saving 3D shots is switched off. Turn it on in Settings, under 3D and paper reels.',
       pickKept: 'Your pick is kept.',
       why: Object.freeze({
         digest_mismatch: 'The saved file changed. Make the shot again.',

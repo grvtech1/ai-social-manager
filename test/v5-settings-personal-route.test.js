@@ -82,13 +82,13 @@ function rig({ hostname = 'localhost', route = { rest: ['personal'], params: {} 
   };
 }
 
-test('the group is in the menu right after Accounts and has its own panel, name, line and slot', async () => {
+test('the group is in the menu right after the drawn reels and has its own panel, name, line and slot', async () => {
   const r = rig();
   await flush();
   const nav = [...r.view.innerHTML.matchAll(/<button[^>]*data-go="([\w-]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(nav.slice(nav.indexOf('accounts'), nav.indexOf('accounts') + 2), ['accounts', 'personal']);
-  assert.match(r.view.innerHTML, /<button[^>]*data-go="personal"[^>]*>Personalization<\/button>/);
-  assert.match(r.view.innerHTML, /<h2 id="set-g-personal">Personalization<\/h2>/);
+  assert.deepEqual(nav.slice(nav.indexOf('reel-engine'), nav.indexOf('reel-engine') + 2), ['reel-engine', 'personal']);
+  assert.match(r.view.innerHTML, /<button[^>]*data-go="personal"[^>]*><b>Your voice and photo<\/b>/);
+  assert.match(r.view.innerHTML, /<h2 id="set-g-personal" tabindex="-1">Your voice and photo<\/h2>/);
   assert.ok(r.view.innerHTML.includes(W.about.personal));
   assert.match(r.view.innerHTML, /<div class="per-slot" data-slot="personal"><\/div>/);
   assert.equal(r.view.innerHTML.match(/data-slot="personal"/g).length, 1);

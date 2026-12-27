@@ -2,18 +2,43 @@
 // Same rules as en.js: simple English, no Hinglish, no emoji. Pure: no imports.
 export const find = Object.freeze({
   label: 'Find a setting',
-  help: 'Type a word, for example captions, voice, time or cost.',
+  help: 'Type a word: captions, voice, time, cost.',
   quick: 'Often changed',
+  change: 'Change',
+  accounts: 'Connect YouTube, Instagram and Facebook, turn Facebook posting on or off, set up your phone and Telegram, and keep your keys.',
   notSet: 'Not set',
   one: '1 setting found',
   many: '{n} settings found',
   more: '{n} more. Add a word to make the list shorter.',
   none: 'Nothing found for “{query}”.',
-  noneHelp: 'Try one simple word, or open a group below.',
+  noneHelp: 'Try one simple word, or open a card below.',
   waits: 'Hidden now. It shows when “{label}” is set to {value}. This opens that setting.',
   found: '{label}: {place}',
   mainAi: 'the main AI',
   or: ' or ',
+});
+
+/** The six notes on top, as he would say them. A value that has no words here is written with its own name. */
+export const QUICK_WORDS = Object.freeze({
+  'publishing.postTimes.youtube': Object.freeze({ label: 'YouTube posts at' }),
+  'publishing.mode': Object.freeze({ label: 'Who posts', values: Object.freeze({ export_only: 'I post by hand, the app makes the files', publish_approved: 'The app posts after I approve', auto: 'The app posts by itself' }) }),
+  'publishing.platforms': Object.freeze({ label: 'Where videos go' }),
+  'production.voice.provider': Object.freeze({ label: 'Voice' }),
+  'production.captions.style': Object.freeze({ label: 'Caption look' }),
+  'production.sfx.enabled': Object.freeze({ label: 'Sound effects' }),
+});
+
+/** What the sections were called before: a name he remembers still finds its page. */
+export const OLD_NAMES = Object.freeze({
+  brand: 'brand and look brand memory', voice: 'voice and video', 'reel-engine': 'reel engine and sound', personal: 'personalization', rules: 'publishing rules',
+  safety: 'safety emergency', system: 'system', operations: 'operations jobs repair', accounts: 'connections sign in', ai: 'main ai',
+});
+
+/** The rows of Backups and repairs, by the names they had and by other words for them. */
+export const OPS_WORDS = Object.freeze({
+  jobs: 'jobs running waiting failed stop', system: 'background work asleep', scripts: 'autodraft plan', week: 'weekly bundle export', links: 'posted urls', backups: 'backups restore',
+  run: 'research weekly report account refresh experiments', cleanup: 'clean-up delete space', takes: 'free space', riso: 'riso engine pack', health: 'health check problems', vault: 'backup folder',
+  costs: 'costs money spent', cloud: 'cloud accounts', data: 'data and logs',
 });
 
 /** Words that belong to one setting only. */
@@ -23,6 +48,7 @@ export const ALSO = Object.freeze({
   'publishing.platforms': 'youtube instagram facebook where to post',
   'production.captions.style': 'subtitles look',
   'production.sfx.enabled': 'music sfx effects',
+  'hardware.x264Preset': 'render',
   'budget.dailyUsd': 'max maximum',
   'review.humanOnly': 'ai voice avatar allowed',
 });
@@ -42,7 +68,7 @@ export const SAME_WORDS = Object.freeze([
   ['key', 'token', 'password', 'api', 'secret', 'login'],
   ['connect', 'account', 'accounts', 'login'],
   ['ai', 'model', 'llm', 'gpt', 'claude', 'gemini'],
-  ['kaggle', 'gpu', 'cloud'],
+  ['kaggle', 'gpu', 'cloud', 'render', 'renders'],
   ['length', 'duration', 'seconds', 'long', 'short'],
   ['speed', 'pace', 'fast', 'slow', 'rate'],
   ['backup', 'backups', 'restore', 'copy'],

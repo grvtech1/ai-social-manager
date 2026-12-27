@@ -35,7 +35,7 @@ test('text helpers: control characters and long runs are cleaned, a file name lo
   assert.equal(countOf(-1), null);
   assert.equal(countOf(1.5), null);
   assert.equal(whenText('not a date'), '');
-  assert.equal(whenText('2026-12-20T10:30:00Z', 'UTC'), '20 Dec, 10:30');
+  assert.equal(whenText('2026-12-20T10:30:00Z', 'UTC'), '20 Dec, 10:30 am');
   assert.doesNotMatch(plainProblem('Failed to read C:\\Users\\someone\\secret\\file.txt'), /Users|someone|secret/);
 });
 
@@ -166,7 +166,7 @@ test('the state of the app: a backup file name that does not look like one is le
 
 test('a card named by a link is looked up in a fixed list: anything else selects nothing', () => {
   for (const id of PART_IDS) assert.equal(partOf(id), id);
-  assert.deepEqual([...PART_IDS], ['scripts', 'week', 'jobs', 'health', 'costs', 'cloud', 'data', 'backups', 'vault', 'cleanup', 'system', 'riso']);
+  assert.deepEqual([...PART_IDS], ['jobs', 'system', 'scripts', 'week', 'links', 'backups', 'run', 'cleanup', 'takes', 'riso', 'health', 'vault', 'costs', 'cloud', 'data']);
   for (const odd of ['__proto__', 'constructor', 'toString', 'hasOwnProperty', '../x', '%2e%2e', 'a'.repeat(5000), '', 'Jobs', ['jobs'], null, undefined, 3, {}]) assert.equal(partOf(odd), null, String(odd));
   for (const odd of ['__proto__', 'constructor', 'x']) assert.equal(partOfKind(odd), null);
   assert.equal(partOfKind('prune'), 'cleanup');
@@ -222,7 +222,7 @@ test('every action has a plan with what it touches and what happens, and a reque
   assert.deepEqual(plans.roles.request, { method: 'PUT', path: '/api/settings', body: { cloud: { accounts: { render: 2, transcribe: 1, clips: 2, voice: 3 } } } });
   assert.deepEqual(plans.rupdate.request, { method: 'POST', path: '/api/riso/engine/update' });
   assert.deepEqual(plans.ractivate.request, { method: 'POST', path: '/api/riso/engine/activate', body: { sha: 'fedcba987654' } }, 'a typed name is made lower case; the request is the pack name only');
-  assert.match(plans.restore.scope, /20 Dec, 02:00/);
+  assert.match(plans.restore.scope, /20 Dec, 2:00 am/);
   assert.match(plans.restore.scope, /With recordings/);
   assert.match(plans.restore.scope, /12\.0 MB/);
   assert.match(plans.restore.effect, /next time the app starts/);
@@ -283,7 +283,7 @@ test('a phone is allowed nothing: every plan is not allowed and carries no reque
 
 test('what a finished backup or clean-up says comes from the job read back, with only known counts', () => {
   assert.equal(backupSummary({ size: 12_000_000 }), 'Backup written (12.0 MB).');
-  assert.equal(backupSummary({ size: 3_000_000, databaseOnly: true }), 'Backup written (3.0 MB, database only).');
+  assert.equal(backupSummary({ size: 3_000_000, databaseOnly: true }), 'Backup written (3.0 MB, without recordings).');
   assert.equal(backupSummary({}), 'Backup written.');
   assert.equal(backupSummary(null), 'Backup written.');
   assert.match(backupSummary({ size: 1_000_000, vault: { newUploads: 2, uploads: 9 } }), /2 new files copied, 9 in all/);
@@ -294,8 +294,8 @@ test('what a finished backup or clean-up says comes from the job read back, with
   assert.equal(pruneSummary({}), S.cleanup.nothing);
   assert.equal(pruneSummary({ jobEvents: -1 }), S.cleanup.nothing);
   assert.equal(followWords('backups', null), null);
-  assert.equal(followWords('backups', { phase: 'running' }).text, 'The backup job is running.');
-  assert.equal(followWords('backups', { phase: 'queued' }).text, 'The backup job is waiting.');
+  assert.equal(followWords('backups', { phase: 'running' }).text, 'The new backup is running.');
+  assert.equal(followWords('backups', { phase: 'queued' }).text, 'The new backup is waiting.');
   assert.equal(followWords('backups', { phase: 'succeeded', result: { size: 1_000_000 } }).tone, 'ok');
   assert.match(followWords('backups', { phase: 'failed', problem: 'The disk is full.' }).text, /The disk is full/);
   assert.equal(followWords('cleanup', { phase: 'failed', problem: '' }).tone, 'error');

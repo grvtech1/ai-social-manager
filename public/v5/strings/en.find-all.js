@@ -57,7 +57,7 @@ export const JOBS = Object.freeze({
 export const JOB_WAYS = Object.freeze({
   switch: 'Its switch is in Settings',
   button: 'Start it by hand in Settings',
-  pause: 'Runs by itself. The pauses are in Settings, Safety',
+  pause: 'Runs by itself. The pauses are in Settings, under Stop and pause',
   slip: 'Its switch is under the list of Picture posts',
 });
 

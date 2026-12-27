@@ -503,7 +503,7 @@ test('RED: on a phone Make full-size shot, Save this shot for this line and Try 
 
 // The server's answer with the switch OFF: a line that has a saved shot carries `saved` and NO `master`; every other line carries neither.
 test('RED: switch off and the line already has a saved shot (saved, no master): the one off sentence, and no new button', () => {
-  const OFF = 'Saving 3D shots is switched off. Turn it on in Settings, Reel engine.';
+  const OFF = 'Saving 3D shots is switched off. Turn it on in Settings, under 3D and paper reels.';
   const off = make((m) => { m.shotPromotion = false; m.shots[3] = { ...m.shots[3], saved: VERIFIED }; return m; });
   const panel = panelOf(off);
   assert.equal(times(textOf(panel), OFF), 1);
@@ -643,8 +643,8 @@ test('RED: when the read does not carry the job id, the one from the answer that
 });
 
 test('RED: a refused save (switch turned off meanwhile) shows the server\'s two sentences and is not remembered as saved', async () => {
-  const s = screenWith({ promote: async () => { throw refusal('promotion_off', 'Saving 3D shots is switched off.', 'Turn it on in Settings, Reel engine.'); } }, full({ state: 'ready', bytes: 9, jobId: 'job_abc123xyz' }));
+  const s = screenWith({ promote: async () => { throw refusal('promotion_off', 'Saving 3D shots is switched off.', 'Turn it on in Settings, under 3D and paper reels.'); } }, full({ state: 'ready', bytes: 9, jobId: 'job_abc123xyz' }));
   await s.actions.promote('l4');
-  assert.deepEqual(s.box.ui.error, { where: 'shot', message: 'Saving 3D shots is switched off.', fix: 'Turn it on in Settings, Reel engine.' });
+  assert.deepEqual(s.box.ui.error, { where: 'shot', message: 'Saving 3D shots is switched off.', fix: 'Turn it on in Settings, under 3D and paper reels.' });
   assert.ok(!(s.box.ui.savedNow ?? []).includes('l4'));
 });

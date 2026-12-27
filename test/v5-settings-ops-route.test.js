@@ -52,8 +52,8 @@ test('#/settings/operations opens the group and reads each card once; nothing is
   assert.equal(r.gets()[0], 'GET /api/settings');
   assert.deepEqual(r.posts(), []);
   assert.match(r.view.innerHTML, /data-slot="operations"/);
-  assert.match(r.region('jobs').html, /research\.run/);
-  assert.match(r.region('backups').html, /Dec, \d\d:\d\d/, 'a backup is named by its date');
+  assert.match(r.region('jobs').html, /Look for new ideas/);
+  assert.match(r.region('backups').html, /Dec, \d{1,2}:\d\d [ap]m/, 'a backup is named by its date');
   r.stop();
 });
 
@@ -134,9 +134,9 @@ test('a phone address reads and shows; it draws no change button and sends nothi
   await flush();
   assert.equal(r.dom.buttons({ ops: 'act' }).length, 0);
   assert.match(r.region('top').html, new RegExp(S.phoneLine.slice(0, 30)));
-  assert.match(r.region('riso').html, /Active pack: a1b2c3d4e5f6/);
+  assert.match(r.region('riso').html, /In use: a1b2c3d4e5f6/);
   assert.deepEqual(r.posts(), []);
-  r.click(r.dom.buttons({ ops: 'refresh', part: 'jobs' })[0]);
+  r.click(r.dom.buttons({ ops: 'look' })[0]);
   await flush();
   assert.deepEqual(r.posts(), []);
   r.stop();

@@ -115,7 +115,7 @@ export function weekPlan(data) {
 export function linksPlan(text) {
   const read = readLinks(text);
   return read.ok && read.links
-    ? { part: 'week', title: F.links.title, scope: '', effect: '', confirmLabel: '', cancelLabel: '', danger: false, direct: true, lines: read.lines, request: post('/api/bundles/posted-urls', { csv: text }), reread: Object.freeze(['week']) } : null;
+    ? { part: 'links', title: F.links.title, scope: '', effect: '', confirmLabel: '', cancelLabel: '', danger: false, direct: true, lines: read.lines, request: post('/api/bundles/posted-urls', { csv: text }), reread: Object.freeze(['week']) } : null;
 }
 
 // ---------- what the job said ----------

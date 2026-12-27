@@ -31,7 +31,7 @@ async function open({ rules = {}, phone = false, jobs = JOBS } = {}) {
   app.calls.length = 0;
   const page = () => String(jobsView(ctl.state(), { phone, timeZone: 'UTC' }));
   /** The markup of one job: from its Log button back to the start of its row. */
-  const rowOf = (id) => page().split('<li class="ops-row"').find((part) => part.includes(`data-key="${id}"`)) ?? '';
+  const rowOf = (id) => page().split('<li class="ops-job"').find((part) => part.includes(`data-key="${id}"`)) ?? '';
   const sent = () => app.calls.filter(([method]) => method !== 'GET').map(([method, path, body]) => [method, path, body]);
   return { app, ctl, page, rowOf, sent };
 }

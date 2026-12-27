@@ -39,8 +39,8 @@ test('while the state is unknown (unreadable or still being read) the stop is of
     assert.ok(out.includes(S.estop.scopeOff), 'and what it does, in one sentence');
     assert.doesNotMatch(out, /role="switch"|data-saf="pause"|data-key=/, 'no pause or resume control');
     assert.ok(!out.includes(S.estop.releaseButton) && !out.includes(S.estop.releaseConfirm), 'no Release');
-    assert.ok(!out.includes(S.estop.off) && !out.includes(S.estop.on), 'it does not claim "Stopped" or "Not stopped" while it does not know');
-    assert.ok(!out.includes(S.pauses.title) && !out.includes(S.worker.title), 'no pause card and no worker line');
+    assert.ok(!out.includes(S.summary.running) && !out.includes(S.estop.on), 'it does not claim "Stopped" or "Not stopped" while it does not know');
+    assert.ok(!out.includes(S.pauses.title) && !out.includes(S.worker.idle), 'no pause card and no worker line');
   }
   assert.match(draw(unknown()), /data-saf="retry"/, 'Try again stays');
   assert.doesNotMatch(draw({ phase: 'loading', ops: null }), /data-saf="retry"/);
@@ -73,7 +73,7 @@ test('the current state comes first: the summary and the stop state are written 
   assert.ok(out.indexOf(S.summary.stopped) >= 0 && out.indexOf(S.summary.stopped) < firstButton);
   assert.ok(out.indexOf(S.estop.on) >= 0 && out.indexOf(S.estop.on) < firstButton, 'Stopped is written before the button');
   assert.match(draw(ready()), new RegExp(S.summary.running.replace('.', '\\.')));
-  assert.ok(draw(ready()).includes(S.estop.off));
+  assert.doesNotMatch(draw(ready()), /set-stamp/, 'nothing stopped is said once, in the line on top');
 });
 
 test('every control says its exact scope in one plain sentence', () => {

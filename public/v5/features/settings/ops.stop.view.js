@@ -15,7 +15,7 @@ function screenWords({ screen, id }) {
   return Object.hasOwn(ROUTES, 'riso') && id ? html`<a href="#/riso/${encodeURIComponent(id)}">${T.screens.riso}</a>` : T.screens.risoOlder;
 }
 
-/** The line that stands where the Stop would be, or '' when the row has a button or has ended. */
+/** The line under a job that has no Stop, or '' when the row has a button or has ended. */
 export function stopLine(row, { stopped } = {}) {
   const stop = stopOf(row);
   const words = stoppedHere(stop, stopped) ? T.stopped : stop?.way === 'ends' ? T.ends : stop?.way === 'screen' ? screenWords(stop) : '';

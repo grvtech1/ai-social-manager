@@ -1,4 +1,4 @@
-// App v5: the words for stopping what runs in the background (Settings > Operations, the Jobs card). Its own file, apart from en.operations.js.
+// App v5: the words for stopping what runs in the background (Settings > Backups and repairs, the work of the app). Its own file, apart from en.operations.js.
 // Same rules as en.js: plain words, what happens and what stays. Pure: no imports.
 export const opsStop = Object.freeze({
   ends: 'This cannot be stopped. It ends by itself.',
@@ -45,8 +45,8 @@ export const opsStop = Object.freeze({
       refused: 'The app did not take it out: it is on its way already, or it has ended. Open the video on Videos to see.',
     }),
   }),
-  unclear: 'The app took this, but did not say that it stopped. Press Refresh to see.',
-  nothingLeft: 'There is nothing left to stop: this has ended, or its result is being saved right now. Press Refresh to see.',
+  unclear: 'The app took this, but did not say that it stopped. The list shows what it does now.',
+  nothingLeft: 'There is nothing left to stop: this has ended, or its result is being saved right now.',
   screens: Object.freeze({
     riso: 'Stop it on the page of its paper reel',
     risoOlder: 'Stop it on its Series page, in the look before this one.',

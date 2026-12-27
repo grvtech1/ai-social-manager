@@ -56,8 +56,13 @@ export function workerLine(ops) {
   return S.worker.idle;
 }
 
-/** The headline of the page: stopped first, then "some parts are paused", then running only when the background work is known to run without a problem. */
-export const summaryOf = (ops) => (ops.stopped ? S.summary.stopped : PAUSE_KEYS.some((key) => ops.paused[key]) ? S.summary.paused : ops.worker.running === true && !ops.worker.problem ? S.summary.running : S.summary.check);
+/** The headline of the page: stopped first, then the parts that are paused, then "nothing" only when the background work is known to run without a problem. */
+export function summaryOf(ops) {
+  if (ops.stopped) return S.summary.stopped;
+  const held = PAUSE_KEYS.filter((key) => ops.paused[key]).map((key) => S.pauses.names[key]);
+  if (held.length) return fill(S.summary.paused, { list: held.join(', ') });
+  return ops.worker.running === true && !ops.worker.problem ? S.summary.running : S.summary.check;
+}
 
 /**
  * What the stop button does. A stop is safe from anywhere; a release is for the laptop: on a phone it is not allowed, with the reason.

@@ -20,9 +20,10 @@ export const LINKS = Object.freeze({
   'the older app': uiHref(2), // where the voice and the older video page still live
   'Join recordings by themselves': fieldHref('aiEdit.fromRecorder'), // the switch that sends a take's sound to Kaggle (the Record screen says so)
   'the Kaggle switch in Settings': fieldHref('cloud.enabled'), // the cloud switch (the Record screen says a video made in the cloud goes there)
-  'Settings, under Publishing rules': fieldHref('publishing.platforms'),
+  'Settings, under Stop and pause': '#/settings/safety',
+  'Settings, under Posting rules': fieldHref('publishing.platforms'),
   'Settings, turn on: Show editor cards in the video': fieldHref('production.editorCards'),
-  'Settings, Reel engine': fieldHref('engineReels.shotPromotion'),
+  'Settings, under 3D and paper reels': fieldHref('engineReels.shotPromotion'),
   'Turn on 3D reels in Settings': fieldHref('engineReels.enabled'), // the server's own Fix line for a 3D look that is switched off (src/looks/availability.js)
   'open Settings and run the checks': REEL_CHECK,
   // The other Fix lines of a look that needs set-up (src/looks/availability.js), each at its own place

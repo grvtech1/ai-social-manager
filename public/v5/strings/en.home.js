@@ -7,7 +7,7 @@ export const home = Object.freeze({
   loading: 'Loading your videos…',
   // The one thing that needs him: a heading (the video's title follows it), one plain line and the button.
   now: Object.freeze({
-    stopped: item('Posting is stopped', 'Nothing goes out until you release the stop in Settings.', 'Open Safety'),
+    stopped: item('Posting is stopped', 'Nothing goes out until you release the stop in Settings.', 'Open Stop and pause'),
     check: item('Look at this post', '{platform} may already have this video. Look, then tell the app.', 'Open the post'),
     fix: item('Fix this post', 'It did not go out on {platform}. Open it to see why and try again.', 'See what to do'),
     failed: item('This video was not made', 'Something stopped it. Open it to see what to do next.', 'Open the video'),
@@ -60,7 +60,7 @@ export const home = Object.freeze({
     unknown: 'Could not check if posting is on',
     stop: 'Stop all posts',
     stopping: 'Stopping…',
-    safety: 'Open Safety',
+    safety: 'Open Stop and pause',
     accounts: 'Open Accounts',
   }),
   working: Object.freeze({
@@ -97,6 +97,6 @@ export const home = Object.freeze({
     same: 'Checked again, still the same. The app looks once a minute: after a fix, press again in a minute.',
     unread: 'The check did not answer. Is the app still running? Then press again.',
     aiFix: 'The app tries the other free AIs by itself. If scripts keep failing, look at the free AIs in AI settings.',
-    places: Object.freeze({ operations: 'Open Operations', accounts: 'Open Accounts', ai: 'Open AI settings', personal: 'Open Personalization' }),
+    places: Object.freeze({ operations: 'Open Backups and repairs', accounts: 'Open Accounts', ai: 'Open AI settings', personal: 'Open Your voice and photo' }),
   }),
 });

@@ -5,43 +5,80 @@
 export const settings = Object.freeze({
   title: 'Settings',
   link: 'Settings', // the top bar link
-  intro: 'Change how your videos are made and where they go. A change counts only after you press Save.',
   sectionsLabel: 'Settings sections',
-  groups: Object.freeze({ safety: 'Safety', 'reel-engine': 'Reel engine and sound', brand: 'Brand and look', voice: 'Voice and video', ai: 'AI', accounts: 'Accounts', personal: 'Personalization', system: 'System', operations: 'Operations', rules: 'Publishing rules' }),
+  jumpsLabel: 'Parts of this section',
+  /** Names that replace the older look's, and the parts of a live section (its headings are drawn by its own file). */
+  titles: Object.freeze({ 'brand-memory': 'Notes for the AI' }),
+  jumps: Object.freeze({ accounts: Object.freeze([['acc-h-youtube', 'YouTube'], ['acc-h-instagram', 'Instagram'], ['acc-h-facebook', 'Facebook'], ['acc-h-phone', 'Phone'], ['acc-h-telegram', 'Telegram'], ['acc-h-keys', 'Keys']]) }),
+  start: 'Often changed', // the first card of the drawer: the page as it opens
+  back: 'All settings', // on a phone an open section fills the page: this leads back to the drawer
+  drawer: Object.freeze({ videos: 'Your videos', posting: 'Posting', app: 'Behind the app' }),
+  groups: Object.freeze({ brand: 'Look and captions', voice: 'Voice and sound', 'reel-engine': '3D and paper reels', personal: 'Your voice and photo', accounts: 'Accounts', rules: 'Posting rules', safety: 'Stop and pause', ai: 'AI', system: 'Cloud and research', operations: 'Backups and repairs' }),
+  // The second line of each card: what is inside, in the words he looks for.
+  inside: Object.freeze({
+    brand: 'Colours, captions, length, presenter',
+    voice: 'Voice, sound effects, recordings',
+    'reel-engine': 'The two drawn kinds of reel',
+    personal: 'Your own clip, your photo',
+    accounts: 'YouTube, Instagram, Facebook, keys',
+    rules: 'Time, places, comments',
+    safety: 'Stop all posting at once',
+    ai: 'Who writes, and what it may cost',
+    system: 'Kaggle, topics, reports, backup times',
+    operations: 'What runs now, backups, clean-up',
+  }),
+  // Only a section that does not wait for Save says so. In the others the bar at the bottom says it, when there is something to save.
   about: Object.freeze({
-    safety: 'Stop all posting, pause parts of the app, and see what is running. These act at once: there is no Save.',
-    'reel-engine': 'The 3D reel engine, sound effects and cuts.',
-    brand: 'Who you are on screen: your name, colours, card styles, presenter and the notes the AI keeps in mind.',
-    voice: 'How your videos sound and look when they are made: the voice, the captions, the video and your recordings.',
-    ai: 'Which AI writes for you, what it may spend, which free AIs help and what each job uses. Three switches here save as soon as you flip them.',
-    accounts: 'Connect YouTube, Instagram and Facebook, turn Facebook posting on or off, set up your phone and Telegram, and keep your keys. Each change happens when you press its button.',
-    personal: 'Your voice sample, your own voice clip, your presenter photo and your brand memory. Every button here acts at once and asks first: there is no Save bar for it. Nothing here changes a video that is already made.',
-    system: 'Backups, the free Kaggle GPU, AI clips, research and reports, and the Series switch. Jobs, health, costs and the buttons that back up and restore are under Operations.',
-    operations: 'Jobs, health, costs, cloud accounts, data and logs, backups and clean-up. Each card reads on its own and has its own Refresh, which only reads. Anything that changes something asks first and says what it touches.',
-    rules: 'When and where videos go out, what the app may do by itself, and how it treats comments.',
+    safety: 'A switch here works at once. The emergency stop asks first.',
+    ai: 'Three switches here work at once. Everything else waits for Save.',
+    accounts: 'Each button works at once. Disconnecting or removing something asks first.',
+    personal: 'A change here asks first, and then works at once.',
   }),
   more: 'More options ({n})',
   allVideos: 'This changes it for all your videos.', // under the switches that act on every video
   notSet: 'Not set', // a colour with no saved value: nothing is sent until one is picked
-  // Our own words for the older note on the automatic rules: this screen has cards, not tabs.
-  autoOnly: 'These rules apply only when "How videos go out" is set to "Post by itself" (in the card called When and where).',
+  autoOnly: 'These rules work only when "How videos go out" is set to "Post by itself".',
+  autoOpen: 'Open that setting',
   on: 'On',
   off: 'Off',
-  saveHint: 'Press Ctrl+S to save your changes.',
   phoneLine: 'Change this at the laptop',
   loading: 'Loading your settings…',
   loadFailed: 'Your settings did not load. Try again.',
   retry: 'Try again',
   olderTitle: 'Older screens',
-  olderHelp: 'The older screens are still there if you want to compare.',
+  olderHelp: 'They are still there if you want to compare.',
   olderLink: 'Open the older screens',
   leave: 'You have changes that are not saved. If you leave now they are lost. Leave anyway?',
   dropTyped: 'What you typed or picked here is not saved. If you open another setting it is lost. Open it anyway?', // a token, a key or voice words, before a search result leaves their group
   bar: Object.freeze({
     region: 'Unsaved changes',
-    unsaved: Object.freeze({ one: '{n} unsaved change', other: '{n} unsaved changes' }),
-    save: Object.freeze({ one: 'Save {n} change', other: 'Save {n} changes' }),
-    discard: 'Discard',
+    unsaved: Object.freeze({ one: '{n} change not saved', other: '{n} changes not saved' }),
+    save: 'Save',
+    discard: Object.freeze({ one: 'Undo it', other: 'Undo them' }),
+    keys: 'or press Ctrl+S', // shown only where there is a keyboard
+  }),
+  // The line beside the page's name: what is true now, and what waits for him.
+  now: Object.freeze({
+    names: Object.freeze({ youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' }),
+    stopped: 'Posting is stopped.',
+    paused: 'Paused: {list}.',
+    signIn: '{name} needs you to sign in again.',
+    soon: 'The {name} sign-in ends soon.',
+    good: 'Nothing is stopped, and your sign-ins work.',
+    running: 'Nothing is stopped or paused.',
+    openStop: 'Open Stop and pause',
+    openAccount: 'Open {name}',
+  }),
+  // A choice that cannot work yet: what is missing, and the way to it.
+  sample: Object.freeze({
+    title: 'How it will look, roughly',
+    words: 'Three free tools for your notes today and all of next week',
+    moves: 'Word by word moves, so a still picture cannot show it.',
+  }),
+  needs: Object.freeze({
+    kaggle: 'This needs a Kaggle token, and none is saved.',
+    voice: 'This voice needs its key, and none is saved.',
+    add: 'Add it',
   }),
   // What the server's refusals say here, in plain words (the server's own sentence for these two names a file).
   refusal: Object.freeze({

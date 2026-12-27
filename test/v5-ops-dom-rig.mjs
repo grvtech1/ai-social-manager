@@ -40,7 +40,7 @@ export function opsDom(doc) {
     for (const m of String(markup).matchAll(/<input[^>]*data-ops-pick="(\w+)"[^>]*>/g)) {
       nodes.push(make({ tag: m[0], dataset: { opsPick: m[1], fid: attr(m[0], 'data-fid') }, id: attr(m[0], 'id'), value: unescape(attr(m[0], 'value')), maxlength: attr(m[0], 'maxlength') }));
     }
-    for (const m of String(markup).matchAll(/<h4[^>]*data-fid="([^"]+)"[^>]*>/g)) nodes.push(make({ tag: m[0], dataset: { fid: m[1] } }));
+    for (const m of String(markup).matchAll(/<h[45][^>]*data-fid="([^"]+)"[^>]*>/g)) nodes.push(make({ tag: m[0], dataset: { fid: m[1] } }));
     return nodes;
   };
 

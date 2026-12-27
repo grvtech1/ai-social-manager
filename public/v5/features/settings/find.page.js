@@ -16,7 +16,7 @@ export function mountFind({ view, store, listen, say, open }) {
   function results() {
     const found = search(INDEX, query);
     const out = $('#set-find-out');
-    if (out) out.innerHTML = String(resultsView(found, { query, store }));
+    if (out) { out.innerHTML = String(resultsView(found, { query, store })); out.hidden = false; }
     const quick = $('#set-quick');
     if (quick) quick.hidden = query.trim() !== '';
     const count = $('#set-find-n');
@@ -35,9 +35,12 @@ export function mountFind({ view, store, listen, say, open }) {
     marked = box;
     marked?.classList.add('set-found');
     say(fmt(T.found, target));
+    const out = $('#set-find-out');
+    if (out) out.hidden = true; // the list has done its work: it folds away, and comes back when he goes to the search box again
   }
 
   listen('input', (ev) => { if (ev.target.id === 'set-find-in') { query = ev.target.value; results(); } });
+  listen('focusin', (ev) => { if (ev.target?.id === 'set-find-in' && $('#set-find-out')?.hidden) results(); });
   listen('click', (ev) => { const hit = ev.target.closest('[data-find]'); if (hit) jump(BY_ID.get(hit.dataset.find)); });
   listen('keydown', (ev) => {
     const box = ev.target;
@@ -51,10 +54,13 @@ export function mountFind({ view, store, listen, say, open }) {
     redraw() {
       const slot = $('#set-find');
       if (!slot) return;
-      slot.innerHTML = String(findView(store));
+      slot.innerHTML = String(findView());
+      this.values();
       const box = $('#set-find-in');
       if (box && query) { box.value = query; results(); }
     },
+    /** Back at the start of the page: a list that was folded away is there again with what was typed. */
+    show() { results(); },
     /** A value changed: the short cuts show the value now. */
     values() { const quick = $('#set-quick'); if (quick) quick.innerHTML = String(quickView(store)); },
   };

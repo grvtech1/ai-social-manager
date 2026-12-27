@@ -5,10 +5,11 @@ import { html } from '../../core/html.js';
 import { operations as S } from '../../strings/en.operations.js';
 import { opsRoutines as R } from '../../strings/en.ops-routines.js';
 import { fieldHref } from './settings.model.js';
-import { fill, plural, whenText } from './ops.text.model.js';
+import { fill, hourText, plural, whenText } from './ops.text.model.js';
 import { platformName, readLinks } from './ops.links.model.js';
+import { lastRun } from './ops.board.model.js';
 import { isGoing, isOpen, rangeOf, scriptsBlocked, scriptsLine, scriptsOutcome, weekOutcome } from './ops.routines.model.js';
-import { button, confirmView, headView, laptopLine, lineView, messageView, stateLine } from './ops.view.parts.js';
+import { button, lineView, partRow, saidOf, stateLine } from './ops.view.parts.js';
 
 const W = R.scripts;
 const F = R.week;
@@ -31,12 +32,11 @@ function saidView(state, part, ended) {
   return html`<p class="ops-msg" role="${outcome.tone === 'error' ? 'alert' : 'status'}" data-tone="${outcome.tone}">${outcome.text}${more ? html` ${more}` : ''}</p>`;
 }
 
-/** The head of a card, and what it shows until it has been read. `body` is only asked for once there is something to show. */
-function card(state, part, sub, body) {
+/** A row, and what it shows until it has been read. `fill` is only asked for once there is something to show. */
+function row(state, part, does, ctx, rest) {
   const src = state.src[part];
-  const top = html`${headView(part, { locked: state.busy !== null, busy: src.reading })}<p class="set-hint">${sub}</p>`;
-  if (src.status !== 'ready') return html`${top}${stateLine(part, src)}${messageView(state.notes[part], part)}`;
-  return html`${top}${body(src.data, state.busy !== null || src.reading)}`;
+  if (src.status !== 'ready') return partRow(part, { does, line: stateLine(part, src), said: saidOf(state, part), ctx });
+  return partRow(part, { does, ctx, ...rest(src.data, state.busy !== null || src.reading) });
 }
 
 function topicList(topics) {
@@ -46,14 +46,17 @@ function topicList(topics) {
   return html`<ul class="rt-list" aria-label="${W.list}">${rows}${rest}</ul>`;
 }
 
-export function scriptsView(state, { phone }) {
-  return card(state, 'scripts', W.sub, (s, locked) => {
+export function scriptsView(state, ctx) {
+  return row(state, 'scripts', W.sub, ctx, (s, locked) => {
     const blocked = scriptsBlocked(s);
-    const start = blocked ? html`<p>${blocked.text} ${WHERE_TO.get(blocked.why)}</p>`
-      : phone ? laptopLine() : going(state, 'scripts') ? ''
-        : html`<div class="ops-act">${button({ act: 'act', kind: 'scripts-write', fid: 'scripts-write', part: 'scripts', label: W.button, primary: true, small: false, locked })}</div>`;
+    const last = lastRun('planning.autodraft', state.src.jobs.data?.rows, ctx.timeZone);
     const auto = html`<p class="set-hint">${s.byItself ? W.byItself : W.notByItself} ${link(fieldHref('production.autoDraftDaysAhead'), W.setting)}</p>`;
-    return html`${blocked?.why === 'none' ? '' : lineView('scripts', scriptsLine(s))}${topicList(s.topics)}${start}${messageView(state.notes.scripts, 'scripts')}${saidView(state, 'scripts', scriptsOutcome(state.follow.scripts, s))}${state.confirm?.part === 'scripts' ? confirmView(state.confirm) : ''}${auto}`;
+    return {
+      line: blocked ? html`<p class="ops-line">${blocked.text} ${WHERE_TO.get(blocked.why)}</p>` : lineView('scripts', `${scriptsLine(s)} ${last}`.trim()),
+      action: blocked || ctx.phone || going(state, 'scripts') ? '' : button({ act: 'act', kind: 'scripts-write', fid: 'scripts-write', part: 'scripts', label: W.button, small: false, locked }),
+      said: html`${saidView(state, 'scripts', scriptsOutcome(state.follow.scripts, s))}${saidOf(state, 'scripts')}`,
+      body: html`${topicList(s.topics)}${auto}`,
+    };
   });
 }
 
@@ -66,21 +69,21 @@ function folderView(f, { phone, timeZone }) {
 }
 
 function foldersView(folders, ctx) {
-  if (!folders.length) return html`<h4>${F.folders}</h4><p>${F.noFolder}</p>`;
+  if (!folders.length) return html`<p>${F.noFolder}</p>`;
   const [newest, ...older] = folders;
   const rest = older.length ? html`<details class="rt-more"><summary>${plural(older.length, F.older)}</summary><ul class="rt-folders">${older.map((f) => folderView(f, ctx))}</ul></details>` : '';
-  return html`<h4>${F.folders}</h4><ul class="rt-folders">${folderView(newest, ctx)}</ul>${rest}`;
+  return html`<ul class="rt-folders">${folderView(newest, ctx)}</ul>${rest}`;
 }
 
 /** The lines of the file he chose, before anything is sent: which video, where, and the link as text. Lines without a link are only counted. */
 function chosenView(chosen, locked) {
   const read = chosen.why ? { ok: false, why: chosen.why } : readLinks(chosen.text);
-  const drop = button({ act: 'drop-links', fid: 'links-drop', part: 'week', label: L.drop, small: false });
+  const drop = button({ act: 'drop-links', fid: 'links-drop', part: 'links', label: L.drop, small: false });
   if (!read.ok) return html`<p class="ops-msg" role="alert" data-tone="error">${L.bad[read.why]}</p>`;
   const rows = read.lines.filter((l) => l.url);
   const counted = `${plural(read.links, L.found)}, ${read.empty === 0 ? L.empty.none : plural(read.empty, L.empty)}.`;
   const list = rows.length ? html`<ul class="rt-links">${rows.slice(0, LINES_SHOWN).map((l) => html`<li><b>${l.title || R.noName}</b> <span>${platformName(l.platform)}</span> <span class="rt-url">${l.url}</span></li>`)}${rows.length > LINES_SHOWN ? html`<li>${fill(R.more, { n: rows.length - LINES_SHOWN })}</li>` : ''}</ul>` : '';
-  const send = rows.length ? button({ act: 'act', kind: 'links-read', fid: 'links-read', part: 'week', label: plural(rows.length, L.send), primary: true, small: false, locked }) : '';
+  const send = rows.length ? button({ act: 'act', kind: 'links-read', fid: 'links-read', part: 'links', label: plural(rows.length, L.send), primary: true, small: false, locked }) : '';
   return html`<div class="rt-sheet" role="group" aria-labelledby="rt-links-h"><p id="rt-links-h" tabindex="-1" data-fid="links-head"><b>${fill(L.reading, { name: chosen.name })}</b> ${counted}</p>${list}<p class="set-hint">${rows.length ? L.note : L.noLinks}</p><div class="ops-act">${send}${drop}</div></div>`;
 }
 
@@ -89,18 +92,29 @@ function notedView(noted) {
   return html`<div class="ops-msg" role="status" data-tone="${rows.length ? 'info' : 'ok'}"><p>${noted.text} ${noted.head}</p>${rows.length ? html`<ul class="rt-list">${rows}</ul>` : ''}</div>`;
 }
 
-function linksView(state, { picks }, locked) {
-  const chosen = picks?.links ?? null;
+/** The list of links he filled in by hand. Choosing the file sends nothing: its lines are shown under the row first. A phone does not have the file. */
+export function linksView(state, ctx) {
+  if (ctx.phone) return '';
+  const chosen = ctx.picks?.links ?? null;
+  const locked = state.busy !== null || state.src.week.reading;
   const pick = html`<label class="btn rt-file"><input type="file" accept=".csv,text/csv" data-ops-pick="links" data-fid="links-file">${chosen ? L.other : L.choose}</label>`;
-  return html`<h4>${L.title}</h4><p>${L.how}</p><div class="ops-act">${pick}</div>${chosen ? chosenView(chosen, locked) : state.links ? notedView(state.links) : ''}`;
+  return partRow('links', {
+    does: L.does, ctx, action: pick,
+    said: html`${chosen ? chosenView(chosen, locked) : state.links ? notedView(state.links) : ''}${saidOf(state, 'links')}`,
+    body: html`<p>${L.how}</p>`,
+  });
 }
 
 export function weekView(state, ctx) {
-  const { phone } = ctx;
-  return card(state, 'week', F.sub, (w, locked) => {
-    const start = !w.ready ? html`<p>${F.nothing} ${link('#/videos', F.videos)}</p>`
-      : html`${lineView('week', plural(w.ready, F.ready))}${phone ? laptopLine() : going(state, 'week') ? '' : html`<div class="ops-act">${button({ act: 'act', kind: 'week-make', fid: 'week-make', part: 'week', label: F.button, primary: true, small: false, locked })}</div>`}`;
-    const auto = html`<p class="set-hint">${w.auto ? fill(F.auto, w.auto) : F.notAuto} ${link(fieldHref('export.weeklyBundle'), F.setting)}</p>`;
-    return html`${start}${messageView(state.notes.week, 'week')}${saidView(state, 'week', weekOutcome(state.follow.week))}${state.confirm?.part === 'week' ? confirmView(state.confirm) : ''}${auto}${foldersView(w.folders, ctx)}${phone ? '' : linksView(state, ctx, locked)}`;
+  const { phone, timeZone } = ctx;
+  return row(state, 'week', F.sub, ctx, (w, locked) => {
+    const made = w.folders[0]?.made ? ` ${fill(F.lastMade, { when: whenText(w.folders[0].made, timeZone) })}` : '';
+    const auto = html`<p class="set-hint">${w.auto ? fill(F.auto, { ...w.auto, time: hourText(w.auto.time) }) : F.notAuto} ${link(fieldHref('export.weeklyBundle'), F.setting)}</p>`;
+    return {
+      line: w.ready ? lineView('week', `${plural(w.ready, F.ready)}${made}`) : html`<p class="ops-line">${F.nothing} ${link('#/videos', F.videos)}</p>`,
+      action: !w.ready || phone || going(state, 'week') ? '' : button({ act: 'act', kind: 'week-make', fid: 'week-make', part: 'week', label: F.button, small: false, locked }),
+      said: html`${saidView(state, 'week', weekOutcome(state.follow.week))}${saidOf(state, 'week')}`,
+      body: html`${foldersView(w.folders, ctx)}<p class="set-hint">${F.more}</p>${auto}`,
+    };
   });
 }

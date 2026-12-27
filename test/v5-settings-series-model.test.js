@@ -72,7 +72,9 @@ test('the 204 count is untouched: the series list is not one of the settings dra
   assert.equal(defOf('series'), null);
   assert.equal(defOf('series.0.name'), null);
   assert.equal(fieldHref('series'), '#/settings', 'a field address is only for the 204');
-  assert.equal(GROUPS.find((g) => g.id === 'system').cards.flatMap((c) => c.defs).length, 31, 'the System group still has its 31');
+  const stands = ALL_SYSTEM_FIELDS.map((d) => GROUPS.find((g) => g.cards.some((c) => c.defs.some((x) => x.path === d.path)))?.id);
+  assert.equal(stands.filter((id) => id === 'system').length, 30);
+  assert.equal(stands.filter((id) => id === 'reel-engine').length, 1, 'the switch of the paper reels stands with the drawn reels: the 31 are all there');
 });
 
 test('its own deep link opens the System group and only names the part (it scrolls; it changes and reads nothing)', () => {

@@ -283,11 +283,11 @@ test('an error gets its sentence from its code and status only', () => {
   assert.equal(extOf(null), '');
 });
 
-test('the group is registered right after Accounts and before Publishing rules, is a live group with no field cards, and has its name and line; a link opens it on a card or on nothing', () => {
-  assert.deepEqual(GROUP_IDS.slice(GROUP_IDS.indexOf('accounts'), GROUP_IDS.indexOf('accounts') + 2), ['accounts', 'personal']);
+test('the group stands with what his videos are made of, is a live group with no field cards, and has its name and line; a link opens it on a card or on nothing', () => {
+  assert.equal(GROUP_IDS.indexOf('personal'), GROUP_IDS.indexOf('reel-engine') + 1);
   assert.ok(LIVE_GROUPS.includes('personal'));
   assert.deepEqual(GROUPS.find((g) => g.id === 'personal').cards, [], 'its cards are drawn by its own file, so no older field is drawn twice');
-  assert.equal(W.groups.personal, 'Personalization');
+  assert.equal(W.groups.personal, 'Your voice and photo');
   assert.ok(W.about.personal.length > 20);
   for (const id of CARD_IDS) assert.deepEqual(resolveTarget(['personal'], { field: id }), { group: 'personal', field: id });
   assert.deepEqual(resolveTarget(['personal'], {}), { group: 'personal', field: null });

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { CARDS, createEditStore, defOf } from '../public/v5/features/settings/settings.model.js';
 import { INDEX, QUICK } from '../public/v5/features/settings/find.index.js';
 import { search, waitsFor } from '../public/v5/features/settings/find.model.js';
-import { findView, quickView, resultsView } from '../public/v5/features/settings/find.view.js';
+import { findView, quickValue, quickView, resultsView } from '../public/v5/features/settings/find.view.js';
 import { STRINGS as V2 } from '../public/v2/strings/en.js';
 import { find as T } from '../public/v5/strings/en.find.js';
 
@@ -23,7 +23,7 @@ test('every field of the screen is in the list once, with real words', () => {
 test('every setting is among the 8 shown results for its own name', () => {
   // The page shows the first 8 results, so a setting further down is not found. Every live part (keys, accounts, jobs) counts too.
   for (const e of INDEX) assert.ok(top(e.label, 8).includes(e.id), `${e.label}: ${top(e.label, 8)}`);
-  for (const name of ['Caption size', 'Usual posting time', 'Emergency stop', 'Cloud accounts']) {
+  for (const name of ['Caption size', 'Usual posting time', 'Emergency stop', 'Kaggle accounts']) {
     assert.equal(search(INDEX, name)[0].label, name);
   }
 });
@@ -43,6 +43,19 @@ test('a whole word is ahead of the start of a longer word, and an often changed 
   assert.equal(top('face')[0], 'presenter.focusY');
   assert.equal(top('time')[0], 'publishing.postTimes.youtube');
   assert.equal(top('voice')[0], 'production.voice.provider');
+});
+
+test('a section is found by its name, and still by the name it had before', () => {
+  const was = { personalization: 'personal', safety: 'safety', operations: 'operations', system: 'system', 'publishing rules': 'rules', 'reel engine and sound': 'reel-engine', 'brand and look': 'brand', 'voice and video': 'voice' };
+  for (const [query, id] of Object.entries(was)) assert.ok(top(query, 8).includes(`part:group:section-${id}`), `${query}: ${top(query, 8)}`);
+  assert.equal(top('backups and repairs')[0], 'part:group:section-operations');
+});
+
+test('the six notes say the value the way he would', () => {
+  assert.equal(quickValue('publishing.postTimes.youtube', '18:30'), '6:30 pm');
+  assert.equal(quickValue('publishing.mode', 'export_only'), 'I post by hand, the app makes the files');
+  assert.equal(quickValue('production.voice.provider', 'kokoro'), 'Kokoro, free, on this laptop');
+  assert.equal(quickValue('publishing.mode', 'constructor'), 'constructor', 'an odd value stays what it is');
 });
 
 test('help words and the names of the choices find a setting too', () => {
@@ -81,10 +94,10 @@ test('the few settings on top are real fields, are short cuts and not second con
   for (const path of QUICK) assert.ok(defOf(path), path);
   const s = store({ publishing: { postTimes: { youtube: '18:30' } }, production: { sfx: { enabled: true } } });
   const before = String(quickView(s));
-  assert.ok(text(before).includes('18:30') && text(before).includes('On'));
+  assert.ok(text(before).includes('6:30 pm') && text(before).includes('On'));
   assert.doesNotMatch(before, /<input|<select|role="switch"|data-path/);
   s.apply('publishing.postTimes.youtube', '19:00', null);
-  assert.ok(text(quickView(s)).includes('19:00'));
+  assert.ok(text(quickView(s)).includes('7:00 pm'));
 });
 
 test('the search box has a name, its own status line and no inline style', () => {
@@ -162,5 +175,5 @@ test('the page written again keeps the typed word, and a changed value shows in 
   assert.equal(r.input.value, 'voice');
   r.store.apply('publishing.postTimes.youtube', '20:15', null);
   r.page.values();
-  assert.match(r.part('#set-quick').innerHTML, /20:15/);
+  assert.match(r.part('#set-quick').innerHTML, /8:15 pm/);
 });

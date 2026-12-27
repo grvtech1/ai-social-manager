@@ -8,7 +8,7 @@ const R = STRINGS.results;
 const T = R.report;
 const lang = title => isHinglish(title) ? html` lang="hi-Latn"` : '';
 const weekWords = week => fmt(T.week, { from: dayWords(week.period_start), to: dayWords(week.period_end) });
-const make = () => html`<a class="btn res-make" href="#/settings/operations?field=jobs">${T.make}</a>`;
+const make = () => html`<a class="btn res-make" href="#/settings/operations?field=run">${T.make}</a>`;
 
 const part = section => html`<h4>${section.title}</h4><ul>${section.items.map(item => html`<li>${item}</li>`)}</ul>`;
 

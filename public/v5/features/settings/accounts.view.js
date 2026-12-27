@@ -25,11 +25,17 @@ export const regionIds = () => REGIONS;
 
 function topRegion(state, { phone }) {
   const parts = [state.accounts, state.fb, ...(phone ? [] : [state.phone, state.telegram])];
-  const note = phone ? html`<p class="set-note" data-tone="info">${S.phoneLine}</p>` : html`<p class="set-intro">${S.intro}</p>`;
+  const note = phone ? html`<p class="set-note" data-tone="info">${S.phoneLine}</p>` : ''; // that a press works at once stands under the title already
   const reading = parts.every(pending) ? html`<p class="acc-state" role="status">${S.loading}</p>` : '';
   const failed = state.accounts.status === 'failed' ? partLine(state.accounts, { words: S.readFailed, id: 'accounts' }) : '';
   const refresh = phone ? '' : html`<div class="acc-act">${button({ act: 'refresh', fid: 'refresh', label: S.refresh, small: true, locked: state.busy !== null })}</div>`;
   return html`${note}${refresh}${reading}${failed}${messageView(state.message, 'group')}`;
+}
+
+/** The one account that waits for him: a sign-in that ended first; when nothing is connected yet, the first one. Only its button is black. */
+export function leadOf(cards) {
+  const has = (status) => PLATFORM_IDS.find((id) => cards?.[id]?.status === status) ?? null;
+  return has('needs') ?? (has('connected') ? null : has('off'));
 }
 
 function cardRegion(id, state, { phone }) {
@@ -39,8 +45,9 @@ function cardRegion(id, state, { phone }) {
   if (!section.data && pending(section)) return html`${headView(id, name, '')}<p class="acc-state" role="status">${S.loading}</p>`;
   const locked = state.busy !== null;
   const actions = actionsOf(card, { phone });
+  const lead = leadOf(section.data);
   const buttons = actions.map((a) => html`<span class="acc-btn">${button({
-    act: ACT.get(a.id), fid: `${ACT.get(a.id)}:${id}`, label: a.label, primary: a.id !== 'disconnect' && a === actions[0], locked: locked || !a.allowed,
+    act: ACT.get(a.id), fid: `${ACT.get(a.id)}:${id}`, label: a.label, primary: id === lead && a.id !== 'disconnect' && a === actions[0], locked: locked || !a.allowed,
     busy: state.busy === (a.id === 'resetTrial' ? 'resetTrial' : `${a.id}:${id}`), why: a.reason, whyId: `acc-why-${id}-${a.id}`, extra: raw(` data-platform="${id}"`),
   })}${reasonLine(`acc-why-${id}-${a.id}`, a.reason)}</span>`);
   const link = card.link ? html` <a class="tlink" href="${card.link}" target="_blank" rel="noopener noreferrer">${S.platforms.openPage}</a>` : '';
@@ -79,7 +86,7 @@ function fbRegion(state, { phone }) {
   const ahead = fb.ahead.count > 0 ? html`<p class="set-hint">${S.fb.aheadTitle}</p>${rowsView(fb.ahead.rows)}` : '';
   const sure = !phone && state.confirm?.kind === 'fb-off'
     ? confirmView({ kind: 'fb-off', title: S.fb.confirmTitle, body: offBody(state.confirm.lines), confirmLabel: S.fb.confirmButton }) : '';
-  const buttons = phone ? '' : html`<div class="acc-act"><span class="acc-btn">${button({ act: 'fb-toggle', fid: 'fb-toggle', label: fb.on ? S.fb.turnOff : S.fb.turnOn, primary: !fb.on, locked, busy: state.busy === 'fb' || state.busy === 'fb-ask' })}</span><span class="acc-btn">${button({ act: 'fb-check', fid: 'fb-check', label: S.fb.check, locked, busy: state.busy === 'fb-check' })}</span></div><p class="set-hint">${S.fb.checkHint}</p>`;
+  const buttons = phone ? '' : html`<div class="acc-act"><span class="acc-btn">${button({ act: 'fb-toggle', fid: 'fb-toggle', label: fb.on ? S.fb.turnOff : S.fb.turnOn, locked, busy: state.busy === 'fb' || state.busy === 'fb-ask' })}</span><span class="acc-btn">${button({ act: 'fb-check', fid: 'fb-check', label: S.fb.check, locked, busy: state.busy === 'fb-check' })}</span></div><p class="set-hint">${S.fb.checkHint}</p>`;
   return html`${head(chip(fb.on ? 'ok' : 'off', fb.on ? S.fb.on : S.fb.off))}<p class="acc-line">${fb.on ? S.fb.noteOn : S.fb.noteOff}</p>${fb.unreadable ? html`<p class="set-hint" data-tone="warn">${S.fb.unreadable}</p>` : ''}${skipped ? html`<p class="set-hint">${skipped}</p>${rowsView(fb.skipped.rows)}` : ''}${ahead}${buttons}${state.eligibility ? html`<p class="acc-line" role="status">${state.eligibility}</p>` : ''}${sure}${messageView(state.message, 'fb')}`;
 }
 

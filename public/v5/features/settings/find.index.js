@@ -2,7 +2,7 @@
 // miss one; the live parts (stop, accounts, keys, voice and photo, jobs) are added by hand because they are not fields. Pure.
 import { settings as W } from '../../strings/en.settings.js';
 import { accounts as ACC } from '../../strings/en.accounts.js';
-import { ALSO } from '../../strings/en.find.js';
+import { ALSO, OLD_NAMES, OPS_WORDS, find as FIND } from '../../strings/en.find.js';
 import { ai as AI } from '../../strings/en.ai.js';
 import { keys as KEYS } from '../../strings/en.keys.js';
 import { operations as OPS } from '../../strings/en.operations.js';
@@ -16,7 +16,7 @@ import { KEY_SLOTS } from './keys.model.js';
 import { PART_IDS as OPS_PARTS } from './ops.model.js';
 import { CARD_IDS } from './personal.model.js';
 import { SERIES_PART } from './series.model.js';
-import { CARDS } from './settings.model.js';
+import { CARDS, DRAWER } from './settings.model.js';
 import { cardTitle, fieldWords, optionLabel } from './settings.view.js';
 
 /** The settings that change most often, as short cuts on top of the screen. */
@@ -33,16 +33,19 @@ const part = (group, live, name, label, hint = '', extra = {}) => Object.freeze(
 const ACCOUNT_LABELS = Object.freeze({ ...ACC.platforms.names, 'facebook-switch': ACC.fb.title, phone: ACC.phone.title, telegram: ACC.telegram.title });
 const RISO_ON = Object.freeze({ showIf: Object.freeze({ path: 'risoReels.enabled', in: Object.freeze([true]) }) }); // that card is on the page only then
 
+// The sections themselves, by their name, what is inside and the name they had before.
+const SECTIONS = DRAWER.flatMap((d) => d.groups.map((id) => part(id, 'group', `section-${id}`, W.groups[id], W.inside[id], { place: W.drawer[d.id], also: OLD_NAMES[id], section: true })));
+
 const PARTS = [
   part('safety', 'group', 'estop', SAF.estop.title, SAF.estop.scopeOff),
   part('safety', 'group', 'pauses', SAF.pauses.title, SAF.pauses.sub),
   part('ai', 'group', 'main', AI.main.title, AI.main.sub),
   ...Object.keys(SWITCHES).map((id) => part('ai', 'group', id, switchWords(id).title, switchWords(id).hint)),
-  ...ACCOUNT_PARTS.map((id) => part('accounts', 'accounts', id, ACCOUNT_LABELS[id], W.about.accounts)),
+  ...ACCOUNT_PARTS.map((id) => part('accounts', 'accounts', id, ACCOUNT_LABELS[id], FIND.accounts)),
   ...KEY_SLOTS.map(({ name }) => part('accounts', 'keys', name, KEYS.names[name].label, KEYS.names[name].hint)),
   ...CARD_IDS.map((id) => part('personal', 'personal', id, PER[id].title, PER[id].sub)),
   part('system', 'series', SERIES_PART, SER.title, SER.sub),
-  ...OPS_PARTS.map((id) => part('operations', 'operations', id, OPS.parts[id], '', id === 'riso' ? RISO_ON : {})),
+  ...OPS_PARTS.map((id) => part('operations', 'operations', id, OPS.parts[id], '', { also: OPS_WORDS[id], ...(['riso', 'takes'].includes(id) ? RISO_ON : {}) })),
 ];
 
-export const INDEX = Object.freeze([...CARDS.flatMap((c) => c.defs.map((d) => field(c, d))), ...PARTS]);
+export const INDEX = Object.freeze([...CARDS.flatMap((c) => c.defs.map((d) => field(c, d))), ...PARTS, ...SECTIONS]);

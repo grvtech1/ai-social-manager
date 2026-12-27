@@ -10,14 +10,14 @@ import { resolveTarget } from '../public/v5/features/settings/settings.model.js'
 
 // Every id src/ops/preflight.js makes, and where the line is put right.
 const PLACES = [
-  ['disk', 'operations', 'cleanup', 'Open Operations'],
-  ['kaggle', 'operations', 'cloud', 'Open Operations'],
+  ['disk', 'operations', 'cleanup', 'Open Backups and repairs'],
+  ['kaggle', 'operations', 'cloud', 'Open Backups and repairs'],
   ['token-youtube', 'accounts', 'youtube', 'Open Accounts'],
   ['token-instagram', 'accounts', 'instagram', 'Open Accounts'],
   ['token-facebook', 'accounts', 'facebook', 'Open Accounts'],
   ['ai', 'ai', null, 'Open AI settings'],
-  ['zonos', 'personal', null, 'Open Personalization'],
-  ['whisper', 'personal', 'ready', 'Open Personalization'],
+  ['zonos', 'personal', null, 'Open Your voice and photo'],
+  ['whisper', 'personal', 'ready', 'Open Your voice and photo'],
 ];
 const NO_PLACE = ['ffmpeg', 'drive-d', 'drive-e', 'something-new', '', 'constructor', '__proto__', 'token-nope'];
 

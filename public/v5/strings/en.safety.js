@@ -10,16 +10,15 @@ export const safety = Object.freeze({
   phoneLine: 'On a phone you can stop or pause. Releasing the stop and switching a part back on is only possible on the laptop.',
   summary: Object.freeze({
     stopped: 'Posting is stopped. Nothing goes out.',
-    paused: 'Some parts of the app are paused.',
-    running: 'Everything is running.',
-    check: 'Nothing is stopped or paused, but check the background work below.',
+    paused: 'Paused: {list}.',
+    running: 'Nothing is stopped or paused.',
+    check: 'Nothing is stopped or paused, but look at this:', // the line about background work follows
   }),
   estop: Object.freeze({
     title: 'Emergency stop',
     on: 'Stopped',
-    off: 'Not stopped',
     scopeOff: 'Stops all posting at once. Nothing goes out, and uploads in progress pause until you release the stop.',
-    scopeOn: 'Posting is stopped. Nothing goes out, and uploads in progress are paused. Release the stop when you want posting to carry on.',
+    scopeOn: 'Uploads in progress are paused too. Release the stop when you want posting to carry on.',
     scopeUnknown: 'The state of the app is not known right now, so only the stop is offered. Releasing the stop and switching parts back on need the state first.',
     stopButton: 'Stop all posting',
     releaseButton: 'Release the stop',
@@ -43,13 +42,12 @@ export const safety = Object.freeze({
     }),
   }),
   worker: Object.freeze({
-    title: 'Background work',
     paused: 'Background work is paused. Nothing runs until you switch it back on.',
     notRunning: 'Background work is not running.',
     unknown: 'The app did not say whether background work is running.',
     problem: 'Background work has a problem.',
     busy: 'Working on {job} now.',
-    idle: 'Running. Nothing to do right now.',
+    idle: 'Background work is on, and waiting for something to do.',
     jobs: Object.freeze({ posting: 'a post', script: 'a script', video: 'a video', backup: 'a backup', research: 'research', comments: 'comments', other: 'a background job' }),
   }),
   said: Object.freeze({

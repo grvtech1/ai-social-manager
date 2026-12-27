@@ -6,6 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mountOperations } from '../public/v5/features/settings/ops.page.js';
+import { PART_IDS } from '../public/v5/features/settings/ops.model.js';
 import { operations as S } from '../public/v5/strings/en.operations.js';
 import { standIn, freshState, risoState, HOSTILE, NAME_A, STAMP_A, STAMP_B } from './v5-ops-fixtures.mjs';
 import { opsDom } from './v5-ops-dom-rig.mjs';
@@ -41,8 +42,8 @@ test('opening reads and sends nothing: the frame is written once, each card is d
   assert.deepEqual(app.posts(), []);
   assert.equal(m.dom.box.frames, 1);
   const names = m.dom.box.regions().map((r) => r.dataset.region);
-  assert.deepEqual(names, ['top', 'scripts', 'week', 'jobs', 'health', 'costs', 'cloud', 'data', 'backups', 'vault', 'cleanup', 'system', 'riso']);
-  for (const r of m.dom.box.regions().filter((x) => !['top', 'riso'].includes(x.dataset.region))) assert.equal(r.hidden, false, r.dataset.region);
+  assert.deepEqual(names, ['top', ...PART_IDS]);
+  for (const r of m.dom.box.regions().filter((x) => !['top', 'riso', 'takes'].includes(x.dataset.region))) assert.equal(r.hidden, false, r.dataset.region);
   assert.equal(m.dom.box.region('riso').hidden, true, 'a card with nothing to say is not on the page');
   assert.equal(m.dom.box.region('riso').html, '');
   assert.ok(!app.calls.some(([, p]) => p.startsWith('/api/riso')));
@@ -139,13 +140,13 @@ test('saving the accounts sends the four choices that are on the screen, as numb
   assert.deepEqual(app.posts(), [['PUT', '/api/settings', { cloud: { accounts: { render: 2, transcribe: 2, clips: 2, voice: 2 } } }]]);
 });
 
-test('Refresh and Try again only read; Reload page reloads and sends nothing', { timeout: 10000 }, async () => {
+test('Look again only reads, every row once; Reload page reloads and sends nothing', { timeout: 10000 }, async () => {
   const app = standIn();
   const m = await opened(app);
   app.calls.length = 0;
-  m.press(m.dom.buttons({ ops: 'refresh', part: 'costs' })[0]);
+  m.press(m.dom.buttons({ ops: 'look' })[0]);
   await flush();
-  assert.deepEqual(app.calls.map(([mth, p]) => `${mth} ${p}`), ['GET /api/costs']);
+  for (const path of ['/api/costs', '/api/jobs', '/api/ops']) assert.equal(app.calls.filter(([, p]) => p === path).length, 1, path);
   assert.deepEqual(app.posts(), []);
   m.fire('click', { target: { closest: () => ({ dataset: { ops: 'reload', part: 'costs' }, getAttribute: () => null }) } });
   assert.equal(m.flags.reloads, 0, 'an element that is not in this group is ignored');
@@ -159,11 +160,10 @@ test('a phone has no change button, sends nothing, and still reads', { timeout: 
   assert.equal(m.dom.box.querySelector('#ops-riso-sha'), null);
   assert.equal(m.dom.box.querySelector('#ops-vault-stamp'), null);
   assert.match(m.dom.box.region('top').html, new RegExp(S.phoneLine.slice(0, 30)));
-  assert.match(m.dom.box.region('riso').html, /Do this on the laptop/);
   app.calls.length = 0;
-  m.press(m.dom.buttons({ ops: 'refresh', part: 'jobs' })[0]);
+  m.press(m.dom.buttons({ ops: 'look' })[0]);
   await flush();
-  assert.deepEqual(app.calls.map(([mth, p]) => `${mth} ${p}`), ['GET /api/jobs']);
+  assert.ok(app.calls.length > 0 && app.calls.every(([mth]) => mth === 'GET'));
   assert.deepEqual(app.posts(), []);
 });
 
@@ -208,7 +208,7 @@ test('Riso, switch on: the card is on the page with its buttons and name box; Up
   const app = withRiso();
   const m = await opened(app);
   assert.equal(m.dom.box.region('riso').hidden, false);
-  assert.match(m.dom.box.region('riso').html, /Active pack: a1b2c3d4e5f6/);
+  assert.match(m.dom.box.region('riso').html, /In use: a1b2c3d4e5f6/);
   m.press(m.one('riso-update'));
   assert.equal(m.active().dataset.fid, 'cancel:riso');
   assert.deepEqual(app.posts(), []);
@@ -264,12 +264,12 @@ test('Riso activate: a failed activation keeps what was typed; a hostile or shor
   assert.doesNotMatch(m.dom.box.region('riso').html, /<img/);
 });
 
-test('Riso: the switch turned off in another tab removes the card on the next Refresh of it', { timeout: 10000 }, async () => {
+test('Riso: the switch turned off in another tab removes the row at the next look', { timeout: 10000 }, async () => {
   const app = withRiso();
   const m = await opened(app);
   assert.equal(m.dom.box.region('riso').hidden, false);
   app.state.riso.enabled = false;
-  m.press(m.dom.buttons({ ops: 'refresh', part: 'riso' })[0]);
+  m.press(m.dom.buttons({ ops: 'look' })[0]);
   await flush();
   assert.equal(m.dom.box.region('riso').hidden, true);
   assert.equal(m.dom.box.region('riso').html, '');
@@ -305,7 +305,7 @@ test('moving to another group closes a question that is open, forgets the choice
   assert.deepEqual(app.posts(), []);
   const writes = m.dom.box.region('jobs').writes;
   m.alive.value = false;
-  m.press(m.dom.buttons({ ops: 'refresh', part: 'jobs' })[0]);
+  m.press(m.dom.buttons({ ops: 'look' })[0]);
   m.page.redraw();
   assert.equal(m.dom.box.region('jobs').writes, writes, 'nothing is drawn after the page was left');
   m.page.destroy();
@@ -393,16 +393,16 @@ test('focus never goes to a card that is not on the page (the Riso switch turned
   assert.equal(app.posts().length, 1);
 });
 
-test('Riso: a failed Refresh keeps the card with "could not be read" and Try again', { timeout: 10000 }, async () => {
+test('Riso: a look that fails keeps the card with "could not be read" and Try again', { timeout: 10000 }, async () => {
   const rules = {};
   const m = await opened(standIn({ state: freshState({ riso: risoState() }), rules }));
   rules['GET /api/settings'] = { throw: Object.assign(new Error('x'), { code: 'boom', status: 500 }) };
-  m.press(m.dom.buttons({ ops: 'refresh', part: 'riso' })[0]);
+  m.press(m.dom.buttons({ ops: 'look' })[0]);
   await flush();
   assert.equal(m.dom.box.region('riso').hidden, false);
   assert.match(m.dom.box.region('riso').html, /role="alert"/);
   assert.match(m.dom.box.region('riso').html, /data-ops="retry"/);
-  assert.doesNotMatch(m.dom.box.region('riso').html, /Active pack/);
+  assert.doesNotMatch(m.dom.box.region('riso').html, /In use/);
 });
 
 // ---------- reads redraw a card too: the focus must not fall to the page (found by the real-browser driver) ----------
@@ -415,21 +415,34 @@ test('the log of a job keeps focus on its heading after the reading arrives', { 
   assert.equal(m.active().dataset?.fid, 'log-head');
 });
 
-test('Refresh keeps focus on its own button after the card is drawn again', { timeout: 10000 }, async () => {
-  for (const part of ['jobs', 'backups', 'health', 'costs', 'cloud', 'data']) {
-    const m = await opened(standIn());
-    const button = m.dom.buttons({ ops: 'refresh' }).find((b) => b.dataset.part === part);
-    assert.ok(button, `${part} has a Refresh`);
+test('Look again and the line that opens the details keep the focus after the row is drawn again', { timeout: 10000 }, async () => {
+  const m = await opened(standIn());
+  const fids = ['look', ...['backups', 'health', 'costs', 'cloud', 'data', 'jobs'].map((part) => `open:${part}`)];
+  for (const fid of fids) {
+    const button = m.dom.all().find((b) => b.dataset.fid === fid);
+    assert.ok(button, fid);
     button.focus();
     m.press(button);
     await flush();
-    assert.equal(m.active().dataset?.fid, `refresh:${part}`, part);
+    assert.equal(m.active().dataset?.fid, fid, fid);
   }
+  assert.match(m.dom.box.region('backups').html, /aria-expanded="true"/);
+  m.press(m.dom.all().find((b) => b.dataset.fid === 'open:backups'));
+  assert.match(m.dom.box.region('backups').html, /aria-expanded="false"[\s\S]*id="ops-b-backups" hidden/, 'a second press closes it');
+});
+
+test('a link to a row opens its details; a link to the work of the app does not unfold what is over', { timeout: 10000 }, async () => {
+  const m = await opened(standIn());
+  m.page.reveal('costs');
+  assert.match(m.dom.box.region('costs').html, /aria-expanded="true"/);
+  assert.equal(m.active(), m.dom.box.region('costs'));
+  m.page.reveal('jobs');
+  assert.doesNotMatch(m.dom.box.region('jobs').html, /aria-expanded="true"/);
 });
 
 test('a picker that has focus while its card is drawn again keeps it (not just the card)', { timeout: 10000 }, async () => {
   const m = await opened(standIn());
-  const button = m.dom.buttons({ ops: 'refresh' }).find((x) => x.dataset.part === 'cloud');
+  const button = m.dom.buttons({ ops: 'look' })[0];
   button.focus();
   m.press(button);
   const select = m.dom.all().find((n) => n.dataset.opsPick === 'role'); // he tabs on to a picker while the reading is on its way
