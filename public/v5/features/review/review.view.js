@@ -11,6 +11,7 @@ import { changePanel } from './change.view.js';
 import { seenPanel } from './seen.view.js';
 import { playsView } from './jump.view.js';
 import { claimsPanel } from './claims.view.js';
+import { HOW } from '../../strings/en.how.js';
 
 const R = STRINGS.review;
 const CHECK_STAGE = 3; // Script, Make or Record, Edit, Check, Post
@@ -75,7 +76,7 @@ export function reviewView(m, { slots = [], changed = false, notice = '' } = {})
     <div class="rv-grid"><div class="rv-left">
       ${watch ? html`<section class="box rv-checks rv-watch"><div class="rv-head"><h2 tabindex="-1">${REMAKE.watch}</h2></div>
         ${videoView(m)}${filesView(m)}${summary}</section>${first ? html`<div class="rv-head">${first}</div>` : ''}` : html`${videoView(m)}${filesView(m)}`}
-      ${inReview ? remakePanel() : ''}
+      ${inReview ? html`${remakePanel()}<p class="rv-acts"><a class="btn sm" href="#/how/${encodeURIComponent(m.id)}?from=check">${HOW.link}</a></p>` : ''}
     </div><div class="rv-right">${standsView(m)}${seenPanel()}${sourcesPanel(m.sources)}${claimsPanel(m.claims)}
       ${checksView(m, { inBox: inReview && slots.length > 0, done: m.kind === 'approved', summaryAbove: watch })}
       ${places}${changePanel()}${inReview ? '' : html`<p class="rv-acts">${postLink(m)}</p>`}

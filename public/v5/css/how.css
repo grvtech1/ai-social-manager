@@ -1,0 +1,101 @@
+/* "How it looks" (#/how/<video>): the drawing of the frame is a print taped on the desk, ink on paper with his still in it;
+   the choices are slips beside it, the chosen words under the marker; one strip at the foot holds the press. No style attributes. */
+.hw-page { padding-bottom: 0; }
+.hw-top { grid-template-columns: auto minmax(0, 1fr); }
+.hw-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 18px; padding: 0 0 22px; }
+.hw-head h2 { padding: 3px 14px 6px; background: var(--card); box-shadow: var(--sh-flat); transform: rotate(-.5deg); font-size: 28px; font-weight: 900; letter-spacing: -.03em; line-height: 1.05; }
+.hw-head p { padding: 6px 12px; background: var(--card); box-shadow: var(--sh-flat); }
+.hw-wide { flex-wrap: wrap; justify-content: space-between; max-width: 720px; margin-bottom: 24px; }
+
+.hw-desk { display: grid; grid-template-columns: minmax(260px, 360px) minmax(0, 680px); gap: 36px; align-items: start; }
+.hw-desk[hidden], .hw-press[hidden] { display: none; }
+
+/* the print of the frame */
+.hw-board { position: sticky; top: 16px; margin: 0; padding: 18px 14px 12px; background: var(--card); box-shadow: var(--sh); border-radius: var(--r); }
+.hw-tape { position: absolute; z-index: 1; left: 22px; top: -12px; padding: 4px 16px; background: rgba(236,219,150,.92); box-shadow: 0 1px 2px rgba(60,42,14,.25); transform: rotate(-1.5deg); font-size: var(--fs-help); font-weight: 700; }
+.hw-frame { display: block; width: 100%; height: auto; max-height: max(320px, calc(100vh - 300px)); margin: 0 auto; }
+.hw-board figcaption { margin-top: 10px; font-weight: 700; }
+
+/* the slips */
+.hw-choices { min-width: 0; padding-bottom: 20px; }
+.hw-strip { margin-bottom: 14px; padding: 12px 18px 14px; background: var(--card); box-shadow: var(--sh-flat); border-radius: var(--r); }
+.hw-title, .hw-stand label { display: block; margin-bottom: 8px; font-weight: 900; font-size: 18px; letter-spacing: -.01em; }
+.hw-opts { display: flex; flex-wrap: wrap; gap: 8px 10px; }
+.hw-opt { position: relative; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: var(--ctl); cursor: pointer; }
+.hw-opt input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.hw-opt span { display: inline-flex; align-items: center; min-height: var(--ctl); padding: 0 14px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); font-weight: 700; }
+.hw-opt:hover span { border-color: var(--ink); }
+.hw-opt input:checked ~ span { border: 2px solid var(--ink); background: var(--yellow); box-shadow: 3px 3px 0 var(--accent); }
+.hw-opt input:focus-visible ~ span { outline: 3px solid var(--blue); outline-offset: 3px; }
+.hw-note { margin-top: 8px; font-size: var(--fs-help); color: var(--muted); }
+
+/* lower or higher */
+.hw-slide { display: flex; align-items: center; gap: 12px; font-size: var(--fs-help); font-weight: 700; }
+.hw-slide input { flex: 1; min-width: 0; height: var(--ctl); accent-color: var(--ink); }
+.hw-page [data-slot="standNote"] .hw-note { margin: -8px 0 14px; padding: 6px 12px; background: var(--card); box-shadow: var(--sh-flat); }
+
+/* the lines with a page or a card: ruled, the one in the drawing has a red pen mark at its side */
+.hw-lines { list-style: none; }
+.hw-lines li { display: flex; align-items: center; gap: 12px; padding: 8px 0 8px 10px; border-top: 1px solid var(--line); border-left: 3px solid transparent; }
+.hw-lines li.seen { border-left-color: var(--accent); }
+.hw-words { flex: 1; min-width: 0; min-height: var(--ctl); padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+.hw-words b { font-size: var(--fs-help); margin-right: 6px; color: var(--muted); }
+.hw-words q { font-family: Serif, Georgia, serif; font-style: italic; font-size: 18px; line-height: 1.3; }
+.hw-words:hover q { text-decoration: underline; text-underline-offset: 3px; }
+.hw-pair { display: flex; flex: none; gap: 8px; }
+
+/* the card styles as four small prints */
+.hw-s-cardStyle .hw-opts { gap: 14px; align-items: flex-start; }
+.hw-s-cardStyle .hw-opt { width: 108px; justify-content: flex-start; text-align: center; }
+.hw-s-cardStyle .hw-opt span { padding: 0 6px; min-height: 30px; border-color: transparent; font-size: var(--fs-help); }
+.hw-print { width: 60px; height: 80px; border: 3px solid var(--card); box-shadow: var(--sh-flat); }
+.hw-print .hs-sheet { stroke-width: 2; }
+.hw-print .hs-pen { stroke-width: 4; }
+.hw-opt input:checked + .hw-print { transform: rotate(-3deg) scale(1.08); box-shadow: var(--sh), 0 0 0 2px var(--ink); }
+.hw-opt input:focus-visible + .hw-print { outline: 3px solid var(--blue); outline-offset: 3px; }
+
+/* the foot: what the press starts, then the press */
+.hw-press { position: sticky; bottom: 0; z-index: 4; margin-top: 4px; padding: 12px 18px 16px; background: var(--card); box-shadow: 0 -1px 2px rgba(60,42,14,.22), 0 -10px 18px -12px rgba(60,42,14,.4); }
+.hw-foot, .hw-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 14px; }
+.hw-say, .hw-ask p { flex: 1 1 320px; font-weight: 700; }
+.hw-said.bad { margin-bottom: 8px; color: var(--red); font-weight: 700; }
+.hw-leave { margin-bottom: 14px; max-width: 560px; padding: 14px 16px; background: var(--card); box-shadow: var(--sh); }
+
+/* the ink of the drawing */
+.hw-frame { background: var(--well); outline: 1.5px solid var(--ink); }
+.hs-back { fill: var(--well); }
+.hs-wall { fill: var(--paper); }
+.hs-pen { fill: none; stroke: var(--ink); stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; }
+.hs-pen.thick { stroke-width: 18; }
+.hs-pen.fat { stroke-width: 24; }
+.hs-figure { fill: var(--card); stroke: var(--ink); stroke-width: 10; }
+.hs-edge { fill: none; stroke: var(--ink); stroke-width: 7; stroke-dasharray: 26 18; }
+.hs-polish { filter: contrast(1.08) saturate(1.12) brightness(1.04); }
+.hs-soft { filter: blur(6px); }
+.hs-sheet { fill: var(--card); stroke: var(--ink); stroke-width: 8; }
+.hs-mark { fill: var(--yellow); }
+.hs-play { fill: var(--ink); }
+.hs-float .hs-ground { stroke: var(--ink); stroke-width: 8; }
+.hs-cap rect { fill: var(--card); stroke: var(--ink); stroke-width: 6; }
+.hs-seam { fill: none; stroke: var(--ink); stroke-width: 10; }
+/* the three card styles, in the paper and the band the video draws them in (src/media/card-style.js) */
+.hs-c-blue .hs-ground { fill: #F3F5FF; }
+.hs-c-blue .hs-accent { fill: #3A5BFF; }
+.hs-c-pink .hs-ground { fill: #FFE3EE; }
+.hs-c-pink .hs-accent { fill: #FF2E7E; }
+.hs-c-neo .hs-ground { fill: #FFE14D; }
+.hs-c-neo .hs-accent { fill: #3D5AFE; }
+
+@media (max-width: 1080px) { .hw-desk { grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 24px; } }
+/* phones: the drawing stays small at the top while he chooses, its sentence beside it */
+@media (max-width: 760px) {
+  .hw-desk { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .hw-board { top: 0; z-index: 3; display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 12px; align-items: end; padding: 14px 10px 10px; }
+  .hw-board figcaption { margin: 0; font-size: var(--fs-help); }
+  .hw-frame { max-height: none; }
+  .hw-lines li { flex-wrap: wrap; }
+  .hw-press { padding: 10px 12px 12px; }
+  .hw-foot, .hw-ask { justify-content: stretch; }
+  .hw-say, .hw-ask p { flex-basis: 100%; font-size: var(--fs-help); }
+  .hw-foot .btn, .hw-ask .btn { flex: 1 1 auto; justify-content: center; }
+}
