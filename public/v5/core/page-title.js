@@ -12,9 +12,10 @@ import { LEARN } from '../strings/en.learned.js';
 import { FILES } from '../strings/en.files.js';
 import { PAGECARD } from '../strings/en.pagecard.js';
 import { RISO } from '../strings/en.riso-desk.js';
+import { CD } from '../strings/en.captions.js';
 
 const [script, , edit, review, post] = STRINGS.post.stageNames; // the step bar's own words for the screens that make one video
-const NAMES = new Map(Object.entries({ home: W.nav.home, videos: W.nav.videos, results: W.nav.results, calendar: CAL.title, pictures: PIC.navTitle, comments: COM.title, ideas: IDEAS.title, settings: W.nav.settings, script, make: STRINGS.shell.make, record: RECORD.tab, edit, review, post, plan: PLAN.title, takes: TAKES.navTitle, learned: LEARN.title, files: FILES.title, page: PAGECARD.title, riso: RISO.title }));
+const NAMES = new Map(Object.entries({ home: W.nav.home, videos: W.nav.videos, results: W.nav.results, calendar: CAL.title, pictures: PIC.navTitle, comments: COM.title, ideas: IDEAS.title, settings: W.nav.settings, script, make: STRINGS.shell.make, record: RECORD.tab, edit, review, post, plan: PLAN.title, takes: TAKES.navTitle, learned: LEARN.title, files: FILES.title, page: PAGECARD.title, riso: RISO.title, captions: CD.title }));
 
 /** The title for a route name; the app's name alone for a name it does not know (a page that could not open). */
 export const pageTitle = (name) => (NAMES.has(name) ? `${NAMES.get(name)} · ${STRINGS.app.name}` : STRINGS.app.name);

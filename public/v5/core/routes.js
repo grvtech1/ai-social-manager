@@ -20,4 +20,5 @@ export const ROUTES = Object.freeze({
   files: Object.assign(() => import('../features/files/files.route.js'), { onePage: true }), // its dividers and search are one page
   page: () => import('../features/pagecard/page.route.js'),
   riso: () => import('../features/riso/riso.route.js'),
+  captions: () => import('../features/captions/captions.route.js'),
 });

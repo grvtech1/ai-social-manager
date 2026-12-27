@@ -15,6 +15,7 @@ import { detailView } from './detail.view.js';
 import { stateView, bandsView } from './states.view.js';
 import { playView } from './play.view.js';
 import { offAttr } from './off.js';
+import { captionsLink } from '../captions/way-in.view.js';
 
 const M = STRINGS.make;
 const MAKE_STAGE = 1; // Script, Make or Record, Edit, Check, Post
@@ -42,7 +43,7 @@ export function headView(state, { note = null, busy = false } = {}) {
   return html`<section class="mk-head"><div class="mk-htext"><h2>${M.heading}</h2>${hintView(state, note)}</div>
 <div class="mk-acts"><div class="mk-prog">${progressView(r.pct, r.text)}<span class="mk-rt"><b>${r.text}</b>${r.left ? html` · ${r.left}` : ''}</span>${r.fix ? html`<button type="button" class="btn sm" data-fix="${r.fix.lineId}">${r.fix.label}</button>` : ''}${rest ? html`<button type="button" class="btn sm" data-act="rest"${offAttr(false, busy)}>${M.makeRest}</button>` : ''}</div>
 <button type="button" class="btn" data-act="play"${state.lines.length ? '' : html` disabled`}>${icon('play', { small: true })}${fmt(M.playAll, { length })}</button>
-<div class="mk-next"><button type="button" class="btn k" data-act="next"${offAttr(!go.can, busy)} aria-describedby="mk-next-why">${M.next}${icon('arrow', { small: true })}</button><p class="mk-why" id="mk-next-why">${go.why}</p>${paperReelHref(state) ? html`<a class="link mk-reel" href="${paperReelHref(state)}">${RISO.link}</a>` : ''}</div></div></section>`;
+<div class="mk-next"><button type="button" class="btn k" data-act="next"${offAttr(!go.can, busy)} aria-describedby="mk-next-why">${M.next}${icon('arrow', { small: true })}</button><p class="mk-why" id="mk-next-why">${go.why}</p>${captionsLink(state.id, 'make')}${paperReelHref(state) ? html`<a class="link mk-reel" href="${paperReelHref(state)}">${RISO.link}</a>` : ''}</div></div></section>`;
 }
 
 /** The ready screen, or the state page (recording-first, no script) under the same top row. */
