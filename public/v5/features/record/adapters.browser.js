@@ -1,5 +1,5 @@
 // UI3 step 6: the real browser parts behind the small adapters the session takes (capture.session.js). Browser only; the browser test
-// (test/v5-record-browser.test.js) runs it with fake devices. Nothing here sends anything anywhere: a recording stays in this page until he
+// (test/v5-record-browser.test.js) runs it with fake devices. Nothing here sends anything anywhere: a recording stays in this browser until he
 // presses Use this take.
 import { levelOf } from './capture.model.js';
 

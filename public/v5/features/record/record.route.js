@@ -1,6 +1,7 @@
 // UI3 step 6: the Record screen (#/record/<contentId>). Browser only: it builds the real devices, draws the pure views and hands clicks and keys
 // to the controller (record.controller.js). Everything he sees comes through the escaping views; no inline style or script.
-// The recording stays in this page until he presses Use this take; leaving with a take that is not saved asks first (leave.js).
+// The recording is sent nowhere until he presses Use this take; its pieces are also kept in this browser (keep.browser.js) until then, so a
+// crash does not lose it. Leaving with a take that is not saved asks first (leave.js).
 import { api } from '../../../v2/core/dom.js';
 import { leaveGuard } from '../../../v2/core/leave-guard.js';
 import { RECORD as R, CAPTURE as K } from '../../strings/en.record.js';
