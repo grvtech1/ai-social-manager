@@ -10,7 +10,7 @@ import { savedNote, wayOn } from './saved.model.js';
 
 const MAKING = Object.freeze(['counting', 'recording']);
 
-export function createRecordController({ id, truth: firstTruth = null, recheck = async () => {}, model, storage, session, prompter, wake, upload, fullscreen, paint, live, say = () => {}, box = () => null }) {
+export function createRecordController({ id, truth: firstTruth = null, recheck = async () => {}, model, storage, session, prompter, wake, upload, fullscreen, paint, live, say = () => {}, box = () => null, addFiles = () => {} }) {
   const total = model.lines.length;
   let pos = Object.freeze({ index: Math.min(R.readPlace(storage, id, model.lines), total), total });
   let sizeStep = R.readSize(storage);
@@ -22,6 +22,7 @@ export function createRecordController({ id, truth: firstTruth = null, recheck =
   let wakeState = null;
   let fullMsg = '';
   let notes = Object.freeze({}); // take id -> what the server did with it (savedNote)
+  let added = ''; // what the app said when his own files were saved
   let truth = firstTruth; // what leaves the laptop, as the server last said (null = unknown)
   const structKey = () => JSON.stringify({ ...session.state(), level: 0, seconds: 0, bytes: 0 }); // the clock, the level and the size are patched in place: a redraw under a press would swallow Stop
   let lastKey = structKey();
@@ -32,7 +33,7 @@ export function createRecordController({ id, truth: firstTruth = null, recheck =
   const phase = () => session.state().phase;
   const making = () => MAKING.includes(phase());
   const moving = () => making() && lineKey() !== C.WHOLE; // the line does not change under a camera take
-  const ui = () => Object.freeze({ truth, mode, sizeStep, sizeTop: R.SIZE_STEPS.length - 1, wake: wakeState, consent, consentMsg, leave, notes, wayOn: wayOn(session.state()), full: fullscreen.active(), fullOk: fullscreen.supported(), fullMsg });
+  const ui = () => Object.freeze({ truth, mode, sizeStep, sizeTop: R.SIZE_STEPS.length - 1, wake: wakeState, consent, consentMsg, leave, notes, added, wayOn: wayOn(session.state(), added), full: fullscreen.active(), fullOk: fullscreen.supported(), fullMsg });
 
   function go(next) {
     if (moving() || next === pos) return;
@@ -125,6 +126,7 @@ export function createRecordController({ id, truth: firstTruth = null, recheck =
     pick: ({ take }) => session.pick(lineKey(), take),
     del: ({ take }) => session.remove(lineKey(), take),
     use,
+    addFiles,
     leaveStay: () => closeAsk(false),
     leaveGo: () => closeAsk(true),
   };
@@ -146,6 +148,7 @@ export function createRecordController({ id, truth: firstTruth = null, recheck =
       this.act(map[action] ?? action);
     },
     setConsent(v) { consent = v === true; consentMsg = false; },
+    setAdded(text) { added = text; say(text); paint(['side']); },
     setWake(state) { wakeState = state; paint(['script']); },
     gesture: () => { wake.hold(); },
     prompterChanged: () => paint(['script']),

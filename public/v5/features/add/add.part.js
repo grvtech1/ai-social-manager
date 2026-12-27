@@ -20,8 +20,8 @@ function follow(rows) {
 
 /**
  * root = an empty element of the page; video = the id of the video the files are for, null = a new recording; back = the place a setting's link comes
- * back to; done({ id, last }) = they are saved. -> { count(), ask(n), destroy() }: how many files are on their way, and the question before he
- * leaves with them (record/leave.js guardUnsaved).
+ * back to; done({ id, last }) = they are saved. -> { count(), ask(n), last(), destroy() }: how many files are on their way, and the question before he
+ * leaves with them (record/leave.js guardUnsaved); last() = what the app said about the last one saved, or null.
  */
 export function createAddPart({ root, video = null, back = null, done, calls = addCalls, doc = document }) {
   const wired = new AbortController();
@@ -112,6 +112,7 @@ export function createAddPart({ root, video = null, back = null, done, calls = a
 
   return Object.freeze({
     count: ctl.onWay,
+    last: ctl.last,
     ask: (n) => new Promise((resolve) => {
       answer?.(false); // one question at a time
       const slot = $('[data-slot="ask"]');

@@ -8,7 +8,7 @@ export const sheetView = (close) => html`<section class="box add-own" aria-label
 
 /**
  * slot = an empty element of the page; back = the place a setting's link comes back to; close = the words of the button that closes it;
- * done(last) = his videos are saved, and what the app said about the last one; null = he closed it, and some may be saved. moved(open) = it came or went.
+ * done(last) = his videos are saved, or he closed it; last = what the app said about the last one saved here, or null. moved(open) = it came or went.
  * count() and ask(n) are the part's own (record/leave.js guardUnsaved).
  */
 export function createAddSheet({ slot, video, back, close: words, done, moved = () => {}, make = createAddPart }) {
@@ -33,8 +33,9 @@ export function createAddSheet({ slot, video, back, close: words, done, moved = 
   slot.addEventListener('click', async (ev) => {
     if (!ev.target.closest('[data-add-close]')) return;
     if (count() && !await ask(count())) return;
+    const last = part.last();
     close();
-    done(null);
+    done(last);
   });
   return Object.freeze({ open, close, count, ask });
 }

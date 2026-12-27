@@ -112,6 +112,7 @@ export function createAddControl({ calls, video = null, look, free, draw, share,
     seen() { left = []; paint(); },
     /** How many files are not saved while they are on their way (0: he may leave). */
     onWay: () => (busy ? list.rows.filter((r) => r.state === 'ready' || r.state === 'sending').length : 0),
+    last: () => last,
     leave() { gone = true; start.leave(); },
   });
 }

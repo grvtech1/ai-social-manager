@@ -126,7 +126,7 @@ export async function mount(view, route, { apiCall = api } = {}) {
   // "Add files": the sheet stands above the takes, so the page below can go on reading while they come in.
   const adding = createAddSheet({
     slot: slot('add'), video: id, back: makeReturn({ route: 'takes', id }), close: TAKES.close,
-    done: (last) => { setUi({ said: last ? { text: last.text, tone: 'ok' } : null }); load({ quiet: true }); },
+    done: (last) => { setUi({ said: last && last.state !== 'queued' ? { text: last.text, tone: 'ok' } : null }); load({ quiet: true }); }, // queued: the line about the work says when
     moved: (open) => { if (gone) return; setUi({ adding: open, said: null }); if (!open) focus('add'); },
   });
   const unguard = guardUnsaved({ register: leaveGuard.set, count: adding.count, ask: adding.ask, win: window });

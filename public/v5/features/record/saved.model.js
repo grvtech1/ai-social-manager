@@ -30,8 +30,8 @@ export function savedNote({ source, response, now = Date.now(), truth = null }) 
   return `${r.aiEditWaits ? `${sentence(r.aiEditWaits)} ` : ''}${K.savedPlain}`;
 }
 
-/** Where to go on: Make after a saved voice (the narration is used there), Edit after a saved camera take. */
-export function wayOn(st) {
+/** Where to go on: Make after a saved voice (the narration is used there), Edit after a saved camera take or the files he added. */
+export function wayOn(st, added = '') {
   const saved = Object.values(st.takes).flat().filter((t) => t.used);
-  return Object.freeze({ make: saved.some((t) => t.source === 'voice'), edit: saved.some((t) => t.source === 'camera') });
+  return Object.freeze({ make: saved.some((t) => t.source === 'voice'), edit: Boolean(added) || saved.some((t) => t.source === 'camera') });
 }

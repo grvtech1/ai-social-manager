@@ -217,7 +217,7 @@ test('while recording it shows the length and the size, the warning from 80%, an
   const base = C.recording(C.withSource(C.initial(), 'camera'));
   assert.match(draw({ st: C.progress(base, 7.4, 3_200_000) }), /Recording 0:07 · 3\.1 MB/);
   assert.match(draw({ st: C.progress(base, 7.4, 3_200_000) }), /id="rec-warn" role="status"><\/p>/);
-  assert.match(draw({ st: C.progress(base, 300, 500e6) }), /at 83% of the largest size the app can save\. Stop soon\./);
+  assert.match(draw({ st: C.progress(base, 300, 1.66e9) }), /at 83% of the largest size the app can save\. Stop soon\./);
   const stopped = C.withNotice(camReady(), 'limit');
   assert.match(draw({ st: stopped }), /reached the largest size the app can save, so it stopped\. Your take is kept below\./);
 });
@@ -287,4 +287,19 @@ test('the problem "could not check" offers Check again, and "a setting changed" 
   const st = C.addTake(camReady(), 0, take('a', { source: 'camera' }));
   assert.match(draw({ st: C.saveFailed(st, 'unchecked', '') }), /data-act="recheck"[^>]*>Check again/);
   assert.match(draw({ st: C.saveFailed(st, 'changed', '') }), /data-act="use"[^>]*>Use this take/);
+});
+
+test('already filmed it: the recorder\'s card opens the files; not while he records or a take waits to be saved', () => {
+  const way = /<p class="rec-filmed">Already filmed it\? <button type="button" class="btn sm" data-act="addFiles">Add the files<\/button><\/p>/;
+  assert.match(draw(), way);
+  assert.match(draw({ st: C.failed(C.initial(), 'denied', '') }), way, 'no camera is no reason to stop');
+  for (const st of [camReady(), C.recording(camReady(), 'a'), C.addTake(C.initial(), 1, take('a', { source: 'camera' }))]) assert.doesNotMatch(draw({ st }), /addFiles/);
+  assert.match(draw(), /<div id="rec-add"><\/div><div id="rec-side">/, 'the files open in the place of the recorder');
+});
+
+test('his files are saved: the card says what the app does now, and the black button is the next step', () => {
+  const out = draw({ ui: { added: 'Saved. In about 2 minutes the words are found.', wayOn: { make: false, edit: true } } });
+  assert.match(out, /<p class="say">Saved\. In about 2 minutes the words are found\.<\/p>/);
+  assert.match(out, /<a class="btn k" href="#\/edit\/vid-1">Next: Edit the video<\/a><a class="link" href="#\/takes\/vid-1">/);
+  assert.match(out, /<button type="button" class="btn" data-act="open">/, 'recording is still there, in white');
 });

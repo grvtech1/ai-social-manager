@@ -26,7 +26,7 @@ function rig({ recheck, truth = null, storage = null, fullOk = true, uploadResul
   const ctl = createRecordController({
     id: 'v1', truth, recheck, model: lineCues(detail), storage: store, session, prompter, wake: { hold: () => calls.push('wake') },
     upload: async (line, takeId) => { uploads.push([line, takeId]); return uploadResult; }, fullscreen: { supported: () => fullOk, active: () => false, toggle: async () => { calls.push('full'); } },
-    paint: (parts) => painted.push(parts), live: () => calls.push('live'), say: (t) => calls.push(`say:${t}`), box: () => ({}),
+    paint: (parts) => painted.push(parts), live: () => calls.push('live'), say: (t) => calls.push(`say:${t}`), box: () => ({}), addFiles: () => calls.push('addFiles'),
   });
   return { ctl, calls, painted, session, uploads, mem, setState: (s) => session.setState(s) };
 }
@@ -318,4 +318,16 @@ test('his tick is cleared when the key changes (it was for the old note), and ke
   assert.equal(r.ctl.ui().consent, true, 'same key: kept');
   r.ctl.setTruth(t('b'));
   assert.equal(r.ctl.ui().consent, false, 'new key: he ticks again after reading the new note');
+});
+
+test('Add the files opens the sheet; when they are saved the page says so once and the way on is Edit', () => {
+  const r = rig();
+  r.ctl.act('addFiles');
+  assert.ok(r.calls.includes('addFiles'));
+  assert.equal(r.ctl.ui().added, '');
+  r.ctl.setAdded('Saved. In about 2 minutes the words are found.');
+  assert.equal(r.ctl.ui().added, 'Saved. In about 2 minutes the words are found.');
+  assert.deepEqual(r.ctl.ui().wayOn, { make: false, edit: true });
+  assert.ok(r.calls.includes('say:Saved. In about 2 minutes the words are found.'));
+  assert.deepEqual(r.painted.at(-1), ['side']);
 });

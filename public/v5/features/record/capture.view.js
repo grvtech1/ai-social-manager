@@ -4,7 +4,7 @@ import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { CAPTURE as K, RECORD } from '../../strings/en.record.js';
-import { WHOLE, clock, sizeText, limitStatus, limitOf, takesOf, chosenOf, canAdd, whyNoAdd, MAX_TAKES } from './capture.model.js';
+import { WHOLE, clock, sizeText, limitStatus, limitOf, takesOf, chosenOf, canAdd, whyNoAdd, unsaved, MAX_TAKES } from './capture.model.js';
 import { problemText } from './errors.model.js';
 import { sendsShortView } from '../../core/send-truth.view.js';
 import { makeReturn } from '../../core/return-target.js';
@@ -48,9 +48,9 @@ ${sendsShortView({ source: take.source, truth: ui.truth, back: makeReturn({ rout
 ${st.saveProblem ? problemView(st.saveProblem.key, st.saveProblem.why, { copy, fixAct: st.saveProblem.key === 'unchecked' ? 'recheck' : 'use' }) : ''}</div>`;
 }
 
-function controls(st, line) {
+function controls(st, line, ui) {
   const waiting = chosenOf(st, line);
-  const black = !(waiting && !waiting.used); // a take that waits for Use this take has the black button, under it
+  const black = !(waiting && !waiting.used) && !ui.added; // a take that waits for Use this take has the black button, under it; after his files it is Edit
   if (st.phase === 'idle' || st.phase === 'asking') {
     return goBar(html`<button type="button" class="btn${black ? ' k' : ''}" data-act="open"${st.phase === 'asking' ? html` disabled aria-busy="true"` : ''}>${icon('mic', { small: true })}${st.phase === 'asking' ? K.opening : K.open}</button>`);
   }
@@ -63,6 +63,9 @@ function controls(st, line) {
 ${goBar(html`<button type="button" class="btn${black ? ' k' : ''}" data-act="record"${full ? html` disabled aria-describedby="rec-full"` : ''}><span class="rec-dot" aria-hidden="true"></span>${K.record}</button>`)}<div class="rec-row"><button type="button" class="btn sm" data-act="release">${K.closeCam}</button></div>${full ? html`<p class="rec-hint" id="rec-full">${no === 'memory' ? K.memoryFull : fmt(K.tooMany, { n: MAX_TAKES })}</p>` : ''}`;
 }
 
+/** The other way in, while nothing is recorded and no take waits to be saved: the videos he filmed with something else (add/add.sheet.js). */
+const filmed = (st) => (['idle', 'problem'].includes(st.phase) && !unsaved(st).length ? html`<p class="rec-filmed">${K.filmed} <button type="button" class="btn sm" data-act="addFiles">${K.addFiles}</button></p>` : '');
+
 /** One sentence when the browser could not store a take: the one being recorded, or one of this line that is not saved. */
 function onlyPageNote(st, list) {
   const id = st.phase === 'recording' ? st.recId : list.find((t) => !t.used && st.onlyPage[t.id])?.id;
@@ -70,12 +73,12 @@ function onlyPageNote(st, list) {
   return why ? html`<p class="rec-problem" role="status">${why === 'space' ? K.onlyPageRoom : K.onlyPage}</p>` : '';
 }
 
-/** line = the 0-based line on screen; ui = { consent, consentMsg, id }. */
+/** line = the 0-based line on screen; ui = { consent, consentMsg, id, added: what the app said when his files were saved }. */
 export function captureView(st, line, ui) {
   const list = takesOf(st, line);
   const problem = st.phase === 'problem' && st.problem ? problemView(st.problem.key, st.problem.why, { fixAct: st.problem.key === 'noCam' ? 'voice' : 'fix' }) : '';
-  return html`<section class="box rec-capture" aria-labelledby="rec-h"><h2 id="rec-h">${line === WHOLE ? K.headingAll : K.heading}</h2>${sources(st)}${problem}${st.phase === 'problem' ? '' : controls(st, line)}${onlyPageNote(st, list)}
+  return html`<section class="box rec-capture" aria-labelledby="rec-h"><h2 id="rec-h">${line === WHOLE ? K.headingAll : K.heading}</h2>${sources(st)}${problem}${st.phase === 'problem' ? '' : controls(st, line, ui)}${filmed(st)}${onlyPageNote(st, list)}
 ${list.length ? html`<div class="rec-takes"><h3>${K.takes}</h3><ul>${list.map((t, i) => takeRow(t, i, chosenOf(st, line)))}</ul></div>` : ''}${review(st, line, ui)}
 ${list.some((t) => !t.used) ? html`<p class="rec-hint" role="status">${K.unsaved}</p>` : ''}
-<p class="rec-hint">${K.local}</p>${ui.wayOn?.make ? html`<a class="btn sm" href="#/make/${encodeURIComponent(ui.id)}">${K.toMake}</a>` : ''}${ui.wayOn?.edit ? html`<a class="btn sm" href="#/edit/${encodeURIComponent(ui.id)}">${RECORD.toEdit}</a><a class="link" href="#/takes/${encodeURIComponent(ui.id)}">${TAKES.entry}</a>` : ''}</section>`;
+${ui.added ? html`<p class="say">${ui.added}</p>` : html`<p class="rec-hint">${K.local}</p>`}${ui.wayOn?.make ? html`<a class="btn sm" href="#/make/${encodeURIComponent(ui.id)}">${K.toMake}</a>` : ''}${ui.wayOn?.edit ? html`<a class="btn ${ui.added ? 'k' : 'sm'}" href="#/edit/${encodeURIComponent(ui.id)}">${RECORD.toEdit}</a><a class="link" href="#/takes/${encodeURIComponent(ui.id)}">${TAKES.entry}</a>` : ''}</section>`;
 }
