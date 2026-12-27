@@ -1,5 +1,5 @@
 // App v5 (UI3 parity, slice A): the pure side of the Settings screen. The screen draws the SAME field definitions as the older screens
-// (public/v2/features/settings/settings-b.fields.js: 141 fields in 3 sections), so these tests hold the layout to those definitions:
+// (public/v2/features/settings/settings-b.fields.js: 138 fields in 3 sections), so these tests hold the layout to those definitions:
 // every field once, none changed, the drawer in the order he needs it, only changed fields in the save, the phone read-only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,8 +12,8 @@ import { settings as W } from '../public/v5/strings/en.settings.js';
 
 const flat = (tabs) => Object.values(tabs).flat();
 const pathsOf = (defs) => defs.map((d) => d.path);
-const SECTION_COUNTS = { voice: 61, brand: 33, rules: 47 };
-const ours = () => CARDS.filter((c) => c.group !== 'ai' && c.section !== 'system').flatMap((c) => c.defs); // the 141 older fields (the 32 AI fields are held by v5-settings-ai-model, the 31 System fields by v5-settings-system-model)
+const SECTION_COUNTS = { voice: 62, brand: 29, rules: 47 };
+const ours = () => CARDS.filter((c) => c.group !== 'ai' && c.section !== 'system').flatMap((c) => c.defs); // the 138 older fields (the 32 AI fields are held by v5-settings-ai-model, the 31 System fields by v5-settings-system-model)
 
 test('the drawer: his videos, then posting, then the app behind them; each card has a name of at most five words and a line that says what is inside', () => {
   assert.deepEqual(GROUP_IDS, ['brand', 'voice', 'reel-engine', 'personal', 'accounts', 'rules', 'safety', 'ai', 'system', 'operations']);
@@ -32,10 +32,10 @@ test('Safety is a live group: it has no field card (the stop and the pauses act 
   assert.ok(defOf('emergencyStop') === null && defOf('ops.paused.worker') === null, 'the switches are not settings the Save bar could send');
 });
 
-test('every one of the 141 older fields is drawn once, with the same key, in the same section', () => {
+test('every one of the 138 older fields is drawn once, with the same key, in the same section', () => {
   const all = pathsOf(ours());
-  assert.equal(all.length, 141);
-  assert.equal(new Set(all).size, 141, 'no field twice');
+  assert.equal(all.length, 138);
+  assert.equal(new Set(all).size, 138, 'no field twice');
   for (const [section, tabs] of Object.entries(FIELDS)) {
     const want = pathsOf(flat(tabs));
     assert.equal(want.length, SECTION_COUNTS[section], `${section} has ${SECTION_COUNTS[section]} fields in the older screens`);

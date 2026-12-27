@@ -1,5 +1,5 @@
 // Settings in a real browser, on made-up data only (a scratch database, a test server without a worker and without a network, never the live app): the page
-// as it opens, the search, an open section with a change that waits, and a sign-in that ended, at 1440, 1280 and 390 px. Nothing is ever saved here.
+// as it opens, the search, an open section with a change that waits, and a sign-in that ended, at 1440, 1280 and 390 px. Then the two colours and the first edit. Nothing is ever saved here.
 // Screenshots (JPG) are saved only when ASM_SHOTS_DIR is set.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,10 +24,12 @@ test('Settings: the search and the six notes, one open sheet, the bar only for a
   const { page, shot } = await startKit(t, { prepare });
   const { evalJs: js, wait, send } = page;
   let accounts = { youtube: account(), instagram: account(), facebook: account({ status: 'disconnected', account_name: null, token_expires_at: null }) };
+  let secrets = null; // the server's own answer (no key is saved) until a part says other
   const net = await intercept(page, '*/api/*', ({ method, url }) => {
     if (method !== 'GET') return undefined;
     const at = new URL(url).pathname;
     if (at === '/api/accounts') return okJson(accounts);
+    if (at === '/api/secrets' && secrets) return okJson(secrets);
     return at === '/api/ops' ? okJson(OPS) : undefined;
   });
   t.after(() => net.off());
@@ -135,6 +137,56 @@ test('Settings: the search and the six notes, one open sheet, the bar only for a
         assert.ok(await seen('.btn.k') <= 1);
         await page.guards(width);
       } finally { accounts = well; }
+    });
+  }
+
+  for (const width of [1440, 390]) {
+    await t.test(`the two colours at ${width}: both pictures follow a colour before Save, and go back with it`, async () => {
+      await page.size(width);
+      await page.go('#/settings/brand', '!document.querySelector("#set-p-brand").hidden && document.querySelectorAll("[data-colour-sample] svg").length === 2');
+      await js('document.querySelector("[data-colour-sample]").closest(".set-card, section, details").scrollIntoView({ block: "start" })');
+      assert.deepEqual(await js('[...document.querySelectorAll("input[type=color]")].map((e) => e.closest("[data-path]").dataset.path)'), ['brand.colors.accent', 'brand.colors.primary'], 'only colours that something draws with');
+      const drawn = (hex) => js(`[...document.querySelectorAll("[data-colour-sample] svg")].map((e) => e.outerHTML.includes("${hex}"))`);
+      const pick = (path, hex) => js(`(() => { const e = document.querySelector('[data-path="${path}"] input'); e.value = "${hex}"; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      const slot = await rectOf(page, '[data-colour-sample]');
+      assert.ok(slot.h > 120, 'the pictures can be seen');
+      await page.guards(width);
+      await shoot(`colours-${width}`);
+      await pick('brand.colors.accent', '#ff7a1a');
+      await wait('document.querySelector("[data-colour-sample]").innerHTML.includes("#ff7a1a")');
+      assert.deepEqual(await drawn('#ff7a1a'), [true, true], 'the highlight colour is in both');
+      await pick('brand.colors.primary', '#0a8f5b');
+      await wait('document.querySelector("[data-colour-sample]").innerHTML.includes("#0a8f5b")');
+      assert.deepEqual(await drawn('#0a8f5b'), [false, true], 'the second colour is only in the picture post');
+      assert.match(await textOf(page, '.set-savebar'), /2 changes not saved/);
+      await page.guards(width);
+      await shoot(`colours-changed-${width}`);
+      await click(page, '[data-act="discard"]');
+      await wait('!document.querySelector("[data-colour-sample]").innerHTML.includes("#ff7a1a")');
+    });
+
+    await t.test(`First edit at ${width}: found by a word he knows, the newest take by default, and who reads his words`, async () => {
+      const reader = () => textOf(page, '[data-reader]');
+      const at = '[data-path="aiEdit.firstEdit"]';
+      await page.size(width);
+      await start();
+      await click(page, '#set-find-in');
+      await type(page, 'takes');
+      await wait('document.querySelector(\'#set-find-out [data-find*="aiEdit.firstEdit"]\')');
+      await click(page, '#set-find-out [data-find*="aiEdit.firstEdit"]');
+      await wait('!document.querySelector("#set-p-voice").hidden && document.querySelector("[data-reader]").textContent');
+      assert.equal(await js(`document.querySelector('${at} input[type="radio"]:checked').value`), 'newest');
+      await wait(`document.querySelector("[data-reader]").textContent === ${JSON.stringify(W.reader.none)}`);
+      secrets = [{ name: 'gemini_api_key', configured: true }];
+      try {
+        await page.go('#/settings', 'document.querySelector("#set-start") && !document.querySelector("#set-start").hidden');
+        await page.go('#/settings/voice', `document.querySelector("[data-reader]")?.textContent === ${JSON.stringify(W.reader.google)}`);
+        await js(`document.querySelector('${at}').scrollIntoView({ block: 'center' })`);
+        assert.equal(await reader(), W.reader.google);
+        assert.deepEqual(await cut(), []);
+        await page.guards(width);
+        await shoot(`first-edit-${width}`);
+      } finally { secrets = null; }
     });
   }
 

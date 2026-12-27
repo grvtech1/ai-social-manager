@@ -23,7 +23,9 @@ const plural = (n, forms) => fmt(forms[n === 1 ? 'one' : 'other'], { n });
 const flag = (name, on) => (on ? raw(` ${name}`) : '');
 
 export const idFor = (path) => `set-${String(path).replace(/[^a-z0-9]+/gi, '-')}`;
-export const fieldWords = (path) => T.f[path] ?? aiWords(path) ?? systemWords(path) ?? { label: path }; // the AI fields' words are the older AI screen's (ai.words.js)
+// The first edit says who reads his words on a line of its own (needs.page.js), so its help is only the first sentence here.
+const HERE = new Map([['aiEdit.firstEdit', { ...T.f['aiEdit.firstEdit'], hint: W.firstEdit }]]);
+export const fieldWords = (path) => HERE.get(path) ?? T.f[path] ?? aiWords(path) ?? systemWords(path) ?? { label: path }; // the AI fields' words are the older AI screen's (ai.words.js)
 // Own names only: a saved value such as 'constructor' must not find a function on the object's prototype.
 export const optionLabel = (path, value) => {
   const names = Object.hasOwn(T.opt, path) ? T.opt[path] : null;
@@ -104,7 +106,7 @@ export function controlView(def, value, { hidden = false, readOnly = false } = {
     return html`<div class="set-ro" ${attrs}><span class="set-ro-l">${w.label}</span><span class="set-ro-v">${readOnlyText(def, value)}</span>${note}${read}</div>`;
   }
   const inner = (CONTROL[def.kind] ?? textControl)(def, value, id, w);
-  return html`<div class="set-ctl" ${attrs}>${inner}${read}${byHand(def.path)}${def.path === 'production.voice.provider' ? needSlot('voice') : ''}<p class="set-err" id="${id}-err" hidden></p></div>`;
+  return html`<div class="set-ctl" ${attrs}>${inner}${read}${byHand(def.path)}${def.path === 'production.voice.provider' ? needSlot('voice') : ''}${def.path === 'aiEdit.firstEdit' ? html`<p class="set-hint" data-reader></p>` : ''}<p class="set-err" id="${id}-err" hidden></p></div>`;
 }
 
 /** Where a choice that cannot work yet says what is missing (needs.page.js fills it; empty = nothing is missing, or it is not known). */
@@ -130,7 +132,7 @@ export function cardView(card, { store, readOnly = false }) {
   const sub = card.sub ? html`<p class="set-hint set-card-sub">${card.sub}</p>` : '';
   const ops = card.ops ? html`<p class="set-ops"><a class="tlink" href="#/settings/operations?field=${card.opsPart}">${card.ops}</a></p>` : ''; // the buttons of this card stand in Backups and repairs
   const need = !readOnly && NEEDS_AT.has(card.id) ? needSlot(NEEDS_AT.get(card.id)) : '';
-  const sample = card.id === 'voice-captions' ? html`<div data-caption-sample></div>` : ''; // drawn by sample.page.js
+  const sample = card.id === 'voice-captions' ? html`<div data-caption-sample></div>` : card.id === 'brand-look' && !readOnly ? html`<div data-colour-sample></div>` : ''; // drawn by sample.page.js
   return html`<section class="set-card" aria-labelledby="${id}"><h3 id="${id}" tabindex="-1">${cardTitle(card)}</h3>${sub}${need}${note}${sample}<div class="set-fields">${main.map(draw)}</div>${fold}${ops}</section>`;
 }
 

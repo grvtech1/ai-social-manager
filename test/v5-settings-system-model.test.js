@@ -1,6 +1,6 @@
 // App v5 (UI3 Settings slice B3): the pure side of Settings > System. The group draws the SAME 31 field definitions as the older System screen
 // (public/v2/features/settings/system.model.js: backups, Kaggle, AI clips, research, reports and the gated Series (Riso) switch), reachable as
-// #/settings/system?field=<path>. These tests hold the group to those definitions and keep the count honest: 141 + 32 + 31 = 204 unique
+// #/settings/system?field=<path>. These tests hold the group to those definitions and keep the count honest: 138 + 32 + 31 = 201 unique
 // definitions, each drawn once, none twice, none missing. No DOM, no network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -44,26 +44,26 @@ const drawn = (group) => CARDS.filter((c) => c.group === group).flatMap((c) => c
 const SIX = ['reel-engine', 'brand', 'voice', 'rules', 'ai', 'system']; // the groups that draw settings fields (Safety and Accounts act at once)
 
 // ---------- the accounting ----------
-test('31 of 31: the System cards draw exactly the paths of the older System screen, each once, none of them one of the older 141 or the 32 AI', () => {
+test('31 of 31: the System cards draw exactly the paths of the older System screen, each once, none of them one of the older 138 or the 32 AI', () => {
   assert.equal(SYSTEM_PATHS.length, 31);
   assert.equal(new Set(SYSTEM_PATHS).size, 31);
   assert.deepEqual(SYSTEM_DEFS.map((d) => d.path), SYSTEM_PATHS, 'the same paths in the older order');
   assert.deepEqual(ALL_SYSTEM_FIELDS.map((s) => s.path), SYSTEM_PATHS, 'and the older screen itself has these 31');
   assert.equal(systemDrawn().length, 31);
   const before = new Set([...older141(), ...ALL_AI_FIELDS].map((d) => d.path));
-  assert.equal(before.size, 173);
-  for (const p of SYSTEM_PATHS) assert.ok(!before.has(p), `${p} is not one of the 141 or the 32`);
+  assert.equal(before.size, 170);
+  for (const p of SYSTEM_PATHS) assert.ok(!before.has(p), `${p} is not one of the 138 or the 32`);
 });
 
-test('141 + 32 + 31 = 204: the union of every group has no duplicate and no gap against the older registry (settings-index.js)', () => {
+test('138 + 32 + 31 = 201: the union of every group has no duplicate and no gap against the older registry (settings-index.js)', () => {
   const all = SIX.flatMap(drawn).map((d) => d.path);
-  assert.equal(all.length, 204, 'every drawn definition counted, twice-drawn ones included');
-  assert.equal(new Set(all).size, 204, 'no definition is drawn twice (in one group or across two)');
+  assert.equal(all.length, 201, 'every drawn definition counted, twice-drawn ones included');
+  assert.equal(new Set(all).size, 201, 'no definition is drawn twice (in one group or across two)');
   assert.equal(drawn('ai').length, 32);
   assert.equal(systemDrawn().length, 31);
-  assert.equal(CARDS.filter((c) => c.section !== 'ai' && c.section !== 'system').flatMap((c) => c.defs).length, 141);
+  assert.equal(CARDS.filter((c) => c.section !== 'ai' && c.section !== 'system').flatMap((c) => c.defs).length, 138);
   const registry = Object.keys(INDEX);
-  assert.equal(registry.length, 204, 'the older registry has 204 unique paths');
+  assert.equal(registry.length, 201, 'the older registry has 201 unique paths');
   assert.deepEqual([...new Set(all)].sort(), [...registry].sort(), 'the same set: nothing missing, nothing extra');
   for (const path of registry) assert.ok(defOf(path), `${path} is known to this screen`);
   assert.equal(Object.values(INDEX).filter((e) => e.section === 'system').length, 31, 'the older registry says 31 live in System');

@@ -49,6 +49,9 @@ export const ALSO = Object.freeze({
   'production.captions.style': 'subtitles look',
   'production.sfx.enabled': 'music sfx effects',
   'hardware.x264Preset': 'render',
+  'aiEdit.firstEdit': 'takes cut cuts cutting join repeats',
+  'brand.colors.accent': 'accent hook pop up',
+  'brand.colors.primary': 'primary image posts',
   'budget.dailyUsd': 'max maximum',
   'review.humanOnly': 'ai voice avatar allowed',
 });
