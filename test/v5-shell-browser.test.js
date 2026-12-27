@@ -247,12 +247,16 @@ describe('v5 Home in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
-  it('the top-bar search, typed on Home, opens Videos and filters by title; the box keeps the focus', async () => {
+  it('the top-bar search, typed on Home, moves nothing; Enter with nothing found shows Videos filtered by title; the box keeps the focus', async () => {
     await open(1440, 900);
     await evalJs('document.getElementById("search").focus()');
     await send('Input.insertText', { text: 'zzz-no-such-video' });
+    await wait('document.querySelector("#find-note").textContent.includes("Nothing called")');
+    assert.equal(await evalJs('location.hash.startsWith("#/videos")'), false, 'typing moves nothing');
+    await press('Enter', 'Enter', 13);
     await wait('location.hash === "#/videos" && document.querySelector(".board-state")?.textContent.includes("No video matches")');
     assert.equal(await evalJs('document.activeElement.id'), 'search');
+    assert.equal(await evalJs('document.getElementById("search").value'), 'zzz-no-such-video', 'his words are still there');
     await evalJs('(() => { const s = document.getElementById("search"); s.value = ""; s.dispatchEvent(new Event("input")); })()');
     await wait('document.querySelectorAll(".vtab").length === 5');
   });

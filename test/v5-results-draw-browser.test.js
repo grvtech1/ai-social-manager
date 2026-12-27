@@ -23,99 +23,112 @@ function prepare(db) {
   return { top: top.id };
 }
 
-const ready = 'document.querySelector(".dw-row") !== null && document.querySelector("#rc-body .rc-part") !== null';
+const ready = 'document.querySelector(".dw-row") !== null';
+/** Time and money stands at the foot and is read when he comes near it: scroll there, then wait for `what`. */
+async function toMoney(page, what = '#rc-body .rc-part') {
+  await page.evalJs('document.querySelector("#rc-body").scrollIntoView()');
+  await page.wait(`document.querySelector(${JSON.stringify(what)}) !== null`);
+  await page.evalJs('scrollTo(0, 0)');
+}
 
-test('Results as a drawing: read it, press it, make a video of a question', { skip, timeout: 300_000 }, async (t) => {
-  const { page, shot, db } = await startKit(t, { prepare });
-
-  for (const width of [1440, 390]) {
-    await page.size(width);
-    await page.go('#/results', ready);
-    assert.equal(await count(page, '.dw-ring'), 1, 'one red mark');
-    assert.match(await textOf(page, '.dw-row.is-mark'), /4,200[\s\S]*far above the rest/);
-    assert.match(await page.evalJs('document.querySelector(".dw-axis text").textContent'), /^usual [\d,.]+$/);
-    assert.match(await textOf(page, '#dw-fresh'), /^Newest numbers: YouTube /);
-    assert.equal(await page.evalJs('document.querySelector("[data-draw-metric=skipped]").checkVisibility()'), false, 'YouTube has no skipped');
-    const small = await page.evalJs(`[...document.querySelectorAll('.dw a, .dw button, .rg summary, .ra button, .ra a, .rg-why')].filter((e) => e.checkVisibility())
-      .filter((e) => { const r = e.getBoundingClientRect(); return r.width < 44 || r.height < 44; }).map((e) => e.outerHTML.slice(0, 80))`);
-    assert.deepEqual(small, [], 'every control is big enough to press');
-    await shot(`results-draw-${width}`);
-    await page.guards(width);
-
-    // Instagram, then the skipped number: the same page, the bars of one platform only.
-    await click(page, '[data-draw-platform=instagram]');
-    await click(page, '[data-draw-metric=skipped]');
-    await page.wait('/%/.test(document.querySelector(".dw-row .dw-value")?.innerText ?? "")');
-    assert.match(await textOf(page, '#dw-said'), /^Instagram, Skipped: \d+ videos\.$/);
-    assert.match(await textOf(page, '#rg-body'), /Instagram, Skipped\. Change these above the bars\./);
-    await click(page, '.rg-length summary');
-    assert.ok(await count(page, '.rg-length details[open] .rg-videos a') > 0, 'the group shows its videos');
-    await shot(`results-draw-skipped-${width}`);
-    await page.guards(width);
-    // Back to a platform without that number: it falls back to views.
-    await click(page, '[data-draw-platform=facebook]');
-    assert.equal(await page.evalJs('document.querySelector("[data-draw-metric=views]").getAttribute("aria-pressed")'), 'true');
-  }
-  assert.deepEqual(page.writes(), [], 'looking writes nothing');
-
-  // One press on a question makes one video idea.
-  await click(page, '[data-ra-make=cm_draw_0], [data-ra-make]');
-  await page.wait(`document.querySelector('.ra').innerText.includes(${JSON.stringify(ASKED.saved)})`);
-  assert.equal(page.writes().length, 1);
-  assert.match(new URL(page.writes()[0][1]).pathname, /^\/api\/comments\/cm_draw_\d\/topic$/);
-  assert.equal(db("SELECT id FROM topics WHERE origin = 'audience_question'").length, 1);
-  await click(page, '[data-ra-more]');
-  await shot('results-draw-asked-390');
-  await page.go('#/results', ready);
-  assert.ok((await textOf(page, '.ra')).includes(ASKED.had), 'it is not offered a second time');
-
-  // A bar opens its video.
-  await click(page, '.dw-row a');
-  await page.wait('location.hash.startsWith("#/post/")');
-});
-
-test('a fault while reading is said, and the Approve box sends the minutes', { skip, timeout: 300_000 }, async (t) => {
+// One server and one kit for both: the seed only goes into an empty folder, once in a file.
+test('Results as a drawing', { skip, timeout: 420_000 }, async (t) => {
   const { page, shot, db, seed } = await startKit(t, { prepare });
-  await page.size(390);
 
-  // Time and money fail: said so, with a retry; the drawing stands.
-  let fail = true;
-  const held = await intercept(page, EFFICIENCY, () => (fail ? errorJson(500, 'internal', 'no') : 'pass'));
-  await page.go('#/results', 'document.querySelector("[data-rc-retry]") !== null');
-  assert.ok((await textOf(page, '#rc-body')).includes(COST.failed));
-  assert.ok(!(await textOf(page, '#rc-body')).includes(COST.nothing));
-  assert.ok(await count(page, '.dw-row') > 0);
-  fail = false;
-  await click(page, '[data-rc-retry]');
-  await page.wait('document.querySelector("#rc-body .rc-part") !== null');
-  assert.match(await textOf(page, '#rc-body'), /About 40 minutes a video\.\s*From 3 of \d+ videos you approved\./);
-  await shot('results-draw-money-390');
-  await held.off();
+  await t.test('read it, press it, make a video of a question', async () => {
 
-  // An answer without the dates of the numbers or the questions: both are said as unread.
-  const changed = await rewrite(page, '*/api/analytics/summary', (data) => ({ ...data, viewsByPlatform: null, audienceQuestions: null }));
-  await page.go('#/results', 'document.querySelector(".dw-row") !== null');
-  assert.ok((await textOf(page, '#dw-fresh')).includes(FRESH.failed));
-  assert.ok((await textOf(page, '.ra')).includes(ASKED.unread));
-  await changed.off();
+    for (const width of [1440, 390]) {
+      await page.size(width);
+      await page.go('#/results', ready);
+      await toMoney(page);
+      assert.equal(await count(page, '.dw-ring'), 1, 'one red mark');
+      assert.match(await textOf(page, '.dw-row.is-mark'), /4,200[\s\S]*far above the rest/);
+      assert.match(await page.evalJs('document.querySelector(".dw-axis text").textContent'), /^usual [\d,.]+$/);
+      assert.match(await textOf(page, '#dw-fresh'), /^Newest numbers: YouTube /);
+      assert.equal(await page.evalJs('document.querySelector("[data-draw-metric=skipped]").checkVisibility()'), false, 'YouTube has no skipped');
+      const small = await page.evalJs(`[...document.querySelectorAll('.dw a, .dw button, .rg summary, .ra button, .ra a, .rg-why')].filter((e) => e.checkVisibility())
+        .filter((e) => { const r = e.getBoundingClientRect(); return r.width < 44 || r.height < 44; }).map((e) => e.outerHTML.slice(0, 80))`);
+      assert.deepEqual(small, [], 'every control is big enough to press');
+      await shot(`results-draw-${width}`);
+      await page.guards(width);
 
-  // The Approve box: a number that cannot be kept is refused before anything is sent.
-  const id = seed.review.camera.open;
-  await page.go(`#/review/${id}`, 'document.querySelector("[data-minutes]") !== null');
-  const boxes = await page.evalJs('[...document.querySelectorAll("#view input[type=checkbox]")].map((b) => b.dataset.box)');
-  for (const box of boxes) await click(page, `[data-box="${box}"]`);
-  await click(page, '[data-minutes]');
-  await type(page, '700');
-  await click(page, '[data-go]');
-  await page.wait(`document.querySelector('.ap-say')?.innerText === ${JSON.stringify(MINUTES.bad)}`);
-  assert.deepEqual(page.writes(), [], 'nothing approved');
-  await shot('results-draw-minutes-390');
-  await page.evalJs('document.querySelector("[data-minutes]").select()');
-  await type(page, '45');
-  assert.equal(await count(page, '.ap-say'), 0, 'the refusal goes when he writes again');
-  await click(page, '[data-go]');
-  await page.wait('/Approved, version \\d+/.test(document.querySelector(".rv-head")?.innerText ?? "")');
-  assert.equal(page.writes().length, 1);
-  assert.equal(JSON.parse(page.writes()[0][2]).minutesSpent, 45);
-  assert.deepEqual(db("SELECT minutes_spent FROM approvals WHERE content_id = ? AND decision = 'approved'", id).map((r) => r.minutes_spent), [45]);
+      // Instagram, then the skipped number: the same page, the bars of one platform only.
+      await click(page, '[data-draw-platform=instagram]');
+      await click(page, '[data-draw-metric=skipped]');
+      await page.wait('/%/.test(document.querySelector(".dw-row .dw-value")?.innerText ?? "")');
+      assert.match(await textOf(page, '#dw-said'), /^Instagram, Skipped: \d+ videos\.$/);
+      assert.match(await textOf(page, '#rg-body'), /Instagram, Skipped\. Change these above the bars\./);
+      await click(page, '.rg-length summary');
+      assert.ok(await count(page, '.rg-length details[open] .rg-videos a') > 0, 'the group shows its videos');
+      await shot(`results-draw-skipped-${width}`);
+      await page.guards(width);
+      // Back to a platform without that number: it falls back to views.
+      await click(page, '[data-draw-platform=facebook]');
+      assert.equal(await page.evalJs('document.querySelector("[data-draw-metric=views]").getAttribute("aria-pressed")'), 'true');
+    }
+    assert.deepEqual(page.writes(), [], 'looking writes nothing');
+
+    // One press on a question makes one video idea.
+    await click(page, '[data-ra-make=cm_draw_0], [data-ra-make]');
+    await page.wait(`document.querySelector('.ra').innerText.includes(${JSON.stringify(ASKED.saved)})`);
+    assert.equal(page.writes().length, 1);
+    assert.match(new URL(page.writes()[0][1]).pathname, /^\/api\/comments\/cm_draw_\d\/topic$/);
+    assert.equal(db("SELECT id FROM topics WHERE origin = 'audience_question'").length, 1);
+    await click(page, '[data-ra-more]');
+    await shot('results-draw-asked-390');
+    await page.go('#/results', ready);
+    assert.ok((await textOf(page, '.ra')).includes(ASKED.had), 'it is not offered a second time');
+
+    // A bar opens its video.
+    await click(page, '.dw-row a');
+    await page.wait('location.hash.startsWith("#/post/")');
+  });
+
+  await t.test('a fault while reading is said, and the Approve box sends the minutes', async () => {
+    const before = page.writes().length;
+    const wrote = () => page.writes().slice(before);
+    await page.size(390);
+
+    // Time and money fail: said so, with a retry; the drawing stands.
+    let fail = true;
+    const held = await intercept(page, EFFICIENCY, () => (fail ? errorJson(500, 'internal', 'no') : 'pass'));
+    await page.go('#/results', ready);
+    await toMoney(page, '[data-rc-retry]');
+    assert.ok((await textOf(page, '#rc-body')).includes(COST.failed));
+    assert.ok(!(await textOf(page, '#rc-body')).includes(COST.nothing));
+    assert.ok(await count(page, '.dw-row') > 0);
+    fail = false;
+    await click(page, '[data-rc-retry]');
+    await page.wait('document.querySelector("#rc-body .rc-part") !== null');
+    assert.match(await textOf(page, '#rc-body'), /About 40 minutes a video\.\s*From 3 of \d+ videos you approved\./);
+    await shot('results-draw-money-390');
+    await held.off();
+
+    // An answer without the dates of the numbers or the questions: both are said as unread.
+    const changed = await rewrite(page, '*/api/analytics/summary', (data) => ({ ...data, viewsByPlatform: null, audienceQuestions: null }));
+    await page.go('#/results', 'document.querySelector(".dw-row") !== null');
+    assert.ok((await textOf(page, '#dw-fresh')).includes(FRESH.failed));
+    assert.ok((await textOf(page, '.ra')).includes(ASKED.unread));
+    await changed.off();
+
+    // The Approve box: a number that cannot be kept is refused before anything is sent.
+    const id = seed.review.camera.open;
+    await page.go(`#/review/${id}`, 'document.querySelector("[data-minutes]") !== null');
+    const boxes = await page.evalJs('[...document.querySelectorAll("#view input[type=checkbox]")].map((b) => b.dataset.box)');
+    for (const box of boxes) await click(page, `[data-box="${box}"]`);
+    await click(page, '[data-minutes]');
+    await type(page, '700');
+    await click(page, '[data-go]');
+    await page.wait(`document.querySelector('.ap-say')?.innerText === ${JSON.stringify(MINUTES.bad)}`);
+    assert.deepEqual(wrote(), [], 'nothing approved');
+    await shot('results-draw-minutes-390');
+    await page.evalJs('document.querySelector("[data-minutes]").select()');
+    await type(page, '45');
+    assert.equal(await count(page, '.ap-say'), 0, 'the refusal goes when he writes again');
+    await click(page, '[data-go]');
+    await page.wait('/Approved, version \\d+/.test(document.querySelector(".rv-head")?.innerText ?? "")');
+    assert.equal(wrote().length, 1);
+    assert.equal(JSON.parse(wrote()[0][2]).minutesSpent, 45);
+    assert.deepEqual(db("SELECT minutes_spent FROM approvals WHERE content_id = ? AND decision = 'approved'", id).map((r) => r.minutes_spent), [45]);
+  });
 });

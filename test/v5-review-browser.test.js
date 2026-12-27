@@ -34,7 +34,7 @@ test('Review: the exact video first, plain checks, keyboard only, and nothing bu
     assert.equal(await page.evalJs('document.querySelectorAll("#view input[type=checkbox]:checked").length'), 0, 'nothing ticked');
 
     // Every control is at least 44 px tall and Tab reaches each one.
-    const small = await page.evalJs(`[...document.querySelectorAll(${JSON.stringify(FOCUSABLE)})].map((e) => (e.tagName === 'INPUT' ? e.closest('label') : e)).filter((e) => e.tagName !== 'VIDEO' && e.getBoundingClientRect().height < 44).map((e) => e.outerHTML.slice(0, 80))`);
+    const small = await page.evalJs(`[...document.querySelectorAll(${JSON.stringify(FOCUSABLE)})].map((e) => (e.tagName === 'INPUT' ? e.closest('label') ?? e : e)).filter((e) => e.tagName !== 'VIDEO' && e.getBoundingClientRect().height < 44).map((e) => e.outerHTML.slice(0, 80))`);
     assert.deepEqual(small, [], 'controls under 44 px');
     const want = await page.evalJs(`document.querySelectorAll(${JSON.stringify(FOCUSABLE)}).length`);
     await page.evalJs('document.activeElement?.blur(); window.__seen = new Set(); document.addEventListener("focusin", (e) => { if (e.target.closest("#view")) window.__seen.add(e.target); });');
