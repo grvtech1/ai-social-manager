@@ -464,3 +464,11 @@ test('the render writes the drawn cards into its timings only when it draws card
   assert.match(src, /\.\.\.\(insertDraw \? \{ insertCards: drawnCards \} : \{\}\)/);
   assert.equal((src.match(/insertCards: drawnCards/g) ?? []).length, 1, 'written in one place');
 });
+
+test('insertCards: his own file over his words is drawn elsewhere (over-draw.js), so nothing is said about it here', async () => {
+  const file = { takeId: 'ast_take_a', fromWord: 14, toWord: 16, from: 3.2, to: 4.6, look: 'file', by: 'owner', file: { assetId: 'ast_x', start: 0, place: 'full' } };
+  const { overlays, logged, dir } = await cards({ inserts: [CARD_INSERTS[0], file] });
+  assert.equal(overlays.length, 1);
+  assert.deepEqual(logged.filter((line) => /skipped/.test(line)), []);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

@@ -67,14 +67,16 @@ export function placeReader({ db, settings, pkg: saved }) {
   /** Seconds of kept words before the insert. The pauses between them add a little: the render counts the real frames. */
   const before = (insert, first) => kept.slice(0, kept.indexOf(first) + 1)
     .reduce((sum, line) => sum + played(line.takeId, line.start, line === first ? Math.max(line.start, insert.from) : line.end), 0);
+  const whole = chooseLayout(db, settings, pkg);
+  const layouts = sceneLayouts(db, settings, pkg);
+  const opens = coldOpenPlays(db, settings, pkg);
   return (insert) => {
-    if (chooseLayout(db, settings, pkg) === 'split') return 'split-video';
+    if (whole === 'split') return 'split-video';
     const lines = under(insert);
     if (!lines.length) return null;
-    const layouts = sceneLayouts(db, settings, pkg);
     const at = lines.map((l) => pkg.scenes.findIndex((s) => s.id === l.sceneId));
     if (at.some((i) => layouts[i] === 'split')) return 'split';
-    if (lines.includes(kept[0]) && kept[0].sceneId === pkg.scenes[0].id && coldOpenPlays(db, settings, pkg)) return 'cold-open';
+    if (opens && lines.includes(kept[0]) && kept[0].sceneId === pkg.scenes[0].id) return 'cold-open';
     if (at.some((i) => pkg.scenes[i].role === 'cta' && i === pkg.scenes.length - 1 && hasCard(pkg.scenes[i]))) return 'cta-card';
     return before(insert, lines[0]) < OPENING_SECONDS - EPS ? 'opening' : null;
   };

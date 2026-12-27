@@ -102,7 +102,7 @@ export async function insertCards({ pkg, clip, box, dir, settings, solid = null,
   const notes = [];
   const note = ({ shown }, why) => { notes.push(skipLine(shown, why)); log(notes.at(-1), null, 'warn'); };
   const all = pkg?.editSettings?.inserts ?? [];
-  const inserts = all.map((insert, k) => ({ insert, n: k + 1, shown: insertNumber(all, insert) }));
+  const inserts = all.map((insert, k) => ({ insert, n: k + 1, shown: insertNumber(all, insert) })).filter(({ insert }) => insert.look !== 'file'); // over-draw.js draws those
   const drawable = inserts.filter((entry) => {
     const { insert } = entry;
     if (insert.look !== 'text') note(entry, `the ${insert.look} look is not drawn yet`);

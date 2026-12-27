@@ -8,11 +8,11 @@ import { conflict } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
 import { fileInserts, isMoving, overAssetIds } from '../content/edit-inserts.js';
 import { insertNumber } from '../content/edit-words.js';
-import { isAiFile } from '../content/line-facts.js';
+import { isAiFile, labelOf } from '../content/line-facts.js';
 import { latestRender } from '../content/store.js';
 import { insertSpans } from '../edit/insert-spans.js';
 import { cardsAllowed, clipGeometry, outsideSplit } from './insert-overlay.js';
-import { encodeOver } from './over-piece.js';
+import { encodeOver, shownSize } from './over-piece.js';
 
 const FPS = 30;
 const EPS = 1e-6;
@@ -62,9 +62,23 @@ export function sentenceOf(pkg, insert) {
 /** Stops a render whose file is gone, before any work: the video is never made with a hole. */
 export function assertFilesHere(pkg, rows) {
   const gone = fileInserts(pkg).find((insert) => !fs.existsSync(rows.get(insert.file.assetId)?.path ?? ''));
-  if (!gone) return;
-  const name = rows.get(gone.file.assetId)?.original_name;
-  throw conflict(`The file over "${sentenceOf(pkg, gone)}" is gone from this computer${name ? ` (${name})` : ''}`, 'In Edit, press the file on these words: choose another clip or picture, or take it off.');
+  if (gone) throw unusable(pkg, rows, gone, 'is gone from this computer');
+}
+
+/** The same for a file that shows no picture: one with only sound, or one that is damaged. */
+export async function assertFilesShow(pkg, rows) {
+  for (const [id, row] of rows) {
+    try {
+      await shownSize(row.path, isMoving(row.kind));
+    } catch (err) {
+      if (!['media_failed', 'validation_failed'].includes(err.code) || err.outOfMemory) throw err; // this computer, not the file
+      throw unusable(pkg, rows, fileInserts(pkg).find((insert) => insert.file.assetId === id), 'has no picture that can be shown');
+    }
+  }
+}
+function unusable(pkg, rows, insert, why) {
+  const name = rows.get(insert.file.assetId)?.original_name;
+  return conflict(`The file over "${sentenceOf(pkg, insert)}" ${why}${name ? ` (${name})` : ''}`, 'In Edit, press the file on these words: choose another clip or picture, or take it off.');
 }
 
 /** The parts of the clip with the frames of the video they fill, [at, until). (A part's own f0 and f1 are frames of the take's file.) */
@@ -149,6 +163,7 @@ const r3 = (x) => Math.round(x * 1000) / 1000;
  * The pieces of `runs`, made one after another: { overlays, drawn, files } (files: the rows of those drawn, once each).
  * `rows`: overRows; `screens`: the clean copies of his screen recordings (screen-render.js), which is what plays;
  * `talk`: { above, print, half, zone }, his picture for the two places in which he stays, and where they lie (over-piece.js);
+ * `tag(label)`: the picture of these words on a file (line-facts.js labelOf) and its place on one that fills the video;
  * `stage`, `alone`: the render's own (a kept piece is copied, not made again).
  * An overlay starts a quarter of a frame after its first frame: composeFace counts frames down from the rounded second.
  */
@@ -159,9 +174,10 @@ export async function drawOverWords({ runs, rows, screens = new Map(), dir, talk
     const { place, start } = insert.file;
     const file = screens.get(row.id)?.path ?? row.path;
     const moving = isMoving(row.kind);
-    const made = isAiFile(row); // it is shown whole, with its label
+    const made = isAiFile(row); // it is shown whole
+    const label = labelOf(row);
     const opts = {
-      dir, file, moving, whole: made, place, frames: to - from, tag: made ? tag() : null,
+      dir, file, moving, whole: made, place, frames: to - from, tag: label ? tag(label) : null,
       ...(moving ? { from: r3(start + skip / FPS) } : {}),
       ...(place === 'full' ? {} : { him: talk[place], half: talk.half, zone: talk.zone, at: from }),
     };

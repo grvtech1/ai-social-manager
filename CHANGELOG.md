@@ -11,7 +11,7 @@ The picture tour of the app is in the [README](README.md).
 
 ### Release 11, 27 Dec
 
-- **Edit, over your words:** choose words and put your own clip, picture or a web page there: over the whole picture, above you, or as a paper print beside you. Your voice goes on.
+- **Edit, over your words:** choose words and put your own clip, picture or a web page there: over the whole picture, above you, or as a paper print beside you. Your voice goes on. A web page carries the name of its site, and the description names it.
 - **Edit, ask for changes:** the app reads your cut and suggests changes, each with its reason. You hear one, then take it or leave it. Undo takes it back.
 - **Edit, play a part:** play only the words you chose, or only what you just changed.
 - **Post:** after a daily limit or a refusal, Post offers the way that works: the next free time, or posting it yourself.

@@ -85,7 +85,7 @@ import { cachedClip } from './clip-cache.js';
 import { joinedCuts } from './assemble.js';
 import { dropIntermediates } from './render-files.js';
 import { cardsAllowed, insertCardBox, insertCards, insertDrawState, skippedInserts, solidTestCard } from './insert-overlay.js';
-import { assertFilesHere, drawOverWords, NO_RUNS, overRows, overState, planOver, quietUnder, secondsOfRuns } from './over-draw.js';
+import { assertFilesHere, assertFilesShow, drawOverWords, NO_RUNS, overRows, overState, planOver, quietUnder, secondsOfRuns } from './over-draw.js';
 import { seamCues, seamOf } from './over-captions.js';
 import { LOCKED_STATES } from './locked-states.js';
 import { joinedCaptionWords, presenterHasCutWords } from '../content/caption-words.js';
@@ -1263,6 +1263,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     }
     filesHere();
   }
+  if (over) await assertFilesShow(pkg, overRows(db, pkg));
 
   // The stage cache gives way first: it is never why a render cannot start (src/media/stage-cache.js).
   try {
@@ -1358,6 +1359,11 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const sa = settings.production.safeArea;
     let aiTagFile = null;
     const aiTag = () => (aiTagFile ??= labelTagPng(dir, settings, 'AI-generated', 'tag_ai.png'));
+    const labelTags = new Map(); // of his files over his words, one picture for each text
+    const labelTag = (label) => {
+      if (!labelTags.has(label)) labelTags.set(label, labelTagPng(dir, settings, label, `tag_over_${labelTags.size}.png`));
+      return { ...labelTags.get(label), x: sa.left, y: sa.top + 24 };
+    };
     // Bounced versions of AI clips for the face-layout overlay path: keyed by source asset path
     // so the same clip is only reversed once per render even if it appears on multiple points.
     const bouncedByPath = new Map();
@@ -1815,7 +1821,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         const half = splitFrame(settings, 'clipTop');
         const lower = overPlan.runs.some((r) => r.insert.file.place === 'above') ? await presenter({ ...shot, sourceFile, frame: half, faceAt: half.faceAt, shift: 0, out: 'presenter_above.mp4' }) : null;
         const talk = { above: lower, print: presenterFile, half, zone };
-        const laid = await drawOverWords({ runs: overPlan.runs, rows: overRows(db, pkg), screens, dir, talk, tag: () => ({ ...aiTag(), x: sa.left, y: sa.top + 24 }), stage, alone });
+        const laid = await drawOverWords({ runs: overPlan.runs, rows: overRows(db, pkg), screens, dir, talk, tag: labelTag, stage, alone });
         faceOverlays.push(...laid.overlays);
         usedAssets.push(...laid.files.filter((f) => !usedAssets.some((u) => u.assetId === f.id)).map(assetUse));
         overDrawn = laid.drawn;

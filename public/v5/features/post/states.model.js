@@ -123,14 +123,18 @@ export function postStates({ posts = [], approvals = [], versionId = null, curre
     const earlier = sent && Boolean(row.version_id && versionId && row.version_id !== versionId); // a copy of an older version
     if (!row) return [];
     const text = textOf(row, ctx);
-    const act = actionsOf(row, text.say, { currentApprovalId, canMove });
+    const offered = actionsOf(row, text.say, { currentApprovalId, canMove });
+    const mayAgain = text.again && !text.say; // nothing but the platform stood in its way
+    const act = mayAgain && exportOnly ? withoutSend(offered) : offered;
     // Where Choose a new time is a button of this row, the line points at it instead of at "below".
     const byHand = act.more.some((a) => a.kind === 'postedMyself');
     const why = row.state === 'failed' ? whyFailed(row, accounts?.[key], { tz, now, out: itemState === 'published', byHand }) : null;
     // What helps for this cause stands where the general line stood; with no such help, or about something else, the line stays.
     // A failed post that can be sent again says that one way, the one its button is for.
     const again = why && !text.say && act.primary?.kind === 'tryAgain' ? afterPost.says.again : text.todo;
-    const todo = why?.help && !text.say ? '' : act.primary?.kind === 'chooseTime' ? afterPost.says.missed : act.primary?.ask ? afterPost.says.missedTry : again;
+    const said = act.primary?.kind === 'chooseTime' ? afterPost.says.missed : act.primary?.ask ? afterPost.says.missedTry : again;
+    const waits = mayAgain && (exportOnly ? S.exportOnly : paused ? afterPost.says.againPaused : '');
+    const todo = why?.help && !text.say ? '' : waits || said;
     return [Object.freeze({ key, name: P.rowName[key], postId: row.id, state: row.state, sent, earlier, ...text, todo, act, why, looked: lookedOf(row, { tz, now }) })];
   }));
 }

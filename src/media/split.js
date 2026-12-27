@@ -4,6 +4,7 @@
 // 1080×1920 master before captions and the progress bar are burned in.
 import fs from 'node:fs';
 import path from 'node:path';
+import { invalid } from '../core/errors.js';
 import { BT709, HDR, readColours, TO_BT709, toneMap } from './encoder.js';
 import { ffmpeg, probe } from './ffmpeg.js';
 import { escXml, FACE_FEATHER, svgToPng } from './slides.js';
@@ -173,6 +174,7 @@ export async function encodePresenter({ dir, settings, pkg, asset, sourceFile = 
 /** The picture size as shown: phone clips are often stored sideways with a rotation flag. */
 export async function displaySize(file) {
   const v = (await probe(file)).streams.find((s) => s.codec_type === 'video');
+  if (!v) throw invalid(`This file has no picture (${path.basename(file)})`);
   const rot = Number(v.side_data_list?.find((d) => d.rotation !== undefined)?.rotation ?? v.tags?.rotate ?? 0);
   return Math.abs(rot) % 180 === 90 ? { iw: v.height, ih: v.width } : { iw: v.width, ih: v.height };
 }

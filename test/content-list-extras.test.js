@@ -193,3 +193,20 @@ test('listExtras: a video without a cover shows its newest measured take; the re
   assert.equal(byId.c1.frameUrl, null, 'its cover is there');
   assert.deepEqual(opened.filter((id) => id !== 'ast_other'), ['ast_bad', 'ast_bare', 'ast_new'], 'the older take is never opened: a record can be 100 KB');
 });
+
+test('listExtras: the record of a take is opened once, and again only when it has changed', (t) => {
+  const { db, cleanup } = seed();
+  t.after(cleanup);
+  const put = (n) => JSON.stringify({ takeLook: { seconds: n } });
+  db.run("INSERT INTO assets (id, kind, path, origin, usage_rights, content_id, created_at, meta_json) VALUES ('ast_t', 'take_video', 't.webm', 'upload', 'own', 'c4', ?, '{}')", at(1));
+  let opened = 0;
+  const spy = { all: (sql, ...args) => db.all(sql, ...args), get: (sql, ...args) => { if (sql.includes('takeLook')) opened += 1; return db.get(sql, ...args); } };
+  const still = () => listExtras(spy, listContent(db), paths.data).find((i) => i.id === 'c4').frameUrl;
+  assert.equal(still(), null);
+  assert.equal(still(), null);
+  assert.equal(opened, 1);
+  db.run("UPDATE assets SET meta_json = ? WHERE id = 'ast_t'", put(12));
+  assert.equal(still(), '/api/takes/ast_t/frame?t=0', 'measured since');
+  assert.equal(still(), '/api/takes/ast_t/frame?t=0');
+  assert.equal(opened, 2);
+});

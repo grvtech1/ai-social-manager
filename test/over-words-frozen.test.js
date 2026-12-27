@@ -146,3 +146,15 @@ test('a file that is gone, replaced by another one: it stands over the same word
   assert.notEqual(prints(w).plain, before.plain);
   assert.equal(canReuseRender(w.db, settingsFor(w.db), w.item.id), false);
 });
+
+test('a file that shows no picture any more stops the video before any work, named by its sentence and by the name he knows', async () => {
+  const w = overWorld({ inserts: [insert()] }); // the made-up files are no videos at all
+  const make = () => renderContent({ db: w.db, secrets: null, settings: settingsFor(w.db), contentId: w.item.id });
+  const sentence = w.now().package.takePlan.lines.find((l) => l.start < 4.4 && l.end > 2).text;
+  await assert.rejects(make(), (err) => {
+    assert.ok(err.message.includes(`"${sentence}"`) && err.message.includes('(ast_clip.bin)') && /has no picture that can be shown/.test(err.message), err.message);
+    assert.match(err.hint, /choose another clip or picture/);
+    return true;
+  });
+  assert.equal(w.db.get('SELECT COUNT(*) AS n FROM renders WHERE content_id = ?', w.item.id).n, 0, 'nothing was started');
+});

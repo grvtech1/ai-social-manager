@@ -596,6 +596,10 @@ export function registerContent(router, ctx) {
         fs.rmSync(savedFile, { force: true });
         throw invalid('FFmpeg could not read this media file');
       }
+      if (['screen_recording', 'ai_video'].includes(q.kind) && !probeInfo.streams?.some((s) => s.codec_type === 'video')) {
+        fs.rmSync(savedFile, { force: true });
+        throw invalid('This file has only sound, no picture. Choose a video file.');
+      }
       // Browser recordings (webm) often carry no duration; the render re-checks markers then.
       const seconds = Number(probeInfo?.format?.duration);
       if (markers && Number.isFinite(seconds) && markers.at(-1) >= seconds) {

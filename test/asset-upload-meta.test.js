@@ -112,3 +112,31 @@ test('fix1-relink: ai_video with durationS=45 in meta rejects a 3 s replacement 
     '3 s clip into a 45 s slot must be rejected with a duration error',
   );
 });
+
+test('a clip that holds only sound is refused when it comes in, in words; its file does not stay', { skip: !ffmpegVersion() && 'ffmpeg not installed' }, async (t) => {
+  const db = freshDb('upload-sound-only');
+  const settings = settingsFor(db);
+  const sound = path.join(paths.uploads, `sound-only-${Date.now()}.mp4`);
+  await ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', '-vn', '-c:a', 'aac', sound]);
+  t.after(() => fs.rmSync(sound, { force: true }));
+  const router = createRouter();
+  registerContent(router, { db, getSettings: () => settings, secrets: {} });
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    const match = router.match(req.method, url.pathname);
+    try { await match.handler(req, res, match.params, url); } catch (err) { fail(res, err); }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
+  const files = () => fs.readdirSync(paths.uploads).filter((f) => f.startsWith('ast_'));
+  const before = files();
+  for (const kind of ['screen_recording', 'ai_video']) {
+    const q = new URLSearchParams({ kind, usage_rights: 'owned', filename: 'clip.mp4', rules_ok: '1', generator: 'Google Veo 3.1' });
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/api/assets?${q}`, { method: 'POST', headers: { 'Content-Type': 'video/mp4' }, body: fs.readFileSync(sound) });
+    const answer = await res.json();
+    assert.equal(res.ok, false, kind);
+    assert.match(answer.error.message, /only sound, no picture/, kind);
+  }
+  assert.deepEqual(files(), before);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM assets').n, 0);
+});

@@ -12,9 +12,21 @@ import { MAX_FILE_CREDIT, validatePackage } from './package-schema.js';
 const AI_KINDS = new Set(['ai_video', 'generated_image']);
 const AI_ORIGINS = new Set(['generated', 'google-cloud']);
 const AI_LABEL = 'AI-generated illustration';
+const AI_MARK = 'AI-generated';
+const MAX_SITE = 34; // characters of a site's name on the picture
 
 /** True for a file made by AI, as the assets table knows it. */
 export const isAiFile = (file) => Boolean(file) && (AI_KINDS.has(file.kind) || AI_ORIGINS.has(file.origin));
+
+const siteOf = (url) => (URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, '') : '');
+/** Who a captured page is from: { name, site }, out of what was written down with it ("Publisher — address", page-capture.js); null when that is not there. */
+function pageFrom(file) {
+  const [, name, address] = /^(.*) — (https?:\/\/\S+)$/.exec(file?.attribution ?? '') ?? [];
+  const site = address ? siteOf(address) : '';
+  return site ? { name, site } : null;
+}
+/** The words that stand on the picture of a file over his words: that AI made it, or the site of a web page; else null. */
+export const labelOf = (file) => (isAiFile(file) ? AI_MARK : file?.kind === 'page_still' ? truncate(pageFrom(file)?.site, MAX_SITE) || null : null);
 
 /** { video, ai, namedAi } of each file. One that is not in the table has only its label. */
 const lookedAt = (db, files) => files.map(({ id, label = null }) => {
@@ -37,13 +49,23 @@ const aiFacts = (video, picture) => ({ ...(video ? { syntheticVideo: true } : {}
 export const usesAiClips = (db, pkg) => pkg.scenes.some((s) => s.broll?.kind === 'ai' && s.broll.assetId)
   || aiVideo(lookedAt(db, [...onLines(pkg), ...overWords(pkg)]));
 
+/** Without an address in < > and without those signs: a platform refuses a text that holds them. */
+const plain = (text) => String(text ?? '').replace(/<[^<>]*>/g, ' ').replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim();
+/** Page: its publisher and its site, unless the script already names that site as a source. */
+function pageCredit(file, sources) {
+  const from = pageFrom(file);
+  if (!from || sources.some((s) => siteOf(s.url) === from.site)) return '';
+  const name = plain(from.name);
+  return name && name !== from.site ? `${name} (${from.site})` : from.site;
+}
 /** The credit of the files that ask for one and are not from Pexels: "A. Maker (CC BY 4.0); B. Maker", or null. */
 function fileCredit(db, pkg) {
   const names = [...onLines(pkg), ...overWords(pkg)].flatMap(({ id }) => {
-    const file = db.get("SELECT origin, attribution, license, usage_rights FROM assets WHERE id = ? AND origin IN ('user_upload', 'wikimedia') AND usage_rights IN ('cc', 'licensed')", id);
+    const file = db.get("SELECT kind, origin, attribution, license, usage_rights FROM assets WHERE id = ? AND (kind = 'page_still' OR origin IN ('user_upload', 'wikimedia') AND usage_rights IN ('cc', 'licensed'))", id);
+    if (file?.kind === 'page_still') return [pageCredit(file, pkg.sources ?? [])].filter(Boolean);
     const commons = file?.origin === 'wikimedia'; // its credit is a whole line that names the licence (imageposts/photos.js creditLine)
-    const name = String(file?.attribution ?? '').trim().replace(commons ? /^Photo: / : '', '');
-    const license = !commons && file?.usage_rights === 'cc' ? String(file.license ?? '').trim() : '';
+    const name = plain(file?.attribution).replace(commons ? /^Photo: / : '', '');
+    const license = !commons && file?.usage_rights === 'cc' ? plain(file.license) : '';
     return name ? [license ? `${name} (${license})` : name] : [];
   });
   return names.length ? truncate([...new Set(names)].join('; '), MAX_FILE_CREDIT) : null;

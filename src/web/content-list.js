@@ -66,15 +66,25 @@ function plansWaiting(db, versionIds) {
 
 const coverOf = (render, dataDir) => (render?.cover_path && fs.existsSync(render.cover_path) ? mediaUrl(dataDir, render.cover_path) : null);
 
+// The record of a take holds every word of it (100 KB and more): it is opened once, and again only when its size has changed.
+const seenTakes = new WeakMap(); // db -> Map take id -> { size, measured }
+function isMeasured(db, { id, size }) {
+  if (!seenTakes.has(db)) seenTakes.set(db, new Map());
+  const seen = seenTakes.get(db);
+  if (seen.get(id)?.size !== size) {
+    const seconds = db.get("SELECT CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.takeLook.seconds') END AS seconds FROM assets WHERE id = ?", id)?.seconds;
+    seen.set(id, { size, measured: seconds > 0 });
+  }
+  return seen.get(id).measured;
+}
+
 // A video with no cover yet: a still of his newest take that has been measured (the Takes screen's own stills, made once and one
 // at a time by src/media/take-frames.js). A damaged take record is no still, never an error.
 function takeStills(db, contentIds) {
   if (!contentIds.length) return new Map();
-  // The record of a take holds every word of it (100 KB and more), so only the newest ones are opened, until one is measured.
-  const rows = db.all(`SELECT id, content_id FROM assets WHERE kind = ? AND content_id IN (${marks(contentIds.length)}) ORDER BY created_at DESC, id DESC`, TAKE_KIND, ...contentIds);
-  const measured = (id) => db.get("SELECT CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.takeLook.seconds') END AS seconds FROM assets WHERE id = ?", id)?.seconds > 0;
+  const rows = db.all(`SELECT id, content_id, octet_length(meta_json) AS size FROM assets WHERE kind = ? AND content_id IN (${marks(contentIds.length)}) ORDER BY created_at DESC, id DESC`, TAKE_KIND, ...contentIds);
   const latest = new Map();
-  for (const r of rows) if (!latest.has(r.content_id) && measured(r.id)) latest.set(r.content_id, `/api/takes/${r.id}/frame?t=0`);
+  for (const r of rows) if (!latest.has(r.content_id) && isMeasured(db, r)) latest.set(r.content_id, `/api/takes/${r.id}/frame?t=0`);
   return latest;
 }
 
