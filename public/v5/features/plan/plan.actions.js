@@ -11,7 +11,7 @@ import { cardFrom, savedPages, toolsOf, unsavedScene } from './plan.tools.model.
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
 const attention = (text) => Object.freeze({ tone: 'attention', text });
 const ok = (text) => Object.freeze({ tone: 'ok', text });
-const OPENER = Object.freeze({ approve: 'main', again: 'ask-again', out: 'tool-out' });
+const OPENER = Object.freeze({ approve: 'main', again: 'ask-again', out: 'tool-out', split: 'tool-split', twice: 'tool-twice' });
 
 /** A page put on another scene keeps its lines and stamps, not the spoken words of the first scene they were timed to. */
 const untimed = ({ word, ...rest }) => rest;
@@ -78,6 +78,13 @@ export function createPlanActions({ id, calls, load, setUi, focus, get, gone }) 
     setUi({ ask: null });
     focus(OPENER[open.kind]);
   }
+  /** What a yes about one scene sends, and what is said when it is done. */
+  function sceneChange({ kind, sceneId, at, versionId }) {
+    if (kind === 'split') return [() => calls.split(id, sceneId, at, versionId), PLAN.split.done];
+    if (kind === 'twice') return [() => calls.twice(id, sceneId, versionId), PLAN.twice.done];
+    return [() => calls.takeOut(id, sceneId, versionId), PLAN.out.done];
+  }
+
   /** The yes of the open question: it acts on the version he saw when it was asked. */
   async function yes() {
     const open = get().ui.ask;
@@ -87,11 +94,13 @@ export function createPlanActions({ id, calls, load, setUi, focus, get, gone }) 
       return;
     }
     if (open.kind === 'approve' && unsaved()) return;
+    if (open.kind === 'split' && !open.at) return; // no word pressed yet
     setUi({ ask: Object.freeze({ ...open, busy: true }) });
     if (open.kind === 'approve') await write(() => calls.approve(id, open.versionId), approved);
     else if (open.kind === 'again') await write(() => calls.make(id, open.versionId), changed(''));
     else {
-      const done = await write(() => calls.takeOut(id, open.sceneId, open.versionId), changed(PLAN.out.done));
+      const [send, words] = sceneChange(open);
+      const done = await write(send, changed(words));
       if (done && !done.error) setUi({ open: null });
     }
     if (!gone()) focus('main');
@@ -121,11 +130,19 @@ export function createPlanActions({ id, calls, load, setUi, focus, get, gone }) 
     });
   }
 
+  /** The word where the second line starts. */
+  function pickWord(at) {
+    const open = get().ui.ask;
+    if (open?.kind === 'split') setUi({ ask: Object.freeze({ ...open, at }) });
+  }
+
   /** A button of the open scene's tools. */
   function tool(act, value) {
     const scene = sceneOf(get().ui.open);
     if (!scene || busy() || !model().tools.on) return;
-    if (act === 'out') { ask('out', { sceneId: scene.id }); return; }
+    if (act === 'out' || act === 'twice') { ask(act, { sceneId: scene.id }); return; }
+    if (act === 'split') { ask('split', { sceneId: scene.id, at: null }); return; }
+    if (act === 'word') { pickWord(Number(value)); return; }
     if (act === 'save') { save(scene); return; }
     const versionId = model().versionId;
     if (act === 'up' || act === 'down') write(() => calls.move(id, scene.id, act, versionId), changed());
