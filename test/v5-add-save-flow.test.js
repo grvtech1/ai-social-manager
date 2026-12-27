@@ -102,6 +102,16 @@ test('a lost answer: the app is asked what it has, and a file it has is never se
   assert.deepEqual([gone.states(), gone.problems(), gone.store.get().rows[0].unsure], [['failed'], ['offline'], false], 'the app says it does not have it');
 });
 
+test('the app answers that something in it went wrong: the row says that, not that the app is down', async () => {
+  const fault = Object.assign(new Error('Unexpected error. See the job history or logs for details.'), { status: 500, code: 'internal_error' });
+  const r = rig(['a.mp4', 'b.mov'], { 'a.mp4': [fault] });
+  assert.equal((await r.run()).end, 'done');
+  assert.deepEqual([r.states(), r.problems()], [['failed', 'saved'], ['fault', null]]);
+  const kept = rig(['a.mp4'], { 'a.mp4': [{ keptBut: fault }] });
+  await kept.run();
+  assert.deepEqual(kept.states(), ['saved'], 'it has the file after all');
+});
+
 test('a lost answer of an app that cannot be asked: tried again, it is asked first', async () => {
   const r = rig(['a.mp4'], { 'a.mp4': [{ keptBut: lost() }] });
   const down = async () => { throw lost(); };
@@ -125,7 +135,7 @@ test('he leaves: nothing more is sent', async () => {
 
 test('every reason a file was not saved is said in plain words with what to do', () => {
   const say = (key, why = '') => problemWords({ key, why });
-  for (const key of ['full', 'tooBig', 'offline', 'phone', 'unreadable']) assert.match(say(key), /^Not saved: .+\.$/, key);
+  for (const key of ['full', 'tooBig', 'offline', 'fault', 'phone', 'unreadable']) assert.match(say(key), /^Not saved: .+\.$/, key);
   assert.equal(say('failed', 'The app is being updated.'), 'Not saved: The app is being updated.');
   assert.doesNotMatch(say('unreadable'), /FFmpeg/);
 });

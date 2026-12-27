@@ -17,7 +17,7 @@ export async function saveFiles({ store, upload, takes, had, truth, consent, sig
   const put = (list) => store.set(list);
   // Whether a file whose answer was lost is there after all: true, false, or null when the app cannot be asked.
   const arrived = async () => { try { return (await takes()) > had + counts(store.get()).saved; } catch { return null; } };
-  const settle = (id, there) => put(there ? saved(store.get(), id) : failed(store.get(), id, { key: 'offline', why: '', unsure: there === null }));
+  const settle = (id, there, err) => put(there ? saved(store.get(), id) : failed(store.get(), id, { ...(there === null ? { key: 'offline', why: '' } : problemOf(err)), unsure: there === null }));
   let last = null;
   for (let row = waiting(store.get())[0]; row; row = waiting(store.get())[0]) {
     const { id, file } = row;
@@ -30,7 +30,7 @@ export async function saveFiles({ store, upload, takes, had, truth, consent, sig
     const out = await uploadRecording({ calls, file, consent, truth });
     if (signal?.aborted) return { end: 'stopped', last };
     if (HOLDS.includes(out.state)) { put(again(store.get(), id)); return { end: out.state, last }; }
-    if (out.state === 'lost') { settle(id, await arrived()); continue; }
+    if (out.state === 'lost') { settle(id, await arrived(), out.err); continue; }
     if (out.state === 'failed') { put(failed(store.get(), id, problemOf(out.err))); continue; }
     put(saved(store.get(), id));
     last = { state: out.state, text: out.text };

@@ -194,7 +194,7 @@ test('the frame: his tick is empty, only videos the app takes are offered, and t
   assert.match(out, /<input type="checkbox" name="consent">This is me, or I have the person&#39;s written consent\./);
   assert.deepEqual(out.match(/accept="([^"]*)"/)[1].split(','), ['video/mp4', 'video/quicktime', 'video/webm', '.mp4', '.mov', '.webm']);
   assert.match(out, /type="file"[^>]* multiple hidden/);
-  assert.match(words(out), /^What is it about\? You can leave this empty\. It is only a name/);
+  assert.match(words(out), /^What is it about\? It is only a name: you can change it on Post, or leave it empty\./);
   assert.doesNotMatch(String(frameView({ fresh: false })), /name="about"/);
   assert.doesNotMatch(out, / style=/);
 });

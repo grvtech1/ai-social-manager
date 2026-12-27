@@ -2,12 +2,14 @@
 // (record/errors.model.js); the words are for a file he chose. Pure.
 import { ADD } from '../../strings/en.add.js';
 import { fmt } from '../../strings/en.js';
+import { lostReply } from '../../core/write-guard.js';
 import { uploadProblem } from '../record/errors.model.js';
 
 const UNREADABLE = /could not read this media file|does not match/i; // the server's answers for a broken or half-copied video
 
 /** { key, why } of an error from saving a file: a key of ADD.problems. */
 export function problemOf(err) {
+  if (err?.status === 500 && lostReply(err)) return { key: 'fault', why: '' }; // it answered, but cannot say what went wrong
   const { key, why } = uploadProblem(err);
   return key === 'failed' && UNREADABLE.test(why) ? { key: 'unreadable', why: '' } : { key, why };
 }
