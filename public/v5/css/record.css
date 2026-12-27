@@ -106,8 +106,8 @@
 
 /* a low window: a take that waits for Use this take comes first (small picture), what to record and Get ready follow it */
 @media (min-width: 1101px) and (max-height: 700px) {
-  .rec-media { max-height: 104px; }
-  .rec-capture { gap: 8px; }
+  .rec-media { max-height: max(104px, 100vh - 476px); } /* 476 px: all the rest, down to the end of its buttons */
+  .rec-capture { gap: 8px; reading-flow: flex-visual; } /* the Tab key goes as the eye goes */
   .rec-capture:has([data-act="use"]):has([data-act="open"]) > :is(.rec-source, .rec-go) { order: 1; }
   .rec-capture:has([data-act="use"]):has([data-act="open"]) > .rec-review ~ * { order: 2; }
   .rec-capture .rec-takes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
