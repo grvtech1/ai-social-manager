@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { settingsFor } from './helpers.js';
 import { scenario } from './insert-draw-scenarios.js';
 import { addVersion, currentVersion } from '../src/content/store.js';
+import { effectParamsSchema } from '../src/content/package-schema.js';
 import { createHandlers } from '../src/jobs/handlers.js';
 import { windowFixture } from './editor-window-fixture.js';
 import { windowRequest } from '../src/content/editor-window-preview.js';
@@ -296,6 +297,10 @@ test('a zoom keeps a clear gap between his hair and the text of a pop-up above h
   const low = plan([zoom('fx1', 10)], { shape: SHAPE, overlays: [near24(hair + 200)] });
   assert.equal(low.parts[0].scene.camera[0].focus[1], 0);
   assert.match(low.notes.find((n) => n.id === 'fx1').message, /too low/);
+});
+
+test('the page an effect brings with it fits what a package may hold', () => {
+  assert.ok(effectParamsSchema.safeParse({ from: { assetId: 'ast_abc123', text: 'a'.repeat(200) } }).success);
 });
 
 test('a pop-up says how far down its text reaches, so a zoom can stay clear of it', () => {

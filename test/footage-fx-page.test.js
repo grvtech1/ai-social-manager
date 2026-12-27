@@ -7,7 +7,6 @@ import { markSegments } from '../src/footage-fx/core/marks.js';
 import { onScreen, pageAt } from '../src/footage-fx/blocks/page.js';
 import { planFootage } from '../src/footage-fx/index.js';
 import { readEffect } from '../src/footage-fx/registry.js';
-import { effectParamsSchema } from '../src/content/package-schema.js';
 import { ON_PAGE, ON_SCREEN, PAGE, WORDS, anchor, clip, passageOf } from './footage-fx-helpers.js';
 
 const inside = (box, outer, give = 0.01) => box.x >= outer.x - give && box.y >= outer.y - give
@@ -339,6 +338,5 @@ test('the four printed effects can bring a page of their own; left out, they rea
       { assetId: '../x', text: 'a' }, { assetId: 'ast_abc', text: 'a', more: 1 }, 'ast_abc', null];
     for (const value of bad) assert.ok(readEffect({ effect, v: 1, params: { from: value } }).refuse, `${effect} ${JSON.stringify(value)}`);
   }
-  assert.ok(effectParamsSchema.safeParse({ from }).success, 'it fits what a package may hold');
   assert.ok(readEffect({ effect: 'zoom', v: 1, params: { from } }).refuse, 'no other effect has a page');
 });
