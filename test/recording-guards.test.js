@@ -23,15 +23,15 @@ const SENTINEL = 'He is checking this video';
 
 function addTake(db, contentId, words = FIXTURE_WORDS) {
   const id = newId('ast');
-  const meta = { takeLook: { seconds: 65 }, transcript: { source: 'Whisper large-v3 on Kaggle', method: 'asr', clock: 'file', words: words.map((w) => ({ ...w })) } };
+  const meta = { takeLook: { seconds: 65 }, ...(words ? { transcript: { source: 'Whisper large-v3 on Kaggle', method: 'asr', clock: 'file', words: words.map((w) => ({ ...w })) } } : {}) };
   db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at, meta_json) VALUES (?, 'take_video', ?, 'recording.mp4', 'x', 'user_upload', 'owned', '[]', 1, ?, ?, ?)", id, path.join(paths.uploads, `${id}.mp4`), contentId, nowIso(), JSON.stringify(meta));
   return id;
 }
-function recording({ lines = false } = {}) {
+function recording({ lines = false, words = FIXTURE_WORDS } = {}) {
   const db = freshDb();
   const settings = settingsFor(db);
   const { contentId } = createRecording(db, settings, { title: 'Gemini in one minute' });
-  addTake(db, contentId);
+  addTake(db, contentId, words);
   if (lines) startRecordingEdit(db, contentId);
   return { db, settings, contentId };
 }
@@ -110,7 +110,7 @@ test('the note when his own edit exists says his lines were not made again', () 
 // --- 4: a take's failure text is plain ---
 
 test('the not-transcribed reason shows the take\'s failure as plain text, at most 160 characters of it', () => {
-  const f = recording();
+  const f = recording({ words: null }); // a take that has words makes the edit, whatever another take did
   afterTranscribeChain(f.db, f.contentId, { transcribed: 0, where: 'kaggle', notKept: [`my‮ take\n.mp4:\tfailed ${'x'.repeat(300)}`] });
   const reason = reasonOf(f.db, f.contentId);
   assert.match(reason, /^Your recording was not transcribed \(my take \.mp4: failed x+/);

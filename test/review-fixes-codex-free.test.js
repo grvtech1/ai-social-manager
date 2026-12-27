@@ -38,15 +38,16 @@ process.stdout.write(buf.slice(4));
   assert.ok(!stdout.includes('�'), 'no replacement character in decoded output');
 });
 
-test('checkedWhisperResult: rejects transcript whose text contains U+FFFD (corrupted decoding)', () => {
-  const good = { text: 'Aapka data safe hai.', seconds: 2.8, words: [{ text: 'Aapka', start: 0.1, end: 0.5 }, { text: 'data', start: 0.6, end: 1.0 }] };
-  assert.doesNotThrow(() => checkedWhisperResult(good), 'clean transcript must not be rejected');
-  const corrupted = { ...good, text: 'Aapka dat�a safe hai.' };
-  assert.throws(
-    () => checkedWhisperResult(corrupted),
-    (err) => /U\+FFFD|corrupt|encod/i.test(err.message),
-    'transcript with U+FFFD must be rejected',
-  );
+// 28 Dec 2026: a broken character inside a good answer is the model's own (its window was full in the middle of a letter), not the
+// pipe's: that word goes and the rest stays. The pipe's own fault is still found, in the raw answer (asr-faster-whisper.test.js).
+test('checkedWhisperResult: a word with U+FFFD is dropped and the text is made of the words that stay', () => {
+  const words = ['Aapka', 'dat\uFFFDa', 'laptop', 'par', 'safe', 'rehta', 'hai.'].map((text, i) => ({ text, start: i, end: i + 0.5 }));
+  const out = checkedWhisperResult({ text: 'Aapka dat\uFFFDa laptop par safe rehta hai.', seconds: 8, words });
+  assert.equal(out.text, 'Aapka laptop par safe rehta hai.');
+  assert.equal(out.words.length, 6);
+  assert.deepEqual(out.words[1], { text: 'laptop', start: 2, end: 2.5 }, 'the others keep their own times');
+  // The 20 % rule counts it like any other bad word.
+  assert.throws(() => checkedWhisperResult({ text: 'x', seconds: 8, words: words.map((w, i) => (i < 2 ? { ...w, text: '\uFFFD' } : w)) }), /too many invalid/);
 });
 
 // ── Finding #2 ────────────────────────────────────────────────────────────────

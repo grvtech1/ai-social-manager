@@ -8,12 +8,12 @@ import { addVersion, createContentItem, currentVersion, getItem } from './store.
 import { LOCKED, editablePackage } from './presenter-actions.js';
 import { finishedReelOf } from './finished-reel.js';
 import { takesOf } from './takes-job.js';
+import { isHeard } from './takes-heard.js';
 import { hasDraftSteps, trimTakeWords } from './edit-drafts.js';
 import { isFirstEdit, isRecordingOrigin, packageFromRecording, placeholderPackage } from './recording-package.js';
 import { fitting, makeFirstEdit, newTelling } from './first-edit-make.js';
 import { askMeaning } from '../edit/ask-meaning.js';
 import { mergeRetakes, sentencesFromWords } from '../edit/transcript-sentences.js';
-import { savedTranscript } from '../media/transcript.js';
 import { getSettings } from '../core/settings.js';
 import { conflict, invalid } from '../core/errors.js';
 import { canonicalJson, nowIso, truncate } from '../core/util.js';
@@ -69,7 +69,8 @@ const linesKey = (pkg) => canonicalJson({
 /** A first edit from every take, or the newest take as it is: what the recording was made with, else the setting. */
 const fromAll = (db, contentId, settings = getSettings(db)) => (currentVersion(db, contentId)?.package.generation?.firstEdit ?? settings.aiEdit?.firstEdit) === 'all';
 
-const heardTakes = (db, contentId) => takesOf(db, contentId).filter((t) => savedTranscript(t));
+/** The takes with words good enough to cut on, oldest first. */
+export const heardTakes = (db, contentId) => takesOf(db, contentId).filter(isHeard);
 
 /** Every take with heard words, oldest first, each word on the trim's clock: what the first edit reads. */
 const allTakes = (db, contentId) => heardTakes(db, contentId).map((t) => ({ id: t.id, words: trimTakeWords(db, t) })).filter((t) => t.words.length);

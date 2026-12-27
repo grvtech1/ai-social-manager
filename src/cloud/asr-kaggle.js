@@ -13,6 +13,7 @@ import { ffmpeg } from '../media/ffmpeg.js';
 import { listedWord, romaniseToken } from '../media/romanise.js';
 import { skeleton, tokenSim } from '../edit/tokens.js';
 import { AppError } from '../core/errors.js';
+import { assertJobActive } from '../core/job-context.js';
 import { cleanupKaggle } from './kaggle-cleanup.js';
 import { alignedTimesOf, alignDriverPy, resolveAlignerSource } from './align-hindi.js';
 // Re-export so takes-job.js has one import point for all ASR helpers (29 Oct 2026).
@@ -176,7 +177,8 @@ export function romanisedWords(result) {
  * Transcribe `files` ([{ name: a safe file name, path, exclude? }]) on Kaggle. `kaggle`: a client
  * (src/cloud/kaggle.js); `heartbeat` is called while waiting (the job's lease); `track(note)` is
  * called before anything is made on Kaggle and `untrack(note)` once it is confirmed deleted. Returns
- * { results: { [name]: { hindi, english } }, cleanup } — the receipt of the deletion.
+ * { results: { [name]: { hindi, english } }, failed: { [name]: error }, cleanup } — the receipt of the deletion.
+ * A file whose sound cannot be read is left out and named in `failed`; the others go on.
  */
 // 29 Oct 2026: alignerSource — optional 'owner/slug' or bare 'slug' (resolved to owner/slug) of the
 // notebook whose output holds the Hindi aligner model weights. Empty/null = alignment skipped.
@@ -191,12 +193,20 @@ export async function transcribeOnKaggle({ kaggle, files, prompt = '', alignerSo
   track(note);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-asr-'));
   const results = {};
+  const failed = {};
   let cleanup = null;
   try {
     const tokens = [];
     for (const f of files) {
       const flac = path.join(work, `${f.name}.flac`);
-      await ffmpeg(soundArgs(f.path, flac, f.exclude), { timeoutMs: 10 * 60_000 });
+      try {
+        await ffmpeg(soundArgs(f.path, flac, f.exclude), { timeoutMs: 10 * 60_000 });
+      } catch (err) {
+        assertJobActive();
+        failed[f.name] = err;
+        if (Object.keys(failed).length === files.length) throw err; // nothing to hear
+        continue;
+      }
       tokens.push(await kaggle.uploadFile(flac, `${f.name}.flac`));
       heartbeat();
     }
@@ -207,7 +217,7 @@ export async function transcribeOnKaggle({ kaggle, files, prompt = '', alignerSo
       if (!err?.retryable) dataset.created = false;
       throw err;
     });
-    log(`the takes' sound is up as a private Kaggle dataset (${files.length} file${files.length > 1 ? 's' : ''})`);
+    log(`the takes' sound is up as a private Kaggle dataset (${tokens.length} file${tokens.length > 1 ? 's' : ''})`);
     // Kaggle answers 403 while a new dataset is still being created.
     for (let i = 0; i < 60 && !dataset.ready; i += 1) {
       await sleep(pollMs);
@@ -259,5 +269,5 @@ export async function transcribeOnKaggle({ kaggle, files, prompt = '', alignerSo
     log(cleanup.allVerified ? 'Kaggle dataset and notebook deleted (checked)' : `Kaggle cleanup not confirmed yet (checked again later): ${cleanup.pending.join(' | ')}`, null, cleanup.allVerified ? 'info' : 'warn');
     fs.rmSync(work, { recursive: true, force: true });
   }
-  return { results, cleanup };
+  return { results, failed, cleanup };
 }

@@ -67,6 +67,28 @@ test('CPU offline recognition passes Hindi and local paths; returned times keep 
   } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
 });
 
+test('an answer whose letters were cut in two on the way here is refused: the worker writes ASCII only', async () => {
+  const f = installed();
+  try {
+    const run = async () => ({ stdout: JSON.stringify(result).replace('safe', 'sa\uFFFDfe') });
+    await assert.rejects(transcribeFasterWhisper(f.audio, { tools: f.tools, run, timeoutMs: 12000 }), /U\+FFFD/);
+    // The same character as the worker writes it (an escape) is the model's own: only its word goes.
+    const words = Array.from({ length: 6 }, (_, i) => ({ text: i === 3 ? '\uFFFD' : `w${i}`, start: i, end: i + 0.5 }));
+    const own = async () => ({ stdout: JSON.stringify({ text: 'x', seconds: 7, words }).replace('\uFFFD', '\\ufffd') });
+    assert.equal((await transcribeFasterWhisper(f.audio, { tools: f.tools, run: own, timeoutMs: 12000 })).text, 'w0 w1 w2 w4 w5');
+  } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
+});
+
+test('a long take has the time its length needs: three times its sound, never under the given limit', async () => {
+  const f = installed();
+  try {
+    const limits = [];
+    const run = async (_bin, _args, options) => { limits.push(options.timeoutMs); return { stdout: JSON.stringify(result) }; };
+    for (const seconds of [60, 1200]) await transcribeFasterWhisper(f.audio, { tools: f.tools, run, probeAudio: async () => ({ format: { duration: seconds } }) });
+    assert.deepEqual(limits, [15 * 60_000, 60 * 60_000]);
+  } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
+});
+
 test('empty, backwards, non-finite and out-of-duration speech output is rejected', () => {
   assert.equal(checkedWhisperResult(result).words.length, 4, 'positive control');
   // These must still throw: no words at all, truly zero-length (end < start), non-finite times,
@@ -98,6 +120,7 @@ test('recording timing routes selected offline engine and keeps failure visible 
     assert.equal(r.heard.clock, 'file');
     const fail = await hearRecording({ wav: 'recording.wav', language: 'hinglish', settings, transcribe: async () => { throw new Error('missing environment'); } });
     assert.equal(fail.heard, null);
+    assert.equal(fail.error.message, 'missing environment', 'the caller can say why');
     assert.match(fail.note, /unavailable/);
   } finally { if (previous === undefined) delete process.env.ASM_DISABLE_WHISPER; else process.env.ASM_DISABLE_WHISPER = previous; }
 });

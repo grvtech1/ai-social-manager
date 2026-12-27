@@ -44,7 +44,9 @@ import { structuredCall } from '../ai/llm.js';
 import { paths } from '../config.js';
 import { editorSource, editorJoinReady } from './editor-source.js';
 import { assertDiskSpace } from '../ops/prune.js';
-import { invalid, conflict, MissingRequirementError } from '../core/errors.js';
+import { WEAK_SOURCE, WHY, isHeard, isLeftOut, isWeak, whyFailed } from './takes-heard.js';
+import { assertJobActive } from '../core/job-context.js';
+import { invalid, conflict, isDiskFull, MissingRequirementError } from '../core/errors.js';
 import { newId, nowIso, parseJson, sha256File, truncate } from '../core/util.js';
 import { fasterWhisperFiles } from '../media/asr-faster-whisper.js';
 
@@ -97,9 +99,13 @@ export async function sweepAsrLeftovers({ db, kaggle, log = () => {}, now = Date
   return { checked: due.length, cleaned, left: pendingNotes(db).length };
 }
 
-const setMeta = (db, take, patch) => db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...take.meta, ...patch }), take.id);
+/** Adds to what is kept with a take, as it is now: hearing takes minutes, and what he marked meanwhile must stay. */
+function setMeta(db, take, patch) {
+  const now = parseJson(db.get('SELECT meta_json FROM assets WHERE id = ?', take.id)?.meta_json, {});
+  db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...now, ...patch }), take.id);
+}
 
-/** A take's words heard on this PC (romanised), or null: Whisper here, never another service. `hearing` is for the tests. */
+/** A take's words heard on this PC (romanised), or null when it has none; a hearing that failed throws. Whisper here, never another service. `hearing` is for the tests. */
 export async function hearOnPc({ take, pkg, settings, log, hearing = hearRecording }) {
   // Determine the ASR method first — before the (expensive) WAV conversion.
   // If faster-whisper is selected but not installed, fail immediately rather than wasting
@@ -119,8 +125,9 @@ export async function hearOnPc({ take, pkg, settings, log, hearing = hearRecordi
     const keyterms = isRecordingOrigin(pkg) ? [] : [...new Set(pkg.scenes.flatMap((s) => s.narration.match(/\b[A-Z][\w.-]{2,}\b/g) ?? []))].slice(0, 50);
     // The takes' sound stays on this PC here, whatever the caption timing uses (Setup may name Deepgram).
     const local = { ...settings, production: { ...settings.production, timing: { ...settings.production.timing, method } } };
-    const { heard } = await hearing({ wav, language: pkg.language, settings: local, secrets: null, keyterms, log });
-    return heard?.words?.length ? { words: heard.words.map((w) => ({ text: romaniseToken(String(w.text).trim()).replace(/[<>]/g, '').slice(0, 40), start: w.start, end: w.end })).filter((w) => /[\p{L}\p{N}]/u.test(w.text)), engine: heard.engine ?? 'this PC (Whisper)', clock: TRANSCRIPT_CLOCK } : null;
+    const { heard, error } = await hearing({ wav, language: pkg.language, settings: local, secrets: null, keyterms, log });
+    if (!heard && error) throw error;
+    return heard?.words?.length ? { words: heard.words.map((w) => ({ text: romaniseToken(String(w.text).trim()).replace(/[<>]/g, '').slice(0, 40), start: w.start, end: w.end })).filter((w) => /[\p{L}\p{N}]/u.test(w.text)), engine: heard.engine ?? WEAK_SOURCE, clock: TRANSCRIPT_CLOCK } : null;
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }
@@ -128,8 +135,8 @@ export async function hearOnPc({ take, pkg, settings, log, hearing = hearRecordi
 
 /**
  * Keep a transcript with a take (checked like any transcript: in order, inside the take — a word
- * heard past the picture's end is cut to it). Returns { kept: words } or { problem } (the other
- * takes go on).
+ * heard past the picture's end is cut to it). Returns { kept: words } or { problem, why } (the other
+ * takes go on; `why` is a key of WHY).
  * 29 Oct 2026: optional `aligned` is a parallel array to transcript.words with CTC-aligned {s,e}
  * or null per word; filtered and saved alongside the transcript as `transcriptAligned` so the
  * render can use it when production.captions.alignedTimes is on.
@@ -141,14 +148,14 @@ function saveTranscript(db, take, transcript, aligned = null) {
   const kept = pairs.filter(({ w }) => w.start < duration).map(({ w, al }) => ({ w: { ...w, end: Math.min(w.end, duration) }, al }));
   const words = kept.map(({ w }) => w);
   const filteredAligned = aligned ? kept.map(({ al }) => al) : null;
-  if (!words.length) return { problem: 'no words were heard inside the take' };
-  if (words.length > MAX_TRANSCRIPT_WORDS) return { problem: `too long for the app (${words.length} words; at most ${MAX_TRANSCRIPT_WORDS}, about 20 minutes): split it into shorter takes` };
+  if (!words.length) return { problem: 'no words were heard inside the take', why: 'silent' };
+  if (words.length > MAX_TRANSCRIPT_WORDS) return { problem: `too long for the app (${words.length} words; at most ${MAX_TRANSCRIPT_WORDS}, about 20 minutes): split it into shorter takes`, why: 'long' };
   try {
     const t = parseTranscript({ ...transcript, words }, { duration });
-    setMeta(db, take, { transcript: t, ...(filteredAligned ? { transcriptAligned: filteredAligned } : {}) });
+    setMeta(db, take, { transcript: t, transcriptAligned: filteredAligned ?? undefined, notHeard: undefined });
     return { kept: t.words.length };
   } catch (err) {
-    return { problem: `the transcript did not pass the checks (${truncate(err.message, 160)})` };
+    return { problem: `the transcript did not pass the checks (${truncate(err.message, 160)})`, why: 'failed' };
   }
 }
 
@@ -174,82 +181,149 @@ async function markUnheard(db, contentId, ids, { log, measure }) {
   return found;
 }
 
+/** A fault every take would meet (the job was stopped, a tool or a model is missing, the disk is full) goes on up; any other is this take's own. */
+function onlyThisTake(err) {
+  assertJobActive();
+  if (err instanceof MissingRequirementError || isDiskFull(err)) throw err;
+}
+
+/** Each take's look and sound, once. Returns the takes that could not be read: [{ take, err }]; when that is all of them, it throws. */
+async function measureLooks(db, contentId, heartbeat) {
+  const unread = [];
+  for (const take of takesOf(db, contentId).filter((t) => !t.meta.takeLook)) {
+    try {
+      setMeta(db, take, { takeLook: await measureTakeLook(take.path) });
+    } catch (err) {
+      onlyThisTake(err);
+      unread.push({ take, err });
+    }
+    heartbeat();
+  }
+  if (unread.length && unread.length === takesOf(db, contentId).length) throw unread[0].err;
+  return unread;
+}
+
+/** Keeps what was heard with each take, or why it has no words; `notKept` names those for the job's result. */
+function keeper(db, log) {
+  const notKept = [];
+  const miss = (take, why, problem) => {
+    setMeta(db, take, { notHeard: { why, at: nowIso() } });
+    notKept.push(truncate(`${take.original_name}: ${problem}`, 240));
+    log(`take ${take.original_name}: ${problem}`, null, 'warn');
+    return 0;
+  };
+  return {
+    notKept,
+    /** 1 when the words were kept. `aligned` (29 Oct 2026) is parallel to transcript.words: CTC-aligned times or null. */
+    keep(take, transcript, aligned = null) {
+      const r = transcript.words.length ? saveTranscript(db, take, transcript, aligned) : { problem: 'no words were heard', why: 'silent' };
+      return r.kept ? 1 : miss(take, r.why, r.problem);
+    },
+    /** Hearing this take failed: the error for the log, a plain reason for him. */
+    failed(take, err, why = whyFailed(err)) {
+      log(`take ${take.original_name}: ${truncate(String(err?.message ?? err), 300)}`, null, 'warn');
+      return miss(take, why, WHY[why].replace(/^\p{Lu}/u, (c) => c.toLowerCase()).replace(/\.$/, ''));
+    },
+  };
+}
+
+/** The takes to hear now: without words, asked for `again`, or (for his recording's edit) with only the small model's words; not one he left out whole. */
+function takesToHear(db, contentId, pkg, redo) {
+  return takesOf(db, contentId).filter((t) => redo.has(t.id) || (!isLeftOut(t) && (!savedTranscript(t) || (isRecordingOrigin(pkg) && isWeak(t)))));
+}
+
+/** The takes heard on Kaggle: { transcribed, cleanup }, or null when the week of the account he chose is nearly used (its name in the log). */
+async function hearOnKaggle({ db, secrets, settings, contentId, pkg, todo, kept, log, heartbeat, kaggleClient, asr, over }) {
+  const kaggle = kaggleClient ?? await kaggleFor({ secrets, settings, role: 'transcribe', timeoutMs: 120_000 });
+  const clientForOwner = kaggleClient ? null : (who) => kaggleForOwner({ db, secrets, owner: who, timeoutMs: 120_000 });
+  // Asked once: the leftovers sweep and the weekly meter both need the account this client is.
+  const owner = kaggleClient ? null : await kaggle.whoami();
+  await sweepAsrLeftovers({ db, kaggle, log, clientForOwner, owner }).catch((err) => log(`old Kaggle leftovers not checked: ${err.message}`, null, 'warn'));
+  if (over(db, settings, owner)) {
+    log(`Kaggle account ${owner} has nearly used this week's GPU: the takes are transcribed on this PC. Pick another account for transcriptions in Operations → Costs → Kaggle accounts.`, null, 'warn');
+    return null;
+  }
+  const startedAt = nowIso();
+  const prompt = isRecordingOrigin(pkg) ? '' : pkg.scenes.map((s) => s.narration).join(' ');
+  // 29 Oct 2026: pass alignerSource so the kernel attaches the Hindi aligner weights notebook.
+  // A bare slug is resolved inside transcribeOnKaggle against the run's whoami() owner.
+  const alignerSource = settings.production.captions.alignerSource || null;
+  let ran;
+  try {
+    ran = await asr({ kaggle, files: todo.map((t) => ({ name: t.id, path: t.path, exclude: t.meta.exclude ?? [] })), prompt, alignerSource, log, heartbeat, track: trackNote(db), untrack: untrackNote(db) });
+  } finally {
+    // A run that failed used the GPU too: the weekly meter counts it either way.
+    if (owner) recordUsage(db, { owner, kind: 'transcribe', ref: contentId, startedAt, finishedAt: nowIso() });
+  }
+  const { results, failed = {}, cleanup } = ran;
+  let transcribed = 0;
+  for (const take of todo) {
+    const res = results[take.id];
+    // aligned is parallel to romanisedWords(res); null per word when alignment was skipped/failed.
+    transcribed += failed[take.id] ? kept.failed(take, failed[take.id]) : kept.keep(take, { source: ASR_SOURCE, method: 'asr', clock: TRANSCRIPT_CLOCK, words: romanisedWords(res) }, alignedTimesOf(res));
+  }
+  return { transcribed, cleanup: cleanup ? { allVerified: cleanup.allVerified, pending: cleanup.pending } : null };
+}
+
+/** The takes heard on this PC, one after another; one that fails is named and the next goes on. Returns how many got words. */
+async function hearHere({ todo, pkg, settings, kept, log, heartbeat, hear }) {
+  let transcribed = 0;
+  for (const take of todo) {
+    let heard;
+    try {
+      heard = await hear({ take, pkg, settings, log });
+    } catch (err) {
+      onlyThisTake(err);
+      transcribed += kept.failed(take, err);
+      continue;
+    } finally {
+      heartbeat();
+    }
+    transcribed += kept.keep(take, { source: truncate(heard?.engine ?? WEAK_SOURCE, 120), method: 'asr', ...(heard?.clock ? { clock: heard.clock } : {}), words: heard?.words ?? [] });
+  }
+  return transcribed;
+}
+
+const withOfflineModel = (settings) => ({ ...settings, production: { ...settings.production, timing: { ...settings.production.timing, method: 'faster-whisper' } } });
+
 /**
  * Job 'takes.transcribe': every take of the video without a transcript gets one (and the takes named in `again`, a
  * new one: an older transcript that missed some of his speech; with `only`, just those takes), and every take its look and sound. `asr`, `hear`,
- * `kaggleClient`, `measure` are for the tests. Returns { transcribed, where, cleanup, notKept: ["take: why"], unheard: [{ take,
- * takeId, seconds }] }.
+ * `kaggleClient`, `measure`, `localReady`, `over` are for the tests. Returns { transcribed, where, cleanup, notKept: ["take: why"],
+ * unheard: [{ take, takeId, seconds }] } (where: 'kaggle', 'local' = the offline model, 'pc' = the small one, null = nothing to hear;
+ * weekUsed: true when Kaggle had no hours left).
  */
-export async function transcribeTakes({ db, secrets, settings, contentId, again = [], only = null, log = () => {}, heartbeat = () => {}, kaggleClient = null, asr = transcribeOnKaggle, hear = hearOnPc, measure = unheardSpeech }) {
+export async function transcribeTakes({ db, secrets, settings, contentId, again = [], only = null, log = () => {}, heartbeat = () => {}, kaggleClient = null, asr = transcribeOnKaggle, hear = hearOnPc, measure = unheardSpeech, localReady = fasterWhisperFiles, over = (d, s, owner) => Boolean(owner) && overBudget(d, s, owner) }) {
   const pkg = editablePackage(db, contentId, { asStored: true });
   assertDiskSpace(paths.data);
-  for (const take of takesOf(db, contentId).filter((t) => !t.meta.takeLook)) {
-    setMeta(db, take, { takeLook: await measureTakeLook(take.path) });
-    heartbeat();
-  }
-  const redo = new Set(Array.isArray(again) ? again : []);
+  const kept = keeper(db, log);
+  const { notKept } = kept;
   // `only`: these takes and no other (a Studio recording on its own way through AI Edit sends just its own take).
   const limit = Array.isArray(only) ? new Set(only) : null;
-  const todo = takesOf(db, contentId).filter((t) => (!savedTranscript(t) || redo.has(t.id)) && (!limit || limit.has(t.id)));
-  if (!todo.length) return { transcribed: 0, where: null, cleanup: null, notKept: [], unheard: [] };
-  const ids = new Set(todo.map((t) => t.id));
-  const notKept = [];
-  // 29 Oct 2026: aligned is a parallel array to transcript.words with CTC-aligned times or null.
-  const keep = (take, transcript, aligned = null) => {
-    const r = transcript.words.length ? saveTranscript(db, take, transcript, aligned) : { problem: 'no words were heard' };
-    if (r.problem) {
-      notKept.push(truncate(`${take.original_name}: ${r.problem}`, 240));
-      log(`take ${take.original_name}: ${r.problem}`, null, 'warn');
-    }
-    return r.kept ? 1 : 0;
-  };
+  const asked = (id) => !limit || limit.has(id);
+  const unread = await measureLooks(db, contentId, heartbeat);
+  for (const { take, err } of unread.filter((u) => asked(u.take.id))) kept.failed(take, err, 'unread');
+  const redo = new Set(Array.isArray(again) ? again : []);
+  const todo = takesToHear(db, contentId, pkg, redo).filter((t) => asked(t.id) && !unread.some((u) => u.take.id === t.id));
+  if (!todo.length) return { transcribed: 0, where: null, cleanup: null, notKept, unheard: [] };
+  const missed = () => markUnheard(db, contentId, new Set(todo.map((t) => t.id)), { log, measure });
   // His recordings' sound goes to Kaggle only when he turned the cloud on himself (Setup → Advanced, Kaggle), on the
   // account he chose for transcriptions (Operations → Costs); an account whose week is nearly used sends it to this PC.
-  let overQuota = null;
   const offline = settings.production.timing?.method === 'faster-whisper';
+  let weekUsed = false;
   if (!offline && (kaggleClient || cloudConfigured(settings, secrets, 'transcribe'))) {
-    const kaggle = kaggleClient ?? await kaggleFor({ secrets, settings, role: 'transcribe', timeoutMs: 120_000 });
-    const clientForOwner = kaggleClient ? null : (who) => kaggleForOwner({ db, secrets, owner: who, timeoutMs: 120_000 });
-    // Asked once: the leftovers sweep and the weekly meter both need the account this client is.
-    const owner = kaggleClient ? null : await kaggle.whoami();
-    await sweepAsrLeftovers({ db, kaggle, log, clientForOwner, owner }).catch((err) => log(`old Kaggle leftovers not checked: ${err.message}`, null, 'warn'));
-    if (owner && overBudget(db, settings, owner)) overQuota = owner;
-    else {
-      const startedAt = nowIso();
-      const prompt = isRecordingOrigin(pkg) ? '' : pkg.scenes.map((s) => s.narration).join(' ');
-      // 29 Oct 2026: pass alignerSource so the kernel attaches the Hindi aligner weights notebook.
-      // A bare slug is resolved inside transcribeOnKaggle against the run's whoami() owner.
-      const alignerSource = settings.production.captions.alignerSource || null;
-      let ran;
-      try {
-        ran = await asr({ kaggle, files: todo.map((t) => ({ name: t.id, path: t.path, exclude: t.meta.exclude ?? [] })), prompt, alignerSource, log, heartbeat, track: trackNote(db), untrack: untrackNote(db) });
-      } finally {
-        // A run that failed used the GPU too: the weekly meter counts it either way.
-        if (owner) recordUsage(db, { owner, kind: 'transcribe', ref: contentId, startedAt, finishedAt: nowIso() });
-      }
-      const { results, cleanup } = ran;
-      let transcribed = 0;
-      for (const take of todo) {
-        const res = results[take.id];
-        // aligned is parallel to romanisedWords(res); null per word when alignment was skipped/failed.
-        transcribed += keep(take, { source: ASR_SOURCE, method: 'asr', clock: TRANSCRIPT_CLOCK, words: romanisedWords(res) }, alignedTimesOf(res));
-      }
-      const unheard = await markUnheard(db, contentId, ids, { log, measure });
-      return { transcribed, where: 'kaggle', cleanup: cleanup ? { allVerified: cleanup.allVerified, pending: cleanup.pending } : null, notKept, unheard };
-    }
+    const ran = await hearOnKaggle({ db, secrets, settings, contentId, pkg, todo, kept, log, heartbeat, kaggleClient, asr, over });
+    if (ran) return { transcribed: ran.transcribed, where: 'kaggle', cleanup: ran.cleanup, notKept, unheard: await missed() };
+    weekUsed = true;
   }
+  // Without Kaggle the offline model hears them when it is installed: good enough to cut on, as this PC's small model is not.
+  const local = offline || localReady();
   if (offline) log('offline faster-whisper selected: takes stay on this PC; CPU int8, no Kaggle or cloud fallback');
-  else if (overQuota) log(`Kaggle account ${overQuota} has nearly used this week's GPU: the takes are transcribed on this PC with Whisper (weaker on Hinglish). Pick another account for transcriptions in Operations → Costs → Kaggle accounts.`, null, 'warn');
-  else log('the cloud is off (Setup → Advanced, Kaggle): the takes are transcribed on this PC with Whisper (weaker on Hinglish)', null, 'warn');
-  let transcribed = 0;
-  // A take heard again keeps its Kaggle transcript rather than get this PC's weaker one.
-  for (const take of todo.filter((t) => offline || !savedTranscript(t))) {
-    const heard = await hear({ take, pkg, settings, log });
-    heartbeat();
-    transcribed += keep(take, { source: truncate(heard?.engine ?? 'this PC (Whisper)', 120), method: 'asr', ...(heard?.clock ? { clock: heard.clock } : {}), words: heard?.words ?? [] });
-  }
-  const unheard = await markUnheard(db, contentId, ids, { log, measure });
-  return { transcribed, where: offline ? 'local' : 'pc', cleanup: null, notKept, unheard };
+  else log(`${weekUsed ? 'no Kaggle hours left this week' : 'the cloud is off (Setup → Advanced, Kaggle)'}: the takes are transcribed on this PC with ${local ? 'the offline model' : 'Whisper (weaker on Hinglish)'}`, null, 'warn');
+  // Not his choice: a take heard again keeps words that are better than what would come now.
+  const better = (t) => !offline && isHeard(t) && (!local || savedTranscript(t).provenance.source === ASR_SOURCE);
+  const transcribed = await hearHere({ todo: todo.filter((t) => !better(t)), pkg, settings: local ? withOfflineModel(settings) : settings, kept, log, heartbeat, hear });
+  return { transcribed, where: local ? 'local' : 'pc', cleanup: null, notKept, unheard: await missed(), ...(weekUsed ? { weekUsed } : {}) };
 }
 
 /** Preserve the recognizer provenance when local/cloud takes are joined. */
