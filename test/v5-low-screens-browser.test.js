@@ -189,12 +189,12 @@ test('the other screens in a 1280 x 580 window', { skip, timeout: 900_000 }, asy
     });
   }
 
-  await t.test('2. Make, all ready: the first shot is whole; why and the way to captions share a row; 10e: the looks switch is one line', async () => {
-    const found = await both('make-ready', { shot: '.mk-shot .mk-fr', why: '#mk-next-why', captions: '.mk-next a', one: '[data-mode="one"]', mix: '[data-mode="mix"]' },
+  await t.test('2. Make, all ready: the first shot is whole; the way to captions stands beside the next step; 10e: the looks switch is one line', async () => {
+    const found = await both('make-ready', { shot: '.mk-shot .mk-fr', why: '#mk-next-why', captions: '.mk-next a', press: '.mk-next > .btn', one: '[data-mode="one"]', mix: '[data-mode="mix"]' },
       () => openMake('ai', '.mk-shot'));
     allWhole({ shot: found.shot }, 'make-ready');
     const middle = (b) => (b.top + b.bottom) / 2;
-    assert.ok(Math.abs(middle(found.why) - middle(found.captions)) < 12, `two rows: ${q([found.why, found.captions])}`);
+    assert.ok(Math.abs(middle(found.press) - middle(found.captions)) < 8 && found.why.top >= found.press.bottom, `one row under the button, not two: ${q([found.press, found.captions, found.why])}`);
     for (const [width, height] of [[1440, 900], [1280, 580]]) {
       await size(page, width, height);
       await openMake('ai', '.mk-shot');
@@ -249,6 +249,38 @@ test('the other screens in a 1280 x 580 window', { skip, timeout: 900_000 }, asy
       await sleep(400);
     });
     allWhole(twice, 'say it again');
+  });
+
+  await t.test('4b. picture plan on a phone: the answers of a question end above the bar that stands at the foot', async () => {
+    await size(page, 390, 844);
+    /** Scene `at` from the end, its tool `tool` brought just above the bar, as far down as a thumb can still press it. */
+    const open = async (tool) => {
+      await go(`#/plan/${seed.split}`, "!!document.querySelector('.pl-strip .pl-print')");
+      await click(page, `[data-scene="${await page.evalJs("[...document.querySelectorAll('.pl-strip .pl-print')].at(-1).dataset.scene")}"]`);
+      await page.wait("!!document.querySelector('.pl-sheet')");
+      await page.evalJs(`(() => { const b = document.querySelector('.pl-sheet [data-tool=${tool}]'); scrollBy(0, b.getBoundingClientRect().bottom - document.querySelector('.pl-dock').getBoundingClientRect().top + 4); })()`);
+      await sleep(600);
+      console.log(`MEASURE phone ${tool} disabled ${await page.evalJs(`document.querySelector('.pl-sheet [data-tool=${tool}]').disabled`)}`);
+      await click(page, `[data-tool="${tool}"]`);
+      await page.wait("!!document.querySelector('.pl-ask .acts')");
+      await sleep(600);
+    };
+    const ends = async (name) => {
+      const found = await page.evalJs("(() => ({ answers: Math.round(document.querySelector('.pl-ask .acts').getBoundingClientRect().bottom), bar: Math.round(document.querySelector('.pl-dock').getBoundingClientRect().top) }))()");
+      console.log(`MEASURE phone ${name} ${q(found)}`);
+      await view(page, name);
+      return [name, found];
+    };
+    await open('split');
+    const opened = await ends('plan-split-open');
+    const words = await page.evalJs("document.querySelectorAll('.pl-ask [data-tool=word]').length");
+    await click(page, `[data-tool="word"][data-value="${Math.ceil(words / 2)}"]`);
+    await page.wait("!!document.querySelector('.pl-halves')");
+    await sleep(600);
+    const picked = await ends('plan-split-picked');
+    await open('twice');
+    const twice = await ends('plan-twice-phone');
+    for (const [name, found] of [opened, picked, twice]) assert.ok(found.answers <= found.bar, `${name}: the answers end at ${found.answers}, the bar begins at ${found.bar}`);
   });
 
   await t.test('5. Your files, Delete: the whole question with both buttons comes into sight', async () => {
