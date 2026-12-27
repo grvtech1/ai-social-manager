@@ -3,7 +3,7 @@ import { defaultPick, folded, drawModel, nextPick, metricsFor } from './draw.mod
 import { bestModel } from './best.model.js';
 import { drawBody, drawSaid, freshView } from './draw.view.js';
 import { seriesNames } from './groups.model.js';
-import { groupsBody } from './groups.view.js';
+import { groupsAnswer, groupsBody } from './groups.view.js';
 
 const DRAW_PLATFORM = 'data-draw-platform';
 const DRAW_METRIC = 'data-draw-metric';
@@ -31,6 +31,8 @@ export function createDraw({ view, posts, byPlatform, draw, live, now, series: l
   function groups() {
     const wasOpen = [...view.querySelectorAll('#rg-body details[open]')].map(d => d.dataset.fold);
     if (!put('#rg-body', () => groupsBody(posts, pick, series))) return;
+    const answer = view.querySelector('[data-answer="groups"]'); // the closed line speaks of the same platform and number
+    if (answer) answer.textContent = `· ${groupsAnswer(posts, pick, series)}`;
     for (const fold of view.querySelectorAll('#rg-body details')) if (wasOpen.includes(fold.dataset.fold)) fold.open = true;
   }
 

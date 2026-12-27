@@ -105,6 +105,16 @@ test('the polished screens', { skip, timeout: 540_000 }, async (t) => {
         const tops = await page.evalJs('[".hm .choose-make", ".hm .id-ways"].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().top))');
         assert.ok(Math.abs(tops[0] - tops[1]) < 12, `the line under the box and the stories share a line: ${tops}`);
       }
+      if (width !== 1440) {
+        const room = await page.evalJs(`(() => { const f = document.querySelector('#topic'); const s = getComputedStyle(f); const c = document.createElement('canvas').getContext('2d'); c.font = s.fontWeight + ' ' + s.fontSize + ' ' + s.fontFamily;
+          return { words: Math.ceil(c.measureText(f.placeholder).width), field: Math.floor(f.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)) }; })()`);
+        t.diagnostic(`PLACEHOLDER ${width}: ${room.words} px of ${room.field} px`);
+        assert.ok(room.words <= room.field, `the example fits whole in the field at ${width}: ${JSON.stringify(room)}`);
+      }
+      if (width === 390) {
+        const gap = await page.evalJs('Math.round(document.querySelector("#day-slot").getBoundingClientRect().top - document.querySelector(".hnow .acts").getBoundingClientRect().bottom)');
+        assert.ok(gap >= 24, `air between the card and the date: ${gap} px`);
+      }
       await shot(`polish-home-${width}`);
       await page.guards(width);
     }
