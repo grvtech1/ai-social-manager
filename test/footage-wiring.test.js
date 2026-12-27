@@ -192,7 +192,8 @@ test('after a change of the captions only, the effects drawn before are used aga
   let pictures = 0;
   // the real drawing, on the processor: a machine without a graphics chip keeps its parts when that was asked for
   const draw = (job) => renderFootageParts({ ...job, forceSoftware: true, freeMb: async () => 10_000, beforeFrame: () => { pictures += 1; } });
-  const made = await video('kept', [{ effect: 'zoom', scene: 3, first: 1 }, { effect: 'whip', scene: 2, first: 0 }]);
+  // an effect under the captions and one over them, as in the whip test above
+  const made = await video('kept', [PAGE, { effect: 'whip', scene: 2, first: 3 }]);
   const first = await render(made, { draw });
   assert.deepEqual(first.notes.filter((n) => !n.drawn), [], first.lines.join('\n'));
   assert.ok(pictures > 0, 'the first render draws');
