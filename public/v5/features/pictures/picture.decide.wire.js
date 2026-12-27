@@ -2,7 +2,7 @@
 // load, typing, a change of place or Enter (the link field is not in a form). One press of a button that sends is let through once (core/write-guard.js).
 import { createWriteGuard } from '../../core/write-guard.js';
 
-const OPENS = new Set(['approve', 'post', 'reject', 'again', 'rewrite', 'redraw']);
+const OPENS = new Set(['approve', 'anyway', 'post', 'reject', 'again', 'rewrite', 'redraw']);
 const SENDS = new Set([...OPENS, 'confirm', 'mark']);
 
 /** ui = { markOpen, markPlatform, markUrl }: what he did in the "I posted it myself" box, kept across redraws. Returns { opener() }. */

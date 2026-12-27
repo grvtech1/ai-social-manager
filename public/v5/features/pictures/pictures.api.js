@@ -23,6 +23,8 @@ export const picturesApi = (api, id, seen = () => undefined) => {
   const versioned = (body = {}) => { const expectedHash = seen(); return typeof expectedHash === 'string' && expectedHash ? { ...body, expectedHash } : body; };
   return Object.freeze({
     approve: () => send('approve', versioned()),
+    /** Only for a short guide whose letters are small on a phone: he approves it all the same. */
+    approveSmall: () => send('approve', versioned({ smallText: true })),
     reject: (reason) => send('reject', { reason }),
     postBoth: () => send('publishAll', versioned()),
     postInstagram: () => send('publish', versioned()),

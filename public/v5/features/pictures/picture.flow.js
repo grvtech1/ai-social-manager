@@ -101,6 +101,7 @@ export function createFlow({ calls, detail, reload, onChange = () => {}, block =
       return;
     }
     if (kind === 'approve' && c.main?.key === 'approve' && !c.main.disabled) { await send('approve', calls.approve, PIC.done.approved, (d) => d.state === 'approved'); return; }
+    if (kind === 'anyway' && c.main?.anyway) { await send('approve', calls.approveSmall, PIC.done.approved, (d) => d.state === 'approved'); return; }
     if (kind === 'post' && c.main?.key === 'post' && !c.main.disabled) { set({ ask: { kind: 'post', platforms: [...c.main.platforms] }, error: '', done: '', focus: 'ask' }); return; }
     if (kind === 'reject' && c.reject) { set({ ask: { kind: 'reject' }, error: '', done: '', focus: 'ask' }); return; }
     if (kind === 'again' && c.again) { set({ ask: { kind: 'again', sentAt: c.again.sentAt }, error: '', done: '', focus: 'ask' }); }

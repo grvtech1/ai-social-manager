@@ -16,7 +16,8 @@ import { whileAlive } from './picture.alive.js';
 import { mountEditing } from './picture.edit.mount.js';
 import { patch } from './picture.edit.paint.js';
 import { againMoreView } from './again.view.js';
-import { docOf } from './picture.doc.model.js';
+import { docOf, fieldsOf } from './picture.doc.model.js';
+import { fieldFor } from './small.model.js';
 import { asLeft, keptSlides, pictureAt, shownOf } from './arrange.prints.js';
 import { mountArrange } from './arrange.mount.js';
 import { aroundRow } from './arrange.paint.js';
@@ -136,6 +137,24 @@ export async function mountPicture(view, id) {
       view.removeAttribute('aria-busy');
     }
   }
+
+  /** A note about small letters was pressed: that slide's words open (an approved post asks first), with the caret in the box it names. */
+  function openWords(note) {
+    const editor = edit?.editor;
+    if (!editor || !note || note.slide === null || !editor.view().can) return;
+    active = Math.max(0, Math.min(note.picture, model.total - 1));
+    const key = fieldFor(fieldsOf(editor.doc(), note.slide), note.part);
+    editor.stand(note.slide);
+    const v = editor.view();
+    if (v.locked) { editor.askUnlock(); return; }
+    if (v.open) editor.show(note.slide); else editor.open();
+    paint();
+    view.querySelector(`#pic-f-slide-${note.slide}-${key}`)?.focus();
+  }
+  view.addEventListener('click', (ev) => {
+    const small = ev.target.closest('[data-small]');
+    if (small) openWords(model?.small[Number(small.dataset.small)]);
+  }, { signal: stop.signal });
 
   view.addEventListener('click', (ev) => { if (ev.target.closest('[data-act="retry"]')) open(); }, { signal: stop.signal });
   // A picture whose file is gone says so instead of showing a broken image.

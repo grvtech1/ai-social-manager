@@ -31,3 +31,7 @@
 .pic-ph-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pic-ph-acts .btn { min-height: 44px; }
 .pic-ph-acts .link { display: inline-flex; align-items: center; min-height: 44px; }
+
+/* small letters: the note itself is the press */
+.pic-small { display: block; width: 100%; min-height: 44px; border: 0; text-align: left; font: inherit; font-size: var(--fs-help); cursor: pointer; }
+.pic-small u { font-weight: 700; text-underline-offset: 3px; }

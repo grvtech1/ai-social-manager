@@ -5,6 +5,7 @@ import { icon } from '../../ui/icons.js';
 import { PIC } from '../../strings/en.pictures.js';
 import { fmt } from '../../strings/en.js';
 import { MAKE } from '../../strings/en.pictures-make.js';
+import { MORE } from '../../strings/en.pictures-more.js';
 
 const S = PIC.slide;
 const label = (n, total) => fmt(S.label, { n, total });
@@ -28,7 +29,15 @@ const captionView = (m) => html`<section class="pic-caption" aria-labelledby="pi
 
 const keyLink = html` <a class="link" href="#/settings/accounts?field=gemini_api_key">${MAKE.writing.key}</a>`;
 
-const notesView = (m) => html`${m.issues.map((x) => html`<p class="pic-note">${fmt(PIC.issues, { text: x })}</p>`)}${m.fixedForm && m.key === 'review' ? html`<p class="pic-note">${MAKE.writing.form}${keyLink}</p>` : ''}${m.why ? html`<p class="pic-note pic-why">${m.why}${m.needsKey ? keyLink : ''}</p>` : ''}`;
+/** A note about a slide. With words of his on it, the note itself is the press that opens them. */
+const smallView = (x, i, canWrite) => {
+  if (x.text === null) return html`<p class="pic-note">${fmt(PIC.issues, { text: x.issue })}</p>`;
+  return canWrite && x.slide !== null
+    ? html`<button type="button" class="pic-note pic-small" data-small="${i}" data-focus="small-${i}">${x.text} <u>${MORE.small.press}</u></button>`
+    : html`<p class="pic-note">${x.text}</p>`;
+};
+
+const notesView = (m, canWrite) => html`${m.small.map((x, i) => smallView(x, i, canWrite))}${m.fixedForm && m.key === 'review' ? html`<p class="pic-note">${MAKE.writing.form}${keyLink}</p>` : ''}${m.why ? html`<p class="pic-note pic-why">${m.why}${m.needsKey ? keyLink : ''}</p>` : ''}`;
 
 /** The post. `active` = the slide on show (0-based). `next`, `bar` and `ask` = the decide view's parts (picture.decide.view.js), drawn into their slots; `edit` = { section, caption, ask } of picture.edit.view.js.
  * `desk` = the slides laid out to be changed (arrange.view.js): they take the place of the post. */
@@ -36,7 +45,7 @@ export function pictureView(m, { active = 0, next = '', bar = '', ask = '', edit
   const at = Math.min(Math.max(0, active), Math.max(0, m.total - 1));
   const strip = m.total > 1 ? html`<ol class="pic-strip" aria-label="${S.strip}">${m.slides.map((s) => thumbView(s, at))}</ol>` : '';
   const post = desk ? '' : html`<div class="pic-post"${m.making ? html` aria-busy="true"` : ''}>${strip}<div class="pic-stage" role="group" aria-roledescription="carousel" aria-label="${S.stage}" tabindex="0">${frameView(m, at)}${navView(m, at)}</div>
-<div class="pic-side">${edit?.section ?? ''}${edit?.caption ?? captionView(m)}${notesView(m)}<div class="pic-next" id="pic-next">${next}</div></div></div>`;
+<div class="pic-side">${edit?.section ?? ''}${edit?.caption ?? captionView(m)}${notesView(m, edit?.canWrite === true)}<div class="pic-next" id="pic-next">${next}</div></div></div>`;
   return html`<div class="wrap pic-page">${topView(m)}
 ${desk ?? post}
 <div class="pic-bar" id="pic-bar">${edit?.bar ?? bar}</div><div id="pic-ask">${ask}</div><div id="pic-edit-ask">${edit?.ask ?? ''}</div></div>`;

@@ -7,6 +7,7 @@ import { MAKE } from '../../strings/en.pictures-make.js';
 import { fmt } from '../../strings/en.js';
 import { stateWord } from './pictures.list.model.js';
 import { isSetAside } from './again.model.js';
+import { smallLetters } from './small.model.js';
 
 const S = PIC.slide;
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -50,6 +51,7 @@ export function pictureModel(d, { keep = [] } = {}) {
     slides: Object.freeze(slides), total: slides.length, dimmed: reused, noSlides: slides.length === 0,
     caption: typeof d.caption === 'string' ? d.caption : null,
     issues: Object.freeze((Array.isArray(d.renderIssues) ? d.renderIssues : []).filter((x) => typeof x === 'string' && x.trim())),
+    small: smallLetters(d),   // the same notes, with the slide each one is about
     why: whyOf(d),
     links: Object.freeze({ instagram: safeLink(d.igUrl), facebook: safeLink(d.fbUrl), youtube: safeLink(d.ytUrl) }),
   });

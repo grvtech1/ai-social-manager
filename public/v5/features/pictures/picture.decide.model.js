@@ -7,6 +7,7 @@ import { fmt } from '../../strings/en.js';
 import { MAKE } from '../../strings/en.pictures-make.js';
 import { isPosted, rowsOf } from './picture.rows.model.js';
 import { canWriteAgain, isSetAside } from './again.model.js';
+import { smallOnPhone } from './small.model.js';
 
 const A = PIC.act;
 const N = PIC.next;
@@ -66,7 +67,8 @@ function mainOf(step, d, m, rows, { held, busy, blocked }) {
   if (step === 'making' && d.spec) return { key: 'approve', label: A.approve, disabled: true, reason: PIC.edit.approveDrawing, platforms: [] };
   if (step === 'review') {
     const reason = blocked || (!d.spec ? PIC.rows.noSpec : m.noSlides ? PIC.slide.none : null);
-    return { key: 'approve', label: busy === 'approve' ? A.approving : A.approve, disabled: Boolean(reason) || Boolean(busy) || Boolean(held), reason: held || reason, platforms: [] };
+    const small = reason || held || busy ? '' : smallOnPhone(d); // a short guide with small letters: Approve says so, and he may all the same
+    return { key: 'approve', label: busy === 'approve' ? A.approving : A.approve, disabled: Boolean(reason || small) || Boolean(busy) || Boolean(held), reason: held || reason || small || null, platforms: [], ...(small ? { anyway: true } : {}) };
   }
   if (step === 'failed' || step === 'drawingStopped') return wayOut(d, { held, busy });
   if (!['approved', 'publishingStopped', 'partly'].includes(step)) return null;
