@@ -16,6 +16,8 @@ export const isSingle = (raw) => raw?.spec?.format === 'single';
 /** The server names undoSteps only while the design tools are on. */
 export const designOn = (raw) => typeof raw?.undoSteps === 'number';
 const classic = (raw) => (raw?.template ?? 'classic') === 'classic';
+/** Is "one picture from a slide" on offer for this post? */
+export const canMakeOne = (raw) => !isSingle(raw) && designOn(raw) && classic(raw);
 
 /** How the server names slide `i`: its id, or its number for a slide saved before ids. */
 export const slideRef = (doc, i) => doc?.slides?.[i]?.id ?? `legacy-${i + 1}`;
@@ -67,7 +69,12 @@ export function createAlt({ calls, editor, reload, raw, kept, onChange = () => {
   const set = (patch) => { st = Object.freeze({ ...st, ...patch }); onChange(st); };
   const held = () => String(raw()?.spec?.altText ?? '');
   const dirty = () => st.text !== null && st.text.trim() !== held().trim();
-  const settle = () => { kept.keep(''); set({ text: null, busy: false, say: S.altSaved, bad: false }); };
+  /** `sent` is in the app now. What he typed after pressing Save stays in the box and in this browser, unsaved. */
+  const settle = (sent) => {
+    if (st.text !== null && st.text.trim() !== sent) { kept.keep(st.text); set({ busy: false, say: S.altSavedPart, bad: false }); return; }
+    kept.keep('');
+    set({ text: null, busy: false, say: S.altSaved, bad: false });
+  };
   const refuse = (say) => set({ busy: false, say, bad: true });
 
   async function save() {
@@ -83,18 +90,18 @@ export function createAlt({ calls, editor, reload, raw, kept, onChange = () => {
     try { await calls.saveAlt({ caption, hashtags, altText: text }); } catch (err) {
       await reload().catch(() => {});
       if (!lostReply(err)) refuse(fmt(S.altFailed, { why: whyText(err) }));
-      else if (held().trim() === text) settle();
+      else if (held().trim() === text) settle(text);
       else refuse(S.altUnsure);
       return;
     }
     await reload().catch(() => {});
-    settle();
+    settle(text);
   }
 
   return Object.freeze({
     state: () => st,
     /** Silent: the box already shows it. */
-    typed(value) { if (st.busy) return; st = Object.freeze({ ...st, text: String(value ?? '').slice(0, ALT_MAX), say: '', bad: false }); kept.keep(dirty() ? st.text : ''); },
+    typed(value) { st = Object.freeze({ ...st, text: String(value ?? '').slice(0, ALT_MAX), say: '', bad: false }); kept.keep(dirty() ? st.text : ''); },
     dirty,
     /** Why Approve must wait. */
     block: () => (isSingle(raw()) && dirty() ? S.altUnsaved : ''),
