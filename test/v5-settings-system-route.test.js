@@ -312,7 +312,7 @@ test('a phone address is read-only from the start: 30 words rows, no control, on
   assert.match(r.view.innerHTML, /Change this at the laptop/);
   const panel = r.view.innerHTML.match(SYSTEM_PANEL)[0];
   assert.equal([...panel.matchAll(/class="set-ro"/g)].length, 30);
-  assert.doesNotMatch(panel, /<input|<select|<textarea|role="switch"|<button/);
+  assert.doesNotMatch(panel, /<input|<select|<textarea|role="switch"|<button(?! type="button" class="tlink" data-jump)/); // the jumps to a part of the sheet change nothing
   assert.doesNotMatch(r.view.innerHTML, /data-act="save"/);
   r.type('backup.keep', '12');
   r.flip('risoReels.enabled');
