@@ -73,3 +73,9 @@
 .pic-single .link, .pic-alt .link { display: inline-flex; align-items: center; min-height: 44px; }
 .pic-alt { display: grid; gap: 8px; }
 .pic-alt .btn { justify-self: start; min-height: 44px; }
+
+/* a low window, the slides: the title and the two picture buttons of the photo part stand in one row, above the bar */
+@media (min-width: 1101px) and (max-height: 700px) {
+  .pic-arr .pic-more:has(> .pic-more-acts) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding-block: 8px; }
+  .pic-arr .pic-more:has(> .pic-more-acts) > p { flex-basis: 100%; }
+}
