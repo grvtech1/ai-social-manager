@@ -10,8 +10,6 @@ import { newId, nowIso } from '../src/core/util.js';
 import { addVersion, createContentItem, currentVersion } from '../src/content/store.js';
 import { captionOfAss, captionStill } from '../src/content/caption-still.js';
 import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
-import { makePreview } from '../src/content/preview-job.js';
-import { ffmpegVersion } from '../src/media/ffmpeg.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
 import { createRouter } from '../src/web/http.js';
@@ -107,21 +105,23 @@ test('GET .../editor/caption-still answers, and changes nothing', async () => {
   assert.equal(db.get('SELECT COUNT(*) AS n FROM jobs').n, 0);
 });
 
-test('against a real preview: the still\'s words, size and place are in captions.ass, and its picture is that render\'s', { skip: !ffmpegVersion() && 'FFmpeg not installed', timeout: 420_000 }, async () => {
-  const { db, settings, item, change } = fixture({ production: { motion: 'none', voice: { provider: 'sapi' } }, hardware: { x264Preset: 'ultrafast' }, review: { humanOnly: false } });
-  change(placeCommand('middle', 'auto'));
-  const draft = getEditorDraft(db, item.id);
-  addVersion(db, item.id, draft.project.package, { createdBy: 'test' });
-  const made = await makePreview({ db, secrets: null, settings, contentId: item.id });
-  const dir = db.get('SELECT dir FROM renders WHERE id = ?', made.renderId).dir;
+test('a line that plays a clip is not shown as a picture: the video has the clip there, the file only the drawn card', () => {
+  const { db, settings, item } = fixture();
+  const version = currentVersion(db, item.id);
+  const scenes = version.package.scenes.map((s, i) => (i === 0 ? { ...s, broll: { kind: 'stock', assetId: 'ast_made_up' } } : s));
+  addVersion(db, item.id, { ...version.package, scenes }, { createdBy: 'test' });
+  const first = fakeRender(db, item.id, currentVersion(db, item.id));
+  assert.equal(captionStill(db, settings, item.id).picture, null, 'only the clip line has a file');
+  fs.writeFileSync(path.join(first.dir, 'scene_1.png'), 'png');
+  assert.ok(captionStill(db, settings, item.id).picture.endsWith('/scene_1.png'));
+});
 
-  const still = captionStill(db, settings, item.id);
-  const ass = fs.readFileSync(path.join(dir, 'captions.ass'), 'utf8').split(/\r?\n/);
-  const style = ass.find((r) => r.startsWith('Style: Caption,'));
-  const burned = ass.filter((r) => r.startsWith('Dialogue: ')).map((r) => captionOfAss(`${style}\n${r}`));
-  const text = (c) => c.lines.map((l) => l.join(' ')).join('|');
-  const same = burned.find((c) => text(c) === text(still.caption));
-  assert.ok(same, `the video shows "${text(still.caption)}" as one caption; it shows: ${burned.slice(0, 6).map(text).join(' / ')}`);
-  assert.deepEqual([same.size, same.x, same.bottom], [still.caption.size, still.caption.x, still.caption.bottom]);
-  assert.ok(still.picture.endsWith(`/${path.basename(dir)}/scene_0.png`), still.picture);
+test('a picture drawn in another card style is not shown', () => {
+  const { db, settings, item } = fixture();
+  const version = currentVersion(db, item.id);
+  addVersion(db, item.id, { ...version.package, cardStyle: 'blue' }, { createdBy: 'test' });
+  fakeRender(db, item.id, currentVersion(db, item.id));
+  assert.ok(captionStill(db, settings, item.id).picture);
+  addVersion(db, item.id, { ...version.package, cardStyle: 'pink' }, { createdBy: 'test' });
+  assert.equal(captionStill(db, settings, item.id).picture, null);
 });

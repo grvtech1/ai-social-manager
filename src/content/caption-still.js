@@ -3,9 +3,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildAss, captionKeyTerms, chunkNarration, cueFitter, lineFitter, mergeShortCues, timeChunks } from '../media/captions.js';
-import { withCardStyle } from '../media/card-style.js';
+import { cardStyleId, withCardStyle } from '../media/card-style.js';
 import { faceCaptionZone } from '../media/face-caption-zone.js';
-import { chooseLayout, splitOrderOf } from '../media/render.js';
+import { chooseLayout, clipSourceFor, splitOrderOf } from '../media/render.js';
 import { H, W, layoutFrame, splitFrame } from '../media/slides.js';
 import { paths } from '../config.js';
 import { insideDir } from '../core/safe-paths.js';
@@ -38,11 +38,21 @@ export function captionOfAss(ass) {
 
 const drawnFrom = (scene) => canonicalJson({ narration: scene.narration, visual: scene.visual ?? null, broll: scene.broll ?? null });
 
+/** A line whose moving footage, web page or motion card the video shows: its scene_i.png is only the card drawn round or under it. */
+const showsClip = (db, scene) => {
+  const src = clipSourceFor(db, scene);
+  return src.kind !== 'visual' && !(src.kind === 'media' && !/video|recording/.test(src.asset?.kind ?? ''));
+};
+
 /** The newest picture the renderer drew of a line that still reads and looks the same: { scene, file, timings } or null. */
-function pictureOf(rows, pkg) {
+function pictureOf(db, settings, rows, pkg) {
+  const style = cardStyleId(settings, pkg);
   for (const row of rows) {
-    const then = parseJson(row.package_json, {}).scenes ?? [];
+    const made = parseJson(row.package_json, {});
+    if (cardStyleId(settings, made) !== style) continue;
+    const then = made.scenes ?? [];
     for (const scene of pkg.scenes) {
+      if (showsClip(db, scene)) continue;
       const i = then.findIndex((s) => s.id === scene.id && drawnFrom(s) === drawnFrom(scene));
       if (i < 0 || !row.dir) continue;
       const file = path.join(row.dir, `scene_${i}.png`);
@@ -74,7 +84,7 @@ export function captionStill(db, given, contentId) {
      WHERE r.content_id = ? AND r.status IN ('succeeded', 'preview') ORDER BY r.created_at DESC, r.rowid DESC LIMIT ?`,
     contentId, RECENT,
   );
-  const found = presenter ? null : pictureOf(rows, pkg);
+  const found = presenter ? null : pictureOf(db, given, rows, pkg);
 
   const layout = chooseLayout(db, settings, pkg);
   const face = layout === 'face' || layout === 'mixed';
