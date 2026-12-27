@@ -114,6 +114,12 @@ function hookPickOf(db, contentId, pkg) {
  * The answer of GET /api/content/:id/looks. `canWrite` is false on the phone. 404 for an unknown video. `hookAnswers` (default off)
  * adds each hook's answer line, supported and why: it reads the sources, so only the Script screen asks.
  */
+/** His camera or photo script with nothing recorded yet: recording is the next step (the Script screen's black button). */
+function recordNext(db, contentId, pkg) {
+  if (!['camera', 'photo'].includes(pkg?.presenter?.mode) || pkg.presenter.assetId) return false;
+  return !db.get("SELECT 1 FROM assets WHERE content_id = ? AND kind IN ('take_video', 'audio_narration', 'presenter_video') LIMIT 1", contentId);
+}
+
 export function looksView(ctx, contentId, { canWrite, hookAnswers = false }) {
   const { db, settings } = ctx;
   const item = getItem(db, contentId);
@@ -129,6 +135,7 @@ export function looksView(ctx, contentId, { canWrite, hookAnswers = false }) {
     title: pkg?.topic?.title ?? item.title,
     lang: pkg?.language ?? item.language ?? 'hinglish',
     madeAs: madeAsOf(pkg),
+    recordNext: recordNext(db, contentId, pkg),
     seconds: pkg ? scriptEstimate(pkg, settings, measuredPace(db)).seconds : null,
     lineCount: lines.length,
     unplanned: lines.filter((l) => l.look === null).length,

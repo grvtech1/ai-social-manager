@@ -21,6 +21,18 @@ const times = (text, needle) => text.split(needle).length - 1;
 const onlyOneAnswered = () => DATA.hooks.map((h, i) => ({ ...h, chosen: i === 0, supported: i === 0, why: i === 0 ? undefined : 'no_answer', answer: i === 0 ? 'Line two answers it.' : '' }));
 const faceLines = (over = () => ({})) => DATA.lines.map((l, i) => ({ ...l, look: 'face', source: 'ai', reason: FACE, ...over(l, i) }));
 
+test('a face script with nothing recorded: Next: Record is the black button, the other ways are beside it', () => {
+  const out = String(scriptView(state({ madeAs: 'face', recordNext: true, canWrite: true }), {}, { id: 'c' }));
+  assert.match(out, /<a class="btn k" href="#\/record\/c">Next: Record<svg/);
+  assert.match(out, /<button type="button" class="btn" data-act="next">Other ways to make it<\/button>/);
+  assert.equal(times(out, 'href="#/record/c"'), 1, 'one way to the recorder, not two');
+  assert.doesNotMatch(out, /Next: Make/);
+  const phone = String(scriptView(state({ madeAs: 'face', recordNext: true, canWrite: false }), {}, { id: 'c' }));
+  assert.match(phone, /data-act="next" disabled>Next: Make/, 'the phone is as before');
+  const other = String(scriptView(state({ madeAs: 'face', recordNext: false, canWrite: true }), {}, { id: 'c' }));
+  assert.match(other, /<button type="button" class="btn k" data-act="next">Next: Make/);
+});
+
 test('the hook in use says the script answers it, when no line answers another one', () => {
   const s = state({ hooks: onlyOneAnswered() });
   assert.deepEqual(hookCards(s).map((c) => c.answersIt), [true, false, false]);

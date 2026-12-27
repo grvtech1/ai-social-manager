@@ -327,10 +327,23 @@ describe('v5 Script in the browser', { skip }, () => {
       assert.equal(await text('.hk.on .late'), 'Too long for the first 3 seconds');
       assert.equal(await text('.lines-all'), 'This video has no face, so a card shows every line.');
       assert.equal(await evalJs(`document.querySelector(".lines").textContent.includes(${JSON.stringify(FACE_LESS)})`), false);
-      assert.equal(await evalJs('[...document.querySelectorAll("#view .btn.k, #view .btn.y")].filter((b) => !b.disabled && b.getClientRects().length && b.getBoundingClientRect().top < innerHeight).length'), 1, 'one black button in the first view');
+      // on the phone nothing is changed, so Next is off and says why; on the laptop it is the one black button
+      assert.equal(await evalJs('[...document.querySelectorAll("#view .btn.k, #view .btn.y")].filter((b) => !b.disabled && b.getClientRects().length && b.getBoundingClientRect().top < innerHeight).length'), width > 600 ? 1 : 0);
+      if (width <= 600) assert.equal(await text('.shead .laptop'), 'Change this at the laptop');
       assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true);
       await shoot(`polish-script-noface-${width}.png`, width, height);
     }
+    await cleanPage();
+  });
+
+  it('a face script with nothing recorded: Next: Record is the black button and Make is the other way on', async () => {
+    fake.reset();
+    await openScript(1440, 900, { data: { madeAs: 'face', recordNext: true, canWrite: true } });
+    assert.equal(await text('.shead a.btn.k'), 'Next: Record');
+    assert.equal(await evalJs('document.querySelector(".shead a.btn.k").getAttribute("href")'), `#/record/${ID}`);
+    assert.equal(await text('.shead [data-act=next]'), 'Other ways to make it');
+    assert.equal(await evalJs('document.querySelectorAll(".shead .btn.k, .shead .btn.y").length'), 1);
+    await shoot('polish-script-face-1440.png', 1440, 900);
     await cleanPage();
   });
 

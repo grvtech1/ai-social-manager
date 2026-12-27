@@ -67,6 +67,17 @@ const approve = (f) => {
 
 // ---- GET ----
 
+test('GET: recordNext says that recording is the next step, only for his camera or photo with nothing recorded yet', async () => {
+  const f = setup();
+  const as = async (mode) => { addVersion(f.db, f.item.id, { ...f.base, presenter: { mode } }, { createdBy: 'test', note: mode }); return (await f.get()).recordNext; };
+  assert.equal(await as('camera'), true);
+  assert.equal(await as('photo'), true);
+  for (const mode of ['none', 'avatar', 'animated']) assert.equal(await as(mode), false, mode);
+  await as('camera');
+  f.db.run("INSERT INTO assets (id, kind, path, original_name, origin, usage_rights, privacy_checked, voice_consent, content_id, created_at, meta_json) VALUES ('ast_madeup_take', 'take_video', 'made-up.mp4', 'made-up.mp4', 'own', 'own', 1, 1, ?, ?, '{}')", f.item.id, new Date().toISOString());
+  assert.equal((await f.get()).recordNext, false, 'a take is saved: the next step is not recording any more');
+});
+
 test('GET: the { ok, data, error } envelope, the script, a line for each scene with no look before plan', async () => {
   const f = setup();
   const reply = await call(f.router, 'GET', `/api/content/${f.item.id}/looks`);

@@ -61,7 +61,7 @@
 .script-page .lk .fr.none { background: var(--well); border: 1.5px dashed var(--dash); box-shadow: none; }
 .script-page .lk .fr.txtcard { padding: 3px; }
 /* 40 px hold no sentence: the little card shows three lines of writing, not words cut in half (a screen reader still has the words) */
-.script-page .lk .fr.txtcard span { display: block; width: 24px; height: 3px; margin-bottom: 12px; overflow: hidden; font-size: 0; background: var(--ink); box-shadow: 0 6px 0 var(--ink), 0 12px 0 var(--ink); }
+.script-page .lk .fr.txtcard span { display: block; width: 24px; height: 3px; margin-bottom: 12px; overflow: hidden; font-size: 0; background: var(--faint); box-shadow: 0 6px 0 var(--faint), 0 12px 0 var(--faint); }
 .script-page .lk .tag { box-shadow: 1.5px 1.5px 0 var(--ink); cursor: pointer; }
 .script-page .lk > .tag { display: inline-flex; align-items: center; min-height: var(--ctl); } /* the line's own tag only; the option tags inside the look menu are not controls (their row is) */
 .script-page .lk .tag[disabled] { cursor: not-allowed; }
