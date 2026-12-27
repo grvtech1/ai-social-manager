@@ -1,4 +1,4 @@
-// The whole way for real: a made-up recording (a coloured test picture, a tone where each word is said), "Next: Check" in Edit, then the app's own
+// The whole way for real: a made-up recording (a coloured test picture, a tone while he speaks), "Next: Check" in Edit, then the app's own
 // worker joins the takes, makes the picture and the sound, and checks them. Then the same after a join that failed once.
 import './helpers.js';
 import test from 'node:test';
@@ -19,11 +19,17 @@ const QUIET = { info() {}, warn() {}, error() {}, debug() {} };
 const NO_SECRETS = { has: () => false, get: async () => null };
 const FULL = { make: 'full' };
 
-/** The recording of `words`: a moving test picture as tall as a phone's, and a tone exactly where each word is. */
+/** When he speaks: each sentence from its first word to its last (between words he hardly stops). */
+function speaking(words) {
+  const starts = words.filter((w, k) => !(w.start - words[k - 1]?.end < 0.3));
+  const ends = words.filter((w, k) => !(words[k + 1]?.start - w.end < 0.3));
+  return starts.map((w, k) => `between(t,${w.start},${ends[k].end})`).join('+');
+}
+
+/** The recording of `words`: a moving test picture as tall as a phone's, and a tone while he speaks. */
 async function record(file, words) {
   const seconds = Math.ceil(words.at(-1).end + 1);
-  const on = words.map((w) => `between(t,${w.start},${w.end})`).join('+');
-  await ffmpeg(['-v', 'error', '-f', 'lavfi', '-i', `testsrc2=size=720x1280:rate=30:duration=${seconds}`, '-f', 'lavfi', '-i', `aevalsrc='0.4*sin(2*PI*330*t)*(${on})':s=48000:d=${seconds}`,
+  await ffmpeg(['-v', 'error', '-f', 'lavfi', '-i', `testsrc2=size=720x1280:rate=30:duration=${seconds}`, '-f', 'lavfi', '-i', `aevalsrc='0.4*sin(2*PI*330*t)*(${speaking(words)})':s=48000:d=${seconds}`,
     '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-shortest', file]);
 }
 
