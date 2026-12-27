@@ -74,9 +74,10 @@
 .phone.rollwait p { margin: 0; padding: 0; }
 .phone.rollwait .sub { color: var(--muted); font-size: var(--fs-help); }
 /* the print of his video is taped to the desk (wide screens: on a phone it is a thumbnail). It takes the height that what stands under it leaves over, so the whole column
-   is in sight: at most 480px (as wide as the column), at least 377px with its bar and the row under it (145px wide; in a lower window the column scrolls) */
+   is in sight: at most 480px (as wide as the column), at least 350px with its bar and the row under it (152px wide; in a lower window the column scrolls) */
 @media (min-width: 1101px) {
-  .eleft { grid-template-rows: minmax(377px, 1fr); }
+  .eleft { grid-template-rows: minmax(350px, 1fr); }
+  .eleft:has(.epart-say) { grid-template-rows: minmax(400px, 1fr); }
   .epv { position: relative; display: grid; grid-template-rows: minmax(0, 480px); }
   .epv .phone { height: 100%; }
   /* a ready section is not part of that sum: the player keeps its size, the column scrolls to the section; the line over it keeps the room of two lines */
@@ -91,6 +92,13 @@
 .epart { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .epart:empty { display: none; }
 .epart-say { flex: 1 1 100%; margin: 0; font-size: var(--fs-help); font-weight: 700; }
+/* beside the words this row is as low as it can be, for the picture over it takes what is left: two links, and buttons only while he chooses a part */
+@media (min-width: 1101px) {
+  .epart { gap: 4px 14px; margin-top: 6px; }
+  .epart .btn { min-height: 32px; }
+  .epart:not(:has(.epart-say)) .btn { min-height: 24px; padding: 0; border: 0; background: none; color: var(--link); }
+  .epart:not(:has(.epart-say)) .btn:hover { box-shadow: none; transform: none; text-decoration: underline; text-underline-offset: 3px; }
+}
 .edit-page.partpick .tx .w { cursor: pointer; }
 .pg { width: 100%; height: 4px; display: block; }
 .pg .bg { fill: var(--line); }
@@ -257,14 +265,14 @@
   .edit-page { display: flex; flex-wrap: wrap; align-content: flex-start; column-gap: 8px; padding: 0 14px 32px; }
   .edit-page > * { flex: 0 0 100%; min-width: 0; }
   /* the head comes apart, so that his words are in the first screen: Next stands beside the title, and the four tools go to the player */
-  #e-head, .edit-page :is(.ehead, .egrid), .ehead > :is(.hl, .acts), .ehead > .acts > .row { display: contents; }
-  .ehead h1 { order: 1; flex: 0 1 auto; align-self: center; font-size: 22px; }
+  #e-head, .edit-page :is(.ehead, .egrid), .edit-page .ehead > :is(.hl, .acts), .ehead > .acts > .row { display: contents; }
+  .ehead h1 { order: 1; flex: 0 1 auto; align-self: center; font-size: 20px; }
   .ehead #e-next { order: 1; margin-left: auto; padding: 0 12px; }
   .ehead :is(.line, .fx-listed) { order: 2; flex: 0 0 100%; margin: 6px 0 8px; }
   .ehead > .acts > :not(.row) { order: 3; flex: 0 0 100%; max-width: none; margin-bottom: 8px; }
   #e-bands, #e-pace { order: 4; }
   .etools { order: 5; display: flex; flex: 0 0 100%; gap: 6px; margin-bottom: 8px; }
-  .etools > .btn, .etools .emore > summary { min-height: 44px; padding: 0 10px; font-size: 13px; }
+  .etools > .btn, .etools .emore > summary { min-height: 44px; padding: 0 7px; font-size: 13px; }
   .edit-page :is(.epv, .edoc, .eside, #e-fold) { flex: 0 0 100%; min-width: 0; margin-bottom: 12px; }
   .edit-page .epv { order: 6; align-items: start; grid-template-rows: auto auto 1fr; }
   .edit-page #e-fold { order: 7; }
@@ -280,13 +288,14 @@
   /* the band's button goes under the text, not into the icon column (which widened it and pushed the text right) */
   .eband .band-row .btn { grid-column: 2; justify-self: start; }
 }
-@media (max-width: 379px) {
+@media (max-width: 385px) {
   .etools :is(#e-undo, #e-redo) { width: 44px; padding: 0; justify-content: center; font-size: 0; } /* the arrow alone: the name stays for a screen reader */
+  .ehead #e-next .i { display: none; } /* so that it still fits beside the title */
 }
 /* on a phone the four tools stand under the play bar, beside the small picture, and stay in view with it: they take no height of their own (50px of the player are kept free
    for them). Not while the player is large, stands elsewhere over an open panel, or is not there; and not on the narrowest phones */
-@media (min-width: 380px) and (max-width: 640px) {
-  .edit-page:not(.fxopen):not(.csopen):not(.ovopen):not(.askopen):has(.epv:not(.big) > .vbar) .etools { position: sticky; top: 56px; z-index: 6; flex-basis: calc(100% - 100px); height: 44px; margin: 56px 0 -100px 100px; }
+@media (min-width: 386px) and (max-width: 640px) {
+  .edit-page:not(.fxopen):not(.csopen):not(.ovopen):not(.askopen):has(.epv:not(.big) > .vbar) .etools { position: sticky; top: 56px; z-index: 6; flex-basis: calc(100% - 100px); gap: 4px; height: 44px; margin: 56px 0 -100px 100px; }
   .edit-page:not(.fxopen):not(.csopen):not(.ovopen):not(.askopen):has(.epv:not(.big) > .vbar) :is(#e-undo, #e-redo) { width: 44px; padding: 0; justify-content: center; font-size: 0; }
   .edit-page .epv:not(.big) :is(.epart, .capst-say) { margin-top: 0; }
   .edit-page .epv:not(.big) .vbar { margin-bottom: 52px; }

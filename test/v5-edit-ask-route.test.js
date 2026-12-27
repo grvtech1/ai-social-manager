@@ -53,6 +53,10 @@ test('he asks in his own words; it says so while it works, and the edit stays us
   t.mock.timers.tick(2000);
   await settle();
   assert.match(p.shown('#e-askline'), /3 changes wait for your yes\./);
+  await p.click({ askfor: 'show' });
+  await p.click({ askfor: 'do' });
+  assert.match(panel(p), /changes are made/);
+  assert.doesNotMatch(panel(p), /jo do baar bola hai/, 'the wish is done: the box is empty for the next one');
 });
 
 test('a wish that is too short is not sent; a ready wish fills the box', async (t) => {
@@ -85,11 +89,11 @@ test('"Do these" is one step of the edit, and one Undo takes it back', async (t)
   await p.click({ askfor: 'do' });
   assert.deepEqual(posts(p, '/accept').map((w) => w.body), [{ proposalId: 'job_1', pick: [0, 1] }]);
   assert.equal(p.truth().takePlan.wordCuts[0].ranges.length, 1);
-  assert.match(panel(p), /2 changes are in your video now\. One Undo takes them back\./);
+  assert.match(panel(p), /2 changes are made\. One Undo takes them back\./);
   assert.match(p.shown('#e-head'), /class="btn k" id="e-next"/, 'Next is the one black button again');
   await p.click({ askfor: 'undo' });
   assert.deepEqual(p.truth(), before);
-  assert.doesNotMatch(panel(p), /are in your video now/);
+  assert.doesNotMatch(panel(p), /changes are made/);
 });
 
 test('he takes one tick away, or puts one on', async (t) => {

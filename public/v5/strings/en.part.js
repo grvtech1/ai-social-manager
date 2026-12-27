@@ -2,7 +2,7 @@
 // Pure: no imports. {from}, {to}, {s}, {quote} are filled in by code.
 export const PART = Object.freeze({
   open: 'Play a part',
-  first: 'Press the first sentence of the part in your text.',
+  first: 'Press the first sentence of the part.',
   last: 'From “{quote}”. Now press the last sentence.',
   out: 'That sentence is not in your video. Press another one.',
   cancel: 'Cancel',

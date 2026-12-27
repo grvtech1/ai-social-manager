@@ -93,11 +93,13 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, o
     }, { readOnly: true }).finally(() => { busy = false; settle('h2'); });
   }
 
-  /** Draws, and keeps the keyboard in the panel when the button he pressed is gone. */
+  /** Draws, and keeps the keyboard in the panel when the button he pressed is gone. Where the list was long, what comes after it starts at the top. */
   function settle(to) {
     if (signal?.aborted) return;
     const had = $('#e-ask')?.contains(win.document?.activeElement) === true;
     draw();
+    const box = items().length ? null : $('#e-ask .fxp');
+    if (box) box.scrollTop = 0;
     if (shown && (had || win.document?.activeElement === win.document?.body)) $(`#e-ask ${to}`)?.focus?.({ preventScroll: true });
   }
 
@@ -113,7 +115,7 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, o
         const { proposal, ...draft } = await api('POST', `${base}/proposal/accept`, { proposalId, pick });
         apply(draft);
         view = { ...view, state: 'accepted' };
-        text = ''; last = { wish: '', tries: 0 };
+        text = ''; seed = ''; last = { wish: '', tries: 0 };
         done = { n: proposal.picked.length, rev: rev() };
         tell(done.n === 1 ? A.doneOne : A.doneMany.replace('{n}', String(done.n)));
       } catch (err) {

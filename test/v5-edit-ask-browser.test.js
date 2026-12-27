@@ -200,11 +200,13 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
       await wait('document.querySelector(".afc-item.on") === null');
 
       await click('[data-askfor="do"]');
-      await says('#e-ask', '3 changes are in your video now. One Undo takes them back.');
+      await says('#e-ask', '3 changes are made. One Undo takes them back.');
       const now = await draftOf(id);
       assert.equal(now.rev, before.rev + 1, 'three changes, one step');
       assert.equal(now.project.package.takePlan.lines.find((l) => l.text.startsWith('Matlab')).status, 'dropped');
       assert.equal(await evalJs(`[...document.querySelectorAll('.w.cut')].map((w) => Number(w.dataset.w)).filter((w) => w === ${UMM} || w === ${UMM + 1}).length`), 2, 'the cut words stand struck in the text');
+      const seen = await evalJs('(() => { const [say, box] = [".afc-done", "#e-ask .fxp"].map((s) => document.querySelector(s).getBoundingClientRect()); return say.top >= box.top && say.bottom <= Math.min(box.bottom, innerHeight); })()');
+      assert.equal(seen, true, 'what happened is in sight, not above the form');
       await shoot(`ask-done-${width}`);
       await noSideways(width);
 
@@ -223,7 +225,7 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
       await openEdit(ids[name], width, height);
       const { rev } = await draftOf(ids[name]);
       await click('[data-part="pick"]');
-      await says('#e-part', 'Press the first sentence of the part in your text.');
+      await says('#e-part', 'Press the first sentence of the part.');
       await shoot(`part-first-${width}`);
       await click(`[data-w="${await word(3, 2)}"]`);
       await says('#e-part', 'Now press the last sentence.');
@@ -312,7 +314,7 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
   });
 
   const data = (d) => ({ ok: true, data: { reader: 'google', canWrite: true, status: 'none', ...d }, error: null });
-  const none = { baseVersionId: 'v', draftRev: 0, request: 'x', items: [], skipped: [], reply: '', by: 'ai', model: 'm', truncated: false };
+  const none = { baseVersionId: 'v', draftRev: null, request: 'x', items: [], skipped: [], reply: '', by: 'ai', model: 'm', truncated: false };
   for (const [name, status, body, words, has] of [
     ['off', 404, { ok: false, data: null, error: { code: 'suggest_not_enabled', message: 'Off' } }, 'Ask for changes is switched off.', 'a[href^="#/settings/ai"]'],
     ['nokey', 200, data({ reader: 'noKey' }), 'It needs a free Gemini key, and none is saved.', 'a[href^="#/settings/ai"]'],
@@ -322,7 +324,9 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
     ['empty', 200, data({ id: 'job_x', status: 'succeeded', state: 'ready', request: 'Cut what I say twice', proposal: none }), 'No change was found for this.', '#e-ask-text'],
   ]) {
     it(`the state "${name}" says what is so and what he can do, at 1280 and 390`, async () => {
-      const end = await pretend(status, body);
+      await openEdit(ids.phone, 1280, 800);
+      const { rev } = await draftOf(ids.phone);
+      const end = await pretend(status, body.data?.proposal ? data({ ...body.data, proposal: { ...body.data.proposal, draftRev: rev } }) : body);
       try {
         for (const [width, height] of [[1280, 800], [390, 844]]) {
           await openEdit(ids.phone, width, height);

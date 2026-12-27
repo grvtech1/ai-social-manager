@@ -48,8 +48,8 @@ export const ASK = Object.freeze({
   empty: 'No change was found for this.',
   misfit: 'This one does not fit any more. {why}',
   // ---- afterwards ----
-  doneOne: '1 change is in your video now. Undo takes it back.',
-  doneMany: '{n} changes are in your video now. One Undo takes them back.',
+  doneOne: '1 change is made. Undo takes it back.',
+  doneMany: '{n} changes are made. One Undo takes them back.',
   undo: 'Undo',
   playChanged: 'Play what changed',
   skipped: 'None of them was used. Your video is as it was.',
