@@ -30,10 +30,17 @@ function groupView(group, dimension, metric, series) {
       <span${lang(v.title)}>${v.title}</span><b>${valueText(v.value, metric)}</b></a></li>`)}</ul></details></li>`;
 }
 
+function onlyLine([group], dimension, series) {
+  const name = groupName(dimension, group.key, series);
+  const words = dimension === 'length' ? name.charAt(0).toLowerCase() + name.slice(1) : name;
+  if (group.n === 1) return fmt(GROUPS.one1, { name: words });
+  return fmt(group.key === null ? GROUPS.onlyUnknown[dimension] : GROUPS.only[dimension], { n: group.n, name: words });
+}
+
 function dimensionView({ id, groups }, metric, series) {
   return html`<div class="rg-block rg-${id}"><h3>${GROUPS.by[id]}</h3>
-    <ul class="rg-list">${groups.map(g => groupView(g, id, metric, series))}</ul>
-    ${GUESSED.includes(id) ? html`<p class="res-note">${GROUPS.guess}</p>` : ''}
+    ${groups.length === 1 ? html`<p class="rg-only">${onlyLine(groups, id, series)}</p>`
+      : html`<ul class="rg-list">${groups.map(g => groupView(g, id, metric, series))}</ul>`}
     ${id === 'opening' ? html`<a class="rg-why" href="#/learned">${GROUPS.why}</a>` : ''}</div>`;
 }
 
@@ -42,7 +49,8 @@ export function groupsBody(posts, pick, series = {}) {
   const note = fmt(GROUPS.note, { platform: names[m.platform], metric: DRAW.metric[m.metric] });
   return html`<p class="res-note">${note}</p>
     ${m.n ? html`<div class="rg-blocks">${m.dimensions.map(d => dimensionView(d, m.metric, series))}</div>`
-      : html`<p class="dw-empty">${GROUPS.none}</p>`}`;
+      : html`<p class="dw-empty">${GROUPS.none}</p>`}
+    ${m.n && m.dimensions.some(d => GUESSED.includes(d.id) && d.groups.some(g => g.key !== null)) ? html`<p class="res-note">${GROUPS.guess}</p>` : ''}`;
 }
 
 export function groupsSection(posts, pick, series) {

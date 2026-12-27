@@ -32,5 +32,13 @@ export function costView(m) {
     <div class="rc-parts">${part(COST.time, timeLines(m))}${part(COST.money, moneyLines(m))}</div>`;
 }
 
+/** The closed line's answer, or '' when there is nothing to say yet. */
+export function costAnswer(m) {
+  if (m === null) return COST.aUnread;
+  const time = m.videos && m.timed ? m.minutes === 1 ? COST.aMinute : fmt(COST.aMinutes, { m: m.minutes }) : '';
+  const money = m.spent === 0 ? COST.aNothing : m.videos && m.each > 0 ? fmt(COST.aEach, { usd: usd(m.each) }) : fmt(COST.aSpent, { usd: usd(m.spent) });
+  return [time, money].filter(Boolean).join(' · ');
+}
+
 export const costSection = () => html`<section class="rc" aria-labelledby="rc-title"><h2 id="rc-title">${COST.title}</h2>
   <div id="rc-body">${costView(undefined)}</div></section>`;

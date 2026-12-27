@@ -172,5 +172,6 @@ test('Home has the link under the topic box, and Videos has one in its list and 
   const empty = String(pageView({ total: 0, searching: false }));
   assert.match(empty, /href="#\/ideas"[^>]*>Find a story/);
   const route = fs.readFileSync(new URL('../public/v5/features/videos/videos.route.js', import.meta.url), 'utf8');
-  assert.match(route, /\$\{findStoryLink\(\)\}<div id="pics-link">/, 'beside the picture posts link, above the list');
+  // Polish round (27 Dec): the link above the list is gone; Ideas is a label under Home. The empty list keeps its way there.
+  assert.doesNotMatch(route, /findStoryLink/);
 });

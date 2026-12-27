@@ -7,7 +7,8 @@ import { OLDER } from '../strings/en.older.js';
 export function olderView(href) {
   if (!href) return '';
   const words = href.includes('to=video') ? OLDER.video : OLDER.posts;
-  return html`<p class="older-at"><a class="tlink" href="${href}">${words}</a> <span>${OLDER.stays}</span></p>`;
+  // One quiet line: what the choice does is explained in Settings only.
+  return html`<p class="older-at"><a class="tlink" href="${href}">${words}</a></p>`;
 }
 
 /** Puts the line after `view`; returns update(), to call when a screen has been drawn. */

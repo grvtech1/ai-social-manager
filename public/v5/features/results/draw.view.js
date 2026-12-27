@@ -12,7 +12,7 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
 const number = n => n.toLocaleString('en-IN', { maximumFractionDigits: 1 });
-export const valueText = (n, metric) => METRICS[metric].percent ? fmt(DRAW.percent, { n: number(n) }) : number(n);
+export const valueText = (n, metric) => METRICS[metric].percent ? fmt(DRAW.percent, { n: number(n) }) : number(Math.round(n)); // views are whole
 export const lang = title => isHinglish(title) ? html` lang="hi-Latn"` : '';
 const day = at => new Date(at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 const pc = n => `${n}%`;
@@ -37,10 +37,13 @@ const ring = html`<svg class="dw-ring" viewBox="0 0 100 44" preserveAspectRatio=
 
 const usualLine = at => at === null ? '' : html`<line class="dw-usual" x1="${pc(at)}" x2="${pc(at)}" y1="0" y2="22"/>`;
 
+// The torn edge near the end of a bar that is not drawn at its full length.
+const torn = html`<svg class="dw-torn" x="100%" overflow="visible"><path d="M-18 2h6l-4 6 5 5-5 7h-6l5-7-5-5z"/></svg>`;
+
 function barRow(row, m) {
   return html`<li class="dw-row${row.mark ? ' is-mark' : ''}"><a href="#/post/${encodeURIComponent(row.id)}">
     <span class="dw-name"><b${lang(row.title)}>${row.title}</b><small>${day(row.publishedAt)}</small></span>
-    <svg class="dw-track" width="100%" height="22" aria-hidden="true" focusable="false"><rect class="dw-ink" x="0" y="5" width="${pc(row.width)}" height="12"/>${usualLine(m.usualAt)}</svg>
+    <svg class="dw-track" width="100%" height="22" aria-hidden="true" focusable="false"><rect class="dw-ink" x="0" y="5" width="${pc(row.width)}" height="12"/>${m.cut === row.value ? torn : usualLine(m.usualAt)}${m.cut === row.value ? usualLine(m.usualAt) : ''}</svg>
     <span class="dw-value"><strong>${valueText(row.value, m.metric)}</strong>${row.mark ? ring : ''}</span>
     ${row.mark ? html`<em class="dw-hand">${DRAW.standout[m.metric]}</em>` : ''}</a></li>`;
 }
@@ -57,6 +60,7 @@ function axis(m) {
 /** What the drawing does not say, in words: how sure the usual value is, and which videos are not in it. */
 function notes(m) {
   const lines = [];
+  if (m.cut !== null) lines.push(fmt(DRAW.cut, { v: valueText(m.cut, m.metric) }));
   if (m.usual !== null) lines.push(fmt(DRAW.usualWhy, { v: valueText(m.usual, m.metric), n: m.n }));
   if (m.n && m.n < MIN_USUAL) lines.push(count(m.n, DRAW.fewOne, DRAW.fewMany));
   else if (m.n && m.n < MIN_CLEAR) lines.push(fmt(DRAW.thin, { n: m.n }));

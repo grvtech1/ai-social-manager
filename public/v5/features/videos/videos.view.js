@@ -11,7 +11,15 @@ const V = STRINGS.videos;
 const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
 const PLATFORM_ICON = Object.freeze({ instagram: 'ig', youtube: 'yt', facebook: 'fb' });
 
-const headView = (note = '') => html`<h1 class="sec">${V.title}${note ? html` <span>${note}</span>` : ''}</h1>`;
+const headView = (note = '', title = V.title) => html`<h1 class="sec">${title}${note ? html` <span>${note}</span>` : ''}</h1>`;
+
+/** The headline says the state: what did not go out, else how many wait for him; the name of the page only when nothing does. */
+function stateWords(page) {
+  if (page.searching) return V.title;
+  if (page.notOut) return page.notOut === 1 ? V.notOutOne : fmt(V.notOut, { n: page.notOut });
+  if (page.needs) return page.needs === 1 ? V.needsOne : fmt(V.needs, { n: page.needs });
+  return V.title;
+}
 
 /** "3 videos match "gemini": 1 in Drafts, 2 in Posted", or the number of videos. */
 function countWords(page, search) {
@@ -31,13 +39,14 @@ const platformsView = (keys) => (keys.length
   : '');
 
 /** One row with its one next action: the link covers the whole row. Make, Edit and the other steps are on the screen it opens. */
-function rowView(row, reels) {
+function rowView(row, reels, main) {
   return html`<li class="vc">${pictureView(row)}<h3 class="vname"${row.lang ? html` lang="${row.lang}"` : ''}>${row.title}</h3>
 <div class="m"><span class="chip ${row.tone}">${row.note}${platformsView(row.platforms)}</span>${row.date ? html`<time datetime="${row.at}">${row.date}</time>` : ''}</div>
-<a class="vl" href="#/${row.to}/${encodeURIComponent(row.id)}">${row.action}<span class="sr">: ${row.title}</span></a>${reels?.has(row.id) ? html`<a class="vreel" href="${reels.get(row.id)}">${RISO.link}<span class="sr">: ${row.title}</span></a>` : ''}</li>`;
+<a class="vl${main ? ' btn y' : ''}" href="#/${row.to}/${encodeURIComponent(row.id)}">${row.action}<span class="sr">: ${row.title}</span></a>${reels?.has(row.id) ? html`<a class="vreel" href="${reels.get(row.id)}">${RISO.link}<span class="sr">: ${row.title}</span></a>` : ''}</li>`;
 }
 
-const groupView = (g, page, reels) => html`<h2 class="${g.label ? 'vmonth' : 'sr'}">${g.label || page.tabs.find((t) => t.key === page.tab).label}</h2><ul class="vgrid ${page.tab}">${g.rows.map((row) => rowView(row, reels))}</ul>`;
+// One black button: the first row's, when something there waits for him (a red one stands first). Posted rows ask nothing.
+const groupView = (g, page, reels, first) => html`<h2 class="${g.label ? 'vmonth' : 'sr'}">${g.label || page.tabs.find((t) => t.key === page.tab).label}</h2><ul class="vgrid ${page.tab}">${g.rows.map((row, i) => rowView(row, reels, first && i === 0 && page.tab !== 'posted'))}</ul>`;
 
 const clearView = html`<button type="button" class="btn vclear" data-clear>${V.clear}</button>`;
 /** The last list stays on the page when the app stops answering, and says so. */
@@ -52,8 +61,8 @@ export function pageView(page, { search = '', stale = false, reels = null } = {}
   const old = stale ? staleView : '';
   if (page.searching && !page.total) return html`${headView()}${old}<div class="board-state"><span role="status">${fmt(V.noMatch, { q: search.trim() })}</span>${clearView}</div>`;
   if (!page.total) return html`${headView()}${old}<div class="board-state"><span>${V.none}</span><a class="btn" href="#/home">${V.start}</a>${findStoryLink()}</div>`;
-  const rows = page.count ? page.groups.map((g) => groupView(g, page, reels)) : html`<p class="board-state">${page.tab === 'needs' ? V.nothingNeeded : V.empty}</p>`;
-  return html`${headView(countWords(page, search))}${old}${page.searching ? clearView : ''}<div class="vtabs" role="group" aria-label="${V.tabs}">${page.tabs.map((t) => tabView(t, page))}</div>${rows}${moreView(page)}${reels?.size ? html`<p class="vreels"><a class="link" href="#/riso">${RISO.listTitle}</a></p>` : ''}`;
+  const rows = page.count ? page.groups.map((g, i) => groupView(g, page, reels, i === 0)) : html`<p class="board-state">${page.tab === 'needs' ? V.nothingNeeded : V.empty}</p>`;
+  return html`${headView(countWords(page, search), stateWords(page))}${old}${page.searching ? clearView : ''}<div class="vtabs" role="group" aria-label="${V.tabs}">${page.tabs.map((t) => tabView(t, page))}</div>${rows}${moreView(page)}${reels?.size ? html`<p class="vreels"><a class="link" href="#/riso">${RISO.listTitle}</a></p>` : ''}`;
 }
 
 /** The place of the rows while loading failed: the reason and Try again. */

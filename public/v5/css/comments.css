@@ -173,7 +173,6 @@
 .cm-homeline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; width: fit-content; max-width: 100%; margin: 0 0 16px; padding: 6px 16px; background: var(--card); border-left: 6px solid var(--yellow); box-shadow: var(--sh-flat); font-weight: 700; }
 .cm-homeline.cm-hot { border-left-color: var(--red); }
 .cm-homeline a { display: inline-flex; align-items: center; min-height: 36px; color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
-.res-next .cm-res-link { display: inline-flex; align-items: center; min-height: 44px; }
 
 /* the tools */
 .cm-tool { max-width: 776px; }

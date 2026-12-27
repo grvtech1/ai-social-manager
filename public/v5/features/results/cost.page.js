@@ -1,6 +1,6 @@
 // Results, "Time and money": reads for itself, so a fault here leaves the rest of the page as it is.
 import { costModel } from './cost.model.js';
-import { costView } from './cost.view.js';
+import { costAnswer, costView } from './cost.view.js';
 
 export const COST_PATH = '/api/analytics/efficiency?days=30';
 
@@ -36,11 +36,13 @@ export function createCost({ view, api, live, Watch = globalThis.IntersectionObs
     const place = slot();
     if (!live() || !place) return;
     place.innerHTML = String(costView(model));
+    const line = view.querySelector('[data-answer="cost"]');
+    if (line) line.textContent = `· ${costAnswer(model)}`;
     if (again) (place.querySelector('[data-rc-retry]') ?? view.querySelector('#rc-title'))?.focus();
   }
 
-  // It stands at the foot of the page: it is read when he comes near it, not when the page opens.
-  whenNear(slot(), () => { if (live()) read(); }, Watch);
+  // It stands at the foot of the page: it is read when he comes near its closed line, not when the page opens.
+  whenNear(view.querySelector('[data-res-fold="cost"]') ?? slot(), () => { if (live()) read(); }, Watch);
   return {
     click(target) {
       if (!target.closest('[data-rc-retry]')) return false;

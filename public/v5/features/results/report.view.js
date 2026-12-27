@@ -21,6 +21,13 @@ function page(week, report, videos) {
       : html`<p class="res-err">${T.broken}</p>`}</article>`;
 }
 
+/** The closed line's answer: the newest week, or that there is none. */
+export function reportAnswer({ status, weeks }) {
+  if (status === 'loading') return '';
+  if (status === 'failed') return R.unreadShort;
+  return weeks.length ? weekWords(weeks[0]) : R.noneYet;
+}
+
 /** state: { status: 'loading' | 'failed' | 'ready', weeks, week (the open one), report (parsed, or null when broken), videos } */
 export function reportView(state) {
   const { status, weeks, week, report, videos } = state;

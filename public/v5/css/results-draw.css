@@ -74,3 +74,5 @@
 }
 /* Results is used on a phone: every button of the drawing, the questions and the money box can be pressed there. */
 .dw .btn, .ra .btn, .rc .btn { min-height: 44px; }
+.dw-torn path { fill: var(--card); }
+.rg-only { margin-top: 4px; }

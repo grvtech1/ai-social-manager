@@ -31,6 +31,7 @@ export function createRouter({
   routes, view, win = globalThis.window, onError = (err) => console.error('The page could not open', err),
   leave = leaveGuard,
   onShown = () => {},
+  onOpening = () => {}, // `name` is on its way: its title and its labels stand at once, while it still loads
   index = () => win?.navigation?.currentEntry?.index ?? null,
   traverse = (delta) => win?.history?.go?.(delta),
   restore = (hash) => win?.history?.replaceState?.(null, '', hash || '#'),
@@ -136,12 +137,14 @@ export function createRouter({
         opening = false;
         shownHash = hash;
         shownIndex = index();
+        onOpening(route.name);
       }
       return;
     }
     if (!approved && !mayLeave(hash)) return; // the page on screen is asked BEFORE anything is destroyed or replaced
     const mine = ++turn;
     opening = true;
+    onOpening(route.name);
     shownHash = hash;
     shownIndex = index();
     questionGen += 1;

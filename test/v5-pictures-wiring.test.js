@@ -8,7 +8,8 @@ import { pageTitle } from '../public/v5/core/page-title.js';
 import { currentPage, topBarView } from '../public/v5/ui/top-bar.js';
 import { resolveRoute } from '../public/v5/core/router.js';
 import { PIC } from '../public/v5/strings/en.pictures.js';
-import { videosLink, waitingView } from '../public/v5/features/pictures/pictures.link.view.js';
+import { waitingView } from '../public/v5/features/pictures/pictures.link.view.js';
+import { labelsFor, labelsView } from '../public/v5/ui/sub-labels.js';
 import { picturesApi, loadList, loadPost } from '../public/v5/features/pictures/pictures.api.js';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -26,11 +27,13 @@ test('the top bar keeps four places: Picture posts belongs under Videos and has 
   assert.doesNotMatch(String(topBarView()), /#\/pictures/);
 });
 
-test('My videos links to Picture posts in words, with the count that waits when there is one', () => {
-  assert.match(String(videosLink(0)), /<a class="link pic-vlink" href="#\/pictures">Picture posts<\/a>/);
-  assert.match(String(videosLink(3)), />Picture posts \(3 wait for you\)</);
-  assert.match(String(videosLink(1)), />Picture posts \(1 waits for you\)</);
-  assert.match(read('public/v5/features/videos/videos.route.js'), /videosLink\(/);
+// Polish round (27 Dec): the link at the top right of My videos is now a small paper label under the bar, on Videos and Picture posts.
+test('Videos carries a Picture posts label, with the count that waits when there is one', () => {
+  const row = labelsFor('#/videos');
+  assert.deepEqual(row.names, ['pictures']);
+  assert.match(String(labelsView(row)), /<a href="#\/pictures">Picture posts<b data-waiting="pictures" hidden><\/b><\/a>/);
+  assert.match(String(labelsView(row, { pictures: 3 })), />Picture posts<b data-waiting="pictures">3<\/b></);
+  assert.doesNotMatch(read('public/v5/features/videos/videos.route.js'), /pics-link|#\/pictures/);
 });
 
 test('Home says how many picture posts wait for him, and says nothing when none do', () => {

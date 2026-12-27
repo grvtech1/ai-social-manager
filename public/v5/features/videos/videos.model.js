@@ -27,7 +27,8 @@ function waitOf(jobs, workerPaused) {
 /** A post only he can fix: the Post screen has the button. */
 function postPlace(failure) {
   const [note, action] = POST_WORDS[failure.fix] ?? [V.note.postFailed, V.action.postFix];
-  return { tab: 'needs', tone: 'bad', to: 'post', note: fmt(note, { platform: PLATFORM_NAME[failure.platform] ?? V.aPost }), action };
+  // notOut: it really did not go out (a post that only has to be looked at is not said to have failed).
+  return { tab: 'needs', tone: 'bad', to: 'post', note: fmt(note, { platform: PLATFORM_NAME[failure.platform] ?? V.aPost }), action, notOut: !POST_WORDS[failure.fix] };
 }
 
 const scriptJobs = (video) => video.jobs.filter((j) => j.type === 'content.script');
@@ -120,8 +121,9 @@ export function videosPage(videos = [], { tab = '', search = '', shown = PAGE, w
   const tabs = Object.freeze(TAB_KEYS.map((key) => Object.freeze({ key, label: V.tab[key], count: rows.filter((r) => r.tab === key).length })));
   const open = tabToShow(tabs, tab, q !== '');
   const mine = rows.filter((r) => r.tab === open);
-  const sorted = open === 'posted' ? mine.toSorted((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0)) : mine;
+  // Posted goes by day. Elsewhere a red mark stands first (the sort is stable: the others keep their order).
+  const sorted = open === 'posted' ? mine.toSorted((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0)) : mine.toSorted((a, b) => (b.tone === 'bad') - (a.tone === 'bad'));
   return Object.freeze({
-    total: rows.length, searching: q !== '', tab: open, tabs, count: mine.length, hidden: Math.max(0, mine.length - shown), groups: groupsOf(sorted.slice(0, shown), open),
+    total: rows.length, needs: tabs.find((t) => t.key === 'needs').count, notOut: rows.filter((r) => r.notOut).length, searching: q !== '', tab: open, tabs, count: mine.length, hidden: Math.max(0, mine.length - shown), groups: groupsOf(sorted.slice(0, shown), open),
   });
 }

@@ -10,9 +10,6 @@ import { icon } from '../../ui/icons.js';
 import { LOOKS } from '../home/home.model.js';
 import { PAGE, videosPage } from './videos.model.js';
 import { errorView, loadingView, looksView, pageView } from './videos.view.js';
-import { findStoryLink } from '../ideas/ways-in.js';
-import { videosLink } from '../pictures/pictures.link.view.js';
-import { mountVideosLink } from '../pictures/pictures.waiting.js';
 import { paperReels } from '../riso/ways-in.js';
 
 let left = null; // { tab, shown } he opened a video from: the way back ("My videos" has no tab in its address) shows it again, once
@@ -27,7 +24,7 @@ function startAt(tab) {
 const isPaused = (snapshot) => snapshot.problems.some((p) => p.id === 'worker-paused');
 
 export async function mount(view, route) {
-  view.innerHTML = String(html`<div class="wrap videos-page"><div class="pic-vwrap">${findStoryLink()}<div id="pics-link">${videosLink(0)}</div></div><div id="videos-slot"></div>${looksView(LOOKS)}</div>`);
+  view.innerHTML = String(html`<div class="wrap videos-page"><div id="videos-slot"></div>${looksView(LOOKS)}</div>`);
   const slot = view.querySelector('#videos-slot');
   const appData = getAppData();
   let { tab, shown } = startAt(route?.params?.tab);
@@ -97,7 +94,6 @@ export async function mount(view, route) {
     drawPage();
   });
   const stopJobs = appData.start();
-  const stopPics = mountVideosLink({ slot: view.querySelector('#pics-link'), api }); // picture posts waiting for him: the link says how many
   window.addEventListener('hashchange', followAddress);
   drawPage();
   paperReels(api).then((found) => {
@@ -112,7 +108,6 @@ export async function mount(view, route) {
     stopData();
     stopSearch();
     stopJobs();
-    stopPics();
     window.removeEventListener('hashchange', followAddress);
   };
 }

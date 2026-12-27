@@ -1,6 +1,6 @@
 /* The frame: the line under a screen that leads to the older look, and the search list of the top bar (Ctrl K). */
-.older-at { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin: 0; padding: 8px 40px 32px; color: var(--ink2); font-size: var(--fs-help); }
-.older-at a { display: inline-flex; align-items: center; min-height: var(--ctl); font-size: 16px; }
+.older-at { margin: 0; padding: 4px 40px 24px; font-size: var(--fs-help); }
+.older-at a { display: inline-flex; align-items: center; min-height: var(--ctl); color: var(--ink2); font-weight: 400; }
 /* Edit, Check and Captions keep a column beside the page that fills the window: there the line takes the room that was under the screen, so it never
    pushes that column off the top at the end of the page. */
 @media (min-width: 1101px) {
