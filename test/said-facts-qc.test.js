@@ -12,6 +12,8 @@ import { addVersion, createContentItem } from '../src/content/store.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
 import { runQc } from '../src/qc/run.js';
+import { recordingChecks } from '../src/qc/recording-facts.js';
+import { recordingVideo } from './said-facts-seed.mjs';
 
 async function withRender(db, contentId, versionId) {
   const renderId = newId('rnd');
@@ -46,4 +48,33 @@ test('a video made from a script keeps exactly the checks it has today', async (
   const db = freshDb();
   const ids = await checkIds(db, packageFromIdea(getIdea('token-basics'), settingsFor(db)));
   assert.deepEqual(ids, TODAY);
+});
+
+const NOT_FOR_A_RECORDING = ['claims.sourced', 'claims.attribution', 'claims.prediction', 'claims.rumor', 'claims.quoted', 'claims.dates', 'claims.numbers', 'sources.fresh', 'sources.verified'];
+const report = (db, id) => parseJson(db.get('SELECT checks_json FROM qc_reports WHERE content_id = ? ORDER BY rowid DESC LIMIT 1', id).checks_json, []);
+
+test('a video from his recording loses the checks that only read empty lists and warns about its facts', async () => {
+  const db = freshDb();
+  const video = recordingVideo(db);
+  await withRender(db, video.id, video.versionId);
+  await runQc({ db, settings: settingsFor(db), contentId: video.id, recheck: false });
+  const checks = report(db, video.id);
+  const ids = checks.map((c) => c.id);
+  assert.deepEqual(ids.filter((id) => NOT_FOR_A_RECORDING.includes(id)), []);
+  const facts = checks.find((c) => c.id === 'facts.page');
+  assert.equal(facts.status, 'warn', 'a warning, never a stop');
+  assert.match(facts.detail, /19 जुलाई, 20 डॉलर, 50 लाख, 28 September/);
+});
+
+test('the list is left alone for a script and for a recording that has claims; a cited source keeps the source checks', () => {
+  const db = freshDb();
+  const { id, pkg } = recordingVideo(db);
+  const list = NOT_FOR_A_RECORDING.map((x) => ({ id: x, status: 'pass' }));
+  const script = packageFromIdea(getIdea('token-basics'), settingsFor(db));
+  assert.equal(recordingChecks(db, id, script, list), list);
+  assert.equal(recordingChecks(db, id, { ...pkg, claims: [{ id: 'c1' }] }, list), list);
+  const ids = (p) => recordingChecks(db, id, p, list).map((c) => c.id);
+  assert.deepEqual(ids(pkg), ['facts.page']);
+  assert.deepEqual(ids({ ...pkg, timeSensitive: true }), ['facts.page', 'sources.fresh', 'sources.verified']);
+  assert.deepEqual(ids({ ...pkg, sources: [{ id: 's1' }] }), ['facts.page', 'sources.fresh', 'sources.verified']);
 });

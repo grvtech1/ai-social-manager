@@ -16,6 +16,7 @@ import { rhythmCheck, spokenCheck } from './spoken.js';
 import { demoCheck } from './demo.js';
 import { factPackCheck } from '../scripting/fact-script.js';
 import { postFactsCheck } from './post-facts.js';
+import { recordingChecks } from './recording-facts.js';
 import { creatorReviewChecks } from './creator-review.js';
 import { captionClearanceCheck } from './caption-clearance.js';
 import { lookOf } from '../media/look.js';
@@ -178,7 +179,8 @@ export async function runQc({ db, settings, contentId, log = () => {}, recheck =
   // His confirmed rules (src/learning/rules.js): a warning he always ticks is shown as noted. Never a protected
   // check, a fail or a manual one.
   const muted = mutedChecks(db);
-  const finalChecks = muted.size ? applyMutes(checks, muted) : checks;
+  const listed = recordingChecks(db, contentId, pkg, checks);
+  const finalChecks = muted.size ? applyMutes(listed, muted) : listed;
   const result = summarise(finalChecks);
   const id = newId('qc');
   db.run('INSERT INTO qc_reports (id, content_id, version_id, render_id, result, checks_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, contentId, version.id, render.id, result, JSON.stringify(finalChecks), nowIso());
