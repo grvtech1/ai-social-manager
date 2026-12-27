@@ -99,7 +99,9 @@ const tagWords = (n) => (n === 0 ? BG.sum.noTags : n === 1 ? BG.sum.oneTag : fmt
 export const stillOpen = (on, sent = []) => ({ youtube: on.youtube && !sent.includes('youtube'), meta: on.meta.filter((k) => !sent.includes(k)) });
 
 /** { lines, warnings }: the closed slip, made from the saved values alone. on = platformsOf(). */
-export function summary(pkg, on, sent = []) {
+// goes = the platforms this video goes to or went to: the plain lines name only those (null = not known, all are named).
+// The warnings keep speaking of `on`: the app's check wants both labels whatever the platforms are.
+export function summary(pkg, on, sent = [], goes = null) {
   const s = savedDetails(pkg);
   const facts = aiFacts(pkg);
   // a platform that already has the video was told what it was told: its saved values are not said as if it had them
@@ -107,10 +109,12 @@ export function summary(pkg, on, sent = []) {
   const { youtube, meta: metaKeys } = stillOpen(on, sent);
   const meta = listNames(metaKeys);
   const { stray } = paidState(pkg, on);
+  const going = (k) => !goes || goes.includes(k);
+  const told = listNames(metaKeys.filter(going));
   const lines = [
     there.length > 0 && fmt(there.length > 1 ? BG.sum.hasMany : BG.sum.hasOne, { names: listNames(there) }),
-    youtube && fmt(BG.sum.yt, { tags: tagWords(s.tags.length), flag: s.yt ? BG.sum.ytOn : BG.sum.ytOff }),
-    metaKeys.length > 0 && fmt(s.meta ? BG.sum.metaOn : BG.sum.metaOff, { names: meta }),
+    youtube && going('youtube') && fmt(BG.sum.yt, { tags: tagWords(s.tags.length), flag: s.yt ? BG.sum.ytOn : BG.sum.ytOff }),
+    told && fmt(s.meta ? BG.sum.metaOn : BG.sum.metaOff, { names: told }),
     s.partner ? fmt(BG.sum.partner, { name: s.partner }) : stray === null && BG.sum.noPartner,
     stray !== null && fmt(s.partner ? BG.sum.strayToo : BG.sum.stray, { line: `${PAID}${stray}` }),
   ].filter(Boolean);
@@ -334,6 +338,12 @@ export function lockOf({ posts = [], settled = false, stopped = false, itemState
 
 /** The platforms that already have the video. */
 export const sentKeys = (states = []) => states.filter((s) => s.sent).map((s) => s.key);
+
+/** Where this video goes or went: every platform with a post, and the ones switched on under Where. null = none, so nothing is narrowed. */
+export function goesTo(states = [], rows = []) {
+  const keys = [...new Set([...states.map((s) => s.key), ...rows.filter((r) => r.canPost && r.on).map((r) => r.key)])];
+  return keys.length ? Object.freeze(keys) : null;
+}
 
 /** A platform that already has the video, while another still waits. */
 export function partNote(states = []) {

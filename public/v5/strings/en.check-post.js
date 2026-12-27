@@ -1,5 +1,61 @@
 // Words of four small things on Check and Post: "Play it" at a check, what a video claims, a new cover on a live post, a square or wide copy.
 export const CHECK_POST = Object.freeze({
+  // features/post/head.model.js and live.model.js: what the head of Post says, and the live line of a post.
+  head: Object.freeze({
+    check: 'Check this video first',
+    notApproved: 'Posting starts after you approve it on Check.',
+    openCheck: 'Open Check',
+    again: 'Approve this video again',
+    changed: 'The video was changed after your approval.',
+    when: 'Goes out {when}',
+    on: 'On {names}.',
+    posted: Object.freeze({ one: 'Posted on {names}', many: 'Posted on {names}' }),
+    sending: Object.freeze({ one: 'Posting now on {names}', many: 'Posting now on {names}' }),
+    goes: Object.freeze({ one: '{names} goes out {when}', many: '{names} go out {when}' }),
+    own: Object.freeze({ one: '{names} goes out on its own', many: '{names} go out on their own' }),
+    failed: Object.freeze({ one: '{names} did not post', many: '{names} did not post' }),
+    missed: Object.freeze({ one: '{names} missed its time', many: '{names} missed their time' }),
+    held: Object.freeze({ one: '{names} is held', many: '{names} are held' }),
+    unknown: Object.freeze({ one: '{names} has not confirmed the upload', many: '{names} have not confirmed the upload' }),
+    hidden: Object.freeze({ one: '{names} has it, but not for everyone', many: '{names} have it, but not for everyone' }),
+    stopped: Object.freeze({ one: '{names} will not go out', many: '{names} will not go out' }),
+    paused: Object.freeze({ one: '{names} waits: publishing is paused', many: '{names} wait: publishing is paused' }),
+    exportOnly: Object.freeze({ one: '{names} waits: the app only exports now', many: '{names} wait: the app only exports now' }),
+    late: Object.freeze({ one: '{names} is late', many: '{names} are late' }),
+    still: '{names} can still be posted.',
+    noPlace: 'No platform can take this video yet',
+    notConnected: '{names} are not connected. Connect them in Settings, under {section}.', // the section's name: en.settings.js
+    offFor: '{name}: {why}',
+    coverLater: 'The cover comes from the finished video. Make the video first.',
+    openSettings: 'Open Settings',
+    views: Object.freeze({ one: '1 view', many: '{n} views' }),
+    numbers: '{views}, {age}',
+    openOn: 'Open on {name}',
+  }),
+  // features/review/review.view.js: the phone's black button while something is wrong that he has not scrolled to.
+  see: Object.freeze({
+    fix: Object.freeze({ one: 'See what to fix', many: 'See {n} things to fix' }),
+    warn: Object.freeze({ one: 'See 1 warning', many: 'See {n} warnings' }),
+  }),
+  // features/post/fail.model.js: why a post failed. {name} = the platform, {section} = Settings' own name of the section.
+  fail: Object.freeze({
+    when: 'It failed on {day} at {time}.',
+    whenNear: 'It failed {day} at {time}.',
+    more: 'More',
+    signin: Object.freeze({ say: 'The {name} sign-in ran out.', help: 'Connect again in Settings, under {section}.', connect: 'Connect again' }),
+    notConnected: Object.freeze({ say: '{name} is not connected.', help: 'Connect it in Settings, under {section}.', connect: 'Connect {name}' }),
+    permission: Object.freeze({ say: 'The app is not allowed to post on {name}.', help: 'Connect again in Settings, under {section}, and allow posting.', connect: 'Connect again' }),
+    limit: Object.freeze({ say: '{name}\u2019s limit for posting is used up for today.', help: 'Try again tomorrow.' }),
+    busy: Object.freeze({ say: '{name} asked the app to wait.', help: 'Try again in a few minutes.' }),
+    words: Object.freeze({ say: '{name} refused the title or caption.', help: 'Change it under Caption below, then check the video and post it again. Sent as it is, it will fail again.' }),
+    size: Object.freeze({ say: 'The video is too long or too big for {name}.', help: 'Make a shorter video in Edit, then check it and post it again.' }),
+    link: Object.freeze({ say: '{name} could not fetch the video from this laptop.', help: 'Keep the laptop online and the app open, then try again.' }),
+    offline: Object.freeze({ say: 'The app could not reach {name}.', help: 'Check the internet, then try again.' }),
+    twin: Object.freeze({ say: 'Another post of this video is on {name}, or may be, so nothing was sent.', help: 'Look at {name} before you try again.' }),
+    own: Object.freeze({ say: 'The app hit a problem of its own while sending.', help: 'Try again once. If it fails again, upload it yourself.' }),
+    said: '{name} said: "{words}"',
+    none: '{name} gave no reason.',
+  }),
   // features/review/jump.*.js
   play: Object.freeze({
     one: 'Play it at {time}',
@@ -51,7 +107,7 @@ export const CHECK_POST = Object.freeze({
   }),
   // features/post/live-cover.*.js
   live: Object.freeze({
-    line: 'The video is live on {name}.',
+    line: 'The cover on {name}',
     open: 'Put a new cover on it',
     openFor: 'Put a new cover on it on {name}',
     instagram: 'Instagram lets you change the cover only in its own app.',

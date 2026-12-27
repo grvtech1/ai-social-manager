@@ -164,6 +164,13 @@ test('Check and Post: play a place, read the claims, a new cover, a wide copy', 
     assert.equal(await page.evalJs('[...document.querySelectorAll(".rv-plays")].filter((e) => e.getClientRects().length).length'), 0);
   });
   await t.test('the Approve box on Post plays the preview, which loads nothing before that', async () => {
+    // Post draws that box only for a video whose OK ended.
+    const db2 = openDatabase(paths.db);
+    try {
+      const row = db2.get('SELECT c.current_version_id AS v, r.id AS r FROM content_items c JOIN renders r ON r.content_id = c.id WHERE c.id = ?', me);
+      db2.run("INSERT INTO approvals (id, content_id, version_id, render_id, content_hash, video_sha256, decision, reviewer, created_at, revoked_at, revoked_reason) VALUES ('apr-ended', ?, ?, ?, 'made-up', 'made-up', 'approved', 'fixture', ?, ?, 'superseded by v9')",
+        me, row.v, row.r, '2026-12-10T06:00:00.000Z', '2026-12-11T06:00:00.000Z');
+    } finally { db2.close(); }
     await page.size(1440);
     await page.go(`#/post/${me}`, 'document.querySelector(".ap-played [data-play]") !== null');
     starts(await played(page, '#p-preview video', '.ap-played [data-play="26"]'), 26);
@@ -180,7 +187,7 @@ test('Check and Post: play a place, read the claims, a new cover, a wide copy', 
     const net = await intercept(page, '*/api/posts/*/cover', () => 'hold');
     await openPost(1440);
     assert.equal(lists(), 0, 'no picture is read before he asks');
-    assert.match(await textOf(page, '#p-live'), /Instagram lets you change the cover only in its own app\./);
+    assert.match(await textOf(page, '#p-states'), /Instagram lets you change the cover only in its own app\./, 'small print in the Instagram row');
     assert.deepEqual(await page.evalJs('[...document.querySelectorAll("#p-live [data-post]")].map((e) => e.dataset.post)'), ['pst-h1-youtube', 'pst-h1-facebook'], 'in the order of "Your posts"');
     await jpg('post-live-1440');
     await click(page, YOUTUBE);

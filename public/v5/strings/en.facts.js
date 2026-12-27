@@ -1,6 +1,7 @@
 // Words of "Facts you said" on Check (features/review/facts.*.js). Never "true" and never "wrong": on a page, or not.
 export const FACTS = Object.freeze({
   title: 'Facts you said',
+  short: Object.freeze({ not: '{n} not on the page', look: '{n} to look at', on: 'all on a page you checked' }),
   help: 'Each date and number you say in this video. Check them against the page you read.',
   field: 'Link of the page you read',
   button: 'Check my facts',

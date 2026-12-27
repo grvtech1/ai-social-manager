@@ -132,7 +132,7 @@ test('Results as a drawing', { skip, timeout: 420_000 }, async (t) => {
     await type(page, '45');
     assert.equal(await count(page, '.ap-say'), 0, 'the refusal goes when he writes again');
     await click(page, '[data-go]');
-    await page.wait('/Approved, version \\d+/.test(document.querySelector(".rv-head")?.innerText ?? "")');
+    await page.wait('/Approved, version\\s\\d+/.test(document.querySelector(".rv-head")?.innerText ?? "")');
     assert.equal(wrote().length, 1);
     assert.equal(JSON.parse(wrote()[0][2]).minutesSpent, 45);
     assert.deepEqual(db("SELECT minutes_spent FROM approvals WHERE content_id = ? AND decision = 'approved'", id).map((r) => r.minutes_spent), [45]);

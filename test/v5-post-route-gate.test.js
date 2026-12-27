@@ -45,7 +45,7 @@ function page() {
   const at = (sel) => { if (!places.has(sel)) places.set(sel, place({ focus: () => focused.push(sel) })); return places.get(sel); };
   const view = place();
   view.contains = () => true;
-  view.querySelector = (sel) => ((sel === '#p-approve' || sel === '#p-decide-acts') && !at('#p-decide').innerHTML.includes(`id="${sel.slice(1)}"`) ? null : at(sel));
+  view.querySelector = (sel) => ((sel === '#p-approve' || sel === '#p-decide-acts') && !(at('#p-again').innerHTML + at('#p-decide').innerHTML).includes(`id="${sel.slice(1)}"`) ? null : at(sel));
   return { view, at, focused };
 }
 
@@ -58,7 +58,8 @@ const post = (over) => ({ id: 'p1', platform: 'youtube', state: 'failed', approv
 
 /** The video as the server has it: approved with a failed YouTube post and an Instagram post that waits for his look, or in review. */
 function videoOf(kind) {
-  const base = kind === 'review' ? detailOf() : detailOf({ state: 'approved', approvals: [OK], posts: [post({}), post({ id: 'p2', platform: 'instagram', state: 'needs_reconciliation', needsManualCheck: true })] });
+  // 'review' = a video whose OK ended: the one case in which Post draws the Approve box.
+  const base = kind === 'review' ? detailOf({ approvals: [{ ...OK, id: 'a0', version_id: 'v1', revoked_at: '2026-01-01T00:00:00Z', revoked_reason: 'superseded by v3' }] }) : detailOf({ state: 'approved', approvals: [OK], posts: [post({}), post({ id: 'p2', platform: 'instagram', state: 'needs_reconciliation', needsManualCheck: true })] });
   return { ...base, item: { ...base.item, targetPlatforms: ['youtube', 'instagram', 'facebook'] }, version: { ...base.version, package: PKG } };
 }
 

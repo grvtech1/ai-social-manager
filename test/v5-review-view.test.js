@@ -16,19 +16,32 @@ const view = (over, slots = []) => String(reviewView(reviewModel(detail(over), {
 
 test('the exact video first, sized by its own class, with its version and a poster', () => {
   const m = view();
-  assert.match(m, /This is the exact video that will be posted: version 3/);
+  assert.match(m, /This is the exact video that will be posted: version\s3/);
   assert.match(m, /<video class="review-video" src="\/files\/m\/a.mp4" poster="\/files\/m\/a.jpg" controls preload="metadata" playsinline aria-label="[^"]+">/);
   assert.ok(m.indexOf('review-video') < m.indexOf('passed'), 'the video comes before the counts');
   assert.match(m, /<h1 class="vt" lang="hi-Latn">A &lt;b&gt;video&lt;\/b&gt;<\/h1>/);
 });
 
-test('counts in plain words, the checks in groups, and one button to the first check', () => {
+test('the checks in groups, the passed ones folded with their number, and a way to his first check on a phone', () => {
   const m = view();
-  assert.match(m, /1 passed, 1 warning, 1 for you to check/);
+  assert.doesNotMatch(m, /1 passed, 1 warning/, 'each number stands once, on its own line');
+  assert.match(m, /Warnings <span>1<\/span>/);
   assert.match(m, /For you to check/);
   assert.match(m, /data-check="creator.visuals" tabindex="-1"/);
-  assert.match(m, /<button type="button" class="btn k" data-first>Go to the first check you have not done<\/button>/);
-  assert.match(m, /<details class="rv-passed"><summary>Passed \(1\)<\/summary>/);
+  // with a warning the phone's button names it first (review.route.js turns it to the ticks once it was on the screen)
+  assert.match(m, /<button type="button" class="btn k rv-tick" data-first data-see="See 1 warning">See 1 warning<\/button>/);
+  const clean = view({ qc: { ...detail().qc, checks: detail().qc.checks.filter((c) => c.status !== 'warn') } });
+  assert.match(clean, /<button type="button" class="btn k rv-tick" data-first>Tick your check<\/button>/);
+  assert.match(m, /<details class="box rv-fold rv-passed"><summary><b>Passed<\/b> <span>1<\/span><\/summary>/);
+});
+
+test('the order: what is wrong, then Approve, then the folded lines, and "Change something" last', () => {
+  const m = view({}, [{ mount: () => ({}) }]);
+  const at = ['rv-problems', 'id="rv-slot-0"', 'rv-folds', 'rv-passed', 'data-change-panel', 'data-remake-panel'].map((part) => m.indexOf(part));
+  assert.deepEqual([...at].sort((a, b) => a - b), at, JSON.stringify(at));
+  assert.ok(at.every((i) => i >= 0), JSON.stringify(at));
+  const clean = view({ qc: { ...detail().qc, checks: [{ id: 'video.format', status: 'pass' }] } }, [{ mount: () => ({}) }]);
+  assert.doesNotMatch(clean, /rv-problems/, 'nothing wrong: no paper for it');
 });
 
 test('without a slot: no box to tick and no way to approve, and it says to reload', () => {
@@ -44,17 +57,16 @@ test('with a slot, its place is drawn and the older-app line is not', () => {
   assert.doesNotMatch(m, /did not load/);
 });
 
-test('with the Approve box, his checks are listed once, in the box, and the Checks list points there', () => {
+test('with the Approve box, his checks are listed once, in the box', () => {
   const m = view({}, [{ mount: () => ({}) }]);
   assert.doesNotMatch(m, /data-check="creator.visuals"/);
-  assert.match(m, /<p class="line rv-below">Your 1 check is in the Approve box below\.<\/p>/);
-  assert.match(m, /1 for you to check/);
+  assert.doesNotMatch(m, /rv-below|in the Approve box below|For you to check/, 'the box is right there: no sentence that points at it');
 });
 
 test('after approval his checks read as done', () => {
   const approved = view({ item: { ...detail().item, state: 'approved' } });
-  assert.match(approved, /1 checked by you/);
-  assert.match(approved, /Checked by you/);
+  assert.match(approved, /<b>Checked by you<\/b> <span>1<\/span>/);
+  assert.match(approved, /<a class="btn k" href="#\/post\/cnt_1">Open the Post screen<\/a>/, 'the next step, in the head');
   assert.doesNotMatch(approved, /for you to check|For you to check/);
 });
 
@@ -63,7 +75,7 @@ test('empty states and the other video states', () => {
   assert.match(view({ qc: null }), /The checks have not run on this video yet\./);
   assert.match(view({ urls: { video: '/files/m/a.mp4', fbNeedsReview: true } }), /Facebook gets its own shorter cut/);
   const approved = view({ item: { ...detail().item, state: 'approved' } });
-  assert.match(approved, /Approved, version 3/);
+  assert.match(approved, /Approved, version\s3/);
   assert.match(approved, /href="#\/post\/cnt_1"/);
   assert.doesNotMatch(approved, /data-first|did not load/);
   const posted = view({ item: { ...detail().item, state: 'published' }, posts: [{ id: 'p', platform: 'youtube', state: 'published', version_id: 'v2' }] });
@@ -101,7 +113,7 @@ test('a video still being made, one whose making failed, and a stopped video eac
 test('screens to look at are counted with the checks for him', () => {
   const qc = { ...detail().qc, checks: [{ id: 'privacy.media', status: 'fail' }, { id: 'creator.visuals', status: 'manual' }] };
   const m = view({ qc, qcAccept: { renderId: 'r1', privacy: { finding: 'f', groups: [{ key: 'a1' }] } } });
-  assert.match(m, /0 passed, 0 warnings, 2 for you to check/);
+  assert.match(m, />Tick your 2 checks</);
   assert.doesNotMatch(m, /To fix first/);
 });
 
@@ -111,7 +123,7 @@ test('where it stands shows the word, not the Post screen’s instructions; a mi
   assert.match(posted, /Failed|Did not go out|failed/i);
   assert.doesNotMatch(posted, /below/);
   const m = view();
-  assert.match(m, /playsinline aria-label="This is the exact video that will be posted: version 3">/);
+  assert.match(m, /playsinline aria-label="This is the exact video that will be posted: version\s3">/);
   assert.match(m, /<p class="say bad rv-missing" role="status" hidden>/);
 });
 

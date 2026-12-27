@@ -58,7 +58,7 @@ test('the platform rows: On/Off in words as switches; a blocked row is Off, disa
 test('Facebook over 90 s: the "Make the Facebook version" button; while it is being made, the button says so and is off', () => {
   const rows = rowsWith({ media: { durationS: 130, fbReady: false } });
   const out = String(platformsView(rows));
-  assert.match(out, /<button type="button" class="btn sm y" data-fbfix="make">Make the Facebook version<\/button>/);
+  assert.match(out, /<button type="button" class="btn sm" data-fbfix="make">Make the Facebook version<\/button>/);
   const busy = String(platformsView(rows, { fbBusy: true }));
   assert.match(busy, /data-fbfix="make" disabled>Making the Facebook version\.\.\.<\/button>/);
   const review = String(platformsView(rowsWith({ media: { durationS: 130, fbReady: true, fbNeedsReview: true } })));

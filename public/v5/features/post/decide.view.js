@@ -3,7 +3,7 @@
 import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { decide as D } from '../../strings/en.decide.js';
-import { checksView } from '../review/review.view.js';
+import { problemsView } from '../review/checks.view.js';
 import { sentNote, boxShown } from './decide.model.js';
 import { question, waiting } from './decide.question.js';
 
@@ -27,20 +27,27 @@ export function actsView(choices, state) {
   return html`${row}${noReject}${state.step ? question(choices, state) : ''}${failure}`;
 }
 
-/** The place for the Approve box with the checks above it, or why there is no box. review = the Review screen's model, or null. */
-function approvePart(review) {
+/**
+ * The Approve box under the head of the page, for a video whose OK ended (head.model.js): the checks that found something, then
+ * the box; or why there is no box. review = the Review screen's model, or null.
+ */
+export function againView(review) {
   if (!review) return '';
-  if (!boxShown(review)) return html`<p class="say bad">${review.problem ? PROBLEMS[review.problem] : R.missingFile}</p>`;
+  if (!boxShown(review)) return html`<p class="say bad pd-again">${review.problem ? PROBLEMS[review.problem] : R.missingFile}</p>`;
   const exact = review.versionNo ? fmt(R.exact, { n: review.versionNo }) : R.exactNoNo;
-  return html`<p class="d">${exact}</p>${checksView(review, { inBox: true, done: false })}<div id="p-approve"></div>`;
+  return html`<div class="pd-again"><p class="d">${exact}</p>${problemsView(review)}<div id="p-approve"></div></div>`;
 }
 
-/** The whole panel, or nothing when there is nothing to say or do. choices = videoChoices(detail); error = the flow's sentence. */
-export function panelView(choices, review, error = '') {
-  if (!choices.review && !choices.reject && !choices.cancel && !choices.stopped && !error) return '';
-  const note = choices.stopped ? sentNote(choices.sentTo) : '';
-  const stopped = choices.stopped
-    ? html`<p class="line">${D.stopped[choices.stopped]}</p>${note ? html`<p class="line">${note}</p>` : ''}<p class="pd-acts"><a class="btn sm pa-btn" href="#/videos">${D.stopped.videos}</a></p>`
-    : '';
-  return html`<section class="box pdecide" aria-labelledby="pd-title"><h3 class="sh" id="pd-title">${D.title}</h3>${stopped}${approvePart(review)}<div id="p-decide-acts"></div></section>`;
+/**
+ * "This video" at the end of the page: Reject and Cancel video in one folded line. A rejected or cancelled video: who may still
+ * have it and the way out (the head says what happened). Nothing when there is nothing to do. error = the flow's sentence.
+ */
+export function panelView(choices, error = '') {
+  if (choices.stopped) {
+    const note = sentNote(choices.sentTo);
+    return html`<section class="box pdecide" aria-label="${D.title}">${note ? html`<p class="line">${note}</p>` : ''}<p class="pd-acts"><a class="btn sm pa-btn" href="#/videos">${D.stopped.videos}</a></p><div id="p-decide-acts"></div></section>`;
+  }
+  if (!choices.reject && !choices.cancel && !error) return '';
+  const offered = D.sum[choices.reject && choices.cancel ? 'both' : choices.reject ? 'reject' : 'cancel'];
+  return html`<details class="box pdecide post-fold"${error ? html` open` : ''}><summary><b>${D.title}</b> <span>${offered}</span></summary><div id="p-decide-acts"></div></details>`;
 }

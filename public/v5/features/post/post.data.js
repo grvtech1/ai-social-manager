@@ -31,7 +31,7 @@ export function fromDetail({ detail, accounts = null, settings, ops = null, post
   const posted = Array.isArray(detail?.posts) ? detail.posts : [];
   const paused = Boolean(ops?.emergencyStop || ops?.paused?.publishing);
   const exportOnly = pub.mode === 'export_only';
-  const states = postStates({ posts: posted, approvals: detail?.approvals ?? [], versionId, currentApprovalId: approvalId, itemState: item.state ?? '', paused, exportOnly, tz, now });
+  const states = postStates({ accounts, posts: posted, approvals: detail?.approvals ?? [], versionId, currentApprovalId: approvalId, itemState: item.state ?? '', paused, exportOnly, tz, now });
   const manual = manualOffers({ itemState: item.state ?? '', approvalId, renderId: detail?.render?.id ?? null, targets: Array.isArray(item.targetPlatforms) ? item.targetPlatforms : [], entries: states });
   return Object.freeze({
     id: item.id ?? null,

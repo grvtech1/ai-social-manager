@@ -77,8 +77,8 @@ const detail = (generation) => ({
 
 test('the block stands on Check for a video from his recording only, and the check has its own name', () => {
   const own = String(reviewView(reviewModel(detail({ method: 'manual', provider: 'recording' })), { slots: [] }));
-  assert.match(own, /<section class="box rv-facts" data-facts aria-label="Facts you said" hidden>/);
-  assert.match(own, /Dates and numbers you said are on a page/);
+  assert.match(own, /<details class="box rv-fold rv-facts" data-facts hidden>/, 'a folded line, hidden while there is no fact');
+  assert.match(own, /A date or number you said is not on a page/, 'a warning says the fault');
   const script = String(reviewView(reviewModel(detail({ method: 'ai', provider: 'gemini' })), { slots: [] }));
   assert.doesNotMatch(script, /data-facts/);
 });

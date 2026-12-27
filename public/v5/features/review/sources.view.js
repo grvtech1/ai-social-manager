@@ -25,10 +25,19 @@ export function sourcesView(s) {
   return html`${check.length ? html`<p class="line">${T.body}</p>` : ''}<ul class="rv-list rv-sources">${flagged}${lost}</ul>${line}${reload}`;
 }
 
+// The closed line answers already: how many pages, and the worst thing the last check of them found.
+const WORST = Object.freeze(['retracted', 'changed', 'disputed', 'none', 'unchecked']);
+function summaryOf(sources) {
+  const state = WORST.find((key) => sources.some((s) => s.state === key)) ?? 'active';
+  const k = sources.filter((s) => s.state === state).length;
+  // "1, 1 with no copy kept" reads as a mistake: when it is all of them, the number is said once
+  return fmt(k === sources.length ? T.sumAll[state] : T.sum[state], { n: sources.length, k });
+}
+
 /** The whole box: what needs him (filled by sources.panel.js), then every source with its link. */
 export function sourcesPanel(sources) {
   const rest = sources.filter((s) => !s.flagged);
-  return sources.length ? html`<section class="box" aria-label="${T.title}"><h3 class="sh">${T.title}</h3>
+  return sources.length ? html`<details class="box rv-fold rv-src"${rest.length < sources.length ? html` open` : ''}><summary><b>${T.title}</b> <span>${summaryOf(sources)}</span></summary>
   <div data-sources-body tabindex="-1" aria-live="polite"></div>
-  ${rest.length ? html`<ul class="rv-list rv-sources">${rest.map((s) => html`<li>${pageLink(s)}<span>${s.word}</span></li>`)}</ul>` : ''}</section>` : '';
+  ${rest.length ? html`<ul class="rv-list rv-sources">${rest.map((s) => html`<li>${pageLink(s)}<span>${s.word}</span></li>`)}</ul>` : ''}</details>` : '';
 }

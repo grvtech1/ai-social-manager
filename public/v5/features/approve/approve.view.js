@@ -53,12 +53,13 @@ function goButton(m, busy, asking) {
   // which sends a second press to the keep button (and ignores every press while approving).
   if (asking) return html`<button type="button" class="btn k ap-go" data-go aria-disabled="true">${label}</button>`;
   if (busy) return html`<button type="button" class="btn k ap-go" data-go aria-disabled="true" aria-busy="true">${label}</button>`;
-  return html`<button type="button" class="btn k ap-go" data-go${on(!m.enabled, 'disabled')}${m.enabled ? '' : html` aria-describedby="ap-why"`}>${label}</button>`;
+  // While it cannot be pressed it is not shown: the sentence in its place (#ap-why) says what is still missing.
+  return html`<button type="button" class="btn k ap-go" data-go${on(!m.enabled, 'disabled hidden')}${m.enabled ? '' : html` aria-describedby="ap-why"`}>${label}</button>`;
 }
 
 /** The Approve box, or nothing when the video is not in review. opts = { busy, say, asking, minutes }. */
 export function approveView(m, { busy = false, say = '', asking = false, minutes = '' } = {}) {
   if (!m) return html``;
-  return html`<section class="box ap" aria-labelledby="ap-h"><h3 class="sh" id="ap-h">${A.title}</h3><p class="line">${A.intro}</p>
+  return html`<section class="box ap" aria-labelledby="ap-h"><h3 class="sh" id="ap-h">${A.title}</h3>${m.clean ? html`<p class="ap-clean">${A.clean}</p>` : ''}<p class="line">${A.intro}</p>
 ${boxesView(m, busy)}${screensView(m, busy)}${tasteView(m, busy)}${minutesView(minutes, busy)}<p class="ap-why" id="ap-why">${m.reason}</p>${goButton(m, busy, asking)}${asking ? question(m, busy) : ''}${say ? html`<p class="say bad ap-say" role="alert">${say}</p>` : ''}</section>`;
 }

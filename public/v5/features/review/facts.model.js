@@ -11,6 +11,14 @@ function summaryOf(found, total) {
   return total === 1 ? T.one : fmt(T.all, { total });
 }
 
+/** The answer in the folded line: what is not on a page first, then what nobody looked at. */
+function shortOf(rows) {
+  const count = (test) => rows.filter(test).length;
+  const not = count((r) => r.state === 'not');
+  const left = count((r) => r.state !== 'on' && r.state !== 'not');
+  return not ? fmt(T.short.not, { n: not }) : left ? fmt(T.short.look, { n: left }) : T.short.on;
+}
+
 /** { rows, page: the page read last | null, offer: a page he may have read | null, summary } */
 export function factsModel(answer) {
   const facts = answer?.facts ?? [];
@@ -21,5 +29,6 @@ export function factsModel(answer) {
   }));
   const page = pageOf(answer?.page);
   const summary = page && rows.length ? summaryOf(rows.filter((r) => r.state === 'on').length, rows.length) : '';
-  return Object.freeze({ rows: Object.freeze(rows), page, offer: pageOf(answer?.offer), summary });
+  // short = the folded line; needs = a fact is not on the page, so the line opens by itself.
+  return Object.freeze({ rows: Object.freeze(rows), page, offer: pageOf(answer?.offer), summary, short: shortOf(rows), needs: rows.some((r) => r.state === 'not') });
 }

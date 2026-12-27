@@ -52,7 +52,7 @@ test('the cover view: picture buttons (pressed = chosen), the AI PICK note with 
   assert.match(html, /The AI picked this cover from the frames of your video\./);
   assert.match(html, /data-undo="cover"[^>]*>.*Undo<\/button>/);
   assert.doesNotMatch(String(coverView(coverChoices({ ...ANSWER, chosenBy: 'owner' }))), /class="pick"/);
-  assert.match(String(coverView(coverChoices(null))), /No covers made for this video yet\./);
+  assert.equal(String(coverView(coverChoices(null))), ''); // the row's own line says "No cover yet"
   assert.doesNotMatch(html, /style=/);
 });
 

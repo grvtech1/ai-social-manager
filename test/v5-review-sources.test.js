@@ -43,13 +43,14 @@ function harness(detail = video(), opts = {}) {
 
 test('every source is linked with how its last check ended; an address that is not a web page is only words', () => {
   const m = page(video('published')); // out already: nothing is his to clear, so every source is in the plain list
-  assert.doesNotMatch(m, /<details[^>]*>(?:(?!<\/details>)[\s\S])*tlink/, 'links are in sight, not folded away');
+  assert.match(m, /<details class="box rv-fold rv-src"><summary><b>Sources<\/b> <span>\d+, [^<]+<\/span><\/summary>/, 'one closed line that gives the answer; the links are one press away');
   assert.match(m, /<a class="tlink" href="https:\/\/example.com\/notes" target="_blank" rel="noopener noreferrer">Release &lt;notes&gt;<\/a>/);
   assert.match(m, /A paper/);
   assert.doesNotMatch(m, /javascript:/);
-  for (const word of ['Changed', 'Gone', 'Still there', 'Not saved']) assert.ok(m.includes(word), word);
+  for (const word of ['The page has changed', 'The page is gone', 'The page is still online', 'No copy kept']) assert.ok(m.includes(word), word);
   const review = page(video());
-  assert.ok(review.indexOf('data-sources-body') < review.indexOf('aria-label="Checks"'), 'next to the blocker, above the checks');
+  assert.ok(review.indexOf('aria-label="Checks"') < review.indexOf('data-sources-body'), 'what is wrong comes first, the folded lines after Approve');
+  assert.match(review, /<details class="box rv-fold rv-src" open>/, 'a page that needs him: the line is open by itself');
   assert.doesNotMatch(review, /example\.com/, 'a page that needs him is drawn once, by the part that asks him');
   assert.match(review, /Typed in/);
 });
@@ -203,7 +204,7 @@ test('on an approved or scheduled video nothing follows the new checks here, so 
   assert.match(h.html, /can hold the post/);
   const after = harness(clean, { followed: false, done: true });
   assert.match(after.html, /can hold the post/);
-  assert.match(after.html, /comes back to Review/);
+  assert.match(after.html, /comes back to Check/);
   assert.match(after.html, /href="#\/post\/c1"/);
   const followed = harness(clean, { done: true });
   assert.doesNotMatch(followed.html, /hold the post|#\/post\//);

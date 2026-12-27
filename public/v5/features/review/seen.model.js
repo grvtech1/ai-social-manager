@@ -116,6 +116,9 @@ export function seenModel(answer, { contentId, now, player = true }) {
   return {
     found,
     summary,
+    short: !found && usual.length ? T.noNew : summary,
+    said: saidAbove ? usual[0] : '', // the usual the long sentence holds: in the fold when the closed line is the short one
+    usualNotes: found ? 0 : usual.length - (saidAbove ? 1 : 0),
     open: items.slice(0, OPEN),
     folded: items.slice(OPEN),
     items,

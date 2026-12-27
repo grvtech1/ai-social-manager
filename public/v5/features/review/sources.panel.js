@@ -13,6 +13,8 @@ export function mountSources(body, options) {
     const back = previous?.phase === 'ask' && state.phase === 'idle';
     const target = state.phase === 'ask' ? '[data-source-act="back"]' : back ? `[data-source="${CSS.escape(previous.id)}"]` : '[data-source-act]';
     previous = state;
+    // A question, an answer on its way or "marked as checked" is never left inside a folded line.
+    if (state.done || state.say || state.phase !== 'idle') body.closest?.('details')?.setAttribute('open', '');
     body.innerHTML = String(sourcesView(state));
     if (focused) focusInPlace(body.querySelector(target) ?? body);
   };

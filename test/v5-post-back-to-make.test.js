@@ -1,5 +1,5 @@
-// App v5 P1D (PR D8): the Post screen links back to Make for a video that was made from a script, and not for one that starts from
-// his recording (that one goes back to Edit only). The link is a plain visible anchor; the id is escaped.
+// App v5 P1D (PR D8): the Post screen links back to Make (the step bar) for a video made from a script, and not for one that starts from
+// his recording (that one goes back to Edit only). The id is escaped.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fromDetail } from '../public/v5/features/post/post.data.js';
@@ -16,19 +16,20 @@ test('a video made from a script is a script video; one from his recording, or w
   assert.equal(fromScript(null), false);
 });
 
-test('the top row of a script video has "Back to Make" (a visible link) next to "Back to edit"', () => {
+test('the top row has no "Back to" links: the done steps of the bar are the way back', () => {
   const out = String(postTopView({ title: 'A', id: 'cnt_1', make: true }));
-  assert.match(out, /<a class="back to-make" href="#\/make\/cnt_1">.*Back to Make<\/a>/s);
-  assert.match(out, /href="#\/edit\/cnt_1"[^>]*>.*Back to edit/s);
+  assert.match(out, /<a class="st-link" href="#\/script\/cnt_1">/);
+  assert.match(out, /<a class="st-link" href="#\/make\/cnt_1">/);
+  assert.doesNotMatch(out, /Back to/);
   assert.doesNotMatch(out, /\sstyle=/i);
 });
 
-test('a video from his recording goes back to Edit only; no id, no links', () => {
+test('a video from his recording goes back through the Edit step; no id, no links', () => {
   const rec = String(postTopView({ title: 'A', id: 'cnt_1' }));
-  assert.doesNotMatch(rec, /Back to Make/);
-  assert.match(rec, /Back to edit/);
+  assert.match(rec, /<a class="st-link" href="#\/edit\/cnt_1">/);
+  assert.doesNotMatch(rec, /#\/make\/|Back to/);
   const none = String(postTopView({ title: 'A', make: true }));
-  assert.doesNotMatch(none, /Back to Make|Back to edit/);
+  assert.doesNotMatch(none, /st-link|Back to/);
 });
 
 test('the id is escaped in the link', () => {

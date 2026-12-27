@@ -10,13 +10,32 @@
 /* The video file is gone (the player says so): nothing to play. */
 .rv-page:has(.review-video[hidden]) .rv-plays { display: none; }
 
-/* Two folded papers, one line high until he opens them: "What it claims" on Check, "A square or wide copy" on Post. */
-.rv-claims, .shapes { padding: 4px 18px; }
-:is(.rv-claims, .shapes)[open] { padding-bottom: 14px; }
-:is(.rv-claims, .shapes) summary { min-height: 44px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; cursor: pointer; }
-:is(.rv-claims, .shapes) summary::before { content: '+'; font-weight: 900; }
-:is(.rv-claims, .shapes)[open] summary::before { content: '\2212'; }
-:is(.rv-claims, .shapes) summary span { font-size: var(--fs-help); color: var(--ink2); }
+/* Folded lines, one line high until he opens them: what holds on Check ("Have I shown this before?", "Facts you said", "What it claims",
+   "Sources", "Passed") and "A square or wide copy" on Post. The closed line gives the answer. */
+.shapes { padding: 4px 18px; }
+.shapes[open] { padding-bottom: 14px; }
+:is(.rv-fold, .seen-none, .shapes, .post-fold) > summary { min-height: 44px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 6px 0; line-height: 1.45; cursor: pointer; }
+:is(.rv-fold, .seen-none, .shapes, .post-fold) > summary::before { content: '+'; width: 1ch; font-weight: 900; color: var(--ink); }
+:is(.rv-fold, .seen-none, .shapes, .post-fold)[open] > summary::before { content: '\2212'; }
+:is(.rv-fold, .seen-none, .shapes, .post-fold) > summary b { font-size: var(--fs-body); color: var(--ink); }
+:is(.rv-fold, .seen-none, .shapes, .post-fold) > summary span { font-size: var(--fs-help); color: var(--ink2); }
+:is(.rv-fold, .seen-none, .post-fold) > summary span:not(:empty)::before { content: '\00B7\00A0'; }
+.rv-fold[open] { padding-bottom: 14px; }
+.rv-passed .rv-list, .rv-yours .rv-list { margin-bottom: 0; }
+
+/* The folded lines of Check lie on one ruled paper. */
+.rv-folds { padding: 4px 18px; }
+.rv-folds:not(:has(> :not([hidden]))) { display: none; }
+.rv-folds > * { margin: 0; padding-inline: 0; background: none; box-shadow: none; border-radius: 0; }
+.rv-folds > :is(.rv-seen) { padding-block: 0; }
+.rv-folds > .rv-seen:has(.seen-list) { padding-block: 14px; }
+.rv-folds > :not([hidden]) ~ :not([hidden]) { border-top: 1.5px dashed var(--dash); }
+.rv-folds > details:not([open]) { padding-block: 0; }
+
+/* What is wrong stands on the first paper; "Check again" lies under "Change something". */
+.rv-problems .rv-list:last-child { margin-bottom: 0; }
+.rv-again .btn { min-height: 44px; }
+.rv-again > .box { margin-top: 12px; padding: 14px 0 0; background: none; box-shadow: none; border-radius: 0; border-top: 1.5px dashed var(--dash); }
 
 /* "What it claims" (features/review/claims.view.js): a list to read; a thin line between two claims, the page's own sentence on the well. */
 .rv-claims [data-claims-say] { margin: 0 0 12px; color: var(--ink2); }
@@ -33,9 +52,8 @@
 /* "Put a new cover on it" (features/post/live-cover.view.js): a paper under "Your posts" with a line for each live post; under it the question with the picture that would go. */
 .live { margin: 0 0 16px; padding: 4px 18px; }
 .live-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 56px; padding: 6px 0; font-size: var(--fs-body); }
-.live > * + :is(.live-line, .live-note) { border-top: 1.5px dashed var(--dash); }
+.live > * + .live-line { border-top: 1.5px dashed var(--dash); }
 .live-line .btn, .live-ask .acts .btn { min-height: 44px; }
-.live-note { padding: 10px 0; font-size: var(--fs-help); color: var(--ink2); }
 .live-ask { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; margin: 0 0 12px; font-size: var(--fs-body); }
 .live-ask > div { flex: 1 1 220px; display: grid; gap: 6px; justify-items: start; min-width: 0; }
 .live-pic { width: auto; max-width: 132px; max-height: 210px; border: 5px solid #fff; box-shadow: var(--sh); background: var(--well); }
@@ -84,3 +102,42 @@
 .sf-cut blockquote:last-child { padding-bottom: 10px; }
 .sf-cut .tlink { align-items: flex-start; padding-top: 4px; font-size: var(--fs-help); }
 @container (max-width: 500px) { .sf-row, .sf-form { grid-template-columns: minmax(0, 1fr); } }
+
+/* Post: what stands under the head when the OK ended, the fold at the end, and the platforms that are not offered */
+.phead .acts { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pd-again { display: grid; gap: 12px; max-width: 720px; margin-bottom: 16px; }
+.pdecide.post-fold { padding-block: 4px; }
+.pdecide.post-fold[open] { padding-bottom: 16px; }
+.pdecide.post-fold .pd-acts { margin-top: 6px; }
+.p-off { list-style: none; display: grid; gap: 2px; margin-top: 8px; font-size: var(--fs-help); color: var(--ink2); }
+.pr-t.wrap { white-space: normal; }
+.pl-nums { font-weight: 700; }
+
+/* Edit: a platform that needs a fix says why under its label */
+#e-pmeta .fix { display: grid; gap: 2px; justify-items: start; flex: 1 0 100%; }
+#e-pmeta .fix-why { font-size: var(--fs-help); line-height: 1.4; color: var(--ink2); }
+/* The repeat finding inside the one ruled paper: no second gap above its heading */
+.rv-folds > .rv-seen h3.sh { margin-top: 0; }
+.rv-folds > .rv-seen:first-child:has(.seen-list) { padding-top: 12px; } /* with the paper's own 4 px: the same 16 px as the card above */
+
+/* The line that names the version: no number alone on a second line */
+.rv-video figcaption, .pd-again > .d { text-wrap: balance; }
+
+/* A failed post: what happened reads first, its time beside it; the other buttons wait under "More". */
+.pl .d.pl-why { color: var(--ink); font-weight: 700; }
+.pl-why .pl-at { font-weight: 400; color: var(--ink2); }
+.pa-more { flex: 1 1 100%; }
+.pa-more > summary { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; cursor: pointer; font-size: var(--fs-help); font-weight: 700; color: var(--link); text-decoration: underline; text-underline-offset: 3px; list-style: none; }
+.pa-more > summary::-webkit-details-marker { display: none; }
+.pa-more > .pa { margin-top: 4px; }
+a.pa-btn { display: inline-flex; align-items: center; }
+
+/* "See N warnings" lands below the small video strip at the top of a phone */
+@media (max-width: 760px) { .rv-problems { scroll-margin-top: 200px; } }
+
+/* rows of posts read from the top; "More" sits beside the one button until it is opened */
+.pstates .pl { align-items: start; }
+.pstates .pl .pa + .d { margin-top: 6px; }
+.pa-more:not([open]) { flex: 0 0 auto; }
+/* a phone, when a failed post leads: the bar waits in its place, it does not cover that post's button */
+@media (max-width: 640px) { #p-go:has(#post-go:not(.k)) { position: static; } }
