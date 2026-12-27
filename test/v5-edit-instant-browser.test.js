@@ -333,6 +333,8 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
       await evalJs('window.scrollTo(0, 0)'); await sleep(150); await end(); await seen('up and down again');
       await click('#e-undo'); await wait(`!${isCut(at)}`); await end(); await seen('Undo');
       await click('[data-tab="cuts"]'); await click('[data-tab="all"]'); await end(); await seen('Cuts and back to All');
+      if (width < 1101) continue; // there a panel stands under the player
+      await click('#e-chg-open'); await wait('document.querySelector(".edit-page.chgopen") !== null'); await end(); await seen('What changed open beside the words');
     }
   });
 

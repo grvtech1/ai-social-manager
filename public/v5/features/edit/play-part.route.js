@@ -53,6 +53,8 @@ export function createPlayPart({ root, state, only, stopPlay, touched, onOpen = 
     if (only.key() === KEY) { stopPlay(); only.release(); }
     set(null);
   }
+  /** The words have other numbers now: the part he chose is no more. The screen draws itself after this. */
+  function forget() { at = null; $('.edit-page')?.classList?.toggle('partpick', false); }
   const DO = Object.freeze({
     pick: () => { onOpen(); tell(P.first); set(NONE); },
     clear: close,
@@ -61,7 +63,7 @@ export function createPlayPart({ root, state, only, stopPlay, touched, onOpen = 
   });
 
   return Object.freeze({
-    draw, close, words,
+    draw, close, forget, words,
     /** A press of these buttons, or on a sentence while he chooses one: true when it was used. */
     click(d) {
       if (d.part) { DO[d.part]?.(); return true; }

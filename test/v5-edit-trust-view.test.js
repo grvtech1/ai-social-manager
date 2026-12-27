@@ -16,8 +16,8 @@ test('the head has Undo and Redo as real buttons, aria-disabled (so they keep th
   assert.match(off, /<button type="button" class="btn" id="e-undo" data-travel="undo" aria-disabled="true">/);
   assert.match(off, /<button type="button" class="btn" id="e-redo" data-travel="redo" aria-disabled="true">/);
   assert.doesNotMatch(off, /id="e-(?:undo|redo)"[^>]* disabled/, 'never the disabled attribute: a disabled button drops the focus');
-  assert.match(off, />\s*Undo<\/button>/);
-  assert.match(off, />\s*Redo<\/button>/);
+  assert.match(off, /<span>Undo<\/span><\/button>/);
+  assert.match(off, /<span>Redo<\/span><\/button>/);
   const on = head({ canUndo: true, canRedo: true });
   assert.doesNotMatch(on, /id="e-undo"[^>]*aria-disabled/);
   assert.doesNotMatch(on, /id="e-redo"[^>]*aria-disabled/);

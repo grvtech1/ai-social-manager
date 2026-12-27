@@ -131,8 +131,9 @@ button.fxtag:hover { background: var(--card); transform: rotate(-1deg); }
 .fxs-why { font-size: var(--fs-help); }
 .fxs .fxp-acts { clear: both; margin-top: 8px; }
 
+/* the panel beside the words. The rows: the slip of a first edit, the way to the takes, the words, the timeline; what the panel is longer than them is left free under the timeline */
 @media (min-width: 1101px) {
-  .edit-page:is(.fxopen, .csopen, .ovopen, .askopen) .edoc { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto auto 1fr; column-gap: 18px; align-items: start; }
+  .edit-page:is(.fxopen, .csopen, .ovopen, .askopen) .edoc { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto auto auto 1fr; column-gap: 18px; align-items: start; }
   .edit-page:is(.fxopen, .csopen, .ovopen, .askopen) .edoc > * { grid-column: 1; min-width: 0; }
   .edit-page:is(.fxopen, .csopen, .ovopen, .askopen) :is(#e-fx, #e-cs, #e-ov, #e-ask) { grid-column: 2; grid-row: 1 / -1; position: sticky; top: 14px; margin-top: 8px; }
   .edit-page:is(.fxopen, .csopen, .ovopen, .askopen) :is(#e-fx, #e-cs, #e-ov, #e-ask)::before { content: ''; position: absolute; z-index: 1; left: calc(50% - 40px); top: -10px; width: 80px; height: 22px; background: rgba(236, 219, 150, .82); box-shadow: 0 1px 2px rgba(60, 42, 14, .25); transform: rotate(-2deg); pointer-events: none; }

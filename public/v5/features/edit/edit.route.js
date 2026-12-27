@@ -290,6 +290,7 @@ export async function mount(view, route) {
     const got = await loadEdit(api, id);
     if (!alive) return;
     s = screenState(got);
+    touched = null; part.forget(); // they name words of the edit before
     if (s.mode === 'ready') { if (!doc || !$('#e-doc')) showEdit(); else { rebuild(); drawEdit(); } } else showStatePage();
   }
   // The hints are read once the screen is up; a 404 means the switch was turned off meanwhile (no panel), any other failure is said in the head.
@@ -325,7 +326,7 @@ export async function mount(view, route) {
   function rollMoved(before) {
     const [was, is] = [before?.roll, s.take?.roll];
     if (was?.sig !== is?.sig) {
-      fx.close(); ov.close(); lineActions.close(); // their words were counted in the old order
+      fx.close(); ov.close(); lineActions.close(); part.forget(); touched = null; // their words were counted in the old order
       set({ sel: null, focusLine: null, anchor: null, range: null, offer: null, peaks: null, dockOpen: false });
     }
     const redraw = !was !== !is || was?.state !== is?.state || was?.url !== is?.url;

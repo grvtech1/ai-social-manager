@@ -60,10 +60,10 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
     }
   };
   const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
-  /** A real mouse press on the middle of the element, after it is scrolled into view; it must be the thing under the pointer. */
-  const click = async (selector) => {
+  /** A real mouse press on the middle of the element, after it is scrolled into view (`up` px over the middle of the window); it must be the thing under the pointer. */
+  const click = async (selector, up = 0) => {
     await wait(`(() => { const e = ${q(selector)}; return !!e && e.getClientRects().length > 0; })()`);
-    const box = await evalJs(`(() => { const e = ${q(selector)}; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const box = await evalJs(`(() => { const e = ${q(selector)}; e.scrollIntoView({ block: 'center' }); if (${up}) scrollBy(0, ${up}); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     const hit = await evalJs(`(() => { const e = ${q(selector)}; const h = document.elementFromPoint(${box.x}, ${box.y}); return !h || e.contains(h) || h.contains(e) ? '' : h.outerHTML.slice(0, 120); })()`);
     assert.equal(hit, '', `the press on ${selector} would land on something else`);
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1 });
@@ -290,11 +290,13 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
     it(`at ${width}: "Show over these words" puts Ask for changes away, and Ask for changes puts it away; one black button at a time`, async () => {
       await openEdit(ids[name], width, height);
       await openAsk();
-      await click('.ln[data-line="2"] [data-goline]');
-      await click('.edock [data-ov-open^="line"]');
+      const free = width < 640 ? 55 : 0; // on a phone his text is seen between the player and the panel
+      await click('.ln[data-line="2"] [data-goline]', free);
+      await click('.edock [data-ov-open^="line"]', free);
       await wait(`${q('#e-ov .fxp')} !== null && ${q('#e-ask .fxp')} === null`);
       assert.ok((await blacks()).length <= 1, String(await blacks()));
       await noSideways(width);
+      if (width > 1100) assert.ok(await evalJs('document.querySelector("#e-tline").getBoundingClientRect().top - document.querySelector(".tx").getBoundingClientRect().bottom < 40'), 'the timeline stands right under the words, however long the panel beside them is');
       await shoot(`over-${width}`);
       await openAsk();
       await wait(`${q('#e-ov .fxp')} === null`);
