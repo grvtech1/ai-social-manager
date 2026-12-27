@@ -2,9 +2,21 @@
 import { parseHash } from '../../v2/core/route-parse.js';
 import { leaveGuard } from '../../v2/core/leave-guard.js';
 import { STRINGS } from '../strings/en.js';
+import { kept } from './kept.js';
 
 const HOME = 'home';
 const S = STRINGS.shell;
+
+/**
+ * Asks for a screen's files all at once, before its import() finds them one layer at a time. The shell carries the lists
+ * (src/web/asset-map.js); a page with plain paths has none and nothing happens.
+ */
+function nameFiles(doc, name) {
+  const block = doc?.getElementById?.('route-files');
+  for (const url of block ? JSON.parse(block.textContent)[name] ?? [] : []) {
+    doc.head.append(Object.assign(doc.createElement('link'), { rel: 'modulepreload', href: kept(url) }));
+  }
+}
 
 /** The route for a hash: a known name, else Home (only Home exists for now). null for a fragment that is not a route ("#view"). */
 export function resolveRoute(hash, known) {
@@ -36,6 +48,7 @@ export function createRouter({
   restore = (hash) => win?.history?.replaceState?.(null, '', hash || '#'),
   goTo = (hash) => { win.location.hash = hash; },
 }) {
+  const named = new Set(); // screens whose files the page has asked for
   let cleanup = null;
   let shown = null; // key of the route that is mounted now
   let turn = 0;
@@ -146,6 +159,10 @@ export function createRouter({
     shownIndex = index();
     questionGen += 1;
     try {
+      if (!named.has(route.name)) {
+        named.add(route.name);
+        nameFiles(win?.document, route.name);
+      }
       const mod = await routes[route.name]();
       if (mine !== turn) return; // a newer navigation won
       end();

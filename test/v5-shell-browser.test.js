@@ -115,7 +115,7 @@ describe('v5 Home in the browser', { skip }, () => {
   for (const [width, height] of [[1440, 900], [1280, 800]]) {
     it(`Videos at ${width}: the v5 shell, no CSP violation or error, tabs, videos and looks in rows, no wrapped button`, async () => {
       await open(width, height, '#/videos');
-      assert.equal(await evalJs('document.querySelector("link[href=\'/v5/css/home.css\']") !== null'), true, 'the v5 shell');
+      assert.equal(await evalJs('document.querySelector("link[href$=\'/v5/css/home.css\']") !== null'), true, 'the v5 shell');
       assert.equal(await evalJs('document.querySelector("link[href*=\'/v2/css\']")'), null, 'no v2 CSS');
       assert.deepEqual(await evalJs('window.__csp'), []);
       assert.deepEqual(errors, []);

@@ -1,6 +1,7 @@
 // App v5 Home: the one thing that needs him now, and what comes after it. Pure: model in, markup out (core/html.js escapes every value).
 // No style attributes. data-focus names a control, so a redraw gives the keyboard focus back to the same one.
 import { html } from '../../core/html.js';
+import { kept } from '../../core/kept.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { home as W } from '../../strings/en.home.js';
@@ -34,7 +35,7 @@ function factsView(facts) {
 
 /** His caption style: the first word in the serif italic, on a strip of paper. */
 const strip = (text) => { const [first, ...rest] = text.split(' '); return html`<span class="hw"><em>${first}</em> ${rest.join(' ')}</span>`; };
-const presenter = html`<img class="me" src="/v5/look/me.webp" alt="" width="460" height="338" decoding="async">`;
+const presenter = html`<img class="me" src="${kept('/v5/look/me.webp')}" alt="" width="460" height="338" decoding="async">`;
 
 // The frame repeats the main button for a mouse; the keyboard and a screen reader get the button only.
 const heroFrame = (item, facts) => html`<a class="${frameClass(item)}" href="${hrefOf(item)}" tabindex="-1" aria-hidden="true">${pictureView(item)}${item.kind === 'review' && item.coverUrl ? html`<span class="play">${icon('play')}</span>` : ''}${facts?.seconds ? html`<span class="len">${lengthText(facts.seconds)}</span>` : ''}</a>`;

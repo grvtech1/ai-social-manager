@@ -161,7 +161,7 @@ h1.sec { font-size: 32px; }
 .en:hover .ti, .queue a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .et { display: contents; font-size: 13px; color: var(--muted); }
 /* what happened to a post is stamped on the page in ink; mixed darker than the plain colours, because the ink's texture lets the paper through and the words are 12 px */
-.hst { justify-self: start; align-self: start; padding: 3px 5px 2px; border: 2px solid currentColor; font-size: 12px; font-weight: 700; line-height: 1.15; text-transform: uppercase; background: var(--paper); color: color-mix(in srgb, var(--teal) 80%, var(--ink)); transform: rotate(-4deg); -webkit-mask: url('/v5/look/ink.webp') 0 0 / 180px; mask: url('/v5/look/ink.webp') 0 0 / 180px; }
+.hst { justify-self: start; align-self: start; padding: 3px 5px 2px; border: 2px solid currentColor; font-size: 12px; font-weight: 700; line-height: 1.15; text-transform: uppercase; background: var(--paper); color: color-mix(in srgb, var(--teal) 80%, var(--ink)); transform: rotate(-4deg); -webkit-mask: url('../look/ink.webp') 0 0 / 180px; mask: url('../look/ink.webp') 0 0 / 180px; }
 .hst b { display: block; font-variant-numeric: tabular-nums; }
 .hst.k-posted { color: color-mix(in srgb, var(--green) 80%, var(--ink)); }
 .hst.k-check { color: color-mix(in srgb, var(--red) 80%, var(--ink)); }

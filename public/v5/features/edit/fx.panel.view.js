@@ -1,12 +1,13 @@
 // The effects panel: choose (a small library of contact prints), adjust (the recipe's controls) and copy to other words.
 // Pure: fx.route.js gives it what to show and wires the presses.
 import { html } from '../../core/html.js';
+import { kept } from '../../core/kept.js';
 import { FX, fill } from '../../strings/en.effects.js';
 import { nameOf, wordsText } from './fx.model.js';
 import { controlsView } from './fx.controls.view.js';
 
 const PACKS = Object.freeze(['camera', 'joins', 'marks', 'page', 'him']);
-export const stripOf = (id) => `/v5/features/edit/fx-strips/${id}.webp`;
+export const stripOf = (id) => kept(`/v5/features/edit/fx-strips/${id}.webp`);
 
 /** The words of these sentences as buttons; the chosen run is pressed. */
 export function wordPicker(doc, lines, chosen, how) {

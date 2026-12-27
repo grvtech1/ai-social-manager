@@ -13,7 +13,7 @@
 
 /* the approval: an ink stamp on its own slip */
 .pl-stamp { margin-right: 12px; padding: 14px 18px; background: var(--card); box-shadow: var(--sh-flat); transform: rotate(3deg); }
-.pl-stamp b { display: block; padding: 4px 14px 2px; border: 4px double currentColor; color: color-mix(in srgb, var(--green) 85%, var(--ink)); font-size: 28px; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; transform: rotate(-9deg); -webkit-mask: url('/v5/look/ink.webp') 0 0 / 180px; mask: url('/v5/look/ink.webp') 0 0 / 180px; }
+.pl-stamp b { display: block; padding: 4px 14px 2px; border: 4px double currentColor; color: color-mix(in srgb, var(--green) 85%, var(--ink)); font-size: 28px; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; transform: rotate(-9deg); -webkit-mask: url('../look/ink.webp') 0 0 / 180px; mask: url('../look/ink.webp') 0 0 / 180px; }
 .pl-stamp span { display: block; margin-top: 6px; text-align: center; font-size: var(--fs-help); font-weight: 700; color: var(--ink2); }
 
 /* scene 1 and its check */

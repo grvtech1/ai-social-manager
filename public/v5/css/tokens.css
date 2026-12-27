@@ -1,10 +1,10 @@
 /* App v5 "paper desk" tokens: the look of his own reels (paper, tape, prints, ink stamps on a wooden desk), approved 25 Dec 2026.
    Fonts are the app's own files in /v2/fonts (no web font). No violet; no text is lighter than #615B4A, so all of it also reads straight on the desk photo. */
-@font-face { font-family: Inter; font-weight: 400; font-display: swap; src: url('/v2/fonts/Inter-400.woff2') format('woff2'); }
-@font-face { font-family: Inter; font-weight: 700; font-display: swap; src: url('/v2/fonts/Inter-700.woff2') format('woff2'); }
-@font-face { font-family: Inter; font-weight: 900; font-display: swap; src: url('/v2/fonts/Inter-900.woff2') format('woff2'); }
-@font-face { font-family: Serif; font-style: italic; font-weight: 400; font-display: swap; src: url('/v2/fonts/InstrumentSerif-Italic.woff2') format('woff2'); }
-@font-face { font-family: Mono; font-display: swap; src: url('/v2/fonts/RobotoMono-400.woff2') format('woff2'); }
+@font-face { font-family: Inter; font-weight: 400; font-display: swap; src: url('../../v2/fonts/Inter-400.woff2') format('woff2'); }
+@font-face { font-family: Inter; font-weight: 700; font-display: swap; src: url('../../v2/fonts/Inter-700.woff2') format('woff2'); }
+@font-face { font-family: Inter; font-weight: 900; font-display: swap; src: url('../../v2/fonts/Inter-900.woff2') format('woff2'); }
+@font-face { font-family: Serif; font-style: italic; font-weight: 400; font-display: swap; src: url('../../v2/fonts/InstrumentSerif-Italic.woff2') format('woff2'); }
+@font-face { font-family: Mono; font-display: swap; src: url('../../v2/fonts/RobotoMono-400.woff2') format('woff2'); }
 
 :root {
   --ink: #16140F; --ink2: #2E2A20; --muted: #5F5948; --faint: #615B4A; --line: #DDD3BD; --paper: #F4EFE2; --card: #FFFDF6; --well: #EAE1CD; --cream: #FBF6E8; --bar: #F4EFE2;

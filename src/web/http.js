@@ -212,12 +212,12 @@ const gzipCache = createGzipCache();
  * Answer a public/ text file that revalidates: 304 on a matching tag, else the gzip copy when the browser takes it.
  * Returns true when it answered; otherwise the extra headers (ETag, Vary) for the ordinary plain 200.
  */
-function revalidate(req, res, { real, stat, type, log, name, gzippable }) {
+function revalidate(req, res, { real, stat, type, log, name, gzippable, cache }) {
   const wantGzip = gzippable && acceptsGzip(req.headers['accept-encoding']) && gzipCache.fits(stat);
   const vary = gzippable ? { Vary: 'Accept-Encoding' } : {}; // only an answer that can differ by encoding varies
   const tag = weakEtag(stat, wantGzip);
   if (etagMatches(req.headers['if-none-match'], tag)) {
-    res.writeHead(304, { ...SECURITY_HEADERS, 'Cache-Control': 'no-cache', ETag: tag, ...vary });
+    res.writeHead(304, { ...SECURITY_HEADERS, 'Cache-Control': cache, ETag: tag, ...vary });
     res.end();
     return true;
   }
@@ -229,7 +229,7 @@ function revalidate(req, res, { real, stat, type, log, name, gzippable }) {
       log?.warn('gzip failed; serving the file uncompressed', { file: name, error: err.message });
     }
     if (gz) {
-      res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': type, 'Cache-Control': 'no-cache', ETag: tag, ...vary, 'Content-Encoding': 'gzip', 'Content-Length': gz.length });
+      res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': type, 'Cache-Control': cache, ETag: tag, ...vary, 'Content-Encoding': 'gzip', 'Content-Length': gz.length });
       if (req.method === 'HEAD') res.end();
       else res.end(gz);
       return true;
@@ -242,35 +242,36 @@ function revalidate(req, res, { real, stat, type, log, name, gzippable }) {
  * Serve a file with Range support (video seeking). `root` confines access.
  * { compress: true } (public/ only): ETag + 304 and gzip for the text types above; never for a Range request.
  * { log } receives a warning if compressing fails.
+ * { cache } is the Cache-Control of the file (not of a 404 or 416).
  */
-export function serveFile(req, res, file, root, { compress = false, log = null } = {}) {
+export function serveFile(req, res, file, root, { compress = false, log = null, cache = 'no-cache' } = {}) {
   const resolved = path.resolve(file);
   const base = path.resolve(root) + path.sep;
   // The real path too: a symlink or junction inside a served folder must not reach files outside it.
   const real = (p) => { try { return fs.realpathSync.native(p); } catch { return null; } };
   const realRoot = real(root);
-  const inside = Boolean(realRoot) && resolved.startsWith(base) && Boolean(real(resolved)?.startsWith(realRoot + path.sep));
-  if (!inside || !fs.statSync(resolved).isFile()) {
+  const realFile = resolved.startsWith(base) ? real(resolved) : null;
+  const stat = realRoot && realFile?.startsWith(realRoot + path.sep) ? fs.statSync(resolved) : null;
+  if (!stat?.isFile()) {
     send(res, 404, { ok: false, data: null, error: { code: 'not_found', message: 'File not found' } });
     return;
   }
-  const stat = fs.statSync(resolved);
   const ext = path.extname(resolved).toLowerCase();
   const type = MIME[ext] ?? 'application/octet-stream';
   const range = req.headers.range?.match(/^bytes=(\d*)-(\d*)$/);
   // R4-V2 F1: after the containment check above. Any Range header (even one this server cannot read) keeps today's answer.
   let tagHeaders = {};
   if (compress && (COMPRESSIBLE.has(ext) || TAG_ONLY.has(ext)) && req.headers.range === undefined) {
-    const revalidated = revalidate(req, res, { real: real(resolved), stat, type, log, name: path.relative(root, resolved), gzippable: COMPRESSIBLE.has(ext) });
+    const revalidated = revalidate(req, res, { real: realFile, stat, type, log, name: path.relative(root, resolved), gzippable: COMPRESSIBLE.has(ext), cache });
     if (revalidated === true) return;
     tagHeaders = revalidated;
   }
-  const headers = { ...SECURITY_HEADERS, 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache', ...tagHeaders };
+  const headers = { ...SECURITY_HEADERS, 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': cache, ...tagHeaders };
   if (range) {
     const start = range[1] ? Number(range[1]) : stat.size - Number(range[2]);
     const end = range[1] && range[2] ? Math.min(Number(range[2]), stat.size - 1) : stat.size - 1;
     if (start > end || start < 0 || start >= stat.size) {
-      res.writeHead(416, { ...headers, 'Content-Range': `bytes */${stat.size}` });
+      res.writeHead(416, { ...headers, 'Cache-Control': 'no-cache', 'Content-Range': `bytes */${stat.size}` });
       res.end();
       return;
     }

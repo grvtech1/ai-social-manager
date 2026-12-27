@@ -16,6 +16,7 @@ const data = path.join(tmp, 'data');
 const outside = path.join(tmp, 'outside');
 const warnings = [];
 const log = { warn: (message, extra) => warnings.push({ message, extra }) };
+const KEPT = 'public, max-age=60, immutable';
 const NOT_FOUND = { ok: false, data: null, error: { code: 'not_found', message: 'Unknown endpoint' } };
 
 const write = (root, rel, content) => {
@@ -65,6 +66,7 @@ before(async () => {
       if (url.pathname === '/escape') return serveFile(req, res, path.join(pub, '..', 'outside', 'secret.txt'), pub, { compress: true, log });
       if (url.pathname === '/escape-dotdot') return serveFile(req, res, path.join(pub, 'js', '..', '..', 'outside', 'secret.txt'), pub, { compress: true, log });
       if (url.pathname.startsWith('/files/')) return serveFile(req, res, path.join(data, decodeURIComponent(url.pathname.slice('/files/'.length))), data);
+      if (url.pathname.startsWith('/kept/')) return serveFile(req, res, path.join(pub, url.pathname.slice('/kept/'.length)), pub, { compress: true, log, cache: KEPT });
       return serveFile(req, res, path.join(pub, url.pathname), pub, { compress: true, log });
     } catch (err) {
       return send(res, 500, { ok: false, error: String(err?.message) });
@@ -517,4 +519,18 @@ test('12. the gzip cache is bounded, keyed by size and mtime, and compresses onc
 test('13. weakEtag: weak, size-mtime, -gz for the compressed variant', () => {
   assert.equal(weakEtag({ size: 12, mtimeMs: 1700000000000.5 }), 'W/"12-1700000000000.5"');
   assert.equal(weakEtag({ size: 12, mtimeMs: 1700000000000.5 }, true), 'W/"12-1700000000000.5-gz"');
+});
+
+test('14. a caller may say how long a file is kept: 200, gzip, 304 and 206 carry it, a 404 and a 416 never do', async () => {
+  for (const url of ['/kept/js/app.js', '/kept/img/icon.png', '/kept/media/clip.mp4']) assert.equal((await get(url)).headers['cache-control'], KEPT, url);
+  const zipped = await get('/kept/js/app.js', { headers: GZIP });
+  assert.equal(zipped.headers['content-encoding'], 'gzip');
+  assert.equal(zipped.headers['cache-control'], KEPT);
+  const again = await get('/kept/js/app.js', { headers: { ...GZIP, 'If-None-Match': zipped.headers.etag } });
+  assert.equal(again.status, 304);
+  assert.equal(again.headers['cache-control'], KEPT);
+  assert.equal((await get('/kept/media/clip.mp4', { headers: { Range: 'bytes=0-9' } })).headers['cache-control'], KEPT);
+  assert.equal((await get('/kept/media/clip.mp4', { headers: { Range: 'bytes=99999999-' } })).headers['cache-control'], 'no-cache');
+  assert.equal((await get('/kept/js/none.js')).headers['cache-control'], 'no-store');
+  assert.equal((await get('/js/app.js')).headers['cache-control'], 'no-cache', 'without it: as before');
 });
