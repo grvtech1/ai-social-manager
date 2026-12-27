@@ -85,7 +85,9 @@ export function publishedPosts(db, ageHours = 72) {
         // Who spoke (why-views.js speakerOf), for the experiments that read it from the video itself.
         presenterMode: pkg.presenter?.mode ?? null, ttsProvider: p.tts_provider ?? null,
         // What his own questions read (own-questions.js).
-        firstLine: pkg.takePlan?.lines?.find((l) => l.status === 'kept')?.text ?? pkg.scenes?.[0]?.narration ?? null, // a sentence he cut on Edit is not heard ytTitle: pkg.platforms?.youtube?.title ?? null,
+        // The first line he kept: a sentence he cut on Edit is not heard.
+        firstLine: pkg.takePlan?.lines?.find((l) => l.status === 'kept')?.text ?? pkg.scenes?.[0]?.narration ?? null,
+        ytTitle: pkg.platforms?.youtube?.title ?? null,
         publishedAt: p.published_at, raw: snap.values, rawMeta: snap.meta, calc: calculated(p.platform, snap.values, p.duration_s), sample: Boolean(p.sample),
         unavailable: unavailable.get(p.id) ?? [],
       };

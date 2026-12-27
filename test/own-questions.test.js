@@ -136,6 +136,7 @@ test('the first line is the first one he kept on Edit, not a sentence he cut', a
     await video(db, settings, { seconds: 30, line: 'Why is it slow? Here is the fix.', takeLines, yt: { views: 1 } });
     const post = publishedPosts(db, 72).find((p) => p.platform === 'youtube');
     assert.equal(post.firstLine, 'Here is the fix.');
+    assert.equal(post.ytTitle, 'A title', 'the post list carries the title its own question reads');
     assert.equal(at('opening', post), 'tells');
   } finally { db.close(); }
 });
