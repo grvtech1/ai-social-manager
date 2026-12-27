@@ -92,7 +92,8 @@ test('Script: earlier versions, other ways, what was wrong, and two new scripts,
   };
   const tidy = async (width, inside) => {
     assert.equal(await page.evalJs('document.documentElement.scrollWidth <= innerWidth'), true, `no sideways scroll at ${width}`);
-    const small = await page.evalJs(`[...document.querySelectorAll('${inside} button, ${inside} input')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().height < ${width < 640 ? 44 : 40}).map((e) => e.outerHTML.slice(0, 90))`);
+    // rounded: a button that still slides back from its hover place is 43.99999 px high
+    const small = await page.evalJs(`[...document.querySelectorAll('${inside} button, ${inside} input')].filter((e) => e.getClientRects().length && Math.round(e.getBoundingClientRect().height) < ${width < 640 ? 44 : 40}).map((e) => e.outerHTML.slice(0, 90))`);
     assert.deepEqual(small, [], `every control is high enough at ${width}`);
   };
   const words = (id) => currentVersion(db, id).package.scenes.map((s) => s.narration);
