@@ -3,10 +3,12 @@
 // Undo of P1B puts every line back exactly. Nothing here adds a version, makes a job or touches an approval: a look is not
 // part of the script version.
 //   Mix       source 'ai', actor 'ai': the AI's lines only; his own picks are locked and kept; never Paper drawing, and only looks
-//             Next: Check can put into the video (VIDEO_LOOKS: not 3D yet).
+//             Next: Check can put into the video (VIDEO_LOOKS: not 3D yet). A line with nothing to show in 3D (what-to-show.js) is never given 3D.
 //   One look  source 'owner', actor 'owner': every line, his picks included (his explicit choice; Paper drawing is allowed).
 import { AppError, conflict } from '../core/errors.js';
 import { isRecordingOrigin } from '../content/recording-origin.js';
+import { modelObjects } from '../reels/engine-config.js';
+import { whatToShow } from '../reels/what-to-show.js';
 import { currentVersion, getItem } from '../content/store.js';
 import { recordPick } from '../ai-picks/store.js';
 import { VIDEO_LOOKS } from './availability.js';
@@ -52,16 +54,22 @@ export function assertFresh(lines, revs) {
   if (!same) throw conflict(STALE, 'Reload the page to see the latest looks.');
 }
 
+/** The looks this line must not get: Real screen with no page or recording to show (his recording is a real screen too), 3D with nothing to show in it. */
+export function bansOf(scene, objects) {
+  const screen = ['page', 'recording'].includes(scene?.broll?.kind) ? [] : ['screen'];
+  return [...screen, ...(whatToShow({ narration: scene?.narration, objects }) ? [] : ['3d'])];
+}
+
 /**
  * The lines as mixLooks reads them. A line with no look yet takes the look the Script plan would give it (nothing is written for
  * that). Real screen needs a page to show, and that is per line: a line whose scene has no page may not get it, however many
  * pages the video has as sources (the shot maker would have nothing to capture).
  */
-function mixLines(version, view) {
+function mixLines(version, view, objects) {
   const scenes = new Map(version.package.scenes.map((s) => [s.id, s]));
   const planned = new Map(planLooks({ scenes: version.package.scenes, storyboard: version.package.storyboard ?? null, rows: [], madeAs: view.madeAs }).map((e) => [e.lineId, e.look]));
   return view.lines.map((l) => {
-    const not = ['page', 'recording'].includes(scenes.get(l.lineId)?.broll?.kind) ? [] : ['screen']; // his recording is a real screen too
+    const not = bansOf(scenes.get(l.lineId), objects);
     return l.look
       ? { lineId: l.lineId, role: l.role, look: l.look, source: l.source, not }
       : { lineId: l.lineId, role: l.role, look: planned.get(l.lineId) ?? null, source: planned.has(l.lineId) ? 'ai' : null, not };
@@ -88,12 +96,12 @@ function stepsOf(evidence, lines) {
 }
 
 /** What each mode writes: the rule's answer and how it is written. */
-function choose(mode, { version, view, body, availability, evidence }) {
+function choose(mode, { version, view, body, availability, evidence, objects }) {
   if (mode === 'one') {
     const result = oneLook({ lines: view.lines.map((l) => ({ lineId: l.lineId })), look: body.look, availability, madeAs: view.madeAs });
     return { result, write: { source: 'owner', actor: 'owner', replaceOwner: true }, rowReason: () => '', pickReason: ONE_REASON };
   }
-  const lines = mixLines(version, view);
+  const lines = mixLines(version, view, objects);
   const result = mixLooks({ lines, availability: forMix(availability), locked: [], limits: { CLIPS_PER_MIX }, madeAs: view.madeAs, steps: stepsOf(evidence, lines) });
   return { result, write: { source: 'ai', actor: 'ai', replaceOwner: false }, rowReason: (a) => a.reason, pickReason: MIX_REASON };
 }
@@ -128,7 +136,7 @@ function writeLooks(ctx, contentId, body, availability) {
   const view = looksView(ctx, contentId, { canWrite: true });
   assertFresh(view.lines, body.revs);
   const evidence = lineEvidence(db, { contentId, pkg: version.package, lines: view.lines });
-  const mode = choose(body.mode, { version, view, body, availability, evidence });
+  const mode = choose(body.mode, { version, view, body, availability, evidence, objects: modelObjects(ctx.settings?.engineReels) });
   const done = applyPlan(db, { contentId, versionId: version.id, entries: entriesOf(version, view, mode.result.assignments, mode.rowReason), ...mode.write });
   // Nothing changed (a second Mix that picks the same looks) = nothing to undo, so no pick.
   const pick = done.after.length

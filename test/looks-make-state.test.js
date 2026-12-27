@@ -38,7 +38,7 @@ test('the answer has the keys the Make screen reads, for a scripted video', asyn
   assert.deepEqual(d.looks.map((l) => l.key), LOOK_KEYS);
   assert.ok(f.lineIds.length >= 3);
   const line = d.lines[0];
-  assert.deepEqual(Object.keys(line).sort(), ['end', 'evidence', 'frame', 'inVideo', 'lineId', 'long3d', 'look', 'n', 'pickId', 'reason', 'rev', 'role', 'source', 'start', 'text', 'timeApprox', 'timing']);
+  assert.deepEqual(Object.keys(line).sort(), ['end', 'evidence', 'frame', 'inVideo', 'lineId', 'long3d', 'look', 'n', 'pickId', 'reason', 'rev', 'role', 'show3d', 'source', 'start', 'text', 'timeApprox', 'timing']);
   assert.deepEqual([line.lineId, line.n, line.text, line.look, line.source, line.rev, line.pickId], ['s1', 1, textOf(f, 's1'), null, null, 0, null]);
   assert.deepEqual(Object.keys(line.frame).sort(), ['kind', 'real', 'text', 'url']);
   assert.deepEqual(Object.keys(d.availability).sort(), [...LOOK_KEYS].sort());
@@ -460,4 +460,11 @@ test('shotPromotion is false unless the switch engineReels.shotPromotion is exac
   assert.equal((await state(noBlock)).shotPromotion, false, 'no engine block at all');
   const phone = await state(withSwitch(true), { canWrite: false });
   assert.deepEqual([phone.canWrite, phone.shotPromotion], [false, true]);
+});
+
+test('each line says what a 3D shot of it would show, or that it has nothing to show', async () => {
+  const words = { s1: 'apna UPI kholo', s2: 'bas itna hi hai' };
+  const f = setupScript({ mutate: (p) => ({ ...p, scenes: p.scenes.map((s) => (words[s.id] ? { ...s, narration: words[s.id] } : s)) }) });
+  const d = await state(f);
+  assert.deepEqual(d.lines.slice(0, 2).map((l) => l.show3d), ['The word UPI in 3D letters, because you say it.', 'Nothing to show in 3D for this line.']);
 });

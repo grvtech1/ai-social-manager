@@ -34,6 +34,8 @@ const tooLong = (line, key, av) => key === '3d' && line.long3d === true && av?.a
 
 function tileOf(state, line, look) {
   const shot = shotOf(state, line.lineId, look.key);
+  // The 3D tile says what it would show for this line and why, while no shot shows another choice of his.
+  const show3d = look.key === '3d' && (!shot || shot.state === 'none' || shot.action === 'object') ? line.show3d : '';
   const made = shot?.state === 'ready';
   const av = tooLong(line, look.key, state.availability[look.key]) ? LONG_3D : state.availability[look.key];
   const inUse = line.look === look.key;
@@ -43,7 +45,7 @@ function tileOf(state, line, look) {
     key: look.key,
     label: look.name,
     previewOnly: look.previewOnly === true && !(inUse && threeDSaved(state, line)), // a 3D or Paper line whose saved shot can go in is no longer "preview only"
-    use: look.use,
+    use: show3d || look.use,
     tag: look.tag,
     img,
     video,

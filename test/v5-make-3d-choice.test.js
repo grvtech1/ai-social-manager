@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fromMake } from '../public/v5/features/make/make.data.js';
 import { detailView } from '../public/v5/features/make/detail.view.js';
-import { fullShot, selectedLine } from '../public/v5/features/make/shot.model.js';
+import { fullShot, optionTiles, selectedLine } from '../public/v5/features/make/shot.model.js';
 import { createActions } from '../public/v5/features/make/make.actions.js';
 import { makeApi } from '../public/v5/features/make/make.api.js';
 
@@ -109,4 +109,16 @@ test('a press on Word or Repair reaches the choice', () => {
     events.onClick({ target: { closest: () => el } });
   }
   assert.deepEqual(picked, ['repair', 'word']);
+});
+
+test('an object shot presses neither Word nor Repair; the 3D tile says what it shows and why', () => {
+  const why = 'Alarm clock, because you say: deadline.';
+  const withWhy = (shot) => make(shot, (m) => ({ ...m, lines: m.lines.map((l) => (l.lineId === 'l4' ? { ...l, show3d: why } : l)) }));
+  const tile = (state) => optionTiles(state, selectedLine(state, 'l4')).find((t) => t.key === '3d').use;
+  const object = view(withWhy({ action: 'object' }));
+  assert.match(button(object, 'three-word'), /aria-pressed="false"/);
+  assert.match(button(object, 'three-repair'), /aria-pressed="false"/);
+  assert.ok(object.includes(why));
+  assert.equal(tile(withWhy({ state: 'none' })), why);
+  assert.notEqual(tile(withWhy({ state: 'ready', action: 'repair' })), why, 'a shot of his own choice: the tile does not speak for it');
 });
