@@ -129,8 +129,7 @@ test('the AI pick passes fewer checks than another: the line says which to take 
   const s = state({ hooks: marks([2, 3, 4]), hookPick: PICKED });
   const advice = hookAdvice(s);
   assert.equal(advice.take, 2);
-  assert.match(advice.text, /passes 2 of 4 checks \(it misses: opening words, something useful early\)/);
-  assert.match(advice.text, /Take the one marked Better take: it passes 4\./);
+  assert.equal(advice.text, 'Take the one marked Better take: it passes 4 checks, this one 2. Missing here: a known opening, something useful early.');
   assert.deepEqual(hookCards(s).map((c) => c.take), [false, false, true]);
 });
 
@@ -138,7 +137,7 @@ test('the ones that pass more are not answered by the script: the line says keep
   const unanswered = { supported: false, why: 'no_answer' };
   const s = state({ hooks: marks([2, 2, 4], { 2: unanswered }), hookPick: PICKED });
   assert.equal(hookAdvice(s).take, null);
-  assert.match(hookAdvice(s).text, /^It passes 2 of 4 checks .*keep it: your script does not answer the ones that pass more\.$/);
+  assert.match(hookAdvice(s).text, /^Keep this hook: your script answers it, not the ones with more checks\. This one passes 2 of 4\. Missing here: /);
   assert.deepEqual(hookCards(s).map((c) => c.take), [false, false, false]);
 });
 
