@@ -24,7 +24,9 @@ const strip = (name, title, body, note = null) => html`<div class="hw-strip hw-s
 
 export function whoView(screen, draft) {
   const avatar = draft.mode === 'avatar' ? `${W.who.marked}${screen.copiedVoice ? ` ${W.who.copied}` : ''}` : null;
-  return strip('mode', W.who.title, screen.modes.map((m) => option('mode', m, W.who[m], draft.mode === m)), avatar);
+  const name = draft.mode === 'none' ? null : screen.files[draft.mode]?.original_name;
+  const file = name ? html`<span class="hw-file">${fmt(W.who.file, { name })}</span> ` : null;
+  return strip('mode', W.who.title, screen.modes.map((m) => option('mode', m, W.who[m], draft.mode === m)), file || avatar ? html`${file}${avatar}` : null);
 }
 
 /** The slider has no value in its markup: the route sets it, so that dragging is never interrupted by a redraw. */

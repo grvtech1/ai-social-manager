@@ -8,8 +8,6 @@ export const howApi = (api) => Object.freeze({
   // The version on screen, the half screen's order, the card style, and whether this is the laptop.
   storyboard: (id) => api('GET', `/api/content/${enc(id)}/storyboard`),
   coldOpen: (id) => api('GET', `/api/content/${enc(id)}/cold-open`),
-  // His takes, for the still.
-  editor: (id) => api('GET', `/api/content/${enc(id)}/editor`),
   // His unsaved changes on Edit, read again right before the press; a clean draft is then put on the new version, so that
   // Edit is not locked after it (features/script/edit-draft.js).
   draft: (id) => api('GET', `/api/content/${enc(id)}/editor`),

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { choose, chooseLine, screenOf, startDraft } from '../public/v5/features/how/how.model.js';
 import { sketchOf } from '../public/v5/features/how/sketch.model.js';
 import { sketchView } from '../public/v5/features/how/how.sketch.js';
+import { stillOf } from '../public/v5/features/how/how.still.js';
 import { cardsView, firstView, himView, linesView, pressView, sayPress, whoView } from '../public/v5/features/how/how.view.js';
 import { editHeadView } from '../public/v5/features/edit/edit.view.js';
 import { html } from '../public/v5/core/html.js';
@@ -15,11 +16,10 @@ const screen = ({ canWrite = true } = {}) => screenOf('cnt_1', {
     presenter: { mode: 'camera', assetId: 'cam1', focusY: 0.4 },
     defaults: { focusY: 0.4, presenterHeight: 820, background: 'original', look: 'polish', cameraLayout: 'face' },
     scenes: [scene('s1', 'visual'), scene('s2', 'page'), scene('s3', 'stock')],
-    files: { camera: [{ id: 'cam1', url: '/files/made-up/cam1' }], photo: [{ id: 'p1', url: '/files/made-up/p1' }], avatar: [] },
+    files: { camera: [{ id: 'cam1', original_name: 'made-up-cam.mp4', url: '/files/made-up/cam1' }], photo: [{ id: 'p1', original_name: 'made-up-photo.jpg', url: '/files/made-up/p1' }], avatar: [] },
   },
   plan: { versionId: 'ver_1', canWrite, video: {}, splitOrder: { now: 'faceTop' }, cardStyle: { chosen: 'auto', autoLabel: 'Blue & White' } },
   cold: { coValue: 'off', mode: 'auto', suggestion: null, options: [{ sceneId: 's3' }] },
-  editor: null,
 });
 const UI = Object.freeze({ check: { changed: ['cardStyle'], waitingFor: null }, checkError: '', saving: false, saveError: '', asking: false, done: null });
 const still = { url: '/files/made-up/still.jpg', w: 1080, h: 1920 };
@@ -93,4 +93,19 @@ test('the money and auto-post warnings of Check stand beside the button and in t
   const beside = String(pressView(s, d, { ...UI, check }, true));
   const asking = String(pressView(s, d, { ...UI, check, asking: true }, true));
   for (const markup of [beside, asking]) assert.ok(markup.includes(String(html`${REMAKE.paid}`)) && markup.includes(String(html`${REMAKE.autoOn}`)), markup);
+});
+
+test('"Who is on screen" names the file that will be used', () => {
+  const s = screen();
+  assert.match(String(whoView(s, startDraft(s))), /File: made-up-cam\.mp4/);
+  assert.match(String(whoView(s, choose(s, startDraft(s), 'mode', 'photo'))), /File: made-up-photo\.jpg/);
+  assert.doesNotMatch(String(whoView(s, choose(s, startDraft(s), 'mode', 'none'))), /File:/);
+});
+
+test('the still of his recording is drawn from that file, never from another take', async () => {
+  const asked = [];
+  const video = { set src(url) { asked.push(url); queueMicrotask(() => this.onerror()); }, removeAttribute() {}, load() {} };
+  const s = { ...screen(), take: { id: 't1', seconds: 8 } };
+  await stillOf(s, 'camera', { createElement: () => video, defaultView: { Image: class { set src(url) { asked.push(url); queueMicrotask(() => this.onerror()); } } } });
+  assert.deepEqual(asked, ['/files/made-up/cam1']);
 });

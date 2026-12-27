@@ -12,6 +12,7 @@ export const HOW = Object.freeze({
   generic: 'This could not be done. Try again.',
   who: Object.freeze({
     title: 'Who is on screen', camera: 'Your recording', photo: 'Your photo', avatar: 'Avatar clip', none: 'Nobody',
+    file: 'File: {name}',
     marked: 'An avatar clip is always marked as AI.', copied: 'It speaks with a copied voice, so the voice is marked too.',
   }),
   stand: Object.freeze({

@@ -28,6 +28,7 @@
 .hw-opt input:checked ~ span { border: 2px solid var(--ink); background: var(--yellow); box-shadow: 3px 3px 0 var(--accent); }
 .hw-opt input:focus-visible ~ span { outline: 3px solid var(--blue); outline-offset: 3px; }
 .hw-note { margin-top: 8px; font-size: var(--fs-help); color: var(--muted); }
+.hw-file { overflow-wrap: anywhere; }
 
 /* lower or higher */
 .hw-slide { display: flex; align-items: center; gap: 12px; font-size: var(--fs-help); font-weight: 700; }

@@ -10,7 +10,7 @@ import { freshDb, settingsFor } from './helpers.js';
 
 const scene = (id, clip, extra = {}) => ({ id, narration: `Words of ${id}.`, clip, layout: null, shot: null, ...extra });
 const file = (id, contentId = 'cnt_1', meta = {}) => ({ id, content_id: contentId, url: `/files/made-up/${id}`, meta_json: JSON.stringify(meta) });
-function answers({ presenter = {}, files = {}, video = {}, cold = {}, editor = null, defaults = {}, plan = {} } = {}) {
+function answers({ presenter = {}, files = {}, video = {}, cold = {}, defaults = {}, plan = {} } = {}) {
   return {
     presenter: {
       presenter: { mode: 'camera', assetId: 'cam1', focusY: 0.4, ...presenter },
@@ -20,7 +20,6 @@ function answers({ presenter = {}, files = {}, video = {}, cold = {}, editor = n
     },
     plan: { versionId: 'ver_1', canWrite: true, video: { locked: null, finished: false, ...video }, splitOrder: { now: 'faceTop', own: false }, cardStyle: { chosen: 'auto', autoLabel: 'Pink Vivid' }, ...plan },
     cold: { coValue: 'auto', mode: 'auto', suggestion: { sceneId: 's3', kind: 'stock' }, options: [{ sceneId: 's3', kind: 'stock' }], ...cold },
-    editor,
   };
 }
 const screen = (options) => screenOf('cnt_1', answers(options));
@@ -130,6 +129,9 @@ test('the back link is one of three screens of this video, never an address out 
   assert.equal(backOf('https://elsewhere.example', 'cnt_1').href, '#/plan/cnt_1');
 });
 
-test('the still of his take is one that has been measured', () => {
-  assert.equal(screen({ editor: { takes: [{ id: 't0', seconds: null }, { id: 't1', seconds: 8 }] } }).take.id, 't1');
+test('the file named and drawn is the one the render will use', () => {
+  const two = { files: { camera: [file('newer'), file('cam1')] } };
+  assert.equal(screen(two).files.camera.id, 'cam1', 'the clip on the video, not the newest one');
+  assert.equal(screen({ ...two, presenter: { assetId: null } }).files.camera, null, 'no clip on the video: none is used, so none is shown');
+  assert.equal(screen({ presenter: { mode: 'none', assetId: null }, files: { camera: [file('lib', null)] } }).files.camera.id, 'lib', 'the one a change to "Your recording" sends');
 });

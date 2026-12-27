@@ -13,7 +13,6 @@ const screen = () => screenOf('cnt_1', {
   },
   plan: { versionId: 'ver_1', canWrite: true, video: {}, splitOrder: { now: 'faceTop' }, cardStyle: { chosen: 'auto', autoLabel: 'Blue & White' } },
   cold: { coValue: 'off', mode: 'auto', suggestion: null, options: [] },
-  editor: null,
 });
 const PLAIN = Object.freeze({ changed: ['cardStyle'], waitingFor: null, appVoice: false, endsPlanOk: false, approvalId: null, waitingPostIds: [], autoPost: false, paidVoice: false });
 const failed = (code, status, message = code) => Object.assign(new Error(message), { code, status });
