@@ -423,7 +423,7 @@ test('the other screens in a 1280 x 580 window', { skip, timeout: 900_000 }, asy
 async function makeStandIn(page, id) {
   let name = 'face';
   const engine = (key, estimate = { minutes: 10 }) => ({ id: key, label: key, ownVoice: key !== 'kokoro', ready: true, missing: [], estimate: { chars: 640, ...estimate } });
-  const options = { engines: [engine('elevenlabs', { credits: 1640, minutes: 1 }), engine('kokoro'), engine('zonos')], elevenlabsCredits: { left: 12000, limit: 30000 }, humanOnly: false,
+  const options = { engines: [engine('elevenlabs', { credits: 1640, minutes: 1 }), engine('kokoro'), engine('zonos'), { ...engine('indicf5'), ready: false }, { ...engine('voxcpm2'), ready: false }], elevenlabsCredits: { left: 12000, limit: 30000 }, humanOnly: false,
     status: { started: false, steps: [] }, voiceRun: null, aiClips: { ready: true, lines: 3, left: 1200, minutes: { wan: 87, ltx: 45, h3: 105, h3fast: 57 } } };
   const LOOKS = ['text', 'screen', 'big', 'stock', 'riso']; // a mix, so the looks row has all its chips
   const ready = (d, extra) => {
