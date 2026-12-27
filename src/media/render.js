@@ -26,7 +26,7 @@ import { faceExtentForCue, silhouette } from './silhouette.js';
 import { withEditSettings, editedCaptionCues } from './edit-settings.js';
 import { projectedCaptionPackage } from '../content/caption-anchor-context.js';
 import { captionsUnplaced } from '../content/caption-lines.js';
-import { besideHidden, markShifts, moveShifted, quietIn, withChanged } from '../edit/captions.js';
+import { besideHidden, markShifts, moveShifted, pointAt, quietIn, withChanged } from '../edit/captions.js';
 import { hitSound, audioMixGraph, bedGain, LIMITER, placeSounds, VOICE_STEREO, voiceLift } from './audio-mix.js';
 import { shotPlay, shotSoundKey, stemSounds, storedFingerprint } from './shot-stem.js';
 import { cutSlot, pictureSlots } from './frame-cuts.js';
@@ -1935,7 +1935,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const projected = projectedCaptionPackage(pkg, presenterAsset, total, { log, preview: preview || isRange }); // hand-made captions on the clip rendered; a caption it cannot place stops an export
     overrideIssues.push(...projected.issues);
     cues = editedCaptionCues(cues,projected.pkg,total,overrideIssues).map((cue) => {
-      const index = timings.findIndex((sc) => cue.start >= sc.start && cue.start < sc.end);
+      const index = pointAt(timings, cue);
       const last = timings.findIndex((sc) => cue.end > sc.start && cue.end <= sc.end + 0.001);
       if(pkg.editSettings?.captions?.cues && mixed && index !== last)throw invalid('A custom caption crosses a layout change. Split it at the scene boundary.');
       if(mixed && perScene[index] === 'split')return {...cue,marginV:1920-splitF.captionBottom};

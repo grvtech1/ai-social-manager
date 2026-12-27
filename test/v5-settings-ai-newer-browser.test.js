@@ -34,6 +34,8 @@ test('the newer free model: said, pressed, marked as not saved; nothing is writt
     assert.match(await focused(page), /^select#ai-model/, 'focus stays by the choice');
     await shot(`settings-ai-newer-pressed-${width}`);
     await page.guards(width);
+    await page.send('Page.navigate', { url: 'about:blank' });
+    await page.wait('location.href === "about:blank"'); // the question of leaving is answered before the next width opens
   }
   assert.deepEqual(page.writes(), [], 'nothing was saved without Save');
 });

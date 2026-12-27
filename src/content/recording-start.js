@@ -3,8 +3,9 @@
 // sentences the lines of a new version and says "Your edit is ready". Nothing is planned, joined or rendered here:
 // that waits for his edit (Next: Check applies it). With the setting aiEdit.firstEdit = 'all' the lines are the first
 // edit of every take (src/edit/first-edit.js), and the free AI is asked what each sentence means before them.
-import { addVersion, createContentItem, currentVersion } from './store.js';
-import { editablePackage } from './presenter-actions.js';
+import { addVersion, createContentItem, currentVersion, getItem } from './store.js';
+import { LOCKED, editablePackage } from './presenter-actions.js';
+import { finishedReelOf } from './finished-reel.js';
 import { takesOf } from './takes-job.js';
 import { hasDraftSteps, trimTakeWords } from './edit-drafts.js';
 import { isFirstEdit, isRecordingOrigin, packageFromRecording, placeholderPackage } from './recording-package.js';
@@ -139,11 +140,14 @@ function fromAllTakes(db, contentId, pkg, { answer, ahead }) {
 /**
  * What the Edit screen may offer for a video that has no first edit, whatever the setting says: { takes }, or null.
  * Only with several heard takes, and only while the lines are as the app made them (no version, no draft step of his).
+ * A video that may not change now (approved to published, a finished reel) has no offer: its draft is still read.
  */
 export function firstEditOffer(db, contentId) {
   if (!isRecordingItem(db, contentId)) return null;
-  const pkg = editablePackage(db, contentId, { asStored: true });
-  if (!pkg.takePlan || isFirstEdit(pkg.takePlan) || !mayMake(db, contentId, pkg, currentVersion(db, contentId), true)) return null;
+  const version = currentVersion(db, contentId);
+  if (LOCKED.has(getItem(db, contentId).state) || finishedReelOf(db, version.id)) return null;
+  const pkg = version.package;
+  if (!pkg.takePlan || isFirstEdit(pkg.takePlan) || !mayMake(db, contentId, pkg, version, true)) return null;
   const takes = allTakes(db, contentId).length;
   return takes > 1 ? { takes } : null;
 }

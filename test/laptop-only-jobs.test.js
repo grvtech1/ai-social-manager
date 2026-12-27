@@ -22,7 +22,7 @@ test('the routes: making a storyboard or transcribing takes is blocked on the ph
   assert.ok(phoneBlocked('POST', '/api/content/cnt_1/takes/transcribe'));
   assert.ok(!phoneBlocked('GET', '/api/content/cnt_1/storyboard'));
   assert.ok(!phoneBlocked('POST', '/api/content/cnt_1/storyboard/approve'));
-  assert.deepEqual([...LAPTOP_ONLY_JOBS].sort(), ['aiclips.dispatch', 'content.edit_chat', 'content.edit_propose', 'content.storyboard', 'engine.reels' /* R3-PORT */, 'fullai.next',
+  assert.deepEqual([...LAPTOP_ONLY_JOBS].sort(), ['aiclips.dispatch', 'content.edit_chat', 'content.edit_propose', 'content.storyboard', 'editor.first-edit', 'engine.reels' /* R3-PORT */, 'fullai.next',
     // reels.render added 29 Oct 2026: accesses local project + voice files, runs HyperFrames locally.
     'reels.render',
     // 4 Dec: every riso job runs on the laptop (Kaggle token, renders, local files)

@@ -324,7 +324,7 @@ export function buildPackage(pkg, draft = {}) {
 const postsIn = (posts, states) => posts.filter((p) => states.includes(p.state)).map((p) => p.platform);
 
 /** The one sentence why nothing here can change now, or ''. The first three are the server's own refusal (content/store.js addVersion). */
-export function lockOf({ posts = [], settled = false, stopped = false, itemState = '' }) {
+export function lockOf({ posts = [], settled = false, stopped = false, itemState = '', left = false }) {
   const L = BG.lock;
   const unsure = postsIn(posts, ['needs_reconciliation']);
   if (unsure.length) return fmt(L.unsure, { names: listNames(unsure) });
@@ -333,7 +333,10 @@ export function lockOf({ posts = [], settled = false, stopped = false, itemState
   const held = postsIn(posts, ['scheduled_remote']);
   if (held.length) return fmt(L.held, { names: listNames(held) });
   if (stopped) return L.stopped;
-  return settled || itemState === 'published' ? L.posted : '';
+  if (!settled && itemState !== 'published') return '';
+  const there = postsIn(posts, ['published']);
+  // with a platform still to come, "already posted" would not be true for it
+  return left && there.length ? fmt(L.partly, { names: listNames(there) }) : L.posted;
 }
 
 /** The platforms that already have the video. */

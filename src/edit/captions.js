@@ -178,6 +178,26 @@ export function markShifts(cues, spans = []) {
   });
 }
 
+/** Word times drawn inside their caption's new times: in order, and each word keeps a moment of its own. */
+function inside(times, from, to) {
+  const [t0, t1] = [times[0].start, times.at(-1).end];
+  if (times.every((w, i) => w.start >= from && w.end > w.start && w.end <= to && (!i || w.start > times[i - 1].start))) return times;
+  const own = [Math.max(from, t0), Math.min(to, t1)];
+  const [a, b] = own[1] - own[0] >= (to - from) / 2 ? own : [from, to];
+  const at = (t) => a + ((t - t0) * (b - a)) / (t1 - t0 || 1);
+  const least = Math.min(0.02, (to - from) / times.length);
+  return times.reduce((out, w, i) => {
+    const start = ms(Math.min(Math.max(at(w.start), i ? out[i - 1].start + least : from), to - (times.length - i) * least));
+    return [...out, { start, end: ms(Math.min(to, Math.max(at(w.end), start + least))) }];
+  }, []);
+}
+
+/** The point a caption belongs to: by where its words were said, before any "Earlier" or "Later". */
+export const pointAt = (timings, cue) => {
+  const at = cue.unmoved ?? cue.start;
+  return timings.findIndex((sc) => at >= sc.start && at < sc.end);
+};
+
 /**
  * The marked captions moved in time. The captions on each side give way: one that ran up to the next still does, so two are never
  * on screen together and none is left blank between them. cues: the whole video's, in order.
@@ -193,7 +213,9 @@ export function moveShifted(cues) {
     const ranOn = next && cue.end >= next.start - 0.001;
     const end = ranOn ? starts[i + 1] : Math.min(cue.end + by(cue), starts[i + 1] ?? Infinity);
     const times = wordTimes && (cue.shift ? wordTimes.map((w) => ({ start: ms(Math.max(0, w.start + by(cue))), end: ms(Math.max(0, w.end + by(cue))) })) : wordTimes);
-    return { ...rest, start: starts[i], end: ms(Math.max(end, starts[i] + AT_LEAST)), ...(times ? { wordTimes: times } : {}) };
+    const to = ms(Math.max(end, starts[i] + AT_LEAST));
+    const moved = starts[i] === cue.start ? {} : { unmoved: cue.start };
+    return { ...rest, ...moved, start: starts[i], end: to, ...(times?.length ? { wordTimes: inside(times, starts[i], to) } : {}) };
   });
 }
 

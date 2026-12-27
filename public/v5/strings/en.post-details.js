@@ -127,6 +127,7 @@ export const BG = Object.freeze({
   }),
   lock: Object.freeze({
     posted: 'This video is already posted, so these can no longer change it.',
+    partly: 'This video is already out on {names}, so these stay as they are.',
     held: '{names} already holds this video for its set time, so nothing here can change now. Unschedule it in YouTube Studio first.',
     sending: 'This video is being sent to {names} now. Wait until that is done.',
     unsure: 'The app does not know yet if {names} took this video. Check that post above first.',
