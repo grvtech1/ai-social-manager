@@ -87,7 +87,7 @@ export function dataView(state, ctx) {
   if (src.status !== 'ready') return unreadRow('data', state, src, ctx);
   const { flows, logs } = src.data;
   const L = S.data.logsHead;
-  const line = fill(S.data.line, { flows: flows ? flows.rows.length : S.unknown, logs: logs ? logs.total : S.unknown });
+  const line = plural(flows ? flows.rows.length : S.unknown, S.data.line, { logs: logs ? logs.total : S.unknown });
   const flowBody = !flows ? html`<p class="set-hint">${S.readFailed}</p>` : flows.rows.length ? listView(S.data.flowsTitle, flows.rows.map(flowRow)) : html`<p class="set-hint">${S.data.noFlows}</p>`;
   const logBody = !logs ? html`<p class="set-hint">${S.readFailed}</p>` : logs.rows.length
     ? html`${listView(S.data.logsTitle, logs.rows.map((l) => rowView({ title: whenText(l.at, timeZone) || S.unknown, chip: chip(LEVEL_TONE.get(l.level), S.data.level[l.level]), fields: [[L.message, l.text || S.noName]] })))}${moreLine(logs.rows.length, logs.total)}${unreadableLine(logs.unreadable)}`

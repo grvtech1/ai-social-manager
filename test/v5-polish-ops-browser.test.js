@@ -84,7 +84,7 @@ test('Backups and repairs: what the app is doing, one row for each thing he can 
 
     await t.test(`two run, one waits and one did not finish, ${width}`, async () => {
       await open(busy());
-      assert.match(await textOf(page, '.ops-headline'), /^1 did not finish\. 2 run now\. 1 waits\./);
+      assert.match(await textOf(page, '.ops-headline'), /^1\sdid not finish\. 2\srun now\. 1\swaits\./);
       assert.deepEqual(await js('[...document.querySelectorAll("#ops-card-jobs .ops-job")].filter((e) => e.offsetParent).slice(0, 4).map((e) => e.dataset.phase)'), ['failed', 'running', 'running', 'queued']);
       assert.ok(await count(page, '#set-p-operations .btn.k') <= 1, 'at most one black button: the way on for what did not finish');
       assert.deepEqual(await cut(), []);

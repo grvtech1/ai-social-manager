@@ -283,7 +283,7 @@ test('a phone is allowed nothing: every plan is not allowed and carries no reque
 
 test('what a finished backup or clean-up says comes from the job read back, with only known counts', () => {
   assert.equal(backupSummary({ size: 12_000_000 }), 'Backup written (12.0 MB).');
-  assert.equal(backupSummary({ size: 3_000_000, databaseOnly: true }), 'Backup written (3.0 MB, database only).');
+  assert.equal(backupSummary({ size: 3_000_000, databaseOnly: true }), 'Backup written (3.0 MB, without recordings).');
   assert.equal(backupSummary({}), 'Backup written.');
   assert.equal(backupSummary(null), 'Backup written.');
   assert.match(backupSummary({ size: 1_000_000, vault: { newUploads: 2, uploads: 9 } }), /2 new files copied, 9 in all/);

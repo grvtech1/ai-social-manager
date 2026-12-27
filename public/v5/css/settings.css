@@ -356,8 +356,8 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 .ops-card[hidden], .ops-body[hidden] { display: none; }
 
 .ops-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 28px; align-items: start; }
-.ops-item > .ops-act { justify-content: flex-end; max-width: 380px; margin: 0; }
-.ops-item > .ops-act > .btn:only-child { min-width: 176px; justify-content: center; text-align: center; }
+.ops-item > .ops-act { justify-content: flex-end; align-items: center; max-width: 380px; margin: 0; }
+.ops-item > .ops-act > .btn:only-child:not(.sm) { min-width: 176px; justify-content: center; text-align: center; }
 .ops-what { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .ops-what h4, .ops-name { font-size: 16px; line-height: 22px; font-weight: 900; min-width: 0; overflow-wrap: anywhere; }
 .ops-does { font-size: 13px; color: var(--muted); max-width: 75ch; text-wrap: pretty; }

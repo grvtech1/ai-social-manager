@@ -120,7 +120,7 @@ test('while work goes on the page looks again by itself: it only reads, says not
   later(180_000);
   rules['GET /api/jobs'] = { throw: refusal('boom', 500) };
   await ctl.quiet();
-  assert.match(regions().top, /1 runs now\.[\s\S]*Updated 3 min ago/, 'the old state stays and its age is said');
+  assert.match(regions().top, /1\sruns now\.[\s\S]*Updated 3 min ago/, 'the old state stays and its age is said');
   delete rules['GET /api/jobs'];
   app.state.jobs[0].status = 'succeeded';
   await ctl.quiet();

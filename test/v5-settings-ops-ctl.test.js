@@ -374,7 +374,7 @@ test('cloud accounts: saving which account does which job sends the four roles, 
   const { ctl } = await open(app);
   app.calls.length = 0;
   ctl.ask('cloud-roles', { render: '2', transcribe: '2', clips: '2', voice: '1' });
-  assert.match(confirmOf(ctl).words.scope, /Video make: Account 2/);
+  assert.match(confirmOf(ctl).words.scope, /Making videos: Account 2/);
   await ctl.confirmYes();
   assert.deepEqual(app.posts(), [['PUT', '/api/settings', { cloud: { accounts: { render: 2, transcribe: 2, clips: 2, voice: 1 } } }]]);
   assert.equal(note(ctl, 'cloud').text, S.cloud.said.saved);

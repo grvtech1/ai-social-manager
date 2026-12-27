@@ -47,7 +47,7 @@ export function backupsView(state, ctx) {
   const follow = state.follow.backups;
   return partRow('backups', {
     ...base, action,
-    line: html`${lineView('backups', backupLine(list, timeZone))}${follow ? '' : lastLine(list?.last, timeZone)}`, // the one he just started says how it went itself
+    line: html`${lineView('backups', backupLine(list, timeZone))}${follow || (list?.last?.ok && list.rows.length) ? '' : lastLine(list?.last, timeZone)}`, // the one he just started says how it went itself, and one that went well is the newest in the line above
     said: html`${sayLine(followWords('backups', follow))}${base.said}`,
     body: html`${rows}${list ? unreadableLine(list.unreadable) : ''}${rows && !phone ? sub(S.backups.help) : ''}${sub(S.backups.sub)}`,
   });
