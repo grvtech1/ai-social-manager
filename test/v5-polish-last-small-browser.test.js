@@ -2,6 +2,8 @@
 // Alt 1 to 4 (row 1.6). Scratch database, made-up data; pictures saved when ASM_SHOTS_DIR is set.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { locateBrowser } from '../src/media/cdp.js';
 import { newId, nowIso } from '../src/core/util.js';
@@ -57,6 +59,9 @@ test('setup steps done, today’s brief, the four keys', { skip, timeout: 600_00
       assert.equal(await sideways(), false);
       assert.equal(await page.evalJs('document.activeElement?.hasAttribute("data-brief-close")'), true, 'the keyboard stands on Close');
       await shot(`brief-${width}`);
+      await page.evalJs('document.querySelector("dialog.brief").scrollTop = 1e6');
+      assert.equal(await page.evalJs('(() => { const s = document.querySelector("dialog.brief").getBoundingClientRect(); const c = document.querySelector("[data-brief-close]").getBoundingClientRect(); return c.top >= s.top && c.bottom <= s.bottom; })()'), true, 'Close stays in sight at the end of the brief');
+      await page.send('Page.captureScreenshot', { format: 'png' }).then((i) => process.env.ASM_SHOTS_DIR && fs.writeFileSync(path.join(process.env.ASM_SHOTS_DIR, `brief-end-${width}.png`), Buffer.from(i.data, 'base64')));
       await alt(1);
       await sleep(300);
       assert.equal(await at(), '#/videos', 'no key walks away from under a sheet');
