@@ -196,6 +196,10 @@ export const PIC = Object.freeze({
       body: 'This takes your approval back. You will have to approve the new version again before it can be posted.',
       go: 'Take approval back and change it',
       stay: 'Leave it approved',
+      // before the slides open: nothing is taken back until a slide is changed, and one picture from a slide is a post of its own
+      slidesBody: 'Changing, adding or moving a slide takes your approval back. You approve the new version again before it can be posted.',
+      slidesOne: 'Making one picture from a slide does not: this post stays approved.',
+      slidesGo: 'Open the slides',
     }),
     readOnly: Object.freeze({
       published: 'This post is posted, so its text cannot change.',

@@ -176,6 +176,7 @@ test('an approved post is asked about first; yes opens the slides, not the text,
   assert.equal(r.editor.view().arranging, false, 'locked');
   r.editor.askUnlock('slides');
   assert.equal(r.editor.view().ask, 'unlock');
+  assert.equal(r.editor.view().wants, 'slides', 'the question is about the slides');
   r.editor.answerUnlock(false);
   assert.deepEqual([r.editor.view().ask, r.editor.view().locked], [null, true]);
   r.editor.askUnlock('slides');

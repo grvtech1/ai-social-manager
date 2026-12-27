@@ -10,6 +10,7 @@ import { docOf } from './picture.doc.model.js';
 import { createEditor } from './picture.editor.js';
 import { createPictureDrafts } from './picture.drafts.js';
 import { captionEditView, editAskView, editBarView, editView } from './picture.edit.view.js';
+import { canMakeOne } from './single.js';
 import { fillFields, fillLight, focusKeyIn, keepCaret, openEditDialog, restoreFocus } from './picture.edit.paint.js';
 import { wireEdit } from './picture.edit.wire.js';
 import { whileAlive } from './picture.alive.js';
@@ -53,7 +54,7 @@ export function mountEditing({ view, id, raw, read, getRaw, repaint, patchBar, o
     /** The editing parts for pictureView, in the post's own slots. */
     parts() {
       const v = editor.view();
-      return { section: editView({ ...v, single: getRaw()?.spec?.format === 'single' }), caption: v.open ? captionEditView(v) : null, ask: editAskView(v), bar: editBarView(v), canWrite: v.can };
+      return { section: editView({ ...v, single: getRaw()?.spec?.format === 'single' }), caption: v.open ? captionEditView(v) : null, ask: editAskView({ ...v, oneToo: canMakeOne(getRaw()) }), bar: editBarView(v), canWrite: v.can };
     },
     /** Draws the whole page without the fields that go counting as "he left the field", keeping the caret of the box he types in. */
     around: (draw) => { heldFocus = focusKeyIn(view); wire.quiet(() => keepCaret(view, draw)); },
