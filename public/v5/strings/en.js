@@ -42,6 +42,7 @@ export const STRINGS = Object.freeze({
     notOutOne: '1 video did not go out',
     needs: '{n} videos need you',
     needsOne: '1 video needs you',
+    quietHead: '{n} more, when these are done',
     count: '{n} videos',
     countOne: '1 video',
     tabs: 'Which videos to show',

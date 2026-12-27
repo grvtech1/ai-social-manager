@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import { mediaUrl } from './http.js';
 import { RECORDING_PROVIDER } from '../content/recording-origin.js';
+import { TAKE_KIND } from '../content/takes-job.js';
 import { planHeldFor } from '../content/presenter-actions.js';
 import { getSettings } from '../core/settings.js';
 import { parseJson } from '../core/util.js';
@@ -65,7 +66,18 @@ function plansWaiting(db, versionIds) {
 
 const coverOf = (render, dataDir) => (render?.cover_path && fs.existsSync(render.cover_path) ? mediaUrl(dataDir, render.cover_path) : null);
 
-/** listExtras(db, items, dataDir) -> new rows: each item plus { coverUrl, renderedAt, topic, approvalId } (null when unknown), editable, fromRecording and cloudRender ('queued', 'running' or null). */
+// A video with no cover yet: a still of his newest take that has been measured (the Takes screen's own stills, made once and one
+// at a time by src/media/take-frames.js). A damaged take record is no still, never an error.
+function takeStills(db, contentIds) {
+  if (!contentIds.length) return new Map();
+  const rows = db.all(`SELECT id, content_id FROM assets WHERE kind = ? AND content_id IN (${marks(contentIds.length)})
+    AND CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.takeLook.seconds') END > 0 ORDER BY created_at DESC, id DESC`, TAKE_KIND, ...contentIds);
+  const latest = new Map();
+  for (const r of rows) if (!latest.has(r.content_id)) latest.set(r.content_id, `/api/takes/${r.id}/frame?t=0`);
+  return latest;
+}
+
+/** listExtras(db, items, dataDir) -> new rows: each item plus { coverUrl, frameUrl, renderedAt, topic, approvalId } (null when unknown), editable, fromRecording and cloudRender ('queued', 'running' or null). */
 export function listExtras(db, items, dataDir) {
   if (!items.length) return [];
   const unique = (pick) => [...new Set(items.map(pick).filter(Boolean))];
@@ -76,8 +88,10 @@ export function listExtras(db, items, dataDir) {
   const editable = editableVersions(db, versionIds);
   const cloud = cloudRenders(db);
   const waiting = plansWaiting(db, unique((i) => (i.state === 'scripted' ? i.current_version_id : null)));
+  const covers = new Map(items.map((i) => [i.id, coverOf(renders.get(i.current_version_id), dataDir)]));
+  const stills = takeStills(db, items.filter((i) => !covers.get(i.id)).map((i) => i.id));
   return items.map((i) => {
     const render = renders.get(i.current_version_id) ?? null;
-    return { ...i, coverUrl: coverOf(render, dataDir), renderedAt: render?.created_at ?? null, topic: topics.get(i.topic_id) ?? null, approvalId: approvals.get(i.id) ?? null, editable: editable.has(i.current_version_id), fromRecording: editable.get(i.current_version_id) === true, cloudRender: cloud.get(i.id) ?? null, planWaits: waiting.has(i.current_version_id) };
+    return { ...i, coverUrl: covers.get(i.id), frameUrl: stills.get(i.id) ?? null, renderedAt: render?.created_at ?? null, topic: topics.get(i.topic_id) ?? null, approvalId: approvals.get(i.id) ?? null, editable: editable.has(i.current_version_id), fromRecording: editable.get(i.current_version_id) === true, cloudRender: cloud.get(i.id) ?? null, planWaits: waiting.has(i.current_version_id) };
   });
 }

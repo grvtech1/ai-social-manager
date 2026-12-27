@@ -71,7 +71,9 @@ export function settingLines(query, found = []) {
 
 /** videos = [{ id, title, href, note }]; a video whose row opens no screen of its own leads to My videos, filtered to its title. */
 export function videoLines(query, videos = []) {
-  return best(videos.map((v) => line('video', v.title || T.untitled, v.href, rank(v.title, query), v.note ?? '', v.href === '#/videos' ? { search: v.title } : {})));
+  return best(videos.map((v) => line('video', v.title || T.untitled, v.href, rank(v.title, query), v.note ?? '', {
+    ...(v.href === '#/videos' ? { search: v.title } : {}), ...('coverUrl' in v ? { video: v } : {}),
+  })));
 }
 
 export function pictureLines(query, posts = []) {

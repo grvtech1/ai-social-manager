@@ -67,6 +67,9 @@ function targetsOf(item) {
 // The picture of a video (GET /api/content coverUrl, src/web/content-list.js): only a same-origin /files/ path is ever drawn.
 const COVER_PATH = /^\/files\/[^\s"'<>\\?#]+$/;
 const coverOf = (url) => (typeof url === 'string' && COVER_PATH.test(url) && !url.split('/').includes('..') ? url : null);
+// The still of his take, for a video with no cover yet (GET /api/content frameUrl): that one address shape only.
+const STILL_PATH = /^\/api\/takes\/[a-z]{2,4}_[a-z0-9]{6,40}\/frame\?t=0$/;
+const stillOf = (url) => (typeof url === 'string' && STILL_PATH.test(url) ? url : null);
 
 /** One content item (+ its posts and jobs, already picked for it) as a frozen Video. */
 export function toVideo(item, { posts = [], jobs = [], learned = false } = {}) {
@@ -75,7 +78,7 @@ export function toVideo(item, { posts = [], jobs = [], learned = false } = {}) {
     id: item.id, title: item.title ?? '', lang: item.language === 'hinglish' ? 'hi-Latn' : '', // lang: the lang attribute of the title (P4-B2-NEEDS)
     state: item.state, reason: item.state_reason ?? '', updatedAt: item.updated_at ?? '', sample: Boolean(item.sample), versionId, approvalId: item.approvalId ?? null, targets: Object.freeze(targetsOf(item)),
     // the Videos list (newest first, with the picture and the topic): none of these changes a stage or a number
-    createdAt: item.created_at ?? '', renderedAt: item.renderedAt ?? null, coverUrl: coverOf(item.coverUrl), topic: String(item.topic ?? ''),
+    createdAt: item.created_at ?? '', renderedAt: item.renderedAt ?? null, coverUrl: coverOf(item.coverUrl), frameUrl: stillOf(item.frameUrl), topic: String(item.topic ?? ''),
     editable: item.editable === true, // the v5 Edit screen can open it (GET /api/content, src/web/content-list.js)
     fromRecording: item.fromRecording === true, // it starts from his recording, not from a script (the v5 Home links it to Edit, not Make)
     cloudRender: ['queued', 'running'].includes(item.cloudRender) ? item.cloudRender : null, // a cloud batch is making it: its jobs do not name the video

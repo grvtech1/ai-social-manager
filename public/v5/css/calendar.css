@@ -21,6 +21,10 @@
 .dy.today .cal-day .dh { width: fit-content; margin-left: -6px; padding: 0 6px; background: linear-gradient(transparent 12%, var(--yellow) 12% 90%, transparent 90%); color: var(--ink); }
 .cal-line { display: grid; gap: 2px; min-width: 0; font-size: 13px; color: var(--muted); }
 .cal-line .ti { font-size: 13px; }
+.cal-pic { display: grid; place-content: center; width: 64px; aspect-ratio: 3 / 4; margin-bottom: 4px; overflow: hidden; border: 2px solid var(--card); box-shadow: var(--sh-flat); background: var(--well); }
+.cal-pic img { display: block; width: 60px; height: 100%; object-fit: cover; }
+.cal-pic.nopic { background: var(--slip); }
+.cal-pic .pt { padding: 0 2px 0 8px; -webkit-line-clamp: 4; }
 .cal-line.more, .cal-line.past { font-weight: 700; }
 .cal-day .hst.cal-k-plan, .cal-item .hst.cal-k-plan { color: var(--link); font-weight: 700; }
 .cal-day .hst.cal-k-free { padding: 0; border: 0; background: none; color: var(--muted); text-transform: none; transform: none; -webkit-mask: none; mask: none; }

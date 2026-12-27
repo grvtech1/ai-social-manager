@@ -33,7 +33,7 @@ test('the polished screens', { skip, timeout: 540_000 }, async (t) => {
       await page.size(width);
       await page.go('#/results', RESULTS);
       await page.wait('/[0-9]/.test(document.querySelector("[data-answer=report]")?.textContent ?? "") || /none yet/.test(document.querySelector("[data-answer=report]")?.textContent ?? "")');
-      assert.match(await textOf(page, '.res-best h1'), /views on YouTube/);
+      assert.match(await textOf(page, '.res-best h2'), /views on YouTube/); // release 11: the page's name is the h1
       assert.equal((await black(page)).length, 1, `one black button at ${width}`);
       assert.equal(await count(page, '.res-fold[open]'), 0);
       assert.equal(await count(page, '.res-fold'), 6);

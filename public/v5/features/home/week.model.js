@@ -42,7 +42,7 @@ function entryOf(video, placed, tz) {
   const kind = KINDS.find((k) => placed.some((p) => p.kind === k));
   const platforms = placed.toSorted((a, b) => ORDER.indexOf(a.key) - ORDER.indexOf(b.key))
     .map((p) => Object.freeze({ key: p.key, time: clock(p.at) === clock(at) ? '' : clock(p.at) }));
-  return Object.freeze({ id: video.id, title: video.title, lang: video.lang, coverUrl: video.coverUrl, kind, at, time: clock(at), platforms: Object.freeze(platforms) });
+  return Object.freeze({ id: video.id, title: video.title, lang: video.lang, coverUrl: video.coverUrl, frameUrl: video.frameUrl, kind, at, time: clock(at), platforms: Object.freeze(platforms) });
 }
 
 /**
