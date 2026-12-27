@@ -9,6 +9,7 @@ import { createHolds } from '../public/v5/features/review/review.holds.js';
 import { FACTS } from '../public/v5/strings/en.facts.js';
 
 const PAGE = { url: 'https://example.com/lumo', title: 'Lumo <ships> a model' };
+const OTHER = { url: 'https://example.org/india', title: 'Lumo in India' };
 const fact = (said, state, over = {}) => ({ said, sentence: `वो ${said} वाली बात`, state, quote: state === 'on' ? `The page says ${said}.` : '', page: state === 'on' ? PAGE : null, ...over });
 const model = (facts, over = {}) => factsModel({ facts, page: PAGE, offer: null, ...over });
 
@@ -33,14 +34,29 @@ test('one fact and all facts have their own sentence', () => {
   assert.equal(model([fact('20 डॉलर', 'on'), fact('19 जुलाई', 'on')]).summary, 'All 2 are on a page you checked.');
 });
 
-test('the page\'s own sentence stands beside his, with its link; titles and text are escaped and only web links are links', () => {
-  const m = model([fact('20 डॉलर', 'on'), fact('28 September', 'not', { sentence: '<img src=x>' })]);
+test('the page\'s own sentence stands beside his, with a link; titles and text are escaped and only web links are links', () => {
+  const m = model([fact('20 डॉलर', 'on'), fact('28 September', 'not', { sentence: '<img src=x>' })], { page: OTHER });
   const rows = String(factsRows(m, 'hi-Latn'));
   assert.match(rows, /<blockquote>The page says 20 डॉलर\.<\/blockquote><figcaption><a class="tlink" href="https:\/\/example.com\/lumo" target="_blank" rel="noopener noreferrer">Lumo &lt;ships&gt; a model<\/a>/);
   assert.match(rows, /<p class="sf-line" lang="hi-Latn">&lt;img src=x&gt;<\/p>/);
   assert.equal((rows.match(/<blockquote>/g) ?? []).length, 1, 'no cutting for a fact the page does not have');
-  const odd = factsModel({ facts: [fact('5%', 'on', { page: { url: 'javascript:alert(1)', title: 'x' } })], page: null });
+  const odd = factsModel({ facts: [fact('5%', 'on', { page: { url: 'javascript:alert(1)', title: 'x' } })], page: PAGE });
+  assert.match(String(factsRows(odd)), /<figcaption><b>x<\/b>/);
   assert.doesNotMatch(String(factsRows(odd)), /href=/);
+});
+
+test('the page is named once above the rows; a cutting names its page only when the sentences come from more than one', () => {
+  const one = model([fact('20 डॉलर', 'on'), fact('12 GB', 'on')]);
+  assert.doesNotMatch(String(factsRows(one)), /<figcaption>/);
+  const two = model([fact('20 डॉलर', 'on'), fact('1700 रुपये', 'on', { page: OTHER })]);
+  assert.equal((String(factsRows(two)).match(/<figcaption>/g) ?? []).length, 2);
+  assert.match(String(factsRows(model([fact('20 डॉलर', 'on')], { page: OTHER }))), /<figcaption>/, 'a sentence from an older page says so');
+});
+
+test('his Hindi words are marked as Hindi for a screen reader, whatever the video is set to', () => {
+  const rows = String(factsRows(model([fact('20 डॉलर', 'on'), fact('28 September', 'not', { sentence: 'from 28 September' })]), 'hi-Latn'));
+  assert.match(rows, /<p class="sf-line" lang="hi">वो 20 डॉलर वाली बात<\/p>/);
+  assert.match(rows, /<p class="sf-line" lang="hi-Latn">from 28 September<\/p>/);
 });
 
 test('one field and one button, and no box to tick', () => {
@@ -49,6 +65,7 @@ test('one field and one button, and no box to tick', () => {
   assert.equal((frame.match(/<button/g) ?? []).length, 1);
   assert.match(frame, /<label for="rv-facts-url">Link of the page you read<\/label>/);
   assert.match(frame, /role="status"/);
+  assert.ok(frame.indexOf('data-facts-say') < frame.indexOf('data-facts-offer'), 'what a press answers stands right under the button');
 });
 
 const detail = (generation) => ({

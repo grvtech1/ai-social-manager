@@ -73,7 +73,7 @@
 .sf-say:empty, .sf-read:empty { display: none; }
 .sf-read { overflow-wrap: anywhere; }
 .sf-read .tlink, .sf-offer .tlink, .sf-cut .tlink { display: inline-flex; align-items: center; min-height: 44px; }
-.sf-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.sf-list { list-style: none; margin: 14px 0 0; padding: 0; }
 .sf-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 18px; align-items: start; padding: 12px 0; border-top: 1.5px dashed var(--dash); overflow-wrap: anywhere; }
 .sf-you { display: grid; gap: 4px; min-width: 0; }
 .sf-said { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
@@ -81,5 +81,6 @@
 .sf-line { font-size: var(--fs-help); color: var(--ink2); line-height: 1.55; }
 .sf-cut { margin: 0; min-width: 0; padding: 10px 12px 0; background: #fff; box-shadow: var(--sh); transform: rotate(-.35deg); }
 .sf-cut blockquote { margin: 0; font-size: 14px; line-height: 1.5; }
-.sf-cut .tlink { font-size: var(--fs-help); }
+.sf-cut blockquote:last-child { padding-bottom: 10px; }
+.sf-cut .tlink { align-items: flex-start; padding-top: 4px; font-size: var(--fs-help); }
 @container (max-width: 500px) { .sf-row, .sf-form { grid-template-columns: minmax(0, 1fr); } }

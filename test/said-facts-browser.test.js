@@ -99,6 +99,7 @@ test('Facts you said: one field, one button, each fact on the page or not on it'
   assert.equal(await count(page, '.rv-facts .chip.ok'), 5);
   assert.equal(await count(page, '.rv-facts .chip.warn'), 3);
   assert.equal(await count(page, '.rv-facts .sf-cut'), 5, 'a cutting beside each fact the page has');
+  assert.equal(await count(page, '.rv-facts figcaption'), 0, 'one page: named once, above the rows');
   assert.equal(await page.evalJs('document.querySelector("#rv-facts-url").value'), '', 'the field waits for the next link');
   await block('facts-8-some-1440');
   await shot('facts-8-some-1440-page');
@@ -114,6 +115,7 @@ test('Facts you said: one field, one button, each fact on the page or not on it'
   await says('All 8 are on a page you checked.');
   await page.wait('document.activeElement?.matches("[data-facts-say]")');
   assert.equal(await count(page, '.rv-facts .chip.ok'), 8);
+  assert.equal(await count(page, '.rv-facts figcaption'), 8, 'two pages: each cutting says which one');
   assert.deepEqual(report(), first);
   await block('facts-8-all-1440');
   await shot('facts-8-all-1440-page');
@@ -141,6 +143,9 @@ test('Facts you said: one field, one button, each fact on the page or not on it'
   await page.wait('document.querySelector("[data-facts-offered]") !== null');
   assert.match(await textOf(page, '.sf-offer'), /Is it this page\?/);
   await block('facts-8-offer-390');
+  await page.size(1440);
+  await block('facts-8-offer-1440');
+  await page.size(390);
   assert.deepEqual(await lowControls(), [], 'controls under 44 px');
   await page.guards(390);
   await address('https://93.184.216.34/closed');
