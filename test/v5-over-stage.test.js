@@ -11,7 +11,9 @@ const [NETWORK, NOT_SUPPORTED] = [2, 4]; // MediaError
 function player(item = CLIP) {
   const made = [];
   const drawn = []; // ['fillText' | 'roundRect', ...]
-  const pen = new Proxy({}, { get: (_, name) => (...args) => { if (name === 'fillText' || name === 'roundRect') drawn.push([name, ...args]); }, set: () => true });
+  const pills = []; // [colour, how much of it] of each filled shape
+  const ink = {};
+  const pen = new Proxy({}, { get: (_, name) => (...args) => { if (name === 'fillText' || name === 'roundRect') drawn.push([name, ...args]); if (name === 'fill') pills.push([ink.fillStyle, ink.globalAlpha]); }, set: (_, name, value) => { ink[name] = value; return true; } });
   const element = (tag) => {
     const listeners = {};
     const el = {
@@ -30,7 +32,7 @@ function player(item = CLIP) {
   });
   const one = { key: 'k1', item, start: 0, place: 'full', from: 1, to: 3 };
   stage.show({ list: [one], lay: LAY, outputAt: (t) => t });
-  return { made, said, stage, drawn };
+  return { made, said, stage, drawn, pills, ink };
 }
 const plays = (el) => { Object.assign(el, { readyState: 4, videoWidth: 1080, videoHeight: 1920 }); el.emit('loadeddata'); };
 const seen = (el) => { Object.assign(el, { complete: true, naturalWidth: 1080, naturalHeight: 1920 }); el.emit('load'); };
@@ -73,6 +75,13 @@ test('the site of a web page is written on it, as wide as the video writes it; a
   const plain = player({ ...PICTURE, label: null });
   seen(plain.made[0]);
   assert.deepEqual(plain.drawn, []);
+});
+
+test('its colour is the one the video gives it: the ink of this video\'s cards, see-through', () => {
+  const page = player({ ...PICTURE, label: 'example.org' });
+  seen(page.made[0]);
+  assert.deepEqual(page.pills[0], [LAY.ink, 0.72]);
+  assert.equal(page.ink.globalAlpha, 1, 'what is drawn after it is whole');
 });
 
 test('a file made with AI says so', () => {

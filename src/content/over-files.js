@@ -2,6 +2,7 @@
 // already, whether the chosen words are free, and where a file lies in this video. Only read, and made for a screen: never a
 // path on disk.
 import { parseJson } from '../core/util.js';
+import { styleOfSettings, withCardStyle } from '../media/card-style.js';
 import { insertCardBox } from '../media/insert-overlay.js';
 import { screenSourcePath } from '../media/screen-analyze.js';
 import { FACE_FULL_AT, facePlacement, splitFrame } from '../media/slides.js';
@@ -76,6 +77,7 @@ function layOf(db, settings, contentId, pkg) {
   const lay = {
     half: { presH, clipH, seamY, seamBand, faceAt, captionBottom, x, top },
     corner: { x: left, y: safeTop + 24 }, // where a file that fills the picture says it is made by AI (render.js)
+    ink: styleOfSettings(withCardStyle(settings, pkg)).ink, // the colour of that label (split.js labelTagPng)
     faceY: mine,
     zone: { ...room, y, h: Math.max(200, room.y + room.h - lower - y) },
   };

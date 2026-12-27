@@ -8,6 +8,7 @@ import path from 'node:path';
 import { paths } from '../src/config.js';
 import { OVER_PAGE } from '../src/content/over-files.js';
 import { fileHere, PLACE_WORDS } from '../src/content/over-words.js';
+import { CARD_STYLE_IDS, cardStyle } from '../src/media/card-style.js';
 import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { ffmpeg } from '../src/media/ffmpeg.js';
 import { SCREEN_ANALYSIS_VERSION } from '../src/media/screen-analyze.js';
@@ -103,6 +104,13 @@ test('whether the words are free: said before he chooses a file, in the words of
   assert.equal((await ask(w, '?takeId=tk_a&fromWord=900&toWord=901')).taken, null, 'the command itself refuses those');
   const split = overWorld({ layout: 'split' });
   assert.equal((await ask(split, '?takeId=tk_a&fromWord=6&toWord=9')).taken, PLACE_WORDS['split-video']);
+});
+
+test('the small label on a file has the ink of this video\'s cards, as the finished video draws it', async () => {
+  const inks = [];
+  for (const id of CARD_STYLE_IDS) inks.push((await ask(overWorld({ change: (pkg) => ({ ...pkg, cardStyle: id }) }))).lay.ink);
+  assert.deepEqual(inks, CARD_STYLE_IDS.map((id) => cardStyle(id).ink));
+  assert.ok(new Set(inks).size > 1, 'not one colour for all');
 });
 
 test('where it can stand: the measures of this video, and no print when there is no space above his head', async () => {

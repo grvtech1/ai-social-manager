@@ -124,12 +124,13 @@ export function createOverStage({ box, video, onRead = () => {}, onReady = () =>
     return { x: x - hole.w / 2 + 14, y: y + hole.h / 2 - 74 };
   }
 
-  function labelled(ctx, { x, y }, text) { // split.js labelTagPng
+  function labelled(ctx, { x, y }, text, ink) { // split.js labelTagPng
     const w = Math.round(text.length * 17 + 64);
-    ctx.fillStyle = 'rgba(17, 17, 17, .72)';
+    Object.assign(ctx, { fillStyle: ink, globalAlpha: 0.72 });
     ctx.beginPath();
     ctx.roundRect(x, y, w, 60, 30);
     ctx.fill();
+    ctx.globalAlpha = 1;
     ctx.fillStyle = '#fff';
     ctx.font = '700 28px Inter, sans-serif';
     ctx.textAlign = 'center';
@@ -152,7 +153,7 @@ export function createOverStage({ box, video, onRead = () => {}, onReady = () =>
       below(ctx, main, lay);
       corner = { x: lay.half.x, y: lay.half.top + 16 };
     } else filled(ctx, el, size, { x: 0, y: 0, w: W, h: H }, grown, whole);
-    if (one.item.label) labelled(ctx, corner, one.item.label);
+    if (one.item.label) labelled(ctx, corner, one.item.label, lay.ink);
   }
 
   /** What stands at the second the player is at: called with every frame of it, and when a file is ready. */
