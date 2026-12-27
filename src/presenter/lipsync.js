@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { behind } from '../core/priority.js';
 import { validatePresenterFilePath } from './path-validate.js';
 import { AppError } from '../core/errors.js';
 
@@ -196,7 +197,7 @@ export function runRhubarb({ voiceFile, rhubarbPath, signal = null, _spawn: spaw
       '-o', tmp,
       voiceFile,
     ];
-    const child = spawnFn(rhubarbPath, args, { stdio: ['ignore', 'pipe', 'pipe'], shell: false });
+    const child = behind(spawnFn(rhubarbPath, args, { stdio: ['ignore', 'pipe', 'pipe'], shell: false }));
 
     const timeoutMs = _timeoutMs ?? 120_000;
 

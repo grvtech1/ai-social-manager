@@ -3,6 +3,7 @@
 // (~80 MB, int8) downloads once into data/models. ASM_DISABLE_WHISPER=1 (tests) or the
 // "estimate" timing setting skips it and falls back to word-count timing.
 import { spawn } from 'node:child_process';
+import { behind } from '../core/priority.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,7 +19,7 @@ export const whisperDisabled = (settings) => process.env.ASM_DISABLE_WHISPER ===
 
 function runWorker(input, timeoutMs) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [path.join(here, 'whisper-worker.mjs')], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = behind(spawn(process.execPath, [path.join(here, 'whisper-worker.mjs')], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }));
     let buf = '';
     let stderr = '';
     let result = null;

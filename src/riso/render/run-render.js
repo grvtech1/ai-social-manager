@@ -12,6 +12,7 @@
 //   - stdout/stderr lines are stripped of absolute paths before logging.
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { behind } from '../../core/priority.js';
 import { stripAbsPaths } from '../../core/strip-paths.js';
 import { freeMBOf } from '../../reels/engine-disk.js';
 
@@ -140,7 +141,7 @@ export function runChild(exe, args, { cwd, env, timeoutMs, signal, onLine = () =
     if (signal?.aborted) { fail('riso_child_cancelled', 'Cancelled before start.'); return; }
     let child;
     try {
-      child = spawn(exe, args, { cwd, env, shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      child = behind(spawn(exe, args, { cwd, env, shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }));
     } catch (err) { fail('riso_child_failed', `Could not start: ${err.message}`); return; }
 
     const out = { stdout: '', stderr: '' };
@@ -192,13 +193,13 @@ export function runRender({ stageDir, outDir, packDir, reelDir, lemoLibDir, work
     const env = buildRenderEnv({ packDir, reelDir, stageDir, lemoLibDir, risoScratch, jobId });
     let child;
     try {
-      child = spawn(process.execPath, args, {
+      child = behind(spawn(process.execPath, args, {
         cwd: stageDir,           // render.mjs uses __dirname-relative imports; cwd = stageDir
         env,
         shell: false,
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
-      });
+      }));
     } catch (err) {
       reject(err);
       return;

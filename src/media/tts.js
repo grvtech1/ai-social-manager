@@ -1,6 +1,7 @@
 // Narration: local Windows SAPI voice (free, offline), Piper (local neural, optional),
 // OpenAI or ElevenLabs (paid, budget-gated), or the creator's uploaded recording.
 import { spawn } from 'node:child_process';
+import { behind } from '../core/priority.js';
 import { localTools } from '../core/local-tools.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -117,7 +118,7 @@ export const KOKORO_VOICES = Object.freeze([
 /** Kokoro-82M runs in a child process (model memory is released after each render). */
 export function runKokoro({ jobs, voice, speed, listVoices = false, timeoutMs = 20 * 60_000 }) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [path.join(here, 'kokoro-worker.mjs')], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = behind(spawn(process.execPath, [path.join(here, 'kokoro-worker.mjs')], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }));
     const events = [];
     let buf = '';
     let stderr = '';

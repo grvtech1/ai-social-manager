@@ -9,7 +9,15 @@ The picture tour of the app is in the [README](README.md).
 
 "The new look" is the set of new screens. You switch it on by adding `?ui=3` to the app's address.
 
-### Release 11, 27 Dec
+### Small repairs, 27 Dec
+
+- **Home:** the setup line names the steps that are still open, and each name opens its setting.
+- **Check:** when a video stands still for too long, Check says at which second, and one press plays that place.
+- **Edit, ask for changes:** a suggestion whose words you have changed since says so, also after you open the page again.
+- **How it looks:** on the phone two rows of choices are in view at once.
+- **A busy laptop:** the app answers first. Videos, speech and pictures are made behind it.
+
+### Release 11, 27 Dec [0f80ec6]
 
 - **Edit, over your words:** choose words and put your own clip, picture or a web page there: over the whole picture, above you, or as a paper print beside you. Your voice goes on. A web page carries the name of its site, and the description names it.
 - **Edit, ask for changes:** the app reads your cut and suggests changes, each with its reason. You hear one, then take it or leave it. Undo takes it back.

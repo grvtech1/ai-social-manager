@@ -2,6 +2,7 @@
 // its input with backpressure, the same encoder settings as every other clip of the render (so the
 // clip track joins without re-encoding), cancelled with the job.
 import { spawn } from 'node:child_process';
+import { behind } from '../core/priority.js';
 import { locateFfmpeg } from './ffmpeg.js';
 import { capX264Threads } from './memory.js';
 import { BT709, TO_BT709 } from './encoder.js';
@@ -22,7 +23,7 @@ export function encodeFrames({ out, w, h, count, frameAt, timeoutMs = 20 * 60_00
   const args = capX264Threads(['-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${w}x${h}`, '-r', String(FPS), '-i', '-',
     '-vf', `${TO_BT709},${BT709}`, ...SEG, out]);
   return new Promise((resolve, reject) => {
-    const child = spawn(locateFfmpeg().ffmpeg, args, { windowsHide: true });
+    const child = behind(spawn(locateFfmpeg().ffmpeg, args, { windowsHide: true }));
     let err = '';
     let failed = null;
     const abort = () => { failed = signal.reason; child.kill('SIGKILL'); };

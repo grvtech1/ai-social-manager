@@ -4,6 +4,7 @@
 // designed, out-of-focus studio backdrop in the brand colours. Your face, voice and lip-sync are
 // exactly as recorded; only the room behind you changes (and the descriptions say so).
 import { spawn } from 'node:child_process';
+import { behind } from '../core/priority.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -192,7 +193,7 @@ function runWorker(input, { timeoutMs, log, engine = 'modnet', label = 'studio b
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const [command, args] = workerCommand(engine);
-    const child = spawn(command, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = behind(spawn(command, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }));
     let buf = '';
     let stderr = '';
     let done = null;

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { HOST, PORT, SHARE_PORT, assertLoopbackHost, ensureDataDirs, paths } from './config.js';
 import { createLogger } from './core/logger.js';
+import { answerFirst } from './core/priority.js';
 import { createFreezeLog } from './ops/freeze-log.js';
 import { openDatabase } from './db/database.js';
 import { getOps, getSettings } from './core/settings.js';
@@ -106,6 +107,7 @@ function pidAlive(pid) {
 }
 
 async function main() {
+  answerFirst();
   assertLoopbackHost();
   ensureDataDirs();
   const log = createLogger({ dir: paths.logs, level: process.env.ASM_LOG_LEVEL ?? 'info' });

@@ -65,6 +65,14 @@ const alive = (pid) => {
     return e.code === 'EPERM';
   }
 };
+// A cancel is about an engine that is RUNNING: the fake one says so with a file, however long a busy machine takes to start it.
+async function waitFile(file, ms = 20_000) {
+  for (let i = 0; i < ms / 50; i += 1) {
+    if (fs.existsSync(file) && fs.statSync(file).size) return;
+    await sleep(50);
+  }
+  throw new Error(`${path.basename(file)} was not written in ${ms} ms`);
+}
 async function waitDead(pid, ms = 6000) {
   for (let i = 0; i < ms / 100; i += 1) {
     if (!alive(pid)) return true;
@@ -83,6 +91,8 @@ function rig(t) {
   const out = path.join(dir, 'out', 'render.mp4');
   const calls = () => fs.readFileSync(path.join(engineDir, 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   const grandchild = () => Number(fs.readFileSync(path.join(engineDir, 'grandchild.pid'), 'utf8'));
+  const running = () => waitFile(path.join(engineDir, 'calls.jsonl'));
+  const treeRunning = () => waitFile(path.join(engineDir, 'grandchild.pid'));
   t.after(() => {
     // one hook, in this order: a stray process that still has the engine folder as its cwd would block the removal
     try {
@@ -94,7 +104,7 @@ function rig(t) {
     fs.writeFileSync(specFile, JSON.stringify(scenario));
     return runEngine({ tool: 'render', specFile, reelId: 'reel-abc123', options: { out }, config, timeoutMs: 20_000, engineDir, baseEnv: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP }, ...extra });
   };
-  return { dir, engineDir, config, specFile, out, calls, grandchild, run };
+  return { dir, engineDir, config, specFile, out, calls, grandchild, running, treeRunning, run };
 }
 
 const OK = { v: 1, tool: 'render', ok: true, code: 'ok', exit: 0, retryable: false, message: '1 window(s) rendered', reelId: 'reel-abc123', windows: { total: 2, cached: 1, rendered: 1 }, secs: 3.5, warnings: [] };
@@ -457,7 +467,7 @@ test('cancel: an abort while it runs kills the tree and rejects with the signal 
     return spawn(...a);
   };
   const p = r.run({ hang: true, grandchild: true, lines: ['x'] }, { signal: ctrl.signal, _spawn });
-  await sleep(1200);
+  await r.treeRunning();
   ctrl.abort(reason);
   const err = await p.then(() => null, (e) => e);
   assert.equal(err, reason);
@@ -520,7 +530,7 @@ test('cancel: the run ends only after the kill command has reported, and the who
   const ctrl = new AbortController();
   const kills = [];
   const p = r.run({ hang: true, grandchild: true, lines: ['x'] }, { signal: ctrl.signal, _spawn: slowReport(1200, kills, started) });
-  await sleep(1200);
+  await r.treeRunning();
   ctrl.abort(new Error('stop'));
   await assert.rejects(p, /stop/);
   assert.equal(kills.length, 1, 'taskkill was used once');
@@ -535,7 +545,7 @@ test('cancel: a kill command that fails (non-zero exit) while the child lives ma
   const r = rig(t);
   const ctrl = new AbortController();
   const p = r.run({ hang: true }, { signal: ctrl.signal, limits: { killGraceMs: 3000 }, _spawn: otherProgram(['-e', 'process.exit(1)'], started) });
-  await sleep(1000);
+  await r.running();
   const abortedAt = Date.now();
   ctrl.abort(new Error('stop'));
   await assert.rejects(p, /stop/);
@@ -549,7 +559,7 @@ test('cancel: a kill command that never ends does not hold the run for ever: aft
   const r = rig(t);
   const ctrl = new AbortController();
   const p = r.run({ hang: true }, { signal: ctrl.signal, limits: { killGraceMs: 1000 }, _spawn: otherProgram(['-e', 'setTimeout(() => {}, 60000)'], started) });
-  await sleep(1000);
+  await r.running();
   const abortedAt = Date.now();
   ctrl.abort(new Error('stop'));
   await assert.rejects(p, /stop/);
@@ -573,7 +583,7 @@ test('cancel: if taskkill itself cannot start, the child is still killed (plain 
   const ctrl = new AbortController();
   const _spawn = (exe, args, opts) => (/taskkill/i.test(exe) ? spawn(path.join(r.dir, 'no-such-folder', 'taskkill.exe'), args, opts) : spawn(exe, args, opts));
   const p = r.run({ hang: true }, { signal: ctrl.signal, _spawn });
-  await sleep(1000);
+  await r.running();
   ctrl.abort(new Error('stop'));
   await assert.rejects(p, /stop/);
   assert.ok(await waitDead(r.calls()[0].pid), 'the engine process was killed by the fallback');
@@ -583,7 +593,7 @@ test('cancel: an abort with no reason rejects with an error, not a hang; an alre
   const r = rig(t);
   const ctrl = new AbortController();
   const p = r.run({ hang: true }, { signal: ctrl.signal });
-  await sleep(1000);
+  await r.running();
   ctrl.abort();
   const err = await p.then(() => null, (e) => e);
   assert.ok(err instanceof Error);

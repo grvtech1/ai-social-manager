@@ -21,6 +21,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { behind } from '../core/priority.js';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
 import { AppError, invalid } from '../core/errors.js';
@@ -287,7 +288,7 @@ export function runEngine({ tool = 'render', specFile, reelId, options, config, 
 
     let child;
     try {
-      child = _spawn(process.execPath, [script, ...args], { cwd: engineDir, env, shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      child = behind(_spawn(process.execPath, [script, ...args], { cwd: engineDir, env, shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }));
     } catch (err) {
       throw spawnFailed(err);
     }

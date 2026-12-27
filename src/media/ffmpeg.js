@@ -1,5 +1,6 @@
 // FFmpeg/ffprobe discovery and execution with structured arguments (never a shell string).
 import { spawn, spawnSync } from 'node:child_process';
+import { behind } from '../core/priority.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { AppError, MissingRequirementError } from '../core/errors.js';
@@ -108,7 +109,7 @@ export function runBinary(bin, args, { cwd, timeoutMs = 10 * 60_000, input = nul
   assertJobActive();
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { cwd, windowsHide: true });
+    const child = behind(spawn(bin, args, { cwd, windowsHide: true }));
     // A child that exits before it reads its input closes the pipe (EPIPE): the exit code says what happened, and an
     // unheard pipe error would otherwise end the whole app.
     child.stdin.on('error', () => {});

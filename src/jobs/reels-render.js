@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
+import { behind } from '../core/priority.js';
 import { paths } from '../config.js';
 import { canonicalJson, newId, nowIso, sha256, sha256File } from '../core/util.js';
 import { AppError, MissingRequirementError, conflict } from '../core/errors.js';
@@ -301,12 +302,12 @@ export function runHyperFrames(projectDir, { signal, log = () => {}, _spawn = sp
     // --offline: no network — fails fast with ENOTCACHED if not in local cache.
     // --yes:     skip interactive install prompt (redundant with --offline, but defensive).
     // --:        separator so npm exec does not parse HF flags as its own.
-    const child = _spawn(
+    const child = behind(_spawn(
       process.execPath,
       [npmCliPath, 'exec', '--offline', '--yes', '--', 'hyperframes@0.8.210', 'render', projectDir, '--workers', '2'],
       // L1: cwd is NOT projectDir — planted scripts in the project dir must not run.
       { env: { ...process.env, ...HF_TELEMETRY_ENV }, windowsHide: true }
-    );
+    ));
     child.stdin.on('error', () => {});
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');

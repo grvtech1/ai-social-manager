@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { behind } from '../core/priority.js';
 import { paths } from '../config.js';
 import { AppError, MissingRequirementError } from '../core/errors.js';
 
@@ -258,7 +259,7 @@ async function launchOne(bin, { width = 900, height = 1000, proxyPort = null, st
   fs.mkdirSync(paths.tmp, { recursive: true });
   const profile = fs.mkdtempSync(path.join(paths.tmp, PROFILE_PREFIX));
   const args = browserLaunchArgs({ profile, width, height, proxyPort, extraArgs });
-  const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true });
+  const child = behind(spawn(bin, args, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true }));
   let exited = false;
   child.on('exit', () => { exited = true; });
   child.on('error', () => { exited = true; });

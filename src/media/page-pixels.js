@@ -4,6 +4,7 @@
 // highlighter. Plain loops over RGBA buffers: the same on the laptop and in the cloud render.
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
+import { behind } from '../core/priority.js';
 import { Resvg } from '@resvg/resvg-js';
 import { fontPaths } from './fonts.js';
 import { locateFfmpeg } from './ffmpeg.js';
@@ -39,7 +40,7 @@ export function pngSize(file) {
 export function decodeRgba(file, { w, h }) {
   assertJobActive();
   return new Promise((resolve, reject) => {
-    const child = spawn(locateFfmpeg().ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { windowsHide: true });
+    const child = behind(spawn(locateFfmpeg().ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { windowsHide: true }));
     const chunks = [];
     let err = '';
     const signal = jobSignal();

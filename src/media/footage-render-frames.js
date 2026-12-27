@@ -1,6 +1,7 @@
 // Raw frames in and out of FFmpeg for the effects render, one at a time (the pipes hold FFmpeg back), with the colour
 // matrix said outright both ways, so a picture nothing touched comes back with the values it had.
 import { spawn } from 'node:child_process';
+import { behind } from '../core/priority.js';
 import { locateFfmpeg, probe } from './ffmpeg.js';
 import { FPS } from '../footage-fx/frames.js';
 
@@ -12,7 +13,7 @@ const PART_CODEC = ['-c:v', 'libx264', '-threads', '4', '-preset', 'veryfast', '
   '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709'];
 
 function start(args, stdio) {
-  const child = spawn(locateFfmpeg().ffmpeg, ['-hide_banner', '-nostdin', '-v', 'error', '-y', '-threads', '4', ...args], { stdio, windowsHide: true });
+  const child = behind(spawn(locateFfmpeg().ffmpeg, ['-hide_banner', '-nostdin', '-v', 'error', '-y', '-threads', '4', ...args], { stdio, windowsHide: true }));
   let said = '';
   child.stderr.on('data', (d) => { said = (said + d).slice(-2000); });
   const closed = new Promise((resolve) => {

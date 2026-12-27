@@ -24,6 +24,11 @@ without a console, so a start-up failure is shown in a message box with the end 
 
 Single instance: a second start is refused while the first is running.
 
+**When the laptop is busy:** the app runs with the priority of an ordinary program and puts its heavy work (videos, speech,
+the browser that takes pictures) behind itself (`src/core/priority.js`). Windows also gives every scheduled task a low
+priority on the disk and in memory; `install-autostart.ps1` sets the priority of an ordinary program (4). A task that was
+installed before 27 Dec 2026 keeps the low one until you run that script again.
+
 **Signing in:** `start.ps1` opens `http://127.0.0.1:8787/launch?k=…` with the private key from `data\session.key`, which
 sets a one-year HttpOnly cookie in that browser. Opening `http://127.0.0.1:8787` in a browser that was never launched
 this way shows *Sign-in needed* — run `scripts\start.ps1` again (it just reopens the browser if the app is running).

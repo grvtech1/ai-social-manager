@@ -9,6 +9,7 @@
 //     killed on a limit or a cancel. Only the two approved recordings (PACK_FILES: size and sha256) are copied to a private pack, so no other file can be decoded.
 //   copyPack(from, to, table = PACK_FILES) -> the relative names copied (a missing, changed or unlisted file is left out: the engine then says "replacement sound" in the receipt)
 import { spawn } from 'node:child_process';
+import { behind } from '../core/priority.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -172,7 +173,7 @@ export async function produceShotSound({
     fs.mkdirSync(pack);
     copyPack(tools.packRoot, pack);
     const input = JSON.stringify({ engineDir: tools.engineDir, outDir, events: { durationS: asked.durationS, cues: asked.cues, dropped: asked.dropped, kenney_sfx_root: pack } });
-    const child = _spawn(tools.python, ['-I', '-X', 'utf8', BRIDGE], { cwd: work, env: childEnv(work, ffmpegDirOf(_ffmpegDir)), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = behind(_spawn(tools.python, ['-I', '-X', 'utf8', BRIDGE], { cwd: work, env: childEnv(work, ffmpegDirOf(_ffmpegDir)), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }));
     const line = await runChild({ child, input, signal, timeoutMs, kill: _kill ?? ((c) => killTree(c, spawn, killGraceMs)), graceMs: killGraceMs });
     const { wav, receipt } = readPair(outDir);
     const checked = checkSoundPair({ wav, receipt, asked });

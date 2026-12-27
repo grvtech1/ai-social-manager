@@ -1,6 +1,7 @@
 // Starts the cut-out's own process (worker.mjs) for one job, once there is memory for it, and waits until it is gone, also
 // after a cancel: whatever it was writing can then be removed. An error with a `refusal` is one to tell him in a sentence.
 import { spawn } from 'node:child_process';
+import { behind } from '../../core/priority.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isOutOfMemory } from '../ffmpeg.js';
@@ -38,7 +39,7 @@ export async function runWorker(job, { needMb, signal, timeoutMs, stepMs = timeo
   if (!(await memoryFree(needMb, { ...memory, signal }))) throw lowMemory('memory stayed low');
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', WORKER], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = behind(spawn(process.execPath, ['--disable-warning=ExperimentalWarning', WORKER], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }));
     let rest = '';
     let said = '';
     let done = null;
