@@ -33,7 +33,8 @@ test('a row: escaped title with its lang, picture, chip, date and one action nam
 });
 
 test('a missing picture is a plain placeholder; a posted chip shows icons and says the platform names', () => {
-  assert.match(view({ items: [item('a', 'scripted')] }), /class="fr sc"/);
+  // release 11: not three lines or an icon (he read them as a menu button) but a slip with the first words of the title
+  assert.match(view({ items: [item('a', 'scripted')] }), /class="fr nopic"><span class="pt"/);
   const posts = ['instagram', 'youtube'].map((p) => ({ id: p, content_id: 'a', platform: p, state: 'published' }));
   assert.match(view({ items: [item('a', 'published')], posts }), /Posted[\s\S]*<span class="sr"> on Instagram and YouTube<\/span>/);
 });

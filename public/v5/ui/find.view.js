@@ -2,10 +2,13 @@
 import { html } from '../core/html.js';
 import { fmt } from '../strings/en.js';
 import { FIND as T, KEY_LIST } from '../strings/en.find-all.js';
+import { pictureOf, videoPicture } from './video-picture.js';
 
 export const optionId = (i) => `find-o-${i}`;
 
-const lineView = (l, i, active) => html`<li role="option" class="find-line" id="${optionId(i)}" data-i="${i}" aria-selected="${i === active ? 'true' : 'false'}"><span class="find-name">${l.label}</span><span class="find-kind">${T.kind[l.kind]}</span>${l.sub ? html`<span class="find-sub">${l.sub}</span>` : ''}</li>`;
+const pictureView = (v) => html`<span class="find-pic${pictureOf(v) ? '' : ' nopic'}" aria-hidden="true">${videoPicture(v, { lazy: true, tiny: true })}</span>`;
+
+const lineView = (l, i, active) => html`<li role="option" class="find-line" id="${optionId(i)}" data-i="${i}" aria-selected="${i === active ? 'true' : 'false'}">${l.video ? pictureView(l.video) : ''}<span class="find-name">${l.label}</span><span class="find-kind">${T.kind[l.kind]}</span>${l.sub ? html`<span class="find-sub">${l.sub}</span>` : ''}</li>`;
 
 export const linesView = (lines, active) => lines.map((l, i) => lineView(l, i, active));
 

@@ -42,7 +42,7 @@ async function readVideos(appData) {
   const { snapshot, error, status } = data.store.get();
   if (!snapshot || status === 'error') throw new Error(error ?? 'The videos did not arrive');
   const { rowFacts } = await import('../features/videos/videos.model.js');
-  return snapshot.videos.map((v) => ({ id: v.id, title: v.title, ...rowFacts(v) }));
+  return snapshot.videos.map((v) => ({ id: v.id, title: v.title, lang: v.lang, coverUrl: v.coverUrl, frameUrl: v.frameUrl, ...rowFacts(v) }));
 }
 
 const filesOf = (answer) => (answer?.groups ?? []).flatMap((g) => g.items.map((i) => ({ name: i.name, group: g.kind })));

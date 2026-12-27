@@ -48,7 +48,8 @@ test('Home: one start when empty, the week on the first screen, a free day goes 
   for (const p of ['youtube', 'instagram']) saveAccount(db, p, { status: 'connected', scopes: [] });
   const ready = await video(db, 'Ready to post', true);
   await comeBack();
-  await page.wait('document.querySelector("#day-slot + #prompt-slot") !== null && document.querySelector(".hnow > .hf") !== null', 60_000);
+  // release 11: the date and the brief's link are one column, and the topic box stands right after it
+  await page.wait('document.querySelector("#dcol + #prompt-slot") !== null && document.querySelector(".hnow > .hf") !== null', 60_000);
   assert.deepEqual(await js('[document.activeElement.id, document.getElementById("topic").value]'), ['topic', 'Half a topic']);
   assert.equal(await js('document.querySelector("#pile-slot").childElementCount'), 0);
   for (const width of [1181, 1000, 660, 390, 320, 1440]) {

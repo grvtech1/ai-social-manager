@@ -1,12 +1,12 @@
 // App v5: Videos. Five tabs of rows over the shared v2 app data (the same videos Home and v2 count), the search of the top bar, Show more,
 // Try again, and "Your looks" in a closed section below. The open tab is in the address (?tab=). Browser only.
+import { onPictureError } from '../../ui/video-picture.js';
 import { api } from '../../../v2/core/dom.js';
 import { getAppData } from '../../../v2/core/store.js';
 import { formatHash, parseHash } from '../../../v2/core/route-parse.js';
 import { shellState } from '../../core/shell-state.js';
 import { html } from '../../core/html.js';
 import { createRedraw } from '../../core/redraw.js';
-import { icon } from '../../ui/icons.js';
 import { LOOKS } from '../home/home.model.js';
 import { PAGE, videosPage } from './videos.model.js';
 import { errorView, loadingView, looksView, pageView } from './videos.view.js';
@@ -80,13 +80,7 @@ export async function mount(view, route) {
     openTab('drafts');
     focusTab();
   });
-  // A cover whose file is gone shows the plain placeholder instead of a broken picture.
-  slot.addEventListener('error', (ev) => {
-    const frame = ev.target.tagName === 'IMG' ? ev.target.parentElement : null;
-    if (!frame) return;
-    frame.classList.add('sc');
-    frame.innerHTML = String(icon('film'));
-  }, true);
+  slot.addEventListener('error', onPictureError, true);
   const stopData = appData.store.subscribe(drawPage);
   const stopSearch = shellState.subscribe((next, prev) => {
     if (next.search === prev.search) return;

@@ -2,6 +2,7 @@
 // and the plan slots of that week. A day opens below the week; a plan is edited, given a topic or made into a video in its own row; the plan
 // buttons show which days they would change first. Nothing here posts, approves or cancels a post: a ready video is scheduled on Post.
 // Browser only: the rules are in the *.model.js files.
+import { onPictureError } from '../../ui/video-picture.js';
 import { api } from '../../../v2/core/dom.js';
 import { getAppData } from '../../../v2/core/store.js';
 import { parseHash } from '../../../v2/core/route-parse.js';
@@ -251,6 +252,7 @@ export async function mount(view, route) {
   };
   // The view outlives this page: every listener is tied to the page's own controller, so leaving takes them all away.
   const control = new AbortController();
+  listen(view, { error: onPictureError }, { signal: control.signal, alive: () => alive, capture: true }); // a picture that did not load
   listen(view, { click: onClick, submit: onSubmit, keydown: onKeydown, input: onInput }, { signal: control.signal, alive: () => alive });
   window.addEventListener('hashchange', followAddress, { signal: control.signal });
   const unguard = guardUnsaved({ register: leaveGuard.set, count: () => (dirty() ? 1 : 0), ask: mayLeave, win: window });

@@ -1,6 +1,7 @@
 // App v5 My videos: the renderers. Pure: model in, markup out (core/html.js escapes every value). No style attributes: classes are in css/videos.css.
 import { html } from '../../core/html.js';
 import { findStoryLink } from '../ideas/ways-in.js';
+import { pictureOf, videoPicture } from '../../ui/video-picture.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { home as W } from '../../strings/en.home.js';
@@ -30,23 +31,27 @@ function countWords(page, search) {
 
 const tabView = (t, page) => html`<button type="button" class="vtab" data-tab="${t.key}" data-focus="tab-${t.key}" aria-pressed="${t.key === page.tab ? 'true' : 'false'}"${page.searching && !t.count ? html` disabled` : ''}>${t.label} <span class="n">${t.count}</span></button>`;
 
-const pictureView = (row) => (row.coverUrl
-  ? html`<span class="fr"><img src="${row.coverUrl}" alt="" loading="lazy" decoding="async"></span>`
-  : html`<span class="fr sc">${icon(row.tab === 'drafts' ? 'pen' : 'film')}</span>`);
+const pictureView = (row, tiny) => html`<span class="fr${pictureOf(row) ? '' : ' nopic'}">${videoPicture(row, { lazy: true, tiny })}</span>`;
 
 const platformsView = (keys) => (keys.length
   ? html`${keys.map((k) => icon(PLATFORM_ICON[k], { small: true }))}<span class="sr"> ${fmt(V.onPlatforms, { platforms: LIST.format(keys.map((k) => STRINGS.post.platform[k])) })}</span>`
   : '');
 
 /** One row with its one next action: the link covers the whole row. Make, Edit and the other steps are on the screen it opens. */
-function rowView(row, reels, main) {
-  return html`<li class="vc">${pictureView(row)}<h3 class="vname"${row.lang ? html` lang="${row.lang}"` : ''}>${row.title}</h3>
+function rowView(row, reels, main, quiet) {
+  return html`<li class="vc${quiet ? ' vq' : ''}">${pictureView(row, quiet)}<h3 class="vname"${row.lang ? html` lang="${row.lang}"` : ''}>${row.title}</h3>
 <div class="m"><span class="chip ${row.tone}">${row.note}${platformsView(row.platforms)}</span>${row.date ? html`<time datetime="${row.at}">${row.date}</time>` : ''}</div>
 <a class="vl${main ? ' btn y' : ''}" href="#/${row.to}/${encodeURIComponent(row.id)}">${row.action}<span class="sr">: ${row.title}</span></a>${reels?.has(row.id) ? html`<a class="vreel" href="${reels.get(row.id)}">${RISO.link}<span class="sr">: ${row.title}</span></a>` : ''}</li>`;
 }
 
 // One black button: the first row's, when something there waits for him (a red one stands first). Posted rows ask nothing.
-const groupView = (g, page, reels, first) => html`<h2 class="${g.label ? 'vmonth' : 'sr'}">${g.label || page.tabs.find((t) => t.key === page.tab).label}</h2><ul class="vgrid ${page.tab}">${g.rows.map((row, i) => rowView(row, reels, first && i === 0 && page.tab !== 'posted'))}</ul>`;
+const QUIET_AFTER = 3; // the rows that need him which stand out; a list only one row longer stays as it is
+function groupView(g, page, reels, first) {
+  const quiet = page.tab === 'needs' && !page.searching && g.rows.length > QUIET_AFTER + 1;
+  const head = () => html`<li class="vq-head"><h3>${fmt(V.quietHead, { n: g.rows.length - QUIET_AFTER })}</h3></li>`;
+  const rows = g.rows.map((row, i) => html`${quiet && i === QUIET_AFTER ? head() : ''}${rowView(row, reels, first && i === 0 && page.tab !== 'posted', quiet && i >= QUIET_AFTER)}`);
+  return html`<h2 class="${g.label ? 'vmonth' : 'sr'}">${g.label || page.tabs.find((t) => t.key === page.tab).label}</h2><ul class="vgrid ${page.tab}">${rows}</ul>`;
+}
 
 const clearView = html`<button type="button" class="btn vclear" data-clear>${V.clear}</button>`;
 /** The last list stays on the page when the app stops answering, and says so. */

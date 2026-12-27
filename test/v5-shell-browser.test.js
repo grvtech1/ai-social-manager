@@ -187,7 +187,10 @@ describe('v5 Home in the browser', { skip }, () => {
     })()`;
     for (const width of [320, 360, 375, 376, 390, 414, 430, 450, 500, 640, 700, 860, 861, 1000, 1080, 1100]) {
       await open(width, 800);
-      const got = JSON.parse(await evalJs(MEASURE));
+      // release 11: a test machine has only a technician's setup lines, which are no chip: the bar's own chip for two of his own is put in,
+      // and the bar is measured in the same turn (the setup check can answer at any time and would take the made-up chip away).
+      const got = JSON.parse(await evalJs(`import('/v5/ui/top-bar.js').then((m) => { const t = document.createElement('template'); t.innerHTML = String(m.topBarView({ needs: 2 }));
+        document.querySelector('.top .setup-link').replaceChildren(...t.content.querySelector('.setup-link').childNodes); return ${MEASURE}; })`));
       assert.equal(got.chips, 1, `${width}: the needs chip is on the page (the widest case)`);
       const names = Object.keys(got.parts);
       const hits = [];
@@ -212,7 +215,7 @@ describe('v5 Home in the browser', { skip }, () => {
       await press('Tab', 'Tab', 9);
       seen.push(await evalJs('(() => { const e = document.activeElement; const r = e.getBoundingClientRect(); return (e.id || e.dataset.focus?.split(":")[0] || e.dataset.posting || e.className || e.tagName) + (r.width > 0 && r.height > 0 ? "" : " (hidden)"); })()'));
     }
-    const order = seen.filter((s) => !['chip warn needs', 'safety'].includes(s) && !s.startsWith('band-chip'));
+    const order = seen.filter((s) => !['chip warn needs', 'safety', 'tlink brief-link'].includes(s) && !s.startsWith('band-chip')); // the brief's link is there only on a day with a brief
     // Polish round (27 Dec): the three paper labels under the bar (Ideas, Calendar, Your files: plain links, 'A') come next.
     assert.deepEqual(order.slice(0, 15), ['skip', 'home-link', 'videos-link', 'results-link', 'settings-link', 'search', 'A', 'A', 'A', 'topic', 'btn k', 'stories', 'stop', 'main', 'later'], seen.join(' > '));
     assert.ok(!seen.some((s) => s.endsWith('(hidden)')), seen.join(' > '));

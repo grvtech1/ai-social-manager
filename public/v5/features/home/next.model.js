@@ -8,13 +8,13 @@ import { columnOf, linkOf } from './board.model.js';
 
 export const STOPPED_ID = 'stopped'; // the stop has no video: this is its key in the "Later" list
 
-const STOP_ITEM = Object.freeze({ kind: 'stopped', key: STOPPED_ID, id: '', title: '', lang: '', to: '', platform: '', coverUrl: null, updatedAt: '' });
+const STOP_ITEM = Object.freeze({ kind: 'stopped', key: STOPPED_ID, id: '', title: '', lang: '', to: '', platform: '', coverUrl: null, frameUrl: null, updatedAt: '' });
 const tapOf = (video) => failures(video).find((f) => f.oneTap) ?? null;
 
 function itemOf(video, kind, { to, platform = '', since = '' } = {}) {
   const s = stageOf(video);
   const link = to ?? linkOf({ stage: s, editable: video.editable, fromRecording: video.fromRecording, failed: video.state === 'failed' }, columnOf(s));
-  return Object.freeze({ kind, key: `${kind}:${platform}:${video.id}${since && `:${since}`}`, id: video.id, title: video.title, lang: video.lang, to: link, platform, coverUrl: video.coverUrl, updatedAt: video.updatedAt });
+  return Object.freeze({ kind, key: `${kind}:${platform}:${video.id}${since && `:${since}`}`, id: video.id, title: video.title, lang: video.lang, to: link, platform, coverUrl: video.coverUrl, frameUrl: video.frameUrl, updatedAt: video.updatedAt });
 }
 
 /** A failure: a post opens the Post screen ('check' = only he can say whether the platform has it), a video that could not be made its own screen. */
