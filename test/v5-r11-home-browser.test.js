@@ -17,7 +17,7 @@ const CHECKS = [
 const HOME = 'document.querySelectorAll(".dy").length === 7 && document.querySelector(".brief-link") !== null && document.querySelector("#preflight") !== null && document.querySelector("#days-slot .sbox p:not([role])") !== null';
 // The words (or the one letter) of every slip that is seen use its width: a grid that sizes itself to them leaves them a few pixels wide.
 const NARROW = `[...document.querySelectorAll('.slip > .pt')].filter((e) => e.getClientRects().length && e.offsetWidth < e.parentElement.clientWidth * 0.7)
-  .map((e) => e.parentElement.className + ' ' + e.offsetWidth + '/' + e.parentElement.clientWidth)`;
+  .map((e) => { const [c, p] = [getComputedStyle(e), getComputedStyle(e.parentElement)]; return [e.parentElement.className, e.offsetWidth + '/' + e.parentElement.clientWidth, c.display, c.width, c.justifySelf, p.display, p.gridTemplateColumns, navigator.userAgent.match(/Chrome\/\d+/)?.[0]].join(' '); })`;
 const sideways = (page) => page.evalJs('document.documentElement.scrollWidth - document.documentElement.clientWidth');
 const height = (page) => page.evalJs('document.documentElement.scrollHeight');
 const seen = (page, selector) => page.evalJs(`[...document.querySelectorAll(${JSON.stringify(selector)})].filter((e) => e.checkVisibility()).length`);
