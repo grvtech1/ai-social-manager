@@ -32,9 +32,9 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
  * state() -> { s, doc, clock, range (the words selected in the text, or null) }; send(command or list, after, refused(text)):
  * one step in the page's queue; asked(command) -> the same command in the takes' own numbers, or it throws why not;
  * player: { video(), now(), seek(t), stop() }; only: play.only.js; onOpen(): the other panels close; onMarks(): the words and
- * the timeline are drawn anew; onBlack(): the black button came to the panel or left it (black()); onShown(): the player shows his files in another way; unselect(): the selection in the text goes away.
+ * the timeline are drawn anew; onBlack(): the black button came to the panel or left it (black()); onShown(): the player shows his files in another way; unselect(): the selection in the text goes away; stand(word): the one that begins at this word is the one he is at.
  */
-export function createOver({ root, api, id, state, send, asked, player, only, onOpen = () => {}, onMarks = () => {}, onBlack = () => {}, onShown = () => {}, unselect = () => {}, signal, win = globalThis, now = () => Date.now(), makeAdder = createAdder, makeStage = createOverStage }) {
+export function createOver({ root, api, id, state, send, asked, player, only, onOpen = () => {}, onMarks = () => {}, onBlack = () => {}, onShown = () => {}, unselect = () => {}, stand = () => {}, signal, win = globalThis, now = () => Date.now(), makeAdder = createAdder, makeStage = createOverStage }) {
   const $ = (sel) => root.querySelector(sel);
   const page = win.document;
   let ui = CLOSED;
@@ -254,7 +254,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     putting = true;
     Promise.resolve(send(command, after, (text) => set({ say: text }))).finally(() => { putting = false; draw(); });
   };
-  const settled = (at, say) => { set({ mode: 'adjust', at, words: null, say, why: '' }); focus = FIRST.adjust; going = true; playOnce(); };
+  const settled = (at, say) => { set({ mode: 'adjust', at, words: null, say, why: '' }); focus = FIRST.adjust; going = true; stand(at); playOnce(); };
 
   function choose(assetId) {
     const { words } = ui;

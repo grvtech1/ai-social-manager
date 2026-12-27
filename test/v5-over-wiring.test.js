@@ -58,6 +58,26 @@ test('words, one press on a file: it stands in the text and on the timeline, and
   assert.equal(p.shown('#e-ov'), '', 'the panel of something that is gone closes');
 });
 
+test('the one he has just put there is the marked one, not the one he pressed before', async (t) => {
+  const p = await open(t);
+  const marked = () => [...p.shown('#e-doc').matchAll(/class="ins lk-file on".*?data-over="(\d+)"/g)].map((m) => Number(m[1]));
+  await select(p, 8, 10);
+  await p.click({ sel: 'over' });
+  await p.click({ ovFile: CLIP.id });
+  await p.click({ ins: '1', over: '8' });
+  assert.deepEqual(marked(), [8]);
+  await p.key('Escape');
+  await select(p, 1, 3);
+  await p.click({ sel: 'over' });
+  await p.click({ ovFile: PICTURE.id });
+  assert.deepEqual(marked(), [1]);
+  await p.click({ ovDo: 'move' });
+  await p.click(word(2));
+  await p.click(word(5));
+  await p.click({ sel: 'over' });
+  assert.deepEqual(marked(), [2], 'also after it went to other words');
+});
+
 test('one black button: "Next" is quiet while the panel has it, also for the link of a web page', async (t) => {
   const p = await open(t);
   const next = () => /btn k"/.test(p.shown('#e-head').match(/<button([^>]*)id="e-next"/)[1]);
