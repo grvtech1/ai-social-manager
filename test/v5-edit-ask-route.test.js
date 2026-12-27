@@ -35,9 +35,7 @@ test('the way in stands in More, and nothing is asked of the server while it is 
   const p = await open(t, { reads: settings(false) });
   assert.match(p.shown('#e-head'), /data-askfor="open"[^>]*>Ask for changes/);
   assert.ok(!p.gets.some((g) => g.endsWith('/proposal')));
-  await p.click({ askfor: 'open' });
-  assert.match(panel(p), /switched off/);
-  assert.match(panel(p), /href="#\/settings\/ai\?field=aiEdit\.proposals&(amp;)?back=/);
+  await p.click({ askfor: 'open' }); // what it says then, and the switch in it: v5-edit-ask-switch.test.js
   assert.doesNotMatch(panel(p), /<textarea|<button[^>]*aria-disabled/, 'no form and no dead button');
   assert.equal(await p.key('Escape'), true);
   assert.equal(panel(p), '');

@@ -1,6 +1,8 @@
 // The captions of the edit in time (pure): which words stand on screen together and when, in seconds of the video, for the picture over the player (clock.model.js
 // videoTime turns its place in the recording into that). The rules are the render's own (src/media/captions.js chunkNarration, wordTimedCues, mergeShortCues,
 // wrapText); test/v5-cap-cues.test.js holds these to them.
+import { seamCues } from './cap.rule.js';
+
 const ENDS = /[.!?…]["'’)]*$/;
 const PART = /[:;,]$/;
 const READABLE = 0.8; // seconds: a caption shorter than this takes a neighbour along
@@ -46,9 +48,12 @@ function readable(cues, inBlock) {
   }, []));
 }
 
+/** text -> whether it stands on one line, as the video keeps its captions to one whenever it can. */
+const oneLine = ({ chars, size }, width, room) => (text) => width(text) <= Math.min(room, chars * size * 0.62);
+
 /** The words of one point as the video groups them. words: [{ text, from, to }] in seconds of the finished video; until: when its last caption goes at the latest. */
 export function captionGroups(words, { maxWords, lines, chars, size }, { width, room, until = Infinity }) {
-  const inLine = (text) => width(text) <= Math.min(room, chars * size * 0.62);
+  const inLine = oneLine({ chars, size }, width, room);
   const inBlock = (list) => { const wrapped = linesOf(list, width, room); return wrapped.length <= lines && wrapped.every((l) => width(textOf(l)) <= room); };
   const groups = parts(words, maxWords, inLine);
   const cues = groups.map((ws, i) => ({ words: ws, from: ws[0].from, to: Math.max(ws.at(-1).to, groups[i + 1]?.[0].from ?? until) }));
@@ -125,6 +130,24 @@ export function captionCues(doc, rows, look, { clock, width, room }) {
     return groups.map((words, j) => ({ k: words[0].k, from: words[0].from, to: Math.max(words.at(-1).to, groups[j + 1]?.[0].from ?? goes(run.to)), words, ...(run.by ? { by: run.by } : {}) }));
   });
   return [...moved(shown), ...runs.filter((r) => !r.words.length).map(({ k, from, to }) => ({ k, from, to, words: [] }))];
+}
+
+/**
+ * The same captions while his clip or picture stands above him (spans: [[from, to]] in seconds of the video): divided where such a stretch begins and ends and put on the seam
+ * between the two, `bottom` px down, by the video's own rule (cap.rule.js seamCues); marginV says so. look, width, room: as in captionCues.
+ */
+export function onSeam(cues, spans, { bottom, look, width, room }) {
+  const shown = cues.filter((c) => c.words.length);
+  const all = shown.flatMap((c) => c.words);
+  const inLine = oneLine(look, width, room);
+  const made = seamCues(shown.map(({ from, to, words }) => ({ start: from, end: to, text: textOf(words), wordTimes: words.map((w) => ({ start: w.from, end: w.to })) })), spans, {
+    marginV: 1920 - bottom, chunksOf: (text) => parts(wordsIn(text).map((word) => ({ text: word })), look.maxWords, inLine).map(textOf), fits: (text) => width(text) <= room,
+  });
+  const { out } = made.reduce((so, { start, end, marginV, wordTimes }) => {
+    const words = wordTimes.map((w, i) => ({ ...all[so.n + i], from: w.start, to: w.end }));
+    return { n: so.n + words.length, out: [...so.out, { k: words[0].k, from: start, to: end, words, ...(marginV ? { marginV } : {}) }] };
+  }, { n: 0, out: [] });
+  return [...out, ...cues.filter((c) => !c.words.length)];
 }
 
 /** The caption at second t of the video; with `near`, between two sentences, the next one (or the last), so a still player shows one too. None in a sentence without a caption. */

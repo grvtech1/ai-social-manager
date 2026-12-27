@@ -357,10 +357,49 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
+  it('switched off: the switch stands in the panel; one press, and he writes; without a key it shows the way to the key', async () => {
+    const set = (aiEdit) => { const db = openDatabase(path.join(paths.data, 'app.db')); try { return settingsFor(db, aiEdit && { aiEdit }).aiEdit; } finally { db.close(); } };
+    const openPanel = async (width, height) => {
+      await openEdit(ids.phone, width, height);
+      await click('.emore > summary');
+      await click('[data-askfor="open"]');
+      await wait(`${q('#e-ask h2')} !== null`);
+      await sleep(300);
+    };
+    const inWindow = (selector) => evalJs(`(() => { const r = ${q(selector)}.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()`);
+    try {
+      for (const [width, height] of [[1280, 580], [1440, 900], [390, 844]]) {
+        set({ proposals: false, ai: 'local' });
+        await openPanel(width, height);
+        await shoot(`ask-switch-off-${width}`);
+        await says('#e-ask', 'You write what should be different and get a list of changes to tick. The AI on this computer reads your words, nothing is sent.');
+        assert.deepEqual(await blacks(), ['Turn it on'], 'one black button');
+        assert.equal(await inWindow('[data-askfor="on"]'), true, `${width}: the switch is in sight`);
+        await noSideways(width);
+        const there = await evalJs(`(() => { const r = ${q('[data-askfor="on"]')}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`); // pressed where it stands: the test does not move the page
+        for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...there, button: 'left', clickCount: 1 });
+        await wait("document.activeElement?.id === 'e-ask-text'");
+        await sleep(600);
+        await shoot(`ask-switch-on-${width}`);
+        assert.equal(set().proposals, true, 'the setting itself is changed');
+        await says('#e-ask', 'It is on now. You can turn it off in Settings.');
+        assert.equal(await inWindow('#e-ask-text') && await inWindow('[data-askfor="send"]'), true, `${width}: the box and its button are in sight`);
+        if (width === 1280) assert.ok(Math.abs(await evalJs(`${q('#e-ask')}.getBoundingClientRect().top`) - 14) <= 1, 'in the low window the panel, now longer, comes up as when it is opened');
+        await noSideways(width);
+      }
+      set({ proposals: false, ai: 'free' }); // the free AI of Google, and this test app has no key
+      await openPanel(1280, 580);
+      await shoot('ask-switch-nokey-1280');
+      await says('#e-ask', 'It needs a free Gemini key, and none is saved.');
+      assert.equal(await evalJs(`${q('#e-ask a[href^="#/settings/accounts?field=gemini_api_key"]')} !== null && ${q('[data-askfor="on"]')} === null`), true);
+    } finally { set({ proposals: true, ai: 'local' }); }
+    assert.deepEqual(errors, []);
+  });
+
   const data = (d) => ({ ok: true, data: { reader: 'google', canWrite: true, status: 'none', ...d }, error: null });
   const none = { baseVersionId: 'v', draftRev: null, request: 'x', items: [], skipped: [], reply: '', by: 'ai', model: 'm', truncated: false };
   for (const [name, status, body, words, has] of [
-    ['off', 404, { ok: false, data: null, error: { code: 'suggest_not_enabled', message: 'Off' } }, 'Ask for changes is switched off.', 'a[href^="#/settings/ai"]'],
+    ['off', 404, { ok: false, data: null, error: { code: 'suggest_not_enabled', message: 'Off' } }, 'The AI on this computer reads your words, nothing is sent.', '[data-askfor="on"]'],
     ['nokey', 200, data({ reader: 'noKey' }), 'It needs a free Gemini key, and none is saved.', 'a[href^="#/settings/accounts?field=gemini_api_key"]'],
     ['unknown', 200, data({ reader: 'unknown' }), 'the free AI cannot suggest changes here.', '#e-ask-title'],
     ['google', 200, data({}), "Google's free AI as text, never the picture or the sound.", '#e-ask-text'],

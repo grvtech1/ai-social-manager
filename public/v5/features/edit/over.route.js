@@ -11,7 +11,7 @@ import { noteLine } from './insert-note.model.js';
 import { createOverFiles } from './over.data.js';
 import { fewerWords, isOver, marksOf, offCommand, partOf, pictureOf, putCommands, quoteOf, secondsOn, setCommand, startIn, wordsFor, wordsOfLine } from './over.model.js';
 import { createOverStage } from './over.stage.js';
-import { keyOf, shownOver, standingAt } from './over.stage.model.js';
+import { keyOf, shownOver } from './over.stage.model.js';
 import { adjustView, chooseView, lostView, waitView, wordsView } from './over.view.js';
 import { createOverWeb } from './over.web.js';
 import { bringWhole } from './in-sight.js';
@@ -482,10 +482,10 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     /** With every frame of the player, and when it starts or stops. */
     at: () => stage.paint(),
     playing() { stage.paint(); if (ui.mode === 'adjust') drawPanel(); },
-    /** Where the captions stand at second `t` of his recording: on the line between a clip and him below it, else null. */
-    seamAt(t) {
-      const one = plan && standingAt(plan.list, plan.outputAt(t));
-      return one?.place === 'above' ? plan.lay.half.captionBottom : null;
+    /** The ones that stand above him on the player, whose captions go on the line between the two: { bottom, inserts }. */
+    above() {
+      const up = (plan?.list ?? []).filter((x) => x.place === 'above').map((x) => x.key);
+      return { bottom: plan?.lay.half.captionBottom, inserts: up.length ? state().doc.inserts.filter((ins) => isOver(ins) && up.includes(keyOf(ins))) : [] };
     },
     /** Another panel opens: this one goes away, and the focus stays where he pressed. */
     close: () => { if (ui.mode) close({ back: false }); },

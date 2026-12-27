@@ -1,5 +1,5 @@
 // App v5: "Ask for changes" on the Edit screen: his wish in his own words, and the answer as a list he ticks. Simple English, no Hinglish, no dash
-// characters, no emoji. Pure: no imports. {n}, {wish}, {time}, {why} are filled in by code. The switch's own words are in en.ai.js (Settings, AI).
+// characters, no emoji. Pure: no imports. {n}, {wish}, {time}, {why} are filled in by code. The switch's words in Settings, AI, are in en.ai.js.
 export const ASK = Object.freeze({
   open: 'Ask for changes',
   title: 'Ask for changes',
@@ -22,6 +22,17 @@ export const ASK = Object.freeze({
     google: "Your wish and everything you say in the takes of this video go to Google's free AI as text, never the picture or the sound.",
     here: 'The AI on this computer reads your words. Nothing is sent.',
   }),
+  // ---- while it is switched off: what it does, then where his words would go (reads.google, or one of these), and the switch ----
+  offer: 'You write what should be different and get a list of changes to tick.',
+  goes: Object.freeze({
+    here: 'The AI on this computer reads your words, nothing is sent.',
+    unknown: "Only Google's free AI or the AI on this computer reads your words, as text.",
+  }),
+  turnOn: 'Turn it on',
+  turningOn: 'Turning it on…',
+  isOn: 'It is on now. You can turn it off in Settings.',
+  notOn: 'It could not be switched on. {why}',
+  notKept: 'The app did not keep the change. Try again.',
   // ---- while it works ----
   working: 'Looking through your words…',
   workingFor: 'You asked: {wish}',

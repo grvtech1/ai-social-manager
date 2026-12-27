@@ -28,6 +28,7 @@ import { createQuestions } from './edit.questions.js';
 import { createFirst } from './first.route.js';
 import { guardUnsaved } from '../record/leave.js';
 import { leaveGuard } from '../../../v2/core/leave-guard.js';
+import { isLaptopHost } from '../../../v2/shared/laptop-host.js';
 import { docView } from './doc.view.js';
 import { timelineView } from './timeline.view.js';
 import { dockView, dockLine } from './dock.view.js';
@@ -443,14 +444,14 @@ export async function mount(view, route) {
   const ov = createOver({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock, range: ui.range }), send, asked: (command) => rolls.wire(command)[0], only,
     player: { video: rolls.video, now: () => rolls.video()?.currentTime ?? 0, stop: () => { wholeAgain(); player?.stop(); }, seek: (t) => player?.seek(t) }, unselect: () => set({ range: null }),
     stand: (word) => { set({ sel: { insertFrom: word }, focusLine: doc.words[word]?.line ?? null }); drawDoc(); drawTimeline(); },
-    onOpen: () => { part.close(); fx.close(); cs.close({ focus: false }); past.close(); ask.close(); lineActions.close(); }, onMarks: () => { drawDoc(); drawTimeline(); }, onBlack: () => drawHead(), onShown: () => cs.at(rolls.video()?.currentTime ?? 0) });
+    onOpen: () => { part.close(); fx.close(); cs.close({ focus: false }); past.close(); ask.close(); lineActions.close(); }, onMarks: () => { drawDoc(); drawTimeline(); }, onBlack: () => drawHead(), onShown: () => cs.paint() });
   // Effects on his footage (words -> effect -> adjust, seen live in the player): fx.route.js, saved through `send`.
   const fx = createEffects({ root: view, api: door, video: rolls.video, place: rolls.place, contentId: id, signal: stop.signal, state: () => ({ s, doc, clock }), send, onNotes: () => { drawHead(); drawDoc(); }, onOpen: () => { part.close(); cs.close({ focus: false }); past.close(); ask.close(); ov.close(); } });
   // Captions and sound: the two slips under the player, their panel, the "On screen" row and the caption on the player (capsound.route.js). `make` works the
   // command out in the queue's turn, on the newest draft.
   const change = (make, after) => blocked() || run(async () => { const c = make(); if (!c) return; applyDraft(await calls.command(id, s.draft.rev, c)); after?.(); }, { retry: false });
   const cs = createCapSound({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock, dock: doc && dockAt() }), change,
-    player: { now: () => rolls.video()?.currentTime ?? 0, play: () => { if (!ui.playing) player?.toggle(); }, stop: () => { wholeAgain(); player?.stop(); }, seek: (t) => player?.seek(t) }, seam: (t) => ov.seamAt(t),
+    player: { now: () => rolls.video()?.currentTime ?? 0, play: () => { if (!ui.playing) player?.toggle(); }, stop: () => { wholeAgain(); player?.stop(); }, seek: (t) => player?.seek(t) }, above: () => ov.above(),
     openSentence: (k) => { if (!ui.dockOpen || ui.focusLine !== k) { set({ dockOpen: false }); chooseLine(k, { open: true }); } $(`.ln[data-line="${k}"]`)?.scrollIntoView({ block: 'nearest' }); }, onOpen: () => { part.close(); fx.close(); past.close(); ask.close(); ov.close(); } });
   const loose = createLoose({ state: () => ({ s, doc }), keep: (lineId) => calls.looseFine(id, lineId), send, draw: () => { if (here()) drawDoc(); }, time: (k) => $(`.ln[data-line="${k}"] [data-goline]`), why: (err) => (lostReply(err) ? WRITE.unknown : fmt(E.failed, { why: why(err) })) }); // the slip under a sentence that leans on a cut one
   const closeMore = () => { set({ moreOpen: false }); $('.emore')?.removeAttribute('open'); };
@@ -464,7 +465,7 @@ export async function mount(view, route) {
   const past = createChanges({ root: view, api: door, calls, id, signal: stop.signal, state: () => ({ s, doc }), run, blocked, apply: applyDraft, readAgain, flush: () => flush(), mark: () => lastMark, failed: (m) => failedMarks.has(m),
     skipped: () => set({ headError: E.undoSkipped }), travelled: () => set({ fails: ui.fails.map((f) => ({ ...f, task: null })) }), onOpen: () => { part.close(); fx.close(); cs.close({ focus: false }); ask.close(); ov.close(); }, only, stopPlay: () => player?.stop() });
   // "Ask for changes": his wish in his own words, the answer as a list he ticks: ask.route.js.
-  const ask = createAsk({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock }), run, blocked, apply: applyDraft, readAgain, only, stopPlay: () => player?.stop(), touched: () => touched, undo: () => past.travel('undo'), quiet: () => first.black(),
+  const ask = createAsk({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock }), run, blocked, apply: applyDraft, readAgain, only, laptop: isLaptopHost(window.location.hostname), stopPlay: () => player?.stop(), touched: () => touched, undo: () => past.travel('undo'), quiet: () => first.black(),
     onOpen: () => { closeMore(); part.close(); fx.close(); cs.close({ focus: false }); past.close(); ov.close(); lineActions.close(); }, onMarks: () => drawDoc(), onHead: () => drawHead() });
   // Under his video: a part of it alone, what the last change touched (play-part.route.js), and a few seconds of the real video (window.route.js).
   const part = createPlayPart({ root: view, signal: stop.signal, state: () => ({ doc, clock }), only, stopPlay: () => player?.stop(), touched: () => touched, onOpen: () => { fx.close(); cs.close({ focus: false }); past.close(); ov.close(); ask.close(); set({ range: null }); }, onMarks: () => drawDoc() });

@@ -9,7 +9,7 @@ import { CAPTION_PLACES } from '../src/content/edit-controls.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { pauseRules } from '../public/v5/features/edit/clock.model.js';
 import * as M from '../public/v5/features/edit/cap.model.js';
-import { captionSpot, captionSvg, sampleView } from '../public/v5/features/edit/cap.sample.js';
+import { captionSpot, captionSvg, roughWidth, sampleView } from '../public/v5/features/edit/cap.sample.js';
 import { captionSlip, captionsPanel, onScreenView } from '../public/v5/features/edit/cap.view.js';
 import { baseProject, takeWords } from './edit-diff-helpers.js';
 
@@ -19,6 +19,7 @@ const run = (pkg, command) => applyEditorCommand({ package: pkg }, command, { ta
 const docOf = (pkg) => buildDoc({ pkg, take: { id: 'tk_a', words }, rules: pauseRules(1) });
 const rowsOf = (pkg, opts) => M.captionRows(docOf(pkg), captionLinesFor(pkg, { tk_a: words }), opts);
 const first = () => rowsOf(baseProject().package)[0];
+const standing = (spot, lines = ['Do more']) => spot.place({ lines, size: 76, measure: roughWidth });
 
 test('a row for every sentence on screen: what it shows and what he says; the slips stand only where they differ', () => {
   const pkg = baseProject().package;
@@ -75,12 +76,15 @@ test('looks and sizes are commands the server takes, inside its limits; the one 
 });
 
 test('the caption is drawn at the place of the final video: the three places, the face line and the safe area', () => {
-  const at = (y) => captionSpot({ editSettings: { captions: { position: { x: 0.5, y, scale: 1 } } }, presenter: { layout: 'split' } }, SETTINGS);
-  assert.equal(at(CAPTION_PLACES.top).bottom, CAPTION_PLACES.top * 1920);
+  const at = (y) => standing(captionSpot({ editSettings: { captions: { position: { x: 0.5, y, scale: 1 } } }, presenter: { layout: 'split' } }, SETTINGS));
+  assert.equal(Math.round(at(CAPTION_PLACES.top).bottom), Math.round(CAPTION_PLACES.top * 1920));
   assert.equal(at(CAPTION_PLACES.middle).x, 540);
   assert.equal(at(CAPTION_PLACES.bottom).bottom, 1920 - 470, 'never over the buttons of the apps');
-  assert.equal(captionSpot({ presenter: { layout: 'split' } }, SETTINGS).bottom, 1450);
-  assert.equal(captionSpot({}, SETTINGS).bottom, 1920 - FACE_CAPTION_SAFE_BOTTOM - 10, 'a video of him on camera: lower');
+  assert.deepEqual(standing(captionSpot({}, SETTINGS)), { x: 501, bottom: 1450, size: 76 });
+  const low = 1920 - FACE_CAPTION_SAFE_BOTTOM - 10;
+  assert.equal(standing(captionSpot({}, SETTINGS, { safeBottom: 1920 - low })).bottom, low, 'a video that measures his face: lower');
+  const close = standing(captionSpot({}, SETTINGS, { safeBottom: 1920 - low, faceTop: 420, faceBottom: 1600 }));
+  assert.ok(close.bottom === low && close.size < 76, 'and smaller where there is little room under it');
 });
 
 test('the drawing: letters with the black line, the word being said marked as each look marks it, a long caption on two lines; no style attribute; text is escaped', () => {
@@ -114,14 +118,15 @@ test('a print of a look is a piece of his picture with the caption where it stan
   const at = (y) => captionSpot({ editSettings: { captions: { position: { x: 0.5, y, scale: 1 } } } }, SETTINGS);
   for (const spot of [captionSpot({}, SETTINGS), ...Object.values(CAPTION_PLACES).map(at)]) {
     const cut = cutOf(two, spot);
-    assert.ok(Math.abs(cut.y + cut.h / 2 - (spot.bottom - look.size / 2)) <= 1, 'the caption is in the middle');
+    assert.ok(Math.abs(cut.y + cut.h / 2 - (standing(spot).bottom - look.size / 2)) <= 1, 'the caption is in the middle');
   }
   const low = cutOf(two, { x: 1000, bottom: 1915, room: 1040 });
   assert.deepEqual([low.x + low.w, low.y + low.h], [1080, 1920]);
   const wide = [{ text: 'artificial' }, { text: 'intelligence' }];
   const spot = captionSpot({}, SETTINGS);
   const cut = cutOf(wide, spot);
-  assert.ok(cut.y < spot.bottom - 2 * look.size && cut.y + cut.h > spot.bottom, 'two lines in the video are two lines here');
+  const { bottom } = standing(spot, ['artificial', 'intelligence']);
+  assert.ok(cut.y < bottom - 2 * look.size && cut.y + cut.h > bottom, 'two lines in the video are two lines here');
 });
 
 test('the row of a sentence: the field, Save hidden while nothing changed, Put back only for his own words, Show caption when it is hidden, why it asks to be checked', () => {

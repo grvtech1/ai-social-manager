@@ -6,12 +6,14 @@
 // The times stored in an anchored cue are only a cache and never go to a screen; a save is read against the projected list.
 import { canonicalJson, parseJson } from '../core/util.js';
 import { invalid } from '../core/errors.js';
+import { getSettings } from '../core/settings.js';
 import { savedTranscript } from '../media/transcript.js';
 import { canPlace, projectCues } from '../edit/caption-anchors.js';
 import { editorSource } from './editor-source.js';
 import { currentVersion } from './store.js';
 import { anchorSaved, cuesOf, hasUnanchoredCues, reviewSentence } from './caption-follow.js';
 import { WHERE_VOICE_TIMING } from './caption-reset-hint.js';
+import { captionFace } from './caption-face.js';
 import { captionLinesOf } from './caption-words.js';
 
 const LINES_ENGINE = 'lines';
@@ -144,15 +146,15 @@ export function projectedCaptionPackage(pkg, asset, total, { log = () => {}, pre
   return { pkg: { ...pkg, editSettings: { ...pkg.editSettings, captions: { ...pkg.editSettings.captions, cues: fitted } } }, issues };
 }
 
-/** The draft with what each of its sentences shows on screen (`captionLines`), for a video joined sentence by sentence. */
-function withCaptionLines(db, draft) {
+/** The draft with what each of its sentences shows on screen (`captionLines`), for a video joined sentence by sentence, and where his face stands for them (`captionFace`). */
+function withCaptionLines(db, contentId, draft) {
   const captionLines = captionLinesOf(db, draft.project.package);
-  return captionLines ? { ...draft, captionLines } : draft;
+  return { ...draft, ...(captionLines ? { captionLines } : {}), captionFace: captionFace(db, getSettings(db), contentId, draft.project.package) };
 }
 
 /** An editor route's answer for a screen: a draft, or an answer that holds one (`{ draft, ... }`), with the shown caption list and lines. Anything else as it is. */
 export function forScreen(db, contentId, answer) {
-  if (answer?.project?.package) return withCaptionLines(db, withShownCaptions(db, contentId, answer));
-  if (answer?.draft?.project?.package) return { ...answer, draft: withCaptionLines(db, withShownCaptions(db, contentId, answer.draft)) };
+  if (answer?.project?.package) return withCaptionLines(db, contentId, withShownCaptions(db, contentId, answer));
+  if (answer?.draft?.project?.package) return { ...answer, draft: withCaptionLines(db, contentId, withShownCaptions(db, contentId, answer.draft)) };
   return answer;
 }

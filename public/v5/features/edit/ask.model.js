@@ -3,6 +3,7 @@
 import { suggestionModel } from '../../../js/editor-suggest-model.js';
 import { fmt } from '../../strings/en.js';
 import { ASK } from '../../strings/en.ask.js';
+import { changesReader } from '../settings/ai.model.js';
 import { fieldHref, keyHref } from '../settings/settings.model.js';
 import { clockText, lineTime } from './clock.model.js';
 import { screenWord } from './changes.model.js';
@@ -138,4 +139,16 @@ export function hinder({ enabled, reader, canWrite = true }) {
   if (!enabled) return { text: ASK.off, href: fieldHref('aiEdit.proposals') };
   if (!canWrite) return { text: ASK.phoneNone, href: '' };
   return Object.hasOwn(CURE, reader) ? { text: ASK[reader], href: CURE[reader] } : null;
+}
+
+/**
+ * What the panel says while the switch is off: { text, href, can }: what it does and where his words would go, by the rule of Settings, and that he can turn it on here;
+ * or what stands in the way, with the way there. keys: the names of his saved keys, null: they could not be read, undefined: not looked at yet. The phone changes no setting.
+ */
+export function offerOf({ settings, keys, laptop }) {
+  if (!laptop) return { text: ASK.phoneNone, href: '', can: false };
+  if (keys === undefined) return { text: ASK.offer, href: '', can: false };
+  const reader = changesReader({ ai: settings?.aiEdit?.ai, freeTier: settings?.ai?.gemini?.freeTier, keys });
+  const goes = ASK.goes[reader] ?? ASK.reads[reader];
+  return { text: `${ASK.offer} ${goes ?? ASK[reader]}`, href: goes ? '' : CURE[reader], can: Boolean(goes) };
 }

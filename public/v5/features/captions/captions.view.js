@@ -9,7 +9,7 @@ import { LOOK_STYLES, SIZES } from '../edit/cap.model.js';
 import { levelText, MIX_LIMITS, PLACES } from '../edit/controls.model.js';
 import { FADE_NAMES } from '../edit/sound.model.js';
 import { tunesLink } from '../files/way-in.view.js';
-import { lookPrint, standIn, stillSvg } from './captions.draw.js';
+import { cutSvg, lookPrint, standIn, stillSvg } from './captions.draw.js';
 
 const E = STRINGS.edit;
 const off = (is) => (is ? html` disabled` : '');
@@ -42,7 +42,8 @@ export function stillView({ still, failed = '', look, measure }) {
   const words = still?.caption?.lines.flat().join(' ') ?? '';
   const paper = still && !still.picture;
   const label = words ? fmt(paper ? CD.paperAlt : CD.stillAlt, { words }) : CD.stillAltNone;
-  return html`${stillSvg({ picture: still?.picture, caption: still?.caption, look, measure, label })}<figcaption>${stillNote({ still, failed })}</figcaption>`;
+  const drawn = { picture: still?.picture, caption: still?.caption, look, measure };
+  return html`${cutSvg(drawn)}${stillSvg({ ...drawn, label })}<figcaption>${stillNote({ still, failed })}</figcaption>`;
 }
 
 // ---- captions ----

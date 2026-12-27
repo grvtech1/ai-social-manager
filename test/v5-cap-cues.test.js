@@ -9,6 +9,7 @@ import { besideHidden, moveShifted, onScreenWords, quietIn } from '../src/edit/c
 import { markUnsaid } from '../src/edit/cut-captions.js';
 import { captionKeyTerms, captionLineWidth, chunkNarration, cueFitter, lineFitter, mergeShortCues, wordTimedCues } from '../src/media/captions.js';
 import { measure, wrapText } from '../src/media/fonts.js';
+import { layoutFrame } from '../src/media/slides.js';
 import { captionCues, cueAt, linesOf, wordAt } from '../public/v5/features/edit/cap.cues.js';
 import { captionRows, captionStyle, hideCommand } from '../public/v5/features/edit/cap.model.js';
 import { captionSpot, DROP, EM } from '../public/v5/features/edit/cap.sample.js';
@@ -50,7 +51,7 @@ function point(roll) {
 /** What the render puts on screen for one point (src/media/render.js). */
 function rendered(said, hidden, settings) {
   const c = settings.production.captions;
-  const frame = { w: 1080 };
+  const frame = layoutFrame(settings);
   const chunks = besideHidden(said, hidden).flatMap((part) => chunkNarration(textOf(part), { maxWords: c.maxWordsPerChunk, maxCharsPerLine: c.maxCharsPerLine, maxLines: c.maxLines, fitsLine: lineFitter(settings, frame) }));
   return mergeShortCues(quietIn(wordTimedCues(chunks, said, Infinity), hidden), { fits: cueFitter(settings, frame, c.maxLines) });
 }
@@ -63,7 +64,7 @@ test('the same words stand together for the same time as in the video, long word
     const pkg = { editSettings: { captions: settings.production.captions.position === 'lower' ? {} : { position: settings.production.captions.position } } };
     const look = captionStyle(pkg, settings);
     const { room } = captionSpot(pkg, settings);
-    assert.equal(room, captionLineWidth(settings, { w: 1080 }));
+    assert.equal(room, captionLineWidth(settings, layoutFrame(settings)), 'a line may be as wide as in the video');
     const sentences = point(roll);
     const words = sentences.flat();
     const off = sentences.findIndex((s, k) => n % 5 === 0 && k > 0 && s.at(-1).end - s[0].start > 0.5);

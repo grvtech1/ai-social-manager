@@ -15,9 +15,8 @@ export function createMeasure(doc = globalThis.document) {
   };
 }
 
-/** slot(): the <svg id="e-cap"> over the video. show({ cues, inVideo (clock.model.js videoTime), look, spot, near }) after every change; at(t) with every frame of the player.
- * seam(t): the line it stands on while a clip fills the upper half (over.route.js), else null. */
-export function createCaptionStage({ slot, say, measure, seam = () => null }) {
+/** slot(): the <svg id="e-cap"> over the video. show({ cues, inVideo (clock.model.js videoTime), look, spot, near }) after every change; at(t) with every frame of the player. */
+export function createCaptionStage({ slot, say, measure }) {
   let now = { cues: [], inVideo: (t) => t, look: null, spot: null, near: false };
   let t = 0;
   let drawn = '';
@@ -26,11 +25,10 @@ export function createCaptionStage({ slot, say, measure, seam = () => null }) {
     if (!svg) return;
     const cue = now.look && !now.look.moving && !now.look.hand ? cueAt(now.cues, now.inVideo(t), now) : null;
     const on = cue ? wordAt(cue, now.inVideo(t)) : 0;
-    const bottom = cue ? seam(t) : null;
-    const key = cue ? `${cue.k} ${cue.from} ${on} ${bottom}` : '';
+    const key = cue ? `${cue.k} ${cue.from} ${on}` : '';
     if (key === drawn) return;
     drawn = key;
-    svg.innerHTML = cue ? String(html`<g class="capst-cue" data-capline="${cue.words[on].k}">${captionSvg({ words: cue.words, on, look: now.look, spot: bottom === null ? now.spot : { ...now.spot, bottom }, measure })}</g>`) : '';
+    svg.innerHTML = cue ? String(html`<g class="capst-cue" data-capline="${cue.words[on].k}">${captionSvg({ words: cue.words, on, look: now.look, spot: now.spot, marginV: cue.marginV, measure })}</g>`) : '';
   };
   return Object.freeze({
     show(next) {

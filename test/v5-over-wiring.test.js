@@ -4,8 +4,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeVideo, open as openEdit, WORDS } from './v5-edit-route-kit.js';
 import { CLIP, LAY, PICTURE, PLACES } from './v5-over-fixture.js';
-import { captionStyle } from '../public/v5/features/edit/cap.model.js';
-import { createCaptionStage } from '../public/v5/features/edit/cap.stage.js';
 
 const FILES = [CLIP, PICTURE];
 const open = (t, over = {}) => openEdit(t, { files: FILES, reads: { '/api/content/cnt_1/editor/over': () => ({ taken: null, places: PLACES, lay: LAY, used: FILES, files: FILES, next: null }) }, ...over });
@@ -147,16 +145,19 @@ test('a video with such a file: its name is in the text once the app has told it
   assert.equal(p.gets.length, before, 'cutting words asks nothing about his files');
 });
 
-test('while a clip fills the upper half the live caption stands on the line between the two', () => {
-  const svg = { innerHTML: '' };
-  const stage = createCaptionStage({ slot: () => svg, say: () => null, measure: (text) => text.length * 20, seam: (t) => (t >= 2 ? 1172 : null) });
-  const cue = (k, from, to) => ({ k, from, to, words: [{ text: 'hello', at: from, k }] });
-  stage.show({ cues: [cue(0, 0, 2), cue(1, 2, 4)], look: captionStyle({}, {}), spot: { x: 540, bottom: 1500, room: 900 }, near: false });
-  stage.at(1);
-  const low = Number(svg.innerHTML.match(/ y="(\d+)"/)[1]);
-  stage.at(3);
-  const seam = Number(svg.innerHTML.match(/ y="(\d+)"/)[1]);
-  assert.equal(low - seam, 1500 - 1172);
+test('he puts it above himself: the caption goes to the line between the two at once, over the words of the clip only, before the answer is there', async (t) => {
+  const video = fakeVideo();
+  const p = await open(t, { video });
+  await select(p, 2, 6);
+  await p.click({ sel: 'over' });
+  await p.click({ ovFile: CLIP.id });
+  const lineAt = (seconds) => { video.currentTime = seconds; video.emit('seeked'); return Number(p.shown('#e-cap').match(/ y="(\d+)"/)[1]); };
+  const low = lineAt(2.1);
+  p.hold();
+  await p.click({ ovPlace: 'above' });
+  assert.equal(Number(p.shown('#e-cap').match(/ y="(\d+)"/)[1]), low - (1450 - LAY.half.captionBottom), 'also while the player stands');
+  assert.equal(lineAt(2.1), low - (1450 - LAY.half.captionBottom));
+  assert.equal(lineAt(4.1), low);
 });
 
 const GONE = Object.freeze({ code: 'validation_failed', message: 'This file is gone from this computer. Choose another one.' });
