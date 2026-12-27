@@ -6,6 +6,9 @@ import assert from 'node:assert/strict';
 import { startKit, skip, count, focused, sleep, textOf } from './v5-ui3-browser-kit.mjs';
 import { seedPostVideo } from './v5-post-seed.mjs';
 import { addVideo, packageOf, dayOf } from './seen-seed.mjs';
+import { openDatabase } from '../src/db/database.js';
+import { paths } from '../src/config.js';
+import { saveAccount } from '../src/publishing/oauth.js';
 import { drawnClip, speaker, card, screen } from './v5-seen-browser-data.mjs';
 
 const WIDTHS = [1440, 1280, 390];
@@ -159,5 +162,14 @@ test('Check and Post: each state says itself, with at most one black button in t
   await page.wait('document.querySelector("#p-decide details").open && document.querySelector("#p-decide [data-pd=\\"cancel\\"]").getBoundingClientRect().height >= 44');
   assert.match(await focused(page), /^summary/);
   await shot('post-this-video-open-390');
+  // no account connected: the head says so once, and the one button leads to Settings
+  const db = openDatabase(paths.db);
+  try { for (const p of ['youtube', 'instagram']) saveAccount(db, p, { status: 'not_connected' }); } finally { db.close(); }
+  await each(post, 'post-nothing-connected', ids.ready, async () => {
+    assert.equal(await h2(), 'No platform can take this video yet');
+    assert.deepEqual(await black(), ['Open Settings']);
+    assert.match(await textOf(page, '.phead .p-off'), /are not connected\./);
+    assert.equal(await count(page, '#post-go'), 0);
+  });
   assert.deepEqual(page.writes(), [], 'nothing was changed');
 });
