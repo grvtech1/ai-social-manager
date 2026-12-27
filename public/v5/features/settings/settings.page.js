@@ -21,6 +21,7 @@ import { mountReelCheck } from './reel-check.page.js';
 import { mountFind } from './find.page.js';
 import { mountStart } from './start.page.js';
 import { mountNeeds } from './needs.page.js';
+import { mountSample } from './sample.page.js';
 import { SERIES_PART } from './series.model.js';
 import { aiLabelsIn } from './ai.words.js';
 import { systemLabelsIn } from './system.words.js';
@@ -59,6 +60,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     find.redraw(); // and the search box (with what was typed in it) and the six notes
     start.redraw(); // and the line beside the page's name
     needs.redraw(); // and what a choice still needs
+    sample.redraw(); // and the line of caption
     series?.redraw(); // and the Series list card of System (its frame is written again; the list that was typed is kept by its controller)
     reelCheck?.redraw(); // and the 3D check card
   };
@@ -236,6 +238,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   const find = mountFind({ view, store, listen, say: (text) => say('polite', text), open: openFound });
   const start = mountStart({ view, request, isAlive });
   const needs = mountNeeds({ view, request, isAlive, store, phone: () => state.readOnly });
+  const sample = mountSample({ view, store, doc });
 
   const controller = createSaveController({
     store, api: call, laptop: !model.readOnly,
@@ -273,6 +276,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     dropHiddenErrors();
     find.values();
     needs.redraw();
+    sample.redraw();
     if (def.path.startsWith('ai.')) ai.redraw(); // the free AIs and the chooser's notes follow the fields they depend on
     if (def.kind === 'color') { const code = box.querySelector('.set-hex'); if (code) code.textContent = String(value); }
   };

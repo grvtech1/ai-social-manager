@@ -70,6 +70,11 @@ export const settings = Object.freeze({
     openAccount: 'Open {name}',
   }),
   // A choice that cannot work yet: what is missing, and the way to it.
+  sample: Object.freeze({
+    title: 'How it will look, roughly',
+    words: 'Three free tools for your notes today and all of next week',
+    moves: 'Word by word moves, so a still picture cannot show it.',
+  }),
   needs: Object.freeze({
     kaggle: 'This needs a Kaggle token, and none is saved.',
     voice: 'This voice needs its key, and none is saved.',

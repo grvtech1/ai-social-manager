@@ -127,7 +127,8 @@ export function cardView(card, { store, readOnly = false }) {
   const sub = card.sub ? html`<p class="set-hint set-card-sub">${card.sub}</p>` : '';
   const ops = card.ops ? html`<p class="set-ops"><a class="tlink" href="#/settings/operations?field=${card.opsPart}">${card.ops}</a></p>` : ''; // the buttons of this card stand in Backups and repairs
   const need = !readOnly && NEEDS_AT.has(card.id) ? needSlot(NEEDS_AT.get(card.id)) : '';
-  return html`<section class="set-card" aria-labelledby="${id}"><h3 id="${id}" tabindex="-1">${cardTitle(card)}</h3>${sub}${need}${note}<div class="set-fields">${main.map(draw)}</div>${fold}${ops}</section>`;
+  const sample = card.id === 'voice-captions' ? html`<div data-caption-sample></div>` : ''; // drawn by sample.page.js
+  return html`<section class="set-card" aria-labelledby="${id}"><h3 id="${id}" tabindex="-1">${cardTitle(card)}</h3>${sub}${need}${note}${sample}<div class="set-fields">${main.map(draw)}</div>${fold}${ops}</section>`;
 }
 
 // A live group leaves a slot at the top of its panel: its own file draws what is not a field (the stop and the pauses; the AI chooser and switches).
