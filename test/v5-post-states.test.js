@@ -168,7 +168,7 @@ test('in Export only mode a queued post does not say when it goes out', () => {
 test('a queued post does not promise a time that has passed, or any time while publishing is paused', () => {
   assert.equal(one(post({ state: 'scheduled', scheduled_at: '2026-12-07T04:00:00Z' })).todo, 'Its time has passed and it has not gone out yet. Wait a little.');
   for (const state of ['scheduled', 'pending']) {
-    assert.equal(one(post({ state }), { paused: true }).todo, 'Publishing is paused. It will not go out until publishing is turned back on in Safety settings.', state);
+    assert.equal(one(post({ state }), { paused: true }).todo, 'Publishing is paused. It will not go out until publishing is turned back on in Settings, under Stop and pause.', state);
   }
   assert.equal(one(post({ state: 'scheduled_remote' }), { paused: true }).todo, 'YouTube publishes it on its own. Nothing to do.');
   const data = fromDetail({ detail: detail([post({ state: 'scheduled' })]), accounts: CONNECTED, settings: { publishing: { timezone: TZ } }, ops: { paused: { publishing: true } }, now: NOW });
@@ -333,8 +333,8 @@ test('held, approve-first and unknown sentences link to this video in Review', (
   for (const entries of rows) assert.match(linkedPanel(entries), /<a class="tlink" href="#\/review\/c1">Review<\/a>/);
 });
 
-test('the paused sentence links to the Safety settings', () => {
-  assert.match(linkedPanel(statesOf([post({ state: 'scheduled' })], { paused: true })), /<a class="tlink" href="#\/settings\/safety">Safety settings<\/a>/);
+test('the paused sentence links to Stop and pause', () => {
+  assert.match(linkedPanel(statesOf([post({ state: 'scheduled' })], { paused: true })), /<a class="tlink" href="#\/settings\/safety">Settings, under Stop and pause<\/a>/);
 });
 
 test('the reason under the post button links to Review when there is no OK', () => {

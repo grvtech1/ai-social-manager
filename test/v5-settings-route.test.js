@@ -178,7 +178,7 @@ test('typing a wrong number shows its error; Save then says which field to fix a
   const r = await rig();
   r.type('production.voice.kokoroSpeed', '9');
   assert.equal(r.by['production.voice.kokoroSpeed'].err.hidden, false);
-  assert.match(r.barText(), /1 unsaved change/);
+  assert.match(r.barText(), /1 change not saved/);
   await r.save();
   assert.match(r.barText(), /Fix 1 field first: Kokoro speed\./);
   assert.equal(r.by['production.voice.kokoroSpeed'].control.focusCount, 1, 'the bad field gets focus');
@@ -191,7 +191,7 @@ test('a switch click flips it and counts as a change; clicking it back is no cha
   const r = await rig();
   r.flip('engineReels.enabled');
   assert.equal(r.by['engineReels.enabled'].control.getAttribute('aria-checked'), 'false');
-  assert.match(r.barText(), /1 unsaved change/);
+  assert.match(r.barText(), /1 change not saved/);
   r.flip('engineReels.enabled');
   assert.equal(r.barText(), '', 'back to the saved value: nothing to save');
 });
@@ -227,7 +227,7 @@ test('F2 and B-2: a refusal that names a field says which one and the rule, focu
   assert.match(r.barText(), /Settings were not saved\. Longest pause kept \(seconds\): use a number of 2 or less\. Your changes are still here\./);
   assert.equal(store.control.focusCount, 1, 'the named field has focus');
   assert.equal(store.control.value, '5', 'what he typed is still there');
-  assert.match(r.barText(), /1 unsaved change/, 'and still counts as a change');
+  assert.match(r.barText(), /1 change not saved/, 'and still counts as a change');
 });
 
 test('F2: a refusal with no field to name puts focus on the message, not on the page body', async () => {
@@ -263,7 +263,7 @@ test('the mixed result: settings saved, notes refused -> it says so, the notes s
   r.type('memory.notes', 'new notes');
   await r.save();
   assert.match(r.barText(), /Your settings were saved, but your brand memory was not\. Notes are too long\./);
-  assert.match(r.barText(), /1 unsaved change/, 'only the notes are still a change');
+  assert.match(r.barText(), /1 change not saved/, 'only the notes are still a change');
   assert.deepEqual(r.events, ['app:settings-changed'], 'the settings did change: the app is told');
   assert.equal(r.status.focusCount, 1);
   memoryOpen = true;
@@ -289,7 +289,7 @@ test('an edit made while a save runs is still a change after the answer; two qui
   assert.match(r.slots['#set-say'].textContent, /Saving/, 'Discard waits for the save instead of redrawing old values');
   release();
   await flush();
-  assert.match(r.barText(), /1 unsaved change/, 'the newer edit survives the answer');
+  assert.match(r.barText(), /1 change not saved/, 'the newer edit survives the answer');
   assert.equal(r.by['memory.notes'].control.value, 'typed while saving');
 });
 
@@ -493,11 +493,11 @@ test('a search result opens the real field, marks it and says where it is; it wr
   r.fire('click', hit('memory.notes'));
   assert.equal(r.doc.activeElement, r.by['memory.notes'].control);
   assert.deepEqual(marks, ['set-found']);
-  assert.match(r.slots['#set-say'].textContent, /Brand and look/);
+  assert.match(r.slots['#set-say'].textContent, /Look and captions/);
   r.fire('click', hit('not-a-setting'));
   assert.equal(r.doc.activeElement, r.by['memory.notes'].control, 'an unknown name does nothing');
   assert.equal(r.puts().length, 0);
-  assert.match(r.barText(), /1 unsaved change/);
+  assert.match(r.barText(), /1 change not saved/);
   r.stop();
 });
 

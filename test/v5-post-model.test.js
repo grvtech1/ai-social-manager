@@ -62,7 +62,7 @@ test('not connected wins over the 90 s rule (connect first)', () => {
 test('a platform switched off in Settings, or not chosen for the video, is Off with the reason', () => {
   const rows = platformRows(base({ enabled: ['instagram', 'facebook'] }));
   assert.equal(rowOf(rows, 'youtube').canPost, false);
-  assert.equal(rowOf(rows, 'youtube').reason, 'Switched off for this video. Turn it on in Settings, under Publishing rules.');
+  assert.equal(rowOf(rows, 'youtube').reason, 'Switched off for this video. Turn it on in Settings, under Posting rules.');
   // Facebook is offered with Instagram (the server's publishablePlatforms rule); with only YouTube it is not
   const ytOnly = platformRows(base({ targets: ['youtube'] }));
   assert.equal(rowOf(ytOnly, 'facebook').canPost, false);

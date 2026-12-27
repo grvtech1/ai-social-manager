@@ -1,11 +1,11 @@
 // App v5 (UI3 parity, slice A): the pure side of the Settings screen. The screen draws the SAME field definitions as the older screens
 // (public/v2/features/settings/settings-b.fields.js: 141 fields in 3 sections), so these tests hold the layout to those definitions:
-// every field once, none changed, the Reel engine and Sound group first, only changed fields in the save, the phone read-only.
+// every field once, none changed, the drawer in the order he needs it, only changed fields in the save, the phone read-only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FIELDS } from '../public/v2/features/settings/settings-b.fields.js';
 import {
-  GROUP_IDS, LIVE_GROUPS, GROUPS, CARDS, GLOBAL_SWITCHES, defOf, resolveTarget, fieldHref, keyHref, openModel, parseFor, refusalText, hiddenErrors,
+  DRAWER, GROUP_IDS, LIVE_GROUPS, GROUPS, CARDS, GLOBAL_SWITCHES, defOf, resolveTarget, fieldHref, keyHref, openModel, parseFor, refusalText, hiddenErrors,
   createEditStore, buildPatch, valueNow, isShown,
 } from '../public/v5/features/settings/settings.model.js';
 import { settings as W } from '../public/v5/strings/en.settings.js';
@@ -13,13 +13,16 @@ import { settings as W } from '../public/v5/strings/en.settings.js';
 const flat = (tabs) => Object.values(tabs).flat();
 const pathsOf = (defs) => defs.map((d) => d.path);
 const SECTION_COUNTS = { voice: 61, brand: 33, rules: 47 };
-const ours = () => CARDS.filter((c) => c.group !== 'ai' && c.group !== 'system').flatMap((c) => c.defs); // the 141 older fields (the 32 AI fields are held by v5-settings-ai-model, the 31 System fields by v5-settings-system-model)
+const ours = () => CARDS.filter((c) => c.group !== 'ai' && c.section !== 'system').flatMap((c) => c.defs); // the 141 older fields (the 32 AI fields are held by v5-settings-ai-model, the 31 System fields by v5-settings-system-model)
 
-test('the groups are Safety first, then Reel engine and sound, Brand, Voice, AI, Publishing rules (the older order)', () => {
-  assert.deepEqual(GROUP_IDS, ['safety', 'reel-engine', 'brand', 'voice', 'ai', 'accounts', 'personal', 'system', 'operations', 'rules']);
+test('the drawer: his videos, then posting, then the app behind them; each card has a name of at most five words and a line that says what is inside', () => {
+  assert.deepEqual(GROUP_IDS, ['brand', 'voice', 'reel-engine', 'personal', 'accounts', 'rules', 'safety', 'ai', 'system', 'operations']);
+  assert.deepEqual(DRAWER.map((d) => d.id), ['videos', 'posting', 'app']);
+  for (const d of DRAWER) assert.ok(W.drawer[d.id], d.id);
   assert.deepEqual(GROUPS.map((g) => g.id), GROUP_IDS);
-  for (const id of GROUP_IDS) assert.ok(W.groups[id], `a name for ${id}`);
-  for (const id of GROUP_IDS) assert.ok(W.about[id], `a line about ${id}`);
+  for (const id of GROUP_IDS) assert.ok(W.groups[id] && W.groups[id].split(' ').length <= 5, `a name for ${id}`);
+  for (const id of GROUP_IDS) assert.ok(W.inside[id], `what is inside ${id}`);
+  assert.deepEqual(Object.keys(W.about), ['safety', 'ai', 'accounts', 'personal', 'operations'], 'only a section that acts at once says how it saves');
 });
 
 test('Safety is a live group: it has no field card (the stop and the pauses act at once, not through Save), and the page leaves a slot for it', () => {
@@ -27,7 +30,6 @@ test('Safety is a live group: it has no field card (the stop and the pauses act 
   assert.deepEqual(GROUPS.find((g) => g.id === 'safety').cards, []);
   assert.ok(CARDS.every((c) => c.group !== 'safety'));
   assert.ok(defOf('emergencyStop') === null && defOf('ops.paused.worker') === null, 'the switches are not settings the Save bar could send');
-  assert.equal(GROUP_IDS[0], 'safety', 'Safety is first in the menu');
 });
 
 test('every one of the 141 older fields is drawn once, with the same key, in the same section', () => {
@@ -51,12 +53,13 @@ test('a field is the older definition itself: same kind, options, limits and sho
   assert.equal(defOf('constructor'), null);
 });
 
-test('the first group holds the Reel engine switches, Sound design and the cold open; the Video tab no longer does', () => {
+test('the drawn reels stand together; sound and the cold open are with the voice; captions and the video itself are with the look', () => {
   const first = GROUPS.find((g) => g.id === 'reel-engine');
   assert.ok(first);
-  assert.deepEqual(first.cards.map((c) => c.tab), ['reel', 'sound']);
-  const paths = pathsOf(first.cards.flatMap((c) => c.defs));
-  for (const p of ['engineReels.enabled', 'engineReels.shotPromotion', 'production.sfx.enabled', 'production.coldOpen']) assert.ok(paths.includes(p), p);
+  assert.deepEqual(first.cards.map((c) => c.tab), ['reel', 'riso']);
+  const sound = CARDS.find((c) => c.section === 'voice' && c.tab === 'sound');
+  assert.equal(sound.group, 'voice');
+  for (const p of ['production.sfx.enabled', 'production.coldOpen']) assert.ok(pathsOf(sound.defs).includes(p), p);
   assert.deepEqual(pathsOf(first.cards[0].defs), ['engineReels.enabled', 'engineReels.shotPromotion']);
   const video = CARDS.find((c) => c.section === 'voice' && c.tab === 'video');
   assert.ok(!pathsOf(video.defs).includes('production.coldOpen'));
@@ -64,8 +67,8 @@ test('the first group holds the Reel engine switches, Sound design and the cold 
 
 test('the other groups keep the older tab order', () => {
   const tabs = (id) => GROUPS.find((g) => g.id === id).cards.map((c) => c.tab);
-  assert.deepEqual(tabs('brand'), ['creator', 'look', 'presenter', 'memory']);
-  assert.deepEqual(tabs('voice'), ['voice', 'captions', 'video', 'recordings']);
+  assert.deepEqual(tabs('brand'), ['captions', 'video', 'creator', 'look', 'presenter', 'memory']);
+  assert.deepEqual(tabs('voice'), ['voice', 'sound', 'recordings']);
   assert.deepEqual(tabs('rules'), ['publishing', 'platforms', 'auto', 'automation', 'comment-dm']);
 });
 
@@ -73,18 +76,18 @@ test('the layout is frozen', () => {
   assert.ok(Object.isFrozen(GROUPS) && Object.isFrozen(CARDS) && Object.isFrozen(GROUPS[0]) && Object.isFrozen(CARDS[0].defs));
 });
 
-test('resolveTarget: no part opens the first group (Safety); a group name opens it; anything else opens the first group', () => {
-  assert.deepEqual(resolveTarget([], {}), { group: 'safety', field: null });
+test('resolveTarget: no part is the start of the page (no section open); a group name opens it; anything else is the start', () => {
+  assert.deepEqual(resolveTarget([], {}), { group: null, field: null });
   assert.deepEqual(resolveTarget(['safety'], {}), { group: 'safety', field: null });
   assert.deepEqual(resolveTarget(['reel-engine'], {}), { group: 'reel-engine', field: null });
   assert.deepEqual(resolveTarget(['voice'], {}), { group: 'voice', field: null });
   assert.deepEqual(resolveTarget(['rules'], { tab: 'x' }), { group: 'rules', field: null });
-  for (const odd of ['nope', 'constructor', '__proto__', 'toString', '../x', '']) assert.equal(resolveTarget([odd], {}).group, 'safety', odd);
+  for (const odd of ['nope', 'constructor', '__proto__', 'toString', '../x', '']) assert.equal(resolveTarget([odd], {}).group, null, odd);
 });
 
 test('resolveTarget: a known field opens its own group and is named; an unknown or odd field is dropped', () => {
-  assert.deepEqual(resolveTarget(['voice'], { field: 'production.coldOpen' }), { group: 'reel-engine', field: 'production.coldOpen' });
-  assert.deepEqual(resolveTarget([], { field: 'production.editorCards' }), { group: 'voice', field: 'production.editorCards' });
+  assert.deepEqual(resolveTarget(['voice'], { field: 'production.coldOpen' }), { group: 'voice', field: 'production.coldOpen' });
+  assert.deepEqual(resolveTarget([], { field: 'production.editorCards' }), { group: 'brand', field: 'production.editorCards' });
   assert.deepEqual(resolveTarget(['brand'], { field: 'ai.provider' }), { group: 'brand', field: null }, 'a field this screen does not draw is dropped');
   for (const odd of ['__proto__', 'constructor', '', 'a"b', ['x']]) assert.equal(resolveTarget([], { field: odd }).field, null, String(odd));
 });
@@ -104,13 +107,13 @@ test('resolveTarget: in Accounts the field names a part from a fixed list; any o
   for (const odd of ['youtube_tokens', 'instagram_tokens', 'facebook_tokens']) assert.deepEqual(resolveTarget(['accounts'], { field: odd }), { group: 'accounts', field: null }, `a sign-in token is not a slot: ${odd}`);
   assert.deepEqual(resolveTarget(['voice'], { field: 'openai_api_key' }), { group: 'voice', field: null });
   assert.deepEqual(resolveTarget(['voice'], { field: 'phone' }), { group: 'voice', field: null });
-  assert.deepEqual(resolveTarget([], { field: 'telegram' }), { group: 'safety', field: null });
-  assert.deepEqual(resolveTarget(['accounts'], { field: 'production.coldOpen' }), { group: 'reel-engine', field: 'production.coldOpen' }, 'a setting still opens its own group');
+  assert.deepEqual(resolveTarget([], { field: 'telegram' }), { group: null, field: null });
+  assert.deepEqual(resolveTarget(['accounts'], { field: 'production.coldOpen' }), { group: 'voice', field: 'production.coldOpen' }, 'a setting still opens its own group');
 });
 
 test('fieldHref: a drawn field links to its group and field; anything else is just the Settings screen', () => {
   assert.equal(fieldHref('engineReels.shotPromotion'), '#/settings/reel-engine?field=engineReels.shotPromotion');
-  assert.equal(fieldHref('production.editorCards'), '#/settings/voice?field=production.editorCards');
+  assert.equal(fieldHref('production.editorCards'), '#/settings/brand?field=production.editorCards');
   assert.equal(fieldHref('publishing.platforms'), '#/settings/rules?field=publishing.platforms');
   for (const odd of ['', 'nope', '__proto__', null, undefined, 42, '<x>', 'ai.provider']) assert.equal(fieldHref(odd), '#/settings', String(odd));
   for (const def of ours()) assert.equal(resolveTarget(...Object.values(hashOf(fieldHref(def.path)))).field, def.path, def.path);

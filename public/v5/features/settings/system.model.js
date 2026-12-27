@@ -1,7 +1,7 @@
 // App v5 (UI3 Settings slice B3): Settings > System, the pure side. The group draws the SAME 31 field definitions as the older System screen
 // (public/v2/features/settings/system.model.js: backups, Kaggle, AI clips, research, reports and the Series (Riso) switch) and uses the same limits,
 // so the two looks cannot disagree about what a field is or what a save sends. The buttons of those screens (back up now, Kaggle checks, the Series
-// engine pack) are not fields: they stay under Operations, and a card that has such buttons says so in one plain line.
+// engine pack) are not fields: they stand in Backups and repairs, and a card that has such buttons leads there.
 // Nothing here changes a setting by itself: Series (Riso) is a switch like the others, off unless it is saved as exactly true.
 // Pure: no DOM, no network. The older field list imported below loads the older strings for its own messages; this file uses none of those words
 // (a field's words come through system.words.js, the card words from strings/en.system.js).
@@ -46,9 +46,10 @@ const PANELS = Object.freeze([
 const DEF_OF = new Map(SYSTEM_DEFS.map((d) => [d.path, d]));
 
 const cardOf = ([tab, specs]) => Object.freeze({
-  id: `system-${tab}`, group: 'system', section: 'system', tab,
+  id: `system-${tab}`, group: tab === 'riso' ? 'reel-engine' : 'system', // the switch of the paper reels stands with the other drawn reels
+  section: 'system', tab,
   title: S.cards[tab].title, sub: S.cards[tab].sub,
-  ...(S.cards[tab].ops ? { ops: S.cards[tab].ops } : {}), // "Actions for this are under Operations": only where the older panel mixed fields and buttons
+  ...(S.cards[tab].ops ? { ops: S.cards[tab].ops, opsPart: S.cards[tab].part } : {}), // a link to its row in Backups and repairs: only where the older panel mixed fields and buttons
   defs: Object.freeze(specs.map((s) => DEF_OF.get(s.path))),
 });
 

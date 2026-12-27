@@ -207,7 +207,7 @@ test('Try again reads the state again and puts focus on the summary', async () =
   assert.match(r.box.innerHTML, /data-saf="retry"/);
   r.click(r.node('retry'));
   await flush();
-  assert.match(r.box.innerHTML, /Everything is running\./);
+  assert.match(r.box.innerHTML, /Nothing is stopped or paused\./);
   assert.equal(r.doc.activeElement.id, 'saf-sum');
 });
 

@@ -126,10 +126,10 @@ async function rig({ hostname = 'localhost', refuse = null, route = { rest: ['sy
 }
 
 // ---------- load ----------
-test('opening the System group reads the settings once and nothing else: no write, no other request, no engine, no backup, no Kaggle call', async () => {
+test('opening the System group reads the settings and which keys are saved (to say when the Kaggle token is missing), and nothing else: no write, no engine, no backup, no Kaggle call', async () => {
   const r = await rig();
-  assert.deepEqual(r.calls, [['GET', '/api/settings', undefined]]);
-  assert.match(r.view.innerHTML, /<h2 id="set-g-system">System<\/h2>/);
+  assert.deepEqual(r.calls, [['GET', '/api/settings', undefined], ['GET', '/api/secrets', undefined]]);
+  assert.match(r.view.innerHTML, /<h2 id="set-g-system" tabindex="-1">Cloud and research<\/h2>/);
   assert.match(r.view.innerHTML, /data-go="system"[^>]*aria-current="true"/);
   assert.doesNotMatch(r.view.innerHTML, /<section class="set-panel"[^>]*id="set-p-system"[^>]*hidden/);
   assert.equal(r.barText(), '');
@@ -142,7 +142,7 @@ test('a wrong number shows the older limits next to its field; Save then names t
   r.type('backup.keep', '99');
   assert.equal(r.by['backup.keep'].err.hidden, false);
   assert.match(r.by['backup.keep'].err.textContent, /from 1 to 60/);
-  assert.match(r.barText(), /1 unsaved change/);
+  assert.match(r.barText(), /1 change not saved/);
   await r.save();
   assert.match(r.barText(), new RegExp(`Fix 1 field first: ${F.keep.label.replace(/[()]/g, '\\$&')}\\.`));
   assert.doesNotMatch(r.barText(), /backup\.keep/);
@@ -173,7 +173,7 @@ test('Save sends only the changed fields as the older nested patch, says Saved 3
   r.type('backup.keep', '12');
   r.flip('cloud.enabled');
   r.type('analytics.snapshotAgesHours', '2\n12');
-  assert.match(r.barText(), /3 unsaved changes/);
+  assert.match(r.barText(), /3 changes not saved/);
   await r.save();
   assert.deepEqual(r.puts(), [['PUT', '/api/settings', { backup: { keep: 12 }, cloud: { enabled: true }, analytics: { snapshotAgesHours: [2, 12] } }]]);
   assert.match(r.barText(), /^Saved 3 changes\.$/);
@@ -181,13 +181,13 @@ test('Save sends only the changed fields as the older nested patch, says Saved 3
   assert.equal(r.status.focusCount, 1, 'focus is not left on a button that is gone');
   assert.deepEqual(r.server().analytics.snapshotAgesHours, [2, 12]);
   r.type('backup.keep', '10'); // after the save 12 is the saved value: 10 is a change again
-  assert.match(r.barText(), /1 unsaved change/);
+  assert.match(r.barText(), /1 change not saved/);
 });
 
 test('typing the saved value back is no change and Save sends nothing; a list typed with other spacing is the same list', async () => {
   const r = await rig();
   r.type('backup.keep', '11');
-  assert.match(r.barText(), /1 unsaved change/);
+  assert.match(r.barText(), /1 change not saved/);
   r.type('backup.keep', '10');
   assert.equal(r.barText(), '', 'back to the saved value: nothing to save');
   r.type('analytics.snapshotAgesHours', ' 1 \r\n\r\n6\n24 ');
@@ -222,7 +222,7 @@ test('one request at a time: two quick Saves and Ctrl+S during a save send one r
   r.type('backup.pruneRendersAfterDays', '45');
   release();
   await flush();
-  assert.match(r.barText(), /1 unsaved change/, 'the newer edit survives the answer');
+  assert.match(r.barText(), /1 change not saved/, 'the newer edit survives the answer');
   assert.equal(r.by['backup.pruneRendersAfterDays'].control.value, '45');
 });
 
@@ -253,7 +253,7 @@ test('Series (Riso): off at load, never in a patch it did not cause, and its own
   await r.save();
   assert.deepEqual(r.puts().map(([, , b]) => b).at(-1), { risoReels: { enabled: true } });
   assert.doesNotMatch(r.view.innerHTML, /Update engine|Activate|riso-engine|data-action=|data-act="(?!save|discard|retry)/);
-  assert.deepEqual(r.calls.filter(([, path]) => path !== '/api/settings'), [], 'no engine, backup or Kaggle request is ever made from here');
+  assert.deepEqual(r.calls.filter(([, path]) => !['/api/settings', '/api/secrets'].includes(path)), [], 'no engine, backup or Kaggle request is ever made from here');
 });
 
 // ---------- refusals ----------
@@ -265,7 +265,7 @@ test('a refusal that names a field says which one in its older words and the rul
   assert.match(r.barText(), new RegExp(`Settings were not saved\\. ${F.keep.label.replace(/[()]/g, '\\$&')}: use a number of 60 or less\\. Your changes are still here\\.`));
   assert.equal(r.by['backup.keep'].control.focusCount, 1, 'the named field has focus');
   assert.equal(r.by['backup.keep'].control.value, '12', 'what he typed is still there');
-  assert.match(r.barText(), /1 unsaved change/);
+  assert.match(r.barText(), /1 change not saved/);
   assert.doesNotMatch(r.barText(), /Settings are invalid|Too big|expected number/);
 });
 
@@ -284,7 +284,7 @@ test('the content mix that does not add up to 100 is refused in the server\'s ow
   r.type('contentMix.tutorial', '40');
   await r.save();
   assert.match(r.barText(), /Settings were not saved\. Content mix must add up to 100 \(currently 90\)\. Your changes are still here\./);
-  assert.match(r.barText(), /1 unsaved change/);
+  assert.match(r.barText(), /1 change not saved/);
   assert.equal(r.by['contentMix.tutorial'].control.value, '40');
   assert.equal(r.status.focusCount, 1, 'no field to name: the message has focus');
 });
@@ -307,11 +307,11 @@ test('a failure never claims that nothing changed: the sentence says the changes
 });
 
 // ---------- device authority ----------
-test('a phone address is read-only from the start: 31 words rows, no control, one line, and Save, Ctrl+S and typing send nothing', async () => {
+test('a phone address is read-only from the start: 30 words rows, no control, one line, and Save, Ctrl+S and typing send nothing', async () => {
   const r = await rig({ hostname: '192.168.1.20' });
   assert.match(r.view.innerHTML, /Change this at the laptop/);
   const panel = r.view.innerHTML.match(SYSTEM_PANEL)[0];
-  assert.equal([...panel.matchAll(/class="set-ro"/g)].length, 31);
+  assert.equal([...panel.matchAll(/class="set-ro"/g)].length, 30);
   assert.doesNotMatch(panel, /<input|<select|<textarea|role="switch"|<button/);
   assert.doesNotMatch(r.view.innerHTML, /data-act="save"/);
   r.type('backup.keep', '12');
@@ -390,7 +390,7 @@ test('Discard puts the saved values back; leaving removes every listener, takes 
   await flush();
   const html = late.view.innerHTML;
   const before = { bar: late.bar.innerHTML, say: late.slots['#set-say'].textContent, alert: late.slots['#set-alert'].textContent };
-  assert.match(late.barText(), /1 unsaved change/, 'the save is on its way and the bar still shows the change');
+  assert.match(late.barText(), /1 change not saved/, 'the save is on its way and the bar still shows the change');
   late.stop();
   assert.equal(late.counts.removed, late.counts.added, 'every view listener is removed');
   assert.equal(late.winHandlers.size, 0);

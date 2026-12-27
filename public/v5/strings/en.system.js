@@ -3,28 +3,28 @@
 // older ones too, copied here so the model reads its card words from this file and not from the older strings (test/v5-settings-system-model.test.js
 // holds them equal). The model still imports the older field list, and that file loads the older strings for its own messages: none of those words
 // are used by the model. Only three things
-// are new: the Kaggle line says where the token is saved now (under Accounts) and says "make your videos" where the older one says "render" (the plain-words
-// scan of the v5 screens refuses that word), and the one plain line on a card whose buttons live under Operations.
+// are new: the Kaggle line says where the token is saved now (in Accounts) and says "make your videos" where the older one says "render" (the plain-words
+// scan of the v5 screens refuses that word), and the link on a card whose buttons are in Backups and repairs.
 // Same rules as en.js: simple English, no Hinglish, no emoji. Pure: no imports.
 export const system = Object.freeze({
   cards: Object.freeze({
     backup: Object.freeze({
       title: 'Backups',
       sub: 'How many backups to keep and when the daily one runs.',
-      ops: 'Actions for this are under Operations: back up now, test, restore and delete.',
+      ops: 'Save, test or restore a backup now', part: 'backups',
     }),
     cloud: Object.freeze({
       title: 'Free GPU on Kaggle',
-      sub: 'Make your videos on a free Kaggle GPU instead of this PC. Needs the Kaggle token, saved under Accounts.',
-      ops: 'Actions for this are under Operations: check the Kaggle connection and see the recent cloud batches.',
+      sub: 'Make your videos on a free Kaggle GPU instead of this PC. Needs the Kaggle token, saved in Accounts.',
+      ops: 'Check the Kaggle connection and see the last cloud work', part: 'cloud',
     }),
     clips: Object.freeze({ title: 'AI clips', sub: 'Short generated clips made on the Kaggle GPU.' }),
     research: Object.freeze({ title: 'Research and content mix', sub: 'What the channel covers and how often the app looks for ideas.' }),
     reports: Object.freeze({ title: 'Reports', sub: 'When posts are measured and when the weekly report is made.' }),
     riso: Object.freeze({
       title: 'Series (Riso)',
-      sub: 'Show the Series page in the menu and enable all Series routes.',
-      ops: 'When this is on, its engine actions are under Operations.',
+      sub: 'Reels made like cut and printed paper. When this is on, the menu shows the Series page.',
+      ops: 'When this is on: check or repair its engine', part: 'riso',
     }),
   }),
   // The errors the other fields do not have. A list that must hold numbers (the older words: "Use numbers only, one on each line."); a number with a

@@ -39,16 +39,17 @@ const hashOf = (href) => { // the router's parse, kept tiny
   return { rest, params: Object.fromEntries(new URLSearchParams(query)) };
 };
 const older141 = () => Object.values(FIELDS).flatMap((tabs) => Object.values(tabs).flat());
+const systemDrawn = () => CARDS.filter((c) => c.section === 'system').flatMap((c) => c.defs); // the switch of the paper reels stands in the section of the drawn reels
 const drawn = (group) => CARDS.filter((c) => c.group === group).flatMap((c) => c.defs);
 const SIX = ['reel-engine', 'brand', 'voice', 'rules', 'ai', 'system']; // the groups that draw settings fields (Safety and Accounts act at once)
 
 // ---------- the accounting ----------
-test('31 of 31: the System group draws exactly the paths of the older System screen, each once, none of them one of the older 141 or the 32 AI', () => {
+test('31 of 31: the System cards draw exactly the paths of the older System screen, each once, none of them one of the older 141 or the 32 AI', () => {
   assert.equal(SYSTEM_PATHS.length, 31);
   assert.equal(new Set(SYSTEM_PATHS).size, 31);
   assert.deepEqual(SYSTEM_DEFS.map((d) => d.path), SYSTEM_PATHS, 'the same paths in the older order');
   assert.deepEqual(ALL_SYSTEM_FIELDS.map((s) => s.path), SYSTEM_PATHS, 'and the older screen itself has these 31');
-  assert.equal(drawn('system').length, 31);
+  assert.equal(systemDrawn().length, 31);
   const before = new Set([...older141(), ...ALL_AI_FIELDS].map((d) => d.path));
   assert.equal(before.size, 173);
   for (const p of SYSTEM_PATHS) assert.ok(!before.has(p), `${p} is not one of the 141 or the 32`);
@@ -59,8 +60,8 @@ test('141 + 32 + 31 = 204: the union of every group has no duplicate and no gap 
   assert.equal(all.length, 204, 'every drawn definition counted, twice-drawn ones included');
   assert.equal(new Set(all).size, 204, 'no definition is drawn twice (in one group or across two)');
   assert.equal(drawn('ai').length, 32);
-  assert.equal(drawn('system').length, 31);
-  assert.equal(SIX.filter((g) => g !== 'ai' && g !== 'system').flatMap(drawn).length, 141);
+  assert.equal(systemDrawn().length, 31);
+  assert.equal(CARDS.filter((c) => c.section !== 'ai' && c.section !== 'system').flatMap((c) => c.defs).length, 141);
   const registry = Object.keys(INDEX);
   assert.equal(registry.length, 204, 'the older registry has 204 unique paths');
   assert.deepEqual([...new Set(all)].sort(), [...registry].sort(), 'the same set: nothing missing, nothing extra');
@@ -68,14 +69,15 @@ test('141 + 32 + 31 = 204: the union of every group has no duplicate and no gap 
   assert.equal(Object.values(INDEX).filter((e) => e.section === 'system').length, 31, 'the older registry says 31 live in System');
 });
 
-test('every one of the 31 is found by the screen, opens the System group by its address, and the address opens the field', () => {
+test('every one of the 31 is found by the screen, opens its section by its address, and the address opens the field', () => {
   for (const path of SYSTEM_PATHS) {
+    const group = path === 'risoReels.enabled' ? 'reel-engine' : 'system';
     assert.ok(defOf(path), `${path} is known to the screen`);
     assert.strictEqual(defOf(path), SYSTEM_DEFS.find((d) => d.path === path));
     const href = fieldHref(path);
-    assert.equal(href, `#/settings/system?field=${encodeURIComponent(path)}`, path);
-    assert.deepEqual(resolveTarget(...Object.values(hashOf(href))), { group: 'system', field: path }, path);
-    assert.deepEqual(resolveTarget(['rules'], { field: path }), { group: 'system', field: path }, 'a field opens its own group whatever the group part says');
+    assert.equal(href, `#/settings/${group}?field=${encodeURIComponent(path)}`, path);
+    assert.deepEqual(resolveTarget(...Object.values(hashOf(href))), { group, field: path }, path);
+    assert.deepEqual(resolveTarget(['rules'], { field: path }), { group, field: path }, 'a field opens its own group whatever the group part says');
   }
   assert.deepEqual(resolveTarget(['system'], {}), { group: 'system', field: null });
 });
@@ -123,44 +125,41 @@ test('the cards follow the older tabs: backups, Kaggle, AI clips, research, repo
     SYSTEM_FIELDS.backup, SYSTEM_FIELDS.kaggle, SYSTEM_FIELDS.clips, SYSTEM_FIELDS.research, SYSTEM_FIELDS.reports, SYSTEM_FIELDS.riso,
   ].map((specs) => specs.map((s) => s.path)));
   assert.deepEqual(SYSTEM_CARDS.map((c) => c.defs.length), [4, 7, 5, 10, 4, 1]);
-  for (const c of SYSTEM_CARDS) { assert.equal(c.group, 'system'); assert.equal(c.section, 'system'); assert.ok(c.title && c.sub, c.id); assert.ok(Object.isFrozen(c) && Object.isFrozen(c.defs), c.id); }
+  for (const c of SYSTEM_CARDS) { assert.equal(c.group, c.id === 'system-riso' ? 'reel-engine' : 'system'); assert.equal(c.section, 'system'); assert.ok(c.title && c.sub, c.id); assert.ok(Object.isFrozen(c) && Object.isFrozen(c.defs), c.id); }
   assert.ok(SYSTEM_CARDS.every((c) => c.defs.every((d) => d.level !== 'more')), 'nothing is folded away: the older screen shows every field');
 });
 
-test('the card words are the older ones (same titles and lines), except the Kaggle line: the token is saved under Accounts now, and the plain-words rule of this screen has no "render"', () => {
+test('the card words are the older ones (same titles and lines), except the Kaggle line (the token is saved in Accounts, and no "render") and the paper reels line (no "routes")', () => {
   const A = V2.settingsA.system.advanced;
   const want = {
-    'system-backup': [A.backup, A.backupSub], 'system-cloud': [A.kaggle, 'Make your videos on a free Kaggle GPU instead of this PC. Needs the Kaggle token, saved under Accounts.'],
-    'system-clips': [A.clips, A.clipsSub], 'system-research': [A.research, A.researchSub], 'system-reports': [A.reports, A.reportsSub], 'system-riso': [A.riso, A.risoSub],
+    'system-backup': [A.backup, A.backupSub], 'system-cloud': [A.kaggle, 'Make your videos on a free Kaggle GPU instead of this PC. Needs the Kaggle token, saved in Accounts.'],
+    'system-clips': [A.clips, A.clipsSub], 'system-research': [A.research, A.researchSub], 'system-reports': [A.reports, A.reportsSub], 'system-riso': [A.riso, 'Reels made like cut and printed paper. When this is on, the menu shows the Series page.'],
   };
   for (const c of SYSTEM_CARDS) assert.deepEqual([c.title, c.sub], want[c.id], c.id);
   assert.equal(A.kaggleSub, 'Render on a free Kaggle GPU instead of this PC. Needs the Kaggle token in Keys.', 'the older words say Keys; this screen says where the keys are now');
-  for (const c of SYSTEM_CARDS.filter((x) => x.id !== 'system-cloud')) assert.ok(Object.values(A).includes(c.sub), `${c.id}: the older line, word for word`);
+  for (const c of SYSTEM_CARDS.filter((x) => !['system-cloud', 'system-riso'].includes(x.id))) assert.ok(Object.values(A).includes(c.sub), `${c.id}: the older line, word for word`);
   assert.doesNotMatch(SYSTEM_CARDS.map((c) => c.sub).join(' '), /older screens?|in Keys/);
 });
 
-test('mixed panels port the fields and say where the actions are: one plain line under Operations on Backups, Kaggle and Series (Riso), none elsewhere', () => {
+test('mixed panels port the fields and lead to their buttons: one link to a row of Backups and repairs on Backups, Kaggle and Series (Riso), none elsewhere', () => {
   const withLine = SYSTEM_CARDS.filter((c) => c.ops).map((c) => c.id);
   assert.deepEqual(withLine, ['system-backup', 'system-cloud', 'system-riso']);
-  for (const c of SYSTEM_CARDS.filter((x) => x.ops)) assert.match(c.ops, /^Actions for this are under Operations\b|^When this is on, its engine actions are under Operations\./, c.id);
-  assert.match(SYSTEM_CARDS[0].ops, /back up now, test, restore and delete/i);
+  assert.deepEqual(SYSTEM_CARDS.filter((c) => c.ops).map((c) => c.opsPart), ['backups', 'cloud', 'riso']);
+  for (const c of SYSTEM_CARDS.filter((x) => x.ops)) assert.deepEqual(resolveTarget(['operations'], { field: c.opsPart }), { group: 'operations', field: c.opsPart }, c.id);
+  assert.match(SYSTEM_CARDS[0].ops, /save, test or restore/i);
   assert.match(SYSTEM_CARDS[1].ops, /Kaggle connection/);
   assert.equal(S.cards.backup.ops, SYSTEM_CARDS[0].ops);
 });
 
 // ---------- the group ----------
-test('the group is registered after Personalization and before Operations and the publishing rules, with a name and a line; it has no live slot (every field saves with the bar)', () => {
-  assert.equal(GROUP_IDS.indexOf('system'), GROUP_IDS.indexOf('personal') + 1);
-  assert.equal(GROUP_IDS[GROUP_IDS.indexOf('system') + 1], 'operations');
-  assert.equal(GROUP_IDS.at(-1), 'rules');
+test('the group stands behind the app, between AI and Backups and repairs, with a name and a line; it has no live slot (every field saves with the bar)', () => {
+  assert.deepEqual(GROUP_IDS.slice(-3), ['ai', 'system', 'operations']);
   assert.deepEqual(GROUPS.map((g) => g.id), GROUP_IDS);
-  assert.deepEqual(GROUPS.find((g) => g.id === 'system').cards.map((c) => c.id), SYSTEM_CARDS.map((c) => c.id));
-  assert.equal(W.groups.system, 'System');
-  assert.match(W.about.system, /Backups/);
-  assert.match(W.about.system, /Operations/);
+  assert.deepEqual(GROUPS.find((g) => g.id === 'system').cards.map((c) => c.id), SYSTEM_CARDS.slice(0, -1).map((c) => c.id), 'all but the paper reels, which stand with the drawn reels');
+  assert.equal(W.groups.system, 'Cloud and research');
+  assert.match(W.inside.system, /Kaggle, topics, reports, backup times/);
   assert.ok(!LIVE_GROUPS.includes('system'), 'System is not a live group');
   assert.ok(Object.isFrozen(GROUPS.find((g) => g.id === 'system')));
-  for (const id of GROUP_IDS) { assert.ok(W.groups[id], `a name for ${id}`); assert.ok(W.about[id], `a line about ${id}`); }
 });
 
 // ---------- the four classes, from the facts ----------
@@ -204,7 +203,7 @@ test('the Series (Riso) gate: the switch is shown (not hidden or folded) as in t
   for (const v of [undefined, false, 'true', 1, null, 'on']) assert.notEqual(valueNow(store(v), 'risoReels.enabled') === true, true, String(v));
   assert.equal(valueNow(store(true), 'risoReels.enabled'), true);
   assert.equal(SYSTEM_CARDS.at(-1).id, 'system-riso', 'last card, no promotion');
-  assert.equal(GROUPS.find((g) => g.id === 'system').cards.at(-1).defs.length, 1);
+  assert.equal(GROUPS.find((g) => g.id === 'reel-engine').cards.at(-1).defs.length, 1);
 });
 
 test('a saved Series (Riso) value that is not exactly true is Off: left alone it sends nothing, and switching it on is one change that sends true', () => {

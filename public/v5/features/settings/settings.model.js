@@ -15,11 +15,13 @@ import { SERIES_PART } from './series.model.js';
 
 export { createEditStore, buildPatch, valueNow, isShown, formatControl };
 
-/**
- * The groups, in the order of the menu: Safety first (the stop and the pauses), then the Reel engine and sound, then the older sections in their
- * older order (AI sits where the older Settings had it, before the publishing rules; Accounts follows AI, System follows Accounts).
- */
-export const GROUP_IDS = Object.freeze(['safety', 'reel-engine', 'brand', 'voice', 'ai', 'accounts', 'personal', 'system', 'operations', 'rules']);
+/** The drawer: three dividers and the sections behind each, in the order he needs them (a video, posting it, the app itself). The ids are the addresses. */
+export const DRAWER = Object.freeze([
+  Object.freeze({ id: 'videos', groups: Object.freeze(['brand', 'voice', 'reel-engine', 'personal']) }),
+  Object.freeze({ id: 'posting', groups: Object.freeze(['accounts', 'rules', 'safety']) }),
+  Object.freeze({ id: 'app', groups: Object.freeze(['ai', 'system', 'operations']) }),
+]);
+export const GROUP_IDS = Object.freeze(DRAWER.flatMap((d) => d.groups));
 
 /** The groups that open with a live part drawn by its own file (the stop and the pauses; the AI chooser and instant switches; the accounts and phone access; the voice, photo and memory; the jobs, backups and clean-up): the page leaves a slot for it. */
 export const LIVE_GROUPS = Object.freeze(['safety', 'ai', 'accounts', 'personal', 'operations']);
@@ -28,7 +30,9 @@ export const LIVE_GROUPS = Object.freeze(['safety', 'ai', 'accounts', 'personal'
 export const GLOBAL_SWITCHES = Object.freeze(['engineReels.enabled', 'engineReels.shotPromotion', 'production.sfx.enabled']);
 
 const MOVED = Object.freeze(['production.coldOpen']); // drawn with the sound settings, not with Video
-const WITH_REEL = Object.freeze(['reel', 'sound']); // tabs of the older Voice and video section that open the first group
+const LOOK_TABS = Object.freeze(['captions', 'video']); // tabs of the older Voice and video section that decide how a video looks
+const NOT_VOICE = Object.freeze(['reel', 'sound', ...LOOK_TABS]);
+const NOT_LOOK = Object.freeze(TAB_ORDER.voice.filter((tab) => !LOOK_TABS.includes(tab)));
 const older = new Map(Object.values(FIELDS).flatMap((tabs) => Object.values(tabs).flat()).map((d) => [d.path, d]));
 
 const card = (group, section, tab, defs) => Object.freeze({ id: `${section}-${tab}`, group, section, tab, defs: Object.freeze([...defs]) });
@@ -36,12 +40,12 @@ const cardsOf = (group, section, skip = []) => TAB_ORDER[section]
   .filter((tab) => !skip.includes(tab))
   .map((tab) => card(group, section, tab, FIELDS[section][tab].filter((d) => !MOVED.includes(d.path))));
 
-/** One card per older tab: { id, group, section, tab, defs }. `section` and `tab` are the older names (they give the card its title). */
+/** One card per older tab: { id, group, section, tab, defs }. `section` and `tab` are the older names (they give the card its title); `group` is where it stands now. */
 export const CARDS = Object.freeze([
-  card('reel-engine', 'voice', 'reel', FIELDS.voice.reel),
-  card('reel-engine', 'voice', 'sound', [...FIELDS.voice.sound, ...MOVED.map((p) => older.get(p))]),
+  ...cardsOf('brand', 'voice', NOT_LOOK),
   ...cardsOf('brand', 'brand'),
-  ...cardsOf('voice', 'voice', WITH_REEL),
+  ...cardsOf('voice', 'voice', NOT_VOICE).toSpliced(1, 0, card('voice', 'voice', 'sound', [...FIELDS.voice.sound, ...MOVED.map((p) => older.get(p))])),
+  card('reel-engine', 'voice', 'reel', FIELDS.voice.reel),
   ...AI_CARDS,
   ...SYSTEM_CARDS,
   ...cardsOf('rules', 'rules'),
@@ -58,7 +62,7 @@ export const defOf = (path) => (typeof path === 'string' && GROUP_OF_FIELD.has(p
 
 /**
  * Which group opens and which field to bring into view, from the router's parts: #/settings/<group>?field=<path>.
- * A field this screen draws opens its own group whatever the group part says; an unknown group opens the first one.
+ * A field this screen draws opens its own group whatever the group part says; no group (or an unknown one) is the start of the page: group null.
  * In the Accounts group `field` names a part of it (a platform, the Facebook switch, phone access, Telegram) or one of its 24 key slots, from fixed
  * lists: it only scrolls there.
  */
@@ -69,7 +73,7 @@ export function resolveTarget(rest = [], params = {}) {
   if (!field && named === 'accounts') return { group: 'accounts', field: partOf(params?.field) ?? keySlotOf(params?.field) };
   if (!field && named === 'personal') return { group: 'personal', field: personalPartOf(params?.field) }; // a card of the Personalization group: it only scrolls there
   if (!field && named === 'operations') return { group: 'operations', field: opsPartOf(params?.field) }; // a card of the Operations group, from a fixed list
-  return { group: field ? GROUP_OF_FIELD.get(field) : named ?? GROUP_IDS[0], field };
+  return { group: field ? GROUP_OF_FIELD.get(field) : named, field };
 }
 
 /** The address of a field of this screen; '#/settings' for anything else. */

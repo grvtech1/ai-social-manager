@@ -91,11 +91,11 @@ const PAIRS = [
   ['Free AI is off (Setup → AI)', 'Free AI is off (Settings, under AI)'],
   ['Setup → AI → Groq model: pick one of the listed models.', 'Settings, under AI, Groq model: pick one of the listed models.'],
   ['Setup → AI → refresh the local model list. Models over 3 GiB are excluded.', 'Refresh the local model list in Settings, under AI. Models over 3 GiB are excluded.'],
-  ['Set it in Setup → Voice.', 'Set it in Settings, under Voice and video.'],
-  ['The reference clip does not have voice consent — upload a new one in Setup → Voice', 'The reference clip does not have voice consent — upload a new one in Settings, under Personalization'],
-  ['Change the mode in Setup → Publishing.', 'Change the mode in Settings, under Publishing rules.'],
+  ['Set it in Setup → Voice.', 'Set it in Settings, under Voice and sound.'],
+  ['The reference clip does not have voice consent — upload a new one in Setup → Voice', 'The reference clip does not have voice consent — upload a new one in Settings, under Your voice and photo'],
+  ['Change the mode in Setup → Publishing.', 'Change the mode in Settings, under Posting rules.'],
   ['Switch to "Publish approved posts" in Setup → Publishing, or use Export for a manual upload.',
-    'Switch to "Post after I approve" in Settings, under Publishing rules, or use Export for a manual upload.'],
+    'Switch to "Post after I approve" in Settings, under Posting rules, or use Export for a manual upload.'],
   ['Connect YouTube in Publishing → Accounts.', 'Connect YouTube in Settings, under Accounts.'],
   ['Connect your Page in Publishing → Facebook.', 'Connect your Page in Settings, under Accounts, Facebook Page.'],
   ['Copy it into Publishing → Facebook → Paste a token.', 'Copy it into Settings, under Accounts, Facebook Page, Paste a token.'],
@@ -110,8 +110,8 @@ const PAIRS = [
   ['The teleprompter right under the phone (Studio → AI Edit → Teleprompter, shot by shot).', 'The teleprompter right under the phone (Record, shot by shot).'],
   ['A 10-second test take first (Studio → Record → Check a test take); fix what it says.',
     'A 10-second test take first (the older app, under Layout and media, Check a test take); fix what it says.'],
-  ['Free some space: Operations → clean up old renders, or empty Downloads.', 'Free some space: Settings, under Operations, Clean-up, or empty Downloads.'],
-  ['Pick another account for transcriptions in Operations → Costs → Kaggle accounts.', 'Pick another account for transcriptions in Settings, under Operations, Cloud accounts.'],
+  ['Free some space: Operations → clean up old renders, or empty Downloads.', 'Free some space: Settings, under Backups and repairs, Clean-up, or empty Downloads.'],
+  ['Pick another account for transcriptions in Operations → Costs → Kaggle accounts.', 'Pick another account for transcriptions in Settings, under Backups and repairs, Cloud accounts.'],
   ['Analytics → Numbers due', 'Results, under Posts that wait'],
   ['waiting for your go-ahead: Results → Experiments.', 'waiting for your go-ahead: What the app learned, under What is being tried.'],
   ['Add the news pages with Add URL (Research page, or Ideas → More tools), then make the post from that topic.',
@@ -124,7 +124,7 @@ const PAIRS = [
   ['Turn on Kaggle in Setup, then press Transcribe.', 'Turn on Kaggle in Settings, then press Transcribe.'],
   ['Publish manually from the Studio.', 'Publish manually from Post.'],
   ['Instagram needs the comments permission. Turn on "Comment → DM" in Setup → Advanced, then reconnect Instagram on the Publishing page.',
-    'Instagram needs the comments permission. Turn on "Comment to DM on Instagram" in Settings, under Publishing rules, then reconnect Instagram in Settings, under Accounts.'],
+    'Instagram needs the comments permission. Turn on "Comment to DM on Instagram" in Settings, under Posting rules, then reconnect Instagram in Settings, under Accounts.'],
 ];
 
 test('whole sentences read well after the exchange', () => {
@@ -161,7 +161,7 @@ const refused = (error, words) => createTransport({ ApiError, send: refusing(err
 test('the transport passes the sentence and the hint through the words it was given, never the code', async () => {
   const error = { code: 'Setup → AI', message: 'Free AI is off (Setup → AI).', hint: 'Settings → Riso reels.' };
   const said = await refused(error, placeNames);
-  assert.deepEqual([said.message, said.hint, said.code, said.status], ['Free AI is off (Settings, under AI).', 'Settings, under System, Series (Riso).', 'Setup → AI', 409]);
+  assert.deepEqual([said.message, said.hint, said.code, said.status], ['Free AI is off (Settings, under AI).', 'Settings, under 3D and paper reels, Series (Riso).', 'Setup → AI', 409]);
   const bare = await refused({ message: 'Setup → AI' });
   assert.deepEqual([bare.message, bare.hint], ['Setup → AI', undefined]);
   assert.equal((await refused({ message: 'No.' }, placeNames)).hint, undefined);

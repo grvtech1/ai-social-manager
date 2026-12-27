@@ -2,18 +2,36 @@
 // Same rules as en.js: simple English, no Hinglish, no emoji. Pure: no imports.
 export const find = Object.freeze({
   label: 'Find a setting',
-  help: 'Type a word, for example captions, voice, time or cost.',
+  help: 'Type a word: captions, voice, time, cost.',
   quick: 'Often changed',
+  change: 'Change',
+  accounts: 'Connect YouTube, Instagram and Facebook, turn Facebook posting on or off, set up your phone and Telegram, and keep your keys.',
   notSet: 'Not set',
   one: '1 setting found',
   many: '{n} settings found',
   more: '{n} more. Add a word to make the list shorter.',
   none: 'Nothing found for “{query}”.',
-  noneHelp: 'Try one simple word, or open a group below.',
+  noneHelp: 'Try one simple word, or open a card below.',
   waits: 'Hidden now. It shows when “{label}” is set to {value}. This opens that setting.',
   found: '{label}: {place}',
   mainAi: 'the main AI',
   or: ' or ',
+});
+
+/** The six notes on top, as he would say them. A value that has no words here is written with its own name. */
+export const QUICK_WORDS = Object.freeze({
+  'publishing.postTimes.youtube': Object.freeze({ label: 'YouTube posts at' }),
+  'publishing.mode': Object.freeze({ label: 'Who posts', values: Object.freeze({ export_only: 'I post by hand, the app makes the files', publish_approved: 'The app posts after I approve', auto: 'The app posts by itself' }) }),
+  'publishing.platforms': Object.freeze({ label: 'Where videos go' }),
+  'production.voice.provider': Object.freeze({ label: 'Voice' }),
+  'production.captions.style': Object.freeze({ label: 'Caption look' }),
+  'production.sfx.enabled': Object.freeze({ label: 'Sound effects' }),
+});
+
+/** What the sections were called before: a name he remembers still finds its page. */
+export const OLD_NAMES = Object.freeze({
+  brand: 'brand and look', voice: 'voice and video', 'reel-engine': 'reel engine and sound', personal: 'personalization', rules: 'publishing rules',
+  safety: 'safety emergency', system: 'system', operations: 'operations jobs repair', accounts: 'connections sign in', ai: 'main ai',
 });
 
 /** Words that belong to one setting only. */

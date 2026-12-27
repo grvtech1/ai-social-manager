@@ -1,7 +1,7 @@
 // App v5 Settings: the search box, its results and the few settings on top. Pure: markup only.
 import { html } from '../../core/html.js';
 import { fmt } from '../../strings/en.js';
-import { find as T } from '../../strings/en.find.js';
+import { find as T, QUICK_WORDS } from '../../strings/en.find.js';
 import { settings as W } from '../../strings/en.settings.js';
 import { QUICK } from './find.index.js';
 import { waitsFor } from './find.model.js';
@@ -34,10 +34,16 @@ export const countLine = (found, query) => {
   return found.length === 1 ? T.one : fmt(T.many, { n: found.length });
 };
 
-/** Short cuts with the value now (an unsaved change too). They are not second controls: a press goes to the one real field. */
-export const quickView = (store) => html`<h2 id="set-quick-h">${T.quick}</h2><ul>${QUICK.map((path) => html`<li><button type="button" class="set-hit" data-find="${path}"><span>${fieldWords(path).label}</span><b>${readOnlyText(defOf(path), valueNow(store, path))}</b></button></li>`)}</ul>`;
+/** A value as he would say it: its own sentence where there is one, else the name of the choice without brackets ("Kokoro, free, on this laptop"). */
+export function quickValue(path, value) {
+  const own = QUICK_WORDS[path]?.values;
+  if (own && Object.hasOwn(own, value)) return own[value];
+  return readOnlyText(defOf(path), value).replace(/ \(([^)]*)\)/g, ', $1').replace(/\bthis PC\b/g, 'this laptop');
+}
 
-export const findView = (store) => html`<div role="search"><label class="set-find-l" for="set-find-in">${T.label}</label>
+/** The six notes, each with its value now (an unsaved change too). They are not second controls: a press goes to the one real field. */
+export const quickView = (store) => html`<h2>${T.quick}</h2><ul>${QUICK.map((path) => html`<li><button type="button" class="set-memo" data-find="${path}"><span>${QUICK_WORDS[path]?.label ?? fieldWords(path).label}</span><b>${quickValue(path, valueNow(store, path))}</b><i>${T.change}</i></button></li>`)}</ul>`;
+
+export const findView = () => html`<div role="search"><label class="set-find-l" for="set-find-in">${T.label}</label>
   <input class="set-in" id="set-find-in" type="search" autocomplete="off" spellcheck="false" aria-describedby="set-find-h"><p class="set-hint" id="set-find-h">${T.help}</p>
-  <p class="set-live" id="set-find-n" role="status"></p><div id="set-find-out"></div></div>
-  <section class="set-quick" id="set-quick" aria-labelledby="set-quick-h">${quickView(store)}</section>`;
+  <p class="set-live" id="set-find-n" role="status"></p><div id="set-find-out"></div></div>`;

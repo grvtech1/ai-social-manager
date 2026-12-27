@@ -1,4 +1,4 @@
-// App v5 (UI3 Settings): what the drawn Settings screen does. It opens the model, draws the page, and wires typing, the switches, the group menu,
+// App v5 (UI3 Settings): what the drawn Settings screen does. It opens the model, draws the page, and wires typing, the switches, the drawer,
 // Save, Discard, Ctrl+S and the leave guard. Saving is the older screens' own save controller (only changed fields are sent); this file adds the
 // parts the screen needs around it: focus after a refusal, the field a refusal names, a page that turns read-only when the server says "laptop
 // only", and a late answer that must not draw on another page. Browser only: the rules are in settings.model.js and the markup in settings.view.js.
@@ -19,6 +19,8 @@ import { mountOperations } from './ops.page.js';
 import { mountSeries } from './series.page.js';
 import { mountReelCheck } from './reel-check.page.js';
 import { mountFind } from './find.page.js';
+import { mountStart } from './start.page.js';
+import { mountNeeds } from './needs.page.js';
 import { SERIES_PART } from './series.model.js';
 import { aiLabelsIn } from './ai.words.js';
 import { systemLabelsIn } from './system.words.js';
@@ -54,18 +56,26 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     keys.redraw(); // and its keys (the same: a key that was being typed is gone)
     personal.redraw(); // and the Personalization group (the same: a file or words that were being typed are gone, the consent box is unticked)
     operations.redraw(); // and the Operations cards (drawn again from what they already read)
-    find.redraw(); // and the search box (with what was typed in it)
+    find.redraw(); // and the search box (with what was typed in it) and the six notes
+    start.redraw(); // and the line beside the page's name
+    needs.redraw(); // and what a choice still needs
     series?.redraw(); // and the Series list card of System (its frame is written again; the list that was typed is kept by its controller)
     reelCheck?.redraw(); // and the 3D check card
   };
   const say = (kind, text) => { const line = $(kind === 'assertive' ? '#set-alert' : '#set-say'); if (line) line.textContent = text; };
   const focusStatus = () => { if (!view.contains(doc.activeElement)) $('#set-status')?.focus({ preventScroll: true }); };
+  const topOf = (id) => $(id === null ? '#set-start' : `#set-g-${id}`);
   const showGroup = (id) => {
     state.current = id;
+    $('.set-page')?.setAttribute('data-open', id ?? ''); // a phone shows either the drawer or the open sheet
+    const first = $('#set-start');
+    if (first) first.hidden = id !== null;
     for (const panel of view.querySelectorAll('.set-panel')) panel.hidden = panel.id !== `set-p-${id}`;
-    for (const go of view.querySelectorAll('.set-go')) { if (go.dataset.go === id) go.setAttribute('aria-current', 'true'); else go.removeAttribute('aria-current'); }
+    for (const go of view.querySelectorAll('.set-go')) { if (go.dataset.go === (id ?? '')) go.setAttribute('aria-current', 'true'); else go.removeAttribute('aria-current'); }
     if (state.status?.tone === 'ok') { state.status = null; paintBar(store.count()); } // he moved on: "Saved" is old news
-    say('polite', W.groups[id]);
+    say('polite', id === null ? W.start : W.groups[id]);
+    if (id === null) { start.show(); find.show(); }
+    needs.show(id); // is a key or token missing for a choice of this section (reads only)
     if (id === 'safety') safety.show(); // the stop and the pauses are read fresh each time the group is opened
     if (id === 'ai') ai.show(); // the keys, the free AIs' numbers and the saved AI's models are read each time too (reads only)
     if (id === 'accounts') { accounts.show(); keys.show(); } // the accounts, the Facebook switch, phone access, Telegram and the keys are read each time too (reads only)
@@ -76,6 +86,18 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     else operations.wipe(); // moving away closes a question that is open and forgets a choice that was being made
     if (id === 'reel-engine') reelCheck.show(); // the 3D check is read each time the group is opened (reads only)
     if (id !== 'system') series?.close(); // a question about removing a series closes too (the list that was typed stays)
+  };
+
+  /** A card of the drawer was pressed. A phone hides the drawer behind the sheet, so focus goes to the sheet's name (and, on the way back, to the card). */
+  const openCard = (id) => {
+    const from = state.current;
+    showGroup(id);
+    const top = topOf(id);
+    if ((top?.getBoundingClientRect?.().top ?? 0) < 0) top.scrollIntoView?.({ block: 'start' }); // the new sheet starts at its top, however far he had read in the last one
+    if (view.contains(doc.activeElement) && doc.activeElement?.getClientRects?.().length !== 0) return;
+    const next = id === null ? [...view.querySelectorAll('.set-go')].find((b) => b.dataset.go === from) : top;
+    next?.focus?.({ preventScroll: id !== null });
+    if (id !== null) win.scrollTo?.(0, 0);
   };
 
   // Every request of the save goes through here, so a refusal is known (its code, and the setting it names) when the controller reports it.
@@ -206,13 +228,14 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     if (path) return reveal(view, path, showGroup) ? boxOf(view, path) : null;
     if (state.current !== group) showGroup(group);
     if (parts[name]) { parts[name].reveal(part); return null; }
-    const head = $(`#set-g-${group}`); // the stop, the pauses and the main AI open their group
-    head?.setAttribute('tabindex', '-1');
+    const head = topOf(group); // the stop, the pauses, the main AI and a whole section open their group
     head?.scrollIntoView?.({ block: 'start' });
     head?.focus?.({ preventScroll: true });
     return null;
   };
   const find = mountFind({ view, store, listen, say: (text) => say('polite', text), open: openFound });
+  const start = mountStart({ view, request, isAlive });
+  const needs = mountNeeds({ view, request, isAlive, store, phone: () => state.readOnly });
 
   const controller = createSaveController({
     store, api: call, laptop: !model.readOnly,
@@ -249,12 +272,15 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     syncShown(view, store);
     dropHiddenErrors();
     find.values();
+    needs.redraw();
     if (def.path.startsWith('ai.')) ai.redraw(); // the free AIs and the chooser's notes follow the fields they depend on
     if (def.kind === 'color') { const code = box.querySelector('.set-hex'); if (code) code.textContent = String(value); }
   };
 
   paintPage();
   view.removeAttribute('aria-busy');
+  if (target.group === null) start.show();
+  needs.show(target.group);
   if (target.group === 'safety') safety.show();
   if (target.group === 'reel-engine') reelCheck.show();
   if (target.group === 'ai') ai.show();
@@ -274,7 +300,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   });
   listen('click', (ev) => {
     const go = ev.target.closest('[data-go]');
-    if (go) { if (mayOpen(go.dataset.go)) showGroup(go.dataset.go); return; }
+    if (go) { const id = go.dataset.go || null; if (mayOpen(id)) openCard(id); return; }
     const toggle = ev.target.closest('.set-ctl [role="switch"]');
     if (toggle) { flipSwitch(toggle); changed(toggle.closest('.set-ctl')); return; }
     const act = ev.target.closest('[data-act]')?.dataset.act;
