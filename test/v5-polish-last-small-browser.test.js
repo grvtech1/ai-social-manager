@@ -83,6 +83,10 @@ test('setup steps done, today’s brief, the four keys', { skip, timeout: 600_00
       await page.wait(`location.hash.split("?")[0].startsWith("${hash}")`);
     }
     assert.deepEqual(await page.evalJs('[...document.querySelectorAll(".nav a")].map((a) => a.title)'), ['Alt 1', 'Alt 2', 'Alt 3', 'Alt 4']);
+    await click(page, '#search');
+    await page.send('Input.insertText', { text: 'keys' });
+    await page.wait('document.querySelector("#find-keys").innerText.includes("Alt 1, 2, 3, 4")');
+    await shot('find-keys-1440');
   });
 
   await t.test('with something not saved in Settings the key asks the usual question first', async () => {
