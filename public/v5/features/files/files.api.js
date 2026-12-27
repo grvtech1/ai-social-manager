@@ -24,7 +24,7 @@ export const filesApi = (api) => Object.freeze({
   // Private text in a screen recording.
   screen: (id) => api('GET', `/api/assets/${enc(id)}/screen`),
   scan: (id) => api('POST', `/api/assets/${enc(id)}/screen/scan`, {}),
-  keep: (id, itemId, keep) => api('POST', `/api/assets/${enc(id)}/screen/items/${enc(itemId)}`, { keep }),
+  keep: (id, itemId, keep, at) => api('POST', `/api/assets/${enc(id)}/screen/items/${enc(itemId)}`, { keep, at }),
 
   // A free clip.
   stockSearch: (q) => api('GET', `/api/stock/search?q=${enc(q)}`, undefined, { timeoutMs: 30_000 }),

@@ -71,7 +71,11 @@ export function screenPanel(el, assetId, { onChange } = {}) {
       btn.onclick = () => act(btn, async () => {
         const itemId = btn.dataset.keepItem;
         const keep = btn.dataset.keep === 'true';
-        const result = await api('POST', `/api/assets/${assetId}/screen/items/${itemId}`, { keep });
+        // `at` names the look this list is from; after a new one the server says so and the list is read again.
+        const result = await api('POST', `/api/assets/${assetId}/screen/items/${itemId}`, { keep, at: screen.at }).catch(async (err) => {
+          await load();
+          throw err;
+        });
         if (!result.unchanged) {
           onChange?.();
           await load();

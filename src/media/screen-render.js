@@ -29,7 +29,8 @@ export function screenAssets(rows) {
 /**
  * Scan each screen recording before anything reads it (a valid earlier scan is reused, so this is quick after the
  * first time). Returns Map(assetId → { path, meta, name }): `path` is the file every read must take. A scan that
- * fails never stops the render: the original plays and QC asks for his eyes.
+ * fails leaves the original playing and QC asks for his eyes; when the record says something was hidden and no copy
+ * hides it, the render stops instead (screenSourcePath).
  */
 export async function screenSources(db, assets, { settings, log = () => {}, signal } = {}) {
   const out = new Map();

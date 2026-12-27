@@ -146,6 +146,12 @@ export function strongIds(db, now = new Date()) {
 
 export const strongCount = (db, now = new Date()) => strongIds(db, now).length;
 
+/** The phone plays a video by its address: the folders of the laptop's disk in the rows stay on the laptop. */
+function withoutDiskPaths(detail) {
+  const { dir: _d, video_path: _v, cover_path: _c, srt_path: _s, vtt_path: _t, ass_path: _a, ...render } = detail.render ?? {};
+  return { ...detail, render: detail.render ? render : null, exports: detail.exports.map(({ dir_path: _p, ...row }) => row) };
+}
+
 function withUrls(detail) {
   const r = detail.render;
   const dataDir = paths.data;
@@ -360,7 +366,7 @@ export function registerContent(router, ctx) {
       groups: screens.map(({ path: file, ...g }) => ({ ...g, url: file && g.kind !== 'screen recording' ? mediaUrl(paths.data, file) : null })),
     } : null;
     const qcAccept = detail.qc ? { ...acceptView(detail.qc), versionId: detail.version.id, ...tickState(detail.approvals, here), privacy, screens: privacyState(detail.approvals, here) } : null;
-    ok(res, { ...detail, estimate, unfinished, next, working: isWorking(db, id), workflow, recordingNeeded, reviewRequired, qcOverridable, overrideCounts, qcAccept, privacyPending, sourceChecks: sourceChecks(db, detail.version?.package), dmOffer: dmOfferOf(db, id) });
+    ok(res, { ...(req.viaPhone ? withoutDiskPaths(detail) : detail), estimate, unfinished, next, working: isWorking(db, id), workflow, recordingNeeded, reviewRequired, qcOverridable, overrideCounts, qcAccept, privacyPending, sourceChecks: sourceChecks(db, detail.version?.package), dmOffer: dmOfferOf(db, id) });
   });
   // The + keeps idx_jobs_created (v39) out: walking it to find one video's jobs is slower than reading the table (30 ms, not 15).
   router.get('/api/content/:id/jobs', (req, res, { id }) => ok(res, db.all(
@@ -660,7 +666,7 @@ export function registerContent(router, ctx) {
     const saved = db.get('SELECT * FROM assets WHERE id = ?', id);
     if (promised.broken) {
       keepWithoutSending(db, saved.content_id, q.kind);
-      return ok(res, { ...saved, promiseBroken: true }, 201);
+      return ok(res, forPage(req, { ...saved, promiseBroken: true }), 201);
     }
     const viaRecorder = q.kind === 'presenter_video' && q.via === 'recorder' && !req.viaPhone && routesThroughAiEdit(settings, secrets);
     // For a finished reel it is only kept: used, it would replace the video with an app render.

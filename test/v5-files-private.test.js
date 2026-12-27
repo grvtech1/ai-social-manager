@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { canChoose, changesOf, copyOf, itemsOf, redrawLines, spanText, verdictOf, verdictText } from '../public/v5/features/files/private.model.js';
+import { filesApi as filesCalls } from '../public/v5/features/files/files.api.js';
 import { privateSummaryView, scanBodyView } from '../public/v5/features/files/private.view.js';
 import { detailBodyView } from '../public/v5/features/files/detail.view.js';
 
@@ -104,4 +105,20 @@ test('his "I looked" waits while the app is looking, and says when the app never
     assert.match(view({ code, count: 0 }), /Only your own eyes check it/, code);
   }
   assert.doesNotMatch(view({ code: 'nothing', count: 0 }), /Only your own eyes/);
+});
+
+test('a choice that was never drawn: said so, and it can be pressed again', () => {
+  const lost = { ...answer({ state: 'failed', stale: true, items: [item('p1')] }), drawn: false };
+  assert.equal(verdictOf(lost).code, 'notDrawn');
+  assert.match(verdictText(verdictOf(lost)), /not in the hidden copy/);
+  assert.match(String(scanBodyView(lost, ui({ picked: new Set(['p1']) }))), /data-pick=/);
+  assert.equal(verdictOf({ ...lost, state: 'running' }).code, 'running');
+  assert.doesNotMatch(String(privateSummaryView(verdictOf(lost))), /nothing private found/i);
+});
+
+test('a press carries the time of the look it was made on', () => {
+  const sent = [];
+  const calls = filesCalls((method, url, body) => { sent.push([method, url, body]); return Promise.resolve({}); });
+  calls.keep('ast_1', 'p1', false, 'made-up-time');
+  assert.deepEqual(sent, [['POST', '/api/assets/ast_1/screen/items/p1', { keep: false, at: 'made-up-time' }]]);
 });

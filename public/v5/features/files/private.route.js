@@ -72,21 +72,25 @@ export function createPrivateSheet({ dialog, calls, closed, doc = document, win 
     const chosen = changesOf(itemsOf(answer), ui.picked, keep);
     if (!chosen.length || ui.busy) return;
     const mine = item.id;
+    const at = answer.screen?.at; // the look this list is from
     patch({ busy: 'send', problem: '' });
     let done = 0;
     let problem = '';
+    let renumbered = false;
     for (const one of chosen) {
       // One after the other: the server keeps one list of his choices.
       try {
-        await calls.keep(mine, one.id, keep);
+        await calls.keep(mine, one.id, keep, at);
         done += 1;
       } catch (err) {
         problem = fmt(P.sendFailed, { done, n: chosen.length, why: why(err) });
+        renumbered = err?.status === 409;
         break;
       }
     }
     if (item?.id !== mine) return;
-    ui = { ...ui, busy: '', problem, picked: new Set(chosen.slice(done).map((one) => one.id)) };
+    // After a new look the numbers name other things: nothing stays ticked.
+    ui = { ...ui, busy: '', problem, picked: new Set(renumbered ? [] : chosen.slice(done).map((one) => one.id)) };
     await load();
     if (item?.id === mine && done) say(problem || P.sent);
   }

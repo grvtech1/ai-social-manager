@@ -5,7 +5,7 @@ import { PRIVATE as P } from '../../strings/en.files-more.js';
 import { fmt } from '../../strings/en.js';
 
 /**
- * -> { code, count }. code: 'none' | 'running' | 'failed' | 'noReader' | 'stale' | 'off' | 'partial' | 'found' | 'nothing'.
+ * -> { code, count }. code: 'none' | 'running' | 'notDrawn' | 'failed' | 'noReader' | 'stale' | 'off' | 'partial' | 'found' | 'nothing'.
  * An answer the screen does not know is 'none': never better than it is.
  */
 export function verdictOf(answer) {
@@ -14,6 +14,7 @@ export function verdictOf(answer) {
   const count = privacy?.items?.length ?? 0;
   const as = (code) => ({ code, count });
   if (answer?.state === 'queued' || answer?.state === 'running') return as('running');
+  if (answer?.drawn === false) return as('notDrawn');
   if (answer?.state === 'failed') return as('failed');
   if (!privacy?.status) return as('none');
   if (privacy.status === 'no_ocr') return as('noReader');
@@ -30,7 +31,7 @@ export const verdictText = ({ code, count }) => (code === 'found' && count === 1
 /** Finished, for the whole recording: only then is the app's look more than a help to his own. */
 export const lookedThrough = (code) => code === 'found' || code === 'nothing';
 /** May he say what is private and what is not? Only on a list that stands. */
-export const canChoose = (code) => code === 'found' || code === 'partial';
+export const canChoose = (code) => code === 'found' || code === 'partial' || code === 'notDrawn';
 
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 

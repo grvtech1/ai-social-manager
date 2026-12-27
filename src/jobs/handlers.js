@@ -93,6 +93,7 @@ import { risoGateJob } from '../riso/riso-gate-job.js';
 import { planCleanup, runCleanup } from '../riso/cleanup.js';
 import { addEvidenceFromUrl } from '../research/evidence.js';
 import { createContentItem, addVersion } from '../content/store.js';
+import { screenHold } from '../content/screen-hold.js';
 import { validatePackage } from '../content/package-schema.js';
 import { withDelivery } from '../content/delivery.js';
 import { transition } from '../content/states.js';
@@ -236,6 +237,9 @@ export async function maybeAutoApprove({ db, settings, contentId, log }) {
   if (item.sample) reasons.push('sample content is never auto-published');
   // A cloud render's own report (timing, captions, slide fit) cannot be re-checked here: a person looks first.
   if (parseJson(latestRender(db, version.id)?.timings_json, {})?.cloud) reasons.push('videos rendered in the cloud always get a human review');
+  const newest = latestRender(db, version.id);
+  const held = newest && screenHold(db, contentId, newest);
+  if (held) reasons.push(held);
   const series = settings.series.find((s) => s.name === version.package.topic.series)?.id ?? item.series;
   if (!auto.allowedSeries.includes(series)) reasons.push(`series "${series}" is not in the auto-publish list`);
   if (!qc || qc.result === 'fail') reasons.push('QC has failures');

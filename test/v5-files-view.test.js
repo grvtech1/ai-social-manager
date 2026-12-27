@@ -98,7 +98,7 @@ test('the form asks what and whose, and chooses nothing for him except where onl
   const png = str(addFormView({ file: { name: 'a.png', size: 100 } }, 'blob:x'));
   assert.doesNotMatch(png, /name="kind" value="[a-z_]+" checked/);
   assert.doesNotMatch(png, /name="rights" value="[a-z]+" checked/);
-  assert.match(png, /not sent anywhere/);
+  assert.match(png, /sent out only if a video that uses it is made in the cloud/);
   assert.match(str(addFormView({ file: { name: 'a.png', size: 100 }, pasted: true }, 'blob:x')), /value="screenshot" checked/);
   assert.match(str(addFormView({ file: { name: 't.mp3', size: 100 } }, 'blob:x')), /value="music" checked/);
   assert.match(str(addFormView({ file: { name: 'a.png', size: 100 } }, 'blob:x', { i: 1, n: 3 })), /File 1 of 3/);

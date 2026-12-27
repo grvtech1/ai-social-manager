@@ -209,7 +209,7 @@ test('POST /screen/items/:itemId validates itemId format', async () => {
   assert.equal(bad._status, 422);
 
   // unknown itemId
-  const unknown = await runInJob(() => handle(router, 'POST', `/api/assets/${asset.id}/screen/items/p99`, { keep: true }));
+  const unknown = await runInJob(() => handle(router, 'POST', `/api/assets/${asset.id}/screen/items/p99`, { keep: true, at: screen.at }));
   assert.equal(unknown._status, 404);
 });
 
@@ -226,7 +226,7 @@ test('POST /screen/items/:itemId with same keep value returns unchanged:true', a
   const asset = runInJob(() => makeAsset(db, { sha: 'sha1', metaScreen: screen }));
   const router = await buildRouter(db, settings);
 
-  const res = await runInJob(() => handle(router, 'POST', `/api/assets/${asset.id}/screen/items/p1`, { keep: false }));
+  const res = await runInJob(() => handle(router, 'POST', `/api/assets/${asset.id}/screen/items/p1`, { keep: false, at: screen.at }));
   const body = JSON.parse(res._body);
   assert.equal(body.ok, true);
   assert.equal(body.data.unchanged, true);
@@ -246,7 +246,7 @@ test('POST /screen/items/:itemId with changed keep → saves and enqueues reblur
   const router = await buildRouter(db, settings);
 
   // Change keep from false to true
-  const res = await runInJob(() => handle(router, 'POST', `/api/assets/${asset.id}/screen/items/p1`, { keep: true }));
+  const res = await runInJob(() => handle(router, 'POST', `/api/assets/${asset.id}/screen/items/p1`, { keep: true, at: screen.at }));
   const body = JSON.parse(res._body);
   assert.equal(body.ok, true);
   assert.ok(!body.data.unchanged, 'should not be unchanged');
