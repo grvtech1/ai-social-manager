@@ -134,6 +134,20 @@ describe('server: the v5 shell (real public/)', () => {
     assert.equal((await s.laptop('/index.html', s.withUi(3))).text, v5.text);
   });
 
+  it('/?ui=2&to=video&id=... -> 303 to that video in look 2; an odd id or name, or another look, goes to plain "/"', async () => {
+    const ok = await s.laptop('/?ui=2&to=video&id=cnt_1');
+    assert.equal(ok.status, 303);
+    assert.equal(ok.headers.location, '/#/videos/cnt_1');
+    assert.deepEqual(ok.headers['set-cookie'], [`ui=2; ${FLAGS}`]);
+    for (const q of ['to=video&id=a%2Fb', 'to=video&id=a%0D%0ASet-Cookie:x', 'to=elsewhere', 'to=video']) {
+      assert.equal((await s.laptop(`/?ui=2&${q}`)).headers.location, '/', q);
+    }
+    assert.equal((await s.laptop('/?ui=1&to=video&id=cnt_1')).headers.location, '/');
+    const far = await s.laptop('/?ui=2&to=video&id=cnt_1', { headers: { 'Sec-Fetch-Site': 'cross-site' } });
+    assert.equal(far.status, 200, 'a link from another site still switches nothing');
+    assert.equal(far.headers['set-cookie'], undefined);
+  });
+
   it('/?ui=2 still opens v2 (and /?ui=1 the first)', async () => {
     const two = await s.laptop('/?ui=2');
     assert.equal(two.status, 303);

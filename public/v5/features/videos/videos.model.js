@@ -68,6 +68,12 @@ function placeOf(video, workerPaused) {
   return stage === 'ready' ? { ...base, tone: 'ok' } : base;
 }
 
+/** Where a video's row leads and what it says (the top bar's search asks here, so both open the same screen). */
+export function rowFacts(video) {
+  const { to, note = '' } = placeOf(video, false);
+  return Object.freeze({ href: to ? `#/${to}/${encodeURIComponent(video.id)}` : '#/videos', note });
+}
+
 /** The tab a video is under: Home asks here what "needs you" means, so the two screens can only agree. */
 export const tabOf = (video) => placeOf(video, false).tab;
 

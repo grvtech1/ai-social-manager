@@ -4,6 +4,7 @@
 import { html, raw } from '../../core/html.js';
 import { operations as S } from '../../strings/en.operations.js';
 import { plural, fill } from './ops.text.model.js';
+import { jobName } from './ops.stop.model.js';
 
 export const flag = (name, on) => (on ? raw(` ${name}`) : '');
 
@@ -22,6 +23,9 @@ export function button({ act, fid, label, kind = null, key = null, part, primary
 export const chip = (tone, word) => html`<span class="chip" data-tone="${tone}">${word}</span>`;
 
 /** One row of a list: a title (with an optional chip), then labelled values, then the buttons that belong to it. Values are text; a missing one says so. */
+/** A job's plain name with the program name small beside it; only the program name for a type that has no name. */
+export const jobTitle = (type) => (jobName(type) === type ? type : html`${jobName(type)} <code class="ops-code">${type}</code>`);
+
 export function rowView({ title, chip: sign = '', fields = [], actions = '', tone = null }) {
   const values = fields.map(([label, value]) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`);
   return html`<li class="ops-row"${tone ? html` data-tone="${tone}"` : ''}><div class="ops-row-head"><strong class="ops-name">${title}</strong>${sign}</div><dl class="ops-fields">${values}</dl>${actions ? html`<div class="ops-act">${actions}</div>` : ''}</li>`;

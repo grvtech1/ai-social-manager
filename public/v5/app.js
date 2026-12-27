@@ -6,20 +6,20 @@ import { ROUTES } from './core/routes.js';
 import { pageTitle } from './core/page-title.js';
 import { shellState } from './core/shell-state.js';
 import { createSearchNav } from './core/search-nav.js';
+import { mountFindBox } from './ui/find.box.js';
 import { installPressGuard } from './core/press-guard.js';
-import { leaveGuard } from '../v2/core/leave-guard.js';
 import { setErrorWords } from '../v2/core/dom.js';
 import { placeNames } from './core/place-names.js';
+import { mountOlderLink } from './ui/older-link.js';
 
 setErrorWords(placeNames); // a refusal names a place of this look
 installPressGuard(document); // first: a double press must not reach any screen's own handler
 document.body.insertAdjacentHTML('afterbegin', SPRITE);
-const searchNav = createSearchNav({ win: window, guard: leaveGuard.get });
-const bar = mountTopBar(document.getElementById('top'), {
-  onSearch: (search, how) => {
-    shellState.patch({ search });
-    searchNav(search, how);
-  },
+const bar = mountTopBar(document.getElementById('top'), { onSearch: (search) => shellState.patch({ search }) });
+mountFindBox(document.getElementById('top'), {
+  go: createSearchNav({ win: window }),
+  // A picked line is where he goes: the box is emptied, so My videos is not left filtered by it (a video with no screen of its own keeps its title there).
+  picked: (line) => shellState.patch({ search: line.search ?? '' }),
 });
 shellState.subscribe((next, prev) => { if (next.needs !== prev.needs || next.needsBlock !== prev.needsBlock) bar.setNeeds(next.needs, next.needsBlock); });
 shellState.subscribe((next) => bar.setSearch(next.search)); // "Clear search" on Videos empties the box too
@@ -29,4 +29,6 @@ document.addEventListener('click', (ev) => {
   ev.preventDefault();
   window.location.hash = '#/home?setup=1';
 });
-createRouter({ routes: ROUTES, view: document.getElementById('view'), onShown: (name) => { document.title = pageTitle(name); } });
+const view = document.getElementById('view');
+const olderLink = mountOlderLink(view);
+createRouter({ routes: ROUTES, view, onShown: (name) => { document.title = pageTitle(name); olderLink(); } });

@@ -10,7 +10,7 @@
 import { operations as S } from '../../strings/en.operations.js';
 import { fill, plural, whenText, sizeText, isObject, countOf, plainProblem } from './ops.text.model.js';
 import { ROLE_KEYS, SLOTS, canRetry, canCancel, packOf, typedPackOf } from './ops.read.model.js';
-import { stopPlan } from './ops.stop.model.js';
+import { stopPlan, jobName } from './ops.stop.model.js';
 import { linksPlan, scriptsPlan, weekPlan } from './ops.routines.model.js';
 
 export const PART_IDS = Object.freeze(['scripts', 'week', 'jobs', 'health', 'costs', 'cloud', 'data', 'backups', 'vault', 'cleanup', 'system', 'riso']);
@@ -62,11 +62,11 @@ const MAKERS = new Map([
   }],
   ['job-retry', (id, data) => {
     const row = data.jobs?.rows.find((r) => r.id === id);
-    return canRetry(row) ? confirmed('jobs', S.jobs.retryTitle, fill(S.jobs.retryScope, { type: row.type, phase: phaseWord(row.phase), tries: triesOf(row) }), S.jobs.retryEffect, S.jobs.retryConfirm, { request: post(`${jobPath(row.id)}/retry`), danger: false, reread: ['jobs'] }) : null;
+    return canRetry(row) ? confirmed('jobs', S.jobs.retryTitle, fill(S.jobs.retryScope, { type: jobName(row.type), phase: phaseWord(row.phase), tries: triesOf(row) }), S.jobs.retryEffect, S.jobs.retryConfirm, { request: post(`${jobPath(row.id)}/retry`), danger: false, reread: ['jobs'] }) : null;
   }],
   ['job-cancel', (id, data) => {
     const row = data.jobs?.rows.find((r) => r.id === id);
-    return canCancel(row) ? confirmed('jobs', S.jobs.cancelTitle, fill(S.jobs.cancelScope, { type: row.type, phase: phaseWord(row.phase) }), S.jobs.cancelEffect, S.jobs.cancelConfirm, { request: post(`${jobPath(row.id)}/cancel`), cancelLabel: S.jobs.cancelKeep, reread: ['jobs'] }) : null;
+    return canCancel(row) ? confirmed('jobs', S.jobs.cancelTitle, fill(S.jobs.cancelScope, { type: jobName(row.type), phase: phaseWord(row.phase) }), S.jobs.cancelEffect, S.jobs.cancelConfirm, { request: post(`${jobPath(row.id)}/cancel`), cancelLabel: S.jobs.cancelKeep, reread: ['jobs'] }) : null;
   }],
   ['backup-now', () => confirmed('backups', S.backups.nowTitle, S.backups.nowScope, S.backups.nowEffect, S.backups.nowConfirm, { request: post('/api/ops/backup'), danger: false, reread: ['ops', 'jobs'] })],
   ['backup-verify', (name, data, { timeZone }) => {

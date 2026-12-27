@@ -6,7 +6,7 @@
 //   a run    its own stop (RUNS), the same address the screen that started it uses;
 //   a screen it is stopped somewhere else, and the row says where (SCREENS).
 // Pure: no DOM, no network, no timers. The words are in strings/en.ops-stop.js.
-import { opsStop as T } from '../../strings/en.ops-stop.js';
+import { opsStop as T, JOB_NAMES } from '../../strings/en.ops-stop.js';
 
 const post = (path) => Object.freeze({ method: 'POST', path, body: Object.freeze({}) });
 const cancelled = (answer) => answer?.status === 'cancelled';
@@ -41,6 +41,9 @@ const WAYS = new Map([
   ['veo.', way('veo')],
 ]);
 const STARTS = [...WAYS.keys()].sort((a, b) => b.length - a.length);
+
+/** What a job is called in plain words; the program name itself for a type with no name (an old row in the database). */
+export const jobName = (type) => (Object.hasOwn(JOB_NAMES, type) ? JOB_NAMES[type] : String(type ?? ''));
 
 /** How this type is stopped, or null for a type nobody has decided about yet. */
 const wayOf = (type) => WAYS.get(STARTS.find((start) => String(type ?? '').startsWith(start))) ?? null;

@@ -1,56 +1,52 @@
-// App v5: typing in the top bar's search from another screen shows the matches on Videos.
+// App v5: where a picked line of the top bar's search leads. Typing moves nothing any more (the list opens instead: test/v5-find.test.js,
+// test/v5-find-browser.test.js); a screen with unsaved work is asked by the router, or by the browser on a move out of the app.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSearchNav } from '../public/v5/core/search-nav.js';
+import { createRouter } from '../public/v5/core/router.js';
+import { mountTopBar } from '../public/v5/ui/top-bar.js';
 
-const at = (hash) => ({ location: { hash } });
+const rig = () => {
+  const loaded = [];
+  const win = { location: { hash: '#/home', assign: (to) => loaded.push(to) } };
+  return { win, loaded, go: createSearchNav({ win }) };
+};
 
-test('typing on Home, Results or a video opens Videos; on Videos, and with nothing typed, the address stays', () => {
-  for (const hash of ['', '#/home', '#/results', '#/post/abc', '#preflight']) {
-    const win = at(hash);
-    createSearchNav({ win })('gem');
-    assert.equal(win.location.hash, '#/videos', hash);
-  }
-  for (const [hash, text] of [['#/videos', 'gem'], ['#/videos?x=1', 'gem'], ['#/home', ''], ['#/home', '  ']]) {
-    const win = at(hash);
-    createSearchNav({ win })(text);
-    assert.equal(win.location.hash, hash);
-  }
+test('a place in the app is a move of the address; the older look is loaded as a page of its own', () => {
+  const { win, loaded, go } = rig();
+  go('#/settings/voice?field=x');
+  assert.equal(win.location.hash, '#/settings/voice?field=x');
+  assert.deepEqual(loaded, []);
+  go('/?ui=2&to=posts');
+  assert.deepEqual(loaded, ['/?ui=2&to=posts']);
+  assert.equal(win.location.hash, '#/settings/voice?field=x');
 });
 
-test('every new search from Home goes to Videos again', () => {
-  const win = at('#/home');
-  const search = createSearchNav({ win });
-  search('g');
-  win.location.hash = '#/home';
-  search('ge');
-  assert.equal(win.location.hash, '#/videos');
+test('typing in the box only hands the words on: the address stays until he picks', () => {
+  const heard = [];
+  const listeners = {};
+  const field = { value: 'gem', addEventListener: (type, fn) => { listeners[type] = fn; } };
+  const el = { innerHTML: '', querySelector: (q) => (q === '#search' ? field : { innerHTML: '' }) };
+  const win = { location: { hash: '#/results' }, addEventListener() {} };
+  mountTopBar(el, { doc: { addEventListener() {} }, win, onSearch: (text) => heard.push(text) });
+  listeners.input();
+  assert.deepEqual(heard, ['gem']);
+  assert.equal(win.location.hash, '#/results');
+  assert.equal(listeners.keydown, undefined, 'Enter belongs to the list');
 });
 
-test('a screen with unsaved work asks once, not at every letter; Enter, or a new search, asks again', () => {
-  const win = at('#/settings');
-  let asked = 0;
-  Object.defineProperty(win.location, 'hash', { get: () => '#/settings', set: () => { asked += 1; } }); // he says no: the address never changes
-  const registered = () => false; // the registry hands back the one function the screen registered
-  const search = createSearchNav({ win, guard: () => registered });
-  for (const text of ['g', 'ge', 'gem']) search(text);
-  assert.equal(asked, 1);
-  search('gem', { enter: true });
-  assert.equal(asked, 2);
-  search('');
-  search('x');
-  assert.equal(asked, 3);
-});
-
-// The Post screen registers its guard even while nothing is unsaved: the guard is one per visit of a page, not "work is waiting".
-test('left a guarded screen and came back to it: typing opens Videos again', () => {
-  const win = at('#/post/abc');
-  let guard = () => true;
-  const search = createSearchNav({ win, guard: () => guard });
-  search('g');
-  assert.equal(win.location.hash, '#/videos');
-  win.location.hash = '#/post/abc'; // back to the same video: the screen is mounted anew, with its own guard
-  guard = () => true;
-  search('gem');
-  assert.equal(win.location.hash, '#/videos');
+test('a screen with unsaved work still asks before a picked line takes him away', async () => {
+  const win = { location: { hash: '#/home' }, listeners: [], addEventListener(_, fn) { this.listeners.push(fn); }, removeEventListener() {} };
+  const view = { innerHTML: '', setAttribute() {}, removeAttribute() {}, querySelector: () => null };
+  const asked = [];
+  const shown = [];
+  const page = async () => ({ mount: () => () => {} });
+  createRouter({ routes: { home: page, results: page }, view, win, leave: { get: () => (move) => { asked.push(move.to); return false; }, clear() {} }, index: () => null, restore: (h) => { win.location.hash = h; }, onShown: (name) => shown.push(name) });
+  await new Promise((r) => setTimeout(r, 5));
+  createSearchNav({ win })('#/results');
+  win.listeners.forEach((fn) => fn());
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(asked, ['#/results']);
+  assert.deepEqual(shown, ['home'], 'he said no: the screen stays');
+  assert.equal(win.location.hash, '#/home');
 });

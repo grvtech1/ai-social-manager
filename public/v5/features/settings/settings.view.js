@@ -4,6 +4,7 @@
 import { html, raw } from '../../core/html.js';
 import { fmt } from '../../strings/en.js';
 import { settings as W } from '../../strings/en.settings.js';
+import { OLDER } from '../../strings/en.older.js';
 import { returnWords as RW } from '../../strings/en.return.js';
 import { backLabel } from '../../core/return-target.js';
 import { STRINGS as V2 } from '../../../v2/strings/en.js';
@@ -169,5 +170,5 @@ export function pageView(model, { current = GROUPS[0].id, back = null } = {}) {
   const ctx = { store: model.store, readOnly: model.readOnly };
   const note = model.readOnly ? html`<p class="set-note" data-tone="info">${W.phoneLine}</p>` : html`<p class="set-note">${W.saveHint}</p>`;
   const intro = model.readOnly ? '' : html`<p class="set-intro">${W.intro}</p>`; // "a change counts only after you press Save" means nothing where nothing can change
-  return html`<div class="wrap set-page" data-screen="settings"><header class="set-head"><h1 id="set-h">${W.title}</h1>${backLine(back)}${intro}</header>${note}${problemsNote(model.problems)}<div class="set-find" id="set-find"></div><div class="set-layout">${navView(GROUPS, current)}<div class="set-main">${GROUPS.map((g) => panelView(g, ctx, current))}</div></div><div class="set-bar" id="set-bar"></div><p class="set-live" id="set-say" role="status" aria-live="polite"></p><p class="set-live" id="set-alert" role="alert"></p><p class="set-older"><b>${W.olderTitle}</b> ${W.olderHelp} <a class="tlink" href="${uiHref(2)}">${W.olderLink}</a></p></div>`;
+  return html`<div class="wrap set-page" data-screen="settings"><header class="set-head"><h1 id="set-h">${W.title}</h1>${backLine(back)}${intro}</header>${note}${problemsNote(model.problems)}<div class="set-find" id="set-find"></div><div class="set-layout">${navView(GROUPS, current)}<div class="set-main">${GROUPS.map((g) => panelView(g, ctx, current))}</div></div><div class="set-bar" id="set-bar"></div><p class="set-live" id="set-say" role="status" aria-live="polite"></p><p class="set-live" id="set-alert" role="alert"></p><p class="set-older"><b>${W.olderTitle}</b> ${W.olderHelp} <a class="tlink" href="${`${uiHref(2)}&to=settings`}">${W.olderLink}</a> ${OLDER.stays}</p></div>`;
 }

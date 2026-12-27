@@ -57,8 +57,9 @@ test('the new Settings page says "Older screens" and links to the older look onc
   const { pageView } = await import('../public/v5/features/settings/settings.view.js');
   const out = String(pageView(openModel({ data: { settings: {}, memory: {}, problems: [] }, hostname: 'localhost' }), { current: 'reel-engine' }));
   const to = anchors(out).filter((a) => /ui=/.test(a.href ?? ''));
-  assert.deepEqual(to.map((a) => a.href), ['/?ui=2']);
+  assert.deepEqual(to.map((a) => unescape(a.href)), ['/?ui=2&to=settings']);
   assert.equal(to[0].label, W.olderLink);
+  assert.match(out, /stays in the older look until you press New screens/, 'the choice holds, and it is said at the link');
   assert.match(out, new RegExp(W.olderTitle));
 });
 

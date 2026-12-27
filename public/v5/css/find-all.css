@@ -1,0 +1,38 @@
+/* The frame: the line under a screen that leads to the older look, and the search list of the top bar (Ctrl K). */
+.older-at { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin: 0; padding: 8px 40px 32px; color: var(--ink2); font-size: var(--fs-help); }
+.older-at a { display: inline-flex; align-items: center; min-height: var(--ctl); font-size: 16px; }
+
+/* The list is one long slip laid over the desk, under the box: a ruled line for each thing found, the chosen one marked like with a yellow marker. */
+.find-pop { position: absolute; top: calc(100% + 8px); right: 40px; z-index: 60; width: min(600px, calc(100% - 80px)); max-height: calc(100vh - 110px); overflow-y: auto; overscroll-behavior: contain; padding: 6px 0 0; background: var(--card); box-shadow: var(--sh); }
+.find-pop[hidden] { display: none; }
+.find-list { margin: 0; padding: 0; list-style: none; }
+.find-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 14px; min-height: 48px; padding: 8px 18px; border-bottom: 1px dashed var(--dash-soft); cursor: pointer; }
+.find-line:hover { background: var(--warn-soft); }
+.find-line[aria-selected="true"] { background: var(--warn-bg); box-shadow: inset 5px 0 0 var(--ink); }
+.find-name { font-weight: 700; overflow-wrap: anywhere; }
+.find-kind { font-size: var(--fs-help); color: var(--muted); white-space: nowrap; }
+.find-sub { grid-column: 1 / -1; font-size: var(--fs-help); color: var(--muted); overflow-wrap: anywhere; }
+.find-note { margin: 0; padding: 10px 18px 12px; font-size: var(--fs-help); color: var(--muted); }
+.find-note:empty { display: none; }
+.find-close { display: none; }
+
+.find-keys { padding: 6px 18px 12px; border-bottom: 3px solid var(--ink); }
+.find-keys[hidden] { display: none; }
+.find-h { margin: 4px 0 2px; font-size: 18px; }
+.find-keys h3 { margin: 12px 0 2px; font-size: 16px; }
+.find-keys dl { margin: 0; }
+.find-keys dl div { display: grid; grid-template-columns: minmax(0, 210px) minmax(0, 1fr); gap: 12px; padding: 4px 0; border-bottom: 1px dashed var(--dash-soft); font-size: var(--fs-help); }
+.find-keys dt, .find-keys dd { margin: 0; }
+.find-keys kbd { font-family: Mono, monospace; font-size: var(--fs-help); }
+
+@media (max-width: 1080px) { .older-at { padding-inline: 28px; } .find-pop { right: 28px; width: min(600px, calc(100% - 56px)); } }
+/* a narrow window: the list covers the page under the bar (--find-top is the bar's foot, set when the list is drawn) */
+@media (max-width: 860px) {
+  .older-at { padding-inline: 16px; }
+  .find-pop { position: fixed; top: var(--find-top, 120px); right: 0; bottom: 0; left: 0; width: auto; max-height: none; padding-top: 0; }
+  .find-line { padding-inline: 16px; }
+  .find-note { padding-inline: 16px; }
+  .find-keys { padding-inline: 16px; }
+  .find-keys dl div { grid-template-columns: minmax(0, 130px) minmax(0, 1fr); }
+  .find-close { display: block; margin: 4px 16px 20px; min-height: 44px; }
+}

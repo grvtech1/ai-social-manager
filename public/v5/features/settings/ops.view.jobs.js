@@ -6,8 +6,9 @@ import { operations as S } from '../../strings/en.operations.js';
 import { RUNNABLE } from './ops.model.js';
 import { canRetry, canCancel, MAX_ROWS } from './ops.read.model.js';
 import { fill, whenText } from './ops.text.model.js';
-import { button, chip, rowView, listView, moreLine, unreadableLine, headView, lineView, stateLine, messageView, confirmView, laptopLine } from './ops.view.parts.js';
+import { button, chip, rowView, listView, moreLine, unreadableLine, headView, lineView, stateLine, messageView, confirmView, laptopLine, jobTitle } from './ops.view.parts.js';
 import { stopButton, stopLine } from './ops.stop.view.js';
+import { jobName } from './ops.stop.model.js';
 
 const TONE = new Map([['succeeded', 'ok'], ['running', 'ok'], ['failed', 'bad'], ['queued', 'off'], ['paused', 'off'], ['cancelled', 'off']]);
 const phaseWord = (phase) => S.jobs.phase[phase] ?? S.jobs.phase.unknown;
@@ -19,9 +20,9 @@ function countLine(jobs) {
 
 function rowActions(row, { phone, locked, stopped }) {
   const buttons = [];
-  if (row.id) buttons.push(button({ act: 'log', fid: `job-log:${row.id}`, key: row.id, part: 'jobs', label: S.jobs.log, aria: fill(S.jobs.logAria, { type: row.type }) }));
-  if (!phone && canRetry(row)) buttons.push(button({ act: 'act', kind: 'job-retry', key: row.id, fid: `job-retry:${row.id}`, part: 'jobs', label: S.jobs.retry, aria: fill(S.jobs.retryAria, { type: row.type }), locked }));
-  if (!phone && canCancel(row)) buttons.push(button({ act: 'act', kind: 'job-cancel', key: row.id, fid: `job-cancel:${row.id}`, part: 'jobs', label: S.jobs.cancel, aria: fill(S.jobs.cancelAria, { type: row.type }), locked }));
+  if (row.id) buttons.push(button({ act: 'log', fid: `job-log:${row.id}`, key: row.id, part: 'jobs', label: S.jobs.log, aria: fill(S.jobs.logAria, { type: jobName(row.type) }) }));
+  if (!phone && canRetry(row)) buttons.push(button({ act: 'act', kind: 'job-retry', key: row.id, fid: `job-retry:${row.id}`, part: 'jobs', label: S.jobs.retry, aria: fill(S.jobs.retryAria, { type: jobName(row.type) }), locked }));
+  if (!phone && canCancel(row)) buttons.push(button({ act: 'act', kind: 'job-cancel', key: row.id, fid: `job-cancel:${row.id}`, part: 'jobs', label: S.jobs.cancel, aria: fill(S.jobs.cancelAria, { type: jobName(row.type) }), locked }));
   if (!phone) buttons.push(stopButton(row, { locked, stopped }));
   buttons.push(stopLine(row, { stopped }));
   return buttons;
@@ -33,7 +34,7 @@ function jobRow(row, ctx, timeZone) {
   const fields = [[H.changed, whenText(row.changed, timeZone) || S.unknown], [H.made, row.artifact || S.jobs.noArtifact], [H.tries, tries]];
   if (row.runAfter && row.phase === 'queued') fields.push([H.next, whenText(row.runAfter, timeZone) || S.unknown]);
   if (row.problem) fields.push([H.problem, row.problem]);
-  return rowView({ title: row.type, chip: chip(TONE.get(row.phase) ?? 'off', phaseWord(row.phase)), fields, actions: rowActions(row, ctx) });
+  return rowView({ title: jobTitle(row.type), chip: chip(TONE.get(row.phase) ?? 'off', phaseWord(row.phase)), fields, actions: rowActions(row, ctx) });
 }
 
 function runBlock({ phone, locked }) {
@@ -50,9 +51,9 @@ function logView(log, timeZone) {
   const E = S.jobs.logHead;
   const body = log.status === 'loading' ? html`<p class="ops-state" role="status">${S.loading}</p>`
     : log.status === 'failed' ? html`<p class="ops-state" role="alert">${S.jobs.logFailed}</p>`
-      : log.events.length ? listView(fill(S.jobs.logTitle, { type: log.type }), log.events.map((e) => rowView({ title: whenText(e.at, timeZone) || S.unknown, chip: chip(e.level === 'error' ? 'bad' : e.level === 'warn' ? 'warn' : 'off', S.data.level[e.level]), fields: [[E.message, e.text || S.noName]] })))
+      : log.events.length ? listView(fill(S.jobs.logTitle, { type: jobName(log.type) }), log.events.map((e) => rowView({ title: whenText(e.at, timeZone) || S.unknown, chip: chip(e.level === 'error' ? 'bad' : e.level === 'warn' ? 'warn' : 'off', S.data.level[e.level]), fields: [[E.message, e.text || S.noName]] })))
         : html`<p class="set-hint">${S.jobs.logNone}</p>`;
-  return html`<div class="ops-log" role="region" aria-labelledby="ops-log-h"><div class="ops-head"><h4 id="ops-log-h" tabindex="-1" data-fid="log-head">${fill(S.jobs.logTitle, { type: log.type })}</h4>${button({ act: 'close-log', fid: 'close-log', part: 'jobs', label: S.jobs.logClose })}</div>${body}</div>`;
+  return html`<div class="ops-log" role="region" aria-labelledby="ops-log-h"><div class="ops-head"><h4 id="ops-log-h" tabindex="-1" data-fid="log-head">${fill(S.jobs.logTitle, { type: jobName(log.type) })} <code class="ops-code">${log.type}</code></h4>${button({ act: 'close-log', fid: 'close-log', part: 'jobs', label: S.jobs.logClose })}</div>${body}</div>`;
 }
 
 /** The whole Jobs card (inside its section). */
