@@ -50,11 +50,11 @@ test('W3.2 reach: every place is at most 3 clicks from Home, at 390 and 1440', {
     assert.equal(clicks, 0);
     await page.guards(width);
 
-    // 1 click: the Results cards.
+    // 1 click: the Results page, with its drawing.
     await click('a[href="#/results"]');
-    await page.wait('location.hash === "#/results" && document.querySelector(".res-card") !== null');
+    await page.wait('location.hash === "#/results" && document.querySelector(".rd-row") !== null');
     assert.equal(await page.evalJs('document.querySelectorAll(".res-ranks, .res-outcomes").length'), 2, 'best/worst and the outcome row on Results');
-    assert.equal(clicks, 1, 'Results cards in 1 click');
+    assert.equal(clicks, 1, 'Results in 1 click');
 
     // 2 clicks: the Review screen's counts and the exact video.
     await videos();
