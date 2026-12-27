@@ -4,7 +4,7 @@ import { qcView } from '../../../v2/features/videos/approve.model.js';
 import { reviewCounts } from '../../../v2/features/videos/review-counts.js';
 import { ownFile } from '../../core/own-path.js';
 import { STRINGS } from '../../strings/en.js';
-import { CHECK_NAMES } from '../../strings/checks.js';
+import { CHECK_NAMES, faultText } from '../../strings/checks.js';
 import { playsOf } from './jump.model.js';
 import { sourcesOf } from './sources.model.js';
 import { claimCount } from './claims.model.js';
@@ -50,8 +50,9 @@ const screensOf = (d) => (Array.isArray(d?.qcAccept?.privacy?.groups) ? d.qcAcce
 function groupsOf(d, q, screens) {
   const isScreens = (c) => screens > 0 && c.id === PRIVACY_CHECK;
   const groups = [['fix', q.mustFix.filter((c) => !isScreens(c))], ['okNeeded', q.overridable], ['yours', [...q.mustFix.filter(isScreens), ...q.manual]], ['warn', q.warns], ['passed', q.passed]];
+  const FAULTS = ['fix', 'okNeeded', 'warn']; // these say what is wrong; his own checks and the passed ones say what holds
   return Object.freeze(groups.filter(([, list]) => list.length).map(([key, list]) => Object.freeze({
-    key, checks: Object.freeze(list.map((c) => Object.freeze({ id: String(c.id), name: nameOf(c), ...(key === 'passed' ? {} : { plays: playsOf(d, c) }) }))),
+    key, checks: Object.freeze(list.map((c) => Object.freeze({ id: String(c.id), name: (FAULTS.includes(key) && faultText(c)) || nameOf(c), ...(key === 'passed' ? {} : { plays: playsOf(d, c) }) }))),
   })));
 }
 
