@@ -239,7 +239,7 @@ test('five screens in a 1280 x 580 window', { skip, timeout: 900_000 }, async (t
       const acts = await page.evalJs("document.querySelector('.pic-bar-acts')?.innerText ?? ''");
       console.log(`MEASURE picture-single-off ${width} ${q(await page.evalJs("document.querySelector('.pic-bar-in').innerText"))}`);
       assert.equal(await page.evalJs("document.querySelectorAll('.pic-bar-in [data-pic=export]').length"), 0, 'no button that cannot be pressed');
-      assert.match(acts, /Needs the design tools\. They are off\./);
+      assert.match(acts, /Saving the picture needs the design tools\. They are off\./);
       const way = await at(page, '.pic-bar-acts a[href="#/settings/ai"]');
       assert.ok(way && way.height >= (width < 600 ? 44 : 40), `the way on is big enough to press: ${q(way)}`);
     }

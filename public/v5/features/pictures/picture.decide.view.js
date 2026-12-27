@@ -39,7 +39,7 @@ export function barView(c, st) {
   const main = c.main ? mainView(c.main, st) : null;
   const reject = c.reject ? html`<button type="button" class="btn pic-reject" data-pic="reject" data-focus="reject">${A.reject}</button>` : '';
   const rewrite = c.rewrite === 'bar' ? againButton : '';
-  const off = c.toolsOff ? html`<p class="pic-bar-why pic-bar-off">${MORE.single.off} <a class="link" href="#/settings/ai">${MORE.single.offLink}</a></p>` : '';
+  const off = c.toolsOff ? html`<p class="pic-bar-why pic-bar-off">${MORE.single.saveOff} <a class="link" href="#/settings/ai">${MORE.single.offLink}</a></p>` : '';
   const acts = main || reject || rewrite || off ? html`<div class="pic-bar-acts">${reject}${rewrite}${main?.button ?? ''}${off}</div>` : '';
   return html`<div class="pic-bar-in"><div class="pic-bar-text">${sayView(st)}<p class="pic-bar-line">${c.sentence}</p>${main?.why ?? ''}</div>${acts}</div>`;
 }

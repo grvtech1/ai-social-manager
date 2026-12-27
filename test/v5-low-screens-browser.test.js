@@ -477,7 +477,7 @@ test('the other screens in a 1280 x 580 window', { skip, timeout: 900_000 }, asy
     console.log(`MEASURE picture-single-off ${q(bar)}`);
     await view(page, 'picture-single-off');
     assert.doesNotMatch(bar, /post it yourself/i);
-    assert.match(bar, /Needs the design tools/);
+    assert.match(bar, /needs the design tools/i);
   });
 });
 
