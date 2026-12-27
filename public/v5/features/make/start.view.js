@@ -64,7 +64,7 @@ ${go}${steps ? stepsView(steps, { id: state.id, stopping: ui.stopping, stopError
 
 function animatedView(ui, state) {
   const stop = animatedStop({ animated: ui.data.animated, detail: ui.data.detail, hasVoice: Boolean(state.voice.assetId) });
-  if (stop) return html`<p class="ms-line">${A.lead}</p><p class="ms-line warn">${linked(stop)}</p>${stop === A.noVoice ? html`<button type="button" class="btn sm" data-start="voice">${V.open}</button>` : ''}`;
+  if (stop) return html`<p class="ms-line">${A.lead}</p><p class="ms-line warn">${linked(stop)}</p>${stop === A.notSetUp ? html`<p class="ms-line">${A.needs}</p>` : ''}${stop === A.noVoice ? html`<button type="button" class="btn sm" data-start="voice">${V.open}</button>` : ''}`;
   const go = ui.ask.asking ? question({ title: A.ask, lines: [A.free, A.effect], yes: A.yes }, ui.ask.busy) : html`<button type="button" class="btn y" data-start="ask">${A.go}</button>`;
   return html`<p class="ms-line">${A.lead} ${A.free}</p>${go}`;
 }

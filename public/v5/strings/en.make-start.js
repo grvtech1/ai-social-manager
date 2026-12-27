@@ -64,6 +64,7 @@ export const START = Object.freeze({
     yes: 'Make it',
     done: 'Started. You can leave this page. The video comes to Check when it is ready.',
     notSetUp: 'The animated presenter is not set up on this laptop.',
+    needs: 'It needs the presenter drawing files, added on this computer outside the app.',
     notPlanned: 'This video was not written for the animated presenter. To use it, choose "animated" as the presenter for new videos in Settings, then write a new script.',
     noVoice: 'This video has no voice yet. An AI voice can make the whole video instead, without the drawn presenter.',
   }),

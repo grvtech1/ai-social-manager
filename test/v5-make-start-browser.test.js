@@ -15,7 +15,7 @@ const BOX = 'document.querySelector(".mk-way") !== null';
 
 test('Make: another way to make the whole video, in a real browser', { skip, timeout: 240_000 }, async (t) => {
   const { seed, page, shot } = await startKit(t);
-  const id = seed.review.camera.open;
+  const id = seed.noRender; // a script with nothing made: a video that was rendered shows its own page, not the three cards
   const sent = [];
   const net = await intercept(page, `*/api/content/${id}/full-ai`, (r) => {
     if (r.method === 'GET') return okJson(OPTIONS);

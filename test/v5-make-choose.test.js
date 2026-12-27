@@ -11,14 +11,18 @@ import { voiceView } from '../public/v5/features/make/voice.view.js';
 import { nextState, nextTarget } from '../public/v5/features/make/next.model.js';
 import { optionTiles, selectedLine } from '../public/v5/features/make/shot.model.js';
 import { optionsView } from '../public/v5/features/make/options.view.js';
-import { readout } from '../public/v5/features/make/board.model.js';
+import { heavyNotMade, readout } from '../public/v5/features/make/board.model.js';
+import { bandsView } from '../public/v5/features/make/states.view.js';
 import { START as S } from '../public/v5/strings/en.make-start.js';
 import { WAYS as W } from '../public/v5/strings/en.make-ways.js';
 import { STRINGS } from '../public/v5/strings/en.js';
 
 const FIX = JSON.parse(fs.readFileSync(new URL('./fixtures/v5-make.json', import.meta.url), 'utf8'));
 const make = (change = (m) => m, opts = {}) => fromMake(change(structuredClone(FIX.make)), { estimates: structuredClone(FIX.estimates), preflight: FIX.preflight, ...opts });
-const nothing = (change = (m) => m) => make((m) => change({ ...m, shots: [], lines: m.lines.map((l) => ({ ...l, look: null })) }));
+const NO_VOICE = Object.freeze({ assetId: null, matches: null, measured: false, audioUrl: null });
+const nothing = (change = (m) => m) => make((m) => change({ ...m, shots: [], voice: NO_VOICE, lines: m.lines.map((l) => ({ ...l, look: null })) }));
+/** Every line on a look that is there at once (no work was done for it). */
+const instant = (look, change = (m) => m) => nothing((m) => change({ ...m, lines: m.lines.map((l) => ({ ...l, look })), availability: { ...m.availability, [look]: { available: true } } }));
 const clip = (m) => ({ ...m, presenter: 'camera', voice: { assetId: null, matches: null, measured: false, audioUrl: null, clip: 'camera' } });
 const text = (markup) => String(markup).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 const CLOSED = Object.freeze({ open: '', ask: Object.freeze({ said: '', bad: false }), data: Object.freeze({ detail: null }), peek: null });
@@ -92,10 +96,56 @@ test('the head of an unmade video asks the question; no count, no grey Next', ()
   assert.doesNotMatch(out, /disabled/);
   const or = String(orView(nothing()));
   assert.ok(text(or).includes(W.or));
-  assert.match(or, /data-act="play"/);
+  assert.doesNotMatch(or, /data-act="play"/, 'there is nothing to play until the first shot is there');
   assert.match(or, /#\/captions\//);
   assert.equal(String(orView(make())), '');
   assert.equal(black(or), 0);
+});
+
+test('lines on looks that need no work leave the video unmade: the question stays and Next is still in reach', () => {
+  for (const look of ['text', 'face']) {
+    const state = instant(look);
+    assert.equal(nothingStarted(state), true, `${look} lines are there at once; nothing was made for them`);
+    assert.ok(text(String(headView(state))).includes(W.question));
+    assert.equal(cards(state).includes('mk-way'), true);
+    const or = String(orView(state));
+    assert.equal(nextState(state).can, true);
+    assert.match(or, /<button type="button" class="btn sm" data-act="next"/, 'the looks can still go into the video, quietly');
+    assert.equal(black(or), 0);
+  }
+  assert.doesNotMatch(String(orView(nothing())), /data-act="next"/, 'no grey Next while something is missing');
+});
+
+test('a voice, his own clip, his takes, a made shot or a video past its script is something made', () => {
+  const made = [
+    ['a voice', nothing((m) => ({ ...m, voice: { ...NO_VOICE, assetId: 'ast_madeup1' } }))],
+    ['the sound of his clip', nothing((m) => ({ ...m, voice: { ...NO_VOICE, clip: 'camera' } }))],
+    ['his takes', nothing((m) => ({ ...m, editable: true }))],
+    ['a shot that took work', nothing((m) => ({ ...m, lines: m.lines.map((l, i) => ({ ...l, look: i === 0 ? '3d' : null })), shots: [{ lineId: m.lines[0].lineId, look: '3d', state: 'ready' }] }))],
+    ...['rendered', 'review_required', 'approved', 'scheduled', 'uploading', 'published', 'failed', 'rejected'].map((s) => [s, nothing((m) => ({ ...m, item: { ...m.item, state: s } }))]),
+  ];
+  for (const [what, state] of made) assert.equal(nothingStarted(state), false, what);
+});
+
+test('the head never says nothing is made while the app works on the video or a finished reel is kept', () => {
+  const working = text(String(headView(nothing(), { detail: detail('camera', 'scripted', { working: true }) })));
+  assert.ok(working.includes(W.working));
+  assert.doesNotMatch(working, /Nothing is made/);
+  const kept = text(String(headView(nothing(), { detail: detail('camera', 'scripted', { keepsFinishedReel: true }) })));
+  assert.doesNotMatch(kept, /Nothing is made/);
+  assert.match(kept, /Your script has/);
+});
+
+test('the animated card that is not set up says what it needs, on the card and in its panel', () => {
+  const state = nothing((m) => ({ ...m, presenter: 'animated' }));
+  const read = { detail: detail('animated'), animated: { configured: false } };
+  const card = chooseCards(state, read).find((c) => c.key === 'animated');
+  assert.equal(card.stop, S.animated.notSetUp);
+  assert.equal(card.needs, S.animated.needs, 'no screen of the app sets it up, so the card says what it needs');
+  const out = cards(state, { ...CLOSED, peek: read });
+  assert.ok(text(out).includes(S.animated.needs));
+  const panel = String(startView({ ...CLOSED, open: 'animated', data: { ...read, options: null } }, make()));
+  assert.ok(text(panel).includes(S.animated.needs), 'the same words in the panel of a video with shots');
 });
 
 test('partly made: no grey Next; one black button goes on, and the sentence says what is missing', () => {
@@ -106,6 +156,33 @@ test('partly made: no grey Next; one black button goes on, and the sentence says
   assert.doesNotMatch(out, /disabled/);
   assert.ok(text(out).includes(nextState(state).why), 'what is missing stands in its place');
   assert.match(out, /data-act="rest"|data-fix="/);
+});
+
+test('time left is shown while the first shots are being made', () => {
+  const state = make((m) => ({ ...m, lines: m.lines.map((l) => ({ ...l, look: '3d' })), shots: m.lines.map((l) => ({ lineId: l.lineId, look: '3d', state: 'queued' })) }));
+  assert.equal(readout(state).ready, 0);
+  assert.match(String(headView(state)), /class="mk-prog"/);
+});
+
+test('a shot that cannot go in is named first: Make the rest waits behind it', () => {
+  const state = make((m) => ({ ...m, lines: m.lines.map((l, i) => (i === 0 ? { ...l, evidence: { status: 'capture_required' } } : l)), shots: m.shots.filter((s) => s.lineId !== 'l2') }));
+  assert.ok(heavyNotMade(state).length > 0, 'the fixture leaves something to make');
+  const out = String(headView(state));
+  assert.match(out, /<button type="button" class="btn k"[^>]*data-fix="l1">/);
+  assert.match(out, /<button type="button" class="btn sm"[^>]*data-act="rest">/, 'still in reach, not black');
+  assert.equal(black(out), 1);
+});
+
+test('with a way open in the row below, the head has no second black button', () => {
+  const state = make((m) => ({ ...m, shots: m.shots.map((s, i) => (i < 2 ? s : { ...s, state: 'none' })) }));
+  assert.equal(black(String(headView(state))), 1);
+  assert.equal(black(String(headView(state, { panelOpen: true }))), 0);
+});
+
+test('the confirm of Next names the screen it goes on to', () => {
+  const asked = { confirm: { message: 'Made-up question.', fix: '' } };
+  assert.ok(String(bandsView(make(), asked)).includes('Put the shots in and go to Check'));
+  assert.ok(String(bandsView(make((m) => ({ ...m, editable: true })), asked)).includes('Put the shots in and go to Edit'));
 });
 
 test('his own clip: the voice row says so, with no button and no cloned voice', () => {

@@ -4,7 +4,7 @@ import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { stageTrackView } from '../post/post.view.js';
-import { ACTIVE, readout, looksDiffer, heavyNotMade, shotCards, stoppers } from './board.model.js';
+import { ACTIVE, hasActiveShot, readout, looksDiffer, heavyNotMade, shotCards, stoppers } from './board.model.js';
 import { nextState, nextTarget, paperReelHref } from './next.model.js';
 import { nothingStarted } from './choose.model.js';
 import { WAYS as W } from '../../strings/en.make-ways.js';
@@ -44,20 +44,25 @@ const step = (black) => (black ? html` aria-describedby="mk-next-why"` : ''); //
 const restButton = (black, busy) => html`<button type="button" class="btn${black ? ' k' : ' sm'}"${step(black)} data-act="rest"${offAttr(false, busy)}>${M.makeRest}</button>`;
 const fixButton = (fix, black) => html`<button type="button" class="btn${black ? ' k' : ' sm'}"${step(black)} data-fix="${fix.lineId}">${fix.label}</button>`;
 
-/** While nothing is made the head is the question; the three ways stand under it (start.view.js). */
-function askHead(state, note) {
+/** While nothing is made the head is the question; the three ways stand under it (start.view.js). `video` = its own record, once read. */
+function askHead(state, note, video) {
   const n = state.lines.length;
   const s = Math.round(state.seconds ?? 0);
   const lines = n === 1 ? W.oneLine : fmt(W.manyLines, { n });
-  const said = note?.notes?.[0] ?? (s > 0 ? fmt(W.state, { lines, s }) : W.stateShort);
-  return html`<section class="mk-head mk-how"><div class="mk-htext"><h2 id="mk-how">${W.question}</h2><p class="mk-hint">${said}</p></div></section>`;
+  const script = s > 0 ? fmt(W.hasScript, { lines, s }) : '';
+  // what its record says beats "Nothing is made yet": work under way, or a finished reel that it keeps
+  const known = video?.working === true ? W.working : video?.keepsFinishedReel === true ? script : null;
+  const said = note?.notes?.[0] ?? known ?? (s > 0 ? fmt(W.state, { lines, s }) : W.stateShort);
+  return html`<section class="mk-head mk-how"><div class="mk-htext"><h2 id="mk-how">${W.question}</h2>${said ? html`<p class="mk-hint">${said}</p>` : ''}</div></section>`;
 }
 
 /** "Or go shot by shot": the head's buttons, under the three ways, while nothing is made. */
 export function orView(state, { busy = false } = {}) {
   if (!nothingStarted(state)) return '';
   const { fix } = readout(state);
-  return html`<div class="mk-or"><h3>${W.or}</h3>${playButton(state)}${fix ? fixButton(fix, false) : ''}${restShown(state) ? restButton(false, busy) : ''}${captionsLink(state.id, 'make')}${reelLink(state)}</div>`;
+  // lines on looks that need no work can go into the video as they are; nothing is made, so there is nothing to play yet
+  const next = nextState(state).can ? html`<button type="button" class="btn sm" data-act="next"${offAttr(false, busy)}>${nextTarget(state).label}</button>` : '';
+  return html`<div class="mk-or"><h3>${W.or}</h3>${next}${fix ? fixButton(fix, false) : ''}${restShown(state) ? restButton(false, busy) : ''}${captionsLink(state.id, 'make')}${reelLink(state)}</div>`;
 }
 
 /** The shot to open next: the first one that cannot go in, else the first that is not made and not being made. */
@@ -67,25 +72,31 @@ function toOpen(state) {
   return cards.find((c) => held.has(c.lineId)) ?? cards.find((c) => c.kind !== 'ready' && !ACTIVE.has(c.kind)) ?? null;
 }
 
-/** The one next step: Next when every shot can go in, else the press that gets there (never a grey Next). '' = nothing to press. */
-function stepButton(state, go, fix, busy) {
+/**
+ * The one next step: Next when every shot can go in, else the press that gets there (never a grey Next). A shot that cannot go in comes
+ * before Make the rest: the sentence under the button names it. `black` is off while a way of the row below is open. '' = nothing to press.
+ */
+function stepButton(state, go, fix, busy, black) {
+  const cls = black ? 'btn k' : 'btn';
   const next = nextTarget(state);
-  if (go.can) return html`<button type="button" class="btn k" data-act="next"${offAttr(false, busy)} aria-describedby="mk-next-why">${next.label}${icon('arrow', { small: true })}</button>`;
-  if (fix) return fixButton(fix, true);
-  if (restShown(state)) return restButton(true, busy);
+  if (go.can) return html`<button type="button" class="${cls}" data-act="next"${offAttr(false, busy)} aria-describedby="mk-next-why">${next.label}${icon('arrow', { small: true })}</button>`;
+  if (fix) return fixButton(fix, black);
   const open = state.canWrite ? toOpen(state) : null;
-  return open ? html`<button type="button" class="btn k"${step(true)} data-fix="${open.lineId}">${fmt(W.goShot, { n: open.n })}</button>` : '';
+  const goShot = open ? html`<button type="button" class="${cls}"${step(true)} data-fix="${open.lineId}">${fmt(W.goShot, { n: open.n })}</button>` : '';
+  if (!restShown(state)) return goShot;
+  const stopped = Object.values(stoppers(state)).some((lines) => lines.length > 0);
+  return stopped && goShot ? html`${goShot}${restButton(false, busy)}` : restButton(black, busy);
 }
 
 /** The head: heading, hint, the readout (bar, "6 of 8 ready", time left), Play all and the next step with what is still missing under it. */
-export function headView(state, { note = null, busy = false } = {}) {
-  if (nothingStarted(state)) return askHead(state, note);
+export function headView(state, { note = null, busy = false, detail = null, panelOpen = false } = {}) {
+  if (nothingStarted(state)) return askHead(state, note, detail);
   const r = readout(state);
   const go = nextState(state);
-  const count = r.ready > 0 ? html`<div class="mk-prog">${progressView(r.pct, r.text)}<span class="mk-rt"><b>${r.text}</b>${r.left ? html` · ${r.left}` : ''}</span></div>` : '';
+  const count = r.ready > 0 || hasActiveShot(state) ? html`<div class="mk-prog">${progressView(r.pct, r.text)}<span class="mk-rt"><b>${r.text}</b>${r.left ? html` · ${r.left}` : ''}</span></div>` : '';
   return html`<section class="mk-head"><div class="mk-htext"><h2>${M.heading}</h2>${hintView(state, note)}</div>
 <div class="mk-acts">${count}${playButton(state)}
-<div class="mk-next">${stepButton(state, go, r.fix, busy)}<p class="mk-why" id="mk-next-why">${go.why}</p>${captionsLink(state.id, 'make')}${reelLink(state)}</div></div></section>`;
+<div class="mk-next">${stepButton(state, go, r.fix, busy, !panelOpen)}<p class="mk-why" id="mk-next-why">${go.why}</p>${captionsLink(state.id, 'make')}${reelLink(state)}</div></div></section>`;
 }
 
 /** The ready screen, or the state page (recording-first, no script) under the same top row. */

@@ -5,7 +5,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 
 const M = STRINGS.make;
 const ST = M.state;
-const INSTANT = new Set(['face', 'text']);
+export const INSTANT = new Set(['face', 'text']); // looks that are there the moment a line has them: nothing is made for them
 export const ACTIVE = new Set(['queued', 'making', 'paused']); // paused: a job waiting for D: or space on C: (it can start any moment)
 const WAITING = new Set(['drive', 'kaggle', 'disk', 'setup']);
 
@@ -147,8 +147,6 @@ export function readout(state) {
   const k = totals.unknownShots;
   let left = '';
   if (loaded && m > 0) left = fmt(k === 0 ? M.left : M.leftAtLeast, { m });
-  // the server's 0: nothing left to make (an unknown time says nothing); a line with no look has no shot yet, so it is not "nothing left"
-  else if (loaded && m === 0 && !k && state.lines.every((l) => l.look)) left = M.leftNone;
   if (holding.size && (stop.blocked.length || cards.every((c) => c.kind === 'ready'))) {
     const first = state.lines.find((l) => holding.has(l.lineId));
     const text = `${fmt(M.canGoIn, { n: total - holding.size, total })} ${holding.size === 1 ? M.needChangeOne : fmt(M.needChangeMany, { k: holding.size })}`;

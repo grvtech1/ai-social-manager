@@ -20,14 +20,14 @@ const noFace = (d) => ({ ...d, presenter: 'none', madeAs: 'ai', editable: false 
 const STATES = {
   face: (d) => d,
   noface: noFace,
-  held: (d) => ({ ...d, item: { ...d.item, approved: true } }),
+  held: (d) => d, // its record says it keeps a finished reel (DETAILS)
   part: (d) => withShots(noFace(d), 2, 'screen'),
   own: (d) => ({ ...withShots(d, d.lines.length, 'face'), presenter: 'camera', madeAs: 'face', editable: true, availability: { ...d.availability, face: { available: true } }, voice: { ...d.voice, clip: 'camera' } }),
   ai: (d) => ({ ...withShots(noFace(d), d.lines.length, 'text'), voice: { assetId: 'ast_madeup1', matches: true, measured: true } }),
 };
 
 /** The video's own record says the same as the Make answer in the state where a start is held. */
-const DETAILS = { held: (d) => ({ ...d, item: { ...d.item, state: 'approved' } }) };
+const DETAILS = { held: (d) => ({ ...d, keepsFinishedReel: true }) };
 
 /** One Fetch setting for the whole test: the /make and video answers are changed by the state in use, the voice options are answered here. */
 async function standIn(page, id) {
@@ -65,7 +65,7 @@ async function oneBlack(page, label) {
 
 test('Make: nothing made, partly made and all made, in a real browser', { skip, timeout: 420_000 }, async (t) => {
   const { seed, page, shot } = await startKit(t);
-  const id = seed.review.camera.open;
+  const id = seed.noRender; // a script with nothing made yet
   const net = await standIn(page, id);
   t.after(() => net.off());
   const open = async (name, width, ready) => {
@@ -82,6 +82,7 @@ test('Make: nothing made, partly made and all made, in a real browser', { skip, 
       assert.equal(await count(page, '.mk-way:first-child.w-record.fits'), 1);
       await oneBlack(page, `face ${width}`);
       assert.equal(await count(page, '[data-act="next"]'), 0);
+      assert.equal(await count(page, '.mk-or [data-act="play"]'), 0, 'nothing to play yet');
       await page.wait('[...document.querySelectorAll(".mk-way-pic img")].every((i) => i.complete && i.naturalWidth > 0)');
       await page.guards(width);
       await shot(`polish-make-nothing-face-${width}`);
@@ -97,8 +98,9 @@ test('Make: nothing made, partly made and all made, in a real browser', { skip, 
 
     await t.test(`${width}: a way that cannot start says what is missing and leads there`, async () => {
       await open('held', width, '.mk-way-stop');
-      assert.ok(await count(page, '.w-voice .mk-way-stop') === 1, 'an approved video starts no new one');
-      assert.equal(await count(page, '.w-voice a.btn[href^="#/review/"]'), 1, 'and the card leads to where the approval is');
+      assert.ok(await count(page, '.w-voice .mk-way-stop') === 1, 'a video that keeps a finished reel starts no new one');
+      assert.equal(await count(page, '.w-voice a.btn[href^="#/script/"]'), 1, 'and the card leads to where it can be changed');
+      assert.doesNotMatch(await textOf(page, '.mk-how'), /Nothing is made/);
       await oneBlack(page, `held ${width}`);
       await page.guards(width);
       await shot(`polish-make-nothing-held-${width}`);

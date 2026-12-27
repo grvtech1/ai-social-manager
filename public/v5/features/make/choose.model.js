@@ -4,11 +4,19 @@
 import { STRINGS, fmt } from '../../strings/en.js';
 import { START as S } from '../../strings/en.make-start.js';
 import { WAYS as W } from '../../strings/en.make-ways.js';
-import { hasActiveShot, readout } from './board.model.js';
+import { INSTANT, hasActiveShot, shotCards } from './board.model.js';
 import { animatedStop, startStop } from './start.model.js';
 
-/** No shot is ready and none is being made. */
-export const nothingStarted = (state) => (state.lines?.length ?? 0) > 0 && !hasActiveShot(state) && readout(state).ready === 0;
+/** The video's own states that only exist once a video was made. */
+const PAST_SCRIPT = new Set(['rendered', 'review_required', 'approved', 'scheduled', 'uploading', 'published', 'failed', 'rejected']);
+
+/**
+ * Nothing of the video is made: no voice (his clip's own sound counts), no takes to cut, no shot that took work and none on its way.
+ * A look that is there at once (Your face, Text card) was not made by anyone, so it does not count.
+ */
+export const nothingStarted = (state) => (state.lines?.length ?? 0) > 0
+  && !PAST_SCRIPT.has(state.itemState) && state.editable !== true && !state.voice?.assetId && !state.voice?.clip
+  && !hasActiveShot(state) && !shotCards(state).some((c) => c.kind === 'ready' && !INSTANT.has(c.look));
 
 const KEYS = Object.freeze(['record', 'voice', 'animated']);
 const fitting = (state) => (state.presenter === 'animated' ? 'animated' : state.madeAs === 'face' ? 'record' : 'voice');
@@ -29,7 +37,8 @@ function animatedHeld(state, { detail, animated }) {
   if (video || !detail || !animated) return video;
   const stop = animatedStop({ animated, detail, hasVoice: Boolean(state.voice.assetId) });
   if (!stop || stop === S.busy) return null;
-  return { stop, lead: stop === S.animated.noVoice ? { label: W.animated.recordVoice, href: `#/record/${enc(state.id)}` } : null };
+  const lead = stop === S.animated.noVoice ? { label: W.animated.recordVoice, href: `#/record/${enc(state.id)}` } : null;
+  return { stop, lead, needs: stop === S.animated.notSetUp ? S.animated.needs : '' }; // no screen of the app can set it up: say what it needs
 }
 
 const BUILD = Object.freeze({
@@ -40,7 +49,7 @@ const BUILD = Object.freeze({
   },
   animated: (state, read) => {
     const block = animatedHeld(state, read);
-    return { ...W.animated, cost: S.animated.free, img: '/v5/look/me.webp', href: null, act: block ? null : 'animated', stop: block?.stop ?? '', lead: block?.lead ?? null };
+    return { ...W.animated, cost: S.animated.free, img: '/v5/look/me.webp', href: null, act: block ? null : 'animated', stop: block?.stop ?? '', lead: block?.lead ?? null, needs: block?.needs ?? '' };
   },
 });
 

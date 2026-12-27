@@ -77,9 +77,10 @@ export function createDrawer(view, ctx) {
     into('#mk-top', makeTopView(state));
     if (other) { into('#mk-head', other); OTHER_SLOTS.forEach((s) => into(s, '')); return; }
     const line = selectedLine(state, ui.selected);
-    into('#mk-head', headView(state, ui));
+    const start = ctx.start.state();
+    into('#mk-head', headView(state, { ...ui, detail: start.data.detail ?? start.peek?.detail ?? null, panelOpen: Boolean(start.open) }));
     into('#mk-bands', bandsView(state, ui));
-    into('#mk-start', startView(ctx.start.state(), state));
+    into('#mk-start', startView(start, state));
     into('#mk-or', orView(state, ui));
     into('#mk-looks', looksBarView(state, ui));
     into('#mk-board', boardView(state, { selected: line?.lineId ?? null, peaks: ui.peaks, busy: ui.busy, words: ui.vw }));

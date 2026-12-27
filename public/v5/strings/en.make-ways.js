@@ -31,6 +31,8 @@ export const WAYS = Object.freeze({
   own: 'Your own voice, from your recording',
   ownShort: 'Your voice',
   clipVoice: 'The voice in your clip',
+  working: 'The app is working on this video now.',
+  hasScript: 'Your script has {lines}, about {s} seconds.',
   nextEdit: 'Next: Edit',
   editIfYouLike: 'Edit, if you like',
 });

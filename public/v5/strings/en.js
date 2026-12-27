@@ -539,6 +539,8 @@ export const STRINGS = Object.freeze({
     madeAi: 'Full AI video',
     madeFace: 'Your face video',
     next: 'Next: Make',
+    nextRecord: 'Next: Record',
+    otherWays: 'Other ways to make it',
     linesTitle: "What you'll hear, and what you'll see",
     // A sentence the server gives many lines stands once above them (lines.model.js). `said` is the server's own (src/looks/from-storyboard.js).
     shared: Object.freeze([
@@ -650,7 +652,6 @@ export const STRINGS = Object.freeze({
     fixShot: 'Fix shot {n}',
     left: 'about {m} min left',
     leftAtLeast: 'at least {m} min left', // some shots have no time yet
-    leftNone: 'nothing left to make',
     playAll: 'Play all · {length}',
     next: 'Next: Check',
     notMadeOne: 'Shot {list} is not made yet.',
@@ -668,6 +669,7 @@ export const STRINGS = Object.freeze({
     blockOpening: 'Shot {list} is the opening, where your face comes first, so {what} cannot go in there. Choose another look for it.',
     recapture: Object.freeze({ message: 'The saved page of this shot is gone.', fix: 'Remake to capture again.' }),
     confirmYes: 'Put the shots in and go to Check',
+    confirmYesEdit: 'Put the shots in and go to Edit',
     confirmNo: 'Cancel',
     confirmFix: 'Confirm to go on, or leave the looks as they are.',
     makeRest: 'Make the rest',
