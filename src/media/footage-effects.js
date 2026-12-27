@@ -5,6 +5,7 @@ import { ENGINE_VERSION, planFootage } from '../footage-fx/index.js';
 import { needsHim } from '../footage-fx/registry.js';
 import { SPRING_OVERSHOOT } from '../footage-fx/core/motions.js';
 import { effectsOf } from '../content/edit-effects.js';
+import { MARKS, PRINTED, markTurn, ownPage, pageOfEffect } from '../../public/v5/features/edit/fx.page.from.js';
 import { captionClipOf } from '../content/caption-anchor-context.js';
 import { placeWords } from '../edit/caption-anchors.js';
 import { keptCores } from '../edit/insert-spans.js';
@@ -87,17 +88,21 @@ const around = (boxes) => {
 const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const BLURRED = 'That passage holds something that is blurred on this page, so the close-up is not drawn.';
 const UNMARKED = 'Mark the words on the page first.';
-const MARKS = new Set(['marker', 'circle']); // they ink the marked words; a page close-up shows them
-const PRINTED = new Set(['page', 'wallpage', ...MARKS]);
+// said of an effect that brings its own page (fx.page.from.js)
+const PAGE_GONE = 'The web page of this effect cannot be found. Get the page again.';
+const NOT_ON_PAGE = 'These words are not on the page. Copy them from the page.';
+const NO_WORDS = 'This web page has no words that can be shown.';
 
 /** What the engine needs for one printed effect on a captured page: { page, box } in picture px, or { blocked }. */
-function printedPage(effect, spec, assetId, { width, height, meta }, nth) {
+function printedPage(effect, spec, assetId, { width, height, meta }, nth, own) {
   const scale = width / (meta.css?.w ?? width);
   const boxOf = ([x, y, w, h]) => ({ x: x * scale, y: y * scale, w: w * scale, h: h * scale });
   const marked = spec?.marks ?? [];
   // `near` is the word tapped on the still: a phrase that is on the page twice is taken there, as the page picture does
   const find = (m) => (m?.text ? findPhrase(meta.words, m.text, { near: Number.isFinite(m.near) ? m.near : null, blocks: meta.blocks ?? null }) : null);
   const hit = find(marked[MARKS.has(effect.effect) ? Math.min(nth, marked.length - 1) : 0]);
+  // its own words are not there: nothing else of the page is shown or marked in their place
+  if (own && !hit) return { blocked: NOT_ON_PAGE };
   const page = { ref: assetId, width, height };
   if (MARKS.has(effect.effect)) return { page, box: { words: hit ? meta.words.slice(hit.start, hit.end).map((w) => boxOf(w.slice(1, 5))) : [] } };
   // without his mark there is no telling which paragraph to show: the card stays
@@ -115,20 +120,21 @@ function printedPage(effect, spec, assetId, { width, height, meta }, nth) {
 }
 
 /**
- * The page close-up, the marker line and the circle take their page from the point they are on. pageOf(assetId) -> { width, height,
- * meta } of a captured page, or null. Returns { effects, blocked: Map(effect id -> why it gets no page) }.
+ * The page close-up, the marker line and the circle take their page from the effect itself, else from the point they are on
+ * (fx.page.from.js). pageOf(assetId) -> { width, height, meta } of a captured page, or null. Returns { effects,
+ * blocked: Map(effect id -> why it gets no page) }.
  */
 export function printedOn(effects, pkg, pageOf) {
   const blocked = new Map();
-  // the marker lines and circles of a point take its marked phrases in the order he says them
-  const nthLine = (effect) => effects.filter((e) => MARKS.has(e.effect) && e.anchor.sceneId === effect.anchor.sceneId)
-    .sort((a, b) => a.anchor.firstWord - b.anchor.firstWord).indexOf(effect);
   const printed = effects.map((effect) => {
     if (!PRINTED.has(effect.effect)) return effect;
-    const scene = pkg.scenes.find((s) => s.id === effect.anchor.sceneId);
-    const page = scene?.broll?.kind === 'page' ? pageOf(scene.broll.assetId) : null;
-    if (!page?.meta?.words?.length) return effect;
-    const made = printedPage(effect, scene.broll.page, scene.broll.assetId, page, nthLine(effect));
+    const from = pageOfEffect(effect, pkg);
+    const page = from ? pageOf(from.assetId) : null;
+    if (!page?.meta?.words?.length) {
+      if (from?.own) blocked.set(effect.id, page ? NO_WORDS : PAGE_GONE);
+      return effect;
+    }
+    const made = printedPage(effect, from.spec, from.assetId, page, markTurn(effects, effect), from.own);
     if (!made.blocked) return { ...effect, ...made };
     blocked.set(effect.id, made.blocked);
     return effect;
@@ -236,7 +242,9 @@ export function wordsOnVideo(db, contentId, asset, tightened) {
 const inSection = (effects, pkg, words) => effects.filter(({ anchor }) => pkg.scenes.some((s) => s.id === anchor.sceneId)
   && words.some((w) => w.takeId === anchor.takeId && w.sceneId === anchor.sceneId && w.index >= anchor.firstWord && w.index <= anchor.lastWord));
 
-const sceneOfPart = (part, effects) => effects.find((e) => part.id.split('+').includes(e.id) && PAGES.has(e.effect))?.anchor.sceneId;
+// a close-up of its point's page takes the place of the point's card; one that brings its own page hides no card
+const onCard = (effect) => PAGES.has(effect.effect) && !ownPage(effect);
+const sceneOfPart = (part, effects) => effects.find((e) => part.id.split('+').includes(e.id) && onCard(e))?.anchor.sceneId;
 
 /**
  * planFootage on this video's overlays, takes and his measured outline. `clip` without pages, cuts, sounds and him; `overlays`
@@ -256,8 +264,8 @@ export function planOn({ words, effects, clip, busy = [], overlays = [], takeCut
     return planFootage({ clip: facts, words, effects: wanted, face: aim, busy });
   };
   const eyes = face?.eyes ?? { x: 0.5, y: EYES_BY_DEFAULT };
-  const scenesWithPage = (planned) => new Set(planned.parts.filter((p) => p.inputs.page).map((p) => sceneOfPart(p, effects)));
-  let replaced = new Set(effects.filter((e) => PAGES.has(e.effect) && e.page).map((e) => e.anchor.sceneId));
+  const scenesWithPage = (planned) => new Set(planned.parts.filter((p) => p.inputs.page).map((p) => sceneOfPart(p, effects)).filter(Boolean));
+  let replaced = new Set(effects.filter((e) => onCard(e) && e.page).map((e) => e.anchor.sceneId));
   let planned = run(replaced, eyes);
   let why = [];
   if (scenesWithPage(planned).size !== replaced.size) { // a close-up was refused: its card is a page like before
@@ -280,16 +288,30 @@ export function planOn({ words, effects, clip, busy = [], overlays = [], takeCut
 /** The overlays without the page cards that a drawn close-up replaced; the same list when none was. */
 export const shownOverlays = (overlays, state) => (state?.cards?.length ? overlays.filter((o) => !state.cards.includes(o.cardOf)) : overlays);
 
-/** width, height and meta of the captured pages named by these effects' points, and their files. */
+/** width, height and meta of the captured pages these effects stand on, and their files. A file that is gone is left out. */
 async function pagesFor(db, pkg, effects) {
-  const ids = new Set(effects.filter((e) => PRINTED.has(e.effect)).map((e) => pkg.scenes.find((s) => s.id === e.anchor.sceneId)?.broll)
-    .filter((b) => b?.kind === 'page').map((b) => b.assetId));
-  const found = await Promise.all([...ids].map(async (id) => {
-    const row = db.get('SELECT path, meta_json FROM assets WHERE id = ?', id);
-    const stream = row ? await probe(row.path).then((p) => p.streams.find((s) => s.codec_type === 'video'), () => null) : null;
+  const wanted = effects.filter((e) => PRINTED.has(e.effect)).map((e) => pageOfEffect(e, pkg)).filter(Boolean);
+  const ofPoints = new Set(wanted.filter((w) => !w.own).map((w) => w.assetId));
+  const found = await Promise.all([...new Set(wanted.map((w) => w.assetId))].map(async (id) => {
+    const row = db.get('SELECT path, meta_json, kind FROM assets WHERE id = ?', id);
+    // a page an effect names must be a captured page, not another file of the app
+    if (!row || (!ofPoints.has(id) && row.kind !== 'page_still')) return null;
+    const stream = await probe(row.path).then((p) => p.streams.find((s) => s.codec_type === 'video'), () => null);
     return stream ? [id, { file: row.path, width: stream.width, height: stream.height, meta: parseJson(row.meta_json, null) }] : null;
   }));
   return Object.fromEntries(found.filter(Boolean));
+}
+
+/**
+ * The captured pages that drawn effects brought with them, as asset rows: they are in the video, so its list of files
+ * names them and the privacy check asks for his look. `listed`: the files that list holds already.
+ */
+export function ownPagesShown(db, state, pkg, listed) {
+  const own = new Set(effectsOf(pkg).map((e) => ownPage(e)?.assetId).filter(Boolean));
+  const lost = new Set((state?.notes ?? []).filter((n) => n.drawn === false).map((n) => n.id));
+  const shown = (state?.parts ?? []).filter((p) => p.inputs?.page && !p.id.split('+').every((id) => lost.has(id))).map((p) => p.inputs.page.ref);
+  return [...new Set(shown)].filter((id) => own.has(id) && !listed.some((a) => a.assetId === id))
+    .map((id) => db.get('SELECT * FROM assets WHERE id = ?', id)).filter(Boolean);
 }
 
 const zoomsOf = ({ sceneStarts, cutTimes, total }) => punchRanges(punchBoundaries(sceneStarts, cutTimes), total).map(([a, b]) => (

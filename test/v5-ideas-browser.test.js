@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { startKit, skip, click, intercept, okJson, errorJson, textOf, count, rectOf, sleep, type } from './v5-ui3-browser-kit.mjs';
+import { startKit, skip, click, answer, intercept, okJson, errorJson, textOf, count, rectOf, sleep, type } from './v5-ui3-browser-kit.mjs';
 import { ownIdea } from '../public/v5/features/ideas/forms.model.js';
 import { defaultSettings } from '../src/core/settings.js';
 
@@ -124,7 +124,7 @@ test('Ideas in a real browser: the board, the open story, the other views, keybo
     await page.wait(`!!document.querySelector('.id-sheet form[data-form="flag"]')`);
     await page.evalJs(`(() => { const f = document.querySelector('.id-sheet form[data-form="flag"]'); for (const el of f.querySelectorAll('input[type="text"], textarea, input:not([type])')) { el.value = 'The number differs elsewhere.'; el.dispatchEvent(new Event('input', { bubbles: true })); } f.scrollIntoView({ block: 'center' }); })()`);
     await glance('story-flag-1440');
-    await click(page, '.id-sheet form[data-form="flag"] button[type="submit"]');
+    await answer(page, '.id-sheet form[data-form="flag"] button[type="submit"]'); // the button stands where the one before it was pressed: he writes first
     await page.wait(`!document.querySelector('.id-sheet form[data-form="flag"]')`);
     assert.equal(posts('/status').length, 1);
     const pack = await intercept(page, '*/factpack', () => okJson({ facts: [{ text: 'The reader works in eleven languages.', usable: true, sources: ['Acme Blog'] }], numberDisagreements: [{ context: 'languages', values: ['11', '9'] }], doNotUse: [{ url: 'https://news.acme.example/x', reason: 'could not be read' }] }));

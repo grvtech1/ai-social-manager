@@ -5,6 +5,7 @@ import { truthOf } from './truth.model.js';
 import * as R from './read.model.js';
 import * as C from './capture.model.js';
 import { RECORD, CAPTURE } from '../../strings/en.record.js';
+import { fmt } from '../../strings/en.js';
 import { savedNote, wayOn } from './saved.model.js';
 
 const MAKING = Object.freeze(['counting', 'recording']);
@@ -24,6 +25,7 @@ export function createRecordController({ id, truth: firstTruth = null, recheck =
   let truth = firstTruth; // what leaves the laptop, as the server last said (null = unknown)
   const structKey = () => JSON.stringify({ ...session.state(), level: 0, seconds: 0, bytes: 0 }); // the clock, the level and the size are patched in place: a redraw under a press would swallow Stop
   let lastKey = structKey();
+  let saidOnlyPage = session.state().onlyPage;
 
   // A voice-only take is a narration: one for the whole script, read through in either mode. A camera take is of the line on screen.
   const lineKey = () => (mode === 'prompter' || session.state().source === 'voice' ? C.WHOLE : Math.min(pos.index, total - 1));
@@ -57,6 +59,23 @@ export function createRecordController({ id, truth: firstTruth = null, recheck =
     if (p === 'counting') return session.cancelCount();
     if (p === 'ready') return session.begin(lineKey());
     return p === 'problem' ? session.recover() : session.open();
+  }
+
+  /** A take found in the browser's store goes back to its line, and the page shows that line. '', or why it cannot. */
+  function keepFound(take, blob) {
+    // A voice take is of the whole script; so is one of a line the script no longer has.
+    const line = take.source === 'voice' || take.line === C.WHOLE || take.line >= total ? C.WHOLE : take.line;
+    const no = C.whyNoAdd(session.state(), line);
+    if (no) return no === 'memory' ? CAPTURE.memoryFull : fmt(CAPTURE.tooMany, { n: C.MAX_TAKES });
+    if (session.state().source !== take.source) session.setSource(take.source);
+    if (take.source === 'camera') {
+      if (mode === 'prompter' && line !== C.WHOLE) prompter.stop();
+      mode = line === C.WHOLE ? 'prompter' : 'lines';
+      if (line !== C.WHOLE) { pos = Object.freeze({ index: line, total }); R.savePlace(storage, id, line, model.lines); }
+    }
+    session.restore({ ...take, line }, blob);
+    paint(['script', 'side']);
+    return '';
   }
 
   async function use() {
@@ -113,6 +132,8 @@ export function createRecordController({ id, truth: firstTruth = null, recheck =
   return Object.freeze({
     pos: () => pos,
     ui,
+    keepFound,
+    busy: making,
     args: () => ({ id, model, st: session.state(), p: prompter.state(), pos, ui: ui() }),
     act(name, data = {}) { return acts[name] ? acts[name](data) : prompterAct(name); },
     key(ev) {
@@ -152,6 +173,8 @@ export function createRecordController({ id, truth: firstTruth = null, recheck =
       if (!same && !['recording', 'counting'].includes(session.state().phase)) paint(['side']);
     },
     sessionChanged() {
+      const { onlyPage, recId } = session.state();
+      if (onlyPage !== saidOnlyPage) { saidOnlyPage = onlyPage; say(onlyPage[recId] === 'space' ? CAPTURE.onlyPageRoom : CAPTURE.onlyPage); }
       const key = structKey();
       if (key === lastKey) { live(session.state()); return; }
       lastKey = key;

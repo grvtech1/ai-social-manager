@@ -11,17 +11,22 @@ import { makeState } from '../src/looks/make-state.js';
 import { specFromLine } from '../src/reels/spec-from-line.js';
 import { OK_CHECKS, SIGNAL_DEPS, setupScript } from './looks-make-helpers.js';
 
-// The four A1 fixture lines (synthetic, reconstructed for review): the word each 3D shot shows.
+// The four A1 fixture lines (synthetic, reconstructed for review): the word each 3D shot shows, or none. An ordinary word like KAISE says nothing in 3D.
 const T1 = Object.freeze([
-  ['browser', 'Browser ka bug kaise fix hua hai?', 'BROWSER'],
-  ['freezer', 'Freezer ka dial ab 50 par hai.', 'FREEZER'],
-  ['pdf', 'PDF ka jawab page 7 par hai.', 'JAWAB'],
-  ['generic', 'Ye kaise hua hai?', 'KAISE'],
+  ['browser', 'Browser ka bug kaise fix hua hai?', null],
+  ['freezer', 'Freezer ka dial ab 50 par hai.', null],
+  ['pdf', 'PDF ka jawab page 7 par hai.', 'PDF'],
+  ['generic', 'Ye kaise hua hai?', null],
 ]);
 
-test('T1: a 3D shot of a line is a one-word title, even when the word is an ordinary one like KAISE', () => {
+test('T1: a 3D title is a name the line writes, never its longest word; a line with none is refused', () => {
   for (const [lineId, narration, hero] of T1) {
-    const { spec } = specFromLine({ line: { lineId, narration }, timing: { seconds: 3 } });
+    const make = () => specFromLine({ line: { lineId, narration }, timing: { seconds: 3 } });
+    if (hero === null) {
+      assert.throws(make, (e) => e.message === 'This line has no word for a 3D title.', lineId);
+      continue;
+    }
+    const { spec } = make();
     assert.equal(spec.beats.length, 1, lineId);
     assert.equal(spec.beats[0].hero, true, `${lineId}: a hero title beat`);
     assert.equal(spec.beats[0].params.hero, hero, `${lineId}: the title word`);

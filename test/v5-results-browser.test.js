@@ -165,6 +165,7 @@ async function checkRetry(b, server, summary) {
     assert.equal(await js('document.querySelector(".res-state p").textContent'), T.failed);
     assert.equal(await js('document.querySelector("[data-retry]").textContent'), T.retry);
     await checkControls(b);
+    await js('document.querySelector("[data-retry]").focus()'); // the way to What the app learned stands after it
     await press(send, 'Enter', 13);
     await wait('!!document.querySelector("#res-ranks")');
     // Each drawn page also asks which posts wait for numbers (the slip on top); the failed load does not.

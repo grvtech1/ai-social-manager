@@ -43,7 +43,8 @@ export async function useTake({ session, calls, id, line, takeId, consent, readV
   let response;
   try {
     const truthKey = keys?.[take.source === 'voice' ? 'voice' : 'camera'];
-    response = await send(id, file, { consent: true, ...(take.source === 'voice' && readVersion ? { readVersion } : {}), ...(truthKey ? { truthKey } : {}) });
+    const read = 'readVersion' in take ? take.readVersion : readVersion; // a take found again says the script it was read from, not the one on screen now
+    response = await send(id, file, { consent: true, ...(take.source === 'voice' && read ? { readVersion: read } : {}), ...(truthKey ? { truthKey } : {}) });
   } catch (err) {
     const p = uploadProblem(err);
     session.saveFailed(p.key, p.why);

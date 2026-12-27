@@ -60,11 +60,18 @@ function controls(st, line) {
 <div class="rec-row"><button type="button" class="btn k" data-act="record"${full ? html` disabled aria-describedby="rec-full"` : ''}><span class="rec-dot" aria-hidden="true"></span>${K.record}</button><button type="button" class="btn sm" data-act="release">${K.closeCam}</button></div>${full ? html`<p class="rec-hint" id="rec-full">${no === 'memory' ? K.memoryFull : fmt(K.tooMany, { n: MAX_TAKES })}</p>` : ''}`;
 }
 
+/** One sentence when the browser could not store a take: the one being recorded, or one of this line that is not saved. */
+function onlyPageNote(st, list) {
+  const id = st.phase === 'recording' ? st.recId : list.find((t) => !t.used && st.onlyPage[t.id])?.id;
+  const why = st.onlyPage[id];
+  return why ? html`<p class="rec-problem" role="status">${why === 'space' ? K.onlyPageRoom : K.onlyPage}</p>` : '';
+}
+
 /** line = the 0-based line on screen; ui = { consent, consentMsg, id }. */
 export function captureView(st, line, ui) {
   const list = takesOf(st, line);
   const problem = st.phase === 'problem' && st.problem ? problemView(st.problem.key, st.problem.why, { fixAct: st.problem.key === 'noCam' ? 'voice' : 'fix' }) : '';
-  return html`<section class="box rec-capture" aria-labelledby="rec-h"><h2 id="rec-h">${line === WHOLE ? K.headingAll : K.heading}</h2>${sources(st)}${problem}${st.phase === 'problem' ? '' : controls(st, line)}
+  return html`<section class="box rec-capture" aria-labelledby="rec-h"><h2 id="rec-h">${line === WHOLE ? K.headingAll : K.heading}</h2>${sources(st)}${problem}${st.phase === 'problem' ? '' : controls(st, line)}${onlyPageNote(st, list)}
 ${list.length ? html`<div class="rec-takes"><h3>${K.takes}</h3><ul>${list.map((t, i) => takeRow(t, i, chosenOf(st, line)))}</ul></div>` : ''}${review(st, line, ui)}
 ${list.some((t) => !t.used) ? html`<p class="rec-hint" role="status">${K.unsaved}</p>` : ''}
 <p class="rec-hint">${K.local}</p>${ui.wayOn?.make ? html`<a class="btn sm" href="#/make/${encodeURIComponent(ui.id)}">${K.toMake}</a>` : ''}${ui.wayOn?.edit ? html`<a class="btn sm" href="#/edit/${encodeURIComponent(ui.id)}">${RECORD.toEdit}</a><a class="link" href="#/takes/${encodeURIComponent(ui.id)}">${TAKES.entry}</a>` : ''}</section>`;

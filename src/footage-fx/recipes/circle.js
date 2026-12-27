@@ -12,6 +12,7 @@ export default {
   controls: {
     colour: { kind: 'choice', simple: true, options: { red: 'red', navy: 'navy', yellow: 'yellow' }, start: 'red' },
     sound: { kind: 'toggle', start: false },
+    from: { kind: 'page', max: 200 }, // its own web page and words; left out: the page of the point
   },
   saved: ['colour'],
   shutter: [0.3, 0.3],

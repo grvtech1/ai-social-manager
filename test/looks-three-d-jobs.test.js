@@ -169,3 +169,20 @@ test('rollback: the engine job\'s payload of the build before master (a copy of 
   setStatus(w, started.job.id, 'cancelled');
   assert.deepEqual(jobsModule.activeMasterJobs(w.db), []);
 });
+
+test('an object shot has its own spec name, which reads back as that choice', () => {
+  assert.equal(jobsModule.specNameOf('abc123', 'object'), 'abc123.object.spec.json');
+  assert.deepEqual(jobsModule.choiceOfName('abc123.object.spec.json'), { textHash: 'abc123', action: 'object', key: null });
+  assert.equal(jobsModule.TEMPLATES.object, 'model3d');
+});
+
+test('a saved shot counts only for the choice it shows: an object is not the word, and the word is not an object', async () => {
+  const { savedFor } = await import('../src/looks/three-d-rows.js');
+  const made = (template) => ({ shot: { origin: { route: '3d-kit', template } } });
+  const [word, repair, object] = [made('hero3d'), made('repair3d'), made('model3d')];
+  const list = [object, repair, word];
+  assert.equal(savedFor(list, 'object'), object);
+  assert.equal(savedFor(list, 'repair'), repair);
+  assert.equal(savedFor(list, 'word'), word);
+  assert.equal(savedFor([object], 'word'), undefined);
+});

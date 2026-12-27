@@ -125,6 +125,7 @@ test(
       const screen = primaryScreen();
       assert.ok(screen, 'the main screen size is readable');
       makeTestWebm(webmFile, { size: screenShaped(screen), seconds: 2 });
+      await new Promise((r) => setTimeout(r, 100)); // the two programs above stop this process for seconds: see first that the server has closed the idle connection
       const startRes = await post('/api/screen-record/start', {});
       const startText = await startRes.text();
       assert.equal(startRes.status, 200, `start failed: ${startText}`);

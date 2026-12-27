@@ -25,6 +25,9 @@ function twoKinds(summary) {
   }) };
 }
 
+/** The same, and no post waits for its numbers: that slip lies above the answer, and on a phone it fills the first screen. */
+const answerFirst = (data) => (Array.isArray(data) ? [] : data?.posts ? twoKinds(data) : data);
+
 const inView = (page, selector) => page.evalJs(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()`);
 
 test('UI3 step 5a: Videos, Home "Later", Results and Settings', { skip, timeout: 300_000 }, async (t) => {
@@ -62,7 +65,7 @@ test('UI3 step 5a: Videos, Home "Later", Results and Settings', { skip, timeout:
 
     await t.test(`Results at ${width}: the answer first, then all videos and a compare`, async () => {
       await page.size(width);
-      const changed = await rewrite(page, '*/api/analytics/summary*', twoKinds);
+      const changed = await rewrite(page, '*/api/analytics/*', answerFirst);
       try {
         await page.go('#/results', 'document.querySelector("[data-lead]") !== null');
         assert.equal(await page.evalJs('document.title'), 'Results · AI PopUp');

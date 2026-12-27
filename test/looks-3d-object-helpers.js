@@ -12,7 +12,7 @@ import { setLook, world3d } from './looks-master-helpers.js';
 export const TOOLS = { checks: OK_CHECKS, deps: SIGNAL_DEPS };
 const SENTENCE = 'The fridge is at 4 °C | The freezer is at -18 °C today'; // '|' starts a new block (a label with a number on both sides is not clear)
 export const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7, 7]);
-const FIRST_LINE = 'The freezer is much colder than the fridge today.'; // long enough for the motion and the hold of an object
+const FIRST_LINE = 'The LG freezer is much colder than the fridge.'; // long enough for the motion and the hold of an object
 const shortFirstLine = (p) => ({ ...p, presenter: { ...p.presenter, layout: 'split' }, scenes: p.scenes.map((s, i) => (i === 0 ? { ...s, narration: FIRST_LINE } : s)) });
 const BASE = { purpose: 'Show how cold it is', unit: '°C', source: 'Anthropic, 2026', sourceId: 's1', assetId: 'ast_page', page: 1, stopT: 2 };
 export const GAUGE = { ...BASE, type: 'gauge', label: 'Freezer', value: -18, text: '-18 °C', wordOffset: 10, range: [-30, 30] };

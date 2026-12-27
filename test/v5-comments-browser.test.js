@@ -89,6 +89,11 @@ function fakes(state) {
 const READY = '!!document.querySelector(".cm-sheet") && !document.querySelector(".cm-loading")';
 const sheetOf = (id) => `document.querySelector(".cm-sheet")?.dataset.sheet === ${JSON.stringify(id)}`;
 const press = async (page, selector) => { await sleep(560); await click(page, selector); };
+/** The page shows a change before the server has it: the row is read again until it is there. */
+const stored = async (db, sql, value) => {
+  for (let i = 0; i < 50 && db(sql)[0].status !== value; i += 1) await sleep(100);
+  assert.equal(db(sql)[0].status, value);
+};
 const slip = (id) => `.cm-slip[data-id="${id}"]`;
 const fold = (page) => page.evalJs('(() => { const b = document.querySelector(".cm-main"); const r = b?.getBoundingClientRect(); return r ? Math.round(r.bottom) : null; })()');
 
@@ -164,7 +169,7 @@ async function desk({ page, shot, db }) {
   await press(page, '[data-act="there"]');
   await page.wait('document.querySelector(".cm-note")?.innerText.includes("Marked as sent to Imran.")');
   await page.wait(sheetOf('cm_fire')); // the next one in the pile comes up
-  assert.equal(db("SELECT status FROM comments WHERE id = 'cm_check'")[0].status, 'sent');
+  await stored(db, "SELECT status FROM comments WHERE id = 'cm_check'", 'sent');
   await press(page, slip('cm_long'));
   await page.wait(sheetOf('cm_long'));
   assert.ok(await fold(page) <= 900, `a long comment keeps the button in sight (${await fold(page)})`);
@@ -176,7 +181,7 @@ async function desk({ page, shot, db }) {
   await page.wait(sheetOf('cm_paste'));
   await press(page, '[data-act="undo"]');
   await page.wait(sheetOf('cm_long'));
-  assert.equal(db("SELECT status FROM comments WHERE id = 'cm_long'")[0].status, 'new');
+  await stored(db, "SELECT status FROM comments WHERE id = 'cm_long'", 'new');
   await press(page, '[data-act="later"]');
   await page.wait('!!document.querySelector(".cm-tab-later")');
   await press(page, '.cm-tab-later');
@@ -228,8 +233,8 @@ async function phone({ page, shot, db }) {
   await press(page, slip('cm_how'));
   await page.wait('!!document.querySelector(".cm-reading")');
   assert.equal(await page.evalJs('history.state?.id'), 'cm_how', 'its own step in the history, so Back returns to the pile');
+  await page.wait('document.querySelector(".cm-warn")?.innerText.includes("Instagram is not connected")'); // the accounts are read after the comments
   await shot('02-sheet-390');
-  assert.match(await textOf(page, '.cm-warn'), /Instagram is not connected/);
   assert.deepEqual(await small(), [], 'every target is 44 px');
   await page.guards(390);
   await page.evalJs('history.back()');

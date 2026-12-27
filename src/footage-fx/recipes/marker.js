@@ -14,6 +14,7 @@ export default {
     colour: { kind: 'choice', simple: true, options: { red: 'red', navy: 'navy', yellow: 'yellow' }, start: 'red' },
     speed: { kind: 'choice', options: { quick: 9, steady: 18 }, start: 'steady' },
     sound: { kind: 'toggle', start: false },
+    from: { kind: 'page', max: 200 }, // its own web page and words; left out: the page of the point
   },
   saved: ['stroke'],
   shutter: [0.3, 0.3],

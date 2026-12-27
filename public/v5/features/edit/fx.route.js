@@ -6,7 +6,10 @@ import { html } from '../../core/html.js';
 import { FX, fill } from '../../strings/en.effects.js';
 import { addCommand, changeCommand, resetCommand, moveCommand, removeCommand, lineTarget, targetOf, shifted, noteFor, mergeNotes, nameOf, stampWord, sceneOfWord } from './fx.model.js';
 import { createCards } from './fx.cards.js';
-import { candidateOf, knockOut, offeredLooks, withLocal } from './fx.library.model.js';
+import { candidateOf, knockOut, offeredLooks, pagesUp, withLocal } from './fx.library.model.js';
+import { ownPage, pageOfEffect } from './fx.page.from.js';
+import { createPageForm } from './fx.page.form.js';
+import { ownPageView, pageName } from './fx.page.form.view.js';
 import { keepAround } from './fx.keep.js';
 import { adjustView, copyView, libraryView, panelView, wordPicker, onWords } from './fx.panel.view.js';
 import { changedOf, amountText, secondsText, lettersText } from './fx.controls.view.js';
@@ -20,7 +23,7 @@ const ONE_COLUMN = '(max-width: 1100px)';
 const NUDGE = 0.05;
 const AIM_KEYS = Object.freeze({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' });
 const STEPS = Object.freeze({ left: [-NUDGE, 0], right: [NUDGE, 0], up: [0, -NUDGE], down: [0, NUDGE] });
-const CLOSED = Object.freeze({ mode: null, id: null, target: null, line: null, run: null, say: '', naming: false, lookName: '', replace: null, fine: false });
+const CLOSED = Object.freeze({ mode: null, id: null, target: null, line: null, run: null, say: '', naming: false, lookName: '', replace: null, fine: false, asks: null, another: false });
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const clamp = (v) => Math.round(Math.min(1, Math.max(0, v)) * 100) / 100;
 
@@ -50,6 +53,7 @@ export function createEffects({ root, api, contentId, state, send, onNotes = () 
   const gone = () => signal.aborted;
   const pages = createPages({ api, win, onLoaded: () => { if (!gone()) draw(); } });
   const savedLooks = looksApi(api);
+  const pageForm = createPageForm({ api, contentId, pages, redraw: () => { if (!gone()) drawPanel(); } });
   const suggest = createSuggest({
     api, state, send, input: () => input(), stored: () => stored(),
     redraw: (say) => { if (gone()) return; if (say !== undefined) set({ say }); draw(); },
@@ -125,6 +129,25 @@ export function createEffects({ root, api, contentId, state, send, onNotes = () 
     ? html`<p class="fxp-help">${FX.loadFailed}</p><button type="button" class="btn sm" data-fx-do="retry">${FX.tryAgain}</button>`
     : html`<p class="fxp-help">${FX.loading}</p>`);
 
+  /** The page a close-up on these words already has: a line or a circle there marks words on the same picture. */
+  const pickFor = (effect, target) => {
+    const up = effect === 'marker' || effect === 'circle' ? pagesUp(stored(), target)[0] : null;
+    return up ? `pic:${up.assetId}` : '';
+  };
+  const isMark = (effect) => effect === 'marker' || effect === 'circle';
+  /** The same words of the same effect keep what he typed; other words start empty. */
+  const formKey = () => (ui.mode === 'page' ? `add:${ui.asks}:${ui.target.firstWord}-${ui.target.lastWord}` : `set:${ui.id}`);
+  const formFor = (effect, target) => pageForm.view(formKey(), { marks: isMark(effect), pick: target ? pickFor(effect, target) : '' });
+
+  /** The web page of an effect that can have one: what it has now, and the form. */
+  function pageOf(item, recipe, note) {
+    if (!recipe?.controls.from) return '';
+    const own = valuesOf(item).from ?? null;
+    const kept = stored().find((e) => e.id === item.id);
+    const need = note?.drawn === false && !own && Boolean(kept) && !pageOfEffect(kept, pkg());
+    return ownPageView({ own, name: own ? pageName(pages.get()[own.assetId]) : '', need, open: ui.another, form: formFor(item.effect, targetOfItem(item)) });
+  }
+
   function adjusting(item) {
     const { s, doc, clock } = state();
     const recipe = recipeOf(item);
@@ -132,14 +155,14 @@ export function createEffects({ root, api, contentId, state, send, onNotes = () 
     const auto = recipe?.controls.word ? stampWord(doc, { firstWord: item.fromWord, lastWord: item.toWord }) : null;
     const shown = auto === null ? recipe : { ...recipe, controls: { ...recipe.controls, word: { ...recipe.controls.word, start: auto } } };
     const note = noteFor(notes(), item.id);
-    const scene = (s.pkg.scenes ?? []).find((x) => x.id === stored().find((e) => e.id === item.id)?.anchor.sceneId);
-    const needsPage = ['page', 'wallpage', 'marker', 'circle'].includes(item.effect);
+    const mine = stored().find((e) => e.id === item.id);
+    const sheet = mine && ['page', 'wallpage', 'marker', 'circle'].includes(item.effect) ? pageOfEffect(mine, s.pkg)?.assetId : null;
     return panelView({
       title: nameOf(item.effect),
       on: onWords(doc, { firstWord: item.fromWord, lastWord: item.toWord }),
       body: live.engine() ? adjustView({
         e: item, recipe: shown, values: valuesOf(item), note: note?.message ?? '', left: note?.drawn === false,
-        section: needsPage && scene?.broll?.kind === 'page' && !pages.get()[scene.broll.assetId],
+        section: Boolean(sheet) && !pages.get()[sheet], page: pageOf(item, recipe, note),
         siblings: doc.effects.filter((e) => e.fromWord <= item.toWord && e.toWord >= item.fromWord),
         playing: live.looping() === item.id, fine: ui.fine,
         wordsSeconds: (doc.words[item.toWord].end - doc.words[item.fromWord].start) / clock.pace,
@@ -155,6 +178,10 @@ export function createEffects({ root, api, contentId, state, send, onNotes = () 
   function view() {
     const { doc } = state();
     if (ui.mode === 'adjust') return adjusting(itemOf(ui.id));
+    if (ui.mode === 'page') {
+      const body = html`${formFor(ui.asks, ui.target)}<button type="button" class="link" data-fx-do="nopage">${FX.cancel}</button>`;
+      return panelView({ title: nameOf(ui.asks), on: onWords(doc, chosen()), body, ...lasting() });
+    }
     if (ui.mode === 'suggest') {
       const body = live.engine() ? suggest.view(live.engine(), Boolean(live.trouble())) : waitingBody();
       return panelView({ title: FX.suggest, body, sameLabel: FX.sameLabel, ...lasting() });
@@ -173,7 +200,7 @@ export function createEffects({ root, api, contentId, state, send, onNotes = () 
 
   function announce() {
     const region = $('#e-fxsay');
-    const text = ui.mode ? ui.say : '';
+    const text = ui.mode ? ui.say || pageForm.said() : '';
     // written a moment later, so a screen reader hears it
     if (region && region.textContent !== text) win.setTimeout(() => { region.textContent = text; }, 30);
   }
@@ -233,6 +260,7 @@ export function createEffects({ root, api, contentId, state, send, onNotes = () 
 
   function open(patch, keyboard) {
     onOpen(); // one panel at a time
+    pageForm.reset();
     throttle.flush();
     live.stopLoop();
     ui = { ...CLOSED, takeId: state().doc.takeId, ...patch };
@@ -258,6 +286,7 @@ export function createEffects({ root, api, contentId, state, send, onNotes = () 
     throttle.flush();
     const { id, target, mode } = ui;
     ui = CLOSED;
+    pageForm.reset();
     hover = null;
     held = false;
     live.stopLoop();
@@ -317,6 +346,27 @@ export function createEffects({ root, api, contentId, state, send, onNotes = () 
       wantFocus = '[data-fx-do="play"]';
       win.setTimeout(() => reveal(target.firstWord), 0); // after the words are drawn again with the new tag
     })).finally(() => { adding = false; });
+  }
+
+  function askPage(effect) {
+    pageForm.reset();
+    set({ mode: 'page', asks: effect, say: '' });
+    wantFocus = '[data-fx-page="url"]';
+  }
+
+  /** "Get the page": the capture, then one command, so one Undo takes it back. */
+  function getPage() {
+    const { mode, id, asks, target, takeId } = ui;
+    const still = () => !gone() && ui.mode === mode && ui.takeId === takeId && ui.id === id && ui.asks === asks && same(ui.target, target);
+    pageForm.submit(still, (from) => {
+      if (mode === 'page') { add(asks, target, { from }); return; }
+      set({ another: false, say: '' });
+      pageForm.reset();
+      change(id, { from });
+      throttle.flush();
+      wantLoop = id;
+      draw();
+    });
   }
 
   function move(id, dir) {
@@ -406,6 +456,8 @@ export function createEffects({ root, api, contentId, state, send, onNotes = () 
     play: () => { if (live.looping() === ui.id) live.stopLoop(); else wantLoop = ui.id; },
     copy: () => { throttle.flush(); live.stopLoop(); set({ mode: 'copy', run: null, target: null, say: '' }); },
     back: () => { set({ mode: 'adjust', run: null, target: null, say: '' }); },
+    getpage: () => getPage(),
+    nopage: () => { pageForm.reset(); set({ mode: 'choose', asks: null, say: '' }); },
     copyhere: () => { const item = itemOf(ui.id); if (item && ui.target) add(item.effect, ui.target, item.params); },
     name: () => { set({ naming: true, lookName: '', replace: null }); wantFocus = '[data-fx-lookname]'; },
     nosave: () => set({ naming: false }),
@@ -439,6 +491,7 @@ export function createEffects({ root, api, contentId, state, send, onNotes = () 
     else if ('fxWord' in d) pickWord(Number(d.fxWord));
     else if ('fxLib' in d) {
       if (t.getAttribute('aria-disabled') === 'true') set({ say: t.closest('li')?.querySelector('.fxc-why')?.textContent ?? '' });
+      else if ('fxAsks' in d) askPage(d.fxLib);
       else add(d.fxLib, ui.target);
     } else if ('fxPlace' in d) {
       const target = targetOf(state().doc, pkg(), { from: Number(d.fxPlace), to: Number(d.fxPlace) });
@@ -462,12 +515,13 @@ export function createEffects({ root, api, contentId, state, send, onNotes = () 
     if (ev.key === 'Escape') {
       if (!ui.mode) return false;
       ev.preventDefault();
-      if (ui.naming) set({ naming: false }); else if (ui.mode === 'copy') DOS.back(); else { close(); return true; }
+      if (ui.naming) set({ naming: false }); else if (ui.mode === 'copy') DOS.back(); else if (ui.mode === 'page') DOS.nopage(); else { close(); return true; }
       draw();
       return true;
     }
     if (ev.target.closest?.('.fx-aim') && AIM_KEYS[ev.key]) { ev.preventDefault(); nudge(AIM_KEYS[ev.key]); return true; }
     if (ev.key === 'Enter' && ev.target.matches?.('[data-fx-lookname]')) { ev.preventDefault(); saveLook(); return true; }
+    if (ev.key === 'Enter' && ev.target.matches?.('input[data-fx-page]')) { ev.preventDefault(); getPage(); return true; }
     const tag = ev.target.closest?.('[data-fx]');
     if (!tag || tag.closest('#e-fx') || ev.shiftKey || ev.ctrlKey || ev.metaKey) return false;
     if (ev.key === 'Delete' || ev.key === 'Backspace') remove(tag.dataset.fx);
@@ -483,6 +537,7 @@ export function createEffects({ root, api, contentId, state, send, onNotes = () 
   on('input', (ev) => {
     const d = ev.target.dataset ?? {};
     if ('fxLookname' in d) { set({ lookName: ev.target.value }); return; }
+    if (d.fxPage) { if (d.fxPage !== 'pick') pageForm.type(d.fxPage, ev.target.value); return; }
     const name = d.fxRange ?? d.fxText;
     const item = name && itemOf(ui.id);
     const control = recipeOf(item)?.controls[name];
@@ -495,6 +550,7 @@ export function createEffects({ root, api, contentId, state, send, onNotes = () 
     change(item.id, { [name]: value });
   });
   on('change', (ev) => {
+    if (ev.target.dataset?.fxPage === 'pick') { pageForm.type('pick', ev.target.value); drawPanel(); return; }
     const name = ev.target.dataset?.fxCheck;
     if (!name || !itemOf(ui.id)) return;
     change(ui.id, { [name]: ev.target.checked });
@@ -506,7 +562,10 @@ export function createEffects({ root, api, contentId, state, send, onNotes = () 
   const letGo = () => { if (!held) return; held = false; throttle.flush(); drawPanel(); };
   win.addEventListener?.('pointerup', letGo, { signal });
   win.addEventListener?.('pointercancel', letGo, { signal });
-  on('toggle', (ev) => { if (ev.target.classList?.contains('fxp-fine')) set({ fine: ev.target.open === true }); }, { capture: true });
+  on('toggle', (ev) => {
+    if (ev.target.classList?.contains('fxp-fine')) set({ fine: ev.target.open === true });
+    if (ev.target.classList?.contains('fxp-another')) set({ another: ev.target.open === true });
+  }, { capture: true });
 
   // pointing at an effect (or focusing it) plays it on his words; nothing is saved
   const cardOf = (el) => el?.closest?.('#e-fx [data-fx-lib]') ?? null;

@@ -13,6 +13,7 @@ export default {
     size: { kind: 'choice', simple: true, options: { small: 660, medium: 780, big: 900 }, start: 'medium' },
     place: { kind: 'choice', simple: true, options: { auto: 'auto', left: 'left', right: 'right', high: 'high' }, start: 'auto' },
     sound: { kind: 'toggle', start: true },
+    from: { kind: 'page', max: 200 }, // its own web page and words; left out: the page of the point
   },
   saved: ['size'],
   shutter: [0.3, 0.3],

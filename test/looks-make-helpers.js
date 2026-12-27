@@ -35,13 +35,17 @@ export const FACE = Object.freeze({ mode: 'camera', assetId: 'ast_face1' });
 /** His face in the split layout: no opening-point block, so a shot can be made on line s1 (the remake route refuses one on a face-first opening). */
 export const SPLIT = Object.freeze({ ...FACE, layout: 'split' });
 
+// Every line of the idea names something a 3D title can show (src/reels/what-to-show.js), with no word more or less.
+const NAMED = Object.freeze([['AI ab aapke', 'UPI ab aapke'], ['in code', 'in YAML'], ['an email', 'an SMS'], ['approval step', 'OTP step'], ['AI jargon', 'API jargon']]);
+const named = (narration) => NAMED.reduce((text, [from, to]) => text.replace(from, to), narration);
+
 /** A scripted video whose lines are s1, s2, ...: `presenter` null = a full AI video (no face). */
 export function setupScript({ presenter = FACE, mutate = (p) => p } = {}) {
   const db = freshDb('looks-make');
   const settings = settingsFor(db);
   const { item } = seedItem(db, settings);
   const base = currentVersion(db, item.id).package;
-  const scenes = base.scenes.map((s, i) => ({ ...s, id: `s${i + 1}` }));
+  const scenes = base.scenes.map((s, i) => ({ ...s, id: `s${i + 1}`, narration: named(s.narration) }));
   const pkg = mutate({ ...base, scenes, ...(presenter ? { presenter } : {}) });
   const version = addVersion(db, item.id, pkg, { createdBy: 'test', note: 'A script' });
   const ctx = { db, settings, dataDir: paths.data, secrets: { has: () => false } };

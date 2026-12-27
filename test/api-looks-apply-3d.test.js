@@ -24,7 +24,7 @@ const USING_APPROVED = 'Using this 3D shot makes a new version. It needs a new O
 const USING_SCHEDULED = 'Using this 3D shot makes a new version. It needs a new OK. Your scheduled post will stop.';
 const LOOKS_APPROVED = 'Putting these looks into the video needs a new OK.';
 const LOOKS_SCHEDULED = 'Putting these looks into the video needs a new OK. Your scheduled post will stop.';
-const shortFirstLine = (p) => ({ ...p, scenes: p.scenes.map((s, i) => (i === 0 ? { ...s, narration: 'Hello there.' } : s)) });
+const shortFirstLine = (p) => ({ ...p, scenes: p.scenes.map((s, i) => (i === 0 ? { ...s, narration: 'Hello DeepSeek.' } : s)) });
 const splitLayout = (p) => ({ ...shortFirstLine(p), presenter: { ...p.presenter, layout: 'split' } }); // a presenter that is split for this video: a 3D shot on its opening point is allowed (the face-first refusal is in looks-shot-blocks.test.js)
 
 async function threeD(t, { promotion = true, plant = true, first = '3d' } = {}) {

@@ -97,6 +97,15 @@ button.fxtag:hover { background: var(--card); transform: rotate(-1deg); }
 .fxp-remove { color: var(--red); }
 .fxp-save { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .fxp-save .lb { flex-basis: 100%; }
+/* the link and the words of a web page: a field under its name, then the one button */
+.fxp-web, .fxp-own { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+.fxp-web .lb { margin-top: 4px; }
+.fxp-web :is(input, select) { width: 100%; min-width: 0; min-height: var(--ctl); padding: 0 10px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); }
+.fxp-web .btn { justify-self: start; }
+.fxp-another summary { display: flex; align-items: center; min-height: var(--ctl); font-weight: 900; cursor: pointer; }
+.fxp-another summary::before { content: '+'; width: 18px; }
+.fxp-another[open] summary::before { content: '\2212'; }
+.fxc-next { margin: 4px 0 0; font-size: var(--fs-help); color: var(--muted); }
 .fxp-save input { flex: 1 1 140px; min-width: 0; min-height: var(--ctl); }
 
 /* ---- where the panel stands ---- */

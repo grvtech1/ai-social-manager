@@ -4,14 +4,21 @@
 // Checks: the line view (counter, marks, keys, size, place kept after a reload); the prompter (scrolls, pauses, mirror, less motion);
 // recording voice and camera, the count, Stop, listen, Use this take (the upload query), Record again; permission refused; an upload that
 // fails keeps the take; leaving with an unsaved take asks; 390 px: no sideways scroll, every button 44 px or more, no style attribute, no CSP break.
+// A tab that dies with a take in it: the take is offered again, "Keep it" gives one that plays, and the pieces the browser really wrote go
+// through the app's own reading of a take (whole, and with the end cut off).
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { ensureDataDirs, paths } from '../src/config.js';
 import { SESSION_COOKIE } from '../src/web/session.js';
 import { openDatabase } from '../src/db/database.js';
 import { launchBrowser, locateBrowser } from '../src/media/cdp.js';
+import { locateFfmpeg, probe } from '../src/media/ffmpeg.js';
+import { joinTakes } from '../src/media/assemble.js';
+import { soundArgs } from '../src/cloud/asr-kaggle.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const skip = !locateBrowser() ? 'no browser installed' : false;
@@ -22,7 +29,7 @@ const TRUTH = { soundGoes: 'kaggle', rendersInCloud: false, voiceHeard: 'pc', vo
 const DETAIL = { item: { id: ID, title: 'Record test video', language: 'hinglish' }, version: { package: { language: 'hinglish', scenes: SCENES.map((narration, i) => ({ narration, ...(i === 0 ? { delivery: { cue: 'Stop *doing* this / now', energy: 'high', pace: 'slow' } } : {}) })) } } };
 
 describe('v5 Record in the browser', { skip }, () => {
-  const teardown = []; let browser; let send; let base;
+  const teardown = []; let browser; let send; let base; let targetId; let attach;
   let opened = 0;
   const errors = [];
   const uploads = [];
@@ -53,9 +60,59 @@ describe('v5 Record in the browser', { skip }, () => {
     uploads.length = 0;
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await send('Page.navigate', { url: 'about:blank' });
+    await send('Storage.clearDataForOrigin', { origin: base, storageTypes: 'indexeddb' }); // no take of an earlier case is offered in this one
     opened += 1;
     await send('Page.navigate', { url: `${base}/?n=${opened}${hash}` });
     await wait('document.readyState === "complete" && document.querySelector("#rec-side") !== null');
+  };
+  const go = async () => {
+    opened += 1;
+    await send('Page.navigate', { url: `${base}/?n=${opened}#/record/${ID}` });
+    await wait('document.readyState === "complete" && document.querySelector("#rec-side") !== null');
+  };
+  /** The tab dies with what it holds (no question, no tidy-up) and a new tab opens the same page. */
+  const dieAndReopen = async () => {
+    await browser.cdp.send('Target.closeTarget', { targetId });
+    await attach();
+    await go();
+  };
+  /** A take of about `ms` that is stopped by nobody. */
+  const recordAndLeaveRunning = async (ms) => {
+    await press('[data-act="open"]');
+    await wait('document.querySelector("[data-act=record]") !== null');
+    await press('[data-act="record"]');
+    await wait('document.querySelector("[data-act=stop]") !== null', 10_000);
+    await sleep(ms);
+  };
+  /** The pieces in the browser's store, as one file (base64); `dropTail` cuts the last piece in half, as a write cut off would not. */
+  const storedTake = (dropTail) => evalJs(`new Promise((resolve, reject) => {
+    const open = indexedDB.open('asm-takes');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const all = open.result.transaction(['pieces']).objectStore('pieces').getAll();
+      all.onsuccess = () => {
+        const parts = [...all.result];
+        if (${dropTail}) parts.push(parts.pop().slice(0, Math.floor(all.result.at(-1).size / 2)));
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result.slice(reader.result.indexOf(',') + 1));
+        reader.readAsDataURL(new Blob(parts));
+      };
+    };
+  })`);
+  /** What the app's own steps find in a take: the header's length, the seconds of sound, the time of the last picture, a joined video. */
+  const readAsTake = async (base64, name) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-dead-'));
+    const file = path.join(dir, `${name}.webm`);
+    fs.writeFileSync(file, Buffer.from(base64, 'base64'));
+    const { ffmpeg, ffprobe } = locateFfmpeg();
+    const wav = path.join(dir, 'sound.wav');
+    assert.equal(spawnSync(ffmpeg, soundArgs(file, wav), { windowsHide: true }).status, 0);
+    const times = String(spawnSync(ffprobe, ['-v', 'error', '-select_streams', 'v', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', file], { windowsHide: true, maxBuffer: 16e6 }).stdout).split(/\r?\n/).map(parseFloat).filter(Number.isFinite);
+    const out = path.join(dir, 'joined.mp4');
+    await joinTakes({ segments: [{ file, in: 0, out: 3 }], out });
+    const read = { header: (await probe(file)).format.duration, sound: Number((await probe(wav)).format.duration), picture: times.at(-1) - times[0], joined: Number((await probe(out)).format.duration) };
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
+    return read;
   };
   /** A picture for the eye check, only when ASM_SHOTS_DIR is set. */
   const shot = async (name) => {
@@ -89,13 +146,11 @@ describe('v5 Record in the browser', { skip }, () => {
     base = server.base;
     browser = await launchBrowser({ width: 1440, height: 900, extraArgs: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
     const { cdp } = browser;
-    const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
-    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
-    send = (m, p = {}) => cdp.send(m, p, sessionId);
     cdp.on('Runtime.exceptionThrown', (p) => errors.push(`exception: ${p.exceptionDetails?.exception?.description ?? p.exceptionDetails?.text}`));
-    cdp.on('Fetch.requestPaused', async (p) => {
+    cdp.on('Fetch.requestPaused', async (p, sid) => {
       const u = new URL(p.request.url);
-      const reply = (status, body) => send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: status, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }, { name: 'Cache-Control', value: 'no-store' }], body: Buffer.from(JSON.stringify(body)).toString('base64') }).catch(() => {});
+      const answer = (m, q) => cdp.send(m, q, sid);
+      const reply = (status, body) => answer('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: status, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }, { name: 'Cache-Control', value: 'no-store' }], body: Buffer.from(JSON.stringify(body)).toString('base64') }).catch(() => {});
       if (p.request.method === 'GET' && u.pathname === `/api/content/${ID}`) { await reply(200, { ok: true, data: DETAIL }); return; }
       if (p.request.method === 'GET' && u.pathname === `/api/content/${ID}/record-truth`) { fake.truthReads += 1; await reply(200, { ok: true, data: fake.truth }); return; }
       if (p.request.method === 'POST' && u.pathname === '/api/assets') {
@@ -104,14 +159,20 @@ describe('v5 Record in the browser', { skip }, () => {
         await reply(fake.uploadStatus, fake.uploadStatus === 200 ? { ok: true, data: { id: 'ast_fake' } } : refused);
         return;
       }
-      await send('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {});
+      await answer('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {});
     });
-    await send('Page.enable');
-    await send('Runtime.enable');
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__streams = []; window.__sent = []; if (navigator.mediaDevices) { const md = navigator.mediaDevices; const gum = md.getUserMedia.bind(md); md.getUserMedia = async (c) => { const st = await gum(c); window.__streams.push(st); return st; }; const f = window.fetch; window.fetch = (u, o) => { if (String(u).includes("/api/assets") && o?.body) window.__sent.push({ size: o.body.size ?? o.body.length ?? 0 }); return f(u, o); }; } window.__csp = []; document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(e.violatedDirective + " " + e.blockedURI));' });
-    await send('Fetch.enable', { patterns: [`*/api/content/${ID}*`, '*/api/assets*'].map((urlPattern) => ({ urlPattern })) });
-    await send('Network.setCookie', { name: SESSION_COOKIE, value: server.key, url: base, httpOnly: true, sameSite: 'Strict' });
-    await send('Network.setCookie', { name: 'ui', value: '3', url: base, httpOnly: true, sameSite: 'Strict' });
+    attach = async () => {
+      ({ targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' }));
+      const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+      send = (m, p = {}) => cdp.send(m, p, sessionId);
+      await send('Page.enable');
+      await send('Runtime.enable');
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__streams = []; window.__sent = []; if (navigator.mediaDevices) { const md = navigator.mediaDevices; const gum = md.getUserMedia.bind(md); md.getUserMedia = async (c) => { const st = await gum(c); window.__streams.push(st); return st; }; const f = window.fetch; window.fetch = (u, o) => { if (String(u).includes("/api/assets") && o?.body) window.__sent.push({ size: o.body.size ?? o.body.length ?? 0 }); return f(u, o); }; } window.__csp = []; document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(e.violatedDirective + " " + e.blockedURI));' });
+      await send('Fetch.enable', { patterns: [`*/api/content/${ID}*`, '*/api/assets*'].map((urlPattern) => ({ urlPattern })) });
+      await send('Network.setCookie', { name: SESSION_COOKIE, value: server.key, url: base, httpOnly: true, sameSite: 'Strict' });
+      await send('Network.setCookie', { name: 'ui', value: '3', url: base, httpOnly: true, sameSite: 'Strict' });
+    };
+    await attach();
   });
   after(async () => { await browser?.close().catch(() => {}); for (const end of teardown) await end(); });
 
@@ -334,5 +395,93 @@ describe('v5 Record in the browser', { skip }, () => {
     assert.deepEqual(small, []);
     await cleanPage();
     await shot('record-lines-390');
+  });
+
+  it('a tab that dies while recording: the take is offered again, Keep it gives one that plays, and it is saved like any take', async () => {
+    await open();
+    await press('input[data-source="camera"]');
+    await recordAndLeaveRunning(4500);
+    await dieAndReopen();
+    await wait('document.querySelector(".rec-found-slip") !== null');
+    assert.match(await text('.rec-found-say'), /^A take from \d\d:\d\d \(0:0[3-6]\) was not saved\.$/);
+    assert.equal(uploads.length, 0, 'nothing was sent');
+    await shot('record-found-1440');
+
+    const whole = await readAsTake(await storedTake(false), 'whole');
+    assert.equal(whole.header, undefined, 'the browser writes no length, stopped or not');
+    assert.ok(whole.sound >= 3 && whole.picture >= 3, `sound ${whole.sound} s, picture ${whole.picture} s`);
+    assert.ok(Math.abs(whole.joined - 3) < 0.25, `joined ${whole.joined} s`);
+    const cut = await readAsTake(await storedTake(true), 'cut');
+    assert.ok(cut.sound >= 3 && cut.picture >= 3, `cut: sound ${cut.sound} s, picture ${cut.picture} s`);
+
+    await press('[data-found="keep"]');
+    await wait('document.querySelector("#rec-media") !== null');
+    assert.equal(await evalJs('document.querySelector("#rec-media").tagName'), 'VIDEO');
+    assert.equal(await evalJs('document.querySelector(".rec-found-slip")'), null);
+    await evalJs('(() => { const v = document.querySelector("#rec-media"); v.muted = true; return v.play(); })()');
+    await wait('document.querySelector("#rec-media").currentTime >= 3', 30_000);
+    await shot('record-found-kept-1440');
+    await press('#rec-consent');
+    await press('[data-act="use"]');
+    await wait('document.body.innerText.includes("Saved with this video")');
+    assert.equal(uploads.at(-1).query.kind, 'take_video');
+    assert.ok((await sentSize()) > 0);
+    await cleanPage();
+    await dieAndReopen();
+    await sleep(800);
+    assert.equal(await evalJs('document.querySelector(".rec-found-slip")'), null, 'saved: the pieces are gone');
+  });
+
+  it('Throw it away asks once; after yes the take is gone for good', async () => {
+    await open();
+    await recordAndLeaveRunning(2000);
+    await dieAndReopen();
+    await wait('document.querySelector(".rec-found-slip") !== null');
+    await press('[data-found="throw"]');
+    await wait('document.querySelector(".rec-found-ask") !== null');
+    assert.equal(await evalJs('document.activeElement.dataset.found'), 'throw-cancel', 'the safe answer has the focus');
+    await shot('record-found-ask-1440');
+    await press('[data-found="throw-cancel"]');
+    await wait('document.querySelector(".rec-found-slip") !== null');
+    await press('[data-found="throw"]');
+    await wait('document.querySelector(".rec-found-ask") !== null');
+    await press('[data-found="throw-yes"]');
+    await wait('document.querySelector(".rec-found").children.length === 0');
+    await dieAndReopen();
+    await sleep(800);
+    assert.equal(await evalJs('document.querySelector(".rec-found-slip")'), null);
+  });
+
+  it('a take that another tab is recording is not offered', async () => {
+    await open();
+    await recordAndLeaveRunning(2000);
+    const first = { send, targetId };
+    await attach();
+    await go();
+    await sleep(1500);
+    assert.equal(await evalJs('document.querySelector(".rec-found-slip")'), null);
+    await browser.cdp.send('Target.closeTarget', { targetId });
+    ({ send, targetId } = first);
+    await press('[data-act="stop"]');
+    await wait('document.querySelector("#rec-media") !== null');
+  });
+
+  it('at 390 px the strip and its question fit, with buttons 48 px high', async () => {
+    await open(390, 800);
+    await recordAndLeaveRunning(1500);
+    await browser.cdp.send('Target.closeTarget', { targetId });
+    await attach();
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 800, deviceScaleFactor: 1, mobile: false });
+    await go();
+    await wait('document.querySelector(".rec-found-slip") !== null');
+    const low = () => evalJs('[...document.querySelectorAll(".rec-found button")].filter((b) => b.offsetHeight < 48).map((b) => b.textContent)');
+    assert.deepEqual(await low(), []);
+    assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true);
+    await shot('record-found-390');
+    await press('[data-found="throw"]');
+    await wait('document.querySelector(".rec-found-ask") !== null');
+    assert.deepEqual(await low(), []);
+    await shot('record-found-ask-390');
+    await cleanPage();
   });
 });

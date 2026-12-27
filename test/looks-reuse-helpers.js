@@ -69,7 +69,7 @@ export function stageTimelineSha(bytes) {
 /** The shortened first lines, a split layout (a 3D shot may open the video): line s1 and s2 are one second long on the board. */
 export const shortLines = (p) => ({
   ...p,
-  scenes: p.scenes.map((s, i) => (i === 0 ? { ...s, narration: 'Hello there.' } : i === 1 ? { ...s, narration: 'Quick note.' } : s)),
+  scenes: p.scenes.map((s, i) => (i === 0 ? { ...s, narration: 'Hello DeepSeek.' } : i === 1 ? { ...s, narration: 'Quick UPI.' } : s)),
   presenter: { ...p.presenter, layout: 'split' },
 });
 

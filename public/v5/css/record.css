@@ -77,3 +77,11 @@
 @media (hover: none), (max-width: 640px) { .rec-keys { display: none; } }
 /* In the prompter the hint how to say a line must not look like words to read out. */
 .rec-ptext .rec-pline .rec-cue { font-size: 20px; line-height: 1.4; }
+/* A take that was recorded and never saved (found.view.js): a paper slip with a red edge, above everything else. */
+.rec-found { display: flex; flex-direction: column; gap: 8px; }
+.rec-found:not(:empty) { margin: 0 0 12px; }
+.rec-found-slip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 16px 12px; background: var(--card); box-shadow: var(--sh-flat); border-left: 6px solid var(--red); }
+.rec-found-say { margin: 0; flex: 1 1 260px; font-size: var(--fs-body); font-weight: 900; }
+.rec-found-slip .rec-hint { flex: 1 0 100%; color: var(--red); }
+.rec-found-ask { border-left: 6px solid var(--red); }
+@media (hover: none), (max-width: 640px) { .rec-page .rec-found .btn { min-height: 48px; } }
