@@ -63,6 +63,7 @@ async function shot(page, name) {
   const dir = process.env.ASM_SHOTS_DIR;
   if (!dir) return;
   fs.mkdirSync(dir, { recursive: true });
+  await sleep(350); // after a jump the page is painted in parts
   const image = await page.send('Page.captureScreenshot', { format: 'jpeg', quality: 82 });
   fs.writeFileSync(path.join(dir, `${name}.jpg`), Buffer.from(image.data, 'base64'));
 }
@@ -118,6 +119,7 @@ test('the first edit on Edit: asked, heard, cut, undone; places opened; keyboard
     await slipSays(page, '8 lines out, you kept 2.', 60_000);
     assert.equal(app.writes.length, 1);
     assert.equal(kept(app), all - 8);
+    assert.equal(await page.evalJs('(() => { const b = document.querySelector("[data-first=undo]").getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; })()'), true, 'what happened is in view');
     await top(page);
     await shot(page, '1440-done');
     await click(page, '[data-first="undo"]');
@@ -168,9 +170,9 @@ test('the first edit on Edit: asked, heard, cut, undone; places opened; keyboard
       await page.go(`#/edit/${ID}`, READY);
       await sleep(900);
       assert.ok(await sideways(page) <= 0, 'sideways');
+      await shot(page, `${width}-top`);
       const first = await page.evalJs('(() => { const box = (q) => document.querySelector(q).getBoundingClientRect(); const row = [...document.querySelectorAll(".ehead .row > .btn, .ehead .emore > summary")].map((b) => b.getBoundingClientRect()); return { cut: Math.round(box("[data-first=\\"cut:again\\"]").bottom), captions: box("#e-fold").top > box("#e-doc").bottom - 1, over: row.some((a, i) => row.some((b, j) => i < j && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1)), cutText: [...document.querySelectorAll(".ehead .row .btn")].filter((b) => b.scrollWidth > b.clientWidth + 1).length }; })()');
       assert.deepEqual({ ...first, cut: first.cut <= 844 || width < 390 ? true : first.cut }, { cut: true, captions: true, over: false, cutText: 0 });
-      await shot(page, `${width}-top`);
       await page.evalJs('document.querySelector("#e-first").scrollIntoView({ block: "start" })');
       await sleep(300);
       await shot(page, `${width}-asks`);

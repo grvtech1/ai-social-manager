@@ -13,8 +13,10 @@ const AROUND = 1.5; // s of the sentences round another telling
 
 /**
  * state(): { s, doc, clock }; into(selector, markup); select(selector); send(commands, after): one request in its turn, `after`
- * only when it was saved; undo(): one step back; draw(): the whole screen; drawText(): the text only; closeMore(): puts the More menu away; showAll(): the tab with
- * every line; find(selector): all of them; player: the page's (first.hear.js), with wait() while its preview is being made; heard(counts): how a listening went; make: first.offer.js; keepInOrder(): the parts of a narrow page; signal: the page goes away.
+ * only when it was saved; undo(): one step back; draw(): the whole screen; drawText(): the text only;
+ * closeMore(): puts the More menu away; showAll(): the tab with every line; find(selector): all of them; player: the page's
+ * (first.hear.js), with wait() while its preview is being made; heard(counts): how a listening went; make: first.offer.js;
+ * keepInOrder(): the parts of a narrow page; signal: the page goes away.
  */
 export function createFirst({ state, into, select, send, undo, draw, drawText, closeMore, showAll, find, player, heard, make, keepInOrder, signal }) {
   let done = null; // what the last answer did { kind, cut, kept, rev }: shown while one Undo takes exactly that back
@@ -45,7 +47,14 @@ export function createFirst({ state, into, select, send, undo, draw, drawText, c
   const lastDone = () => (done && done.rev === state().s.draft.rev ? done : null);
   const say = (text) => { const p = select('#e-firstsay'); if (p) p.textContent = text; };
   const offer = createOffer({ make, state, draw: () => drawSlip(), signal });
-  const drawSlip = () => { const m = model(); into('#e-first', m ? slipView(m, { done: lastDone(), busy, confirm, lost, hear: hearing(), hearing: hear.slip() }) : offer.now() ? offerView(offer.now(), offer.state()) : ''); keepInOrder(); select('#e-first')?.classList.toggle('stays', Boolean(hear.slip())); };
+  function drawSlip() {
+    const m = model();
+    const old = m ? null : offer.now();
+    const opts = { done: lastDone(), busy, confirm, lost, hear: hearing(), hearing: hear.slip() };
+    into('#e-first', m ? slipView(m, opts) : old ? offerView(old, offer.state()) : '');
+    select('#e-first')?.classList.toggle('stays', Boolean(opts.hearing));
+    keepInOrder();
+  }
   /** The pressed button is gone with its question: the focus goes to the first button that is there. */
   const focusOn = (...names) => {
     if (document.activeElement !== document.body && document.activeElement !== null) return;
@@ -79,11 +88,14 @@ export function createFirst({ state, into, select, send, undo, draw, drawText, c
     },
     ended(h, all) {
       if (h.kind !== 'one') heard({ kind: h.kind, lines: h.pieces.length, heard: heardLines(h).length, kept: h.kept.length, seconds: Math.round(h.seconds.reduce((n, s) => n + s, 0)), ended: all });
+      // The slip was held in view while it played: what happened, and its Undo, must be seen where he is now.
+      const show = () => { if (h.kind !== 'one') select('#e-first')?.scrollIntoView?.({ block: 'nearest' }); };
       const open = model()?.questions.find((q) => q.kind === h.kind)?.ids;
       const { drop, keep } = all && open ? answerOf(h, open) : { drop: [], keep: [] };
-      if (drop.length + keep.length) { asked(answerCommands({ drop, keep }), { kind: h.kind, cut: drop.length, kept: keep.length }); return; }
+      if (drop.length + keep.length) { asked(answerCommands({ drop, keep }), { kind: h.kind, cut: drop.length, kept: keep.length }).then(show); return; }
       if (h.kind === 'out') drawText();
       drawSlip();
+      show();
       focusOn(`hear:${h.kind}`, ...firstButton());
     } });
   const asked = async (commands, result) => { await answer(commands, result); focusOn('undo', ...firstButton()); };
