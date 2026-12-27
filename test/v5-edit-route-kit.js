@@ -41,6 +41,7 @@ export const button = (dataset, extra = {}) => ({ dataset, id: '', disabled: fal
  * over.reads: more answers, by address (one that throws is a read that failed).
  * over.files: his files, as a file over his words needs them (over-words.js overFile).
  * over.proposal(state): what GET .../editor/proposal answers ("Ask for changes"); its ticked commands are really applied. over.running: another wish of this video is at work.
+ * over.canvas(): the canvas the page measures its letters with; without it they are only counted.
  * over.realCommands: false = every command is just counted (no package change).
  */
 export function server(over = {}) {
@@ -167,7 +168,7 @@ export async function open(t, over = {}) {
   const app = server(over);
   const saved = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch, requestAnimationFrame: globalThis.requestAnimationFrame, cancelAnimationFrame: globalThis.cancelAnimationFrame };
   const frames = [];
-  globalThis.document = { activeElement: null, body: { name: 'body' }, querySelector: () => ({ content: 't' }), addEventListener: keys.addEventListener, removeEventListener: keys.removeEventListener, createElement: () => place() };
+  globalThis.document = { activeElement: null, body: { name: 'body' }, querySelector: () => ({ content: 't' }), addEventListener: keys.addEventListener, removeEventListener: keys.removeEventListener, createElement: (tag) => (tag === 'canvas' && over.canvas ? over.canvas() : place()) };
   view.ownerDocument = globalThis.document;
   globalThis.window = win;
   globalThis.fetch = app.fetch;
