@@ -182,6 +182,8 @@ const PHONE_BLOCKED = [
   [/^\/api\/content\/[^/]+\/editor\/pacing\/dismiss$/, 'write', 'Dismiss hints at the laptop.'],
   // P1C: the AI first pass (and taking it back) edits the whole draft at once: the laptop's job, like Suggest edits.
   [/^\/api\/content\/[^/]+\/editor\/(?:ai-pass|cleanup)(\/undo)?$/, 'write'],
+  // The first edit from all takes: the AI may read his words, and every line is made again.
+  [/^\/api\/content\/[^/]+\/editor\/first\/make$/, 'write'],
   [/^\/api\/content\/[^/]+\/editor\/line-actions\/(compare|suggest|lock|apply|undo)$/, 'write'],
   // Asking for AI clips sends the shots to Kaggle (stopping a run is fine from the phone).
   [/^\/api\/content\/[^/]+\/ai-clips$/, 'write'],
@@ -275,7 +277,7 @@ export function createRefusalAudit(db, { now = Date.now, windowMs = 60_000, maxK
 // voice.* are here because retrying them from the phone would attempt to upload the creator's
 // reference clip (which lives on the laptop's disk only) or run the IndicF5 kernel against it.
 // reels.render: accesses local project folder + voice files; runs HyperFrames locally.
-export const LAPTOP_ONLY_JOBS = new Set(['content.storyboard', 'takes.transcribe', 'takes.from_recording', 'content.edit_chat', 'content.edit_propose', 'aiclips.dispatch', 'screen.analyze', 'voice.transliterate', 'voice.dispatch', 'voice.poll', 'fullai.next', 'reels.render', 'engine.reels' /* R3-PORT */, 'riso.voice.dispatch', 'riso.voice.poll', 'riso.voice.collect', 'riso.timeline', 'riso.stills', 'riso.from_content', 'riso.pick', 'riso.render', 'riso.gate', 'shot.render' /* P1D: a page capture */]);
+export const LAPTOP_ONLY_JOBS = new Set(['content.storyboard', 'takes.transcribe', 'takes.from_recording', 'content.edit_chat', 'content.edit_propose', 'editor.first-edit', 'aiclips.dispatch', 'screen.analyze', 'voice.transliterate', 'voice.dispatch', 'voice.poll', 'fullai.next', 'reels.render', 'engine.reels' /* R3-PORT */, 'riso.voice.dispatch', 'riso.voice.poll', 'riso.voice.collect', 'riso.timeline', 'riso.stills', 'riso.from_content', 'riso.pick', 'riso.render', 'riso.gate', 'shot.render' /* P1D: a page capture */]);
 /** The first PHONE_BLOCKED entry that refuses this request from a phone ([re, kind] or [re, kind, sentence]), or null. */
 export function phoneBlockEntry(method, pathname) {
   const write = !['GET', 'HEAD'].includes(method);

@@ -85,6 +85,8 @@ export const FIRST = Object.freeze({
     none: 'The app uses simple rules. Nothing is sent.',
   }),
   making: 'Making it from {n} takes. You can stay here.',
+  makeSlow: 'The first edit is still being made. Open this video again later to see it.',
+  makeUnknown: 'The app did not answer. The first edit may still be being made. Open this video again to see it.',
   makeFailed: 'The first edit was not made. Your edit is as it was. Try again.',
   everything: 'Start from everything I said',
   everythingAsk: 'Put every line back? The first edit goes, and so do your answers and the lines you cut yourself. One Undo brings them back.',
