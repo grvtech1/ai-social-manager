@@ -113,7 +113,7 @@ export function registerPresenter(router, ctx) {
   router.post('/api/content/:id/clips', async (req, res, { id }) => {
     const b = await readJson(req);
     assertPlanSeen(currentVersion(db, id) ?? {}, b.versionId);
-    ok(res, setSceneClip(db, getSettings(), id, { sceneId: String(b.sceneId ?? ''), kind: String(b.kind ?? ''), assetId: b.assetId || null, prompt: b.prompt ? String(b.prompt).slice(0, AI_PROMPT_MAX) : null }));
+    ok(res, setSceneClip(db, getSettings(), id, { sceneId: String(b.sceneId ?? ''), kind: String(b.kind ?? ''), assetId: b.assetId || null, prompt: b.prompt ? String(b.prompt).slice(0, AI_PROMPT_MAX) : null, clipStart: b.clipStart ?? null, clipEnd: b.clipEnd ?? null }));
   });
 
   // ---- Real web pages (page B-roll) ----

@@ -1,0 +1,91 @@
+/* UI3, one line of the video on Make: "Use my own file" (a sheet with the file taped on it), the AI clip words under
+   "Make this shot", and "Other tries" of the voice (one slip for each sentence). Prefixes: lf-, cw-, tr-. No inline styles. */
+.lf-way, .cw, .cw-flow { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.lf-done { width: fit-content; max-width: 100%; padding: 6px 10px; background: var(--ok-bg); border-left: 5px solid var(--green); box-shadow: var(--sh-flat); font-size: var(--fs-help); font-weight: 700; }
+.cw { padding: 8px 0 10px; border-bottom: 1.5px dashed var(--dash); }
+.cw-said { font-size: var(--fs-help); font-weight: 700; }
+
+.lf-dlg { width: min(720px, calc(100vw - 24px)); max-height: calc(100vh - 32px); margin: auto; padding: 0; border: 0; border-radius: var(--r); background: var(--paper); box-shadow: var(--sh); color: var(--ink); overflow: auto; }
+.lf-dlg::backdrop { background: rgba(22, 20, 15, .42); }
+.lf-dlg .btn { min-height: 44px; }
+.lf-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 22px 0; }
+.lf-top h2 { font-size: 22px; font-weight: 900; letter-spacing: -.02em; line-height: 1.15; }
+.lf-plays { padding: 4px 22px 0; color: var(--ink2); }
+#lf-see, #lf-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px 22px 0; }
+#lf-see:empty, #lf-form:empty { display: none; }
+.lf-note, .lf-add span { font-size: var(--fs-help); color: var(--ink2); }
+.lf-empty { padding: 14px 16px; background: var(--card); box-shadow: var(--sh-flat); }
+.lf-list { border: 0; min-width: 0; }
+.lf-list legend { font-size: var(--fs-help); font-weight: 900; margin-bottom: 6px; }
+.lf-list ul { display: grid; gap: 4px; max-height: 232px; overflow: auto; padding: 2px; list-style: none; }
+.lf-file { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 44px; padding: 6px 12px; background: var(--card); box-shadow: var(--sh-flat); border-left: 5px solid transparent; cursor: pointer; }
+.lf-file.on { border-left-color: var(--accent); background: var(--warn-soft); }
+.lf-name { overflow-wrap: anywhere; font-weight: 700; font-size: 14px; }
+.lf-kind { font-size: var(--fs-help); color: var(--muted); white-space: nowrap; }
+/* the chosen file, taped onto the sheet */
+.lf-print { position: relative; justify-self: center; max-width: 100%; margin-top: 10px; padding: 8px; background: var(--card); box-shadow: var(--sh); }
+.lf-print::before { content: ""; position: absolute; top: -10px; left: 50%; width: 92px; height: 20px; margin-left: -46px; background: rgba(247, 223, 46, .72); transform: rotate(-2deg); }
+.lf-print video, .lf-print img { display: block; max-width: 100%; max-height: 300px; }
+.lf-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.lf-time, .lf-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.lf-time > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.lf-time label, .lf-field span { font-size: var(--fs-help); font-weight: 700; }
+.lf-time input, .lf-field select { min-height: 44px; padding: 8px 10px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); color: var(--ink); font: inherit; }
+.lf-time input { width: 110px; min-width: 0; }
+.lf-field select { width: 100%; }
+.lf-fixed { font-weight: 700; }
+.lf-length p { font-size: var(--fs-help); color: var(--ink2); }
+.lf-warn { padding: 8px 12px; background: var(--warn-bg); color: var(--warn-ink); font-size: var(--fs-help); font-weight: 700; }
+#lf-foot { display: grid; gap: 8px; padding: 14px 22px 20px; }
+.lf-acts { display: flex; justify-content: flex-end; }
+.lf-bad { color: var(--red); font-weight: 700; font-size: 14px; }
+.lf-bad span { display: block; color: var(--ink2); font-weight: 400; }
+.lf-ask, .tr-ask { display: grid; gap: 10px; padding: 12px 14px; background: var(--warn-soft); border: 1.5px solid var(--warn-soft-line); }
+.lf-ask p, .tr-ask p { font-weight: 700; }
+.lf-ask .acts, .tr-ask .acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+
+/* other tries of the voice, under the voice row */
+.tr-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 10px; }
+.tr-head .btn { min-height: 44px; }
+.tr { margin-top: 10px; padding: 14px 18px 18px; background: var(--paper); box-shadow: var(--sh); border-radius: var(--r); }
+.tr h3 { font-size: 18px; font-weight: 900; }
+.tr-unit { min-width: 0; margin-top: 12px; padding: 10px 14px 12px; border: 0; background: var(--card); box-shadow: var(--sh-flat); }
+.tr-unit legend { float: left; width: 100%; font-size: var(--fs-help); font-weight: 900; }
+.tr-words { clear: both; padding: 2px 0 8px; overflow-wrap: anywhere; }
+.tr-unit ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 10px; list-style: none; }
+.tr-take { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; padding: 8px 10px; border: 1.5px dashed var(--dash); }
+.tr-take label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+.tr-take input { width: 20px; height: 20px; }
+.tr-now { padding: 0 6px; border: 2px solid var(--green); font-size: var(--fs-min); font-weight: 900; text-transform: uppercase; }
+.tr-heard { font-size: var(--fs-help); color: var(--ink2); overflow-wrap: anywhere; }
+.tr-take audio { width: 100%; min-width: 0; height: 40px; }
+.tr-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 16px; margin-top: 10px; }
+.tr-foot p[role="status"] { font-weight: 700; }
+.tr-foot .mk-err { flex: 1 0 100%; }
+
+/* Script: a new line for something he shows, a slip under the lines */
+.al-way { margin-top: 12px; }
+.al-way .btn { min-height: 44px; }
+.al { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 12px; padding: 14px 16px 16px; background: var(--card); box-shadow: var(--sh-flat); border-left: 5px solid var(--accent); }
+.al h4 { font-size: var(--fs-body); font-weight: 900; }
+.al .btn { min-height: 44px; }
+.al .acts { display: flex; flex-wrap: wrap; gap: 10px; }
+.al-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.al-field span { font-size: var(--fs-help); font-weight: 700; }
+.al-field textarea, .al-field select, .al-field input { width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); color: var(--ink); font: inherit; }
+.al-field textarea { resize: vertical; }
+.al-note { font-size: var(--fs-help); color: var(--ink2); }
+.al-print { justify-self: start; max-width: 100%; padding: 8px; background: var(--card); box-shadow: var(--sh); }
+.al-print video, .al-print img { display: block; max-width: 100%; max-height: 240px; }
+
+@media (max-width: 640px) {
+  .lf-top { padding: 14px 14px 0; }
+  .lf-plays { padding: 4px 14px 0; }
+  #lf-see, #lf-form { padding: 10px 14px 0; }
+  #lf-foot { padding: 12px 14px 16px; }
+  .lf-acts .btn { width: 100%; justify-content: center; }
+  .lf-file { grid-template-columns: auto minmax(0, 1fr); }
+  .lf-kind { grid-column: 2; white-space: normal; }
+  .lf-times { grid-template-columns: minmax(0, 1fr); }
+  .tr { padding: 12px; }
+}

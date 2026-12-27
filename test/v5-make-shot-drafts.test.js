@@ -180,6 +180,6 @@ test('"Clear my typing" empties the box, forgets the typing and drops the notice
   s.box.ui = { ...s.box.ui, shotNotes: { [L2()]: 'restored' } };
   s.actions.discardShotDraft(L2());
   assert.equal(s.kept.map.size, 0);
-  assert.equal(s.box.ui.shotTexts[L2()], '');
+  assert.equal(s.box.ui.shotTexts[L2()] ?? '', '');
   assert.equal(s.box.ui.shotNotes[L2()], undefined);
 });

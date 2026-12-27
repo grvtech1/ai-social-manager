@@ -65,6 +65,10 @@ export const scriptApi = (api) => Object.freeze({
   compareStart: (body) => api('POST', '/api/ai/compare', body),
   compareRun: (runId) => api('GET', `/api/ai/compare/${enc(runId)}`),
   comparePick: (runId, label) => api('POST', `/api/ai/compare/${enc(runId)}/pick`, { label }),
+  // A new line for something he shows (ctl.add-line.js): the files of this video, its script, and the save as one new version.
+  files: (id) => api('GET', `/api/assets?content_id=${enc(id)}`),
+  detail: (id) => api('GET', `/api/content/${enc(id)}`),
+  savePackage: (id, pkg, versionId, note) => api('PUT', `/api/content/${enc(id)}/package`, { package: pkg, note, expectedVersionId: versionId }),
   // His answer to "What was wrong?" (src/web/api-learning.js): kept with the video, then its subject; the rules it suggests, used only after his Yes.
   feedback: (id, { rating, text }) => api('POST', `/api/content/${enc(id)}/feedback`, { rating, ...(text ? { text } : {}) }),
   feedbackPick: (fid, tag) => api('POST', `/api/feedback/${enc(fid)}/pick`, { tag }),

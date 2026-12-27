@@ -76,12 +76,8 @@ function shotActions(ctx, run, undoPick) {
     ctx.set({ threeAction: { ...ctx.ui.threeAction, [l.lineId]: action } });
     ctx.draw();
   }
-  /** What he typed in the "What the clip shows" box: only for a clip line the script wrote no shot for. */
-  const typedShot = (lineId) => {
-    const line = lineNow(ctx, lineId);
-    const needs = line?.look === 'clip' && ctx.state.shots.some((s) => s.lineId === lineId && s.look === 'clip' && s.needsShot);
-    return needs ? ctx.ui.shotTexts?.[lineId] ?? null : null;
-  };
+  /** What he typed in the "What the clip shows" box of a clip line; null when he typed nothing: the words of the script then go. */
+  const typedShot = (lineId) => (lineNow(ctx, lineId)?.look === 'clip' ? ctx.ui.shotTexts?.[lineId] ?? null : null);
   const typeShot = (lineId, text) => {
     ctx.set({ shotTexts: { ...ctx.ui.shotTexts, [lineId]: String(text ?? '') } }); // no redraw: the box already shows it
     ctx.shotDrafts?.typed(lineId, text, lineNow(ctx, lineId)?.text); // W1.4: kept in the browser until the shot is sent
@@ -96,10 +92,10 @@ function shotActions(ctx, run, undoPick) {
     if ((ctx.ui.shotTexts?.[lineId] ?? '') === (words ?? '')) ctx.shotDrafts?.forget(lineId);
     ctx.set({ shotNotes: withoutNote(lineId) });
   };
-  /** "Use the saved version": the box goes back to empty (nothing is saved for it), the kept typing and the notice go. */
+  /** "Use the saved version": the box goes back to the words of the script (or empty), the kept typing and the notice go. */
   function discardShotDraft(lineId) {
     ctx.shotDrafts?.forget(lineId);
-    ctx.set({ shotTexts: { ...ctx.ui.shotTexts, [lineId]: '' }, shotNotes: withoutNote(lineId) });
+    ctx.set({ shotTexts: Object.fromEntries(Object.entries(ctx.ui.shotTexts ?? {}).filter(([k]) => k !== lineId)), shotNotes: withoutNote(lineId) });
     ctx.draw();
     ctx.$('#mk-shot-text')?.focus();
   }

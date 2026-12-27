@@ -12,8 +12,9 @@ import { versionActions } from './ctl.versions.js';
 import { waysActions } from './ctl.ways.js';
 import { tellActions } from './ctl.tell.js';
 import { twoActions } from './ctl.two.js';
+import { addLineActions } from './ctl.add-line.js';
 
-const isBusy = (u) => u.lineBusy !== null || u.hookBusy || u.askBusy || u.stateBusy || u.planning || u.noteBusy || u.editBusy || u.old.busy !== '' || u.ways.busy || u.tell.busy || u.two.busy;
+const isBusy = (u) => u.lineBusy !== null || u.hookBusy || u.askBusy || u.stateBusy || u.planning || u.noteBusy || u.editBusy || u.old.busy !== '' || u.ways.busy || u.tell.busy || u.two.busy || Boolean(u.addLine?.busy);
 
 export function createScriptController(deps) {
   const ctx = createContext(deps);
@@ -33,6 +34,7 @@ export function createScriptController(deps) {
   const versions = versionActions(ctx, () => changed('old'));
   const ways = waysActions(ctx, changed);
   const two = twoActions(ctx, looks, () => tells.offer('two'));
+  const added = addLineActions(ctx, () => changed(null)); // nothing was wrong: only the new line's look is planned
 
   /** Undo has one button for every AI pick: the hook pick's id goes to the hook, the rest are look plans. */
   const undo = (pickId) => (pickId && pickId === ctx.state?.hookPick?.undoId ? hooks.undoHook(pickId) : looks.undoLooks(pickId));
@@ -127,6 +129,13 @@ export function createScriptController(deps) {
     twoKeep: two.keep,
     twoConfirm: two.confirm,
     twoNone: two.none,
+    addOpen: added.open,
+    addClose: added.close,
+    addAgain: added.again,
+    addType: added.type,
+    addChoose: added.choose,
+    addKeep: added.keep,
+    addSave: added.save,
     fix,
     next,
   });
