@@ -23,6 +23,7 @@ import { frameReader } from '../src/media/footage-render-frames.js';
 import { renderFootageParts } from '../src/media/footage-render.js';
 import { locateBrowser } from '../src/media/cdp.js';
 import { runQc } from '../src/qc/run.js';
+import { assertBt709 } from './colour-helpers.js';
 
 const noFfmpeg = !ffmpegVersion() && 'FFmpeg not installed';
 const PERSON = path.join(import.meta.dirname, 'fixtures', 'fake-rvm-person-worker.mjs');
@@ -197,6 +198,7 @@ test('after a change of the captions only, the effects drawn before are used aga
   const first = await render(made, { draw });
   assert.deepEqual(first.notes.filter((n) => !n.drawn), [], first.lines.join('\n'));
   assert.ok(pictures > 0, 'the first render draws');
+  await assertBt709(first.file); // the finished video says BT.709 in all three tags
   pictures = 0;
   const captions = { ...made.settings.captions, highlightStyle: 'box' };
   const second = await render({ ...made, settings: { ...made.settings, captions } }, { draw });

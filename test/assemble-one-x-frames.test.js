@@ -30,17 +30,17 @@ test('joinArgs: every part with planned frames is held to exactly those frames a
 test('joinArgs: a part without planned frames is joined as before (no trim) and the other joins keep their arguments', () => {
   const legacy = [{ file: 'a.mp4', in: 0, out: 1 }, { file: 'b.mp4', in: 2.0333, out: 3.5 }, { file: 'a.mp4', in: 4.1, out: 5, f0: 123, f1: 150 }];
   assert.doesNotMatch(graphOf(joinArgs(legacy, FACTS, 'o.mp4')), /trim=end_frame/);
-  assert.equal(digest(joinArgs(legacy, FACTS, 'o.mp4', {})), '8c19b643ac4a9dc0', 'legacy join: arguments as before the change');
+  assert.equal(digest(joinArgs(legacy, FACTS, 'o.mp4', {})), '1ee291b6f7666b86', 'legacy join: arguments as before the change');
   // Joins that already held every part to its frames (a batch, his pace): arguments as captured before the change.
-  // All four taken again on 27 Dec: the graph ends with the BT.709 conversion and tag, nothing else differs.
+  // All four taken again on 27 Dec: each take is converted and tagged BT.709 before the concat, nothing else differs.
   const planned = [
     { file: 'a.mp4', in: 0, out: 1, f0: 0, f1: 29, frames: 29 },
     { file: 'b.mp4', in: 2, out: 3.5, f0: 60, f1: 105, frames: 45 },
     { file: 'a.mp4', in: 4.1, out: 5 },
   ];
-  assert.equal(digest(joinArgs(planned, FACTS, 'o.mkv', { batch: true })), '046b210186bdac36');
-  assert.equal(digest(joinArgs(planned, FACTS, 'o.mkv', { batch: true, speed: 1.05 })), '8485612fb4f2aaab');
-  assert.equal(digest(joinArgs(planned, FACTS, 'o.mkv', { speed: 1.04 })), '2e27649cf2bd4c6b');
+  assert.equal(digest(joinArgs(planned, FACTS, 'o.mkv', { batch: true })), 'dbb37d515d04aa24');
+  assert.equal(digest(joinArgs(planned, FACTS, 'o.mkv', { batch: true, speed: 1.05 })), '7e30debfe47591fa');
+  assert.equal(digest(joinArgs(planned, FACTS, 'o.mkv', { speed: 1.04 })), '7fdf9ae7e1c2521f');
 });
 
 // --- real FFmpeg: every n mod 3 x f0 mod 3 in one 1x join ---
