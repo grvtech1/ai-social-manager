@@ -22,12 +22,11 @@ export function onScreenView(row, { hand = false, locked = false } = {}) {
   if (row.hide) return html`<div class="capline"><span class="sh">${CS.onScreen}</span><p>${CS.hidden}</p><div class="cap-acts"><button type="button" class="btn sm" id="e-cap-hide" data-cs="hide">${CS.show}</button></div></div>`;
   const shift = row.shift ?? 0;
   const held = (limit) => (shift === limit ? html` aria-disabled="true"` : '');
-  const when = html`<div class="cap-move" role="group" aria-label="${CS.when}"><span class="sh">${CS.when}</span><p class="cap-help">${shiftWords(shift)}</p>
-<div class="cap-acts"><button type="button" class="btn sm" data-cs="earlier"${held(-MAX_SHIFT)}>${CS.earlier}</button><button type="button" class="btn sm" data-cs="later"${held(MAX_SHIFT)}>${CS.later}</button>${shift ? html`<button type="button" class="btn sm" data-cs="unmove">${CS.unmove}</button>` : ''}</div></div>`;
+  const move = html`<span class="cap-move" role="group" aria-label="${CS.when}"><button type="button" class="btn sm" id="e-cap-earlier" data-cs="earlier"${held(-MAX_SHIFT)}>${CS.earlier}</button><button type="button" class="btn sm" id="e-cap-later" data-cs="later"${held(MAX_SHIFT)}>${CS.later}</button></span>`;
   return html`<div class="capline"><label class="sh" for="e-cap-text">${CS.onScreen}</label>
 <textarea id="e-cap-text" rows="1" maxlength="400" spellcheck="false" aria-label="${CS.onScreenField}" aria-describedby="e-cap-help" data-cap-row="${row.id}">${row.text}</textarea>
-<div class="cap-acts"><button type="button" class="btn sm k" id="e-cap-save" data-cs="save"${row.check ? '' : html` hidden`}>${row.check ? CS.keep : CS.save}</button>${back}<button type="button" class="btn sm" id="e-cap-hide" data-cs="hide">${CS.hide}</button></div>
-<p class="cap-help${row.check ? ' warn' : ''}" id="e-cap-help">${row.check ? CS.checkWhy : CS.voiceStays}</p>${when}</div>`;
+<div class="cap-acts"><button type="button" class="btn sm k" id="e-cap-save" data-cs="save"${row.check ? '' : html` hidden`}>${row.check ? CS.keep : CS.save}</button>${back}<button type="button" class="btn sm" id="e-cap-hide" data-cs="hide">${CS.hide}</button>${move}</div>
+<p class="cap-help${row.check ? ' warn' : ''}" id="e-cap-help">${row.check ? CS.checkWhy : `${fmt(CS.shows, { how: shiftWords(shift) })} ${CS.voiceStays}`}</p></div>`;
 }
 
 /** The line of the Captions slip under the player: "Bold yellow, auto place". */

@@ -29,25 +29,25 @@ function noteOf(key, pkg) {
   return P.noteFacebook;
 }
 
-/** Why this platform cannot take the video now: { reason, fix } (reason '' = it can). */
+/** Why this platform cannot take the video now: { reason, fix, block } (reason '' = it can; block = the kind of reason, for a place with room for a few words). */
 function blockOf(key, { offered, enabled, accounts, media, posts }) {
   const name = P.platform[key];
-  if (!offered.includes(key) || !enabled.includes(key)) return { reason: P.switchedOff, fix: null };
-  if (accounts?.[key]?.status !== 'connected') return { reason: key === 'facebook' ? P.notConnectedFacebook : fmt(P.notConnected, { name }), fix: null };
+  if (!offered.includes(key) || !enabled.includes(key)) return { reason: P.switchedOff, fix: null, block: 'off' };
+  if (accounts?.[key]?.status !== 'connected') return { reason: key === 'facebook' ? P.notConnectedFacebook : fmt(P.notConnected, { name }), fix: null, block: 'account' };
   const mine = posts.filter((p) => p.platform === key);
-  if (mine.some((p) => p.state === 'published')) return { reason: fmt(P.alreadyPosted, { name }), fix: null };
-  if (mine.some((p) => UPLOADED_STATES.has(p.state))) return { reason: fmt(P.alreadyUploaded, { name }), fix: null };
-  if (mine.some((p) => UNFINISHED_STATES.has(p.state))) return { reason: fmt(P.notFinished, { name }), fix: null };
-  if (mine.some((p) => OPEN_STATES.has(p.state))) return { reason: fmt(P.alreadyScheduled, { name }), fix: null };
+  if (mine.some((p) => p.state === 'published')) return { reason: fmt(P.alreadyPosted, { name }), fix: null, block: 'posted' };
+  if (mine.some((p) => UPLOADED_STATES.has(p.state))) return { reason: fmt(P.alreadyUploaded, { name }), fix: null, block: 'uploaded' };
+  if (mine.some((p) => UNFINISHED_STATES.has(p.state))) return { reason: fmt(P.notFinished, { name }), fix: null, block: 'open' };
+  if (mine.some((p) => OPEN_STATES.has(p.state))) return { reason: fmt(P.alreadyScheduled, { name }), fix: null, block: 'scheduled' };
   if (key === 'facebook') {
     const fb = facebookBlock({ durationS: Number(media?.durationS), fbReady: Boolean(media?.fbReady), fbNeedsReview: Boolean(media?.fbNeedsReview) });
-    if (fb.blocked) return { reason: fb.fix === 'review' ? postExtra.fbCut.row : fb.reason, fix: fb.fix }; // the button is on this screen
+    if (fb.blocked) return { reason: fb.fix === 'review' ? postExtra.fbCut.row : fb.reason, fix: fb.fix, block: fb.fix }; // the button is on this screen
   }
-  return { reason: '', fix: null };
+  return { reason: '', fix: null, block: '' };
 }
 
 /**
- * The 3 rows (Instagram, YouTube, Facebook): { key, name, note, canPost, on, reason, fix }. A row that cannot post is Off and says why;
+ * The 3 rows (Instagram, YouTube, Facebook): { key, name, note, canPost, on, reason, fix, block }. A row that cannot post is Off and says why;
  * fix 'make' = the Facebook version can be made here, 'review' = he must watch and confirm it first.
  * Input: targets (the video's platforms), enabled (Settings), accounts (GET /api/accounts), media { durationS, fbReady, fbNeedsReview },
  * posts (this version's posts), pkg (the current package, for the notes).
@@ -55,9 +55,9 @@ function blockOf(key, { offered, enabled, accounts, media, posts }) {
 export function platformRows({ targets = [], enabled = [], accounts = null, media = {}, posts = [], pkg = null }) {
   const ctx = { offered: offeredOf(targets), enabled, accounts, media, posts };
   return Object.freeze(PLATFORM_ORDER.map((key) => {
-    const { reason, fix } = blockOf(key, ctx);
+    const { reason, fix, block } = blockOf(key, ctx);
     const canPost = reason === '';
-    return Object.freeze({ key, name: P.rowName[key], note: noteOf(key, pkg), canPost, on: canPost, reason, fix });
+    return Object.freeze({ key, name: P.rowName[key], note: noteOf(key, pkg), canPost, on: canPost, reason, fix, block });
   }));
 }
 

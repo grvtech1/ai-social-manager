@@ -113,9 +113,8 @@
 .pr-t.wrap { white-space: normal; }
 .pl-nums { font-weight: 700; }
 
-/* Edit: a platform that needs a fix says why under its label */
-#e-pmeta .fix { display: grid; gap: 2px; justify-items: start; flex: 1 0 100%; }
-#e-pmeta .fix-why { font-size: var(--fs-help); line-height: 1.4; color: var(--ink2); }
+/* Edit: a chip says why a platform cannot take the video, on two lines when it names three */
+#e-pmeta .chip { white-space: normal; }
 /* The repeat finding inside the one ruled paper: no second gap above its heading */
 .rv-folds > .rv-seen h3.sh { margin-top: 0; }
 .rv-folds > .rv-seen:first-child:has(.seen-list) { padding-top: 12px; } /* with the paper's own 4 px: the same 16 px as the card above */

@@ -143,9 +143,15 @@ test('withDraft: a new state with the draft and package of a command answer (the
 });
 
 
-test('readiness: the ready platforms in one chip, each blocked one as "needs a fix"; switched-off ones are left out', () => {
+test('readiness: the ready platforms in one chip, and one chip for each thing that keeps the video from a platform; switched-off ones are left out', () => {
   const rows = platformRows({ targets: ['instagram', 'youtube'], enabled: ['instagram', 'youtube', 'facebook'], accounts: { instagram: { status: 'connected' }, youtube: { status: 'connected' } }, media: { durationS: 54 } });
-  assert.deepEqual(readiness(rows), { ready: 'Instagram and YouTube ready', fixes: [{ text: 'Facebook needs a fix', why: rows[2].reason }] });
+  assert.deepEqual(readiness(rows), { ready: 'Instagram and YouTube ready', fixes: [{ text: 'Facebook not connected', done: false }] });
+  const all = { targets: ['instagram', 'youtube'], enabled: ['instagram', 'youtube', 'facebook'], accounts: Object.fromEntries(['instagram', 'youtube', 'facebook'].map((k) => [k, { status: 'connected' }])), media: { durationS: 54 } };
+  const chips = (over) => readiness(platformRows({ ...all, ...over }));
+  assert.deepEqual(chips({ accounts: {} }), { ready: '', fixes: [{ text: 'Instagram, YouTube, and Facebook not connected', done: false }] }, 'the same thing is said once');
+  assert.deepEqual(chips({ posts: [{ platform: 'instagram', state: 'published' }, { platform: 'youtube', state: 'scheduled' }] }), { ready: 'Facebook ready', fixes: [{ text: 'Posted on Instagram', done: true }, { text: 'Scheduled on YouTube', done: true }] }, 'what went out is no fault');
+  assert.deepEqual(chips({ media: { durationS: 132 } }).fixes, [{ text: 'Facebook needs a shorter cut', done: false }]);
+  assert.deepEqual(chips({ media: { durationS: 132, fbReady: true, fbNeedsReview: true } }).fixes, [{ text: 'Facebook cut not confirmed yet', done: false }]);
   const off = platformRows({ targets: ['youtube'], enabled: ['youtube'], accounts: { youtube: { status: 'connected' } }, media: {} });
   assert.deepEqual(readiness(off), { ready: 'YouTube ready', fixes: [] });
 });
