@@ -32,7 +32,7 @@ import { settingsFor } from './helpers.js';
 import { FILLED } from './editor-ai-pass-helpers.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { outputClock, pauseRules } from '../public/v5/features/edit/clock.model.js';
-import { pace } from './v5-mouse-pace.mjs';
+import { aim, pace } from './v5-mouse-pace.mjs';
 import { WAIT_MS } from '../public/v5/core/press-guard.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -140,7 +140,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     await pace(evalJs, selector);
     // The panel may have been replaced during the wait. Measure the current button just before the press.
     await wait(ready);
-    const box = await evalJs(`(() => { const e = ${target}; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const box = await aim(evalJs, selector);
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1, modifiers });
     if (inMore) await evalJs("document.querySelector('.emore')?.removeAttribute('open')");
   };
