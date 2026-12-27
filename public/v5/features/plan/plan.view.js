@@ -66,11 +66,14 @@ const startsSomething = (model) => !model.button.go && ['ready', 'changed'].incl
 /** The main button by itself: a link when its step is another screen, off with its reason, or the one press. */
 function buttonView(model, ui) {
   const b = model.button;
-  if (b.go === 'make') return html`<a class="btn y" data-focus="main" href="${makeHref(ui.id)}">${b.label}</a>`;
+  // one black button: while a question of a scene or of the whole plan is open, its yes is the black one
+  const asked = Boolean(ui.ask) && (ui.ask.kind === 'again' || (ui.ask.kind !== 'approve' && ui.ask.sceneId === ui.open));
+  const tone = asked ? '' : ' y';
+  if (b.go === 'make') return html`<a class="btn${tone}" data-focus="main" href="${makeHref(ui.id)}">${b.label}</a>`;
   const act = ['none', 'failed'].includes(model.state) ? 'make' : 'approve';
   const off = !b.on || ui.busy;
   const about = !b.on && b.why ? 'pl-why' : b.on && startsSomething(model) ? 'pl-start' : '';
-  return html`<button type="button" class="btn y" data-plan="${act}" data-focus="main"${off ? html` aria-disabled="true"` : ''}${ui.busy ? html` aria-busy="true"` : ''}${about ? html` aria-describedby="${about}"` : ''}>${b.label}</button>`;
+  return html`<button type="button" class="btn${tone}" data-plan="${act}" data-focus="main"${off ? html` aria-disabled="true"` : ''}${ui.busy ? html` aria-busy="true"` : ''}${about ? html` aria-describedby="${about}"` : ''}>${b.label}</button>`;
 }
 
 function dockView(model, ui) {
