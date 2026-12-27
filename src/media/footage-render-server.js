@@ -1,5 +1,5 @@
 // The one-job server of the effects render, on 127.0.0.1 only: the drawing page, the runtime's own files, the input
-// frame in hand and one drawn frame back. A random token in the path, the Host checked, every file listed by name, every
+// frames in hand and drawn frames back. A random token in the path, the Host checked, every file listed by name, every
 // drawn frame of one fixed size. Closed with the job. (The approach of src/reels/engine/lib/server.mjs.)
 import http from 'node:http';
 import fs from 'node:fs';
@@ -37,7 +37,7 @@ async function bodyOf(req, size) {
 
 /**
  * `input(key, n)`: the bytes of input `key` for video frame n, or null. `output(k, body)`: part frame k, drawn.
- * `expected()`: the k awaited now. `size`: the bytes of one frame. Resolves to { url, port, token, close() }.
+ * `expected()`: the k being drawn now (it and the one before may come). `size`: the bytes of one frame. Resolves to { url, port, token, close() }.
  */
 export function startPartServer({ size, input, output, expected }) {
   const files = listed();
@@ -58,7 +58,8 @@ export function startPartServer({ size, input, output, expected }) {
       if (req.method !== 'POST') return answer(res, 405, 'POST only');
       const body = await bodyOf(req, size);
       if (!body) return answer(res, 413, 'wrong size');
-      if (Number(drawn[1]) !== expected()) return answer(res, 409, 'not the frame awaited');
+      const behind = expected() - Number(drawn[1]); // 1: handed back while the page draws the next one
+      if (behind !== 0 && behind !== 1) return answer(res, 409, 'not the frame awaited');
       await output(Number(drawn[1]), body);
       return answer(res, 204);
     }

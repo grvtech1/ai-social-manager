@@ -83,6 +83,13 @@ function savedBefore(db, contentId, lineId, { line, seconds, route, origin }) {
   return savedShots(db, contentId).find(({ row, shot }) => same(shot) && sizeOf(row.path) === shot.master.bytes) ?? null;
 }
 
+/** A picture master made before 27 Dec holds BT.601 numbers and does not say so: picked again, it is made anew. */
+async function fromOldColours(route, file, probe) {
+  if (route !== 'riso-still') return false;
+  const info = await probe(file).catch(() => null);
+  return !info?.streams?.some((s) => s.codec_type === 'video' && s.color_space === 'bt709');
+}
+
 /** The facts of the master the app made. A probe that fails is said in the same plain words as any file the app cannot use: never the words of the tool, never a path. */
 async function factsOfMaster(probe, file, kind) {
   try {
@@ -132,7 +139,7 @@ export async function pickShot(ctx, contentId, lineId, { kind, versionId, file, 
     const sourceSha256 = (await hashFile(source.path, { capMs: SOURCE_HASH_CAP_MS })).sha256;
     const found = identityOf(kind, source, sourceSha256, { stage: early });
     const before = savedBefore(ctx.db, contentId, lineId, { line, seconds, route: found.route, origin: found.origin });
-    if (before) return Object.freeze({ assetId: before.row.id, state: 'saved', next: NEXT });
+    if (before && !(await fromOldColours(found.route, before.row.path, probe))) return Object.freeze({ assetId: before.row.id, state: 'saved', next: NEXT });
     fs.mkdirSync(paths.uploads, { recursive: true });
     await make(source, names.part, { seconds, signal, kind });
     const copy = await hashFile(names.part, { capMs });

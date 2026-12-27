@@ -20,7 +20,10 @@ import { keptFor } from '../src/media/cutout/keep.js';
 import { FINDING } from '../src/media/cutout/model.js';
 import { WALL_VERSION } from '../src/media/cutout/wall.js';
 import { frameReader } from '../src/media/footage-render-frames.js';
+import { renderFootageParts } from '../src/media/footage-render.js';
+import { locateBrowser } from '../src/media/cdp.js';
 import { runQc } from '../src/qc/run.js';
+import { assertBt709 } from './colour-helpers.js';
 
 const noFfmpeg = !ffmpegVersion() && 'FFmpeg not installed';
 const PERSON = path.join(import.meta.dirname, 'fixtures', 'fake-rvm-person-worker.mjs');
@@ -180,4 +183,26 @@ test('a page an effect brings with it: the close-up is drawn where there is no p
   await runQc({ db: made.db, settings: made.settings, contentId: made.item.id });
   const checks = JSON.parse(made.db.get('SELECT checks_json FROM qc_reports WHERE content_id = ? ORDER BY created_at DESC LIMIT 1', made.item.id).checks_json);
   assert.equal(checks.find((c) => c.id === 'privacy.media').status, 'fail');
+});
+
+const noBrowser = !locateBrowser() && 'No browser on this computer';
+
+test('after a change of the captions only, the effects drawn before are used again: not one picture is drawn', { skip: noFfmpeg || noBrowser, timeout: 900_000 }, async (t) => {
+  Object.assign(process.env, { ASM_STAGE_CACHE: 'on', ASM_STAGE_MARGIN_BYTES: '0' });
+  t.after(() => { process.env.ASM_STAGE_CACHE = 'off'; delete process.env.ASM_STAGE_MARGIN_BYTES; });
+  let pictures = 0;
+  // the real drawing, on the processor: a machine without a graphics chip keeps its parts when that was asked for
+  const draw = (job) => renderFootageParts({ ...job, forceSoftware: true, freeMb: async () => 10_000, beforeFrame: () => { pictures += 1; } });
+  // an effect under the captions and one over them, as in the whip test above
+  const made = await video('kept', [PAGE, { effect: 'whip', scene: 2, first: 3 }]);
+  const first = await render(made, { draw });
+  assert.deepEqual(first.notes.filter((n) => !n.drawn), [], first.lines.join('\n'));
+  assert.ok(pictures > 0, 'the first render draws');
+  await assertBt709(first.file); // the finished video says BT.709 in all three tags
+  pictures = 0;
+  const captions = { ...made.settings.captions, highlightStyle: 'box' };
+  const second = await render({ ...made, settings: { ...made.settings, captions } }, { draw });
+  assert.notEqual(second.file, first.file, 'it is a new video');
+  assert.deepEqual(second.notes.filter((n) => !n.drawn), []);
+  assert.equal(pictures, 0, second.lines.join('\n'));
 });

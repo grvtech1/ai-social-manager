@@ -325,6 +325,7 @@
   "hardware": {
     "workerConcurrency": 1,
     "x264Preset": "veryfast",
+    "encoder": "x264",
     "localInference": false
   },
   "community": {

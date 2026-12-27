@@ -56,3 +56,19 @@ test('footage render server: only the token, the listed files, the frame in hand
     await server.close();
   }
 });
+
+test('footage render server: the frame before the one being drawn may still arrive, no other', async () => {
+  const got = [];
+  let drawing = 4;
+  const server = await startPartServer({ size: SIZE, input: () => null, output: async (k) => { got.push(k); }, expected: () => drawing });
+  try {
+    const post = async (k) => (await ask(server.port, `/${server.token}/out/${k}`, { method: 'POST', body: frame(1) })).status;
+    assert.deepEqual([await post(2), await post(5)], [409, 409]);
+    assert.deepEqual([await post(3), await post(4)], [204, 204]);
+    drawing = undefined; // no part is being drawn
+    assert.equal(await post(4), 409);
+    assert.deepEqual(got, [3, 4]);
+  } finally {
+    await server.close();
+  }
+});

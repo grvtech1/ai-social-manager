@@ -326,6 +326,8 @@ export const settingsSchema = z.object({
   hardware: z.object({
     workerConcurrency: z.literal(1),
     x264Preset: z.enum(['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium']),
+    // The join and the last pass on the video chip (media/encoder.js). Off until a quiet measurement says it pays.
+    encoder: z.enum(['auto', 'x264']).default('x264'),
     localInference: z.boolean(),
   }),
   community: z.object({

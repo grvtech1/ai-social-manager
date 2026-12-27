@@ -9,8 +9,9 @@ import { probe } from './ffmpeg.js';
 import { memoryFree } from './memory.js';
 import { openDrawing, BROWSER_GONE } from './footage-render-browser.js';
 import { assertJobActive, jobSignal } from '../core/job-context.js';
-import { sourceFrame } from '../footage-fx/frames.js';
+import { covers, sourceFrame } from '../footage-fx/frames.js';
 import { frameReader, partWriter, stillPicture } from './footage-render-frames.js';
+import { partKey } from './footage-render-keep.js';
 import { onSharpest } from './footage-still.js';
 
 // Free commit memory before the drawing browser is opened. Measured 26 Dec 2026 on a 14 s sample at 1080 x 1920 (page
@@ -69,6 +70,14 @@ async function cutOuts(parts, files, { signal, stopIfAsked, log }) {
   return made;
 }
 
+const partName = (part, software) => `fx-${part.hook}-${part.startFrame}-${software ? 'sw' : 'gpu'}.mp4`;
+
+/** Where the time of one drawn part went, for the render's log: milliseconds a picture. */
+function timesOf(part, { totalMs, decodeMs, inMs, drawMs, outMs }) {
+  const each = (ms) => Math.round(ms / part.frames);
+  return `effect ${part.id}: ${part.frames} pictures drawn in ${(totalMs / 1000).toFixed(1)}s (ms each: ${each(totalMs)} in all, ${each(decodeMs)} waiting for the video, ${each(inMs)} in, ${each(drawMs)} draw, ${each(outMs)} out)`;
+}
+
 /** What a part needs beside video: the page picture it names, and the lettering of a stamp or a number tag. */
 export async function extrasOf(part, files) {
   const file = part.inputs.page ? files.pages?.[part.inputs.page.ref] : null;
@@ -91,50 +100,86 @@ async function inputsOf(part, files) {
   return { inputs, size: sizes[0] };
 }
 
+/**
+ * The video frames part frame k needs, read forwards; of each input the last two are held. A page that covers k needs
+ * none, so a reader starts at the first picture that is needed, and again after the page.
+ */
+async function framesFor({ part, held, size }, k) {
+  const wants = {};
+  if (covers(part.scene, k)) return wants;
+  for (const input of held) {
+    const n = sourceFrame(part, input.key, k);
+    if (!input.reader || n > input.now.n + 1) {
+      await input.reader?.stop();
+      input.reader = frameReader(input.file, { first: n, count: input.first + input.count - n, ...size });
+      input.now = { n: n - 1 };
+    }
+    if (n > input.now.n) {
+      const frame = await input.reader.next();
+      if (!frame) throw plain('The video is shorter than this effect needs.');
+      [input.before, input.now] = [input.now, { n, frame }];
+    }
+    wants[input.key] = n;
+  }
+  return wants;
+}
+
+const inHand = (held, key, n) => {
+  const input = held.find((i) => i.key === key);
+  return [input?.now, input?.before].find((f) => f?.n === n)?.frame;
+};
+
 /** Draws every frame of one part on the open browser. Its readers and writer are gone when it returns. */
 async function drawFrames({ bench, part, inputs, sheet, font, him, dir, attempt, signal, stopIfAsked, onProgress, beforeFrame }) {
   const began = performance.now();
   const { page, size } = bench;
   const timing = { decodeMs: 0, inMs: 0, drawMs: 0, outMs: 0, moments: 0 };
-  const held = inputs.map((input) => ({ ...input, n: input.first - 1, frame: null, reader: null }));
-  const file = path.join(dir, `fx-${part.hook}-${part.startFrame}-${page.software ? 'sw' : 'gpu'}.mp4`);
-  const job = { awaited: 0, problem: null, writer: null };
+  const held = inputs.map((input) => ({ ...input, reader: null, now: null, before: null }));
+  const file = path.join(dir, partName(part, page.software));
+  const job = { awaited: 0, handed: 0, problem: null, writer: null };
+  let ahead = null; // the pictures of the next part frame, read while this one is drawn
   let done = false;
   const halt = () => { page.browser.close(); held.forEach((i) => i.reader?.stop()); job.writer?.stop(); };
   signal?.addEventListener('abort', halt, { once: true });
   try {
-    for (const input of held) input.reader = frameReader(input.file, { first: input.first, count: input.count, ...size });
     job.writer = partWriter(file, size);
+    const write = async (k, body) => {
+      if (k !== job.handed) throw new Error(`picture ${k} came when ${job.handed} was due`);
+      job.handed += 1;
+      await job.writer.write(body);
+    };
     bench.job = {
-      input: (key, n) => (key === 'him' ? him?.at(n) : { page: sheet?.data, font, wall: him?.wall }[key] ?? held.find((i) => i.key === key && i.n === n)?.frame) ?? null,
-      output: (k, body) => job.writer.write(body).catch((error) => { job.problem = error; throw error; }),
+      input: (key, n) => (key === 'him' ? him?.at(n) : { page: sheet?.data, font, wall: him?.wall }[key] ?? inHand(held, key, n)) ?? null,
+      output: (k, body) => write(k, body).catch((error) => { job.problem = error; throw error; }),
       expected: () => job.awaited,
     };
+    const check = (said) => { if (said.error) throw job.problem ?? Object.assign(new Error(said.error), { lost: said.lost }); };
+    // a read that fails is told when its picture is due, not while the one before is drawn
+    const read = (k) => framesFor({ part, held, size }, k).then((wants) => ({ wants }), (error) => ({ error }));
     const extras = { ...(sheet ? { page: { width: sheet.width, height: sheet.height } } : {}), ...(font ? { font: true } : {}), ...(him ? { wall: true } : {}) };
     await page.js(`host.load(${JSON.stringify(part)}, ${JSON.stringify(extras)})`);
     const moments = page.software ? Math.min(part.moments, SOFTWARE_MOMENTS) : part.moments;
 
+    ahead = read(0);
     for (let k = 0; k < part.frames; k += 1) {
       stopIfAsked();
       const t = performance.now();
-      const wants = {};
-      for (const input of held) { // only forwards, one frame of each input in memory
-        for (wants[input.key] = sourceFrame(part, input.key, k); input.n < wants[input.key]; input.n += 1) {
-          input.frame = await input.reader.next();
-          if (!input.frame) throw plain('The video is shorter than this effect needs.');
-        }
-      }
-      if (him) wants.him = part.inputs.him.frames === 'part' ? wants.a : part.inputs.him.frames[0];
-      timing.decodeMs += performance.now() - t;
-      await beforeFrame?.({ part, k, attempt, js: page.js, browser: page.browser });
+      const { wants, error } = await ahead;
+      if (error) throw error;
+      if (him && !covers(part.scene, k)) wants.him = part.inputs.him.frames === 'part' ? wants.a : part.inputs.him.frames[0];
+      timing.decodeMs += performance.now() - t; // only what was waited for
+      await beforeFrame?.({ part, k, attempt, wants, js: page.js, browser: page.browser });
       stopIfAsked();
       job.awaited = k;
-      const made = await page.js(`host.frame(${k}, ${JSON.stringify(wants)}, ${moments})`);
-      if (made.error) throw job.problem ?? Object.assign(new Error(made.error), { lost: made.lost });
+      const drawing = page.js(`host.frame(${k}, ${JSON.stringify(wants)}, ${moments})`);
+      if (k + 1 < part.frames) ahead = read(k + 1);
+      const made = await drawing;
+      check(made);
       for (const name of ['inMs', 'drawMs', 'outMs']) timing[name] += made[name];
       timing.moments = Math.max(timing.moments, made.moments);
       onProgress({ part, frame: k + 1, frames: part.frames });
     }
+    check(await page.js('host.flush()')); // the last picture is there before the writer is closed
     await job.writer.end();
     const written = Number((await probe(file)).streams[0].nb_frames);
     if (written !== part.frames) throw new Error(`the part has ${written} frames, not ${part.frames}`);
@@ -143,13 +188,14 @@ async function drawFrames({ bench, part, inputs, sheet, font, him, dir, attempt,
   } finally {
     bench.job = null;
     signal?.removeEventListener('abort', halt);
+    await ahead; // a read on its way ends first, so no reader starts after they are stopped
     await Promise.all([...held.map((i) => i.reader?.stop()), job.writer?.stop()]);
     if (!done) fs.rmSync(file, { force: true, maxRetries: 5, retryDelay: 200 });
   }
 }
 
 async function renderNow({ parts, files, dir, signal = jobSignal(), onProgress = () => {}, log = () => {}, forceSoftware = false,
-  beforeFrame = null, launch, freeMb, memoryWaitMs, memoryPollMs }) {
+  beforeFrame = null, launch, freeMb, memoryWaitMs, memoryPollMs, stage = null }) {
   const stopIfAsked = () => { signal?.throwIfAborted(); assertJobActive(); };
   let bench = null;
   const drop = async () => { const open = bench; bench = null; await open?.close(); };
@@ -185,7 +231,9 @@ async function renderNow({ parts, files, dir, signal = jobSignal(), onProgress =
         if (!bench) {
           bench = await openDrawing({ size, forceSoftware, launch });
         }
-        return { ...(await drawFrames({ bench, part, inputs, ...extras, him, dir, attempt, signal, stopIfAsked, onProgress, beforeFrame })), attempts: attempt };
+        const drawn = await drawFrames({ bench, part, inputs, ...extras, him, dir, attempt, signal, stopIfAsked, onProgress, beforeFrame });
+        log(timesOf(part, drawn.timing));
+        return { ...drawn, attempts: attempt };
       } catch (error) {
         await drop(); // whatever state the browser is in, the next try or part starts a new one
         stopIfAsked();
@@ -196,12 +244,37 @@ async function renderNow({ parts, files, dir, signal = jobSignal(), onProgress =
     }
   };
 
+  // A part drawn before comes from the store of the render stages. The store keeps only a file at the name it was asked
+  // for: a failure, a part without him, and a part the processor drew though the chip was asked for all stay out.
+  const software = Boolean(forceSoftware);
+  const keptOrDrawn = async (part) => {
+    const him = hims.get(part) ?? null;
+    if (!stage || him?.failed) return renderOne(part);
+    stopIfAsked();
+    let key;
+    try {
+      key = await partKey({ part, ...(await inputsOf(part, files)), files, him, software, font: STAMP_FONT });
+    } catch (error) {
+      stopIfAsked();
+      log(`effect ${part.id}: it cannot be looked up among the parts drawn before (${String(error.message).slice(0, 120)})`, null, 'warn');
+      return renderOne(part);
+    }
+    let made = null;
+    const file = await stage('effect pictures', key, async () => {
+      made = await renderOne(part);
+      return made.file ?? '';
+    }, partName(part, software));
+    if (made) return made;
+    const frames = await probe(file).then((p) => Number(p.streams[0].nb_frames), () => 0);
+    return frames === part.frames ? { file, software, frames, attempts: 0, kept: true } : renderOne(part);
+  };
+
   const results = [];
   try {
     const chosen = []; // a print stops on the sharpest frame near its word: chosen before he is cut out of it
     for (const part of parts) chosen.push(await onSharpest(part, files.presenter, { stopIfAsked, log }));
     hims = await cutOuts(chosen, files, { signal, stopIfAsked, log });
-    for (const part of chosen) results.push(await renderOne(part));
+    for (const part of chosen) results.push(await keptOrDrawn(part));
     return results;
   } catch (error) {
     for (const made of results) if (made.file) fs.rmSync(made.file, { force: true });
@@ -217,8 +290,9 @@ let queue = Promise.resolve(); // one effects render at a time
  * parts: parts of planFootage. files: the video of each role, { presenter, joined }, frame 0 of a file being frame 0 of
  * the video; pages: the page pictures by name; him: who cuts him out (see cutOuts). dir: where the part files go.
  * onProgress({ part, frame, frames }). forceSoftware: no graphics chip.
- * -> per part { file, software, frames, attempts, timing } | { failed: 'one sentence', attempts }. Throws only when
- * cancelled. The rest of the options (beforeFrame, launch, freeMb, memoryWaitMs, memoryPollMs) are for tests.
+ * stage(name, inputs, make, fileName): the store of the render stages (render.js), which keeps a drawn part by inputs.
+ * -> per part { file, software, frames, attempts, timing } | { file, software, frames, attempts: 0, kept: true } |
+ * { failed: 'one sentence', attempts }. Throws only when cancelled. The rest of the options (beforeFrame, launch, freeMb, memoryWaitMs, memoryPollMs) are for tests.
  */
 export function renderFootageParts(job) {
   const run = queue.then(() => renderNow(job));

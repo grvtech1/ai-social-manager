@@ -21,6 +21,7 @@ test('joinArgs: one exact seek per part, fades at both ends, tone-mapping only f
   assert.match(graph, /afade=t=in:d=0\.012,afade=t=out:st=1\.488:d=0\.012\[a0\]/);
   assert.match(graph, /anullsrc=r=48000:cl=stereo,atrim=0:1\.000\[a2\]/, 'a take without sound gets silence');
   assert.match(graph, /\[v0\]\[a0\]\[v1\]\[a1\]\[v2\]\[a2\]concat=n=3:v=1:a=1\[v\]\[a\]$/);
+  assert.equal((graph.match(/out_color_matrix=bt709,format=yuv420p,setparams=[a-z0-9_=:]+\[v\d\]/g) ?? []).length, 3, "each take goes in as BT.709");
   assert.equal(args.at(-1), 'out.mp4');
   // A part that is not whole frames long is cut to whole frames, sound and picture alike.
   const odd = joinArgs([{ file: 'a.mp4', in: 1, out: 2.51 }], facts, 'o.mp4');
@@ -80,7 +81,7 @@ test('joinArgs and joinedCuts: a nudged take gets its lutyuv and sound gain, the
   const segs = [{ file: 'a.mp4', in: 0, out: 1 }, { file: 'b.mp4', in: 2, out: 3.51 }, { file: 'a.mp4', in: 5, out: 6 }];
   const graph = joinArgs(segs, facts, 'o.mp4', { match }).at(joinArgs(segs, facts, 'o.mp4', { match }).indexOf('-filter_complex') + 1);
   assert.equal((graph.match(/lutyuv/g) ?? []).length, 1);
-  assert.match(graph, /\[1:v\][^;]*format=yuv420p,lutyuv=y='clip\(16\+\(val-16\)\*0\.93,16,235\)':u='clip\(val\+3,16,240\)':v='clip\(val\+-3,16,240\)'\[v1\]/);
+  assert.match(graph, /\[1:v\][^;]*format=yuv420p,lutyuv=y='clip\(16\+\(val-16\)\*0\.93,16,235\)':u='clip\(val\+3,16,240\)':v='clip\(val\+-3,16,240\)',scale=out_range=tv:out_color_matrix=bt709,format=yuv420p,setparams=[a-z0-9_=:]+\[v1\]/);
   assert.match(graph, /\[1:a\][^;]*volume=5dB,afade=t=in/);
   assert.ok(!/\[0:a\][^;]*volume=/.test(graph), 'the main take\'s sound is untouched');
   assert.match(graph, /out_range=tv/, 'every part in TV range, so parts of full- and limited-range takes look alike');
@@ -217,7 +218,8 @@ test('joinTakes out of memory (19 Oct, his real 1080x1920 takes: a decoder could
 const GOLDEN_FACTS = { 'a.mp4': { hdr: false, audio: true }, 'b.mov': { hdr: true, audio: true } };
 const GOLDEN_SEGS = [{ file: 'a.mp4', in: 1.5, out: 3 }, { file: 'b.mov', in: 0, out: 2 }];
 // Recorded from the code before this change: the arguments of every existing join must stay byte for byte the same.
-const GOLDEN_SHA256 = 'a151d525c22ffe97569f05900bcb6ee480d56f906dd7c3b6591f9c52864dd378';
+// Recorded again on 27 Dec, when each take was first converted and tagged BT.709 before the concat: nothing else changed.
+const GOLDEN_SHA256 = '292c19033fb0140bf095c43cddc52e8a2bb6d72051b2d8defe6b74dbf5b9ea93';
 
 test('joinArgs golden: without outsideSource the arguments are byte-identical to before (sha-256 of the JSON)', async () => {
   const { createHash } = await import('node:crypto');

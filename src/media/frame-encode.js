@@ -4,6 +4,7 @@
 import { spawn } from 'node:child_process';
 import { locateFfmpeg } from './ffmpeg.js';
 import { capX264Threads } from './memory.js';
+import { BT709, TO_BT709 } from './encoder.js';
 import { SEG } from './split.js';
 import { assertJobActive, jobSignal } from '../core/job-context.js';
 import { AppError } from '../core/errors.js';
@@ -19,7 +20,7 @@ export function encodeFrames({ out, w, h, count, frameAt, timeoutMs = 20 * 60_00
   // slides'): the clip track and full-screen segments are joined without re-encoding, which needs
   // identical streams.
   const args = capX264Threads(['-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${w}x${h}`, '-r', String(FPS), '-i', '-',
-    '-vf', 'format=yuv420p', ...SEG, out]);
+    '-vf', `${TO_BT709},${BT709}`, ...SEG, out]);
   return new Promise((resolve, reject) => {
     const child = spawn(locateFfmpeg().ffmpeg, args, { windowsHide: true });
     let err = '';

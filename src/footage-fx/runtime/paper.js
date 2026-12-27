@@ -120,8 +120,6 @@ export function createPaper(gl, { width, height, program }) {
       page = { sheet: picture(painted.sheet), back: picture(painted.back) };
     },
 
-    covers: (scene, k) => Boolean(scene.page) && k >= scene.page.at && k < scene.page.at + scene.page.frames,
-
     /** Frame k of the close-up, with the marker strokes that lie on the page. */
     drawPage(scene, k) {
       const used = get('page', PAGE);

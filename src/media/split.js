@@ -4,6 +4,7 @@
 // 1080×1920 master before captions and the progress bar are burned in.
 import fs from 'node:fs';
 import path from 'node:path';
+import { BT709, HDR, readColours, TO_BT709, toneMap } from './encoder.js';
 import { ffmpeg, probe } from './ffmpeg.js';
 import { escXml, FACE_FEATHER, svgToPng } from './slides.js';
 import { lookFilter, measureLook } from './look.js';
@@ -78,10 +79,17 @@ const faceCrop = (w, h, faceY, at = FACE_AT) => `scale=${w}:${h}:force_original_
  */
 export async function presenterLook({ dir, sourceFile, faceY, total }) {
   const { iw, ih } = await displaySize(sourceFile);
-  const measured = await measureLook({ file: sourceFile, frameFilter: 'scale=out_range=tv', w: iw, h: ih, faceY, duration: total, cwd: dir });
+  const frameFilter = `${await toSdr(sourceFile)}scale=out_range=tv`;
+  const measured = await measureLook({ file: sourceFile, frameFilter, w: iw, h: ih, faceY, duration: total, cwd: dir });
   // No frame measured (a clip too short, frames that would not decode): the clip stays as recorded, not half-polished.
   if (!Number.isFinite(measured.face)) throw new Error('no frame of the clip could be measured');
   return { ...measured, filter: lookFilter(measured) };
+}
+
+/** The filters that bring an HDR clip into BT.709 light before anything else reads it; none for any other. */
+async function toSdr(file) {
+  const v = (await probe(file)).streams.find((s) => s.codec_type === 'video');
+  return HDR.has(v?.color_transfer) ? `${toneMap(v)},` : '';
 }
 
 export function studioLift(place, ih, faceY) {
@@ -114,8 +122,8 @@ export async function encodePresenter({ dir, settings, pkg, asset, sourceFile = 
     const zoom = `[0:v]${faceCrop(bigW, bigH, faceY, faceAt)},setsar=1,zoompan=z='1+0.04*on/${frames}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${w}x${h}:fps=${FPS},format=yuv420p[p]`;
     const waveOn = settings.presenter.speakingIndicator && !below;
     const wave = waveOn
-      ? `;[1:a]aresample=48000,showwaves=s=560x90:mode=cline:rate=${FPS}:colors=${hex(settings.brand.colors.accent)}:scale=sqrt,colorkey=0x000000:0.2:0.1[wv];[p][wv]overlay=(W-w)/2:H-h-26:shortest=1,format=yuv420p[v]`
-      : ';[p]null[v]';
+      ? `;[1:a]aresample=48000,showwaves=s=560x90:mode=cline:rate=${FPS}:colors=${hex(settings.brand.colors.accent)}:scale=sqrt,colorkey=0x000000:0.2:0.1[wv];[p][wv]overlay=(W-w)/2:H-h-26:shortest=1,${TO_BT709},${BT709}[v]`
+      : `;[p]${TO_BT709},${BT709}[v]`;
     const audioIn = waveOn ? ['-i', narrationWav] : [];
     await ffmpeg(['-loop', '1', '-framerate', String(FPS), '-t', dur, '-i', asset.path, ...audioIn, '-filter_complex', zoom + wave, '-map', '[v]', ...SEG, '-t', dur, out], { cwd: dir, timeoutMs: 20 * 60_000 });
     return out;
@@ -125,6 +133,7 @@ export async function encodePresenter({ dir, settings, pkg, asset, sourceFile = 
   // classic talking-head edit that hides cuts and keeps the eye moving. The face is placed at
   // faceAt of the height (pushed down or cropped), so the punch-in grows around that point.
   const src = sourceFile ?? asset.path;
+  const sdr = alpha ? '' : await toSdr(src);
   const punch = settings.presenter.jumpZoom ? jumpZoom(w, h, punchBoundaries(sceneStarts, cutTimes), total, Math.round(faceAt * h)) : '';
   // Phone clips are often full-range: convert to standard range before the cards go on top (a
   // matte keeps its exact 0–255). His look (src/media/look.js), when chosen, polishes the picture in this same
@@ -139,13 +148,13 @@ export async function encodePresenter({ dir, settings, pkg, asset, sourceFile = 
     const mask = path.join(dir, 'face_mask.png');
     fs.writeFileSync(mask, svgToPng(featherMaskSvg(w, h - shift)));
     inputs.push('-framerate', String(FPS), '-i', path.basename(mask));
-    graph = `[0:v]scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h}:(iw-${w})/2:0,${hold},split=2[f][g];`
+    graph = `[0:v]${sdr}scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h}:(iw-${w})/2:0,${hold},split=2[f][g];`
       + `[g]scale=${w / 10}:${h / 10},boxblur=6:2,scale=${w}:${h},eq=brightness=-0.1:saturation=0.85[bg];`
       + `[1:v]format=gray,loop=loop=${frames - 1}:size=1:start=0,setpts=N/${FPS}/TB[m];`
       + `[f]crop=${w}:${h - shift}:0:0,format=rgba[fc];[fc][m]alphamerge[fg];`
       + `[bg][fg]overlay=0:${shift}:shortest=1${punch},format=yuv420p`;
   } else {
-    graph = `[0:v]${faceCrop(w, h, faceY, faceAt)},${hold}${punch},format=${alpha ? 'gray' : 'yuv420p'}`;
+    graph = `[0:v]${sdr}${faceCrop(w, h, faceY, faceAt)},${hold}${punch},format=${alpha ? 'gray' : 'yuv420p'}`;
   }
   if (mode === 'avatar' && !alpha) {
     const tag = avatarTagPng(dir, settings);
@@ -156,7 +165,8 @@ export async function encodePresenter({ dir, settings, pkg, asset, sourceFile = 
     graph += `[c];[c][${tagInput}:v]overlay=${settings.production.safeArea.left}:${y},format=yuv420p`;
   }
   const seg = alpha ? [...SEG.filter((x) => x !== 'yuv420p' && x !== '-pix_fmt'), '-pix_fmt', 'gray'] : SEG;
-  await ffmpeg([...inputs, '-filter_complex', `${graph}[v]`, '-map', '[v]', ...seg, '-t', dur, out], { cwd: dir, timeoutMs: 20 * 60_000 });
+  const tagged = alpha ? graph : `${graph},${TO_BT709},${BT709}`;
+  await ffmpeg([...inputs, '-filter_complex', `${tagged}[v]`, '-map', '[v]', ...seg, '-t', dur, out], { cwd: dir, timeoutMs: 20 * 60_000 });
   return out;
 }
 
@@ -281,7 +291,8 @@ export async function encodeStockClip({ dir, index, asset, duration, frame, tag 
   // or at its bottom when the clip is on top.
   const bandH = frame.seamBand ?? Math.round((frame.top ?? 0) * 1.4);
   const band = frame.split && bandH > 0 ? `,drawbox=x=0:y=${frame.order === 'clipTop' ? h - bandH : 0}:w=iw:h=${bandH}:color=black@0.35:t=fill` : '';
-  const clipDur = Number((await probe(asset.path).catch(() => null))?.format?.duration);
+  const probed = await probe(asset.path).catch(() => null);
+  const clipDur = Number(probed?.format?.duration);
   let fill = fit || exact ? aiFill(clipDur, duration, { exact }) : { loop: true };
   // When bounce is indicated, create the ping-pong clip once into the render dir.
   // If the reverse is refused (too long or too big) or fails, fall back to today's plain loop.
@@ -301,9 +312,9 @@ export async function encodeStockClip({ dir, index, asset, duration, frame, tag 
   // A saved 3D shot a frame or two short of its slot holds its last frame for them (render.js plays a master exactly only when it is within a
   // frame of its beat); a longer one is cut by -t.
   const hold = exact ? `tpad=stop_mode=clone:stop=${JOINED_HOLD_FRAMES},` : '';
-  const base = `[0:v]${slow}${fit ? fitOverFill(w, h) : coverCrop(w, h, 0.5)},setsar=1,fps=${FPS},${hold}scale=out_range=tv${band},format=yuv420p`;
+  const base = `[0:v]${readColours(probed)}${slow}${fit ? fitOverFill(w, h) : coverCrop(w, h, 0.5)},setsar=1,fps=${FPS},${hold}scale=out_range=tv:out_color_matrix=bt709${band},format=yuv420p`;
   // An AI clip carries its "AI-generated" tag for as long as it is on screen.
-  const graph = tag ? `${base}[c];[1:v]format=rgba[t];[c][t]overlay=${tag.x}:${tag.y},format=yuv420p[v]` : `${base}[v]`;
+  const graph = tag ? `${base}[c];[1:v]format=rgba[t];[c][t]overlay=${tag.x}:${tag.y},${TO_BT709},${BT709}[v]` : `${base},${BT709}[v]`;
   // Never past what the file holds (a short recording plays from its start and loops, like any clip).
   const start = Number.isFinite(clipDur) ? Math.max(0, Math.min(from, clipDur - duration)) : 0;
   const inputs = [...(start > 0 ? ['-ss', start.toFixed(3)] : []), ...(fill.loop ? ['-stream_loop', '-1', '-t', (duration + 0.5).toFixed(3)] : []), '-i', clipPath, ...(tag ? ['-i', tag.file] : [])];
@@ -318,7 +329,7 @@ export async function encodeStockClip({ dir, index, asset, duration, frame, tag 
  */
 export async function encodeGapClip({ dir, index, duration, frame, signal }) {
   const out = path.join(dir, `clip_${index}.mp4`);
-  await ffmpeg(['-f', 'lavfi', '-i', `color=c=black:s=1080x${frame.clipH}:r=${FPS}:d=${duration.toFixed(3)}`, ...SEG, '-t', duration.toFixed(3), out], { cwd: dir, timeoutMs: 5 * 60_000, signal });
+  await ffmpeg(['-f', 'lavfi', '-i', `color=c=black:s=1080x${frame.clipH}:r=${FPS}:d=${duration.toFixed(3)}`, '-vf', BT709, ...SEG, '-t', duration.toFixed(3), out], { cwd: dir, timeoutMs: 5 * 60_000, signal });
   return out;
 }
 
@@ -334,7 +345,7 @@ export async function stackSplit({ dir, presenterFile, clipFiles, settings, fram
   const seamY = frame.seamY ?? frame.presH;
   await ffmpeg(
     ['-i', path.basename(presenterFile), '-reinit_filter', '0', '-i', 'clips.mp4',
-      '-filter_complex', `[0:v]setpts=PTS-STARTPTS[a];[1:v]setpts=PTS-STARTPTS[b];${stack}vstack=inputs=2,drawbox=x=0:y=${seamY - 3}:w=iw:h=6:color=white@0.22:t=fill,format=yuv420p[v]`,
+      '-filter_complex', `[0:v]setpts=PTS-STARTPTS,${TO_BT709}[a];[1:v]setpts=PTS-STARTPTS[b];${stack}vstack=inputs=2,drawbox=x=0:y=${seamY - 3}:w=iw:h=6:color=white@0.22:t=fill,format=yuv420p,${BT709}[v]`,
       '-map', '[v]', ...SEG, '-t', total.toFixed(3), out],
     { cwd: dir, timeoutMs: 20 * 60_000 }
   );
@@ -558,7 +569,8 @@ export async function presenterStill({ dir, pkg, asset, sourceFile = null, look 
     // The clip as used in the video (cut, or with its studio background), else the upload; polished like the video
     // when it has the look (PLAYBOOK §19: covers from polished frames).
     file = path.join(dir, 'cover_src.png');
-    const vf = look ? ['-vf', `scale=out_range=tv,${look}`] : [];
+    const sdr = await toSdr(sourceFile ?? asset.path);
+    const vf = sdr || look ? ['-vf', `${sdr}scale=out_range=tv${look ? `,${look}` : ''}`] : [];
     await ffmpeg(['-ss', '1', '-i', sourceFile ?? asset.path, ...vf, '-frames:v', '1', file], { cwd: dir, timeoutMs: 60_000 });
   }
   const v = (await probe(file)).streams.find((s) => s.codec_type === 'video');

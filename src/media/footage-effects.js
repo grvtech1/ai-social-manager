@@ -421,13 +421,13 @@ async function planned({ db, contentId, pkg, asset, tightened = null, isRange = 
  * The parts of one hook ('under' | 'over') drawn from `files` into `dir`. A part that could not be drawn leaves plain
  * footage, a reason on each of its effects and `failed`. Returns a new state.
  */
-export async function drawFootage(state, hook, files, { dir, log, draw = renderFootageParts }) {
+export async function drawFootage(state, hook, files, { dir, log, draw = renderFootageParts, stage = null }) {
   const parts = state.parts.filter((p) => p.hook === hook);
   if (!parts.length) return state;
   const started = Date.now();
   // the memory was already waited for once in this render
   const results = state.lowMemory ? parts.map(() => ({ failed: LOW_MEMORY, lowMemory: true }))
-    : await draw({ parts, files: { ...files, pages: state.pageFiles ?? {} }, dir, log });
+    : await draw({ parts, files: { ...files, pages: state.pageFiles ?? {} }, dir, log, stage });
   const done = parts.map((part, i) => ({ part, result: results[i] }));
   const drawn = done.filter((d) => !d.result.failed);
   const lost = done.filter((d) => d.result.failed);

@@ -12,6 +12,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { BT709, HDR, joinArgs as encoderArgs, TO_BT709, TONEMAP, toneMap, withEncoder } from './encoder.js';
 import { ffmpeg, probe, probeMp4 } from './ffmpeg.js';
 import { withX264Threads, x264Threads } from './memory.js';
 import { AppError } from '../core/errors.js';
@@ -19,7 +20,7 @@ import { paths } from '../config.js';
 import { checkedRangeSpeed } from '../edit/speed-ranges.js';
 
 export const JOIN = Object.freeze({ w: 1080, h: 1920, fps: 30, fade: 0.012, crf: 17 });
-export const HDR = new Set(['arib-std-b67', 'smpte2084']);
+export { HDR, TONEMAP };
 const MAX_SEGMENTS = 60; // in one pass
 const MAX_BATCHED = 400; // in batches
 const BATCH = 12; // parts per batch: the decoders one FFmpeg holds open
@@ -44,15 +45,12 @@ const outFrames = (s, speed = 1) => (Number.isInteger(s.frames) && s.frames > 0 
 const partSeconds = (s, speed = 1) => outFrames(s, speed) / JOIN.fps;
 // A part he chose to play faster (speed-ranges.js) plays at its own speed instead of the pace: never both.
 const rateOf = (s, pace) => (s.speed === undefined || s.speed === null ? pace : Number(s.speed));
-// HLG or PQ → SDR BT.709 (the studio compositor and the platforms expect SDR).
-export const TONEMAP = 'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv';
-
 // A video that came from outside the app (an imported or finished render) is read as a local MP4 and nothing else: a
 // manifest named .mp4 would otherwise make FFmpeg fetch the addresses inside it. Input options, before each `-i`.
 const OUTSIDE_INPUT = Object.freeze(['-protocol_whitelist', 'file', '-f', 'mp4']);
 
 /** How a take's picture is brought to the app's own size (an HDR one into its light too): the filters of every join. */
-export const takePicture = (hdr) => `${hdr ? `${TONEMAP},` : ''}scale=${JOIN.w}:${JOIN.h}:force_original_aspect_ratio=increase:out_range=tv,crop=${JOIN.w}:${JOIN.h}`;
+export const takePicture = (hdr, tone = TONEMAP) => `${hdr ? `${tone},` : ''}scale=${JOIN.w}:${JOIN.h}:force_original_aspect_ratio=increase:out_range=tv,crop=${JOIN.w}:${JOIN.h}`;
 
 /** Each take's picture facts: { [path]: { hdr, audio } } (probed once per file; outsideSource: probed as a local MP4 only). */
 export async function takeFacts(paths, outsideSource = false) {
@@ -61,7 +59,8 @@ export async function takeFacts(paths, outsideSource = false) {
     const info = await (outsideSource ? probeMp4(p) : probe(p));
     const v = info.streams.find((s) => s.codec_type === 'video');
     if (!v) throw new AppError('invalid', 'A take has no picture');
-    out[p] = { hdr: HDR.has(v.color_transfer), audio: info.streams.some((s) => s.codec_type === 'audio') };
+    const hdr = HDR.has(v.color_transfer);
+    out[p] = { hdr, ...(hdr ? { tone: toneMap(v) } : {}), audio: info.streams.some((s) => s.codec_type === 'audio') };
   }
   return out;
 }
@@ -97,10 +96,10 @@ function sideMean(d, at, w, h) {
 }
 
 /** The mean { y, u, v } of the background beside him in a file's picture at `t`, as the join makes it (tone-mapped, TV range, cropped), from a tiny frame; null when unreadable. */
-async function toneAt(work, file, t, hdr, k, outsideSource = false) {
+async function toneAt(work, file, t, { hdr, tone = TONEMAP }, k, outsideSource = false) {
   const raw = path.join(work, `tone${k}.yuv`);
   try {
-    await ffmpeg(['-y', '-v', 'error', '-ss', Math.max(0, t).toFixed(3), ...(outsideSource ? OUTSIDE_INPUT : []), '-i', file, '-frames:v', '1', '-vf', `${hdr ? `${TONEMAP},` : ''}scale=${TONE.w}:${TONE.h}:force_original_aspect_ratio=increase:out_range=tv,crop=${TONE.w}:${TONE.h},format=yuv420p`, '-f', 'rawvideo', raw], { timeoutMs: 60_000 });
+    await ffmpeg(['-y', '-v', 'error', '-ss', Math.max(0, t).toFixed(3), ...(outsideSource ? OUTSIDE_INPUT : []), '-i', file, '-frames:v', '1', '-vf', `${hdr ? `${tone},` : ''}scale=${TONE.w}:${TONE.h}:force_original_aspect_ratio=increase:out_range=tv,crop=${TONE.w}:${TONE.h},format=yuv420p`, '-f', 'rawvideo', raw], { timeoutMs: 60_000 });
     const d = fs.readFileSync(raw);
     const ys = TONE.w * TONE.h;
     const cs = ys / 4;
@@ -171,7 +170,7 @@ const fades = (d, seamIn, seamOut) => [
  * take carried straight on (a speed seam), so no fade there; `batch`: a part of a batched join (Matroska with lossless
  * sound and no B-frames, joined later without re-encoding the picture); `outsideSource`: the files came from outside the app, so each is read as a local MP4 only. Exposed for the tests.
  */
-export function joinArgs(segments, facts, out, { preset = 'veryfast', match = {}, speed = 1, batch = false, outsideSource = false, seamBefore = false, seamAfter = false } = {}) {
+export function joinArgs(segments, facts, out, { preset = 'veryfast', match = {}, speed = 1, batch = false, outsideSource = false, seamBefore = false, seamAfter = false, encoder = 'x264' } = {}) {
   const pace = Math.min(MAX_SPEED, Math.max(1, Number(speed) || 1));
   const inputs = segments.flatMap((s) => ['-threads', String(DECODE_THREADS), '-ss', seekSeconds(s.in), '-t', sourceSeconds(s).toFixed(3), ...(outsideSource ? OUTSIDE_INPUT : []), '-i', s.file]);
   const chains = segments.flatMap((s, k) => {
@@ -186,7 +185,7 @@ export function joinArgs(segments, facts, out, { preset = 'veryfast', match = {}
     // up with atempo, which keeps his pitch (never a pitch change).
     const retime = rate !== 1 ? `setpts=(PTS-STARTPTS)/${rate},` : 'setpts=PTS-STARTPTS,';
     const exact = rate !== 1 || batch || Number.isInteger(s.frames) ? `,tpad=stop_mode=clone:stop=2,trim=end_frame=${frames},setpts=PTS-STARTPTS` : '';
-    const picture = `[${k}:v]${retime}${takePicture(f.hdr)},fps=${JOIN.fps}${exact},setsar=1,format=yuv420p${lutFor(m)}[v${k}]`;
+    const picture = `[${k}:v]${retime}${takePicture(f.hdr, f.tone)},fps=${JOIN.fps}${exact},setsar=1,format=yuv420p${lutFor(m)},${TO_BT709},${BT709}[v${k}]`;
     const tempo = rate !== 1 ? `atempo=${rate}` : '';
     const sound = f.audio
       ? `[${k}:a]${['asetpts=PTS-STARTPTS', 'aresample=48000:async=1', 'aformat=sample_rates=48000:channel_layouts=stereo', ...(tempo ? [tempo] : []), `apad=whole_dur=${d.toFixed(3)}`, `atrim=0:${d.toFixed(3)}`, ...(m?.db ? [`volume=${m.db}dB`] : []), ...fades(d, k > 0 ? s.speedSeam : seamBefore, k < segments.length - 1 ? segments[k + 1].speedSeam : seamAfter)].join(',')}[a${k}]`
@@ -194,7 +193,7 @@ export function joinArgs(segments, facts, out, { preset = 'veryfast', match = {}
     return [picture, sound];
   });
   const joined = `${segments.map((_, k) => `[v${k}][a${k}]`).join('')}concat=n=${segments.length}:v=1:a=1[v][a]`;
-  const picture = ['-c:v', 'libx264', '-preset', preset, '-crf', String(JOIN.crf), ...(batch ? ['-bf', '0'] : []), '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709'];
+  const picture = [...encoderArgs(encoder, { preset, crf: JOIN.crf, extra: batch ? ['-bf', '0'] : [] }), '-color_range', 'tv', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709'];
   const sound = batch ? ['-c:a', 'pcm_s16le'] : ['-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart'];
   return [...inputs, '-filter_complex', [...chains, joined].join(';'), '-map', '[v]', '-map', '[a]', ...picture, ...sound, out];
 }
@@ -218,7 +217,7 @@ async function measureMatch(segments, facts, levels, outsideSource = false) {
       const parts = segments.filter((s) => s.file === file).sort((a, b) => (b.out - b.in) - (a.out - a.in)).slice(0, TONE.samples);
       const got = [];
       for (const p of parts) {
-        const t = await toneAt(work, file, (p.in + p.out) / 2, facts[file].hdr, k, outsideSource);
+        const t = await toneAt(work, file, (p.in + p.out) / 2, facts[file], k, outsideSource);
         k += 1;
         if (t) got.push(t);
       }
@@ -248,11 +247,11 @@ function checkPartSpeeds(segments) {
 }
 
 /** One try of the join into `tmp` with at most `size` parts per FFmpeg (in batches when there are more). */
-async function joinInto({ segments, facts, tmp, size, preset, match, pace, run, outsideSource }) {
+async function joinInto({ segments, facts, tmp, size, preset, match, pace, run, outsideSource, encoder }) {
   const timeoutMs = (secs) => Math.round((120 + secs * 12) * 1000);
   const seconds = segments.reduce((t, s) => t + partSeconds(s, rateOf(s, pace)), 0);
   if (segments.length <= size) {
-    await run(joinArgs(segments, facts, tmp, { preset, match, speed: pace, outsideSource }), { timeoutMs: timeoutMs(seconds) });
+    await run(joinArgs(segments, facts, tmp, { preset, match, speed: pace, outsideSource, encoder }), { timeoutMs: timeoutMs(seconds) });
     return 1;
   }
   const work = scratchDir('asm-join-');
@@ -261,7 +260,7 @@ async function joinInto({ segments, facts, tmp, size, preset, match, pace, run, 
     for (let k = 0; k < segments.length; k += size) {
       const part = segments.slice(k, k + size);
       const file = path.join(work, `b${String(files.length).padStart(3, '0')}.mkv`);
-      await run(joinArgs(part, facts, file, { preset, match, speed: pace, batch: true, outsideSource, seamBefore: k > 0 && Boolean(segments[k]?.speedSeam), seamAfter: Boolean(segments[k + size]?.speedSeam) }), { timeoutMs: timeoutMs(part.reduce((t, s) => t + partSeconds(s, rateOf(s, pace)), 0)) });
+      await run(joinArgs(part, facts, file, { preset, match, speed: pace, batch: true, outsideSource, encoder, seamBefore: k > 0 && Boolean(segments[k]?.speedSeam), seamAfter: Boolean(segments[k + size]?.speedSeam) }), { timeoutMs: timeoutMs(part.reduce((t, s) => t + partSeconds(s, rateOf(s, pace)), 0)) });
       files.push(file);
     }
     const list = path.join(work, 'list.txt');
@@ -282,7 +281,7 @@ async function joinInto({ segments, facts, tmp, size, preset, match, pace, run, 
  * nudges measured already (matchFor() of a longer join this is a section of); null measures these parts.
  * Returns { file, seconds, matched: matchTakes(), batches }.
  */
-export async function joinTakes({ segments, out, preset = 'veryfast', levels = {}, speed = 1, batch = BATCH, run = ffmpeg, log = () => {}, outsideSource = false, match: given = null }) {
+export async function joinTakes({ segments, out, preset = 'veryfast', levels = {}, speed = 1, batch = BATCH, run = ffmpeg, log = () => {}, outsideSource = false, match: given = null, encoder = 'x264' }) {
   if (!segments.length) throw new AppError('invalid', 'Nothing to join: no part of any take was chosen');
   if (segments.length > (segments.length > batch ? MAX_BATCHED : MAX_SEGMENTS)) throw new AppError('invalid', `Too many parts to join (${segments.length})`);
   if (segments.some((s) => !(s.out > s.in) || s.in < 0)) throw new AppError('invalid', 'A part to join has no length');
@@ -297,7 +296,11 @@ export async function joinTakes({ segments, out, preset = 'veryfast', levels = {
     // The whole join on the CPUs it has (x264 not oversubscribed), the decoders on two threads each.
     for (let size = Math.max(1, Math.min(batch, segments.length)); ; size = Math.max(1, Math.floor(size / 2))) {
       try {
-        batches = await withX264Threads(x264Threads(1), () => joinInto({ segments, facts, tmp, size, preset, match, pace, run, outsideSource }));
+        // all the pieces of one join come from one encoder
+        batches = await withEncoder(encoder, (used) => {
+          fs.rmSync(tmp, { force: true });
+          return withX264Threads(x264Threads(1), () => joinInto({ segments, facts, tmp, size, preset, match, pace, run, outsideSource, encoder: used }));
+        }, { log });
         break;
       } catch (err) {
         if (!err?.outOfMemory || size === 1) throw err;
