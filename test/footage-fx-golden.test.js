@@ -16,6 +16,9 @@ import { difference, noBrowser, openPage } from './footage-fx-browser.js';
 const DIR = path.resolve(fileURLToPath(import.meta.url), '../fixtures/footage-fx');
 const MOST_MEAN = 0.25;
 const MOST_FAR = 0.001; // share of colour values that differ by more than 8
+// Letters are drawn by the browser, and their soft edges differ a little from one computer to the next: measured 27 Dec 2026,
+// 0.12 % of the values, by at most 25, only along the letters. A wrong word, place or size is far above this.
+const MOST_FAR_LETTERS = 0.003;
 
 const part = (...effects) => planFootage({ clip: clip(), words: WORDS, effects }).parts[0];
 const printed = (id, name, first, last, extra) => ({ id, effect: name, v: 1, anchor: anchor(first, last), params: {}, ...extra });
@@ -55,7 +58,7 @@ test('golden pictures on the software path', { skip: noBrowser, timeout: 100_000
       const [now, kept] = await page(async (both) => Promise.all(both.map((text) => window.fromPng(text))), [png, fs.readFileSync(file).toString('base64')]);
       const [a, b] = [Buffer.from(now, 'base64'), Buffer.from(kept, 'base64')];
       assert.ok(difference(a, b).mean <= MOST_MEAN, `mean difference ${difference(a, b).mean.toFixed(3)}`);
-      assert.ok(farShare(a, b) <= MOST_FAR, `${(100 * farShare(a, b)).toFixed(2)} % of values are far off`);
+      assert.ok(farShare(a, b) <= (shot.lettered ? MOST_FAR_LETTERS : MOST_FAR), `${(100 * farShare(a, b)).toFixed(2)} % of values are far off`);
     });
   }
 });
