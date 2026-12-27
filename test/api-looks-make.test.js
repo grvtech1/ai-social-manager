@@ -635,7 +635,7 @@ test('GET /make: master.jobId is the master job\'s id (queued, then failed with 
 
 test('GET /make: a master already saved to the line sends saved as { verdict, reason } of the reader (verified), and master.state "saved"', real, async (t) => {
   // The first line is two words, so the board's length for it is under a second and the shot is the 1 s minimum: the 1 s test master fits it, whatever the script's pace.
-  const w = world3d(t, { mutate: (p) => ({ ...p, scenes: p.scenes.map((s, i) => (i === 0 ? { ...s, narration: 'Hello there.' } : s)) }) });
+  const w = world3d(t, { mutate: (p) => ({ ...p, scenes: p.scenes.map((s, i) => (i === 0 ? { ...s, narration: 'Hello DeepSeek.' } : s)) }) });
   setLook(w, 's1', '3d');
   const preview = queueShotJob(w, { mode: 'preview', status: 'succeeded' });
   putPreviewFile(w, preview, finishPreview(w, preview));

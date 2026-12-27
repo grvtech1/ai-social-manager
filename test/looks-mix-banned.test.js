@@ -4,6 +4,7 @@ import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mixLooks } from '../src/looks/mix.js';
+import { bansOf } from '../src/looks/mix-service.js';
 import { LOOK_KEYS } from '../src/looks/catalog.js';
 
 const available = (...keys) => Object.freeze(Object.fromEntries(LOOK_KEYS.map((k) => [k, Object.freeze({ available: keys.includes(k), reason: 'no', fix: 'no', waits: 'none' })])));
@@ -45,4 +46,13 @@ test('`not` never changes the input, and an unknown or odd `not` is ignored', ()
   const answer = mixLooks({ lines, availability: available('text', 'screen'), madeAs: 'face' });
   assert.equal(JSON.stringify(lines), copy);
   assert.equal(answer.assignments.length, 3);
+});
+
+test('Mix leaves 3D out of a line that has nothing to show in 3D, and Real screen out of a line with no page', () => {
+  assert.deepEqual(bansOf({ narration: 'lagbhag sab kuch hota hai' }, []), ['screen', '3d']);
+  assert.deepEqual(bansOf({ narration: 'Aaj deadline hai', broll: { kind: 'page' } }, ['alarm_clock_01']), []);
+  assert.deepEqual(bansOf({ narration: 'Aaj deadline hai' }, []), ['screen', '3d'], 'its model is not on this PC');
+  assert.deepEqual(bansOf({ narration: 'apna UPI kholo', broll: { kind: 'recording' } }, []), []);
+  const lines = [line('a', { not: bansOf({ narration: 'bas itna hi' }, []) }), line('b', { not: bansOf({ narration: 'apna UPI kholo' }, []) })];
+  assert.deepEqual(looksOf(mixLooks({ lines, availability: available('text', '3d'), madeAs: 'face' }), ['a', 'b']), ['text', '3d']);
 });

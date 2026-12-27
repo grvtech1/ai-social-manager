@@ -2,7 +2,7 @@
 // touches an approval.
 //   POST /api/content/:id/shots/:lineId/remake            { look?, shot?, action?, versionId } -> 202 { shot, job } (200 { shot, job: null } for Your face and Text card)
 //                                                          `shot` = what an AI clip shows, when the script has not written it (cleanShot checks it)
-//                                                          `action` = what a 3D shot shows: word | repair | gauge | compare (none said: the choice the line has, else word)
+//                                                          `action` = what a 3D shot shows: word | repair | object | gauge | compare (none said: the choice the line has, else the object it names, else word)
 //                                                          `object` = the number a gauge or comparison shows, as the page says it (src/reels/object-input.js); remakeShot proves it first
 //   POST /api/content/:id/shots/:lineId/master            { versionId } -> 202 { shot, job } (200 { shot, job: null, wait } when the engine queue is full): the full-size 3D shot (P06 C1)
 //   POST /api/content/:id/shots/:lineId/promote           { versionId, jobId } -> { assetId, state: 'saved', next }: saves that finished master to the line (P06 C1)
@@ -39,7 +39,7 @@ const SHOT_TEXT_MAX = 1000; // a sane size for the body; the real rules (length,
 
 // versionId = GET Make's versionId; optional here so an older page is told to reload (409 from remakeShot), never served.
 const OBJECT_MAX = 4000; // characters of the object as JSON: a few numbers, labels and the words that prove them
-const RemakeBody = z.object({ look: z.enum(LOOK_KEYS).optional(), shot: z.string().max(SHOT_TEXT_MAX).optional(), action: z.enum(['word', 'repair', 'gauge', 'compare']).optional(), object: z.record(z.string(), z.unknown()).refine((o) => JSON.stringify(o).length <= OBJECT_MAX, 'too long').optional(), versionId: z.string().regex(ID).optional() }).strict();
+const RemakeBody = z.object({ look: z.enum(LOOK_KEYS).optional(), shot: z.string().max(SHOT_TEXT_MAX).optional(), action: z.enum(['word', 'repair', 'object', 'gauge', 'compare']).optional(), object: z.record(z.string(), z.unknown()).refine((o) => JSON.stringify(o).length <= OBJECT_MAX, 'too long').optional(), versionId: z.string().regex(ID).optional() }).strict();
 
 const MasterBody = z.object({ versionId: z.string().regex(ID) }).strict();
 const PromoteBody = z.object({ versionId: z.string().regex(ID), jobId: z.string().regex(ID) }).strict();

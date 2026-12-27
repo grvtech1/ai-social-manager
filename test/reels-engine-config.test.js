@@ -10,7 +10,7 @@ import path from 'node:path';
 import { defaultSettings, settingsSchema, validateSettings } from '../src/core/settings.js';
 import { localTools, LOCAL_ONLY_SETTINGS } from '../src/core/local-tools.js';
 import { paths } from '../src/config.js';
-import { ENGINE_REELS_DEFAULTS, ENGINE_ENV_NUMBERS, engineReelsSchema, resolveEngineConfig, buildEngineEnv } from '../src/reels/engine-config.js';
+import { ENGINE_REELS_DEFAULTS, ENGINE_ENV_NUMBERS, engineReelsSchema, resolveEngineConfig, buildEngineEnv, modelObjects } from '../src/reels/engine-config.js';
 
 const win = { skip: process.platform !== 'win32' ? 'Windows path rules' : false };
 const noDir = () => false;
@@ -361,6 +361,27 @@ test('the new local-tools.json keys are read, trimmed, and cannot be set over HT
     fs.rmSync(file, { force: true });
   }
   const listed = LOCAL_ONLY_SETTINGS.map((k) => k.join('.'));
-  for (const name of ['engineReels.chromeExe', 'engineReels.puppeteerDir', 'engineReels.scratchDir']) assert.ok(listed.includes(name), `${name} must be refused by PUT /api/settings`);
+  for (const name of ['engineReels.chromeExe', 'engineReels.puppeteerDir', 'engineReels.scratchDir', 'engineReels.modelsDir']) assert.ok(listed.includes(name), `${name} must be refused by PUT /api/settings`);
   assert.ok(Object.isFrozen(LOCAL_ONLY_SETTINGS));
+});
+
+// ---- the 3D models of the object shot (the kit folder, named on this PC only) ----
+
+test('REEL_MODELS or reelModelsDir names the model folder; with neither, the engine gets no REEL_MODELS', win, () => {
+  const none = resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools: {}, env: {}, isDir: noDir });
+  assert.equal(none.modelsDir, '');
+  assert.equal('REEL_MODELS' in buildEngineEnv(none, { REEL_MODELS: 'E:\\other' }), false);
+  const named = resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools: { reelModelsDir: 'D:\\kit\\models' }, env: {}, isDir: noDir });
+  assert.equal(named.modelsDir, 'D:\\kit\\models');
+  assert.equal(buildEngineEnv(named, {}).REEL_MODELS, 'D:\\kit\\models');
+  const env = resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools: { reelModelsDir: 'D:\\kit\\models' }, env: { REEL_MODELS: 'E:\\kit' }, isDir: noDir });
+  assert.equal(buildEngineEnv(env, {}).REEL_MODELS, 'E:\\kit');
+});
+
+test('only an object whose model file is in the folder is offered; no folder or a bad one offers none', win, () => {
+  const clock = path.join('D:\\kit', 'alarm_clock_01', 'alarm_clock_01_1k.gltf');
+  const exists = (file) => file === clock;
+  assert.deepEqual(modelObjects(ENGINE_REELS_DEFAULTS, { tools: { reelModelsDir: 'D:\\kit' }, env: {}, exists }), ['alarm_clock_01']);
+  assert.deepEqual(modelObjects(ENGINE_REELS_DEFAULTS, { tools: {}, env: {}, exists: () => true }), []);
+  assert.deepEqual(modelObjects(ENGINE_REELS_DEFAULTS, { tools: { reelModelsDir: 'kit' }, env: {}, exists: () => true }), []);
 });

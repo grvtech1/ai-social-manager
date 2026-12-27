@@ -750,6 +750,8 @@ export const STRINGS = Object.freeze({
       label: 'What the 3D shot shows',
       word: 'Word',
       repair: 'Repair',
+      thing: 'Object: {name}',
+      thingHint: 'Object: a real thing this line names.',
       hint: 'Word: one big word from this line. Repair: a part slides into place and locks, with no word.',
       old: 'This shot still shows your old choice. Press "Make it again" to change it.',
       object: 'This shot shows a checked gauge or comparison. Press Word or Repair, then "Make it again", to change it.',

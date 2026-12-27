@@ -17,6 +17,8 @@ import { allSamples } from './history.js';
 import { makeSignals } from './make-signals.js';
 import { voiceOf } from './make-voice.js';
 import { pictureCheck, previewsRoot } from './preview-files.js';
+import { modelObjects } from '../reels/engine-config.js';
+import { NOTHING, objectName, whatToShow } from '../reels/what-to-show.js';
 import { risoLineCount } from './adapters/riso-still.js';
 import { withPickStates } from './pick-rows.js';
 import { withRisoStates } from './riso-rows.js';
@@ -71,13 +73,14 @@ const blockOf = (pkg, blocks, line) => blockFor(pkg, blocks, line.lineId, line.l
 const remakeBlockOf = (blocks, line) => (blocksLook(line.look) ? blocks[line.lineId] ?? null : null);
 
 /** Each line with its start and end: measured when the voice is this script's, else "about" from the script's pace. `blocks` = shot-blocks.js (a 3D, Paper, AI clip or Real screen line says why its look cannot go in). */
-function timedLines(view, voice, pkg, evidence, blocks) {
+function timedLines(view, voice, pkg, evidence, blocks, objects) {
   const measured = voice.measured ? voice.scenes : null;
   const seconds = measured ? round2(measured.at(-1).end) : view.seconds;
   const lines = view.lines.map((line, i) => {
     const start = measured ? round2(measured[i].start) : line.at;
     const end = measured ? round2(measured[i].end) : Math.max(start, view.lines[i + 1]?.at ?? seconds ?? start);
     const timing = lineTiming(view, voice, i); // the one length of this line: shown, checked for 3D and given to its shot job
+    const show = whatToShow({ narration: line.narration, objects });
     return freeze({
       lineId: line.lineId, n: line.n, role: line.role, text: line.narration, start, end, timeApprox: !measured,
       look: line.look, source: line.source, reason: line.reason, rev: line.rev, frame: line.frame, pickId: line.pickId,
@@ -85,6 +88,8 @@ function timedLines(view, voice, pkg, evidence, blocks) {
       evidence: evidenceView(evidence.get(line.lineId)),
       timing,
       long3d: tooLongFor3d(timing.seconds),
+      show3d: show?.why ?? NOTHING, // what a 3D shot of this line would show, or that it has no object or name
+      object3d: objectName(show?.object), // the object's button on the 3D shot; '' when the line names none that can be drawn
       ...(blockOf(pkg, blocks, line) ? { block: blockOf(pkg, blocks, line) } : remakeBlockOf(blocks, line) ? { remakeBlock: remakeBlockOf(blocks, line) } : {}),
     });
   });
@@ -136,7 +141,7 @@ function boardOf(ctx, contentId, view, pkg, deps) {
   const { db, dataDir } = ctx;
   const voice = voiceOf(db, dataDir, contentId, pkg);
   const evidence = pkg ? lineEvidence(db, { contentId, pkg, lines: view.lines }) : new Map();
-  const { lines, seconds } = timedLines(view, voice, pkg, evidence, shotBlocks(pkg, ctx.settings));
+  const { lines, seconds } = timedLines(view, voice, pkg, evidence, shotBlocks(pkg, ctx.settings), modelObjects(ctx.settings?.engineReels));
   const rows = estimateRows(lines, (deps?.samples ?? allSamples)(db));
   const queue = heavyQueue(db);
   const perLine = (look, lineId) => {

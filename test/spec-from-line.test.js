@@ -9,7 +9,7 @@ import { ENGINE_SPEC_LIMITS, specPathProblem, validateEngineSpec } from '../src/
 import { latchFrames, latestSeat } from '../src/reels/engine/lib/repair-seat.mjs';
 import { REPAIR_LATCH_FRAMES, SHOT_SECONDS, specFromLine } from '../src/reels/spec-from-line.js';
 
-const NARRATION = 'The biggest saving is hidden in plain sight.';
+const NARRATION = 'The biggest UPI saving is hidden in plain sight.';
 const input = (over = {}) => ({ line: { lineId: 's3', narration: NARRATION }, timing: { seconds: 6.04 }, ...over });
 const deepFrozen = (v) => v === null || typeof v !== 'object' || (Object.isFrozen(v) && Object.values(v).every(deepFrozen));
 const plain = (v) => JSON.parse(JSON.stringify(v));
@@ -53,7 +53,7 @@ test('the length of the shot: a very short line is lengthened to the minimum; a 
 });
 
 test('the words of the line reach the engine only as data (params.hero), never inside a file or a path', () => {
-  const evil = '</script><script>alert(1)</script> `${process.exit()}` "quote"   line';
+  const evil = '</script><script>alert(1)</script> `${process.exit()}` "quote" UPI   line';
   const { spec, files } = specFromLine(input({ line: { lineId: 's3', narration: evil } }));
   assert.match(spec.beats[0].params.hero, /^[A-Z]{1,8}$/);
   assert.ok(!JSON.stringify(files).includes('script'));
@@ -61,15 +61,34 @@ test('the words of the line reach the engine only as data (params.hero), never i
   assert.ok(!JSON.stringify(spec).includes('process'));
 });
 
-test('the hero word: the longest Latin word of 8 letters or fewer, in capitals, never cut; AI when the line has none', () => {
+test('the hero word is a name the line writes as one, in capitals, never a long or filler word; with none the shot is refused', () => {
   const hero = (narration) => specFromLine(input({ line: { lineId: 's3', narration } })).spec.beats[0].params.hero;
-  assert.equal(hero(NARRATION), 'BIGGEST');
-  assert.equal(hero('Extraordinary results'), 'RESULTS', 'a long word is skipped, not cut to EXTRAORD');
-  assert.equal(hero('Deploy Kubernetes today'), 'DEPLOY');
-  assert.equal(hero('Kubernetes deployment explained'), 'AI', 'every word is longer than 8 letters');
-  assert.equal(hero('Our training works'), 'TRAINING', 'eight letters is allowed');
-  assert.equal(hero('नमस्ते 123 !!'), 'AI');
-  assert.ok(hero('Hello unbelievable').length <= 8);
+  assert.equal(hero('Apna UPI kholo'), 'UPI');
+  assert.equal(hero('Extraordinary results from WhatsApp'), 'WHATSAPP');
+  for (const narration of ['The biggest saving is hidden in plain sight.', 'Kubernetes deployment explained', 'Yeh AI hai', 'नमस्ते 123 !!']) {
+    assert.throws(() => hero(narration), (e) => e.code === 'validation_failed' && e.message === 'This line has no word for a 3D title.', narration);
+  }
+});
+
+test('the word of a shot already previewed can be kept, whatever the line would give now', () => {
+  const made = (word) => specFromLine(input({ line: { lineId: 's3', narration: 'lagbhag har kaam' }, word })).spec.beats[0].params.hero;
+  assert.equal(made('LAGBHAG'), 'LAGBHAG');
+  for (const bad of ['', 'two words', 'toolongaword', 'A1', 5]) {
+    assert.throws(() => made(bad), (e) => e.code === 'validation_failed', String(bad));
+  }
+});
+
+test('an object shot is the kit model3d scene on paper, with the model it was asked for and no 3D word', () => {
+  const { spec, files } = specFromLine(input({ action: 'object', model: 'alarm_clock_01' }));
+  assert.deepEqual(files, [{ to: 'scenes/object.js', template: 'model3d.js' }]);
+  assert.equal(spec.scenes.shot, 'scenes/object.js');
+  const [beat] = spec.beats;
+  assert.deepEqual(plain(beat.params), { object: 'alarm_clock_01', bg: 'paper' });
+  assert.equal(beat.theme, 'paper');
+  assert.equal(beat.b, spec.duration);
+  for (const model of [undefined, '', '../x', 'no_such_model', 5]) {
+    assert.throws(() => specFromLine(input({ action: 'object', model })), (e) => e.code === 'validation_failed', String(model));
+  }
 });
 
 test('the colour is the brand colour when one is given and valid; otherwise the default; a bad colour is refused', () => {
@@ -93,7 +112,7 @@ test('a line id that is not a plain name, or words that are empty, are refused',
 
 // ---- P07 C3: a repair is chosen only by an explicit action, never inferred from the words (T1: KAISE must not become a mechanism) ----
 
-const DEFAULT_SPEC = '{"version":1,"title":"Shot s1","fps":30,"duration":6.033333333333333,"size":[1080,1920],"scenes":{"shot":"scenes/shot.js"},"beats":[{"id":"b1","a":0,"b":6.033333333333333,"scene":"shot","theme":"paper","hero":true,"params":{"hero":"BIGGEST","color":"#FF6B35"}}]}';
+const DEFAULT_SPEC = '{"version":1,"title":"Shot s1","fps":30,"duration":6.033333333333333,"size":[1080,1920],"scenes":{"shot":"scenes/shot.js"},"beats":[{"id":"b1","a":0,"b":6.033333333333333,"scene":"shot","theme":"paper","hero":true,"params":{"hero":"UPI","color":"#FF6B35"}}]}';
 const repair = (over = {}, seconds = 9) => specFromLine({ ...input({ timing: { seconds } }), action: 'repair', ...over });
 const onGrid = (t) => Math.abs(t * 30 - Math.round(t * 30)) <= 1e-6;
 
@@ -104,7 +123,7 @@ test('guard (green before and after): with no action the default spec is byte fo
 });
 
 test('guard (green before and after): a line full of repair words, or one that asks "kaise", keeps the default hero when no action is given', () => {
-  for (const narration of ['Fix the broken latch: how to repair it step by step.', 'Kaise repair karein? KAISE fix hota hai?', 'Repair repair repair']) {
+  for (const narration of ['Fix the broken latch: how to repair it step by step on UPI.', 'Kaise repair karein? KAISE fix hota hai UPI?', 'Repair repair repair UPI']) {
     const made = specFromLine(input({ line: { lineId: 's3', narration } }));
     assert.deepEqual(plain(made.files), [{ to: 'scenes/shot.js', template: 'hero3d.js' }], narration);
     assert.match(made.spec.beats[0].params.hero, /^[A-Z]{1,8}$/, narration);

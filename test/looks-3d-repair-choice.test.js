@@ -13,7 +13,7 @@ import { stableReelId } from '../src/jobs/engine-reels.js';
 import { OK_CHECKS, SIGNAL_DEPS } from './looks-make-helpers.js';
 import { callRoute, finishMaster, finishPreview, plantSaved, real, routesOf, setLook, setStatus, tinyFile, world3d } from './looks-master-helpers.js';
 
-const shortFirstLine = (p) => ({ ...p, presenter: { ...p.presenter, layout: 'split' }, scenes: p.scenes.map((s, i) => (i === 0 ? { ...s, narration: 'Hello there.' } : s)) });
+const shortFirstLine = (p) => ({ ...p, presenter: { ...p.presenter, layout: 'split' }, scenes: p.scenes.map((s, i) => (i === 0 ? { ...s, narration: 'Hello DeepSeek.' } : s)) });
 const TOOLS = { checks: OK_CHECKS, deps: SIGNAL_DEPS };
 
 function world(t) {
@@ -48,7 +48,7 @@ test('Word is the default: no choice and "word" write the same spec, the same na
   const plain = await w.finish(await w.remake());
   const before = read(plain);
   assert.equal(plain.name, `${w.textHash}.spec.json`);
-  assert.equal(plain.spec.beats[0].params.hero, 'HELLO');
+  assert.equal(plain.spec.beats[0].params.hero, 'DEEPSEEK');
   assert.equal('action' in w.row(), false);
   assert.deepEqual(read(await w.remake('word')), before);
 });

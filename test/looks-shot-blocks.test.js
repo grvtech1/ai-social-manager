@@ -84,7 +84,7 @@ test('unsupportedMessage: the exact sentences for his own media (one, several) a
 
 // ---- 3 · the board and Apply ----
 
-const shortFirstLine = (p) => ({ ...p, scenes: p.scenes.map((s, i) => (i === 0 ? { ...s, narration: 'Hello there.' } : s)) }); // the 1 s test master fits its board length
+const shortFirstLine = (p) => ({ ...p, scenes: p.scenes.map((s, i) => (i === 0 ? { ...s, narration: 'Hello DeepSeek.' } : s)) }); // the 1 s test master fits its board length
 const ASSET = 'ast_own1';
 
 /**

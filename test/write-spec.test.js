@@ -21,7 +21,7 @@ function area(t) {
   fs.mkdirSync(root);
   return { base, root };
 }
-const made = () => specFromLine({ line: { lineId: 's3', narration: 'The biggest saving is hidden.' }, timing: { seconds: 6 } });
+const made = () => specFromLine({ line: { lineId: 's3', narration: 'The biggest UPI saving is hidden.' }, timing: { seconds: 6 } });
 const args = (root, over = {}) => ({ root, contentId: 'cnt_a', lineId: 's3', specName: NAME, ...made(), ...over });
 const refuses = (fn, label) => assert.throws(fn, (e) => e.code === 'validation_failed' && e.status === 422 && !/[A-Za-z]:[\\/]/.test(e.message), label);
 /** Every file below `dir`, relative, sorted. */
@@ -43,7 +43,7 @@ test('the spec and its scene land in <root>/_shots/<video>/<line>, and the engin
 
 test('repair3d is a known template (written like the hero3d case): the scene is the engine repair3d template, byte for byte, and the engine can load the spec', (t) => {
   const { root } = area(t);
-  const repair = specFromLine({ line: { lineId: 's3', narration: 'The biggest saving is hidden.' }, timing: { seconds: 6 }, action: 'repair', seatT: 3 });
+  const repair = specFromLine({ line: { lineId: 's3', narration: 'The biggest UPI saving is hidden.' }, timing: { seconds: 6 }, action: 'repair', seatT: 3 });
   const out = writeShotSpec({ root, contentId: 'cnt_a', lineId: 's3', specName: NAME, ...repair });
   assert.deepEqual(listing(out.projectDir), ['scenes', path.join('scenes', 'repair.js'), NAME].sort());
   assert.equal(fs.readFileSync(path.join(out.projectDir, 'scenes', 'repair.js'), 'utf8'), fs.readFileSync(path.join(TEMPLATES, 'repair3d.js'), 'utf8'));
@@ -56,7 +56,7 @@ test('writing again for the same line replaces the files (a remake), and the inp
   const { root } = area(t);
   const first = args(root);
   writeShotSpec(first);
-  const again = args(root, specFromLine({ line: { lineId: 's3', narration: 'Another idea entirely.' }, timing: { seconds: 9 } }));
+  const again = args(root, specFromLine({ line: { lineId: 's3', narration: 'Another GPT idea entirely.' }, timing: { seconds: 9 } }));
   const given = structuredClone(again);
   const out = writeShotSpec(again);
   assert.equal(JSON.parse(fs.readFileSync(out.specFile, 'utf8')).duration, 9);

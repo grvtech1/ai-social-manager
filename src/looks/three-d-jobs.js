@@ -4,9 +4,9 @@
 // screen overlay.
 //   threeDJobs(db, contentId, { root }?) -> frozen [{ row, lineId, specName, mode }], newest first (the job row is the database's own; mode 'preview' | 'master')
 //   activeMasterJobs(db) -> frozen [job row], every master job that is queued, running or paused (the rollback check and the Make screen: an older app cannot read it)
-//   specNameOf(textHash, action, key?) -> the spec file name of a shot: its words, "repair" when he chose Repair (Word, the default, keeps the plain name), and for a gauge or a comparison
+//   specNameOf(textHash, action, key?) -> the spec file name of a shot: its words, "repair" for Repair and "object" for one real object (Word keeps the plain name), and for a gauge or a comparison
 //            (P10 E1) the action with the 8 hex letters naming its object (object-page.js objectKey): another value is another file, so an old shot is never shown for it
-//   choiceNow(jobs, { lineId, textHash }) -> { action: 'word' | 'repair' | 'gauge' | 'compare', key: string | null } | null, what this line's 3D shot shows: the choice of the newest preview
+//   choiceNow(jobs, { lineId, textHash }) -> { action: 'word' | 'repair' | 'object' | 'gauge' | 'compare', key: string | null } | null, what this line's 3D shot shows: the choice of the newest preview
 //            job of its words that was not cancelled (null: no such job). The choice is kept nowhere else, so the preview, the master and the saved shot read the same one.
 // `root` = the reels folder (default: the one the shot writer uses, reelsProjectsRoot()).
 import fs from 'node:fs';
@@ -36,11 +36,12 @@ function lineOfFolder(projectDir, contentId, root) {
   return fold(dir) === fold(path.join(root, SHOTS_FOLDER, contentId, lineId)) ? lineId : null;
 }
 
-export const TEMPLATES = Object.freeze({ word: 'hero3d', repair: 'repair3d', gauge: 'gauge3d', compare: 'compare3d' }); // the templates spec-from-line.js writes, by his choice
-export const OBJECT_ACTIONS = Object.freeze(['gauge', 'compare']);
-const SPEC_NAME = /^([^.]+?)(?:\.(repair)|\.(gauge|compare)-([0-9a-f]{8}))?\.spec\.json$/;
+export const TEMPLATES = Object.freeze({ word: 'hero3d', repair: 'repair3d', object: 'model3d', gauge: 'gauge3d', compare: 'compare3d' }); // the templates spec-from-line.js writes, by his choice
+export const OBJECT_ACTIONS = Object.freeze(['gauge', 'compare']); // the shots of a proven number (object-input.js); 'object' is one real thing
+const PLAIN_NAMED = Object.freeze(['repair', 'object']);
+const SPEC_NAME = /^([^.]+?)(?:\.(repair|object)|\.(gauge|compare)-([0-9a-f]{8}))?\.spec\.json$/;
 
-export const specNameOf = (textHash, action, key) => `${textHash}${action === 'repair' ? '.repair' : OBJECT_ACTIONS.includes(action) ? `.${action}-${key}` : ''}.spec.json`;
+export const specNameOf = (textHash, action, key) => `${textHash}${PLAIN_NAMED.includes(action) ? `.${action}` : OBJECT_ACTIONS.includes(action) ? `.${action}-${key}` : ''}.spec.json`;
 
 /** What a spec file name says: { textHash, action, key }, or null when it is not one of ours. */
 export function choiceOfName(name) {
