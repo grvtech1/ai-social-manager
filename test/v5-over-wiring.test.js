@@ -198,6 +198,18 @@ test('a refused change with Next behind it stops Next', async (t) => {
   assert.equal(p.leave(), true);
 });
 
+test('a refusal that comes while he holds a button down is still told after that press', async (t) => {
+  const p = await placed(t);
+  p.refuseWrite(2, 422, GONE);
+  await p.click({ ovPlace: 'above' });
+  await p.press('pointerdown');
+  await p.release();
+  assert.doesNotMatch(p.shown('#e-ov'), /This file is gone/, 'nothing is drawn under his finger');
+  await p.press('pointerup');
+  await p.click({ ovDo: 'play' });
+  assert.match(p.shown('#e-ov'), /This file is gone from this computer/);
+});
+
 test('a refusal is never told in the panel of another file', async (t) => {
   const p = await placed(t);
   await p.release();

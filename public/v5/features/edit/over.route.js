@@ -45,6 +45,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
   let visit = 0; // which opening of the panel this is: an answer to a change made in an earlier one is not told here
   let pressed = null; // the first of his two presses on words
   let putting = false; // a file is on its way onto the words
+  let leaving = null; // the first word of the one he is taking off: nothing more is changed of it
   let soon = 0; // it plays once as soon as the file can be seen, at the latest then
   let going = false; // the player goes to the words when they are drawn next
   let held = null; // the strip of the clip under his finger: { strip, grab }
@@ -124,6 +125,8 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     return chooseView({ ...head(ui.words), ...(putting ? { say: OVER.choosing } : {}) }, { ...list, busy: putting ? 'putting' : list.busy }, { current: mine()?.file.assetId ?? null, web: web.form() });
   }
 
+  /** The last message is about his last press: a new press takes it away, unless he has not seen it yet (nothing is drawn under his finger). */
+  const hush = () => { if (ui.say === drawn.say) set({ say: '' }); };
   /** Said to a screen reader, a moment later so that it is heard. */
   const tell = (text) => { win.setTimeout(() => { const line = $('#e-ovsay'); if (line && line.textContent !== text) line.textContent = text; }, 30); };
 
@@ -135,7 +138,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     const markup = ui.mode ? String(view()) : '';
     if (slot !== drawn.slot || markup !== drawn.markup) {
       if (slot === drawn.slot && ui.mode && ui.mode === drawn.mode) drawParts(slot, markup); else slot.innerHTML = markup;
-      drawn = { slot, markup, mode: ui.mode };
+      drawn = { slot, markup, mode: ui.mode, say: ui.say };
     }
     if (!ui.mode) return;
     // the control he pressed is gone: the keyboard stays in the panel
@@ -255,8 +258,9 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
   }
   /** A new file of his, for the words he chose: it stands over them at once. */
   async function arrived(assetId) {
+    const { words } = ui;
     await read();
-    if (!signal.aborted) choose(assetId);
+    if (!signal.aborted && ui.words === words) choose(assetId); // he may have gone on to other words
   }
 
   // ---- changes: one step each ----
@@ -265,7 +269,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
   const change = (command, after) => {
     if (putting) return;
     putting = true;
-    Promise.resolve(send(command, after, sayHere())).finally(() => { putting = false; draw(); });
+    Promise.resolve(send(command, after, sayHere())).finally(() => { putting = false; leaving = null; draw(); });
   };
   const settled = (at, say) => { set({ mode: 'adjust', at, words: null, say, why: '' }); focus = FIRST.adjust; going = true; stand(at); playOnce(); };
 
@@ -289,6 +293,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
   function takeOff() {
     const ins = standing(ui.at);
     local = without(ins.fromWord);
+    if (!putting) leaving = ins.fromWord;
     change(offCommand(ins), () => {
       close({ back: false });
       tell(OVER.tookOff);
@@ -322,8 +327,8 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
   }
   function keep(patch) {
     const ins = mine();
+    if (ins.fromWord === leaving) return;
     local = { ...local, [ins.fromWord]: { ...local[ins.fromWord], ...patch } };
-    set({ say: '' });
     standIn(ins);
     show();
     drawPanel();
@@ -334,11 +339,12 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
   /** A finger may still begin to scroll the page: it moves the part only when it goes sideways. */
   function begin() {
     held = { ...held, moves: true };
+    hush();
     soon = 0;
     player.stop();
   }
   function letGo(ev) {
-    if (!held) return;
+    if (!held || ev.pointerId !== held.id) return;
     if (!held.moves && !held.inside) { begin(); drag(ev); } // a tap beside the frame
     held = null;
     const ins = mine();
@@ -346,8 +352,8 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     save();
   }
   /** The browser took the finger for a scroll: as it was before. */
-  function takenAway() {
-    if (!held) return;
+  function takenAway(ev) {
+    if (!held || ev.pointerId !== held.id) return;
     const { moves, start } = held;
     held = null;
     if (moves && mine()) keep({ start });
@@ -356,12 +362,12 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
   const on = (type, handler) => root.addEventListener(type, handler, { signal });
   on('pointerdown', (ev) => {
     const strip = ev.target.closest?.('[data-ov-strip]');
-    const part = strip && ev.button === 0 ? partNow(mine()) : null;
+    const part = strip && ev.button === 0 && ev.isPrimary !== false ? partNow(mine()) : null; // one finger at a time
     if (!part) return;
     const { x, w } = part.frame;
     const share = shareAt(strip, ev.clientX);
     const inside = share >= x && share <= x + w;
-    held = { strip, inside, grab: inside ? share - x : w / 2, start: part.start, x: ev.clientX, moves: false }; // beside the frame: the frame comes to his finger
+    held = { id: ev.pointerId, strip, inside, grab: inside ? share - x : w / 2, start: part.start, x: ev.clientX, moves: false }; // beside the frame: the frame comes to his finger
     strip.setPointerCapture?.(ev.pointerId);
     strip.focus({ preventScroll: true });
     if (ev.pointerType === 'touch') return;
@@ -369,7 +375,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     if (!inside) drag(ev);
   });
   on('pointermove', (ev) => {
-    if (!held) return;
+    if (!held || ev.pointerId !== held.id) return;
     if (!held.moves) { if (Math.abs(ev.clientX - held.x) < SIDEWAYS) return; begin(); }
     drag(ev);
   });
@@ -409,7 +415,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     if ('ovOpen' in d) { const [door, n] = d.ovOpen.split(' '); DOORS[door]?.(Number(n), ev.detail === 0); return true; }
     if (!('ovDo' in d || 'ovFile' in d || 'ovPlace' in d)) return false;
     if (t.getAttribute('aria-disabled') === 'true') return true;
-    set({ say: '' }); // the last message is about the last press
+    hush();
     focus = null;
     if ('ovFile' in d) choose(d.ovFile);
     else if ('ovPlace' in d) { keep({ place: d.ovPlace }); save(); } else DOS[d.ovDo]?.();
@@ -432,6 +438,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     const to = { Home: 0, End: part?.latest }[ev.key] ?? (STEPS[ev.key] ? part?.start + STEPS[ev.key] * (ev.shiftKey ? 1 : 0.1) : null);
     if (!part || to === null) return false;
     ev.preventDefault();
+    hush();
     startAt(to);
     win.clearTimeout(timer);
     timer = win.setTimeout(save, REST_MS);

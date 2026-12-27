@@ -386,6 +386,44 @@ test('a finger that scrolls the page over the strip changes nothing; one that go
   assert.ok(start() > 25, String(start()));
 });
 
+test('a second finger, on the strip or beside it, does not touch what the first one drags', async () => {
+  const s = await screen({ inserts: [at(14, 19, { start: 6 })] });
+  s.me.openInsert(1, false);
+  s.down(0.21, 'touch');
+  s.move(0.41);
+  s.down(0.9, 'touch', 2);
+  s.move(0.95, 2);
+  await s.cancel(2);
+  await s.up(0.9, 2);
+  assert.deepEqual([s.stage.plan.list[0].start, s.sent], [12, []], 'still in his hand');
+  s.move(0.51);
+  await s.up(0.51);
+  assert.deepEqual(starts(s), [15]);
+});
+
+test('a refusal that comes while he drags the part is still there when he lets go', async () => {
+  const s = await screen({ inserts: [at(14, 19, { start: 6 })] });
+  s.me.openInsert(1, false);
+  s.refuse('This file is gone from this computer.');
+  const answer = s.press({ ovPlace: 'above' });
+  s.down(0.21);
+  s.move(0.3);
+  await answer;
+  s.refuse('');
+  s.move(0.41);
+  await s.up(0.41);
+  assert.match(s.text(), /This file is gone from this computer\./);
+});
+
+test('while the file is taken off nothing brings it back', async () => {
+  const s = await screen({ inserts: [at(14, 19)] });
+  s.me.openInsert(1, false);
+  const off = s.press({ ovDo: 'off' });
+  await s.press({ ovPlace: 'above' });
+  await off;
+  assert.deepEqual([s.inserts(), s.sent.length], [[], 1]);
+});
+
 test('his files that could not be read once: the panel says why, and "Try again" asks at once', async () => {
   let down = true;
   const s = await screen({ inserts: [at(14, 19)], answer: () => { if (down) throw new Error('The app did not answer.'); return {}; } });
@@ -452,6 +490,17 @@ test('a clip that cannot be shown: the browser that does not play it is one thin
   assert.doesNotMatch(s.text(), /This browser cannot play/);
   s.stage.hooks.onTrouble(CLIP.id, '');
   assert.doesNotMatch(s.text(), /could not read|cannot play/, 'it was read after all');
+});
+
+test('he chooses other words while the list is read for his new file: it does not go over those', async () => {
+  const s = await screen();
+  await s.open(14, 19);
+  const came = s.adders[0].deps.added(PICTURE.id, { last: true, name: 'receipt.png' });
+  await s.open(30, 35);
+  await came;
+  await s.settle();
+  assert.deepEqual([s.inserts(), s.sent], [[], []]);
+  assert.match(s.html(), /<q>w30 /);
 });
 
 test('a new file that is still on its way counts as not saved, also when the panel has gone', async () => {
