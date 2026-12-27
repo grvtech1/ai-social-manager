@@ -175,6 +175,9 @@ button.pl-split-word[aria-pressed="true"] { background: var(--yellow); border-co
 
 @media (max-width: 640px) {
   .pl-page { padding-bottom: 180px; }
+  /* the bar with the press is fixed at the foot: a question that comes into sight stops above it, as high as the room left under the page */
+  .pl-ask, .pl-ask .acts { scroll-margin-bottom: 180px; }
+  .pl-dock .pl-ask, .pl-dock .pl-ask .acts { scroll-margin-bottom: 0; }
   .pl-head h2 { font-size: 24px; }
   .pl-stamp { padding: 10px 14px; }
   .pl-stamp b { font-size: 22px; }

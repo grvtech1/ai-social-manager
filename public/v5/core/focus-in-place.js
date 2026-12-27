@@ -2,7 +2,10 @@
 // below (a link, a switch) under a second press.
 const QUESTION = '.confirm, .pa-step, [role="alertdialog"]';
 
-/** A question inside a dialog or a panel that scrolls by itself: moving the page cannot bring it into sight, that box has to scroll. */
+/**
+ * A question inside a dialog or in the picture plan: the box itself is scrolled into sight. In a dialog or the plan's side panel moving the
+ * page cannot do it; on a phone the plan's question has a scroll margin (plan.css) for the bar that is fixed at the foot.
+ */
 export function revealBox(box) {
   box?.scrollIntoView?.({ block: 'nearest' });
   box?.querySelector?.('.acts')?.scrollIntoView?.({ block: 'nearest' }); // taller than its room: the buttons at least
@@ -16,7 +19,7 @@ export function focusInPlace(el) {
   const box = el?.closest?.(QUESTION);
   if (!box) { el?.focus?.(); return; }
   el.focus?.({ preventScroll: true });
-  if (box.closest?.('dialog, .pl-panel')) { revealBox(box); return; }
+  if (box.closest?.('dialog, .pl-page')) { revealBox(box); return; }
   const doc = el.ownerDocument;
   const win = doc?.defaultView;
   const at = box.getBoundingClientRect?.();
