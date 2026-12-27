@@ -62,10 +62,10 @@ test('from Edit to the finished video on Check', { skip, timeout: 870_000 }, asy
   const open = (id, ready = `document.querySelector('#mv-h') !== null`) => page.go(`#/review/${id}`, ready);
 
   /** This state at the three sizes, with nothing cut: in his window the whole card and its buttons stand in the first view. Ends in his window. */
-  const look = async (name) => {
+  const look = async (name, show = '') => { // show: what has to be seen when it is not at the top
     for (const size of [TALL, PHONE, HIS]) {
       await sized(size);
-      await evalJs('scrollTo(0, 0)');
+      await evalJs(show ? `document.querySelector(${JSON.stringify(show)}).scrollIntoView({ block: 'center' })` : 'scrollTo(0, 0)');
       await sleep(300);
       const at = `${name} at ${size.join(' x ')}`;
       const b = await evalJs(`(() => { const end = (s) => Math.round(document.querySelector(s)?.getBoundingClientRect().bottom ?? 0); return { title: end('#mv-h, #rv-notice'), sheet: end('.mv-sheet'), print: end('.mv-print'), acts: end('.mv-acts, .mv-sheet .confirm'), video: end('.review-video') }; })()`);
@@ -246,6 +246,59 @@ test('from Edit to the finished video on Check', { skip, timeout: 870_000 }, asy
     await look('18-ready-while-typing');
     await click(page, '[data-mv-do=go]');
     await wait("document.querySelector('.review-video') !== null");
+  });
+
+  await t.test('Home, Videos and Edit name the same step and lead to Check, and none of them says that the video waits for him meanwhile', async () => {
+    const title = 'The page for next month';
+    const id = await recorded(db, title);
+    const mine = `[data-focus="work:${id}"]`; // its line under "The app is working on"
+    const home = () => evalJs(`(() => { const row = document.querySelector('${mine}'); return { row: row?.innerText.split('\\n').filter(Boolean) ?? [], href: row?.getAttribute('href') ?? '',
+      waits: [...document.querySelectorAll('.hnow, .queue, .plines')].some((list) => list.innerText.includes(${JSON.stringify(title)})) }; })()`);
+    const listed = (tab) => evalJs(`[...document.querySelectorAll('.vgrid.${tab} .vc')].filter((v) => v.innerText.includes(${JSON.stringify(title)})).map((v) => [v.querySelector('.chip').innerText.trim(), v.querySelector('.vl').getAttribute('href')])[0] ?? null`);
+    await page.go('#/videos?tab=drafts', "document.querySelector('.vgrid.drafts') !== null");
+    assert.notEqual(await listed('drafts'), null, 'before "Next: Check" it is one of his drafts');
+
+    press(db, id, { make: 'full' });
+    work.begin();
+    await page.go('#/home', `document.querySelector('${mine}') !== null`);
+    assert.deepEqual(await home(), { row: [title, 'Joining your takes'], href: `#/review/${id}`, waits: false });
+    await look('19-home', mine);
+    await work.end();
+    work.begin();
+    await wait(`document.querySelector('${mine}')?.innerText.includes('Making the video')`);
+    assert.equal((await home()).waits, false);
+    await click(page, mine);
+    await rows('done done now next');
+
+    await page.go('#/videos?tab=making', "document.querySelector('.vgrid.making') !== null");
+    assert.deepEqual(await listed('making'), ['Making the video', `#/review/${id}`]);
+    await look('20-videos');
+    await click(page, '[data-tab=drafts]');
+    await wait("document.querySelector('.vgrid.drafts') !== null");
+    assert.equal(await listed('drafts'), null);
+
+    const inEdit = (ready) => page.go(`#/edit/${id}`, `document.querySelector('.tx .w${ready}') !== null`);
+    await inEdit('');
+    assert.match(await textOf(page, '#e-bands'), new RegExp(M.edit.now.replaceAll('.', '\\.')));
+    await look('21-edit-meanwhile');
+    await click(page, '.tx [data-w="4"]');
+    await wait("document.querySelector('.tx .w.cut') !== null");
+    await click(page, '#e-next');
+    await wait(`document.querySelector('#e-bands').innerText.includes(${JSON.stringify(M.edit.notNow)})`);
+    assert.equal(await evalJs('location.hash'), `#/edit/${id}`);
+    assert.doesNotMatch(await textOf(page, '#view'), /in progress|\bjob\b/i);
+    await look('22-edit-not-now');
+    await click(page, '#e-bands a.btn');
+    await rows('done done now next');
+
+    await inEdit('.cut'); // his change is kept
+    await work.end();
+    await work.all();
+    await wait("!document.querySelector('#e-bands').innerText.includes('See how far it is')"); // the video is ready: the line goes away by itself
+    await click(page, '#e-next');
+    await rows('done wait next next');
+    assert.equal(jobs(id).at(-1), 'takes.join queued', 'and his change makes a new one');
+    await work.all();
   });
 
   await t.test('movement only on the running step, and none with "reduce motion"', async () => {
