@@ -85,8 +85,9 @@ const ASSET_KINDS = {
   // Presenter: your photo, your camera clip, or an AI avatar clip made from your photo.
   presenter_photo: { exts: ['.png', '.jpg', '.jpeg'], max: 25e6 },
   presenter_video: { exts: ['.mp4', '.mov', '.webm'], max: 600e6 },
-  // A take for AI Edit (one shot, or several attempts in one file): joined into the camera clip later.
-  take_video: { exts: ['.mp4', '.mov', '.webm'], max: 600e6 },
+  // A take for AI Edit (one shot, or several attempts in one file): joined into the camera clip later. 2 GB: a phone's own film of ten
+  // minutes and more. The pages say it too (public/v5/features/add/list.model.js, features/record/capture.model.js).
+  take_video: { exts: ['.mp4', '.mov', '.webm'], max: 2e9 },
   avatar_video: { exts: ['.mp4', '.mov', '.webm'], max: 600e6 },
   // A clip you generated (e.g. Google Veo in Flow): used as labelled B-roll, never as a demo.
   ai_video: { exts: ['.mp4', '.mov', '.webm'], max: 300e6 },

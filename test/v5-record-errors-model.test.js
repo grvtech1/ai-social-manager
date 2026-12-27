@@ -32,7 +32,7 @@ test('saving: a full disk, a big file, an unreachable app, the phone and any oth
   assert.equal(uploadProblem({ code: 'missing_requirement', status: 412, message: 'The disk is nearly full (0.2 GB free)' }).key, 'full');
   assert.equal(uploadProblem({ status: 500, message: 'ENOSPC: no space left on device' }).key, 'full');
   assert.equal(uploadProblem({ status: 413, message: 'x' }).key, 'tooBig');
-  assert.equal(uploadProblem({ status: 400, message: 'This file is larger than 600 MB' }).key, 'tooBig');
+  assert.equal(uploadProblem({ status: 400, message: 'File larger than 2 GB' }).key, 'tooBig');
   assert.equal(uploadProblem({ code: 'offline', status: 0, message: 'x' }).key, 'offline');
   assert.equal(uploadProblem({ code: 'timeout', message: 'x' }).key, 'offline');
   assert.equal(uploadProblem({ status: 403, message: 'This only works on the laptop' }).key, 'phone');

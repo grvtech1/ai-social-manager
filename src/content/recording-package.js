@@ -53,8 +53,11 @@ function hooksOf(text) {
   return HOOK_ANGLES.map((angle) => ({ text: hook, angle, rationale: 'The first thing you say in your recording' }));
 }
 
-/** A placeholder package for a new recording-first video: valid, 3 face points, nothing to fill in by hand. */
-export function placeholderPackage({ title, language = 'hinglish', settings }) {
+/**
+ * A placeholder package for a new recording-first video: valid, 3 face points, nothing to fill in by hand. `firstEdit` 'all' is kept
+ * with it (every later version carries it on): the first edit then reads every take, whatever the setting says.
+ */
+export function placeholderPackage({ title, language = 'hinglish', settings, firstEdit = null }) {
   const name = truncate(String(title ?? '').trim() || 'My recording', 120);
   const notes = ['Your recording starts the video.', 'Your words make this point.', 'Your last words end the video.'];
   const scenes = notes.map((narration, i) => sceneOf(i, notes.length, narration, i === 0 ? name : 'Your recording'));
@@ -82,7 +85,7 @@ export function placeholderPackage({ title, language = 'hinglish', settings }) {
     },
     timeSensitive: false,
     experiment: null,
-    generation: { method: 'manual', provider: RECORDING_PROVIDER, model: null, at: nowIso() },
+    generation: { method: 'manual', provider: RECORDING_PROVIDER, model: null, at: nowIso(), ...(firstEdit ? { firstEdit } : {}) },
   };
 }
 

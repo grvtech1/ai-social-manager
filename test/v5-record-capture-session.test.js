@@ -260,7 +260,7 @@ test('a camera take has a bigger limit than a voice take', async () => {
 });
 
 test('a take stopped at the limit always fits the server limit, even with one more tick and one more chunk', async () => {
-  for (const [source, limit, perTick, lastChunk] of [['voice', 60e6, 4e6, 3e6], ['camera', 600e6, 40e6, 30e6]]) {
+  for (const [source, limit, perTick, lastChunk] of [['voice', 60e6, 4e6, 3e6], ['camera', 2e9, 130e6, 100e6]]) {
     const r = rig();
     let bytes = 0;
     r.handle.bytes = () => bytes;

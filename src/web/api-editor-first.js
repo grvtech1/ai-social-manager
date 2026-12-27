@@ -20,7 +20,7 @@ const Heard = z.object({ kind: z.enum(['again', 'side', 'out']), lines: count, h
 const Make = z.object({ ai: z.boolean() }).strict();
 
 /** Who would read his words: 'google' (free Gemini), 'here' (the AI on this PC), or 'none' (simple rules). */
-async function readerOf({ secrets, getSettings }) {
+export async function readerOf({ secrets, getSettings }) {
   const settings = getSettings();
   if (settings.aiEdit?.ai === 'main') return 'none'; // src/edit/ask-meaning.js: the main AI may cost money
   const ai = await editAiSettings({ settings, secrets });

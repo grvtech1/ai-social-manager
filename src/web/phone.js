@@ -169,10 +169,10 @@ const PHONE_BLOCKED = [
   // Making a storyboard captures its pages the same way (looking at it and approving it are fine).
   [/^\/api\/content\/[^/]+\/pages\/capture$/, 'any'],
   [/^\/api\/content\/[^/]+\/storyboard$/, 'write'],
-  // Transcribing takes sends his recordings' sound to Kaggle (or runs the speech model here).
-  [/^\/api\/content\/[^/]+\/takes\/transcribe$/, 'write'],
+  // Transcribing takes sends his recordings' sound to Kaggle (or runs the speech model here), now or after the two minutes.
+  [/^\/api\/content\/[^/]+\/takes\/(transcribe|start)$/, 'write'],
   // P1C: a recording-first video is started at the laptop (its upload goes to Kaggle by itself, as above).
-  [/^\/api\/recordings$/, 'write'],
+  [/^\/api\/recordings(\/|$)/, 'write'],
   // A chat change may capture a page for the point it changes.
   [/^\/api\/content\/[^/]+\/chat$/, 'write'],
   // R5: asking for edit suggestions sends the script and his request to the free AI, and using one changes the draft: the laptop's job.

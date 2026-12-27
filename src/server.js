@@ -24,7 +24,7 @@ import { createShareListener } from './publishing/share-listener.js';
 import { createQuickTunnel } from './publishing/quick-tunnel.js';
 import { revokeAllShares } from './publishing/shares.js';
 import { recoverDrafts } from './content/edit-drafts.js';
-import { createGuard, createRouter, fail, readBody, send, serveFile, SECURITY_HEADERS } from './web/http.js';
+import { createGuard, createRouter, fail, readBody, REQUEST_TIME_MS, send, serveFile, SECURITY_HEADERS } from './web/http.js';
 import { newSessionKey, safeEqual, sessionCookie } from './web/session.js';
 import { SHELLS, pickShell, parseUi, readUiCookie, sameFileAs, switchAllowed, switchTarget, uiCookie, uiSettingFrom } from './web/ui-switch.js'; // R4-V2 F1
 import { KEEP_FOR_GOOD, assetPath, keptShell } from './web/asset-map.js';
@@ -333,7 +333,7 @@ async function main() {
   // R4-V2 F1: the ui.version setting (1 or 2); if it cannot be read, the first interface is served.
   const uiSetting = () => uiSettingFrom(settingsNow, log);
 
-  server = http.createServer(async (req, res) => {
+  server = http.createServer({ requestTimeout: REQUEST_TIME_MS }, async (req, res) => {
     let url;
     const matched = freeze.watch(req, res);
     try {
