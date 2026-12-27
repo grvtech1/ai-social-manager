@@ -8,6 +8,7 @@ import { scriptView } from '../public/v5/features/script/script.view.js';
 import { createScriptController } from '../public/v5/features/script/script.controller.js';
 import { clickAction } from '../public/v5/features/script/script.events.js';
 import { checkLine, packageWithLine } from '../public/v5/features/script/add-line.model.js';
+import { createDrafts } from '../public/v5/core/drafts.js';
 
 const DATA = JSON.parse(fs.readFileSync(new URL('./fixtures/v5-script-looks.json', import.meta.url), 'utf8')).data;
 const textOf = (markup) => String(markup).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
@@ -55,12 +56,12 @@ test('a press on the button is an action', () => {
 });
 
 // ---- the controller, with a made-up world ----
-function world({ approved = false, dirty = false } = {}) {
+function world({ approved = false, dirty = false, drafts = null } = {}) {
   const calls = [];
   const note = (name, answer) => async (...args) => { calls.push([name, ...args]); return answer; };
   const versionId = state().versionId;
   const ctl = createScriptController({
-    id: 'cnt_1', redraw: () => {}, go: () => {}, timers: { set: () => 0, clear: () => {} }, pollMs: 1, maxPolls: 1,
+    id: 'cnt_1', drafts, redraw: () => {}, go: () => {}, timers: { set: () => 0, clear: () => {} }, pollMs: 1, maxPolls: 1,
     load: async () => ({ looks: { ...DATA, canWrite: true, lineVoice: 'free' }, approved, scheduled: false, video: null }),
     calls: {
       plan: note('plan', {}), runs: note('runs', []),
@@ -111,4 +112,28 @@ test('changes on Edit that are not saved stop it, and his words stay', async () 
   assert.equal(w.sent().length, 0);
   assert.ok(w.ctl.ui.addLine.error);
   assert.equal(w.ctl.ui.addLine.words, 'Look at this page.');
+});
+
+/** A storage that only lives in this test. */
+const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), key: (i) => [...m.keys()][i] ?? null, get length() { return m.size; } }; };
+
+test('his words and note come back after he left to add a file; keeping the script or adding the line drops them', async () => {
+  const drafts = createDrafts({ storage: memory() });
+  const reopened = async () => {
+    const w = world({ drafts });
+    await w.ctl.reload();
+    await w.ctl.addOpen();
+    return w;
+  };
+  const first = world({ drafts });
+  await filled(first);
+  first.ctl.addType('note', 'Show the page');
+  const back = await reopened(); // the link left the screen: nothing was closed
+  assert.deepEqual([back.ctl.ui.addLine.words, back.ctl.ui.addLine.note], ['Look at this page.', 'Show the page']);
+  back.ctl.addClose();
+  assert.equal((await reopened()).ctl.ui.addLine.words, '');
+  const second = world({ drafts });
+  await filled(second);
+  await second.ctl.addSave();
+  assert.equal((await reopened()).ctl.ui.addLine.words, '');
 });

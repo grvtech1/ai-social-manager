@@ -10,6 +10,9 @@ import { selectionsOf, triesOf } from '../public/v5/features/make/tries.model.js
 import { triesFootView, triesHeadView, triesListView } from '../public/v5/features/make/tries.view.js';
 import { createTries } from '../public/v5/features/make/tries.actions.js';
 import { createLineFile } from '../public/v5/features/make/line-file.actions.js';
+import { footView } from '../public/v5/features/make/line-file.view.js';
+import { listKey } from '../public/v5/features/make/tries.view.js';
+import { createDrafts } from '../public/v5/core/drafts.js';
 
 const FIX = JSON.parse(fs.readFileSync(new URL('./fixtures/v5-make.json', import.meta.url), 'utf8'));
 const textOf = (markup) => String(markup).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
@@ -147,14 +150,19 @@ const assets = [{ id: 'a_rec', kind: 'screen_recording', original_name: 'demo.mp
 const fileApi = async (method, path) => {
   if (path.endsWith('/presenter')) return presenterAnswer();
   if (path.startsWith('/api/assets')) return assets;
+  if (path.endsWith('/editor')) return { dirty: false, stale: false, rev: 1 };
   if (method === 'GET') return { version: { id: 'ver_makefixture01', package: { scenes: [{ id: L2, visual: { type: 'bullets' } }], disclosures: {}, platforms: {} } } };
   return { versionNo: 2 };
 };
-const opened = async (state, assetId) => {
-  const s = screen(state, fileApi);
+const tick = () => new Promise((r) => setImmediate(r));
+/** The sends of the video itself: putting a clean Edit draft on the new version is not one. */
+const sent = (s) => s.writes().filter((c) => !c[1].endsWith('/editor/reset'));
+const opened = async (state, assetId, api = fileApi, drafts = null) => {
+  const s = screen(state, api);
+  s.ctx.drafts = drafts;
   const file = createLineFile(s.ctx);
   file.open(L2);
-  await new Promise((r) => setImmediate(r));
+  await tick();
   file.pick(assetId);
   return { ...s, file };
 };
@@ -170,7 +178,7 @@ test('a video goes in by one call with its start and end', async () => {
   s.file.field('start', '1');
   s.file.field('end', '4');
   await s.file.send();
-  assert.deepEqual(s.writes(), [['POST', '/api/content/cnt_makefixture01/clips', { sceneId: L2, kind: 'recording', assetId: 'a_rec', versionId: 'ver_makefixture01', clipStart: 1, clipEnd: 4 }]]);
+  assert.deepEqual(sent(s), [['POST', '/api/content/cnt_makefixture01/clips', { sceneId: L2, kind: 'recording', assetId: 'a_rec', versionId: 'ver_makefixture01', clipStart: 1, clipEnd: 4 }]]);
   assert.equal(s.box.ui.file, null);
   assert.match(s.box.ui.fileDone.text, /new version/);
 });
@@ -192,12 +200,117 @@ test('a video with his OK is asked first, and only the yes sends', async () => {
   s.file.keep();
   assert.equal(s.writes().length, 0);
   await s.file.send(true);
-  assert.equal(s.writes().length, 1);
+  assert.equal(sent(s).length, 1);
 });
 
 test('a second press while it is being saved sends nothing more', async () => {
   const s = await opened(make(), 'a_rec');
   const both = [s.file.send(), s.file.send()];
   await Promise.all(both);
-  assert.equal(s.writes().length, 1);
+  assert.equal(sent(s).length, 1);
+});
+
+// ---- the six faults of 27 Dec ----
+const withDraft = (draft) => async (method, path) => (path.endsWith('/editor') ? draft : fileApi(method, path));
+/** A storage that only lives in this test. */
+const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), key: (i) => [...m.keys()][i] ?? null, get length() { return m.size; } }; };
+
+test('changes on Edit that are not saved stop a file from going in, and the way to Edit is there', async () => {
+  for (const assetId of ['a_rec', 'a_pic']) {
+    const s = await opened(make(), assetId, withDraft({ dirty: true, stale: false, rev: 3 }));
+    await s.file.send();
+    assert.equal(s.writes().length, 0);
+    assert.match(s.box.ui.file.error, /not saved/);
+    assert.match(String(footView(s.box.ui.file)), /href="#\/edit\/cnt_makefixture01"/);
+  }
+});
+
+test('an Edit draft with nothing of his is put on the new version', async () => {
+  const s = await opened(make(), 'a_rec', withDraft({ dirty: false, stale: false, rev: 3 }));
+  await s.file.send();
+  assert.deepEqual(s.writes().map((c) => c[1].split('/').slice(4).join('/')), ['clips', 'editor/reset']);
+  assert.deepEqual(s.writes()[1][2], { rev: 3 });
+});
+
+test('what he set in the dialog is there again after he left to add a file', async () => {
+  const drafts = createDrafts({ storage: memory() });
+  const first = await opened(make(), 'a_rec', fileApi, drafts);
+  first.file.field('name', 'Illustration');
+  first.file.field('start', '1');
+  first.file.field('end', '4');
+  const back = screen(make(), fileApi); // the link left the screen: nothing was closed
+  back.ctx.drafts = drafts;
+  createLineFile(back.ctx).open(L2);
+  await tick();
+  const { assetId, name, start, end } = back.box.ui.file;
+  assert.deepEqual({ assetId, name, start, end }, { assetId: 'a_rec', name: 'Illustration', start: '1', end: '4' });
+});
+
+test('closing the dialog, or sending the file, drops what was kept', async () => {
+  for (const leave of [(f) => f.close(), (f) => f.send()]) {
+    const drafts = createDrafts({ storage: memory() });
+    const first = await opened(make(), 'a_rec', fileApi, drafts);
+    first.file.field('start', '1');
+    await leave(first.file);
+    const next = screen(make(), fileApi);
+    next.ctx.drafts = drafts;
+    createLineFile(next.ctx).open(L2);
+    await tick();
+    assert.equal(next.box.ui.file.assetId, null);
+  }
+});
+
+test('the try he picked is the one that looks chosen, also after Hide and Show', () => {
+  const data = triesOf(triesAnswer());
+  const list = (picks) => String(triesListView(make(), { data, open: true, picks }));
+  assert.match(list({ u1: 'c2' }), /value="c2" data-trypick="u1" checked/);
+  assert.doesNotMatch(list({ u1: 'c2' }), /value="c1" data-trypick="u1" checked/);
+  assert.match(list({}), /value="c1" data-trypick="u1" checked/);
+  assert.equal(listKey(list({ u1: 'c2' })), listKey(list({})), 'a pick alone does not draw the list again: a sound keeps playing');
+});
+
+test('words that could not be read are said so, and read again only on his press', async () => {
+  let down = true;
+  let reads = 0;
+  const box = { ui: { selected: L2 } };
+  const api = async (method, path) => {
+    reads += 1;
+    if (down && path.endsWith('/ai-clips')) throw new Error('down');
+    return path.endsWith('/ai-clips') ? clipsAnswer() : presenterAnswer();
+  };
+  const ctx = { get state() { return withClip(); }, get ui() { return box.ui; }, set: (p) => { box.ui = { ...box.ui, ...p }; }, draw: () => {}, alive: () => true, $: () => null, api };
+  const words = createClipWords(ctx);
+  await words.wanted();
+  await words.wanted();
+  assert.equal(reads, 2, 'not asked again on every draw');
+  assert.match(textOf(view(box.ui)), /words of this shot could not be read/);
+  assert.match(view(box.ui), /data-cw="again"/);
+  down = false;
+  await words.again();
+  assert.equal(reads, 4);
+  assert.match(view(box.ui), new RegExp(`>${WRITTEN}</textarea>`));
+  assert.doesNotMatch(view(box.ui), /data-cw="again"/);
+});
+
+test('a save that fails after the dialog was shut opens it again to say so', async () => {
+  const dlg = { open: false, showModal() { this.open = true; }, close() { this.open = false; } };
+  const refusing = async (method, path) => {
+    if (method === 'POST') throw Object.assign(new Error('The server said no'), { status: 409 });
+    return fileApi(method, path);
+  };
+  const s = screen(make(), refusing);
+  s.ctx.$ = (sel) => (sel === '#lf-dlg' ? dlg : null);
+  const file = createLineFile(s.ctx);
+  file.open(L2);
+  await tick();
+  file.pick('a_rec');
+  const sending = file.send();
+  dlg.close(); // Escape, twice
+  file.closed();
+  file.open(L2); // or he presses the button again while it saves: the same dialog comes back, nothing is forgotten
+  assert.equal(s.box.ui.file.busy, true);
+  dlg.close();
+  await sending;
+  assert.equal(dlg.open, true);
+  assert.match(s.box.ui.file.error, /said no/);
 });

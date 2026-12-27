@@ -1,5 +1,5 @@
 // UI3, Script screen: "Add a line for something I show", under the lines. Pure: state + ui.addLine in, markup out; every value
-// is escaped by core/html.js. Styles: css/make-files.css (al-). The controller is ctl.add-line.js.
+// is escaped by core/html.js. Styles: css/script.css (al-). The controller is ctl.add-line.js.
 import { html } from '../../core/html.js';
 import { fmt } from '../../strings/en.js';
 import { ADD_LINE as A, OWN_FILE as O } from '../../strings/en.make-files.js';

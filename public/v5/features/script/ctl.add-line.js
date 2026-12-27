@@ -1,6 +1,7 @@
 // UI3, Script screen: the controller's new line for something he shows (ui.addLine, ui.addMessage). The words, the file, its
 // name and a short note are collected, then sent once as the whole script (PUT /package) on the version the screen shows.
 // Changes on Edit that are not saved stop it first (edit-draft.js); on an approved or scheduled video he is asked first.
+// The words and the note are kept in the browser until he adds the line or keeps the script: "Add a file" leaves the screen.
 import { fmt } from '../../strings/en.js';
 import { ADD_LINE as A } from '../../strings/en.make-files.js';
 import { filesOf } from '../make/line-file.model.js';
@@ -15,6 +16,9 @@ export function addLineActions(ctx, changed = () => {}) {
   const now = () => ctx.ui.addLine;
   const set = (patch) => { if (now()) ctx.update({ addLine: Object.freeze({ ...now(), ...patch }) }); };
 
+  const kept = (name) => ctx.drafts?.read(ctx.id, `newline-${name}`, '')?.text ?? '';
+  const forget = () => ['words', 'note'].forEach((name) => ctx.drafts?.clear(ctx.id, `newline-${name}`));
+
   async function load() {
     try {
       const assets = await ctx.calls.files(ctx.id);
@@ -26,17 +30,22 @@ export function addLineActions(ctx, changed = () => {}) {
   function open() {
     if (!ctx.state || !mayAddLine(ctx.state) || isFull(ctx.state) || now()) return undefined;
     ctx.focusSel = '#al-words';
-    ctx.update({ addLine: EMPTY, addMessage: '' });
+    ctx.update({ addLine: Object.freeze({ ...EMPTY, words: kept('words'), note: kept('note') }), addMessage: '' });
     return load();
   }
   const again = () => { set({ phase: 'loading', error: '' }); return load(); };
   function close() {
     if (!now() || now().busy) return;
     ctx.focusSel = '[data-al="open"]';
+    forget();
     ctx.update({ addLine: null });
   }
   /** A box he types in: no redraw, the caret stays. */
-  const type = (name, value) => { if (now() && ['words', 'note'].includes(name)) ctx.ui = Object.freeze({ ...ctx.ui, addLine: Object.freeze({ ...now(), [name]: String(value) }) }); };
+  function type(name, value) {
+    if (!now() || !['words', 'note'].includes(name)) return;
+    ctx.ui = Object.freeze({ ...ctx.ui, addLine: Object.freeze({ ...now(), [name]: String(value) }) });
+    ctx.drafts?.save(ctx.id, `newline-${name}`, String(value), '');
+  }
   const choose = (name, value) => {
     if (name === 'file') set({ assetId: String(value), name: '', error: '', ask: false });
     if (name === 'name') set({ name: String(value), error: '', ask: false });
@@ -73,6 +82,7 @@ export function addLineActions(ctx, changed = () => {}) {
     }
     if (!ctx.alive) return;
     if (done.stop) { set({ busy: false, error: done.stop, toEdit: done.toEdit ?? null }); return; }
+    forget();
     await ctx.reload();
     if (!ctx.alive) return;
     const what = done.answer?.waitingFor;

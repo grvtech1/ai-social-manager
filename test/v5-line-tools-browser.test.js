@@ -157,7 +157,7 @@ test('one line of the video, at 1440 and 390', { skip, timeout: 110_000 }, async
       const [sent] = await written(state, `POST ${C}/clips`);
       assert.deepEqual(sent.body, { sceneId: L2, kind: 'recording', assetId: 'a_rec', versionId: VERSION, clipStart: 1, clipEnd: 4 });
       await page.wait("!document.querySelector('#lf-dlg').open && document.querySelector('.lf-done') !== null");
-      assert.equal(state.writes.length, 1, 'one send, at the end');
+      assert.equal(state.writes.filter((w) => !w.key.endsWith('/editor/reset')).length, 1, 'one send, at the end');
       await page.guards(width);
     });
 

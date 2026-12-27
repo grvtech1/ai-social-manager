@@ -12,7 +12,7 @@ import { playView } from './play.view.js';
 import { voiceWordsView } from './voice-words.view.js';
 import { withRecapture } from './recapture.model.js';
 import { startView } from './start.view.js';
-import { triesFootView, triesHeadView, triesListView } from './tries.view.js';
+import { listKey, triesFootView, triesHeadView, triesListView } from './tries.view.js';
 import { DIALOG, footView, formView, headView as fileHeadView, seeView } from './line-file.view.js';
 
 const M = STRINGS.make;
@@ -52,16 +52,17 @@ function write(slot, markup) {
 export function createDrawer(view, ctx) {
   const drawn = new Map(); // slot -> the markup written last
   const $ = (sel) => view.querySelector(sel);
-  function into(sel, markup) {
+  /** same: what decides whether the slot is written again (else the markup itself). */
+  function into(sel, markup, same = null) {
     const slot = $(sel);
     const text = String(markup);
-    if (!slot || drawn.get(sel) === text) return;
+    if (!slot || drawn.get(sel) === (same ?? text)) return;
     const had = slot.contains(document.activeElement);
     const key = had ? focusKey(document.activeElement) : null;
     const caret = had ? caretOf(document.activeElement) : null; // a box he is typing in keeps its caret through a poll redraw
     const lefts = KEEP_SCROLL.map((s) => slot.querySelector(s)?.scrollLeft ?? 0);
     write(slot, text);
-    drawn.set(sel, text);
+    drawn.set(sel, same ?? text);
     KEEP_SCROLL.forEach((s, i) => { const el = slot.querySelector(s); if (el) el.scrollLeft = lefts[i]; });
     if (!had) return;
     const next = (key && slot.querySelector(key)) || (FALLBACK[sel] && slot.querySelector(FALLBACK[sel]));
@@ -82,7 +83,8 @@ export function createDrawer(view, ctx) {
     into('#mk-looks', looksBarView(state, ui));
     into('#mk-board', boardView(state, { selected: line?.lineId ?? null, peaks: ui.peaks, busy: ui.busy, words: ui.vw }));
     into('#mk-tries-head', triesHeadView(state, ui.tries));
-    into('#mk-tries-list', triesListView(state, ui.tries));
+    const triesList = String(triesListView(state, ui.tries));
+    into('#mk-tries-list', triesList, listKey(triesList));
     into('#mk-tries-foot', triesFootView(state, ui.tries));
     into('#mk-words', voiceWordsView(ui.vw));
     into('#mk-sel', detailView(state, line, ui));

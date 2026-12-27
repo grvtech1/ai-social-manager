@@ -115,6 +115,18 @@ export function hasDraftSteps(db, id) {
   return Boolean(row) && JSON.parse(row.commands_json).length > 0;
 }
 
+/**
+ * A version made outside Edit would leave his unsaved changes there behind (Edit takes no step on a draft of an older
+ * version): refused while there are some. A draft that is stale already loses nothing more; an unreadable one holds nothing.
+ */
+export function assertEditSaved(db, id) {
+  const row = readRow(db, id);
+  if (!row || row.base_version_id !== currentVersion(db, id)?.id) return;
+  const project = parseJson(row.project_json, null);
+  const base = parseJson(row.base_json, null);
+  if (project && base && !sameProject(project, base)) throw conflict('You have changes in Edit that are not saved', 'Open Edit, save or reset them, then do this again.');
+}
+
 export function getEditorDraft(db, id) {
   return db.tx(() => {
     const version = requireVersion(db, id);

@@ -85,6 +85,7 @@ function createContext(view, id, { call = api, shot = null } = {}) {
   drafts.sweep();
   ctx.flushDrafts = () => writer.flush();
   ctx.shotDrafts = createShotDrafts({ drafts, writer, id });
+  ctx.drafts = drafts; // also his choices in "Use my own file"
   ctx.drawer = createDrawer(view, ctx);
   ctx.lineFile = createLineFile(ctx);
   ctx.tries = createTries(ctx);
@@ -189,7 +190,7 @@ export function createEvents(ctx, loader) {
     const d = el.dataset;
     if (d.lf) { FILE_ACTS[d.lf]?.(); return; }
     if (d.tries) { TRY_ACTS[d.tries]?.(); return; }
-    if (d.cw) { ctx.clipWords.copy(); return; }
+    if (d.cw) { if (d.cw === 'again') ctx.clipWords.again(); else ctx.clipWords.copy(); return; }
     if (d.startask) { if (d.startask !== 'go' || allow('start')) ctx.start.answer(d.startask); return; }
     if (d.start) { ctx.start.act(d.start); return; }
     const line = selectedLine(ctx.state, ctx.ui.selected)?.lineId;

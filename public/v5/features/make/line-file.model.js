@@ -2,6 +2,7 @@
 // what is sent. Two ways in: a video on a line that draws its own card or plays a clip goes in by POST /clips (the server
 // names it, and labels an AI clip itself); a picture, or a new file on a line that already shows his media, goes in through
 // the script (PUT /package), which holds the name, what happens when it is longer, and where it starts and ends.
+import { dayText } from '../files/files.model.js';
 import { fmt } from '../../strings/en.js';
 import { OWN_FILE as O } from '../../strings/en.make-files.js';
 import { mediaPath } from './make.data.js';
@@ -26,7 +27,7 @@ export const filesOf = (assets) => Object.freeze(list(assets)
   .filter((a) => a && ID.test(text(a.id)) && (Object.hasOwn(VIDEO, a.kind) || PICTURE.has(a.kind)))
   .map((a) => Object.freeze({
     id: a.id, kind: a.kind, name: text(a.original_name) || a.id, url: mediaPath(a.url), video: Object.hasOwn(VIDEO, a.kind),
-    ai: madeByAi(a), checked: Boolean(a.privacy_checked), day: text(a.created_at).slice(0, 10),
+    ai: madeByAi(a), checked: Boolean(a.privacy_checked), day: dayText(a.created_at),
   })));
 
 /** What the line shows now, from GET .../presenter scenes[]; null when the video has no such scene. */

@@ -8,6 +8,8 @@ export const lineApi = (api) => Object.freeze({
   aiClips: (id) => api('GET', `/api/content/${enc(id)}/ai-clips`),
   files: (id) => api('GET', `/api/assets?content_id=${enc(id)}`),
   detail: (id) => api('GET', `/api/content/${enc(id)}`),
+  draft: (id) => api('GET', `/api/content/${enc(id)}/editor`),
+  draftReset: (id, rev) => api('POST', `/api/content/${enc(id)}/editor/reset`, { rev }),
   clips: (id, body) => api('POST', `/api/content/${enc(id)}/clips`, body),
   savePackage: (id, pkg, versionId, note) => api('PUT', `/api/content/${enc(id)}/package`, { package: pkg, note, expectedVersionId: versionId }),
   tries: (id) => api('GET', `/api/content/${enc(id)}/voice-candidates`),
