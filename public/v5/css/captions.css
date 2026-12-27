@@ -71,13 +71,19 @@
   .cd-looks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
-/* phone: the picture, then the sheets; Save stays at the foot of the window */
+/* phone: the picture stays in sight at the top, like the player on Edit, so each choice is seen on it at once; Save stays at the foot of the window */
 @media (max-width: 760px) {
   .cd-desk { display: flex; flex-direction: column; gap: 16px; } /* not a grid: a grid item cannot stick to the foot past its own row */
   .cd-left { display: contents; }
-  .cd-still { align-self: center; width: min(100%, 300px); }
+  .cd-still, .cd-save { align-self: stretch; }
+  .cd-still { position: sticky; z-index: 2; top: 0; display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 12px; align-items: center; margin: 0 -16px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--paper); box-shadow: none; transform: none; }
+  .cd-still::before { content: none; }
+  .cd-frame { box-shadow: var(--sh-flat); }
+  .cd-still figcaption { padding: 0; }
   .cd-sheets { margin-top: 0; }
+  .cd-sheet { scroll-margin-top: 282px; } /* below the picture that stays in sight */
   .cd-save { position: sticky; z-index: 3; bottom: 0; order: 1; margin: 0 -16px; padding: 10px 16px 12px; border-top: 1.5px solid var(--ink); background: var(--card); }
+  .cd-save:has(#cd-save:disabled) .cd-makes { display: none; } /* nothing to save yet: the bar stays low */
   .cd-head h2 { font-size: 26px; }
   .cd-level { grid-template-columns: auto 1fr auto; }
   .cd-level span { grid-column: 1 / -1; padding-top: 6px; font-weight: 700; }
