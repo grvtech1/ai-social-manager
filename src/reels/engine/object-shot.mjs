@@ -15,6 +15,7 @@ try {
     console.log(`written: ${path.join(dir, 'insert.json')}`);
   } else {
     if (!opt('line') || !opt('out')) { console.error('usage: node object-shot.mjs --line "<spoken line>" --out <dir> [--dur 5] [--bg white|paper] [--event t]  |  --record <dir> --file clip.mp4 [--still s.png] [--crop x,y,w,h]'); process.exit(2); }
+    if (opt('bg') === 'none') { console.error('FAIL a see-through object is made by: node object-cutout.mjs --line "..." --out <dir>'); process.exit(2); }
     const dir = path.resolve(opt('out')), ev = opt('event');
     const r = writeObjectShot(dir, { line: opt('line'), duration: Number(opt('dur', 5)), bg: opt('bg', 'white'), events: ev ? [Number(ev)] : [] });
     if (!r) { console.log('no object: no keyword of any object is in the line (nothing written)'); process.exit(1); }

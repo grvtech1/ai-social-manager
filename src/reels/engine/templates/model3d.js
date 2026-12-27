@@ -1,6 +1,7 @@
 // model3d.js - E1 SHOT template: ONE real CC0 model (assets/models-cc0, served at /models/<id>/<id>_1k.gltf) in studio light on a clean ground, for a short 3D insert
 // (3-8 s) inside a desk video. params: { object: "classic_laptop" (a folder of assets/models-cc0; lib/object-pick.mjs chooses it from the spoken line), bg: "paper" | "white" }.
 // bg "white" is for a desk that multiplies the clip over its paper (white vanishes, the shadow stays); "paper" is the engine's paper colour for a clip used as it is.
+// bg "none" is a see-through cut-out (object-cutout.mjs): no background, floor or blob, seen from above with the desk's light from the upper left and a small calm turn.
 // Light: the studio HDRI (vendor hdri/studio_small_09) for reflections, a soft-shadow key from the upper left, a warm rim from behind, a cool fill; the ground only catches the shadow.
 // Camera: a slow orbit of the whole beat (never still), distance fitted so the object's box fills about 84 % of the frame width (or 62 % of its height) at the worst point of the orbit.
 // Rules: every pixel is a pure function of t (no Date, Math.random, timers, CSS animation); the models are data, never code; text on screen: none.
@@ -12,6 +13,16 @@ export const FOV = 28, SIZE = 400, PREROLL = 0.5;                       // degre
 export const FILL = { x: 0.84, y: 0.62 };                               // the box's largest share of the half-frame in x and y
 export const SWING = { az: [-0.5, 0.3], elev: [0.36, 0.2] };            // orbit start and end (radians); the pop of an event adds at most 4 % scale
 export const BG = { paper: 0xece8df, white: 0xffffff };
+// the cut-out: the desk is seen from above, so a thing that lies flat on it (a compass, a mousetrap) is looked at from higher than a thing that stands
+export const CUT = { az: [-0.18, 0.12], elev: 0.45, flatElev: 0.95, flat: 0.25 };   // flat = height under this share of the longer side on the ground
+export const CUT_KEY = { x: -600, y: 1100, z: 500 };                                 // upper left, like the light of the desk
+export const swingFor = (bg, size) => {
+  if (bg !== 'none') return SWING;
+  const elev = size[1] < CUT.flat * Math.max(size[0], size[2]) ? CUT.flatElev : CUT.elev;
+  return { az: CUT.az, elev: [elev, elev] };
+};
+export const WALL = ['security_camera_01', 'fire_alarm'];                // things that hang on a wall: no floor and no blob under them
+const SPARE = { binder_notebook: 'binder_notebook_closed' };             // the file holds the binder twice, open and closed: one is drawn
 // the key light: high and a little in front, so the shadow is short (it falls mostly behind the object and reaches sideways by 8 % of the object's height): it stays inside the frame, as on compare3d and gauge3d
 export const KEY = { x: -100, y: 1300, z: 650 };
 export const shadowPad = (height) => (height * Math.abs(KEY.x)) / KEY.y;
@@ -35,9 +46,9 @@ export function extent(size, az, elev, dist, ty, { fov = FOV, aspect = FRAME.w /
 }
 
 /** the smallest camera distance at which the box fits FILL on every point of the orbit (bisection on the worst case of 25 samples; the boxes are small, so this is exact enough) */
-export function fitDistance(size, { fill = FILL, fov = FOV } = {}) {
+export function fitDistance(size, { fill = FILL, fov = FOV, swing = SWING } = {}) {
   const ty = size[1] * 0.45, worst = (d) => Math.max(...Array.from({ length: 25 }, (_, i) => {
-    const u = i / 24, e = extent(size, lerp(SWING.az[0], SWING.az[1], u), lerp(SWING.elev[0], SWING.elev[1], u), d, ty, { fov });
+    const u = i / 24, e = extent(size, lerp(swing.az[0], swing.az[1], u), lerp(swing.elev[0], swing.elev[1], u), d, ty, { fov });
     return Math.max(e.x / fill.x, e.y / fill.y);
   }));
   let lo = SIZE * 0.5, hi = SIZE * 60;
@@ -46,11 +57,11 @@ export function fitDistance(size, { fill = FILL, fov = FOV } = {}) {
 }
 
 /** the pixel rectangle {x, y, w, h} of the 1080x1920 frame that holds the object on every point of the orbit, with 8 % margin for the landing and the event pop: what a desk crops the clip to */
-export function cropRect(size, dist) {
+export function cropRect(size, dist, swing = SWING) {
   const ty = size[1] * 0.45;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (let i = 0; i <= 40; i++) {
-    const u = i / 40, e = extent(size, lerp(SWING.az[0], SWING.az[1], u), lerp(SWING.elev[0], SWING.elev[1], u), dist, ty);
+    const u = i / 40, e = extent(size, lerp(swing.az[0], swing.az[1], u), lerp(swing.elev[0], swing.elev[1], u), dist, ty);
     x0 = Math.min(x0, e.x0); x1 = Math.max(x1, e.x1); y0 = Math.min(y0, e.y0); y1 = Math.max(y1, e.y1);
   }
   const px = (v) => ((v + 1) / 2) * FRAME.w, py = (v) => ((1 - v) / 2) * FRAME.h, mx = (x1 - x0) * 0.04, my = (y1 - y0) * 0.04;
@@ -59,12 +70,12 @@ export function cropRect(size, dist) {
 }
 
 /** the camera and the object at time t of a beat of `dur` s: pure, the orbit runs over the whole beat, soft at both ends but never at rest; the landing is over before frame 0 */
-export function pose(t, dur, events = []) {
+export function pose(t, dur, events = [], swing = SWING) {
   const x = clamp((t + PREROLL) / (dur + PREROLL)), u = 0.5 * x + 0.5 * easeInOut(x);          // half linear, half eased: soft at both ends and never standing still
   const land = settle(t + PREROLL, 0, 0.5);
   const k = events.findIndex((e, i) => t >= e && (i === events.length - 1 || t < events[i + 1]));
   const p = softPunch(t, k >= 0 ? events[k] : -9);
-  return { az: lerp(SWING.az[0], SWING.az[1], u), elev: lerp(SWING.elev[0], SWING.elev[1], u), drop: lerp(60, 0, land) - p.dy * 2, scale: lerp(0.9, 1, land) * p.s };
+  return { az: lerp(swing.az[0], swing.az[1], u), elev: lerp(swing.elev[0], swing.elev[1], u), drop: lerp(60, 0, land) - p.dy * 2, scale: lerp(0.9, 1, land) * p.s };
 }
 
 export default {
@@ -77,7 +88,8 @@ export default {
     mark(cv, 'model3d', 'free');
     const ins = createInsert(cv, FRAME.w, FRAME.h, { envIntensity: 0.9, exposure: 1.0 });
     const { renderer, scene } = ins;
-    scene.background = new THREE.Color(BG[ctx.params.bg] ?? BG.paper);
+    const cut = ctx.params.bg === 'none';
+    if (!cut) scene.background = new THREE.Color(BG[ctx.params.bg] ?? BG.paper);
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.VSMShadowMap;
     // studio light: HDRI for the reflections, then three lamps; no flat room light
     const [{ GLTFLoader }, { RGBELoader }] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/loaders/RGBELoader.js')]);
@@ -88,6 +100,7 @@ export default {
     hdr.dispose(); pm.dispose();
     scene.add(new THREE.HemisphereLight(0xffffff, 0xd9cfc0, 0.35));
     const key = new THREE.DirectionalLight(0xfff3e4, 2.4); key.position.set(KEY.x, KEY.y, KEY.z); key.castShadow = true;
+    if (cut) key.position.set(CUT_KEY.x, CUT_KEY.y, CUT_KEY.z);
     key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0004; key.shadow.normalBias = 1.5; key.shadow.radius = 8; key.shadow.blurSamples = 16;       // the soft shadow of compare3d and gauge3d
     Object.assign(key.shadow.camera, { left: -420, right: 420, top: 420, bottom: -420, near: 100, far: 2400 });
     scene.add(key);
@@ -96,6 +109,7 @@ export default {
     // the model, scaled so its longest side is SIZE, centred on x and z, standing on y = 0
     const gltf = await new GLTFLoader().loadAsync(`/models/${object}/${object}_1k.gltf`);
     const model = gltf.scene;
+    model.getObjectByName(SPARE[object])?.removeFromParent();
     const box = new THREE.Box3().setFromObject(model), dims = box.getSize(new THREE.Vector3()), k0 = SIZE / Math.max(dims.x, dims.y, dims.z);
     model.scale.multiplyScalar(k0);
     box.setFromObject(model);
@@ -111,19 +125,21 @@ export default {
     });
     const hero = new THREE.Group(); hero.add(model); scene.add(hero);
     const size = box.getSize(new THREE.Vector3()).toArray(), ty = size[1] * 0.45;     // the object's middle sits at the origin: the camera (and the kit's drift) look at (0, 0, 0)
-    const contact = contactShadow(size[0] * 1.1, size[2] * 1.1, 0.55); contact.position.y = 0.5; hero.add(contact);      // the dark line where the object touches the ground, moves with it
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.ShadowMaterial({ opacity: 0.3 }));
-    ground.rotation.x = -Math.PI / 2; ground.position.y = -ty; ground.receiveShadow = true; scene.add(ground);
+    if (!cut && !WALL.includes(object)) {
+      const contact = contactShadow(size[0] * 1.1, size[2] * 1.1, 0.55); contact.position.y = 0.5; hero.add(contact);      // the dark line where the object touches the ground, moves with it
+      const ground = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.ShadowMaterial({ opacity: 0.3 }));
+      ground.rotation.x = -Math.PI / 2; ground.position.y = -ty; ground.receiveShadow = true; scene.add(ground);
+    }
     const cam = new THREE.PerspectiveCamera(FOV, FRAME.w / FRAME.h, 20, 9000);
-    const dist = fitDistance(size);
+    const swing = swingFor(ctx.params.bg, size), dist = fitDistance(size, { swing });
     return {
       layers: 1,
-      report: () => ({ object, size, dist, crop: cropRect(size, dist) }),
+      report: () => ({ object, size, dist, crop: cropRect(size, dist, swing) }),
       update(t) {
-        const P = pose(t, ctx.dur, events);
+        const P = pose(t, ctx.dur, events, swing);
         hero.position.y = P.drop - ty; hero.scale.setScalar(P.scale);
         cam.position.set(Math.sin(P.az) * Math.cos(P.elev) * dist, Math.sin(P.elev) * dist, Math.cos(P.az) * Math.cos(P.elev) * dist);
-        cam.lookAt(0, ty, 0); cam.updateMatrixWorld();
+        cam.lookAt(0, 0, 0); cam.updateMatrixWorld();          // (0, 0, 0) is the object's middle: hero stands ty below it, as extent() and cropRect() have it
         ins.render(cam);
       },
     };

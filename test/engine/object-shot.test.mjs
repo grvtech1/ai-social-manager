@@ -68,3 +68,10 @@ test('the command line: writes the shot and pick.json, then insert.json; exit 1 
   assert.equal(run('--line', LINE).status, 2);
   assert.equal(run('--line', LINE, '--out', dir, '--dur', '99').status, 2);
 });
+
+test('a see-through object is not a clip: the record refuses it, and the clip command sends the caller to object-cutout.mjs', (t) => {
+  assert.throws(() => insertRecord({ ...objectShotSpec({ line: LINE, bg: 'none' }), file: 'x.mp4' }), /object-cutout/);
+  const dir = makeTmp(t, 'object-shot-none-'), tool = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'reels', 'engine', 'object-shot.mjs');
+  const r = spawnSync(process.execPath, [tool, '--line', LINE, '--out', dir, '--bg', 'none'], { encoding: 'utf8' });
+  assert.equal(r.status, 2); assert.match(r.stderr, /object-cutout\.mjs/);
+});

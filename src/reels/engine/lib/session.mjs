@@ -99,6 +99,32 @@ export function networkBlockedError(blocked, strays) {
   return new EngineError('page_network_blocked', `the page tried to reach the network (${why}): ${urls.join(', ')}`, { urls });
 }
 
+// ── in the page ── the two readers of canvas.ins (a 3D insert) with its alpha: the paper ground and the grain of the page are never in them
+// (alpha and preserveDrawingBuffer are on, page/kit3d.js). They are sent to the page as text, so they use nothing from this file.
+function pageInk(min) {
+  const src = document.querySelector('canvas.ins');
+  if (!src) throw new Error('no insert canvas on the page');
+  const c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height).data;
+  let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+  for (let i = 3, p = 0; i < d.length; i += 4, p++) {
+    if (d[i] <= min) continue;
+    const x = p % c.width, y = (p - x) / c.width;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+function pageCrop(crop, size, type) {
+  const src = document.querySelector('canvas.ins');
+  if (!src) throw new Error('no insert canvas on the page');
+  const c = document.createElement('canvas'); c.width = size.w; c.height = size.h;
+  const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+  g.drawImage(src, crop.x, crop.y, crop.w, crop.h, 0, 0, size.w, size.h);
+  return c.toDataURL(`image/${type}`, 0.92).split(',')[1];
+}
+const call = (fn, ...args) => `(${fn})(${args.map((a) => JSON.stringify(a)).join(',')})`;
+
 export async function withSession(S, opts, fn) {
   const { gpu = 'auto', hide = '', motionOff = false, dsf = 1, mouthFile = null, lock = true, owner = 'reel engine runner', space = true, fxLock = true, maxWaitMs } = opts || {};          // maxWaitMs undefined = the default wait of lib/queue.mjs (REEL_LOCK_WAIT_MIN, else 40 min)
   if (space) requireFreeSpace();
@@ -153,6 +179,9 @@ export async function withSession(S, opts, fn) {
       gpuInfo: { requested: gpu, used: launched.name, verified: launched.name === info.name && !!info.verified, slowPath: launched.slowPath, renderer: launched.renderer, reason: info.reason },
       seek: (t) => guarded(async () => { const r = await evalPage(page, `window.__seek(${t})`); checkNetwork(); return r; }),
       report: () => guarded(() => evalPage(page, 'window.__report()')),
+      // of the 3D insert alone: the box that is drawn ({x, y, w, h} or null), and a crop of it at `size` as png or webp bytes with alpha
+      ink: (min = 8) => guarded(() => evalPage(page, call(pageInk, min))),
+      canvas: (crop, { size = { w: crop.w, h: crop.h }, type = 'png' } = {}) => guarded(async () => Buffer.from(await evalPage(page, call(pageCrop, crop, size, type)), 'base64')),
       shot: ({ type = 'png', quality = 92 } = {}) => page.screenshot({ type, ...(type === 'jpeg' ? { quality } : {}), optimizeForSpeed: true, captureBeyondViewport: false }),
     };
     const out = await fn(sess);

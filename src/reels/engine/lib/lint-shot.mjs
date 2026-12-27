@@ -57,7 +57,7 @@ function lintParams(S, b, tpl, E) {
   if (tpl === 'repair3d' && !(typeof seat === 'number' && seat > b.a && seat < b.b)) bad(`repair3d needs params.seatT (or one event) strictly inside the beat (${b.a}, ${b.b}), got ${JSON.stringify(seat ?? null)}`);
   if (tpl === 'repair3d') lintContact(S, b, E);             // the contact rules (SHOT-SEAT, SHOT-CONTACT) are shared with the reel lint and the cue bridge: lib/repair-seat.mjs
   if (tpl === 'model3d' && !(typeof p.object === 'string' && OBJECT_IDS.includes(p.object))) bad(`model3d needs params.object = one of the models of assets/models-cc0 (${OBJECT_IDS.join(', ')}), got ${JSON.stringify(p.object ?? null)}`);
-  if (tpl === 'model3d' && p.bg !== undefined && p.bg !== 'paper' && p.bg !== 'white') bad(`params.bg must be "paper" or "white", got ${JSON.stringify(p.bg)}`);
+  if (tpl === 'model3d' && p.bg !== undefined && p.bg !== 'paper' && p.bg !== 'white' && p.bg !== 'none') bad(`params.bg must be "paper", "white" or "none", got ${JSON.stringify(p.bg)}`);
   if (tpl === 'compare3d' || tpl === 'gauge3d') lintObject(S, b, tpl, E);          // value + unit + source, and the stop (SHOT-OBJECT, SHOT-STOP): lib/object-stop.mjs
 }
 

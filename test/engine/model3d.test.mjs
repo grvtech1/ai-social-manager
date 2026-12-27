@@ -118,3 +118,40 @@ test('the shadow is the soft one of compare3d / gauge3d with a contact shadow, a
     }
   }
 });
+
+test('the cut-out view: a small calm turn seen from above, higher for a thing that lies flat; the other backgrounds keep their orbit', async () => {
+  const m = await load();
+  assert.equal(m.swingFor('white', BOXES.wide), m.SWING);
+  assert.equal(m.swingFor('paper', BOXES.flat), m.SWING);
+  assert.deepEqual(m.swingFor('none', BOXES.wide), { az: [-0.18, 0.12], elev: [0.45, 0.45] });
+  assert.deepEqual(m.swingFor('none', [400, 40, 260]).elev, [0.95, 0.95]);
+  const sw = m.swingFor('none', BOXES.wide);
+  assert.equal(m.pose(0, 4, [], sw).elev, 0.45);
+  assert.ok(m.pose(4, 4, [], sw).az - m.pose(0, 4, [], sw).az < 0.31, 'no turntable');
+  assert.ok(m.CUT_KEY.x < 0 && m.CUT_KEY.y > Math.abs(m.CUT_KEY.x), 'the light comes from the upper left');
+});
+
+test('the cut-out view fits and crops like the orbit does', async () => {
+  const m = await load();
+  for (const size of Object.values(BOXES)) {
+    const swing = m.swingFor('none', size), d = m.fitDistance(size, { swing }), c = m.cropRect(size, d, swing), ty = size[1] * 0.45;
+    for (const az of swing.az) {
+      const e = m.extent(size, az, swing.elev[0], d, ty);
+      assert.ok(e.x <= m.FILL.x + 0.001 && e.y <= m.FILL.y + 0.001, `${size}: ${e.x} ${e.y}`);
+      assert.ok(((e.x0 + 1) / 2) * 1080 >= c.x && ((e.x1 + 1) / 2) * 1080 <= c.x + c.w, `${size}: crop ${JSON.stringify(c)}`);
+    }
+  }
+});
+
+test('see-through: no background and no floor; wall things have no floor on any background; the binder is drawn once; the camera looks at the object\'s middle', () => {
+  const src = templateText('model3d');
+  assert.ok(/if \(!cut\) scene\.background =/.test(src), 'no background when see-through');
+  assert.ok(/if \(!cut && !WALL\.includes\(object\)\) \{[\s\S]{0,200}contactShadow/.test(src), 'blob and ground only for things that stand, and never in a cut-out');
+  assert.ok(/WALL = \['security_camera_01', 'fire_alarm'\]/.test(src));
+  assert.ok(/binder_notebook: 'binder_notebook_closed'/.test(src));
+  assert.ok(/cam\.lookAt\(0, 0, 0\)/.test(src), 'the object was moved down by ty: looking at (0, ty, 0) drew it lower than cropRect says');
+});
+
+test('shot lint: bg "none" passes', (t) => {
+  assert.deepEqual(lint(shotCopy(t, withParams({ object: 'classic_laptop', bg: 'none' }), () => templateSource('model3d', { beatId: 'b1' }))), []);
+});
