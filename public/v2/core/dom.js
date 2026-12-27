@@ -3,6 +3,7 @@
 // is a change to this file. lib.js reads `document` when it loads: pure v2 modules (routes, route-parse, the
 // router core, strings) must not import this file, so they stay testable with node --test.
 import { ApiError } from '../../js/lib.js';
+import { createUpload } from '../../js/upload.js';
 import { createTransport, withTimeout } from './request.js';
 
 export { html, raw, esc, mount, remount, act, state, toast, modal } from '../../js/lib.js';
@@ -12,3 +13,5 @@ const csrf = document.querySelector('meta[name="csrf-token"]')?.content ?? '';
 let errorWords = (text) => text;
 export const setErrorWords = (words) => { errorWords = words; };
 export const api = withTimeout(createTransport({ ApiError, csrf, words: (text) => errorWords(text) }));
+/** A file he chose, with its progress (js/upload.js): a write, so it has no time limit; it can be stopped with { signal }. */
+export const apiUpload = createUpload({ ApiError, csrf, words: (text) => errorWords(text) });
