@@ -172,7 +172,7 @@
 /* ---- the second half: record the screen, private text, a free clip, another file for a missing one ---- */
 .fl-ways { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .fl-phone { font-size: var(--fs-help); color: var(--ink2); }
-.fl-busy { display: block; width: 28%; height: 5px; margin: 8px 0; background: var(--ink); border-radius: 3px; animation: fl-slide 1.3s ease-in-out infinite alternate; }
+.fl-busy { display: block; width: 28%; height: 5px; margin: 8px 0; background: var(--teal); border-radius: 3px; animation: fl-slide 1.3s ease-in-out infinite alternate; }
 @keyframes fl-slide { from { transform: translateX(0); } to { transform: translateX(250%); } }
 .fl-got { display: flex; align-items: center; gap: 6px; min-height: 44px; color: var(--green); font-weight: 700; }
 .fl-priv { display: grid; justify-items: start; gap: 8px; margin-top: 16px; padding-top: 12px; border-top: 1.5px dashed var(--dash); }
