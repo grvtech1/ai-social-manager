@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { editAiSettings } from '../../ai/edit-ai.js';
 import { structuredCall } from '../../ai/llm.js';
 import { conflict } from '../../core/errors.js';
+import { sha256 } from '../../core/util.js';
 import { getEditorDraft } from '../edit-drafts.js';
 import { proposalContext } from './context.js';
 import { buildInputs } from './inputs.js';
@@ -51,7 +52,7 @@ function resultOf({ draft, inputs, raw, verdict, res }) {
     baseVersionId: draft.baseVersionId,
     draftRev: draft.rev,
     request: inputs.request,
-    items: verdict.accepted.map((a) => ({ index: a.index, command: a.command, ask: raw.items[a.index].cmd, why: a.why, flags: a.flags })),
+    items: verdict.accepted.map((a) => ({ index: a.index, command: a.command, ask: raw.items[a.index].cmd, why: a.why, flags: a.flags, ...(a.said === undefined ? {} : { said: sha256(a.said) }) })),
     skipped: verdict.rejected,
     reply: verdict.reply,
     by: `ai:${safeName(res.provider, PROVIDER_MAX)}/${safeName(res.model, MODEL_MAX)}`,

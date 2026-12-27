@@ -399,3 +399,15 @@ test('a post that did not go out never promises to be sent now while publishing 
     assert.deepEqual(only.act.more, one(post({ state }), { itemState: 'approved' }).act.more, 'I posted it myself stays');
   }
 });
+
+test('a failed post with a known cause still says that publishing is paused, or that the app only exports now', () => {
+  const failed = post({ state: 'failed', last_error: 'Network error calling graph.facebook.com' });
+  const paused = one(failed, { itemState: 'approved', paused: true });
+  assert.match(paused.why.help, /Check the internet/);
+  assert.match(paused.todo, /^Publishing is paused\./);
+  const only = one(failed, { itemState: 'approved', exportOnly: true });
+  assert.equal(only.todo, 'Publishing is set to Export only, so it will not go out from the app.');
+  assert.equal(only.why.help, '', 'no "try again" where no button does it');
+  const signIn = one(post({ state: 'failed', last_error: 'YouTube access expired' }), { itemState: 'approved', exportOnly: true });
+  assert.match(signIn.why.help, /Connect again in Settings/, 'its button is there');
+});

@@ -80,6 +80,12 @@ test('Home: the card, Later, the week, the numbers after the videos, and Stop al
   // 6. Stop: Esc sends nothing; the answer sends one request; Home then says it and offers no way to start posting again.
   await page.evalJs('document.querySelector("[data-posting=stop]").click()');
   await page.wait('document.activeElement?.dataset.posting === "cancel"');
+  // The phone is turned while the question is open: the box moves to its other place and keeps the keyboard.
+  for (const width of [390, 1440]) {
+    await page.size(width);
+    await sleep(300);
+    assert.equal(await page.evalJs('document.activeElement?.dataset.posting'), 'cancel', `at ${width}`);
+  }
   await page.key('Escape', 'Escape', 27);
   await page.wait('document.querySelector("#posting-slot .confirm") === null');
   assert.equal(await page.evalJs('document.activeElement?.dataset.posting'), 'stop');

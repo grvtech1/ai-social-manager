@@ -207,6 +207,7 @@ test('the answer says who would read his words, or why nobody can', async () => 
   assert.equal((await of({}, { ai: 'local' })).reader, 'here');
   assert.equal((await of({ billed: true })).reader, 'main', 'the main AI may cost money: it is never asked');
   assert.equal((await of({ createdBy: 'import' })).reader, 'baked');
+  assert.equal((await of({ createdBy: '' })).reader, 'unknown', 'not known how it was made: never said to be a 3D reel');
   const f = jobFixture();
   const router = createRouter();
   registerEditorPropose(router, { db: f.db, secrets: noGeminiKey, getSettings: () => settingsFor(f.db) });

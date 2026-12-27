@@ -14,11 +14,11 @@ const BODY_LIMIT = 8192;
 
 /**
  * Who would read his words: 'google' (free Gemini) or 'here' (the AI on this PC); or why nobody can: 'baked' (made in Stage or
- * 3D), 'main' (the main AI may cost money), 'billed' (his Gemini key has billing on) or 'noKey'.
+ * 3D), 'unknown' (it is not known how it was made), 'main' (the main AI may cost money), 'billed' (his Gemini key has billing on) or 'noKey'.
  */
 async function readerOf(db, settings, secrets, id) {
   const why = refusalFor(baseFacts(db, settings, id));
-  if (why) return why === REFUSAL.paid ? 'main' : 'baked';
+  if (why) return why === REFUSAL.paid ? 'main' : why === REFUSAL.unknown ? 'unknown' : 'baked';
   const ai = await editAiSettings({ settings, secrets });
   if (ai.none) return secrets?.has?.('gemini_api_key') ? 'billed' : 'noKey';
   return settings.aiEdit?.ai === 'local' ? 'here' : 'google';
