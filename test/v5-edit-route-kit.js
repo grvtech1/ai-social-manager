@@ -27,7 +27,7 @@ export function place(name = '') {
     emit: (type, ev) => { for (const l of listeners.filter((x) => x.type === type)) l.fn(ev); },
     contains: () => false, focus() { node.focusCount += 1; globalThis.document.activeElement = node; }, setAttribute(k, v) { node.attrs[k] = String(v); }, removeAttribute(k) { delete node.attrs[k]; },
     removeEventListener: (type, fn) => { listeners = listeners.filter((l) => l.type !== type || l.fn !== fn); },
-    getAttribute: (k) => node.attrs[k] ?? null, scrollIntoView() {}, append() {}, remove() {}, pause() {}, querySelector: () => null, closest: () => null,
+    getAttribute: (k) => node.attrs[k] ?? null, scrollIntoView() {}, append() {}, remove() {}, pause() {}, load() {}, querySelector: () => null, closest: () => null,
   };
   return node;
 }
