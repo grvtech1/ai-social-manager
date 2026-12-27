@@ -66,6 +66,8 @@ test('Home: one start when empty, the week on the first screen, a free day goes 
   // 3. The first screen: the main button, the new video box and the whole week.
   await page.go('#/home', `${HOME} && document.querySelector("#after-slot .queue") !== null`);
   await js('document.fonts.ready.then(() => true)');
+  const boxes = await js(`['.labels', '.day', '#prompt', '.hm .choose-make', '#comments-slot', '.hnow', '.hnow > .hf', '.hnow .nb', '#pile-slot', '#side-slot', '.week'].map((s) => { const e = document.querySelector(s); if (!e) return s + ' -'; const r = e.getBoundingClientRect(); return s + ' ' + Math.round(r.top) + '..' + Math.round(r.bottom); }).join(' | ')`);
+  console.log('BOXES ' + boxes);
   for (const sel of ['.hnow .btn.y', '#prompt button', '.week']) {
     const bottom = await js(`Math.round(document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect().bottom)`);
     assert.ok(bottom <= 900, `${sel} ends at ${bottom}`);

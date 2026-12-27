@@ -174,7 +174,11 @@ export function registerGrowth(router, ctx) {
   });
 
   // ---- analytics ----
-  router.get('/api/analytics/summary', (req, res) => ok(res, dashboardSummary(db, getSettings())));
+  // With the names of his series and the check-in ages: Results needs both and reads no settings of its own.
+  router.get('/api/analytics/summary', (req, res) => {
+    const settings = getSettings();
+    ok(res, { ...dashboardSummary(db, settings), series: settings.series, checkInHours: settings.analytics.snapshotAgesHours });
+  });
   // "Aaj ka plan" for Home (src/planning/brief.js): read now, from what the app already knows.
   router.get('/api/brief', (req, res) => ok(res, dailyBrief(db, getSettings())));
   // "Views kam kyun?": each published video's opening, watch and reach next to his own middle values (why-views.js).

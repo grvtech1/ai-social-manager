@@ -1,21 +1,22 @@
 // Results: the presses of the drawing and of the groups under it, which follow the same platform and number.
 import { defaultPick, folded, drawModel, nextPick, metricsFor } from './draw.model.js';
+import { bestModel } from './best.model.js';
 import { drawBody, drawSaid, freshView } from './draw.view.js';
 import { seriesNames } from './groups.model.js';
-import { groupsBody } from './groups.view.js';
+import { groupsAnswer, groupsBody } from './groups.view.js';
 
 const DRAW_PLATFORM = 'data-draw-platform';
 const DRAW_METRIC = 'data-draw-metric';
 const DRAW_ALL = 'data-draw-all';
 
 /**
- * `draw` is the page's safe drawing (null when a value cannot be drawn), `api` the app's request function, `live()` false
+ * `draw` is the page's safe drawing (null when a value cannot be drawn), `live()` false
  * once the page was left or drawn again. Returns { click(target), update(posts, byPlatform) }.
  */
-export function createDraw({ view, posts, byPlatform, draw, api, live, now }) {
+export function createDraw({ view, posts, byPlatform, draw, live, now, series: list }) {
   let pick = defaultPick(posts);
   let open = false;
-  let series = {};
+  const series = seriesNames(list); // the names he gave his series come with the page's own numbers
 
   const put = (selector, render) => {
     const place = view.querySelector(selector);
@@ -25,11 +26,13 @@ export function createDraw({ view, posts, byPlatform, draw, api, live, now }) {
     place.innerHTML = markup;
     return true;
   };
-  const bars = () => put('#dw-body', () => drawBody(posts, pick, open));
+  const bars = () => put('#dw-body', () => drawBody(posts, pick, open, bestModel(posts, now)));
   // A group he opened stays open through a redraw.
   function groups() {
     const wasOpen = [...view.querySelectorAll('#rg-body details[open]')].map(d => d.dataset.fold);
     if (!put('#rg-body', () => groupsBody(posts, pick, series))) return;
+    const answer = view.querySelector('[data-answer="groups"]'); // the closed line speaks of the same platform and number
+    if (answer) answer.textContent = `· ${groupsAnswer(posts, pick, series)}`;
     for (const fold of view.querySelectorAll('#rg-body details')) if (wasOpen.includes(fold.dataset.fold)) fold.open = true;
   }
 
@@ -57,17 +60,6 @@ export function createDraw({ view, posts, byPlatform, draw, api, live, now }) {
     open = true;
     if (bars()) view.querySelectorAll('#dw-body .dw-row a')[first]?.focus();
   }
-
-  async function readNames() {
-    if (!posts.some(p => p.series)) return;
-    try {
-      series = seriesNames((await api('GET', '/api/settings'))?.settings?.series);
-    } catch {
-      return; // the groups keep the word the video carries
-    }
-    if (live()) groups();
-  }
-  readNames();
 
   return {
     click(target) {

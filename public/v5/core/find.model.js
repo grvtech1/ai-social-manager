@@ -101,7 +101,7 @@ export function pickLines(lists, max = MAX_LINES) {
 /** read = what has been read so far: { videos, pictures, files, settings, fieldHref }. A part that has not arrived is just not there yet. */
 export function findLines(query, read, { routes, nameOf }) {
   if (!plain(query)) return Object.freeze([]);
-  return pickLines([
+  const picked = pickLines([
     screenLines(query, routes, nameOf),
     jobLines(query, read.fieldHref),
     videoLines(query, read.videos ?? []),
@@ -109,4 +109,9 @@ export function findLines(query, read, { routes, nameOf }) {
     fileLines(query, read.files ?? []),
     settingLines(query, read.settings ?? []),
   ]);
+  // More videos carry the word than the list shows: the last line leads to all of them.
+  const matched = (read.videos ?? []).filter((v) => rank(v.title, query)).length;
+  if (matched <= picked.filter((l) => l.kind === 'video').length) return picked;
+  const word = String(query).trim();
+  return Object.freeze([...picked, line('all', fmt(T.all, { query: word, n: matched }), '#/videos?found=all', 0, '', { search: word })]);
 }

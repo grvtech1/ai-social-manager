@@ -15,6 +15,7 @@ export const DRAW = freeze({
   replays: 'Facebook counts replays too, so this can look high.',
   percent: '{n}%',
   usual: 'usual {v}',
+  cut: 'The longest bar is cut: {v}.',
   usualWhy: 'The line is the usual value, {v}: the middle of these {n} videos.',
   thin: 'Only {n} videos here, so the usual value can still move a lot.',
   fewOne: 'Only 1 video here. Too few to say what is usual.',
@@ -48,7 +49,11 @@ export const GROUPS = freeze({
   title: 'Your videos in groups',
   note: '{platform}, {metric}. Change these above the bars.',
   by: freeze({ length: 'By length', series: 'By series', topic: 'By topic', opening: 'By opening' }),
-  guess: 'The app guesses this from the words and can be wrong. Open a group to see its videos.',
+  guess: 'Topic and opening are the app’s guess from the words and can be wrong.',
+  best: '{name} does best',
+  bestNamed: '“{name}” does best',
+  bestOpening: 'opening with “{name}” does best',
+  noBest: 'not enough videos yet',
   why: 'Why people leave',
   one: '1 video',
   many: '{n} videos',
@@ -56,6 +61,11 @@ export const GROUPS = freeze({
   fewMany: '{n} videos, too few to say',
   usual: 'usual {v}',
   none: 'No number to group yet.',
+  // A way of grouping with one group only: said in one sentence.
+  one1: '1 video: {name}.',
+  only: freeze({ length: 'All {n} are {name}.', series: 'All {n} are in “{name}”.', topic: 'All {n} are “{name}”.', opening: 'All {n} open with “{name}”.' }),
+  onlyUnknown: freeze({ length: 'The length of these {n} is not known.', series: 'None of the {n} is in a series.',
+    topic: 'The app could not tell the kind of any of the {n}.', opening: 'The app could not tell how any of the {n} open.' }),
   unknown: freeze({ length: 'Length not known', series: 'No series', topic: 'Kind not known', opening: 'Opening not known' }),
   length: freeze({ '<30s': 'Under 30 seconds', '30–45s': '30 to 45 seconds', '45s+': '45 seconds or more' }),
 });
@@ -80,6 +90,7 @@ export const ASKED = freeze({
 
 export const COST = freeze({
   title: 'Time and money',
+  inside: 'minutes and money for each video',
   span: 'The last {n} days.',
   time: 'Your time',
   money: 'Money',
@@ -98,6 +109,13 @@ export const COST = freeze({
   shared: '{usd} spent in all, shared over the {n} videos you approved.',
   sharedOne: '{usd} spent in all, and you approved 1 video.',
   spentOnly: '{usd} spent, and no video approved, so there is no cost for one video.',
+  // The answer in the closed line.
+  aMinutes: '{m} minutes a video',
+  aMinute: '1 minute a video',
+  aEach: '{usd} a video',
+  aNothing: 'nothing spent',
+  aSpent: '{usd} spent',
+  aUnread: 'could not be read',
 });
 
 export const MINUTES = freeze({

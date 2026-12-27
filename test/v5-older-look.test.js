@@ -38,10 +38,10 @@ test('the server puts nothing else of the request into the address it sends him 
   for (const choice of [1, 3, null]) assert.equal(to('to=video&id=abc', choice), '/', `look ${choice} has no such pages`);
 });
 
-test('the link says that the choice holds and how to come back', () => {
+test('the link is one quiet line; what the choice does is said in Settings only', () => {
   const video = String(olderView('/?ui=2&to=video&id=cnt_1'));
   assert.match(video, new RegExp(`href="/\\?ui=2&amp;to=video&amp;id=cnt_1">${OLDER.video}</a>`));
-  assert.ok(video.includes(OLDER.stays));
+  assert.ok(!video.includes(OLDER.stays), 'polish round (27 Dec): the two sentences under every screen of a video are gone');
   assert.ok(String(olderView('/?ui=2&to=posts')).includes(OLDER.posts));
   assert.equal(olderView(''), '');
 });

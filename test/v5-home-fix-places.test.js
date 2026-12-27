@@ -70,6 +70,7 @@ test('an id the app sends is escaped where it is written', () => {
 
 test('one line under the topic box says where the way of making is chosen', () => {
   const out = String(promptView({}));
-  assert.match(out, /You choose on Make: your recording, the app&#39;s voice or 3D\./);
-  assert.ok(out.indexOf('</form>') < out.indexOf('You choose on Make'), 'under the box');
+  // Polish round (27 Dec): the same line in plainer words, with the step that comes first said first.
+  assert.match(out, /First the script\. Then you choose: your own recording, an AI voice or 3D\./);
+  assert.ok(out.indexOf('</form>') < out.indexOf('Then you choose'), 'under the box');
 });

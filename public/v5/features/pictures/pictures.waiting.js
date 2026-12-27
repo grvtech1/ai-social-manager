@@ -1,7 +1,7 @@
-// UI3 step 9: how many picture posts wait for him, read once for Home and My videos. A read that fails is "none": those pages never break for it.
+// UI3 step 9: how many picture posts wait for him, read once for Home and the Picture posts label. A read that fails is "none": those pages never break for it.
 import { loadList } from './pictures.api.js';
 import { waitingCount } from './pictures.list.model.js';
-import { videosLink, waitingView } from './pictures.link.view.js';
+import { waitingView } from './pictures.link.view.js';
 
 /** The count (0 when the list cannot be read). Reads with GET only. */
 export const readWaiting = async (api) => {
@@ -16,4 +16,3 @@ export function mountWaiting({ slot, api, view = waitingView }) {
 }
 
 /** The link on My videos, drawn again with the count once it is known. */
-export const mountVideosLink = ({ slot, api }) => mountWaiting({ slot, api, view: videosLink });

@@ -275,7 +275,4 @@ export const PIC = Object.freeze({
     restored: 'Your unsaved text from earlier was brought back.',
     tagsBad: 'Hashtags: {why}',
   }),
-  videosLink: 'Picture posts',
-  videosLinkWaiting: 'Picture posts ({n} wait for you)',
-  videosLinkWaitingOne: 'Picture posts (1 waits for you)',
 });

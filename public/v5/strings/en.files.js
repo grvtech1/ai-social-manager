@@ -1,7 +1,6 @@
 // UI3: the words of "Your files" (#/files). Same rules as en.js: simple English, no Hinglish, no emoji. Pure: no imports. {name} is filled in by code.
 export const FILES = Object.freeze({
   title: 'Your files',
-  wayIn: 'Your files: pictures, recordings, clips and music',
   seeRecordings: 'See your screen recordings in Your files',
   tunes: 'Add or remove tunes in Your files',
   home: 'Back to Home',

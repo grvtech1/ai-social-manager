@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { buildVideos } from '../public/v2/shared/status-model.js';
 import { buildStrip } from '../public/v5/features/home/week.model.js';
 import { home } from '../public/v5/strings/en.home.js';
-import { addDays, addressOf, buildWeek, dayName, isDay, longDay, moveDay, rangeLine, todayIn, viewOfAddress, weekStartOf } from '../public/v5/features/calendar/calendar.model.js';
+import { addDays, addressOf, buildWeek, dayName, isDay, longDay, moveDay, rangeLine, todayIn, viewOfAddress, pageStartOf, takenDays } from '../public/v5/features/calendar/calendar.model.js';
 
 const TZ = 'Asia/Kolkata';
 const now = Date.parse('2026-12-23T10:00:00Z'); // Wednesday 23 December, 3:30 pm in India
@@ -16,9 +16,11 @@ const week = (over = {}) => buildWeek({ videos: [], plans: [], now, tz: TZ, time
 test('dates: real days only; the week starts on Monday; ranges read like people write them', () => {
   assert.ok(isDay('2026-12-25'));
   for (const bad of ['', undefined, '2026-02-31', '2026-13-01', '25-12-2026', '2026-12-25x']) assert.equal(isDay(bad), false, String(bad));
-  assert.equal(weekStartOf('2026-12-23'), '2026-12-21');
-  assert.equal(weekStartOf('2026-12-27'), '2026-12-21', 'Sunday belongs to the week before Monday');
-  assert.equal(weekStartOf('2026-12-28'), '2026-12-28');
+  // Polish round (27 Dec): the pages of seven days are counted from today, so no page of this week shows days that are over.
+  assert.equal(pageStartOf('2026-12-23', '2026-12-23'), '2026-12-23');
+  assert.equal(pageStartOf('2026-12-29', '2026-12-23'), '2026-12-23');
+  assert.equal(pageStartOf('2026-12-30', '2026-12-23'), '2026-12-30');
+  assert.equal(pageStartOf('2026-12-22', '2026-12-23'), '2026-12-16');
   assert.equal(addDays('2026-12-30', 3), '2027-01-02');
   assert.equal(rangeLine('2026-12-21'), '21 – 27 Dec');
   assert.equal(rangeLine('2026-12-28'), '28 Dec – 3 Jan');
@@ -28,26 +30,29 @@ test('dates: real days only; the week starts on Monday; ranges read like people 
 
 test('the address: a bad week or day falls back to this week; a day outside the week is dropped; this week has the plain address', () => {
   const today = '2026-12-23';
-  assert.deepEqual({ ...viewOfAddress({}, today) }, { start: '2026-12-21', day: '' });
-  assert.deepEqual({ ...viewOfAddress({ week: '2026-12-30' }, today) }, { start: '2026-12-28', day: '' }, 'any day of a week names that week');
-  assert.deepEqual({ ...viewOfAddress({ week: 'next', day: '2026-02-31' }, today) }, { start: '2026-12-21', day: '' });
-  assert.deepEqual({ ...viewOfAddress({ day: '2027-01-05' }, today) }, { start: '2027-01-04', day: '2027-01-05' }, 'a day alone opens its own week');
-  assert.deepEqual({ ...viewOfAddress({ week: '2026-12-21', day: '2027-01-05' }, today) }, { start: '2026-12-21', day: '' });
-  assert.equal(addressOf({ start: '2026-12-21', day: '' }, today), '#/calendar');
-  assert.equal(addressOf({ start: '2026-12-28', day: '2026-12-30' }, today), '#/calendar?week=2026-12-28&day=2026-12-30');
-  assert.equal(addressOf({ start: '2026-12-21', day: '2026-12-22' }, today), '#/calendar?day=2026-12-22');
+  assert.deepEqual({ ...viewOfAddress({}, today) }, { start: '2026-12-23', day: '' });
+  assert.deepEqual({ ...viewOfAddress({ week: '2026-12-31' }, today) }, { start: '2026-12-30', day: '' }, 'any day of a page names that page');
+  assert.deepEqual({ ...viewOfAddress({ week: 'next', day: '2026-02-31' }, today) }, { start: '2026-12-23', day: '' });
+  assert.deepEqual({ ...viewOfAddress({ day: '2027-01-07' }, today) }, { start: '2027-01-06', day: '2027-01-07' }, 'a day alone opens its own page');
+  assert.deepEqual({ ...viewOfAddress({ week: '2026-12-23', day: '2027-01-07' }, today) }, { start: '2026-12-23', day: '' });
+  assert.equal(addressOf({ start: '2026-12-23', day: '' }, today), '#/calendar');
+  assert.equal(addressOf({ start: '2026-12-30', day: '2026-12-31' }, today), '#/calendar?week=2026-12-30&day=2026-12-31');
+  assert.equal(addressOf({ start: '2026-12-23', day: '2026-12-24' }, today), '#/calendar?day=2026-12-24');
 });
 
-test('the week is seven days, Monday to Sunday, with today marked only in its own week', () => {
-  const w = week();
-  assert.deepEqual(w.days.map((d) => `${d.weekday} ${d.day}`), ['Mon 21', 'Tue 22', 'Wed 23', 'Thu 24', 'Fri 25', 'Sat 26', 'Sun 27']);
-  assert.deepEqual(w.days.map((d) => d.isToday), [false, false, true, false, false, false, false]);
+test('this week is seven days from today, earlier and later move by seven, and days that are over are marked', () => {
+  const w = week({ start: '2026-12-23' });
+  assert.deepEqual(w.days.map((d) => `${d.weekday} ${d.day}`), ['Wed 23', 'Thu 24', 'Fri 25', 'Sat 26', 'Sun 27', 'Mon 28', 'Tue 29']);
+  assert.deepEqual(w.days.map((d) => d.isToday), [true, false, false, false, false, false, false]);
   assert.equal(w.isThisWeek, true);
-  assert.equal(w.range, '21 – 27 Dec');
-  const next = week({ start: '2026-12-28' });
-  assert.equal(next.isThisWeek, false);
-  assert.equal(next.days.some((d) => d.isToday), false);
-  assert.deepEqual(next.days.slice(0, 5).map((d) => d.date), ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01'], 'over the end of the year');
+  assert.equal(w.range, '23 – 29 Dec');
+  assert.equal(w.days.some((d) => d.gone), false);
+  assert.equal(takenDays(w), 0);
+  const before = week({ start: '2026-12-16' });
+  assert.equal(before.isThisWeek, false);
+  assert.equal(before.days.every((d) => d.gone && !d.free), true, 'a day that is over offers nothing');
+  const next = week({ start: '2026-12-30' });
+  assert.deepEqual(next.days.slice(0, 3).map((d) => d.date), ['2026-12-30', '2026-12-31', '2027-01-01'], 'over the end of the year');
 });
 
 test('a day is posted, planned, free or has no post: the same words and rule as the Home strip', () => {
@@ -115,8 +120,8 @@ test('keys: arrows move a day, Page Up and Page Down a week, Home and End the en
   assert.equal(moveDay('2026-12-27', 'ArrowRight'), '2026-12-28', 'over the end of the week');
   assert.equal(moveDay('2026-12-23', 'PageDown'), '2026-12-30');
   assert.equal(moveDay('2026-12-23', 'PageUp'), '2026-12-16');
-  assert.equal(moveDay('2026-12-23', 'Home'), '2026-12-21');
-  assert.equal(moveDay('2026-12-23', 'End'), '2026-12-27');
+  assert.equal(moveDay('2026-12-25', 'Home', '2026-12-23'), '2026-12-23');
+  assert.equal(moveDay('2026-12-25', 'End', '2026-12-23'), '2026-12-29');
   assert.equal(moveDay('2026-12-23', 'x'), null);
 });
 

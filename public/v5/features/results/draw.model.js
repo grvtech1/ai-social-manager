@@ -9,6 +9,8 @@ export const MIN_USUAL = 3; // under this there is no usual value
 export const MIN_CLEAR = 5; // under this a group says little, and no video is marked
 export const FOLD_OVER = 12;
 const HEAD = 8;
+// One video over 4 times the next would turn every other bar into a sliver: its bar is cut and the rest get their own scale.
+const CUT = Object.freeze({ over: 4, next: 0.8 });
 const TAIL = 4;
 // How far from the usual, and from the next one, a video has to be before it is marked.
 const FAR = Object.freeze({ views: 20, times: 1.5, ahead: 1.25, points: 10, lead: 5 });
@@ -66,12 +68,14 @@ export function drawModel(posts, platform, metric) {
   const { percent, lower } = METRICS[safe];
   const { rows, low, unread } = measured(posts, platform, safe);
   const best = rows.toSorted((a, b) => (lower ? a.value - b.value : b.value - a.value)); // stable: a tie keeps the newest first
-  const top = Math.max(percent ? 100 : 1, ...best.map(r => r.value));
+  const cut = safe === 'views' && best[1]?.value > 0 && best[0].value > CUT.over * best[1].value;
+  const top = cut ? best[1].value / CUT.next : Math.max(percent ? 100 : 1, ...best.map(r => r.value));
   const usual = best.length >= MIN_USUAL ? median(best.map(r => r.value)) : null;
   const marked = usual === null ? null : standsOut(best, usual, safe);
   return {
     platform, metric: safe, n: best.length, low, unread, usual, usualAt: usual === null ? null : percentOf(usual, top),
-    marked, rows: best.map(({ post: _post, ...r }) => ({ ...r, width: percentOf(r.value, top), mark: r.id === marked })),
+    marked, cut: cut ? best[0].value : null,
+    rows: best.map(({ post: _post, ...r }) => ({ ...r, width: Math.min(100, percentOf(r.value, top)), mark: r.id === marked })),
   };
 }
 

@@ -84,7 +84,7 @@ test('a group under 5 videos says so and shows no value; its videos open under i
   assert.ok(summaries.includes('News 5 videos usual 30'), summaries.join(' | '));
   assert.ok(summaries.includes('Story 1 video, too few to say'), summaries.join(' | '));
   assert.match(out, /<a href="#\/post\/z">/);
-  assert.equal(count(out, GROUPS.guess), 2);
+  assert.equal(count(out, GROUPS.guess), 1); // said once for both guessed ways (polish round: a sentence is said once)
   assert.match(out, /href="#\/learned"/);
 });
 
