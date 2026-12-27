@@ -5,6 +5,122 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 24 - 27 Dec: the new look grows up (newest first)
+
+"The new look" is the set of new screens. You switch it on by adding `?ui=3` to the app's address.
+
+### Release 8, 27 Dec [24fddfc]
+
+- **Find and choose:** one search finds things across the app and marks the place. "How it looks" sets one video's look on one sheet.
+- **Your files:** record your screen, hide private text in the recording, add free stock clips, replace a missing file.
+- **Edit:** it says what changed and can go back. One speed for the whole video. Captions, music and sounds also for the app's voice.
+- **One line at a time:** use your own file, add words on a clip, try a shot again. A file brings its AI labels and photo credit.
+- **Web pages:** in Edit, give a link and press one button to show that page at your words.
+- **Takes and Script:** see your lines beside your takes, print a sheet, add a new line for something you show.
+- **Picture posts:** photos and single pictures, copy and share, morning drafts.
+- **Results:** shown as a drawing and in groups, with what people asked, time spent and cost.
+- **Repaired:** an unsaved recording is offered again; a posted video takes no new file or line; on a phone the video stays in sight.
+
+### Release 7, 27 Dec [1f816a1]
+
+- **Make:** the picture plan plays before the voice is made. You can say what to change, and Make says what stopped it.
+- **Script:** try again with earlier versions, other ways to say a line, or two new scripts.
+- **Web pages:** show a real page on a line. Choose the place, mark a word, cover private parts.
+- **Check and Post:** jump to the second and see the claims. Change the cover of a live video. Make a square or wide copy.
+- **New pages:** Your files and What the app learned. Operations can start scripts, the week's folder and posted links by hand.
+- **Riso (printed look) reels:** make one from start to Check in the new look, with printed pages such as a letter or newspaper.
+- **Picture posts:** start them, change their order, give another cover line, write them again.
+- **Behind you:** words and drawings can stand behind you, cut out against your own empty wall. Off until you switch it on; a bad cut-out is refused.
+- **Setup:** every setup line on Home has a button. Settings has checks for 3D, Windows voices and the laptop.
+- **Repaired:** the app keeps going when the disk is nearly full; Edit plays videos made of several takes; web pages look sharper.
+
+### Release 6, 26 Dec [ef78e82]
+
+- Captions and sound on the new Edit screen.
+- Repaired: Hindi hashtags keep their vowel signs, and an AI label you added by hand stays.
+
+### Release 5, 26 Dec [35a76e5]
+
+- **New screens:** Ideas, Comments (replies, corrections, comment to DM), Picture plan, and Your takes (every recording of a video).
+- **Before it goes out:** one slip on Post for AI labels, YouTube tags, paid partnership, cover words and the last line.
+- **Edit:** modern effects for the camera, joins, marks and web pages.
+- **Check:** it says when a video repeats an older one.
+- **Results:** numbers that are due, where viewers left, and a weekly report.
+- **Repaired:** a word you cut is now gone from the captions too.
+
+### Release 4, 26 Dec [e313f40]
+
+- A "paper desk" design on every new screen.
+- **Edit:** cuts show at once, drag to select, clear saving, Reset. It warns when a cut turns a sentence's meaning around.
+- **Picture plan:** approve it once, then see one clear next step.
+- A recording you chose to keep on this laptop stays here for every later video build.
+
+### Release 3, 25 Dec [d1d95ea]
+
+- Picture posts can be edited in the new look. Caption edits follow your words.
+- Results: compare two posts at the same age. A 3D repair shot can have its own sound.
+
+### Release 2, 25 Dec [06a849b]
+
+- **Record:** read from a prompter and record in the app. The voice stays tied to the script you read.
+- **Calendar:** week view, edit the plan, make a video from it. Results load faster.
+
+### Release 1, 25 Dec [9426da6]
+
+- Change the words of one script line by hand. On Check, "Change something" covers words, pictures, video or reject.
+- Post shows where, when, cover and caption as one line each, and says what its button will do.
+- Start an AI voice video or an animated video from Make. A paid voice shows its credits before you press.
+- **Repaired:** a finished video is no longer replaced when you edit its caption.
+
+### 24 Dec, before the numbered releases
+
+- [6bde8b5]: a tighter Home, and a step bar that includes Check.
+- [ae14ce1]: upload your recording from the new screens.
+- [3c51760]: My videos shows tabs of cards with an honest status and search. A 3D line can be "Word" or "Repair".
+
+---
+
+## 3 - 23 Dec (newest first)
+
+- 23 Dec [afb6c1a]: a double click or double tap can no longer answer a question that just appeared.
+- 23 Dec [c08b7ca]: new Home, Videos and Check screens in the new look; selling words in claims are checked against the source.
+- 23 Dec [87e0ed1]: a check for voice, captions and music.
+- 23 Dec [9fbf6bb]: compare takes and get suggested cuts; new Settings screens; approve, reject or cancel a video on Post.
+- 21 Dec [42ac924]: design tools for picture posts and a final render for 3D shots, both off until you switch them on.
+- 20 Dec [43be80b]: stricter claim checks (numbers, tense, model versions) and safer imported slide sets.
+- 20 Dec [c2ca95d]: Make saves only onto the version it showed you.
+- 19 Dec [a264d73]: Check screen with the exact video and Approve. Your own checks always need your tick. Post says what each post is doing.
+- 16 Dec [b4f2971]: Instagram gets the temporary video link only after it works.
+- 16 Dec [5f86203]: a Results page in the new screens.
+- 16 Dec [2279c7b]: only you can tick the creator's checks; the phone cannot approve them.
+- 15 Dec [8586cbf]: views per topic type and skip rate per opening; lessons only from enough videos.
+- 15 Dec [a5e18fc]: clean up a recording in one step, with one undo.
+- 15 Dec [7c993a0]: the app no longer freezes once a minute.
+- 14 Dec [b86e36e]: the ZONOS voice has a word list and stops to ask about words it does not know.
+- 14 Dec [1ea4ec1]: safer publishing with a catch-up offer, a "Post to Facebook" switch, and typed text is not lost.
+- 13 Dec [9c78eb3]: change the speed and sound level of one part.
+- 13 Dec [eba1632]: Edit plays a light copy of each take and can preview one section.
+- 12 Dec [8fa0dd4]: compare two posts at 24 hours, 72 hours and 7 days, with YouTube "Shown in feed".
+- 12 Dec [3dfbaf3]: a script's narration holds only words to be spoken.
+- 11 Dec [49a8e56]: new shot makers: AI clip, paper drawing and 3D preview.
+- 11 Dec [f45201b]: new Make screen with shots and looks.
+- 11 Dec [34b452d]: new Script screen with a look planned for each line, and Undo for the AI's picks.
+- 10 Dec [1efb5e7]: new Edit screen: click words to cut, add inserts, undo the AI's first edit.
+- 10 Dec [904b611]: new Post screen with platform switches, time, captions and covers.
+- 10 Dec [cc8149c]: first Home of the new look; Today warns early about problems; a second AI clip engine you can choose.
+- 9 Dec [5d77065]: ZONOS voice, your own cloned voice made on this laptop.
+- 8 Dec [e818999]: New video offers three choices, and the Series page is one column of numbered steps.
+- 8 Dec [143370e]: make a Riso reel from its script, with clearer labels and plain words when the AI is down.
+- 7 Dec [e129a80]: video tools sit in a visible panel; fixes for loading the Riso engine.
+- 6 Dec [42e75f2]: safer restore and file paths; an update waits while a post is going out.
+- 5 - 6 Dec [3b282e2]: Today opens faster, Instagram retries later by itself, phone pairing no longer crashes the app.
+- 5 Dec [f52a743]: Facebook Reels carry the Meta AI label.
+- 4 - 5 Dec [6ca6cff]: make, check and file Riso reels inside the app (off by default).
+- 3 Dec [1d59366]: the Facebook cut keeps your chosen scenes and joins them cleanly.
+- 3 Dec [a9690f8]: new README pictures and a licence file.
+
+---
+
 ## 25 Nov - 2 Dec: twelve releases (newest first)
 
 - 2 Dec [9822086]: stop asking Facebook for Reel reach (`post_impressions_unique` is refused).
