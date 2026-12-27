@@ -7,7 +7,7 @@ body {
   font-family: Inter, 'Segoe UI', sans-serif; color: var(--ink); font-size: var(--fs-body); line-height: 1.45; -webkit-font-smoothing: antialiased; min-height: 100vh; caret-color: var(--accent);
 }
 /* the desk: a photo of maple wood with window light (Poly Haven "white_maple_veneer", CC0). Its own fixed layer: scrolling does not paint it again. */
-body::before { content: ''; position: fixed; inset: 0; z-index: -1; background: url('/v5/look/desk.webp') center / cover; }
+body::before { content: ''; position: fixed; inset: 0; z-index: -1; background: url('../look/desk.webp') center / cover; }
 ::selection { background: var(--yellow); }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--dash-soft); border-radius: 99px; border: 3px solid transparent; background-clip: content-box; }

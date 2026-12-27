@@ -43,7 +43,7 @@
 .mast { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
 .mast-name { font-family: Serif, Georgia, serif; font-style: italic; font-size: 20px; line-height: 1.1; overflow-wrap: anywhere; }
 .mast-more, .mast-age { font-family: Mono, Consolas, monospace; font-size: var(--fs-min); color: var(--muted); }
-.stamp { flex: none; display: inline-block; padding: 3px 8px 2px; border: 2px solid currentColor; font-size: var(--fs-help); font-weight: 900; letter-spacing: .08em; line-height: 1.2; text-transform: uppercase; rotate: -5deg; -webkit-mask: url('/v5/look/ink.webp') 0 0 / 180px; mask: url('/v5/look/ink.webp') 0 0 / 180px; }
+.stamp { flex: none; display: inline-block; padding: 3px 8px 2px; border: 2px solid currentColor; font-size: var(--fs-help); font-weight: 900; letter-spacing: .08em; line-height: 1.2; text-transform: uppercase; rotate: -5deg; -webkit-mask: url('../look/ink.webp') 0 0 / 180px; mask: url('../look/ink.webp') 0 0 / 180px; }
 .stamp.s-strong { color: var(--accent-ink); }
 .stamp.s-good { color: var(--link); }
 .stamp.s-weak { color: var(--muted); border-style: dashed; }

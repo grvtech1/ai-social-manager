@@ -26,6 +26,7 @@ import { recoverDrafts } from './content/edit-drafts.js';
 import { createGuard, createRouter, fail, readBody, send, serveFile, SECURITY_HEADERS } from './web/http.js';
 import { newSessionKey, safeEqual, sessionCookie } from './web/session.js';
 import { SHELLS, pickShell, parseUi, readUiCookie, sameFileAs, switchAllowed, switchTarget, uiCookie, uiSettingFrom } from './web/ui-switch.js'; // R4-V2 F1
+import { KEEP_FOR_GOOD, assetPath, keptShell } from './web/asset-map.js';
 import { clearTakeLeftovers } from './media/take-check.js';
 import { clearBrowserLeftovers } from './media/cdp.js';
 import { registerCore } from './web/api-core.js';
@@ -194,6 +195,15 @@ async function main() {
     return Object.freeze({ ui, html, isShell: sameFileAs(file) });
   });
   const shellHtml = (ui) => (ui === 1 ? indexHtml : extraShells.find((s) => s.ui === ui)?.html ?? null);
+  // The v5 shell is served with its files named /b/<hash>/..., so the browser keeps them (web/asset-map.js). Filled once, at
+  // the first ask: it is about half a second of disk work, and the health answer of a start must not wait for it.
+  // ASM_PLAIN_ASSETS=1: plain paths, as before (the way back, and for someone who changes files while the app runs).
+  let filled = null;
+  const v5Shell = () => {
+    const html = shellHtml(3);
+    filled ??= html && process.env.ASM_PLAIN_ASSETS !== '1' ? keptShell(html, paths.public, log) : { html, hash: null };
+    return filled;
+  };
   /** Is this interface offered? 1 always; 2 and 3 only while their shell file could be read. */
   const offered = (ui) => ui !== null && shellHtml(ui) !== null;
   const isExtraShell = (file) => extraShells.some((s) => s.isShell(file));
@@ -321,6 +331,14 @@ async function main() {
     const matched = freeze.watch(req, res);
     try {
       url = new URL(req.url, `http://${HOST}:${PORT}`);
+      // /b/<hash>/v5|v2|js/... is the same file as the path without the start. It is cut off HERE, before the guard, the phone's
+      // block list and the shell check, so no rule is passed by. Only GET; anything else under /b/ is not found.
+      let asset = null;
+      if (url.pathname.startsWith('/b/')) {
+        asset = req.method === 'GET' ? assetPath(url.pathname) : null;
+        if (!asset) return send(res, 404, { ok: false, data: null, error: { code: 'not_found', message: 'Unknown endpoint' } });
+        url.pathname = asset.pathname;
+      }
       // Phone pairing (its HTTPS name only): the form, then the one-time code -> device key cookie.
       if (url.pathname === '/pair' && (req.method === 'GET' || req.method === 'POST')) {
         if (!guard(req, url.pathname).viaPhone) return send(res, 404, { ok: false, data: null, error: { code: 'not_found', message: 'Unknown endpoint' } });
@@ -389,13 +407,19 @@ async function main() {
         if (url.pathname === '/' || url.pathname === '/index.html') {
           // R4-V2 F1: the cookie, else the setting (read only then), else the first shell. No second shell: the first, nothing read.
           // A chosen interface whose shell is not there (2 or 3 without its file) falls back to the first.
-          const html = shellHtml(pickShell({ cookie: readUiCookie(req), setting: uiSetting })) ?? indexHtml;
+          const ui = pickShell({ cookie: readUiCookie(req), setting: uiSetting });
+          const html = (ui === 3 ? v5Shell().html : shellHtml(ui)) ?? indexHtml;
           return send(res, 200, html, { 'Content-Type': 'text/html; charset=utf-8' });
         }
         // R4-V2 F1: the second shell is served only through "/" (the raw file holds the token placeholder). Decided by the
         // real path of the file asked for, so no spelling of its name (case, //, 8.3 name, ::$DATA ...) gets it as a static file.
         if (isExtraShell(path.join(paths.public, url.pathname))) return send(res, 404, { ok: false, data: null, error: { code: 'not_found', message: 'Unknown endpoint' } });
-        return serveFile(req, res, path.join(paths.public, url.pathname), paths.public, { compress: true, log });
+        // Kept for good only under today's hash, and only while the file is as it was when the hash was made. An old hash (a tab
+        // left open during an update) gets today's file, asked for again each time.
+        const file = path.join(paths.public, url.pathname);
+        const shell = asset ? v5Shell() : null;
+        const cache = shell && asset.hash === shell.hash && shell.unchanged(file) ? KEEP_FOR_GOOD : undefined;
+        return serveFile(req, res, file, paths.public, { compress: true, log, cache });
       }
       send(res, 404, { ok: false, data: null, error: { code: 'not_found', message: 'Unknown endpoint' } });
     } catch (err) {

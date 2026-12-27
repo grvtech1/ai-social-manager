@@ -153,12 +153,14 @@ test('fonts come from /v2/fonts (files that exist); no v2 stylesheet and no web 
   const fonts = urls.filter((u) => u.endsWith('.woff2'));
   assert.ok(fonts.length >= 3);
   for (const u of fonts) {
-    assert.match(u, /^\/v2\/fonts\//);
-    assert.ok(fs.existsSync(path.resolve('public', u.slice(1))), u);
+    assert.match(u, /^\.\.\/\.\.\/v2\/fonts\//);
+    assert.ok(fs.existsSync(path.resolve(DIR, u)), u);
   }
   assert.ok(!urls.some((u) => /^https?:|^\/\//.test(u)), 'no web font or remote picture');
   assert.doesNotMatch(css, /@import/);
-  for (const u of urls.filter((x) => x.startsWith('/v5/looks/'))) assert.ok(fs.existsSync(path.resolve('public', u.slice(1))), u);
+  for (const u of urls.filter((x) => x.startsWith('../'))) assert.ok(fs.existsSync(path.resolve(DIR, u)), u);
+  // A relative address keeps the /b/<hash> start of its style sheet, so the browser keeps the picture too. (/fonts/ is not served under /b/.)
+  assert.deepEqual(urls.filter((u) => /^\/(v5|v2|js)\//.test(u)), [], 'write it relative');
 });
 
 // ---- phones (390 px): videos as rows and 2 looks per row, stacked banners and heads, no Ctrl K hint ----

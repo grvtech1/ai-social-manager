@@ -128,7 +128,8 @@ function killTree(pid) {
   });
 }
 
-export async function startW32Server(t) {
+/** `publicDir`: a test's own copy of public/, when it changes files while the server runs. */
+export async function startW32Server(t, { publicDir = path.join(ROOT, 'public') } = {}) {
   const dir = serverDirectory();
   if (typeof t?.after !== 'function') throw Error('A test teardown hook is required.');
   assertUnlinked(dir);
@@ -137,7 +138,7 @@ export async function startW32Server(t) {
   const share = await freePort(port);
   const base = 'http://127.0.0.1:' + port;
   const env = { ...process.env, ASM_HOST: '127.0.0.1', ASM_PORT: String(port), ASM_SHARE_PORT: String(share),
-    REEL_SCRATCH: path.join(dir, 'tmp'), ASM_PUBLIC_DIR: path.join(ROOT, 'public'),
+    REEL_SCRATCH: path.join(dir, 'tmp'), ASM_PUBLIC_DIR: publicDir,
     ASM_DATA_DIR: dir, ASM_MODELS_DIR: path.join(dir, 'models'), ASM_NO_WORKER: '1', ASM_OFFLINE: '1',
     ASM_DISABLE_WHISPER: '1', ASM_NO_MODEL_DOWNLOADS: '1' };
   const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/server.js'],
