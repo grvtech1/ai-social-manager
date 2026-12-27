@@ -546,7 +546,7 @@ describe('v5 Make in the browser', { skip }, () => {
     assert.equal(await evalJs('document.documentElement.scrollWidth <= window.innerWidth'), true, 'no sideways page scroll');
     assert.equal(await evalJs('(() => { const s = document.querySelector(".mk-scroll"); return s.scrollWidth > s.clientWidth; })()'), true, 'the shot row scrolls inside its card');
     assert.equal(await text('.mk-laptop'), 'Change this at the laptop');
-    assert.deepEqual(await evalJs('[...document.querySelectorAll("#view .st")].slice(-3).map((e) => e.textContent.trim())'), ['3Edit', '4Check', '5Post'], 'the later steps keep their names for a screen reader');
+    assert.deepEqual(await evalJs('[...document.querySelectorAll("#view .st")].slice(-3).map((e) => e.textContent.trim())'), ['3Edit, if you like', '4Check', '5Post'], 'the later steps keep their names for a screen reader (this video has no takes to cut, so Edit is said to be optional)');
     assert.equal(await evalJs('["[data-act=\\"remake\\"]", "[data-mode=\\"mix\\"]", "[data-mode=\\"one\\"]", "[data-look=\\"screen\\"]"].every((s) => document.querySelector(s).disabled)'), true, 'writes are off');
     const small = await evalJs('[...document.querySelectorAll("#view button, #view a")].filter((e) => e.offsetParent).map((e) => { const r = e.getBoundingClientRect(); return { t: (e.textContent.trim() || e.dataset.shot || e.className).slice(0, 30), w: Math.round(r.width), h: Math.round(r.height) }; }).filter((b) => b.w < 40 || b.h < 40)');
     assert.deepEqual(small, [], 'every tap target is 40 px or more');

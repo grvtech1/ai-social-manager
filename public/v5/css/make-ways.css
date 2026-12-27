@@ -7,7 +7,6 @@
 .mk-way.on { box-shadow: 0 0 0 4px var(--yellow), var(--sh); } /* yellow is what he chose: its panel is open under the cards */
 .mk-way-pic { height: clamp(112px, 22vh, 188px); overflow: hidden; border-radius: var(--r); background: var(--well); }
 .mk-way-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.w-record .mk-way-pic img { object-position: 50% 52%; } /* the face of the drawn presenter, inside the record frame */
 .w-voice .mk-way-pic img { object-position: 50% 8%; } /* the words and the screen the voice speaks over */
 .w-animated .mk-way-pic img { object-fit: contain; object-position: 50% 100%; }
 .mk-way-say { display: grid; align-content: start; justify-items: start; gap: 6px; min-width: 0; }
@@ -17,6 +16,12 @@
 .mk-way-stop { font-size: var(--fs-help); font-weight: 700; color: var(--warn-ink); }
 .mk-way-go .btn { justify-content: center; width: 100%; min-height: var(--ctl-main); }
 .mk-way-go:empty { display: none; }
+
+/* a wide card holds no upright picture without cutting the face: the recording stands in it as a small print, all of it */
+@media (min-width: 901px) {
+  .w-record .mk-way-pic { padding: 6px 0; }
+  .w-record .mk-way-pic img { width: auto; margin: 0 auto; border: 4px solid var(--card); box-shadow: var(--sh-flat); }
+}
 
 /* the panel of the way he pressed (the same start panel as above a video that has something made) */
 .mk-slip.open { margin-top: 14px; padding: 6px 18px 14px; border-radius: var(--r); background: var(--card); box-shadow: var(--sh-flat); }

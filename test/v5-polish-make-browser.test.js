@@ -11,25 +11,28 @@ const engine = (id, ready, estimate = { minutes: 10 }) => ({ id, label: id, ownV
 const OPTIONS = { engines: [engine('elevenlabs', true, { credits: 1640, minutes: 1 }), engine('kokoro', true), engine('zonos', true)],
   elevenlabsCredits: { left: 12000, limit: 30000 }, humanOnly: false, status: { started: false, steps: [] }, voiceRun: null };
 
-/** Every line gets `look`; the first `ready` of them have their shot. */
+/** Every line gets `look`; the first `ready` of them have their shot. A text card or his face is made at once; a Real screen is not. */
 const withShots = (d, ready, look) => {
   const lines = d.lines.map((l) => ({ ...l, look }));
-  return { ...d, lines, shots: lines.map((l, i) => ({ lineId: l.lineId, look, state: i < ready ? 'ready' : 'none' })) };
+  return { ...d, lines, unplanned: 0, shots: lines.map((l, i) => ({ lineId: l.lineId, look, state: i < ready ? 'ready' : 'none' })) };
 };
 const noFace = (d) => ({ ...d, presenter: 'none', madeAs: 'ai', editable: false });
 const STATES = {
   face: (d) => d,
   noface: noFace,
   held: (d) => ({ ...d, item: { ...d.item, approved: true } }),
-  part: (d) => withShots(noFace(d), 2, 'text'),
-  own: (d) => ({ ...withShots(d, d.lines.length, 'face'), presenter: 'camera', madeAs: 'face', editable: true, voice: { ...d.voice, clip: 'camera' } }),
+  part: (d) => withShots(noFace(d), 2, 'screen'),
+  own: (d) => ({ ...withShots(d, d.lines.length, 'face'), presenter: 'camera', madeAs: 'face', editable: true, availability: { ...d.availability, face: { available: true } }, voice: { ...d.voice, clip: 'camera' } }),
   ai: (d) => ({ ...withShots(noFace(d), d.lines.length, 'text'), voice: { assetId: 'ast_madeup1', matches: true, measured: true } }),
 };
 
-/** One Fetch setting for the whole test: the /make answer is changed by `now`, the voice options are answered here. */
+/** The video's own record says the same as the Make answer in the state where a start is held. */
+const DETAILS = { held: (d) => ({ ...d, item: { ...d.item, state: 'approved' } }) };
+
+/** One Fetch setting for the whole test: the /make and video answers are changed by the state in use, the voice options are answered here. */
 async function standIn(page, id) {
-  let now = STATES.face;
-  await page.send('Fetch.enable', { patterns: [{ urlPattern: `*/api/content/${id}/make`, requestStage: 'Response' }, { urlPattern: `*/api/content/${id}/full-ai`, requestStage: 'Request' }] });
+  let name = 'face';
+  await page.send('Fetch.enable', { patterns: [{ urlPattern: `*/api/content/${id}/make`, requestStage: 'Response' }, { urlPattern: `*/api/content/${id}`, requestStage: 'Response' }, { urlPattern: `*/api/content/${id}/full-ai`, requestStage: 'Request' }] });
   const stop = page.on('Fetch.requestPaused', async (p) => {
     const fulfill = (status, json) => page.send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: status, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(JSON.stringify(json)).toString('base64') });
     try {
@@ -40,12 +43,13 @@ async function standIn(page, id) {
       }
       const { body, base64Encoded } = await page.send('Fetch.getResponseBody', { requestId: p.requestId });
       const json = JSON.parse(base64Encoded ? Buffer.from(body, 'base64').toString('utf8') : body);
-      await fulfill(p.responseStatusCode, { ...json, data: now(json.data) });
+      const change = p.request.url.endsWith('/make') ? STATES[name] : DETAILS[name] ?? ((d) => d);
+      await fulfill(p.responseStatusCode, { ...json, data: change(json.data) });
     } catch {
       await page.send('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {});
     }
   });
-  return { use(name) { now = STATES[name]; }, async off() { stop(); await page.send('Fetch.disable').catch(() => {}); } };
+  return { use(next) { name = next; }, async off() { stop(); await page.send('Fetch.disable').catch(() => {}); } };
 }
 
 const SHOWN = '[...document.querySelectorAll("#view .btn.k, #view .btn.y")].filter((e) => !e.disabled && e.getClientRects().length)';
@@ -93,7 +97,8 @@ test('Make: nothing made, partly made and all made, in a real browser', { skip, 
 
     await t.test(`${width}: a way that cannot start says what is missing and leads there`, async () => {
       await open('held', width, '.mk-way-stop');
-      assert.ok(await count(page, '.mk-way-stop') >= 1);
+      assert.ok(await count(page, '.w-voice .mk-way-stop') === 1, 'an approved video starts no new one');
+      assert.equal(await count(page, '.w-voice a.btn[href^="#/review/"]'), 1, 'and the card leads to where the approval is');
       await oneBlack(page, `held ${width}`);
       await page.guards(width);
       await shot(`polish-make-nothing-held-${width}`);
@@ -151,7 +156,7 @@ test('Make: nothing made, partly made and all made, in a real browser', { skip, 
       await page.wait('document.querySelectorAll("[data-startvoice]").length > 0');
       assert.equal(await count(page, '.mk-way.on.w-voice'), 1);
       assert.equal(await count(page, '.mk-way-go .btn.k'), 0, 'no card stays black while a way is open');
-      assert.equal(await count(page, '.mk-slip .btn.k'), 1);
+      assert.equal(await count(page, '.mk-slip .btn.k, .mk-slip .btn.y'), 1);
       await page.guards(width);
       await shot(`polish-make-open-voice-${width}`);
     }
