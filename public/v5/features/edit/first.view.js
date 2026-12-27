@@ -76,10 +76,10 @@ export function slipView(m, { done = null, hear = 'none', busy = false, confirm 
 
 /**
  * On a video of several takes that has no first edit: the way to one. offer: { takes, ai } (src/web/api-editor-first.js);
- * making: it is on its way; error: why it could not be made.
+ * making: it is on its way; error: why it could not be made; note: what is no error (it is still being made).
  */
-export function offerView({ takes, ai }, { making = false, error = '' } = {}) {
+export function offerView({ takes, ai }, { making = false, error = '', note = '' } = {}) {
   const reads = making ? fmt(F.making, { n: takes }) : F.reads[ai];
   const acts = making ? '' : html`<div class="fe-acts">${press('make:ai', fmt(F.make, { n: takes }))}${ai === 'google' ? press('make:rules', F.makeRules) : ''}</div>`;
-  return html`<section class="fe-slip" aria-label="${F.name}"><div class="fe-h"><h2>${F.name}</h2></div><div class="fe-q"><p><b>${F.offer}</b><small role="status">${reads}</small></p>${acts}</div>${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</section>`;
+  return html`<section class="fe-slip" aria-label="${F.name}"><div class="fe-h"><h2>${F.name}</h2></div><div class="fe-q"><p><b>${F.offer}</b><small role="status">${reads}</small></p>${acts}</div>${note ? html`<p class="say" role="status">${note}</p>` : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</section>`;
 }

@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createOffer } from '../public/v5/features/edit/first.offer.js';
+import { offerView } from '../public/v5/features/edit/first.view.js';
 
 const S = { approved: false, draft: { stale: false, canUndo: false }, raw: { editor: { firstEdit: { takes: 3, ai: 'google' } } } };
 const timers = { setTimeout: (fn) => { queueMicrotask(fn); } };
@@ -23,10 +24,15 @@ test('the job failed or was stopped: it was not made', async () => {
   for (const status of ['failed', 'cancelled']) assert.match((await press({ job: async () => ({ status }) })).error, /^The first edit was not made\./);
 });
 
-test('after twenty minutes the job still runs: it is still being made, and how to see it', async () => {
-  const end = await press({ job: async () => ({ status: 'running' }) });
-  assert.equal(end.error, 'The first edit is still being made. Open this video again later to see it.');
-  assert.deepEqual([end.opened, end.making], [0, false]);
+test('after twenty minutes the job still runs: it is still being made, and how to see it; a plain note, for nothing went wrong', async () => {
+  const says = 'The first edit is still being made. Open this video again later to see it.';
+  const { opened, ...end } = await press({ job: async () => ({ status: 'running' }) });
+  assert.deepEqual([opened, end], [0, { making: false, error: '', note: says }]);
+  const offer = { takes: 3, ai: 'google' };
+  const line = (state) => /<p class="say.*?<\/p>/.exec(String(offerView(offer, state)))?.[0];
+  assert.equal(line(end), `<p class="say" role="status">${says}</p>`);
+  assert.equal(line({ error: 'It was not made.' }), '<p class="say bad" role="alert">It was not made.</p>', 'an error stays red');
+  assert.equal(line({ making: true }), undefined);
 });
 
 test('a lost answer: it may still be being made', async () => {
