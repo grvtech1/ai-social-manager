@@ -338,8 +338,8 @@ test('7. the HTML shell (through send()) has no ETag, no gzip and no-store', asy
   }
 });
 
-test('8. TrueType fonts, video and other types are never gzipped nor tagged', async () => {
-  for (const [p, file] of [['/fonts/Inter.ttf', files.ttf], ['/media/clip.mp4', files.mp4], ['/other.html', files.html]]) {
+test('8. video and other types are never gzipped nor tagged', async () => {
+  for (const [p, file] of [['/media/clip.mp4', files.mp4], ['/other.html', files.html]]) {
     const res = await get(p, { headers: { ...GZIP, 'If-None-Match': '*' } });
     assert.equal(res.status, 200, p);
     assert.equal(res.headers['content-encoding'], undefined, p);
@@ -349,6 +349,19 @@ test('8. TrueType fonts, video and other types are never gzipped nor tagged', as
     assert.equal(res.headers['content-length'], String(fs.statSync(file).size), p);
     assert.deepEqual(res.body, fs.readFileSync(file), p);
   }
+});
+
+// The Edit screen draws its captions with the video's own font (public/fonts/*.ttf, about 340 KB): it came down again at every opening.
+test('8c. a TrueType font holds no compression of its own: it is gzipped once and answers 304 afterwards', async () => {
+  const st = fs.statSync(files.ttf);
+  const first = await get('/fonts/Inter.ttf', { headers: GZIP });
+  assert.equal(first.status, 200);
+  assert.equal(first.headers['content-encoding'], 'gzip');
+  assert.equal(first.headers.etag, `W/"${st.size}-${st.mtimeMs}-gz"`);
+  assert.deepEqual(zlib.gunzipSync(first.body), fs.readFileSync(files.ttf));
+  const again = await get('/fonts/Inter.ttf', { headers: { ...GZIP, 'If-None-Match': first.headers.etag } });
+  assert.equal(again.status, 304);
+  assert.equal(again.body.length, 0);
 });
 
 test('8a. already-compressed types (woff2, woff, png, jpg, jpeg, webp, ico) revalidate with a weak ETag and 304, never gzip', async () => {
