@@ -24,7 +24,7 @@ export const CHECK_POST = Object.freeze({
     late: Object.freeze({ one: '{names} is late', many: '{names} are late' }),
     still: '{names} can still be posted.',
     noPlace: 'No platform can take this video yet',
-    notConnected: '{names} are not connected. Connect them in Settings, under Accounts.',
+    notConnected: '{names} are not connected. Connect them in Settings, under {section}.', // the section's name: en.settings.js
     offFor: '{name}: {why}',
     coverLater: 'The cover comes from the finished video. Make the video first.',
     openSettings: 'Open Settings',

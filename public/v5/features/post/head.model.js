@@ -5,6 +5,7 @@ import { localParts } from '../../../js/publish-spacing.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { CHECK_POST } from '../../strings/en.check-post.js';
 import { postExtra } from '../../strings/en.post-extra.js';
+import { settings } from '../../strings/en.settings.js';
 import { PLATFORM_ORDER, whenLabel } from './post.model.js';
 import { beforeApproval } from './states.model.js';
 
@@ -114,7 +115,7 @@ export function offLines(rows, states) {
   const offered = chooseRows(rows, states);
   const off = rows.filter((r) => !offered.includes(r) && !states.some((s) => s.key === r.key && kindOf(s)));
   const apart = off.filter((r) => r.reason === P.notConnectedFacebook || r.reason === fmt(P.notConnected, { name: P.platform[r.key] }));
-  const together = apart.length > 1 ? [fmt(H.notConnected, { names: NAMES.format(apart.map((r) => P.platform[r.key])) })] : [];
+  const together = apart.length > 1 ? [fmt(H.notConnected, { names: NAMES.format(apart.map((r) => P.platform[r.key])), section: settings.groups.accounts })] : [];
   return Object.freeze([...together, ...off.filter((r) => !together.length || !apart.includes(r))
     .map((r) => (r.reason === P.switchedOff ? fmt(H.offFor, { name: P.platform[r.key], why: r.reason }) : r.reason))]);
 }
