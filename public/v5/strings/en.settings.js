@@ -52,6 +52,8 @@ export const settings = Object.freeze({
   dropTyped: 'What you typed or picked here is not saved. If you open another setting it is lost. Open it anyway?', // a token, a key or voice words, before a search result leaves their group
   bar: Object.freeze({
     region: 'Unsaved changes',
+    elsewhere: Object.freeze({ one: '1 change in another section is not saved yet.', other: '{n} changes in another section are not saved yet.' }),
+    goThere: 'Go there',
     unsaved: Object.freeze({ one: '{n} change not saved', other: '{n} changes not saved' }),
     save: 'Save',
     discard: Object.freeze({ one: 'Undo it', other: 'Undo them' }),

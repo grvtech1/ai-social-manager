@@ -56,20 +56,20 @@ function rig({ hostname = 'localhost', route = { rest: ['ai'], params: {} }, lis
   };
 
   // the AI slot: its elements are made from the markup it is given
-  let nodes = [];
-  const slot = {
-    html: '',
+  const makeSlot = () => ({
+    html: '', nodes: [],
     get innerHTML() { return this.html; },
     set innerHTML(v) {
-      if (nodes.includes(doc.activeElement)) doc.activeElement = doc.body;
+      if (this.nodes.includes(doc.activeElement)) doc.activeElement = doc.body;
       this.html = v;
-      nodes = [...String(v).matchAll(/<(?:input|select|button)\b[^>]*data-ai="(\w+)"[^>]*>/g)].map((m) => {
+      this.nodes = [...String(v).matchAll(/<(?:input|select|button)\b[^>]*data-ai="(\w+)"[^>]*>/g)].map((m) => {
         const n = { dataset: { ai: m[1], id: m[0].match(/data-id="(\w+)"/)?.[1] }, value: m[0].match(/\svalue="([^"]*)"/)?.[1] ?? '', tag: m[0], focus() { doc.activeElement = n; }, closest: (sel) => (sel === '[data-ai]' ? n : null) };
         return n;
       });
     },
-    contains: (n) => nodes.includes(n),
+    contains(n) { return this.nodes.includes(n); },
     querySelector(sel) {
+      const { nodes } = this;
       let m = sel.match(/^\[data-ai="choice"\]\[value="(\w+)"\]$/);
       if (m) return nodes.find((n) => n.dataset.ai === 'choice' && n.value === m[1]) ?? null;
       m = sel.match(/^\[data-ai="flip"\]\[data-id="(\w+)"\]$/);
@@ -77,7 +77,9 @@ function rig({ hostname = 'localhost', route = { rest: ['ai'], params: {} }, lis
       m = sel.match(/^\[data-ai="(model|refresh)"\]$/);
       return m ? nodes.find((n) => n.dataset.ai === m[1]) ?? null : null;
     },
-  };
+  });
+  const slots = [makeSlot(), makeSlot()]; // the answer with the choice, and the part inside "More options"
+  const slot = { get innerHTML() { return slots.map((s) => s.html).join(''); } };
   // one number field of the cards (a stand-in box), so typing and saving an AI field can be driven
   const attrs = new Map();
   const input = { value: '2', hidden: false, setAttribute: (k, v) => attrs.set(k, String(v)), getAttribute: (k) => attrs.get(k) ?? null, removeAttribute: (k) => attrs.delete(k), focus() { doc.activeElement = input; } };
@@ -101,7 +103,8 @@ function rig({ hostname = 'localhost', route = { rest: ['ai'], params: {} }, lis
     removeEventListener(type, fn) { counts.removed += 1; handlers.set(type, (handlers.get(type) ?? []).filter((f) => f !== fn)); },
     removeAttribute() {}, setAttribute() {}, contains: () => false,
     querySelector(sel) {
-      if (sel === '[data-slot="ai"]') return slot;
+      if (sel === '[data-slot="ai"]') return slots[0];
+      if (sel === '[data-slot="ai-more"]') return slots[1];
       if (sel === '[data-slot="series"]') return seriesBox;
       if (sel === '#set-bar') return bar;
       if (sel === '#set-status') return /id="set-status"/.test(barHtml) ? status : null;
@@ -114,7 +117,7 @@ function rig({ hostname = 'localhost', route = { rest: ['ai'], params: {} }, lis
   const leave = createLeaveRegistry();
   const stop = mount(view, route, { win, api, leave: leave.set });
   const fire = (type, target, extra = {}) => { for (const fn of handlers.get(type) ?? []) fn({ target, preventDefault() {}, ...extra }); };
-  const node = (kind, pick) => nodes.find((n) => n.dataset?.ai === kind && (pick === undefined || n.value === pick || n.dataset.id === pick));
+  const node = (kind, pick) => slots.flatMap((s) => s.nodes).find((n) => n.dataset?.ai === kind && (pick === undefined || n.value === pick || n.dataset.id === pick));
   const goGroup = (id) => fire('click', { closest: (sel) => (sel === '[data-go]' ? { dataset: { go: id } } : null) });
   const actNode = (name) => ({ closest: (sel) => (sel === '[data-act]' ? { dataset: { act: name } } : null) });
   return {
@@ -285,7 +288,7 @@ test('on a phone address the group reads nothing extra and shows words; a stale 
   await flush();
   assert.deepEqual(r.where(), ['GET /api/settings']);
   assert.doesNotMatch(r.slot.innerHTML, /<button|<input|<select/);
-  assert.match(r.slot.innerHTML, /Suggest edits \(beta\)/);
+  assert.match(r.slot.innerHTML, /Ask for changes in Edit/);
   r.fire('click', { closest: (sel) => (sel === '[data-ai]' ? { dataset: { ai: 'flip', id: 'design' } } : null) });
   await flush();
   assert.deepEqual(r.nonGets(), []);

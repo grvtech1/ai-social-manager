@@ -64,7 +64,7 @@ export function scriptsView(state, ctx) {
 function folderView(f, { phone, timeZone }) {
   const inside = [f.videos === null ? S.notReported : plural(f.videos, F.count), f.spare ? plural(f.spare, F.spare) : '', f.made ? fill(F.madeAt, { when: whenText(f.made, timeZone) }) : ''].filter(Boolean).join('. ');
   const where = phone ? '' : html`<p><b>${F.where}</b> <code class="rt-path">${f.dir}</code></p>`;
-  const out = f.problems.length ? html`<p><b>${F.leftOut}</b></p><ul class="rt-list">${f.problems.map((p) => html`<li>${p}</li>`)}</ul>` : '';
+  const out = f.problems.length ? html`<p><b>${F.leftOut}</b></p><ul class="rt-list">${f.problems.map((p) => html`<li><b>${p.title}</b>: ${p.why}</li>`)}</ul>` : '';
   return html`<li class="rt-folder"><h5 class="rt-tab">${rangeOf(f.start, f.end)}</h5><div class="rt-in"><p>${inside}.</p>${where}${out}</div></li>`;
 }
 
@@ -76,15 +76,15 @@ function foldersView(folders, ctx) {
 }
 
 /** The lines of the file he chose, before anything is sent: which video, where, and the link as text. Lines without a link are only counted. */
-function chosenView(chosen, locked) {
+function chosenView(chosen, locked, asking) {
   const read = chosen.why ? { ok: false, why: chosen.why } : readLinks(chosen.text);
   const drop = button({ act: 'drop-links', fid: 'links-drop', part: 'links', label: L.drop, small: false });
   if (!read.ok) return html`<p class="ops-msg" role="alert" data-tone="error">${L.bad[read.why]}</p>`;
   const rows = read.lines.filter((l) => l.url);
   const counted = `${plural(read.links, L.found)}, ${read.empty === 0 ? L.empty.none : plural(read.empty, L.empty)}.`;
   const list = rows.length ? html`<ul class="rt-links">${rows.slice(0, LINES_SHOWN).map((l) => html`<li><b>${l.title || R.noName}</b> <span>${platformName(l.platform)}</span> <span class="rt-url">${l.url}</span></li>`)}${rows.length > LINES_SHOWN ? html`<li>${fill(R.more, { n: rows.length - LINES_SHOWN })}</li>` : ''}</ul>` : '';
-  const send = rows.length ? button({ act: 'act', kind: 'links-read', fid: 'links-read', part: 'links', label: plural(rows.length, L.send), primary: true, small: false, locked }) : '';
-  return html`<div class="rt-sheet" role="group" aria-labelledby="rt-links-h"><p id="rt-links-h" tabindex="-1" data-fid="links-head"><b>${fill(L.reading, { name: chosen.name })}</b> ${counted}</p>${list}<p class="set-hint">${rows.length ? L.note : L.noLinks}</p><div class="ops-act">${send}${drop}</div></div>`;
+  const send = rows.length ? button({ act: 'act', kind: 'links-read', fid: 'links-read', part: 'links', label: plural(rows.length, L.send), primary: !asking, small: false, locked }) : '';
+  return html`<div class="rt-sheet" role="group" aria-labelledby="rt-links-h"><p id="rt-links-h" tabindex="-1" data-fid="links-head"><b>${fill(L.reading, { name: chosen.name })}</b> ${counted}</p>${list}${asking ? '' : html`<p class="set-hint">${rows.length ? L.note : L.noLinks}</p>`}<div class="ops-act">${send}${drop}</div></div>`;
 }
 
 function notedView(noted) {
@@ -100,7 +100,7 @@ export function linksView(state, ctx) {
   const pick = html`<label class="btn rt-file"><input type="file" accept=".csv,text/csv" data-ops-pick="links" data-fid="links-file">${chosen ? L.other : L.choose}</label>`;
   return partRow('links', {
     does: L.does, ctx, action: pick,
-    said: html`${chosen ? chosenView(chosen, locked) : state.links ? notedView(state.links) : ''}${saidOf(state, 'links')}`,
+    said: html`${chosen ? chosenView(chosen, locked, state.confirm?.part === 'links') : state.links ? notedView(state.links) : ''}${saidOf(state, 'links')}`,
     body: html`<p>${L.how}</p>`,
   });
 }

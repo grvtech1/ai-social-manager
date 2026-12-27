@@ -40,7 +40,7 @@ const PARTS = [
   part('safety', 'group', 'estop', SAF.estop.title, SAF.estop.scopeOff),
   part('safety', 'group', 'pauses', SAF.pauses.title, SAF.pauses.sub),
   part('ai', 'group', 'main', AI.main.title, AI.main.sub),
-  ...Object.keys(SWITCHES).map((id) => part('ai', 'group', id, switchWords(id).title, switchWords(id).hint)),
+  ...Object.keys(SWITCHES).map((id) => part('ai', 'ai', id, switchWords(id).title, switchWords(id).help)),
   ...ACCOUNT_PARTS.map((id) => part('accounts', 'accounts', id, ACCOUNT_LABELS[id], FIND.accounts)),
   ...KEY_SLOTS.map(({ name }) => part('accounts', 'keys', name, KEYS.names[name].label, KEYS.names[name].hint)),
   ...CARD_IDS.map((id) => part('personal', 'personal', id, PER[id].title, PER[id].sub)),

@@ -139,13 +139,14 @@ test('the folder: the question says it is a copy and that nothing is posted; aft
   assert.match(m, /The folder is made, with 2 videos in it\./);
   assert.match(m, /Mon 28 Dec to Sun 3 Jan[\s\S]*2 videos\. 1 has no day in this week\. Made 27 Dec, 1:00 am\./);
   assert.match(m, /Where it is<\/b> <code[^>]*>\/made-up\/exports\/week_2026-12-28<\/code>/);
-  assert.match(m, /Left out[\s\S]*Made-up C/);
+  assert.match(m, /Left out[\s\S]*Made-up C<\/b>: It changed after your OK\. Look at it and give your OK again\./);
+  assert.doesNotMatch(m, /no longer matches/, 'the sentence of the app is not shown as it is');
   assert.match(m, /<summary>1 older folder<\/summary>/);
 });
 
 const CSV = 'content_id,title,platform,url\r\ncnt_a,Made-up A,youtube,https://youtu.be/abcdefghijk\r\ncnt_a,Made-up A,instagram,\r\ncnt_b,"Made-up, B",youtube,https://youtu.be/bcdefghijkl\r\n';
 
-test('the links: the lines stand on the page first; one press sends the file once; the lines that were not taken are shown with the reason', async () => {
+test('the links: the lines stand on the page first; the button asks, the yes sends the file once; the lines that were not taken are shown with the reason', async () => {
   const { ctl, card, sent } = await open({ rules: { 'POST /api/bundles/posted-urls': { answer: { recorded: 1, skipped: 1, errors: [{ line: 4, error: 'Only approved content can be recorded as posted' }] } } } });
   const picks = { links: { name: 'posted_urls.csv', text: CSV } };
   assert.match(card('links', picks), /What stands in posted_urls\.csv<\/b> 2 links, 1 line is empty\./);
@@ -155,7 +156,11 @@ test('the links: the lines stand on the page first; one press sends the file onc
   assert.deepEqual(sent(), []);
   ctl.ask('links-read', CSV);
   ctl.ask('links-read', CSV);
-  assert.equal(ctl.state().confirm, null, 'the lines were the question: no second one');
+  assert.equal(ctl.state().confirm.words.title, 'Note these 2 links?');
+  assert.deepEqual(sent(), [], 'nothing is sent before the yes');
+  assert.equal((card('links', picks).match(/class="btn[^"]* k"/g) ?? []).length, 1, 'one black button: the yes');
+  ctl.confirmYes();
+  ctl.confirmYes();
   while (ctl.state().busy) await new Promise((done) => { setTimeout(done, 0); });
   assert.deepEqual(sent(), [['POST', '/api/bundles/posted-urls', { csv: CSV }]]);
   assert.match(card('links'), /1 link is noted\. 1 line was empty\. 1 line was not taken:/);

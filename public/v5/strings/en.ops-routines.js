@@ -77,8 +77,17 @@ export const opsRoutines = Object.freeze({
     lastMade: 'The last folder was made {when}.',
     where: 'Where it is',
     leftOut: 'Left out',
+    why: Object.freeze({
+      noOk: 'It does not have your OK any more. Look at it and give your OK again.',
+      cover: 'Its cover was changed after your OK. Look at it and give your OK again.',
+      checks: 'Its checks need you once more. Look at it and give your OK again.',
+      file: 'Its video file is gone. Make the video again.',
+      changed: 'It changed after your OK. Look at it and give your OK again.',
+      other: 'It could not be copied. Make the folder again.',
+    }),
     links: Object.freeze({
-      title: 'Read in the links I posted', // of the plan: it is sent with one press and asks nothing
+      ask: Object.freeze({ one: 'Note this link?', other: 'Note these {n} links?' }),
+      scope: Object.freeze({ one: 'The link in the file you chose.', other: 'The {n} links in the file you chose.' }),
       does: 'Tells the app which videos you posted by hand, from the list in the folder of the week.',
       how: 'Each folder has a file with the name posted_urls.csv. When a video is live, write its link into that file and save it. Then choose the file here.',
       choose: 'Choose the file',

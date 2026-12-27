@@ -44,6 +44,8 @@ export const AI_CARDS = Object.freeze(['free', 'tasks', 'spending', 'advanced'].
 
 // ---------- the five main AIs ----------
 const CHOICES = Object.freeze(aiChoices({}, () => false).map((c) => Object.freeze({ id: c.id, provider: c.provider, section: c.section, label: c.label, keyName: c.keyName })));
+/** The name of a main AI ("ChatGPT (OpenAI)"). */
+export const aiChoiceName = (id) => CHOICES.find((c) => c.id === id)?.label ?? '';
 export const CHOICE_IDS = Object.freeze(CHOICES.map((c) => c.id));
 const MODEL_PATHS = Object.freeze(CHOICES.filter((c) => c.section).map((c) => `ai.${c.section}.model`));
 
@@ -147,6 +149,9 @@ export function switchState(id, settings) {
   return Object.freeze({ on, disabled: needsFree && !on, needsFree });
 }
 
+/** The switch behind a saved setting ('aiEdit.proposals' -> 'suggest'), for a link to it; null for anything else. */
+export const switchOf = (path) => Object.keys(SWITCHES).find((id) => SWITCHES[id].path === path) ?? null;
+
 /** The patch a switch sends, or null for an unknown switch or a value that is not exactly true or false. */
 export const switchPatch = (id, on) => (typeof id === 'string' && Object.hasOwn(SWITCHES, id) && typeof on === 'boolean' ? SWITCHES[id].make(on) : null);
 
@@ -165,6 +170,42 @@ export function legRows({ now, legs, keys }) {
       budget: b ? Object.freeze({ calls: b.calls, callCap: b.callCap, neurons: b.neurons, neuronCap: b.neuronCap, limitReached: b.limitReached }) : null,
     });
   }));
+}
+
+/** Which AI writes a script, by the app's own rule (src/ai/llm.js taskPick, availableFallbacks): the AI on this PC when it is the main one; else, while the free AIs
+ * are on, the one picked for scripts and then the others in order; else the main AI. From what is SAVED. { kind: 'main' | 'free' | 'local' | 'stuck' | 'none' |
+ * 'noKey', id, model, leg, paid, works, instead, spent }. */
+export function writerOf({ settings, keys, legs, lists, pause }) {
+  const ai = settings?.ai ?? {};
+  const main = CHOICES.find((c) => c.id === choiceOf(ai).id);
+  const base = { id: main.id, model: main.section ? ai[main.section]?.model ?? '' : '', leg: null, paid: isPaid(main.id, ai.gemini), works: null, instead: null, spent: false };
+  const is = (kind, more = {}) => Object.freeze({ ...base, ...more, kind });
+  if (main.id === 'local') return is('local');
+  const isFree = ai.freeFallbacks !== false;
+  const task = ai.taskProviders?.script ?? 'gemini';
+  const pick = isFree ? (FREE_LEGS.some((l) => l.id === task) ? task : 'gemini') : null; // a stored "auto" reads as Gemini, as in the app
+  const first = pick && !(pick === 'gemini' && main.id === 'gemini') ? pick : null;
+  const order = [...new Set([...(pick ? [pick] : []), ...(Array.isArray(ai.fallbackChain) ? ai.fallbackChain : [])])];
+  const ready = isFree && keys ? order.map((id) => FREE_LEGS.find((l) => l.id === id)).filter((l) => l && legStatus(l, (n) => keys.has(n)).code === 'saved' && (l.id !== 'gemini' || ai.gemini?.freeTier !== false)) : [];
+  const free = (leg) => is('free', { leg: leg.id, paid: false, works: keys ? 'saved' : null, instead: main.id === 'template' ? null : main.id, spent: (legs ?? []).some((l) => l.id === leg.id && l.limitReached) });
+  if (first) {
+    if (!keys) return free(FREE_LEGS.find((l) => l.id === first));
+    return ready.length ? free(ready[0]) : is(main.id === 'template' ? 'none' : 'stuck');
+  }
+  if (main.id === 'template') return is('none');
+  const key = keyState(main, keys);
+  if (key === 'missing') return ready.length ? Object.freeze({ ...free(ready[0]), instead: null }) : is(isFree ? 'stuck' : 'noKey');
+  if (pause && pause.model === base.model && ready.length) return Object.freeze({ ...free(ready[0]), instead: null });
+  const list = lists?.[main.id];
+  return is('main', { works: key !== 'saved' ? null : list?.status === 'ready' && list.source === 'live' ? 'live' : 'saved' });
+}
+
+/** Who reads his words when he asks for changes in Edit (src/ai/edit-ai.js, src/content/edit-propose/policy.js): only the free Gemini or the AI on this PC. */
+export function changesReader({ ai, freeTier, keys }) {
+  if (ai === 'main') return 'main';
+  if (ai === 'local') return 'here';
+  if (freeTier === false) return 'billed';
+  return !keys ? 'unknown' : keys.has('gemini_api_key') ? 'google' : 'noKey';
 }
 
 /** The two notes at the top: the paused main AI (its name only; the app's own reason text is never shown) and the free AIs with no usable key. */

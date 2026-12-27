@@ -6,7 +6,8 @@ import { html } from '../../core/html.js';
 import { operations as S } from '../../strings/en.operations.js';
 import { RUNNABLE } from './ops.model.js';
 import { canRetry, canCancel, MAX_ROWS } from './ops.read.model.js';
-import { boardLine, boardOf, lastRun, sinceOf, triesLine } from './ops.board.model.js';
+import { boardOf, lastRun, sinceOf, triesLine } from './ops.board.model.js';
+import { needsOf } from './ops.needs.model.js';
 import { agoText, fill, plural, whenText } from './ops.text.model.js';
 import { button, chip, flag, rowView, listView, moreLine, unreadableLine, stateLine, saidOf } from './ops.view.parts.js';
 import { stopButton, stopLine } from './ops.stop.view.js';
@@ -16,18 +17,12 @@ const J = S.jobs;
 const B = S.board;
 const postHref = (id) => `#/post/${encodeURIComponent(id)}`;
 
-/** The connections that do not work, named: the page starts with them. */
-const brokenOf = (state) => (state.src.health.data?.doctor.rows ?? []).filter((r) => r.status === 'red').map((r) => r.label);
-
-/** The first line: how the work stands and what is broken, then how old this page is. */
-export function headline(state, { now }) {
-  const src = state.src.jobs;
-  const work = src.data ? boardLine(boardOf(src.data.rows, now)) : src.status === 'failed' ? B.unread : S.loading;
-  const broken = brokenOf(state);
-  const also = broken.length ? html` ${plural(broken.length, S.health.problems, { list: broken.join(', ') })}` : '';
-  const go = broken.length ? html`<button type="button" class="tlink" data-ops="see" data-part="health" data-fid="go:health">${S.health.seeIt}</button>` : '';
+/** The first line: how things are, or the one thing that needs him; under it what runs or waits, and how old this page is. */
+export function headline(state, { now, timeZone }) {
+  const { line, more, see, cure } = needsOf(state, { now, timeZone });
+  const go = cure ? html`<a class="tlink" href="${cure.href}">${cure.text}</a>` : see ? html`<button type="button" class="tlink" data-ops="see" data-part="health" data-fid="go:health">${S.health.seeIt}</button>` : '';
   const age = state.readAt === null ? '' : html`<p class="ops-ago">${fill(S.updated.text, { ago: agoText(now - state.readAt, S.updated) })} <button type="button" class="tlink" data-ops="look" data-part="jobs" data-fid="look"${flag('aria-disabled="true"', state.busy !== null)}>${S.updated.again}</button></p>`;
-  return html`<p class="ops-headline" role="status">${work.replace(/(\d) /g, '$1\u00a0')}${also}</p>${go}${age}`;
+  return html`<p class="ops-headline" role="status">${line.replace(/(\d) /g, '$1\u00a0')}</p>${go}<div class="ops-second">${more ? html`<p class="ops-work">${more}</p>` : ''}${age}</div>`;
 }
 
 function rowActions(row, { phone, locked, stopped, lead }) {

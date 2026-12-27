@@ -54,7 +54,7 @@ function rowRegion(slot, state, { phone }) {
   const may = st === 'saved' || st === 'unknown'; // a slot that may hold a key: replace and remove (each with a confirm)
   const buttons = html`${may
     ? button({ act: 'replace', fid: `key-replace:${slot}`, label: K.replace, small: true, locked, busy: at, extra: extra(K.replaceAria) })
-    : button({ act: 'save', fid: `key-save:${slot}`, label: K.save, small: true, primary: true, locked, busy: at, extra: extra(K.saveAria) })}${st === 'missing'
+    : button({ act: 'save', fid: `key-save:${slot}`, label: K.save, small: true, locked, busy: at, extra: extra(K.saveAria) })}${st === 'missing'
     ? '' : button({ act: 'remove', fid: `key-remove:${slot}`, label: K.remove, small: true, locked, busy: at, extra: extra(K.removeAria) })}`;
   const c = state.confirm?.name === slot ? state.confirm : null;
   const sure = !c ? '' : c.kind === 'replace'

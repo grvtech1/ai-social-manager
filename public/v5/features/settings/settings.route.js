@@ -10,13 +10,14 @@ import { resolveTarget } from './settings.model.js';
 import { loadSettings, plainRequests } from './settings.api.js';
 import { loadingView, failedView } from './settings.view.js';
 import { drawPage } from './settings.page.js';
+import { withSheet } from './sheet-history.js';
 
 /** mount(view, route, deps?) -> cleanup. deps (tests): win, api, leave (the leave guard's setter). */
 export function mount(view, route, deps = {}) {
   const win = deps.win ?? globalThis.window;
   const doc = view.ownerDocument ?? globalThis.document;
   const request = plainRequests(deps.api ?? api);
-  const target = resolveTarget(route?.rest, route?.params);
+  const target = withSheet(resolveTarget(route?.rest, route?.params), win);
   const back = returnOf(route?.params); // where a link from another screen came from (an accepted in-app address only), else null
   const stops = [];
   let alive = true;
