@@ -12,8 +12,8 @@ export const CD = Object.freeze({
   stillAlt: 'A picture of the video with the caption: {words}',
   stillAltNone: 'A picture of the video without a caption',
   paperAlt: 'A paper frame with the caption: {words}',
-  stillReal: 'A picture of this video. The words stand here as they will in the video.',
-  stillPaper: 'There is no picture of this video yet. This paper frame shows the size and the place of the words.',
+  stillReal: 'A picture from the last time this video was made. The words stand here as they will in the video.',
+  stillPaper: 'There is no picture to show behind the words. This paper frame shows their size and place.',
   stillPresenter: 'The presenter is not drawn here, so this is a paper frame.',
   stillFace: 'The video may move a caption to stay clear of the face.',
   stillMoving: 'This video has large moving words from Settings. They cannot be drawn here. Pick a look to use normal captions.',
@@ -44,7 +44,7 @@ export const CD = Object.freeze({
   saving: 'Saving.',
   nothing: 'Nothing is changed yet.',
   notYet: 'Your changes are not in the video until you press Save.',
-  makes: 'Save makes one new version and a small preview of it. The full video is made after that.',
+  makes: 'Save makes one new version and a small preview of it. After that you make the full video yourself.',
   noPreview: 'Save makes one new version. No small preview is made with this voice, because it would be paid again.',
   timeLast: 'The last small preview of this video took about {time}.',
   timeFull: 'The full video of this one took about {time}. A small preview takes less.',
@@ -56,6 +56,11 @@ export const CD = Object.freeze({
   no: 'Keep editing',
   throwMine: 'Throw away my changes',
   thrown: 'The changes are gone. This shows the video as it is.',
+  thrownMine: 'What you changed here is taken back. The changes from before are still there, not saved.',
+  throwAskOne: 'Throw away the 1 change that is not saved, even if it was made on Edit? This cannot be undone.',
+  throwAskMany: 'Throw away all {n} changes that are not saved, also the ones made on Edit? This cannot be undone.',
+  throwYes: 'Yes, throw away',
+  throwNo: 'Keep them',
 
   // after Save
   savedTitle: 'Saved as a new version',
@@ -71,7 +76,7 @@ export const CD = Object.freeze({
   toCheck: 'Go to Check',
 
   // changes left from before
-  oldTitle: 'This video has changes that are not saved yet.',
+  oldTitle: 'This video has changes that are not saved yet. Save here saves them too.',
   oldKeep: 'Keep them',
   oldThrow: 'Throw them away',
   staleText: 'The video was changed after these changes were started. Throw them away to go on.',

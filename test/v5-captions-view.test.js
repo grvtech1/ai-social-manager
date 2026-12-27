@@ -96,3 +96,10 @@ test('the ways in and the screen itself are registered', () => {
   assert.equal(typeof ROUTES.captions, 'function');
   assert.ok(pageTitle('captions').startsWith(CD.title));
 });
+
+test('the sentences are true: the full video is his own press, and the picture is from the last time it was made', () => {
+  assert.doesNotMatch(CD.makes, /full video is made after/i);
+  assert.match(CD.makes, /you make the full video/i);
+  assert.match(CD.stillReal, /last time/i);
+  assert.doesNotMatch(CD.stillPaper, /no picture of this video yet/i);
+});
