@@ -231,7 +231,9 @@ test('Your files: record, private text, a free clip and a missing file, at 1440 
   assert.ok(await js('document.getElementById("fl-scandlg").scrollWidth <= 390'));
   await shoot('files2-private-390');
   await answer(page, '#fl-scandlg [data-scan="close"]');
-  await click(page, '#fl-dlg [data-act="close"]');
+  // this Close stands where the one before stood: a person sees the sheet first, and a press right after the last one is dropped (core/press-guard.js)
+  await answer(page, '#fl-dlg [data-act="close"]');
+  await wait('!document.getElementById("fl-dlg").open');
   await answer(page, '[data-act="record"]');
   await wait('document.getElementById("fl-recdlg").open');
   await shoot('files2-record-390');
