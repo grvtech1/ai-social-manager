@@ -227,10 +227,14 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
       await click('[data-part="pick"]');
       await says('#e-part', 'Press the first sentence of the part.');
       await shoot(`part-first-${width}`);
-      await click(`[data-w="${await word(3, 2)}"]`);
+      const [first, last] = [await word(3, 2), await word(5, 1)];
+      await evalJs(`(() => { const top = (w) => document.querySelector('[data-w="' + w + '"]').getBoundingClientRect().top; window.apart = new Set(); const look = () => { window.apart.add(Math.round(top(${last}) - top(${first}))); if (document.querySelector('.epart-say')) requestAnimationFrame(look); }; look(); })()`);
+      await click(`[data-w="${first}"]`);
       await says('#e-part', 'Now press the last sentence.');
       assert.equal(await inSight('#e-part .epart-say'), true, 'what to do next is in sight while the text scrolls');
-      await click(`[data-w="${await word(5, 1)}"]`);
+      await sleep(150);
+      assert.equal(await evalJs('window.apart.size'), 1, 'the first press moves nothing under it, not for one frame: the second press lands where he aims');
+      await click(`[data-w="${last}"]`);
       await says('#e-part', 'Play this part');
       assert.equal(await evalJs('document.activeElement?.dataset?.part'), 'play');
       assert.equal(await inSight('[data-part="play"]'), true);

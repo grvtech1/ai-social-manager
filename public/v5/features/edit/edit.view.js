@@ -57,7 +57,7 @@ function cleanupButton(step, stale, reason) {
 }
 
 // aria-disabled, never disabled: a button that turns off under the focus (the last Undo) would drop the focus to the page.
-const travelButton = (step, label, name, off) => html`<button type="button" class="btn" id="e-${step}" data-travel="${step}"${off ? html` aria-disabled="true"` : ''}>${icon(name, { small: true })}${label}</button>`;
+const travelButton = (step, label, name, off) => html`<button type="button" class="btn" id="e-${step}" data-travel="${step}"${off ? html` aria-disabled="true"` : ''}>${icon(name, { small: true })}<span>${label}</span></button>`;
 
 /**
  * `ask`: the way to Ask for changes in More (ask.view.js); `first`: the entry of a first edit there (first.view.js); `next.quiet`: its question has the black button.

@@ -290,7 +290,8 @@
   .eband .band-row .btn { grid-column: 2; justify-self: start; }
 }
 @media (max-width: 385px) {
-  .etools :is(#e-undo, #e-redo) { width: 44px; padding: 0; justify-content: center; font-size: 0; } /* the arrow alone: the name stays for a screen reader */
+  .etools :is(#e-undo, #e-redo) { width: 44px; padding: 0; justify-content: center; }
+  .etools :is(#e-undo, #e-redo) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* the arrow alone: the name stays for a screen reader */
   .ehead #e-next .i { display: none; } /* so that it still fits beside the title */
   .ehead h1 { max-width: calc(100% - 131px); }
 }
@@ -298,7 +299,8 @@
    for them). Not while the player is large, stands elsewhere over an open panel, or is not there; and not on the narrowest phones */
 @media (min-width: 386px) and (max-width: 640px) {
   .edit-page:not(.fxopen):not(.csopen):not(.ovopen):not(.askopen):has(.epv:not(.big) > .vbar) .etools { position: sticky; top: 56px; z-index: 6; flex-basis: calc(100% - var(--thumb, 100px)); gap: 4px; height: 44px; margin: 56px 0 -100px var(--thumb, 100px); }
-  .edit-page:not(.fxopen):not(.csopen):not(.ovopen):not(.askopen):has(.epv:not(.big) > .vbar) :is(#e-undo, #e-redo) { width: 44px; padding: 0; justify-content: center; font-size: 0; }
+  .edit-page:not(.fxopen):not(.csopen):not(.ovopen):not(.askopen):has(.epv:not(.big) > .vbar) :is(#e-undo, #e-redo) { width: 44px; padding: 0; justify-content: center; }
+  .edit-page:not(.fxopen):not(.csopen):not(.ovopen):not(.askopen):has(.epv:not(.big) > .vbar) .etools > .btn > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .edit-page .epv:not(.big) :is(.epart, .capst-say) { margin-top: 0; }
   .edit-page .epv:not(.big) .vbar { margin-bottom: 52px; }
 }
