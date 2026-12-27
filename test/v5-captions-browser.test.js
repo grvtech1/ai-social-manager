@@ -83,7 +83,9 @@ test('captions and sound for a video that speaks with the app\'s voice', { skip,
 
   await t.test('Make has the way in', async () => {
     await page.size(1440);
-    await page.go(`#/make/${ids.plain}`, 'document.querySelector(".cd-way") !== null');
+    await page.go(`#/make/${ids.plain}`, 'document.querySelector("[data-act=shots]") !== null');
+    await click(page, '[data-act=shots]'); // nothing is made yet: the way in stands with the shots, in their fold
+    await page.wait('document.querySelector(".cd-way") !== null');
     await click(page, '.cd-way');
     await page.wait(READY);
     assert.ok((await textOf(page, '.cd-head h2')).includes(CD.title));
