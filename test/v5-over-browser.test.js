@@ -57,24 +57,26 @@ const COVERED = (word) => `(() => {
 const COLOUR = (x, y) => `(() => { const c = document.querySelector('.ov-canvas'); if (!c || c.hidden) return null; const [r, g, b, a] = c.getContext('2d').getImageData(${x} * c.width / 1080, ${y} * c.height / 1920, 1, 1).data; return a ? [r, g, b] : null; })()`;
 const near = (got, want, by = 30) => Array.isArray(got) && got.every((v, i) => Math.abs(v - want[i]) <= by);
 
-/** How many rows of the video the second picture has to go up to lie on the first one: both the upper half of a frame, compared at a quarter of their size. */
-async function rowsApart(first, second) {
-  const [W, H] = [270, 240]; // rows 0 to 960: under them lies the dark band of the caption
-  const read = async (file) => {
-    const raw = `${file}.raw`;
-    await ffmpeg(['-i', file, '-vf', `scale=1080:1920,crop=1080:960:0:0,scale=${W}:${H}:flags=area,format=gray`, '-f', 'rawvideo', raw]);
-    const picture = fs.readFileSync(raw);
-    fs.rmSync(raw);
-    return picture;
-  };
-  const [a, b] = [await read(first), await read(second)];
-  const off = (dy) => { // the mean difference over the rows both have
+const HALF = { w: 270, h: 240 };
+/** The upper half of every frame of a video (or of a picture), grey, at a quarter of its size: under row 960 lies the dark band of the caption. */
+async function upperHalves(file) {
+  const raw = `${file}.raw`;
+  await ffmpeg(['-i', file, '-vf', `scale=1080:1920,crop=1080:960:0:0,scale=${HALF.w}:${HALF.h}:flags=area,format=gray`, '-f', 'rawvideo', raw]);
+  const bytes = fs.readFileSync(raw);
+  fs.rmSync(raw);
+  const size = HALF.w * HALF.h;
+  return Array.from({ length: bytes.length / size }, (_, k) => bytes.subarray(k * size, (k + 1) * size));
+}
+/** How many rows of the video the second of two upper halves has to go up to lie on the first one. */
+function rowsApart(a, b) {
+  const { w, h } = HALF;
+  const off = (dy) => { // the difference over the rows both have
     let sum = 0;
-    for (let y = 30; y < H - 30; y += 1) for (let x = 0; x < W; x += 1) sum += Math.abs(a[y * W + x] - b[(y + dy) * W + x]);
+    for (let y = 30; y < h - 30; y += 1) for (let x = 0; x < w; x += 1) sum += Math.abs(a[y * w + x] - b[(y + dy) * w + x]);
     return sum;
   };
-  const rows = Array.from({ length: 61 }, (_, k) => k - 30);
-  return 4 * rows.reduce((best, dy) => (off(dy) < off(best) ? dy : best), 0);
+  const all = Array.from({ length: 61 }, (_, k) => off(k - 30));
+  return 4 * (all.indexOf(Math.min(...all)) - 30);
 }
 
 test('a file of his over his words, on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
@@ -380,18 +382,26 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
       const { rev } = getEditorDraft(db, seed.contentId);
       const section = await renderEditorWindowPreview({ db, secrets: null, settings: getSettings(db), contentId: seed.contentId, rev, from: WORDS[word].start });
       const made = path.join(paths.media, seed.contentId, 'window-preview', `${section.key}.mp4`);
-      const pairs = [];
+      const frames = await upperHalves(made);
+      const shown = [];
       for (const at of [0.4, 1.4, 1.9, 2.5, 3.6]) {
         await evalJs(`document.querySelector('#e-video').currentTime = ${WORDS[word].start + at}`);
         await wait(`!document.querySelector('#e-video').seeking`);
         await sleep(300);
-        const [live, video] = ['live', 'video'].map((name) => path.join(SHOTS, `tall-${at}-${name}.png`));
+        const live = path.join(SHOTS, `tall-${at}-live.png`);
         fs.writeFileSync(live, Buffer.from((await evalJs(`document.querySelector('.ov-canvas').toDataURL('image/png')`)).split(',')[1], 'base64'));
-        await ffmpeg(['-ss', String(at), '-i', made, '-frames:v', '1', video]);
-        const apart = await rowsApart(live, video);
-        t.diagnostic(`${at} s after its first word: ${apart} rows between the player and the video`);
-        const rests = at < 0.8 || at > 3.1; // on the way a frame is up to 12 rows, and their clocks may be some frames apart
-        assert.ok(Math.abs(apart) <= (rests ? 4 : 36), `${at} s: ${apart} rows apart`);
+        shown.push({ at, live, half: (await upperHalves(live))[0] });
+      }
+      // the section begins with the end of the pause before his first word: some frames, the same for every moment
+      const leads = Array.from({ length: 16 }, (_, lead) => shown.map(({ at, half }) => rowsApart(half, frames[Math.round(at * 30) + lead])));
+      const worst = (rows) => Math.max(...rows.map(Math.abs));
+      const lead = leads.reduce((best, rows, k) => (worst(rows) < worst(leads[best]) ? k : best), 0);
+      t.diagnostic(`the section begins ${lead} frames before his first word; then the player and the video are ${leads[lead].join(', ')} rows apart`);
+      assert.ok(worst(leads[lead]) <= 16, `${leads[lead].join(', ')} rows apart`); // two frames of its way
+      const pairs = [];
+      for (const { at, live } of shown) {
+        const video = path.join(SHOTS, `tall-${at}-video.png`);
+        await ffmpeg(['-ss', String(at + lead / 30), '-i', made, '-frames:v', '1', video]);
         pairs.push(live, video);
       }
       await ffmpeg([...pairs.flatMap((f) => ['-i', f]), '-filter_complex', `${pairs.map((_, i) => `[${i}:v]scale=216:384,setsar=1[p${i}]`).join(';')};${pairs.map((_, i) => `[p${i}]`).join('')}hstack=${pairs.length}`, '-frames:v', '1', path.join(SHOTS, 'tall-player-and-video.png')]);
@@ -399,8 +409,10 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
       await click(page, '.ovp [data-ov-do="off"]');
       await wait(`document.querySelector('.ovp') === null`);
       await saved();
+    } finally { // the cases below find his files as they were
       db.run('DELETE FROM assets WHERE id = ?', 'ast_tall');
-    } finally { db.close(); }
+      db.close();
+    }
   });
 
   for (const width of [1280, 1100, 760, 390, 320]) {
