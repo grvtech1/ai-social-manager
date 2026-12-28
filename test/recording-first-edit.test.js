@@ -11,7 +11,7 @@ import { applyEditorCommand, createEditProject } from '../src/content/edit-proje
 import { firstEdit } from '../src/edit/first-edit.js';
 import { contentChecks } from '../src/qc/checks.js';
 import { settleMarks } from '../src/content/story-plan.js';
-import { take } from './first-edit-helpers.js';
+import { missed, take } from './first-edit-helpers.js';
 
 const settings = Object.freeze(defaultSettings());
 const placeholder = () => placeholderPackage({ title: 'My recording', language: 'hinglish', settings });
@@ -47,6 +47,22 @@ test('every sentence of both takes is a line pinned to where it was said; the on
   assert.ok(!plan.pieces.some((p) => p.lineIds.includes(plan.lines[1].id)), 'no piece plays the dropped line');
   assert.equal(plan.marks, undefined);
   assert.equal(plan.by, 'first edit: simple rules');
+});
+
+test('what nobody understood is a line at its place in the text: out of the video at first, and asked about', () => {
+  const takes = [take('a', [missed(14), HELLO, BILL]), take('b', [CARE, missed(2), MONEY])];
+  const { pkg, plan } = built(takes);
+  assert.equal(narration(pkg), ['(not understood)', HELLO, BILL, CARE, '(not understood)', MONEY].map((s) => `${s}.`).join(' '));
+  assert.deepEqual(plan.lines.map((l) => l.status), ['dropped', 'kept', 'kept', 'kept', 'dropped', 'kept']);
+  const [first, second] = byText(plan, '(not understood)');
+  assert.deepEqual(plan.marks, [{ lineId: first.id, ask: 'unheard' }, { lineId: second.id, ask: 'unheard' }]);
+  assert.equal(plan.cuts, undefined, 'the app did not decide that it goes');
+  assert.deepEqual([first.takeId, first.start, first.end, second.takeId], ['a', 0.4, 14.4, 'b']);
+  assert.ok(pkg.hooks.every((h) => h.text.startsWith(HELLO)), 'the hook is the first thing that was understood');
+  assert.ok(pkg.scenes.every((s) => plan.lines.some((l) => l.sceneId === s.id && l.status === 'kept')));
+  const without = built([take('a', [HELLO, BILL]), take('b', [CARE, MONEY])]).pkg;
+  const failed = (p) => contentChecks(p, { settings }).filter((c) => c.status !== 'pass').map((c) => c.id);
+  assert.deepEqual(failed(pkg), failed(without), 'no check trips over it');
 });
 
 test('a dropped sentence keeps the place where it was said, not where the same words were said better', () => {

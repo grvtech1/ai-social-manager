@@ -44,7 +44,7 @@ import { paths } from '../config.js';
 import { editorSource, editorJoinReady } from './editor-source.js';
 import { assertDiskSpace } from '../ops/prune.js';
 import { WEAK_SOURCE, WHY, heardWords, isHeard, isLeftOut, isWeak, whyFailed } from './takes-heard.js';
-import { hearMissed } from './takes-again.js';
+import { hearMissed, showMissed } from './takes-again.js';
 import { assertJobActive } from '../core/job-context.js';
 import { invalid, conflict, isDiskFull, MissingRequirementError } from '../core/errors.js';
 import { newId, nowIso, parseJson, sha256File, truncate } from '../core/util.js';
@@ -178,7 +178,7 @@ const once = (read) => { let got; return (...args) => (got ??= read(...args)); }
 
 /**
  * His speech that each new transcript has no words for (src/edit/unheard.js): heard again, once, with the offline model when it is there
- * (`hearAgain`, else null), and what is left kept with its take for the Takes tab.
+ * (`hearAgain`, else null), and what is left kept with its take for the Takes tab, and in its words as an entry he can listen to.
  * Returns [{ take, takeId, seconds }] for the takes with enough of it to look at; a take that cannot be measured is left.
  */
 async function markUnheard(db, contentId, ids, { log, measure, hearAgain, language }) {
@@ -188,15 +188,19 @@ async function markUnheard(db, contentId, ids, { log, measure, hearAgain, langua
     if (!tr) continue;
     try {
       const levels = once(takeLevels);
+      let now = take;
       let unheard = await measure(take, tr, { levels });
       if (unheard.stretches.length && hearAgain && await heardMissed({ db, take, transcript: tr, stretches: unheard.stretches, language, levels, log, hearAgain })) {
-        const now = takesOf(db, contentId).find((t) => t.id === take.id);
+        now = takesOf(db, contentId).find((t) => t.id === take.id);
         unheard = await measure(now, savedTranscript(now), { levels });
       }
       setMeta(db, take, { unheard: { ...unheard, at: nowIso() } });
-      if (unheard.seconds < UNHEARD_ALERT_SECONDS) continue;
-      found.push({ take: take.original_name, takeId: take.id, seconds: unheard.seconds });
-      log(`take ${take.original_name}: ${unheard.seconds} s of your speech has no words in its transcript (${unheard.stretches.map((s) => `${s.from}–${s.to} s`).join(', ')}): transcribe it again, or check those lines`, null, 'warn');
+      if (unheard.seconds >= UNHEARD_ALERT_SECONDS) {
+        found.push({ take: take.original_name, takeId: take.id, seconds: unheard.seconds });
+        log(`take ${take.original_name}: ${unheard.seconds} s of your speech has no words in its transcript (${unheard.stretches.map((s) => `${s.from}–${s.to} s`).join(', ')}): transcribe it again, or check those lines`, null, 'warn');
+      }
+      const shown = await showMissed({ take: now, stretches: unheard.stretches, levels });
+      if (shown) saveTranscript(db, now, { ...now.meta.transcript, words: shown.words }, shown.aligned);
     } catch (err) {
       log(`take ${take.original_name}: speech without words not measured (${truncate(err.message, 160)})`, null, 'warn');
     }
@@ -384,9 +388,12 @@ export async function scanTakeFaces({ db, contentId, log = () => {}, heartbeat =
   return { scanned, failed };
 }
 
+/** What the older engine (point by point) reads: words, not what nobody understood (src/edit/unheard.js). */
+const onlyWords = (words) => words.filter((w) => !w.unheard);
+
 /** The takes the planner reads: { id, words, look, sound, exclude, face }, only those with a transcript. */
 const plannable = (db, contentId) => takesOf(db, contentId).map((t) => ({ t, tr: savedTranscript(t) })).filter((x) => x.tr)
-  .map(({ t, tr }) => ({ id: t.id, words: tr.words, look: t.meta.takeLook?.look ?? null, sound: { clipped: Boolean(t.meta.takeLook?.clipped) }, exclude: t.meta.exclude ?? [], face: t.meta.takeFace ?? null }));
+  .map(({ t, tr }) => ({ id: t.id, words: onlyWords(tr.words), look: t.meta.takeLook?.look ?? null, sound: { clipped: Boolean(t.meta.takeLook?.clipped) }, exclude: t.meta.exclude ?? [], face: t.meta.takeFace ?? null }));
 
 /**
  * Job 'takes.plan': plan the joins and save the plan with the script (a new version, no render).
@@ -424,13 +431,16 @@ async function planLines({ db, contentId, pkg, startVersion, log }) {
     takes.push({ id: t.id, words: tr.words, exclude: (t.meta.exclude ?? []).map((x) => ({ from: Math.max(0, x.from - shift), to: Math.max(0, x.to - shift) })) });
   }
   const first = isFirstEdit(pkg.takePlan);
-  const plan = storyPlan({ scenes: pkg.scenes, takes, decisions: decisionsOf(pkg.takePlan, pkg.scenes), choices: first ? pkg.takePlan.lineChoices : [] });
+  // What nobody understood says the same everywhere: only its place tells one such line from another.
+  const asked = new Set((pkg.takePlan?.marks ?? []).map((m) => m.lineId));
+  const choices = (pkg.takePlan?.lineChoices ?? []).filter((c) => first || asked.has(c.lineId));
+  const plan = storyPlan({ scenes: pkg.scenes, takes, decisions: decisionsOf(pkg.takePlan, pkg.scenes), choices });
   assertUnchanged(db, contentId, startVersion, 'The script changed while the takes were being chosen: choose them again');
   // His pace and pauses for this video stay with it when the takes are chosen again; a first edit also keeps where each
   // line was said and what was cut, asked and kept.
-  const stays = ['speed', 'pauseScale', 'pauseScales', ...(first ? ['by', 'lineChoices', 'marks', 'cuts', 'tellings'] : [])];
+  const stays = ['speed', 'pauseScale', 'pauseScales', 'marks', ...(first ? ['by', 'cuts', 'tellings'] : [])];
   const keep = Object.fromEntries(stays.filter((k) => pkg.takePlan?.[k] !== undefined).map((k) => [k, pkg.takePlan[k]]));
-  const takePlan = { ...plan, ...keep };
+  const takePlan = { ...plan, ...keep, ...(choices.length ? { lineChoices: choices } : {}) };
   // His word cuts and inserts stay where the take's words are the same; the rest are dropped and named (word-edits-carry.js).
   const carried = carryWordEdits(pkg, { ...pkg, takePlan }, Object.fromEntries(takes.map((t) => [t.id, t.words])), takesOf(db, contentId).map((t) => t.id));
   if (carried.note) log(carried.note);
@@ -487,7 +497,7 @@ export async function joinPlannedTakes({ db, settings, contentId, editorVersionI
     if (!tr) throw invalid('A planned take is gone or has no transcript: plan the takes again');
     shifts[p.takeId] ??= await transcriptShift(take, tr);
     const k = shifts[p.takeId];
-    words[p.takeId] = { words: tr.words.map((w) => ({ ...w, start: w.start + k, end: w.end + k })), duration: take.meta.takeLook?.seconds ?? (Number((await probe(take.path)).format?.duration) || Infinity) }; // a browser's file may not say its length
+    words[p.takeId] = { words: onlyWords(tr.words).map((w) => ({ ...w, start: w.start + k, end: w.end + k })), duration: take.meta.takeLook?.seconds ?? (Number((await probe(take.path)).format?.duration) || Infinity) }; // a browser's file may not say its length
   }
   const moved = (takeId, x) => ({ ...x, start: x.start + (shifts[takeId] ?? 0), end: x.end + (shifts[takeId] ?? 0) });
   const choices = plan.points.map((p) => ({ sceneId: p.sceneId, attempt: p.takeId ? moved(p.takeId, { takeId: p.takeId, start: p.start, end: p.end }) : null }));

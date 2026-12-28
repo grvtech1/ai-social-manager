@@ -4,7 +4,7 @@
 // Pure: words { text, start, end }, stretches { from, to } and 10 ms levels on one clock. A `pair` is a word with the time
 // measured from the sound beside it ({ w, al: { s, e } | null }), so that the two lists of a take stay parallel.
 import { speechGate } from './cut.js';
-import { isStretched, ownSound } from './unheard.js';
+import { UNHEARD_LINE_SECONDS, UNHEARD_TEXT, isStretched, ownSound } from './unheard.js';
 
 const EDGE_SECONDS = 0.3; // of sound on each side of a stretch
 const TOUCH_SECONDS = 0.05; // a neighbour heard again starts before the first one ended, or hardly after it
@@ -95,4 +95,18 @@ export function withHeardAgain(pairs, parts, found, levels) {
     });
     return [...stay, ...again.map((w) => ({ w, al: null }))].sort((a, b) => a.w.start - b.w.start);
   }, pairs);
+}
+
+/**
+ * A take's words with an entry (unheard.js) for each stretch nobody understood, in its place. A word that was stretched over
+ * it keeps the end that has his sound. Without a long enough stretch the same list.
+ */
+export function withUnheard(pairs, stretches, levels) {
+  const entries = stretches.filter((s) => s.to - s.from >= UNHEARD_LINE_SECONDS).map((s) => ({ text: UNHEARD_TEXT, start: s.from, end: s.to, unheard: true }));
+  if (!entries.length) return pairs;
+  const words = pairs.map((p) => {
+    const under = entries.filter((e) => p.w.start < e.end && p.w.end > e.start);
+    return under.length ? shrunk(p, ownEnd(p.w, under, levels) ?? ownSound(p.w)[0], under) : p;
+  });
+  return [...words, ...entries.map((w) => ({ w, al: null }))].sort((a, b) => a.w.start - b.w.start);
 }

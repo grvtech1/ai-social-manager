@@ -9,6 +9,7 @@ import { lineUp, saidTexts, scriptWordsOf } from './captions.js';
 import { tokenSim, tokensOf } from './tokens.js';
 import { MIN_SIM } from './align.js';
 import { fitsWords } from './word-times.js';
+import { isUnheardLine } from './unheard.js';
 
 /** A heard word is this line's when it starts within the line, give or take this (the captions' own margin). */
 const EDGE = 0.05;
@@ -64,13 +65,17 @@ function unsaidOf(text, heard) {
   return shown.flatMap((word, at) => (unsaid(at) ? [{ at, word }] : []));
 }
 
+const everyWord = (text) => scriptWordsOf(text).map((word, at) => ({ at, word }));
+
 /**
  * The joined clip's lines, each with `unsaid` ([] when nothing of it was cut). Without word cuts the SAME list comes
- * back, and a line that already has `unsaid` is left as it is. told: the lines on their takes' own clock ([{ id,
- * takeId, start, end }]: the join's story, or the take plan); wordsByTake: the takes' saved words; segments and shifts:
+ * back, and a line that already has `unsaid` is left as it is. A line that nobody understood (src/edit/unheard.js) shows
+ * none of its words, cuts or not. told: the lines on their takes' own clock ([{ id, takeId, start, end }]: the join's
+ * story, or the take plan); wordsByTake: the takes' saved words; segments and shifts:
  * the clip's cut geometry (file clock).
  */
-export function markUnsaid(lines, { told = [], wordCuts, wordsByTake = {}, segments, shifts = {} }) {
+export function markUnsaid(given, { told = [], wordCuts, wordsByTake = {}, segments, shifts = {} }) {
+  const lines = given.some((l) => isUnheardLine(l.text)) ? given.map((l) => (isUnheardLine(l.text) ? { ...l, unsaid: everyWord(l.text) } : l)) : given;
   if (!wordCuts?.length || !segments?.length) return lines;
   return lines.map((line) => {
     if (line.unsaid) return line;

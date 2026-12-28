@@ -106,11 +106,15 @@ export function settleMarks(before, after) {
   return { ...after, takePlan: { ...rest, ...(marks.length ? { marks } : {}), ...(cuts.length ? { cuts } : {}), ...(tellings.length ? { tellings } : {}) } };
 }
 
-/** His answer on asked lines: a line he keeps is marked `kept`, so it is not asked again; cutting it takes that off. */
+/**
+ * His answer on asked lines: a line he keeps is marked `kept`, so it is not asked again; cutting it takes that off. What nobody
+ * understood is out before he is asked: when he leaves it out, `cut` says that he was.
+ */
 export function rememberKept(plan, lineIds, decision) {
   const ids = new Set(lineIds);
   if (!plan.marks?.some((m) => ids.has(m.lineId))) return plan;
-  return { ...plan, marks: plan.marks.map((m) => (ids.has(m.lineId) ? { ...without(m, 'kept'), ...(decision === null ? { kept: true } : {}) } : m)) };
+  const said = (m) => (decision === null ? { kept: true } : m.ask === 'unheard' ? { cut: true } : {});
+  return { ...plan, marks: plan.marks.map((m) => (ids.has(m.lineId) ? { ...without(without(m, 'kept'), 'cut'), ...said(m) } : m)) };
 }
 
 /**

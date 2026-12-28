@@ -2,7 +2,9 @@
 // where its words go. Made-up words and levels.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { partsToHear, withHeardAgain } from '../src/edit/heard-again.js';
+import { partsToHear, withHeardAgain, withUnheard } from '../src/edit/heard-again.js';
+import { UNHEARD_TEXT, isUnheardLine } from '../src/edit/unheard.js';
+import { sentenceText } from '../src/edit/transcript-sentences.js';
 
 const word = (text, start, end, more = {}) => ({ text, start, end, ...more });
 const pairs = (...words) => words.map((w) => ({ w, al: null }));
@@ -88,4 +90,22 @@ test('the times measured from the sound stay with their words: a new word has no
   assert.deepEqual(row.map((p) => [p.w.text, p.al]), [['photo', { s: 1.02, e: 1.44 }], ['hai', { s: 1.55, e: 1.75 }], ['kal', null], ['phir', null]]);
   const far = withHeardAgain([{ w: word('hai', 1.5, 9.5), al: { s: 7, e: 7.3 } }], part, [word('kal', 3, 3.3)], voice(12));
   assert.deepEqual(far[0].al, null);
+});
+
+test('what nobody understood stands in the words as an entry of its own, from 1.0 s on; a word stretched over it keeps its own sound', () => {
+  const first = [{ w: word('photo', 1, 1.5), al: { s: 1.02, e: 1.4 } }, ...pairs(word('hai', 1.5, 9.5), word('phir', 9.5, 9.9))];
+  const row = withUnheard(first, [{ from: 1.97, to: 9.03 }], voice(12));
+  assert.equal(texts(row), 'photo hai (not understood) phir');
+  assert.deepEqual(row[2].w, { text: UNHEARD_TEXT, start: 1.97, end: 9.03, unheard: true });
+  assert.deepEqual([row[1].w.start, row[1].w.end.toFixed(2)], [1.5, '1.82']);
+  assert.deepEqual(row.map((p) => p.al), [{ s: 1.02, e: 1.4 }, null, null, null]);
+  assert.ok(inOrder(row));
+  assert.equal(texts(withUnheard(first, [{ from: 1.97, to: 9.03 }], voice(12).map((x, i) => (i < 197 ? -70 : x)))), 'photo (not understood) hai phir', 'his sound is at the end of the word');
+  assert.equal(texts(withUnheard(first, [{ from: 1.97, to: 9.03 }], voice(12).fill(-70, 0, 197).fill(-70, 903))), 'photo hai (not understood) phir', 'a word is never lost, even with no sound at its ends');
+  assert.equal(withUnheard(first, [{ from: 1.97, to: 2.96 }], voice(12)), first, 'shorter than 1.0 s: the number says it, no line');
+});
+
+test('the line of the script made of an entry is known by its words', () => {
+  assert.equal(isUnheardLine(sentenceText([{ text: UNHEARD_TEXT }], 0, 0)), true);
+  assert.equal(isUnheardLine('It was not understood.'), false);
 });

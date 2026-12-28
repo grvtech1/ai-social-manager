@@ -18,6 +18,12 @@ export const UNHEARD_MIN_SECONDS = 0.6;
 const VOICE_WINDOWS = 40;
 // This much speech without words is worth a second look (and stops AI Edit running by itself).
 export const UNHEARD_ALERT_SECONDS = 1.5;
+// A stretch this long that has no words after both hearings stands in his text, where he can listen to it: an entry of the
+// transcript, { text: UNHEARD_TEXT, start, end, unheard: true }. It has words, so it can be a line of the script.
+export const UNHEARD_LINE_SECONDS = 1;
+export const UNHEARD_TEXT = '(not understood)';
+/** Whether a line of the script is such an entry (a sentence ends in a stop). */
+export const isUnheardLine = (text) => text === `${UNHEARD_TEXT}.`;
 
 /** Whether the recogniser stretched a word over more than its own sound (src/edit/cut.js). */
 export const isStretched = (w) => stretched({ text: w.text, s: w.start, e: w.end });
@@ -71,7 +77,7 @@ export function unheardStretches(levels, words, { minSeconds = UNHEARD_MIN_SECON
  */
 export async function unheardSpeech(take, transcript, { levels = takeLevels } = {}) {
   const shift = await transcriptShift(take, transcript);
-  const words = transcript.words.map((w) => ({ text: w.text, start: w.start + shift, end: w.end + shift }));
+  const words = transcript.words.filter((w) => !w.unheard).map((w) => ({ text: w.text, start: w.start + shift, end: w.end + shift }));
   const lv = await levels(take.path, { exclude: take.meta?.exclude ?? [], seconds: take.meta?.takeLook?.seconds ?? null });
   const stretches = unheardStretches(lv, words);
   const seconds = Math.round(stretches.reduce((t, s) => t + (s.to - s.from), 0) * 10) / 10;

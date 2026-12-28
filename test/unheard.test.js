@@ -13,7 +13,7 @@ import { getIdea } from '../src/research/ideas.js';
 import { newId } from '../src/core/util.js';
 import { takesOf, transcribeTakes } from '../src/content/takes-job.js';
 import { savedTranscript } from '../src/media/transcript.js';
-import { unheardStretches } from '../src/edit/unheard.js';
+import { unheardSpeech, unheardStretches } from '../src/edit/unheard.js';
 import { againIds } from '../src/web/api-takes.js';
 
 /** 10 ms levels: his voice (-15 dB) over `speech` [[from, to]] seconds, a quiet room (-60 dB) elsewhere. */
@@ -102,6 +102,15 @@ async function videoWithTakes(db, settings, n = 2) {
 }
 
 const words = (text, t0) => text.split(' ').map((w, i) => ({ w: ` ${w}`, s: t0 + i * 0.4, e: t0 + i * 0.4 + 0.3, p: 0.9 }));
+
+test('unheardSpeech: an entry for what nobody understood is no word: the stretch still counts', async () => {
+  const heard = [word(1, 1.6, 'namaste')];
+  const entry = { ...word(1.76, 9, '(not understood)'), unheard: true };
+  const of = (words) => unheardSpeech({ path: 'none.mp4', meta: {} }, { clock: 'file', words }, { levels: async () => levels(12, [[1, 9]]) });
+  const before = await of(heard);
+  assert.ok(before.seconds > 7);
+  assert.deepEqual(await of([...heard, entry]), before);
+});
 
 test('transcribeTakes: speech without words is measured and kept with each new transcript; "again" redoes only the takes named', async () => {
   const db = freshDb();

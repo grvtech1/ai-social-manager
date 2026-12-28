@@ -161,26 +161,33 @@ function checkFound(lost) {
   if (lost.length) throw invalid(`${lost.length === 1 ? 'A sentence' : `${lost.length} sentences`} could not be found in your recording ("${truncate(lost[0].text, 80)}"): transcribe it again`);
 }
 
+/** The groups with what nobody understood (`unheard`) back in its place: a group has what comes after its first sentence, the first one also what comes before. */
+const withMissed = (groups, missed) => groups.map((g, i) => [...g, ...missed.filter((m) => m.firstWord > (i ? g[0].firstWord : -1) && m.firstWord < (groups[i + 1]?.[0].firstWord ?? Infinity))]
+  .sort((a, b) => a.firstWord - b.firstWord));
+
 /**
  * The package with his recording's sentences as its script: { takeId, words: the take's words [{ text, start, end }],
- * sentences: [{ firstWord, lastWord, start, end, text }] } (transcript-sentences.js). A new package; `pkg` is unchanged.
+ * sentences: [{ firstWord, lastWord, start, end, text }] } (transcript-sentences.js). What nobody understood is out of the video and
+ * asked about (takePlan.marks). A new package; `pkg` is unchanged.
  */
 export function packageFromRecording(pkg, { takeId, words, sentences }) {
-  const all = enoughSentences(sentences, words);
+  const heard = groupsOf(enoughSentences(sentences.filter((s) => !s.unheard), words));
+  const groups = withMissed(heard, sentences.filter((s) => s.unheard));
+  const all = groups.flat();
   if (all.length > MAX_LINES) throw invalid(TOO_LONG);
-  const groups = groupsOf(all);
-  const scenes = groups.map((g, i) => sceneOf(i, groups.length, narrationOf(g), i === 0 ? pkg.topic?.title ?? 'Your recording' : g[0].text));
+  const scenes = groups.map((g, i) => sceneOf(i, groups.length, narrationOf(g), i === 0 ? pkg.topic?.title ?? 'Your recording' : heard[i][0].text));
   const lines = scriptLines({ scenes });
   if (lines.length !== all.length) throw invalid('The lines of this recording could not be read: transcribe it again');
   const lineChoices = lines.map((l, i) => ({ lineId: l.id, takeId, start: all[i].start, end: Math.max(all[i].end, all[i].start + 0.01) }));
-  const plan = storyPlan({ scenes, takes: [{ id: takeId, words, exclude: [] }], choices: lineChoices });
-  checkFound(plan.lines.filter((l) => l.status !== 'kept'));
+  const missed = lines.filter((_, i) => all[i].unheard).map((l) => l.id);
+  const plan = storyPlan({ scenes, takes: [{ id: takeId, words, exclude: [] }], decisions: Object.fromEntries(missed.map((id) => [id, 'drop'])), choices: lineChoices });
+  checkFound(plan.lines.filter((l) => l.status !== 'kept' && !missed.includes(l.id)));
   return {
     ...pkg,
-    hooks: hooksOf(all[0].text),
+    hooks: hooksOf(heard[0][0].text),
     recommendedHook: 0,
     scenes,
-    takePlan: { ...plan, lineChoices },
+    takePlan: { ...plan, lineChoices, ...(missed.length ? { marks: missed.map((lineId) => ({ lineId, ask: 'unheard' })) } : {}) },
   };
 }
 
@@ -250,9 +257,16 @@ function pointsOf(pkg, lines, takes) {
   return { scenes, ordered: groups.flatMap((g) => g.flatMap((u) => u.lines)) };
 }
 
+/** Every line of the edit in the order he said it, its place in the edit as its key. What nobody understood is out until he answers. */
+function linesOf({ lines, unheard = [] }, takes) {
+  const at = new Map(takes.map((t, i) => [t.id, i]));
+  return [...lines.map((l, key) => ({ ...l, key })), ...unheard.map((l, i) => ({ ...l, key: `unheard ${i}`, state: 'out', why: 'unheard', like: null, facts: [] }))]
+    .sort((a, b) => at.get(a.takeId) - at.get(b.takeId) || a.firstWord - b.firstWord);
+}
+
 /** The edit's lines laid out in points; throws TOO_LONG when one video cannot hold them. */
 function laidOut(pkg, takes, edit) {
-  const all = enoughLines(edit.lines.map((l, key) => ({ ...l, key })), new Map(takes.map((t) => [t.id, t.words])));
+  const all = enoughLines(linesOf(edit, takes), new Map(takes.map((t) => [t.id, t.words])));
   if (all.length > MAX_LINES) throw invalid(TOO_LONG);
   return { all, ...pointsOf(pkg, all, takes) };
 }
@@ -260,7 +274,7 @@ function laidOut(pkg, takes, edit) {
 export const isTooLong = (err) => err?.message === TOO_LONG;
 
 /** Whether one staying line with the cut and asked ones beside it is by itself more than a point holds. */
-export const crowded = ({ takes, edit }) => unitsOf(edit.lines.map((l, key) => ({ ...l, key })), takes).some((u) => !fits([u], RECORDING_LIMITS));
+export const crowded = ({ takes, edit }) => unitsOf(linesOf(edit, takes), takes).some((u) => !fits([u], RECORDING_LIMITS));
 
 /** Whether one video holds this first edit of these takes. */
 export function fitsOneVideo(pkg, { takes, edit }) {
@@ -276,7 +290,7 @@ export function fitsOneVideo(pkg, { takes, edit }) {
 /**
  * The package with every sentence of all his takes as its script: { takes: [{ id, words: [{ text, start, end }] }],
  * edit: firstEdit() of those takes }. A sentence that is out is a line dropped, with its reason (takePlan.cuts); an
- * asked one is kept with a mark (takePlan.marks); tellings of one thing are listed (takePlan.tellings). A new package; nothing given is changed.
+ * asked one is kept with a mark (takePlan.marks), but what nobody understood is asked while it is out; tellings of one thing are listed (takePlan.tellings). A new package; nothing given is changed.
  */
 export function packageFromTakes(pkg, { takes, edit }) {
   const { all, scenes, ordered } = laidOut(pkg, takes, edit);
@@ -287,8 +301,8 @@ export function packageFromTakes(pkg, { takes, edit }) {
   const decisions = Object.fromEntries(ordered.flatMap((l, i) => (l.state === 'out' ? [[script[i].id, 'drop']] : [])));
   const plan = storyPlan({ scenes, takes: takes.map((t) => ({ id: t.id, words: t.words, exclude: [] })), decisions, choices: lineChoices });
   checkFound(plan.lines.filter((l) => l.status !== 'kept' && !decisions[l.id]));
-  const marks = ordered.flatMap((l, i) => (l.state === 'ask' ? [markOf(l, script[i].id, idOf)] : []));
-  const cuts = ordered.flatMap((l, i) => (l.state === 'out' ? [cutOf(l, script[i].id, idOf)] : []));
+  const marks = ordered.flatMap((l, i) => (l.state === 'ask' || l.why === 'unheard' ? [markOf(l, script[i].id, idOf)] : []));
+  const cuts = ordered.flatMap((l, i) => (l.state === 'out' && l.why !== 'unheard' ? [cutOf(l, script[i].id, idOf)] : []));
   const tellings = tellingsOf(edit.groups, all, idOf);
   return {
     ...pkg,
