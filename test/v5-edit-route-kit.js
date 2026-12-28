@@ -98,7 +98,7 @@ export function server(over = {}) {
       try {
         keep((body.commands ?? [body.command]).reduce(apply, state.pkg)); // several: all or nothing, one history step
       } catch (err) {
-        return refused(422, { code: 'validation_failed', message: err.message });
+        return refused(422, { code: 'validation_failed', message: err.message, details: err.details });
       }
     } else { state.rev += 1; }
     return reply(editor());

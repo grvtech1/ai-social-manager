@@ -82,12 +82,10 @@ test('what nobody understood: kept it plays at its place, left out it is not ask
   }
 });
 
-test('the command refuses as a whole when a point would lose its last line, and names the line', () => {
+test('the command refuses as a whole when the video would lose its last sentence', () => {
   const project = createEditProject(withDelivery(asked()));
-  const point = project.package.takePlan.lines.filter((l) => l.sceneId === project.package.scenes[0].id);
-  const other = lineOf(project.package, SECOND).id;
-  const ids = [...new Set([other, ...point.map((l) => l.id)])];
-  assert.throws(() => many(project, ids, 'drop'), (e) => e.status === 422 && e.message.includes(point.at(-1).text.slice(0, 30)) && /only line of point 1/.test(e.message));
+  const ids = project.package.takePlan.lines.map((l) => l.id);
+  assert.throws(() => many(project, ids, 'drop'), (e) => e.status === 422 && e.message === 'Your video needs at least one sentence. Put another one back first, or cut fewer.');
   assert.ok(project.package.takePlan.lines.every((l) => l.status === 'kept'));
   assert.throws(() => parseEditorCommand({ type: 'lines.decision', lineIds: [], decision: 'drop' }), (e) => e.status === 422);
   assert.throws(() => parseEditorCommand({ type: 'lines.decision', lineIds: Array.from({ length: 201 }, (_, i) => `l${i}`), decision: null }), (e) => e.status === 422);

@@ -3,10 +3,13 @@
 // editor command a click on a word (or Shift+click range, or a look button) sends.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDoc, visibleLines, toggleWord, rangeCommand, lookCommand, summaryOf, isAiPassEntry } from '../public/v5/features/edit/doc.model.js';
+import { buildDoc, visibleLines, lookCommand, summaryOf, isAiPassEntry } from '../public/v5/features/edit/doc.model.js';
+import { rangeCommand, toggleWord } from '../public/v5/features/edit/cut.model.js';
 import { PKG, TAKE, TAKE_ID, RULES, WORDS, withPlan, deepFreeze } from './v5-edit-fixture.js';
 
 const doc = buildDoc({ pkg: PKG, take: TAKE, rules: RULES });
+const sent = (step) => step && step.commands; // what a press sends (cut.model.js stepOf)
+const words = (ranges, cut) => ({ type: 'words.cut', takeId: TAKE_ID, ranges: ranges.map(([firstWord, lastWord]) => ({ firstWord, lastWord })), cut });
 
 test('lines in order: line 1, the false start ("retake"), line 2, line 3; each with its word indices', () => {
   assert.deepEqual(doc.lines.map((l) => [l.kind, l.id, l.words]), [
@@ -68,25 +71,25 @@ test('a left-out sentence (line.decision drop) is shown as dropped; its words ar
   const dropped = buildDoc({ pkg: withPlan((p) => ({ ...p, lines: p.lines.map((l) => (l.id === 'l2' ? { ...l, status: 'dropped', decision: 'drop' } : l)) })), take: TAKE, rules: RULES });
   assert.equal(dropped.lines[2].kind, 'dropped');
   assert.equal(dropped.words[9].kept, false);
-  assert.deepEqual(toggleWord(dropped, 10), { command: { type: 'line.decision', lineId: 'l2', decision: null } }, 'clicking it puts it back');
+  assert.deepEqual(sent(toggleWord(dropped, 10)), [{ type: 'line.decision', lineId: 'l2', decision: null }], 'clicking it puts it back');
 });
 
 test('toggleWord: a cut word is kept again, a kept word is cut, a retake word does nothing', () => {
-  assert.deepEqual(toggleWord(doc, 16), { command: { type: 'words.cut', takeId: TAKE_ID, ranges: [{ firstWord: 16, lastWord: 16 }], cut: false } });
-  assert.deepEqual(toggleWord(doc, 4), { command: { type: 'words.cut', takeId: TAKE_ID, ranges: [{ firstWord: 4, lastWord: 4 }], cut: true } });
+  assert.deepEqual(sent(toggleWord(doc, 16)), [words([[16, 16]], false)]);
+  assert.deepEqual(sent(toggleWord(doc, 4)), [words([[4, 4]], true)]);
   assert.equal(toggleWord(doc, 7), null);
   assert.equal(toggleWord(doc, 99), null);
 });
 
-test('toggleWord: cutting the last kept word of a sentence offers "Leave out this sentence" (line.decision drop)', () => {
+test('toggleWord: with the last kept word of a sentence the sentence goes, in one press and with no question', () => {
   const most = buildDoc({ pkg: withPlan((p) => ({ ...p, wordCuts: [{ takeId: TAKE_ID, ranges: [{ firstWord: 0, lastWord: 5, from: WORDS[0].start, to: WORDS[5].end }] }] })), take: TAKE, rules: RULES });
-  assert.deepEqual(toggleWord(most, 6), { offer: { lineId: 'l1', command: { type: 'line.decision', lineId: 'l1', decision: 'drop' } } });
+  assert.deepEqual(sent(toggleWord(most, 6)), [{ type: 'line.decision', lineId: 'l1', decision: 'drop' }]);
 });
 
 test('rangeCommand: Shift+click gives the words up to it the state the first word has now (he just clicked it), never retake words', () => {
-  assert.deepEqual(rangeCommand(doc, 16, 13), { command: { type: 'words.cut', takeId: TAKE_ID, ranges: [{ firstWord: 13, lastWord: 16 }], cut: true } }, 'the first word is cut: the range is cut');
-  assert.deepEqual(rangeCommand(doc, 4, 0), { command: { type: 'words.cut', takeId: TAKE_ID, ranges: [{ firstWord: 0, lastWord: 4 }], cut: false } }, 'the first word is kept: the range is kept');
-  assert.deepEqual(rangeCommand(doc, 10, 1), { command: { type: 'words.cut', takeId: TAKE_ID, ranges: [{ firstWord: 1, lastWord: 6 }, { firstWord: 9, lastWord: 10 }], cut: false } }, 'either direction; the false start is skipped');
+  assert.deepEqual(sent(rangeCommand(doc, 16, 14)), [words([[14, 15]], true)], 'the first word is cut: the range is cut');
+  assert.deepEqual(sent(rangeCommand(doc, 4, 0)), [words([[0, 2]], false)], 'the first word is kept: the range is kept');
+  assert.deepEqual(sent(rangeCommand(doc, 10, 1)), [words([[1, 2]], false)], 'either direction; the false start is skipped');
   assert.equal(rangeCommand(doc, 3, 4), null, 'already as asked: nothing to send');
   assert.equal(rangeCommand(doc, 7, 8), null, 'only retake words: nothing to do');
 });
@@ -97,12 +100,12 @@ test('estimated words (time not measured): not cuttable, left out of a range, ma
   assert.equal(d.words[4].est, true);
   assert.equal(d.words[3].est, false);
   assert.equal(toggleWord(d, 4), null);
-  assert.deepEqual(rangeCommand(d, 2, 5), { command: { type: 'words.cut', takeId: TAKE_ID, ranges: [{ firstWord: 2, lastWord: 3 }, { firstWord: 5, lastWord: 5 }], cut: true } }, 'from a cut word: word 4 is left out');
+  assert.deepEqual(sent(rangeCommand(d, 2, 5)), [words([[3, 3], [5, 5]], true)], 'from a cut word: word 4 is left out');
 });
 
-test('rangeCommand: a range that cuts a whole sentence offers to leave it out; two whole sentences are refused in words', () => {
-  assert.deepEqual(rangeCommand(doc, 0, 6), { offer: { lineId: 'l1', command: { type: 'line.decision', lineId: 'l1', decision: 'drop' } } });
-  assert.match(rangeCommand(doc, 0, 12).error, /Leave out/);
+test('rangeCommand: whole sentences go as sentences, with the card that stood on nothing but them, all in one step', () => {
+  assert.deepEqual(sent(rangeCommand(doc, 0, 6)), [{ type: 'line.decision', lineId: 'l1', decision: 'drop' }]);
+  assert.deepEqual(sent(rangeCommand(doc, 0, 12)), [{ type: 'insert.clear', takeId: TAKE_ID, fromWord: 9 }, { type: 'lines.decision', lineIds: ['l1', 'l2'], decision: 'drop' }]);
 });
 
 test('lookCommand: a look on a chosen insert changes it (its text kept); No insert clears it', () => {
@@ -113,11 +116,22 @@ test('lookCommand: a look on a chosen insert changes it (its text kept); No inse
 });
 
 test('lookCommand on a line with no insert: a new insert over its kept words; too short is refused in words', () => {
-  assert.deepEqual(lookCommand(doc, { line: 0 }, 'text'), { command: { type: 'insert.set', takeId: TAKE_ID, fromWord: 3, toWord: 6, look: 'text' } });
+  assert.deepEqual(lookCommand(doc, { line: 0 }, 'paper'), { command: { type: 'insert.set', takeId: TAKE_ID, fromWord: 3, toWord: 6, look: 'paper' } });
   assert.equal(lookCommand(doc, { line: 0 }, 'none'), null);
   assert.equal(lookCommand(doc, { line: 1 }, 'text'), null, 'a retake line takes no insert');
   const short = buildDoc({ pkg: withPlan((p) => ({ ...p, wordCuts: [{ takeId: TAKE_ID, ranges: [{ firstWord: 0, lastWord: 5, from: WORDS[0].start, to: WORDS[5].end }] }] })), take: TAKE, rules: RULES });
   assert.match(lookCommand(short, { line: 0 }, 'text').error, /too short/);
+});
+
+test('a new text card says the words under it as he corrected them, whole words, no more than a card holds', () => {
+  const said = (d, sel) => lookCommand(d, sel, 'text').command.text;
+  const heard = [3, 4, 5, 6].map((i) => doc.words[i].text);
+  assert.equal(said(doc, { line: 0 }), heard.join(' '), 'the words before it are cut');
+  const shown = (words) => ({ ...doc, words: doc.words.map((w, i) => (i in words ? { ...w, shown: words[i] } : w)) });
+  assert.equal(said(shown({ 3: 'Kubernetes', 5: '' }), { line: 0 }), `Kubernetes ${heard[1]} ${heard[3]}`);
+  const long = said(shown({ 3: 'a'.repeat(60), 4: 'b'.repeat(59), 5: 'c'.repeat(10) }), { line: 0 });
+  assert.equal(long, `${'a'.repeat(60)} ${'b'.repeat(59)}`);
+  assert.equal(said(doc, { insert: 2 }), [13, 14, 15].map((i) => doc.words[i].text).join(' '), 'a card of another look that has no text yet');
 });
 
 test('stale: a saved cut whose times no longer match the words marks the doc stale ("Your words changed")', () => {

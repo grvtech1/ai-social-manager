@@ -8,8 +8,9 @@ import { pageFormView } from './fx.page.form.view.js';
 const W = FX.web;
 const BLANK = Object.freeze({ key: null, url: '', words: '', pick: '', busy: false, said: '' });
 const NONE = Object.freeze({ sources: Object.freeze([]), taken: Object.freeze([]) });
-const SAID = Object.freeze({ busy: W.busy, capture_blocked: W.blocked, capture_timeout: W.slow });
-export const sayOf = (err) => SAID[err?.code] ?? fill(W.failed, { why: [err?.message, err?.hint].filter(Boolean).join(' ') });
+const SAID = Object.freeze({ busy: W.busy, capture_blocked: W.blocked, capture_login: W.login, capture_timeout: W.slow, fetch_failed: W.away });
+const NOT_OPENED = /net::ERR_/; // the browser's own word for a page it could not open
+export const sayOf = (err) => SAID[err?.code] ?? (NOT_OPENED.test(err?.message) ? W.away : fill(W.failed, { why: [err?.message, err?.hint].filter(Boolean).join(' ') }));
 export const WEB_ADDRESS = /^https?:\/\/\S+$/i;
 
 /**

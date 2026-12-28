@@ -9,6 +9,7 @@ import { changesPanel } from '../public/v5/features/edit/changes.view.js';
 import { speedRows, speedSetCommand } from '../public/v5/features/edit/sound.model.js';
 import { soundPanel } from '../public/v5/features/edit/sound.view.js';
 import { dockView } from '../public/v5/features/edit/dock.view.js';
+import { WAYS } from '../public/v5/strings/en.edit-changes.js';
 
 const doc = buildDoc({ pkg: PKG, take: TAKE, rules: RULES });
 const NOW = Date.parse('2026-12-27T12:00:00.000Z');
@@ -158,12 +159,10 @@ test('the Sound panel draws the speed beside the pauses, and nothing for a video
 // ---- the ways out of a sentence ----
 const dockOf = (video) => String(dockView({ doc, selected: { line: 0 }, video }));
 
-test('a sentence leads to a web page on it; with changes not saved the page waits for Next', () => {
-  const video = { id: 'cnt_1', lines: PKG.takePlan.lines, unsaved: false };
+test('a sentence leads to a web page on it, with changes that are not saved too: his draft goes along', () => {
+  const video = { id: 'cnt_1', lines: PKG.takePlan.lines };
   assert.match(dockOf(video), /href="#\/page\/cnt_1\/s1\?from=edit"[^>]*>Show a web page</);
   assert.doesNotMatch(dockOf(video), /#\/files/, 'his files stand over the words from "Show over these words", so no link leads away to them');
-  const waiting = dockOf({ ...video, unsaved: true });
-  assert.doesNotMatch(waiting, /#\/page\//);
-  assert.match(waiting, /Show a web page: press Next first, it saves your changes/);
+  assert.doesNotMatch(JSON.stringify(WAYS), /Next first/);
   assert.doesNotMatch(dockOf(null), /#\/page/);
 });

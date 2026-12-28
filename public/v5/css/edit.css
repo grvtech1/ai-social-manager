@@ -157,16 +157,20 @@
 .edock .eacts p, .edock .eacts [role="status"] { font-size: var(--fs-help); color: var(--muted); }
 .edock .eacts [role="status"]:empty { display: none; }
 .edock .eacts audio, .edock .eacts video { max-width: 100%; }
-/* the bar over a drag's words */
-.tx .esel { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; line-height: 1.4; }
+/* the strip under the sentence he works on (cut.route.js): what a press does to the chosen words, the one question, why something could not be done. It has its place in the
+   text, and stays inside the window while the text goes by */
+.tx .estrip { position: sticky; top: 8px; bottom: 8px; z-index: 7; display: grid; gap: 8px; width: fit-content; max-width: 100%; margin: 6px 0 10px; padding: 8px 10px; background: var(--cream); border-radius: var(--r); box-shadow: var(--sh-flat); font-size: var(--fs-body); line-height: 1.4; color: var(--ink); }
+.estrip :is(.esel, .esaid) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.estrip .esaid .say { flex: 0 1 auto; min-width: 0; margin: 0; }
+.estrip .confirm { margin: 0; }
 .tx .w.sel { background: rgba(59, 99, 255, .2); outline: 2px solid var(--blue); outline-offset: 0; }
-.tx .w { user-select: none; -webkit-user-select: none; }
+.tx .w { user-select: none; -webkit-user-select: none; scroll-margin-bottom: 80px; } /* the strip's room */
 .tx { font-size: 16.5px; line-height: 1.85; color: var(--ink2); }
 .tx .ln { border-radius: var(--r-ctl); padding: 0 6px; margin: 0 -6px; }
 /* a long transcript: rows outside the screen are not laid out or painted until they come near (still found by Find, focusable and reachable by Tab); 62px is about two lines, remembered per row once seen. The clip margin keeps the larger tap areas of the time and look buttons (.ts::after, .tag::after) inside the row. */
 .tx .ln { content-visibility: auto; contain-intrinsic-size: auto 62px; overflow-clip-margin: 10px; }
 .tx .ln.whole { content-visibility: visible; } /* for a moment, when it is drawn anew above the sentence he is at (doc.redraw.js) */
-.tx .ln + .ln, .tx .edock + .ln, .tx .esel + .ln { margin-top: 8px; }
+.tx .ln + .ln, .tx .edock + .ln, .tx .estrip + .ln { margin-top: 8px; }
 .tx .ln.focus { background: var(--warn-soft); }
 .tx .ts { position: relative; font-family: Mono, monospace; font-size: var(--fs-min); color: var(--faint); margin-right: 8px; vertical-align: 2px; min-width: 30px; display: inline-block; text-align: left; }
 .tx .w { padding: 0 1px; border-radius: var(--r); line-height: 1.5; }
@@ -284,7 +288,9 @@
   .epv .vbar { margin-top: 0; padding-right: 10px; }
   .edoc { order: 2; }
   .eside { order: 3; }
-  .tx .ln { scroll-margin-top: 190px; }
+  .tx :is(.ln, .w) { scroll-margin-top: 190px; }
+  .tx .w { scroll-margin-bottom: 190px; } /* the strip has three rows here */
+  .tx .estrip { top: 176px; z-index: 4; }
   /* with "Ask for changes" or "What changed" open, what plays stands between the player and the sheet (in-sight.js) */
   .edit-page.askopen .tx .ln { scroll-margin-top: calc(35vh + 20px); }
   .edit-page.askopen .tx .w { scroll-margin: calc(35vh + 20px) 0 calc(50vh + 10px); }

@@ -162,7 +162,7 @@ export function registerPresenter(router, ctx) {
   router.post('/api/content/:id/clips/page', async (req, res, { id }) => {
     const b = await readJson(req);
     assertPlanSeen(currentVersion(db, id) ?? {}, b.versionId);
-    ok(res, setScenePage(db, getSettings(), id, { sceneId: String(b.sceneId ?? ''), assetId: String(b.assetId ?? ''), page: b.page ?? {}, show: b.show ? String(b.show) : null }));
+    ok(res, setScenePage(db, getSettings(), id, { sceneId: String(b.sceneId ?? ''), assetId: String(b.assetId ?? ''), page: b.page ?? {}, show: b.show ? String(b.show) : null, later: b.later === true }));
   });
 
   // A look before saving: three frames of the page clip (or motion card) as it will play in this video.

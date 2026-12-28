@@ -1,6 +1,6 @@
 // Captions and sound on the Edit screen: the wiring. Browser only. The two slips under the player, the one panel that stands beside his words (a sheet at the
 // bottom of a phone), the "On screen" row of a sentence, and the caption over the player. Every change is an editor command in the page's own queue.
-//   createCapSound({ root, api, id, state(), change(make, after), openSentence(k), player, onOpen(), above(), signal }) -> { start, draw, paint, dock, slips, typing, at, playing, click, key, close, flush, unsaved }
+//   createCapSound({ root, api, id, state(), change(make, after), openSentence(k), player, onOpen(), above(), signal }) -> { start, draw, paint, dock, slips, written, typing, at, playing, click, key, close, flush, unsaved }
 // player: the page's player { now(), play(), stop(), seek(t) }.
 // above(): his files that stand above him on the player (over.route.js).
 // change(make, after): make() works the command out in the queue's turn, on the newest draft (null = nothing to send); after() runs once it is saved.
@@ -71,6 +71,8 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
   // ---- the "On screen" row ----
   const dock = (k) => String(onScreenView(rowAt(k), { hand: now().look.hand, locked: state().s.draft.stale }));
   const slips = () => (now().look.hand ? {} : slipsOf(now().rows));
+  /** The caption he wrote for sentence k himself; '' when it shows what he says. */
+  const written = (k) => { const row = now().look.hand ? null : rowAt(k); return row && (row.check || row.mark !== undefined) ? row.text : ''; };
 
   /** Draws the words again (`draw`) and gives the field back what he was typing, with the caret. */
   function typing(draw) {
@@ -293,5 +295,5 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
   for (const end of ['pointerup', 'pointercancel']) page.addEventListener(end, () => { down = false; win.setTimeout(settle, 0); }, { capture: true, signal });
 
   page.fonts?.load?.(FONT).then(() => { if (!signal.aborted && state().doc) { known = {}; drawn = { ...drawn, markup: null }; draw(); } }).catch(() => {}); // without it: the same letters, a little bolder
-  return Object.freeze({ draw, paint, dock, slips, typing, start: () => { sound.start(); keep.start(); }, at: (t) => { stage.at(t); sound.at(t); }, playing: (on) => { still = !on; stage.show({ near: still || mode === 'captions' }); sound.playing(on); }, click, key, close, flush, unsaved });
+  return Object.freeze({ draw, paint, dock, slips, written, typing, start: () => { sound.start(); keep.start(); }, at: (t) => { stage.at(t); sound.at(t); }, playing: (on) => { still = !on; stage.show({ near: still || mode === 'captions' }); sound.playing(on); }, click, key, close, flush, unsaved });
 }

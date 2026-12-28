@@ -123,11 +123,12 @@ export function rememberKept(plan, lineIds, decision) {
 /**
  * The lines plan with his decision on one line. 'leave' (or 'drop'): a line no take holds is left out ('leave', or
  * 'drop' when he said so); a line a take holds is dropped ('drop': out of the video until he puts it back), never the
- * last line of its point that is in a take (to drop the point, it comes out of the script). null: a line no take holds
+ * last line of its point that is in a take (to drop the point, it comes out of the script). `whole`: his recording is one
+ * text, so only the last line of the video stays (empty-points.js takes the point out). null: a line no take holds
  * waits for a take again; a dropped line is put back. Deciding what is already so changes nothing. The pieces lose
  * a dropped line at once; the join plans them all again from his takes.
  */
-export function decideLine(plan, lineId, decision) {
+export function decideLine(plan, lineId, decision, { whole = false } = {}) {
   if (plan?.engine !== LINES_ENGINE) throw invalid('This video\'s takes are planned point by point: choose them again to plan them line by line');
   if (decision !== null && !LINE_DECISIONS.includes(decision)) throw invalid('A line is left out ("leave" or "drop"), or put back / waits for a take (null)');
   const line = plan.lines.find((l) => l.id === lineId);
@@ -142,10 +143,11 @@ export function decideLine(plan, lineId, decision) {
     return swap({ ...without(line, 'decision'), status: 'kept', why: 'put back by you' });
   }
   if (line.status === 'dropped') return plan;
-  const keptInPoint = plan.lines.filter((l) => l.sceneId === line.sceneId && l.status === 'kept');
-  if (keptInPoint.length <= 1) {
+  const others = plan.lines.filter((l) => l !== line && l.status === 'kept' && (whole || l.sceneId === line.sceneId));
+  if (!others.length) {
+    if (whole) throw invalid('Your video needs at least one sentence. Put another one back first, or cut fewer.', { rule: 'lastSentence' });
     const n = [...new Set(plan.lines.map((l) => l.sceneId))].indexOf(line.sceneId) + 1;
-    throw invalid(`That is the only line of point ${n} in your takes: to take the point out, remove it from the script (AI Edit → Storyboard)`);
+    throw invalid(`That is the only line of point ${n} in your takes: to take the point out, remove it from the script (AI Edit → Storyboard)`, { rule: 'onlyOfPoint', point: n });
   }
   const next = swap({ ...line, status: 'dropped', decision: 'drop', why: 'left out by you' });
   return { ...next, pieces: (plan.pieces ?? []).map((p) => ({ ...p, lineIds: p.lineIds.filter((id) => id !== lineId) })).filter((p) => p.lineIds.length) };

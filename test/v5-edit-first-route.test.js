@@ -225,7 +225,7 @@ test('Next goes on; after the last line it is the end', async (t) => {
   assert.match(slip(page), /7 lines out\./);
 });
 
-test('"Hear what I cut" plays every line that is out and changes nothing; one line can be heard in its place', async (t) => {
+test('"Hear what I cut" plays every line the app took out and changes nothing; one line can be heard in its place', async (t) => {
   const page = await openFirst(t);
   await page.click({ first: 'hear:out' });
   assert.match(slip(page), /Hearing 1 of 3\. These lines are out\./);

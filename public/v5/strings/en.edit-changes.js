@@ -133,5 +133,4 @@ export const CHANGES = Object.freeze({
 /** The ways out of one sentence (its dock). */
 export const WAYS = Object.freeze({
   page: 'Show a web page',
-  pageLater: 'Show a web page: press Next first, it saves your changes',
 });

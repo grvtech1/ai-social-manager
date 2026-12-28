@@ -1,6 +1,6 @@
 // The first edit as he sees it (the plan's cuts, marks and tellings, src/content/recording-package.js), read from the
 // document of the Edit screen. Pure: what the slip says, which lines a press cuts, where the paper was cut, and which
-// sentences have other tellings. What the server refuses (the last sentence of a point) is never promised here.
+// sentences have other tellings. What the server refuses (the last sentence of the video) is never promised here.
 import { outputClock } from './clock.model.js';
 
 export const HEAR_RATE = 1.5; // what he listens to plays this fast
@@ -24,17 +24,14 @@ function lengthWhen(doc, rate, kept) {
   return outputClock({ ...doc, words }, { ...rate, order }).end;
 }
 
-/** The asked lines that can leave: a point always keeps one sentence, and a line that carries an insert is his choice. */
+/** The asked lines that can leave: the video always keeps one sentence, and a line that carries an insert is his choice. */
 function askedLines(doc, plan) {
-  const scene = new Map((plan.lines ?? []).map((l) => [l.id, l.sceneId]));
-  const left = new Map();
-  for (const l of doc.lines) if (l.kind === 'kept') left.set(scene.get(l.id), (left.get(scene.get(l.id)) ?? 0) + 1);
+  let left = doc.lines.filter((l) => l.kind === 'kept').length;
   const byId = new Map(doc.lines.map((l) => [l.id, l]));
   return ['again', 'side', 'fact'].flatMap((ask) => (plan.marks ?? []).filter((m) => m.ask === ask && !m.kept).flatMap((m) => {
     const line = byId.get(m.lineId);
-    const point = scene.get(m.lineId);
-    if (line?.kind !== 'kept' || line.inserts.length || left.get(point) < 2) return [];
-    left.set(point, left.get(point) - 1);
+    if (line?.kind !== 'kept' || line.inserts.length || left < 2) return [];
+    left -= 1;
     return [{ ask, line, mark: m }];
   }));
 }
@@ -98,7 +95,7 @@ function tellingsOf(doc, plan, wordsOf, asked) {
 /**
  * { doc, plan (as the screen reads it), clock (the screen's), rate (what an estimate goes by, clock.route.js options), wordsOf } -> null when the video
  * has no first edit (or one take of which nothing was cut or asked: that is the plain screen), else, frozen:
- * { before, now, about (now is an estimate), takes, byRules, questions, asks: { [k]: kind }, scissors, out: { n, parts, pauses, hear, ks } (its three counts are the number on the tab Cuts), tellings, over, nothing }.
+ * { before, now, about (now is an estimate), takes, byRules, questions, asks: { [k]: kind }, scissors, out: { n, mine, parts, pauses, hear, ks } (n, parts and pauses are the number on the tab Cuts; mine of the n lines he cut himself, hear and ks are the others), tellings, over, nothing }.
  */
 export function firstModel({ doc, plan, rate, clock = outputClock(doc, rate), wordsOf }) {
   if (!isFirstEdit(plan)) return null;
@@ -109,6 +106,7 @@ export function firstModel({ doc, plan, rate, clock = outputClock(doc, rate), wo
   const asked = askedLines(doc, plan);
   const scissors = scissorsOf(doc, plan);
   const cut = scissors.flatMap((s) => s.lines);
+  const byApp = cut.filter((l) => l.why !== 'you');
   const ids = new Set(asked.map((a) => a.line.id));
   const least = lengthWhen(doc, rate, (w, line) => w.kept && !ids.has(line.id));
   return Object.freeze({
@@ -118,7 +116,7 @@ export function firstModel({ doc, plan, rate, clock = outputClock(doc, rate), wo
     questions: questionsOf(doc, plan, rate),
     asks: Object.fromEntries(asked.map((a) => [a.line.k, a.ask])),
     scissors,
-    out: { n: cut.length, parts: doc.cutRanges.length, pauses: doc.pauses.length, hear: total(cut.map((l) => l.seconds)) / HEAR_RATE, ks: cut.map((l) => l.k) },
+    out: { n: cut.length, mine: cut.length - byApp.length, parts: doc.cutRanges.length, pauses: doc.pauses.length, hear: total(byApp.map((l) => l.seconds)) / HEAR_RATE, ks: byApp.map((l) => l.k) },
     tellings: tellingsOf(doc, plan, wordsOf, ids),
     over: least > MAX_SECONDS ? Math.ceil(now - MAX_SECONDS) : 0,
     nothing: untouched && !cut.length && !doc.pauses.length && !doc.cutRanges.length,

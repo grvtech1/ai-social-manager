@@ -23,6 +23,7 @@ import { historyContext } from './edit-history-context.js';
 import { bakedNotice } from './baked.js';
 import { assertReelFile, finishedReelOf, keepReel } from './finished-reel.js';
 import { withChangedFiles } from './line-facts.js';
+import { withoutEmptyPoints } from './empty-points.js';
 import { insertNotes } from './insert-notes.js';
 import { assertPlaceFree, measureOver, overFile } from './over-words.js';
 import { looseEndNotes } from './loose-end-notes.js';
@@ -37,7 +38,7 @@ function readRow(db, id) { return db.get('SELECT * FROM edit_drafts WHERE conten
 /** `insertNotes` (why a card of the draft is not in the video): computed on every read of the draft, never saved; absent when there is nothing to say. */
 function cardNotes(db, row, project, version) {
   if (!db || row.base_version_id !== version?.id || !project.package.editSettings?.inserts?.length) return {};
-  const notes = insertNotes({ db, settings: getSettings(db), version, pkg: project.package, contentId: row.content_id });
+  const notes = insertNotes({ db, settings: getSettings(db), version, pkg: withoutEmptyPoints(project.package), contentId: row.content_id });
   return notes.length ? { insertNotes: notes } : {};
 }
 
@@ -271,7 +272,7 @@ function applyChecked(db, id, project, command, prepared, author = 'owner') {
   const result = applyEditorCommand(project, command, { ...commandContext(db, id, command, prepared,project), author });
   if (command.type === 'insert.set' && command.file) {
     const pkg = result.project.package;
-    assertPlaceFree({ db, settings: getSettings(db), pkg }, pkg.editSettings.inserts.find((i) => i.takeId === command.takeId && i.fromWord === command.fromWord));
+    assertPlaceFree({ db, settings: getSettings(db), pkg: withoutEmptyPoints(pkg) }, pkg.editSettings.inserts.find((i) => i.takeId === command.takeId && i.fromWord === command.fromWord));
   }
   return result;
 }
@@ -488,7 +489,7 @@ export function applyEditorDraft(db,settings,id,rev,{make=null}={}) {
     assertNoMutatingJob(db,id);
     assertMusic(db,id,draft.project.package.editSettings?.music);
     const anchored = withAnchoredLegacyCues(db, previous, draft.project.package); // old captions that map exactly get their anchor now
-    const edited = withChangedFiles(db, previous.package, anchored, id); // a replaced clip brings its own credit
+    const edited = withChangedFiles(db, previous.package, withoutEmptyPoints(anchored), id); // a point of his recording he cut all of leaves the video here; a replaced clip brings its own credit
     // The pause rule is written down with an edit that is joined again; with any other it would ask for a join of its own.
     const nextPackage = takesChanged(previous.package, edited) ? withPauseRule(db, edited, previous) : edited;
     // A previous editor join is derived media for its immutable version. Carry it into the next

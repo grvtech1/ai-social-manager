@@ -31,6 +31,8 @@ export const FIRST = Object.freeze({
   listen: 'Listen',
   outLines: '{n} lines',
   outLinesOne: '1 line',
+  outMine: ' ({n} cut by you)',
+  outMineAll: ' (cut by you)',
   outParts: '{n} parts of lines',
   outPartsOne: '1 part of a line',
   outPauses: '{n} long pauses',

@@ -39,12 +39,12 @@ function withPoint(method, letters, cueLetters = 0) {
 }
 const paths = (pkg) => (validatePackage(pkg).issues ?? []).map((i) => i.path);
 
-test('a video made from his recording holds 1,600 letters in a point and a cue of 2,400', () => {
-  assert.deepEqual(paths(withPoint('manual', 1600)), []);
-  assert.ok(paths(withPoint('manual', 1601)).includes('scenes.1.narration'));
-  assert.ok(withPoint('manual', 1500, 2300).scenes[1].delivery.cue.length > 2000);
-  assert.deepEqual(paths(withPoint('manual', 1500, 2300)), []);
-  assert.ok(paths(withPoint('manual', 1500, 2500)).includes('scenes.1.delivery.cue'));
+test('in a video made from his recording one point can hold the whole talk: 16,500 letters, and a cue of 25,000', () => {
+  assert.deepEqual(paths(withPoint('manual', 16500)), []);
+  assert.ok(paths(withPoint('manual', 16501)).includes('scenes.1.narration'));
+  assert.ok(withPoint('manual', 16000, 24000).scenes[1].delivery.cue.length > 23000);
+  assert.deepEqual(paths(withPoint('manual', 16000, 24000)), []);
+  assert.ok(paths(withPoint('manual', 16000, 25200)).includes('scenes.1.delivery.cue'));
 });
 
 test('every other video keeps 400 letters in a point and a cue of 700', () => {

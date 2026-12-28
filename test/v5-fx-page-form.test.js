@@ -174,3 +174,66 @@ test('a marker line on words with a close-up is offered that page and asks only 
   assert.equal(captured.length, 0);
   assert.deepEqual([p.sent[0].effect, p.sent[0].params.from], ['marker', { assetId: 'ast_old', text: 'seed coat' }]);
 });
+
+for (const effect of ['marker', 'circle']) {
+  test(`a ${effect} on words without a web page: the panel asks which page, and the page brings its close-up along in one step`, async () => {
+    const { p, captured } = await asking({}, effect);
+    assert.ok(shown(p).includes('It draws on a web page. Which page?'), 'said where he pressed');
+    assert.ok(shown(p).includes('data-fx-page="url"'), 'with the link field right there');
+    assert.doesNotMatch(shown(p), /\bMake\b/);
+    await give(p, LINK, 'the water out');
+    assert.equal(captured.length, 1);
+    assert.equal(p.sent.length, 1, 'one step, so one Undo');
+    const from = { assetId: 'ast_new', text: 'the water out' };
+    assert.deepEqual(p.sent[0].map((c) => [c.type, c.effect, c.params.from, c.firstWord, c.lastWord]), ['page', effect].map((name) => ['effect.set', name, from, at('Water'), at('slowly.')]));
+  });
+}
+
+test('a line whose close-up cannot stand there: the reason is in the panel, his link and his words stay, and nothing is added', async () => {
+  const other = { ...withPage, params: { from: { assetId: 'ast_old', text: 'until spring' } } };
+  const { p } = await asking({ effects: [other] }, 'marker');
+  await give(p, LINK, 'the water out'); // another page than the one that is up on these words
+  assert.equal(p.sent.length, 0);
+  assert.ok(shown(p).includes(FX.web.otherUp));
+  assert.ok(shown(p).includes(`value="${LINK}"`) && shown(p).includes('value="the water out"'));
+});
+
+test('a line that lost its page: the page he gives in its settings brings the close-up along, in one step', async () => {
+  const served = pageServer();
+  const bare = { id: 'fx1', effect: 'marker', v: 1, anchor: { ...anchored('Water'), lastWord: at('slowly.') }, params: {} };
+  const p = screen({ effects: [bare], server: served.server, image: Picture });
+  await p.open();
+  await turn();
+  assert.ok(shown(p).includes('data-fx-page="url"'), 'the link field is open');
+  await give(p, LINK, 'the water out');
+  const from = { assetId: 'ast_new', text: 'the water out' };
+  assert.equal(p.sent.length, 1);
+  assert.deepEqual(p.sent[0].map((c) => [c.id ?? c.effect, c.params]), [['fx1', { from }], ['page', { from }]]);
+});
+
+test('a saved look of a line, on words without a web page, asks for the page too and keeps the look', async () => {
+  const served = pageServer();
+  const p = screen({ effects: [], looks: [{ id: 'lk1', name: 'Red line', effect: 'marker', params: { colour: 'red' } }], server: served.server, image: Picture });
+  await p.outside({ fxline: '1' });
+  await turn();
+  await p.press({ fxLook: 'lk1' });
+  await turn();
+  assert.equal(p.sent.length, 0);
+  assert.ok(shown(p).includes('It draws on a web page. Which page?'));
+  await give(p, LINK, 'the water out');
+  assert.deepEqual(p.sent[0].map((c) => [c.effect, c.params.colour, c.params.from.assetId]), [['page', undefined, 'ast_new'], ['marker', 'red', 'ast_new']]);
+});
+
+test('no connection, and a page behind a login: it says so, and he can press again', async () => {
+  const said = async (error) => {
+    const { p } = await asking({ capture: Object.assign(new Error(error.message), error) });
+    await give(p, LINK, 'the water out');
+    assert.equal(p.sent.length, 0);
+    assert.ok(shown(p).includes(FX.web.get) && !shown(p).includes(FX.web.getting));
+    return p.say.textContent;
+  };
+  const away = 'The page did not open. Check the link and your internet connection, then press "Get the page" again.';
+  assert.equal(await said({ code: 'fetch_failed', message: 'Could not resolve example.org' }), away);
+  assert.equal(await said({ code: 'capture_failed', message: 'The page did not load (net::ERR_INTERNET_DISCONNECTED)' }), away);
+  assert.equal(await said({ code: 'capture_login', message: 'This page asks for a login' }), 'This page opens only after a login, so the app cannot take it. Paste the link of a page that opens without one.');
+});

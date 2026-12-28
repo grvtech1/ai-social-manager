@@ -11,6 +11,7 @@ import { splitFrame } from '../media/slides.js';
 import { savedTranscript } from '../media/transcript.js';
 import { getEditorDraft } from './edit-drafts.js';
 import { isMoving, OVER_KINDS, overAssetIds } from './edit-inserts.js';
+import { withoutEmptyPoints } from './empty-points.js';
 import { cursorOf, matcher, metaOf, olderThan } from './files-list.js';
 import { isAiFile, labelOf } from './line-facts.js';
 import { fileHere, PLACE_WORDS, placeReader } from './over-words.js';
@@ -94,7 +95,7 @@ function takenAt(db, settings, contentId, pkg, { takeId, fromWord, toWord }) {
  * toWord } or none; `url(file)` its address. A file: { id, kind, name, addedAt, moving, seconds, ai, label, url, why? }.
  */
 export function overChoices(db, settings, contentId, { words = {}, q = '', after = '' }, url) {
-  const pkg = getEditorDraft(db, contentId).project.package;
+  const pkg = withoutEmptyPoints(getEditorDraft(db, contentId).project.package);
   const item = (row) => itemOf(db, settings, row, url);
   const { lay, room } = layOf(db, settings, contentId, pkg);
   return {

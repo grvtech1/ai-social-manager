@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { GAP, createRoll, takesUsed } from '../public/v5/features/edit/roll.model.js';
 import { readable, readableEditor, sendable, TWO_TAKES } from '../public/v5/features/edit/roll.plan.model.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
-import { selectionCommand } from '../public/v5/features/edit/selection.model.js';
+import { selectionOf } from '../public/v5/features/edit/selection.model.js';
 import { A, B, C, TAKES, PKG, ROLL, madeUp, said } from './v5-edit-roll-fixture.js';
 
 const roll = createRoll({ pkg: PKG, takes: TAKES, roll: ROLL });
@@ -102,7 +102,8 @@ test('the plan is read in screen numbers: one screen take, no pause chip over a 
 
 test('a cut over two takes is one command per take, with each take\'s own numbers', () => {
   const doc = buildDoc({ pkg: readable(PKG, roll), take: roll.take, rules: { long: 0.8, keep: 0.3 } });
-  const { command } = selectionCommand(doc, { from: 16, to: 18 }); // "here." of take A and "Then press" of take B
+  const [command, ...more] = selectionOf(doc, { from: 16, to: 18 }).step.commands; // "here." of take A and "Then press" of take B
+  assert.deepEqual(more, []);
   assert.deepEqual(command, { type: 'words.cut', takeId: 'roll', ranges: [{ firstWord: 16, lastWord: 18 }], cut: true });
   assert.deepEqual(sendable(command, roll, PKG), [
     { type: 'words.cut', takeId: 'ta', ranges: [{ firstWord: 12, lastWord: 12 }], cut: true },

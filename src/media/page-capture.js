@@ -39,6 +39,10 @@ const LOCAL_SUFFIX = /(^|\.)(localhost|local|internal|lan|home\.arpa)$/;
 const BOT_WALL = /(captcha|human verification|(verify|confirm) (that )?you('re| are) (a )?human|are you (a )?(robot|human)|you('re| are) not a (ro)?bot|complete the security check|performing security verification|checking (your browser|if the site connection is secure)|just a moment\.\.\.|access denied|you have been blocked|request blocked|attention required|unusual traffic|enable javascript and cookies to continue|press (and|&) hold)/i;
 // A bot wall is a short page; the region of a real article holds far more words than this.
 const BOT_WALL_WORDS = 80;
+// A page behind a login shows the login in its place: a short page too, and its title or a password field says so.
+const LOGIN_TITLE = /\b(log|sign)[ -]?in\b/i;
+const LOGIN_ADDRESS = /(^|[./_-])(log|sign)[_-]?in([./_-]|$)|^accounts\./i;
+const LOGIN_WORDS = 120;
 const RIGHTS_NOTE = 'Screenshot of a public web page, shown briefly as a cited source (news reporting and commentary). The source is named on screen and in the description.';
 
 /**
@@ -50,6 +54,13 @@ export function isBotWall(capture) {
   if (!Array.isArray(words) || words.length >= BOT_WALL_WORDS) return false;
   const text = words.map((w) => (Array.isArray(w) ? w[0] : w?.text) ?? '').join(' ');
   return BOT_WALL.test(String(title ?? '')) || BOT_WALL.test(text);
+}
+
+/** True when a login stands where the page `asked` for should be. A login page he gave the address of is the page itself. */
+export function isLoginWall({ asked = '', title = '', words = [], password = false }) {
+  if (words.length >= LOGIN_WORDS || !(password || LOGIN_TITLE.test(title))) return false;
+  const { hostname, pathname } = new URL(asked);
+  return !LOGIN_ADDRESS.test(hostname + pathname);
 }
 
 /** Whether the capture lets a request from the page through: 'continue' or 'block'. */
@@ -305,7 +316,8 @@ function collectPage(o) {
       return [r.left, r.top + scrollY - y0, r.width, r.height, (e.innerText || e.value || e.getAttribute('aria-label') || '').trim()];
     })
     .filter((b) => b[4] && b[4].length <= 60 && b[2] >= 4 && b[3] >= 4 && b[1] < height && b[1] + b[3] > 0);
-  return { words, blocks, images, fields, buttons, truncated, finalUrl: location.href, title: document.title };
+  const password = all('input[type="password"]').some(vis);
+  return { words, blocks, images, fields, buttons, password, truncated, finalUrl: location.href, title: document.title };
 }
 
 // ---------- the capture ----------
@@ -391,6 +403,9 @@ export async function capturePage({ url, out, top = null, height = CAPTURE_HEIGH
     if (!allowFile) await verifyUrl(raw.finalUrl);
     if (isBotWall({ title: raw.title, words: raw.words })) {
       throw new AppError('capture_blocked', 'This site does not let automated browsers in', { status: 422, hint: 'Use another source for this fact, or take a screenshot yourself and upload it.' });
+    }
+    if (isLoginWall({ asked: url, ...raw })) {
+      throw new AppError('capture_login', 'This page opens only after a login', { status: 422, hint: 'Use a page that opens without one, or take a screenshot yourself and upload it.' });
     }
     const shot = await send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: region.y0, width, height: region.height, scale: 1 }, captureBeyondViewport: true, fromSurface: true });
     fs.writeFileSync(out, Buffer.from(shot.data, 'base64'));

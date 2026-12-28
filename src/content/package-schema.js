@@ -7,9 +7,13 @@ import { answerRefSchema, hookChoiceSchema } from './hook-answer.js';
 import { isRecordingOrigin } from './recording-origin.js';
 
 // What one point may say, in letters, and how many lines and pieces a take plan holds. A video made from his recording
-// keeps a long talk whole; every other video keeps the shorter limits (validatePackage).
+// keeps a long talk whole: its points are filled up to FULL_POINT, and one point can hold all of them, when he cut the
+// others down to nothing (empty-points.js). Every other video keeps the shorter limits (validatePackage).
 export const POINT_LIMITS = Object.freeze({ narration: 400, cue: 700, lines: 200, pieces: 120 });
-export const RECORDING_LIMITS = Object.freeze({ narration: 1600, cue: 2400, lines: 400, pieces: 400 });
+export const FULL_POINT = Object.freeze({ narration: 1600, cue: 2400 });
+export const RECORDING_LIMITS = Object.freeze({ narration: 16500, cue: 25000, lines: 400, pieces: 400 });
+/** The fewest points of a video that is not made from his recording. */
+const MIN_POINTS = 3;
 
 export const CLAIM_TYPES = ['confirmed_fact', 'vendor_claim', 'demonstrated_result', 'prediction', 'rumor', 'advice'];
 export const MEDIA_LABELS = ['Real screen recording', 'Real screenshot', 'Illustration', 'AI-generated illustration'];
@@ -492,7 +496,7 @@ export const packageSchema = z.object({
   // His pick, recorded when he chooses a hook: offer, text, answer link, revision, format (src/content/hook-answer.js).
   hookChoice: hookChoiceSchema.nullable().optional(),
   hookRationale: text(300),
-  scenes: z.array(sceneSchema).min(3).max(10),
+  scenes: z.array(sceneSchema).min(1).max(10),
   // essential = the narration depends on the recording (e.g. a live test); no approval without it.
   demo: z.object({ required: z.boolean(), instructions: z.array(text(200)).max(8), essential: z.boolean().optional() }),
   cta: z.object({ text: text(120), action: z.enum(['follow', 'subscribe', 'comment', 'save', 'share']) }),
@@ -618,15 +622,16 @@ export const packageSchema = z.object({
   })).max(40).optional(),
 });
 
-/** What is longer than a video not made from his recording may have (the schema itself holds the recording limits). */
-function overLong({ scenes, takePlan }) {
+/** Where a video not made from his recording is too short or too long (the schema itself holds the recording limits). */
+function outOfLimits({ scenes, takePlan }) {
+  const few = scenes.length < MIN_POINTS ? [{ path: 'scenes', message: `Too small: expected array to have >=${MIN_POINTS} items` }] : [];
   const texts = scenes.flatMap((s, i) => [['narration', s.narration, POINT_LIMITS.narration], ['delivery.cue', s.delivery?.cue, POINT_LIMITS.cue]]
     .filter(([, value, max]) => (value?.length ?? 0) > max)
     .map(([key, , max]) => ({ path: `scenes.${i}.${key}`, message: `Too big: expected string to have <=${max} characters` })));
   const lists = [['lines', POINT_LIMITS.lines], ['lineChoices', POINT_LIMITS.lines], ['pieces', POINT_LIMITS.pieces]]
     .filter(([key, max]) => (takePlan?.[key]?.length ?? 0) > max)
     .map(([key, max]) => ({ path: `takePlan.${key}`, message: `Too big: expected array to have <=${max} items` }));
-  return [...texts, ...lists];
+  return [...few, ...texts, ...lists];
 }
 
 export function validatePackage(pkg) {
@@ -635,7 +640,7 @@ export function validatePackage(pkg) {
     return { ok: false, issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) };
   }
   const p = parsed.data;
-  const issues = isRecordingOrigin(p) ? [] : overLong(p);
+  const issues = isRecordingOrigin(p) ? [] : outOfLimits(p);
   const sourceIds = new Set(p.sources.map((s) => s.id));
   const claimIds = new Set(p.claims.map((c) => c.id));
   for (const c of p.claims) {

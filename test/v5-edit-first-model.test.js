@@ -10,7 +10,7 @@ import { BY_MODEL, BY_RULES } from '../src/content/recording-package.js';
 import { planStoryJoin } from '../src/content/story-plan.js';
 import { FPS, HOP } from '../src/edit/cut.js';
 import { answerCommands, everythingBack, firstModel, isFirstEdit, lostMarks, tellingCommands } from '../public/v5/features/edit/first.model.js';
-import { outText } from '../public/v5/features/edit/first.view.js';
+import { outText, slipView } from '../public/v5/features/edit/first.view.js';
 import { countOf } from '../public/v5/features/edit/doc.view.js';
 import { ANSWER, TAKES, editorTakes, firstPackage, takesAnswer } from './v5-edit-first-fixture.js';
 import { freshDb, settingsFor } from './helpers.js';
@@ -96,15 +96,16 @@ test('scissor lines: one per place, each cut line with its reason', () => {
   assert.ok(screen(run(PKG, [{ type: 'line.decision', lineId: mine, decision: 'drop' }])).model.scissors.some((x) => x.lines.some((l) => l.id === mine && l.why === 'you')));
 });
 
-test('the last sentence of a point is never promised: the server would refuse the whole press', () => {
-  const scene = PKG.takePlan.lines.find((l) => l.id === PKG.takePlan.marks.find((m) => m.ask === 'again').lineId).sceneId;
-  const stays = PKG.takePlan.lines.filter((l) => l.sceneId === scene && l.status === 'kept' && !PKG.takePlan.marks.some((m) => m.lineId === l.id));
-  let pkg = run(PKG, stays.map((l) => ({ type: 'line.decision', lineId: l.id, decision: 'drop' })));
-  for (const kind of ['again', 'side']) {
+test('only the last sentence of the video is never promised: the server would refuse the whole press', () => {
+  const kept = (pkg) => pkg.takePlan.lines.filter((l) => l.status === 'kept');
+  const asked = PKG.takePlan.marks.map((m) => m.lineId);
+  let pkg = run(PKG, kept(PKG).filter((l) => !asked.includes(l.id)).map((l) => ({ type: 'line.decision', lineId: l.id, decision: 'drop' })));
+  assert.ok(kept(pkg).length > 1);
+  for (const kind of ['again', 'side', 'fact']) {
     const q = screen(pkg).model.questions.find((x) => x.kind === kind);
     if (q) pkg = run(pkg, answerCommands({ drop: q.ids })); // throws when the server refuses
   }
-  assert.ok(pkg.takePlan.lines.some((l) => l.sceneId === scene && l.status === 'kept'));
+  assert.equal(kept(pkg).length, 1, 'every other one was asked about, also where it was the only one of its point');
 });
 
 test('three tellings of one sentence: which one stands, and another one in its place', () => {
@@ -134,8 +135,22 @@ test('what is out: lines, parts of lines and long pauses, together the number on
   assert.equal(sum({ doc: cut, model: own }).parts, 1, 'words he cut inside a line');
 });
 
+test('what he cut himself is named as his, and what the app cut can be heard: only that', () => {
+  const first = screen(PKG).model.out;
+  assert.deepEqual([first.n, first.mine, first.ks.length], [3, 0, 3]);
+  const his = screen(PKG).doc.lines.filter((l) => l.kind === 'kept' && !screen(PKG).model.asks[l.k]).slice(0, 2);
+  const { model } = screen(run(PKG, answerCommands({ drop: his.map((l) => l.id) })));
+  assert.deepEqual([model.out.n, model.out.mine], [5, 2]);
+  assert.deepEqual([model.out.ks, model.out.hear], [first.ks, first.hear], 'the length beside it is the one of the lines it plays');
+  const alone = { ...model, questions: [], out: { ...model.out, n: 2, mine: 2, ks: [], hear: 0 } };
+  assert.doesNotMatch(String(slipView(alone, { hear: 'on' })), /Hear what I cut/, 'nothing of the app is out: nothing to hear');
+  assert.match(String(slipView({ ...model, questions: [] }, { hear: 'on' })), /5 lines \(2 cut by you\)/);
+});
+
 test('what is out, in words: only what there is, one or many', () => {
-  const say = (n, parts, pauses, all) => outText({ n, parts, pauses }, all);
+  const say = (n, parts, pauses, all, mine = 0) => outText({ n, mine, parts, pauses }, all);
+  assert.equal(say(11, 0, 18, true, 4), '11 lines (4 cut by you) and 18 long pauses are out in all.');
+  assert.equal(say(2, 0, 0, false, 2), '2 lines (cut by you) are out.');
   assert.equal(say(11, 0, 18, true), '11 lines and 18 long pauses are out in all.');
   assert.equal(say(11, 2, 18, true), '11 lines, 2 parts of lines and 18 long pauses are out in all.');
   assert.equal(say(3, 0, 0), '3 lines are out.');

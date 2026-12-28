@@ -38,7 +38,7 @@ export function createQuestions({ calls, id, ui, set, rev, page, into, select, h
     drawBands();
     return run(async () => {
       try { apply(await calls.reset(id, rev())); set({ staleWords: false, offer: null, fails: [], unsure: false }); } finally { set({ resetBusy: false }); }
-    }, { retry: false }).finally(() => { if (here()) sensibleFocus(); }); // the yes button and the Reset band are gone
+    }, { retry: false, head: true }).finally(() => { if (here()) sensibleFocus(); }); // the yes button and the Reset band are gone
   };
   // The draft cannot be read, so there is no screen yet: reset it with the revision the server named, then open the edit. `damaged` is cleared only once
   // the edit has opened. When the reset worked but the opening failed, the page offers Reload (never a second Reset: the old rev is gone).

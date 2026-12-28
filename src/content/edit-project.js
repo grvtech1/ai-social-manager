@@ -95,14 +95,22 @@ export function checkedPackage(pkg) {
 }
 /** What the draft tells him about the package: its edit notes and the sentences of the captions to check. */
 const noticesOf=(pkg)=>[...(pkg.editNotes??[]).map(n=>n.message),...captionNotices(pkg)];
-/** One line of `lines.decision`: the checks of `line.decision`; a refusal names the line. */
+/** The plan with one line decided. His recording may lose any sentence but the last one; a script keeps one of each point, and the page offers the script then. */
+function decided(pkg, takePlan, lineId, decision) {
+  if (decision) assertNoInsertOnLine(pkg, lineId);
+  try {
+    return decideLine(takePlan, lineId, decision, { whole: isRecordingOrigin(pkg) });
+  } catch (err) {
+    throw err.details?.rule === 'onlyOfPoint' ? invalid(`This is the only sentence of point ${err.details.point} of your script.`, err.details) : err;
+  }
+}
+/** The same for one line of `lines.decision`: a refusal names the line, but a rule of the whole video does not. */
 function decideNamed(pkg, takePlan, lineId, decision) {
   try {
-    if (decision) assertNoInsertOnLine(pkg, lineId);
-    return decideLine(takePlan, lineId, decision);
+    return decided(pkg, takePlan, lineId, decision);
   } catch (err) {
     const line = takePlan.lines?.find((l) => l.id === lineId);
-    throw line ? invalid(`"${line.text.slice(0, 60)}": ${err.message}`) : err;
+    throw line && !err.details?.rule ? invalid(`"${line.text.slice(0, 60)}": ${err.message}`) : err;
   }
 }
 
@@ -202,12 +210,11 @@ export function applyEditorCommand(project, input, context = {}) {
       break;
     }
     case 'line.decision':
-      if (command.decision) assertNoInsertOnLine(pkg, command.lineId);
-      pkg.takePlan = rememberKept(decideLine(plan(pkg), command.lineId, command.decision), [command.lineId], command.decision);
+      pkg.takePlan = rememberKept(decided(pkg, plan(pkg), command.lineId, command.decision), [command.lineId], command.decision);
       break;
     case 'lines.decision': {
-      const decided = command.lineIds.reduce((takePlan, lineId) => decideNamed(pkg, takePlan, lineId, command.decision), plan(pkg));
-      pkg.takePlan = rememberKept(decided, command.lineIds, command.decision);
+      const takePlan = command.lineIds.reduce((p, lineId) => decideNamed(pkg, p, lineId, command.decision), plan(pkg));
+      pkg.takePlan = rememberKept(takePlan, command.lineIds, command.decision);
       break;
     }
     case 'take.switch': {

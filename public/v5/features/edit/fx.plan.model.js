@@ -52,14 +52,16 @@ export function punchZooms(sceneStarts, cuts, total) {
 
 /**
  * What the video holds besides him: { splits, covers: [{ startFrame, frames, cardOf?, sceneId }], busy, sceneStarts }.
- * A face-first video puts a web page, a clip or a cutaway over the whole picture for its point.
+ * A face-first video puts a web page, a clip or a cutaway over the whole picture for its point. `recording`: he can cut all
+ * of a point there, and the next one opens the video (src/content/empty-points.js).
  */
-function layoutOf(pkg, settings, words, total) {
+function layoutOf({ recording }, pkg, settings, words, total) {
   const scenes = pkg?.scenes ?? [];
   const layout = pkg?.presenter?.layout ?? settings?.presenter?.cameraLayout ?? 'face';
   const firstAt = new Map();
   for (const w of words) if (!firstAt.has(w.sceneId)) firstAt.set(w.sceneId, w.start);
   const here = scenes.filter((s) => firstAt.has(s.id));
+  const opens = scenes[0]?.role === 'hook' ? (recording ? here : scenes)[0] : null;
   const sceneStarts = here.map((s, k) => (k ? firstAt.get(s.id) : 0));
   const out = { splits: [], covers: [], busy: [], sceneStarts };
   if (layout === 'split') return { ...out, splits: [{ startFrame: 0, frames: Math.round(total * FPS) }] };
@@ -67,7 +69,7 @@ function layoutOf(pkg, settings, words, total) {
     const [from, to] = [sceneStarts[k], sceneStarts[k + 1] ?? total];
     const kind = scene.broll?.kind;
     const filled = Boolean(scene.broll?.assetId) && (kind === 'page' || MOVING.has(kind));
-    const opening = scene.id === scenes[0]?.id && scene.role === 'hook';
+    const opening = scene === opens;
     const split = layout === 'mixed' && (scene.layout === 'split' || (MOVING.has(kind) && filled));
     if (opening) out.busy.push({ what: 'The opening title', ...range(from, Math.min(to, HOOK_SECONDS)) });
     if (split) out.splits.push(range(from, to));
@@ -115,7 +117,7 @@ export function previewPlan(engine, { doc, clock, pkg, settings, place: his = nu
   const total = clock.end;
   const frames = Math.round(total * FPS);
   const cuts = takeCuts(clock);
-  const layout = layoutOf(pkg, settings, words, total);
+  const layout = layoutOf(doc, pkg, settings, words, total);
   const zooms = settings?.presenter?.jumpZoom ? punchZooms(layout.sceneStarts, cuts, total) : [];
   const head = headFrom(place);
   const cutOut = Boolean(settings?.production?.footageHim);

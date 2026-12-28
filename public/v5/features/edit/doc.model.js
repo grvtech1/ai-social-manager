@@ -1,16 +1,17 @@
 // App v5 P1C (PR C4): the Edit screen's document. Pure and immutable: the draft package and the take's words in, frozen
-// lines, words, pause chips and inserts out, and the editor command a click sends (words.cut, line.decision, insert.*).
+// lines, words, pause chips and inserts out, and the command of a look (insert.*); what a press on words sends: cut.model.js.
 // The rules mirror the server's (src/content/edit-words.js, edit-inserts.js, src/edit/fillers.js findPauses); the server
 // checks every command again, so these only decide what to send and what to show.
 import { STRINGS, fmt } from '../../strings/en.js';
 import { FIRST } from '../../strings/en.first.js';
-import { effectsOfDoc, effectsOnLine, elsewhereOfDoc } from './fx.model.js';
+import { effectsOfDoc, effectsOnLine, elsewhereOfDoc, shownText } from './fx.model.js';
 
 const E = STRINGS.edit;
 const EPS = 0.001; // edit-words.js insideLine
 const SAME_TIME = 1e-3; // edit-words.js fitsWords
 const INSERT_MIN = 0.8; // edit-inserts.js INSERT_SECONDS
 const INSERT_MAX = 20;
+const CARD_LETTERS = 120; // edit-project.js insert.set
 const r1 = (x) => Math.round(x * 10) / 10;
 const r2 = (x) => Math.round(x * 100) / 100;
 const deepFreeze = (value) => {
@@ -114,6 +115,9 @@ export function buildDoc({ pkg, take, rules, captionLines = null }) {
     inserts: insertsRaw.map((x, k) => ({ n: k + 1, ...x, allCut: false })),
     effects: effectsOfDoc(pkg, takeId, raw.length),
     elsewhere: elsewhereOfDoc(pkg, takeId),
+    recording: pkg?.generation?.provider === 'recording', // made from his recording: no script holds a sentence in its point
+    others: (plan?.lines ?? []).some((l) => l.status === 'kept' && l.takeId !== takeId), // the video has sentences on another recording too
+    shared: raw.flatMap((w, i) => (lines.filter((l) => insideLine(w, l)).length > 1 ? [i] : [])), // words inside two sentences: when one goes they stand in the other
   };
   return withCuts(base, cutRanges);
 }
@@ -168,8 +172,6 @@ export function summaryOf(doc) {
 /** Whether a draft history step is the AI first pass, still applied (the server marks it kind 'ai-pass'; older steps have no kind). */
 export const isAiPassEntry = (h) => Boolean(h?.applied) && h.kind === 'ai-pass';
 
-const wordsCut = (doc, ranges, cut) => ({ command: { type: 'words.cut', takeId: doc.takeId, ranges, cut } });
-const dropOffer = (lineId) => ({ offer: { lineId, command: { type: 'line.decision', lineId, decision: 'drop' } } });
 export const toRanges = (indices) => indices.reduce((out, i) => {
   const last = out.at(-1);
   return last && i === last.lastWord + 1 ? [...out.slice(0, -1), { firstWord: last.firstWord, lastWord: i }] : [...out, { firstWord: i, lastWord: i }];
@@ -177,35 +179,11 @@ export const toRanges = (indices) => indices.reduce((out, i) => {
 /** The kept lines whose every word would be cut if `extra` were cut too. */
 export const wholeLinesCut = (doc, extra) => doc.lines.filter((l) => l.kind === 'kept' && l.words.some((i) => extra.has(i)) && l.words.every((i) => doc.words[i].cut || extra.has(i)));
 
-/** A click on word i: { command } | { offer: { lineId, command } } (cutting it would cut its whole sentence) | null. */
-export function toggleWord(doc, i) {
-  const w = doc.words[i];
-  const line = w && doc.lines[w.line];
-  if (!line || line.kind === 'retake' || w.est) return null;
-  if (line.kind === 'dropped') return { command: { type: 'line.decision', lineId: line.id, decision: null } };
-  if (w.cut) return wordsCut(doc, [{ firstWord: i, lastWord: i }], false);
-  if (wholeLinesCut(doc, new Set([i])).length) return dropOffer(line.id);
-  return wordsCut(doc, [{ firstWord: i, lastWord: i }], true);
-}
-
-/**
- * Shift+click from word a (the word he clicked last) to word b: the kept-line words between get a's state as it is
- * now, so "click a word to cut it, Shift+click further on" cuts the range, and the same after keeping a word keeps it.
- * The route works it out when its turn in the queue comes, so "now" includes his click on a. Estimated words are left
- * out (the server refuses them). null when the words are already so.
- */
-export function rangeCommand(doc, a, b) {
-  const [lo, hi] = a <= b ? [a, b] : [b, a];
-  const inKept = (i) => doc.lines[doc.words[i]?.line]?.kind === 'kept' && !doc.words[i].est;
-  const cut = Boolean(doc.words[a]?.cut);
-  const chosen = Array.from({ length: hi - lo + 1 }, (_, k) => lo + k).filter(inKept);
-  if (!chosen.some((i) => doc.words[i].cut !== cut)) return null;
-  if (cut) {
-    const whole = wholeLinesCut(doc, new Set(chosen));
-    if (whole.length > 1) return { error: E.wholeSentences };
-    if (whole.length === 1) return dropOffer(whole[0].id);
-  }
-  return wordsCut(doc, toRanges(chosen), cut);
+/** What a text card says that has no text yet: the words under it as he corrected them, whole words. Other looks take none. */
+function cardText(look, words) {
+  const said = look === 'text' ? words.filter((w) => !w.cut).map(shownText).filter(Boolean).join(' ') : '';
+  const text = said.length > CARD_LETTERS ? said.slice(0, CARD_LETTERS + 1).replace(/\s+\S*$/, '') : said;
+  return text ? { text } : {};
 }
 
 /**
@@ -217,7 +195,7 @@ export function lookCommand(doc, sel, look) {
   if (ins) {
     if (look === 'none') return { command: { type: 'insert.clear', takeId: ins.takeId, fromWord: ins.fromWord } };
     if (look === ins.look) return null;
-    return { command: { type: 'insert.set', takeId: ins.takeId, fromWord: ins.fromWord, toWord: ins.toWord, look, ...(ins.text ? { text: ins.text } : {}) } };
+    return { command: { type: 'insert.set', takeId: ins.takeId, fromWord: ins.fromWord, toWord: ins.toWord, look, ...(ins.text ? { text: ins.text } : cardText(look, doc.words.slice(ins.fromWord, ins.toWord + 1))) } };
   }
   const line = Number.isInteger(sel?.line) ? doc.lines[sel.line] : null;
   if (!line || line.kind !== 'kept' || look === 'none') return null;
@@ -227,5 +205,5 @@ export function lookCommand(doc, sel, look) {
   const fitting = kept.filter((i) => doc.words[i].end - first.start <= INSERT_MAX + 1e-6);
   const last = doc.words[fitting.at(-1)];
   if (last.end - first.start < INSERT_MIN - 1e-6) return { error: E.tooShort };
-  return { command: { type: 'insert.set', takeId: doc.takeId, fromWord: first.i, toWord: last.i, look } };
+  return { command: { type: 'insert.set', takeId: doc.takeId, fromWord: first.i, toWord: last.i, look, ...cardText(look, fitting.map((i) => doc.words[i])) } };
 }

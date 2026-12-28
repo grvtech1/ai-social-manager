@@ -164,7 +164,7 @@ test('an Undo pressed right after a cut belongs to that cut: if the cut is refus
   await p.release();
   assert.deepEqual(kinds(p), ['command', 'command', 'command'], 'no undo was sent');
   assert.deepEqual(cutsHeld(p), [5, 7], 'the older saved cuts are still there');
-  assert.match(p.shown('#e-head'), /Undo did nothing/);
+  assert.match(p.shown('#e-doc'), /role="alert"[^]*The draft is full[^]*Undo did nothing/, 'where he works, after the reason of the refusal');
 });
 
 test('an Undo after a saved cut still undoes it', async (t) => {

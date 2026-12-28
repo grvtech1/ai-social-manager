@@ -73,17 +73,11 @@ test('docView: his words are escaped; a chosen insert and the focused line are m
   assert.equal(count(inserts, /class="ln[ "]/g), 2);
 });
 
-test('docView: a left-out sentence is struck with "left out"; the offer strip asks "Leave out this sentence"', () => {
+test('docView: a left-out sentence is struck with "left out"', () => {
   const dropped = buildDoc({ pkg: deepFreeze({ ...PKG, takePlan: { ...PKG.takePlan, lines: PKG.takePlan.lines.map((l) => (l.id === 'l2' ? { ...l, status: 'dropped', decision: 'drop' } : l)) } }), take: TAKE, rules: RULES });
   const out = String(docView(dropped, { tab: 'all', clock: outputClock(dropped, { rules: RULES }) }));
   assert.match(out, /class="ln dropped"/);
   assert.match(out, /left out/);
-  const offer = String(docView(doc, { tab: 'all', clock, offer: { lineId: 'l1' } }));
-  assert.match(offer, /Leave out this sentence/);
-  assert.match(offer, /data-offer="drop"/);
-  assert.match(offer, /data-offer="cancel"/);
-  const error = String(docView(doc, { tab: 'all', clock, error: 'Could not <save>' }));
-  assert.match(error, /Could not &lt;save&gt;/);
 });
 
 test('timelineView: inserts row, at most 12 lazy frames from the take, cut stretches in red, waveform bars; SVG positions only', () => {
@@ -495,15 +489,12 @@ test('the one Play button of the player says Play or Pause by the state of the p
   assert.match(drawn, new RegExp(`id="e-vplay" aria-label="${E.pause}"`));
 });
 
-test('docView: the question "Leave out this sentence" stands right under the sentence it is about (before the next one), not at the top of the card; with no such sentence on screen it falls back to the top', () => {
-  const lines = doc.lines.filter((l) => l.kind !== 'retake');
-  const [first, second] = lines;
-  const out = String(docView(doc, { tab: 'all', clock, offer: { lineId: second.id } }));
+test('docView: the strip of his cuts stands right under its sentence (before the next one); with no sentence on the tab it stands first in the text', () => {
+  const [, second, third] = doc.lines.filter((l) => l.kind !== 'retake');
+  const strip = '<div class="estrip">Cut 2 words</div>';
+  const out = String(docView(doc, { tab: 'all', clock, after: { [second.k]: strip } }));
   const at = (re) => out.search(re);
-  assert.ok(at(/data-offer="drop"/) > at(new RegExp(`data-line="${second.k}"`)), 'after its own sentence');
-  assert.ok(at(/data-offer="drop"/) < at(new RegExp(`data-line="${lines[2].k}"`)), 'before the next one');
-  assert.ok(at(/data-offer="drop"/) > at(/class="tx"/), 'inside the transcript');
-  assert.equal(String(docView(doc, { tab: 'all', clock, offer: { lineId: first.id } })).match(/data-offer="drop"/g).length, 1);
-  const lost = String(docView(doc, { tab: 'all', clock, offer: { lineId: 'nope' } }));
-  assert.ok(lost.search(/data-offer="drop"/) < lost.search(/class="tx"/), 'no such sentence: at the top');
+  assert.ok(at(/estrip/) > at(new RegExp(`data-line="${second.k}"`)), 'after its own sentence');
+  assert.ok(at(/estrip/) < at(new RegExp(`data-line="${third.k}"`)), 'before the next one');
+  assert.match(String(docView(doc, { tab: 'effects', clock, after: { top: strip } })), /class="tx" role="tabpanel"><div class="estrip">/, 'always in the text, so it can stay in the window');
 });

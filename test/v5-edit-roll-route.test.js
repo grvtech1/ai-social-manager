@@ -59,16 +59,16 @@ test('a word cut in the second take reaches the server with that take\'s own num
 
 test('Shift+click over a border sends two commands in one go, and one Undo takes both back', async (t) => {
   const page = await several(t);
-  const from = screen.toWords('ta', 12, 12)[0]; // "here." of take A; take B's first words stand right after A's intro
+  const from = screen.toWords('ta', 11, 11)[0]; // the word before "here." of take A; take B's first words stand right after A's intro
   const to = screen.toWords('tb', 5, 5)[0];
   await page.click({ w: String(from) });
   await page.click({ w: String(to) }, { shiftKey: true });
   const last = page.writes.at(-1);
   assert.equal(last.path, `${command}s`);
   assert.deepEqual(last.body.commands.map((c) => [c.takeId, c.ranges]), [['ta', [{ firstWord: 12, lastWord: 12 }]], ['tb', [{ firstWord: 4, lastWord: 5 }]]]);
-  assert.deepEqual(cutsOf(page), [['ta', [[12, 12]]], ['tb', [[4, 5]]]]);
+  assert.deepEqual(cutsOf(page), [['ta', [[11, 12]]], ['tb', [[4, 5]]]]);
   await page.ctrlZ();
-  assert.deepEqual(cutsOf(page), [['ta', [[12, 12]]]], 'both of the two, and only those');
+  assert.deepEqual(cutsOf(page), [['ta', [[11, 11]]]], 'both of the two, and only those');
   assert.equal(A[12].text, 'here.');
   assert.equal(B[4].text, 'Then');
 });

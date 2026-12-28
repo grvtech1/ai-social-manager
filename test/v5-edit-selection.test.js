@@ -1,11 +1,11 @@
-// UI3 step 8 S4 item 7: a drag over words (or Shift+Arrow) selects them; a small bar at the last selected word says "Cut 5 words" and one press sends ONE command for all of
-// them, so one Undo takes it all back. Shift+click still works. Pure parts here: which words, what the bar says, the command, the keyboard step, and the drag glue (with a fake
+// UI3 step 8 S4 item 7: a drag over words (or Shift+Arrow) selects them; a small bar at the last selected word says "Cut 1 sentence and 3 words" and one press sends ONE step for
+// all of them, so one Undo takes it all back. Shift+click still works. Pure parts here: which words, what the bar says, the keyboard step, and the drag glue (with a fake
 // page: the browser file covers the real mouse).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
-import { selectionOf, selectionCommand, stepRange } from '../public/v5/features/edit/selection.model.js';
-import { selectionBarView } from '../public/v5/features/edit/selection.view.js';
+import { selectionOf, stepRange } from '../public/v5/features/edit/selection.model.js';
+import { alongText, alongView, saidView, selectionBarView, stepName } from '../public/v5/features/edit/selection.view.js';
 import { createPointerSelect } from '../public/v5/features/edit/pointer-select.js';
 import { PKG, TAKE, RULES } from './v5-edit-fixture.js';
 
@@ -13,46 +13,35 @@ const doc = buildDoc({ pkg: PKG, take: TAKE, rules: RULES });
 const range = (from, to) => ({ from, to });
 const noStyle = (out) => assert.doesNotMatch(out, /\sstyle\s*=/);
 
-test('selectionOf: the words of the kept sentences between two words, either way round; estimated words and the false start are left out; the mode and the count', () => {
+test('selectionOf: the words between two words, either way round; the false start is left out; what a press does and how many go', () => {
   const s = selectionOf(doc, range(3, 5));
   assert.deepEqual(s.words, [3, 4, 5]);
-  assert.equal(s.mode, 'cut');
-  assert.equal(s.count, 3);
+  assert.equal(s.step.out, true);
+  assert.deepEqual(s.step.count, { lines: 0, words: 3 });
   assert.deepEqual(selectionOf(doc, range(5, 3)).words, [3, 4, 5]);
   assert.deepEqual(selectionOf(doc, range(5, 10)).words.filter((i) => i === 7 || i === 8), [], 'the false start (words 7 and 8) is not selectable');
   const cutOnes = selectionOf(doc, range(0, 2));
-  assert.equal(cutOnes.mode, 'keep', 'every word is cut already: the bar offers to keep them');
-  assert.equal(cutOnes.count, 3);
-  assert.equal(selectionOf(doc, range(3, 5), 0).line, doc.words[5].line, 'the bar sits at the sentence of the last word');
-  assert.equal(selectionOf(doc, range(7, 8)).mode, null, 'nothing selectable: no bar');
+  assert.equal(cutOnes.step.out, false, 'every word is cut already: the bar offers to put them back');
+  assert.deepEqual(cutOnes.step.count, { lines: 0, words: 3 });
+  assert.equal(selectionOf(doc, range(3, 5)).line, doc.words[5].line, 'the bar sits at the sentence of the last word');
+  assert.equal(selectionOf(doc, range(7, 8)).step, null, 'nothing selectable: no bar');
 });
 
 test('selectionOf counts only the words a press would change: a mix of cut and kept words offers to cut the kept ones', () => {
   const s = selectionOf(doc, range(2, 4));
-  assert.equal(s.mode, 'cut');
-  assert.equal(s.count, 2);
+  assert.equal(s.step.out, true);
+  assert.deepEqual(s.step.count, { lines: 0, words: 2 });
+  assert.deepEqual(s.step.changed, [3, 4]);
   assert.deepEqual(s.words, [2, 3, 4]);
 });
 
-test('selectionCommand: ONE words.cut with the runs of words it changes; keep sends cut false for the cut words only', () => {
-  assert.deepEqual(selectionCommand(doc, range(3, 5)), { command: { type: 'words.cut', takeId: doc.takeId, ranges: [{ firstWord: 3, lastWord: 5 }], cut: true } });
-  const mixed = selectionCommand(doc, range(2, 4));
-  assert.equal(mixed.command.cut, true);
-  assert.deepEqual(mixed.command.ranges, [{ firstWord: 3, lastWord: 4 }]);
-  const keep = selectionCommand(doc, range(0, 2));
-  assert.equal(keep.command.cut, false);
-  assert.deepEqual(keep.command.ranges, [{ firstWord: 0, lastWord: 2 }]);
-  assert.equal(selectionCommand(doc, range(7, 8)), null);
-});
-
-test('selectionCommand: cutting every word of a sentence offers to leave it out; a selection that would empty two sentences says so', () => {
-  const oneSentence = selectionCommand(doc, range(3, 6));
-  assert.ok(oneSentence.offer || oneSentence.command, 'a sentence is not emptied by words 3 to 6 (words 0 to 2 are cut: so it is)');
-  const whole = selectionCommand(doc, range(9, 12));
-  assert.equal(whole.offer?.command.type, 'line.decision');
-  assert.equal(whole.offer?.command.decision, 'drop');
-  const two = selectionCommand(doc, range(9, 17));
-  assert.ok(two.error, 'two whole sentences: leave them out one by one');
+test('the bar names what goes: whole sentences as sentences (words 0 to 2 are cut, so 3 to 6 is the rest of one), the other words beside them', () => {
+  const name = (from, to) => stepName(selectionOf(doc, range(from, to)).step);
+  assert.equal(name(3, 6), 'Cut 1 sentence');
+  assert.equal(name(9, 17), 'Cut 2 sentences');
+  assert.equal(name(9, 14), 'Cut 1 sentence and 2 words');
+  assert.equal(name(4, 5), 'Cut 2 words');
+  assert.equal(name(16, 16), 'Put back 1 word');
 });
 
 test('stepRange: Shift+Arrow moves the far end by one selectable word, skipping words that cannot be cut; it never leaves the transcript', () => {
@@ -63,15 +52,38 @@ test('stepRange: Shift+Arrow moves the far end by one selectable word, skipping 
   assert.deepEqual(stepRange(doc, range(17, 17), 1), range(17, 17), 'at the end it stays');
 });
 
-test('selectionBarView: "Cut 5 words" (or "Keep 3 words", "Cut 1 word") and a way to clear it; a group the screen reader names; no style', () => {
+test('selectionBarView: "Cut 5 words" (or "Put back 3 words", "Cut 1 word") and a way to clear it; a group the screen reader names; no style', () => {
   const cut = String(selectionBarView(selectionOf(doc, range(3, 5))));
   assert.match(cut, /^<div class="esel" role="group"/);
   assert.match(cut, /data-sel="apply"[^>]*>[\s\S]*Cut 3 words/);
   assert.match(cut, /data-sel="clear"/);
-  assert.match(String(selectionBarView(selectionOf(doc, range(0, 2)))), /Keep 3 words/);
+  assert.match(String(selectionBarView(selectionOf(doc, range(0, 2)))), /Put back 3 words/);
   assert.match(String(selectionBarView(selectionOf(doc, range(4, 4)))), /Cut 1 word</);
   assert.equal(String(selectionBarView(selectionOf(doc, range(7, 8)))), '');
   noStyle(cut);
+});
+
+test('the one question names what he made that would go along: his file, his card, an effect, a caption he wrote; never a card of the app', () => {
+  const step = (more) => ({ out: true, count: { lines: 1, words: 0 }, with: { inserts: [], effects: [], lines: [], ...more } });
+  const file = { by: 'owner', look: 'file', fromWord: 3 };
+  assert.equal(alongText(step({})), '');
+  assert.equal(alongText(step({ inserts: [{ by: 'ai', look: 'text', text: 'Ye galti', fromWord: 9 }] })), '', 'the app put it there, the app takes it out');
+  assert.equal(alongText(step({ inserts: [file] }), { files: { 3: { name: 'holiday.jpg' } } }), 'your file "holiday.jpg"');
+  assert.equal(alongText(step({ inserts: [{ by: 'owner', look: 'text', text: 'one two three four five six seven', fromWord: 9 }] })), 'your card "one two three four five six…"');
+  assert.equal(alongText(step({ effects: [{ effect: 'zoom' }], lines: [{ k: 4 }] }), { captionOf: (k) => (k === 4 ? 'Gemini 4.5' : '') }), 'your effect "Zoom in" and the caption you wrote: "Gemini 4.5"');
+  const five = { inserts: Array.from({ length: 5 }, (_, i) => ({ ...file, fromWord: i })) };
+  assert.equal(alongText(step(five), { files: Object.fromEntries([0, 1, 2, 3, 4].map((i) => [i, { name: `${i}.jpg` }])) }), 'your file "0.jpg", your file "1.jpg", your file "2.jpg", and 2 more');
+  assert.equal(alongText({ ...step({ inserts: [file] }), out: false }), '', 'putting back takes nothing along');
+  const asked = String(alongView({ step: step({}), things: 'your file "a.jpg"' }));
+  assert.match(asked, /role="alert"[\s\S]*This also takes out your file &quot;a\.jpg&quot;\.[\s\S]*data-offer="drop">Cut 1 sentence<[\s\S]*data-offer="cancel">Keep it</);
+  noStyle(asked);
+});
+
+test('why something could not be done is an alert with the way on beside it: again, or the script of this video', () => {
+  assert.match(String(saidView({ text: 'This is the last sentence of your video.' })), /^<div class="esaid" role="alert"><p class="say bad">This is the last sentence of your video\.<\/p><\/div>$/);
+  assert.match(String(saidView({ text: 'x', act: 'retry' })), /<button type="button" class="btn sm" data-retry>Retry<\/button>/);
+  assert.match(String(saidView({ text: 'x', act: 'script' }, 'cnt 1')), /<a class="btn sm" href="#\/script\/cnt%201">Open Script<\/a>/);
+  assert.match(String(saidView({ text: '<b>' })), /&lt;b&gt;/);
 });
 
 // ---- the drag glue, with a fake page ----

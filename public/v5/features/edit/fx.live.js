@@ -87,13 +87,13 @@ export function createLive({ host, video, signal, win = globalThis, load = loadE
     stopLoop: (opts) => stage?.stopLoop(opts),
     aim: (point, onMove) => stage?.aim(point, onMove),
     /**
-     * Draws the draft's effects (`tried`: a library effect on top, under CANDIDATE, played while he points at it).
+     * Draws the draft's effects (`tried`: a library effect on top, under CANDIDATE, or the list one press adds, played while he points at it).
      * `loopId`: an effect to play round and round from now.
      */
     show(input, effects, { tried = null, loopId = null, pages }) {
       stage ??= createStage({ host, video, engine, signal, win, onTrouble });
       shown = { input, effects, pages };
-      const all = tried ? [...effects, tried] : effects;
+      const all = tried ? [...effects, ...[tried].flat()] : effects;
       plan = previewPlan(engine, { ...input, outlines: outlinesFor(all) }, all);
       if (!tried) notes = plan.notes;
       stage.show(plan, pages);

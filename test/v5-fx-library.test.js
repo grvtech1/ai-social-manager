@@ -64,8 +64,7 @@ test('one that cannot be here says why, and the whip names the place where it ca
   const items = byId(libraryItems(engine, plain, [], target('garden.')));
   assert.equal(items.whip.reason, 'No change of picture here');
   assert.ok(Number.isInteger(items.whip.place), 'a word at the nearest change of picture');
-  assert.equal(items.marker.reason, 'This point has no web page. Add one on Make.');
-  assert.equal(items.marker.place, null);
+  assert.deepEqual([items.marker.asks, items.marker.place], [true, null], 'all a line lacks is a web page: it asks for one');
   const there = byId(libraryItems(engine, plain, [], targetOf(doc, pkg, { from: items.whip.place, to: items.whip.place })));
   assert.equal(there.whip.reason, '', 'and at that place it fits');
 });

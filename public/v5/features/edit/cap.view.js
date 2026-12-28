@@ -11,23 +11,26 @@ const PENCIL = html`<svg class="cap-pencil" viewBox="0 0 16 16" aria-hidden="tru
 /** The slip after a sentence whose caption is not what he says: { kind, text } of slipsOf(). A press opens the sentence with the field ready. */
 export const captionSlip = (slip, k) => html` <button type="button" class="capslip is-${slip.kind}" data-capline="${k}">${PENCIL}${slip.text}</button>`;
 
+/** Laid out by its own width (capsound.css): a panel beside his text takes from it, whatever the window has. */
+const rowView = (inner) => html`<div class="capline"><div class="cap-row">${inner}</div></div>`;
+
 /**
  * The first row of the dock of a sentence. row: captionRows(); hand: the video has a caption list made by hand; locked: a draft of an older version.
  * The field holds what is saved: what he is typing is put back into it by capsound.route.js, so the words around it are not drawn again for it.
  */
 export function onScreenView(row, { hand = false, locked = false } = {}) {
   if (!row) return '';
-  if (hand || locked) return hand ? html`<div class="capline"><span class="sh">${CS.onScreen}</span><p class="cap-help">${CS.handLocked}</p></div>` : '';
+  if (hand || locked) return hand ? rowView(html`<span class="sh">${CS.onScreen}</span><p class="cap-help">${CS.handLocked}</p>`) : '';
   const back = row.mark !== undefined ? html`<button type="button" class="btn sm" id="e-cap-back" data-cs="back">${CS.putBack}</button>` : '';
-  if (row.hide) return html`<div class="capline"><span class="sh">${CS.onScreen}</span><p>${CS.hidden}</p><div class="cap-acts"><button type="button" class="btn sm" id="e-cap-hide" data-cs="hide">${CS.show}</button></div></div>`;
+  if (row.hide) return rowView(html`<span class="sh">${CS.onScreen}</span><p>${CS.hidden}</p><div class="cap-acts"><button type="button" class="btn sm" id="e-cap-hide" data-cs="hide">${CS.show}</button></div>`);
   const shift = row.shift ?? 0;
   const none = !row.text; // nobody understood him there: nothing to hide or to move
   const held = (limit) => (shift === limit ? html` aria-disabled="true"` : '');
   const move = html`<span class="cap-move" role="group" aria-label="${CS.when}"><button type="button" class="btn sm" id="e-cap-earlier" data-cs="earlier"${held(-MAX_SHIFT)}>${CS.earlier}</button><button type="button" class="btn sm" id="e-cap-later" data-cs="later"${held(MAX_SHIFT)}>${CS.later}</button></span>`;
-  return html`<div class="capline"><label class="sh" for="e-cap-text">${CS.onScreen}</label>
-<textarea id="e-cap-text" rows="1" maxlength="400" spellcheck="false" aria-label="${CS.onScreenField}" aria-describedby="e-cap-help" data-cap-row="${row.id}">${row.text}</textarea>
+  return rowView(html`<label class="sh" for="e-cap-text">${CS.onScreen}</label>
+<textarea id="e-cap-text" rows="2" maxlength="400" spellcheck="false" aria-label="${CS.onScreenField}" aria-describedby="e-cap-help" data-cap-row="${row.id}">${row.text}</textarea>
 <div class="cap-acts"><button type="button" class="btn sm k" id="e-cap-save" data-cs="save"${row.check ? '' : html` hidden`}>${row.check ? CS.keep : CS.save}</button>${back}${none ? '' : html`<button type="button" class="btn sm" id="e-cap-hide" data-cs="hide">${CS.hide}</button>${move}`}</div>
-<p class="cap-help${row.check ? ' warn' : ''}" id="e-cap-help">${row.check ? CS.checkWhy : none ? CS.nothingYet : html`${fmt(CS.shows, { how: shiftWords(shift) })}<span class="cap-voice"> ${CS.voiceStays}</span>`}</p></div>`;
+<p class="cap-help${row.check ? ' warn' : ''}" id="e-cap-help">${row.check ? CS.checkWhy : none ? CS.nothingYet : html`${fmt(CS.shows, { how: shiftWords(shift) })}<span class="cap-voice"> ${CS.voiceStays}</span>`}</p>`);
 }
 
 /** The line of the Captions slip under the player: "Bold yellow, auto place". */
