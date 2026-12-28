@@ -129,14 +129,15 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
 
   /** What he typed and did not save yet is saved now (before Undo, Next, or leaving). */
   const flush = () => { for (const id of Object.keys(typed)) if (typed[id].trim()) save(id); };
-  /** The sentences may have other names now: what he typed for one that has is put away, or it would be saved for the sentence that has its name. True when there was such a text. */
+  /** The sentences may have other names now: what he typed for one that has is put away, or it would be saved for the sentence that has its name. Returns what to tell him, with his text; '' when there was none. */
   function reordered() {
     const gone = Object.keys(typed).filter((id) => renamed(typedIn[id], linesOf(state().s), [{ lineId: id }]));
+    const texts = gone.map((id) => typed[id].trim());
     gone.forEach((id) => { typed = without(typed, id); });
     const field = $('#e-cap-text');
     if (gone.includes(field?.dataset?.capRow)) field.value = rowOf(field.dataset.capRow)?.text ?? '';
     paintSave();
-    return gone.length > 0;
+    return gone.length ? [CS.orderChanged, ...texts.map((text) => (text ? fmt(CS.captionLost, { text }) : CS.captionBack))].join(' ') : '';
   }
   /** How many captions he typed and no save has taken: the page asks before it is left. */
   const unsaved = () => Object.entries(typed).filter(([id, text]) => asked[id]?.text !== text && lineCommand(rowOf(id), text)).length;

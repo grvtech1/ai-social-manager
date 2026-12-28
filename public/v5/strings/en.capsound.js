@@ -1,5 +1,8 @@
 // The words of the Captions panel and the Sound panel on the Edit screen, and of the "On screen" row of a sentence. Simple English, no dash.
 export const CS = Object.freeze({
+  orderChanged: 'The order of your video changed.',
+  captionLost: 'Your caption “{text}” was not saved. Add it again.',
+  captionBack: 'A caption that you cleared is back. Clear it again.',
   // the two paper slips under the player
   captions: 'Captions',
   sound: 'Music and sound',

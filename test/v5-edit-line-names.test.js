@@ -8,15 +8,16 @@ import { renamed } from '../public/v5/features/edit/line-names.model.js';
 
 const FINE = `/api/content/${ID}/editor/loose-ends/fine`;
 const NEW_ORDER = /The order of your video changed\. Do it again\./;
+const PUT_AWAY = /The order of your video changed\. Your caption “His own words” was not saved\. Add it again\./;
 const out = (page) => page.truth().takePlan.lines.filter((l) => l.status === 'dropped' || l.decision === 'drop').map((l) => l.text);
 const sent = (page) => page.writes.flatMap(({ path, body }) => body.commands ?? body.command ?? path.split('/').at(-1)).map((c) => c.type ?? c);
 /** He chooses the whole sentence n with the keyboard and cuts it. */
 const cutSentence = async (page, n) => { await page.key('ArrowDown', { shift: true, word: SENTENCES[n].first }); await page.key('Delete'); };
 /** He types a caption for the first sentence and stays in the field. */
-const typeCaption = async (page) => {
+const typeCaption = async (page, text = 'His own words') => {
   const field = page.node('#e-cap-text');
   field.dataset = { capRow: 'hook:0' };
-  field.value = 'His own words';
+  field.value = text;
   await page.tell('input', field);
   return field;
 };
@@ -96,7 +97,7 @@ test('a caption he types while another opening is being saved is put away, and h
   field.value = 'His own words';
   await page.tell('input', field);
   await page.release();
-  assert.match(plain(page.shown('#e-doc')), NEW_ORDER);
+  assert.match(plain(page.shown('#e-doc')), PUT_AWAY);
   assert.notEqual(field.value, 'His own words');
   await page.tell('focusout', field);
   await page.ctrlZ();
@@ -125,8 +126,8 @@ test('another tab takes another opening: his next change is refused, and the cap
   otherTab(page, { opening: true });
   await page.click({ w: String(SENTENCES[4].first) });
   const told = plain(page.shown('#e-doc'));
-  assert.match(told, /This edit changed in another window/);
-  assert.match(told, NEW_ORDER);
+  assert.match(told, /This edit changed in another window\. The order/);
+  assert.match(told, PUT_AWAY);
   assert.notEqual(field.value, 'His own words');
   await page.tell('focusout', field);
   assert.deepEqual(sent(page), ['words.cut']);
@@ -137,7 +138,7 @@ test('the refused change is that caption: it is not sent again for the sentence 
   const field = await typeCaption(page);
   otherTab(page, { opening: true });
   await page.tell('focusout', field);
-  assert.match(plain(page.shown('#e-doc')), NEW_ORDER);
+  assert.match(plain(page.shown('#e-doc')), PUT_AWAY);
   await page.tell('focusout', field);
   await page.click({ opening: 'open' });
   await page.click({ opening: 'use:straight' }); // it saves what he typed first
@@ -149,11 +150,23 @@ test('another tab saves a change that leaves the order alone: the caption he typ
   const field = await typeCaption(page);
   otherTab(page, { opening: false });
   await page.click({ w: String(SENTENCES[4].first) });
-  assert.doesNotMatch(plain(page.shown('#e-doc')), NEW_ORDER);
+  assert.doesNotMatch(plain(page.shown('#e-doc')), /The order of your video changed/);
   assert.equal(field.value, 'His own words');
   await page.tell('focusout', field);
   assert.deepEqual(sent(page), ['words.cut', 'caption.line']);
   assert.equal(page.writes.at(-1).body.command.text, 'His own words');
+});
+
+test('the caption that is put away is given back as he typed it, never as markup; a cleared one is named too', async (t) => {
+  for (const [typed, want] of [['5 < 6 & <img src=x> {why}', /Your caption “5 &lt; 6 &amp; &lt;img src=x&gt; \{why\}” was not saved\. Add it again\./], [' ', /A caption that you cleared is back\. Clear it again\./]]) {
+    const page = await opened(t);
+    const field = await typeCaption(page, typed);
+    otherTab(page, { opening: true });
+    await page.click({ w: String(SENTENCES[4].first) });
+    assert.match(page.shown('#e-doc'), want);
+    assert.doesNotMatch(page.shown('#e-doc'), /<img src=x>/);
+    assert.notEqual(field.value, typed);
+  }
 });
 
 test('"Fine as it is", pressed while another opening is being saved, is not said of another sentence', async (t) => {

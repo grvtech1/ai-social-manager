@@ -353,10 +353,9 @@ export async function mount(view, route) {
   // first; a refusal because his words changed; a step that is not a change); `step` marks what is not a change (Next: Post, cleanup).
   const fail = (f) => set({ fails: [...ui.fails, f] });
   const face = createFaceLook({ calls, id, face: () => s?.raw?.editor?.hisPlace?.face, again: () => readAgain().then(() => { if (here()) ov.faceKnown(); }), signal: stop.signal });
-  const ORDER_CHANGED = fmt(E.failed, { why: E.orderChanged });
-  /** The draft is read from the server. Another tab may have taken another opening: a caption he typed here is then put away and he is told; true when there was one. */
+  /** The draft is read from the server. Another tab may have taken another opening: a caption he typed here is then put away and given back in a message; '' when there was none. */
   const readAgain = () => calls.editor(id).then(applyDraft).catch(() => {}).then(() => putAway());
-  const putAway = () => { const gone = cs.reordered(); if (gone) set({ said: { k: ui.focusLine, act: null, text: ORDER_CHANGED } }); return gone; };
+  const putAway = () => { const gone = cs.reordered(); if (gone) set({ said: { k: ui.focusLine, act: null, text: gone } }); return gone; };
   const pressing = pressWatch(document, stop.signal);
   // `mark` names the change for Undo: the last change queued in front of it (`lastMark`), and whether it failed (`failedMarks`). Retry sends the same mark again.
   const failedMarks = new WeakSet();
@@ -372,8 +371,8 @@ export async function mount(view, route) {
     if (track && !readOnly) lastMark = mark;
     const k = place ?? ui.focusLine;
     let sent = []; // the commands the task sends, as it names them
-    let gone = false; // a caption he typed was put away when the draft was read again: said beside the failure
-    const tell = (text, act = null) => set(head ? { headError: text } : { said: { text: gone ? `${text.replace(/\.?$/, '.')} ${ORDER_CHANGED}` : text, k, act } });
+    let gone = ''; // a caption he typed was put away when the draft was read again: said beside the failure
+    const tell = (text, act = null) => set(head ? { headError: text } : { said: { text: gone ? `${text.replace(/\.?$/, '.')} ${gone}` : text, k, act } });
     return queue.add(async () => {
       failedMarks.delete(mark); // sent again by Retry: it may be saved by now
       // The page may be gone (he chose Leave anyway): the change is still sent; only the drawing and the messages need the page.
