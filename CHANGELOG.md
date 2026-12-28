@@ -9,6 +9,18 @@ The picture tour of the app is in the [README](README.md).
 
 "The new look" is the set of new screens. You switch it on by adding `?ui=3` to the app's address.
 
+### Your own recording, start to finish, 28 Dec
+
+- **Edit your recording:** a new page takes the videos that you filmed on your phone, in your order, and leads straight to Edit. Home, Videos and Record have the way to it. One file may be 2 GB.
+- **The finished video:** "Next: Check" in Edit makes the whole video by itself. Check and Home say which step runs, about how long it takes, and what to do when it stops.
+- **Your picture:** you stay as you filmed yourself. You come down only when something above you needs the room, and your own wall goes on over your head.
+- **Captions:** a caption is a piece of one sentence, on even lines, and the bright word follows your voice calmly. A video that you can still change gets them the next time it is made. An approved or posted one keeps its file.
+- **Big numbers:** a number stands large only when it is the point, written the way you corrected it.
+- **Heard on your laptop:** Hindi and English in one sentence are heard much better, in the letters that you type. A part that nobody understood has a line of its own with Listen, Keep and Cut. A file without words can be heard again or left out.
+- **Made in the cloud:** the video shows the captions that you changed, hid or moved, and a recording that must stay on your laptop is never sent there.
+- **Backup:** it leaves 3 GB of the disk free, and says when it was saved without the videos.
+- **Small things:** "Ask for changes" is switched on in its own panel. In a low window Post, Record, Picture posts and Captions show more of what you need.
+
 ### Fits a laptop window, 28 Dec
 
 - **Edit:** on a low window a panel that you open slides into view whole, with its black button. The way to your takes stands beside the tabs.
