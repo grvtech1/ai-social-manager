@@ -186,7 +186,7 @@ test('no other opening: it says so once, and he can choose a sentence', async (t
   const page = await opened(t, { answer: (state, line) => answerFor(state.pkg, state.rev, { line, result: false, straight: false }) });
   await press(page, 'open');
   assert.equal(plain(slip(page)).split(O.none).length, 2);
-  assert.match(slip(page), /class="btn k" data-opening="pick"/);
+  assert.match(slip(page), /class="btn sm k" data-opening="pick"/);
 });
 
 test('the edit was changed in another window: it is read again, and so are its openings', async (t) => {

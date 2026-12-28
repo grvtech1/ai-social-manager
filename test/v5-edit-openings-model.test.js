@@ -113,11 +113,11 @@ test('a sentence that only loses its first words has no caption with the words t
 
 test('the strips: his words, one line of advice, why it was found, and what can be pressed', () => {
   const strips = stripsOf(answer);
-  assert.deepEqual(strips.map((x) => [x.key, x.use, x.place]), [['asis', false, false], ['result', true, true], ['straight', true, false], ['own', true, true]]);
+  assert.deepEqual(strips.map((x) => [x.key, x.use, x.place]), [['asis', false, false], ['own', true, true], ['result', true, true], ['straight', true, false]]);
   assert.equal(strips[0].advice, O.advice.greeting);
-  assert.equal(strips[1].how, O.how.number);
-  assert.equal(strips[2].how, O.how.straight);
-  assert.equal(strips[1].words, SENTENCES[MOVED].text);
+  assert.equal(strips[2].how, O.how.number);
+  assert.equal(strips[3].how, O.how.straight);
+  assert.equal(strips[2].words, SENTENCES[MOVED].text);
   const hidden = stripsOf(answerFor(recording(), 3, { hidden: 3.4 }))[0];
   assert.equal(hidden.advice, 'A clip covers the start. You are heard, not seen.', 'what hides him counts more than a greeting');
   assert.equal(stripsOf({ openings: [{ ...opening('asis'), words: Array.from({ length: 30 }, (_, n) => `w${n}`).join(' ') }] })[0].words.split(' ').length, 16, 'the first words of a very long sentence');
@@ -143,7 +143,7 @@ test('the slip: his title, three strips, "Now" on the one he has, one black butt
   const view = openingsView({ phase: 'open', strips, black: blackOf(strips, null), lang: 'hi-Latn' });
   assert.match(text(view), /^How should your video start\?/);
   assert.equal((String(view).match(/<li /g) ?? []).length, 3);
-  assert.equal((String(view).match(/class="op-stamp"/g) ?? []).length, 1);
+  assert.equal((String(view).match(/op-stamp"/g) ?? []).length, 1);
   assert.equal(black(view), 1);
   assert.match(String(view), /lang="hi-Latn"/);
   assert.doesNotMatch(String(view), /style=/);

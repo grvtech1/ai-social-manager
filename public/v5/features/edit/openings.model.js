@@ -27,8 +27,9 @@ export const partsBetween = (pieces, a, b) => pieces.map(({ lead = 0, tail = 0, 
 const cut = (words) => { const list = words.split(/\s+/); return list.length > LONG ? `${list.slice(0, LONG).join(' ').replace(/[.,;:!?।]+$/, '')}…` : words; };
 const adviceOf = ({ advice }) => O.advice[Object.keys(O.advice).find((code) => advice.includes(code))] ?? ''; // one line: the one that matters most
 
-/** [{ key, name, words, how, advice, use: it can be taken, place: a sentence leaves its old place }] in the order of the answer. */
-export const stripsOf = ({ openings }) => openings.map((o) => ({
+const ORDER = ['asis', 'own', 'result', 'straight'];
+/** [{ key, name, words, how, advice, use: it can be taken, place: a sentence leaves its old place }]: the one in use, his own choice, then what was found. */
+export const stripsOf = ({ openings }) => openings.toSorted((a, b) => ORDER.indexOf(a.key) - ORDER.indexOf(b.key)).map((o) => ({
   key: o.key, name: O.name[o.key], words: cut(o.words), how: O.how[o.why ?? o.key] ?? '', advice: adviceOf(o), use: Boolean(o.command), place: typeof o.left === 'number',
 }));
 
@@ -36,8 +37,7 @@ export const stripsOf = ({ openings }) => openings.map((o) => ({
 export function blackOf(strips, last) {
   const others = strips.filter((x) => x.use);
   if (others.some((x) => x.key === last)) return `use:${last}`;
-  const next = others.find((x) => x.key === 'own') ?? others[0];
-  return next ? `hear:${next.key}` : 'choose';
+  return others.length ? `hear:${others[0].key}` : 'choose';
 }
 
 const captionLine = (text) => String(text ?? '').replace(/[<>]/g, '').trim(); // as src/scripting/platform.js writes a hook on top of the Instagram caption

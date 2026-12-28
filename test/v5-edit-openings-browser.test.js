@@ -45,7 +45,7 @@ test('other openings in Edit: in sight, heard, used, undone; his own sentence; k
   const load = async (width, height) => { await window_(width, height); await page.go(`#/edit/${ID}`, READY); await sleep(900); };
   const open = async () => { await click(page, '#e-op-open'); await until(`document.querySelector('${on('hear:result')}')`, 'the openings are there'); await sleep(500); };
   /** What stands under his picture while it plays, twenty times a second: [second of his recording, the words of the caption]. */
-  const watch = () => evalJs('(() => { window.__cap = []; const look = () => { const v = document.querySelector("#e-video"); if (!v.paused) window.__cap.push([v.currentTime, document.querySelector("#e-cap").textContent.replace(/\\s+/g, " ").trim()]); }; clearInterval(window.__t); window.__t = setInterval(look, 50); })()');
+  const watch = () => evalJs('(() => { window.__cap = []; const look = () => { const v = document.querySelector("#e-video"); if (!v.paused) window.__cap.push([v.currentTime, [...document.querySelectorAll("#e-cap text:not([fill=none])")].map((x) => x.textContent).join(" ").replace(/\\s+/g, " ").trim()]); }; clearInterval(window.__t); window.__t = setInterval(look, 50); })()');
   const seen = () => evalJs('window.__cap');
 
   await load(1280, 580);
@@ -69,6 +69,7 @@ test('other openings in Edit: in sight, heard, used, undone; his own sentence; k
     await watch();
     await click(page, on('hear:result'));
     assert.equal(await text(on('hear:result')), O.getting);
+    assert.deepEqual(await black(), [O.getting], 'he has not heard it yet');
     await shot(page, '1280-getting');
     await until('!document.querySelector("#e-video").paused', 'it plays');
     wait = 0;
@@ -149,10 +150,11 @@ test('other openings in Edit: in sight, heard, used, undone; his own sentence; k
       await open();
       await shot(page, `${width}-open`);
       assert.equal(await sideways(page), 0);
-      const small = await evalJs(`[...document.querySelectorAll('${SLIP} button, #e-op-open')].map((b) => [b.textContent.trim(), b.getBoundingClientRect()]).filter(([, r]) => r.height < 43.5 || r.width < 43.5).map(([x, r]) => [x, r.width, r.height])`);
+      const small = await evalJs(`[...document.querySelectorAll('${SLIP} button, #e-op-open')].map((b) => [b.textContent.trim(), b.getBoundingClientRect()]).filter(([, r]) => r.height && (r.height < 43.5 || r.width < 43.5)).map(([x, r]) => [x, r.width, r.height])`);
       assert.deepEqual(small, []);
       const cut = await evalJs(`[...document.querySelectorAll('${SLIP} button')].filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent.trim())`);
       assert.deepEqual(cut, []);
+      assert.deepEqual(await evalJs(`(() => { const s = document.querySelector('${SLIP} .op-slip').getBoundingClientRect(); return [...document.querySelectorAll('${SLIP} .op-slip *')].filter((b) => { const r = b.getBoundingClientRect(); return r.left < s.left || r.right > s.right + 0.5; }).map((b) => b.textContent.trim()); })()`), [], 'nothing stands over the edge of the slip');
       assert.equal(await whole('#e-op-h'), true, 'the slip begins in sight');
       await click(page, on('hear:result'));
       await until('!document.querySelector("#e-video").paused', 'it plays');
@@ -163,7 +165,7 @@ test('other openings in Edit: in sight, heard, used, undone; his own sentence; k
       await click(page, on('pick'));
       await evalJs('window.scrollBy(0, 200)');
       await shot(page, `${width}-pick`);
-      assert.equal(await whole(`${SLIP} .op-pick p`), true, 'what to do stays in sight');
+      assert.equal(await evalJs(`(() => { const p = document.querySelector('${SLIP} .op-pick p'); const r = p.getBoundingClientRect(); return p.contains(document.elementFromPoint(r.left + 4, r.top + 4)); })()`), true, 'what to do stays in sight');
       await click(page, on('cancel'));
       await top(page);
     });

@@ -4,7 +4,7 @@ import { fmt } from '../../strings/en.js';
 import { OPENINGS as O } from '../../strings/en.openings.js';
 import { WRITE } from '../../strings/en.write.js';
 import { lineTime } from './clock.model.js';
-import { bringWhole } from './in-sight.js';
+import { bringUnder, bringWhole } from './in-sight.js';
 import { blackOf, captionStays, firstSeconds, partsBetween, placeLeft, stripsOf } from './openings.model.js';
 import { nowLine, openingsView, wayIn } from './openings.view.js';
 import { planClock } from './plan.model.js';
@@ -89,7 +89,7 @@ export function createOpenings({ root, state, ask, run, send, why, only, player,
     ui = { ...CLOSED, phase: 'open' };
     look();
     enter({});
-    $('#e-opening')?.scrollIntoView({ block: 'nearest' });
+    bringUnder($('#e-opening'), win);
     $('#e-op-h')?.focus({ preventScroll: true });
     bringWhole($('#e-opening'), win);
   }
@@ -99,7 +99,7 @@ export function createOpenings({ root, state, ask, run, send, why, only, player,
   async function getPlan(key) {
     const mine = {};
     turn = mine;
-    set({ getting: key, last: key, note: '' });
+    set({ getting: key, note: '' });
     tell(O.getting);
     let [got, err] = [null, null];
     await run(async () => {
@@ -140,7 +140,7 @@ export function createOpenings({ root, state, ask, run, send, why, only, player,
     ui = { ...ui, phase: 'open', own: { lineId: line.id, text: textOf(line) }, last: null, note: O.trying };
     look().then(() => { if (ui.phase === 'open') focus(ui.own ? 'hear:own' : 'pick'); });
     enter({});
-    $('#e-opening')?.scrollIntoView({ block: 'nearest' });
+    bringUnder($('#e-opening'), win);
   }
 
   function use(key) {
