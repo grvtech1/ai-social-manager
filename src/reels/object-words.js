@@ -13,7 +13,7 @@ const BUT = words('balki lekin magar बल्कि लेकिन'); // a new
 const FILLER = words('hi bhi hai hain tha thi the to toh bilkul koi kisi ki zaroorat zarurat need a an any this that ye yeh bhai yaar dosto ही भी है हैं कोई किसी');
 const PLACE = words('pe par mein me pr पे पर में');
 const IS = words('hai hain tha thi है हैं');
-const POINTS = words('ye yeh koi kisi this that यह ये कोई किसी'); // "yeh tool nahi hai" says what it is not; "paise nahi hai" says that there are none
+const POINTS = words('ye yeh koi this that यह ये कोई'); // "yeh tool nahi hai" says what it is not; "paise nahi hai" says that there are none
 const JOINS = words('ya aur or and या और');
 const OF = words('ke kiye के किए');
 // The word after nahi or mat with which the thing itself is denied ("software nahi chahiye", "tool mat lo"); any other denies what is done: "payment nahi ho raha", "password mat do".
@@ -48,7 +48,7 @@ function deniedBy(clause, i) {
     const end = clause.findIndex((t, j) => j > i && OF.has(t.word)); // "bina kisi extra software ke"
     if (end > 0) return clause.map((_, j) => j).slice(i + 1, end);
   }
-  if (deniesAfter(word) || (word === 'na' && clause.some((t, j) => j !== i && t.word === 'na'))) return reach(clause, i, 1, filler); // "na laptop na software"
+  if (deniesAfter(word)) return reach(clause, i, 1, filler);
   if (!DENIES_BEFORE.has(word) || clause.some((t) => ONLY.has(t.word))) return [];
   const after = at(clause, i + 1);
   if (GOT.has(at(clause, i - 1)) && DO_NOT.test(after)) return reach(clause, i - 1, -1, filler);

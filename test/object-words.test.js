@@ -30,7 +30,7 @@ test('a denied word names no object', () => {
   all([
     'Yeh tool nahi', 'Yeh tool nahi hai', 'Koi scam nahi', 'koi scam ya fraud nahin hai', 'Yeh security camera nahi hai', 'koi software install nahi karna',
     'Laptop pe nahi, phone pe', 'link pe click mat karo', 'yeh tool mat lo', 'yeh scam to nahi hai', 'mehenga software nahi chahiye', 'Security camera ki zaroorat nahi', 'You do not need a laptop', 'bina password ke chalta hai', 'bina kisi extra software ke', 'password ke bina chalta hai',
-    'This is not a scam', "This isn't a scam", 'This isn’t a scam', 'no scam or fraud here', 'never secure', 'without a laptop', 'यह scam नहीं है', 'बिना password के', 'Yeh tool nahi bhai', 'Na laptop chahiye na software',
+    'This is not a scam', "This isn't a scam", 'This isn’t a scam', 'no scam or fraud here', 'never secure', 'without a laptop', 'यह scam नहीं है', 'बिना password के', 'Yeh tool nahi bhai',
   ].map((line) => [line, null]));
 });
 
@@ -64,6 +64,9 @@ test('what is denied of a thing is not the thing itself', () => {
     ['Bug nahi mila', 'classic_laptop'],
     ['Payment nahi ho raha', 'CashRegister_01'],
     ['Mere paas paise nahi hai', 'CashRegister_01'],
+    ['Kisi ke paas password nahi hai', 'kite_shield'],
+    ['Na bill mila na warranty card', 'CashRegister_01'],
+    ['Suno na bill bhar do na', 'CashRegister_01'],
     ['Laptop nahi hai? Phone chalega.', 'classic_laptop'],
     ['Payment nahi kiya toh service band', 'CashRegister_01'],
     ['Refund nahi hoga', 'CashRegister_01'],
