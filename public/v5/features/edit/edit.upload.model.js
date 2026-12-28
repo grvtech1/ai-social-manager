@@ -63,6 +63,9 @@ function findingText(p, laptop) {
 const BUSY = new Set(['queued', 'running', 'paused']);
 const TRIED = /^Your edit could not be made/; // the video's reason when the app tried by itself (src/content/recording-route.js)
 
+/** Whether his first edit can be made of the words there are: every file has some, or the last hearing went to its end (Edit names a file it found none in). */
+const canMake = ({ jobs, firstEdit, withoutWords }) => Boolean(firstEdit?.ready) && (!withoutWords || jobs?.transcribe?.status === 'succeeded' || BUSY.has(firstEdit.making?.status));
+
 /** His words are there and he has no edit (the takes answer's `firstEdit`): the last step, with why it was not made when that is known. */
 function editStep({ making }, reason) {
   if (BUSY.has(making?.status)) return { state: 'now', text: making.status === 'running' ? STEPS.edit : STEPS.editNext };
@@ -80,7 +83,7 @@ export function waitSteps({ takes, reason = '', laptop = true, now = Date.now() 
   const saved = { state: 'done', text: savedText(takes?.takes ?? []) };
   const found = { state: 'done', text: STEPS.found };
   if (job?.status === 'running' && job.progress?.step === 'edit') return [saved, found, { state: 'now', text: STEPS.edit }];
-  if (takes?.firstEdit?.ready && !BUSY.has(job?.status)) return [saved, found, editStep(takes.firstEdit, reason)];
+  if (canMake(takes ?? {}) && !BUSY.has(job?.status)) return [saved, found, editStep(takes.firstEdit, reason)];
   const words = job?.status === 'running' ? { state: 'now', ...findingText(job.progress, laptop) }
     : job?.status === 'queued' ? { state: 'now', text: startsLater(job, now) ? fmt(STEPS.startsIn, { minutes: minutesTo(job.startsAt, now) }) : STEPS.startsNext }
       : { state: 'stop', text: waitingText({ jobs, reason, now, none: STEPS.notYet }) };
@@ -91,10 +94,10 @@ export function waitSteps({ takes, reason = '', laptop = true, now = Date.now() 
  * What he can press when no job hears his files: 'find' (a recording: its words are found and its edit is made), 'make' (its words are
  * there: its first edit is made), 'takes' (a video with a script: that is done on Your takes), or null while a job does it.
  */
-export function wayOn({ kind, jobs, firstEdit }) {
+export function wayOn({ kind, jobs, firstEdit, withoutWords }) {
   if (BUSY.has(jobs?.transcribe?.status)) return null;
   if (kind !== 'recording') return 'takes';
-  if (!firstEdit?.ready) return 'find';
+  if (!canMake({ jobs, firstEdit, withoutWords })) return 'find';
   return BUSY.has(firstEdit.making?.status) ? null : 'make';
 }
 

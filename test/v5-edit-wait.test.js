@@ -92,6 +92,16 @@ test('his words are there and nobody made an edit of them: the page says so and 
   assert.match(plain(phone), /This starts on the laptop only\. Open this page there\./);
 });
 
+test('the hearing broke off after some of his files: it goes on with Find my words, and no edit is offered without the others', () => {
+  const some = { ...noEdit(null, { status: 'failed', error: 'The disk is full' }), withoutWords: { files: 3, without: [{ id: 'c', name: 'c.mp4', why: 'Not heard yet.' }] } };
+  assert.deepEqual(said(some).slice(1), [['stop', 'Finding your words did not finish: The disk is full. Press Find my words to try again.'], ['next', 'Making your first edit']]);
+  assert.match(page(some), /data-find>/);
+  assert.doesNotMatch(page(some), /data-make/);
+  const whole = { ...some, jobs: { transcribe: OVER } };
+  assert.deepEqual(said(whole).slice(1), [['done', 'Your words are found'], ['stop', 'Your first edit is not made yet.']], 'heard to the end: a file without words does not hold up the others');
+  assert.match(page(whole), /data-make>/);
+});
+
 test('it is being made: no button, and he may close the page; not made: why, and the button again', () => {
   assert.deepEqual(said(noEdit({ status: 'queued', error: null }))[2], ['now', 'Making your first edit starts when the app is free']);
   const now = page(noEdit({ status: 'running', error: null }));

@@ -42,7 +42,7 @@ export function createUploadPart({ calls, id, add, redraw, reload, laptop = true
     page(s) {
       if (s.mode !== 'waiting') return { busy, say, bad, reason: s.reason };
       const takes = s.raw?.takes;
-      const act = startsLater(takes?.jobs?.transcribe, now()) ? 'start' : wayOn({ kind: s.kind, jobs: takes?.jobs, firstEdit: takes?.firstEdit });
+      const act = startsLater(takes?.jobs?.transcribe, now()) ? 'start' : wayOn({ kind: s.kind, jobs: takes?.jobs, firstEdit: takes?.firstEdit, withoutWords: takes?.withoutWords });
       const steps = s.kind === 'recording' ? waitSteps({ takes, reason: s.reason, laptop, now: now() }) : [];
       return { busy, say, bad, act, laptop, steps, reason: waitingText({ jobs: takes?.jobs, reason: s.reason, now: now() }), files: filesNotHeard(takes?.jobs), goes: act === 'find' ? goesLines(takes ?? {}) : act === 'make' ? [TRUTH.fresh.words[takes.reader]] : [] };
     },
