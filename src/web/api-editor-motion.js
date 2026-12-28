@@ -44,7 +44,7 @@ export function editorMotionPreview(db, givenSettings, contentId, sceneId, { rev
   const perScene = face ? sceneLayouts(db, settings, pkg) : [];
   const splitHere = split || (face && perScene[index] === 'split');
   const frame = face ? faceFrame(settings) : split ? splitFrameOf(db, settings, pkg) : layoutFrame(settings);
-  const geometry = pageFrameFor(settings, { full: face ? !splitHere : !split, splitF: splitHere ? splitFrameOf(db, settings, pkg) : frame });
+  const geometry = pageFrameFor(settings, { full: face ? !splitHere : !split, splitF: splitHere && !split ? splitFrameOf(db, settings, pkg) : frame });
   const version = currentVersion(db, contentId);
   const unchanged = version?.id === draft.baseVersionId
     && canonicalJson(sameNarration(pkg)) === canonicalJson(sameNarration(version.package))
