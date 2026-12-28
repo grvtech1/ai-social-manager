@@ -191,7 +191,10 @@ function deepFreeze(value) {
 }
 
 function computeWhyViews(db, rules) {
-  const posts = db.all(`SELECT p.id, p.content_id, p.platform, p.published_at, p.version_id, c.title, a.render_id, r.duration_s AS film_s
+  const posts = db.all(`SELECT p.id, p.content_id, p.platform, p.published_at, p.version_id, c.title, a.render_id,
+      CASE WHEN a.render_id IS NOT NULL THEN r.duration_s
+        WHEN (SELECT COUNT(*) FROM renders x WHERE x.version_id = p.version_id AND x.status = 'succeeded') = 1
+        THEN (SELECT x.duration_s FROM renders x WHERE x.version_id = p.version_id AND x.status = 'succeeded') END AS film_s
     FROM posts p JOIN content_items c ON c.id = p.content_id LEFT JOIN approvals a ON a.id = p.approval_id LEFT JOIN renders r ON r.id = a.render_id
     WHERE p.state = 'published' ORDER BY p.published_at`);
   const latest = latestOf(db, posts.map((p) => p.id));
@@ -202,7 +205,7 @@ function computeWhyViews(db, rules) {
   const videos = [...byContent.values()].map((list) => {
     const first = list[0];
     // Who spoke and how long it is: the version its latest post sent (a newer version republished replaces the older).
-    // How much was watched is counted on each post's own film (film_s): another platform may have got another cut.
+    // How much was watched is counted on each post's own film (film_s): another platform may have got another cut. When the approval names no film, it is the version's only finished one.
     const latestPost = list.at(-1);
     const render = (latestPost.render_id && db.get('SELECT duration_s, tts_provider FROM renders WHERE id = ?', latestPost.render_id))
       || db.get("SELECT duration_s, tts_provider FROM renders WHERE version_id = ? AND status = 'succeeded' ORDER BY created_at DESC LIMIT 1", latestPost.version_id) || null;

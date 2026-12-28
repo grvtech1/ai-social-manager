@@ -177,6 +177,8 @@ test('the length is the approved film\'s: a newer render does not stand in for i
   assert.match(v.verdict.text, /length/, 'it says what is missing, not "only views"');
   db.run('UPDATE approvals SET render_id = NULL WHERE version_id = ?', sent.versionId);
   assert.equal(whyViews(db).videos.find((x) => x.contentId === id).platforms.instagram.share, null, 'the approved film is not on record: the other 60 s render is not taken for it');
+  db.run('DELETE FROM renders WHERE id = ?', sent.renderId);
+  assert.equal(whyViews(db).videos.find((x) => x.contentId === id).platforms.instagram.share, 0.25, 'with one finished film of that version there is nothing to mix up: it is the one that went out');
 });
 
 test('each platform says when its newest VIEWS reading was taken (the video page shows "updated 2 hours ago"); no reading means null', async () => {
