@@ -104,6 +104,7 @@ export const CHANGES = Object.freeze({
     layout: 'Layout',
     order: 'Order of the parts',
     narration: 'Script words',
+    opening: 'First sentence of the video',
     else: 'Something else in the video',
   }),
   normal: 'Normal speed',

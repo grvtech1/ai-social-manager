@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, settingsFor } from './helpers.js';
-import { TALK, openingsRoute, shop, withDraft } from './opening-helpers.js';
+import { TALK, openingsRoute, scriptShop, shop, withDraft } from './opening-helpers.js';
+import { addFile } from './over-words-fixture.js';
 import { planned } from './real-clock-helpers.js';
 import { createRecording } from '../src/content/recording-start.js';
 
@@ -71,6 +72,29 @@ test('nothing stands out: the video as it is, and he can choose himself', async 
   const { body: { data } } = await openingsRoute(v)(`?rev=${v.draft().rev}`);
   assert.deepEqual(data.openings.map((o) => o.key), ['asis']);
   assert.deepEqual(data.refused, { code: 'none', message: 'No other sentence stands out. You can choose one yourself.' });
+});
+
+test('a clip that opens the video covers his first sentence: every opening says so, and its plan has the seconds', async () => {
+  const v = scriptShop((pkg) => ({ ...pkg, coldOpen: { sceneId: 'how' }, scenes: pkg.scenes.map((s) => (s.id === 'how' ? { ...s, broll: { kind: 'stock', assetId: 'ast_cold' } } : s)) }));
+  addFile(v.db, v.id, 'ast_cold', 'stock_video', { seconds: 10 });
+  const { body: { data } } = await openingsRoute(v)(`?rev=${v.draft().rev}&plan=result`);
+  assert.deepEqual(data.openings.map((o) => [o.key, o.advice.includes('hidden')]), [['asis', true], ['result', true]]);
+  assert.ok(data.openings[1].plan.coldOpen > 0);
+  assert.deepEqual([data.openings[1].why, data.openings[1].words], ['number', 'This small tool saved ₹300 on the first day.']);
+});
+
+test('a video of another kind: no openings, and why', async () => {
+  const v = scriptShop((pkg) => pkg);
+  const { rev } = v.draft();
+  const row = JSON.parse(v.db.get('SELECT project_json FROM edit_drafts WHERE content_id = ?', v.id).project_json);
+  const withPackage = (change) => v.db.run('UPDATE edit_drafts SET project_json = ? WHERE content_id = ?', JSON.stringify({ package: change(structuredClone(row.package)) }), v.id);
+  const codeOf = async () => { const { body } = await openingsRoute(v)(`?rev=${rev}`); return [body.data.openings.length, body.data.refused?.code]; };
+  withPackage((pkg) => ({ ...pkg, takePlan: { ...pkg.takePlan, engine: undefined } }));
+  assert.deepEqual(await codeOf(), [0, 'lines']);
+  withPackage((pkg) => ({ ...pkg, takePlan: { ...pkg.takePlan, lines: pkg.takePlan.lines.map((l, i) => (i === 3 ? { ...l, status: 'missing' } : l)) } }));
+  assert.deepEqual(await codeOf(), [0, 'missing']);
+  withPackage((pkg) => ({ ...pkg, presenter: { ...pkg.presenter, assetId: addFile(v.db, v.id, 'ast_whole', 'presenter_video', { seconds: 60 }) } }));
+  assert.deepEqual(await codeOf(), [0, 'video']);
 });
 
 test('an older revision, a wrong one and an unknown opening are refused', async () => {
