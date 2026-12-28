@@ -138,7 +138,7 @@ function foldLine(state, row, { typed, wordsByTake }) {
   const words = wordsIn(pkg.takePlan, line.id, wordsByTake);
   const runs = edit?.text && !row.check ? correctionOf(row.said, row.text, { typed, words }) : null;
   const unsaid = planMarker(pkg.takePlan, wordsByTake)(line.text, line.id);
-  const next = runs && correctedLine(line, unsaid, row.said, row.text, runs);
+  const next = runs?.length && correctedLine(line, unsaid, row.said, row.text, runs);
   if (!next || !tokensOf(next).length) return state;
   const written = rewritten(pkg, line, next, (text) => madeFrom(text, row.said, runs));
   if (!written) return state;
