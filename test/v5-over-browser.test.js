@@ -363,7 +363,7 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
     const db = openDatabase(paths.db);
     try {
       const [list, tall] = ['sowing list.png', 'half a list.png'].map((name) => path.join(paths.uploads, 'garden', name));
-      await ffmpeg(['-i', list, '-vf', 'crop=900:1200:0:0', tall]); // it goes from its top to its end while he says one sentence
+      await ffmpeg(['-i', list, '-vf', 'crop=900:1080:0:0', tall]); // it goes from its top to its end while he says one sentence
       addFile(db, null, 'ast_tall', 'screenshot', { onDisk: false, file: tall, name: 'half a list.png' });
       await open(1440);
       const word = await wordOf(2, 0);
