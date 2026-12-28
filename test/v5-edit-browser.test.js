@@ -802,7 +802,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     });
   }
 
-  it('a change the server refuses: "Could not save. Your last change is not kept." with Retry; the screen equals the server; Retry saves it', async () => {
+  it('a change the server refuses: "Could not save one change. It is not kept." with Retry; the screen equals the server; Retry saves it', async () => {
     await openEdit(ids.fail);
     const before = await draftOf(ids.fail);
     const ws = await freshLine(5);
@@ -811,7 +811,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     const stopRefusing = browser.cdp.on('Fetch.requestPaused', refuse);
     try {
       await click(`[data-w="${ws[1]}"]`);
-      await wait('/Could not save\\. Your last change is not kept\\./.test(document.querySelector(".etop .saved")?.innerText ?? "")');
+      await wait('/Could not save one change\\. It is not kept\\./.test(document.querySelector(".etop .saved")?.innerText ?? "")');
       assert.equal(await evalJs(isCut(ws[1])), false, 'the word is not shown as cut: the screen equals the server');
       assert.equal((await draftOf(ids.fail)).rev, before.rev, 'nothing was saved');
       assert.equal(await evalJs('document.querySelector("[data-retry]")?.textContent.trim()'), 'Retry');

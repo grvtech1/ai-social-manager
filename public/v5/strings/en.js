@@ -367,7 +367,7 @@ export const STRINGS = Object.freeze({
     statusDraft: 'Saved in your draft. Not in your video yet.',
     statusVideo: 'Saved in your video.',
     statusStale: 'This edit is on an older version of your video.',
-    statusFailed: 'Could not save. Your last change is not kept.',
+    statusFailed: 'Could not save one change. It is not kept.',
     statusUnsure: 'Not sure this was saved. Reload to check.',
     statusFailedMany: 'Could not save {n} changes. They are not kept.',
     statusStepFailed: 'That step did not work. Your draft is as it was.',

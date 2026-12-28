@@ -176,7 +176,7 @@ test('a change the server refuses shows "Could not save" with Retry; Retry sends
   const p = await open(t);
   p.refuseWrites(422, { code: 'validation_failed', message: 'The draft is full' });
   await p.click({ w: '3' });
-  assert.match(p.text('#e-alert'), /Could not save\. Your last change is not kept\./);
+  assert.match(p.text('#e-alert'), /Could not save one change\. It is not kept\./);
   assert.match(p.shown('#e-sacts'), /data-retry/);
   p.allowWrites();
   await p.click({ retry: '' });

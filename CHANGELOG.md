@@ -9,6 +9,17 @@ The picture tour of the app is in the [README](README.md).
 
 "The new look" is the set of new screens. You switch it on by adding `?ui=3` to the app's address.
 
+### Edit in true times, and cut in fewer presses, 28 Dec
+
+- **True times:** Play in Edit plays the video as it will be, cuts and pauses included. The time beside it, the length at the top and the length on Picture plan, Make and Check are the length of the finished video. Until the app has worked that out it says "about".
+- **The word you hear** is marked in the text, and the text follows it.
+- **Cut with one press:** choose words, one sentence or several, and one press takes them out. Undo brings them back. When something that you made stands on those words, the app names it and asks first.
+- **Any sentence can go,** except the last one that is left of the video.
+- **Hear what is cut:** the parts that the app took out and the parts that you took out are named apart, and you can listen to both.
+- **Preview this section** starts at the sentence that you chose and says how long the last one took.
+- **When a change cannot be saved,** the reason stands where you pressed.
+- **A web page over a sentence** can be asked for while your other changes in Edit are not saved yet.
+
 ### Your own recording, start to finish, 28 Dec
 
 - **Edit your recording:** a new page takes the videos that you filmed on your phone, in your order, and leads straight to Edit. Home, Videos and Record have the way to it. One file may be 2 GB.

@@ -52,7 +52,7 @@ test('a refused cut in the middle drops only its own prediction; the screen retu
   assert.deepEqual(shownCuts(p), [3, 7]);
   assert.deepEqual(shownCuts(p), cutsHeld(p), 'the screen equals the server');
   assert.deepEqual(p.writes.map((w) => w.body.rev), [2, 3, 3], 'the refused one did not move the rev; the next took the newest');
-  assert.match(p.text('#e-alert'), /Could not save\. Your last change is not kept\./);
+  assert.match(p.text('#e-alert'), /Could not save one change\. It is not kept\./);
 });
 
 test('a lost reply in the middle: the draft is read again and the screen shows what the server holds (it did not save), nothing is guessed or sent again', async (t) => {

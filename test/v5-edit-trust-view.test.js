@@ -38,7 +38,7 @@ test('the chip tells the truth in each state; a failure has Retry only when it c
   assert.match(chip({ key: 'video', retry: false }), /Saved in your video\./);
   assert.match(chip({ key: 'stale', retry: false }), /older version/);
   const failed = chip({ key: 'failed', retry: true, n: 1 });
-  assert.match(failed, /Could not save\. Your last change is not kept\./);
+  assert.match(failed, /Could not save one change\. It is not kept\./);
   assert.match(failed, /<button type="button" class="btn sm" data-retry>Retry<\/button>/);
   assert.match(failed, /data-dismiss/);
   assert.match(chip({ key: 'failed', retry: true, n: 3 }), /Could not save 3 changes\. They are not kept\./);
