@@ -19,6 +19,7 @@ function watchFacts(platform, stats) {
   if (platform === 'instagram' && Number.isFinite(stats.skip)) facts.push(fill(L.video.skip, { n: round(stats.skip) }));
   if (platform === 'youtube' && Number.isFinite(stats.stayed)) facts.push(fill(L.video.stayed, { n: round(stats.stayed) }));
   if (platform !== 'facebook' && Number.isFinite(stats.share)) facts.push(fill(L.video.share, { n: round(stats.share * 100) }));
+  else if (platform !== 'facebook' && Number.isFinite(stats.avgS)) facts.push(fill(L.video.seconds, { n: round(stats.avgS) }));
   return facts;
 }
 

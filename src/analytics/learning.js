@@ -75,7 +75,7 @@ export function publishedPosts(db, ageHours = 72) {
     )
     .map((p) => {
       const pkg = usedPackage(p.package_used);
-      const snap = snapshots.get(p.id) ?? { values: {}, meta: {} };
+      const snap = snapshots.get(p.id) ?? { values: {}, meta: {}, bottoms: {} };
       return {
         id: p.id, contentId: p.content_id, platform: p.platform, title: p.title, series: pkg.topic?.series ?? p.series, pillar: p.pillar,
         durationSeconds: p.duration_s, durationBucket: p.duration_s ? (p.duration_s < 30 ? '<30s' : p.duration_s < 45 ? '30–45s' : '45s+') : 'unknown',
@@ -88,7 +88,7 @@ export function publishedPosts(db, ageHours = 72) {
         // The first line he kept: a sentence he cut on Edit is not heard.
         firstLine: pkg.takePlan?.lines?.find((l) => l.status === 'kept')?.text ?? pkg.scenes?.[0]?.narration ?? null,
         ytTitle: pkg.platforms?.youtube?.title ?? null,
-        publishedAt: p.published_at, raw: snap.values, rawMeta: snap.meta, calc: calculated(p.platform, snap.values, p.duration_s), sample: Boolean(p.sample),
+        publishedAt: p.published_at, raw: snap.values, rawMeta: snap.meta, bottoms: snap.bottoms, calc: calculated(p.platform, snap.values, p.duration_s, snap.bottoms), sample: Boolean(p.sample),
         unavailable: unavailable.get(p.id) ?? [],
       };
     });
@@ -100,34 +100,49 @@ function primaryValue(post, metric) {
   return post.calc[metric] ?? post.raw[metric];
 }
 
+// Two sides are compared; of three or more, the answer would depend on which two were written first.
+const manySides = (n) => ({ label: 'many_sides', text: `This test has ${n} sides. The app compares two at a time, so it names no leader. Look at the number of each side, or start a new test with two of them.` });
+
+/** The second side against the first: the interval of the middle values and the chance that it is better. The same draws whichever side is written first, so the order never changes the answer. */
+function comparePair(first, second, metric) {
+  if (first.variant > second.variant) {
+    const { interval, chance } = comparePair(second, first, metric);
+    return { interval: { low: 0 - interval.high, high: 0 - interval.low, point: 0 - interval.point }, chance: chance === null ? null : Math.round((1 - chance) * 1000) / 1000 };
+  }
+  return { interval: bootstrapMedianDiff(first.values, second.values), chance: pBetter(first.weighed, second.weighed, metric)?.pBetter ?? null };
+}
+
 /** Per platform: each side's videos and middle value, and what can be said. `posts` carry their side in `experiment.variant`. */
 export function compareSides(posts, { variants, need, atHours, metricOn, nameOf = (v) => v }) {
   const byPlatform = {};
   for (const platform of PLATFORMS) {
     const on = posts.filter((p) => p.platform === platform);
     const metric = metricOn(on);
-    const arms = variants.map((v) => {
-      const values = on.filter((p) => p.experiment.variant === v).map((p) => primaryValue(p, metric)).filter((x) => Number.isFinite(x));
-      return { variant: v, n: values.length, median: median(values), values };
+    const measured = on.filter((p) => Number.isFinite(primaryValue(p, metric)));
+    if (!measured.length) continue;
+    // One list for all that is said here: the posts with every number the comparison needs (a skip rate needs its views too).
+    const usable = videoValues(measured, metric, (p) => primaryValue(p, metric));
+    const arms = variants.map((variant) => {
+      const mine = usable.filter((x) => x.post.experiment.variant === variant);
+      const values = mine.map((x) => primaryValue(x.post, metric));
+      return { variant, n: mine.length, median: median(values), values, weighed: mine.map((x) => x.value) };
     });
-    if (!arms.some((a) => a.n)) continue;
-    // The videos each variant has with every number the comparison needs (a skip rate needs its views too).
-    const valued = videoValues(on, metric, (p) => primaryValue(p, metric));
-    const of = (variant) => valued.filter((x) => x.post.experiment.variant === variant).map((x) => x.value);
-    const enough = arms.every((a) => Math.min(a.n, of(a.variant).length) >= need);
+    const leftOut = on.length - usable.length;
+    const enough = arms.every((a) => a.n >= need);
     // 0 against 1 view is a platform nobody sees, not a better kind of video.
     const unseen = metric === 'views' && arms.every((a) => !(a.median >= MIN_MEDIAN_VIEWS));
     let verdict;
     let interval = null;
     let chance = null;
-    if (!enough || arms.length < 2) {
-      verdict = { label: 'insufficient', text: `Not enough posts yet (need ${need} per variant with ${metric} at ~${atHours}h; have ${arms.map((a) => `${nameOf(a.variant)}: ${Math.min(a.n, of(a.variant).length)}`).join(', ')}).` };
+    if (arms.length > 2) {
+      verdict = manySides(arms.length);
+    } else if (!enough || arms.length < 2) {
+      verdict = { label: 'insufficient', text: `Not enough posts yet (need ${need} per variant with ${metric} at ~${atHours}h; have ${arms.map((a) => `${nameOf(a.variant)}: ${a.n}`).join(', ')}).` };
     } else if (unseen) {
       verdict = { label: 'insufficient', text: `Almost no views on either side (both medians under ${MIN_MEDIAN_VIEWS}): nothing to compare yet.` };
     } else {
-      interval = bootstrapMedianDiff(arms[0].values, arms[1].values);
       // How likely the second variant is better, the video as the unit (bayes.js); for a skip rate, lower is better.
-      chance = pBetter(of(arms[0].variant), of(arms[1].variant), metric)?.pBetter ?? null;
+      ({ interval, chance } = comparePair(...arms, metric));
       const p = chance ?? 0.5;
       const leader = nameOf(p >= 0.5 ? arms[1].variant : arms[0].variant);
       const direction = lowerIsBetter(metric) ? 'lower is better' : 'higher is better';
@@ -136,8 +151,9 @@ export function compareSides(posts, { variants, need, atHours, metricOn, nameOf 
         ? { label: 'directional', text: `"${leader}" is likely better on ${metric} (${direction}): ${Math.round(Math.max(p, 1 - p) * 100)}% likely, each video counted once (${diff}). Treat as a lead to re-test, not a rule.` }
         : { label: 'no_clear_difference', text: `No clear difference: "${nameOf(arms[1].variant)}" is better with ${Math.round(p * 100)}% likelihood (${direction}; ${diff}).` };
     }
+    if (leftOut) verdict = { ...verdict, text: `${verdict.text} ${leftOut === 1 ? '1 post is' : `${leftOut} posts are`} not counted: no number from about ${atHours} hours after posting.` };
     const seriesMix = arms.map((a) => `${nameOf(a.variant)}: ${[...new Set(on.filter((p) => p.experiment.variant === a.variant).map((p) => p.series))].join('/') || '—'}`);
-    byPlatform[platform] = { metric, arms: arms.map(({ values, ...rest }) => rest), interval, pBetter: chance, verdict, confounders: [`Series per variant — ${seriesMix.join('; ')}`, 'Posting day/time and the news cycle differ between posts.', 'Platform distribution changes over time; small samples swing easily.'] };
+    byPlatform[platform] = { metric, arms: arms.map(({ values, weighed, ...rest }) => rest), leftOut, interval, pBetter: chance, verdict, confounders: [`Series per variant — ${seriesMix.join('; ')}`, 'Posting day/time and the news cycle differ between posts.', 'Platform distribution changes over time; small samples swing easily.'] };
   }
   return byPlatform;
 }
@@ -167,14 +183,24 @@ export function analyzeExperiment(db, experimentId) {
   return result;
 }
 
+/** A stored result as it is told: an older version named a leader of three sides by the order they were written in. The row stays as it is. */
+export function storedResult(row) {
+  const result = parseJson(row.result_json, null);
+  if (!result) return null;
+  const told = Object.entries(result.platforms ?? {}).map(([platform, p]) => [platform, p.arms?.length > 2 ? { ...p, interval: null, pBetter: null, verdict: manySides(p.arms.length) } : p]);
+  return { ...result, platforms: Object.fromEntries(told) };
+}
+
 export function createExperiment(db, input) {
-  const { name, hypothesis, variable, variants, primary_metric: metric, compare_at_hours: at = 72, min_posts_per_arm: asked = 4 } = input ?? {};
+  const { name, hypothesis, variable, variants: written, primary_metric: metric, compare_at_hours: at = 72, min_posts_per_arm: asked = 4 } = input ?? {};
   // At least two videos a side: one video has no spread, so nothing can be said from it (bayes.js).
   const min = Math.max(2, Math.round(Number(asked) || 4));
-  if (!name || !hypothesis || !variable || !Array.isArray(variants) || variants.length < 2) throw invalid('An experiment needs a name, a hypothesis written in advance, one variable and at least two variants');
+  if (!name || !hypothesis || !variable) throw invalid('An experiment needs a name, a hypothesis written in advance and one variable');
+  const variants = Array.isArray(written) ? written.map((v) => String(v).trim().slice(0, 40)) : [];
+  if (variants.length !== 2 || variants.includes('') || variants[0] === variants[1]) throw invalid('An experiment compares exactly two different sides. Write two, with a comma between them.');
   if (!Object.keys(CALCULATED_LABELS).includes(metric) && !['views', 'reach', 'shares', 'saved', 'follows', 'subscribersGained', 'averageViewPercentage'].includes(metric)) throw invalid('Unknown primary metric');
   const id = newId('exp');
-  db.run('INSERT INTO experiments (id, name, hypothesis, variable, variants_json, primary_metric, compare_at_hours, min_posts_per_arm, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id, String(name).slice(0, 120), String(hypothesis).slice(0, 600), String(variable).slice(0, 60), JSON.stringify(variants.slice(0, 4).map((v) => String(v).slice(0, 40))), metric, Number(at), Number(min), 'planned', nowIso(), nowIso());
+  db.run('INSERT INTO experiments (id, name, hypothesis, variable, variants_json, primary_metric, compare_at_hours, min_posts_per_arm, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id, String(name).slice(0, 120), String(hypothesis).slice(0, 600), String(variable).slice(0, 60), JSON.stringify(variants), metric, Number(at), Number(min), 'planned', nowIso(), nowIso());
   return db.get('SELECT * FROM experiments WHERE id = ?', id);
 }
 
@@ -282,7 +308,7 @@ export function dashboardSummary(db, settings) {
     // Only Instagram reports a skip rate; the opening fewest people skip comes first.
     byOpening: groupMedians(oncePerVideo(withData, 'skip_rate').filter((p) => p.opening), 'opening', 'skip_rate').reverse(),
     ranks,
-    experiments: db.all('SELECT * FROM experiments ORDER BY created_at DESC LIMIT 20').map((e) => ({ ...e, variants: parseJson(e.variants_json, []), result: parseJson(e.result_json, null) })),
+    experiments: db.all('SELECT * FROM experiments ORDER BY created_at DESC LIMIT 20').map((e) => ({ ...e, variants: parseJson(e.variants_json, []), result: storedResult(e) })),
     // `idea`: a video idea was made from this question before, so no screen offers to make a second one.
     audienceQuestions: db.all(`SELECT id, platform, author, text, published_at,
         EXISTS(SELECT 1 FROM topics t WHERE t.origin = 'audience_question' AND CASE WHEN json_valid(t.demand_json) THEN json_extract(t.demand_json, '$.commentId') END = comments.id) AS idea

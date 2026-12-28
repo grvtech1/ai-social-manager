@@ -129,7 +129,16 @@ export const results = Object.freeze({
     caption: '{platform}: compare at {age}',
     posted: 'Posted {day}',
     sample: 'Two posts are a hint, not proof. The day, the length and the topic matter too. Wait for {n} posts of a kind before you decide.',
-    tooFew: 'At least one post has under {n} views at this age, so nobody is called ahead.',
+    // By the number the size of the audience was really read from.
+    tooFew: Object.freeze({
+      views: 'At least one post has under {n} views at this age, so nobody is called ahead.',
+      reach: 'At least one post reached under {n} accounts at this age, so nobody is called ahead.',
+      shownInFeed: 'At least one post was shown in the feed under {n} times at this age, so nobody is called ahead.',
+    }),
+    standIn: Object.freeze({
+      reach: 'The views at this age are not known for at least one post. The accounts it reached were used to check that enough people saw it.',
+      shownInFeed: 'The views at this age are not known for at least one post. The times it was shown in the feed were used to check its size, and not everyone it was shown to watched it.',
+    }),
     mixedAge: 'Some numbers were read at different ages, so nobody is called ahead on those.',
     trialNote: 'A trial reel is shown to people who do not follow you, so nobody is called ahead here.',
     noneAtAge: 'Neither post has a number at {age}.',

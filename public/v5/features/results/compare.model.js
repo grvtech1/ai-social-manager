@@ -47,7 +47,11 @@ function audienceOf(post) {
   return post.platform === 'instagram' && !post.tracked ? 'normal' : null;
 }
 
-const size = metrics => metrics.views?.value ?? metrics.reach?.value ?? metrics.shownInFeed?.value ?? null;
+/** How many people a post had, and the number that says so: views, and where there are none the accounts reached or the times it was shown in the feed. */
+function sizeOf(metrics) {
+  const by = ['views', 'reach', 'shownInFeed'].find(key => Number.isFinite(metrics[key]?.value));
+  return by ? { by, value: metrics[by].value } : null;
+}
 const sameAge = (a, b, hours) => Math.abs(a.ageHours - b.ageHours) <= hours * SAME_AGE;
 
 const shownOf = n => Math.round(n * 10) / 10;
@@ -62,14 +66,16 @@ function aheadOf(line, a, b, { hours, blocked, sameLength }) {
 
 /**
  * The server's answer for one platform at one check-in: { platform, hours, posts: [a, b], audiences, trialInPair, tooFew, mixedAge, anyReading,
+ * fewBy: the numbers a post was found too small by, standIns: the numbers used in place of views where somebody is ahead,
  * rows: [{ key, unit, divisor, a, b, ahead }] }. A cell is { kind: 'read' | 'none' | 'young', ... }; 'none' is never shown as 0.
  */
 export function atAge({ a: postA, b: postB, checkIns }, hours, lengths = [null, null]) {
   const at = checkIns.find(c => c.hours === hours) ?? { a: {}, b: {} };
   const trialInPair = Boolean(postA.trial || postB.trial);
-  const sizes = [size(at.a), size(at.b)];
-  const tooFew = sizes.some(n => n !== null && n < MIN_VIEWS);
-  const unknown = sizes.some(n => n === null); // nobody is ahead when it is not known how many people saw a post
+  const sizes = [sizeOf(at.a), sizeOf(at.b)];
+  const fewBy = [...new Set(sizes.filter(s => s && s.value < MIN_VIEWS).map(s => s.by))];
+  const tooFew = fewBy.length > 0;
+  const unknown = sizes.some(s => s === null); // nobody is ahead when it is not known how many people saw a post
   const blocked = trialInPair || tooFew || unknown;
   const sameLength = lengths.every(n => n !== null) && Math.abs(lengths[0] - lengths[1]) <= SAME_LENGTH_SECONDS;
   const all = ROWS[postA.platform].map(l => {
@@ -78,9 +84,10 @@ export function atAge({ a: postA, b: postB, checkIns }, hours, lengths = [null, 
     return { ...l, a, b, ahead: aheadOf(l, a, b, { hours, blocked, sameLength }) };
   });
   const rows = all.filter(r => r.a.kind === 'read' || r.b.kind === 'read');
+  const standIns = rows.some(r => r.ahead) ? [...new Set(sizes.map(s => s.by))].filter(by => by !== 'views') : [];
   const both = r => r.a.kind === 'read' && r.b.kind === 'read';
   const mixedAge = !blocked && rows.some(r => both(r) && r.a.value !== r.b.value && !sameAge(r.a, r.b, hours));
-  return { platform: postA.platform, hours, posts: [postA, postB], audiences: [audienceOf(postA), audienceOf(postB)], trialInPair, tooFew, mixedAge,
+  return { platform: postA.platform, hours, posts: [postA, postB], audiences: [audienceOf(postA), audienceOf(postB)], trialInPair, tooFew, fewBy, standIns, mixedAge,
     unknownSize: unknown && rows.some(both), lengthNote: !blocked && !sameLength && rows.some(r => r.length && both(r)),
     anyReading: rows.length > 0, rows, readings: [at.a, at.b] };
 }

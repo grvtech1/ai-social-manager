@@ -5,8 +5,7 @@ import { recordNumbers } from './manual-numbers.js';
 import { recordTrackedNumbers } from './tracked-links.js';
 
 const HOURS = [24, 72, 168];
-// windowOf multiplies by 0.65 / 1.35, so 24 h gives 15.600000000000001: round to the 2 decimals the message shows.
-export const windowFor = hours => windowOf(hours).map(edge => Math.round(edge * 100) / 100);
+export const windowFor = windowOf;
 const EDITABLE = { youtube: ['shownInFeed', 'stayedPct'], instagram: ['skipRate'] };
 
 // A check-in can display a nearby automated reading, but entry opens at the target age.
@@ -22,17 +21,26 @@ const METRICS = new Set([
   'reach', 'reels_skip_rate', 'ig_reels_avg_watch_time', 'shares', 'saved',
 ]);
 
+/** One post's rows that count at a check-in: inside its window, and a number typed for another check-in stays there. */
+export function rowsAt(rows, hours) {
+  const [from, to] = windowFor(hours);
+  return rows.filter(row => {
+    const ageHours = row.post_age_hours;
+    if (!Number.isFinite(ageHours) || ageHours < from || ageHours > to || !Number.isFinite(row.value)) return false;
+    // An automatic reading that came late counts for the age it was taken at.
+    const asked = /^\d+h$/.test(row.snapshot_label ?? '') ? Number.parseInt(row.snapshot_label, 10) : hours;
+    return asked === hours || (row.source !== 'manual_form' && ageHours > asked);
+  });
+}
+
 // Rows arrive in saved order for manual readings and collection order for other sources.
 // `metricSet` is the set of metrics to read; Compare keeps its own, outcome-cohorts.js passes a wider one.
 export function buildCheckIns(rows, metricSet = METRICS) {
   return HOURS.map(hours => {
-    const [from, to] = windowFor(hours);
     const metrics = {};
-    for (const row of rows) {
+    for (const row of rowsAt(rows, hours)) {
+      if (!metricSet.has(row.metric)) continue;
       const ageHours = row.post_age_hours;
-      if (!Number.isFinite(ageHours) || ageHours < from || ageHours > to) continue;
-      if (!metricSet.has(row.metric) || !Number.isFinite(row.value)) continue;
-      if (/^\d+h$/.test(row.snapshot_label ?? '') && row.snapshot_label !== `${hours}h`) continue;
       const previous = metrics[row.metric];
       if (previous?.source === 'manual_form') continue;
       if (previous && row.source !== 'manual_form' && Math.abs(previous.ageHours - hours) <= Math.abs(ageHours - hours)) continue;

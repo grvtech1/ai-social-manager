@@ -77,6 +77,8 @@ test('his face vs an AI voice is read from each video; a clear lead suggests its
     assert.match(words.lines[0], /^Instagram: Your face 5 videos \(swipe in the first 3 s 50%\) · AI voice 5 videos \(swipe in the first 3 s 76%\)$/);
     assert.match(words.verdict, /"Your face" looks better \(\d+% confidence\)/);
     assert.equal(words.next, null, 'read from the videos: nothing to hand out');
+    const short = { ...result, platforms: { instagram: { ...result.platforms.instagram, leftOut: 2 } } };
+    assert.match(liveSummary(db, { ...exp, compare_at_hours: 48 }, short).lines[0], / · 2 not counted: no number from about 48 hours after posting$/);
   } finally {
     db.close();
   }

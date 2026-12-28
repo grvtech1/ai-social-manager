@@ -55,6 +55,11 @@ test('sixty videos: the biggest group leads, one row of prints shows and the res
   assert.match(String(whyView(m)), /14 more of these videos/);
 });
 
+test('a film of unknown length shows the seconds watched, and why there is no share', () => {
+  const some = [0, 1, 2].map(() => video('opening', { ig: { views: 9, skip: 72, share: null, avgS: 15.2 } }));
+  assert.match(String(leadView(model(some))), /72% swiped away in 3 seconds, watched 15 s on average \(the length of this film is not known\)/);
+});
+
 test('each print shows the numbers behind the finding with their age, and its picture when there is one', () => {
   const one = video('opening', { days: 0, title: '<b>Tricky</b>', ig: { views: 9, skip: 72.4, share: 0.094 } });
   const covers = coversByPost([{ coverUrl: '/media/c.jpg', posts: [{ id: one.platforms.instagram.postId }] }, { coverUrl: null, posts: [{ id: 'x' }] }]);

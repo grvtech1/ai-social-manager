@@ -10,6 +10,8 @@ import { hoursBetween, localDate, newId, nowIso, parseJson } from '../core/util.
 import { createYoutubePublic } from '../research/youtube-public.js';
 import { findPost } from './native-import.js';
 import { loadSettings } from '../core/settings.js';
+import { bottomOf, nearestTo, readTogether, windowOf, withoutCorrected } from './snapshots.js';
+import { RATES } from './metrics.js';
 
 function recordUnavailable(db, postId, platform, metric, reason) {
   db.run('INSERT OR REPLACE INTO metric_unavailable (post_id, platform, metric, reason, checked_at) VALUES (?, ?, ?, ?, ?)', postId, platform, metric, String(reason).slice(0, 300), nowIso());
@@ -275,7 +277,7 @@ export function importMetricsCsv(db, csvText, { dryRun = false } = {}) {
 
 /** Value of each metric closest to (and not before) the target age, within ±35%. */
 export function snapshotAt(db, postId, targetHours) {
-  const rows = db.all('SELECT metric, value, post_age_hours, source FROM metric_observations WHERE post_id = ? AND metric != ? ORDER BY post_age_hours', postId, 'retention_curve');
+  const rows = db.all('SELECT id, metric, value, post_age_hours, snapshot_label, source FROM metric_observations WHERE post_id = ? AND metric != ? ORDER BY post_age_hours', postId, 'retention_curve');
   return pickSnapshot(rows, targetHours);
 }
 
@@ -283,10 +285,10 @@ export function snapshotAt(db, postId, targetHours) {
 export function snapshotsAt(db, targetHours) {
   // The window is cut in SQL too (pickSnapshot still checks it); the order is the one snapshotAt gets: age, then metric, then id.
   const rows = db.all(
-    `SELECT post_id, metric, value, post_age_hours, source FROM metric_observations
+    `SELECT id, post_id, metric, value, post_age_hours, snapshot_label, source FROM metric_observations
      WHERE post_id IN (SELECT id FROM posts WHERE state = 'published') AND metric != ? AND (post_age_hours IS NULL OR post_age_hours BETWEEN ? AND ?)
      ORDER BY post_age_hours, metric, id`,
-    'retention_curve', targetHours * 0.65, targetHours * 1.35
+    'retention_curve', ...windowOf(targetHours)
   );
   const byPost = new Map();
   for (const r of rows) {
@@ -297,18 +299,19 @@ export function snapshotsAt(db, targetHours) {
   return new Map([...byPost].map(([postId, list]) => [postId, pickSnapshot(list, targetHours)]));
 }
 
+/** { values, meta: { metric: { age, source } }, bottoms }: `bottoms` holds what a rate is divided by where the two picks lie too far apart (metrics.js bottomFor). */
 function pickSnapshot(rows, targetHours) {
-  const out = {};
-  const meta = {};
-  for (const r of rows) {
-    if (r.post_age_hours < targetHours * 0.65 || r.post_age_hours > targetHours * 1.35) continue;
-    const prev = meta[r.metric];
-    if (!prev || Math.abs(r.post_age_hours - targetHours) < Math.abs(prev.age - targetHours)) {
-      out[r.metric] = r.value;
-      meta[r.metric] = { age: r.post_age_hours, source: r.source };
-    }
+  const [from, to] = windowOf(targetHours);
+  const read = Map.groupBy(rows.filter((r) => Number.isFinite(r.post_age_hours) && r.post_age_hours >= from && r.post_age_hours <= to), (r) => r.metric);
+  const taken = new Map([...read].map(([metric, list]) => [metric, nearestTo(withoutCorrected(list), targetHours)]));
+  const bottoms = {};
+  for (const [top, bottom] of Object.values(RATES)) {
+    const [t, b] = [taken.get(top), taken.get(bottom)];
+    if (!t || !b || readTogether(t.post_age_hours, b.post_age_hours, targetHours)) continue;
+    bottoms[`${top}/${bottom}`] = bottomOf(t.post_age_hours, { value: b.value, ageHours: b.post_age_hours }, read.get(bottom), targetHours);
   }
-  return { values: out, meta };
+  const picked = [...taken.values()];
+  return { values: Object.fromEntries(picked.map((r) => [r.metric, r.value])), meta: Object.fromEntries(picked.map((r) => [r.metric, { age: r.post_age_hours, source: r.source }])), bottoms };
 }
 
 export function unavailableFor(db, postId) {

@@ -9,7 +9,7 @@
 // (app ID + secret) for a long-lived one, whose Page token does not expire; the token is never shown again.
 import fs from 'node:fs';
 import path from 'node:path';
-import { request, form, retryableStatus, madeSince } from './http.js';
+import { request, form, givenNumber, retryableStatus, madeSince } from './http.js';
 import { saveAccount } from './oauth.js';
 import { AppError, IntegrationError, MissingRequirementError } from '../core/errors.js';
 import { sleep } from '../core/util.js';
@@ -430,12 +430,14 @@ export async function facebookReelInsights({ token, version, videoId }) {
   const unavailable = {};
   const sum = (v) => Object.values(v ?? {}).reduce((a, b) => a + (Number(b) || 0), 0);
   const pick = (v, key) => Number(Object.entries(v ?? {}).find(([k]) => k.toLowerCase().includes(key))?.[1] ?? 0);
-  for (const [metric, name] of Object.entries(AS)) if (Number.isFinite(Number(raw[metric])) && raw[metric] !== undefined) values[name] = Number(raw[metric]);
+  const keep = (name, n) => { if (n !== null) values[name] = n; };
+  for (const [metric, name] of Object.entries(AS)) keep(name, givenNumber(raw[metric]));
   // Milliseconds, as Facebook gives them (and as Instagram's watch times are stored).
-  if (raw.post_video_avg_time_watched !== undefined) values.fb_reels_avg_watch_time = Number(raw.post_video_avg_time_watched);
-  if (raw.post_video_view_time !== undefined) values.fb_reels_view_total_time = Number(raw.post_video_view_time);
-  if (raw.post_video_likes_by_reaction_type !== undefined) values.likes = typeof raw.post_video_likes_by_reaction_type === 'object' ? sum(raw.post_video_likes_by_reaction_type) : Number(raw.post_video_likes_by_reaction_type);
-  if (raw.post_video_social_actions !== undefined && typeof raw.post_video_social_actions === 'object') {
+  keep('fb_reels_avg_watch_time', givenNumber(raw.post_video_avg_time_watched));
+  keep('fb_reels_view_total_time', givenNumber(raw.post_video_view_time));
+  const likes = raw.post_video_likes_by_reaction_type;
+  keep('likes', likes && typeof likes === 'object' ? sum(likes) : givenNumber(likes));
+  if (raw.post_video_social_actions && typeof raw.post_video_social_actions === 'object') {
     values.comments = pick(raw.post_video_social_actions, 'comment');
     values.shares = pick(raw.post_video_social_actions, 'share');
   }

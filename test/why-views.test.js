@@ -133,6 +133,60 @@ test('who spoke is read from the version its latest post sent: republished in hi
   }
 });
 
+/** Another version of the same video, approved and posted: its film is `seconds` long (null = not known). */
+async function repost(db, settings, contentId, { platform, seconds, at, numbers = {} }) {
+  const v = addVersion(db, contentId, packageFromIdea(getIdea('agents-explained'), settings), { createdBy: 'test' });
+  const { renderId } = await fakeRenderAndQc(db, contentId, v.id);
+  await approve(db, contentId, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
+  db.run('UPDATE renders SET duration_s = ? WHERE id = ?', seconds, renderId);
+  const approval = db.get('SELECT id FROM approvals WHERE content_id = ? AND version_id = ?', contentId, v.id);
+  const id = newId('post');
+  db.run(`INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, remote_id, remote_url, published_at, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, 'published', 'publish', ?, ?, ?, ?, ?)`, id, contentId, platform, v.id, approval.id, `r${id}`, `https://example.com/${id}`, at, at, at);
+  for (const [metric, value] of Object.entries(numbers)) {
+    db.run("INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source) VALUES (?, ?, ?, ?, ?, 24, '24h', 'api')", id, platform, metric, value, at);
+  }
+  return { versionId: v.id, renderId };
+}
+
+test('how much was watched is counted on the film that went to that platform: a longer cut posted elsewhere, before or after, changes nothing', async () => {
+  const db = freshDb('why-views-lengths');
+  const settings = settingsFor(db, {});
+  const ig = { instagram: { ig_reels_avg_watch_time: 15000, reels_skip_rate: 40 } };
+  const id = await published(db, settings, { title: 'Thirty seconds', mode: 'none', tts: 'upload', duration: 30, at: '2026-10-10T08:00:00Z', posts: ig });
+  const now = () => whyViews(db).videos.find((v) => v.contentId === id);
+  assert.deepEqual([now().platforms.instagram.share, now().verdict.key], [0.5, 'good']);
+  await repost(db, settings, id, { platform: 'youtube', seconds: 60, at: '2026-10-11T08:00:00Z', numbers: { averageViewDuration: 30 } });
+  assert.deepEqual([now().platforms.instagram.share, now().platforms.youtube.share, now().verdict.key], [0.5, 0.5, 'good'], 'a 60 s cut on YouTube later');
+  await repost(db, settings, id, { platform: 'facebook', seconds: 75, at: '2026-10-09T08:00:00Z' });
+  assert.equal(now().platforms.instagram.share, 0.5, 'a 75 s cut on Facebook the day before');
+  await repost(db, settings, id, { platform: 'instagram', seconds: 20, at: '2026-10-12T08:00:00Z', numbers: { ig_reels_avg_watch_time: 5000 } });
+  assert.equal(now().platforms.instagram.share, 0.25, 'the newest Reel, on its own 20 s');
+});
+
+test('the length is the approved film\'s: a newer render does not stand in for it, and an unknown one gives seconds, never a share', async () => {
+  const db = freshDb('why-views-no-length');
+  const settings = settingsFor(db, {});
+  const id = await published(db, settings, { title: 'No length', mode: 'none', tts: 'upload', duration: 30, at: '2026-10-10T08:00:00Z', posts: {} });
+  const sent = await repost(db, settings, id, { platform: 'instagram', seconds: null, at: '2026-10-11T08:00:00Z', numbers: { views: 90, ig_reels_avg_watch_time: 15000 } });
+  const { renderId } = await fakeRenderAndQc(db, id, sent.versionId);
+  db.run("UPDATE renders SET duration_s = 60, created_at = '2030-01-01T00:00:00Z' WHERE id = ?", renderId);
+  const v = whyViews(db).videos.find((x) => x.contentId === id);
+  assert.deepEqual([v.platforms.instagram.avgS, v.platforms.instagram.share], [15, null]);
+  assert.equal(v.verdict.key, 'early');
+  assert.match(v.verdict.text, /length/, 'it says what is missing, not "only views"');
+  db.run('UPDATE approvals SET render_id = NULL WHERE version_id = ?', sent.versionId);
+  assert.equal(whyViews(db).videos.find((x) => x.contentId === id).platforms.instagram.share, null, 'the approved film is not on record: the other 60 s render is not taken for it');
+  db.run('DELETE FROM renders WHERE id = ?', sent.renderId);
+  assert.equal(whyViews(db).videos.find((x) => x.contentId === id).platforms.instagram.share, 0.25, 'with one finished film of that version there is nothing to mix up: it is the one that went out');
+  // The nightly clean-up takes the file of an old film away, not the film: with two of them nobody knows which one was posted.
+  const old = await fakeRenderAndQc(db, id, sent.versionId);
+  db.run("UPDATE renders SET duration_s = 30, status = 'pruned' WHERE id = ?", old.renderId);
+  assert.equal(whyViews(db).videos.find((x) => x.contentId === id).platforms.instagram.share, null, 'a 30 s film cleaned away and a 60 s one: the length is not known');
+  db.run('DELETE FROM renders WHERE id = ?', renderId);
+  assert.equal(whyViews(db).videos.find((x) => x.contentId === id).platforms.instagram.share, 0.5, 'only the cleaned one: its length is still known');
+});
+
 test('each platform says when its newest VIEWS reading was taken (the video page shows "updated 2 hours ago"); no reading means null', async () => {
   const db = freshDb('why-views-at');
   try {

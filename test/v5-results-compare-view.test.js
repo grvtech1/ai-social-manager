@@ -74,9 +74,9 @@ test('nothing at this age for either post is one plain line, not an empty table'
 test('two posts are a hint: the caution is always there, with the sample size; too few views and mixed ages say why nobody leads', () => {
   const few = text(compareBody(state([answer(at(24, { views: reading(5, 24) }, { views: reading(9, 24) }))])));
   assert.ok(few.includes(fmt(S.sample, { n: MIN_SAMPLE })));
-  assert.ok(few.includes(fmt(S.tooFew, { n: 100 })));
+  assert.ok(few.includes(fmt(S.tooFew.views, { n: 100 })));
   const mixed = text(compareBody(state([answer(at(24, { views: reading(500, 17) }, { views: reading(300, 31) }))])));
-  assert.ok(mixed.includes(S.mixedAge) && !mixed.includes(S.tooFew.slice(0, 20)));
+  assert.ok(mixed.includes(S.mixedAge) && !mixed.includes(S.tooFew.views.slice(0, 20)));
 });
 
 test('a trial reel is labelled, the note is said once, and nobody is called ahead; a normal Instagram reel is labelled too', () => {
@@ -166,7 +166,7 @@ test('a post of unknown size and an average watch time between different lengths
   const unknown = answer(at(24, skip(30), skip(60)), { platform: 'instagram' }, { platform: 'instagram' });
   const out = text(compareBody(state([unknown])));
   assert.ok(out.includes(S.unknownSize));
-  assert.ok(!out.includes(fmt(S.tooFew, { n: 100 })));
+  assert.ok(!out.includes(fmt(S.tooFew.views, { n: 100 })));
   const length = (a, b) => text(compareBody({ ...state([answer(at(24, { averageViewDuration: reading(20, 24), views: reading(900, 24) }, { averageViewDuration: reading(10, 24), views: reading(900, 24) }))]), lengths: { youtube: [a, b] } }));
   assert.ok(length(30, 45).includes(S.lengthNote));
   assert.ok(!length(30, 30).includes(S.lengthNote));
@@ -177,4 +177,20 @@ test('two posts that are both too young say they are not that old yet; a platfor
   assert.ok(young.includes(fmt(S.bothYoung, { age: S.ages[24] })));
   const partial = String(compareBody(state([answer(at(24, { views: reading(500, 24) }, { views: reading(200, 24) }))], { missing: ['instagram'] })));
   assert.ok(text(partial).includes(fmt(S.partial, { platform: 'Instagram' })) && partial.includes('data-compare-retry') && partial.includes('<table'));
+});
+
+test('the size check says which number it used: views, accounts reached or times shown in the feed', () => {
+  const draw = (platform, a, b) => text(compareBody(state([answer(at(24, a, b), { platform }, { platform })])));
+  const stayed = (value, extra) => ({ stayedToWatchPct: reading(value, 24, 'manual_form'), ...extra });
+  const skip = (value, extra) => ({ reels_skip_rate: reading(value, 24, 'manual_form'), ...extra });
+  const feed = n => ({ shownInFeed: reading(n, 24, 'manual_form') });
+  const lead = draw('youtube', stayed(40, feed(500)), stayed(70, feed(500)));
+  assert.ok(lead.includes(S.standIn.shownInFeed) && lead.includes(STRINGS.results.all.ahead));
+  const few = draw('youtube', stayed(40, feed(60)), stayed(70, feed(60)));
+  assert.ok(few.includes(fmt(S.tooFew.shownInFeed, { n: 100 })));
+  assert.ok(!few.includes('under 100 views'), 'nobody measured views here');
+  const reach = draw('instagram', skip(30, { reach: reading(60, 24) }), skip(60, { reach: reading(900, 24) }));
+  assert.ok(reach.includes(fmt(S.tooFew.reach, { n: 100 })) && !reach.includes('under 100 views'));
+  const known = draw('youtube', stayed(40, { views: reading(500, 24), ...feed(900) }), stayed(70, { views: reading(500, 24) }));
+  assert.ok(!Object.values(S.standIn).some(words => known.includes(words)));
 });

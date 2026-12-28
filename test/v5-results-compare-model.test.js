@@ -184,3 +184,20 @@ test('numbers copied from Studio: plain thousands groups and a % on the percent 
   }
   assert.equal(sent('shownInFeed', '5%').body, null, 'a % belongs to the percent boxes only');
 });
+
+test('YouTube without views: the number that stands in for the size of the audience is named, never called views', () => {
+  const by = (a, b) => atAge(answer(check(a, b)), 24);
+  const stayed = (value, extra) => ({ stayedToWatchPct: reading(value, 24, 'manual_form'), ...extra });
+  const feed = n => ({ shownInFeed: reading(n, 24, 'manual_form') });
+  const views = n => ({ views: reading(n, 24) });
+  const typed = by(stayed(40, feed(500)), stayed(70, feed(500)));
+  assert.deepEqual([cells(typed, 'stayedToWatchPct').ahead, typed.standIns, typed.tooFew], ['b', ['shownInFeed'], false]);
+  const one = by(stayed(40, views(500)), stayed(70, feed(500)));
+  assert.deepEqual([cells(one, 'stayedToWatchPct').ahead, one.standIns], ['b', ['shownInFeed']], 'one side by views, the other by the feed');
+  assert.deepEqual(by(stayed(40, { ...views(500), ...feed(900) }), stayed(70, views(500))).standIns, [], 'with views on both sides nothing stands in');
+  assert.deepEqual(by(stayed(40, feed(500)), stayed(40, feed(500))).standIns, [], 'nobody is ahead: nothing to explain');
+  const few = by(stayed(40, feed(60)), stayed(70, feed(500)));
+  assert.deepEqual([few.tooFew, few.fewBy, few.standIns], [true, ['shownInFeed'], []]);
+  assert.deepEqual(by(stayed(40, views(60)), stayed(70, feed(60))).fewBy, ['views', 'shownInFeed'], 'each side is low by its own number');
+  assert.deepEqual(by(stayed(40, views(60)), stayed(70, feed(500))).fewBy, ['views']);
+});

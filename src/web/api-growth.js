@@ -9,7 +9,7 @@ import { facebookConnectWithToken, facebookDisconnect, facebookScopes } from '..
 import { applyPostCover, cancelPost, recordManualPost, resetTrialReelIneligible, retryPost, schedulePublishing } from '../publishing/publisher.js';
 import { listPosts } from './posts-list.js';
 import { enqueue, RECONCILE_MAX_ATTEMPTS } from '../jobs/queue.js';
-import { analyzeExperiment, createExperiment, dashboardSummary, upsertLearning, weeklyReport } from '../analytics/learning.js';
+import { analyzeExperiment, createExperiment, dashboardSummary, storedResult, upsertLearning, weeklyReport } from '../analytics/learning.js';
 import { importMetricsCsv, retentionCurve } from '../analytics/collect.js';
 import { keepQuestion, ownAnswers, refreshOwn } from '../analytics/own-answers.js';
 import { retentionReport } from '../learning/retention-report.js';
@@ -214,7 +214,7 @@ export function registerGrowth(router, ctx) {
   router.put('/api/tracked-links/:id/video', async (req, res, { id }) => ok(res, linkMyVideo(db, id, (await readJson(req)).file, { dir: myVideosDir })));
   router.get('/api/analytics/observations/:postId', (req, res, { postId }) => ok(res, { raw: db.all("SELECT metric, value, collected_at, post_age_hours, snapshot_label, source FROM metric_observations WHERE post_id = ? AND metric != 'retention_curve' ORDER BY collected_at DESC LIMIT 500", postId), unavailable: db.all('SELECT * FROM metric_unavailable WHERE post_id = ?', postId) }));
 
-  router.get('/api/experiments', (req, res) => ok(res, db.all('SELECT * FROM experiments ORDER BY created_at DESC').map((e) => ({ ...e, variants: parseJson(e.variants_json, []), result: parseJson(e.result_json, null), live: Boolean(liveSpec(e)) }))));
+  router.get('/api/experiments', (req, res) => ok(res, db.all('SELECT * FROM experiments ORDER BY created_at DESC').map((e) => ({ ...e, variants: parseJson(e.variants_json, []), result: storedResult(e), live: Boolean(liveSpec(e)) }))));
   // The experiments that run themselves (src/learning/experiments-live.js): each read now, in his words, with the rule
   // its likely winner suggests (a suggestion only: it changes nothing until he says haan).
   router.get('/api/experiments/live', (req, res) => ok(res, ensureLiveExperiments(db).map((exp) => {

@@ -1,6 +1,9 @@
 // Learning loop: turn published results into planning weights, conservatively.
-//  - Each post gets a 0..1 score = its percentile WITHIN its platform (retention 60 %,
-//    shares/saves per 1k 40 %) at the ~72 h snapshot. Platforms are never mixed raw.
+//  - Each post gets a 0..1 score = its place WITHIN its platform (retention 60 %,
+//    shares/saves per 1k 40 %) at the ~72 h snapshot. Each number (watched, saves, shares) is ranked by itself among all
+//    posts that have it; saves and shares count as the middle of their places. A number a post does not have, or that
+//    fewer than MIN_RANKED posts have, is left out of its score; 0.5 when nothing is left.
+//    Platforms are never mixed raw; Trial Reels, shown to people who do not follow him, are left out.
 //  - A series or hook angle only moves the plan once it has `minPosts` scored posts, and the
 //    effect is shrunk toward neutral (n / (n + 5)), so a lucky post cannot take over.
 //  - Weights bias which idea the calendar picks next; the content mix stays yours.
@@ -12,31 +15,31 @@ const SHRINK = 5;
 const MAX_UP = 1.5;
 const MAX_DOWN = 0.6;
 
-function percentiles(values) {
-  const sorted = [...values].sort((a, b) => a - b);
-  return (v) => (sorted.length < 2 ? 0.5 : sorted.filter((x) => x < v).length / (sorted.length - 1));
+const SPREAD = Object.freeze({ youtube: ['shares_per_1k_views'], instagram: ['saved_per_1k_reach', 'shares_per_1k_reach'] });
+
+const MIN_RANKED = 4; // a number that fewer posts have says nothing
+
+/** Where v stands among the values (it is one of them), 0 to 1: equal ones share the middle of their places. */
+function placeOf(v, values) {
+  const below = values.filter((x) => x < v).length;
+  const same = values.filter((x) => x === v).length;
+  return (below + same / 2) / values.length;
 }
 
-/** Score every published post with 72 h data (percentile within its platform). */
+/** Score every published post with 72 h data: each of its numbers by its place among all posts of the platform that have that number. */
 export function scorePosts(posts) {
-  const scored = [];
-  for (const platform of ['youtube', 'instagram']) {
-    const own = posts.filter((p) => p.platform === platform && !p.sample);
-    const retention = own.map((p) => p.calc.avg_view_pct).filter(Number.isFinite);
-    const spreadKey = platform === 'youtube' ? 'shares_per_1k_views' : 'saved_per_1k_reach';
-    const spread = own.map((p) => (platform === 'youtube' ? p.calc[spreadKey] : (p.calc.saved_per_1k_reach ?? 0) + (p.calc.shares_per_1k_reach ?? 0))).filter(Number.isFinite);
-    const pr = percentiles(retention);
-    const ps = percentiles(spread);
-    for (const p of own) {
-      const r = Number.isFinite(p.calc.avg_view_pct) ? pr(p.calc.avg_view_pct) : null;
-      const sv = platform === 'youtube' ? p.calc[spreadKey] : (p.calc.saved_per_1k_reach ?? NaN) + (p.calc.shares_per_1k_reach ?? 0);
-      const s = Number.isFinite(sv) ? ps(sv) : null;
-      if (r === null && s === null) continue;
-      const score = r !== null && s !== null ? 0.6 * r + 0.4 * s : r ?? s;
-      scored.push({ ...p, score });
-    }
-  }
-  return scored;
+  return Object.entries(SPREAD).flatMap(([platform, spreadKeys]) => {
+    const keys = ['avg_view_pct', ...spreadKeys];
+    const read = posts.filter((p) => p.platform === platform && !p.sample && !p.trial && keys.some((k) => Number.isFinite(p.calc[k])));
+    const all = Object.fromEntries(keys.map((k) => [k, read.map((p) => p.calc[k]).filter(Number.isFinite)]));
+    return read.map((p) => {
+      const placesOf = (names) => names.filter((k) => Number.isFinite(p.calc[k]) && all[k].length >= MIN_RANKED).map((k) => placeOf(p.calc[k], all[k]));
+      const [watched] = placesOf(['avg_view_pct']);
+      const spread = placesOf(spreadKeys);
+      const s = spread.length ? spread.reduce((sum, x) => sum + x, 0) / spread.length : undefined;
+      return { ...p, score: watched !== undefined && s !== undefined ? 0.6 * watched + 0.4 * s : watched ?? s ?? 0.5 };
+    });
+  });
 }
 
 function groupWeights(scored, key, minPosts) {
@@ -68,7 +71,7 @@ export function computeLearning(db, settings) {
     series,
     hooks,
     preferredHookAngle,
-    method: 'Percentile within platform at ~72 h (60 % retention, 40 % shares/saves per 1k); weights shrunk by n/(n+5), capped 0.6–1.5×.',
+    method: 'Place within platform at ~72 h, each number among all posts that have it (60 % retention, 40 % shares/saves per 1k); equal posts share the middle place; Trial Reels left out; weights shrunk by n/(n+5), capped 0.6–1.5×.',
   };
 }
 

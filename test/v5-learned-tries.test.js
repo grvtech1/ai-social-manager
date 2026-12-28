@@ -34,6 +34,25 @@ test('an answer names the side ahead and stays careful: the stamp says likely, n
   assert.doesNotMatch(String(triesView([t])), /Proved/);
 });
 
+test('a test with three sides shows each side\'s number and names no leader, also from a result kept by an older version', () => {
+  const three = [['A', 90], ['B', 180.25], ['C', 400]].map(([variant, median]) => ({ variant, n: 5, median }));
+  for (const verdict of [{ label: 'many_sides' }, { label: 'directional' }]) {
+    const [t] = triesModel([row('e3', 'duration', { youtube: { arms: three, verdict, pBetter: 1 } })], []);
+    assert.match(t.platforms[0].counted, /A: 5 \(middle value 90\), B: 5 \(middle value 180.3\), C: 5 \(middle value 400\)/);
+    assert.match(t.platforms[0].state, /3 sides.*start a new test with two of them/, 'and what to do next');
+    assert.doesNotMatch(t.platforms[0].state, /ahead so far|needed/);
+    assert.equal(t.stamp, 'early');
+  }
+});
+
+test('posts left out for a missing number are said beside the counts', () => {
+  const said = (leftOut) => triesModel([{ ...row('e1', 'presenter', { instagram: { arms: arms('chehra', 5, 'ai_awaaz', 5), verdict: { label: 'no_clear_difference' }, leftOut } }), compare_at_hours: 48 }], [])[0].platforms[0].counted;
+  assert.match(said(6), /6 more are not counted: no number from about 48 hours after posting\./);
+  assert.match(said(1), /1 more is not counted: no number from about 48 hours after posting\./);
+  assert.doesNotMatch(said(0), /not counted/);
+  assert.doesNotMatch(said(undefined), /not counted/, 'a result kept by an older version');
+});
+
 test('the topic test is never called answered, and it stands after the tests that can be trusted', () => {
   const rows = [
     row('t', 'topic_type', { youtube: { arms: arms('problem_fix', 9, 'news', 9), verdict: { label: 'directional' }, pBetter: 0.01 } }),

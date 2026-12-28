@@ -40,6 +40,11 @@ test('one row per platform the video is on, in a fixed order, with views and onl
   assert.equal(m.any, true);
 });
 
+test('a film of unknown length shows the seconds watched instead of a share', () => {
+  const m = numbersModel({ videos: [{ contentId: 'c', platforms: { instagram: { views: 9, avgS: 15.2, share: null }, youtube: { views: 9, avgS: 20, share: null } } }] }, 'c');
+  assert.deepEqual(m.rows.map((r) => r.facts.map((f) => f.text)), [['20 s'], ['15 s']]);
+});
+
 test('each row says how old its reading is, and the block says the newest one', () => {
   const m = numbersModel(why, 'cnt_a', { now: NOW });
   assert.equal(m.rows[0].ago, '2 hours ago');

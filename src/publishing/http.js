@@ -69,3 +69,9 @@ export function form(params) {
 export function retryableStatus(status) {
   return status === 408 || status === 429 || status >= 500;
 }
+
+/** The number a platform gave, a real 0 too; null when it is absent, empty or not a number (Number('') and Number(null) are 0). */
+export function givenNumber(given) {
+  const readable = typeof given === 'number' || (typeof given === 'string' && given.trim() !== '');
+  return readable && Number.isFinite(Number(given)) ? Number(given) : null;
+}

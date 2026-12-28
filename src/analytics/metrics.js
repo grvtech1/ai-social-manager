@@ -43,16 +43,26 @@ export function seedMetricDefinitions(db) {
   }
 }
 
-const per1k = (num, den) => (num !== undefined && den ? (num / den) * 1000 : undefined);
+/** The rates and their two counts: [top, bottom]. */
+export const RATES = Object.freeze({
+  engaged_view_rate: ['engagedViews', 'views'], shares_per_1k_views: ['shares', 'views'], subs_per_1k_engaged: ['subscribersGained', 'engagedViews'],
+  shares_per_1k_reach: ['shares', 'reach'], saved_per_1k_reach: ['saved', 'reach'], follows_per_1k_reach: ['follows', 'reach'],
+});
+/** What a top count is divided by: the snapshot's own number, unless it was read too long before or after (`bottoms`, collect.js pickSnapshot; null = none fits). */
+export const bottomFor = (raw, bottoms, top, bottom) => (`${top}/${bottom}` in bottoms ? bottoms[`${top}/${bottom}`] : raw[bottom]);
 
-/** Derived metrics from one snapshot's raw values. Undefined when inputs are missing. */
-export function calculated(platform, raw, durationSeconds) {
+/**
+ * Derived metrics from one snapshot's raw values. Undefined when inputs are missing. `bottoms`: see bottomFor.
+ */
+export function calculated(platform, raw, durationSeconds, bottoms = {}) {
+  const rate = (num, den) => (raw[num] !== undefined && bottomFor(raw, bottoms, num, den) ? raw[num] / bottomFor(raw, bottoms, num, den) : undefined);
+  const per1k = (num, den) => (rate(num, den) === undefined ? undefined : rate(num, den) * 1000);
   if (platform === 'youtube') {
     return {
       avg_view_pct: raw.averageViewPercentage,
-      engaged_view_rate: raw.views ? (raw.engagedViews ?? NaN) / raw.views : undefined,
-      shares_per_1k_views: per1k(raw.shares, raw.views),
-      subs_per_1k_engaged: per1k(raw.subscribersGained, raw.engagedViews),
+      engaged_view_rate: rate('engagedViews', 'views'),
+      shares_per_1k_views: per1k('shares', 'views'),
+      subs_per_1k_engaged: per1k('subscribersGained', 'engagedViews'),
       net_subscribers: raw.subscribersGained !== undefined ? raw.subscribersGained - (raw.subscribersLost ?? 0) : undefined,
     };
   }
@@ -62,9 +72,9 @@ export function calculated(platform, raw, durationSeconds) {
   const avgWatchS = avgMs !== undefined ? avgMs / 1000 : undefined;
   return {
     avg_view_pct: avgWatchS !== undefined && durationSeconds ? Math.min(100, (avgWatchS / durationSeconds) * 100) : undefined,
-    shares_per_1k_reach: per1k(raw.shares, raw.reach),
-    saved_per_1k_reach: per1k(raw.saved, raw.reach),
-    follows_per_1k_reach: per1k(raw.follows, raw.reach),
+    shares_per_1k_reach: per1k('shares', 'reach'),
+    saved_per_1k_reach: per1k('saved', 'reach'),
+    follows_per_1k_reach: per1k('follows', 'reach'),
     skip_rate: raw.reels_skip_rate,
   };
 }

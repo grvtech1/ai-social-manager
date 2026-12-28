@@ -3,7 +3,7 @@
 // upload_type=resumable via rupload.facebook.com (no public URL needed), is_ai_generated,
 // 100 API posts / 24h, containers expire after 24h, no native scheduling for Reels.
 import fs from 'node:fs';
-import { request, form, retryableStatus, madeSince } from './http.js';
+import { request, form, givenNumber, retryableStatus, madeSince } from './http.js';
 import { saveAccount } from './oauth.js';
 import { AppError, IntegrationError, MissingRequirementError } from '../core/errors.js';
 import { sleep } from '../core/util.js';
@@ -431,17 +431,21 @@ export async function instagramPublishCarousel({ token, userId, version, imageUr
 export async function instagramInsights({ token, version, mediaId }) {
   const values = {};
   const unavailable = {};
+  const keep = (metric, d) => {
+    const n = givenNumber(d?.values?.[0]?.value ?? d?.total_value?.value);
+    if (n !== null) values[metric] = n;
+  };
   // Ask for all metrics; if the API rejects some, fall back to one-by-one so one bad metric
   // does not hide the rest.
   const one = async (metrics) => request(`${GRAPH}/${version}/${mediaId}/insights?metric=${metrics.join(',')}&access_token=${encodeURIComponent(token)}`);
   let r = await one(IG_METRICS);
   if (r.ok) {
-    for (const d of r.json?.data ?? []) values[d.name] = Number(d.values?.[0]?.value ?? d.total_value?.value ?? 0);
+    for (const d of r.json?.data ?? []) keep(d.name, d);
   } else {
     if (r.json?.error?.code === 190) throw graphError(r, 'insights');
     for (const m of IG_METRICS) {
       r = await one([m]);
-      if (r.ok) values[m] = Number(r.json?.data?.[0]?.values?.[0]?.value ?? r.json?.data?.[0]?.total_value?.value ?? 0);
+      if (r.ok) keep(m, r.json?.data?.[0]);
       else unavailable[m] = r.json?.error?.message?.slice(0, 160) ?? `HTTP ${r.status}`;
     }
   }
