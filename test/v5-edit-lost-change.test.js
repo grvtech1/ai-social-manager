@@ -2,7 +2,8 @@
 // player there. The real Edit route on a stand-in page and server (test/v5-edit-route-kit.js); made-up words.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { WORDS, fakeVideo, open } from './v5-edit-route-kit.js';
+import { ID, WORDS, fakeVideo, open } from './v5-edit-route-kit.js';
+import { TAKES, editorTakes, firstPackage, takesAnswer } from './v5-edit-first-fixture.js';
 import { setsOf, stillLost, whatOf } from '../public/v5/features/edit/lost.model.js';
 
 const NO = { code: 'validation_failed', message: 'Not now' };
@@ -76,6 +77,86 @@ test('stillLost keeps what nothing after it has set, and a failure that names no
   const fails = [{ sets: a }, { sets: [...a, ...b] }, { sets: [] }, { notChange: true }];
   assert.deepEqual(stillLost(fails, { sets: a }), fails.slice(1, 3));
   assert.equal(whatOf([{ type: 'something.new' }]), 'one change');
+});
+
+/** Is the refused change still lost once the other one is saved? */
+const lostAfter = (refused, saved) => stillLost([{ sets: setsOf(refused) }], { sets: setsOf(saved) }).length === 1;
+
+test('settings of an effect: a reset is about the setting it names', () => {
+  const [set, reset] = [(params) => ({ type: 'effect.set', id: 'fx1', params }), (...names) => ({ type: 'effect.set', id: 'fx1', reset: names })];
+  assert.equal(lostAfter(reset('size'), reset('color')), true, 'the size is still not reset');
+  assert.equal(lostAfter(reset('size', 'color'), reset('color')), true);
+  assert.equal(lostAfter(set({ size: 2 }), reset('color')), true);
+  assert.equal(lostAfter(set({ size: 2 }), reset('size')), false);
+  assert.equal(lostAfter(reset('size'), set({ size: 2 })), false);
+});
+
+test('an effect moved elsewhere or removed: what was refused before it no longer matters', () => {
+  const move = (id, takeId, firstWord) => ({ type: 'effect.move', id, takeId, firstWord, lastWord: firstWord + 2 });
+  const set = { type: 'effect.set', id: 'fx1', params: { size: 2 } };
+  const clear = (id) => ({ type: 'effect.clear', id });
+  assert.equal(lostAfter(move('fx1', 'a', 4), move('fx1', 'b', 9)), false);
+  assert.equal(lostAfter(move('fx1', 'a', 4), move('fx2', 'a', 4)), true, 'another effect');
+  assert.equal(lostAfter(move('fx1', 'a', 4), set), true, 'a setting does not move it');
+  assert.equal(lostAfter(set, move('fx1', 'a', 4)), true);
+  assert.equal(lostAfter(set, clear('fx1')), false);
+  assert.equal(lostAfter(move('fx1', 'a', 4), clear('fx1')), false);
+  assert.equal(lostAfter(set, clear('fx2')), true);
+  assert.equal(lostAfter(clear('fx1'), set), true, 'it still stands in his video');
+});
+
+test('a card or file at a word: only the same words with a text and file of their own, or None, settle it', () => {
+  const put = (toWord, rest) => ({ type: 'insert.set', takeId: 'a', fromWord: 4, toWord, look: 'text', ...rest });
+  const file = (assetId, start = 0) => ({ look: 'file', file: { assetId, start } });
+  const none = { type: 'insert.clear', takeId: 'a', fromWord: 4 };
+  assert.equal(lostAfter(put(9, { text: 'x' }), put(6, { text: 'x', look: 'screen' })), true, 'a look on the old words does not make it longer');
+  assert.equal(lostAfter(put(9, { text: 'x' }), put(9, { text: 'x', look: 'screen' })), false);
+  assert.equal(lostAfter(put(9, file('f1')), put(9, file('f2'))), false, 'a newer file');
+  assert.equal(lostAfter(put(9, file('f1')), put(9, { look: 'screen' })), true, 'no file at all');
+  assert.equal(lostAfter(put(9, { text: 'x' }), none), false);
+  assert.equal(lostAfter(none, put(6, { look: 'screen' })), false, 'he wants another look there now');
+  assert.equal(lostAfter(put(9, { text: 'x' }), { ...none, fromWord: 5 }), true);
+});
+
+test('a file moved to other words is one thing: moved elsewhere or taken off settles it, a look at the old words does not', () => {
+  const at = (fromWord, assetId = 'f1') => ({ type: 'insert.set', takeId: 'a', fromWord, toWord: fromWord + 3, look: 'file', file: { assetId } });
+  const move = (from, to, assetId) => [{ type: 'insert.clear', takeId: 'a', fromWord: from }, at(to, assetId)];
+  assert.equal(lostAfter(move(4, 20), move(4, 30)), false);
+  assert.equal(lostAfter(move(4, 20), move(4, 20)[0]), false);
+  assert.equal(lostAfter(move(4, 20), at(4)), true);
+  assert.equal(lostAfter(move(4, 20, 'f2'), move(4, 30, 'f1')), true, 'the other file is still not there');
+  assert.equal(lostAfter(at(4, 'f2'), move(4, 30, 'f1')), true);
+});
+
+test('another take for the same sentence is the same thing', () => {
+  const take = (lineId, takeId) => ({ type: 'line.take', lineId, takeId, firstWord: 1, lastWord: 5 });
+  assert.equal(lostAfter(take('a:0', 't1'), take('a:0', 't2')), false);
+  assert.equal(lostAfter(take('a:0', 't1'), take('a:1', 't1')), true);
+});
+
+test('Accept of a cut was refused: the line says a cut, and goes when that very cut is accepted, not with another one', async (t) => {
+  const offer = (n) => ({ id: `o${n}`, text: 'x', why: 'said again', command: { type: 'words.cut', takeId: 'tk', ranges: [{ firstWord: n, lastWord: n }], cut: true } });
+  const p = await open(t, { suggest: () => [offer(3), offer(5)] });
+  const accept = async (n) => { await p.click({ lineAction: 'suggest' }); await p.click({ lineAction: 'apply', choice: `o${n}` }); };
+  await p.click({ lineAction: 'suggest' });
+  refuseNext(p);
+  await p.click({ lineAction: 'apply', choice: 'o3' });
+  assert.match(red(p), /Could not save a cut\. It is not kept\./);
+  await accept(5);
+  assert.match(red(p), /a cut/);
+  await accept(3);
+  assert.equal(red(p), '');
+});
+
+test('an answer to the first edit was refused: the line goes when that answer is saved, not with another one', async (t) => {
+  const p = await open(t, { editorTakes: editorTakes(TAKES), pkg: firstPackage(), video: fakeVideo(), reads: { [`/api/content/${ID}/takes`]: () => takesAnswer(TAKES) } });
+  refuseNext(p);
+  await p.click({ first: 'cut:again' });
+  assert.notEqual(red(p), '');
+  await p.click({ first: 'cut:side' });
+  assert.notEqual(red(p), '');
+  await p.click({ first: 'cut:again' });
+  assert.equal(red(p), '');
 });
 
 test('a press on the time of a sentence takes the player to that sentence, a press on it again too', async (t) => {

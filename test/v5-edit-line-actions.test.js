@@ -73,6 +73,22 @@ test('a refused Use this take keeps the offers on screen, with the reason, so th
   assert.match(p.slot.innerHTML, /The draft is full/);
 });
 
+test('each press names what it changes, for the red line of a refused one', async (t) => {
+  const command = { type: 'words.cut', takeId: 'tk', ranges: [{ firstWord: 3, lastWord: 3 }], cut: true };
+  const p = page({ request: async (step) => (step === 'compare' ? { candidates: [{ id: 'c1', takeId: 'tk', firstWord: 0, lastWord: 4, start: 0, end: 1, text: 'one' }] } : step === 'suggest' ? [{ id: 's1', text: 'x', why: 'y', command }] : { rev: 2 }) });
+  t.after(p.done);
+  p.actions.draw();
+  const sent = [];
+  const press = async (dataset) => { p.actions.click(dataset); await p.tasks.at(-1)((c) => { sent.push(c); return c; }); };
+  await press({ lineAction: 'compare' });
+  sent.length = 0;
+  await press({ lineAction: 'lock', choice: 'c1' });
+  await press({ lineAction: 'suggest' });
+  await press({ lineAction: 'apply', choice: 's1' });
+  await press({ lineAction: 'undo', choice: 'h1' });
+  assert.deepEqual(sent.filter((c) => !/suggest/.test(c.type)), [{ type: 'line.take', lineId: LINE.id, takeId: 'tk', firstWord: 0, lastWord: 4 }, command, { type: 'line.undo', id: 'h1' }]);
+});
+
 test('offers that are really out of date (409) are put away, and he is told to ask again', async (t) => {
   const p = page({ request: async (step) => { if (step === 'compare') return { candidates: [{ id: 'c1', takeId: 'tk', start: 0, end: 1, text: 'one' }, { id: 'c2', takeId: 'tk', start: 1, end: 2, text: 'two' }] }; throw Object.assign(new Error('changed'), { status: 409 }); } });
   t.after(p.done);

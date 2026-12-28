@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSignIn, tokenIn, unsavedWatch } from '../public/v5/core/signed-out.js';
-import { signedOutView } from '../public/v5/ui/signed-out.js';
+import { mountSignedOut, signedOutView } from '../public/v5/ui/signed-out.js';
 
 const OUT = Object.assign(new Error('x'), { status: 401, code: 'unauthenticated' });
 const settle = () => new Promise((resolve) => { setImmediate(resolve); });
@@ -87,6 +87,32 @@ test('a phone the app does not know any more is led to pairing; there is no icon
   assert.doesNotMatch(String(signedOutView('unpaired')), /icon/);
   assert.match(String(signedOutView('restarted')), /Open the app once from its icon on your desktop\. Then this page goes on by itself\./);
   assert.equal(String(signedOutView(null)), '');
+});
+
+/** The notice on a made-up page; the app's page is asked for with `fetch`. */
+function mounted(t, fetch) {
+  const h = { asked: [], reloads: 0, address: null };
+  t.mock.method(globalThis, 'setTimeout', () => 0); // the next look is not waited for
+  t.mock.method(AbortSignal, 'timeout', (ms) => { h.asked.push(ms); return AbortSignal.abort(); });
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible', createElement: () => ({ dataset: {}, setAttribute() {} }) });
+  const win = { Event, dispatchEvent: () => true, fetch, location: { pathname: '/', search: '?ui=1', hash: '#/home', reload: () => { h.reloads += 1; } }, history: { replaceState: (_state, _title, url) => { h.address = url; } } };
+  mountSignedOut({ before: (slot) => { h.slot = slot; } }, { api: async () => ({}), onRefused: (fn) => { h.refused = fn; }, setToken: () => {}, doc, win });
+  h.back = async () => { h.refused(OUT); doc.dispatchEvent(new Event('visibilitychange')); await settle(); await settle(); };
+  return h;
+}
+
+test('the app does not answer when the new token is asked for: it waits 15 seconds, goes on saying so, and asks again', async (t) => {
+  const h = mounted(t, async (_url, { signal } = {}) => (signal?.aborted ? Promise.reject(signal.reason) : new Promise(() => {})));
+  await h.back();
+  assert.deepEqual([h.asked, h.reloads, h.slot.dataset.kind], [[15_000], 0, 'restarted']);
+  await h.back();
+  assert.equal(h.asked.length, 2);
+});
+
+test('the page is read again without what a link put behind the "?" of its address', async (t) => {
+  const h = mounted(t, async () => ({ text: async () => '<meta name="csrf-token" content="abc">' }));
+  await h.back();
+  assert.deepEqual([h.reloads, h.address], [1, '/#/home']);
 });
 
 test('tokenIn reads the token of a fresh page, and nothing from the page that asks for a sign-in', () => {

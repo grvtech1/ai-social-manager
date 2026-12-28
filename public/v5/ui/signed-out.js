@@ -15,14 +15,17 @@ export function mountSignedOut(view, { api, onRefused, setToken, doc = globalThi
     look: () => api('GET', '/api/jobs?status=running'),
     renew: async () => {
       try {
-        const token = tokenIn(await (await win.fetch('/', { cache: 'no-store' })).text());
+        const token = tokenIn(await (await win.fetch('/', { cache: 'no-store', signal: AbortSignal.timeout(15_000) })).text());
         if (token) setToken(token);
         return Boolean(token);
       } catch {
         return false; // the app does not answer: it is asked again
       }
     },
-    reload: () => win.location.reload(),
+    reload: () => {
+      win.history.replaceState(null, '', win.location.pathname + win.location.hash); // as in public/js/sign-in-wait.js: a reload must not bring a link's /?ui=1 with it
+      win.location.reload();
+    },
     unsaved: unsavedWatch({ win, doc }),
     paint: (kind) => { slot.dataset.kind = kind ?? ''; slot.innerHTML = String(signedOutView(kind)); },
   });

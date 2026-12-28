@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { locateFfmpeg } from '../src/media/ffmpeg.js';
 import { SIGNED_OUT as S } from '../public/v5/strings/en.signed-out.js';
@@ -15,8 +16,23 @@ const skip = noBrowser || (locateFfmpeg() ? false : 'no ffmpeg');
 const SHOTS = process.env.ASM_SHOTS_DIR ?? '';
 const [HIS, PHONE] = [[1280, 580], [390, 844]];
 
+/** A page of another site (localhost is another site than 127.0.0.1): a link to `to`, and at /once a page that reads itself again once. Keeps what the browser said of each request. */
+async function otherSite(t, to) {
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    seen.push({ url: req.url, site: req.headers['sec-fetch-site'], cookie: req.headers.cookie ?? '' });
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Set-Cookie': 'strict=1; Path=/; SameSite=Strict' });
+    res.end(req.url === '/once'
+      ? "<h1>Once</h1><script>if (!sessionStorage.getItem('x')) { sessionStorage.setItem('x', '1'); location.reload(); }</script>"
+      : `<a id="to-app" href="${to}">Made-up link</a><br><br><a id="to-once" href="http://127.0.0.1:${server.address().port}/once">Made-up link</a>`);
+  });
+  await new Promise((resolve) => { server.listen(0, resolve); });
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  return { seen, url: `http://localhost:${server.address().port}/`, own: `http://127.0.0.1:${server.address().port}/` };
+}
+
 test('the walk through Edit, and a restart of the app', { skip, timeout: 600_000 }, async (t) => {
-  const { page, seed } = await startKit(t, { prepare: async (db) => ({ video: await recorded(db, 'Seeds in the soil') }) });
+  const { page, seed, server } = await startKit(t, { prepare: async (db) => ({ video: await recorded(db, 'Seeds in the soil') }) });
   const { evalJs, wait } = page;
   const sized = ([width, height]) => page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 640 });
   const shot = async (name) => {
@@ -131,5 +147,29 @@ test('the walk through Edit, and a restart of the app', { skip, timeout: 600_000
     await shot('5-sign-in-needed-1280');
     for (const { name, value, domain, path: at, httpOnly, sameSite } of cookies) await page.send('Network.setCookie', { name, value, domain, path: at, httpOnly, ...(sameSite ? { sameSite } : {}) });
     await wait("document.querySelector('.hm') !== null", 15_000);
+  });
+
+  await t.test('a link on another site to /?ui=1 opens the app he has: his look is not switched, and the page is not read again and again', async (t) => {
+    const site = await otherSite(t, `${server.base}/?ui=1`);
+    await page.send('Page.navigate', { url: `${site.own}cookie` });
+    await wait("document.querySelector('#to-once') !== null");
+    await page.send('Page.navigate', { url: site.url });
+    await wait(`location.origin + '/' === ${JSON.stringify(site.url)} && document.querySelector('#to-once') !== null`);
+    await click(page, '#to-once');
+    await wait("document.querySelector('h1')?.textContent === 'Once'");
+    await sleep(1500);
+    t.diagnostic(`a reload after a link on another site: ${JSON.stringify(site.seen.filter((x) => x.url === '/once').map(({ site: from, cookie }) => ({ from, strict: cookie.includes('strict=1') })))}`);
+
+    const cookies = async () => (await page.send('Network.getCookies', { urls: [server.base] })).cookies.map((c) => `${c.name}=${c.value}`).sort();
+    const before = await cookies();
+    await page.send('Page.navigate', { url: site.url });
+    await wait("document.querySelector('#to-app') !== null");
+    await click(page, '#to-app');
+    await wait("document.querySelector('.hm') !== null", 15_000);
+    assert.equal(await evalJs('location.search'), '');
+    assert.deepEqual(await cookies(), before, 'the look is still his');
+    await evalJs('window.sameage = true');
+    await sleep(6000);
+    assert.equal(await evalJs('window.sameage'), true);
   });
 });

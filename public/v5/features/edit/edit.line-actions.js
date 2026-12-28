@@ -84,10 +84,13 @@ export function createLineActions({getState,select,request,save,queue,stopMain,s
     if(busy||getState().draft.stale)return true;
     const rev=getState().draft.rev, selected=lineId;
     const body=action==='undo'?{rev,actionId:dataset.choice}:{rev,lineId:selected,...(['apply','lock'].includes(action)?{actionId:dataset.choice}:{})};
+    const offer=[...candidates,...suggestions].find(p=>p.id===dataset.choice);
     busy=true;message='';draw();
-    queue(async()=>{
+    queue(async(sends)=>{
       try{
         if(signal.aborted||getState().draft.rev!==rev){message='The edit changed. Open the sentence again.';return;}
+        // what this press changes, for the red line if it is refused (lost.model.js)
+        sends?.(action==='lock'?{type:'line.take',lineId:selected,takeId:offer?.takeId,firstWord:offer?.firstWord,lastWord:offer?.lastWord}:offer?.command??{type:`line.${action}`,id:dataset.choice});
         const result=await request(action,body);
         if(signal.aborted)return;
         if(getState().draft.rev!==rev){message='The edit changed. Open the sentence again.';return;}

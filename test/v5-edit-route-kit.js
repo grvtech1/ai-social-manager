@@ -92,6 +92,7 @@ export function server(over = {}) {
     }
     if (path.endsWith('/reset')) { state.pkg = first; state.undo = []; state.redo = []; state.rev += 1; state.unreadable = false; return reply(editor()); }
     if (body.rev !== state.rev) return refused(409, { code: 'conflict', message: 'This edit changed in another window' });
+    if (path.endsWith('/line-actions/suggest')) return reply(over.suggest());
     if (path.endsWith('/undo')) { state.redo = [...state.redo, state.pkg]; state.pkg = state.undo.at(-1); state.undo = state.undo.slice(0, -1); state.rev += 1; return reply(editor()); }
     if (path.endsWith('/redo')) { state.undo = [...state.undo, state.pkg]; state.pkg = state.redo.at(-1); state.redo = state.redo.slice(0, -1); state.rev += 1; return reply(editor()); }
     if (/\/commands?$/.test(path) && over.realCommands !== false) {
