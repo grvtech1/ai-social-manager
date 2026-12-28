@@ -88,6 +88,7 @@ const WAITS = [
   ['2-finding', { status: 'running', step: AT }, 'Finding your words on this laptop: file 2 of 3, about 5 min left', null],
   ['3-longer', { status: 'running', step: { ...AT, sound: 0 } }, 'Finding your words on this laptop: file 2 of 3, a little longer than usual', null],
   ['4-kaggle', { status: 'running', step: { step: 'hear', where: 'kaggle', files: 3 } }, 'Finding your words on Kaggle', null],
+  ['5-ask', { status: 'running', step: { step: 'ask' } }, 'The free AI is still reading your words. It can take 2 minutes, then your first edit is made', null],
   ['5-edit', { status: 'running', step: { step: 'edit' } }, 'Making your first edit', null],
   ['6-stopped', { status: 'failed', error: 'The disk is full' }, 'Finding your words did not finish: The disk is full.', '[data-find]'],
 ];

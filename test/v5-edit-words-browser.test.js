@@ -8,6 +8,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../src/config.js';
 import { ffmpeg, locateFfmpeg } from '../src/media/ffmpeg.js';
+import { openDatabase } from '../src/db/database.js';
+import { learnWords } from '../src/content/word-fixes.js';
 import { createRecording } from '../src/content/recording-start.js';
 import { settingsFor } from './helpers.js';
 import { HERE, addFile, hearJob, offlineModel } from './heard-here-helpers.js';
@@ -16,6 +18,7 @@ import { LINES, TITLE } from './words-walk-fixture.js';
 import { startKit, skip as noBrowser, click, count, sleep, textOf, type } from './v5-ui3-browser-kit.mjs';
 
 const WORDS = take('t', LINES).words;
+const TWO = take('t', ['phir unhon nahi bataya ki paise lagenge', ...LINES.slice(4)]).words;
 const LENGTH = Math.ceil(WORDS.at(-1).end + 1);
 const film = (file) => ffmpeg(['-y', '-v', 'error', '-f', 'lavfi', '-i', `color=c=0xB7A88F:s=540x960:r=30:d=${LENGTH}`, '-f', 'lavfi', '-i', `sine=frequency=180:sample_rate=48000:d=${LENGTH}`,
   '-vf', 'drawbox=x=0:y=720:w=540:h=240:color=0x8A6B49:t=fill,drawbox=x=184:y=540:w=172:h=184:color=0xA5553A:t=fill', '-af', 'volume=0.05', '-c:v', 'libx264', '-preset', 'veryfast', '-g', '15',
@@ -26,13 +29,13 @@ async function prepare(db) {
   offlineModel();
   const made = path.join(paths.data, 'film.mp4');
   await film(made);
-  const video = async () => {
+  const video = async (words = WORDS) => {
     const v = { db, settings, contentId: createRecording(db, settings, { title: TITLE, language: 'hinglish', firstEdit: 'all' }).contentId };
     fs.copyFileSync(made, path.join(paths.uploads, `${addFile(v, 'shop.mp4', { takeLook: { seconds: LENGTH } })}.mp4`));
-    await hearJob(v, { 'shop.mp4': WORDS }, { measure: async () => ({ seconds: 0, stretches: [] }), hearAgain: async () => null });
+    await hearJob(v, { 'shop.mp4': words }, { measure: async () => ({ seconds: 0, stretches: [] }), hearAgain: async () => null });
     return v.contentId;
   };
-  return { window: await video(), wide: await video(), phone: await video() };
+  return { window: await video(), wide: await video(), phone: await video(), two: await video(TWO) };
 }
 
 test('his heard words, spelled right', { skip: noBrowser || (!locateFfmpeg() && 'no ffmpeg'), timeout: 420_000 }, async (t) => {
@@ -203,5 +206,29 @@ test('his heard words, spelled right', { skip: noBrowser || (!locateFfmpeg() && 
     await click(page, '[data-words="offer:0"]');
     await step(3);
     await guarded(390);
+  });
+
+  await t.test('a word with two readings is asked with both, and Settings says what the app asks about', async () => {
+    await at(1280, 580);
+    await open(seed.two);
+    await click(page, '[data-words=walk]');
+    await step(1);
+    assert.equal(await count(page, '#e-words [data-words^=offer]'), 2);
+    const offers = await flat('#e-words');
+    assert.ok(/unhone\b/.test(offers) && offers.includes('unhone nahi'), offers);
+    await shot('window-8-two-readings');
+    await guarded(1280);
+
+    const db = openDatabase(paths.db);
+    try {
+      for (const [heard, right] of [['zentari', 'Zentary'], ['zentari', 'Zentura'], ['Rita', 'Ritu']]) learnWords(db, seed.two, { pairs: [{ heard, right }] });
+    } finally { db.close(); }
+    await page.go('#/settings/brand', 'document.querySelectorAll("#word-fixes .checks li").length >= 3');
+    const list = await flat('#word-fixes');
+    assert.match(list, /zentari is written Zentary\. You wrote it in two ways, so the app asks you\./);
+    assert.match(list, /rita is written Ritu\. It may be another name, so the app asks you\./);
+    await js('document.querySelector("#word-fixes").scrollIntoView({ block: "center" })');
+    await shot('window-9-settings-two-ways');
+    await guarded(1280);
   });
 });
