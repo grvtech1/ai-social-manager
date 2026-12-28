@@ -69,6 +69,7 @@ async function look(page, name, sizes = THREE) {
     await setSize(page, SIZES[size]);
     await page.evalJs('window.scrollTo(0, 0); new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
     await page.guards(SIZES[size][0]);
+    assert.deepEqual(await page.evalJs('[...document.querySelectorAll("#view .btn")].filter((b) => b.getClientRects().length && b.scrollWidth > b.clientWidth + 1).map((b) => b.innerText.trim())'), [], `${name} ${size}: words that run out of their button`);
     if (!process.env.ASM_SHOTS_DIR) continue;
     fs.mkdirSync(process.env.ASM_SHOTS_DIR, { recursive: true });
     const image = await page.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: !['1280x580', '1366x650'].includes(size) });
@@ -277,7 +278,8 @@ test('a changed setting stops the list; leaving asks; when nothing could be save
   await page.wait('document.querySelector(".add-note") !== null', 60_000);
   assert.deepEqual((await rows(page)).map(([, state]) => state), ['saved', 'ready', 'ready']);
   assert.match(await textOf(page, '.add-note'), /^A setting changed, so nothing more was sent\./);
-  assert.match(await textOf(page, '#add-sends'), /^The sound stays on this laptop/);
+  assert.match(await textOf(page, '#add-sends'), /^The sound stays on this laptop[\s\S]*the Kaggle switch in Settings\.$/, 'and where he can change that');
+  assert.equal(await textOf(page, GO), 'Save 2 videos', 'no edit starts by itself now, so the button does not say it');
   assert.deepEqual(await outOfView(page, ['.add-rows', '.add-tick', '.add-note', GO]), [], 'what he must read and press now');
   assert.equal(await page.evalJs('document.querySelector("[name=consent]").checked'), false, 'his tick was for the old note');
   await look(page, 'page-setting-changed');
