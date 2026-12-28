@@ -205,4 +205,7 @@ test('a web page on a point of a recording goes with the last sentence of that p
   const half = predictAll(d, cut(d, 16, 23).commands);
   assert.deepEqual(shotsOf(half, pkg, cut(half, 24, 31)), ['page'], 'one after the other: asked at the last one');
   assert.deepEqual(shotsOf(base, pkg, cut(base, 16, 31)), []);
+  const showing = (broll) => ({ ...pkg, scenes: pkg.scenes.map((s) => (s.id === 's2' ? { ...s, broll } : s)) });
+  assert.deepEqual(shotsOf(d, showing({ kind: 'motion', motion: { type: 'counter' } }), cut(d, 16, 31)), ['motion'], 'a moving card has no file');
+  assert.deepEqual(shotsOf(d, showing({ kind: 'stock' }), cut(d, 16, 31)), [], 'a clip that was not chosen yet does not show');
 });

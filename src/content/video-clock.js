@@ -1,12 +1,13 @@
 // How long a video cut from his takes is, and where each of its lines stands in it: as the clip joined for it is cut, and until that clip is there
 // as the join's own plan cuts it (editor-plan.js). The screens that name a length read it here, so none of them counts words for one.
 import { planOf } from './editor-plan.js';
+import { takesOf } from './takes-job.js';
 import { editorSourcePackage } from './editor-source.js';
 import { currentVersion } from './store.js';
 import { LINES_ENGINE } from './story-plan.js';
 import { FPS } from '../edit/cut.js';
 import { AppError } from '../core/errors.js';
-import { parseJson } from '../core/util.js';
+import { parseJson, sha256 } from '../core/util.js';
 
 const r3 = (x) => Math.round(x * 1000) / 1000;
 const secondsOf = (s) => (s.frames ? s.frames / FPS : s.out - s.in); // a clip of an older join names no frames
@@ -23,12 +24,32 @@ function joinedEdit(db, version) {
   }
 }
 
-/** What the join would cut, or null: the video is not cut line by line, or the join refuses it as it is. */
-async function plannedEdit({ db, contentId, version, ...rest }) {
-  if (version.package.takePlan?.engine !== LINES_ENGINE) return null;
+/** The clock of what the join would cut, or null: the join refuses the video as it is. */
+async function plannedClock({ version, ...rest }) {
   try {
-    return (await planOf({ db, contentId, pkg: version.package, version, ...rest })).edit;
+    return clockOf((await planOf({ pkg: version.package, version, ...rest })).edit);
   } catch (err) {
+    if (err instanceof AppError && err.code === 'validation_failed') return null;
+    throw err;
+  }
+}
+
+const MOST = 60; // planned clocks kept
+const kept = new Map(); // key -> the promise of a clock: two askers at once share one plan
+
+/** plannedClock(), kept: a saved version never changes, so its plan is only another one with other settings or other takes. */
+async function keptClock(asked) {
+  const { db, settings, contentId, version } = asked;
+  if (version.package.takePlan?.engine !== LINES_ENGINE) return null; // not cut line by line
+  const key = sha256(JSON.stringify([version.id, settings, takesOf(db, contentId).map(({ id, path, meta_json: said }) => [id, path, said])]));
+  const clock = kept.get(key) ?? plannedClock(asked);
+  kept.delete(key);
+  kept.set(key, clock); // the newest use stands last
+  for (const old of [...kept.keys()].slice(0, -MOST)) kept.delete(old);
+  try {
+    return await clock;
+  } catch (err) {
+    kept.delete(key); // his sound could not be read now: the next look tries again
     if (err instanceof AppError) return null;
     throw err;
   }
@@ -45,8 +66,9 @@ function clockOf({ segments, lines }) {
 
 /** { seconds, scenes: { [scene id]: { start, seconds } } } of a saved version, in seconds of the video, or null when nothing here can tell. */
 export async function videoClock({ db, settings, contentId, version, ...stubs }) {
-  const cut = joinedEdit(db, version) ?? await plannedEdit({ db, settings, contentId, version, ...stubs });
-  return cut?.segments?.length ? clockOf(cut) : null;
+  const cut = joinedEdit(db, version);
+  if (cut) return cut.segments?.length ? clockOf(cut) : null;
+  return keptClock({ db, settings, contentId, version, ...stubs });
 }
 
 const SOON_MS = 300;
