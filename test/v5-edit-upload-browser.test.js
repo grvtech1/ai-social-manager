@@ -95,7 +95,7 @@ describe('v5 Edit upload page in the browser', { skip }, () => {
       const get = p.request.method === 'GET';
       if (get && u.pathname === `/api/content/${ID}`) return void await reply(200, { ok: true, data: DETAIL(fake.reason) });
       if (get && u.pathname === `/api/content/${ID}/editor`) return void await reply(200, { ok: true, data: { takes: fake.takes, rev: 0 } });
-      if (get && u.pathname === `/api/content/${ID}/takes`) return void await reply(200, { ok: true, data: { takes: [], total: fake.takes.length, jobs: fake.jobs } });
+      if (get && u.pathname === `/api/content/${ID}/takes`) return void await reply(200, { ok: true, data: { takes: fake.takes.map((t) => ({ ...t, name: 'edit-upload-take.mp4' })), total: fake.takes.length, jobs: fake.jobs } });
       if (u.pathname === `/api/content/${ID}/takes/start`) { fake.starts += 1; fake.jobs = { transcribe: { status: 'running' } }; return void await reply(200, { ok: true, data: { started: true } }); }
       if (get && u.pathname === `/api/content/${ID}/record-truth`) { fake.truthReads += 1; return void await reply(fake.truth ? 200 : 500, fake.truth ? { ok: true, data: fake.truth } : { ok: false, error: { code: 'internal_error', message: 'down' } }); }
       if (p.request.method === 'POST' && u.pathname === '/api/assets') {
@@ -224,8 +224,9 @@ describe('v5 Edit upload page in the browser', { skip }, () => {
     await says('Not saved: the app did not answer.');
     fake.upload = { status: 201, body: { id: 'ast_1' } };
     await press('[data-add="again"]');
-    await wait('document.querySelector(".add-why") === null');
+    for (let i = 0; i < 100 && uploads.length < 2; i += 1) await new Promise((r) => setTimeout(r, 100)); // the app is asked first whether it has it
     assert.equal(uploads.length, 2);
+    await wait('document.querySelector(".add-why") === null');
   });
 
   it('the answer cannot be read: the page says so, nothing is sent, Check again reads it', async () => {
