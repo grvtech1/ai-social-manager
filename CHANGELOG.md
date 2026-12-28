@@ -9,6 +9,16 @@ The picture tour of the app is in the [README](README.md).
 
 "The new look" is the set of new screens. You switch it on by adding `?ui=3` to the app's address.
 
+### Heard words come out spelled right, 28 Dec
+
+- **Names, dates and torn numbers** in a new recording are put right before you see them: the names in your title and topic, known places, months, "4 .5" and "chote -mote".
+- **Correct a word once.** The app offers to change the same word in the other places of the video, and remembers it for your next recordings.
+- **You see what the app changed:** Edit shows how many words were corrected, and each can be put back.
+- **Words to check:** the words the app is not sure of come one after the other. Listen, type or press Enter.
+- **The free AI may propose a spelling** for a new recording, where you already let it help with the first edit. The app checks every proposal. One that could change the meaning is only shown to you.
+- **Words the app remembers** are listed in Settings, where you can remove them.
+- Recordings that you added earlier keep their words. So do words that you saved by hand.
+
 ### Edit in true times, and cut in fewer presses, 28 Dec
 
 - **True times:** Play in Edit plays the video as it will be, cuts and pauses included. The time beside it, the length at the top and the length on Picture plan, Make and Check are the length of the finished video. Until the app has worked that out it says "about".
