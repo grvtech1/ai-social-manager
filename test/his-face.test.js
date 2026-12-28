@@ -34,18 +34,32 @@ test('what the app knows of his face: measured, not looked for yet, looking, not
   assert.deepEqual(state(w), { state: 'looking', job: 'job_f', why: FACE_WHY.looking });
   w.db.run("UPDATE jobs SET status = 'succeeded'");
   assert.deepEqual(state(w), { state: 'not_found', why: FACE_WHY.not_found }, 'it looked and could not read a take');
-  for (const status of ['failed', 'cancelled']) {
-    w.db.run('UPDATE jobs SET status = ?', status);
-    assert.deepEqual([state(w).state, state(w).why], ['can', FACE_WHY.again], `${status}: nobody has looked`);
-    assert.equal(state(w, false).state, 'no_tool');
-  }
-  w.db.run("UPDATE jobs SET status = 'succeeded'");
   w.db.run("UPDATE jobs SET created_at = '2000-01-01T00:00:00.000Z'");
   assert.equal(state(w).state, 'can', 'a take that came after the last look');
   scanned(w, { fps: 2, rows: [] });
   assert.equal(state(w).state, 'not_found', 'every take was read and he is in none');
   scanned(w, HEAD);
   assert.deepEqual(state(w), { state: 'measured' });
+});
+
+test('a search that broke off or could read no take is made again by itself once a day, not at each opening', () => {
+  const w = overWorld();
+  const hours = (n) => new Date(Date.now() - n * 3_600_000).toISOString();
+  job(w, 'failed', hours(1));
+  const ended = (status, result, at) => w.db.run('UPDATE jobs SET status = ?, result_json = ?, created_at = ?', status, result && JSON.stringify(result), at);
+  w.db.run("UPDATE assets SET created_at = ? WHERE kind = 'take_video'", hours(48));
+  for (const [status, result] of [['failed', null], ['cancelled', null], ['succeeded', { scanned: 0, failed: 2 }]]) {
+    ended(status, result, hours(1));
+    assert.deepEqual(state(w), { state: 'not_found', why: FACE_WHY.again }, `${status}: not again today`);
+    assert.equal(state(w, false).state, 'no_tool');
+    ended(status, result, hours(25));
+    assert.deepEqual(state(w), { state: 'can', why: FACE_WHY.looking }, `${status}: once more the next day`);
+  }
+  ended('succeeded', { scanned: 1, failed: 1 }, hours(25));
+  assert.deepEqual(state(w), { state: 'not_found', why: FACE_WHY.not_found }, 'one damaged take next to a good one: it looked');
+  ended('failed', null, hours(1));
+  w.db.run("UPDATE assets SET created_at = ? WHERE id = 'tk_b'", hours(0));
+  assert.equal(state(w).state, 'can', 'a take that came since then is looked at now');
 });
 
 test('the page may ask for it: one job, and none where there is nothing to look for', async () => {
@@ -66,7 +80,9 @@ test('the page may ask for it: one job, and none where there is nothing to look 
   const count = () => w.db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'takes.face'").n;
   if (facePython()) {
     w.db.run("UPDATE jobs SET status = 'failed'");
-    assert.deepEqual([(await ask()).status, (await ask()).status, count()], [202, 200, 2], 'after one that failed: once more');
+    assert.deepEqual([(await ask()).status, count()], [409, 1], 'one that failed just now: not again today');
+    w.db.run("UPDATE jobs SET created_at = '2000-01-01T00:00:00.000Z'");
+    assert.deepEqual([(await ask()).status, (await ask()).status, count()], [202, 200, 2], 'one that failed before: once more');
     w.db.run("DELETE FROM jobs WHERE id <> 'job_f'");
   }
   scanned(w, HEAD);

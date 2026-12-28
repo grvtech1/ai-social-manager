@@ -19,7 +19,7 @@ export function createFaceLook({ calls, id, face, again, signal, timers = global
     return undefined;
   }
   return Object.freeze({
-    /** Once for each time the page is opened. A failure is not said: nothing of his is lost by it, and the next opening tries again. */
+    /** Once for each time the page is opened. A failure is not said: nothing of his is lost by it, and a later opening tries again. */
     async check() {
       const now = face();
       if (begun || !['can', 'looking'].includes(now?.state)) return;
