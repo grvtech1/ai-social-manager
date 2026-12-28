@@ -101,7 +101,7 @@ function breakCost(words, i) {
   const [a, b] = [bare(text), bare(next)];
   const opens = i === 0 || endsSentence(words, i - 1);
   const name = isCapital(text) && (isCapital(next) || /^\p{N}/u.test(next)) && !(opens && (ON.has(a) || ON_A_LITTLE.has(a) || BACK.has(a)));
-  const back = BACK.has(b) || isVerb(b, a);
+  const back = BACK.has(b) || isVerb(b, a) || (NOT.has(b) && (ENDS.test(next) || COMMA.test(next))); // a no that ends the sentence stays with its verb
   const leans = [
     back && COST.leans,
     HELPS.has(b) && !CLOSES.has(a) && COST.helps,

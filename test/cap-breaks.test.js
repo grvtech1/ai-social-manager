@@ -129,6 +129,7 @@ test('two lines are even, and the first does not end on a word that leans on the
   assert.deepEqual(lines('ab problem kya hoti hai?'), ['ab problem', 'kya hoti hai?']);
   assert.deepEqual(lines('Anthropic ko 28 September ko'), ['Anthropic ko', '28 September ko']);
   assert.deepEqual(lines('personal data nahi daalna,'), ['personal data', 'nahi daalna,']);
+  assert.deepEqual(lines('koi investigation hua nahi.'), ['koi investigation', 'hua nahi.'], 'a "no" that ends the sentence stays with its verb');
   assert.deepEqual(lines('you can read the whole answer'), ['you can read', 'the whole answer']);
   for (const text of SENTENCES.map(([s]) => s)) {
     for (const caption of captions(text)) {
