@@ -196,8 +196,11 @@ export function registerImagePosts(router, ctx) {
     if (body.shape !== undefined) assertDesignTools(settings);
     const guide = body.shape === 'guide';
     const template = guide ? 'classic' : (body.template ?? settings.imagePosts.template ?? 'auto');   // a guide is always in the classic look
-    const post = prepareImagePost(db, settings, { kind: body.kind, topicId: body.topicId ?? null, theme: body.theme ?? null, origin: 'manual', template });
-    const job = enqueue(db, { type: 'imagepost.make', payload: { postId: post.id, rewrite: true, instructions: body.instructions ?? null, ...(guide ? { shape: 'guide' } : {}) }, idempotencyKey: `imagepost-make:${post.id}`, maxAttempts: 1 });
+    // Both or neither: a post without its job would say "being made" for ever.
+    const { post, job } = db.tx(() => {
+      const made = prepareImagePost(db, settings, { kind: body.kind, topicId: body.topicId ?? null, theme: body.theme ?? null, origin: 'manual', template });
+      return { post: made, job: enqueue(db, { type: 'imagepost.make', payload: { postId: made.id, rewrite: true, instructions: body.instructions ?? null, ...(guide ? { shape: 'guide' } : {}) }, idempotencyKey: `imagepost-make:${made.id}`, maxAttempts: 1 }) };
+    });
     ok(res, { post: summary(post), job }, 202);
   });
 

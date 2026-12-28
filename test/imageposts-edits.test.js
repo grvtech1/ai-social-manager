@@ -83,17 +83,36 @@ test('a change whose redraw cannot be queued is not saved either: the post, its 
   db.close();
 });
 
-test('new slide text and an added picture, over the API: with no redraw nothing is saved, and the picture he added before stays his', async () => {
-  const db = freshDb();
+/** The real routes of the posts, called without a server: call(route, id, body) -> { status, data }. */
+function apiOf(db) {
   const routes = new Map();
   const router = Object.fromEntries(['get', 'post', 'put', 'patch', 'del'].map((m) => [m, (p, h) => routes.set(`${m} ${p}`, h)]));
   registerImagePosts(router, { db, getSettings: () => settingsFor(db), quickTunnel: null });
-  const call = async (route, id, body) => {
+  return async (route, id, body) => {
     const out = {};
     const res = { writeHead: (status) => { out.status = status; }, end: (text) => { out.data = JSON.parse(text).data; }, setHeader() {} };
     await routes.get(route)(Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { headers: {} }), res, { id }, new URL('http://127.0.0.1/x'));
     return out;
   };
+}
+
+test('a new post whose first job cannot be queued is not made either', async () => {
+  const db = freshDb();
+  const call = apiOf(db);
+  const count = () => ({ posts: db.get('SELECT COUNT(*) AS n FROM image_posts').n, audits: db.get("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'imagepost.create'").n });
+  db.exec("CREATE TRIGGER no_job BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'the disk is full'); END");
+  await assert.rejects(call('post /api/image-posts', undefined, { kind: 'work' }), /the disk is full/);
+  assert.deepEqual(count(), { posts: 0, audits: 0 });
+  db.exec('DROP TRIGGER no_job');
+  const made = await call('post /api/image-posts', undefined, { kind: 'work' });
+  assert.equal(made.status, 202);
+  assert.deepEqual(queuedRedraws(db, made.data.post.id), [{ postId: made.data.post.id, rewrite: true, instructions: null }]);
+  db.close();
+});
+
+test('new slide text and an added picture, over the API: with no redraw nothing is saved, and the picture he added before stays his', async () => {
+  const db = freshDb();
+  const call = apiOf(db);
   const { id } = postWith(db, TEMPLATE_SAMPLES.breaking);
   const { slides } = getImagePost(db, id).spec;
   const assetId = photoAsset(db);
