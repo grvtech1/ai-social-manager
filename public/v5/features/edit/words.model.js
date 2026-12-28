@@ -5,11 +5,11 @@ import { fmt } from '../../strings/en.js';
 
 export const counted = (words, n) => (n === 1 ? words.one : fmt(words.many, { n }));
 
-/** The other places of the words he has just corrected in sentence `lineId`: { n, name, said, commands }, or null when there is none (any more). */
+/** The other places of the words he has just corrected in sentence `lineId`: { n, name, now, said, commands }, or null when there is none (any more). */
 export function morePlaces(captionLines, lineId) {
-  const more = captionLines?.lines?.find((row) => row.id === lineId)?.more ?? [];
+  const { more = [], fix = [] } = captionLines?.lines?.find((row) => row.id === lineId) ?? {};
   const n = more.reduce((sum, row) => sum + row.places, 0);
-  return n ? { n, name: counted(WORDS.more, n), said: counted(WORDS.changed, n), commands: more.map((row) => ({ type: 'caption.line', lineId: row.lineId, text: row.text })) } : null;
+  return n ? { n, name: counted(WORDS.more, n), now: fix.map((f) => fmt(WORDS.now, f)).join(' '), said: counted(WORDS.changed, n), commands: more.map((row) => ({ type: 'caption.line', lineId: row.lineId, text: row.text })) } : null;
 }
 
 /** Nothing is asked about a video that is approved as it is, nor on a draft that takes no change before a Reset. */

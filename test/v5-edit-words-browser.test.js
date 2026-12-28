@@ -88,7 +88,7 @@ test('his heard words, spelled right', { skip: noBrowser || (!locateFfmpeg() && 
     assert.equal(await flat('[data-words=next]'), 'Save, next word');
     await enter();
     await step(2);
-    assert.match(await flat('.wd-more'), /Change it in 3 more places Leave them/);
+    assert.match(await flat('.wd-more'), /nimbora is Nimbura now\. ?Change it in 3 more places Leave them/);
     await shot('window-4-more');
     for (let i = 0; i < 2; i += 1) await tab(true);
     assert.equal(await js('document.activeElement.dataset.words'), 'more');
@@ -128,11 +128,13 @@ test('his heard words, spelled right', { skip: noBrowser || (!locateFfmpeg() && 
     await js('document.querySelector("#e-next").focus()');
     await enter();
     await page.wait('location.hash.startsWith("#/review/")');
-    await page.go(`#/script/${id}`, '/Nimbura/.test(document.querySelector("#view").innerText + [...document.querySelectorAll("#view textarea")].map((x) => x.value).join(" "))');
-    const script = await js('document.querySelector("#view").innerText + " " + [...document.querySelectorAll("#view textarea, #view input")].map((x) => x.value).join(" ")');
-    assert.doesNotMatch(script, /nimbora|velkari/i, 'the Script page says the same');
+    // The Script page sends a recording to Edit: the words shown there are the script. The saved script itself says the same.
+    await page.go(`#/script/${id}`, '/starts from your recording/.test(document.querySelector("#view").innerText)');
+    const saves = (await editor(id)).project.package;
+    const script = saves.scenes.map((s) => s.narration).join(' ');
+    assert.equal(script.match(/Nimbura/g).length, 4);
+    assert.doesNotMatch(script, /nimbora|velkari/i, 'the script says the same');
     assert.match(script, /raju ne dost/i);
-    await shot('window-7-script');
 
     await page.go(`#/edit/${id}`, 'document.querySelector(".tx .ln")');
     const after = await editor(id);
@@ -141,7 +143,7 @@ test('his heard words, spelled right', { skip: noBrowser || (!locateFfmpeg() && 
     await page.go('#/settings/brand', 'document.querySelector("#word-fixes .checks li")');
     assert.match(await flat('#word-fixes'), /velkari is written Velkary Remove nimbora is written Nimbura Remove/);
     await js('document.querySelector("#word-fixes").scrollIntoView({ block: "center" })');
-    await shot('window-8-settings');
+    await shot('window-7-settings');
     await js('document.querySelector("#word-fixes [data-wordfix]").focus()');
     await enter();
     await page.wait('document.querySelectorAll("#word-fixes .checks li").length === 1');

@@ -27,7 +27,8 @@
 /* beside the tabs, so that his first words stay as high as they were; an open list comes under it and the buttons stay where he pressed them */
 @media (min-width: 1101px) {
   .wd-line { justify-content: flex-end; min-height: 46px; margin: 0; }
-  .wd-line > b { display: none; }
+  .wd-line > b { margin-right: auto; }
+  .wd-line:only-child > b { display: none; }
   #e-words:has(> .wd-line:only-child) { float: right; margin-left: 14px; }
 }
 @media (max-width: 640px) {

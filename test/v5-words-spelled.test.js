@@ -49,9 +49,10 @@ test('a correction needs no paper slip; a word joined of two says what it is now
 });
 
 test('the same words in other sentences are changed in one step', () => {
-  const lines = [{ id: 'a:1', text: 'x', more: [{ lineId: 'b:1', text: 'Nimbura aur Nimbura', places: 2 }, { lineId: 'c:1', text: 'Nimbura', places: 1 }] }, { id: 'b:1', text: 'y' }];
+  const lines = [{ id: 'a:1', text: 'x', fix: [{ heard: 'nimbora', right: 'Nimbura' }], more: [{ lineId: 'b:1', text: 'Nimbura aur Nimbura', places: 2 }, { lineId: 'c:1', text: 'Nimbura', places: 1 }] }, { id: 'b:1', text: 'y' }];
   const found = morePlaces({ lines }, 'a:1');
   assert.equal(found.name, 'Change it in 3 more places');
+  assert.equal(found.now, 'nimbora is Nimbura now.');
   assert.deepEqual(found.commands, [{ type: 'caption.line', lineId: 'b:1', text: 'Nimbura aur Nimbura' }, { type: 'caption.line', lineId: 'c:1', text: 'Nimbura' }]);
   assert.match(String(moreView(found)), /data-words="more"/);
   assert.equal(morePlaces({ lines: [{ ...lines[0], more: [lines[0].more[1]] }] }, 'a:1').name, 'Change it in 1 more place');

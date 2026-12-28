@@ -3,6 +3,7 @@ export const WORDS = Object.freeze({
   // under a sentence whose caption he has just corrected
   more: Object.freeze({ one: 'Change it in 1 more place', many: 'Change it in {n} more places' }),
   leave: 'Leave them',
+  now: '{heard} is {right} now.',
   changed: Object.freeze({ one: 'Changed in 1 more place.', many: 'Changed in {n} more places.' }),
 
   // over his words: what the app spelled right, and what he should listen to

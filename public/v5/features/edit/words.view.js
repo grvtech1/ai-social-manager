@@ -26,7 +26,7 @@ const reading = ([start, word, end]) => html`${start} <b>${word}</b> ${end}`;
 export function walkView({ check, n, of, can, main = true, more = null, error = '' }) {
   const offers = check.offers.map((o, i) => press(`offer:${i}`, html`<span>${reading(o.words)}</span>`, { small: false }));
   return html`<section class="fe-slip wd-slip wd-walk" aria-labelledby="e-wd-title"><div class="fe-h"><h2 id="e-wd-title">${fmt(W.walkTitle, { n, of })}</h2>${press('stop', W.stop)}</div>
-${more ? html`<div class="wd-more">${press('more', more.name)}${press('leave', W.leave)}</div>` : ''}<p class="wd-said"><span>${W.asks[check.why] ?? W.ask}</span> <q>${reading(check.now)}</q></p>
+${more ? html`<div class="wd-more"><span>${more.now}</span>${press('more', more.name)}${press('leave', W.leave)}</div>` : ''}<p class="wd-said"><span>${W.asks[check.why] ?? W.ask}</span> <q>${reading(check.now)}</q></p>
 <textarea id="e-wd-text" rows="2" maxlength="400" spellcheck="false" aria-label="${W.field}" aria-describedby="e-wd-keys">${check.text}</textarea>
 <div class="wd-acts">${press('next', W.right, { main, small: false })}${press('again', W.again, { mark: 'play', small: false, off: !can })}${offers.length ? html`<span class="wd-or">${W.or}</span>${offers}` : ''}</div>
 <p class="fe-note fe-key" id="e-wd-keys">${offers.length ? W.keys : W.keysPlain}</p>${can ? '' : html`<p class="fe-note">${W.noSound}</p>`}<p class="say bad" role="alert" id="e-wd-error">${error}</p></section>`;
