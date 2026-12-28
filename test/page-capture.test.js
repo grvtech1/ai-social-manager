@@ -9,7 +9,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PassThrough } from 'node:stream';
 import { CdpClient, PipeTransport, clearBrowserLeftovers, locateBrowser } from '../src/media/cdp.js';
-import { PAGE_TALL, compactCapture, requestVerdict, capturePage, isBotWall } from '../src/media/page-capture.js';
+import { PAGE_TALL, compactCapture, requestVerdict, capturePage, isBotWall, isLoginWall } from '../src/media/page-capture.js';
 import { decodeRgba, pngSize } from '../src/media/page-pixels.js';
 
 test('locateBrowser: ASM_BROWSER first, then Edge, then Chrome; null when none', () => {
@@ -191,6 +191,33 @@ test('isBotWall: a bot check or block page in few words is caught; an article th
   assert.equal(isBotWall({ title: 'Bank outage', words: words(article) }), false, 'a real article region holds many more words');
   assert.equal(isBotWall({ title: 'x', words: [{ text: 'captcha' }] }), true, 'words as { text }');
   assert.equal(isBotWall({}), false);
+});
+
+test('isLoginWall: a login in place of the page is caught; a page that only mentions one, and a login page he asked for, are not', () => {
+  const words = (t) => t.split(' ').map((w, i) => [w, i * 10, 0, 10, 10]);
+  const asked = 'https://docs.example.com/plan/42';
+  assert.equal(isLoginWall({ asked, title: 'Sign in - Example Accounts', words: words('Sign in Use your account Email or phone Next Create account') }), true);
+  assert.equal(isLoginWall({ asked, title: 'Example', words: words('Welcome back Password Remember me'), password: true }), true, 'a password field says it');
+  for (const own of ['https://example.com/login', 'https://example.com/users/sign_in?next=1', 'https://accounts.example.com/']) {
+    assert.equal(isLoginWall({ asked: own, title: 'Log in', words: words('Log in Password'), password: true }), false, own);
+  }
+  const article = 'How to sign in with a passkey instead of a password. '.repeat(14).trim();
+  assert.equal(isLoginWall({ asked, title: 'How to sign in with a passkey', words: words(article), password: true }), false, 'a real page holds many more words');
+  assert.equal(isLoginWall({ asked, title: 'Plan 42', words: words('The plan for spring') }), false);
+  assert.equal(isLoginWall({}), false);
+});
+
+test('capturePage (live browser): a page that shows its login form instead is not kept', { skip: !LIVE && 'set ASM_TEST_BROWSER=1 with Edge or Chrome installed' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-cap-'));
+  try {
+    const html = path.join(dir, 'plan.html');
+    fs.writeFileSync(html, '<!doctype html><html><head><title>Example</title></head><body><h1>Welcome back</h1><form><input type="email"><input type="password"><button>Go on</button></form></body></html>');
+    const out = path.join(dir, 'still.png');
+    await assert.rejects(capturePage({ url: pathToFileURL(html).href, out, verifyUrl: async () => {}, allowFile: true }), (err) => err.code === 'capture_login' && /only after a login/.test(err.message));
+    assert.equal(fs.existsSync(out), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
 });
 
 // Windows draws text for a screen with coloured sub-pixel edges; on a video that is a red and blue fringe.

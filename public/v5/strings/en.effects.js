@@ -61,16 +61,14 @@ export const FX = freeze({
     'Pick a page for this close-up.': 'The close-up found no web page with words on this point.',
   },
   reasonsFor: {
-    page: { 'This point has no web page. Add one on Make.': 'This point has no web page. Open the effect and give its link.' },
-    wallpage: { 'This point has no web page. Add one on Make.': 'This point has no web page. Open the effect and give its link.' },
     circle: { 'The marker is on a page: add the Page close-up on these words.': 'The circle is drawn on your web page: add the Page close-up on these words.' },
   },
-  pageNone: 'This point has no web page. Add one on Make.',
+  pageNone: 'This point has no web page. Open the effect and give its link.',
   pageLoading: 'The web page of this point is still loading.',
   pageFailed: 'The web page of this point could not be loaded. Close this and open it again to try again.',
   pageNoWords: 'The web page of this point has no words that can be shown.',
-  markNone: 'Nothing is marked on this web page. Mark the words on Make.',
-  markLost: 'The marked words are not found on this web page. Mark them again on Make.',
+  markNone: 'Nothing is marked on the web page of this point. Press "Show a web page" under the sentence and mark the words.',
+  markLost: 'The marked words are not on the web page of this point any more. Press "Show a web page" under the sentence and mark them again.',
   // an effect that brings its own web page (the first three are said by the video too: src/media/footage-effects.js)
   ownPageGone: 'The web page of this effect cannot be found. Get the page again.',
   wordsNotThere: 'These words are not on the page. Copy them from the page.',
@@ -78,6 +76,7 @@ export const FX = freeze({
   ownPageLoading: 'The web page is still loading.',
   // "The page at your words": the link and the words, given in Edit (features/edit/fx.page.form.js)
   web: {
+    which: 'It draws on a web page. Which page?', // a line or a circle
     link: 'Link of the page',
     words: 'Words on the page to show',
     wordsMark: 'Words on the page to mark',
@@ -93,6 +92,9 @@ export const FX = freeze({
     needWords: 'Type the words on the page to show.',
     busy: 'Another page is being taken right now. Wait a few seconds, then press again.',
     blocked: 'This site does not let the app in. Paste the link of another page.',
+    login: 'This page opens only after a login, so the app cannot take it. Paste the link of a page that opens without one.',
+    away: 'The page did not open. Check the link and your internet connection, then press "Get the page" again.',
+    otherUp: 'Another page is up on these words. Choose that page in the list, or remove its close-up first.',
     slow: 'The page took too long to load. Press "Get the page" again.',
     failed: 'The page was not taken. {why}',
     askPage: 'You give its web page next.',

@@ -4,9 +4,10 @@
 import { FX, fill } from '../../strings/en.effects.js';
 import { addCommand, limitReason, nameOf, saidOf, targetOf, wordsText } from './fx.model.js';
 import { previewPlan, wordAtFrame } from './fx.plan.model.js';
-import { ownPage } from './fx.page.from.js';
+import { MARKS, ownPage } from './fx.page.from.js';
 
 export const CANDIDATE = 'fxnew';
+const CLOSE_UP = 'fxpage'; // the close-up that comes along with a new line or circle
 
 /** The stored effect an "add" would make, under an id no draft effect has. */
 export function candidateOf(engine, doc, effect, target, params = null) {
@@ -44,11 +45,30 @@ function knocked(doc, effects, plan, out) {
   return other ? fill(FX.knocks, { name: nameOf(other.effect), words: wordsText(doc, other.anchor.firstWord, other.anchor.lastWord) }) : '';
 }
 
-/** The same refusal for an add that is not a card of the library: a saved look, "Copy here", "Use that place". */
-export function knockOut(engine, input, effects, effect, target, params = null) {
-  const out = new Set(leftOut(previewPlan(engine, input, effects)));
-  const plan = previewPlan(engine, input, [...effects, candidateOf(engine, input.doc, effect, target, params)]);
-  return leftOut(plan).includes(CANDIDATE) ? '' : knocked(input.doc, effects, plan, out);
+/**
+ * What one press puts on the words: { made: [candidate], plan (with them), why }. A line or a circle is drawn on a close-up of
+ * its web page: where none is up there, the close-up comes along. `why`: what stands in the way of that, or ''.
+ */
+export function pressOf(engine, input, effects, effect, target, params = null) {
+  const own = candidateOf(engine, input.doc, effect, target, params);
+  const plan = previewPlan(engine, input, [...effects, own]);
+  if (!MARKS.has(effect) || !leftOut(plan).includes(CANDIDATE)) return { made: [own], plan, why: '' };
+  const made = [{ ...candidateOf(engine, input.doc, 'page', target, params?.from ? { from: params.from } : null), id: CLOSE_UP }, own];
+  const both = previewPlan(engine, input, [...effects, ...made]);
+  const out = both.notes.find((n) => !n.drawn && made.some((e) => e.id === n.id));
+  const limit = limitReason(input.doc, input.pkg, 'page', target, made.length);
+  const why = limit && limit !== FX.full ? FX.web.otherUp : limit || (out ? saidOf(out.effect, out.message) : '');
+  return why ? { made: [own], plan, why } : { made, plan: both, why };
+}
+
+/**
+ * The same for an add that is not a card of the library (a saved look, "Copy here", "Use that place", the page he just gave):
+ * { made, why (why nothing may be added, or ''), asks (all it lacks is a web page) }.
+ */
+export function addOf(engine, input, effects, effect, target, params = null) {
+  const { made, plan, why } = pressOf(engine, input, effects, effect, target, params);
+  const note = plan.notes.find((n) => n.id === CANDIDATE && !n.drawn);
+  return { made, why: why || (note ? '' : knocked(input.doc, effects, plan, outOf(engine, input, effects))), asks: note?.message === FX.pageNone };
 }
 
 /** What the video leaves out already: a new effect may not add to it. */
@@ -58,13 +78,9 @@ export const outOf = (engine, input, effects) => new Set(leftOut(previewPlan(eng
 export const pagesUp = (effects, { takeId, sceneId, firstWord, lastWord }) => effects.filter((e) => (e.effect === 'page' || e.effect === 'wallpage')
   && ownPage(e) && e.anchor.takeId === takeId && e.anchor.sceneId === sceneId && e.anchor.firstWord <= lastWord && e.anchor.lastWord >= firstWord).map(ownPage);
 
-/** True when the effect can be added by giving it a web page: all it lacks is one. */
-const canAsk = ({ controls, needs }, effects, target, why) => why === FX.pageNone && Boolean(controls?.from)
-  && (needs.includes('page') || pagesUp(effects, target).length > 0);
-
 /**
- * { id, pack, reason: '' | why, place: word number | null, asks? } of one recipe for the words `target`. `asks`: it is
- * added by giving its web page. `out`: outOf().
+ * { id, pack, reason: '' | why, place: word number | null, asks?, up? } of one recipe for the words `target`. `asks`: all it
+ * lacks is a web page, so it is added by giving one; `up`: a page is up on these words already. `out`: outOf().
  */
 export function libraryItem(engine, input, effects, target, recipe, out) {
   const { id, pack } = recipe;
@@ -73,12 +89,12 @@ export function libraryItem(engine, input, effects, target, recipe, out) {
   if (!target) return { ...item, reason: FX.pick };
   const limit = limitReason(doc, pkg, id, target);
   if (limit) return { ...item, reason: limit };
-  const plan = previewPlan(engine, input, [...effects, candidateOf(engine, doc, id, target)]);
+  const { plan, why } = pressOf(engine, input, effects, id, target);
   const note = plan.notes.find((n) => n.id === CANDIDATE && !n.drawn);
   if (!note) return { ...item, reason: knocked(doc, effects, plan, out) };
-  if (canAsk(recipe, effects, target, note.message)) return { ...item, reason: note.message, asks: true };
+  if (note.message === FX.pageNone) return { ...item, reason: note.message, asks: true, ...(MARKS.has(id) && pagesUp(effects, target).length ? { up: true } : {}) };
   const place = Number.isInteger(note.nearestCut) ? placeFor(engine, input, effects, id, plan, note.nearestCut) : null;
-  return { ...item, reason: saidOf(id, note.message), place };
+  return { ...item, reason: why || saidOf(id, note.message), place };
 }
 
 /** The recipes the library offers: one that needs him only while the app puts things behind him. */

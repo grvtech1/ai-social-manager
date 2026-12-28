@@ -6,7 +6,7 @@ import { html } from '../../core/html.js';
 import { FX, fill } from '../../strings/en.effects.js';
 import { addCommand, changeCommand, resetCommand, moveCommand, removeCommand, lineTarget, targetOf, shifted, noteFor, mergeNotes, nameOf, stampWord, sceneOfWord } from './fx.model.js';
 import { createCards } from './fx.cards.js';
-import { candidateOf, knockOut, offeredLooks, pagesUp, withLocal } from './fx.library.model.js';
+import { CANDIDATE, addOf, offeredLooks, pagesUp, pressOf, withLocal } from './fx.library.model.js';
 import { ownPage, pageOfEffect } from './fx.page.from.js';
 import { createPageForm } from './fx.page.form.js';
 import { ownPageView, pageName } from './fx.page.form.view.js';
@@ -24,7 +24,7 @@ const ONE_COLUMN = '(max-width: 1100px)';
 const NUDGE = 0.05;
 const AIM_KEYS = Object.freeze({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' });
 const STEPS = Object.freeze({ left: [-NUDGE, 0], right: [NUDGE, 0], up: [0, -NUDGE], down: [0, NUDGE] });
-const CLOSED = Object.freeze({ mode: null, id: null, target: null, line: null, run: null, say: '', naming: false, lookName: '', replace: null, fine: false, asks: null, another: false });
+const CLOSED = Object.freeze({ mode: null, id: null, target: null, line: null, run: null, say: '', naming: false, lookName: '', replace: null, fine: false, asks: null, given: null, another: false });
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const clamp = (v) => Math.round(Math.min(1, Math.max(0, v)) * 100) / 100;
 
@@ -115,7 +115,7 @@ export function createEffects({ root, api, contentId, state, send: save, onNotes
     if (!effects.length && !ui.mode && !engine) return; // nothing is loaded for a video without effects
     pages.want(pkg());
     if (!engine) { live.ensure(); return; }
-    const pointed = hover && ui.mode === 'choose' && ui.target ? candidateOf(engine, state().doc, hover, ui.target) : null;
+    const pointed = hover && ui.mode === 'choose' && ui.target ? pressOf(engine, input(), effects, hover, ui.target).made : null;
     const tried = ui.mode === 'suggest' ? suggest.tried(engine) : pointed;
     const loopId = wantLoop;
     wantLoop = null;
@@ -335,16 +335,21 @@ export function createEffects({ root, api, contentId, state, send: save, onNotes
     drawLive();
   }
 
+  /** The command that puts `e` on the words: the effect he chose, or the close-up that comes with a line (pressOf). */
+  const commandFor = (e, target, params) => addCommand(state().doc, e.effect, target, e.id === CANDIDATE ? params : params?.from ? { from: params.from } : null);
+
   function add(effect, target, params = null) {
     if (!target) { set({ say: FX.pick }); drawPanel(); return; }
     if (adding) return; // a double press is one effect
     const engine = live.engine();
-    const lost = engine ? knockOut(engine, input(), stored(), effect, target, params) : '';
-    if (lost) { set({ say: lost }); drawPanel(); return; }
+    const { made: puts, why, asks } = engine ? addOf(engine, input(), stored(), effect, target, params) : { made: [{ id: CANDIDATE, effect }], why: '', asks: false };
+    if (asks) { set({ target }); askPage(effect, params); return; }
+    if (why) { set({ say: why }); drawPanel(); return; }
     adding = true;
     const before = new Set(state().doc.effects.map((e) => e.id));
-    Promise.resolve(send(addCommand(state().doc, effect, target, params), () => {
-      const made = state().doc.effects.find((e) => !before.has(e.id));
+    const commands = puts.map((e) => commandFor(e, target, params));
+    Promise.resolve(send(commands.length > 1 ? commands : commands[0], () => {
+      const made = state().doc.effects.find((e) => !before.has(e.id) && e.effect === effect);
       if (!made) return;
       hover = null;
       set({ mode: 'adjust', id: made.id, target, line: null, run: null, say: FX.added, naming: false });
@@ -354,22 +359,32 @@ export function createEffects({ root, api, contentId, state, send: save, onNotes
     })).finally(() => { adding = false; });
   }
 
-  function askPage(effect) {
+  /** `params`: what the effect has already (a saved look, or a copy). */
+  function askPage(effect, params = null) {
     pageForm.reset();
-    set({ mode: 'page', asks: effect, say: '' });
+    set({ mode: 'page', asks: effect, given: params, say: isMark(effect) ? FX.web.which : '' });
     wantFocus = '[data-fx-page="url"]';
   }
 
-  /** "Get the page": the capture, then one command, so one Undo takes it back. */
+  /** The page of an effect that is in the draft already; for a line with no close-up on its words, the close-up as well. */
+  function putPage(id, from) {
+    const item = itemOf(id);
+    const [engine, target] = [live.engine(), targetOfItem(item)];
+    const puts = engine && target ? addOf(engine, input(), stored().filter((e) => e.id !== id), item.effect, target, { ...valuesOf(item), from }).made : [];
+    if (puts.length > 1) { throttle.flush(); send([changeCommand(id, { from }), commandFor(puts[0], target, { from })]); return; }
+    change(id, { from });
+    throttle.flush();
+  }
+
+  /** "Get the page": the capture, then one step, so one Undo takes it back. */
   function getPage() {
-    const { mode, id, asks, target, takeId } = ui;
+    const { mode, id, asks, given, target, takeId } = ui;
     const still = () => !gone() && ui.mode === mode && ui.takeId === takeId && ui.id === id && ui.asks === asks && same(ui.target, target);
     pageForm.submit(still, (from) => {
-      if (mode === 'page') { add(asks, target, { from }); return; }
+      if (mode === 'page') { add(asks, target, { ...given, from }); return; }
       set({ another: false, say: '' });
       pageForm.reset();
-      change(id, { from });
-      throttle.flush();
+      putPage(id, from);
       wantLoop = id;
       draw();
     });

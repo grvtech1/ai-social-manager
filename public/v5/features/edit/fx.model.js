@@ -105,11 +105,11 @@ export const removeCommand = (id) => ({ type: 'effect.clear', id });
 /** The server's note about one effect ({ id, drawn, message }), or null. A note about a removed effect names nothing. */
 export const noteFor = (notes, id) => notes.find((n) => n.id === id) ?? null;
 
-/** Why this effect cannot be added here by the app's own limits (the planner knows the rest), or ''. */
-export function limitReason(doc, pkg, effect, target) {
+/** Why this effect cannot be added here by the app's own limits (the planner knows the rest), or ''. `adding`: how many the press adds. */
+export function limitReason(doc, pkg, effect, target, adding = 1) {
   const all = pkg?.editSettings?.effects ?? [];
   const same = all.some((e) => e.effect === effect && e.anchor.takeId === target.takeId && e.anchor.sceneId === target.sceneId
     && e.anchor.firstWord <= target.lastWord && e.anchor.lastWord >= target.firstWord);
   if (same) return fill(FX.same, { name: nameOf(effect) });
-  return all.length >= MOST ? FX.full : '';
+  return all.length + adding > MOST ? FX.full : '';
 }

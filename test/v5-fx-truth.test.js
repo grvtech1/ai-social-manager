@@ -9,9 +9,10 @@ import { RECIPES } from '../src/footage-fx/recipes/index.js';
 import { buildDoc, visibleLines } from '../public/v5/features/edit/doc.model.js';
 import { outputClock, pauseRules } from '../public/v5/features/edit/clock.model.js';
 import { mergeNotes, targetOf } from '../public/v5/features/edit/fx.model.js';
-import { candidateOf, libraryItems } from '../public/v5/features/edit/fx.library.model.js';
+import { candidateOf, libraryItems, pressOf } from '../public/v5/features/edit/fx.library.model.js';
 import { previewPlan } from '../public/v5/features/edit/fx.plan.model.js';
 import { effectsLine, effectsElsewhere, fxTag } from '../public/v5/features/edit/fx.tags.view.js';
+import { FX } from '../public/v5/strings/en.effects.js';
 
 const engine = { planFootage, effects: effectsFrom(RECIPES), recipes: RECIPES };
 const SCENES = [
@@ -81,15 +82,42 @@ const why = (broll, extra, effect = 'page') => {
 };
 
 test('a close-up and a marker say the true reason', () => {
-  assert.equal(why(undefined, {}), 'This point has no web page. Add one on Make.');
-  assert.equal(why(undefined, {}, 'marker'), 'This point has no web page. Add one on Make.');
+  assert.equal(why(undefined, {}), 'This point has no web page. Open the effect and give its link.');
+  assert.equal(why(undefined, {}, 'marker'), 'This point has no web page. Open the effect and give its link.');
   assert.equal(why(PAGE, {}), 'The web page of this point is still loading.');
   assert.equal(why(PAGE, { pageFailed: new Set(['ast_page']) }), 'The web page of this point could not be loaded. Close this and open it again to try again.');
   assert.equal(why(PAGE, { pageData: { ast_page: { ...loaded.ast_page, words: [] } } }), 'The web page of this point has no words that can be shown.');
-  assert.equal(why({ ...PAGE, page: {} }, { pageData: loaded }, 'marker'), 'Nothing is marked on this web page. Mark the words on Make.');
-  assert.equal(why({ ...PAGE, page: { marks: [{ text: 'not on it' }] } }, { pageData: loaded }, 'marker'), 'The marked words are not found on this web page. Mark them again on Make.');
-  assert.equal(why({ ...PAGE, page: {} }, { pageData: loaded }), 'Nothing is marked on this web page. Mark the words on Make.', 'the video leaves an unmarked close-up out');
-  assert.equal(why({ ...PAGE, page: {} }, { pageData: loaded }, 'circle'), 'Nothing is marked on this web page. Mark the words on Make.');
+  const unmarked = 'Nothing is marked on the web page of this point. Press "Show a web page" under the sentence and mark the words.';
+  assert.equal(why({ ...PAGE, page: {} }, { pageData: loaded }, 'marker'), unmarked);
+  assert.equal(why({ ...PAGE, page: { marks: [{ text: 'not on it' }] } }, { pageData: loaded }, 'marker'), 'The marked words are not on the web page of this point any more. Press "Show a web page" under the sentence and mark them again.');
+  assert.equal(why({ ...PAGE, page: {} }, { pageData: loaded }), unmarked, 'the video leaves an unmarked close-up out');
+  assert.equal(why({ ...PAGE, page: {} }, { pageData: loaded }, 'circle'), unmarked);
+  assert.ok(!/\bon Make\b/.test(JSON.stringify(FX)), 'no sentence sends him to Make for a web page: Make has no place for one');
+});
+
+test('a line or a circle on a point that has a web page brings the close-up it is drawn on', () => {
+  const pkg = pkgWith([], PAGE);
+  const input = inputFor(pkg, { pageData: loaded });
+  for (const effect of ['marker', 'circle']) {
+    const { made, plan, why: no } = pressOf(engine, input, [], effect, target(pkg, 'root'));
+    assert.deepEqual([made.map((e) => e.effect), no], [['page', effect], '']);
+    assert.deepEqual(plan.notes.filter((n) => !n.drawn), [], 'both are in the video');
+    assert.equal(libraryItems(engine, input, [], target(pkg, 'root')).find((i) => i.id === effect).reason, '', 'so its card is on');
+  }
+  const up = [stored('fx1', 'page', 'root')];
+  assert.deepEqual(pressOf(engine, inputFor(pkgWith(up, PAGE), { pageData: loaded }), up, 'marker', target(pkg, 'root')).made.map((e) => e.effect), ['marker'], 'one that is up already is enough');
+  assert.deepEqual(pressOf(engine, input, [], 'zoom', target(pkg, 'root')).made.map((e) => e.effect), ['zoom']);
+});
+
+test('where the close-up of a line cannot be, the reason is the one of the close-up', () => {
+  const other = [stored('fx1', 'page', 'root', { from: OWN })];
+  const pkg = pkgWith(other);
+  const input = inputFor(pkg, { pageData: { ...ownSheet, ast_two: loaded.ast_page } });
+  const press = pressOf(engine, input, other, 'marker', target(pkg, 'root'), { from: { ...OWN, assetId: 'ast_two' } });
+  assert.equal(press.why, 'Another page is up on these words. Choose that page in the list, or remove its close-up first.');
+  const full = Array.from({ length: 11 }, (_, k) => stored(`fx${k}`, 'tag', 'soil', {}, 'take2'));
+  const many = pkgWith(full);
+  assert.equal(pressOf(engine, inputFor(many, { pageData: ownSheet }), [], 'marker', target(many, 'root'), { from: OWN }).why, 'A video holds at most 12 effects. Remove one first.', 'a line and its close-up are two');
 });
 
 test('an effect on another recording is in the draft’s list, with its own Remove', () => {
@@ -117,7 +145,8 @@ test('on words without a web page the close-up asks for one, and the page stands
   const pkg = pkgWith();
   const items = libraryItems(engine, inputFor(pkg), [], target(pkg, 'root'));
   assert.equal(items.find((i) => i.id === 'page').asks, true);
-  assert.equal(items.find((i) => i.id === 'marker').asks, undefined, 'a line needs a close-up under it first');
+  assert.deepEqual(['marker', 'circle'].map((id) => items.find((i) => i.id === id).asks), [true, true], 'a line and a circle ask for it too');
+  assert.equal(items.find((i) => i.id === 'marker').up, undefined);
   assert.equal(items.find((i) => i.id === 'zoom').asks, undefined);
   const given = stored('fx1', 'page', 'root', { from: OWN });
   const live = previewPlan(engine, inputFor(pkg, { pageData: ownSheet }), [given]);
@@ -125,7 +154,7 @@ test('on words without a web page the close-up asks for one, and the page stands
   assert.deepEqual(live.parts.map((p) => [p.inputs.page?.ref, p.cardOf]), [['ast_own', undefined]]);
   // with that close-up up, a line on the same words can ask for the words to mark on it
   const withIt = libraryItems(engine, inputFor(pkg, { pageData: ownSheet }), [given], target(pkg, 'root'));
-  assert.equal(withIt.find((i) => i.id === 'marker').asks, true);
+  assert.deepEqual([withIt.find((i) => i.id === 'marker').asks, withIt.find((i) => i.id === 'marker').up], [true, true]);
 });
 
 test('an effect with its own page says why in its own words', () => {

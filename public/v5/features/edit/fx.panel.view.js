@@ -18,7 +18,7 @@ export function wordPicker(doc, lines, chosen, how) {
 
 // a card that asks for its web page is not off: pressing it opens the two fields
 const why = (item) => (item.asks
-  ? html`<p class="fxc-next" id="fxr-${item.id}">${item.id === 'page' || item.id === 'wallpage' ? FX.web.askPage : FX.web.askMarks}</p>`
+  ? html`<p class="fxc-next" id="fxr-${item.id}">${item.up ? FX.web.askMarks : FX.web.askPage}</p>`
   : item.reason ? html`<p class="fxc-why" id="fxr-${item.id}">${item.reason}</p>` : '');
 const state = (item) => (item.asks ? html` data-fx-asks aria-describedby="fxr-${item.id}"` : item.reason ? html` aria-disabled="true" aria-describedby="fxr-${item.id}"` : '');
 const card = (item) => html`<li class="fxc${item.reason && !item.asks ? ' off' : ''}"><button type="button" data-fx-lib="${item.id}"${state(item)}><img src="${stripOf(item.id)}" alt="" width="162" height="93" decoding="async"><span class="nm">${nameOf(item.id)}</span><span class="does">${FX.effects[item.id]?.does ?? ''}</span></button>
