@@ -38,7 +38,7 @@ import { canonicalJson, nowIso, sha256 } from '../core/util.js';
 import { markedLines } from './caption-words.js';
 
 // Change this when what a section preview shows changes, so an older kept preview is not answered for it.
-export const WINDOW_PREVIEW_VERSION = 3; // 3: he stands where he filmed himself (his-place.js)
+export const WINDOW_PREVIEW_VERSION = 4; // 4: a file above him comes in and goes as in the finished video, and no green stripes over him (wall-above.js)
 // Change this when what a section preview does with editor cards changes (which inserts it keeps, where they land); a preview made with cards is then made again.
 export const WINDOW_CARDS_VERSION = 1;
 const WINDOW_ASSET_ID = 'ast_window_preview';
