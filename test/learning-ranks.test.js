@@ -21,10 +21,21 @@ test('an unread post changes nothing for the posts that were read; a post with o
   const before = scores(read);
   assert.ok(Math.abs(before.d - (0.6 * 0.875 + 0.4 * 0.125)) < 1e-9, 'a real 0 is a number, and here the lowest');
   assert.deepEqual(scores([...read, instagram('unread')]), before, 'no number at all: no score, and no place in the row');
-  const { savesOnly, ...rest } = scores([...read, instagram('savesOnly', undefined, 9)]);
-  assert.deepEqual(rest, before, 'saves alone are not set against saves and shares together');
-  assert.equal(savesOnly, 0.5, 'alone with its kind of spread');
+  assert.equal(scores([...read, instagram('savesOnly', undefined, 9)]).savesOnly, 0.9, 'the most saves of five: its shares are not known and count for nothing');
   assert.equal(scores([...read, instagram('watchedOnly', 10)]).watchedOnly, 0.1, 'the lowest of five, not the best of its own kind');
+});
+
+test('saves and shares each have a place of their own: weak posts typed with saves only are not the best of their own kind', () => {
+  const strong = [20, 22, 24, 26, 28, 30].map((saved, i) => instagram(`strong${i}`, undefined, saved, 5 + i));
+  const s = scores([...strong, ...[1, 2, 3, 4].map((saved) => instagram(`weak${saved}`, undefined, saved))]);
+  assert.equal(s.weak4, 0.35, 'was 0.88: the best of four posts without shares');
+  assert.ok(Math.abs(s.strong5 - (0.95 + 5.5 / 6) / 2) < 1e-9, 'the middle of its two places');
+});
+
+test('a number that fewer than 4 posts have is left out of the score; 0.5 only when nothing is left', () => {
+  const s = scores([...[10, 20, 30, 40, 50, 60, 70, 80].map((watched) => youtube(`typed${watched}`, watched)), youtube('full90', 90, 9), youtube('full92', 92, 1)]);
+  assert.deepEqual([s.full90, s.full92, s.typed80], [0.85, 0.95, 0.75]);
+  assert.deepEqual(scores([youtube('a', 90), youtube('b', 10)]), { a: 0.5, b: 0.5 });
 });
 
 test('Trial Reels do not move the scores of normal ones', () => {
