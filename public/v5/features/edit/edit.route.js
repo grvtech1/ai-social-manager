@@ -330,7 +330,7 @@ export async function mount(view, route) {
   const applyDraft = (draft, unchanged = false) => {
     set({ unchanged });
     const [before, had] = [s.take, truth];
-    first.changed(s.pkg?.takePlan, draft.project?.package?.takePlan);
+    first.changed(s.raw?.editor?.project?.package?.takePlan, draft.project?.package?.takePlan);
     s = withDraft(s, draft);
     rebuild();
     touched = touchedWords(had, truth);

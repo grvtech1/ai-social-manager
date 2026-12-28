@@ -225,6 +225,15 @@ test('a mark whose line changed elsewhere is counted; one he answered is not', (
   assert.equal(lostMarks(kept, { ...kept, marks: kept.marks.slice(1) }), 0);
 });
 
+test('another opening gives the asked lines new names: they are still asked, none is counted', () => {
+  const { takePlan } = PKG;
+  const asked = takePlan.marks.map((m) => m.lineId);
+  const rename = (id) => (asked.includes(id) ? `new:${id}` : id);
+  const moved = { ...takePlan, lines: takePlan.lines.map((l) => ({ ...l, id: rename(l.id) })), marks: takePlan.marks.map((m) => ({ ...m, lineId: rename(m.lineId) })) };
+  assert.equal(lostMarks(takePlan, moved), 0);
+  assert.equal(lostMarks(takePlan, { ...moved, marks: moved.marks.slice(1) }), 1);
+});
+
 test('the lengths are the join\'s own within a second in thirty', async () => {
   const level = (words) => (seconds) => Array.from({ length: Math.ceil(seconds / HOP) }, (_, i) => (words.some((w) => i * HOP >= w.start && i * HOP < w.end) ? -20 : -80));
   const rows = Object.fromEntries(TAKES.map((t) => [t.id, { id: t.id, path: t.id, original_name: t.id, meta: {} }]));
