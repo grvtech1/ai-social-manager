@@ -36,12 +36,12 @@ export function filesView({ list, left, busy }) {
 export const whereView = ({ fresh, truth, known, back = null }) => html`${fresh ? freshView({ truth, back, domId: 'add-sends' }) : sendsShortView({ source: 'camera', truth: known ? truth : null, back, screen: 'add', domId: 'add-sends' })}${known ? '' : html`<button type="button" class="btn sm" data-add="check" data-focus="check">${A.whereAgain}</button>`}`;
 
 /** The words on the button. */
-export function goWords({ fresh, list, busy }) {
+export function goWords({ fresh, starts, list, busy }) {
   const { saved, failed, waiting } = counts(list);
   if (busy) return savingWords(list) || (fresh ? P.starting : A.savedRow);
   const goOn = saved > 0 && failed > 0 && waiting === 0;
-  if (fresh) return !goOn ? P.go : saved === 1 ? P.goOne : fmt(P.goMany, { n: saved });
-  if (goOn) return A.done;
+  if (goOn) return !fresh ? A.done : saved === 1 ? P.goOne : fmt(P.goMany, { n: saved });
+  if (starts) return P.go; // else no edit starts by itself, and the lines above the button say why: his videos are only saved
   const n = waiting || failed || 1;
   return n === 1 ? A.saveOne : fmt(A.saveMany, { n });
 }

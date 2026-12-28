@@ -31,7 +31,7 @@ export function freshLines(raw) {
   const words = T.fresh.words[raw?.reader];
   if (!truth.known || !words) return Object.freeze([T.addUnknown]);
   const { sound, video, change } = T.fresh;
-  if (truth.soundGoes === 'nowhere') return Object.freeze([sound.nowhere, ...(truth.why ? [T.why[truth.why]] : []), video.stays]);
+  if (truth.soundGoes === 'nowhere') return Object.freeze([sound.nowhere, ...(truth.why ? [T.why[truth.why]] : []), video.stays, ...(truth.why === 'noSpeech' ? [change] : [])]);
   const cloud = truth.soundGoes === 'kaggle' || truth.rendersInCloud;
   return Object.freeze([sound[truth.soundGoes], words, truth.rendersInCloud ? video.kaggle : video.stays, ...(cloud ? [change] : [])]);
 }

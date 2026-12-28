@@ -84,6 +84,7 @@ const FRESH = [
   ['all on this laptop', { soundGoes: 'pc', reader: 'here' }, [T.fresh.sound.pc, T.fresh.words.here, T.fresh.video.stays]],
   ['no reader', { soundGoes: 'pc', reader: 'none' }, [T.fresh.sound.pc, T.fresh.words.none, T.fresh.video.stays]],
   ['the edit does not start by itself: why, and nothing about words nobody finds', { soundGoes: 'nowhere', why: 'off', rendersInCloud: true, reader: 'google' }, [T.fresh.sound.nowhere, T.why.off, T.fresh.video.stays]],
+  ['nothing can hear his words: where he can change that', { soundGoes: 'nowhere', why: 'noSpeech', reader: 'google' }, [T.fresh.sound.nowhere, T.why.noSpeech, T.fresh.video.stays, T.fresh.change]],
 ];
 for (const [name, patch, lines] of FRESH) test(`Edit your recording, ${name}`, () => assert.deepEqual(freshLines(raw(patch)), lines));
 

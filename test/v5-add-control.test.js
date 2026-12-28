@@ -142,7 +142,7 @@ test('a setting changed: the list stops, his tick was for the old note, and noth
   await p.ctl.press('');
   assert.deepEqual([p.sent(), p.state().consent, p.finished], [['a.mp4'], false, []]);
   assert.match(words(whereView(p.state())), /your edit does not start by itself/);
-  assert.match(words(goView(p.state())), /^A setting changed, .*press Start my edit\. .*Tick the box first\.$/);
+  assert.match(words(goView(p.state())), /^A setting changed, .*press Save 2 videos\. Save 2 videos Tick the box first\.$/, 'the button does not promise an edit that will not start');
   p.ctl.tick(true);
   await p.ctl.press('');
   assert.deepEqual(p.did.filter((d) => d[0] === 'upload').slice(1).map((d) => [d[2], d[3]]), [['a.mp4', 'nowhere|true'], ['b.mov', 'nowhere|true']]);
