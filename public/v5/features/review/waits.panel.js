@@ -10,11 +10,12 @@ import { waitsView } from './waits.view.js';
 
 /** Another video, another draft or no waiting change: what he pressed for is not what is there now. */
 const moved = (a, b) => a.version?.id !== b?.version?.id || a.editWaits?.rev !== b?.editWaits?.rev;
-const whyNot = (err) => (lostReply(err) ? W.noAnswer : err?.status === 409 && /in progress/i.test(err.message) ? W.working : W.failed);
+const whyNot = (err, sound) => (lostReply(err) ? W.noAnswer : err?.status === 409 && /in progress/i.test(err.message) ? W.working : sound ? W.failedSound : W.failed);
 
 export function mountWaits(slot, { detail, approved, api, reload, blocked = () => '', onBusy = () => {} }) {
   if (!slot) return null;
   const { id } = detail.item;
+  const sound = Boolean(detail.editWaits?.sound);
   const doc = slot.ownerDocument;
   const stop = new AbortController();
   let alive = true;
@@ -25,7 +26,7 @@ export function mountWaits(slot, { detail, approved, api, reload, blocked = () =
     if (!alive) return;
     ui = Object.freeze({ ...ui, ...patch });
     const had = slot.contains(doc.activeElement);
-    slot.innerHTML = String(waitsView({ id, approved, ...ui }));
+    slot.innerHTML = String(waitsView({ id, sound, approved, ...ui }));
     if (focus || had) slot.querySelector(focus ?? '#rw-h')?.focus();
   }
 
@@ -46,7 +47,7 @@ export function mountWaits(slot, { detail, approved, api, reload, blocked = () =
       const next = await loadReview(api, id).catch(() => null);
       if (!alive) return;
       if (next && moved(detail, next)) await reload(next);
-      else show({ busy: false, error: whyNot(err) }, '[data-waits="go"]');
+      else show({ busy: false, error: whyNot(err, sound) }, '[data-waits="go"]');
     } finally {
       onBusy(false);
     }

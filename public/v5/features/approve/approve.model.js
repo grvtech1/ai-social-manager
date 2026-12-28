@@ -135,6 +135,7 @@ export function approveModel(d, ticks) {
     taste: a?.taste.length ? freeze({ count: a.taste.length, ticked: t.accept !== '' && t.accept === tickKey(d) }) : null,
     versionNo: Number.isInteger(d.version?.version_no) ? d.version.version_no : null,
     waits: Boolean(d.editWaits), // a change of his in Edit is not in this video: he is asked before the OK is sent
+    soundWaits: Boolean(d.editWaits?.sound), // it was made on "Captions and sound", not in Edit
     reason,
     enabled: reason === '',
     clean: Boolean(q) && !blocked && q.fails.length === 0 && q.warns.length === 0,
