@@ -406,20 +406,31 @@ export async function instagramPublishCarousel({ token, userId, version, imageUr
   return { mediaId: s.mediaId, permalink: media.permalink, timestamp: media.timestamp, state: s, configIssue: s.configIssue ?? null };
 }
 
+/** The number in one metric's answer, a real 0 too; null when it is absent, empty or not a number (Number('') and Number(null) are 0). */
+function insightNumber(d) {
+  const given = d?.values?.[0]?.value ?? d?.total_value?.value;
+  const readable = typeof given === 'number' || (typeof given === 'string' && given.trim() !== '');
+  return readable && Number.isFinite(Number(given)) ? Number(given) : null;
+}
+
 export async function instagramInsights({ token, version, mediaId }) {
   const values = {};
   const unavailable = {};
+  const keep = (metric, d) => {
+    const n = insightNumber(d);
+    if (n !== null) values[metric] = n;
+  };
   // Ask for all metrics; if the API rejects some, fall back to one-by-one so one bad metric
   // does not hide the rest.
   const one = async (metrics) => request(`${GRAPH}/${version}/${mediaId}/insights?metric=${metrics.join(',')}&access_token=${encodeURIComponent(token)}`);
   let r = await one(IG_METRICS);
   if (r.ok) {
-    for (const d of r.json?.data ?? []) values[d.name] = Number(d.values?.[0]?.value ?? d.total_value?.value ?? 0);
+    for (const d of r.json?.data ?? []) keep(d.name, d);
   } else {
     if (r.json?.error?.code === 190) throw graphError(r, 'insights');
     for (const m of IG_METRICS) {
       r = await one([m]);
-      if (r.ok) values[m] = Number(r.json?.data?.[0]?.values?.[0]?.value ?? r.json?.data?.[0]?.total_value?.value ?? 0);
+      if (r.ok) keep(m, r.json?.data?.[0]);
       else unavailable[m] = r.json?.error?.message?.slice(0, 160) ?? `HTTP ${r.status}`;
     }
   }
