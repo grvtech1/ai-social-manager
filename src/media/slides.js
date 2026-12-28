@@ -151,7 +151,7 @@ export function floatingCardSvg(innerSvg, card) {
 
 const HOOK_LEAST = 44; // the smallest letters of the hook line
 const HOOK_PAD = 14; // round the hook line's own picture, for its shadow
-const HOOK_GAP = 52; // between its box and his hair, which the punch-in brings about 40 px up
+const HOOK_GAP = 72; // between its box and his hair: the punch-in brings that about 42 px up, and 30 are left as under a pop-up
 
 /** The highest row its picture begins at: the box begins where the pop-ups do (insertCardBox). */
 const highestHook = (settings) => settings.production.safeArea.top + 40 - HOOK_PAD;
