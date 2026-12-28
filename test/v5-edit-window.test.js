@@ -26,9 +26,10 @@ test('sectionAt: the sentence he is at, by its id, and where it stands in the vi
   assert.deepEqual(sectionAt(doc, clock, kept[1].k), { line: kept[1].id, from: starts(kept[1]) });
   assert.deepEqual(sectionAt(doc, clock, null), { line: kept[0].id, from: starts(kept[0]) });
   const out = doc.lines.find((l) => l.kind !== 'kept' && l.k < kept.at(-1).k);
-  assert.deepEqual(sectionAt(doc, clock, out.k), { line: out.id, from: starts(kept.find((l) => l.k > out.k)) }, 'a sentence that is out: the server takes the next one, and so says the time');
-  const retake = { ...doc, lines: doc.lines.map((l) => (l === out ? { ...l, id: null } : l)) };
-  assert.equal(sectionAt(retake, clock, out.k).line, kept.find((l) => l.k > out.k).id, 'a retake that is not used has no id: the next sentence, never none');
+  const next = kept.find((l) => l.k > out.k);
+  const as = (id) => ({ ...doc, lines: doc.lines.map((l) => (l === out ? { ...l, id } : l)) });
+  assert.deepEqual(sectionAt(as('left_out'), clock, out.k), { line: 'left_out', from: starts(next) }, 'a sentence that is out: the server takes the next one, and so says the time');
+  assert.deepEqual(sectionAt(as(null), clock, out.k), { line: next.id, from: starts(next) }, 'a retake that is not used has no id: the next sentence, never none');
   assert.deepEqual(sectionAt({ lines: [], words: [] }, { starts: [] }, null), { line: null, from: 0 });
 });
 
