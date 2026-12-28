@@ -115,7 +115,7 @@ test('a card he wrote himself stands on the sentence: the question names it; Kee
   await choose(p, 16);
   await p.key('Delete');
   assert.equal(sent(p).length, before, 'nothing is sent before he answers');
-  assert.match(strip(p), /role="alert"><b>This also takes out your card\.<\/b>/);
+  assert.match(strip(p), /role="alert"><b>This also takes out your card &quot;A seed holds a tiny plant…&quot;\.<\/b>/);
   assert.match(strip(p), /data-offer="drop">Cut 1 sentence</);
   assert.equal(p.active(), '[data-offer="drop"]', 'Enter says yes');
   await p.click({ offer: 'cancel' });
