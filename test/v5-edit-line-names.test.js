@@ -215,6 +215,14 @@ test('opened again, Edit does not show the message of the time before', async (t
   assert.doesNotMatch(again.shown('#e-doc'), /was not saved\. Add it again/);
 });
 
+test('with the caption sheet open the message stands in the sheet too: on a phone the sheet covers his words', async (t) => {
+  const { page } = await givenBack(t);
+  await page.click({ cs: 'open:captions' });
+  assert.match(page.shown('#e-cs'), /<div class="cs-lost"><div class="esaid lost" role="alert"><p class="say bad">The order of your video changed\. Your caption “His own words”/);
+  await page.click({ lostclose: '' });
+  assert.doesNotMatch(page.shown('#e-cs'), /cs-lost/);
+});
+
 test('"Fine as it is", pressed while another opening is being saved, is not said of another sentence', async (t) => {
   const fine = [];
   const page = await opened(t, { posts: { [FINE]: (body) => { fine.push(body); return { fine: true, written: true }; } }, editorExtra: { looseEnds: [{ lineId: 'hook:0', word: 'Aur', cutLineId: 'p1:0' }] } });

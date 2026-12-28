@@ -9,6 +9,7 @@ import { CS } from '../../strings/en.capsound.js';
 import { fmt } from '../../strings/en.js';
 import { html } from '../../core/html.js';
 import { focusKey, focusTarget } from './controls.model.js';
+import { lostView } from './selection.view.js';
 import { captionRows, captionStyle, hideCommand, lineCommand, shiftCommand, shiftWords, sizeCommand, slipsOf } from './cap.model.js';
 import { captionCues, onSeam } from './cap.cues.js';
 import { insertSpans, takeTime, videoTime } from './clock.model.js';
@@ -167,7 +168,7 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
   const keep = createKeep({ api, state, press, redraw: () => draw(), tell, name: () => $('#e-keep-name')?.value ?? '', focus: (sel) => { panelFocus = sel; }, signal });
   const NAMES = Object.freeze({ captions: CS.captions, sound: CS.sound });
   const BODY = Object.freeze({ captions: () => captionsPanel({ look: now().look, place: state().s.place, rows: now().rows, unused: now().unused, sample: sample(), keep: keep.view() }), sound: () => sound.panel({ more, keep: keep.view() }) });
-  const panel = () => html`<section class="fxp cs-panel" aria-labelledby="e-cs-title"><div class="fxp-head"><h2 tabindex="-1" id="e-cs-title">${NAMES[mode]}</h2><button type="button" class="btn sm" data-cs="close">${CS.closePanel}</button></div>${BODY[mode]()}</section>`;
+  const panel = () => html`<section class="fxp cs-panel" aria-labelledby="e-cs-title"><div class="fxp-head"><h2 tabindex="-1" id="e-cs-title">${NAMES[mode]}</h2><button type="button" class="btn sm" data-cs="close">${CS.closePanel}</button></div>${state().lost ? html`<div class="cs-lost">${lostView(state().lost)}</div>` : ''}${BODY[mode]()}</section>`;
 
   function drawPanel() {
     const slot = $('#e-cs');
@@ -178,11 +179,12 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     if (slot === drawn.slot && markup === drawn.markup) return;
     const active = slot.contains(page.activeElement) ? page.activeElement : null;
     const key = active && keyOf(active);
-    const scrolled = drawn.mode === mode ? slot.querySelector('.fxp')?.scrollTop ?? 0 : 0;
+    const { lost } = state();
+    const scrolled = drawn.mode === mode && (!lost || lost === drawn.lost) ? slot.querySelector('.fxp')?.scrollTop ?? 0 : 0;
     const name = slot.querySelector('#e-keep-name');
     const typedName = name && [name.value, name.selectionStart];
     slot.innerHTML = markup;
-    drawn = { slot, markup, mode };
+    drawn = { slot, markup, mode, lost }; // a message that is new is at the top, in sight
     const box = slot.querySelector('.fxp');
     if (!box) return;
     const nameNow = slot.querySelector('#e-keep-name');
