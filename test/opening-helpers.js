@@ -1,11 +1,17 @@
 // A made-up recording for the tests of "Try another opening" (src/content/opening-move.js, editor-openings.js): two takes, a greeting on the first
 // sentence, a result later. Made-up words only.
+import { freshDb, settingsFor } from './helpers.js';
 import { createRouter, fail } from '../src/web/http.js';
 import { registerEditorPlan } from '../src/web/api-editor-plan.js';
 import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
+import { applyPresenter } from '../src/content/presenter.js';
+import { addVersion, createContentItem } from '../src/content/store.js';
+import { storyPlan } from '../src/content/story-plan.js';
 import { takesOf } from '../src/content/takes-job.js';
+import { packageFromIdea } from '../src/scripting/template.js';
+import { getIdea } from '../src/research/ideas.js';
 import { savedTranscript } from '../src/media/transcript.js';
-import { levelsOf, recordedVideo, saidAs, sentences } from './real-clock-helpers.js';
+import { addSpoken, joinedClip, levelsOf, recordedVideo, saidAs, sentences } from './real-clock-helpers.js';
 
 export const TALK = Object.freeze([
   ['Namaste dosto, meri dukaan ka hisaab roz gadbad hota tha', 'printer subah chalta hi nahi tha', 'grahak bahar khade rehte the'],
@@ -15,6 +21,34 @@ export const TALK = Object.freeze([
 /** A video of these takes, with what a test does with its draft. */
 export function shop(talk = TALK, options = {}) {
   return withDraft(recordedVideo(talk.map((said) => saidAs(sentences(said, 1.2))), options));
+}
+
+/** The points of a script and who says them: the first take the points before the last two, the second one the hook again and the end. */
+export const SCRIPT = Object.freeze([
+  { id: 'hook', role: 'hook', narration: 'Your shop loses one hour every day. Nobody tells you where it goes.' },
+  { id: 'why', role: 'context', narration: 'The old printer stops twice in the morning. Your customers wait outside for it.' },
+  { id: 'fix', role: 'explanation', narration: 'This small tool saved ₹300 on the first day.' },
+  { id: 'how', role: 'demo', narration: 'Open the settings and choose the second tray. Then print one empty page.' },
+  { id: 'keep', role: 'takeaway', narration: 'Clean the printer once in a week.' },
+  { id: 'cta', role: 'cta', narration: 'Follow for more small shop fixes.' },
+]);
+
+/** A video made from a script and two takes that say it. `change(pkg)`: the package he had when he recorded. */
+export function scriptShop(change = (pkg) => pkg) {
+  const db = freshDb('opening-script');
+  const settings = settingsFor(db, { production: { voice: { provider: 'upload' } }, aiEdit: { engine: 'lines' } });
+  const { id } = createContentItem(db, { title: 'My shop', series: 'ai-in-30', pillar: 'news' });
+  const base = packageFromIdea(getIdea('token-basics'), settings);
+  const scenes = SCRIPT.map((s) => ({ ...s, layout: 'face', claimIds: [], visual: { type: 'title', headline: 'My shop' } }));
+  const pkg = change({ ...base, scenes, claims: [], sources: [], experiment: null, recommendedHook: 0, hooks: base.hooks.map((h, i) => ({ text: i ? h.text : 'Your shop loses one hour every day.', angle: h.angle, rationale: h.rationale })) });
+  const lines = pkg.scenes.map((s) => s.narration.split(/(?<=\.) /).map((x) => x.slice(0, -1)));
+  const video = { db, settings, id, said: {} };
+  for (const said of [saidAs(sentences(lines.slice(0, -2).flat(), 1.2)), saidAs(sentences([...lines[0], ...lines.at(-2), ...lines.at(-1)], 1.2), 2)]) video.said[addSpoken(db, id, said)] = said;
+  const assetId = joinedClip(video, { id: 'none' });
+  const takes = takesOf(db, id).map((t) => ({ id: t.id, words: savedTranscript(t).words }));
+  const planned = { ...pkg, takePlan: storyPlan({ scenes: pkg.scenes, takes }) };
+  addVersion(db, id, applyPresenter(planned, { mode: 'camera', assetId, layout: 'face', background: 'original' }), { createdBy: 'test' });
+  return withDraft(video);
 }
 
 /** `video` ({ db, settings, id }) with its draft at hand. */
