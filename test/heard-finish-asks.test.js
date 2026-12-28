@@ -37,7 +37,6 @@ test('who is from a place, and a word that is a name with an ending, is not that
   for (const text of ['main german seekh raha hoon', 'Australian team ne match jeeta', 'Indonesian log ye khaate hain', 'Colombian coffee achhi hai', 'ek Argentinian player', 'ek Singaporean dost hai', 'ye Californian log',
     'telegraph ek purani cheez hai', 'ye Facebookiya gyaan', 'ek Googler ne bataya', 'ye Karachian dost']) stays(text);
   assert.deepEqual(doubtsIn(said('main german seekh raha hoon')), []);
-  assert.equal(show(finishWords(said('wo Hydrabad gaya'))), 'wo Hyderabad gaya');
 });
 
 test('"unhon nahi bataya" is asked with both readings, a no never goes by itself', () => {
@@ -80,4 +79,15 @@ test('in Edit a torn number, a name and a "nahi" are asked, and his answer stand
   assert.deepEqual(v.list().checks, []);
   const script = v.save().takePlan.lines.map((l) => l.text).join(' ');
   assert.match(script, /kul 1,200 log .* Amit ne .* unhone nahi bataya/);
+});
+
+test('a place that is only near what was heard is asked; who lives there is no place', () => {
+  for (const text of ['main Hyderabadi biryani khata hoon', 'ek Ahmedabadi dost', 'wo Chandigarhi gaadi', 'ek Uttarakhandi gaana', 'ye Karnataki sangeet', 'ek Singapuri dost', 'ye Bangladesi cricket', 'hum Colombo gaye the',
+    'wo Columbia University mein hai', 'ye Argentine team', 'ye Philippine sarkar', 'ek Melburnian dost', 'ye Amsterdammer log', 'ye Karnatak sangeet', 'aur Florita ne bola', 'ye Las Vegan food', 'wo Hydrabad gaya']) stays(text);
+  asked('hum Colombo gaye the', '', [['Colombo', 'Colombia']]);
+  asked('wo Hydrabad gaya', '', [['Hydrabad', 'Hyderabad']]);
+  const becomes = (text, right) => assert.equal(show(finishWords(said(text))), right, text);
+  becomes('mai phila de phia gaya', 'mai Philadelphia gaya');
+  becomes('hum San Fransisco gaye', 'hum San Francisco gaye');
+  becomes('aur Entropiq ne bola', 'aur Anthropic ne bola');
 });

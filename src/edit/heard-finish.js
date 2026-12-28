@@ -158,11 +158,11 @@ const best = (known, key, len, short = SAME_SOUND_SHORT) => known.filter((x) => 
   .filter((x) => x.a >= (Math.min(x.len, len) <= SHORT_NAME ? short : SAME_SOUND)).sort((p, q) => q.a - p.a)[0];
 
 /** "German" and "Germany", "Australian" and "Australia", "Googler" and "Google": a word made from the name, or the name from it, not the name heard wrong. */
-const ENDS = ['n', 'an', 'ian', 'y', 'iya', 'r', 'er'];
+const ENDS = ['i', 'n', 'an', 'ian', 'y', 'iya', 'r', 'er'];
 const madeFrom = (said, name) => ENDS.some((end) => said === name + end || name === said + end)
   || (/(?:ian|an)$/.test(said) && ENDS.concat('a', 'ia').some((end) => name === said.replace(/(?:ian|an)$/, '') + end));
 
-/** One to four heard words that sound like a known name. `size`: how many heard words are looked at. A name of his own that sounds nearly so may be another person: asked. */
+/** One to four heard words that sound like a known name. `size`: how many heard words are looked at. A name of his own that sounds nearly so may be another person, a place another place: asked. Only a place torn into more words ("phila de phia") is put together. */
 const nameRule = (known, size) => (w, i) => {
   const part = w.slice(i, i + size);
   if (part.length < size || part.some((x) => /\d/.test(x.text)) || part.some((x) => LEAN.has(bare(x.text)) || AS_WRITTEN.test(x.text))) return null;
@@ -175,7 +175,7 @@ const nameRule = (known, size) => (w, i) => {
   const texts = hit.name.split(' ');
   // A name that is right already is never swallowed by another one.
   if (part.some((x) => known.some((k) => bare(k.name) === bare(x.text)) && !texts.some((t) => bare(t) === bare(x.text)))) return null;
-  return { n: size, ask: Boolean(hit.own) && !sameEar(hit.key, ear(said)), texts: texts.map((t, k) => (k ? '' : headOf(part[0].text)) + t + (k === texts.length - 1 ? tailOf(part.at(-1).text) : '')) };
+  return { n: size, ask: (hit.own || (hit.place && size <= hit.size)) && !sameEar(hit.key, ear(said)), texts: texts.map((t, k) => (k ? '' : headOf(part[0].text)) + t + (k === texts.length - 1 ? tailOf(part.at(-1).text) : '')) };
 };
 
 const starts = (w, i) => !i || /[.?!]$/.test(w[i - 1].text);
@@ -211,10 +211,11 @@ export function pairMap(pairs) {
 }
 /** `right` word by word, with the marks before the first heard word and after the last. */
 const written = (right, first, last) => right.split(' ').map((t, k, all) => (k ? '' : headOf(first.text)) + t + (k === all.length - 1 ? tailOf(last.text) : ''));
-const pairRule = (map, size) => (w, i) => {
-  const right = map.get(w.slice(i, i + size).map((x) => bare(x.text)).join(' '));
+const pairRule = (map, size, asks) => (w, i) => {
+  const heard = w.slice(i, i + size).map((x) => bare(x.text)).join(' ');
+  const right = map.get(heard);
   if (!right) return null;
-  return { n: size, texts: written(right, w[i], w[i + size - 1]) };
+  return { n: size, ask: asks.has(heard), texts: written(right, w[i], w[i + size - 1]) };
 };
 
 /** The heard words with some of them written another way: fixes [{ first, last, right }] by their numbers. A word the app changed already stays. */
@@ -224,22 +225,26 @@ export function respell(words, fixes) {
 }
 
 /**
- * The words finished: a new list. typed: what he typed for this video (its title, its topic); pairs: [{ heard, right }] he
+ * The words finished: a new list. typed: what he typed for this video (its title, its topic); pairs: [{ heard, right, ask? (only proposed) }] he
  * corrected before; kept: phrases he put back in this video, never changed again.
  */
 export function finishWords(words, { typed = [], pairs = [], kept = [] } = {}) {
   const own = typedWords(typed);
   const stays = new Set(kept.map(phrase));
-  const known = [...new Set([...own.names, ...NAMES])].map((name) => ({ ...soundOf(name), own: !NAMES.includes(name) }));
+  const known = [...new Set([...own.names, ...NAMES])].map((name) => ({ ...soundOf(name), own: !NAMES.includes(name), place: PLACES.includes(name) }));
   const typedKnown = own.typed.map(soundOf);
   const map = pairMap(pairs.filter(({ heard, right }) => !typedWins(own, heard, right)));
+  const asks = new Set(pairs.filter((p) => p.ask).map((p) => phrase(p.heard)));
   // What he put back stays as heard, whatever rule would change it.
   const guarded = (rule) => (w, i) => { const hit = rule(w, i); return hit && stays.has(phrase(heardOf(w.slice(i, i + hit.n)))) ? null : hit; };
   const rules = [
-    ...[3, 2, 1].map((n) => pairRule(map, n)), torn, date, ...[4, 3, 2, 1].map((n) => nameRule(known, n)), typedRule(typedKnown), chat,
+    ...[3, 2, 1].map((n) => pairRule(map, n, asks)), torn, date, ...[4, 3, 2, 1].map((n) => nameRule(known, n)), typedRule(typedKnown), chat,
   ].map(guarded);
   return rules.reduce((out, rule) => pass(out, rule), words);
 }
+
+/** Whether this is a name of the app's own list, no place. */
+export const isAppName = (text) => NAMES.some((name) => phrase(name) === phrase(text) && !PLACES.includes(name));
 
 /** Whether a word or phrase is a name the app or he knows, as it is written. */
 export const knownWord = (typed = []) => {
