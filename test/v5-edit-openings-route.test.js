@@ -150,6 +150,38 @@ test('he presses a sentence of his own: it comes as a fourth strip that can be h
   assert.equal(order(page)[0], textOf(4));
 });
 
+test('a long recording needs seconds for his sentence: it stands on the slip at once, and he can hear another opening meanwhile', async (t) => {
+  let go;
+  const wait = new Promise((resolve) => { go = resolve; });
+  const page = await opened(t, { answer: async (state, line) => { if (line) await wait; return answerFor(state.pkg, state.rev, { line }); } });
+  await press(page, 'open');
+  await press(page, 'pick');
+  await page.click({ w: String(SENTENCES[4].first + 1) });
+  assert.equal(plain(strip(page, 'own')), `Your choice “${textOf(4)}” Getting it ready`);
+  assert.match(slip(page), /aria-busy="true"/);
+  await press(page, 'hear:result');
+  assert.equal(page.video.paused, false);
+  go();
+  await settle();
+  assert.match(strip(page, 'own'), /Use this opening/);
+  assert.doesNotMatch(slip(page), /aria-busy/);
+  assert.equal(page.video.paused, false, 'it plays on');
+  assert.match(strip(page, 'result'), />Stop</);
+});
+
+test('another sentence of his own: the strip of the one before is not there while the new one is looked at', async (t) => {
+  let hold = null;
+  const page = await opened(t, { answer: async (state, line) => { await hold; return answerFor(state.pkg, state.rev, { line }); } });
+  await press(page, 'open');
+  await press(page, 'pick');
+  await page.click({ w: String(SENTENCES[4].first) });
+  assert.match(strip(page, 'own'), /Use this opening/);
+  hold = new Promise(() => {});
+  await press(page, 'pick');
+  await page.click({ w: String(SENTENCES[2].first) });
+  assert.equal(plain(strip(page, 'own')), `Your choice “${textOf(2)}” Getting it ready`);
+});
+
 test('a sentence that cannot be it: one sentence says why, and he can press another', async (t) => {
   const page = await opened(t);
   await press(page, 'open');
@@ -161,14 +193,19 @@ test('a sentence that cannot be it: one sentence says why, and he can press anot
   assert.equal(page.asked().length, 1);
 });
 
-test('the server refuses his sentence: its words stand on the slip, with the other openings', async (t) => {
+test('the server refuses his sentence: it stands on the slip with the reason and no button, until he chooses another; the other openings stay', async (t) => {
   const page = await opened(t, { answer: (state, line) => answerFor(state.pkg, state.rev, { line, refused: line ? { code: 'effect', message: 'A picture runs over the end of this sentence.' } : null }) });
   await press(page, 'open');
   await press(page, 'pick');
   await page.click({ w: String(SENTENCES[4].first) });
-  assert.match(plain(slip(page)), /A picture runs over the end of this sentence\./);
+  assert.equal(plain(strip(page, 'own')), `Your choice “${textOf(4)}” A picture runs over the end of this sentence.`);
+  assert.doesNotMatch(strip(page, 'own'), /<button/);
+  assert.equal(await says(page), 'A picture runs over the end of this sentence.');
   assert.match(strip(page, 'result'), /Hear it/);
-  assert.equal(strip(page, 'own'), '');
+  await press(page, 'pick');
+  await page.click({ goline: String(sentences(page)[0].k) });
+  await press(page, 'cancel');
+  assert.match(strip(page, 'own'), /A picture runs over/, 'he only looked at another one');
 });
 
 test('Escape takes one step back at a time, and the focus is where he came from', async (t) => {

@@ -26,6 +26,8 @@
 .op-line { padding: 10px 14px; }
 .op-line .op-line, .op-bad { padding: 0; }
 .op-bad { color: var(--red); font-weight: 700; }
+/* the server looks: a bar runs along the top edge (files.css fl-slide), so that a long recording does not look stuck */
+.op-slip[aria-busy="true"]::after { content: ''; position: absolute; top: 0; left: 0; width: 28%; height: 4px; background: var(--teal); animation: fl-slide 1.3s ease-in-out infinite alternate; }
 #e-opening { scroll-margin-top: 14px; }
 /* one question at a time: what else is asked over his words waits */
 .edoc:has(#e-op-h, .op-pick) > :is(#e-first, #e-words) { display: none; }

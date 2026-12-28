@@ -10,7 +10,7 @@ import { nowLine, openingsView, wayIn } from './openings.view.js';
 import { planClock } from './plan.model.js';
 
 const KEY = 'opening:'; // the names of what is heard, in play.only.js
-const CLOSED = Object.freeze({ phase: null, answer: null, rev: null, busy: false, failed: '', note: '', last: null, own: null, getting: '', saving: '', done: '' });
+const CLOSED = Object.freeze({ phase: null, answer: null, rev: null, busy: false, failed: '', note: '', last: null, own: null, refused: null, getting: '', saving: '', done: '' });
 
 /**
  * state() -> { s, doc, clock }; ask(rev, { line, plan }): the server's answer, line: a sentence he would like first, plan: the opening (its key) that is to be heard; run, send: the page's queue (edit.route.js); why(err): an error in words; only: play.only.js;
@@ -23,18 +23,20 @@ export function createOpenings({ root, state, ask, run, send, why, only, player,
   let ui = CLOSED;
   let trial = null; // the clock of the opening he hears
   let back = null; // where his video stood before
-  let turn = null; // the question that is on its way
+  let turn = null; // the question about the openings that is on its way
+  let making = null; // the question for one plan that is on its way: he can hear an opening while his sentence is looked at
   let shut = null; // the edit (its rev) that can have no other opening: his first edit is not made
   let drawn = { slot: null, markup: '' };
 
   const rev = () => state().s.draft.rev;
   const playing = () => { const key = only.key(); return typeof key === 'string' && key.startsWith(KEY) ? key.slice(KEY.length) : ''; };
-  const strips = () => (ui.answer ? stripsOf(ui.answer) : []);
   const opening = (key) => ui.answer?.openings.find((o) => o.key === key);
+  /** The strips; the one of a sentence he chose before goes as soon as he chooses another. */
+  const strips = () => (ui.answer ? stripsOf(ui.answer).filter((x) => x.key !== 'own' || opening('own').lineId === ui.own?.lineId) : []);
   const textOf = (line) => line.words.map((i) => state().doc.words[i].text).join(' ');
   /** The sentence he chose, while it stands in his video as it did. */
   const chosen = () => (ui.own ? state().doc.lines.find((l) => l.id === ui.own.lineId && l.kind === 'kept' && textOf(l) === ui.own.text) : undefined);
-  const shown = () => { const list = strips(); return { ...ui, strips: list, playing: playing(), none: ui.answer && !list.some((x) => x.use) ? ui.answer.refused?.message ?? O.none : '' }; };
+  const shown = () => { const list = strips(); return { ...ui, strips: list, trying: ui.busy && ui.own && !list.some((x) => x.key === 'own') ? { words: ui.own.text } : ui.refused, playing: playing(), none: ui.answer && !list.some((x) => x.use) ? ui.answer.refused?.message ?? O.none : '' }; };
   const tell = (text) => { win.setTimeout(() => { const line = $('#e-opsay'); if (line && !signal.aborted) line.textContent = text; }, 30); };
   const focus = (what) => $(`#e-opening [data-opening="${what}"]`)?.focus({ preventScroll: true });
 
@@ -59,14 +61,15 @@ export function createOpenings({ root, state, ask, run, send, why, only, player,
     onChange();
   }
   const quiet = () => { if (playing()) { player.stop(); only.release(); } };
-  function leave() { quiet(); turn = null; ui = CLOSED; $('.edit-page')?.classList?.toggle('oppick', false); }
+  function leave() { quiet(); turn = making = null; ui = CLOSED; $('.edit-page')?.classList?.toggle('oppick', false); }
 
   /** The openings of the draft as it stands, once his changes before this are saved. */
   async function look({ moved = false } = {}) {
     quiet();
     const mine = {};
     turn = mine;
-    ui = { ...ui, busy: true, failed: '', getting: '' };
+    making = null;
+    ui = { ...ui, busy: true, refused: null, failed: '', getting: '' };
     const line = chosen();
     let [got, err, asked] = [null, null, null];
     await run(async () => {
@@ -77,11 +80,12 @@ export function createOpenings({ root, state, ask, run, send, why, only, player,
     if (err?.status === 409 && rev() !== asked) { await look({ moved: true }); return; }
     if (got?.refused?.code === 'firstEdit') { shut = asked; close(); return; }
     const own = got?.openings.some((o) => o.key === 'own') ? ui.own : null;
-    const note = line && !own ? got?.refused?.message ?? '' : moved ? O.moved : ui.note === O.trying ? '' : ui.note;
-    set({ busy: false, rev: asked, answer: err ? null : got, own, note, failed: err ? fmt(O.failed, { why: why(err) }) : '' });
+    const refused = line && !own && got ? { words: ui.own.text, why: got.refused?.message ?? '' } : null;
+    const note = moved ? O.moved : ui.note === O.trying ? '' : ui.note;
+    set({ busy: false, rev: asked, answer: err ? null : got, own, refused, note, failed: err ? fmt(O.failed, { why: why(err) }) : '' });
     onMarks();
     onChange();
-    tell(ui.failed || ui.note || strips().filter((x) => x.use).map((x) => `${x.name}: ${x.words}`).join(' ') || nowLine(shown()));
+    tell(ui.failed || refused?.why || ui.note || strips().filter((x) => x.use).map((x) => `${x.name}: ${x.words}`).join(' ') || nowLine(shown()));
   }
 
   function open() {
@@ -98,14 +102,14 @@ export function createOpenings({ root, state, ask, run, send, why, only, player,
   /** The plan of one opening, when the answer came without it: it is made for the one he wants to hear. */
   async function getPlan(key) {
     const mine = {};
-    turn = mine;
+    making = mine;
     set({ getting: key, note: '' });
     tell(O.getting);
     let [got, err] = [null, null];
     await run(async () => {
       try { got = await ask(ui.rev, { plan: key, ...(key === 'own' ? { line: ui.own.lineId } : {}) }); } catch (e) { err = e; if (e?.status === 409) throw e; }
     }, { readOnly: true });
-    if (turn !== mine || signal.aborted) return;
+    if (making !== mine || signal.aborted) return;
     const full = got?.openings.find((o) => o.key === key && o.plan);
     if (full) ui = { ...ui, getting: '', answer: { ...ui.answer, openings: ui.answer.openings.map((o) => (o.key === key ? full : o)) } };
     else { set({ getting: '', note: fmt(O.notHeard, { why: err ? why(err) : got?.refused?.message ?? '' }) }); tell(ui.note); }
@@ -125,7 +129,7 @@ export function createOpenings({ root, state, ask, run, send, why, only, player,
     quiet(); // one at a time: his video stands where it was before the next one starts
     back = player.now();
     trial = clock;
-    turn = null;
+    making = null;
     ui = { ...ui, last: key, note: '', getting: '' };
     only.startParts(KEY + name, partsBetween(clock.pieces, at.from, at.to));
     tell(nowLine(shown()));
@@ -138,7 +142,7 @@ export function createOpenings({ root, state, ask, run, send, why, only, player,
     const first = said.toSorted((a, b) => lineTime(doc, clock, a) - lineTime(doc, clock, b))[0];
     if (!line || line === first) { set({ note: line ? O.first : O.out }); tell(ui.note); return; }
     ui = { ...ui, phase: 'open', own: { lineId: line.id, text: textOf(line) }, last: null, note: O.trying };
-    look().then(() => { if (ui.phase === 'open') focus(ui.own ? 'hear:own' : 'pick'); });
+    look().then(() => { if (ui.phase === 'open' && !playing() && !ui.getting) focus(ui.own ? 'hear:own' : 'pick'); });
     enter({});
     bringUnder($('#e-opening'), win);
   }
@@ -151,9 +155,9 @@ export function createOpenings({ root, state, ask, run, send, why, only, player,
       tell(ui.note);
       return true;
     };
-    turn = null;
+    turn = making = null;
     const done = captionStays(state().s) ? `${O.used} ${O.caption}` : O.used;
-    set({ saving: key, note: '', getting: '' });
+    set({ saving: key, busy: false, note: '', getting: '' });
     const sent = send(opening(key).command, () => { ui = { ...CLOSED, phase: 'done', done, rev: rev() }; }, refused);
     if (!sent) { set({ saving: '' }); return; }
     sent.then(() => { if (signal.aborted || ui.phase !== 'done') return; enter({}); tell(done); $('#e-op-open')?.focus({ preventScroll: true }); });
