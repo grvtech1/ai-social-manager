@@ -10,7 +10,7 @@ const COVERS = 'A stamp, a tag or a print could cover it, so choose something el
 /** Said to him where he wants one of those. */
 export const FACE_WHY = Object.freeze({
   looking: 'The app is looking for your face in this take first. This can take a few minutes.',
-  again: 'The app could not finish its search for your face. It tries again tomorrow, when you open this page.',
+  again: 'The app could not finish its search for your face. It tries again after a day, when you open this page.',
   not_found: `The app could not find your face in this take. ${COVERS}, or record again with your whole face in the picture.`,
   no_tool: `This computer has no tool that finds your face. ${COVERS}.`,
 });
