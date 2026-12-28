@@ -179,6 +179,12 @@ test('the length is the approved film\'s: a newer render does not stand in for i
   assert.equal(whyViews(db).videos.find((x) => x.contentId === id).platforms.instagram.share, null, 'the approved film is not on record: the other 60 s render is not taken for it');
   db.run('DELETE FROM renders WHERE id = ?', sent.renderId);
   assert.equal(whyViews(db).videos.find((x) => x.contentId === id).platforms.instagram.share, 0.25, 'with one finished film of that version there is nothing to mix up: it is the one that went out');
+  // The nightly clean-up takes the file of an old film away, not the film: with two of them nobody knows which one was posted.
+  const old = await fakeRenderAndQc(db, id, sent.versionId);
+  db.run("UPDATE renders SET duration_s = 30, status = 'pruned' WHERE id = ?", old.renderId);
+  assert.equal(whyViews(db).videos.find((x) => x.contentId === id).platforms.instagram.share, null, 'a 30 s film cleaned away and a 60 s one: the length is not known');
+  db.run('DELETE FROM renders WHERE id = ?', renderId);
+  assert.equal(whyViews(db).videos.find((x) => x.contentId === id).platforms.instagram.share, 0.5, 'only the cleaned one: its length is still known');
 });
 
 test('each platform says when its newest VIEWS reading was taken (the video page shows "updated 2 hours ago"); no reading means null', async () => {
