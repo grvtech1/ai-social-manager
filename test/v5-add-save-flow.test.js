@@ -102,8 +102,10 @@ test('a lost answer: the app is asked what it has, and a file it has is never se
   assert.deepEqual([gone.states(), gone.problems()], [['failed'], ['offline']], 'the app says it does not have it');
   gone.kept.push('a.mp4'); // it was still checking the file
   gone.store.set(L.again(gone.store.get(), 1));
-  await gone.run();
+  let asked = null;
+  await gone.run({ takes: async () => { asked = [gone.states(), L.savingWords(gone.store.get())]; return gone.kept; } });
   assert.deepEqual([gone.states(), gone.sent.length], [['saved'], 1], 'asked again before it is sent again');
+  assert.deepEqual(asked, [['sending'], 'Saving 1 of 1'], 'while the app is asked the button does not say that it is saved');
 });
 
 test('which file arrived is told by its name: never by counting, so none is lost and none is there twice', async () => {

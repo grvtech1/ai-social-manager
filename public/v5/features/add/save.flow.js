@@ -22,11 +22,11 @@ export async function saveFiles({ store, upload, takes, had, truth, consent, sig
   let last = null;
   for (let row = waiting(store.get())[0]; row; row = waiting(store.get())[0]) {
     const { id, file } = row;
+    put(sending(store.get(), id));
     if (row.unsure) {
       const there = await isThere(row);
       if (there !== false) { settle(id, there); continue; }
     }
-    put(sending(store.get(), id));
     const calls = { upload: (_video, chosen, opts) => upload(chosen, { ...opts, signal, onProgress: (part) => put(share(store.get(), id, part)) }) };
     const out = await uploadRecording({ calls, file, consent, truth });
     if (signal?.aborted) return { end: 'stopped', last };
