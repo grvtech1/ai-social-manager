@@ -42,9 +42,18 @@ test('a corrected number wins over the one it corrects, on both pages', () => {
   assert.deepEqual(skip([25, 72, 'manual_form'], [75, 72, 'manual_form']), [75, 75], 'typed again for the same hour');
   assert.deepEqual(skip([25, 73, 'manual_form'], [75, 73.05, 'manual_form']), [75, 75], 'typed again three minutes later');
   assert.deepEqual(skip([25, 71.9, 'manual_form'], [75, 71.5, 'manual_form']), [75, 75], 'typed again with an earlier hour');
+  assert.deepEqual(skip([85, 73, 'manual_form'], [58, 76, 'manual_form']), [58, 58], 'corrected three hours later');
+  assert.deepEqual(skip([85, 73, 'manual_form'], [58, 90, 'manual_form'], [40, 74, 'api']), [40, 58], 'the corrected number is out for good, and automatic against typed stays as it was');
   assert.deepEqual(skip([25, 72, 'manual_import'], [75, 72, 'manual_import']), [75, 75], 'the same day imported again');
   assert.deepEqual(skip([25, 72, 'api'], [75, 72, 'manual_form']), [75, 75]);
   assert.deepEqual(skip([75, 72, 'manual_form'], [25, 72, 'api']), [75, 75], 'an automatic reading corrects nothing he typed');
+});
+
+test('numbers typed between check-ins are readings of their own: only one typed again within the hour is a correction', () => {
+  const db = freshDb();
+  const learned = (...readings) => snapshotAt(db, post(db, readings.map(([value, age]) => ['reels_skip_rate', value, age, 'manual_form', 'manual'])), 72).values.reels_skip_rate;
+  assert.equal(learned([30, 73], [60, 90]), 30, 'the nearest one');
+  assert.equal(learned([30, 73], [60, 73.5]), 60, 'corrected');
 });
 
 test('two readings of different moments keep each page\'s own choice', () => {

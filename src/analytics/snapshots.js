@@ -24,6 +24,25 @@ export const windowOf = (h) => [h * 0.65, h * 1.35].map((edge) => Math.round(edg
 /** Two counts make a rate only when they were read at about the same time: at most a quarter of the target age apart. */
 export const readTogether = (ageA, ageB, h) => Math.abs(ageA - ageB) <= h / 4;
 
+const isTyped = (row) => row.source === 'manual_form';
+
+const CORRECTED_WITHIN_HOURS = 1; // typed again this soon corrects the first number, whatever it was typed for
+/** Whether typed number b, saved after a, takes its place: it was typed for the same check-in (24h, 72h), or within the hour. */
+const corrects = (b, a) => b.id > a.id && ((/^\d+h$/.test(a.snapshot_label ?? '') && b.snapshot_label === a.snapshot_label) || Math.abs(b.post_age_hours - a.post_age_hours) < CORRECTED_WITHIN_HOURS);
+
+/** One post's readings of one metric without the typed ones he corrected. */
+export function withoutCorrected(rows) {
+  const typed = rows.filter(isTyped);
+  return rows.filter((r) => !isTyped(r) || !typed.some((other) => corrects(other, r)));
+}
+
+/** The reading nearest to an age. Of two equally near the earlier one; of two at the same moment a typed one, then the one saved last. */
+export function nearestTo(rows, age) {
+  const order = (a, b) => Math.abs(a.post_age_hours - age) - Math.abs(b.post_age_hours - age) || a.post_age_hours - b.post_age_hours || isTyped(b) - isTyped(a) || b.id - a.id;
+  return rows.reduce((best, r) => (best && order(best, r) <= 0 ? best : r), null);
+}
+
+
 /** The ages a published post is read at: the early reading, then Settings → Analytics. */
 export const snapshotAges = (settings) => [...new Set([EARLY_HOURS, ...settings.analytics.snapshotAgesHours])].sort((a, b) => a - b);
 

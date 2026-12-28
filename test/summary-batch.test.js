@@ -14,14 +14,14 @@ import { newId, parseJson } from '../src/core/util.js';
 // ---- the old way: one snapshotAt and one unavailableFor per post, the whole package parsed ----------------------------
 
 // (Its rule moved with the app on 29 Dec: of two readings at one moment the one saved last counts, the window's edges are rounded to 2 decimals, and
-// a rate needs two counts read at most a quarter of the age apart. test/reading-moments.test.js holds those rules.)
+// a reading of unknown age counts at no age (it did only at age 0), and a rate needs two counts read at most a quarter of the age apart. test/reading-moments.test.js holds those rules.)
 const edgeOf = (hours, share) => Math.round(hours * share * 100) / 100;
 function referenceSnapshotAt(db, postId, targetHours) {
   const rows = db.all('SELECT metric, value, post_age_hours, source FROM metric_observations WHERE post_id = ? AND metric != ? ORDER BY post_age_hours, metric, id', postId, 'retention_curve');
   const out = {};
   const meta = {};
   for (const r of rows) {
-    if (r.post_age_hours < edgeOf(targetHours, 0.65) || r.post_age_hours > edgeOf(targetHours, 1.35)) continue;
+    if (r.post_age_hours === null || r.post_age_hours < edgeOf(targetHours, 0.65) || r.post_age_hours > edgeOf(targetHours, 1.35)) continue;
     const prev = meta[r.metric];
     if (!prev || r.post_age_hours === prev.age || Math.abs(r.post_age_hours - targetHours) < Math.abs(prev.age - targetHours)) {
       out[r.metric] = r.value;
