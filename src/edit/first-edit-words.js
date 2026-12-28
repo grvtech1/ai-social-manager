@@ -11,7 +11,7 @@ import { JOINERS, SMALL_ROMAN, bothScripts, hindiSound, isPlainHindi } from './r
 
 // Small words that say nothing by themselves, in both scripts.
 export const SMALL = new Set([...bothScripts('ने को में और का के की कि से पर पे तो ये यह वो वह है हैं था थे थी हो ही भी जो जब तब अब एक कोई कुछ इस उस इसको उसको उसमें इसके उनको उनके उन्होंने उसने अपने अपनी अपना हम हमें मैंने आज जिनको लिए लिखा गया रहा रह कर करता करते करना करी किया किसी क्या क्यों कैसे ऐसा ऐसे वहाँ यहाँ हर तक बोला देते देना दी दे हाँ चलो नहीं पता बारे हुआ हुई होता होती जाता चाहिए हो् लिखके बिना यही'.split(' ')), ...SMALL_ROMAN]); // hinglish-ok: words he says, not UI text
-const NOT = /^(nahi|nahin|nhi|nai|nehi|not|no|na|mat|bina|never|without|dont|didnt|wont|cant|cannot|doesnt|isnt|arent|wasnt|werent|couldnt|shouldnt|hasnt|havent|नहीं|नही|ना|मत|बिना|मना)$/; // hinglish-ok: negation words he says
+const NOT = /^(nahi|nahin|nhi|nai|nehi|not|no|na|mat|bina|never|without|dont|didnt|wont|cant|cannot|doesnt|isnt|arent|wasnt|werent|couldnt|shouldnt|hasnt|havent|नहीं|नही|ना|न|मत|बिना|मना)$/; // hinglish-ok: negation words he says
 // Numbers said as one word ("ek" is mostly the article "a", so it is not here).
 const NUMBER_OF = { दो: 2, do: 2, two: 2, तीन: 3, teen: 3, three: 3, चार: 4, four: 4, पांच: 5, पाँच: 5, five: 5, छह: 6, six: 6, सात: 7, seven: 7, आठ: 8, eight: 8, नौ: 9, nine: 9, दस: 10, ten: 10, सौ: 100, हज़ार: 1000, लाख: 100000 }; // hinglish-ok: number words he says
 // Said in Latin letters: a "yes", a sound, a thank you, and three whole phrases. Not here: "ab theek hai", "ye hai", which may be what came of the story.
@@ -96,7 +96,7 @@ function factsOfSentence(words) {
     heard: new Set(heardNumbers(words)),
     not: all.some((w) => NOT.test(w)),
     asks: [...QUESTIONS.map((q) => all.some((w) => q.test(w))), words.some((w) => String(w.text).includes('?'))].join(),
-    plain: plainWords(words, (texts) => onlyFiller(texts.map(cleanWord))),
+    plain: plainWords(words, { isFiller: (texts) => onlyFiller(texts.map(cleanWord)), isNot: (text) => NOT.test(cleanWord(text)) }),
     // A name: a capital letter inside the sentence.
     names: words.slice(1).map((w) => String(w.text).trim()).filter((t) => /^[A-Z][A-Za-z]{2}/.test(t)).map((t) => t.replace(/[^\p{L}\p{M}\p{N}]/gu, '')),
   };
@@ -161,41 +161,56 @@ function sameOrder(a, b, same) {
 
 /** The checks over one recording's sentences [{ words: [{ text, start, end }] }], by their place in the list. */
 export function readerOf(sentences) {
+  // What two words are to each other is worked out once: in a long talk the same two meet in thousands of pairs of sentences.
+  const once = (test) => {
+    const rows = new Map();
+    return (a, b) => {
+      let row = rows.get(a);
+      if (!row) rows.set(a, (row = new Map()));
+      let answer = row.get(b);
+      if (answer === undefined) row.set(b, (answer = test(a, b)));
+      return answer;
+    };
+  };
   const sound = createSound();
   // Two English words are the same word by spelling (one ending apart); Hindi words, and words across the scripts, by ear. Two Hindi words that are nearly
   // alike ("khola", "khula") are the same only for a question (`near`), never for a sentence to leave (`same`).
-  const hindi = (w) => SMALL.has(w) || isPlainHindi(w);
+  const kinds = new Map();
+  const isHindi = (w) => {
+    if (!kinds.has(w)) kinds.set(w, !LATIN.test(w) || SMALL.has(w) || isPlainHindi(w));
+    return kinds.get(w);
+  };
   const wordTest = (strict) => (a, b) => {
     if (a.startsWith('#') || b.startsWith('#')) return a === b;
-    const [ha, hb] = [a, b].map((w) => !LATIN.test(w) || hindi(w));
+    const [ha, hb] = [isHindi(a), isHindi(b)];
     if (strict && ((ha && hb) || !LATIN.test(a) || !LATIN.test(b))) return hindiSound(a) === hindiSound(b);
     if (!LATIN.test(a) || !LATIN.test(b) || (ha && hb)) return sound.alike(a, b) >= SAME_SOUND;
     const [s, l] = a.length <= b.length ? [a, b] : [b, a];
     return s === l || (s.length >= 3 && l.startsWith(s) && /^(s|es|ed|d|ing|er|ly)$/.test(l.slice(s.length)));
   };
-  const same = wordTest(true);
-  const near = wordTest(false);
+  const same = once(wordTest(true));
+  const near = once(wordTest(false));
   const facts = sentences.map((s) => factsOfSentence(s.words));
   const weight = weightsOf(facts.map((f) => f.content), sound);
   const covered = (i, j) => shareHeld(facts[i].content, facts[j].content, weight, near, 0);
-  const sameFacts = (i, j) => numbersHeld(facts[i], facts[j]) && englishHeld(facts[i], facts[j], same)
-    && sameNot(facts[i], facts[j]) && sameQuestion(facts[i], facts[j]) && sameSideOfClosing(i, j, facts.length)
-    && sameOrder(facts[i], facts[j], same);
-  const starts = (i, j) => j > i && sentences[i].takeId === sentences[j].takeId && sameFacts(i, j) && brokenStart(facts[i].plain, facts[j].plain, sentences[i].words.at(-1).text);
+  // (the quick checks first: most pairs of a long talk end there)
+  const alike = (i, j) => sameSideOfClosing(i, j, facts.length) && sameNot(facts[i], facts[j]) && sameQuestion(facts[i], facts[j]) && numbersHeld(facts[i], facts[j]) && englishHeld(facts[i], facts[j], same);
+  const sameFacts = (i, j) => alike(i, j) && sameOrder(facts[i], facts[j], same);
+  const starts = (i, j) => j > i && sentences[i].takeId === sentences[j].takeId && brokenStart(facts[i].plain, facts[j].plain, sentences[i].words.at(-1).text) && sameFacts(i, j);
   const nearlySays = (i, j) => facts[i].content.length > 1 && covered(i, j) >= NEED;
   return {
     sound,
     covered,
     /** Sentence j is sentence i word for word: enough for it to leave by the rules alone. */
-    repeats: (i, j) => i !== j && longEnough(facts[i], facts[j], same) && sameSideOfClosing(i, j, facts.length) && sameWords(facts[i].plain, facts[j].plain),
+    repeats: (i, j) => i !== j && sameWords(facts[i].plain, facts[j].plain) && sameSideOfClosing(i, j, facts.length) && longEnough(facts[i], facts[j], same),
     /** Sentence i is a start he broke off: the next line of the take, after other such starts at most, begins with its words. */
     startOf: (i, j) => starts(i, j) && Array.from({ length: j - i - 1 }, (_, n) => i + 1 + n).every((k) => starts(k, j)),
     /** Sentence j says every word of sentence i again, by ear: enough for it to leave where the model says so too. */
-    says: (i, j) => i !== j && longEnough(facts[i], facts[j], same) && sameFacts(i, j) && wordsHeld(facts[i], facts[j], same),
+    says: (i, j) => i !== j && alike(i, j) && wordsHeld(facts[i], facts[j], same) && sameOrder(facts[i], facts[j], same) && longEnough(facts[i], facts[j], same),
     /** Sentence j says most of sentence i, two words or more: not enough for it to leave, enough for a question. */
     nearlySays,
     /** The same without the model: nor do they differ in a number, an English word, a name, a "not" or a question. */
-    mayRepeat: (i, j) => i !== j && nearlySays(i, j) && numbersHeld(facts[i], facts[j]) && englishHeld(facts[i], facts[j], same) && sameNot(facts[i], facts[j]) && sameQuestion(facts[i], facts[j]) && sameSideOfClosing(i, j, facts.length),
+    mayRepeat: (i, j) => i !== j && alike(i, j) && nearlySays(i, j),
     /** Sentence i broke off and sentence j, one of the next two, says its words again. */
     saysAfterBreak: (i, j) => j > i && j <= i + BROKE_REACH && facts[i].all.length >= 3 && sameFacts(i, j) && wordsHeld(facts[i], facts[j], same),
     onlyFiller: (i) => onlyFiller(facts[i].all),

@@ -32,6 +32,9 @@ const APART = [
   ['Bhai ne dost ko paisa ghar par diya', 'Bhai ko dost ne paisa ghar par diya'], ['Dukaan ka kaam aaj khatam hoga', 'Agar dukaan ka kaam aaj khatam hoga'], ['Mere ghar ka nal theek hai', 'Mere ghar ka nal'],
   ['Bank mein paisa rakha hai mera', 'Yes bank mein paisa rakha hai mera'], ['Bolo usko dukaan par aaye', 'Haan bolo usko dukaan par aaye'], ['Button dabao aur dukaan kholo', 'Ok button dabao aur dukaan kholo'],
   ['Kal dukaan sirf dost ne kholi', 'Kal sirf dukaan dost ne kholi'], ['Dukaan mein sab saaf hai', 'Dukaan mein sab saaf hai kya'], ['Dukaan mein sab saaf hai', 'Dukaan mein sab saaf nahi hai'], ['Mera bhai dukaan jaata hai', 'Mera bhai bhi dukaan jaata hai'],
+  // with a "not" in it, the comma says what is not
+  ['Roko mat, jaane do usko', 'Roko, mat jaane do usko'], ['No, more people came to the shop', 'No more people came to the shop'], ['Nahi, dukaan band karni hai aaj', 'Nahi dukaan band karni hai aaj'],
+  ["Don't, stop the water now", "Don't stop the water now"], ['रोको मत, जाने दो उसको', 'रोको, मत जाने दो उसको'], ['नहीं, दुकान बंद करनी है आज', 'नहीं दुकान बंद करनी है आज'], ['Maine FIR likhi thi thane mein', 'Maine phir likhi thi thane mein'],
   ['भाई ने दोस्त को पैसा दिया था', 'भाई को दोस्त ने पैसा दिया था'], ['दुकान का काम आज खत्म होगा', 'अगर दुकान का काम आज खत्म होगा'],
 ];
 // "a b|c d d2" -> ["a b d d2", "a c d d2"]; "dena chahiye|dete the" changes two words each.
@@ -71,6 +74,18 @@ test('the same words again leave by rules, whatever the case, the marks, a fille
     ['Haan, maine dukaan ka darwaza dekha', 'Maine dukaan ka hmm darwaza dekha'], ['Mere dost dukaan par aate hai', 'Mere dost dukaan par aate hain'],
     ['मेरी दुकान पर ज़्यादा काम था', 'मेरी दुकान पर ज्यादा काम था।'], ['The shop opens after the lunch break', 'the shop opens after the lunch break'],
   ]) for (const one of [false, true]) assert.deepEqual(statesOf(first, second, { one }), ['out', 'in'], first);
+});
+
+test('a sentence with a "not" and the same commas is said again, and without a "not" the commas do not count', () => {
+  assert.deepEqual(statesOf('Roko mat, jaane do usko abhi', 'roko mat, jaane do usko abhi'), ['out', 'in']);
+  assert.deepEqual(statesOf('Roko usko, jaane do abhi yahan', 'Roko, usko jaane do abhi yahan'), ['out', 'in']);
+});
+
+test('nothing is asked without a line to compare it with: "Yes okay." said twice', () => {
+  for (const talk of [['Yes okay', 'Kya yeh nal tapakta hai?', 'Yes okay', ...OTHERS], ['Kya yeh nal tapakta hai?', 'Yes okay', 'Yes okay', ...OTHERS], ['Kya yeh nal tapakta hai?', 'Yes okay', 'Billi so gayi', 'Yes okay', ...OTHERS]]) {
+    const { lines } = firstEdit({ takes: [take('a', talk)] });
+    for (const l of lines) if (l.state === 'ask') assert.equal(lines[l.like]?.state, 'in', `${talk.slice(0, 4)}: ${l.text}`);
+  }
 });
 
 test('"hai" for "hain" is the same only when nothing else differs', () => {

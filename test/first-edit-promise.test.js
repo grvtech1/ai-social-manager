@@ -53,6 +53,7 @@ for (const script of SCRIPTS) test(`500 made-up recordings, ${script}: nothing l
     const edit = firstEdit({ takes, answer });
     assert.deepEqual(broken(takes, edit, answer), [], `recording ${seed}`);
     for (const line of edit.lines) {
+      if (line.state === 'ask' && !answer) assert.equal(edit.lines[line.like]?.state, 'in', `recording ${seed}: asked with no line to compare`);
       seen[line.state] += 1;
       if (line.state === 'out' && line.why in seen) seen[line.why] += 1;
     }
@@ -74,9 +75,9 @@ const RULES = [
   ['every other word', 'first-edit-words.js', 'return a.must.every((w) => b.said.some((x) => same(w, x)));', 'return a.must.filter((w) => b.said.some((x) => same(w, x))).length >= a.must.length * 0.7;'],
   ['who, when, where and tense', 'first-edit-words.js', 'must: all.filter((w) => !JOINERS.has(w)', 'must: all.filter((w) => !SMALL.has(w)'],
   ['the order of the words', 'first-edit-words.js', 'function sameOrder(a, b, same) {', 'function sameOrder(a, b, same) { return true;'],
-  ['the strict ear', 'first-edit-words.js', 'const same = wordTest(true);', 'const same = (a, b) => (a[0] === "#" || b[0] === "#" ? a === b : sound.alike(a, b) >= 0.6);'],
+  ['the strict ear', 'first-edit-words.js', 'const same = once(wordTest(true));', 'const same = (a, b) => (a[0] === "#" || b[0] === "#" ? a === b : sound.alike(a, b) >= 0.6);'],
   ['a lone "nahi" is never filler', 'first-edit-words.js', '/^(?:(?:haan|', '/^(?:(?:nahi|haan|'],
-  ['an English word is no Hindi one', 'first-edit-words.js', 'SMALL.has(w) || isPlainHindi(w);', 'true;'],
+  ['an English word is no Hindi one', 'first-edit-words.js', 'SMALL.has(w) || isPlainHindi(w));', 'true);'],
 ];
 
 for (const [name, file, from, to] of RULES) {

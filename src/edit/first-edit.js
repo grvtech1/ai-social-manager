@@ -55,11 +55,15 @@ function askNearTellings(run, { groups, reader }) {
     for (const group of groups) {
       const last = group.at(-1);
       const leaves = (i) => staying((x, j) => (j > x || x === last) && reader.repeats(x, j), i) >= 0;
-      for (const i of [...group.slice(0, -1).reverse(), last]) if (run.states[i] === 'in' && staying(test, i) >= 0 && !leaves(i)) run.states[i] = 'ask';
+      for (const i of [...group.slice(0, -1).reverse(), last]) if (run.states[i] === 'in' && !reader.onlyFiller(i) && staying(test, i) >= 0 && !leaves(i)) run.states[i] = 'ask';
     }
   }
-  run.states.forEach((state, i) => { if (state === 'ask' && near(i) < 0) run.states[i] = 'in'; });
   run.near = near;
+}
+
+/** What he is asked about must have a line to be compared with; one whose line has left meanwhile stays. */
+function askOnlyBeside(run) {
+  run.states.forEach((state, i) => { if (state === 'ask' && run.near(i) < 0) run.states[i] = 'in'; });
 }
 
 /** Of tellings word for word the last one stays. */
@@ -154,6 +158,7 @@ export function firstEdit({ takes, answer = null }) {
   keepTheLastTelling(run, groups);
   dropFiller(run, sentences);
   bringBack(run);
+  if (!said) askOnlyBeside(run);
   const facts = factsOnlyInAsked(run);
   const lines = sentences.map((s, i) => ({ ...withoutWords(s), state: run.states[i], ...whyAndLike(run, i, said, facts[i]), facts: facts[i], ...heardOf(run, i) }));
   return { lines, groups, answered: Boolean(said), unheard: all.filter((s) => s.unheard).map(withoutWords) };
