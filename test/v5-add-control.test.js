@@ -188,6 +188,13 @@ test('files for a video that is there: nothing is made or started, its takes cou
   assert.match(String(whereView(blind.state())), /data-add="check"/, 'how many takes it has could not be read: nothing goes yet');
 });
 
+test('a file the app could not read says one thing: no line above it says that the app can read it', () => {
+  const row = { id: 1, name: 'half.mp4', size: 9e6, seconds: 0, picture: '', share: 0, state: 'failed', problem: { key: 'unreadable', why: '' } };
+  const p = words(filesView({ list: { rows: [row], total: 0 }, left: [], busy: false }));
+  assert.match(p, /the app cannot read this file/);
+  assert.doesNotMatch(p, /The app can read it|tries to read it|can still read it/);
+});
+
 test('a picture of a file he leaves out is let go, also when it is read later', async () => {
   const p = await part();
   p.ctl.add([file('a.mp4', 1), file('hevc.mov', 2)]);

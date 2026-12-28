@@ -115,6 +115,8 @@ test('the choice is old after a part it uses is left out, a newer take, hearing 
   assert.equal(model({ jobs }).choice, null, 'work ran after the choice, and no words of a take were written');
   const silent = take('ast_c', { transcript: null, heardAt: null, exclude: [{ from: 0, to: 42 }] });
   assert.equal(model({ jobs, takes: [take('ast_a'), take('ast_b'), silent] }).choice, null, 'he only left out a take without words');
+  const here = { changed: { planAt: PLAN.madeAt, excludes: { ast_c: [] } } };
+  assert.equal(model({ jobs, takes: [take('ast_a'), take('ast_b'), silent] }, here).choice, null, 'also when he left it out on this page: no words, so nothing to choose anew');
   const was = { planAt: PLAN.madeAt, excludes: { ast_a: [{ from: 30, to: 31 }], ast_b: [] } };
   assert.match(model({}, { changed: was }).choice.text, /you changed a take/);
   assert.equal(model({}, { changed: { planAt: PLAN.madeAt, excludes: { ast_a: [], ast_b: [] } } }).choice, null, 'put back as it was: not old');

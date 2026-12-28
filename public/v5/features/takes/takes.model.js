@@ -102,9 +102,9 @@ function firstOf(strips) {
 
 const rangesKey = (ranges) => JSON.stringify((ranges ?? []).map((r) => [r.from, r.to]).sort((a, b) => a[0] - b[0] || a[1] - b[1]));
 
-/** What he left out differs from what it was when he first touched it after this choice (put back again: it does not). */
+/** What he left out differs from what it was when he first touched it after this choice (put back again: it does not). A take without words has no say in it. */
 const changedSince = (changed, plan, takes) => changed?.planAt === plan.madeAt
-  && takes.some((t) => changed.excludes[t.id] && rangesKey(t.exclude) !== rangesKey(changed.excludes[t.id]));
+  && takes.some((t) => t.transcript && changed.excludes[t.id] && rangesKey(t.exclude) !== rangesKey(changed.excludes[t.id]));
 
 /**
  * Why the choice of takes is old, or null; nothing is asked of him while work runs. `changed`: { planAt, excludes: { take id:
