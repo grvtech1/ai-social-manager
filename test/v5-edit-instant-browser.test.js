@@ -374,8 +374,11 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     const i = await evalJs('Number(document.querySelector(".ln:not(.retake):not(.dropped) button.w:not(.cut)").dataset.w)');
     await click(`[data-w="${i + 2}"]`);
     await wait('document.querySelector(".saved").innerText.includes("Saved in your draft")');
-    const from = LONG[i + 2].start;
-    const to = LONG[i + 2].end;
+    // Where the video leaves his recording for the cut word is the join's to say (this take hums all the time, so there is no quiet to cut in).
+    await wait('!document.getElementById("e-vt").textContent.includes("about")');
+    const { pieces } = await evalJs(`fetch('/api/content/${ids.long2}/editor/plan').then((r) => r.json()).then((r) => r.data)`);
+    const at = pieces.findIndex((p) => p.out > LONG[i + 2].start - 0.3);
+    const [from, to] = [pieces[at].out, pieces[at + 1].in];
     await evalJs(`document.getElementById("e-video").currentTime = ${Math.max(0, from - 0.6)}`);
     await click('#e-vplay');
     const over = await evalJs(`new Promise((resolve) => { const v = document.getElementById("e-video"); let max = 0; const tick = () => { if (v.currentTime >= ${from} && v.currentTime < ${to}) max = Math.max(max, v.currentTime - ${from}); if (v.currentTime > ${to} + 0.3) { v.pause(); resolve(max); } else requestAnimationFrame(tick); }; requestAnimationFrame(tick); })`);

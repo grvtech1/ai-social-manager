@@ -53,9 +53,8 @@ const LISTEN = `(() => {
     }
     if (!log.stopped) requestAnimationFrame(look);
   };
-  v.addEventListener('play', () => { log.started ||= performance.now(); requestAnimationFrame(look); });
+  v.addEventListener('play', () => { sound.resume(); log.started ||= performance.now(); requestAnimationFrame(look); });
   v.addEventListener('pause', () => { if (!log.stopped) log.stopped = performance.now(); });
-  return sound.resume().then(() => true);
 })()`;
 const READY = 'document.querySelector("#e-video")?.readyState >= 1 && /^0:00 \\/ \\d/.test(document.querySelector("#e-vt")?.textContent ?? "")';
 
@@ -84,7 +83,7 @@ test('Play plays the edit: its length, each of its words once and in order, the 
   await t.test('the length on the page is the length of the plan', async () => {
     const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
     assert.equal(await textOf(page, '#e-vt'), `0:00 / ${clock(seconds)}`);
-    assert.ok((await textOf(page, '#e-pmeta')).includes(`→ ${clock(seconds)}`));
+    assert.ok((await textOf(page, '#e-first')).includes(`now ${clock(seconds)}`), 'and on the slip of the first edit');
   });
 
   await t.test('played from the start to the end', async () => {
@@ -111,7 +110,7 @@ test('Play plays the edit: its length, each of its words once and in order, the 
   });
 
   await t.test('he scrolls away while it plays: the page stays there', async () => {
-    await open(1280, 580);
+    await open(1280, 420); // so low that the last sentences are not in it with its top
     await click(page, '#e-vplay');
     await sleep(8500); // the last sentences: the page has gone down to them
     const came = await page.evalJs('scrollY');
@@ -119,7 +118,7 @@ test('Play plays the edit: its length, each of its words once and in order, the 
     const words = [];
     for (let n = 0; n < 12; n += 1) { words.push(await page.evalJs(`document.querySelector('.tx .w.now')?.dataset.w`)); await sleep(150); }
     t.diagnostic(`the page went to ${came} px by itself; ${new Set(words).size} words while he was at the top`);
-    assert.ok(new Set(words).size >= 3, 'it goes on playing');
+    assert.ok(came > 0 && new Set(words).size >= 3, 'it goes on playing');
     assert.equal(await page.evalJs('scrollY'), 0);
   });
 
