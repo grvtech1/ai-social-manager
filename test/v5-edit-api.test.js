@@ -60,7 +60,7 @@ test('the actions call the existing endpoints with strict bodies; ids are encode
     ['POST', '/api/content/cnt_1/editor/undo', { rev: 5 }],
     ['POST', '/api/content/cnt_1/editor/redo', { rev: 6 }],
     ['POST', '/api/content/cnt_1/editor/reset', { rev: 7 }],
-    ['POST', '/api/content/cnt_1/editor/apply', { rev: 8 }],
+    ['POST', '/api/content/cnt_1/editor/apply', { rev: 8, make: 'full' }], // the finished video, not the older look's quick copy
     ['POST', '/api/content/cnt_1/editor/cleanup', { rev: 11 }],
     ['POST', '/api/content/cnt_1/editor/cleanup/undo', { rev: 12 }],
     ['GET', '/api/content/cnt_1/editor', undefined],

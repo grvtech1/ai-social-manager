@@ -6,11 +6,13 @@ import { postsInWindow, views } from '../results/results.model.js';
 // Which words a job gets; the first match counts. A job that makes nothing (a post, a number refresh, a backup) is not here, so it is not listed.
 const DOING = Object.freeze([
   [/^content\.script$/, 'script'], [/^content\.qc$/, 'check'], [/^(?:riso\.)?voice\./, 'voice'],
+  [/^takes\.join$/, 'join'], [/^takes\.transcribe$/, 'words'], [/^takes\.plan$/, 'pick'], [/^takes\.from_recording$/, 'take'], [/^content\.storyboard$/, 'plan'], [/^editor\.first-edit$/, 'first'],
+  [/^content\.preview$|^editor\.(?:\w+-preview$|range)/, 'quick'],
   [/^(?:content\.render|cloud\.\w+|engine\.reels|(?:reels|riso)\.render|veo\.assemble)$/, 'video'],
-  [/^imagepost\.(?:make|autodraft|import_check)$/, 'image'],
+  [/^imagepost\.(?:make|autodraft|import_check)$/, 'image'], [/^aiclips\./, 'clips'],
   [/^(?:content|takes|editor|fullai|shot|screen|aiclips|veo|riso)\.(?!cleanup$)/, 'other'],
 ]);
-const doingOf = (job) => DOING.find(([re]) => re.test(job.type))?.[1] ?? null;
+export const doingOf = (job) => DOING.find(([re]) => re.test(job.type))?.[1] ?? null;
 // A job that looks again and again at work done on another computer waits between two looks: the work goes on.
 const goesOn = (job) => job.status === 'running' || (job.status === 'queued' && job.type.endsWith('.poll'));
 
@@ -20,6 +22,16 @@ function stateOf(jobs) {
   if (on) return doingOf(on);
   return jobs.every((j) => j.status === 'paused') ? 'paused' : 'queued';
 }
+
+/**
+ * The snapshot's videos with the jobs the poller sees now: a job that has just begun counts at once, one that has just ended until the videos are read
+ * again. So no list says that a video waits for him while "The app is working on" has it. jobs: as in workingOn.
+ */
+export const withJobs = (videos, jobs = []) => videos.map((v) => {
+  const now = jobs.filter((j) => j.contentId === v.id);
+  if (!now.length) return v;
+  return Object.freeze({ ...v, jobs: Object.freeze([...v.jobs.filter((old) => !now.some((j) => j.id === old.id)), ...now]) });
+});
 
 /**
  * videos = the snapshot's; jobs = every active job { type, status, contentId } of the jobs poller, or undefined before its first answer (then the

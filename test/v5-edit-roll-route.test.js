@@ -123,7 +123,8 @@ test('one take: the page asks the server for exactly what it asked before', asyn
   const page = await open(t, { video: fakeVideo() });
   await page.click({ w: '1' });
   await page.ctrlZ();
-  assert.deepEqual(page.gets, [
+  // without the app's own look at its jobs: one for the whole app, it comes when it comes
+  assert.deepEqual(page.gets.filter((p) => !p.startsWith('/api/jobs')), [
     `/api/content/${ID}`, '/api/accounts', '/api/settings', '/api/posts?covers=0',
     `/api/content/${ID}/editor`, `/api/content/${ID}/takes`, '/api/preflight', `/api/assets/${TAKE_ID}/waveform`,
     // the music row and the saved looks, read after the first change (capsound.route.js)

@@ -29,6 +29,8 @@ import { getAccount } from '../publishing/oauth.js';
 import { qcAfterPrivacyTick } from '../qc/run.js';
 import { numbersDue } from '../analytics/manual-numbers.js';
 import { isWorking } from '../content/working.js';
+import { makeVideo } from '../content/make-video.js';
+import { makingOf } from '../content/making.js';
 import { finishedReelOf, hasFinishedVideo, notAppliedNote, saveOwnerEdit } from '../content/finished-reel.js';
 import { recordTruth } from '../content/record-truth.js';
 import { keepWithoutSending, uploadPromise } from '../content/record-promise.js';
@@ -368,7 +370,7 @@ export function registerContent(router, ctx) {
       groups: screens.map(({ path: file, ...g }) => ({ ...g, url: file && g.kind !== 'screen recording' ? mediaUrl(paths.data, file) : null })),
     } : null;
     const qcAccept = detail.qc ? { ...acceptView(detail.qc), versionId: detail.version.id, ...tickState(detail.approvals, here), privacy, screens: privacyState(detail.approvals, here) } : null;
-    ok(res, { ...(req.viaPhone ? withoutDiskPaths(detail) : detail), estimate, unfinished, next, working: isWorking(db, id), workflow, recordingNeeded, reviewRequired, qcOverridable, overrideCounts, qcAccept, privacyPending, sourceChecks: sourceChecks(db, detail.version?.package), dmOffer: dmOfferOf(db, id) });
+    ok(res, { ...(req.viaPhone ? withoutDiskPaths(detail) : detail), estimate, unfinished, next, working: isWorking(db, id), workflow, recordingNeeded, reviewRequired, qcOverridable, overrideCounts, qcAccept, privacyPending, sourceChecks: sourceChecks(db, detail.version?.package), dmOffer: dmOfferOf(db, id), making: makingOf(db, settings, id) });
   });
   // The + keeps idx_jobs_created (v39) out: walking it to find one video's jobs is slower than reading the table (30 ms, not 15).
   router.get('/api/content/:id/jobs', (req, res, { id }) => ok(res, db.all(
@@ -409,6 +411,8 @@ export function registerContent(router, ctx) {
     const b = await readJson(req);
     ok(res, regenerate(db, id, b.stage, { instructions: b.instructions ? String(b.instructions).slice(0, 600) : null }));
   });
+  // The button on Check: the finished video of the version he has now, from whatever step is missing (make-video.js). No draft needed.
+  router.post('/api/content/:id/make-video', (req, res, { id }) => ok(res, makeVideo(db, getSettings(), id)));
   // His note or reason goes into the feedback ledger at once (src/learning/ledger.js); a failure there never
   // undoes his approval or rejection.
   const keepWords = () => {

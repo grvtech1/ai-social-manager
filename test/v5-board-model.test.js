@@ -13,8 +13,8 @@ test('every stage maps to exactly one group', () => {
 });
 
 test('the screen a video opens', () => {
-  const to = (key, row = {}) => linkOf({ stage: 'editing', editable: false, fromRecording: false, failed: false, ...row }, key);
+  const to = (key, row = {}) => linkOf({ editable: false, ...row }, key);
   assert.deepEqual([to('ready'), to('posted'), to('scripts'), to('scripts', { editable: true })], ['post', 'post', 'script', 'edit']);
-  assert.deepEqual([to('making'), to('making', { fromRecording: true }), to('making', { stage: 'review' }), to('making', { failed: true })], ['make', 'edit', 'review', 'review']);
+  assert.equal(to('making'), 'review', 'being made, to check or stopped: Check says which');
   assert.equal(to(null), '');
 });

@@ -3,12 +3,15 @@
 // newest rev); Next applies the draft as a new version and opens Check (Post, when nothing changed and it was approved already). No style attribute is ever
 // written: timeline positions are SVG attributes made by the views.
 import { api } from '../../../v2/core/dom.js';
+import { getJobs } from '../../../v2/core/jobs.js';
 import { html } from '../../core/html.js';
 import { ownFile } from '../../core/own-path.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { platformRows } from '../post/post.model.js';
 import { loadEdit, editApi } from './edit.api.js';
-import { screenState, withDraft, applyStep, nextTarget, readiness } from './edit.data.js';
+import { screenState, withDraft, nextTarget, readiness } from './edit.data.js';
+import { nextAsk } from './next.model.js';
+import { createMaking } from './making.route.js';
 import { buildDoc, toggleWord, rangeCommand, lookCommand, summaryOf, visibleLines } from './doc.model.js';
 import { outputClock, clockText, lengthText } from './clock.model.js';
 import { playSpans } from './play.model.js';
@@ -95,7 +98,7 @@ export async function mount(view, route) {
   let docDrawn = null; // what the transcript on the page was drawn from { slot, args }: the next draw changes only what differs (doc.patch.js)
   let waiting = 0; // changes asked for and not settled: the page asks before it is left while there is one
   let ui = { tab: 'all', sel: null, focusLine: null, anchor: null, offer: null, docError: '', headError: '', saving: false, cleanupBusy: false, unchanged: false,
-    nextStep: 'edit', nextBusy: false, resetBusy: false, staleWords: false, peaks: null, playing: false,
+    nextStep: 'edit', nextAsk: null, nextBusy: false, resetBusy: false, staleWords: false, peaks: null, playing: false,
     fails: [], unsure: false, resetAsk: false, leaveAsk: false, damaged: null, damagedError: '', range: null, moreOpen: false, dockOpen: false };
   const set = (patch) => { ui = { ...ui, ...patch }; };
   // A step that throws (even while drawing) shows in the head and the steps after it still run.
@@ -149,14 +152,15 @@ export async function mount(view, route) {
     first: first.entry(), ask: s.draft.stale ? '' : askEntry(),
     heading: first.model() ? FIRST.heading : undefined,
     effects: effectsHead(doc, fx.notes(), { off: s.raw.settings?.production?.footageEffects === false }),
-    next: { step: ui.nextStep, scheduled: s.scheduled, busy: ui.nextBusy, quiet: first.black() || ov.black() || ask.black(), to: nextTarget({ dirty: s.draft.dirty || pending.length > 0, approved: s.approved }) },
+    next: { step: ui.nextStep, ...ui.nextAsk, busy: ui.nextBusy, quiet: first.black() || ov.black() || ask.black(), to: nextTarget({ dirty: s.draft.dirty || pending.length > 0, approved: s.approved }) },
     error: ui.headError,
     moreOpen: ui.moreOpen,
     changesOpen: past.isOpen(),
     stale: s.draft.stale,
     finishedVideo: s.draft.finishedVideo,
   })); };
-  const drawBands = () => into('#e-bands', bandsView({ staleWords: ui.staleWords || doc.stale || Boolean(s.take.stale), staleVersion: s.draft.stale, carried: s.draft.carried, conflicts: s.draft.conflicts, editExists: s.editExists, renderBlock: s.renderBlock, resetBusy: ui.resetBusy }));
+  const drawBands = () => into('#e-bands', bandsView({ staleWords: ui.staleWords || doc.stale || Boolean(s.take.stale), staleVersion: s.draft.stale, carried: s.draft.carried, conflicts: s.draft.conflicts, editExists: s.editExists, renderBlock: s.renderBlock, resetBusy: ui.resetBusy, making: making.line() }));
+  const making = createMaking({ api, id, jobs: getJobs(), signal: stop.signal, changed: () => { if (here() && doc) drawBands(); } });
   const postHref = `#/post/${encodeURIComponent(id)}`;
   const chips = () => readiness(platformRows({ ...s.rowsInput, media: { ...s.rowsInput.media, durationS: clock.end } }));
   const lengthNow = () => (first.model() ? '' : lengthText(s.take.seconds, clock.end)); // the slip of a first edit says it
@@ -294,6 +298,7 @@ export async function mount(view, route) {
     if (!alive) return;
     s = screenState(got);
     touched = null; part.forget(); // they name words of the edit before
+    making.take(got.detail);
     if (s.mode === 'ready') { if (!doc || !$('#e-doc')) showEdit(); else { rebuild(); drawEdit(); } } else showStatePage();
   }
   // The hints are read once the screen is up; a 404 means the switch was turned off meanwhile (no panel), any other failure is said in the head.
@@ -539,7 +544,7 @@ export async function mount(view, route) {
     if (had) sensibleFocus();
   };
   // Next decides when its turn in the queue comes, after every click and a running AI pass are saved, so a change
-  // made just before never skips the "needs a new OK" step on an approved or scheduled video.
+  // made just before never skips the question (next.model.js) on an approved or scheduled video.
   function next(confirmed) {
     if (ui.nextBusy || blocked()) return;
     set({ nextStep: 'edit', nextBusy: true }); drawHead();
@@ -547,11 +552,15 @@ export async function mount(view, route) {
     run(async () => {
       // A change before this that failed, or whose answer never came, is not in the draft: nothing is applied over it. The chip keeps Retry and Dismiss.
       if (lostChanges()) { set({ headError: chip().retry ? E.nextBlocked : E.nextBlockedDismiss }); return; }
-      if (applyStep({ dirty: s.draft.dirty, approved: s.approved, scheduled: s.scheduled, confirmed }) === 'warn') { set({ nextStep: 'warn' }); return; }
-      const to = nextTarget({ dirty: s.draft.dirty, approved: s.approved }); // before the apply: after it the draft is clean
+      const now = { dirty: s.draft.dirty, approved: s.approved, scheduled: s.scheduled }; // before the apply: after it the draft is clean
+      const to = nextTarget(now);
+      if (!confirmed && to === 'check') {
+        const ask = nextAsk({ ...now, ...await calls.beforeNext(id) });
+        if (ask.asks.length) { set({ nextStep: 'warn', nextAsk: ask }); return; }
+      }
       await calls.apply(id, s.draft.rev);
       if (here()) window.location.hash = `#/${to === 'post' ? 'post' : 'review'}/${encodeURIComponent(id)}`;
-    }, { onError: (err) => { set({ headError: why(err) }); return true; } }).finally(() => {
+    }, { onError: (err) => { if (making.refused(err)) return 'said'; set({ headError: why(err) }); return true; } }).finally(() => {
       set({ nextBusy: false });
       if (!here()) return;
       drawHead();

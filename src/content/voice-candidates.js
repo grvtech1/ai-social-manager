@@ -9,7 +9,8 @@ import { assertNotFinished } from './finished-reel.js';
 import { addVersion, currentVersion } from './store.js';
 import { withDisclosures } from './presenter.js';
 import { getEditorDraft,resetEditorDraft } from './edit-drafts.js';
-import { enqueue } from '../jobs/queue.js';
+import { fullFollows, queuePicture, voiceKey } from './make-queue.js';
+import { startNext } from './make-video.js';
 import { segmentUnits } from '../voice/segment-units.js';
 import { speechText } from '../media/tts.js';
 import { probe } from '../media/ffmpeg.js';
@@ -336,8 +337,11 @@ export function readCandidates(db, contentId) {
   });
 }
 
-/** PCM joins reuse the kernel's already tightened/normalised candidates. No synthesis occurs. */
-export async function selectVoiceCandidates({db,contentId,versionId,selections,smoothPausesDetect=null}) {
+/**
+ * PCM joins reuse the kernel's already tightened/normalised candidates. No synthesis occurs. `byJob`: the job of his picks asks (handlers.js),
+ * so what that job carries follows: the finished video, or the quick copy.
+ */
+export async function selectVoiceCandidates({db,contentId,versionId,selections,smoothPausesDetect=null,byJob=false}) {
   // smoothPausesDetect: (rawPcm, text) => {innerPauses: [{s, d}]}
   // Default: wavStats on the raw PCM (pure JS, no ffmpeg, exact flow_check.py port).
   const effectiveSmoothDetect=smoothPausesDetect??((rawPcm,text)=>wavStats(rawPcm,RATE,text));
@@ -440,9 +444,10 @@ export async function selectVoiceCandidates({db,contentId,versionId,selections,s
         return{...u,manualSeed:pick.seed};
       })}:candidateSet;
       db.run("INSERT INTO assets (id,kind,path,original_name,sha256,origin,usage_rights,voice_consent,illustrative,privacy_checked,content_id,created_at,meta_json,platforms_allowed_json) VALUES (?,'voice_narration',?,'selected-narration.wav',?,'generated','owned',1,0,1,?,?,?,'[\"youtube\",\"instagram\",\"facebook\"]')",assetId,dest,digest,contentId,nowIso(),JSON.stringify({versionId:next.id,narrationFingerprint:fingerprint,scenes:timeline,words,runId:candidateSetForAsset.runId,voiceCandidates:candidateSetForAsset,voiceSelections:accepted,needsReview:true}));
-      const job=enqueue(db,{type:'content.preview',payload:{contentId},idempotencyKey:`voice-candidates-preview:${next.id}`,maxAttempts:1});
+      const full=byJob&&fullFollows(db,voiceKey(versionId));
+      const job=full?startNext(db,getSettings(db),next,{full}).job:queuePicture(db,contentId,next.id,false,`voice-candidates-preview:${next.id}`);
       db.audit('owner','voice.candidates.select',contentId,{versionId:next.id,assetId,selections:accepted});
-      return {versionId:next.id,assetId,jobId:job.id,needsReview:true};
+      return {versionId:next.id,assetId,jobId:job?.id??null,needsReview:true};
     });
   }catch(error){if(fd!==null&&fd!==undefined)fs.closeSync(fd);fs.rmSync(dest,{force:true});throw error;}
 }

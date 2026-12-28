@@ -3,6 +3,8 @@
 // (api-waveform.js) and the preflight (api-preflight.js). His files are added by features/add.
 // `api(method, path, body, opts)` is v2's transport (CSRF, timeouts, ApiError).
 import { loadPost } from '../post/post.api.js';
+import { readSettings } from '../review/remake.api.js';
+import { loadReview } from '../review/review.api.js';
 
 const enc = encodeURIComponent;
 const soft = (p, fallback) => p.catch(() => fallback);
@@ -30,7 +32,10 @@ export const editApi = (api) => {
     redo: (id, rev) => draft(id, 'redo')(rev),
     reset: (id, rev) => draft(id, 'reset')(rev),
     // Apply = one new version of the video (src/content/edit-drafts.js applyEditorDraft): the OK is taken back, if any.
-    apply: (id, rev) => draft(id, 'apply')(rev),
+    // make: 'full' = the finished video comes of it (src/content/make-video.js), not the older look's quick copy.
+    apply: (id, rev) => api('POST', `/api/content/${enc(id)}/editor/apply`, { rev, make: 'full' }),
+    // What the question before it is made from: how far the finished video is now, and his publishing settings.
+    beforeNext: async (id) => { const [detail, settings] = await Promise.all([loadReview(api, id), readSettings(api)]); return { detail, settings }; },
     lineAction: (id, step, body) => api('POST', `/api/content/${enc(id)}/editor/line-actions/${enc(step)}`, body),
     // "Fine as it is" under a sentence that leans on a cut one (api-editor-loose.js).
     looseFine: (id, lineId) => api('POST', `/api/content/${enc(id)}/editor/loose-ends/fine`, { lineId }),

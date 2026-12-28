@@ -5,6 +5,7 @@ import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { CHECK_POST } from '../../strings/en.check-post.js';
 import { LOGO, stageTrackView, stageLinks, doneSteps } from '../post/post.view.js';
+import { MAKING } from '../../strings/en.making.js';
 import { REMAKE } from '../../strings/en.remake.js';
 import { remakePanel } from './remake.view.js';
 import { sourcesPanel } from './sources.view.js';
@@ -23,7 +24,7 @@ const many = (n, forms) => fmt(n === 1 ? forms.one : forms.many, { n });
 /** A page with one message and the way back (and Try again after a failed load). */
 export const plainPage = (text, { retry = false } = {}) => html`<div class="wrap rv-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/videos">${R.back}</a>${retry ? html`<button type="button" class="btn sm" data-retry>${R.retry}</button>` : ''}</div></div>`;
 
-const topView = (m) => html`<div class="ptop"><a class="back" href="#/videos">${icon('back', { small: true })}${R.back}</a><h1 class="vt"${m.lang ? html` lang="${m.lang}"` : ''}>${m.title}</h1>${stageTrackView(CHECK_STAGE, { links: stageLinks({ id: m.id, make: m.workshop === 'make' }), done: doneSteps({ made: !m.problem || m.problem === 'noChecks' }) })}</div>`;
+const topView = (m) => html`<div class="ptop"><a class="back" href="#/videos">${icon('back', { small: true })}${R.back}</a><h1 class="vt"${m.lang ? html` lang="${m.lang}"` : ''}>${m.title}</h1>${stageTrackView(CHECK_STAGE, { links: { ...stageLinks({ id: m.id, make: m.workshop === 'make' }), ...m.making?.links }, done: m.making?.done ?? doneSteps({ made: !m.problem || m.problem === 'noChecks' }) })}</div>`;
 
 /** "You can make it again on this page" only where the button is (remake.panel.js); else where he can. */
 function failedMake({ id, remake }) {
@@ -77,9 +78,10 @@ const linksView = (m, inReview) => (inReview || m.workshop === 'make'
   ? html`<p class="rv-acts">${inReview ? html`<a class="btn sm" href="#/how/${encodeURIComponent(m.id)}?from=check">${HOW.link}</a>` : ''}${m.workshop === 'make' ? captionsLink(m.id, 'check') : ''}</p>` : '');
 
 /** The whole screen. slots = the features that fill places here (review.slots.js); with none, the older app is named. */
-export function reviewView(m, { slots = [], changed = false, notice = '' } = {}) {
-  // notice = what he just did (the video was rejected): a status line the focus can go to.
+export function reviewView(m, { slots = [], changed = false, notice = '', ready = false } = {}) {
+  // notice = what he just did (the video was rejected): a status line the focus can go to. ready = it was made while this page was open.
   const top = html`${topView(m)}${notice ? html`<p class="rv-note" id="rv-notice" role="status" tabindex="-1">${notice}</p>` : ''}${changed ? html`<p class="rv-note" role="status">${REMAKE.changed}</p>` : ''}`;
+  if (m.making) return html`<div class="wrap rv-page">${top}<div data-making></div>${folds(seenPanel(), factsOf(m), claimsPanel(m.claims), sourcesPanel(m.sources))}</div>`;
   if (m.kind === 'notReady' || m.kind === 'stopped') return html`<div class="wrap rv-page">${top}<p class="empty rv-early">${m.kind === 'stopped' ? R.stopped : m.failed ? R.failed : R.notReady}</p>${m.kind === 'notReady' ? html`${folds(seenPanel(), factsOf(m), claimsPanel(m.claims), sourcesPanel(m.sources))}${remakePanel()}<p class="rv-acts"><a class="btn" href="#/${m.workshop}/${encodeURIComponent(m.id)}">${R.workshop[m.workshop]}</a>${m.workshop === 'make' ? captionsLink(m.id, 'check') : ''}</p>` : ''}</div>`;
   if (m.kind === 'posts') return html`<div class="wrap rv-page">${top}${standsView(m)}<p class="rv-acts">${postLink(m)}</p>${filesView(m)}${folds(factsOf(m), claimsPanel(m.claims), sourcesPanel(m.sources))}</div>`;
   const inReview = m.kind === 'review';
@@ -90,10 +92,11 @@ export function reviewView(m, { slots = [], changed = false, notice = '' } = {})
   const watch = inReview && m.videoUrl && (!m.problem || m.problem === 'noChecks');
   const judged = !['noVideo', 'notMade', 'makeFailed'].includes(m.problem);
   const more = html`${seenPanel()}${factsOf(m)}${claimsPanel(m.claims)}${sourcesPanel(m.sources)}${judged ? html`${passedView(m)}${yoursView(m, { inBox, done: !inReview })}` : ''}`;
-  return html`<div class="wrap rv-page">${top}
+  const strip = watch && ready;
+  return html`<div class="wrap rv-page">${top}${strip ? html`<div class="phead"><h2 id="rv-notice" tabindex="-1">${MAKING.isReady}</h2></div>` : ''}
     ${watch ? '' : html`<section class="rv-head"><h2 tabindex="-1">${head}</h2>${inReview ? '' : postLink(m)}</section>`}
     <div class="rv-grid"><div class="rv-left">
-      ${watch ? html`<section class="box rv-watch"><div class="rv-head"><h2 tabindex="-1">${REMAKE.watch}</h2></div>
+      ${watch ? html`<section class="box rv-watch">${strip ? '' : html`<div class="rv-head"><h2 tabindex="-1">${REMAKE.watch}</h2></div>`}
         ${videoView(m)}${filesView(m)}</section>${m.firstOpen ? tickButton(m) : ''}` : html`${videoView(m)}${filesView(m)}`}
       ${linksView(m, inReview)}
     </div><div class="rv-right">${standsView(m)}${judged ? problemsView(m) : ''}${places}${folds(more)}${changePanel(inReview ? remakePanel() : '')}</div></div></div>`;

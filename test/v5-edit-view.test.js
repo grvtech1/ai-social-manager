@@ -172,11 +172,11 @@ test('report only actual changes and keep no-op feedback distinct from an undoab
   assert.doesNotMatch(sound, /Cut |Shortened|Captions on/);
 });
 test('editHeadView: the "needs a new OK" step before saving an approved or scheduled video', () => {
-  const warn = String(editHeadView({ summary: '', cleanup: { canRun: true }, play: { label: 'Play' }, next: { step: 'warn', scheduled: true } }));
+  const warn = String(editHeadView({ summary: '', cleanup: { canRun: true }, play: { label: 'Play' }, next: { step: 'warn', asks: [STRINGS.edit.warnScheduled], yes: STRINGS.edit.confirm } }));
   assert.match(warn, /Saving this edit needs a new OK\. Your scheduled post will stop\./);
   assert.match(warn, /data-next="confirm"/);
   assert.match(warn, /data-next="cancel"/);
-  const approvedOnly = String(editHeadView({ summary: '', cleanup: { canRun: true }, play: { label: 'Play' }, next: { step: 'warn', scheduled: false } }));
+  const approvedOnly = String(editHeadView({ summary: '', cleanup: { canRun: true }, play: { label: 'Play' }, next: { step: 'warn', asks: [STRINGS.edit.warn], yes: STRINGS.edit.confirm } }));
   assert.match(approvedOnly, /Saving this edit needs a new OK\./);
   assert.doesNotMatch(approvedOnly, /scheduled post/);
 });
@@ -250,12 +250,9 @@ test('editTopView: back to My videos, the title (escaped), the stage track with 
   assert.match(String(editTopView({ title: 'x', saving: true })), /Saving\.\.\./);
 });
 
-test('Home: a video being made from his recording links to Edit; any other video being made links to Make (P1D D8); Post: its Edit step', () => {
+test('Videos: a video being made links to Check, which has the way to Edit or Make (28 Dec); Post: its Edit step', () => {
   const made = (id, title, over) => String(pageView(videosPage(buildVideos({ items: [{ id, title, state: 'scripted', updated_at: '2026-12-01', ...over }], jobs: [{ id: 'j', type: 'content.render', status: 'running', payload: { contentId: id } }] }))));
-  assert.match(made('cnt_1', 'Rec', { editable: true, fromRecording: true }), /href="#\/edit\/cnt_1"/);
-  const script = made('cnt_2', 'Script video', {});
-  assert.doesNotMatch(script, /href="#\/edit\//, 'a script video would land on "not split into sentences"');
-  assert.match(script, /href="#\/make\/cnt_2"[^>]*>See progress</);
+  for (const over of [{ editable: true, fromRecording: true }, {}]) assert.match(made('cnt_1', 'Rec', over), /href="#\/review\/cnt_1"[^>]*>See progress</);
   assert.match(String(postTopView({ title: 'Rec', id: 'cnt_1' })), /<a class="st-link" href="#\/edit\/cnt_1">/);
   assert.doesNotMatch(String(postTopView({ title: 'Rec' })), /href="#\/edit\//, 'no id, no link');
 });

@@ -9,6 +9,7 @@ import { CHECK_NAMES, faultText } from '../../strings/checks.js';
 import { playsOf } from './jump.model.js';
 import { sourcesOf } from './sources.model.js';
 import { claimCount } from './claims.model.js';
+import { barOf, makingPage } from './making.model.js';
 import { postStates } from '../post/states.model.js';
 
 const R = STRINGS.review;
@@ -31,9 +32,11 @@ export const nameOf = (check) => {
   return Object.hasOwn(CHECK_NAMES, id) ? CHECK_NAMES[id] : R.unknownCheck;
 };
 
-function kindOf(state, posts) {
+/** making: this version has no finished video yet (making.model.js); an old post of an earlier one does not hide that. */
+function kindOf(state, posts, making) {
   if (state === 'review_required') return 'review';
   if (state === 'approved') return 'approved';
+  if (making) return 'notReady';
   if (posts.some((p) => p.state !== 'cancelled')) return 'posts';
   return STOPPED.has(state) ? 'stopped' : 'notReady';
 }
@@ -66,14 +69,18 @@ export function reviewModel(d, { now = Date.now(), tz } = {}) {
   const q = problem ? null : qcView(d);
   const screens = q && q.mustFix.some((c) => c.id === PRIVACY_CHECK) ? screensOf(d) : 0;
   const groups = q ? groupsOf(d, q, screens) : Object.freeze([]);
+  const workshop = made?.method === 'manual' && made.provider === RECORDING ? 'edit' : 'make';
+  const page = makingPage(d, { workshop });
+  const kind = kindOf(item.state, posts, page);
   const states = postStates({ posts, approvals: d?.approvals ?? [], versionId, currentApprovalId: currentApprovalId(d), itemState: item.state ?? '', tz, now });
   return Object.freeze({
     id: item.id ?? null,
     title: String(item.title ?? ''),
     lang: item.language === 'hinglish' ? 'hi-Latn' : '',
-    kind: kindOf(item.state, posts),
+    kind,
+    making: kind === 'notReady' && page ? barOf(page, item.id) : null, // the card of making.panel.js stands here, and what the step bar shows
     failed: item.state === 'failed',
-    workshop: made?.method === 'manual' && made.provider === RECORDING ? 'edit' : 'make', // where its cuts or shots are changed
+    workshop, // where its cuts or shots are changed
     versionNo: Number.isInteger(d?.version?.version_no) ? d.version.version_no : null,
     videoUrl: d?.render && ownFile(d?.urls?.video) ? d.urls.video : null,
     posterUrl: ownFile(d?.urls?.cover) ? d.urls.cover : null,

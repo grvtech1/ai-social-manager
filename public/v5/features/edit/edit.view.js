@@ -15,6 +15,7 @@ import { pageOf } from './kind.model.js';
 import { captionsLink } from '../captions/way-in.view.js';
 import { moreView } from './more.view.js';
 import { HOW } from '../../strings/en.how.js';
+import { MAKING } from '../../strings/en.making.js';
 
 const E = STRINGS.edit;
 const EDIT_STAGE = 2; // Script, Make or Record, Edit, Check, Post
@@ -33,7 +34,8 @@ export function summaryText({ cuts, left = 0, seconds, inserts }) {
 /** Back to My videos, the title, the stage track (Edit now), and the status chip (`status` = chipOf(); without it, saving or saved). */
 export const editTopView = ({ title, lang = '', saving = false, status = chipOf({ saving }) }) => html`<div class="ptop etop"><a class="back" href="#/videos">${icon('back', { small: true })}${E.back}</a><h2 class="vt"${lang ? html` lang="${lang}"` : ''}>${title}</h2>${stageTrackView(EDIT_STAGE)}${statusView(status)}</div>`;
 
-const confirmView = (scheduled) => html`<div class="confirm" role="alert"><b>${scheduled ? E.warnScheduled : E.warn}</b><div class="acts"><button type="button" class="btn sm k" data-next="confirm">${E.confirm}</button><button type="button" class="btn sm" data-next="cancel">${E.cancel}</button></div></div>`;
+/** The one question before Next (next.model.js nextPlan): every sentence it has to say, and a yes that says what it does. */
+const confirmView = ({ asks, yes }) => html`<div class="confirm" role="alert">${asks.map((text) => html`<b>${text}</b>`)}<div class="acts"><button type="button" class="btn sm k" data-next="confirm">${yes}</button><button type="button" class="btn sm" data-next="cancel">${E.cancel}</button></div></div>`;
 
 function cleanupWhy(step) {
   if (step.applied) return step.canUndo ? '' : E.undoLater;
@@ -66,9 +68,10 @@ export function editHeadView({ summary, cleanup, next = {}, error = '', stale = 
   const action = cleanup ? cleanupButton(cleanup, stale, reason) : '';
   const howLink = videoId ? html`<a class="btn" href="#/how/${encodeURIComponent(videoId)}?from=edit">${HOW.link}</a>` : null;
   const result = cleanup?.unchanged ? {} : cleanup?.canUndo ? cleanup.summary : null;
-  const nextBtn = html`<button type="button" class="btn${next.quiet ? '' : ' k'}" id="e-next"${finishedVideo ? html` aria-describedby="e-finished"` : ''}${next.busy || next.off || stale ? html` disabled` : ''}>${next.busy ? E.saving : next.to === 'post' ? E.nextPost : E.next}${icon('arrow', { small: true })}</button>`;
+  const quiet = next.quiet || next.step === 'warn'; // the yes of its question is the black one then
+  const nextBtn = html`<button type="button" class="btn${quiet ? '' : ' k'}" id="e-next"${finishedVideo ? html` aria-describedby="e-finished"` : ''}${next.busy || next.off || stale ? html` disabled` : ''}>${next.busy ? E.saving : next.to === 'post' ? E.nextPost : E.next}${icon('arrow', { small: true })}</button>`;
   return html`<section class="phead ehead"><div class="hl"><h1>${heading}</h1><p class="line" role="status">${result ? cleanupText(result) : summary}</p>${effects ? html`<div class="fx-listed">${effects}</div>` : ''}</div>
-<div class="acts"><div class="row"><div class="etools">${travelButton('undo', E.undo, 'undo', stale || !canUndo)}${travelButton('redo', E.redo, 'redo', stale || !canRedo)}<button type="button" class="btn" id="e-chg-open" data-chg="toggle" aria-expanded="${changesOpen ? 'true' : 'false'}"${stale ? html` aria-disabled="true"` : ''}>${CHANGES.open}</button>${moreView({ open: moreOpen, items: [ask || null, howLink, action || null, first || null].filter(Boolean), note: reason ? html`<p class="why" id="e-cleanup-why">${reason}</p>` : '' })}</div>${nextBtn}</div>${finishedVideo ? html`<p class="why" id="e-finished">${E.finishedVideo}</p>` : ''}${next.step === 'warn' ? confirmView(next.scheduled) : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</div></section>`;
+<div class="acts"><div class="row"><div class="etools">${travelButton('undo', E.undo, 'undo', stale || !canUndo)}${travelButton('redo', E.redo, 'redo', stale || !canRedo)}<button type="button" class="btn" id="e-chg-open" data-chg="toggle" aria-expanded="${changesOpen ? 'true' : 'false'}"${stale ? html` aria-disabled="true"` : ''}>${CHANGES.open}</button>${moreView({ open: moreOpen, items: [ask || null, howLink, action || null, first || null].filter(Boolean), note: reason ? html`<p class="why" id="e-cleanup-why">${reason}</p>` : '' })}</div>${nextBtn}</div>${finishedVideo ? html`<p class="why" id="e-finished">${E.finishedVideo}</p>` : ''}${next.step === 'warn' ? confirmView(next) : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</div></section>`;
 }
 
 /** A reason from the server ends with a full stop before the next sentence ("…3.0 GB free" has none). */
@@ -84,10 +87,11 @@ function bothChanged(names) {
 const keptLine = (keys) => (keys.every((k) => k === 'platforms') ? E.carriedCaption : E.carriedOther);
 
 /** The notices above the edit; nothing when none applies. */
-export function bandsView({ staleWords = false, staleVersion = false, editExists = false, renderBlock = '', resetBusy = false, carried, conflicts } = {}) {
+export function bandsView({ staleWords = false, staleVersion = false, editExists = false, renderBlock = '', resetBusy = false, carried, conflicts, making = null } = {}) {
   const both = staleVersion && conflicts?.length ? bothChanged(conflicts) : '';
   const reset = html`<button type="button" class="btn sm" data-reset${resetBusy ? html` disabled` : ''}>${resetBusy ? E.resetting : E.reset}</button>`;
   const rows = [
+    making ? html`<div class="band-row ${making.refused ? 'block' : 'warn'}">${icon(making.refused ? 'warn' : 'film', { small: true })}<span><b>${making.text}</b></span><a class="btn sm" href="${making.href}">${MAKING.edit.see}</a></div>` : '',
     carried?.length ? html`<div class="band-row"><span>${keptLine(carried)}</span></div>` : '',
     staleWords && !both ? html`<div class="band-row block">${icon('warn', { small: true })}<span><b>${E.staleWords}</b></span>${reset}</div>` : '',
     both || (!staleWords && staleVersion) ? html`<div class="band-row block">${icon('warn', { small: true })}<span><b>${both || E.staleVersion}</b></span>${reset}</div>` : '',

@@ -2,7 +2,9 @@
 // The stages are the shared status model's; only the split into tabs is this screen's own. Pure and immutable: no DOM, no network.
 import { failures, makingJobs, newestFirst, stage as stageOf } from '../../../v2/shared/status-model.js';
 import { columnOf, linkOf } from '../home/board.model.js';
+import { doingOf } from '../home/side.model.js';
 import { STRINGS, fmt } from '../../strings/en.js';
+import { home } from '../../strings/en.home.js';
 
 const V = STRINGS.videos;
 const PLATFORM_NAME = STRINGS.post.platform;
@@ -33,14 +35,19 @@ function postPlace(failure) {
 
 const scriptJobs = (video) => video.jobs.filter((j) => j.type === 'content.script');
 
-/** What makes the video now: its own jobs, and the cloud batch it is in. */
-const makersOf = (video) => [...makingJobs(video), ...(video.cloudRender ? [{ status: video.cloudRender }] : [])];
+const DRAFT = Object.freeze(['idea', 'record']);
+
+/** What makes the video now: its own jobs, and the cloud batch it is in. A draft waits for nobody while the app works on it, whatever the work is (Home names it too). */
+function makersOf(video) {
+  const jobs = DRAFT.includes(stageOf(video)) && !video.planWaits ? video.jobs.filter(doingOf) : makingJobs(video);
+  return [...jobs, ...(video.cloudRender ? [{ type: 'content.render', status: video.cloudRender }] : [])];
+}
 
 /** The shared stage, except where work on the video says more: a failed one whose script is written again, and one a cloud batch makes. */
 function stageNow(video, makers) {
   const stage = stageOf(video);
   if (stage === 'editing' && scriptJobs(video).length) return 'writing';
-  return makers.length && ['record', 'review'].includes(stage) ? 'editing' : stage;
+  return makers.length && [...DRAFT, 'review'].includes(stage) ? 'editing' : stage;
 }
 
 function draftPlace(video, stage, workerPaused) {
@@ -54,7 +61,7 @@ function draftPlace(video, stage, workerPaused) {
 function placeOf(video, workerPaused) {
   const jobs = makersOf(video);
   const stage = stageNow(video, jobs);
-  const to = linkOf({ stage, editable: video.editable, fromRecording: video.fromRecording, failed: video.state === 'failed' }, columnOf(stage));
+  const to = linkOf(video, columnOf(stage));
   const tap = failures(video).find((f) => f.oneTap);
   if (tap && tap.source !== 'render') return postPlace(tap);
   if (tap && stage === 'editing' && !jobs.length) return { tab: 'needs', tone: 'bad', to, note: V.note.stopped, action: V.action.stopped };
@@ -64,7 +71,7 @@ function placeOf(video, workerPaused) {
   if (base.tab === 'drafts') return { ...base, ...draftPlace(video, stage, workerPaused) };
   if (base.tab === 'making') {
     const wait = waitOf(jobs, workerPaused);
-    return { ...base, tone: wait ? '' : 'run', note: V.note[wait || stage] };
+    return { ...base, tone: wait ? '' : 'run', note: V.note[wait] ?? home.working[doingOf(jobs.find((j) => j.status === 'running'))] };
   }
   return stage === 'ready' ? { ...base, tone: 'ok' } : base;
 }

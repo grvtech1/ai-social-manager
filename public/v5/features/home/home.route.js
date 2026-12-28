@@ -27,7 +27,7 @@ import { readLater, saveLater } from './later.store.js';
 import { STOPPED_ID, homePlan, readyId, stillLater } from './next.model.js';
 import { afterView, calmView, failedView, heroView, loadingView, pileView, wordsOf } from './now.view.js';
 import { signInState } from './status.model.js';
-import { workingOn } from './side.model.js';
+import { withJobs, workingOn } from './side.model.js';
 import { lastDaysView, workingView } from './side.view.js';
 import { mountWaiting } from '../pictures/pictures.waiting.js';
 import { mountCommentsLine } from '../comments/comments.waiting.js';
@@ -203,6 +203,9 @@ export async function mount(view, route) {
 
   // ---- drawing ----
   const byHand = () => settings?.publishing?.mode === 'export_only';
+  const activeJobs = () => { const { jobs, at } = getJobs().snapshot(); return at === null ? undefined : jobs; }; // undefined: no answer yet
+  /** The snapshot with the jobs of now: every list here and "The app is working on" read the same, so a video stands in one of them only. */
+  const dataNow = () => { const { snapshot } = appData.store.get(); return snapshot && { ...snapshot, videos: withJobs(snapshot.videos, activeJobs()) }; };
   const planOf = (snapshot) => {
     const stopped = posting.ops()?.stopped ?? snapshot.stopped;
     putOff(stillLater(later, { videos: snapshot.videos, stopped }));
@@ -240,8 +243,7 @@ export async function mount(view, route) {
   function drawSide(snapshot) {
     const ops = posting.ops();
     const waits = ops && (ops.paused.worker || ops.worker.running === false);
-    const { jobs, at } = getJobs().snapshot();
-    put('work', workingView(workingOn(snapshot.videos, at === null ? undefined : jobs), waits ? workerLine(ops) : '', { offline }));
+    put('work', workingView(workingOn(snapshot.videos, activeJobs()), waits ? workerLine(ops) : '', { offline }));
     put('record', snapshot.videos.length ? chooserView(recordChoices(snapshot.videos)) : '');
     try {
       put('days', lastDaysView(numbers, numbersAt));
@@ -254,7 +256,8 @@ export async function mount(view, route) {
   }
   function draw() {
     if (!alive) return;
-    const { snapshot, status, error } = appData.store.get();
+    const { status, error } = appData.store.get();
+    const snapshot = dataNow();
     if (!snapshot) {
       put('now', status === 'error' ? failedView(error ?? '') : loadingView());
       return;
@@ -296,7 +299,7 @@ export async function mount(view, route) {
       putOff([...later.filter((k) => k !== key), key]);
       draw();
       view.querySelector('[data-later]')?.focus(); // his own press: the next one's Later has the focus
-      const { first } = planOf(appData.store.get().snapshot);
+      const { first } = planOf(dataNow());
       if (first) $('now-say').textContent = fmt(W.nowIs, { title: wordsOf(first, byHand()).title, video: first.title });
     }
     if (ev.target.closest('[data-new]')) prompt.focus();

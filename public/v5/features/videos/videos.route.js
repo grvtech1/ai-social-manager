@@ -2,12 +2,14 @@
 // Try again, and "Your looks" in a closed section below. The open tab is in the address (?tab=). Browser only.
 import { onPictureError } from '../../ui/video-picture.js';
 import { api } from '../../../v2/core/dom.js';
+import { getJobs } from '../../../v2/core/jobs.js';
 import { getAppData } from '../../../v2/core/store.js';
 import { formatHash, parseHash } from '../../../v2/core/route-parse.js';
 import { shellState } from '../../core/shell-state.js';
 import { html } from '../../core/html.js';
 import { createRedraw } from '../../core/redraw.js';
 import { LOOKS } from '../home/home.model.js';
+import { withJobs } from '../home/side.model.js';
 import { PAGE, videosPage } from './videos.model.js';
 import { errorView, loadingView, looksView, pageView } from './videos.view.js';
 import { paperReels } from '../riso/ways-in.js';
@@ -37,7 +39,7 @@ export async function mount(view, route) {
     const { snapshot, status, error } = appData.store.get();
     if (!snapshot) { draw(String(status === 'error' ? errorView(error ?? '') : loadingView())); return; }
     const { search } = shellState.get();
-    const page = videosPage(snapshot.videos, { tab, search, shown, workerPaused: isPaused(snapshot) });
+    const page = videosPage(withJobs(snapshot.videos, getJobs().snapshot().jobs), { tab, search, shown, workerPaused: isPaused(snapshot) });
     open = page.tab;
     if (!page.searching) tab = page.tab; // it stays open when new data empties it
     draw(String(pageView(page, { search, stale: status === 'error', reels })));
@@ -88,6 +90,7 @@ export async function mount(view, route) {
     drawPage();
   });
   const stopJobs = appData.start();
+  const stopPoll = getJobs().subscribe((ev) => { if (ev.type === 'tick') drawPage(); }); // a step that begins or ends shows at once, as on Home
   window.addEventListener('hashchange', followAddress);
   drawPage();
   paperReels(api).then((found) => {
@@ -102,6 +105,7 @@ export async function mount(view, route) {
     stopData();
     stopSearch();
     stopJobs();
+    stopPoll();
     window.removeEventListener('hashchange', followAddress);
   };
 }

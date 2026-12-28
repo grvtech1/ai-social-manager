@@ -23,7 +23,7 @@ test('five tabs, in order; every video is under exactly one, a cancelled one und
   assert.ok(Object.isFrozen(p) && Object.isFrozen(p.tabs) && Object.isFrozen(p.groups));
 });
 
-test('a video that could not be made needs him and says Stopped; it is never "Being made now"', () => {
+test('a video that could not be made needs him and says Stopped; it is never under Making', () => {
   const data = { items: [item('a', 'failed')] };
   const row = only(data, 'needs');
   assert.deepEqual([row.note, row.tone, row.to, row.action], ['Stopped', 'bad', 'review', 'See why']);
@@ -32,29 +32,31 @@ test('a video that could not be made needs him and says Stopped; it is never "Be
   assert.equal(only(cancelled, 'needs').note, 'Stopped');
 });
 
-test('Making: only a running job is "Being made now"; queued is in line, paused is paused', () => {
+test('Making: a running job says its step, in the words of Home; queued is in line, paused is paused', () => {
   const note = (status, opts) => only({ items: [item('a', 'scripted')], jobs: [job('a', status)] }, 'making', opts).note;
-  assert.equal(note('running'), 'Being made now');
+  assert.equal(note('running'), 'Making the video');
   assert.equal(note('queued'), 'Waiting in line');
   assert.equal(note('paused'), 'Paused');
   assert.equal(note('queued', { workerPaused: true }), 'Paused', 'all background work is paused');
-  assert.equal(note('running', { workerPaused: true }), 'Being made now', 'a job that already runs goes on');
+  assert.equal(note('running', { workerPaused: true }), 'Making the video', 'a job that already runs goes on');
   const both = { items: [item('a', 'scripted')], jobs: [job('a', 'queued'), job('a', 'running', 'voice.generate')] };
-  assert.equal(only(both, 'making').note, 'Being made now');
+  assert.equal(only(both, 'making').note, 'Making the voice');
+  const step = (type, state = 'scripted') => only({ items: [item('a', state)], jobs: [job('a', 'running', type)] }, 'making').note;
+  assert.deepEqual([step('takes.join'), step('content.qc'), step('takes.transcribe', 'idea'), step('editor.window-preview')], ['Joining your takes', 'Checking the video', 'Writing down what you say', 'Making a quick preview']);
   const other = { items: [item('a', 'scripted')], jobs: [job('a', 'queued'), job('a', 'running', 'content.other')] };
   assert.equal(only(other, 'making').note, 'Waiting in line', 'a running job that makes nothing does not count');
 });
 
 test('a failed video that is being made again is under Making, and opens Review where it was started', () => {
   const row = only({ items: [item('a', 'failed')], jobs: [job('a', 'running')] }, 'making');
-  assert.deepEqual([row.note, row.to], ['Being made now', 'review']);
+  assert.deepEqual([row.note, row.to], ['Making the video', 'review']);
 });
 
 test('a video rendering in the cloud is being made, though none of its own jobs is active', () => {
   const see = (state, cloudRender, tab, extra) => { const r = only({ items: [item('a', state, { cloudRender })], ...extra }, tab); return [r.note, r.to]; };
-  assert.deepEqual(see('scripted', 'running', 'making'), ['Being made now', 'make'], 'the first render');
-  assert.deepEqual(see('failed', 'running', 'making'), ['Being made now', 'review'], 'made again');
-  assert.deepEqual(see('review_required', 'queued', 'making'), ['Waiting in line', 'make']);
+  assert.deepEqual(see('scripted', 'running', 'making'), ['Making the video', 'review'], 'the first render');
+  assert.deepEqual(see('failed', 'running', 'making'), ['Making the video', 'review'], 'made again');
+  assert.deepEqual(see('review_required', 'queued', 'making'), ['Waiting in line', 'review']);
   assert.deepEqual(see('failed', null, 'needs'), ['Stopped', 'review']);
   assert.deepEqual(see('approved', 'running', 'ready'), ['Ready to post', 'post']);
   assert.deepEqual(see('failed', 'nonsense', 'needs'), ['Stopped', 'review'], 'only the two known words');
@@ -103,11 +105,9 @@ test('the chip and the next action of every other stage', () => {
   assert.deepEqual(see('published', 'posted'), ['Posted', 'post', 'See the post']);
 });
 
-test('a video being made opens Make, or Edit when it starts from his recording', () => {
-  const to = (extra) => only({ items: [item('a', 'scripted', extra)], jobs: [job('a', 'running')] }, 'making').to;
-  assert.equal(to({}), 'make');
-  assert.equal(to({ editable: true }), 'make', 'a lines video from a script');
-  assert.equal(to({ editable: true, fromRecording: true }), 'edit');
+test('a video being made opens Check, which says how far it is, whatever it is made from', () => {
+  const see = (extra) => { const r = only({ items: [item('a', 'scripted', extra)], jobs: [job('a', 'running')] }, 'making'); return [r.to, r.action]; };
+  for (const extra of [{}, { editable: true }, { editable: true, fromRecording: true }]) assert.deepEqual(see(extra), ['review', 'See progress']);
 });
 
 test('it opens on Needs you when something needs him, else on the first tab with a video; a chosen tab stays, even when it empties', () => {

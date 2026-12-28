@@ -215,7 +215,9 @@ a.slot:hover, button.slot:hover { border-style: solid; background: var(--card); 
 .sbox h2, .hm .hero h2 { font-size: 20px; font-weight: 900; letter-spacing: -.01em; line-height: 1.25; }
 .hquiet { font-size: 16px; color: var(--muted); }
 .work { display: grid; gap: 12px; list-style: none; }
-.work li { display: grid; gap: 1px; }
+.work :is(li, a) { display: grid; gap: 1px; }
+.work a { min-height: 44px; }
+.work a b { text-decoration: underline; text-underline-offset: 3px; }
 .work span { font-size: 16px; color: var(--muted); }
 .bignum { font-size: 32px; font-weight: 900; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 

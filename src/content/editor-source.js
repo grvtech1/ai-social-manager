@@ -1,10 +1,10 @@
 // A joined take is derived media for an immutable edit version, not another script edit.
 import fs from 'node:fs';
-import { enqueue } from '../jobs/queue.js';
 import { currentVersion } from './store.js';
 import { conflict } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
 import { isRecordingOrigin } from './recording-origin.js';
+import { fullFollows, joinKey, queuePicture, queueVoiceJoin } from './make-queue.js';
 
 export function editorSource(db, contentId, versionId) {
   const rows = db.all("SELECT * FROM assets WHERE content_id = ? AND kind = 'presenter_video' AND CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.editorVersionId') END = ? ORDER BY created_at DESC, rowid DESC", contentId, versionId);
@@ -38,11 +38,9 @@ export function editorJoinReady(db, contentId, versionId, assetId) {
   const asset = editorSource(db, contentId, versionId);
   if (!asset || asset.id !== assetId) throw conflict('The editor join has no complete derived media');
   // Issue 1 fix (30 Oct 2026): if the new current version still carries pickedSeeds, the voice WAVs
-  // have not been joined yet — chain voice.candidates.join (which enqueues content.preview on completion).
+  // have not been joined yet — chain voice.candidates.join (which queues the picture on completion).
   // Without this, takes.join finishes but the manual picks are ignored and the old narration is kept.
+  const full = fullFollows(db, joinKey(versionId));
   const hasPicks = (cv.package?.voice?.pickedSeeds?.length ?? 0) > 0;
-  if (hasPicks) {
-    return enqueue(db, { type: 'voice.candidates.join', payload: { contentId }, idempotencyKey: `voice-picks:${versionId}`, maxAttempts: 2 });
-  }
-  return enqueue(db, { type: 'content.preview', payload: { contentId }, idempotencyKey: `editor-preview:${versionId}`, maxAttempts: 1 });
+  return hasPicks ? queueVoiceJoin(db, contentId, versionId, full) : queuePicture(db, contentId, versionId, full);
 }
