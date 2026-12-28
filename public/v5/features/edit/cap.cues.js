@@ -87,8 +87,9 @@ export function captionCues(doc, rows, look, { clock, width, room }) {
     const own = planned(r, clock);
     if (!spoken.length && !own) return [];
     const [from, to] = spoken.length ? [clock.starts[spoken[0].i], clock.ends[spoken.at(-1).i]] : [own[0].from, own.at(-1).to];
-    return [{ k: r.k, point: pointOf(r.id), by: r.hide ? 0 : (r.shift ?? 0) / 10, from, to, words: r.hide ? [] : own ?? (r.rest ? [] : timed(r, spoken, clock)) }];
-  }).sort((a, b) => a.from - b.from).reduce((out, next) => {
+    // at: its own place in the video; `from` is that of its first word, and a word the video says twice stands at its first place (editor-plan.js)
+    return [{ k: r.k, point: pointOf(r.id), by: r.hide ? 0 : (r.shift ?? 0) / 10, from, to, at: own?.[0].from ?? from, words: r.hide ? [] : own ?? (r.rest ? [] : timed(r, spoken, clock)) }];
+  }).sort((a, b) => a.at - b.at).reduce((out, next) => {
     const last = out.at(-1);
     return last?.point === next.point && last.by === next.by && last.words.length && next.words.length ? [...out.slice(0, -1), { ...last, to: next.to, words: [...last.words, ...next.words] }] : [...out, next];
   }, []);
