@@ -88,7 +88,7 @@ button.fe-cut:hover::after { border-top-color: var(--ink2); }
   #e-fold.later { order: 3; }
 }
 @media (max-width: 640px) {
-  .tx .ln.miss .capslip::after { inset: -11px 0; } /* "Type what you said" is the way on there: as high as the buttons beside it */
+  .tx .ln.miss .capslip::after { inset: -11px 0 -12px; } /* "Type what you said" is the way on there: as high as the buttons beside it */
   .fe-bar { padding-left: 10px; }
   .fe-open { margin-left: 0; }
   .edoc:has(.fe-slip) { padding-top: 6px; }
