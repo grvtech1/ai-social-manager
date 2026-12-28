@@ -24,6 +24,7 @@ export const home = Object.freeze({
   aPlatform: 'one platform',
   later: 'Later',
   nowIs: 'Now: {title}. {video}',
+  hears: Object.freeze({ title: 'Your edit waits', button: 'Open Edit' }), // its line is the server's (src/content/hears.js): which file, about how long
   nothing: item('Nothing needs you now', 'Start a new video, or look at the week below.', 'Start a new video'),
   empty: item('Make your first video', 'Type a topic and the app writes the script.', ''),
   checks: Object.freeze({ one: '{n} of {total} check passed', many: '{n} of {total} checks passed' }),

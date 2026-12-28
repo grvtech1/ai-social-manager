@@ -10,3 +10,5 @@ export function startWork(api, id, stage) {
 /** The finished video of the version he has now, from whatever step is missing. A second press starts nothing (src/content/make-video.js). */
 export const makeVideo = (api, id) => api('POST', `/api/content/${encodeURIComponent(id)}/make-video`, {});
 export const cancelWork = (api, id) => api('POST', `/api/jobs/${encodeURIComponent(id)}/cancel`, {});
+/** "Next: Check" of Edit (src/content/edit-drafts.js applyEditorDraft): one new version from his draft as it was at `rev`, then its finished video. */
+export const makeFromEdit = (api, id, rev) => api('POST', `/api/content/${encodeURIComponent(id)}/editor/apply`, { rev, make: 'full' });

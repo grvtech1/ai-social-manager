@@ -12,6 +12,7 @@ import { queuePosition } from '../jobs/queue-position.js';
 import { findNarrationAsset, narrationFingerprint } from '../media/tts-indicf5.js';
 import { beforeFirstJoin, editorSource } from './editor-source.js';
 import { finishedReelOf } from './finished-reel.js';
+import { hearsFor } from './hears.js';
 import { lineVoiceKind, storedVoiceMatches } from './line-edit-voice.js';
 import { aboutSeconds, roughSeconds, videoSeconds } from './making-times.js';
 import { planHeldFor, waitingFor } from './presenter-actions.js';
@@ -164,7 +165,7 @@ const aheadOf = (db, job) => (job?.status === 'queued' ? queuePosition(db, job.i
  * What the screens say about the finished video of the version he has (`clock`: how long its takes make it, video-clock.js). null: it is not to be made now (approved, posted, turned down or stopped).
  *   { state: 'making' | 'made' | 'failed' | 'notMade', steps, seconds (how long the video is), where: 'laptop' | 'kaggle', ahead,
  *     paused (all background work), stop: the job he can take back, or null }
- *   { state: 'busy', doing: the type of the work that comes first, work: how that stands (as a step), ahead, paused } | { state: 'needs', needs: what he must do first (needOf), paused }
+ *   { state: 'busy', doing: the type of the work that comes first, says: the sentence for a hearing his edit waits for (hears.js), or null, work: how that stands (as a step), ahead, paused } | { state: 'needs', needs: what he must do first (needOf), paused }
  */
 export function makingOf(db, settings, contentId, { now = Date.now(), clock = null } = {}) {
   const { state } = getItem(db, contentId);
@@ -177,8 +178,9 @@ export function makingOf(db, settings, contentId, { now = Date.now(), clock = nu
   const made = Boolean(facts.checked) && facts.last?.status !== 'failed';
   if (!going && !made) {
     const needs = needOf(db, settings, contentId, version);
-    const first = copy ? facts.job : facts.changing ?? (needs === 'words' ? facts.hearing : null);
-    if (first) return { state: 'busy', doing: first.type, work: first.status ? jobStands(first, now) : { state: paused ? 'waiting' : 'running' }, ahead: aheadOf(db, first), paused };
+    const says = copy || facts.changing ? null : hearsFor(db, settings, contentId, version, facts.hearing);
+    const first = copy ? facts.job : facts.changing ?? (says || needs === 'words' ? facts.hearing : null);
+    if (first) return { state: 'busy', doing: first.type, says, work: first.status ? jobStands(first, now) : { state: paused ? 'waiting' : 'running' }, ahead: aheadOf(db, first), paused };
     if (needs) return { state: 'needs', needs, paused };
   }
   const stands = standsAt(facts, now, paused);

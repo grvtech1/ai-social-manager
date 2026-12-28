@@ -95,7 +95,7 @@ export function reviewView(m, { slots = [], changed = false, notice = '', ready 
   const strip = watch && ready;
   return html`<div class="wrap rv-page">${top}${strip ? html`<div class="phead"><h2 id="rv-notice" tabindex="-1">${MAKING.isReady}</h2></div>` : ''}
     ${watch ? '' : html`<section class="rv-head"><h2 tabindex="-1">${head}</h2>${inReview ? '' : postLink(m)}</section>`}
-    <div class="rv-grid"><div class="rv-left">
+    <div class="rv-grid">${m.editWaits ? html`<div class="rv-waits" data-waits-slot></div>` : ''}<div class="rv-left">
       ${watch ? html`<section class="box rv-watch">${strip ? '' : html`<div class="rv-head"><h2 tabindex="-1">${REMAKE.watch}</h2></div>`}
         ${videoView(m)}${filesView(m)}</section>${m.firstOpen ? tickButton(m) : ''}` : html`${videoView(m)}${filesView(m)}`}
       ${linksView(m, inReview)}

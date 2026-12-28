@@ -3,6 +3,7 @@
 import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { decide } from '../../strings/en.decide.js';
+import { EDIT_WAITS as W } from '../../strings/en.edit-waits.js';
 import { MINUTES } from '../../strings/en.results-draw.js';
 import { playsView } from '../review/jump.view.js';
 
@@ -47,6 +48,13 @@ function question(m, busy) {
   return html`<section class="confirm ap-ask" role="group" aria-labelledby="ap-q"><b id="ap-q">${n ? fmt(Q.title, { n }) : Q.titleNoNo}</b><span>${Q.say}</span><div class="acts"><button type="button" class="btn sm pa-btn" data-ask${wait}>${Q.keep}</button><button type="button" class="btn sm k pa-btn" data-yes${wait}${busy ? html` aria-busy="true"` : ''}>${busy ? A.busy : n ? fmt(Q.confirm, { n }) : Q.confirmNoNo}</button></div></section>`;
 }
 
+/** The question when a change of his waits in Edit. makes: this page can make it again itself (Check); else the way leads to Edit (Post). */
+function waitsQuestion({ id, makes, busy }) {
+  const wait = busy ? html` aria-disabled="true"` : '';
+  const other = makes ? html`<button type="button" class="btn k pa-btn" data-again${wait}>${W.first}</button>` : html`<a class="btn k" href="#/edit/${encodeURIComponent(id)}">${W.edit}</a>`;
+  return html`<section class="confirm ap-ask" role="group" aria-labelledby="ap-q" tabindex="-1" data-q><b id="ap-q">${W.ask}</b><div class="acts">${other}<button type="button" class="btn pa-btn" data-yes${wait}${busy ? html` aria-busy="true"` : ''}>${busy ? A.busy : W.asIs}</button></div></section>`;
+}
+
 function goButton(m, busy, asking) {
   const label = busy && !asking ? A.busy : m.versionNo ? fmt(A.button, { n: m.versionNo }) : A.buttonNoNo;
   // With the question open, and while approving, it is aria-disabled, not disabled: it keeps the focus and a press still reaches the slot,
@@ -54,12 +62,13 @@ function goButton(m, busy, asking) {
   if (asking) return html`<button type="button" class="btn k ap-go" data-go aria-disabled="true">${label}</button>`;
   if (busy) return html`<button type="button" class="btn k ap-go" data-go aria-disabled="true" aria-busy="true">${label}</button>`;
   // While it cannot be pressed it is not shown: the sentence in its place (#ap-why) says what is still missing.
-  return html`<button type="button" class="btn k ap-go" data-go${on(!m.enabled, 'disabled hidden')}${m.enabled ? '' : html` aria-describedby="ap-why"`}>${label}</button>`;
+  // With a change that waits in Edit the black button is "Make it again" (waits.view.js).
+  return html`<button type="button" class="btn${m.waits ? '' : ' k'} ap-go" data-go${on(!m.enabled, 'disabled hidden')}${m.enabled ? '' : html` aria-describedby="ap-why"`}>${label}</button>`;
 }
 
-/** The Approve box, or nothing when the video is not in review. opts = { busy, say, asking, minutes }. */
-export function approveView(m, { busy = false, say = '', asking = false, minutes = '' } = {}) {
+/** The Approve box, or nothing when the video is not in review. opts = { busy, say, asking, minutes }, id and makes for the question about a change in Edit. */
+export function approveView(m, { busy = false, say = '', asking = false, minutes = '', id = '', makes = false } = {}) {
   if (!m) return html``;
   return html`<section class="box ap" aria-labelledby="ap-h"><h3 class="sh" id="ap-h">${A.title}</h3>${m.clean ? html`<p class="ap-clean">${A.clean}</p>` : ''}<p class="line">${A.intro}</p>
-${boxesView(m, busy)}${screensView(m, busy)}${tasteView(m, busy)}${minutesView(minutes, busy)}<p class="ap-why" id="ap-why">${m.reason}</p>${goButton(m, busy, asking)}${asking ? question(m, busy) : ''}${say ? html`<p class="say bad ap-say" role="alert">${say}</p>` : ''}</section>`;
+${boxesView(m, busy)}${screensView(m, busy)}${tasteView(m, busy)}${minutesView(minutes, busy)}<p class="ap-why" id="ap-why">${m.reason}</p>${goButton(m, busy, asking)}${!asking ? '' : m.waits ? waitsQuestion({ id, makes, busy }) : question(m, busy)}${say ? html`<p class="say bad ap-say" role="alert">${say}</p>` : ''}</section>`;
 }

@@ -36,7 +36,7 @@ test('only features/approve/ names the approve endpoint or calls an approve func
   assert.deepEqual(hits.map(rel), []);
 });
 
-test('Review has no approve identifier and only the three requests that make a video or stop that, the source confirmation and the page read for Facts you said can write', () => {
+test('Review has no approve identifier and only the four requests that make a video or stop that, the source confirmation and the page read for Facts you said can write', () => {
   const dir = path.join(V5, 'features/review');
   const own = files(dir).filter((f) => path.basename(f) !== 'review.slots.js');
   assert.ok(own.length >= 4, 'the review files are there');
@@ -50,6 +50,7 @@ test('Review has no approve identifier and only the three requests that make a v
         "api('POST', `/api/content/${encodeURIComponent(id)}/regenerate`, { stage })",
         "api('POST', `/api/jobs/${encodeURIComponent(id)}/cancel`, {})",
         "api('POST', `/api/content/${encodeURIComponent(id)}/make-video`, {})", // the finished video of the version he has: approves and posts nothing
+        "api('POST', `/api/content/${encodeURIComponent(id)}/editor/apply`, { rev, make: 'full' })", // Edit's own "Next: Check": a new version, which has no OK
       ]) {
         assert.ok(rest.includes(call), call);
         rest = rest.replace(call, '');
