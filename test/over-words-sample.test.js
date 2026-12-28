@@ -18,7 +18,7 @@ import { renderContent } from '../src/media/render.js';
 import { freshDb, settingsFor } from './helpers.js';
 import { skipUnlessFfmpeg } from './insert-trace-fixture.js';
 import { addFile } from './over-words-fixture.js';
-import { GARDEN_TALK, gardenFiles, presenterTake, spokenTalk } from './over-words-media.js';
+import { GARDEN_TALK, gardenFiles, presenterScan, presenterTake, spokenTalk } from './over-words-media.js';
 
 const SHOTS = process.env.ASM_SHOTS_DIR ?? '';
 const skip = skipUnlessFfmpeg() || (process.platform !== 'win32' && 'needs the voice of Windows') || (!SHOTS && 'only where its video is kept (ASM_SHOTS_DIR)');
@@ -37,7 +37,7 @@ test('from a new recording to the finished video: each file stands over exactly 
   const { contentId } = createRecording(db, settings, { title: 'My garden on one page', language: 'hinglish' });
   const takeId = newId('ast');
   db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at, meta_json) VALUES (?, 'take_video', ?, 'recording.mp4', ?, 'user_upload', 'owned', '[]', 1, ?, ?, ?)",
-    takeId, take, await sha256File(take), contentId, nowIso(), JSON.stringify({ takeLook: { seconds }, transcript: { source: 'made up', method: 'asr', clock: 'file', words: talk.words } }));
+    takeId, take, await sha256File(take), contentId, nowIso(), JSON.stringify({ takeLook: { seconds }, takeFace: presenterScan(seconds), transcript: { source: 'made up', method: 'asr', clock: 'file', words: talk.words } }));
   startRecordingEdit(db, contentId);
   const files = await gardenFiles(path.join(dir, 'files'));
   const kinds = { planner: 'screen_recording', list: 'screenshot', sprouts: 'stock_video' };
