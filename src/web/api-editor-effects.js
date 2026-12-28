@@ -6,7 +6,8 @@
 import { z } from 'zod';
 import { invalid } from '../core/errors.js';
 import { currentVersion, getItem } from '../content/store.js';
-import { sceneBeats } from '../media/beats.js';
+import { captionLinesOf } from '../content/caption-words.js';
+import { pointAsShown, sceneBeats } from '../media/beats.js';
 import { PACING } from '../scripting/pacing.js';
 import { ok, readJson } from './http.js';
 
@@ -18,15 +19,23 @@ const KEPT = `SELECT json_extract(details_json, '$.key') AS key FROM audit_log W
 
 const dismissedOf = (db, contentId) => db.all(KEPT, PACING.auditWindowRows, ACTION, contentId).map((r) => r.key);
 
-/** The words this video pops up over him, with their point (src/media/beats.js picks them for the video too). */
-const popupsOf = (pkg) => (pkg?.scenes ?? []).flatMap((scene) => (scene.visual ? sceneBeats(scene) : scene.beats ?? []).map((b) => ({ sceneId: scene.id, word: b.word })));
+/** The words this video pops up over him, with their point (src/media/beats.js picks them for the video too, of the words its captions show). */
+function popupsOf(db, pkg) {
+  const sceneOf = new Map((pkg?.takePlan?.lines ?? []).map((l) => [l.id, l.sceneId]));
+  const rows = pkg ? captionLinesOf(db, pkg)?.lines ?? [] : [];
+  return (pkg?.scenes ?? []).flatMap((scene) => {
+    const mine = rows.filter((r) => sceneOf.get(r.id) === scene.id);
+    const words = mine.filter((r) => !r.hide && !r.rest).flatMap((r) => r.text.split(' ')).map((text) => ({ text }));
+    return (scene.visual ? sceneBeats(pointAsShown(scene, mine.length ? words : null).scene) : scene.beats ?? []).map((b) => ({ sceneId: scene.id, word: b.word }));
+  });
+}
 
 export function registerEditorEffects(router, { db }) {
   const base = '/api/content/:id/editor/effects';
 
   router.get(`${base}/suggest`, (_req, res, { id }) => {
     getItem(db, id); // 404 for an unknown video
-    ok(res, { popups: popupsOf(currentVersion(db, id)?.package), dismissed: dismissedOf(db, id) });
+    ok(res, { popups: popupsOf(db, currentVersion(db, id)?.package), dismissed: dismissedOf(db, id) });
   });
 
   router.post(`${base}/dismiss`, async (req, res, { id }) => {

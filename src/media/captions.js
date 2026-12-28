@@ -83,11 +83,13 @@ export function wordTimedCues(chunks, sceneWords, sceneEnd) {
 
 /**
  * The words a caption colours as key terms: the script's pop-up words (each beat's word) and every
- * number, compared without case or punctuation. An empty set when there are none.
+ * number, also one he typed into a caption, compared without case or punctuation. An empty set when there are none.
  */
 export function captionKeyTerms(pkg) {
   const beatWords = (pkg.scenes ?? []).flatMap((s) => (s.beats ?? []).flatMap((b) => words(b.word ?? '')));
-  const numbers = (pkg.scenes ?? []).flatMap((s) => words(s.narration ?? '').filter((w) => /\p{N}/u.test(w)));
+  const { lines, cues } = pkg.editSettings?.captions ?? {};
+  const texts = [...(pkg.scenes ?? []).map((s) => s.narration), ...[...(lines ?? []), ...(cues ?? [])].map((c) => c.text)];
+  const numbers = texts.flatMap((text) => words(text ?? '').filter((w) => /\p{N}/u.test(w)));
   return new Set([...beatWords.filter((w) => keyOf(w).length >= 3), ...numbers].map(keyOf).filter(Boolean));
 }
 

@@ -75,6 +75,9 @@ test('captionKeyTerms and buildAss: the script\'s pop-up words and numbers are c
   const pkg = { scenes: [{ narration: 'July 18 ko Claude ne police ko fake tip bheji.', beats: [{ word: 'fake tip' }, { word: 'Police' }, { word: 'ne' }] }] };
   const keys = captionKeyTerms(pkg);
   assert.deepEqual([...keys].sort(), ['18', 'fake', 'police', 'tip']);
+  const typed = { ...pkg, editSettings: { captions: { lines: [{ lineId: 's:0', was: 'x', from: 'x', text: 'Claude Haiku 4.5 ne 140 bug pakde.' }, { lineId: 's:1', was: 'y', hide: true }] } } };
+  assert.deepEqual([...captionKeyTerms(typed)].sort(), ['140', '18', '45', 'fake', 'police', 'tip'], 'the numbers he typed in a caption too');
+  assert.ok(captionKeyTerms({ ...pkg, editSettings: { captions: { cues: [{ start: 0, end: 1, text: '35 din mein' }] } } }).has('35'));
   const settings = structuredClone(defaultSettings());
   const frame = { w: 900, captionBottom: 1500 };
   // Caption colours are their own (24 Oct: white words, the spoken word yellow, key words cyan), not the brand colours.

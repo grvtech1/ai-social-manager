@@ -20,11 +20,13 @@ const sizeFor = (name, settings) => Math.min(SIZE_LIMITS.max, Math.max(SIZE_LIMI
 
 /** A word without its case and its marks, as the render compares the words it colours. */
 export const keyOf = (text) => String(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-/** The words the video colours by itself: the pop-up words of the script and every number (src/media/captions.js captionKeyTerms). */
+/** The words the video colours by itself: the pop-up words of the script and every number, also one he typed into a caption (src/media/captions.js captionKeyTerms). */
 function keyWords(pkg) {
   const scenes = pkg?.scenes ?? [];
   const pops = scenes.flatMap((s) => (s.beats ?? []).flatMap((b) => wordsIn(b.word))).filter((w) => keyOf(w).length >= 3);
-  const numbers = scenes.flatMap((s) => wordsIn(s.narration).filter((w) => /\p{N}/u.test(w)));
+  const { lines, cues } = pkg?.editSettings?.captions ?? {};
+  const texts = [...scenes.map((s) => s.narration), ...[...(lines ?? []), ...(cues ?? [])].map((c) => c.text)];
+  const numbers = texts.flatMap((text) => wordsIn(text).filter((w) => /\p{N}/u.test(w)));
   return new Set([...pops, ...numbers].map(keyOf).filter(Boolean));
 }
 

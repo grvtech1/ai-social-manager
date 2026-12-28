@@ -3,7 +3,8 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { composeOrWithout, drawFootage, drawOver, muxOrWithout, planOn, planRenderFootage, stampSpans, withoutCardSounds, zonesOf } from '../src/media/footage-effects.js';
+import { composeOrWithout, drawFootage, drawOver, muxOrWithout, placedSpans, planOn, planRenderFootage, stampSpans, withoutCardSounds, zonesOf } from '../src/media/footage-effects.js';
+import { standingBeats } from '../src/media/beats.js';
 import { WORDS, anchor } from './footage-fx-helpers.js';
 import { renderFootageParts } from '../src/media/footage-render.js';
 import { INTERMEDIATE } from '../src/media/render-files.js';
@@ -92,6 +93,36 @@ test('a face that could not be measured gets no stamp or number tag: their place
   assert.deepEqual(made.parts.map((p) => p.id), ['fx3']);
   assert.deepEqual(made.notes.filter((n) => !n.drawn).map((n) => [n.id, n.effect]), [['fx1', 'stamp'], ['fx2', 'tag']]);
   for (const n of made.notes.filter((x) => !x.drawn)) assert.match(n.message, /face could not be measured/);
+});
+
+const CLIP = { frames: 450, presenter: true, zooms: [], splits: [] };
+const his = (effect, firstWord, lastWord = firstWord, params = {}) => ({ id: 'fx1', effect, v: 1, anchor: anchor(firstWord, lastWord), params });
+
+test('the seconds in which something he placed stands: longer than it is drawn, none for a move of the camera', () => {
+  for (const [effect, params] of [['stamp', { word: 'NEVER' }], ['tag', {}]]) {
+    const one = his(effect, 10, 11, params);
+    const [[from, to]] = placedSpans(WORDS, [one]);
+    const drawn = planOn({ shape: SHAPE, words: WORDS, effects: [one], clip: CLIP }).parts[0];
+    assert.ok(from < drawn.startFrame / 30 && to >= (drawn.startFrame + drawn.frames) / 30, `${effect}: ${from} to ${to}`);
+    assert.ok(to - from < drawn.frames / 30 + 1, `${effect}: no longer than it has to be`);
+  }
+  const page = placedSpans(WORDS, [his('page', 10, 11, { hold: 6 })]);
+  assert.ok(page[0][1] >= 3 + 6, 'a page stays as long as he set');
+  assert.equal(placedSpans(WORDS, ['marker', 'circle', 'wallpage', 'wallword'].map((e) => his(e, 10))).length, 4);
+  assert.deepEqual(placedSpans(WORDS, ['zoom', 'snap', 'push', 'whip'].map((e) => his(e, 10))), []);
+  assert.deepEqual(placedSpans(WORDS, [his('stamp', 90, 91, { word: 'CUT' })]), [], 'its words are not in the video');
+});
+
+test('his stamp is never left out for a pop-up of the app: the pop-up is', () => {
+  const stamp = his('stamp', 10, 11, { word: 'NEVER' });
+  const pops = [[2.9, 5.5], [8, 10]].map(([start, end]) => ({ beat: { word: '140', text: '140 bug', kind: 'number' }, start, end, scene: 1 }));
+  const room = { x: 0, y: 200, w: 1080, h: 1000 };
+  const plan = (list) => planOn({ shape: SHAPE, words: WORDS, effects: [stamp], clip: CLIP, overlays: list.map(({ start, end }) => ({ x: 0, y: 200, covers: room, start, end })) });
+  assert.match(plan(pops).notes[0].message, /no free place/, 'standing there it takes the place of the stamp');
+  const beside = standingBeats(pops, placedSpans(WORDS, [stamp]));
+  assert.deepEqual(beside.map((p) => p.start), [8]);
+  assert.deepEqual(plan(beside).notes.filter((n) => !n.drawn), []);
+  assert.equal(plan(beside).parts.length, 1);
 });
 
 test('a stamp moves away from a pop-up over the place it would take', () => {

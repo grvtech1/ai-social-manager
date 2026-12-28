@@ -119,6 +119,10 @@ test('the words the video colours by itself are the same ones, and none when Set
   const pkg = { scenes: [{ narration: 'A tree of 3.5 lakh leaves, (12) of them red.', beats: [{ word: 'Leaves' }, { word: 'on' }] }, { narration: 'No number here.' }] };
   assert.deepEqual(captionStyle(pkg, DEFAULTS).keys, captionKeyTerms(pkg));
   assert.ok(captionStyle(pkg, DEFAULTS).keys.has('35'));
+  // the numbers he typed in a caption, and those of a list made by hand
+  const typed = { ...pkg, editSettings: { captions: { lines: [{ lineId: 'a:0', was: 'x', from: 'x', text: 'Exactly 140 leaves' }, { lineId: 'a:1', was: 'y', hide: true }], cues: [{ start: 0, end: 1, text: '28 September' }] } } };
+  assert.deepEqual(captionStyle(typed, DEFAULTS).keys, captionKeyTerms(typed));
+  for (const n of ['35', '140', '28']) assert.ok(captionStyle(typed, DEFAULTS).keys.has(n), n);
   assert.equal(captionStyle(pkg, withCaptions({ keyTerms: false })).keys.size, 0);
   assert.equal(captionStyle(pkg, DEFAULTS).colours.key, DEFAULTS.production.captions.colors.key);
 });

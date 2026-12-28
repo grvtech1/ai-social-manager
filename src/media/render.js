@@ -21,7 +21,7 @@ import { cachedStage, makeRoomForRender } from './stage-cache.js';
 import { jobSignal } from '../core/job-context.js';
 import { studioClip, studioMatteOf, studioPlacement, studioStats, STUDIO_PIPELINE_VERSION } from './matte.js';
 import { activeArea, cropToArea } from './active-area.js';
-import { BEAT_FPS, beatBottom, beatFrames, depthTitle, placeBeats, sceneBeats, stoppedCounting } from './beats.js';
+import { BEAT_FPS, beatBottom, beatFrames, depthTitle, placeBeats, pointAsShown, sceneBeats, standingBeats, stoppedCounting } from './beats.js';
 import { faceExtentForCue, silhouette } from './silhouette.js';
 import { withEditSettings, editedCaptionCues } from './edit-settings.js';
 import { projectedCaptionPackage } from '../content/caption-anchor-context.js';
@@ -39,7 +39,7 @@ import { darkLevel } from './haze.js';
 import { applyScriptWords, hearRecording, markersFromPauses, timeFromHeard } from './timing.js';
 import { keytermsFrom } from './asr-deepgram.js';
 import { savedTranscript } from './transcript.js';
-import { busyOf, drawFootage, footageFingerprint, composeOrWithout, drawOver, muxOrWithout, footageNotes, footageSoundTimes, footageState, hardEdges, ownPagesShown, planRenderFootage, shownOverlays, stampSpans, withoutCardSounds } from './footage-effects.js';
+import { busyOf, drawFootage, footageFingerprint, composeOrWithout, drawOver, muxOrWithout, footageNotes, footageSoundTimes, footageState, hardEdges, hisSpans, ownPagesShown, planRenderFootage, shownOverlays, stampSpans, withoutCardSounds } from './footage-effects.js';
 import { measureHim } from './footage-face.js';
 import { himFor, WALL_SHOT } from './cutout/him.js';
 import { effectsOf } from '../content/edit-effects.js';
@@ -85,8 +85,8 @@ import { cardStyleId, styleOfSettings, withCardStyle } from './card-style.js';
 import { cachedClip } from './clip-cache.js';
 import { joinedCuts } from './assemble.js';
 import { dropIntermediates } from './render-files.js';
-import { cardsAllowed, insertCardBox, insertCards, insertDrawState, skippedInserts, solidTestCard } from './insert-overlay.js';
-import { assertFilesHere, assertFilesShow, drawOverWords, NO_RUNS, overRows, overState, planOver, quietUnder, secondsOfRuns } from './over-draw.js';
+import { cardsAllowed, clipGeometry, drawableInserts, insertCardBox, insertCards, insertDrawState, skippedInserts, solidTestCard } from './insert-overlay.js';
+import { assertFilesHere, assertFilesShow, drawOverWords, NO_RUNS, overRows, overRuns, overState, planOver, quietUnder, secondsOfRuns } from './over-draw.js';
 import { seamCues, seamOf } from './over-captions.js';
 import { LOCKED_STATES } from './locked-states.js';
 import { joinedCaptionWords, presenterHasCutWords } from '../content/caption-words.js';
@@ -1579,8 +1579,6 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       const wordTimes = sceneScriptWords && !transcriptFits ? relWords(sceneScriptWords, t) : audio.words ? relWords(audio.words[i], t) : null;
       const times = revealTimes(visual, scene.narration, audio.speech[i], full.steps, wordTimes);
       const stepSvg = (k) => (k === times.length - 1 ? full.svg : sceneSvg({ visual, settings, sourceLine, asset, reveal: k + 1, frame: sceneFrame }).svg);
-      // The words of this point with their times in the video (for pop-ups landing on a word).
-      const sceneWords = (sceneScriptWords && !transcriptFits ? sceneScriptWords : audio.words?.[i]) ?? null;
       let sceneBeatCount = 0;
       if (opensWithFace(face, i, scene) && !splitHere) {
         // The opening point: your face plus the hook line: set big behind your head when your
@@ -1608,8 +1606,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
           }
           busy.push([t + times[0], t + duration]);
         }
-        // Otherwise the key words, numbers and steps pop up as they are said, above your head.
-        const placed = placeBeats(beatsSaid(sceneBeats(scene), audio.timing?.cutLines ?? [], scene.id), { narration: scene.narration, start: t, end: t + duration, words: sceneWords, busy });
+        // Otherwise the key words, numbers and steps pop up as they are said, above your head: the words the captions show.
+        const point = pointAsShown(scene, shownWords[i]);
+        const placed = placeBeats(beatsSaid(sceneBeats(point.scene), audio.timing?.cutLines ?? [], scene.id), { narration: point.scene.narration, start: t, end: t + duration, words: point.words, busy });
         beatPlans.push(...placed.map((p) => ({ ...p, scene: i })));
         sceneBeatCount = placed.length;
       } else {
@@ -1721,10 +1720,13 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       const place = lifted ? { shift: 0, faceY: lifted.faceY } : measuredFaceY !== null ? { shift: 0, faceY: measuredFaceY } : { shift: facePlace.shift };
       if (over) overPlan = planOver({ pkg, clip: presenterAsset, timings, overlays: faceOverlays, splitWindows, openedAt: isRange ? sceneRange.startsAt : 0, log });
       const overSpans = secondsOfRuns(overPlan.runs);
+      // What he placed himself wins: no pop-up stands beside his files, his text cards or his effects.
+      const cardSpans = insertDraw ? secondsOfRuns(overRuns(clipGeometry(presenterAsset), drawableInserts(pkg)).runs) : [];
+      const pops = standingBeats(beatPlans, [...overSpans, ...cardSpans, ...(footage ? hisSpans({ db, contentId, pkg, asset: presenterAsset, tightened: audio.tightened }) : [])]);
       // Auto punch-in fills the still stretches of what is planned so far (the title's span is known before it is drawn).
       autoPunch = autoPunchIns({
         settings, mode, total, log,
-        events: plannedEvents({ scenes: timings, cutTimes: audio.cutTimes ?? [], overlays: faceOverlays, pops: beatPlans, windows: [...splitWindows, ...overSpans], title: hookPlan ? { start: coldOpenEnd, end: Math.min(hookPlan.end, HOOK_TITLE_SECONDS) } : null }),
+        events: plannedEvents({ scenes: timings, cutTimes: audio.cutTimes ?? [], overlays: faceOverlays, pops, windows: [...splitWindows, ...overSpans], title: hookPlan ? { start: coldOpenEnd, end: Math.min(hookPlan.end, HOOK_TITLE_SECONDS) } : null }),
         starts: sentenceStarts(timings, wordsOf),
         // A full-frame cutaway hides your face: a reframe under it would never be seen.
         covered: [...faceOverlays.filter((o) => o.x === 0 && o.y === 0 && !o.layer && !o.sequence).map((o) => [o.start, o.end]), ...overSpans],
@@ -1789,22 +1791,16 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       const hookOverlays = faceOverlays.slice(beforeHook);
       // The pop-ups: in the space between the top of the frame and your head.
       const zone = insertCardBox({ safeTop: sa.top, headTopY });
-      const stacks = new Map();
-      for (const [n, p] of beatPlans.entries()) {
-        const stack = p.beat.kind === 'check' ? stacks.get(p.scene) ?? [] : [];
-        const next = beatPlans[n + 1];
-        // A checklist stays up between its items (no blink as the next one comes in).
-        const end = p.beat.kind === 'check' && next?.scene === p.scene && next.beat.kind === 'check' ? next.start : p.end;
-        const { frames, hold } = beatFrames(p.beat, { w: zone.w, h: zone.h, colors, stack });
+      for (const [n, { beat, stack, start, end }] of pops.entries()) {
+        const { frames, hold } = beatFrames(beat, { w: zone.w, h: zone.h, colors, stack });
         await writeFrames(`beat_${n}`, frames);
         fs.writeFileSync(path.join(dir, `beat_${n}.png`), await svgToPngAsync(hold));
-        const popEnd = Math.min(end, p.start + frames.length / BEAT_FPS);
-        const bottom = zone.y + beatBottom(p.beat, { w: zone.w, h: zone.h, colors, stack }); // a zoom keeps his hair clear of it
+        const popEnd = Math.min(end, start + frames.length / BEAT_FPS);
+        const bottom = zone.y + beatBottom(beat, { w: zone.w, h: zone.h, colors, stack }); // a zoom keeps his hair clear of it
         const covers = { x: zone.x, y: zone.y, w: zone.w, h: bottom - zone.y };
-        faceOverlays.push({ sequence: { pattern: `beat_${n}_%02d.png` }, x: zone.x, y: zone.y, bottom, covers, start: p.start, end: popEnd, fadeIn: false });
+        faceOverlays.push({ sequence: { pattern: `beat_${n}_%02d.png` }, x: zone.x, y: zone.y, bottom, covers, start, end: popEnd, fadeIn: false });
         if (end > popEnd) faceOverlays.push({ file: path.join(dir, `beat_${n}.png`), x: zone.x, y: zone.y, bottom, covers, start: popEnd, end, fadeIn: false });
-        if (p.beat.kind === 'check') stacks.set(p.scene, [...stack, p.beat.text]);
-        popTimes.push(p.start);
+        popTimes.push(start);
       }
       // moves hook — resolveWordAnchors uses moveSpoken (built above, before this block)
       // to map anchor.wordIdx back to a real video time.
@@ -1873,7 +1869,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       if (fx) fx = await drawOver(fx, (state) => alone(() => drawFootage(state, 'over', { joined: path.join(dir, 'video.mp4') }, { dir, log, draw: footageSeams.draw, stage: keep })), composePicture);
       if (lifted) log(`your face sits high in the frame: you were placed ${lifted.lift}px lower in the studio so the cards stay above your eyes`);
       else if (facePlace.shift && measuredFaceY === null) log(`your face sits high in the frame: picture pushed down ${facePlace.shift}px so the cards stay above your eyes`);
-      log(`face-first video encoded: ${mode} clip full frame, ${beatPlans.length} pop-up(s)${depthUsed ? ', opening title behind your head' : ''}${mixed ? `, ${splitWindows.length} split point(s)` : ''}${coldOpenTimings ? `, cold open ${coldOpenTimings.end.toFixed(1)}s` : ''} (${total.toFixed(1)}s of video in ${Math.round((Date.now() - tScenes) / 1000)}s)`);
+      log(`face-first video encoded: ${mode} clip full frame, ${pops.length} pop-up(s)${depthUsed ? ', opening title behind your head' : ''}${mixed ? `, ${splitWindows.length} split point(s)` : ''}${coldOpenTimings ? `, cold open ${coldOpenTimings.end.toFixed(1)}s` : ''} (${total.toFixed(1)}s of video in ${Math.round((Date.now() - tScenes) / 1000)}s)`);
     } else if (split) {
       // The presenter strip encodes alongside the clip half; two clip encodes at a time keep
       // memory in check on an 8 GB laptop.

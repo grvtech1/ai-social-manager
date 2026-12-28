@@ -3,8 +3,10 @@
 // Which beats: the scene's own, else from its visual (a stat counts up, a list or steps tick off,
 // a short title pops) and the words stressed in the delivery cue. When: on the spoken word. How
 // they look: a short pop-in (or count-up) drawn as SVG frames, then held until the next beat.
+import { autoCue } from '../content/delivery.js';
 import { cueWords } from '../content/package-schema.js';
 import { isVerb } from '../qc/spoken.js';
+import { bigNumbers, isDated, joinFigures } from './big-number.js';
 import { fitText, measure } from './fonts.js';
 
 export const BEAT_FPS = 30;
@@ -42,11 +44,13 @@ export function stressedWords(cue) {
   return out.filter((s) => s.word);
 }
 
-/** A beat from a stressed word: the word itself, or with its next word when it means little alone. */
+/** Whether these words stand in the text as they are, one after the other. */
+const says = (text, part) => ` ${norm(text)} `.includes(` ${norm(part)} `);
+
+/** A beat from a stressed word: the word itself, or with its next word when it means little alone. A number pops by its own rule (big-number.js). */
 function stressBeat({ word, next }) {
   const w = norm(word);
-  if (!w || SKIP.has(w) || isVerb(w)) return null;
-  if (NUMBER.test(word)) return { word, text: next ? `${word} ${next}` : word, kind: 'number' };
+  if (!w || SKIP.has(w) || isVerb(w) || NUMBER.test(word)) return null;
   const text = (NEEDS_NEXT.has(w) && next ? `${word} ${next}` : word).replace(/[.,!?;:]+$/, '');
   return text.length > 28 ? null : { word, text, kind: 'keyword' };
 }
@@ -64,6 +68,22 @@ function anchorFor(text, narration) {
 }
 
 const upper = (s) => String(s).toUpperCase();
+
+/**
+ * A point as its captions show it: { scene, words }. words: [{ text, start, end }] (shown-words.js), or null when nothing was measured. What pops up over
+ * him is made of these words, never of what he was heard saying: the cue the app wrote for the heard words is written again, and a headline that only
+ * repeats them goes. The same point when its captions are the script's words.
+ */
+export function pointAsShown(scene, words) {
+  if (!words) return { scene, words };
+  const joined = joinFigures(words);
+  const narration = joined.map((w) => w.text).join(' ');
+  if (narration === joinFigures(tokens(scene.narration).map((text) => ({ text }))).map((w) => w.text).join(' ')) return { scene, words: joined };
+  const { visual, delivery } = scene;
+  const gone = visual?.headline && says(scene.narration, visual.headline) && !says(narration, visual.headline);
+  const cue = delivery?.cue === autoCue(scene.narration) ? autoCue(narration) : delivery?.cue;
+  return { words: joined, scene: { ...scene, narration, ...(gone ? { visual: { ...visual, headline: '' } } : {}), ...(cue ? { delivery: { ...delivery, cue } } : {}) } };
+}
 
 /** Beats derived from a scene when it has none of its own (never more than three). */
 export function autoBeats(scene) {
@@ -91,15 +111,13 @@ export function autoBeats(scene) {
     const word = anchorFor(v.headline, scene.narration);
     if (word) add({ word, text: v.headline, kind: 'keyword' });
   }
-  // Numbers said aloud ("80 se zyada", "3 checks") pop as numbers.
-  const said = tokens(scene.narration);
-  said.forEach((t, i) => {
-    if (NUMBER.test(t) && norm(t)) add({ word: norm(t), text: `${t.replace(/[,.!?:;]+$/, '')}${said[i + 1] && !NUMBER.test(said[i + 1]) ? ` ${said[i + 1].replace(/[^\p{L}\p{N}+%-]/gu, '')}` : ''}`.slice(0, 28), kind: 'number' });
-  });
+  // Of the numbers said aloud only those that are the point ("80 languages", "₹500") pop.
+  const said = joinFigures(tokens(scene.narration).map((text) => ({ text }))).map((w) => w.text);
+  for (const { at, text } of bigNumbers(said)) add({ word: said[at].replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''), text, kind: 'number' });
   // Lists already give this point its pop-ups; otherwise one stressed word per sentence (two at most).
   if (!out.some((b) => b.kind === 'check')) {
     const room = out.length ? 1 : 2;
-    for (const b of stressedWords(scene.delivery?.cue).map(stressBeat).filter(Boolean).slice(0, room)) add(b);
+    for (const b of stressedWords(scene.delivery?.cue).map(stressBeat).filter((b) => b && says(scene.narration, b.text)).slice(0, room)) add(b);
   }
   return out;
 }
@@ -120,7 +138,7 @@ export function placeBeats(beats, { narration, start, end, words = null, busy = 
   const plain = norm(narration);
   let charCursor = 0;
   for (const beat of beats) {
-    const anchor = norm(beat.word).split(' ')[0];
+    const anchor = norm(tokens(beat.word)[0] ?? ''); // "2.5" and "1,200" are one word
     if (!anchor) continue;
     let t = null;
     if (said) {
@@ -148,6 +166,25 @@ export function placeBeats(beats, { narration, start, end, words = null, busy = 
   return placed.map((p, i) => ({ ...p, end: Math.min(placed[i + 1] ? placed[i + 1].start - 0.06 : end - 0.05, p.start + BEAT_MAX_HOLD) })).filter((p) => p.end - p.start >= 0.5);
 }
 
+/** Seconds a pop-up is up at least before something of his, to be read. */
+const READ = 1;
+const APART = 0.1; // seconds between a pop-up and something of his
+
+/**
+ * The pop-ups as they stand in the video: a checklist stays up between its items (no blink as the next one comes in) and keeps the earlier ones (`stack`). None is
+ * up together with what he placed on the picture himself (`his`: [[from, to]] in seconds): it leaves just before, or stays out when it could not be read.
+ */
+export function standingBeats(plans, his = []) {
+  const isStep = (p, scene) => p?.beat.kind === 'check' && p.scene === scene;
+  return plans.map((p, n) => (isStep(p, p.scene)
+    ? { ...p, stack: plans.slice(0, n).filter((q) => isStep(q, p.scene)).map((q) => q.beat.text), end: isStep(plans[n + 1], p.scene) ? plans[n + 1].start : p.end }
+    : p)).flatMap((p) => {
+    const first = Math.min(...his.filter(([from, to]) => p.start < to && from < p.end).map(([from]) => from));
+    if (first === Infinity) return [p];
+    return first - APART - p.start >= READ ? [{ ...p, end: first - APART }] : [];
+  });
+}
+
 // ── Drawing ─────────────────────────────────────────────────────────────────────────────────
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -170,7 +207,7 @@ const UNIT = /^\s?(?:%|(?:x|k|m|b|l|cr|lakh|crore|million|billion)\b)/i;
  * ("10-15") another fact would be on screen ("1 mahine" before "2 mahine"), so those only pop.
  */
 function countsUp(f) {
-  if (!f || f.value < COUNT_FROM || !MONEY_OR_SIGN.test(f.prefix) || /[0-9]/.test(f.suffix)) return false;
+  if (!f || f.value < COUNT_FROM || !MONEY_OR_SIGN.test(f.prefix) || /[0-9]/.test(f.suffix) || isDated(f.suffix)) return false;
   const named = f.prefix !== '' || UNIT.test(f.suffix);
   return named || (f.decimals === 0 && (f.grouped || f.value < 1900 || f.value >= 2100));
 }
@@ -199,7 +236,7 @@ function beatBody(beat, { w, h, colors, shown = null, stack = [], fresh = 1 }) {
   const cx = w / 2;
   const maxWidth = w - 40;
   if (beat.kind === 'number') {
-    const fit = fitText(beat.text, { maxSize: 230, minSize: 90, weight: 800, maxWidth, maxLines: 1 }); // sized for the final number, so it does not jump as digits come
+    const fit = fitText(beat.text, { maxSize: 230, minSize: 64, weight: 800, maxWidth, maxLines: 1 }); // sized for the final number, so it does not jump as digits come
     const line = shown ? shown.split(/\s+/).slice(0, fit.lines[0].split(' ').length).join(' ') : fit.lines[0];
     const label = beat.label ? fitText(upper(beat.label), { maxSize: 56, minSize: 34, weight: 700, maxWidth, maxLines: 2 }) : null;
     const blockH = fit.size + (label ? 24 + label.lines.length * label.size * 1.05 : 0);

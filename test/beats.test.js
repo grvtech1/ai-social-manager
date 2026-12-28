@@ -11,7 +11,7 @@ import { ffmpegVersion } from '../src/media/ffmpeg.js';
 import { decodeRgba } from '../src/media/page-pixels.js';
 import { fingerprintFixes, renderSettings } from '../src/media/render.js';
 import { svgToPng } from '../src/media/slides.js';
-import { autoBeats, beatFrames, parseFigure, placeBeats, sceneBeats, stressedWords } from '../src/media/beats.js';
+import { autoBeats, beatFrames, parseFigure, placeBeats, pointAsShown, sceneBeats, standingBeats, stressedWords } from '../src/media/beats.js';
 import { sceneSchema } from '../src/content/package-schema.js';
 import { measure } from '../src/media/fonts.js';
 
@@ -135,6 +135,64 @@ test('a video with a number that no longer counts up is made fresh once; every o
   const print = (fix) => renderSettings(settings, null, pkg('Aur 2 mahine.'), null, null, null, false, null, null, fix);
   assert.equal('popUps' in print({}), false);
   assert.equal(print({ pops: true }).popUps, 1);
+});
+
+test('a number pops only when it is the point, with its noun', () => {
+  const title = { type: 'title', headline: 'Ek lambi si heading jo pop nahi hoti' };
+  assert.deepEqual(autoBeats(scene('Ye 80 languages mein milta hai.', title)), [{ word: '80', text: '80 languages', kind: 'number' }]);
+  assert.deepEqual(autoBeats(scene('Claude Haiku 4 .5 ka testing 28 September ko shuru hua.', title)), []);
+  assert.deepEqual(autoBeats(scene('Aaj *18* July hai.', title, 'Aaj *18* July hai.')), [], 'a stressed date is still a date');
+});
+
+test("a recording's pop-ups are made of the words its captions show, never of what it was heard saying", () => {
+  const heard = 'Anekseptebal vepsait. Usne 14 bag pakde. 21, 28 saptamabar ko.';
+  const point = scene(heard, { type: 'title', headline: 'Anekseptebal vepsait.' }, '*Anekseptebal* vepsait. // Usne 14 bag *pakde*. // 21, 28 *saptamabar* ko.');
+  const words = 'Unacceptable website. Usne 140 bug pakde. 28 September ko.'.split(' ').map((text, i) => ({ text, start: 10 + i, end: 10.8 + i }));
+  const shown = pointAsShown(point, words);
+  const beats = sceneBeats(shown.scene);
+  assert.ok(beats.some((b) => b.kind === 'number' && b.text === '140 bug'));
+  assert.doesNotMatch(beats.map((b) => `${b.word} ${b.text}`).join(' '), /anek|vepsait|bag|saptam|28/i);
+  assert.ok(beats.some((b) => b.kind === 'keyword'), 'the words he corrected can pop');
+  const placed = placeBeats(beats, { narration: shown.scene.narration, start: 10, end: 20, words: shown.words });
+  assert.equal(placed.find((p) => p.beat.text === '140 bug').start, 13 - 0.08, 'on the word that is said');
+  assert.equal(pointAsShown(point, null).scene, point, 'nothing measured: the script');
+  const same = heard.split(' ').map((text, i) => ({ text, start: i, end: i + 0.5 }));
+  assert.equal(pointAsShown(point, same).scene, point, 'the same words: the same point');
+});
+
+test('a word stressed in the script pops only while the captions still show it', () => {
+  const point = scene('Ye rule simple hai. Bas test chalao.', { type: 'cta', headline: 'x' }, 'Ye rule *simple* hai. // Bas *test* chalao.');
+  assert.deepEqual(autoBeats(point).map((b) => b.text), ['simple', 'test']);
+  const words = 'Ye rule aasaan hai. Bas test chalao.'.split(' ').map((text) => ({ text }));
+  assert.deepEqual(autoBeats(pointAsShown(point, words).scene).map((b) => b.text), ['test']);
+});
+
+test('a number with a point or a comma pops on its own word', () => {
+  const words = ['Pehle', '1', 'baar', 'suno,', 'phir', '1,200', 'log', 'aur', '2.5', 'ghante.'].map((text, i) => ({ text, start: i, end: i + 0.9 }));
+  const narration = words.map((w) => w.text).join(' ');
+  const placed = placeBeats([{ word: '1,200', text: '1,200 log', kind: 'number' }, { word: '2.5', text: '2.5 ghante', kind: 'number' }], { narration, start: 0, end: 10, words });
+  assert.deepEqual(placed.map((p) => Math.round((p.start + 0.08) * 100) / 100), [5, 8]);
+});
+
+test('a date never counts up, whoever wrote it', () => {
+  for (const text of ['28 September', '18 JULY', '28 saptamabar', '28th', '11 baje', '15 अगस्त']) assert.equal(beatFrames(number(text), { w: 936, h: 265, colors }).frames.length, 6, text);
+});
+
+test('what he placed himself stands alone: a pop-up leaves before it, or stays out', () => {
+  const pop = (text, start, end, extra = {}) => ({ beat: { word: text, text, kind: 'keyword' }, start, end, scene: 1, ...extra });
+  const texts = (list) => list.map((p) => [p.beat.text, p.start, Math.round(p.end * 100) / 100]);
+  const plans = [pop('one', 1, 3), pop('two', 4, 6), pop('three', 7, 9)];
+  assert.deepEqual(texts(standingBeats(plans)), [['one', 1, 3], ['two', 4, 6], ['three', 7, 9]]);
+  assert.deepEqual(texts(standingBeats(plans, [[5.5, 7.5]])), [['one', 1, 3], ['two', 4, 5.4]], 'long enough to be read before it; then out');
+  assert.deepEqual(texts(standingBeats(plans, [[1.5, 3.5]])), [['two', 4, 6], ['three', 7, 9]], 'too short to be read: not shown');
+  assert.deepEqual(texts(standingBeats(plans, [[3, 4]])), texts(plans), 'beside it is no matter');
+});
+
+test('a checklist stays up between its items, and a step left out for his effect is still in the list after it', () => {
+  const step = (text, start, end, scene = 1) => ({ beat: { word: text, text, kind: 'check' }, start, end, scene });
+  const plans = [step('A', 1, 2.4), step('B', 4, 5.4), step('C', 7, 9), step('D', 11, 12, 2)];
+  assert.deepEqual(standingBeats(plans).map((p) => [p.beat.text, p.end, p.stack]), [['A', 4, []], ['B', 7, ['A']], ['C', 9, ['A', 'B']], ['D', 12, []]]);
+  assert.deepEqual(standingBeats(plans, [[3.5, 6]]).map((p) => [p.beat.text, p.end, p.stack]), [['A', 3.4, []], ['C', 9, ['A', 'B']], ['D', 12, []]]);
 });
 
 test('a checklist with long items shrinks to fit the width, so no line runs off the right edge', () => {
