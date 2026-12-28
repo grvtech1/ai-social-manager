@@ -1,0 +1,18 @@
+// The words of Check's answer in one line and of the ways from a check to where it is put right. Kept apart from en.js (that file is at its
+// size limit). Simple English, no Hinglish, no emoji. Pure: no imports.
+export const VERDICT = Object.freeze({
+  stops: Object.freeze({ one: '1 thing stops it', many: '{n} things stop it' }),
+  look: Object.freeze({ one: '1 thing to look at', many: '{n} things to look at' }),
+  both: '{stops}, {n} more to look at',
+  ready: 'Ready to post',
+  readySay: 'The app found nothing wrong. Watch it once, then approve it.',
+  quiet: 'Look for yourself',
+});
+
+export const WAYS = Object.freeze({
+  edit: 'Open it in Edit',
+  script: 'Open the script',
+  pictures: 'Open the pictures',
+  captions: 'Open the captions',
+  post: 'Open the post words',
+});

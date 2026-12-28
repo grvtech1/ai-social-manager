@@ -94,7 +94,7 @@ test('Check: the button says where, in the app’s words only; a check without a
     check('hook.first_change', 'pass', 'The first change is at 0.2 s (wanted: within 0.5 s).'),
   ]);
   const row = (id) => m.match(new RegExp(`<li data-check="${id}"[\\s\\S]*?</li>`))[0];
-  assert.match(row('critic.word_ends'), /<button type="button" class="btn sm" data-play="22.7" aria-label="Play it at 0:22: A word is cut off at the end">.*Play it at 0:22<\/button>/);
+  assert.match(row('critic.word_ends'), /<button type="button" class="btn sm" data-play="22.7" aria-label="Play it at 0:22: A word may be cut off">.*Play it at 0:22<\/button>/);
   assert.deepEqual([...row('critic.static_stretch').matchAll(/data-play="([\d.]+)"/g)].map((x) => x[1]), ['3.1', '7.3']);
   assert.doesNotMatch(row('motion.still_run'), /button/);
   assert.doesNotMatch(row('hook.first_change'), /button/);
@@ -120,7 +120,7 @@ test('a check in the Approve box has its button beside the tick, outside the lab
   assert.match(m, /<\/label><span class="rv-plays"><button type="button" class="btn sm" data-play="5"/);
   assert.equal(m.match(/data-play/g).length, 1);
   assert.equal(m.match(/type="checkbox"/g).length, 2);
-  assert.match(m, new RegExp(`I checked it: ${CHECK_NAMES['critic.cover']}</span></label>`));
+  assert.match(m, new RegExp(`I checked it: ${CHECK_NAMES['critic.cover']}<small class="rv-reason">[^<]+</small></span></label>`));
   assert.doesNotMatch(m, /Look at the picture/);
 });
 

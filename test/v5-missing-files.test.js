@@ -45,6 +45,6 @@ test('Check with the video: it stands first in "worth a look", once, with a link
   assert.deepEqual(warn(m).map((c) => c.id), ['files.no_words', 'audio.loudness']);
   assert.equal(m.firstOpen, null);
   const markup = String(problemsView(m));
-  assert.match(markup, /not in this video\. It is called b\.mp4\.<\/span><a class="btn sm" href="#\/edit\/c1">Open Edit<\/a>/);
+  assert.match(markup, /not in this video\. It is called b\.mp4\.<\/span><\/span><span class="rv-ways"><a class="btn sm" href="#\/edit\/c1">Open Edit<\/a>/);
   assert.deepEqual(warn(reviewModel(d(null))).map((c) => c.id), ['audio.loudness']);
 });

@@ -15,7 +15,7 @@ export const CHECK_NAMES = Object.freeze({
   'video.format': 'The video format is right',
   'video.faststart': 'The video starts playing quickly online',
   'video.size': 'The file size is within limits',
-  'video.duration': 'The length is within limits',
+  'video.duration': 'The length is inside your own target',
   'video.stream_durations': 'Sound and picture end together',
   'video.black_frames': 'No black frames',
   'quality.numbers': 'The picture quality numbers are good',
@@ -55,7 +55,8 @@ export const CHECK_NAMES = Object.freeze({
   'moves.warnings': 'Effects are placed correctly',
   'pages.highlights': 'Highlights sit on the right pages',
   'look.applied': 'Your look is used',
-  'recording.quality': 'Your recording has good light, focus and sound',
+  'recording.quality': 'Your recording has good light and sound',
+  'recording.unheard': 'Everything you said has words',
   // The opening.
   'hook.matches': 'The opening line starts the video',
   'hook.formula': 'The opening line is worded well',
@@ -63,7 +64,7 @@ export const CHECK_NAMES = Object.freeze({
   'hook.early_value': 'The value comes early',
   'hook.opener_style': 'The opening style is right',
   'hook.rehook': 'A second pull comes early in the video',
-  'hook.title_words': 'The opening uses words from the title',
+  'hook.title_words': 'The line on screen is short enough',
   'hook.first_frame': 'The first picture grabs attention',
   'hook.first_change': 'The picture changes early',
   // Words and story.
@@ -76,7 +77,7 @@ export const CHECK_NAMES = Object.freeze({
   'content.language': 'The language is right for the channel',
   'content.repeat_story': 'The story is not a repeat of an earlier video',
   'content.links': 'Links are safe to show',
-  'critic.story': 'No script line is missing',
+  'critic.story': 'Every line you kept is in the video',
   'writing.human': 'The script sounds like a person',
   'writing.rhythm': 'Lines vary like real speech',
   'writing.spoken': 'Every line sounds finished when spoken',
@@ -131,7 +132,7 @@ export const FAULT_NAMES = Object.freeze({
   'video.format': 'The video format is wrong',
   'video.faststart': 'The video will start slowly online',
   'video.size': 'The file is too big',
-  'video.duration': 'The video is too short or too long',
+  'video.duration': 'The video is too short or too long to post',
   'video.stream_durations': 'Sound and picture do not end together',
   'video.black_frames': 'There is black picture in the video',
   'quality.numbers': 'The picture quality numbers need work',
@@ -146,7 +147,7 @@ export const FAULT_NAMES = Object.freeze({
   'audio.true_peak': 'The loudest moments can distort',
   'audio.silence': 'There is a long silent gap',
   'critic.loudness': 'The sound level is not even',
-  'critic.word_ends': 'A word is cut off at the end',
+  'critic.word_ends': 'A word may be cut off',
   'critic.first_word': 'The first word comes late',
   'narration.matches_script': 'The voice does not say what the script says',
   'captions.fit': 'Captions are hard to read or cut off',
@@ -157,8 +158,8 @@ export const FAULT_NAMES = Object.freeze({
   'critic.broll': 'An extra clip does not fill the frame',
   'critic.cover': 'The cover is not right',
   'critic.transitions': 'A change between parts looks rough',
-  'critic.first_frame_motion': 'Nothing moves in the first second',
-  'critic.static_stretch': 'Nothing moves for a while',
+  'critic.first_frame_motion': 'Hardly anything moves in the first second',
+  'critic.static_stretch': 'The picture stays the same for a while',
   'cuts.frames': 'A stray frame shows at a cut',
   'cuts.per_min': 'The picture changes too seldom',
   'motion.fit': 'A moving card does not fit its words',
@@ -167,21 +168,22 @@ export const FAULT_NAMES = Object.freeze({
   'motion.still_run': 'A part stands still too long',
   'motion.quotes': 'A quote card shows a quote that is not real',
   'motion.quote_who': 'A quote card names the wrong person',
-  'moves.warnings': 'An effect is placed wrong',
-  'pages.highlights': 'A highlight sits on the wrong page',
+  'moves.warnings': 'An effect was left out or stands on other words',
+  'pages.highlights': 'A highlight is not shown',
   'look.applied': 'Your look is not used',
-  'recording.quality': 'Your recording has a problem with light, focus or sound',
+  'recording.quality': 'Your recording has a problem with light or sound',
+  'recording.unheard': 'Some of what you said has no words',
   'hook.matches': 'The opening line does not start the video',
   'hook.formula': 'The opening line could be worded better',
   'hook.length': 'The opening is too long',
   'hook.early_value': 'The value comes late',
   'hook.opener_style': 'The opening style is not right',
   'hook.rehook': 'No second pull early in the video',
-  'hook.title_words': 'The opening uses no word from the title',
+  'hook.title_words': 'The line on screen is too long to read at a glance',
   'hook.first_frame': 'The first picture is weak',
   'hook.first_change': 'The picture changes late',
   'content.takeaway': 'No one clear takeaway',
-  'content.cta': 'Not exactly one ask at the end',
+  'content.cta': 'More than one ask in the video',
   'cta.spoken': 'The ask is not said out loud',
   'content.original_value': 'The video may not teach anything of its own',
   'content.no_fake_experience': 'A personal experience may be made up',
@@ -189,13 +191,13 @@ export const FAULT_NAMES = Object.freeze({
   'content.language': 'The language does not fit the channel',
   'content.repeat_story': 'The story repeats an earlier video',
   'content.links': 'A link may not be safe to show',
-  'critic.story': 'A script line may be missing',
+  'critic.story': 'A script line is missing',
   'writing.human': 'The script does not sound like a person',
   'writing.rhythm': 'The lines sound too much alike',
   'writing.spoken': 'A line sounds unfinished when spoken',
   'language.hype': 'A claim is exaggerated',
   'title.keyword': 'The title has no word people search for',
-  'series.length': 'The length breaks the series promise',
+  'series.length': 'The video is longer than its series promises',
   'claims.sourced': 'A fact has no source',
   'claims.rumor': 'A rumour is shown as a fact',
   'claims.attribution': 'A company claim does not say who made it',
@@ -228,21 +230,41 @@ export const FAULT_NAMES = Object.freeze({
   'youtube.chapters': 'The YouTube chapters are wrong',
 });
 
-// What the server measured, where its sentence holds it: [check id, what to read, the fault with that number]. Only the number is shown.
+// Where one check has more than one fault, or measured it: { check id: [[what to read in the server's sentence, the fault], …] }. The first that is
+// found is said, else FAULT_NAMES. The sentence under the title (check-reasons.js) gives the number and the place.
 const secs = (n) => `${Math.round(Number(n) * 10) / 10} s`;
 const FIGURES = Object.freeze({
-  'critic.static_stretch': [/static stretch (\d+(?:\.\d+)?) s/, (n) => `Nothing moves for ${secs(n)}`],
-  'motion.still_run': [/frozen stretch is (\d+(?:\.\d+)?) s/, (n) => `A part stands still for ${secs(n)}`],
-  'audio.silence': [/\(max (\d+(?:\.\d+)?) ?s\)/, (n) => `A silent gap of ${secs(n)}`],
-  'critic.first_word': [/first word starts at (\d+) ms/, (n) => `The first word comes only after ${secs(n / 1000)}`],
-  'video.black_frames': [/(\d+(?:\.\d+)?) s of black/, (n) => `${secs(n)} of black picture`],
+  'critic.static_stretch': [[/static stretch (\d+(?:\.\d+)?) s/, (n) => `The picture stays the same for ${secs(n)}`], [/first new visual/, () => 'The first new picture comes late']],
+  'motion.still_run': [[/frozen stretch is (\d+(?:\.\d+)?) s/, (n) => `A part stands still for ${secs(n)}`]],
+  'audio.silence': [[/\(max (\d+(?:\.\d+)?) ?s\)/, (n) => `A silent gap of ${secs(n)}`]],
+  'critic.first_word': [[/first word starts at (\d+) ms/, (n) => `The first word comes only after ${secs(n / 1000)}`]],
+  'video.black_frames': [[/(\d+(?:\.\d+)?) s of black/, (n) => `${secs(n)} of black picture`]],
+  'video.duration': [[/outside your/, () => 'The length is outside your own target']],
+  'audio.clipping': [[/true peak/, () => 'The sound comes close to crackling']],
+  'critic.loudness': [[/leans to one side/, () => 'Your voice leans to one side'], [/ LU (?:louder|quieter)/, () => 'The sound is too loud or too quiet'], [/peaks can crackle/, () => 'The loudest moments can crackle']],
+  'captions.fit': [[/shown very briefly/, () => 'Some captions are too fast to read']],
+  'captions.match': [[/No speech was heard|barely heard/, () => 'A part is hardly heard'], [/of the script words were heard/, () => 'Captions may differ from what you say']],
+  'critic.story': [[/Little of your voice/, () => 'A line may not be heard']],
+  'content.cta': [[/do not ask for anything/, () => 'You do not ask for anything at the end'], [/^0 CTA/, () => 'Nothing is asked at the end']],
+  'hook.matches': [[/hook promises/, () => 'The start promises a number that does not come']],
+  'hook.length': [[/first sentence takes/, () => 'Your first sentence is long']],
+  'sources.fresh': [[/changed or were removed|\((?:changed|retracted|disputed)\)/, () => 'A source changed'], [/not re-checked in the last|uncaptured|Missing evidence/, () => 'A source could not be checked again']],
+  'facebook.version': [[/leaves out/, () => 'Facebook gets a shorter version'], [/joins/, () => 'The Facebook version waits for your look']],
+  'privacy.screen_scan': [[/private detail\(s\) found/, () => 'Private details can be read on a screen']],
 });
 
 const faultOf = (id, detail) => {
-  const [read, say] = Object.hasOwn(FIGURES, id) ? FIGURES[id] : [];
-  const found = read?.exec(String(detail ?? ''));
-  return found ? say(found[1]) : Object.hasOwn(FAULT_NAMES, id) ? FAULT_NAMES[id] : '';
+  const text = String(detail ?? '');
+  const [read, say] = (Object.hasOwn(FIGURES, id) ? FIGURES[id] : []).find(([re]) => re.test(text)) ?? [];
+  return read ? say(read.exec(text)[1]) : Object.hasOwn(FAULT_NAMES, id) ? FAULT_NAMES[id] : '';
 };
+
+/** The words for a check that holds: what was looked at, never more ("none is needed" is not "one is there"). '' for a check without a name. */
+export function passedText(check) {
+  const id = String(check?.id ?? '');
+  if (id === 'demo.present' && /^No demo required/.test(String(check?.detail ?? ''))) return 'No demo is needed here';
+  return Object.hasOwn(CHECK_NAMES, id) ? CHECK_NAMES[id] : '';
+}
 
 /** The words for a check that warns or stops; '' for a check this app has no words for. */
 export function faultText(check) {

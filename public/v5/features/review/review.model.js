@@ -1,14 +1,18 @@
 // App v5 W3.2 S4: the Review screen's model. Pure and immutable: no DOM, no network.
-// Input: GET /api/content/:id. Every check uses the app's own words (strings/checks.js); the server's labels and details are never shown.
+// Input: GET /api/content/:id. Every check uses the app's own words: its title (strings/checks.js) and, when it is not passed, one sentence with the
+// number and the place (strings/check-reasons.js). The server's labels are never shown.
 import { choices } from './remake.model.js';
 import { qcView } from '../../../v2/features/videos/approve.model.js';
 import { reviewCounts } from '../../../v2/features/videos/review-counts.js';
 import { missingText } from '../../core/missing.model.js';
 import { ownFile } from '../../core/own-path.js';
-import { STRINGS } from '../../strings/en.js';
+import { STRINGS, fmt } from '../../strings/en.js';
 import { MISSING } from '../../strings/en.missing.js';
-import { CHECK_NAMES, faultText } from '../../strings/checks.js';
+import { CHECK_NAMES, faultText, passedText } from '../../strings/checks.js';
+import { reasonText } from '../../strings/check-reasons.js';
+import { VERDICT } from '../../strings/en.verdict.js';
 import { playsOf } from './jump.model.js';
+import { wayTo } from './ways.model.js';
 import { sourcesOf } from './sources.model.js';
 import { claimCount } from './claims.model.js';
 import { barOf, makingPage } from './making.model.js';
@@ -29,10 +33,7 @@ const RECORDING = 'recording'; // src/content/recording-origin.js RECORDING_PROV
 const FAILED_MAKING = new Set(['failed', 'cancelled']);
 
 /** The check's name in the app's own words, or one fixed sentence for a check this app has no name for. */
-export const nameOf = (check) => {
-  const id = String(check?.id ?? '');
-  return Object.hasOwn(CHECK_NAMES, id) ? CHECK_NAMES[id] : R.unknownCheck;
-};
+export const nameOf = (check) => (Object.hasOwn(CHECK_NAMES, String(check?.id ?? '')) ? passedText(check) : R.unknownCheck);
 
 /** making: this version has no finished video yet (making.model.js); an old post of an earlier one does not hide that. */
 function kindOf(state, posts, making) {
@@ -58,16 +59,39 @@ function besides(d) {
   return name ? [Object.freeze({ id: 'files.no_words', name, to: Object.freeze({ href: `#/edit/${encodeURIComponent(d.item.id)}`, label: MISSING.open }) })] : [];
 }
 
+const FAULTS = ['fix', 'okNeeded', 'warn']; // these say what is wrong; his own checks and the passed ones say what holds
+const NOT_MEASURED = 'recording.quality'; // nothing is wrong and nothing waits: one quiet line
+
+/** One line of a group: { id, name, why, plays, to }; a passed one is only its name. */
+function lineOf(d, key, c, workshop) {
+  const line = { id: String(c.id), name: (FAULTS.includes(key) && faultText(c)) || nameOf(c) };
+  if (key === 'passed') return Object.freeze(line);
+  const why = reasonText(c);
+  const to = key === 'yours' ? null : wayTo(d, { id: line.id, detail: c.detail }, workshop);
+  return Object.freeze({ ...line, ...(why ? { why } : {}), plays: playsOf(d, c), ...(to ? { to } : {}) });
+}
+
 /** The checks in the order of what holds Approve: to fix, needs his OK, for him to check, then warnings and passed (nothing to look at there). */
-function groupsOf(d, q, screens) {
+function groupsOf(d, q, screens, workshop) {
   const isScreens = (c) => screens > 0 && c.id === PRIVACY_CHECK;
   const groups = [['fix', q.mustFix.filter((c) => !isScreens(c))], ['okNeeded', q.overridable], ['yours', [...q.mustFix.filter(isScreens), ...q.manual]], ['warn', q.warns], ['passed', q.passed]];
-  const FAULTS = ['fix', 'okNeeded', 'warn']; // these say what is wrong; his own checks and the passed ones say what holds
   const more = { warn: besides(d) };
   return Object.freeze(groups.filter(([key, list]) => list.length || more[key]?.length).map(([key, list]) => Object.freeze({
-    key, checks: Object.freeze([...(more[key] ?? []), ...list.map((c) => Object.freeze({ id: String(c.id), name: (FAULTS.includes(key) && faultText(c)) || nameOf(c), ...(key === 'passed' ? {} : { plays: playsOf(d, c) }) }))]),
+    key, checks: Object.freeze([...(more[key] ?? []), ...list.map((c) => lineOf(d, key, c, workshop))]),
   })));
 }
+
+/** Check's answer in one line: { say, ready }. Nothing wrong found is "Ready to post": his own look and his approval still come. */
+function verdictOf(groups) {
+  const count = (key) => groups.find((g) => g.key === key)?.checks.length ?? 0;
+  const said = (n, forms) => fmt(n === 1 ? forms.one : forms.many, { n });
+  const [stops, look] = [count('fix'), count('okNeeded') + count('warn')];
+  if (stops) return Object.freeze({ say: look ? fmt(VERDICT.both, { stops: said(stops, VERDICT.stops), n: look }) : said(stops, VERDICT.stops), ready: false });
+  return Object.freeze(look ? { say: said(look, VERDICT.look), ready: false } : { say: VERDICT.ready, ready: true });
+}
+
+/** What could not be measured, one sentence, or ''. */
+const quietOf = (d) => (d?.qc?.checks ?? []).filter((c) => c.id === NOT_MEASURED && c.status === 'skipped').map(reasonText).join('');
 
 export function reviewModel(d, { now = Date.now(), tz } = {}) {
   const item = d?.item ?? {};
@@ -77,8 +101,8 @@ export function reviewModel(d, { now = Date.now(), tz } = {}) {
   const problem = problemOf(d ?? {});
   const q = problem ? null : qcView(d);
   const screens = q && q.mustFix.some((c) => c.id === PRIVACY_CHECK) ? screensOf(d) : 0;
-  const groups = q ? groupsOf(d, q, screens) : Object.freeze([]);
   const workshop = made?.method === 'manual' && made.provider === RECORDING ? 'edit' : 'make';
+  const groups = q ? groupsOf(d, q, screens, workshop) : Object.freeze([]);
   const page = makingPage(d, { workshop });
   const kind = kindOf(item.state, posts, page);
   const states = postStates({ posts, approvals: d?.approvals ?? [], versionId, currentApprovalId: currentApprovalId(d), itemState: item.state ?? '', tz, now });
@@ -101,6 +125,8 @@ export function reviewModel(d, { now = Date.now(), tz } = {}) {
     counts: q ? Object.freeze(reviewCounts(q)) : null,
     screens: screens > 0 ? 1 : 0,
     groups,
+    verdict: q ? verdictOf(groups) : null,
+    quiet: q ? quietOf(d) : '',
     firstOpen: groups.find((g) => g.key !== 'warn' && g.key !== 'passed')?.checks[0]?.id ?? null,
     states,
     sources: sourcesOf(d),

@@ -25,11 +25,11 @@ test('the exact video first, sized by its own class, with its version and a post
 test('the checks in groups, the passed ones folded with their number, and a way to his first check on a phone', () => {
   const m = view();
   assert.doesNotMatch(m, /1 passed, 1 warning/, 'each number stands once, on its own line');
-  assert.match(m, /Warnings <span>1<\/span>/);
+  assert.match(m, /<h2 class="rv-verdict">1 thing to look at<\/h2><ul class="rv-list">/, 'the answer first; a heading that says the same again is left out');
   assert.match(m, /For you to check/);
   assert.match(m, /data-check="creator.visuals" tabindex="-1"/);
   // with a warning the phone's button names it first (review.route.js turns it to the ticks once it was on the screen)
-  assert.match(m, /<button type="button" class="btn k rv-tick" data-first data-see="See 1 warning">See 1 warning<\/button>/);
+  assert.match(m, /<button type="button" class="btn k rv-tick" data-first data-see="See 1 thing to look at">See 1 thing to look at<\/button>/);
   const clean = view({ qc: { ...detail().qc, checks: detail().qc.checks.filter((c) => c.status !== 'warn') } });
   assert.match(clean, /<button type="button" class="btn k rv-tick" data-first>Tick your check<\/button>/);
   assert.match(m, /<details class="box rv-fold rv-passed"><summary><b>Passed<\/b> <span>1<\/span><\/summary>/);
