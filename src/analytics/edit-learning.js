@@ -9,6 +9,7 @@ import { promptLines } from '../learning/rules.js';
 export const DECISION_KINDS = ['storyboard.change', 'storyboard.approve', 'takes.switch', 'takes.drop', 'takes.line', 'takes.speed', 'takes.pauses', 'chat', 'point.move', 'point.remove', 'layout.split_order', 'look.presenter', 'card_style'];
 const MIN_DECISIONS = 2;
 const MIN_VIDEOS = 3;
+const MIN_LEAD = 2;
 const MAX_RULES = 8;
 // Retention curves: the 7-day snapshot (168 h) when there is one, else the 3-day (72 h); never the first day's.
 export const CURVE_WEEK_HOURS = 150;
@@ -114,7 +115,7 @@ export function kindSignals(db) {
 
 /**
  * A rule from the numbers: a kind that viewers leave clearly faster (or slower) than his face in most of the videos that
- * show both, one vote each. Two different videos, one of pages and one of his face, differ in far more than the kind.
+ * show both, one vote each, with at least MIN_LEAD more videos for it than against. Two different videos, one of pages and one of his face, differ in far more than the kind.
  */
 export function numbersRules(videos) {
   return Object.entries(KIND_WORDS).filter(([k]) => k !== 'face').flatMap(([k, words]) => {
@@ -123,8 +124,8 @@ export function numbersRules(videos) {
     const faster = both.filter((v) => v[k].lostPerSecond > v.face.lostPerSecond * 1.25).length;
     const held = both.filter((v) => v[k].lostPerSecond < v.face.lostPerSecond * 0.8).length;
     const count = (n) => `In ${n} of his ${both.length} videos that show both,`;
-    if (faster > both.length / 2) return [`${count(faster)} viewers left faster during ${words} than during his face: ${PROOF.includes(k) ? 'check its size and time on screen' : 'use it less'}.`];
-    if (held > both.length / 2) return [`${count(held)} ${words} held viewers better than his face: use it where it fits.`];
+    if (faster > both.length / 2 && faster - held >= MIN_LEAD) return [`${count(faster)} viewers left faster during ${words} than during his face: ${PROOF.includes(k) ? 'check its size and time on screen' : 'use it less'}.`];
+    if (held > both.length / 2 && held - faster >= MIN_LEAD) return [`${count(held)} ${words} held viewers better than his face: use it where it fits.`];
     return [];
   });
 }

@@ -45,6 +45,7 @@ test('numbersRules: a kind is compared with his face inside the videos that show
   const same = video({ face: 0.01, big: 0.01 });
   assert.deepEqual(numbersRules([video({ face: 0.001, big: 0.5 }), same, same, same]), [], 'one weak video is one vote');
   assert.deepEqual(numbersRules([faster, faster, same, same]), [], 'half is not most');
+  assert.deepEqual(numbersRules([faster, faster, video({ face: 0.05, big: 0.01 })]), [], 'two votes against one is one video more: too little for a rule');
   const held = video({ face: 0.02, big: 0.01 });
   assert.deepEqual(numbersRules([held, held, same]), ['In 2 of his 3 videos that show both, a big value card held viewers better than his face: use it where it fits.']);
 });
