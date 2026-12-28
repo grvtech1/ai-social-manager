@@ -77,6 +77,8 @@ export function createLive({ host, video, signal, win = globalThis, load = loadE
     retry: () => { failed = false; ensure(); },
     notes: () => notes,
     looping: () => stage?.looping() ?? null,
+    /** His place with what is shown now: a stamp that is only tried brings him down too. */
+    place: () => plan?.place ?? null,
     trouble: () => stage?.trouble() ?? '',
     /** True when "Play it" shows one still instead: a join on a phone. */
     oneStill: (id) => Boolean(win.matchMedia?.(PHONE).matches && plan?.parts.some((p) => p.hook === 'over' && p.id.split('+').includes(id))),
