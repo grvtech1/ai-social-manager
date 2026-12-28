@@ -60,8 +60,9 @@ test('his heard words, spelled right', { skip: noBrowser || (!locateFfmpeg() && 
     const id = seed.window;
     await at(1280, 580);
     await open(id);
-    assert.equal(await flat('#e-words'), 'Your words 1 word corrected 8 words to check');
-    assert.ok(await js('document.querySelector(".tx .ln .w").getBoundingClientRect().top') <= 300, 'his first words stay high in the window');
+    assert.equal(await flat('#e-words'), '1 word corrected 8 words to check');
+    const top = await js('document.querySelector(".tx .ln .w").getBoundingClientRect().top');
+    assert.ok(top <= 300, `his first words stay high in the window: ${top}`);
     assert.equal(await count(page, '.tx .w.ask'), 8, 'dots under the words in doubt');
     await shot('window-1-line');
 
@@ -115,7 +116,7 @@ test('his heard words, spelled right', { skip: noBrowser || (!locateFfmpeg() && 
     assert.equal(await chosen(), 'morkand');
     await enter();
     await page.wait('document.querySelector("#e-wd-done")');
-    assert.equal(await flat('#e-words'), 'Your words Your words are checked.');
+    assert.equal(await flat('#e-words'), 'Your words are checked.');
     assert.equal(await count(page, '.tx .w.ask'), 0);
     await saved();
     await shot('window-6-checked');

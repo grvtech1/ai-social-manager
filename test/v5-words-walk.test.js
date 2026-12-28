@@ -58,7 +58,7 @@ test('the list names each press for a screen reader, and his words are never mar
   const walk = (c, more = {}) => String(walkView({ check: c, n: 2, of: 5, can: true, ...more }));
   assert.match(walk(other), /<b>&lt;b&gt;<\/b>/);
   assert.doesNotMatch(walk(other), /Or did you say|Arrow down/);
-  assert.match(walk(check), /Word 2 of 5[\s\S]*turns the meaning[\s\S]*Or did you say[\s\S]*Raju <b>ne<\/b> dost ko/);
+  assert.match(walk(check), /Word 2 of 5[\s\S]*changes the meaning[\s\S]*Or did you say[\s\S]*Raju <b>ne<\/b> dost ko/);
   assert.match(walk(check, { can: false }), /preview is still being made/);
   assert.doesNotMatch(walk(check, { main: false }), /btn k"/);
 });

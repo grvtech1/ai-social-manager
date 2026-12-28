@@ -22,7 +22,7 @@ export const WORDS = Object.freeze({
   // the walk: one word after the other
   walkTitle: 'Word {n} of {of}',
   ask: 'Did you say this?',
-  asks: Object.freeze({ turns: 'This word turns the meaning. Did you say this?', two: 'You wrote this in two ways before. Which one is it?' }),
+  asks: Object.freeze({ turns: 'This word changes the meaning. Did you say this?', two: 'You wrote this in two ways before. Which one is it?' }),
   field: 'The sentence. Correct the word here',
   again: 'Hear it again',
   right: 'Yes, it is right',
