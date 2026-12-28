@@ -157,7 +157,7 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, r
       } catch (err) {
         if (!(await refused(err, pick.length))) throw err;
       }
-    }, { retry: false, onError: () => 'said' }).finally(() => { busy = false; settle('h2'); });
+    }, { retry: false, onError: () => 'said', noReply: () => true }).finally(() => { busy = false; settle('h2'); });
   }
   /**
    * The server did not take them: what does not fit is unticked with its reason; else the answer is read again, for it may be used or out of date (so the

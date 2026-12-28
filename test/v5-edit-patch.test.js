@@ -58,7 +58,7 @@ test('moving the focused sentence is a class change on two sentences, not a redr
 test('anything but cuts changing is not patched (null: draw the whole transcript)', () => {
   const next = args(predict(FIX, cut([one(4)])));
   assert.equal(diffDocView(null, next), null, 'nothing drawn before');
-  for (const [name, over] of [['tab', { tab: 'cuts' }], ['selected', { selected: { line: 2 } }], ['offer', { offer: { lineId: 'l2' } }], ['error', { error: 'x' }], ['locked', { locked: true }]]) {
+  for (const [name, over] of [['tab', { tab: 'cuts' }], ['selected', { selected: { line: 2 } }], ['after', { after: { 2: '<div class="estrip"></div>' } }], ['locked', { locked: true }]]) {
     assert.equal(diffDocView(A, { ...next, ...over }), null, name);
   }
   const retext = buildDoc({ pkg: PKG, take: { ...TAKE, words: TAKE.words.map((w, i) => (i === 3 ? { ...w, text: 'other' } : w)) }, rules: RULES });

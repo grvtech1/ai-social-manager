@@ -1,6 +1,6 @@
 // The effects panel of Edit: choose an effect for the chosen words, adjust it, copy it, and see it live in the player.
 // Every change is an editor command sent through edit.route.js's own queue (`send`). Browser only.
-//   createEffects({ root, api, state(), send(command, after), onNotes(), signal }) -> { draw, click, key, openRange,
+//   createEffects({ root, api, state(), send(command, after, refused(text)), onNotes(), signal }) -> { draw, click, key, openRange,
 //     openLine, notes, flush, unsaved, playerPressed }
 import { html } from '../../core/html.js';
 import { FX, fill } from '../../strings/en.effects.js';
@@ -37,7 +37,7 @@ const outlinesAt = (ask, place) => (takeId, time) => ask(...place(takeId, time))
 /** A selector that finds the same control again after the panel is drawn anew. */
 const keyOf = (el) => (el.tagName === 'SUMMARY' || el.tagName === 'H2' ? el.tagName.toLowerCase() : [...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => `[${a.name}="${a.value}"]`).join(''));
 
-export function createEffects({ root, api, contentId, state, send, onNotes = () => {}, onOpen = () => {}, signal, win = globalThis, load, video, place = (takeId, time) => [takeId, time] }) {
+export function createEffects({ root, api, contentId, state, send: save, onNotes = () => {}, onOpen = () => {}, signal, win = globalThis, load, video, place = (takeId, time) => [takeId, time] }) {
   const $ = (sel) => root.querySelector(sel);
   let ui = CLOSED;
   let local = {}; // values he is moving, not yet answered by the server
@@ -52,6 +52,8 @@ export function createEffects({ root, api, contentId, state, send, onNotes = () 
   let leftOut = ''; // which effects the planner leaves out, as the screen last showed it
   const set = (patch) => { ui = { ...ui, ...patch }; };
   const gone = () => signal.aborted;
+  /** A change that is refused is told in the panel he pressed in; without one, the page tells it in his text. */
+  const send = (command, after) => save(command, after, ui.mode ? (text) => { if (!ui.mode) return false; set({ say: text }); drawPanel(); return true; } : undefined);
   const pages = createPages({ api, win, onLoaded: () => { if (!gone()) draw(); } });
   const savedLooks = looksApi(api);
   const pageForm = createPageForm({ api, contentId, pages, redraw: () => { if (!gone()) drawPanel(); } });

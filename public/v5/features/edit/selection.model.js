@@ -1,39 +1,35 @@
-// UI3 step 8 S4: the words a drag (or Shift+Arrow) selects, what the bar over them says, and the ONE command it sends. Pure. A selection is { from, to } word numbers (either
-// way round); only words of kept sentences that were measured can be cut, so the false start and estimated words are never part of it. Shift+click keeps its own way
-// (doc.model.js rangeCommand).
-import { STRINGS } from '../../strings/en.js';
-import { toRanges, wholeLinesCut } from './doc.model.js';
+// The words he has chosen in his text: with a drag, with Shift+Arrow word by word (Left, Right) or sentence by sentence (Up, Down). Pure. A selection is
+// { from, to } word numbers, either way round; `seen(line)` says which sentences stand on the page, and no other is ever part of it.
+import { stepOf, wordsIn } from './cut.model.js';
 
-const E = STRINGS.edit;
-
-const selectable = (doc, i) => doc.lines[doc.words[i]?.line]?.kind === 'kept' && !doc.words[i].est;
-
-/** { words, mode: 'cut' | 'keep' | null, count, line } : the selectable words between the two ends; 'cut' when any is kept (count = those), 'keep' when all are cut. */
-export function selectionOf(doc, { from, to }) {
-  const [lo, hi] = from <= to ? [from, to] : [to, from];
-  const words = Array.from({ length: hi - lo + 1 }, (_, k) => lo + k).filter((i) => selectable(doc, i));
-  const kept = words.filter((i) => !doc.words[i].cut);
-  const mode = kept.length ? 'cut' : words.length ? 'keep' : null;
-  return { words, mode, count: mode === 'cut' ? kept.length : words.length, line: words.length ? doc.words[words.at(-1)].line : null };
+/** { words (marked in the text), step (what a press on the bar does: cut them, or put them back when all are out), line (the sentence where he let go: the bar stands under it) }. */
+export function selectionOf(doc, range, seen) {
+  const words = wordsIn(doc, range, seen);
+  const last = range.to >= range.from ? words.at(-1) : words[0];
+  return { words, step: stepOf(doc, words, true) ?? stepOf(doc, words, false), line: words.length ? doc.words[last].line : null };
 }
 
-/** The press on the bar: { command } (one words.cut over the runs it changes) | { offer } (it would empty a sentence) | { error } | null. */
-export function selectionCommand(doc, range) {
-  const { words, mode } = selectionOf(doc, range);
-  if (!mode) return null;
-  const change = words.filter((i) => doc.words[i].cut === (mode === 'keep'));
-  if (mode === 'cut') {
-    const whole = wholeLinesCut(doc, new Set(change));
-    if (whole.length > 1) return { error: E.wholeSentences };
-    if (whole.length === 1) return { offer: { lineId: whole[0].id, command: { type: 'line.decision', lineId: whole[0].id, decision: 'drop' } } };
-  }
-  return { command: { type: 'words.cut', takeId: doc.takeId, ranges: toRanges(change), cut: mode === 'cut' } };
-}
-
-/** Shift+Arrow: the far end moves to the next selectable word in that direction (dir 1 or -1); at the end of the transcript it stays. */
-export function stepRange(doc, range, dir) {
+/** Shift+Left, Shift+Right: the far end moves to the next word that can be chosen (dir 1 or -1); at the end of the text it stays. */
+export function stepRange(doc, range, dir, seen) {
   for (let i = range.to + dir; i >= 0 && i < doc.words.length; i += dir) {
-    if (selectable(doc, i)) return { from: range.from, to: i };
+    if (wordsIn(doc, { from: i, to: i }, seen).length) return { from: range.from, to: i };
   }
   return range;
+}
+
+/**
+ * Shift+Down (dir 1), Shift+Up (-1): whole sentences. With nothing chosen it takes the sentence he is at (`k`); from inside a
+ * sentence it goes to the end of that one; then it takes the next sentence, or gives the last one back. null: no such sentence.
+ */
+export function stepLines(doc, range, dir, k, seen) {
+  const ends = doc.lines.map((l) => wordsIn(doc, { from: l.words[0], to: l.words.at(-1) }, seen)).filter((w) => w.length).map((w) => ({ first: w[0], last: w.at(-1) }));
+  const at = (line) => ends.findIndex((e) => doc.words[e.first].line === line);
+  const whole = (a, b, down) => (down ? { from: ends[a].first, to: ends[b].last } : { from: ends[a].last, to: ends[b].first });
+  if (!range) return at(k) < 0 ? null : whole(at(k), at(k), dir > 0);
+  const [a, b] = [at(doc.words[range.from].line), at(doc.words[range.to].line)];
+  if (a < 0 || b < 0) return null;
+  const inside = range.to !== ends[b].first && range.to !== ends[b].last;
+  const next = inside ? b : Math.max(0, Math.min(ends.length - 1, b + dir));
+  const moved = whole(a, next, next > a || (next === a && dir > 0));
+  return range.from === ends[a].first || range.from === ends[a].last ? moved : { from: range.from, to: moved.to };
 }

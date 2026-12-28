@@ -41,6 +41,7 @@
   .edit-page.chgopen { padding-bottom: 62vh; }
   .edit-page.chgopen #e-changes { position: fixed; z-index: 8; left: 0; right: 0; bottom: 0; max-width: 620px; margin-inline: auto; padding: 0 6px; }
   .edit-page.chgopen .fxp { max-height: 60vh; overflow-y: auto; border-bottom: 0; }
+  .edit-page.chgopen .tx .estrip { bottom: calc(60vh + 8px); }
 }
 
 /* the ways out of a sentence (a web page, his files), inside the row of the sentence tools */

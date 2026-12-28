@@ -6,7 +6,7 @@ import { toRanges } from './doc.model.js';
 import { ROLL_ID } from './roll.model.js';
 
 export const TWO_TAKES = STRINGS.edit.twoTakes;
-const MAX_COMMANDS = 12; // POST .../editor/commands
+export const MAX_COMMANDS = 12; // POST .../editor/commands
 const MAX_RANGES = 100; // words.cut
 const SAME_TIME = 1e-3; // doc.model.js
 

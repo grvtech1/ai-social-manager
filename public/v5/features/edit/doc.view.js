@@ -61,32 +61,27 @@ function lineView(doc, line, { clock, selected, focusLine, locked, marked, fxNot
 /** How many changes a tab counts: with a first edit, the lines that are out are cuts too. */
 export const countOf = (doc, tab, first) => (doc.counts[tab] ?? 0) + (first && (tab === 'all' || tab === 'cuts') ? first.scissors.reduce((n, p) => n + p.n, 0) : 0);
 
-const offerView = () => html`<div class="confirm" role="alert"><b>${E.leaveOutWhy}</b><div class="acts"><button type="button" class="btn sm k" data-offer="drop">${E.leaveOut}</button><button type="button" class="btn sm" data-offer="cancel">${E.keepIt}</button></div></div>`;
-
 /**
  * The document box head (tabs with counts, the way to his takes, the times note) and the lines of the chosen tab.
- * opts: { tab, clock, takes (the video's id: the way to its takes stands beside the tabs), selected: { insert } | { line } | null, focusLine, offer (show "Leave out this sentence"), error, locked (a draft of an older version: words are plain text),
- * after: { [sentence number]: markup } (the dock of the chosen sentence, the selection bar: each is put right under its sentence),
+ * opts: { tab, clock, takes (the video's id: the way to its takes stands beside the tabs), selected: { insert } | { line } | null, focusLine, locked (a draft of an older version: words are plain text),
+ * after: { [sentence number]: markup } (the dock of the chosen sentence, the strip of his cuts: each is put right under its sentence; `top`: over the first),
  * caps: { [sentence number]: the slip of a caption that is not what he says } (cap.model.js slipsOf),
  * loose: { [sentence number]: the slip of a sentence that leans on a cut one } (loose.view.js looseSlips),
  * first: the first edit in the text (first.route.js text()): the places where lines are out, the lines that are asked about, the other tellings,
  * suggest: the "Suggest places" button stands on the Effects tab,
  * over: { [first word]: { name, picture } } of his files over his words (over.model.js marksOf) }.
  */
-export function docView(doc, { tab = 'all', clock, takes = '', selected = null, focusLine = null, offer = null, error = '', locked = false, after = {}, marked = [], fxNotes = [], over = {}, caps = {}, loose = {}, first = null, suggest = false } = {}) {
+export function docView(doc, { tab = 'all', clock, takes = '', selected = null, focusLine = null, locked = false, after = {}, marked = [], fxNotes = [], over = {}, caps = {}, loose = {}, first = null, suggest = false } = {}) {
   const mark = new Set(marked);
   const tabs = TABS.map(([key, name, countKey]) => html`<button type="button" role="tab" aria-selected="${key === tab ? 'true' : 'false'}" data-tab="${key}"${key === tab ? '' : html` tabindex="-1"`}>${name} <span class="ct">${countOf(doc, countKey, first)}</span></button>`);
   const lines = visibleLines(doc, tab);
-  // The question about a sentence stands under that sentence (so it is in view when a lower one is meant); with no such sentence on screen it stays at the top.
-  const offerAt = offer && lines.find((l) => l.id === offer.lineId);
-  const under = (l) => html`${offerAt === l ? offerView() : ''}${after[l.k] ? raw(after[l.k]) : ''}`;
+  const under = (k) => (after[k] ? raw(after[k]) : '');
   // With a first edit, lines that are out are one thin row per place, not struck text between the others.
   const places = new Map(first && (tab === 'all' || tab === 'cuts') ? first.scissors.map((p) => [p.key, p]) : []);
   const row = (l) => {
     if (places.size && l.kind !== 'kept') return places.has(l.k) ? scissorView(places.get(l.k), first, tab === 'cuts' ? { open: true, fixed: true } : {}) : '';
-    return html`${lineView(doc, l, { clock, selected, focusLine, locked, marked: mark, fxNotes, over, slip: caps[l.k], loose: loose[l.k], ask: first?.asks[l.k], telling: first?.tellings[l.k], lineId: Boolean(first) })}${first?.tellings[l.k]?.open ? tellingList(l.k, first.tellings[l.k]) : ''}${under(l)}`;
+    return html`${lineView(doc, l, { clock, selected, focusLine, locked, marked: mark, fxNotes, over, slip: caps[l.k], loose: loose[l.k], ask: first?.asks[l.k], telling: first?.tellings[l.k], lineId: Boolean(first) })}${first?.tellings[l.k]?.open ? tellingList(l.k, first.tellings[l.k]) : ''}${under(l.k)}`;
   };
   return html`<div class="tools"><div class="seg" role="tablist" aria-label="${E.tabs}">${tabs}</div>${takes ? html`<a class="link" id="e-takes" href="#/takes/${encodeURIComponent(takes)}">${TAKES.entry}</a>` : ''}<span class="muted note">${E.timesNote}</span></div>
-${offer && !offerAt ? offerView() : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}
-<div class="tx" role="tabpanel">${tab === 'effects' ? html`${suggest ? suggestButton() : ''}${effectsElsewhere(doc, fxNotes)}` : ''}${lines.length ? lines.map(row) : tab === 'effects' && doc.elsewhere.length ? '' : html`<p class="muted">${E.noLines}</p>`}</div>`;
+<div class="tx" role="tabpanel">${under('top')}${tab === 'effects' ? html`${suggest ? suggestButton() : ''}${effectsElsewhere(doc, fxNotes)}` : ''}${lines.length ? lines.map(row) : tab === 'effects' && doc.elsewhere.length ? '' : html`<p class="muted">${E.noLines}</p>`}</div>`;
 }

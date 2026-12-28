@@ -1,12 +1,13 @@
 // UI3 step 8 S3: the optimistic model (public/v5/features/edit/optimistic.model.js) and the pending list (pending.model.js). Pure.
-// The model predicts the document a words.cut command will give, so a cut shows at once. The server stays the only truth: a seeded random test runs
-// the REAL server command function (src/content/edit-project.js applyEditorCommand) next to the prediction, over many sequences of cuts, restores,
-// ranges and refused commands, and the predicted document must equal the document built from the server's own answer.
+// The model predicts the document a press will give (words cut or kept again, sentences left out, several at once), so it shows at once. The server stays the only
+// truth: a seeded random test runs the REAL server command function (src/content/edit-project.js applyEditorCommand) next to the prediction, over many sequences of
+// cuts, restores, ranges, whole sentences and refused commands, and the predicted document must equal the document built from the server's own answer.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyEditorCommand } from '../src/content/edit-project.js';
-import { buildDoc, toggleWord, rangeCommand } from '../public/v5/features/edit/doc.model.js';
-import { predict } from '../public/v5/features/edit/optimistic.model.js';
+import { buildDoc } from '../public/v5/features/edit/doc.model.js';
+import { rangeCommand, toggleWord } from '../public/v5/features/edit/cut.model.js';
+import { predict, predictAll } from '../public/v5/features/edit/optimistic.model.js';
 import { entryOf, addPending, dropPending, replay } from '../public/v5/features/edit/pending.model.js';
 import { baseProject } from './edit-diff-helpers.js';
 import { PKG, TAKE, TAKE_ID, RULES, WORDS, withPlan } from './v5-edit-fixture.js';
@@ -69,9 +70,9 @@ test('a document the screen already knows is stale gets no prediction', () => {
 
 // ---- the pending list ----
 test('the pending list is replayed on the server document in order; dropping one entry leaves the others', () => {
-  const a = entryOf(cut([one(4)]));
-  const b = entryOf(cut([one(5)]));
-  const c = entryOf(cut([one(4)], false));
+  const a = entryOf([cut([one(4)])]);
+  const b = entryOf([cut([one(5)])]);
+  const c = entryOf([cut([one(4)], false)]);
   const list = [a, b, c].reduce(addPending, []);
   assert.equal(list.length, 3);
   const all = replay(FIX, list);
@@ -105,31 +106,40 @@ function takeWordsFor(rand) {
   });
 }
 
-const asked = (project, words) => (command) => {
+/** What the server makes of the commands of one press, all or none; null when it refuses one. */
+const asked = (project, words) => (commands) => {
   try {
-    return applyEditorCommand(project, command, { takeWords: words, takeLimit: 60 }).project;
+    return commands.reduce((p, command) => applyEditorCommand(p, command, { takeWords: words, takeLimit: 60 }).project, project);
   } catch {
     return null;
   }
 };
 
-/** A random command, the way a click makes one (toggle, Shift+click range) or a wild one (any ranges, a word that is not there). */
+const LINES = ['hook:1', 'hook:2', 's2:1', 's2:2', 's3:1', 's3:2'];
+const drop = (lineIds) => ({ type: 'lines.decision', lineIds, decision: 'drop' });
+
+/** The commands of a random press, the way he makes one (a click, Shift+click), or wild ones (any ranges, a word or a sentence that is not there). */
 function pick(rand, doc) {
-  // a click on a left-out sentence makes a line.decision: not predicted, it waits for the server
   const n = doc.words.length;
   const word = () => Math.floor(rand() * (n + 4));
   const roll = rand();
-  if (roll < 0.4) return toggleWord(doc, word())?.command ?? null;
-  if (roll < 0.65) { const r = rangeCommand(doc, word(), word()); return r?.command ?? r?.offer?.command ?? null; }
+  if (roll < 0.35) return toggleWord(doc, word())?.commands ?? null;
+  if (roll < 0.65) return rangeCommand(doc, word(), word())?.commands ?? null;
   const ranges = Array.from({ length: 1 + Math.floor(rand() * 4) }, () => { const a = word(); return { firstWord: a, lastWord: a + Math.floor(rand() * 4) - (rand() < 0.1 ? 2 : 0) }; });
-  return cut(ranges.map((r) => ({ firstWord: Math.max(0, r.firstWord), lastWord: Math.max(0, r.lastWord) })), rand() < 0.6, 'tk_a');
+  const wild = cut(ranges.map((r) => ({ firstWord: Math.max(0, r.firstWord), lastWord: Math.max(0, r.lastWord) })), rand() < 0.6, 'tk_a');
+  if (roll < 0.85) return [wild];
+  const lines = drop([...LINES, 'cta:9'].filter(() => rand() < 0.25));
+  return !lines.lineIds.length ? null : rand() < 0.5 ? [lines] : [wild, lines];
 }
+/** A sentence put back and a card taken off wait for the server; a word cut or kept again and a sentence left out show at once. */
+const waits = (commands) => commands.some((c) => c.type !== 'words.cut' && c.decision !== 'drop');
+const movesWords = (doc, commands) => commands.filter((c) => c.decision === 'drop').flatMap((c) => c.lineIds ?? [c.lineId]).some((id) => doc.lines.some((l) => l.id === id && l.words.some((i) => doc.shared.includes(i))));
 
 /** A starting project: some sentences left out and some inserts, all made by the real server (a refusal is just skipped). */
 function startProject(rand, words) {
   let project = baseProject();
-  const apply = (command) => { project = asked(project, words)(command) ?? project; };
-  for (let k = 0; k < 6; k += 1) if (rand() < 0.2) apply({ type: 'line.decision', lineId: ['hook:1', 'hook:2', 's2:1', 's2:2', 's3:1', 's3:2'][k], decision: 'drop' });
+  const apply = (command) => { project = asked(project, words)([command]) ?? project; };
+  for (let k = 0; k < 6; k += 1) if (rand() < 0.2) apply({ type: 'line.decision', lineId: LINES[k], decision: 'drop' });
   for (let k = 0; k < 2; k += 1) {
     const from = Math.floor(rand() * 40);
     if (rand() < 0.5) apply({ type: 'insert.set', takeId: 'tk_a', fromWord: from, toWord: from + 2 + Math.floor(rand() * 4), look: 'text', text: 'Card' });
@@ -139,7 +149,7 @@ function startProject(rand, words) {
 
 test('seeded random sequences: the predicted document equals the document built from the real server answer (300+ sequences, refusals included)', () => {
   const SEQUENCES = 320;
-  const seen = { changed: 0, refused: 0, same: 0, other: 0, predictedRefusal: 0 };
+  const seen = { changed: 0, refused: 0, same: 0, other: 0, sentences: 0 };
   for (let seed = 1; seed <= SEQUENCES; seed += 1) {
     const rand = mulberry32(seed);
     const words = takeWordsFor(rand);
@@ -149,20 +159,22 @@ test('seeded random sequences: the predicted document equals the document built 
     let doc = build(project);
     const steps = 6 + Math.floor(rand() * 20);
     for (let step = 0; step < steps; step += 1) {
-      const command = pick(rand, doc);
-      if (!command) continue;
-      const predicted = predict(doc, command);
-      const answer = asked(project, words)(command);
+      const commands = pick(rand, doc);
+      if (!commands) continue;
+      const predicted = predictAll(doc, commands);
+      const answer = asked(project, words)(commands);
       if (answer) project = answer;
       const truth = build(project);
-      if (command.type !== 'words.cut') {
-        assert.equal(predicted, doc, 'only words.cut is predicted');
+      if (waits(commands)) {
+        assert.equal(predicted, doc, 'this waits for the server');
         seen.other += 1;
         doc = truth;
         continue;
       }
-      const at = `seed ${seed}, step ${step}, ${JSON.stringify(command)}`;
+      const at = `seed ${seed}, step ${step}, ${JSON.stringify(commands)}`;
+      if (predicted === doc && answer && movesWords(doc, commands)) { seen.other += 1; doc = truth; continue; } // a word on the edge of two sentences: this waits too
       assert.deepEqual(predicted, truth, at);
+      if (answer && commands.some((c) => c.decision === 'drop')) seen.sentences += 1;
       if (!answer) seen.refused += 1;
       else if (truth.cutRanges.length === doc.cutRanges.length && JSON.stringify(truth.cutRanges) === JSON.stringify(doc.cutRanges)) seen.same += 1;
       else seen.changed += 1;
@@ -174,6 +186,7 @@ test('seeded random sequences: the predicted document equals the document built 
   assert.ok(seen.refused >= 300, `refused ${seen.refused}`);
   assert.ok(seen.same >= 100, `no-ops ${seen.same}`);
   assert.ok(seen.other >= 20, `other commands ${seen.other}`);
+  assert.ok(seen.sentences >= 100, `sentences left out ${seen.sentences}`);
 });
 
 test('the same prediction chain without ever reading the server between commands (pending cuts replayed) ends where the server ends', () => {
@@ -186,12 +199,11 @@ test('the same prediction chain without ever reading the server between commands
     let shown = server;
     let list = [];
     for (let step = 0; step < 12; step += 1) {
-      const command = pick(rand, shown);
-      if (!command || command.type !== 'words.cut') continue;
-      const entry = entryOf(command);
-      list = addPending(list, entry);
+      const commands = pick(rand, shown);
+      if (!commands || waits(commands) || movesWords(shown, commands)) continue;
+      list = addPending(list, entryOf(commands));
       shown = replay(server, list);
-      project = asked(project, words)(command) ?? project;
+      project = asked(project, words)(commands) ?? project;
     }
     assert.deepEqual(shown, baseline(project, take), `seed ${seed}`);
   }

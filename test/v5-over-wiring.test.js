@@ -255,14 +255,14 @@ test('what is on its way goes along to other words', async (t) => {
   assert.deepEqual(p.truth().editSettings.inserts.map((x) => [x.fromWord, x.file.place]), [[8, 'above']]);
 });
 
-test('no clear reply: the open panel says it too', async (t) => {
+test('no clear reply: the open panel says it, once', async (t) => {
   const p = await open(t);
   await select(p, 2, 6);
   await p.click({ sel: 'over' });
   p.refuseWrites(500, { code: 'internal_error', message: 'x' });
   await p.click({ ovFile: CLIP.id });
   assert.match(p.shown('#e-ov'), /No clear reply\. Your change may have gone through/);
-  assert.match(p.shown('#e-head'), /No clear reply/);
+  assert.doesNotMatch(p.shown('#e-head') + p.shown('#e-doc'), /No clear reply/);
 });
 
 test('the first of his two presses is on a long word: the second one ends the choice and cuts nothing', async (t) => {

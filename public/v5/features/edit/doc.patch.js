@@ -3,7 +3,7 @@
 // selection and the scroll stay where they are, and a 700-word transcript does not become 700 new buttons for one click.
 //   diffDocView(prev, next) -> [ops] | null     pure; null = something else changed too (or nothing was drawn before): draw it whole, as docView does
 //   applyOps(slot, ops) -> boolean              touches the page only when every element the ops need is there; false = nothing was changed, draw it whole
-// `prev` and `next` are what docView gets: { doc, clock, tab, selected, focusLine, offer, error, locked, after, marked, loose }.
+// `prev` and `next` are what docView gets: { doc, clock, tab, selected, focusLine, locked, after, marked, loose }.
 // A loose-end slip that comes or goes is put into (or taken out of) its sentence: nothing above it is drawn again.
 import { STRINGS, fmt } from '../../strings/en.js';
 import { visibleLines } from './doc.model.js';
@@ -47,8 +47,8 @@ const looseOps = (prev, next) => visibleLines(next.doc, next.tab)
 
 export function diffDocView(prev, next) {
   if (!prev || !next) return null;
-  if (prev.tab !== next.tab || prev.offer !== next.offer || prev.error !== next.error || prev.locked !== next.locked || !same(prev.selected, next.selected) || !same(prev.first, next.first)) return null;
-  if (!same(prev.after ?? {}, next.after ?? {}) || !same(prev.marked ?? [], next.marked ?? []) || !same(prev.fxNotes, next.fxNotes) || !same(prev.caps, next.caps) || !same(prev.over, next.over)) return null; // the dock, the selection bar, the marked words, the effect tags and the caption slips are drawn with the sentences
+  if (prev.tab !== next.tab || prev.locked !== next.locked || !same(prev.selected, next.selected) || !same(prev.first, next.first)) return null;
+  if (!same(prev.after ?? {}, next.after ?? {}) || !same(prev.marked ?? [], next.marked ?? []) || !same(prev.fxNotes, next.fxNotes) || !same(prev.caps, next.caps) || !same(prev.over, next.over)) return null; // the dock, the strip, the marked words, the effect tags and the caption slips are drawn with the sentences
   const p = prev.doc;
   const n = next.doc;
   if (!sameStructure(p, n)) return null;
