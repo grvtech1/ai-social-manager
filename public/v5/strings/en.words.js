@@ -41,6 +41,7 @@ export const WORDS = Object.freeze({
   listTitle: 'Words you corrected',
   listWhy: 'When the app hears one of these again, it writes it your way.',
   listTwo: 'You wrote it in two ways, so the app asks you.',
+  listMaybe: 'It may be another name, so the app asks you.',
   listNone: 'Nothing here yet. Correct a word in a caption on the Edit screen, and it stands here for your next recording.',
   listLoading: 'Reading your words…',
   listFailed: 'Your words could not be read: {why}',

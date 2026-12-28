@@ -89,4 +89,5 @@ test('the card in Settings: reading, empty, the list, a failure, and no Remove w
 test('in Settings a word that he wrote in two ways says that the app asks', () => {
   const words = [{ id: 'a', heard: 'nimbora', right: 'Nimbura' }, { id: 'b', heard: 'nimbora', right: 'Nimbooda' }, { id: 'c', heard: 'velkari', right: 'Velkary' }];
   assert.equal(String(wordsCard({ status: 'ready', words })).split(WORDS.listTwo).length, 3);
+  assert.ok(String(wordsCard({ status: 'ready', words: [{ id: 'd', heard: 'rita', right: 'Ritu', ask: 1 }] })).includes(WORDS.listMaybe));
 });

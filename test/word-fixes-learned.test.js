@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { finishWords } from '../src/edit/heard-finish.js';
 import { finished } from '../src/content/heard-words.js';
-import { learnWords, wordPairs } from '../src/content/word-fixes.js';
+import { learnWords, removePair, wordPairs } from '../src/content/word-fixes.js';
 import { recordingVideo } from './heard-words-helpers.js';
 
 const MORE = ['dukaan ka hisaab ab seedha hai', 'agle hafte phir milenge dosto', 'grahak ko paisa wapas turant milta hai'];
@@ -43,4 +43,21 @@ test('a word of a pair that he puts back is not changed in the next recording ei
   learnWords(v.db, 'another-video', { back: ['nimbora,'] });
   assert.deepEqual(pairsOf(v.db), []);
   assert.equal(hear(v, 'ye nimbora hai'), 'ye nimbora hai');
+});
+
+test('a name that differs only in its vowels is remembered as a question, a name the app knows as a change', () => {
+  const v = recordingVideo(MORE);
+  const teach = (heard, right) => learnWords(v.db, 'an-older-video', { pairs: [{ heard, right }] });
+  for (const [heard, right] of [['Rita', 'Ritu'], ['Roshan', 'Roshni'], ['Sunil', 'Sonal'], ['Veena', 'Vani'], ['Anil', 'Anila'], ['Amit', 'Amita']]) {
+    teach(heard, right);
+    const { words } = finished(v.db, { content_id: v.contentId }, { method: 'asr', words: wordsAt(`kal ${heard} aayi thi`) }, null).transcript;
+    assert.deepEqual([words[1].text, words[1].maybe], [heard, right]);
+  }
+  teach('Entropiq', 'Anthropic');
+  teach('Zentari', 'Zentary');
+  assert.deepEqual(wordPairs(v.db).filter((p) => !p.ask).map((p) => p.right), ['Anthropic', 'Zentary']);
+  learnWords(v.db, 'another-video', { back: ['rita'] });
+  assert.ok(!wordPairs(v.db).some((p) => p.heard === 'rita'));
+  removePair(v.db, wordPairs(v.db)[0].id);
+  assert.ok(!wordPairs(v.db).some((p) => p.heard === 'roshan'));
 });

@@ -3,7 +3,7 @@ import { html } from '../../core/html.js';
 import { WORDS as W } from '../../strings/en.words.js';
 import { fill } from './accounts.model.js';
 
-const row = (readOnly, busy, words) => ({ id, heard, right }) => html`<li><span class="per-text"><span lang="hi-Latn">${heard}</span> ${W.becomes} <b lang="hi-Latn">${right}</b>${words.filter((w) => w.heard === heard).length > 1 ? html`. ${W.listTwo}` : ''}</span>${readOnly ? '' : html`<button type="button" class="btn sm" data-wordfix="${id}" aria-label="${fill(W.removeOf, { heard, right })}"${busy ? html` aria-disabled="true"` : ''}>${W.remove}</button>`}</li>`;
+const row = (readOnly, busy, words) => ({ id, heard, right, ask }) => html`<li><span class="per-text"><span lang="hi-Latn">${heard}</span> ${W.becomes} <b lang="hi-Latn">${right}</b>${words.filter((w) => w.heard === heard).length > 1 ? html`. ${W.listTwo}` : ask ? html`. ${W.listMaybe}` : ''}</span>${readOnly ? '' : html`<button type="button" class="btn sm" data-wordfix="${id}" aria-label="${fill(W.removeOf, { heard, right })}"${busy ? html` aria-disabled="true"` : ''}>${W.remove}</button>`}</li>`;
 
 function body({ status, words = [], why = '', busy = false }, readOnly) {
   if (status === 'failed') return html`<p class="acc-msg" data-tone="error" role="alert">${fill(W.listFailed, { why })}</p><div class="acc-act"><button type="button" class="btn sm" data-wordfix-again>${W.retry}</button></div>`;
