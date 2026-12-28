@@ -290,7 +290,7 @@ test('an old recording of three takes: a first edit is offered, and it says wher
   assert.match(slip(page), /This edit uses only your newest take\. Your words go to Google's free AI\. Without it the app uses simple rules\. Make a first edit from all 3 takes Use simple rules only$/);
   assert.equal(blacks(page), 1, 'Next stays the black one');
   await page.click({ first: 'make:rules' });
-  assert.deepEqual(page.made, [{ ai: false }]);
+  assert.deepEqual(page.made, [{ ai: false, reader: 'google' }]);
   assert.match(slip(page), /Making it from 3 takes/);
   await page.click({ first: 'make:ai' });
   assert.equal(page.made.length, 1, 'one at a time');
@@ -300,7 +300,7 @@ test('with no free AI to ask, nothing is sent and one way is offered; a job that
   const page = await offering(t, 'none', () => ({ status: 'failed' }));
   assert.match(slip(page), /The app uses simple rules\. Nothing is sent\. Make a first edit from all 3 takes$/);
   await page.click({ first: 'make:ai' });
-  assert.deepEqual(page.made, [{ ai: false }]);
+  assert.deepEqual(page.made, [{ ai: false, reader: 'none' }]);
   await later(3200);
   assert.match(slip(page), /The first edit was not made\. Your edit is as it was\. Try again\./);
 });

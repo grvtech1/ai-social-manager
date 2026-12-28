@@ -126,13 +126,20 @@ for (const [name, patch, secrets] of STATES) {
     assert.deepEqual(written(), was, 'looking makes nothing');
     const { contentId } = createRecording(db, settings, { title: 'Shop talk', firstEdit: 'all' });
     const after = await call(router, 'GET', `/api/content/${contentId}/record-truth`);
-    const { reader, ...truth } = before.body.data;
-    assert.deepEqual(truth, after.body.data);
-    assert.equal(reader, 'none');
+    assert.deepEqual(before.body.data, after.body.data);
+    assert.equal(before.body.data.reader, 'none');
   });
 }
 
 test('it also says who reads his words for the first edit, or that nobody does', async () => {
+  const { db, router } = app(CLOUD, GOOGLE);
+  const made = await call(router, 'POST', '/api/recordings', { firstEdit: 'all' });
+  const plain = await call(router, 'POST', '/api/recordings', {});
+  const readerFor = async (id) => (await call(router, 'GET', `/api/content/${id}/record-truth`)).body.data.reader;
+  assert.equal(await readerFor(made.body.data.contentId), 'google', 'files added to it: Google reads their words too');
+  assert.equal(await readerFor(plain.body.data.contentId), 'none', 'one take as it is: nobody reads the words');
+  addTake(db, made.body.data.contentId, FIRST);
+  assert.equal(await readerFor(made.body.data.contentId), 'google');
   const readerOf = async (patch, secrets) => (await call(app(patch, secrets).router, 'GET', '/api/recordings/truth')).body.data.reader;
   assert.equal(await readerOf(CLOUD, GOOGLE), 'google');
   assert.equal(await readerOf(CLOUD, KAGGLE), 'none');

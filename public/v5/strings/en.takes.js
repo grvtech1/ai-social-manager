@@ -80,7 +80,6 @@ export const TAKES = Object.freeze({
   // hearing again
   hear: 'Write the words again',
   hearFirst: 'Write down its words',
-  onKaggle: 'Only the sound is sent to Kaggle.',
   onLaptop: 'This happens on your laptop.',
   hearNo: 'The app keeps the words it has. To write them again, turn on Kaggle or offline speech in Settings.',
   hearOut: 'A take that is left out is not read. Put it back first.',

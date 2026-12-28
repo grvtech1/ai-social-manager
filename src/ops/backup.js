@@ -48,10 +48,14 @@ function assetMap(dir, snapshot) {
 // Left out of uploads: stock clips are re-downloadable; my-videos holds your own copies of videos
 // kept elsewhere (Home → Meri videos), and the frames made from them.
 const LEFT_OUT = new Set(['stock', 'my-videos']);
-export const keptUpload = (src) => !LEFT_OUT.has(relativeUpload(src)?.split('/')[0]);
-// What makes a backup big: his takes and every other video file.
+// A file the app is still writing (x.part, x.part.mp4; src/web/upload-part.js): renamed into place when complete, backed up then.
+const IN_PROGRESS = /\.part(\.[a-z0-9]{1,5})?$/i;
+export const keptUpload = (src) => !LEFT_OUT.has(relativeUpload(src)?.split('/')[0]) && !IN_PROGRESS.test(src);
+// What makes a backup big: his takes and every other video file. A voice recorded in the app ends in .webm too and is kept: `voices` are
+// those files (their paths in uploads).
 const VIDEO_FILE = /\.(?:mp4|m4v|mov|webm|mkv|avi)$/i;
-const withoutVideos = (src) => keptUpload(src) && !VIDEO_FILE.test(src);
+const withoutVideos = (src, voices) => keptUpload(src) && (!VIDEO_FILE.test(src) || voices.includes(relativeUpload(src)));
+const voiceFiles = (db) => db.all("SELECT path FROM assets WHERE kind = 'audio_narration'").map((a) => relativeUpload(a.path)).filter(Boolean);
 // A copy without his recordings: the database alone when the uploads are kept in the backup folder's vault, with the small files when the videos did not fit.
 const DB_ONLY = /-db\.tar\.gz$/;
 const tarPack = (file, dir) => runBinary(TAR, ['-czf', file, '-C', dir, '.'], { timeoutMs: 10 * 60_000 });
@@ -74,8 +78,8 @@ const inGb = (bytes, round) => `${(round(bytes / 1e8) / 10).toFixed(1)} GB`;
  * staging copy and the archive (then the copy its check unpacks) stand on the disk together. When not even the small one fits it is
  * refused up front, which beats a half-written archive (11 Oct: tar.exe "Write error" on a full disk).
  */
-function whatFits(statfs, uploads) {
-  const choices = uploads ? [keptUpload, withoutVideos] : [null];
+function whatFits(statfs, uploads, voices) {
+  const choices = uploads ? [keptUpload, (src) => withoutVideos(src, voices)] : [null];
   let free, needs;
   try {
     const s = statfs(paths.backups);
@@ -94,9 +98,9 @@ function whatFits(statfs, uploads) {
 }
 
 /** What the archive says it holds; `uploadsKept: false`: a restore leaves the uploads on this laptop where they are. */
-function holding(uploads, note) {
+function holding(uploads, note, voices) {
   if (!uploads) return { contains: ['app.db'], uploadsKept: false, uploadsAt: 'the backup folder\'s vault (Setup → Advanced)' };
-  if (note) return { contains: ['app.db', 'uploads/ (without the videos)'], uploadsKept: false, uploadsAt: 'this laptop', withoutVideos: true };
+  if (note) return { contains: ['app.db', 'uploads/ (without the videos)'], uploadsKept: false, uploadsAt: 'this laptop', withoutVideos: true, voices };
   return { contains: ['app.db', 'uploads/'] };
 }
 
@@ -150,7 +154,8 @@ export async function createBackup(db, { keep = 10, uploads = true, pack = tarPa
   fs.mkdirSync(paths.backups, { recursive: true });
   // A crash during an earlier backup can leave a .part archive: never a usable backup.
   for (const f of fs.readdirSync(paths.backups).filter((n) => /^backup-.*\.tar\.gz\.part$/.test(n))) fs.rmSync(path.join(paths.backups, f), { force: true });
-  const { keep: goesIn, note } = whatFits(statfs, uploads);
+  const voices = voiceFiles(db);
+  const { keep: goesIn, note } = whatFits(statfs, uploads, voices);
   const whole = uploads && !note;
   const stamp = nowIso().replace(/[:.]/g, '-');
   const staging = path.join(paths.tmp, `backup-${stamp}`);
@@ -177,7 +182,7 @@ export async function createBackup(db, { keep = 10, uploads = true, pack = tarPa
         sha256: a.sha256 || (copy && fs.existsSync(copy) && fs.statSync(copy).isFile() ? await sha256File(copy) : null) };
     }
     fs.writeFileSync(path.join(staging, 'backup.json'), JSON.stringify({ version: 2, uploadsRoot: paths.uploads, assets, createdAt: nowIso(),
-      ...holding(uploads, note),
+      ...holding(uploads, note, voices),
       excludes: ['media/ (re-render)', 'exports/ (re-export)', 'secrets/ (reconnect)', 'uploads/stock/ (re-download)', 'uploads/my-videos/ (your own copies)'], app: 'ai-social-manager' }, null, 2));
     await pack(part, staging);
     fs.renameSync(part, file);
@@ -282,7 +287,7 @@ async function inspectUnpacked(dir) {
     const count = (table) => snapshot.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
     const holds = { contentItems: count('content_items'), versions: count('content_versions'), assets: count('assets'), posts: count('posts') };
     // What this archive holds itself; the rest has to be on this laptop.
-    const packed = (relative) => !databaseOnly || (noVideos && withoutVideos(path.join(paths.uploads, relative)));
+    const packed = (relative) => !databaseOnly || (noVideos && withoutVideos(path.join(paths.uploads, relative), manifest.voices ?? []));
     let missingUploads = 0, changedUploads = 0, lost = 0;
     for (const a of assetMap(dir, snapshot)) {
       if (a.cache) continue;

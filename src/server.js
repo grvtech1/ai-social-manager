@@ -91,6 +91,7 @@ import { registerEditorFirst } from './web/api-editor-first.js';
 import { registerAnimatedRender } from './web/api-animated.js';
 import { registerEngineReels } from './web/api-engine-reels.js'; // R3-PORT
 import { registerRiso } from './web/api-riso.js'; // Phase 1: AI-andar-se series
+import { removeHalfUploads } from './web/upload-part.js';
 import { sweepSnapshotsAtStartup } from './jobs/engine-reels.js'; // R3-PORT
 import { createPhoneAccess, createPhoneHost, createServeControl, phoneCookie } from './web/phone.js';
 import { createTelegramService } from './notify/telegram.js';
@@ -143,6 +144,9 @@ async function main() {
   // working files can be cleared and its folder pruned like any other.
   const staleRenders = markInterruptedRenders(db);
   if (staleRenders > 0) log.warn(`marked ${staleRenders} interrupted render(s) as failed at startup`);
+
+  const halfUploads = removeHalfUploads(db);
+  if (halfUploads > 0) log.warn(`removed ${halfUploads} half upload(s) at startup: the app stopped before they were complete`);
 
   // R3-PORT: temporary copies of reels that the 3D reel engine's jobs and estimates left in its scratch folder (the app stopped mid-render).
   const leftCopies = sweepSnapshotsAtStartup({ settings: settingsNow() });

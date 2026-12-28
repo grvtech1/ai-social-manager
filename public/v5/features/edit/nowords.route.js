@@ -2,7 +2,9 @@
 // An edit he has not changed is made again by the server and opened anew; his own edit is never touched. Browser glue, no DOM of its own.
 import { fmt } from '../../strings/en.js';
 import { NOWORDS as W } from '../../strings/en.edit.wait.js';
+import { aiReader } from '../../core/send-truth.model.js';
 import { withOut } from '../takes/marks.model.js';
+import { goesLines } from './edit.upload.model.js';
 import { namesText, noWordsRow, noteRow } from './nowords.view.js';
 
 const EVERY = 5000; // ms between looks at the job
@@ -51,7 +53,7 @@ export function createNoWords({ calls, id, state, draw, load, reopen, signal, ti
     busy = true; error = ''; note = null; draw();
     try {
       if (what === 'again') {
-        await calls.hear(id, files.map((f) => f.id));
+        await calls.hear(id, files.map((f) => f.id), state().raw.takes.reader);
         asked = true;
       } else {
         for (const { id: takeId } of files) {
@@ -74,9 +76,10 @@ export function createNoWords({ calls, id, state, draw, load, reopen, signal, ti
     /** The row for the notice bands; '' when there is nothing to say. */
     row() {
       const { reason = '', raw } = state() ?? {};
-      const files = noWordsRow({ info: info(), job: jobIn(raw?.takes) ?? (asked ? { status: 'queued' } : null), busy, error });
+      const files = noWordsRow({ info: info(), job: jobIn(raw?.takes) ?? (asked ? { status: 'queued' } : null), busy, error, goes: goesLines({ kaggle: raw?.takes?.kaggle, reader: aiReader(raw?.takes?.reader) }) });
       const telling = TELLING.test(reason) ? noteRow({ text: fmt(W.stays, { telling: reason }), id, link: true }) : '';
-      const said = [files, telling, note ? noteRow({ ...note, id }) : ''].filter((r) => String(r) !== '');
+      const rules = raw?.takes?.aiNotAsked ? noteRow({ text: W.aiNotAsked, id, link: true }) : '';
+      const said = [files, telling, rules, note ? noteRow({ ...note, id }) : ''].filter((r) => String(r) !== '');
       return said.length ? said : '';
     },
     /** After the page was read: a job that is hearing his files already is followed. */

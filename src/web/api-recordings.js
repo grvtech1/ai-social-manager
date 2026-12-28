@@ -9,7 +9,7 @@
 // Laptop only (src/web/phone.js): what follows sends his recording to Kaggle. CSRF and the envelope come from the router.
 import { z } from 'zod';
 import { ok, readJson } from './http.js';
-import { readerOf } from './api-editor-first.js';
+import { readerOf, withReader } from '../content/words-reader.js';
 import { createRecording, dropEmptyRecording } from '../content/recording-start.js';
 import { recordTruth } from '../content/record-truth.js';
 import { hasHiddenChars } from '../edit/transcript-sentences.js';
@@ -25,7 +25,7 @@ const BodySchema = z.object({
 export function registerRecordings(router, { db, getSettings, secrets }) {
   router.get('/api/recordings/truth', async (req, res) => {
     const truth = recordTruth(db, getSettings(), secrets, { contentId: null, viaPhone: Boolean(req.viaPhone) });
-    ok(res, { ...truth, reader: await readerOf({ secrets, getSettings }) });
+    ok(res, withReader(truth, await readerOf({ secrets, getSettings })));
   });
 
   router.del('/api/recordings/:id', async (req, res, { id }) => {

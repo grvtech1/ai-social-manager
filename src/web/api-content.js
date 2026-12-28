@@ -34,6 +34,10 @@ import { makingOf } from '../content/making.js';
 import { clockSoon, videoClock } from '../content/video-clock.js';
 import { finishedReelOf, hasFinishedVideo, notAppliedNote, saveOwnerEdit } from '../content/finished-reel.js';
 import { recordTruth } from '../content/record-truth.js';
+import { keepReader, nextReaderOf, readerSaid, withReader } from '../content/words-reader.js';
+import { MIN_FREE_BYTES } from '../ops/prune.js';
+import { partPath } from './upload-part.js';
+import { renameHeld } from '../core/rename-held.js';
 import { keepWithoutSending, uploadPromise } from '../content/record-promise.js';
 import { limitsOf, storePromise } from '../content/promise-limits.js';
 import { readStamp } from '../content/read-stamp.js';
@@ -312,9 +316,10 @@ export function registerContent(router, ctx) {
     ok(res, items.map((c) => (steps.has(c.id) ? { ...c, aie_step: steps.get(c.id) } : c)));
   });
   // What leaves this laptop when a take is saved for this video (the Record screen says it before he presses Use this take). Read only.
-  router.get('/api/content/:id/record-truth', (req, res, { id }) => {
+  router.get('/api/content/:id/record-truth', async (req, res, { id }) => {
     getItem(db, id);
-    ok(res, recordTruth(db, getSettings(), secrets, { contentId: id, viaPhone: Boolean(req.viaPhone) }));
+    const truth = recordTruth(db, getSettings(), secrets, { contentId: id, viaPhone: Boolean(req.viaPhone) });
+    ok(res, withReader(truth, await nextReaderOf({ db, secrets, getSettings }, id)));
   });
   router.get('/api/content/:id', async (req, res, { id }) => {
     const found = contentDetail(db, id);
@@ -540,6 +545,7 @@ export function registerContent(router, ctx) {
     if (q.kind === 'audio_narration' && q.voice_consent !== '1') throw invalid('Confirm that the narration is your own voice or that you have the speaker\'s consent');
     if (LIKENESS.has(q.kind) && q.voice_consent !== '1') throw invalid('Confirm that this is you (or that the person shown has given written consent)');
     if (q.kind === 'ai_video' && q.rules_ok !== '1') throw invalid('Confirm the AI clip shows no real or famous people, no logos or brands, and no real app screens');
+    const readerTold = readerSaid(q.reader);
     // The Record page sends the key of what it told him leaves the laptop. If a setting changed since (another tab), nothing is stored: he reads the new note and presses again.
     if (uploadPromise(db, getSettings(), secrets, { kind: q.kind, contentId: q.content_id, viaPhone: Boolean(req.viaPhone), truthKey: q.truth_key }).broken) {
       throw new AppError('record_changed', 'What happens to this take has changed since the page was opened.', { status: 409, hint: 'Read the new note under the take, then press Use this take again.' });
@@ -561,9 +567,9 @@ export function registerContent(router, ctx) {
     }
     const face = CUTOUTS.has(q.kind) ? faceBox(q.face) : null;
     const id = newId('ast');
-    const file = path.join(paths.uploads, `${id}${ext}`);
+    const file = partPath(id, ext);
     const converted = q.kind === 'screen_recording' && (ext === '.webm' || q.via === 'recorder');
-    await streamToFile(req, file, kind.max, { copies: converted ? 2 : 1 });
+    await streamToFile(req, file, kind.max, { copies: converted ? 2 : 1, ...(q.kind === 'take_video' ? { spare: MIN_FREE_BYTES } : {}) });
     const type = sniff(file);
     const okType = { '.png': 'png', '.jpg': 'jpeg', '.jpeg': 'jpeg', '.mp4': 'mp4', '.mov': 'mp4', '.wav': 'wav', '.mp3': 'mp3', '.m4a': 'mp4', '.webm': 'webm', '.ogg': 'ogg' }[ext];
     if (type !== okType) {
@@ -583,18 +589,16 @@ export function registerContent(router, ctx) {
     // No sound (a screen recording's sound is never used), and an encoder setting that keeps a long recording small.
     let savedFile = file;
     if (converted) {
-      const mp4Path = path.join(paths.uploads, `${id}.mp4`);
-      const converting = path.join(paths.uploads, `${id}.converting.mp4`);
+      const converting = partPath(`${id}.converting`, '.mp4');
       try {
         await ffmpegRun(['-i', file, '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', converting], { timeoutMs: 30 * 60_000 });
         fs.rmSync(file, { force: true });
-        fs.renameSync(converting, mp4Path);
       } catch {
         fs.rmSync(file, { force: true });
         fs.rmSync(converting, { force: true });
         throw invalid('The screen recording could not be converted to mp4');
       }
-      savedFile = mp4Path;
+      savedFile = converting;
     }
     let probeInfo = null;
     if (['screen_recording', 'audio_narration', 'music', 'presenter_video', 'avatar_video', 'take_video', 'ai_video'].includes(q.kind)) {
@@ -622,6 +626,9 @@ export function registerContent(router, ctx) {
       fs.rmSync(savedFile, { force: true });
       throw notFound('Content item');
     }
+    const checked = savedFile;
+    savedFile = path.join(paths.uploads, `${id}${path.extname(checked)}`);
+    renameHeld(checked, savedFile);
     db.run(
       `INSERT INTO assets (id, kind, path, original_name, sha256, origin, license, attribution, usage_rights, rights_note, platforms_allowed_json, voice_consent, illustrative, privacy_checked, content_id, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
@@ -674,6 +681,8 @@ export function registerContent(router, ctx) {
     // Scanned in the background right away (private details, loading, a filmed screen): the render that uses it later
     // finds the work done (docs/SCREEN-TUTORIAL.md).
     if (q.kind === 'screen_recording') enqueue(db, { type: 'screen.analyze', payload: { assetId: id }, idempotencyKey: `screen:${id}`, allowRepeat: true, maxAttempts: 2 });
+    // Who he was told reads the words is kept with the take, as the promise below is (words-reader.js).
+    if (q.kind === 'take_video' && q.content_id) keepReader(db, q.content_id, readerTold ?? await nextReaderOf({ db, secrets, getSettings }, q.content_id), id);
     // A camera clip from the Studio's recorder goes through AI Edit by itself when it can (never from the phone: that
     // sends his recording to Kaggle); any other recording uploaded for a video is used straight away (new version + render).
     const settings = getSettings();

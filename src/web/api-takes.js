@@ -5,7 +5,7 @@
 // (src/content/story-plan.js) he decides about each line no take holds (leave it out, or record it) and may
 // set this video's pace (1 to 1.05).
 import path from 'node:path';
-import { readerOf } from './api-editor-first.js';
+import { aiNotAsked, keepReader, nextReaderOf, readerOf, readerSaid } from '../content/words-reader.js';
 import { mediaUrl, ok, readJson, serveFile } from './http.js';
 import { takeFrame } from '../media/take-frames.js';
 import { proxyFile, proxyReady, requestProxy } from '../media/take-proxy.js';
@@ -16,7 +16,7 @@ import { editablePackage } from '../content/presenter-actions.js';
 import { MAX_TAKES, TAKE_KIND, takeCount, takesOf } from '../content/takes-job.js';
 import { filesWithoutWords } from '../content/takes-heard.js';
 import { hearProgress } from '../content/hear-progress.js';
-import { firstEditOffer, fromAll } from '../content/recording-start.js';
+import { firstEditOffer } from '../content/recording-start.js';
 import { isRecordingOrigin, waitsForFirstEdit } from '../content/recording-package.js';
 import { startUploadChain } from '../content/recording-route.js';
 import { takeWords } from '../content/take-words.js';
@@ -146,13 +146,15 @@ export function registerTakes(router, ctx) {
 
   /**
    * A video made from his files: which of them have no words and why (null: every file has words), who reads the words when they are found,
+   * `aiNotAsked` when Google's AI was left out of the edit because he was told otherwise (words-reader.js),
    * and `firstEdit` while it has none (null: it is there): { ready: it can be made of the words now, making: the job he asked it with }.
    */
-  async function fromHisFiles(id, pkg, takes) {
+  async function fromHisFiles(id, version, takes) {
+    const pkg = version.package;
     if (!isRecordingOrigin(pkg)) return {};
     const job = jobOf('editor.first-edit', id);
     const firstEdit = waitsForFirstEdit(pkg) ? { ready: Boolean(firstEditOffer(db, id)), making: job ? { status: job.status, error: job.last_error } : null } : null;
-    return { withoutWords: filesWithoutWords(takes), reader: firstEdit?.ready || fromAll(db, id, getSettings()) ? await readerOf(ctx) : 'none', firstEdit };
+    return { withoutWords: filesWithoutWords(takes), reader: firstEdit?.ready ? await readerOf(ctx) : await nextReaderOf(ctx, id), aiNotAsked: await aiNotAsked(ctx, version), firstEdit };
   }
 
   router.get('/api/content/:id/takes', async (req, res, { id }) => {
@@ -170,7 +172,7 @@ export function registerTakes(router, ctx) {
     const takes = takesOf(db, id);
     ok(res, {
       takes: takes.map(takeView),
-      ...await fromHisFiles(id, pkg, takes),
+      ...await fromHisFiles(id, version, takes),
       ...rollField(db, id, pkg.takePlan, takes),
       total: takeCount(db, id),
       maxTakes: MAX_TAKES,
@@ -201,7 +203,10 @@ export function registerTakes(router, ctx) {
       // His recording has no lines of his yet: the app would look for its own placeholder lines in what he said.
       if (type !== 'takes.transcribe' && waitsForFirstEdit(pkg)) throw conflict('Your first edit comes first.', 'Open this video in Edit: it is made there from what you said.');
       // "Transcribe again": named takes of this video get a new transcript (an older one missed some of his speech).
-      const again = type === 'takes.transcribe' ? againIds(await readJson(req, 16 * 1024), takes) : [];
+      const body = type === 'takes.transcribe' ? await readJson(req, 16 * 1024) : {};
+      const again = againIds(body, takes);
+      const reader = readerSaid(body?.reader);
+      if (reader) keepReader(db, id, reader);
       ok(res, enqueue(db, { type, payload: { contentId: id, ...(again.length ? { again } : {}) }, idempotencyKey: `${type}:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
     });
   }

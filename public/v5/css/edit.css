@@ -53,6 +53,7 @@
 /* two buttons in one row of the band (files without words): together at the end */
 .eb-acts { display: flex; flex-wrap: wrap; gap: 8px; flex: none; margin-left: auto; }
 .eb-acts .btn { margin-left: 0; }
+.eb-goes { display: block; margin-top: 2px; }
 .epace { margin-bottom: 12px; padding: 14px 16px; }
 .epace h2 { font-size: 18px; font-weight: 800; margin-bottom: 8px; }
 .epace .plist { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }

@@ -19,7 +19,7 @@ test('anything but a whole answer from the server is "unknown", and unknown neve
 });
 
 const CAMERA = [
-  ['kaggle', { soundGoes: 'kaggle' }, [/sends only the sound to Kaggle/, /deletes it there afterwards/, /picture stays on this laptop/, /switch off Join recordings by themselves/], [/the Kaggle switch in Settings/, /your face/]],
+  ['kaggle', { soundGoes: 'kaggle' }, [/sends only the sound to Kaggle/, /deletes it there afterwards/, /The picture is not sent for this/, /switch off Join recordings by themselves/], [/the Kaggle switch in Settings/, /your face/]],
   ['kaggle + cloud render', { soundGoes: 'kaggle', rendersInCloud: true }, [/sends only the sound to Kaggle/, /video with your face goes to Kaggle/, /the Kaggle switch in Settings/], []],
   ['pc', { soundGoes: 'pc' }, [/heard on this laptop/, /Nothing is sent to Kaggle for the words/], [/sends only the sound to Kaggle/, /your face/]],
   ['pc + cloud render', { soundGoes: 'pc', rendersInCloud: true }, [/heard on this laptop/, /video with your face goes to Kaggle/], [/sends only the sound/]],
@@ -37,6 +37,32 @@ for (const [name, patch, has, hasNot] of CAMERA) {
     for (const re of hasNot) assert.doesNotMatch(out, re);
   });
 }
+
+test('Telegram review and a backup folder: one plain line each, and never "nothing is sent anywhere" beside them', () => {
+  for (const soundGoes of ['kaggle', 'pc', 'nowhere']) {
+    const both = sendsLines('camera', truthOf(raw({ soundGoes, reviewSent: true, copied: true, why: soundGoes === 'nowhere' ? 'off' : null })));
+    assert.deepEqual(both.slice(-2), [T.review, T.copied]);
+    assert.ok(!both.includes(T.cameraNowhere), soundGoes);
+  }
+  assert.ok(sendsLines('camera', truthOf(raw({ soundGoes: 'nowhere', why: 'off', copied: true }))).includes(T.cameraNoCloud));
+  assert.deepEqual(sendsLines('voice', truthOf(raw({ reviewSent: true, copied: true }))).slice(-2), [T.review, T.copied]);
+  const kept = sendsLines('voice', truthOf(raw({ voiceMakes: false, reviewSent: true, copied: true })));
+  assert.deepEqual([kept.includes(T.review), kept.at(-1)], [false, T.copied], 'the video is not made again, so nothing new goes to Telegram');
+  for (const patch of [{}, { reviewSent: false, copied: false }]) for (const source of ['camera', 'voice']) assert.doesNotMatch(say(source, raw(patch)), /Telegram|backup/);
+});
+
+test('"Edit your recording": the video is made here, which does not say that it stays here', () => {
+  const of = (patch) => freshLines({ ...raw(patch), reader: 'none' });
+  assert.deepEqual(of({ soundGoes: 'pc' }), [T.fresh.sound.pc, T.fresh.words.none, 'The video is made on this laptop.']);
+  assert.deepEqual(of({ soundGoes: 'pc', reviewSent: true, copied: true }).slice(2), [T.fresh.video.here, T.review, T.copied]);
+  assert.deepEqual(of({ soundGoes: 'kaggle', rendersInCloud: true, reviewSent: true }).slice(2), [T.fresh.video.kaggle, T.review, T.fresh.change]);
+  assert.deepEqual(of({ soundGoes: 'nowhere', why: 'off', copied: true }).slice(-2), [T.fresh.video.here, T.copied]);
+});
+
+test('no sentence says that a file stays on this laptop: a backup folder and Telegram may be on', () => {
+  const every = (value) => (typeof value === 'string' ? [value] : Object.values(value).flatMap(every));
+  for (const line of every(T)) assert.doesNotMatch(line, /\bstays?\b|never sent/i);
+});
 
 const VOICE = [
   ['heard here', { voiceHeard: 'pc' }, [/words for the captions on this laptop/], [/Deepgram|face|cloud work/]],
@@ -80,11 +106,11 @@ test('files added to a video that is there: the same sentences, opened as what h
 
 const FRESH = [
   ['sound and video in the cloud, words to Google', { soundGoes: 'kaggle', rendersInCloud: true, reader: 'google' }, [T.fresh.sound.kaggle, T.fresh.words.google, T.fresh.video.kaggle, T.fresh.change]],
-  ['sound to Kaggle, the video stays', { soundGoes: 'kaggle', reader: 'google' }, [T.fresh.sound.kaggle, T.fresh.words.google, T.fresh.video.stays, T.fresh.change]],
-  ['all on this laptop', { soundGoes: 'pc', reader: 'here' }, [T.fresh.sound.pc, T.fresh.words.here, T.fresh.video.stays]],
-  ['no reader', { soundGoes: 'pc', reader: 'none' }, [T.fresh.sound.pc, T.fresh.words.none, T.fresh.video.stays]],
-  ['the edit does not start by itself: why, and nothing about words nobody finds', { soundGoes: 'nowhere', why: 'off', rendersInCloud: true, reader: 'google' }, [T.fresh.sound.nowhere, T.why.off, T.fresh.video.stays]],
-  ['nothing can hear his words: where he can change that', { soundGoes: 'nowhere', why: 'noSpeech', reader: 'google' }, [T.fresh.sound.nowhere, T.why.noSpeech, T.fresh.video.stays, T.fresh.change]],
+  ['sound to Kaggle, the video made here', { soundGoes: 'kaggle', reader: 'google' }, [T.fresh.sound.kaggle, T.fresh.words.google, T.fresh.video.here, T.fresh.change]],
+  ['all on this laptop', { soundGoes: 'pc', reader: 'here' }, [T.fresh.sound.pc, T.fresh.words.here, T.fresh.video.here]],
+  ['no reader', { soundGoes: 'pc', reader: 'none' }, [T.fresh.sound.pc, T.fresh.words.none, T.fresh.video.here]],
+  ['the edit does not start by itself: why, and nothing about words nobody finds', { soundGoes: 'nowhere', why: 'off', rendersInCloud: true, reader: 'google' }, [T.fresh.sound.nowhere, T.why.off, T.fresh.video.here]],
+  ['nothing can hear his words: where he can change that', { soundGoes: 'nowhere', why: 'noSpeech', reader: 'google' }, [T.fresh.sound.nowhere, T.why.noSpeech, T.fresh.video.here, T.fresh.change]],
 ];
 for (const [name, patch, lines] of FRESH) test(`Edit your recording, ${name}`, () => assert.deepEqual(freshLines(raw(patch)), lines));
 

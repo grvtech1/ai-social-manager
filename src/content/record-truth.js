@@ -4,6 +4,8 @@
 //   rendersInCloud cloud rendering is on: a render of this video (its files, his voice and any camera clip) goes to Kaggle
 //   voiceHeard     where the words of a voice recording are found for the captions: 'deepgram' | 'pc' | 'nowhere' (src/media/timing.js hearRecording)
 //   voiceMakes     a saved voice makes the video again (false: approved, a finished reel, or a video built on a camera clip: the voice is only kept)
+//   reviewSent     a video made again goes to his Telegram for review (src/notify/telegram.js sendReview; a file over its limit: only the cover)
+//   copied         what is saved is also copied to his backup folder, which may be on a cloud drive (src/ops/vault.js)
 //   keys           { camera, voice }: what each kind of take depends on. The page sends its key with the upload; the server refuses (409) when it
 //                  differs from the answer now, so a setting changed in another tab can never send a take the page did not describe.
 //   why            when soundGoes is 'nowhere': 'phone' | 'locked' | 'reel' | 'off' | 'points' | 'noSpeech', else null
@@ -20,14 +22,19 @@ import { whisperDisabled } from '../media/asr.js';
 
 const LOCKED = new Set(['approved', 'scheduled', 'uploading', 'published']);
 
+const isLocked = (db, contentId) => LOCKED.has(db.get('SELECT state FROM content_items WHERE id = ?', contentId)?.state);
+
 function whyNot(db, settings, contentId, viaPhone, reel) {
   if (reel) return 'reel';
   if (viaPhone) return 'phone';
-  if (LOCKED.has(db.get('SELECT state FROM content_items WHERE id = ?', contentId)?.state)) return 'locked';
+  if (isLocked(db, contentId)) return 'locked';
   if (settings.aiEdit?.fromRecorder === false) return 'off';
   if ((settings.aiEdit?.engine ?? LINES_ENGINE) !== LINES_ENGINE) return 'points';
   return 'noSpeech';
 }
+
+/** The rule of checkAlerts: Telegram is on, a phone is paired, and he wants the review there. */
+const reviewOnTelegram = ({ notifications: n }) => Boolean(n.telegram.enabled && n.telegram.chatId && n.notifyOnReview);
 
 /** The same order hearRecording uses: Deepgram when chosen and its key is saved, else this PC's Whisper unless that is off. */
 const voiceHeardOf = (settings, secrets, whisperOff) => (settings.production.timing?.method === 'deepgram' && secrets.has('deepgram_api_key') ? 'deepgram' : whisperOff(settings) ? 'nowhere' : 'pc');
@@ -48,9 +55,10 @@ export function recordTruth(db, settings, secrets, { contentId, viaPhone = false
   const isNew = contentId === null;
   const voiceHeard = voiceHeardOf(settings, secrets, whisperOff);
   const voiceMakes = isNew || voiceMakesVideo(db, contentId);
-  const done = (soundGoes, rendersInCloud, why) => ({ soundGoes, rendersInCloud, voiceHeard, voiceMakes, keys: { camera: `${soundGoes}|${rendersInCloud}`, voice: `${voiceHeard}|${rendersInCloud}|${voiceMakes}` }, why });
+  const done = (soundGoes, rendersInCloud, why) => ({ soundGoes, rendersInCloud, voiceHeard, voiceMakes, reviewSent, copied: Boolean(settings.backup.copyToDir), keys: { camera: `${soundGoes}|${rendersInCloud}`, voice: `${voiceHeard}|${rendersInCloud}|${voiceMakes}` }, why });
   // A finished reel keeps its own picture and sound: a take is only kept with it (the upload route answers notApplied and starts no chain).
   const reel = !isNew && Boolean(notAppliedNote(db, { kind: TAKE_KIND, content_id: contentId }));
+  const reviewSent = reviewOnTelegram(settings) && (isNew || !(reel || isLocked(db, contentId)));
   const starts = isNew ? !viaPhone && routesThroughAiEdit(settings, secrets, whisperReady)
     : !reel && takeUploadStartsChain(db, settings, secrets, { kind: TAKE_KIND, contentId, viaPhone }, whisperReady);
   const rendersInCloud = cloudConfigured(settings, secrets);

@@ -21,7 +21,7 @@ const STRIP = Object.freeze({
 // server: the takes a read of the list answers with (writes are recorded in `calls`; reads are not).
 function rig({ strip = STRIP, answers = {}, reread = null, server = () => [strip] } = {}) {
   const calls = [];
-  const state = { model: { strips: [strip], planAt: 'P1', choice: { text: 'old' }, notInVideo: true }, ui: { open: 'ast_a', ask: null, busy: false, marking: null, said: null } };
+  const state = { model: { strips: [strip], planAt: 'P1', reader: 'google', choice: { text: 'old' }, notInVideo: true }, ui: { open: 'ast_a', ask: null, busy: false, marking: null, said: null } };
   const log = { focus: [], changed: [], seek: [], loads: 0 };
   const api = takesApi(async (method, path, body) => {
     if (method === 'GET') return { takes: server() };
@@ -140,11 +140,11 @@ test('hearing again replaces words, so it asks; a take with no words is sent at 
   await has.actions.run('hear', { take: 'ast_a' });
   assert.equal(has.calls.length, 0);
   await has.actions.run('ask-yes', {});
-  assert.deepEqual(has.calls[0], { method: 'POST', path: '/api/content/cnt_1/takes/transcribe', body: { again: ['ast_a'] } });
+  assert.deepEqual(has.calls[0], { method: 'POST', path: '/api/content/cnt_1/takes/transcribe', body: { again: ['ast_a'], reader: 'google' } });
   const none = rig({ strip: { ...STRIP, hasWords: false, words: [] } });
   none.actions.run('hear', { take: 'ast_a' });
   await tick();
-  assert.deepEqual(none.calls[0].body, {});
+  assert.deepEqual(none.calls[0].body, { reader: 'google' });
 });
 
 test('remove, choose and put in: nothing is sent before his yes', async () => {
