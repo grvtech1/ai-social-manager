@@ -118,19 +118,19 @@ test('the clock reads minutes and seconds', () => {
   assert.equal(C.clock(75), '1:15');
 });
 
-test('size limits follow the server: 60 MB for a voice narration, 600 MB for a camera take; a warning from 80%, full at the limit', () => {
+test('size limits follow the server: 60 MB for a voice narration, 2 GB for a camera take; a warning from 80%, full at the limit', () => {
   assert.equal(C.limitOf('voice'), 60e6);
-  assert.equal(C.limitOf('camera'), 600e6);
+  assert.equal(C.limitOf('camera'), 2e9);
   assert.equal(C.limitStatus('voice', 10e6), 'ok');
   assert.equal(C.limitStatus('voice', 47.9e6), 'ok');
   assert.equal(C.limitStatus('voice', 48e6), 'warn');
   assert.equal(C.limitStatus('voice', 53.9e6), 'warn');
   assert.equal(C.limitStatus('voice', 54e6), 'full', 'it stops at 90% so the last chunk still fits');
   assert.equal(C.limitStatus('voice', 60e6), 'full');
-  assert.equal(C.limitStatus('camera', 480e6), 'warn');
-  assert.equal(C.limitStatus('camera', 539e6), 'warn');
-  assert.equal(C.limitStatus('camera', 540e6), 'full');
-  assert.equal(C.limitStatus('camera', 700e6), 'full');
+  assert.equal(C.limitStatus('camera', 1.6e9), 'warn');
+  assert.equal(C.limitStatus('camera', 1.79e9), 'warn');
+  assert.equal(C.limitStatus('camera', 1.8e9), 'full');
+  assert.equal(C.limitStatus('camera', 2.3e9), 'full');
 });
 
 test('the size reads in plain units', () => {

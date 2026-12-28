@@ -128,8 +128,9 @@ test('every in-app link goes to a real field of the new Settings screen; every o
       assert.fail(`${name}: ${href} is not a place of this look`);
     }
   }
-  // One phrase still leads to the older look: sentences other slices of the parity work own name "the older app".
-  for (const [phrase, href] of Object.entries(LINKS)) assert.ok(phrase === 'the older app' ? href === '/?ui=2' : href.startsWith('#/settings'), phrase);
+  // Two phrases lead elsewhere: sentences other slices of the parity work own still name "the older app", and the page for videos he filmed is a screen.
+  const elsewhere = { 'the older app': '/?ui=2', 'Edit your recording': '#/recording' };
+  for (const [phrase, href] of Object.entries(LINKS)) assert.ok(phrase in elsewhere ? href === elsewhere[phrase] : href.startsWith('#/settings'), phrase);
 });
 
 test('no sentence of the new screens sends him to Settings or Publishing tools without a link', () => {

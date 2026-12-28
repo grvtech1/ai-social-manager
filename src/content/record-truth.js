@@ -8,7 +8,7 @@
 //                  differs from the answer now, so a setting changed in another tab can never send a take the page did not describe.
 //   why            when soundGoes is 'nowhere': 'phone' | 'locked' | 'reel' | 'off' | 'points' | 'noSpeech', else null
 import { cloudConfigured } from '../cloud/batches.js';
-import { takeUploadStartsChain } from './recording-route.js';
+import { routesThroughAiEdit, takeUploadStartsChain } from './recording-route.js';
 import { LINES_ENGINE } from './story-plan.js';
 import { TAKE_KIND } from './takes-job.js';
 import { CLIP_MODES } from './presenter-actions.js';
@@ -43,13 +43,16 @@ function voiceMakesVideo(db, contentId) {
 /** Which of the two keys an upload of this asset kind carries: a voice narration or a camera take. Anything else: null. */
 export const keyNameOf = (kind) => (kind === 'audio_narration' ? 'voice' : kind === TAKE_KIND ? 'camera' : null);
 
+/** `contentId` null: a recording that is not made yet. A new one is never locked, a finished reel or built on a clip. */
 export function recordTruth(db, settings, secrets, { contentId, viaPhone = false }, { whisperReady = fasterWhisperFiles, whisperOff = whisperDisabled } = {}) {
+  const isNew = contentId === null;
   const voiceHeard = voiceHeardOf(settings, secrets, whisperOff);
-  const voiceMakes = voiceMakesVideo(db, contentId);
+  const voiceMakes = isNew || voiceMakesVideo(db, contentId);
   const done = (soundGoes, rendersInCloud, why) => ({ soundGoes, rendersInCloud, voiceHeard, voiceMakes, keys: { camera: `${soundGoes}|${rendersInCloud}`, voice: `${voiceHeard}|${rendersInCloud}|${voiceMakes}` }, why });
   // A finished reel keeps its own picture and sound: a take is only kept with it (the upload route answers notApplied and starts no chain).
-  const reel = Boolean(notAppliedNote(db, { kind: TAKE_KIND, content_id: contentId }));
-  const starts = !reel && takeUploadStartsChain(db, settings, secrets, { kind: TAKE_KIND, contentId, viaPhone }, whisperReady);
+  const reel = !isNew && Boolean(notAppliedNote(db, { kind: TAKE_KIND, content_id: contentId }));
+  const starts = isNew ? !viaPhone && routesThroughAiEdit(settings, secrets, whisperReady)
+    : !reel && takeUploadStartsChain(db, settings, secrets, { kind: TAKE_KIND, contentId, viaPhone }, whisperReady);
   const rendersInCloud = cloudConfigured(settings, secrets);
   if (!starts) return done('nowhere', rendersInCloud, whyNot(db, settings, contentId, viaPhone, reel));
   return done(settings.production.timing?.method === 'faster-whisper' ? 'pc' : 'kaggle', rendersInCloud, null);

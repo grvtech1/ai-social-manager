@@ -1,5 +1,6 @@
 // The Takes screen (#/takes/<id>): his recordings of one video as strips of film on a contact sheet. Pure. No style attributes.
 import { TAKES } from '../../strings/en.takes.js';
+import { UP } from '../../strings/en.edit.upload.js';
 import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { askView, stripView } from './strip.view.js';
@@ -25,7 +26,7 @@ function notices(model, ui) {
     ? askView(ui, { text: choice.first ? TAKES.askChooseFirst : TAKES.askChoose, yes: TAKES.askChooseYes, no: TAKES.askChooseNo, extra: [dropped, approved].filter(Boolean).join(' ') })
     : askView(ui, { text: TAKES.askJoin, yes: TAKES.askJoinYes, no: TAKES.askJoinNo, extra: approved }));
   const rows = [
-    work ? html`<div class="tk-slip work"><p><b>${work.text}</b> ${work.note} ${work.where}</p>${work.stop ? html`<button type="button" class="btn sm" data-act="stop" data-job="${work.stop}" data-focus="stop"${disabled}>${TAKES.stop}</button>` : ''}</div>` : '',
+    work ? html`<div class="tk-slip work"><p><b>${work.text}</b> ${work.note} ${work.where}</p>${work.start ? html`<button type="button" class="btn sm" data-act="start" data-focus="start"${disabled}>${UP.start}</button>` : ''}${work.stop ? html`<button type="button" class="btn sm" data-act="stop" data-job="${work.stop}" data-focus="stop"${disabled}>${TAKES.stop}</button>` : ''}</div>` : '',
     ...model.failed.map((text) => html`<div class="tk-slip bad"><p>${text}</p></div>`),
     choice ? html`<div class="tk-slip old"><p><b>${choice.text}</b></p>${ui.ask?.kind === 'choose' ? ask('choose') : choice.first ? main('choose', TAKES.chooseFirst, 'btn sm') : main('choose', TAKES.choose)}</div>` : '',
     model.notInVideo ? html`<div class="tk-slip old"><p><b>${TAKES.notInVideo}</b></p>${ui.ask?.kind === 'join' ? ask('join') : main('join', TAKES.join, choice && !choice.first ? 'btn sm' : 'btn k')}</div>` : '',
@@ -36,13 +37,16 @@ function notices(model, ui) {
   return html`${rows}${said}`;
 }
 
+// His videos from the phone: opens the shared part on its own sheet (takes.route.js).
+const addButton = (ui, size = '') => (ui.adding ? '' : html`<button type="button" class="btn${size}" data-act="add" data-focus="add">${TAKES.add}</button>`);
+
 const ways = (model, ui) => {
   const waiting = Boolean((model.choice && !model.choice.first) || model.notInVideo);
-  return html`<div class="tk-ways"><a class="btn ${waiting ? 'sm' : 'k'}" href="#/edit/${enc(ui.id)}">${TAKES.edit}${icon('arrow', { small: true })}</a><a class="btn sm" href="#/record/${enc(ui.id)}">${TAKES.record}</a></div>`;
+  return html`<div class="tk-ways"><a class="btn ${waiting || ui.adding ? 'sm' : 'k'}" href="#/edit/${enc(ui.id)}">${TAKES.edit}${icon('arrow', { small: true })}</a><a class="btn sm" href="#/record/${enc(ui.id)}">${TAKES.record}</a>${addButton(ui, ' sm')}</div>`;
 };
 
 export function bodyView(model, ui) {
-  if (!model.strips.length) return html`${notices(model, ui)}<div class="tk-empty"><p><b>${TAKES.empty}</b> ${TAKES.emptyNext}</p><a class="btn k" href="#/record/${enc(ui.id)}">${TAKES.recordFirst}</a></div>`;
+  if (!model.strips.length) return html`${notices(model, ui)}<div class="tk-empty"><p><b>${TAKES.empty}</b> ${TAKES.emptyNext}</p><a class="btn${ui.adding ? '' : ' k'}" href="#/record/${enc(ui.id)}">${TAKES.recordFirst}</a>${addButton(ui)}</div>`;
   const sheet = html`<ol class="tk-sheet">${model.strips.map((s) => stripView(s, model, ui))}</ol>`;
   const lines = linesView(model.lines, ui);
   // The takes stand first, so one is in the first screen of a phone; the lines table does when a line has no take (the thing to act on).

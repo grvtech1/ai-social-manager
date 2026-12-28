@@ -7,8 +7,8 @@ export const MAX_TAKES = 5;
 export const WHOLE = 'all';
 const SOURCES = Object.freeze(['voice', 'camera']);
 const MIN_SECONDS = 0.5;
-// The most the server keeps (src/web/api-content.js: audio_narration 60 MB, take_video 600 MB). A warning comes at 80%.
-const LIMITS = Object.freeze({ voice: 60e6, camera: 600e6 });
+// The most the server keeps (src/web/api-content.js: audio_narration 60 MB, take_video 2 GB). A warning comes at 80%.
+const LIMITS = Object.freeze({ voice: 60e6, camera: 2e9 });
 const WARN_AT = 0.8;
 const STOP_AT = 0.9; // stop early: the next tick and the last chunk still fit under the server limit
 

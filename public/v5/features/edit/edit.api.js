@@ -1,6 +1,6 @@
 // App v5 P1C (PR C4): the Edit screen's calls to the existing API (and, since editor phase 2b, the take's light copy): the editor draft and its commands
 // (src/web/api-editor.js), the AI first pass (api-editor-ai-pass.js), the takes (api-takes.js), the waveform
-// (api-waveform.js), the preflight (api-preflight.js) and the upload (api-content.js POST /api/assets).
+// (api-waveform.js) and the preflight (api-preflight.js). His files are added by features/add.
 // `api(method, path, body, opts)` is v2's transport (CSRF, timeouts, ApiError).
 import { loadPost } from '../post/post.api.js';
 
@@ -51,14 +51,8 @@ export const editApi = (api) => {
     windowPreview: (id, rev, from, length) => api('POST', `/api/content/${enc(id)}/editor/window-preview`, { rev, from, ...(length ? { length } : {}) }),
     // The job that makes it (api-core.js GET /api/jobs/:id): only the job, never its log.
     job: (jobId) => api('GET', `/api/jobs/${enc(jobId)}`).then((r) => r?.job ?? null),
-    // His recording as a take of this video: the server queues the transcription (src/content/recording-route.js).
-    // voice_consent comes only from his own tick ("This is me, or I have the person's written consent"); without it the
-    // server refuses the file.
-    // truthKey: the key of what the page said leaves this laptop (GET record-truth, keys.camera): the server refuses (409 record_changed) when a setting changed since.
-    upload: (id, file, { consent = false, truthKey = null } = {}) => {
-      const q = new URLSearchParams({ kind: 'take_video', content_id: id, usage_rights: 'owned', ...(consent === true ? { voice_consent: '1' } : {}), ...(truthKey ? { truth_key: String(truthKey) } : {}), filename: file.name });
-      return api('POST', `/api/assets?${q}`, file, { raw: true, headers: { 'Content-Type': file.type || 'application/octet-stream' } });
-    },
+    // The app listens to his takes now, not two minutes after the last one (api-takes.js).
+    start: (id) => api('POST', `/api/content/${enc(id)}/takes/start`, {}),
     // What leaves this laptop when a take is saved for this video (read only). Anything but an answer is null: the page then says it does not know.
     truth: async (id) => { try { return await api('GET', `/api/content/${enc(id)}/record-truth`); } catch { return null; } },
   });

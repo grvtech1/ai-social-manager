@@ -117,3 +117,17 @@ test('a closed strip says where the sound goes beside "Write down its words", be
   assert.match(strip, /data-act="hear"/);
   assert.match(strip, /Kaggle/);
 });
+
+test('beside "Record another take" stands a white "Add files", also with no takes yet; not while the sheet for them is open', () => {
+  const ways = page(model());
+  assert.match(ways, /Record another take<\/a><button type="button" class="btn sm" data-act="add" data-focus="add">Add files<\/button>/);
+  const none = page(model({ takes: [], total: 0 }));
+  assert.match(none, /<a class="btn k"[^>]*>Record a take<\/a><button type="button" class="btn" data-act="add" data-focus="add">Add files<\/button>/);
+  assert.doesNotMatch(page(model(), ui({ adding: true })) + page(model({ takes: [], total: 0 }), ui({ adding: true })), /data-act="add"|btn k/, 'the one black button stands on that sheet');
+});
+
+test('while the app waits for more files he may start it now; a wait of seconds, or a run that is on, has no such button', () => {
+  const waits = (seconds, status = 'queued') => page(model({ jobs: { transcribe: { status, id: 'job_1', startsAt: new Date(Date.now() + seconds * 1000).toISOString() } } }));
+  assert.match(waits(110), /At [^<]* the app writes down the words[^<]*<\/b>.*data-act="start"[^>]*>Start now<\/button>.*data-act="stop"/s);
+  assert.doesNotMatch(waits(5) + waits(0, 'running'), /data-act="start"/);
+});

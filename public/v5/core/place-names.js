@@ -96,7 +96,7 @@ export const PLACES = new Map([
   ['Studio → Layout & media', LAYOUT, older],
   ['Layout & media → Real web page', `${LAYOUT}, Real web page`, older],
   ['Layout & media → Motion card', `${LAYOUT}, Motion card`, older],
-  ['Studio → Layout & media → upload the clip of you speaking this script', 'Upload your recording of this script on Edit', null],
+  ['Studio → Layout & media → upload the clip of you speaking this script', 'Add your recording of this script on Record', null],
   ['Studio → Real web page', `${LAYOUT}, Real web page`, older],
   ['Studio → Motion…', `${LAYOUT}, Motion card`, older],
   ['Studio → Scan again', `Scan again in ${OLDER}`, older],

@@ -10,9 +10,10 @@ import { takeFrame } from '../media/take-frames.js';
 import { proxyFile, proxyReady, requestProxy } from '../media/take-proxy.js';
 import { requestRoll } from '../media/take-roll.js';
 import { paths } from '../config.js';
-import { addVersion, currentVersion, latestRender } from '../content/store.js';
+import { addVersion, currentVersion, getItem, latestRender } from '../content/store.js';
 import { editablePackage } from '../content/presenter-actions.js';
 import { MAX_TAKES, TAKE_KIND, takeCount, takesOf } from '../content/takes-job.js';
+import { startUploadChain } from '../content/recording-route.js';
 import { takeWords } from '../content/take-words.js';
 import { decideLine, pauseScalesOf } from '../content/story-plan.js';
 import { savedTranscript } from '../media/transcript.js';
@@ -183,6 +184,12 @@ export function registerTakes(router, ctx) {
       ok(res, enqueue(db, { type, payload: { contentId: id, ...(again.length ? { again } : {}) }, idempotencyKey: `${type}:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
     });
   }
+
+  // "Start now": he has added every take, so the run that waits two minutes for more starts at once. The same run, never a second one.
+  router.post('/api/content/:id/takes/start', (req, res, { id }) => {
+    getItem(db, id); // 404 for an unknown video
+    ok(res, { started: startUploadChain(db, id) });
+  });
 
   // He changes one point: another attempt, or which of the words he added stay.
   router.put('/api/content/:id/takes/plan/:sceneId', async (req, res, { id, sceneId }) => {

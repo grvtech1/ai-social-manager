@@ -106,6 +106,15 @@
 .rec-review .consent input { flex: none; width: 20px; height: 20px; accent-color: var(--ink); cursor: pointer; }
 .rec-review .consent:focus-within { outline: 3px solid var(--blue); outline-offset: 2px; border-radius: var(--r); }
 
+/* the videos he filmed with something else: one line in the card; the files then stand in its place, with more room than the script beside them */
+.rec-filmed { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; padding-top: 10px; border-top: 1.5px dashed var(--dash); }
+#rec-add:empty { display: none; }
+.rec-grid .add-own { margin: 0; }
+@media (min-width: 901px) {
+  .rec-grid:has(.add-own) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); }
+  .rec-grid:has(.add-own) .rec-line { font-size: 1.75rem; }
+}
+
 /* a low window: a take that waits for Use this take comes first (small picture), what to record and Get ready follow it */
 @media (min-width: 1101px) and (max-height: 700px) {
   .rec-media { max-height: max(104px, 100vh - 476px); } /* 476 px: all the rest, down to the end of its buttons */

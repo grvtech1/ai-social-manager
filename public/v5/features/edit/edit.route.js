@@ -46,6 +46,7 @@ import { keepFailure, seekTimeFor } from './pacing.model.js';
 import { focusKey, focusTarget, mixCommand, placeCommand } from './controls.model.js';
 import { focusInPlace } from '../../core/focus-in-place.js';
 import { createUploadPart } from './edit.upload.route.js';
+import { createAddPart } from '../add/add.part.js';
 import { createEffects } from './fx.route.js';
 import { createCapSound } from './capsound.route.js';
 import { rollApi } from './roll.door.js';
@@ -78,8 +79,8 @@ export async function mount(view, route) {
   // A video of several takes: what names a take and a second is asked in real takes (roll.door.js).
   const door = rollApi(api, () => s?.take?.roll ?? null);
   const calls = editApi(door);
-  // The upload before an edit exists (where the recording goes, the key, "a setting changed", what the server did): edit.upload.route.js.
-  const upload = createUploadPart({ calls, id, redraw: () => { if (here() && s?.mode !== 'ready') showStatePage(); }, reload: () => load() });
+  // The page before an edit exists (his videos are added there, or the app waits for his words): edit.upload.route.js.
+  const upload = createUploadPart({ calls, id, add: createAddPart, redraw: () => { if (here() && s?.mode !== 'ready') showStatePage(); }, reload: () => load() });
   const stop = new AbortController();
   let alive = true;
   let root = null;
@@ -224,7 +225,7 @@ export async function mount(view, route) {
     if (!$('#e-state')) { view.innerHTML = STATE_PAGE; root = view.firstElementChild; }
     drawTop();
     into('#e-state', statePageView({ mode: s.mode, kind: s.kind, approved: s.approved, id, ...upload.page(s) }));
-    upload.ensure(s);
+    upload.ensure(s, $('#e-add'));
     if (s.mode === 'waiting' && !poll) poll = setInterval(() => { if (here()) load().catch(() => {}); }, WAIT_POLL_MS);
   }
   // Two columns: the side (chips, Preview this section, Captions and sound) is the second part of the left column. One column: it comes after the words, and so does
@@ -253,6 +254,7 @@ export async function mount(view, route) {
   }
   function showEdit() {
     if (poll) { clearInterval(poll); poll = null; }
+    upload.end();
     view.innerHTML = editSkeleton({ pace: s.pacingOn });
     root = view.firstElementChild;
     keepSideInOrder();
@@ -702,11 +704,7 @@ export async function mount(view, route) {
     if (upload.click(ev)) return;
     if (ev.target.closest('[data-check]')) load().catch((err) => { if (here()) upload.fail(fmt(E.loadFailed, { why: why(err) })); });
   }
-  view.addEventListener('change', async (ev) => {
-    // His tick ("This is me, or I have the person's written consent") is the only source of voice_consent.
-    if (ev.target.id === 'e-action-line') { lineActions.focusLine(ev.target.value); return; }
-    upload.change(ev);
-  }, { signal: stop.signal });
+  view.addEventListener('change', (ev) => { if (ev.target.id === 'e-action-line') lineActions.focusLine(ev.target.value); }, { signal: stop.signal });
 
   // `toggle` does not bubble: the head is drawn again with every cut, so the page remembers whether More is open.
   view.addEventListener('toggle', (ev) => { if (ev.target?.classList?.contains('emore')) set({ moreOpen: ev.target.open === true }); }, { signal: stop.signal, capture: true });
@@ -750,7 +748,7 @@ export async function mount(view, route) {
   }, { signal: stop.signal });
 
   // The page asks before it is left (in the app: the router's leave question; closing the tab: the browser's) while a change is on its way, failed, or not confirmed.
-  const unguard = guardUnsaved({ register: leaveGuard.set, count: unsaved, ask: asking.mayLeave, win: window });
+  const unguard = guardUnsaved({ register: leaveGuard.set, count: () => unsaved() + upload.onWay(), ask: (n) => (upload.onWay() ? upload.ask(n) : asking.mayLeave(n)), win: window });
 
   // The cleanup goes back at once and the edit loads after: leaving mid-load must not draw into the next screen.
   view.innerHTML = STATE_PAGE;
@@ -764,5 +762,5 @@ export async function mount(view, route) {
   }).finally(() => {
     if (alive) view.removeAttribute('aria-busy');
   });
-  return () => { alive = false; asking.end(); unguard(); player?.stop(); playerStop?.abort(); if (poll) clearInterval(poll); stop.abort(); };
+  return () => { alive = false; asking.end(); unguard(); upload.end(); player?.stop(); playerStop?.abort(); if (poll) clearInterval(poll); stop.abort(); };
 }

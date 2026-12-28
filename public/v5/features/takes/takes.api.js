@@ -15,6 +15,8 @@ export const takesApi = (api) => Object.freeze({
   // `again`: takes to listen to once more. Takes with no words are listened to in any case.
   hear: (id, again) => api('POST', `/api/content/${enc(id)}/takes/transcribe`, again.length ? { again } : {}),
   stop: (jobId) => api('POST', `/api/jobs/${enc(jobId)}/cancel`, {}),
+  // The words of takes that wait two minutes for more of them are written now.
+  start: (id) => api('POST', `/api/content/${enc(id)}/takes/start`, {}),
   choose: (id) => api('POST', `/api/content/${enc(id)}/takes/plan`, {}),
   join: (id) => api('POST', `/api/content/${enc(id)}/takes/join`, {}),
   remove: (takeId) => api('DELETE', `/api/assets/${enc(takeId)}`),

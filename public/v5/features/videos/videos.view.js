@@ -1,6 +1,7 @@
 // App v5 My videos: the renderers. Pure: model in, markup out (core/html.js escapes every value). No style attributes: classes are in css/videos.css.
 import { html } from '../../core/html.js';
 import { findStoryLink } from '../ideas/ways-in.js';
+import { filmedButton } from '../recording/ways-in.js';
 import { pictureOf, videoPicture } from '../../ui/video-picture.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
@@ -65,7 +66,7 @@ const moreView = (page) => (page.hidden
 export function pageView(page, { search = '', stale = false, reels = null } = {}) {
   const old = stale ? staleView : '';
   if (page.searching && !page.total) return html`${headView()}${old}<div class="board-state"><span role="status">${fmt(V.noMatch, { q: search.trim() })}</span>${clearView}</div>`;
-  if (!page.total) return html`${headView()}${old}<div class="board-state"><span>${V.none}</span><a class="btn" href="#/home">${V.start}</a>${findStoryLink()}</div>`;
+  if (!page.total) return html`${headView()}${old}<div class="board-state vnone"><span>${V.none}</span><a class="btn" href="#/home">${V.start}</a>${filmedButton}${findStoryLink()}</div>`;
   const rows = page.count ? page.groups.map((g, i) => groupView(g, page, reels, i === 0)) : html`<p class="board-state">${page.tab === 'needs' ? V.nothingNeeded : V.empty}</p>`;
   return html`${headView(countWords(page, search), stateWords(page))}${old}${page.searching ? clearView : ''}<div class="vtabs" role="group" aria-label="${V.tabs}">${page.tabs.map((t) => tabView(t, page))}</div>${rows}${moreView(page)}${reels?.size ? html`<p class="vreels"><a class="link" href="#/riso">${RISO.listTitle}</a></p>` : ''}`;
 }

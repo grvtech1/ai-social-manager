@@ -1,6 +1,7 @@
 // UI3 "Your files": the form for one chosen file (the inside of a <dialog>): what it is, whose it is, and licence and
 // credit where it is not his own. Every field is in the page from the start and shown or hidden, so typed words stay.
 import { html } from '../../core/html.js';
+import { linked } from '../../ui/text-links.js';
 import { fmt } from '../../strings/en.js';
 import { FILES as F } from '../../strings/en.files.js';
 import { REPLACE } from '../../strings/en.files-more.js';
@@ -37,7 +38,7 @@ export function addFormView({ file, pasted = false }, src, { i = 1, n = 1, want 
 ${field('license', A.license, 200)}${problem('license')}${field('credit', A.credit, 200)}${problem('credit')}</fieldset>
 <fieldset data-group="ai_video" hidden><legend class="sr">${A.kinds.ai_video}</legend>${field('generator', A.generator, 60)}${problem('generator')}${check('rules', A.rules, false)}${problem('rules')}</fieldset>
 <fieldset data-group="music" hidden><legend>${A.where}</legend>${check('youtube', A.youtube, true)}${check('instagram', A.instagram, true)}${problem('where')}</fieldset>
-<p class="fl-help">${A.takes}</p>
+<p class="fl-help">${linked(A.takes)}</p>
 </div></div>
 <p class="fl-problem" role="alert" data-failed hidden></p>
 <p class="fl-working" data-working role="status" hidden></p>

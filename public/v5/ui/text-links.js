@@ -17,6 +17,7 @@ export function uiHref(value) {
 const REEL_CHECK = fieldHref('engineReels.enabled'); // the switch, with the 3D check card under it
 export const LINKS = Object.freeze({
   'Settings, under Accounts': '#/settings/accounts',
+  'Edit your recording': '#/recording',
   'the older app': uiHref(2), // where the voice and the older video page still live
   'Join recordings by themselves': fieldHref('aiEdit.fromRecorder'), // the switch that sends a take's sound to Kaggle (the Record screen says so)
   'the Kaggle switch in Settings': fieldHref('cloud.enabled'), // the cloud switch (the Record screen says a video made in the cloud goes there)

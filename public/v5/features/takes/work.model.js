@@ -2,6 +2,7 @@
 // job that waits can be stopped: the app cannot stop one that has started. Pure.
 import { fmt } from '../../strings/en.js';
 import { TAKES } from '../../strings/en.takes.js';
+import { startsLater } from '../edit/edit.upload.model.js';
 
 const KINDS = Object.freeze(['from_recording', 'transcribe', 'plan', 'join', 'face']);
 const ACTIVE = new Set(['queued', 'running', 'paused']);
@@ -28,7 +29,7 @@ export const hearingOf = (active, take) => active.find((j) => {
 
 export const whereText = (answer) => (answer.kaggle ? TAKES.onKaggle : TAKES.onLaptop);
 
-/** The one line about what is running: { text, note, where, stop: job id | null, running } or null. */
+/** The one line about what is running: { text, note, where, stop: job id | null, start: he may start it now, running } or null. */
 export function workLine(answer, active) {
   const job = active[0];
   if (!job) return null;
@@ -39,7 +40,7 @@ export function workLine(answer, active) {
   // These two cannot be asked for again from this screen, so a waiting one is not stopped here either.
   if (job.kind === 'from_recording' || job.payload.editorVersionId) return { text: fmt(TAKES.workWaits, { what }), note: TAKES.workKeeps, where, stop: null, running: false };
   const auto = job.kind === 'transcribe' && startsAt;
-  return { text: auto ? fmt(TAKES.workAuto, { time: TIME.format(new Date(startsAt)) }) : fmt(TAKES.workWaits, { what }), note: '', where, stop: job.id, running: false };
+  return { text: auto ? fmt(TAKES.workAuto, { time: TIME.format(new Date(startsAt)) }) : fmt(TAKES.workWaits, { what }), note: '', where, stop: job.id, start: Boolean(auto) && startsLater(answer.jobs.transcribe), running: false };
 }
 
 export const failedLines = (answer, active) => KINDS

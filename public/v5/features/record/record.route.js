@@ -10,6 +10,8 @@ import { createPrompterRun } from './prompter.run.js';
 import { createWake } from './wake.js';
 import { createRecordController } from './record.controller.js';
 import { guardUnsaved } from './leave.js';
+import { createAddSheet } from '../add/add.sheet.js';
+import { makeReturn } from '../../core/return-target.js';
 import { useTake } from './upload.flow.js';
 import { lineCues, savePlace, presetSource } from './read.model.js';
 import { lineIndex } from './before.model.js';
@@ -80,7 +82,7 @@ function wireEvents(view, ctl, prompter, signal) {
   // Esc closes a modal dialog by itself; the question is answered "Stay" instead, so the page and the controller agree.
   view.addEventListener('cancel', (ev) => { if (ev.target.id === 'rec-dialog') { ev.preventDefault(); ctl.act('leaveStay'); } }, { signal, capture: true });
   view.addEventListener('scroll', (ev) => { if (ev.target.id === 'rec-ptext') prompter.onScroll(); }, { signal, capture: true });
-  document.addEventListener('keydown', (ev) => { ctl.gesture(); ctl.key(ev); }, { signal });
+  document.addEventListener('keydown', (ev) => { ctl.gesture(); if (!view.querySelector('#rec-side').hidden) ctl.key(ev); }, { signal }); // while he adds files the recorder's keys rest
   document.addEventListener('fullscreenchange', () => ctl.prompterChanged(), { signal });
 }
 
@@ -136,6 +138,7 @@ export async function mount(view, route) {
     if (asked >= 0) savePlace(storage, id, asked, model.lines);
     let before = null;
     let found = null;
+    let adding = null;
     let was = '';
     ctl = createRecordController({
       id, truth, recheck: refreshTruth, model, storage, session, prompter, wake, fullscreen: real.fullscreen,
@@ -148,18 +151,26 @@ export async function mount(view, route) {
       live: live((st) => patchLive(view, st)),
       say: live((text) => { const el = view.querySelector('#rec-say'); if (el) el.textContent = text; }),
       box: () => view.querySelector('#rec-script'), // full screen is taken on the box a redraw never replaces
+      addFiles: () => adding.open(),
     });
     view.innerHTML = recordView(ctl.args());
-    before = wireBefore({ box: view.querySelector('#rec-before'), sheetBox: view.querySelector('#rec-sheet'), id, detail, api, recorded: () => Object.keys(session.state().takes).length > 0 });
+    before = wireBefore({ box: view.querySelector('#rec-before'), sheetBox: view.querySelector('#rec-sheet'), id, detail, api, recorded: () => Object.keys(session.state().takes).length > 0 || ctl.args().ui.added !== '' });
     found = wireFound({ box: view.querySelector('#rec-found'), keep, video: id, keepTake: ctl.keepFound, busy: ctl.busy, say: live((text) => { const el = view.querySelector('#rec-say'); if (el) el.textContent = text; }) });
+    // "Add the files": the recorder, and a take found from an earlier visit, wait behind the sheet that stands in their place.
+    adding = createAddSheet({
+      slot: view.querySelector('#rec-add'), video: id, back: makeReturn({ route: 'record', id }), close: K.toRecorder,
+      done: (last) => { if (last) ctl.setAdded(last.text); },
+      moved: live((open) => { for (const box of ['#rec-side', '#rec-found', '#rec-before']) view.querySelector(box).hidden = open; if (!open) view.querySelector('[data-act="addFiles"]')?.focus(); }),
+    });
     wireEvents(view, ctl, prompter, stop.signal);
-    const unguard = guardUnsaved({ register: leaveGuard.set, count: ctl.unsavedCount, ask: ctl.askLeave, win: window });
+    const unguard = guardUnsaved({ register: leaveGuard.set, count: () => adding.count() || ctl.unsavedCount(), ask: (n) => (adding.count() ? adding.ask(n) : ctl.askLeave(n)), win: window });
     if (MODES.includes(route.params?.mode)) ctl.act('mode', { mode: route.params.mode });
     wake.hold();
     document.addEventListener('visibilitychange', () => { ctl.hidden(document.hidden); if (!document.hidden) refreshTruth(); }, { signal: stop.signal }); // back from another tab: a setting may have changed there
     window.addEventListener('pagehide', () => ctl.pageHide(), { signal: stop.signal });
     return () => {
       stop.abort();
+      adding.close();
       before.remove();
       found.remove();
       unguard();

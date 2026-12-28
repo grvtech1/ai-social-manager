@@ -42,6 +42,7 @@
 .vl:focus-visible::after { outline: 3px solid var(--blue); outline-offset: 2px; }
 .vclear { margin: 0 0 12px; }
 .board-state .vclear { margin: 0; }
+.vnone { flex-wrap: wrap; }
 .vstale { margin: 0 0 16px; }
 .vmore .btn { min-height: 44px; color: var(--ink); }
 .vmore { display: grid; justify-items: center; gap: 8px; margin: 28px 0 0; font-size: var(--fs-help); color: var(--muted); }

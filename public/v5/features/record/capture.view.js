@@ -4,13 +4,12 @@ import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { CAPTURE as K, RECORD } from '../../strings/en.record.js';
-import { WHOLE, clock, sizeText, limitStatus, limitOf, takesOf, chosenOf, canAdd, whyNoAdd, MAX_TAKES } from './capture.model.js';
+import { WHOLE, clock, sizeText, limitStatus, limitOf, takesOf, chosenOf, canAdd, whyNoAdd, unsaved, MAX_TAKES } from './capture.model.js';
 import { problemText } from './errors.model.js';
-import { sendsLines, truthOf } from './truth.model.js';
-import { linked } from '../../ui/text-links.js';
+import { sendsShortView } from '../../core/send-truth.view.js';
 import { makeReturn } from '../../core/return-target.js';
-import { TRUTH } from '../../strings/en.record.truth.js';
 import { TAKES } from '../../strings/en.takes.js';
+import { ADD } from '../../strings/en.add.js';
 
 const option = (d, id) => html`<option value="${d.id}"${d.id === id ? html` selected` : ''}>${d.label || d.id}</option>`;
 const select = (key, label, list, id) => html`<label class="rec-field"><span>${label}</span><select class="in" id="rec-${key}" data-device="${key}">${list.map((d) => option(d, id))}</select></label>`;
@@ -37,18 +36,6 @@ function takeRow(t, i, chosen) {
   return html`<li class="rec-take${t.id === chosen?.id ? ' on' : ''}"><button type="button" class="btn sm" data-act="pick" data-take="${t.id}" aria-pressed="${t.id === chosen?.id ? 'true' : 'false'}">${fmt(K.takeN, { n: i + 1, s: clock(t.seconds) })}${t.used ? html` · ${K.usedLine}` : t.id === chosen?.id ? html` · ${K.picked}` : ''}</button></li>`;
 }
 
-/**
- * Where the take goes when he presses Use this take, said before he presses (what the server does is in src/content/takes-job.js and
- * recording-route.js). A long Kaggle sentence is one short line, its whole text behind "More".
- */
-function sends(source, id, truth) {
-  const lines = sendsLines(source, truthOf(truth));
-  const short = (line) => Object.entries(TRUTH.short).find(([key]) => TRUTH[key] === line)?.[1] ?? line;
-  const long = lines.filter((line) => short(line) !== line);
-  const say = (line) => html`<p class="rec-hint">${linked(line, { back: makeReturn({ route: 'record', id }) })}</p>`;
-  return html`<div class="rec-sends" id="rec-sends">${lines.map((line) => say(short(line)))}${long.length ? html`<details class="rec-more"><summary>${TRUTH.more}</summary>${long.map(say)}</details>` : ''}</div>`;
-}
-
 function review(st, line, ui) {
   const take = chosenOf(st, line);
   if (!take) return '';
@@ -58,13 +45,13 @@ function review(st, line, ui) {
   const copy = st.saveProblem ? { url: take.url, name: `${line === WHOLE ? 'script' : `line-${line + 1}`}-take.webm` } : null;
   return html`<div class="rec-review">${media}
 <label class="consent"><input type="checkbox" id="rec-consent"${ui.consent ? html` checked` : ''}${busy ? html` disabled` : ''}>${STRINGS.edit.consent}</label>${ui.consentMsg ? html`<p class="say bad" role="alert">${K.needConsent}</p>` : ''}
-${sends(take.source, ui.id, ui.truth)}<div class="rec-row"><button type="button" class="btn k" data-act="use" aria-describedby="rec-sends"${busy ? html` disabled aria-busy="true"` : ''}>${busy ? K.using : K.use}</button><button type="button" class="btn" data-act="record"${busy || !canAdd(st, line) ? html` disabled` : ''}>${K.again}</button><button type="button" class="btn" data-act="del" data-take="${take.id}"${busy ? html` disabled` : ''}>${K.del}</button></div>
+${sendsShortView({ source: take.source, truth: ui.truth, back: makeReturn({ route: 'record', id: ui.id }) })}<div class="rec-row"><button type="button" class="btn k" data-act="use" aria-describedby="rec-sends"${busy ? html` disabled aria-busy="true"` : ''}>${busy ? K.using : K.use}</button><button type="button" class="btn" data-act="record"${busy || !canAdd(st, line) ? html` disabled` : ''}>${K.again}</button><button type="button" class="btn" data-act="del" data-take="${take.id}"${busy ? html` disabled` : ''}>${K.del}</button></div>
 ${st.saveProblem ? problemView(st.saveProblem.key, st.saveProblem.why, { copy, fixAct: st.saveProblem.key === 'unchecked' ? 'recheck' : 'use' }) : ''}</div>`;
 }
 
-function controls(st, line) {
+function controls(st, line, ui) {
   const waiting = chosenOf(st, line);
-  const black = !(waiting && !waiting.used); // a take that waits for Use this take has the black button, under it
+  const black = !(waiting && !waiting.used) && !ui.added; // a take that waits for Use this take has the black button, under it; after his files it is Edit
   if (st.phase === 'idle' || st.phase === 'asking') {
     return goBar(html`<button type="button" class="btn${black ? ' k' : ''}" data-act="open"${st.phase === 'asking' ? html` disabled aria-busy="true"` : ''}>${icon('mic', { small: true })}${st.phase === 'asking' ? K.opening : K.open}</button>`);
   }
@@ -77,6 +64,9 @@ function controls(st, line) {
 ${goBar(html`<button type="button" class="btn${black ? ' k' : ''}" data-act="record"${full ? html` disabled aria-describedby="rec-full"` : ''}><span class="rec-dot" aria-hidden="true"></span>${K.record}</button>`)}<div class="rec-row"><button type="button" class="btn sm" data-act="release">${K.closeCam}</button></div>${full ? html`<p class="rec-hint" id="rec-full">${no === 'memory' ? K.memoryFull : fmt(K.tooMany, { n: MAX_TAKES })}</p>` : ''}`;
 }
 
+/** The other way in, while nothing is recorded and no take waits to be saved: the videos he filmed with something else (add/add.sheet.js). */
+const filmed = (st) => (['idle', 'problem'].includes(st.phase) && !unsaved(st).length ? html`<p class="rec-filmed">${ADD.filmed} <button type="button" class="btn sm" data-act="addFiles">${K.addFiles}</button></p>` : '');
+
 /** One sentence when the browser could not store a take: the one being recorded, or one of this line that is not saved. */
 function onlyPageNote(st, list) {
   const id = st.phase === 'recording' ? st.recId : list.find((t) => !t.used && st.onlyPage[t.id])?.id;
@@ -84,12 +74,12 @@ function onlyPageNote(st, list) {
   return why ? html`<p class="rec-problem" role="status">${why === 'space' ? K.onlyPageRoom : K.onlyPage}</p>` : '';
 }
 
-/** line = the 0-based line on screen; ui = { consent, consentMsg, id }. */
+/** line = the 0-based line on screen; ui = { consent, consentMsg, id, added: what the app said when his files were saved }. */
 export function captureView(st, line, ui) {
   const list = takesOf(st, line);
   const problem = st.phase === 'problem' && st.problem ? problemView(st.problem.key, st.problem.why, { fixAct: st.problem.key === 'noCam' ? 'voice' : 'fix' }) : '';
-  return html`<section class="box rec-capture" aria-labelledby="rec-h"><h2 id="rec-h">${line === WHOLE ? K.headingAll : K.heading}</h2>${sources(st)}${problem}${st.phase === 'problem' ? '' : controls(st, line)}${onlyPageNote(st, list)}
+  return html`<section class="box rec-capture" aria-labelledby="rec-h"><h2 id="rec-h">${line === WHOLE ? K.headingAll : K.heading}</h2>${sources(st)}${problem}${st.phase === 'problem' ? '' : controls(st, line, ui)}${filmed(st)}${onlyPageNote(st, list)}
 ${list.length ? html`<div class="rec-takes"><h3>${K.takes}</h3><ul>${list.map((t, i) => takeRow(t, i, chosenOf(st, line)))}</ul></div>` : ''}${review(st, line, ui)}
 ${list.some((t) => !t.used) ? html`<p class="rec-hint" role="status">${K.unsaved}</p>` : ''}
-<p class="rec-hint">${K.local}</p>${ui.wayOn?.make ? html`<a class="btn sm" href="#/make/${encodeURIComponent(ui.id)}">${K.toMake}</a>` : ''}${ui.wayOn?.edit ? html`<a class="btn sm" href="#/edit/${encodeURIComponent(ui.id)}">${RECORD.toEdit}</a><a class="link" href="#/takes/${encodeURIComponent(ui.id)}">${TAKES.entry}</a>` : ''}</section>`;
+${ui.added ? html`<p class="say">${ui.added}</p>` : html`<p class="rec-hint">${K.local}</p>`}${ui.wayOn?.make ? html`<a class="btn sm" href="#/make/${encodeURIComponent(ui.id)}">${K.toMake}</a>` : ''}${ui.wayOn?.edit ? html`<a class="btn ${ui.added ? 'k' : 'sm'}" href="#/edit/${encodeURIComponent(ui.id)}">${RECORD.toEdit}</a><a class="link" href="#/takes/${encodeURIComponent(ui.id)}">${TAKES.entry}</a>` : ''}</section>`;
 }

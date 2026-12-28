@@ -4,6 +4,26 @@ export const TRUTH = Object.freeze({
   unknown: 'The app could not check where this take would go. Look at Join recordings by themselves and the Kaggle switch in Settings before you press Use this take.',
   cameraBase: 'Use this take saves the take with this video on this laptop.',
   uploadBase: 'Uploading saves your recording with this video on this laptop.', // the Edit screen's first sentence for a camera recording
+  addBase: 'Your videos are saved with this video on this laptop.', // the first sentence for files he adds to a video that is there
+  addUnknown: 'The app could not check where your videos would go, so nothing is sent yet.',
+  // "Edit your recording" (files that make a new video): one sentence each for the sound, the words and the video. "words" by who reads them.
+  fresh: Object.freeze({
+    sound: Object.freeze({
+      kaggle: 'The sound goes to Kaggle to find your words. It is deleted there afterwards.',
+      pc: 'The sound stays on this laptop. Your words are found here.',
+      nowhere: 'The sound stays on this laptop, so your edit does not start by itself.',
+    }),
+    words: Object.freeze({
+      google: 'The words go to Google\'s free AI, as text only.',
+      here: 'The words stay on this laptop. The AI on it reads them.',
+      none: 'The words stay on this laptop. The app uses simple rules.',
+    }),
+    video: Object.freeze({
+      stays: 'The video stays on this laptop.',
+      kaggle: 'The video, with your face, goes to Kaggle when your edit is made into a video.',
+    }),
+    change: 'To change this, use the Kaggle switch in Settings.',
+  }),
   cameraKaggle: 'About 2 minutes after your last take, the app sends only the sound to Kaggle to find the words, and deletes it there afterwards. The picture stays on this laptop. To save takes without sending any sound, switch off Join recordings by themselves in Settings.',
   cameraPc: 'The sound is heard on this laptop to find the words. Nothing is sent to Kaggle for the words.',
   cameraNowhere: 'Nothing is sent anywhere.',

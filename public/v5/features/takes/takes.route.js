@@ -15,6 +15,10 @@ import { createLinesActions } from './lines.actions.js';
 import { markingSaid } from './strip.view.js';
 import { createTakePlayer } from './takes.player.js';
 import { retryFrame } from './takes.frames.js';
+import { createAddSheet } from '../add/add.sheet.js';
+import { guardUnsaved } from '../record/leave.js';
+import { leaveGuard } from '../../../v2/core/leave-guard.js';
+import { makeReturn } from '../../core/return-target.js';
 
 const POLL_RUNNING = 2500;
 const POLL_WAITING = 10_000;
@@ -32,9 +36,9 @@ export async function mount(view, route, { apiCall = api } = {}) {
   let timer = null;
   let data = EMPTY;
   let model = null;
-  let ui = Object.freeze({ id, open: undefined, ask: null, busy: false, marking: null, said: null, draft: null, draftFailed: '', choosing: null, lineSaid: null });
+  let ui = Object.freeze({ id, open: undefined, ask: null, busy: false, marking: null, said: null, draft: null, draftFailed: '', choosing: null, lineSaid: null, adding: false });
 
-  view.innerHTML = String(html`<div class="wrap tk-page"><div data-slot="top"></div><p class="sr" role="status" aria-live="polite" data-slot="live"></p><div data-slot="body"></div></div>`);
+  view.innerHTML = String(html`<div class="wrap tk-page"><div data-slot="top"></div><p class="sr" role="status" aria-live="polite" data-slot="live"></p><div data-slot="add"></div><div data-slot="body"></div></div>`);
   const slot = (name) => view.querySelector(`[data-slot="${name}"]`);
   const top = slot('top');
   const body = slot('body');
@@ -119,9 +123,18 @@ export async function mount(view, route, { apiCall = api } = {}) {
     hear: (start, end) => player.seek(start, end),
   });
 
+  // "Add files": the sheet stands above the takes, so the page below can go on reading while they come in.
+  const adding = createAddSheet({
+    slot: slot('add'), video: id, back: makeReturn({ route: 'takes', id }), close: TAKES.close,
+    done: (last) => { setUi({ said: last && last.state !== 'queued' ? { text: last.text, tone: 'ok' } : null }); load({ quiet: true }); }, // queued: the line about the work says when
+    moved: (open) => { if (gone) return; setUi({ adding: open, said: null }); if (!open) focus('add'); },
+  });
+  const unguard = guardUnsaved({ register: leaveGuard.set, count: adding.count, ask: adding.ask, win: window });
+
   view.addEventListener('click', (ev) => {
     const el = ev.target.closest('[data-act]');
     if (!el || el.disabled) return;
+    if (el.dataset.act === 'add') { adding.open(); return; }
     if (el.dataset.act === 'retry') { body.innerHTML = loadingView(); load(); return; }
     if (lines.has(el.dataset.act)) { lines.run(el.dataset.act, el.dataset); return; }
     actions.run(el.dataset.act, el.dataset);
@@ -138,6 +151,8 @@ export async function mount(view, route, { apiCall = api } = {}) {
   return () => {
     gone = true;
     clearTimeout(timer);
+    unguard();
+    adding.close();
     stop.abort();
     player.stop();
   };

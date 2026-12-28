@@ -109,6 +109,12 @@ export function sniffMedia(file) {
   return null;
 }
 
+/** How long one request may take from its first to its last byte (src/server.js): a take of 2 GB (api-content.js) read from a slow disk. */
+export const REQUEST_TIME_MS = 30 * 60_000;
+
+/** "250 MB", "2 GB". */
+const sizeWords = (bytes) => (bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${Math.round(bytes / 1e8) / 10} GB`);
+
 /** Stream a request body straight to disk (uploads), enforcing a size limit. */
 export function streamToFile(req, file, limit, { copies = 1 } = {}) {
   return new Promise((resolve, reject) => {
@@ -135,7 +141,7 @@ export function streamToFile(req, file, limit, { copies = 1 } = {}) {
     req.on('data', (c) => {
       size += c.length;
       if (size > limit) {
-        abort(new AppError('payload_too_large', `File larger than ${Math.round(limit / 1e6)} MB`, { status: 413 }));
+        abort(new AppError('payload_too_large', `File larger than ${sizeWords(limit)}`, { status: 413 }));
         req.resume();
       }
     });

@@ -148,6 +148,22 @@ test('his recording uploaded into a recording item waits the usual settle time b
   assert.ok(Date.parse(scripted.body.data.aiEditStarts) - t0 >= UPLOAD_SETTLE_MS - 1000, 'a script video keeps its settle time');
 });
 
+test('he leaves while the app still checks his first file: the empty video is taken back, and the file does not stay without one', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, { cloud: { enabled: true } });
+  const router = createRouter();
+  registerRecordings(router, { db, getSettings: () => settings, secrets: KAGGLE });
+  registerContent(router, { db, getSettings: () => settings, secrets: KAGGLE });
+  const bytes = await recordingFile();
+  const kept = () => fs.readdirSync(paths.uploads).filter((name) => name.startsWith('ast_')).sort();
+  const before = kept();
+  const made = (await call(router, 'POST', '/api/recordings', { firstEdit: 'all' })).body.data;
+  const upload = call(router, 'POST', `/api/assets?kind=take_video&content_id=${made.contentId}&usage_rights=owned&voice_consent=1&filename=rec.mp4`, bytes);
+  assert.equal((await call(router, 'DELETE', `/api/recordings/${made.contentId}`)).status, 200);
+  assert.equal((await upload).status, 404);
+  assert.deepEqual([db.get('SELECT COUNT(*) AS n FROM assets').n, kept()], [0, before]);
+});
+
 test('with Kaggle off, his recording upload answers what to do and the video says it too', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
   const db = freshDb();
   const settings = settingsFor(db, { cloud: { enabled: false } });

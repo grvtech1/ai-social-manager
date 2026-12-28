@@ -1,8 +1,9 @@
 // A recording-first video (P1C): he records before any script. createRecording makes the video with a placeholder
 // version (recording-package.js) for his upload to land in; after the transcription startRecordingEdit makes his own
 // sentences the lines of a new version and says "Your edit is ready". Nothing is planned, joined or rendered here:
-// that waits for his edit (Next: Check applies it). With the setting aiEdit.firstEdit = 'all' the lines are the first
-// edit of every take (src/edit/first-edit.js), and the free AI is asked what each sentence means before them.
+// that waits for his edit (Next: Check applies it). With the setting aiEdit.firstEdit = 'all', and for a recording made
+// from files he filmed (its package says firstEdit 'all'), the lines are the first edit of every take
+// (src/edit/first-edit.js), and the free AI is asked what each sentence means before them.
 import { addVersion, createContentItem, currentVersion, getItem } from './store.js';
 import { LOCKED, editablePackage } from './presenter-actions.js';
 import { finishedReelOf } from './finished-reel.js';
@@ -24,15 +25,31 @@ export const EDIT_EXISTS = 'Your edit already exists, so your lines were not mad
 const DEFAULT_SERIES = 'ai-in-30';
 const NO_WORDS = 'Your recording has no words yet: transcribe it first';
 
-/** A new recording-first video: { contentId, versionId }. */
-export function createRecording(db, settings, { title = null, language = 'hinglish' } = {}) {
+/** A new recording-first video: { contentId, versionId }. `firstEdit` 'all': made from files he filmed, so edited from all of them. */
+export function createRecording(db, settings, { title = null, language = 'hinglish', firstEdit = null } = {}) {
   const name = String(title ?? '').trim() || `My recording, ${nowIso().slice(0, 10)}`;
-  const pkg = placeholderPackage({ title: name, language, settings });
+  const pkg = placeholderPackage({ title: name, language, settings, firstEdit });
   return db.tx(() => {
     const item = createContentItem(db, { title: pkg.topic.title, series: settings.series?.[0]?.id ?? DEFAULT_SERIES, pillar: pkg.topic.pillar, language, platforms: settings.publishing?.platforms });
     const version = addVersion(db, item.id, pkg, { createdBy: 'owner', note: 'A new video from your recording', actor: 'owner' });
     db.audit('owner', 'recording.create', item.id, { versionId: version.id });
     return { contentId: item.id, versionId: version.id };
+  });
+}
+
+/**
+ * Takes back a recording whose first file could not be saved, so that no empty video stays. Only one with no file and nothing but the
+ * placeholder it was made with: a video with a take, an edit or a script is never removed here.
+ */
+export function dropEmptyRecording(db, contentId) {
+  db.tx(() => {
+    const only = db.get('SELECT COUNT(*) AS n FROM content_versions WHERE content_id = ?', contentId).n === 1;
+    const files = db.get('SELECT 1 FROM assets WHERE content_id = ? LIMIT 1', contentId);
+    const pkg = currentVersion(db, contentId)?.package;
+    if (!only || files || pkg.takePlan || !isRecordingOrigin(pkg)) throw conflict('This video has more in it than an empty recording, so it stays.');
+    for (const table of ['state_transitions', 'content_versions']) db.run(`DELETE FROM ${table} WHERE content_id = ?`, contentId);
+    db.run('DELETE FROM content_items WHERE id = ?', contentId);
+    db.audit('owner', 'recording.drop_empty', contentId, {});
   });
 }
 
@@ -49,8 +66,8 @@ const linesKey = (pkg) => canonicalJson({
   decisions: (pkg.takePlan?.lines ?? []).map((l) => l.decision ?? null), marks: pkg.takePlan?.marks ?? null,
 });
 
-/** The setting: a first edit from every take, or the newest take as it is. */
-const fromAll = (db) => getSettings(db).aiEdit.firstEdit === 'all';
+/** A first edit from every take, or the newest take as it is: what the recording was made with, else the setting. */
+const fromAll = (db, contentId, settings = getSettings(db)) => (currentVersion(db, contentId)?.package.generation?.firstEdit ?? settings.aiEdit?.firstEdit) === 'all';
 
 const heardTakes = (db, contentId) => takesOf(db, contentId).filter((t) => savedTranscript(t));
 
@@ -90,9 +107,9 @@ const offThread = (step, input) => new Promise((resolve) => {
  * (seconds for a very long talk): { step, of, result }, or null. It is used only if nothing changed in between.
  * Never throws: startRecordingEdit then does the work and reports the error where the job expects it.
  */
-export async function firstEditAhead({ db, contentId, answer = null, all = fromAll(db) }) {
+export async function firstEditAhead({ db, contentId, answer = null, all = null }) {
   try {
-    if (!all || !isRecordingItem(db, contentId)) return null;
+    if (!(all ?? fromAll(db, contentId)) || !isRecordingItem(db, contentId)) return null;
     const pkg = editablePackage(db, contentId, { asStored: true });
     const takes = allTakes(db, contentId);
     if (!takes.length) return null;
@@ -114,9 +131,9 @@ function stepNow(ahead, step, input) {
  * What the free AI says each sentence of his takes means, asked before startRecordingEdit; null when the edit would not
  * use it (the setting, a version of his own) or no answer came. Never throws: the edit is then made by rules alone.
  */
-export async function meaningForRecording({ db, secrets, settings, contentId, jobId = null, log = () => {}, ask = askMeaning, all = settings.aiEdit?.firstEdit === 'all' }) {
+export async function meaningForRecording({ db, secrets, settings, contentId, jobId = null, log = () => {}, ask = askMeaning, all = null }) {
   try {
-    if (!all || !isRecordingItem(db, contentId)) return null;
+    if (!(all ?? fromAll(db, contentId, settings)) || !isRecordingItem(db, contentId)) return null;
     const pkg = editablePackage(db, contentId, { asStored: true });
     if (!mayMake(db, contentId, pkg, currentVersion(db, contentId), true)) return null;
     const takes = allTakes(db, contentId);
@@ -159,7 +176,7 @@ export function firstEditOffer(db, contentId) {
  * says so. The same takes and words again change nothing.
  * Returns { editReady: true, versionId, versionNo, lines, unchanged? } or { editExists: true, versionId }. No join, no render.
  */
-export function startRecordingEdit(db, contentId, log = () => {}, { answer = null, ahead = null, all = fromAll(db) } = {}) {
+export function startRecordingEdit(db, contentId, log = () => {}, { answer = null, ahead = null, all = fromAll(db, contentId) } = {}) {
   const pkg = editablePackage(db, contentId, { asStored: true });
   if (!isRecordingOrigin(pkg)) throw conflict('This video was not started from a recording');
   const current = currentVersion(db, contentId);

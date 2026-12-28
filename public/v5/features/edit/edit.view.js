@@ -18,7 +18,6 @@ import { HOW } from '../../strings/en.how.js';
 
 const E = STRINGS.edit;
 const EDIT_STAGE = 2; // Script, Make or Record, Edit, Check, Post
-const UPLOAD_TYPES = 'video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm'; // what the server takes for a take_video
 
 /** The head's sentence: what is true now, whoever made the cuts (the AI pass, or him): how many cuts, how much shorter, and the inserts. */
 export function summaryText({ cuts, left = 0, seconds, inserts }) {
@@ -107,22 +106,17 @@ const KIND_PAGES = Object.freeze({
 });
 
 /** The page for a state with no edit yet: a plain message and one visible action. `kind` = kind.model.js kindOf (a recording when not given). */
-export function statePageView({ mode, kind = 'recording', approved = false, reason = '', busy = false, say = '', bad = false, consent = false, id = '', where = '', ready = true, held = '', recheck = false }) {
+export function statePageView({ mode, kind = 'recording', approved = false, reason = '', busy = false, say = '', bad = false, id = '', where = '', later = false }) {
   const note = say ? html`<p class="say${bad ? ' bad' : ''}" role="status" aria-live="polite">${say}</p>` : '';
   const page = pageOf(kind, mode);
   const own = KIND_PAGES[page];
   if (own) return html`<div class="board-state estate"><span>${own.text}</span>${id || page === 'unknown' ? html`<a class="btn k" href="${own.to(id, approved)}">${own.label(approved)}</a>` : ''}${id && page === 'aiVoice' ? captionsLink(id, 'make') : ''}</div>`;
-  if (page === 'upload') {
-    // The upload stays off until he ticks that the face and voice are his (or that he has written consent).
-    // `where`: where the recording goes, said before the button (core/send-truth.view.js); `held`: the name of a file kept after "a setting changed", offered again.
-    const off = busy || !consent || !ready;
-    const tick = html`<label class="consent"><input type="checkbox" id="e-consent" required${consent ? html` checked` : ''}${busy ? html` disabled` : ''}>${E.consent}</label>`;
-    const send = held ? html`<button type="button" class="btn k" id="e-held"${off ? html` disabled` : ''}>${icon('upload', { small: true })}${busy ? E.uploading : fmt(UP.uploadAgain, { name: held })}</button>`
-      : html`<label class="btn k up${off ? ' off' : ''}">${icon('upload', { small: true })}${busy ? E.uploading : E.upload}<input type="file" id="e-file" accept="${UPLOAD_TYPES}"${off ? html` disabled` : ''}></label>`;
-    return html`<div class="board-state estate"><span>${E.noTake}</span>${where}${recheck ? html`<button type="button" class="btn sm" data-check-truth>${E.checkAgain}</button>` : ''}${tick}${send}${id ? html`<a class="btn" href="#/record/${encodeURIComponent(id)}">${ENTRY.edit}</a>` : ''}${note}</div>`;
-  }
+  // His videos are added by the shared part (features/add), which the route puts into #e-add.
+  if (page === 'upload') return html`<section class="box add-own" aria-labelledby="e-addh"><header class="add-bar"><h2 id="e-addh">${E.noTake}</h2>${id ? html`<a class="btn" href="#/record/${encodeURIComponent(id)}">${ENTRY.edit}</a>` : ''}</header><div id="e-add"></div>${note}</section>`;
   if (mode === 'waiting') {
-    return html`<div class="board-state estate"><span>${reason || E.waiting}</span>${where}<button type="button" class="btn sm" data-check>${E.checkAgain}</button>${note}</div>`;
+    // `where`: where a recording that was kept but not sent would go now; `later`: the app still waits for more files, so he may start it now.
+    const start = later ? html`<button type="button" class="btn k" data-start${busy ? html` aria-disabled="true" aria-busy="true"` : ''}>${busy ? UP.starting : UP.start}</button>` : '';
+    return html`<div class="board-state estate"><span>${reason || E.waiting}</span>${where}${start}<button type="button" class="btn sm" data-check>${E.checkAgain}</button>${note}</div>`;
   }
   return html`<div class="board-state estate"><span>${E.notLines}</span><a class="btn sm" href="#/videos">${E.back}</a></div>`;
 }

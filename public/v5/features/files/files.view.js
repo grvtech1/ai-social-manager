@@ -2,6 +2,7 @@
 // print, a sheet of paper, a strip of film, a cassette), so they are told apart by shape.
 import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
+import { linked } from '../../ui/text-links.js';
 import { fmt } from '../../strings/en.js';
 import { FILES as F } from '../../strings/en.files.js';
 import { RECORDING, STOCK } from '../../strings/en.files-more.js';
@@ -72,7 +73,7 @@ export function drawerView(data, { kind, q, now = Date.now(), loadingMore = fals
   const shown = data.groups.filter((group) => group.items.length);
   if (shown.length) return html`${shown.map((group) => sheetView(group, { kind, q, now, loadingMore }))}`;
   if (q) return note(fmt(kind ? F.noneInKind : F.none, { q }), html`<button type="button" class="btn sm" data-act="clear" data-focus="clear">${F.clearSearch}</button>`);
-  return note(kind ? F.emptyKind[kind] : F.empty);
+  return note(linked(kind ? F.emptyKind[kind] : F.empty));
 }
 
 export const loadingView = () => note(F.loading);

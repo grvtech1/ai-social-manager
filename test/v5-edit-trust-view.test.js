@@ -104,9 +104,9 @@ test('the edit page has a slot for the Reset question, after the grid', () => {
   assert.match(String(editSkeleton()), /<\/section><\/div><div id="e-dialog"><\/div><\/div>$/);
 });
 
-const UPLOAD = /id="e-file"|Upload your recording/;
+const UPLOAD = /id="e-add"|Add your videos/;
 
-test('only a recording is asked to upload; the default kind stays a recording', () => {
+test('only a recording is asked for his videos; the default kind stays a recording', () => {
   assert.match(String(statePageView({ mode: 'noTake' })), UPLOAD);
   assert.match(String(statePageView({ mode: 'noTake', kind: 'recording' })), UPLOAD);
   for (const kind of ['lines', 'aiVoice', 'finishedReel', 'unknown']) assert.doesNotMatch(String(statePageView({ mode: 'noTake', kind, id: 'cnt_1' })), UPLOAD, kind);

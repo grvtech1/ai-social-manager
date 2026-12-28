@@ -598,7 +598,7 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
       await readFailures();
       await send('Page.navigate', { url: `${base}/#/edit/${id}` });
       await wait(`document.body.innerText.includes(${JSON.stringify(text)})`);
-      assert.equal(await evalJs('document.body.innerText.includes("Upload your recording")'), false);
+      assert.equal(await evalJs('document.body.innerText.includes("Add your videos")'), false);
       await shoot(name, 1440, 900);
     }
   });

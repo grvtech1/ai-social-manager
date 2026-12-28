@@ -30,7 +30,7 @@ test('the top bar keeps four places: Picture posts belongs under Videos and has 
 // Polish round (27 Dec): the link at the top right of My videos is now a small paper label under the bar, on Videos and Picture posts.
 test('Videos carries a Picture posts label, with the count that waits when there is one', () => {
   const row = labelsFor('#/videos');
-  assert.deepEqual(row.names, ['pictures']);
+  assert.deepEqual(row.names, ['recording', 'pictures']); // since 28 Dec beside Edit your recording
   assert.match(String(labelsView(row)), /<a href="#\/pictures">Picture posts<b data-waiting="pictures" hidden><\/b><\/a>/);
   assert.match(String(labelsView(row, { pictures: 3 })), />Picture posts<b data-waiting="pictures">3<\/b></);
   assert.doesNotMatch(read('public/v5/features/videos/videos.route.js'), /pics-link|#\/pictures/);

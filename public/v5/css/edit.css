@@ -231,14 +231,6 @@
 
 /* states before an edit exists */
 .estate { margin-top: 16px; flex-wrap: wrap; }
-.estate .up { position: relative; cursor: pointer; }
-.estate .up input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.estate .up:focus-within { outline: 3px solid var(--blue); outline-offset: 2px; }
-.estate .up.off, .estate .up.off input { opacity: .7; cursor: not-allowed; }
-.estate .up.off input { opacity: 0; }
-.estate .consent { display: flex; align-items: center; gap: 8px; min-height: var(--ctl); font-size: var(--fs-body); color: var(--ink); cursor: pointer; }
-.estate .consent input { width: 18px; height: 18px; accent-color: var(--ink); cursor: pointer; }
-.estate .consent:focus-within { outline: 3px solid var(--blue); outline-offset: 2px; border-radius: var(--r); }
 
 /* a low window (a laptop screen at 150 % leaves about 1280 x 580): his words start higher. The note about saving stands in the row of the steps, in a column of its own
    width, so that the title does not move with its words; and there is less air over the words */

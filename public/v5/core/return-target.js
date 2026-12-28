@@ -52,5 +52,6 @@ export function backLabel(target) {
   if (target?.route === 'home') return R.toHome;
   if (target?.route === 'videos') return R.toVideos;
   if (target?.route === 'results') return R.toResults;
+  if (target?.route === 'recording') return R.toRecording;
   return R.toVideo;
 }

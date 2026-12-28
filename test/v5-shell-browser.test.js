@@ -208,16 +208,16 @@ describe('v5 Home in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
-  it('Tab order: skip link, the four places, (needs chip), search, the topic box, the way to the stories, (Safety), Stop, (setup chip), then the card', async () => {
+  it('Tab order: skip link, the four places, (needs chip), search, the topic box, the way to the stories, the way for what he filmed, (Safety), Stop, (setup chip), then the card', async () => {
     await open(1440, 900);
     const seen = [];
-    for (let i = 0; i < 17; i += 1) {
+    for (let i = 0; i < 18; i += 1) {
       await press('Tab', 'Tab', 9);
       seen.push(await evalJs('(() => { const e = document.activeElement; const r = e.getBoundingClientRect(); return (e.id || e.dataset.focus?.split(":")[0] || e.dataset.posting || e.className || e.tagName) + (r.width > 0 && r.height > 0 ? "" : " (hidden)"); })()'));
     }
     const order = seen.filter((s) => !['chip warn needs', 'safety', 'tlink brief-link'].includes(s) && !s.startsWith('band-chip')); // the brief's link is there only on a day with a brief
     // Polish round (27 Dec): the three paper labels under the bar (Ideas, Calendar, Your files: plain links, 'A') come next.
-    assert.deepEqual(order.slice(0, 15), ['skip', 'home-link', 'videos-link', 'results-link', 'settings-link', 'search', 'A', 'A', 'A', 'topic', 'btn k', 'stories', 'stop', 'main', 'later'], seen.join(' > '));
+    assert.deepEqual(order.slice(0, 16), ['skip', 'home-link', 'videos-link', 'results-link', 'settings-link', 'search', 'A', 'A', 'A', 'topic', 'btn k', 'stories', 'filmed', 'stop', 'main', 'later'], seen.join(' > '));
     assert.ok(!seen.some((s) => s.endsWith('(hidden)')), seen.join(' > '));
   });
 

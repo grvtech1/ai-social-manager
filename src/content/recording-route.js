@@ -263,9 +263,11 @@ export function takeUploadStartsChain(db, settings, secrets, { kind, contentId, 
 const chainKey = (contentId) => `takes.transcribe:chain:${contentId}`;
 
 /** A chain transcription for this video still waiting to run (the follow-up for takes that came during a run). */
-function chainTranscriptionQueued(db, contentId) {
-  return Boolean(db.get("SELECT 1 FROM jobs WHERE type = 'takes.transcribe' AND status = 'queued' AND json_extract(payload_json, '$.contentId') = ? AND json_extract(payload_json, '$.chain') = 1 LIMIT 1", contentId));
-}
+const CHAIN_WAITS = "type = 'takes.transcribe' AND status = 'queued' AND json_extract(payload_json, '$.contentId') = ? AND json_extract(payload_json, '$.chain') = 1";
+const chainTranscriptionQueued = (db, contentId) => Boolean(db.get(`SELECT 1 FROM jobs WHERE ${CHAIN_WAITS} LIMIT 1`, contentId));
+
+/** He has added everything ("Start now", or "Start my edit"): the run that waits for more files starts at once. Returns whether one waited. */
+export const startUploadChain = (db, contentId) => db.run(`UPDATE jobs SET run_after = ?, updated_at = ? WHERE ${CHAIN_WAITS}`, nowIso(), nowIso(), contentId).changes > 0;
 
 /**
  * Takes added for a video (on the laptop): one transcription that starts UPLOAD_SETTLE_MS after the last file, then the
