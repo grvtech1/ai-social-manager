@@ -609,10 +609,16 @@ export function registerContent(router, ctx) {
       }
     }
     const platforms = q.kind === 'music' ? String(q.platforms ?? '').split(',').filter((x) => ['youtube', 'instagram'].includes(x)) : ['youtube', 'instagram'];
+    const sha256 = await sha256File(savedFile);
+    // Taken back while its first file was still being checked (DELETE /api/recordings/:id): the file goes with the video.
+    if (q.content_id && !db.get('SELECT 1 FROM content_items WHERE id = ?', q.content_id)) {
+      fs.rmSync(savedFile, { force: true });
+      throw notFound('Content item');
+    }
     db.run(
       `INSERT INTO assets (id, kind, path, original_name, sha256, origin, license, attribution, usage_rights, rights_note, platforms_allowed_json, voice_consent, illustrative, privacy_checked, content_id, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
-      id, q.kind, savedFile, name, await sha256File(savedFile), GENERATED.has(q.kind) ? 'generated' : 'user_upload', String(q.license ?? '').slice(0, 200), String(q.attribution ?? '').slice(0, 200), q.usage_rights,
+      id, q.kind, savedFile, name, sha256, GENERATED.has(q.kind) ? 'generated' : 'user_upload', String(q.license ?? '').slice(0, 200), String(q.attribution ?? '').slice(0, 200), q.usage_rights,
       String(q.rights_note ?? '').slice(0, 300), JSON.stringify(platforms), q.voice_consent === '1' ? 1 : 0, GENERATED.has(q.kind) || q.illustrative === '1' ? 1 : 0, q.content_id || null, nowIso()
     );
     // [slice3-relink] Store duration so the relink verify can check duration tolerance
