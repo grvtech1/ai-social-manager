@@ -73,6 +73,38 @@ test('a caption he typed and did not save is saved for its own sentence, before 
   assert.equal(page.writes[0].body.command.lineId, 'hook:0');
 });
 
+test('a caption he types while another opening is being saved is put away, and he is told: it is never saved for the sentence that has its name then', async (t) => {
+  const page = await opened(t);
+  page.hold();
+  await useIt(page);
+  const field = page.node('#e-cap-text');
+  field.dataset = { capRow: 'hook:0' };
+  field.value = 'His own words';
+  await page.tell('input', field);
+  await page.release();
+  assert.match(plain(page.shown('#e-doc')), NEW_ORDER);
+  assert.notEqual(field.value, 'His own words');
+  await page.tell('focusout', field);
+  await page.ctrlZ();
+  assert.deepEqual(sent(page), ['opening.use', 'undo']);
+});
+
+test('a caption he types while an ordinary Undo is on its way stays, and is saved', async (t) => {
+  const page = await opened(t);
+  await page.click({ w: String(SENTENCES[4].first) });
+  page.hold();
+  await page.ctrlZ();
+  const field = page.node('#e-cap-text');
+  field.dataset = { capRow: 'hook:0' };
+  field.value = 'His own words';
+  await page.tell('input', field);
+  await page.release();
+  assert.doesNotMatch(plain(page.shown('#e-doc')), NEW_ORDER);
+  assert.equal(field.value, 'His own words');
+  await page.tell('focusout', field);
+  assert.deepEqual(sent(page), ['words.cut', 'undo', 'caption.line']);
+});
+
 test('"Fine as it is", pressed while another opening is being saved, is not said of another sentence', async (t) => {
   const fine = [];
   const page = await opened(t, { posts: { [FINE]: (body) => { fine.push(body); return { fine: true, written: true }; } }, editorExtra: { looseEnds: [{ lineId: 'hook:0', word: 'Aur', cutLineId: 'p1:0' }] } });

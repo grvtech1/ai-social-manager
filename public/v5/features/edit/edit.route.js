@@ -475,7 +475,7 @@ export async function mount(view, route) {
     closeMore, drawText: () => drawDoc(), draw: () => { if (here()) drawEdit(); }, undo: () => past.travel('undo'),
     send: (list, after) => blocked() || run(async (sends) => { applyDraft(await calls.commands(id, s.draft.rev, sends(list))); after(); }, { retry: false }) });
   /** A step was taken or brought back, or the video has another opening: nothing that failed before is sent again, and a question was about the text as it stood. */
-  const outOfDate = () => { set({ fails: ui.fails.map((f) => ({ ...f, task: null })) }); if (ui.offer) cut.answer('cancel'); loose.renamed(); };
+  const outOfDate = () => { set({ fails: ui.fails.map((f) => ({ ...f, task: null })) }); if (ui.offer) cut.answer('cancel'); loose.renamed(); if (cs.reordered()) set({ said: { k: ui.focusLine, act: null, text: fmt(E.failed, { why: E.orderChanged }) } }); };
   // Undo, Redo and "What changed" with its way back.
   const past = createChanges({ root: view, api: door, calls, id, signal: stop.signal, state: () => ({ s, doc }), run, blocked, apply: applyDraft, readAgain, flush: () => flush(), mark: () => lastMark, failed: (m) => failedMarks.has(m),
     skipped: () => set({ said: { k: ui.focusLine, act: null, ...ui.said, text: [ui.said?.text, E.undoSkipped].filter(Boolean).join(' ') } }), travelled: () => outOfDate(),
