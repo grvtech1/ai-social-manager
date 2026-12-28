@@ -35,7 +35,7 @@ export async function fetchComments({ db, secrets, settings, log = () => {} }) {
     try {
       let items;
       if (post.platform === 'youtube') items = await youtubeComments({ accessToken: await youtubeAccessToken({ db, secrets }), videoId: post.remote_id });
-      else if (/^\d+$/.test(post.remote_id)) {
+      else if (post.platform === 'instagram' && /^\d+$/.test(post.remote_id)) {
         const t = await instagramToken({ db, secrets });
         items = await instagramComments({ token: t.access_token, version: settings.publishing.instagram.graphVersion, mediaId: post.remote_id });
       } else continue;
