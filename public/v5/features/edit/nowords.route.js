@@ -18,7 +18,10 @@ export function createNoWords({ calls, id, state, draw, load, reopen, signal, ti
   let error = '';
   let note = null; // { text, link }: what the last press did
 
-  const info = () => state()?.raw?.takes?.withoutWords ?? null;
+  const info = () => {
+    const { takes, detail } = state()?.raw ?? {};
+    return takes?.withoutWords ? { ...takes.withoutWords, paused: detail?.making?.paused === true } : null;
+  };
   const jobIn = (takes) => (BUSY.has(takes?.jobs?.transcribe?.status) ? takes.jobs.transcribe : null);
   const wait = () => new Promise((go) => { timers.setTimeout(go, EVERY); });
 

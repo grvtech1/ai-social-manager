@@ -32,9 +32,16 @@ test('every file has words, or there are none: no row at all', () => {
 
 test('while the app hears it there is no button to press twice, and the row says what comes after', () => {
   const now = noWordsRow({ info: one, job: { status: 'running' } });
-  assert.match(text(now), /^The app is finding the words in clip-b\.mp4 now\. If you have not changed your edit, it is made again with them\.$/);
+  assert.match(text(now), /^The app is finding the words in clip-b\.mp4 now\. If you have not changed your edit, it is made again with them, but not while its video is being made\.$/);
   assert.deepEqual(buttons(now), []);
   assert.match(text(noWordsRow({ info: two, job: { status: 'queued' } })), /^The app finds the words in clip-b\.mp4 and clip-c\.mp4 next\./);
+});
+
+test('he paused background work: the row does not say that the app does it next', () => {
+  const p = page({ takes: takesWith(one, { status: 'queued' }) });
+  p.set({ reason: '', raw: { takes: takesWith(one, { status: 'queued' }), detail: { making: { state: 'notMade', paused: true } } } });
+  assert.equal(text(p.part.row()), 'Background work is paused. The app finds the words in clip-b.mp4 when you switch it back on in Settings, under Stop and pause.');
+  p.stop.abort();
 });
 
 test('a name of his is text, never markup', () => {

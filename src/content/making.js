@@ -92,6 +92,12 @@ export function factsOf(db, contentId, version) {
   };
 }
 
+/** Whether the video of this version is on its way: joined, rendered (here or in the cloud) or checked, or queued for it. */
+export const isBeingMade = (db, contentId, version) => {
+  const { job, batch } = factsOf(db, contentId, version);
+  return Boolean(job || batch);
+};
+
 /** No voice that was made before says these words (the same look as the render's own). */
 const noVoice = (db, contentId, pkg) => (pkg.voice?.narrationAssetId
   ? !storedVoiceMatches(db, contentId, pkg, pkg.scenes)
@@ -158,7 +164,7 @@ const aheadOf = (db, job) => (job?.status === 'queued' ? queuePosition(db, job.i
  * What the screens say about the finished video of the version he has. null: it is not to be made now (approved, posted, turned down or stopped).
  *   { state: 'making' | 'made' | 'failed' | 'notMade', steps, seconds (how long the video is), where: 'laptop' | 'kaggle', ahead,
  *     paused (all background work), stop: the job he can take back, or null }
- *   { state: 'busy', doing: the type of the work that comes first, work: how that stands (as a step), ahead, paused } | { state: 'needs', needs: what he must do first (needOf) }
+ *   { state: 'busy', doing: the type of the work that comes first, work: how that stands (as a step), ahead, paused } | { state: 'needs', needs: what he must do first (needOf), paused }
  */
 export function makingOf(db, settings, contentId, now = Date.now()) {
   const { state } = getItem(db, contentId);
@@ -173,7 +179,7 @@ export function makingOf(db, settings, contentId, now = Date.now()) {
     const needs = needOf(db, settings, contentId, version);
     const first = copy ? facts.job : facts.changing ?? (needs === 'words' ? facts.hearing : null);
     if (first) return { state: 'busy', doing: first.type, work: first.status ? jobStands(first, now) : { state: paused ? 'waiting' : 'running' }, ahead: aheadOf(db, first), paused };
-    if (needs) return { state: 'needs', needs };
+    if (needs) return { state: 'needs', needs, paused };
   }
   const stands = standsAt(facts, now, paused);
   const seconds = videoSeconds(db, settings, version.package, facts);
