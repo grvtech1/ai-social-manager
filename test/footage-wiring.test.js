@@ -213,8 +213,9 @@ test('after a change of the captions only, the effects drawn before are used aga
   assert.ok(pictures > 0, 'the first render draws');
   await assertBt709(first.file); // the finished video says BT.709 in all three tags
   pictures = 0;
-  const captions = { ...made.settings.captions, highlightStyle: 'box' };
-  const second = await render({ ...made, settings: { ...made.settings, captions } }, { draw });
+  const { production } = made.settings;
+  const boxed = { ...production, captions: { ...production.captions, highlightStyle: 'box' } };
+  const second = await render({ ...made, settings: { ...made.settings, production: boxed } }, { draw });
   assert.notEqual(second.file, first.file, 'it is a new video');
   assert.deepEqual(second.notes.filter((n) => !n.drawn), []);
   assert.equal(pictures, 0, second.lines.join('\n'));
