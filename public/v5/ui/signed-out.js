@@ -7,6 +7,11 @@ export const signedOutView = (kind) => (kind ? html`<p>${S[kind]}</p>${kind === 
 
 /** Puts the slip before `view` and listens to the page's own requests. api, onRefused, setToken: v2/core/dom.js. */
 export function mountSignedOut(view, { api, onRefused, setToken, doc = globalThis.document, win = globalThis.window } = {}) {
+  try {
+    win.sessionStorage.removeItem('asm-sign-in-reload'); // the app has opened: the "Sign-in needed" page may open by itself again (public/js/sign-in-wait.js)
+  } catch {
+    // this browser keeps nothing for the page: there is no mark either
+  }
   const slot = doc.createElement('div');
   slot.className = 'signed-out';
   slot.setAttribute('role', 'alert');

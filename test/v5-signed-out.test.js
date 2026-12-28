@@ -2,6 +2,7 @@
 // looks by itself, and goes on: read again when nothing of his is on it, else with the new token, so what he typed can be saved. Made-up page and answers.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { createSignIn, tokenIn, unsavedWatch } from '../public/v5/core/signed-out.js';
 import { mountSignedOut, signedOutView } from '../public/v5/ui/signed-out.js';
 
@@ -91,11 +92,11 @@ test('a phone the app does not know any more is led to pairing; there is no icon
 
 /** The notice on a made-up page; the app's page is asked for with `fetch`. */
 function mounted(t, fetch) {
-  const h = { asked: [], reloads: 0, address: null };
+  const h = { asked: [], reloads: 0, address: null, forgotten: [] };
   t.mock.method(globalThis, 'setTimeout', () => 0); // the next look is not waited for
   t.mock.method(AbortSignal, 'timeout', (ms) => { h.asked.push(ms); return AbortSignal.abort(); });
   const doc = Object.assign(new EventTarget(), { visibilityState: 'visible', createElement: () => ({ dataset: {}, setAttribute() {} }) });
-  const win = { Event, dispatchEvent: () => true, fetch, location: { pathname: '/', search: '?ui=1', hash: '#/home', reload: () => { h.reloads += 1; } }, history: { replaceState: (_state, _title, url) => { h.address = url; } } };
+  const win = { Event, dispatchEvent: () => true, fetch, sessionStorage: { removeItem: (k) => { h.forgotten.push(k); } }, location: { pathname: '/', search: '?ui=1', hash: '#/home', reload: () => { h.reloads += 1; } }, history: { replaceState: (_state, _title, url) => { h.address = url; } } };
   mountSignedOut({ before: (slot) => { h.slot = slot; } }, { api: async () => ({}), onRefused: (fn) => { h.refused = fn; }, setToken: () => {}, doc, win });
   h.back = async () => { h.refused(OUT); doc.dispatchEvent(new Event('visibilitychange')); await settle(); await settle(); };
   return h;
@@ -113,6 +114,12 @@ test('the page is read again without what a link put behind the "?" of its addre
   const h = mounted(t, async () => ({ text: async () => '<meta name="csrf-token" content="abc">' }));
   await h.back();
   assert.deepEqual([h.reloads, h.address], [1, '/#/home']);
+});
+
+test('the app has opened in this tab: the "Sign-in needed" page may open by itself again', async (t) => {
+  const h = mounted(t, async () => ({ text: async () => '' }));
+  const mark = /MARK = '([\w-]+)'/.exec(await readFile(new URL('../public/js/sign-in-wait.js', import.meta.url), 'utf8'))[1];
+  assert.deepEqual(h.forgotten, [mark]);
 });
 
 test('tokenIn reads the token of a fresh page, and nothing from the page that asks for a sign-in', () => {
