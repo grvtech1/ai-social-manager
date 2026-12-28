@@ -27,6 +27,8 @@ export function createLoose({ state, keep, send, draw, time, why }) {
   }
   return Object.freeze({
     slips: () => looseSlips(state().doc, state().s.draft.looseEnds, { gone, errors }),
+    /** The sentences may have other names now: what is kept here by name is about the old ones. */
+    renamed() { gone.clear(); errors.clear(); },
     /** The press on a slip's button (d = its dataset): the promise of what it started. */
     press(d) {
       if (d.loosefine) return fine(d.loosefine);

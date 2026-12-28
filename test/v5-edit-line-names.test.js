@@ -1,0 +1,96 @@
+// Another opening gives the sentences new names ("point:sentence"). A change he made on a sentence before that is about that sentence, never about the one that has its name now.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ID } from './v5-edit-route-kit.js';
+import { MOVED, SENTENCES, TAKE, WORDS, recording } from './v5-edit-openings-fixture.js';
+import { opened, plain, valid } from './v5-edit-openings-page.js';
+import { renamed } from '../public/v5/features/edit/line-names.model.js';
+
+const FINE = `/api/content/${ID}/editor/loose-ends/fine`;
+const NEW_ORDER = /The order of your video changed\. Do it again\./;
+const out = (page) => page.truth().takePlan.lines.filter((l) => l.status === 'dropped' || l.decision === 'drop').map((l) => l.text);
+const sent = (page) => page.writes.flatMap(({ path, body }) => body.commands ?? body.command ?? path.split('/').at(-1)).map((c) => c.type ?? c);
+/** He chooses the whole sentence n with the keyboard and cuts it. */
+const cutSentence = async (page, n) => { await page.key('ArrowDown', { shift: true, word: SENTENCES[n].first }); await page.key('Delete'); };
+const useIt = async (page) => { await page.click({ opening: 'open' }); await page.click({ opening: 'use:result' }); };
+
+test('a cut that failed is not offered again after another opening', async (t) => {
+  const page = await opened(t);
+  page.refuseWrite(1, 503, { code: 'unavailable', message: 'The app is busy' });
+  await cutSentence(page, 0);
+  assert.match(page.shown('#e-doc'), /data-retry/);
+  await useIt(page);
+  assert.doesNotMatch(page.node('#e-sacts').innerHTML, /data-retry/);
+  await page.click({ retry: '' });
+  assert.deepEqual(sent(page), ['line.decision', 'opening.use']);
+  assert.deepEqual(out(page), []);
+  assert.match(page.text('#e-alert'), /Could not save|not saved/i, 'it stays counted as lost');
+});
+
+test('a sentence cut while another opening is being saved: nothing is sent, and he is told', async (t) => {
+  const page = await opened(t);
+  page.hold();
+  await useIt(page);
+  await cutSentence(page, 0);
+  await page.release();
+  assert.deepEqual(sent(page), ['opening.use']);
+  assert.deepEqual(out(page), [], `“${SENTENCES[MOVED].text}” is still in his video`);
+  assert.match(plain(page.shown('#e-doc')), NEW_ORDER);
+  assert.doesNotMatch(page.shown('#e-doc'), /data-retry/);
+});
+
+test('words cut while another opening is being saved are those words: they are named by the recording', async (t) => {
+  const page = await opened(t);
+  page.hold();
+  await useIt(page);
+  await page.click({ w: String(SENTENCES[4].first) });
+  await page.release();
+  assert.deepEqual(page.writes.at(-1).body.command, { type: 'words.cut', takeId: TAKE, ranges: [{ firstWord: SENTENCES[4].first, lastWord: SENTENCES[4].first }], cut: true });
+});
+
+test('a sentence cut while Undo brings the old opening back: the same', async (t) => {
+  const page = await opened(t);
+  await useIt(page);
+  page.hold();
+  await page.ctrlZ();
+  await page.key('ArrowDown', { shift: true, word: 0 }); // the first sentence on the page: the moved one
+  await page.key('Delete');
+  await page.release();
+  assert.deepEqual(sent(page), ['opening.use', 'undo']);
+  assert.deepEqual(out(page), []);
+  assert.match(plain(page.shown('#e-doc')), NEW_ORDER);
+});
+
+test('a caption he typed and did not save is saved for its own sentence, before the other opening', async (t) => {
+  const page = await opened(t);
+  await page.click({ opening: 'open' });
+  const field = page.node('#e-cap-text');
+  field.dataset = { capRow: 'hook:0' };
+  field.value = 'His own words';
+  await page.tell('input', field);
+  await page.click({ opening: 'use:result' });
+  assert.deepEqual(sent(page), ['caption.line', 'opening.use']);
+  assert.equal(page.writes[0].body.command.lineId, 'hook:0');
+});
+
+test('"Fine as it is", pressed while another opening is being saved, is not said of another sentence', async (t) => {
+  const fine = [];
+  const page = await opened(t, { posts: { [FINE]: (body) => { fine.push(body); return { fine: true, written: true }; } }, editorExtra: { looseEnds: [{ lineId: 'hook:0', word: 'Aur', cutLineId: 'p1:0' }] } });
+  assert.match(page.shown('#e-doc'), /data-loosefine="hook:0"/);
+  page.hold();
+  await useIt(page);
+  await page.click({ loosefine: 'hook:0' });
+  await page.release();
+  assert.deepEqual(fine, []);
+});
+
+test('a name is another sentence\'s only when the sentence he pressed stands under a new one', () => {
+  const [one, moved] = [undefined, [MOVED, 0, 1, 2, 4, 5]].map((order) => valid(recording(order)).takePlan.lines);
+  const drop = (...lineIds) => [{ type: 'lines.decision', lineIds, decision: 'drop' }];
+  assert.equal(renamed(one, moved, drop('hook:0')), true);
+  assert.equal(renamed(one, moved, [{ type: 'caption.line', lineId: 'hook:0', text: 'x' }]), true, 'a caption');
+  assert.equal(renamed(one, moved, [{ type: 'words.cut', takeId: TAKE, ranges: [] }]), false);
+  assert.equal(renamed(one, one, drop('hook:0')), false);
+  const told = one.map((l) => (l.id === 'hook:0' ? { ...l, start: WORDS[2].start } : l));
+  assert.equal(renamed(one, told, drop('hook:0')), false, 'another telling of the same sentence');
+});

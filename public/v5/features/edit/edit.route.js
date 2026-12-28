@@ -23,6 +23,7 @@ import { createWriteGuard, lostReply } from '../../core/write-guard.js';
 import { createQueue, editPresses, pressWatch } from './edit.queue.js';
 import { createLoose } from './loose.route.js';
 import { redraw } from './doc.redraw.js';
+import { linesOf, renamed } from './line-names.model.js';
 import { entryOf, addPending, dropPending, hasPending, replay } from './pending.model.js';
 import { diffDocView, applyOps } from './doc.patch.js';
 import { createQuestions } from './edit.questions.js';
@@ -361,7 +362,9 @@ export async function mount(view, route) {
   // `readOnly`: it asks and changes nothing (Compare, Suggest): its failure is told where it was asked, never counted as a lost change, and Undo ignores it.
   // A failure stands where he pressed, until he does the next thing: at the top for what is pressed there (`head`: Next, Clean up, Reset), in its own panel when that says
   // it (`onError` gives 'said' or 'lost', `noReply` gives true), else under his sentence (cut.route.js strip).
-  function run(task, { onError, noReply, retry = true, words = null, mark = {}, track = true, readOnly = false, head = false } = {}) {
+  /** Throws when a sentence these commands name has another name now: nothing is sent, it would be about another sentence. `at`: the lines at his press. */
+  const stillNamed = (at, commands) => { if (renamed(at, linesOf(s), commands)) throw Object.assign(new Error(E.orderChanged), { status: 400 }); };
+  function run(task, { onError, noReply, retry = true, words = null, mark = {}, track = true, readOnly = false, head = false, at = linesOf(s) } = {}) {
     if (!readOnly) { waiting += 1; set({ said: null }); } // a question is not a change of his: leaving does not wait for it
     if (track && !readOnly) lastMark = mark;
     const k = place ?? ui.focusLine;
@@ -372,7 +375,11 @@ export async function mount(view, route) {
       // The page may be gone (he chose Leave anyway): the change is still sent; only the drawing and the messages need the page.
       if (here() && !readOnly) { set({ saving: true, headError: '' }); drawTop(); } // a question saves nothing: no "Saving" over what the chip says
       try {
-        await task((commands) => { sent = [commands].flat(); return commands; });
+        await task((commands) => {
+          sent = [commands].flat();
+          stillNamed(at, sent);
+          return commands;
+        });
         if (!readOnly) set({ fails: stillLost(ui.fails, { sets: setsOf(sent), words: words ?? undefined }) });
       } catch (err) {
         if (readOnly) { if (here() && err?.status === 409) await readAgain(); return; } // the edit moved on: the screen shows what the server holds
@@ -396,9 +403,9 @@ export async function mount(view, route) {
         if (told) { if (told !== 'said') fail(told === 'lost' ? { task: null, words, mark, sets: setsOf(sent), what: whatOf(sent) } : { task: null, step: true, notChange: true }); return; }
         const rule = err.details?.rule ?? err.details?.cause?.rule; // a rule of his video, not a change that got lost: there is nothing to send again
         if (rule) { tell(why(err), rule === 'onlyOfPoint' ? 'script' : null); return; }
-        const again = retry && !wordsChanged && !elsewhere;
+        const again = retry && !wordsChanged && !elsewhere && err.message !== E.orderChanged;
         tell(fmt(E.failed, { why: why(err) }), again ? 'retry' : null);
-        fail({ task: again ? task : null, step: wordsChanged, words, mark, sets: setsOf(sent), what: whatOf(sent) });
+        fail({ task: again ? task : null, at, step: wordsChanged, words, mark, sets: setsOf(sent), what: whatOf(sent) });
       } finally {
         if (lastMark === mark) lastMark = null;
         if (pressing()) await pressing(); // never draws a button away under his finger
@@ -450,7 +457,9 @@ export async function mount(view, route) {
   const cs = createCapSound({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock: heard(), dock: doc && dockAt() }), change,
     player: { now: player.now, play: player.start, stop: () => { wholeAgain(); player.stop(); }, seek: player.seek }, above: () => ov.above(), saved: (lineId) => spelt.corrected(lineId),
     openSentence: (k) => openSentence(k), onOpen: () => { aside(); fx.close(); past.close(); ask.close(); ov.close(); } });
-  const loose = createLoose({ state: () => ({ s, doc }), keep: (lineId) => calls.looseFine(id, lineId), send, draw: () => { if (here()) drawDoc(); }, time: (k) => $(`.ln[data-line="${k}"] [data-goline]`), why: (err) => (lostReply(err) ? WRITE.unknown : fmt(E.failed, { why: why(err) })) }); // the slip under a sentence that leans on a cut one
+  const loose = createLoose({ state: () => ({ s, doc }), send,
+    keep: (lineId, at = linesOf(s)) => new Promise((done, failed) => { queue.add(() => Promise.resolve().then(() => { stillNamed(at, [{ lineId }]); return calls.looseFine(id, lineId); }).then(done, failed)); }),
+    draw: () => { if (here()) drawDoc(); }, time: (k) => $(`.ln[data-line="${k}"] [data-goline]`), why: (err) => (lostReply(err) ? WRITE.unknown : fmt(E.failed, { why: why(err) })) }); // the slip under a sentence that leans on a cut one
   // His heard words, spelled right: what the app corrected, what he should listen to, and the same word in other places.
   const spelt = createWords({ root: view, state: () => ({ s, doc, clock }), send, only, signal: stop.signal, black: () => first.black(), draw: () => { if (here()) drawDoc(); }, drawAll: () => { if (here()) { drawHead(); drawDoc(); } },
     fine: async (key) => { const { heardWords } = await calls.wordFine(id, key); s = { ...s, heardWords, raw: { ...s.raw, editor: { ...s.raw.editor, heardWords } } }; rebuild(); } });
@@ -465,9 +474,11 @@ export async function mount(view, route) {
     player: { now: player.now, play: player.start, stop: player.stop, seek: player.seek, ready: player.ready, wait: () => Boolean(rollWait(s.take)), begin: () => { lineActions.close(); wholeAgain(); } },
     closeMore, drawText: () => drawDoc(), draw: () => { if (here()) drawEdit(); }, undo: () => past.travel('undo'),
     send: (list, after) => blocked() || run(async (sends) => { applyDraft(await calls.commands(id, s.draft.rev, sends(list))); after(); }, { retry: false }) });
+  /** A step was taken or brought back, or the video has another opening: nothing that failed before is sent again, and a question was about the text as it stood. */
+  const outOfDate = () => { set({ fails: ui.fails.map((f) => ({ ...f, task: null })) }); if (ui.offer) cut.answer('cancel'); loose.renamed(); };
   // Undo, Redo and "What changed" with its way back.
   const past = createChanges({ root: view, api: door, calls, id, signal: stop.signal, state: () => ({ s, doc }), run, blocked, apply: applyDraft, readAgain, flush: () => flush(), mark: () => lastMark, failed: (m) => failedMarks.has(m),
-    skipped: () => set({ said: { k: ui.focusLine, act: null, ...ui.said, text: [ui.said?.text, E.undoSkipped].filter(Boolean).join(' ') } }), travelled: () => { set({ fails: ui.fails.map((f) => ({ ...f, task: null })) }); if (ui.offer) cut.answer('cancel'); }, // the question was about the text as it stood
+    skipped: () => set({ said: { k: ui.focusLine, act: null, ...ui.said, text: [ui.said?.text, E.undoSkipped].filter(Boolean).join(' ') } }), travelled: () => outOfDate(),
     onOpen: () => { aside(); fx.close(); cs.close({ focus: false }); ask.close(); ov.close(); }, only, stopPlay: () => player.stop() });
   // "Ask for changes": his wish in his own words, the answer as a list he ticks: ask.route.js.
   const ask = createAsk({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock }), run, blocked, apply: applyDraft, readAgain, only, laptop, stopPlay: () => player.stop(), touched: () => touched, undo: () => past.travel('undo'), quiet: () => first.black(),
@@ -478,7 +489,9 @@ export async function mount(view, route) {
   const part = createPlayPart({ root: view, signal: stop.signal, state: () => ({ doc, clock }), only, stopPlay: () => player.stop(), touched: () => touched, beside: () => openings.wayIn(), onOpen: () => { openings.close(); panelsOff(); }, onMarks: () => drawDoc() });
   const panelsOff = () => { fx.close(); cs.close({ focus: false }); past.close(); ov.close(); ask.close(); set({ range: null }); };
   // How his video starts: other openings, heard before one is taken (openings.route.js).
-  const openings = createOpenings({ root: view, signal: stop.signal, state: () => ({ s, doc, clock }), ask: (rev, of) => calls.openings(id, rev, of), run, send, why, only, player: { now: player.now, seek: player.seek, stop: player.stop },
+  const openings = createOpenings({ root: view, signal: stop.signal, state: () => ({ s, doc, clock }), ask: (rev, of) => calls.openings(id, rev, of), run, why,
+    send: (command, after, refused) => { flush(); return send(command, () => { outOfDate(); after(); }, refused); }, // a caption he typed is saved first: it is of a sentence by its old name
+    only, player: { now: player.now, seek: player.seek, stop: player.stop },
     onOpen: () => { first.hear.end(); part.close(); panelsOff(); lineActions.close(); }, onMarks: () => drawDoc(), onChange: () => { drawHead(); part.draw(); }, onHeard: () => { fx.draw(); ov.draw(); cs.paint(); player.drawTime(); } });
   const section = createSection({ root: view, id, calls, queue, signal: stop.signal, state: () => ({ s, doc, clock, line: ui.focusLine }), blocked, here, quiet: () => { wholeAgain(); player.stop(); },
     words: () => (ui.range ? { fromWord: Math.min(ui.range.from, ui.range.to), toWord: Math.max(ui.range.from, ui.range.to) } : part.words() ?? ov.words()) });
@@ -532,7 +545,7 @@ export async function mount(view, route) {
     const had = button && document.activeElement === button;
     set({ fails: ui.fails.filter((f) => !f.task) }); drawTop(); // at once: a second press finds nothing to send again
     if (had) sensibleFocus();
-    return Promise.all(retried.map((f) => run(f.task, { words: f.words, mark: f.mark })));
+    return Promise.all(retried.map((f) => run(f.task, { words: f.words, mark: f.mark, at: f.at })));
   };
   const dismissFailed = (button) => {
     const had = button && document.activeElement === button;
