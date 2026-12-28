@@ -53,7 +53,7 @@ const texture = (pic, y) => { const line = row(pic, y); let sum = 0; for (let x 
 
 test('his picture comes down untouched and his wall goes on above it: no seam, no smear, the same light, and still while he is', { skip }, async () => {
   const { encode, grey } = await made();
-  const down = { cropY: 0, shift: SHIFT, hairAt: HAIR + SHIFT };
+  const down = { cropY: 0, shift: SHIFT, hairAt: HAIR + SHIFT, measured: true };
   const plain = await grey(await encode('plain.mp4', {}), 0.5);
   const moved = await encode('moved.mp4', { stand: down, faceAt: (FACE + SHIFT) / H });
   const [pic, later] = [await grey(moved, 0.5), await grey(moved, 0.7)];
@@ -78,7 +78,7 @@ test('his picture comes down untouched and his wall goes on above it: no seam, n
 
 test('the punch-in grows round his own face, and his matte goes through the same move with nothing of him above the join', { skip }, async () => {
   const { at, encode, grey } = await made();
-  const stand = { cropY: 0, shift: SHIFT, hairAt: HAIR + SHIFT };
+  const stand = { cropY: 0, shift: SHIFT, hairAt: HAIR + SHIFT, measured: true };
   const faceAt = (FACE + SHIFT) / H;
   // his head is darker in grey than the wall round it: its top is the first dark row of the column through it
   const top = (pic) => rows(200, FACE + SHIFT).find((y) => [0, 1, 2, 3].every((k) => pic[(y + k) * W + 540] < 92));
@@ -99,7 +99,7 @@ test('a gap taller than the wall over his hair is filled back and forth; a head 
 
 test('the cover stands him in the same place with the same wall, and its title stays above his hair', { skip }, async () => {
   const { at, grey, settings } = await made();
-  const place = { scale: 1, cropY: 0, shift: SHIFT, faceAt: (FACE + SHIFT) / H, hairAt: HAIR + SHIFT - 250 };
+  const place = { scale: 1, cropY: 0, shift: SHIFT, faceAt: (FACE + SHIFT) / H, hairAt: HAIR + SHIFT - 250, measured: true };
   const cover = coverFaceSvg({ presenter: {}, cover: {} }, settings, { file: at('room.png'), width: W, height: H }, 'Ek line jo upar rehti hai', place);
   fs.writeFileSync(at('cover.png'), svgToPng(cover.svg));
   const pic = await grey(at('cover.png'), 0);

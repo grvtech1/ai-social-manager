@@ -9,6 +9,7 @@ import { BT709, HDR, readColours, TO_BT709, toneMap } from './encoder.js';
 import { ffmpeg, probe } from './ffmpeg.js';
 import { escXml, svgToPng } from './slides.js';
 import { wallAbove } from './wall-above.js';
+import { wallEnds } from '../../public/v5/features/edit/place.rule.js';
 import { lookFilter, measureLook } from './look.js';
 import { bounceForRender, MAX_BOUNCE_S } from './bounce.js';
 import { styleOfSettings } from './card-style.js';
@@ -148,7 +149,7 @@ export async function encodePresenter({ dir, settings, pkg, asset, sourceFile = 
   const crop = stand ? `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h}:(iw-${w})/2:${stand.cropY}` : faceCrop(w, h, faceY, faceAt);
   const format = `format=${alpha ? 'gray' : 'yuv420p'}`;
   // Something above him needs more room than he left: his picture comes down, and his own wall goes on above it.
-  const wall = stand?.shift ? `,${format}[pic];${wallAbove({ w, h, shift: stand.shift, hair: stand.hairAt - stand.shift, from: '[pic]', to: '', empty: alpha })}` : '';
+  const wall = stand?.shift ? `,${format}[pic];${wallAbove({ w, h, shift: stand.shift, hair: wallEnds(stand), from: '[pic]', to: '', empty: alpha })}` : '';
   let graph = `[0:v]${sdr}${crop},${hold}${wall}${punch},${format}`;
   if (mode === 'avatar' && !alpha) {
     const tag = avatarTagPng(dir, settings);

@@ -60,6 +60,8 @@ test('cards over him and split points with a card, a page or a drawn visual keep
 test('a print of his own file above his head needs 300 px; a file in the upper half or over the whole frame needs nothing of him', () => {
   const file = (place) => ({ editSettings: { inserts: [{ look: 'file', takeId: 't', fromWord: 0, toWord: 3, file: { assetId: 'a', start: 0, place } }] } });
   assert.equal(above([scene('p1')], file('print')).hair, 260 + 300 + 30);
+  const guessed = hisPlace({ iw: 1080, ih: 1920, focusY: 0.4, above: above([scene('p1')], file('print')) });
+  assert.ok(Math.abs(guessed.hairAt - (0.56 * 1920 - 330)) <= 2, 'a print cannot get out of the way of a head that nobody measured: he keeps the low place for it');
   assert.equal(above([scene('p1')], file('above')).hair, 0);
   assert.equal(above([scene('p1')], file('full')).hair, 0);
 });
@@ -69,7 +71,7 @@ test('a stamp on his words counts while the video draws effects; at the row it a
   const effects = [{ id: 'fx_1', effect: 'stamp', params: {} }];
   const db = freshDb();
   const ask = (production) => aboveHim({ db, settings: settingsFor(db, { production }), pkg: video(scenes, { editSettings: { effects } }) });
-  assert.deepEqual(ask({ footageEffects: true }), { cards: false, title: false, zone: 0, hair: withStamp(NOTHING_ABOVE).hair, stamp: true });
+  assert.deepEqual(ask({ footageEffects: true }), { cards: false, title: false, zone: 0, hair: withStamp(NOTHING_ABOVE).hair, fixed: true });
   assert.equal(ask({ footageEffects: false }).hair, 0);
   assert.equal(above(scenes, { editSettings: { effects: [{ id: 'fx_1', effect: 'zoom', params: {} }] } }).hair, 0);
 

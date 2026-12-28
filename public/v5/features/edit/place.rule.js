@@ -24,8 +24,8 @@ export const WALL_SOFTER = Object.freeze([[10, 0.02, 0.4], [36, 0.3, 0.95]]);
 export const NOTHING_ABOVE = Object.freeze({ cards: false, title: false, cutOut: false, hair: 0 });
 /** The row his hair has to stay under so that the smallest slip of any stamp lies over it (footage-fx/core/stamp.js, which refuses one that would cover him). */
 const STAMP_HAIR = 490;
-/** What is above him when a stamp over his words comes to it. */
-export const withStamp = (above) => ({ ...above, hair: Math.max(above.hair, STAMP_HAIR), stamp: true });
+/** What is above him when a stamp over his words comes to it. `fixed`: this one cannot get smaller or go out of his way. */
+export const withStamp = (above) => ({ ...above, hair: Math.max(above.hair, STAMP_HAIR), fixed: true });
 
 /**
  * Where a picture of iw x ih goes in a w x h frame so that the face (faceY of the picture's height) lands at `at`: it covers the
@@ -42,14 +42,17 @@ export function facePlacement({ iw, ih, w = W, h = H, faceY, at = CARDS_AT, maxS
 /** The look in which the upper half is not his: cards over him, or the title behind his head (that one needs his cut-out). */
 export const standsLow = (above) => above.cards || (above.title && above.cutOut);
 
-/** His own place: cut as the player cuts it (the middle), a low face up to CARDS_AT, and down by the pixels that are missing above his hair. */
-function ownPlace({ tall, middle, hair, needs, safeTop }) {
+/**
+ * His own place: cut as the player cuts it (the middle), a low face up to CARDS_AT, and down by the pixels that are missing above his hair. A head that the edge
+ * of his picture cuts off (`cutOff`) is not pushed down: lower, everybody would see where it ends.
+ */
+function ownPlace({ tall, middle, hair, needs, safeTop, cutOff }) {
   const spare = tall - H;
   const cut = Math.max(spare / 2, Math.min(spare, middle - H * CARDS_AT));
   const icons = Math.min(safeTop - (hair - cut), H * HIGH_FACE - (middle - cut));
   const down = Math.min(Math.max(0, icons, needs - (hair - cut)), Math.max(0, H * CARDS_AT - (middle - cut)), H * MAX_SHIFT);
   const fromCut = Math.min(down, cut);
-  return { cropY: Math.round(cut - fromCut), shift: Math.round((down - fromCut) / 2) * 2 };
+  return { cropY: Math.round(cut - fromCut), shift: cutOff ? 0 : Math.round((down - fromCut) / 2) * 2 };
 }
 
 /**
@@ -70,7 +73,7 @@ export function ownFace(face, { iw, ih }) {
 
 /**
  * His place in the finished frame. `face` = his head as it was measured in this take, or null: then `focusY` says where his face
- * is, and a guess moves nobody (what is planned above him gets smaller instead; a stamp cannot, so with one he stands low). With cards over him he is framed by `focusY`
+ * is, and a guess moves nobody (what is planned above him gets smaller instead; with something that cannot he stands low). With cards over him he is framed by `focusY`
  * (framedBy). Returns the cut and the push of his picture and where he ends up: faceAt (0-1 of the frame), hairAt and neckAt (rows;
  * no neck without a measured one).
  */
@@ -79,9 +82,9 @@ export function hisPlace({ iw, ih, focusY, face = null, above = NOTHING_ABOVE, s
   const tall = ih * scale;
   const middle = (face?.faceY ?? focusY) * tall;
   const hair = face ? face.headTop * tall : middle - HAIR_OVER_FACE;
-  const { cropY, shift } = standsLow(above) || (above.stamp && !face)
+  const { cropY, shift } = standsLow(above) || (above.fixed && !face)
     ? facePlacement({ iw, ih, faceY: focusY })
-    : ownPlace({ tall, middle, hair, needs: face ? above.hair : 0, safeTop });
+    : ownPlace({ tall, middle, hair, needs: face ? above.hair : 0, safeTop, cutOff: Boolean(face) && hair <= HAIR_MARGIN });
   const row = (y) => Math.round(y - cropY + shift);
   return { scale, cropY, shift, faceAt: (middle - cropY + shift) / H, hairAt: row(hair), neckAt: face ? row(face.neck * tall) : null, measured: Boolean(face) };
 }
@@ -93,7 +96,10 @@ export function placeOf({ settings, pkg, known: { above, head }, size, cutOut = 
   return { ...hisPlace({ ...size, focusY: faceY, face, above: { ...above, cutOut }, safeTop: settings.production.safeArea.top }), faceY };
 }
 
-/** How many rows of his picture (not moved yet) go on upwards as his wall when his hair begins at row `hair`, and how often they are repeated for `shift` rows. */
+/** The row of his picture (not moved yet) down to which there is only wall over his hair. A head that nobody measured may be larger than it is taken to be: half of it, then. */
+export const wallEnds = ({ hairAt, shift, measured }) => (hairAt - shift) * (measured ? 1 : 0.5);
+
+/** How many rows of his picture (not moved yet) go on upwards as his wall when it ends at row `hair`, and how often they are repeated for `shift` rows. */
 export function wallRows(shift, hair) {
   const rows = Math.min(shift, Math.max(LEAST_ROWS, 2 * Math.round((hair - HAIR_MARGIN) / 2)));
   return { rows, times: Math.ceil(shift / rows) };

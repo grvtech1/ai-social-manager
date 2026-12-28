@@ -2,7 +2,7 @@
 // css/effects.css moves his video there and grows it round his face, and a canvas under it holds his own wall for the rows he came down, drawn as the video draws it
 // (src/media/wall-above.js). Browser only; places are rows of the finished 1080 x 1920 frame.
 //   createHisStage({ box(), video(), place(), signal, win }) -> { draw() }: after the player was made, and after every answer of the draft
-import { softAt, WALL_SOFTER, wallRows } from './place.rule.js';
+import { softAt, wallEnds, WALL_SOFTER, wallRows } from './place.rule.js';
 
 const [W, H] = [1080, 1920];
 const SCALE = 0.5; // the canvases are half the size of the video
@@ -38,9 +38,10 @@ export function createWall(doc) {
     ctx.fillRect(0, 0, soft.width, soft.height);
     return soft;
   }
-  return (ctx, source, { shift, hairAt }) => {
+  return (ctx, source, place) => {
     const his = filling(source);
-    const { rows, times } = wallRows(shift, hairAt - shift);
+    const { shift } = place;
+    const { rows, times } = wallRows(shift, wallEnds(place));
     const on = sized(wall, W * SCALE, shift * SCALE);
     on.setTransform(wall.width / W, 0, 0, wall.height / shift, 0, 0);
     for (let k = 0; k < times; k += 1) { // from his picture upwards: mirrored, back, mirrored ...

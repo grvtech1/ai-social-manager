@@ -3,7 +3,9 @@ import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, settingsFor } from './helpers.js';
+import { newId, nowIso } from '../src/core/util.js';
 import { forSketch, headIn, placing, scanOwnClip } from '../src/media/his-place.js';
+import { fileRender, overWorld } from './over-words-fixture.js';
 
 const SIZE = { iw: 1080, ih: 1920 };
 const VERSION = { id: 'ver_none', status: 'draft' };
@@ -62,6 +64,24 @@ test('a clip that was not joined from takes is scanned once and keeps its scan; 
   asset(db, 'odd', 'presenter_video', {});
   await scanOwnClip(db, video({ assetId: 'odd' }), { scan: async () => { throw new Error('no face mesh'); }, log: (line) => lines.push(line) });
   assert.match(lines[0], /could not be measured/);
+  asset(db, 'slow', 'presenter_video', {});
+  await scanOwnClip(db, video({ assetId: 'slow' }), { scan: async () => { db.run("UPDATE assets SET meta_json = '{\"transcript\":\"heard meanwhile\"}' WHERE id = 'slow'"); return scan(0.45); } });
+  const notes = JSON.parse(db.get("SELECT meta_json FROM assets WHERE id = 'slow'").meta_json);
+  assert.equal(notes.transcript, 'heard meanwhile', 'what was written while it was looked at stays');
+  assert.ok(notes.takeFace);
+});
+
+test('his text cards bring him down while the next render draws them; an approved video keeps the place that its own finished video has', () => {
+  const card = { takeId: 'tk_a', fromWord: 1, toWord: 3, from: 0.5, to: 1.9, look: 'text', by: 'owner', text: 'Bilkul seedhi baat' };
+  const cards = (w) => placing({ db: w.db, settings: w.settings, version: w.now(), pkg: w.pkg }).above.cards;
+  assert.equal(cards(overWorld({ inserts: [card] })), false, 'the switch is off');
+  const w = overWorld({ inserts: [card], production: { editorCards: true } });
+  assert.equal(cards(w), true);
+  fileRender(w, { insertCards: [{ takeId: 'tk_a', fromWord: 1, toWord: 3 }] });
+  w.db.run("INSERT INTO approvals (id, content_id, version_id, content_hash, decision, reviewer, created_at) VALUES (?, ?, ?, 'h', 'approved', 'owner', ?)", newId('apr'), w.item.id, w.now().id, nowIso());
+  assert.equal(cards(w), true, 'it was approved with its cards');
+  w.db.run("UPDATE renders SET timings_json = '{}'");
+  assert.equal(cards(w), false, 'it was approved before there were cards');
 });
 
 test('his place: as he filmed himself, framed as before with cards over him, and the black bars of a webcam recording are taken off first', () => {

@@ -8,7 +8,7 @@ import { evenLines, fitText, fontPaths, measure } from './fonts.js';
 import { truncate } from '../core/util.js';
 import { styleOfSettings, styleDefs, badgeSvg, badgeInk, tagSvg } from './card-style.js';
 import { wallSvg } from './wall-above.js';
-import { hisPlace } from '../../public/v5/features/edit/place.rule.js';
+import { hisPlace, wallEnds } from '../../public/v5/features/edit/place.rule.js';
 
 export const W = 1080;
 export const H = 1920;
@@ -195,7 +195,7 @@ export function coverFaceSvg(pkg, settings, still, line, place = hisPlace({ iw: 
   const ih = Math.round(still.height * place.scale);
   const him = `<image id="him" href="data:${mime};base64,${b64}" x="${Math.round((W - iw) / 2)}" y="${-place.cropY}" width="${iw}" height="${ih}" preserveAspectRatio="none"/>`;
   const picture = place.shift
-    ? `<defs>${him}</defs><use href="#him" y="${place.shift}"/>${wallSvg({ w: W, shift: place.shift, hair: place.hairAt - place.shift, picture: '#him' })}`
+    ? `<defs>${him}</defs><use href="#him" y="${place.shift}"/>${wallSvg({ w: W, shift: place.shift, hair: wallEnds(place), picture: '#him' })}`
     : him;
   const room = hookRoom(settings, place.hairAt) - HOOK_PAD;
   const probe = hookBox(line, 0, 0, room);

@@ -75,9 +75,10 @@ function layOf(db, settings, contentId, pkg) {
     faceY: his.faceY,
     shift: his.shift,
     hairAt: his.hairAt,
+    measured: his.measured,
     zone,
   };
-  return { lay, room: !his.measured || zone.y + zone.h < his.hairAt };
+  return { lay, room: zone.y + zone.h < his.hairAt };
 }
 
 /** What stands at words `fromWord` to `toWord` of a take already, in words; null when they are free (or no words of it: the command says that). */

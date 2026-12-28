@@ -1742,7 +1742,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         moving: faceMoving(splitWindows, faceOverlays),
       });
       const cutTimes = autoPunch.length ? [...(audio.cutTimes ?? []), ...autoPunch].sort((a, b) => a - b) : audio.cutTimes ?? [];
-      const shot = { dir, settings, pkg, asset: presenterAsset, total, narrationWav: path.join(dir, 'narration.wav'), frame: { presH: 1920 }, sceneStarts: timings.map((x) => x.start), cutTimes, faceAt: place.faceAt, stand: { cropY: place.cropY, shift: place.shift, hairAt: place.hairAt }, faceY: place.faceY, look: encodeLook };
+      const shot = { dir, settings, pkg, asset: presenterAsset, total, narrationWav: path.join(dir, 'narration.wav'), frame: { presH: 1920 }, sceneStarts: timings.map((x) => x.start), cutTimes, faceAt: place.faceAt, stand: { cropY: place.cropY, shift: place.shift, hairAt: place.hairAt, measured: place.measured }, faceY: place.faceY, look: encodeLook };
       // Your matte goes through exactly the same crop and zooms, so text can sit behind you.
       const [presenterFile, matteFinal] = await withX264Threads(threads, () => together(
         () => presenter({ ...shot, sourceFile }),

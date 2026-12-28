@@ -2,7 +2,7 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CARDS_AT, facePlacement, framedBy, hisPlace, NOTHING_ABOVE, ownFace, standsLow, withStamp } from '../public/v5/features/edit/place.rule.js';
+import { CARDS_AT, facePlacement, framedBy, hisPlace, NOTHING_ABOVE, ownFace, standsLow, wallEnds, withStamp } from '../public/v5/features/edit/place.rule.js';
 
 const PORTRAIT = { iw: 1080, ih: 1920 };
 const LANDSCAPE = { iw: 1920, ih: 1080 };
@@ -57,8 +57,22 @@ test('the title goes behind his head only with his cut-out: without it he stays'
 test('hair under the icons of the platform comes down to where they end, and his face never lower than 30 % for that', () => {
   const close = (faceY, headTop) => at(PORTRAIT, faceY, NOTHING_ABOVE, { faceY, headTop, neck: faceY + 0.12 });
   assert.equal(close(0.25, 180 / 1920).shift, 40, 'the 40 px that are missing');
-  assert.equal(close(0.25, 0).shift, 96, 'a head cut by the edge: to 30 % and no further');
+  assert.equal(close(0.25, 60 / 1920).shift, 96, 'to 30 % and no further');
   assert.equal(close(0.35, 0).shift, 0, 'close to the camera, but not too high: as he filmed it');
+});
+
+test('a head that is cut by the edge of his picture stays at the edge of the frame, whatever is above him: lower, everybody would see the cut', () => {
+  const cut = (size, above) => at(size, 0.25, above, { faceY: 0.25, headTop: 0, neck: 0.4 });
+  for (const size of Object.values(SIZES)) assert.deepEqual([NOTHING_ABOVE, TITLE, POP_UP].map((above) => cut(size, above).shift), [0, 0, 0]);
+  const taller = cut({ iw: 1080, ih: 2340 }, TITLE);
+  assert.deepEqual([taller.shift, taller.cropY], [0, 0], 'what the cut of a taller picture took from him comes back');
+});
+
+test('his wall is made of the rows over his hair; of a head that nobody measured only of the upper half of them, for it may be larger', () => {
+  const [known, guessed] = [measured(0.4), null].map((face) => at(PORTRAIT, 0.4, CARD, face));
+  assert.ok(known.shift > 300 && guessed.shift > 300);
+  assert.equal(wallEnds(known), 0.4 * 1920 - 200);
+  assert.equal(wallEnds(guessed), (0.4 * 1920 - 330) / 2);
 });
 
 test('his place is not moved by a guess: when nobody measured his head, only a face set very high comes down', () => {

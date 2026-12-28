@@ -69,7 +69,7 @@ test('the wall of a recording: the empty room before he sits down, behind him in
 });
 
 test('the wall of a recording: his face is high and his picture was pushed down, the wall still fits, with the punch-in too, and there is nothing of him above', async () => {
-  const shot = { dir, settings: { ...defaultSettings(), presenter: { ...defaultSettings().presenter, jumpZoom: true } }, pkg: { presenter: { mode: 'camera', focusY: 0.32 } }, asset: { path: take }, frame: { presH: 1920 }, faceAt: 0.56, stand: { cropY: 0, shift: 460, hairAt: 760 } };
+  const shot = { dir, settings: { ...defaultSettings(), presenter: { ...defaultSettings().presenter, jumpZoom: true } }, pkg: { presenter: { mode: 'camera', focusY: 0.32 } }, asset: { path: take }, frame: { presH: 1920 }, faceAt: 0.56, stand: { cropY: 0, shift: 460, hairAt: 760, measured: true } };
   const presenter = await encodePresenter({ ...shot, sceneStarts: [0, 1.7], total: 3.6, out: 'pushed.mp4' });
   let wall = null;
   const him = himFor({

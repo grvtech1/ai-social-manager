@@ -1,11 +1,12 @@
 // His place in a video built round his face (place.rule.js), from what the app knows before anything is encoded: what the whole video plans above him and where
 // his head is in his takes. The finished video, a quick look, one section of it and the player all ask here, so they all show him in the same place.
 import { withHisTakes } from '../content/editor-source.js';
+import { latestRender } from '../content/store.js';
 import { parseJson } from '../core/util.js';
 import { layoutAwareApprovedKey } from '../moves/index.js';
 import { placeOf, withStamp } from '../../public/v5/features/edit/place.rule.js';
 import { aboveHim } from './above-him.js';
-import { insertDrawState } from './insert-overlay.js';
+import { cardsAllowed, drawableInserts, insertDrawState } from './insert-overlay.js';
 import { lookOf } from './look.js';
 import { matteEngine, matteModelReady } from './matte.js';
 import { headOver, scanTakeFace } from './take-face.js';
@@ -42,12 +43,19 @@ export async function scanOwnClip(db, pkg, { log = () => {}, scan = scanTakeFace
     log(`your face could not be measured in this clip (${String(err.message).slice(0, 160)})`, null, 'warn');
     return null;
   });
-  if (takeFace) db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...notes, takeFace }), clip.id);
+  if (takeFace) db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...notesOf(rowOf(db, clip.id)), takeFace }), clip.id);
 }
 
 const cutsOut = () => matteEngine() === 'rvm' || matteModelReady() || process.env.ASM_NO_MODEL_DOWNLOADS !== '1';
 /** Whether the finished video has his cut-out, so that its title stands behind his head; a quick look has none, and shows him in that place all the same. */
 const willCutOut = (pkg) => (pkg.presenter?.background === 'studio' || lookOf(pkg) === 'depth') && cutsOut();
+
+/** Whether text cards lie over him: those the next render draws, or those in the finished video of a version that may not change any more. */
+function textCards({ db, settings, version, pkg }) {
+  if (!drawableInserts(pkg).length) return false;
+  if (cardsAllowed(db, version)) return insertDrawState({ db, settings, version, pkg }) !== null;
+  return parseJson(latestRender(db, version.id)?.timings_json, {})?.insertCards?.length > 0;
+}
 
 /** A row of the whole picture as a row of what is left when its black bars are cut off. */
 const inside = (head, bars) => (bars && head ? Object.fromEntries(Object.entries(head).map(([k, y]) => [k, (y * bars.ih - bars.y) / bars.h])) : head);
@@ -58,7 +66,7 @@ const inside = (head, bars) => (bars && head ? Object.fromEntries(Object.entries
  */
 export function placing({ db, settings, version, pkg: saved, print }) {
   const pkg = withHisTakes(saved);
-  const cards = insertDrawState({ db, settings, version, pkg, clip: null }) !== null || layoutAwareApprovedKey(db, version.id, true) !== null;
+  const cards = textCards({ db, settings, version, pkg }) || layoutAwareApprovedKey(db, version.id, true) !== null;
   const above = { ...aboveHim({ db, settings, pkg, cards, print }), cutOut: willCutOut(pkg) };
   const head = headIn(db, pkg);
   return { above, head, at: (size = JOINED, { cutOut, bars = null, stamp = false } = {}) => placeOf({ settings, pkg, known: { above: stamp ? withStamp(above) : above, head: inside(head, bars) }, size, cutOut }) };
