@@ -64,6 +64,15 @@ test('the word that is spoken is marked in the text, and keeps its mark when the
   assert.deepEqual(marked(), [wordAt(12.6)]);
 });
 
+test('the line on the timeline stays where he is when the timeline is drawn again', async (t) => {
+  const video = fakeVideo();
+  const page = await open(t, { video, plan });
+  video.currentTime = 12;
+  delete page.node('#e-ph').attrs.x1; // drawn anew: a fresh line stands at the start
+  await page.click({ w: '3' });
+  assert.equal(Math.round(parseFloat(page.node('#e-ph').attrs.x1)), 50);
+});
+
 test('while the times are an estimate the length beside Play says so', async (t) => {
   const page = await open(t, { video: fakeVideo() });
   assert.match(page.text('#e-vt'), /^0:00 \/ about 0:2\d$/);

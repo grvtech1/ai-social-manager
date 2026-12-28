@@ -31,11 +31,15 @@ export function createPlayerPart({ select, into, win, state, rolls, parts, heari
     if (label) label.textContent = `${clockText(Math.min(inVideo(t), clock.end))} / ${lengthSaid(clock)}`;
     select('#e-pg')?.setAttribute('width', `${clock.end > 0 ? Math.min(100, (inVideo(t) / clock.end) * 100) : 0}%`);
   }
-  function stands(t) {
+  /** The black line on the timeline. */
+  function drawPlace(t = now()) {
     const { seconds } = state().s.take;
     const pct = seconds > 0 ? `${Math.min(100, (t / seconds) * 100)}%` : '0%'; // the timeline shows the whole recording
     select('#e-ph')?.setAttribute('x1', pct);
     select('#e-ph')?.setAttribute('x2', pct);
+  }
+  function stands(t) {
+    drawPlace(t);
     drawTime(t);
     spoken.at(inVideo(t));
     at(t);
@@ -73,7 +77,7 @@ export function createPlayerPart({ select, into, win, state, rolls, parts, heari
       // Seeking his phone's originals is slow: the light copy takes over once the server has made it.
       if (video && !take.proxyUrl) watchProxy({ takeId: take.id, ask: proxy, use: (url) => swapSource(video, url, stop.signal), signal: stop.signal });
     },
-    release, now, drawTime,
+    release, now, drawTime, drawPlace,
     /** The words were drawn, or the times moved. */
     drawn: () => { spoken.drawn(); },
     /** The take the player was bound to. */

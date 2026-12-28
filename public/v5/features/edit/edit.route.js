@@ -190,7 +190,7 @@ export async function mount(view, route) {
     const bar = ui.range ? selectionOf(doc, ui.range) : null;
     return bar?.mode ? { ...out, [bar.line]: `${selectionBarView(bar, { over: ov.moving() ? 'move' : ov.waits() ? 'new' : null, play: only.can() })}${out[bar.line] ?? ''}` } : out;
   };
-  const drawTimeline = () => into('#e-tline', timelineView({ doc, seconds: s.take.seconds, takeId: s.take.id, peaks: ui.peaks, selected: selected(), frame: s.take.frame, over: ov.marks() }));
+  const drawTimeline = () => { into('#e-tline', timelineView({ doc, seconds: s.take.seconds, takeId: s.take.id, peaks: ui.peaks, selected: selected(), frame: s.take.frame, over: ov.marks() })); player.drawPlace(); };
   const drawPace = () => { if (pace) into('#e-pace', pacingView({ ...pace, ready: player.ready() && Boolean(s.take?.proxyUrl ?? s.take?.url), stale: s.draft.stale, ...paceState })); };
   const drawEdit = () => { drawTop(); drawHead(); first.draw(); drawBands(); drawPace(); drawMeta(); drawDoc(); drawTimeline(); fx.draw(); ov.draw(); cs.draw(); past.draw(); ask.draw(); his.draw(); };
   // What the screen shows: the server's document with the cuts still waiting predicted on top, in the order they were clicked.
