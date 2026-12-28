@@ -72,7 +72,7 @@ test('other openings in Edit: in sight, heard, used, undone; his own sentence; k
     assert.deepEqual(await black(), [O.getting], 'he has not heard it yet');
     await shot(page, '1280-getting');
     await until('!document.querySelector("#e-video").paused', 'it plays');
-    wait = 0;
+    wait = 400;
     await sleep(900);
     assert.match(await text(`${SLIP} .op-now`), /You hear “Result first”/);
     await shot(page, '1280-hear');
@@ -157,9 +157,14 @@ test('other openings in Edit: in sight, heard, used, undone; his own sentence; k
       assert.deepEqual(await evalJs(`(() => { const s = document.querySelector('${SLIP} .op-slip').getBoundingClientRect(); return [...document.querySelectorAll('${SLIP} .op-slip *')].filter((b) => { const r = b.getBoundingClientRect(); return r.width && (r.left < s.left || r.right > s.right + 0.5); }).map((b) => b.textContent.trim()); })()`), [], 'nothing stands over the edge of the slip');
       assert.equal(await whole('#e-op-h'), true, 'the slip begins in sight');
       await click(page, on('hear:result'));
+      const place = () => evalJs(`(() => { const r = document.querySelector('${on('hear:result')}').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top + r.height / 2)]; })()`);
+      const pressed = await place();
       await until('!document.querySelector("#e-video").paused', 'it plays');
       await sleep(500);
       await shot(page, `${width}-hear`);
+      const stop = await place();
+      assert.ok(stop[0] === pressed[0] && Math.abs(stop[1] - pressed[1]) < 3, `Stop is where he pressed: ${pressed}, now ${stop}`);
+      assert.equal(await whole(`${SLIP} .op-now`), true, 'what he hears is said in sight');
       assert.equal(await whole('#e-preview .phone'), true, 'his video is in sight while he hears it');
       await click(page, on('hear:result'));
       await click(page, on('pick'));

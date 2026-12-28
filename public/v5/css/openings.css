@@ -49,9 +49,12 @@
   .op-acts .btn.op-less { grid-area: 4 / 1 / auto / -1; margin: -4px 0 -8px; }
   .op-foot { margin: 0 -12px; padding: 8px 12px 0; }
   .op-foot .btn { width: 100%; justify-content: center; }
-  .op-head { flex-wrap: wrap; justify-content: space-between; }
-  .op-head h2 { flex: 1 1 0; }
-  .op-now { flex: 1 1 100%; order: 1; }
+  .op-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .op-head h2, .op-slip:has(.op-strip.on) .op-now { grid-area: 1 / 1; }
+  .op-head .btn { grid-area: 1 / 2; }
+  .op-now { grid-area: 2 / 1 / auto / -1; }
+  .op-slip:has(.op-strip.on) .op-now { font-size: var(--fs-help); font-weight: 700; line-height: 1.3; }
+  .op-slip:has(.op-strip.on) h2 { opacity: 0; } /* what he hears stands in the title's place, so that nothing moves under his thumb */
   .op-pick { flex-wrap: nowrap; }
   .op-pick p { flex: 1 1 0; }
   .edit-page .epart { gap: 6px; } /* three buttons of one row: they stay beside the picture */
