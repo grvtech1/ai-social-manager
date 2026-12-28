@@ -167,10 +167,11 @@ export function tellingCommands(doc, line, telling) {
 /** Everything he said, back in, and nothing asked any more. */
 export const everythingBack = (plan) => answerCommands({ keep: [...new Set([...(plan.lines ?? []).filter((l) => l.status === 'dropped').map((l) => l.id), ...(plan.marks ?? []).filter((m) => !m.kept).map((m) => m.lineId)])] });
 
-/** How many asked lines are not the same line any more (their words changed elsewhere), so they are asked no longer. A line that only has another place now is the same one. */
+/** How many asked lines are not the same line any more (their words changed elsewhere), so they are asked no longer. A line that only has another place, or another telling, now is the same one. */
 export const lostMarks = (before, after) => {
   const namesOf = (plan) => { const at = new Map((plan?.lines ?? []).map((l) => [l.id, l.takeId ? `${l.takeId} ${l.start}` : l.id])); return (m) => at.get(m.lineId) ?? m.lineId; };
   const [was, is] = [namesOf(before), namesOf(after)];
-  const still = new Set((after?.marks ?? []).map(is));
-  return (before?.marks ?? []).filter((m) => !m.kept && !m.cut && !still.has(was(m))).length;
+  const marks = after?.marks ?? [];
+  const still = new Set([...marks.map(is), ...marks.map((m) => m.lineId)]);
+  return (before?.marks ?? []).filter((m) => !m.kept && !m.cut && !still.has(was(m)) && !still.has(m.lineId)).length;
 };

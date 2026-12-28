@@ -234,6 +234,13 @@ test('another opening gives the asked lines new names: they are still asked, non
   assert.equal(lostMarks(takePlan, { ...moved, marks: moved.marks.slice(1) }), 1);
 });
 
+test('an asked line that got another telling is still asked: it is not counted', () => {
+  const { takePlan } = PKG;
+  const [{ lineId }] = takePlan.marks;
+  const told = { ...takePlan, lines: takePlan.lines.map((l) => (l.id === lineId ? { ...l, start: l.start + 30, end: l.end + 30 } : l)) };
+  assert.equal(lostMarks(takePlan, told), 0);
+});
+
 test('the lengths are the join\'s own within a second in thirty', async () => {
   const level = (words) => (seconds) => Array.from({ length: Math.ceil(seconds / HOP) }, (_, i) => (words.some((w) => i * HOP >= w.start && i * HOP < w.end) ? -20 : -80));
   const rows = Object.fromEntries(TAKES.map((t) => [t.id, { id: t.id, path: t.id, original_name: t.id, meta: {} }]));
