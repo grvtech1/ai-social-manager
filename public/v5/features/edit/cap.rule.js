@@ -183,13 +183,15 @@ const captionOf = (words, start, end, timed) => ({
  * time: a caption he moved (captions.js moveShifted) can be over before its last word is said.
  */
 function divided(cue, spans, chunksOf) {
+  const edge = Math.min(AT_LEAST, (cue.end - cue.start) / 2); // of a caption of a moment: its middle
+  const inside = (t) => within(t, cue.start + edge, cue.end - edge);
   const groups = timedWords(cue).reduce((all, word) => {
-    const stretch = stretchAt(spans, within((word.start + word.end) / 2, cue.start + AT_LEAST, cue.end - AT_LEAST));
+    const stretch = stretchAt(spans, inside((word.start + word.end) / 2));
     const last = all.at(-1);
     return last?.stretch.n === stretch.n && last.stretch.from === stretch.from ? [...all.slice(0, -1), { ...last, words: [...last.words, word] }] : [...all, { stretch, words: [word] }];
   }, []);
   const timed = Boolean(cue.wordTimes);
-  const firstOf = (group) => within(group.words[0].start, cue.start + AT_LEAST, cue.end - AT_LEAST);
+  const firstOf = (group) => inside(group.words[0].start);
   return groups.flatMap(({ stretch: { n, from, to }, words }, g) => {
     const end = Math.min(to, groups[g + 1] ? firstOf(groups[g + 1]) : cue.end);
     const start = Math.max(from, g ? Math.min(firstOf(groups[g]), end - AT_LEAST) : cue.start);

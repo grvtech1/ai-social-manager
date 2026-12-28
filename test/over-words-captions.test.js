@@ -88,6 +88,14 @@ test('a caption that stands later than its words are said: each part of it ends 
   }
 });
 
+test('a caption of a moment that begins just after the picture has come stands with it, not before it', () => {
+  for (const seconds of [0.05, 0.09, 0.15, 0.19]) for (const late of [0, 0.01, 0.04]) {
+    const got = seamCues([cue('one two', 0, 1), cue('hm', 1 + late, 1 + late + seconds), cue('three four', 1.5, 2.5)], [[1, 3]], how);
+    assert.deepEqual([false, true].map((on) => got.filter((c) => (c.marginV === MARGIN) === on).map((c) => c.text).join(' ')), ['one two', 'hm three four'], `${seconds} s, ${late} s after it`);
+    assert.ok(got.every((c) => c.end - c.start >= 0.04), JSON.stringify(short(got)));
+  }
+});
+
 test('two files of another shape end at another row, and so do their captions', () => {
   assert.deepEqual(short(underFiles([cue('a b c d', 0, 2)], [[0, 1, 900], [1, 2, 980]], how)), [['a b', 0, 1, 900], ['c d', 1, 2, 980]]);
 });
