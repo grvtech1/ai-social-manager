@@ -31,6 +31,7 @@
 /* the files, in the order he filmed them */
 .add-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: calc(var(--ctl) + 9.5px); margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1.5px dashed var(--dash); } /* as high without Add more, while they are saved */
 .add-head > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; }
+.add-head > .btn { flex: none; }
 .add-rows { display: grid; gap: 2px; max-height: max(340px, 56vh); margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
 .add-row { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; align-items: center; gap: 4px 14px; padding: 5px 4px; }
 .add-row[data-state="sending"] { background: var(--cream); }
@@ -81,6 +82,7 @@
   .add-top h1 { font-size: 26px; }
   .add-page .add-sheet { padding: 16px 14px 18px; }
   .add-empty { min-height: 260px; }
+  .add-row { column-gap: 10px; }
 }
 
 /* a low window (his is 1280 x 580): the list and the button stand in the first view */
