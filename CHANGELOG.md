@@ -9,6 +9,13 @@ The picture tour of the app is in the [README](README.md).
 
 "The new look" is the set of new screens. You switch it on by adding `?ui=3` to the app's address.
 
+### Better 3D objects and captions that are not lost, 29 Dec
+
+- **The 3D object fits what the sentence means.** "Security camera" shows a camera and not a shield, and a thing that you say is not there is not shown.
+- **A picture post and its new pictures are saved together.** When you change a post and the app cannot start to draw it again, the post stays as it was.
+- **Two tabs open:** a caption that you typed never lands on another sentence when the order of the video changed in the other tab.
+- **A caption that could not be saved is shown to you,** so that you can add it again. The message stays until you save a caption or close it.
+
 ### Try another opening, 29 Dec
 
 - **Hear how your video could start.** In Edit, "Try another opening" shows how it starts now and up to two suggestions from your own sentences, each with its reason.
