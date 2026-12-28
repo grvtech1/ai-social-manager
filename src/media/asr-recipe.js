@@ -6,6 +6,13 @@
 /** Read by the model before every window: how such speech is written. Names may be added behind it (the model reads at most 223 pieces, this is 81). */
 export const HINT = 'Doston, kal maine ek form submit kiya tha, lekin website pe error aa raha tha. To maine support ko email kiya, aur unhone bola ki system mein koi problem hai. Kya aapko pata hai ye kyun hota hai? Nahi? To main abhi check karke batata hoon, please wait karo.'; // hinglish-ok: only the speech model reads it
 
+/**
+ * The hint for large-v3 on Kaggle (src/cloud/asr-kaggle.js), which hears best in Hindi letters with the English words in Latin ones, and
+ * the names people say in such videos. Measured there on the same day, 190 words: 58 wrong without it, 21 with it and the windows below.
+ * Never the title or a sentence of the video: with his title in it, the first sentence he said was gone.
+ */
+export const KAGGLE_HINT = 'दोस्तो, कल मैंने एक form submit किया था, लेकिन website पे error आ रहा था. क्या आपको पता है ये क्यों होता है? नहीं? तो मैं अभी check करके बताता हूँ. AI, ChatGPT, OpenAI, Claude, Anthropic, Gemini, Google, Microsoft, Copilot, Perplexity, WhatsApp, Instagram, YouTube.'; // hinglish-ok: only the speech model reads it
+
 /** What goes with the request: Roman letters only, the hint, and two tries for a bad window instead of six. */
 export const HINDI = Object.freeze({ latin: true, hotwords: HINT, temperature: Object.freeze([0, 0.4]) });
 

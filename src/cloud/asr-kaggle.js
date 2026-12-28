@@ -87,7 +87,9 @@ def cublas12():
 // previous-text conditioning, which keeps it from looping on Hinglish. Kept within one major version.
 // 29 Oct 2026: optional alignerSource ('owner/slug') appends CTC alignment code after the Whisper
 // loop; each take's JSON is written by Whisper first so a crash in alignment never loses it.
-export const kernelCode = (prompt, alignerSource = null) => `
+// `ask` ({ hint, clips: { [name]: [[from, to], ...] } }): the Hindi pass of a take with windows reads the hint before each of them
+// (a prompt reaches only the first); a gap heard again and a take without windows (silence) go without it: there it comes back as words.
+export const kernelCode = (prompt, alignerSource = null, ask = null) => `
 import ctypes, glob, json, os, subprocess, sys
 subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'faster-whisper>=1.1,<2'], check=True)
 from faster_whisper import WhisperModel
@@ -98,10 +100,12 @@ ${CUBLAS_CODE}
 cublas12()
 model = WhisperModel('large-v3', device='cuda', compute_type='float16')
 PROMPT = json.loads(${JSON.stringify(JSON.stringify(prompt))}) or None
+ASK = json.loads(${JSON.stringify(JSON.stringify(ask))}) or {'clips': {}}
 os.makedirs('/kaggle/working/out', exist_ok=True)
 
-def hear(audio, lang, prompt):
-    segs, info = model.transcribe(audio, language=lang, word_timestamps=True, vad_filter=False, condition_on_previous_text=False, beam_size=5, initial_prompt=prompt)
+def hear(audio, lang, prompt, clips=None):
+    more = {'hotwords': ASK['hint'], 'clip_timestamps': [t for clip in clips for t in clip], 'temperature': [0.0, 0.4]} if clips else {}
+    segs, info = model.transcribe(audio, language=lang, word_timestamps=True, vad_filter=False, condition_on_previous_text=False, beam_size=5, initial_prompt=prompt, **more)
     words, text = [], []
     for sg in segs:
         text.append(sg.text)
@@ -115,7 +119,7 @@ for f in files:
     res = {}
     for lang, key in [('hi', 'hindi'), ('en', 'english')]:
         prompt = PROMPT if lang == 'hi' else None
-        words, text = hear(audio, lang, prompt)
+        words, text = hear(audio, lang, prompt, ASK['clips'].get(name) if lang == 'hi' else None)
         filled = 0
         if lang == 'hi':
             words, filled = fill_gaps(audio, words, lang, prompt, hear)
@@ -195,7 +199,8 @@ export function romanisedWords(result) {
 }
 
 /**
- * Transcribe `files` ([{ name: a safe file name, path, exclude? }]) on Kaggle. `kaggle`: a client
+ * Transcribe `files` ([{ name: a safe file name, path, exclude?, clips? }]) on Kaggle: with the script as `prompt`, or with a
+ * `hint` for the files that have `clips` (hearingWindows() of src/media/asr-recipe.js). `kaggle`: a client
  * (src/cloud/kaggle.js); `heartbeat` is called while waiting (the job's lease); `track(note)` is
  * called before anything is made on Kaggle and `untrack(note)` once it is confirmed deleted. Returns
  * { results: { [name]: { hindi, english } }, failed: { [name]: error }, cleanup } — the receipt of the deletion.
@@ -203,7 +208,7 @@ export function romanisedWords(result) {
  */
 // 29 Oct 2026: alignerSource — optional 'owner/slug' or bare 'slug' (resolved to owner/slug) of the
 // notebook whose output holds the Hindi aligner model weights. Empty/null = alignment skipped.
-export async function transcribeOnKaggle({ kaggle, files, prompt = '', alignerSource = null, log = () => {}, heartbeat = () => {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), pollMs = 10_000, maxPolls = 180, track = () => {}, untrack = () => {} }) {
+export async function transcribeOnKaggle({ kaggle, files, prompt = '', hint = null, alignerSource = null, log = () => {}, heartbeat = () => {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), pollMs = 10_000, maxPolls = 180, track = () => {}, untrack = () => {} }) {
   if (!files.length) return { results: {}, cleanup: null };
   if (files.some((f) => !/^[\w-]{1,80}$/.test(f.name))) throw new AppError('invalid', 'A take name for the transcript is not safe');
   const owner = await kaggle.whoami();
@@ -256,8 +261,9 @@ export async function transcribeOnKaggle({ kaggle, files, prompt = '', alignerSo
     // A bare slug is prefixed with this run's owner; a missing notebook shows no COMMIT.txt
     // and the kernel skips alignment gracefully — never a transcription failure.
     const resolvedAligner = alignerSource ? resolveAlignerSource(alignerSource, owner) : null;
+    const ask = hint ? { hint, clips: Object.fromEntries(files.filter((f) => f.clips?.length).map((f) => [f.name, f.clips])) } : null;
     notebook.created = true;
-    await kaggle.saveKernel({ owner, slug: notebook.slug, title: `asm asr run ${stamp}`, code: kernelCode(promptOf(prompt), resolvedAligner), datasets: [`${owner}/${dataset.slug}`], ...(resolvedAligner ? { kernelSources: [resolvedAligner] } : {}), machineShape: 'NvidiaTeslaT4', timeoutSeconds: 3600 }).catch((err) => {
+    await kaggle.saveKernel({ owner, slug: notebook.slug, title: `asm asr run ${stamp}`, code: kernelCode(promptOf(prompt), resolvedAligner, ask), datasets: [`${owner}/${dataset.slug}`], ...(resolvedAligner ? { kernelSources: [resolvedAligner] } : {}), machineShape: 'NvidiaTeslaT4', timeoutSeconds: 3600 }).catch((err) => {
       if (!err?.retryable) notebook.created = false;
       throw err;
     });

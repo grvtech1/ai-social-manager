@@ -10,6 +10,8 @@ import { freshDb, settingsFor } from './helpers.js';
 import { paths } from '../src/config.js';
 import { addVersion, createContentItem, currentVersion } from '../src/content/store.js';
 import { packageFromIdea } from '../src/scripting/template.js';
+import { placeholderPackage } from '../src/content/recording-package.js';
+import { KAGGLE_HINT } from '../src/media/asr-recipe.js';
 import { getIdea } from '../src/research/ideas.js';
 import { MAX_TAKES, hearOnPc, joinPlannedTakes, planJoins, sweepAsrLeftovers, takeCount, takesOf, transcribeTakes } from '../src/content/takes-job.js';
 import { AppError } from '../src/core/errors.js';
@@ -77,6 +79,30 @@ test('transcribeTakes: Kaggle words romanised and saved with each take; looks me
   const again = await transcribeTakes({ db, secrets: { has: () => false }, settings, contentId: item.id, kaggleClient: {}, asr });
   assert.equal(again.transcribed, 0);
   assert.equal(calls.length, 1);
+});
+
+test('his own recording on Kaggle: asked with the general hint, window by window; the hint coming back as words is dropped, its times too; a script video has no hint', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const { db, settings, item, takes } = await setup();
+  const asked = [];
+  const echo = whisper(KAGGLE_HINT.split(' ').slice(0, 10).join(' '), 1);
+  const words = [...whisper('आज dukaan', 0.2), ...echo, ...whisper('band है', 6)];
+  const asr = async ({ files, prompt, hint }) => {
+    asked.push({ prompt, hint, clips: files.map((f) => f.clips) });
+    return { results: { [takes[0].id]: { hindi: { words, aligned: words.map((w) => ({ s: w.s + 0.01, e: w.e + 0.01 })) } }, [takes[1].id]: { hindi: { words: whisper('band है', 0.5) } } }, cleanup: null };
+  };
+  await transcribeTakes({ db, secrets: { has: () => false }, settings, contentId: item.id, kaggleClient: {}, asr, measure: async () => ({ seconds: 0, stretches: [] }) });
+  assert.deepEqual([asked[0].hint, asked[0].clips], [null, [undefined, undefined]], 'the script says what he says there');
+  const heardWithScript = savedTranscript(takesOf(db, item.id)[0]).words.length;
+  assert.equal(heardWithScript, words.length, 'and nothing is taken out');
+
+  addVersion(db, item.id, placeholderPackage({ title: 'AI ne tip di', language: 'hinglish', settings }), { createdBy: 'test' });
+  await transcribeTakes({ db, secrets: { has: () => false }, settings, contentId: item.id, again: takes.map((t) => t.id), kaggleClient: {}, asr, measure: async () => ({ seconds: 0, stretches: [] }) });
+  assert.deepEqual([asked[1].prompt, asked[1].hint], ['', KAGGLE_HINT], 'nothing of his own goes with it, not even the title');
+  assert.deepEqual(asked[1].clips, [[[0, 14]], [[0, 6]]]);
+  const [a] = takesOf(db, item.id);
+  assert.equal(savedTranscript(a).words.map((w) => w.text).join(' '), 'aaj dukaan band hai');
+  assert.deepEqual(a.meta.transcriptAligned.map((x) => Math.round(x.s * 100) / 100), [0.21, 0.59, 6.01, 6.39], 'the aligned times of the words that stay');
+  db.close();
 });
 
 test('selected offline speech keeps takes on this PC even with Kaggle enabled, and allows an explicit retry', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {

@@ -263,6 +263,57 @@ print(json.dumps(out))`;
   assert.ok(code.indexOf('\ncublas12()') > 0 && code.indexOf('\ncublas12()') < code.indexOf('model = WhisperModel('), 'before the model starts');
 });
 
+test('the kernel run with a stand-in model: his recording is asked with the hint, window by window; a take without windows, the gaps and the English pass plainly; a script video as before', { skip: !PY && 'no local Python with numpy' }, () => {
+  const run = (code) => {
+    const r = spawnSync(PY, ['-'], { encoding: 'utf8', input: `
+import builtins, ctypes, glob, io, json, os, subprocess, sys, types
+import numpy as np
+asked, wrote, heard = [], {}, {}
+class Seg:
+    def __init__(self, words): self.text, self.words = 'x', words
+class WhisperModel:
+    def __init__(self, *a, **k): pass
+    def transcribe(self, audio, language, **ask):
+        asked.append([language, round(len(audio) / 16000, 1), {k: v for k, v in ask.items() if k in ('initial_prompt', 'hotwords', 'clip_timestamps', 'temperature') and v is not None}])
+        return [Seg([types.SimpleNamespace(word=' haan', start=0.1, end=0.5, probability=0.9)])], None
+class Out(io.StringIO):
+    def __init__(self, name): super().__init__(); self.at = os.path.basename(name)
+    def close(self): wrote[self.at] = json.loads(self.getvalue()); super().close()
+sys.modules['faster_whisper'] = types.SimpleNamespace(WhisperModel=WhisperModel)
+sys.modules['soundfile'] = types.SimpleNamespace(read=lambda f, dtype: (np.full(16000 * 4, 0.3 if 'ast_1' in f else 0.0, dtype='float32'), 16000))
+subprocess.run, ctypes.CDLL, os.makedirs = (lambda *a, **k: None), (lambda *a, **k: None), (lambda *a, **k: None)
+glob.glob = lambda *a, **k: ['/in/ast_1.flac', '/in/ast_2.flac']
+say, print = print, (lambda *a, **k: None)
+def closing(d, f, **k): f.write(json.dumps(d)); f.close()
+json.dump, open = closing, (lambda name, *a, **k: Out(name))
+${code}
+say(json.dumps([asked, sorted(wrote)]))` });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  const plain = {};
+  const hinted = { hotwords: 'ek "hint" \\ है', clip_timestamps: [0, 1.5, 1.5, 4], temperature: [0, 0.4] };
+  const [asked, wrote] = run(kernelCode('', null, { hint: 'ek "hint" \\ है', clips: { ast_1: [[0, 1.5], [1.5, 4]], ast_2: [] } }));
+  assert.deepEqual(asked, [['hi', 4, hinted], ['hi', 3.7, plain], ['en', 4, plain], ['hi', 4, plain], ['en', 4, plain]]);
+  assert.deepEqual(wrote, ['ast_1.json', 'ast_2.json']);
+  const [script] = run(kernelCode('the script'));
+  assert.deepEqual(script.map(([lang, , ask]) => [lang, ask]).slice(0, 2), [['hi', { initial_prompt: 'the script' }], ['hi', { initial_prompt: 'the script' }]]);
+  assert.ok(script.every(([, , ask]) => !ask.hotwords && !ask.clip_timestamps));
+});
+
+test('transcribeOnKaggle: the hint goes with the windows of each take', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-kasr-'));
+  try {
+    const file = await takeFile(dir);
+    const k = fakeKaggle({ outputs: { ast_1: { hindi: { words: [] } } } });
+    await transcribeOnKaggle({ kaggle: k, files: [{ name: 'ast_1', path: file, clips: [[0, 2]] }, { name: 'ast_2', path: file }], hint: 'form submit किया', sleep: async () => {}, pollMs: 0 });
+    const literal = k.state.code.match(/ASK = json\.loads\(("(?:[^"\\]|\\.)*")\)/);
+    assert.deepEqual(JSON.parse(JSON.parse(literal[1])), { hint: 'form submit किया', clips: { ast_1: [[0, 2]] } });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('fill_gaps: speech Whisper jumped over is heard again (without the prompt if need be); a pause with a cough is not', { skip: !PY && 'no local Python with numpy' }, () => {
   const script = `
 import json

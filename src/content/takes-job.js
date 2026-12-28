@@ -31,6 +31,8 @@ import { LINES_ENGINE, MAX_STORY_WORDS, decisionsOf, planStoryJoin, storedGeomet
 import { isFirstEdit, isRecordingOrigin } from './recording-package.js';
 import { carryWordEdits } from './word-edits-carry.js';
 import { takeLevels, transcriptShift } from '../edit/levels.js';
+import { KAGGLE_HINT, hearingWindows, withoutEcho } from '../media/asr-recipe.js';
+import { romaniseText } from '../media/romanise.js';
 import { UNHEARD_ALERT_SECONDS, unheardSpeech } from '../edit/unheard.js';
 import { settingRulesIn } from '../learning/rules.js';
 import { cleanupKaggle } from '../cloud/kaggle-cleanup.js';
@@ -265,6 +267,30 @@ function takesToHear(db, contentId, pkg, redo) {
   return takesOf(db, contentId).filter((t) => redo.has(t.id) || (!isLeftOut(t) && (!savedTranscript(t) || (isRecordingOrigin(pkg) && isWeak(t)))));
 }
 
+/** The sound levels of the takes that are asked with the general hint: his own recording in Hindi or Hinglish (a script says itself what he says). */
+async function levelsForHint(pkg, todo, heartbeat) {
+  const found = new Map();
+  if (!isRecordingOrigin(pkg) || pkg.language === 'en') return found;
+  for (const take of todo) {
+    try {
+      found.set(take.id, await takeLevels(take.path, { exclude: take.meta.exclude ?? [], seconds: take.meta.takeLook?.seconds ?? null }));
+    } catch (err) {
+      onlyThisTake(err); // heard without the hint, or named as unreadable by the run itself
+    }
+    heartbeat();
+  }
+  return found;
+}
+
+const HINT_AS_HEARD = romaniseText(KAGGLE_HINT);
+
+/** One take's words from Kaggle and, beside each, its aligned time (or null for all): without the hint coming back as words. */
+function heardThere(res, levels) {
+  const [words, aligned] = [romanisedWords(res), alignedTimesOf(res)];
+  const his = new Set(levels ? withoutEcho(words, levels, HINT_AS_HEARD) : words);
+  return [words.filter((w) => his.has(w)), aligned?.filter((_, i) => his.has(words[i])) ?? null];
+}
+
 /** The takes heard on Kaggle: { transcribed, cleanup }, or null when the week of the account he chose is nearly used (its name in the log). */
 async function hearOnKaggle({ db, secrets, settings, contentId, pkg, todo, kept, log, heartbeat, kaggleClient, asr, over }) {
   const kaggle = kaggleClient ?? await kaggleFor({ secrets, settings, role: 'transcribe', timeoutMs: 120_000 });
@@ -281,10 +307,11 @@ async function hearOnKaggle({ db, secrets, settings, contentId, pkg, todo, kept,
   // 29 Oct 2026: pass alignerSource so the kernel attaches the Hindi aligner weights notebook.
   // A bare slug is resolved inside transcribeOnKaggle against the run's whoami() owner.
   const alignerSource = settings.production.captions.alignerSource || null;
+  const levels = await levelsForHint(pkg, todo, heartbeat);
   log(`${todo.length} take(s) go to Kaggle`, { progress: { step: 'hear', where: 'kaggle', files: todo.length } });
   let ran;
   try {
-    ran = await asr({ kaggle, files: todo.map((t) => ({ name: t.id, path: t.path, exclude: t.meta.exclude ?? [] })), prompt, alignerSource, log, heartbeat, track: trackNote(db), untrack: untrackNote(db) });
+    ran = await asr({ kaggle, files: todo.map((t) => ({ name: t.id, path: t.path, exclude: t.meta.exclude ?? [], ...(levels.has(t.id) ? { clips: hearingWindows(levels.get(t.id)) } : {}) })), prompt, hint: levels.size ? KAGGLE_HINT : null, alignerSource, log, heartbeat, track: trackNote(db), untrack: untrackNote(db) });
   } finally {
     // A run that failed used the GPU too: the weekly meter counts it either way.
     if (owner) recordUsage(db, { owner, kind: 'transcribe', ref: contentId, startedAt, finishedAt: nowIso() });
@@ -292,9 +319,8 @@ async function hearOnKaggle({ db, secrets, settings, contentId, pkg, todo, kept,
   const { results, failed = {}, cleanup } = ran;
   let transcribed = 0;
   for (const take of todo) {
-    const res = results[take.id];
-    // aligned is parallel to romanisedWords(res); null per word when alignment was skipped/failed.
-    transcribed += failed[take.id] ? kept.failed(take, failed[take.id]) : kept.keep(take, { source: ASR_SOURCE, method: 'asr', clock: TRANSCRIPT_CLOCK, words: romanisedWords(res) }, alignedTimesOf(res));
+    const [words, aligned] = heardThere(results[take.id], levels.get(take.id));
+    transcribed += failed[take.id] ? kept.failed(take, failed[take.id]) : kept.keep(take, { source: ASR_SOURCE, method: 'asr', clock: TRANSCRIPT_CLOCK, words }, aligned);
   }
   return { transcribed, cleanup: cleanup ? { allVerified: cleanup.allVerified, pending: cleanup.pending } : null };
 }
