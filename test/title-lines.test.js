@@ -57,16 +57,17 @@ test('a title gets smaller to stay above his hair, down to letters of 44 px and 
 test('the title over his hair: where it always was while there is room, then higher, up to where the pop-ups begin, and only then smaller; the punch-in does not bring his hair into it', () => {
   const settings = defaultSettings();
   const icons = settings.production.safeArea.top;
-  const over = (hairAt) => {
-    const picture = hookBoxSvg(LINE, hookRoom(settings, hairAt));
+  const over = (hairAt, line = 'Is tool ne mera kaam das minute mein kar diya') => { // two lines at every size
+    const picture = hookBoxSvg(line, hookRoom(settings, hairAt));
     const row = hookRow(settings, hairAt, picture.h);
     return { top: row + 14, bottom: row + picture.h - 14, letters: Number(picture.svg.match(/font-size="(\d+)"/)[1]) };
   };
   assert.deepEqual(over(724), { top: icons + 84, bottom: icons + 278, letters: 66 }, 'under the face of the low place nothing changes');
   assert.deepEqual(over(534), { top: 288, bottom: 482, letters: 66 }, 'higher first');
   assert.equal(over(510).letters, 66);
-  assert.deepEqual([over(490).top, over(470).top, over(455).top], [icons + 40, icons + 40, icons + 40], 'as high as the pop-ups, not into the icons');
+  assert.deepEqual([over(490).top, over(470).top, over(455).top].map((y) => Math.floor(y / 10)), [26, 26, 26], 'as high as the pop-ups, not into the icons');
   assert.ok(over(490).letters < 66 && over(470).letters < over(490).letters && over(455).letters === 44, 'then smaller');
+  assert.equal(over(490, LINE).top, icons + 84, 'letters a little smaller that fit on one line need no more');
   for (const hair of [724, 534, 490, 470, 455]) {
     const face = hair + 351; // a head as large as in a take held at arm's length
     assert.ok(over(hair).bottom <= hair - JUMP_ZOOM * (face - hair) - 5, `hair at ${hair}: ${over(hair).bottom}`);

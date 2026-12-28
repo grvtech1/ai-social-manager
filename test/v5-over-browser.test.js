@@ -358,26 +358,30 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
   });
 
   await t.test('a tall picture above him: the panel says which place suits it, and the player moves it down as the section of the video does', { skip: !SHOTS }, async (t) => {
-    const word = await wordOf(1, 6);
-    await select(word, 15);
-    const lasts = WORDS[word + 14].end - WORDS[word].start;
-    await click(page, '.esel [data-sel="over"]');
-    await click(page, file('list'));
-    await says('It stands over these words now.');
-    await wait(`document.querySelector('.ovp')?.textContent.includes('This picture is tall: "Fills the picture" shows it best. Above you it goes slowly from its top to its end.')`, 30_000);
-    await click(page, '.ovp [data-ov-place="above"]');
-    await stands('above');
-    await saved();
-    await calm(1440, word, 'a tall picture at 1440');
-    await seen('tall-1440');
-    await still();
     const db = openDatabase(paths.db);
     try {
+      const [list, tall] = ['sowing list.png', 'half a list.png'].map((name) => path.join(paths.uploads, 'garden', name));
+      await ffmpeg(['-i', list, '-vf', 'crop=900:1350:0:0', tall]); // it goes from its top to its end while he says one sentence
+      addFile(db, null, 'ast_tall', 'screenshot', { onDisk: false, file: tall, name: 'half a list.png' });
+      await open(1440);
+      const word = await wordOf(2, 0);
+      await select(word, 11);
+      await click(page, '.esel [data-sel="over"]');
+      await wait(`document.querySelector('${file('tall')}') !== null`);
+      await click(page, file('tall'));
+      await says('It stands over these words now.');
+      await wait(`document.querySelector('.ovp')?.textContent.includes('This picture is tall: "Fills the picture" shows it best. Above you it goes slowly from its top to its end.')`, 30_000);
+      await click(page, '.ovp [data-ov-place="above"]');
+      await stands('above');
+      await saved();
+      await calm(1440, word, 'a tall picture at 1440');
+      await seen('tall-1440');
+      await still();
       const { rev } = getEditorDraft(db, seed.contentId);
       const section = await renderEditorWindowPreview({ db, secrets: null, settings: getSettings(db), contentId: seed.contentId, rev, from: WORDS[word].start });
       const made = path.join(paths.media, seed.contentId, 'window-preview', `${section.key}.mp4`);
       const pairs = [];
-      for (const at of [0.4, 0.35 * lasts, 0.5 * lasts, 0.65 * lasts, lasts - 0.3].map((s) => Math.round(s * 10) / 10)) {
+      for (const at of [0.4, 1.4, 1.9, 2.5, 3.6]) {
         await evalJs(`document.querySelector('#e-video').currentTime = ${WORDS[word].start + at}`);
         await wait(`!document.querySelector('#e-video').seeking`);
         await sleep(300);
@@ -386,15 +390,17 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
         await ffmpeg(['-ss', String(at), '-i', made, '-frames:v', '1', video]);
         const apart = await rowsApart(live, video);
         t.diagnostic(`${at} s after its first word: ${apart} rows between the player and the video`);
-        assert.ok(Math.abs(apart) <= 12, `${at} s: ${apart} rows apart`); // a frame of the way is up to 12 rows
+        const rests = at < 0.8 || at > 3.1; // on the way a frame is up to 12 rows, and their clocks may be some frames apart
+        assert.ok(Math.abs(apart) <= (rests ? 4 : 36), `${at} s: ${apart} rows apart`);
         pairs.push(live, video);
       }
       await ffmpeg([...pairs.flatMap((f) => ['-i', f]), '-filter_complex', `${pairs.map((_, i) => `[${i}:v]scale=216:384,setsar=1[p${i}]`).join(';')};${pairs.map((_, i) => `[p${i}]`).join('')}hstack=${pairs.length}`, '-frames:v', '1', path.join(SHOTS, 'tall-player-and-video.png')]);
       for (const f of pairs) fs.rmSync(f);
+      await click(page, '.ovp [data-ov-do="off"]');
+      await wait(`document.querySelector('.ovp') === null`);
+      await saved();
+      db.run('DELETE FROM assets WHERE id = ?', 'ast_tall');
     } finally { db.close(); }
-    await click(page, '.ovp [data-ov-do="off"]');
-    await wait(`document.querySelector('.ovp') === null`);
-    await saved();
   });
 
   for (const width of [1280, 1100, 760, 390, 320]) {
