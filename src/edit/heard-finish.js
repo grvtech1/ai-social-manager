@@ -41,6 +41,8 @@ const NAMES = Object.freeze(['Anthropic', 'OpenAI', 'Google', 'Microsoft', 'Deep
 
 export const headOf = (text) => text.match(/^[^\p{L}\p{M}\p{N}]*/u)[0];
 export const tailOf = (text) => text.match(/[^\p{L}\p{M}\p{N}]*$/u)[0];
+/** A text without the marks round it. */
+export const inner = (text) => text.slice(headOf(text).length, text.length - tailOf(text).length || undefined);
 /** `right` with the marks that stood before and after what was heard. */
 const dressed = (right, first, last = first) => `${headOf(first.text)}${right}${tailOf(last.text)}`;
 const heardOf = (part) => part.map((w) => w.was ?? w.text).join(' ');
@@ -63,14 +65,17 @@ function madeInto(part, texts) {
   return texts.map((text, i) => ({ ...rest, ...al, text, start: at(i), end: i === texts.length - 1 ? last.end : at(i + 1), was }));
 }
 
-/** One rule over all the words: rule(words, i) says { n: heard words, texts } or null. A word that was changed is not changed again. */
+/** The words as they are, with what they may be beside the first of them: he is asked (heard-check.js). */
+export const proposed = (part, right) => part.map((w, k) => (k ? w : { ...w, maybe: right, ...(part.length > 1 ? { maybeWords: part.length } : {}) }));
+
+/** One rule over all the words: rule(words, i) says { n: heard words, texts, ask? (only proposed) } or null. A word that was changed, or is asked about, is not changed again. */
 function pass(words, rule) {
   const out = [];
   for (let i = 0; i < words.length;) {
-    const hit = words[i].unheard || words[i].was ? null : rule(words, i);
+    const hit = words[i].unheard || words[i].was || words[i].maybe ? null : rule(words, i);
     const part = hit && words.slice(i, i + hit.n);
-    const fits = hit && part.length === hit.n && !part.some((w) => w.unheard || w.was);
-    if (fits) out.push(...madeInto(part, hit.texts));
+    const fits = hit && part.length === hit.n && !part.some((w) => w.unheard || w.was || w.maybe);
+    if (fits) out.push(...(hit.ask ? proposed(part, inner(hit.texts.join(' '))) : madeInto(part, hit.texts)));
     else out.push(words[i]);
     i += fits ? hit.n : 1;
   }
@@ -127,11 +132,12 @@ function typedWords(texts) {
 
 // A hashtag, a handle and "Google's" were written by somebody who knew the word.
 const AS_WRITTEN = /^[#@]|['’]s(?!\p{L})/u;
+const sameEar = (a, b) => a.key === b.key && a.vowels === b.vowels;
 const soundOf = (name) => ({ name, size: name.split(' ').length, key: ear(name.replaceAll(' ', '')), len: bare(name).length });
 const best = (known, key, len, short = SAME_SOUND_SHORT) => known.filter((x) => Math.abs(x.len - len) <= 3).map((x) => ({ ...x, a: alikeEars(x.key, key) }))
   .filter((x) => x.a >= (Math.min(x.len, len) <= SHORT_NAME ? short : SAME_SOUND)).sort((p, q) => q.a - p.a)[0];
 
-/** One to four heard words that sound like a known name. `size`: how many heard words are looked at. */
+/** One to four heard words that sound like a known name. `size`: how many heard words are looked at. A name of his own that sounds nearly so may be another person: asked. */
 const nameRule = (known, size) => (w, i) => {
   const part = w.slice(i, i + size);
   if (part.length < size || part.some((x) => /\d/.test(x.text)) || part.some((x) => LEAN.has(bare(x.text)) || AS_WRITTEN.test(x.text))) return null;
@@ -144,7 +150,7 @@ const nameRule = (known, size) => (w, i) => {
   const texts = hit.name.split(' ');
   // A name that is right already is never swallowed by another one.
   if (part.some((x) => known.some((k) => bare(k.name) === bare(x.text)) && !texts.some((t) => bare(t) === bare(x.text)))) return null;
-  return { n: size, texts: texts.map((t, k) => (k ? '' : headOf(part[0].text)) + t + (k === texts.length - 1 ? tailOf(part.at(-1).text) : '')) };
+  return { n: size, ask: Boolean(hit.own) && !sameEar(hit.key, ear(said)), texts: texts.map((t, k) => (k ? '' : headOf(part[0].text)) + t + (k === texts.length - 1 ? tailOf(part.at(-1).text) : '')) };
 };
 
 const starts = (w, i) => !i || /[.?!]$/.test(w[i - 1].text);
@@ -152,12 +158,12 @@ const upper = (text) => text[0].toUpperCase() + text.slice(1);
 /** `right` with a capital where the heard word had one. */
 const cased = (right, w) => (/^\p{Lu}/u.test(w.text) ? upper(right) : right);
 
-/** A heard word that sounds like a word he typed. */
+/** A heard word that sounds like a word he typed. It becomes that word only when both are no common word and no name; else he is asked. */
 const typedRule = (typed) => (w, i) => {
   const said = bare(w[i].text);
   if (said.length < MIN_TYPED || /\d/.test(said) || isCommon(w[i].text) || AS_WRITTEN.test(w[i].text)) return null;
   const hit = best(typed, ear(said), said.length, SAME_SOUND);
-  return hit && !sameSpelling(hit.name, said) ? { n: 1, texts: [dressed(starts(w, i) && /^\p{Lu}/u.test(w[i].text) ? upper(hit.name) : hit.name === hit.name.toUpperCase() ? hit.name : hit.name.toLowerCase(), w[i])] } : null;
+  return hit && !sameSpelling(hit.name, said) ? { n: 1, ask: isCommon(hit.name) || isCapital(w[i].text), texts: [dressed(starts(w, i) && /^\p{Lu}/u.test(w[i].text) ? upper(hit.name) : hit.name === hit.name.toUpperCase() ? hit.name : hit.name.toLowerCase(), w[i])] } : null;
 };
 
 function chat(w, i) {
@@ -201,7 +207,7 @@ export function respell(words, fixes) {
 export function finishWords(words, { typed = [], pairs = [], kept = [] } = {}) {
   const own = typedWords(typed);
   const stays = new Set(kept.map(phrase));
-  const known = [...new Set([...own.names, ...NAMES])].map(soundOf);
+  const known = [...new Set([...own.names, ...NAMES])].map((name) => ({ ...soundOf(name), own: !NAMES.includes(name) }));
   const typedKnown = own.typed.map(soundOf);
   const map = pairMap(pairs);
   // What he put back stays as heard, whatever rule would change it.

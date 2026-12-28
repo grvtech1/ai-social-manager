@@ -59,9 +59,10 @@ test('names: one to four heard words become the name, and never the word beside 
   stays('ek plus point ye hai');
 });
 
-test('a word that sounds like one he typed becomes that word, a common word never', () => {
-  becomes('usne jyoti tips di', 'usne jhoothi tips di', { typed: ['AI ki jhoothi tips'] });
-  becomes('Pulis ko bulao', 'Police ko bulao', { typed: ['AI aur police'] });
+test('a word that sounds like a rare one he typed becomes that word, a common word is only proposed (heard-finish-asks)', () => {
+  becomes('usne frobnick khola', 'usne frobnik khola', { typed: ['mera frobnik chalana'] });
+  stays('usne jyoti tips di', { typed: ['AI ki jhoothi tips'] });
+  stays('Pulis ko bulao', { typed: ['AI aur police'] });
   stays('usne jyoti tips di');
   stays('ye baat sahi hai', { typed: ['AI bots ka sach'] });
   stays('kal raat ko', { typed: ['Kala jadoo'] });

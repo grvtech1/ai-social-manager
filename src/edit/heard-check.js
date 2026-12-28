@@ -60,12 +60,11 @@ function turnedRound(words, [a, b]) {
   return asks ? [{ firstWord: a + at, lastWord: a + at, why: 'turns', right: 'ne' }] : []; // hinglish-ok: the proposal is his own language
 }
 
-/** What the free AI proposed and nobody took: one stretch of words, one question. */
+/** What was only proposed, by the app's rules or the free AI: one stretch of words, one question. */
 const maybes = (words) => words.flatMap((w, i) => {
-  if (!w.maybe || w.was || words[i - 1]?.maybe === w.maybe) return [];
-  const n = words.slice(i).findIndex((x) => x.maybe !== w.maybe);
-  const part = n < 0 ? words.slice(i) : words.slice(i, i + n);
-  return [{ firstWord: i, lastWord: i + part.length - 1, why: NO.has(bare(w.text)) || NO.has(bare(w.maybe)) ? 'turns' : 'unknown', right: w.maybe }];
+  const n = w.maybeWords ?? 1;
+  if (!w.maybe || i + n > words.length || words.slice(i, i + n).some((x) => x.was)) return [];
+  return [{ firstWord: i, lastWord: i + n - 1, why: NO.has(bare(w.text)) || NO.has(bare(w.maybe)) ? 'turns' : 'unknown', right: w.maybe }];
 });
 
 /** "2 main tak": a number, then a word that is no unit, then "until". Months or minutes: he says which. */

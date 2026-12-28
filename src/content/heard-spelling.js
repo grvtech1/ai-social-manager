@@ -2,7 +2,7 @@
 // answer goes into the saved words of his takes: a word that is taken keeps what was heard beside it (`was`, so he can put it back),
 // one that he is asked about only carries the proposal (`maybe`). Without an answer the words stay as the app's own rules left them.
 import { askSpelling } from '../edit/ask-spelling.js';
-import { headOf, phrase, respell, tailOf } from '../edit/heard-finish.js';
+import { inner, phrase, proposed, respell } from '../edit/heard-finish.js';
 import { sentencesFromWords } from '../edit/transcript-sentences.js';
 import { savedTranscript, parseTranscript } from '../media/transcript.js';
 import { parseJson } from '../core/util.js';
@@ -16,9 +16,9 @@ const sentencesOf = (words, take) => sentencesFromWords(words).filter((s) => !s.
 
 /** The words with the checked proposals in them. take, ask: [{ first, last, right }] by the numbers of the words. */
 export function withProposals(words, { take, ask }) {
-  const plain = (text) => text.slice(headOf(text).length, text.length - tailOf(text).length || undefined);
-  const asked = words.map((w, i) => { const f = ask.find((x) => i >= x.first && i <= x.last); return f && !w.was ? { ...w, maybe: plain(f.right) } : w; });
-  return respell(asked, take.map((f) => ({ ...f, right: plain(f.right) })));
+  const free = ({ first, last }) => !words.slice(first, last + 1).some((w) => w.was || w.maybe); // the app's own question stands
+  const asked = ask.filter(free).reduce((all, { first, last, right }) => [...all.slice(0, first), ...proposed(all.slice(first, last + 1), inner(right)), ...all.slice(last + 1)], words);
+  return respell(asked, take.filter(free).map((f) => ({ ...f, right: inner(f.right) })));
 }
 
 /** Writes the words of a take, its aligned times beside them; words that would not pass the app's own check are not written. */
