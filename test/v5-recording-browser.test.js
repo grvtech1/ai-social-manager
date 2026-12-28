@@ -187,7 +187,7 @@ test('from Home to Edit with three videos: dropped in any order, one press, and 
   assert.equal(uploads(page), 3);
   assert.equal(page.calls.filter(([method, url]) => method === 'POST' && url.endsWith('/api/recordings')).length, 1);
   assert.ok(startsIn(db, made.id) <= 0, 'it does not wait two minutes for more files');
-  await page.wait('document.querySelector("#e-state")?.innerText.includes("Transcribing starts soon")');
+  await page.wait('document.querySelector("#e-state")?.innerText.includes("Finding your words starts when the app is free")');
   await look(page, 'edit-waits-soon');
 
   // Now the app has a video: the way is one line at the topic box, and it is in his window.
@@ -346,10 +346,10 @@ test('the same part on Record, on Takes and on the empty page of Edit', { skip, 
   await tick(page);
   await click(page, GO);
   await page.wait('document.querySelector("[data-start]") !== null', 60_000);
-  assert.match(await textOf(page, '#e-state'), /Transcribing starts in about 2 minutes\./);
+  assert.match(await textOf(page, '#e-state'), /Finding your words starts in about 2 minutes/);
   await look(page, 'edit-waits');
   await click(page, '[data-start]');
-  await page.wait('document.querySelector("[data-start]") === null && document.querySelector("#e-state").innerText.includes("Transcribing starts soon")');
+  await page.wait('document.querySelector("[data-start]") === null && document.querySelector("#e-state").innerText.includes("Finding your words starts when the app is free")');
 });
 
 test('a long list scrolls in its sheet, a file without a picture says so, and a phone reads that this starts on the laptop', { skip, timeout: 420_000 }, async (t) => {
