@@ -1,6 +1,7 @@
 // Learning loop: turn published results into planning weights, conservatively.
-//  - Each post gets a 0..1 score = its percentile WITHIN its platform (retention 60 %,
-//    shares/saves per 1k 40 %) at the ~72 h snapshot. Platforms are never mixed raw.
+//  - Each post gets a 0..1 score = its rank WITHIN its platform (retention 60 %,
+//    shares/saves per 1k 40 %) at the ~72 h snapshot, among the posts that have the same numbers.
+//    Platforms are never mixed raw; Trial Reels, shown to people who do not follow him, are left out.
 //  - A series or hook angle only moves the plan once it has `minPosts` scored posts, and the
 //    effect is shrunk toward neutral (n / (n + 5)), so a lucky post cannot take over.
 //  - Weights bias which idea the calendar picks next; the content mix stays yours.
@@ -12,31 +13,31 @@ const SHRINK = 5;
 const MAX_UP = 1.5;
 const MAX_DOWN = 0.6;
 
-function percentiles(values) {
-  const sorted = [...values].sort((a, b) => a - b);
-  return (v) => (sorted.length < 2 ? 0.5 : sorted.filter((x) => x < v).length / (sorted.length - 1));
+const SPREAD = Object.freeze({ youtube: ['shares_per_1k_views'], instagram: ['saved_per_1k_reach', 'shares_per_1k_reach'] });
+
+/** Where v stands among the values (it is one of them), 0 to 1: equal ones share the middle of their places. */
+function rankOf(v, values) {
+  if (values.length < 2) return 0.5;
+  const below = values.filter((x) => x < v).length;
+  const same = values.filter((x) => x === v).length;
+  return (below + (same - 1) / 2) / (values.length - 1);
 }
 
-/** Score every published post with 72 h data (percentile within its platform). */
+/** Score every published post with 72 h data (rank within its platform, among the posts with the same numbers). */
 export function scorePosts(posts) {
-  const scored = [];
-  for (const platform of ['youtube', 'instagram']) {
-    const own = posts.filter((p) => p.platform === platform && !p.sample);
-    const retention = own.map((p) => p.calc.avg_view_pct).filter(Number.isFinite);
-    const spreadKey = platform === 'youtube' ? 'shares_per_1k_views' : 'saved_per_1k_reach';
-    const spread = own.map((p) => (platform === 'youtube' ? p.calc[spreadKey] : (p.calc.saved_per_1k_reach ?? 0) + (p.calc.shares_per_1k_reach ?? 0))).filter(Number.isFinite);
-    const pr = percentiles(retention);
-    const ps = percentiles(spread);
-    for (const p of own) {
-      const r = Number.isFinite(p.calc.avg_view_pct) ? pr(p.calc.avg_view_pct) : null;
-      const sv = platform === 'youtube' ? p.calc[spreadKey] : (p.calc.saved_per_1k_reach ?? NaN) + (p.calc.shares_per_1k_reach ?? 0);
-      const s = Number.isFinite(sv) ? ps(sv) : null;
-      if (r === null && s === null) continue;
-      const score = r !== null && s !== null ? 0.6 * r + 0.4 * s : r ?? s;
-      scored.push({ ...p, score });
-    }
-  }
-  return scored;
+  return Object.entries(SPREAD).flatMap(([platform, spreadKeys]) => {
+    const read = posts.filter((p) => p.platform === platform && !p.sample && !p.trial).map((post) => {
+      const has = ['avg_view_pct', ...spreadKeys].filter((k) => Number.isFinite(post.calc[k]));
+      const spread = has.filter((k) => k !== 'avg_view_pct');
+      return { post, kind: has.join(), watched: has.includes('avg_view_pct') ? post.calc.avg_view_pct : null, spread: spread.length ? spread.reduce((sum, k) => sum + post.calc[k], 0) : null };
+    }).filter((x) => x.kind);
+    return read.map((x) => {
+      const group = read.filter((o) => o.kind === x.kind);
+      const r = x.watched === null ? null : rankOf(x.watched, group.map((o) => o.watched));
+      const s = x.spread === null ? null : rankOf(x.spread, group.map((o) => o.spread));
+      return { ...x.post, score: r !== null && s !== null ? 0.6 * r + 0.4 * s : r ?? s };
+    });
+  });
 }
 
 function groupWeights(scored, key, minPosts) {
@@ -68,7 +69,7 @@ export function computeLearning(db, settings) {
     series,
     hooks,
     preferredHookAngle,
-    method: 'Percentile within platform at ~72 h (60 % retention, 40 % shares/saves per 1k); weights shrunk by n/(n+5), capped 0.6–1.5×.',
+    method: 'Rank within platform at ~72 h among posts with the same numbers (60 % retention, 40 % shares/saves per 1k); equal posts share the middle rank; Trial Reels left out; weights shrunk by n/(n+5), capped 0.6–1.5×.',
   };
 }
 
