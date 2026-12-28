@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { finishWords } from '../src/edit/heard-finish.js';
 import { doubtsIn } from '../src/edit/heard-check.js';
+import { recordingVideo } from './heard-words-helpers.js';
 
 const said = (text) => text.split(' ').map((t, i) => ({ text: t, start: i * 0.35, end: i * 0.35 + 0.3 }));
 const show = (words) => words.map((w) => w.text).join(' ');
@@ -44,4 +45,39 @@ test('"unhon nahi bataya" is asked with both readings, a no never goes by itself
     const words = stays(`unhon nahi ${did} ki paise lagenge`);
     assert.deepEqual(doubtsIn(words).map((d) => [d.firstWord, d.lastWord, d.why, d.rights]), [[0, 1, 'turns', ['unhone', 'unhone nahi']]], did);
   }
+});
+
+test('two numbers beside a mark stay two; a number torn at its commas is joined whole or not at all', () => {
+  const becomes = (text, right) => assert.equal(show(finishWords(said(text))), right, text);
+  for (const text of ['saal 2024 , 300 log aaye the', 'saal 2024 ,300 log aaye', 'in 2023 , 500 crore mile', 'kul 1 ,200 ,00 log']) stays(text);
+  becomes('kul 1 ,200 ,000 rupaye', 'kul 1,200,000 rupaye');
+  becomes('kul 1 ,00 ,000 rupaye', 'kul 1,00,000 rupaye');
+  becomes('kul 1 ,00,000 rupaye', 'kul 1,00,000 rupaye');
+  becomes('ye 4 .5 .1 version', 'ye 4.5.1 version');
+  becomes('GPT 4 .5 aaya', 'GPT 4.5 aaya');
+});
+
+test('a mark that stands alone between two numbers is asked', () => {
+  asked('step 1 , 100 rupaye do', '', [['1 , 100', '1,100']]);
+  asked('GPT 4 . 5 log aaye', '', [['4 . 5', '4.5']]);
+  asked('kul 1 , 200 , 000 rupaye', '', [['1 , 200 , 000', '1,200,000']]);
+});
+
+test('a number word before a month that is a word of its own is a date only with the rest of the date', () => {
+  for (const text of ['teen march nikle dilli mein', 'das may fail kar gaye', 'saat may work', 'paanch march hue is saal']) stays(text);
+  assert.equal(show(finishWords(said('main paanch mai tak rukunga'))), 'main 5 May tak rukunga');
+});
+
+test('a sound and a name in capitals are no chat spellings', () => {
+  for (const text of ['hn bolo', 'TK ne kaha', 'NHI ka card']) stays(text);
+});
+
+test('in Edit a torn number, a name and a "nahi" are asked, and his answer stands in the script', () => {
+  const v = recordingVideo(['ye kul 1 , 200 log chalate hain', 'aur Amita ne kaam kiya', 'phir unhon nahi bataya ki paise lagenge', 'dukaan ka hisaab ab seedha hai'], { title: 'Amit ka naya phone', finish: true });
+  const { changed, checks } = v.list();
+  assert.deepEqual([changed, checks.map((c) => c.offers.map((o) => o.words[1]))], [[], [['1,200'], ['Amit'], ['unhone', 'unhone nahi']]]);
+  v.all(checks.map((c) => ({ type: 'caption.line', lineId: c.lineId, text: c.offers.at(-1).text })));
+  assert.deepEqual(v.list().checks, []);
+  const script = v.save().takePlan.lines.map((l) => l.text).join(' ');
+  assert.match(script, /kul 1,200 log .* Amit ne .* unhone nahi bataya/);
 });

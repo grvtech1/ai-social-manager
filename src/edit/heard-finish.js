@@ -20,7 +20,7 @@ const DAYS = new Map(list('ek do teen chaar paanch chhe saat aath nau das gyaara
 const DAY_ALSO = new Map([['char', 4], ['panch', 5], ['gyarah', 11], ['barah', 12], ['athaara', 18], ['athara', 18], ['athaarah', 18], ['baais', 22], ['pachees', 25], ['pachis', 25], ['athais', 28], ['tis', 30]]); // hinglish-ok: the same, spelled another way
 // One is "a" and two is "give" ("bata do July mein"): a day only with the rest of a date beside it, two only as the first word.
 const LONELY = new Set(['ek', 'do']); // hinglish-ok: number words he says
-const CHAT = new Map(list('tk>tak krte>karte krta>karta krti>karti krna>karna krne>karne krni>karni kro>karo krke>karke krega>karega krenge>karenge nhi>nahi nhin>nahi hn>hain bhot>bahut bht>bahut boht>bahut kyuki>kyunki kuki>kyunki mtlb>matlab shyd>shayad jrur>zaroor rha>raha rhe>rahe rhi>rahi rhta>rehta phle>pehle aesa>aisa aese>aise aesi>aisi').map((p) => p.split('>'))); // hinglish-ok: chat spellings and the usual ones
+const CHAT = new Map(list('tk>tak krte>karte krta>karta krti>karti krna>karna krne>karne krni>karni kro>karo krke>karke krega>karega krenge>karenge nhi>nahi nhin>nahi bhot>bahut bht>bahut boht>bahut kyuki>kyunki kuki>kyunki mtlb>matlab shyd>shayad jrur>zaroor rha>raha rhe>rahe rhi>rahi rhta>rehta phle>pehle aesa>aisa aese>aise aesi>aisi').map((p) => p.split('>'))); // hinglish-ok: chat spellings and the usual ones
 // A small word is never part of a name heard in pieces: a name never swallows its neighbour.
 const LEAN = new Set(list('ka ke ki ko ne se me mein main mai par pe hai hain ho to toh wo woh vo ye yeh aur ya ek is us iss uss in un apne apna apni tha thi the ab jab ki liye kya har bhi hi na nahi so and or of in on at a an i')); // hinglish-ok: small words as heard
 
@@ -82,13 +82,34 @@ function pass(words, rule) {
 
 const near = (a, b) => b.start - a.end <= TORN_SECONDS;
 
-/** "4 .5", "1 ,200", "1 , 200": one number. "chhote -mote": one word. */
+// A number that commas or points hold together: "1,200,000", "1,00,000", "4.5.1". A year ("2024,300") is none.
+const ONE_NUMBER = /^[^\d.,]*\d{1,3}(?:(?:,\d{3})+|(?:,\d{2})+,\d{3}|(?:\.\d+)+)(?!\d)\D*$/;
+const MAX_TORN = 9;
+
+/** From word i on, everything that hangs on the number there by the same mark: { n: words, text, alone: a mark stood by itself }. */
+function hanging(w, i) {
+  const beside = (k) => (w[k] && near(w[k - 1], w[k]) ? w[k].text : '');
+  const mark = beside(i + 1)[0];
+  let [n, text, alone] = [1, w[i].text, false];
+  while (/^[.,]$/.test(mark ?? '')) {
+    const next = beside(i + n);
+    const lone = next === mark && /^\d/.test(beside(i + n + 1));
+    if (!lone && !(next[0] === mark && /^.\d/.test(next))) break;
+    text += lone ? next + beside(i + n + 1) : next;
+    n += lone ? 2 : 1;
+    alone ||= lone;
+  }
+  return { n, text, alone };
+}
+
+/** "4 .5", "1 ,200 ,000": one number, whole or not at all; "4 . 5" may be two: asked. "chhote -mote": one word. */
 function torn(w, i) {
-  const [a, b, c] = [w[i], w[i + 1], w[i + 2]];
-  if (!b || !near(a, b)) return null;
-  if (/\d$/.test(a.text) && /^(?:[.]\d|,\d{3}(?!\d))/.test(b.text)) return { n: 2, texts: [a.text + b.text] };
-  if (c && near(b, c) && /\d$/.test(a.text) && ((b.text === '.' && /^\d/.test(c.text)) || (b.text === ',' && /^\d{3}(?!\d)/.test(c.text)))) return { n: 3, texts: [a.text + b.text + c.text] };
-  return /\p{L}$/u.test(a.text) && /^-\p{L}/u.test(b.text) ? { n: 2, texts: [a.text + b.text] } : null;
+  if (/\d$/.test(w[i].text)) {
+    const { n, text, alone } = hanging(w, i);
+    return n > 1 && n <= MAX_TORN && !/^[.,]$/.test(w[i - 1]?.text ?? '') && ONE_NUMBER.test(text) ? { n, texts: [text], ask: alone } : null;
+  }
+  const b = w[i + 1];
+  return b && near(w[i], b) && /\p{L}$/u.test(w[i].text) && /^-\p{L}/u.test(b.text) ? { n: 2, texts: [w[i].text + b.text] } : null;
 }
 
 const dayOf = (text) => {
@@ -107,7 +128,8 @@ function date(w, i) {
   const next = bare(w[i + 2]?.text ?? '');
   const digits = /^\d/.test(a.text);
   const lonely = LONELY.has(bare(a.text)) && (DOUBLE.has(said) || !AFTER_DATE.has(next) || (i > 0 && DAYS.get(bare(a.text)) === 2));
-  if (lonely || (said === 'mai' && !(AFTER_DATE.has(next) || /^20\d\d$/.test(next)))) return null; // hinglish-ok: "mai" is also "I" and "in"
+  const dated = AFTER_DATE.has(next) || /^20\d\d$/.test(next);
+  if (lonely || (!dated && (said === 'mai' || (!digits && DOUBLE.has(said))))) return null; // hinglish-ok: "mai" is also "I" and "in"
   // Written right but for a capital letter: that is no word heard wrong.
   if (digits && said === month.toLowerCase()) return null;
   return { n: 2, texts: [digits ? a.text : dressed(String(day), a), dressed(month, b)] };
@@ -171,7 +193,7 @@ const typedRule = (typed) => (w, i) => {
 
 function chat(w, i) {
   const right = CHAT.get(bare(w[i].text));
-  return right && right !== bare(w[i].text) ? { n: 1, texts: [dressed(cased(right, w[i]), w[i])] } : null;
+  return right && !/^\p{Lu}{2,}$/u.test(inner(w[i].text)) && right !== bare(w[i].text) ? { n: 1, texts: [dressed(cased(right, w[i]), w[i])] } : null;
 }
 
 /** Does `heard` stand in what he typed for this video, or sound just like a name in it that is not `right`? Then that wins over a pair of another video. */
