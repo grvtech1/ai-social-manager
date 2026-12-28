@@ -19,7 +19,7 @@ test('a refused change stays on the chip when the next queued change starts and 
   await p.release();
   assert.deepEqual(sent(p), [3, 5], 'both were sent, each on the newest rev');
   assert.deepEqual(p.writes.map((w) => w.body.rev), [2, 2], 'the refused one did not move the rev');
-  assert.match(p.text('#e-alert'), /Could not save one change\. It is not kept\./);
+  assert.match(p.text('#e-alert'), /Could not save a cut\. It is not kept\./);
   assert.match(p.shown('#e-sacts'), /data-retry/);
   assert.doesNotMatch(p.text('#e-status'), /Saved in your draft/);
 });

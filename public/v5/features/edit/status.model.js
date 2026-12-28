@@ -1,4 +1,4 @@
-// UI3 step 8 S1: what the status chip says, from what is true now. Pure. -> { key, retry } (failed also has n); the words live in strings/en.js (edit.status*).
+// UI3 step 8 S1: what the status chip says, from what is true now. Pure. -> { key, retry } (failed also has n and what); the words live in strings/en.js (edit.status*).
 //   failed      changes were not saved and are not kept (n of them); Retry sends them again when the server really refused them
 //   stepFailed  a step that is not a change (Next: Post, cleanup, a change refused because his words changed) did not work; the draft is as it was; no Retry
 //   unsure      the answer to his last change never came: it may have been saved, so it is not called failed and has no Retry
@@ -7,10 +7,10 @@
 //   draft       changes are saved in the draft; they are not in his video until Next: Post
 //   video       the draft is the same as his video
 // The order of what shows: failed, saving, unsure, stepFailed, stale, then draft or video. Dismiss clears only the message that shows (afterDismiss).
-// A failure stays until it is dealt with (Retry, Dismiss, or a Reset): a later change that is saved never wipes it.
-export function chipOf({ saving = false, failed = 0, retryable = true, stepFailed = false, unsure = false, dirty = false, stale = false } = {}) {
+// A failure stays until it is dealt with (Retry, Dismiss, a Reset, or the same thing saved later: lost.model.js): any other change that is saved never wipes it.
+export function chipOf({ saving = false, failed = 0, what, retryable = true, stepFailed = false, unsure = false, dirty = false, stale = false } = {}) {
   const n = failed === true ? 1 : Number(failed) || 0;
-  if (n > 0) return { key: 'failed', retry: retryable, n };
+  if (n > 0) return { key: 'failed', retry: retryable, n, ...(what ? { what } : {}) };
   if (saving) return { key: 'saving', retry: false };
   if (unsure) return { key: 'unsure', retry: false };
   if (stepFailed) return { key: 'stepFailed', retry: false };

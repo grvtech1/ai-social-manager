@@ -12,8 +12,8 @@ const E = STRINGS.edit;
 const LIVE = Object.freeze({ draft: E.statusDraft, video: E.statusVideo, stale: E.statusStale, unsure: E.statusUnsure });
 
 /** { cls, live, alert, saving, retry, dismiss }. live / alert null = leave that node as it is (while saving, the last saved state stays in the live region). */
-export function statusParts({ key, retry = false, n = 1 } = {}) {
-  if (key === 'failed') return { cls: key, live: '', alert: n > 1 ? fmt(E.statusFailedMany, { n }) : E.statusFailed, saving: false, retry, dismiss: true };
+export function statusParts({ key, retry = false, n = 1, what = E.lost.any } = {}) {
+  if (key === 'failed') return { cls: key, live: '', alert: n > 1 ? fmt(E.statusFailedMany, { n }) : fmt(E.statusFailed, { what }), saving: false, retry, dismiss: true };
   if (key === 'stepFailed') return { cls: key, live: '', alert: E.statusStepFailed, saving: false, retry: false, dismiss: true };
   if (key === 'saving') return { cls: key, live: null, alert: null, saving: true, retry: false, dismiss: false };
   return { cls: key, live: LIVE[key] ?? '', alert: '', saving: false, retry: false, dismiss: key === 'unsure' }; // an answer that never came can be let go (Next: Post waits until it is)

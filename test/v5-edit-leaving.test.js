@@ -125,7 +125,7 @@ test('Retry does not replay an old change over a newer one on the same words', a
   assert.match(p.text('#e-alert'), /2 changes/);
   p.allowWrites();
   await p.click(word(3));
-  assert.match(p.text('#e-alert'), /Could not save one change\. It is not kept\./, 'only the change on word 5 is left');
+  assert.match(p.text('#e-alert'), /Could not save a cut\. It is not kept\./, 'only the change on word 5 is left');
   await p.click({ retry: '' });
   assert.deepEqual(cutsHeld(p), [3, 5]);
   assert.equal(p.writes.filter((w) => w.body.command?.ranges[0].firstWord === 3).length, 2, 'word 3: refused once, saved once, never sent again by Retry');

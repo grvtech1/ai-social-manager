@@ -41,6 +41,7 @@ import { windowParts } from './window.view.js';
 import { createSection } from './window.route.js';
 import { editTopView, editHeadView, bandsView, statePageView, summaryText, editSkeleton } from './edit.view.js';
 import { chipOf, failureOf, afterDismiss } from './status.model.js';
+import { setsOf, stillLost, whatOf } from './lost.model.js';
 import { paintStatus } from './status.view.js';
 import { pacingView } from './pacing.view.js';
 import { keepFailure, seekTimeFor } from './pacing.model.js';
@@ -138,7 +139,7 @@ export async function mount(view, route) {
     if (key) focusTarget(slot, key)?.focus({ preventScroll: true }); // a level button gone off at its limit: its row's other button
   };
   // The top row (with the status chip's persistent nodes) is drawn once; after that only the chip's nodes that differ are written.
-  const chip = () => chipOf({ saving: ui.saving, ...failureOf(ui.fails), unsure: ui.unsure, dirty: s.draft.dirty, stale: s.draft.stale });
+  const chip = () => chipOf({ saving: ui.saving, ...failureOf(ui.fails), what: ui.fails.find((f) => !f.step)?.what, unsure: ui.unsure, dirty: s.draft.dirty, stale: s.draft.stale });
   // More is a native <details>: when it is drawn again its open state is read from the page first. The `toggle` event of a press arrives a moment
   // after it, and a redraw in between (a cut that saves at once) would shut what he just opened.
   const syncOpen = () => {
@@ -345,7 +346,7 @@ export async function mount(view, route) {
     }
   };
   // A failure stays in `ui.fails` ({ task, step }) until it is dealt with: Retry sends the tasks again on the newest rev, Dismiss puts it away, a Reset or a
-  // reload brings the server's truth. A later change that is saved never wipes it. `task` is null when sending again would be wrong (`retry: false`: Reset asks
+  // reload brings the server's truth, a later save of the same thing takes its place (lost.model.js); any other save never wipes it. `task` is null when sending again would be wrong (`retry: false`: Reset asks
   // first; a refusal because his words changed; a step that is not a change); `step` marks what is not a change (Next: Post, cleanup).
   const fail = (f) => set({ fails: [...ui.fails, f] });
   const face = createFaceLook({ calls, id, face: () => s?.raw?.editor?.hisPlace?.face, again: () => readAgain().then(() => { if (here()) ov.faceKnown(); }), signal: stop.signal });
@@ -362,13 +363,15 @@ export async function mount(view, route) {
     if (!readOnly) { waiting += 1; set({ said: null }); } // a question is not a change of his: leaving does not wait for it
     if (track && !readOnly) lastMark = mark;
     const k = place ?? ui.focusLine;
+    let sent = []; // the commands the task sends, as it names them
     const tell = (text, act = null) => set(head ? { headError: text } : { said: { text, k, act } });
     return queue.add(async () => {
       failedMarks.delete(mark); // sent again by Retry: it may be saved by now
       // The page may be gone (he chose Leave anyway): the change is still sent; only the drawing and the messages need the page.
       if (here() && !readOnly) { set({ saving: true, headError: '' }); drawTop(); } // a question saves nothing: no "Saving" over what the chip says
       try {
-        await task();
+        await task((commands) => { sent = [commands].flat(); return commands; });
+        if (!readOnly) set({ fails: stillLost(ui.fails, { sets: setsOf(sent), words: words ?? undefined }) });
       } catch (err) {
         if (readOnly) { if (here() && err?.status === 409) await readAgain(); return; } // the edit moved on: the screen shows what the server holds
         failedMarks.add(mark);
@@ -388,12 +391,12 @@ export async function mount(view, route) {
           return;
         }
         const told = onError?.(err); // its own panel says it: 'said': nothing of his is lost; 'lost': a change of his is
-        if (told) { if (told !== 'said') fail(told === 'lost' ? { task: null, words, mark } : { task: null, step: true, notChange: true }); return; }
+        if (told) { if (told !== 'said') fail(told === 'lost' ? { task: null, words, mark, sets: setsOf(sent), what: whatOf(sent) } : { task: null, step: true, notChange: true }); return; }
         const rule = err.details?.rule ?? err.details?.cause?.rule; // a rule of his video, not a change that got lost: there is nothing to send again
         if (rule) { tell(why(err), rule === 'onlyOfPoint' ? 'script' : null); return; }
         const again = retry && !wordsChanged && !elsewhere;
         tell(fmt(E.failed, { why: why(err) }), again ? 'retry' : null);
-        fail({ task: again ? task : null, step: wordsChanged, words, mark });
+        fail({ task: again ? task : null, step: wordsChanged, words, mark, sets: setsOf(sent), what: whatOf(sent) });
       } finally {
         if (lastMark === mark) lastMark = null;
         if (pressing()) await pressing(); // never draws a button away under his finger
@@ -424,7 +427,7 @@ export async function mount(view, route) {
   // waits behind the change, it is a lost change like any other.
   const send = (command, after, refused) => {
     const list = blocked() ? null : wire(command, refused);
-    return list ? run(async () => { applyDraft(await calls.commands(id, s.draft.rev, list)); after?.(); }, { retry: false, noReply: refused, onError: refused && ((err) => (refused(why(err)) !== false && !ui.nextBusy ? 'said' : null)) }) : undefined;
+    return list ? run(async (sends) => { applyDraft(await calls.commands(id, s.draft.rev, sends(list))); after?.(); }, { retry: false, noReply: refused, onError: refused && ((err) => (refused(why(err)) !== false && !ui.nextBusy ? 'said' : null)) }) : undefined;
   };
   // Only some of his words are played (play.only.js); wholeAgain(): he moves the player himself, so an effect going round and those words end.
   const only = createPlayOnly({ state: () => ({ doc, clock }), changed: () => { ov.playing(); ask.playing(); past.draw(); part.draw(); }, player: { ready: player.ready, play: player.start,
@@ -441,7 +444,7 @@ export async function mount(view, route) {
   const fx = createEffects({ root: view, api: door, video: rolls.video, place: rolls.place, contentId: id, signal: stop.signal, state: () => ({ s, doc, clock }), send, onPlace: () => his.draw(), onNotes: () => { drawHead(); drawDoc(); }, onOpen: () => { part.close(); cs.close({ focus: false }); past.close(); ask.close(); ov.close(); } });
   // Captions and sound: the two slips under the player, their panel, the "On screen" row and the caption on the player (capsound.route.js). `make` works the
   // command out in the queue's turn, on the newest draft.
-  const change = (make, after) => blocked() || run(async () => { const c = make(); if (!c) return; applyDraft(await calls.command(id, s.draft.rev, c)); after?.(); }, { retry: false });
+  const change = (make, after) => blocked() || run(async (sends) => { const c = make(); if (!c) return; applyDraft(await calls.command(id, s.draft.rev, sends(c))); after?.(); }, { retry: false });
   const cs = createCapSound({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock, dock: doc && dockAt() }), change,
     player: { now: player.now, play: player.start, stop: () => { wholeAgain(); player.stop(); }, seek: player.seek }, above: () => ov.above(), saved: (lineId) => spelt.corrected(lineId),
     openSentence: (k) => openSentence(k), onOpen: () => { part.close(); fx.close(); past.close(); ask.close(); ov.close(); } });
@@ -481,14 +484,12 @@ export async function mount(view, route) {
     const entry = entryOf(commands);
     const words = new Set(changed);
     pending = addPending(pending, entry); showPending(); drawShown();
-    return run(async () => {
+    return run(async (sends) => {
       if (!hasPending(pending, entry)) { pending = addPending(pending, entry); showPending(); drawShown(); } // sent again by Retry: shown again
       try {
-        const draft = await calls.commands(id, s.draft.rev, list);
+        const draft = await calls.commands(id, s.draft.rev, sends(list));
         pending = dropPending(pending, entry);
         applyDraft(draft);
-        // saved: an older failure on the same words is out of date now, and Retry must never put it back over this one
-        set({ fails: ui.fails.filter((f) => !f.words || ![...f.words].some((i) => words.has(i))) });
       } catch (err) {
         pending = dropPending(pending, entry); showPending();
         throw err;
@@ -571,6 +572,12 @@ export async function mount(view, route) {
     lineActions.focusLine(line.id);
     drawDoc(); drawTimeline();
   };
+  /** The player goes to the first word of the sentence that is heard; of a sentence that is out, to where he says it. */
+  const seekLine = (k) => {
+    const { words = [] } = doc.lines[k] ?? {};
+    const at = words.find((i) => doc.words[i].kept) ?? words[0];
+    if (at !== undefined) { wholeAgain(); player.seek(doc.words[at].start); }
+  };
   // On a small screen the player is a thumbnail that stays in view; a press on it makes it large (to judge a cut) and a second press puts it back. The page keeps the state in the DOM only.
   const zoomPlayer = (btn) => {
     const big = btn.getAttribute('aria-pressed') !== 'true';
@@ -634,7 +641,7 @@ export async function mount(view, route) {
     if (d.looseback || d.loosefine) return loose.press(d);
     if (d.offer) return cut.answer(d.offer);
     if ('ins' in d) { const ins = doc.inserts[Number(d.ins) - 1]; if (ins) { set({ sel: { insertFrom: ins.fromWord }, focusLine: doc.words[ins.fromWord]?.line ?? null, dockOpen: isOver(ins) ? ui.dockOpen : true }); drawDoc(); drawTimeline(); if (isOver(ins)) ov.openInsert(ins.n, ev.detail === 0); } return; }
-    if ('goline' in d) return chooseLine(Number(d.goline), { open: true });
+    if ('goline' in d) { chooseLine(Number(d.goline), { open: true }); return seekLine(Number(d.goline)); }
     if (d.dock === 'close') return closeDock();
     if (d.tab) { set({ tab: d.tab }); drawDoc(); $(`[data-tab="${d.tab}"]`)?.focus(); return; }
     if (d.look) {
@@ -653,8 +660,8 @@ export async function mount(view, route) {
     if (d.undo === 'ins') { const sel = selected(); const ins = sel?.insert && doc.inserts[sel.insert - 1]; const r = ins && lookCommand(doc, sel, 'none'); if (r?.command) return send(r.command); return; }
     if (d.cap) return change(() => captionLook(d.cap, captionStyle(s.pkg, s.raw.settings)));
     // Editor 3a + 3b: caption place and sound levels, each worked out in the queue's turn (on the newest draft).
-    if (d.place) return blocked() || run(async () => { const c = placeCommand(d.place, s.place); if (c) applyDraft(await calls.command(id, s.draft.rev, c)); }, { retry: false });
-    if (d.mix) { const [ch, dir] = d.mix.split('-'); return blocked() || run(async () => { const c = mixCommand(s.mix, ch, dir); if (c) applyDraft(await calls.command(id, s.draft.rev, c)); }, { retry: false }); }
+    if (d.place) return blocked() || run(async (sends) => { const c = placeCommand(d.place, s.place); if (c) applyDraft(await calls.command(id, s.draft.rev, sends(c))); }, { retry: false });
+    if (d.mix) { const [ch, dir] = d.mix.split('-'); return blocked() || run(async (sends) => { const c = mixCommand(s.mix, ch, dir); if (c) applyDraft(await calls.command(id, s.draft.rev, sends(c))); }, { retry: false }); }
     if ('seek' in d) { wholeAgain(); const box = t.getBoundingClientRect(); player.seek(((ev.clientX - box.left) / box.width) * s.take.seconds); return; }
     if (d.travel) return past.travel(d.travel);
     if ('retry' in d) return retryFailed(t);
