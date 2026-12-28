@@ -374,7 +374,7 @@ async function hookSteps(S, found) {
   const to = (from + 1) % found.hooks.length;
   const unplanned = async () => (await api('GET', looksUrl(cid))).body.data.unplanned;
   const [s0, u0] = [snapOf(db, cid), await unplanned()];
-  const chose = await api('POST', `/api/content/${enc(cid)}/hooks/choose`, { index: to });
+  const chose = await api('POST', `/api/content/${enc(cid)}/hooks/choose`, { index: to, versionId: found.hooks[to].versionId, text: found.hooks[to].text });
   const [s1, u1] = [snapOf(db, cid), await unplanned()];
   const version = currentVersion(db, cid);
   const pick = recordHookPick(db, { contentId: cid, versionId: version.id, pkg: version.package, swap: { from, to } });
