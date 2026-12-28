@@ -24,7 +24,9 @@ const WATER = 'Most people water them every single morning';
 const ROOTS = 'The roots cannot breathe when the soil stays wet';
 const CLAY = 'A cheap clay pot works better than a pretty one';
 const HOLED = take('t', [SMALL, missed(14), WATER, ROOTS, CLAY]).words;
+const HOLES = HOLED.filter((w) => w.unheard).map((w) => ({ from: w.start, to: w.end }));
 const WHOLE = take('t', [SMALL, WATER, ROOTS, CLAY]).words;
+const POT = { 'pot.mp4': HOLED.filter((w) => !w.unheard) };
 const LENGTH = Math.ceil(HOLED.at(-1).end + 1);
 
 /** A made-up film: a wall, a ledge, a pot and a light that moves, with a soft tone. */
@@ -38,11 +40,11 @@ async function prepare(db) {
   const video = (title) => ({ db, settings, contentId: createRecording(db, settings, { title, language: 'en', firstEdit: 'all' }).contentId });
   const made = path.join(paths.data, 'film.mp4');
   await film(made);
-  /** A video of his files, heard by a stand-in: { name: words, or null when nothing is understood }. */
-  const heard = async (title, files) => {
+  /** A video of his files, heard by a stand-in: { name: words, or null when nothing is understood }; `holes`: where the measure finds him speaking without words. */
+  const heard = async (title, files, holes = []) => {
     const v = video(title);
     for (const name of Object.keys(files)) fs.copyFileSync(made, path.join(paths.uploads, `${addFile(v, name, { takeLook: { seconds: LENGTH } })}.mp4`));
-    await hearJob(v, files);
+    await hearJob(v, files, { measure: async () => ({ seconds: holes.reduce((sum, h) => sum + h.to - h.from, 0), stretches: holes }), hearAgain: async () => null });
     return v.contentId;
   };
   const wait = video('Save your balcony plants');
@@ -55,8 +57,8 @@ async function prepare(db) {
   const ids = {
     wait: wait.contentId,
     first: first.contentId,
-    window: await heard('The pot that saves your plants', { 'pot.mp4': HOLED }),
-    phone: await heard('The pot that saves your plants, again', { 'pot.mp4': HOLED }),
+    window: await heard('The pot that saves your plants', POT, HOLES),
+    phone: await heard('The pot that saves your plants, again', POT, HOLES),
     some: await heard('Water them once a week', { 'week-1.mp4': WHOLE, 'week-2.mp4': null }),
   };
   // Room for the database and the small files, not for the videos.
