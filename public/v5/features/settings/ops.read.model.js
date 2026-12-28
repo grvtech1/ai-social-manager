@@ -206,7 +206,7 @@ export function readOpsParts(answer) {
   if (!isObject(answer)) return null;
   const list = Array.isArray(answer.backups) ? rowsOf(answer.backups, backupRow, MAX_LIST) : null;
   const last = isObject(answer.lastBackup) && flagOf(answer.lastBackup.ok) !== null
-    ? Object.freeze({ ok: answer.lastBackup.ok, at: isoOf(answer.lastBackup.at), problem: plainProblem(answer.lastBackup.problem) }) : null;
+    ? Object.freeze({ ok: answer.lastBackup.ok, at: isoOf(answer.lastBackup.at), problem: plainProblem(answer.lastBackup.problem), note: plainLine(answer.lastBackup.note) }) : null;
   return Object.freeze({
     system: Object.freeze({ tickAt: isoOf(answer.lastSchedulerTick), asleep: lines(answer.sleepGaps), tickKnown: 'lastSchedulerTick' in answer }),
     backups: list ? Object.freeze({ rows: Object.freeze([...list.rows].sort((a, b) => String(b.at).localeCompare(String(a.at)))), unreadable: list.unreadable, last }) : null,

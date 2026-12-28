@@ -4,9 +4,11 @@
 // compare cards in sequence) so the picture changes every 1–2 s instead of every 7–9 s.
 import fs from 'node:fs';
 import { Resvg, renderAsync } from '@resvg/resvg-js';
-import { fitText, fontPaths, measure } from './fonts.js';
+import { evenLines, fitText, fontPaths, measure } from './fonts.js';
 import { truncate } from '../core/util.js';
 import { styleOfSettings, styleDefs, badgeSvg, badgeInk, tagSvg } from './card-style.js';
+import { wallSvg } from './wall-above.js';
+import { hisPlace, wallEnds } from '../../public/v5/features/edit/place.rule.js';
 
 export const W = 1080;
 export const H = 1920;
@@ -96,26 +98,9 @@ export function splitFrame(settings, order = settings.presenter.splitOrder ?? 'f
 // (split.js FACE_AT is the same number; it is kept here so the geometry has no import cycle.)
 export const FACE_SPLIT_AT = 0.56;
 
-// Face-first layout: the face centre sits at 56 % of the frame height, leaving the upper part
-// free for the floating cards and the hook line.
-export const FACE_FULL_AT = 0.56;
-// A face higher than that (a normal selfie) pushes the picture down by at most this share of
-// the height; the gap on top is a soft, blurred copy of the frame.
-export const FACE_MAX_SHIFT = 0.25;
-export const FACE_FEATHER = 90;
-
-/**
- * Where a source of iw×ih goes in the w×h frame so the face centre (faceY of the source
- * height) lands at `at`: cover-scale, crop from cropY, and push down by `shift` px when the
- * face sits too high to reach `at` by cropping alone.
- */
-export function facePlacement({ iw, ih, w = W, h = H, faceY, at = FACE_FULL_AT, maxShift = FACE_MAX_SHIFT }) {
-  const scale = Math.max(w / iw, h / ih);
-  const sh = ih * scale;
-  const want = faceY * sh - h * at;
-  if (want >= 0) return { scale, cropY: Math.round(Math.min(want, sh - h)), shift: 0 };
-  return { scale, cropY: 0, shift: Math.round(Math.min(-want, h * maxShift) / 2) * 2 };
-}
+// Face-first layout: where he stands in the frame is one rule for the render, the player and the sketch. With cards over him the
+// middle of his face sits at 56 % of the height, which leaves the upper part for them.
+export { CARDS_AT as FACE_FULL_AT, facePlacement } from '../../public/v5/features/edit/place.rule.js';
 
 /**
  * Face-first geometry: your face fills the frame; each point's visual is a floating card over
@@ -164,13 +149,27 @@ export function floatingCardSvg(innerSvg, card) {
   };
 }
 
-/** The white-box hook line (bold black text), as content placed at (x, y), plus its size. */
-function hookBox(line, x = 0, y = 0) {
+const HOOK_LEAST = 44; // the smallest letters of the hook line
+const HOOK_PAD = 14; // round the hook line's own picture, for its shadow
+const HOOK_GAP = 72; // between its box and his hair: the punch-in brings that about 42 px up, and 30 are left as under a pop-up
+
+/** The highest row its picture begins at: the box begins where the pop-ups do (insertCardBox). */
+const highestHook = (settings) => settings.production.safeArea.top + 40 - HOOK_PAD;
+/** The most the hook line's own picture may be high to stay clear of hair at this row. */
+export const hookRoom = (settings, hairAt) => hairAt - HOOK_GAP + HOOK_PAD - highestHook(settings);
+/** The row that picture, `h` high, begins at over hair at this row: the usual one, or higher by the pixels that are missing. */
+export const hookRow = (settings, hairAt, h) => Math.max(highestHook(settings), Math.min(faceFrame(settings).hookY, hairAt - HOOK_GAP + HOOK_PAD - h));
+
+/** The white-box hook line (bold black text) at most `maxH` high, as content placed at (x, y), plus its size. */
+function hookBox(line, x = 0, y = 0, maxH = Infinity) {
   const maxW = 920;
-  const fit = fitText(line, { maxSize: 66, minSize: 44, weight: 800, maxWidth: maxW - 60, maxLines: 2 });
+  const high = ({ size, lines }) => Math.round(size * 1.18) * lines.length + 38;
+  let fit = null;
+  for (let maxSize = 66; !fit || (high(fit) > maxH && fit.size > HOOK_LEAST); maxSize = fit.size - 2) fit = fitText(line, { maxSize, minSize: HOOK_LEAST, weight: 800, maxWidth: maxW - 60, maxLines: 2 });
+  fit = fit.overflow ? fit : { ...fit, lines: evenLines(fit.lines, { size: fit.size, weight: 800 }) };
   const lh = Math.round(fit.size * 1.18);
   const boxW = Math.round(Math.min(maxW, Math.max(...fit.lines.map((l) => measure(l, fit.size, 800))) + 60));
-  const boxH = lh * fit.lines.length + 38;
+  const boxH = high(fit);
   const lines = fit.lines.map((l, i) => `<text x="${x + boxW / 2}" y="${Math.round(y + 19 + fit.size * 0.84 + i * lh)}" text-anchor="middle" font-family="${FAMILY}" font-weight="800" font-size="${fit.size}" fill="#000000">${esc(l)}</text>`).join('');
   return {
     w: boxW,
@@ -181,35 +180,26 @@ function hookBox(line, x = 0, y = 0) {
 }
 const HOOK_SHADOW = '<defs><filter id="hs" x="-10%" y="-20%" width="120%" height="150%"><feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#000" flood-opacity="0.35"/></filter></defs>';
 
-/** The hook line as its own transparent PNG-ready SVG (overlaid over your face at the start). */
-export function hookBoxSvg(line) {
-  const pad = 14;
-  const box = hookBox(line, pad, pad);
+/** The hook line as its own transparent PNG-ready SVG (overlaid over your face at the start), at most `maxH` high while its letters still read. */
+export function hookBoxSvg(line, maxH = Infinity) {
+  const pad = HOOK_PAD;
+  const box = hookBox(line, pad, pad, maxH - pad * 2);
   return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${box.w + pad * 2}" height="${box.h + pad * 2}">${HOOK_SHADOW}${box.svg}</svg>`, w: box.w + pad * 2, h: box.h + pad * 2, overflow: box.overflow };
 }
 
-/** Cover for the face-first layout: your face full frame and the hook line in the white box. */
-export function coverFaceSvg(pkg, settings, still, line) {
+/** Cover for the face-first layout: your face full frame, at its `place` in the video (place.rule.js), and the hook line in the white box above your hair. */
+export function coverFaceSvg(pkg, settings, still, line, place = hisPlace({ iw: still.width, ih: still.height, focusY: pkg.presenter?.focusY ?? settings.presenter.focusY })) {
   const mime = /.png$/i.test(still.file) ? 'image/png' : 'image/jpeg';
   const b64 = fs.readFileSync(still.file).toString('base64');
-  const faceY = pkg.presenter?.focusY ?? settings.presenter.focusY;
-  // Same placement as the video (facePlacement), so the cover matches the first frame.
-  const place = facePlacement({ iw: still.width, ih: still.height, faceY });
   const iw = Math.round(still.width * place.scale);
   const ih = Math.round(still.height * place.scale);
-  const ix = Math.round((W - iw) / 2);
-  const href = `data:${mime};base64,${b64}`;
-  const sharp = `<image href="${href}" x="${ix}" y="${place.shift - place.cropY}" width="${iw}" height="${ih}" preserveAspectRatio="none"/>`;
+  const him = `<image id="him" href="data:${mime};base64,${b64}" x="${Math.round((W - iw) / 2)}" y="${-place.cropY}" width="${iw}" height="${ih}" preserveAspectRatio="none"/>`;
   const picture = place.shift
-    ? `<defs><filter id="bl"><feGaussianBlur stdDeviation="28"/></filter>`
-      + `<linearGradient id="fe" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff" stop-opacity="1"/></linearGradient>`
-      + `<mask id="mk"><rect x="0" y="${place.shift}" width="${W}" height="${FACE_FEATHER}" fill="url(#fe)"/><rect x="0" y="${place.shift + FACE_FEATHER}" width="${W}" height="${H}" fill="#fff"/></mask></defs>`
-      + `<image href="${href}" x="${ix}" y="0" width="${iw}" height="${ih}" preserveAspectRatio="none" filter="url(#bl)"/><rect width="${W}" height="${H}" fill="#000" fill-opacity="0.25"/>`
-      + `<g mask="url(#mk)">${sharp}</g>`
-    : sharp;
-  const frame = faceFrame(settings);
-  const probe = hookBox(line);
-  const box = hookBox(line, Math.round((W - probe.w) / 2), frame.hookY);
+    ? `<defs>${him}</defs><use href="#him" y="${place.shift}"/>${wallSvg({ w: W, shift: place.shift, hair: wallEnds(place), picture: '#him' })}`
+    : him;
+  const room = hookRoom(settings, place.hairAt) - HOOK_PAD;
+  const probe = hookBox(line, 0, 0, room);
+  const box = hookBox(line, Math.round((W - probe.w) / 2), hookRow(settings, place.hairAt, probe.h + HOOK_PAD), room);
   return {
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${HOOK_SHADOW}${picture}${box.svg}</svg>`,
     overflow: box.overflow ? ['cover hook line too long'] : [],
@@ -339,7 +329,7 @@ const RENDERERS = {
     }
     const h = fitText(v.headline, { maxSize: Math.round(112 * s), minSize: 56, weight: 800, maxWidth: z.w, maxLines: 5 });
     if (h.overflow) overflow.push('headline');
-    const ht = text({ lines: h.lines, size: h.size, weight: 800, color: style.onBackdrop, x: z.x, y });
+    const ht = text({ lines: v.even && !h.overflow ? evenLines(h.lines, { size: h.size, weight: 800 }) : h.lines, size: h.size, weight: 800, color: style.onBackdrop, x: z.x, y });
     parts.push(style.headingFilter ? `<g filter="${style.headingFilter}">${ht.svg}</g>` : ht.svg);
     y += ht.height;
     const headBottom = y;
@@ -704,7 +694,7 @@ export function coverSplitSvg(pkg, settings, still) {
   const ix = Math.round((W - iw) / 2);
   const iy = Math.round(Math.min(0, Math.max(frame.presH - ih, frame.presH * 0.56 - faceY * ih)));
   const zone = { x: frame.x, w: frame.w, top: frame.presH + 70, bottom: H - settings.production.safeArea.bottom - 20 };
-  const visual = { type: 'title', kicker: truncate(pkg.topic.series, 40), headline: pkg.cover.text };
+  const visual = { type: 'title', kicker: truncate(pkg.topic.series, 40), headline: pkg.cover.text, even: true };
   const style = styleOfSettings(settings);
   const { result, overflow } = fitInZone(visual, style, zone, { r: Infinity, steps: 1, compact: true });
   const offsetY = Math.round(zone.top + (zone.bottom - zone.top - result.height) / 2);
@@ -719,7 +709,7 @@ export function coverSplitSvg(pkg, settings, still) {
 }
 
 export function coverSvg(pkg, settings) {
-  return sceneSvg({ visual: { type: 'title', kicker: truncate(settings.brand.name, 40), headline: pkg.cover.text, sub: pkg.topic.series }, settings: { ...settings, production: { ...settings.production, motion: 'none' } } });
+  return sceneSvg({ visual: { type: 'title', kicker: truncate(settings.brand.name, 40), headline: pkg.cover.text, even: true, sub: pkg.topic.series }, settings: { ...settings, production: { ...settings.production, motion: 'none' } } });
 }
 
 /**

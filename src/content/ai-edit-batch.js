@@ -7,6 +7,7 @@
 // and its inverse are known by a marker the server sets on their log entries (`kind`), never by their reason text.
 // No input is changed.
 import { findCuts, findPauses } from '../edit/fillers.js';
+import { isUnheardLine } from '../edit/unheard.js';
 import { cleanCardText } from './clean-text.js';
 import { MAX_BATCH, cleanWhy } from './edit-history.js';
 import { MAX_WORD_RANGES, insideLine, isCutIn, wordCutsOf } from './edit-words.js';
@@ -129,13 +130,14 @@ function insertCommands(takeId, words, lines, proposals, cuts) {
 }
 
 /**
- * takeId and its words ([{ text, start, end, est? }]); lines: the plan's lines (only this take's kept ones are read);
+ * takeId and its words ([{ text, start, end, est? }]); lines: the plan's lines (only this take's kept ones are read, and not what
+ * nobody understood, src/edit/unheard.js);
  * proposals: the director's (src/moves/director/rules.js proposeInstances); rules: { long, keep } (one layout of scaledRules).
  * Returns { commands, summary: { cuts, pauses, inserts, seconds, stopped, text }, why }. Words above the editor's index
  * cap are never named.
  */
 export function aiFirstPass({ takeId, words, lines, proposals = [], rules }) {
-  const kept = (lines ?? []).filter((l) => l.status === 'kept' && l.takeId === takeId && l.end > l.start);
+  const kept = (lines ?? []).filter((l) => l.status === 'kept' && l.takeId === takeId && l.end > l.start && !isUnheardLine(l.text));
   const found = findCuts(words, kept);
   const cuts = found.cuts.filter((c) => c.lastWord <= MAX_WORD_INDEX);
   const pauses = findPauses(words, kept, rules, cuts);

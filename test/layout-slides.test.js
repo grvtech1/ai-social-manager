@@ -40,13 +40,15 @@ async function inputs(dir) {
 }
 
 test('splitLift: how far your full frame moves up so your face lands in the top window', () => {
+  const stand = { cropY: 0, shift: 0 };
+  const down = { cropY: 0, shift: 480 };
   // A phone clip, face 42 % down: full frame as recorded (face at 806 px), window face at 56 % of 900.
-  assert.equal(splitLift({ iw: 1080, ih: 1920, faceY: 0.42, presH: PRES_H }), 302);
+  assert.equal(splitLift({ iw: 1080, ih: 1920, faceY: 0.42, presH: PRES_H, stand }), 302);
   // A face that sat high was pushed down 480 px in the full frame: it has further to rise.
-  assert.equal(splitLift({ iw: 1080, ih: 1920, faceY: 0.3, presH: PRES_H, shift: 480 }), 552);
+  assert.equal(splitLift({ iw: 1080, ih: 1920, faceY: 0.3, presH: PRES_H, stand: down }), 552);
   // Never more than the clip half covers (the rows it uncovers stay under the rising half).
-  assert.equal(splitLift({ iw: 1080, ih: 1920, faceY: 0.95, presH: PRES_H, shift: 480 }), 1920 - PRES_H);
-  assert.equal(splitLift({ iw: 1080, ih: 1920, faceY: 0.1, presH: PRES_H }), 0);
+  assert.equal(splitLift({ iw: 1080, ih: 1920, faceY: 0.95, presH: PRES_H, stand: down }), 1920 - PRES_H);
+  assert.equal(splitLift({ iw: 1080, ih: 1920, faceY: 0.1, presH: PRES_H, stand }), 0);
 });
 
 test('a split point slides in and out: the clip half rises from the bottom, your frame moves up into the window', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {

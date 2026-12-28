@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultSettings } from './helpers.js';
 import { insertCardBox } from '../src/media/insert-overlay.js';
-import { fillOf, printOf } from '../public/v5/features/edit/over.shape.js';
+import { fillAbove, fillOf, printOf } from '../public/v5/features/edit/over.shape.js';
 
 const zone = insertCardBox({ safeTop: defaultSettings().production.safeArea.top, headTopY: 745 });
 
@@ -18,6 +18,30 @@ test('how a file fills its place: cut when little is lost, else whole; a long pa
   assert.deepEqual(fillOf({ iw: 1080, ih: 5200 }, full), { fit: false, focus: 0 });
   assert.deepEqual(fillOf({ iw: 1080, ih: 1920 }, full, true), { fit: true });
   assert.deepEqual(fillOf({ iw: 1080, ih: 5200 }, full, true), { fit: true });
+});
+
+test('in the half above him a picture too tall for it is as wide as the video and goes once from its top to its end', () => {
+  const half = { w: 1080, h: 1100 };
+  for (const [iw, ih, way] of [[1080, 1920, 820], [720, 1600, 1300], [900, 1200, 340]]) {
+    const at = (seconds, t) => fillAbove({ iw, ih }, half, { seconds, at: t });
+    const all = Array.from({ length: 8 * 30 + 1 }, (_, k) => at(8, k / 30));
+    assert.ok(all.every((f) => f.fit === false && f.glide.way === way), `${iw}x${ih}: never whole as a strip`);
+    const down = all.map((f) => f.focus * way);
+    assert.deepEqual([down[0], down[24], down[8 * 30 - 24], down.at(-1)], [0, 0, way, way], 'it stands still at its top and at its end');
+    const steps = down.slice(1).map((y, k) => y - down[k]);
+    assert.ok(Math.min(...steps) >= 0 && Math.max(...steps) <= 12, `down only, and never quicker than he can read: ${Math.max(...steps)} px a frame`);
+  }
+  assert.deepEqual(fillAbove({ iw: 1080, ih: 1920 }, half, { seconds: 4, at: 2 }), { fit: false, focus: 0 }, 'too short to be read on the way: its top');
+  assert.deepEqual(fillAbove({ iw: 1080, ih: 1920 }, half, { seconds: 1, at: 1 }), { fit: false, focus: 0 });
+  assert.deepEqual(fillAbove({ iw: 1080, ih: 5200 }, half, { seconds: 8, at: 7 }), { fit: false, focus: 0 }, 'a long page: its top');
+});
+
+test('what fits the half above him, plays or was made with AI stands there as before', () => {
+  const half = { w: 1080, h: 1100 };
+  for (const [iw, ih] of [[1920, 1080], [1000, 1000], [1000, 1250]]) assert.deepEqual(fillAbove({ iw, ih }, half, { seconds: 8, at: 4 }), fillOf({ iw, ih }, half));
+  const phone = { iw: 1080, ih: 1920 };
+  assert.deepEqual(fillAbove(phone, half, { seconds: 8, moving: true }), { fit: true }, 'on a clip two things would move at once');
+  assert.deepEqual(fillAbove(phone, half, { seconds: 8, whole: true }), { fit: true }, 'the mark of its maker stays in the picture');
 });
 
 test('the print is as large as the free space above his head allows, and never leaves it, turned as it hangs', () => {

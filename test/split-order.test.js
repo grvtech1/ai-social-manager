@@ -48,10 +48,15 @@ test('pageFrameFor: a page card in a clip half on top gets the clear band under 
 });
 
 test('splitLift: into the bottom window your frame moves down, never more than the clip half covers', () => {
+  const stand = { cropY: 0, shift: 0 }; // where he filmed himself
   // A phone clip, face 42 % down (806 px): the bottom window starts at 1020 and holds the face 30 % down (270 px).
-  assert.equal(splitLift({ iw: 1080, ih: 1920, faceY: 0.42, presH: 900, windowAt: 0.3, order: 'clipTop' }), 484);
-  assert.equal(splitLift({ iw: 1080, ih: 1920, faceY: 0.05, presH: 900, windowAt: 0.3, order: 'clipTop' }), 1020, 'at most the clip half');
-  assert.equal(splitLift({ iw: 1080, ih: 1920, faceY: 0.42, presH: 900 }), 302, 'you on top: as before');
+  assert.equal(splitLift({ iw: 1080, ih: 1920, faceY: 0.42, presH: 900, stand, windowAt: 0.3, order: 'clipTop' }), 484);
+  assert.equal(splitLift({ iw: 1080, ih: 1920, faceY: 0.05, presH: 900, stand, windowAt: 0.3, order: 'clipTop' }), 1020, 'at most the clip half');
+  assert.equal(splitLift({ iw: 1080, ih: 1920, faceY: 0.42, presH: 900, stand }), 302, 'you on top: as before');
+  // moved down for what stands above him, he has that much less to go down and that much more to go up
+  const lower = { cropY: 0, shift: 200 };
+  assert.equal(splitLift({ iw: 1080, ih: 1920, faceY: 0.42, presH: 900, stand: lower, windowAt: 0.3, order: 'clipTop' }), 284);
+  assert.equal(splitLift({ iw: 1080, ih: 1920, faceY: 0.42, presH: 900, stand: lower }), 502);
 });
 
 async function rgbAt(file, t, x, y) {

@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createStage } from '../public/v5/features/edit/fx.stage.js';
+import { near, remembering, rowOn } from './canvas-memory.js';
 
 const settle = () => new Promise((done) => setImmediate(done));
 
@@ -32,7 +33,7 @@ function browser() {
     querySelector: (sel) => (sel === 'video' ? { after: (canvas) => { canvas.parentNode = box; canvases.push(canvas); } } : null),
   };
   const win = {
-    document: { createElement: (tag) => (tag === 'video' ? Object.assign(element(), { readyState: 4, videoWidth: 1080, videoHeight: 1920, currentTime: 0, seeking: true }) : Object.assign(element(), { getContext: () => ({ drawImage() {} }) })) },
+    document: { createElement: (tag) => (tag === 'video' ? Object.assign(element(), { readyState: 4, videoWidth: 1080, videoHeight: 1920, currentTime: 0, seeking: true }) : remembering(element())) },
     performance: { now: () => clock },
     requestAnimationFrame: (fn) => { frames.push(fn); return frames.length; },
     cancelAnimationFrame() {},
@@ -54,7 +55,7 @@ function compositors({ cost = 1, broken = false } = {}, page) {
     made,
     createCompositor() {
       if (broken) throw new Error('no chip');
-      const one = { closed: false, draws: 0, load: async () => {}, draw() { one.draws += 1; page.pass(cost); }, close() { one.closed = true; } };
+      const one = { closed: false, draws: 0, load: async () => {}, draw(_frame, sources) { one.draws += 1; one.sources = sources; page.pass(cost); }, close() { one.closed = true; } };
       made.push(one);
       return one;
     },
@@ -188,6 +189,21 @@ test('the lettering of a stamp and of a number tag is fetched and handed to the 
     assert.deepEqual(asked, ['/fonts/Inter_800ExtraBold.ttf'], Object.keys(scene)[0]);
     assert.equal(given?.font?.byteLength, 8, Object.keys(scene)[0]);
   }
+});
+
+test('the picture under an effect stands where the finished video has him, his wall above him, and the punch-in grows it round his face', async () => {
+  const { page, engine, stage, plan } = setup({}, [PART], [{ startFrame: 60, frames: 60, scale: 1.12 }]);
+  page.video.currentTime = 1.2;
+  stage.show({ ...plan, place: { shift: 200, faceAt: 0.5, hairAt: 700 } });
+  await settle();
+  const { a } = engine.made[0].sources;
+  near(rowOn(a, page.video, 1000), 1200);
+  assert.ok(a.drawn.some((d) => d.from !== page.video && Math.round(d.to[1]) === 100), 'the wall over the first 200 rows');
+  a.drawn = [];
+  page.video.currentTime = 2.5;
+  page.video.emit('seeked');
+  page.frame();
+  near(rowOn(a, page.video, 1000), 960 + 1.12 * (1200 - 960));
 });
 
 test('a still that is still being made does not appear after Stop or Close', async () => {

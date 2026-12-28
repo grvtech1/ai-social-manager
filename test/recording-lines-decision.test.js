@@ -11,7 +11,7 @@ import { applyEditorCommand, createEditProject, parseEditorCommand } from '../sr
 import { commandEditorDraft, getEditorDraft, undoEditorDraft } from '../src/content/edit-drafts.js';
 import { addVersion, createContentItem } from '../src/content/store.js';
 import { firstEdit } from '../src/edit/first-edit.js';
-import { take } from './first-edit-helpers.js';
+import { missed, take } from './first-edit-helpers.js';
 
 const settings = Object.freeze(defaultSettings());
 const keep = { use: true, reason: null, sameAs: null };
@@ -66,6 +66,20 @@ test('keeping an asked line that was never cut is remembered too, by either comm
   assert.equal(markOf(one.package, ASIDE).kept, true);
   assert.equal(markOf(one.package, SECOND).kept, undefined);
   assert.equal(markOf(many(one, [second], null).package, SECOND).kept, true);
+});
+
+test('what nobody understood: kept it plays at its place, left out it is not asked about again, and Undo is one step', () => {
+  const pkg = built([take('a', [HELLO, BILL, missed(14), CARE, MONEY])]);
+  const project = createEditProject(withDelivery(pkg));
+  const [{ lineId }] = project.package.takePlan.marks;
+  const now = (p) => [p.package.takePlan.lines.find((l) => l.id === lineId).status, p.package.takePlan.marks];
+  assert.deepEqual(now(project), ['dropped', [{ lineId, ask: 'unheard' }]]);
+  for (const send of [(p, d) => many(p, [lineId], d), (p, decision) => applyEditorCommand(p, { type: 'line.decision', lineId, decision }).project]) {
+    assert.deepEqual(now(send(project, null)), ['kept', [{ lineId, ask: 'unheard', kept: true }]]);
+    assert.deepEqual(now(send(project, 'drop')), ['dropped', [{ lineId, ask: 'unheard', cut: true }]], 'it was out already: his answer is what changes');
+    assert.deepEqual(now(send(send(project, null), 'drop')), ['dropped', [{ lineId, ask: 'unheard', cut: true }]]);
+    assert.deepEqual(now(send(send(project, 'drop'), null)), ['kept', [{ lineId, ask: 'unheard', kept: true }]]);
+  }
 });
 
 test('the command refuses as a whole when a point would lose its last line, and names the line', () => {

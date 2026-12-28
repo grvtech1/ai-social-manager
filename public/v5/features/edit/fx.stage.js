@@ -7,6 +7,7 @@
 // he plays normally the plain video is left alone until he pauses). trouble() is 'graphics' for as long as that is so.
 import { FX } from '../../strings/en.effects.js';
 import { FPS } from './fx.plan.model.js';
+import { AS_FILMED, createWall, drawHis } from './his.stage.js';
 
 const WIDTH = 540;
 const HEIGHT = 960;
@@ -52,6 +53,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
   let second = null; // a muted copy of the take, for the other side of a whip and for stills
   let font = null;
   const pictures = { a: null, b: null, aFrame: -1 };
+  let wall = null; // over him, from the first picture that he is moved down in
 
   const listening = new AbortController();
   const stop = () => { if (raf) win.cancelAnimationFrame(raf); raf = 0; };
@@ -101,14 +103,13 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
   const frameNow = () => Math.floor(plan.map.outputAt(video().currentTime) * FPS + 0.01);
   const partAt = (frame) => plan.parts.find((p) => p.hook === 'over' && holds(p, frame)) ?? plan.parts.find((p) => holds(p, frame)) ?? null;
 
-  /** The picture of `source` as the video has it on `frame`: filled into 9:16, with the app's own zoom. */
+  /** The picture of `source` as the video has it on `frame`: filled into 9:16, in his place, with the app's own zoom. No wall is above his cut-out. */
   function picture(key, source, frame) {
     pictures[key] ??= canvasOf(doc);
-    const [vw, vh] = [source.videoWidth ?? source.width, source.videoHeight ?? source.height];
-    const scale = Math.max(WIDTH / vw, HEIGHT / vh);
-    const zoom = plan.clip.zooms.find((z) => holds(z, frame))?.scale ?? 1;
-    const [sw, sh] = [WIDTH / scale / zoom, HEIGHT / scale / zoom];
-    pictures[key].getContext('2d').drawImage(source.element ?? source, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, WIDTH, HEIGHT);
+    const zoom = plan.clip.zooms.find((z) => holds(z, frame))?.scale;
+    const place = plan.place ?? AS_FILMED;
+    if (place.shift) wall ??= createWall(doc);
+    drawHis(pictures[key].getContext('2d'), source, place, { zoom, wall: key === 'him' ? null : wall });
     return pictures[key];
   }
 

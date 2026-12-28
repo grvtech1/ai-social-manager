@@ -2,22 +2,22 @@
 // already, whether the chosen words are free, and where a file lies in this video. Only read, and made for a screen: never a
 // path on disk.
 import { parseJson } from '../core/util.js';
+import { PRINT_ROOM } from '../media/above-him.js';
 import { styleOfSettings, withCardStyle } from '../media/card-style.js';
+import { placing } from '../media/his-place.js';
 import { insertCardBox } from '../media/insert-overlay.js';
 import { screenSourcePath } from '../media/screen-analyze.js';
-import { FACE_FULL_AT, facePlacement, splitFrame } from '../media/slides.js';
+import { splitFrame } from '../media/slides.js';
 import { savedTranscript } from '../media/transcript.js';
 import { getEditorDraft } from './edit-drafts.js';
 import { isMoving, OVER_KINDS, overAssetIds } from './edit-inserts.js';
 import { cursorOf, matcher, metaOf, olderThan } from './files-list.js';
 import { isAiFile, labelOf } from './line-facts.js';
 import { fileHere, PLACE_WORDS, placeReader } from './over-words.js';
+import { currentVersion } from './store.js';
 
 export const OVER_PAGE = 18;
 const KINDS = [...OVER_KINDS.clip, ...OVER_KINDS.picture];
-const HEAD_TOP = Math.round(FACE_FULL_AT * 1920 - 330); // where render.js takes the top of his head to be when it was not measured
-const ROOM = 300; // px above his head: in less, a print would be a stamp
-const EDGE = 40; // px a print stays away from the top of the player
 const NO_ROOM = 'There is not enough space above your head in this video for a print.';
 const COLUMNS = 'id, kind, path, original_name, attribution, origin, created_at, octet_length(meta_json) AS meta_size';
 
@@ -60,28 +60,25 @@ function filesFor(db, contentId, { q, after }, item) {
 }
 
 /**
- * Where a file lies in this video (px of 1080x1920), as measured on its last finished video: { lay, room }. room: the height of
- * the free space above his head. lay, for the player and the small pictures: the half above him, and that space (`zone`). They
- * show his recording as it is; the video moves a face that sits high down (facePlacement, or the studio), so in them the space
- * lies that much higher: a print hangs over his head there as well, and never on his face.
+ * Where a file lies in this video (px of 1080x1920), as render.js puts it: { lay, room }. lay, for the player and the small pictures: the half above him, the space
+ * above his head for a print (`zone`), and how far his picture comes down for one (`shift`). room: false when a print would lie on his hair all the same.
  */
 function layOf(db, settings, contentId, pkg) {
-  const last = db.get("SELECT timings_json FROM renders WHERE content_id = ? AND status = 'succeeded' ORDER BY created_at DESC, rowid DESC LIMIT 1", contentId);
-  const { faceY, faceYInTake, headTopY } = parseJson(last?.timings_json, {})?.presenter ?? {};
-  const mine = faceYInTake ?? faceY ?? pkg.presenter?.focusY ?? settings.presenter.focusY;
-  const lower = faceY === undefined ? facePlacement({ iw: 1080, ih: 1920, faceY: mine }).shift : Math.round((faceY - mine) * 1920);
+  const his = placing({ db, settings, version: currentVersion(db, contentId), pkg, print: true }).at();
   const { presH, clipH, seamY, seamBand, faceAt, captionBottom, x, top } = splitFrame(settings, 'clipTop');
   const { left, top: safeTop } = settings.production.safeArea;
-  const room = insertCardBox({ safeTop, headTopY: headTopY ?? HEAD_TOP });
-  const y = Math.max(EDGE, room.y - lower);
+  const zone = insertCardBox({ safeTop, headTopY: his.hairAt, least: PRINT_ROOM });
   const lay = {
     half: { presH, clipH, seamY, seamBand, faceAt, captionBottom, x, top },
     corner: { x: left, y: safeTop + 24 }, // where a file that fills the picture says it is made by AI (render.js)
     ink: styleOfSettings(withCardStyle(settings, pkg)).ink, // the colour of that label (split.js labelTagPng)
-    faceY: mine,
-    zone: { ...room, y, h: Math.max(200, room.y + room.h - lower - y) },
+    faceY: his.faceY,
+    shift: his.shift,
+    hairAt: his.hairAt,
+    measured: his.measured,
+    zone,
   };
-  return { lay, room: room.h };
+  return { lay, room: zone.y + zone.h < his.hairAt };
 }
 
 /** What stands at words `fromWord` to `toWord` of a take already, in words; null when they are free (or no words of it: the command says that). */
@@ -102,7 +99,7 @@ export function overChoices(db, settings, contentId, { words = {}, q = '', after
   const { lay, room } = layOf(db, settings, contentId, pkg);
   return {
     taken: takenAt(db, settings, contentId, pkg, words),
-    places: [{ key: 'full' }, { key: 'above' }, { key: 'print', ...(room < ROOM ? { why: NO_ROOM } : {}) }],
+    places: [{ key: 'full' }, { key: 'above' }, { key: 'print', ...(room ? {} : { why: NO_ROOM }) }],
     lay,
     used: overAssetIds(pkg).map((id) => db.get(`SELECT ${COLUMNS} FROM assets WHERE id = ?`, id)).filter(Boolean).map(item),
     ...filesFor(db, contentId, { q, after }, item),

@@ -7,15 +7,10 @@ import { captionSvg, EM, FRAME, roughWidth } from '../edit/cap.sample.js';
 /** For a print of a look when the video's own caption cannot be drawn (moving words). */
 export const standIn = (size) => ({ lines: [['Your', 'words']], size, x: 501, bottom: 1450 });
 
-/** The caption with the server's lines: captionSvg breaks a line only where its width is past the room, so only the server's own lines "fit". */
+/** The caption on the server's own lines. */
 export function captionMarks({ caption, look, measure = roughWidth }) {
   const words = caption.lines.flat().map((text) => ({ text }));
-  const lines = caption.lines.map((line) => line.join(' '));
-  const width = (text, size) => {
-    if (size !== caption.size) return measure(text, size); // the letters themselves (the box of a marked word)
-    return lines.some((line) => line === text || line.startsWith(`${text} `)) ? 0 : Infinity;
-  };
-  return captionSvg({ words, on: words.length > 1 ? 1 : 0, look: { ...look, size: caption.size }, spot: { x: caption.x, bottom: caption.bottom, room: 0 }, measure: width });
+  return captionSvg({ words, counts: caption.lines.map((line) => line.length), on: words.length > 1 ? 1 : 0, look: { ...look, size: caption.size }, spot: { x: caption.x, bottom: caption.bottom }, measure });
 }
 
 const pictureMarks = (picture) => {

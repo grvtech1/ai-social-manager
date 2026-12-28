@@ -14,6 +14,7 @@ import { packageFromIdea } from '../src/scripting/template.js';
 import { contentChecks } from '../src/qc/checks.js';
 import { getIdea } from '../src/research/ideas.js';
 import { FIXTURE_WORDS } from './recording-60s-fixture.js';
+import { missed, take } from './first-edit-helpers.js';
 
 const TAKE = 'ast_take1';
 const settings = Object.freeze(defaultSettings());
@@ -155,6 +156,20 @@ test('points never go over 400 characters, even when his pauses fall badly', () 
   assert.equal(sentences.length, 12);
   const pkg = valid(packageFromRecording(placeholder(), { takeId: TAKE, words, sentences }));
   assert.ok(pkg.scenes.length >= 3 && pkg.scenes.every((s) => s.narration.length <= 400), pkg.scenes.map((s) => s.narration.length).join(','));
+});
+
+test('what nobody understood is a line at its place here too, left out and asked about; no point is made of it alone', () => {
+  const said = ['aaj dukaan ke ek kaam ki baat', 'printer subah saaf karna zaroori hai', 'grahak ko bill turant milta', 'agle hafte phir milenge dosto'];
+  const { words } = take(TAKE, [missed(3), said[0], said[1], missed(14), missed(2), said[2], said[3], missed(5)]);
+  const pkg = valid(packageFromRecording(placeholder(), { takeId: TAKE, words, sentences: fromWords(words) }));
+  const { lines, marks, lineChoices } = pkg.takePlan;
+  const out = lines.filter((l) => l.status === 'dropped');
+  assert.deepEqual(lines.map((l) => l.text), ['(not understood)', said[0], said[1], '(not understood)', '(not understood)', said[2], said[3], '(not understood)'].map((s) => `${s}.`));
+  assert.deepEqual([out.length, out.every((l) => l.text === '(not understood).' && l.decision === 'drop')], [4, true]);
+  assert.deepEqual(marks, out.map((l) => ({ lineId: l.id, ask: 'unheard' })));
+  assert.deepEqual(lineChoices.map((c) => c.start), [0, 1, 8, 14, 15, 16, 21, 26].map((i) => words[i].start));
+  assert.ok(pkg.scenes.every((s) => lines.some((l) => l.sceneId === s.id && l.status === 'kept')));
+  assert.ok(pkg.hooks[0].text.startsWith(said[0]) && pkg.scenes.slice(1).every((s) => !s.visual.headline.includes('understood')));
 });
 
 test('a sentence the lines plan cannot find in the recording is refused early, in plain words', () => {

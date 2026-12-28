@@ -17,6 +17,12 @@ const state = ({ jobs = [], health = [row('youtube', 'green', 'YouTube')], backu
 });
 const of = (over) => needsOf(state(over), { now: NOW, timeZone: 'UTC' });
 
+test('the last backup is named with what it was saved without', () => {
+  const note = 'Saved without your videos: 3.6 GB free, 4.4 GB needed.';
+  const n = of({ backups: { ...WELL, last: { ok: true, note } } });
+  assert.equal(n.line, `Everything works. The last backup was made 27 Dec, 2:00 am. ${note}`);
+});
+
 test('all is well: it says so with the last backup, and nothing comes up', () => {
   const n = of();
   assert.equal(n.line, 'Everything works. The last backup was made 27 Dec, 2:00 am.');

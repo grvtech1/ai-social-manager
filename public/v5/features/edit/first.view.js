@@ -16,12 +16,14 @@ export const factText = (facts, text) => (text.toLowerCase().includes(facts.join
 const press = (what, label, { main = false, small = '', mark = '', off = false } = {}) => html`<button type="button" class="btn${main ? ' k' : ''}" data-first="${what}"${off ? html` aria-disabled="true"` : ''}>${mark ? icon(mark, { small: true }) : ''}${label}${small ? html` <small>${small}</small>` : ''}</button>`;
 
 const words = (q) => (q.kind === 'fact' ? fmt(F.fact, { facts: factText(q.facts, q.text) }) : counted(q.kind, q.n));
-const under = (q) => (q.kind === 'fact' ? `"${q.text}"` : q.numbers ? counted('numbers', q.n) : '');
+const under = (q) => (q.kind === 'fact' ? `"${q.text}"` : q.kind === 'unheard' ? counted('notIn', q.n) : q.numbers ? counted('numbers', q.n) : '');
 
 function questionView(q, { main, hear, busy }) {
-  const listen = hear === 'none' ? '' : press(`hear:${q.kind}`, q.n === 1 ? F.hearOne : F.hear, { main: main && q.kind === 'side', small: clockText(q.hear), mark: 'play', off: busy || hear === 'wait' });
-  const cut = press(`cut:${q.kind}`, q.n === 1 ? F.cutOne : F.cut, { main: main && (q.kind === 'again' || (q.kind === 'side' && hear === 'none')), small: fmt(F.cutTo, { now: clockText(q.left) }), off: busy });
-  const keep = q.kind === 'fact' ? press('keep:fact', F.keep, { main, off: busy }) : '';
+  const missed = q.kind === 'unheard'; // out already: "Keep" is what changes the video
+  const listen = hear === 'none' ? '' : press(`hear:${q.kind}`, missed ? F.listen : q.n === 1 ? F.hearOne : F.hear, { main: main && (q.kind === 'side' || missed), small: clockText(q.hear), mark: 'play', off: busy || hear === 'wait' });
+  const cut = press(`cut:${q.kind}`, q.n === 1 ? F.cutOne : F.cut, { main: main && (q.kind === 'again' || (q.kind === 'side' && hear === 'none')), small: missed ? '' : fmt(F.cutTo, { now: clockText(q.left) }), off: busy });
+  const keep = missed ? press('keep:unheard', q.n === 1 ? F.keep : F.keepAll, { main: main && hear === 'none', small: fmt(F.cutTo, { now: clockText(q.left) }), off: busy })
+    : q.kind === 'fact' ? press('keep:fact', F.keep, { main, off: busy }) : '';
   return html`<div class="fe-q" data-ask="${q.kind}"><p><b>${words(q)}</b>${under(q) ? html`<small>${under(q)}</small>` : ''}</p><div class="fe-acts">${listen}${keep}${cut}</div></div>`;
 }
 
@@ -51,7 +53,7 @@ export function outText({ n, parts, pauses }, all = false) {
 }
 
 /** While lines are heard, in place of the questions: how far it is, Pause, Next and Stop. The bar's width is an attribute. */
-const hearingView = (x) => html`<div class="fe-q"><p><b>${fmt(x.kept ? F.hearingKept : F.hearing, x)}</b> ${x.cuts ? F.willCut : F.areOut}</p><div class="fe-acts">${press('pause', x.paused ? F.goOn : F.pause, { mark: x.paused ? 'play' : 'pause' })}${press('next', F.next)}${press('stop', F.stop)}</div></div><svg class="fe-run" aria-hidden="true"><rect class="bg" x="0" y="0" width="100%" height="100%" rx="2"/><rect class="fg" id="e-firstbar" x="0" y="0" width="0%" height="100%" rx="2"/></svg>`;
+const hearingView = (x) => html`<div class="fe-q"><p><b>${fmt(x.kept ? F.hearingKept : F.hearing, x)}</b> ${x.kind === 'unheard' ? F.staysOut : x.cuts ? F.willCut : F.areOut}</p><div class="fe-acts">${press('pause', x.paused ? F.goOn : F.pause, { mark: x.paused ? 'play' : 'pause' })}${press('next', F.next)}${press('stop', F.stop)}</div></div><svg class="fe-run" aria-hidden="true"><rect class="bg" x="0" y="0" width="100%" height="100%" rx="2"/><rect class="fg" id="e-firstbar" x="0" y="0" width="0%" height="100%" rx="2"/></svg>`;
 
 /**
  * m: firstModel(); opts: { done: { cut, kept, now } | null (what the last answer did, while one Undo takes it back),

@@ -6,10 +6,11 @@
 // smaller bottom zone: their ink (letters, outline and shadow) may reach down to y = 1920 - FACE_CAPTION_SAFE_BOTTOM,
 // over your chest.
 //
-// It is applied to a copy of the settings, only to the captions of a face-first video whose face was measured. Every
-// other layout, and a face-first video with no face data, keeps Setup's value exactly (the setting is never edited).
-import { H } from './slides.js';
-import { CAPTION_OUTLINE, CAPTION_SHADOW } from './captions.js';
+// It is applied to a copy of the settings, only to the captions of a face-first video whose face was measured and whose
+// chin leaves too little room above Setup's line. Every other layout, and a face-first video with no face data, keeps
+// Setup's value exactly (the setting is never edited).
+import { H, layoutFrame } from './slides.js';
+import { CAPTION_OUTLINE, CAPTION_SHADOW, captionFontSize, captionPlacement } from './captions.js';
 
 /** The lowest the ink of a face-first caption may reach, as a distance from the bottom edge of the frame (px): y = 1720. */
 export const FACE_CAPTION_SAFE_BOTTOM = 200;
@@ -18,21 +19,28 @@ export const FACE_CAPTION_SAFE_BOTTOM = 200;
 // frame, never more than this). The box is kept that far above the line so the ink, not only the box, stays above it.
 const INK_EDGE = CAPTION_OUTLINE + CAPTION_SHADOW;
 
+/** Whether a caption of all its lines stands at Setup's line in its full size, clear of a chin at this row. */
+function roomUnder(chin, settings) {
+  const lineCount = settings.production.captions.maxLines;
+  return Number.isFinite(chin) && !captionPlacement({ faceBottom: chin }, { settings, frame: layoutFrame(settings), fontSize: captionFontSize(settings), lineCount }).adjusted;
+}
+
 const keep = (settings, reason) => ({ settings, safeBottom: settings.production.safeArea.bottom, capped: false, reason });
 
 /**
  * The settings the captions of this video are built with.
  * @param {object} settings  the video's settings (never changed)
- * @param {{face: boolean, faceMeasured: boolean, cap?: number}} where  face: a face-first (or mixed) layout;
- *   faceMeasured: the face's head top and neck were measured from your cut-out; cap: for tests, the ink line's distance
- *   from the bottom edge
+ * @param {{face: boolean, faceMeasured: boolean, chin?: number, cap?: number}} where  face: a face-first (or mixed) layout;
+ *   faceMeasured: the face's head top and neck were measured, in your takes or from your cut-out; chin: the lowest row it
+ *   reaches; cap: for tests, the ink line's distance from the bottom edge
  * @returns {{settings: object, safeBottom: number, capped: boolean, reason: string}}
  *   the same `settings` object when nothing changes (`reason` says why), else a copy whose bottom safe area is the cap
  *   plus the room for the outline and shadow; `safeBottom` is the bottom safe area the captions are built with.
  */
-export function faceCaptionZone(settings, { face, faceMeasured, cap = FACE_CAPTION_SAFE_BOTTOM }) {
+export function faceCaptionZone(settings, { face, faceMeasured, chin = null, cap = FACE_CAPTION_SAFE_BOTTOM }) {
   if (!face) return keep(settings, 'not-face-first');
   if (!faceMeasured) return keep(settings, 'face-not-measured');
+  if (roomUnder(chin, settings)) return keep(settings, 'room-under-chin');
   if (typeof cap !== 'number' || Number.isNaN(cap) || cap < 0) return keep(settings, 'invalid-cap');
   const boxBottom = cap + INK_EDGE;
   // The cap only ever lowers the zone: a bigger cap (even one taller than the frame) or a smaller Setup value changes nothing.

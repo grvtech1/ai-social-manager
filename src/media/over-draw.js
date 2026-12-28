@@ -17,7 +17,8 @@ import { encodeOver, shownSize } from './over-piece.js';
 const FPS = 30;
 const EPS = 1e-6;
 // Change this when a piece looks different or lies on other frames: a render made before is then made again.
-export const OVER_DRAW_VERSION = 1;
+// v2 (28 Dec): a picture too tall for the half above him goes down once at full width.
+export const OVER_DRAW_VERSION = 2;
 /** The seconds at the start of the video that stay with him. */
 export const OPENING_SECONDS = 1;
 // The most frames of a cut's own pause that a picture may take, so that it arrives and leaves on the cut (cut.js: lead 0.03 s, tail up to 0.25 s).
@@ -99,10 +100,10 @@ function toTheCut({ segments, shifts }, insert, { startFrame, endFrame }) {
 }
 
 /**
- * The frames each file covers: { runs: [{ insert, from, to, skip }], left: [{ insert, why }] }. Whole frames of the video,
+ * The frames each file covers: { runs: [{ insert, from, to, skip, of }], left: [{ insert, why }] }. Whole frames of the video,
  * [from, to): those of the chosen words that are left after cuts and speed (insertSpans), outside `windows` ([from, to) where
  * another picture stands). Several runs only when another part stands between the words. `skip`: how many frames of the file
- * have played by then, so that it goes on and never jumps back. `why`: 'no-geometry' (the clip does not keep its cuts),
+ * have played by then, so that it goes on and never jumps back; `of`: how many its words last. `why`: 'no-geometry' (the clip does not keep its cuts),
  * 'all-cut' (no word is left) or 'covered'.
  */
 export function overRuns(geometry, inserts, windows = []) {
@@ -111,11 +112,11 @@ export function overRuns(geometry, inserts, windows = []) {
   const made = inserts.map((insert) => {
     const mine = spans.filter((s) => s.key === `${insert.takeId}:${insert.fromWord}`);
     if (mine[0]?.dropped) return { runs: [], left: [{ insert, why: 'all-cut' }] };
-    const { runs } = mine.map((s) => toTheCut(geometry, insert, s)).reduce(({ runs: before, played }, { from, to }) => ({
+    const { runs, played: of } = mine.map((s) => toTheCut(geometry, insert, s)).reduce(({ runs: before, played }, { from, to }) => ({
       runs: [...before, ...outsideSplit(from, to, windows).map(([a, b]) => ({ insert, from: a, to: b, skip: played + a - from }))],
       played: played + to - from,
     }), { runs: [], played: 0 });
-    return { runs, left: runs.length ? [] : [{ insert, why: 'covered' }] };
+    return { runs: runs.map((r) => ({ ...r, of })), left: runs.length ? [] : [{ insert, why: 'covered' }] };
   });
   return { runs: made.flatMap((m) => m.runs), left: made.flatMap((m) => m.left) };
 }
@@ -123,8 +124,8 @@ export function overRuns(geometry, inserts, windows = []) {
 /** How long the words of an insert last in this clip, whatever else stands there. */
 export const secondsOfWords = (clip, insert) => overRuns(clipGeometry(clip), [insert]).runs.reduce((sum, r) => sum + r.to - r.from, 0) / FPS;
 
-/** How many frames of an insert's file have played when the video comes to frame `f0`, where a section of it starts. */
-export const playedBy = (geometry, insert, f0) => overRuns(geometry, [insert]).runs.reduce((sum, r) => sum + Math.max(0, Math.min(r.to, f0) - r.from), 0);
+/** How many frames of an insert's file have played when the video comes to frame `f0`, where a section of it starts; without `f0` all of them. */
+export const playedBy = (geometry, insert, f0 = Infinity) => overRuns(geometry, [insert]).runs.reduce((sum, r) => sum + Math.max(0, Math.min(r.to, f0) - r.from), 0);
 
 export const NO_RUNS = Object.freeze({ runs: [], left: [] });
 const frameOf = (s) => Math.round(s * FPS);
@@ -169,7 +170,7 @@ const r3 = (x) => Math.round(x * 1000) / 1000;
  */
 export async function drawOverWords({ runs, rows, screens = new Map(), dir, talk, tag, stage, alone }) {
   const pieces = [];
-  for (const [n, { insert, from, to, skip }] of runs.entries()) {
+  for (const [n, { insert, from, to, skip, of }] of runs.entries()) {
     const row = rows.get(insert.file.assetId);
     const { place, start } = insert.file;
     const file = screens.get(row.id)?.path ?? row.path;
@@ -178,7 +179,8 @@ export async function drawOverWords({ runs, rows, screens = new Map(), dir, talk
     const label = labelOf(row);
     const opts = {
       dir, file, moving, whole: made, place, frames: to - from, tag: label ? tag(label) : null,
-      ...(moving ? { from: r3(start + skip / FPS) } : {}),
+      // a section tells how much of the picture came before it, and how long all of it is (editor-window-preview.js goingOn)
+      ...(moving ? { from: r3(start + skip / FPS) } : place === 'above' ? { since: frameOf(start) + skip, of: insert.file.of ?? of } : {}),
       ...(place === 'full' ? {} : { him: talk[place], half: talk.half, zone: talk.zone, at: from }),
     };
     const out = `over_${n}.mp4`;

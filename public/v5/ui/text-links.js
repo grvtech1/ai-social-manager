@@ -20,6 +20,9 @@ export const LINKS = Object.freeze({
   'Edit your recording': '#/recording',
   'the older app': uiHref(2), // where the voice and the older video page still live
   'Join recordings by themselves': fieldHref('aiEdit.fromRecorder'), // the switch that sends a take's sound to Kaggle (the Record screen says so)
+  'Turn on Kaggle in Settings': fieldHref('cloud.enabled'), // why a recording waits on Edit (src/content/recording-route.js)
+  'Timing for your recordings': fieldHref('production.timing.method'),
+  'How takes are joined': fieldHref('aiEdit.engine'),
   'the Kaggle switch in Settings': fieldHref('cloud.enabled'), // the cloud switch (the Record screen says a video made in the cloud goes there)
   'Settings, under Stop and pause': '#/settings/safety',
   'Settings, under Posting rules': fieldHref('publishing.platforms'),

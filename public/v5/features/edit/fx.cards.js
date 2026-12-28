@@ -7,8 +7,8 @@ export function createCards({ win }) {
   let kept = { key: null, out: null, items: new Map() };
 
   function one(engine, input, effects, target, recipe) {
-    const { pkg, settings, doc, headTopY, pageData, pageFailed } = input;
-    const key = JSON.stringify([pkg, settings, doc.takeId, headTopY, Object.keys(pageData), [...pageFailed], effects, target]);
+    const { pkg, settings, doc, place, pageData, pageFailed } = input;
+    const key = JSON.stringify([pkg, settings, doc.takeId, place, Object.keys(pageData), [...pageFailed], effects, target]);
     if (key !== kept.key) kept = { key, out: target ? outOf(engine, input, effects) : new Set(), items: new Map() };
     if (!kept.items.has(recipe.id)) kept.items.set(recipe.id, libraryItem(engine, input, effects, target, recipe, kept.out));
     return kept.items.get(recipe.id);

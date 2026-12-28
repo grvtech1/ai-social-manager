@@ -107,6 +107,16 @@ test('a whip sits on the same change of picture, and a word far from one is refu
   same([fx('fx1', 'whip', 'root')], 'whip far');
 });
 
+test('the camera aims at his face where the finished video has it, measured or not', () => {
+  const zoom = [fx('fx1', 'zoom', 'every', { size: 'medium' })];
+  const camera = (plan) => plan.parts[0].scene.camera;
+  const live = (place) => camera(previewPlan(engine, { doc, clock, pkg, settings, place }, zoom));
+  assert.deepEqual(live({ faceAt: 0.4, measured: false }), camera(videoPlan(zoom, { faceAt: 0.4 })));
+  assert.deepEqual(live({ faceAt: 0.47, measured: true, hairAt: 616, neckAt: 1100 }), camera(videoPlan(zoom, { faceAt: 0.47 })));
+  assert.deepEqual(live(null), camera(videoPlan(zoom)), 'nothing is known of him');
+  assert.notDeepEqual(live({ faceAt: 0.4, measured: false }), live(null));
+});
+
 test('with the app\'s own zoom on, the live plan has its zoomed shots too', () => {
   const live = previewPlan(engine, { doc, clock, pkg, settings: { presenter: { jumpZoom: true, cameraLayout: 'face' } } }, []);
   assert.ok(live.clip.zooms.length >= 1 && live.clip.zooms.every((z) => z.scale === 1.12 && z.frames >= 40), JSON.stringify(live.clip.zooms));

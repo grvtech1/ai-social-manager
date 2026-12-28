@@ -105,7 +105,7 @@ export function createFirst({ state, rate, into, select, send, undo, draw, drawT
     if (!line) return;
     await answer(answerCommands({ [decision]: [line.id] }), text);
     const place = model()?.scissors.find((p) => p.lines.some((l) => l.id === line.id));
-    if (document.activeElement === document.body) (place ? select(`[data-first="open:${place.key}"]`) : select(`.ln[data-line="${state().doc.lines.find((l) => l.id === line.id)?.k}"] [data-goline]`))?.focus({ preventScroll: true });
+    if (document.activeElement === document.body) (place ? select(`[data-first="open:${place.key}"]`) : select(`.ln[data-line="${state().doc.lines.find((l) => l.id === line.id)?.k}"] :is([data-goline], [data-first])`))?.focus({ preventScroll: true });
   }
   const told = (which) => { const [k, n] = which.split('.').map(Number); return { line: state().doc.lines[k], telling: model()?.tellings[k]?.others.find((o) => o.n === n) }; };
   /** Another telling, heard where it would stand: the end of the sentence before, it, and the start of the one after. */
@@ -147,7 +147,7 @@ export function createFirst({ state, rate, into, select, send, undo, draw, drawT
       hear.start(kind === 'fact' ? 'one' : kind, pieces(ids ? doc.lines.filter((l) => ids.includes(l.id)).map((l) => l.k) : model().out.ks));
       focusOn('pause');
     },
-    one: (k) => { player.begin(); hear.start('one', pieces([Number(k)])); },
+    one: (k) => { if (hearing() === 'on') { player.begin(); hear.start('one', pieces([Number(k)])); } },
     told: hearTold,
     use: useTold,
     tell: (k) => { tellOpen = tellOpen === Number(k) ? null : Number(k); drawText(); },
@@ -160,7 +160,7 @@ export function createFirst({ state, rate, into, select, send, undo, draw, drawT
     keep: (kind) => put(kind, 'keep'),
     undo: async () => { await undo(); focusOn(...firstButton()); },
     cut1: (k) => one(k, 'drop', F.cutSay),
-    keep1: (k) => one(k, 'keep', F.keepSay),
+    keep1: (k) => one(k, 'keep', state().doc.lines[k]?.missed ? F.missedSay : F.keepSay),
     back: (k) => one(k, 'keep', F.backSay),
     ask: (k) => { askOpen = askOpen === Number(k) ? null : Number(k); drawText(); },
     open: (key) => {
@@ -182,7 +182,7 @@ export function createFirst({ state, rate, into, select, send, undo, draw, drawT
   };
 
   return Object.freeze({
-    model, asking,
+    model, asking, hearing,
     /** Whether a question has the black button. */
     black: () => asking() || confirm, draw: drawSlip, hear,
     /** What the text shows of it (doc.view.js `first`). */

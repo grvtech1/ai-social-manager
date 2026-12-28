@@ -17,6 +17,7 @@ if (cmd === 'backup') {
   const r = await createBackup(db, { keep });
   db.close();
   console.log(`Backup written: ${r.file} (${(r.size / 1e6).toFixed(1)} MB)`);
+  if (r.note) console.log(r.note);
   // As the app's own backup job does: older backups go only once the new one passed its restore drill.
   const drill = await verifyBackup(path.basename(r.file));
   if (!drill.ok) {

@@ -102,6 +102,8 @@ test('the drawing: letters with the black line, the word being said marked as ea
   const print = (still) => String(sampleView({ words: [{ text: 'a' }, { text: 'b' }], look: M.captionStyle({}, SETTINGS), spot, still }));
   assert.match(print('/api/takes/tk_a/frame?t=1.5'), /<image href="\/api\/takes\/tk_a\/frame\?t=1\.5"/);
   assert.doesNotMatch(print('https://evil.example/a.jpg'), /<image/);
+  const him = { words: [{ text: 'a' }], look: M.captionStyle({}, SETTINGS), spot, still: '/api/takes/tk_a/frame?t=1', his: { shift: 200, hairAt: 800 } };
+  assert.match(String(sampleView(him)), /<g transform="translate\(0 200\)"><image /, 'the picture behind the caption is where the finished video has it');
 });
 
 test('a print of a look is a piece of his picture with the caption where it stands in the video; at the edge of the picture the piece moves, never the caption', () => {

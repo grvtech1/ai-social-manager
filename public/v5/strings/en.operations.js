@@ -276,6 +276,7 @@ export const operations = Object.freeze({
     databaseOnly: 'Without recordings',
     lastFailed: 'The last backup failed.',
     lastOk: 'The last backup finished {when}.',
+    makeRoom: 'Make room on this laptop, then press Save one now to keep them too.',
     now: 'Save one now',
     test: 'Test restore',
     restore: 'Restore',

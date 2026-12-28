@@ -114,3 +114,13 @@ test('captions: words that took one heard word share its time, and no caption wo
   assert.ok(video.start >= gen.end - 1e-9, 'the heard words overlapped (0.95 < 1.0): the caption words do not');
   shown.forEach((x, i) => { if (i) assert.ok(x.start >= shown[i - 1].end - 1e-9); });
 });
+
+test('what nobody understood is a line of the joined clip with its time, but no heard word of it', () => {
+  const words = [['phir', 1, 1.4], ['(not understood)', 2, 9], ['dekho', 9.2, 9.6]].map(([text, start, end], i) => ({ text, start, end, ...(i === 1 ? { unheard: true } : {}) }));
+  const levels = new Float64Array(1200).fill(-70).fill(-20, 100, 140).fill(-20, 200, 500).fill(-20, 600, 900).fill(-20, 920, 960);
+  const lines = words.map((w, i) => ({ id: `a:${i + 1}`, sceneId: 'a', status: 'kept', take: 't', start: w.start, end: w.end, text: `${w.text}.` }));
+  const edit = buildEdit({ plan: { lines, pieces: [{ take: 't', start: 1, end: 9.6, lineIds: lines.map((l) => l.id), cutouts: [] }] }, takes: { t: { words, levels, offset: 0 } }, modeOfScene: () => 'broll' });
+  assert.deepEqual(edit.words.map((w) => w.text), ['phir', 'dekho']);
+  assert.deepEqual(edit.lines.map((l) => l.text), ['phir.', '(not understood).', 'dekho.']);
+  assert.ok(Math.abs(edit.lines[1].end - edit.lines[1].start - 7) < 0.05, 'all of its 7 s are in the clip');
+});

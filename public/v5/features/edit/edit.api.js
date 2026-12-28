@@ -60,7 +60,8 @@ export const editApi = (api) => {
     job: (jobId) => api('GET', `/api/jobs/${enc(jobId)}`).then((r) => r?.job ?? null),
     // The app listens to his takes now, not two minutes after the last one (api-takes.js).
     start: (id) => api('POST', `/api/content/${enc(id)}/takes/start`, {}),
-    // What leaves this laptop when a take is saved for this video (read only). Anything but an answer is null: the page then says it does not know.
-    truth: async (id) => { try { return await api('GET', `/api/content/${enc(id)}/record-truth`); } catch { return null; } },
+    // His own press: the words of every take that has none, or of the takes in `again`; for a recording the edit follows (jobs/handlers.js).
+    hear: (id, again = []) => api('POST', `/api/content/${enc(id)}/takes/transcribe`, again.length ? { again } : {}),
+    exclude: (takeId, ranges) => api('PUT', `/api/assets/${enc(takeId)}/exclude`, { ranges }),
   });
 };

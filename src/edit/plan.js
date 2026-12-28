@@ -20,7 +20,7 @@ function cutPieces(plan, takes, lineById, modeOfScene, gates, rules) {
     const t = takes[pc.take];
     if (!t) throw new Error(`No sound or words for take ${pc.take}`);
     const off = t.offset ?? 0;
-    const words = t.words.map((w, i) => ({ text: w.text, s: w.start + off, e: w.end + off, i }));
+    const words = t.words.map((w, i) => ({ text: w.text, s: w.start + off, e: w.end + off, i, ...(w.unheard ? { unheard: true } : {}) }));
     const shift = (c) => ({ ...c, start: c.start + off, end: c.end + off });
     const res = cutPiece({ start: pc.start + off, end: pc.end + off, cutouts: (pc.cutouts ?? []).map((c) => ({ ...shift(c), ...(c.alt ? { alt: shift(c.alt) } : {}) })) }, words, t.levels, {
       lines: pc.lineIds.map((id) => ({ id, start: lineById.get(id).start + off, end: lineById.get(id).end + off })),
@@ -89,7 +89,7 @@ function placeWords(c, mine, pace) {
     const seg = mine.find((s) => w.s >= s.in - 1e-6 && w.s < s.out) ?? mine.find((s) => s.out > w.s) ?? mine.at(-1);
     const start = at(seg, Math.max(w.s, seg.in));
     const last = seamEnd(mine, seg, w.e);
-    return { text: w.text, start: r3(start), end: r3(Math.max(start, at(last, Math.min(w.e, last.out)))), s: w.s, i: w.i };
+    return { text: w.text, start: r3(start), end: r3(Math.max(start, at(last, Math.min(w.e, last.out)))), s: w.s, i: w.i, unheard: w.unheard };
   });
 }
 
@@ -122,8 +122,8 @@ function markersOf(order, { lines, cut, segments, words }) {
  * 'broll'; sceneOrder: the script's scene ids in order; pauseScale: his learned pauses, one number or { face, broll }
  * (cut.js scaledRules), on pauseRules (RULES or TIGHT_RULES); speedRanges: parts he chose to play faster ([{ takeId, from, to, speed }], transcript clock,
  * speed-ranges.js): their parts play at their own speed instead of the pace. Returns { segments: [{ takeId, in, out,
- * f0, f1, frames, lineId, sceneId, speed?, speedSeam? }] (file clock), words: [{ text, start, end }], places: [{ takeId,
- * word, start, end }] (the same words by their number in the take), lines: [{ id,
+ * f0, f1, frames, lineId, sceneId, speed?, speedSeam? }] (file clock), words: [{ text, start, end }] (not what nobody
+ * understood, src/edit/unheard.js: that is only a line), places: [{ takeId, word, start, end }] (every one of the words by its number in the take), lines: [{ id,
  * sceneId, text, start, end }], markers (where each point after the first starts), cuts (where the picture cuts: never
  * at a speed seam), seconds, speed, pieces: [what each piece's cutting did] } — times on the joined clip's clock.
  */
@@ -156,7 +156,7 @@ export function buildEdit({ plan, takes, modeOfScene = () => 'face', sceneOrder 
   const order = sceneOrder ?? [...new Set(lines.map((l) => l.sceneId))];
   return {
     segments: segments.map(({ startFrame: _s, ...s }) => s),
-    words: words.map(({ s: _s, i: _i, ...w }) => w),
+    words: words.filter((w) => !w.unheard).map(({ s: _s, i: _i, unheard: _u, ...w }) => w),
     places,
     lines,
     markers: markersOf(order, { lines, cut, segments, words }),

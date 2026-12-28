@@ -5,6 +5,7 @@ import { ownPath } from '../../core/own-path.js';
 import { linesOf } from './cap.cues.js';
 import { keyOf } from './cap.model.js';
 import { CAPTION_OUTLINE, CAPTION_POP, CAPTION_SPACING, captionPlacement, captionRoom } from './cap.rule.js';
+import { inHisPlace } from './his.view.js';
 
 export const FRAME = Object.freeze({ w: 1080, h: 1920 });
 const SAFE = Object.freeze({ top: 220, bottom: 470, left: 72, right: 150 }); // config/default-settings.json safeArea
@@ -43,10 +44,14 @@ export function captionSpot(pkg, settings, face = null) {
 /** These lines at their place: as the video puts them, or where a caller already knows it (the Captions screen: { x, bottom }). */
 const standing = (spot, lines, { look, measure, marginV }) => spot.place?.({ lines: lines.map(textOf), size: look.size, measure, marginV }) ?? { x: spot.x, bottom: spot.bottom, size: look.size };
 
-/** One caption: words [{ text }], `on` = the word being said, look = captionStyle(), spot = captionSpot(), marginV: as there. */
-export function captionSvg({ words, on = 0, look, spot, marginV, measure = roughWidth }) {
+/**
+ * One caption: words [{ text }], `on` = the word being said, look = captionStyle(), spot = captionSpot(), marginV: as there. counts: how many words stand on each line,
+ * where the caller knows the video's own lines (the Captions screen).
+ */
+export function captionSvg({ words, counts = null, on = 0, look, spot, marginV, measure = roughWidth }) {
   const all = words.map((w, n) => ({ text: w.text, n }));
-  const lines = linesOf(all, (text) => measure(text, look.size), spot.room);
+  const from = (i) => counts.slice(0, i).reduce((sum, n) => sum + n, 0);
+  const lines = counts ? counts.map((n, i) => all.slice(from(i), from(i) + n)) : linesOf(all, (text) => measure(text, look.size), spot.room);
   const { x: middle, bottom, size } = standing(spot, lines, { look, measure, marginV });
   const em = size * EM;
   const wide = (text) => measure(text, em) + text.length * CAPTION_SPACING;
@@ -69,9 +74,9 @@ export function captionSvg({ words, on = 0, look, spot, marginV, measure = rough
 
 /**
  * A small print of the video with one caption on it, for the eye only (the button around it has the name): cut out of a frame of his recording (`still`) round
- * the place where the caption stands. At the edge of the picture the cut moves, never the caption.
+ * the place where the caption stands, with him where the finished video has him (`his`). At the edge of the picture the cut moves, never the caption.
  */
-export function sampleView({ words, look, spot, still = null, measure = roughWidth }) {
+export function sampleView({ words, look, spot, still = null, his = null, measure = roughWidth }) {
   const lines = linesOf(words, (text) => measure(text, look.size), spot.room);
   const at = standing(spot, lines, { look, measure });
   const w = Math.max(560, ...lines.map((line) => Math.ceil(measure(textOf(line), at.size * EM)) + 80)); // as wide as the words need
@@ -81,5 +86,5 @@ export function sampleView({ words, look, spot, still = null, measure = roughWid
   const x = cut(at.x, w, FRAME.w);
   const y = cut(at.bottom - tall / 2, h, FRAME.h);
   const frame = ownPath(still, ['/api/takes/']);
-  return html`<svg class="cap-print" viewBox="${x} ${y} ${w} ${h}" aria-hidden="true" focusable="false"><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#A79F8B"/>${frame ? html`<image href="${frame}" width="${FRAME.w}" height="${FRAME.h}" preserveAspectRatio="xMidYMid slice"/>` : ''}${captionSvg({ words, on: Math.min(1, words.length - 1), look, spot, measure })}</svg>`;
+  return html`<svg class="cap-print" viewBox="${x} ${y} ${w} ${h}" aria-hidden="true" focusable="false"><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#A79F8B"/>${frame ? inHisPlace(html`<image href="${frame}" width="${FRAME.w}" height="${FRAME.h}" preserveAspectRatio="xMidYMid slice"/>`, his) : ''}${captionSvg({ words, on: Math.min(1, words.length - 1), look, spot, measure })}</svg>`;
 }

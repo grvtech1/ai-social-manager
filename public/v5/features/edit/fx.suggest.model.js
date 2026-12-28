@@ -28,7 +28,7 @@ const sameWord = (word, anchor) => word === anchor || (anchor.length >= 4 && wor
 const SMALL = /^(?:the|a|an|of|in|on|to|and|or|is|for|with|hai|ka|ki|ke|se)$/; // hinglish-ok: words a phrase should not end on
 
 /** The sentences he kept, as word numbers. */
-const sentencesOf = (doc, kept) => doc.lines.filter((l) => l.kind === 'kept').map((l) => l.words.filter((i) => kept.has(i))).filter((ids) => ids.length);
+const sentencesOf = (doc, kept) => doc.lines.filter((l) => l.kind === 'kept' && !l.missed).map((l) => l.words.filter((i) => kept.has(i))).filter((ids) => ids.length);
 
 /** Words that carry something already: an effect, a card of his, or a word the video pops up. */
 function takenWords(input, effects, scenes) {

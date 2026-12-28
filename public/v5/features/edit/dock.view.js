@@ -35,5 +35,5 @@ export function dockView({ doc, selected, notes = [], fxNotes = [], onScreen = '
   const ins = selected?.insert ? doc.inserts.find((x) => x.n === selected.insert) : null;
   const note = ins ? noteLine(notes.find((x) => x.takeId === ins.takeId && x.fromWord === ins.fromWord), ins) : '';
   const pick = ins && ins.by === 'ai' && ins.why ? aiPick({ reason: ins.why, undoId: 'ins' }) : '';
-  return html`<div class="edock" role="group" aria-label="${E.dock}">${raw(onScreen)}${note ? html`<p class="muted pickline">${linked(note)}</p>` : ''}${pick}${speedView({ current: lineSpeed(doc, line) })}${overRow(line, ins, over)}<div class="edrow"><div id="e-line-actions"></div>${effectRow(doc, line, { fxNotes })}${waysView(line, video)}<button type="button" class="btn sm" data-dock="close">${E.dockClose}</button></div></div>`;
+  return html`<div class="edock" role="group" aria-label="${E.dock}">${raw(onScreen)}${note ? html`<p class="muted pickline">${linked(note)}</p>` : ''}${pick}${speedView({ current: lineSpeed(doc, line) })}${overRow(line, ins, over)}<div class="edrow">${line.missed ? '' : html`<div id="e-line-actions"></div>`}${effectRow(doc, line, { fxNotes })}${waysView(line, video)}<button type="button" class="btn sm" data-dock="close">${E.dockClose}</button></div></div>`;
 }

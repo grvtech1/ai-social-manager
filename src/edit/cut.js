@@ -263,7 +263,8 @@ function placeCutout(c, words, raw, levels, a, b) {
  * One piece cut on his sound. piece: { start, end, cutouts: [{ start, end, alt? }] } (choose.js); words: the take's
  * words [{ s, e, text? }] in time order; levels: the take's 10 ms levels (dB); lines: [{ id, start, end }] of the
  * piece's lines (their first and last words' times); modeOf(lineId): 'face' | 'broll' (which pause rule); rules: the
- * pause rules (default RULES; scaledRules() for his learned pauses).
+ * pause rules (default RULES; scaledRules() for his learned pauses). A word that is `unheard` (nobody understood what he
+ * says there, src/edit/unheard.js) plays whole.
  * Returns { segments: [{ in, out, lineId, inCut?, outCut? }] (seconds; inCut/outCut: that edge is a cut-out's),
  * pauses, hesitations, cutouts, cuts: [{ start, end, text, why }] (where each cut-out went), tail (s of decay kept),
  * room / roomBefore (s of quiet after the end / before the start, before any other sound), note? }.
@@ -297,6 +298,7 @@ export function cutPiece(piece, words, levels, { lines = [], modeOf = () => 'fac
   for (let i = a; i < b; i += 1) raw[i] = levels[i] >= gate ? 1 : 0;
   const speech = Uint8Array.from(raw);
   for (const [r0, r1] of quietRunsOf(speech, a, b)) if (r1 - r0 < HOLE && r0 > a && r1 < b) speech.fill(1, r0, r1);
+  for (const w of inPiece) if (w.unheard) speech.fill(1, Math.max(a, idx(w.s)), Math.min(b, idx(w.e)));
   const hesitant = []; // [i0, i1): sound taken out as a hesitation; the pause there is always shortened
   const drop = (r0, r1) => { if (r1 > r0) { speech.fill(0, r0, r1); hesitant.push([r0, r1]); } };
   // A gap between two of his words that still has sound in it: a hesitation nobody wrote. It starts where the word
@@ -324,7 +326,7 @@ export function cutPiece(piece, words, levels, { lines = [], modeOf = () => 'fac
   const endsLine = (w) => sorted.some((l) => Number.isFinite(l.end) && Math.abs(l.end - w.e) < 1e-6);
   const quietInside = (w) => quietRunsOf(speech, Math.max(a, idx(w.s)), Math.min(b, idx(w.e))).some(([x, y]) => y - x >= 30);
   inPiece.forEach((w, k) => {
-    if (!stretched(w) && !quietInside(w)) return;
+    if (w.unheard || (!stretched(w) && !quietInside(w))) return;
     const role = k === 0 || startsLine(w) ? 'initial' : k === inPiece.length - 1 || endsLine(w) ? 'final' : 'inner';
     const extra = extraInWord(speech, w, { p: words[k0 + k - 1], q: words[k0 + k + 1], role, a, b });
     if (extra.length) hesitations += 1;

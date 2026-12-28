@@ -118,6 +118,8 @@ export const TAKES = Object.freeze({
   oldNew: 'The choice of takes is old: there is a newer take.',
   oldHeard: 'The choice of takes is old: the words of a take were written again since.',
   oldChanged: 'The choice of takes is old: you changed a take since.',
+  firstEdit: 'Your first edit comes first.',
+  firstEditWhere: 'It is made in Edit, from what you said.',
   choose: 'Choose the takes again',
   notChosen: 'The app has not chosen a take for each line yet.',
   chooseFirst: 'Choose the takes',

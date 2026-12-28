@@ -159,8 +159,8 @@ test('the look in the pushed-down frame, on the cover still, and never on a clip
   const sourceFile = path.join(dir, 'clip.mp4');
   const look = await presenterLook({ dir, sourceFile, faceY: 0.56, total: 2 });
   const faceAt = async (file, faceY) => (await measureLook({ file: path.join(dir, file), frameFilter: 'null', w: 1080, h: 1920, faceY, duration: 2, cwd: dir })).face;
-  // A face high in the frame is pushed down (the gap on top is a blurred copy): the long curve sits inside that graph.
-  const shot = { dir, settings, pkg: { presenter: { mode: 'camera', focusY: 0.5 } }, asset: { path: sourceFile }, sourceFile, total: 2, narrationWav: null, frame: { presH: 1920 }, faceAt: 0.56, faceY: 0.5, shift: 120 };
+  // His picture is pushed down and his wall goes on above it: the long curve sits inside that graph.
+  const shot = { dir, settings, pkg: { presenter: { mode: 'camera', focusY: 0.5 } }, asset: { path: sourceFile }, sourceFile, total: 2, narrationWav: null, frame: { presH: 1920 }, faceAt: 0.56, faceY: 0.5, stand: { cropY: 0, shift: 120, hairAt: 900, measured: true } };
   await encodePresenter({ ...shot, out: 'shift_plain.mp4' });
   await encodePresenter({ ...shot, out: 'shift_polished.mp4', look: look.filter });
   const moved = (1000 + 75 + 120) / 1920;

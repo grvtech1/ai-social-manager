@@ -3,14 +3,14 @@
 import { WEEK_DAYS } from '../../../v2/features/stats/best-of.js';
 import { postsInWindow, views } from '../results/results.model.js';
 
-// Which words a job gets; the first match counts. A job that makes nothing (a post, a number refresh, a backup) is not here, so it is not listed.
+// Which words a job gets; the first match counts. A job that makes nothing (a post, a number refresh, a backup, the look for his face in the takes) is not here, so it is not listed.
 const DOING = Object.freeze([
   [/^content\.script$/, 'script'], [/^content\.qc$/, 'check'], [/^(?:riso\.)?voice\./, 'voice'],
   [/^takes\.join$/, 'join'], [/^takes\.transcribe$/, 'words'], [/^takes\.plan$/, 'pick'], [/^takes\.from_recording$/, 'take'], [/^content\.storyboard$/, 'plan'], [/^editor\.first-edit$/, 'first'],
   [/^content\.preview$|^editor\.(?:\w+-preview$|range)/, 'quick'],
   [/^(?:content\.render|cloud\.\w+|engine\.reels|(?:reels|riso)\.render|veo\.assemble)$/, 'video'],
   [/^imagepost\.(?:make|autodraft|import_check)$/, 'image'], [/^aiclips\./, 'clips'],
-  [/^(?:content|takes|editor|fullai|shot|screen|aiclips|veo|riso)\.(?!cleanup$)/, 'other'],
+  [/^(?:content|takes|editor|fullai|shot|screen|aiclips|veo|riso)\.(?!(?:cleanup|face)$)/, 'other'],
 ]);
 export const doingOf = (job) => DOING.find(([re]) => re.test(job.type))?.[1] ?? null;
 // A job that looks again and again at work done on another computer waits between two looks: the work goes on.

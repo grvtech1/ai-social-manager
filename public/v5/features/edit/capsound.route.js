@@ -147,7 +147,7 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     const { s, clock, dock: k } = state();
     const cue = cues.find((c) => c.words.length > 1 && c.words[0].k === k) ?? cues.find((c) => c.words.length > 1);
     const at = cue && takeTime(clock)(cue.from);
-    return { words: cue?.words.slice(0, 2) ?? [{ text: CS.captions }], spot, measure, still: cue ? (s.take.frame?.(at) ?? `/api/takes/${encodeURIComponent(s.take.id)}/frame?t=${Math.round(at * 10) / 10}`) : null };
+    return { words: cue?.words.slice(0, 2) ?? [{ text: CS.captions }], spot, measure, his: s.raw?.editor?.hisPlace, still: cue ? (s.take.frame?.(at) ?? `/api/takes/${encodeURIComponent(s.take.id)}/frame?t=${Math.round(at * 10) / 10}`) : null };
   }
   const sound = createSound({ api, id, state, press, player, redraw: () => draw(), tell, signal, win, hearing });
   const keep = createKeep({ api, state, press, redraw: () => draw(), tell, name: () => $('#e-keep-name')?.value ?? '', focus: (sel) => { panelFocus = sel; }, signal });

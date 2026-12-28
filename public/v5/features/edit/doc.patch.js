@@ -18,7 +18,7 @@ const sameList = (a, b) => a === b || (a.length === b.length && a.every((x, i) =
 
 // Everything about the words and sentences except what a cut changes (cut, kept, hasCut) must be equal.
 const sameWord = (a, b) => a === b || (a.text === b.text && a.est === b.est && a.line === b.line && a.insert === b.insert && a.speed === b.speed && a.part === b.part && a.start === b.start && a.end === b.end);
-const sameLine = (a, b) => a === b || (a.kind === b.kind && a.id === b.id && a.k === b.k && sameList(a.words, b.words) && same(a.inserts, b.inserts));
+const sameLine = (a, b) => a === b || (a.kind === b.kind && a.missed === b.missed && a.id === b.id && a.k === b.k && sameList(a.words, b.words) && same(a.inserts, b.inserts));
 const sameInsert = (a, b) => a === b || (a.allCut === b.allCut && same({ ...a, allCut: 0 }, { ...b, allCut: 0 }));
 
 function sameStructure(p, n) {
@@ -51,7 +51,7 @@ export function diffDocView(prev, next) {
   if (!same(prev.after ?? {}, next.after ?? {}) || !same(prev.marked ?? [], next.marked ?? []) || !same(prev.fxNotes, next.fxNotes) || !same(prev.caps, next.caps) || !same(prev.over, next.over)) return null; // the dock, the selection bar, the marked words, the effect tags and the caption slips are drawn with the sentences
   const p = prev.doc;
   const n = next.doc;
-  if (!sameStructure(p, n)) return null;
+  if (!sameStructure(p, n) || (prev.hear !== next.hear && n.lines.some((l) => l.missed))) return null;
   if (!sameList(visibleLines(p, prev.tab).map((l) => l.k), visibleLines(n, next.tab).map((l) => l.k))) return null; // the Cuts tab lists other sentences now
   return [
     ...n.words.filter((w, i) => w.cut !== p.words[i].cut).map((w) => ({ op: 'word', i: w.i, cut: w.cut })),
