@@ -9,9 +9,9 @@ import { createSpoken } from './spoken.js';
 
 /**
  * select(css), into(slot, markup): the page; state() -> { s, doc, clock }; rolls: roll.route.js; parts(): what is played now, edit.player.js; hearing(): something else
- * than his video is heard; proxy(takeId): asks for the light copy; at(t): the player stands at second t of the recording; onEnd, onState: as in edit.player.js.
+ * than his video is heard; proxy(takeId): asks for the light copy; light(takeId, url): it is there; at(t): the player stands at second t of the recording; onEnd, onState: as in edit.player.js.
  */
-export function createPlayerPart({ select, into, win, state, rolls, parts, hearing, proxy, at, onEnd, onState }) {
+export function createPlayerPart({ select, into, win, state, rolls, parts, hearing, proxy, light, at, onEnd, onState }) {
   let player = null;
   let bound = null; // { takeId, stop: AbortController }
   let playing = false;
@@ -75,7 +75,9 @@ export function createPlayerPart({ select, into, win, state, rolls, parts, heari
       const video = element && rolls.bind(element, stop.signal);
       player = video ? createPlayer({ video, parts, onEnd, onTime: stands, signal: stop.signal, onState: (on) => { playing = on; spoken.playing(on); onState(on); drawButton(); } }) : null;
       // Seeking his phone's originals is slow: the light copy takes over once the server has made it.
-      if (video && !take.proxyUrl) watchProxy({ takeId: take.id, ask: proxy, use: (url) => swapSource(video, url, stop.signal), signal: stop.signal });
+      const id = take.roll?.main ?? take.id;
+      const use = (url) => { light(id, url); if (!take.roll) swapSource(video, url, stop.signal); }; // the roll's face takes it with the next jump (roll.video.js)
+      if (video && !take.proxyUrl) watchProxy({ takeId: id, ask: proxy, use, signal: stop.signal });
     },
     release, now, drawTime, drawPlace,
     /** The words were drawn, or the times moved. */

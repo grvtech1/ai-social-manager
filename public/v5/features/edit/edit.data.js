@@ -17,8 +17,14 @@ const OPEN_POSTS = new Set(['pending', 'scheduled', 'uploading', 'scheduled_remo
 
 const freezeAll = (o) => Object.freeze(o);
 
-/** The one take the screen shows for a video of several (roll.model.js): the words in the video's order, one preview file. */
-const rollTake = (roll, stale) => freezeAll({ ...roll.take, url: roll.url, proxyUrl: roll.url, roll, frame: roll.frame, stale });
+/** The one take the screen shows for a video of several (roll.model.js): the words in the video's order, one preview file. `own`: it is only one take after all. */
+const rollTake = (roll, stale, own) => freezeAll({ ...roll.take, url: roll.url, proxyUrl: roll.url, ...own, roll, frame: roll.frame, stale });
+/** One take in another order than he said it: its light copy may not be made yet, and his recording is as long as it was. */
+function ownOf(roll, files = []) {
+  if (roll.takeIds.length > 1) return {};
+  const file = files.find((t) => t.id === roll.main);
+  return { proxyUrl: file?.proxyUrl ?? null, recorded: Number(file?.seconds) || roll.secondsOf(roll.main) };
+}
 
 function takeOf(editor, takes, pkg) {
   const words = Array.isArray(editor?.takes) ? editor.takes : [];
@@ -57,7 +63,7 @@ export function screenState(raw) {
   const pkg = roll ? readable(plan, roll) : plan;
   const shown = roll ? readableEditor(editor, roll, plan) : editor;
   const recording = pkg?.generation?.provider === 'recording';
-  const take = roll ? rollTake(roll, staleIn(plan, roll)) : takeOf(editor, takes, pkg);
+  const take = roll ? rollTake(roll, staleIn(plan, roll), ownOf(roll, takes?.takes)) : takeOf(editor, takes, pkg);
   const mode = modeOf({ editor, take, pkg, recording, noEdit: Boolean(takes?.firstEdit) });
   const stale = Boolean(editor?.stale);
   // A stale draft's history, changes and undo steps belong to the older version, not to what the screen shows: none of it counts.

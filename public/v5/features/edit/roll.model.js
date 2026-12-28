@@ -3,6 +3,7 @@
 // video, on screen time, which runs on without holes. A piece (words that follow each other in one take) keeps its own
 // inner times; between two pieces stands a gap of GAP. Three clocks: screen (what the page speaks), take (what the
 // server speaks: at, fromTake, toTake) and roll (what the video file plays: toRoll, toScreen).
+// One take whose sentences are not in the order he said them (a later one opens the video) is read the same way; its own file plays.
 import { ownFile } from '../../core/own-path.js';
 
 export const ROLL_ID = 'roll';
@@ -16,6 +17,12 @@ const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const inPlan = (l) => Boolean(l.takeId) && (l.status === 'kept' || l.status === 'dropped');
 /** The takes the plan's lines use, in the order the video first uses them. */
 export const takesUsed = (pkg) => [...new Set((pkg?.takePlan?.lines ?? []).filter(inPlan).map((l) => l.takeId))];
+/** The sentences of the video do not follow each other as he said them. */
+function reordered(pkg) {
+  const at = pkg.takePlan.lines.filter((l) => inPlan(l) && l.status === 'kept').map((l) => l.start);
+  return at.some((t, n) => n > 0 && t < at[n - 1] - EPS);
+}
+const OWN_FILE = Object.freeze({ state: 'skipped', takes: [] }); // one take needs no joined file
 
 /**
  * Each line with the indices of the take's words that are its own: a word belongs to the first line that holds it, one
@@ -116,15 +123,16 @@ function timesOf(pieces, froms) {
 /**
  * { pkg (the plan as the server holds it), takes: [{ id, words, seconds }] (GET .../editor), roll and files
  *   ([{ id, url, proxyUrl }]), both of GET .../takes }. `fileOf(piece)` is set when the takes' own files play.
- * -> the video of several takes, or null when the screen has nothing of the sort (one take in use, or no roll given):
+ * -> the video of several takes, or null when the screen has nothing of the sort (one take in use, in the order he said it, or no roll given):
  * { state, url, key, takeIds, main, pieces, take: { id: 'roll', words, seconds }, sig, pieceAt, rollStart, rollEnd,
  *   toRoll(screen), toScreen(roll, piece), at(screen) -> { takeId, time }, fromTake(takeId, time) -> screen,
  *   toTake(screenWord) -> { takeId, word }, toWords(takeId, first, last) -> screen words, lineSpan(lineId), wordsOf(takeId),
  *   secondsOf(takeId), frame(screen) -> its address }.
  */
-export function createRoll({ pkg, takes = [], roll, files = [] }) {
+export function createRoll({ pkg, takes = [], roll: joined, files = [] }) {
   const used = takesUsed(pkg);
-  if (!roll || used.length < 2) return null;
+  const roll = used.length > 1 ? joined : used.length === 1 && reordered(pkg) ? OWN_FILE : null;
+  if (!roll) return null;
   const given = new Map((roll.takes ?? []).map((t) => [t.id, t]));
   const list = [...new Set([...given.keys(), ...used])].flatMap((id) => {
     const t = takes.find((x) => x.id === id);

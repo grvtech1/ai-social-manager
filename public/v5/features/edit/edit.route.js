@@ -167,7 +167,7 @@ export async function mount(view, route) {
   const making = createMaking({ api, id, jobs: getJobs(), signal: stop.signal, changed: () => { if (here() && doc) drawBands(); } });
   const postHref = `#/post/${encodeURIComponent(id)}`;
   const chips = () => readiness(platformRows({ ...s.rowsInput, media: { ...s.rowsInput.media, durationS: clock.end } }));
-  const lengthNow = () => (first.model() ? '' : lengthText(s.take.seconds, clock)); // the slip of a first edit says it
+  const lengthNow = () => (first.model() ? '' : lengthText(s.take.recorded ?? s.take.seconds, clock)); // the slip of a first edit says it
   // The side of the player: the length and platform chips.
   const drawMeta = () => { into('#e-pmeta', previewMetaView({ length: lengthNow(), promise: promiseText(s.pkg), chips: chips(), postHref })); player.drawTime(); part.draw(); };
   // The transcript is drawn whole the first time and when more than cuts changed; a cut changes just its words, chips, times and counts (the focus, selection and scroll stay).
@@ -211,7 +211,7 @@ export async function mount(view, route) {
   };
   // A cut, or a restore, shows at once; the page parts that depend on the cuts are drawn from the shown document.
   const drawShown = () => { drawHead(); first.draw(); spelt.draw(); drawMeta(); drawDoc(); drawTimeline(); fx.draw(); ov.draw(); cs.draw(); past.draw(); ask.draw(); };
-  const player = createPlayerPart({ select: $, into, win: window, state: () => ({ s, doc, clock }), rolls, parts: () => first.hear.parts() ?? only.parts() ?? clock.pieces, hearing: () => first.hear.on(), proxy: calls.proxy,
+  const player = createPlayerPart({ select: $, into, win: window, state: () => ({ s, doc, clock }), rolls, parts: () => first.hear.parts() ?? only.parts() ?? clock.pieces, hearing: () => first.hear.on(), proxy: calls.proxy, light: (takeId, proxyUrl) => { const { takes } = s.raw; s = screenState({ ...s.raw, takes: { ...takes, takes: takes.takes.map((t) => (t.id === takeId ? { ...t, proxyUrl } : t)) } }); },
     at: (t) => { ov.at(t); cs.at(t); first.hear.onTime(t); }, onEnd: () => first.hear.onEnd(),
     onState: (playing) => { first.hear.onState(playing); only.playing(playing); if (playing) lineActions.close(); cs.playing(playing); ov.playing(); } });
 
