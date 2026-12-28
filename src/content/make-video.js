@@ -46,13 +46,14 @@ function running(db, { job, batch }) {
 
 /**
  * Runs a join. When one on the way to the finished video stops, the video was not made: it says so in every list, as when its picture stops
- * (media/render.js). A join for the older look's quick copy leaves the video as it was.
+ * (media/render.js). A join for the older look's quick copy leaves the video as it was, and so does one of a version that is not his newest any more.
  */
-export async function joining(db, contentId, key, join) {
+export async function joining(db, contentId, versionId, keyOf, join) {
   try {
     return await join();
   } catch (err) {
-    if (fullFollows(db, key) && canTransition(getItem(db, contentId).state, 'failed')) transition(db, contentId, 'failed', { reason: `Joining the takes failed: ${String(err.message).slice(0, 160)}` });
+    const { state, current_version_id: newest } = getItem(db, contentId);
+    if (newest === versionId && fullFollows(db, keyOf(versionId)) && canTransition(state, 'failed')) transition(db, contentId, 'failed', { reason: `Joining the takes failed: ${String(err.message).slice(0, 160)}` });
     throw err;
   }
 }

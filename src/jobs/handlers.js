@@ -106,6 +106,7 @@ import { ensureDataDirs, paths as appPaths } from '../config.js';
 import { animatedProjectsRoot } from '../web/api-animated.js';
 // Slice 5 (29 Oct 2026): voice audition picker — join selected candidate WAVs then preview.
 import { readCandidates, selectVoiceCandidates } from '../content/voice-candidates.js';
+import { beforeFirstJoin, waitsForJoin } from '../content/editor-source.js';
 import { joinKey, voiceKey } from '../content/make-queue.js';
 import { joining } from '../content/make-video.js';
 
@@ -419,7 +420,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       // chain: no renderAsRecorded fallback on error; the video says why it stopped instead.
       return asRecordedOnError(db, contentId, auto, 'joining the lines failed', ctx.log, async () => {
         try {
-          return await joining(db, contentId, joinKey(editorVersionId), () => _join({ db, settings: getSettings(), contentId, editorVersionId, renderLimits, log: ctx.log }));
+          return await joining(db, contentId, editorVersionId, joinKey, () => _join({ db, settings: getSettings(), contentId, editorVersionId, renderLimits, log: ctx.log }));
         } catch (err) {
           if (chain) db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', `AI Edit could not join the takes: ${String(err?.message ?? err).slice(0, 200)} (Studio → AI Edit → Join to try again)`, contentId);
           throw err;
@@ -498,6 +499,11 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       if (!reel && planHeldFor(db, settings, contentId, currentPkg)) {
         ctx.log(`not made: the video waits for ${PLAN_WAIT}`, null, 'warn');
         return { held: 'plan' };
+      }
+      // His recording is never made without his face and his voice: the join of his takes queues its own render.
+      if (!reel && version && beforeFirstJoin(currentPkg) && waitsForJoin(db, version)) {
+        ctx.log('not made: your takes are not joined for this edit yet ("Next: Check" in Edit joins them, then the video is made)', null, 'warn');
+        return { held: 'join' };
       }
       if (!reel && presenterMode(currentPkg) === 'animated') {
         ctx.log('Animated presenter — skipping standard render; use Studio → Animated video instead');
@@ -586,7 +592,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
         ctx.log('voice.candidates.join: no pickedSeeds on current version — already resolved, skipping');
         return { skipped: 'done' };
       }
-      return joining(db, contentId, voiceKey(version.id), async () => {
+      return joining(db, contentId, version.id, voiceKey, async () => {
         const selections = readCandidates(db, contentId);
         // He waits for the finished video: ending here with nothing made would say that all is well.
         if (!selections && make) throw new AppError('conflict', 'The voice takes you picked no longer fit the words. Make the voice again.');

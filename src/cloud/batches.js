@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { paths } from '../config.js';
 import { enqueue } from '../jobs/queue.js';
+import { waitsForJoin } from '../content/editor-source.js';
 import { holdIfWaiting, planHeldFor } from '../content/presenter-actions.js';
 import { currentVersion } from '../content/store.js';
 import { canReuseRender } from '../media/render.js';
@@ -379,8 +380,10 @@ export async function dispatchBatch({ db, secrets, settings, batchId, log = () =
       const item = db.get('SELECT state, current_version_id FROM content_items WHERE id = ?', id);
       if (!item?.current_version_id || LOCKED.has(item.state)) return false;
       // An AI-voice video whose plan changed while the batch waited stays out: his OK on the new plan queues its render again.
-      const pkg = currentVersion(db, id).package;
+      const version = currentVersion(db, id);
+      const pkg = version.package;
       if (planHeldFor(db, settings, id, pkg)) return false;
+      if (waitsForJoin(db, version)) return false; // his takes are not joined for the edit he has now: its render is queued when they are
       if (!promisedLimits(db, settings, id, pkg).noCloud) return true;
       makeHere(db, settings, batchId, id, item.current_version_id, log);
       return false;

@@ -92,6 +92,12 @@ export function factsOf(db, contentId, version) {
   };
 }
 
+/** Whether the video of this version is on its way: joined, rendered (here or in the cloud) or checked, or queued for it. */
+export const isBeingMade = (db, contentId, version) => {
+  const { job, batch } = factsOf(db, contentId, version);
+  return Boolean(job || batch);
+};
+
 /** No voice that was made before says these words (the same look as the render's own). */
 const noVoice = (db, contentId, pkg) => (pkg.voice?.narrationAssetId
   ? !storedVoiceMatches(db, contentId, pkg, pkg.scenes)

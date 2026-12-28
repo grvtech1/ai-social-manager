@@ -1,6 +1,6 @@
 // What a hand edit of one line does to the SOUND of a video, said before he agrees (and checked again before any write).
 //   baked     a finished reel (made outside the app): an app render would replace its picture and sound, so the edit is refused
-//   own       his own recording plays (a camera or avatar clip, or an uploaded narration): the old sound would stay, so the edit is refused
+//   own       his own recording plays (his takes, a camera or avatar clip, or an uploaded narration): the old sound would stay, so the edit is refused
 //   animated  the animated pipeline makes the video: the standard render is skipped, so nothing is queued here
 //   waiting   the video still waits for something he adds (his clip, photo or voice recording)
 //   stored    a voice made before the render (zonos, indicf5, voxcpm2, or one pinned to this script) is matched to the WHOLE script: a render
@@ -11,6 +11,7 @@ import { STORED_NARRATION_ENGINES, voiceFor } from '../media/voice-engines.js';
 import { narrationFingerprint } from '../media/tts-indicf5.js';
 import { isFinishedFile } from './finished-file.js';
 import { parseJson } from '../core/util.js';
+import { beforeFirstJoin } from './editor-source.js';
 import { presenterMode } from './presenter.js';
 import { waitingFor } from './presenter-actions.js';
 
@@ -22,7 +23,7 @@ export function lineVoiceKind(db, settings, contentId, pkg, version = null) {
   if (isFinishedFile(db, contentId, version)) return 'baked';
   const upload = db.get("SELECT 1 AS found FROM assets WHERE content_id = ? AND kind = 'audio_narration' LIMIT 1", contentId);
   const mode = presenterMode(pkg);
-  if (upload || (CLIP_VOICE.has(mode) && pkg.presenter?.assetId)) return 'own';
+  if (upload || beforeFirstJoin(pkg) || (CLIP_VOICE.has(mode) && pkg.presenter?.assetId)) return 'own';
   if (mode === 'animated') return 'animated';
   if (waitingFor(db, settings, contentId, pkg)) return 'waiting';
   const provider = voiceFor(settings, pkg).provider;
