@@ -4,7 +4,7 @@
 import { ownPath } from '../../core/own-path.js';
 import { fmt } from '../../strings/en.js';
 import { OVER } from '../../strings/en.over.js';
-import { clockText, insertSpan } from './clock.model.js';
+import { clockText, insertSpans } from './clock.model.js';
 import { wordsText } from './fx.model.js';
 
 const [MIN, MAX] = [0.8, 20]; // s of his recording: edit-inserts.js INSERT_SECONDS
@@ -54,10 +54,7 @@ export function quoteOf(doc, { fromWord, toWord }) {
 }
 
 /** How long these words are in the video, after cuts and speed (about). */
-export function secondsOn(doc, clock, words) {
-  const span = insertSpan(doc, clock, words);
-  return span ? span.to - span.from : 0;
-}
+export const secondsOn = (doc, clock, words) => insertSpans(doc, clock, words).reduce((sum, s) => sum + s.to - s.from, 0);
 
 /**
  * Which part of a clip of `seconds` plays over words of `need` seconds from its second `start`: null while its length is not

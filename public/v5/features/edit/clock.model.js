@@ -97,6 +97,32 @@ export function insertSpan(doc, clock, { fromWord, toWord }) {
   return Object.freeze({ from: Math.min(...inVideo.map((i) => clock.starts[i])), to: Math.max(...inVideo.map((i) => clock.ends[i])) });
 }
 
+const FRAME = 1 / 30;
+const CUT_PAUSE = 9 * FRAME; // src/media/over-draw.js: a file that starts or ends this near to a cut reaches it
+
+/**
+ * Where a file over words fromWord to toWord stands in the video: [{ from, to }], one stretch for each run of them that follow each other there (a point he moved can
+ * put them apart), as src/media/over-draw.js overRuns draws it. [] when none of them is in the video.
+ */
+export function insertSpans(doc, clock, { fromWord, toWord }) {
+  const parts = clock.pieces.map((p) => ({ from: p.at - (p.lead ?? 0) / p.rate, to: p.at + (p.to - p.from + (p.tail ?? 0)) / p.rate }));
+  const partAt = (t) => Math.max(0, parts.findLastIndex((p) => p.from <= t + 1e-6));
+  const said = doc.words.filter((w) => typeof clock.starts[w.i] === 'number').map((w) => ({
+    i: w.i, mine: w.i >= fromWord && w.i <= toWord, from: clock.starts[w.i], to: clock.ends[w.i], first: partAt(clock.starts[w.i]), last: partAt(clock.ends[w.i] - 1e-3),
+  })).sort((a, b) => a.from - b.from);
+  return said.reduce((runs, w, n) => {
+    if (!w.mine) return runs;
+    const [prev, next] = [said[n - 1], said[n + 1]];
+    const start = prev?.last === w.first ? w.from : parts[w.first].from; // the cut before it, when it is the first word after one
+    const end = next?.first === w.last ? w.to : parts[w.last].to;
+    const [reaches, lasts] = [w.i > fromWord ? start : w.from, w.i < toWord ? end : w.to]; // the words between fromWord and toWord take their cuts with them
+    const to = end - w.to <= CUT_PAUSE ? end : lasts;
+    const run = runs.at(-1);
+    if (prev?.mine && (prev.last === w.first || reaches - run.lasts <= FRAME + 1e-6)) return [...runs.slice(0, -1), { ...run, to, lasts }];
+    return [...runs, { from: w.from - start <= CUT_PAUSE ? start : reaches, to, lasts }];
+  }, []).map(({ from, to }) => ({ from, to }));
+}
+
 /** How long the video gets when what plays at the pace plays at `speed`; a part with its own speed keeps it. */
 export function lengthAt({ end, pace, pieces }, speed) {
   const own = pieces.filter((p) => p.rate !== pace).reduce((sum, p) => sum + (p.to - p.from) / p.rate, 0);

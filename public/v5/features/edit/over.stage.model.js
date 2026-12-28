@@ -1,6 +1,6 @@
 // What the player shows for a file over his words: which one stands at a second of the video, the second of the clip that plays
 // then, and where the pictures go. Pure; px of the 1080x1920 video. The measures are those of the video (over.shape.js).
-import { insertSpan } from './clock.model.js';
+import { insertSpans } from './clock.model.js';
 import { isOver, ownPicture } from './over.model.js';
 import { GROW } from './over.shape.js';
 
@@ -13,15 +13,18 @@ const within = (x, a, b) => Math.min(b, Math.max(a, x));
 export const keyOf = (ins) => `${ins.fromWord} ${ins.file.assetId}`;
 
 /**
- * The files over his words that can be shown: [{ key, item, start, place, from, to }], from and to in seconds of the video.
+ * The files over his words that can be shown: [{ key, item, start, place, from, to, skip, of }], from and to in seconds of the video. One that stands at several
+ * places is there once for each: `skip` is how long it has stood before, `of` how long it stands in all.
  * `known`: item by asset id; `local`: { [first word]: { start?, place? } }, what he is changing right now.
  */
 export function shownOver(doc, clock, known, local = {}) {
   return doc.inserts.filter(isOver).flatMap((ins) => {
     const { assetId, start, place } = ins.file;
     const item = known.get(assetId);
-    const span = insertSpan(doc, clock, ins);
-    return ownPicture(item?.url) && span ? [{ key: keyOf(ins), item, start, place, ...local[ins.fromWord], from: span.from, to: span.to }] : [];
+    if (!ownPicture(item?.url)) return [];
+    const spans = insertSpans(doc, clock, ins);
+    const long = (list) => list.reduce((sum, s) => sum + s.to - s.from, 0);
+    return spans.map(({ from, to }, n) => ({ key: keyOf(ins), item, start, place, ...local[ins.fromWord], from, to, skip: long(spans.slice(0, n)), of: long(spans) }));
   });
 }
 
@@ -29,7 +32,7 @@ export const standingAt = (list, t) => list.find((x) => t >= x.from && t < x.to)
 /** The ones to hold ready at second t: what stands there and what comes next, else the first ones (he may play from the start). */
 export const nearest = (list, t) => [...list.filter((x) => x.to > t), ...list.filter((x) => x.to <= t)].slice(0, KEEP);
 /** The second of a clip of `length` seconds that stands at second t of the video: it goes on, and its last picture stays. */
-export const clipTime = ({ start, from }, t, length) => within(start + t - from, 0, Math.max(0, length - HOLD));
+export const clipTime = ({ start, from, skip = 0 }, t, length) => within(start + skip + t - from, 0, Math.max(0, length - HOLD));
 /** How far a picture has grown at second t: 0 to 1. */
 export const grownAt = ({ from, to }, t) => within((t - from) / (to - from), 0, 1);
 

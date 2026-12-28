@@ -149,7 +149,7 @@ export function createOverStage({ box, video, onRead = () => {}, onReady = () =>
     if (one.place === 'print') corner = hung(ctx, el, size, lay.zone, grown, whole);
     else if (one.place === 'above') {
       const up = { x: 0, y: 0, w: W, h: lay.half.clipH };
-      const fill = fillAbove(size, up, { whole, moving: one.item.moving, seconds: one.to - one.from, at: t - one.from });
+      const fill = fillAbove(size, up, { whole, moving: one.item.moving, seconds: one.of, at: one.skip + t - one.from });
       filled(ctx, el, size, up, fill.glide ? null : grown, fill);
       below(ctx, main, lay);
       corner = { x: lay.half.x, y: lay.half.top + 16 };

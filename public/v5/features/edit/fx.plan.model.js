@@ -1,7 +1,7 @@
 // The planner's input from the Edit screen's document, on the output clock, so the live picture draws the same parts as
 // the video (src/media/footage-effects.js planOn does this for the video). The times are the clock's (clock.model.js): a part
 // can start a few frames apart. Pure: the engine is handed in.
-import { insertSpan, takeTime, videoTime } from './clock.model.js';
+import { insertSpans, takeTime, videoTime } from './clock.model.js';
 import { touches } from './play.model.js';
 import { printedOn } from './fx.page.model.js';
 import { ownPage } from './fx.page.from.js';
@@ -141,7 +141,7 @@ export function previewPlan(engine, { doc, clock, pkg, settings, place: his = nu
     planned = run(replaced, eyes);
   }
   // an insert card above his head: a zoom from his eyes would push his head into it, so it aims from the crown there
-  const cards = head ? doc.inserts.map((x) => insertSpan(doc, clock, x)).filter(Boolean).map((s) => range(s.from, s.to)) : [];
+  const cards = head ? doc.inserts.flatMap((x) => insertSpans(doc, clock, x)).map((s) => range(s.from, s.to)) : [];
   const fromCrown = cards.length ? run(replaced, head.crown) : null;
   const parts = planned.parts.map((part) => {
     const high = cards.some((c) => overlaps(part, c)) ? fromCrown.parts.find((p) => p.id === part.id) : null;

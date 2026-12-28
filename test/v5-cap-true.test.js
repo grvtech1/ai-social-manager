@@ -12,7 +12,7 @@ import { measure } from '../src/media/fonts.js';
 import { seamCues, seamOf } from '../src/media/over-captions.js';
 import { layoutFrame, splitFrame } from '../src/media/slides.js';
 import { DROP, EM } from '../public/v5/features/edit/cap.sample.js';
-import { insertSpan, outputClock, pauseRules, videoTime } from '../public/v5/features/edit/clock.model.js';
+import { insertSpans, outputClock, pauseRules, videoTime } from '../public/v5/features/edit/clock.model.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { fakeVideo, ID, open, place, TAKE_ID } from './v5-edit-route-kit.js';
 import { LAY, PICTURE, PLACES } from './v5-over-fixture.js';
@@ -49,7 +49,7 @@ function finished(pkg, face, { doc, clock }) {
     return pointCues([said], captionLimits(zone, frame), clock.starts[WORDS.findIndex((w) => w.k > k)] ?? Infinity);
   }).map((cue) => ({ ...cue, ...(face ? { faceTop: face.faceTop, faceBottom: face.faceBottom } : {}) }));
   const frames = (s) => Math.round(s * 30) / 30;
-  const spans = pkg.editSettings.inserts.filter((x) => x.file.place === 'above').map((x) => insertSpan(doc, clock, x)).map(({ from, to }) => [frames(from), frames(to)]);
+  const spans = pkg.editSettings.inserts.filter((x) => x.file.place === 'above').flatMap((x) => insertSpans(doc, clock, x)).map(({ from, to }) => [frames(from), frames(to)]);
   return seamCues(cues, spans, seamOf(settings)).map((cue) => ({ start: cue.start, end: cue.end, ...captionOfAss(buildAss([cue], { settings: zone, frame }).ass) }));
 }
 

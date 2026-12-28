@@ -31,7 +31,7 @@ function player(item = CLIP, { second = 2, ...over } = {}) {
     box: () => box, video: () => ({ currentTime: second, paused: true, videoWidth: 1080, videoHeight: 1920 }), signal: new AbortController().signal,
     win: { document: { createElement: element } }, onTrouble: (id, what) => said.push([id, what]),
   });
-  const one = { key: 'k1', item, start: 0, place: 'full', from: 1, to: 3, ...over };
+  const one = { key: 'k1', item, start: 0, place: 'full', from: 1, to: 3, skip: 0, of: (over.to ?? 3) - (over.from ?? 1), ...over };
   stage.show({ list: [one], lay: LAY, outputAt: (t) => t });
   return { made, said, stage, drawn, pictures, pills, ink };
 }

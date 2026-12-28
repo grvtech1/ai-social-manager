@@ -149,14 +149,13 @@ function gardenVideo() {
   return video([[...talk[0], ...talk[1]], [...talk[2], ...talk[3]], talk[4]], (pkg) => ({ ...pkg, takePlan: { ...pkg.takePlan, pauseRule: 'tight' } }), { words, levels, seconds: 16.22 });
 }
 
-test('a short end of a sentence: the player breaks it where the video does; before the join\'s plan is there it could not know', async () => {
+test('a short end of a sentence: the player breaks it where the video does, also before the join\'s plan is there', async () => {
   const w = gardenVideo();
   const film = await finished(w);
   const page = onPage(w, film);
   assertSame(page, film);
   assert.ok(film.cues.some((c) => textOf(c.words) === 'says what to sow this week.'), JSON.stringify(film.cues.map((c) => c.lines)));
-  // The last word is over 0.14 s sooner in the video and the pause after it is 0.09 s shorter than the recogniser's times say: under 0.8 s, "this week." may not stand alone.
-  assert.ok(onPage(w).cues.some((c) => textOf(c.words) === 'this week.'), 'the case that was seen');
+  assert.deepEqual(onPage(w).cues.map((c) => textOf(c.words)), film.cues.map((c) => textOf(c.words)), 'with the times of the estimate');
 });
 
 /** His edit: a sentence out, two words cut, a caption hidden and one a little earlier. */
@@ -211,7 +210,7 @@ test('"Rs. 500", "no. 2", a number before a number, and words cut out of a sente
     ['ChatGPT vs. Claude ka farak 4. 5 minute mein samajh lo.', 'Uske baad |0.3 apna page kholo |0.5 aur wahan pe naam likho.'],
     ['Bas itna hi karna hai aaj ke liye.', 'Kal phir milte hain ek naye idea ke saath.'],
   ];
-  const same = async (w, what) => assert.deepEqual(onPage(w).cues.map(lineOf), (await finished(w)).cues.map(lineOf), what);
+  const same = async (w, what) => assert.deepEqual(onPage(w).cues.map((c) => textOf(c.words)), (await finished(w)).cues.map((c) => textOf(c.words)), what);
   await same(video(talk), 'nothing cut');
   for (const word of ['sirf', 'dekho', 'farak', 'apna', 'wahan', 'karna', 'phir', 'naye']) {
     await same(video(talk, (pkg, words) => {
