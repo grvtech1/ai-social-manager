@@ -15,7 +15,7 @@ import { suggestPlaces } from '../public/v5/features/edit/fx.suggest.model.js';
 const engine = { planFootage, effects: effectsFrom(RECIPES), recipes: RECIPES, numbersIn };
 
 /** Sentences said one after another, 0.4 s a word, 0.5 s between sentences. `gap`: a longer pause before a sentence. */
-function video(points, { effects = [], inserts = [], popups = [], pageWords = null, mark = null } = {}) {
+function video(points, { effects = [], inserts = [], popups = [], pageWords = null, mark = null, shown = [] } = {}) {
   const words = [];
   const lines = [];
   let t = 0.4;
@@ -38,7 +38,7 @@ function video(points, { effects = [], inserts = [], popups = [], pageWords = nu
     ...(point.page ? { broll: { kind: 'page', assetId: 'ast_page', ...(mark ? { page: { marks: [{ text: mark }] } } : {}) } } : {}),
   }));
   const pkg = { takePlan: { engine: 'lines', lines }, scenes, presenter: { layout: 'face' }, editSettings: { effects, inserts } };
-  const doc = buildDoc({ pkg, take: { id: 'take1', words }, rules: pauseRules() });
+  const doc = buildDoc({ pkg, take: { id: 'take1', words }, rules: pauseRules(), captionLines: { lines: shown } });
   const clock = outputClock(doc, { rules: pauseRules() });
   const pageData = pageWords ? { ast_page: { width: 1080, height: 1920, css: { w: 1080 }, words: pageWords.split(' ').map((w, i) => [w, 100 + (i % 5) * 150, 300 + Math.floor(i / 5) * 60, 130, 40, 0]) } } : {};
   const input = { doc, clock, pkg, settings: { presenter: {} }, pageData, popups };
@@ -115,6 +115,15 @@ test('a year, a version and a list position are not numbers that must land; a sa
   assert.deepEqual(brief(numbers('we sold 5 lakh of these seeds.')), [['stamp', '5 lakh']]);
   assert.deepEqual(brief(numbers('it takes paanch hazaar drops a day.')), [['stamp', 'paanch hazaar']]);
   assert.equal(numbers('it takes paanch hazaar drops a day.')[0].params.word, 'PAANCH HAZAAR', 'as he says it, never converted');
+});
+
+test('a number he corrected in the caption is offered as he corrected it', () => {
+  const points = [{ sentences: ['Seeds sleep inside tiny brown shells all winter long.'] }, { sentences: [`${FILLER}.`, 'they found 14 bag in there.', `${FILLER}.`] }];
+  const text = 'they found 140 bug in there.';
+  const got = suggest(video(points, { shown: [{ id: 'l3', text, said: points[1].sentences[1], mark: '140 bug' }] })).filter((s) => s.kind === 'number');
+  assert.deepEqual(got.map((s) => [s.effect, s.params.word]), [['stamp', '140']]);
+  const popped = { shown: [{ id: 'l3', text, said: points[1].sentences[1], mark: '140 bug' }], popups: [{ sceneId: 's2', word: '140' }] };
+  assert.deepEqual(suggest(video(points, popped)).filter((s) => s.kind === 'number'), [], 'the video pops it up already');
 });
 
 test('a number too long for the stamp gets a small zoom instead', () => {

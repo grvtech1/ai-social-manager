@@ -2,13 +2,14 @@
 // sentence-level SRT/VTT files for platform upload and accessibility.
 import { measure, wrapText, hasDevanagari } from './fonts.js';
 import { W, H } from './slides.js';
-import { CAPTION_OUTLINE, CAPTION_SHADOW, CAPTION_SPACING, captionFontSize, captionLineWidth, captionPlacement } from '../../public/v5/features/edit/cap.rule.js';
+import { CAPTION_OUTLINE, CAPTION_POP, CAPTION_SHADOW, CAPTION_SPACING, captionFontSize, captionLineWidth, captionPlacement, captionRoom } from '../../public/v5/features/edit/cap.rule.js';
+import { breakWords, evenLines, litTimes } from '../../public/v5/features/edit/cap.breaks.js';
 
 // Where a caption stands, how wide its lines are and which short ones are joined: the player of the Edit screen reads the same rule.
 export { CAPTION_OUTLINE, CAPTION_SHADOW, CAPTION_SPACING, captionFontSize, captionLineWidth, captionPlacement, mergeShortCues, MIN_CUE, reachesYourHalf } from '../../public/v5/features/edit/cap.rule.js';
 
-// Invalidates masters made before measured face clearance and scaled glyph-block fitting.
-export const CAPTION_LAYOUT_VERSION = 3;
+// A video made with an older version is made fresh: 4 = where a caption breaks (cap.breaks.js), what the pop-ups say and that his own effects win over them.
+export const CAPTION_LAYOUT_VERSION = 4;
 
 const words = (t) => String(t).split(/\s+/).filter(Boolean);
 // Reading speed above which a caption is named as too fast (characters a second, spaces aside):
@@ -21,51 +22,14 @@ const keyOf = (t) => String(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 // Noto Sans Devanagari Bold. Lines are measured in the same weight, with room left for the letter spacing.
 const CAPTION_WEIGHT = 800;
 
-const SENTENCE_END = /[.!?…]["'’)]*$/;
-
-/**
- * Split narration into display chunks of ≤ maxWords words. With `fitsLine`, a chunk is closed
- * before it would wrap, so burned-in captions stay on one line whenever a word allows it.
- * Chunks follow the sentences: a sentence end always closes the chunk, and the word that ends
- * a sentence may join a full chunk (one extra word, if it fits) rather than open the next
- * caption on its own in front of another sentence.
- */
-export function chunkNarration(narration, { maxWords, maxCharsPerLine, maxLines, fitsLine = null }) {
-  const out = [];
-  let current = [];
-  const fits = (text) => (fitsLine ? fitsLine(text) : text.length <= maxCharsPerLine * maxLines);
-  const flush = () => {
-    if (current.length) out.push(current.join(' '));
-    current = [];
-  };
-  for (const w of words(narration)) {
-    const candidate = [...current, w].join(' ');
-    const tooWide = !fits(candidate);
-    const closes = SENTENCE_END.test(w);
-    if (current.length && (current.length >= maxWords + (closes ? 1 : 0) || tooWide)) flush();
-    current.push(w);
-    if (closes || (/[:;,]$/.test(w) && current.length >= 2)) flush();
-  }
-  flush();
-  // A sentence's last word alone on screen flashes by and reads as a fragment ("milega."): it
-  // takes the word before it along, when that word is in the same sentence and the pair fits.
-  return out.reduce((acc, chunk) => {
-    const prev = acc.at(-1);
-    const prevWords = prev ? prev.split(' ') : [];
-    const lone = !chunk.includes(' ') && SENTENCE_END.test(chunk);
-    if (!lone || prevWords.length < 2 || SENTENCE_END.test(prev) || /[:;,]$/.test(prev)) return [...acc, chunk];
-    const pair = `${prevWords.at(-1)} ${chunk}`;
-    return fits(pair) ? [...acc.slice(0, -1), prevWords.slice(0, -1).join(' '), pair] : [...acc, chunk];
-  }, []);
-}
-
 /** true when `text` fits the caption area in at most `maxLines` lines (as buildAss wraps it). */
 export const cueFitter = (settings, frame, maxLines) => (text) => !wrapText(text, { size: captionFontSize(settings), weight: CAPTION_WEIGHT, maxWidth: captionLineWidth(settings, frame), maxLines }).overflow;
 
-export function lineFitter(settings, frame) {
-  const size = captionFontSize(settings);
-  const max = Math.min(captionLineWidth(settings, frame), settings.production.captions.maxCharsPerLine * size * 0.62);
-  return (text) => measure(text, size, CAPTION_WEIGHT) <= max;
+/** What the rule of the breaks (cap.breaks.js) asks about these settings: how wide a text is, the room of a line, up to where a caption is kept on one line, and his limits. */
+export function captionLimits(settings, frame, lines = settings.production.captions.maxLines) {
+  const { maxCharsPerLine, maxWordsPerChunk } = settings.production.captions;
+  const [size, room] = [captionFontSize(settings), captionRoom(settings, frame)];
+  return { width: (text) => measure(text, size, CAPTION_WEIGHT), room, oneLine: Math.min(room, maxCharsPerLine * size * 0.62), lines, maxWords: maxWordsPerChunk };
 }
 
 /** Distribute a scene's speech time over chunks by character weight (plus a per-word beat). */
@@ -79,6 +43,23 @@ export function timeChunks(chunks, start, speechDuration) {
     t += d;
     return cue;
   });
+}
+
+const USUAL_PACE = 16; // letters a second, and two for each word: about two and a half words
+/** The words of a text one right after the other, each as long as its letters ask; without the seconds it takes, at a usual pace. */
+export const timeWords = (text, start = 0, seconds = words(text).reduce((sum, w) => sum + w.length + 2, 0) / USUAL_PACE) => timeChunks(words(text), start, seconds);
+
+/** A script's words with the times measured for them: one for one, or spread over them when there are more or fewer. */
+export function timedAs(text, times) {
+  const all = words(text);
+  const at = (i) => times[Math.min(times.length - 1, Math.floor((i * times.length) / all.length))];
+  return all.map((word, i) => ({ text: word, start: at(i).start, end: at(i).end }));
+}
+
+/** The captions of a point: parts = its words in the runs that no caption may cross. Each word is lit long enough to be seen. */
+export function pointCues(parts, limits, sceneEnd) {
+  const groups = parts.flatMap((part) => breakWords(litTimes(part), limits));
+  return wordTimedCues(groups.map(joinText), groups.flat(), sceneEnd);
 }
 
 /**
@@ -102,11 +83,13 @@ export function wordTimedCues(chunks, sceneWords, sceneEnd) {
 
 /**
  * The words a caption colours as key terms: the script's pop-up words (each beat's word) and every
- * number, compared without case or punctuation. An empty set when there are none.
+ * number, also one he typed into a caption, compared without case or punctuation. An empty set when there are none.
  */
 export function captionKeyTerms(pkg) {
   const beatWords = (pkg.scenes ?? []).flatMap((s) => (s.beats ?? []).flatMap((b) => words(b.word ?? '')));
-  const numbers = (pkg.scenes ?? []).flatMap((s) => words(s.narration ?? '').filter((w) => /\p{N}/u.test(w)));
+  const { lines, cues } = pkg.editSettings?.captions ?? {};
+  const texts = [...(pkg.scenes ?? []).map((s) => s.narration), ...[...(lines ?? []), ...(cues ?? [])].map((c) => c.text)];
+  const numbers = texts.flatMap((text) => words(text ?? '').filter((w) => /\p{N}/u.test(w)));
   return new Set([...beatWords.filter((w) => keyOf(w).length >= 3), ...numbers].map(keyOf).filter(Boolean));
 }
 
@@ -164,31 +147,12 @@ function highlightStyleLines(style, { fontName, fontSize, bold, active, marginL,
   return [];
 }
 
-/** Wrap words into lines of ≤ 42 characters (a single longer word gets its own line). */
-const wrapLines = (ws) => ws.reduce((lines, w) => {
-  const last = lines.at(-1);
-  return last && joinText([...last, w]).length <= LINE_CHARS ? [...lines.slice(0, -1), [...last, w]] : [...lines, [w]];
-}, []);
+/** Subtitle files: whole sentences, or pieces of them by the same rule, on at most two lines of 42 characters. */
+const SUBTITLE = Object.freeze({ width: (text) => text.length, room: LINE_CHARS, oneLine: Infinity, lines: 2, maxWords: 14, longest: 6 });
+const subtitles = (ws) => breakWords(litTimes(ws), SUBTITLE).map((group) => ({ start: group[0].start, end: group.at(-1).end, text: evenLines(group, SUBTITLE).map(joinText).join('\n') }));
 
-/**
- * SRT/VTT cues from what was actually said, the way a subtitler breaks them: at most two lines
- * of 42 characters, a new cue at each sentence end, and at a comma once a cue is half full —
- * so no cue overflows into a one-word orphan. Every word is kept.
- */
-export function spokenSentenceCues(spokenScenes) {
-  const toCue = (group) => ({ start: group[0].start, end: group.at(-1).end, text: wrapLines(group).map(joinText).join('\n') });
-  return spokenScenes.flatMap((ws) => {
-    const groups = ws.reduce((acc, w) => {
-      const open = acc.at(-1);
-      // Start a new cue when the open one is closed, or when this word would need a third line.
-      const group = open && !open.closed && wrapLines([...open.words, w]).length <= 2 ? { words: [...open.words, w] } : null;
-      const next = group ?? { words: [w] };
-      const closed = /[.!?…]["'’)]*$/.test(w.text) || (/[,;:]$/.test(w.text) && joinText(next.words).length >= 35);
-      return [...(group ? acc.slice(0, -1) : acc), { ...next, closed }];
-    }, []);
-    return groups.map((g) => toCue(g.words));
-  });
-}
+/** SRT/VTT cues from what was actually said; no cue holds words of two scenes. Every word is kept. */
+export const spokenSentenceCues = (spokenScenes) => spokenScenes.flatMap(subtitles);
 
 function srtTime(s) {
   const ms = Math.max(0, Math.round(s * 1000));
@@ -206,27 +170,8 @@ export function toVtt(cues) {
   return `WEBVTT\n\n${cues.map((c) => `${srtTime(c.start).replace(',', '.')} --> ${srtTime(c.end).replace(',', '.')}\n${c.text}\n`).join('\n')}`;
 }
 
-/** Sentence-level cues (≤ 2 lines of 42 chars) for SRT/VTT export. */
-export function sentenceCues(sceneTimings) {
-  const cues = [];
-  for (const sc of sceneTimings) {
-    const sentences = (sc.narration.match(/[^.!?]+[.!?]*/g) ?? [sc.narration]).map((s) => s.trim()).filter(Boolean);
-    const pieces = sentences.flatMap((s) => (s.length <= 84 ? [s] : chunkNarration(s, { maxWords: 14, maxCharsPerLine: 42, maxLines: 2 })));
-    for (const cue of timeChunks(pieces, sc.start, sc.speech)) {
-      const lines = [];
-      let line = '';
-      for (const w of words(cue.text)) {
-        if ((line + ' ' + w).trim().length > 42 && line) {
-          lines.push(line);
-          line = w;
-        } else line = `${line} ${w}`.trim();
-      }
-      lines.push(line);
-      cues.push({ ...cue, text: lines.slice(0, 2).join('\n') });
-    }
-  }
-  return cues;
-}
+/** The same for a script without measured words: each word as long as its letters ask. */
+export const sentenceCues = (sceneTimings) => sceneTimings.flatMap((sc) => subtitles(timeWords(sc.narration, sc.start, sc.speech)));
 
 export const assTime = (s) => {
   const cs = Math.max(0, Math.round(s * 100));
@@ -316,10 +261,10 @@ export const captionPositionTag = (placement) => placement.positioned ? `{\\an2\
 /**
  * Build the ASS file. Each chunk is pre-wrapped with our own measurement so the layout is
  * exactly what QC checked; `keyTerms` (captionKeyTerms()) are coloured in the captions' key
- * colour, the word being spoken in their active colour. Returns {ass, issues} where issues lists
- * chunks that do not fit.
+ * colour, the word being spoken in their active colour. `byHand`: captions he typed as a list keep
+ * the lines they always had. Returns {ass, issues} where issues lists chunks that do not fit.
  */
-export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight = 0 }) {
+export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight = 0, byHand = false }) {
   const cap = settings.production.captions;
   const capColors = cap.colors;
   const fontSize = captionFontSize(settings);
@@ -339,7 +284,9 @@ export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight 
   const highlight = cap.highlightStyle ?? 'colour';
   const shown = (t) => (keyTerms?.has(keyOf(t)) ? `{\\c${key}}${assEscape(t)}{\\c${normal}}` : assEscape(t));
   const events = cues.flatMap((c, i) => {
-    const wrapped = wrapText(c.text, { size: fontSize, weight: CAPTION_WEIGHT, maxWidth, maxLines: cap.maxLines });
+    const filled = wrapText(c.text, { size: fontSize, weight: CAPTION_WEIGHT, maxWidth, maxLines: cap.maxLines });
+    const even = !byHand && !filled.overflow && !/[\r\n]/.test(c.text);
+    const wrapped = even ? { ...filled, lines: evenLines(words(c.text).map((text) => ({ text })), captionLimits(settings, frame)).map(joinText) } : filled;
     if (/[\r\n]/.test(c.text) && String(c.text).split(/\r?\n/).some(line => !line.trim())) issues.push({ index: i, text: c.text, reason: 'an explicit caption line is empty; remove the extra line break' });
     if (wrapped.overflow) issues.push({ index: i, text: c.text, reason: 'does not fit the caption area' });
     // Measured speech (your recordings) is allowed to run a little faster than estimated chunks.
@@ -350,7 +297,7 @@ export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight 
     const lineWords = wrapped.lines.map((l) => words(l));
     const all = lineWords.flat();
     // A caption may sit at its own height (a split point in a face-first video: on the seam); 0 = the style's.
-    const visualScale = cap.popScale ? 1.08 : 1;
+    const visualScale = cap.popScale ? CAPTION_POP : 1;
     const widthAtSize = size => Math.max(...wrapped.lines.map(line => (measure(line, size, CAPTION_WEIGHT) + Math.max(0, line.length - 1) * CAPTION_SPACING) * visualScale));
     const placement = captionPlacement(c, { settings, frame, fontSize, lineCount: wrapped.lines.length, scale: visualScale, widthAtSize, headerHeight });
     if (placement.fallback) fallbacks.push({ index: i, mode: placement.fallback, headerHeight: placement.headerHeight, top: placement.bottom - placement.height, bottom: placement.bottom, fontSize: placement.fontSize });
@@ -379,7 +326,7 @@ export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight 
     });
   });
   const requiredHeader = Math.max(headerHeight, ...fallbacks.map(f => f.headerHeight || 0));
-  if (requiredHeader > headerHeight) return buildAss(cues, { settings, frame, keyTerms, headerHeight: requiredHeader });
+  if (requiredHeader > headerHeight) return buildAss(cues, { settings, frame, keyTerms, headerHeight: requiredHeader, byHand });
   const marginV = H - frame.captionBottom; // split screens: the caption sits on the seam
   const marginL = settings.production.safeArea.left;
   const marginR = settings.production.safeArea.right;

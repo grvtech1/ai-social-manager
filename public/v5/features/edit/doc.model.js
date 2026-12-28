@@ -62,11 +62,21 @@ const cutRangesOf = (plan, takeId) => (plan?.wordCuts ?? []).find((x) => x.takeI
 const speedRangesOf = (plan, takeId) => (plan?.speedRanges ?? []).filter((r) => r.takeId === takeId);
 
 /**
- * { pkg, take: { id, words: [{ text, start, end }] } | null, rules: { long, keep } } -> the frozen document:
- * { takeId, words: [{ i, text, start, end, cut, kept, line, insert, speed (its part's own speed, or null), part (which speed range it is in, or null) }], lines: [{ k, id, kind: 'kept'|'dropped'|'retake', words }],
+ * What a sentence's caption shows on each heard word that is not cut: Map(word number -> text). A word of the caption stands on the heard word it begins on; '' where none begins.
+ * row: { text, at? } of captionLines (src/content/caption-lines.js); without times its words stand one for one.
+ */
+function shownOn(row, spoken) {
+  const texts = row.text.split(/\s+/).filter(Boolean);
+  const on = texts.map((_, j) => (row.at ? Math.max(0, spoken.findLastIndex((w) => w.start <= row.at[j][0] + EPS)) : Math.min(j, spoken.length - 1)));
+  return new Map(spoken.map((w, n) => [w.i, texts.filter((_, j) => on[j] === n).join(' ')]));
+}
+
+/**
+ * { pkg, take: { id, words: [{ text, start, end }] } | null, rules: { long, keep }, captionLines? } -> the frozen document:
+ * { takeId, words: [{ i, text, shown (what his caption says on it, where that is something else), start, end, cut, kept, line, insert, speed (its part's own speed, or null), part (which speed range it is in, or null) }], lines: [{ k, id, kind: 'kept'|'dropped'|'retake', words }],
  *   pauses: [{ afterWord, seconds, saved }], inserts: [{ n, ...insert, allCut }], cutRanges, counts: { all, cuts, inserts }, stale, rules }.
  */
-export function buildDoc({ pkg, take, rules }) {
+export function buildDoc({ pkg, take, rules, captionLines = null }) {
   const plan = pkg?.takePlan ?? null;
   const takeId = take?.id ?? null;
   const raw = Array.isArray(take?.words) ? take.words : [];
@@ -78,10 +88,16 @@ export function buildDoc({ pkg, take, rules }) {
   const insertOf = (i) => insertsRaw.findIndex((x) => i >= x.fromWord && i <= x.toWord) + 1;
   const grouped = groupLines(raw, lines);
   const lineOf = new Map(grouped.flatMap((l) => l.words.map((i) => [i, l])));
+  const isCut = (i) => cutRanges.some((r) => i >= r.firstWord && i <= r.lastWord);
+  const shown = new Map((captionLines?.lines ?? []).filter((row) => row.text && !row.hide).flatMap((row) => {
+    const line = grouped.find((l) => l.kind === 'kept' && l.id === row.id);
+    return [...shownOn(row, (line?.words ?? []).filter((i) => !isCut(i)).map((i) => ({ i, start: Number(raw[i].start) })))];
+  }));
   // Everything that depends on the cuts (cut, kept, pause chips, all-cut inserts, the counts) is set by withCuts, here and for a predicted cut alike.
   const words = raw.map((w, i) => {
     const l = lineOf.get(i);
-    return { i, text: String(w.text ?? ''), start: Number(w.start), end: Number(w.end), cut: false, est: w.est === true /* time not measured: the server refuses to cut it */, kept: false, line: l?.k ?? -1, insert: insertOf(i), speed: speedRanges[partOf(i)]?.speed ?? null, part: partOf(i) < 0 ? null : partOf(i) };
+    const text = String(w.text ?? '');
+    return { i, text, ...((shown.get(i) ?? text) === text ? {} : { shown: shown.get(i) }), start: Number(w.start), end: Number(w.end), cut: false, est: w.est === true /* time not measured: the server refuses to cut it */, kept: false, line: l?.k ?? -1, insert: insertOf(i), speed: speedRanges[partOf(i)]?.speed ?? null, part: partOf(i) < 0 ? null : partOf(i) };
   });
   const stale = [...cutRanges, ...speedRanges].map((r) => [r.firstWord, r.lastWord, r.from, r.to]).concat(insertsRaw.map((x) => [x.fromWord, x.toWord, x.from, x.to]))
     .some(([a, b, f, t]) => !fits(raw, a, b, f, t));

@@ -44,6 +44,20 @@ test('the words the video pops up by itself come with their point; nothing is di
   assert.ok(got.data.popups.every((p) => p.sceneId !== v.scenes[0].id || v.scenes[0].role !== 'hook'));
 });
 
+test('the words the video pops up are those its captions show, as he corrected them', async () => {
+  const db = freshDb('fx-suggest-shown');
+  const item = createContentItem(db, { title: 'Seeds', series: 'ai-in-30', pillar: 'tutorial' });
+  const made = makePackage();
+  const id = made.scenes[1].id;
+  const heard = 'They found 14 bag in there.';
+  const scenes = made.scenes.map((s) => (s.id === id ? { ...s, narration: heard, beats: undefined, delivery: undefined } : s));
+  const lines = [{ id: `${id}:0`, sceneId: id, text: heard, status: 'kept', takeId: 'ast_t', start: 1, end: 3, why: 'found' }];
+  const edit = { lineId: lines[0].id, was: heard, from: heard, text: 'They found 140 bug in there.' };
+  addVersion(db, item.id, { ...made, scenes, takePlan: { engine: 'lines', madeAt: '2026-12-28T00:00:00Z', by: 'test', pieces: [], points: [], lines }, editSettings: { captions: { lines: [edit] } } }, { createdBy: 'test' });
+  const got = await appFor(db)('GET', `/api/content/${item.id}/editor/effects/suggest`);
+  assert.deepEqual(got.data.popups.filter((p) => p.sceneId === id).map((p) => p.word), ['140']);
+});
+
 test('No thanks is one audit row, stays for another day, and makes no version', async () => {
   const v = video('fx-suggest-2');
   const rows = () => v.db.get("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'editor.effects.dismiss'").n;

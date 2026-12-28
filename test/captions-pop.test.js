@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildAss, chunkNarration } from '../src/media/captions.js';
+import { buildAss } from '../src/media/captions.js';
 import { loadSettings, defaultSettings } from '../src/core/settings.js';
 import { ffmpeg, ffmpegVersion } from '../src/media/ffmpeg.js';
 import { paths } from '../src/config.js';
@@ -85,28 +85,7 @@ test('buildAss pop: estimated word times (no wordTimes) — each event has the s
   for (const l of lines) assert.ok(l.includes('\\fscx108'), `estimated pop in: ${l.slice(-60)}`);
 });
 
-// --- maxWordsPerChunk 2 ---
-
-test('maxWordsPerChunk 2: two words a chunk, three only when the third ends the sentence; no word lost or reordered', () => {
-  // chunkNarration never leaves a sentence's last word alone on screen ("hoga."): it rides with the two before it.
-  const text = 'Dekho yaar kal kya hoga. Aur phir batao kya hua?';
-  const chunks = chunkNarration(text, { maxWords: 2, maxCharsPerLine: 24, maxLines: 2 });
-  for (const c of chunks) {
-    const wc = c.trim().split(/\s+/).length;
-    assert.ok(wc <= 2 || (wc === 3 && /[.?!।]$/.test(c)), `"${c}" has ${wc} words`);
-  }
-  assert.ok(chunks.some((c) => c.split(/\s+/).length === 2), 'two-word chunks are the norm');
-  assert.equal(chunks.join(' '), text, 'no words lost or reordered');
-});
-
-test('maxWordsPerChunk 2: Hinglish with Devanagari chunks correctly and timing is intact', () => {
-  const text = 'मुझे यहाँ देखो अब और सोचो';
-  const chunks = chunkNarration(text, { maxWords: 2, maxCharsPerLine: 24, maxLines: 2 });
-  for (const c of chunks) {
-    assert.ok(c.trim().split(/\s+/).length <= 3, `"${c}" must be ≤ 3 words`);
-  }
-  assert.equal(chunks.join(' '), text, 'all Devanagari words kept, none split');
-});
+// --- maxWordsPerChunk 2 --- (what it does to the captions: test/cap-breaks.test.js)
 
 test('default maxWordsPerChunk is 2', () => {
   const s = defaultSettings();

@@ -63,6 +63,24 @@ test('every command is one the server takes', () => {
   assert.equal(pkg.editSettings.effects[0].params.word, 'CHATGPT');
 });
 
+test('a new stamp prints the word his caption shows there, not the one he was heard saying', () => {
+  // he says "Fix number one likho." (words 13 to 17, 16 is cut)
+  const shownAs = (row) => buildDoc({ pkg: PKG, take: TAKE, rules: RULES, captionLines: { lines: [{ id: 'l3', said: 'Fix number one likho.', ...row }] } });
+  const one = shownAs({ text: 'Fix 28 September likho.', mark: '28 September' });
+  const over = (first, last) => targetOf(one, PKG, { from: first, to: last });
+  assert.equal(stampWord(one, over(13, 17)), 'SEPTEMBER');
+  assert.equal(stampWord(one, over(14, 14)), '28');
+  assert.equal(addCommand(one, 'stamp', over(15, 15)).params.word, 'SEPTEMBER');
+  assert.equal(addCommand(one, 'wallword', over(15, 15)).params.word, 'SEPTEMBER');
+  assert.equal(wordsText(one, 13, 15), 'Fix number one', 'the text of the talk stays as heard');
+  // the server names the times where the words do not stand one for one: "140 bugs" is said on "number"
+  const [a, b] = [TAKE.words[14], TAKE.words[15]];
+  const two = shownAs({ text: 'Fix 140 bugs likho.', mark: '140 bugs', at: [[TAKE.words[13].start, TAKE.words[13].end], [a.start, a.start + 0.14], [a.start + 0.14, b.end], [TAKE.words[17].start, TAKE.words[17].end]] });
+  assert.equal(stampWord(two, targetOf(two, PKG, { from: 14, to: 14 })), 'BUGS');
+  assert.equal(stampWord(two, targetOf(two, PKG, { from: 15, to: 15 })), 'BUGS', 'a word that is still being said there');
+  assert.equal(stampWord(shownAs({ text: 'Fix 28 September likho.', mark: '28 September', hide: true }), over(14, 15)), 'NUMBER', 'a hidden caption shows nothing');
+});
+
 test('the same effect on the same words, and a thirteenth, are refused with a sentence', () => {
   const pkg = withEffects([fx('fx1', 'zoom', 4, 5)]);
   const target = targetOf(doc, pkg, { from: 5, to: 6 });

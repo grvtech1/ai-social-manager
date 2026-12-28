@@ -3,6 +3,7 @@
 // from the code before the switch existed). A card is drawn only for a version that is not approved or scheduled
 // (cardsAllowed). Heavy checks (a real render, the decoded frames) are the trace: test/editor-insert-trace.test.js.
 // The recorded fingerprints were taken again on 26 Dec: the scenario says "about 3.5", and such a number no longer counts up (fingerprintFixes, pops).
+// And on 28 Dec: the captions break by a new rule (CAPTION_LAYOUT_VERSION 4); with version 3 the old ones still come out.
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';

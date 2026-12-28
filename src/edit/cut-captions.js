@@ -3,8 +3,8 @@
 // (`unsaid`, read by src/edit/captions.js).
 //
 // The rule: a script word is not shown only when the heard words it lines up with (or, when it was not heard, the two
-// around it, inside one and the same cut) were cut by him and their sound is in no part of the joined clip. In doubt it
-// is shown: a word that is said and not shown is the worse fault.
+// around it, inside one and the same cut) were cut by him and the join made that cut. In doubt it is shown: a word that
+// is said and not shown is the worse fault.
 import { lineUp, saidTexts, scriptWordsOf } from './captions.js';
 import { tokenSim, tokensOf } from './tokens.js';
 import { MIN_SIM } from './align.js';
@@ -15,16 +15,17 @@ const EDGE = 0.05;
 
 /**
  * The take's words of one told line, each with `cut`: null while it is said, else the number of the unbroken run of cut
- * words it is in. Cut means: inside a cut whose saved times are still its words' (else the join does not apply it), AND
- * its middle in no part of the clip (a cut the join could not make leaves the sound in).
+ * words it is in. Cut means: inside a cut whose saved times are still its words' (else the join does not apply it), and
+ * that no one piece of the clip plays from end to end (a cut the join could not make leaves the sound in). A piece that
+ * runs a little into the cut only lets the word before it ring out.
  */
 function heardOf(told, words, ranges, segments, shift) {
-  const fitting = ranges.filter((r) => fitsWords(words, r.firstWord, r.lastWord, r.from, r.to));
-  const inClip = (w) => segments.some((s) => s.takeId === told.takeId && (w.start + w.end) / 2 + shift >= s.in && (w.start + w.end) / 2 + shift <= s.out);
+  const inClip = (r) => segments.some((s) => s.takeId === told.takeId && s.in <= r.from + shift + EDGE && s.out >= r.to + shift - EDGE);
+  const made = ranges.filter((r) => fitsWords(words, r.firstWord, r.lastWord, r.from, r.to) && !inClip(r));
   let run = 0;
   let was = false;
   return words.map((w, i) => ({ w, i })).filter(({ w }) => w.start >= told.start - EDGE && w.start <= told.end + EDGE).map(({ w, i }) => {
-    const gone = fitting.some((r) => i >= r.firstWord && i <= r.lastWord) && !inClip(w);
+    const gone = made.some((r) => i >= r.firstWord && i <= r.lastWord);
     if (gone && !was) run += 1;
     was = gone;
     return { text: w.text, start: w.start, end: w.end, cut: gone ? run : null };
