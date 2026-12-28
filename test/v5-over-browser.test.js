@@ -57,6 +57,26 @@ const COVERED = (word) => `(() => {
 const COLOUR = (x, y) => `(() => { const c = document.querySelector('.ov-canvas'); if (!c || c.hidden) return null; const [r, g, b, a] = c.getContext('2d').getImageData(${x} * c.width / 1080, ${y} * c.height / 1920, 1, 1).data; return a ? [r, g, b] : null; })()`;
 const near = (got, want, by = 30) => Array.isArray(got) && got.every((v, i) => Math.abs(v - want[i]) <= by);
 
+/** How many rows of the video the second picture has to go up to lie on the first one: both the upper half of a frame, compared at a quarter of their size. */
+async function rowsApart(first, second) {
+  const [W, H] = [270, 240]; // rows 0 to 960: under them lies the dark band of the caption
+  const read = async (file) => {
+    const raw = `${file}.raw`;
+    await ffmpeg(['-i', file, '-vf', `scale=1080:1920,crop=1080:960:0:0,scale=${W}:${H}:flags=area,format=gray`, '-f', 'rawvideo', raw]);
+    const picture = fs.readFileSync(raw);
+    fs.rmSync(raw);
+    return picture;
+  };
+  const [a, b] = [await read(first), await read(second)];
+  const off = (dy) => { // the mean difference over the rows both have
+    let sum = 0;
+    for (let y = 30; y < H - 30; y += 1) for (let x = 0; x < W; x += 1) sum += Math.abs(a[y * W + x] - b[(y + dy) * W + x]);
+    return sum;
+  };
+  const rows = Array.from({ length: 61 }, (_, k) => k - 30);
+  return 4 * rows.reduce((best, dy) => (off(dy) < off(best) ? dy : best), 0);
+}
+
 test('a file of his over his words, on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
   const { page, seed } = await startKit(t, { prepare });
   const { evalJs, wait } = page;
@@ -335,6 +355,45 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
     await wait(`!document.querySelector('#e-video').paused`);
     await seen('changed-1440');
     await wait(`document.querySelector('#e-video').paused`, 20_000);
+  });
+
+  await t.test('a tall picture above him: the panel says which place suits it, and the player moves it down as the section of the video does', { skip: !SHOTS }, async (t) => {
+    const word = await wordOf(2, 0);
+    await select(word, 11);
+    await click(page, '.esel [data-sel="over"]');
+    await click(page, file('list'));
+    await says('It stands over these words now.');
+    await wait(`document.querySelector('.ovp')?.textContent.includes('This picture is tall: "Fills the picture" shows it best. Above you it goes slowly from its top to its end.')`, 30_000);
+    await click(page, '.ovp [data-ov-place="above"]');
+    await stands('above');
+    await saved();
+    await calm(1440, word, 'a tall picture at 1440');
+    await seen('tall-1440');
+    await still();
+    const db = openDatabase(paths.db);
+    try {
+      const { rev } = getEditorDraft(db, seed.contentId);
+      const section = await renderEditorWindowPreview({ db, secrets: null, settings: getSettings(db), contentId: seed.contentId, rev, from: WORDS[word].start });
+      const made = path.join(paths.media, seed.contentId, 'window-preview', `${section.key}.mp4`);
+      const pairs = [];
+      for (const at of [0.4, 1.6, 2.2, 2.8, 3.9]) {
+        await evalJs(`document.querySelector('#e-video').currentTime = ${WORDS[word].start + at}`);
+        await wait(`!document.querySelector('#e-video').seeking`);
+        await sleep(300);
+        const [live, video] = ['live', 'video'].map((name) => path.join(SHOTS, `tall-${at}-${name}.png`));
+        fs.writeFileSync(live, Buffer.from((await evalJs(`document.querySelector('.ov-canvas').toDataURL('image/png')`)).split(',')[1], 'base64'));
+        await ffmpeg(['-ss', String(at), '-i', made, '-frames:v', '1', video]);
+        const apart = await rowsApart(live, video);
+        t.diagnostic(`${at} s after its first word: ${apart} rows between the player and the video`);
+        assert.ok(Math.abs(apart) <= 12, `${at} s: ${apart} rows apart`); // a frame of the way is up to 12 rows
+        pairs.push(live, video);
+      }
+      await ffmpeg([...pairs.flatMap((f) => ['-i', f]), '-filter_complex', `${pairs.map((_, i) => `[${i}:v]scale=216:384,setsar=1[p${i}]`).join(';')};${pairs.map((_, i) => `[p${i}]`).join('')}hstack=${pairs.length}`, '-frames:v', '1', path.join(SHOTS, 'tall-player-and-video.png')]);
+      for (const f of pairs) fs.rmSync(f);
+    } finally { db.close(); }
+    await click(page, '.ovp [data-ov-do="off"]');
+    await wait(`document.querySelector('.ovp') === null`);
+    await saved();
   });
 
   for (const width of [1280, 1100, 760, 390, 320]) {
