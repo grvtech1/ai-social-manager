@@ -29,7 +29,7 @@ test('a long name whose model is not on this PC does not turn into the short wor
 test('a denied word names no object', () => {
   all([
     'Yeh tool nahi', 'Yeh tool nahi hai', 'Koi scam nahi', 'koi scam ya fraud nahin hai', 'Yeh security camera nahi hai', 'koi software install nahi karna',
-    'Laptop pe nahi, phone pe', 'link pe click mat karo', 'yeh tool mat lo', 'bina password ke chalta hai', 'bina kisi extra software ke', 'password ke bina chalta hai',
+    'Laptop pe nahi, phone pe', 'link pe click mat karo', 'yeh tool mat lo', 'yeh scam to nahi hai', 'mehenga software nahi chahiye', 'Security camera ki zaroorat nahi', 'You do not need a laptop', 'bina password ke chalta hai', 'bina kisi extra software ke', 'password ke bina chalta hai',
     'This is not a scam', "This isn't a scam", 'This isn’t a scam', 'no scam or fraud here', 'never secure', 'without a laptop', 'यह scam नहीं है', 'बिना password के',
   ].map((line) => [line, null]));
 });
@@ -51,7 +51,14 @@ test('a denial reaches only its own word: the other words of the line still coun
   ]);
 });
 
-test('a warning not to give a thing away is about that thing', () => {
+test('what is denied of a thing is not the thing itself', () => {
+  all([
+    ['Parcel nahi aaya', 'cardboard_box_01'],
+    ['Bug nahi mila', 'classic_laptop'],
+    ['Deadline mat bhoolo', 'alarm_clock_01'],
+    ['Koi hacker aapka password nahi chura sakta', 'kite_shield'],
+    ['WiFi ka password मत माँगो', 'kite_shield'],
+  ]);
   all([['Password mat do', 'kite_shield'], ['Anjaan ko paise mat bhejo', 'CashRegister_01'], ['Bank kabhi password nahi maangta', 'kite_shield']]);
 });
 
@@ -67,6 +74,7 @@ test('only the part of the line that gives the instruction is left out', () => {
   all([
     ['Parcel ruka hai, link kholo', 'cardboard_box_01'],
     ['Scam se bachna hai? Settings kholo.', 'mousetrap'],
+    ['Scam se bachna hai toh Settings kholo', 'mousetrap'],
     ['Chrome kholo. Phir apna password badlo.', 'kite_shield'],
     ['Yeh parcel kholo', 'cardboard_box_01'],
     ['Apna laptop kholo', 'classic_laptop'],

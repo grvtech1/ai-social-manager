@@ -9,11 +9,12 @@ const words = (text) => new Set(text.split(/\s+/).filter(Boolean));
 const DENIES_BEFORE = words('nahi nahin mat नहीं मत'); // they stand after their word; the ones below stand before it
 const DENIES_AFTER = words('not no never bina without cannot बिना');
 const deniesAfter = (word) => DENIES_AFTER.has(word) || /n['’]t$/.test(word);
-const FILLER = words('hi bhi hai hain tha thi the bilkul koi kisi a an any this that ye yeh ही भी है हैं कोई किसी');
+const FILLER = words('hi bhi hai hain tha thi the to toh bilkul koi kisi ki zaroorat zarurat need a an any this that ye yeh ही भी है हैं कोई किसी');
 const PLACE = words('pe par mein me se ko पे पर में से को'); // "laptop pe nahi" at the end of a clause; "laptop pe nahi chalega" denies the running
 const JOINS = words('ya aur or and या और');
 const OF = words('ke kiye के किए');
-const GIVES = /^(?:(?:do|de|dena|deni|dein|dijiye|दो|देना)$|bata|bhej|maang|बता|भेज|माँग|मांग)/; // "password mat do" is about the password
+// The word after nahi or mat with which the thing itself is denied ("software nahi chahiye", "tool mat lo"); any other denies what is done: "parcel nahi aaya", "password mat do".
+const OF_THE_THING = /^(?:ho|hoga|hogi|hota|hoti|hote|chahiye|lagta|lagti|lagega|lo|lena|lein|lijiye|kharid.*|use|install|download|kar.*|kiya|हो|होगा|होता|होती|चाहिए|लो|लेना|कर.*)$/;
 
 const OPENS = /^(?:khol(?:o|iye|iyega|en|ein)|daba(?:o|iye|iyega|yein)|खोलो|खोलिए|खोलें|दबाओ|दबाइए|दबाएं)$/;
 const OPEN_STEM = /^(?:khol|daba|खोल|दबा)$/;
@@ -59,10 +60,11 @@ function deniedBy(clause, i) {
     if (end > 0) return clause.map((_, j) => j).slice(i + 1, end);
   }
   if (deniesAfter(word)) return reach(clause, i, 1, filler);
-  if (!DENIES_BEFORE.has(word) || GIVES.test(at(clause, i + 1))) return [];
+  if (!DENIES_BEFORE.has(word)) return [];
+  const after = at(clause, i + 1);
   const last = clause.slice(i + 1).every((t) => FILLER.has(t.word));
   const none = clause.findIndex((t, j) => j < i && (t.word === 'koi' || t.word === 'कोई')); // "koi software install nahi karna"
-  return [...reach(clause, i, -1, (w) => filler(w) || (last && PLACE.has(w))), ...(none < 0 ? [] : reach(clause, none, 1, filler))];
+  return [...(!after || FILLER.has(after) || OF_THE_THING.test(after) ? reach(clause, i, -1, (w) => filler(w) || (last && PLACE.has(w))) : []), ...(none < 0 ? [] : reach(clause, none, 1, filler))];
 }
 
 const meant = (clause) => {
@@ -76,7 +78,7 @@ export function objectWords(narration, names) {
   const line = narration.toLowerCase();
   const found = [...line.matchAll(new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${whole})(?![\\p{L}\\p{M}\\p{N}])|${WORD}`, 'gu'))];
   const ends = found.map((m) => m.index + m[0].length);
-  const starts = found.map((m, i) => i === 0 || CLAUSE_END.test(line.slice(ends[i - 1], m.index)));
+  const starts = found.map((m, i) => i === 0 || CLAUSE_END.test(line.slice(ends[i - 1], m.index)) || (found[i - 1][0] === 'toh' && !DENIES_BEFORE.has(m[0]))); // "scam se bachna hai toh Settings kholo"
   const tokens = found.map((m) => ({ word: m[0], id: names.find(([name]) => m[0].replace(/[\s-]+/, ' ').startsWith(name))?.[1] ?? null }));
   const firsts = starts.flatMap((start, i) => (start ? [i] : []));
   const left = firsts.flatMap((first, n) => meant(tokens.slice(first, firsts[n + 1])));
