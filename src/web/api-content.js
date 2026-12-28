@@ -33,7 +33,7 @@ import { makeVideo } from '../content/make-video.js';
 import { makingOf } from '../content/making.js';
 import { finishedReelOf, hasFinishedVideo, notAppliedNote, saveOwnerEdit } from '../content/finished-reel.js';
 import { recordTruth } from '../content/record-truth.js';
-import { nextReaderOf } from './api-editor-first.js';
+import { keepReader, nextReaderOf, readerSaid, withReader } from '../content/words-reader.js';
 import { MIN_FREE_BYTES } from '../ops/prune.js';
 import { partPath } from './upload-part.js';
 import { renameHeld } from '../core/rename-held.js';
@@ -318,7 +318,7 @@ export function registerContent(router, ctx) {
   router.get('/api/content/:id/record-truth', async (req, res, { id }) => {
     getItem(db, id);
     const truth = recordTruth(db, getSettings(), secrets, { contentId: id, viaPhone: Boolean(req.viaPhone) });
-    ok(res, { ...truth, reader: await nextReaderOf({ db, secrets, getSettings }, id) });
+    ok(res, withReader(truth, await nextReaderOf({ db, secrets, getSettings }, id)));
   });
   router.get('/api/content/:id', (req, res, { id }) => {
     const found = contentDetail(db, id);
@@ -542,6 +542,7 @@ export function registerContent(router, ctx) {
     if (q.kind === 'audio_narration' && q.voice_consent !== '1') throw invalid('Confirm that the narration is your own voice or that you have the speaker\'s consent');
     if (LIKENESS.has(q.kind) && q.voice_consent !== '1') throw invalid('Confirm that this is you (or that the person shown has given written consent)');
     if (q.kind === 'ai_video' && q.rules_ok !== '1') throw invalid('Confirm the AI clip shows no real or famous people, no logos or brands, and no real app screens');
+    const readerTold = readerSaid(q.reader);
     // The Record page sends the key of what it told him leaves the laptop. If a setting changed since (another tab), nothing is stored: he reads the new note and presses again.
     if (uploadPromise(db, getSettings(), secrets, { kind: q.kind, contentId: q.content_id, viaPhone: Boolean(req.viaPhone), truthKey: q.truth_key }).broken) {
       throw new AppError('record_changed', 'What happens to this take has changed since the page was opened.', { status: 409, hint: 'Read the new note under the take, then press Use this take again.' });
@@ -677,6 +678,8 @@ export function registerContent(router, ctx) {
     // Scanned in the background right away (private details, loading, a filmed screen): the render that uses it later
     // finds the work done (docs/SCREEN-TUTORIAL.md).
     if (q.kind === 'screen_recording') enqueue(db, { type: 'screen.analyze', payload: { assetId: id }, idempotencyKey: `screen:${id}`, allowRepeat: true, maxAttempts: 2 });
+    // Who he was told reads the words is kept with the take, as the promise below is (words-reader.js).
+    if (q.kind === 'take_video' && q.content_id) keepReader(db, q.content_id, readerTold ?? await nextReaderOf({ db, secrets, getSettings }, q.content_id), id);
     // A camera clip from the Studio's recorder goes through AI Edit by itself when it can (never from the phone: that
     // sends his recording to Kaggle); any other recording uploaded for a video is used straight away (new version + render).
     const settings = getSettings();

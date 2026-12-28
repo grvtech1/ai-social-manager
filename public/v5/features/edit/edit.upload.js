@@ -14,7 +14,7 @@ export async function uploadRecording({ calls, id, file, consent, truth, now = D
   // Never sent without a key from an answer the page read: it reads again, and even then he reads what it now says first.
   if (!keys) return { state: await truth.refresh() ? 'changed' : 'unchecked' };
   try {
-    const response = await calls.upload(id, file, { consent: true, truthKey: keys.camera });
+    const response = await calls.upload(id, file, { consent: true, truthKey: keys.camera, reader: keys.reader });
     const out = outcomeOf({ response, now, truth: truth.answer?.() ?? null });
     return { ...out, refresh: out.state === 'held' };
   } catch (err) {

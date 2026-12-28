@@ -10,7 +10,7 @@ export function truthOf(raw) {
   const ok = raw && typeof raw === 'object' && SOUND.includes(raw.soundGoes) && typeof raw.rendersInCloud === 'boolean' && HEARD.includes(raw.voiceHeard)
     && typeof raw.voiceMakes === 'boolean' && typeof raw.keys?.camera === 'string' && typeof raw.keys?.voice === 'string';
   if (!ok) return Object.freeze({ known: false });
-  return Object.freeze({ known: true, reader: raw.reader, soundGoes: raw.soundGoes, rendersInCloud: raw.rendersInCloud, voiceHeard: raw.voiceHeard, voiceMakes: raw.voiceMakes, reviewSent: raw.reviewSent === true, copied: raw.copied === true, keys: Object.freeze({ camera: raw.keys.camera, voice: raw.keys.voice }), why: typeof raw.why === 'string' && T.why[raw.why] ? raw.why : null });
+  return Object.freeze({ known: true, reader: raw.reader, soundGoes: raw.soundGoes, rendersInCloud: raw.rendersInCloud, voiceHeard: raw.voiceHeard, voiceMakes: raw.voiceMakes, reviewSent: raw.reviewSent === true, copied: raw.copied === true, keys: Object.freeze({ camera: raw.keys.camera, voice: raw.keys.voice, reader: raw.keys.reader }), why: typeof raw.why === 'string' && T.why[raw.why] ? raw.why : null });
 }
 
 // How a camera take's sentences open: Record's own take, the Edit screen's upload, files added to a video that is there.

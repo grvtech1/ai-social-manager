@@ -50,7 +50,7 @@ export function createNoWords({ calls, id, state, draw, load, reopen, signal, ti
     busy = true; error = ''; note = null; draw();
     try {
       if (what === 'again') {
-        await calls.hear(id, files.map((f) => f.id));
+        await calls.hear(id, files.map((f) => f.id), state().raw.takes.reader);
         asked = true;
       } else {
         for (const { id: takeId } of files) {
@@ -75,7 +75,8 @@ export function createNoWords({ calls, id, state, draw, load, reopen, signal, ti
       const { reason = '', raw } = state() ?? {};
       const files = noWordsRow({ info: info(), job: jobIn(raw?.takes) ?? (asked ? { status: 'queued' } : null), busy, error, goes: goesLines({ kaggle: raw?.takes?.kaggle, reader: aiReader(raw?.takes?.reader) }) });
       const telling = TELLING.test(reason) ? noteRow({ text: fmt(W.stays, { telling: reason }), id, link: true }) : '';
-      const said = [files, telling, note ? noteRow({ ...note, id }) : ''].filter((r) => String(r) !== '');
+      const rules = raw?.takes?.aiNotAsked ? noteRow({ text: W.aiNotAsked, id, link: true }) : '';
+      const said = [files, telling, rules, note ? noteRow({ ...note, id }) : ''].filter((r) => String(r) !== '');
       return said.length ? said : '';
     },
     /** After the page was read: a job that is hearing his files already is followed. */

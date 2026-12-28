@@ -149,6 +149,7 @@ export function takesModel({ id = null, answer, words, jobs, video, changed, kee
     strips: Object.freeze(first ? [first, ...strips.filter((s) => s !== first)] : []),
     first: first?.id ?? null,
     planAt: plan?.madeAt ?? null,
+    reader: answer.reader, // who the page says reads the words: sent with a press that starts the hearing
     busy: active.length > 0,
     work: workLine(answer, active),
     failed: failedLines(answer, active),

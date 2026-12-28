@@ -66,7 +66,7 @@ export function createTakesActions({ id, calls, get, setUi, load, focus, changed
 
   const answers = {
     out: (strip) => leaveOut(strip),
-    hear: (strip) => write(() => calls.hear(id, [strip.id]), { done: TAKES.hearSent, take: strip.id }),
+    hear: (strip) => write(() => calls.hear(id, [strip.id], get().model.reader), { done: TAKES.hearSent, take: strip.id }),
     remove: (strip) => write(() => calls.remove(strip.id), { done: fmt(TAKES.removed, { name: strip.name }), take: strip.id, kind: 'remove' }),
     choose: () => write(() => calls.choose(id), { done: TAKES.chooseSent }),
     join: () => write(() => calls.join(id), { done: TAKES.joinSent }),
@@ -121,7 +121,7 @@ export function createTakesActions({ id, calls, get, setUi, load, focus, changed
       const strip = stripOf(take);
       if (!strip) return;
       if (strip.hasWords) return askFresh('hear', take);
-      return write(() => calls.hear(id, []), { done: TAKES.hearSent, take });
+      return write(() => calls.hear(id, [], get().model.reader), { done: TAKES.hearSent, take });
     },
     remove: ({ take }) => ask('remove', take),
     stop: ({ job }) => write(() => calls.stop(job), { done: TAKES.stopped, kind: 'stop' }),

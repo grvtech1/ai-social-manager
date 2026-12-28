@@ -12,8 +12,8 @@ export const takesApi = (api) => Object.freeze({
   proxy: (takeId) => api('POST', `/api/takes/${enc(takeId)}/proxy`, {}),
   // The parts of a take never to use; the whole list is sent each time.
   exclude: (takeId, ranges) => api('PUT', `/api/assets/${enc(takeId)}/exclude`, { ranges }),
-  // `again`: takes to listen to once more. Takes with no words are listened to in any case.
-  hear: (id, again) => api('POST', `/api/content/${enc(id)}/takes/transcribe`, again.length ? { again } : {}),
+  // `reader`: who the page says reads the words. `again`: takes to listen to once more. Takes with no words are listened to in any case.
+  hear: (id, again, reader) => api('POST', `/api/content/${enc(id)}/takes/transcribe`, { ...(again.length ? { again } : {}), ...(reader ? { reader } : {}) }),
   stop: (jobId) => api('POST', `/api/jobs/${enc(jobId)}/cancel`, {}),
   // The words of takes that wait two minutes for more of them are written now.
   start: (id) => api('POST', `/api/content/${enc(id)}/takes/start`, {}),

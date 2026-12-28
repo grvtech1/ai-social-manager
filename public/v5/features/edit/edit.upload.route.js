@@ -18,6 +18,7 @@ export function createUploadPart({ calls, id, add, redraw, reload, laptop = true
   let say = '';
   let bad = false;
   let adding = null; // { box, part }: where the shared part stands
+  let reader; // who the page on screen says reads the words
 
   async function readAgain() {
     try { await reload(); } catch (err) { say = fmt(E.loadFailed, { why: why(err) }); bad = true; redraw(); }
@@ -32,7 +33,7 @@ export function createUploadPart({ calls, id, add, redraw, reload, laptop = true
   async function begin(what) {
     if (busy) return;
     busy = true; say = ''; bad = false; redraw();
-    try { await calls[what](id, ...(what === 'makeFirst' ? [true] : [])); } catch (err) { say = fmt(what === 'start' ? UP.startFailed : WAIT.findFailed, { why: why(err) }); bad = true; }
+    try { await calls[what](id, ...(what === 'makeFirst' ? [true, reader] : what === 'hear' ? [[], reader] : [])); } catch (err) { say = fmt(what === 'start' ? UP.startFailed : WAIT.findFailed, { why: why(err) }); bad = true; }
     busy = false;
     if (bad) redraw(); else await readAgain();
   }
@@ -42,6 +43,7 @@ export function createUploadPart({ calls, id, add, redraw, reload, laptop = true
     page(s) {
       if (s.mode !== 'waiting') return { busy, say, bad, reason: s.reason };
       const takes = s.raw?.takes;
+      reader = takes?.reader;
       const act = startsLater(takes?.jobs?.transcribe, now()) ? 'start' : wayOn({ kind: s.kind, jobs: takes?.jobs, firstEdit: takes?.firstEdit, withoutWords: takes?.withoutWords });
       const steps = s.kind === 'recording' ? waitSteps({ takes, reason: s.reason, laptop, now: now() }) : [];
       return { busy, say, bad, act, laptop, steps, reason: waitingText({ jobs: takes?.jobs, reason: s.reason, now: now() }), files: filesNotHeard(takes?.jobs), goes: act === 'find' ? goesLines(takes ?? {}) : act === 'make' ? [TRUTH.fresh.words[takes.reader]] : [] };
