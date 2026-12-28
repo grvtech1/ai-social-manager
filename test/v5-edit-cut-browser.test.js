@@ -100,9 +100,6 @@ test('cutting at his pace', { skip, timeout: 870_000 }, async (t) => {
   const bar = '.estrip .esel';
   const black = '.estrip [data-sel="apply"]';
 
-  /** For the log: where the rows of his text stand, and how high everything over the text is. */
-  const stands = () => evalJs(`(() => { const r = (e) => e.getBoundingClientRect(); const over = []; for (let e = document.querySelector('.tx'); e && e !== document.body; e = e.parentElement) for (let p = e.previousElementSibling; p; p = p.previousElementSibling) over.push([p.id || p.className || p.tagName, Math.round(r(p).top), Math.round(r(p).height)]); return JSON.stringify({ y: Math.round(scrollY), page: document.documentElement.scrollHeight, rows: [...document.querySelectorAll('.tx > *')].map((e) => [e.dataset.line ?? e.className, Math.round(r(e).top)]), over, focus: document.activeElement?.outerHTML.slice(0, 80) }); })()`);
-
   // ---- what the server holds ----
   const plan = (id) => { const db = openDatabase(paths.db); try { return getEditorDraft(db, id).project.package.takePlan; } finally { db.close(); } };
   const out = (id) => plan(id).lines.map((l, k) => (l.status === 'kept' ? null : k)).filter((k) => k !== null);
@@ -144,14 +141,13 @@ test('cutting at his pace', { skip, timeout: 870_000 }, async (t) => {
     await inside(bar, 'the bar over the chosen words');
     await inside(w(firstWord(1)), 'the first word he chose');
     await shot('1-six-chosen');
-    const before = await stands();
+    const before = (await box('.ln[data-line="0"]')).top;
     await press(black);
     await holds(ids.mouse, [1, 2, 3, 4, 5, 6], [], 'six sentences are out, among them the only sentence of two points');
     await still();
     await shot('2-six-out');
-    const now = await stands();
-    t.diagnostic(`before: ${before}`);
-    t.diagnostic(`after: ${now}`);
+    const moved = (await box('.ln[data-line="0"]')).top - before;
+    assert.ok(Math.abs(moved) <= 9, `the text stands where it stood, to a quarter of a line: it moved ${moved} px`);
     await wheelTo(7);
     await drag(firstWord(8), firstWord(8) + 2);
     assert.equal(await flat(black), 'Cut 3 words');
@@ -214,6 +210,7 @@ test('cutting at his pace', { skip, timeout: 870_000 }, async (t) => {
       assert.equal(await flat(black), 'Cut 3 sentences');
       await inside(bar);
       await inside(black);
+      await inside(w(lastWord(3)), 'the last word he chose');
       await shot('1-chosen');
       await key('Escape', 'Escape', 27);
       await evalJs(`document.querySelector('${w(0)}').focus()`);
