@@ -55,9 +55,9 @@ export function layoutFrame(settings) {
  * name and buttons start (they cover the bottom of the frame, which a face tolerates and a headline
  * does not). presY / clipY: where each part starts; faceAt: your face centre in your part (0–1).
  * `head` (render.js splitFrameOf): with your head as it was measured the seam of "clipTop" goes up until the whole of it has
- * room above that line, and the caption stands over the seam, not on it (over.shape.js seamUnder).
+ * room above that line, and the caption stands over the seam, not on it (over.shape.js seamUnder); `least`: not above this row.
  */
-export function splitFrame(settings, order = settings.presenter.splitOrder ?? 'faceTop', head = null) {
+export function splitFrame(settings, order = settings.presenter.splitOrder ?? 'faceTop', head = null, least = 0) {
   const sa = settings.production.safeArea;
   const cap = settings.production.captions;
   const capBlock = Math.round(cap.fontSize * 1.3 + 44);
@@ -65,7 +65,7 @@ export function splitFrame(settings, order = settings.presenter.splitOrder ?? 'f
   const clipTop = order === 'clipTop';
   const half = Math.round(settings.presenter.presenterHeight / 2) * 2;
   const capRows = 2 * Math.round((cap.fontSize * 1.3) / 2) + 14; // of a caption over the seam (over-captions.js halfOf)
-  const under = clipTop && head ? seamUnder(head, { line: H - sa.bottom, lowest: H - half, cap: capRows, top: sa.top }) : null;
+  const under = clipTop && head ? seamUnder(head, { line: H - sa.bottom, lowest: H - half, cap: capRows, top: sa.top, least }) : null;
   const presH = under ? H - under.seam : half;
   const clipH = H - presH;
   const seamY = clipTop ? clipH : presH;
@@ -81,6 +81,7 @@ export function splitFrame(settings, order = settings.presenter.splitOrder ?? 'f
   return {
     split: true,
     order: clipTop ? 'clipTop' : 'faceTop',
+    byHead: Boolean(under),
     presH,
     clipH,
     seamY,

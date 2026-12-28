@@ -43,7 +43,7 @@ import { savedTranscript } from './transcript.js';
 import { busyOf, drawFootage, footageFingerprint, composeOrWithout, drawOver, muxOrWithout, footageNotes, footageSoundTimes, footageState, hardEdges, hisSpans, ownPagesShown, planRenderFootage, shownOverlays, stampSpans, timedNotes, withoutCardSounds } from './footage-effects.js';
 import { measureHim } from './footage-face.js';
 import { himFor, WALL_SHOT } from './cutout/him.js';
-import { headIn, inside, placing, scanOwnClip } from './his-place.js';
+import { headIn, headInSplit, placing, scanOwnClip } from './his-place.js';
 import { chinAt, framedBy, guessedChin, hisPlace, ownFace, standsLow } from '../../public/v5/features/edit/place.rule.js';
 import { effectsOf } from '../content/edit-effects.js';
 import { applyTranscriptAligned } from '../cloud/align-hindi.js';
@@ -262,7 +262,7 @@ export function fingerprintFixes(db, settings, pkg, layout) {
     music: Boolean(music.enabled && assetRow(db, music.assetId)),
     splitSeam: layout === 'split' && reachesYourHalf(settings, splitFrameOf(db, settings, pkg)),
     // The clip on top and his head measured: earlier renders cut his hair off at the seam.
-    ...(splitOrderOf(settings, pkg) === 'clipTop' && (layout === 'split' || layout === 'mixed' || coldOpenPlays(db, settings, pkg)) && headIn(db, pkg) ? { seamHead: headIn(db, pkg) } : {}),
+    ...(splitOrderOf(settings, pkg) === 'clipTop' && (layout === 'split' || layout === 'mixed' || coldOpenPlays(db, settings, pkg)) && headInSplit(db, pkg) ? { seamHead: headInSplit(db, pkg) } : {}),
     ...(layout !== 'face' && pkg.scenes?.some((s) => s.broll?.kind === 'ai' && exactOf(assetRow(db, s.broll.assetId))) ? { frameCuts: true } : {}),
     ...(faceFirst && pkg.scenes?.some((s) => stoppedCounting(sceneBeats(s))) ? { pops: true } : {}),
     // His place, and his head as it was measured in his takes. A studio video with the title behind his head whose takes were not measured stands as before.
@@ -1084,8 +1084,26 @@ export function coldOpenPlays(db, settings, pkg) {
 /** Which part of a half screen is on top in this video: its own choice (Studio → AI Edit), else Setup's. */
 export const splitOrderOf = (settings, pkg) => (pkg.presenter?.splitOrder ?? settings.presenter.splitOrder ?? 'faceTop') === 'clipTop' ? 'clipTop' : 'faceTop';
 
-/** The two halves of a split point of this video: with the clip on top they leave room for his head as it was measured. */
-export const splitFrameOf = (db, settings, pkg, bars = null) => splitFrame(settings, splitOrderOf(settings, pkg), inside(headIn(db, pkg), bars));
+const SEAM_STEP = 10; // rows
+/**
+ * The two halves of a split point of this video: with the clip on top they leave room for his head as it was measured, but no less than its cards need. The whole
+ * video has one seam: the highest at which every card fits that fits without his head.
+ */
+export function splitFrameOf(db, settings, pkg, bars = null) {
+  const order = splitOrderOf(settings, pkg);
+  const plain = splitFrame(settings, order);
+  const head = order === 'clipTop' ? headInSplit(db, pkg, bars) : null;
+  if (!head) return plain;
+  const fitsIn = (frame) => ({ visual }) => sceneSvg({ visual, settings, frame }).overflow.length === 0;
+  const layouts = sceneLayouts(db, settings, pkg);
+  const cards = pkg.scenes.filter((s, i) => layouts[i] === 'split' && clipSourceFor(db, s).kind === 'visual').filter(fitsIn(plain));
+  let frame = splitFrame(settings, order, head);
+  while (!cards.every(fitsIn(frame))) {
+    if (frame.seamY >= plain.seamY) return plain;
+    frame = splitFrame(settings, order, head, frame.seamY + SEAM_STEP);
+  }
+  return frame;
+}
 
 /**
  * 'face' (every point full face), 'split' (every point split), 'mixed' (face-first with split
@@ -1918,7 +1936,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       // Auto punch-in: your half reframes inside the long still stretches too.
       autoPunch = autoPunchIns({ settings, mode, total, log, events: plannedEvents({ scenes: timings, cutTimes: audio.cutTimes ?? [] }), starts: sentenceStarts(timings, wordsOf), moving: movingWindowsOf({ scenes: timings }) });
       const video = audio.presenterFile ?? presenterAsset.path;
-      const head = frame.order === 'clipTop' && inside(headIn(db, sceneRange?.whole ?? sourcePackage), bars);
+      const head = frame.byHead && headInSplit(db, sceneRange?.whole ?? sourcePackage, bars);
       const [presenterFile, clips] = await withX264Threads(threads, () => together(
         async () => presenter({ dir, settings, pkg, asset: presenterAsset, sourceFile: video, ...(head ? { faceY: framedBy(settings, pkg, ownFace(head, await displaySize(video))) } : {}), total, narrationWav: path.join(dir, 'narration.wav'), frame, faceAt: frame.faceAt, sceneStarts: timings.map((x) => x.start), ...(autoPunch.length ? { cutTimes: autoPunch } : {}), look: encodeLook }),
         () => mapLimit(encodes, Math.max(1, Math.min(2, slots - 1)), encodeOne),

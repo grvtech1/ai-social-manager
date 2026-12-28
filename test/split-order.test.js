@@ -7,12 +7,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { splitFrame } from '../src/media/slides.js';
+import { splitFrameOf } from '../src/media/render.js';
+import { sceneSvg, splitFrame } from '../src/media/slides.js';
 import { pageFrameFor } from '../src/media/page-motion.js';
 import { composeFace, splitLift, stackSplit, SLIDE } from '../src/media/split.js';
 import { ffmpeg, ffmpegVersion } from '../src/media/ffmpeg.js';
 import { applyPresenter } from '../src/content/presenter.js';
-import { freshDb, settingsFor } from './helpers.js';
+import { defaultSettings, freshDb, settingsFor } from './helpers.js';
 
 const noFfmpeg = !ffmpegVersion() && 'FFmpeg not installed';
 const SETTINGS = {
@@ -53,6 +54,46 @@ test('splitFrame, the clip on top and his head measured: his whole head has room
   const head = { headTop: 0.28, faceY: 0.4, neck: 0.58 };
   assert.deepEqual(splitFrame(SETTINGS, 'faceTop', head), splitFrame(SETTINGS, 'faceTop'), 'you on top: as before');
   assert.deepEqual(splitFrame(SETTINGS, 'clipTop', null), splitFrame(SETTINGS, 'clipTop'), 'nobody measured him: as before');
+});
+
+/** The two halves of a split video with the clip on top whose points have these cards; his head fills `rows` of his picture (null: not measured). */
+function halvesWith(cards, rows, { scan = { width: 1080, height: 1920 }, settings = defaultSettings() } = {}) {
+  const head = rows && { headTop: 480 / 1920, faceY: (480 + rows / 2) / 1920, neck: (480 + rows) / 1920 };
+  const db = { get: (_sql, id) => (id === 'ast_him' ? { id, meta_json: JSON.stringify({ ...(head ? { head } : {}), takeFace: { ...scan, rows: [] } }) } : undefined) };
+  return splitFrameOf(db, settings, { presenter: { layout: 'split', splitOrder: 'clipTop', assetId: 'ast_him' }, scenes: cards.map((visual, i) => ({ id: `s${i}`, visual })) });
+}
+const words = (n) => 'Paste your notes and ask for the three main points in simple words'.split(' ').slice(0, n).join(' ');
+const sides = { left: { title: 'Before', items: [words(5), words(6), words(4)] }, right: { title: 'After', items: [words(5), words(6), words(4)] } };
+const CARDS = {
+  title: { type: 'title', title: 'How AI reads your text', kicker: 'Basics' },
+  bullets: { type: 'bullets', heading: 'What to do now', items: [words(8), words(9), words(7), words(8)] },
+  flow: { type: 'flow', heading: 'How it works', steps: [words(4), words(5), words(3), words(4)] },
+  compare: { type: 'compare', heading: 'Old and new', ...sides },
+  prompt: { type: 'prompt', heading: 'Say this', prompt: `${words(13)}. ${words(13)}. ${words(13)}` },
+};
+
+test('the clip on top and a close head: a card that fitted before still fits, and his head gets the room that is left', () => {
+  const settings = defaultSettings();
+  const fits = (visual, frame) => sceneSvg({ visual, settings, frame }).overflow.length === 0;
+  const table = [];
+  for (const rows of [500, 585, 624, 650, 700, 748, 900]) {
+    const bare = halvesWith([], rows).seamY;
+    for (const [name, card] of Object.entries(CARDS)) {
+      assert.ok(fits(card, halvesWith([card], null)), `${name} fitted before`);
+      const frame = halvesWith([CARDS.title, card], rows);
+      table.push([rows, name, bare, frame.seamY]);
+      assert.ok(fits(card, frame), `${name} over a head of ${rows} rows: the seam at ${frame.seamY}`);
+      assert.ok(frame.seamY >= bare && frame.seamY <= 1100, `${name}, ${rows}: ${frame.seamY}`);
+      assert.equal(frame.seamY === bare, fits(card, halvesWith([], rows)), `${name}, ${rows}: only as low as the card needs`);
+    }
+  }
+  assert.equal(halvesWith([CARDS.title, CARDS.prompt], 585).seamY, halvesWith([], 585).seamY, 'cards with room: his whole head');
+});
+
+test('the clip on top and a recording of his own that is wide: it is cut to the height of his part, so the seam stays', () => {
+  const plain = halvesWith([], null);
+  assert.deepEqual(halvesWith([], 585, { scan: { width: 1920, height: 1080 } }), plain);
+  assert.notEqual(halvesWith([], 585).seamY, plain.seamY);
 });
 
 test('pageFrameFor: a page card in a clip half on top gets the clear band under the top icons', () => {

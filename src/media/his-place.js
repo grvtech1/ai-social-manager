@@ -57,9 +57,19 @@ function textCards({ db, settings, version, pkg }) {
   return parseJson(latestRender(db, version.id)?.timings_json, {})?.insertCards?.length > 0;
 }
 
-/** A row of the whole picture as a row of what is left when its black bars are cut off. */
 /** His head as shares of what is left of his picture without its black bars. */
 export const inside = (head, bars) => (bars && head ? Object.fromEntries(Object.entries(head).map(([k, y]) => [k, (y * bars.ih - bars.y) / bars.h])) : head);
+
+/**
+ * His head for a split screen, or null: a picture wider than 9:16 is cut to the height of his part, which shows him whole as it is, and its rows are not those of the
+ * video (over.shape.js seamUnder). His joined takes always have the video's shape.
+ */
+export function headInSplit(db, pkg, bars = null) {
+  const clip = rowOf(db, pkg.presenter?.assetId);
+  const { joinedFrom, takeFace } = notesOf(clip);
+  const { w, h } = bars ?? (joinedFrom ? {} : { w: takeFace?.width, h: takeFace?.height });
+  return h / w < 1.75 ? null : inside(headIn(db, pkg, clip), bars);
+}
 
 /**
  * { above: what the whole video plans above him (place.rule.js NOTHING_ABOVE), head, at(size, { cutOut, bars, stamp }) }: at() is his place for his picture of
