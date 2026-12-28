@@ -90,6 +90,9 @@ const spelledOn = (captionLines, raw, saidIn) => new Map((captionLines?.lines ??
   return row.spelled.filter(([n, heard]) => raw[said[n]]?.text === heard).map(([n, , text]) => [said[n], text]);
 }));
 
+/** The words an insert stands over, as ranges: more than one when they are apart in the video (roll.plan.model.js). */
+const wordsOver = (x) => x.apart?.runs ?? [{ firstWord: x.fromWord, lastWord: x.toWord }];
+
 /**
  * { pkg, take: { id, words: [{ text, start, end }] } | null, rules: { long, keep }, captionLines? } -> the frozen document:
  * { takeId, words: [{ i, text, shown (what his caption says on it, where that is something else), spelled? (the word as it is spelled right), ask? (he should listen to it), start, end, cut, kept, line, insert, speed (its part's own speed, or null), part (which speed range it is in, or null), unheard? }], lines: [{ k, id, kind: 'kept'|'dropped'|'retake', words, missed? }],
@@ -105,7 +108,7 @@ export function buildDoc({ pkg, take, rules, captionLines = null, heardWords = n
   const insertsRaw = (pkg?.editSettings?.inserts ?? []).filter((x) => x.takeId === takeId);
   const speedRanges = speedRangesOf(plan, takeId);
   const partOf = (i) => speedRanges.findIndex((r) => i >= r.firstWord && i <= r.lastWord);
-  const insertOf = (i) => insertsRaw.findIndex((x) => i >= x.fromWord && i <= x.toWord) + 1;
+  const insertOf = (i) => insertsRaw.findIndex((x) => wordsOver(x).some((r) => i >= r.firstWord && i <= r.lastWord)) + 1;
   const grouped = groupLines(raw, lines);
   const lineOf = new Map(grouped.flatMap((l) => l.words.map((i) => [i, l])));
   const isCut = (i) => cutRanges.some((r) => i >= r.firstWord && i <= r.lastWord);
@@ -152,7 +155,7 @@ export function withCuts(doc, cutRanges) {
   });
   const pauses = pausesOf(words, doc.rules);
   const inserts = doc.inserts.map((x) => {
-    const span = words.slice(x.fromWord, x.toWord + 1);
+    const span = wordsOver(x).flatMap((r) => words.slice(r.firstWord, r.lastWord + 1));
     const allCut = span.length > 0 && span.every((w) => w.cut);
     return allCut === x.allCut ? x : { ...x, allCut };
   });

@@ -44,9 +44,12 @@ function readableSpeeds(plan, roll) {
   return [...mine.sort(byFirst('firstWord')), ...all.filter((r) => !has(roll, r.takeId))];
 }
 
+/** apart: its words do not follow each other in the video as he said them: each run of them (`runs`), and the first and the last one he said (clock.model.js insertSpans). */
 function readableInsert(x, roll) {
-  const run = has(roll, x.takeId) ? runs(roll, x.takeId, x.fromWord, x.toWord)[0] : null;
-  return run ? { ...x, takeId: ROLL_ID, fromWord: run.firstWord, toWord: run.lastWord, ...span(roll, run) } : x;
+  const all = has(roll, x.takeId) ? runs(roll, x.takeId, x.fromWord, x.toWord) : [];
+  if (!all.length) return x;
+  const [first, last] = [x.fromWord, x.toWord].map((w) => roll.toWords(x.takeId, w, w)[0]);
+  return { ...x, takeId: ROLL_ID, fromWord: all[0].firstWord, toWord: all[0].lastWord, ...span(roll, all[0]), ...(all.length === 1 && first === all[0].firstWord && last === all[0].lastWord ? {} : { apart: { runs: all, first, last } }) };
 }
 
 function readableEffect(e, roll) {

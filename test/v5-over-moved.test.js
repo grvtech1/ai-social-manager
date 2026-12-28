@@ -9,6 +9,7 @@ import { screenState } from '../public/v5/features/edit/edit.data.js';
 import { secondsOn } from '../public/v5/features/edit/over.model.js';
 import { clipTime, shownOver, standingAt } from '../public/v5/features/edit/over.stage.model.js';
 import { planClock } from '../public/v5/features/edit/plan.model.js';
+import { readable } from '../public/v5/features/edit/roll.plan.model.js';
 import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { planTold } from '../src/content/editor-plan.js';
 import { overRuns } from '../src/media/over-draw.js';
@@ -28,7 +29,9 @@ async function world(commands) {
   const s = screenState({ detail: { item: { id: v.id } }, editor: { ...draft(), takes: [take] }, takes: { takes: [{ id: takeId, url: `/files/${takeId}.mp4`, seconds: take.seconds }], pauses: { face: 1 }, roll: { state: 'failed', takes: [] } } });
   const doc = buildDoc({ pkg: s.pkg, take: s.take, rules: s.rules });
   const { edit, geometry } = await planned(v, draft().project.package);
-  return { doc, clock: planClock(planTold(edit), doc), geometry, takeId, words };
+  const { roll } = s.take; // there when his sentences are not in the order he said them: the page then has its own numbers for the words
+  const onPage = (insert) => (roll ? readable({ takePlan: { lines: [] }, editSettings: { inserts: [insert] } }, roll).editSettings.inserts[0] : insert);
+  return { doc, clock: planClock(planTold(edit), doc, roll ?? null), onPage, geometry, takeId, words };
 }
 const move = (from, to) => (pkg) => ({ type: 'point.move', sceneId: pkg.scenes[from].id, toIndex: to });
 const cut = (firstWord, lastWord) => (_pkg, takeId) => ({ type: 'words.cut', takeId, ranges: [{ firstWord, lastWord }], cut: true });
@@ -41,8 +44,9 @@ test('over any words, in any order of the points and with cuts, the player has t
   for (const commands of [[], [cut(3, 4)], [move(2, 1)], [move(2, 1), cut(5, 6)], [move(2, 1), cut(3, 4), cut(9, 9)], [move(2, 1), cut(11, 12)]]) {
     const w = await world(commands);
     for (let a = 0; a < w.words.length; a += 1) for (let b = a; b < w.words.length; b += 1) {
-      const video = runsOf(w, insertOf(w, a, b));
-      const page = insertSpans(w.doc, w.clock, { fromWord: a, toWord: b });
+      const insert = insertOf(w, a, b);
+      const video = runsOf(w, insert);
+      const page = insertSpans(w.doc, w.clock, w.onPage(insert));
       const what = `${commands.length} commands, words ${a} to ${b}: player ${JSON.stringify(page)}, video ${JSON.stringify(video)}`;
       assert.equal(page.length, video.length, what);
       page.forEach((p, i) => assert.ok(Math.abs(p.from - video[i].from) <= FRAME && Math.abs(p.to - video[i].to) <= FRAME, what));
@@ -59,10 +63,10 @@ test('a clip over two places goes on at the second where it was, and nothing sta
   const insert = insertOf(w, 10, 13); // the end of the second point and the start of the third, which now comes before it
   const [first, second] = runsOf(w, insert);
   const known = new Map([['ast_file', { id: 'ast_file', url: '/files/x.mp4', moving: true }]]);
-  const list = shownOver({ ...w.doc, inserts: [insert] }, w.clock, known);
+  const list = shownOver({ ...w.doc, inserts: [w.onPage(insert)] }, w.clock, known);
   assert.equal(list.length, 2);
   assert.equal(standingAt(list, (first.to + second.from) / 2), null);
   const at = second.from + 0.1;
   assert.ok(Math.abs(clipTime(standingAt(list, at), at, 60) - (2 + second.skip + 0.1)) <= 2 * FRAME);
-  assert.ok(Math.abs(secondsOn(w.doc, w.clock, insert) - (first.to - first.from + second.to - second.from)) <= 2 * FRAME, 'and its length is that of both');
+  assert.ok(Math.abs(secondsOn(w.doc, w.clock, w.onPage(insert)) - (first.to - first.from + second.to - second.from)) <= 2 * FRAME, 'and its length is that of both');
 });
