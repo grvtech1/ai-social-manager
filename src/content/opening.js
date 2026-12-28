@@ -3,7 +3,7 @@
 // strong in Hinglish his own ear knows, so he can also choose any sentence himself. The change itself: opening-move.js.
 import { looseEnds } from '../edit/loose-ends.js';
 import { DEFER_VALUE, LOOP, REHOOK, earlyValueIn, hookLengthCheck, showsResult } from '../qc/hook.js';
-import { captionLinesFor } from './caption-lines.js';
+import { planMarker, shownText } from './caption-lines.js';
 import { insideLine, isCutIn, wordCutsOf } from './edit-words.js';
 import { leadOf } from './opening-lead.js';
 
@@ -46,11 +46,11 @@ function whyOf(text) {
 
 /** The sentences the video says, in its order: { id, sceneId, takeId, text: as he says it, words: [{ index, text }] }. What he cut is in neither. */
 export function saidLines(pkg, wordsByTake) {
-  const said = new Map((captionLinesFor(pkg, wordsByTake)?.lines ?? []).map((l) => [l.id, l.said]));
-  return pkg.scenes.flatMap((s) => pkg.takePlan.lines.filter((l) => l.sceneId === s.id && said.has(l.id))).map((line) => {
+  const unsaidOf = planMarker(pkg.takePlan, wordsByTake);
+  return pkg.scenes.flatMap((s) => pkg.takePlan.lines.filter((l) => l.sceneId === s.id && l.status === 'kept' && l.takeId)).map((line) => {
     const cut = isCutIn(wordCutsOf(pkg.takePlan, line.takeId));
     const words = (wordsByTake[line.takeId] ?? []).flatMap((w, index) => (insideLine(w, line) && !cut(index) ? [{ index, text: w.text }] : []));
-    return { id: line.id, sceneId: line.sceneId, takeId: line.takeId, text: said.get(line.id), words };
+    return { id: line.id, sceneId: line.sceneId, takeId: line.takeId, text: shownText(line.text, unsaidOf(line.text, line.id)), words };
   });
 }
 

@@ -35,7 +35,8 @@ export const editFor = (edits, line, plan) => edits.find((e) => keyOf(e.was) ===
 // The plan alone, before a join: a word in a cut is not said (no part of a clip holds it).
 const NOWHERE = Object.freeze([Object.freeze({ takeId: '', in: 0, out: 0 })]);
 export const planMarker = (plan, wordsByTake) => (text, lineId) => markUnsaid([{ id: lineId, text }], { told: plan.lines, wordCuts: plan.wordCuts, wordsByTake, segments: NOWHERE })[0].unsaid ?? [];
-const shownText = (text, unsaid) => saidTexts(text, unsaid).join(' ');
+/** A sentence without the words that are not said, the numbers planMarker gives. */
+export const shownText = (text, unsaid) => saidTexts(text, unsaid).join(' ');
 
 /** Which words of his own text leave the screen with the cuts (unsaidOf(text)): never one he added himself, unless he only wrote a word that is cut now another way. */
 function unsaidIn(edit, unsaidOf) {
