@@ -14,7 +14,7 @@ export const EDIT_WAITS = Object.freeze({
   first: 'Make it again first',
   // The line of the video on Home, and the short one in Videos.
   list: 'You changed it in Edit. Make it again, or approve it as it is.',
-  chip: 'Changed in Edit after it was made',
+  chip: 'New changes in Edit',
   working: 'The app is still working on this video. Press again when that is done.',
   failed: 'The app did not start. Your changes are still in Edit. Open it and press "Next: Check" there.',
   noAnswer: 'The app did not answer, so it may have started. Load this page again to see it.',

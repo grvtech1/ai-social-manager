@@ -10,6 +10,7 @@ import { TAKE_KIND } from '../content/takes-job.js';
 import { LOCKED, planHeldFor } from '../content/presenter-actions.js';
 import { editsWaiting } from '../content/waiting-edit.js';
 import { filesMissing } from '../content/files-missing.js';
+import { hearings } from '../content/hears.js';
 import { getSettings } from '../core/settings.js';
 import { parseJson } from '../core/util.js';
 
@@ -90,7 +91,7 @@ function takeStills(db, contentIds) {
   return latest;
 }
 
-/** listExtras(db, items, dataDir) -> new rows: each item plus { coverUrl, frameUrl, renderedAt, topic, approvalId } (null when unknown), editable, fromRecording, cloudRender ('queued', 'running' or null), planWaits, editWaits (he changed it in Edit after it was made) and noWords (files of his that are in no edit: { files, names }). */
+/** listExtras(db, items, dataDir) -> new rows: each item plus { coverUrl, frameUrl, renderedAt, topic, approvalId } (null when unknown), editable, fromRecording, cloudRender ('queued', 'running' or null), planWaits, editWaits (he changed it in Edit after it was made), noWords (files of his that are in no edit: { files, names }) and hears (the sentence while his edit waits for the words of a file). */
 export function listExtras(db, items, dataDir) {
   if (!items.length) return [];
   const unique = (pick) => [...new Set(items.map(pick).filter(Boolean))];
@@ -102,11 +103,12 @@ export function listExtras(db, items, dataDir) {
   const cloud = cloudRenders(db);
   const edits = editsWaiting(db);
   const waiting = plansWaiting(db, unique((i) => (i.state === 'scripted' ? i.current_version_id : null)));
-  const missing = filesMissing(db, items.filter((i) => editable.get(i.current_version_id) && !LOCKED.has(i.state)).map((i) => i.id));
+  const his = items.filter((i) => editable.get(i.current_version_id) && !LOCKED.has(i.state)).map((i) => i.id);
+  const [missing, heard] = [filesMissing(db, his), hearings(db, his)];
   const covers = new Map(items.map((i) => [i.id, coverOf(renders.get(i.current_version_id), dataDir)]));
   const stills = takeStills(db, items.filter((i) => !covers.get(i.id)).map((i) => i.id));
   return items.map((i) => {
     const render = renders.get(i.current_version_id) ?? null;
-    return { ...i, coverUrl: covers.get(i.id), frameUrl: stills.get(i.id) ?? null, renderedAt: render?.created_at ?? null, topic: topics.get(i.topic_id) ?? null, approvalId: approvals.get(i.id) ?? null, editable: editable.has(i.current_version_id), fromRecording: editable.get(i.current_version_id) === true, cloudRender: cloud.get(i.id) ?? null, planWaits: waiting.has(i.current_version_id), editWaits: edits.has(i.id), noWords: missing.get(i.id) ?? null };
+    return { ...i, coverUrl: covers.get(i.id), frameUrl: stills.get(i.id) ?? null, renderedAt: render?.created_at ?? null, topic: topics.get(i.topic_id) ?? null, approvalId: approvals.get(i.id) ?? null, editable: editable.has(i.current_version_id), fromRecording: editable.get(i.current_version_id) === true, cloudRender: cloud.get(i.id) ?? null, planWaits: waiting.has(i.current_version_id), editWaits: edits.has(i.id), noWords: missing.get(i.id) ?? null, hears: heard.get(i.id) ?? null };
   });
 }

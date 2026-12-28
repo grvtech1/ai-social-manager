@@ -53,8 +53,9 @@ export function heroView(item, { facts = null, canWait = false, manual = false }
 <div class="acts"><a class="btn y big" href="${hrefOf(item)}" data-focus="main:${item.key}">${words.button}${icon('arrow')}</a>${later}</div></div>${presenter}</section>`;
 }
 
-/** Nothing needs him: the way to a new video. With no video yet the new video box itself is under these words (home.route.js), so no button. */
-export function calmView(hasVideos) {
+/** Nothing needs him: the way to a new video. With no video yet the new video box itself is under these words (home.route.js), so no button. waits = the video whose edit waits until a file is heard. */
+export function calmView(hasVideos, waits = null) {
+  if (waits) return html`<section class="hnow" aria-labelledby="now-h"><a class="${frameClass(waits)}" href="#/review/${encodeURIComponent(waits.id)}" tabindex="-1" aria-hidden="true">${pictureView(waits, { words: waits.title })}</a><div class="nb"><h1 id="now-h">${strip(W.hears.title)} <q${langOf(waits)}>${waits.title}</q></h1><p class="lead">${waits.hears}</p><div class="acts"><a class="btn big" href="#/edit/${encodeURIComponent(waits.id)}" data-focus="main:hears">${W.hears.button}</a></div></div>${presenter}</section>`;
   const words = hasVideos ? W.nothing : W.empty;
   const go = hasVideos ? html`<div class="acts"><button type="button" class="btn y big" data-new data-focus="main:new">${words.button}${icon('arrow')}</button></div>` : '';
   return html`<section class="hnow solo" aria-labelledby="now-h"><div class="nb"><h1 id="now-h">${strip(words.title)}</h1><p class="lead">${words.line}</p>${go}</div>${hasVideos ? presenter : ''}</section>`;

@@ -10,17 +10,17 @@ import { finishedReelOf } from './finished-reel.js';
 import { isBeingMade } from './making.js';
 import { takesOf } from './takes-job.js';
 import { isHeard } from './takes-heard.js';
-import { hasDraftSteps, trimTakeWords } from './edit-drafts.js';
+import { fromAll, hasDraftSteps, isAppsEdit, RECORDING_NOTE } from './apps-edit.js';
+import { trimTakeWords } from './edit-drafts.js';
 import { isFirstEdit, isRecordingOrigin, packageFromRecording, placeholderPackage, waitsForFirstEdit } from './recording-package.js';
 import { fitting, makeFirstEdit, newTelling } from './first-edit-make.js';
 import { askMeaning } from '../edit/ask-meaning.js';
 import { mergeRetakes, sentencesFromWords } from '../edit/transcript-sentences.js';
-import { getSettings } from '../core/settings.js';
 import { conflict, invalid } from '../core/errors.js';
 import { canonicalJson, nowIso, truncate } from '../core/util.js';
 import { Worker } from 'node:worker_threads';
 
-export const RECORDING_NOTE = 'Lines from your recording';
+export { fromAll, RECORDING_NOTE } from './apps-edit.js';
 export const EDIT_READY = 'Your edit is ready';
 export const EDIT_EXISTS = 'Your edit already exists, so your lines were not made again.';
 const DEFAULT_SERIES = 'ai-in-30';
@@ -67,9 +67,6 @@ const linesKey = (pkg) => canonicalJson({
   decisions: (pkg.takePlan?.lines ?? []).map((l) => l.decision ?? null), marks: pkg.takePlan?.marks ?? null,
 });
 
-/** A first edit from every take, or the newest take as it is: what the recording was made with, else the setting. */
-export const fromAll = (db, contentId, settings = getSettings(db)) => (currentVersion(db, contentId)?.package.generation?.firstEdit ?? settings.aiEdit?.firstEdit) === 'all';
-
 /** The takes with words good enough to cut on, oldest first. */
 export const heardTakes = (db, contentId) => takesOf(db, contentId).filter(isHeard);
 
@@ -85,8 +82,7 @@ function mayMake(db, contentId, pkg, version, all) {
   if (!pkg.takePlan) return true;
   if (waitsForFirstEdit(pkg)) return !hasDraftSteps(db, contentId);
   if (isBeingMade(db, contentId, version)) return false;
-  if (version.created_by !== 'system' || !String(version.change_note ?? '').startsWith(RECORDING_NOTE)) return false;
-  return !(all && hasDraftSteps(db, contentId));
+  return isAppsEdit(db, contentId, version, all);
 }
 
 /** The lines from the newest take's words as they are. */

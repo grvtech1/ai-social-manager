@@ -3,6 +3,7 @@
 import { conflict } from '../core/errors.js';
 import { enqueue } from '../jobs/queue.js';
 import { assertReelFile, finishedReelOf, retryKeptReel } from './finished-reel.js';
+import { hearsFor } from './hears.js';
 import { HOLD } from './hold-reasons.js';
 import { askFull, fullFollows, queuePicture, queueTakesJoin, queueVoiceJoin } from './make-queue.js';
 import { factsOf, finishedRender, mayBeMade, needOf } from './making.js';
@@ -74,7 +75,7 @@ function assertCanBeMade(db, contentId, version) {
   if (isRecordingOrigin(pkg) && !pkg.takePlan && !pkg.presenter?.assetId) throw conflict('This video has no recording with words yet', 'Record it first. The app writes down what you say.');
 }
 
-/** Starts the first thing that is missing, in one step with the look at what is there; nothing (working) while other work changes the video. */
+/** Starts the first thing that is missing, in one step with the look at what is there; nothing (working) while other work changes the video, or his edit waits for words (says). */
 function startMissing(db, settings, contentId) {
   const version = currentVersion(db, contentId);
   assertCanBeMade(db, contentId, version);
@@ -85,6 +86,8 @@ function startMissing(db, settings, contentId) {
   const madeAgain = last?.step === 'video' && last.status === 'failed'; // "Make the video again" stopped: the older file is not what he asked for
   if (checked && !madeAgain) return READY;
   if (facts.changing) return { working: true };
+  const says = hearsFor(db, settings, contentId, version, facts.hearing);
+  if (says) return { working: true, says };
   const copy = keptReel(db, contentId, version);
   if (copy) return { make: 'video', started: true, job: copy };
   if (render && !madeAgain) return { make: 'video', started: true, job: enqueue(db, { type: 'content.qc', payload: { contentId }, idempotencyKey: `qc:${render.id}`, maxAttempts: 2, allowRepeat: true }) };
@@ -94,7 +97,7 @@ function startMissing(db, settings, contentId) {
 /** { make: 'join' | 'voice' | 'video' | 'ready', started, job? }: what was started, what runs already, or that the finished video is there. */
 export function makeVideo(db, settings, contentId) {
   const next = db.tx(() => startMissing(db, settings, contentId));
-  if (next.working) throw conflict(WORKING_NOW);
+  if (next.working) throw conflict(next.says ?? WORKING_NOW);
   if (next.waitingFor) throw conflict(`This video waits for ${next.waitingFor}`);
   return next;
 }

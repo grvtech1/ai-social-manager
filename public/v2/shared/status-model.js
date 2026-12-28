@@ -85,6 +85,7 @@ export function toVideo(item, { posts = [], jobs = [], learned = false } = {}) {
     planWaits: item.planWaits === true, // its picture plan waits for his OK (GET /api/content)
     editWaits: item.editWaits === true, // he changed it in Edit after it was made (GET /api/content)
     noWords: item.noWords ?? null, // files of his that are in no edit: { files, names } (GET /api/content)
+    hears: String(item.hears ?? ''), // the sentence while his edit waits for the words of a file
     posts: freezeAll(currentPosts(posts, versionId)),
     jobs: freezeAll(jobs.map(toJob).filter((j) => ACTIVE_JOB.has(j.status))),
     learned: Boolean(learned),

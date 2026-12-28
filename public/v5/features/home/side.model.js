@@ -33,19 +33,22 @@ export const withJobs = (videos, jobs = []) => videos.map((v) => {
   return Object.freeze({ ...v, jobs: Object.freeze([...v.jobs.filter((old) => !now.some((j) => j.id === old.id)), ...now]) });
 });
 
+/** The newest video whose edit waits until a file of his is heard, or null (the server's sentence: src/content/hears.js). */
+export const waitsForWords = (videos) => videos.find((v) => v.hears && v.jobs.some((j) => j.type === 'takes.transcribe')) ?? null;
+
 /**
  * videos = the snapshot's; jobs = every active job { type, status, contentId } of the jobs poller, or undefined before its first answer (then the
- * videos' own jobs). -> [{ id, title, lang, what, doing }]: one row per video being made, then one row per kind of work whose job names no video
- * in the list (a voice run, a batch: id ''). what and doing are keys of the words.
+ * videos' own jobs). -> [{ id, title, lang, what, doing, says }]: one row per video being made, then one row per kind of work whose job names no video
+ * in the list (a voice run, a batch: id ''). what and doing are keys of the words; says = the sentence of a video whose edit waits for words, or ''.
  */
 export function workingOn(videos, jobs) {
   const making = (jobs ?? videos.flatMap((v) => v.jobs.map((j) => ({ ...j, contentId: v.id })))).filter(doingOf);
   const known = new Set(videos.map((v) => v.id));
   const own = videos.map((v) => [v, making.filter((j) => j.contentId === v.id)]).filter(([, mine]) => mine.length)
-    .map(([v, mine]) => Object.freeze({ id: v.id, title: v.title, lang: v.lang, what: '', doing: stateOf(mine) }));
+    .map(([v, mine]) => Object.freeze({ id: v.id, title: v.title, lang: v.lang, what: '', doing: stateOf(mine), says: mine.some((j) => j.type === 'takes.transcribe') ? v.hears : '' }));
   const general = making.filter((j) => !known.has(j.contentId));
   const kinds = [...new Set(general.map(doingOf))];
-  return Object.freeze([...own, ...kinds.map((what) => Object.freeze({ id: '', title: '', lang: '', what, doing: stateOf(general.filter((j) => doingOf(j) === what)) }))]);
+  return Object.freeze([...own, ...kinds.map((what) => Object.freeze({ id: '', title: '', lang: '', what, says: '', doing: stateOf(general.filter((j) => doingOf(j) === what)) }))]);
 }
 
 /** The posts of the last 7 days: { posts, measured, views (the total of the measured ones), best: { title, lang, views } | null }. */
