@@ -112,8 +112,10 @@ export async function transcribeFasterWhisper(audioFile, { language = null, time
   const out = await askWorker(tools, run, resolvedTimeout, { audioFile, modelDir: tools.modelDir, language: languageCode, threads: 2, ...(windows ? { ...HINDI, clips: windows.flat() } : {}) });
   const heard = checkedWhisperResult(out);
   if (!sound) return heard;
-  const words = withoutEcho(heard.words, sound);
-  if (!words.length) throw noWords('Offline Whisper heard no words of his');
+  let words = withoutEcho(heard.words, sound);
+  // It wrote only its hint, or went in a circle: there may be speech under it, so each window is heard once more, alone.
+  if (!words.length) words = await hearParts(audioFile, windows.map(([from, to]) => ({ from, to })), { language, levels: sound, tools, run });
+  if (!words.length) throw new IntegrationError('Offline Whisper wrote only its own hint, twice: nothing of what he says');
   return { ...heard, words, text: words.map((w) => w.text).join(' ') };
 }
 
