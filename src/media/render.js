@@ -1839,7 +1839,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       if (overPlan.runs.length) {
         // Under his file he is the same whole picture, moved down until his head has room there (over.shape.js seamFor): without the punch-in, which would need more.
         const lower = overPlan.runs.some((r) => r.insert.file.place === 'above') ? await presenter({ ...shot, settings: { ...settings, presenter: { ...settings.presenter, jumpZoom: false } }, sourceFile, out: 'presenter_above.mp4' }) : null;
-        const talk = { above: lower, print: presenterFile, half: halfOf(settings, place), zone, total: Math.round(total * 30) };
+        const talk = { above: lower, print: presenterFile, half: halfOf(settings, place), zone, around: sceneRange?.around ?? { startsAt: 0, total: Math.round(total * 30), runs: overPlan.runs } };
         const laid = await drawOverWords({ runs: overPlan.runs, rows: overRows(db, pkg), screens, dir, talk, tag: labelTag, stage, alone });
         faceOverlays.push(...laid.overlays);
         usedAssets.push(...laid.files.filter((f) => !usedAssets.some((u) => u.assetId === f.id)).map(assetUse));

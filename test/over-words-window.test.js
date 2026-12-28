@@ -11,6 +11,8 @@ import { newId, nowIso } from '../src/core/util.js';
 import { getEditorDraft } from '../src/content/edit-drafts.js';
 import { renderEditorWindowPreview, windowRequest } from '../src/content/editor-window-preview.js';
 import { addVersion, currentVersion } from '../src/content/store.js';
+import { overRuns, slideOf } from '../src/media/over-draw.js';
+import { slideIn } from '../public/v5/features/edit/over.stage.model.js';
 import { handEdit, windowFixture } from './editor-window-fixture.js';
 import { addFile, over } from './over-words-fixture.js';
 
@@ -42,7 +44,7 @@ function fixture(inserts = () => []) {
 }
 
 /** Makes the section with stubs; returns what the render was given. */
-async function section(f) {
+async function section(f, { from = FROM, length = LENGTH } = {}) {
   const given = [];
   const deps = {
     plan: async () => planned(f),
@@ -59,7 +61,7 @@ async function section(f) {
       return { renderId, reused: false, durationSeconds: 5 };
     },
   };
-  const made = await renderEditorWindowPreview({ db: f.db, secrets: null, settings: f.settings, contentId: f.item.id, rev: f.rev, from: FROM, length: LENGTH, deps });
+  const made = await renderEditorWindowPreview({ db: f.db, secrets: null, settings: f.settings, contentId: f.item.id, rev: f.rev, from, length, deps });
   return { made, given: given[0] ?? null };
 }
 const key = (f) => windowRequest(f.db, f.settings, f.item.id, { rev: f.rev, from: FROM, length: LENGTH }).requestKey;
@@ -85,9 +87,34 @@ test('a picture above him that the section shows only a part of: how long it sta
   // words 2 to 7 s of take A: 45 frames in the hook, 60 in the section; words 6 to 7 s stand in it whole
   const f = fixture((x) => [insert(x.takeA, 2, 7, over('ast_pic', { place: 'above' }))]);
   const { given } = await section(f);
-  assert.deepEqual(given.packageHint.editSettings.inserts.map((i) => i.file), [{ assetId: 'ast_pic', start: 1.5, place: 'above', of: 105 }]);
+  assert.deepEqual(given.packageHint.editSettings.inserts.map((i) => i.file), [{ assetId: 'ast_pic', start: 1.5, place: 'above', of: 105, before: 45 }]);
   const whole = await section(fixture((x) => [insert(x.takeA, 6, 7, over('ast_pic', { place: 'above' }))]));
   assert.deepEqual(whole.given.packageHint.editSettings.inserts.map((i) => i.file), [{ assetId: 'ast_pic', start: 0, place: 'above' }]);
+});
+
+test('a file above him comes in and goes in a section as in the finished video: its own start, a file that touches it outside the section and the ends of the video count', async () => {
+  // frames of the video: 90 to 120 (a clip from its fifth second on), 180 to 240, which the next one touches, 240 to 300, and one to the end, 450
+  const f = fixture((x) => [
+    insert(x.takeA, 5, 6, over('ast_long', { start: 5, place: 'above' })), insert(x.takeA, 8, 10, over('ast_pic', { place: 'above' })),
+    insert(x.takeB, 1, 3, over('ast_long', { start: 0, place: 'above' })), insert(x.takeA, 15, 16.4, over('ast_long', { start: 5, place: 'above' })),
+  ]);
+  const { geometry } = planned(f);
+  const ways = (parts, inserts, around) => overRuns(parts, inserts).runs.map((r) => {
+    const { arrives, leaves } = slideOf(r, around);
+    return [r.from + around.startsAt, r.to + around.startsAt, arrives, leaves];
+  });
+  const { inserts } = getEditorDraft(f.db, f.item.id).project.package.editSettings;
+  const video = { startsAt: 0, total: 450, runs: overRuns(geometry, inserts).runs };
+  const whole = ways(geometry, inserts, video);
+  assert.deepEqual(whole, [[90, 120, true, true], [180, 240, true, false], [240, 300, false, true], [410, 450, true, false]]);
+  const list = overRuns(geometry, inserts).runs.map((r) => ({ place: 'above', from: r.from / 30, to: r.to / 30, skip: r.skip / 30, of: r.of / 30 }));
+  const player = list.map((one) => [one.from * 30, one.to * 30, slideIn(one, list, one.from, 15) < 1, slideIn(one, list, one.to - 0.02, 15) < 1]);
+  assert.deepEqual(player, whole, 'the player');
+  for (const [from, length, those] of [[3, 5, [0, 1]], [3, 10, [0, 1, 2]], [8, 5, [2, 3]]]) {
+    const { given } = await section(f, { from, length });
+    const { segments } = JSON.parse(given.presenterOverride.meta_json).joinedFrom;
+    assert.deepEqual(ways({ ...geometry, segments }, given.packageHint.editSettings.inserts, given.sceneRange.around), those.map((n) => whole[n]), `from second ${from}`);
+  }
 });
 
 test('the section is made again when what stands over his words changes, and only then', async () => {

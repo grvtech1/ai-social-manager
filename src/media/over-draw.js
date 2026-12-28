@@ -162,17 +162,21 @@ const WHY = {
 };
 const r3 = (x) => Math.round(x * 1000) / 1000;
 
-/** Whether the file of a run above him comes in and goes: not where another file touches it, at the ends of the video, or where the section shows only a part of it. */
-export function slideOf({ from, to, skip, of, insert }, runs, total) {
-  const before = skip + (insert.file.of ? frameOf(insert.file.start) : 0);
-  return { arrives: from > 0 && before === 0 && !runs.some((r) => r.to === from), leaves: to < total && before + to - from >= (insert.file.of ?? of) && !runs.some((r) => r.from === to) };
+/**
+ * Whether the file of a run above him comes in and goes: not where another file touches it, at the ends of the video, or where the section shows only a part of it.
+ * All of that is asked of the whole video, `around`: { startsAt, total, runs }, the frame this render starts at in it, its frames and its runs (editor-window-preview.js).
+ */
+export function slideOf({ from, to, skip, of, insert }, { startsAt, total, runs }) {
+  const before = skip + (insert.file.before ?? 0);
+  const [first, end] = [from + startsAt, to + startsAt];
+  return { arrives: first > 0 && before === 0 && !runs.some((r) => r.to === first), leaves: end < total && before + to - from >= (insert.file.of ?? of) && !runs.some((r) => r.from === end) };
 }
 
 /**
  * The pieces of `runs`, made one after another: { overlays, drawn, files, seams } (files: the rows of those drawn, once each; seams: [from, to, marginV, hold] in seconds
  * for the captions of those above him, over-captions.js seamCues).
  * `rows`: overRows; `screens`: the clean copies of his screen recordings (screen-render.js), which is what plays;
- * `talk`: { above, print, half, zone, total }, his picture for the two places in which he stays, where they lie (over-piece.js), and the frames of the video;
+ * `talk`: { above, print, half, zone, around }, his picture for the two places in which he stays, where they lie (over-piece.js), and the whole video (slideOf);
  * `tag(label)`: the picture of these words on a file (line-facts.js labelOf) and its place on one that fills the video;
  * `stage`, `alone`: the render's own (a kept piece is copied, not made again).
  * An overlay starts a quarter of a frame after its first frame: composeFace counts frames down from the rounded second.
@@ -189,10 +193,10 @@ export async function drawOverWords({ runs, rows, screens = new Map(), dir, talk
     const opts = {
       dir, file, moving, whole: made, place, frames: to - from, tag: label ? tag(label) : null,
       // a section tells how much of the picture came before it, and how long all of it is (editor-window-preview.js goingOn)
-      ...(moving ? { from: r3(start + skip / FPS) } : place === 'above' ? { since: frameOf(start) + skip, of: insert.file.of ?? of } : {}),
+      ...(moving ? { from: r3(start + skip / FPS) } : place === 'above' ? { since: (insert.file.before ?? 0) + skip, of: insert.file.of ?? of } : {}),
       ...(place === 'full' ? {} : { him: talk[place], half: talk.half, zone: talk.zone, at: from }),
     };
-    if (place === 'above') Object.assign(opts, { slide: slideOf(runs[n], runs, talk.total) });
+    if (place === 'above') Object.assign(opts, { slide: slideOf(runs[n], talk.around) });
     const seam = place === 'above' ? [from / FPS, to / FPS, 1920 - seamFor(talk.half, await shownSize(file, moving)).captionBottom, holdOf(to - from, opts.slide)] : null;
     const out = `over_${n}.mp4`;
     const piece = await alone(() => stage('picture over his words', opts, encodeOver, out, { out }));
