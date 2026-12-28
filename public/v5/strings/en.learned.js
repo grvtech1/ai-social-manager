@@ -55,6 +55,7 @@ export const LEARN = Object.freeze({
     skip: '{n}% swiped away in 3 seconds',
     stayed: '{n}% stayed to watch',
     share: '{n}% of it watched on average',
+    seconds: 'watched {n} s on average (the length of this film is not known)',
     read: 'Read {age}',
     none: 'No watching numbers',
     noTitle: 'Video with no title',

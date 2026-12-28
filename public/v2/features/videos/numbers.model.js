@@ -46,8 +46,8 @@ export function readingAgo(iso, now = Date.now()) {
 
 // What each platform tells besides views (only the ones that have a number are shown).
 const FACTS = Object.freeze({
-  youtube: (s) => [[T.facts.stayed, percent(s.stayed)], [T.facts.avg, shareOf(s.share)], [T.facts.likes, count(s.likes)], [T.facts.comments, count(s.comments)]],
-  instagram: (s) => [[T.facts.reach, count(s.reach)], [T.facts.skip, percent(s.skip)], [T.facts.avg, shareOf(s.share)], [T.facts.shares, count(s.shares)], [T.facts.saves, count(s.saves)]],
+  youtube: (s) => [[T.facts.stayed, percent(s.stayed)], [T.facts.avg, shareOf(s.share) ?? seconds(s.avgS)], [T.facts.likes, count(s.likes)], [T.facts.comments, count(s.comments)]],
+  instagram: (s) => [[T.facts.reach, count(s.reach)], [T.facts.skip, percent(s.skip)], [T.facts.avg, shareOf(s.share) ?? seconds(s.avgS)], [T.facts.shares, count(s.shares)], [T.facts.saves, count(s.saves)]],
   facebook: (s) => [[T.facts.avgWatch, seconds(s.avgS)]],
 });
 

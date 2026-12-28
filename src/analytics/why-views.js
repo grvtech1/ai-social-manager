@@ -86,6 +86,7 @@ export function verdictOf(video, rules = WHY) {
   const share = ig.share ?? yt.share ?? null;
   const most = Math.max(0, ...Object.values(video.platforms).map((p) => p.views ?? 0));
   if (skip === null && stayed === null && share === null) {
+    if (Number.isFinite(ig.avgS ?? yt.avgS)) return { key: 'early', text: 'The average watch time is in, but the length of the posted film is not known, so how much of it was watched cannot be said.' };
     return most
       ? { key: 'early', text: 'Only views are available. Check the platform’s opening and watch-time metrics before judging the script.' }
       : { key: 'none', text: 'Numbers not in yet.' };
@@ -190,8 +191,8 @@ function deepFreeze(value) {
 }
 
 function computeWhyViews(db, rules) {
-  const posts = db.all(`SELECT p.id, p.content_id, p.platform, p.published_at, p.version_id, c.title, a.render_id
-    FROM posts p JOIN content_items c ON c.id = p.content_id LEFT JOIN approvals a ON a.id = p.approval_id
+  const posts = db.all(`SELECT p.id, p.content_id, p.platform, p.published_at, p.version_id, c.title, a.render_id, r.duration_s AS film_s
+    FROM posts p JOIN content_items c ON c.id = p.content_id LEFT JOIN approvals a ON a.id = p.approval_id LEFT JOIN renders r ON r.id = a.render_id
     WHERE p.state = 'published' ORDER BY p.published_at`);
   const latest = latestOf(db, posts.map((p) => p.id));
   const readAt = latestReadingAt(db, posts.map((p) => p.id));
@@ -201,12 +202,13 @@ function computeWhyViews(db, rules) {
   const videos = [...byContent.values()].map((list) => {
     const first = list[0];
     // Who spoke and how long it is: the version its latest post sent (a newer version republished replaces the older).
+    // How much was watched is counted on each post's own film (film_s): another platform may have got another cut.
     const latestPost = list.at(-1);
     const render = (latestPost.render_id && db.get('SELECT duration_s, tts_provider FROM renders WHERE id = ?', latestPost.render_id))
       || db.get("SELECT duration_s, tts_provider FROM renders WHERE version_id = ? AND status = 'succeeded' ORDER BY created_at DESC LIMIT 1", latestPost.version_id) || null;
     const pkg = parseJson(db.get('SELECT package_json FROM content_versions WHERE id = ?', latestPost.version_id)?.package_json, {});
     const durationS = Number.isFinite(render?.duration_s) ? round(render.duration_s, 1) : null;
-    const platforms = Object.fromEntries(list.map((p) => [p.platform, { postId: p.id, at: readAt.get(p.id) ?? null, watchAt: watchedAt.get(p.id) ?? null, ...platformStats(p.platform, latest.get(p.id) ?? {}, durationS) }]));
+    const platforms = Object.fromEntries(list.map((p) => [p.platform, { postId: p.id, at: readAt.get(p.id) ?? null, watchAt: watchedAt.get(p.id) ?? null, ...platformStats(p.platform, latest.get(p.id) ?? {}, p.film_s) }]));
     const video = { contentId: first.content_id, title: first.title, publishedAt: first.published_at, durationS, speaker: speakerOf(pkg, render), platforms };
     return { ...video, verdict: verdictOf(video, rules) };
   }).reverse();
