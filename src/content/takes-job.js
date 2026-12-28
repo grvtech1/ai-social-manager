@@ -347,18 +347,26 @@ export async function transcribeTakes({ db, secrets, settings, contentId, again 
   // His recordings' sound goes to Kaggle only when he turned the cloud on himself (Setup → Advanced, Kaggle), on the
   // account he chose for transcriptions (Operations → Costs); an account whose week is nearly used sends it to this PC.
   const offline = settings.production.timing?.method === 'faster-whisper';
-  let weekUsed = false;
-  if (!offline && (kaggleClient || cloudConfigured(settings, secrets, 'transcribe'))) {
-    const ran = await hearOnKaggle({ db, secrets, settings, contentId, pkg, todo, kept, log, heartbeat, kaggleClient, asr, over });
-    if (ran) return { transcribed: ran.transcribed, where: 'kaggle', cleanup: ran.cleanup, notKept, unheard: await missed() };
-    weekUsed = true;
-  }
-  // Without Kaggle the offline model hears them when it is installed: good enough to cut on, as this PC's small model is not.
   const local = offline || localReady();
-  if (offline) log('offline faster-whisper selected: takes stay on this PC; CPU int8, no Kaggle or cloud fallback');
-  else log(`${weekUsed ? 'no Kaggle hours left this week' : 'the cloud is off (Setup → Advanced, Kaggle)'}: the takes are transcribed on this PC with ${local ? 'the offline model' : 'Whisper (weaker on Hinglish)'}`, null, 'warn');
   // Not his choice: a take heard again keeps words that are better than what would come now.
   const better = (t) => !offline && isHeard(t) && (!local || savedTranscript(t).provenance.source === ASR_SOURCE);
+  let weekUsed = false;
+  let brokeOff = false;
+  if (!offline && (kaggleClient || cloudConfigured(settings, secrets, 'transcribe'))) {
+    try {
+      const ran = await hearOnKaggle({ db, secrets, settings, contentId, pkg, todo, kept, log, heartbeat, kaggleClient, asr, over });
+      if (ran) return { transcribed: ran.transcribed, where: 'kaggle', cleanup: ran.cleanup, notKept, unheard: await missed() };
+      weekUsed = true;
+    } catch (err) {
+      assertJobActive();
+      if (!local || todo.every(better)) throw err;
+      brokeOff = true;
+      log(`Kaggle could not hear them (${truncate(String(err?.message ?? err), 200)})`, null, 'warn');
+    }
+  }
+  // Without Kaggle the offline model hears them when it is installed: good enough to cut on, as this PC's small model is not.
+  if (offline) log('offline faster-whisper selected: takes stay on this PC; CPU int8, no Kaggle or cloud fallback');
+  else log(`${weekUsed ? 'no Kaggle hours left this week' : brokeOff ? 'Kaggle broke off' : 'the cloud is off (Setup → Advanced, Kaggle)'}: the takes are transcribed on this PC with ${local ? 'the offline model' : 'Whisper (weaker on Hinglish)'}`, null, 'warn');
   const transcribed = await hearHere({ db, todo: todo.filter((t) => !better(t)), pkg, settings: local ? withOfflineModel(settings) : settings, kept, log, heartbeat, hear, measured: local });
   return { transcribed, where: local ? 'local' : 'pc', cleanup: null, notKept, unheard: await missed(), ...(weekUsed ? { weekUsed } : {}) };
 }

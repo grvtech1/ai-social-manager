@@ -67,17 +67,35 @@ def fill_gaps(audio, words, lang, prompt, hear):
     return sorted(words + added, key=lambda w: w['s']), len(added)
 `;
 
+// The speech engine (CTranslate2) asks for CUDA 12's cuBLAS by name. Kaggle's machine of 28 Dec 2026 has none ("Library libcublas.so.12 is
+// not found"), so every transcription ended with an error. It then comes from NVIDIA's own package, into a folder of its own: what the
+// machine has for torch stays as it is. A library loaded before is the one the engine gets.
+const CUBLAS_CODE = `
+def cublas12():
+    try:
+        ctypes.CDLL('libcublas.so.12')
+        return
+    except OSError:
+        pass
+    own = '/tmp/cublas12'
+    subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', '--target', own, 'nvidia-cublas-cu12'], check=True)
+    for lib in ('cuda_nvrtc/lib/libnvrtc.so.12', 'cublas/lib/libcublasLt.so.12', 'cublas/lib/libcublas.so.12'):
+        ctypes.CDLL(f'{own}/nvidia/{lib}', mode=ctypes.RTLD_GLOBAL)
+`;
+
 // faster-whisper reads the audio decoded here (its own decoder clashes with Kaggle's PyAV); no
 // previous-text conditioning, which keeps it from looping on Hinglish. Kept within one major version.
 // 29 Oct 2026: optional alignerSource ('owner/slug') appends CTC alignment code after the Whisper
 // loop; each take's JSON is written by Whisper first so a crash in alignment never loses it.
 export const kernelCode = (prompt, alignerSource = null) => `
-import glob, json, os, subprocess, sys
+import ctypes, glob, json, os, subprocess, sys
 subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'faster-whisper>=1.1,<2'], check=True)
 from faster_whisper import WhisperModel
 import numpy as np
 import soundfile as sf
 files = sorted(glob.glob('/kaggle/input/**/*.flac', recursive=True))
+${CUBLAS_CODE}
+cublas12()
 model = WhisperModel('large-v3', device='cuda', compute_type='float16')
 PROMPT = json.loads(${JSON.stringify(JSON.stringify(prompt))}) or None
 os.makedirs('/kaggle/working/out', exist_ok=True)
@@ -106,6 +124,9 @@ for f in files:
     print(name, 'done', len(res['hindi']['words']), 'filled', res['hindi']['filled'], flush=True)
 ${alignerSource ? alignDriverPy(alignerSource) : ''}`;
 
+
+/** The way to the engine's library alone, for the tests. */
+export const cublasCode = () => CUBLAS_CODE;
 
 /** The speech-gap mending alone, for the tests (it needs numpy as `np`). */
 export const gapCode = () => GAP_CODE;
