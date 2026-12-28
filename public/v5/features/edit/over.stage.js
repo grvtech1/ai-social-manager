@@ -4,8 +4,8 @@
 //   createOverStage({ box(), video(), onRead(id, { seconds, iw, ih }), onReady(), onTrouble(id), signal }) -> { show(plan), paint(), ready(key) }
 // plan: { list (shownOver), lay (GET .../editor/over), outputAt(take time) }. box: the player; video: his recording in it.
 import { pictureOf } from './over.model.js';
-import { clipTime, grownAt, H, himBelow, nearest, pictureIn, standingAt, W } from './over.stage.model.js';
-import { EDGE, fillAbove, fillOf, PAPER, PRINT_FOCUS, printOf, TURN, WASH } from './over.shape.js';
+import { clipTime, grownAt, H, himBelow, nearest, pictureIn, slideIn, standingAt, W } from './over.stage.model.js';
+import { BAR, boxAbove, EDGE, fillAbove, fillOf, PAPER, PRINT_FOCUS, printOf, seamFor, TURN, WASH } from './over.shape.js';
 
 const SCALE = 0.5; // the canvas is half the size of the video
 const DRIFT = 0.12; // s: a clip that is further off than this is put right while it plays
@@ -18,6 +18,7 @@ export function createOverStage({ box, video, onRead = () => {}, onReady = () =>
   let plan = null;
   let canvas = null;
   let soft = null;
+  let mean = null; // the colours of the file above him, for the rows of the caption
   let shown = null; // the key of the file on the canvas
 
   const listen = (el, type, fn) => el.addEventListener(type, fn, { signal });
@@ -78,7 +79,8 @@ export function createOverStage({ box, video, onRead = () => {}, onReady = () =>
     if (playing && want < el.duration - DRIFT) { if (el.paused) el.play().catch(() => {}); } else if (!el.paused) el.pause();
   }
 
-  function filled(ctx, el, size, to, grown, fill) {
+  /** `box`: where a file that is shown whole stands in `to`. */
+  function filled(ctx, el, size, to, grown, fill, box = to) {
     const read = (p) => [el, p.sx, p.sy, p.sw, p.sh, p.x, p.y, p.w, p.h];
     if (fill.fit) { // whole, over a wash of its own colours (over-piece.js overWash)
       soft ??= doc.createElement('canvas');
@@ -91,16 +93,53 @@ export function createOverStage({ box, video, onRead = () => {}, onReady = () =>
       ctx.fillStyle = `rgba(0, 0, 0, ${WASH.dark})`;
       ctx.fillRect(to.x, to.y, to.w, to.h);
     }
-    ctx.drawImage(...read(pictureIn(size, to, fill, grown)));
+    ctx.drawImage(...read(pictureIn(size, fill.fit ? box : to, fill, grown)));
   }
 
-  function below(ctx, main, { half, faceY }) {
-    ctx.fillStyle = 'rgba(0, 0, 0, .35)';
-    ctx.fillRect(0, half.clipH - half.seamBand, W, half.seamBand);
-    const part = himBelow({ vw: main.videoWidth, vh: main.videoHeight }, { half, faceY });
-    if (main.videoWidth) ctx.drawImage(main.element ?? main, part.sx, part.sy, part.sw, part.sh, 0, half.seamY, W, half.presH);
+  /** Him under a file, from row `top` on: mirrored where his picture ends, over his head or, when he stands smaller, at his sides. */
+  function below(ctx, main, shift, at, e, top) {
+    if (!main.videoWidth) return;
+    const { sx, sy, sw, sh, x, y, w, h } = himBelow({ vw: main.videoWidth, vh: main.videoHeight }, { shift }, at, e);
+    const him = (dx, dy, across, down) => {
+      ctx.save();
+      ctx.translate(dx, dy);
+      ctx.scale(across, down);
+      ctx.drawImage(main.element ?? main, sx, sy, sw, sh, 0, 0, w, h);
+      ctx.restore();
+    };
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, top, W, H - top);
+    ctx.clip();
+    if (x > 0) {
+      ctx.filter = `blur(${14 * SCALE}px)`; // over-piece.js smaller
+      him(x, y, -1, 1);
+      him(W + w - x, y, -1, 1);
+      ctx.filter = 'none';
+    }
+    if (y > top) him(x, y, 1, -1);
+    him(x, y, 1, 1);
+    ctx.restore();
+  }
+
+  /** The file above him with the rows of the caption under it (over-piece.js): `e`, how far it has come in. */
+  function above(ctx, main, at, e, draws) {
+    mean ??= Object.assign(doc.createElement('canvas'), { width: BAR.w, height: BAR.h });
+    draws(); // where it will stand: the colours of the caption's rows are read from it
+    const small = mean.getContext('2d');
+    small.imageSmoothingQuality = 'high';
+    small.drawImage(canvas, 0, 0, W * SCALE, at.up * SCALE, 0, 0, BAR.w, BAR.h);
+    below(ctx, main, plan.lay.half.shift ?? 0, at, e, at.seam * e);
+    ctx.save();
+    ctx.translate(0, at.seam * (e - 1));
+    if (e < 1) draws();
+    const rows = at.seam - at.up;
+    ctx.drawImage(mean, 0, at.up, W, rows);
+    ctx.fillStyle = `rgba(0, 0, 0, ${BAR.dark})`;
+    ctx.fillRect(0, at.up, W, rows);
     ctx.fillStyle = 'rgba(255, 255, 255, .22)';
-    ctx.fillRect(0, half.seamY - 3, W, 6);
+    ctx.fillRect(0, at.seam - 6, W, 6);
+    ctx.restore();
   }
 
   function hung(ctx, el, size, zone, grown, whole) {
@@ -148,11 +187,12 @@ export function createOverStage({ box, video, onRead = () => {}, onReady = () =>
     let corner = lay.corner;
     if (one.place === 'print') corner = hung(ctx, el, size, lay.zone, grown, whole);
     else if (one.place === 'above') {
-      const up = { x: 0, y: 0, w: W, h: lay.half.clipH };
+      const at = seamFor(lay.half, size);
+      const up = { x: 0, y: 0, w: W, h: at.up };
       const fill = fillAbove(size, up, { whole, moving: one.item.moving, seconds: one.of, at: one.skip + t - one.from });
-      filled(ctx, el, size, up, fill.glide ? null : grown, fill);
-      below(ctx, main, lay);
-      corner = { x: lay.half.x, y: lay.half.top + 16 };
+      const e = at.scale < 1 ? 1 : slideIn(one, plan.list, t, plan.end);
+      above(ctx, main, at, e, () => filled(ctx, el, size, up, fill.glide ? null : grown, fill, boxAbove(size, at.up)));
+      corner = { x: lay.half.x, y: lay.half.top + 32 + at.seam * (e - 1) };
     } else {
       const all = { x: 0, y: 0, w: W, h: H };
       filled(ctx, el, size, all, grown, fillOf(size, all, whole));

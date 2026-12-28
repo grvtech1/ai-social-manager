@@ -95,20 +95,22 @@ export function captionCues(doc, rows, look, { clock, width, room }) {
 }
 
 /**
- * The same captions while his clip or picture stands above him (spans: [[from, to]] in seconds of the video): divided where such a stretch begins and ends and put on the seam
+ * The same captions while his clip or picture stands above him (spans: [[from, to, bottom, hold]], seconds of the video): divided where such a stretch begins and ends and put
  * between the two, `bottom` px down, by the video's own rule (cap.rule.js seamCues); marginV says so. look, width, room: as in captionCues.
  */
-export function onSeam(cues, spans, { bottom, look, width, room }) {
+export function onSeam(cues, spans, { look, width, room }) {
   const shown = cues.filter((c) => c.words.length);
   const all = shown.flatMap((c) => c.words);
-  const made = seamCues(shown.map(({ from, to, words }) => ({ start: from, end: to, text: textOf(words), wordTimes: words.map((w) => ({ start: w.from, end: w.to })) })), spans, {
-    marginV: 1920 - bottom, chunksOf: (words) => breakWords(words, limitsOf({ ...look, lines: 1 }, { width, room })), fits: (text) => width(text) <= room,
+  const made = seamCues(shown.map(({ from, to, words }) => ({ start: from, end: to, text: textOf(words), wordTimes: words.map((w) => ({ start: w.from, end: w.to })) })), spans.map(([from, to, bottom, hold]) => [from, to, 1920 - bottom, hold]), {
+    chunksOf: (words) => breakWords(words, limitsOf({ ...look, lines: 1 }, { width, room })), fits: (text) => width(text) <= room,
   });
   const { out } = made.reduce((so, { start, end, marginV, wordTimes }) => {
     const words = wordTimes.map((w, i) => ({ ...all[so.n + i], from: w.start, to: w.end }));
     return { n: so.n + words.length, out: [...so.out, { k: words[0].k, from: start, to: end, words, ...(marginV ? { marginV } : {}) }] };
   }, { n: 0, out: [] });
-  return [...out, ...cues.filter((c) => !c.words.length)];
+  // while the file comes in and goes none is shown, on a still player neither
+  const bare = spans.flatMap(([from, to, , [first, last] = [0, 0]]) => [[from, from + first], [to - last, to]]).filter(([from, to]) => to > from);
+  return [...out, ...cues.filter((c) => !c.words.length), ...bare.map(([from, to]) => ({ from, to, words: [] }))];
 }
 
 /** The caption at second t of the video; with `near`, between two sentences, the next one (or the last), so a still player shows one too. None in a sentence without a caption. */

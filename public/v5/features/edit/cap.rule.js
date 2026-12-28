@@ -200,16 +200,24 @@ function divided(cue, spans, chunksOf) {
   });
 }
 
+/** A caption that waits until the file above him has come in, and goes before it leaves: `first` and `last` seconds of the stretch without one. */
+function held(cue, [from, to, marginV, [first, last] = [0, 0]]) {
+  const start = Math.max(cue.start, Math.min(from + first, cue.end - AT_LEAST));
+  const end = Math.min(cue.end, Math.max(to - last, start + AT_LEAST));
+  return { ...cue, marginV, start, end, ...(cue.wordTimes ? { wordTimes: cue.wordTimes.map((w) => ({ start: within(w.start, start, end), end: within(w.end, start, end) })) } : {}) };
+}
+
 /**
- * `cues` with those inside `spans` ([start, end) in seconds, in order) on the seam: `marginV` px from the bottom, one line each.
+ * `cues` with those inside `spans` ([start, end, marginV, hold], seconds, in order) under the file above him: `marginV` px from the bottom, one line each;
+ * hold (over.shape.js holdOf): how long none stands there at its start and its end.
  * chunksOf(words) -> the words of each caption of one row; fits(text): it is one row. The same list when there is no span.
  */
-export function seamCues(cues, spans, { marginV, chunksOf, fits }) {
+export function seamCues(cues, spans, { chunksOf, fits }) {
   if (!spans.length) return cues;
   const parts = cues.flatMap((cue) => (spans.some(([a, b]) => a < cue.end && b > cue.start) ? divided(cue, spans, chunksOf) : [{ n: null, cue }]));
   const runs = parts.reduce((all, part) => {
     const last = all.at(-1);
     return last && part.n !== null && last.n === part.n ? [...all.slice(0, -1), { ...last, cues: [...last.cues, part.cue] }] : [...all, { n: part.n, cues: [part.cue] }];
   }, []);
-  return runs.flatMap((run) => (run.n === null ? run.cues : mergeShortCues(run.cues.map((cue) => ({ ...cue, marginV })), { fits })));
+  return runs.flatMap((run) => (run.n === null ? run.cues : mergeShortCues(run.cues.map((cue) => ({ ...cue, marginV: spans[run.n][2] })), { fits }).map((cue) => held(cue, spans[run.n]))));
 }

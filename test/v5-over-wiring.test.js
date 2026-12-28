@@ -2,6 +2,7 @@
 // v5-edit-route-kit.js: the selection bar, the panel, the text, the timeline, Undo, the keys and what the player plays.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { seamFor } from '../public/v5/features/edit/over.shape.js';
 import { fakeVideo, open as openEdit, WORDS } from './v5-edit-route-kit.js';
 import { CLIP, LAY, PICTURE, PLACES } from './v5-over-fixture.js';
 
@@ -156,8 +157,8 @@ test('he puts it above himself: the caption goes to the line between the two at 
   const low = lineAt(2.1);
   p.hold();
   await p.click({ ovPlace: 'above' });
-  assert.equal(Number(p.shown('#e-cap').match(/ y="(\d+)"/)[1]), low - (1450 - LAY.half.captionBottom), 'also while the player stands');
-  assert.equal(lineAt(2.1), low - (1450 - LAY.half.captionBottom));
+  assert.equal(Number(p.shown('#e-cap').match(/ y="(\d+)"/)[1]), low - (1450 - seamFor(LAY.half, { iw: 16, ih: 9 }).captionBottom), 'also while the player stands');
+  assert.equal(lineAt(2.1), low - (1450 - seamFor(LAY.half, { iw: 16, ih: 9 }).captionBottom));
   assert.equal(lineAt(4.1), low);
 });
 

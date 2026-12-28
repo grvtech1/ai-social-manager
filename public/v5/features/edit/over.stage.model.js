@@ -2,7 +2,7 @@
 // then, and where the pictures go. Pure; px of the 1080x1920 video. The measures are those of the video (over.shape.js).
 import { insertSpans } from './clock.model.js';
 import { isOver, ownPicture } from './over.model.js';
-import { GROW } from './over.shape.js';
+import { GROW, holdOf, seamFor, slideAt } from './over.shape.js';
 
 export const [W, H] = [1080, 1920];
 const HOLD = 0.05; // s before a clip's end: its last picture can still be shown
@@ -52,9 +52,31 @@ export function pictureIn({ iw, ih }, box, { fit, focus }, grown = null) {
   return { sx: (iw - w) / 2 + (w - w / g) / 2, sy: (ih - h) * focus + (h - h / g) / 2, sw: w / g, sh: h / g, ...box };
 }
 
-/** The stretch of his own picture (vw x vh) that stands under a clip, with his face where the video puts it. */
-export function himBelow({ vw, vh }, { half, faceY }) {
-  const scale = Math.max(W / vw, half.presH / vh);
-  const [sw, sh] = [W / scale, half.presH / scale];
-  return { sx: (vw - sw) / 2, sy: within(vh * faceY - (half.presH * half.faceAt) / scale, 0, vh - sh), sw, sh };
+/** His own picture (vw x vh) under a file: the 9:16 middle of it that the video shows, and where that lies in the frame. at: seamFor; `e`: slideAt; `shift`: how far he is moved down anyway. */
+export function himBelow({ vw, vh }, { shift = 0 }, { scale, y }, e = 1) {
+  const [sw, sh] = [Math.min(vw, (vh * W) / H), Math.min(vh, (vw * H) / W)];
+  return { sx: (vw - sw) / 2, sy: (vh - sh) / 2, sw, sh, x: (W * (1 - scale)) / 2, y: y * e + shift * scale, w: W * scale, h: H * scale };
 }
+
+const TOUCHES = 0.02; // s
+const framesOf = (one) => Math.max(1, Math.round((one.to - one.from) * 30));
+/** Whether a file above him comes in and goes: as over-draw.js slideOf says it of the video, which ends at `end`. */
+const comesAndGoes = (one, list, end) => ({
+  arrives: one.from > TOUCHES && one.skip < TOUCHES && !list.some((x) => Math.abs(x.to - one.from) < TOUCHES),
+  leaves: one.to < end - TOUCHES && one.skip + one.to - one.from > one.of - TOUCHES && !list.some((x) => Math.abs(x.from - one.to) < TOUCHES),
+});
+/** How far a file above him has come in at second t. */
+export function slideIn(one, list, t, end = Infinity) {
+  if (one.place !== 'above') return 1;
+  const frames = framesOf(one);
+  const k = within(Math.floor((t - one.from) * 30 + 0.01), 0, frames - 1);
+  return slideAt(k, frames, comesAndGoes(one, list, end));
+}
+
+/** The size of a file, or that of a wide picture while the page has not read it. */
+export const sizeOf = (item) => ({ iw: item?.iw ?? 16, ih: item?.ih ?? 9 });
+/** The files that stand above him, by the key of their insert, with the row their captions end at (`bottom`) and how long none stands there (`hold`, holdOf). */
+export const captionEnds = (plan) => (plan?.list ?? []).filter((x) => x.place === 'above').reduce((all, x) => {
+  const [first, last] = holdOf(framesOf(x), comesAndGoes(x, plan.list, plan.end ?? Infinity));
+  return new Map([...all, [x.key, { bottom: seamFor(plan.lay.half, sizeOf(x.item)).captionBottom, hold: [all.get(x.key)?.hold[0] ?? first, last] }]]);
+}, new Map());

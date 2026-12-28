@@ -11,7 +11,7 @@ import { noteLine } from './insert-note.model.js';
 import { createOverFiles } from './over.data.js';
 import { fewerWords, isOver, marksOf, offCommand, partOf, pictureOf, putCommands, quoteOf, secondsOn, setCommand, startIn, wordsFor, wordsOfLine } from './over.model.js';
 import { createOverStage } from './over.stage.js';
-import { keyOf, shownOver } from './over.stage.model.js';
+import { captionEnds, keyOf, shownOver, sizeOf } from './over.stage.model.js';
 import { adjustView, chooseView, lostView, waitView, wordsView } from './over.view.js';
 import { createOverWeb } from './over.web.js';
 import { bringWhole } from './in-sight.js';
@@ -107,7 +107,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     const at = Math.round(doc.words[ins.fromWord].start * 10) / 10;
     return adjustView({ ...head(ins), note }, {
       item, part, need, place: file.place, places: files.places(),
-      drawn: { him: s.take.frame?.(at) ?? `/api/takes/${encodeURIComponent(s.take.id)}/frame?t=${at}`, file: pictureOf(item, ins.file.start), size: { iw: item.iw ?? 16, ih: item.ih ?? 9 }, lay: files.lay(), whole: item.ai },
+      drawn: { him: s.take.frame?.(at) ?? `/api/takes/${encodeURIComponent(s.take.id)}/frame?t=${at}`, file: pictureOf(item, ins.file.start), size: sizeOf(item), lay: files.lay(), whole: item.ai },
       fewer: Boolean(part?.short) && fewerWords(doc, clock, ins, item.seconds - part.start) !== null,
       playing: only.key() === 'over', canPlay: only.can(), trouble: troubles.get(item.id) ?? '',
     });
@@ -153,7 +153,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
   function show() {
     const { doc, clock } = state();
     const lay = files.lay();
-    plan = lay && doc.inserts.some(isOver) ? { list: shownOver(doc, clock, files.known(), local), lay, outputAt: videoTime(clock) } : null;
+    plan = lay && doc.inserts.some(isOver) ? { list: shownOver(doc, clock, files.known(), local), lay, outputAt: videoTime(clock), end: clock.end } : null;
     stage.show(plan);
     onShown();
   }
@@ -482,10 +482,10 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     /** With every frame of the player, and when it starts or stops. */
     at: () => stage.paint(),
     playing() { stage.paint(); if (ui.mode === 'adjust') drawPanel(); },
-    /** The ones that stand above him on the player, whose captions go on the line between the two: { bottom, inserts }. */
+    /** The ones that stand above him on the player, whose captions go between the two: [{ insert, bottom: the row a caption ends at, hold }]. */
     above() {
-      const up = (plan?.list ?? []).filter((x) => x.place === 'above').map((x) => x.key);
-      return { bottom: plan?.lay.half.captionBottom, inserts: up.length ? state().doc.inserts.filter((ins) => isOver(ins) && up.includes(keyOf(ins))) : [] };
+      const up = captionEnds(plan);
+      return up.size ? state().doc.inserts.filter((ins) => isOver(ins) && up.has(keyOf(ins))).map((insert) => ({ insert, ...up.get(keyOf(insert)) })) : [];
     },
     /** Another panel opens: this one goes away, and the focus stays where he pressed. */
     close: () => { if (ui.mode) close({ back: false }); },

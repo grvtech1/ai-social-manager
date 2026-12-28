@@ -77,11 +77,11 @@ test('a picture too tall for the half above him is as wide as the video there, a
     return { rows: [first[2], first[2] + first[4]], across: [first[1], first[3]], on: first.slice(5), wash: more.length > 0 };
   };
   const start = above(1.5);
-  assert.deepEqual(start, { rows: [0, 1100], across: [0, 1080], on: [0, 0, 1080, 1100], wash: false });
-  assert.deepEqual(above(4.5).rows, [410, 1510], 'halfway at half its time');
-  assert.deepEqual(above(7.5).rows, [820, 1920]);
+  assert.deepEqual(start, { rows: [0, 728], across: [0, 1080], on: [0, 0, 1080, 728], wash: false });
+  assert.deepEqual(above(4.5).rows, [596, 1324], 'halfway at half its time');
+  assert.deepEqual(above(7.5).rows, [1192, 1920]);
   const short = above(2, 3);
-  assert.ok(short.rows[0] > 0 && short.rows[0] < 20 && short.rows[1] < 1100 && !short.wash, `its top, growing slowly: ${short.rows}`);
+  assert.ok(short.rows[0] > 0 && short.rows[0] < 20 && short.rows[1] < 728 && !short.wash, `its top, growing slowly: ${short.rows}`);
   assert.equal(above(4.5, 8, { ...PICTURE, ai: true }).wash, true, 'one made with AI is shown whole');
   assert.equal(above(4.5, 8, CLIP).wash, true, 'a clip too');
 });

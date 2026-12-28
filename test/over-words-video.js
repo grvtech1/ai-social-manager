@@ -2,6 +2,7 @@
 // stands in the finished video. Every frame of a clip carries its own number (the bands of insert-trace-fixture.js).
 import fs from 'node:fs';
 import path from 'node:path';
+import { boxAbove, seamFor } from '../public/v5/features/edit/over.shape.js';
 import { ffmpeg, locateFfmpeg, runBinary } from '../src/media/ffmpeg.js';
 import { BITS, CODE_X0, FRAME_BYTES, H, SLOT, W, takeFile } from './insert-trace-fixture.js';
 
@@ -17,10 +18,17 @@ export async function numberedClip(dir, name, { seconds, offset }) {
   return file;
 }
 
-/** The whole picture, and where the app's half picture shows a 9:16 clip above and the talk of the trace fixture below, in px of 1080x1920. */
+/** The whole picture, in px of 1080x1920. */
 export const WHOLE = Object.freeze({ x: 0, y: 0, w: 1080, h: 1920 });
-export const UPPER = Object.freeze({ x: 231, y: 0, w: 618, h: 1100 });
-export const LOWER = Object.freeze({ x: 0, y: 178, w: 1080, h: 1920 }); // his part begins at row 1100, with row 922 of his picture (his face at 0.6)
+
+/** Where a 9:16 clip lies above him and his own picture under it, when the clip has come in as far as `e` (0 to 1): over.shape.js seamFor. */
+export function halvesAt(half, e = 1) {
+  const size = { iw: 1080, ih: 1920 };
+  const { seam, up, y } = seamFor(half, size);
+  const box = boxAbove(size, up);
+  const w = (box.h * 9) / 16;
+  return { upper: { x: (1080 - w) / 2, y: box.y + seam * (e - 1), w, h: box.h }, lower: { ...WHOLE, y: y * e } };
+}
 
 /**
  * The number that stands in frame k of a video decoded to 180x320 (insert-trace-fixture decode), in a 9:16 picture that lies

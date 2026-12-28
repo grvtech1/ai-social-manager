@@ -147,8 +147,7 @@ test('where it stands: the player shows it at once, and one step is sent', async
   assert.equal(s.told.at(-1), 'seek 7.02');
   await s.settle();
   assert.deepEqual(s.sent.flat().map((c) => c.file.place), ['above']);
-  const { bottom, inserts } = s.me.above();
-  assert.deepEqual([bottom, inserts.map((x) => x.fromWord)], [1172, [14]], 'his captions stand on the line between the two');
+  assert.deepEqual(s.me.above().map(({ insert, bottom }) => [insert.fromWord, bottom]), [[14, 832]], 'his captions stand between the two');
 });
 
 test('a refused change goes back to what the video has', async () => {

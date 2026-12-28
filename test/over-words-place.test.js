@@ -36,9 +36,10 @@ test('in the half above him a picture too tall for it is as wide as the video an
   assert.deepEqual(fillAbove({ iw: 1080, ih: 5200 }, half, { seconds: 8, at: 7 }), { fit: false, focus: 0 }, 'a long page: its top');
 });
 
-test('what fits the half above him, plays or was made with AI stands there as before', () => {
+test('what fits the part above him at the width of the video stands whole, no side of it is cut; what plays or was made with AI is never moved', () => {
   const half = { w: 1080, h: 1100 };
-  for (const [iw, ih] of [[1920, 1080], [1000, 1000], [1000, 1250]]) assert.deepEqual(fillAbove({ iw, ih }, half, { seconds: 8, at: 4 }), fillOf({ iw, ih }, half));
+  for (const [iw, ih] of [[1920, 1080], [1000, 1000]]) assert.deepEqual(fillAbove({ iw, ih }, half, { seconds: 8, at: 4 }), { fit: true });
+  for (const [iw, ih] of [[1000, 1250]]) assert.deepEqual(fillAbove({ iw, ih }, half, { seconds: 8, at: 4 }), fillOf({ iw, ih }, half));
   const phone = { iw: 1080, ih: 1920 };
   assert.deepEqual(fillAbove(phone, half, { seconds: 8, moving: true }), { fit: true }, 'on a clip two things would move at once');
   assert.deepEqual(fillAbove(phone, half, { seconds: 8, whole: true }), { fit: true }, 'the mark of its maker stays in the picture');

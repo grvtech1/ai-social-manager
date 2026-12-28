@@ -89,7 +89,7 @@ import { joinedCuts } from './assemble.js';
 import { dropIntermediates } from './render-files.js';
 import { cardsAllowed, clipGeometry, drawableInserts, insertCardBox, insertCards, insertDrawState, skippedInserts, solidTestCard } from './insert-overlay.js';
 import { assertFilesHere, assertFilesShow, drawOverWords, NO_RUNS, overRows, overRuns, overState, planOver, quietUnder, secondsOfRuns } from './over-draw.js';
-import { seamCues, seamOf } from './over-captions.js';
+import { halfOf, seamCues, seamOf } from './over-captions.js';
 import { LOCKED_STATES } from './locked-states.js';
 import { joinedCaptionWords, presenterHasCutWords } from '../content/caption-words.js';
 import { beatsSaid } from '../edit/cut-captions.js';
@@ -1260,6 +1260,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   const drawnCards = []; // the inserts this render drew, recorded in its timings (the Edit screen counts the ones an approved video lacks)
   let overPlan = NO_RUNS; // where his files stand over his words, and those this render drew
   let overDrawn = [];
+  let overSeams = []; // where the captions stand while one is above him
   const fingerprints = fingerprintsOf(pkg, [settings, narrationAsset, pkg, transcriptKey(db, pkg, narrationAsset), screenKey(screenAssets(sceneAssets()), settings), layoutAwareApprovedKey(db, version.id, face)], insertDraw, shotSoundOf(db, settings, pkg), fingerprintFixes(db, settings, pkg, layout), footageState(settings, pkg), over);
   const fingerprint = fingerprints.plain;
   const footage = footageState(settings, pkg); // effects on his footage, when the switch is on and the video has any
@@ -1836,14 +1837,13 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       }
       // His files over his words: whole pictures, so nothing of his own frame shows beside them, and one thing is on screen at a time.
       if (overPlan.runs.length) {
-        // Below his file he is framed as in the app's own half picture (a split point with the clip on top).
-        const half = splitFrame(settings, 'clipTop');
-        const lower = overPlan.runs.some((r) => r.insert.file.place === 'above') ? await presenter({ ...shot, sourceFile, frame: half, faceAt: half.faceAt, stand: null, out: 'presenter_above.mp4' }) : null;
-        const talk = { above: lower, print: presenterFile, half, zone };
+        // Under his file he is the same whole picture, moved down until his head has room there (over.shape.js seamFor): without the punch-in, which would need more.
+        const lower = overPlan.runs.some((r) => r.insert.file.place === 'above') ? await presenter({ ...shot, settings: { ...settings, presenter: { ...settings.presenter, jumpZoom: false } }, sourceFile, out: 'presenter_above.mp4' }) : null;
+        const talk = { above: lower, print: presenterFile, half: halfOf(settings, place), zone, total: Math.round(total * 30) };
         const laid = await drawOverWords({ runs: overPlan.runs, rows: overRows(db, pkg), screens, dir, talk, tag: labelTag, stage, alone });
         faceOverlays.push(...laid.overlays);
         usedAssets.push(...laid.files.filter((f) => !usedAssets.some((u) => u.assetId === f.id)).map(assetUse));
-        overDrawn = laid.drawn;
+        [overDrawn, overSeams] = [laid.drawn, laid.seams];
         log(`his files over his words: ${overDrawn.map((d) => `${d.place} at ${d.at}s for ${d.seconds}s`).join(', ')}`);
       }
       // Split points: you on top and the demo below, played over your full-frame clip for their time.
@@ -1956,8 +1956,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         upperBandOccupied: captionUpperBandOccupied(cue, [...faceOverlays, ...stampSpans(fx)]),
       };
     });
-    // While his file stands above him he is in the lower part: the captions go on the seam.
-    cues = seamCues(cues, secondsOfRuns(overPlan.runs.filter((r) => r.insert.file.place === 'above')), seamOf(settings));
+    // While his file stands above him he is in the lower part: the captions go between the two.
+    cues = seamCues(cues, overSeams, seamOf(settings));
     footageSeams.onCues?.(cues);
     // Speaking freely is fine — but numbers from a source must be said as the source says them.
     const missingFacts = spoken ? missingSpokenFacts(pkg, spoken) : [];

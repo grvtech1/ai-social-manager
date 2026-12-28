@@ -17,12 +17,15 @@ import { renderEditorWindowPreview } from '../src/content/editor-window-preview.
 import { addVersion, currentVersion } from '../src/content/store.js';
 import { joinPlannedTakes } from '../src/content/takes-job.js';
 import { clipGeometry } from '../src/media/insert-overlay.js';
-import { overRuns } from '../src/media/over-draw.js';
+import { halfOf } from '../src/media/over-captions.js';
+import { overRuns, slideOf } from '../src/media/over-draw.js';
 import { renderContent, renderFingerprints } from '../src/media/render.js';
 import { assertBt709, near, PHONE, RED, redStill, shown } from './colour-helpers.js';
 import { FPS, buildScenario, decode, readAll, runsWhere, skipUnlessFfmpeg, structureCommands, traceSettings } from './insert-trace-fixture.js';
 import { addFile } from './over-words-fixture.js';
-import { colourIn, LOWER, loudness, numberedClip, numberIn, TONE, UPPER, WHOLE } from './over-words-video.js';
+import { hisPlace } from '../public/v5/features/edit/place.rule.js';
+import { seamFor, SLIDE, slideAt } from '../public/v5/features/edit/over.shape.js';
+import { colourIn, halvesAt, loudness, numberedClip, numberIn, TONE, WHOLE } from './over-words-video.js';
 
 const skip = skipUnlessFfmpeg();
 const LONG = { seconds: 8, offset: 1536 }; // the numbers of its frames: 1536 to 1775
@@ -84,6 +87,12 @@ test('his files over his words are in the finished video: on the frames of the w
     const row = s.db.get('SELECT * FROM renders WHERE id = ?', made.renderId);
     return { ...row, logs, timings: JSON.parse(row.timings_json) };
   };
+  const half = halfOf(getSettings(s.db), hisPlace({ iw: 1080, ih: 1920, focusY: 0.6 })); // nobody measured the made-up head
+  /** Where the clip and he are at frame k of a run above him; the clip only once the rows with its number have come in. */
+  const halves = (run, k) => {
+    const { upper, lower } = halvesAt(half, slideAt(k - run.from, run.to - run.from, slideOf(run, runs, talk.length)));
+    return { lower, upper: upper.y + 0.55 * upper.h > 0 ? upper : null };
+  };
   let first;
   let frames;
 
@@ -115,8 +124,9 @@ test('his files over his words are in the finished video: on the frames of the w
       if (!run) same(k, 'he alone', numberIn(buf, k), talk[k].code);
       else if (run.insert.file.place === 'print') same(k, 'he under the print', numberIn(buf, k), talk[k].code);
       else if (run.insert.file.place === 'above') {
-        same(k, 'the clip above', numberIn(buf, k, UPPER), clipFrame(run, k, LONG));
-        same(k, 'he below', numberIn(buf, k, LOWER), talk[k].code);
+        const { upper, lower } = halves(run, k);
+        if (upper) same(k, 'the clip above', numberIn(buf, k, upper), clipFrame(run, k, LONG));
+        same(k, 'he below', numberIn(buf, k, lower), talk[k].code);
       } else if (run.insert.file.assetId === 'ast_red') same(k, 'the picture', numberIn(buf, k), -1);
       else same(k, 'the clip', numberIn(buf, k), clipFrame(run, k, run.insert.file.assetId === 'ast_long' ? LONG : SHORT));
     }
@@ -173,9 +183,11 @@ test('his files over his words are in the finished video: on the frames of the w
     assert.ok(runs.filter((r) => r.from >= f0 && r.to <= f0 + count).length >= 2, `it holds several of them: ${f0} to ${f0 + count}`);
     const wrong = [];
     for (let k = 0; k < count; k += 1) {
-      const above = runs.some((r) => r.insert.file.place === 'above' && f0 + k >= r.from && f0 + k < r.to);
-      for (const place of above ? [UPPER, LOWER] : [WHOLE]) {
-        const [got, wanted] = [numberIn(buf, k, place), numberIn(frames.buf, f0 + k, place)];
+      const above = runs.find((r) => r.insert.file.place === 'above' && f0 + k >= r.from && f0 + k < r.to);
+      const there = above ? halves(above, f0 + k) : { lower: WHOLE };
+      const here = above && above.from < f0 ? halves({ ...above, from: f0 - SLIDE }, f0 + k) : there; // it was there before the section begins
+      for (const part of Object.keys(there).filter((x) => there[x])) {
+        const [got, wanted] = [numberIn(buf, k, here[part]), numberIn(frames.buf, f0 + k, there[part])];
         if (got !== wanted) wrong.push(`frame ${k}: ${got}, in the finished video ${wanted}`);
       }
     }
@@ -191,7 +203,7 @@ test('his files over his words are in the finished video: on the frames of the w
     assert.equal(second.logs.filter((m) => m === REUSED).length, runs.length, second.logs.filter((m) => /picture over/.test(m)).join('\n'));
     assert.notEqual(second.fingerprint, first.fingerprint);
     const said = fs.readFileSync(second.ass_path, 'utf8').split(/\r?\n/).filter((line) => line.startsWith('Dialogue:')).map((line) => ({ start: line.split(',')[1], margin: Number(line.split(',')[7]) }));
-    const seams = said.filter((line) => line.margin === 1920 - 1172);
+    const seams = said.filter((line) => line.margin === 1920 - seamFor(half, { iw: 1080, ih: 1920 }).captionBottom);
     assert.ok(said.length >= 3 && seams.length >= 1 && seams.length < said.length, JSON.stringify(said));
   });
 

@@ -2,7 +2,7 @@
 // bottom of a phone), the "On screen" row of a sentence, and the caption over the player. Every change is an editor command in the page's own queue.
 //   createCapSound({ root, api, id, state(), change(make, after), openSentence(k), player, onOpen(), above(), signal }) -> { start, draw, paint, dock, slips, written, typing, at, playing, click, key, close, flush, unsaved }
 // player: the page's player { now(), play(), stop(), seek(t) }.
-// above(): his files that stand above him on the player (over.route.js).
+// above(): his files that stand above him on the player, the row their captions end at and how long none stands there (over.route.js).
 // change(make, after): make() works the command out in the queue's turn, on the newest draft (null = nothing to send); after() runs once it is saved.
 import { CS } from '../../strings/en.capsound.js';
 import { fmt } from '../../strings/en.js';
@@ -47,8 +47,8 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
   const settings = () => state().s.raw.settings;
   function now() {
     const { s, doc, clock } = state();
-    const { bottom, inserts } = above();
-    const seam = [bottom, ...inserts.map((x) => [x.fromWord, x.toWord])].join();
+    const up = above();
+    const seam = up.map(({ insert, bottom, hold }) => [insert.fromWord, insert.toWord, bottom, hold]).join();
     if (known.doc === doc && known.clock === clock && known.editor === s.raw.editor && known.seam === seam) return known;
     const look = captionStyle(s.pkg, settings());
     const heard = s.pkg?.language === 'en' && settings()?.production?.captions?.source === 'spoken';
@@ -56,8 +56,8 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     const spot = captionSpot(s.pkg, settings(), s.raw.editor?.captionFace);
     const letters = { width: (text) => measure(text, look.size), room: spot.room };
     const spoken = captionCues(doc, s.take?.roll ? capRows(rows, doc, s.take.roll) : rows, look, { clock, ...letters });
-    const spans = inserts.flatMap((x) => insertSpans(doc, clock, x)).map(({ from, to }) => [from, to]);
-    const cues = spans.length ? onSeam(spoken, spans, { bottom, look, ...letters }) : spoken;
+    const spans = up.flatMap(({ insert, bottom, hold = [0, 0] }) => insertSpans(doc, clock, insert).map(({ from, to }, i, all) => [from, to, bottom, [i ? 0 : hold[0], i < all.length - 1 ? 0 : hold[1]]]));
+    const cues = spans.length ? onSeam(spoken, spans, { look, ...letters }) : spoken;
     known = { doc, clock, editor: s.raw.editor, seam, look, rows, unused: s.captionLines?.unused ?? [], cues, inVideo: videoTime(clock), spot };
     return known;
   }

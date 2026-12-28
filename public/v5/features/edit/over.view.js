@@ -7,7 +7,7 @@ import { FX } from '../../strings/en.effects.js';
 import { OVER } from '../../strings/en.over.js';
 import { icon } from '../../ui/icons.js';
 import { kindText, momentText, nameText, ownPicture, pictureOf, secondsText, stripOf } from './over.model.js';
-import { EDGE, fillAbove, fillOf, printOf, tooTall, TURN } from './over.shape.js';
+import { BAR, boxAbove, EDGE, fillAbove, fillOf, printOf, seamFor, tooTall, TURN } from './over.shape.js';
 import { inHisPlace } from './his.view.js';
 
 const NARROW = 0.045; // of the strip: a part of a long clip stays wide enough to take hold of
@@ -85,18 +85,20 @@ function placePicture(key, { him, file, size, lay, whole, ...stands }) {
     const [w, h] = [hole.w + 2 * EDGE, hole.h + 2 * EDGE];
     return html`${inHisPlace(all, lay)}<g transform="rotate(${TURN} ${x} ${y})"><rect class="ov-sheet" x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}"/>${image(pic, x - hole.w / 2, y - hole.h / 2, hole.w, hole.h, 'xMidYMin slice')}</g>`;
   }
-  const box = key === 'above' ? lay.half.clipH : 1920;
+  const under = key === 'above' ? seamFor(lay.half, size) : null;
+  const box = under?.up ?? 1920;
   const at = { w: 1080, h: box };
+  const stood = boxAbove(size, box);
   const { fit, focus } = key === 'above' ? fillAbove(size, at, { whole, ...stands }) : fillOf(size, at, whole);
-  const over = html`<rect class="ov-blank" x="0" y="0" width="1080" height="${box}"/>${fit ? html`<svg width="1080" height="${box}"><g class="ov-soft">${image(pic, -SPREAD, -SPREAD, 1080 + 2 * SPREAD, box + 2 * SPREAD, 'xMidYMid slice')}</g></svg>` : ''}${image(pic, 0, 0, 1080, box, fit ? 'xMidYMid meet' : focus ? 'xMidYMid slice' : 'xMidYMin slice')}`;
+  const over = html`<rect class="ov-blank" x="0" y="0" width="1080" height="${box}"/>${fit ? html`<svg width="1080" height="${box}"><g class="ov-soft">${image(pic, -SPREAD, -SPREAD, 1080 + 2 * SPREAD, box + 2 * SPREAD, 'xMidYMid slice')}</g></svg>` : ''}${image(pic, 0, fit && under ? stood.y : 0, 1080, fit && under ? stood.h : box, fit ? 'xMidYMid meet' : focus ? 'xMidYMid slice' : 'xMidYMin slice')}`;
   if (key === 'full') return over;
-  const row = Math.min(1100, Math.max(0, 1920 * lay.faceY - lay.half.presH * lay.half.faceAt));
-  return html`<svg x="0" y="${lay.half.seamY}" width="1080" height="${lay.half.presH}" viewBox="0 ${row} 1080 ${lay.half.presH}">${all}</svg>${over}`;
+  const below = html`<g transform="translate(${540 * (1 - under.scale)} ${under.y}) scale(${under.scale})">${inHisPlace(all, { ...lay.half, hairAt: lay.half.hair })}</g>`;
+  return html`${below}${over}<rect class="ov-blank" x="0" y="${box}" width="1080" height="${under.seam - box}"/><rect x="0" y="${box}" width="1080" height="${under.seam - box}" fill-opacity="${BAR.dark}"/>`;
 }
 
 /** Of a file too tall for the half above him: what it does there ('goes', 'top' or 'small'); '' when it is not, or cannot stand there. */
 function tallAbove(places, { size, lay, whole, ...stands }) {
-  const up = { w: 1080, h: lay.half.clipH };
+  const up = { w: 1080, h: seamFor(lay.half, size).up };
   if (!tooTall(size, up) || !places.some((p) => p.key === 'above' && !p.why)) return '';
   const { fit, glide } = fillAbove(size, up, { whole, ...stands });
   return fit ? 'small' : glide ? 'goes' : 'top';
