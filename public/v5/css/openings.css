@@ -2,7 +2,8 @@
    dashed fold; the one that is heard is lit. While he chooses a sentence the slip is one line that stays in sight. */
 .op-slip { position: relative; margin: 14px 0 18px; padding: 12px 18px 8px; border: 1.5px solid var(--ink); border-radius: var(--r); background: var(--card); box-shadow: var(--sh-flat); }
 .op-slip p { margin: 0; line-height: 1.45; }
-.op-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 6px; }
+.op-head { display: flex; align-items: center; gap: 0 18px; margin-bottom: 6px; }
+.op-now { flex: 1 1 0; min-width: 0; }
 .op-head h2 { margin: 0; font-size: 19px; font-weight: 900; text-wrap: balance; }
 .op-list { margin: 0; padding: 0; list-style: none; }
 .op-strip { display: grid; grid-template-columns: 104px minmax(0, 1fr) 124px 136px; gap: 0 12px; align-items: center; margin: 0 -18px; padding: 9px 18px; border-top: 1.5px dashed var(--dash); }
@@ -19,9 +20,9 @@
 .op-stamp { grid-row: 1; justify-self: center; color: var(--accent-ink); }
 .op-acts .btn.op-less { grid-area: 2 / 2; justify-self: start; padding: 0; margin-bottom: -8px; border: 0; background: none; color: var(--link); }
 .op-less:hover { box-shadow: none; transform: none; text-decoration: underline; text-underline-offset: 3px; }
-.op-foot, .op-line { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 16px; }
-.op-foot { margin: 0 -18px; padding: 8px 18px 0; border-top: 1.5px dashed var(--dash); }
-.op-foot p, .op-line p { flex: 1 1 260px; min-width: 0; max-width: 62ch; }
+.op-line { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 16px; }
+.op-foot { margin: 0 -18px; padding: 8px 18px 0; border-top: 1.5px dashed var(--dash); text-align: right; }
+.op-line p { flex: 1 1 260px; min-width: 0; max-width: 62ch; }
 .op-line { padding: 10px 14px; }
 .op-line .op-line, .op-bad { padding: 0; }
 .op-bad { color: var(--red); font-weight: 700; }
@@ -47,7 +48,10 @@
   .op-acts [data-opening^="use:"] { grid-column: 2; }
   .op-acts .btn.op-less { grid-area: 4 / 1 / auto / -1; margin: -4px 0 -8px; }
   .op-foot { margin: 0 -12px; padding: 8px 12px 0; }
-  .op-foot .btn { flex: 1 1 100%; justify-content: center; }
+  .op-foot .btn { width: 100%; justify-content: center; }
+  .op-head { flex-wrap: wrap; justify-content: space-between; }
+  .op-head h2 { flex: 1 1 0; }
+  .op-now { flex: 1 1 100%; order: 1; }
   .op-pick { flex-wrap: nowrap; }
   .op-pick p { flex: 1 1 0; }
   .edit-page .epart { gap: 6px; } /* three buttons of one row: they stay beside the picture */

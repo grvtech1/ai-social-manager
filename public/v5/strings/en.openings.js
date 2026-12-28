@@ -15,7 +15,7 @@ export const OPENINGS = Object.freeze({
     leaves: 'The next sentence may miss it: it follows on from this one.',
     greeting: 'It starts with a greeting.',
     late: 'It says what will come, not the point itself.',
-    long: 'The first sentence is long. Viewers decide in about 2 seconds.',
+    long: 'It is long: viewers decide in about 2 seconds.',
   }),
   hear: 'Hear it',
   getting: 'Getting it ready',
