@@ -6,6 +6,7 @@ import { touches } from './play.model.js';
 import { printedOn } from './fx.page.model.js';
 import { ownPage } from './fx.page.from.js';
 import { CARDS_AT, EYES_OVER_FACE } from './place.rule.js';
+import { LONGEST_CLIP, mayOpenWithClip, titleLine, titleSeconds } from './title.rule.js';
 
 export const FPS = 30;
 // src/media/split.js punchBoundaries / JUMP_ZOOM: the app's own zoom on every other shot
@@ -13,7 +14,7 @@ const MIN_SHOT = 1.4;
 const CUT_SHOT = 0.8;
 const JUMP_ZOOM = 0.12;
 const HEAD_SIDES = Object.freeze({ left: 0.25, right: 0.75 }); // the head's width is not kept with a video: the middle half
-const HOOK_SECONDS = 5; // the opening title stays this long at most
+const HOOK_SECONDS = 5; // the opening title of a video from a script stays this long at most; his recording's: title.rule.js
 const MOVING = new Set(['stock', 'recording', 'ai']);
 const HUNG = new Set(['stamp', 'tag']); // src/media/footage-effects.js: what must keep off his face
 const PAGES = new Set(['page', 'wallpage']); // they stand in for the page card of their point
@@ -54,9 +55,10 @@ export function punchZooms(sceneStarts, cuts, total) {
 /**
  * What the video holds besides him: { splits, covers: [{ startFrame, frames, cardOf?, sceneId }], busy, sceneStarts }.
  * A face-first video puts a web page, a clip or a cutaway over the whole picture for its point. `recording`: he can cut all
- * of a point there, and the next one opens the video (src/content/empty-points.js).
+ * of a point there, and the next one opens the video (src/content/empty-points.js). `coldOpen`: how long the clip that opens it lasts, by the join's plan;
+ * undefined: not known yet, so the title counts as there for as long as it can be.
  */
-function layoutOf({ recording }, pkg, settings, words, total) {
+function layoutOf({ recording }, pkg, settings, words, total, coldOpen) {
   const scenes = pkg?.scenes ?? [];
   const layout = pkg?.presenter?.layout ?? settings?.presenter?.cameraLayout ?? 'face';
   const firstAt = new Map();
@@ -72,7 +74,9 @@ function layoutOf({ recording }, pkg, settings, words, total) {
     const filled = Boolean(scene.broll?.assetId) && (kind === 'page' || MOVING.has(kind));
     const opening = scene === opens;
     const split = layout === 'mixed' && (scene.layout === 'split' || (MOVING.has(kind) && filled));
-    if (opening) out.busy.push({ what: 'The opening title', ...range(from, Math.min(to, HOOK_SECONDS)) });
+    const clip = recording ? coldOpen ?? (mayOpenWithClip(pkg, settings) ? LONGEST_CLIP : 0) : 0;
+    if (opening && recording && coldOpen) out.splits.push(range(0, coldOpen));
+    if (opening) out.busy.push({ what: 'The opening title', ...range(recording && coldOpen ? coldOpen : from, Math.min(to, recording ? clip + titleSeconds(titleLine(pkg)) : HOOK_SECONDS)) });
     if (split) out.splits.push(range(from, to));
     else if (!opening && (filled || scene.shot === 'cutaway')) out.covers.push({ ...range(from, to), sceneId: scene.id, ...(kind === 'page' && filled ? { cardOf: scene.id } : {}) });
   });
@@ -118,7 +122,7 @@ export function previewPlan(engine, { doc, clock, pkg, settings, place: his = nu
   const total = clock.end;
   const frames = Math.round(total * FPS);
   const cuts = takeCuts(clock);
-  const layout = layoutOf(doc, pkg, settings, words, total);
+  const layout = layoutOf(doc, pkg, settings, words, total, clock.coldOpen);
   const zooms = settings?.presenter?.jumpZoom ? punchZooms(layout.sceneStarts, cuts, total) : [];
   const head = headFrom(place);
   const cutOut = Boolean(settings?.production?.footageHim);

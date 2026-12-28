@@ -1,6 +1,7 @@
 // The first three seconds decide whether a Short/Reel is watched. What the strongest reels in
 // this niche share (and the weak ones miss): the opening talks to the viewer ("you / aap"),
 // names the stakes or shows something the viewer can immediately understand. Advice, never a blocker.
+import { titleLine } from '../../public/v5/features/edit/title.rule.js';
 import { chooseHook, opensWithChosenHook } from '../content/hook-choice.js';
 
 // Hinglish often leaves "tum" out and says it in the verb at the end of the clause: "intro dete
@@ -17,7 +18,7 @@ export const HOOK_TITLE_MAX_WORDS = 5;
 const wordCount = (t) => String(t).split(/\s+/).filter(Boolean).length;
 
 /** The line shown in the white box: the hook scene's headline, else the cover text. */
-export const hookLineOf = (pkg) => (pkg.scenes[0]?.visual?.type === 'title' ? pkg.scenes[0].visual.headline : pkg.cover.text);
+export const hookLineOf = titleLine;
 
 // The same check on his own recording, by the clock and not by a guess.
 function measuredHook(n, seconds) {

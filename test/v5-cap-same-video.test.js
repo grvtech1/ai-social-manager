@@ -4,31 +4,16 @@
 // a caption elsewhere: the last test says by how much.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { baseProject } from './edit-diff-helpers.js';
-import { freshDb, settingsFor } from './helpers.js';
 import { nowIso } from '../src/core/util.js';
-import { applyCaptionLine, captionLinesFor } from '../src/content/caption-lines.js';
+import { applyCaptionLine } from '../src/content/caption-lines.js';
 import { captionStill } from '../src/content/caption-still.js';
-import { joinedCaptionWords } from '../src/content/caption-words.js';
 import { createContentItem, addVersion } from '../src/content/store.js';
-import { planStoryJoin, storyPlan } from '../src/content/story-plan.js';
 import { captionLimits, timeWords } from '../src/media/captions.js';
-import { withEditSettings } from '../src/media/edit-settings.js';
-import { faceCaptionZone } from '../src/media/face-caption-zone.js';
-import { measure } from '../src/media/fonts.js';
 import { captionWords, videoCaptions } from '../src/media/shown-words.js';
 import { layoutFrame } from '../src/media/slides.js';
-import { captionCues, linesOf } from '../public/v5/features/edit/cap.cues.js';
-import { captionRows, captionStyle } from '../public/v5/features/edit/cap.model.js';
-import { captionSpot } from '../public/v5/features/edit/cap.sample.js';
-import { outputClock, pauseRules, videoOrder } from '../public/v5/features/edit/clock.model.js';
-import { buildDoc } from '../public/v5/features/edit/doc.model.js';
-import { planClock } from '../public/v5/features/edit/plan.model.js';
-import { planTold } from '../src/content/editor-plan.js';
-import { evenLines } from '../public/v5/features/edit/cap.breaks.js';
+import { TAKE, finished, onPage, textOf, video } from './same-video-helpers.js';
 
 const FRAME = 1 / 30;
-const TAKE = 'tk_talk';
 
 /**
  * Points of sentences. "|0.85" is a pause as the recogniser wrote it; "|0.85+0.1": the word before it sounds 0.1 s longer than he wrote, so the quiet is 0.75 s; "-0.1": it is over
@@ -39,77 +24,6 @@ const TALK = [
   ['Phir har crop ka ek |0.78-0.1 alag bed banata hoon.', 'Tomato ko sabse zyada |0.81+0.06 dhoop chahiye |0.3 to usko south side pe rakhta hoon.', 'Umm beans |0.82-0.05 aur peas ek saath |0.85+0.12 achhe se badhte hain.'],
   ['Last mein 2 din ka |0.8 watering chart banata hoon.', 'Yeh pura kaam |0.84+0.08 aadhe ghante mein |0.77-0.09 ho jaata hai.'],
 ];
-const BETWEEN = 1.1; // seconds between two sentences
-const textOf = (words) => words.map((w) => w.text).join(' ');
-
-/** { words: [{ text, start, end }] as the recogniser wrote them, levels: the sound (10 ms), seconds }. */
-function recorded(talk) {
-  const words = [];
-  const sounds = [];
-  let t = 0.6;
-  for (const token of talk.flat().join(` |${BETWEEN} `).split(' ')) {
-    if (token[0] === '|') {
-      const [, pause, rings = '0'] = token.match(/^\|([\d.]+)([+-][\d.]+)?$/);
-      sounds.at(-1)[1] += Number(rings);
-      t += Number(pause) - 0.04;
-      continue;
-    }
-    const seconds = 0.12 + token.length * 0.035;
-    words.push({ text: token, start: t, end: t + seconds });
-    sounds.push([t, t + seconds]);
-    t += seconds + 0.04;
-  }
-  const seconds = Math.ceil(t + 1);
-  const levels = new Float64Array(seconds * 100).fill(-60);
-  for (const [from, to] of sounds) levels.fill(-20, Math.round(from * 100), Math.round(to * 100));
-  return { words, levels, seconds };
-}
-
-/** The made-up video of a talk; edit(pkg, words): his changes; as: the recording, when it is not made up from the talk. */
-function video(talk, edit = (pkg) => pkg, as = recorded(talk)) {
-  const { words, levels, seconds } = as;
-  const db = freshDb('cap-same-video');
-  const settings = settingsFor(db);
-  const base = baseProject().package;
-  const scenes = talk.map((sentences, i) => {
-    const { broll: _b, shot: _s, ...rest } = base.scenes[i];
-    return { ...rest, layout: 'face', beats: [], narration: sentences.join(' ').replace(/ \|\S+/g, '') };
-  });
-  const { editSettings: _e, ...rest } = base;
-  const planned = storyPlan({ scenes, takes: [{ id: TAKE, words }] });
-  const pkg = edit({ ...rest, scenes, takePlan: { ...planned, madeAt: nowIso(), by: 'test' } }, words);
-  return { db, settings: withEditSettings(settings, pkg), pkg, words, levels, seconds };
-}
-
-/** What the finished video burns: { cues: [{ from, to, words: [{ text, from, to }], lines: [text] }], seconds, plan: the join's, as the page is told it }. */
-async function finished({ db, settings, pkg, words, levels, seconds }) {
-  const takeRows = { [TAKE]: { id: TAKE, path: `${TAKE}.mp4`, original_name: 'talk.mp4', meta: { takeLook: { seconds } } } };
-  const { edit, geometry } = await planStoryJoin({ db, settings, pkg, takeRows, transcriptOf: () => ({ words }), levelsOf: async () => levels, shiftOf: async () => 0 });
-  const joined = joinedCaptionWords({ db, pkg, joinedFrom: { engine: 'lines', ...geometry, lines: edit.lines }, words: edit.words });
-  const bounds = [0, ...edit.markers, edit.seconds];
-  const timings = pkg.scenes.map((s, i) => ({ sceneId: s.id, narration: s.narration, start: bounds[i], end: bounds[i + 1], speech: bounds[i + 1] - bounds[i] }));
-  const shown = captionWords({ timing: { scriptWords: joined.words, onScreen: joined.onScreen }, words: null }, pkg.scenes);
-  const { settings: zone } = faceCaptionZone(settings, { face: true, faceMeasured: false });
-  const limits = captionLimits(zone, layoutFrame(zone));
-  const cues = videoCaptions({ timings, shown, onScreen: joined.onScreen, lookOf: () => ({ limits }), layouts: [] })
-    .map(({ start, end, text, wordTimes }) => ({ from: start, to: end, words: text.split(' ').map((word, i) => ({ text: word, from: wordTimes[i].start, to: wordTimes[i].end })) }))
-    .map((cue) => ({ ...cue, lines: evenLines(cue.words, limits).map(textOf) })); // as buildAss
-  const plan = planTold(edit);
-  return { cues, seconds: edit.seconds, plan };
-}
-
-/** What the player of the Edit screen shows: the same shape. plan: the join's own (finished()); without it the page's estimate. */
-function onPage({ settings, pkg, words }, { plan } = {}) {
-  const captionLines = captionLinesFor(pkg, { [TAKE]: words });
-  const rules = pauseRules(settings.aiEdit.pauseScale, pkg.takePlan.pauseRule);
-  const doc = buildDoc({ pkg, take: { id: TAKE, words }, rules, captionLines });
-  const rows = captionRows(doc, captionLines);
-  const look = captionStyle(pkg, settings);
-  const clock = plan ? planClock(plan, doc) : outputClock(doc, { rules, speed: settings.aiEdit.speed, order: videoOrder(doc, pkg.takePlan) });
-  const [width, { room }] = [(text) => measure(text, look.size, 800), captionSpot(pkg, settings)];
-  const cues = captionCues(doc, rows, look, { clock, width, room }).filter((c) => c.words.length).map((c) => ({ ...c, lines: linesOf(c.words, width, room).map(textOf) }));
-  return { cues, seconds: clock.end };
-}
 
 /** The same words together on the same lines, and every caption and every lit word at the same second of the video, within one frame. */
 function assertSame(page, film) {

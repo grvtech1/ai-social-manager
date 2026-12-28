@@ -26,7 +26,7 @@ function popupsOf(db, pkg) {
   return (pkg?.scenes ?? []).flatMap((scene) => {
     const mine = rows.filter((r) => sceneOf.get(r.id) === scene.id);
     const words = mine.filter((r) => !r.hide && !r.rest).flatMap((r) => r.text.split(' ')).map((text) => ({ text }));
-    return (scene.visual ? sceneBeats(pointAsShown(scene, mine.length ? words : null).scene) : scene.beats ?? []).map((b) => ({ sceneId: scene.id, word: b.word }));
+    return (scene.visual ? sceneBeats(pointAsShown(scene, mine.length ? words : null).scene, pkg) : scene.beats ?? []).map((b) => ({ sceneId: scene.id, word: b.word }));
   });
 }
 
