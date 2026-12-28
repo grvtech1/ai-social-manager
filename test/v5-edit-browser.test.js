@@ -462,15 +462,14 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
-  it('a range over a whole sentence offers "Leave out this sentence"; it is then left out; a click puts it back', async () => {
+  it('a range over a whole sentence leaves it out with that one press, no question; a click puts it back', async () => {
     await openEdit(ids.main);
     const words = await evalJs('[...document.querySelectorAll(".ln:not(.retake):not(.dropped)")].map((l) => [...l.querySelectorAll(".w")].map((w) => Number(w.dataset.w))).find((ws) => ws.length >= 3 && ws.every((i) => !document.querySelector(`[data-w="${i}"]`).classList.contains("cut")))');
     await click(`[data-w="${words[0]}"]`);
     await wait(isCut(words[0]));
     await click(`[data-w="${words.at(-1)}"]`, 8);
-    await wait('document.querySelector("[data-offer=drop]") !== null');
-    await click('[data-offer="drop"]');
     await wait(`document.querySelector('[data-w="${words[1]}"]')?.closest(".ln").classList.contains("dropped")`);
+    assert.equal(await evalJs('document.querySelectorAll("[data-offer]").length'), 0);
     await click(`[data-w="${words[1]}"]`);
     await wait(`!document.querySelector('[data-w="${words[1]}"]')?.closest(".ln").classList.contains("dropped")`);
     assert.deepEqual(errors, []);

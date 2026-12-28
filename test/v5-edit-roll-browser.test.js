@@ -169,17 +169,17 @@ test('a video of three takes: order, play over the borders, cuts in real takes, 
 
   await t.test('Shift+click over a border sends two commands in one request, and one Undo takes both back', async () => {
     const before = app.writes.length;
-    await click(page, `#e-doc [data-w="${word('ta', 12)}"]`);
+    await click(page, `#e-doc [data-w="${word('ta', 11)}"]`);
     await saved(app, before + 1);
     await click(page, `#e-doc [data-w="${word('tb', 5)}"]`, { shift: true });
     await saved(app, before + 2);
     assert.equal(app.writes.at(-1).path, `/api/content/${ID}/editor/commands`);
     assert.deepEqual(app.writes.at(-1).body.commands.map((c) => c.takeId), ['ta', 'tb']);
-    assert.deepEqual(cuts(app), [['ta', [[12, 12]]], ['tb', [[4, 5]]]]);
+    assert.deepEqual(cuts(app), [['ta', [[11, 12]]], ['tb', [[4, 5]]]]);
     await shot(page, 'roll-1440-cut-over-border');
     await click(page, '#e-head [data-travel="undo"]');
     await saved(app, before + 3);
-    assert.deepEqual(cuts(app), [['ta', [[12, 12]]]]);
+    assert.deepEqual(cuts(app), [['ta', [[11, 11]]]]);
     await page.guards(1440);
   });
 

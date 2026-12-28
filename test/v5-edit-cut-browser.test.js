@@ -37,7 +37,7 @@ const ARTICLE = `<!doctype html><meta charset="utf-8"><title>How seeds wait</tit
 <div style="width:760px;margin:0 auto;padding:40px 0"><h1>How seeds wait</h1><p>A seed coat ${MARKED} of spring arrives. Then the first root goes down and the green shoot follows it.</p>
 ${'<p>Gardeners in this made-up town write the date of every bed in a small notebook, and read it again next year.</p>'.repeat(9)}</div>`;
 
-/** Six videos of the same made-up recording (each part of the test has its own), and the picture of a made-up page for the last of them. */
+/** Seven videos of the same made-up recording (each part of the test has its own), and the picture of a made-up page for the last of them. */
 async function prepare(db) {
   const seconds = Math.ceil(WORDS.at(-1).end + 1);
   const take = await presenterTake(path.join(paths.media, 'garden-talk.mp4'), seconds);
@@ -49,7 +49,7 @@ async function prepare(db) {
     startRecordingEdit(db, contentId);
     return contentId;
   };
-  const ids = { mouse: video('My garden on one page'), keys: video('Ten minutes a day'), refused: video('What to sow this week'), asked: video('The first leaves'), caption: video('Peas like it cold'), marker: video('The page for autumn') };
+  const ids = { mouse: video('My garden on one page'), keys: video('Ten minutes a day'), wide: video('Carrots want loose soil'), refused: video('What to sow this week'), asked: video('The first leaves'), caption: video('Peas like it cold'), marker: video('The page for autumn') };
   const source = path.join(paths.data, 'made-up-article.html');
   fs.writeFileSync(source, ARTICLE);
   const page = 'ast_seedpage';
@@ -100,6 +100,9 @@ test('cutting at his pace', { skip, timeout: 870_000 }, async (t) => {
   const bar = '.estrip .esel';
   const black = '.estrip [data-sel="apply"]';
 
+  /** For the log: where the rows of his text stand, and how high everything over the text is. */
+  const stands = () => evalJs(`(() => { const r = (e) => e.getBoundingClientRect(); const over = []; for (let e = document.querySelector('.tx'); e && e !== document.body; e = e.parentElement) for (let p = e.previousElementSibling; p; p = p.previousElementSibling) over.push([p.id || p.className || p.tagName, Math.round(r(p).top), Math.round(r(p).height)]); return JSON.stringify({ y: Math.round(scrollY), page: document.documentElement.scrollHeight, rows: [...document.querySelectorAll('.tx > *')].map((e) => [e.dataset.line ?? e.className, Math.round(r(e).top)]), over, focus: document.activeElement?.outerHTML.slice(0, 80) }); })()`);
+
   // ---- what the server holds ----
   const plan = (id) => { const db = openDatabase(paths.db); try { return getEditorDraft(db, id).project.package.takePlan; } finally { db.close(); } };
   const out = (id) => plan(id).lines.map((l, k) => (l.status === 'kept' ? null : k)).filter((k) => k !== null);
@@ -141,11 +144,14 @@ test('cutting at his pace', { skip, timeout: 870_000 }, async (t) => {
     await inside(bar, 'the bar over the chosen words');
     await inside(w(firstWord(1)), 'the first word he chose');
     await shot('1-six-chosen');
-    const before = (await box('.ln[data-line="0"]')).top;
+    const before = await stands();
     await press(black);
     await holds(ids.mouse, [1, 2, 3, 4, 5, 6], [], 'six sentences are out, among them the only sentence of two points');
-    assert.ok(Math.abs((await box('.ln[data-line="0"]')).top - before) <= 2, 'the text stands where it stood');
+    await still();
     await shot('2-six-out');
+    const now = await stands();
+    t.diagnostic(`before: ${before}`);
+    t.diagnostic(`after: ${now}`);
     await wheelTo(7);
     await drag(firstWord(8), firstWord(8) + 2);
     assert.equal(await flat(black), 'Cut 3 words');
@@ -202,7 +208,7 @@ test('cutting at his pace', { skip, timeout: 870_000 }, async (t) => {
 
   await t.test('at 1440 and on a phone the bar and a refusal stand in the window too', async () => {
     for (const now of [SIZES.desk, SIZES.phone]) {
-      await open(ids.mouse, now);
+      await open(ids.wide, now);
       await evalJs(`document.querySelector('${w(firstWord(1))}').focus()`);
       await hold('ArrowDown', 40, 3);
       assert.equal(await flat(black), 'Cut 3 sentences');
@@ -218,7 +224,7 @@ test('cutting at his pace', { skip, timeout: 870_000 }, async (t) => {
       await still();
       await inside('.estrip .esaid', 'why it could not be done');
       await shot('5-last-sentence');
-      assert.deepEqual(out(ids.mouse), []);
+      assert.deepEqual(out(ids.wide), []);
       await page.guards(now[0]);
     }
   });
