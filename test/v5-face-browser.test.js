@@ -33,7 +33,7 @@ async function prepare(db) {
   addFile(db, null, 'ast_packets', 'image', { onDisk: false, file: packets.file, name: 'seed packets.png' });
   // a print from before the app said this
   const { rev } = getEditorDraft(db, contentId);
-  commandEditorDraft(db, contentId, rev, { type: 'insert.set', takeId, fromWord: 0, toWord: 7, look: 'file', file: { assetId: 'ast_packets', start: 0, place: 'print' } });
+  commandEditorDraft(db, contentId, rev, { type: 'insert.set', takeId, fromWord: 6, toWord: 13, look: 'file', file: { assetId: 'ast_packets', start: 0, place: 'print' } });
   const at = nowIso();
   db.run("INSERT INTO jobs (id, type, payload_json, status, run_after, created_at, updated_at) VALUES ('job_face', 'takes.face', ?, 'paused', ?, ?, ?)", JSON.stringify({ contentId }), at, at, at);
   return { contentId, takeId };

@@ -1933,7 +1933,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const capSettings = split ? { ...zoneSettings, production: { ...zoneSettings.production, captions: { ...zoneSettings.production.captions, maxLines: frame.captionMaxLines } } } : zoneSettings;
     const c = capSettings.production.captions;
     let captionClearance = face ? { status: seen ? 'measured' : 'unknown', captionSafeBottom: capZone.safeBottom, ...(capZone.capped ? { setupSafeBottom: settings.production.safeArea.bottom } : {}), ...seen } : null;
-    if (captionClearance?.status === 'unknown') log(`captions: face clearance could not be measured; captions keep the default ${capZone.safeBottom} px bottom safe area; check every face-frame caption in the exact render`, null, 'warn');
+    if (captionClearance?.status === 'unknown') log(`captions: face clearance could not be measured; captions leave ${capZone.safeBottom} px free under them; check every face-frame caption in the exact render`, null, 'warn');
     // Face-first: captions sit low over your chest, like a full-screen video.
     const capFrame = face ? layoutFrame(zoneSettings) : frame;
     // Your recordings: captions show what you actually said (spelled like the script where it

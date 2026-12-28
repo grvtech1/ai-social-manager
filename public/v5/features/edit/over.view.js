@@ -119,11 +119,12 @@ export function adjustView(head, { item, part, need, places, place, drawn, fewer
   const longer = part && !part.short && part.latest > 0;
   const shown = { ...drawn, moving: item.moving, seconds: need };
   const tall = tallAbove(places, shown);
-  const about = [item.moving ? OVER.mute : place === 'above' && tall === 'goes' ? OVER.goes : OVER.grows, item.ai ? OVER.made : '', OVER.troubles[trouble] ?? '', places.find((p) => p.say)?.why ?? '', place === 'print' && places.some((p) => p.say) ? OVER.instead : ''].filter(Boolean).join(' ');
+  const about = [item.moving ? OVER.mute : place === 'above' && tall === 'goes' ? OVER.goes : OVER.grows, item.ai ? OVER.made : '', OVER.troubles[trouble] ?? ''].filter(Boolean).join(' ');
+  const face = places.find((p) => p.say)?.why; // why no print can stand beside him: under the button, which stays in view in a low window
   return sheet({ title: item.moving ? OVER.isClip : OVER.isPicture, ...head }, html`${wait}${longer ? partView(item, part, need) : ''}${part?.rest ? shortView(item, part, need, fewer) : ''}
 ${placesView(places, place, shown, tall)}<p class="fxp-help">${about}</p>
 <div class="fxp-acts">${canPlay ? html`<button type="button" class="btn sm k" data-ov-do="play">${playing ? OVER.stop : OVER.play}</button>` : ''}<button type="button" class="btn sm" data-ov-do="other">${OVER.other}</button></div>
-<div class="fxp-acts fxp-end"><button type="button" class="link" data-ov-do="move">${OVER.move}</button><button type="button" class="link fxp-remove" data-ov-do="off">${OVER.off}</button></div>`);
+${face ? html`<p class="fxp-help">${place === 'print' ? `${face} ${OVER.instead}` : face}</p>` : ''}<div class="fxp-acts fxp-end"><button type="button" class="link" data-ov-do="move">${OVER.move}</button><button type="button" class="link fxp-remove" data-ov-do="off">${OVER.off}</button></div>`);
 }
 
 /** While he chooses words in the text, for a new one or to `move` the one that is there. head.on: the words he has chosen; `why`: what is in the way of them. */

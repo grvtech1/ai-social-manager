@@ -460,19 +460,19 @@ test('a face-first render with a measured face: captions end between the neck an
   }
 });
 
-test('a face-first render whose face cannot be measured: the default zone, a warning, no crash', { skip: noFfmpeg, timeout: 600_000 }, async () => {
+test('a face-first render whose face cannot be measured, with a card above him: the captions go under where his mouth can be, a warning, no crash', { skip: noFfmpeg, timeout: 600_000 }, async () => {
   const db = freshDb();
   try {
     const settings = settingsFor(db, { production: { motion: 'none', voice: { provider: 'upload' } }, hardware: { x264Preset: 'ultrafast' }, review: { humanOnly: true } });
     const { render, timings, lines, ass } = await renderFaceFirst(db, settings, { script: BOX, tone: 440 });
     assert.equal(timings.captionClearance.status, 'unknown');
-    assert.equal(timings.captionClearance.captionSafeBottom, 470);
-    assert.ok(!('setupSafeBottom' in timings.captionClearance), 'the default zone: nothing lower than Setup says');
+    // The card brings the middle of his face down to row 1075: a chin ends near 1315, and two lines over row 1450 would lie on it.
+    assert.equal(timings.captionClearance.captionSafeBottom, 210);
     assert.equal(render.fingerprint, renderFingerprints(db, settings, render.content_id).plain, 'unmeasured: the fingerprint main would give');
     assert.equal(canReuseRender(db, settings, render.content_id), false, 'a render with no measured face is tried again, not reused');
-    assert.equal(styleMarginV(ass), 470, 'the style is the default 470, not 200');
-    assert.ok(captionBottoms(ass).length > 0 && captionBottoms(ass).every((y) => y === 1450), "every caption ends at y = 1920 - 470");
-    assert.ok(lines.some((l) => /^warn: captions: face clearance could not be measured.*470/.test(l)), lines.join('\n'));
+    assert.equal(styleMarginV(ass), 210);
+    assert.ok(captionBottoms(ass).length > 0 && captionBottoms(ass).every((y) => y === 1710), 'every caption ends at y = 1920 - 210');
+    assert.ok(lines.some((l) => /^warn: captions: face clearance could not be measured.*210/.test(l)), lines.join('\n'));
   } finally {
     db.close();
   }

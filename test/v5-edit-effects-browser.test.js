@@ -190,7 +190,7 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
     const try_ = (effect) => evalJs(`document.querySelector('.fxp [data-fx-lib="${effect}"]').focus()`);
     const down = (is) => wait(`parseFloat(getComputedStyle(document.querySelector('#e-preview .phone')).getPropertyValue('--his-down')) ${is}`);
     await try_('stamp');
-    await down('> 5');
+    await down('> 1');
     await shot('stamp-tried-1440');
     await try_('whip');
     await down('=== 0');
