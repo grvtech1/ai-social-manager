@@ -358,8 +358,9 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
   });
 
   await t.test('a tall picture above him: the panel says which place suits it, and the player moves it down as the section of the video does', { skip: !SHOTS }, async (t) => {
-    const word = await wordOf(2, 0);
-    await select(word, 11);
+    const word = await wordOf(1, 6);
+    await select(word, 15);
+    const lasts = WORDS[word + 14].end - WORDS[word].start;
     await click(page, '.esel [data-sel="over"]');
     await click(page, file('list'));
     await says('It stands over these words now.');
@@ -376,7 +377,7 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
       const section = await renderEditorWindowPreview({ db, secrets: null, settings: getSettings(db), contentId: seed.contentId, rev, from: WORDS[word].start });
       const made = path.join(paths.media, seed.contentId, 'window-preview', `${section.key}.mp4`);
       const pairs = [];
-      for (const at of [0.4, 1.6, 2.2, 2.8, 3.9]) {
+      for (const at of [0.4, 0.35 * lasts, 0.5 * lasts, 0.65 * lasts, lasts - 0.3].map((s) => Math.round(s * 10) / 10)) {
         await evalJs(`document.querySelector('#e-video').currentTime = ${WORDS[word].start + at}`);
         await wait(`!document.querySelector('#e-video').seeking`);
         await sleep(300);
