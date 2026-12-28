@@ -353,7 +353,10 @@ export async function mount(view, route) {
   // first; a refusal because his words changed; a step that is not a change); `step` marks what is not a change (Next: Post, cleanup).
   const fail = (f) => set({ fails: [...ui.fails, f] });
   const face = createFaceLook({ calls, id, face: () => s?.raw?.editor?.hisPlace?.face, again: () => readAgain().then(() => { if (here()) ov.faceKnown(); }), signal: stop.signal });
-  const readAgain = () => calls.editor(id).then(applyDraft).catch(() => {});
+  const ORDER_CHANGED = fmt(E.failed, { why: E.orderChanged });
+  /** The draft is read from the server. Another tab may have taken another opening: a caption he typed here is then put away and he is told; true when there was one. */
+  const readAgain = () => calls.editor(id).then(applyDraft).catch(() => {}).then(() => putAway());
+  const putAway = () => { const gone = cs.reordered(); if (gone) set({ said: { k: ui.focusLine, act: null, text: ORDER_CHANGED } }); return gone; };
   const pressing = pressWatch(document, stop.signal);
   // `mark` names the change for Undo: the last change queued in front of it (`lastMark`), and whether it failed (`failedMarks`). Retry sends the same mark again.
   const failedMarks = new WeakSet();
@@ -369,7 +372,8 @@ export async function mount(view, route) {
     if (track && !readOnly) lastMark = mark;
     const k = place ?? ui.focusLine;
     let sent = []; // the commands the task sends, as it names them
-    const tell = (text, act = null) => set(head ? { headError: text } : { said: { text, k, act } });
+    let gone = false; // a caption he typed was put away when the draft was read again: said beside the failure
+    const tell = (text, act = null) => set(head ? { headError: text } : { said: { text: gone ? `${text.replace(/\.?$/, '.')} ${ORDER_CHANGED}` : text, k, act } });
     return queue.add(async () => {
       failedMarks.delete(mark); // sent again by Retry: it may be saved by now
       // The page may be gone (he chose Leave anyway): the change is still sent; only the drawing and the messages need the page.
@@ -392,7 +396,7 @@ export async function mount(view, route) {
         if (wordsChanged) set({ staleWords: true });
         // Another screen saved a version (draft-follow.js): the step counted with what the video held before, so it is not offered again.
         const elsewhere = err?.status === 409 && /changed on another screen/i.test(err?.message ?? '');
-        if (!answered || lostReply(err) || elsewhere || (err?.status === 409 && /changed in another window|revision/i.test(err?.message ?? ''))) await readAgain();
+        if (!answered || lostReply(err) || elsewhere || (err?.status === 409 && /changed in another window|revision/i.test(err?.message ?? ''))) gone = await readAgain();
         if (!here()) return;
         if (!answered || lostReply(err)) {
           set({ unsure: true });
@@ -475,7 +479,7 @@ export async function mount(view, route) {
     closeMore, drawText: () => drawDoc(), draw: () => { if (here()) drawEdit(); }, undo: () => past.travel('undo'),
     send: (list, after) => blocked() || run(async (sends) => { applyDraft(await calls.commands(id, s.draft.rev, sends(list))); after(); }, { retry: false }) });
   /** A step was taken or brought back, or the video has another opening: nothing that failed before is sent again, and a question was about the text as it stood. */
-  const outOfDate = () => { set({ fails: ui.fails.map((f) => ({ ...f, task: null })) }); if (ui.offer) cut.answer('cancel'); loose.renamed(); if (cs.reordered()) set({ said: { k: ui.focusLine, act: null, text: fmt(E.failed, { why: E.orderChanged }) } }); };
+  const outOfDate = () => { set({ fails: ui.fails.map((f) => ({ ...f, task: null })) }); if (ui.offer) cut.answer('cancel'); loose.renamed(); putAway(); };
   // Undo, Redo and "What changed" with its way back.
   const past = createChanges({ root: view, api: door, calls, id, signal: stop.signal, state: () => ({ s, doc }), run, blocked, apply: applyDraft, readAgain, flush: () => flush(), mark: () => lastMark, failed: (m) => failedMarks.has(m),
     skipped: () => set({ said: { k: ui.focusLine, act: null, ...ui.said, text: [ui.said?.text, E.undoSkipped].filter(Boolean).join(' ') } }), travelled: () => outOfDate(),
