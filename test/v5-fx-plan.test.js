@@ -129,6 +129,19 @@ test('a split video and an opening title refuse in the planner\'s own words', ()
   assert.match(hook.notes[0].message, /opening title/i);
 });
 
+test('in his recording the point he now begins with is the opening: under the title, without its own page', () => {
+  const now = {
+    ...pkg, takePlan: { ...pkg.takePlan, lines: pkg.takePlan.lines.map((l) => (l.sceneId === 's1' ? { ...l, status: 'dropped', decision: 'drop' } : l)) },
+    scenes: SCENES.map((s) => (s.id === 's2' ? { ...s, broll: { kind: 'page', assetId: 'ast_page1' } } : s)),
+  };
+  const said = (video) => {
+    const own = buildDoc({ pkg: video, take: { id: 'take1', words: TAKE_WORDS }, rules: pauseRules() });
+    return previewPlan(engine, { doc: own, clock: outputClock(own, { rules: pauseRules() }), pkg: video, settings }, [fx('fx1', 'zoom', 'Water')]).notes[0].message;
+  };
+  assert.match(said({ ...now, generation: { method: 'manual', provider: 'recording' } }), /opening title/i);
+  assert.doesNotMatch(said(now), /opening title/i, 'a script says itself what the first point is');
+});
+
 test('the page of a point is found as the video finds it', () => {
   const words = ['One', 'clear', 'fact', 'about', 'seeds.'].map((t, i) => [t, 100 + i * 90, 300, 80, 30, 0]);
   const meta = { words, css: { w: 900 }, pii: [], fields: [] };

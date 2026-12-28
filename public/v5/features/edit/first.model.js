@@ -19,17 +19,14 @@ const total = (numbers) => numbers.reduce((sum, n) => sum + n, 0);
 /** The length of the video when these words are in it: kept(word, line) decides. */
 const lengthWhen = (doc, rate, kept) => outputClock({ ...doc, words: doc.words.map((w) => ({ ...w, kept: !w.est && kept(w, doc.lines[w.line]) })) }, rate).end;
 
-/** The asked lines that can leave: a point always keeps one sentence, and a line that carries an insert is his choice. */
+/** The asked lines that can leave: the video always keeps one sentence, and a line that carries an insert is his choice. */
 function askedLines(doc, plan) {
-  const scene = new Map((plan.lines ?? []).map((l) => [l.id, l.sceneId]));
-  const left = new Map();
-  for (const l of doc.lines) if (l.kind === 'kept') left.set(scene.get(l.id), (left.get(scene.get(l.id)) ?? 0) + 1);
+  let left = doc.lines.filter((l) => l.kind === 'kept').length;
   const byId = new Map(doc.lines.map((l) => [l.id, l]));
   return ['again', 'side', 'fact'].flatMap((ask) => (plan.marks ?? []).filter((m) => m.ask === ask && !m.kept).flatMap((m) => {
     const line = byId.get(m.lineId);
-    const point = scene.get(m.lineId);
-    if (line?.kind !== 'kept' || line.inserts.length || left.get(point) < 2) return [];
-    left.set(point, left.get(point) - 1);
+    if (line?.kind !== 'kept' || line.inserts.length || left < 2) return [];
+    left -= 1;
     return [{ ask, line, mark: m }];
   }));
 }

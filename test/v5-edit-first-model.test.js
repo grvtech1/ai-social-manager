@@ -95,15 +95,16 @@ test('scissor lines: one per place, each cut line with its reason', () => {
   assert.ok(screen(run(PKG, [{ type: 'line.decision', lineId: mine, decision: 'drop' }])).model.scissors.some((x) => x.lines.some((l) => l.id === mine && l.why === 'you')));
 });
 
-test('the last sentence of a point is never promised: the server would refuse the whole press', () => {
-  const scene = PKG.takePlan.lines.find((l) => l.id === PKG.takePlan.marks.find((m) => m.ask === 'again').lineId).sceneId;
-  const stays = PKG.takePlan.lines.filter((l) => l.sceneId === scene && l.status === 'kept' && !PKG.takePlan.marks.some((m) => m.lineId === l.id));
-  let pkg = run(PKG, stays.map((l) => ({ type: 'line.decision', lineId: l.id, decision: 'drop' })));
-  for (const kind of ['again', 'side']) {
+test('only the last sentence of the video is never promised: the server would refuse the whole press', () => {
+  const kept = (pkg) => pkg.takePlan.lines.filter((l) => l.status === 'kept');
+  const asked = PKG.takePlan.marks.map((m) => m.lineId);
+  let pkg = run(PKG, kept(PKG).filter((l) => !asked.includes(l.id)).map((l) => ({ type: 'line.decision', lineId: l.id, decision: 'drop' })));
+  assert.ok(kept(pkg).length > 1);
+  for (const kind of ['again', 'side', 'fact']) {
     const q = screen(pkg).model.questions.find((x) => x.kind === kind);
     if (q) pkg = run(pkg, answerCommands({ drop: q.ids })); // throws when the server refuses
   }
-  assert.ok(pkg.takePlan.lines.some((l) => l.sceneId === scene && l.status === 'kept'));
+  assert.equal(kept(pkg).length, 1, 'every other one was asked about, also where it was the only one of its point');
 });
 
 test('three tellings of one sentence: which one stands, and another one in its place', () => {

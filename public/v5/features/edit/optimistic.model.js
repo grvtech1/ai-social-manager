@@ -29,7 +29,7 @@ function leftOut(doc, ids) {
   const going = doc.lines.filter((l) => l.kind === 'kept' && ids.includes(l.id));
   const goes = (l) => going.includes(l);
   const left = doc.lines.filter((l) => l.kind === 'kept' && !goes(l));
-  const last = going.length > 0 && (doc.recording ? !left.length : going.some((l) => !left.some((x) => pointOf(x.id) === pointOf(l.id))));
+  const last = going.length > 0 && (doc.recording ? !left.length && !doc.others : going.some((l) => !left.some((x) => pointOf(x.id) === pointOf(l.id))));
   const inside = (i, l) => doc.lines[doc.words[i].line]?.id === l.id || doc.shared.includes(i);
   const covered = doc.inserts.some((x) => going.some((l) => span(x.fromWord, x.toWord).every((i) => inside(i, l))));
   const moves = going.some((l) => l.words.some((i) => doc.shared.includes(i)));

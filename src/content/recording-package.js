@@ -10,23 +10,24 @@ import { sentenceText } from '../edit/transcript-sentences.js';
 import { invalid } from '../core/errors.js';
 import { nowIso, truncate } from '../core/util.js';
 import { RECORDING_PROVIDER, isRecordingOrigin } from './recording-origin.js';
-import { POINT_LIMITS, RECORDING_LIMITS } from './package-schema.js';
+import { FULL_POINT, POINT_LIMITS, RECORDING_LIMITS } from './package-schema.js';
 import { autoCue } from './delivery.js';
 
 export { RECORDING_PROVIDER, isRecordingOrigin };
 export const MIN_SCENES = 3;
 export const MAX_SCENES = 10;
 // Points aim at about this many characters and keep to 400 where the talk fits that way; a long talk may fill a point to
-// the recording limit (package-schema.js).
+// FULL_POINT (package-schema.js).
 const NARRATION_AIM = 300;
 // Lines a take plan of his recording holds (package-schema.js).
 const MAX_LINES = RECORDING_LIMITS.lines;
 const HOOK_ANGLES = ['outcome', 'question', 'contrast'];
 const HOOK_MAX = 120;
-const TOO_LONG = `This recording is too long for one video: it can have at most ${MAX_LINES} sentences, in ${MAX_SCENES} parts of up to ${RECORDING_LIMITS.narration} characters`;
+const TOO_LONG = `This recording is too long for one video: it can have at most ${MAX_LINES} sentences, in ${MAX_SCENES} parts of up to ${FULL_POINT.narration} characters`;
 const ROLE_LAST = 'takeaway';
 
-const roleAt = (i, n) => (i === 0 ? 'hook' : i === n - 1 ? ROLE_LAST : 'explanation');
+/** What point i of n is for: the first one opens the video, the last one closes it. */
+export const roleAt = (i, n) => (i === 0 ? 'hook' : i === n - 1 ? ROLE_LAST : 'explanation');
 const sceneId = (i) => (i === 0 ? 'hook' : `p${i}`);
 const sceneOf = (i, n, narration, headline) => ({
   id: sceneId(i), role: roleAt(i, n), narration, layout: 'face', claimIds: [],
@@ -48,7 +49,8 @@ export function openingWords(text, max = HOOK_MAX) {
   return cut || text.slice(0, max);
 }
 
-function hooksOf(text) {
+/** The hooks of a video that opens with the sentence `text`. */
+export function hooksOf(text) {
   const hook = openingWords(text);
   return HOOK_ANGLES.map((angle) => ({ text: hook, angle, rationale: 'The first thing you say in your recording' }));
 }
@@ -153,8 +155,8 @@ function groupsOf(sentences, limits = POINT_LIMITS) {
   }
   const fallback = packed(sentences, limits);
   if (fallback.length <= MAX_SCENES && !tooLong(fallback, limits)) return atLeast(fallback, MIN_SCENES);
-  if (limits === RECORDING_LIMITS) throw invalid(TOO_LONG);
-  return groupsOf(sentences, RECORDING_LIMITS);
+  if (limits === FULL_POINT) throw invalid(TOO_LONG);
+  return groupsOf(sentences, FULL_POINT);
 }
 
 /** Groups split (the one with the most sentences, at its longest pause) until there are `n`: never longer than before. */
@@ -282,7 +284,7 @@ function laidOut(pkg, takes, edit) {
 export const isTooLong = (err) => err?.message === TOO_LONG;
 
 /** Whether one staying line with the cut and asked ones beside it is by itself more than a point holds. */
-export const crowded = ({ takes, edit }) => unitsOf(linesOf(edit, takes), takes).some((u) => !fits([u], RECORDING_LIMITS));
+export const crowded = ({ takes, edit }) => unitsOf(linesOf(edit, takes), takes).some((u) => !fits([u], FULL_POINT));
 
 /** Whether one video holds this first edit of these takes. */
 export function fitsOneVideo(pkg, { takes, edit }) {

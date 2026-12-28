@@ -115,6 +115,7 @@ export function buildDoc({ pkg, take, rules, captionLines = null }) {
     effects: effectsOfDoc(pkg, takeId, raw.length),
     elsewhere: elsewhereOfDoc(pkg, takeId),
     recording: pkg?.generation?.provider === 'recording', // made from his recording: no script holds a sentence in its point
+    others: (plan?.lines ?? []).some((l) => l.status === 'kept' && l.takeId !== takeId), // the video has sentences on another recording too
     shared: raw.flatMap((w, i) => (lines.filter((l) => insideLine(w, l)).length > 1 ? [i] : [])), // words inside two sentences: when one goes they stand in the other
   };
   return withCuts(base, cutRanges);

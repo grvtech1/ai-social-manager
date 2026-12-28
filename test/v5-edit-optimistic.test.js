@@ -135,9 +135,10 @@ function pick(rand, doc) {
 const waits = (commands) => commands.some((c) => c.type !== 'words.cut' && c.decision !== 'drop');
 const movesWords = (doc, commands) => commands.filter((c) => c.decision === 'drop').flatMap((c) => c.lineIds ?? [c.lineId]).some((id) => doc.lines.some((l) => l.id === id && l.words.some((i) => doc.shared.includes(i))));
 
-/** A starting project: some sentences left out and some inserts, all made by the real server (a refusal is just skipped). */
-function startProject(rand, words) {
-  let project = baseProject();
+/** A starting project: some sentences left out and some inserts, all made by the real server (a refusal is just skipped). `recording`: made from his recording. */
+function startProject(rand, words, recording = false) {
+  const base = baseProject();
+  let project = recording ? { ...base, package: { ...base.package, generation: { ...base.package.generation, method: 'manual', provider: 'recording' } } } : base;
   const apply = (command) => { project = asked(project, words)([command]) ?? project; };
   for (let k = 0; k < 6; k += 1) if (rand() < 0.2) apply({ type: 'line.decision', lineId: LINES[k], decision: 'drop' });
   for (let k = 0; k < 2; k += 1) {
@@ -149,13 +150,14 @@ function startProject(rand, words) {
 
 test('seeded random sequences: the predicted document equals the document built from the real server answer (300+ sequences, refusals included)', () => {
   const SEQUENCES = 320;
-  const seen = { changed: 0, refused: 0, same: 0, other: 0, sentences: 0 };
+  const seen = { changed: 0, refused: 0, same: 0, other: 0, sentences: 0, points: 0 };
   for (let seed = 1; seed <= SEQUENCES; seed += 1) {
     const rand = mulberry32(seed);
     const words = takeWordsFor(rand);
-    let project = startProject(rand, words);
+    let project = startProject(rand, words, seed % 2 === 0); // every second one is a video from his recording: a whole point can go there
     const take = { id: 'tk_a', words };
     const build = (p) => buildDoc({ pkg: p.package, take, rules: RANDOM_RULES });
+    const points = (d) => new Set(d.lines.filter((l) => l.kind === 'kept').map((l) => l.id.split(':')[0])).size;
     let doc = build(project);
     const steps = 6 + Math.floor(rand() * 20);
     for (let step = 0; step < steps; step += 1) {
@@ -175,6 +177,7 @@ test('seeded random sequences: the predicted document equals the document built 
       if (predicted === doc && answer && movesWords(doc, commands)) { seen.other += 1; doc = truth; continue; } // a word on the edge of two sentences: this waits too
       assert.deepEqual(predicted, truth, at);
       if (answer && commands.some((c) => c.decision === 'drop')) seen.sentences += 1;
+      if (points(truth) < points(doc)) seen.points += 1;
       if (!answer) seen.refused += 1;
       else if (truth.cutRanges.length === doc.cutRanges.length && JSON.stringify(truth.cutRanges) === JSON.stringify(doc.cutRanges)) seen.same += 1;
       else seen.changed += 1;
@@ -187,13 +190,14 @@ test('seeded random sequences: the predicted document equals the document built 
   assert.ok(seen.same >= 100, `no-ops ${seen.same}`);
   assert.ok(seen.other >= 20, `other commands ${seen.other}`);
   assert.ok(seen.sentences >= 100, `sentences left out ${seen.sentences}`);
+  assert.ok(seen.points >= 30, `points emptied ${seen.points}`);
 });
 
 test('the same prediction chain without ever reading the server between commands (pending cuts replayed) ends where the server ends', () => {
   for (let seed = 1; seed <= 120; seed += 1) {
     const rand = mulberry32(seed * 7919);
     const words = takeWordsFor(rand);
-    let project = startProject(rand, words);
+    let project = startProject(rand, words, seed % 2 === 0);
     const take = { id: 'tk_a', words };
     const server = baseline(project, take);
     let shown = server;

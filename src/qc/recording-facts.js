@@ -1,6 +1,7 @@
 // Which checks a video from his recording gets (src/qc/run.js). It has no script claims and no cited sources, so the
 // checks that read only those lists would pass on nothing: they are left out, and "Facts you said" takes the place of
-// "Numbers are backed by a claim". It warns, it never stops. A video made from a script keeps its checks.
+// "Numbers are backed by a claim". It warns, it never stops. One he cut down to a single point has no other point to close
+// the video with, so nothing asks for one. A video made from a script keeps its checks.
 import { isRecordingOrigin } from '../content/recording-origin.js';
 import { factsState } from '../content/said-facts-state.js';
 import { currentVersion } from '../content/store.js';
@@ -24,7 +25,7 @@ export function recordingChecks(db, contentId, pkg, checks) {
   const sourced = pkg.sources.length > 0 || pkg.timeSensitive;
   return checks.flatMap((c) => {
     if (c.id === 'claims.numbers') return [factsPageCheck(factsState(db, contentId, pkg).facts)];
-    return OF_CLAIMS.has(c.id) || (!sourced && OF_SOURCES.has(c.id)) ? [] : [c];
+    return OF_CLAIMS.has(c.id) || (!sourced && OF_SOURCES.has(c.id)) || (c.id === 'content.takeaway' && pkg.scenes.length === 1) ? [] : [c];
   });
 }
 

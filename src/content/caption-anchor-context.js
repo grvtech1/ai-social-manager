@@ -17,6 +17,7 @@ import { placing } from '../media/his-place.js';
 import { chooseLayout } from '../media/render.js';
 import { captionFace } from './caption-face.js';
 import { captionLinesOf } from './caption-words.js';
+import { withoutEmptyPoints } from './empty-points.js';
 
 const LINES_ENGINE = 'lines';
 const MIN_SECONDS = 0.05;
@@ -155,7 +156,8 @@ export function projectedCaptionPackage(pkg, asset, total, { log = () => {}, pre
 function withCaptionLines(db, contentId, draft) {
   const [pkg, settings] = [draft.project.package, getSettings(db)];
   const captionLines = captionLinesOf(db, pkg);
-  const his = ['face', 'mixed'].includes(chooseLayout(db, settings, withHisTakes(pkg))) ? placing({ db, settings, version: currentVersion(db, contentId), pkg }) : null;
+  const video = withoutEmptyPoints(pkg);
+  const his = ['face', 'mixed'].includes(chooseLayout(db, settings, withHisTakes(video))) ? placing({ db, settings, version: currentVersion(db, contentId), pkg: video }) : null;
   return { ...draft, ...(captionLines ? { captionLines } : {}), captionFace: captionFace(db, settings, contentId, pkg, his), hisPlace: his && { ...his.at(), stamped: his.at(undefined, { stamp: true }) } };
 }
 
