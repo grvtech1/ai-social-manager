@@ -1,6 +1,5 @@
 // "Try another opening" on the Edit screen (pure): the server's answer (GET .../editor/openings) as the strips he sees, and the seconds of an opening that the
 // page's own player plays. `clock` is the opening's own plan as the screen's clock (plan.model.js planClock).
-import { fmt } from '../../strings/en.js';
 import { OPENINGS as O } from '../../strings/en.openings.js';
 
 export const HEAR = 6; // s heard of an opening
@@ -26,12 +25,7 @@ export const partsBetween = (pieces, a, b) => pieces.map(({ lead = 0, tail = 0, 
 }).filter((p) => p.to > p.from);
 
 const cut = (words) => { const list = words.split(/\s+/); return list.length > LONG ? `${list.slice(0, LONG).join(' ').replace(/[.,;:!?।]+$/, '')}…` : words; };
-const FIRST = Object.freeze(Object.keys(O.advice)); // one line of advice: the one that matters most
-function adviceOf({ advice, plan }) {
-  const code = FIRST.find((x) => advice.includes(x));
-  const n = Math.round(plan.coldOpen ?? 0);
-  return code === 'hidden' ? (n > 1 ? fmt(O.advice.hidden, { n }) : O.hiddenOne) : O.advice[code] ?? '';
-}
+const adviceOf = ({ advice }) => O.advice[Object.keys(O.advice).find((code) => advice.includes(code))] ?? ''; // one line: the one that matters most
 
 /** [{ key, name, words, how, advice, use: it can be taken, place: a sentence leaves its old place }] in the order of the answer. */
 export const stripsOf = ({ openings }) => openings.map((o) => ({
@@ -44,4 +38,11 @@ export function blackOf(strips, last) {
   if (others.some((x) => x.key === last)) return `use:${last}`;
   const next = others.find((x) => x.key === 'own') ?? others[0];
   return next ? `hear:${next.key}` : 'choose';
+}
+
+const captionLine = (text) => String(text ?? '').replace(/[<>]/g, '').trim(); // as src/scripting/platform.js writes a hook on top of the Instagram caption
+/** A video from a script: its Instagram caption starts with the hook of the script, and another opening does not change that. */
+export function captionStays({ recording, pkg }) {
+  const hook = captionLine(pkg.hooks?.[pkg.recommendedHook ?? 0]?.text);
+  return !recording && hook !== '' && (pkg.platforms?.instagram?.caption ?? '').split('\n')[0].trim() === hook;
 }

@@ -26,6 +26,7 @@ export const CHANGES = Object.freeze({
     'take.switch': 'Used another take',
     'line.take': 'Used another take',
     'trim.atWord': 'Trimmed a part',
+    'opening.use': 'Took another opening',
     'point.move': 'Moved a part',
     'point.remove': 'Removed a part',
     'point.split': 'Split a part',

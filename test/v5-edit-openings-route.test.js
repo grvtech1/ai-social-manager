@@ -3,8 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { settle } from './v5-edit-route-kit.js';
-import { MOVED, SENTENCES, TAKE, WORDS, answerFor } from './v5-edit-openings-fixture.js';
-import { opened, plain, sentences } from './v5-edit-openings-page.js';
+import { FIRST_MOVED, MOVED, SENTENCES, TAKE, WORDS, answerFor, recording } from './v5-edit-openings-fixture.js';
+import { opened, plain, sentences, valid } from './v5-edit-openings-page.js';
 import { OPENINGS as O } from '../public/v5/strings/en.openings.js';
 
 const press = (page, name) => page.click({ opening: name });
@@ -265,4 +265,85 @@ test('another panel closes the slip and what is heard; the slip closes the other
 test('an edit of an older version offers no other opening', async (t) => {
   const page = await opened(t, { stale: true });
   assert.doesNotMatch(page.shown('#e-part'), /data-opening/);
+});
+
+test('the server says that the first edit is not made: the slip closes and its button goes', async (t) => {
+  const page = await opened(t, { answer: (state) => ({ rev: state.rev, openings: [], refused: { code: 'firstEdit', message: 'Your first edit comes first.' } }) });
+  await press(page, 'open');
+  assert.equal(slip(page), '');
+  assert.match(page.shown('#e-part'), /Play a part/);
+  assert.doesNotMatch(page.shown('#e-part'), /data-opening/);
+});
+
+test('a plan that was not sent is asked for when he presses Hear it, once, and then it plays', async (t) => {
+  let go;
+  const wait = new Promise((resolve) => { go = resolve; });
+  const without = (answer, key) => ({ ...answer, openings: answer.openings.map((o) => (o.key === key || o.key === 'asis' ? o : { ...o, plan: null, left: null })) });
+  const page = await opened(t, { answer: async (state, line, key) => { if (key) await wait; return without(answerFor(state.pkg, state.rev, { line }), key); } });
+  await press(page, 'open');
+  await press(page, 'hear:result');
+  assert.match(strip(page, 'result'), />Getting it ready</);
+  assert.equal(await says(page), 'Getting it ready');
+  assert.equal(page.video.paused, true);
+  await press(page, 'hear:result');
+  go();
+  await settle();
+  assert.deepEqual(page.asked().map((p) => p.split('?')[1]), ['rev=2', 'rev=2&plan=result']);
+  assert.equal(page.video.paused, false);
+  assert.ok(near(page.video.currentTime, startOf(MOVED) - 0.1));
+  assert.match(strip(page, 'result'), /Hear the place it leaves/);
+  await press(page, 'hear:result');
+  await press(page, 'hear:result');
+  assert.equal(page.asked().length, 2, 'it is there now');
+});
+
+test('a plan that does not come: one sentence, and the strips are still there', async (t) => {
+  const page = await opened(t, { answer: (state, line, key) => { if (key) throw new TypeError('fetch failed'); const a = answerFor(state.pkg, state.rev, { line }); return { ...a, openings: a.openings.map((o) => ({ ...o, plan: null })) }; } });
+  await press(page, 'open');
+  await press(page, 'hear:straight');
+  assert.match(plain(slip(page)), /This opening could not be played\. \S+/);
+  assert.match(strip(page, 'straight'), />Hear it</);
+  assert.doesNotMatch(plain(slip(page)), /fetch failed/);
+});
+
+const HOOK = 'Seeds need water to grow.';
+const fromScript = (caption) => {
+  const pkg = valid(recording());
+  return { ...pkg, generation: { ...pkg.generation, provider: 'template', method: 'template' }, hooks: pkg.hooks.map((h, n) => (n === (pkg.recommendedHook ?? 0) ? { ...h, text: HOOK } : h)), platforms: { ...pkg.platforms, instagram: { ...pkg.platforms.instagram, caption } } };
+};
+test('a video from a script: it says that the Instagram caption still starts with the old first line, only while that is so', async (t) => {
+  for (const [pkg, said] of [[fromScript(`${HOOK}\n\nMore about it.`), true], [fromScript('His own first line.\n\nMore about it.'), false], [valid(recording()), false]]) {
+    const page = await opened(t, { pkg });
+    await press(page, 'open');
+    await press(page, 'use:result');
+    assert.equal(plain(slip(page)), `${O.used}${said ? ` ${O.caption}` : ''} ${O.close}`);
+    assert.equal(await says(page), `${O.used}${said ? ` ${O.caption}` : ''}`);
+    page.unmount();
+  }
+});
+
+test('after Next the history is empty: "As it is" is the opening he took, and nothing speaks of Undo', async (t) => {
+  const page = await opened(t, { order: FIRST_MOVED, answer: (state, line) => answerFor(state.pkg, state.rev, { line, result: false, straight: false }) });
+  await press(page, 'open');
+  assert.ok(plain(strip(page, 'asis')).startsWith(`${O.name.asis} ${O.now} “${textOf(MOVED)}”`));
+  assert.doesNotMatch(plain(slip(page)), /Undo/);
+});
+
+test('"Play what changed" after a cut in the moved sentence plays what stands around it in the video, not in his recording', async (t) => {
+  const page = await opened(t, { order: FIRST_MOVED });
+  await page.click({ w: String(sentences(page)[0].words.at(-2)) });
+  await page.click({ part: 'changed' });
+  const heard = await listen(page);
+  assert.ok(heard.includes(wordsOf(MOVED).at(-1)) && heard.includes(wordsOf(0)[0]), heard.join(' '));
+  assert.ok(!heard.some((i) => wordsOf(4).includes(i)), 'the sentence he said after it stands far down now');
+});
+
+test('an opening is no "last change" to play: the words of the edit before stood in another order', async (t) => {
+  const page = await opened(t, { order: FIRST_MOVED, answer: (state, line) => answerFor(state.pkg, state.rev, { line, result: false, straight: false }) });
+  await press(page, 'open');
+  await press(page, 'pick');
+  await page.click({ w: String(sentences(page).find((x) => x.text.includes(textOf(4))).words[1]) });
+  await press(page, 'use:own');
+  assert.equal(order(page)[0], textOf(4));
+  assert.doesNotMatch(page.shown('#e-part'), /Play what changed/);
 });

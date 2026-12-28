@@ -12,6 +12,7 @@ import { captionRows, captionStyle } from '../public/v5/features/edit/cap.model.
 import { captionCues, cueAt } from '../public/v5/features/edit/cap.cues.js';
 import { spokenAt } from '../public/v5/features/edit/spoken.js';
 import { toggleWord } from '../public/v5/features/edit/cut.model.js';
+import { timelineView } from '../public/v5/features/edit/timeline.view.js';
 import { sendable } from '../public/v5/features/edit/roll.plan.model.js';
 import { FIRST_MOVED, MOVED, SECONDS, SENTENCES, TAKE, WORDS, planOf, raw, recording } from './v5-edit-openings-fixture.js';
 
@@ -137,4 +138,20 @@ test('a sentence that is out does not make another order of the video', () => {
   const pkg = recording(SENTENCES.map((_, n) => n), { drop: [1] });
   const swapped = { ...pkg, takePlan: { ...pkg.takePlan, lines: pkg.takePlan.lines.toSorted((a, b) => (a.status === 'dropped') - (b.status === 'dropped')) } };
   assert.equal(read(swapped).s.take.id, TAKE);
+});
+
+test('a pause chip is a pause of the video: none where two sentences stand side by side that he said apart, the others as in his recording', () => {
+  const at = (order, scale) => { const { doc } = read({ ...recording(order), takePlan: { ...recording(order).takePlan, pauseScales: { face: scale } } }); return doc.pauses.map((p) => [doc.words[p.afterWord].text, p.seconds]); };
+  const before = at(undefined, 0.6);
+  const apart = [SENTENCES[MOVED].last, SENTENCES[MOVED - 1].last].map((i) => WORDS[i].text); // what follows these in the video is not what followed them when he spoke
+  assert.ok(apart.every((text) => before.some(([x]) => x === text)), 'he paused after both');
+  assert.deepEqual(at(FIRST_MOVED, 0.6), before.filter(([text]) => !apart.includes(text)));
+});
+
+test('the timeline runs with the video: its stills are of the sentence that is said there', () => {
+  const { s, doc } = read(recording(FIRST_MOVED));
+  const markup = String(timelineView({ doc, seconds: s.take.seconds, takeId: TAKE, frame: s.take.roll.frame }));
+  const stills = [...markup.matchAll(/frame\?t=([\d.]+)/g)].map((m) => Number(m[1]));
+  assert.ok(stills[0] >= WORDS[first].start - 0.2 && stills[0] <= WORDS[last].end + 0.2, `the first still is of second ${stills[0]}`);
+  assert.ok(stills[3] < WORDS[first].start, `then he is at the start of his recording (${stills[3]})`);
 });

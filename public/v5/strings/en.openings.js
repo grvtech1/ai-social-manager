@@ -10,14 +10,15 @@ export const OPENINGS = Object.freeze({
   // why this one is offered, or what it does
   how: Object.freeze({ number: 'It says a number.', result: 'It says what you get.', turn: 'It says something people do not expect.', question: 'It asks a question.', straight: 'Your first words are left out.' }),
   advice: Object.freeze({
-    hidden: 'A clip covers the first {n} seconds. You are heard, not seen.',
+    hidden: 'A clip covers the start. You are heard, not seen.',
     pointsBack: 'It may sound cut off: it points to something said before.',
+    leaves: 'The next sentence may miss it: it follows on from this one.',
     greeting: 'It starts with a greeting.',
     late: 'There is a pause before the first word.',
     long: 'The first sentence is long. Viewers decide in about 2 seconds.',
   }),
-  hiddenOne: 'A clip covers the first second. You are heard, not seen.',
   hear: 'Hear it',
+  getting: 'Getting it ready',
   stop: 'Stop',
   left: 'Hear the place it leaves',
   use: 'Use this opening',
@@ -34,8 +35,10 @@ export const OPENINGS = Object.freeze({
   first: 'That sentence opens your video already. Press another one.',
   none: 'No other sentence stands out. Choose one yourself.',
   used: 'This sentence opens the video now. Undo brings the old opening back.',
+  caption: 'The Instagram caption still starts with the old first line. Change it in Post.',
   moved: 'Your edit was changed in another window. These are the openings it has now.',
   failed: 'The openings could not be read. {why}',
   again: 'Try again',
+  notHeard: 'This opening could not be played. {why}',
   notUsed: 'The opening was not changed. {why}',
 });

@@ -119,7 +119,7 @@ test('the strips: his words, one line of advice, why it was found, and what can 
   assert.equal(strips[2].how, O.how.straight);
   assert.equal(strips[1].words, SENTENCES[MOVED].text);
   const hidden = stripsOf(answerFor(recording(), 3, { hidden: 3.4 }))[0];
-  assert.equal(hidden.advice, 'A clip covers the first 3 seconds. You are heard, not seen.', 'what hides him counts more than a greeting');
+  assert.equal(hidden.advice, 'A clip covers the start. You are heard, not seen.', 'what hides him counts more than a greeting');
   assert.equal(stripsOf({ openings: [{ ...opening('asis'), words: Array.from({ length: 30 }, (_, n) => `w${n}`).join(' ') }] })[0].words.split(' ').length, 16, 'the first words of a very long sentence');
   assert.equal(stripsOf({ openings: [{ ...opening('asis'), advice: ['somethingNew'] }] })[0].advice, '', 'a code this page does not know says nothing');
 });
@@ -180,4 +180,15 @@ test('a video whose fourth sentence opens it already is told in its own order', 
   const { takeId, time } = moved.s.take.roll.at(p.from + 0.2);
   assert.equal(takeId, 'tk_a');
   assert.ok(time >= WORDS[SENTENCES[MOVED].first].start - 0.2 && time <= WORDS[SENTENCES[MOVED].last].end);
+});
+
+test('one line of advice at most, and the words for his own choice when the next sentence leans on it', () => {
+  const [said] = stripsOf({ openings: [{ ...opening('own'), advice: ['long', 'leaves', 'greeting'] }] });
+  assert.equal(said.advice, 'The next sentence may miss it: it follows on from this one.');
+});
+
+test('without a plan: no place to hear', () => {
+  const [said] = stripsOf({ openings: [{ ...opening('result'), plan: null, left: null, advice: ['hidden'] }] });
+  assert.equal(said.place, false);
+  assert.equal(said.advice, O.advice.hidden);
 });
