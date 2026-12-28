@@ -31,3 +31,10 @@ test('another name than the one in the title is asked; the same sound written an
   asked('aur Deepika aur Deepak aaye', 'Deepak ki kahani', [['Deepika', 'Deepak']]);
   assert.equal(show(finishWords(said('aur jentrivo sasta hai'), { typed: ['Zentrivo ka sach'] })), 'aur Zentrivo sasta hai');
 });
+
+test('who is from a place, and a word that is a name with an ending, is not that name heard wrong', () => {
+  for (const text of ['main german seekh raha hoon', 'Australian team ne match jeeta', 'Indonesian log ye khaate hain', 'Colombian coffee achhi hai', 'ek Argentinian player', 'ek Singaporean dost hai', 'ye Californian log',
+    'telegraph ek purani cheez hai', 'ye Facebookiya gyaan', 'ek Googler ne bataya', 'ye Karachian dost']) stays(text);
+  assert.deepEqual(doubtsIn(said('main german seekh raha hoon')), []);
+  assert.equal(show(finishWords(said('wo Hydrabad gaya'))), 'wo Hyderabad gaya');
+});

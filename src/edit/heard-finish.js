@@ -137,6 +137,11 @@ const soundOf = (name) => ({ name, size: name.split(' ').length, key: ear(name.r
 const best = (known, key, len, short = SAME_SOUND_SHORT) => known.filter((x) => Math.abs(x.len - len) <= 3).map((x) => ({ ...x, a: alikeEars(x.key, key) }))
   .filter((x) => x.a >= (Math.min(x.len, len) <= SHORT_NAME ? short : SAME_SOUND)).sort((p, q) => q.a - p.a)[0];
 
+/** "German" and "Germany", "Australian" and "Australia", "Googler" and "Google": a word made from the name, or the name from it, not the name heard wrong. */
+const ENDS = ['n', 'an', 'ian', 'y', 'iya', 'r', 'er'];
+const madeFrom = (said, name) => ENDS.some((end) => said === name + end || name === said + end)
+  || (/(?:ian|an)$/.test(said) && ENDS.concat('a', 'ia').some((end) => name === said.replace(/(?:ian|an)$/, '') + end));
+
 /** One to four heard words that sound like a known name. `size`: how many heard words are looked at. A name of his own that sounds nearly so may be another person: asked. */
 const nameRule = (known, size) => (w, i) => {
   const part = w.slice(i, i + size);
@@ -146,7 +151,7 @@ const nameRule = (known, size) => (w, i) => {
   // Several heard words are one word only when the first and the last of them are no words of their own ("phila de phia").
   const ownEdge = isCommon(part[0].text) || isCommon(part.at(-1).text);
   const hit = said.length >= MIN_NAME ? best(known.filter((x) => x.size <= size && (x.size > 1 || size === 1 || !ownEdge)), ear(said), said.length) : null;
-  if (!hit || bare(hit.name) === said) return null;
+  if (!hit || bare(hit.name) === said || (size === 1 && madeFrom(said, bare(hit.name)))) return null;
   const texts = hit.name.split(' ');
   // A name that is right already is never swallowed by another one.
   if (part.some((x) => known.some((k) => bare(k.name) === bare(x.text)) && !texts.some((t) => bare(t) === bare(x.text)))) return null;
