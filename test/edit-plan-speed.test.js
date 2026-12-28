@@ -8,6 +8,8 @@ import { RANGE_SPEEDS } from '../src/edit/speed-ranges.js';
 import { edit104, input104 } from './edit-104-fixture.js';
 
 const GOLDEN = JSON.parse(fs.readFileSync(new URL('./fixtures/edit-104-golden.json', import.meta.url), 'utf8'));
+/** The plan without `places` (each word by its number in the take, for the Edit screen): the kept plans are from before there was one. */
+const planOnly = ({ places: _places, ...plan }) => plan;
 const FRAME = 1 / FPS;
 const totalFrames = (edit) => edit.segments.reduce((t, s) => t + s.frames, 0);
 
@@ -23,10 +25,10 @@ function rangeOverLine(n, speed) {
 }
 
 test('golden: without speed ranges the plan is exactly what it was (1x and 1.05x, no list or an empty list)', () => {
-  assert.deepEqual(edit104(), GOLDEN.normal);
-  assert.deepEqual(edit104({ speed: 1.05 }), GOLDEN.fast);
-  assert.deepEqual(edit104({ speedRanges: [] }), GOLDEN.normal);
-  assert.deepEqual(edit104({ speed: 1.05, speedRanges: [] }), GOLDEN.fast);
+  assert.deepEqual(planOnly(edit104()), GOLDEN.normal);
+  assert.deepEqual(planOnly(edit104({ speed: 1.05 })), GOLDEN.fast);
+  assert.deepEqual(planOnly(edit104({ speedRanges: [] })), GOLDEN.normal);
+  assert.deepEqual(planOnly(edit104({ speed: 1.05, speedRanges: [] })), GOLDEN.fast);
 });
 
 test('the allowed range speeds are exactly 1.15, 1.2 and 1.25', () => {
@@ -85,7 +87,7 @@ test('a range speed replaces the whole-video pace for its part, never multiplies
 
 test('a range on a take the plan does not use, or one without length, changes nothing', () => {
   const { range } = rangeOverLine(3, 1.2);
-  assert.deepEqual(edit104({ speedRanges: [{ ...range, takeId: 'no-such-take' }] }), GOLDEN.normal);
+  assert.deepEqual(planOnly(edit104({ speedRanges: [{ ...range, takeId: 'no-such-take' }] })), GOLDEN.normal);
 });
 
 test('a range speed outside 1 to 1.25 is refused with a plain message', () => {

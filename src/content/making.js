@@ -13,7 +13,7 @@ import { findNarrationAsset, narrationFingerprint } from '../media/tts-indicf5.j
 import { beforeFirstJoin, editorSource } from './editor-source.js';
 import { finishedReelOf } from './finished-reel.js';
 import { lineVoiceKind, storedVoiceMatches } from './line-edit-voice.js';
-import { aboutSeconds, videoSeconds } from './making-times.js';
+import { aboutSeconds, roughSeconds, videoSeconds } from './making-times.js';
 import { planHeldFor, waitingFor } from './presenter-actions.js';
 import { presenterMode } from './presenter.js';
 import { isRecordingOrigin } from './recording-origin.js';
@@ -185,7 +185,7 @@ export function makingOf(db, settings, contentId, { now = Date.now(), clock = nu
   const seconds = videoSeconds(db, settings, version.package, { render: facts.render, clock });
   return {
     state: going ? 'making' : made ? 'made' : stands ? 'failed' : 'notMade',
-    steps: stepsOf(db, version, facts, stands, seconds),
+    steps: stepsOf(db, version, facts, stands, seconds ?? roughSeconds(db, settings, version.package)),
     seconds, where: facts.batch ? 'kaggle' : 'laptop', ahead: aheadOf(db, facts.job), paused,
     stop: facts.job && waits(facts.job) && ['join', 'video'].includes(facts.job.step) ? facts.job.id : null, // a voice job is not taken back (queue.js cancelJob)
   };

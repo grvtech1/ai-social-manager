@@ -371,7 +371,8 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
 
   it('the overshoot past a cut seam is measured (limit 40 ms; requestVideoFrameCallback only if this is over)', async (t) => {
     await openEdit(ids.long2);
-    const i = await evalJs('Number(document.querySelector(".ln:not(.retake):not(.dropped) button.w:not(.cut)").dataset.w)');
+    // Four words side by side that no case before this one has cut: the third is cut here.
+    const i = await evalJs('[...document.querySelectorAll(".ln:not(.retake):not(.dropped) button.w:not(.cut)")].map((b) => Number(b.dataset.w)).find((n) => [1, 2, 3].every((k) => document.querySelector(`.ln:not(.retake):not(.dropped) button.w:not(.cut)[data-w="${n + k}"]`)))');
     await click(`[data-w="${i + 2}"]`);
     await wait('document.querySelector(".saved").innerText.includes("Saved in your draft")');
     // Where the video leaves his recording for the cut word is the join's to say (this take hums all the time, so there is no quiet to cut in).

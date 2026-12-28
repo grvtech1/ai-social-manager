@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { videoClock } from '../src/content/video-clock.js';
 import { makingOf } from '../src/content/making.js';
+import { roughSeconds } from '../src/content/making-times.js';
 import { planView } from '../src/content/storyboard-view.js';
 import { addVersion } from '../src/content/store.js';
 import { applyEditorDraft, commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
@@ -58,6 +59,7 @@ test('no number when there is none: a plan the join refuses, and a video that is
   assert.equal(await clockOf(v), null);
   const making = makingOf(v.db, v.settings, v.id);
   assert.equal(making.seconds, null, 'and Check says no length rather than a wrong one');
+  assert.ok(roughSeconds(v.db, v.settings, v.version().package) > 0, 'how long the work takes can still be said');
   addVersion(v.db, v.id, bare, { createdBy: 'test' });
   assert.equal(await clockOf(v), null);
 });
