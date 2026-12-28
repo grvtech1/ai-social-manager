@@ -63,6 +63,39 @@ test('quick cuts ask once, when the last of them is saved', async (t) => {
   assert.equal(asks(page), 2);
 });
 
+test('a change that cuts nothing asks for no plan, and the length stays as it is; the next cut asks', async (t) => {
+  const page = await open(t, { plan: (state) => planOf(state.rev, 77.4) });
+  assert.equal(asks(page), 1);
+  for (const press of [{ place: 'top' }, { place: 'bottom' }, { travel: 'undo' }]) {
+    await page.click(press);
+    assert.match(page.shown('#e-pmeta'), /→ 1:17/, JSON.stringify(press));
+    assert.ok(!page.shown('#e-doc').includes('(about)'));
+  }
+  assert.equal(page.writes.length, 3, 'each of them was saved');
+  assert.equal(asks(page), 1);
+  await page.click({ w: '3' });
+  assert.equal(asks(page), 2);
+});
+
+test('a plan that comes after a change that cuts nothing still counts, the one of a cut he took back does not', async (t) => {
+  const { plan, give } = heldPlans();
+  const page = await open(t, { plan });
+  await page.click({ place: 'top' });
+  await give((rev) => planOf(rev, 77.4));
+  assert.match(page.shown('#e-pmeta'), /→ 1:17/);
+  assert.equal(asks(page), 1);
+  await page.click({ w: '3' });
+  const cut = page.state.rev;
+  await page.click({ w: '5' });
+  await page.click({ travel: 'undo' });
+  assert.equal(asks(page), 2);
+  await give(() => planOf(cut + 1, 50));
+  assert.match(page.shown('#e-pmeta'), /→ about/, 'the server answered while the second cut was in');
+  assert.equal(asks(page), 3);
+  await give(() => planOf(page.state.rev, 49));
+  assert.match(page.shown('#e-pmeta'), /→ 0:49/);
+});
+
 for (const [what, plan] of [
   ['the join would refuse this edit', (state) => ({ rev: state.rev, why: 'A line waits for your answer' })],
   ['the answer is no plan', () => []],

@@ -67,7 +67,7 @@ const footageKey = (settings, pkg) => (footageState(settings, pkg) ? { footageV:
 /** In a section key only when his files stand over his words in it. */
 const overKey = (over) => (over ? { over } : {});
 
-/** The draft package he has open (`rev`), when it is a recording made from takes; else a 409. */
+/** The draft he has open (`rev`) as { pkg: the package its video is made of, nameOf: what a sentence of the draft is called in it }, when it is a recording made from takes; else a 409. */
 function recordingDraft(db, contentId, rev) {
   const version = currentVersion(db, contentId);
   if (!version) throw conflict('There is no script to preview yet', 'Write or make the script first.');
@@ -79,7 +79,9 @@ function recordingDraft(db, contentId, rev) {
   if (pkg.presenter?.mode !== 'camera' || pkg.takePlan?.engine !== LINES_ENGINE) {
     throw conflict('Preview this section works on a recording made from your takes', 'Record your takes and join them in AI Edit first.');
   }
-  return pkg;
+  // A point he cut all of is not in the video, and its sentences are called after another one (empty-points.js); every sentence keeps its place in the list.
+  const nameOf = new Map((draft.project.package.takePlan.lines ?? []).map((l, i) => [l.id, pkg.takePlan.lines[i].id]));
+  return { pkg, nameOf };
 }
 
 /** A start hint taken to 0.1 s: scrubbing across one spot is one request. */
@@ -93,12 +95,13 @@ export const roundFrom = (from) => Math.round(from * 10) / 10;
  * `over`: it draws his own files over his words (over-draw.js), as the draft has them; null when the draft has none.
  */
 export function windowRequest(db, settings, contentId, { rev, from, line, until, length }) {
-  const pkg = recordingDraft(db, contentId, rev);
+  const { pkg, nameOf } = recordingDraft(db, contentId, rev);
+  if (line && !nameOf.has(line)) throw conflict('This sentence is not in your edit', 'Reload the page, then preview the section again.');
   const rows = takesOf(db, contentId);
   if (!rows.length) throw conflict('This video has no takes to preview', 'Add your takes in AI Edit first.');
   const takeRows = Object.fromEntries(rows.map((t) => [t.id, t]));
   const takes = rows.map((t) => ({ id: t.id, path: t.path, sha256: t.sha256, meta: t.meta_json }));
-  const place = line ? { line, ...(until ? { until } : {}) } : { from: roundFrom(from) };
+  const place = line ? { line: nameOf.get(line), ...(until ? { until } : {}) } : { from: roundFrom(from) };
   const version = currentVersion(db, contentId);
   const cards = insertDrawState({ db, settings, version, pkg, clip: null }) !== null;
   const over = overState({ db, version, pkg, draft: true });

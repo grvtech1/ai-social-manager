@@ -10,7 +10,9 @@ import { packageSchema } from '../src/content/package-schema.js';
 import { pauseRuleOf, withPauseRule } from '../src/content/pause-rule.js';
 import { pauseModes } from '../src/content/story-plan.js';
 import { windowRequest } from '../src/content/editor-window-preview.js';
-import { joinedClip, planned, recordedVideo, saidAs, sentences } from './real-clock-helpers.js';
+import { joinPlannedTakes } from '../src/content/takes-job.js';
+import { ffmpegVersion } from '../src/media/ffmpeg.js';
+import { joinedClip, planned, recordedVideo, saidAs, sentences, takeFile } from './real-clock-helpers.js';
 import { windowFixture } from './editor-window-fixture.js';
 
 // Each sentence has a pause of 0.6 s after its second word: long for the short rule (over 0.36 s), not for the long one (over 0.8 s).
@@ -106,6 +108,18 @@ test('an older video that was joined with the long pauses keeps those, however o
   joined(v, again);
   cut(v);
   await assertPauses(v, LONG, 'and one more');
+});
+
+test('the same video joined again from the Takes page keeps the rule Edit goes by', { skip: !ffmpegVersion() && 'FFmpeg not installed', timeout: 300_000 }, async () => {
+  const said = saidAs(sentences(TALK, 1.2));
+  const v = recordedVideo([said], { files: [await takeFile(said)], settings: { hardware: { x264Preset: 'ultrafast' } } });
+  joined(v, cut(v));
+  pictures(v);
+  joined(v, cut(v)); // with the long pauses, as the app of that time did; the package still names the first clip
+  older(v);
+  assert.equal(pauseRuleOf(v.db, v.version().package, v.version()), 'loose');
+  const { assetId } = await joinPlannedTakes({ db: v.db, settings: v.settings, contentId: v.id });
+  assert.equal(JSON.parse(v.db.get('SELECT meta_json FROM assets WHERE id = ?', assetId).meta_json).joinedFrom.pauseRule, 'loose');
 });
 
 test('an older version that is restored brings its own rule back', async () => {

@@ -9,9 +9,10 @@ import { addVersion } from '../src/content/store.js';
 import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { takesOf } from '../src/content/takes-job.js';
 import { keptLevels } from '../src/edit/kept-levels.js';
-import { levelsOf, planned, recordedVideo, saidAs, sentences } from './real-clock-helpers.js';
+import { levelsOf, planned, recordedVideo, saidAs, saidOf, sentences } from './real-clock-helpers.js';
 import { windowFixture } from './editor-window-fixture.js';
 import { recorded } from './recording-points-helpers.js';
+import { madeOf } from '../public/v5/features/edit/plan.model.js';
 
 const TALK = ['aaj dukaan 0.5 ke kaam', 'roz subah 0.5 printer saaf', 'grahak ko 0.5 paisa wapas', 'invoice yahan 0.5 se nikalta', 'chai garam 0.5 rakhna zaroori', 'agle hafte 0.5 phir milenge'];
 const video = () => recordedVideo([saidAs(sentences(TALK.slice(0, 3), 1.2)), saidAs(sentences(TALK.slice(3), 1.2))]);
@@ -85,11 +86,7 @@ test('what the join refuses the plan says in the same words, with the revision i
 for (const [point, at] of [['the opening', 0], ['one in the middle', 2]]) {
   test(`a point he cut all of (${point}): the plan is that of the video it is saved as, under the names the sentences have in his draft`, async () => {
     const r = recorded();
-    const said = Object.fromEntries(takesOf(r.db, r.id).map((t) => {
-      const { words } = t.meta.transcript;
-      return [t.id, { sounds: words.map((w) => [w.start, w.end]), end: words.at(-1).end + 0.5 }];
-    }));
-    const v = { ...r, said };
+    const v = { ...r, said: saidOf(r.db, r.id) };
     const { scenes, takePlan } = r.draft().project.package;
     r.cut(...takePlan.lines.filter((l) => l.sceneId === scenes[at].id).map((l) => l.id));
     const kept = r.draft().project.package.takePlan.lines.filter((l) => l.status === 'kept').map((l) => l.id);
@@ -102,6 +99,49 @@ for (const [point, at] of [['the opening', 0], ['one in the middle', 2]]) {
     assert.deepEqual(data.lines.map((l) => [l.start, l.end]), edit.lines.map((l) => [l.start, l.end]));
   });
 }
+
+test('the page keeps a plan while nothing it is made of has changed (madeOf): every change that moves the plan is seen, and one that cuts nothing is not', async () => {
+  const r = recorded();
+  const v = { ...r, said: saidOf(r.db, r.id) };
+  const ask = async () => { const { rev, ...plan } = (await route(v)()).body.data; assert.ok(plan.pieces, plan.why); return plan; };
+  const [takeId, other, third] = Object.keys(v.said);
+  const cuts = [
+    { type: 'words.cut', takeId, ranges: [{ firstWord: 3, lastWord: 4 }], cut: true }, { type: 'lines.decision', lineIds: ['p2:1'], decision: 'drop' },
+    { type: 'point.move', sceneId: 'p3', toIndex: 1 }, { type: 'speed.range', takeId: other, firstWord: 2, lastWord: 9, speed: 1.25 }, { type: 'pace.set', speed: 1.05 },
+    { type: 'pauses.set', face: 0.6 }, { type: 'take.exclude', takeId: third, firstWord: 0, lastWord: 17 },
+  ];
+  const looks = [
+    { type: 'caption.place', place: 'top' }, { type: 'style.set', cardStyle: 'blue' }, { type: 'captions.set', fontSize: 70 }, { type: 'caption.line', lineId: 'p1:1', text: 'Hello' },
+    { type: 'insert.set', takeId, fromWord: 6, toWord: 9, look: 'text', text: 'Hello' }, { type: 'mix.set', voiceDb: 1 },
+  ];
+  for (const [list, moves] of [[cuts, true], [looks, false]]) {
+    for (const command of list) {
+      const before = { pkg: r.draft().project.package, plan: await ask() };
+      r.send(command);
+      const after = { pkg: r.draft().project.package, plan: await ask() };
+      assert.notDeepEqual(after.pkg, before.pkg, `${command.type} did something`);
+      assert.equal(madeOf(after.pkg) !== madeOf(before.pkg), moves, command.type);
+      if (!moves) assert.deepEqual(after.plan, before.plan, command.type);
+    }
+  }
+});
+
+test('what shows on a point counts for the plan when it decides whether his whole face shows (his pauses go by that), and in no other way', () => {
+  const pkg = recorded().draft().project.package;
+  const withPoint = (patch) => ({ ...pkg, scenes: pkg.scenes.map((s) => (s.id === 'p2' ? { ...s, ...patch } : s)) });
+  const page = withPoint({ broll: { kind: 'page', assetId: 'ast_a' } });
+  for (const other of [page, withPoint({ shot: 'cutaway' }), withPoint({ layout: 'split' }), withPoint({ narration: 'Something else.' }), { ...pkg, presenter: { mode: 'camera', layout: 'split' } }]) {
+    assert.notEqual(madeOf(other), madeOf(pkg));
+  }
+  assert.equal(madeOf(withPoint({ broll: { kind: 'page', assetId: 'ast_a', clipStart: 3 } })), madeOf(page));
+  assert.equal(madeOf({ ...pkg, scenes: pkg.scenes.map((s) => Object.fromEntries(Object.entries(s).reverse())) }), madeOf(pkg), 'the order names stand in is no change');
+});
+
+test('madeOf names every part of the take plan the join reads', () => {
+  const read = ['story-plan', 'pause-rule'].flatMap((f) => [...fs.readFileSync(new URL(`../src/content/${f}.js`, import.meta.url), 'utf8').matchAll(/(?:pkg\.)?takePlan\??\.([a-zA-Z]+)/g)].map((m) => m[1]));
+  assert.ok(read.length > 5);
+  for (const name of new Set(read)) assert.ok(new RegExp(`\\b${name}\\b`).test(String(madeOf)), name);
+});
 
 test('nothing is changed by asking: a version another screen saved is left for the page to follow and to tell', async () => {
   const v = video();

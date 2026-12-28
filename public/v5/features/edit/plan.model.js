@@ -18,6 +18,22 @@ function onRoll(p, roll) {
   return { from: onScreen(p.in), to: onScreen(p.out), at: p.at + Math.max(0, lead) / p.rate, rate: p.rate, ...(lead > 0 ? { lead } : {}), ...(tail > 0 ? { tail } : {}) };
 }
 
+/** For JSON.stringify: the names in an object always in one order. */
+const sorted = (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x);
+
+/**
+ * What the join's plan of a package is made of (src/content/story-plan.js planStoryJoin), as one text: while it is the same the plan is the same. These
+ * are his cuts, tellings, speeds and pauses, the points in their order with their words, and what decides whether a point shows his whole face. The rest of
+ * the take plan is left out: the server writes some of it anew with every change.
+ */
+export function madeOf(pkg) {
+  const { mode, assetId, layout } = pkg.presenter ?? {};
+  const { engine, lines = [], lineChoices = [], wordCuts = [], takeExcludes = [], speedRanges = [], speed, pauseScale, pauseScales, pauseRule } = pkg.takePlan ?? {};
+  const said = lines.map((l) => [l.id, l.sceneId, l.text, l.status, l.decision]);
+  const points = (pkg.scenes ?? []).map((s) => [s.id, s.narration, s.role, s.shot, s.layout, s.broll?.kind, s.broll?.assetId, s.visual?.type, s.visual?.assetId]);
+  return JSON.stringify([said, points, lineChoices, wordCuts, takeExcludes, speedRanges, { engine, speed, pauseScale, pauseScales, pauseRule, mode, assetId, layout }], sorted);
+}
+
 /** The plan as the screen's clock: every length and time in it is the join's own. A word that is not in the shown document (or that the join left out) has no time. */
 export function planClock(plan, doc, roll = null) {
   const takes = new Map(plan.takes.map((t) => [t.id, t]));
