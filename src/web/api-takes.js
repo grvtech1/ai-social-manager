@@ -22,6 +22,7 @@ import { startUploadChain } from '../content/recording-route.js';
 import { takeWords } from '../content/take-words.js';
 import { decideLine, pauseScalesOf } from '../content/story-plan.js';
 import { pauseRuleOf } from '../content/pause-rule.js';
+import { forgetTake } from '../content/files-missing.js';
 import { savedTranscript } from '../media/transcript.js';
 import { enqueue } from '../jobs/queue.js';
 import { cloudConfigured } from '../cloud/batches.js';
@@ -315,6 +316,7 @@ export function registerTakes(router, ctx) {
     const meta = parseJson(a.meta_json, {});
     const ranges = excludeRanges(b, meta.takeLook?.seconds ?? Infinity);
     db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...meta, exclude: ranges }), id);
+    forgetTake(db, id);
     db.audit('owner', 'take.exclude', id, { ranges: ranges.length });
     ok(res, { id, exclude: ranges });
   });

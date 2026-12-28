@@ -14,7 +14,7 @@ export function captionClearanceCheck(timings) {
   // despite the face guard. Stored by render.js when faceTrack is on.
   if (Array.isArray(clearance?.overlapping) && clearance.overlapping.length > 0) {
     return {
-      ...ROW, status: 'fail',
+      id: 'captions.face_clearance', group: ROW.group, label: ROW.label, status: 'fail', // the id is written out: a guard looks for it beside its 'fail'
       detail: over || `${clearance.overlapping.length} caption(s) overlapped the face or lips band after per-cue placement. Re-render with a wider safe area or adjust the caption position.`,
       fix: 'Enable a larger captionBottom safe area in Setup, or move the caption position upward in Studio → Edit → Captions.',
     };
