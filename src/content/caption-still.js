@@ -89,7 +89,7 @@ export function captionStill(db, given, contentId) {
   const face = layout === 'face' || layout === 'mixed';
   const split = layout === 'split';
   const clearance = captionFace(db, settings, contentId, pkg); // where his face stands in a face-first video
-  const zone = faceCaptionZone(settings, { face, faceMeasured: Boolean(clearance) }).settings;
+  const zone = faceCaptionZone(settings, { face, faceMeasured: Boolean(clearance), chin: clearance?.faceBottom }).settings;
   const frame = split ? splitFrame(settings, splitOrderOf(settings, pkg)) : layoutFrame(zone);
   const capSettings = split ? { ...zone, production: { ...zone.production, captions: { ...zone.production.captions, maxLines: frame.captionMaxLines } } } : zone;
   const cap = capSettings.production.captions;

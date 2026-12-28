@@ -61,7 +61,6 @@ const COMMA = /[,;:–—]["'’”)\]]*$/;
 const SHORTENED = /^\(?(?:rs|dr|mr|mrs|ms|vs|no|st|approx|a\.m|p\.m|e\.g|i\.e)\.$/i;
 
 export const LIT = 0.12; // seconds each word stays lit at least
-const PAUSE = 0.2; // of a pause only this much counts: the same break whether the video keeps a pause or makes it shorter
 export const FLASH = 0.5; // seconds: a sentence that is over sooner may stand with its neighbour
 const SHORT = 0.8; // seconds a caption stands at least, when it can
 const [MOST, LONG] = [5, 2.2]; // words and seconds a caption has at most, when it can
@@ -121,7 +120,8 @@ export const onlyLeans = (texts) => texts.every((text) => ON.has(bare(text)) || 
 export const isSmall = (text) => [BACK, HELPS, BACK_A_LITTLE, ON, NOT, ON_A_LITTLE].some((list) => list.has(bare(text)));
 
 /**
- * What the rule asks again and again about the words, worked out once. told: seconds told before each word (and after the last), a pause counted as PAUSE at most.
+ * What the rule asks again and again about the words, worked out once. told: seconds told before each word (and after the last), without the pauses: the same break whether the video keeps
+ * a pause, makes it shorter or cuts the words around it.
  * wide(i, j): how wide words i to j - 1 are; letters stand one after the other, so the widths of the words add up (less a hair, for sums of fractions).
  */
 function study(words, width) {
@@ -131,7 +131,7 @@ function study(words, width) {
   const told = [0];
   words.forEach((w, i) => {
     edges.push(edges[i] + width(w.text) + space);
-    told.push(told[i] + w.end - w.start + Math.min(PAUSE, Math.max(0, (words[i + 1]?.start ?? w.end) - w.end)));
+    told.push(told[i] + w.end - w.start);
   });
   const ends = words.map((_, i) => endsSentence(words, i));
   const breaks = gaps.map((_, i) => (ends[i] ? 0 : breakCost(words, i)));
