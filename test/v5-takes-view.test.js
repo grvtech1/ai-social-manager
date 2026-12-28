@@ -117,3 +117,12 @@ test('a closed strip says where the sound goes beside "Write down its words", be
   assert.match(strip, /data-act="hear"/);
   assert.match(strip, /Kaggle/);
 });
+
+test('a recording before its first edit: no button that chooses the takes, one sentence and the way to Edit', () => {
+  const before = page(model({ plan: null, joined: null, firstEdit: { ready: true, making: null } }));
+  assert.doesNotMatch(before, /data-act="(?:choose|join)"/);
+  assert.match(before, /<b>Your first edit comes first\.<\/b> It is made in Edit, from what you said\./);
+  assert.match(before, /<a class="btn k" href="#\/edit\/cnt_1">Go to Edit/);
+  assert.match(page(model({ plan: null, joined: null })), /data-act="choose"/, 'a video with a script keeps it');
+  assert.doesNotMatch(page(model()), /comes first/);
+});

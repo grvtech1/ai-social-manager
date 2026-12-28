@@ -10,7 +10,7 @@ import { finishedReelOf } from './finished-reel.js';
 import { takesOf } from './takes-job.js';
 import { isHeard } from './takes-heard.js';
 import { hasDraftSteps, trimTakeWords } from './edit-drafts.js';
-import { isFirstEdit, isRecordingOrigin, packageFromRecording, placeholderPackage } from './recording-package.js';
+import { isFirstEdit, isRecordingOrigin, packageFromRecording, placeholderPackage, waitsForFirstEdit } from './recording-package.js';
 import { fitting, makeFirstEdit, newTelling } from './first-edit-make.js';
 import { askMeaning } from '../edit/ask-meaning.js';
 import { mergeRetakes, sentencesFromWords } from '../edit/transcript-sentences.js';
@@ -76,11 +76,12 @@ export const heardTakes = (db, contentId) => takesOf(db, contentId).filter(isHea
 const allTakes = (db, contentId) => heardTakes(db, contentId).map((t) => ({ id: t.id, words: trimTakeWords(db, t) })).filter((t) => t.words.length);
 
 /**
- * Whether the lines may be made (again): over the placeholder, or over the lines version itself. With the first edit of
- * every take a step in his editor draft counts as his work too.
+ * Whether the lines may be made (again): over the placeholder (also when its own lines were looked for in his takes), or over the
+ * lines version itself. With the first edit of every take a step in his editor draft counts as his work too.
  */
 function mayMake(db, contentId, pkg, version, all) {
   if (!pkg.takePlan) return true;
+  if (waitsForFirstEdit(pkg)) return !hasDraftSteps(db, contentId);
   if (version.created_by !== 'system' || !String(version.change_note ?? '').startsWith(RECORDING_NOTE)) return false;
   return !(all && hasDraftSteps(db, contentId));
 }
@@ -156,8 +157,9 @@ function fromAllTakes(db, contentId, pkg, { answer, ahead }) {
 }
 
 /**
- * What the Edit screen may offer for a video that has no first edit, whatever the setting says: { takes }, or null.
- * Only with several heard takes, and only while the lines are as the app made them (no version, no draft step of his).
+ * What the Edit screen may offer for a video that has no first edit, whatever the setting says: { takes }, or null; `first`: it has
+ * no edit at all yet, so one heard take is enough. Else only with several heard takes. And only while the lines are as the app made
+ * them (no version, no draft step of his).
  * A video that may not change now (approved to published, a finished reel) has no offer: its draft is still read.
  */
 export function firstEditOffer(db, contentId) {
@@ -165,8 +167,9 @@ export function firstEditOffer(db, contentId) {
   const version = currentVersion(db, contentId);
   if (LOCKED.has(getItem(db, contentId).state) || finishedReelOf(db, version.id)) return null;
   const pkg = version.package;
-  if (!pkg.takePlan || isFirstEdit(pkg.takePlan) || !mayMake(db, contentId, pkg, version, true)) return null;
+  if (isFirstEdit(pkg.takePlan) || !mayMake(db, contentId, pkg, version, true)) return null;
   const takes = allTakes(db, contentId).length;
+  if (waitsForFirstEdit(pkg)) return takes ? { takes, first: true } : null;
   return takes > 1 ? { takes } : null;
 }
 

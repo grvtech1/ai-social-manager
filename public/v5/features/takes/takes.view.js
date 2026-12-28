@@ -27,6 +27,7 @@ function notices(model, ui) {
   const rows = [
     work ? html`<div class="tk-slip work"><p><b>${work.text}</b> ${work.note} ${work.where}</p>${work.stop ? html`<button type="button" class="btn sm" data-act="stop" data-job="${work.stop}" data-focus="stop"${disabled}>${TAKES.stop}</button>` : ''}</div>` : '',
     ...model.failed.map((text) => html`<div class="tk-slip bad"><p>${text}</p></div>`),
+    model.firstEdit ? html`<div class="tk-slip old"><p><b>${TAKES.firstEdit}</b> ${TAKES.firstEditWhere}</p></div>` : '',
     choice ? html`<div class="tk-slip old"><p><b>${choice.text}</b></p>${ui.ask?.kind === 'choose' ? ask('choose') : choice.first ? main('choose', TAKES.chooseFirst, 'btn sm') : main('choose', TAKES.choose)}</div>` : '',
     model.notInVideo ? html`<div class="tk-slip old"><p><b>${TAKES.notInVideo}</b></p>${ui.ask?.kind === 'join' ? ask('join') : main('join', TAKES.join, choice && !choice.first ? 'btn sm' : 'btn k')}</div>` : '',
     model.missing && !model.lines ? html`<div class="tk-slip old"><p><b>${model.missing}</b></p><a class="btn sm" href="#/record/${enc(ui.id)}">${TAKES.record}</a></div>` : '',

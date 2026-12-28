@@ -58,6 +58,16 @@ function findingText(p, laptop) {
   };
 }
 
+const BUSY = new Set(['queued', 'running', 'paused']);
+const TRIED = /^Your edit could not be made/; // the video's reason when the app tried by itself (src/content/recording-route.js)
+
+/** His words are there and he has no edit (the takes answer's `firstEdit`): the last step, with why it was not made when that is known. */
+function editStep({ making }, reason) {
+  if (BUSY.has(making?.status)) return { state: 'now', text: making.status === 'running' ? STEPS.edit : STEPS.editNext };
+  if (making?.status === 'failed') return { state: 'stop', text: fmt(STEPS.notMadeWhy, { why: sentence(plainProblem(making.error) || UP.noReason) }) };
+  return { state: 'stop', text: TRIED.test(reason) ? sentence(placeNames(reason)) : STEPS.notMade };
+}
+
 /**
  * The steps from his saved files to his first edit: [{ state: 'done' | 'now' | 'next' | 'stop' (nothing runs, and why), text, left? }].
  * takes: the takes answer; laptop: this page stands on the laptop that does the work.
@@ -66,20 +76,25 @@ export function waitSteps({ takes, reason = '', laptop = true, now = Date.now() 
   const jobs = takes?.jobs;
   const job = jobs?.transcribe;
   const saved = { state: 'done', text: savedText(takes?.takes ?? []) };
-  if (job?.status === 'running' && job.progress?.step === 'edit') return [saved, { state: 'done', text: STEPS.found }, { state: 'now', text: STEPS.edit }];
+  const found = { state: 'done', text: STEPS.found };
+  if (job?.status === 'running' && job.progress?.step === 'edit') return [saved, found, { state: 'now', text: STEPS.edit }];
+  if (takes?.firstEdit?.ready && !BUSY.has(job?.status)) return [saved, found, editStep(takes.firstEdit, reason)];
   const words = job?.status === 'running' ? { state: 'now', ...findingText(job.progress, laptop) }
     : job?.status === 'queued' ? { state: 'now', text: startsLater(job, now) ? fmt(STEPS.startsIn, { minutes: minutesTo(job.startsAt, now) }) : STEPS.startsNext }
       : { state: 'stop', text: waitingText({ jobs, reason, now, none: STEPS.notYet }) };
   return [saved, words, { state: 'next', text: STEPS.edit }];
 }
 
-const BUSY = new Set(['queued', 'running', 'paused']);
-
 /**
- * What he can press when no job hears his files: 'find' (a recording: its words are found and its edit is made), 'takes' (a video with a
- * script: that is done on Your takes), or null while a job does it.
+ * What he can press when no job hears his files: 'find' (a recording: its words are found and its edit is made), 'make' (its words are
+ * there: its first edit is made), 'takes' (a video with a script: that is done on Your takes), or null while a job does it.
  */
-export const wayOn = ({ kind, jobs }) => (BUSY.has(jobs?.transcribe?.status) ? null : kind === 'recording' ? 'find' : 'takes');
+export function wayOn({ kind, jobs, firstEdit }) {
+  if (BUSY.has(jobs?.transcribe?.status)) return null;
+  if (kind !== 'recording') return 'takes';
+  if (!firstEdit?.ready) return 'find';
+  return BUSY.has(firstEdit.making?.status) ? null : 'make';
+}
 
 /** The files the last hearing kept no words of, each with its reason, when there is more than one (one is named by the reason itself). */
 export function filesNotHeard(jobs) {

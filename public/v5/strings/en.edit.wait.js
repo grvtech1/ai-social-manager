@@ -4,6 +4,7 @@ export const MINUTES = Object.freeze({ one: '1 minute', many: '{n} minutes' });
 
 export const WAIT = Object.freeze({
   find: 'Find my words',
+  make: 'Make my first edit',
   findFailed: 'It did not start: {why}',
   laptop: 'This starts on the laptop only. Open this page there.',
   takes: 'Open Your takes',
@@ -28,6 +29,9 @@ export const STEPS = Object.freeze({
   found: 'Your words are found',
   notYet: 'The app has not listened to your files yet.',
   edit: 'Making your first edit',
+  editNext: 'Making your first edit starts when the app is free',
+  notMade: 'Your first edit is not made yet.',
+  notMadeWhy: 'Your first edit was not made: {why}',
   close: 'You can close this page. Home says when it is ready.',
 });
 

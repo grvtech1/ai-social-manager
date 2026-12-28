@@ -53,14 +53,22 @@ function hooksOf(text) {
   return HOOK_ANGLES.map((angle) => ({ text: hook, angle, rationale: 'The first thing you say in your recording' }));
 }
 
+/** What the points of a new recording say until the app has made its first edit: no word of his. */
+const PLACEHOLDER = Object.freeze(['Your recording starts the video.', 'Your words make this point.', 'Your last words end the video.']);
+
+/**
+ * A recording still without its first edit: no lines yet, or a plan of the takes over nothing but the placeholder's own lines (what
+ * "Choose the takes" made of it before the first edit).
+ */
+export const waitsForFirstEdit = (pkg) => isRecordingOrigin(pkg) && (!pkg.takePlan || pkg.scenes.every((s) => PLACEHOLDER.includes(s.narration)));
+
 /**
  * A placeholder package for a new recording-first video: valid, 3 face points, nothing to fill in by hand. `firstEdit` 'all' is kept
  * with it (every later version carries it on): the first edit then reads every take, whatever the setting says.
  */
 export function placeholderPackage({ title, language = 'hinglish', settings, firstEdit = null }) {
   const name = truncate(String(title ?? '').trim() || 'My recording', 120);
-  const notes = ['Your recording starts the video.', 'Your words make this point.', 'Your last words end the video.'];
-  const scenes = notes.map((narration, i) => sceneOf(i, notes.length, narration, i === 0 ? name : 'Your recording'));
+  const scenes = PLACEHOLDER.map((narration, i) => sceneOf(i, PLACEHOLDER.length, narration, i === 0 ? name : 'Your recording'));
   const disclosures = { syntheticVoice: false, aiGeneratedVisuals: false, illustrativeVisuals: false, sponsorship: null, notes: [] };
   return {
     schemaVersion: 1,
@@ -69,7 +77,7 @@ export function placeholderPackage({ title, language = 'hinglish', settings, fir
       problem: 'Made from your own recording', question: name, takeaway: 'Your recording, edited',
     },
     language,
-    hooks: hooksOf(notes[0]),
+    hooks: hooksOf(PLACEHOLDER[0]),
     recommendedHook: 0,
     hookRationale: 'The video opens with the first thing you say',
     scenes,

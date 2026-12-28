@@ -1,9 +1,10 @@
 // UI3: the Edit screen's page before an edit exists: no recording yet (the shared part that adds his videos stands there, features/add), or one still
-// waiting (why; Start now while the app waits for more files; Find my words when nothing hears it, and where its sound and words go then). Browser
-// glue: it gives the route what to draw and puts the shared part in its place. The route only passes its pieces in; nothing here touches the editor.
+// waiting (why; Start now while the app waits for more files; Find my words when nothing hears it, Make my first edit when its words are there, and
+// where its sound and words go then). Browser glue: it gives the route what to draw and puts the shared part in its place. The route only passes its pieces in; nothing here touches the editor.
 import { STRINGS, fmt } from '../../strings/en.js';
 import { UP } from '../../strings/en.edit.upload.js';
 import { WAIT } from '../../strings/en.edit.wait.js';
+import { TRUTH } from '../../strings/en.record.truth.js';
 import { makeReturn } from '../../core/return-target.js';
 import { placeNames } from '../../core/place-names.js';
 import { filesNotHeard, goesLines, startsLater, waitSteps, waitingText, wayOn } from './edit.upload.model.js';
@@ -27,11 +28,11 @@ export function createUploadPart({ calls, id, add, redraw, reload, laptop = true
     bad = false;
     readAgain();
   }
-  /** One press, one request: `start` lets the run that waits begin, `hear` finds the words (and makes the edit) when nothing is queued. */
+  /** One press, one request: `start` lets the run that waits begin, `hear` finds the words (and makes the edit) when nothing is queued, `makeFirst` makes the edit of words that are there. */
   async function begin(what) {
     if (busy) return;
     busy = true; say = ''; bad = false; redraw();
-    try { await calls[what](id); } catch (err) { say = fmt(what === 'start' ? UP.startFailed : WAIT.findFailed, { why: why(err) }); bad = true; }
+    try { await calls[what](id, ...(what === 'makeFirst' ? [true] : [])); } catch (err) { say = fmt(what === 'start' ? UP.startFailed : WAIT.findFailed, { why: why(err) }); bad = true; }
     busy = false;
     if (bad) redraw(); else await readAgain();
   }
@@ -41,9 +42,9 @@ export function createUploadPart({ calls, id, add, redraw, reload, laptop = true
     page(s) {
       if (s.mode !== 'waiting') return { busy, say, bad, reason: s.reason };
       const takes = s.raw?.takes;
-      const act = startsLater(takes?.jobs?.transcribe, now()) ? 'start' : wayOn({ kind: s.kind, jobs: takes?.jobs });
+      const act = startsLater(takes?.jobs?.transcribe, now()) ? 'start' : wayOn({ kind: s.kind, jobs: takes?.jobs, firstEdit: takes?.firstEdit });
       const steps = s.kind === 'recording' ? waitSteps({ takes, reason: s.reason, laptop, now: now() }) : [];
-      return { busy, say, bad, act, laptop, steps, reason: waitingText({ jobs: takes?.jobs, reason: s.reason, now: now() }), files: filesNotHeard(takes?.jobs), goes: act === 'find' ? goesLines(takes ?? {}) : [] };
+      return { busy, say, bad, act, laptop, steps, reason: waitingText({ jobs: takes?.jobs, reason: s.reason, now: now() }), files: filesNotHeard(takes?.jobs), goes: act === 'find' ? goesLines(takes ?? {}) : act === 'make' ? [TRUTH.fresh.words[takes.reader]] : [] };
     },
     /** A problem to say on the page (the screen could not be read again). */
     fail(text) { say = text; bad = true; redraw(); },
@@ -54,9 +55,9 @@ export function createUploadPart({ calls, id, add, redraw, reload, laptop = true
     },
     /** True when the click was this part's. */
     click(ev) {
-      const button = ev.target.closest('[data-start], [data-find]');
+      const button = ev.target.closest('[data-start], [data-find], [data-make]');
       if (!button) return false;
-      begin('find' in button.dataset ? 'hear' : 'start');
+      begin('find' in button.dataset ? 'hear' : 'make' in button.dataset ? 'makeFirst' : 'start');
       return true;
     },
     /** Files on their way, and the question before he leaves with them. */

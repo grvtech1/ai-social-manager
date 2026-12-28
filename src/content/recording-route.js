@@ -14,7 +14,7 @@ import { editablePackage, hasOwnNarration, newCameraLook } from './presenter-act
 import { takesOf, TAKE_KIND } from './takes-job.js';
 import { LINES_ENGINE } from './story-plan.js';
 import { heardTakes, isRecordingItem, startRecordingEdit } from './recording-start.js';
-import { isRecordingOrigin } from './recording-package.js';
+import { isRecordingOrigin, waitsForFirstEdit } from './recording-package.js';
 import { cloudConfigured } from '../cloud/batches.js';
 import { fasterWhisperFiles } from '../media/asr-faster-whisper.js';
 import { ffmpeg, probe } from '../media/ffmpeg.js';
@@ -208,7 +208,7 @@ const POINTS_ENGINE = 'Your recording needs the lines engine. Choose it in Setup
 /** His lines exist already (a version of the video made from them): a later stop never hides "Your edit is ready". */
 function hasLines(db, contentId) {
   const pkg = currentVersion(db, contentId)?.package;
-  return isRecordingOrigin(pkg) && Boolean(pkg.takePlan);
+  return isRecordingOrigin(pkg) && !waitsForFirstEdit(pkg);
 }
 
 /** Approved, scheduled, uploading or published: its state reason is not written by a step that stopped. */

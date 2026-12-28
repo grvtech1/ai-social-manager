@@ -36,9 +36,10 @@ function aiStillIn(history) {
   return pass >= 0 && !history.slice(pass + 1).some((h) => h.applied && h.kind === 'ai-undo');
 }
 
-function modeOf({ editor, take, pkg, recording }) {
+/** `noEdit`: a recording that has no edit yet (the takes answer's `firstEdit`), whatever its plan holds. */
+function modeOf({ editor, take, pkg, recording, noEdit }) {
   if (!(editor?.takes ?? []).length) return 'noTake';
-  if (!take?.words.length) return 'waiting';
+  if (!take?.words.length || noEdit) return 'waiting';
   const lines = (pkg?.takePlan?.lines ?? []).filter((l) => l.takeId === take.id && (l.status === 'kept' || l.status === 'dropped'));
   if (pkg?.takePlan?.engine !== 'lines' || !lines.length) return recording ? 'waiting' : 'notLines';
   return 'ready';
@@ -57,7 +58,7 @@ export function screenState(raw) {
   const shown = roll ? readableEditor(editor, roll, plan) : editor;
   const recording = pkg?.generation?.provider === 'recording';
   const take = roll ? rollTake(roll, staleIn(plan, roll)) : takeOf(editor, takes, pkg);
-  const mode = modeOf({ editor, take, pkg, recording });
+  const mode = modeOf({ editor, take, pkg, recording, noEdit: Boolean(takes?.firstEdit) });
   const stale = Boolean(editor?.stale);
   // A stale draft's history, changes and undo steps belong to the older version, not to what the screen shows: none of it counts.
   const history = !stale && Array.isArray(editor?.history) ? editor.history : [];
