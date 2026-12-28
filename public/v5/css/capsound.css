@@ -23,13 +23,17 @@
 .capslip.is-hide { color: var(--ink2); }
 .cap-pencil { flex: none; width: 13px; height: 13px; }
 
-/* ---- the first row of a sentence's dock ---- */
-.capline { display: grid; grid-template-columns: 132px minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; }
-.capline p { margin: 0; }
-.capline textarea { width: 100%; min-width: 0; min-height: var(--ctl); padding: 7px 10px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); font: inherit; font-size: var(--fs-body); line-height: 1.45; color: var(--ink); resize: none; field-sizing: content; }
+/* ---- the first row of a sentence's dock: the field is two lines high and grows to four. What he can do with it stands under it, and beside it
+   only where the row itself is wide enough for both (a panel beside his text takes from it) ---- */
+.capline { container-type: inline-size; }
+.cap-row { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 4px 12px; align-items: start; }
+.cap-row > .sh, .cap-row > .sh + p { margin: 0; padding-top: 10px; }
+.capline textarea { width: 100%; min-width: 0; min-height: calc(2.9em + 17px); max-height: calc(5.8em + 17px); padding: 7px 10px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); font: inherit; font-size: var(--fs-body); line-height: 1.45; color: var(--ink); resize: none; field-sizing: content; }
 .cap-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: var(--ctl-main); } /* the row keeps its height when Save comes and goes */
 .cap-help { font-size: var(--fs-help); color: var(--muted); }
-.capline .cap-help { grid-column: 2 / -1; }
+.cap-row > :is(.cap-acts, .cap-help) { grid-column: 2; }
+.cap-row > .cap-help { margin: 0; }
+@container (min-width: 880px) { .cap-row { grid-template-columns: 132px minmax(0, 1fr) auto; } .cap-row > .cap-acts { grid-column: 3; } }
 .cap-move { display: flex; gap: 8px; } /* Earlier, Later */
 .cap-help.warn { color: var(--red); font-weight: 700; }
 
@@ -74,14 +78,12 @@
   .cs-slips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cap-looks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-@media (max-width: 900px) {
-  .capline .cap-acts { grid-column: 2 / -1; }
-}
 @media (max-width: 640px) {
   .cap-looks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .capline { grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; }
-  .capline textarea, .capline .cap-acts, .capline .cap-help { grid-column: 1 / -1; }
-  .capline #e-cap-help:not(.warn) { grid-area: 1 / 2; text-align: right; } /* when it shows, beside "On screen": no row of its own */
+  .cap-row { grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; }
+  .cap-row > .sh, .cap-row > .sh + p { padding-top: 0; }
+  .cap-row > :is(textarea, p, .cap-acts) { grid-column: 1 / -1; }
+  .cap-row > #e-cap-help:not(.warn) { grid-area: 1 / 2; text-align: right; } /* when it shows, beside "On screen": no row of its own */
   .cap-voice { display: none; }
   .cap-acts:has(#e-cap-save:not([hidden])) .cap-move { display: none; } /* while he types, Save stands in their place: the row stays one row */
 }
