@@ -212,6 +212,26 @@ test('a part that is given up does not take the others with it: the model starts
   } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
 });
 
+test('a circle whose words have no length does not cost him the words before it: only the circle goes', async () => {
+  const f = installed();
+  try {
+    const good = 'aaj dukaan par ek naya form aaya usme naam likhna tha'.split(' ').map((text, i) => ({ text, start: 0.1 + i * 0.1, end: 0.18 + i * 0.1, p: 0.9 }));
+    // 28 Dec 2026: 59 of 199 words of a take, all of them the circle at its end, stood at one moment; the whole take was refused.
+    const circle = 'Kya aapko Ye aapko pata hai? hai? pata ye aapko pata hai? ye aapko hai?'.split(' ').map((text, i) => ({ text, start: 1.5 + (i < 3 ? i * 0.1 : 0.3), end: 1.5 + (i < 3 ? 0.08 + i * 0.1 : 0.3) }));
+    const asked = [];
+    const run = async (_bin, _args, { input }) => { asked.push(JSON.parse(input)); return { stdout: JSON.stringify({ text: 'x', seconds: 3, words: [...good, ...circle] }) }; };
+    const out = await transcribeFasterWhisper(f.audio, { language: 'hindi', tools: f.tools, run, levels: VOICE });
+    assert.equal(out.text, good.map((w) => w.text).join(' '));
+    assert.equal(asked.length, 1);
+    const part = await hearParts(f.audio, [{ from: 0, to: 3 }], { language: 'hindi', levels: await VOICE(), tools: f.tools, run });
+    assert.equal(part.length, good.length, 'the same when a part is heard again');
+    // Words without a length that are no circle: those go, the others stay; the speech under them is found by unheard.js.
+    const flat = async () => ({ stdout: JSON.stringify({ text: 'x', seconds: 3, words: [...good.slice(0, 5), ...'woh kal subah phir milenge bhai'.split(' ').map((text) => ({ text, start: 2, end: 2 }))] }) });
+    assert.equal((await transcribeFasterWhisper(f.audio, { language: 'hindi', tools: f.tools, run: flat, levels: VOICE })).words.length, 5);
+    await assert.rejects(transcribeFasterWhisper(f.audio, { language: 'english', tools: f.tools, run: flat, levels: VOICE }), /too many invalid/, 'English has no second hearing here: it is refused as before');
+  } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
+});
+
 test('the model starts the fast way when the laptop has room for it, else the small way; one that ran out of memory goes on the small way, any other failure ends it', async () => {
   const full = Object.assign(new Error('python.exe exited with code 1 (out of memory)'), { outOfMemory: true });
   const tried = async (free, ...ends) => {

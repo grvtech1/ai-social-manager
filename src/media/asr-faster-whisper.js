@@ -51,35 +51,58 @@ export async function fasterWhisperStatus({ tools = fasterWhisperTools(), run = 
  *   (INVALID_WORD_THRESHOLD).  Clamped-but-kept words are not counted as invalid.
  */
 const INVALID_WORD_THRESHOLD = 0.20;
+const ENGINE = 'faster-whisper-cpu-int8';
 const noWords = (message) => new IntegrationError(message, { details: { silent: true } }); // it ran, and there were none
 const BROKEN = '\uFFFD';
 
 export function checkedWhisperResult(out) {
+  assertAnswer(out);
+  const total = out.words.length;
+  const kept = timedWords(out);
+  const dropped = total - kept.length;
+  if (dropped / total > INVALID_WORD_THRESHOLD) {
+    throw new IntegrationError(`Offline Whisper returned too many invalid timestamps: ${dropped} of ${total} words dropped (threshold ${Math.round(INVALID_WORD_THRESHOLD * 100)}%)`);
+  }
+  if (!kept.length) throw new IntegrationError('Offline Whisper returned no valid word timestamps after filtering');
+  return { text: kept.map((w) => w.text).join(' '), words: kept, engine: ENGINE, clock: 'file' };
+}
+
+/** The worker's answer has the shape of one, and words. */
+function assertAnswer(out) {
   if (Array.isArray(out?.words) && !out.words.length) throw noWords('Offline Whisper returned no usable word timestamps: no words were heard');
   if (!out || typeof out.text !== 'string' || out.text.length > 300000 || !Array.isArray(out.words) || out.words.length > 12000
     || !Number.isFinite(out.seconds) || out.seconds <= 0 || out.seconds > 3600) throw new IntegrationError('Offline Whisper returned no usable word timestamps');
-  const total = out.words.length;
-  let dropped = 0;
+}
+
+/** The words with a usable time, none before the one it follows. */
+function timedWords(out) {
   let previous = 0;
   const kept = [];
   for (const word of out.words) {
     // Truly invalid: bad text, non-finite timestamps, or end beyond the audio duration.
     if (typeof word.text !== 'string' || !word.text.trim() || word.text.length > 500 || word.text.includes(BROKEN)
       || !Number.isFinite(word.start) || !Number.isFinite(word.end)
-      || word.end > out.seconds + 0.1) { dropped++; continue; }
+      || word.end > out.seconds + 0.1) continue;
     // Clamp an overlapping start to the previous word's end (a small overlap is a rounding
     // artefact, not a sign that the audio is wrong; never move the clock backwards).
     const start = Math.max(word.start, previous);
     // Zero-length after clamping (or originally zero-length) → drop.
-    if (word.end <= start) { dropped++; continue; }
+    if (word.end <= start) continue;
     kept.push({ text: word.text.trim(), start, end: word.end, ...(typeof word.p === 'number' ? { p: word.p } : {}) });
     previous = word.end;
   }
-  if (dropped / total > INVALID_WORD_THRESHOLD) {
-    throw new IntegrationError(`Offline Whisper returned too many invalid timestamps: ${dropped} of ${total} words dropped (threshold ${Math.round(INVALID_WORD_THRESHOLD * 100)}%)`);
-  }
-  if (!kept.length) throw new IntegrationError('Offline Whisper returned no valid word timestamps after filtering');
-  return { text: kept.map((w) => w.text).join(' '), words: kept, engine: 'faster-whisper-cpu-int8', clock: 'file' };
+  return kept;
+}
+
+/**
+ * The words of a Hindi hearing. The hint coming back and a circle go first: a circle's words often stand at one moment, and counted as
+ * bad times they cost him the whole take (28 Dec 2026: 59 of 199). Then the words without a usable time go, however many: speech that is
+ * left without words is found and heard again (src/edit/unheard.js).
+ */
+function hindiWords(out, levels) {
+  assertAnswer(out);
+  const words = withoutEcho(out.words.filter((w) => typeof w?.text === 'string' && Number.isFinite(w.start) && Number.isFinite(w.end)), levels);
+  return timedWords({ ...out, words });
 }
 
 const MIN_TIMEOUT_MS = 15 * 60_000; // 15 minutes
@@ -116,13 +139,12 @@ export async function transcribeFasterWhisper(audioFile, { language = null, time
   const windows = sound && hearingWindows(sound);
   if (windows && !windows.length) throw noWords('Offline Whisper was not started: there is no voice in this sound');
   const out = await askWorker(tools, run, resolvedTimeout, { audioFile, modelDir: tools.modelDir, language: languageCode, threads: 2, ...(windows ? { ...HINDI, clips: windows.flat() } : {}) });
-  const heard = checkedWhisperResult(out);
-  if (!sound) return heard;
-  let words = withoutEcho(heard.words, sound);
+  if (!sound) return checkedWhisperResult(out);
+  let words = hindiWords(out, sound);
   // It wrote only its hint, or went in a circle: there may be speech under it, so each window is heard once more, alone.
   if (!words.length) words = await hearParts(audioFile, windows.map(([from, to]) => ({ from, to })), { language, levels: sound, tools, run });
   if (!words.length) throw new IntegrationError('Offline Whisper wrote only its own hint, twice: nothing of what he says');
-  return { ...heard, words, text: words.map((w) => w.text).join(' ') };
+  return { text: words.map((w) => w.text).join(' '), words, engine: ENGINE, clock: 'file' };
 }
 
 /** The parts of a sound as the worker hears them, [from, to, time limit] seconds: a long one in windows, one without his voice not at all. */
@@ -146,7 +168,7 @@ export async function hearParts(audioFile, parts, { language = null, levels, too
     try {
       const limit = LOADING_MS + 1000 * left.reduce((sum, part) => sum + part[2], 0);
       out = await askWorker(tools, run, limit, { audioFile, modelDir: tools.modelDir, language: languageCode, threads: 2, ...recipe, parts: left });
-      if (out.words?.length) words.push(...checkedWhisperResult(out).words);
+      if (out.words?.length) words.push(...(languageCode === 'hi' ? hindiWords(out, levels) : checkedWhisperResult(out).words));
     } catch (err) {
       if (!words.length) throw err;
       log(`hearing the missed parts again broke off (${err.message}); what was heard is kept`, null, 'warn');
@@ -156,7 +178,7 @@ export async function hearParts(audioFile, parts, { language = null, levels, too
     log(`the part from ${left[out.gaveUp]?.[0]} s on took too long and was given up`, null, 'warn');
     left = left.slice(out.gaveUp + 1);
   }
-  return languageCode === 'hi' ? withoutEcho(words, levels) : words;
+  return words;
 }
 
 /**
