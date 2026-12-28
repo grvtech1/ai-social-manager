@@ -6,6 +6,7 @@ import { parseJson } from '../core/util.js';
 import { withEditSettings } from '../media/edit-settings.js';
 import { placing } from '../media/his-place.js';
 import { JUMP_ZOOM } from '../media/split.js';
+import { withHisTakes } from './editor-source.js';
 import { currentVersion } from './store.js';
 import { faceFirstVideo } from '../looks/shot-blocks.js';
 import { faceCaptionZone } from '../media/face-caption-zone.js';
@@ -27,7 +28,8 @@ function inHisPlace(settings, pkg, his) {
  * { safeBottom, faceTop?, faceBottom? } in px of the 1080x1920 frame (head and neck once they are known), or null: this video does not measure his face.
  * `his`: his place in it (src/media/his-place.js), when the caller has it already.
  */
-export function captionFace(db, settings, contentId, pkg, his = null) {
+export function captionFace(db, settings, contentId, saved, his = null) {
+  const pkg = withHisTakes(saved);
   if (!faceFirstVideo(settings, pkg)) return null;
   const known = inHisPlace(settings, pkg, his ?? placing({ db, settings, version: currentVersion(db, contentId), pkg }));
   if (known || !cutOut(pkg)) return known;

@@ -3,12 +3,14 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { forScreen } from '../src/content/caption-anchor-context.js';
 import { applyEditorDraft, commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { withHisTakes } from '../src/content/editor-source.js';
 import { windowRequest } from '../src/content/editor-window-preview.js';
 import { overChoices } from '../src/content/over-files.js';
 import { recordingVideo } from './editor-ai-pass-helpers.js';
 import { addFile, over } from './over-words-fixture.js';
+import { scanOf } from './room-fixture.js';
 
 function firstEdit() {
   const v = recordingVideo();
@@ -47,6 +49,21 @@ test('"Preview this section" works before the first join', () => {
   const asked = windowRequest(db, settings, id, { rev: next.rev, from: 3, length: 8 });
   assert.equal(asked.pkg.presenter.mode, 'camera');
   assert.equal(asked.over.files.length, 1);
+});
+
+test('the player has him where the finished video will have him before anything is joined: down for a print, his captions under his chin, the print above his hair', () => {
+  const { db, settings, id, draft, lines, wordsOf, takeId } = firstEdit();
+  db.run("UPDATE assets SET meta_json = json_set(meta_json, '$.takeFace', json(?)) WHERE id = ?", JSON.stringify(scanOf({ hair: 330, face: 578, seconds: 60 })), takeId);
+  const seen = () => forScreen(db, id, getEditorDraft(db, id));
+  const before = seen().hisPlace;
+  assert.equal(before.measured, true);
+  commandEditorDraft(db, id, draft.rev, { ...set(wordsOf(lines[1])), file: over('ast_pic', { place: 'print' }) });
+  const { hisPlace, captionFace } = seen();
+  assert.equal(hisPlace.shift, 260);
+  assert.ok(before.shift < 260, `${before.shift} px without the print`);
+  assert.equal(captionFace.faceTop, 590);
+  const { lay } = overChoices(db, settings, id, {}, (file) => file);
+  assert.deepEqual([lay.shift, lay.zone.y + lay.zone.h], [260, 590 - 30]);
 });
 
 test('only a recording that waits for its first join is read as him from his takes', () => {

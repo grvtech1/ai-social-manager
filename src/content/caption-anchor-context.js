@@ -9,7 +9,7 @@ import { invalid } from '../core/errors.js';
 import { getSettings } from '../core/settings.js';
 import { savedTranscript } from '../media/transcript.js';
 import { canPlace, projectCues } from '../edit/caption-anchors.js';
-import { editorSource } from './editor-source.js';
+import { editorSource, withHisTakes } from './editor-source.js';
 import { currentVersion } from './store.js';
 import { anchorSaved, cuesOf, hasUnanchoredCues, reviewSentence } from './caption-follow.js';
 import { WHERE_VOICE_TIMING } from './caption-reset-hint.js';
@@ -155,7 +155,7 @@ export function projectedCaptionPackage(pkg, asset, total, { log = () => {}, pre
 function withCaptionLines(db, contentId, draft) {
   const [pkg, settings] = [draft.project.package, getSettings(db)];
   const captionLines = captionLinesOf(db, pkg);
-  const his = ['face', 'mixed'].includes(chooseLayout(db, settings, pkg)) ? placing({ db, settings, version: currentVersion(db, contentId), pkg }) : null;
+  const his = ['face', 'mixed'].includes(chooseLayout(db, settings, withHisTakes(pkg))) ? placing({ db, settings, version: currentVersion(db, contentId), pkg }) : null;
   return { ...draft, ...(captionLines ? { captionLines } : {}), captionFace: captionFace(db, settings, contentId, pkg, his), hisPlace: his?.at() ?? null };
 }
 

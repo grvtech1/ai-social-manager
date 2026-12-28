@@ -1,5 +1,6 @@
 // His place in a video built round his face (place.rule.js), from what the app knows before anything is encoded: what the whole video plans above him and where
 // his head is in his takes. The finished video, a quick look, one section of it and the player all ask here, so they all show him in the same place.
+import { withHisTakes } from '../content/editor-source.js';
 import { parseJson } from '../core/util.js';
 import { layoutAwareApprovedKey } from '../moves/index.js';
 import { placeOf } from '../../public/v5/features/edit/place.rule.js';
@@ -55,7 +56,8 @@ const inside = (head, bars) => (bars && head ? Object.fromEntries(Object.entries
  * { above: what the whole video plans above him (place.rule.js NOTHING_ABOVE), head, at(size, { cutOut, bars }) }: at() is his place for his picture of
  * iw x ih (his joined takes), with `faceY`, the height of that picture he is framed by. `print`: as if a print of his stood above him.
  */
-export function placing({ db, settings, version, pkg, print }) {
+export function placing({ db, settings, version, pkg: saved, print }) {
+  const pkg = withHisTakes(saved);
   const cards = insertDrawState({ db, settings, version, pkg, clip: null }) !== null || layoutAwareApprovedKey(db, version.id, true) !== null;
   const above = { ...aboveHim({ db, settings, pkg, cards, print }), cutOut: willCutOut(pkg) };
   const head = headIn(db, pkg);

@@ -1,7 +1,7 @@
 // Where he stands in the player: where the finished video has him. The server says it with every answer of the draft (place.rule.js hisPlace, src/media/his-place.js);
 // css/effects.css moves his video there and grows it round his face, and a canvas under it holds his own wall for the rows he came down, drawn as the video draws it
 // (src/media/wall-above.js). Browser only; places are rows of the finished 1080 x 1920 frame.
-//   createHisStage({ box(), video(), place(), signal }) -> { draw() }: after the player was made, and after every answer of the draft
+//   createHisStage({ box(), video(), place(), signal, win }) -> { draw() }: after the player was made, and after every answer of the draft
 import { softAt, WALL_SOFTER, wallRows } from './place.rule.js';
 
 const [W, H] = [1080, 1920];
@@ -75,13 +75,25 @@ export function boxInPlace({ x, y, w, h }, { shift, faceAt }, zoom = 1) {
 
 const pct = (x) => `${Math.round(x * 100000) / 1000}%`;
 
-export function createHisStage({ box, video, place, signal }) {
+export function createHisStage({ box, video, place, signal, win = globalThis }) {
+  let sheet = null;
   let canvas = null; // there only while his picture is moved down
   let wall = null;
   let wired = null;
   let begun = false; // he played or went to a second: until then the player shows its still
   let still = null;
   const now = () => place() ?? AS_FILMED;
+
+  /** The two numbers css/effects.css reads, in a style sheet of its own: no element of the app has a style attribute. */
+  function tell({ shift, faceAt }) {
+    if (!sheet) {
+      const page = win.document;
+      sheet = new win.CSSStyleSheet();
+      page.adoptedStyleSheets = [...page.adoptedStyleSheets, sheet];
+      signal.addEventListener('abort', () => { page.adoptedStyleSheets = page.adoptedStyleSheets.filter((other) => other !== sheet); }, { once: true });
+    }
+    sheet.replaceSync(`.epv .phone { --his-down: ${pct(shift / H)}; --his-face: ${pct(faceAt)}; }`);
+  }
 
   function stillOf(url) {
     if (still?.src !== url) {
@@ -112,9 +124,8 @@ export function createHisStage({ box, video, place, signal }) {
   return Object.freeze({
     draw() {
       const [b, v, at] = [box(), video(), now()];
-      if (!b || !v) return;
-      b.style.setProperty('--his-down', pct(at.shift / H));
-      b.style.setProperty('--his-face', pct(at.faceAt));
+      if (!b || !v || !win.CSSStyleSheet) return; // an old browser shows him as he filmed himself
+      tell(at);
       wire(v);
       if (!at.shift) { canvas?.remove(); canvas = null; return; }
       if (canvas?.parentNode !== b) {
