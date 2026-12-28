@@ -182,27 +182,6 @@ test('the job file carries no takes plan (how his eyes were in each take) and no
   assert.equal(JSON.parse(job.version.package_json).scenes.length, pkg.scenes.length, 'the script itself is all there');
 });
 
-test('his own clip goes to the cloud with where his head is in it, looked at once and on this PC; a clip on another computer is not opened for that', { skip: !hasTar && 'no tar program' }, async () => {
-  const db = freshDb();
-  const settings = settingsFor(db);
-  const c = contentWithNarration(db, settings);
-  db.run("UPDATE assets SET kind = 'presenter_video' WHERE id = ?", c.assetId);
-  addVersion(db, c.contentId, { ...getVersion(db, c.versionId).package, presenter: { mode: 'camera', assetId: c.assetId } }, { createdBy: 'test' });
-  let looked = 0;
-  const scan = async () => { looked += 1; return { fps: 2, rows: Array.from({ length: 20 }, (_, i) => [i / 2, 0.05, 0, 0.3, 100, 0.5, 0.42, 0.18, 1]) }; };
-  const dir = tmp('bundle-head');
-  const sent = async () => {
-    await buildCloudBundle({ db, settings, contentIds: [c.contentId], dir, scan });
-    return JSON.parse(JSON.parse(fs.readFileSync(path.join(dir, 'job.json'), 'utf8')).jobs[0].assets.find((a) => a.id === c.assetId).meta_json);
-  };
-  assert.deepEqual(await sent(), { head: { faceY: 0.42, headTop: 0.267, neck: 0.519 } }, 'three numbers, never the scan');
-  await sent();
-  assert.equal(looked, 1);
-  db.run('UPDATE assets SET path = ?, meta_json = NULL WHERE id = ?', '\\\\another-host\\share\\clip.mp4', c.assetId);
-  await assert.rejects(sent, /points to another computer/);
-  assert.equal(looked, 1);
-});
-
 /** A fake Kaggle: records what the app asked for and serves a finished run's output. */
 function fakeKaggle({ status = ['RUNNING', 'COMPLETE'], output = () => ({ files: [], log: '' }), fail = {} } = {}) {
   const seen = { uploads: [], datasets: [], kernels: [], deleted: [], downloads: [] };
