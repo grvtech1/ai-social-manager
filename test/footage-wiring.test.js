@@ -25,6 +25,7 @@ import { locateBrowser } from '../src/media/cdp.js';
 import { runQc } from '../src/qc/run.js';
 import { assertBt709 } from './colour-helpers.js';
 import { reasonText } from '../public/v5/strings/check-reasons.js';
+import { scanOf } from './room-fixture.js';
 
 const noFfmpeg = !ffmpegVersion() && 'FFmpeg not installed';
 const PERSON = path.join(import.meta.dirname, 'fixtures', 'fake-rvm-person-worker.mjs');
@@ -34,6 +35,7 @@ Object.assign(process.env, { ASM_MATTE_ENGINE: 'rvm', ASM_PYTHON: process.execPa
 const LINES = ['Claude ne police ko ek tip di.', 'The tip was flagged as spam there.', 'Comment mein batao aap kya karte.'];
 const SECONDS = 2.4; // each line
 const TOTAL = LINES.length * SECONDS;
+const HEAD = scanOf({ hair: 576, face: 980, seconds: TOTAL }); // where fake-rvm-person-worker.mjs puts his head: a tag is only drawn when his takes are measured
 const WORDS = LINES.flatMap((line, l) => {
   const words = line.replace(/\./g, '').split(' ');
   const step = (SECONDS - 0.2) / words.length;
@@ -57,12 +59,12 @@ async function video(name, effects, look = 'original', production = {}) {
   const still = path.join(paths.uploads, `wiring-${name}.png`);
   const bars = PAGE_WORDS.map(([, x, y, w, h]) => `<rect x="${x * 2}" y="${(y + 5) * 2}" width="${w * 2}" height="${(h - 10) * 2}" fill="#111"/>`).join('');
   fs.writeFileSync(still, new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" width="900" height="600"><rect width="900" height="600" fill="#fff"/>${bars}</svg>`).render().asPng());
-  await addAsset(db, item.id, 'ast_take_w', 'take_video', clip, { transcript: { source: 'test', method: 'asr', clock: 'file', words: WORDS } });
+  await addAsset(db, item.id, 'ast_take_w', 'take_video', clip, { takeFace: HEAD, transcript: { source: 'test', method: 'asr', clock: 'file', words: WORDS } });
   await addAsset(db, item.id, 'ast_page_w', 'page_still', still, PAGE_META);
   const frames = (i) => Math.round(i * SECONDS * 30);
   const segments = LINES.map((_, i) => ({ takeId: 'ast_take_w', in: frames(i) / 30, out: frames(i + 1) / 30, wordsIn: frames(i) / 30, wordsOut: frames(i + 1) / 30, f0: frames(i), f1: frames(i + 1), frames: frames(i + 1) - frames(i), lineId: `s${i + 1}:1`, sceneId: `s${i + 1}` }));
   const lines = LINES.map((text, i) => ({ id: `s${i + 1}:1`, sceneId: `s${i + 1}`, text, start: i * SECONDS, end: (i + 1) * SECONDS }));
-  await addAsset(db, item.id, 'ast_joined_w', 'presenter_video', clip, { joinedFrom: { engine: 'lines', tight: true, speed: 1, shifts: {}, segments, lines } });
+  await addAsset(db, item.id, 'ast_joined_w', 'presenter_video', clip, { takeFace: HEAD, joinedFrom: { engine: 'lines', tight: true, speed: 1, shifts: {}, segments, lines } });
   const base = packageFromIdea(getIdea('token-basics'), settings);
   const scenes = LINES.map((narration, i) => {
     const { beats: _b, delivery: _d, broll: _r, ...scene } = base.scenes[i];
