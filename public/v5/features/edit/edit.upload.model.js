@@ -5,10 +5,12 @@
 import { fmt } from '../../strings/en.js';
 import { TRUTH } from '../../strings/en.record.truth.js';
 import { UP } from '../../strings/en.edit.upload.js';
+import { STEPS } from '../../strings/en.edit.wait.js';
 import { truthOf } from '../../core/send-truth.model.js';
 import { minutesText } from '../../core/minutes.js';
 import { placeNames } from '../../core/place-names.js';
 import { plainProblem } from '../settings/ops.text.model.js';
+import { clockText } from './clock.model.js';
 
 const MINUTE = 60_000;
 const SOON_MS = 30_000; // closer than this, or already past: "soon", never "about 1 minute"
@@ -33,13 +35,42 @@ export function outcomeOf({ response, now = Date.now(), truth = null }) {
 /** The app waits before it starts, in case more files come: he may start it now. `job`: the video's own transcription ({ status, startsAt }). */
 export const startsLater = (job, now = Date.now()) => job?.status === 'queued' && Boolean(job.startsAt) && Date.parse(job.startsAt) - now > SOON_MS;
 
-/** The sentence of the waiting page: what the video's jobs and its own reason say now. `jobs` is the takes answer's `jobs` (a job: { status, error, result, startsAt }). */
-export function waitingText({ jobs, reason = '', now = Date.now() }) {
+/** The sentence of the waiting page: what the video's jobs and its own reason say now, or `none`. `jobs` is the takes answer's `jobs` (a job: { status, error, result, startsAt }). */
+export function waitingText({ jobs, reason = '', now = Date.now(), none = UP.notStarted }) {
   const job = jobs?.transcribe ?? null;
   if (job?.status === 'running') return UP.running;
   if (job?.status === 'queued') return startsLater(job, now) ? fmt(UP.queued, { minutes: minutesTo(job.startsAt, now) }) : UP.queuedSoon;
   if (job?.status === 'failed' && (!reason || GENERAL.test(reason))) return fmt(UP.failed, { why: sentence(plainProblem(job.error) || UP.noReason) });
-  return placeNames(reason) || UP.notStarted;
+  return placeNames(reason) || none;
+}
+
+function savedText(files) {
+  const saved = files.length === 1 ? STEPS.savedOne : fmt(STEPS.saved, { n: files.length });
+  return files.every((f) => f.seconds > 0) ? fmt(STEPS.long, { saved, time: clockText(files.reduce((sum, f) => sum + f.seconds, 0)) }) : saved;
+}
+
+/** What the running job says of itself (src/content/hear-progress.js): { text, left }. Minutes only where the server knows them. */
+function findingText(p, laptop) {
+  const what = p?.where === 'here' ? STEPS[laptop ? 'here' : 'laptop'] : p?.where === 'kaggle' ? STEPS.kaggle : STEPS.finding;
+  return {
+    text: p?.file && p.files > 1 ? fmt(STEPS.file, { what, k: p.file, n: p.files }) : what,
+    left: p?.late ? STEPS.late : p?.minutes ? fmt(STEPS.left, { n: p.minutes }) : '',
+  };
+}
+
+/**
+ * The steps from his saved files to his first edit: [{ state: 'done' | 'now' | 'next' | 'stop' (nothing runs, and why), text, left? }].
+ * takes: the takes answer; laptop: this page stands on the laptop that does the work.
+ */
+export function waitSteps({ takes, reason = '', laptop = true, now = Date.now() }) {
+  const jobs = takes?.jobs;
+  const job = jobs?.transcribe;
+  const saved = { state: 'done', text: savedText(takes?.takes ?? []) };
+  if (job?.status === 'running' && job.progress?.step === 'edit') return [saved, { state: 'done', text: STEPS.found }, { state: 'now', text: STEPS.edit }];
+  const words = job?.status === 'running' ? { state: 'now', ...findingText(job.progress, laptop) }
+    : job?.status === 'queued' ? { state: 'now', text: startsLater(job, now) ? fmt(STEPS.startsIn, { minutes: minutesTo(job.startsAt, now) }) : STEPS.startsNext }
+      : { state: 'stop', text: waitingText({ jobs, reason, now, none: STEPS.notYet }) };
+  return [saved, words, { state: 'next', text: STEPS.edit }];
 }
 
 const BUSY = new Set(['queued', 'running', 'paused']);

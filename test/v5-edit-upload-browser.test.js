@@ -95,9 +95,9 @@ describe('v5 Edit upload page in the browser', { skip }, () => {
       const get = p.request.method === 'GET';
       if (get && u.pathname === `/api/content/${ID}`) return void await reply(200, { ok: true, data: DETAIL(fake.reason) });
       if (get && u.pathname === `/api/content/${ID}/editor`) return void await reply(200, { ok: true, data: { takes: fake.takes, rev: 0 } });
-      if (get && u.pathname === `/api/content/${ID}/takes`) return void await reply(200, { ok: true, data: { takes: [], total: fake.takes.length, jobs: fake.jobs, kaggle: fake.truth?.soundGoes === 'kaggle', reader: 'google', withoutWords: null } });
+      if (get && u.pathname === `/api/content/${ID}/takes`) return void await reply(200, { ok: true, data: { takes: fake.takes.map((t) => ({ id: t.id, seconds: null })), total: fake.takes.length, jobs: fake.jobs, kaggle: fake.truth?.soundGoes === 'kaggle', reader: 'google', withoutWords: null } });
       if (u.pathname === `/api/content/${ID}/takes/transcribe`) { fake.hears += 1; fake.jobs = { transcribe: { status: 'running' } }; return void await reply(202, { ok: true, data: { id: 'job_1' } }); }
-      if (u.pathname === `/api/content/${ID}/takes/start`) { fake.starts += 1; fake.jobs = { transcribe: { status: 'running' } }; return void await reply(200, { ok: true, data: { started: true } }); }
+      if (u.pathname === `/api/content/${ID}/takes/start`) { fake.starts += 1; fake.jobs = { transcribe: { status: 'running', progress: { step: 'hear', where: 'kaggle', file: null, files: 1, minutes: null, late: false } } }; return void await reply(200, { ok: true, data: { started: true } }); }
       if (get && u.pathname === `/api/content/${ID}/record-truth`) { fake.truthReads += 1; return void await reply(fake.truth ? 200 : 500, fake.truth ? { ok: true, data: fake.truth } : { ok: false, error: { code: 'internal_error', message: 'down' } }); }
       if (p.request.method === 'POST' && u.pathname === '/api/assets') {
         uploads.push(Object.fromEntries(u.searchParams));
@@ -146,10 +146,12 @@ describe('v5 Edit upload page in the browser', { skip }, () => {
     await send1();
     await says('Finding your words starts in about');
     assert.deepEqual([uploads.length, uploads[0].truth_key, uploads[0].voice_consent, uploads[0].kind], [1, 'kaggle|false', '1', 'take_video']);
-    assert.doesNotMatch(await page(), /is finding your words/);
+    assert.doesNotMatch(await page(), /Finding your words on/, 'it does not claim to work before it starts');
     await shot('edit-waiting-1440');
     await press('[data-start]');
-    await says('The app is finding your words.');
+    await says('Finding your words on Kaggle');
+    await says('You can close this page. Home says when it is ready.');
+    assert.doesNotMatch(await page(), /min left/, 'no minutes are made up for Kaggle');
     assert.deepEqual([fake.starts, await evalJs('document.querySelector("[data-start]")')], [1, null]);
     await cleanPage();
   });
@@ -186,10 +188,10 @@ describe('v5 Edit upload page in the browser', { skip }, () => {
     await says('Saved. Not sent anywhere');
     assert.match(await page(), /a setting changed while it was uploading/);
     assert.ok((await page()).includes(reason.replace('Transcribe', 'Find my words')), 'the waiting page says why, and names its own button');
-    assert.doesNotMatch(await page(), /is finding your words|goes to Kaggle in about/);
+    assert.doesNotMatch(await page(), /Finding your words|You can close this page|goes to Kaggle in about/);
     assert.match(await text('.estate-wait .rec-sends'), /The sound goes to Kaggle to find your words\..*as text only/s, 'where it goes now is on the page it asks him to read');
     await press('[data-find]');
-    await says('The app is finding your words.');
+    await says('You can close this page. Home says when it is ready.');
     assert.deepEqual([fake.hears, await evalJs('document.querySelector("[data-find]")')], [1, null], 'the button did what the sentence says');
     await shot('edit-add-held-1440');
     await cleanPage();
@@ -202,7 +204,7 @@ describe('v5 Edit upload page in the browser', { skip }, () => {
     await send1();
     await says('Saved, but not started.');
     assert.match(await page(), /Turn on Kaggle in Settings to transcribe your recording\. Nothing was sent\./);
-    assert.doesNotMatch(await page(), /is finding your words/);
+    assert.doesNotMatch(await page(), /Finding your words/);
     await open();
     fake.upload = { status: 201, body: { id: 'ast_1', notApplied: 'Saved, not applied. This is a finished video, so your recording is only kept' } };
     await send1();

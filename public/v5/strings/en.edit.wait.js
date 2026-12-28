@@ -10,6 +10,27 @@ export const WAIT = Object.freeze({
   files: 'Files without words',
 });
 
+/** From his saved files to his edit, as the page of a recording says it. {n} files or minutes, {k} the file it is at, {minutes} in words. */
+export const STEPS = Object.freeze({
+  label: 'From your files to your edit',
+  saved: 'Saved {n} files',
+  savedOne: 'Saved 1 file',
+  long: '{saved}, {time} long',
+  startsIn: 'Finding your words starts in about {minutes}',
+  startsNext: 'Finding your words starts when the app is free',
+  finding: 'Finding your words',
+  here: 'Finding your words on this laptop',
+  laptop: 'Finding your words on the laptop',
+  kaggle: 'Finding your words on Kaggle',
+  file: '{what}: file {k} of {n}',
+  left: ', about {n} min left',
+  late: ', a little longer than usual',
+  found: 'Your words are found',
+  notYet: 'The app has not listened to your files yet.',
+  edit: 'Making your first edit',
+  close: 'You can close this page. Home says when it is ready.',
+});
+
 export const NOWORDS = Object.freeze({
   one: '1 of {n} files has no words: {name}.',
   many: '{k} of {n} files have no words: {names}.',

@@ -360,6 +360,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       // The first edit of every take (setting aiEdit.firstEdit) asks the free AI what each sentence means, and is made
       // on a thread of its own, here, where waiting is possible; neither is part of the job's result.
       const heard = done.where !== 'pc'; // the small model's words are not cut on
+      if (heard) ctx.log('the hearing is done, next comes the edit', { progress: { step: 'edit' } });
       const meaning = heard ? await meaningForRecording({ db, secrets, settings, contentId, jobId: ctx.job.id, log: ctx.log }) : null;
       const ahead = heard ? await firstEditAhead({ db, contentId, answer: meaning }) : null;
       if (auto) return { ...done, ...(await asRecordedOnError(db, contentId, true, 'the next step could not start', ctx.log, async () => afterTranscribe(db, contentId, done, ctx.log, { meaning, ahead }))) };

@@ -45,6 +45,7 @@ import { editorSource, editorJoinReady } from './editor-source.js';
 import { assertDiskSpace } from '../ops/prune.js';
 import { WEAK_SOURCE, WHY, heardWords, isHeard, isLeftOut, isWeak, whyFailed } from './takes-heard.js';
 import { hearMissed, showMissed } from './takes-again.js';
+import { hearSpeed, hearStep, keepHearSpeed } from './hear-progress.js';
 import { assertJobActive } from '../core/job-context.js';
 import { invalid, conflict, isDiskFull, MissingRequirementError } from '../core/errors.js';
 import { newId, nowIso, parseJson, sha256File, truncate } from '../core/util.js';
@@ -275,6 +276,7 @@ async function hearOnKaggle({ db, secrets, settings, contentId, pkg, todo, kept,
   // 29 Oct 2026: pass alignerSource so the kernel attaches the Hindi aligner weights notebook.
   // A bare slug is resolved inside transcribeOnKaggle against the run's whoami() owner.
   const alignerSource = settings.production.captions.alignerSource || null;
+  log(`${todo.length} take(s) go to Kaggle`, { progress: { step: 'hear', where: 'kaggle', files: todo.length } });
   let ran;
   try {
     ran = await asr({ kaggle, files: todo.map((t) => ({ name: t.id, path: t.path, exclude: t.meta.exclude ?? [] })), prompt, alignerSource, log, heartbeat, track: trackNote(db), untrack: untrackNote(db) });
@@ -293,12 +295,15 @@ async function hearOnKaggle({ db, secrets, settings, contentId, pkg, todo, kept,
 }
 
 /** The takes heard on this PC, one after another; one that fails is named and the next goes on. Returns how many got words. */
-async function hearHere({ todo, pkg, settings, kept, log, heartbeat, hear }) {
+async function hearHere({ db, todo, pkg, settings, kept, log, heartbeat, hear, measured }) {
   let transcribed = 0;
-  for (const take of todo) {
+  for (const [i, take] of todo.entries()) {
+    const from = Date.now();
+    log(`take ${take.original_name}: its words are found on this PC`, hearStep(todo, i, measured ? hearSpeed(db) : null));
     let heard;
     try {
       heard = await hear({ take, pkg, settings, log });
+      if (measured) keepHearSpeed(db, { sound: take.meta.takeLook?.seconds ?? 0, ms: Date.now() - from });
     } catch (err) {
       onlyThisTake(err);
       transcribed += kept.failed(take, err);
@@ -349,7 +354,7 @@ export async function transcribeTakes({ db, secrets, settings, contentId, again 
   else log(`${weekUsed ? 'no Kaggle hours left this week' : 'the cloud is off (Setup → Advanced, Kaggle)'}: the takes are transcribed on this PC with ${local ? 'the offline model' : 'Whisper (weaker on Hinglish)'}`, null, 'warn');
   // Not his choice: a take heard again keeps words that are better than what would come now.
   const better = (t) => !offline && isHeard(t) && (!local || savedTranscript(t).provenance.source === ASR_SOURCE);
-  const transcribed = await hearHere({ todo: todo.filter((t) => !better(t)), pkg, settings: local ? withOfflineModel(settings) : settings, kept, log, heartbeat, hear });
+  const transcribed = await hearHere({ db, todo: todo.filter((t) => !better(t)), pkg, settings: local ? withOfflineModel(settings) : settings, kept, log, heartbeat, hear, measured: local });
   return { transcribed, where: local ? 'local' : 'pc', cleanup: null, notKept, unheard: await missed(), ...(weekUsed ? { weekUsed } : {}) };
 }
 

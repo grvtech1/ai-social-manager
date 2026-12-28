@@ -6,7 +6,7 @@ import { UP } from '../../strings/en.edit.upload.js';
 import { WAIT } from '../../strings/en.edit.wait.js';
 import { makeReturn } from '../../core/return-target.js';
 import { placeNames } from '../../core/place-names.js';
-import { filesNotHeard, goesLines, startsLater, waitingText, wayOn } from './edit.upload.model.js';
+import { filesNotHeard, goesLines, startsLater, waitSteps, waitingText, wayOn } from './edit.upload.model.js';
 
 const E = STRINGS.edit;
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
@@ -42,7 +42,8 @@ export function createUploadPart({ calls, id, add, redraw, reload, laptop = true
       if (s.mode !== 'waiting') return { busy, say, bad, reason: s.reason };
       const takes = s.raw?.takes;
       const act = startsLater(takes?.jobs?.transcribe, now()) ? 'start' : wayOn({ kind: s.kind, jobs: takes?.jobs });
-      return { busy, say, bad, act, laptop, reason: waitingText({ jobs: takes?.jobs, reason: s.reason, now: now() }), files: filesNotHeard(takes?.jobs), goes: act === 'find' ? goesLines(takes ?? {}) : [] };
+      const steps = s.kind === 'recording' ? waitSteps({ takes, reason: s.reason, laptop, now: now() }) : [];
+      return { busy, say, bad, act, laptop, steps, reason: waitingText({ jobs: takes?.jobs, reason: s.reason, now: now() }), files: filesNotHeard(takes?.jobs), goes: act === 'find' ? goesLines(takes ?? {}) : [] };
     },
     /** A problem to say on the page (the screen could not be read again). */
     fail(text) { say = text; bad = true; redraw(); },

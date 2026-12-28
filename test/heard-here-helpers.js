@@ -57,7 +57,7 @@ export const hearing = (said, seen = []) => async ({ take, settings }) => {
 };
 
 /** The job "takes.transcribe" with a stand-in for the hearing. `with_` goes to transcribeTakes (localReady, kaggleClient, asr ...). */
-export function hearJob(v, said, { payload = { chain: true }, secrets = NO_KEYS, seen = [], logged = [], ...with_ } = {}) {
+export function hearJob(v, said, { payload = { chain: true }, secrets = NO_KEYS, seen = [], logged = [], steps = [], ...with_ } = {}) {
   const handlers = createHandlers({ db: v.db, secrets, getSettings: () => v.settings, _transcribe: (args) => transcribeTakes({ ...args, hear: hearing(said, seen), measure: QUIET, ...with_ }) });
-  return handlers['takes.transcribe']({ contentId: v.contentId, ...payload }, { log: (m) => logged.push(m), job: { id: 'job_t' }, heartbeat: () => {} });
+  return handlers['takes.transcribe']({ contentId: v.contentId, ...payload }, { log: (m, data) => { logged.push(m); if (data?.progress) steps.push(data.progress); }, job: { id: 'job_t' }, heartbeat: () => {} });
 }

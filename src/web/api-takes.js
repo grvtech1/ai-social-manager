@@ -15,6 +15,7 @@ import { addVersion, currentVersion, getItem, latestRender } from '../content/st
 import { editablePackage } from '../content/presenter-actions.js';
 import { MAX_TAKES, TAKE_KIND, takeCount, takesOf } from '../content/takes-job.js';
 import { filesWithoutWords } from '../content/takes-heard.js';
+import { hearProgress } from '../content/hear-progress.js';
 import { fromAll } from '../content/recording-start.js';
 import { isRecordingOrigin } from '../content/recording-package.js';
 import { startUploadChain } from '../content/recording-route.js';
@@ -152,7 +153,7 @@ export function registerTakes(router, ctx) {
       const j = jobOf(t, id);
       // A transcription AI Edit queued by itself (takes added on the laptop) says when it starts, so he can stop it first.
       const waits = j?.status === 'queued' && parseJson(j.payload_json, {}).chain === true;
-      return [t.slice(6), j ? { status: j.status, error: j.last_error, result: parseJson(j.result_json, null), at: j.finished_at ?? j.created_at, ...(waits ? { id: j.id, startsAt: j.run_after } : {}) } : null];
+      return [t.slice(6), j ? { status: j.status, error: j.last_error, result: parseJson(j.result_json, null), at: j.finished_at ?? j.created_at, ...(waits ? { id: j.id, startsAt: j.run_after } : {}), ...(t === 'takes.transcribe' && j.status === 'running' ? { progress: hearProgress(db, j.id) } : {}) } : null];
     }));
     const takes = takesOf(db, id);
     // A video made from his files: which of them have no words and why, and who reads the words when they are found (null: every file has words).

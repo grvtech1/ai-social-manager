@@ -238,6 +238,17 @@
 .estate-wait { display: grid; justify-items: start; gap: 12px; padding: 18px 20px 20px; }
 .estate-wait > p { max-width: 68ch; }
 .es-files { display: grid; gap: 4px; padding-left: 18px; }
+/* from his files to his edit: what is done, what goes on, what comes */
+.es-steps { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.es-steps li { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 0 10px; align-items: start; }
+.es-steps p { margin: 0; max-width: 68ch; line-height: 1.5; }
+.es-mark { display: grid; place-items: center; width: 26px; height: 26px; border: 1.5px solid var(--ink); border-radius: 50%; background: var(--card); }
+.es-steps .is-done .es-mark { background: var(--ok-bg); }
+.es-steps .is-now .es-mark { background: var(--yellow); }
+.es-steps .is-now p { font-weight: 700; }
+.es-steps .is-stop .es-mark { background: var(--warn-bg); }
+.es-steps .is-next { color: var(--muted); }
+.es-steps .is-next .es-mark { border: 1.5px dashed var(--ctl-line); }
 .es-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 /* no recording yet: the part that adds his videos (add.css) stands on this sheet */
 .estate-add { margin-top: 16px; padding: 16px 20px 20px; }
