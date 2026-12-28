@@ -68,7 +68,7 @@ test('Short and Full on Edit, one press apart', { skip: skip || (!locateFfmpeg()
       extra.firstEdit = { takes: 2, ai: 'google', short: true };
       await show(dripPackage({ answer: null }), size);
       await shot(page, `${width}-no-answer`);
-      assert.match(await slip(page), /Only your words go there\./);
+      assert.match(await slip(page), /1 line says nearly the same\..*Only your words go there\./);
       assert.equal(await pressed(), '');
       assert.ok(await sideways(page) <= 0, 'sideways without an answer');
       if (width === 1280) {

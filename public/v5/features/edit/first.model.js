@@ -56,7 +56,7 @@ function questionsOf(doc, plan, rate) {
       kind, ids: lines.map((l) => l.id), n: lines.length,
       hear: total(lines.map((l) => secondsOf(doc, l))) / HEAR_RATE,
       left: lengthWhen(doc, rate, (w, line) => (kind === 'unheard' ? w.kept || these.has(line.k) : w.kept && !these.has(line.k))),
-      ...(kind === 'again' ? { numbers: numbersStay(doc, plan) } : {}),
+      ...(kind === 'again' ? { numbers: numbersStay(doc, plan), near: plan.by === BY_RULES } : {}), // near: no AI read it, the rules only heard most of its words again
       ...(kind === 'fact' ? { facts: list[0].mark.facts ?? [], text: textOf(doc, lines[0]) } : {}),
     };
   });

@@ -191,6 +191,10 @@ test('rules only, nothing found, and a video over three minutes', () => {
   const rules = screen(firstPackage({ answer: null })).model;
   assert.equal(rules.byRules, true);
   assert.deepEqual(rules.questions.map((q) => q.ids.length), [1], 'one line is nearly said again: that is asked without the AI too');
+  const asked = (how) => String(slipView(rules, how)).replace(/<svg.*?<\/svg>/g, '');
+  assert.match(asked({ hear: 'on' }), /<b>1 line says nearly the same\.<\/b>/, 'the rules only heard that it is near');
+  const black = (markup) => [...markup.matchAll(/class="btn k" data-first="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual([black(asked({ hear: 'on' })), black(asked({ hear: 'none' }))], [['hear:again'], ['cut:again']], 'so he hears it first');
   const plan = { ...PKG.takePlan, cuts: undefined, marks: undefined, lines: PKG.takePlan.lines.map((l) => ({ ...l, status: 'kept' })) };
   const same = screen({ ...PKG, takePlan: plan });
   assert.equal(same.model.nothing, false, 'long pauses are out: that is not nothing');

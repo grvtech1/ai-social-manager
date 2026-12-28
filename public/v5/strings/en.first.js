@@ -33,6 +33,8 @@ export const FIRST = Object.freeze({
   shortNoAnswer: 'The AI gave no clear answer. This is still the full version. Try again later.',
   again: '{n} lines say something again.',
   againOne: '1 line says something again.',
+  near: '{n} lines say nearly the same.',
+  nearOne: '1 line says nearly the same.',
   numbers: 'Every number in them stays in your video.',
   numbersOne: 'Every number in it stays in your video.',
   side: '{n} lines look like side talk or broken starts.',
