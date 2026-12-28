@@ -214,8 +214,8 @@ test('with the keyboard only; one file fails once, is tried again and comes last
   await enter(page);
   await page.wait('document.querySelector(".add-note") !== null', 60_000);
   assert.deepEqual((await rows(page)).map(([, state]) => state), ['saved', 'failed', 'saved'], 'the others went on');
-  assert.match(await textOf(page, '.add-why'), /^Not saved: something went wrong in the app\. Try again\.$/);
-  assert.match(await textOf(page, '.add-note'), /^2 of 3 videos are saved\. Try the others again, or leave them out\.$/);
+  assert.match(await textOf(page, '.add-why'), /^Not saved: something went wrong in the app\.$/);
+  assert.match(await textOf(page, '.add-note'), /^Saved: 2 of 3\. Try the other one again, or leave it out\.$/);
   assert.deepEqual(await outOfView(page, ['.add-note', GO, '[data-add="again"]']), []);
   await look(page, 'page-one-failed');
   await tabTo(page, '[data-add="again"]');
@@ -277,7 +277,7 @@ test('a changed setting stops the list; leaving asks; when nothing could be save
   await page.wait('document.querySelector(".add-note") !== null', 60_000);
   assert.deepEqual((await rows(page)).map(([, state]) => state), ['saved', 'ready', 'ready']);
   assert.match(await textOf(page, '.add-note'), /^A setting changed, so nothing more was sent\./);
-  assert.match(await textOf(page, '#add-sends'), /Nothing is sent anywhere/);
+  assert.match(await textOf(page, '#add-sends'), /^The sound stays on this laptop/);
   assert.deepEqual(await outOfView(page, ['.add-rows', '.add-tick', '.add-note', GO]), [], 'what he must read and press now');
   assert.equal(await page.evalJs('document.querySelector("[name=consent]").checked'), false, 'his tick was for the old note');
   await look(page, 'page-setting-changed');
@@ -314,6 +314,7 @@ test('the same part on Record, on Takes and on the empty page of Edit', { skip, 
   assert.deepEqual(await page.evalJs('[...document.querySelectorAll("#rec-side .btn.k")].map((b) => b.innerText.trim())'), ['Next: Edit the video']);
   assert.deepEqual(takesOf(db, item.id), [DRAWN.first, DRAWN.second]);
   assert.ok(startsIn(db, item.id) > 60, 'files added here wait two minutes for more of them');
+  assert.deepEqual(await outOfView(page, ['.rec-capture .say', '#rec-side .btn.k']), [], 'what is true now and what comes next; the advice for before the recording is gone');
   await look(page, 'record-added');
 
   // Takes: they are there; "Start now" does not wait; Add files stands beside Record another take.
@@ -364,6 +365,18 @@ test('a long list scrolls in its sheet, a file without a picture says so, and a 
   assert.deepEqual(await outOfView(page, ['.add-rows', '.add-tick', GO]), [], 'twelve files: the list scrolls, the page does not');
   assert.ok(await page.evalJs('document.querySelector(".add-rows").scrollHeight > document.querySelector(".add-rows").clientHeight'));
   await look(page, 'page-twelve');
+
+  // The second one fails while the list is far below it: at the end the list stands at that row again, with what he can press.
+  let sent = 0;
+  const net = await intercept(page, '*/api/assets*', (r) => { if (r.method !== 'POST') return null; sent += 1; return sent === 2 ? fault() : null; });
+  await tick(page);
+  await click(page, GO);
+  await page.wait('document.querySelector(".add-note") !== null', 120_000);
+  await net.off();
+  assert.match(await textOf(page, '.add-note'), /^Saved: 11 of 12\./);
+  const [box, again] = [await rectOf(page, '.add-rows'), await rectOf(page, '[data-add="again"]')];
+  assert.ok(again.y >= box.y && again.y + again.h <= box.y + box.h, 'Try again is in sight');
+  await look(page, 'page-twelve-one-failed', ['1280x580']);
   await rewrite(page, '*/api/recordings/truth', (data) => ({ ...data, soundGoes: 'nowhere', why: 'phone' }));
   await page.go('#/recording', 'document.querySelector("#add-part .board-state:not([role])") !== null');
   assert.equal(await textOf(page, '#add-part'), 'This starts on the laptop. Open the app there to add your videos.');
