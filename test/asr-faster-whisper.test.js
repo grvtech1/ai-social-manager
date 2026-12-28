@@ -92,6 +92,22 @@ test('a take without any voice: the model is not started, and the reason is "no 
   } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
 });
 
+test('a file for which the model only went in a circle is heard once more, window by window; still nothing is never called silent', async () => {
+  const f = installed();
+  try {
+    const circle = 'Kya aapko Ye aapko pata hai? hai? pata ye aapko pata hai? ye aapko hai?'.split(' ').map((text, i) => ({ text, start: 0.1 + i * 0.18, end: 0.26 + i * 0.18 }));
+    const asked = [];
+    const worker = (second) => async (_bin, _args, { input }) => {
+      asked.push(JSON.parse(input));
+      return { stdout: JSON.stringify({ text: 'x', seconds: 3, words: asked.at(-1).parts ? second : circle }) };
+    };
+    const out = await transcribeFasterWhisper(f.audio, { language: 'hindi', tools: f.tools, run: worker([wordAt([0.2], 'form'), wordAt([1], 'bhara')]), levels: VOICE });
+    assert.equal(out.text, 'form bhara');
+    assert.deepEqual(asked.map((r) => r.parts?.map(([from, to]) => [from, to])), [undefined, [[0, 3]]], 'the same window, alone');
+    await assert.rejects(transcribeFasterWhisper(f.audio, { language: 'hindi', tools: f.tools, run: worker(circle), levels: VOICE }), (e) => e.code === 'integration_error' && !e.details?.silent);
+  } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
+});
+
 test('how sure the model was of each word comes through; an older answer without it reads as before', () => {
   const words = result.words.map((w, i) => (i === 1 ? { ...w, p: 0.31 } : i === 2 ? { ...w, p: 'x' } : w));
   assert.deepEqual(checkedWhisperResult({ ...result, words }).words.map((w) => w.p), [undefined, 0.31, undefined, undefined]);
