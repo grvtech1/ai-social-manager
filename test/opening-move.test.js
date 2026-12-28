@@ -8,7 +8,8 @@ import { planned } from './real-clock-helpers.js';
 import { shape } from './recording-points-helpers.js';
 import { addFile } from './over-words-fixture.js';
 import { applyEditorCommand } from '../src/content/edit-project.js';
-import { undoEditorDraft } from '../src/content/edit-drafts.js';
+import { applyEditorDraft, undoEditorDraft } from '../src/content/edit-drafts.js';
+import { AI_KINDS } from '../src/content/edit-propose/schema.js';
 import { captionLinesFor } from '../src/content/caption-lines.js';
 import { withoutEmptyPoints } from '../src/content/empty-points.js';
 import { REFUSED } from '../src/content/opening-move.js';
@@ -37,6 +38,17 @@ test('a sentence of a recording opens the video: the same words from the same pl
   const place = (pkg, l) => { const { takeId, start, end } = pkg.takePlan.lines.find((x) => x.id === l); return [takeId, start, end]; };
   assert.deepEqual(place(after, 'hook:1'), place(before, id));
 });
+
+test('saved, the version opens with it: its hook is what he says first', () => {
+  const v = shop();
+  v.use('chai');
+  applyEditorDraft(v.db, v.settings, v.id, v.draft().rev);
+  const { package: saved } = v.version();
+  assert.deepEqual([saved.hooks[0].text, spoken(saved)[0]], ['chai garam rakhna mat bhoolo.', 'chai garam rakhna mat bhoolo.']);
+  assert.deepEqual(hookCheck(v, saved), ['pass', 'pass']);
+});
+
+test('the AI chat has no such command', () => assert.equal(AI_KINDS.includes('opening.use'), false));
 
 test('one Undo gives the draft back exactly', () => {
   for (const v of [shop(), scriptShop()]) {
