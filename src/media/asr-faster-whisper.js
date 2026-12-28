@@ -84,6 +84,9 @@ const MIN_TIMEOUT_MS = 15 * 60_000; // 15 minutes
 // 1.1 to 2.8 minutes for a minute of sound were measured with four threads (28 Dec 2026); the app gives the model two.
 const PACE = 5;
 const LOADING_MS = 3 * 60_000; // the model itself, read from the disk of a busy laptop
+// A part that is heard again has six times its length, at least a minute: one bad cut had no answer after six minutes.
+const PART_PACE = 6;
+const PART_LEAST = 60;
 const LANGUAGES = { hindi: 'hi', hinglish: 'hi', hi: 'hi', english: 'en', en: 'en' };
 
 /**
@@ -95,8 +98,7 @@ const LANGUAGES = { hindi: 'hi', hinglish: 'hi', hi: 'hi', english: 'en', en: 'e
  * `probeAudio` and `levels` are injectable so tests need no FFmpeg.
  */
 export async function transcribeFasterWhisper(audioFile, { language = null, timeoutMs = MIN_TIMEOUT_MS, tools = fasterWhisperTools(), run = runBinary, probeAudio = probe, levels = takeLevels } = {}) {
-  if (!fasterWhisperFiles(tools)) throw new MissingRequirementError('Offline Whisper needs its Python and local model files', 'See docs/FREE-PRODUCTION.md. Nothing is downloaded automatically.');
-  if (!path.isAbsolute(audioFile) || !fs.statSync(audioFile).isFile()) throw new IntegrationError('Offline Whisper needs a local audio file');
+  assertReady(audioFile, tools);
   // Scale timeout with media duration so a long recording does not hit the fixed 15-min cap.
   let durationS = 0;
   try {
@@ -113,6 +115,45 @@ export async function transcribeFasterWhisper(audioFile, { language = null, time
   const words = withoutEcho(heard.words, sound);
   if (!words.length) throw noWords('Offline Whisper heard no words of his');
   return { ...heard, words, text: words.map((w) => w.text).join(' ') };
+}
+
+/** The parts of a sound as the worker hears them, [from, to, time limit] seconds: a long one in windows, one without his voice not at all. */
+function partRequests(parts, levels) {
+  const windows = parts.flatMap(({ from, to }) => hearingWindows(levels.subarray(Math.round(from * 100), Math.round(to * 100))).map((w) => w.map((x) => Math.round((from + x) * 100) / 100)));
+  return windows.map(([from, to]) => [from, to, Math.max(PART_LEAST, Math.ceil(PART_PACE * (to - from)))]);
+}
+
+/**
+ * Some parts of a sound, [{ from, to }] seconds, each heard alone in one start of the model: their words, on the clock of the sound.
+ * A part that takes longer than its time is given up, and the model starts again with those behind it. What was heard is never lost
+ * to a later failure. `levels`: the 10 ms levels of the same sound.
+ */
+export async function hearParts(audioFile, parts, { language = null, levels, tools = fasterWhisperTools(), run = runBinary, log = () => {} }) {
+  assertReady(audioFile, tools);
+  const languageCode = LANGUAGES[language] ?? null;
+  const recipe = languageCode === 'hi' ? HINDI : { temperature: HINDI.temperature };
+  const words = [];
+  for (let left = partRequests(parts, levels); left.length;) {
+    let out;
+    try {
+      const limit = LOADING_MS + 1000 * left.reduce((sum, part) => sum + part[2], 0);
+      out = await askWorker(tools, run, limit, { audioFile, modelDir: tools.modelDir, language: languageCode, threads: 2, ...recipe, parts: left });
+      if (out.words?.length) words.push(...checkedWhisperResult(out).words);
+    } catch (err) {
+      if (!words.length) throw err;
+      log(`hearing the missed parts again broke off (${err.message}); what was heard is kept`, null, 'warn');
+      break;
+    }
+    if (!(out.gaveUp >= 0)) break;
+    log(`the part from ${left[out.gaveUp]?.[0]} s on took too long and was given up`, null, 'warn');
+    left = left.slice(out.gaveUp + 1);
+  }
+  return languageCode === 'hi' ? withoutEcho(words, levels) : words;
+}
+
+function assertReady(audioFile, tools) {
+  if (!fasterWhisperFiles(tools)) throw new MissingRequirementError('Offline Whisper needs its Python and local model files', 'See docs/FREE-PRODUCTION.md. Nothing is downloaded automatically.');
+  if (!path.isAbsolute(audioFile) || !fs.statSync(audioFile).isFile()) throw new IntegrationError('Offline Whisper needs a local audio file');
 }
 
 /** The worker's answer to one request, as it said it. */

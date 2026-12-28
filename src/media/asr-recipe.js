@@ -30,7 +30,7 @@ function frames(levels) {
 }
 
 /** The level (dB) above which this take's sound is his voice; `step`: the seconds of one level. */
-function voiceLevel(levels, step) {
+export function voiceLevel(levels, step) {
   const loudest = [...levels].sort((a, b) => b - a)[Math.round(VOICE_SECONDS / step) - 1] ?? VOICE_DB;
   return Math.max(SOFTEST_DB, Math.min(VOICE_DB, loudest - UNDER_LOUDEST));
 }

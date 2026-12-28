@@ -1,5 +1,7 @@
 // Which of his files have words the app can cut on, and why another one has none. Pure: takes are asset rows with their `meta`
 // parsed (takesOf in takes-job.js). A take without words keeps the reason in its meta (`notHeard`), until it is heard.
+import { DOUBT_BELOW } from '../cloud/asr-kaggle.js';
+import { romaniseToken } from '../media/romanise.js';
 import { savedTranscript } from '../media/transcript.js';
 
 /** This PC's small model wrote these words: they do not follow Hinglish well enough to cut on. */
@@ -27,6 +29,11 @@ export const isWeak = (take) => savedTranscript(take)?.provenance.source === WEA
 
 /** It has words that are good enough to cut on. */
 export const isHeard = (take) => Boolean(savedTranscript(take)) && !isWeak(take);
+
+/** Words heard on this PC as a transcript keeps them: in Roman letters, and marked when the recogniser was not sure (as Kaggle's are). */
+export const heardWords = (words) => words
+  .map((w) => ({ text: romaniseToken(String(w.text).trim()).replace(/[<>]/g, '').slice(0, 40), start: w.start, end: w.end, ...(w.p < DOUBT_BELOW ? { doubt: true } : {}) }))
+  .filter((w) => /[\p{L}\p{N}]/u.test(w.text));
 
 /** The key of WHY for a hearing that threw. */
 export function whyFailed(err) {

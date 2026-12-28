@@ -25,13 +25,12 @@ import { cutList, joinedWords } from '../media/take-choice.js';
 import { joinTakes } from '../media/assemble.js';
 import { joinPart } from '../edit/speed-ranges.js';
 import { hearRecording } from '../media/timing.js';
-import { romaniseToken } from '../media/romanise.js';
 import { ffmpeg, probe } from '../media/ffmpeg.js';
-import { ASR_SOURCE, DOUBT_BELOW, TRANSCRIPT_CLOCK, alignedTimesOf, romanisedWords, soundArgs, transcribeOnKaggle } from '../cloud/asr-kaggle.js';
+import { ASR_SOURCE, TRANSCRIPT_CLOCK, alignedTimesOf, romanisedWords, soundArgs, transcribeOnKaggle } from '../cloud/asr-kaggle.js';
 import { LINES_ENGINE, MAX_STORY_WORDS, decisionsOf, planStoryJoin, storedGeometry, storyPlan, undecided } from './story-plan.js';
 import { isFirstEdit, isRecordingOrigin } from './recording-package.js';
 import { carryWordEdits } from './word-edits-carry.js';
-import { transcriptShift } from '../edit/levels.js';
+import { takeLevels, transcriptShift } from '../edit/levels.js';
 import { UNHEARD_ALERT_SECONDS, unheardSpeech } from '../edit/unheard.js';
 import { settingRulesIn } from '../learning/rules.js';
 import { cleanupKaggle } from '../cloud/kaggle-cleanup.js';
@@ -44,7 +43,8 @@ import { structuredCall } from '../ai/llm.js';
 import { paths } from '../config.js';
 import { editorSource, editorJoinReady } from './editor-source.js';
 import { assertDiskSpace } from '../ops/prune.js';
-import { WEAK_SOURCE, WHY, isHeard, isLeftOut, isWeak, whyFailed } from './takes-heard.js';
+import { WEAK_SOURCE, WHY, heardWords, isHeard, isLeftOut, isWeak, whyFailed } from './takes-heard.js';
+import { hearMissed } from './takes-again.js';
 import { assertJobActive } from '../core/job-context.js';
 import { invalid, conflict, isDiskFull, MissingRequirementError } from '../core/errors.js';
 import { newId, nowIso, parseJson, sha256File, truncate } from '../core/util.js';
@@ -105,11 +105,6 @@ function setMeta(db, take, patch) {
   db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...now, ...patch }), take.id);
 }
 
-/** Words heard on this PC as a transcript keeps them: in Roman letters, and marked when the recogniser was not sure (as Kaggle's are). */
-export const heardWords = (words) => words
-  .map((w) => ({ text: romaniseToken(String(w.text).trim()).replace(/[<>]/g, '').slice(0, 40), start: w.start, end: w.end, ...(w.p < DOUBT_BELOW ? { doubt: true } : {}) }))
-  .filter((w) => /[\p{L}\p{N}]/u.test(w.text));
-
 /** A take's words heard on this PC (romanised), or null when it has none; a hearing that failed throws. Whisper here, never another service. `hearing` is for the tests. */
 export async function hearOnPc({ take, pkg, settings, log, hearing = hearRecording }) {
   // Determine the ASR method first — before the (expensive) WAV conversion.
@@ -164,17 +159,40 @@ function saveTranscript(db, take, transcript, aligned = null) {
   }
 }
 
+/** The parts without words heard once more (src/content/takes-again.js). Whether the take got new words; a failure leaves it as it was heard first. */
+async function heardMissed({ db, take, transcript, stretches, language, levels, log, hearAgain }) {
+  try {
+    const more = await hearAgain({ take, transcript, stretches, language, levels, log });
+    const saved = more ? saveTranscript(db, take, { ...take.meta.transcript, words: more.words }, more.aligned) : { problem: 'no more words were heard in it' };
+    log(`take ${take.original_name}: ${stretches.length} part(s) of your speech without words heard again; ${saved.kept ? `it has ${saved.kept} words now, ${transcript.words.length} before` : saved.problem}`);
+    return Boolean(saved.kept);
+  } catch (err) {
+    assertJobActive();
+    log(`take ${take.original_name}: the parts without words were not heard again (${truncate(err.message, 160)}); the words it has stay`, null, 'warn');
+    return false;
+  }
+}
+
+/** One reading of a take's sound for every step that needs it. */
+const once = (read) => { let got; return (...args) => (got ??= read(...args)); };
+
 /**
- * His speech that each new transcript has no words for (src/edit/unheard.js), kept with its take for the Takes tab.
+ * His speech that each new transcript has no words for (src/edit/unheard.js): heard again, once, with the offline model when it is there
+ * (`hearAgain`, else null), and what is left kept with its take for the Takes tab.
  * Returns [{ take, takeId, seconds }] for the takes with enough of it to look at; a take that cannot be measured is left.
  */
-async function markUnheard(db, contentId, ids, { log, measure }) {
+async function markUnheard(db, contentId, ids, { log, measure, hearAgain, language }) {
   const found = [];
   for (const take of takesOf(db, contentId).filter((t) => ids.has(t.id))) {
     const tr = savedTranscript(take);
     if (!tr) continue;
     try {
-      const unheard = await measure(take, tr);
+      const levels = once(takeLevels);
+      let unheard = await measure(take, tr, { levels });
+      if (unheard.stretches.length && hearAgain && await heardMissed({ db, take, transcript: tr, stretches: unheard.stretches, language, levels, log, hearAgain })) {
+        const now = takesOf(db, contentId).find((t) => t.id === take.id);
+        unheard = await measure(now, savedTranscript(now), { levels });
+      }
       setMeta(db, take, { unheard: { ...unheard, at: nowIso() } });
       if (unheard.seconds < UNHEARD_ALERT_SECONDS) continue;
       found.push({ take: take.original_name, takeId: take.id, seconds: unheard.seconds });
@@ -294,11 +312,11 @@ const withOfflineModel = (settings) => ({ ...settings, production: { ...settings
 /**
  * Job 'takes.transcribe': every take of the video without a transcript gets one (and the takes named in `again`, a
  * new one: an older transcript that missed some of his speech; with `only`, just those takes), and every take its look and sound. `asr`, `hear`,
- * `kaggleClient`, `measure`, `localReady`, `over` are for the tests. Returns { transcribed, where, cleanup, notKept: ["take: why"],
+ * `hearAgain`, `kaggleClient`, `measure`, `localReady`, `over` are for the tests. Returns { transcribed, where, cleanup, notKept: ["take: why"],
  * unheard: [{ take, takeId, seconds }] } (where: 'kaggle', 'local' = the offline model, 'pc' = the small one, null = nothing to hear;
  * weekUsed: true when Kaggle had no hours left).
  */
-export async function transcribeTakes({ db, secrets, settings, contentId, again = [], only = null, log = () => {}, heartbeat = () => {}, kaggleClient = null, asr = transcribeOnKaggle, hear = hearOnPc, measure = unheardSpeech, localReady = fasterWhisperFiles, over = (d, s, owner) => Boolean(owner) && overBudget(d, s, owner) }) {
+export async function transcribeTakes({ db, secrets, settings, contentId, again = [], only = null, log = () => {}, heartbeat = () => {}, kaggleClient = null, asr = transcribeOnKaggle, hear = hearOnPc, hearAgain = hearMissed, measure = unheardSpeech, localReady = fasterWhisperFiles, over = (d, s, owner) => Boolean(owner) && overBudget(d, s, owner) }) {
   const pkg = editablePackage(db, contentId, { asStored: true });
   assertDiskSpace(paths.data);
   const kept = keeper(db, log);
@@ -311,7 +329,7 @@ export async function transcribeTakes({ db, secrets, settings, contentId, again 
   const redo = new Set(Array.isArray(again) ? again : []);
   const todo = takesToHear(db, contentId, pkg, redo).filter((t) => asked(t.id) && !unread.some((u) => u.take.id === t.id));
   if (!todo.length) return { transcribed: 0, where: null, cleanup: null, notKept, unheard: [] };
-  const missed = () => markUnheard(db, contentId, new Set(todo.map((t) => t.id)), { log, measure });
+  const missed = () => markUnheard(db, contentId, new Set(todo.map((t) => t.id)), { log, measure, hearAgain: localReady() ? hearAgain : null, language: pkg.language });
   // His recordings' sound goes to Kaggle only when he turned the cloud on himself (Setup → Advanced, Kaggle), on the
   // account he chose for transcriptions (Operations → Costs); an account whose week is nearly used sends it to this PC.
   const offline = settings.production.timing?.method === 'faster-whisper';

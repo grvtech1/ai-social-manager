@@ -1021,7 +1021,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     await shoot('edit-notake-1440.png', 1440, 900);
     assert.match(await evalJs('document.querySelector(".estate-add").textContent'), /Add your videos to start your edit/);
     await openEdit(ids.waiting, 1440, 900, 'document.querySelector(".estate") !== null');
-    assert.match(await evalJs('document.querySelector(".estate").textContent'), new RegExp(WAIT_REASON.replace('.', '\\.')));
+    assert.match(await evalJs('document.querySelector(".estate").textContent'), /Turn on Kaggle in Settings to transcribe your recording/, 'the reason, with the name of the page he has');
     assert.equal(await evalJs('document.querySelector("[data-check]").textContent'), 'Check again');
     assert.equal(await evalJs('document.querySelectorAll("[style]").length'), 0);
     assert.deepEqual(errors, []);

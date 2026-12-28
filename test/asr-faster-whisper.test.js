@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { paths } from '../src/config.js';
-import { checkedWhisperResult, fasterWhisperFiles, fasterWhisperStatus, transcribeFasterWhisper } from '../src/media/asr-faster-whisper.js';
+import { checkedWhisperResult, fasterWhisperFiles, fasterWhisperStatus, hearParts, transcribeFasterWhisper } from '../src/media/asr-faster-whisper.js';
 import { HINT } from '../src/media/asr-recipe.js';
 import { hearRecording } from '../src/media/timing.js';
 
@@ -129,6 +129,68 @@ test('a long take has the time its length needs: five times its sound and the lo
     const run = async (_bin, _args, options) => { limits.push(options.timeoutMs); return { stdout: JSON.stringify(result) }; };
     for (const seconds of [60, 1200]) await transcribeFasterWhisper(f.audio, { tools: f.tools, run, probeAudio: async () => ({ format: { duration: seconds } }) });
     assert.deepEqual(limits, [15 * 60_000, 103 * 60_000]);
+  } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
+});
+
+/** A stand-in for the worker's second mode: `answer(parts, start)` gives what one start says; the requests are kept. */
+function partsWorker(answer) {
+  const asked = [];
+  const run = async (_python, _args, { input, timeoutMs }) => {
+    const request = JSON.parse(input);
+    asked.push({ ...request, timeoutMs });
+    return { stdout: JSON.stringify({ text: 'x', seconds: 200, ...answer(request.parts, asked.length) }) };
+  };
+  return { asked, run };
+}
+const LONG_VOICE = new Float32Array(20000).fill(-20).fill(-70, 0, 200);
+const wordAt = ([from], text = 'kal') => ({ text, start: from + 0.3, end: from + 0.6, p: 0.9 });
+
+test('parts heard again: one start for all of them, each with six times its length but at least a minute', async () => {
+  const f = installed();
+  try {
+    const { asked, run } = partsWorker((parts) => ({ words: parts.map((p) => wordAt(p)) }));
+    const words = await hearParts(f.audio, [{ from: 45.6, to: 60.1 }, { from: 80, to: 84 }], { language: 'hinglish', levels: LONG_VOICE, tools: f.tools, run });
+    assert.deepEqual(words.map((w) => w.start.toFixed(1)), ['45.9', '80.3']);
+    assert.equal(asked.length, 1);
+    assert.deepEqual(asked[0].parts, [[45.6, 60.1, 87], [80, 84, 60]]);
+    assert.equal(asked[0].latin, true);
+    assert.equal(asked[0].hotwords, HINT);
+    assert.deepEqual(asked[0].temperature, [0, 0.4], 'two tries, not six');
+    assert.equal(asked[0].clips, undefined);
+    assert.ok(asked[0].timeoutMs >= (87 + 60) * 1000 + 60_000, 'time for the parts and for loading the model');
+    const english = partsWorker((parts) => ({ words: parts.map((p) => wordAt(p, 'then')) }));
+    await hearParts(f.audio, [{ from: 80, to: 84 }], { language: 'english', levels: LONG_VOICE, tools: f.tools, run: english.run });
+    assert.deepEqual([english.asked[0].language, english.asked[0].latin, english.asked[0].hotwords, english.asked[0].temperature], ['en', undefined, undefined, [0, 0.4]]);
+  } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
+});
+
+test('a long part is heard in windows like a whole take, and one without his voice is not heard at all', async () => {
+  const f = installed();
+  try {
+    const { asked, run } = partsWorker((parts) => ({ words: parts.map((p) => wordAt(p)) }));
+    await hearParts(f.audio, [{ from: 0, to: 1.5 }, { from: 100, to: 140 }], { language: 'hindi', levels: LONG_VOICE, tools: f.tools, run });
+    assert.deepEqual(asked[0].parts.map(([from, to]) => [from, to]), [[100, 128], [128, 140]]);
+    assert.deepEqual(await hearParts(f.audio, [{ from: 0, to: 1.5 }], { language: 'hindi', levels: LONG_VOICE, tools: f.tools, run: () => { throw new Error('must not run'); } }), []);
+  } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
+});
+
+test('a part that is given up does not take the others with it: the model starts again behind it', async () => {
+  const f = installed();
+  try {
+    const parts = [{ from: 10, to: 14 }, { from: 30, to: 34 }, { from: 50, to: 54 }];
+    const { asked, run } = partsWorker((left, start) => (start === 1 ? { words: [wordAt(left[0])], gaveUp: 1 } : { words: left.map((p) => wordAt(p)) }));
+    const notes = [];
+    const words = await hearParts(f.audio, parts, { language: 'hinglish', levels: LONG_VOICE, tools: f.tools, run, log: (m) => notes.push(m) });
+    assert.deepEqual(words.map((w) => w.start), [10.3, 50.3]);
+    assert.deepEqual(asked[1].parts, [[50, 54, 60]]);
+    assert.equal(notes.length, 1);
+    // The first one given up before a word was heard; and a start that breaks off after words were heard.
+    const first = partsWorker((left, start) => (start === 1 ? { words: [], gaveUp: 0 } : { words: left.map((p) => wordAt(p)) }));
+    assert.deepEqual((await hearParts(f.audio, parts, { language: 'hinglish', levels: LONG_VOICE, tools: f.tools, run: first.run })).map((w) => w.start), [30.3, 50.3]);
+    const breaks = partsWorker((left, start) => { if (start === 2) throw new Error('memory'); return { words: [wordAt(left[0])], gaveUp: 1 }; });
+    assert.deepEqual((await hearParts(f.audio, parts, { language: 'hinglish', levels: LONG_VOICE, tools: f.tools, run: breaks.run })).map((w) => w.start), [10.3]);
+    const broken = partsWorker(() => { throw new Error('memory'); });
+    await assert.rejects(hearParts(f.audio, parts, { language: 'hinglish', levels: LONG_VOICE, tools: f.tools, run: broken.run }), /memory/);
   } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
 });
 
