@@ -16,6 +16,7 @@ import { PAGE_TALL, capturePageAsset, isBotWall } from '../media/page-capture.js
 import { pageFrameFor, renderPageStills } from '../media/page-motion.js';
 import { renderMotionStills } from '../media/motion-cards.js';
 import { chooseLayout, motionSpecFor, pageSpecFor, sceneLayouts, splitOrderOf } from '../media/render.js';
+import { forSketch } from '../media/his-place.js';
 import { styleOfSettings, withCardStyle } from '../media/card-style.js';
 import { downloadStock, searchStock, sceneQuery } from '../media/stock.js';
 import { VEO_SETTINGS, veoPrompt } from '../content/veo-prompt.js';
@@ -95,6 +96,7 @@ export function registerPresenter(router, ctx) {
     ok(res, {
       presenter: pkg.presenter ?? { mode: 'none', assetId: null, focusY: settings.presenter.focusY },
       defaults: { photoAssetId: settings.presenter.photoAssetId || null, focusY: settings.presenter.focusY, presenterHeight: settings.presenter.presenterHeight, background: settings.presenter.background, look: settings.presenter.look, cameraLayout: settings.presenter.cameraLayout },
+      his: forSketch({ db, settings, version, pkg }),
       waitingFor: recordingNeededFor(db, settings, id, version),
       ownNarration: hasOwnNarration(db, id),
       scenes: pkg.scenes.map((s) => ({

@@ -35,7 +35,8 @@ export const standView = (screen, draft) => (controlsOf(screen, draft).stand
   ? html`<div class="hw-strip hw-stand"><label for="hw-stand">${W.stand.title}</label><div class="hw-slide"><span aria-hidden="true">${W.stand.lower}</span><input id="hw-stand" type="range" name="focusY" min="0" max="1" step="0.02" aria-label="${W.stand.label}" data-focus="focusY"><span aria-hidden="true">${W.stand.higher}</span></div></div>`
   : html``);
 
-export const standNote = (draft, top, studio) => (studio ? html`<p class="hw-note">${W.stand.studio}</p>` : top && draft.mode !== 'none' ? html`<p class="hw-note">${W.stand.top}</p>` : html``);
+/** `held`: why the slider moves nothing in the drawing (sketch.model.js heldAt), or ''. */
+export const standNote = (held, studio) => (studio || held ? html`<p class="hw-note">${studio ? W.stand.studio : W.stand[held]}</p>` : html``);
 
 /** Behind him, his recording's look and the half screen's order: only what means something for this draft. */
 export function himView(screen, draft) {

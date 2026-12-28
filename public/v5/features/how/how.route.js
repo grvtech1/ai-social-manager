@@ -10,7 +10,7 @@ import { createPress } from './how.actions.js';
 import { backOf, changed, choose, chooseLine, effective, screenOf, seeView, startDraft } from './how.model.js';
 import { ownFrame, stillOf } from './how.still.js';
 import { sketchView } from './how.sketch.js';
-import { atTop, sketchOf } from './sketch.model.js';
+import { heldAt, sketchOf } from './sketch.model.js';
 import { HOW as W } from '../../strings/en.how.js';
 import { blockView, cardsView, failedView, firstView, headView, himView, leaveView, linesView, loadingView, pressView, sayPress, standNote, standView, topView, whoView } from './how.view.js';
 
@@ -63,7 +63,7 @@ export async function mount(view, route) {
     put('stand', standView(screen, draft));
     const slider = slot('stand').querySelector('input[name="focusY"]');
     if (slider && slider.value !== String(now.focusY)) slider.value = String(now.focusY);
-    put('standNote', standNote(draft, atTop(screen, draft, still), sketch.studio && now.faceFirst));
+    put('standNote', standNote(heldAt(screen, draft, still), sketch.studio && now.faceFirst));
     put('him', himView(screen, draft));
     put('lines', linesView(screen, draft, video.lang));
     put('cards', cardsView(screen, draft));

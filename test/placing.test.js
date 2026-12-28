@@ -3,7 +3,7 @@ import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, settingsFor } from './helpers.js';
-import { headIn, placing, scanOwnClip } from '../src/media/his-place.js';
+import { forSketch, headIn, placing, scanOwnClip } from '../src/media/his-place.js';
 
 const SIZE = { iw: 1080, ih: 1920 };
 const VERSION = { id: 'ver_none', status: 'draft' };
@@ -28,6 +28,19 @@ test('his head comes from the parts of the takes the video is made of, before an
   assert.equal(headIn(db, video({}, byLines)).neck, 0.569, 'the sentences he kept say which takes are in it');
   assert.equal(headIn(db, video({}, plan(['take_a', 2, 9], ['take_c', 0, 4]))), null);
   assert.equal(headIn(db, video()), null, 'nothing recorded yet');
+});
+
+test('for the drawing of "How it looks": what is above him whatever he chooses there, also for a video that has nobody on screen yet', () => {
+  const db = freshDb();
+  asset(db, 'take_a', 'take_video', { takeFace: scan(0.47) });
+  const settings = settingsFor(db);
+  const page = scene('p2', { broll: { kind: 'page', assetId: 'ast_x' } });
+  const of = (presenter, more) => forSketch({ db, settings, version: VERSION, pkg: video(presenter, { ...plan(['take_a', 0, 9]), ...more }) });
+  const his = of({}, { scenes: [scene('p1'), page] });
+  assert.deepEqual([his.above.cards, his.head.faceY, his.safeTop], [false, 0.47, 220], 'a page on half the screen is counted by the drawing itself');
+  const prompt = scene('p2', { visual: { type: 'prompt', text: 'Write a mail', label: 'Prompt' } });
+  assert.equal(of({}, { scenes: [scene('p1'), prompt] }).above.cards, true);
+  assert.equal(of({ mode: 'none' }, { scenes: [scene('p1')] }).above.cards, false);
 });
 
 test('a clip that was not joined from takes is scanned once and keeps its scan; the cloud\'s copy brings the head alone', async () => {

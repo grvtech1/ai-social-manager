@@ -44,8 +44,9 @@ export async function scanOwnClip(db, pkg, { log = () => {}, scan = scanTakeFace
   if (takeFace) db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...notes, takeFace }), clip.id);
 }
 
+const cutsOut = () => matteEngine() === 'rvm' || matteModelReady() || process.env.ASM_NO_MODEL_DOWNLOADS !== '1';
 /** Whether the finished video has his cut-out, so that its title stands behind his head; a quick look has none, and shows him in that place all the same. */
-const willCutOut = (pkg) => (pkg.presenter?.background === 'studio' || lookOf(pkg) === 'depth') && (matteEngine() === 'rvm' || matteModelReady() || process.env.ASM_NO_MODEL_DOWNLOADS !== '1');
+const willCutOut = (pkg) => (pkg.presenter?.background === 'studio' || lookOf(pkg) === 'depth') && cutsOut();
 
 /** A row of the whole picture as a row of what is left when its black bars are cut off. */
 const inside = (head, bars) => (bars && head ? Object.fromEntries(Object.entries(head).map(([k, y]) => [k, (y * bars.ih - bars.y) / bars.h])) : head);
@@ -59,4 +60,15 @@ export function placing({ db, settings, version, pkg, print }) {
   const above = { ...aboveHim({ db, settings, pkg, cards, print }), cutOut: willCutOut(pkg) };
   const head = headIn(db, pkg);
   return { above, head, at: (size = JOINED, { cutOut, bars = null } = {}) => placeOf({ settings, pkg, known: { above, head: inside(head, bars) }, size, cutOut }) };
+}
+
+/**
+ * For the drawing of "How it looks" (public/v5/features/how/sketch.model.js): what is above him on the whole screen whatever he chooses there (a page or a card on half
+ * the screen is counted by the drawing itself), his head, and whether the app can cut him out. A video with nobody on screen yet is read as his recording.
+ */
+export function forSketch({ db, settings, version, pkg }) {
+  const presenter = { ...pkg.presenter, mode: pkg.presenter?.mode === 'avatar' ? 'avatar' : 'camera', layout: 'face' };
+  const scenes = pkg.scenes.map((s, i) => (i > 0 && ['page', 'motion'].includes(s.broll?.kind) ? { ...s, layout: 'face', shot: 'cutaway' } : s));
+  const { above, head } = placing({ db, settings, version, pkg: { ...pkg, presenter, scenes } });
+  return { above, head, cutsOut: cutsOut(), safeTop: settings.production.safeArea.top };
 }
