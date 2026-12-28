@@ -33,17 +33,21 @@ async function prepare(db) {
     '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', film], { timeoutMs: 120_000 });
   const v = { db, settings, contentId: createRecording(db, settings, { title: 'Water them once a week', language: 'en', firstEdit: 'all' }).contentId };
   const said = { 'week-1.mp4': WORDS, 'week-2.mp4': null };
-  for (const name of Object.keys(said)) fs.copyFileSync(film, path.join(paths.uploads, `${addFile(v, name, { takeLook: { seconds: LENGTH } })}.mp4`));
+  const [, quiet] = Object.keys(said).map((name) => {
+    const id = addFile(v, name, { takeLook: { seconds: LENGTH } });
+    fs.copyFileSync(film, path.join(paths.uploads, `${id}.mp4`));
+    return id;
+  });
   await hearJob(v, said, { measure: async () => ({ seconds: 0, stretches: [] }), hearAgain: async () => null });
   const keys = createSecretStore({ dir: paths.secrets, log: null });
   for (const name of ['kaggle_api_token', 'gemini_api_key']) await keys.set(name, 'made up for this test');
   updateSettings(db, { cloud: { enabled: true }, production: { timing: { method: 'whisper' } }, backup: { copyToDir: path.join(paths.data, 'copies') },
     notifications: { notifyOnReview: true, telegram: { enabled: true, chatId: '1' } } }, 'test');
-  return { id: v.contentId };
+  return { id: v.contentId, quiet };
 }
 
 test('what is said before his words are found', { skip: noBrowser || (!locateFfmpeg() && 'no ffmpeg'), timeout: 240_000 }, async (t) => {
-  const { seed: { id }, page } = await startKit(t, { prepare });
+  const { seed: { id, quiet }, page } = await startKit(t, { prepare });
   const flat = async (selector) => (await textOf(page, selector)).replace(/\s+/g, ' ').trim();
   /** The state at three sizes; nothing runs out sideways, and `press` stands in his window before he scrolls. */
   const look = async (name, press) => {
@@ -62,9 +66,12 @@ test('what is said before his words are found', { skip: noBrowser || (!locateFfm
   const goes = `${sound.kaggle} ${words.google} ${change}`;
 
   await t.test('Takes: "Write down its words"', async () => {
-    await page.go(`#/takes/${id}`, 'document.querySelector(\'[data-act="hear"]\') !== null');
-    assert.ok((await flat('#view')).includes(goes));
-    await page.evalJs('document.querySelector(\'[data-act="hear"]\').scrollIntoView({ block: "center" })');
+    const strip = `[data-strip="${quiet}"]`;
+    const press = `${strip} [data-act="hear"]`;
+    await page.go(`#/takes/${id}`, `document.querySelector('${press}') !== null`);
+    assert.equal(await textOf(page, press), 'Write down its words');
+    assert.ok((await flat(strip)).includes(goes));
+    await page.evalJs(`document.querySelector('${strip}').scrollIntoView({ block: 'center' })`);
     await look('a-takes-write-down');
   });
 
