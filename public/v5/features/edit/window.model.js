@@ -12,11 +12,11 @@ export const IDLE = Object.freeze({ phase: 'idle', from: 0, preview: null, jobId
 const NOTES = Object.freeze({ 'layout of the first point': E.winLayout });
 const LONGEST = 10; // s, as the server takes them (src/edit/window.js)
 
-/** The sentence he is at: { line: its id, from: where it stands in the video (when it is out: the next one that is in it) }; without one the first of the video. */
+/** The sentence he is at (a retake that is not used is none: the next one): { line: its id, from: where it stands in the video (when it is out: the next one that is in it) }; without one the first of the video. */
 export function sectionAt(doc, clock, focusLine) {
   const inVideo = doc.lines.filter((l) => lineTime(doc, clock, l) !== null);
   const heard = inVideo.find((l) => l.k >= (focusLine ?? 0)) ?? inVideo.at(-1);
-  return { line: (doc.lines[focusLine] ?? heard)?.id ?? null, from: heard ? lineTime(doc, clock, heard) : 0 };
+  return { line: doc.lines[focusLine]?.id ?? heard?.id ?? null, from: heard ? lineTime(doc, clock, heard) : 0 };
 }
 
 /**

@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { screenState } from '../public/v5/features/edit/edit.data.js';
+import { videoOrder } from '../public/v5/features/edit/clock.model.js';
 import { buildDoc, withCuts } from '../public/v5/features/edit/doc.model.js';
 import { applyEditorCommand } from '../src/content/edit-project.js';
 import { BY_MODEL, BY_RULES } from '../src/content/recording-package.js';
@@ -184,6 +185,16 @@ test('rules only, nothing found, and a video over three minutes', () => {
   const long = firstModel({ doc: slow, plan: s.pkg.takePlan, rate: { rules: { long: 99, keep: 1 }, speed: 1 }, wordsOf: s.take.roll.toWords });
   assert.equal(long.over, Math.ceil(long.now - 180));
   assert.equal(screen(PKG).model.over, 0);
+});
+
+test('the length with a line nobody understood kept counts that line, also in the order of the video', () => {
+  const { doc, s } = screen(PKG);
+  const out = doc.lines.find((l) => l.kind !== 'kept' && l.id);
+  const asked = { ...doc, lines: doc.lines.map((l) => (l === out ? { ...l, missed: 'open' } : l)) };
+  const plan = s.pkg.takePlan;
+  const { now, questions } = firstModel({ doc: asked, plan, rate: { rules: s.rules, speed: 1, order: videoOrder(doc, plan) }, wordsOf: s.take.roll.toWords });
+  const said = doc.words[out.words.at(-1)].end - doc.words[out.words[0]].start;
+  assert.ok(questions.find((q) => q.kind === 'unheard').left > now + said / 2, 'keeping it makes the video longer');
 });
 
 test('a mark whose line changed elsewhere is counted; one he answered is not', () => {

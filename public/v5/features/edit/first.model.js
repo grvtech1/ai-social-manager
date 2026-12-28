@@ -19,7 +19,9 @@ const total = (numbers) => numbers.reduce((sum, n) => sum + n, 0);
 /** The length of the video when these words are in it: kept(word, line) decides. */
 function lengthWhen(doc, rate, kept) {
   const words = doc.words.map((w) => ({ ...w, kept: !w.est && kept(w, doc.lines[w.line]) }));
-  return outputClock({ ...doc, words }, { ...rate, order: rate.order?.map((w) => words[w.i]) }).end;
+  const inOrder = new Set(rate.order?.map((w) => w.i));
+  const order = rate.order && words.every((w) => !w.kept || inOrder.has(w.i)) ? rate.order.map((w) => words[w.i]) : undefined; // a line that is out has no place in it yet: as he said them
+  return outputClock({ ...doc, words }, { ...rate, order }).end;
 }
 
 /** The asked lines that can leave: a point always keeps one sentence, and a line that carries an insert is his choice. */
