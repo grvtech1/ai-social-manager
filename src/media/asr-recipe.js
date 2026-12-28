@@ -87,6 +87,7 @@ export function hearingWindows(levels, { longest = LONGEST, least = LEAST } = {}
 const plain = (word) => word.toLowerCase().replace(/[^a-z0-9]/g, '');
 const ECHO_WORDS = 4;
 const SURE_WORDS = 8; // nobody says this much of the hint by chance
+const [CIRCLE_WORDS, CIRCLE_KINDS] = [12, 5]; // nobody says twelve words in a row with only five different ones among them
 
 /** How many words from `i` on stand in the same order in the hint. */
 function runFrom(said, i, hint) {
@@ -99,9 +100,18 @@ function runFrom(said, i, hint) {
   return longest;
 }
 
+/** How many words from `i` on go round in a circle: the same few words again and again; 0 when they do not. */
+function circleFrom(said, i) {
+  const kinds = new Set(said.slice(i, i + CIRCLE_WORDS));
+  if (said.length - i < CIRCLE_WORDS || kinds.size > CIRCLE_KINDS) return 0;
+  const end = said.findIndex((word, k) => k >= i && !kinds.has(word));
+  return (end < 0 ? said.length : end) - i;
+}
+
 /**
  * The words without the hint coming back as text: eight or more of its words in a row, or four to seven where nobody speaks. ("Kya
- * aapko pata hai" is something he may say himself: with his voice under it, it stays.)
+ * aapko pata hai" is something he may say himself: with his voice under it, it stays.) Nor what the model wrote going in a circle:
+ * the speech under it is then without words, so it is heard again (src/content/takes-again.js).
  */
 export function withoutEcho(words, levels, hint = HINT) {
   const [said, read] = [words.map((w) => plain(w.text)), hint.split(/\s+/).map(plain)];
@@ -111,8 +121,9 @@ export function withoutEcho(words, levels, hint = HINT) {
   for (let i = 0; i < words.length;) {
     const n = runFrom(said, i, read);
     const echo = n >= SURE_WORDS || (n >= ECHO_WORDS && voice(words[i].start, words[i + n - 1].end) < n * 5);
-    if (!echo) kept.push(words[i]);
-    i += echo ? n : 1;
+    const skip = Math.max(echo ? n : 0, circleFrom(said, i));
+    if (!skip) kept.push(words[i]);
+    i += skip || 1;
   }
   return kept;
 }

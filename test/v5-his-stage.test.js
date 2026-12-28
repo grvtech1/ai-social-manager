@@ -80,16 +80,26 @@ test('softer towards the top: nothing of the soft copy at his picture, all of it
 
 function player({ picture = true } = {}) {
   const { sheets, doc } = page();
-  const css = { now: '', CSSStyleSheet: class { replaceSync(text) { css.now = text; } } };
-  Object.assign(doc, { adoptedStyleSheets: [] });
+  const held = []; // the animations that hold the two numbers on the player's box
   const leave = new AbortController();
   const listeners = {};
   const video = { videoWidth: picture ? 1080 : 0, videoHeight: 1920, readyState: picture ? 4 : 1, seeking: false, poster: '', put: [], before(el) { video.put.push(el); el.parentNode = box; },
     addEventListener: (type, fn) => { (listeners[type] ??= []).push(fn); }, requestVideoFrameCallback: (fn) => { video.next = fn; return 1; } };
-  const box = { ownerDocument: doc };
+  const box = { ownerDocument: doc, animate(says, timing) {
+    const one = { says, timing, paused: false, gone: false, pause() { one.paused = true; }, cancel() { one.gone = true; } };
+    held.push(one);
+    return one;
+  } };
   const state = { place: null };
-  const stage = createHisStage({ box: () => box, video: () => video, place: () => state.place, signal: leave.signal, win: { document: doc, CSSStyleSheet: css.CSSStyleSheet } });
-  return { stage, state, says: () => css.now.match(/--his-down: (\S+); --his-face: (\S+);/).slice(1), page: doc, leave, video, sheets, emit: (type) => (listeners[type] ?? []).forEach((fn) => fn({})) };
+  const stage = createHisStage({ box: () => box, video: () => video, place: () => state.place, signal: leave.signal });
+  /** What the box says now: one animation, standing still, the same from its first moment to its last. */
+  const says = () => {
+    const [now, ...more] = held.filter((one) => !one.gone);
+    assert.equal(more.length, 0);
+    assert.ok(now.paused);
+    return ['--his-down', '--his-face'].map((name) => { const [from, to] = now.says[name]; assert.equal(from, to); return from; });
+  };
+  return { stage, state, says, held, leave, video, sheets, emit: (type) => (listeners[type] ?? []).forEach((fn) => fn({})) };
 }
 
 test('the player moves his picture as far as the video does and grows it round his face; nothing is drawn while nothing is above him', () => {
@@ -108,9 +118,9 @@ test('the player moves his picture as far as the video does and grows it round h
   p.state.place = { shift: 0, faceAt: 0.47, hairAt: 609 };
   p.stage.draw();
   assert.equal(wall.gone, true, 'what stood above him is gone, and so is the wall');
-  assert.equal(p.page.adoptedStyleSheets.length, 1, 'one sheet for the page, however often it changes');
-  p.leave.abort();
-  assert.equal(p.page.adoptedStyleSheets.length, 0, 'the next screen has nothing of it');
+  const changes = p.held.length;
+  p.stage.draw();
+  assert.equal(p.held.length, changes, 'an answer that moves nothing changes nothing');
 });
 
 test('the wall follows the picture: on every frame he plays and on every second he goes to, and not before there is a picture', () => {

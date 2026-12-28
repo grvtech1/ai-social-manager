@@ -130,6 +130,13 @@ test('carry: an insert whose sentence now comes from another take is dropped; on
   assert.equal(byPoints.package.editSettings.inserts.length, 1, 'a plan made point by point has no sentences to check');
 });
 
+test('carry: an insert over the words of two sentences stays while one of them is kept', () => {
+  for (const status of ['kept', 'dropped']) {
+    const { package: next, note } = carryWordEdits({ ...withCard(6, 9).package }, { takePlan: planWith(status) }, words);
+    assert.deepEqual([next.editSettings?.inserts?.length, note], [1, null], status);
+  }
+});
+
 // ---- OR2: a project that already holds a dangling insert ----
 
 /** A saved version with two dangling inserts: one with every word cut (words 2-4), one on a sentence that is left out (s2:1, words 17-19). */

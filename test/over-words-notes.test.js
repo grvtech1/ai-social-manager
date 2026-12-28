@@ -42,6 +42,14 @@ test('its words are gone: the take, the sentence, or each word of it', () => {
   assert.deepEqual(codes(overWorld({ inserts: [HERE], wordCuts: cut(11) })), [], 'one word is left: it stands over that one');
 });
 
+test('over the words of two sentences: no note while one of them is in the video', () => {
+  const two = { inserts: [overInsert(14, 17, over('ast_clip'))] };
+  const out = { status: 'dropped' };
+  assert.deepEqual(notes(overWorld(two)), []);
+  assert.deepEqual(notes(overWorld({ ...two, lines: { 'hook:2': out } })), []);
+  assert.deepEqual(codes(overWorld({ ...two, lines: { 'hook:2': out, 's2:1': out } })), ['line-out']);
+});
+
 test('something else of the video came to stand there: each by its own name', () => {
   assert.deepEqual(codes(overWorld({ layout: 'split', inserts: [HERE] })), ['split-video']);
   assert.deepEqual(codes(overWorld({ scenes: { s2: { layout: 'split' } }, inserts: [overInsert(18, 20, over('ast_clip'))] })), ['split']);

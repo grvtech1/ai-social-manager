@@ -32,6 +32,8 @@ function withoutIndices(ranges, holes) {
 /** The kept lines of one take (times on its transcript clock). */
 export const keptLinesOf = (plan, takeId) => (plan?.lines ?? []).filter((l) => l.status === 'kept' && l.takeId === takeId && l.end > l.start);
 export const insideLine = (word, line) => word.start >= line.start - EPS && word.end <= line.end + EPS;
+/** Whether words of an insert are in this sentence: it may stand over the words of two. */
+export const standsOnLine = (insert, line) => line.start < insert.to - EPS && line.end > insert.from + EPS;
 
 /** The measured words `firstWord..lastWord` of a take, or a plain refusal. */
 export function measuredWords(words, firstWord, lastWord) {

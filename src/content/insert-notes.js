@@ -9,7 +9,7 @@ import { cardsAllowed, clipGeometry, drawableInserts } from '../media/insert-ove
 import { drawnIn } from '../media/over-draw.js';
 import { chooseLayout, coldOpenPlays, sceneLayouts } from '../media/render.js';
 import { fileInserts } from './edit-inserts.js';
-import { insideLine, isCutIn, keptLinesOf, wordCutsOf } from './edit-words.js';
+import { insideLine, isCutIn, keptLinesOf, standsOnLine, wordCutsOf } from './edit-words.js';
 import { beforeFirstJoin, withHisTakes } from './editor-source.js';
 import { fileHere, PLACE_WORDS, placeReader } from './over-words.js';
 import { getItem, latestRender } from './store.js';
@@ -60,7 +60,7 @@ export function insertNotes({ db, settings, version, pkg: saved, contentId }) {
   /** Why no word of it is in the video any more; null when one is left. */
   const wordsGone = (insert) => {
     if (!takes.has(insert.takeId)) return { code: 'take-gone' };
-    if (byLines && !keptLinesOf(pkg.takePlan, insert.takeId).some((line) => insideLine({ start: insert.from, end: insert.to }, line))) return { code: 'line-out' };
+    if (byLines && !keptLinesOf(pkg.takePlan, insert.takeId).some((line) => standsOnLine(insert, line))) return { code: 'line-out' };
     const isCut = isCutIn(wordCutsOf(pkg.takePlan, insert.takeId));
     return Array.from({ length: insert.toWord - insert.fromWord + 1 }, (_, k) => insert.fromWord + k).every(isCut) ? { code: 'all-cut' } : null;
   };

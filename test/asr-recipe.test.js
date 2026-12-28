@@ -75,6 +75,17 @@ test('the hint coming back as text is dropped: a long run anywhere, a run of fou
   assert.equal(texts(withoutEcho(his, silent)), 'dukaan band hai');
 });
 
+test('the same few words round and round are the model going in a circle, never his words: they are dropped, also with his voice under them', () => {
+  const loud = sound([30, VOICE]);
+  const circle = 'Kya aapko Ye aapko pata hai? hai? pata ye aapko pata hai? ye aapko hai? aapko pata ye pata ye'; // 28 Dec 2026, over 14 s of other words
+  assert.equal(texts(withoutEcho([...said('street pe kisi ko dekha.', 0), ...said(circle, 2), ...said('Ab dukaan band hai', 12)], loud)), 'street pe kisi ko dekha. Ab dukaan band hai');
+  assert.equal(texts(withoutEcho([...said('dukaan', 0), ...said(Array(14).fill('aur').join(' '), 2)], loud)), 'dukaan');
+  // What people do say: a start tried again, a word said over and over, a list.
+  for (const his of ['ye ye wo ye wo aise form likh ke submit kar deta hai', 'nahi nahi nahi nahi nahi bhai aisa nahi hota', 'pehla step ye hai dusra step ye hai teesra step ye hai aur bas ho gaya']) {
+    assert.equal(texts(withoutEcho(said(his), loud)), his);
+  }
+});
+
 test('three words of the hint, or the same words in another order, are his', () => {
   const silent = sound([10, PAUSE]);
   assert.equal(texts(withoutEcho(said('aapko pata hai dukaan'), silent)), 'aapko pata hai dukaan');
