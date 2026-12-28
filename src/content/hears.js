@@ -21,15 +21,15 @@ function heardBy(db, contentId, { again = [], only = null }) {
   return { names: files.map((t) => t.original_name), again: files.every((t) => again.includes(t.id) || t.meta.notHeard) };
 }
 
-/** The sentence for him: what the app listens to, that his edit gets it, and about how long that takes when it is known. */
-function lineFor(db, job, { names, again }) {
+/** The sentence for him: what the app listens to, that his edit gets it, and about how long that takes when it is known. own: the edit is his work, so it stays. */
+function lineFor(db, job, { names, again }, own = false) {
   const it = names.length === 1 ? 'it' : 'them';
   const [files, more] = [LIST.format(names), again ? ' again' : ''];
   if (job.status === 'paused' || getOps(db).paused.worker === true) return `Background work is paused. The app listens to ${files}${more} when you switch it back on in Settings, under Stop and pause.`;
   const progress = job.status === 'running' ? hearProgress(db, job.id) : null;
-  if (progress?.step === 'edit') return `The app makes your edit again now, with ${files}.`;
+  if (progress?.step === 'edit' && !own) return `The app makes your edit again now, with ${files}.`;
   const does = job.status === 'running' ? `The app is listening to ${files}${more}.` : `The app listens to ${files}${more} next.`;
-  return `${does} Your edit gets ${it} when that is done${progress?.minutes ? `, about ${progress.minutes} min` : ''}.`;
+  return own ? `${does} Your own edit stays as it is.` : `${does} Your edit gets ${it} when that is done${progress?.minutes ? `, about ${progress.minutes} min` : ''}.`;
 }
 
 /** The sentence, or null: nothing is heard for this edit, or it is his own work, which a hearing never changes. job = the active takes.transcribe, its payload parsed. */
@@ -41,6 +41,14 @@ export function hearsFor(db, settings, contentId, version, job) {
   if (files.names.length) return lineFor(db, job, files);
   // every file has its words, but the job still looks for speech it missed, or makes the edit from them
   return job.status === 'running' && hearProgress(db, job.id) ? 'The app makes your edit again now.' : null;
+}
+
+/** While a hearing runs beside his own edit: the sentence, or null. Nothing waits for it. */
+export function hearsBeside(db, settings, contentId, version, job) {
+  const pkg = version?.package;
+  if (!job || !isRecordingOrigin(pkg) || waitsForFirstEdit(pkg) || isAppsEdit(db, contentId, version, fromAll(db, contentId, settings))) return null;
+  const files = heardBy(db, contentId, job.payload);
+  return files.names.length ? lineFor(db, job, files, true) : null;
 }
 
 /** The same for the list: Map content id -> sentence; none for a video that is being made (it is made without the file). One query while nothing is heard. */

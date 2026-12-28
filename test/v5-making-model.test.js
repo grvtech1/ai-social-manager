@@ -153,3 +153,11 @@ test('the step bar: what happened before Check is ticked; his edit is linked', (
 test('a length in his words', () => {
   assert.deepEqual([0, 59, 60, 95, 3600, 3725].map(spanOf), ['0 s', '59 s', '1 min', '1 min 35 s', '1 h', '1 h 2 min']);
 });
+
+test('a hearing beside his own edit is named under the button that makes the video, and when the video was not made', () => {
+  const beside = 'The app is listening to b.mp4 again. Your own edit stays as it is.';
+  const made = page(making({ state: 'notMade', steps: [{ id: 'edit', state: 'done' }, { id: 'video', state: 'later', about: null }], beside }));
+  assert.deepEqual([made.lines.at(-1), made.go.stage], [beside, 'render']);
+  assert.ok(page(making({ state: 'failed', steps: [{ id: 'edit', state: 'done' }, { id: 'video', state: 'failed', why: null }], beside })).lines.includes(beside));
+  assert.equal(page(making({ state: 'notMade', steps: [{ id: 'edit', state: 'done' }], beside: null })).lines.length, 1);
+});

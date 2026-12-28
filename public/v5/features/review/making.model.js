@@ -69,6 +69,9 @@ function notesOf(making) {
   return [...(making.steps.some((s) => s.about === null) ? [M.noTime] : []), M.keepOn, ...(runs ? [M.noStop] : [])];
 }
 
+/** What the app listens to meanwhile: his own edit does not wait for it (src/content/hears.js). */
+const besideOf = (m) => [m.beside].filter(Boolean);
+
 const OF = Object.freeze({
   making: (m, { plain }) => {
     const hold = holdOf(m.steps, m.paused, plain);
@@ -78,9 +81,9 @@ const OF = Object.freeze({
   failed: (m, { plain, missing }) => {
     const step = m.steps.find((s) => s.state === 'failed');
     const why = plain(step.why);
-    return { lines: missing, rows: rowsOf(m), why: why ? fmt(REMAKE.why, { why }) : REMAKE.whyUnclear, go: step.id === 'check' ? { stage: 'qc', label: M.checkAgain } : { stage: 'render', label: M.makeAgain } };
+    return { lines: [...missing, ...besideOf(m)], rows: rowsOf(m), why: why ? fmt(REMAKE.why, { why }) : REMAKE.whyUnclear, go: step.id === 'check' ? { stage: 'qc', label: M.checkAgain } : { stage: 'render', label: M.makeAgain } };
   },
-  notMade: (m, { edited, missing }) => ({ lines: [edited ? M.editSaved : M.scriptReady, ...missing], go: { stage: 'render', label: M.make } }),
+  notMade: (m, { edited, missing }) => ({ lines: [edited ? M.editSaved : M.scriptReady, ...missing, ...besideOf(m)], go: { stage: 'render', label: M.make } }),
   needs: (m, { id }) => ({ lines: [M.needs[m.needs].line], to: null, main: { href: `#/${PLACE[m.needs]}/${id}`, label: M.needs[m.needs].button } }),
   busy: (m, { plain }) => {
     const hold = holdOf([m.work], m.paused, plain);

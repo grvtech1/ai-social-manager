@@ -73,7 +73,21 @@ test('his own edit is not changed by a hearing: the video can be made at once', 
   commandEditorDraft(v.db, v.id, getEditorDraft(v.db, v.id).rev, { type: 'music.set', volumeDb: -14 });
   v.db.run("UPDATE content_versions SET created_by = 'owner' WHERE id = ?", currentVersion(v.db, v.id).id);
   assert.deepEqual([makingOf(v.db, v.settings, v.id).state, inList(v)], ['notMade', null]);
+  assert.equal(makingOf(v.db, v.settings, v.id).beside, 'The app listens to b.mp4 again next. Your own edit stays as it is.');
   assert.equal(makeVideo(v.db, v.settings, v.id).started, true);
+});
+
+test('beside his own edit nothing is named when nothing is heard; while the app makes the edit itself the other sentence stands', () => {
+  const v = video();
+  assert.equal(makingOf(v.db, v.settings, v.id).beside, null, 'no hearing');
+  const job = hear(v);
+  assert.equal(makingOf(v.db, v.settings, v.id).beside, undefined, 'the app is busy with it');
+  v.db.run("UPDATE content_versions SET created_by = 'owner' WHERE id = ?", currentVersion(v.db, v.id).id);
+  commandEditorDraft(v.db, v.id, getEditorDraft(v.db, v.id).rev, { type: 'music.set', volumeDb: -14 });
+  running(v, job, { step: 'hear' });
+  assert.match(makingOf(v.db, v.settings, v.id).beside, /^The app is listening to b\.mp4 again\. Your own edit stays as it is\.$/);
+  updateOps(v.db, { paused: { worker: true } });
+  assert.match(makingOf(v.db, v.settings, v.id).beside, /paused\. The app listens to b\.mp4 again when you switch it back on/);
 });
 
 test('nothing waits when no file is heard, when the hearing is over, or when its files have their words', () => {

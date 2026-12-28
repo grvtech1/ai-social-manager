@@ -12,7 +12,7 @@ import { queuePosition } from '../jobs/queue-position.js';
 import { findNarrationAsset, narrationFingerprint } from '../media/tts-indicf5.js';
 import { beforeFirstJoin, editorSource } from './editor-source.js';
 import { finishedReelOf } from './finished-reel.js';
-import { hearsFor } from './hears.js';
+import { hearsBeside, hearsFor } from './hears.js';
 import { lineVoiceKind, storedVoiceMatches } from './line-edit-voice.js';
 import { aboutSeconds, roughSeconds, videoSeconds } from './making-times.js';
 import { planHeldFor, waitingFor } from './presenter-actions.js';
@@ -164,7 +164,7 @@ const aheadOf = (db, job) => (job?.status === 'queued' ? queuePosition(db, job.i
 /**
  * What the screens say about the finished video of the version he has (`clock`: how long its takes make it, video-clock.js). null: it is not to be made now (approved, posted, turned down or stopped).
  *   { state: 'making' | 'made' | 'failed' | 'notMade', steps, seconds (how long the video is), where: 'laptop' | 'kaggle', ahead,
- *     paused (all background work), stop: the job he can take back, or null }
+ *     paused (all background work), beside: the sentence for a hearing that runs beside his own edit, or null (hears.js), stop: the job he can take back, or null }
  *   { state: 'busy', doing: the type of the work that comes first, says: the sentence for a hearing his edit waits for (hears.js), or null, work: how that stands (as a step), ahead, paused } | { state: 'needs', needs: what he must do first (needOf), paused }
  */
 export function makingOf(db, settings, contentId, { now = Date.now(), clock = null } = {}) {
@@ -189,6 +189,7 @@ export function makingOf(db, settings, contentId, { now = Date.now(), clock = nu
     state: going ? 'making' : made ? 'made' : stands ? 'failed' : 'notMade',
     steps: stepsOf(db, version, facts, stands, seconds ?? roughSeconds(db, settings, version.package)),
     seconds, where: facts.batch ? 'kaggle' : 'laptop', ahead: aheadOf(db, facts.job), paused,
+    beside: going || made ? null : hearsBeside(db, settings, contentId, version, facts.hearing),
     stop: facts.job && waits(facts.job) && ['join', 'video'].includes(facts.job.step) ? facts.job.id : null, // a voice job is not taken back (queue.js cancelJob)
   };
 }
