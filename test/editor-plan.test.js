@@ -9,7 +9,7 @@ import { addVersion } from '../src/content/store.js';
 import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { takesOf } from '../src/content/takes-job.js';
 import { keptLevels } from '../src/edit/kept-levels.js';
-import { levelsOf, planned, recordedVideo, saidAs, sentences } from './real-clock-helpers.js';
+import { levelsOf, planned, recordedVideo, saidAs, saidOf, sentences } from './real-clock-helpers.js';
 import { windowFixture } from './editor-window-fixture.js';
 import { recorded } from './recording-points-helpers.js';
 
@@ -85,11 +85,7 @@ test('what the join refuses the plan says in the same words, with the revision i
 for (const [point, at] of [['the opening', 0], ['one in the middle', 2]]) {
   test(`a point he cut all of (${point}): the plan is that of the video it is saved as, under the names the sentences have in his draft`, async () => {
     const r = recorded();
-    const said = Object.fromEntries(takesOf(r.db, r.id).map((t) => {
-      const { words } = t.meta.transcript;
-      return [t.id, { sounds: words.map((w) => [w.start, w.end]), end: words.at(-1).end + 0.5 }];
-    }));
-    const v = { ...r, said };
+    const v = { ...r, said: saidOf(r.db, r.id) };
     const { scenes, takePlan } = r.draft().project.package;
     r.cut(...takePlan.lines.filter((l) => l.sceneId === scenes[at].id).map((l) => l.id));
     const kept = r.draft().project.package.takePlan.lines.filter((l) => l.status === 'kept').map((l) => l.id);

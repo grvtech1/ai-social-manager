@@ -28,13 +28,13 @@ function packageFor(settings, { mode, assetId, lines, layouts = {} }) {
     return { ...s, id: SCENE_IDS[i], role: ['hook', 'context', 'cta'][i], narration, claimIds: [], ...(layouts[SCENE_IDS[i]] ? { layout: layouts[SCENE_IDS[i]] } : {}) };
   });
   const pkg = { ...base, scenes, claims: [], hooks: base.hooks.map((h) => ({ ...h, text: LINES[0] })) };
-  const withPlan = lines ? { ...pkg, takePlan: { madeAt: nowIso(), by: 'test', engine: 'lines', points: [] } } : pkg;
+  const withPlan = lines ? { ...pkg, takePlan: { madeAt: nowIso(), by: 'test', engine: 'lines', points: [], ...(Array.isArray(lines) ? { lines } : {}) } } : pkg;
   return mode === 'camera' ? applyPresenter(withPlan, { mode: 'camera', assetId, layout: 'face', background: 'original' }) : withPlan;
 }
 
 /**
  * { db, settings, item, takeA, takeB, rev }: a video made from two takes (files are stand-ins unless `files` gives
- * real ones: { a, b } with { file, words, sha }). `mode`: 'camera' (default) or 'none'; `lines`: a lines-engine plan;
+ * real ones: { a, b } with { file, words, sha }). `mode`: 'camera' (default) or 'none'; `lines`: a lines-engine plan (a list: with these sentences);
  * `layouts`: { [sceneId]: 'split' | 'face' } a point's own layout.
  */
 export function windowFixture({ mode = 'camera', lines = true, files = null, settingsPatch = {}, layouts = {} } = {}) {

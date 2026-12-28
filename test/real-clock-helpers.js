@@ -99,6 +99,12 @@ export function planned(video, pkg = video.version().package) {
   return planStoryJoin({ db, settings, pkg, takeRows, transcriptOf: savedTranscript, levelsOf: async (file) => byPath[file] });
 }
 
+/** What was said in the takes of a video, from their transcripts: { [takeId]: { sounds, end } }, for levelsOf(). */
+export const saidOf = (db, contentId) => Object.fromEntries(takesOf(db, contentId).map((t) => {
+  const { words } = t.meta.transcript;
+  return [t.id, { sounds: words.map((w) => [w.start, w.end]), end: words.at(-1).end + 0.5 }];
+}));
+
 /** Every sound of the takes (`said`: { takeId: saidAs }) that the parts of a plan (planTold) play: [{ from, to }] in seconds of the video. */
 export function soundsIn(pieces, said) {
   const heard = pieces.flatMap((p) => said[p.takeId].sounds

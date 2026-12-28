@@ -35,6 +35,7 @@ function setup(opts) {
   return { ...f, router, url: `/api/content/${f.item.id}/editor/window-preview` };
 }
 
+const SENTENCES = ['ctx:1', 'ctx:2'].map((id) => ({ id, sceneId: 'ctx', text: 'Invoice se nikalta hai', status: 'kept', why: 'test' }));
 const jobs = (db) => db.all("SELECT * FROM jobs WHERE type = 'editor.window-preview'");
 const NO_PATHS = /[A-Za-z]:[\\/]|\/Users\/|uploads/;
 
@@ -85,7 +86,7 @@ test('POST window-preview: the same section already made is answered at once; no
 });
 
 test('POST window-preview: what he chose is sent, not a time: the sentence, and the last of his words; each choice is its own section', async () => {
-  const f = setup();
+  const f = setup({ lines: SENTENCES });
   const ask = (choice) => call(f.router, 'POST', f.url, { rev: f.rev, ...choice });
   const line = await ask({ line: 'ctx:2' });
   assert.equal(line.status, 200, JSON.stringify(line.body));
@@ -98,7 +99,7 @@ test('POST window-preview: what he chose is sent, not a time: the sentence, and 
 });
 
 test('POST window-preview: the answer says how long the last one took, from his press to the end; one that was there already does not count', async () => {
-  const f = setup();
+  const f = setup({ lines: SENTENCES });
   const first = await call(f.router, 'POST', f.url, { rev: f.rev, line: 'ctx:2' });
   assert.equal(first.body.data.took, null, 'none was made yet: nothing is promised');
   const done = (id, from, to, reused) => f.db.run("INSERT INTO jobs (id, type, payload_json, status, run_after, result_json, created_at, updated_at, started_at, finished_at) VALUES (?, 'editor.window-preview', '{}', 'succeeded', ?, ?, ?, ?, ?, ?)", id, from, JSON.stringify({ reused }), from, to, from, to);
