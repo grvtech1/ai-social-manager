@@ -53,7 +53,7 @@ async function prepare(db) {
   await apply(ids.walk);
   checks(ids.walk, [...WALK, NOT_MEASURED, ...MINE, ...PASSED]);
   checks(ids.clean, [NOT_MEASURED, ...MINE, ...PASSED]);
-  checks(ids.stopped, [row(['captions.match', 'fail', '61% of the script words were heard.']), WALK[4], ...MINE, ...PASSED]);
+  checks(ids.stopped, [row(['video.duration', 'fail', '184.2s is outside 3–180s (Instagram API minimum 3s; YouTube Shorts up to 3 minutes).']), WALK[4], ...MINE, ...PASSED]);
   command(ids.clean, { type: 'music.set', volumeDb: -14 }); // a change that waits, for the question before it is made again
   return { ids };
 }
@@ -116,7 +116,8 @@ test('Check says in one minute if he can post it, what is wrong, where, and what
   await t.test('one thing stops it: it stands first and Approve is not to be pressed', async () => {
     await open(ids.stopped);
     assert.equal(await textOf(page, '.rv-verdict'), '1 thing stops it, 1 more to look at');
-    assert.equal(await evalJs("document.querySelector('.rv-problems li').dataset.check"), 'captions.match');
+    assert.equal(await evalJs("document.querySelector('.rv-problems li').dataset.check"), 'video.duration');
+    assert.equal(await textOf(page, '[data-check="video.duration"] a.btn'), 'Open it in Edit', 'what stops it has a way to put it right');
     await look('5-stopped');
   });
 
