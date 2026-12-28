@@ -2,6 +2,7 @@
 // the join's own plan (planStoryJoin), so what Edit shows and plays is what the video will be. Nothing is made here and no job is asked for.
 import { getItem, getVersion } from './store.js';
 import { draftAsIs } from './edit-drafts.js';
+import { withHisTakes } from './editor-source.js';
 import { LINES_ENGINE, planStoryJoin } from './story-plan.js';
 import { joinedCaptionWords, shownWords } from './caption-words.js';
 import { coldOpenDuration } from './cold-open.js';
@@ -46,7 +47,7 @@ export const planTold = (edit, shown = {}) => ({ seconds: edit.seconds, pace: ed
 
 /** How long the clip that opens the video lasts, from the join's plan as the render has it (render.js coldOpenEnd); 0: none does. */
 export function openingSeconds(db, settings, pkg, { edit, geometry }) {
-  if (!coldOpenPlays(db, settings, pkg)) return 0;
+  if (!coldOpenPlays(db, settings, withHisTakes(pkg))) return 0;
   const { words, everyWord } = joinedCaptionWords({ db, pkg, joinedFrom: { ...geometry, lines: edit.lines }, words: edit.words });
   return r3(coldOpenDuration(pkg.scenes[0].narration, (everyWord ?? words)[0], edit.markers[0] ?? edit.seconds));
 }

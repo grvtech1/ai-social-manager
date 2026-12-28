@@ -2,6 +2,7 @@
 // the video, in the Edit screen's plan and in the fingerprint. A video made from a script keeps what it had.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
 import { freshDb, settingsFor } from './helpers.js';
 import { LONGEST_CLIP, titleLine, titleSeconds } from '../public/v5/features/edit/title.rule.js';
 import { previewPlan } from '../public/v5/features/edit/fx.plan.model.js';
@@ -9,6 +10,8 @@ import { COLD_OPEN_MAX_S } from '../src/content/cold-open.js';
 import { hookLineOf } from '../src/qc/hook.js';
 import { aboveHim } from '../src/media/above-him.js';
 import { sceneBeats } from '../src/media/beats.js';
+import { openingSeconds } from '../src/content/editor-plan.js';
+import { nowIso } from '../src/core/util.js';
 import { fingerprintFixes, renderSettings, titleIn, titleMost, titleSpan } from '../src/media/render.js';
 
 const scene = (id, over = {}) => ({ id, role: 'explanation', narration: 'Aaj ki baat yahi hai doston.', visual: { type: 'title', headline: 'Aaj ki baat' }, delivery: { cue: 'Stress "yahi" in this line.' }, claimIds: [], ...over });
@@ -72,6 +75,20 @@ test('a clip that opens the video: Edit has the title after it, as the video, an
   assert.deepEqual(inEdit({ ...his, coldOpen: null }).busy, [[0, 75]], 'he switched it off');
   assert.deepEqual(inEdit(his, {}, { production: { coldOpen: 'off' } }).busy, [[0, 75]], 'or off in Setup');
   assert.deepEqual(inEdit({ ...his, generation: SCRIPT.generation }, { coldOpen: 3 }), { busy: [[0, 150]], splits: [] }, 'a video from a script as before');
+});
+
+test('the plan knows the clip that opens the video before his takes are joined for the first time too', () => {
+  const db = freshDb('recording-title-first');
+  const settings = settingsFor(db);
+  db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, created_at) VALUES ('ast_stock', 'stock_video', ?, 'clip.mp4', 'x', 'user_upload', 'owned', ?)", fileURLToPath(import.meta.url), nowIso());
+  const words = 'Aaj ki baat yahi hai doston.'.split(' ').map((text, i) => ({ text, start: i * 0.5, end: i * 0.5 + 0.4 }));
+  const line = { id: 'l1', sceneId: 'hook', text: SCENES[0].narration, start: 0, end: 4 };
+  const plan = { edit: { lines: [line], words, markers: [4], seconds: 8 }, geometry: { segments: [], shifts: {} } };
+  const joined = { ...HIS, takePlan: { engine: 'lines', lines: [] }, scenes: [SCENES[0], scene('p1', { broll: { kind: 'stock', assetId: 'ast_stock' } })] };
+  const { mode: _mode, assetId: _assetId, ...presenter } = joined.presenter;
+  const seconds = openingSeconds(db, settings, joined, plan);
+  assert.ok(seconds >= 1, String(seconds));
+  assert.equal(openingSeconds(db, settings, { ...joined, presenter }, plan), seconds);
 });
 
 test('his recording shows only the pop-ups he asked for, and keeps no room over his head for others', () => {
