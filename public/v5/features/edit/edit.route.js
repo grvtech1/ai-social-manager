@@ -53,7 +53,7 @@ import { createEffects } from './fx.route.js';
 import { createCapSound } from './capsound.route.js';
 import { rollApi } from './roll.door.js';
 import { createRollPart, rollWait } from './roll.route.js';
-import { MAX_COMMANDS } from './roll.plan.model.js';
+import { mostAtOnce } from './roll.plan.model.js';
 import { captionStyle, lookCommand as captionLook } from './cap.model.js';
 import { effectsHead } from './fx.tags.view.js';
 import { createChanges } from './changes.route.js';
@@ -412,7 +412,7 @@ export async function mount(view, route) {
   const wire = (command, refused = (text) => cut.say(text, { k: place ?? ui.focusLine })) => {
     try {
       const list = [command].flat().flatMap((c) => rolls.wire(c));
-      if (list.length > MAX_COMMANDS) throw new Error(E.tooManyParts);
+      if (list.length > mostAtOnce(list)) throw new Error(E.tooManyParts);
       return list;
     } catch (err) { refused(err.message); return null; }
   };

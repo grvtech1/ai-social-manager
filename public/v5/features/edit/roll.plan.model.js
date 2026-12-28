@@ -7,6 +7,8 @@ import { ROLL_ID } from './roll.model.js';
 
 export const TWO_TAKES = STRINGS.edit.twoTakes;
 export const MAX_COMMANDS = 12; // POST .../editor/commands
+/** How many of these go in one step: one word can stand in the captions of every sentence (src/content/edit-history.js). */
+export const mostAtOnce = (list) => (list.every((c) => c.type === 'caption.line') ? 200 : MAX_COMMANDS);
 const MAX_RANGES = 100; // words.cut
 const SAME_TIME = 1e-3; // doc.model.js
 

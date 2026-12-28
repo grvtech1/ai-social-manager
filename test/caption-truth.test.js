@@ -19,6 +19,7 @@ import { DOWN_40 } from '../src/db/migrations-down.js';
 import { addTake } from './first-edit-db-helpers.js';
 import { take } from './first-edit-helpers.js';
 import { recordingVideo } from './heard-words-helpers.js';
+import { morePlaces } from '../public/v5/features/edit/words.model.js';
 
 const OPENS = 'nimbora app aaj bahut kaam aata hai';
 const SAYS = ['maine kal nimbora se poora bill banaya', 'grahak ko paisa wapas turant milta hai', 'dukaan ka hisaab ab seedha hai', 'agle hafte phir milenge dosto'];
@@ -151,6 +152,20 @@ test('a number that gets a unit is not the same number, and a bare number teache
   const v = video();
   learnWords(v.db, v.contentId, { pairs: [{ heard: '20', right: '20k' }, { heard: '4 5', right: '4.5' }] });
   assert.deepEqual(pairsOf(v.db), []);
+});
+
+test('one word in more than twelve sentences is changed in all of them with one press and one Undo', () => {
+  const things = 'kaam bill paisa grahak hisaab phone app time market video awaaz kamra darwaza khidki kitaab'.split(' ');
+  const v = video(things.map((x) => `nimbora se ${x} bahut aasan hai`));
+  v.say(things[0], 'Nimbura se kaam bahut aasan hai.');
+  const { n, commands } = morePlaces({ lines: v.screen() }, v.line(things[0]).id);
+  assert.equal(n, 14);
+  v.all(commands);
+  const right = () => v.screen().filter((r) => /Nimbura/.test(r.text)).length;
+  assert.equal(right(), 15);
+  v.undo();
+  assert.equal(right(), 1, 'one Undo');
+  assert.throws(() => v.all(Array.from({ length: 201 }, () => commands[0])), /between 1 and 200/);
 });
 
 test('another name in place of his corrected one does not change what he taught', () => {
