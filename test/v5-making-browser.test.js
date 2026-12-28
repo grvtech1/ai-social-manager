@@ -141,7 +141,10 @@ test('from Edit to the finished video on Check', { skip, timeout: 870_000 }, asy
   });
 
   await t.test('it failed: the step and the reason in plain words, and one press goes on from there (keyboard only)', async () => {
-    await open(ids.broken);
+    await page.go('#/home', "document.querySelector('.hnow .acts a') !== null");
+    assert.match(await textOf(page, '.hnow h1'), /This video was not made\s+A page for every Sunday/, 'the first thing on Home');
+    await click(page, '.hnow .acts a');
+    await wait(`location.hash === '#/review/${ids.broken}' && document.querySelector('#mv-h') !== null`);
     assert.deepEqual(await card(), { title: M.title.failed, rows: 'done bad next next', black: ['Make it again'], white: ['Open the Edit screen'], bar: 3 });
     assert.equal(await textOf(page, '.mv-why'), 'What stopped it: This laptop has no room left on the disk. Free some space, then try again.');
     assert.doesNotMatch(await textOf(page, '#view'), /not ready to review|\bjob\b|\brender/i);

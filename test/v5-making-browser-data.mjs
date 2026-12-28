@@ -83,7 +83,8 @@ function checked(db, contentId) {
 
 /** The worker, one step at a time: begin() starts the next job of the queue, end() ends it as the app does (with a reason: it fails, as often as it may be tried). */
 export function worker(db) {
-  const handlers = { ...handlersFor({ db, settings: getSettings(db) }, { _join: (args) => joinedLines(db, args), _renderContent: ({ contentId }) => rendered(db, contentId) }), 'content.qc': ({ contentId }) => checked(db, contentId) };
+  const app = (stand) => handlersFor({ db, settings: getSettings(db) }, stand);
+  const handlers = { ...app({ _join: (args) => joinedLines(db, args), _renderContent: ({ contentId }) => rendered(db, contentId) }), 'content.qc': ({ contentId }) => checked(db, contentId) };
   let job = null;
   const begin = () => { job = claimNext(db, 'test', 3_600_000); return job?.type ?? null; };
   return {
@@ -95,8 +96,10 @@ export function worker(db) {
       db.run('UPDATE content_versions SET created_at = ? WHERE id = ?', ago(seconds + 60), currentVersion(db, job.payload.contentId).id);
     },
     async end(reason = '') {
-      if (reason) fail(db, job.id, new Error(reason));
-      else complete(db, job.id, (await handlers[job.type](job.payload, { job, log: () => {}, heartbeat: () => {} })) ?? null);
+      const stops = async () => { throw new Error(reason); };
+      const run = (reason ? app({ _join: stops, _renderContent: stops }) : handlers)[job.type](job.payload, { job, log: () => {}, heartbeat: () => {} });
+      if (reason) await run.catch((err) => fail(db, job.id, err));
+      else complete(db, job.id, (await run) ?? null);
       return getJob(db, job.id).status;
     },
     /** Until the finished video is there. */

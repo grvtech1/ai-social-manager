@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyEditorDraft, commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { makeVideo } from '../src/content/make-video.js';
-import { currentVersion, latestRender } from '../src/content/store.js';
+import { currentVersion, getItem, latestRender } from '../src/content/store.js';
 import { enqueue } from '../src/jobs/queue.js';
 import { PLAN_WAIT } from '../src/content/plan-approval.js';
 import { WORKING_NOW } from '../src/content/working.js';
@@ -101,16 +101,26 @@ test('a press while the join of the older look runs: that join is not started ag
   assert.deepEqual(kindsOf(v.db, v.id), ['takes.join succeeded', 'content.render queued']);
 });
 
+const noJoin = { _join: async () => { throw new Error('a take is gone'); } };
+
 test('a join that failed: a new press joins again, and only then the video is made', async () => {
   const v = recordingVideo();
-  const broken = handlersFor(v, { _join: async () => { throw new Error('a take is gone'); } });
+  const broken = handlersFor(v, noJoin);
   applied(v);
   await runNext(v.db, broken);
   assert.deepEqual(kindsOf(v.db, v.id), ['takes.join failed']);
+  assert.equal(getItem(v.db, v.id).state, 'failed', 'Home and Videos say that it was not made, as when its picture stops');
   assert.deepEqual(said(makeVideo(v.db, v.settings, v.id)), ['join', true]);
   assert.deepEqual(said(makeVideo(v.db, v.settings, v.id)), ['join', false], 'pressed twice');
   await runNext(v.db, handlersFor(v));
   assert.deepEqual(kindsOf(v.db, v.id), ['takes.join failed', 'takes.join succeeded', 'content.render queued']);
+});
+
+test('a join of the older look that failed leaves the video as it was', async () => {
+  const v = recordingVideo();
+  applied(v, OLDER);
+  await runNext(v.db, handlersFor(v, noJoin));
+  assert.deepEqual([kindsOf(v.db, v.id), getItem(v.db, v.id).state], [['takes.join failed'], 'scripted']);
 });
 
 test('a video that failed while it was made, and one whose checks failed: a new press starts exactly that again', async () => {

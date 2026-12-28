@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { freshDb, settingsFor } from './helpers.js';
 import { paths } from '../src/config.js';
-import { createContentItem, addVersion, currentVersion } from '../src/content/store.js';
+import { createContentItem, addVersion, currentVersion, getItem } from '../src/content/store.js';
 import { getIdea } from '../src/research/ideas.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { segmentUnits } from '../src/voice/segment-units.js';
@@ -481,6 +481,7 @@ test('picks that no longer fit the words: with make: full the join says so inste
       const job = await runNext(f.db, handlersFor({ db: f.db, settings: settingsFor(f.db) }));
       assert.deepEqual([job.status, job.result], make ? ['failed', null] : ['succeeded', { skipped: 'no_candidates' }]);
       if (make) assert.match(job.last_error, /voice takes you picked no longer fit the words/);
+      assert.equal(getItem(f.db, f.item.id).state, make ? 'failed' : 'scripted');
     } finally { f.db.close(); }
   }
 });

@@ -149,7 +149,7 @@ test('every place that queues a render is known: a new one must be guarded too',
   const found = fs.readdirSync(src, { recursive: true }).filter((f) => f.endsWith('.js'))
     .filter((f) => /type:\s*'content\.render'/.test(fs.readFileSync(path.join(src, f), 'utf8'))).map((f) => f.replaceAll('\\', '/')).sort();
   assert.deepEqual(found, [
-    'cloud/batches.js', 'content/approval-step.js', 'content/finished-reel.js', 'content/hook-apply.js', 'content/presenter-actions.js',
+    'cloud/batches.js', 'content/approval-step.js', 'content/finished-reel.js', 'content/hook-apply.js', 'content/make-queue.js', 'content/presenter-actions.js', // make-queue.js: asked by make-video.js, which looks at the plan first
     'content/produce.js', 'content/recording-route.js', 'jobs/handlers.js', 'media/screen-analyze.js', 'scripting/compare-script.js',
     'scripting/variants.js', 'web/api-cold-open.js', 'web/api-content.js',
   ]);

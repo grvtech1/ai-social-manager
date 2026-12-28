@@ -4,10 +4,11 @@ import { conflict } from '../core/errors.js';
 import { enqueue } from '../jobs/queue.js';
 import { assertReelFile, finishedReelOf, retryKeptReel } from './finished-reel.js';
 import { HOLD } from './hold-reasons.js';
-import { askFull, queuePicture, queueTakesJoin, queueVoiceJoin } from './make-queue.js';
+import { askFull, fullFollows, queuePicture, queueTakesJoin, queueVoiceJoin } from './make-queue.js';
 import { factsOf, finishedRender, mayBeMade, needOf } from './making.js';
 import { holdIfWaiting, waitingFor } from './presenter-actions.js';
 import { isRecordingOrigin } from './recording-origin.js';
+import { canTransition, transition } from './states.js';
 import { currentVersion, getItem } from './store.js';
 import { WORKING_NOW } from './working.js';
 
@@ -41,6 +42,19 @@ function running(db, { job, batch }) {
   if (['join', 'voice'].includes(job?.step)) askFull(db, job.id);
   if (job) return { make: job.step === 'check' ? 'video' : job.step, started: false };
   return batch ? { make: 'video', started: false } : null;
+}
+
+/**
+ * Runs a join. When one on the way to the finished video stops, the video was not made: it says so in every list, as when its picture stops
+ * (media/render.js). A join for the older look's quick copy leaves the video as it was.
+ */
+export async function joining(db, contentId, key, join) {
+  try {
+    return await join();
+  } catch (err) {
+    if (fullFollows(db, key) && canTransition(getItem(db, contentId).state, 'failed')) transition(db, contentId, 'failed', { reason: `Joining the takes failed: ${String(err.message).slice(0, 160)}` });
+    throw err;
+  }
 }
 
 /** A file made outside the app is the video: its copy is made when that is all that is missing. Never an app video in its place. */

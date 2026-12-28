@@ -96,7 +96,7 @@ test('the join failed once (his recording could not be read): the next press sta
     fs.renameSync(v.file, `${v.file}.away`);
     assert.equal(press(v).make, 'join');
     await workOff(v);
-    assert.deepEqual([kindsOf(v.db, v.id), getItem(v.db, v.id).state], [['takes.join failed'], 'scripted']);
+    assert.deepEqual([kindsOf(v.db, v.id), getItem(v.db, v.id).state], [['takes.join failed'], 'failed']);
     fs.renameSync(`${v.file}.away`, v.file);
     const again = press(v);
     assert.deepEqual([again.unchanged, again.make, again.started], [true, 'join', true]);
