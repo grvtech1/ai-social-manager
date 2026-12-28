@@ -137,13 +137,13 @@ test('already handled means no new overrides, revision, history, audit marker or
   assert.deepEqual(cleanupReport(f.db), { total: 0, kept: 0, changed: 0, undone: 0, keptPct: null });
 });
 
-test('only the extra pause between 0.36 and 0.504 seconds in the split layout counts at scale 1.4', () => {
+test('only the extra pause between 0.36 and 0.504 seconds over his face counts at scale 1.4', () => {
   const f = recordingVideo(cleanWords());
-  commandEditorDraft(f.db, f.id, f.draft.rev, { type: 'pauses.set', broll: 1.4 });
+  commandEditorDraft(f.db, f.id, f.draft.rev, { type: 'pauses.set', face: 1.4 });
   const { draft, summary } = clean(f);
   assert.deepEqual(summary, { ...emptySummary, pausesShortened: 1 });
   assert.deepEqual(draft.history.at(-1).commandKinds, ['pauses.set']);
-  assert.equal(draft.project.package.takePlan.pauseScales.broll, 1);
+  assert.equal(draft.project.package.takePlan.pauseScales.face, 1);
 });
 
 test('an undo survives closing without Apply, redo clears it, Apply counts it exactly once', () => {
@@ -170,7 +170,7 @@ for (const mode of ['nothing', 'words', 'voice', 'pauses']) {
   test('summary matches actual join and render changes for ' + mode, async () => {
     const f = recordingVideo(mode === 'words' ? undefined : cleanWords());
     if (mode === 'voice') f.settings = { ...f.settings, production: { ...f.settings.production, cleanup: { enabled: false } } };
-    if (mode === 'pauses') commandEditorDraft(f.db, f.id, f.draft.rev, { type: 'pauses.set', broll: 1.4 });
+    if (mode === 'pauses') commandEditorDraft(f.db, f.id, f.draft.rev, { type: 'pauses.set', face: 1.4 });
     const before = await effect(f, getEditorDraft(f.db, f.id).project.package);
     const { draft, summary } = clean(f);
     const after = await effect(f, draft.project.package);

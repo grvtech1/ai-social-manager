@@ -167,7 +167,7 @@ test('the 60 s fixture: "N pauses and fillers (S s), up to 3 inserts" and Undo r
     assert.ok(summary.inserts <= MAX_AI_INSERTS);
     if (words !== STEPS) {
       assert.equal(summary.cuts, words === FILLED ? 2 : 0);
-      assert.equal(summary.pauses, 3); // 1.0 s, 0.9 s and 1.2 s between kept sentences; the 1.0 s after the false start is not kept
+      assert.equal(summary.pauses, 11); // every one over 0.36 s between kept words (a recording is joined with the short pauses); the 1.0 s after the false start is not kept
     }
     const cards = (draft.project.package.editSettings?.inserts ?? []).map((i) => `"${i.text}" on ${i.fromWord}-${i.toWord}`).join(', ') || 'none';
     if (summary.cuts + summary.inserts === 0) {

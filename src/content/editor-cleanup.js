@@ -6,28 +6,30 @@ import { aiFirstPass } from './ai-edit-batch.js';
 import { cleanupPending } from './cleanup-results.js';
 import { keptLinesOf, isCutIn, wordCutsOf } from './edit-words.js';
 import { pauseScalesOf, pauseModes } from './story-plan.js';
+import { pauseRulesOf } from './pause-rule.js';
+import { currentVersion } from './store.js';
 import { scaledRules } from '../edit/cut.js';
 import { findPauses } from '../edit/fillers.js';
 import { conflict } from '../core/errors.js';
 
 // Count newly shortened gaps only, on the same kept words and layout for both scales.
-function extraPauses(words, lines, cuts, mode, modes, scales) {
+function extraPauses(words, lines, cuts, mode, modes, scales, base) {
   if (scales[mode] <= 1) return 0;
   const subset = lines.filter(line => modes[line.sceneId] === mode);
   const gaps = rules => findPauses(words, subset, rules[mode], cuts);
-  return gaps(scaledRules()).length - gaps(scaledRules(scales)).length;
+  return gaps(scaledRules(1, base)).length - gaps(scaledRules(scales, base)).length;
 }
 
-function takeChanges(db, id, plan, takeId, modes, scales) {
+function takeChanges(db, id, plan, takeId, modes, scales, base) {
   const lines = keptLinesOf(plan, takeId);
   const { words } = mainTake(db, id, lines);
   const prior = wordCutsOf(plan, takeId);
-  const { commands } = aiFirstPass({ takeId, words, lines, rules: scaledRules(scales).face });
+  const { commands } = aiFirstPass({ takeId, words, lines, rules: scaledRules(scales, base).face });
   const ranges = commands.find(c => c.type === 'words.cut')?.ranges ?? [];
   const already = isCutIn(prior);
   const proposed = isCutIn(ranges);
   const count = words.filter((_, i) => proposed(i) && !already(i)).length;
-  const pauses = mode => extraPauses(words, lines, [...prior, ...ranges], mode, modes, scales);
+  const pauses = mode => extraPauses(words, lines, [...prior, ...ranges], mode, modes, scales, base);
   return { commands: count ? commands : [], count, face: pauses('face'), broll: pauses('broll') };
 }
 
@@ -37,7 +39,8 @@ function cleanupBatch(db, settings, id, pkg) {
   if (plan?.engine !== 'lines' || !lines.length) throw conflict('Your recording needs words and a kept sentence first.');
   const scales = pauseScalesOf(plan, settings);
   const modes = scales.face > 1 || scales.broll > 1 ? pauseModes(db, settings, pkg) : {};
-  const takes = [...new Set(lines.map(l => l.takeId))].map(t => takeChanges(db, id, plan, t, modes, scales));
+  const base = pauseRulesOf(db, pkg, currentVersion(db, id));
+  const takes = [...new Set(lines.map(l => l.takeId))].map(t => takeChanges(db, id, plan, t, modes, scales, base));
   const count = key => takes.reduce((n, take) => n + take[key], 0);
   const face = count('face');
   const broll = count('broll');

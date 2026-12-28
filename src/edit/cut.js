@@ -17,6 +17,8 @@ export const RULES = Object.freeze({
   face: Object.freeze({ long: 0.8, keep: 0.3, fillGap: 0.8 }),
   broll: Object.freeze({ long: 0.36, keep: 0.22, fillGap: 0.3 }),
 });
+/** The short pauses over his face too: a video made from his recording (src/content/pause-rule.js). */
+export const TIGHT_RULES = Object.freeze({ face: RULES.broll, broll: RULES.broll });
 const LEAD = 0.03;
 const TAIL_MIN = 0.06;
 const TAIL_MAX = 0.25;
@@ -27,12 +29,12 @@ const LONG_EXTRA = 0.5; // s: inside a line, extra sound this long is cut even w
 
 /**
  * The pause rules with the kept pauses (and what counts as long) scaled (0.6–1.4): his learned pauses. `k` is one
- * number for both layouts, or { face, broll } each on its own (a layout not named stays at 1).
+ * number for both layouts, or { face, broll } each on its own (a layout not named stays at 1); `base`: RULES or TIGHT_RULES.
  */
-export function scaledRules(k = 1) {
+export function scaledRules(k = 1, base = RULES) {
   const clamp = (x) => Math.min(1.4, Math.max(0.6, Number(x) || 1));
   const scaleOf = (mode) => clamp(k !== null && typeof k === 'object' ? k[mode] : k);
-  return Object.fromEntries(Object.entries(RULES).map(([mode, r]) => {
+  return Object.fromEntries(Object.entries(base).map(([mode, r]) => {
     const s = scaleOf(mode);
     return [mode, { long: r.long * s, keep: r.keep * s, fillGap: r.fillGap }];
   }));

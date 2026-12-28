@@ -6,6 +6,7 @@ import { commandsEditorDraft, getEditorDraft, undoEditorDraft } from './edit-dra
 import { currentVersion, getItem } from './store.js';
 import { isRecordingItem } from './recording-start.js';
 import { pauseScalesOf } from './story-plan.js';
+import { pauseRulesOf } from './pause-rule.js';
 import { insideLine } from './edit-words.js';
 import { MAX_WORD_INDEX } from './edit-project.js';
 import { AI_PASS_KIND, AI_UNDO_KIND, aiFirstPass, aiPassState, undoAiCommands } from './ai-edit-batch.js';
@@ -66,7 +67,8 @@ export function runAiPass(db, settings, id, rev) {
   const { draft, entries, cursor } = openDraft(db, id, rev);
   if (aiPassState(entries, cursor).state === 'applied') throw conflict('The AI first pass already ran on this edit. Use "Undo AI edit" to take it back.');
   if (draft.dirty) throw conflict('Apply or reset your changes before the AI first pass.');
-  const base = currentVersion(db, id).package;
+  const version = currentVersion(db, id);
+  const base = version.package;
   if (base.takePlan?.wordCuts?.length || base.editSettings?.inserts?.length) throw conflict('This video already has word cuts or inserts, so the AI first pass does not run on it.');
   const plan = draft.project.package.takePlan;
   const kept = (plan?.lines ?? []).filter((l) => l.status === 'kept' && l.takeId);
@@ -74,7 +76,7 @@ export function runAiPass(db, settings, id, rev) {
   const { takeId, words } = mainTake(db, id, kept);
   const { scenes, transcript } = directorInput(words, kept.filter((l) => l.takeId === takeId));
   const { commands, summary, why } = aiFirstPass({
-    takeId, words, lines: plan.lines, rules: scaledRules(pauseScalesOf(plan, settings).face).face,
+    takeId, words, lines: plan.lines, rules: scaledRules(pauseScalesOf(plan, settings).face, pauseRulesOf(db, draft.project.package, version)).face,
     proposals: settings.production.editorCards ? proposeInstances(scenes, transcript) : [], // no card that would not be in the video
   });
   if (!commands.length) return { draft, summary };

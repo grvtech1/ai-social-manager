@@ -7,6 +7,7 @@ import { followVersion, refusalOf } from './draft-follow.js';
 import { makeUnchanged, startNext } from './make-video.js';
 import { editorSourcePackage } from './editor-source.js';
 import { beforeFirstJoin, editorSource } from './editor-source.js';
+import { withPauseRule } from './pause-rule.js';
 import { savedTranscript } from '../media/transcript.js';
 import { getSettings } from '../core/settings.js';
 import { applyTranscriptAligned } from '../cloud/align-hindi.js';
@@ -457,10 +458,12 @@ function assertEditableState(db,id) {
   const item = getItem(db,id);
   if (DRAFT_REFUSED_STATES.includes(item.state)) throw conflict(`This video is ${item.state}`, 'Create a separate editable video instead of replacing this publication.');
 }
+/** Whether an edit changed what its takes are joined from. */
+const takesChanged = (previous, pkg) => canonicalJson(previous.takePlan ?? null) !== canonicalJson(pkg.takePlan ?? null)
+    || canonicalJson(previous.scenes.map(s => ({ id:s.id, narration:s.narration, layout:s.layout, shot:s.shot }))) !== canonicalJson(pkg.scenes.map(s => ({ id:s.id, narration:s.narration, layout:s.layout, shot:s.shot })));
 function enqueueApplied(db, settings, previous, version,{forceJoin=false,full=false}={}) {
   const pkg = version.package;
-  const takeChanged = canonicalJson(previous.takePlan ?? null) !== canonicalJson(pkg.takePlan ?? null)
-    || canonicalJson(previous.scenes.map(s => ({ id:s.id, narration:s.narration, layout:s.layout, shot:s.shot }))) !== canonicalJson(pkg.scenes.map(s => ({ id:s.id, narration:s.narration, layout:s.layout, shot:s.shot })));
+  const takeChanged = takesChanged(previous, pkg);
   const presenter = pkg.presenter?.assetId ? db.get('SELECT meta_json FROM assets WHERE id = ?', pkg.presenter.assetId) : null;
   const mustJoin = Boolean(pkg.takePlan && (takeChanged||forceJoin||beforeFirstJoin(pkg)) && (parseJson(presenter?.meta_json,{}).joinedFrom || pkg.takePlan.points.some(p => p.takeId)));
   return startNext(db,settings,version,{join:mustJoin,full});
@@ -478,7 +481,9 @@ export function applyEditorDraft(db,settings,id,rev,{make=null}={}) {
     assertNoMutatingJob(db,id);
     assertMusic(db,id,draft.project.package.editSettings?.music);
     const anchored = withAnchoredLegacyCues(db, previous, draft.project.package); // old captions that map exactly get their anchor now
-    const nextPackage = withChangedFiles(db, previous.package, anchored, id); // a replaced clip brings its own credit
+    const edited = withChangedFiles(db, previous.package, anchored, id); // a replaced clip brings its own credit
+    // The pause rule is written down with an edit that is joined again; with any other it would ask for a join of its own.
+    const nextPackage = takesChanged(previous.package, edited) ? withPauseRule(db, edited, previous) : edited;
     // A previous editor join is derived media for its immutable version. Carry it into the next
     // package when the owner changed only visual/audio controls, never their selected take plan.
     const previousNeedsJoin=Boolean(db.get("SELECT id FROM jobs WHERE type='takes.join' AND json_extract(payload_json,'$.editorVersionId')=? LIMIT 1",previous.id));

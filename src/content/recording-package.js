@@ -180,7 +180,7 @@ export function packageFromRecording(pkg, { takeId, words, sentences }) {
     hooks: hooksOf(all[0].text),
     recommendedHook: 0,
     scenes,
-    takePlan: { ...plan, lineChoices },
+    takePlan: { ...plan, pauseRule: 'tight', lineChoices },
   };
 }
 
@@ -295,6 +295,6 @@ export function packageFromTakes(pkg, { takes, edit }) {
     hooks: hooksOf(ordered.find((l) => l.state !== 'out').text),
     recommendedHook: 0,
     scenes,
-    takePlan: { ...plan, by: edit.answered ? BY_MODEL : BY_RULES, lineChoices, ...(marks.length ? { marks } : {}), ...(cuts.length ? { cuts } : {}), ...(tellings.length ? { tellings } : {}) },
+    takePlan: { ...plan, by: edit.answered ? BY_MODEL : BY_RULES, pauseRule: 'tight', lineChoices, ...(marks.length ? { marks } : {}), ...(cuts.length ? { cuts } : {}), ...(tellings.length ? { tellings } : {}) },
   };
 }

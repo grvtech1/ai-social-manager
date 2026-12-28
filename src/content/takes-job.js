@@ -29,6 +29,7 @@ import { romaniseToken } from '../media/romanise.js';
 import { ffmpeg, probe } from '../media/ffmpeg.js';
 import { ASR_SOURCE, TRANSCRIPT_CLOCK, alignedTimesOf, romanisedWords, soundArgs, transcribeOnKaggle } from '../cloud/asr-kaggle.js';
 import { LINES_ENGINE, MAX_STORY_WORDS, decisionsOf, planStoryJoin, storedGeometry, storyPlan, undecided } from './story-plan.js';
+import { withPauseRule } from './pause-rule.js';
 import { isFirstEdit, isRecordingOrigin } from './recording-package.js';
 import { carryWordEdits } from './word-edits-carry.js';
 import { transcriptShift } from '../edit/levels.js';
@@ -331,7 +332,7 @@ async function planLines({ db, contentId, pkg, startVersion, log }) {
   assertUnchanged(db, contentId, startVersion, 'The script changed while the takes were being chosen: choose them again');
   // His pace and pauses for this video stay with it when the takes are chosen again; a first edit also keeps where each
   // line was said and what was cut, asked and kept.
-  const stays = ['speed', 'pauseScale', 'pauseScales', ...(first ? ['by', 'lineChoices', 'marks', 'cuts', 'tellings'] : [])];
+  const stays = ['speed', 'pauseScale', 'pauseScales', 'pauseRule', ...(first ? ['by', 'lineChoices', 'marks', 'cuts', 'tellings'] : [])];
   const keep = Object.fromEntries(stays.filter((k) => pkg.takePlan?.[k] !== undefined).map((k) => [k, pkg.takePlan[k]]));
   const takePlan = { ...plan, ...keep };
   // His word cuts and inserts stay where the take's words are the same; the rest are dropped and named (word-edits-carry.js).
@@ -428,7 +429,8 @@ const MAX_MARKERS = 20;
  * transcript, each point's start and where the picture cuts. Its pauses are already his edit: the render does not
  * tighten them again. Returns { assetId, seconds, segments, matched, pieces, ... }.
  */
-async function joinLines({ db, settings, contentId, pkg, editorVersionId = null, renderLimits = null, log }) {
+async function joinLines({ db, settings, contentId, pkg: saved, editorVersionId = null, renderLimits = null, log }) {
+  const pkg = withPauseRule(db, saved);
   const takeRows = Object.fromEntries(takesOf(db, contentId).map((t) => [t.id, t]));
   const { story, edit, shifts, geometry } = await planStoryJoin({ db, settings, pkg, takeRows, transcriptOf: savedTranscript, log });
   const id = newId('ast');
@@ -453,6 +455,7 @@ async function joinLines({ db, settings, contentId, pkg, editorVersionId = null,
       madeAt: nowIso(),
       engine: LINES_ENGINE,
       tight: true,
+      ...(pkg.takePlan.pauseRule ? { pauseRule: pkg.takePlan.pauseRule } : {}), // which pauses it has (pause-rule.js)
       speed: edit.speed,
       // The cut geometry (an editor insert is placed on it later, src/edit/insert-spans.js): each part's source frames and
       // kept-word core, and each take's shift from its transcript clock to the file's. An older clip has neither.

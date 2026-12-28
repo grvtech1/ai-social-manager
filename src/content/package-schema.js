@@ -260,6 +260,8 @@ export const takePlanSchema = z.object({
   pauseScale: z.number().min(0.6).max(1.4).optional(),
   // ...and over his face or over B-roll on their own (each omitted = pauseScale).
   pauseScales: z.object({ face: z.number().min(0.6).max(1.4).optional(), broll: z.number().min(0.6).max(1.4).optional() }).strict().optional(),
+  // Which pauses a video made from his recording is joined with, before those scales (pause-rule.js); omitted = read from its clip.
+  pauseRule: z.enum(['tight', 'loose']).optional(),
   // Editor decisions belong to this package, never to an original take's asset metadata.
   takeExcludes: z.array(z.object({ takeId: text(60), ranges: z.array(z.object({ from: z.number().min(0).max(36000), to: z.number().min(0).max(36000) }).strict().refine(r => r.to > r.from, 'An exclusion must end after it starts')).max(100) }).strict()).max(30).optional(),
   lineChoices: z.array(z.object({ lineId: text(60), takeId: text(60), start: z.number().min(0).max(36000), end: z.number().min(0).max(36000) }).strict().refine(r => r.end > r.start, 'A line choice must end after it starts')).max(RECORDING_LIMITS.lines).optional(),

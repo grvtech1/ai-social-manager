@@ -120,19 +120,19 @@ function markersOf(order, { lines, cut, segments, words }) {
  * the transcripts' clocks (choose.js); takes: { [takeId]: { words: [{ text, start, end }] (transcript clock), offset
  * (s from the transcript's clock to the file's), levels (10 ms dB, file clock) } }; modeOfScene(sceneId): 'face' |
  * 'broll'; sceneOrder: the script's scene ids in order; pauseScale: his learned pauses, one number or { face, broll }
- * (cut.js scaledRules); speedRanges: parts he chose to play faster ([{ takeId, from, to, speed }], transcript clock,
+ * (cut.js scaledRules), on pauseRules (RULES or TIGHT_RULES); speedRanges: parts he chose to play faster ([{ takeId, from, to, speed }], transcript clock,
  * speed-ranges.js): their parts play at their own speed instead of the pace. Returns { segments: [{ takeId, in, out,
  * f0, f1, frames, lineId, sceneId, speed?, speedSeam? }] (file clock), words: [{ text, start, end }], lines: [{ id,
  * sceneId, text, start, end }], markers (where each point after the first starts), cuts (where the picture cuts: never
  * at a speed seam), seconds, speed, pieces: [what each piece's cutting did] } — times on the joined clip's clock.
  */
-export function buildEdit({ plan, takes, modeOfScene = () => 'face', sceneOrder = null, gap = GAP.inPoint, pointGap = GAP.newPoint, speed = 1, pauseScale = 1, speedRanges = null }) {
+export function buildEdit({ plan, takes, modeOfScene = () => 'face', sceneOrder = null, gap = GAP.inPoint, pointGap = GAP.newPoint, speed = 1, pauseScale = 1, pauseRules = RULES, speedRanges = null }) {
   const pace = Math.min(SPEED.max, Math.max(SPEED.min, Number(speed) || 1));
-  const rules = scaledRules(pauseScale);
+  const rules = scaledRules(pauseScale, pauseRules);
   // Each layout's scale as clamped: the pauses between pieces follow the layout a piece ends on.
   const scaleOf = (sceneId) => {
     const mode = modeOfScene(sceneId) === 'broll' ? 'broll' : 'face';
-    return rules[mode].keep / RULES[mode].keep;
+    return rules[mode].keep / pauseRules[mode].keep;
   };
   const lineById = new Map(plan.lines.map((l) => [l.id, l]));
   const gates = Object.fromEntries(Object.entries(takes).map(([id, t]) => [id, speechGate(t.levels)]));

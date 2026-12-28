@@ -14,6 +14,8 @@ import { fittingSpeedRanges } from '../edit/speed-ranges.js';
 import { takeLevels, transcriptShift } from '../edit/levels.js';
 import { keptCores } from '../edit/insert-spans.js';
 import { sceneLayouts } from '../media/render.js';
+import { withHisTakes } from './editor-source.js';
+import { pauseRulesOf } from './pause-rule.js';
 import { invalid, notFound } from '../core/errors.js';
 import { nowIso } from '../core/util.js';
 
@@ -152,10 +154,10 @@ export function pauseScalesOf(takePlan, settings) {
 
 /**
  * The pause rule for each point: 'broll' where B-roll covers his face (half screen, or a full-screen cutaway after
- * the hook), 'face' where his face fills the screen.
+ * the hook), 'face' where his face fills the screen. A recording that is not joined yet has him on the screen too.
  */
 export function pauseModes(db, settings, pkg) {
-  const layouts = sceneLayouts(db, settings, pkg);
+  const layouts = sceneLayouts(db, settings, withHisTakes(pkg));
   return Object.fromEntries(pkg.scenes.map((s, i) => [s.id, layouts[i] === 'split' || (s.shot === 'cutaway' && !(i === 0 && s.role === 'hook')) ? 'broll' : 'face']));
 }
 
@@ -216,7 +218,7 @@ export async function planStoryJoin({ db, settings, pkg, takeRows, transcriptOf,
   const pauseScale = scales.face === scales.broll ? scales.face : scales;
   // His chosen parts at their own speed (editor `speed.range`): each replaces the pace for its part.
   const speedRanges = fittingSpeedRanges(pkg.takePlan?.speedRanges, savedWords);
-  const edit = buildEdit({ plan: asCut, takes, modeOfScene: (id) => modes[id] ?? 'face', sceneOrder: pkg.scenes.map((s) => s.id), gap: settings.aiEdit?.gapSeconds, pointGap: settings.aiEdit?.pointGapSeconds, speed, pauseScale, speedRanges });
+  const edit = buildEdit({ plan: asCut, takes, modeOfScene: (id) => modes[id] ?? 'face', sceneOrder: pkg.scenes.map((s) => s.id), gap: settings.aiEdit?.gapSeconds, pointGap: settings.aiEdit?.pointGapSeconds, speed, pauseScale, pauseRules: pauseRulesOf(db, pkg), speedRanges });
   const cores = keptCores(edit.segments, savedWords, shifts);
   const geometry = { segments: edit.segments.map((s, k) => ({ ...s, ...cores[k] })), speed: edit.speed, shifts };
   // His cut words are marked on the lines they were cut from, so the captions leave them out too.
