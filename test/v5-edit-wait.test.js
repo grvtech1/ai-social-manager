@@ -9,6 +9,7 @@ import { screenState } from '../public/v5/features/edit/edit.data.js';
 import { buildVideos } from '../public/v2/shared/status-model.js';
 import { oneItem } from '../public/v5/features/home/next.model.js';
 import { wordsOf } from '../public/v5/features/home/now.view.js';
+import { filmed, reasonOf } from './heard-here-helpers.js';
 
 const NOW = Date.parse('2026-12-28T10:00:00.000Z');
 const THREE = [{ seconds: 60.4 }, { seconds: 83 }, { seconds: 69.6 }];
@@ -57,6 +58,13 @@ test('nothing runs: the second step says why, with the button it names, and noth
   assert.match(out, /data-find>Find my words</);
   assert.ok(!plain(out).includes(CLOSE));
   assert.match(plain(page(answer(null))), /The app has not listened to your files yet\./);
+});
+
+test('what the app wrote when the video was made is no reason: the job says why, or that nothing has started', () => {
+  const reason = reasonOf(filmed());
+  assert.ok(reason, 'a new recording has one');
+  assert.deepEqual(said(answer({ status: 'failed', error: 'The disk is full' }), { reason })[1], ['stop', 'Finding your words did not finish: The disk is full. Press Find my words to try again.']);
+  assert.deepEqual(said(answer({ status: 'cancelled' }), { reason })[1], ['stop', 'The app has not listened to your files yet.']);
 });
 
 test('the page: three steps as a list, the one that goes on marked, and he may close the page while the app works', () => {

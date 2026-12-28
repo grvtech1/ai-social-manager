@@ -15,6 +15,7 @@ import { clockText } from './clock.model.js';
 const MINUTE = 60_000;
 const SOON_MS = 30_000; // closer than this, or already past: "soon", never "about 1 minute"
 const GENERAL = /^Transcription did not finish\./; // the video's reason that names no cause (src/content/recording-route.js): the job may know one
+const NEW = 'A new video from your recording'; // what the server writes when it makes the video (src/content/recording-start.js): no reason at all
 const sentence = (s) => (/[.!?]$/.test(String(s).trim()) ? String(s).trim() : `${String(s).trim()}.`);
 const minutesTo = (when, now) => minutesText(Math.max(1, Math.round((Date.parse(when) - now) / MINUTE)));
 
@@ -36,7 +37,8 @@ export function outcomeOf({ response, now = Date.now(), truth = null }) {
 export const startsLater = (job, now = Date.now()) => job?.status === 'queued' && Boolean(job.startsAt) && Date.parse(job.startsAt) - now > SOON_MS;
 
 /** The sentence of the waiting page: what the video's jobs and its own reason say now, or `none`. `jobs` is the takes answer's `jobs` (a job: { status, error, result, startsAt }). */
-export function waitingText({ jobs, reason = '', now = Date.now(), none = UP.notStarted }) {
+export function waitingText({ jobs, reason: told = '', now = Date.now(), none = UP.notStarted }) {
+  const reason = told === NEW ? '' : told;
   const job = jobs?.transcribe ?? null;
   if (job?.status === 'running') return UP.running;
   if (job?.status === 'queued') return startsLater(job, now) ? fmt(UP.queued, { minutes: minutesTo(job.startsAt, now) }) : UP.queuedSoon;
