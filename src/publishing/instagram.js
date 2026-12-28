@@ -365,7 +365,7 @@ function isClearNo(r) {
  * Publish an image carousel step by step: one container per picture (image_url, is_carousel_item), one CAROUSEL
  * container with the children and caption, then media_publish. `state` ({ items, carouselId, sendingAt, mediaId }) is saved by
  * the caller after each step, so a crash resumes without a second carousel or a second publish. `sendingAt` is the mark "it may be live": saved just
- * before media_publish, back to what it was only after a clear no (null: no try ever got that far). Instagram fetches each
+ * before media_publish, back to what it was only after a clear no or when nothing left this PC (null: no try ever got that far). Instagram fetches each
  * picture from its public link (JPEG) when the item container is made. `aiLabel` asks for the "AI info" label: Meta takes
  * it on the carousel container only (changelog, 16 Dec 2026). `beforeSend`: the caller's last look, asked only once
  * Instagram says that the carousel is ready and not published; what it throws stops the send.
@@ -392,10 +392,11 @@ export async function instagramPublishCarousel({ token, userId, version, imageUr
   if (!s.mediaId) {
     const code = await waitContainer({ token, version, containerId: s.carouselId, what: 'the carousel', shouldAbort });
     if (code === 'PUBLISHED') {
+      s = { ...s, sendingAt: s.sendingAt ?? new Date().toISOString() };                      // live, whatever becomes of the search
+      await onState(s);
       const found = await instagramFindRecent({ token, version, userId, caption, sinceIso: s.createdAt ?? new Date(Date.now() - 2 * 3600_000).toISOString() });
       if (!found) {
         // Live already, but not found by its caption yet: never publish the same carousel a second time.
-        await onState({ ...s, sendingAt: s.sendingAt ?? new Date().toISOString() });
         throw new IntegrationError('Instagram says this carousel is already published, but the post was not found yet. Check your Instagram profile and mark it posted.', { details: { alreadyPublished: true, carouselId: s.carouselId } });
       }
       s = { ...s, mediaId: found.id };
@@ -410,7 +411,10 @@ export async function instagramPublishCarousel({ token, userId, version, imageUr
     const before = s;
     s = { ...s, sendingAt: s.sendingAt ?? new Date().toISOString() };
     await onState(s);
-    const r = await request(`${GRAPH}/${version}/${userId}/media_publish`, { method: 'POST', body: qs({ creation_id: s.carouselId }) });
+    const r = await request(`${GRAPH}/${version}/${userId}/media_publish`, { method: 'POST', body: qs({ creation_id: s.carouselId }) }).catch(async (err) => {
+      if (err.details?.notSent) await onState(before);                                     // no connection: nothing left this PC
+      throw err;
+    });
     if (!r.ok || !r.json?.id) {
       const err = graphError(r, 'carousel publish');
       if (isClearNo(r)) await onState(before);                                             // the doubt of an earlier try stays

@@ -91,7 +91,8 @@ test('the names in the note stand on the screens of each look', async (t) => {
   for (const name of ['>Flag…<', "'Evidence'", "'active'"]) assert.ok(old.includes(name), name);
   const shown = placeNames(changed);
   assert.ok(shown.includes(`on Ideas, under ${IDEAS.tabs.topics}, open the story and press "${IDEAS.story.unflag}" beside the source`), shown);
-  assert.doesNotMatch(shown, /→|Flag…/);
+  assert.match(shown, /if the story is no longer listed: in the older app, under Ideas, More tools, Evidence/);
+  assert.doesNotMatch(shown, /→/);
   assert.equal(pictureModel({ id: 'p', state: 'review', lastError: changed }).why, shown, 'the page of the post says it so');
   assert.match(plainError(changed).tryThis, /Ideas, More tools, Evidence.*"Flag…"/);
   w.web.status = 404;

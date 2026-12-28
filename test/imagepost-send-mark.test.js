@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, settingsFor } from './helpers.js';
 import { addApprovedPost, connectFacebook } from './fb-post-helpers.js';
+import { withJobContext } from '../src/core/job-context.js';
 import { saveAccount } from '../src/publishing/oauth.js';
 import { publishImagePostFacebook, publishImagePostInstagram } from '../src/imageposts/jobs.js';
 import { approveImagePost, getImagePost, markPosted, rejectImagePost, setIgState, updateCaption } from '../src/imageposts/store.js';
@@ -27,7 +28,7 @@ async function world(t, name, { state = NEVER_SENT, kind = 'news' } = {}) {
   const sources = [{ id: 's1', url: 'https://example.com/a', publisher: 'Example', title: 'A page', evidenceId: 'ev_1' }];
   db.run('UPDATE image_posts SET kind = ?, spec_json = ? WHERE id = ?', kind, JSON.stringify({ ...post.spec, kind, sources }), post.id);
   if (state) setIgState(db, post.id, state);
-  const ig = { status: 'FINISHED', sent: [], made: 0, answer: () => json({ id: 'media1' }), at: () => {} };
+  const ig = { status: 'FINISHED', sent: [], made: 0, answer: () => json({ id: 'media1' }), search: () => json({ data: [] }), at: () => {} };
   t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
     const { host, pathname } = new URL(url);
     if (host !== 'graph.instagram.com') throw new Error(`test: no network (${host})`);
@@ -39,7 +40,7 @@ async function world(t, name, { state = NEVER_SENT, kind = 'news' } = {}) {
     if (options.method === 'POST') return json({ id: options.body.get('media_type') === 'CAROUSEL' ? `car_new${ig.made += 1}` : 'item' });
     if (pathname.endsWith('/content_publishing_limit')) { ig.at('quota'); return json({ data: [] }); }
     if (pathname.endsWith('/media1')) { ig.at('answered'); return json({ id: 'media1', permalink: 'https://www.instagram.com/p/TEST1/' }); }
-    if (pathname.endsWith('/media')) return json({ data: [] });
+    if (pathname.endsWith('/media')) return ig.search();
     return json({ status_code: ig.status });
   });
   const base = { db, settings, postId: post.id, secrets: { has: () => false, get: async () => null }, wait: async () => {} };
@@ -148,6 +149,50 @@ test('an answer that is no clear no keeps the doubt; a clear no takes it away', 
   assert.equal(w.get().igState?.carouselId, undefined);
 });
 
+test('no internet at the very send: nothing left the laptop, so there is no doubt; an earlier doubt stays', async (t) => {
+  const offline = () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }); };
+  const w = await world(t, 'mark-offline');
+  w.ig.answer = offline;
+  await assert.rejects(w.instagram(same), /Network error/);
+  assert.equal(w.get().igState.sendingAt, null);
+  assert.doesNotMatch(w.get().lastError, /Check/);
+  await assert.rejects(w.instagram(changed), /Held:/);
+  assert.equal(w.get().igState?.carouselId, undefined);
+  t.mock.restoreAll();
+  const unsure = await world(t, 'mark-offline-unsure', { state: { ...CAROUSEL, sendingAt: '2026-12-01T10:01:00.000Z' } });
+  unsure.ig.answer = offline;
+  await assert.rejects(unsure.instagram(same), /Network error/);
+  assert.equal(unsure.get().igState.sendingAt, '2026-12-01T10:01:00.000Z');
+  await assert.rejects(unsure.instagram(changed), /earlier try may have posted it/);
+});
+
+test('a job cancelled before the send: no mark, nothing sent, and a changed source frees the post', async (t) => {
+  for (const step of ['quota', 'sources']) {
+    const w = await world(t, `mark-cancelled-${step}`);
+    const stop = new AbortController();
+    const cancel = () => stop.abort(new Error('cancelled'));
+    w.ig.at = (now) => { if (now === step) cancel(); };
+    await assert.rejects(withJobContext({ signal: stop.signal, active: true, ownsLease: () => true }, () => w.instagram(async () => { if (step === 'sources') cancel(); return same(); })));
+    assert.deepEqual(w.ig.sent, []);
+    assert.equal(w.get().igState.sendingAt, null, step);
+    await assert.rejects(w.instagram(changed), /Held:/, step);
+    assert.equal(w.get().igState?.carouselId, undefined);
+    t.mock.restoreAll();
+  }
+});
+
+test('Instagram says it is published but the search for it fails: the mark stands, also when the carousel expires later', async (t) => {
+  const w = await world(t, 'mark-published-search');
+  w.ig.status = 'PUBLISHED';
+  w.ig.search = refusal(500, { message: 'An unexpected error has occurred', code: 2 });
+  await assert.rejects(w.instagram(same));
+  assert.ok(w.get().igState.sendingAt);
+  w.ig.status = 'EXPIRED';
+  await assert.rejects(w.instagram(same), /expired/);
+  assert.equal(w.get().igState.carouselId, 'car_old');
+  assert.deepEqual([w.ig.sent, w.ig.made], [[], 0]);
+});
+
 test('a carousel of an older version, which kept no mark: only one that clearly failed before is let go', async (t) => {
   const note = 'Instagram publishing failed: x';
   const cases = [
@@ -188,4 +233,6 @@ test('an expired carousel that was never sent is let go: the post can be edited,
   unsure.ig.status = 'EXPIRED';
   await assert.rejects(unsure.instagram(same), /expired/);
   assert.equal(unsure.get().igState.carouselId, 'car_old', 'one that may be live stays');
+  assert.match(unsure.get().lastError, /expired.* Check your Instagram profile: if the post is there, mark it as posted\. If it is not there, make a new post\.$/);
+  assert.doesNotMatch(unsure.get().lastError, /resum/, 'resuming can never work');
 });

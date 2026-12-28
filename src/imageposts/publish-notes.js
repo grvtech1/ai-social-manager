@@ -3,7 +3,7 @@
 // platform's failure can never hide the other's. Only that key is added: carouselId, mediaId, postSent and postId, which
 // the edit locks and a resume read, are never touched here. image_posts.last_error holds the one note the post shows.
 import { nowIso } from '../core/util.js';
-import { asksToCheck, isStarted, REFUSAL } from './publish-status.js';
+import { asksToCheck, isStarted, REFUSAL, unreadableAdvice } from './publish-status.js';
 import { readState, setFbState, setIgState } from './store.js';
 
 const PLATFORMS = Object.freeze({
@@ -46,7 +46,8 @@ function save(db, postId, platform, note, { check = false, beforeSend = false } 
  */
 export function rememberPublishFailure(db, postId, platform, err, { mayBeLive = false } = {}) {
   const check = Boolean(mayBeLive || err.details?.uncertain || err.details?.alreadyPublished);
-  const resume = check && (err.retryable || !asksToCheck(err.message)) ? ` Automatic retry is off. Check ${platform} before resuming this post.`
+  const resume = check && err.details?.containerExpired ? ` ${unreadableAdvice(PLATFORMS[platform].key)}`   // it can never be resumed
+    : check && (err.retryable || !asksToCheck(err.message)) ? ` Automatic retry is off. Check ${platform} before resuming this post.`
     : !err.retryable ? ''
       : ' Automatic retry is off. Wait, then press Publish to resume the saved progress.';
   const what = err.message.startsWith(platform) || REFUSAL.test(err.message) ? err.message : `${platform} publishing failed: ${err.message}`;
