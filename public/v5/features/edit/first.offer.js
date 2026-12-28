@@ -5,7 +5,7 @@ import { FIRST as F } from '../../strings/en.first.js';
 const EVERY = 3000; // ms between looks at the job
 const TRIES = 400; // twenty minutes: long takes, and other jobs before it
 
-/** make: { start(ai) -> { job }, job(id), done(): opens the edit again }; state(): { s }; draw(): the slip; signal: the page goes away. */
+/** make: { start(ai, reader: who the offer says reads his words) -> { job }, job(id), done(): opens the edit again }; state(): { s }; draw(): the slip; signal: the page goes away. */
 export function createOffer({ make, state, draw, signal, timers = globalThis }) {
   let making = false;
   let error = '';
@@ -33,7 +33,7 @@ export function createOffer({ make, state, draw, signal, timers = globalThis }) 
       making = true; error = ''; note = '';
       draw();
       try {
-        const { job } = await make.start(ai && offer.ai !== 'none');
+        const { job } = await make.start(ai && offer.ai !== 'none', offer.ai);
         await follow(job.id);
       } catch (err) {
         error = !Number.isInteger(err?.status) ? F.makeUnknown : (err.status < 500 && err.message) || F.makeFailed; // no status: the answer was lost

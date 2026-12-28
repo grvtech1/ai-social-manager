@@ -143,7 +143,7 @@ test('when no job hears his files there is a way on: his words are found here, a
 });
 
 test('before the press he reads where the sound and the words go, as the settings are now', () => {
-  assert.deepEqual(goesLines({ kaggle: false, reader: 'none' }), ['The sound stays on this laptop. Your words are found here.', 'The words stay on this laptop. The app uses simple rules.']);
+  assert.deepEqual(goesLines({ kaggle: false, reader: 'none' }), ['The sound is heard on this laptop to find your words.', 'The words are not sent to an AI. The app uses simple rules.']);
   assert.match(goesLines({ kaggle: true, reader: 'google' }).join(' '), /The sound goes to Kaggle .* Google's free AI, as text only\. To change this, use the Kaggle switch in Settings\.$/);
 });
 

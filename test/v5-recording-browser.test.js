@@ -278,7 +278,7 @@ test('a changed setting stops the list; leaving asks; when nothing could be save
   await page.wait('document.querySelector(".add-note") !== null', 60_000);
   assert.deepEqual((await rows(page)).map(([, state]) => state), ['saved', 'ready', 'ready']);
   assert.match(await textOf(page, '.add-note'), /^A setting changed, so nothing more was sent\./);
-  assert.match(await textOf(page, '#add-sends'), /^The sound stays on this laptop[\s\S]*the Kaggle switch in Settings\.$/, 'and where he can change that');
+  assert.match(await textOf(page, '#add-sends'), /^The sound is not sent to find your words[\s\S]*the Kaggle switch in Settings\.$/, 'and where he can change that');
   assert.equal(await textOf(page, GO), 'Save 2 videos', 'no edit starts by itself now, so the button does not say it');
   assert.deepEqual(await outOfView(page, ['.add-rows', '.add-tick', '.add-note', GO]), [], 'what he must read and press now');
   assert.equal(await page.evalJs('document.querySelector("[name=consent]").checked'), false, 'his tick was for the old note');

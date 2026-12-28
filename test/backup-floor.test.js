@@ -54,6 +54,23 @@ test('the videos do not fit: the database and the small files are saved, and the
   assert.deepEqual([drill.ok, drill.missingUploads, drill.changedUploads], [true, 0, 0], JSON.stringify(drill));
 });
 
+test('a voice recorded in the app is a .webm file, but no video: it is saved with the small files, and the check looks for it there', async (t) => {
+  const { db } = withFiles(t);
+  const voice = path.join(paths.uploads, 'ast_floorvoice.webm');
+  const clip = path.join(paths.uploads, 'ast_floorclip.webm');
+  t.after(() => { for (const file of [voice, clip]) fs.rmSync(file, { force: true }); });
+  for (const [id, kind, file] of [['ast_floorvoice', 'audio_narration', voice], ['ast_floorclip', 'take_video', clip]]) {
+    fs.writeFileSync(file, `made up ${kind}`);
+    db.run("INSERT INTO assets (id, kind, path, origin, usage_rights, created_at) VALUES (?, ?, ?, 'user_upload', 'owned', ?)", id, kind, file, nowIso());
+  }
+  const made = await createBackup(db, { statfs: free(TIGHT) });
+  assert.equal(made.note, SAYS, 'only his videos are left out, as it says');
+  assert.deepEqual(await inside(made.file), ['app.db', 'backup.json', 'uploads/ast_floorphoto.jpg', 'uploads/ast_floorvoice.webm']);
+  fs.rmSync(voice);
+  const drill = await verifyBackup(named(made));
+  assert.deepEqual([drill.ok, drill.missingUploads], [true, 0], JSON.stringify(drill));
+});
+
 test('there is room for all of it, with the floor still free: everything is in, and nothing is said', async (t) => {
   const { db } = withFiles(t);
   const made = await createBackup(db, { statfs: free(FLOOR + 0.12) });

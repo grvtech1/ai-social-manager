@@ -36,7 +36,8 @@ for (const [name, patch, secrets, whisper, extra, want] of TABLE) {
     const f = setupScript({ presenter: null });
     const settings = settingsFor(f.db, patch);
     const got = recordTruth(f.db, settings, secrets, { contentId: f.item.id, ...extra }, { whisperReady: whisper, whisperOff: (s) => s.production.timing?.method === 'estimate' });
-    const { keys, ...rest } = got;
+    const { keys, reviewSent, copied, ...rest } = got;
+    assert.deepEqual([reviewSent, copied], [false, false]);
     assert.deepEqual(rest, want);
     assert.deepEqual(keys, { camera: `${got.soundGoes}|${got.rendersInCloud}`, voice: `${got.voiceHeard}|${got.rendersInCloud}|${got.voiceMakes}` });
     // The answer and the real rule never disagree about whether the sound is sent at all.
@@ -44,6 +45,20 @@ for (const [name, patch, secrets, whisper, extra, want] of TABLE) {
     assert.equal(got.soundGoes !== 'nowhere', starts);
   });
 }
+
+test('record truth: the finished video goes to Telegram for review, and what he saves is copied to his backup folder, only when that is on', () => {
+  const f = setupScript({ presenter: null });
+  const of = (patch, id = f.item.id) => { const { reviewSent, copied } = recordTruth(f.db, settingsFor(f.db, patch), KAGGLE, { contentId: id }); return [reviewSent, copied]; };
+  const telegram = (over = {}, notifyOnReview = true) => ({ notifications: { notifyOnReview, telegram: { enabled: true, chatId: '1', ...over } } });
+  assert.deepEqual(of(telegram()), [true, false]);
+  assert.deepEqual(of(telegram(), null), [true, false], 'a recording that is not made yet');
+  assert.deepEqual(of(telegram({ enabled: false })), [false, false]);
+  assert.deepEqual(of(telegram({ chatId: '' })), [false, false], 'no phone is paired');
+  assert.deepEqual(of(telegram({}, false)), [false, false], 'he does not want the review there');
+  assert.deepEqual(of({ ...telegram({ enabled: false }), backup: { copyToDir: 'E:/copies' } }), [false, true]);
+  f.db.run("UPDATE content_items SET state = 'approved' WHERE id = ?", f.item.id);
+  assert.equal(of(telegram())[0], false, 'an approved video is not made again, so nothing new goes to Telegram');
+});
 
 test('record truth: a locked (approved) video is not cut again, so nothing is sent', () => {
   const f = setupScript();

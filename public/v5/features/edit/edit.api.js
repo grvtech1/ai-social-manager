@@ -40,7 +40,7 @@ export const editApi = (api) => {
     // "Fine as it is" under a sentence that leans on a cut one (api-editor-loose.js).
     looseFine: (id, lineId) => api('POST', `/api/content/${enc(id)}/editor/loose-ends/fine`, { lineId }),
     /** A first edit from every take of this video; ai: the free AI may read the words. Answers { job }. */
-    makeFirst: (id, ai) => api('POST', `/api/content/${enc(id)}/editor/first/make`, { ai }),
+    makeFirst: (id, ai, reader) => api('POST', `/api/content/${enc(id)}/editor/first/make`, { ai, ...(reader ? { reader } : {}) }),
     // How a question of the first edit was listened to: counts only (api-editor-first.js).
     firstHeard: (id, counts) => api('POST', `/api/content/${enc(id)}/editor/first/heard`, counts),
     cleanup: (id, rev) => draft(id, 'cleanup')(rev),
@@ -59,7 +59,7 @@ export const editApi = (api) => {
     // The app listens to his takes now, not two minutes after the last one (api-takes.js).
     start: (id) => api('POST', `/api/content/${enc(id)}/takes/start`, {}),
     // His own press: the words of every take that has none, or of the takes in `again`; for a recording the edit follows (jobs/handlers.js).
-    hear: (id, again = []) => api('POST', `/api/content/${enc(id)}/takes/transcribe`, again.length ? { again } : {}),
+    hear: (id, again = [], reader = null) => api('POST', `/api/content/${enc(id)}/takes/transcribe`, { ...(again.length ? { again } : {}), ...(reader ? { reader } : {}) }),
     exclude: (takeId, ranges) => api('PUT', `/api/assets/${enc(takeId)}/exclude`, { ranges }),
   });
 };

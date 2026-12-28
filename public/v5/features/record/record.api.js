@@ -2,8 +2,8 @@
 // older recorder's call (public/js/views/presenter.js upload()), kind audio_narration. voice_consent comes only from his own tick.
 
 export const recordApi = (api) => Object.freeze({
-  upload: (id, file, { consent = false, truthKey = null } = {}) => {
-    const q = new URLSearchParams({ kind: 'take_video', content_id: id, usage_rights: 'owned', ...(consent === true ? { voice_consent: '1' } : {}), ...(truthKey ? { truth_key: String(truthKey) } : {}), filename: file.name });
+  upload: (id, file, { consent = false, truthKey = null, reader = null } = {}) => {
+    const q = new URLSearchParams({ kind: 'take_video', content_id: id, usage_rights: 'owned', ...(consent === true ? { voice_consent: '1' } : {}), ...(truthKey ? { truth_key: String(truthKey) } : {}), ...(reader ? { reader } : {}), filename: file.name });
     return api('POST', `/api/assets?${q}`, file, { raw: true, headers: { 'Content-Type': file.type || 'application/octet-stream' } });
   },
   // What leaves the laptop when a take is saved for this video (read only). Anything but an answer is null: the page then says it does not know.

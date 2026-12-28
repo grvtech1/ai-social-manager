@@ -19,14 +19,14 @@ export const noteRow = ({ text, id = '', link = false }) => html`<div class="ban
 
 /**
  * `info`: { files, without: [{ id, name, why }] } or null; `job`: the video's transcription when it is queued or running;
- * `busy`: a press is on its way; `error`: what a press answered.
+ * `busy`: a press is on its way; `error`: what a press answered; `goes`: what hearing it again sends, one sentence each.
  */
-export function noWordsRow({ info, job = null, busy = false, error = '' }) {
+export function noWordsRow({ info, job = null, busy = false, error = '', goes = [] }) {
   const files = info?.without ?? [];
   if (!files.length) return html``;
   if (job) return html`<div class="band-row"><span>${fmt(job.status === 'running' ? W.running : info.paused ? W.paused : W.queued, { names: namesText(files) })}</span></div>`; // paused: he paused all background work
   const alone = files.length === 1;
   const what = alone ? html`<b>${fmt(W.one, { n: info.files, name: files[0].name })}</b> ${files[0].why}` : html`<b>${fmt(W.many, { k: files.length, n: info.files, names: namesWithWhy(files) })}</b>`;
   const button = (name, label) => html`<button type="button" class="btn sm" data-nowords="${name}"${busy ? html` aria-disabled="true"` : ''}>${label}</button>`;
-  return html`<div class="band-row warn">${icon('warn', { small: true })}<span>${what}${error ? html` <span class="say bad" role="alert">${error}</span>` : ''}</span><span class="eb-acts">${button('again', alone ? W.again : W.againMany)}${button('out', alone ? W.out : W.outMany)}</span></div>`;
+  return html`<div class="band-row warn">${icon('warn', { small: true })}<span>${what}${goes.length ? html` <span class="eb-goes">${goes.join(' ')}</span>` : ''}${error ? html` <span class="say bad" role="alert">${error}</span>` : ''}</span><span class="eb-acts">${button('again', alone ? W.again : W.againMany)}${button('out', alone ? W.out : W.outMany)}</span></div>`;
 }

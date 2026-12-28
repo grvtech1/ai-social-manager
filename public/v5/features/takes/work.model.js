@@ -2,7 +2,9 @@
 // job that waits can be stopped: the app cannot stop one that has started. Pure.
 import { fmt } from '../../strings/en.js';
 import { TAKES } from '../../strings/en.takes.js';
-import { startsLater } from '../edit/edit.upload.model.js';
+import { TRUTH } from '../../strings/en.record.truth.js';
+import { aiReader } from '../../core/send-truth.model.js';
+import { goesLines, startsLater } from '../edit/edit.upload.model.js';
 
 const KINDS = Object.freeze(['from_recording', 'transcribe', 'plan', 'join', 'face']);
 const ACTIVE = new Set(['queued', 'running', 'paused']);
@@ -27,7 +29,11 @@ export const hearingOf = (active, take) => active.find((j) => {
   return !take.transcript || Boolean(j.payload.again?.includes(take.id));
 }) ?? null;
 
-export const whereText = (answer) => (answer.kaggle ? TAKES.onKaggle : TAKES.onLaptop);
+const goes = ({ kaggle, reader }) => goesLines({ kaggle, reader: aiReader(reader) });
+/** Said before he presses: where the sound goes, who reads the words, and how to change that. */
+export const whereText = (answer) => goes(answer).join(' ');
+/** The same about work that is asked already: nothing about changing it. */
+const whereNow = (answer) => goes(answer).filter((line) => line !== TRUTH.fresh.change).join(' ');
 
 /** The one line about what is running: { text, note, where, stop: job id | null, start: he may start it now, running } or null. */
 export function workLine(answer, active) {
@@ -35,7 +41,7 @@ export function workLine(answer, active) {
   if (!job) return null;
   const startsAt = answer.jobs?.transcribe?.startsAt;
   const what = TAKES.work[job.kind] ?? TAKES.work.transcribe;
-  const where = HEARS.has(job.kind) ? whereText(answer) : TAKES.onLaptop;
+  const where = HEARS.has(job.kind) ? whereNow(answer) : TAKES.onLaptop;
   if (job.status === 'running') return { text: fmt(TAKES.workNow, { what }), note: TAKES.workNoStop, where, stop: null, running: true };
   // These two cannot be asked for again from this screen, so a waiting one is not stopped here either.
   if (job.kind === 'from_recording' || job.payload.editorVersionId) return { text: fmt(TAKES.workWaits, { what }), note: TAKES.workKeeps, where, stop: null, running: false };

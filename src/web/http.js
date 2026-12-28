@@ -116,9 +116,9 @@ export const REQUEST_TIME_MS = 30 * 60_000;
 const sizeWords = (bytes) => (bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${Math.round(bytes / 1e8) / 10} GB`);
 
 /** Stream a request body straight to disk (uploads), enforcing a size limit. */
-export function streamToFile(req, file, limit, { copies = 1 } = {}) {
+export function streamToFile(req, file, limit, { copies = 1, spare } = {}) {
   return new Promise((resolve, reject) => {
-    const full = noRoom(req, file, copies);
+    const full = noRoom(req, file, copies, spare);
     if (full) {
       req.on('error', () => {});
       req.resume(); // read and drop, as for a file over the limit
