@@ -60,6 +60,14 @@ function turnedRound(words, [a, b]) {
   return asks ? [{ firstWord: a + at, lastWord: a + at, why: 'turns', right: 'ne' }] : []; // hinglish-ok: the proposal is his own language
 }
 
+/** What the free AI proposed and nobody took: one stretch of words, one question. */
+const maybes = (words) => words.flatMap((w, i) => {
+  if (!w.maybe || w.was || words[i - 1]?.maybe === w.maybe) return [];
+  const n = words.slice(i).findIndex((x) => x.maybe !== w.maybe);
+  const part = n < 0 ? words.slice(i) : words.slice(i, i + n);
+  return [{ firstWord: i, lastWord: i + part.length - 1, why: NO.has(bare(w.text)) || NO.has(bare(w.maybe)) ? 'turns' : 'unknown', right: w.maybe }];
+});
+
 /** "2 main tak": a number, then a word that is no unit, then "until". Months or minutes: he says which. */
 const monthsAt = (words, i) => NUMBER.test(bare(words[i - 1]?.text ?? '')) && HEARD_AS_MONTHS.has(bare(words[i].text)) && bare(words[i + 1]?.text ?? '') === TAK;
 
@@ -71,6 +79,7 @@ export function doubtsIn(words, { typed = [], fine = new Set(), two = new Map() 
   const known = knownWord(typed);
   const out = [];
   const add = (d) => { if (!fine.has(doubtKey(words, d)) && !out.some((x) => x.firstWord <= d.lastWord && d.firstWord <= x.lastWord)) out.push(d); };
+  maybes(words).forEach(add);
   sentences(words).flatMap((s) => turnedRound(words, s)).forEach(add);
   words.forEach((w, i) => {
     if (w.unheard) return;

@@ -20,6 +20,7 @@ const wordSchema = z.object({
   est: z.boolean().optional(),
   doubt: z.boolean().optional(), // the recogniser was not sure of this word
   unheard: z.boolean().optional(), // no word: he speaks here and nobody understood what (src/edit/unheard.js)
+  maybe: z.string().max(160).optional(), // what the free AI thinks he said here: he is asked (src/edit/ask-spelling.js)
   was: z.string().max(160).optional(), // what was heard, where the app wrote it another way (src/edit/heard-finish.js)
 });
 const transcriptSchema = z.object({

@@ -34,13 +34,17 @@ export function runsOf(a, b) {
 const numberIn = (text) => text.replace(/[^\d.]/g, '').replace(/^\.|\.$/g, '');
 /** A number may be written another way ("4 .5", "do"), never be another one. */
 function sameNumber(heard, right) {
-  if (numberIn(heard.join('')) === numberIn(right.join('')) && numberIn(right.join(''))) return true;
+  const besides = (list) => list.filter((w) => !hasDigit([w])).map(bare).join('');
+  if (numberIn(heard.join('')) === numberIn(right.join('')) && numberIn(right.join(''))) return besides(heard) === besides(right) || (Boolean(besides(heard) && besides(right)) && alikeEars(ear(besides(heard)), ear(besides(right))) >= SOUNDS_ALIKE);
   const [h, r] = [tokensOf(heard.join(' ')), tokensOf(right.join(' '))];
   return h.length === r.length && h.every((t, k) => tokenSim(t, r[k]) >= 0.85);
 }
 const hasDigit = (list) => list.some((w) => /\d/.test(w));
 const sizesFit = ({ from, to, at, end }) => to > from && end > at && (to - from === end - at || Math.max(to - from, end - at) <= MAX_PAIR_WORDS);
-const hasNo = (list) => list.some((w) => NO.has(bare(w)));
+export const hasNo = (list) => list.some((w) => NO.has(bare(w)));
+
+/** "nahi" heard for "ne", or the other way: one word that turns the meaning round. */
+export const turnsRound = (a, b) => a.length === 1 && b.length === 1 && [[a, b], [b, a]].some(([x, y]) => NO.has(bare(x[0])) && bare(y[0]) === DID); // hinglish-ok: the two words
 
 /** Whether two stretches of words are the same words by their sound. */
 export function soundsSame(heard, right) {
@@ -120,8 +124,7 @@ export function spelledAs(heard, shown) {
 /** May the finder read this run as it is written? Where a number or a "no" would change, only the pair that is heard for each other. */
 function readsAs(heard, right) {
   if (hasDigit(heard) || hasDigit(right)) return sameNumber(heard, right);
-  const turned = (a, b) => a.length === 1 && b.length === 1 && NO.has(bare(a[0])) && bare(b[0]) === DID;
-  return hasNo(heard) === hasNo(right) || turned(heard, right) || turned(right, heard);
+  return hasNo(heard) === hasNo(right) || turnsRound(heard, right);
 }
 
 /** `texts` said in the time of `part` (heard words): one for one, else the whole time shared by their letters. */

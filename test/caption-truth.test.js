@@ -36,6 +36,7 @@ test('where two texts differ, and which differences are only the right spelling'
   assert.equal(fixes('ye nimbora hai', 'ye sabse accha hai'), null, 'a text of his own');
   assert.equal(fixes('ye nimbora hai', 'ye nimbora'), null, 'a word taken away');
   assert.equal(fixes('kul 150 rupaye', 'kul 15 rupaye'), null, 'another number');
+  assert.equal(correctionsIn(['kul', '15,', 'gaadi'], ['kul', '15', 'dollar']), null, 'the same number of something else');
   assert.deepEqual(fixes('kul 1 ,500 rupaye', 'kul 1,500 rupaye'), [], 'the same number');
   assert.equal(fixes('ye nahi hai', 'ye naya hai'), null, 'a "no" never goes by its sound');
   assert.deepEqual(fixes('isko xyz bola', 'isko Claude bola', { isName: (t) => t === 'Claude' }), [['xyz', 'Claude']]);

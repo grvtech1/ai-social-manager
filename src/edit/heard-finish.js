@@ -179,12 +179,19 @@ export function pairMap(pairs) {
   }
   return new Map([...all].filter(([key, right]) => key && right));
 }
+/** `right` word by word, with the marks before the first heard word and after the last. */
+const written = (right, first, last) => right.split(' ').map((t, k, all) => (k ? '' : headOf(first.text)) + t + (k === all.length - 1 ? tailOf(last.text) : ''));
 const pairRule = (map, size) => (w, i) => {
   const right = map.get(w.slice(i, i + size).map((x) => bare(x.text)).join(' '));
   if (!right) return null;
-  const texts = right.split(' ');
-  return { n: size, texts: texts.map((t, k) => (k ? '' : headOf(w[i].text)) + t + (k === texts.length - 1 ? tailOf(w[i + size - 1].text) : '')) };
+  return { n: size, texts: written(right, w[i], w[i + size - 1]) };
 };
+
+/** The heard words with some of them written another way: fixes [{ first, last, right }] by their numbers. A word the app changed already stays. */
+export function respell(words, fixes) {
+  const at = new Map(fixes.map((f) => [f.first, f]));
+  return pass(words, (w, i) => { const f = at.get(i); return f ? { n: f.last - f.first + 1, texts: written(f.right, w[f.first], w[f.last]) } : null; });
+}
 
 /**
  * The words finished: a new list. typed: what he typed for this video (its title, its topic); pairs: [{ heard, right }] he

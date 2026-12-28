@@ -14,6 +14,7 @@ import { hasDraftSteps, trimTakeWords } from './edit-drafts.js';
 import { isFirstEdit, isRecordingOrigin, packageFromRecording, placeholderPackage, waitsForFirstEdit } from './recording-package.js';
 import { fitting, makeFirstEdit, newTelling } from './first-edit-make.js';
 import { askMeaning } from '../edit/ask-meaning.js';
+import { spellTakes } from './heard-spelling.js';
 import { mergeRetakes, sentencesFromWords } from '../edit/transcript-sentences.js';
 import { getSettings } from '../core/settings.js';
 import { conflict, invalid } from '../core/errors.js';
@@ -132,15 +133,31 @@ function stepNow(ahead, step, input) {
   return ahead?.step === step && ahead.of === canonicalJson(input) ? ahead.result : { makeFirstEdit, newTelling }[step](input);
 }
 
+/** The package whose lines will be made from every take now, or null when the edit would not use what an AI says. */
+function packageToMake(db, settings, contentId, all) {
+  if (!(all ?? fromAll(db, contentId, settings)) || !isRecordingItem(db, contentId)) return null;
+  const pkg = editablePackage(db, contentId, { asStored: true });
+  return mayMake(db, contentId, pkg, currentVersion(db, contentId), true) ? pkg : null;
+}
+
+/** The free AI reads the words that were just heard for wrong spelling, before anything is made of them (heard-spelling.js). Never throws. */
+export async function spellRecording({ db, secrets, settings, contentId, jobId = null, log = () => {}, spell = spellTakes }) {
+  try {
+    const pkg = packageToMake(db, settings, contentId, null);
+    if (pkg) await spell({ db, secrets, settings, contentId, pkg, takes: heardTakes(db, contentId), jobId, log });
+  } catch (err) {
+    log(`the spelling was not read: ${truncate(String(err?.message ?? err), 200)}`, null, 'warn');
+  }
+}
+
 /**
  * What the free AI says each sentence of his takes means, asked before startRecordingEdit; null when the edit would not
  * use it (the setting, a version of his own) or no answer came. Never throws: the edit is then made by rules alone.
  */
 export async function meaningForRecording({ db, secrets, settings, contentId, jobId = null, log = () => {}, ask = askMeaning, all = null }) {
   try {
-    if (!(all ?? fromAll(db, contentId, settings)) || !isRecordingItem(db, contentId)) return null;
-    const pkg = editablePackage(db, contentId, { asStored: true });
-    if (!mayMake(db, contentId, pkg, currentVersion(db, contentId), true)) return null;
+    const pkg = packageToMake(db, settings, contentId, all);
+    if (!pkg) return null;
     const takes = allTakes(db, contentId);
     const fit = takes.length ? (await offThread('fitting', { pkg, takes }))?.result : null;
     if (!fit) return null;
