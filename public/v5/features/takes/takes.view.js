@@ -42,11 +42,11 @@ const addButton = (ui, size = '') => (ui.adding ? '' : html`<button type="button
 
 const ways = (model, ui) => {
   const waiting = Boolean((model.choice && !model.choice.first) || model.notInVideo);
-  return html`<div class="tk-ways"><a class="btn ${waiting ? 'sm' : 'k'}" href="#/edit/${enc(ui.id)}">${TAKES.edit}${icon('arrow', { small: true })}</a><a class="btn sm" href="#/record/${enc(ui.id)}">${TAKES.record}</a>${addButton(ui, ' sm')}</div>`;
+  return html`<div class="tk-ways"><a class="btn ${waiting || ui.adding ? 'sm' : 'k'}" href="#/edit/${enc(ui.id)}">${TAKES.edit}${icon('arrow', { small: true })}</a><a class="btn sm" href="#/record/${enc(ui.id)}">${TAKES.record}</a>${addButton(ui, ' sm')}</div>`;
 };
 
 export function bodyView(model, ui) {
-  if (!model.strips.length) return html`${notices(model, ui)}<div class="tk-empty"><p><b>${TAKES.empty}</b> ${TAKES.emptyNext}</p><a class="btn k" href="#/record/${enc(ui.id)}">${TAKES.recordFirst}</a>${addButton(ui)}</div>`;
+  if (!model.strips.length) return html`${notices(model, ui)}<div class="tk-empty"><p><b>${TAKES.empty}</b> ${TAKES.emptyNext}</p><a class="btn${ui.adding ? '' : ' k'}" href="#/record/${enc(ui.id)}">${TAKES.recordFirst}</a>${addButton(ui)}</div>`;
   const sheet = html`<ol class="tk-sheet">${model.strips.map((s) => stripView(s, model, ui))}</ol>`;
   const lines = linesView(model.lines, ui);
   // The takes stand first, so one is in the first screen of a phone; the lines table does when a line has no take (the thing to act on).

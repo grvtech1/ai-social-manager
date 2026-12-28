@@ -123,7 +123,7 @@ test('beside "Record another take" stands a white "Add files", also with no take
   assert.match(ways, /Record another take<\/a><button type="button" class="btn sm" data-act="add" data-focus="add">Add files<\/button>/);
   const none = page(model({ takes: [], total: 0 }));
   assert.match(none, /<a class="btn k"[^>]*>Record a take<\/a><button type="button" class="btn" data-act="add" data-focus="add">Add files<\/button>/);
-  assert.doesNotMatch(page(model(), ui({ adding: true })) + page(model({ takes: [], total: 0 }), ui({ adding: true })), /data-act="add"/);
+  assert.doesNotMatch(page(model(), ui({ adding: true })) + page(model({ takes: [], total: 0 }), ui({ adding: true })), /data-act="add"|btn k/, 'the one black button stands on that sheet');
 });
 
 test('while the app waits for more files he may start it now; a wait of seconds, or a run that is on, has no such button', () => {
