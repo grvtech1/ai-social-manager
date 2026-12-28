@@ -32,6 +32,8 @@ import { usesAiClips } from '../content/line-facts.js';
 import { stockCredit } from '../media/stock.js';
 import { laneOf, mediaMetricChecks } from './media-metrics.js';
 import { overWordsCheck } from './over-words.js';
+import { ownWordsOf, unheardCheck } from './own-words.js';
+import { promisedSeconds } from '../core/series-promise.js';
 
 /**
  * The render's file list with today's privacy ticks: the list was saved when the video was
@@ -73,23 +75,26 @@ export { ownRecordedVoice };
  * long as it is labelled: the disclosure checks enforce that), writing that does not read like
  * generic AI output, a hook that talks to the viewer, and sourced numbers actually said.
  */
-export function humanChecks({ db, settings, pkg, render, recorded }) {
+export function humanChecks({ db, settings, pkg, render, recorded, own = null }) {
   const out = creatorReviewChecks(pkg, render);
   const policy = humanOnlyCheck(settings, pkg, render, recorded);
   if (policy) out.push(policy);
   const avoid = getBrandMemory(db).avoidList ?? [];
-  const texts = [...pkg.scenes.map((s) => ['narration', s.narration]), ...pkg.hooks.map((h) => ['hook', h.text]), ['YouTube description', pkg.platforms.youtube.description], ['Instagram caption', pkg.platforms.instagram.caption], ['cover', pkg.cover.text]];
+  // What he said in his own recording is his: only the words written for the post and the cover are looked at there.
+  const spokenTexts = own ? [] : [...pkg.scenes.map((s) => ['narration', s.narration]), ...pkg.hooks.map((h) => ['hook', h.text])];
+  const texts = [...spokenTexts, ['YouTube description', pkg.platforms.youtube.description], ['Instagram caption', pkg.platforms.instagram.caption], ['cover', pkg.cover.text]];
   const tells = aiTells(texts, avoid, { hinglish: pkg.language === 'hinglish' });
   out.push(tells.length
     ? { id: 'writing.human', group: 'Human', label: 'Script phrasing check', status: 'warn', detail: tells.slice(0, 5).map((t) => `"${t.phrase}" (${t.where}) → ${t.instead}`).join('; '), fix: 'Say it the way you would to a friend (Edit), or speak it in your own words and let the captions follow you.' }
     : { id: 'writing.human', group: 'Human', label: 'Script phrasing check', status: 'pass', detail: 'No configured generic phrases found. Listen to the final delivery to judge whether it sounds natural.', fix: null });
   out.push(hookCheck(pkg));
-  out.push(hookLengthCheck(pkg));
-  out.push(openingValueCheck(pkg, { wordsPerSecond: settings.production.wordsPerSecond }));
+  const heard = own?.pkg ?? pkg; // of his own recording only what plays
+  out.push(hookLengthCheck(pkg, { seconds: own?.firstSeconds ?? null, line: own?.said?.[0].text }));
+  out.push(openingValueCheck(heard, { wordsPerSecond: own?.wordsPerSecond ?? settings.production.wordsPerSecond }));
   // Bundle 2: title word count, opener style, and re-hook window checks (warn only)
   out.push(hookTitleWordsCheck(pkg));
-  out.push(hookOpenerStyleCheck(pkg));
-  const rehook = hookRehookCheck(pkg);
+  out.push(hookOpenerStyleCheck(heard));
+  const rehook = hookRehookCheck(heard, { said: own?.said ?? null });
   if (rehook) out.push(rehook);
   out.push(firstFrameCheck(pkg, settings));
   // Only where YouTube is one of his platforms (the title is cut there).
@@ -159,7 +164,7 @@ export async function runQc({ db, settings, contentId, log = () => {}, recheck =
   checks.push(...(await criticChecks({ render, timings: parseJson(render.timings_json, {}), story, log })));
   // A series name that promises a length ("30 Seconds", "Under a Minute") must be kept.
   const seriesName = pkg.topic.series;
-  const promise = Number(seriesName.match(/(\d+)\s*sec/i)?.[1] ?? (/minute/i.test(seriesName) ? 60 : 0));
+  const promise = promisedSeconds(seriesName);
   if (promise) {
     const over = render.duration_s > promise + 1;
     checks.push({ id: 'series.length', group: 'Craft', label: 'Length keeps the series promise', status: over ? 'fail' : 'pass', detail: `${render.duration_s.toFixed(1)}s for "${seriesName}" (≤ ${promise}s).`, fix: over ? 'Tighten the script, speed up the voice, or rename the series.' : null });
@@ -168,7 +173,9 @@ export async function runQc({ db, settings, contentId, log = () => {}, recheck =
   if (voiceDisclosureMismatch(render, pkg)) {
     checks.push({ id: 'disclosure.voice_match', group: 'Platform', label: 'Voice disclosure matches the narration', status: 'warn', detail: recorded ? 'Narration is your own recording, but the descriptions say the voice is synthetic.' : 'Narration is synthetic, but the package does not disclose it.', fix: 'Edit the script (disclosures) so descriptions match the actual narration.' });
   }
-  checks.push(...humanChecks({ db, settings, pkg, render, recorded }));
+  checks.push(...humanChecks({ db, settings, pkg, render, recorded, own: ownWordsOf(pkg, joined) }));
+  const unheard = unheardCheck(pkg);
+  if (unheard) checks.push(unheard);
   const overWords = overWordsCheck({ db, settings, version, render });
   if (overWords) checks.push(overWords);
   // Motion, changes, black frames, peak and first change, judged by the lane of the video. Hints only: never a fail.

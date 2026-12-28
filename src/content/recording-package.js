@@ -12,6 +12,7 @@ import { nowIso, truncate } from '../core/util.js';
 import { RECORDING_PROVIDER, isRecordingOrigin } from './recording-origin.js';
 import { FULL_POINT, POINT_LIMITS, RECORDING_LIMITS } from './package-schema.js';
 import { autoCue } from './delivery.js';
+import { seriesWithoutLength } from '../core/series-promise.js';
 
 export { RECORDING_PROVIDER, isRecordingOrigin };
 export const MIN_SCENES = 3;
@@ -34,10 +35,8 @@ const sceneOf = (i, n, narration, headline) => ({
   visual: { type: 'title', headline: truncate(headline, 120) },
 });
 
-function seriesNameOf(settings) {
-  const first = settings?.series?.[0];
-  return truncate(first?.name ?? first?.id ?? 'AI', 60);
-}
+/** The app picks the series, so never one whose name promises a length: a talk is as long as he talked. */
+const seriesNameOf = (settings) => truncate(seriesWithoutLength(settings?.series)?.name ?? settings?.brand?.name ?? 'AI', 60);
 
 /**
  * The opening words, at most `max` characters, cut at a word with no "…": point 1's narration then starts with the hook

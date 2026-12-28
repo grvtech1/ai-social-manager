@@ -17,6 +17,7 @@ import { fitting, makeFirstEdit, newTelling } from './first-edit-make.js';
 import { askMeaning } from '../edit/ask-meaning.js';
 import { mergeRetakes, sentencesFromWords } from '../edit/transcript-sentences.js';
 import { conflict, invalid } from '../core/errors.js';
+import { seriesWithoutLength } from '../core/series-promise.js';
 import { canonicalJson, nowIso, truncate } from '../core/util.js';
 import { Worker } from 'node:worker_threads';
 
@@ -31,7 +32,7 @@ export function createRecording(db, settings, { title = null, language = 'hingli
   const name = String(title ?? '').trim() || `My recording, ${nowIso().slice(0, 10)}`;
   const pkg = placeholderPackage({ title: name, language, settings, firstEdit });
   return db.tx(() => {
-    const item = createContentItem(db, { title: pkg.topic.title, series: settings.series?.[0]?.id ?? DEFAULT_SERIES, pillar: pkg.topic.pillar, language, platforms: settings.publishing?.platforms });
+    const item = createContentItem(db, { title: pkg.topic.title, series: (seriesWithoutLength(settings.series) ?? settings.series?.[0])?.id ?? DEFAULT_SERIES, pillar: pkg.topic.pillar, language, platforms: settings.publishing?.platforms });
     const version = addVersion(db, item.id, pkg, { createdBy: 'owner', note: 'A new video from your recording', actor: 'owner' });
     db.audit('owner', 'recording.create', item.id, { versionId: version.id });
     return { contentId: item.id, versionId: version.id };
