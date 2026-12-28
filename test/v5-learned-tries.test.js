@@ -39,7 +39,7 @@ test('a test with three sides shows each side\'s number and names no leader, als
   for (const verdict of [{ label: 'many_sides' }, { label: 'directional' }]) {
     const [t] = triesModel([row('e3', 'duration', { youtube: { arms: three, verdict, pBetter: 1 } })], []);
     assert.match(t.platforms[0].counted, /A: 5 \(middle value 90\), B: 5 \(middle value 180.3\), C: 5 \(middle value 400\)/);
-    assert.match(t.platforms[0].state, /3 sides/);
+    assert.match(t.platforms[0].state, /3 sides.*start a new test with two of them/, 'and what to do next');
     assert.doesNotMatch(t.platforms[0].state, /ahead so far|needed/);
     assert.equal(t.stamp, 'early');
   }

@@ -126,7 +126,7 @@ export const LEARN = Object.freeze({
     needOne: '1 more video is needed on the side with fewer.',
     needMany: '{n} more videos are needed on the side with fewer.',
     needStart: 'No video is counted yet. {n} are needed on each side.',
-    manySides: 'This test has {n} sides. The app compares two at a time, so it names no leader.',
+    manySides: 'This test has {n} sides. The app compares two at a time, so it names no leader. Look at the number of each side, or start a new test with two of them.',
     incomplete: 'There are enough videos, but some numbers are still missing.',
     ahead: '{platform}: {side} is ahead so far. An early answer: it can change as you post more.',
     same: '{platform}: no clear difference yet.',
