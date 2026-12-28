@@ -15,7 +15,9 @@ import { renderEditorWindowPreview } from '../src/content/editor-window-preview.
 import { buildAss } from '../src/media/captions.js';
 import { layoutFrame } from '../src/media/slides.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
-import { outputClock, pauseRules } from '../public/v5/features/edit/clock.model.js';
+import { pauseRules } from '../public/v5/features/edit/clock.model.js';
+import { planOf } from '../src/content/editor-plan.js';
+import { currentVersion } from '../src/content/store.js';
 import { createRecording, startRecordingEdit } from '../src/content/recording-start.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { FILLED, wordsOf } from './editor-ai-pass-helpers.js';
@@ -530,10 +532,10 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
       const { rev, project } = getEditorDraft(db, seed.nextId);
       const pkg = project.package;
       const doc = buildDoc({ pkg, take: { id: pkg.takePlan.lines[0].takeId, words: SECOND }, rules: pauseRules(1) });
-      const clock = outputClock(doc, { rules: pauseRules(1), speed: pkg.takePlan.speed });
-      const spanOf = (k) => { const [a, b] = [doc.lines[k].words[0], doc.lines[k].words.at(-1)]; return [clock.starts[a], clock.starts[b] + SECOND[b].end - SECOND[b].start]; };
       const store = (next) => db.run('UPDATE edit_drafts SET project_json = ? WHERE content_id = ?', JSON.stringify({ ...project, package: next }), seed.nextId);
       const asCamera = { ...pkg, presenter: { ...pkg.presenter, mode: 'camera', layout: 'face' } };
+      const { edit } = await planOf({ db, settings: getSettings(db), contentId: seed.nextId, pkg: asCamera, version: currentVersion(db, seed.nextId) }); // the join's own times
+      const spanOf = (k) => { const at = (i) => edit.places.find((p) => p.word === i); return [at(doc.lines[k].words[0]).start, at(doc.lines[k].words.at(-1)).end]; };
       const render = async (next, name) => {
         store(next);
         const s = await renderEditorWindowPreview({ db, secrets: null, settings: getSettings(db), contentId: seed.nextId, rev, from: 0 });

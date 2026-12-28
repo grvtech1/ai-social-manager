@@ -1,4 +1,4 @@
-// What he sees in the player is what is made: his head on the Edit screen and in the finished video at the same second, measured as drawn pictures. Two made-up takes
+// What he sees in the player is what is made: his head and the caption on the Edit screen and in the finished video at the same second, the head measured as drawn pictures. Two made-up takes
 // (room-fixture.js) are made into whole videos: one where he sits as he filmed himself, and one with his head high in the picture and a print over some of his words, for
 // which he comes down with his own wall above him. Takes minutes, and only where its pictures are kept: ASM_SHOTS_DIR.
 import test from 'node:test';
@@ -15,6 +15,8 @@ import { ffmpeg } from '../src/media/ffmpeg.js';
 import { renderContent } from '../src/media/render.js';
 import { svgToPng } from '../src/media/slides.js';
 import { skipUnlessFfmpeg } from './insert-trace-fixture.js';
+import { evenLines } from '../public/v5/features/edit/cap.breaks.js';
+import { captionLimits } from '../src/media/captions.js';
 import { addFile } from './over-words-fixture.js';
 import { GARDEN_TALK, gardenFiles, spokenTalk } from './over-words-media.js';
 import { roomSvg, scanOf } from './room-fixture.js';
@@ -46,11 +48,17 @@ async function recorded(db, talk, print, { name, hair, face, print: printed }) {
   const applied = applyEditorDraft(db, getSettings(db), contentId, rev);
   await joinPlannedTakes({ db, settings: getSettings(db), contentId, editorVersionId: applied.version.id });
   db.run("UPDATE jobs SET status = 'succeeded' WHERE status IN ('queued', 'running', 'paused')");
-  const { renderId } = await renderContent({ db, secrets: null, settings: getSettings(db), contentId, force: true });
+  let cues = [];
+  const { renderId } = await renderContent({ db, secrets: null, settings: getSettings(db), contentId, force: true, footageSeams: { onCues: (made) => { cues = made; } } });
   const row = db.get('SELECT video_path, timings_json FROM renders WHERE id = ?', renderId);
   const timings = JSON.parse(row.timings_json);
-  return { name, hair, contentId, video: row.video_path, inVideo: timings.moveWords, down: timings.presenter.pushedDownPx, moments: [[`start`, 2], ['print', firsts[PRINT] + 5], ['end', firsts.at(-1) + 5]] };
+  return { name, hair, contentId, cues: cues.map(({ start, end, text }) => ({ start, end, lines: captionOnLines(text, getSettings(db)) })), video: row.video_path, inVideo: timings.moveWords, down: timings.presenter.pushedDownPx, moments: [[`start`, 2], ['print', firsts[PRINT] + 5], ['end', firsts.at(-1) + 5]] };
 }
+
+/** The words of a caption on the lines the finished video has them on (src/media/captions.js buildAss). */
+const captionOnLines = (text, settings) => evenLines(text.split(' ').map((word) => ({ text: word })), captionLimits(settings)).map((line) => line.map((w) => w.text).join(' '));
+/** The lines of the caption on the player: each one is drawn twice, its edge first. */
+const LINES_ON_PLAYER = `[...document.querySelectorAll('#e-cap text:not([stroke-width])')].map((t) => t.textContent)`;
 
 async function prepare(db) {
   updateSettings(db, { presenter: { jumpZoom: false } }); // the plain player shows no punch-in
@@ -89,9 +97,10 @@ test('his head is where the finished video has it, with nothing above him and wh
   await page.size(1440);
   const found = [];
   const pairs = [];
-  for (const { name, contentId, video, inVideo, down, moments } of seed.people) {
+  for (const { name, contentId, cues, video, inVideo, down, moments } of seed.people) {
     await page.go(`#/edit/${contentId}`, `document.querySelector('.tx .w') !== null`);
     await page.wait(`(() => { const v = document.querySelector('#e-video'); return v && v.readyState >= 2; })()`);
+    await page.wait(`!document.querySelector('#e-pmeta .len').textContent.includes('about')`, 30_000); // the join's own plan is the clock
     for (const [when, word] of moments) {
       const [his, made] = [seed.said[word], inVideo[word]];
       assert.equal(made.text, his.text, 'the same word');
@@ -106,7 +115,8 @@ test('his head is where the finished video has it, with nothing above him and wh
       await ffmpeg(['-ss', String((made.start + made.end) / 2), '-i', video, '-frames:v', '1', `${file}-video.png`]);
       const [player, finished] = [await pixels(`${file}-player.png`), await pixels(`${file}-video.png`)];
       const wall = down > 40 ? [player, finished].map((px) => brightness(px, 8, down - 8)) : [0, 0];
-      found.push({ at: `${name}, ${when}`, down, player: headRows(player), video: headRows(finished), wall });
+      const second = (made.start + made.end) / 2;
+      found.push({ at: `${name}, ${when}`, captions: [await page.evalJs(LINES_ON_PLAYER), cues.find((c) => second >= c.start && second < c.end)?.lines], down, player: headRows(player), video: headRows(finished), wall });
       t.diagnostic(`${name}, ${when}: down ${down} px; head in the player ${JSON.stringify(headRows(player))}, in the video ${JSON.stringify(headRows(finished))}; wall above him ${wall.map((v) => v.toFixed(1)).join(' and ')}`);
       pairs.push(`${file}-player.png`, `${file}-video.png`);
     }
@@ -115,7 +125,9 @@ test('his head is where the finished video has it, with nothing above him and wh
   await ffmpeg([...pairs.flatMap((f) => ['-i', f]), '-filter_complex', `${small};${[0, 1].map((r) => `${[0, 1, 2, 3, 4, 5].map((c) => `[p${r * 6 + c}]`).join('')}hstack=6[r${r}]`).join(';')};[r0][r1]vstack=2`, '-frames:v', '1', path.join(SHOTS, 'player-and-video.png')]);
   assert.equal(seed.people[0].down, 0, 'the title gets smaller before he has to move');
   assert.ok(seed.people[1].down > 200, `${seed.people[1].down} px`);
-  for (const { at, player, video, wall } of found) {
+  assert.ok(found.some(({ captions }) => captions[1]?.length === 2), 'one of the captions has two lines');
+  for (const { at, captions, player, video, wall } of found) {
+    assert.deepEqual(captions[0], captions[1], `${at}: the caption on the player and in the finished video`);
     for (const edge of ['top', 'bottom']) assert.ok(Math.abs(player[edge] - video[edge]) <= NEAR, `${at}: the ${edge} of his head at row ${player[edge]} and ${video[edge]}`);
     assert.ok(Math.abs(wall[0] - wall[1]) < 6, `${at}: the wall above him as bright, ${wall}`);
   }

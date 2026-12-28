@@ -257,6 +257,7 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     await openEdit(ids.long2);
     for (const i of await evalJs('[...document.querySelectorAll(".ln:not(.retake):not(.dropped)")].slice(0, 6).map((l) => Number(l.querySelector("button.w:not(.cut)").dataset.w))')) await click(`[data-w="${i}"]`);
     await wait('document.querySelector(".saved").innerText.includes("Saved in your draft")');
+    await wait('!document.querySelector(".edoc .note").textContent.includes("(about)")'); // the join's own times are there: they do not change any more
     const read = () => evalJs('document.querySelector(".tx").innerHTML.replace(/\\s+/g, " ")');
     const patched = await read();
     await click('[data-tab="cuts"]');

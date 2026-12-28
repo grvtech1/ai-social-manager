@@ -37,10 +37,10 @@ function piecesOf({ segments, speed }) {
   });
 }
 
-/**
- * The plan of the draft as it stands: { rev, seconds, pace, takes, pieces, lines: [{ id, start, end }] }, or { rev, why } in the join's own
- * words when it cannot be joined as it is. All times but in and out are seconds of the video.
- */
+/** The join's plan as the page is told it: { seconds, pace, takes, pieces, lines: [{ id, start, end }] }. All times but in and out are seconds of the video. */
+export const planTold = (edit) => ({ seconds: edit.seconds, pace: edit.speed, takes: wordsByTake(edit.places), pieces: piecesOf(edit), lines: edit.lines.map(({ id, start, end }) => ({ id, start, end })) });
+
+/** The plan of the draft as it stands: { rev, ...planTold }, or { rev, why } in the join's own words when it cannot be joined as it is. */
 export async function editorPlan({ db, settings, contentId, ...stubs }) {
   getItem(db, contentId);
   const draft = draftAsIs(db, contentId);
@@ -48,7 +48,7 @@ export async function editorPlan({ db, settings, contentId, ...stubs }) {
   if (draft.package.takePlan?.engine !== LINES_ENGINE) throw conflict('This video is not cut from your takes line by line');
   try {
     const { edit } = await planOf({ db, settings, contentId, pkg: draft.package, version: getVersion(db, draft.baseVersionId), ...stubs });
-    return { rev: draft.rev, seconds: edit.seconds, pace: edit.speed, takes: wordsByTake(edit.places), pieces: piecesOf(edit), lines: edit.lines.map(({ id, start, end }) => ({ id, start, end })) };
+    return { rev: draft.rev, ...planTold(edit) };
   } catch (err) {
     if (err instanceof AppError && err.code === 'validation_failed') return { rev: draft.rev, why: err.message };
     throw err;

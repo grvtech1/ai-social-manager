@@ -358,7 +358,7 @@ describe('v5 Edit in the browser', { skip }, () => {
       assert.equal(await evalJs('document.querySelectorAll(".strip img").length'), 12, 'film strip: 12 stills');
       assert.equal(await evalJs('document.querySelector(".strip img").getAttribute("loading")'), 'lazy');
       assert.match(await evalJs('document.querySelector(".tx").textContent'), /retake, not used/, 'the false start');
-      assert.match(await evalJs('document.querySelector(".edoc .note").textContent'), /Times are after cuts \(about\)/);
+      await wait('/Times are after cuts(?! .about)/.test(document.querySelector(".edoc .note").textContent)'); // the join's own times, not an estimate
       assert.match(await evalJs('document.querySelector("#e-pmeta .chip.len").textContent'), /^1:0\d → 0:\d\d$/);
       await wait('document.querySelectorAll(".wave .bar").length > 50', 15_000);
       await shoot(`edit-${width}.png`, width, height);

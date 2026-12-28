@@ -1,15 +1,15 @@
-// The library's answers for the words and the effects as they are, kept until either changes. The first plans of a
+// The library's answers for the words, the effects and the clock as they are, kept until one of them changes. The first plans of a
 // session are slow (the planner's code is still cold), so warm() works them out one effect per task before the cards
 // are drawn.
 import { libraryItem, offered, outOf } from './fx.library.model.js';
 
 export function createCards({ win }) {
-  let kept = { key: null, out: null, items: new Map() };
+  let kept = { key: null, clock: null, out: null, items: new Map() };
 
   function one(engine, input, effects, target, recipe) {
-    const { pkg, settings, doc, place, pageData, pageFailed } = input;
+    const { pkg, settings, doc, clock, place, pageData, pageFailed } = input;
     const key = JSON.stringify([pkg, settings, doc.takeId, place, Object.keys(pageData), [...pageFailed], effects, target]);
-    if (key !== kept.key) kept = { key, out: target ? outOf(engine, input, effects) : new Set(), items: new Map() };
+    if (key !== kept.key || clock !== kept.clock) kept = { key, clock, out: target ? outOf(engine, input, effects) : new Set(), items: new Map() };
     if (!kept.items.has(recipe.id)) kept.items.set(recipe.id, libraryItem(engine, input, effects, target, recipe, kept.out));
     return kept.items.get(recipe.id);
   }

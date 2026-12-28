@@ -1,7 +1,7 @@
 // The captions on the player of the Edit screen and in the finished video, for the same made-up recording: the same words together, and each caption comes and goes with the
 // same spoken word, within one frame. Both sides are the app's own code: the join cuts the pauses on the sound (planStoryJoin) and the render makes its captions from the words
-// it joined (videoCaptions); the page adds up the times the recogniser wrote. So the pauses of the two are not equally long, and that must not move a caption. Where a word
-// stands in the video is the clock's own test (v5-edit-clock); here every time is told from the word that is said.
+// it joined (videoCaptions); the page has the join's plan as its clock (editor-plan.js, plan.model.js). Until that plan is there the page shows an estimate, and that can break
+// a caption elsewhere: the last test says by how much.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { baseProject } from './edit-diff-helpers.js';
@@ -18,11 +18,14 @@ import { faceCaptionZone } from '../src/media/face-caption-zone.js';
 import { measure } from '../src/media/fonts.js';
 import { captionWords, videoCaptions } from '../src/media/shown-words.js';
 import { layoutFrame } from '../src/media/slides.js';
-import { captionCues } from '../public/v5/features/edit/cap.cues.js';
+import { captionCues, linesOf } from '../public/v5/features/edit/cap.cues.js';
 import { captionRows, captionStyle } from '../public/v5/features/edit/cap.model.js';
 import { captionSpot } from '../public/v5/features/edit/cap.sample.js';
 import { outputClock, pauseRules, videoOrder } from '../public/v5/features/edit/clock.model.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
+import { planClock } from '../public/v5/features/edit/plan.model.js';
+import { planTold } from '../src/content/editor-plan.js';
+import { evenLines } from '../public/v5/features/edit/cap.breaks.js';
 
 const FRAME = 1 / 30;
 const TAKE = 'tk_talk';
@@ -37,6 +40,7 @@ const TALK = [
   ['Last mein 2 din ka |0.8 watering chart banata hoon.', 'Yeh pura kaam |0.84+0.08 aadhe ghante mein |0.77-0.09 ho jaata hai.'],
 ];
 const BETWEEN = 1.1; // seconds between two sentences
+const textOf = (words) => words.map((w) => w.text).join(' ');
 
 /** { words: [{ text, start, end }] as the recogniser wrote them, levels: the sound (10 ms), seconds }. */
 function recorded(talk) {
@@ -61,9 +65,9 @@ function recorded(talk) {
   return { words, levels, seconds };
 }
 
-/** The made-up video of a talk; edit(pkg, words): his changes. */
-function video(talk, edit = (pkg) => pkg) {
-  const { words, levels, seconds } = recorded(talk);
+/** The made-up video of a talk; edit(pkg, words): his changes; as: the recording, when it is not made up from the talk. */
+function video(talk, edit = (pkg) => pkg, as = recorded(talk)) {
+  const { words, levels, seconds } = as;
   const db = freshDb('cap-same-video');
   const settings = settingsFor(db);
   const base = baseProject().package;
@@ -77,7 +81,7 @@ function video(talk, edit = (pkg) => pkg) {
   return { db, settings: withEditSettings(settings, pkg), pkg, words, levels, seconds };
 }
 
-/** What the finished video burns: { cues: [{ from, to, words: [{ text, from, to }] }], said: when it says each heard word, by its number in the recording }. */
+/** What the finished video burns: { cues: [{ from, to, words: [{ text, from, to }], lines: [text] }], seconds, plan: the join's, as the page is told it }. */
 async function finished({ db, settings, pkg, words, levels, seconds }) {
   const takeRows = { [TAKE]: { id: TAKE, path: `${TAKE}.mp4`, original_name: 'talk.mp4', meta: { takeLook: { seconds } } } };
   const { edit, geometry } = await planStoryJoin({ db, settings, pkg, takeRows, transcriptOf: () => ({ words }), levelsOf: async () => levels, shiftOf: async () => 0 });
@@ -86,66 +90,73 @@ async function finished({ db, settings, pkg, words, levels, seconds }) {
   const timings = pkg.scenes.map((s, i) => ({ sceneId: s.id, narration: s.narration, start: bounds[i], end: bounds[i + 1], speech: bounds[i + 1] - bounds[i] }));
   const shown = captionWords({ timing: { scriptWords: joined.words, onScreen: joined.onScreen }, words: null }, pkg.scenes);
   const { settings: zone } = faceCaptionZone(settings, { face: true, faceMeasured: false });
-  const cues = videoCaptions({ timings, shown, onScreen: joined.onScreen, lookOf: () => ({ limits: captionLimits(zone, layoutFrame(zone)) }), layouts: [] })
-    .map(({ start, end, text, wordTimes }) => ({ from: start, to: end, words: text.split(' ').map((word, i) => ({ text: word, from: wordTimes[i].start, to: wordTimes[i].end })) }));
-  let from = -1; // the joined words come in the order of the recording here
-  const said = new Map(edit.words.map((w) => [(from = words.findIndex((x, i) => i > from && x.text === w.text)), w.start]));
-  return { cues, said, seconds: edit.seconds };
+  const limits = captionLimits(zone, layoutFrame(zone));
+  const cues = videoCaptions({ timings, shown, onScreen: joined.onScreen, lookOf: () => ({ limits }), layouts: [] })
+    .map(({ start, end, text, wordTimes }) => ({ from: start, to: end, words: text.split(' ').map((word, i) => ({ text: word, from: wordTimes[i].start, to: wordTimes[i].end })) }))
+    .map((cue) => ({ ...cue, lines: evenLines(cue.words, limits).map(textOf) })); // as buildAss
+  const plan = planTold(edit);
+  return { cues, seconds: edit.seconds, plan };
 }
 
-/** What the player of the Edit screen shows: the same shape. */
-function onPage({ settings, pkg, words }) {
+/** What the player of the Edit screen shows: the same shape. plan: the join's own (finished()); without it the page's estimate. */
+function onPage({ settings, pkg, words }, { plan } = {}) {
   const captionLines = captionLinesFor(pkg, { [TAKE]: words });
-  const rules = pauseRules(settings.aiEdit.pauseScale);
+  const rules = pauseRules(settings.aiEdit.pauseScale, pkg.takePlan.pauseRule);
   const doc = buildDoc({ pkg, take: { id: TAKE, words }, rules, captionLines });
   const rows = captionRows(doc, captionLines);
   const look = captionStyle(pkg, settings);
-  const clock = outputClock(doc, { rules, speed: settings.aiEdit.speed, order: videoOrder(doc, pkg.takePlan) });
-  const cues = captionCues(doc, rows, look, { clock, width: (text) => measure(text, look.size, 800), room: captionSpot(pkg, settings).room }).filter((c) => c.words.length);
-  return { cues, said: new Map(clock.starts.flatMap((at, i) => (at === null ? [] : [[i, at]]))), seconds: clock.end };
+  const clock = plan ? planClock(plan, doc) : outputClock(doc, { rules, speed: settings.aiEdit.speed, order: videoOrder(doc, pkg.takePlan) });
+  const [width, { room }] = [(text) => measure(text, look.size, 800), captionSpot(pkg, settings)];
+  const cues = captionCues(doc, rows, look, { clock, width, room }).filter((c) => c.words.length).map((c) => ({ ...c, lines: linesOf(c.words, width, room).map(textOf) }));
+  return { cues, seconds: clock.end };
 }
 
-/** A time told by the words: how long after the word before it, and how long before the word that comes. */
-const told = (said, t) => {
-  const all = [...said].sort((a, b) => a[1] - b[1]);
-  const [before, after] = [all.findLast(([, at]) => at <= t + FRAME / 2), all.find(([, at]) => at >= t - FRAME / 2)];
-  return [before && [before[0], t - before[1]], after && [after[0], after[1] - t]];
-};
-/** The same moment, within one frame, told from the word before it or from the one after it: the pause between the two may be longer on one side. */
-const near = (a, b) => a.some((x, i) => x && b[i] && x[0] === b[i][0] && Math.abs(x[1] - b[i][1]) <= FRAME);
-const lineOf = (cue) => cue.words.map((w) => w.text).join(' ');
-
-/** The same words together, and every caption and every lit word with the same spoken word. */
+/** The same words together on the same lines, and every caption and every lit word at the same second of the video, within one frame. */
 function assertSame(page, film) {
-  assert.deepEqual(page.cues.map(lineOf), film.cues.map(lineOf));
-  /** When a caption goes: as the next one comes, with the end of the video, or some time after its last word. */
-  const goes = ({ cues, seconds }, n) => {
-    const [cue, next] = [cues[n], cues[n + 1]];
-    if (next && next.from - cue.to < FRAME / 2) return 'as the next one comes';
-    return cue.to >= seconds - FRAME / 2 ? 'with the video' : cue.to - cue.words.at(-1).to;
-  };
+  assert.deepEqual(page.cues.map((c) => c.lines), film.cues.map((c) => c.lines));
+  const near = (a, b, what) => assert.ok(Math.abs(a - b) <= FRAME, `${what} at ${a} s on the page and at ${b} s in the video`);
+  near(page.seconds, film.seconds, 'the end');
   page.cues.forEach((cue, n) => {
-    cue.words.forEach((w, i) => {
-      const [a, b] = [told(page.said, w.from), told(film.said, film.cues[n].words[i].from)];
-      assert.ok(near(a, b), `"${lineOf(cue)}": "${w.text}" lights up at ${JSON.stringify(a)} on the page and at ${JSON.stringify(b)} in the video`);
-    });
-    const [a, b] = [goes(page, n), goes(film, n)];
-    assert.ok(a === b || Math.abs(a - b) <= FRAME, `"${lineOf(cue)}" goes ${a} on the page and ${b} in the video`);
+    const other = film.cues[n];
+    near(cue.from, other.from, `"${textOf(cue.words)}" comes`);
+    near(Math.min(cue.to, page.seconds), Math.min(other.to, film.seconds), `"${textOf(cue.words)}" goes`); // the last one goes with the video
+    cue.words.forEach((w, i) => { near(w.from, other.words[i].from, `"${w.text}" lights up`); near(w.to, other.words[i].to, `"${w.text}" goes out`); });
   });
 }
 
-test('the made-up recording is the case: the two sides make other pauses shorter', async () => {
-  const w = video(TALK);
-  const [page, film] = [onPage(w), await finished(w)];
-  const longer = (side) => [...side.said].map(([i, at], n, all) => (all[n + 1] ? all[n + 1][1] - at - (w.words[i].end - w.words[i].start) : 0));
-  const [a, b] = [longer(page), longer(film)];
-  assert.equal(page.said.size, film.said.size);
-  assert.ok(a.filter((gap, i) => Math.abs(gap - b[i]) > 0.3).length >= 3, 'three pauses at least are long on one side and short on the other');
-});
-
 test('a recording as it is: the player and the finished video show the same captions', async () => {
   const w = video(TALK);
-  assertSame(onPage(w), await finished(w));
+  const film = await finished(w);
+  assertSame(onPage(w, film), film);
+});
+
+/** A talk of five sentences as a voice said it and the recogniser wrote it: [word, second it starts], and when there was sound. */
+const GARDEN = {
+  words: [['Every', 0.1], ['spring', 0.41], ['I', 0.78], ['plan', 0.905], ['my', 1.24], ['small', 1.395], ['garden', 1.8], ['on', 2.21], ['one', 2.39], ['page.', 2.615],
+    ['This', 3.905], ['page', 4.115], ['shows', 4.41], ['each', 4.73], ['bed', 4.935], ['and', 5.195], ['what', 5.36], ['grows', 5.555], ['in', 5.935], ['it.', 6.055],
+    ['The', 7.135], ['list', 7.245], ['on', 7.525], ['my', 7.67], ['wall', 7.835], ['says', 8.115], ['what', 8.44], ['to', 8.645], ['sow', 8.76], ['this', 9.03], ['week.', 9.22],
+    ['Then', 10.415], ['I', 10.64], ['only', 10.775], ['wait', 11.08], ['and', 11.35], ['the', 11.495], ['first', 11.58], ['leaves', 11.955], ['come', 12.26], ['up.', 12.485],
+    ['In', 13.635], ['the', 13.775], ['end', 13.905], ['it', 14.135], ['needs', 14.265], ['ten', 14.56], ['minutes', 14.795], ['a', 15.13], ['day.', 15.205]],
+  sound: [[0.11, 3.03], [3.92, 6.17], [7.15, 9.5], [10.44, 12.64], [13.64, 15.44]],
+};
+
+/** The garden talk as a video from his recording, which has the short pauses (pause-rule.js). */
+function gardenVideo() {
+  const words = GARDEN.words.map(([text, start], i, all) => ({ text, start, end: Math.min(start + 0.08 + text.length * 0.075, all[i + 1]?.[1] ?? 16) }));
+  const levels = new Float64Array(1622).fill(-60);
+  for (const [from, to] of GARDEN.sound) levels.fill(-20, Math.round(from * 100), Math.round(to * 100));
+  const talk = words.reduce((out, w) => [...out.slice(0, -1), [...out.at(-1), w.text], ...(w.text.endsWith('.') ? [[]] : [])], [[]]).slice(0, -1).map((s) => [s.join(' ')]);
+  return video([[...talk[0], ...talk[1]], [...talk[2], ...talk[3]], talk[4]], (pkg) => ({ ...pkg, takePlan: { ...pkg.takePlan, pauseRule: 'tight' } }), { words, levels, seconds: 16.22 });
+}
+
+test('a short end of a sentence: the player breaks it where the video does; before the join\'s plan is there it could not know', async () => {
+  const w = gardenVideo();
+  const film = await finished(w);
+  const page = onPage(w, film);
+  assertSame(page, film);
+  assert.ok(film.cues.some((c) => textOf(c.words) === 'says what to sow this week.'), JSON.stringify(film.cues.map((c) => c.lines)));
+  // The last word is over 0.14 s sooner in the video and the pause after it is 0.09 s shorter than the recogniser's times say: under 0.8 s, "this week." may not stand alone.
+  assert.ok(onPage(w).cues.some((c) => textOf(c.words) === 'this week.'), 'the case that was seen');
 });
 
 /** His edit: a sentence out, two words cut, a caption hidden and one a little earlier. */
@@ -159,17 +170,19 @@ function edited(pkg, words) {
 
 test('a recording edited by hand: a sentence out, words cut, a caption hidden and one earlier', async () => {
   const w = video(TALK, edited);
-  const page = onPage(w);
-  assert.ok(!page.cues.map(lineOf).join(' ').match(/chhota|Umm|crops chunta|aadhe/), 'what he took out is in no caption');
-  assertSame(page, await finished(w));
+  const film = await finished(w);
+  const page = onPage(w, film);
+  assert.ok(!page.cues.map((c) => textOf(c.words)).join(' ').match(/chhota|Umm|crops chunta|aadhe/), 'what he took out is in no caption');
+  assertSame(page, film);
 });
 
 test('corrected captions: his words, fewer, more and joined, come with the same spoken words', async () => {
   const typed = { 0: 'Aaj main apna 12 beds wala garden ek page pe plan karta hoon.', 3: 'Tomato ko sabse zyada dhoop chahiye, isliye usko south side pe rakhta hoon.', 5: 'Last mein 2-din ka chart banata hoon.' };
   const w = video(TALK, (pkg, words) => Object.entries(typed).reduce((p, [n, text]) => applyCaptionLine(p, { lineId: p.takePlan.lines[n].id, text }, { takeWords: words }), pkg));
-  const page = onPage(w);
-  assert.match(page.cues.map(lineOf).join(' '), /12 beds wala garden .* isliye usko .* 2-din ka chart/);
-  assertSame(page, await finished(w));
+  const film = await finished(w);
+  const page = onPage(w, film);
+  assert.match(page.cues.map((c) => textOf(c.words)).join(' '), /12 beds wala garden .* isliye usko .* 2-din ka chart/);
+  assertSame(page, film);
 });
 
 test('an AI voice: the sample of the Captions screen shows a caption of the finished video, on the same lines, whether the voice was measured or not', () => {

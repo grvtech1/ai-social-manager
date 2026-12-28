@@ -27,19 +27,32 @@ const TOLD = wordsOf(['Seeds sleep inside tiny brown shells all winter long.',
   'lekin the cold ones keep waiting for weeks.', 'birds pick at the loose soil beside the garden wall.'].map((s) => [s, 0.5]));
 const skip = noBrowser || (locateFfmpeg() ? false : 'no ffmpeg');
 
+/** A quiet room with a tone under each word: the join cuts his pauses on the sound. A .wav file. */
+function spokenSound(name, words, seconds) {
+  const RATE = 16_000;
+  const data = Buffer.alloc(RATE * seconds * 2);
+  for (const { start, end } of words) for (let n = Math.round(start * RATE); n < Math.round(end * RATE); n += 1) data.writeInt16LE(Math.round(9000 * Math.sin((2 * Math.PI * 220 * n) / RATE)), n * 2);
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0); head.writeUInt32LE(36 + data.length, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(RATE, 24); head.writeUInt32LE(RATE * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(data.length, 40);
+  const file = path.join(paths.media, `${name}.wav`);
+  fs.writeFileSync(file, Buffer.concat([head, data]));
+  return file;
+}
+
 /** The take: a drawn wall with a shelf and the app's own cartoon presenter. No person. */
-async function drawnTake(name, seconds) {
+async function drawnTake(name, words, seconds) {
   const file = path.join(paths.media, `${name}.mp4`);
   const wall = 'drawbox=x=0:y=300:w=540:h=10:color=0x8A7A58:t=fill,drawbox=x=40:y=180:w=46:h=120:color=0xC0342B:t=fill,drawbox=x=96:y=205:w=34:h=95:color=0x1F2A5C:t=fill,drawbox=x=140:y=170:w=54:h=130:color=0xFFD23F:t=fill,drawbox=x=380:y=220:w=100:h=80:color=0x12688F:t=fill';
   await ffmpeg(['-f', 'lavfi', '-i', `color=c=0xEFE6D0:s=540x960:r=30:d=${seconds}`, '-i', path.resolve('public/v5/look/me.webp'),
-    '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-filter_complex', `[0:v]${wall}[w];[1:v]scale=580:-2[me];[w][me]overlay=-20:H-h+14,format=yuv420p[v]`,
+    '-i', spokenSound(name, words, seconds), '-filter_complex', `[0:v]${wall}[w];[1:v]scale=580:-2[me];[w][me]overlay=-20:H-h+14,format=yuv420p[v]`,
     '-map', '[v]', '-map', '2:a', '-t', String(seconds), '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '15', '-c:a', 'aac', file]);
   return file;
 }
 
 async function recorded(db, name, title, words) {
   const seconds = Math.ceil(words.at(-1).end + 1);
-  const file = await drawnTake(name, seconds);
+  const file = await drawnTake(name, words, seconds);
   const { contentId } = createRecording(db, getSettings(db), { title, language: 'hinglish' });
   const meta = { takeLook: { seconds }, transcript: { source: 'made up', method: 'asr', clock: 'file', words: words.map((w) => ({ ...w })) } };
   db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at, meta_json) VALUES (?, 'take_video', ?, 'recording.mp4', 'x', 'user_upload', 'owned', '[]', 1, ?, ?, ?)",

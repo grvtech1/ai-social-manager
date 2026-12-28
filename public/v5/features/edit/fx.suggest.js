@@ -34,7 +34,7 @@ export function createSuggest({ api, state, input, stored, send, redraw }) {
     if (!info || !engine) return null;
     const read = input();
     const effects = stored();
-    const from = [engine, info, read.doc, read.pkg, Object.keys(read.pageData).length, JSON.stringify(effects)];
+    const from = [engine, info, read.doc, read.clock, read.pkg, Object.keys(read.pageData).length, JSON.stringify(effects)];
     if (from.some((x, i) => x !== memo.from[i])) memo = { from, list: suggestPlaces(engine, { ...read, popups: info.popups }, effects, { dismissed: new Set(info.dismissed) }) };
     return memo.list;
   }
