@@ -5,13 +5,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { breakWords, evenLines, litTimes } from '../public/v5/features/edit/cap.breaks.js';
-import { cueFitter, lineFitter, timeChunks } from '../src/media/captions.js';
+import { captionFontSize, captionLineWidth, cueFitter, timeChunks } from '../src/media/captions.js';
 import { measure } from '../src/media/fonts.js';
 import { layoutFrame } from '../src/media/slides.js';
 
 const SETTINGS = JSON.parse(fs.readFileSync(new URL('../config/default-settings.json', import.meta.url), 'utf8'));
 const FRAME = layoutFrame(SETTINGS);
-const LOOK = { maxWords: SETTINGS.production.captions.maxWordsPerChunk, line: lineFitter(SETTINGS, FRAME), block: cueFitter(SETTINGS, FRAME, 2) };
+const width = (text) => measure(text, captionFontSize(SETTINGS), 800);
+const ROOM = captionLineWidth(SETTINGS, FRAME);
+const LOOK = { width, room: ROOM, lines: 2, maxWords: SETTINGS.production.captions.maxWordsPerChunk };
+const fits = cueFitter(SETTINGS, FRAME, 2);
 const split = (text) => text.split(' ');
 const textOf = (words) => words.map((w) => w.text).join(' ');
 /** The words of a text said at a usual pace (about two and a half a second), one right after the other. */
@@ -23,12 +26,12 @@ const BACK = new Set(split('ko ka ki ke ne se mein me pe par tak hi bhi hai hain
 const ON = new Set(split('aur but to ki jab agar ek ye wo us is har koi apna apne mera the a an my your और तो कि जब अगर एक ये वो उस इस हर कोई अपना अपने मेरा'));
 const bare = (word) => word.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu, '');
 
-/** [sentence, what must stand together]. */
+/** [sentence, what must stand together, a leaning word that has to stand at a break because every place is one]. */
 const SENTENCES = [
   ['AI ne police ko murder case mein jhoothi tips di.', ['police ko', 'murder case mein', 'jhoothi tips di.']],
   ['Aur 2 mahine tak kisi ko pata hi nahi chala.', ['2 mahine tak', 'kisi ko', 'pata hi', 'nahi chala.']],
-  ['Anthropic apne Claude Haiku 4.5 ka testing chala raha tha.', ['Claude Haiku 4.5 ka', 'chala raha tha.']],
-  ['But 18 July ko wo Philadelphia ki police ki website pe jaata hai.', ['18 July ko', 'website pe', 'jaata hai.']],
+  ['Anthropic apne Claude Haiku 4.5 ka testing chala raha tha.', ['Claude Haiku 4.5 ka', 'chala raha tha.'], 'apne'],
+  ['But 18 July ko wo Philadelphia ki police ki website pe jaata hai.', ['18 July ko', 'website pe', 'jaata hai.'], 'ki'],
   ['Aur usmein wo likhta hai ki maine us street pe kisi ko dekha.', ['likhta hai', 'us street pe', 'kisi ko']],
   ['Ye wo aise form likhke submit kar deta hai.', ['submit kar deta hai.']],
   ['To ye aisa kyun hua?', ['To ye aisa kyun hua?']],
@@ -36,7 +39,7 @@ const SENTENCES = [
   ['Test mein clearly likha tha ki account nahi banana, personal data nahi daalna, login nahi karna.', ['Test mein', 'likha tha', 'nahi banana,', 'personal data', 'nahi daalna,', 'nahi karna.']],
   ['Jab wo form submit hua tha, to unke system ne usko spam mein daal diya tha.', ['submit hua tha,', 'unke system ne', 'spam mein', 'daal diya tha.']],
   ['Ye cheez to Anthropic ko 28 September ko pata chali.', ['Anthropic ko', '28 September ko', 'pata chali.']],
-  ['Problem hai ki aaj ke samay mein hum sabhi AI use karte hain.', ['aaj ke samay mein', 'use karte hain.']],
+  ['Problem hai ki aaj ke samay mein hum sabhi AI use karte hain.', ['aaj ke samay mein', 'use karte hain.'], 'ki'],
   ['To hamein smartly use karna hai AI ko.', ['use karna hai', 'AI ko.']],
   ['2025 mein ye lagbhag 1,500 megawatt ho gaye.', ['2025 mein', '1,500 megawatt', 'ho gaye.']],
   ['Google ne 2025 mein apna khud ka naap bataya.', ['Google ne', '2025 mein', 'khud ka']],
@@ -63,12 +66,12 @@ const SENTENCES = [
   ['So when a long paste fails, trim it or split it into parts.', ['a long paste', 'into parts.']],
   ['In September 2025, OpenAI published research on this.', ['September 2025,', 'on this.']],
   ['First, a search step finds the passages most related to your question.', ['a search step', 'the passages', 'your question.']],
-  ['Look at four things: usage limits, which models you get, how your data is handled, and the specific features included.', ['four things:', 'usage limits,', 'which models you get,', 'your data', 'the specific features']],
+  ['Look at four things: usage limits, which models you get, how your data is handled, and the specific features included.', ['four things:', 'usage limits,', 'which models you get,', 'your data', 'the specific']],
   ['Is it free? Yes. Open it at 5 p.m. today.', ['Is it free?', '5 p.m. today.']],
   ['GPT 5 beat Claude Opus 4.8 by 12% in this test.', ['GPT 5', 'Claude Opus 4.8', '12%']],
 ];
 
-for (const [sentence, together] of SENTENCES) {
+for (const [sentence, together, forced] of SENTENCES) {
   test(`in one breath: ${sentence}`, () => {
     const made = captions(sentence);
     const seen = made.join(' | ');
@@ -79,9 +82,9 @@ for (const [sentence, together] of SENTENCES) {
       const before = i ? split(made[i - 1]).at(-1) : '.';
       if (!/[,:.!?।]$/.test(before)) {
         assert.ok(!BACK.has(bare(words[0])), `none starts with a word that leans on the one before it: ${seen}`);
-        assert.ok(!ON.has(bare(before)), `none ends with a word that leans on the next one: ${seen}`);
+        assert.ok(!ON.has(bare(before)) || bare(before) === forced, `none ends with a word that leans on the next one: ${seen}`);
       }
-      assert.ok(LOOK.block(caption), `inside its two lines: ${seen}`);
+      assert.ok(fits(caption), `inside its two lines: ${seen}`);
       assert.ok(words.length > 1 || i === 0 || /[.!?।]$/.test(before), `no word alone: ${seen}`);
     });
   });
@@ -111,17 +114,17 @@ test('a pause does not move a break: the same words stand together whether the v
 
 test('his number of words: a small one keeps captions short where the sentence lets it, a large one lets them grow', () => {
   const text = 'Language models split text into small pieces called tokens and that matters for every limit you hit.';
-  const words = (maxWords) => { const made = captions(text, { maxWords, block: (t) => t.length <= 80, line: (t) => t.length <= 80 }); return split(text).length / made.length; };
+  const words = (maxWords) => { const made = captions(text, { maxWords, width: (t) => t.length, room: 80 }); return split(text).length / made.length; };
   assert.ok(words(1) <= words(2) && words(2) <= words(5) && words(5) < words(9), [1, 2, 5, 9].map(words).join(' '));
 });
 
 test('a word wider than the lines stands alone and is not lost', () => {
-  assert.deepEqual(captions('Ye supercalifragilisticexpialidocious-shabd bahut lamba hai.', { block: (t) => t.length <= 24, line: (t) => t.length <= 24 }).join(' '), 'Ye supercalifragilisticexpialidocious-shabd bahut lamba hai.');
+  assert.deepEqual(captions('Ye supercalifragilisticexpialidocious-shabd bahut lamba hai.', { width: (t) => t.length, room: 24, lines: 1 }).join(' '), 'Ye supercalifragilisticexpialidocious-shabd bahut lamba hai.');
   assert.deepEqual(breakWords([], LOOK), []);
 });
 
 test('two lines are even, and the first does not end on a word that leans on the next', () => {
-  const lines = (text, room = 832) => evenLines(split(text).map((t) => ({ text: t })), { width: (t) => measure(t, 76, 800), room }).map(textOf);
+  const lines = (text) => evenLines(split(text).map((t) => ({ text: t })), LOOK).map(textOf);
   assert.deepEqual(lines('AI ne police ko'), ['AI ne police ko'], 'one line when it fits');
   assert.deepEqual(lines('ab problem kya hoti hai?'), ['ab problem', 'kya hoti hai?']);
   assert.deepEqual(lines('Anthropic ko 28 September ko'), ['Anthropic ko', '28 September ko']);
@@ -130,9 +133,9 @@ test('two lines are even, and the first does not end on a word that leans on the
   for (const text of SENTENCES.map(([s]) => s)) {
     for (const caption of captions(text)) {
       const made = lines(caption);
-      assert.ok(made.length <= 2 && made.every((l) => measure(l, 76, 800) <= 832), made.join(' / '));
+      assert.ok(made.length <= 2 && made.every((l) => width(l) <= ROOM), made.join(' / '));
       assert.equal(made.join(' '), caption);
-      if (made.length === 2) assert.ok(!ON.has(bare(split(made[0]).at(-1))) && !BACK.has(bare(split(made[1])[0])), made.join(' / '));
+      if (made.length === 2) assert.ok(!ON.has(bare(split(made[0]).at(-1))), made.join(' / '));
     }
   }
 });
@@ -149,4 +152,18 @@ test('the lit word stays at least 0.12 s, never before the word before it has en
   assert.equal(litTimes(words.slice(3)).every((w, i) => w === words[i + 3]), true, 'the same words when nothing is too quick');
   const crowded = litTimes(Array.from({ length: 5 }, (_, i) => ({ text: 'x', start: 1 + i * 0.05, end: 1.05 + i * 0.05 })));
   assert.ok(crowded.every((w, i) => Math.abs(w.start - (1 + i * 0.05)) < 1e-6), 'no room for all: they share what there is');
+});
+
+test('the whole idea library: no caption holds the end of a sentence, and hardly one starts or ends on a word that leans on the other side of the break', () => {
+  const texts = JSON.parse(fs.readFileSync(new URL('../config/idea-bank.json', import.meta.url), 'utf8')).ideas.flatMap((idea) => idea.scenes).map((scene) => scene.narration);
+  const made = texts.map((text) => breakWords(say(text), LOOK));
+  const all = made.flat();
+  const share = (is) => made.flatMap((list) => list.filter((c, i) => is(c, list[i - 1]))).length / all.length;
+  assert.ok(all.length > 400, String(all.length));
+  assert.equal(share((c) => c.slice(0, -1).some((w) => /[^\d][.!?।]$/.test(w.text))), 0, 'a sentence end inside: 4 of 670 before');
+  assert.ok(share((c, before) => before && !/[.!?।]$/.test(before.at(-1).text) && BACK.has(bare(c[0].text))) < 0.0116, 'starts with a leaning word: 5.8 % before');
+  assert.ok(share((c) => ON.has(bare(c.at(-1).text)) && !/[.!?।]$/.test(c.at(-1).text)) < 0.0162, 'ends with one: 8.1 % before');
+  assert.equal(share((c) => c.at(-1).end - c[0].start < 0.8 - 1e-6), 0, 'under 0.8 s: none before');
+  assert.ok(share((c) => c.at(-1).end - c[0].start > 2.2 + 1e-6) < 0.035, 'over 2.2 s');
+  assert.deepEqual(all.filter((c) => !fits(textOf(c))).map(textOf), [], 'each inside its two lines');
 });

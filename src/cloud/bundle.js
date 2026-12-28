@@ -19,9 +19,9 @@ import { fileInserts } from '../content/edit-inserts.js';
 export const BUNDLE_FORMAT = 1;
 export const BUNDLE_FILE = 'bundle.asmjob'; // not a known archive extension, so Kaggle keeps it as one file
 // What the render needs from the app; nothing else (no data folder, tests or dashboard) is sent.
-// The three page files: the render and the Edit screen both read from them which words of a page an effect marks
-// (src/media/footage-effects.js), how a file over his words fills its place (src/media/over-piece.js), and where the captions stand (src/media/captions.js).
-const SHARED = ['cap.rule.js', 'fx.page.from.js', 'over.shape.js'].map((name) => path.join('public', 'v5', 'features', 'edit', name));
+// The page files: the render and the Edit screen both read from them which words of a page an effect marks
+// (src/media/footage-effects.js), how a file over his words fills its place (src/media/over-piece.js), where the captions stand and where each one ends (src/media/captions.js).
+const SHARED = ['cap.breaks.js', 'cap.rule.js', 'fx.page.from.js', 'over.shape.js'].map((name) => path.join('public', 'v5', 'features', 'edit', name));
 const CODE = ['src', 'config', path.join('assets', 'fonts'), ...SHARED, 'package.json', 'package-lock.json'];
 // Only code, config and font files are packed; anything else that lands in those folders (a stray
 // key file, a .env, a secret) stays on this PC.

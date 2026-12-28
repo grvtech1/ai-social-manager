@@ -1,66 +1,28 @@
 // The captions of the edit in time (pure): which words stand on screen together and when, in seconds of the video, for the picture over the player (clock.model.js
-// videoTime turns its place in the recording into that). The rules are the render's own (src/media/captions.js chunkNarration, wordTimedCues, mergeShortCues,
-// wrapText); test/v5-cap-cues.test.js holds these to them.
+// videoTime turns its place in the recording into that). Where a caption ends is the one rule of the video too (cap.breaks.js); test/v5-cap-cues.test.js holds
+// the rest to the render (src/media/captions.js pointCues).
+import { breakWords, evenLines, litTimes } from './cap.breaks.js';
 import { seamCues } from './cap.rule.js';
 
-const ENDS = /[.!?…]["'’)]*$/;
-const PART = /[:;,]$/;
-const READABLE = 0.8; // seconds: a caption shorter than this takes a neighbour along
-const CLOSE = 0.3; // seconds between two captions that may be joined
 const STAYS = 0.6; // seconds the last caption of a point stays up after its last word
 
 export const wordsIn = (text) => String(text ?? '').split(/\s+/).filter(Boolean);
 const textOf = (words) => words.map((w) => w.text).join(' ');
-const ends = (w) => ENDS.test(w.text);
 const pointOf = (id) => id.slice(0, id.lastIndexOf(':'));
 
-/** The words in lines no wider than the room; width(text) as the render counts it, at the full font size. */
-export const linesOf = (words, width, room) => words.reduce((out, w) => {
-  const last = out.at(-1);
-  return last && width(textOf([...last, w])) <= room ? [...out.slice(0, -1), [...last, w]] : [...out, [w]];
-}, []);
+/** The words on their lines, as the video lays them out; width(text) as the render counts it, at the full font size. */
+export const linesOf = (words, width, room) => evenLines(words, { width, room });
 
-/** Groups of a few words that stand on one line. A sentence's last word never comes alone when the one before it can come along. */
-function parts(words, most, inLine) {
-  const closed = (group) => ends(group.at(-1)) || (group.length >= 2 && PART.test(group.at(-1).text));
-  const groups = words.reduce((out, w) => {
-    const last = out.at(-1);
-    const joins = last && !closed(last) && last.length < most + (ends(w) ? 1 : 0) && inLine(textOf([...last, w]));
-    return joins ? [...out.slice(0, -1), [...last, w]] : [...out, [w]];
-  }, []);
-  return groups.reduce((out, group) => {
-    const before = out.at(-1);
-    const alone = group.length === 1 && ends(group[0]) && before?.length >= 2 && !ends(before.at(-1)) && !PART.test(before.at(-1).text);
-    const pair = alone && [before.at(-1), group[0]];
-    return pair && inLine(textOf(pair)) ? [...out.slice(0, -1), before.slice(0, -1), pair] : [...out, group];
-  }, []);
+/** What the rule of the breaks asks of this look (captionStyle()), as src/media/captions.js captionLimits. */
+const limitsOf = ({ maxWords, lines, chars, size }, { width, room }) => ({ width, room, oneLine: Math.min(room, chars * size * 0.62), lines, maxWords });
+
+/** The words of one point as the video groups them: [{ text, from, to }] in seconds of the finished video. */
+export function captionGroups(words, look, letters) {
+  const lit = litTimes(words.map(({ from, to, ...w }) => ({ ...w, start: from, end: to })));
+  return breakWords(lit, limitsOf(look, letters)).map((group) => group.map(({ start, end, ends: _ends, ...w }) => ({ ...w, from: start, to: end })));
 }
 
-/** Captions too short to read take the next one along, or join the one before. */
-function readable(cues, inBlock) {
-  const short = (c) => c.to - c.from < READABLE;
-  const can = (a, b) => b.from - a.to <= CLOSE && inBlock([...a.words, ...b.words]);
-  const join = (a, b) => ({ ...a, to: Math.max(a.to, b.to), words: [...a.words, ...b.words] });
-  const settled = (out) => (out.length > 1 && short(out.at(-1)) && can(out.at(-2), out.at(-1)) ? [...out.slice(0, -2), join(out.at(-2), out.at(-1))] : out);
-  return settled(cues.reduce((out, cue) => {
-    const last = out.at(-1);
-    return last && short(last) && can(last, cue) ? [...out.slice(0, -1), join(last, cue)] : [...settled(out), cue];
-  }, []));
-}
-
-/** text -> whether it stands on one line, as the video keeps its captions to one whenever it can. */
-const oneLine = ({ chars, size }, width, room) => (text) => width(text) <= Math.min(room, chars * size * 0.62);
-
-/** The words of one point as the video groups them. words: [{ text, from, to }] in seconds of the finished video; until: when its last caption goes at the latest. */
-export function captionGroups(words, { maxWords, lines, chars, size }, { width, room, until = Infinity }) {
-  const inLine = oneLine({ chars, size }, width, room);
-  const inBlock = (list) => { const wrapped = linesOf(list, width, room); return wrapped.length <= lines && wrapped.every((l) => width(textOf(l)) <= room); };
-  const groups = parts(words, maxWords, inLine);
-  const cues = groups.map((ws, i) => ({ words: ws, from: ws[0].from, to: Math.max(ws.at(-1).to, groups[i + 1]?.[0].from ?? until) }));
-  return readable(cues, inBlock).map((c) => c.words);
-}
-
-/** The words a sentence shows, each with its time in the finished video. The server names the times (on the recording) where they are not word for word as heard. */
+/** The words a sentence shows, each with its time in the finished video; the last one says that it `ends` there. The server names the times (on the recording) where they are not word for word as heard. */
 function timed({ k, text, at: times }, spoken, clock) {
   const inVideo = (t) => {
     const n = Math.max(0, spoken.findLastIndex((w) => w.start <= t));
@@ -71,7 +33,7 @@ function timed({ k, text, at: times }, spoken, clock) {
   const step = spoken.length / texts.length; // 1, but in the moment after a cut, before the server has answered
   return texts.map((word, j) => {
     const [at, end] = times?.[j] ?? [spoken[Math.floor(j * step)].start, spoken[Math.min(spoken.length, Math.ceil((j + 1) * step)) - 1].end];
-    return { text: word, k, from: inVideo(at), to: inVideo(end) };
+    return { text: word, k, from: inVideo(at), to: inVideo(end), ...(j === texts.length - 1 ? { ends: true } : {}) };
   });
 }
 
@@ -126,8 +88,8 @@ export function captionCues(doc, rows, look, { clock, width, room }) {
     const next = runs[i + 1];
     const more = runs.slice(i + 1).some((r) => r.point === run.point && r.words.length); // after a hidden sentence
     const goes = (last) => (more ? next.from : Math.min(last + STAYS, next?.from ?? Infinity));
-    const groups = run.words.length ? captionGroups(run.words, look, { width, room, until: goes(run.words.at(-1).to) }) : [];
-    return groups.map((words, j) => ({ k: words[0].k, from: words[0].from, to: Math.max(words.at(-1).to, groups[j + 1]?.[0].from ?? goes(run.to)), words, ...(run.by ? { by: run.by } : {}) }));
+    const groups = run.words.length ? captionGroups(run.words, look, { width, room }) : [];
+    return groups.map((words, j) => ({ k: words[0].k, from: words[0].from, to: Math.max(words.at(-1).to, groups[j + 1]?.[0].from ?? goes(words.at(-1).to)), words, ...(run.by ? { by: run.by } : {}) }));
   });
   return [...moved(shown), ...runs.filter((r) => !r.words.length).map(({ k, from, to }) => ({ k, from, to, words: [] }))];
 }
@@ -139,9 +101,8 @@ export function captionCues(doc, rows, look, { clock, width, room }) {
 export function onSeam(cues, spans, { bottom, look, width, room }) {
   const shown = cues.filter((c) => c.words.length);
   const all = shown.flatMap((c) => c.words);
-  const inLine = oneLine(look, width, room);
   const made = seamCues(shown.map(({ from, to, words }) => ({ start: from, end: to, text: textOf(words), wordTimes: words.map((w) => ({ start: w.from, end: w.to })) })), spans, {
-    marginV: 1920 - bottom, chunksOf: (text) => parts(wordsIn(text).map((word) => ({ text: word })), look.maxWords, inLine).map(textOf), fits: (text) => width(text) <= room,
+    marginV: 1920 - bottom, chunksOf: (words) => breakWords(words, limitsOf({ ...look, lines: 1 }, { width, room })), fits: (text) => width(text) <= room,
   });
   const { out } = made.reduce((so, { start, end, marginV, wordTimes }) => {
     const words = wordTimes.map((w, i) => ({ ...all[so.n + i], from: w.start, to: w.end }));

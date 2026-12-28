@@ -5,7 +5,7 @@ import { parseFeed } from '../src/research/feeds.js';
 import { scoreTopic, demandLabel } from '../src/research/score.js';
 import { seedIdeaTopics } from '../src/research/ideas.js';
 import { generateCalendar, pillarSequence } from '../src/planning/calendar.js';
-import { chunkNarration, timeChunks, toSrt, buildAss, lineFitter } from '../src/media/captions.js';
+import { captionLimits, cueFitter, pointCues, timeWords, toSrt, buildAss } from '../src/media/captions.js';
 import { layoutFrame } from '../src/media/slides.js';
 import { bootstrapMedianDiff } from '../src/analytics/learning.js';
 import { importMetricsCsv } from '../src/analytics/collect.js';
@@ -59,13 +59,12 @@ test('30-day calendar follows the content mix, rotates one experiment per week, 
   assert.equal(generateCalendar(db, settings, { startDate: '2026-10-03', days: 30 }).created, 0, 'existing slots are kept');
 });
 
-test('captions stay on one line, timings add up, files are well-formed', () => {
+test('captions stay inside their lines, timings add up, files are well-formed', () => {
   const settings = settingsFor(freshDb());
   const frame = layoutFrame(settings);
-  const fits = lineFitter(settings, frame);
-  const chunks = chunkNarration('Language models split text into small pieces called tokens, and that matters for limits.', { maxWords: 4, maxCharsPerLine: 24, maxLines: 2, fitsLine: fits });
-  for (const c of chunks) assert.ok(fits(c), `"${c}" fits one line`);
-  const cues = timeChunks(chunks, 1, 5);
+  const fits = cueFitter(settings, frame, 2);
+  const cues = pointCues([timeWords('Language models split text into small pieces called tokens, and that matters for limits.', 1, 5)], captionLimits(settings, frame), 6);
+  for (const c of cues) assert.ok(fits(c.text), `"${c.text}" fits two lines`);
   assert.ok(Math.abs(cues.at(-1).end - 6) < 1e-9);
   assert.match(toSrt(cues), /^1\n00:00:01,000 --> /);
   const { ass, issues } = buildAss(cues, { settings, frame });

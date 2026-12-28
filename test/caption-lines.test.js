@@ -1,6 +1,6 @@
 // What a sentence shows on screen instead of the script's words: the command, what the Edit screen is told, and the words the
 // captions are drawn from. It follows cuts and other takes, and nothing but the captions reads it. Words are made up.
-import './helpers.js';
+import { defaultSettings } from './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -11,7 +11,8 @@ import { applyEditorCommand } from '../src/content/edit-project.js';
 import { captionLinesFor, captionsUnplaced } from '../src/content/caption-lines.js';
 import { joinedCaptionWords, markedLines, withMarkedLines } from '../src/content/caption-words.js';
 import { besideHidden, onScreenWords, quietIn, withChanged } from '../src/edit/captions.js';
-import { chunkNarration, spokenSentenceCues, wordTimedCues } from '../src/media/captions.js';
+import { captionLimits, pointCues, spokenSentenceCues } from '../src/media/captions.js';
+import { layoutFrame } from '../src/media/slides.js';
 import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { forScreen } from '../src/content/caption-anchor-context.js';
 import { addVersion, currentVersion } from '../src/content/store.js';
@@ -24,6 +25,7 @@ import { baseProject } from './edit-diff-helpers.js';
 
 const r3 = (x) => Math.round(x * 1000) / 1000;
 const textOf = (list) => list.map((w) => w.text).join(' ');
+const LIMITS = captionLimits(defaultSettings(), layoutFrame(defaultSettings()));
 
 /** One take saying the points, 0.4 s a word, a pause between sentences. */
 function said() {
@@ -161,9 +163,9 @@ test('the caption before a hidden sentence goes when that sentence starts: it do
   const words = narration.split(' ').map((text, i) => ({ text, start: i * 0.5, end: i * 0.5 + 0.4 }));
   const line = (n, more = {}) => ({ id: `a:${n}`, sceneId: 'a', start: (n - 1) * 2, end: n * 2 - 0.05, ...more });
   const [point] = onScreenWords({ scenes: [{ id: 'a', narration }], lines: [line(1), line(2, { caption: { hide: true } }), line(3)], words });
-  const all = wordTimedCues(chunkNarration(textOf(point.words), { maxWords: 2, maxCharsPerLine: 24, maxLines: 2 }), point.words, 6);
+  const all = pointCues([point.words], LIMITS, 6);
   const cues = quietIn(all, point.changed);
-  assert.deepEqual(cues.map((c) => [c.text, c.start, c.end]), [['One two', 0, 1], ['three four.', 1, 2], ['Nine ten', 4, 5], ['eleven twelve.', 5, 6]]);
+  assert.deepEqual(cues.map((c) => [c.text, c.start, c.end]), [['One two three four.', 0, 2], ['Nine ten eleven twelve.', 4, 6]]);
   assert.equal(quietIn(all, []), all, 'nothing hidden: the same captions');
   assert.equal(quietIn(all), all);
 });
@@ -175,9 +177,8 @@ test('no caption runs from before a hidden sentence to after it, also when his w
   const [point] = onScreenWords({ scenes: [{ id: 'a', narration }], lines: [line(1, { caption: { text: 'One two three four more' } }), line(2, { caption: { hide: true } }), line(3)], words });
   const parts = besideHidden(point.words, point.changed);
   assert.deepEqual(parts.map(textOf), ['One two three four more', 'Nine ten eleven twelve.']);
-  const chunks = parts.flatMap((part) => chunkNarration(textOf(part), { maxWords: 3, maxCharsPerLine: 24, maxLines: 2 }));
-  const cues = quietIn(wordTimedCues(chunks, point.words, 6), point.changed);
-  assert.deepEqual(cues.map((c) => [c.text, c.start, c.end]), [['One two three', 0, 1.5], ['four more', 1.5, 2], ['Nine ten eleven twelve.', 4, 6]]);
+  const cues = quietIn(pointCues(parts, LIMITS, 6), point.changed);
+  assert.deepEqual(cues.map((c) => [c.text, c.start, c.end]), [['One two three four more', 0, 2], ['Nine ten eleven twelve.', 4, 6]]);
   assert.deepEqual(spokenSentenceCues(parts).map((c) => [c.text, c.start, c.end]), [['One two three four more', 0, 2], ['Nine ten eleven twelve.', 4, 5.9]], 'the subtitle file too');
   assert.deepEqual(besideHidden(words, []), [words], 'nothing hidden: one piece');
   assert.deepEqual(besideHidden(words), [words]);
