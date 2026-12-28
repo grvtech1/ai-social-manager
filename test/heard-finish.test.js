@@ -74,8 +74,7 @@ test('chat spellings become the usual ones, but never a word of its own', () => 
   stays('ye me or to sab log');
 });
 
-test('"unhon nahi bola" is "unhone bola"; any other "nahi" is only asked', () => {
-  becomes('aur unhon nahi bola ki ruko', 'aur unhone bola ki ruko');
+test('a "nahi" is never changed, only asked', () => {
   stays('unhone nahi bola');
   stays('unhon nahi pata');
   const asked = 'AI nahi police ko tips di.';

@@ -21,8 +21,6 @@ const DAY_ALSO = new Map([['char', 4], ['panch', 5], ['gyarah', 11], ['barah', 1
 // One is "a" and two is "give" ("bata do July mein"): a day only with the rest of a date beside it, two only as the first word.
 const LONELY = new Set(['ek', 'do']); // hinglish-ok: number words he says
 const CHAT = new Map(list('tk>tak krte>karte krta>karta krti>karti krna>karna krne>karne krni>karni kro>karo krke>karke krega>karega krenge>karenge nhi>nahi nhin>nahi hn>hain bhot>bahut bht>bahut boht>bahut kyuki>kyunki kuki>kyunki mtlb>matlab shyd>shayad jrur>zaroor rha>raha rhe>rahe rhi>rahi rhta>rehta phle>pehle aesa>aisa aese>aise aesi>aisi').map((p) => p.split('>'))); // hinglish-ok: chat spellings and the usual ones
-const WHO = new Map(['unhon', 'inhon', 'jinhon', 'kinhon'].map((w) => [w, `${w}e`])); // hinglish-ok: "unhon nahi bola" is "unhone bola"
-const DID = new Set(list('bola boli bole kiya kiye kari kaha kahi kahe bataya batayi diya diye di dee liya liye li likha likhi banaya banayi bheja bheji dekha dekhi suna sikhaya dikhaya samjhaya pucha poocha puchha rakha socha maana roka hataya chalaya')); // hinglish-ok: finished actions as heard
 // A small word is never part of a name heard in pieces: a name never swallows its neighbour.
 const LEAN = new Set(list('ka ke ki ko ne se me mein main mai par pe hai hain ho to toh wo woh vo ye yeh aur ya ek is us iss uss in un apne apna apni tha thi the ab jab ki liye kya har bhi hi na nahi so and or of in on at a an i')); // hinglish-ok: small words as heard
 
@@ -176,12 +174,6 @@ function chat(w, i) {
   return right && right !== bare(w[i].text) ? { n: 1, texts: [dressed(cased(right, w[i]), w[i])] } : null;
 }
 
-/** "unhon nahi bola" is "unhone bola": nobody says it any other way. */
-function whoDidIt(w, i) {
-  const right = WHO.get(bare(w[i].text));
-  return right && /^nahin?$/.test(bare(w[i + 1]?.text ?? '')) && DID.has(bare(w[i + 2]?.text ?? '')) && !tailOf(w[i + 1].text) ? { n: 2, texts: [dressed(cased(right, w[i]), w[i])] } : null; // hinglish-ok: the word this rule looks for
-}
-
 /** Pairs he taught: { heard phrase -> right }; one heard phrase with two answers is left out (it is asked). */
 export function pairMap(pairs) {
   const all = new Map();
@@ -218,7 +210,7 @@ export function finishWords(words, { typed = [], pairs = [], kept = [] } = {}) {
   // What he put back stays as heard, whatever rule would change it.
   const guarded = (rule) => (w, i) => { const hit = rule(w, i); return hit && stays.has(phrase(heardOf(w.slice(i, i + hit.n)))) ? null : hit; };
   const rules = [
-    ...[3, 2, 1].map((n) => pairRule(map, n)), torn, date, ...[4, 3, 2, 1].map((n) => nameRule(known, n)), typedRule(typedKnown), chat, whoDidIt,
+    ...[3, 2, 1].map((n) => pairRule(map, n)), torn, date, ...[4, 3, 2, 1].map((n) => nameRule(known, n)), typedRule(typedKnown), chat,
   ].map(guarded);
   return rules.reduce((out, rule) => pass(out, rule), words);
 }

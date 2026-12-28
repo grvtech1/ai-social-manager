@@ -38,3 +38,10 @@ test('who is from a place, and a word that is a name with an ending, is not that
   assert.deepEqual(doubtsIn(said('main german seekh raha hoon')), []);
   assert.equal(show(finishWords(said('wo Hydrabad gaya'))), 'wo Hyderabad gaya');
 });
+
+test('"unhon nahi bataya" is asked with both readings, a no never goes by itself', () => {
+  for (const did of ['bataya', 'kiya', 'kaha', 'liya', 'bola']) {
+    const words = stays(`unhon nahi ${did} ki paise lagenge`);
+    assert.deepEqual(doubtsIn(words).map((d) => [d.firstWord, d.lastWord, d.why, d.rights]), [[0, 1, 'turns', ['unhone', 'unhone nahi']]], did);
+  }
+});

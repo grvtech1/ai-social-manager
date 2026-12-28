@@ -41,7 +41,7 @@ function checksIn(row, said, shown, at, { typed, fine, two }) {
     const [from, to] = [heardAt.get(d.firstWord), heardAt.get(d.lastWord)];
     if (from === undefined || to === undefined) return [];
     const key = words.slice(d.firstWord, d.lastWord + 1).map((w) => bare(w.text)).join(' ');
-    const rights = d.why === 'two' ? two.get(key) : d.right ? [d.right] : [];
+    const rights = d.why === 'two' ? two.get(key) : d.rights ?? (d.right ? [d.right] : []);
     return [{
       lineId: row.id, from, to, at: [d.firstWord, d.lastWord], why: d.why, key: doubtKey(words, d), text: row.text, now: around(shown, d.firstWord, d.lastWord),
       offers: rights.filter((r) => phrase(r) !== key).map((r) => ({ text: withWords(shown, d.firstWord, d.lastWord, r).join(' '), words: around(shown, d.firstWord, d.lastWord, r) })),

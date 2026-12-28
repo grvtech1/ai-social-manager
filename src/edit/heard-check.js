@@ -9,6 +9,8 @@ import { knownWord, phrase, MAX_PAIR_WORDS } from './heard-finish.js';
 const set = (text) => new Set(text.split(' '));
 const NO = set('nahi nahin'); // hinglish-ok: the word this rule looks for
 const NOT_WHO = set('ko se me mein main mai par pe ka ke ki aur to toh hi bhi bilkul kabhi kuch koi kyun kyunki lekin agar ya na ye yeh jo jab tab ab usko isko mujhe unko tumko aapko hume humein hamein use ise unhe inhe unhone inhone maine humne usne isne tumne aapne kisne jisne'); // hinglish-ok: words that are nobody who did something, or say so already
+const WHO = new Map(['unhon', 'inhon', 'jinhon', 'kinhon'].map((w) => [w, `${w}e`])); // hinglish-ok: "unhon nahi bola" may be "unhone bola" and "unhone nahi bola"
+const DID = set('bola boli bole kiya kiye kari kaha kahi kahe bataya batayi diya diye di dee liya liye li likha likhi banaya banayi bheja bheji dekha dekhi suna sikhaya dikhaya samjhaya pucha poocha puchha rakha socha maana roka hataya chalaya'); // hinglish-ok: finished actions as heard
 const FINISHED = set('di diya diye dee kiya kiye kari ki bola boli bole kaha kahi bataya batayi likha likhi liya li banaya banayi bheja bheji dikhaya sikhaya hataya roka'); // hinglish-ok: finished actions
 const REST = set('hai hain tha thi the'); // hinglish-ok: what may stand after them
 const TAK = 'tak'; // hinglish-ok: "until"
@@ -60,6 +62,13 @@ function turnedRound(words, [a, b]) {
   return asks ? [{ firstWord: a + at, lastWord: a + at, why: 'turns', right: 'ne' }] : []; // hinglish-ok: the proposal is his own language
 }
 
+/** "unhon nahi bola": "unhone bola" or "unhone nahi bola". The two say the opposite, so he says which. */
+function whoDidIt(words, i) {
+  const right = WHO.get(bare(words[i].text));
+  return right && NO.has(bare(words[i + 1]?.text ?? '')) && DID.has(bare(words[i + 2]?.text ?? '')) && !ends(words[i + 1].text)
+    ? [{ firstWord: i, lastWord: i + 1, why: 'turns', right, rights: [right, `${right} ${bare(words[i + 1].text)}`] }] : [];
+}
+
 /** What was only proposed, by the app's rules or the free AI: one stretch of words, one question. */
 const maybes = (words) => words.flatMap((w, i) => {
   const n = w.maybeWords ?? 1;
@@ -71,7 +80,7 @@ const maybes = (words) => words.flatMap((w, i) => {
 const monthsAt = (words, i) => NUMBER.test(bare(words[i - 1]?.text ?? '')) && HEARD_AS_MONTHS.has(bare(words[i].text)) && bare(words[i + 1]?.text ?? '') === TAK;
 
 /**
- * What he should listen to: [{ firstWord, lastWord, why: 'unknown' | 'turns' | 'two', right? }], in order. typed: what he typed
+ * What he should listen to: [{ firstWord, lastWord, why: 'unknown' | 'turns' | 'two', right?, rights? (every reading, where there are two) }], in order. typed: what he typed
  * for this video; fine: phrases he said are right (phrase()); two: heard phrases he corrected in two ways, Map(phrase -> [right]).
  */
 export function doubtsIn(words, { typed = [], fine = new Set(), two = new Map() } = {}) {
@@ -79,6 +88,7 @@ export function doubtsIn(words, { typed = [], fine = new Set(), two = new Map() 
   const out = [];
   const add = (d) => { if (!fine.has(doubtKey(words, d)) && !out.some((x) => x.firstWord <= d.lastWord && d.firstWord <= x.lastWord)) out.push(d); };
   maybes(words).forEach(add);
+  words.flatMap((_, i) => whoDidIt(words, i)).forEach(add);
   sentences(words).flatMap((s) => turnedRound(words, s)).forEach(add);
   words.forEach((w, i) => {
     if (w.unheard) return;
