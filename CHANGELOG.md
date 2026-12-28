@@ -9,6 +9,13 @@ The picture tour of the app is in the [README](README.md).
 
 "The new look" is the set of new screens. You switch it on by adding `?ui=3` to the app's address.
 
+### Try another opening, 29 Dec
+
+- **Hear how your video could start.** In Edit, "Try another opening" shows how it starts now and up to two suggestions from your own sentences, each with its reason.
+- **Nothing changes until you say so.** "Hear it" plays the first seconds with the real cuts, and "Hear the place it leaves" plays the spot where the sentence was.
+- **Choose a sentence yourself.** If it cannot come first, you read why.
+- **One press, one Undo.** "Use this opening" is one change, and "What changed" lists it. The Instagram caption stays as it is, and the app says so.
+
 ### Small things a walk with a real recording found, 28 Dec
 
 - **After a restart of the app** an open page says that it is signed out and how to sign in again (open the app once from its icon), and then goes on by itself. What you typed stays.
