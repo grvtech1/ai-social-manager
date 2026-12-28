@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { MAIN_DATA, scratchProblem } from './safe-scratch.mjs';
 import { ensureDataDirs, paths } from '../../src/config.js';
-import { newId, nowIso, parseJson } from '../../src/core/util.js';
+import { newId, parseJson } from '../../src/core/util.js';
 import { getSettings, updateSettings } from '../../src/core/settings.js';
 import { openDatabase } from '../../src/db/database.js';
 import { createRecording } from '../../src/content/recording-start.js';
@@ -18,11 +18,11 @@ import { createHandlers } from '../../src/jobs/handlers.js';
 const NO_KEYS = { has: () => false, get: async () => null };
 const said = (w) => (w.unheard ? `[not understood, ${w.start.toFixed(1)} to ${w.end.toFixed(1)} s]` : w.text);
 
-/** A file he filmed, as a row that points at the file itself: nothing is copied. */
-function addFile(db, contentId, file) {
+/** A file he filmed, as a row that points at the file itself: nothing is copied. `at`: its place, a moment after the one before it, as uploads come. */
+function addFile(db, contentId, file, at) {
   const id = newId('ast');
   db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at, meta_json) VALUES (?, 'take_video', ?, ?, ?, 'user_upload', 'owned', '[]', 1, ?, ?, '{}')",
-    id, path.resolve(file), path.basename(file), id, contentId, nowIso());
+    id, path.resolve(file), path.basename(file), id, contentId, new Date(Date.now() + at).toISOString());
   return id;
 }
 
@@ -32,7 +32,7 @@ export async function hearFiles(files, { say = console.log, ...over } = {}) {
   try {
     updateSettings(db, { production: { timing: { method: 'faster-whisper' } } }, 'owner');
     const { contentId } = createRecording(db, getSettings(db), { title: 'Real recordings', language: 'hinglish', firstEdit: 'all' });
-    const ids = files.map((file) => addFile(db, contentId, file));
+    const ids = files.map((file, i) => addFile(db, contentId, file, i));
     const from = Date.now();
     const log = (message) => say(`${Math.round((Date.now() - from) / 1000)} s: ${message}`);
     const handlers = createHandlers({ db, secrets: NO_KEYS, getSettings: () => getSettings(db), ...over });
