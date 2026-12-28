@@ -12,6 +12,12 @@ import { TEMPLATE_RULES } from './templates/rules.js';
 
 export const redraw = (db, id) => enqueue(db, { type: 'imagepost.make', payload: { postId: id, rewrite: false }, idempotencyKey: `imagepost-make:${id}`, allowRepeat: true, maxAttempts: 1 });
 
+/** Saves a change of the slides together with its redraw, or neither: a post never waits for a draw that was not queued. Returns { post, job }. */
+export const saveAndRedraw = (db, id, change) => db.tx(() => {
+  const post = change();
+  return { post, job: redraw(db, id) };
+});
+
 // Only a post he is looking at changes here: one set aside (rejected, failed) never comes back from a stale tab.
 const EDIT_STATES = new Set(['review', 'approved']);
 const STATE_NOTE = Object.freeze({
@@ -63,9 +69,11 @@ export function swapHook(db, id, hook) {
   const offer = hookOffer(hook, { units: specUnits(post.spec), angle: angleOf(hook, { kind: post.kind, template: post.template }) });
   const hookChoice = makeHookChoice(offer, { chosenBy: 'owner', contentRevision: post.specHash ?? 0, format: 'image_post' });
   const next = { ...post.spec, slides: [{ ...cover, hook }, ...rest], hookOptions: [cover.hook, ...options.filter((h) => h !== hook)], hookChoice };
-  const updated = updateSpec(db, id, next, { action: 'hook' });
-  db.audit('owner', 'imagepost.hook', id, { hook });
-  return { post: updated, job: redraw(db, id) };
+  return saveAndRedraw(db, id, () => {
+    const updated = updateSpec(db, id, next, { action: 'hook' });
+    db.audit('owner', 'imagepost.hook', id, { hook });
+    return updated;
+  });
 }
 
 /**
@@ -78,9 +86,11 @@ export function addPhoto(db, id, { assetId, credit, use = 'slide', after = 0, he
   if (asset?.kind !== 'image') throw invalid('That is not a photo of this app (add the photo first)');
   if (typeof credit !== 'string' || !credit.trim()) throw invalid('A photo needs its credit line (who took it and the licence)');
   const nextSlides = slidesWithPhoto(post.spec.slides, { use, assetId, credit: credit.trim(), after, heading, caption });
-  const updated = updateSpec(db, id, { ...post.spec, slides: nextSlides }, { action: 'photo' });
-  db.audit('owner', 'imagepost.photo', id, { assetId, use });
-  return { post: updated, job: redraw(db, id) };
+  return saveAndRedraw(db, id, () => {
+    const updated = updateSpec(db, id, { ...post.spec, slides: nextSlides }, { action: 'photo' });
+    db.audit('owner', 'imagepost.photo', id, { assetId, use });
+    return updated;
+  });
 }
 
 // ---- move and duplicate a slide (wave 4) ----
@@ -112,9 +122,11 @@ function apply(db, id, post, slides, note, action, details) {
   const spec = { ...post.spec, slides };
   const checked = validateImagePost({ ...spec, kind: post.kind, template: post.template });
   if (!checked.ok) throw invalid(note[post.template] ?? 'That change would break the post, so it was not made.');
-  const updated = updateSpec(db, id, spec, { action: action.replace(/^imagepost\./, '') });
-  db.audit('owner', action, id, details);
-  return { post: updated, job: redraw(db, id) };
+  return saveAndRedraw(db, id, () => {
+    const updated = updateSpec(db, id, spec, { action: action.replace(/^imagepost\./, '') });
+    db.audit('owner', action, id, details);
+    return updated;
+  });
 }
 
 /** Moves the slide at `index` to place `to` (both 0-based). Returns { post, job }. */
@@ -167,6 +179,5 @@ export function removeCopy(db, id, { index }) {
 export function undoLast(db, id, { specHash }) {
   if (specHash !== getImagePost(db, id).specHash) throw conflict('This post changed. Look again, then undo.');
   specOf(db, id);
-  const post = restoreSpec(db, id);
-  return { post, job: redraw(db, id) };
+  return saveAndRedraw(db, id, () => restoreSpec(db, id));
 }

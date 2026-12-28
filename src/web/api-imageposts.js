@@ -17,7 +17,7 @@ import { getAccount } from '../publishing/oauth.js';
 import { valueCheck } from '../imageposts/value-check.js';
 import { currentNote, publishAttention, publishStatus, unconfirmedFacebookSend } from '../imageposts/publish-status.js';
 import { copyToTemplate } from '../imageposts/import-convert.js';
-import { addPhoto, checkAddPhoto, duplicateSlide, moveSlide, removeCopy, swapHook, undoLast } from '../imageposts/edits.js';
+import { addPhoto, checkAddPhoto, duplicateSlide, moveSlide, removeCopy, saveAndRedraw, swapHook, undoLast } from '../imageposts/edits.js';
 import { assertDesignTools } from '../imageposts/document.js';
 import { saveDocument } from '../imageposts/save-document.js';
 import { assertSeenVersion } from '../imageposts/seen.js';
@@ -196,8 +196,11 @@ export function registerImagePosts(router, ctx) {
     if (body.shape !== undefined) assertDesignTools(settings);
     const guide = body.shape === 'guide';
     const template = guide ? 'classic' : (body.template ?? settings.imagePosts.template ?? 'auto');   // a guide is always in the classic look
-    const post = prepareImagePost(db, settings, { kind: body.kind, topicId: body.topicId ?? null, theme: body.theme ?? null, origin: 'manual', template });
-    const job = enqueue(db, { type: 'imagepost.make', payload: { postId: post.id, rewrite: true, instructions: body.instructions ?? null, ...(guide ? { shape: 'guide' } : {}) }, idempotencyKey: `imagepost-make:${post.id}`, maxAttempts: 1 });
+    // Both or neither: a post without its job would say "being made" for ever.
+    const { post, job } = db.tx(() => {
+      const made = prepareImagePost(db, settings, { kind: body.kind, topicId: body.topicId ?? null, theme: body.theme ?? null, origin: 'manual', template });
+      return { post: made, job: enqueue(db, { type: 'imagepost.make', payload: { postId: made.id, rewrite: true, instructions: body.instructions ?? null, ...(guide ? { shape: 'guide' } : {}) }, idempotencyKey: `imagepost-make:${made.id}`, maxAttempts: 1 }) };
+    });
     ok(res, { post: summary(post), job }, 202);
   });
 
@@ -317,8 +320,7 @@ export function registerImagePosts(router, ctx) {
     const body = parse(slidesBody, await readJson(req, 50_000));
     const current = getImagePost(db, id);
     if (!current.spec) throw conflict('This post has no slides yet');
-    const post = updateSpec(db, id, { ...current.spec, slides: body.slides });
-    const job = enqueue(db, { type: 'imagepost.make', payload: { postId: id, rewrite: false }, idempotencyKey: `imagepost-make:${id}`, allowRepeat: true, maxAttempts: 1 });
+    const { post, job } = saveAndRedraw(db, id, () => updateSpec(db, id, { ...current.spec, slides: body.slides }));
     ok(res, { post: summary(post), job }, 202);
   });
 
@@ -345,8 +347,7 @@ export function registerImagePosts(router, ctx) {
     const slides = current.spec.slides;
     const at = Math.min(Math.max(1, body.after + 1), slides.length - 1);
     const shot = { type: 'shot', assetId: body.assetId, heading: body.heading || null, caption: body.caption || null, ...(photo ? { credit: body.credit } : {}) };
-    const post = updateSpec(db, id, { ...current.spec, slides: [...slides.slice(0, at), shot, ...slides.slice(at)] }, { action: 'shot' });
-    const job = enqueue(db, { type: 'imagepost.make', payload: { postId: id, rewrite: false }, idempotencyKey: `imagepost-make:${id}`, allowRepeat: true, maxAttempts: 1 });
+    const { post, job } = saveAndRedraw(db, id, () => updateSpec(db, id, { ...current.spec, slides: [...slides.slice(0, at), shot, ...slides.slice(at)] }, { action: 'shot' }));
     ok(res, { post: summary(post), job }, 202);
   });
 

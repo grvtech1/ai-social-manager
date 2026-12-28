@@ -8,7 +8,7 @@ import { CUT } from '../../strings/en.cut.js';
 import { visibleLines } from './doc.model.js';
 import { isOut, rangeCommand, stepOf, toggleWord, wordsIn } from './cut.model.js';
 import { selectionOf, stepLines, stepRange } from './selection.model.js';
-import { alongText, alongView, saidView, selectionBarView, stripView } from './selection.view.js';
+import { alongText, alongView, lostView, saidView, selectionBarView, stripView } from './selection.view.js';
 import { createPointerSelect } from './pointer-select.js';
 
 const WAY = Object.freeze({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 });
@@ -176,9 +176,9 @@ export function createCut({ root, id, state, set, send, blocked, draw, files, ca
   function strip() {
     const { ui } = state();
     const got = ui.offer ? null : chosen();
-    const parts = [ui.said ? saidView(ui.said, id) : '', ui.offer ? alongView(ui.offer) : got ? selectionBarView(got, bar()) : ''].filter((x) => String(x));
+    const parts = [ui.said ? saidView(ui.said, id) : '', ui.lost ? lostView(ui.lost) : '', ui.offer ? alongView(ui.offer) : got ? selectionBarView(got, bar()) : ''].filter((x) => String(x));
     if (!parts.length) return null;
-    const want = ui.offer?.k ?? (got?.step ? got.line : ui.said.k) ?? 0;
+    const want = ui.offer?.k ?? (got?.step ? got.line : (ui.said ?? ui.lost).k) ?? 0;
     const on = rows().map((l) => l.k);
     return { k: on.findLast((k) => k <= want) ?? on[0] ?? null, markup: String(stripView(parts)) };
   }

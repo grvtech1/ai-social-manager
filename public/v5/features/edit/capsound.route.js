@@ -9,6 +9,7 @@ import { CS } from '../../strings/en.capsound.js';
 import { fmt } from '../../strings/en.js';
 import { html } from '../../core/html.js';
 import { focusKey, focusTarget } from './controls.model.js';
+import { lostView } from './selection.view.js';
 import { captionRows, captionStyle, hideCommand, lineCommand, shiftCommand, shiftWords, sizeCommand, slipsOf } from './cap.model.js';
 import { captionCues, onSeam } from './cap.cues.js';
 import { insertSpans, takeTime, videoTime } from './clock.model.js';
@@ -129,14 +130,15 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
 
   /** What he typed and did not save yet is saved now (before Undo, Next, or leaving). */
   const flush = () => { for (const id of Object.keys(typed)) if (typed[id].trim()) save(id); };
-  /** The sentences may have other names now: what he typed for one that has is put away, or it would be saved for the sentence that has its name. True when there was such a text. */
+  /** The sentences may have other names now: what he typed for one that has is put away, or it would be saved for the sentence that has its name. Returns what to tell him, with his text ('' when there was none); why is said once, in the message that stands already. */
   function reordered() {
     const gone = Object.keys(typed).filter((id) => renamed(typedIn[id], linesOf(state().s), [{ lineId: id }]));
+    const texts = gone.map((id) => typed[id].trim());
     gone.forEach((id) => { typed = without(typed, id); });
     const field = $('#e-cap-text');
     if (gone.includes(field?.dataset?.capRow)) field.value = rowOf(field.dataset.capRow)?.text ?? '';
     paintSave();
-    return gone.length > 0;
+    return gone.length ? [...(state().lost ? [] : [CS.orderChanged]), ...texts.map((text) => (text ? fmt(CS.captionLost, { text }) : CS.captionBack))].join(' ') : '';
   }
   /** How many captions he typed and no save has taken: the page asks before it is left. */
   const unsaved = () => Object.entries(typed).filter(([id, text]) => asked[id]?.text !== text && lineCommand(rowOf(id), text)).length;
@@ -166,7 +168,7 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
   const keep = createKeep({ api, state, press, redraw: () => draw(), tell, name: () => $('#e-keep-name')?.value ?? '', focus: (sel) => { panelFocus = sel; }, signal });
   const NAMES = Object.freeze({ captions: CS.captions, sound: CS.sound });
   const BODY = Object.freeze({ captions: () => captionsPanel({ look: now().look, place: state().s.place, rows: now().rows, unused: now().unused, sample: sample(), keep: keep.view() }), sound: () => sound.panel({ more, keep: keep.view() }) });
-  const panel = () => html`<section class="fxp cs-panel" aria-labelledby="e-cs-title"><div class="fxp-head"><h2 tabindex="-1" id="e-cs-title">${NAMES[mode]}</h2><button type="button" class="btn sm" data-cs="close">${CS.closePanel}</button></div>${BODY[mode]()}</section>`;
+  const panel = () => html`<section class="fxp cs-panel" aria-labelledby="e-cs-title"><div class="fxp-head"><h2 tabindex="-1" id="e-cs-title">${NAMES[mode]}</h2><button type="button" class="btn sm" data-cs="close">${CS.closePanel}</button></div>${state().lost ? html`<div class="cs-lost">${lostView(state().lost)}</div>` : ''}${BODY[mode]()}</section>`;
 
   function drawPanel() {
     const slot = $('#e-cs');
@@ -177,11 +179,13 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     if (slot === drawn.slot && markup === drawn.markup) return;
     const active = slot.contains(page.activeElement) ? page.activeElement : null;
     const key = active && keyOf(active);
-    const scrolled = drawn.mode === mode ? slot.querySelector('.fxp')?.scrollTop ?? 0 : 0;
+    const { lost } = state();
+    const typing = active?.matches?.('input, textarea, select');
+    const scrolled = drawn.mode === mode && (typing || !lost || lost === drawn.lost) ? slot.querySelector('.fxp')?.scrollTop ?? 0 : 0;
     const name = slot.querySelector('#e-keep-name');
     const typedName = name && [name.value, name.selectionStart];
     slot.innerHTML = markup;
-    drawn = { slot, markup, mode };
+    drawn = { slot, markup, mode, lost }; // a message that is new is at the top, in sight, unless he types here
     const box = slot.querySelector('.fxp');
     if (!box) return;
     const nameNow = slot.querySelector('#e-keep-name');

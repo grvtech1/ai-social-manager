@@ -155,15 +155,17 @@ export async function decodeGray(file) {
   }
 }
 
-const letters = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** The words of a text in their order, one space between: a word keeps its vowel signs, a number its ₹ or %. */
+const wordsRead = (s) => (String(s).normalize('NFC').toLowerCase().match(/₹\s*\p{N}+|\p{N}+\s*%|[\p{L}\p{M}\p{N}]+/gu) ?? []).map((w) => w.replace(/\s+/g, '')).join(' ');
+const hasWords = (text, part) => !part || ` ${text} `.includes(` ${part} `); // whole words: "7 din" is not in "70 din"
 
 /** OCR as advice: which required parts it could not read back. { state: 'not run' } when there is no OCR or it fails. */
 async function adviceFrom(ocr, post, elements) {
   if (!ocr) return { state: 'not run' };
   try {
     const read = await ocr(post.slides.map((s) => absInMedia(s.png)));
-    const said = (slide) => letters((read[slide - 1]?.lines ?? []).map((l) => l.text).join(' '));
-    return { state: 'read', unread: elements.filter((e) => !letters(e.words.join(' ')).split(' ').every((w) => said(e.slide).includes(w))).map((e) => ({ slide: e.slide, element: e.name })) };
+    const said = (slide) => wordsRead((read[slide - 1]?.lines ?? []).map((l) => l.text).join(' '));
+    return { state: 'read', unread: elements.filter((e) => !hasWords(said(e.slide), wordsRead(e.words.join(' ')))).map((e) => ({ slide: e.slide, element: e.name })) };
   } catch {
     return { state: 'not run' };   // advice only: an OCR that is missing or fails changes nothing
   }

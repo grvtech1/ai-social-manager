@@ -2,16 +2,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ID } from './v5-edit-route-kit.js';
-import { MOVED, SENTENCES, TAKE, WORDS, recording } from './v5-edit-openings-fixture.js';
+import { MOVED, SENTENCES, TAKE, WORDS, recording, useOpening } from './v5-edit-openings-fixture.js';
 import { opened, plain, valid } from './v5-edit-openings-page.js';
 import { renamed } from '../public/v5/features/edit/line-names.model.js';
 
 const FINE = `/api/content/${ID}/editor/loose-ends/fine`;
 const NEW_ORDER = /The order of your video changed\. Do it again\./;
+const PUT_AWAY = /The order of your video changed\. Your caption “His own words” was not saved\. Add it again\./;
 const out = (page) => page.truth().takePlan.lines.filter((l) => l.status === 'dropped' || l.decision === 'drop').map((l) => l.text);
 const sent = (page) => page.writes.flatMap(({ path, body }) => body.commands ?? body.command ?? path.split('/').at(-1)).map((c) => c.type ?? c);
 /** He chooses the whole sentence n with the keyboard and cuts it. */
 const cutSentence = async (page, n) => { await page.key('ArrowDown', { shift: true, word: SENTENCES[n].first }); await page.key('Delete'); };
+/** He types a caption for a sentence (the first one) and stays in the field. */
+const typeCaption = async (page, text = 'His own words', row = 'hook:0') => {
+  const field = page.node('#e-cap-text');
+  field.dataset = { capRow: row };
+  field.value = text;
+  await page.tell('input', field);
+  return field;
+};
+/** Another tab of the same edit saves something: another opening, or a change that leaves the order alone. */
+const otherTab = (page, { opening }) => {
+  const moved = page.state.pkg.takePlan.lines.find((l) => l.text === SENTENCES[MOVED].text);
+  if (opening) page.state.pkg = useOpening(page.state.pkg, { kind: 'result', lineId: moved.id });
+  page.state.rev += 1;
+};
 const useIt = async (page) => { await page.click({ opening: 'open' }); await page.click({ opening: 'use:result' }); };
 
 test('a cut that failed is not offered again after another opening', async (t) => {
@@ -82,7 +97,7 @@ test('a caption he types while another opening is being saved is put away, and h
   field.value = 'His own words';
   await page.tell('input', field);
   await page.release();
-  assert.match(plain(page.shown('#e-doc')), NEW_ORDER);
+  assert.match(plain(page.shown('#e-doc')), PUT_AWAY);
   assert.notEqual(field.value, 'His own words');
   await page.tell('focusout', field);
   await page.ctrlZ();
@@ -103,6 +118,147 @@ test('a caption he types while an ordinary Undo is on its way stays, and is save
   assert.equal(field.value, 'His own words');
   await page.tell('focusout', field);
   assert.deepEqual(sent(page), ['words.cut', 'undo', 'caption.line']);
+});
+
+test('another tab takes another opening: his next change is refused, and the caption he typed here is put away and he is told', async (t) => {
+  const page = await opened(t);
+  const field = await typeCaption(page);
+  otherTab(page, { opening: true });
+  await page.click({ w: String(SENTENCES[4].first) });
+  const told = plain(page.shown('#e-doc'));
+  assert.match(told, /This edit changed in another window/);
+  assert.match(told, PUT_AWAY);
+  assert.notEqual(field.value, 'His own words');
+  await page.tell('focusout', field);
+  assert.deepEqual(sent(page), ['words.cut']);
+});
+
+test('the refused change is that caption: it is not sent again for the sentence that has its name now', async (t) => {
+  const page = await opened(t);
+  const field = await typeCaption(page);
+  otherTab(page, { opening: true });
+  await page.tell('focusout', field);
+  assert.match(plain(page.shown('#e-doc')), PUT_AWAY);
+  await page.tell('focusout', field);
+  await page.click({ opening: 'open' });
+  await page.click({ opening: 'use:straight' }); // it saves what he typed first
+  assert.deepEqual(sent(page), ['caption.line', 'opening.use']);
+});
+
+test('another tab saves a change that leaves the order alone: the caption he typed here stays, and is saved', async (t) => {
+  const page = await opened(t);
+  const field = await typeCaption(page);
+  otherTab(page, { opening: false });
+  await page.click({ w: String(SENTENCES[4].first) });
+  assert.doesNotMatch(plain(page.shown('#e-doc')), /The order of your video changed/);
+  assert.equal(field.value, 'His own words');
+  await page.tell('focusout', field);
+  assert.deepEqual(sent(page), ['words.cut', 'caption.line']);
+  assert.equal(page.writes.at(-1).body.command.text, 'His own words');
+});
+
+test('the caption that is put away is given back as he typed it, never as markup; a cleared one is named too', async (t) => {
+  for (const [typed, want] of [['5 < 6 & <img src=x> {why}', /Your caption “5 &lt; 6 &amp; &lt;img src=x&gt; \{why\}” was not saved\. Add it again\./], [' ', /A caption that you cleared is back\. Clear it again\./]]) {
+    const page = await opened(t);
+    const field = await typeCaption(page, typed);
+    otherTab(page, { opening: true });
+    await page.click({ w: String(SENTENCES[4].first) });
+    assert.match(page.shown('#e-doc'), want);
+    assert.doesNotMatch(page.shown('#e-doc'), /<img src=x>/);
+    assert.notEqual(field.value, typed);
+  }
+});
+
+/** He types a caption, another tab changes the order, and his next change is refused: his caption is given back in a message. */
+async function givenBack(t) {
+  const page = await opened(t);
+  const field = await typeCaption(page);
+  otherTab(page, { opening: true });
+  await page.click({ w: String(SENTENCES[4].first) });
+  return { page, field, message: () => plain(page.shown('#e-doc')) };
+}
+
+test('the message with his caption stays while he goes to the sentence and presses a word; what was said about a press goes, as before', async (t) => {
+  const { page, message } = await givenBack(t);
+  assert.match(message(), /This edit changed in another window/);
+  await page.click({ goline: '1' });
+  assert.match(message(), PUT_AWAY);
+  assert.doesNotMatch(message(), /This edit changed in another window/);
+  await page.click({ w: String(SENTENCES[2].first) });
+  assert.match(message(), PUT_AWAY);
+});
+
+test('Close takes the message with his caption away', async (t) => {
+  const { page, message } = await givenBack(t);
+  assert.match(page.shown('#e-doc'), /<button type="button" class="btn sm" data-lostclose>Close<\/button>/);
+  await page.click({ lostclose: '' });
+  assert.doesNotMatch(message(), /His own words/);
+  await page.click({ goline: '1' });
+  assert.doesNotMatch(message(), /His own words/);
+});
+
+test('a caption of another sentence that was waiting to be saved does not take the message away', async (t) => {
+  const page = await opened(t);
+  otherTab(page, { opening: true });
+  page.hold();
+  await page.tell('focusout', await typeCaption(page));
+  await page.tell('focusout', await typeCaption(page, 'Other words', 'p1:0'));
+  await page.release();
+  assert.deepEqual(sent(page), ['caption.line', 'caption.line']);
+  assert.equal(page.writes.at(-1).body.command.text, 'Other words');
+  assert.match(plain(page.shown('#e-doc')), PUT_AWAY);
+});
+
+test('two captions are given back and he saves one again: both texts stay until Close, and the reason is said once', async (t) => {
+  const page = await opened(t);
+  const before = page.state.pkg;
+  await typeCaption(page);
+  otherTab(page, { opening: true });
+  await page.click({ w: String(SENTENCES[4].first) });
+  await typeCaption(page, 'Second words');
+  Object.assign(page.state, { pkg: before, rev: page.state.rev + 1 }); // the other tab takes its opening back
+  await page.click({ w: String(SENTENCES[4].first) });
+  const both = /The order of your video changed\. Your caption “His own words” was not saved\. Add it again\. Your caption “Second words” was not saved\. Add it again\./;
+  assert.match(plain(page.shown('#e-doc')), both);
+  await page.tell('focusout', await typeCaption(page));
+  assert.equal(page.writes.at(-1).body.command.text, 'His own words');
+  assert.match(plain(page.shown('#e-doc')), both);
+  await page.click({ lostclose: '' });
+  assert.doesNotMatch(plain(page.shown('#e-doc')), /was not saved\. Add it again/);
+});
+
+test('opened again, Edit does not show the message of the time before', async (t) => {
+  const { page } = await givenBack(t);
+  const again = await opened(t, { pkg: page.truth() });
+  assert.doesNotMatch(again.shown('#e-doc'), /was not saved\. Add it again/);
+});
+
+test('with the caption sheet open the message stands in the sheet too: on a phone the sheet covers his words', async (t) => {
+  const { page } = await givenBack(t);
+  await page.click({ cs: 'open:captions' });
+  assert.match(page.shown('#e-cs'), /<div class="cs-lost"><div class="esaid lost" role="alert"><p class="say bad">The order of your video changed\. Your caption “His own words”/);
+  await page.click({ lostclose: '' });
+  assert.doesNotMatch(page.shown('#e-cs'), /cs-lost/);
+});
+
+test('a new message brings the open sheet to its top, but not while he types in a field of the sheet', async (t) => {
+  for (const [typing, want] of [[false, 0], [true, 300]]) {
+    const page = await opened(t);
+    await typeCaption(page);
+    await page.click({ cs: 'open:captions' });
+    const sheet = page.node('#e-cs');
+    const box = { scrollTop: 300 };
+    sheet.querySelector = (at) => (at === '.fxp' ? box : null);
+    if (typing) {
+      const name = { id: 'e-keep-name', dataset: {}, matches: (list) => list.includes('input'), focus() {} };
+      globalThis.document.activeElement = name;
+      sheet.contains = (el) => el === name;
+    }
+    otherTab(page, { opening: true });
+    await page.click({ w: String(SENTENCES[4].first) });
+    assert.match(page.shown('#e-cs'), /cs-lost/);
+    assert.equal(box.scrollTop, want);
+  }
 });
 
 test('"Fine as it is", pressed while another opening is being saved, is not said of another sentence', async (t) => {
