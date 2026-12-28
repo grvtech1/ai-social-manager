@@ -70,7 +70,7 @@ export function shotsOf(doc, pkg, step) {
   const left = (l) => l.kind === 'kept' || l.missed === 'open';
   return (pkg?.scenes ?? []).filter((s) => {
     const mine = doc.lines.filter((l) => l.id && pointOf(l.id) === s.id && left(l));
-    return s.broll?.assetId && mine.length && mine.every((l) => going.has(l.id));
+    return (s.broll?.assetId || s.broll?.motion) && mine.length && mine.every((l) => going.has(l.id));
   }).map((s) => s.broll.kind);
 }
 
