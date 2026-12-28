@@ -38,7 +38,8 @@ function beforeStructureChange(pkg) {
   if(pkg.scenes.length>=10)throw invalid('This format supports at most ten points');
   assertCuesFollow(pkg,'Reset custom caption timings before changing the scene structure; their absolute times would no longer match');
 }
-function spans(scene,offset=0) {
+/** Where each sentence of a point stands in its narration: [{ ...line, from, to }]. */
+export function spans(scene,offset=0) {
   let cursor=0;
   return scriptLines({scenes:[scene]}).map(line=>{
     const start=scene.narration.indexOf(line.text,cursor);
@@ -47,7 +48,7 @@ function spans(scene,offset=0) {
     return {...line,from:start+offset,to:cursor+offset};
   });
 }
-function pageAnchors(page) {
+export function pageAnchors(page) {
   return [...(page?.marks ?? []).flatMap(m=>m.word?[m.word]:[]),...(page?.stamps ?? []).flatMap(s=>s.word?[s.word]:[]),page?.type?.word,page?.click?.word].filter(Boolean);
 }
 function partitionBroll(original,left,right) {

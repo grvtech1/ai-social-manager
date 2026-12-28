@@ -199,6 +199,25 @@ function byItsPlace(line, prev, next, words, marked) {
   return { take: prev.take, i0, i1, start: words[i0].s, end: words[i1].e, coverage: 0, pairs: [], inserted: [], misheard: [], byPlace: true, score: 0 };
 }
 
+const SEARCHED_TAKES = 40;
+const searched = new Map(); // the words of a take, as one text -> { a line's tokens -> its tellings }
+/**
+ * Every telling of a line in a take. The search takes most of the time of a long talk, and its story is chosen again at every step of Edit with the
+ * same lines and words: what was found is kept for the last takes that were read. The tellings are shared: a caller copies, never changes them.
+ */
+function tellingsIn(words) {
+  const key = words.map((w) => `${w.t} ${w.s} ${w.e}`).join();
+  const known = searched.get(key) ?? new Map();
+  searched.delete(key); // the takes read last stay
+  searched.set(key, known);
+  if (searched.size > SEARCHED_TAKES) searched.delete(searched.keys().next().value);
+  return (tokens) => {
+    const name = tokens.join(' ');
+    if (!known.has(name)) known.set(name, findTellings(tokens, words, { minCoverage: 0.3 }));
+    return known.get(name);
+  };
+}
+
 /**
  * The tellings of a line pinned to a place, with the one at that place: the search stops at the first 4 places its words
  * are said, and a small word said alone ("और" after a pause) has more. None inside the pin: its words alone are searched.
@@ -226,7 +245,8 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(),
   // Every telling of every line, with its score; a later telling of a line in the same take ranks as a retake.
   // Down to 30 % of the line: such a part is never used (ELIGIBLE), but it shows a false start for what it is.
   const selected = new Map(choices.map((choice) => [choice.lineId,choice]));
-  const found = lines.map((line) => takes.flatMap((take) => atItsPlace(findTellings(line.tokens, take.words, { minCoverage: 0.3 }), line, take, selected.get(line.id)).map((t) => ({ ...t, take: take.id }))));
+  const searches = new Map(takes.map((take) => [take.id, tellingsIn(take.words)]));
+  const found = lines.map((line) => takes.flatMap((take) => atItsPlace(searches.get(take.id)(line.tokens), line, take, selected.get(line.id)).map((t) => ({ ...t, take: take.id }))));
   // Whose words are whose: a telling is never run on into the words of another one.
   const holders = new Map(takes.map((take) => [take.id, new Map()]));
   for (const t of found.flat()) if (t.coverage >= ELIGIBLE) for (let w = t.i0; w <= t.i1; w += 1) holders.get(t.take).set(w, [...(holders.get(t.take).get(w) ?? []), t]);
