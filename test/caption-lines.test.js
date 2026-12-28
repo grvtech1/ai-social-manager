@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../src/config.js';
 import { newId, parseJson } from '../src/core/util.js';
+import { metaForCloud, versionForCloud } from '../src/cloud/bundle.js';
 import { applyEditorCommand } from '../src/content/edit-project.js';
 import { captionLinesFor, captionsUnplaced } from '../src/content/caption-lines.js';
 import { joinedCaptionWords, markedLines, withMarkedLines } from '../src/content/caption-words.js';
@@ -267,16 +268,27 @@ test('the section preview keeps the fix though its lines are numbered again', as
   assert.equal(caption(out), 'Aur kisi ko pata nahi chala!!');
 });
 
-test('a render elsewhere gets the captions already worked out, for a video with cut words', async () => {
-  const f = fixture();
-  f.send({ type: 'caption.line', lineId: f.lineOf('Claude ne').id, text: 'Claude ne police ko 1 fake tip bhej di.' });
-  f.send({ type: 'words.cut', takeId: f.takeA, ranges: [{ firstWord: at('fake'), lastWord: at('fake') }], cut: true });
-  const { joinedFrom, words } = await joined(f);
-  const meta = JSON.parse(withMarkedLines(f.db, f.pkg(), JSON.stringify({ joinedFrom })));
-  const elsewhere = { get: () => undefined }; // no takes there
-  const out = joinedCaptionWords({ db: elsewhere, pkg: f.pkg(), joinedFrom: meta.joinedFrom, words });
-  assert.ok(caption(out).startsWith('Claude ne police ko 1 tip bhej di.'), caption(out));
-});
+/** The same video as the cloud makes it, from what it really gets: no takes, no take plan, and the clip's notes without his words. */
+async function inTheCloud(f) {
+  const { joinedFrom, words, out } = await joined(f);
+  const meta = JSON.parse(metaForCloud(withMarkedLines(f.db, f.pkg(), JSON.stringify({ joinedFrom }))));
+  const { package_json: sent } = versionForCloud({ package_json: JSON.stringify(f.pkg()) });
+  return { here: out, there: joinedCaptionWords({ db: { get: () => undefined }, pkg: JSON.parse(sent), joinedFrom: meta.joinedFrom, words }) };
+}
+
+for (const [name, change] of Object.entries({ typed: { text: 'Claude ne police ko 1 fake tip bhej di.' }, hidden: { hide: true }, 'moved earlier': { shift: -3 } })) {
+  test(`a caption he changed is the same in a video made in the cloud: ${name}, without and with a cut word`, async () => {
+    const f = fixture();
+    f.send({ type: 'caption.line', lineId: f.lineOf('Claude ne').id, ...change });
+    const whole = await inTheCloud(f);
+    assert.ok(whole.here.onScreen);
+    assert.deepEqual(whole.there.onScreen, whole.here.onScreen);
+    f.send({ type: 'words.cut', takeId: f.takeA, ranges: [{ firstWord: at('fake'), lastWord: at('fake') }], cut: true });
+    const cut = await inTheCloud(f);
+    assert.ok(!caption(cut.there).includes('fake'), caption(cut.there));
+    assert.deepEqual([cut.there.words, cut.there.onScreen], [cut.here.words, cut.here.onScreen]);
+  });
+}
 
 test('captions of what he was heard saying get the changed sentence in its place', () => {
   const heard = [{ text: 'Hi', start: 0, end: 0.4 }, { text: 'three', start: 1, end: 1.4 }, { text: 'lakh', start: 1.5, end: 1.9 }, { text: 'Bye', start: 2.2, end: 2.6 }];

@@ -116,10 +116,10 @@ export function versionForCloud(version) {
 /** A video's row as the cloud render gets it: without the reason for its state (it can repeat a chat change's note). */
 export const itemForCloud = (item) => ({ ...item, state_reason: null });
 
-/** Where each line landed; with a word he cut in any of them, also each sentence and which of its words are not shown. */
+/** Where each line landed; the caption he changed and how far he moved it; with a word he cut in any of them, also each sentence and which of its words are not shown. */
 function linesForCloud(lines) {
   const cut = lines.some((l) => l.unsaid?.length > 0);
-  return lines.map(({ id, sceneId, start, end, text, unsaid }) => ({ id, sceneId, start, end, ...(cut ? { text, unsaid: unsaid ?? [] } : {}) }));
+  return lines.map(({ id, sceneId, start, end, text, unsaid, caption, shift }) => ({ id, sceneId, start, end, ...(cut ? { text, unsaid: unsaid ?? [] } : {}), ...(caption ? { caption } : {}), ...(shift ? { shift } : {}) }));
 }
 
 /**
@@ -128,7 +128,8 @@ function linesForCloud(lines) {
  * themselves stay: the render's punch-in changes on them. A clip joined line by line keeps only what
  * the render reads (where the picture cuts, where each line landed, his pace): never the words the
  * edit cut out of his takes (a slip, an aside), which are not in the video. Where he cut single words, the lines
- * also keep their script sentence and which of its words are not shown (both already in the script he ships).
+ * also keep their script sentence and which of its words are not shown (both already in the script he ships). The words he
+ * typed for a caption stay too: the package has them as well.
  * `overWords`: his files stand over his words, so the clip also keeps its shifts (a number per take), which place those words.
  */
 export function metaForCloud(metaJson, { overWords = false } = {}) {
