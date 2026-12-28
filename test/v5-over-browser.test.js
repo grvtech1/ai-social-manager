@@ -230,7 +230,7 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
     }
   });
 
-  await t.test('while it plays nothing is asked of the app', async () => {
+  await t.test('while it plays nothing is asked of the app (but the regular look at its work, every 15 seconds)', async () => {
     await still();
     await sleep(500);
     const before = page.calls.length;
@@ -238,7 +238,7 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
     await wait(`!document.querySelector('#e-video').paused`);
     await wait(`document.querySelector('.ovp [data-ov-do="play"]').textContent === 'Stop'`);
     await wait(`document.querySelector('#e-video').paused`, 20_000);
-    assert.deepEqual(page.calls.slice(before).filter(([, url]) => url.includes('/api/')).map(([, url]) => new URL(url).pathname), []);
+    assert.deepEqual(page.calls.slice(before).filter(([, url]) => url.includes('/api/') && !url.includes('/api/jobs?')).map(([, url]) => new URL(url).pathname), []);
     await wait(`document.querySelector('.ovp [data-ov-do="play"]').textContent === 'Play these words'`);
   });
 
