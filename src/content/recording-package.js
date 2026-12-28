@@ -180,7 +180,7 @@ export function packageFromRecording(pkg, { takeId, words, sentences }) {
   if (lines.length !== all.length) throw invalid('The lines of this recording could not be read: transcribe it again');
   const lineChoices = lines.map((l, i) => ({ lineId: l.id, takeId, start: all[i].start, end: Math.max(all[i].end, all[i].start + 0.01) }));
   const missed = lines.filter((_, i) => all[i].unheard).map((l) => l.id);
-  const plan = storyPlan({ scenes, takes: [{ id: takeId, words, exclude: [] }], decisions: Object.fromEntries(missed.map((id) => [id, 'drop'])), choices: lineChoices });
+  const plan = storyPlan({ scenes, takes: [{ id: takeId, words, exclude: [] }], decisions: Object.fromEntries(missed.map((id) => [id, 'drop'])), choices: lineChoices, pins: lineChoices });
   checkFound(plan.lines.filter((l) => l.status !== 'kept' && !missed.includes(l.id)));
   return {
     ...pkg,
@@ -299,7 +299,7 @@ export function packageFromTakes(pkg, { takes, edit }) {
   const idOf = new Map(ordered.map((l, i) => [l.key, script[i].id]));
   const lineChoices = ordered.map((l, i) => ({ lineId: script[i].id, takeId: l.takeId, start: l.start, end: Math.max(l.end, l.start + 0.01) }));
   const decisions = Object.fromEntries(ordered.flatMap((l, i) => (l.state === 'out' ? [[script[i].id, 'drop']] : [])));
-  const plan = storyPlan({ scenes, takes: takes.map((t) => ({ id: t.id, words: t.words, exclude: [] })), decisions, choices: lineChoices });
+  const plan = storyPlan({ scenes, takes: takes.map((t) => ({ id: t.id, words: t.words, exclude: [] })), decisions, choices: lineChoices, pins: lineChoices });
   checkFound(plan.lines.filter((l) => l.status !== 'kept' && !decisions[l.id]));
   const marks = ordered.flatMap((l, i) => (l.state === 'ask' || l.why === 'unheard' ? [markOf(l, script[i].id, idOf)] : []));
   const cuts = ordered.flatMap((l, i) => (l.state === 'out' && l.why !== 'unheard' ? [cutOf(l, script[i].id, idOf)] : []));

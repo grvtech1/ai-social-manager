@@ -28,6 +28,11 @@ test('a word written wrong that becomes a word the app or he knows is taken', ()
   assert.deepEqual([place.sentence, place.first, place.last], [1, 4, 4]);
 });
 
+test('two numbers one after the other never become one by themselves', () => {
+  const { take, ask } = checkSpelling({ fixes: [fix('s1', '4 5', '4.5')] }, ['aaj 4 5 log dukaan par aaye the bhai']);
+  assert.deepEqual([take.length, ask.length], [0, 0]);
+});
+
 test('"ne" against "nahi", a name nobody typed and another reading of a good word are asked, never taken', () => {
   assert.deepEqual(check(fix('s3', 'nahi', 'ne')), { take: [], ask: ['ne'] });
   assert.deepEqual(check(fix('s5', 'zentari', 'Zentary')), { take: [], ask: ['Zentary'] });
@@ -43,6 +48,7 @@ test('an AI that answers wrongly in every way changes nothing', () => {
     'a sentence that is not there': fix('s99', 'nimbora', 'Nimbura'),
     'words that were not heard': fix('s1', 'nimbola', 'Nimbura'),
     'another number': fix('s4', '150', '1500'),
+    'a unit for a number': fix('s4', '150', '150k'),
     'the same number of something else': fix('s4', '150 rupaye', '150 dollar'),
     'a number for a word': fix('s4', 'rupaye', '100'),
     '"nahi" dropped': fix('s3', 'nahi dost', 'dost'),

@@ -492,7 +492,7 @@ export function applyEditorDraft(db,settings,id,rev,{make=null}={}) {
     assertMusic(db,id,draft.project.package.editSettings?.music);
     const anchored = withAnchoredLegacyCues(db, previous, draft.project.package); // old captions that map exactly get their anchor now
     const changed = withChangedFiles(db, previous.package, withoutEmptyPoints(anchored), id); // a point of his recording he cut all of leaves the video here; a replaced clip brings its own credit
-    const { package: edited, ...taught } = correctedCaptions(db, changed); // a word he spelled right in a caption is the script's word now
+    const { package: edited, ...taught } = correctedCaptions(db, changed, previous.package); // a word he spelled right in a caption is the script's word now
     learnWords(db, id, taught);
     // The pause rule is written down with an edit that is joined again; with any other it would ask for a join of its own.
     const nextPackage = takesChanged(previous.package, edited) ? withPauseRule(db, edited, previous) : edited;

@@ -67,7 +67,7 @@ function verdict(heard, right, isKnown) {
   const isNumber = (w) => /\d/.test(w);
   const digits = [...heard, ...right].some(isNumber);
   const spoken = heard.filter((w) => !isNumber(w));
-  const readsWell = spoken.length > 0 && spoken.every(knows);
+  const readsWell = spoken.every(knows);
   if (soundsSame(heard, right)) {
     if (readsWell) return heard.length === right.length && heard.every((w, k) => sameSpelling(bare(w), bare(right[k]))) ? null : 'ask';
     return right.every((w) => isNumber(w) || knows(w)) ? 'take' : 'ask';

@@ -121,7 +121,7 @@ function taught(runs, words) {
   return runs.reduce((out, run) => {
     const was = heardAs(words, run.heard);
     const right = plainWords(run.right);
-    if (!was) return { ...out, again: [...out.again, { from: run.heard, right }] };
+    if (!was) return run.alike ? { ...out, again: [...out.again, { from: run.heard, right }] } : out; // another name is no other spelling
     if (!was.raw) return out;
     if (was.changed && phrase(was.raw) === phrase(right)) return { ...out, back: [...out.back, was.raw] };
     return run.alike ? { ...out, pairs: [...out.pairs, { heard: was.raw, right }] } : out;
@@ -189,15 +189,25 @@ export function markFixes(pkg, shown, wordsByTake = {}) {
     return { ...row, ...(more.length ? { more } : {}), ...spelling(row, words(row), typed) };
   }) };
 }
+/** Did this caption stand just so, on a sentence that was in the video, before this save? Then he corrected nothing now: an older recording keeps its words. */
+function stoodSo(pkg, before, id) {
+  const said = (p) => {
+    const line = p?.takePlan?.lines?.find((l) => l.id === id);
+    const edit = line && editFor(captionLineEdits(p), line, p.takePlan.lines);
+    return edit?.text && !edit.hide && line.status === 'kept' ? edit.text : null;
+  };
+  return said(before) !== null && said(before) === said(pkg);
+}
+
 const wordsIn = (plan, id, wordsByTake) => { const line = plan.lines.find((l) => l.id === id); return saidIn(plan, line, wordsByTake[line.takeId]); };
 
 /**
  * { package, pairs: [{ heard, right }], back: [heard], again: [{ from, right }] }: the package with every corrected caption in its script, and
- * what to remember of it (word-fixes.js). The same package when there is none. wordsByTake: the takes' saved words.
+ * what to remember of it (word-fixes.js). The same package when there is none. wordsByTake: the takes' saved words; before: the package as it was saved last.
  */
-export function withCorrections(pkg, wordsByTake = {}) {
+export function withCorrections(pkg, wordsByTake = {}, before = null) {
   const none = { package: pkg, pairs: [], back: [], again: [] };
   if (!isRecordingOrigin(pkg) || !captionLineEdits(pkg).some((e) => e.text)) return none;
-  const rows = captionLinesFor(pkg, wordsByTake)?.lines.filter((r) => r.mark !== undefined) ?? [];
+  const rows = captionLinesFor(pkg, wordsByTake)?.lines.filter((r) => r.mark !== undefined && !stoodSo(pkg, before, r.id)) ?? [];
   return rows.reduce((state, row) => foldLine(state, row, { typed: typedFor(pkg), wordsByTake }), none);
 }

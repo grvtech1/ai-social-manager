@@ -32,8 +32,11 @@ export function runsOf(a, b) {
 }
 
 const numberIn = (text) => text.replace(/[^\d.]/g, '').replace(/^\.|\.$/g, '');
-/** A number may be written another way ("4 .5", "do"), never be another one. */
+/** What stands on a number beside its digits: a unit, a sign ("k", "th", "%"). */
+const unitIn = (list) => list.filter((w) => hasDigit([w])).join('').replace(/[\d\s.,;:!?'"()-]/g, '').toLowerCase();
+/** A number may be written another way ("4 .5", "do"), never be another one, nor get or lose a unit. */
 function sameNumber(heard, right) {
+  if (hasDigit(heard) && hasDigit(right) && unitIn(heard) !== unitIn(right)) return false;
   const besides = (list) => list.filter((w) => !hasDigit([w])).map(bare).join('');
   if (numberIn(heard.join('')) === numberIn(right.join('')) && numberIn(right.join(''))) return besides(heard) === besides(right) || (Boolean(besides(heard) && besides(right)) && alikeEars(ear(besides(heard)), ear(besides(right))) >= SOUNDS_ALIKE);
   const [h, r] = [tokensOf(heard.join(' ')), tokensOf(right.join(' '))];

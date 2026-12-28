@@ -69,7 +69,7 @@ test('his heard words, spelled right', { skip: noBrowser || (!locateFfmpeg() && 
     await js('document.querySelector("[data-words=fixed]").focus()');
     await enter();
     await page.wait('document.querySelector(".wd-list")');
-    assert.match(await flat('.wd-list'), /krta is now→ karta Hear it Put back/);
+    assert.match(await flat('.wd-list'), /krta is now ?→ karta Hear it Put back/);
     await shot('window-2-corrected');
     for (let i = 0; i < 3; i += 1) await tab();
     assert.equal(await js('document.activeElement.dataset.words'), 'back:0');

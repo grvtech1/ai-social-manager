@@ -18,7 +18,7 @@ const DOUBLE = new Set(['mai', 'may', 'march', 'jun']);
 const AFTER_DATE = new Set(['ko', 'tak']);
 const DAYS = new Map(list('ek do teen chaar paanch chhe saat aath nau das gyaarah baarah terah chaudah pandrah solah satrah atharah unnis bees ikkis bais teis chaubis pachchis chhabbis sattais atthais untis tees ikattis').map((w, i) => [w, i + 1])); // hinglish-ok: the days of a month as he says them
 const DAY_ALSO = new Map([['char', 4], ['panch', 5], ['gyarah', 11], ['barah', 12], ['athaara', 18], ['athara', 18], ['athaarah', 18], ['baais', 22], ['pachees', 25], ['pachis', 25], ['athais', 28], ['tis', 30]]); // hinglish-ok: the same, spelled another way
-// One is "a" and two is "give": no day beside a month that is a word of its own.
+// One is "a" and two is "give" ("bata do July mein"): a day only with the rest of a date beside it, two only as the first word.
 const LONELY = new Set(['ek', 'do']); // hinglish-ok: number words he says
 const CHAT = new Map(list('tk>tak krte>karte krta>karta krti>karti krna>karna krne>karne krni>karni kro>karo krke>karke krega>karega krenge>karenge nhi>nahi nhin>nahi hn>hain bhot>bahut bht>bahut boht>bahut kyuki>kyunki kuki>kyunki mtlb>matlab shyd>shayad jrur>zaroor rha>raha rhe>rahe rhi>rahi rhta>rehta phle>pehle aesa>aisa aese>aise aesi>aisi').map((p) => p.split('>'))); // hinglish-ok: chat spellings and the usual ones
 const WHO = new Map(['unhon', 'inhon', 'jinhon', 'kinhon'].map((w) => [w, `${w}e`])); // hinglish-ok: "unhon nahi bola" is "unhone bola"
@@ -103,7 +103,8 @@ function date(w, i) {
   if (!day) return null;
   const next = bare(w[i + 2]?.text ?? '');
   const digits = /^\d/.test(a.text);
-  if (DOUBLE.has(said) && (LONELY.has(bare(a.text)) || (said === 'mai' && !(AFTER_DATE.has(next) || /^20\d\d$/.test(next))))) return null; // hinglish-ok: "mai" is also "I" and "in"
+  const lonely = LONELY.has(bare(a.text)) && (DOUBLE.has(said) || !AFTER_DATE.has(next) || (i > 0 && DAYS.get(bare(a.text)) === 2));
+  if (lonely || (said === 'mai' && !(AFTER_DATE.has(next) || /^20\d\d$/.test(next)))) return null; // hinglish-ok: "mai" is also "I" and "in"
   // Written right but for a capital letter: that is no word heard wrong.
   if (digits && said === month.toLowerCase()) return null;
   return { n: 2, texts: [digits ? a.text : dressed(String(day), a), dressed(month, b)] };

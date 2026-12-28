@@ -39,6 +39,8 @@ test('a day and its month, however they were said', () => {
   stays('GPT 4 mai ye naya hai');
   stays('sab log march karo');
   stays('do march karo');
+  stays('mujhe bata do july mein aana');
+  for (const text of ['bhej do julai tak', 'ye ek julai ki baat hai', 'usko bata do agast ko']) assert.doesNotMatch(finish(text).map((w) => w.text).join(' '), /\d/, text);
   stays('may be ye sahi hai');
   stays('ye 28 September ko hua');
   stays('ye 28 september ko hua');

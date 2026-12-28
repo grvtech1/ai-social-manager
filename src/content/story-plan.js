@@ -6,6 +6,7 @@
 // Local only: no AI reads anything here.
 import { scriptLines } from '../edit/lines.js';
 import { readAsWritten } from '../edit/respelled.js';
+import { isRecordingOrigin } from './recording-origin.js';
 import { chooseStoryFromTranscripts } from '../edit/choose.js';
 import { tokensOf } from '../edit/tokens.js';
 import { buildEdit } from '../edit/plan.js';
@@ -45,7 +46,7 @@ const sameWords = (a, b) => tokensOf(a).join(' ') === tokensOf(b).join(' ');
  * is read there as he wrote it. `points` (one per scene: the take its first kept line is in) keeps the older
  * views working.
  */
-export function storyPlan({ scenes, takes: given, decisions = {}, choices = [], pins = choices }) {
+export function storyPlan({ scenes, takes: given, decisions = {}, choices = [], pins = [] }) {
   const lines = scriptLines({ scenes });
   const takes = pins.length ? readAsWritten(given, lines, pins) : given;
   const drop = new Set(Object.entries(decisions).filter(([, d]) => d === 'drop').map(([id]) => id));
@@ -197,6 +198,7 @@ export async function planStoryJoin({ db, settings, pkg, takeRows, transcriptOf,
     takes: usable.map(({ t, tr }) => ({ id: t.id, words: tr.words, exclude: exclusions(t), marked: marksOf(t) })),
     decisions: decisionsOf(pkg.takePlan, pkg.scenes),
     choices: pkg.takePlan?.lineChoices ?? [],
+    pins: isRecordingOrigin(pkg) ? pkg.takePlan?.lineChoices : [],
   });
   // His word cuts come after the line finder, as piece cut-outs: they never reach it (a cut "umm" must not hide its line).
   const savedWords = Object.fromEntries(usable.map(({ t, tr }) => [t.id, tr.words]));

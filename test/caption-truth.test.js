@@ -11,7 +11,8 @@ import { finished } from '../src/content/heard-words.js';
 import { planStoryJoin } from '../src/content/story-plan.js';
 import { learnWords, putBack, removePair, saidFine, keepFine, twoWays, wordPairs } from '../src/content/word-fixes.js';
 import { asWritten, correctionsIn, runsOf, spelledAs, swappedIn } from '../src/edit/respelled.js';
-import { correctionOf } from '../src/content/caption-truth.js';
+import { correctionOf, withCorrections } from '../src/content/caption-truth.js';
+import { keptTakeWords } from '../src/content/caption-words.js';
 import { savedTranscript } from '../src/media/transcript.js';
 import { parseJson } from '../src/core/util.js';
 import { DOWN_40 } from '../src/db/migrations-down.js';
@@ -143,6 +144,33 @@ test('his pair is used for the next recording; two answers are asked, not guesse
   assert.throws(() => removePair(v.db, 'wfx_none'), /not found/i);
   learnWords(v.db, v.contentId, { again: [{ from: 'Nimbura', right: 'NimBura One' }] });
   assert.deepEqual(pairsOf(v.db), [['nimbora', 'NimBura One']], 'his own correction corrected takes its place');
+});
+
+test('a number that gets a unit is not the same number, and a bare number teaches nothing', () => {
+  for (const [said, now] of [['kul 20 rupaye', 'kul 20k rupaye'], ['kul 50 ka plan', 'kul 50GB ka plan'], ['wo 12 tarikh thi', 'wo 12th tarikh thi']]) assert.equal(correctionsIn(said.split(' '), now.split(' ')), null, now);
+  const v = video();
+  learnWords(v.db, v.contentId, { pairs: [{ heard: '20', right: '20k' }, { heard: '4 5', right: '4.5' }] });
+  assert.deepEqual(pairsOf(v.db), []);
+});
+
+test('another name in place of his corrected one does not change what he taught', () => {
+  const v = recordingVideo([OPENS, ...SAYS], { title: 'Nimbura and Zentari' });
+  v.say('nimbora app', 'Nimbura app aaj bahut kaam aata hai.');
+  v.save();
+  v.db.run('DELETE FROM jobs');
+  v.say('Nimbura app', 'Zentari app aaj bahut kaam aata hai.');
+  v.save();
+  assert.deepEqual(pairsOf(v.db), [['nimbora', 'Nimbura']]);
+});
+
+test('a caption he corrected before this release is not touched by a save of something else', () => {
+  const v = video();
+  v.say('nimbora app', 'Nimbura app aaj bahut kaam aata hai.');
+  const [old, words] = [v.pkg(), keptTakeWords(v.db, v.pkg())];
+  assert.equal(withCorrections(old, words, old).package, old);
+  assert.deepEqual(withCorrections(old, words, old).pairs, []);
+  const { editSettings: _none, ...before } = old;
+  assert.equal(withCorrections(old, words, before).pairs.length, 1, 'a new one is taken');
 });
 
 test('a word of the app he puts back stays as heard in this video, also when it is heard again', () => {

@@ -57,7 +57,7 @@ export function keptTakeWords(db, pkg) {
 }
 
 /** The package he saves, with every caption he corrected in its script too, and what it teaches (caption-truth.js). */
-export const correctedCaptions = (db, pkg) => (captionLineEdits(pkg).length ? withCorrections(pkg, keptTakeWords(db, pkg)) : { package: pkg });
+export const correctedCaptions = (db, pkg, before = null) => (captionLineEdits(pkg).length ? withCorrections(pkg, keptTakeWords(db, pkg), before) : { package: pkg });
 
 /**
  * A clip's notes with its lines marked, for a render elsewhere (the cloud gets neither the take plan nor the takes'

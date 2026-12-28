@@ -29,10 +29,10 @@ function add(db, kind, contentId, heard, right = '') {
   db.run('INSERT OR IGNORE INTO word_fixes (id, kind, content_id, heard, right_text, created_at) VALUES (?, ?, ?, ?, ?, ?)', newId('wfx'), kind, contentId, key, right.slice(0, MAX_LETTERS), nowIso());
 }
 
-/** A pair is worth keeping when what was heard is no common word, and is short. */
+/** A pair is worth keeping when what was heard is no common word and no bare number, and is short. */
 export const teaches = ({ heard, right }) => {
   const words = phrase(heard).split(' ').filter(Boolean);
-  return words.length > 0 && words.length <= MAX_PAIR_WORDS && right.split(' ').length <= MAX_PAIR_WORDS && !words.every(isCommon) && words.join(' ') !== phrase(right) && words.some((w) => bare(w).length > 1);
+  return words.length > 0 && words.length <= MAX_PAIR_WORDS && right.split(' ').length <= MAX_PAIR_WORDS && !words.every(isCommon) && words.join(' ') !== phrase(right) && words.some((w) => bare(w).length > 1 && /\p{L}/u.test(w));
 };
 
 /** What a save teaches (caption-truth.js): pairs [{ heard, right }], back [heard], again [{ from, right }] (he corrects his own correction). */
