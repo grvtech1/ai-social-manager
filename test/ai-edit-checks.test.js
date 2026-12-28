@@ -163,12 +163,12 @@ test('kindSignals: the 7-day retention curve is read when there is one, else the
   const curve = (end) => Array.from({ length: 11 }, (_, i) => ({ ratio: i / 10, audienceWatchRatio: 1 - (i / 10) * (1 - end) }));
   const observe = (age, end, at) => db.run("INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, source, raw_json) VALUES (?, 'youtube', 'retention_curve', 11, ?, ?, 'api', ?)", postId, at, age, JSON.stringify(curve(end)));
   observe(24, 0.9, '2026-10-01T10:00:00Z');
-  assert.equal(kindSignals(db).videos, 0, 'the first day alone is too early');
+  assert.equal(kindSignals(db).length, 0, 'the first day alone is too early');
   observe(72, 0.5, '2026-10-03T10:00:00Z');
-  const three = kindSignals(db).byKind.big.lostPerSecond;
+  const three = kindSignals(db)[0].big.lostPerSecond;
   observe(168, 0.2, '2026-10-07T10:00:00Z');
   observe(30, 0.95, '2026-10-08T10:00:00Z'); // collected later, but a first-day curve: never preferred
-  const week = kindSignals(db).byKind.big.lostPerSecond;
+  const week = kindSignals(db)[0].big.lostPerSecond;
   assert.ok(week > three, `the 7-day curve (more viewers left, ${week}) is read over the 3-day one (${three})`);
   db.close();
 });

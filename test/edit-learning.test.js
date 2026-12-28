@@ -3,8 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb } from './helpers.js';
-import { decisionRules, editPreferences, numbersRules, pointKind, pointRetention, recordDecision } from '../src/analytics/edit-learning.js';
+import { decisionRules, editPreferences, kindSignals, numbersRules, pointKind, pointRetention, recordDecision } from '../src/analytics/edit-learning.js';
 import { parseRequest } from '../src/content/edit-chat.js';
+import { newId } from '../src/core/util.js';
 
 test('decisionRules: two or more of the same change become a rule; one is not enough', () => {
   const db = freshDb();
@@ -33,13 +34,61 @@ test('pointRetention: each point keeps the share of viewers the curve says, betw
   assert.deepEqual(pointRetention(curve.slice(0, 3), timings, 20, {}), [], 'too few curve points');
 });
 
-test('numbersRules: a kind that loses viewers clearly faster than his face, over two or more videos, becomes a rule', () => {
-  const signals = { videos: 3, byKind: { face: { points: 6, lostPerSecond: 0.01 }, big: { points: 4, lostPerSecond: 0.02 }, page: { points: 5, lostPerSecond: 0.007 }, rules: { points: 1, lostPerSecond: 0.05 } } };
-  const rules = numbersRules(signals);
+/** One video's loss a second per kind of point. */
+const video = (kinds) => Object.fromEntries(Object.entries(kinds).map(([k, lostPerSecond]) => [k, { points: 3, lostPerSecond }]));
+
+test('numbersRules: a kind is compared with his face inside the videos that show both, one vote each, from three such videos', () => {
+  const faster = video({ face: 0.01, big: 0.02 });
+  assert.deepEqual(numbersRules([faster, faster]), [], 'two videos are too few');
+  assert.deepEqual(numbersRules([faster, faster, video({ face: 0.01 }), video({ big: 0.09 })]), [], 'a video with one of the two says nothing about the other');
+  assert.deepEqual(numbersRules([faster, faster, faster]), ['In 3 of his 3 videos that show both, viewers left faster during a big value card than during his face: use it less.']);
+  const same = video({ face: 0.01, big: 0.01 });
+  assert.deepEqual(numbersRules([video({ face: 0.001, big: 0.5 }), same, same, same]), [], 'one weak video is one vote');
+  assert.deepEqual(numbersRules([faster, faster, same, same]), [], 'half is not most');
+  const held = video({ face: 0.02, big: 0.01 });
+  assert.deepEqual(numbersRules([held, held, same]), ['In 2 of his 3 videos that show both, a big value card held viewers better than his face: use it where it fits.']);
+});
+
+test('numbersRules: a page or a quote is the proof, so the numbers never ask for less of it', () => {
+  const rules = numbersRules(Array.from({ length: 4 }, () => video({ face: 0.002, page: 0.047, quote: 0.047 })));
   assert.equal(rules.length, 2);
-  assert.match(rules[0], /viewers left faster during a big value card \(2\.0% a second\) than during his face \(1\.0%\)/);
-  assert.match(rules[1], /the real page held viewers better/);
-  assert.deepEqual(numbersRules({ ...signals, videos: 1 }), [], 'one video is not enough');
+  for (const rule of rules) {
+    assert.match(rule, /viewers left faster .*: check its size and time on screen\.$/);
+    assert.doesNotMatch(rule, /less/);
+  }
+});
+
+/** A published YouTube video: a hook, then points of the given kinds (10 s each) that lose this share of the first viewers each. */
+function published(db, points, contentId = newId('cnt')) {
+  const [version, render, approval, post] = [newId('ver'), newId('rnd'), newId('apr'), newId('post')];
+  const at = '2026-10-01T10:00:00Z';
+  const no = db.get('SELECT COUNT(*) AS n FROM content_versions WHERE content_id = ?', contentId).n + 1;
+  if (no === 1) db.run("INSERT INTO content_items (id, title, state, created_at, updated_at) VALUES (?, 'Made up', 'published', ?, ?)", contentId, at, at);
+  const scenes = [{ id: 's0' }, ...points.map(([kind], i) => ({ id: `s${i + 1}`, ...(kind === 'page' ? { broll: { kind: 'page' } } : {}) }))];
+  const duration = scenes.length * 10;
+  db.run("INSERT INTO content_versions (id, content_id, version_no, package_json, content_hash, created_by, created_at) VALUES (?, ?, ?, ?, 'h', 'test', ?)", version, contentId, no, JSON.stringify({ scenes }), at);
+  db.run("INSERT INTO renders (id, content_id, version_id, status, duration_s, timings_json, created_at) VALUES (?, ?, ?, 'succeeded', ?, ?, ?)", render, contentId, version, duration, JSON.stringify({ scenes: scenes.map((s, i) => ({ sceneId: s.id, start: i * 10, end: (i + 1) * 10 })) }), at);
+  db.run("INSERT INTO approvals (id, content_id, version_id, render_id, content_hash, decision, reviewer, acknowledged_json, created_at) VALUES (?, ?, ?, ?, 'h', 'approved', 'owner', '[]', ?)", approval, contentId, version, render, at);
+  db.run(`INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, published_at, created_at, updated_at)
+    VALUES (?, ?, 'youtube', ?, ?, 'published', 'publish', ?, ?, ?)`, post, contentId, version, approval, at, at, at);
+  const left = [1, 1, ...points.map((_, i) => 1 - points.slice(0, i + 1).reduce((sum, [, lost]) => sum + lost, 0))];
+  const curve = left.flatMap((r, i) => [{ ratio: i / scenes.length, audienceWatchRatio: r }, ...(left[i + 1] === undefined ? [] : [{ ratio: (i + 0.5) / scenes.length, audienceWatchRatio: (r + left[i + 1]) / 2 }])]);
+  db.run("INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, source, raw_json) VALUES (?, 'youtube', 'retention_curve', ?, ?, 168, 'api', ?)", post, curve.length, at, JSON.stringify(curve));
+  return contentId;
+}
+
+test('two different videos, one of pages and one of his face, teach nothing about pages', () => {
+  const db = freshDb();
+  published(db, [['page', 0.3], ['page', 0.3], ['page', 0.3]]);
+  published(db, [['face', 0.02], ['face', 0.02], ['face', 0.02]]);
+  assert.equal(kindSignals(db).length, 2);
+  assert.deepEqual(editPreferences(db), [], 'was: the real page ... use it less');
+  for (let i = 0; i < 2; i += 1) published(db, [['page', 0.3], ['face', 0.02]]);
+  assert.deepEqual(editPreferences(db), [], 'two videos show both');
+  const third = published(db, [['page', 0.3], ['face', 0.02]]);
+  assert.deepEqual(editPreferences(db), ['In 3 of his 3 videos that show both, viewers left faster during the real page than during his face: check its size and time on screen.']);
+  published(db, [['page', 0.3], ['face', 0.02]], third);
+  assert.match(editPreferences(db)[0], /^In 3 of his 3 videos/, 'the same video posted again has no second vote');
 });
 
 test('editPreferences: his brand rules first, then his decisions; at most eight', () => {

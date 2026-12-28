@@ -2,20 +2,20 @@
 // AI chose — a card he swapped for his face, a half screen he made full, the words he added that he
 // cut or kept — and where viewers left (YouTube's retention curve laid over each point of the video).
 // Turned into a few plain rules for the storyboard and take prompts, and only once there is enough
-// to go on: a rule needs at least two of his decisions, a numbers rule at least two videos.
+// to go on: a rule needs at least two of his decisions, a numbers rule at least three videos that show both kinds.
 import { newId, nowIso, parseJson } from '../core/util.js';
 import { promptLines } from '../learning/rules.js';
 
 export const DECISION_KINDS = ['storyboard.change', 'storyboard.approve', 'takes.switch', 'takes.drop', 'takes.line', 'takes.speed', 'takes.pauses', 'chat', 'point.move', 'point.remove', 'layout.split_order', 'look.presenter', 'card_style'];
 const MIN_DECISIONS = 2;
-const MIN_VIDEOS = 2;
-const MIN_POINTS = 3;
+const MIN_VIDEOS = 3;
 const MAX_RULES = 8;
 // Retention curves: the 7-day snapshot (168 h) when there is one, else the 3-day (72 h); never the first day's.
 export const CURVE_WEEK_HOURS = 150;
 export const CURVE_MIN_HOURS = 48;
 const MAX_BRAND_RULES = 4;
 const KIND_WORDS = { face: 'his face', page: 'the real page', quote: 'a quote card', big: 'a big value card', rules: 'a rules list', timeline: 'a timeline', access: 'an access map', end: 'the closing question card' };
+const PROOF = Object.freeze(['page', 'quote']); // the source itself on screen: a claim needs it, whatever the numbers say
 
 /** Keep one of his decisions on an AI Edit choice (best effort: a failed write never blocks his change). */
 export function recordDecision(db, contentId, kind, detail = {}) {
@@ -80,14 +80,14 @@ export function pointRetention(curve, sceneTimings, duration, kinds) {
   }).filter((p) => p.keep !== null);
 }
 
-/** Retention by point kind over his published YouTube videos: { byKind: { [kind]: { points, lostPerSecond } }, videos }. */
+/** Retention by point kind in each of his published YouTube videos that has a curve: [{ [kind]: { points, lostPerSecond } }], newest first. */
 export function kindSignals(db) {
   // The render that was published (the one he approved): a later render of the same version has other point times.
-  const posts = db.all(`SELECT p.id, p.version_id, a.render_id FROM posts p LEFT JOIN approvals a ON a.id = p.approval_id
+  const posts = db.all(`SELECT p.id, p.content_id, p.version_id, a.render_id FROM posts p LEFT JOIN approvals a ON a.id = p.approval_id
     WHERE p.platform = 'youtube' AND p.state = 'published' ORDER BY p.published_at DESC LIMIT 40`);
-  const per = {};
-  let videos = 0;
+  const videos = new Map(); // by content: a video posted again as a new version counts once, by its newest
   for (const post of posts) {
+    if (videos.has(post.content_id)) continue;
     // The 7-day curve, else the 3-day one (a curve of unknown age last): the first day's has too few viewers to read.
     const obs = db.get(`SELECT raw_json FROM metric_observations WHERE post_id = ? AND metric = 'retention_curve' AND (post_age_hours IS NULL OR post_age_hours >= ?)
       ORDER BY CASE WHEN post_age_hours >= ? THEN 0 WHEN post_age_hours IS NOT NULL THEN 1 ELSE 2 END, collected_at DESC LIMIT 1`, post.id, CURVE_MIN_HOURS, CURVE_WEEK_HOURS);
@@ -100,26 +100,31 @@ export function kindSignals(db) {
     const kinds = Object.fromEntries((pkg?.scenes ?? []).map((s) => [s.id, pointKind(s)]));
     const points = pointRetention(parseJson(obs.raw_json, []), parseJson(render.timings_json, {}).scenes ?? [], render.duration_s, kinds);
     if (!points.length) continue;
-    videos += 1;
+    const per = {};
     for (const p of points.slice(1)) { // the hook's own drop is about the hook, not its kind
       const k = (per[p.kind] ??= { points: 0, lost: 0, seconds: 0 });
       k.points += 1;
       k.lost += 1 - p.keep;
       k.seconds += p.seconds;
     }
+    videos.set(post.content_id, Object.fromEntries(Object.entries(per).map(([k, v]) => [k, { points: v.points, lostPerSecond: v.lost / v.seconds }])));
   }
-  const byKind = Object.fromEntries(Object.entries(per).map(([k, v]) => [k, { points: v.points, lostPerSecond: v.seconds > 0 ? v.lost / v.seconds : 0 }]));
-  return { byKind, videos };
+  return [...videos.values()];
 }
 
-/** A rule from the numbers: a kind that loses viewers clearly faster (or slower) than his face. */
-export function numbersRules(signals) {
-  const face = signals.byKind.face;
-  if (signals.videos < MIN_VIDEOS || !face || face.points < MIN_POINTS) return [];
-  const pct = (x) => `${(x * 100).toFixed(1)}%`;
-  return Object.entries(signals.byKind).filter(([k, v]) => k !== 'face' && v.points >= MIN_POINTS && KIND_WORDS[k]).flatMap(([k, v]) => {
-    if (v.lostPerSecond > face.lostPerSecond * 1.25) return [`On his videos, viewers left faster during ${KIND_WORDS[k]} (${pct(v.lostPerSecond)} a second) than during his face (${pct(face.lostPerSecond)}); ${v.points} points, ${signals.videos} videos: use it less.`];
-    if (v.lostPerSecond < face.lostPerSecond * 0.8) return [`On his videos, ${KIND_WORDS[k]} held viewers better (${pct(v.lostPerSecond)} left a second) than his face (${pct(face.lostPerSecond)}); ${v.points} points, ${signals.videos} videos: use it where it fits.`];
+/**
+ * A rule from the numbers: a kind that viewers leave clearly faster (or slower) than his face in most of the videos that
+ * show both, one vote each. Two different videos, one of pages and one of his face, differ in far more than the kind.
+ */
+export function numbersRules(videos) {
+  return Object.entries(KIND_WORDS).filter(([k]) => k !== 'face').flatMap(([k, words]) => {
+    const both = videos.filter((v) => v[k] && v.face);
+    if (both.length < MIN_VIDEOS) return [];
+    const faster = both.filter((v) => v[k].lostPerSecond > v.face.lostPerSecond * 1.25).length;
+    const held = both.filter((v) => v[k].lostPerSecond < v.face.lostPerSecond * 0.8).length;
+    const count = (n) => `In ${n} of his ${both.length} videos that show both,`;
+    if (faster > both.length / 2) return [`${count(faster)} viewers left faster during ${words} than during his face: ${PROOF.includes(k) ? 'check its size and time on screen' : 'use it less'}.`];
+    if (held > both.length / 2) return [`${count(held)} ${words} held viewers better than his face: use it where it fits.`];
     return [];
   });
 }

@@ -60,8 +60,8 @@ test('retention by point kind is read on the render that was published, not on a
     const curve = Array.from({ length: 11 }, (_, i) => ({ ratio: i / 10, audienceWatchRatio: 1 - (i / 10) * 0.6 }));
     db.run("INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, source, raw_json) VALUES (?, 'youtube', 'retention_curve', 11, ?, 168, 'api', ?)", post, nowIso(), JSON.stringify(curve));
     const signals = kindSignals(db);
-    assert.equal(signals.videos, 1, 'the published render has the point times (the newest one has none)');
-    assert.ok(signals.byKind.big?.points === 1, JSON.stringify(signals.byKind));
+    assert.equal(signals.length, 1, 'the published render has the point times (the newest one has none)');
+    assert.ok(signals[0].big?.points === 1, JSON.stringify(signals));
   } finally {
     db.close();
   }
