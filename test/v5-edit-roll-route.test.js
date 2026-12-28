@@ -136,11 +136,13 @@ test('one take: the page asks the server for what it always asked, and for the p
   ]);
 });
 
-test('Preview this section and Compare takes name no screen take: a time of the finished video, and the sentence', async (t) => {
+test('Preview this section and Compare takes name no screen take: his sentence, and the take and number of the last word he chose', async (t) => {
   const page = await several(t);
+  await page.key('ArrowRight', { shift: true, word: 12 });
   await page.click({}, { id: 'e-winbtn' });
   const section = page.writes.find((w) => w.path.endsWith('/window-preview'));
-  assert.deepEqual(Object.keys(section.body), ['rev', 'from']);
+  assert.deepEqual(Object.keys(section.body), ['rev', 'line', 'until']);
+  assert.ok(section.body.until.takeId !== 'roll' && section.body.until.word < 13, JSON.stringify(section.body));
   await page.click({ lineAction: 'compare' });
   const compare = page.writes.find((w) => w.path.endsWith('/line-actions/compare'));
   assert.deepEqual(Object.keys(compare.body), ['rev', 'lineId']);

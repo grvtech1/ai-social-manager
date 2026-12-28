@@ -9,7 +9,7 @@ import { scriptLines } from '../src/edit/lines.js';
 import { chooseStory } from '../src/edit/choose.js';
 import { FPS } from '../src/edit/cut.js';
 import { buildEdit } from '../src/edit/plan.js';
-import { WINDOW, windowOf, sliceSegments, sliceEdit } from '../src/edit/window.js';
+import { WINDOW, chosenWindow, windowOf, sliceSegments, sliceEdit } from '../src/edit/window.js';
 
 const FX = JSON.parse(fs.readFileSync(new URL('./fixtures/edit-104.json', import.meta.url), 'utf8'));
 const LV = JSON.parse(fs.readFileSync(new URL('./fixtures/edit-104-levels.json', import.meta.url), 'utf8'));
@@ -120,6 +120,31 @@ test('windowOf: a clip with no lines, or a hint that is not a number, is refused
   assert.throws(() => windowOf({ lines: [], segments: [], seconds: 0 }, 0, 8), /no line/i);
   assert.throws(() => windowOf(edit104(), Number.NaN, 8), /start/i);
   assert.throws(() => windowOf(edit104(), -1, 8), /start/i);
+});
+
+test('chosenWindow: the sentence he chose, wherever the plan has it; one that is not in the video gives the next one that is', () => {
+  const edit = edit104();
+  const planned = edit.lines.flatMap((l, k) => (k === 4 ? ['cut-1', l.id] : [l.id])); // a sentence that is out stands before the fifth
+  const holds = (choice) => { const { from, length } = chosenWindow(edit, planned, choice); return windowOf(edit, from, length).lineIds; };
+  const starts = (choice) => holds(choice)[0];
+  for (const { id } of edit.lines) assert.ok(holds({ line: id }).includes(id), id);
+  for (const { id } of edit.lines.slice(0, 5)) assert.equal(starts({ line: id }), id);
+  assert.equal(starts({ line: 'cut-1' }), edit.lines[4].id);
+  assert.equal(chosenWindow(edit, [...planned, 'cut-2'], { line: 'cut-2' }).from, chosenWindow(edit, planned, { line: edit.lines.at(-1).id }).from, 'after all of them: the last');
+  assert.equal(starts({ line: 'nobody' }), edit.lines[0].id);
+  assert.equal(chosenWindow(edit, planned, { line: edit.lines[0].id }).length, 8);
+});
+
+test('chosenWindow: words he chose are in the section up to the last one, between 5 and 10 seconds', () => {
+  const edit = edit104();
+  const planned = edit.lines.map((l) => l.id);
+  const begins = edit.lines[1];
+  const lengthTo = (p) => chosenWindow(edit, planned, { line: begins.id, until: { takeId: p.takeId, word: p.word } }).length;
+  const at = (s) => edit.places.find((p) => p.end >= begins.start + s);
+  assert.equal(lengthTo(at(1)), WINDOW.min);
+  assert.ok(Math.abs(lengthTo(at(7)) - (at(7).end - begins.start + 0.5)) < 1e-9);
+  assert.equal(lengthTo(at(15)), WINDOW.max);
+  assert.equal(lengthTo({ takeId: 'gone', word: 0 }), 8, 'a word that is not in the video');
 });
 
 test('sliceSegments: the first and last parts trimmed to exact frames; the window frame count adds up', () => {

@@ -29,13 +29,13 @@ test('a change all over the video is not played as a whole', () => {
   assert.equal(touchedWords(doc(), { ...doc(), words: doc().words.map((w) => ({ ...w, speed: 1.2 })) }, { most: 10 }), null);
 });
 
-test('the section of the real video: from the sentence the words begin in, to the last of them; between 5 and 10 seconds', () => {
+test('the section of the real video: the sentence the words begin in, and the last of them that is in the video', () => {
   const { doc: d, clock } = world();
   const one = sectionOf(d, clock, { fromWord: 14, toWord: 16 });
-  assert.ok(one.from > clock.starts[12] && one.from < clock.starts[23], 'a second inside that sentence');
-  assert.equal(one.length, 5);
-  assert.ok(Math.abs(sectionOf(d, clock, { fromWord: 12, toWord: 29 }).length - 7.9) < 1.5);
-  assert.equal(sectionOf(d, clock, { fromWord: 0, toWord: 39 }).length, 10);
+  const line = d.lines.find((l) => l.words.includes(14));
+  assert.deepEqual(one, { line: line.id, from: clock.starts[line.words[0]], until: 16, over: false });
+  const cut = world({ cut: [[15, 16]] });
+  assert.equal(sectionOf(cut.doc, cut.clock, { fromWord: 14, toWord: 16 }).until, 14);
 });
 
 test('on the screen: the button comes with the first change, plays that place only, and goes when there is nothing to play', async (t) => {
@@ -58,6 +58,6 @@ test('Preview this section with chosen words asks for the section that holds the
   await p.key('ArrowRight', { shift: true, word: 20 });
   await p.click({}, { id: 'e-winbtn' });
   const { body } = p.writes.find((w) => w.path.endsWith('/window-preview'));
-  assert.ok(body.length >= 5 && body.length <= 10);
-  assert.ok(body.from > 0);
+  assert.equal(body.until.word, 21);
+  assert.ok(body.line && !('from' in body));
 });

@@ -1,5 +1,5 @@
-// Editor 2c: "Preview this section" on the v5 Edit screen. The pure model (where the section starts: the focused
-// sentence; what the status line says; the plain notes), the pure view (a visible text button under the video, a status
+// Editor 2c: "Preview this section" on the v5 Edit screen. The pure model (what he chose: the sentence he is at;
+// what the status line says; the plain notes), the pure view (a visible text button under the video, a status
 // line, a second video only for this app's own files; no style attribute, simple English) and the browser helper that
 // asks the server and follows its job (public/v5/features/edit/window.model.js, window.view.js, edit.window.js).
 import test from 'node:test';
@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { STRINGS } from '../public/v5/strings/en.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { outputClock } from '../public/v5/features/edit/clock.model.js';
-import { startHint, fromAnswer, fromJob, statusText, notesOf, IDLE } from '../public/v5/features/edit/window.model.js';
+import { sectionAt, fromAnswer, fromJob, statusText, notesOf, IDLE } from '../public/v5/features/edit/window.model.js';
 import { windowShell, windowParts } from '../public/v5/features/edit/window.view.js';
 import { sideView } from '../public/v5/features/edit/preview.view.js';
 import { askWindow } from '../public/v5/features/edit/edit.window.js';
@@ -20,16 +20,14 @@ const URL1 = '/files/media/cnt_1/window-preview/aa.mp4';
 const READY = Object.freeze({ url: URL1, from: 12.5, to: 20, seconds: 7.5, key: 'aa', approximate: [] });
 const settle = () => new Promise((r) => setImmediate(r));
 
-test('startHint: the middle of the focused sentence on the clock after cuts, to 0.1 s; no sentence = the first kept one', () => {
+test('sectionAt: the sentence he is at, by its id, and where it stands in the video; none = the first of the video', () => {
   const kept = doc.lines.filter((l) => l.kind === 'kept');
-  const second = kept[1];
-  const first = second.words.find((i) => typeof clock.starts[i] === 'number');
-  const last = [...second.words].reverse().find((i) => typeof clock.starts[i] === 'number');
-  const mid = (clock.starts[first] + clock.starts[last] + (doc.words[last].end - doc.words[last].start)) / 2;
-  assert.equal(startHint(doc, clock, second.k), Math.round(mid * 10) / 10);
-  assert.equal(startHint(doc, clock, null), startHint(doc, clock, kept[0].k));
-  assert.equal(startHint(doc, clock, 999), startHint(doc, clock, kept[0].k));
-  assert.ok(startHint(doc, clock, kept[0].k) >= 0);
+  const starts = (l) => clock.starts[l.words.find((i) => clock.starts[i] !== null)];
+  assert.deepEqual(sectionAt(doc, clock, kept[1].k), { line: kept[1].id, from: starts(kept[1]) });
+  assert.deepEqual(sectionAt(doc, clock, null), { line: kept[0].id, from: starts(kept[0]) });
+  const out = doc.lines.find((l) => l.kind !== 'kept' && l.k < kept.at(-1).k);
+  assert.deepEqual(sectionAt(doc, clock, out.k), { line: out.id, from: starts(kept.find((l) => l.k > out.k)) }, 'a sentence that is out: the server takes the next one, and so says the time');
+  assert.deepEqual(sectionAt({ lines: [], words: [] }, { starts: [] }, null), { line: null, from: 0 });
 });
 
 test('the server answer and the job: ready at once, making (the last good one kept), done, failed', () => {
@@ -55,6 +53,8 @@ test('fromAnswer: nothing to follow (no job and no own-file section) fails at on
   assert.deepEqual(fromAnswer(null, 4, READY), failed);
   assert.deepEqual(fromAnswer({ state: 'making', preview: null, job: { id: 'job_1' } }, 4, READY), { phase: 'making', from: 4, preview: READY, jobId: 'job_1', why: '' }, 'the last good one stays while making');
   assert.equal(fromAnswer({ state: 'making', job: null }, 4).preview, null);
+  assert.equal(fromAnswer({ state: 'making', job: { id: 'job_1' }, took: 59 }, 4).took, 59);
+  assert.equal('took' in fromAnswer({ state: 'making', job: { id: 'job_1' }, took: null }, 4), false);
 });
 
 test('statusText and notesOf: simple English for every phase', () => {
@@ -62,13 +62,17 @@ test('statusText and notesOf: simple English for every phase', () => {
   assert.match(E.winIdle, /finished video/, 'it says what he will see: the final look, not the plain player');
   assert.equal(statusText({ ...IDLE, phase: 'making', from: 75 }), E.winMaking.replace('{from}', '1:15'));
   assert.equal(statusText({ ...IDLE, phase: 'making', from: 75, preview: READY }), E.winMakingKept.replace('{from}', '1:15'));
+  const asked = { ...IDLE, phase: 'making', from: 75, jobId: 'job_1' };
+  assert.equal(statusText({ ...asked, took: 59 }), 'Making the section from 1:15. Last time it took 59 seconds.', 'what was measured, never a promise');
+  assert.equal(statusText({ ...asked, took: 130 }), 'Making the section from 1:15. Last time it took about 2 minutes.');
+  assert.equal(statusText(asked), 'Making the section from 1:15. It can take a minute.', 'none was made yet');
   assert.equal(statusText({ ...IDLE, phase: 'ready', preview: READY }), E.winReady.replace('{from}', '0:12').replace('{to}', '0:20'));
   assert.equal(statusText({ ...IDLE, phase: 'failed', why: 'A newer saved version is available' }), E.winFailed.replace('{why}', 'A newer saved version is available'));
   assert.equal(statusText({ ...IDLE, phase: 'failed' }), E.winGone);
   assert.deepEqual(notesOf(['layout of the first point']), [E.winLayout]);
   assert.deepEqual(notesOf(['something else', 7]), []);
   assert.deepEqual(notesOf(undefined), []);
-  for (const s of [E.winButton, E.winIdle, E.winMaking, E.winMakingKept, E.winReady, E.winFailed, E.winGone, E.winLayout, E.winSection]) {
+  for (const s of [E.winButton, E.winIdle, E.winMaking, E.winTakes, E.winTook, E.winTookMin, E.winMakingKept, E.winReady, E.winFailed, E.winGone, E.winLayout, E.winSection]) {
     assert.doesNotMatch(s, /[\u{1F300}-\u{1FAFF}]|\b(hai|karo|nahi|aap|ka|ki)\b/iu, s);
   }
 });

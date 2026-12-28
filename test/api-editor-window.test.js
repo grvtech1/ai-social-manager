@@ -84,9 +84,32 @@ test('POST window-preview: the same section already made is answered at once; no
   assert.doesNotMatch(JSON.stringify([r.body, other.body]), NO_PATHS);
 });
 
-test('POST window-preview: a body that is not { rev, from, length } is a plain 422', async () => {
+test('POST window-preview: what he chose is sent, not a time: the sentence, and the last of his words; each choice is its own section', async () => {
   const f = setup();
-  for (const body of [{}, { rev: f.rev }, { rev: -1, from: 0 }, { rev: f.rev, from: -2 }, { rev: f.rev, from: 'x' }, { rev: f.rev, from: 0, length: 3 }, { rev: f.rev, from: 0, length: 11 }, { rev: f.rev, from: 0, path: 'C:/x' }, { rev: f.rev, from: 1e9 }]) {
+  const ask = (choice) => call(f.router, 'POST', f.url, { rev: f.rev, ...choice });
+  const line = await ask({ line: 'ctx:2' });
+  assert.equal(line.status, 200, JSON.stringify(line.body));
+  assert.deepEqual(line.body.data.job.payload, { contentId: f.item.id, rev: f.rev, line: 'ctx:2', length: 8 });
+  const again = await ask({ line: 'ctx:2' });
+  assert.equal(again.body.data.job.id, line.body.data.job.id);
+  const words = await ask({ line: 'ctx:2', until: { takeId: f.takeA, word: 9 } });
+  assert.notEqual(words.body.data.job.id, line.body.data.job.id);
+  assert.deepEqual(words.body.data.job.payload.until, { takeId: f.takeA, word: 9 });
+});
+
+test('POST window-preview: the answer says how long the last one took, from his press to the end; one that was there already does not count', async () => {
+  const f = setup();
+  const first = await call(f.router, 'POST', f.url, { rev: f.rev, line: 'ctx:2' });
+  assert.equal(first.body.data.took, null, 'none was made yet: nothing is promised');
+  const done = (id, from, to, reused) => f.db.run("INSERT INTO jobs (id, type, payload_json, status, run_after, result_json, created_at, updated_at, started_at, finished_at) VALUES (?, 'editor.window-preview', '{}', 'succeeded', ?, ?, ?, ?, ?, ?)", id, from, JSON.stringify({ reused }), from, to, from, to);
+  done('job_a', '2026-12-28T05:00:00.000Z', '2026-12-28T05:00:59.400Z', false);
+  done('job_b', '2026-12-28T06:00:00.000Z', '2026-12-28T06:00:01.000Z', true);
+  assert.equal((await call(f.router, 'POST', f.url, { rev: f.rev, line: 'ctx:1' })).body.data.took, 59);
+});
+
+test('POST window-preview: a body that is not { rev, from or line, length } is a plain 422', async () => {
+  const f = setup();
+  for (const body of [{ rev: f.rev, line: 'ctx:1', from: 0 }, { rev: f.rev, line: '' }, { rev: f.rev, from: 0, until: { takeId: 'a', word: 1 } }, { rev: f.rev, line: 'ctx:1', until: { word: 1 } }, {}, { rev: f.rev }, { rev: -1, from: 0 }, { rev: f.rev, from: -2 }, { rev: f.rev, from: 'x' }, { rev: f.rev, from: 0, length: 3 }, { rev: f.rev, from: 0, length: 11 }, { rev: f.rev, from: 0, path: 'C:/x' }, { rev: f.rev, from: 1e9 }]) {
     const r = await call(f.router, 'POST', f.url, body);
     assert.equal(r.status, 422, JSON.stringify(body));
     assert.equal(r.body.ok, false);

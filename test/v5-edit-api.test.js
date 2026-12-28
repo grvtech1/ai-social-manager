@@ -68,13 +68,15 @@ test('the actions call the existing endpoints with strict bodies; ids are encode
   ]);
 });
 
-test('editor 2c: a section preview is asked with { rev, from }; its job is read back (the job only)', async () => {
+test('editor 2c: a section preview is asked with what he chose, never with a time; its job is read back (the job only)', async () => {
   const { api, calls } = fake({ 'GET /api/jobs/job_1': { job: { id: 'job_1', status: 'running' }, events: [{ message: 'x' }] } });
   const a = editApi(api);
-  await a.windowPreview('cnt/1', 4, 12.3);
+  await a.windowPreview('cnt/1', 4, 'p1:2');
+  await a.windowPreview('cnt/1', 4, 'p1:2', { takeId: 'tk', word: 9 });
   assert.deepEqual(await a.job('job_1'), { id: 'job_1', status: 'running' });
   assert.deepEqual(calls, [
-    ['POST', '/api/content/cnt%2F1/editor/window-preview', { rev: 4, from: 12.3 }],
+    ['POST', '/api/content/cnt%2F1/editor/window-preview', { rev: 4, line: 'p1:2' }],
+    ['POST', '/api/content/cnt%2F1/editor/window-preview', { rev: 4, line: 'p1:2', until: { takeId: 'tk', word: 9 } }],
     ['GET', '/api/jobs/job_1', undefined],
   ]);
 });

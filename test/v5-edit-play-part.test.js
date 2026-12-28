@@ -74,7 +74,7 @@ test('Preview this section takes the chosen part, and says that a section is sho
   await p.click({ w: '30' });
   await p.click({}, { id: 'e-winbtn' });
   const { body } = p.writes.find((w) => w.path.endsWith('/window-preview'));
-  assert.equal(body.length, 10);
+  assert.deepEqual(body, { rev: 2, line: body.line, until: { takeId: TAKE_ID, word: 31 } }, 'what he chose (whole sentences), no time');
   assert.ok(p.texts('#e-winsay').some((said) => said.includes(PART.over)));
 });
 

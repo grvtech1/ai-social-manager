@@ -479,7 +479,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     'editor.range': (payload) => renderEditorRange({db,...payload}),
     'editor.range-draft': (payload, ctx) => renderEditorRangeDraft({ db, secrets, settings: getSettings(), log: ctx.log, ...payload }),
     // Editor 2c: a few seconds of a recording from his takes, by output time (src/content/editor-window-preview.js).
-    'editor.window-preview': ({ contentId, rev, from, length }, ctx) => renderEditorWindowPreview({ db, secrets, settings: getSettings(), contentId, rev, from, length, log: ctx.log }),
+    'editor.window-preview': ({ contentId, rev, from, line, until, length }, ctx) => renderEditorWindowPreview({ db, secrets, settings: getSettings(), contentId, rev, from, line, until, length, log: ctx.log }),
     'editor.delivery': (payload) => renderEditorDelivery({db,...payload}),
     'content.render': async ({ contentId, force = false, chain = true, local = false, versionId = null, keepRender = null, noCloud = false, noDeepgram = false }, ctx) => {
       // Item 2(a): animated packages use the animated render pipeline (Studio → Animated video).

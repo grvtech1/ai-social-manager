@@ -2,7 +2,7 @@
 // A few seconds of the real video from the sentence he is at, or of the words he chose, asked in the queue's turn (after every earlier click is saved, so the
 // newest rev). The last good section stays in view while the new one is made.
 import { askWindow } from './edit.window.js';
-import { IDLE, sectionOf, startHint } from './window.model.js';
+import { IDLE, sectionAt, sectionOf } from './window.model.js';
 import { windowParts } from './window.view.js';
 
 /** state() -> { s, doc, clock, line (the sentence he is at) }; words(): what he chose, or null; quiet(): the player stops first. */
@@ -27,14 +27,15 @@ export function createSection({ root, id, calls, queue, signal, state, words, bl
   function preview() {
     if (win.phase === 'making' || blocked()) return;
     quiet(); // an effect playing round and round would talk over the section
-    const { doc, clock, line } = state();
+    const { s: { take }, doc, clock, line: at } = state();
     const chosen = words();
-    const { from, length, over = false } = chosen ? sectionOf(doc, clock, chosen) : { from: startHint(doc, clock, line) };
+    const { line, from, until = null, over = false } = chosen ? sectionOf(doc, clock, chosen) : sectionAt(doc, clock, at);
+    const last = until === null ? null : take.roll?.toTake(until) ?? { takeId: take.id, word: until };
     const kept = win.preview;
     win = { ...win, phase: 'making', from, why: '', over };
     draw();
     queue.add(() => (here() ? askWindow({
-      ask: () => calls.windowPreview(id, state().s.draft.rev, from, length), job: calls.job, from, kept, signal,
+      ask: () => calls.windowPreview(id, state().s.draft.rev, line, last), job: calls.job, from, kept, signal,
       onState: (next) => { win = { ...next, over }; if (here()) draw(); },
     }) : undefined));
   }

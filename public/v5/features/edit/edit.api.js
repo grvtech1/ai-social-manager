@@ -55,7 +55,7 @@ export const editApi = (api) => {
     // The take's light copy for the player (api-takes.js): { state: 'ready', url } | { state: 'making' | 'failed' | 'skipped' }.
     proxy: (takeId) => api('POST', `/api/takes/${enc(takeId)}/proxy`, {}),
     // Editor 2c: a few seconds of the edit from `from` (s after cuts) (api-editor-window.js): { state, preview, job }.
-    windowPreview: (id, rev, from, length) => api('POST', `/api/content/${enc(id)}/editor/window-preview`, { rev, from, ...(length ? { length } : {}) }),
+    windowPreview: (id, rev, line, until) => api('POST', `/api/content/${enc(id)}/editor/window-preview`, { rev, line, ...(until ? { until } : {}) }),
     // The job that makes it (api-core.js GET /api/jobs/:id): only the job, never its log.
     job: (jobId) => api('GET', `/api/jobs/${enc(jobId)}`).then((r) => r?.job ?? null),
     // The app listens to his takes now, not two minutes after the last one (api-takes.js).

@@ -49,6 +49,18 @@ function lineSpan(lines, from, length, total) {
   return atLeastMin(lines, [a, b], total);
 }
 
+/**
+ * What he chose, as the { from, length } of windowOf: the sentence `line` (its id); when it is not in the video the next one that is, in the order of the plan
+ * (`planned`: its ids), after all of them the last. `until` { takeId, word }: the last of the words he chose, which the window reaches when 10 s are enough.
+ */
+export function chosenWindow(edit, planned, { line, until = null, length = 8 }) {
+  const inVideo = new Map((edit.lines ?? []).map((l) => [l.id, l]));
+  const at = inVideo.get(planned.slice(Math.max(0, planned.indexOf(line))).find((id) => inVideo.has(id))) ?? edit.lines?.at(-1);
+  if (!at) return { from: 0, length };
+  const last = until && edit.places.find((p) => p.takeId === until.takeId && p.word === until.word);
+  return { from: (at.start + at.end) / 2, length: last ? clamp(last.end - at.start + 0.5, WINDOW.min, WINDOW.max) : length };
+}
+
 /** The window's first frame: at or before its first word; past the line before's last word when a frame allows. */
 function startFrame(lines, k) {
   const f = Math.floor(startEdge(lines, k) * FPS + EPS);

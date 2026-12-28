@@ -26,7 +26,7 @@ import { parseTranscript, savedTranscript } from '../media/transcript.js';
 import { TRANSCRIPT_CLOCK } from '../cloud/asr-kaggle.js';
 import { FPS } from '../edit/cut.js';
 import { sentences } from '../edit/lines.js';
-import { sliceEdit, sliceSegments, windowOf } from '../edit/window.js';
+import { chosenWindow, sliceEdit, sliceSegments, windowOf } from '../edit/window.js';
 import { insertSpans } from '../edit/insert-spans.js';
 import { assertDiskSpace } from '../ops/prune.js';
 import { paths } from '../config.js';
@@ -85,24 +85,25 @@ function recordingDraft(db, contentId, rev) {
 export const roundFrom = (from) => Math.round(from * 10) / 10;
 
 /**
- * The checked request { pkg, takeRows, from, requestKey }: `from` taken to 0.1 s; requestKey is the same for the same
+ * The checked request { pkg, takeRows, place, requestKey }: `place` is what he chose, { line, until } (edit/window.js
+ * chosenWindow), or a second { from } taken to 0.1 s; requestKey is the same for the same
  * draft, takes, settings and request (no file is read, so the route can answer a kept preview at once). `cards`: this
  * section draws editor cards (switch on, a drawable insert, a version that may still change; the same gate as the master).
  * `over`: it draws his own files over his words (over-draw.js), as the draft has them; null when the draft has none.
  */
-export function windowRequest(db, settings, contentId, { rev, from: hint, length }) {
+export function windowRequest(db, settings, contentId, { rev, from, line, until, length }) {
   const pkg = recordingDraft(db, contentId, rev);
   const rows = takesOf(db, contentId);
   if (!rows.length) throw conflict('This video has no takes to preview', 'Add your takes in AI Edit first.');
   const takeRows = Object.fromEntries(rows.map((t) => [t.id, t]));
   const takes = rows.map((t) => ({ id: t.id, path: t.path, sha256: t.sha256, meta: t.meta_json }));
-  const from = roundFrom(hint);
+  const place = line ? { line, ...(until ? { until } : {}) } : { from: roundFrom(from) };
   const version = currentVersion(db, contentId);
   const cards = insertDrawState({ db, settings, version, pkg, clip: null }) !== null;
   const over = overState({ db, version, pkg, draft: true });
   // With word cuts: never the preview kept before the captions left cut words out. Without them the key is as it was.
-  const requestKey = sha256(canonicalJson({ v: WINDOW_PREVIEW_VERSION, from, length, pkg, takes, settings: keySettings(settings), ...(pkg.takePlan?.wordCuts?.length ? { cutWords: 1 } : {}), ...(cards ? { cardsV: WINDOW_CARDS_VERSION } : {}), ...overKey(over), ...footageKey(settings, pkg) }));
-  return { pkg, takeRows, from, requestKey, cards, over };
+  const requestKey = sha256(canonicalJson({ v: WINDOW_PREVIEW_VERSION, ...place, length, pkg, takes, settings: keySettings(settings), ...(pkg.takePlan?.wordCuts?.length ? { cutWords: 1 } : {}), ...(cards ? { cardsV: WINDOW_CARDS_VERSION } : {}), ...overKey(over), ...footageKey(settings, pkg) }));
+  return { pkg, takeRows, place, requestKey, cards, over };
 }
 
 /**
@@ -263,15 +264,16 @@ export function latestWindowPreview(contentId) {
 }
 
 /**
- * Job 'editor.window-preview': `length` s (5-10) of the draft's joined clip from output time `from`, at preview size.
+ * Job 'editor.window-preview': `length` s (5-10) of the draft's joined clip from what he chose (windowRequest), at preview size.
  * Returns { kind: 'window-preview', url, from, to, seconds, key, approximate, reused }. deps: { plan, match, join,
  * render } for the tests.
  */
-export async function renderEditorWindowPreview({ db, secrets, settings, contentId, rev, from: hint, length = 8, log = () => {}, deps = {} }) {
+export async function renderEditorWindowPreview({ db, secrets, settings, contentId, rev, length = 8, log = () => {}, deps = {}, ...chosen }) {
   const use = { plan: planStoryJoin, match: matchFor, join: joinTakes, render: renderContent, ...deps };
-  const { pkg, takeRows, from, requestKey, cards, over } = windowRequest(db, settings, contentId, { rev, from: hint, length });
+  const { pkg, takeRows, place, requestKey, cards, over } = windowRequest(db, settings, contentId, { ...chosen, rev, length });
   const { edit, geometry } = await use.plan({ db, settings, pkg, takeRows, transcriptOf: savedTranscript, log });
-  const win = windowOf(edit, from, length);
+  const at = place.line ? chosenWindow(edit, pkg.takePlan.lines.map((l) => l.id), { ...place, length }) : { ...place, length };
+  const win = windowOf(edit, at.from, at.length);
   const part = sliceEdit(edit, win);
   const onWindow = windowGeometry(geometry, win);
   // what he wants on screen is worked out on the plan's own line ids, before they are renumbered
