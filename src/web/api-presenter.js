@@ -18,6 +18,7 @@ import { renderMotionStills } from '../media/motion-cards.js';
 import { chooseLayout, motionSpecFor, pageSpecFor, sceneLayouts, splitFrameOf } from '../media/render.js';
 import { forSketch } from '../media/his-place.js';
 import { styleOfSettings, withCardStyle } from '../media/card-style.js';
+import { withEditSettings } from '../media/edit-settings.js';
 import { downloadStock, searchStock, sceneQuery } from '../media/stock.js';
 import { VEO_SETTINGS, veoPrompt } from '../content/veo-prompt.js';
 import { AI_PROMPT_MAX, motionSchema, pageBrollSchema } from '../content/package-schema.js';
@@ -207,8 +208,8 @@ export function registerPresenter(router, ctx) {
     const duration = Math.min(20, Math.max(3, scene.narration.split(/\s+/).filter(Boolean).length / 2.6));
     const dir = path.join(paths.media, 'previews', id);
     fs.mkdirSync(dir, { recursive: true });
-    // The point as it will be: with this clip on it (its chip falls back to the point's sources).
-    return { settings, pkg: withClip, scene: withClip.scenes[index], index, full, duration, dir, prefix: `${broll.kind}_${scene.id}_${Date.now()}` };
+    // The point as it will be: with this clip on it (its chip falls back to the point's sources), and the settings as the render has them.
+    return { settings: withEditSettings(withCardStyle(settings, withClip), withClip), pkg: withClip, scene: withClip.scenes[index], index, full, duration, dir, prefix: `${broll.kind}_${scene.id}_${Date.now()}` };
   }
 
   /** The preview's frames as links; older previews of this video are not kept. */
@@ -224,7 +225,7 @@ export function registerPresenter(router, ctx) {
     const plan = previewPlan(id, b, { kind: 'motion', motion: parsed.data });
     const { spec, sources } = motionSpecFor(plan.scene, plan.pkg);
     const d = plan.duration;
-    const sample = await renderMotionStills({ dir: plan.dir, prefix: plan.prefix, spec, duration: d, cardSeed: plan.index, frame: pageFrameFor(plan.settings, { full: plan.full, splitF: splitFrameOf(db, plan.settings, plan.pkg) }), style: styleOfSettings(withCardStyle(plan.settings, plan.pkg)), sources, times: [Math.min(1, d * 0.2), d * 0.55, d - 0.15] });
+    const sample = await renderMotionStills({ dir: plan.dir, prefix: plan.prefix, spec, duration: d, cardSeed: plan.index, frame: pageFrameFor(plan.settings, { full: plan.full, splitF: splitFrameOf(db, plan.settings, plan.pkg) }), style: styleOfSettings(plan.settings), sources, times: [Math.min(1, d * 0.2), d * 0.55, d - 0.15] });
     previewReply(res, plan, sample, { notes: sample.notes });
   }
 
@@ -238,7 +239,7 @@ export function registerPresenter(router, ctx) {
     const plan = previewPlan(id, b, { kind: 'page', assetId: a.id, page: parsed.data });
     const spec = pageSpecFor(plan.scene, plan.pkg);
     const d = plan.duration;
-    const sample = await renderPageStills({ dir: plan.dir, prefix: plan.prefix, still: { file: a.path, meta: parseJson(a.meta_json, {}) }, spec, duration: d, frame: pageFrameFor(plan.settings, { full: plan.full, splitF: splitFrameOf(db, plan.settings, plan.pkg) }), style: styleOfSettings(withCardStyle(plan.settings, plan.pkg)), times: [0.15, d * 0.5, d - 0.15] });
+    const sample = await renderPageStills({ dir: plan.dir, prefix: plan.prefix, still: { file: a.path, meta: parseJson(a.meta_json, {}) }, spec, duration: d, frame: pageFrameFor(plan.settings, { full: plan.full, splitF: splitFrameOf(db, plan.settings, plan.pkg) }), style: styleOfSettings(plan.settings), times: [0.15, d * 0.5, d - 0.15] });
     previewReply(res, plan, sample, { missing: sample.missing });
   }
 

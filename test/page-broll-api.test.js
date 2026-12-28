@@ -16,6 +16,9 @@ import { getSettings } from '../src/core/settings.js';
 import { addVersion, createContentItem } from '../src/content/store.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
+import { splitFrameOf } from '../src/media/render.js';
+import { withCardStyle } from '../src/media/card-style.js';
+import { withEditSettings } from '../src/media/edit-settings.js';
 import { ffmpegVersion } from '../src/media/ffmpeg.js';
 import { newId, nowIso, sha256File } from '../src/core/util.js';
 
@@ -219,4 +222,22 @@ test('motion cards over the API: a preview of three frames, then saved on the po
   assert.equal(scene.clip, 'motion');
   assert.equal(scene.motion.gap.text, '~2 mahine');
   assert.deepEqual([scene.layout, scene.shot], ['face', 'cutaway']);
+});
+
+test('the preview of a card in a split point has the seam of the finished video, also with captions he made bigger', { skip: !ffmpegVersion() }, async () => {
+  const idea = getIdea('counter-arguments');
+  const mine = createContentItem(db, { title: 'Seam', series: idea.series, pillar: idea.pillar });
+  const him = newId('ast');
+  db.run("INSERT INTO assets (id, kind, path, original_name, origin, usage_rights, meta_json, created_at) VALUES (?, 'presenter_video', 'made-up.mp4', 'made-up.mp4', 'user_upload', 'owned', ?, ?)",
+    him, JSON.stringify({ head: { headTop: 0.25, faceY: 0.44, neck: 0.64 } }), nowIso());
+  const settings = getSettings(db);
+  const pkg = { ...packageFromIdea(idea, settings), editSettings: { captions: { fontSize: 100 } } };
+  addVersion(db, mine.id, { ...pkg, presenter: { ...pkg.presenter, mode: 'camera', assetId: him, layout: 'split', splitOrder: 'clipTop' } }, { createdBy: 'test' });
+  const now = JSON.parse(db.get('SELECT package_json FROM content_versions WHERE content_id = ?', mine.id).package_json);
+  const r = await json(await post(`/api/content/${mine.id}/clips/motion/preview`, { sceneId: now.scenes[1].id, motion: { type: 'big', value: '18 July' }, show: 'half' }));
+  assert.equal(r.status, 200, JSON.stringify(r.body.error));
+  const png = fs.readFileSync(path.join(dataDir, r.body.data.frames[0].replace(/^\/files\//, '').replace(/\?.*$/, '')));
+  const film = splitFrameOf(db, withEditSettings(withCardStyle(settings, now), now), now).clipH;
+  assert.notEqual(film, splitFrameOf(db, settings, now).clipH, 'bigger captions move the seam');
+  assert.equal(png.readUInt32BE(20), film);
 });
