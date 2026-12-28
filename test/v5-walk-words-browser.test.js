@@ -161,9 +161,12 @@ test('the walk through Edit, and a restart of the app', { skip, timeout: 600_000
     t.diagnostic(`a reload after a link on another site: ${JSON.stringify(site.seen.filter((x) => x.url === '/once').map(({ site: from, cookie }) => ({ from, strict: cookie.includes('strict=1') })))}`);
 
     const cookies = async () => (await page.send('Network.getCookies', { urls: [server.base] })).cookies.map((c) => `${c.name}=${c.value}`).sort();
+    // As the app itself sets them: a link on another site does not carry them, so it leads to "Sign-in needed" although he is signed in.
+    for (const { name, value, httpOnly } of (await page.send('Network.getCookies', { urls: [server.base] })).cookies) await page.send('Network.setCookie', { name, value, url: server.base, httpOnly, sameSite: 'Strict' });
     const before = await cookies();
     await page.send('Page.navigate', { url: site.url });
     await wait("document.querySelector('#to-app') !== null");
+    const asked = page.calls.length;
     await click(page, '#to-app');
     await wait("document.querySelector('.hm') !== null", 15_000);
     assert.equal(await evalJs('location.search'), '');
@@ -171,5 +174,7 @@ test('the walk through Edit, and a restart of the app', { skip, timeout: 600_000
     await evalJs('window.sameage = true');
     await sleep(6000);
     assert.equal(await evalJs('window.sameage'), true);
+    const pages = page.calls.slice(asked).map(([, url]) => url).filter((url) => url.startsWith(`${server.base}/?`) || url.replace(/#.*/, '') === `${server.base}/`);
+    assert.deepEqual(pages.map((url) => url.slice(server.base.length)), ['/?ui=1', '/'], 'opened by the link, then read again once without it');
   });
 });
