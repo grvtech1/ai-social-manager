@@ -40,13 +40,13 @@ export function failText(err, pageSentence) {
 /**
  * v2's own request: the same call, headers, envelope and ApiError as the v1 helper (api() in public/js/lib.js), plus an abort signal, which the v1
  * helper cannot take and v1 stays as it is. test/v2-request.test.js holds the two to the same requests and answers.
- * deps: ApiError (the class of lib.js), csrf (the page's token), send (fetch, looked up on each call), words (optional: how a refusal's
- * sentence and hint are said on this page; the new look gives its place names).
+ * deps: ApiError (the class of lib.js), csrf (the page's token, or a function that gives it), send (fetch, looked up on each call), words (optional: how a refusal's
+ * sentence and hint are said on this page; the new look gives its place names), refused(err) (optional: hears each refusal of the server before the caller gets it).
  */
-export function createTransport({ ApiError, csrf = '', send = (path, opts) => globalThis.fetch(path, opts), words = null }) {
+export function createTransport({ ApiError, csrf = '', send = (path, opts) => globalThis.fetch(path, opts), words = null, refused = () => {} }) {
   const said = (error) => (words && error ? { ...error, message: words(error.message), hint: words(error.hint) } : error);
   return async function transport(method, path, body = undefined, { raw = false, headers = {}, signal, keepalive = false } = {}) {
-    const opts = { method, headers: { 'X-CSRF-Token': csrf, ...headers } };
+    const opts = { method, headers: { 'X-CSRF-Token': typeof csrf === 'function' ? csrf() : csrf, ...headers } };
     if (signal) opts.signal = signal;
     if (keepalive) opts.keepalive = true; // the browser finishes it even when the page closes
     if (body !== undefined) {
@@ -64,7 +64,11 @@ export function createTransport({ ApiError, csrf = '', send = (path, opts) => gl
       if (signal?.aborted || err instanceof TypeError) throw err; // cut off while the answer was still arriving (a limit, a lost line): not a bad answer
       throw new ApiError({ message: `Unexpected response (${res.status})` }, res.status);
     }
-    if (!json.ok) throw new ApiError(said(json.error), res.status);
+    if (!json.ok) {
+      const err = new ApiError(said(json.error), res.status);
+      refused(err);
+      throw err;
+    }
     return json.data;
   };
 }

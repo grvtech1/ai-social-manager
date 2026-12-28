@@ -8,10 +8,17 @@ import { createTransport, withTimeout } from './request.js';
 
 export { html, raw, esc, mount, remount, act, state, toast, modal } from '../../js/lib.js';
 // a v2 read stops after 15 s; a write is never cut off, since the laptop would carry on with it (core/request.js)
-const csrf = document.querySelector('meta[name="csrf-token"]')?.content ?? '';
+let token = document.querySelector('meta[name="csrf-token"]')?.content ?? '';
+const csrf = () => token;
+/** The token of the app as it runs now: it makes a new one at each start (v5/ui/signed-out.js). */
+export const setToken = (next) => { token = next; };
+// a look can listen to every refused request; the caller gets the error as before
+let refused = () => {};
+export const onRefused = (fn) => { refused = fn; };
 // the server's sentences as this page says them: the words stay as they came unless a look hands over its own (v5/app.js)
 let errorWords = (text) => text;
 export const setErrorWords = (words) => { errorWords = words; };
-export const api = withTimeout(createTransport({ ApiError, csrf, words: (text) => errorWords(text) }));
+export const api = withTimeout(createTransport({ ApiError, csrf, words: (text) => errorWords(text), refused: (err) => refused(err) }));
 /** A file he chose, with its progress (js/upload.js): a write, so it has no time limit; it can be stopped with { signal }. */
-export const apiUpload = createUpload({ ApiError, csrf, words: (text) => errorWords(text) });
+const upload = createUpload({ ApiError, csrf, words: (text) => errorWords(text) });
+export const apiUpload = (...args) => upload(...args).catch((err) => { refused(err); throw err; });

@@ -64,7 +64,10 @@ test.after(async () => {
 test('authentication: no session → no dashboard, no API; launch key signs the browser in', async () => {
   const anon = await fetch(`${base}/`);
   assert.equal(anon.status, 401);
-  assert.ok(!(await anon.text()).includes('csrf-token'), 'CSRF token is not handed to unauthenticated clients');
+  const said = await anon.text();
+  assert.ok(!said.includes('csrf-token'), 'CSRF token is not handed to unauthenticated clients');
+  assert.match(said, /Open the app once from its icon on your desktop\. Then this page opens by itself\./);
+  assert.equal((await fetch(`${base}${/<script src="([^"]+)"/.exec(said)[1]}`)).status, 200, 'it waits for the sign-in, and its script needs none');
   assert.equal((await fetch(`${base}/api/settings`)).status, 401);
   assert.equal((await fetch(`${base}/api/health`)).status, 200, 'health stays public');
   assert.equal((await fetch(`${base}/launch?k=wrong`, { redirect: 'manual' })).status, 403);

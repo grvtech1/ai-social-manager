@@ -352,7 +352,7 @@ export function createGuard({ port, csrfToken, sessionKey, phone = null }) {
         throw new AppError('phone_unpaired', 'Pair this phone first: on the laptop open Setup → Phone and type the code here', { status: 401 });
       }
     } else if (!isPublicPath(pathname) && !safeEqual(readCookie(req, SESSION_COOKIE), sessionKey)) {
-      throw new AppError('unauthenticated', 'Open the dashboard with scripts\\start.ps1 (it signs this browser in)', { status: 401 });
+      throw new AppError('unauthenticated', 'The app was started again, or this browser never opened it. Open the app once from its icon on your desktop: that signs this browser in', { status: 401 });
     }
     if (req.method === 'GET' || req.method === 'HEAD') return { viaPhone };
     const origin = req.headers.origin;

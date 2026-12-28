@@ -9,10 +9,11 @@ import { createSearchNav } from './core/search-nav.js';
 import { mountFindBox } from './ui/find.box.js';
 import { mountBrief } from './ui/brief.sheet.js';
 import { installPressGuard } from './core/press-guard.js';
-import { api, setErrorWords } from '../v2/core/dom.js';
+import { api, onRefused, setErrorWords, setToken } from '../v2/core/dom.js';
 import { placeNames } from './core/place-names.js';
 import { mountOlderLink } from './ui/older-link.js';
 import { mountLabels } from './ui/sub-labels.js';
+import { mountSignedOut } from './ui/signed-out.js';
 
 setErrorWords(placeNames); // a refusal names a place of this look
 installPressGuard(document); // first: a double press must not reach any screen's own handler
@@ -34,6 +35,7 @@ document.addEventListener('click', (ev) => {
   window.location.hash = '#/home?setup=1';
 });
 const view = document.getElementById('view');
+mountSignedOut(view, { api, onRefused, setToken });
 const olderLink = mountOlderLink(view);
 const labels = mountLabels(view, { api });
 createRouter({ routes: ROUTES, view, onOpening: (name) => { document.title = pageTitle(name); labels(); }, onShown: (name) => { document.title = pageTitle(name); olderLink(); } });

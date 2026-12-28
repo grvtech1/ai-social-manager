@@ -1,0 +1,31 @@
+// The slip at the top of any page while the app does not know this browser (core/signed-out.js): what happened, and what he does.
+import { html } from '../core/html.js';
+import { createSignIn, tokenIn, unsavedOn } from '../core/signed-out.js';
+import { SIGNED_OUT as S } from '../strings/en.signed-out.js';
+
+export const signedOutView = (kind) => (kind ? html`<p>${S[kind]}</p>${kind === 'unpaired' ? html`<a class="btn sm" href="/pair">${S.pair}</a>` : ''}` : '');
+
+/** Puts the slip before `view` and listens to the page's own requests. api, onRefused, setToken: v2/core/dom.js. */
+export function mountSignedOut(view, { api, onRefused, setToken, doc = globalThis.document, win = globalThis.window } = {}) {
+  const slot = doc.createElement('div');
+  slot.className = 'signed-out';
+  slot.setAttribute('role', 'alert');
+  view.before(slot);
+  const signIn = createSignIn({
+    look: () => api('GET', '/api/jobs?status=running'),
+    renew: async () => {
+      try {
+        const token = tokenIn(await (await win.fetch('/', { cache: 'no-store' })).text());
+        if (token) setToken(token);
+        return Boolean(token);
+      } catch {
+        return false; // the app does not answer: it is asked again
+      }
+    },
+    reload: () => win.location.reload(),
+    unsaved: () => unsavedOn({ win, doc }),
+    paint: (kind) => { slot.dataset.kind = kind ?? ''; slot.innerHTML = String(signedOutView(kind)); },
+  });
+  onRefused(signIn.refused);
+  doc.addEventListener('visibilitychange', () => { if (doc.visibilityState === 'visible') signIn.seen(); });
+}

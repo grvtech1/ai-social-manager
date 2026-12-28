@@ -13,7 +13,7 @@ export function createUpload({ ApiError, csrf, words = (text) => text, Xhr = nul
     const stop = () => xhr.abort();
     const done = (settle, value) => { signal?.removeEventListener('abort', stop); settle(value); };
     xhr.open('POST', path);
-    xhr.setRequestHeader('X-CSRF-Token', csrf);
+    xhr.setRequestHeader('X-CSRF-Token', typeof csrf === 'function' ? csrf() : csrf);
     for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
     if (onProgress) xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
     xhr.onabort = () => done(reject, stopped());

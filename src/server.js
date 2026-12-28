@@ -391,7 +391,7 @@ async function main() {
           return res.end();
         }
         if (err.code === 'unauthenticated' && req.method === 'GET' && !url.pathname.startsWith('/api/')) {
-          return send(res, 401, page('Sign-in needed', 'This dashboard only opens from <code>scripts\\start.ps1</code> on this Windows account (it uses a private launch key in the data folder). Run it again to open the app.'), { 'Content-Type': 'text/html; charset=utf-8' });
+          return send(res, 401, page('Sign-in needed', 'The app was started again, or this browser never opened it. Open the app once from its icon on your desktop. Then this page opens by itself.<script src="/js/sign-in-wait.js"></script>'), { 'Content-Type': 'text/html; charset=utf-8' });
         }
         throw err;
       }
