@@ -189,11 +189,12 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
     // a stamp needs room above his hair: he and his wall come down with it while it is only tried, and go back with the next card
     const try_ = (effect) => evalJs(`document.querySelector('.fxp [data-fx-lib="${effect}"]').focus()`);
     const down = (is) => wait(`parseFloat(getComputedStyle(document.querySelector('#e-preview .phone')).getPropertyValue('--his-down')) ${is}`);
+    const before = await evalJs(`parseFloat(getComputedStyle(document.querySelector('#e-preview .phone')).getPropertyValue('--his-down')) || 0`); // his title may need some rows already
     await try_('stamp');
-    await down('> 1');
+    await down(`> ${before + 0.5}`);
     await shot('stamp-tried-1440');
     await try_('whip');
-    await down('=== 0');
+    await down(`=== ${before}`);
     await click(page, '.fxp [data-fx-lib="stamp"]');
     await wait(`document.querySelectorAll('.tx .ln .fxtag').length === 2`);
     await wait(`document.querySelector('.fxp [data-fx-text="word"]') !== null`);

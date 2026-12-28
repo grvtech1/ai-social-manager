@@ -106,7 +106,7 @@ function tallAbove(places, { size, lay, whole, ...stands }) {
 
 function placesView(places, current, drawn, tall) {
   const offered = places.filter((p) => !p.why || p.key === current);
-  return html`<div class="ov-where"><h3 class="lb" id="ov-where">${OVER.where}</h3><div class="ov-places" role="group" aria-labelledby="ov-where">${offered.map(({ key }) => html`<button type="button" data-ov-place="${key}" aria-pressed="${key === current ? 'true' : 'false'}"><svg viewBox="0 0 1080 1920" aria-hidden="true" focusable="false">${placePicture(key, drawn)}</svg><span class="nm">${OVER.places[key]}</span></button>`)}</div>${tall ? html`<p class="fxp-help">${OVER.tall[tall]}</p>` : ''}${places.filter((p) => p.why && p.key !== current).map((p) => html`<p class="fxp-help">${p.why}</p>`)}</div>`;
+  return html`<div class="ov-where"><h3 class="lb" id="ov-where">${OVER.where}</h3><div class="ov-places" role="group" aria-labelledby="ov-where">${offered.map(({ key }) => html`<button type="button" data-ov-place="${key}" aria-pressed="${key === current ? 'true' : 'false'}"><svg viewBox="0 0 1080 1920" aria-hidden="true" focusable="false">${placePicture(key, drawn)}</svg><span class="nm">${OVER.places[key]}</span></button>`)}</div>${tall ? html`<p class="fxp-help">${OVER.tall[tall]}</p>` : ''}${places.filter((p) => p.why && !p.say && p.key !== current).map((p) => html`<p class="fxp-help">${p.why}</p>`)}</div>`;
 }
 
 /**
@@ -124,7 +124,7 @@ export function adjustView(head, { item, part, need, places, place, drawn, fewer
   return sheet({ title: item.moving ? OVER.isClip : OVER.isPicture, ...head }, html`${wait}${longer ? partView(item, part, need) : ''}${part?.rest ? shortView(item, part, need, fewer) : ''}
 ${placesView(places, place, shown, tall)}<p class="fxp-help">${about}</p>
 <div class="fxp-acts">${canPlay ? html`<button type="button" class="btn sm k" data-ov-do="play">${playing ? OVER.stop : OVER.play}</button>` : ''}<button type="button" class="btn sm" data-ov-do="other">${OVER.other}</button></div>
-${face ? html`<p class="fxp-help">${place === 'print' ? `${face} ${OVER.instead}` : face}</p>` : ''}<div class="fxp-acts fxp-end"><button type="button" class="link" data-ov-do="move">${OVER.move}</button><button type="button" class="link fxp-remove" data-ov-do="off">${OVER.off}</button></div>`);
+${face ? html`<p class="fxp-help">${place === 'print' ? `${face} ${OVER.aboveNow}` : face}</p>` : ''}<div class="fxp-acts fxp-end"><button type="button" class="link" data-ov-do="move">${OVER.move}</button><button type="button" class="link fxp-remove" data-ov-do="off">${OVER.off}</button></div>`);
 }
 
 /** While he chooses words in the text, for a new one or to `move` the one that is there. head.on: the words he has chosen; `why`: what is in the way of them. */

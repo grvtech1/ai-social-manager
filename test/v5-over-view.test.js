@@ -83,6 +83,14 @@ test('the places: small pictures, the one in use pressed, one that does not work
   const less = adjust({ places: [{ key: 'full' }, { key: 'above' }, { key: 'print', why: 'There is no free space beside you at this place.' }] });
   assert.equal(count(less, /data-ov-place=/g), 2);
   assert.match(text(less), /no free space beside you/);
+  // while his face is not found the reason is said once, under the button, and what the video shows in place of a print
+  const unknown = [{ key: 'full' }, { key: 'above' }, { key: 'print', why: 'The app looks for your face.', say: true }];
+  for (const place of ['full', 'print']) {
+    const said = String(adjust({ places: unknown, place }));
+    assert.equal(said.split('The app looks for your face.').length, 2, place);
+    assert.ok(said.indexOf('The app looks for your face.') > said.indexOf('data-ov-do="play"'), place);
+    assert.equal(said.includes('Your video shows this one above you instead.'), place === 'print');
+  }
   const there = adjust({ places: [{ key: 'full' }, { key: 'above' }, { key: 'print', why: 'No free space.' }], place: 'print' });
   assert.match(String(there), /data-ov-place="print" aria-pressed="true"/, 'the one that is there stays to be seen');
 });
