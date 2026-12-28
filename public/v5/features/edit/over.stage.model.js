@@ -2,7 +2,7 @@
 // then, and where the pictures go. Pure; px of the 1080x1920 video. The measures are those of the video (over.shape.js).
 import { insertSpans } from './clock.model.js';
 import { isOver, ownPicture } from './over.model.js';
-import { GROW, holdOf, seamFor, slideAt, standsAs } from './over.shape.js';
+import { GROW, holdOf, seamFor, sizeAt, slideAt, standsAs } from './over.shape.js';
 
 export const [W, H] = [1080, 1920];
 const HOLD = 0.05; // s before a clip's end: its last picture can still be shown
@@ -55,7 +55,8 @@ export function pictureIn({ iw, ih }, box, { fit, focus }, grown = null) {
 /** His own picture (vw x vh) under a file: the 9:16 middle of it that the video shows, and where that lies in the frame. at: seamFor; `e`: slideAt; `shift`: how far he is moved down anyway. */
 export function himBelow({ vw, vh }, { shift = 0 }, { scale, y }, e = 1) {
   const [sw, sh] = [Math.min(vw, (vh * W) / H), Math.min(vh, (vw * H) / W)];
-  return { sx: (vw - sw) / 2, sy: (vh - sh) / 2, sw, sh, x: (W * (1 - scale)) / 2, y: y * e + shift * scale, w: W * scale, h: H * scale };
+  const { side, w, h } = sizeAt(scale);
+  return { sx: (vw - sw) / 2, sy: (vh - sh) / 2, sw, sh, x: side, y: y * e + shift * scale, w, h };
 }
 
 const TOUCHES = 0.02; // s

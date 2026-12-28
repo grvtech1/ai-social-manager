@@ -27,7 +27,7 @@ import { readLater, saveLater } from './later.store.js';
 import { STOPPED_ID, homePlan, readyId, stillLater } from './next.model.js';
 import { afterView, calmView, failedView, heroView, loadingView, pileView, wordsOf } from './now.view.js';
 import { signInState } from './status.model.js';
-import { withJobs, workingOn } from './side.model.js';
+import { waitsForWords, withJobs, workingOn } from './side.model.js';
 import { lastDaysView, workingView } from './side.view.js';
 import { mountWaiting } from '../pictures/pictures.waiting.js';
 import { mountCommentsLine } from '../comments/comments.waiting.js';
@@ -226,7 +226,7 @@ export async function mount(view, route) {
     const { first } = plan;
     askFacts(first);
     const canWait = plan.needs.count + plan.ready.count + plan.ideas.count > 0;
-    put('now', first ? heroView(first, { facts: hero.facts, canWait, manual: byHand() }) : calmView(snapshot.videos.length > 0));
+    put('now', first ? heroView(first, { facts: hero.facts, canWait, manual: byHand() }) : calmView(snapshot.videos.length > 0, waitsForWords(snapshot.videos)));
     placePrompt(!first && !snapshot.videos.length);
     put('filmed', filmedView(!first && !snapshot.videos.length));
     put('pile', pileView(plan, { manual: byHand() }));
@@ -243,7 +243,7 @@ export async function mount(view, route) {
   function drawSide(snapshot) {
     const ops = posting.ops();
     const waits = ops && (ops.paused.worker || ops.worker.running === false);
-    put('work', workingView(workingOn(snapshot.videos, activeJobs()), waits ? workerLine(ops) : '', { offline }));
+    put('work', workingView(workingOn(snapshot.videos, activeJobs()), waits ? workerLine(ops) : '', { offline, said: planOf(snapshot).first ? '' : waitsForWords(snapshot.videos)?.id }));
     put('record', snapshot.videos.length ? chooserView(recordChoices(snapshot.videos)) : '');
     try {
       put('days', lastDaysView(numbers, numbersAt));

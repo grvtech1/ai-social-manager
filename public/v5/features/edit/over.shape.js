@@ -51,14 +51,15 @@ export const tooTall = ({ iw, ih }, { w, h }) => h / ((w * ih) / iw) < 1 - MOST_
  * Where a file of iw x ih above him ends (`seam`), and he under it: the file has the rows down to `up`, the caption those from there to the seam (its lowest row:
  * captionBottom), and his whole picture (the 1080x1920 he stands in elsewhere) lies at `scale`, in the middle, with its top at row `y`.
  * half (src/media/over-captions.js halfOf): the rows of his hair and chin, the `line` his chin stays above, the lowest seam, the rows of a caption, and `top`, where the
- * platform's icons end. His size is as he filmed it: the seam goes up for his head, and only when no room for the file would be left he gets smaller.
+ * platform's icons end. His size is as he filmed it: the seam goes up for his head, and only when no room for the file would be left he gets smaller,
+ * down to the size at which his picture still reaches the bottom of the frame.
  */
 export function seamFor({ hair, chin, line, lowest, cap, top }, { iw, ih }) {
   const rows = (W * ih) / iw;
   const head = chin - hair;
   const most = Math.min(lowest, top + rows + MARGIN + cap);
   const seam = 2 * Math.floor(within(line - AIR - head, Math.min(most, cap + Math.min(rows + 2 * MARGIN, LEAST_UP)), most) / 2);
-  const scale = Math.min(1, (line - AIR - seam) / head);
+  const scale = Math.max(1 - seam / H, Math.min(1, (line - AIR - seam) / head));
   const air = Math.max(AIR, (line - seam - scale * head) / 2);
   return { seam, up: seam - cap, captionBottom: seam - 8, scale, y: even(within(seam + air - scale * hair, H * (1 - scale), seam)) };
 }
@@ -74,6 +75,14 @@ export function seamUnder({ headTop, neck, faceY }, { line, lowest, cap, top }) 
   const air = Math.max(AIR, (line - seam - (chin - hair)) / 2);
   return { seam, faceAt: (air + faceY * H - hair) / (H - seam) };
 }
+
+/** His picture at `scale` in whole columns, and the free ones at each side of it: an even number, or his wall gets other colours there. */
+export function sizeAt(scale) {
+  const side = 2 * Math.round((W * (1 - scale)) / 4);
+  return { side, w: W - 2 * side, h: even(H * scale) };
+}
+/** From so many free columns on the wall in them is soft; a narrower strip is only mirrored. */
+export const SOFT_SIDE = 12;
 
 /** Where a file that is shown whole stands in the `up` rows above the caption: at the width of the video if it can, right over the caption. */
 export function boxAbove({ iw, ih }, up) {

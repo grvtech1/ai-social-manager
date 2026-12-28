@@ -31,6 +31,9 @@ import { numbersDue } from '../analytics/manual-numbers.js';
 import { isWorking } from '../content/working.js';
 import { makeVideo } from '../content/make-video.js';
 import { makingOf } from '../content/making.js';
+import { waitingEdit } from '../content/waiting-edit.js';
+import { filesMissing } from '../content/files-missing.js';
+import { isRecordingOrigin } from '../content/recording-origin.js';
 import { clockNow } from '../content/video-clock.js';
 import { finishedReelOf, hasFinishedVideo, notAppliedNote, saveOwnerEdit } from '../content/finished-reel.js';
 import { recordTruth } from '../content/record-truth.js';
@@ -379,7 +382,7 @@ export function registerContent(router, ctx) {
       groups: screens.map(({ path: file, ...g }) => ({ ...g, url: file && g.kind !== 'screen recording' ? mediaUrl(paths.data, file) : null })),
     } : null;
     const qcAccept = detail.qc ? { ...acceptView(detail.qc), versionId: detail.version.id, ...tickState(detail.approvals, here), privacy, screens: privacyState(detail.approvals, here) } : null;
-    ok(res, { ...(req.viaPhone ? withoutDiskPaths(detail) : detail), estimate, unfinished, next, working: isWorking(db, id), workflow, recordingNeeded, reviewRequired, qcOverridable, overrideCounts, qcAccept, privacyPending, sourceChecks: sourceChecks(db, detail.version?.package), dmOffer: dmOfferOf(db, id), making: makingOf(db, settings, id, { clock }) });
+    ok(res, { ...(req.viaPhone ? withoutDiskPaths(detail) : detail), estimate, unfinished, next, working: isWorking(db, id), workflow, recordingNeeded, reviewRequired, qcOverridable, overrideCounts, qcAccept, privacyPending, sourceChecks: sourceChecks(db, detail.version?.package), dmOffer: dmOfferOf(db, id), making: makingOf(db, settings, id, { clock }), editWaits: waitingEdit(db, id), noWords: isRecordingOrigin(detail.version?.package) ? filesMissing(db, [id]).get(id) ?? null : null });
   });
   // The + keeps idx_jobs_created (v39) out: walking it to find one video's jobs is slower than reading the table (30 ms, not 15).
   router.get('/api/content/:id/jobs', (req, res, { id }) => ok(res, db.all(
@@ -449,7 +452,7 @@ export function registerContent(router, ctx) {
     if (ackIds.some((x) => CREATOR_ONLY_CHECK_IDS.includes(x)) && (typeof b.renderId !== 'string' || !b.renderId || typeof b.qcId !== 'string' || !b.qcId)) {
       throw invalid('Review must name the render and quality report you checked');
     }
-    const approval = await approve(db, id, { versionId: b.versionId, acknowledged: ackIds, overrides: rawOverrides, renderId: b.renderId, qcId: b.qcId, accept: b.accept ?? null, privacy: b.privacy ?? null, timeZone: getSettings().publishing.timezone, reviewer: 'owner', device: req.viaPhone ? 'phone' : 'laptop', note: b.note ? String(b.note).slice(0, 500) : null, minutesSpent: b.minutesSpent });
+    const approval = await approve(db, id, { versionId: b.versionId, acknowledged: ackIds, overrides: rawOverrides, renderId: b.renderId, qcId: b.qcId, accept: b.accept ?? null, privacy: b.privacy ?? null, timeZone: getSettings().publishing.timezone, reviewer: 'owner', device: req.viaPhone ? 'phone' : 'laptop', note: b.note ? String(b.note).slice(0, 500) : null, minutesSpent: b.minutesSpent, withoutEdits: b.withoutEdits ?? null });
     // Standing decisions: the owner chose not to be asked again for this voice / standard AI label.
     const remember = Array.isArray(b.remember) ? b.remember : [];
     if (remember.length) {

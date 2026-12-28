@@ -83,6 +83,9 @@ export function toVideo(item, { posts = [], jobs = [], learned = false } = {}) {
     fromRecording: item.fromRecording === true, // it starts from his recording, not from a script (the v5 Home links it to Edit, not Make)
     cloudRender: ['queued', 'running'].includes(item.cloudRender) ? item.cloudRender : null, // a cloud batch is making it: its jobs do not name the video
     planWaits: item.planWaits === true, // its picture plan waits for his OK (GET /api/content)
+    editWaits: item.editWaits === true, // he changed it in Edit after it was made (GET /api/content)
+    noWords: item.noWords ?? null, // files of his that are in no edit: { files, names } (GET /api/content)
+    hears: String(item.hears ?? ''), // the sentence while his edit waits for the words of a file
     posts: freezeAll(currentPosts(posts, versionId)),
     jobs: freezeAll(jobs.map(toJob).filter((j) => ACTIVE_JOB.has(j.status))),
     learned: Boolean(learned),

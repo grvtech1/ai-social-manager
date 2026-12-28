@@ -105,12 +105,21 @@ for (const firstEdit of ['newest', 'all']) {
     assert.notEqual(got.said, EDIT_READY, 'no other edit is ready');
   });
 
-  test(`hearing, join, render (${firstEdit}): Next while his words are looked for keeps what he sent too`, async () => {
+  // It started the join here before 28 Dec 2026: the video was then made without the words he had asked for, and the edit was never made with them.
+  test(`hearing, Next (${firstEdit}): the video waits for the words, and the next Next makes it with them`, async () => {
     const v = video();
     const sent = version(v).id;
     hear(v);
+    const pressed = next(v);
+    assert.deepEqual([pressed.job, pressed.make, pressed.working], [null, undefined, true]);
+    const sentence = `The app listens to ${v.db.get('SELECT original_name FROM assets WHERE id = ?', v.takeId).original_name} again next. Your edit gets it when that is done.`;
+    assert.deepEqual([making(v).state, making(v).doing, making(v).says], ['busy', 'takes.transcribe', sentence]);
+    assert.throws(() => makeVideo(v.db, v.settings, v.id), (err) => err.status === 409 && err.message === sentence);
+    assert.deepEqual((await runAll(v)).rendered, []);
+    assert.notEqual(version(v).id, sent, 'the edit was made again');
+    assert.equal(making(v).state, 'notMade');
     assert.deepEqual(said(next(v)), ['join', true]);
-    hisVideo(v, sent, await runAll(v));
+    hisVideo(v, version(v).id, await runAll(v));
   });
 
   test(`join, render, hearing, checks (${firstEdit}): the checks find the version that was made`, async () => {

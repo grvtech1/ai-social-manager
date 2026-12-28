@@ -93,7 +93,7 @@ test('his files over his words are in the finished video: on the frames of the w
   const half = halfOf(getSettings(s.db), hisPlace({ iw: 1080, ih: 1920, focusY: 0.6, face: { faceY: 0.6, headTop: 800 / 1920, neck: 1380 / 1920 } })); // the head of HEAD
   /** Where the clip and he are at frame k of a run above him; the clip only once the rows with its number have come in. */
   const halves = (run, k) => {
-    const { upper, lower } = halvesAt(half, slideAt(k - run.from, run.to - run.from, slideOf(run, runs, talk.length)));
+    const { upper, lower } = halvesAt(half, slideAt(k - run.from, run.to - run.from, slideOf(run, { startsAt: 0, total: talk.length, runs })));
     return { lower, upper: upper.y + 0.55 * upper.h > 0 ? upper : null };
   };
   let first;

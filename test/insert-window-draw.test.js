@@ -146,8 +146,8 @@ test('CK1 (c): a video that is approved, or scheduled, gets no cards in a sectio
   }
 });
 
-test('WINDOW_PREVIEW_VERSION moves only for a change every kept preview must pick up (3: he stands where he filmed himself, 28 Dec); the cards have their own version', () => {
-  assert.equal(windowPreview.WINDOW_PREVIEW_VERSION, 3);
+test('WINDOW_PREVIEW_VERSION moves only for a change every kept preview must pick up (4: a file above him comes in and goes as in the finished video, and no green stripes over him, 28 Dec); the cards have their own version', () => {
+  assert.equal(windowPreview.WINDOW_PREVIEW_VERSION, 4);
   assert.equal(windowPreview.WINDOW_CARDS_VERSION, 1);
 });
 

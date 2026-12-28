@@ -24,7 +24,7 @@
 .vc.vq { grid-template-columns: 44px minmax(0, 1fr) auto; background: none; box-shadow: none; border-bottom: 1px solid var(--line); padding-block: 4px; }
 .vc.vq .fr { aspect-ratio: 3 / 4; }
 .vc.vq .vname { font-weight: 400; -webkit-line-clamp: 1; }
-.vc.vq .chip:not(.bad) { display: none; }
+.vc.vq .chip:not(.bad, .says) { display: none; }
 .vc.vq .vl { border-color: transparent; text-decoration: underline; text-underline-offset: 3px; color: var(--link); }
 .vname { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; align-self: end; font-size: var(--fs-body); font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
 .vc .m { grid-column: 2; align-self: start; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; font-size: var(--fs-help); color: var(--muted); }

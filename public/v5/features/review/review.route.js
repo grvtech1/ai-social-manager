@@ -16,6 +16,7 @@ import { watchWarnings } from './warned.js';
 import { createJump } from './jump.js';
 import { mountClaims } from './claims.panel.js';
 import { mountMaking } from './making.panel.js';
+import { mountWaits } from './waits.panel.js';
 import { getJobs } from '../../../v2/core/jobs.js';
 import { getAppData } from '../../../v2/core/store.js';
 import { SLOTS } from './review.slots.js';
@@ -45,6 +46,7 @@ export function mount(view, route) {
   let seen;
   let claims;
   let making;
+  let waits;
   let dock;
   let warned = false; // what is wrong was on the screen: the phone's button goes on to his ticks
   let stopWatching = () => {};
@@ -69,11 +71,13 @@ export function mount(view, route) {
     claims = null;
     making?.cleanup();
     making = null;
+    waits?.cleanup();
+    waits = null;
     dock?.cleanup();
     dock = null;
     stopWatching();
   }
-  const holds = createHolds({ host, remake: () => remake, sources: () => sources, change: () => change, facts: () => facts });
+  const holds = createHolds({ host, remake: () => remake, sources: () => sources, change: () => change, facts: () => facts, waits: () => waits });
   const stop = new AbortController();
 
   /** ready: the video was made while he had this page open. */
@@ -92,7 +96,8 @@ export function mount(view, route) {
     confirmed = false;
     facts = mountFacts(view.querySelector('[data-facts]'), { id, api, reload: load, lang: model.lang, done: factsChecked, onDone: () => { factsChecked = true; } });
     factsChecked = false;
-    host.mount((i) => view.querySelector(`#rv-slot-${i}`), { ...ctx, blocked: holds.first.blocked, onBusy: holds.first.onBusy });
+    waits = mountWaits(view.querySelector('[data-waits-slot]'), { ...ctx, approved: model.kind === 'approved', blocked: holds.waits.blocked, onBusy: holds.waits.onBusy });
+    host.mount((i) => view.querySelector(`#rv-slot-${i}`), { ...ctx, makeAgain: () => waits.start(), blocked: holds.first.blocked, onBusy: holds.first.onBusy });
     // The panel's Reject holds the other boxes while it is on its way; the OK on its way holds the panel.
     change = mountChange(view.querySelector('[data-change-panel]'), { ...ctx, model, onDone: (text) => { notice = text; }, blocked: holds.change.blocked, onBusy: holds.change.onBusy });
     seen = mountSeen(view.querySelector('[data-seen]'), { id, api, player: () => Boolean(view.querySelector('.review-video:not([hidden])')) });

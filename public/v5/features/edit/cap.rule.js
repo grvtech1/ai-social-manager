@@ -189,13 +189,15 @@ function divided(cue, spans, chunksOf) {
     return last?.stretch.n === stretch.n && last.stretch.from === stretch.from ? [...all.slice(0, -1), { ...last, words: [...last.words, word] }] : [...all, { stretch, words: [word] }];
   }, []);
   const timed = Boolean(cue.wordTimes);
+  const firstOf = (group) => within(group.words[0].start, cue.start + AT_LEAST, cue.end - AT_LEAST);
   return groups.flatMap(({ stretch: { n, from, to }, words }, g) => {
-    const end = Math.min(to, groups[g + 1]?.words[0].start ?? cue.end);
-    const start = Math.max(from, g ? Math.min(words[0].start, end - AT_LEAST) : cue.start);
+    const end = Math.min(to, groups[g + 1] ? firstOf(groups[g + 1]) : cue.end);
+    const start = Math.max(from, g ? Math.min(firstOf(groups[g]), end - AT_LEAST) : cue.start);
     if (n === null) return [{ n, cue: { ...cue, wordTimes: undefined, ...captionOf(words, start, end, timed) } }];
     const lines = chunksOf(words).map((line) => line.length);
     const firsts = lines.map((_, i) => lines.slice(0, i).reduce((a, b) => a + b, 0));
-    const starts = firsts.map((first, i) => (i ? Math.min(words[first].start, end - AT_LEAST * (lines.length - i)) : start));
+    const least = Math.min(AT_LEAST, (end - start) / lines.length);
+    const starts = firsts.map((first, i) => (i ? Math.min(Math.max(words[first].start, start + least * i), end - least * (lines.length - i)) : start));
     return lines.map((count, i) => ({ n, cue: captionOf(words.slice(firsts[i], firsts[i] + count), starts[i], starts[i + 1] ?? end, timed) }));
   });
 }

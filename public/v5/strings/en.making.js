@@ -51,6 +51,7 @@ export const MAKING = Object.freeze({
     voice: Object.freeze({ line: 'Its words changed, so it needs a new voice first.', button: 'Open the Make screen' }),
     animated: Object.freeze({ line: 'A video with the animated person is started on the Make screen.', button: 'Open the Make screen' }),
   }),
+  hearLeave: 'You can leave this page. When it is done, "Make the video" is here.', // while a file is heard again (src/content/hears.js says for what)
   after: 'You can leave this page. It goes on here by itself.',
 
   // in Edit, while the app makes the video

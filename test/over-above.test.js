@@ -4,13 +4,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultSettings } from './helpers.js';
 import { halfOf } from '../src/media/over-captions.js';
-import { boxAbove, fillAbove, holdOf, seamFor, slideAt, SLIDE } from '../public/v5/features/edit/over.shape.js';
+import { boxAbove, fillAbove, holdOf, seamFor, sizeAt, slideAt, SLIDE } from '../public/v5/features/edit/over.shape.js';
+import { himBelow } from '../public/v5/features/edit/over.stage.model.js';
 
 const settings = defaultSettings();
 const LINE = 1920 - settings.production.safeArea.bottom; // the platform's own caption begins here
 const LETTERS = Math.round(settings.production.captions.fontSize * 1.3);
 // rows of the finished frame: his hair where it is highest, the end of his chin and beard
-const HEADS = { usual: [534, 1119], near: [200, 1180], far: [700, 950], 'cut by the edge': [-60, 820], high: [240, 800], low: [1000, 1560] };
+const HEADS = { usual: [534, 1119], near: [200, 1180], 'very near': [300, 1500], far: [700, 950], 'cut by the edge': [-60, 820], high: [240, 800], low: [1000, 1560] };
 const FILES = { wide: [1920, 1080], page: [1600, 1000], square: [1000, 1000], phone: [1080, 1920], strip: [4000, 700], long: [1080, 5200] };
 const half = ([hairAt, neckAt]) => halfOf(settings, { hairAt, neckAt, faceAt: 0.4 });
 
@@ -24,10 +25,15 @@ test('his whole head stands under the file with air over it, the caption touches
       if (who === 'cut by the edge') assert.ok(Math.abs(hair - at.seam) <= 2, `what the take cut off ends at the file: ${name}`);
       else assert.ok(hair >= at.seam + 22, `air over his hair: ${name}`);
       if (who === 'low') assert.equal(at.y, 0, `he is not lifted off the bottom of the frame: ${name}`);
+      else if (who === 'very near') assert.ok(at.y + at.scale * 1920 <= 1922, `his chin is as high as his picture allows, which ends with the frame: ${name}`);
       else assert.ok(chin <= LINE + 2, `his chin: ${name}`);
-      assert.ok(at.y <= at.seam && at.y + at.scale * 1920 >= 1920 - 2, `his picture fills his part: ${name}`);
+      assert.ok(at.y <= at.seam && at.y + at.scale * 1920 >= 1920 - 1e-6, `his picture fills his part: ${name}`);
       assert.ok(at.seam <= 1100, `never lower than the half picture of a script video: ${name}`);
       assert.equal(at.seam % 2 + at.y % 2, 0);
+      const { side, w, h } = sizeAt(at.scale);
+      const player = himBelow({ vw: 1080, vh: 1920 }, {}, at);
+      assert.ok(side % 2 === 0 && w + 2 * side === 1080 && at.y + h >= 1920, `whole columns, the same number of them at both sides: ${name}`);
+      assert.deepEqual([player.x, player.w, player.h], [side, w, h], 'the player shows him in the same rows and columns');
     }
   }
 });

@@ -77,6 +77,17 @@ test('a sentence whose caption he moved, under or beside such a stretch: no word
   }
 });
 
+test('a caption that stands later than its words are said: each part of it ends after it begins', () => {
+  const at = (list) => list.map(([start, end]) => ({ start, end }));
+  const later = { start: 1.793, end: 2.733, text: 'one two three four', wordTimes: at([[1.37, 1.74], [1.74, 2.11], [2.11, 2.24], [2.24, 2.31]]) };
+  const long = { start: 2.542, end: 3.502, text: 'one two three four five', wordTimes: at([[2.07, 2.13], [2.13, 2.23], [2.23, 2.37], [2.37, 2.59], [2.59, 3.03]]) };
+  for (const [cue, spans] of [[later, [[1.9, 3]]], [long, [[1.7, 2.667], [2.667, 3.667]]]]) {
+    const got = seamCues([cue], spans.map((s) => [...s, MARGIN]), { ...how, chunksOf: (words) => [words.slice(0, 3), words.slice(3)].filter((line) => line.length) });
+    assert.equal(got.map((c) => c.text).join(' '), cue.text);
+    assert.ok(got.every((c, i) => c.end - c.start > 0.049 && (!i || c.start >= got[i - 1].end - 0.001)), JSON.stringify(short(got)));
+  }
+});
+
 test('two files of another shape end at another row, and so do their captions', () => {
   assert.deepEqual(short(underFiles([cue('a b c d', 0, 2)], [[0, 1, 900], [1, 2, 980]], how)), [['a b', 0, 1, 900], ['c d', 1, 2, 980]]);
 });

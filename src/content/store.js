@@ -17,6 +17,7 @@ import { manualCheckState } from '../publishing/post-check.js';
 import { noteWithCarry, planEffectsCarry, saveEffectsCarry } from '../moves/carry-store.js';
 import { flagPackage } from './hook-answer.js';
 import { screenHold } from './screen-hold.js';
+import { askAboutEdits } from './waiting-edit.js';
 
 export function packageHash(pkg) {
   return sha256(canonicalJson(pkg));
@@ -199,7 +200,7 @@ export async function verifyIntegrity(db, versionId, render) {
   return version;
 }
 
-export async function approve(db, contentId, { versionId, acknowledged = [], overrides = [], renderId, qcId, accept = null, privacy = null, timeZone = 'UTC', reviewer, note = null, minutesSpent = null, device = 'laptop' }) {
+export async function approve(db, contentId, { versionId, acknowledged = [], overrides = [], renderId, qcId, accept = null, privacy = null, timeZone = 'UTC', reviewer, note = null, minutesSpent = null, device = 'laptop', withoutEdits = null }) {
   // Every caller says who approves: the owner's routes, Telegram, the auto-publish rules. No default.
   if (typeof reviewer !== 'string' || !reviewer.trim()) throw invalid('approve() needs the reviewer: who approves this video');
   // His tick ("I watched this version and it is fine as it is") and his screen confirmation ("I looked at the flagged
@@ -273,6 +274,7 @@ export async function approve(db, contentId, { versionId, acknowledged = [], ove
     // Once approved it is never made again: a hidden copy or a new render that still waits holds it (screen-hold.js).
     const held = screenHold(db, contentId, fresh);
     if (held) throw new AppError('screen_waiting', held, { status: 409 });
+    askAboutEdits(db, contentId, withoutEdits); // changes of his that wait in Edit are not in this video: he says so himself, once
     const id = newId('apr');
     db.run(
       `INSERT INTO approvals (id, content_id, version_id, render_id, content_hash, video_sha256, cover_sha256, decision, reviewer, note, acknowledged_json, overrides_json, minutes_spent, created_at)
