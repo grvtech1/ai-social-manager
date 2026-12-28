@@ -1,7 +1,7 @@
 // Real recordings through the app's own way from "Start my edit" to the first edit, heard on this laptop: no server, no key, no AI, no
 // cloud, and the files are only read. It prints each step, then what was heard in each file, with a mark where nobody understood him, and
-// the lines of the edit; every word with its times is in heard.json in the scratch folder. About 2 minutes for a minute of sound, 5 GB of
-// memory. The offline model is the one named in the local-tools.json that is given.
+// the lines of the edit; every word with its times is in heard.json in the scratch folder. About 2 minutes for a minute of sound, up to
+// 6 GB of memory (a fifth of it when little is free). The offline model is the one named in the local-tools.json that is given.
 //   ASM_DATA_DIR=<a new scratch folder> node scripts/acceptance/hear-files.mjs <local-tools.json> <a.mp4> [b.mp4 ...]
 import fs from 'node:fs';
 import path from 'node:path';
