@@ -116,11 +116,22 @@ test('lookCommand: a look on a chosen insert changes it (its text kept); No inse
 });
 
 test('lookCommand on a line with no insert: a new insert over its kept words; too short is refused in words', () => {
-  assert.deepEqual(lookCommand(doc, { line: 0 }, 'text'), { command: { type: 'insert.set', takeId: TAKE_ID, fromWord: 3, toWord: 6, look: 'text' } });
+  assert.deepEqual(lookCommand(doc, { line: 0 }, 'paper'), { command: { type: 'insert.set', takeId: TAKE_ID, fromWord: 3, toWord: 6, look: 'paper' } });
   assert.equal(lookCommand(doc, { line: 0 }, 'none'), null);
   assert.equal(lookCommand(doc, { line: 1 }, 'text'), null, 'a retake line takes no insert');
   const short = buildDoc({ pkg: withPlan((p) => ({ ...p, wordCuts: [{ takeId: TAKE_ID, ranges: [{ firstWord: 0, lastWord: 5, from: WORDS[0].start, to: WORDS[5].end }] }] })), take: TAKE, rules: RULES });
   assert.match(lookCommand(short, { line: 0 }, 'text').error, /too short/);
+});
+
+test('a new text card says the words under it as he corrected them, whole words, no more than a card holds', () => {
+  const said = (d, sel) => lookCommand(d, sel, 'text').command.text;
+  const heard = [3, 4, 5, 6].map((i) => doc.words[i].text);
+  assert.equal(said(doc, { line: 0 }), heard.join(' '), 'the words before it are cut');
+  const shown = (words) => ({ ...doc, words: doc.words.map((w, i) => (i in words ? { ...w, shown: words[i] } : w)) });
+  assert.equal(said(shown({ 3: 'Kubernetes', 5: '' }), { line: 0 }), `Kubernetes ${heard[1]} ${heard[3]}`);
+  const long = said(shown({ 3: 'a'.repeat(60), 4: 'b'.repeat(59), 5: 'c'.repeat(10) }), { line: 0 });
+  assert.equal(long, `${'a'.repeat(60)} ${'b'.repeat(59)}`);
+  assert.equal(said(doc, { insert: 2 }), [13, 14, 15].map((i) => doc.words[i].text).join(' '), 'a card of another look that has no text yet');
 });
 
 test('stale: a saved cut whose times no longer match the words marks the doc stale ("Your words changed")', () => {

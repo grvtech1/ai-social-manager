@@ -4,13 +4,14 @@
 // checks every command again, so these only decide what to send and what to show.
 import { STRINGS, fmt } from '../../strings/en.js';
 import { FIRST } from '../../strings/en.first.js';
-import { effectsOfDoc, effectsOnLine, elsewhereOfDoc } from './fx.model.js';
+import { effectsOfDoc, effectsOnLine, elsewhereOfDoc, shownText } from './fx.model.js';
 
 const E = STRINGS.edit;
 const EPS = 0.001; // edit-words.js insideLine
 const SAME_TIME = 1e-3; // edit-words.js fitsWords
 const INSERT_MIN = 0.8; // edit-inserts.js INSERT_SECONDS
 const INSERT_MAX = 20;
+const CARD_LETTERS = 120; // edit-project.js insert.set
 const r1 = (x) => Math.round(x * 10) / 10;
 const r2 = (x) => Math.round(x * 100) / 100;
 const deepFreeze = (value) => {
@@ -178,6 +179,13 @@ export const toRanges = (indices) => indices.reduce((out, i) => {
 /** The kept lines whose every word would be cut if `extra` were cut too. */
 export const wholeLinesCut = (doc, extra) => doc.lines.filter((l) => l.kind === 'kept' && l.words.some((i) => extra.has(i)) && l.words.every((i) => doc.words[i].cut || extra.has(i)));
 
+/** What a text card says that has no text yet: the words under it as he corrected them, whole words. Other looks take none. */
+function cardText(look, words) {
+  const said = look === 'text' ? words.filter((w) => !w.cut).map(shownText).filter(Boolean).join(' ') : '';
+  const text = said.length > CARD_LETTERS ? said.slice(0, CARD_LETTERS + 1).replace(/\s+\S*$/, '') : said;
+  return text ? { text } : {};
+}
+
 /**
  * A look button in the insert panel. sel = { insert: n } (a chosen insert) or { line: k } (a sentence with none).
  * look = 'text' | '3d' | 'screen' | 'paper' | 'none'. Returns { command } | { error } | null (nothing to send).
@@ -187,7 +195,7 @@ export function lookCommand(doc, sel, look) {
   if (ins) {
     if (look === 'none') return { command: { type: 'insert.clear', takeId: ins.takeId, fromWord: ins.fromWord } };
     if (look === ins.look) return null;
-    return { command: { type: 'insert.set', takeId: ins.takeId, fromWord: ins.fromWord, toWord: ins.toWord, look, ...(ins.text ? { text: ins.text } : {}) } };
+    return { command: { type: 'insert.set', takeId: ins.takeId, fromWord: ins.fromWord, toWord: ins.toWord, look, ...(ins.text ? { text: ins.text } : cardText(look, doc.words.slice(ins.fromWord, ins.toWord + 1))) } };
   }
   const line = Number.isInteger(sel?.line) ? doc.lines[sel.line] : null;
   if (!line || line.kind !== 'kept' || look === 'none') return null;
@@ -197,5 +205,5 @@ export function lookCommand(doc, sel, look) {
   const fitting = kept.filter((i) => doc.words[i].end - first.start <= INSERT_MAX + 1e-6);
   const last = doc.words[fitting.at(-1)];
   if (last.end - first.start < INSERT_MIN - 1e-6) return { error: E.tooShort };
-  return { command: { type: 'insert.set', takeId: doc.takeId, fromWord: first.i, toWord: last.i, look } };
+  return { command: { type: 'insert.set', takeId: doc.takeId, fromWord: first.i, toWord: last.i, look, ...cardText(look, fitting.map((i) => doc.words[i])) } };
 }
