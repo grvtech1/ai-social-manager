@@ -5,6 +5,7 @@ import { parseJson } from '../core/util.js';
 import { LINES_ENGINE } from './story-plan.js';
 import { fromAll, isAppsEdit } from './apps-edit.js';
 import { hearProgress } from './hear-progress.js';
+import { isBeingMade } from './making.js';
 import { waitsForFirstEdit } from './recording-package.js';
 import { isRecordingOrigin } from './recording-origin.js';
 import { currentVersion } from './store.js';
@@ -37,14 +38,17 @@ export function hearsFor(db, settings, contentId, version, job) {
   if (!job || !isRecordingOrigin(pkg) || waitsForFirstEdit(pkg) || (settings.aiEdit?.engine ?? LINES_ENGINE) !== LINES_ENGINE) return null;
   if (!isAppsEdit(db, contentId, version, fromAll(db, contentId, settings))) return null;
   const files = heardBy(db, contentId, job.payload);
-  return files.names.length ? lineFor(db, job, files) : null;
+  if (files.names.length) return lineFor(db, job, files);
+  // every file has its words, but the job still looks for speech it missed, or makes the edit from them
+  return job.status === 'running' && hearProgress(db, job.id) ? 'The app makes your edit again now.' : null;
 }
 
-/** The same for the list: Map content id -> sentence. One query while nothing is heard. */
+/** The same for the list: Map content id -> sentence; none for a video that is being made (it is made without the file). One query while nothing is heard. */
 export function hearings(db, contentIds) {
   const wanted = new Set(contentIds);
   const jobs = db.all(`SELECT id, status, payload_json FROM jobs WHERE type = 'takes.transcribe' AND status IN ${ACTIVE} ORDER BY status = 'running'`)
     .map((j) => ({ ...j, payload: parseJson(j.payload_json, {}) })).filter((j) => wanted.has(j.payload.contentId)); // what runs comes last, so it wins
   const settings = jobs.length ? getSettings(db) : null;
-  return new Map(jobs.map((j) => [j.payload.contentId, hearsFor(db, settings, j.payload.contentId, currentVersion(db, j.payload.contentId), j)]).filter(([, line]) => line));
+  const lineOf = (j, id = j.payload.contentId, version = currentVersion(db, id)) => (version && isBeingMade(db, id, version) ? null : hearsFor(db, settings, id, version, j));
+  return new Map(jobs.map((j) => [j.payload.contentId, lineOf(j)]).filter(([, line]) => line));
 }

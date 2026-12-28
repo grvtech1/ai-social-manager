@@ -191,3 +191,17 @@ test('Home and Videos say it in the line of the video; "Later" does not hide the
   assert.notEqual(note(item(true, 'approved'), 'ready'), W.chip);
   assert.equal(nextItems({ videos: item(true, 'approved') })[0].editWaits, false);
 });
+
+test('a paid voice may be used again: he is asked before anything starts, and his own recording is never asked', async () => {
+  const from = detailOf();
+  const paid = panel({ detail: { ...from, render: { ...from.render, tts_provider: 'elevenlabs' } } });
+  await paid.slot.press('[data-waits="go"]');
+  assert.ok(paid.slot.innerHTML.includes(REMAKE.paid));
+  assert.equal(paid.doc.activeElement.dataset.waits, 'no');
+  assert.deepEqual(paid.posts, [], 'nothing was sent');
+  await paid.slot.press('[data-waits="yes"]');
+  assert.equal(paid.posts.length, 1);
+  const own = panel({ detail: { ...from, render: { ...from.render, tts_provider: 'camera' } }, settings: { publishing: { mode: 'publish_approved' }, production: { voice: { provider: 'elevenlabs' } } } });
+  await own.slot.press('[data-waits="go"]');
+  assert.equal(own.posts.length, 1);
+});
