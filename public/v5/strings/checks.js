@@ -269,6 +269,7 @@ const faultOf = (id, detail) => {
 export function passedText(check) {
   const id = String(check?.id ?? '');
   if (id === 'demo.present' && /^No demo required/.test(String(check?.detail ?? ''))) return 'No demo is needed here';
+  if (id === 'edit.over_words' && /A print stands above you/.test(String(check?.detail ?? ''))) return `${CHECK_NAMES[id]}. A print stands above you, because your face was not found`;
   return Object.hasOwn(CHECK_NAMES, id) ? CHECK_NAMES[id] : '';
 }
 

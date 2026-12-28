@@ -3,7 +3,7 @@
 // reason. Null for a video without any.
 import { fileInserts } from '../content/edit-inserts.js';
 import { insertNotes } from '../content/insert-notes.js';
-import { overRows, secondsIn, secondsOfWords, sentenceOf } from '../media/over-draw.js';
+import { overRows, raisedIn, secondsIn, secondsOfWords, sentenceOf } from '../media/over-draw.js';
 
 // The codes of insert-notes.js. None of them: the video on disk was made before he chose or changed it.
 const BECAUSE = Object.freeze({
@@ -31,7 +31,7 @@ export function overWordsCheck({ db, settings, version, render }) {
   const missing = inserts.filter((insert) => !seen(insert));
   const partly = inserts.filter((insert) => seen(insert) && secondsOfWords(clip, insert) - seen(insert) > HIDDEN);
   const line = { id: 'edit.over_words', group: 'Craft', label: 'Your clips and pictures over your words are in the video' };
-  if (!missing.length && !partly.length) return { ...line, status: 'pass', detail: `${inserts.length} in this video.`, fix: null };
+  if (!missing.length && !partly.length) return { ...line, status: 'pass', detail: `${inserts.length} in this video.${inserts.some(raisedIn(render)) ? ' A print stands above you, because your face was not found.' : ''}`, fix: null };
   const notes = insertNotes({ db, settings, version, pkg, contentId: version.content_id });
   const rows = overRows(db, pkg);
   const because = (insert) => BECAUSE[notes.find((n) => n.takeId === insert.takeId && n.fromWord === insert.fromWord)?.code];

@@ -24,6 +24,7 @@ import { assertBt709, near, PHONE, RED, redStill, shown } from './colour-helpers
 import { FPS, buildScenario, decode, readAll, runsWhere, skipUnlessFfmpeg, structureCommands, traceSettings } from './insert-trace-fixture.js';
 import { addFile } from './over-words-fixture.js';
 import { scanOf } from './room-fixture.js';
+import { overWordsCheck } from '../src/qc/over-words.js';
 import { hisPlace } from '../public/v5/features/edit/place.rule.js';
 import { seamFor, SLIDE, slideAt } from '../public/v5/features/edit/over.shape.js';
 import { colourIn, halvesAt, loudness, numberedClip, numberIn, TONE, WHOLE } from './over-words-video.js';
@@ -221,5 +222,15 @@ test('his files over his words are in the finished video: on the frames of the w
     const { buf } = await decode(third.video_path, dir, 'third');
     const { from } = runOf('hook:2');
     assert.equal(numberIn(buf, from, WHOLE), OTHER.offset + FPS, 'the other file, from the same second');
+  });
+  await t.test('while his face is not measured the print stands above him, and Check finds it in the video', async () => {
+    s.db.run("UPDATE assets SET meta_json = json_remove(meta_json, '$.takeFace') WHERE kind = 'take_video'");
+    const without = await render();
+    const place = (r) => r.timings.overWords.drawn.map((d) => d.place);
+    assert.ok(place(first).includes('print'));
+    assert.deepEqual(place(without), place(first).map((p) => (p === 'print' ? 'above' : p)));
+    const said = overWordsCheck({ db: s.db, settings: getSettings(s.db), version: currentVersion(s.db, s.item.id), render: without });
+    assert.notEqual(said.status, 'fail', said.detail);
+    assert.doesNotMatch(said.detail, /Not in this video/);
   });
 });

@@ -29,6 +29,16 @@ test('each of them is in the finished video: said once; a video without any has 
   assert.equal(check(overWorld(), []), null);
 });
 
+test('a print that stands above him while his face is not found is in the video, and the check says where it stands', () => {
+  const print = overInsert(18, 20, over('ast_pic', { place: 'print' }));
+  const w = overWorld({ inserts: [HERE, print] });
+  const said = check(w, [drawn(HERE), { ...drawn(print), place: 'above' }]);
+  assert.deepEqual([said.status, said.fix], ['pass', null]);
+  assert.match(said.detail, /^2 in this video\. A print stands above you, because your face was not found\.$/);
+  assert.doesNotMatch(check(w, [drawn(HERE), drawn(print)]).detail, /above you/);
+  assert.equal(check(w, [drawn(HERE), { ...drawn(print), place: 'full' }]).status, 'fail', 'any other place is not his choice');
+});
+
 test('one is not in it: named by its sentence and its file, with the reason and what to do; it has to be repaired', () => {
   const w = overWorld({ inserts: [HERE, overInsert(18, 20, over('ast_gone'))] });
   const said = check(w, [drawn(HERE)]);

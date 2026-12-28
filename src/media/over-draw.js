@@ -13,7 +13,7 @@ import { latestRender } from '../content/store.js';
 import { insertSpans } from '../edit/insert-spans.js';
 import { cardsAllowed, clipGeometry, outsideSplit } from './insert-overlay.js';
 import { encodeOver, shownSize } from './over-piece.js';
-import { holdOf, seamFor, SLIDE } from '../../public/v5/features/edit/over.shape.js';
+import { holdOf, seamFor, SLIDE, standsAs } from '../../public/v5/features/edit/over.shape.js';
 
 const FPS = 30;
 const EPS = 1e-6;
@@ -47,13 +47,16 @@ export function overState({ db, version, pkg, clip = null, draft = false }) {
   return { v: OVER_DRAW_VERSION, geometry: clipGeometry(talk) !== null, files };
 }
 
-/** secondsIn(render) -> (insert) -> how long that finished video shows this file, from this second and at this place, over these words. */
-export function secondsIn(render) {
+/** The pieces of this file that finished video shows, from this second, at this place or where a print stands when his head is not measured, over these words. */
+function drawnOf(render) {
   const drawn = parseJson(render?.timings_json, {})?.overWords?.drawn ?? [];
-  return ({ takeId, fromWord, toWord, file }) => drawn
-    .filter((d) => d.takeId === takeId && d.fromWord === fromWord && d.toWord === toWord && d.assetId === file.assetId && d.start === file.start && d.place === file.place)
-    .reduce((sum, d) => sum + d.seconds, 0);
+  return ({ takeId, fromWord, toWord, file }) => drawn.filter((d) => d.takeId === takeId && d.fromWord === fromWord && d.toWord === toWord
+    && d.assetId === file.assetId && d.start === file.start && [file.place, standsAs(file.place, false)].includes(d.place));
 }
+/** secondsIn(render) -> (insert) -> how long that finished video shows it. */
+export const secondsIn = (render) => { const of = drawnOf(render); return (insert) => of(insert).reduce((sum, d) => sum + d.seconds, 0); };
+/** raisedIn(render) -> (insert) -> whether it stands above him there, though he hung it beside him. */
+export const raisedIn = (render) => { const of = drawnOf(render); return (insert) => of(insert).some((d) => d.place !== insert.file.place); };
 /** drawnIn(render) -> (insert) -> whether it shows it at all. */
 export const drawnIn = (render) => { const seconds = secondsIn(render); return (insert) => seconds(insert) > 0; };
 

@@ -164,6 +164,8 @@ test('the checks of the walk, made by the server itself', () => {
 test('a passed check says what was looked at and no more', () => {
   assert.equal(passedText({ id: 'demo.present', detail: 'No demo required for this format.' }), 'No demo is needed here');
   assert.equal(passedText({ id: 'demo.present', detail: '2 real recording/screenshot scene(s).' }), 'A real demo is included');
+  assert.equal(passedText({ id: 'edit.over_words', detail: '2 in this video.' }), 'Your clips and pictures over your words are in the video');
+  assert.match(passedText({ id: 'edit.over_words', detail: '2 in this video. A print stands above you, because your face was not found.' }), /are in the video\. A print stands above you, because your face was not found$/);
   assert.equal(CHECK_NAMES['critic.story'], 'Every line you kept is in the video');
   assert.equal(CHECK_NAMES['video.duration'], 'The length is inside your own target');
 });
