@@ -114,7 +114,7 @@ function date(w, i) {
 }
 
 const plain = (w) => w.slice(headOf(w).length, tailOf(w) ? -tailOf(w).length : undefined).replace(/['’]s$/, '');
-const isCapital = (w) => /^[^\p{L}]*\p{Lu}/u.test(w) && !isCommon(w);
+export const isCapital = (w) => /^[^\p{L}]*\p{Lu}/u.test(w) && !isCommon(w);
 
 /** What he typed, for the rules: { names: capital words, also two or more in a row, typed: every word of four letters or more }. */
 function typedWords(texts) {
@@ -174,6 +174,10 @@ function chat(w, i) {
   return right && right !== bare(w[i].text) ? { n: 1, texts: [dressed(cased(right, w[i]), w[i])] } : null;
 }
 
+/** Does `heard` stand in what he typed for this video, or sound just like a name in it that is not `right`? Then that wins over a pair of another video. */
+const typedWins = (own, heard, right) => [...own.names, ...own.typed].some((name) => phrase(name) !== phrase(right)
+  && (phrase(name) === phrase(heard) || sameEar(ear(name.replaceAll(' ', '')), ear(heard.replaceAll(' ', '')))));
+
 /** Pairs he taught: { heard phrase -> right }; one heard phrase with two answers is left out (it is asked). */
 export function pairMap(pairs) {
   const all = new Map();
@@ -206,7 +210,7 @@ export function finishWords(words, { typed = [], pairs = [], kept = [] } = {}) {
   const stays = new Set(kept.map(phrase));
   const known = [...new Set([...own.names, ...NAMES])].map((name) => ({ ...soundOf(name), own: !NAMES.includes(name) }));
   const typedKnown = own.typed.map(soundOf);
-  const map = pairMap(pairs);
+  const map = pairMap(pairs.filter(({ heard, right }) => !typedWins(own, heard, right)));
   // What he put back stays as heard, whatever rule would change it.
   const guarded = (rule) => (w, i) => { const hit = rule(w, i); return hit && stays.has(phrase(heardOf(w.slice(i, i + hit.n)))) ? null : hit; };
   const rules = [

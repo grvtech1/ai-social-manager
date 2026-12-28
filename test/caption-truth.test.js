@@ -142,8 +142,8 @@ test('his pair is used for the next recording; two answers are asked, not guesse
   removePair(v.db, wordPairs(v.db)[1].id);
   assert.equal(hear(), 'ye Nimbura hai');
   assert.throws(() => removePair(v.db, 'wfx_none'), /not found/i);
-  learnWords(v.db, v.contentId, { again: [{ from: 'Nimbura', right: 'NimBura One' }] });
-  assert.deepEqual(pairsOf(v.db), [['nimbora', 'NimBura One']], 'his own correction corrected takes its place');
+  learnWords(v.db, v.contentId, { again: [{ from: 'Nimbura', right: 'NimBoora' }] });
+  assert.deepEqual(pairsOf(v.db), [['nimbora', 'NimBoora']], 'his own correction corrected takes its place');
 });
 
 test('a number that gets a unit is not the same number, and a bare number teaches nothing', () => {
