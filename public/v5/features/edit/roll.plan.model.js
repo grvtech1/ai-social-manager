@@ -148,11 +148,3 @@ export function readableEditor(editor, roll, pkg) {
   const captions = editor?.captionLines?.lines ? { captionLines: { ...editor.captionLines, lines: editor.captionLines.lines.map(caption) } } : {};
   return { ...editor, ...(editor?.insertNotes ? { insertNotes } : {}), ...captions };
 }
-
-/**
- * The caption rows with each sentence's point split where the video changes piece, so no caption runs over two takes
- * (cap.cues.js joins the sentences of one point; the point is what stands before the last ':').
- */
-export const capRows = (rows, doc, roll) => rows.map((r) => ({
-  ...r, id: `${r.id.slice(0, r.id.lastIndexOf(':'))}/${roll.pieceAt(doc.words[doc.lines[r.k].words[0]].start)}:${r.k}`,
-}));

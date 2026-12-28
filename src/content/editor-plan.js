@@ -3,6 +3,7 @@
 import { getItem, getVersion } from './store.js';
 import { draftAsIs } from './edit-drafts.js';
 import { LINES_ENGINE, planStoryJoin } from './story-plan.js';
+import { shownWords } from './caption-words.js';
 import { withPauseRule } from './pause-rule.js';
 import { withoutEmptyPoints } from './empty-points.js';
 import { takesOf } from './takes-job.js';
@@ -38,8 +39,8 @@ function piecesOf({ segments, speed }) {
   });
 }
 
-/** The join's plan as the page is told it: { seconds, pace, takes, pieces, lines: [{ id, start, end }] }. All times but in and out are seconds of the video. */
-export const planTold = (edit) => ({ seconds: edit.seconds, pace: edit.speed, takes: wordsByTake(edit.places), pieces: piecesOf(edit), lines: edit.lines.map(({ id, start, end }) => ({ id, start, end })) });
+/** The join's plan as the page is told it: { seconds, pace, takes, pieces, lines: [{ id, start, end, shown? }] }. All times but in and out are seconds of the video. shown: shownWords() */
+export const planTold = (edit, shown = {}) => ({ seconds: edit.seconds, pace: edit.speed, takes: wordsByTake(edit.places), pieces: piecesOf(edit), lines: edit.lines.map(({ id, start, end }) => ({ id, start, end, ...(shown[id] ? { shown: shown[id] } : {}) })) });
 
 /** The plan of the draft as it stands: { rev, ...planTold }, or { rev, why } in the join's own words when it cannot be joined as it is. */
 export async function editorPlan({ db, settings, contentId, ...stubs }) {
@@ -50,8 +51,8 @@ export async function editorPlan({ db, settings, contentId, ...stubs }) {
   const pkg = withoutEmptyPoints(draft.package); // as it is saved: a point he cut all of is not in the video
   const idOf = new Map(pkg.takePlan.lines.map((l, i) => [l.id, draft.package.takePlan.lines[i].id])); // the names his draft has for them
   try {
-    const { edit } = await planOf({ db, settings, contentId, pkg, version: getVersion(db, draft.baseVersionId), ...stubs });
-    const told = planTold(edit);
+    const plan = await planOf({ db, settings, contentId, pkg, version: getVersion(db, draft.baseVersionId), ...stubs });
+    const told = planTold(plan.edit, shownWords(db, pkg, plan));
     return { rev: draft.rev, ...told, lines: told.lines.map((l) => ({ ...l, id: idOf.get(l.id) })) };
   } catch (err) {
     if (err instanceof AppError && err.code === 'validation_failed') return { rev: draft.rev, why: err.message };

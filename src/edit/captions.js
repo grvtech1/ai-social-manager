@@ -136,6 +136,11 @@ export function onScreenWords({ scenes, lines, words }) {
   });
 }
 
+/** Sentence by sentence, the words the captions show, timed in the joined clip: [{ id, words }], as onScreenWords and heardCaptionWords have them. */
+export const shownLines = ({ scenes, lines, words }) => lines.map((l) => ({
+  id: l.id, words: timedLines({ scenes: scenes.filter((s) => s.id === l.sceneId), lines: [l], words, onScreen: true }).flatMap((point) => point ?? []).flatMap((x) => x.words),
+}));
+
 /** What the captions show of words timed another way (what he was heard saying): the sentences he changed are put in their stretch. */
 export const withChanged = (words, changed = []) => (changed.length
   ? [...words.filter((w) => !changed.some((c) => (w.start + w.end) / 2 >= c.start && (w.start + w.end) / 2 < c.end)), ...changed.flatMap((c) => c.words)].sort((a, b) => a.start - b.start)

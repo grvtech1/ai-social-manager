@@ -1,6 +1,6 @@
 // Where the captions' words meet the app, for a clip joined line by line: its lines (what he cut is marked by the join,
 // or worked out here from the version's take plan for a clip joined before the join did that) and the script.
-import { heardCaptionWords, onScreenWords } from '../edit/captions.js';
+import { heardCaptionWords, onScreenWords, shownLines } from '../edit/captions.js';
 import { markUnsaid } from '../edit/cut-captions.js';
 import { savedTranscript } from '../media/transcript.js';
 import { parseJson } from '../core/util.js';
@@ -42,6 +42,17 @@ export function joinedCaptionWords({ db, pkg, joinedFrom, words }) {
   const everyWord = cut ? heardCaptionWords({ scenes: pkg.scenes, lines: lines.map(({ unsaid: _u, ...l }) => l), words }) : null;
   const onScreen = lines.some((l) => l.caption || l.shift) ? onScreenWords({ scenes: pkg.scenes, lines, words }) : null;
   return { words: heardCaptionWords({ scenes: pkg.scenes, lines, words }), lines, cut, everyWord, onScreen };
+}
+
+/**
+ * The words the video shows of each sentence, for the player of the Edit screen: { line id: { text, words: [[text, start, end]] } }, in seconds of the
+ * video. text: the caption they were made for (captionLinesFor). plan: the join's (planStoryJoin); wordsByTake: the takes' saved words.
+ */
+export function shownWords(db, pkg, { edit, geometry }, wordsByTake = keptTakeWords(db, pkg)) {
+  const lines = markedLines(db, pkg, { ...geometry, lines: edit.lines });
+  const textOf = new Map((captionLinesFor(pkg, wordsByTake)?.lines ?? []).map((l) => [l.id, l.text]));
+  return Object.fromEntries(shownLines({ scenes: pkg.scenes, lines, words: edit.words })
+    .map(({ id, words }) => [id, { text: textOf.get(id), words: words.map((w) => [w.text, w.start, w.end]) }]));
 }
 
 /** What each sentence of a draft shows on screen (captionLinesFor), with the saved words of the takes it is on. */

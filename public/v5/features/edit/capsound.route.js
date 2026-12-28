@@ -12,7 +12,6 @@ import { focusKey, focusTarget } from './controls.model.js';
 import { captionRows, captionStyle, hideCommand, lineCommand, shiftCommand, shiftWords, sizeCommand, slipsOf } from './cap.model.js';
 import { captionCues, onSeam } from './cap.cues.js';
 import { insertSpans, takeTime, videoTime } from './clock.model.js';
-import { capRows } from './roll.plan.model.js';
 import { captionsLine, captionsPanel, onScreenView } from './cap.view.js';
 import { captionSpot } from './cap.sample.js';
 import { createCaptionStage, createMeasure } from './cap.stage.js';
@@ -56,7 +55,7 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     const rows = captionRows(doc, s.captionLines, { heard });
     const spot = captionSpot(s.pkg, settings(), s.raw.editor?.captionFace);
     const letters = { width: (text) => measure(text, look.size), room: spot.room };
-    const spoken = captionCues(doc, s.take?.roll ? capRows(rows, doc, s.take.roll) : rows, look, { clock, ...letters });
+    const spoken = captionCues(doc, rows, look, { clock, ...letters });
     const spans = up.flatMap(({ insert, bottom, hold = [0, 0] }) => insertSpans(doc, clock, insert).map(({ from, to }, i, all) => [from, to, bottom, [i ? 0 : hold[0], i < all.length - 1 ? 0 : hold[1]]]));
     const cues = spans.length ? onSeam(spoken, spans, { look, ...letters }) : spoken;
     known = { doc, clock, editor: s.raw.editor, seam, look, rows, unused: s.captionLines?.unused ?? [], cues, inVideo: videoTime(clock), spot };

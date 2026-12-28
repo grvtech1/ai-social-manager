@@ -47,6 +47,7 @@ export function planClock(plan, doc, roll = null) {
   return Object.freeze({
     starts: times('starts'), ends: times('ends'), end: plan.seconds, pace: plan.pace,
     rates: Object.freeze(doc.words.map((w) => w.speed || plan.pace)), pieces: Object.freeze(pieces.map((p) => Object.freeze(p))),
+    shown: new Map(plan.lines.map((l) => [l.id, l.shown])), // the words of the video's captions, sentence by sentence (cap.cues.js)
   });
 }
 
