@@ -33,6 +33,8 @@ const MIDDLE = ['notes dekhkar', 'plan bana lo', 'saaf bolkar', 'thoda ruk kar',
 const END = ['phir sab aasaan hai.', 'sab theek chalta hai.', 'bas itna hi karna.', 'time bach jata hai.', 'dekhne wala samjhe.'];
 const sentence = (n) => `${START[n % START.length]} ${n % 5 === 2 ? 'umm ' : ''}${MIDDLE[(n * 3) % MIDDLE.length]} ${n % 7 === 3 ? 'matlab ' : ''}${END[(n * 7) % END.length]}`;
 const talk = (count) => wordsOf(Array.from({ length: count }, (_, n) => [sentence(n), 0.6]));
+/** When something is heard, for FFmpeg: a sound for each sentence, quiet between them (on one sound without a break the join finds no place to cut). */
+const heard = (words) => words.filter((w, i) => !i || words[i - 1].text.endsWith('.')).map((first) => `between(t,${first.start.toFixed(2)},${words.find((w) => w.start >= first.start && w.text.endsWith('.')).end.toFixed(2)})`).join('+');
 const SHORT = talk(8);
 const LONG = talk(60);
 // The app turns a recording into at most 200 sentences in 10 parts of up to 400 characters (src/content/recording-package.js): 60 short sentences stay far inside that.
@@ -137,7 +139,7 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     const make = async (name, words) => {
       const seconds = Math.ceil(words.at(-1).end + 1);
       const file = path.join(paths.uploads, `edit-instant-${name}.mp4`);
-      await ffmpeg(['-y', '-v', 'error', '-f', 'lavfi', '-i', `testsrc2=s=180x320:r=10:d=${seconds}`, '-f', 'lavfi', '-i', `sine=frequency=220:sample_rate=16000:d=${seconds}`, '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '38', '-c:a', 'aac', '-b:a', '24k', '-shortest', file]);
+      await ffmpeg(['-y', '-v', 'error', '-f', 'lavfi', '-i', `testsrc2=s=180x320:r=10:d=${seconds}`, '-f', 'lavfi', '-i', `aevalsrc='0.4*sin(2*PI*220*t)*(${heard(words)})':s=16000:d=${seconds}`, '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '38', '-c:a', 'aac', '-b:a', '24k', '-shortest', file]);
       return { file, seconds };
     };
     const video = (title, words, made) => {
@@ -375,7 +377,7 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     const i = await evalJs('[...document.querySelectorAll(".ln:not(.retake):not(.dropped) button.w:not(.cut)")].map((b) => Number(b.dataset.w)).find((n) => [1, 2, 3].every((k) => document.querySelector(`.ln:not(.retake):not(.dropped) button.w:not(.cut)[data-w="${n + k}"]`)))');
     await click(`[data-w="${i + 2}"]`);
     await wait('document.querySelector(".saved").innerText.includes("Saved in your draft")');
-    // Where the video leaves his recording for the cut word is the join's to say (this take hums all the time, so there is no quiet to cut in).
+    // Where the video leaves his recording for the cut word is the join's to say.
     await wait(`fetch('/api/content/${ids.long2}/editor/plan').then((r) => r.json()).then((r) => r.data.takes[0].starts[${i + 2}] === null)`);
     await wait('!document.getElementById("e-vt").textContent.includes("about")');
     const { pieces } = await evalJs(`fetch('/api/content/${ids.long2}/editor/plan').then((r) => r.json()).then((r) => r.data)`);
