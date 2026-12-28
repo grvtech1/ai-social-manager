@@ -82,6 +82,7 @@ export async function mount(view, route) {
   const handle = {
     reveal,
     calls,
+    from: route.params?.from,
     gone: () => gone,
     get: () => state,
     set,

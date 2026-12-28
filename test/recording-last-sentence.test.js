@@ -1,42 +1,25 @@
 // Nothing in his recording is uncuttable but the last sentence of the video: the commands of the Edit screen, his saved draft, the version made from it, the
 // plan of the joined video and the quality checks, with the app's own functions. A video from a script keeps every point it has. Made-up sentences only.
-import { freshDb, settingsFor } from './helpers.js';
+import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { forScreen } from '../src/content/caption-anchor-context.js';
-import { applyEditorDraft, commandEditorDraft, commandsEditorDraft, getEditorDraft, undoEditorDraft } from '../src/content/edit-drafts.js';
+import { commandsEditorDraft, undoEditorDraft } from '../src/content/edit-drafts.js';
 import { applyEditorCommand } from '../src/content/edit-project.js';
 import { windowRequest } from '../src/content/editor-window-preview.js';
 import { overChoices } from '../src/content/over-files.js';
 import { PLACE_WORDS } from '../src/content/over-words.js';
 import { validatePackage } from '../src/content/package-schema.js';
-import { createRecording, startRecordingEdit } from '../src/content/recording-start.js';
-import { currentVersion } from '../src/content/store.js';
 import { planStoryJoin } from '../src/content/story-plan.js';
 import { takesOf } from '../src/content/takes-job.js';
 import { savedTranscript } from '../src/media/transcript.js';
 import { contentChecks } from '../src/qc/checks.js';
 import { recordingChecks } from '../src/qc/recording-facts.js';
-import { addTake, madeSentences } from './first-edit-db-helpers.js';
 import { baseProject } from './edit-diff-helpers.js';
 import { addFile, over } from './over-words-fixture.js';
-import { shape } from './recording-points-helpers.js';
+import { recorded, shape } from './recording-points-helpers.js';
 import { scanOf } from './room-fixture.js';
 
-const KEEP = { use: true, reason: null, sameAs: null };
-/** His recording in a database, with its first edit made: five takes, each a point of two sentences. */
-function recorded() {
-  const db = freshDb();
-  const settings = settingsFor(db, { aiEdit: { firstEdit: 'all' } });
-  const { contentId: id } = createRecording(db, settings, { title: 'Water your plants', language: 'en' });
-  const said = madeSentences(10, 7, 18);
-  for (let i = 0; i < 5; i += 1) addTake(db, id, said.slice(2 * i, 2 * i + 2));
-  startRecordingEdit(db, id, () => {}, { answer: said.map(() => KEEP) });
-  const draft = () => getEditorDraft(db, id);
-  const send = (command) => commandEditorDraft(db, id, draft().rev, command);
-  const cut = (...lineIds) => send({ type: 'lines.decision', lineIds, decision: 'drop' });
-  return { db, settings, id, said, draft, send, cut, version: () => currentVersion(db, id), save: () => applyEditorDraft(db, settings, id, draft().rev) };
-}
 const status = (pkg) => pkg.takePlan.lines.map((l) => l.status);
 const refusal = (run) => { try { run(); } catch (err) { return { status: err.status, message: err.message, details: err.details }; } return null; };
 

@@ -1,5 +1,5 @@
 // What a press starts on "Show a web page": take a picture, open it, show three frames, put it on the line. `page` is the
-// screen's own handle: { calls, get(), set(patch), setUi(patch), done(), gone() }. A refusal changes no part of his draft.
+// screen's own handle: { calls, from (the screen he came from), get(), set(patch), setUi(patch), done(), gone() }. A refusal changes no part of his draft.
 import { PAGECARD as W } from '../../strings/en.pagecard.js';
 import { bodyOf, fitWords, frameBlock, namedFor, needsLook, putBlock, screenOf, signOf, withPicture } from './page.model.js';
 
@@ -99,7 +99,8 @@ export function createActions(page) {
         draft = Object.freeze({ ...draft, asset: Object.freeze({ ...draft.asset, privacy_checked: 1 }) });
         page.set({ draft });
       }
-      await page.calls.put(screen.id, { ...bodyOf(screen, draft), versionId: screen.versionId });
+      // in the middle of an edit no video is made yet: Next makes it there, with the cuts he has not saved
+      await page.calls.put(screen.id, { ...bodyOf(screen, draft), versionId: screen.versionId, ...(page.from === 'edit' ? { later: true } : {}) });
       if (!page.gone()) page.done();
     } catch (err) {
       if (page.gone()) return;

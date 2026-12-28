@@ -97,12 +97,16 @@ export function assertUnchanged(db, contentId, versionId, message) {
   if (item.current_version_id !== versionId) throw conflict(message);
 }
 
-/** Store `pkg` as a new version and render it, or hold it while his recording is missing or its picture plan is not approved. */
-export function saveAndRender(db, settings, contentId, pkg, note, { limits = null } = {}) {
+/**
+ * Store `pkg` as a new version and render it, or hold it while his recording is missing or its picture plan is not approved. `later`: he is in the
+ * middle of an edit, so the video is made when he presses Next there.
+ */
+export function saveAndRender(db, settings, contentId, pkg, note, { limits = null, later = false } = {}) {
   assertNotFinished(db, contentId);
   const v = addVersion(db, contentId, pkg, { createdBy: 'owner', note, actor: 'owner' });
   const wait = holdIfWaiting(db, settings, contentId);
   if (wait) return { versionNo: v.version_no, waitingFor: wait, ...(wait === PLAN_WAIT ? { heldForPlan: true } : {}) };
+  if (later) return { versionNo: v.version_no };
   enqueue(db, { type: 'content.render', payload: { contentId, chain: true, ...(limits ?? {}) }, idempotencyKey: `render:${v.id}`, maxAttempts: 2 });
   return { versionNo: v.version_no, queued: true };
 }
@@ -281,7 +285,7 @@ export function setSceneClip(db, settings, contentId, { sceneId, kind, assetId =
  * highlight must be on the captured page (checked against its word map, so a line that is not
  * there is named now, not discovered in a render). A demo point may show a page: it is real.
  */
-export function setScenePage(db, settings, contentId, { sceneId, assetId, page, show = null }) {
+export function setScenePage(db, settings, contentId, { sceneId, assetId, page, show = null, later = false }) {
   const pkg = editablePackage(db, contentId);
   const scene = pkg.scenes.find((s) => s.id === sceneId);
   if (!scene) throw notFound('Scene');
@@ -304,7 +308,7 @@ export function setScenePage(db, settings, contentId, { sceneId, assetId, page, 
   const checked = validatePackage(next);
   if (!checked.ok) throw invalid(`The page clip does not fit this point: ${checked.issues.map((i) => i.message).join('; ')}`);
   if (samePlan(pkg, next)) return { unchanged: true };
-  const saved = saveAndRender(db, settings, contentId, markOwn(next, sceneId, 'page'), `Scene ${pkg.scenes.indexOf(scene) + 1}: real web page`);
+  const saved = saveAndRender(db, settings, contentId, markOwn(next, sceneId, 'page'), `Scene ${pkg.scenes.indexOf(scene) + 1}: real web page`, { later });
   noteChange(db, contentId, pkg, sceneId, 'page', show);
   return saved;
 }

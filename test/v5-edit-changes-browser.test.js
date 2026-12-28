@@ -206,11 +206,12 @@ describe('v5 Edit: what changed, one speed, and the ways out of a sentence, in t
       await noSideways(width);
       await click('[data-cs="close"]');
 
-      // the list was saved above, so the draft holds changes: the page waits for Next
+      // the draft holds changes that no version has: the page is one press away all the same
       await click('[data-goline="1"]');
       await wait(`${q('.edock .dock-way')} !== null`);
       const ways = await evalJs('[...document.querySelectorAll(".edock .dock-way")].map((e) => [e.tagName, e.textContent, e.getAttribute("href") ?? ""])');
-      assert.deepEqual(ways, [['SPAN', 'Show a web page: press Next first, it saves your changes', '']]);
+      assert.deepEqual(ways.map((w) => w.slice(0, 2)), [['A', 'Show a web page']]);
+      assert.match(ways[0][2], /^#\/page\/.+\?from=edit$/);
       await evalJs(`${q('.edock')}.scrollIntoView({ block: 'center' })`);
       await shoot(`changes-dock-${width}`);
       await noSideways(width);

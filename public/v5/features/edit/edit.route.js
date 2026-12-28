@@ -197,7 +197,7 @@ export async function mount(view, route) {
   const dockAt = () => (ui.dockOpen ? dockLine(doc, selected()) : null);
   const afterOf = () => {
     const k = dockAt();
-    const out = k === null ? {} : { [k]: String(dockView({ doc, selected: selected(), notes: s.draft.insertNotes, fxNotes: fx.notes(), over: { marks: ov.marks(), cards: s.raw.settings?.production?.editorCards === true }, onScreen: cs.dock(k), video: { id: s.id, lines: s.pkg?.takePlan?.lines, unsaved: s.draft.dirty || pending.length > 0 } })) };
+    const out = k === null ? {} : { [k]: String(dockView({ doc, selected: selected(), notes: s.draft.insertNotes, fxNotes: fx.notes(), over: { marks: ov.marks(), cards: s.raw.settings?.production?.editorCards === true }, onScreen: cs.dock(k), video: { id: s.id, lines: s.pkg?.takePlan?.lines } })) };
     const strip = cut.strip();
     return strip ? { ...out, [strip.k ?? 'top']: `${strip.markup}${out[strip.k] ?? ''}` } : out;
   };
