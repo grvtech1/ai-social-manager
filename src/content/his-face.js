@@ -10,7 +10,7 @@ const COVERS = 'A stamp, a tag or a print could cover it, so choose something el
 /** Said to him where he wants one of those. */
 export const FACE_WHY = Object.freeze({
   looking: 'The app is looking for your face in this take first. This can take a few minutes.',
-  again: 'The app could not finish its search for your face. It tries again tomorrow, when you open this page.',
+  again: 'The app could not finish its search for your face. It tries again after a day, when you open this page.',
   not_found: `The app could not find your face in this take. ${COVERS}, or record again with your whole face in the picture.`,
   no_tool: `This computer has no tool that finds your face. ${COVERS}.`,
 });
@@ -23,8 +23,8 @@ export function faceState(db, contentId, pkg, { can = Boolean(facePython()) } = 
   if (headIn(db, withHisTakes(pkg))) return { state: 'measured' };
   const job = db.get("SELECT id, status, created_at, result_json FROM jobs WHERE type = 'takes.face' AND json_extract(payload_json, '$.contentId') = ? ORDER BY created_at DESC, rowid DESC LIMIT 1", contentId);
   if (job && ['queued', 'running', 'paused'].includes(job.status)) return { state: 'looking', job: job.id, why: FACE_WHY.looking };
-  const { scanned = 0, failed = 0 } = parseJson(job?.result_json, null) ?? {};
-  const looked = job?.status === 'succeeded' && (scanned > 0 || !failed) ? job.created_at : ''; // one that broke off or could read no take has not looked
+  const { failed = 0 } = parseJson(job?.result_json, null) ?? {};
+  const looked = job?.status === 'succeeded' && !failed ? job.created_at : ''; // one that broke off or could not read every take has not looked
   const tried = job && Date.parse(job.created_at) > Date.now() - AGAIN_AFTER ? job.created_at : looked;
   const takes = db.all("SELECT meta_json, created_at FROM assets WHERE kind = 'take_video' AND content_id = ?", contentId);
   const newSince = (time) => takes.some((take) => !parseJson(take.meta_json, {}).takeFace && time < take.created_at);

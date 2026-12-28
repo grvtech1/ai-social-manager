@@ -1,5 +1,5 @@
 import './helpers.js';
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { inflateSync } from 'node:zlib';
 import { freshDb, settingsFor } from './helpers.js';
@@ -12,19 +12,19 @@ import { createRouter } from '../src/web/http.js';
 import { pageFrameFor } from '../src/media/page-motion.js';
 import { splitFrame } from '../src/media/slides.js';
 import { createMotionCard } from '../src/media/motion-cards.js';
-import { motionSpecFor } from '../src/media/render.js';
+import { motionSpecFor, splitFrameOf } from '../src/media/render.js';
 import { styleOfSettings, withCardStyle } from '../src/media/card-style.js';
 import { nowIso } from '../src/core/util.js';
 import { pointToMotionArea, motionAreaToPoint } from '../public/js/views/studio-motion-canvas.js';
 
-function fixture({ presenter = 'none', order = 'faceTop' } = {}) {
+function fixture({ presenter = 'none', order = 'faceTop', layout = 'face' } = {}) {
   const db = freshDb('motion-canvas');
   const settings = settingsFor(db, { production: { voice: { provider: 'sapi' } }, presenter: { cameraLayout: 'face' } });
   const item = createContentItem(db, { title: 'Motion draft', series: 'ai-in-30', pillar: 'tutorial' });
   const source = packageFromIdea(getIdea('token-basics'), settings);
   const sceneId = source.scenes[1].id;
   const scenes = source.scenes.map((s, i) => i === 1 ? { ...s, visual: { type: 'stat', value: '42', label: 'Useful count' }, broll: { kind: 'motion', motion: { type: 'big', value: '42' } }, ...(presenter !== 'none' ? { layout: 'split' } : {}) } : s);
-  const pkg = { ...source, scenes, presenter: { mode: presenter, assetId: presenter === 'none' ? null : 'presenter_fixture', focusY: 0.4, layout: 'face', splitOrder: order } };
+  const pkg = { ...source, scenes, presenter: { mode: presenter, assetId: presenter === 'none' ? null : 'presenter_fixture', focusY: 0.4, layout, splitOrder: order } };
   const version = addVersion(db, item.id, pkg, { createdBy: 'test' });
   const draft = getEditorDraft(db, item.id);
   return { db, settings, item, version, draft, sceneId };
@@ -77,6 +77,24 @@ for (const order of ['faceTop', 'clipTop']) test(`split ${order} card uses clip-
   const at = motionAreaToPoint(0.75, 0.3, rect, result.view.frame, result.view.area);
   const mapped = pointToMotionArea(at.x, at.y, rect, result.view.frame, result.view.area);
   assert.ok(Math.abs(mapped.x - 0.75) < 1e-12 && Math.abs(mapped.y - 0.3) < 1e-12);
+});
+
+test('a split video with his head measured: the card is drawn in the frame of the video, and the seam is chosen once', () => {
+  const { db, settings, item, draft, sceneId } = fixture({ presenter: 'camera', order: 'clipTop', layout: 'split' });
+  db.run("INSERT INTO assets (id, kind, path, origin, usage_rights, meta_json, created_at) VALUES ('presenter_fixture', 'presenter_video', 'made-up.mp4', 'user_upload', 'owned', ?, '2026-01-01')",
+    JSON.stringify({ head: { headTop: 0.25, faceY: 0.44, neck: 0.64 } }));
+  const pkg = draft.project.package;
+  const resolved = withCardStyle(settings, pkg);
+  const looks = (work) => { const get = mock.method(db, 'get'); try { return { out: work(), n: get.mock.calls.filter((c) => c.arguments[1] === 'presenter_fixture').length }; } finally { get.mock.restore(); } };
+  const { out: frame, n } = looks(() => splitFrameOf(db, resolved, pkg));
+  const { out: result, n: asked } = looks(() => editorMotionPreview(db, settings, item.id, sceneId, { rev: draft.rev, at: 0.4 }));
+  const { spec, sources } = motionSpecFor(pkg.scenes.find((s) => s.id === sceneId), pkg);
+  const geometry = pageFrameFor(resolved, { full: false, splitF: frame });
+  const card = createMotionCard({ spec, duration: result.view.durationEstimate, frame: geometry, style: styleOfSettings(resolved), cardSeed: 1, sources, control: result.view.control });
+  assert.notEqual(frame.seamY, splitFrame(resolved, 'clipTop').seamY, 'his head moves the seam');
+  assert.deepEqual([result.view.frame, result.view.area], [{ w: 1080, h: frame.clipH }, card.area]);
+  assert.ok(result.frameAt().equals(card.frameAt(0.4)), 'the same picture');
+  assert.equal(asked, n);
 });
 
 test('preview rejects stale revisions, stale versions, non-motion and hidden opening cards', () => {

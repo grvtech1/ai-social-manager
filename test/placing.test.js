@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, settingsFor } from './helpers.js';
 import { newId, nowIso } from '../src/core/util.js';
-import { forSketch, headIn, placing, scanOwnClip } from '../src/media/his-place.js';
+import { forSketch, headIn, headInSplit, placing, scanOwnClip } from '../src/media/his-place.js';
 import { fileRender, overWorld } from './over-words-fixture.js';
 
 const SIZE = { iw: 1080, ih: 1920 };
@@ -50,7 +50,7 @@ test('a clip that was not joined from takes is scanned once and keeps its scan; 
   asset(db, 'clip', 'presenter_video', { transcript: null });
   asset(db, 'cloud', 'presenter_video', { joinedFrom: {}, head: { faceY: 0.4, headTop: 0.25, neck: 0.5 } });
   let scans = 0;
-  const once = async () => { scans += 1; return scan(0.45); };
+  const once = async () => { scans += 1; return { width: 360, height: 640, ...scan(0.45) }; };
   const pkg = video({ assetId: 'clip' }, plan(['take_gone', 0, 5]));
   assert.equal(headIn(db, pkg), null);
   await scanOwnClip(db, pkg, { scan: once });
@@ -69,6 +69,20 @@ test('a clip that was not joined from takes is scanned once and keeps its scan; 
   const notes = JSON.parse(db.get("SELECT meta_json FROM assets WHERE id = 'slow'").meta_json);
   assert.equal(notes.transcript, 'heard meanwhile', 'what was written while it was looked at stays');
   assert.ok(notes.takeFace);
+});
+
+test('a clip scanned before the app kept the size of its picture is looked at once more for that; what was measured stays', async () => {
+  const db = freshDb();
+  asset(db, 'wide', 'presenter_video', { takeFace: scan(0.45) });
+  const pkg = video({ assetId: 'wide' });
+  assert.notEqual(headInSplit(db, pkg), null);
+  let scans = 0;
+  const sized = async () => { scans += 1; return { width: 1920, height: 1080, ...scan(0.3) }; };
+  await scanOwnClip(db, pkg, { scan: sized });
+  await scanOwnClip(db, pkg, { scan: sized });
+  assert.equal(scans, 1);
+  assert.equal(headInSplit(db, pkg), null, 'a wide picture: the seam stays where it was');
+  assert.equal(headIn(db, pkg).faceY, 0.45);
 });
 
 test('his text cards bring him down while the next render draws them; an approved video keeps the place that its own finished video has', () => {

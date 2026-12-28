@@ -48,15 +48,15 @@ test('a search that broke off or could read no take is made again by itself once
   job(w, 'failed', hours(1));
   const ended = (status, result, at) => w.db.run('UPDATE jobs SET status = ?, result_json = ?, created_at = ?', status, result && JSON.stringify(result), at);
   w.db.run("UPDATE assets SET created_at = ? WHERE kind = 'take_video'", hours(48));
-  for (const [status, result] of [['failed', null], ['cancelled', null], ['succeeded', { scanned: 0, failed: 2 }]]) {
+  for (const [status, result] of [['failed', null], ['cancelled', null], ['succeeded', { scanned: 0, failed: 2 }], ['succeeded', { scanned: 1, failed: 1 }]]) {
     ended(status, result, hours(1));
     assert.deepEqual(state(w), { state: 'not_found', why: FACE_WHY.again }, `${status}: not again today`);
     assert.equal(state(w, false).state, 'no_tool');
     ended(status, result, hours(25));
     assert.deepEqual(state(w), { state: 'can', why: FACE_WHY.looking }, `${status}: once more the next day`);
   }
-  ended('succeeded', { scanned: 1, failed: 1 }, hours(25));
-  assert.deepEqual(state(w), { state: 'not_found', why: FACE_WHY.not_found }, 'one damaged take next to a good one: it looked');
+  ended('succeeded', { scanned: 2, failed: 0 }, hours(25));
+  assert.deepEqual(state(w), { state: 'not_found', why: FACE_WHY.not_found }, 'every take was read: it looked');
   ended('failed', null, hours(1));
   w.db.run("UPDATE assets SET created_at = ? WHERE id = 'tk_b'", hours(0));
   assert.equal(state(w).state, 'can', 'a take that came since then is looked at now');

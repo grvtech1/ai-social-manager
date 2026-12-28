@@ -34,16 +34,17 @@ export function headIn(db, pkg, clip = rowOf(db, pkg.presenter?.assetId)) {
   return headOver([{ scan: notes.takeFace, start: 0, end: Infinity }]);
 }
 
-/** A clip that was not joined from takes is scanned once, as the takes are (takes-job.js), and keeps its scan. Without the Python of the covers nothing happens. */
+/** A clip that was not joined from takes is scanned once, as the takes are (takes-job.js), and keeps its scan; one from before a scan kept the size of the picture is
+ * made once more, for the size alone. Without the Python of the covers nothing happens. */
 export async function scanOwnClip(db, pkg, { log = () => {}, scan = scanTakeFace } = {}) {
   const clip = rowOf(db, pkg.presenter?.assetId);
   const notes = notesOf(clip);
-  if (!clip || notes.joinedFrom || notes.takeFace || notes.head) return;
+  if (!clip || notes.joinedFrom || notes.takeFace?.width || notes.head) return;
   const takeFace = await scan(clip.path, SPARSE).catch((err) => {
     log(`your face could not be measured in this clip (${String(err.message).slice(0, 160)})`, null, 'warn');
     return null;
   });
-  if (takeFace) db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...notesOf(rowOf(db, clip.id)), takeFace }), clip.id);
+  if (takeFace) db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...notesOf(rowOf(db, clip.id)), takeFace: { ...takeFace, ...notes.takeFace } }), clip.id);
 }
 
 const cutsOut = () => matteEngine() === 'rvm' || matteModelReady() || process.env.ASM_NO_MODEL_DOWNLOADS !== '1';
