@@ -13,6 +13,7 @@ import { getEditorDraft } from './edit-drafts.js';
 import { withHisTakes } from './editor-source.js';
 import { withPauseRule } from './pause-rule.js';
 import { withoutEmptyPoints } from './empty-points.js';
+import { isRecordingOrigin } from './recording-origin.js';
 import { LINES_ENGINE, planStoryJoin, storedGeometry } from './story-plan.js';
 import { takesOf } from './takes-job.js';
 import { rangeSettings } from './editor-range-preview.js';
@@ -68,6 +69,8 @@ const footageKey = (settings, pkg) => (footageState(settings, pkg) ? { footageV:
 
 /** In a section key only when his files stand over his words in it. */
 const overKey = (over) => (over ? { over } : {});
+/** His own recording: never a section kept from before its title and pop-ups changed (render.js fingerprintFixes ownLook). */
+const ownLook = (pkg) => (isRecordingOrigin(pkg) ? { ownLook: 1 } : {});
 
 /** The draft he has open (`rev`) as { pkg: the package its video is made of, nameOf: what a sentence of the draft is called in it }, when it is a recording made from takes; else a 409. */
 function recordingDraft(db, contentId, rev) {
@@ -108,7 +111,7 @@ export function windowRequest(db, settings, contentId, { rev, from, line, until,
   const cards = insertDrawState({ db, settings, version, pkg, clip: null }) !== null;
   const over = overState({ db, version, pkg, draft: true });
   // With word cuts: never the preview kept before the captions left cut words out. Without them the key is as it was.
-  const requestKey = sha256(canonicalJson({ v: WINDOW_PREVIEW_VERSION, ...place, length, pkg, takes, settings: keySettings(settings), ...(pkg.takePlan?.wordCuts?.length ? { cutWords: 1 } : {}), ...(cards ? { cardsV: WINDOW_CARDS_VERSION } : {}), ...overKey(over), ...footageKey(settings, pkg) }));
+  const requestKey = sha256(canonicalJson({ v: WINDOW_PREVIEW_VERSION, ...place, length, pkg, takes, settings: keySettings(settings), ...(pkg.takePlan?.wordCuts?.length ? { cutWords: 1 } : {}), ...ownLook(pkg), ...(cards ? { cardsV: WINDOW_CARDS_VERSION } : {}), ...overKey(over), ...footageKey(settings, pkg) }));
   return { pkg, takeRows, place, requestKey, cards, over };
 }
 
@@ -220,7 +223,7 @@ function windowKey({ win, part, mini, edit, takeRows, settings, cards, over, aro
   const take = (id) => ({ path: takeRows[id]?.path, sha256: takeRows[id]?.sha256, lufs: takeRows[id]?.meta?.takeLook?.lufs ?? null });
   const segments = part.segments.map((s) => ({ ...s, take: take(s.takeId) }));
   const whole = edit.segments.map((s) => ({ takeId: s.takeId, in: s.in, out: s.out, frames: s.frames, take: take(s.takeId) }));
-  return sha256(canonicalJson({ v: WINDOW_PREVIEW_VERSION, frames: [win.f0, win.f1], segments, whole, speed: part.speed, words: part.words, lines: mini.lines, markers: mini.markers, pkg: mini.pkg, place, settings: keySettings(settings), preview: PREVIEW, ...(cards ? { cardsV: WINDOW_CARDS_VERSION } : {}), ...overKey(over), ...(around ? { around } : {}), ...footageKey(settings, mini.pkg) }));
+  return sha256(canonicalJson({ v: WINDOW_PREVIEW_VERSION, frames: [win.f0, win.f1], segments, whole, speed: part.speed, words: part.words, lines: mini.lines, markers: mini.markers, pkg: mini.pkg, place, settings: keySettings(settings), preview: PREVIEW, ...(cards ? { cardsV: WINDOW_CARDS_VERSION } : {}), ...overKey(over), ...(around ? { around } : {}), ...footageKey(settings, mini.pkg), ...ownLook(mini.pkg) }));
 }
 
 /** A render row of this content made by this preview: its folder (only when it is ours) and the row go. */

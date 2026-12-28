@@ -142,6 +142,21 @@ test('a picture plan he approved asks for a new look only when one of its shots 
   assert.equal(planApproved(saved(cut({ ...approved, storyboard: old }, 'p2:1', 'p2:2'))), false);
 });
 
+test('one short word that is all of a point goes like any other sentence, with the card and the claims of its point, and his approval is asked for again', () => {
+  const { editSettings: { transforms }, ...full } = withEverything();
+  const gone = (x) => x.lineId !== 'p2:2' && x.id !== 'p2:2';
+  const [word] = full.scenes.find((s) => s.id === 'p2').narration.split(' ');
+  const { wordCuts: _w, speedRanges: _s, ...plan } = full.takePlan;
+  const pkg = { ...full, editSettings: { transforms }, scenes: full.scenes.map((s) => (s.id === 'p2' ? { ...s, narration: `${word},`, delivery: { ...s.delivery, cue: `${word},` } } : s)),
+    takePlan: { ...plan, lines: plan.lines.filter(gone).map((l) => (l.id === 'p2:1' ? { ...l, text: `${word},`, end: l.start + 0.3 } : l)), lineChoices: plan.lineChoices.filter(gone) } };
+  const approved = { ...pkg, storyboard: { ...pkg.storyboard, approvedAt: '2026-12-01T00:00:00Z', approvedHash: planHash(pkg), approvedScenes: sceneMarks(pkg) } };
+  assert.equal(planApproved(approved), true);
+  const next = withoutEmptyPoints(run(approved, { type: 'line.decision', lineId: 'p2:1', decision: 'drop' }));
+  assert.equal(validatePackage(next).ok, true);
+  assert.deepEqual(shape(next), ['hook hook: in in', 'p1 explanation: in in out', 'p3 explanation: in in', 'p4 takeaway: in in']);
+  assert.deepEqual([next.scenes.filter((s) => s.broll).map((s) => s.id), next.claims.map((c) => c.id), planApproved(next)], [['p3'], ['c1'], false]);
+});
+
 test('any set of sentences but all of them can go: what is saved is valid, and says the same text', () => {
   const ids = TALK.takePlan.lines.map((l) => l.id);
   let state = 5;

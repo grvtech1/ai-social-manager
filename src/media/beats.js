@@ -5,6 +5,7 @@
 // they look: a short pop-in (or count-up) drawn as SVG frames, then held until the next beat.
 import { autoCue } from '../content/delivery.js';
 import { cueWords } from '../content/package-schema.js';
+import { isRecordingOrigin } from '../content/recording-origin.js';
 import { isVerb } from '../qc/spoken.js';
 import { isSmall } from '../../public/v5/features/edit/cap.breaks.js';
 import { bigNumbers, isDated, joinFigures } from './big-number.js';
@@ -126,8 +127,8 @@ export function autoBeats(scene) {
   return out;
 }
 
-/** The beats a scene shows: its own when written with the script, else the derived ones. */
-export const sceneBeats = (scene) => (scene.beats?.length ? scene.beats : autoBeats(scene));
+/** The beats a scene shows: its own when written with the script, else the derived ones. His recording (`pkg`) shows no word he did not ask for: no screen names it or takes it out. */
+export const sceneBeats = (scene, pkg = null) => (scene.beats?.length ? scene.beats : isRecordingOrigin(pkg) ? [] : autoBeats(scene));
 
 /**
  * When each beat appears: on the first word (from the previous beat on) that matches its

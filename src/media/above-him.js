@@ -24,8 +24,8 @@ function overPoint(db, scene, i, layout) {
 }
 
 /** The lowest zone every pop-up of a point can be drawn in; the items of a checklist stand over each other. */
-function leastZone(scene, w) {
-  const beats = sceneBeats(scene);
+function leastZone(scene, w, pkg) {
+  const beats = sceneBeats(scene, pkg);
   return Math.max(0, ...beats.map((beat, i) => leastBeatZone(beat, { w, stack: beats.slice(0, i).filter((b) => b.kind === 'check').length })));
 }
 
@@ -39,7 +39,7 @@ export function aboveHim({ db, settings, pkg, cards = false, print = fileInserts
   const over = pkg.scenes.map((scene, i) => overPoint(db, scene, i, layouts[i]));
   const box = insertCardBox({ safeTop: settings.production.safeArea.top, headTopY: 0 });
   const title = over.includes('title');
-  const zone = Math.max(print ? PRINT_ROOM : 0, ...pkg.scenes.filter((_, i) => over[i] === 'beats').map((scene) => leastZone(scene, box.w)));
+  const zone = Math.max(print ? PRINT_ROOM : 0, ...pkg.scenes.filter((_, i) => over[i] === 'beats').map((scene) => leastZone(scene, box.w, pkg)));
   const hair = Math.max(
     title ? hookBoxSvg(hookLineOf(pkg), 0).h - hookRoom(settings, 0) : 0,
     zone ? box.y + zone + HAIR_GAP : 0,

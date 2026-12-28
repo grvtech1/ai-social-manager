@@ -6,6 +6,7 @@ import { touches } from './play.model.js';
 import { printedOn } from './fx.page.model.js';
 import { ownPage } from './fx.page.from.js';
 import { CARDS_AT, EYES_OVER_FACE } from './place.rule.js';
+import { titleLine, titleSeconds } from './title.rule.js';
 
 export const FPS = 30;
 // src/media/split.js punchBoundaries / JUMP_ZOOM: the app's own zoom on every other shot
@@ -13,7 +14,7 @@ const MIN_SHOT = 1.4;
 const CUT_SHOT = 0.8;
 const JUMP_ZOOM = 0.12;
 const HEAD_SIDES = Object.freeze({ left: 0.25, right: 0.75 }); // the head's width is not kept with a video: the middle half
-const HOOK_SECONDS = 5; // the opening title stays this long at most
+const HOOK_SECONDS = 5; // the opening title of a video from a script stays this long at most; his recording's: title.rule.js
 const MOVING = new Set(['stock', 'recording', 'ai']);
 const HUNG = new Set(['stamp', 'tag']); // src/media/footage-effects.js: what must keep off his face
 const PAGES = new Set(['page', 'wallpage']); // they stand in for the page card of their point
@@ -72,7 +73,7 @@ function layoutOf({ recording }, pkg, settings, words, total) {
     const filled = Boolean(scene.broll?.assetId) && (kind === 'page' || MOVING.has(kind));
     const opening = scene === opens;
     const split = layout === 'mixed' && (scene.layout === 'split' || (MOVING.has(kind) && filled));
-    if (opening) out.busy.push({ what: 'The opening title', ...range(from, Math.min(to, HOOK_SECONDS)) });
+    if (opening) out.busy.push({ what: 'The opening title', ...range(from, Math.min(to, recording ? titleSeconds(titleLine(pkg)) : HOOK_SECONDS)) });
     if (split) out.splits.push(range(from, to));
     else if (!opening && (filled || scene.shot === 'cutaway')) out.covers.push({ ...range(from, to), sceneId: scene.id, ...(kind === 'page' && filled ? { cardOf: scene.id } : {}) });
   });
