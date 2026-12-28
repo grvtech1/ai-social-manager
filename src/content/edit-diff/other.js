@@ -23,6 +23,12 @@ const otherItem = (scene, field, id, before, after, extra = {}) => makeItem({
   at: scene ? { type: 'scene', sceneId: scene.id } : { type: 'whole' }, ...extra,
 });
 
+/** Another opening: the sentence the video opened with, and the one it opens with now. Their names moved on with it, so no other line of the two is told apart. */
+export function openingItem(before, after) {
+  const first = (pkg) => pkg.scenes.flatMap((s) => (pkg.takePlan?.lines ?? []).filter((l) => l.sceneId === s.id && l.status === 'kept'))[0]?.text ?? '';
+  return otherItem(after.scenes[0], 'opening', after.scenes[0].id, { text: first(before) }, { text: first(after) });
+}
+
 function diffScenes(before, after, skip) {
   const was = new Map(before.scenes.map((s) => [s.id, s]));
   return after.scenes.flatMap((scene) => {

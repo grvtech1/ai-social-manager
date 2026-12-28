@@ -224,6 +224,7 @@ function otherCard(item, applied) {
   if (key.startsWith('diff.insert.')) return textPair(C.cards.over, insertText(item.before), insertText(item.after, item.before), applied);
   if (key.startsWith('diff.effect.')) return textPair(C.cards.effect, item.before ? C.added : C.nothing, item.after ? C.added : C.removed, applied);
   if (item.field === 'narration') return textPair(C.cards.narration, String(item.before?.text ?? ''), String(item.after?.text ?? ''), applied);
+  if (item.field === 'opening') return textPair(C.cards.opening, String(item.before?.text ?? ''), String(item.after?.text ?? ''), applied);
   return note(C.cards.else);
 }
 

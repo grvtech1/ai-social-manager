@@ -8,6 +8,7 @@
 // also carry `by` ('owner' | 'rules' | 'ai') and a short plain-text `why`; older entries have neither and read as the
 // owner's. Nothing here changes the schema.
 import { diffProjects } from './edit-diff/index.js';
+import { openingItem } from './edit-diff/other.js';
 import { checkContextFits } from './edit-diff/context.js';
 import { parseEditorCommand } from './edit-project.js';
 import { AppError, invalid } from '../core/errors.js';
@@ -136,6 +137,19 @@ function kindsOf(entries, { start, end }) {
 // Where a step acted, from its commands alone (no snapshot is read), so the list of changes can name the sentence.
 const MAX_SPOTS = 60;
 const inTake = (takeId, word) => (typeof takeId === 'string' && Number.isInteger(word) ? [{ takeId, word }] : []);
+/** Another opening gives the sentences new names: one named before it is not the one with that name after it. */
+const renames = (entry) => entry.command?.type === 'opening.use' && entry.command.kind !== 'straight';
+/**
+ * The spot with the name its sentence has in the draft now, or none when another opening since then moved the names on. `at`: the step's
+ * place in the log. The sentence of an opening that stands is the first one.
+ */
+function spotNow(spot, entries, at, cursor) {
+  if (!spot.lineId) return [spot];
+  const since = entries.slice(Math.min(at, cursor), Math.max(at, cursor)).filter(renames);
+  if (!since.length) return [spot];
+  const hook = since.length === 1 && since[0] === entries[at] ? entries[at].after?.package?.scenes?.[0]?.id : null;
+  return hook ? [{ lineId: `${hook}:1` }] : [];
+}
 function spotsOfCommand(command) {
   if (typeof command?.lineId === 'string') return [{ lineId: command.lineId }];
   if (Array.isArray(command?.lineIds)) return command.lineIds.filter((id) => typeof id === 'string').map((lineId) => ({ lineId }));
@@ -147,9 +161,9 @@ const putsBack = (command) => (command?.type === 'words.cut' && command.cut === 
   || ((command?.type === 'line.decision' || command?.type === 'lines.decision') && command.decision === null)
   || (command?.type === 'speed.range' && command.speed === null);
 
-function placeOfStep(entries, { start, end }) {
+function placeOfStep(entries, { start, end }, cursor) {
   const commands = entries.slice(start, end).flatMap((entry) => (Array.isArray(entry.batch?.commands) && entry.batch.commands.length ? entry.batch.commands : [entry.command]));
-  const spots = [...new Map(commands.flatMap(spotsOfCommand).map((spot) => [JSON.stringify(spot), spot])).values()].slice(0, MAX_SPOTS);
+  const spots = [...new Map(commands.flatMap(spotsOfCommand).flatMap((spot) => spotNow(spot, entries, start, cursor)).map((spot) => [JSON.stringify(spot), spot])).values()].slice(0, MAX_SPOTS);
   return { ...(spots.length ? { spots } : {}), ...(commands.every(putsBack) ? { back: true } : {}) };
 }
 
@@ -157,7 +171,7 @@ function stepItem(entries, step, cursor) {
   const first = entries[step.start];
   const kind = BATCH_KINDS.includes(first.kind) ? { kind: first.kind } : {};
   return { type: first.command.type, at: first.at, applied: step.end <= cursor, by: authorOf(first), why: whyOf(first), commandKinds: kindsOf(entries, step), ...kind,
-    ...(['cleanup','line-cut','line-cut-undo'].includes(first.kind) && first.summary ? { summary: first.summary } : {}), ...placeOfStep(entries, step) };
+    ...(['cleanup','line-cut','line-cut-undo'].includes(first.kind) && first.summary ? { summary: first.summary } : {}), ...placeOfStep(entries, step, cursor) };
 }
 
 /** The cheap list for the API, one item per step: type (its first command), at, applied, by, why, commandKinds, and where (spots, back). Never reads a snapshot. */
@@ -189,6 +203,7 @@ export function stepDetail(entries, index, cursor, ctx) {
   const step = Number.isInteger(index) ? groupSteps(entries)[index] : undefined;
   if (!step) return null;
   const before = entries[step.start].before;
-  const items = diffProjects(before, entries[step.end - 1].after, fitContext(ctx, before));
+  const { after } = entries[step.end - 1];
+  const items = renames(entries[step.start]) ? [openingItem(before.package, after.package)] : diffProjects(before, after, fitContext(ctx, before));
   return { index, ...stepItem(entries, step, cursor), summary: summarize(items) };
 }

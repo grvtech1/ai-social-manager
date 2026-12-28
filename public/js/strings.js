@@ -510,7 +510,7 @@ export const EDITOR_SUGGEST = Object.freeze({
     'diff.layout.scene': 'Change point layout', 'diff.layout.clip': 'Change where a clip starts or ends', 'diff.layout.motion': 'Move or resize a card', 'diff.layout.card_style': 'Change card style',
     'diff.audio.music': 'Change the music', 'diff.audio.sfx': 'Change sound effects', 'diff.audio.mix': 'Change the sound levels', 'diff.timing.speed': 'Change the pace', 'diff.timing.pauses': 'Change the pauses', 'diff.timing.pause_scale': 'Change the pauses',
     'diff.timing.speed_range': 'Change the speed of a part',
-    'diff.length.total': 'The video gets a different length', 'diff.order.move': 'Move a point', 'diff.order.split': 'Split a point', 'diff.order.merge': 'Join two points', 'diff.order.duplicate': 'Copy a point', 'diff.order.add': 'Add a point',
+    'diff.length.total': 'The video gets a different length', 'diff.order.move': 'Move a point', 'diff.order.split': 'Split a point', 'diff.order.merge': 'Join two points', 'diff.order.duplicate': 'Copy a point', 'diff.order.add': 'Add a point', 'diff.other.opening': 'Use another opening',
     other: 'Another change',
   }),
   // small pieces of the diff lines; {a} and {b} are filled in by the model
@@ -565,7 +565,7 @@ export const EDITOR_CHANGES = Object.freeze({
   actionMany: '{a} changes: {b}',
   actions: Object.freeze({
     'line.decision': 'Cut or keep a line', 'lines.decision': 'Cut or keep several lines', 'line.take': 'Pick another take for a line', 'take.exclude': 'Cut part of a take', 'take.switch': 'Switch to another take', 'trim.atWord': 'Trim at a word',
-    'point.move': 'Move a point', 'point.remove': 'Remove a point', 'point.split': 'Split a point', 'point.duplicate': 'Copy a point',
+    'point.move': 'Move a point', 'point.remove': 'Remove a point', 'point.split': 'Split a point', 'point.duplicate': 'Copy a point', 'opening.use': 'Use another opening',
     'scene.layout': 'Change a point layout', 'scene.look': 'Show only your face on a point', 'scene.clip': 'Change where a clip starts or ends',
     'caption.override': 'Change caption words', 'caption.line': 'Change what a sentence shows on screen', 'caption.position': 'Move the captions', 'caption.place': 'Move the captions', 'captions.set': 'Change caption style', 'style.set': 'Change card style',
     'music.set': 'Change the music', 'sfx.set': 'Change sound effects', 'mix.set': 'Change the sound levels', 'pace.set': 'Change the pace', 'pauses.set': 'Change the pauses',
