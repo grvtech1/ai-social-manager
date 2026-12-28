@@ -56,7 +56,7 @@ export const MAKING = Object.freeze({
   // in Edit, while the app makes the video
   edit: Object.freeze({
     now: 'The app is making your video. What you change now is saved, but it is not in that video.',
-    notNow: 'The app still makes this video without your last change. Press Next: Check again when it is ready.',
+    notNow: 'The app is still making this video, without your last change. When it is ready, press Next: Check again.',
     see: 'See how far it is',
   }),
 

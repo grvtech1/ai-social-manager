@@ -88,7 +88,7 @@ test('the words: one line with the way to Check, no word of the builder', () => 
   const band = (refused) => String(bandsView({ making: { text: refused ? W.notNow : W.now, href: '#/review/a', refused } }));
   const row = (kind, icon) => new RegExp(`<div class="band-row ${kind}"><svg[^>]*><use href="#i-${icon}"/></svg><span><b>([^<]*)</b></span><a class="btn sm" href="#/review/a">See how far it is</a></div>`); // the icon: without one a phone puts the button beside the words, off the screen
   assert.equal(row('warn', 'film').exec(band(false))?.[1], 'The app is making your video. What you change now is saved, but it is not in that video.');
-  assert.match(row('block', 'warn').exec(band(true))?.[1] ?? '', /Press Next: Check again when it is ready\.$/);
+  assert.match(row('block', 'warn').exec(band(true))?.[1] ?? '', /When it is ready, press Next: Check again\.$/);
   assert.doesNotMatch(band(false) + band(true), /\bjobs?\b|render|draft|version/i);
 });
 
@@ -103,7 +103,7 @@ test('Edit of a video that is being made: the line stands above the edit; his ch
   assert.deepEqual(p.writes.map((w) => w.path.split('/').pop()), ['command'], 'saved as always');
   p.refuseWrites(409, REFUSAL);
   await p.click({}, { id: 'e-next' });
-  assert.match(p.shown('#e-bands'), /Press Next: Check again when it is ready\./);
+  assert.match(p.shown('#e-bands'), /When it is ready, press Next: Check again\./);
   assert.doesNotMatch(p.shown('#e-head') + p.shown('#e-top') + p.shown('#e-bands'), /in progress|Wait for that job|class="say bad"/);
   assert.notEqual(globalThis.window.location.hash, '#/review/cnt_1');
   p.allowWrites();
