@@ -166,6 +166,7 @@ test('one word in more than twelve sentences is changed in all of them with one 
   v.undo();
   assert.equal(right(), 1, 'one Undo');
   assert.throws(() => v.all(Array.from({ length: 201 }, () => commands[0])), /between 1 and 200/);
+  assert.throws(() => v.all([...commands.slice(0, 12), { type: 'style.set', cardStyle: 'neo' }]), /between 1 and 12/, 'only captions may be so many');
 });
 
 test('another name in place of his corrected one does not change what he taught', () => {

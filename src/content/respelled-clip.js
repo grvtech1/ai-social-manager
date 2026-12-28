@@ -18,8 +18,19 @@ function respelled(meta, plan, pauseRule) {
   return { ...rest, joinedFrom: { ...joinedFrom, lines, ...(pauseRule ? { pauseRule } : {}) } };
 }
 
+/** What `save(links)` returns; when it throws, the files it linked go again: the database holds no row of them. */
+export function withLinks(save) {
+  const links = [];
+  try {
+    return save(links);
+  } catch (err) {
+    links.forEach((file) => fs.rmSync(file, { force: true }));
+    throw err;
+  }
+}
+
 /** The presenter of `version` for the package `pkg`, which only spells its words another way: { ...presenter, assetId }; null when there is no such clip, then the takes are joined as ever. */
-export function respelledClip(db, version, pkg) {
+export function respelledClip(db, version, pkg, links) {
   const { presenter } = editorSourcePackage(db, version);
   const clip = presenter?.assetId ? db.get('SELECT * FROM assets WHERE id = ?', presenter.assetId) : null;
   const meta = parseJson(clip?.meta_json, null);
@@ -28,6 +39,7 @@ export function respelledClip(db, version, pkg) {
   const file = path.join(paths.uploads, `${id}${path.extname(clip.path)}`);
   try {
     fs.linkSync(clip.path, file);
+    links.push(file);
   } catch {
     return null; // a disk without hard links: joined again
   }

@@ -75,3 +75,31 @@ test('without the file of the clip the takes are joined again', async () => {
   v.save('nimbora', 'kal Nimbura se bana hai bhai.');
   assert.ok(v.jobs().includes('takes.join'), v.jobs().join());
 });
+
+const uploads = () => fs.readdirSync(paths.uploads).sort();
+
+test('a link that fails joins the takes again', async (t) => {
+  const v = await joinedVideo();
+  t.mock.method(fs, 'linkSync', () => { throw new Error('EXDEV: no links here'); });
+  v.save('nimbora', 'kal Nimbura se bana hai bhai.');
+  assert.ok(v.jobs().includes('takes.join'), v.jobs().join());
+});
+
+test('a save that fails leaves no file behind', async () => {
+  const v = await joinedVideo();
+  const before = uploads();
+  v.db.run("CREATE TRIGGER no_version BEFORE INSERT ON content_versions BEGIN SELECT RAISE(ABORT, 'made up'); END");
+  assert.throws(() => v.save('nimbora', 'kal Nimbura se bana hai bhai.'), /made up/);
+  assert.deepEqual(uploads(), before);
+});
+
+test('a second spelling goes on with the clip that was carried over', async () => {
+  const v = await joinedVideo();
+  const first = v.save('nimbora', 'kal Nimbura se bana hai bhai.').package.presenter.assetId;
+  v.db.run('DELETE FROM jobs');
+  const { package: pkg } = v.save('hisaab', 'dukaan ka hisab ab sidha hai.');
+  assert.ok(!v.jobs().includes('takes.join'), v.jobs().join());
+  assert.notEqual(pkg.presenter.assetId, first);
+  const { joinedFrom } = parseJson(v.db.get('SELECT meta_json FROM assets WHERE id = ?', pkg.presenter.assetId).meta_json, {});
+  assert.deepEqual(joinedFrom.lines.map((l) => l.text), pkg.takePlan.lines.map((l) => l.text));
+});
