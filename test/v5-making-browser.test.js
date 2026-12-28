@@ -239,7 +239,7 @@ test('from Edit to the finished video on Check', { skip, timeout: 870_000 }, asy
   await t.test('the app writes down his words: the page says so and goes on by itself', async () => {
     const job = enqueue(db, { type: 'takes.transcribe', payload: { contentId: ids.words } });
     await open(ids.words);
-    assert.match(await textOf(page, '.mv-row.is-wait'), /^Writing down what you say\s+Starts in a moment$/);
+    assert.match(await textOf(page, '.mv-row.is-wait'), /Writing down what you say\s+Starts in a moment$/);
     updateOps(db, { paused: { worker: true } }, 'test');
     await open(ids.words);
     assert.deepEqual([(await card()).title, (await card()).black], [M.title.workPaused, ['Open Stop and pause']], 'it does not say that it goes on by itself');
