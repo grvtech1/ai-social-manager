@@ -5,12 +5,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { freshDb, settingsFor } from './helpers.js';
 import { paths } from '../src/config.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { createImagePost, getImagePost, markPosted, updateSpec } from '../src/imageposts/store.js';
 import { addPhoto, checkAddPhoto, duplicateSlide, moveSlide, removeCopy, swapHook, undoLast } from '../src/imageposts/edits.js';
 import { saveDocument } from '../src/imageposts/save-document.js';
+import { registerImagePosts } from '../src/web/api-imageposts.js';
 import { TEMPLATE_SAMPLES } from '../src/imageposts/templates/samples.js';
 
 function postWith(db, spec, state = 'review') {
@@ -78,6 +80,43 @@ test('a change whose redraw cannot be queued is not saved either: the post, its 
   db.exec('DROP TRIGGER no_job');
   assert.equal(db.tx(() => duplicateSlide(db, id, { index: 1 })).post.state, 'generating', 'it also works inside a transaction of the caller');
   assert.equal(queuedRedraws(db, id).length, 1);
+  db.close();
+});
+
+test('new slide text and an added picture, over the API: with no redraw nothing is saved, and the picture he added before stays his', async () => {
+  const db = freshDb();
+  const routes = new Map();
+  const router = Object.fromEntries(['get', 'post', 'put', 'patch', 'del'].map((m) => [m, (p, h) => routes.set(`${m} ${p}`, h)]));
+  registerImagePosts(router, { db, getSettings: () => settingsFor(db), quickTunnel: null });
+  const call = async (route, id, body) => {
+    const out = {};
+    const res = { writeHead: (status) => { out.status = status; }, end: (text) => { out.data = JSON.parse(text).data; }, setHeader() {} };
+    await routes.get(route)(Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { headers: {} }), res, { id }, new URL('http://127.0.0.1/x'));
+    return out;
+  };
+  const { id } = postWith(db, TEMPLATE_SAMPLES.breaking);
+  const { slides } = getImagePost(db, id).spec;
+  const assetId = photoAsset(db);
+  const changes = {
+    'put /api/image-posts/:id/slides': { slides: [{ ...slides[0], hook: 'Naya *hook* yahan' }, ...slides.slice(1)] },
+    'post /api/image-posts/:id/shots': { assetId, credit: 'Photo: X, CC0', after: 0 },
+  };
+  const all = () => ({ post: db.get('SELECT * FROM image_posts WHERE id = ?', id), audits: db.get('SELECT COUNT(*) AS n FROM audit_log').n, asset: db.get('SELECT * FROM assets WHERE id = ?', assetId), files: fs.readdirSync(paths.uploads).sort() });
+  const before = all();
+  db.exec("CREATE TRIGGER no_job BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'the disk is full'); END");
+  for (const [route, body] of Object.entries(changes)) {
+    await assert.rejects(call(route, id, body), /the disk is full/, route);
+    assert.deepEqual(all(), before, route);
+  }
+  db.exec('DROP TRIGGER no_job');
+  for (const [route, body] of Object.entries(changes)) {
+    const done = await call(route, id, body);
+    assert.equal(done.status, 202, route);
+    assert.equal(done.data.post.state, 'generating', route);
+    assert.deepEqual(queuedRedraws(db, id), [{ postId: id, rewrite: false }], route);
+    db.run("UPDATE jobs SET status = 'succeeded'");
+    db.run("UPDATE image_posts SET state = 'review' WHERE id = ?", id);
+  }
   db.close();
 });
 
