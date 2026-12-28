@@ -5,7 +5,6 @@ import { lowerIsBetter, pBetter, videoValues } from './bayes.js';
 import { snapshotsAt, unavailableForPublished } from './collect.js';
 import { buildOutcomes } from './outcome-cohorts.js';
 import { trialType } from './post-comparison.js';
-import { readTogether } from './snapshots.js';
 import { spendSummary } from '../core/costs.js';
 import { detectedVariant, isDetected, minPerArm } from '../learning/experiments-live.js';
 import { metricFor, questionOf, sidesOf } from '../learning/own-questions.js';
@@ -76,7 +75,7 @@ export function publishedPosts(db, ageHours = 72) {
     )
     .map((p) => {
       const pkg = usedPackage(p.package_used);
-      const snap = snapshots.get(p.id) ?? { values: {}, meta: {} };
+      const snap = snapshots.get(p.id) ?? { values: {}, meta: {}, bottoms: {} };
       return {
         id: p.id, contentId: p.content_id, platform: p.platform, title: p.title, series: pkg.topic?.series ?? p.series, pillar: p.pillar,
         durationSeconds: p.duration_s, durationBucket: p.duration_s ? (p.duration_s < 30 ? '<30s' : p.duration_s < 45 ? '30–45s' : '45s+') : 'unknown',
@@ -89,7 +88,7 @@ export function publishedPosts(db, ageHours = 72) {
         // The first line he kept: a sentence he cut on Edit is not heard.
         firstLine: pkg.takePlan?.lines?.find((l) => l.status === 'kept')?.text ?? pkg.scenes?.[0]?.narration ?? null,
         ytTitle: pkg.platforms?.youtube?.title ?? null,
-        publishedAt: p.published_at, raw: snap.values, rawMeta: snap.meta, calc: calculated(p.platform, snap.values, p.duration_s, (a, b) => readTogether(snap.meta[a].age, snap.meta[b].age, ageHours)), sample: Boolean(p.sample),
+        publishedAt: p.published_at, raw: snap.values, rawMeta: snap.meta, bottoms: snap.bottoms, calc: calculated(p.platform, snap.values, p.duration_s, snap.bottoms), sample: Boolean(p.sample),
         unavailable: unavailable.get(p.id) ?? [],
       };
     });

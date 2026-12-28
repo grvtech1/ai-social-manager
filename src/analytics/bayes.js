@@ -7,6 +7,8 @@
 // variant instead (a plain beta-binomial) lets one video that took off decide it, and claims far more certainty than
 // four videos give. A plain count (views) is compared by its median, not its mean. Seeded: the same numbers always give the same answer.
 
+import { bottomFor, RATES } from './metrics.js';
+
 export const PRIOR_TRIALS = 10;
 export const DRAWS = 4000;
 // Plain counts: most videos get a few hundred and one gets thousands, so an average is decided by the hits (on the
@@ -15,14 +17,9 @@ const BY_MEDIAN = new Set(['views', 'reach']);
 // Metrics where less is better.
 const LOWER_IS_BETTER = new Set(['skip_rate']);
 
-// Rates and what they count: [successes, trials] from a post's raw values.
+// Rates and what they count: [successes, trials] from a post's raw values (metrics.js RATES, each with the bottom number the rate itself uses).
 const COUNTS = {
-  shares_per_1k_views: (r) => [r.shares, r.views],
-  shares_per_1k_reach: (r) => [r.shares, r.reach],
-  saved_per_1k_reach: (r) => [r.saved, r.reach],
-  follows_per_1k_reach: (r) => [r.follows, r.reach],
-  subs_per_1k_engaged: (r) => [r.subscribersGained, r.engagedViews],
-  engaged_view_rate: (r) => [r.engagedViews, r.views],
+  ...Object.fromEntries(Object.entries(RATES).map(([metric, [top, bottom]]) => [metric, (r, bottoms) => [r[top], bottomFor(r, bottoms, top, bottom)]])),
   skip_rate: (r) => [Number.isFinite(r.reels_skip_rate) && Number.isFinite(r.views) ? Math.round((r.reels_skip_rate / 100) * r.views) : undefined, r.views],
 };
 
@@ -46,7 +43,7 @@ function mulberry32(seed) {
 export function videoValues(posts, metric, valueOf) {
   const counts = COUNTS[metric];
   if (!counts) return posts.map((p) => ({ post: p, value: valueOf(p) })).filter((x) => Number.isFinite(x.value));
-  const pairs = posts.map((p) => ({ post: p, c: counts(p.raw ?? {}) })).filter((x) => Number.isFinite(x.c[0]) && Number.isFinite(x.c[1]) && x.c[1] > 0 && x.c[0] >= 0);
+  const pairs = posts.map((p) => ({ post: p, c: counts(p.raw ?? {}, p.bottoms ?? {}) })).filter((x) => Number.isFinite(x.c[0]) && Number.isFinite(x.c[1]) && x.c[1] > 0 && x.c[0] >= 0);
   const pooled = pairs.reduce((acc, x) => ({ s: acc.s + Math.min(x.c[0], x.c[1]), n: acc.n + x.c[1] }), { s: 0, n: 0 });
   const m = pooled.n > 0 ? pooled.s / pooled.n : 0;
   return pairs.map((x) => ({ post: x.post, value: (Math.min(x.c[0], x.c[1]) + m * PRIOR_TRIALS) / (x.c[1] + PRIOR_TRIALS) }));

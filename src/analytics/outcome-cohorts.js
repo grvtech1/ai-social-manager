@@ -5,8 +5,8 @@
 // the nearest to the target age), so E3 and Compare show the same number. Two reads for the whole list (readings, refusals)
 // and one statement for the counts (posts made outside the app, image posts): the statements do not grow with the posts.
 import { METRIC_DEFINITIONS } from './metrics.js';
-import { buildCheckIns, windowFor } from './post-comparison.js';
-import { readTogether } from './snapshots.js';
+import { buildCheckIns, rowsAt, windowFor } from './post-comparison.js';
+import { bottomOf } from './snapshots.js';
 import { topicTypeOf } from '../learning/topic-type.js';
 
 const NUMBERS = ['views', 'reach', 'saved', 'shares', 'follows'];
@@ -52,14 +52,13 @@ function cellOf(platform, items, metric, refused) {
 /** Saves for every 1,000 people reached: sum of saves over sum of reach of the posts that have both, read at about the same time; never a median of rates. */
 function rateCell(items) {
   const both = items.filter(item => item.reading.saved && item.reading.reach);
-  const together = both.filter(item => readTogether(item.reading.saved.ageHours, item.reading.reach.ageHours, item.hours));
-  const usable = together.filter(item => item.reading.reach.value > 0);
+  const together = both.map(item => ({ saved: item.reading.saved.value, reach: bottomOf(item.reading.saved.ageHours, item.reading.reach, item.reachRows, item.hours) })).filter(pair => pair.reach !== null);
+  const usable = together.filter(pair => pair.reach > 0);
   const base = { n: items.length, nRead: usable.length, ages: [] };
   if (!both.length) return { ...base, value: null, reason: 'no_number' };
   if (!together.length) return { ...base, value: null, reason: 'apart' };
   if (!usable.length) return { ...base, value: null, reason: 'zero_reach' };
-  const saved = sum(usable.map(item => item.reading.saved.value));
-  return { ...base, value: (saved / sum(usable.map(item => item.reading.reach.value))) * 1000, reason: null };
+  return { ...base, value: (sum(usable.map(pair => pair.saved)) / sum(usable.map(pair => pair.reach))) * 1000, reason: null };
 }
 
 function rowOf(platform, arm, items, refused) {
@@ -95,7 +94,7 @@ export function buildOutcomes(db, posts, now = Date.now()) {
   const marks = ids.map(() => '?').join(',');
   // Compare's order, so ties pick the same row there and here (post-comparison.js postComparison).
   const rows = db.all(
-    `SELECT post_id, metric, value, post_age_hours, snapshot_label, source FROM metric_observations
+    `SELECT id, post_id, metric, value, post_age_hours, snapshot_label, source FROM metric_observations
      WHERE post_id IN (${marks}) AND metric IN (${[...READ].map(() => '?').join(',')})
      ORDER BY CASE WHEN source = 'manual_form' THEN id END DESC, collected_at DESC, id DESC`,
     ...ids, ...READ
@@ -107,7 +106,8 @@ export function buildOutcomes(db, posts, now = Date.now()) {
     const age = (now - Date.parse(post.publishedAt)) / MS_PER_HOUR;
     return buildCheckIns(byPost.get(post.id) ?? [], READ)
       .filter(({ hours }) => age >= windowFor(hours)[0])
-      .map(({ hours, metrics }) => ({ post, hours, topic, trial: post.trial ?? null, reading: readingsOf(post.platform, metrics) }))
+      .map(({ hours, metrics }) => ({ post, hours, topic, trial: post.trial ?? null, reading: readingsOf(post.platform, metrics),
+        reachRows: rowsAt((byPost.get(post.id) ?? []).filter(row => row.metric === 'reach'), hours) }))
       .filter(entry => Object.keys(entry.reading).length > 0);
   });
   const groups = [...Map.groupBy(entries, e => JSON.stringify([e.post.platform, e.hours, e.trial, e.topic, e.post.durationBucket])).values()]

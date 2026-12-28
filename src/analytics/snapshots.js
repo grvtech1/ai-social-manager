@@ -42,6 +42,15 @@ export function nearestTo(rows, age) {
   return rows.reduce((best, r) => (best && order(best, r) <= 0 ? best : r), null);
 }
 
+/**
+ * The bottom number of a rate at check-in h: the one taken for the page (`{ value, ageHours }`), or, when that was read too far
+ * from the top number, the reading of `rows` (the same window) nearest to the top number. Null when that is too far as well.
+ */
+export function bottomOf(topAge, taken, rows, h) {
+  if (readTogether(topAge, taken.ageHours, h)) return taken.value;
+  const near = nearestTo(withoutCorrected(rows), topAge);
+  return near && readTogether(topAge, near.post_age_hours, h) ? near.value : null;
+}
 
 /** The ages a published post is read at: the early reading, then Settings → Analytics. */
 export const snapshotAges = (settings) => [...new Set([EARLY_HOURS, ...settings.analytics.snapshotAgesHours])].sort((a, b) => a - b);

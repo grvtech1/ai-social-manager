@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { freshDb, settingsFor } from './helpers.js';
 import { snapshotAt, snapshotsAt } from '../src/analytics/collect.js';
 import { dashboardSummary, publishedPosts } from '../src/analytics/learning.js';
+import { videoValues } from '../src/analytics/bayes.js';
 import { recordNumbers } from '../src/analytics/manual-numbers.js';
 import { postComparison } from '../src/analytics/post-comparison.js';
 import { catchUpSnapshots } from '../src/analytics/snapshots.js';
@@ -31,7 +32,7 @@ function post(db, readings, { publishedAt = PUBLISHED } = {}) {
 /** What each page takes for a metric at an age: [the learning, Compare]. */
 function both(db, id, metric, hours) {
   const learned = snapshotAt(db, id, hours);
-  assert.deepEqual(snapshotsAt(db, hours).get(id) ?? { values: {}, meta: {} }, learned, 'one post or all of them: the same');
+  assert.deepEqual(snapshotsAt(db, hours).get(id) ?? { values: {}, meta: {}, bottoms: {} }, learned, 'one post or all of them: the same');
   const compared = postComparison(db, id, post(db, [])).checkIns.find((c) => c.hours === hours).a[metric];
   return [learned.values[metric], compared?.value];
 }
@@ -101,4 +102,27 @@ test('typing the number again on the Numbers form corrects it for the learning t
   const id = post(db, [], { publishedAt: Date.now() - 73 * HOUR });
   for (const skipRate of [25, 75]) recordNumbers(db, id, { label: '72h', values: { skipRate } });
   assert.deepEqual(both(db, id, 'reels_skip_rate', 72), [75, 75]);
+});
+
+test('a rate takes its bottom number from the reading of its top number when the two picks lie too far apart', () => {
+  const db = freshDb();
+  const settings = settingsFor(db);
+  // Public counts at 72 h, a full reading at 94 h: the counts of 94 h belong together.
+  const id = post(db, [['reach', 700, 72], ['reach', 1100, 94], ['saved', 11, 94], ['shares', 22, 94]]);
+  const learned = publishedPosts(db, 72).find((p) => p.id === id);
+  assert.deepEqual([learned.calc.saved_per_1k_reach, learned.calc.shares_per_1k_reach, learned.raw.reach], [10, 20, 700], 'the reach itself stays the one at 72 h');
+  const cells = dashboardSummary(db, settings).outcomes.groups.find((g) => g.windowHours === 72).rows[0].cells;
+  assert.deepEqual([cells.savedPer1000.value, cells.savedPer1000.nRead, cells.reach.value], [10, 1, 700]);
+  // What weighs a video in a comparison uses the same two counts.
+  const [weighed] = videoValues([learned], 'saved_per_1k_reach', () => null);
+  assert.ok(Math.abs(weighed.value - 0.01) < 1e-9, `11 of 1,100, not of 700: ${weighed.value}`);
+});
+
+test('YouTube too; a corrected number is never the bottom of a rate', () => {
+  const db = freshDb();
+  const id = post(db, [['views', 700, 72], ['views', 1100, 94], ['shares', 11, 94]]);
+  db.run("UPDATE posts SET platform = 'youtube' WHERE id = ?", id);
+  assert.equal(publishedPosts(db, 72).find((p) => p.id === id).calc.shares_per_1k_views, 10);
+  const typed = post(db, [['reach', 500, 94, 'manual_form'], ['reach', 1000, 70, 'manual_form'], ['saved', 5, 94]]);
+  assert.equal(publishedPosts(db, 72).find((p) => p.id === typed).calc.saved_per_1k_reach, undefined, '500 was corrected to 1,000, and that one is 24 h away');
 });

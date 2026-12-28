@@ -14,7 +14,8 @@ import { newId, parseJson } from '../src/core/util.js';
 // ---- the old way: one snapshotAt and one unavailableFor per post, the whole package parsed ----------------------------
 
 // (Its rule moved with the app on 29 Dec: of two readings at one moment the one saved last counts, the window's edges are rounded to 2 decimals, and
-// a reading of unknown age counts at no age (it did only at age 0), and a rate needs two counts read at most a quarter of the age apart. test/reading-moments.test.js holds those rules.)
+// a reading of unknown age counts at no age (it did only at age 0), and a rate needs two counts read at most a quarter of the age apart, else its bottom number is the one read nearest to the top one.
+// test/reading-moments.test.js holds those rules. The data here has no number typed twice for one check-in.)
 const edgeOf = (hours, share) => Math.round(hours * share * 100) / 100;
 function referenceSnapshotAt(db, postId, targetHours) {
   const rows = db.all('SELECT metric, value, post_age_hours, source FROM metric_observations WHERE post_id = ? AND metric != ? ORDER BY post_age_hours, metric, id', postId, 'retention_curve');
@@ -28,7 +29,18 @@ function referenceSnapshotAt(db, postId, targetHours) {
       meta[r.metric] = { age: r.post_age_hours, source: r.source };
     }
   }
-  return { values: out, meta };
+  const bottoms = {};
+  for (const [top, bottom] of [['engagedViews', 'views'], ['shares', 'views'], ['subscribersGained', 'engagedViews'], ['shares', 'reach'], ['saved', 'reach'], ['follows', 'reach']]) {
+    if (!meta[top] || !meta[bottom] || Math.abs(meta[top].age - meta[bottom].age) <= targetHours / 4) continue;
+    let near = null;
+    for (const r of rows) {
+      if (r.metric !== bottom || r.post_age_hours === null || r.post_age_hours < edgeOf(targetHours, 0.65) || r.post_age_hours > edgeOf(targetHours, 1.35)) continue;
+      const gap = Math.abs(r.post_age_hours - meta[top].age);
+      if (!near || gap < near.gap || r.post_age_hours === near.age) near = { gap, age: r.post_age_hours, value: r.value };
+    }
+    bottoms[`${top}/${bottom}`] = near.gap <= targetHours / 4 ? near.value : null;
+  }
+  return { values: out, meta, bottoms };
 }
 
 function referencePublishedPosts(db, ageHours = 72) {
@@ -49,7 +61,7 @@ function referencePublishedPosts(db, ageHours = 72) {
         hookChoice: pkg.hookChoice ?? null, trial: p.platform === 'instagram' ? trialType(p.options_json) : null,
         presenterMode: pkg.presenter?.mode ?? null, ttsProvider: p.tts_provider ?? null,
         firstLine: pkg.scenes?.[0]?.narration ?? null, ytTitle: pkg.platforms?.youtube?.title ?? null,
-        publishedAt: p.published_at, raw: snap.values, rawMeta: snap.meta, calc: calculated(p.platform, snap.values, p.duration_s, (a, b) => Math.abs(snap.meta[a].age - snap.meta[b].age) <= ageHours / 4), sample: Boolean(p.sample),
+        publishedAt: p.published_at, raw: snap.values, rawMeta: snap.meta, bottoms: snap.bottoms, calc: calculated(p.platform, snap.values, p.duration_s, snap.bottoms), sample: Boolean(p.sample),
         unavailable: db.all('SELECT metric, reason, checked_at FROM metric_unavailable WHERE post_id = ?', p.id),
       };
     });

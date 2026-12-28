@@ -10,7 +10,8 @@ import { hoursBetween, localDate, newId, nowIso, parseJson } from '../core/util.
 import { createYoutubePublic } from '../research/youtube-public.js';
 import { findPost } from './native-import.js';
 import { loadSettings } from '../core/settings.js';
-import { nearestTo, windowOf, withoutCorrected } from './snapshots.js';
+import { bottomOf, nearestTo, readTogether, windowOf, withoutCorrected } from './snapshots.js';
+import { RATES } from './metrics.js';
 
 function recordUnavailable(db, postId, platform, metric, reason) {
   db.run('INSERT OR REPLACE INTO metric_unavailable (post_id, platform, metric, reason, checked_at) VALUES (?, ?, ?, ?, ?)', postId, platform, metric, String(reason).slice(0, 300), nowIso());
@@ -298,12 +299,19 @@ export function snapshotsAt(db, targetHours) {
   return new Map([...byPost].map(([postId, list]) => [postId, pickSnapshot(list, targetHours)]));
 }
 
+/** { values, meta: { metric: { age, source } }, bottoms }: `bottoms` holds what a rate is divided by where the two picks lie too far apart (metrics.js bottomFor). */
 function pickSnapshot(rows, targetHours) {
   const [from, to] = windowOf(targetHours);
   const read = Map.groupBy(rows.filter((r) => Number.isFinite(r.post_age_hours) && r.post_age_hours >= from && r.post_age_hours <= to), (r) => r.metric);
   const taken = new Map([...read].map(([metric, list]) => [metric, nearestTo(withoutCorrected(list), targetHours)]));
+  const bottoms = {};
+  for (const [top, bottom] of Object.values(RATES)) {
+    const [t, b] = [taken.get(top), taken.get(bottom)];
+    if (!t || !b || readTogether(t.post_age_hours, b.post_age_hours, targetHours)) continue;
+    bottoms[`${top}/${bottom}`] = bottomOf(t.post_age_hours, { value: b.value, ageHours: b.post_age_hours }, read.get(bottom), targetHours);
+  }
   const picked = [...taken.values()];
-  return { values: Object.fromEntries(picked.map((r) => [r.metric, r.value])), meta: Object.fromEntries(picked.map((r) => [r.metric, { age: r.post_age_hours, source: r.source }])) };
+  return { values: Object.fromEntries(picked.map((r) => [r.metric, r.value])), meta: Object.fromEntries(picked.map((r) => [r.metric, { age: r.post_age_hours, source: r.source }])), bottoms };
 }
 
 export function unavailableFor(db, postId) {
