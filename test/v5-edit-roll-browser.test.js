@@ -115,7 +115,7 @@ test('a video of three takes: order, play over the borders, cuts in real takes, 
       let from = 0;
       v.addEventListener('seeking', () => { from = performance.now(); });
       v.addEventListener('seeked', () => { if (from && !v.paused) v.requestVideoFrameCallback(() => { log.waits.push(performance.now() - from); from = 0; }); });
-      const look = () => { log.bars.push([parseFloat(document.querySelector('#e-pg').getAttribute('width')), v.currentTime]); if (log.pauses === 0) requestAnimationFrame(look); };
+      const look = () => { log.bars.push([parseFloat(document.querySelector('#e-pg').getAttribute('width')), v.currentTime, parseFloat(document.querySelector('#e-ph').getAttribute('x1'))]); if (log.pauses === 0) requestAnimationFrame(look); };
       v.addEventListener('play', () => requestAnimationFrame(look), { once: true });
     })()`);
     await click(page, '#e-vplay');
@@ -125,10 +125,11 @@ test('a video of three takes: order, play over the borders, cuts in real takes, 
     log.bars.slice(1).forEach(([bar], i) => assert.ok(bar >= log.bars[i][0] - 0.01, `the clock went back: ${log.bars[i][0]} -> ${bar}`));
     const length = SCREEN.take.seconds;
     const end = SCREEN.take.words[word('tc', 2)].end; // "watching." is the last word that is in the video
-    assert.ok(log.bars.at(-1)[0] >= (end / length) * 100 - 1.5, `it reached ${log.bars.at(-1)[0]} of 100`);
+    assert.ok(log.bars.at(-1)[0] >= 98, `it reached ${log.bars.at(-1)[0]} of 100 of the video`);
+    assert.ok(Math.abs(log.bars.at(-1)[2] - (end / length) * 100) < 1.5, `the playhead of the recording stands at ${log.bars.at(-1)[2]} of 100`);
     // the telling of the first take that stands third plays from the first take's place in the file
     const tip = [SCREEN.take.words[word('ta', 10)].start, SCREEN.take.words[word('ta', 12)].end].map((s) => (s / length) * 100);
-    const during = log.bars.filter(([bar]) => bar > tip[0] + 1 && bar < tip[1] - 1);
+    const during = log.bars.filter(([, , head]) => head > tip[0] + 1 && head < tip[1] - 1);
     assert.ok(during.length > 5 && during.every(([, time]) => time < made.takes[1].from), 'the third sentence plays from the first take');
     t.diagnostic(`border waits while playing (ms): ${log.waits.map(Math.round).join(', ')}`);
   });

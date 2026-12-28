@@ -1,44 +1,50 @@
-// App v5 P1C (PR C4): Play on the take video skips the cut words. Pure: the kept stretches of the take (runs of
-// neighbouring kept words, on the take's clock), and for the time the video is at: go on, jump, or stop.
-const LEAD = 0.02; // s: a time this close before a stretch counts as inside it (the video lands just before a seek)
+// Play on Edit plays the video as it will be: its parts one after another (clock.model.js `pieces`), over what is cut and over the pauses made short, each at its own
+// rate. Pure: for the second the player stands at, the part that plays and the second to go to. A part is { from, to, rate?, lead?, tail? }, seconds of the player.
+const NEAR = 0.02; // s: this close before a part counts as in it (a video lands just before the second it was sent to)
+const AHEAD = 0.02; // s: a jump is asked for so long before a part ends, a frame or so: the join leaves 0.06 s of quiet there (src/edit/cut.js TAIL_MIN)
+const LATE = 1; // s: so far behind its end the player still comes from the part: its frames came late
+export const AT_END = 0.1; // s: this close to the end of the video he stands at the end
+
+const startOf = (p) => p.from - (p.lead ?? 0);
+const endOf = (p) => p.to + (p.tail ?? 0);
+const same = (p, q) => p.from === q.from && p.to === q.to;
+
+/** The second one goes on where the first one ends: nothing is left out between them. */
+export const touches = (p, next) => !p.tail && !next.lead && Math.abs(p.to - next.from) < 1e-3;
+
+/** Second t lies in the part, or a hair beside it. */
+export const holds = (p, t) => t >= startOf(p) - NEAR && t <= endOf(p) + NEAR;
+
+/** The number of the part that second t belongs to: the one it was in, else the last one that starts before it in the recording; -1 before all of them. */
+function partAt(parts, t, was) {
+  const held = was ? parts.findIndex((p) => same(p, was)) : -1;
+  if (held >= 0 && t >= startOf(was) - NEAR && t < endOf(was) + LATE) return held;
+  return parts.reduce((best, p, n) => (startOf(p) - NEAR <= t && (best < 0 || startOf(p) > startOf(parts[best])) ? n : best), -1);
+}
+
+const OVER = Object.freeze({ part: null, seek: null });
+const into = (part) => ({ part, seek: startOf(part) });
 
 /**
- * [{ from, to, rate? }]: runs of neighbouring kept words, a new run where the playback rate changes (a part with its own
- * speed, phase 1; else the pace). The pause at such a change plays at the pace, as the join plays it: a sped part
- * starts at its first word and ends at its last. `rate` is there only when it is not 1.
+ * The player is at second t, and was in part `was` a frame ago: { part, seek } the part that plays from here on, and the second to go to for it (null: it is there);
+ * part null: the last one has played. ended: the file of the player is over.
  */
-export function playSpans(doc, pace = 1) {
-  const spans = doc.words.reduce((out, w) => {
-    if (!w.kept) return out;
-    const last = out.at(-1);
-    const rate = w.speed || pace;
-    if (last && w.i === last.lastI + 1 && rate === last.rate) return [...out.slice(0, -1), { ...last, to: w.end, lastI: w.i }];
-    if (last && w.i === last.lastI + 1) {
-      const edge = w.speed ? w.start : last.to;
-      return [...out.slice(0, -1), { ...last, to: edge }, { from: edge, to: w.end, lastI: w.i, rate }];
-    }
-    return [...out, { from: w.start, to: w.end, lastI: w.i, rate }];
-  }, []);
-  return Object.freeze(spans.map(({ from, to, rate }) => Object.freeze(rate === 1 ? { from, to } : { from, to, rate })));
+export function playStep(parts, t, was = null, ended = false) {
+  let n = partAt(parts, t, was);
+  if (n < 0) return parts.length ? into(parts[0]) : OVER;
+  for (; ; n += 1) {
+    const [p, next] = [parts[n], parts[n + 1]];
+    const on = Boolean(next) && !ended && touches(p, next);
+    if (!ended && t < endOf(p) - (next && !on ? AHEAD : 0)) return { part: p, seek: null };
+    if (!next) return OVER;
+    if (!on) return into(next);
+  }
 }
 
-/** The playback rate at time t: its span's rate, 1 outside every span. */
-export function rateAt(spans, t) {
-  const span = spans.find((s) => t >= s.from - LEAD && t < s.to);
-  return span?.rate ?? 1;
+/** Where Play starts when he stands at second t: as playStep, and from the top when he is at the end; null when nothing is in the video. */
+export function playFrom(parts, t, was = null) {
+  const step = playStep(parts, t, was);
+  const last = parts.at(-1);
+  if (step.part && !(step.part === last && t >= endOf(last) - AT_END)) return step;
+  return parts.length ? into(parts[0]) : null;
 }
-
-/** For the video at time t: { seek: null, stop: false } (go on), { seek: time } (jump to the next kept stretch) or { stop: true }. */
-export function playStep(spans, t) {
-  if (spans.some((s) => t >= s.from - LEAD && t < s.to)) return { seek: null, stop: false };
-  const next = spans.find((s) => s.from > t);
-  return next ? { seek: next.from, stop: false } : { seek: null, stop: true };
-}
-
-/** Where Play starts from time t: t inside a stretch, else the next stretch, else the first one; null when nothing is kept. */
-export function playFrom(spans, t) {
-  if (!spans.length) return null;
-  if (spans.some((s) => t >= s.from && t < s.to)) return t;
-  return (spans.find((s) => s.from > t) ?? spans[0]).from;
-}
-

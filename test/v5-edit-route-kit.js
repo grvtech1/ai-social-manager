@@ -27,7 +27,7 @@ export function place(name = '') {
     emit: (type, ev) => { for (const l of listeners.filter((x) => x.type === type)) l.fn(ev); },
     contains: () => false, focus() { node.focusCount += 1; globalThis.document.activeElement = node; }, setAttribute(k, v) { node.attrs[k] = String(v); }, removeAttribute(k) { delete node.attrs[k]; },
     removeEventListener: (type, fn) => { listeners = listeners.filter((l) => l.type !== type || l.fn !== fn); },
-    getAttribute: (k) => node.attrs[k] ?? null, scrollIntoView() {}, append() {}, remove() {}, pause() {}, load() {}, querySelector: () => null, closest: () => null,
+    getAttribute: (k) => node.attrs[k] ?? null, scrollIntoView() {}, append() {}, remove() {}, pause() {}, load() {}, animate: () => ({ pause() {}, cancel() {} }), querySelector: () => null, closest: () => null,
   };
   return node;
 }
@@ -162,13 +162,14 @@ export async function open(t, over = {}) {
     if (!places.has(sel)) {
       const node = place(sel);
       if (over.patchable && sel === '#e-doc') node.querySelector = () => patchTarget(); // the transcript can be patched in place (the words are not redrawn)
+      if (sel.startsWith('.tx [data-w=')) node.getBoundingClientRect = () => ({ top: 0, bottom: 0 }); // the word that is spoken: in sight
       places.set(sel, node);
     }
     return places.get(sel);
   };
   const keys = place('keys');
   const win = place('window');
-  win.location = { hash: '', hostname: over.hostname ?? '127.0.0.1' };
+  Object.assign(win, { location: { hash: '', hostname: over.hostname ?? '127.0.0.1' }, innerHeight: 580, scrollY: 0, getComputedStyle: () => ({}) });
   const app = server(over);
   const saved = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch, requestAnimationFrame: globalThis.requestAnimationFrame, cancelAnimationFrame: globalThis.cancelAnimationFrame };
   const frames = [];

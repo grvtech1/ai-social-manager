@@ -4,7 +4,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { outputClock, insertSpan } from '../public/v5/features/edit/clock.model.js';
-import { playSpans, rateAt } from '../public/v5/features/edit/play.model.js';
 import { createPlayer } from '../public/v5/features/edit/edit.player.js';
 import { SPEEDS, lineSpeed, speedCommand, speedLine } from '../public/v5/features/edit/speed.model.js';
 import { speedView } from '../public/v5/features/edit/speed.view.js';
@@ -74,26 +73,23 @@ test('clock: a pause is sped only inside one range; two separate ranges at the s
   near(two.starts[4] - two.starts[3], (WORDS[3].end - WORDS[3].start + (WORDS[4].start - WORDS[3].end)) / 1.2);
 });
 
-test('play: a sped run is its own span with its rate; rateAt gives the rate at a time, else the pace', () => {
-  const spans = playSpans(docWith([sped(9, 12, 1.2)]));
-  assert.deepEqual(spans.map((s) => [s.from, s.to, s.rate ?? 1]), [
-    [WORDS[3].start, WORDS[6].end, 1], [WORDS[9].start, WORDS[12].end, 1.2], [WORDS[12].end, WORDS[15].end, 1], [WORDS[17].start, WORDS[17].end, 1],
-  ], 'the pause after the sped part is played (at the pace), never skipped');
-  const entering = playSpans(docWith([sped(10, 12, 1.2)]));
-  assert.deepEqual(entering.slice(1, 3).map((s) => [s.from, s.to, s.rate ?? 1]), [[WORDS[9].start, WORDS[10].start, 1], [WORDS[10].start, WORDS[12].end, 1.2]]);
-  assert.equal(rateAt(spans, WORDS[10].start), 1.2);
-  assert.equal(rateAt(spans, WORDS[4].start), 1);
-  assert.equal(rateAt(playSpans(plain, 1.05), WORDS[4].start), 1.05, 'the pace where a part has no speed of its own');
-  assert.equal(rateAt(spans, 0), 1, 'outside every span');
+test('play: a sped run is a part of its own with its rate, what is beside it plays at the pace', () => {
+  const partOf = (parts, t) => parts.find((p) => p.from <= t && t < p.to);
+  const { pieces } = outputClock(docWith([sped(10, 12, 1.2)]));
+  const at = pieces.findIndex((p) => p.rate === 1.2);
+  assert.deepEqual([pieces[at].from, pieces[at].to], [WORDS[10].start, WORDS[12].end]);
+  assert.deepEqual([pieces[at - 1].to, pieces[at - 1].rate], [WORDS[10].start, 1], 'the word before it, at the pace, up to where it begins');
+  assert.deepEqual([pieces[at + 1].from, pieces[at + 1].rate], [WORDS[12].end, 1], 'the pause after the sped part is played (at the pace), never skipped');
+  assert.equal(partOf(outputClock(plain, { speed: 1.05 }).pieces, WORDS[4].start).rate, 1.05, 'the pace where a part has no speed of its own');
 });
 
-test('player: the video plays each span at its rate and keeps his pitch', () => {
+test('player: the video plays each part at its rate and keeps his pitch', () => {
   const listeners = {};
   const video = { paused: true, currentTime: WORDS[10].start, playbackRate: 1, preservesPitch: false, addEventListener: (n, f) => { listeners[n] = f; }, play() { this.paused = false; listeners.play(); return Promise.resolve(); }, pause() { this.paused = true; } };
   let frame = null;
   const frames = { requestAnimationFrame: (f) => { frame = f; return 1; }, cancelAnimationFrame: () => { frame = null; } };
-  const spans = playSpans(docWith([sped(9, 12, 1.2)]));
-  const player = createPlayer({ video, spans: () => spans, onTime: () => {}, onState: () => {}, signal: undefined, frames });
+  const { pieces } = outputClock(docWith([sped(9, 12, 1.2)]));
+  const player = createPlayer({ video, parts: () => pieces, onTime: () => {}, onState: () => {}, signal: undefined, frames });
   player.toggle();
   frame();
   assert.equal(video.playbackRate, 1.2);

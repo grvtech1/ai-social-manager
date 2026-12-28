@@ -78,8 +78,8 @@ export function createHear({ player, like, select, find, draw, drawText, say, en
     /** What the slip says while it plays. */
     slip: () => (h && h.kind !== 'one' ? { kind: h.kind, at: h.at + 1, n: h.pieces.length, kept: h.kept.length, cuts: endsInCuts(h), paused } : null),
     current: () => (h ? h.pieces[h.at].id : null),
-    /** What the player plays now, for createPlayer's `spans`; null when nothing is being heard. */
-    spans: () => (h ? [pieceOf(h)] : null),
+    /** What the player plays now, for createPlayer's `parts`; null when nothing is being heard. */
+    parts: () => (h ? [pieceOf(h)] : null),
     /** lines: [{ id, from, to }] in the order they play. */
     start(kind, lines) {
       if (!lines.length || !player.ready()) return;

@@ -5,9 +5,11 @@ import path from 'node:path';
 import { freshDb, settingsFor } from './helpers.js';
 import { paths } from '../src/config.js';
 import { currentVersion } from '../src/content/store.js';
+import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { createRecording, startRecordingEdit } from '../src/content/recording-start.js';
 import { takesOf } from '../src/content/takes-job.js';
 import { planStoryJoin } from '../src/content/story-plan.js';
+import { ffmpeg } from '../src/media/ffmpeg.js';
 import { savedTranscript } from '../src/media/transcript.js';
 import { newId, nowIso } from '../src/core/util.js';
 
@@ -40,6 +42,33 @@ export const sentences = (list, pause) => list.flatMap((s, i) => {
   return [...(i ? [pause] : []), ...parts.slice(0, -1), `${parts.at(-1)}.`];
 });
 
+/** Three small takes: long pauses and "aaa" inside sentences. editShop() makes the edit of them that the tests of the join and of Play share. */
+export const SHOP = [
+  ['aaj dukaan 0.5 ke ek aaa kaam ki baat', 'roz subah printer 0.55 saaf karna zaroori'],
+  ['grahak ko paisa 0.3 wapas turant milta', 'invoice yahan aaa se seedha nikalta'],
+  ['naya board kal 0.55 yahan laga diya', 'chai garam rakhna 0.5 mat bhoolo', 'agle hafte phir 0.4 milenge dosto'],
+].map((s) => saidAs(sentences(s, 1.2)));
+
+/** Cuts inside a sentence and over the border of two, a faster part, a sentence that is out and a point that he moved to the front. */
+export function editShop(db, contentId, [first, second]) {
+  const run = (command) => commandEditorDraft(db, contentId, getEditorDraft(db, contentId).rev, command);
+  run({ type: 'words.cut', takeId: first, ranges: [{ firstWord: 2, lastWord: 3 }], cut: true });
+  run({ type: 'words.cut', takeId: first, ranges: [{ firstWord: 6, lastWord: 7 }], cut: true });
+  run({ type: 'speed.range', takeId: second, firstWord: 0, lastWord: 5, speed: 1.25 });
+  const { takePlan, scenes } = getEditorDraft(db, contentId).project.package;
+  run({ type: 'line.decision', lineId: takePlan.lines.find((l) => l.text.startsWith('chai')).id, decision: 'drop' });
+  run({ type: 'point.move', sceneId: scenes[2].id, toIndex: 1 });
+}
+
+/** The file of a take: a made picture, and a tone exactly where he makes a sound. */
+export async function takeFile({ sounds, end }, { picture = 'testsrc2=size=180x320:rate=30' } = {}) {
+  fs.mkdirSync(paths.uploads, { recursive: true });
+  const file = path.join(paths.uploads, `${newId('take')}.mp4`);
+  const on = sounds.map(([from, to]) => `between(t,${from},${to})`).join('+');
+  await ffmpeg(['-v', 'error', '-f', 'lavfi', '-i', picture, '-f', 'lavfi', '-i', `aevalsrc='0.4*sin(2*PI*330*t)*(${on})':s=48000`, '-t', String(end + 1), '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-threads', '2', file]);
+  return file;
+}
+
 let order = 0;
 /** One heard take of the video. `file`: its real file; else a stand-in on the disk. */
 export function addSpoken(db, contentId, said, { file = null } = {}) {
@@ -54,8 +83,7 @@ export function addSpoken(db, contentId, said, { file = null } = {}) {
 }
 
 /** A video made from these recordings (saidAs each): { db, settings, id, said: { takeId: said }, version() }. */
-export function recordedVideo(takes, { settings: patch = {}, files = [] } = {}) {
-  const db = freshDb('real-clock');
+export function recordedVideo(takes, { settings: patch = {}, files = [], db = freshDb('real-clock') } = {}) {
   const settings = settingsFor(db, { presenter: { cameraLayout: 'face' }, aiEdit: { firstEdit: 'all' }, ...patch });
   const { contentId: id } = createRecording(db, settings, { title: 'My shop in one minute', language: 'hinglish' });
   const said = Object.fromEntries(takes.map((t, i) => [addSpoken(db, id, t, { file: files[i] ?? null }), t]));

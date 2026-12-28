@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createRoll } from '../public/v5/features/edit/roll.model.js';
 import { createRollVideo } from '../public/v5/features/edit/roll.video.js';
 import { createPlayer } from '../public/v5/features/edit/edit.player.js';
-import { playSpans } from '../public/v5/features/edit/play.model.js';
+import { outputClock } from '../public/v5/features/edit/clock.model.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { readable } from '../public/v5/features/edit/roll.plan.model.js';
 import { TAKES, PKG, ROLL, said } from './v5-edit-roll-fixture.js';
@@ -48,7 +48,21 @@ function frames() {
   };
 }
 
-const made = (video = pretend(), clock = frames(), get = () => roll) => ({ video, clock, v: createRollVideo({ video, roll: get, frames: clock }) });
+const made = (video = pretend(), clock = frames(), get = () => roll, led = false) => ({ video, clock, v: createRollVideo({ video, roll: get, led, frames: clock }) });
+/** The player on it: plays to the end and notes the second of the file in which each part began. */
+function playedBy({ video, clock, v }, parts, step = 1 / 60) {
+  const said = { began: [], last: 0, playing: false };
+  const player = createPlayer({ video: v, parts: () => parts, onState: (p) => { said.playing = p; }, frames: clock, onTime: (t) => { said.last = t; } });
+  player.toggle();
+  said.began.push({ src: video.src, at: video.currentTime });
+  for (let n = 0; n < 6000 && !video.paused; n += 1) {
+    const at = video.seeks.length;
+    video.run(step);
+    clock.step();
+    if (video.seeks.length !== at) said.began.push({ src: video.src, at: video.currentTime });
+  }
+  return said;
+}
 const at = (i) => roll.take.words[i].start;
 
 test('setting the time finds the piece; reading it gives the screen time back', () => {
@@ -107,16 +121,24 @@ test('the roll file ends inside the video: it goes on, and ended is not told unt
 test('the player on the wrapper skips a cut over a border and stops at the last kept word', () => {
   const pkg = { ...PKG, takePlan: { ...PKG.takePlan, wordCuts: [{ takeId: 'tb', ranges: [{ firstWord: 0, lastWord: 1, from: TAKES[1].words[0].start, to: TAKES[1].words[1].end }] }] } };
   const doc = buildDoc({ pkg: readable(pkg, roll), take: roll.take, rules: { long: 0.8, keep: 0.3 } });
-  const { video, clock, v } = made();
-  let last = 0;
-  let playing = false;
-  const player = createPlayer({ video: v, spans: () => playSpans(doc, 1), onTime: (t) => { assert.ok(t >= last - 1e-9, `${last} -> ${t}`); last = t; }, onState: (p) => { playing = p; }, frames: clock });
-  player.toggle();
-  for (let n = 0; n < 3000 && !video.paused; n += 1) { video.run(1 / 60); clock.step(); }
+  const { last, playing } = playedBy(made(pretend(), frames(), () => roll, true), outputClock(doc, { breaks: new Set(roll.pieces.map((p) => p.first)) }).pieces);
   assert.equal(playing, false);
   const out = doc.lines.find((l) => l.kind === 'dropped'); // "See you soon." stays out
   assert.ok(last < doc.words[out.words[0]].start);
   assert.ok(last >= doc.words[out.words[0] - 1].end - 0.05);
+});
+
+test('the player goes from part to part of the video, also a moment outside a piece and back in the recording', () => {
+  // The join's parts begin a little before the first word and end after the last one: more of the take than the screen has.
+  const [a, b, c] = roll.pieces;
+  const part = (p, lead, tail) => ({ from: p.at, to: p.at + p.b - p.a, rate: 1, lead, tail });
+  const parts = [part(a, 0.02, 0.2), part(c, 0.05, 0.1), part(b, 0, 0.25)]; // c is said after b
+  const world = made(pretend(), frames(), () => roll, true);
+  const { began, playing } = playedBy(world, parts);
+  assert.equal(playing, false);
+  const starts = [a, c, b].map((p, n) => roll.rollStart(roll.pieces.indexOf(p)) - parts[n].lead);
+  assert.deepEqual(began.map((x) => Math.round(x.at * 1000) / 1000), [a.a, ...starts.slice(1)].map((t) => Math.round(t * 1000) / 1000), 'Play begins where he stands');
+  assert.ok(Math.abs(world.video.currentTime - (roll.rollStart(roll.pieces.indexOf(b)) + b.b - b.a + 0.25)) < 0.02, 'the last part is played to its end');
 });
 
 test('a new order of the video keeps the same moment of the same take; loading the file finds it again', () => {
@@ -220,6 +242,14 @@ test('playing goes from one take\'s file to the next and the clock never goes ba
   const wanted = alone.pieces.map((p) => fileOf(p.takeId)).filter((f, i, all) => f !== all[i - 1]);
   assert.deepEqual(files, wanted);
   assert.ok(last > alone.take.seconds - 0.1, 'it reached the end of the video');
+});
+
+test('the player goes from one take\'s file to the next by itself', () => {
+  const parts = alone.pieces.map((p) => ({ from: p.at, to: p.at + p.b - p.a, rate: 1, lead: 0.03, tail: 0.1 }));
+  const { began, playing } = playedBy(made(reloading(), frames(), () => alone, true), parts);
+  assert.equal(playing, false);
+  assert.deepEqual(began.map((x) => x.src), alone.pieces.map((p) => fileOf(p.takeId)));
+  assert.deepEqual(began.map((x) => Math.round(x.at * 100) / 100), alone.pieces.map((p, n) => Math.round((p.a - (n ? 0.03 : 0)) * 100) / 100));
 });
 
 test('a take that cannot be played is passed over', () => {

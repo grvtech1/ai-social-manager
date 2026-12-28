@@ -176,7 +176,7 @@ test('the status chip shows Saving while a cut waits, and the live region does n
   assert.ok(p.texts('#e-status').every((x) => !/Saving/.test(x)));
 });
 
-test('the player skips a word at once when it is cut: its span list comes from the shown document, before the server answers', async (t) => {
+test('the player skips a word at once when it is cut: its parts come from the shown document, before the server answers', async (t) => {
   const video = fakeVideo();
   const p = await open(t, { video });
   // word 3 is at 1.5 s to 1.9 s. Playing from inside it with nothing cut goes on:
@@ -191,7 +191,7 @@ test('the player skips a word at once when it is cut: its span list comes from t
   video.currentTime = 1.6;
   video.play();
   p.runFrames();
-  assert.equal(video.currentTime, 2, 'the cut word is jumped over to the next kept word');
+  assert.equal(video.currentTime, 1.95, 'the cut word is jumped over to the next kept word, with the bit of quiet the video keeps before it');
   video.pause();
   await p.release();
 });

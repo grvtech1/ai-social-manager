@@ -56,7 +56,7 @@ test('the player asks what comes after the last stretch, and goes on without sto
   const frames = [];
   let at = PIECES[0];
   let after = PIECES[1];
-  const player = createPlayer({ video, spans: () => [at], onTime: () => {}, onState: (p) => states.push(p), signal: undefined,
+  const player = createPlayer({ video, parts: () => [at], onTime: () => {}, onState: (p) => states.push(p), signal: undefined,
     onEnd: () => { if (!after) return null; at = after; after = null; return at.from; },
     frames: { requestAnimationFrame: (fn) => frames.push(fn), cancelAnimationFrame: () => {} } });
   video.currentTime = 10;

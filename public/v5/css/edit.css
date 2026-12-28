@@ -107,7 +107,7 @@
 .pg { width: 100%; height: 4px; display: block; }
 .pg .bg { fill: var(--line); }
 .pg .fg { fill: var(--ink); }
-.vbar .tm { font-family: Mono, monospace; font-size: var(--fs-help); color: var(--muted); }
+.vbar .tm { font-family: Mono, monospace; font-size: var(--fs-help); color: var(--muted); white-space: nowrap; }
 .eside .meta { display: flex; gap: 8px; flex-wrap: wrap; }
 .meta a.chip { display: inline-flex; align-items: center; min-height: 36px; text-decoration: none; }
 .meta a.chip:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
@@ -174,6 +174,7 @@
 .tx .w.est:hover { background: none; }
 .tx .w.cut { color: var(--red); background: var(--red-bg); text-decoration: line-through; text-decoration-thickness: 2px; text-decoration-color: var(--red); }
 .tx .ln.dropped .w { color: var(--muted); text-decoration: line-through; }
+.tx .w.now { background: var(--yellow); color: var(--ink); } /* the word that is spoken now (spoken.js), lit as in his captions and in Your takes */
 .tx .ln.retake .rt { color: var(--muted); text-decoration: line-through; }
 .tx .pz { white-space: nowrap; font-size: var(--fs-min); font-weight: 700; color: var(--muted); background: var(--well); border-radius: var(--r); padding: 1px 7px; vertical-align: 2px; }
 /* loose ends: a quiet paper note under a sentence that leans on a cut one (loose.view.js) */

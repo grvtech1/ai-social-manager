@@ -1,6 +1,7 @@
 // Hearing a tune under his own voice before he takes it. Browser only: the player plays his edit from where it stands, and the tune runs beside it at the level the
 // render gives it (GET .../editor/music-level), lower while he speaks. It ends after a few seconds, with a pause of the player, or when he presses something else.
-import { videoTime } from './clock.model.js';
+import { takeTime, videoTime } from './clock.model.js';
+import { AT_END } from './play.model.js';
 import { speaksAt } from './sound.model.js';
 
 export const HEAR_MS = 8000;
@@ -48,7 +49,7 @@ export function createTune({ win = globalThis } = {}) {
 export function createHearing({ ask, state, player, onState, tune = createTune(), timers = globalThis }) {
   let now = null; // { id, phase: 'loading' | 'playing', from, level, low }
   let timer = 0;
-  const nothingLeft = (t) => !state().doc.words.some((w) => w.kept && w.end > t);
+  const nothingLeft = (t) => { const { clock } = state(); return videoTime(clock)(t) >= clock.end - AT_END; };
   const apply = (low, seconds) => { now.low = low; tune.set(gainOf(now.level.gainDb + (low ? now.level.duckDb : 0)), seconds); };
 
   /** back: the player goes to where it stood, so the next tune is heard under the same words. */
@@ -79,7 +80,7 @@ export function createHearing({ ask, state, player, onState, tune = createTune()
       await tune.load(row.url);
       if (now !== mine) return;
       const { doc, clock } = state();
-      mine.from = nothingLeft(player.now()) ? 0 : player.now(); // where he stands by now; at the end, where Play starts
+      mine.from = nothingLeft(player.now()) ? takeTime(clock)(0) : player.now(); // where he stands by now; at the end, where Play starts
       mine.level = level;
       apply(speaksAt(doc, mine.from), 0);
       await tune.play(videoTime(clock)(mine.from)); // the tune runs on the finished video's clock

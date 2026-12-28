@@ -2,6 +2,7 @@
 // the video (src/media/footage-effects.js planOn does this for the video). The times are the clock's (clock.model.js): a part
 // can start a few frames apart. Pure: the engine is handed in.
 import { insertSpan, takeTime, videoTime } from './clock.model.js';
+import { touches } from './play.model.js';
 import { printedOn } from './fx.page.model.js';
 import { ownPage } from './fx.page.from.js';
 import { CARDS_AT, EYES_OVER_FACE } from './place.rule.js';
@@ -23,7 +24,7 @@ function keptWords(doc, clock) {
 }
 
 /** The video times at which something of his take is left out, so the picture jumps. */
-const takeCuts = ({ pieces }) => pieces.slice(1).filter((p, k) => p.lead || pieces[k].tail || Math.abs(p.from - pieces[k].to) > 1e-3).map((p) => p.at - (p.lead ?? 0) / p.rate);
+const takeCuts = ({ pieces }) => pieces.slice(1).filter((p, k) => !touches(pieces[k], p)).map((p) => p.at - (p.lead ?? 0) / p.rate);
 
 const sceneOfLine = (pkg) => new Map((pkg?.takePlan?.lines ?? []).map((l) => [l.id, l.sceneId]));
 

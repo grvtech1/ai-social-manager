@@ -358,7 +358,7 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
     await open(1440, seed.suggestId);
     await suggest();
     assert.notEqual(await textOf(page, '.fxp .fxs-list, .fxp .fxp-help'), refused, 'refused on the same words, also after a reload');
-    assert.equal((await textOf(page, '.fxp')).includes(gone), false, 'the refused place does not come back');
+    assert.equal(await evalJs(`[...document.querySelectorAll('.fxp .fxs q')].some((q) => q.textContent === ${JSON.stringify(gone)})`), false, 'the refused place does not come back');
   });
 
   await t.test('Suggest places on a phone width', async () => {

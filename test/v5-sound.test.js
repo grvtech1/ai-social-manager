@@ -78,13 +78,13 @@ test('the tune runs on the clock of the finished video and goes down only under 
 });
 
 // ---- hearing ----
-function bench({ ask = async () => ({ gainDb: -20, duckDb: -6 }) } = {}) {
+function bench({ ask = async () => ({ gainDb: -20, duckDb: -6 }), pieces = [{ from: 0, to: 3, at: 0, rate: 1 }] } = {}) {
   const log = [];
   let timer = null;
   let at = 0;
   const doc = { words: [{ i: 0, start: 0, end: 1, kept: true }, { i: 1, start: 2, end: 3, kept: true }] };
   const hearing = createHearing({
-    ask, state: () => ({ doc, clock: { pieces: [{ from: 0, to: 3, at: 0, rate: 1 }] } }),
+    ask, state: () => ({ doc, clock: { pieces, end: 3 } }),
     player: { now: () => at, play: () => log.push('play'), stop: () => log.push('stop'), seek: (t) => { at = t; log.push(`seek ${t}`); } },
     onState: (on, bad) => log.push(bad ? 'failed' : on ? `${on.phase} ${on.id}` : 'over'),
     tune: { wake: () => log.push('wake'), load: async (url) => { log.push(`load ${url}`); }, set: (g) => log.push(`level ${g.toFixed(3)}`), play: async (sec) => log.push(`tune ${sec}`), stop: () => log.push('tune off'), close() {} },
@@ -176,6 +176,13 @@ test('hearing near the end: the video runs out and he is back where he stood; fr
   b.stand(3);
   await b.hearing.hear(B);
   assert.ok(b.take().includes('tune 0'), 'where Play starts');
+});
+
+test('hearing at the end of a video whose last part was said first: it starts at the beginning too', async () => {
+  const b = bench({ pieces: [{ from: 2, to: 3, at: 0, rate: 1 }, { from: 0, to: 2, at: 1, rate: 1 }] });
+  b.stand(1.95);
+  await b.hearing.hear(A);
+  assert.ok(b.take().includes('tune 0'));
 });
 
 // ---- on the route ----

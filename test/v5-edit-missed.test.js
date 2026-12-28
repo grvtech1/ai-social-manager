@@ -126,8 +126,8 @@ test('the slip: Listen is the one black button, and Keep where nothing can be he
   const black = (markup) => [...String(markup).matchAll(/class="btn k" data-first="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(black(slipView(model, { hear: 'on' })), ['hear:unheard']);
   assert.deepEqual(black(slipView(model, { hear: 'none' })), ['keep:unheard']);
-  assert.match(plain(slipView(model, { hear: 'on' })), /2 parts were not understood\. They are not in your video yet\. Listen 0:10 Keep them to 0:\d\d Cut them/);
-  assert.match(plain(slipView(screen(built(ONE, 3), ONE).model, { hear: 'on' })), /1 part was not understood\. It is not in your video yet\. Listen 0:09 Keep it to 0:\d\d Cut it/);
+  assert.match(plain(slipView(model, { hear: 'on' })), /2 parts were not understood\. They are not in your video yet\. Listen 0:10 Keep them to about 0:\d\d Cut them/);
+  assert.match(plain(slipView(screen(built(ONE, 3), ONE).model, { hear: 'on' })), /1 part was not understood\. It is not in your video yet\. Listen 0:09 Keep it to about 0:\d\d Cut it/);
   assert.match(plain(slipView(model, { hearing: { kind: 'unheard', at: 1, n: 2, kept: 0, cuts: true, paused: false } })), /Hearing 1 of 2\. What you do not keep stays out\./);
 });
 

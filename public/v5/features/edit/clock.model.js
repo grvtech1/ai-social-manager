@@ -67,12 +67,12 @@ export function outputClock(doc, { rules = LONG, speed = 1, order = doc.words, b
   });
 }
 
-/** (second of his recording) -> second of the video. A part that is out counts as the moment of the cut. */
+/** (second of his recording) -> second of the video. A part that is out counts as the moment of the cut, what stands before all of it as the start. */
 export function videoTime({ pieces }) {
   const said = pieces.toSorted((a, b) => a.from - b.from); // as he said them
   return (t) => {
     const p = said.findLast((x) => x.from <= t);
-    return p ? p.at + (Math.min(t, p.to) - p.from) / p.rate : said[0]?.at ?? 0;
+    return p ? p.at + (Math.min(t, p.to) - p.from) / p.rate : 0;
   };
 }
 

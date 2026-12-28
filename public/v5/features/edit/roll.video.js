@@ -1,6 +1,6 @@
 // One object round the <video> of a video made of several takes (roll.model.js), with the face of the element: the page
 // speaks screen time, the element plays the roll. It holds the piece it is in, so a time that stands twice on the roll
-// is never mixed up, and at the end of a piece it goes to the next piece of the VIDEO. Without a roll (fileOf) each
+// is never mixed up. The player leads it from part to part (enter); without one it goes to the next piece of the VIDEO at the end of a piece. Without a roll (fileOf) each
 // take's own file is put in the element in turn. Browser only.
 const NEAR = 0.1; // s: a next piece that starts this close ahead is played on into, without a seek
 const END = 0.005; // s: this close to a piece's end is its end
@@ -11,12 +11,13 @@ const CALL = ['play', 'pause', 'load', 'getAttribute', 'setAttribute', 'removeAt
 /**
  * video: the element (it plays the roll's file); roll(): the video of several takes as it stands now; signal: takes the
  * wrapper's listeners off. `element` is the element itself (for drawImage); `twin(other)` wraps a second element.
+ * led: a player says where it goes on (edit.player.js), so by itself it only passes over a file that cannot be played.
  */
-export function createRollVideo({ video, roll, signal, frames = globalThis }) {
+export function createRollVideo({ video, roll, signal, led = false, frames = globalThis }) {
   let seen = roll();
   let k = 0; // the piece it is in
   let wanted = 0; // the screen time he is at, kept while a file loads
-  let parked = null; // { screen, roll }: the time last asked for, while the element still stands where that put it
+  let parked = null; // { screen, raw, roll }: the time last asked for, while the element still stands where that put it (raw: rawTime then)
   let raf = 0;
   let going = false; // he pressed Play: a file put in meanwhile plays on
   const bad = new Set(); // takes' own files that cannot be played: their pieces are passed over
@@ -50,7 +51,7 @@ export function createRollVideo({ video, roll, signal, frames = globalThis }) {
     k = r.pieceAt(t);
     const p = r.pieces[k];
     if (t - p.at > p.b - p.a && r.pieces[k + 1]) k += 1; // between two pieces: the next one is what plays
-    parked = { screen: t, roll: r.toRoll(t) };
+    parked = { screen: t, raw: t, roll: r.toRoll(t) };
     stand(r, parked.roll);
   };
   const time = () => {
@@ -60,6 +61,23 @@ export function createRollVideo({ video, roll, signal, frames = globalThis }) {
     if (video.readyState !== 0) wanted = t;
     return t;
   };
+  /** Screen time that runs on over the edges of the piece, where the video plays more of the take than the screen has. */
+  const rawTime = () => {
+    time();
+    return parked ? parked.raw : seen.pieces[k].at + video.currentTime - seen.rollStart(k);
+  };
+  /** To this part of the video: its second `t` (rawTime), or null: it runs on into it. */
+  function enter(part, t) {
+    const r = now();
+    const before = k;
+    k = r.pieceAt(part.from);
+    if (k === before && t === null) return;
+    const [raw, p] = [t ?? part.from, r.pieces[k]];
+    const to = r.rollStart(k) + raw - p.at;
+    wanted = part.from;
+    parked = { screen: part.from, raw, roll: to };
+    stand(r, to);
+  }
   /** To the next piece of the video; false when this is the last one. */
   function forward(r) {
     let next = k + 1;
@@ -69,7 +87,7 @@ export function createRollVideo({ video, roll, signal, frames = globalThis }) {
     const ahead = r.rollStart(k) - video.currentTime;
     if (!otherFile(r) && ahead >= -0.02 && ahead <= NEAR) return true;
     wanted = r.pieces[k].at; // a file that is loading comes back to this, never to the piece before
-    parked = { screen: wanted, roll: r.rollStart(k) };
+    parked = { screen: wanted, raw: wanted, roll: r.rollStart(k) };
     stand(r, parked.roll);
     return true;
   }
@@ -87,15 +105,15 @@ export function createRollVideo({ video, roll, signal, frames = globalThis }) {
   };
   const halt = () => { if (raf) frames.cancelAnimationFrame(raf); raf = 0; };
   const listen = (type, fn) => video.addEventListener(type, fn, { signal });
-  listen('play', () => { going = true; if (!raf) raf = frames.requestAnimationFrame(loop); });
+  listen('play', () => { going = true; if (!raf && !led) raf = frames.requestAnimationFrame(loop); });
   listen('pause', () => { going = false; halt(); });
-  listen('timeupdate', watch); // a tab in the back draws no frames
+  if (!led) listen('timeupdate', watch); // a tab in the back draws no frames
   listen('loadedmetadata', () => {
     if (Math.abs(video.currentTime - now().toRoll(wanted)) > 0.01) seek(wanted);
   });
   listen('ended', (event) => {
     const r = now();
-    if (forward(r)) video.play().catch(() => {}); // the file is over, the video is not
+    if (!led && forward(r)) video.play().catch(() => {}); // the file is over, the video is not
     else for (const fn of ends) fn(event);
   });
   listen('error', () => {
@@ -110,6 +128,7 @@ export function createRollVideo({ video, roll, signal, frames = globalThis }) {
 
   const face = {
     element: video,
+    ...(led ? { enter } : {}),
     twin: (other) => createRollVideo({ video: other, roll, signal, frames }),
     addEventListener(type, fn, options) {
       if (type !== 'ended') return video.addEventListener(type, fn, options);
@@ -124,6 +143,7 @@ export function createRollVideo({ video, roll, signal, frames = globalThis }) {
   for (const name of CALL) face[name] = (...args) => video[name]?.(...args);
   Object.defineProperties(face, {
     currentTime: { get: time, set: seek },
+    rawTime: { get: rawTime },
     duration: { get: () => (Number.isFinite(video.duration) || now().fileOf ? now().take.seconds : video.duration) },
     ...Object.fromEntries(READ.map((name) => [name, { get: () => video[name] }])),
     ...Object.fromEntries(BOTH.map((name) => [name, { get: () => video[name], set: (value) => { video[name] = value; } }])),

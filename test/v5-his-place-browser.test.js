@@ -13,7 +13,7 @@ import { getSettings, updateSettings } from '../src/core/settings.js';
 import { newId, nowIso, sha256File } from '../src/core/util.js';
 import { ffmpeg } from '../src/media/ffmpeg.js';
 import { renderContent } from '../src/media/render.js';
-import { svgToPng } from '../src/media/slides.js';
+import { layoutFrame, svgToPng } from '../src/media/slides.js';
 import { skipUnlessFfmpeg } from './insert-trace-fixture.js';
 import { evenLines } from '../public/v5/features/edit/cap.breaks.js';
 import { captionLimits } from '../src/media/captions.js';
@@ -56,7 +56,7 @@ async function recorded(db, talk, print, { name, hair, face, print: printed }) {
 }
 
 /** The words of a caption on the lines the finished video has them on (src/media/captions.js buildAss). */
-const captionOnLines = (text, settings) => evenLines(text.split(' ').map((word) => ({ text: word })), captionLimits(settings)).map((line) => line.map((w) => w.text).join(' '));
+const captionOnLines = (text, settings) => evenLines(text.split(' ').map((word) => ({ text: word })), captionLimits(settings, layoutFrame(settings))).map((line) => line.map((w) => w.text).join(' '));
 /** The lines of the caption on the player: each one is drawn twice, its edge first. */
 const LINES_ON_PLAYER = `[...document.querySelectorAll('#e-cap text:not([stroke-width])')].map((t) => t.textContent)`;
 

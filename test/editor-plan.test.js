@@ -50,6 +50,24 @@ test('the plan of the draft as it stands: every word, part and sentence as the j
   assert.equal(data.takes.find((t) => t.id === takeId).starts[1], null, 'the cut word');
 });
 
+test('a part nobody understood that he keeps plays whole: the plan has its place and its length, as the join', async () => {
+  // Three seconds of sound between two sentences: 0.4 s of it, a pause of 1 s, the rest.
+  const [before, after] = [saidAs(sentences([TALK[0]], 0)), saidAs(sentences([TALK[1]], 0), 6)];
+  const part = { text: '(not understood)', start: before.end + 0.4, end: before.end + 3.4, unheard: true };
+  const said = { words: [...before.words, part, ...after.words], sounds: [...before.sounds, [part.start, part.start + 0.4], [part.start + 1.4, part.end], ...after.sounds], end: after.end };
+  const v = recordedVideo([said]);
+  const at = before.words.length;
+  const line = () => getEditorDraft(v.db, v.id).project.package.takePlan.lines.find((l) => l.text.startsWith('(not understood)'));
+  if (line().status !== 'kept') run(v, { type: 'line.decision', lineId: line().id, decision: null });
+  assert.equal(line().status, 'kept');
+  const { body: { data } } = await route(v)();
+  const { edit } = await planned(v, getEditorDraft(v.db, v.id).project.package);
+  const [{ starts, ends }] = data.takes;
+  assert.ok(Math.abs(ends[at] - starts[at] - 3) <= 1 / 30, `${ends[at] - starts[at]} s, with the pause inside it`);
+  assert.ok(starts[at - 1] < starts[at] && ends[at] <= starts[at + 1] + 1e-6);
+  assert.equal(data.seconds, edit.seconds);
+});
+
 test('what the join refuses the plan says in the same words, with the revision it is about', async () => {
   const v = video();
   const pkg = v.version().package;

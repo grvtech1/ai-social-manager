@@ -68,7 +68,7 @@ export function createRollPart({ calls, id, state, select, apply, fail, signal, 
     /** The element the player is bound to from here on, or its roll face. */
     bind(element, stop) {
       let last = state().take.roll;
-      face = last && element ? { element, video: createRollVideo({ video: element, roll: () => { last = state()?.take?.roll ?? last; return last; }, signal: stop }) } : null;
+      face = last && element ? { element, video: createRollVideo({ video: element, roll: () => { last = state()?.take?.roll ?? last; return last; }, signal: stop, led: true }) } : null;
       if (face && !last.fileOf) element.addEventListener('error', broken, { once: true, signal: stop });
       return face?.video ?? element;
     },

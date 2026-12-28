@@ -4,32 +4,19 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { paths } from '../src/config.js';
-import { ffmpeg, ffmpegVersion, probe } from '../src/media/ffmpeg.js';
+import { buildDoc } from '../public/v5/features/edit/doc.model.js';
+import { outputClock, videoOrder } from '../public/v5/features/edit/clock.model.js';
+import { screenState } from '../public/v5/features/edit/edit.data.js';
+import { planClock } from '../public/v5/features/edit/plan.model.js';
+import { ffmpegVersion, probe } from '../src/media/ffmpeg.js';
 import { takeLevels } from '../src/edit/levels.js';
-import { applyEditorDraft, commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
+import { applyEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { joinPlannedTakes } from '../src/content/takes-job.js';
 import { editorPlan } from '../src/content/editor-plan.js';
-import { newId, parseJson } from '../src/core/util.js';
-import { recordedVideo, saidAs, sentences } from './real-clock-helpers.js';
+import { parseJson } from '../src/core/util.js';
+import { SHOP, editShop, recordedVideo, takeFile } from './real-clock-helpers.js';
 
 const FRAME = 1 / 30;
-const TAKES = [
-  ['aaj dukaan 0.5 ke ek aaa kaam ki baat', 'roz subah printer 0.55 saaf karna zaroori'],
-  ['grahak ko paisa 0.3 wapas turant milta', 'invoice yahan aaa se seedha nikalta'],
-  ['naya board kal 0.55 yahan laga diya', 'chai garam rakhna 0.5 mat bhoolo', 'agle hafte phir 0.4 milenge dosto'],
-];
-
-/** A tiny take: a test picture, a tone exactly where he makes a sound. */
-async function takeFile({ sounds, end }) {
-  fs.mkdirSync(paths.uploads, { recursive: true });
-  const file = path.join(paths.uploads, `${newId('take')}.mp4`);
-  const on = sounds.map(([from, to]) => `between(t,${from},${to})`).join('+');
-  await ffmpeg(['-v', 'error', '-f', 'lavfi', '-i', `testsrc2=size=180x320:rate=30:duration=${end + 1}`, '-f', 'lavfi', '-i', `aevalsrc='0.4*sin(2*PI*330*t)*(${on})':s=48000:d=${end + 1}`, '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-threads', '2', '-c:a', 'aac', '-shortest', file], { timeoutMs: 120_000 });
-  return file;
-}
 
 /** When a tone starts at or after `t` (s), from 10 ms levels. */
 const onset = (levels, t) => {
@@ -38,20 +25,19 @@ const onset = (levels, t) => {
 };
 const near = (a, b, what) => assert.ok(Math.abs(a - b) <= FRAME + 1e-6, `${what}: ${a} s, not ${b} s`);
 
+/** The Edit screen of this draft, as it opens: its words and what its clock goes by. */
+function screenOf(v, draft) {
+  const takes = Object.entries(v.said).map(([id, { words, end }]) => ({ id, words, seconds: end + 1, clock: 'file' }));
+  const s = screenState({ detail: { item: { id: v.id } }, editor: { ...draft, takes }, takes: { takes: takes.map(({ id, seconds }) => ({ id, url: `/files/${id}.mp4`, seconds })), pauses: { face: 1 }, roll: { state: 'failed', takes: [] } } });
+  return { s, doc: buildDoc({ pkg: s.pkg, take: s.take, rules: s.rules }) };
+}
+
 test('the plan of the edit is the joined clip: length, parts and every word, within one frame', { skip: !ffmpegVersion() && 'FFmpeg not installed', timeout: 600_000 }, async (t) => {
-  const said = TAKES.map((s) => saidAs(sentences(s, 1.2)));
   const files = [];
-  for (const s of said) files.push(await takeFile(s));
-  const v = recordedVideo(said, { files, settings: { hardware: { x264Preset: 'ultrafast' } } });
+  for (const s of SHOP) files.push(await takeFile(s));
+  const v = recordedVideo(SHOP, { files, settings: { hardware: { x264Preset: 'ultrafast' } } });
   const [first, second, third] = Object.keys(v.said);
-  const run = (command) => commandEditorDraft(v.db, v.id, getEditorDraft(v.db, v.id).rev, command);
-  run({ type: 'words.cut', takeId: first, ranges: [{ firstWord: 2, lastWord: 3 }], cut: true }); // inside a sentence
-  run({ type: 'words.cut', takeId: first, ranges: [{ firstWord: 6, lastWord: 7 }], cut: true }); // the end of one and the start of the next
-  run({ type: 'speed.range', takeId: second, firstWord: 0, lastWord: 5, speed: 1.25 });
-  const { lines } = getEditorDraft(v.db, v.id).project.package.takePlan;
-  run({ type: 'line.decision', lineId: lines.find((l) => l.text.startsWith('chai')).id, decision: 'drop' });
-  const scenes = getEditorDraft(v.db, v.id).project.package.scenes.map((s) => s.id);
-  run({ type: 'point.move', sceneId: scenes[2], toIndex: 1 });
+  editShop(v.db, v.id, Object.keys(v.said));
 
   const plan = await editorPlan({ db: v.db, settings: v.settings, contentId: v.id });
   const draft = getEditorDraft(v.db, v.id);
@@ -81,5 +67,15 @@ test('the plan of the edit is the joined clip: length, parts and every word, wit
   // And the sound of the clip agrees: each word is heard where the plan has it.
   const heard = await takeLevels(clip.path);
   for (const w of placed) assert.ok(Math.abs(onset(heard, w.start - 0.06) - w.start) <= FRAME + 0.021, `"${w.text}" is heard at ${onset(heard, w.start - 0.06)} s, planned at ${w.start} s`);
-  t.diagnostic(`${plan.seconds} s in ${plan.pieces.length} parts of ${said.reduce((n, s) => n + s.end, 0).toFixed(1)} s, ${placed.length} words`);
+  // The page shows the clip's times on its own words, whatever take they are of.
+  const { s, doc } = screenOf(v, draft);
+  const clock = planClock(plan, doc, s.take.roll);
+  const shown = doc.words.filter((w) => clock.starts[w.i] !== null).sort((a, b) => clock.starts[a.i] - clock.starts[b.i]);
+  assert.deepEqual(shown.map((w) => w.text), transcript.words.map((w) => w.text));
+  shown.forEach((w, i) => { near(clock.starts[w.i], transcript.words[i].start, `"${w.text}" on the page`); near(clock.ends[w.i], transcript.words[i].end, `"${w.text}" ends on the page`); });
+  near(clock.end, plan.seconds, 'the length on the page');
+  // Its estimate, until the plan is there, is near from the start.
+  const guess = outputClock(doc, { rules: s.rules, speed: s.speed, order: videoOrder(doc, s.pkg.takePlan), breaks: new Set(s.take.roll.pieces.map((p) => p.first)) });
+  t.diagnostic(`estimate ${guess.end.toFixed(2)} s, words at most ${Math.max(...shown.map((w) => Math.abs(guess.starts[w.i] - clock.starts[w.i]))).toFixed(2)} s off`);
+  t.diagnostic(`${plan.seconds} s in ${plan.pieces.length} parts of ${SHOP.reduce((n, s) => n + s.end, 0).toFixed(1)} s, ${placed.length} words`);
 });
