@@ -8,6 +8,7 @@ import { OVER } from '../../strings/en.over.js';
 import { icon } from '../../ui/icons.js';
 import { kindText, momentText, nameText, ownPicture, pictureOf, secondsText, stripOf } from './over.model.js';
 import { EDGE, printOf, TURN } from './over.shape.js';
+import { inHisPlace } from './his.view.js';
 
 const NARROW = 0.045; // of the strip: a part of a long clip stays wide enough to take hold of
 const pct = (x) => `${Math.round(x * 10000) / 100}%`;
@@ -82,7 +83,7 @@ function placePicture(key, { him, file, size, lay, whole }) {
   if (key === 'print') {
     const { hole, x, y } = printOf(lay.zone, size, whole);
     const [w, h] = [hole.w + 2 * EDGE, hole.h + 2 * EDGE];
-    return html`${all}<g transform="rotate(${TURN} ${x} ${y})"><rect class="ov-sheet" x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}"/>${image(pic, x - hole.w / 2, y - hole.h / 2, hole.w, hole.h, 'xMidYMin slice')}</g>`;
+    return html`${inHisPlace(all, lay)}<g transform="rotate(${TURN} ${x} ${y})"><rect class="ov-sheet" x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}"/>${image(pic, x - hole.w / 2, y - hole.h / 2, hole.w, hole.h, 'xMidYMin slice')}</g>`;
   }
   const wide = size.iw / size.ih > 0.75 || whole;
   const box = key === 'above' ? lay.half.clipH : 1920;

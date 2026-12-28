@@ -74,6 +74,7 @@ function layOf(db, settings, contentId, pkg) {
     ink: styleOfSettings(withCardStyle(settings, pkg)).ink, // the colour of that label (split.js labelTagPng)
     faceY: his.faceY,
     shift: his.shift,
+    hairAt: his.hairAt,
     zone,
   };
   return { lay, room: !his.measured || zone.y + zone.h < his.hairAt };

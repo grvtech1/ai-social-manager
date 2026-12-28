@@ -127,7 +127,7 @@ test('where it can stand: the measures of this video, and no print when there is
   // his hair at row 622: there is space for a print, and he stays where he filmed himself
   sits(w, 0.46, 0.16);
   const low = await ask(w);
-  assert.deepEqual([low.lay.faceY, low.lay.shift, low.lay.zone.y, low.lay.zone.y + low.lay.zone.h], [0.46, 0, 260, 622 - 30]);
+  assert.deepEqual([low.lay.faceY, low.lay.shift, low.lay.hairAt, low.lay.zone.y, low.lay.zone.y + low.lay.zone.h], [0.46, 0, 622, 260, 622 - 30]);
   // at row 487 he comes down as far as a print of 300 px needs, and it ends above his hair there
   sits(w, 0.4, 0.172);
   const high = await ask(w);

@@ -10,21 +10,13 @@ import { ffmpeg, ffmpegVersion } from '../src/media/ffmpeg.js';
 import { coverFaceSvg, svgToPng } from '../src/media/slides.js';
 import { encodePresenter, JUMP_ZOOM } from '../src/media/split.js';
 import { wallRows } from '../public/v5/features/edit/place.rule.js';
+import { roomSvg } from './room-fixture.js';
 
 const [W, H] = [1080, 1920];
 const HAIR = 520;
 const FACE = 768;
 const SHIFT = 300;
 const skip = !ffmpegVersion() && 'FFmpeg not installed';
-
-/** A wall of plaster: many faint strokes, lighter on the left, the same on every run. */
-function roomSvg() {
-  let seed = 7;
-  const next = (n) => { seed = (seed * 16807) % 2147483647; return seed % n; };
-  const strokes = Array.from({ length: 2600 }, () => `<rect x="${next(W)}" y="${next(H)}" width="${8 + next(60)}" height="${2 + next(5)}" fill="${next(2) ? '#fff' : '#000'}" fill-opacity="0.14"/>`).join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><defs><linearGradient id="l"><stop offset="0" stop-color="#c8c4bc"/><stop offset="1" stop-color="#8e8a82"/></linearGradient></defs><rect width="${W}" height="${H}" fill="url(#l)"/>${strokes}`
-    + `<rect x="240" y="1000" width="600" height="920" rx="120" fill="#264"/><ellipse cx="540" cy="${FACE}" rx="170" ry="${FACE - HAIR}" fill="#e02020"/></svg>`;
-}
 
 const SECONDS = 1.6;
 let folder = null;
@@ -38,7 +30,7 @@ async function make() {
   const dir = fs.mkdtempSync(path.join(paths.tmp, 'wall-above-'));
   folder = dir;
   const at = (name) => path.join(dir, name);
-  fs.writeFileSync(at('room.png'), svgToPng(roomSvg()));
+  fs.writeFileSync(at('room.png'), svgToPng(roomSvg({ hair: HAIR, face: FACE })));
   fs.writeFileSync(at('matte.png'), svgToPng(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}"/><rect x="200" width="600" height="${H}" fill="#fff"/></svg>`));
   const clip = (from, to, grain) => ffmpeg(['-y', '-loop', '1', '-framerate', '30', '-t', String(SECONDS), '-i', at(from), '-vf', `scale=out_color_matrix=bt709:out_range=tv${grain},format=yuv420p`, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '16', at(to)]);
   await clip('room.png', 'take.mp4', ',noise=alls=5:allf=t');

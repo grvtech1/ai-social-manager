@@ -87,6 +87,18 @@ test('the places: small pictures, the one in use pressed, one that does not work
   assert.match(String(there), /data-ov-place="print" aria-pressed="true"/, 'the one that is there stays to be seen');
 });
 
+test('over a print he stands where the finished video has him, his wall going on above him; over his half he is cut from the picture as he filmed it', () => {
+  const moved = (lay) => String(adjust({ item: PICTURE, drawn: { ...drawn, lay: { ...LAY, ...lay } } })).split('data-ov-place=').slice(1);
+  const [full, above, print] = moved({ shift: 102, hairAt: 589 });
+  assert.match(print, /<svg x="0" y="0" width="1080" height="102" viewBox="0 0 1080 102"><g transform="translate\(0 102\) scale\(1 -1\)">/);
+  assert.match(print, /<g transform="translate\(0 102\)"><image href="\/api\/takes\/tk1/);
+  assert.doesNotMatch(full + above, /translate\(0 102\)/);
+  assert.doesNotMatch(moved({ shift: 0, hairAt: 589 }).join(''), /translate\(0/, 'nothing has to make room');
+  // his hair near the top edge: the few rows over it go up and down again, never his head
+  const [, , low] = moved({ shift: 240, hairAt: 240 + 124 });
+  assert.deepEqual([...low.matchAll(/<svg x="0" y="(-?\d+)" width="1080" height="100"/g)].map((m) => Number(m[1])), [140, 40, -60]);
+});
+
 test('one black button; what the video does with sound, a made picture and a clip that cannot play here is said', () => {
   assert.equal(count(adjust(), /class="btn sm k"/g), 1);
   assert.match(text(adjust()), /Play these words/);
