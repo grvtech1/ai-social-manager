@@ -14,6 +14,8 @@ import { createRecording } from '../src/content/recording-start.js';
 import { settingsFor } from './helpers.js';
 import { HERE, addFile, hearJob, offlineModel } from './heard-here-helpers.js';
 import { missed, take } from './first-edit-helpers.js';
+import { createBackup } from '../src/ops/backup.js';
+import { MIN_FREE_BYTES } from '../src/ops/prune.js';
 import { startKit, skip as noBrowser, click, count, sleep, textOf } from './v5-ui3-browser-kit.mjs';
 
 const SIZES = { window: { width: 1280, height: 580 }, phone: { width: 390, height: 844 } };
@@ -24,7 +26,6 @@ const CLAY = 'A cheap clay pot works better than a pretty one';
 const HOLED = take('t', [SMALL, missed(14), WATER, ROOTS, CLAY]).words;
 const WHOLE = take('t', [SMALL, WATER, ROOTS, CLAY]).words;
 const LENGTH = Math.ceil(HOLED.at(-1).end + 1);
-const NOTE = 'Saved without your videos: 3.6 GB free, 4.4 GB needed.';
 
 /** A made-up film: a wall, a ledge, a pot and a light that moves, with a soft tone. */
 const film = (file) => ffmpeg(['-y', '-v', 'error', '-f', 'lavfi', '-i', `color=c=0xB7A88F:s=540x960:r=30:d=${LENGTH}`, '-f', 'lavfi', '-i', `sine=frequency=180:sample_rate=48000:d=${LENGTH}`,
@@ -45,19 +46,24 @@ async function prepare(db) {
     return v.contentId;
   };
   const wait = video('Save your balcony plants');
-  for (const [i, seconds] of [60.4, 83, 69.6].entries()) addFile(wait, `plants-${i + 1}.mp4`, { takeLook: { seconds } });
+  const [big] = [60.4, 83, 69.6].map((seconds, i) => addFile(wait, `plants-${i + 1}.mp4`, { takeLook: { seconds } }));
+  fs.writeFileSync(path.join(paths.uploads, `${big}.mp4`), '');
+  fs.truncateSync(path.join(paths.uploads, `${big}.mp4`), 50e6);
   const first = video('Where the light is best');
   const light = addFile(first, 'light.mp4', { takeLook: { seconds: LENGTH }, transcript: { source: 'faster-whisper-cpu-int8', method: 'asr', clock: 'file', words: WHOLE } });
   fs.copyFileSync(made, path.join(paths.uploads, `${light}.mp4`));
-  const backup = enqueue(db, { type: 'ops.backup' });
-  db.run("UPDATE jobs SET status = 'succeeded', finished_at = updated_at, result_json = ? WHERE id = ?", JSON.stringify({ note: NOTE }), backup.id);
-  return {
+  const ids = {
     wait: wait.contentId,
     first: first.contentId,
     window: await heard('The pot that saves your plants', { 'pot.mp4': HOLED }),
     phone: await heard('The pot that saves your plants, again', { 'pot.mp4': HOLED }),
     some: await heard('Water them once a week', { 'week-1.mp4': WHOLE, 'week-2.mp4': null }),
   };
+  // Room for the database and the small files, not for the videos.
+  const { note } = await createBackup(db, { statfs: () => ({ bavail: MIN_FREE_BYTES + 20e6, bsize: 1 }) });
+  const backup = enqueue(db, { type: 'ops.backup' });
+  db.run("UPDATE jobs SET status = 'succeeded', finished_at = updated_at, result_json = ? WHERE id = ?", JSON.stringify({ note }), backup.id);
+  return { ...ids, note };
 }
 
 /** The job that finds this video's words, as a worker would have left it: `after` seconds until it starts, the `step` it is at, the `error` it ended with. */
@@ -143,11 +149,13 @@ test('from his files to his first edit', { skip: noBrowser || (!locateFfmpeg() &
       await see('edit-1-asked', '#e-first button');
       await bring('.tx .ln.miss');
       assert.match(await flat('.tx .ln.miss'), /14 s here were not understood\. not in your video yet Listen Keep Cut/);
-      await see('edit-2-line', '.tx .ln.miss button');
+      await see('edit-2-line', '.tx .ln.miss .btn');
       await click(page, '.tx .ln.miss [data-first^="keep1:"]');
       await page.wait(miss('!e.classList.contains("dropped") && e.querySelector("[data-capline]")'));
       assert.match(await flat('.tx .ln.miss'), /Listen Cut Type what you said$/);
-      await see('edit-3-kept', '.tx .ln.miss button:not(.ts)');
+      await see('edit-3-kept', '.tx .ln.miss .btn');
+      const reach = await js(`(() => { const slip = document.querySelector('.tx .ln.miss [data-capline]'); slip.scrollIntoView({ block: 'center' }); const r = slip.getBoundingClientRect(); return [-21, 0, 21].map((y) => document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2 + y)?.closest('[data-capline]') === slip); })()`);
+      if (phone) assert.deepEqual(reach, [true, true, true], 'a finger that comes near it presses it');
       await click(page, '.tx .ln.miss [data-capline]');
       await page.wait('document.activeElement?.id === "e-cap-text"');
       await page.send('Input.insertText', { text: 'I tested this on twelve plants' });
@@ -155,11 +163,11 @@ test('from his files to his first edit', { skip: noBrowser || (!locateFfmpeg() &
       await click(page, '#e-cap-save');
       await page.wait(miss('e.textContent.includes("I tested this on twelve plants")'));
       await bring('.tx .ln.miss');
-      await see('edit-5-typed', '.tx .ln.miss button:not(.ts)');
+      await see('edit-5-typed', '.tx .ln.miss .btn');
       await click(page, '.tx .ln.miss [data-first^="cut1:"]');
       await page.wait(`!${miss('!e.classList.contains("dropped")')}`);
       await sleep(400);
-      await see('edit-6-out', '.tx .ln.miss button');
+      await see('edit-6-out', '.tx .ln.miss .btn');
     });
 
     await t.test(`${size}: a file without words is named, with the reason and two ways on`, async () => {
@@ -171,7 +179,8 @@ test('from his files to his first edit', { skip: noBrowser || (!locateFfmpeg() &
     await t.test(`${size}: a backup saved without the videos says so, and how he keeps them too`, async () => {
       await page.go('#/settings/operations?field=backups', 'document.querySelector("#ops-card-backups")?.innerText.includes("Saved without your videos")');
       await js('document.querySelector("#ops-card-backups").scrollIntoView({ block: "start" })');
-      assert.ok((await flat('#ops-card-backups')).includes(`${NOTE} Make room on this laptop, then press Save one now to keep them too.`));
+      assert.match(seed.note, /^Saved without your videos: [0-9.]+ GB free, [0-9.]+ GB needed[.]$/);
+      assert.ok((await flat('#ops-card-backups')).includes(`${seed.note} Make room on this laptop, then press Save one now to keep them too.`));
       await see('backup', '#ops-card-backups .btn');
     });
   }
