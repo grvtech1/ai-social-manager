@@ -41,7 +41,7 @@ const platformsView = (keys) => (keys.length
 /** One row with its one next action: the link covers the whole row. Make, Edit and the other steps are on the screen it opens. */
 function rowView(row, reels, main, quiet) {
   return html`<li class="vc${quiet ? ' vq' : ''}">${pictureView(row, quiet)}<h3 class="vname"${row.lang ? html` lang="${row.lang}"` : ''}>${row.title}</h3>
-<div class="m"><span class="chip ${row.tone}">${row.note}${platformsView(row.platforms)}</span>${row.date ? html`<time datetime="${row.at}">${row.date}</time>` : ''}</div>
+<div class="m"><span class="chip ${row.tone}${row.says ? ' says' : ''}">${row.note}${platformsView(row.platforms)}</span>${row.date ? html`<time datetime="${row.at}">${row.date}</time>` : ''}</div>
 <a class="vl${main ? ' btn y' : ''}" href="#/${row.to}/${encodeURIComponent(row.id)}">${row.action}<span class="sr">: ${row.title}</span></a>${reels?.has(row.id) ? html`<a class="vreel" href="${reels.get(row.id)}">${RISO.link}<span class="sr">: ${row.title}</span></a>` : ''}</li>`;
 }
 

@@ -186,8 +186,8 @@ test('Home and Videos say it in the line of the video; "Later" does not hide the
   assert.deepEqual([wordsOf(after).line, after.kind, after.to], [W.list, 'review', 'review']);
   assert.deepEqual(stillLater([before.key], { videos: item(true) }), [], 'it is new to him');
   const note = (videos, tab) => videosPage(videos, { tab }).groups[0].rows[0].note;
-  assert.equal(note(item(true), 'needs'), W.list);
-  assert.notEqual(note(item(false), 'needs'), W.list);
-  assert.notEqual(note(item(true, 'approved'), 'ready'), W.list);
+  assert.equal(note(item(true), 'needs'), W.chip);
+  assert.notEqual(note(item(false), 'needs'), W.chip);
+  assert.notEqual(note(item(true, 'approved'), 'ready'), W.chip);
   assert.equal(nextItems({ videos: item(true, 'approved') })[0].editWaits, false);
 });

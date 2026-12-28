@@ -81,9 +81,9 @@ test('a change that waits in Edit is said where he approves', { skip, timeout: 8
   await t.test('Home and Videos say it in the line of the video', async () => {
     await page.go('#/videos?tab=needs', "document.querySelector('.vgrid') !== null");
     const rowOf = (id) => evalJs(`document.querySelector('a[href="#/review/${id}"]').closest('li').innerText`);
-    assert.ok((await rowOf(ids.asIs)).includes(W.list));
-    assert.ok(!(await rowOf(ids.later)).includes(W.list));
-    await look('2-videos');
+    assert.ok((await rowOf(ids.asIs)).includes(W.chip));
+    assert.ok(!(await rowOf(ids.later)).includes(W.chip));
+    await look('2-videos', `a[href="#/review/${ids.asIs}"]`);
     await page.go('#/home', "document.querySelector('#now-h, .queue, .plines') !== null");
     await look('3-home');
   });
