@@ -38,7 +38,7 @@ export const whereView = ({ fresh, truth, known, back = null }) => html`${fresh 
 /** The words on the button. */
 export function goWords({ fresh, starts, list, busy }) {
   const { saved, failed, waiting } = counts(list);
-  if (busy) return savingWords(list) || (fresh ? P.starting : A.savedRow);
+  if (busy) return savingWords(list) || (starts ? P.starting : A.savedRow);
   const goOn = saved > 0 && failed > 0 && waiting === 0;
   if (goOn) return !fresh ? A.done : saved === 1 ? P.goOne : fmt(P.goMany, { n: saved });
   if (starts) return P.go; // else no edit starts by itself, and the lines above the button say why: his videos are only saved

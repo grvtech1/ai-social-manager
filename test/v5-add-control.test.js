@@ -146,6 +146,7 @@ test('a setting changed: the list stops, his tick was for the old note, and noth
   p.ctl.tick(true);
   await p.ctl.press('');
   assert.deepEqual(p.did.filter((d) => d[0] === 'upload').slice(1).map((d) => [d[2], d[3]]), [['a.mp4', 'nowhere|true'], ['b.mov', 'nowhere|true']]);
+  assert.equal(goWords(p.state()), A.savedRow, 'nor is one said to start');
 });
 
 test('it cannot be checked where they would go: said, with Check again, and nothing is sent', async () => {
