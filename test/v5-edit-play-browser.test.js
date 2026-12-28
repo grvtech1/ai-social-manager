@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { locateFfmpeg } from '../src/media/ffmpeg.js';
 import { getSettings, updateSettings } from '../src/core/settings.js';
-import { SHOP, editShop, recordedVideo, takeFile } from './real-clock-helpers.js';
+import { SHOP, editShop, recordedVideo, soundsIn, takeFile } from './real-clock-helpers.js';
 import { click, skip as noBrowser, sleep, startKit, textOf } from './v5-ui3-browser-kit.mjs';
 
 const skip = noBrowser || (locateFfmpeg() ? false : 'no ffmpeg');
@@ -19,7 +19,7 @@ async function prepare(db) {
   for (const said of SHOP) files.push(await takeFile(said, { picture: ROOM }));
   const v = recordedVideo(SHOP, { files, db, settings: getSettings(db) });
   editShop(db, v.id, Object.keys(v.said));
-  return { shop: v.id };
+  return { shop: v.id, takeIds: Object.keys(v.said) };
 }
 
 /** From here on: each tone he hears { from, to } (s since Play, on the sound's own clock), each word that is marked, each jump, and where the page stands. */
@@ -79,6 +79,7 @@ test('Play plays the edit: its length, each of its words once and in order, the 
   await open(1280, 580);
   const { seconds, takes, pieces } = await plan();
   const said = takes.flatMap(({ starts, ends }) => starts.flatMap((start, i) => (start === null ? [] : [{ start, end: ends[i] }]))).sort((a, b) => a.start - b.start);
+  const sounds = soundsIn(pieces, Object.fromEntries(seed.takeIds.map((id, i) => [id, SHOP[i]]))); // a tone a word, and what the video keeps of an "aaa" beside a cut
 
   await t.test('the length on the page is the length of the plan', async () => {
     const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -96,12 +97,12 @@ test('Play plays the edit: its length, each of its words once and in order, the 
     const log = await page.evalJs('window.__heard');
     const passed = (log.stopped - log.started) / 1000;
     const waits = log.jumps.reduce((a, b) => a + b, 0) / 1000;
-    t.diagnostic(`MEASURED ${passed.toFixed(2)} s passed for ${seconds} s of video in ${pieces.length} parts; ${log.jumps.length} jumps of ${log.jumps.join(', ')} ms; ${log.tones.length} tones for ${said.length} words`);
+    t.diagnostic(`MEASURED ${passed.toFixed(2)} s passed for ${seconds} s of video in ${pieces.length} parts; ${log.jumps.length} jumps of ${log.jumps.join(', ')} ms; ${log.tones.length} tones of ${sounds.length}, ${said.length} words`);
     assert.ok(passed > seconds - 0.5, 'nothing of the video is left out');
     assert.ok(passed < seconds + waits + 1, `${passed} s for ${seconds} s and ${waits} s of jumps: nothing that is cut is played`);
-    // One tone a word: none is swallowed, none comes twice, none is cut short.
-    assert.equal(log.tones.length, said.length);
-    log.tones.forEach((tone, i) => assert.ok(Math.abs((tone.to - tone.from) - (said[i].end - said[i].start)) < 0.09, `word ${i}: ${(tone.to - tone.from).toFixed(3)} s heard, ${(said[i].end - said[i].start).toFixed(3)} s in the video`));
+    // Every sound of the video: none is swallowed, none comes twice, none is cut short.
+    assert.equal(log.tones.length, sounds.length);
+    log.tones.forEach((tone, i) => assert.ok(Math.abs((tone.to - tone.from) - (sounds[i].to - sounds[i].from)) < 0.09, `sound ${i}: ${(tone.to - tone.from).toFixed(3)} s heard, ${(sounds[i].to - sounds[i].from).toFixed(3)} s in the video`));
     // The words are marked as they are spoken, and the text comes along.
     assert.equal(log.words.length, said.length, log.words.map((w) => w.text).join(' '));
     assert.equal(log.words.some((w) => w.cut), false);

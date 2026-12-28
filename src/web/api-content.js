@@ -31,6 +31,7 @@ import { numbersDue } from '../analytics/manual-numbers.js';
 import { isWorking } from '../content/working.js';
 import { makeVideo } from '../content/make-video.js';
 import { makingOf } from '../content/making.js';
+import { clockSoon, videoClock } from '../content/video-clock.js';
 import { finishedReelOf, hasFinishedVideo, notAppliedNote, saveOwnerEdit } from '../content/finished-reel.js';
 import { recordTruth } from '../content/record-truth.js';
 import { keepWithoutSending, uploadPromise } from '../content/record-promise.js';
@@ -192,7 +193,7 @@ function dmOfferOf(db, id) {
 }
 
 export function registerContent(router, ctx) {
-  const { db, getSettings, secrets } = ctx;
+  const { db, getSettings, secrets, levelsOf } = ctx;
 
   // ---- sources & research ----
   router.get('/api/sources', (req, res) => ok(res, listSources(db)));
@@ -315,11 +316,13 @@ export function registerContent(router, ctx) {
     getItem(db, id);
     ok(res, recordTruth(db, getSettings(), secrets, { contentId: id, viaPhone: Boolean(req.viaPhone) }));
   });
-  router.get('/api/content/:id', (req, res, { id }) => {
+  router.get('/api/content/:id', async (req, res, { id }) => {
     const found = contentDetail(db, id);
     const detail = { ...withUrls(found), finishedVideo: Boolean(found.version && hasFinishedVideo(db, found.version.id)),
       keepsFinishedReel: Boolean(found.version && finishedReelOf(db, found.version.id)) }; // also while its copy job waits: no start may replace it
     const settings = getSettings();
+    // How long the video gets that his takes make: only until its file is there, which says it itself.
+    const clock = found.version?.package.takePlan && !found.render ? await clockSoon(videoClock({ db, settings, contentId: id, version: found.version, ...(levelsOf ? { levelsOf } : {}) })) : null;
     // How long the script runs at your measured pace (before recording: is it the right length?).
     const estimate = detail.version ? scriptEstimate(detail.version.package, settings, measuredPace(db)) : null;
     // Hinglish lines that would sound unfinished when you read them (shown before recording).
@@ -370,7 +373,7 @@ export function registerContent(router, ctx) {
       groups: screens.map(({ path: file, ...g }) => ({ ...g, url: file && g.kind !== 'screen recording' ? mediaUrl(paths.data, file) : null })),
     } : null;
     const qcAccept = detail.qc ? { ...acceptView(detail.qc), versionId: detail.version.id, ...tickState(detail.approvals, here), privacy, screens: privacyState(detail.approvals, here) } : null;
-    ok(res, { ...(req.viaPhone ? withoutDiskPaths(detail) : detail), estimate, unfinished, next, working: isWorking(db, id), workflow, recordingNeeded, reviewRequired, qcOverridable, overrideCounts, qcAccept, privacyPending, sourceChecks: sourceChecks(db, detail.version?.package), dmOffer: dmOfferOf(db, id), making: makingOf(db, settings, id) });
+    ok(res, { ...(req.viaPhone ? withoutDiskPaths(detail) : detail), estimate, unfinished, next, working: isWorking(db, id), workflow, recordingNeeded, reviewRequired, qcOverridable, overrideCounts, qcAccept, privacyPending, sourceChecks: sourceChecks(db, detail.version?.package), dmOffer: dmOfferOf(db, id), making: makingOf(db, settings, id, { clock }) });
   });
   // The + keeps idx_jobs_created (v39) out: walking it to find one video's jobs is slower than reading the table (30 ms, not 15).
   router.get('/api/content/:id/jobs', (req, res, { id }) => ok(res, db.all(

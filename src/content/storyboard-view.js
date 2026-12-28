@@ -20,8 +20,12 @@ export const visualWords = (visual) => Object.entries(visual ?? {})
   .filter((value) => typeof value === 'string' && value.trim())
   .map((value) => value.trim());
 
-/** [{ start, seconds, approx }] per scene: from the voice when it is this script's (make-voice.js voiceOf `measured`), else from the words. */
-function timings(pkg, voice, pace) {
+/**
+ * [{ start, seconds, approx }] per scene: from the video itself when it is cut from his takes (video-clock.js), from the voice when it is this script's
+ * (make-voice.js voiceOf `measured`), else from the words.
+ */
+function timings(pkg, voice, pace, clock) {
+  if (clock && pkg.scenes.every((s) => clock.scenes[s.id])) return pkg.scenes.map((s) => ({ ...clock.scenes[s.id], approx: false }));
   let at = 0;
   return pkg.scenes.map((s, i) => {
     const m = voice?.measured ? voice.scenes?.[i] : null;
@@ -65,12 +69,12 @@ function afterApprove({ step, clips, waitsFor, newVoice, waits }) {
 }
 
 /**
- * { pkg, versionId, voice (make-voice.js voiceOf's answer, or null), wordsPerSecond, clips ({ engine, label, count } of the AI
+ * { pkg, versionId, voice (make-voice.js voiceOf's answer, or null), clock (video-clock.js's answer, or null), wordsPerSecond, clips ({ engine, label, count } of the AI
  * clips approving would ask for, or null), waitsFor (what the video waits for from him, or null) }.
  */
-export function planView({ pkg, versionId, voice = null, wordsPerSecond = PACE, step = 'render', clips = null, waitsFor = null, newVoice = null, waits = null, blocked = null }) {
+export function planView({ pkg, versionId, voice = null, clock = null, wordsPerSecond = PACE, step = 'render', clips = null, waitsFor = null, newVoice = null, waits = null, blocked = null }) {
   const pace = Number.isFinite(wordsPerSecond) && wordsPerSecond > 0 ? wordsPerSecond : PACE;
-  const times = timings(pkg, voice, pace);
+  const times = timings(pkg, voice, pace, clock);
   const flags = flagsOf(pkg, times, pace);
   const approved = planApproved(pkg);
   const last = times[times.length - 1];

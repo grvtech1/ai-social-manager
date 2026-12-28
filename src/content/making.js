@@ -155,12 +155,12 @@ function stepsOf(db, version, facts, stands, seconds) {
 const aheadOf = (db, job) => (job?.status === 'queued' ? queuePosition(db, job.id).ahead.filter((j) => !OTHER_LANES.includes(j.type)).length : 0);
 
 /**
- * What the screens say about the finished video of the version he has. null: it is not to be made now (approved, posted, turned down or stopped).
+ * What the screens say about the finished video of the version he has (`clock`: how long its takes make it, video-clock.js). null: it is not to be made now (approved, posted, turned down or stopped).
  *   { state: 'making' | 'made' | 'failed' | 'notMade', steps, seconds (how long the video is), where: 'laptop' | 'kaggle', ahead,
  *     paused (all background work), stop: the job he can take back, or null }
  *   { state: 'busy', doing: the type of the work that comes first, work: how that stands (as a step), ahead, paused } | { state: 'needs', needs: what he must do first (needOf) }
  */
-export function makingOf(db, settings, contentId, now = Date.now()) {
+export function makingOf(db, settings, contentId, { now = Date.now(), clock = null } = {}) {
   const { state } = getItem(db, contentId);
   const version = currentVersion(db, contentId);
   if (version ? !mayBeMade(state) : !NOT_WRITTEN.includes(state)) return null;
@@ -176,7 +176,7 @@ export function makingOf(db, settings, contentId, now = Date.now()) {
     if (needs) return { state: 'needs', needs };
   }
   const stands = standsAt(facts, now, paused);
-  const seconds = videoSeconds(db, settings, version.package, facts);
+  const seconds = videoSeconds(db, settings, version.package, { render: facts.render, clock });
   return {
     state: going ? 'making' : made ? 'made' : stands ? 'failed' : 'notMade',
     steps: stepsOf(db, version, facts, stands, seconds),

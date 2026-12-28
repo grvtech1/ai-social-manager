@@ -21,7 +21,8 @@ import { handlersFor, runNext } from './make-video-helpers.js';
 const NOW = Date.now();
 const ago = (seconds) => new Date(NOW - seconds * 1000).toISOString();
 const version = (v) => currentVersion(v.db, v.id);
-const making = (v, now = Date.now()) => makingOf(v.db, v.settings, v.id, now);
+const CLOCK = { seconds: 41.6, scenes: {} }; // how long his takes make it (video-clock.js)
+const making = (v, now = Date.now()) => makingOf(v.db, v.settings, v.id, { now, clock: CLOCK });
 const states = (m) => m.steps.map((s) => `${s.id} ${s.state}`);
 const setJob = (v, type, fields) => v.db.run(`UPDATE jobs SET ${Object.keys(fields).map((k) => `${k} = ?`).join(', ')} WHERE type = ?`, ...Object.values(fields), type);
 const press = (v) => applyEditorDraft(v.db, v.settings, v.id, getEditorDraft(v.db, v.id).rev, { make: 'full' });
@@ -46,7 +47,7 @@ test('right after Next: Check: his edit is saved, the join waits, the picture an
   const { job } = press(v);
   const m = making(v);
   assert.deepEqual([m.state, states(m), m.where, m.ahead, m.stop, m.paused], ['making', ['edit done', 'join waiting', 'video later', 'check later'], 'laptop', 1, job.id, false], 'a post goes out beside it, so it is not before it');
-  assert.ok(m.seconds > 30 && m.seconds < 70, `about as long as what he kept: ${m.seconds}`);
+  assert.equal(m.seconds, 42, 'as long as his takes make it');
   assert.ok(m.steps.every((s) => s.about === undefined || s.about === null), 'no finished run here yet: no number');
 });
 

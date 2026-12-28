@@ -2,7 +2,8 @@
 // Built on the Script screen's answer (service.js looksView: lines, looks, madeAs) and the pictures of frames.js: nothing of
 // those is copied. This file adds the time of each line, which looks can be made now, the estimates from his own history, the
 // state of each shot, the voice and the queue. It only reads: no version, no job, no approval is touched.
-import { getItem, currentVersion } from '../content/store.js';
+import { getItem, currentVersion, getVersion } from '../content/store.js';
+import { clockSoon, videoClock } from '../content/video-clock.js';
 import { listPicks } from '../ai-picks/store.js';
 import { checkUndo } from '../ai-picks/undo.js';
 import { looksAvailability, looksCapabilities } from './availability.js';
@@ -72,10 +73,18 @@ const blockOf = (pkg, blocks, line) => blockFor(pkg, blocks, line.lineId, line.l
 /** The block a NEW run on this line would meet, for a line that is exempt from blockOf (a clip or page the video already shows): the remake route refuses it, so the screen does not offer Make it again. */
 const remakeBlockOf = (blocks, line) => (blocksLook(line.look) ? blocks[line.lineId] ?? null : null);
 
-/** Each line with its start and end: measured when the voice is this script's, else "about" from the script's pace. `blocks` = shot-blocks.js (a 3D, Paper, AI clip or Real screen line says why its look cannot go in). */
-function timedLines(view, voice, pkg, evidence, blocks, objects) {
-  const measured = voice.measured ? voice.scenes : null;
-  const seconds = measured ? round2(measured.at(-1).end) : view.seconds;
+/** Where each line stands: { scenes: [{ start, end }], seconds } from the video his takes make (`clock`: video-clock.js), else from the voice when it is this script's, else null. */
+function placesOf(view, voice, clock) {
+  const own = view.lines.map((l) => clock?.scenes[l.lineId]);
+  if (own.length && own.every(Boolean)) return { scenes: own.map((s) => ({ start: s.start, end: s.start + s.seconds })), seconds: clock.seconds };
+  return voice.measured ? { scenes: voice.scenes, seconds: voice.scenes.at(-1).end } : null;
+}
+
+/** Each line with its start and end: measured when they are known (placesOf), else "about" from the script's pace. `blocks` = shot-blocks.js (a 3D, Paper, AI clip or Real screen line says why its look cannot go in). */
+function timedLines(view, voice, clock, pkg, evidence, blocks, objects) {
+  const places = placesOf(view, voice, clock);
+  const measured = places?.scenes;
+  const seconds = places ? round2(places.seconds) : view.seconds;
   const lines = view.lines.map((line, i) => {
     const start = measured ? round2(measured[i].start) : line.at;
     const end = measured ? round2(measured[i].end) : Math.max(start, view.lines[i + 1]?.at ?? seconds ?? start);
@@ -137,11 +146,11 @@ function totalsOf(rows, shots, paperRun) {
 }
 
 /** The timed lines, the voice, the shots, the queue and the estimates: what does not depend on this PC's checks. */
-function boardOf(ctx, contentId, view, pkg, deps) {
+function boardOf(ctx, contentId, view, pkg, deps, clock = null) {
   const { db, dataDir } = ctx;
   const voice = voiceOf(db, dataDir, contentId, pkg);
   const evidence = pkg ? lineEvidence(db, { contentId, pkg, lines: view.lines }) : new Map();
-  const { lines, seconds } = timedLines(view, voice, pkg, evidence, shotBlocks(pkg, ctx.settings), modelObjects(ctx.settings?.engineReels));
+  const { lines, seconds } = timedLines(view, voice, clock, pkg, evidence, shotBlocks(pkg, ctx.settings), modelObjects(ctx.settings?.engineReels));
   const rows = estimateRows(lines, (deps?.samples ?? allSamples)(db));
   const queue = heavyQueue(db);
   const perLine = (look, lineId) => {
@@ -190,7 +199,8 @@ function screenState(view, pkg) {
 /** GET /api/content/:id/make. `checks` = GET /api/preflight's checks, or null when they did not load. */
 export async function makeState(ctx, contentId, { canWrite, checks, deps }) {
   const { view, pkg, versionId, availability, capabilities } = await readEnvironment(ctx, contentId, { canWrite, checks, deps });
-  const board = boardOf(ctx, contentId, view, pkg, deps);
+  const clock = pkg?.takePlan ? await clockSoon(videoClock({ db: ctx.db, settings: ctx.settings, contentId, version: getVersion(ctx.db, versionId) })) : null;
+  const board = boardOf(ctx, contentId, view, pkg, deps, clock);
   const { voice } = board;
   const clip = clipVoice(pkg);
   return freeze({

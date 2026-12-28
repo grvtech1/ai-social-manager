@@ -375,9 +375,10 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     await click(`[data-w="${i + 2}"]`);
     await wait('document.querySelector(".saved").innerText.includes("Saved in your draft")');
     // Where the video leaves his recording for the cut word is the join's to say (this take hums all the time, so there is no quiet to cut in).
+    await wait(`fetch('/api/content/${ids.long2}/editor/plan').then((r) => r.json()).then((r) => r.data.takes[0].starts[${i + 2}] === null)`);
     await wait('!document.getElementById("e-vt").textContent.includes("about")');
     const { pieces } = await evalJs(`fetch('/api/content/${ids.long2}/editor/plan').then((r) => r.json()).then((r) => r.data)`);
-    const at = pieces.findIndex((p) => p.out > LONG[i + 2].start - 0.3);
+    const at = pieces.findIndex((p) => p.out > LONG[i + 1].start); // the part with the word before the cut one
     const [from, to] = [pieces[at].out, pieces[at + 1].in];
     await evalJs(`document.getElementById("e-video").currentTime = ${Math.max(0, from - 0.6)}`);
     await click('#e-vplay');

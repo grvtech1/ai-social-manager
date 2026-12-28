@@ -1,7 +1,6 @@
 // "About how long" for the steps of a finished video, only from this laptop's own finished runs: the middle value of the last five of the same kind, as
 // seconds of work for each second of video, times the length of this video. No finished run of a kind: null, and the page says that it cannot say.
-import { FPS } from '../edit/cut.js';
-import { parseJson } from '../core/util.js';
+import { LINES_ENGINE } from './story-plan.js';
 import { measuredPace, scriptEstimate } from './pace.js';
 
 const RUNS = 5;
@@ -31,18 +30,16 @@ export function aboutSeconds(db, step, length) {
 const total = (list, secondsOf) => list.reduce((sum, x) => sum + secondsOf(x), 0);
 const span = (x) => Math.max(0, x.end - x.start);
 
-/** What he kept of his takes, at his pace: the lines, or the points of an older plan. */
-function keptSeconds(plan, settings) {
-  const kept = plan.engine === 'lines' ? (plan.lines ?? []).filter((l) => l.status === 'kept') : (plan.points ?? []).filter((p) => p.takeId);
-  return total(kept, span) / (plan.speed ?? settings.aiEdit?.speed ?? 1);
-}
+/** What he kept of his takes, at his pace, by the points of an older plan. */
+const keptSeconds = (plan, settings) => total((plan.points ?? []).filter((p) => p.takeId), span) / (plan.speed ?? settings.aiEdit?.speed ?? 1);
 
-/** How long this version is, in whole seconds: its file (`render`), else the clip joined for it (`clip`), else what he kept, else its words at his pace. */
-export function videoSeconds(db, settings, pkg, { render = null, clip = null } = {}) {
-  const segments = parseJson(clip?.meta_json, {})?.joinedFrom?.segments ?? [];
-  const seconds = render?.duration_s
-    || total(segments, (s) => (s.frames ? s.frames / FPS : s.out - s.in))
-    || (pkg.takePlan ? keptSeconds(pkg.takePlan, settings) : 0)
-    || scriptEstimate(pkg, settings, measuredPace(db)).seconds;
-  return Math.round(seconds) || null;
+/**
+ * How long this version is, in whole seconds: its file (`render`), else what its takes make (`clock`: video-clock.js), else its words at his pace.
+ * A video cut line by line with no clock has no length: any other number would be a wrong one.
+ */
+export function videoSeconds(db, settings, pkg, { render = null, clock = null } = {}) {
+  const seconds = render?.duration_s || clock?.seconds;
+  if (seconds) return Math.round(seconds);
+  if (pkg.takePlan?.engine === LINES_ENGINE) return null;
+  return Math.round((pkg.takePlan ? keptSeconds(pkg.takePlan, settings) : 0) || scriptEstimate(pkg, settings, measuredPace(db)).seconds) || null;
 }

@@ -6,6 +6,7 @@ import { currentVersion, getItem } from '../content/store.js';
 import { approveStoryboard } from '../content/storyboard-job.js';
 import { nextStep, proceed, runGoing, stepFacts, waitWord } from '../content/approval-step.js';
 import { planView, visualWords } from '../content/storyboard-view.js';
+import { videoClock } from '../content/video-clock.js';
 import { assertPlanSeen, PLAN_WAIT } from '../content/plan-approval.js';
 import { finishedReelOf } from '../content/finished-reel.js';
 import { isWorking, WORKING_NOW } from '../content/working.js';
@@ -102,7 +103,7 @@ function approvalView({ db, secrets, settings }, id, pkg) {
 }
 
 export function registerStoryboard(router, ctx) {
-  const { db, secrets, getSettings } = ctx;
+  const { db, secrets, getSettings, levelsOf } = ctx;
   const versionOf = (id) => {
     const version = currentVersion(db, id);
     if (!version) throw conflict('There is no script yet');
@@ -110,13 +111,14 @@ export function registerStoryboard(router, ctx) {
   };
   const script = (id) => versionOf(id).package;
 
-  router.get('/api/content/:id/storyboard', (req, res, { id }) => {
+  router.get('/api/content/:id/storyboard', async (req, res, { id }) => {
     const settings = getSettings();
     const version = versionOf(id);
     const pkg = version.package;
+    const clock = pkg.takePlan ? await videoClock({ db, settings, contentId: id, version, ...(levelsOf ? { levelsOf } : {}) }) : null;
     const voice = voiceOf(db, paths.data, id, pkg);
     const view = planView({
-      pkg, versionId: version.id, voice, wordsPerSecond: settings.production.wordsPerSecond,
+      pkg, versionId: version.id, voice, clock, wordsPerSecond: settings.production.wordsPerSecond,
       ...approvalView({ db, secrets, settings }, id, pkg), waitsFor: waitingFor(db, settings, id, pkg), blocked: startsRuns(db, settings, id, pkg) ? runGoing(db, id, pkg) : null,
     });
     const { scenes, versionId, ...plan } = view;

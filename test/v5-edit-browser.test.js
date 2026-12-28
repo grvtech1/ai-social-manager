@@ -697,10 +697,9 @@ describe('v5 Edit in the browser', { skip }, () => {
     }
     const rev = (await draftOf(ids.main)).rev;
     assert.equal(asked.length, 2);
-    assert.deepEqual(asked.map((a) => Object.keys(a).sort()), [['from', 'rev'], ['from', 'rev']]);
+    assert.deepEqual(asked.map((a) => Object.keys(a).sort()), [['line', 'rev'], ['line', 'rev']], 'the sentence, and no time of the page');
     assert.equal(asked[1].rev, rev, 'the newest rev');
-    assert.ok(asked[1].from > asked[0].from, `the focused sentence moved on: ${asked[0].from} then ${asked[1].from}`);
-    assert.equal(Math.round(asked[1].from * 10) / 10, asked[1].from, 'to 0.1 s');
+    assert.notEqual(asked[1].line, asked[0].line, 'the focused sentence moved on');
     assert.equal(await evalJs('document.querySelectorAll("[style]").length'), 0, 'no style attribute');
     assert.deepEqual(await evalJs(VIOLET), [], 'no violet');
     assert.deepEqual(errors, []);

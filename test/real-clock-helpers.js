@@ -99,6 +99,15 @@ export function planned(video, pkg = video.version().package) {
   return planStoryJoin({ db, settings, pkg, takeRows, transcriptOf: savedTranscript, levelsOf: async (file) => byPath[file] });
 }
 
+/** Every sound of the takes (`said`: { takeId: saidAs }) that the parts of a plan (planTold) play: [{ from, to }] in seconds of the video. */
+export function soundsIn(pieces, said) {
+  const heard = pieces.flatMap((p) => said[p.takeId].sounds
+    .map(([from, to]) => [Math.max(from, p.in), Math.min(to, p.out)])
+    .filter(([from, to]) => to - from > 0.001)
+    .map(([from, to]) => ({ from: p.at + (from - p.in) / p.rate, to: p.at + (to - p.in) / p.rate })));
+  return heard.reduce((all, x) => (all.length && x.from - all.at(-1).to < 0.02 ? [...all.slice(0, -1), { from: all.at(-1).from, to: x.to }] : [...all, x]), []);
+}
+
 /** The clip a finished join leaves for a version: a row with a file, as takes-job.js saves it. */
 export function joinedClip(video, version, joinedFrom = {}) {
   const id = newId('ast');
