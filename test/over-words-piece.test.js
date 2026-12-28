@@ -222,7 +222,7 @@ test('above him, a head that makes him smaller: the wall at his sides has its ow
   const dir = folder(t);
   const wall = [196, 158, 117];
   const file = await svg(dir, 'file.png', 1920, 1080, `<rect width="1920" height="1080" fill="rgb(${RED})"/>`);
-  // rows of his head: he gets smaller by a few columns from about 726 on; the last ones leave wider sides
+  // rows of his head: he gets smaller by a few columns from about 726 on; the last ones leave wider sides. Once green is no proof here: the colours went wrong on some computers only
   for (const rows of [715, 718, 722, 726, 727, 728, 731, 735, 740, 742, 771, 1120, 1132]) {
     const head = [300, 300 + rows];
     const out = await piece(dir, { file, place: 'above', him: await himself(dir, 1, head, wall), half: halfOf(settings, { hairAt: head[0], neckAt: head[1] }) });

@@ -89,8 +89,9 @@ function smaller(scale) {
   const { side, w, h } = sizeAt(scale);
   if (!side) return '';
   const part = side + 8;
+  const wide = Math.max(128, 64 * Math.ceil(part / 64)); // gblur can spoil the colours of a picture of a few columns: at 20 of them on one computer and not on another
   const mirrored = `,scale=${w}:${h},pad=${W}:${h}:${side}:0,fillborders=left=${side}:right=${side}:mode=mirror`;
-  return side < SOFT_SIDE ? mirrored : `${mirrored},split=3[mid][l0][r0];[l0]crop=${part}:${h}:0:0,gblur=14[l];[r0]crop=${part}:${h}:${W - part}:0,gblur=14[r];`
+  return side < SOFT_SIDE ? mirrored : `${mirrored},split=3[mid][l0][r0];[l0]crop=${wide}:${h}:0:0,gblur=14,crop=${part}:${h}:0:0[l];[r0]crop=${wide}:${h}:${W - wide}:0,gblur=14,crop=${part}:${h}:${wide - part}:0[r];`
     + `[mid][l]overlay=0:0[ml];[ml][r]overlay=${W - part}:0`;
 }
 
