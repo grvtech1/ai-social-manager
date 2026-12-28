@@ -26,7 +26,7 @@ test('Check of a video that is being made: the place for the card, what is usefu
     assert.match(out, /data-facts/, 'Facts you said stays');
     assert.doesNotMatch(out, /not ready to review yet|could not be made|data-remake-panel|rv-early/, state);
   }
-  for (const m of [{ state: 'needs', needs: 'recording' }, { state: 'busy', doing: 'takes.transcribe' }]) assert.match(page({ making: m }), /<div data-making><\/div>/);
+  for (const m of [{ state: 'needs', needs: 'recording' }, { state: 'busy', doing: 'takes.transcribe', work: { state: 'running', seconds: 1 }, ahead: 0, paused: false }]) assert.match(page({ making: m }), /<div data-making><\/div>/);
 });
 
 test('the step bar ticks what is done and links his edit, as on Edit and Record', () => {

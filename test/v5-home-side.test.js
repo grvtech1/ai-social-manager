@@ -27,9 +27,10 @@ const active = (type, payload = {}, status = 'running') => ({ id: `job-${type}`,
 
 test('working on: the real step of a recording is named, not "Working on it"', () => {
   const said = (type) => { const list = workingOn(videos(job('a', type))); return String(workingView(list)).match(/<span>([^<]*)<\/span>/)[1]; };
-  assert.deepEqual(['takes.join', 'content.render', 'takes.transcribe', 'content.preview', 'editor.window-preview', 'takes.plan', 'takes.from_recording', 'content.storyboard'].map(said), [
-    'Joining your takes', 'Making the video', 'Writing down what you say', 'Making a quick preview', 'Making a quick preview', 'Choosing your best takes', 'Getting your recording ready', 'Planning the pictures',
+  assert.deepEqual(['takes.join', 'content.render', 'takes.transcribe', 'content.preview', 'editor.window-preview', 'takes.plan', 'takes.from_recording', 'content.storyboard', 'editor.first-edit'].map(said), [
+    'Joining your takes', 'Making the video', 'Writing down what you say', 'Making a quick preview', 'Making a quick preview', 'Choosing your best takes', 'Getting your recording ready', 'Planning the pictures', 'Making the first edit',
   ]);
+  assert.match(String(workingView(workingOn([], [active('aiclips.poll')]))), /<span>Making the AI clips</);
 });
 
 test('working on: the reel engines and the full AI step of a video are its own work', () => {

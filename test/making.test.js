@@ -10,6 +10,7 @@ import { createRecording } from '../src/content/recording-start.js';
 import { createContentItem, currentVersion } from '../src/content/store.js';
 import { cancelJob, enqueue } from '../src/jobs/queue.js';
 import { updateOps } from '../src/core/settings.js';
+import { WORKING_NOW } from '../src/content/working.js';
 import { registerContent } from '../src/web/api-content.js';
 import { createRouter } from '../src/web/http.js';
 import { fakeRenderAndQc, freshDb, settingsFor } from './helpers.js';
@@ -176,6 +177,12 @@ test('what he must do first is named: a script, a recording, his OK of the pictu
   assert.throws(() => makeVideo(stored.db, stored.settings, stored.id), (e) => e.status === 409 && e.message === 'This video waits for a new AI voice');
   ok.db.run("UPDATE content_versions SET package_json = json_set(package_json, '$.presenter', json('{\"mode\":\"animated\",\"assetId\":null}'))");
   assert.deepEqual(making(ok).needs, 'animated');
+  ok.db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, content_id, created_at) VALUES ('ast_n', 'audio_narration', 'x.wav', 'x.wav', 'x', 'user_upload', 'owned', ?, ?)", ok.id, ago(1));
+  assert.deepEqual(making(ok).needs, 'animated', 'also with a voice he recorded himself: the app has no render for it either');
+  const reel = enqueue(ok.db, { type: 'reels.render', payload: { contentId: ok.id } });
+  assert.deepEqual([making(ok).state, making(ok).doing], ['busy', 'reels.render'], 'he has started it: it is being made');
+  cancelJob(ok.db, reel.id);
+  ok.db.run("DELETE FROM assets WHERE id = 'ast_n'");
   ok.db.run("UPDATE content_versions SET package_json = json_set(package_json, '$.presenter', json('{\"mode\":\"camera\",\"assetId\":null}'))");
   assert.deepEqual(making(ok).needs, 'recording');
   ok.db.run("UPDATE content_versions SET package_json = json_set(package_json, '$.presenter', json('{\"mode\":\"avatar\",\"assetId\":null}'))");
@@ -193,6 +200,73 @@ test('the app is at work on what comes before the video: that is said, and nothi
   assert.equal(making(v).state, 'notMade', 'another take is heard while the words of this edit are there: the video can be made');
   v.db.run("UPDATE content_versions SET package_json = json_remove(package_json, '$.takePlan')");
   assert.deepEqual([making(v).state, making(v).doing], ['busy', 'takes.transcribe']);
+});
+
+test('a voice or AI clips are on the way from the cloud: the video is made after them, never beside them', () => {
+  const v = planVideo({ name: 'making-runs', fullAi: true, approved: 'hash' });
+  const run = (table, fields) => v.db.run(`INSERT INTO ${table} (id, content_id, version_id, status, created_at, updated_at, ${Object.keys(fields).join(', ')}) VALUES ('run_1', ?, ?, 'running', ?, ?, ${Object.keys(fields).map(() => '?').join(', ')})`, v.id, version(v).id, ago(9), ago(9), ...Object.values(fields));
+  run('ai_clip_runs', { engine: 'ltx', model: 'm', tasks_json: '[{"sceneId":"s1","preview":true}]' });
+  assert.equal(making(v).state, 'notMade', 'a clip that he only looks at changes nothing');
+  v.db.run("UPDATE ai_clip_runs SET tasks_json = '[{\"sceneId\":\"s1\"}]'");
+  assert.deepEqual([making(v).state, making(v).doing, making(v).work.state], ['busy', 'aiclips.run', 'running']);
+  assert.throws(() => makeVideo(v.db, v.settings, v.id), (e) => e.status === 409 && e.message === WORKING_NOW);
+  v.db.run("UPDATE ai_clip_runs SET status = 'done'");
+  run('voice_runs', { units_json: '[]' });
+  assert.deepEqual([making(v).state, making(v).doing], ['busy', 'voice.run']);
+  assert.throws(() => makeVideo(v.db, v.settings, v.id), (e) => e.message === WORKING_NOW);
+  v.db.run("UPDATE voice_runs SET status = 'done'");
+  enqueue(v.db, { type: 'fullai.next', payload: { contentId: v.id, step: 'voice_done' } });
+  assert.equal(making(v).state, 'busy', 'the step after a run goes on by itself');
+});
+
+test('a join of the older look: only its quick copy follows, so no finished video is promised until he asks for it', () => {
+  const v = recordingVideo();
+  const line = v.base.package.takePlan.lines.filter((l) => l.status === 'kept')[1];
+  const { rev } = commandEditorDraft(v.db, v.id, v.draft.rev, { type: 'line.decision', lineId: line.id, decision: 'drop' });
+  applyEditorDraft(v.db, v.settings, v.id, rev);
+  assert.deepEqual([making(v).state, making(v).doing, making(v).work.state], ['busy', 'takes.join', 'waiting']);
+  press(v);
+  assert.equal(making(v).state, 'making');
+  v.db.run('DELETE FROM jobs');
+  enqueue(v.db, { type: 'voice.candidates.join', payload: { contentId: v.id } });
+  assert.equal(making(v).state, 'busy');
+  v.db.run('DELETE FROM jobs');
+  enqueue(v.db, { type: 'takes.join', payload: { contentId: v.id, chain: true } });
+  assert.equal(making(v).state, 'making', 'the join of a first recording is followed by the video itself');
+});
+
+test('what comes first stands still: a pause of all background work, or of that one job with its reason', () => {
+  const v = recordingVideo();
+  enqueue(v.db, { type: 'takes.plan', payload: { contentId: v.id } });
+  enqueue(v.db, { type: 'ops.backup', priority: 9 });
+  assert.deepEqual([making(v).work.state, making(v).ahead, making(v).paused], ['waiting', 1, false]);
+  updateOps(v.db, { paused: { worker: true } }, 'test');
+  assert.deepEqual([making(v).work.state, making(v).paused], ['waiting', true]);
+  setJob(v, 'takes.plan', { status: 'paused', last_error: 'the limit of today is used up' });
+  assert.deepEqual(making(v).work, { state: 'held', why: 'the limit of today is used up' });
+  v.db.run('DELETE FROM jobs');
+  v.db.run("INSERT INTO voice_runs (id, content_id, version_id, status, units_json, created_at, updated_at) VALUES ('vr_1', ?, ?, 'running', '[]', ?, ?)", v.id, version(v).id, ago(9), ago(9));
+  assert.deepEqual(making(v).work, { state: 'waiting' }, 'nobody fetches it while background work is paused');
+});
+
+test('Kaggle could not make it and this laptop does not take over: that is a video that failed, with the reason', () => {
+  const v = recordingVideo();
+  const sent = enqueue(v.db, { type: 'content.render', payload: { contentId: v.id, chain: true } });
+  v.db.run("UPDATE jobs SET status = 'succeeded', started_at = ?, result_json = ? WHERE id = ?", new Date().toISOString(), JSON.stringify({ cloud: true, batchId: 'cb_1' }), sent.id);
+  v.db.run("INSERT INTO cloud_batches (id, provider, status, content_ids_json, error, created_at, updated_at) VALUES ('cb_1', 'kaggle', 'failed', ?, 'the computer in the cloud stopped', ?, ?)", JSON.stringify([v.id]), ago(90), ago(90));
+  const step = () => making(v).steps.find((s) => s.state === 'failed');
+  assert.deepEqual([making(v).state, step()?.id, step()?.why], ['failed', 'video', 'the computer in the cloud stopped']);
+  v.db.run("UPDATE cloud_batches SET status = 'done', result_json = ?", JSON.stringify({ outcomes: [{ contentId: 'cnt_other', status: 'failed', error: 'not his' }, { contentId: v.id, status: 'missing', error: 'no result came back for this video' }] }));
+  assert.deepEqual([making(v).state, step()?.why], ['failed', 'no result came back for this video']);
+  assert.equal(makeVideo(v.db, v.settings, v.id).started, true, 'and a press is a new try');
+});
+
+test('a finished video stays on Check while the app works on a newer one', async () => {
+  const v = recordingVideo();
+  await fakeRenderAndQc(v.db, v.id, version(v).id);
+  enqueue(v.db, { type: 'content.script', payload: { contentId: v.id } });
+  assert.equal(making(v).state, 'made');
+  assert.equal(makeVideo(v.db, v.settings, v.id).make, 'ready', 'so Next: Check opens it');
 });
 
 test('the page gets it with the video, on the laptop and on the phone', async () => {

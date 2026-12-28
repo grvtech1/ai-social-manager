@@ -76,6 +76,8 @@ export const home = Object.freeze({
     pick: 'Choosing your best takes',
     take: 'Getting your recording ready',
     plan: 'Planning the pictures',
+    clips: 'Making the AI clips',
+    first: 'Making the first edit',
     quick: 'Making a quick preview',
     other: 'Working on it',
     // The work of a job that does not say which video it is for.

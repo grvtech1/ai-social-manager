@@ -6,10 +6,10 @@ import { postsInWindow, views } from '../results/results.model.js';
 // Which words a job gets; the first match counts. A job that makes nothing (a post, a number refresh, a backup) is not here, so it is not listed.
 const DOING = Object.freeze([
   [/^content\.script$/, 'script'], [/^content\.qc$/, 'check'], [/^(?:riso\.)?voice\./, 'voice'],
-  [/^takes\.join$/, 'join'], [/^takes\.transcribe$/, 'words'], [/^takes\.plan$/, 'pick'], [/^takes\.from_recording$/, 'take'], [/^content\.storyboard$/, 'plan'],
+  [/^takes\.join$/, 'join'], [/^takes\.transcribe$/, 'words'], [/^takes\.plan$/, 'pick'], [/^takes\.from_recording$/, 'take'], [/^content\.storyboard$/, 'plan'], [/^editor\.first-edit$/, 'first'],
   [/^content\.preview$|^editor\.(?:\w+-preview$|range)/, 'quick'],
   [/^(?:content\.render|cloud\.\w+|engine\.reels|(?:reels|riso)\.render|veo\.assemble)$/, 'video'],
-  [/^imagepost\.(?:make|autodraft|import_check)$/, 'image'],
+  [/^imagepost\.(?:make|autodraft|import_check)$/, 'image'], [/^aiclips\./, 'clips'],
   [/^(?:content|takes|editor|fullai|shot|screen|aiclips|veo|riso)\.(?!cleanup$)/, 'other'],
 ]);
 export const doingOf = (job) => DOING.find(([re]) => re.test(job.type))?.[1] ?? null;

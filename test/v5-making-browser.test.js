@@ -23,6 +23,7 @@ process.env.ASM_NO_WORKER = '1'; // the server inherits it: the worker is played
 const skip = noBrowser || (locateFfmpeg() ? false : 'no ffmpeg');
 const SHOTS = process.env.ASM_SHOTS_DIR ?? '';
 const [HIS, TALL, PHONE] = [[1280, 580], [1440, 900], [390, 844]];
+const NO_ROOM = 'This laptop has no room left on the disk. — Free some space, then try again.';
 const press = (db, id, make) => applyEditorDraft(db, getSettings(db), id, getEditorDraft(db, id).rev, make);
 
 async function prepare(db) {
@@ -37,7 +38,7 @@ async function prepare(db) {
   }
   ids.broken = await recorded(db, 'A page for every Sunday');
   press(db, ids.broken, { make: 'full' });
-  while (work.begin()) await work.end('This laptop has no room left on the disk. — Free some space, then try again.');
+  while (work.begin()) await work.end(NO_ROOM);
   ids.recording = await recorded(db, 'Nothing filmed yet', { take: false });
   ids.words = await recorded(db, 'Filmed, not heard yet', { words: false });
   ids.plan = planVideo({ db, fullAi: true }).id;
@@ -158,6 +159,12 @@ test('from Edit to the finished video on Check', { skip, timeout: 870_000 }, asy
     assert.deepEqual(jobs(ids.broken).filter((j) => j.endsWith('queued')), ['takes.join queued']);
     assert.match(await textOf(page, '.mv-line'), /^Ready in about \d/);
     await look('8-again');
+    work.begin();
+    await work.end(NO_ROOM); // and it fails once more: the button he pressed before is not left dead
+    await rows('done bad next next');
+    await click(page, '[data-mv-do=go]');
+    await rows('done wait next next');
+    assert.equal(jobs(ids.broken).at(-1), 'takes.join queued');
     await work.all();
     await wait("document.querySelector('.review-video') !== null");
   });
@@ -231,6 +238,14 @@ test('from Edit to the finished video on Check', { skip, timeout: 870_000 }, asy
 
   await t.test('the app writes down his words: the page says so and goes on by itself', async () => {
     const job = enqueue(db, { type: 'takes.transcribe', payload: { contentId: ids.words } });
+    await open(ids.words);
+    assert.match(await textOf(page, '.mv-row.is-wait'), /^Writing down what you say\s+Starts in a moment$/);
+    updateOps(db, { paused: { worker: true } }, 'test');
+    await open(ids.words);
+    assert.deepEqual([(await card()).title, (await card()).black], [M.title.workPaused, ['Open Stop and pause']], 'it does not say that it goes on by itself');
+    await look('23-words-paused');
+    updateOps(db, { paused: { worker: false } }, 'test');
+    db.run("UPDATE jobs SET status = 'running', started_at = ? WHERE id = ?", new Date().toISOString(), job.id);
     await open(ids.words);
     assert.deepEqual([(await card()).title, await textOf(page, '.mv-row.is-now')], [M.title.busy, 'Writing down what you say']);
     await look('17-writes-words');

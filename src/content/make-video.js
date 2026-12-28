@@ -78,14 +78,14 @@ function startMissing(db, settings, contentId) {
   const version = currentVersion(db, contentId);
   assertCanBeMade(db, contentId, version);
   const facts = factsOf(db, contentId, version);
-  if (facts.changing) throw conflict(WORKING_NOW);
   const now = running(db, facts);
   if (now) return now;
-  const copy = keptReel(db, contentId, version);
-  if (copy) return { make: 'video', started: true, job: copy };
   const { render, checked, last } = facts;
   const madeAgain = last?.step === 'video' && last.status === 'failed'; // "Make the video again" stopped: the older file is not what he asked for
   if (checked && !madeAgain) return READY;
+  if (facts.changing) throw conflict(WORKING_NOW);
+  const copy = keptReel(db, contentId, version);
+  if (copy) return { make: 'video', started: true, job: copy };
   if (render && !madeAgain) return { make: 'video', started: true, job: enqueue(db, { type: 'content.qc', payload: { contentId }, idempotencyKey: `qc:${render.id}`, maxAttempts: 2, allowRepeat: true }) };
   return startNext(db, settings, version, { join: facts.joined && !facts.clip, full: true });
 }

@@ -12,6 +12,7 @@ const steps = (over = {}) => [
 const making = (over = {}, step = {}) => ({ state: 'making', steps: steps(step), seconds: 50, where: 'laptop', ahead: 0, paused: false, stop: null, ...over });
 const page = (m) => makingPage(deepFreeze({ item: { id: 'cnt 1' }, making: m }), { plain: plainWhy });
 const row = (p, id) => p.rows.find((r) => r.id === id);
+const busy = (doing, over = {}) => ({ state: 'busy', doing, work: { state: 'running', seconds: 4 }, ahead: 0, paused: false, ...over });
 
 test('being made: every step in order, the done ones ticked, the running one marked, the coming ones with how long they take', () => {
   const p = page(making());
@@ -108,9 +109,18 @@ test('something comes first: the page names it and has one button to the place t
 });
 
 test('the app works on what comes first: it says so in the words Home uses, and nothing is to be pressed', () => {
-  const p = page({ state: 'busy', doing: 'takes.transcribe' });
+  const p = page(busy('takes.transcribe'));
   assert.deepEqual([p.kind, p.title, p.rows.map((r) => [r.name, r.look]), p.go], ['busy', 'The app is working on this video', [['Writing down what you say', 'now']], null]);
-  for (const doing of ['content.script', 'content.storyboard', 'takes.plan', 'takes.from_recording', 'voice.run']) assert.doesNotMatch(page({ state: 'busy', doing }).rows[0].name, /undefined|Working on it/, doing);
+  for (const doing of ['content.script', 'content.storyboard', 'takes.plan', 'takes.from_recording', 'voice.run', 'aiclips.run', 'takes.join', 'reels.render']) assert.doesNotMatch(page(busy(doing)).rows[0].name, /undefined|Working on it/, doing);
+  assert.deepEqual(page(busy('takes.plan', { work: { state: 'waiting' }, ahead: 2 })).rows[0], { id: 'busy', name: 'Choosing your best takes', look: 'wait', say: 'Waits for 2 other things the app does first' });
+});
+
+test('what comes first is paused: it does not say that it goes on by itself, and the black button leads to the switch', () => {
+  const see = (over) => { const p = page(busy('takes.transcribe', over)); return [p.title, p.lines, p.rows.map((r) => [r.look, r.say]), p.main]; };
+  const paused = (line) => ['The work on this video is paused', [line], [['wait', 'Paused']], { href: '#/settings/safety', label: 'Open Stop and pause' }];
+  assert.deepEqual(see({ work: { state: 'waiting' }, paused: true }), paused('Background work is paused. Nothing runs until you switch it back on.'));
+  assert.deepEqual(see({ work: { state: 'held', why: null } }), paused('It goes on when you switch it back on.'));
+  assert.deepEqual(see({ paused: true })[0], 'The app is working on this video', 'what runs already is not stopped by the pause');
 });
 
 test('a finished video, or one that is not to be made now, has no such page', () => {
@@ -126,8 +136,10 @@ test('the step bar: what happened before Check is ticked; his edit is linked', (
   const script = [{ id: 'script', state: 'done' }, { id: 'video', state: 'running', seconds: 3, about: null }];
   assert.deepEqual(bar(making({ steps: script })), { done: [0, 1], links: {} });
   assert.deepEqual(bar({ ...making({ steps: script }), state: 'notMade' }).done, [0]);
-  assert.deepEqual([bar({ state: 'needs', needs: 'script' }).done, bar({ state: 'needs', needs: 'plan' }).done, bar({ state: 'busy', doing: 'content.script' }).done], [[], [0], []]);
-  assert.deepEqual([bar({ state: 'needs', needs: 'words' }).done, bar({ state: 'busy', doing: 'takes.transcribe' }).done], [[0, 1], [0, 1]], 'he has filmed: only the words are missing');
+  assert.deepEqual([bar({ state: 'needs', needs: 'script' }).done, bar({ state: 'needs', needs: 'plan' }).done, bar(busy('content.script')).done], [[], [0], []]);
+  assert.deepEqual([bar({ state: 'needs', needs: 'words' }).done, bar(busy('takes.transcribe')).done], [[0, 1], [0, 1]], 'he has filmed: only the words are missing');
+  const joins = makingPage({ item: { id: 'cnt 1' }, making: busy('takes.join') }, { workshop: 'edit', plain: plainWhy });
+  assert.deepEqual(barOf(joins, 'cnt 1'), { done: [0, 1, 2], links: { 2: '#/edit/cnt%201' } }, 'his edit is there: only its takes are joined');
 });
 
 test('a length in his words', () => {

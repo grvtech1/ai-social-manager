@@ -6,7 +6,7 @@ import { warnings } from '../review/remake.model.js';
 import { applyStep } from './edit.data.js';
 
 const E = STRINGS.edit;
-const NOT_THERE = ['notMade', 'failed']; // GET content/:id `making`: this version has no finished video and nobody makes one
+const NOT_THERE = ['notMade', 'failed', 'busy']; // GET content/:id `making`: this version has no finished video and nobody makes one (busy: only a quick copy may follow)
 
 /** { asks: [sentence], yes }: nothing to ask = []. detail and settings as they are now; settings null = they could not be read. */
 export function nextAsk({ dirty, approved, scheduled, detail, settings }) {

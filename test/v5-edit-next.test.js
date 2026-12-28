@@ -29,9 +29,9 @@ test('a changed edit of an approved or planned video: one question that says bot
   assert.deepEqual(ask({ approved: true, scheduled: true, settings: ON, detail: detail(null) }).asks, [E.warnScheduled, REMAKE.autoOn]);
 });
 
-test('an edit with no change asks only when this press makes a video: there is none yet, or the last try failed', () => {
-  for (const state of ['notMade', 'failed']) assert.deepEqual(ask({ dirty: false, settings: ON, detail: detail(state) }), { asks: [REMAKE.autoOn], yes: E.confirmMake }, state);
-  for (const state of ['made', 'making', 'busy', 'needs']) assert.deepEqual(ask({ dirty: false, settings: ON, detail: detail(state) }).asks, [], state);
+test('an edit with no change asks only when this press makes a video: there is none yet, the last try failed, or only a quick copy is on the way', () => {
+  for (const state of ['notMade', 'failed', 'busy']) assert.deepEqual(ask({ dirty: false, settings: ON, detail: detail(state) }), { asks: [REMAKE.autoOn], yes: E.confirmMake }, state);
+  for (const state of ['made', 'making', 'needs']) assert.deepEqual(ask({ dirty: false, settings: ON, detail: detail(state) }).asks, [], state);
 });
 
 test('his own voice is in the video: a paid voice service is never named here', () => {

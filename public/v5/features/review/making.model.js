@@ -31,10 +31,10 @@ function waitText(step, { ahead, paused }) {
 }
 
 /** Why nothing goes on until he switches it back on (Settings, "Stop and pause"), as a sentence; '' while nothing holds the work. */
-function holdOf(making, plain) {
-  const at = making.steps.find(waits);
+function holdOf(steps, paused, plain) {
+  const at = steps.find(waits);
   if (at?.state === 'held') return plain(at.why) || M.held;
-  return at && making.paused ? safety.worker.paused : '';
+  return at && paused ? safety.worker.paused : '';
 }
 
 /** The two texts that go on with the clock, `since` seconds after the server's answer: ready (when all of it is done; '' = not known) and now (the running step). */
@@ -67,7 +67,7 @@ function notesOf(making) {
 
 const OF = Object.freeze({
   making: (m, { plain }) => {
-    const hold = holdOf(m, plain);
+    const hold = holdOf(m.steps, m.paused, plain);
     const goesOn = () => ({ lines: [...(m.seconds ? [fmt(M.long, { time: spanOf(m.seconds) })] : []), M.leave], notes: notesOf(m) });
     return { rows: rowsOf(m), stop: m.stop, ...(hold ? { title: M.title.paused, lines: [hold], main: SAFETY } : goesOn()) };
   },
@@ -78,7 +78,11 @@ const OF = Object.freeze({
   },
   notMade: (m, { edited }) => ({ lines: [edited ? M.editSaved : M.scriptReady], go: { stage: 'render', label: M.make } }),
   needs: (m, { id }) => ({ lines: [M.needs[m.needs].line], to: null, main: { href: `#/${PLACE[m.needs]}/${id}`, label: M.needs[m.needs].button } }),
-  busy: (m) => ({ lines: [M.after], rows: [{ id: 'busy', name: home.working[doingOf({ type: m.doing })], look: 'now', say: '' }] }),
+  busy: (m, { plain }) => {
+    const hold = holdOf([m.work], m.paused, plain);
+    const rows = [{ id: 'busy', name: home.working[doingOf({ type: m.doing })], look: LOOK[m.work.state], say: waits(m.work) ? waitText(m.work, m) : '' }];
+    return { rows, ...(hold ? { title: M.title.workPaused, lines: [hold], main: SAFETY } : { lines: [M.after] }) };
+  },
 });
 
 /**
@@ -102,6 +106,6 @@ export const READY_PAGE = Object.freeze({ kind: 'ready', title: M.title.ready, l
 export function barOf(page, contentId) {
   const { kind, edited } = page;
   const filmed = page.needs === 'words' || page.doing?.startsWith('takes.');
-  if (kind === 'needs' || kind === 'busy') return { done: page.needs === 'script' || page.doing === 'content.script' ? [] : filmed ? [0, 1] : [0], links: {} };
+  if (kind === 'needs' || (kind === 'busy' && page.doing !== 'takes.join')) return { done: page.needs === 'script' || page.doing === 'content.script' ? [] : filmed ? [0, 1] : [0], links: {} };
   return { done: edited ? [0, 1, 2] : kind === 'making' ? [0, 1] : [0], links: edited ? { 2: `#/edit/${encodeURIComponent(contentId)}` } : {} };
 }
