@@ -59,7 +59,7 @@ export function goView(state) {
   return html`${said ? html`<p class="add-note">${said}</p>` : ''}<div class="add-go"><button type="submit" class="btn${files ? ' k' : ''}" data-focus="go" aria-describedby="add-beside add-sends"${busy ? html` aria-disabled="true" aria-busy="true"` : ''}>${goWords(state)}</button><p class="add-beside${note === 'files' || note === 'consent' ? ' bad' : ''}" id="add-beside">${beside}</p></div>`;
 }
 
-const about = () => html`<label class="add-about"><b>${P.about}</b><input class="in" type="text" name="about" maxlength="120" autocomplete="off" aria-describedby="add-about-hint"></label><p class="add-small" id="add-about-hint">${P.aboutHint}</p>`;
+const about = () => html`<label class="add-about"><b>${P.about}</b><input class="in" type="text" name="about" maxlength="120" autocomplete="off" placeholder="${P.aboutNames}" aria-describedby="add-about-hint"></label><p class="add-small" id="add-about-hint">${P.aboutHint}</p>`;
 
 /** The two sheets; what changes stands in the slots. His name for it and his tick are never drawn again. */
 export const frameView = ({ fresh }) => html`<div class="add-in"><div class="add-sheets"><div class="add-sheet add-files"><section aria-labelledby="add-h" data-slot="files"></section></div><form class="add-sheet add-form" novalidate>${fresh ? about() : ''}<label class="add-tick"><input type="checkbox" name="consent">${STRINGS.edit.consent}</label><div data-slot="where"></div><div data-slot="go"></div></form></div></div><input type="file" accept="${ACCEPT}" multiple hidden data-add-field><p class="sr" role="status" aria-live="polite" data-add-say></p><div data-slot="ask"></div>`;
