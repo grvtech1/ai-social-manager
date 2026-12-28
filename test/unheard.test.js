@@ -13,7 +13,7 @@ import { getIdea } from '../src/research/ideas.js';
 import { newId } from '../src/core/util.js';
 import { takesOf, transcribeTakes } from '../src/content/takes-job.js';
 import { savedTranscript } from '../src/media/transcript.js';
-import { unheardStretches } from '../src/edit/unheard.js';
+import { unheardSpeech, unheardStretches } from '../src/edit/unheard.js';
 import { againIds } from '../src/web/api-takes.js';
 
 /** 10 ms levels: his voice (-15 dB) over `speech` [[from, to]] seconds, a quiet room (-60 dB) elsewhere. */
@@ -23,15 +23,65 @@ function levels(seconds, speech, dips = []) {
   for (const [a, b] of dips) out.fill(-45, Math.round(a * 100), Math.round(b * 100));
   return out;
 }
-const word = (start, end) => ({ text: 'x', start, end });
+const word = (start, end, text = 'xxxxxxxxxx') => ({ text, start, end });
+/** Levels as people talk: syllables with dips far under the voice between them, and a pause of 0.8 s after every phrase of 2 s. */
+function talk(seconds, spans) {
+  const out = new Float32Array(Math.round(seconds * 100)).fill(-60);
+  for (const [a, b] of spans) {
+    for (let i = Math.round(a * 100); i < Math.round(b * 100); i += 1) {
+      const at = (i - Math.round(a * 100)) % 280;
+      if (at < 200) out[i] = at % 30 < 14 ? -20 : -41;
+    }
+  }
+  return out;
+}
+const tenths = (stretches) => stretches.map((s) => [s.from, s.to].map((x) => Math.round(x * 10) / 10));
 
 test('unheardStretches: speech no word covers, across short dips; covered speech, pauses and clicks are not', () => {
   // Heard 1–3 s; spoken but unheard 5–8 s (with consonant dips); a 0.3 s click at 10 s; spoken and heard 12–13 s.
   const lv = levels(14, [[1, 3], [5, 8], [10, 10.3], [12, 13]], [[6.0, 6.03], [7.0, 7.04]]);
   const got = unheardStretches(lv, [word(1, 1.8), word(1.9, 3), word(12, 13)]);
   assert.deepEqual(got, [{ from: 5, to: 8 }]);
-  assert.deepEqual(unheardStretches(lv, [word(1, 3), word(5, 8), word(12, 13)]), [], 'all speech heard');
-  assert.deepEqual(unheardStretches(levels(4, [[0.5, 3.5]], [[1.5, 2.0]]), []).map((s) => [s.from, s.to]), [[0.5, 1.5], [2, 3.5]], 'a half-second pause splits a stretch');
+  assert.deepEqual(unheardStretches(lv, [word(1, 2), word(2, 3), word(5, 6.5), word(6.5, 8), word(12, 13)]), [], 'all speech heard');
+  assert.deepEqual(tenths(unheardStretches(levels(9, [[0.5, 3.5], [5, 8]], [[1.5, 2.0]]), [])), [[0.5, 3.5], [5, 8]], 'his short pause belongs to what he said, a long one does not');
+});
+
+test('unheardStretches: a lost sentence is one stretch, though his voice dips between the syllables and he pauses between the phrases', () => {
+  const lv = talk(66, [[40, 64]]);
+  const said = (from, to) => Array.from({ length: Math.round((to - from) * 2) }, (_, i) => word(from + i / 2, from + (i + 1) / 2, 'agar'));
+  const [one, ...more] = unheardStretches(lv, [...said(40, 46), word(46, 60, 'hai'), ...said(60, 64)]);
+  assert.deepEqual(more, []);
+  assert.ok(one.from < 47 && one.to > 58.5, `${one.from} to ${one.to}`);
+  // The same take, all of it heard; and what is loud but no voice: a click, a knock and a breath in his pauses.
+  assert.deepEqual(unheardStretches(lv, said(40, 64)), []);
+  const noises = levels(12, [[1, 4], [8, 10], [5, 5.04], [5.5, 5.6]], [[6.2, 7.4]]);
+  assert.deepEqual(unheardStretches(noises, [word(1, 2.5), word(2.5, 4), word(8, 9), word(9, 10)]), []);
+});
+
+test('unheardStretches: a softly recorded take and a loud room are measured against themselves', () => {
+  const soft = levels(20, [[1, 4], [6, 9], [11, 14]]).map((x) => (x > -30 ? -40 : -75));
+  assert.deepEqual(tenths(unheardStretches(soft, [word(1, 2.5), word(2.5, 4), word(11, 12.5), word(12.5, 14)])), [[6, 9]]);
+  const loudRoom = levels(20, [[1, 4], [6, 9], [11, 14]]).map((x) => (x > -30 ? -12 : -30));
+  assert.deepEqual(tenths(unheardStretches(loudRoom, [word(1, 2.5), word(2.5, 4), word(11, 12.5), word(12.5, 14)])), [[6, 9]]);
+});
+
+test('unheardStretches: a word covers the time its letters need at its start and at its end, not what lies between', () => {
+  // Sentences run on, and one short word was given 13.9 s of them: what he said there is named, the word keeps its two ends.
+  const long = levels(66, [[40, 64]]);
+  const around = [word(40, 41.2, 'agar'), word(41.2, 42.6, 'kisi'), word(42.6, 44.2, 'photo'), word(44.2, 45.94, 'editing'), word(59.84, 61, 'phir'), word(61, 62.5, 'wapas'), word(62.5, 64, 'aaoge')];
+  assert.deepEqual(tenths(unheardStretches(long, [...around.slice(0, 4), word(45.94, 59.84, 'hai'), ...around.slice(4)])), [[46.4, 59.4]]);
+  // Four seconds on one word, and then nothing until the next one.
+  const four = levels(90, [[77, 88]]);
+  const spoken = [word(77, 78, 'aapko'), word(78, 78.95, 'yahan'), word(78.95, 83.01, 'nahi'), word(84.61, 85.4, 'milega'), word(85.4, 86.6, 'to'), word(86.6, 88, 'likhna')];
+  assert.deepEqual(tenths(unheardStretches(four, spoken)), [[79.5, 82.5], [83.2, 84.5]]);
+});
+
+test('unheardStretches: no false alarm on words as he says them: quick, drawn out, or with a pause the recogniser wrote into one', () => {
+  const said = [['to', 0.12], ['main', 0.3], ['aapko', 0.62], ['bataunga', 0.9], ['ki', 1.1], ['subscription', 1.6], ['hai', 1.4], ['aur', 0.2]];
+  let at = 1;
+  const row = said.map(([text, long]) => { const w = word(at, at + long, text); at += long; return w; });
+  assert.deepEqual(unheardStretches(levels(at + 1, [[1, at]]), row), [], 'his voice runs on under all of them');
+  assert.deepEqual(unheardStretches(levels(12, [[1, 1.4], [6, 6.5]]), [word(1, 6, 'hai'), word(6, 6.5, 'na')]), [], 'five seconds of quiet inside a word are no speech');
 });
 
 async function videoWithTakes(db, settings, n = 2) {
@@ -52,6 +102,21 @@ async function videoWithTakes(db, settings, n = 2) {
 }
 
 const words = (text, t0) => text.split(' ').map((w, i) => ({ w: ` ${w}`, s: t0 + i * 0.4, e: t0 + i * 0.4 + 0.3, p: 0.9 }));
+
+test('unheardSpeech: an entry for what nobody understood is no word: the stretch still counts', async () => {
+  const heard = [word(1, 1.6, 'namaste')];
+  const entry = { ...word(1.76, 9, '(not understood)'), unheard: true };
+  const of = (words) => unheardSpeech({ path: 'none.mp4', meta: {} }, { clock: 'file', words }, { levels: async () => levels(12, [[1, 9]]) });
+  const before = await of(heard);
+  assert.ok(before.seconds > 7);
+  assert.deepEqual(await of([...heard, entry]), before);
+});
+
+test('a long talk with many holes: every one of them is given on', async () => {
+  const holes = Array.from({ length: 25 }, (_, i) => [i * 3 + 1, i * 3 + 2.5]);
+  const { stretches } = await unheardSpeech({ path: 'none.mp4', meta: {} }, { clock: 'file', words: [] }, { levels: async () => levels(80, holes) });
+  assert.equal(stretches.length, 25);
+});
 
 test('transcribeTakes: speech without words is measured and kept with each new transcript; "again" redoes only the takes named', async () => {
   const db = freshDb();

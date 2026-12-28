@@ -49,6 +49,7 @@ import { keepFailure, seekTimeFor } from './pacing.model.js';
 import { focusKey, focusTarget, mixCommand, placeCommand } from './controls.model.js';
 import { focusInPlace } from '../../core/focus-in-place.js';
 import { createUploadPart } from './edit.upload.route.js';
+import { createNoWords } from './nowords.route.js';
 import { createAddPart } from '../add/add.part.js';
 import { createEffects } from './fx.route.js';
 import { createCapSound } from './capsound.route.js';
@@ -84,7 +85,8 @@ export async function mount(view, route) {
   const door = rollApi(api, () => s?.take?.roll ?? null);
   const calls = editApi(door);
   // The page before an edit exists (his videos are added there, or the app waits for his words): edit.upload.route.js.
-  const upload = createUploadPart({ calls, id, add: createAddPart, redraw: () => { if (here() && s?.mode !== 'ready') showStatePage(); }, reload: () => load() });
+  const laptop = isLaptopHost(window.location.hostname);
+  const upload = createUploadPart({ calls, id, add: createAddPart, laptop, redraw: () => { if (here() && s?.mode !== 'ready') showStatePage(); }, reload: () => load() });
   const stop = new AbortController();
   let alive = true;
   let root = null;
@@ -160,7 +162,7 @@ export async function mount(view, route) {
     stale: s.draft.stale,
     finishedVideo: s.draft.finishedVideo,
   })); };
-  const drawBands = () => into('#e-bands', bandsView({ staleWords: ui.staleWords || doc.stale || Boolean(s.take.stale), staleVersion: s.draft.stale, carried: s.draft.carried, conflicts: s.draft.conflicts, editExists: s.editExists, renderBlock: s.renderBlock, resetBusy: ui.resetBusy, making: making.line() }));
+  const drawBands = () => into('#e-bands', bandsView({ files: noWords.row(), staleWords: ui.staleWords || doc.stale || Boolean(s.take.stale), staleVersion: s.draft.stale, carried: s.draft.carried, conflicts: s.draft.conflicts, editExists: s.editExists, renderBlock: s.renderBlock, resetBusy: ui.resetBusy, making: making.line() }));
   const making = createMaking({ api, id, jobs: getJobs(), signal: stop.signal, changed: () => { if (here() && doc) drawBands(); } });
   const postHref = `#/post/${encodeURIComponent(id)}`;
   const chips = () => readiness(platformRows({ ...s.rowsInput, media: { ...s.rowsInput.media, durationS: clock.end } }));
@@ -179,7 +181,7 @@ export async function mount(view, route) {
   const drawDoc = () => {
     const slot = $('#e-doc');
     if (!slot) return;
-    const args = { doc, clock, takes: id, tab: ui.tab, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale, after: afterOf(), marked: ui.range ? selectionOf(doc, ui.range).words : ask.marked().length ? ask.marked() : part.marked().length ? part.marked() : ov.chosen(), fxNotes: fx.notes(), over: ov.marks(), caps: cs.slips(), loose: first.asking() ? {} : loose.slips(), first: first.text(), suggest: !s.approved && !s.draft.stale };
+    const args = { doc, clock, takes: id, tab: ui.tab, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale, after: afterOf(), marked: ui.range ? selectionOf(doc, ui.range).words : ask.marked().length ? ask.marked() : part.marked().length ? part.marked() : ov.chosen(), fxNotes: fx.notes(), over: ov.marks(), caps: cs.slips(), loose: first.asking() ? {} : loose.slips(), first: first.text(), hear: first.hearing(), suggest: !s.approved && !s.draft.stale };
     const ops = docDrawn?.slot === slot ? diffDocView(docDrawn.args, args) : null;
     const patched = ops && applyOps(slot, ops);
     if (patched) { if (docDrawn.rev !== s.draft.rev) lineActions.draw(); } // the sentence tools keep their own history and lock: the draft moved on
@@ -301,7 +303,7 @@ export async function mount(view, route) {
     s = screenState(got);
     touched = null; part.forget(); // they name words of the edit before
     making.take(got.detail);
-    if (s.mode === 'ready') { if (!doc || !$('#e-doc')) showEdit(); else { rebuild(); drawEdit(); } } else showStatePage();
+    if (s.mode === 'ready') { if (!doc || !$('#e-doc')) showEdit(); else { rebuild(); drawEdit(); } noWords.look(); } else showStatePage();
   }
   // The hints are read once the screen is up; a 404 means the switch was turned off meanwhile (no panel), any other failure is said in the head.
   function loadPace() {
@@ -466,9 +468,13 @@ export async function mount(view, route) {
     openSentence: (k) => { if (!ui.dockOpen || ui.focusLine !== k) { set({ dockOpen: false }); chooseLine(k, { open: true }); } $(`.ln[data-line="${k}"]`)?.scrollIntoView({ block: 'nearest' }); }, onOpen: () => { part.close(); fx.close(); past.close(); ask.close(); ov.close(); } });
   const loose = createLoose({ state: () => ({ s, doc }), keep: (lineId) => calls.looseFine(id, lineId), send, draw: () => { if (here()) drawDoc(); }, time: (k) => $(`.ln[data-line="${k}"] [data-goline]`), why: (err) => (lostReply(err) ? WRITE.unknown : fmt(E.failed, { why: why(err) })) }); // the slip under a sentence that leans on a cut one
   const closeMore = () => { set({ moreOpen: false }); $('.emore')?.removeAttribute('open'); };
+  // The edit was made anew on the server: nothing of the old one is kept on the screen.
+  const reopen = () => { doc = null; set({ sel: null, focusLine: null, anchor: null, range: null, offer: null, dockOpen: false, peaks: null }); return load(); };
+  // His files without words: nowords.route.js.
+  const noWords = createNoWords({ calls, id, state: () => s, draw: () => { if (here() && s?.mode === 'ready') drawBands(); }, load: () => load(), reopen, signal: stop.signal });
   // The first edit's slip and its questions: first.route.js.
   const first = createFirst({ state: () => ({ s, doc, clock }), into, select: $, find: (sel) => view.querySelectorAll?.(sel) ?? [], signal: stop.signal, keepInOrder: () => keepOrder(),
-    make: { start: (ai) => calls.makeFirst(id, ai), job: calls.job, done: () => { doc = null; set({ sel: null, focusLine: null, anchor: null, range: null, offer: null, dockOpen: false, peaks: null }); return load(); } }, heard: (counts) => { calls.firstHeard(id, counts).catch(() => {}); }, showAll: () => { if (ui.tab !== 'all') { set({ tab: 'all' }); drawDoc(); } },
+    make: { start: (ai) => calls.makeFirst(id, ai), job: calls.job, done: reopen }, heard: (counts) => { calls.firstHeard(id, counts).catch(() => {}); }, showAll: () => { if (ui.tab !== 'all') { set({ tab: 'all' }); drawDoc(); } },
     player: { now: () => rolls.video()?.currentTime ?? 0, play: () => { if (rolls.video()?.paused) player?.toggle(); }, stop: () => player?.stop(), seek: (t) => player?.seek(t), ready: () => Boolean(player), wait: () => Boolean(rollWait(s.take)), begin: () => { lineActions.close(); wholeAgain(); } },
     closeMore, drawText: () => drawDoc(), draw: () => { if (here()) drawEdit(); }, undo: () => past.travel('undo'),
     send: (list, after) => blocked() || run(async () => { applyDraft(await calls.commands(id, s.draft.rev, list)); after(); }, { retry: false }) });
@@ -476,7 +482,7 @@ export async function mount(view, route) {
   const past = createChanges({ root: view, api: door, calls, id, signal: stop.signal, state: () => ({ s, doc }), run, blocked, apply: applyDraft, readAgain, flush: () => flush(), mark: () => lastMark, failed: (m) => failedMarks.has(m),
     skipped: () => set({ headError: E.undoSkipped }), travelled: () => set({ fails: ui.fails.map((f) => ({ ...f, task: null })) }), onOpen: () => { part.close(); fx.close(); cs.close({ focus: false }); ask.close(); ov.close(); }, only, stopPlay: () => player?.stop() });
   // "Ask for changes": his wish in his own words, the answer as a list he ticks: ask.route.js.
-  const ask = createAsk({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock }), run, blocked, apply: applyDraft, readAgain, only, laptop: isLaptopHost(window.location.hostname), stopPlay: () => player?.stop(), touched: () => touched, undo: () => past.travel('undo'), quiet: () => first.black(),
+  const ask = createAsk({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock }), run, blocked, apply: applyDraft, readAgain, only, laptop, stopPlay: () => player?.stop(), touched: () => touched, undo: () => past.travel('undo'), quiet: () => first.black(),
     onOpen: () => { closeMore(); part.close(); fx.close(); cs.close({ focus: false }); past.close(); ov.close(); lineActions.close(); }, onMarks: () => drawDoc(), onHead: () => drawHead() });
   // Under his video: a part of it alone, what the last change touched (play-part.route.js), and a few seconds of the real video (window.route.js).
   const part = createPlayPart({ root: view, signal: stop.signal, state: () => ({ doc, clock }), only, stopPlay: () => player?.stop(), touched: () => touched, onOpen: () => { fx.close(); cs.close({ focus: false }); past.close(); ov.close(); ask.close(); set({ range: null }); }, onMarks: () => drawDoc() });
@@ -649,7 +655,7 @@ export async function mount(view, route) {
 
   function clickEdit(ev, t) {
     const d = t.dataset;
-    if (part.click(d) || first.click(d) || fx.click(ev, t) || ov.click(ev, t) || cs.click(ev, t) || lineActions.click(d)) return;
+    if (noWords.click(d) || part.click(d) || first.click(d) || fx.click(ev, t) || ov.click(ev, t) || cs.click(ev, t) || lineActions.click(d)) return;
     if ('pseek' in d) {
       wholeAgain();
       const hint = pace?.hints.find((h) => h.key === d.pseek);
@@ -750,7 +756,7 @@ export async function mount(view, route) {
       return;
     }
     if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && !ev.target.closest?.('#e-fx, #e-ov, #e-cs, #e-changes, #e-ask')) {
-      const lines = visibleLines(doc, ui.tab).filter((l) => l.kind === 'kept' || (l.kind === 'dropped' && !first.model())); // a first edit's lines that are out stand folded in one row
+      const lines = visibleLines(doc, ui.tab).filter((l) => l.kind === 'kept' || l.missed === 'open' || (l.kind === 'dropped' && !first.model())); // a first edit's lines that are out stand folded in one row
       if (!lines.length) return;
       ev.preventDefault();
       const at = lines.findIndex((l) => l.k === ui.focusLine);

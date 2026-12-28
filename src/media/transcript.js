@@ -19,6 +19,7 @@ const wordSchema = z.object({
   end: z.number().finite().min(0),
   est: z.boolean().optional(),
   doubt: z.boolean().optional(), // the recogniser was not sure of this word
+  unheard: z.boolean().optional(), // no word: he speaks here and nobody understood what (src/edit/unheard.js)
 });
 const transcriptSchema = z.object({
   source: z.string().trim().min(1).max(120),

@@ -113,7 +113,7 @@ test('the Studio recorder path (auto) on a recording item also stops at "Your ed
   noChainJobs(db);
 });
 
-test('a transcript not made on Kaggle (this PC or offline) stops a recording item and says why: no new version, no render', () => {
+test('a transcript of the small model on this PC stops a recording item and says why: no new version, no render', () => {
   const db = freshDb();
   const settings = settingsFor(db);
   const { contentId, versionId } = recordingVideo(db, settings, { words: FIXTURE_WORDS });
@@ -122,8 +122,6 @@ test('a transcript not made on Kaggle (this PC or offline) stops a recording ite
   assert.match(NEEDS_KAGGLE, /Kaggle/);
   assert.ok(!/Studio|→/.test(NEEDS_KAGGLE), 'no old v1 path');
   db.run('UPDATE content_items SET state_reason = NULL WHERE id = ?', contentId);
-  assert.deepEqual(afterTranscribeChain(db, contentId, { transcribed: 1, where: 'local', notKept: [] }), { chainStopped: 'kaggle_failed' });
-  assert.equal(getItem(db, contentId).state_reason, NEEDS_KAGGLE, 'offline faster-whisper is not enough for Hinglish either');
   const auto = afterTranscribe(db, contentId, { transcribed: 1, where: 'pc', notKept: [] });
   assert.equal(auto.chainStopped, 'kaggle_failed');
   assert.ok(!auto.renderedAsRecorded);
@@ -131,10 +129,21 @@ test('a transcript not made on Kaggle (this PC or offline) stops a recording ite
   noChainJobs(db);
 });
 
-test('a take not kept stops a recording item with the real reason in plain words', () => {
+test('heard by the offline model on this laptop: his edit is made as from Kaggle (28 Dec 2026: its words are good enough to cut on)', () => {
   const db = freshDb();
   const settings = settingsFor(db);
-  const { contentId } = recordingVideo(db, settings, { words: FIXTURE_WORDS });
+  for (const next of [afterTranscribeChain, afterTranscribe]) {
+    const { contentId } = recordingVideo(db, settings, { words: FIXTURE_WORDS });
+    assert.equal(next(db, contentId, { transcribed: 1, where: 'local', notKept: [] }).editReady, true);
+    assert.equal(getItem(db, contentId).state_reason, EDIT_READY);
+  }
+  noChainJobs(db);
+});
+
+test('when no take has words a recording item stops with the real reason in plain words', () => {
+  const db = freshDb();
+  const settings = settingsFor(db);
+  const { contentId } = recordingVideo(db, settings);
   afterTranscribeChain(db, contentId, { transcribed: 0, where: 'kaggle', notKept: ['recording.mp4: no words were heard inside the take'] });
   const reason = getItem(db, contentId).state_reason;
   assert.match(reason, /no words were heard inside the take/);

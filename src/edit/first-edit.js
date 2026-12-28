@@ -12,6 +12,8 @@ const WHY_ASKED = Object.freeze({ repeat: 'again', aside: 'side', slip: 'broke',
 export const sentencesOfTakes = (takes) => takes.flatMap((take) => sentencesFromWords(take.words)
   .map((s) => ({ takeId: take.id, ...s, words: take.words.slice(s.firstWord, s.lastWord + 1) })));
 
+const withoutWords = ({ words: _words, ...s }) => s;
+
 /** The staying sentence that says sentence i best (most of its words, then nearest), or null. */
 function witnessOf(run, i) {
   const { reader, states, broke } = run;
@@ -87,10 +89,12 @@ function whyAndLike(run, i, answer, facts) {
 /**
  * { takes: [{ id, words: [{ text, start, end }] }], answer: [{ use, reason, sameAs }] per sentence, or null } ->
  * { lines: [{ takeId, firstWord, lastWord, start, end, text, state, why, like, facts }], groups: [[line places]],
- * answered }. An answer that does not cover every sentence is not used.
+ * answered, unheard }. An answer that does not cover every sentence is not used. unheard: what nobody understood (a sentence of
+ * its own, src/edit/unheard.js), apart: it is like no other sentence, and the model is not asked about it.
  */
 export function firstEdit({ takes, answer = null }) {
-  const sentences = sentencesOfTakes(takes);
+  const all = sentencesOfTakes(takes);
+  const sentences = all.filter((s) => !s.unheard);
   const reader = readerOf(sentences);
   const groups = tellingsOf(sentences, reader.sound);
   const said = answer?.length === sentences.length ? answer : null;
@@ -99,6 +103,6 @@ export function firstEdit({ takes, answer = null }) {
   keepTheLastTelling(run, groups);
   bringBack(run);
   const facts = factsOnlyInAsked(run);
-  const lines = sentences.map(({ words: _words, ...s }, i) => ({ ...s, state: run.states[i], ...whyAndLike(run, i, said, facts[i]), facts: facts[i] }));
-  return { lines, groups, answered: Boolean(said) };
+  const lines = sentences.map((s, i) => ({ ...withoutWords(s), state: run.states[i], ...whyAndLike(run, i, said, facts[i]), facts: facts[i] }));
+  return { lines, groups, answered: Boolean(said), unheard: all.filter((s) => s.unheard).map(withoutWords) };
 }

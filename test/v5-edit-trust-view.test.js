@@ -142,7 +142,7 @@ test('what cannot be told apart gets a plain page that says so, with the way bac
 });
 
 test('the waiting page and the not-in-sentences page keep their own words for every other kind', () => {
-  assert.match(String(statePageView({ mode: 'waiting', kind: 'aiVoice' })), /being transcribed/);
+  assert.match(String(statePageView({ mode: 'waiting', kind: 'aiVoice', reason: 'Your recording is saved.' })), /Your recording is saved[.]/, 'only what the video says of itself');
   assert.match(String(statePageView({ mode: 'notLines', kind: 'unknown' })), /not split into sentences/);
 });
 

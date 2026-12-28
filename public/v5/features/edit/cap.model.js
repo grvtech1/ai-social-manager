@@ -66,7 +66,7 @@ export function captionRows(doc, captionLines, { heard = false } = {}) {
   return doc.lines.filter((l) => l.kind === 'kept' && byId.has(l.id)).sort((a, b) => nth.get(a.id) - nth.get(b.id)).map((l) => {
     const row = byId.get(l.id);
     const own = row.mark !== undefined;
-    const said = heard ? l.words.filter((i) => doc.words[i].kept).map((i) => doc.words[i].text).join(' ') || row.said : row.said;
+    const said = heard ? l.words.filter((i) => doc.words[i].kept && !doc.words[i].unheard).map((i) => doc.words[i].text).join(' ') || row.said : row.said;
     return { ...row, k: l.k, said, text: own ? row.text : said, ...(own && heard ? { mark: notIn(said, row.text) } : {}), ...(heard && !own ? { at: null } : {}) };
   });
 }
@@ -79,6 +79,7 @@ export function slipsOf(rows) {
   return Object.fromEntries(rows.flatMap((r) => {
     if (r.check) return [[r.k, { kind: 'check', text: CS.slipCheck }]];
     if (r.hide) return [[r.k, { kind: 'hide', text: CS.slipHide }]];
+    if (!r.text) return [[r.k, { kind: 'type', text: CS.slipType }]]; // nobody understood him there
     if (r.mark === undefined) return [];
     return [[r.k, { kind: 'mark', text: r.mark ? fmt(CS.slipMark, { text: r.mark }) : CS.slipShort }]];
   }));

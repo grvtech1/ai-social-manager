@@ -52,6 +52,20 @@ test('a cut word is not in the captions, and the others keep their own times', (
   assert.deepEqual(words.map((w) => w.start), [0, 1, 1.5, 2, 2.5, 3]);
 });
 
+test('what nobody understood has no caption, with and without word cuts; its neighbours keep theirs', () => {
+  const lines = [['hook:1', 'Phir dekho.', 0, 1], ['hook:2', '(not understood).', 1.2, 8], ['hook:3', 'Bill banao.', 8.2, 9.2]].map(([id, text, start, end]) => ({ id, sceneId: 'hook', text, start, end }));
+  const words = [['phir', 0, 0.4], ['dekho', 0.5, 1], ['bill', 8.2, 8.6], ['banao', 8.7, 9.2]].map(([text, start, end]) => ({ text, start, end }));
+  const scenes = [{ id: 'hook', narration: lines.map((l) => l.text).join(' ') }];
+  const marked = markUnsaid(lines, {});
+  assert.deepEqual(marked[1].unsaid, [{ at: 0, word: '(not' }, { at: 1, word: 'understood).' }]);
+  assert.deepEqual([marked[0], marked[2]], [lines[0], lines[2]]);
+  assert.deepEqual(heardCaptionWords({ scenes, lines: marked, words })[0].map((w) => [w.text, w.start]), [['Phir', 0], ['dekho.', 0.5], ['Bill', 8.2], ['banao.', 8.7]]);
+  const f = fixture(SCRIPT, 'toh basically ye app bilkul free hai', [[1, 1]]);
+  assert.deepEqual(markUnsaid([...f.lines, lines[1]], f.context).map((l) => l.unsaid.length), [1, 2]);
+  const beat = (word) => ({ kind: 'word', word, text: word });
+  assert.deepEqual(beatsSaid([beat('understood'), beat('bill')], marked, 'hook').map((b) => b.word), ['bill'], 'no pop-up of it either');
+});
+
 test('no word cuts: the lines come back as they are and the captions are the same', () => {
   const f = fixture(SCRIPT, 'toh basically ye app bilkul free hai');
   assert.equal(markUnsaid(f.lines, f.context), f.lines);

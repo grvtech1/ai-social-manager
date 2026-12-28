@@ -52,7 +52,7 @@ export async function hearRecording({ wav, language, settings, log = () => {}, t
   } catch (err) {
     // The raw error (may contain local paths) stays in the render log; QC and the phone get a plain note.
     log(`speech timing unavailable (${err.message}); using word-count timing`, null, 'warn');
-    return { heard: null, note: 'speech recognition was unavailable; see the render log' };
+    return { heard: null, note: 'speech recognition was unavailable; see the render log', error: err };
   }
 }
 

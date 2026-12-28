@@ -181,3 +181,16 @@ test('a choice made point by point is never offered to the video while it uses a
   const m = model({ joined: null, plan: points, takes: [take('ast_a'), take('ast_b', { exclude: [{ from: 1, to: 2 }] })] });
   assert.deepEqual([Boolean(m.choice), m.notInVideo], [true, false]);
 });
+
+test('a recording before its first edit: nothing is chosen or put in here, and no count of lines he never wrote', () => {
+  const before = { plan: null, joined: null };
+  assert.equal(model(before).choice?.first, true, 'a video with a script keeps the button');
+  for (const ready of [true, false]) {
+    const m = model({ ...before, firstEdit: { ready, making: null } });
+    assert.deepEqual([m.choice, m.notInVideo, m.missing, m.firstEdit], [null, false, '', true]);
+    assert.deepEqual(m.strips.map((s) => s.saysText), ['', '']);
+  }
+  const hears = model({ ...before, firstEdit: { ready: false, making: null }, jobs: { transcribe: { status: 'running' } } });
+  assert.deepEqual([hears.firstEdit, Boolean(hears.work)], [false, true], 'while the app works, what it does stands there');
+  assert.equal(model({ firstEdit: null }).firstEdit, false, 'its first edit is there');
+});

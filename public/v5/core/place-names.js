@@ -82,6 +82,10 @@ export const PLACES = new Map([
   ['Studio → AI Edit → Look', 'Edit', null],
   ['Studio → AI Edit → Teleprompter', 'Record', null],
   ['Studio → AI Edit → Join to try again', 'press Put them into the video on Your takes to try again', null],
+  ['press Transcribe', 'press Find my words', null], // the button of Edit's page while a recording has no words
+  ['Press Transcribe', 'Press Find my words', null],
+  ['AI Edit by itself is off in Setup', 'Join recordings by themselves is off in Settings', to('voice', 'aiEdit.fromRecorder')],
+  ['needs the lines engine. Choose it in Setup', 'needs Lines under How takes are joined. Choose it in Settings', to('voice', 'aiEdit.engine')],
   ['Studio → AI Edit → Transcribe to retry', 'press Write down its words on Your takes to retry', null],
   ['Studio → AI Edit: keep them out', 'Your takes: keep them out', null],
   ['Studio → AI Edit and press Transcribe, then Choose the best takes and Join',
