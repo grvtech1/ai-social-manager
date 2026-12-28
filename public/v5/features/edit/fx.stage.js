@@ -53,7 +53,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
   let second = null; // a muted copy of the take, for the other side of a whip and for stills
   let font = null;
   const pictures = { a: null, b: null, aFrame: -1 };
-  const wall = createWall(doc);
+  let wall = null; // over him, from the first picture that he is moved down in
 
   const listening = new AbortController();
   const stop = () => { if (raf) win.cancelAnimationFrame(raf); raf = 0; };
@@ -107,7 +107,9 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
   function picture(key, source, frame) {
     pictures[key] ??= canvasOf(doc);
     const zoom = plan.clip.zooms.find((z) => holds(z, frame))?.scale;
-    drawHis(pictures[key].getContext('2d'), source, plan.place ?? AS_FILMED, { zoom, wall: key === 'him' ? null : wall });
+    const place = plan.place ?? AS_FILMED;
+    if (place.shift) wall ??= createWall(doc);
+    drawHis(pictures[key].getContext('2d'), source, place, { zoom, wall: key === 'him' ? null : wall });
     return pictures[key];
   }
 
