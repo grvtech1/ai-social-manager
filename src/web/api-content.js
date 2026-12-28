@@ -34,6 +34,7 @@ import { makingOf } from '../content/making.js';
 import { finishedReelOf, hasFinishedVideo, notAppliedNote, saveOwnerEdit } from '../content/finished-reel.js';
 import { recordTruth } from '../content/record-truth.js';
 import { nextReaderOf } from './api-editor-first.js';
+import { MIN_FREE_BYTES } from '../ops/prune.js';
 import { keepWithoutSending, uploadPromise } from '../content/record-promise.js';
 import { limitsOf, storePromise } from '../content/promise-limits.js';
 import { readStamp } from '../content/read-stamp.js';
@@ -562,7 +563,7 @@ export function registerContent(router, ctx) {
     const id = newId('ast');
     const file = path.join(paths.uploads, `${id}${ext}`);
     const converted = q.kind === 'screen_recording' && (ext === '.webm' || q.via === 'recorder');
-    await streamToFile(req, file, kind.max, { copies: converted ? 2 : 1 });
+    await streamToFile(req, file, kind.max, { copies: converted ? 2 : 1, ...(q.kind === 'take_video' ? { spare: MIN_FREE_BYTES } : {}) });
     const type = sniff(file);
     const okType = { '.png': 'png', '.jpg': 'jpeg', '.jpeg': 'jpeg', '.mp4': 'mp4', '.mov': 'mp4', '.wav': 'wav', '.mp3': 'mp3', '.m4a': 'mp4', '.webm': 'webm', '.ogg': 'ogg' }[ext];
     if (type !== okType) {
