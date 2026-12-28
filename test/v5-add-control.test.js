@@ -14,14 +14,14 @@ const settle = () => new Promise((r) => setTimeout(r, 5));
 const words = (view) => String(view).replace(/<[^>]*>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
 
 /** A part for a new recording, or for `video`; `answers` = per file name what the app does with it, in turn. */
-async function part({ video = null, answers = {}, takes = 0, truth = TRUTH } = {}) {
+async function part({ video = null, answers = {}, takes = [], truth = TRUTH } = {}) {
   const did = [];
   const finished = [];
   const freed = [];
-  const at = { truth, takes, drawn: 0, shares: [] };
+  const at = { truth, takes, down: 0, drawn: 0, shares: [] }; // down = how many questions about the takes get no answer
   const calls = {
     truth: async () => at.truth, truthOf: async () => at.truth,
-    takes: async () => { if (at.takes === null) throw new Error('down'); return at.takes; },
+    takes: async () => { if (at.takes === null || at.down-- > 0) throw new Error('down'); return at.takes; },
     create: async (title) => { did.push(['create', title]); return { contentId: 'cnt_1' }; },
     upload: async (id, f, opts) => {
       did.push(['upload', id, f.name, opts.truthKey]);
@@ -29,7 +29,8 @@ async function part({ video = null, answers = {}, takes = 0, truth = TRUTH } = {
       opts.onProgress(0.42);
       const step = (answers[f.name] ??= []).shift();
       if (step instanceof Error) throw step;
-      at.takes += 1;
+      at.takes = [...at.takes, f.name];
+      if (step?.keptBut) throw step.keptBut;
       return step ?? { id: `ast_${f.name}`, aiEditStarts: new Date(Date.now() + 120_000).toISOString() };
     },
     drop: async (id) => { did.push(['drop', id]); }, start: async (id) => { did.push(['start', id]); },
@@ -149,6 +150,18 @@ test('a setting changed: the list stops, his tick was for the old note, and noth
   assert.equal(goWords(p.state()), A.savedRow, 'nor is one said to start');
 });
 
+test('a setting changed after a lost answer: the file that did arrive is not counted as an older take, and is not sent again', async () => {
+  const p = await part({ video: 'cnt_9', answers: { 'a.mp4': [{ keptBut: refused('', 'the connection dropped', 0) }], 'b.mov': [refused('record_changed', 'What happens to this take has changed since the page was opened.')] } });
+  p.ctl.add([file('a.mp4', 1), file('b.mov', 2)]);
+  p.ctl.tick(true);
+  p.at.down = 1;
+  await p.ctl.press('');
+  assert.deepEqual(p.state().list.rows.map((r) => r.state), ['failed', 'ready']);
+  p.ctl.tick(true);
+  await p.ctl.again(1);
+  assert.deepEqual([p.sent(), p.finished.length], [['a.mp4', 'b.mov', 'b.mov'], 1]);
+});
+
 test('it cannot be checked where they would go: said, with Check again, and nothing is sent', async () => {
   const p = await part({ truth: null });
   p.ctl.add([file('a.mp4', 1)]);
@@ -163,7 +176,7 @@ test('it cannot be checked where they would go: said, with Check again, and noth
 });
 
 test('files for a video that is there: nothing is made or started, its takes count, and the app says what happens now', async () => {
-  const p = await part({ video: 'cnt_9', takes: 29 });
+  const p = await part({ video: 'cnt_9', takes: Array.from({ length: 29 }, (_, i) => `old_${i}.mp4`) });
   p.ctl.add([file('a.mp4', 1), file('b.mov', 2)]);
   assert.deepEqual(p.state().left, [{ name: 'b.mov', key: 'many' }]);
   assert.equal(goWords(p.state()), 'Save this video');

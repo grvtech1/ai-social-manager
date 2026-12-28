@@ -65,6 +65,15 @@ export function saved(list, id) {
   return patch(list, id, { state: 'saved', share: 1, problem: null, unsure: false, late: list.rows.slice(at + 1).some((r) => r.state === 'saved') });
 }
 
+/** The name a file goes with: its end, because the app keeps at most 100 signs of a name and reads the type from it. */
+export const sentName = (file) => file.name.slice(-100);
+/** The app writes other signs than letters and digits its own way (safeFilename in src/core/util.js), so only those are compared. */
+const bare = (name) => name.replace(/[^A-Za-z0-9]/g, '');
+/** Whether the file of this row is among the takes after all: `before` and `now` = the names of the video's takes before this list, and now. */
+export function arrived(list, row, before, now) {
+  const times = (names) => names.filter((name) => bare(name) === bare(sentName(row))).length;
+  return times(now) > times(before) + times(list.rows.filter((r) => r.state === 'saved').map(sentName));
+}
 export const waiting = (list) => list.rows.filter((r) => r.state === 'ready');
 export const counts = (list) => {
   const of = (state) => list.rows.filter((r) => r.state === state).length;

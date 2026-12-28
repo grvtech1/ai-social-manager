@@ -15,7 +15,7 @@ export function createAddControl({ calls, video = null, look, free, draw, share,
   const fresh = video === null;
   let list = L.EMPTY;
   let left = []; // the files of his last choice that were left out, and why
-  let had = fresh ? 0 : null; // the takes the video had before this list; null: could not be read
+  let had = fresh ? [] : null; // the names of the takes the video had before this list; null: could not be read
   let truth = null; // the server's answer about where they would go; null: could not be read
   let consent = false;
   let busy = false;
@@ -43,7 +43,7 @@ export function createAddControl({ calls, video = null, look, free, draw, share,
   /** Where the files would go now, and how many takes the video has. What he ticked was for the old note (the rule of the Record screen). */
   async function read() {
     const before = JSON.stringify(holder.keys());
-    const counted = fresh || L.counts(list).saved > 0; // the ones saved here are counted by the list
+    const counted = fresh || list.rows.some((r) => r.state === 'saved' || r.unsure); // files of this list are no older takes
     const [answer, takes] = await Promise.all([fresh ? calls.truth() : calls.truthOf(video), counted ? had : calls.takes(video).catch(() => null)]);
     truth = answer;
     had = takes;
@@ -85,7 +85,7 @@ export function createAddControl({ calls, video = null, look, free, draw, share,
     add(files) {
       if (busy) { note = 'busy'; paint(); return; } // nothing goes without a press after he chose it
       const shown = new Set(list.rows.map((r) => r.id));
-      const out = L.addFiles(list, files, { taken: had ?? 0 });
+      const out = L.addFiles(list, files, { taken: had?.length ?? 0 });
       list = out.list;
       left = out.left;
       const more = list.rows.filter((r) => !shown.has(r.id));

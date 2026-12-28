@@ -14,7 +14,7 @@ const lost = () => Object.assign(new Error('the connection dropped'), { status: 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 /** A list of files a, b, c … and everything saveFiles needs; `answers` = per file name what the app does with it, in turn. */
-function rig(names, answers = {}, { had = 0, keys = KEYS } = {}) {
+function rig(names, answers = {}, { had = [], keys = KEYS } = {}) {
   let list = L.addFiles(L.EMPTY, names.map((name, i) => ({ name, size: 5e6, lastModified: i + 1 }))).list;
   const seen = [];
   const sent = [];
@@ -30,7 +30,7 @@ function rig(names, answers = {}, { had = 0, keys = KEYS } = {}) {
     kept.push(file.name);
     return step ?? { id: `ast_${file.name}`, aiEditStarts: new Date(Date.now() + 120_000).toISOString() };
   };
-  const run = (over = {}) => saveFiles({ store, upload, takes: async () => had + kept.length, had, truth, consent: true, ...over });
+  const run = (over = {}) => saveFiles({ store, upload, takes: async () => [...had, ...kept], had, truth, consent: true, ...over });
   return { run, store, upload, truth, sent, kept, seen, states: () => list.rows.map((r) => r.state), problems: () => list.rows.map((r) => r.problem?.key ?? null) };
 }
 
@@ -93,13 +93,40 @@ test('a setting that changes while a file is on its way: that file is saved, and
 });
 
 test('a lost answer: the app is asked what it has, and a file it has is never sent twice', async () => {
-  const r = rig(['a.mp4', 'b.mov'], { 'a.mp4': [{ keptBut: lost() }] }, { had: 4 });
+  const r = rig(['a.mp4', 'b.mov'], { 'a.mp4': [{ keptBut: lost() }] }, { had: ['old.mp4'] });
   assert.equal((await r.run()).end, 'done');
   assert.deepEqual(r.states(), ['saved', 'saved']);
   assert.deepEqual(r.sent.map((s) => s[0]), ['a.mp4', 'b.mov']);
   const gone = rig(['a.mp4'], { 'a.mp4': [lost()] });
   await gone.run();
-  assert.deepEqual([gone.states(), gone.problems(), gone.store.get().rows[0].unsure], [['failed'], ['offline'], false], 'the app says it does not have it');
+  assert.deepEqual([gone.states(), gone.problems()], [['failed'], ['offline']], 'the app says it does not have it');
+  gone.kept.push('a.mp4'); // it was still checking the file
+  gone.store.set(L.again(gone.store.get(), 1));
+  await gone.run();
+  assert.deepEqual([gone.states(), gone.sent.length], [['saved'], 1], 'asked again before it is sent again');
+});
+
+test('which file arrived is told by its name: never by counting, so none is lost and none is there twice', async () => {
+  const down = async () => { throw lost(); };
+  const two = rig(['a.mp4', 'my take 2.mp4'], { 'a.mp4': [{ keptBut: lost() }], 'my take 2.mp4': [lost()] });
+  await two.run({ takes: down });
+  two.store.set(L.again(two.store.get(), 2)); // he tries the second one first: the app has only the first
+  await two.run();
+  assert.deepEqual([two.states(), two.sent.map((s) => s[0])], [['failed', 'saved'], ['a.mp4', 'my take 2.mp4', 'my take 2.mp4']]);
+  two.kept[1] = 'my_take_2.mp4'; // the name the app keeps
+  two.store.set(L.again(two.store.get(), 1));
+  await two.run();
+  assert.deepEqual([two.states(), two.sent.length], [['saved', 'saved'], 3]);
+  // The takes of the video change while his list is open: one was taken out on Takes, one came from the phone.
+  const out = rig(['a.mp4'], { 'a.mp4': [{ keptBut: lost() }] }, { had: ['x.mp4', 'y.mp4'] });
+  await out.run({ takes: async () => ['y.mp4', ...out.kept] });
+  assert.deepEqual(out.states(), ['saved']);
+  const more = rig(['a.mp4'], { 'a.mp4': [lost()] });
+  await more.run({ takes: async () => ['from_the_phone.mp4'] });
+  assert.deepEqual(more.states(), ['failed']);
+  const same = rig(['a.mp4'], { 'a.mp4': [lost()] }, { had: ['a.mp4'] });
+  await same.run();
+  assert.deepEqual(same.states(), ['failed'], 'an older take with the same name is not this file');
 });
 
 test('the app answers that something in it went wrong: the row says that, not that the app is down', async () => {
@@ -149,7 +176,7 @@ function starting(names, answers = {}) {
   const calls = {
     create: async (title) => { did.push(['create', title]); return { contentId: `cnt_${did.filter((d) => d[0] === 'create').length}` }; },
     upload: async (id, file, opts) => { did.push(['upload', id, file.name]); return r.upload(file, opts); },
-    takes: async () => r.kept.length,
+    takes: async () => [...r.kept],
     drop: async (id) => { did.push(['drop', id]); },
     start: async (id) => { did.push(['start', id]); return { started: true }; },
   };
