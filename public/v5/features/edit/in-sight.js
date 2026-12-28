@@ -1,5 +1,6 @@
 // What comes into sight by itself on Edit. Browser only.
 //   bringInSight   the place in his words that plays while a panel stands open ("Ask for changes", "What changed")
+//   bringUnder     what he has just opened over his words: whole in sight, or with its top right under the small player (one column)
 //   bringWhole     a panel that he opens beside his words in a low window
 const ONE_COLUMN = '(max-width: 1100px)';
 const LOW = '(min-width: 1101px) and (max-height: 700px)'; // as in edit.css
@@ -12,6 +13,8 @@ export function bringInSight(select, win, { k, word }) {
   line?.scrollIntoView({ block: 'start' });
   select(`.tx [data-w="${word}"]`)?.scrollIntoView({ block: 'nearest' });
 }
+
+export const bringUnder = (box, win) => box?.scrollIntoView({ block: win.matchMedia?.(ONE_COLUMN).matches ? 'start' : 'nearest' });
 
 /**
  * The panel he has just opened (`box`: its place beside his words) is cut by the end of a low window: the page goes up until it is whole, and with it the player and

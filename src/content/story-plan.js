@@ -79,6 +79,20 @@ export function storyPlan({ scenes, takes: given, decisions = {}, choices = [], 
   };
 }
 
+/** The story of a package as its join chooses it. takes: as storyPlan() takes them. */
+export const storyOf = (pkg, takes) => storyPlan({
+  scenes: pkg.scenes, takes, decisions: decisionsOf(pkg.takePlan, pkg.scenes),
+  choices: pkg.takePlan?.lineChoices ?? [], pins: isRecordingOrigin(pkg) ? pkg.takePlan?.lineChoices : [],
+});
+
+/** A take as storyOf() reads it for a package, { id, words, exclude, marked } on its transcript's clock. shift: seconds from that clock to the file's. */
+export function takeForStory(pkg, take, words, shift) {
+  // His "do not use" marks (the Takes screen) are on the source file's clock and never heard; Edit's trims are on the
+  // saved transcript's clock already and only choose another telling.
+  const marked = (take.meta.exclude ?? []).map((x) => ({from:x.from-shift,to:x.to-shift}));
+  return { id: take.id, words, exclude: [...marked, ...(pkg.takePlan?.takeExcludes ?? []).filter((x) => x.takeId === take.id).flatMap((x) => x.ranges)], marked };
+}
+
 /** The lines no take holds that he has not decided about yet (the join waits for them). */
 export const undecided = (plan) => (plan?.lines ?? []).filter((l) => l.status === 'missing' && !l.decision);
 
@@ -203,20 +217,8 @@ export async function planStoryJoin({ db, settings, pkg, takeRows, transcriptOf,
   if (words > MAX_STORY_WORDS) throw invalid(`The takes hold ${words} words; the app reads at most ${MAX_STORY_WORDS}: leave out takes you will not use`);
   const shifts = {};
   for (const { t, tr } of usable) shifts[t.id] = await shiftOf(t, tr);
-  // Draft exclusions are already on the saved transcript's clock. Legacy asset exclusions
-  // are on the source file's clock; convert each only once.
-  const editorExcludes = Object.fromEntries((pkg.takePlan?.takeExcludes ?? []).map((x) => [x.takeId,x.ranges]));
-  // His "do not use" marks (the Takes screen) are never heard; Edit's trims (below) only choose another telling.
-  const marksOf = (t) => (t.meta.exclude ?? []).map((x) => ({from:x.from-shifts[t.id],to:x.to-shifts[t.id]}));
-  const exclusions = (t) => [...marksOf(t),...(editorExcludes[t.id] ?? [])];
-  // He left parts out on the take's own clock; the transcript may run a little early (an older transcript).
-  const chosen = storyPlan({
-    scenes: pkg.scenes,
-    takes: usable.map(({ t, tr }) => ({ id: t.id, words: tr.words, exclude: exclusions(t), marked: marksOf(t) })),
-    decisions: decisionsOf(pkg.takePlan, pkg.scenes),
-    choices: pkg.takePlan?.lineChoices ?? [],
-    pins: isRecordingOrigin(pkg) ? pkg.takePlan?.lineChoices : [],
-  });
+  const heard = Object.fromEntries(usable.map(({ t, tr }) => [t.id, takeForStory(pkg, t, tr.words, shifts[t.id])]));
+  const chosen = storyOf(pkg, Object.values(heard));
   // His word cuts come after the line finder, as piece cut-outs: they never reach it (a cut "umm" must not hide its line).
   const savedWords = Object.fromEntries(usable.map(({ t, tr }) => [t.id, tr.words]));
   const story = withWordCuts(chosen, pkg.takePlan?.wordCuts, savedWords);
@@ -235,7 +237,7 @@ export async function planStoryJoin({ db, settings, pkg, takeRows, transcriptOf,
   const takes = {};
   for (const id of used) {
     const { t, tr } = usable.find((x) => x.t.id === id);
-    takes[id] = { words: tr.words, offset: shifts[id], levels: await levelsOf(t.path, { exclude: exclusions(t).map((x) => ({from:x.from+shifts[id],to:x.to+shifts[id]})), seconds: t.meta.takeLook?.seconds ?? null }) };
+    takes[id] = { words: tr.words, offset: shifts[id], levels: await levelsOf(t.path, { exclude: heard[id].exclude.map((x) => ({from:x.from+shifts[id],to:x.to+shifts[id]})), seconds: t.meta.takeLook?.seconds ?? null }) };
     log(`take ${t.original_name}: sound measured${shifts[id] ? `, its words moved ${shifts[id].toFixed(3)} s onto the picture's clock` : ''}`);
   }
   const modes = pauseModes(db, settings, pkg);

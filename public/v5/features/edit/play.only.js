@@ -21,7 +21,7 @@ export function widened(parts, { from, to }, s) {
 
 /** state() -> { doc, clock }; player: { ready(): there is a video on the page, play(), stop(), seek(t), paused() }; changed(): another stretch plays, or none. */
 export function createPlayOnly({ state, player, changed = () => {} }) {
-  let only = null; // { key, from, to } in seconds of his recording
+  let only = null; // { key, from, to } in seconds of his recording, or { key, parts }
   const set = (next) => { const was = only?.key; only = next; if (was !== next?.key) changed(); };
   return Object.freeze({
     /** Which stretch plays now, by the name `start` gave it; null when it is not one of these. */
@@ -38,8 +38,16 @@ export function createPlayOnly({ state, player, changed = () => {} }) {
       player.seek(within(clock.pieces, only)[0]?.from ?? only.from);
       player.play();
     },
+    /** These parts, as another cut of his recording plays them (openings.route.js). */
+    startParts(key, parts) {
+      if (!player.ready() || !parts.length) return;
+      player.stop();
+      set({ key, parts });
+      player.seek(parts[0].from);
+      player.play();
+    },
     /** What the player plays, for createPlayer's `parts`; null: the whole video. */
-    parts: () => (only ? within(state().clock.pieces, only) : null),
+    parts: () => (only ? only.parts ?? within(state().clock.pieces, only) : null),
     /** The player says that it started or stopped. The stop that `start` made itself can be told after its play began. */
     playing(on) { if (!on && only && player.paused()) set(null); },
     /** He pressed Play or a place of the recording: the whole video is his again. */

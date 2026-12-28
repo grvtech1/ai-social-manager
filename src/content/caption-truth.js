@@ -193,12 +193,14 @@ export function markFixes(pkg, shown, wordsByTake = {}) {
 }
 /** Did this caption stand just so, on a sentence that was in the video, before this save? Then he corrected nothing now: an older recording keeps its words. */
 function stoodSo(pkg, before, id) {
-  const said = (p) => {
-    const line = p?.takePlan?.lines?.find((l) => l.id === id);
+  const now = pkg.takePlan.lines.find((l) => l.id === id);
+  // the same second of the same take is the same sentence, also when another opening gave it a new name
+  const then = before?.takePlan?.lines?.find((l) => l.status === 'kept' && l.takeId === now.takeId && l.start === now.start) ?? before?.takePlan?.lines?.find((l) => l.id === id);
+  const said = (p, line) => {
     const edit = line && editFor(captionLineEdits(p), line, p.takePlan.lines);
     return edit?.text && !edit.hide && line.status === 'kept' ? edit.text : null;
   };
-  return said(before) !== null && said(before) === said(pkg);
+  return said(before, then) !== null && said(before, then) === said(pkg, now);
 }
 
 const wordsIn = (plan, id, wordsByTake) => { const line = plan.lines.find((l) => l.id === id); return saidIn(plan, line, wordsByTake[line.takeId]); };

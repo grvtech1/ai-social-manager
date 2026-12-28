@@ -9,7 +9,8 @@ import { PART } from '../public/v5/strings/en.part.js';
 import { TAKE_ID, fakeVideo, open, place } from './v5-edit-route-kit.js';
 import { CLIP, LAY, PLACES, world } from './v5-over-fixture.js';
 
-const part = (p) => p.shown('#e-part').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+// "Try another opening" stands in the same row (v5-edit-openings-route.test.js)
+const part = (p) => p.shown('#e-part').replace(/<button[^>]*data-opening.*?<\/button>/, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
 test('where words are heard in the video, and that a part can be longer than a section', () => {
   const { doc, clock } = world({ cut: [[5, 6]] });

@@ -487,6 +487,7 @@ export const STRINGS = Object.freeze({
     notLines: 'This video is not split into sentences, so it cannot be edited here yet.',
     editExists: 'Your edit already exists, so your lines were not made again.',
     staleWords: 'Your words changed. Reset the edit.',
+    orderChanged: 'The order of your video changed. Do it again.',
     staleVersion: 'This edit was made on an older version of the video. Reset the edit.',
     staleBoth: '{what} also changed on another screen. Reset the edit.',
     carriedCaption: 'The caption was changed on another screen. Your changes here are kept.',

@@ -50,6 +50,8 @@ export const editApi = (api) => {
     editor: (id) => api('GET', `/api/content/${enc(id)}/editor`),
     // The join's own plan of the draft (api-editor-plan.js): where every word stands in the video, and how long it gets.
     plan: (id) => api('GET', `/api/content/${enc(id)}/editor/plan`),
+    // "Try another opening": how the video could start, each with the plan it would have (api-editor-openings.js); line: the sentence he chose himself.
+    openings: (id, rev, { line, plan } = {}) => api('GET', `/api/content/${enc(id)}/editor/openings?${new URLSearchParams({ rev, ...(line ? { line } : {}), ...(plan ? { plan } : {}) })}`),
     // P10 E2: the pacing hints (src/web/api-editor-pacing.js) and keeping one as it is; { key, reason } only.
     pacing: (id) => api('GET', `/api/content/${enc(id)}/editor/pacing`),
     dismissPacing: (id, key, reason) => api('POST', `/api/content/${enc(id)}/editor/pacing/dismiss`, { key, reason }),

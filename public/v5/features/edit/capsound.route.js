@@ -1,6 +1,6 @@
 // Captions and sound on the Edit screen: the wiring. Browser only. The two slips under the player, the one panel that stands beside his words (a sheet at the
 // bottom of a phone), the "On screen" row of a sentence, and the caption over the player. Every change is an editor command in the page's own queue.
-//   createCapSound({ root, api, id, state(), change(make, after), openSentence(k), player, onOpen(), above(), signal }) -> { start, draw, paint, dock, slips, written, typing, at, playing, click, key, close, flush, unsaved }
+//   createCapSound({ root, api, id, state(), change(make, after), openSentence(k), player, onOpen(), above(), signal }) -> { start, draw, paint, dock, slips, written, typing, at, playing, click, key, close, flush, reordered, unsaved }
 // player: the page's player { now(), play(), stop(), seek(t) }.
 // saved(id): the caption of this sentence is saved.
 // above(): his files that stand above him on the player, the row their captions end at and how long none stands there (over.route.js).
@@ -17,6 +17,7 @@ import { captionSpot } from './cap.sample.js';
 import { createCaptionStage, createMeasure } from './cap.stage.js';
 import { createSound } from './sound.route.js';
 import { createKeep } from './keep.route.js';
+import { linesOf, renamed } from './line-names.model.js';
 import { bringWhole } from './in-sight.js';
 
 const ONE_COLUMN = '(max-width: 1100px)';
@@ -31,6 +32,7 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
   const page = globalThis.document;
   let mode = null; // the open panel: 'captions', 'sound'
   let typed = {}; // { sentence id: what he typed and has not saved }
+  let typedIn = {}; // { sentence id: the lines of his edit when he typed it }
   let busy = new Set(); // presses that wait for their answer: the same press again does nothing
   let asked = {}; // { sentence id: { text } }: his words on their way to being saved, the newest press
   let panelFocus = null; // where the focus goes after the next drawing of the panel
@@ -127,6 +129,15 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
 
   /** What he typed and did not save yet is saved now (before Undo, Next, or leaving). */
   const flush = () => { for (const id of Object.keys(typed)) if (typed[id].trim()) save(id); };
+  /** The sentences may have other names now: what he typed for one that has is put away, or it would be saved for the sentence that has its name. True when there was such a text. */
+  function reordered() {
+    const gone = Object.keys(typed).filter((id) => renamed(typedIn[id], linesOf(state().s), [{ lineId: id }]));
+    gone.forEach((id) => { typed = without(typed, id); });
+    const field = $('#e-cap-text');
+    if (gone.includes(field?.dataset?.capRow)) field.value = rowOf(field.dataset.capRow)?.text ?? '';
+    paintSave();
+    return gone.length > 0;
+  }
   /** How many captions he typed and no save has taken: the page asks before it is left. */
   const unsaved = () => Object.entries(typed).filter(([id, text]) => asked[id]?.text !== text && lineCommand(rowOf(id), text)).length;
 
@@ -276,6 +287,7 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     const id = ev.target?.dataset?.capRow;
     if (!id) return;
     typed = { ...typed, [id]: ev.target.value };
+    typedIn = { ...typedIn, [id]: linesOf(state().s) };
     tidy(id);
     paintSave();
   }, { signal });
@@ -295,5 +307,5 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
   for (const end of ['pointerup', 'pointercancel']) page.addEventListener(end, () => { down = false; win.setTimeout(settle, 0); }, { capture: true, signal });
 
   page.fonts?.load?.(FONT).then(() => { if (!signal.aborted && state().doc) { known = {}; drawn = { ...drawn, markup: null }; draw(); } }).catch(() => {}); // without it: the same letters, a little bolder
-  return Object.freeze({ draw, paint, dock, slips, written, typing, start: () => { sound.start(); keep.start(); }, at: (t) => { stage.at(t); sound.at(t); }, playing: (on) => { still = !on; stage.show({ near: still || mode === 'captions' }); sound.playing(on); }, click, key, close, flush, unsaved });
+  return Object.freeze({ draw, paint, dock, slips, written, typing, start: () => { sound.start(); keep.start(); }, at: (t) => { stage.at(t); sound.at(t); }, playing: (on) => { still = !on; stage.show({ near: still || mode === 'captions' }); sound.playing(on); }, click, key, close, flush, reordered, unsaved });
 }

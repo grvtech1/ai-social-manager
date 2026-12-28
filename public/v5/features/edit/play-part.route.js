@@ -10,8 +10,8 @@ export const BESIDE = 1; // s heard before and after a changed place
 const KEY = 'part';
 const NONE = Object.freeze({ first: null, last: null });
 
-/** state() -> { doc, clock }; only: play.only.js; touched(): the words of the last change, or null; onOpen(): the panels beside the words close; onMarks(): the words are drawn anew. */
-export function createPlayPart({ root, state, only, stopPlay, touched, onOpen = () => {}, onMarks = () => {}, signal, win = globalThis }) {
+/** state() -> { doc, clock }; only: play.only.js; touched(): the words of the last change, or null; beside(): what else stands in its row; onOpen(): the panels beside the words close; onMarks(): the words are drawn anew. */
+export function createPlayPart({ root, state, only, stopPlay, touched, beside = () => '', onOpen = () => {}, onMarks = () => {}, signal, win = globalThis }) {
   const $ = (sel) => root.querySelector(sel);
   let at = null; // null: no part; else the numbers of its first and last sentence, as far as he pressed them
   let say = '';
@@ -31,7 +31,7 @@ export function createPlayPart({ root, state, only, stopPlay, touched, onOpen = 
     const part = words();
     const time = part && insertSpan(state().doc, state().clock, part);
     if (phase() === 'chosen' && !time) at = null; // nothing of it is in the video any more
-    const markup = !only.can() ? '' : String(partView({ phase: phase(), say, playing: only.key() === KEY, changed: Boolean(touched()),
+    const markup = !only.can() ? '' : String(partView({ phase: phase(), say, playing: only.key() === KEY, changed: Boolean(touched()), beside: beside(),
       time: time && { from: clockText(time.from), to: clockText(time.to), s: Math.max(1, Math.round(time.to - time.from)) } }));
     if (slot === drawn.slot && markup === drawn.markup) return;
     const had = slot.contains?.(win.document?.activeElement) === true;

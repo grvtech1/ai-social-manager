@@ -8,8 +8,10 @@
 // also carry `by` ('owner' | 'rules' | 'ai') and a short plain-text `why`; older entries have neither and read as the
 // owner's. Nothing here changes the schema.
 import { diffProjects } from './edit-diff/index.js';
+import { openingItem } from './edit-diff/other.js';
 import { checkContextFits } from './edit-diff/context.js';
 import { parseEditorCommand } from './edit-project.js';
+import { namesAfter } from './opening.js';
 import { AppError, invalid } from '../core/errors.js';
 
 export const MAX_HISTORY = 60;
@@ -133,9 +135,20 @@ function kindsOf(entries, { start, end }) {
   return Array.isArray(stored) && stored.length && stored.every((kind) => typeof kind === 'string') ? stored.slice(0, MAX_BATCH) : entries.slice(start, end).map((entry) => entry.command.type);
 }
 
-// Where a step acted, from its commands alone (no snapshot is read), so the list of changes can name the sentence.
+// Where a step acted, from its commands alone (of the snapshots only the one before another opening is read, for the names), so the list of changes can name the sentence.
 const MAX_SPOTS = 60;
 const inTake = (takeId, word) => (typeof takeId === 'string' && Number.isInteger(word) ? [{ takeId, word }] : []);
+/** Another opening gives the sentences new names: one named before it is not the one with that name after it. */
+const renames = (entry) => entry.command?.type === 'opening.use' && entry.command.kind !== 'straight';
+/**
+ * The spot with the name its sentence has in the draft now. `at`: the step's place in the log. A step he took back that came after an opening he took
+ * back too has none: its name is not one of the draft's.
+ */
+function spotNow(spot, entries, at, cursor) {
+  if (!spot.lineId) return [spot];
+  if (at >= cursor) return entries.slice(cursor, at).some(renames) ? [] : [spot];
+  return [{ lineId: entries.slice(at, cursor).filter(renames).reduce((id, { command, before }) => namesAfter(before.package, command.lineId)(id), spot.lineId) }];
+}
 function spotsOfCommand(command) {
   if (typeof command?.lineId === 'string') return [{ lineId: command.lineId }];
   if (Array.isArray(command?.lineIds)) return command.lineIds.filter((id) => typeof id === 'string').map((lineId) => ({ lineId }));
@@ -147,9 +160,9 @@ const putsBack = (command) => (command?.type === 'words.cut' && command.cut === 
   || ((command?.type === 'line.decision' || command?.type === 'lines.decision') && command.decision === null)
   || (command?.type === 'speed.range' && command.speed === null);
 
-function placeOfStep(entries, { start, end }) {
+function placeOfStep(entries, { start, end }, cursor) {
   const commands = entries.slice(start, end).flatMap((entry) => (Array.isArray(entry.batch?.commands) && entry.batch.commands.length ? entry.batch.commands : [entry.command]));
-  const spots = [...new Map(commands.flatMap(spotsOfCommand).map((spot) => [JSON.stringify(spot), spot])).values()].slice(0, MAX_SPOTS);
+  const spots = [...new Map(commands.flatMap(spotsOfCommand).flatMap((spot) => spotNow(spot, entries, start, cursor)).map((spot) => [JSON.stringify(spot), spot])).values()].slice(0, MAX_SPOTS);
   return { ...(spots.length ? { spots } : {}), ...(commands.every(putsBack) ? { back: true } : {}) };
 }
 
@@ -157,10 +170,10 @@ function stepItem(entries, step, cursor) {
   const first = entries[step.start];
   const kind = BATCH_KINDS.includes(first.kind) ? { kind: first.kind } : {};
   return { type: first.command.type, at: first.at, applied: step.end <= cursor, by: authorOf(first), why: whyOf(first), commandKinds: kindsOf(entries, step), ...kind,
-    ...(['cleanup','line-cut','line-cut-undo'].includes(first.kind) && first.summary ? { summary: first.summary } : {}), ...placeOfStep(entries, step) };
+    ...(['cleanup','line-cut','line-cut-undo'].includes(first.kind) && first.summary ? { summary: first.summary } : {}), ...placeOfStep(entries, step, cursor) };
 }
 
-/** The cheap list for the API, one item per step: type (its first command), at, applied, by, why, commandKinds, and where (spots, back). Never reads a snapshot. */
+/** The cheap list for the API, one item per step: type (its first command), at, applied, by, why, commandKinds, and where (spots, back: placeOfStep). */
 export function historyItems(entries, cursor) {
   return groupSteps(entries).map((step) => stepItem(entries, step, cursor));
 }
@@ -189,6 +202,7 @@ export function stepDetail(entries, index, cursor, ctx) {
   const step = Number.isInteger(index) ? groupSteps(entries)[index] : undefined;
   if (!step) return null;
   const before = entries[step.start].before;
-  const items = diffProjects(before, entries[step.end - 1].after, fitContext(ctx, before));
+  const { after } = entries[step.end - 1];
+  const items = renames(entries[step.start]) ? [openingItem(before.package, after.package)] : diffProjects(before, after, fitContext(ctx, before));
   return { index, ...stepItem(entries, step, cursor), summary: summarize(items) };
 }

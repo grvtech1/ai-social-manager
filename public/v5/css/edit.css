@@ -96,12 +96,12 @@
 .epart { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .epart:empty { display: none; }
 .epart-say { flex: 1 1 100%; margin: 0; font-size: var(--fs-help); font-weight: 700; }
-/* beside the words this row is as low as it can be, for the picture over it takes what is left: two links (their 40px reach into the space around them), and buttons only while
+/* beside the words this row is as low as it can be, for the picture over it takes what is left: links (their 40px reach into the space around them), and buttons only while
    he chooses a part */
 @media (min-width: 1101px) {
-  .epart { gap: 4px 14px; margin: 0 0 -8px; }
-  .epart:has(.epart-say) { margin: 6px 0 0; }
-  .epart:not(:has(.epart-say)) .btn { padding: 0; border: 0; background: none; color: var(--link); }
+  .epart { gap: 0 14px; margin: 6px 0 -2px; }
+  .epart:has(.epart-say) { gap: 4px 14px; margin: 6px 0 0; }
+  .epart:not(:has(.epart-say)) .btn { margin: -6px 0; padding: 0; border: 0; background: none; color: var(--link); }
   .epart:not(:has(.epart-say)) .btn:hover { box-shadow: none; transform: none; text-decoration: underline; text-underline-offset: 3px; }
 }
 .edit-page.partpick .tx .w { cursor: pointer; }
