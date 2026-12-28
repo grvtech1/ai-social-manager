@@ -13,14 +13,17 @@ import { newId, parseJson } from '../src/core/util.js';
 
 // ---- the old way: one snapshotAt and one unavailableFor per post, the whole package parsed ----------------------------
 
+// (Its rule moved with the app on 29 Dec: of two readings at one moment the one saved last counts, the window's edges are rounded to 2 decimals, and
+// a rate needs two counts read at most a quarter of the age apart. test/reading-moments.test.js holds those rules.)
+const edgeOf = (hours, share) => Math.round(hours * share * 100) / 100;
 function referenceSnapshotAt(db, postId, targetHours) {
-  const rows = db.all('SELECT metric, value, post_age_hours, source FROM metric_observations WHERE post_id = ? AND metric != ? ORDER BY post_age_hours', postId, 'retention_curve');
+  const rows = db.all('SELECT metric, value, post_age_hours, source FROM metric_observations WHERE post_id = ? AND metric != ? ORDER BY post_age_hours, metric, id', postId, 'retention_curve');
   const out = {};
   const meta = {};
   for (const r of rows) {
-    if (r.post_age_hours < targetHours * 0.65 || r.post_age_hours > targetHours * 1.35) continue;
+    if (r.post_age_hours < edgeOf(targetHours, 0.65) || r.post_age_hours > edgeOf(targetHours, 1.35)) continue;
     const prev = meta[r.metric];
-    if (!prev || Math.abs(r.post_age_hours - targetHours) < Math.abs(prev.age - targetHours)) {
+    if (!prev || r.post_age_hours === prev.age || Math.abs(r.post_age_hours - targetHours) < Math.abs(prev.age - targetHours)) {
       out[r.metric] = r.value;
       meta[r.metric] = { age: r.post_age_hours, source: r.source };
     }
@@ -46,7 +49,7 @@ function referencePublishedPosts(db, ageHours = 72) {
         hookChoice: pkg.hookChoice ?? null, trial: p.platform === 'instagram' ? trialType(p.options_json) : null,
         presenterMode: pkg.presenter?.mode ?? null, ttsProvider: p.tts_provider ?? null,
         firstLine: pkg.scenes?.[0]?.narration ?? null, ytTitle: pkg.platforms?.youtube?.title ?? null,
-        publishedAt: p.published_at, raw: snap.values, rawMeta: snap.meta, calc: calculated(p.platform, snap.values, p.duration_s), sample: Boolean(p.sample),
+        publishedAt: p.published_at, raw: snap.values, rawMeta: snap.meta, calc: calculated(p.platform, snap.values, p.duration_s, (a, b) => Math.abs(snap.meta[a].age - snap.meta[b].age) <= ageHours / 4), sample: Boolean(p.sample),
         unavailable: db.all('SELECT metric, reason, checked_at FROM metric_unavailable WHERE post_id = ?', p.id),
       };
     });
@@ -109,7 +112,7 @@ function awkwardDb() {
   for (const platform of ['youtube', 'instagram', 'facebook']) {
     addPost(db, { platform, readings: [...at(72, { views: 100, reach: 900, saved: 4, shares: 2, follows: 1, plays: 80 }), ...at(24, { views: 30 })] });
   }
-  // several readings of one metric at one time: different values and sources; the first stays
+  // several readings of one metric at one time: different values and sources; the one saved last stays
   addPost(db, { platform: 'youtube', readings: [...at(72, { views: 100 }, { source: 'api' }), ...at(72, { views: 150 }, { source: 'manual' }), ...at(72, { views: 90 }, { source: 'api' }), ...at(72, { shares: 3, saved: 1, views: 7 })] });
   // equally far before and after the asked age (a tie in distance), then a closer one
   addPost(db, { platform: 'instagram', trial: 'SS_PERFORMANCE', readings: [...at(60, { views: 10 }), ...at(84, { views: 20 }), ...at(60, { reach: 5 }), ...at(80, { reach: 6 }), ...at(84, { reach: 7 })] });

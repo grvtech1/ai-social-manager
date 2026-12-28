@@ -5,8 +5,7 @@ import { recordNumbers } from './manual-numbers.js';
 import { recordTrackedNumbers } from './tracked-links.js';
 
 const HOURS = [24, 72, 168];
-// windowOf multiplies by 0.65 / 1.35, so 24 h gives 15.600000000000001: round to the 2 decimals the message shows.
-export const windowFor = hours => windowOf(hours).map(edge => Math.round(edge * 100) / 100);
+export const windowFor = windowOf;
 const EDITABLE = { youtube: ['shownInFeed', 'stayedPct'], instagram: ['skipRate'] };
 
 // A check-in can display a nearby automated reading, but entry opens at the target age.
@@ -32,7 +31,9 @@ export function buildCheckIns(rows, metricSet = METRICS) {
       const ageHours = row.post_age_hours;
       if (!Number.isFinite(ageHours) || ageHours < from || ageHours > to) continue;
       if (!metricSet.has(row.metric) || !Number.isFinite(row.value)) continue;
-      if (/^\d+h$/.test(row.snapshot_label ?? '') && row.snapshot_label !== `${hours}h`) continue;
+      // A number typed for one check-in stays there. An automatic reading that came late counts for the age it was taken at.
+      const asked = /^\d+h$/.test(row.snapshot_label ?? '') ? Number.parseInt(row.snapshot_label, 10) : hours;
+      if (asked !== hours && (row.source === 'manual_form' || ageHours <= asked)) continue;
       const previous = metrics[row.metric];
       if (previous?.source === 'manual_form') continue;
       if (previous && row.source !== 'manual_form' && Math.abs(previous.ageHours - hours) <= Math.abs(ageHours - hours)) continue;

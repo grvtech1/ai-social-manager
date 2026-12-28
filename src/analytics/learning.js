@@ -5,6 +5,7 @@ import { lowerIsBetter, pBetter, videoValues } from './bayes.js';
 import { snapshotsAt, unavailableForPublished } from './collect.js';
 import { buildOutcomes } from './outcome-cohorts.js';
 import { trialType } from './post-comparison.js';
+import { readTogether } from './snapshots.js';
 import { spendSummary } from '../core/costs.js';
 import { detectedVariant, isDetected, minPerArm } from '../learning/experiments-live.js';
 import { metricFor, questionOf, sidesOf } from '../learning/own-questions.js';
@@ -88,7 +89,7 @@ export function publishedPosts(db, ageHours = 72) {
         // The first line he kept: a sentence he cut on Edit is not heard.
         firstLine: pkg.takePlan?.lines?.find((l) => l.status === 'kept')?.text ?? pkg.scenes?.[0]?.narration ?? null,
         ytTitle: pkg.platforms?.youtube?.title ?? null,
-        publishedAt: p.published_at, raw: snap.values, rawMeta: snap.meta, calc: calculated(p.platform, snap.values, p.duration_s), sample: Boolean(p.sample),
+        publishedAt: p.published_at, raw: snap.values, rawMeta: snap.meta, calc: calculated(p.platform, snap.values, p.duration_s, (a, b) => readTogether(snap.meta[a].age, snap.meta[b].age, ageHours)), sample: Boolean(p.sample),
         unavailable: unavailable.get(p.id) ?? [],
       };
     });

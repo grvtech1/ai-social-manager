@@ -6,6 +6,7 @@
 // and one statement for the counts (posts made outside the app, image posts): the statements do not grow with the posts.
 import { METRIC_DEFINITIONS } from './metrics.js';
 import { buildCheckIns, windowFor } from './post-comparison.js';
+import { readTogether } from './snapshots.js';
 import { topicTypeOf } from '../learning/topic-type.js';
 
 const NUMBERS = ['views', 'reach', 'saved', 'shares', 'follows'];
@@ -48,12 +49,14 @@ function cellOf(platform, items, metric, refused) {
   return { ...base, value: middle(reads.map(read => read.value)), reason: null, ages: reads.map(read => read.ageHours).toSorted((a, b) => a - b) };
 }
 
-/** Saves for every 1,000 people reached: sum of saves over sum of reach of the posts that have both, never a median of rates. */
+/** Saves for every 1,000 people reached: sum of saves over sum of reach of the posts that have both, read at about the same time; never a median of rates. */
 function rateCell(items) {
   const both = items.filter(item => item.reading.saved && item.reading.reach);
-  const usable = both.filter(item => item.reading.reach.value > 0);
+  const together = both.filter(item => readTogether(item.reading.saved.ageHours, item.reading.reach.ageHours, item.hours));
+  const usable = together.filter(item => item.reading.reach.value > 0);
   const base = { n: items.length, nRead: usable.length, ages: [] };
   if (!both.length) return { ...base, value: null, reason: 'no_number' };
+  if (!together.length) return { ...base, value: null, reason: 'apart' };
   if (!usable.length) return { ...base, value: null, reason: 'zero_reach' };
   const saved = sum(usable.map(item => item.reading.saved.value));
   return { ...base, value: (saved / sum(usable.map(item => item.reading.reach.value))) * 1000, reason: null };

@@ -15,8 +15,14 @@ const HOUR = 3_600_000;
 // the reading a catch-up would; if the network is still down it fails just as a catch-up would, and is tried again.
 const DUE_SOON_MS = 10 * 60_000;
 
-/** The ages a reading counts for at age h: collect.js snapshotAt reads within ±35% of it. */
-export const windowOf = (h) => [h * 0.65, h * 1.35];
+/**
+ * The ages a reading counts for at age h, within ±35% of it: one rule for the learning, Compare and the catch-up.
+ * 24 × 0.65 is 15.600000000000001, so the edges are rounded to the 2 decimals the Compare page names.
+ */
+export const windowOf = (h) => [h * 0.65, h * 1.35].map((edge) => Math.round(edge * 100) / 100);
+
+/** Two counts make a rate only when they were read at about the same time: at most a quarter of the target age apart. */
+export const readTogether = (ageA, ageB, h) => Math.abs(ageA - ageB) <= h / 4;
 
 /** The ages a published post is read at: the early reading, then Settings → Analytics. */
 export const snapshotAges = (settings) => [...new Set([EARLY_HOURS, ...settings.analytics.snapshotAgesHours])].sort((a, b) => a - b);

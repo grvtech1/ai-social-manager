@@ -43,16 +43,19 @@ export function seedMetricDefinitions(db) {
   }
 }
 
-const per1k = (num, den) => (num !== undefined && den ? (num / den) * 1000 : undefined);
-
-/** Derived metrics from one snapshot's raw values. Undefined when inputs are missing. */
-export function calculated(platform, raw, durationSeconds) {
+/**
+ * Derived metrics from one snapshot's raw values. Undefined when inputs are missing, and for a rate whose two counts were
+ * not read at about the same time (`together(metric, metric)`).
+ */
+export function calculated(platform, raw, durationSeconds, together = () => true) {
+  const rate = (num, den) => (raw[num] !== undefined && raw[den] && together(num, den) ? raw[num] / raw[den] : undefined);
+  const per1k = (num, den) => (rate(num, den) === undefined ? undefined : rate(num, den) * 1000);
   if (platform === 'youtube') {
     return {
       avg_view_pct: raw.averageViewPercentage,
-      engaged_view_rate: raw.views ? (raw.engagedViews ?? NaN) / raw.views : undefined,
-      shares_per_1k_views: per1k(raw.shares, raw.views),
-      subs_per_1k_engaged: per1k(raw.subscribersGained, raw.engagedViews),
+      engaged_view_rate: rate('engagedViews', 'views'),
+      shares_per_1k_views: per1k('shares', 'views'),
+      subs_per_1k_engaged: per1k('subscribersGained', 'engagedViews'),
       net_subscribers: raw.subscribersGained !== undefined ? raw.subscribersGained - (raw.subscribersLost ?? 0) : undefined,
     };
   }
@@ -62,9 +65,9 @@ export function calculated(platform, raw, durationSeconds) {
   const avgWatchS = avgMs !== undefined ? avgMs / 1000 : undefined;
   return {
     avg_view_pct: avgWatchS !== undefined && durationSeconds ? Math.min(100, (avgWatchS / durationSeconds) * 100) : undefined,
-    shares_per_1k_reach: per1k(raw.shares, raw.reach),
-    saved_per_1k_reach: per1k(raw.saved, raw.reach),
-    follows_per_1k_reach: per1k(raw.follows, raw.reach),
+    shares_per_1k_reach: per1k('shares', 'reach'),
+    saved_per_1k_reach: per1k('saved', 'reach'),
+    follows_per_1k_reach: per1k('follows', 'reach'),
     skip_rate: raw.reels_skip_rate,
   };
 }
