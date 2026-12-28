@@ -8,7 +8,6 @@ import { bringUnder, bringWhole } from './in-sight.js';
 import { blackOf, captionStays, firstSeconds, partsBetween, placeLeft, stripsOf } from './openings.model.js';
 import { nowLine, openingsView, wayIn } from './openings.view.js';
 import { planClock } from './plan.model.js';
-import { holds } from './play.model.js';
 
 const KEY = 'opening:'; // the names of what is heard, in play.only.js
 const CLOSED = Object.freeze({ phase: null, answer: null, rev: null, busy: false, failed: '', note: '', last: null, own: null, getting: '', saving: '', done: '' });
@@ -183,8 +182,7 @@ export function createOpenings({ root, state, ask, run, send, why, only, player,
       const t = back;
       if (!playing()) [trial, back] = [null, null];
       onHeard();
-      const { pieces } = state().clock;
-      if (!trial) player.seek(pieces.some((p) => holds(p, t)) ? t : pieces[0]?.from ?? t);
+      if (!trial) player.seek(t);
       draw();
     },
     /** A press on the slip or its way in, or on a sentence while he chooses one: true when it was used. */

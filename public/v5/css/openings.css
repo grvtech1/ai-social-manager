@@ -53,4 +53,7 @@
   .edit-page .epart { gap: 6px; } /* three buttons of one row: they stay beside the picture */
   .edit-page .epart .btn { padding: 0 8px; }
 }
-@media (max-width: 359px) { .op-acts .btn { padding: 0 4px; font-size: var(--fs-min); } }
+@media (max-width: 359px) {
+  .op-head h2 { font-size: 17px; }
+  .op-acts .btn { padding: 0 4px; font-size: var(--fs-min); }
+}

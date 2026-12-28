@@ -347,3 +347,13 @@ test('an opening is no "last change" to play: the words of the edit before stood
   assert.equal(order(page)[0], textOf(4));
   assert.doesNotMatch(page.shown('#e-part'), /Play what changed/);
 });
+
+test('his video stood in a pause that is cut: it is there again, not at the start', async (t) => {
+  const page = await opened(t);
+  const pause = WORDS[SENTENCES[1].last].end + 0.3; // before the false start: no part of the video holds it
+  page.video.currentTime = pause;
+  await press(page, 'open');
+  await press(page, 'hear:result');
+  await press(page, 'hear:result');
+  assert.ok(near(page.video.currentTime, pause, 0.01), String(page.video.currentTime));
+});

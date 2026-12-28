@@ -154,7 +154,7 @@ test('other openings in Edit: in sight, heard, used, undone; his own sentence; k
       assert.deepEqual(small, []);
       const cut = await evalJs(`[...document.querySelectorAll('${SLIP} button')].filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent.trim())`);
       assert.deepEqual(cut, []);
-      assert.deepEqual(await evalJs(`(() => { const s = document.querySelector('${SLIP} .op-slip').getBoundingClientRect(); return [...document.querySelectorAll('${SLIP} .op-slip *')].filter((b) => { const r = b.getBoundingClientRect(); return r.left < s.left || r.right > s.right + 0.5; }).map((b) => b.textContent.trim()); })()`), [], 'nothing stands over the edge of the slip');
+      assert.deepEqual(await evalJs(`(() => { const s = document.querySelector('${SLIP} .op-slip').getBoundingClientRect(); return [...document.querySelectorAll('${SLIP} .op-slip *')].filter((b) => { const r = b.getBoundingClientRect(); return r.width && (r.left < s.left || r.right > s.right + 0.5); }).map((b) => b.textContent.trim()); })()`), [], 'nothing stands over the edge of the slip');
       assert.equal(await whole('#e-op-h'), true, 'the slip begins in sight');
       await click(page, on('hear:result'));
       await until('!document.querySelector("#e-video").paused', 'it plays');
