@@ -18,13 +18,13 @@ const takesLink = (id) => html`<a class="tlink" href="#/takes/${encodeURICompone
 export const noteRow = ({ text, id = '', link = false }) => html`<div class="band-row"><span>${text}${link ? takesLink(id) : ''}</span></div>`;
 
 /**
- * `info`: { files, without: [{ id, name, why }], paused (all background work) } or null; `job`: the video's transcription when it is queued or running;
+ * `info`: { files, without: [{ id, name, why }] } or null; `job`: the video's transcription when it is queued or running;
  * `busy`: a press is on its way; `error`: what a press answered.
  */
 export function noWordsRow({ info, job = null, busy = false, error = '' }) {
   const files = info?.without ?? [];
   if (!files.length) return html``;
-  if (job) return html`<div class="band-row"><span>${fmt(job.status === 'running' ? W.running : info.paused ? W.paused : W.queued, { names: namesText(files) })}</span></div>`;
+  if (job) return html`<div class="band-row"><span>${fmt(job.status === 'running' ? W.running : info.paused ? W.paused : W.queued, { names: namesText(files) })}</span></div>`; // paused: he paused all background work
   const alone = files.length === 1;
   const what = alone ? html`<b>${fmt(W.one, { n: info.files, name: files[0].name })}</b> ${files[0].why}` : html`<b>${fmt(W.many, { k: files.length, n: info.files, names: namesWithWhy(files) })}</b>`;
   const button = (name, label) => html`<button type="button" class="btn sm" data-nowords="${name}"${busy ? html` aria-disabled="true"` : ''}>${label}</button>`;
