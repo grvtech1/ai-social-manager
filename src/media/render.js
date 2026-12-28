@@ -267,7 +267,7 @@ export function fingerprintFixes(db, settings, pkg, layout) {
   };
 }
 
-const LOW_WALL = 122; // rows: up to here the wall above him had green stripes (wall-above.js)
+const LOW_WALL = 128; // rows: up to here the wall above him had green stripes (wall-above.js)
 /** Whether he stands so little lower in this video. A version that may not change any more keeps what its own finished video recorded, as its files over his words do (over-draw.js overState). */
 export function lowWallOf(db, { settings, version, pkg }) {
   if (!['face', 'mixed'].includes(chooseLayout(db, settings, pkg)) || pkg.presenter?.background === 'studio') return false;
