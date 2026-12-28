@@ -127,7 +127,7 @@ function windowMarkers(pkg, ids, edit, t0) {
  * far as its lines in it (line ids renumbered to the trimmed text, which the captions read), and where each starts.
  * `cards` (null: the package is handed over exactly as it is): { geometry } of the window clip; only the inserts that land
  * inside the window are kept, none without geometry (nothing can be placed). Its `played(insert)`: how many frames of his
- * file have played before the window, so that a clip which began earlier goes on in it.
+ * file have played before the window, so that a clip which began earlier goes on in it, and how many it has in all.
  */
 export function miniPackage(pkg, part, { edit = null, t0 = 0, cards = null } = {}) {
   const ids = [...new Set(part.lines.map((l) => l.sceneId))];
@@ -148,16 +148,19 @@ export function miniPackage(pkg, part, { edit = null, t0 = 0, cards = null } = {
  * The package with only the inserts that land in the window. None landing leaves the `inserts` key out (the schema wants at
  * least one), and an editSettings left empty is dropped, as clearing the last insert does (edit-inserts.js).
  */
-function withInsertsInside(pkg, { geometry, played = () => 0 }) {
+function withInsertsInside(pkg, { geometry, played = () => ({ before: 0 }) }) {
   const { inserts: _all, ...others } = pkg.editSettings ?? {};
-  const inserts = insertsInside(pkg, geometry).map((insert) => goingOn(insert, insert.file ? played(insert) : 0));
+  const inserts = insertsInside(pkg, geometry).map((insert) => (insert.file ? goingOn(insert, played(insert), playedBy(geometry, insert)) : insert));
   const editSettings = inserts.length ? { ...others, inserts } : others;
   const { editSettings: _was, ...bare } = pkg;
   return Object.keys(editSettings).length ? { ...bare, editSettings } : bare;
 }
 
-/** An insert whose file has played `frames` already: it starts that much later. */
-const goingOn = (insert, frames) => (frames > 0 ? { ...insert, file: { ...insert.file, start: r3(insert.file.start + frames / FPS) } } : insert);
+/** An insert whose file has played `before` frames already starts that much later. Above him it is told how many it has in `all` when the window shows only a part of them: a tall picture moves by that (over-piece.js). */
+const goingOn = (insert, { before, all }, here) => (before > 0 || all > here ? {
+  ...insert,
+  file: { ...insert.file, start: r3(insert.file.start + before / FPS), ...(insert.file.place === 'above' ? { of: all } : {}) },
+} : insert);
 
 /** The package's inserts that map to a piece of the window (the mapper of the master draw, on the window's geometry), in their order. */
 function insertsInside(pkg, geometry) {
@@ -271,7 +274,7 @@ export async function renderEditorWindowPreview({ db, secrets, settings, content
   const onWindow = windowGeometry(geometry, win);
   // what he wants on screen is worked out on the plan's own line ids, before they are renumbered
   const lines = markedLines(db, pkg, { lines: part.lines, segments: edit.segments, shifts: geometry?.shifts ?? {} });
-  const mini = miniPackage(pkg, { ...part, lines }, { edit, t0: win.f0 / FPS, cards: cards || over ? { geometry: onWindow, played: (insert) => playedBy(geometry, insert, win.f0) } : null });
+  const mini = miniPackage(pkg, { ...part, lines }, { edit, t0: win.f0 / FPS, cards: cards || over ? { geometry: onWindow, played: (insert) => ({ before: playedBy(geometry, insert, win.f0), all: playedBy(geometry, insert) }) } : null });
   const openedAt = openingGone(pkg, mini.pkg, win);
   const { above, head } = placing({ db, settings, version: currentVersion(db, contentId), pkg });
   const key = windowKey({ win, part, mini, edit, takeRows, settings, cards, over, place: { above, head } });

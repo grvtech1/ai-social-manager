@@ -7,13 +7,14 @@ import { CLIP, LAY, PICTURE } from './v5-over-fixture.js';
 
 const [NETWORK, NOT_SUPPORTED] = [2, 4]; // MediaError
 
-/** The player with his clip (or another file) over seconds 1 to 3, every element it makes for a file, and what is written on the canvas. */
-function player(item = CLIP) {
+/** The player at `second` with his clip (or another file) over seconds 1 to 3, every element it makes for a file, and what is written on the canvas. */
+function player(item = CLIP, { second = 2, ...over } = {}) {
   const made = [];
+  const pictures = []; // [what, ...where from and to] of each drawImage
   const drawn = []; // ['fillText' | 'roundRect', ...]
   const pills = []; // [colour, how much of it] of each filled shape
   const ink = {};
-  const pen = new Proxy({}, { get: (_, name) => (...args) => { if (name === 'fillText' || name === 'roundRect') drawn.push([name, ...args]); if (name === 'fill') pills.push([ink.fillStyle, ink.globalAlpha]); }, set: (_, name, value) => { ink[name] = value; return true; } });
+  const pen = new Proxy({}, { get: (_, name) => (...args) => { if (name === 'drawImage') pictures.push(args); if (name === 'fillText' || name === 'roundRect') drawn.push([name, ...args]); if (name === 'fill') pills.push([ink.fillStyle, ink.globalAlpha]); }, set: (_, name, value) => { ink[name] = value; return true; } });
   const element = (tag) => {
     const listeners = {};
     const el = {
@@ -27,12 +28,12 @@ function player(item = CLIP) {
   const said = [];
   const box = { querySelector: () => null, append(el) { el.parentNode = box; } };
   const stage = createOverStage({
-    box: () => box, video: () => ({ currentTime: 2, paused: true, videoWidth: 1080, videoHeight: 1920 }), signal: new AbortController().signal,
+    box: () => box, video: () => ({ currentTime: second, paused: true, videoWidth: 1080, videoHeight: 1920 }), signal: new AbortController().signal,
     win: { document: { createElement: element } }, onTrouble: (id, what) => said.push([id, what]),
   });
-  const one = { key: 'k1', item, start: 0, place: 'full', from: 1, to: 3 };
+  const one = { key: 'k1', item, start: 0, place: 'full', from: 1, to: 3, ...over };
   stage.show({ list: [one], lay: LAY, outputAt: (t) => t });
-  return { made, said, stage, drawn, pills, ink };
+  return { made, said, stage, drawn, pictures, pills, ink };
 }
 const plays = (el) => { Object.assign(el, { readyState: 4, videoWidth: 1080, videoHeight: 1920 }); el.emit('loadeddata'); };
 const seen = (el) => { Object.assign(el, { complete: true, naturalWidth: 1080, naturalHeight: 1920 }); el.emit('load'); };
@@ -65,6 +66,24 @@ test('a clip that loads takes the message back', () => {
   const { made, said } = player();
   plays(made[0]);
   assert.deepEqual(said, [[CLIP.id, '']]);
+});
+
+test('a picture too tall for the half above him is as wide as the video there, and goes from its top to its end while he talks', () => {
+  /** Which rows of the picture (1080 x 1920) stand above him at this second, and where. */
+  const above = (second, to = 8, item = PICTURE) => {
+    const page = player(item, { second, place: 'above', to });
+    (item.moving ? plays : seen)(page.made[0]);
+    const [first, ...more] = page.pictures.filter(([what]) => what === page.made[0]);
+    return { rows: [first[2], first[2] + first[4]], across: [first[1], first[3]], on: first.slice(5), wash: more.length > 0 };
+  };
+  const start = above(1.5);
+  assert.deepEqual(start, { rows: [0, 1100], across: [0, 1080], on: [0, 0, 1080, 1100], wash: false });
+  assert.deepEqual(above(4.5).rows, [410, 1510], 'halfway at half its time');
+  assert.deepEqual(above(7.5).rows, [820, 1920]);
+  const short = above(2, 3);
+  assert.ok(short.rows[0] > 0 && short.rows[0] < 20 && short.rows[1] < 1100 && !short.wash, `its top, growing slowly: ${short.rows}`);
+  assert.equal(above(4.5, 8, { ...PICTURE, ai: true }).wash, true, 'one made with AI is shown whole');
+  assert.equal(above(4.5, 8, CLIP).wash, true, 'a clip too');
 });
 
 test('the site of a web page is written on it, as wide as the video writes it; a file without such words has none', () => {

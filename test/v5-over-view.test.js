@@ -99,6 +99,26 @@ test('over a print he stands where the finished video has him, his wall going on
   assert.deepEqual([...low.matchAll(/<svg x="0" y="(-?\d+)" width="1080" height="100"/g)].map((m) => Number(m[1])), [140, 40, -60]);
 });
 
+test('a file too tall for the half above him: which place suits it, and what it does there, before the video is made', () => {
+  const tall = { size: { iw: 1080, ih: 2400 } };
+  const panel = (over, more = {}) => adjust({ item: PICTURE, need: 8, ...over, drawn: { ...drawn, ...tall, ...more } });
+  assert.match(text(panel()), /This picture is tall: "Fills the picture" shows it best\. Above you it goes slowly from its top to its end\./);
+  assert.match(text(panel({ need: 3 })), /shows it best\. Above you only its top is seen, for these words are too short for all of it\./);
+  for (const item of [{ ...CLIP, seconds: 60 }, { ...PICTURE, ai: true }]) {
+    assert.match(text(panel({ item }, { whole: item.ai })), /This file is tall: "Fills the picture" shows it best\. Above you it is small\./);
+  }
+  assert.doesNotMatch(text(adjust({ item: PICTURE })), /is tall/);
+  assert.doesNotMatch(text(panel({ places: [{ key: 'full' }, { key: 'above', why: 'Not at this point.' }] })), /is tall/, 'no word about a place he cannot choose');
+  // what is said of the picture where it stands is true there
+  assert.match(text(panel({ place: 'above' })), /Your voice goes on\. The picture goes down once\./);
+  assert.match(text(panel({ place: 'full' })), /The picture grows very slowly/);
+  // and the small picture of that place shows it so
+  const above = (out) => String(out).split('data-ov-place=')[2];
+  assert.match(above(panel()), /height="1100" preserveAspectRatio="xMidYMin slice"/);
+  assert.doesNotMatch(above(panel()), /ov-soft/);
+  assert.match(above(panel({ item: { ...PICTURE, ai: true } }, { whole: true })), /ov-soft[\s\S]*height="1100" preserveAspectRatio="xMidYMid meet"/);
+});
+
 test('one black button; what the video does with sound, a made picture and a clip that cannot play here is said', () => {
   assert.equal(count(adjust(), /class="btn sm k"/g), 1);
   assert.match(text(adjust()), /Play these words/);
