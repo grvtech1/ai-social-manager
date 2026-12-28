@@ -179,9 +179,9 @@ async function captionGapsCheck(render, timings, t) {
   const voice = timings.captionTimes ? await voiceOf(render, t) : null;
   const gaps = voice ? captionGaps({ ...timings.captionTimes, ...voice }) : [];
   if (!gaps.length) return null;
-  return { id: 'captions.gaps', group: 'Captions', label: 'A caption for everything you say', status: 'warn',
+  return { id: 'captions.gaps', group: 'Captions', label: 'A caption for everything that is said', status: 'warn',
     detail: `No caption while a voice is heard: ${list(gaps, (g) => `${g.from.toFixed(1)} s to ${g.to.toFixed(1)} s`, 3)}.`,
-    fix: 'Listen there in Edit: words that were not heard can be heard again.' };
+    fix: 'Listen there, then give those words a caption.' };
 }
 
 // --- Bundle 2 retention checks ---

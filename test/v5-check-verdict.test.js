@@ -112,3 +112,28 @@ test('a change of his that waits is not in this video: "Ready to post" says so',
   assert.deepEqual(model.verdict, { say: 'Ready to post, without your last change', ready: true });
   assert.match(markup, /<h2 class="rv-verdict">Ready to post, without your last change<\/h2>/);
 });
+
+test('never "Ready to post" on a report that failed: private words on screen wait for his look, or no check is named', () => {
+  const NOT_YET = { say: 'Not ready yet: see what Approve asks for', ready: false };
+  const failed = (checks) => ({ qc: { id: 'q', render_id: 'r1', result: 'fail', checks: checks.map(([id, status]) => ({ id, status, detail: '', label: '' })) } });
+  const screens = page([], { ...failed([['video.format', 'pass'], ['privacy.media', 'fail']]), qcAccept: { renderId: 'r1', privacy: { finding: 'f', groups: [{ key: 'a1' }] } } });
+  assert.deepEqual(screens.model.verdict, NOT_YET);
+  assert.doesNotMatch(screens.markup, /Ready to post|found nothing wrong/);
+  assert.deepEqual(page([], failed([['video.format', 'pass']])).model.verdict, NOT_YET);
+  assert.deepEqual(page([], { ...failed([['video.format', 'pass']]), editWaits: { rev: 1 } }).model.verdict, NOT_YET);
+});
+
+test('no way out where nothing can be changed: a finished video from outside the app, and one that is posted', () => {
+  const to = (more, workshop, id = 'captions.fit') => wayTo({ item: { id: 'c1', state: 'review_required' }, ...more }, { id }, workshop)?.href ?? null;
+  for (const id of ['captions.fit', 'pages.highlights', 'hook.length']) {
+    assert.ok(to({}, 'make', id), id);
+    assert.equal(to({ keepsFinishedReel: true }, 'make', id), null, id);
+    assert.equal(to({ finishedVideo: true }, 'make', id), null, id);
+  }
+  assert.equal(to({ finishedVideo: true }, 'make', 'title.keyword'), '#/post/c1', 'the words of the post are not in the file');
+  assert.ok(to({}, 'edit'));
+  assert.equal(to({ item: { id: 'c1', state: 'published' } }, 'edit'), null);
+  const noWords = { files: 2, names: ['b.mp4'] };
+  assert.match(page([['video.format', 'pass']], { noWords }).markup, /Open Edit/);
+  assert.doesNotMatch(page([['video.format', 'pass']], { noWords, item: { id: 'cnt_1', title: 'Made up', state: 'published', current_version_id: 'v1' }, posts: [{ id: 'p1', platform: 'youtube', state: 'published' }] }).markup, /Open Edit|Open it in Edit/);
+});

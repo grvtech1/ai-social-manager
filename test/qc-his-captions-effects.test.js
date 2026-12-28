@@ -81,7 +81,8 @@ test('a caption over his face is measured: named with its seconds, clear is pass
   const over = of({ status: 'measured', zoneViolations: [{ index: 0, kind: 'over-face' }], overFace });
   assert.deepEqual([over.status, over.detail], ['warn', 'Captions stand over your face for 4.3 s: 3.2 s to 5.1 s; 8 s to 10.4 s.']);
   assert.equal(of({ status: 'measured', zoneViolations: [{ index: 0, kind: 'over-face' }] }).status, 'warn', 'a render from before the seconds were filed is not called clear');
-  assert.equal(of({ status: 'measured', fallbacks: ['above-head'] }).status, 'pass');
+  assert.equal(of({ status: 'measured', fallbacks: ['header'], headerHeight: 200 }).status, 'pass');
+  for (const fallbacks of [['above-head'], ['header', 'above-head']]) assert.equal(of({ status: 'measured', fallbacks }).status, 'manual', 'his hair comes nearer in a zoom, and that is not measured');
   assert.equal(of({ status: 'measured' }), null);
   assert.equal(of({ status: 'unknown' }).status, 'manual');
   assert.equal(of({ status: 'unknown', fallbacks: ['header'], headerHeight: 200 }).status, 'manual');

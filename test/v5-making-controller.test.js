@@ -257,3 +257,12 @@ test('left: a late answer draws nothing and nothing listens any more', async () 
   await turn();
   assert.deepEqual([h.painted, h.listen], [painted, null]);
 });
+
+test('a phone the app does not know any more is told to pair again, not to look for an icon on a desktop', () => {
+  const h = open(joining);
+  h.listen({ type: 'error', error: Object.assign(new Error('x'), { status: 401, code: 'phone_unpaired' }) });
+  assert.equal(h.state.offline, 'unpaired');
+  const said = String(makingView(h.state.page, h.state));
+  assert.match(said, /The app does not know this phone any more\./);
+  assert.doesNotMatch(said, /desktop/);
+});

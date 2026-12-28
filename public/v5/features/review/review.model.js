@@ -12,7 +12,7 @@ import { CHECK_NAMES, faultText, passedText } from '../../strings/checks.js';
 import { reasonText } from '../../strings/check-reasons.js';
 import { VERDICT } from '../../strings/en.verdict.js';
 import { playsOf } from './jump.model.js';
-import { wayTo } from './ways.model.js';
+import { isFixed, wayTo } from './ways.model.js';
 import { newsText } from './news.model.js';
 import { sourcesOf } from './sources.model.js';
 import { claimCount } from './claims.model.js';
@@ -57,7 +57,7 @@ const screensOf = (d) => (Array.isArray(d?.qcAccept?.privacy?.groups) ? d.qcAcce
 /** What is worth a look and no check of the video file says: a file of his that is not in it. */
 function besides(d) {
   const name = missingText(d.noWords, 'video', { named: true });
-  return name ? [Object.freeze({ id: 'files.no_words', name, to: Object.freeze({ href: `#/edit/${encodeURIComponent(d.item.id)}`, label: MISSING.open }) })] : [];
+  return name ? [Object.freeze({ id: 'files.no_words', name, ...(isFixed(d) ? {} : { to: Object.freeze({ href: `#/edit/${encodeURIComponent(d.item.id)}`, label: MISSING.open }) }) })] : [];
 }
 
 const FAULTS = ['fix', 'okNeeded', 'warn']; // these say what is wrong; his own checks and the passed ones say what holds
@@ -83,11 +83,12 @@ function groupsOf(d, q, screens, workshop) {
 }
 
 /** Check's answer in one line: { say, ready }. Nothing wrong found is "Ready to post": his own look and his approval still come. */
-function verdictOf(groups, waits) {
+function verdictOf(groups, { failed, waits }) {
   const count = (key) => groups.find((g) => g.key === key)?.checks.length ?? 0;
   const said = (n, forms) => fmt(n === 1 ? forms.one : forms.many, { n });
   const [stops, look] = [count('fix'), count('okNeeded') + count('warn')];
   if (stops) return Object.freeze({ say: look ? fmt(VERDICT.both, { stops: said(stops, VERDICT.stops), n: look }) : said(stops, VERDICT.stops), ready: false });
+  if (failed && !look) return Object.freeze({ say: VERDICT.notYet, ready: false }); // private words on a screen, or a report that names no check
   return Object.freeze(look ? { say: said(look, VERDICT.look), ready: false } : { say: waits ? VERDICT.readyWithout : VERDICT.ready, ready: true });
 }
 
@@ -127,7 +128,7 @@ export function reviewModel(d, { now = Date.now(), tz } = {}) {
     counts: q ? Object.freeze(reviewCounts(q)) : null,
     screens: screens > 0 ? 1 : 0,
     groups,
-    verdict: q ? verdictOf(groups, Boolean(d?.editWaits)) : null,
+    verdict: q ? verdictOf(groups, { failed: q.result === 'fail', waits: Boolean(d?.editWaits) }) : null,
     quiet: q ? quietOf(d) : '',
     firstOpen: groups.find((g) => g.key !== 'warn' && g.key !== 'passed')?.checks[0]?.id ?? null,
     states,

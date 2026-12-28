@@ -16,11 +16,15 @@ const PICTURES = new Set(['critic.broll', 'demo.present', 'demo.real', 'demo.rec
 
 const link = (screen, id, label, more = '') => Object.freeze({ href: `${screen}${encodeURIComponent(id)}${more}`, label });
 
+/** Made outside the app, or posted: no screen here changes this video. */
+export const isFixed = (d) => Boolean(d.keepsFinishedReel || d.finishedVideo || d.item?.state === 'published');
+
 /** { href, label } or null. d = GET /api/content/:id; workshop 'edit' (his recording) or 'make'. */
 export function wayTo(d, check, workshop) {
   const id = d?.item?.id;
   if (!id) return null;
   if (PUBLISHED_WORDS.has(check.id)) return link('#/post/', id, WAYS.post);
+  if (isFixed(d)) return null;
   if (workshop === 'edit') {
     if (!Object.hasOwn(EDIT, check.id)) return null;
     const at = placesIn(check.detail)[0]?.t ?? EDIT[check.id];

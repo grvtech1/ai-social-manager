@@ -70,4 +70,5 @@ export const MAKING = Object.freeze({
   show: 'Show the video',
   offline: 'The app does not answer now. This page looks again by itself.',
   restarted: 'The app was started again since you opened this page. Open the app once from its icon on your desktop, then this page goes on.',
+  unpaired: 'The app does not know this phone any more. On the laptop, open "Phone access" in Settings and pair this phone again.',
 });

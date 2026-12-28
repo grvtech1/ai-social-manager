@@ -6,6 +6,7 @@ export const VERDICT = Object.freeze({
   both: '{stops}, {n} more to look at',
   ready: 'Ready to post',
   readyWithout: 'Ready to post, without your last change', // a change of his waits: it is not in this video
+  notYet: 'Not ready yet: see what Approve asks for', // the report failed and no line here says why
   readySay: 'The app found nothing wrong. Watch it once, then approve it.',
   quiet: 'Look for yourself',
 });

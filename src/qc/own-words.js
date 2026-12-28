@@ -43,13 +43,15 @@ export function unheardCheck(pkg) {
 }
 
 // An ask in his own words: English, Roman Hinglish and Hindi. A question at the end asks too.
-const ASKS = /\b(follow|subscribe|save|share|comment|link|dm|bata(?:o|iye|na|ye)|likh(?:o|iye|na)|bhej(?:o|iye|na))\b|(फॉलो|सब्सक्राइब|शेयर|कमेंट|बताइए|बताओ|बताना|लिखिए|लिखो|भेजो|भेजिए)/iu; // hinglish-ok: spoken asks
+const ASKS = /\b(follow|subscribe|dm|bata(?:o|iye|na|ye)|likh(?:o|iye|na)|bhej(?:o|iye|na))\b|(फॉलो|सब्सक्राइब|शेयर|कमेंट|बताइए|बताओ|बताना|लिखिए|लिखो|भेजो|भेजिए)/iu; // hinglish-ok: spoken asks
+// These four are also what he tells about ("file save kar di"): an ask only with the verb that asks for it.
+const ASKS_WITH_VERB = /\b(?:save|share|comment|link)\b[^.?!।]{0,40}\b(?:karo|kar (?:do|dena|lo|lena)|karna|karein|kariye|kijiye|dabao|dekho|dekhna|dekhiye)\b|\b(?:save|share|comment) (?:this|it|below|with)\b|\blink in (?:the |my )?(?:bio|description)\b/iu; // hinglish-ok: spoken asks
 const LAST_LINES = 2;
 
 /** content.cta of a video from his recording: advice about his last sentences. It has no "ask" point, and he talks as he talks. */
 export function askCheck(pkg, base) {
   const lines = pkg.scenes.map((s) => s.narration).join(' ').split(/(?<=[.?!।])\s+/).filter(Boolean).slice(-LAST_LINES);
-  const asked = lines.find((l) => ASKS.test(l) || /\?\s*$/.test(l));
+  const asked = lines.find((l) => ASKS.test(l) || ASKS_WITH_VERB.test(l) || /\?\s*$/.test(l));
   if (asked) return { ...base, status: 'pass', detail: `"${asked.slice(0, 120)}"`, fix: null };
   return { ...base, status: 'warn', detail: 'You do not ask for anything at the end.', fix: 'Fine if that is how you want to end. Next time end on one ask: a question, or "follow for more".' };
 }

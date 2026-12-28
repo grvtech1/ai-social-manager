@@ -81,7 +81,8 @@ test('an ask in his own words at the end is heard, in Roman letters and in Hindi
   assert.equal(ends('Comment mein batao.'), 'pass');
   assert.equal(ends('आप क्या सोचते हैं मुझे बताइए।'), 'pass');
   assert.equal(ends('Aap kya karte ho?'), 'pass');
-  assert.equal(ends('Bas itna hi.'), 'warn');
+  for (const ask of ['Is video ko save karo.', 'Dost ko share kar do.', 'Comment karna mat bhoolna.', 'Save this for later.', 'Link in bio.', 'Follow for more.']) assert.equal(ends(ask), 'pass', ask);
+  for (const told of ['Bas itna hi.', 'Phir maine file save kar di.', 'Is link se sab khul gaya.', 'Usne comment padha.']) assert.equal(ends(told), 'warn', told);
 });
 
 const lines = (list) => ({ engine: 'lines', lines: list.map(([text, start, end], i) => ({ id: `l${i}`, text, start, end })) });
@@ -138,7 +139,8 @@ test('the app picks no series that promises a length for a recording', () => {
   assert.equal(promisedSeconds('AI in Under a Minute'), 60);
   assert.equal(promisedSeconds('AI in 30 Seconds'), 30);
   assert.equal(promisedSeconds('Two tips in 2 minutes'), 120);
-  assert.equal(promisedSeconds('Free vs. Paid'), 0);
+  assert.equal(promisedSeconds('Tools in 45 secs'), 45);
+  for (const none of ['Free vs. Paid', '3 Mini Projects', '5 Mindset Shifts', '7 Secrets']) assert.equal(promisedSeconds(none), 0, none);
   const settings = defaultSettings();
   assert.equal(promisedSeconds(placeholderPackage({ title: 'T', settings }).topic.series), 0);
   assert.equal(seriesWithoutLength([{ name: 'In a minute' }]), null);

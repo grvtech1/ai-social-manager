@@ -78,6 +78,7 @@ export const REASONS = Object.freeze({
     [/^Captions stand over your face/, (m) => own(m.input)],
     [/^(\d+) caption\(s\) overlapped/, (m) => `${many(m[1], 'caption stands', 'captions stand')} over your mouth or your face.`],
     [/neck boundary|unmeasured/, () => 'Your face could not be measured here. Look if a caption stands over it.'],
+    [/above the head/, () => 'Some captions stand above your head. Look if one touches your hair.'],
     'The captions stand in another place than usual here. Look if you can read them.',
   ],
   'captions.match': [

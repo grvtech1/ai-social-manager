@@ -27,8 +27,9 @@ function asksOf(detail, settings, { go, edited }) {
   return [paid && !edited && REMAKE.paid, auto && REMAKE[auto]].filter(Boolean);
 }
 
-/** The app is away for a moment (true), or it was started again and does not know this browser until he opens it from its icon ('restarted'). */
-const awayOf = (err) => (err?.status === 401 ? 'restarted' : true);
+/** The app is away for a moment (true), or it was started again and does not know this browser until he opens it from its icon ('restarted');
+ * a phone it does not know any more has to be paired again ('unpaired'). */
+const awayOf = (err) => (err?.status !== 401 ? true : err.code === 'phone_unpaired' ? 'unpaired' : 'restarted');
 
 /** stays(detail): is this still a page of the card. paint({ page, ask, busy, stopping, error, offline, focus }); say(text): heard once; leave(detail): the video is there. */
 export function makingController({ detail, api, jobs, workshop, stays, paint, say, leave, now = Date.now }) {

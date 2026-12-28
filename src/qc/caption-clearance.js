@@ -24,7 +24,8 @@ export function captionClearanceCheck(timings) {
   const modes = Array.isArray(clearance?.fallbacks) ? clearance.fallbacks.filter(mode => typeof mode === 'string') : [];
   const header = Number.isFinite(clearance?.headerHeight) && clearance.headerHeight > 0;
   if (!unknown && !modes.length && !header) return null;
-  if (clearance.status === 'measured') return { ...ROW, status: 'pass', detail: 'Measured on this video: no caption stands over your face.', fix: null };
+  // Above the head is not measured to the end: a zoom brings his hair nearer, and only his chin is moved for it (render.js).
+  if (clearance.status === 'measured' && !modes.includes('above-head')) return { ...ROW, status: 'pass', detail: 'Measured on this video: no caption stands over your face.', fix: null };
   const detail = [
     unknown ? 'The cut-out did not provide a reliable neck boundary; face clearance is unmeasured.' : '',
     modes.includes('above-head') ? 'Some captions use the measured space above the head.' : '',
