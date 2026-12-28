@@ -5,11 +5,14 @@ const LOOK_MS = 5_000;
 /** The token of a page the app has just sent, or ''. */
 export const tokenIn = (markup) => /<meta name="csrf-token" content="([\w-]+)">/.exec(markup)?.[1] ?? '';
 
-/** Whether something of his would be lost if the page was read again: what the page itself guards, and what he typed or ticked. */
-export function unsavedOn({ win, doc }) {
-  const guarded = !win.dispatchEvent(new win.Event('beforeunload', { cancelable: true }));
-  const touched = (el) => (['checkbox', 'radio'].includes(el.type) ? el.checked !== el.defaultChecked : el.value !== el.defaultValue);
-  return guarded || [...doc.querySelectorAll('textarea, input')].some(touched);
+/**
+ * -> unsaved(): could something of his be lost if the page was read again? What the page itself guards, and anything he typed or ticked since it was opened:
+ * a screen may hold that in memory only (a reply he has not sent), so the fields on the page cannot tell.
+ */
+export function unsavedWatch({ win, doc }) {
+  let typed = false;
+  doc.addEventListener('input', () => { typed = true; }, { capture: true });
+  return () => typed || !win.dispatchEvent(new win.Event('beforeunload', { cancelable: true }));
 }
 
 /**
@@ -24,9 +27,9 @@ export function createSignIn({ look, renew, reload, unsaved, paint, timers = glo
   const later = () => { timer = timers.setTimeout(again, LOOK_MS); };
 
   async function goOn() {
-    if (!unsaved()) reload();
-    else if (await renew()) say(null);
-    else later();
+    if (!await renew()) { later(); return; }
+    if (unsaved()) say(null);
+    else reload();
   }
   async function again() {
     if (busy) return;

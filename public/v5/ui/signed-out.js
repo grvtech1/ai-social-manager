@@ -1,6 +1,6 @@
 // The slip at the top of any page while the app does not know this browser (core/signed-out.js): what happened, and what he does.
 import { html } from '../core/html.js';
-import { createSignIn, tokenIn, unsavedOn } from '../core/signed-out.js';
+import { createSignIn, tokenIn, unsavedWatch } from '../core/signed-out.js';
 import { SIGNED_OUT as S } from '../strings/en.signed-out.js';
 
 export const signedOutView = (kind) => (kind ? html`<p>${S[kind]}</p>${kind === 'unpaired' ? html`<a class="btn sm" href="/pair">${S.pair}</a>` : ''}` : '');
@@ -23,7 +23,7 @@ export function mountSignedOut(view, { api, onRefused, setToken, doc = globalThi
       }
     },
     reload: () => win.location.reload(),
-    unsaved: () => unsavedOn({ win, doc }),
+    unsaved: unsavedWatch({ win, doc }),
     paint: (kind) => { slot.dataset.kind = kind ?? ''; slot.innerHTML = String(signedOutView(kind)); },
   });
   onRefused(signIn.refused);

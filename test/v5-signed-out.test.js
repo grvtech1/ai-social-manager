@@ -2,7 +2,7 @@
 // looks by itself, and goes on: read again when nothing of his is on it, else with the new token, so what he typed can be saved. Made-up page and answers.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSignIn, tokenIn, unsavedOn } from '../public/v5/core/signed-out.js';
+import { createSignIn, tokenIn, unsavedWatch } from '../public/v5/core/signed-out.js';
 import { signedOutView } from '../public/v5/ui/signed-out.js';
 
 const OUT = Object.assign(new Error('x'), { status: 401, code: 'unauthenticated' });
@@ -36,7 +36,7 @@ test('a refused request names the new sign-in once; the page looks by itself and
   assert.equal(h.waits.length, 1, 'no answer at all: it goes on looking');
   h.signed = true;
   await h.tick();
-  assert.deepEqual([h.reloads, h.waits.length], [1, 0]);
+  assert.deepEqual([h.reloads, h.renewed, h.waits.length], [1, 1, 0], 'with the new token first: what the page still sends while it closes is taken');
 });
 
 test('something of his is not saved: the page stays as it is and gets the new token', async () => {
@@ -94,11 +94,14 @@ test('tokenIn reads the token of a fresh page, and nothing from the page that as
   assert.equal(tokenIn('<h1>Sign-in needed</h1>'), '');
 });
 
-test('unsavedOn: what a page guards itself, and what he typed or ticked', () => {
-  const page = ({ guarded = false, fields = [] } = {}) => ({ win: { Event, dispatchEvent: (ev) => { if (guarded) ev.preventDefault(); return !guarded; } }, doc: { querySelectorAll: () => fields } });
-  assert.equal(unsavedOn(page()), false);
-  assert.equal(unsavedOn(page({ guarded: true })), true);
-  assert.equal(unsavedOn(page({ fields: [{ type: 'text', value: 'a', defaultValue: 'a' }, { type: 'checkbox', checked: true, defaultChecked: true, value: 'on', defaultValue: 'on' }] })), false);
-  assert.equal(unsavedOn(page({ fields: [{ type: 'textarea', value: 'typed', defaultValue: '' }] })), true);
-  assert.equal(unsavedOn(page({ fields: [{ type: 'checkbox', checked: true, defaultChecked: false }] })), true);
+test('unsavedWatch: what a page guards itself, and anything he typed or ticked since it was opened, also when the page has drawn it again since', () => {
+  const page = (guarded) => {
+    const doc = new EventTarget();
+    return { doc, unsaved: unsavedWatch({ win: { Event, dispatchEvent: (ev) => { if (guarded) ev.preventDefault(); return !guarded; } }, doc }) };
+  };
+  assert.equal(page(false).unsaved(), false);
+  assert.equal(page(true).unsaved(), true);
+  const typed = page(false);
+  typed.doc.dispatchEvent(new Event('input'));
+  assert.equal(typed.unsaved(), true, 'a reply he wrote can live in the page only');
 });
