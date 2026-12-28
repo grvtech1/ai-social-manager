@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { makingController } from '../public/v5/features/review/making.controller.js';
 import { MAKING as M } from '../public/v5/strings/en.making.js';
 import { REMAKE } from '../public/v5/strings/en.remake.js';
+import { makingView } from '../public/v5/features/review/making.view.js';
 
 const step = (id, state, more = {}) => ({ id, state, ...(state === 'done' ? {} : { about: 30 }), ...more });
 const MAKING = Object.freeze({ state: 'making', seconds: 50, where: 'laptop', ahead: 0, paused: false, stop: null });
@@ -115,6 +116,20 @@ test('the app does not answer: said, and taken back by the next answer', async (
   h.down = true;
   await h.tick();
   assert.equal(h.state.offline, true, 'the list answered, the video did not');
+});
+
+test('the app was started again: the page says how to go on, and counts no more until it answers', async () => {
+  const h = open(joining);
+  const signedOut = () => h.listen({ type: 'error', error: Object.assign(new Error('x'), { status: 401 }) });
+  signedOut();
+  assert.equal(h.state.offline, 'restarted');
+  assert.match(String(makingView(h.state.page, h.state)), /The app was started again since you opened this page\. Open the app once from its icon on your desktop/);
+  const stood = h.c.times();
+  h.now += 60_000;
+  signedOut();
+  assert.deepEqual(h.c.times(), stood, 'no second is counted that nobody saw');
+  await h.tick('running');
+  assert.equal(h.state.offline, false, 'he opened it: this page goes on by itself');
 });
 
 test('Make the video: one press starts it once, and the page turns into the one of a video that is being made', async () => {

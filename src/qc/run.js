@@ -34,7 +34,7 @@ import { laneOf, mediaMetricChecks } from './media-metrics.js';
 import { overWordsCheck } from './over-words.js';
 import { effectsMissingCheck } from './effects-missing.js';
 import { ownWordsOf, unheardCheck } from './own-words.js';
-import { promisedSeconds } from '../core/series-promise.js';
+import { promisedSeconds } from '../../public/js/series-promise.js';
 
 /**
  * The render's file list with today's privacy ticks: the list was saved when the video was

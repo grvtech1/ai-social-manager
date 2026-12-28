@@ -22,11 +22,13 @@ export const MAKING = Object.freeze({
   starts: 'Starts in a moment',
   ahead: Object.freeze({ one: 'Waits for 1 other thing the app does first', many: 'Waits for {n} other things the app does first' }),
   again: 'It stopped once. The app tries again by itself.',
+  againAt: 'It stopped once. It goes on by itself at {time}.',
   paused: 'Paused',
   held: 'It goes on when you switch it back on.',
   noTime: 'The app has not made one like this here yet, so it cannot say how long it takes.',
   keepOn: 'It is made on your laptop, so keep the laptop on.', // also true on his phone
   kaggle: 'The picture is made on Kaggle, a free computer in the cloud. The app cannot say how long that takes.',
+  noStop: 'It cannot be stopped now. It ends by itself.', // while it is joined or made (Settings says the same)
   stop: 'Stop',
   stopping: 'Stopping',
 
@@ -67,4 +69,5 @@ export const MAKING = Object.freeze({
   watch: 'Watch it once with sound.', // while he is typing on the page it does not change under him
   show: 'Show the video',
   offline: 'The app does not answer now. This page looks again by itself.',
+  restarted: 'The app was started again since you opened this page. Open the app once from its icon on your desktop, then this page goes on.',
 });

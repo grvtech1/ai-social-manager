@@ -12,7 +12,7 @@ import { nowIso, truncate } from '../core/util.js';
 import { RECORDING_PROVIDER, isRecordingOrigin } from './recording-origin.js';
 import { FULL_POINT, POINT_LIMITS, RECORDING_LIMITS } from './package-schema.js';
 import { autoCue } from './delivery.js';
-import { seriesWithoutLength } from '../core/series-promise.js';
+import { seriesWithoutLength } from '../../public/js/series-promise.js';
 
 export { RECORDING_PROVIDER, isRecordingOrigin };
 export const MIN_SCENES = 3;

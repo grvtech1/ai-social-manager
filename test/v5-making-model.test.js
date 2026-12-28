@@ -22,7 +22,7 @@ test('being made: every step in order, the done ones ticked, the running one mar
     ['Your edit is saved', 'done', ''], ['Joining your takes', 'now', ''], ['Making the picture and sound', 'next', 'about 1 min 40 s'], ['Checking it', 'next', 'about 20 s'],
   ]);
   assert.deepEqual(p.lines, ['It is 50 s long.', 'You can leave this page. It shows here when it is ready, and on Home.']);
-  assert.deepEqual(p.notes, [M.keepOn]);
+  assert.deepEqual(p.notes, [M.keepOn, M.noStop]);
   assert.deepEqual([p.go, p.to, p.stop], [null, { href: '#/edit/cnt%201', label: 'Open the Edit screen' }, null]);
 });
 
@@ -38,7 +38,7 @@ test('no finished run of the same kind: no number, and the page says so in plain
   const m = making({}, { join: { about: null }, video: { about: null }, check: { about: null } });
   assert.deepEqual(timesOf(m, 4), { ready: '', now: '24 s so far' });
   const p = page(m);
-  assert.deepEqual(p.notes, [M.noTime, M.keepOn]);
+  assert.deepEqual(p.notes, [M.noTime, M.keepOn, M.noStop]);
   assert.equal(M.noTime, 'The app has not made one like this here yet, so it cannot say how long it takes.');
   assert.deepEqual(p.rows.map((r) => r.say), ['', '', '', '']);
   assert.equal(timesOf(making({}, { check: { about: null } }), 0).ready, '', 'one step without a number: no sum');
@@ -50,6 +50,14 @@ test('a step that waits says for what; then nothing is promised about when it is
   assert.deepEqual(waits({ ahead: 1 }), ['Waits for 1 other thing the app does first', '']);
   assert.deepEqual(waits({ ahead: 3 }), ['Waits for 3 other things the app does first', '']);
   assert.deepEqual(waits({}, { again: true }), ['It stopped once. The app tries again by itself.', '']);
+  const at = new Date(2026, 11, 28, 12, 28, 58); // on the clock of this device
+  assert.deepEqual(waits({}, { again: true, againAt: at.toISOString() }), ['It stopped once. It goes on by itself at 12:28 pm.', '']);
+});
+
+test('while it is joined or made there is no Stop: one line says so; with a Stop, or while it waits, none does', () => {
+  assert.ok(page(making()).notes.includes(M.noStop));
+  assert.ok(!page(making({ stop: 'job_7' })).notes.includes(M.noStop));
+  assert.ok(!page(making({}, { join: { state: 'waiting', seconds: undefined } })).notes.includes(M.noStop));
 });
 
 test('it is paused: the headline says so, why it is, and the black button leads to the switch', () => {

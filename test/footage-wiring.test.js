@@ -170,7 +170,8 @@ test('a video is still made, without its effects, when the picture cannot be put
   assert.deepEqual(made.notes.map((n) => [n.effect, n.drawn]), [['zoom', false]]);
   assert.match(made.notes[0].message, /could not be put together/);
   // and he reads it on Check: which effect, where, and why, with the captions filed beside it
-  const { checks } = await runQc({ db: his.db, settings: his.settings, contentId: his.item.id });
+  await runQc({ db: his.db, settings: his.settings, contentId: his.item.id });
+  const checks = JSON.parse(his.db.get('SELECT checks_json FROM qc_reports WHERE content_id = ?', his.item.id).checks_json);
   const lost = checks.find((c) => c.id === 'effects.missing');
   assert.equal(lost.status, 'warn');
   assert.match(reasonText(lost), /^Your zoom in at 0:05 is not in the video: the video could not be put together with this effect, so it was left out\.$/);

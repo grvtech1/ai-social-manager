@@ -13,7 +13,7 @@ import { screenState, withDraft, nextTarget, readiness } from './edit.data.js';
 import { nextAsk } from './next.model.js';
 import { createMaking } from './making.route.js';
 import { buildDoc, lookCommand, summaryOf } from './doc.model.js';
-import { lengthText } from './clock.model.js';
+import { lengthText, promiseText } from './clock.model.js';
 import { createClock } from './clock.route.js';
 import { speedCommand } from './speed.model.js';
 import { createLineActions } from './edit.line-actions.js';
@@ -165,7 +165,7 @@ export async function mount(view, route) {
   const chips = () => readiness(platformRows({ ...s.rowsInput, media: { ...s.rowsInput.media, durationS: clock.end } }));
   const lengthNow = () => (first.model() ? '' : lengthText(s.take.seconds, clock)); // the slip of a first edit says it
   // The side of the player: the length and platform chips.
-  const drawMeta = () => { into('#e-pmeta', previewMetaView({ length: lengthNow(), chips: chips(), postHref })); player.drawTime(); part.draw(); };
+  const drawMeta = () => { into('#e-pmeta', previewMetaView({ length: lengthNow(), promise: promiseText(s.pkg), chips: chips(), postHref })); player.drawTime(); part.draw(); };
   // The transcript is drawn whole the first time and when more than cuts changed; a cut changes just its words, chips, times and counts (the focus, selection and scroll stay).
   const drawDoc = () => {
     const slot = $('#e-doc');
@@ -246,7 +246,7 @@ export async function mount(view, route) {
     keepSideInOrder();
     rebuild();
     player.draw();
-    into('#e-side', sideView({ length: lengthNow(), chips: chips(), postHref }));
+    into('#e-side', sideView({ length: lengthNow(), promise: promiseText(s.pkg), chips: chips(), postHref }));
     section.draw();
     if (!ui.sel) {
       // The panel opens on the first insert, else the first sentence, so its look buttons are in view at once.

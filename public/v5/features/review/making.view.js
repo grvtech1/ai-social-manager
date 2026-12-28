@@ -38,7 +38,7 @@ export function makingView(p, { picture = null, ask = null, busy = false, stoppi
     p.rows.length ? html`<ol class="mv-steps" aria-label="${M.list}">${p.rows.map(stepView)}</ol>` : ''}${
     p.why ? html`<p class="mv-why">${p.why}</p>` : ''}${
     p.notes.length ? html`<p class="mv-note">${p.notes.join(' ')}</p>` : ''}${
-    offline ? html`<p class="mv-note">${M.offline}</p>` : ''}${
+    offline ? html`<p class="mv-note">${offline === 'restarted' ? M.restarted : M.offline}</p>` : ''}${
     ask ? askView(ask, p.go.label) : actsView(p, { busy, stopping })}${
     error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</div>`;
 }

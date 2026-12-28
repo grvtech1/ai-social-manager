@@ -157,7 +157,7 @@ function saveTranscript(db, take, transcript, aligned = null) {
   if (words.length > MAX_TRANSCRIPT_WORDS) return { problem: `too long for the app (${words.length} words; at most ${MAX_TRANSCRIPT_WORDS}, about 20 minutes): split it into shorter takes`, why: 'long' };
   try {
     const t = parseTranscript({ ...transcript, words }, { duration });
-    setMeta(db, take, { transcript: t, transcriptAligned: filteredAligned ?? undefined, notHeard: undefined, unheard: null });
+    setMeta(db, take, { transcript: t, transcriptAligned: filteredAligned ?? undefined, notHeard: undefined, unheard: null, heardAt: nowIso() });
     return { kept: t.words.length };
   } catch (err) {
     return { problem: `the transcript did not pass the checks (${truncate(err.message, 160)})`, why: 'failed' };

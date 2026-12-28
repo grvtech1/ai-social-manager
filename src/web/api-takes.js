@@ -43,6 +43,7 @@ const takeView = (t) => {
     // The light copy the Edit screen plays (src/media/take-proxy.js), once made; the video is always made from `url`.
     proxyUrl: proxyReady(t.id) ? mediaUrl(paths.data, proxyFile(t.id)) : null,
     seconds: t.meta.takeLook?.seconds ?? null, clipped: Boolean(t.meta.takeLook?.clipped), measured: Boolean(t.meta.takeLook),
+    heardAt: t.meta.heardAt ?? null, // when these words were written down (none for a take heard before 28 Dec 2026)
     transcript: tr ? { words: tr.words.length, source: tr.provenance.source, text: tr.text.slice(0, 400) } : null,
     exclude: t.meta.exclude ?? [],
     // His speech the transcript has no words for (src/edit/unheard.js): worth transcribing again.

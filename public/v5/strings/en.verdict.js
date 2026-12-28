@@ -16,3 +16,6 @@ export const WAYS = Object.freeze({
   captions: 'Open the captions',
   post: 'Open the post words',
 });
+
+// On Edit, beside the length: what the name of his series says about it.
+export const PROMISE = Object.freeze({ series: 'Your series "{name}" says {seconds} s at most.' });

@@ -9,7 +9,7 @@ import { paths } from '../src/config.js';
 import { ffmpeg } from '../src/media/ffmpeg.js';
 import { newId, parseJson } from '../src/core/util.js';
 import { addVersion, createContentItem } from '../src/content/store.js';
-import { promisedSeconds, seriesWithoutLength } from '../src/core/series-promise.js';
+import { promisedSeconds, seriesWithoutLength } from '../public/js/series-promise.js';
 import { placeholderPackage } from '../src/content/recording-package.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';

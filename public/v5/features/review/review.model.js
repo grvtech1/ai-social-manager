@@ -13,6 +13,7 @@ import { reasonText } from '../../strings/check-reasons.js';
 import { VERDICT } from '../../strings/en.verdict.js';
 import { playsOf } from './jump.model.js';
 import { wayTo } from './ways.model.js';
+import { newsText } from './news.model.js';
 import { sourcesOf } from './sources.model.js';
 import { claimCount } from './claims.model.js';
 import { barOf, makingPage } from './making.model.js';
@@ -115,6 +116,7 @@ export function reviewModel(d, { now = Date.now(), tz } = {}) {
     failed: item.state === 'failed',
     workshop, // where its cuts or shots are changed
     versionNo: Number.isInteger(d?.version?.version_no) ? d.version.version_no : null,
+    news: newsText(d?.news),
     videoUrl: d?.render && ownFile(d?.urls?.video) ? d.urls.video : null,
     posterUrl: ownFile(d?.urls?.cover) ? d.urls.cover : null,
     files: Object.freeze(problem && problem !== 'noChecks' ? [] : FILES.filter((key) => ownFile(d?.urls?.[key])).map((key) => Object.freeze({ name: R.files[key], url: d.urls[key] }))),

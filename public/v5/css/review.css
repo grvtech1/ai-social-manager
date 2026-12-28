@@ -5,6 +5,7 @@
 .rv-right { display: grid; gap: 16px; min-width: 0; }
 .rv-video { display: grid; gap: 8px; justify-items: center; margin: 0; }
 .rv-video figcaption { font-size: 13px; font-weight: 700; color: var(--ink2); text-align: center; }
+.rv-news { display: block; margin-top: 8px; font-weight: 400; }
 /* The video element itself is the sized box: its own ratio, never a fixed frame; 9:16 until the browser has read its size. */
 .review-video { display: block; height: min(45vh, 480px); width: auto; max-width: 100%; aspect-ratio: auto 9 / 16; object-fit: contain; border: 6px solid #fff; box-shadow: var(--sh); background: var(--well); }
 .rv-note { font-size: 13px; color: var(--warn-ink); margin-top: 8px; }
@@ -73,6 +74,7 @@
 @media (max-width: 760px) {
   .is-docked .rv-video { position: fixed; inset: 0 0 auto; z-index: 5; grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: start; gap: 12px; padding: 8px 16px; background: var(--card); box-shadow: var(--sh); }
   .is-docked .rv-video figcaption { grid-area: 1 / 2; text-align: left; }
+  .is-docked .rv-news { display: none; }
   .is-docked .review-video { grid-area: 1 / 1; height: clamp(110px, 20vh, 170px); border-radius: var(--r-ctl); }
   .rv-right :is(input, button, a, summary, li) { scroll-margin-top: calc(20vh + 40px); }
 }
