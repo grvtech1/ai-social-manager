@@ -304,12 +304,15 @@ test('an edit of an older version offers no other opening', async (t) => {
   assert.doesNotMatch(page.shown('#e-part'), /data-opening/);
 });
 
-test('the server says that the first edit is not made: the slip closes and its button goes', async (t) => {
+test('the server says that the first edit is not made: its sentence stands there, and the button goes', async (t) => {
   const page = await opened(t, { answer: (state) => ({ rev: state.rev, openings: [], refused: { code: 'firstEdit', message: 'Your first edit comes first.' } }) });
   await press(page, 'open');
-  assert.equal(slip(page), '');
+  assert.equal(plain(slip(page)), 'Your first edit comes first. Close');
+  assert.equal(await says(page), 'Your first edit comes first.');
   assert.match(page.shown('#e-part'), /Play a part/);
   assert.doesNotMatch(page.shown('#e-part'), /data-opening/);
+  await press(page, 'close');
+  assert.equal(slip(page), '');
 });
 
 test('a plan that was not sent is asked for when he presses Hear it, once, and then it plays', async (t) => {

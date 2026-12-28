@@ -78,7 +78,13 @@ export function createOpenings({ root, state, ask, run, send, why, only, player,
     }, { readOnly: true });
     if (turn !== mine || signal.aborted) return;
     if (err?.status === 409 && rev() !== asked) { await look({ moved: true }); return; }
-    if (got?.refused?.code === 'firstEdit') { shut = asked; close(); return; }
+    if (got?.refused?.code === 'firstEdit') {
+      shut = asked;
+      enter({ ...CLOSED, phase: 'done', done: got.refused.message, rev: asked });
+      tell(ui.done);
+      $('#e-op-done')?.focus({ preventScroll: true });
+      return;
+    }
     const own = got?.openings.some((o) => o.key === 'own') ? ui.own : null;
     const refused = line && !own && got ? { words: ui.own.text, why: got.refused?.message ?? '' } : null;
     const note = moved ? O.moved : ui.note === O.trying ? '' : ui.note;
