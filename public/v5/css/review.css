@@ -48,6 +48,7 @@
 .ap-min input:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .ap-min small { grid-column: 1 / -1; color: var(--muted); font-size: var(--fs-help); }
 .ap-clean { font-size: var(--fs-help); color: var(--ink2); margin: 0 0 8px; }
+.rv-right .ap-clean { display: none; } /* the answer above it says so already */
 /* Why Approve is not there yet, in the place where it will come. */
 .ap-why { display: flex; align-items: center; min-height: 44px; margin: 4px 0 0; padding: 8px 14px; border: 1.5px dashed var(--dash); border-radius: var(--r-ctl); background: var(--well); font-size: var(--fs-body); font-weight: 700; color: var(--ink2); }
 .ap-why:empty { display: none; }

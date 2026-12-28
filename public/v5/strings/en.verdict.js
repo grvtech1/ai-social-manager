@@ -5,6 +5,7 @@ export const VERDICT = Object.freeze({
   look: Object.freeze({ one: '1 thing to look at', many: '{n} things to look at' }),
   both: '{stops}, {n} more to look at',
   ready: 'Ready to post',
+  readyWithout: 'Ready to post, without your last change', // a change of his waits: it is not in this video
   readySay: 'The app found nothing wrong. Watch it once, then approve it.',
   quiet: 'Look for yourself',
 });

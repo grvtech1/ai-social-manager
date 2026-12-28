@@ -105,9 +105,9 @@ test('Check says in one minute if he can post it, what is wrong, where, and what
     await look('3-edit');
   });
 
-  await t.test('nothing wrong: "Ready to post", and his own look still comes first', async () => {
+  await t.test('nothing wrong: "Ready to post" (without the change that waits), and his own look still comes first', async () => {
     await open(ids.clean);
-    assert.equal(await textOf(page, '.rv-verdict'), 'Ready to post');
+    assert.equal(await textOf(page, '.rv-verdict'), 'Ready to post, without your last change');
     assert.equal(await evalJs("document.querySelector('.rv-problems')"), null);
     assert.ok(await evalJs("document.querySelectorAll('.ap-box input').length") >= 1);
     await look('4-ready');

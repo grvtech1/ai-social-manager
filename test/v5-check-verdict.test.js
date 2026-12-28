@@ -106,3 +106,9 @@ test('arriving in Edit: it opens the sentence, once more when the real times are
   for (const odd of [undefined, '', 'x', '-1', 'Infinity']) make(odd).look();
   assert.equal(opened.length, 2, 'no address, or a wrong one: Edit opens as always');
 });
+
+test('a change of his that waits is not in this video: "Ready to post" says so', () => {
+  const { model, markup } = page([['video.format', 'pass']], { editWaits: { rev: 3 } });
+  assert.deepEqual(model.verdict, { say: 'Ready to post, without your last change', ready: true });
+  assert.match(markup, /<h2 class="rv-verdict">Ready to post, without your last change<\/h2>/);
+});

@@ -83,12 +83,12 @@ function groupsOf(d, q, screens, workshop) {
 }
 
 /** Check's answer in one line: { say, ready }. Nothing wrong found is "Ready to post": his own look and his approval still come. */
-function verdictOf(groups) {
+function verdictOf(groups, waits) {
   const count = (key) => groups.find((g) => g.key === key)?.checks.length ?? 0;
   const said = (n, forms) => fmt(n === 1 ? forms.one : forms.many, { n });
   const [stops, look] = [count('fix'), count('okNeeded') + count('warn')];
   if (stops) return Object.freeze({ say: look ? fmt(VERDICT.both, { stops: said(stops, VERDICT.stops), n: look }) : said(stops, VERDICT.stops), ready: false });
-  return Object.freeze(look ? { say: said(look, VERDICT.look), ready: false } : { say: VERDICT.ready, ready: true });
+  return Object.freeze(look ? { say: said(look, VERDICT.look), ready: false } : { say: waits ? VERDICT.readyWithout : VERDICT.ready, ready: true });
 }
 
 /** What could not be measured, one sentence, or ''. */
@@ -127,7 +127,7 @@ export function reviewModel(d, { now = Date.now(), tz } = {}) {
     counts: q ? Object.freeze(reviewCounts(q)) : null,
     screens: screens > 0 ? 1 : 0,
     groups,
-    verdict: q ? verdictOf(groups) : null,
+    verdict: q ? verdictOf(groups, Boolean(d?.editWaits)) : null,
     quiet: q ? quietOf(d) : '',
     firstOpen: groups.find((g) => g.key !== 'warn' && g.key !== 'passed')?.checks[0]?.id ?? null,
     states,
