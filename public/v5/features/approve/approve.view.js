@@ -4,6 +4,7 @@ import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { decide } from '../../strings/en.decide.js';
 import { EDIT_WAITS as W } from '../../strings/en.edit-waits.js';
+import { waitsLink } from '../review/waits.view.js';
 import { MINUTES } from '../../strings/en.results-draw.js';
 import { playsView } from '../review/jump.view.js';
 
@@ -15,7 +16,7 @@ const tick = (attr, value, checked, busy, text) =>
 
 function boxesView(m, busy) {
   if (!m.boxes.length) return '';
-  const box = (b) => tick('data-box', b.id, b.checked, busy, fmt(A.box, { name: b.name }));
+  const box = (b) => tick('data-box', b.id, b.checked, busy, b.why ? html`${fmt(A.box, { name: b.name })}<small class="rv-reason">${b.why}</small>` : fmt(A.box, { name: b.name }));
   // The play button stands beside the label, not in it: a press on it must not tick the box.
   return html`<fieldset class="ap-group"><legend>${A.boxesTitle}</legend>${m.boxes.map((b) => (b.plays.length ? html`<div class="ap-played">${box(b)}${playsView(b)}</div>` : box(b)))}</fieldset>`;
 }
@@ -49,10 +50,10 @@ function question(m, busy) {
 }
 
 /** The question when a change of his waits in Edit. makes: this page can make it again itself (Check); else the way leads to Edit (Post). */
-function waitsQuestion({ id, makes, busy }) {
+function waitsQuestion({ id, sound, makes, busy }) {
   const wait = busy ? html` aria-disabled="true"` : '';
-  const other = makes ? html`<button type="button" class="btn k pa-btn" data-again${wait}>${W.first}</button>` : html`<a class="btn k" href="#/edit/${encodeURIComponent(id)}">${W.edit}</a>`;
-  return html`<section class="confirm ap-ask" role="group" aria-labelledby="ap-q" tabindex="-1" data-q><b id="ap-q">${W.ask}</b><div class="acts">${other}<button type="button" class="btn pa-btn" data-yes${wait}${busy ? html` aria-busy="true"` : ''}>${busy ? A.busy : W.asIs}</button></div></section>`;
+  const other = makes ? html`<button type="button" class="btn k pa-btn" data-again${wait}>${W.first}</button>` : waitsLink(id, sound, 'btn k');
+  return html`<section class="confirm ap-ask" role="group" aria-labelledby="ap-q" tabindex="-1" data-q><b id="ap-q">${sound ? W.askSound : W.ask}</b><div class="acts">${other}<button type="button" class="btn pa-btn" data-yes${wait}${busy ? html` aria-busy="true"` : ''}>${busy ? A.busy : W.asIs}</button></div></section>`;
 }
 
 function goButton(m, busy, asking) {
@@ -70,5 +71,5 @@ function goButton(m, busy, asking) {
 export function approveView(m, { busy = false, say = '', asking = false, minutes = '', id = '', makes = false } = {}) {
   if (!m) return html``;
   return html`<section class="box ap" aria-labelledby="ap-h"><h3 class="sh" id="ap-h">${A.title}</h3>${m.clean ? html`<p class="ap-clean">${A.clean}</p>` : ''}<p class="line">${A.intro}</p>
-${boxesView(m, busy)}${screensView(m, busy)}${tasteView(m, busy)}${minutesView(minutes, busy)}<p class="ap-why" id="ap-why">${m.reason}</p>${goButton(m, busy, asking)}${!asking ? '' : m.waits ? waitsQuestion({ id, makes, busy }) : question(m, busy)}${say ? html`<p class="say bad ap-say" role="alert">${say}</p>` : ''}</section>`;
+${boxesView(m, busy)}${screensView(m, busy)}${tasteView(m, busy)}${minutesView(minutes, busy)}<p class="ap-why" id="ap-why">${m.reason}</p>${goButton(m, busy, asking)}${!asking ? '' : m.waits ? waitsQuestion({ id, sound: m.soundWaits, makes, busy }) : question(m, busy)}${say ? html`<p class="say bad ap-say" role="alert">${say}</p>` : ''}</section>`;
 }

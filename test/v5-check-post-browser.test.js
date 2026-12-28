@@ -133,7 +133,7 @@ test('Check and Post: play a place, read the claims, a new cover, a wide copy', 
     await t.test(`Check at ${width}: a place plays its two seconds`, async () => {
       await openCheck(width);
       await page.guards(width);
-      assert.equal(await count(page, `${row('critic.static_stretch')} [data-play]`), 2);
+      assert.equal(await count(page, `${row('critic.static_stretch')} [data-play]`), 1, 'a stretch is played from its start');
       assert.equal(await count(page, `${row('motion.still_run')} [data-play]`), 0, 'a length is not a place');
       assert.equal(await count(page, '#rv-slot-0 .ap-played [data-play="26"]'), 1, 'the Approve box has one at a check this app does not know');
       const size = await rectOf(page, `${row('critic.word_ends')} [data-play]`);

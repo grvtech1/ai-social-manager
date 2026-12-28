@@ -13,7 +13,7 @@ import { screenState, withDraft, nextTarget, readiness } from './edit.data.js';
 import { nextAsk } from './next.model.js';
 import { createMaking } from './making.route.js';
 import { buildDoc, lookCommand, summaryOf } from './doc.model.js';
-import { lengthText } from './clock.model.js';
+import { lengthText, promiseText } from './clock.model.js';
 import { createClock } from './clock.route.js';
 import { speedCommand } from './speed.model.js';
 import { createLineActions } from './edit.line-actions.js';
@@ -64,6 +64,7 @@ import { askEntry } from './ask.view.js';
 import { isOver } from './over.model.js';
 import { createPlayOnly } from './play.only.js';
 import { createPlayPart } from './play-part.route.js';
+import { createArrival } from './at.route.js';
 import { touchedWords } from './touched.model.js';
 import { createWords } from './words.route.js';
 import { isQuiet } from './words.model.js';
@@ -166,7 +167,7 @@ export async function mount(view, route) {
   const chips = () => readiness(platformRows({ ...s.rowsInput, media: { ...s.rowsInput.media, durationS: clock.end } }));
   const lengthNow = () => (first.model() ? '' : lengthText(s.take.seconds, clock)); // the slip of a first edit says it
   // The side of the player: the length and platform chips.
-  const drawMeta = () => { into('#e-pmeta', previewMetaView({ length: lengthNow(), chips: chips(), postHref })); player.drawTime(); part.draw(); };
+  const drawMeta = () => { into('#e-pmeta', previewMetaView({ length: lengthNow(), promise: promiseText(s.pkg), chips: chips(), postHref })); player.drawTime(); part.draw(); };
   // The transcript is drawn whole the first time and when more than cuts changed; a cut changes just its words, chips, times and counts (the focus, selection and scroll stay).
   const drawDoc = () => {
     const slot = $('#e-doc');
@@ -201,7 +202,7 @@ export async function mount(view, route) {
   };
   // The times of the video are the join's own (clock.route.js); they are drawn when they come, never in the middle of a press.
   const times = createClock({ ask: () => calls.plan(id), state: () => ({ s, waiting: pending.length > 0 }), signal: stop.signal,
-    changed: async () => { if (pressing()) await pressing(); if (here() && s.mode === 'ready') { showPending(); drawShown(); } } });
+    changed: async () => { if (pressing()) await pressing(); if (here() && s.mode === 'ready') { showPending(); drawShown(); arrival.look(); } } });
   const rebuild = () => {
     truth = buildDoc({ pkg: s.pkg, take: s.take, rules: s.rules, captionLines: s.captionLines, heardWords: isQuiet(s) ? null : s.heardWords });
     showPending();
@@ -246,7 +247,7 @@ export async function mount(view, route) {
     keepSideInOrder();
     rebuild();
     player.draw();
-    into('#e-side', sideView({ length: lengthNow(), chips: chips(), postHref }));
+    into('#e-side', sideView({ length: lengthNow(), promise: promiseText(s.pkg), chips: chips(), postHref }));
     section.draw();
     if (!ui.sel) {
       // The panel opens on the first insert, else the first sentence, so its look buttons are in view at once.
@@ -440,7 +441,7 @@ export async function mount(view, route) {
   const change = (make, after) => blocked() || run(async () => { const c = make(); if (!c) return; applyDraft(await calls.command(id, s.draft.rev, c)); after?.(); }, { retry: false });
   const cs = createCapSound({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock, dock: doc && dockAt() }), change,
     player: { now: player.now, play: player.start, stop: () => { wholeAgain(); player.stop(); }, seek: player.seek }, above: () => ov.above(), saved: (lineId) => spelt.corrected(lineId),
-    openSentence: (k) => { if (!ui.dockOpen || ui.focusLine !== k) { set({ dockOpen: false }); chooseLine(k, { open: true }); } $(`.ln[data-line="${k}"]`)?.scrollIntoView({ block: 'nearest' }); }, onOpen: () => { part.close(); fx.close(); past.close(); ask.close(); ov.close(); } });
+    openSentence: (k) => openSentence(k), onOpen: () => { part.close(); fx.close(); past.close(); ask.close(); ov.close(); } });
   const loose = createLoose({ state: () => ({ s, doc }), keep: (lineId) => calls.looseFine(id, lineId), send, draw: () => { if (here()) drawDoc(); }, time: (k) => $(`.ln[data-line="${k}"] [data-goline]`), why: (err) => (lostReply(err) ? WRITE.unknown : fmt(E.failed, { why: why(err) })) }); // the slip under a sentence that leans on a cut one
   // His heard words, spelled right: what the app corrected, what he should listen to, and the same word in other places.
   const spelt = createWords({ root: view, state: () => ({ s, doc, clock }), send, only, signal: stop.signal, black: () => first.black(), draw: () => { if (here()) drawDoc(); }, drawAll: () => { if (here()) { drawHead(); drawDoc(); } },
@@ -556,6 +557,9 @@ export async function mount(view, route) {
 
   // ---- clicks ----
   // The arrow keys move between sentences without opening the dock; a press on a sentence's time opens it there, and a second press on the same one closes it.
+  const openSentence = (k) => { if (!ui.dockOpen || ui.focusLine !== k) { set({ dockOpen: false }); chooseLine(k, { open: true }); } $(`.ln[data-line="${k}"]`)?.scrollIntoView({ block: 'nearest' }); };
+  // The way here from a line on Check: ?at= names a second of the video (at.route.js).
+  const arrival = createArrival({ at: route.params?.at, now: () => ({ doc, clock }), open: openSentence, seek: (t) => player.seek(t) });
   const chooseLine = (k, { open = false } = {}) => {
     const line = doc.lines[k];
     if (!line) return;
@@ -582,6 +586,7 @@ export async function mount(view, route) {
   };
   // Keep independent words and ranges usable while a change saves. Louder and Quieter are never locked: each press is one step.
   view.addEventListener('click', (ev) => {
+    arrival.end();
     const own = ev.target.closest('button');
     if (own && !own.disabled && asking.click(own.dataset)) return;
     if (!s || s.mode !== 'ready' || !doc) return clickState(ev);
@@ -677,6 +682,7 @@ export async function mount(view, route) {
 
   // ---- keys: Up/Down move between sentences, Space plays (unless a word or button has focus), Ctrl+Z undo, Ctrl+Shift+Z redo ----
   document.addEventListener('keydown', (ev) => {
+    arrival.end();
     if (!here() || !doc || ev.isComposing || ev.altKey || ui.resetAsk || ui.leaveAsk) return; // behind the open Reset question no key acts
     if (ev.key === 'Escape' && ui.nextStep === 'warn') { ev.preventDefault(); keepEditing(); return; }
     if (ev.key === 'Escape' && cut.escape()) { ev.preventDefault(); return; }
@@ -710,7 +716,7 @@ export async function mount(view, route) {
   // The cleanup goes back at once and the edit loads after: leaving mid-load must not draw into the next screen.
   view.innerHTML = STATE_PAGE;
   root = view.firstElementChild;
-  load().catch((err) => {
+  load().then(() => { if (here() && s?.mode === 'ready') arrival.look(); }).catch((err) => {
     if (!alive || !view.contains(root)) return;
     // A saved draft the server cannot read (409 with details { rev, resettable }): Reset is on offer, not a dead end.
     const rev = err?.status === 409 && err.details?.resettable === true ? err.details.rev : null;

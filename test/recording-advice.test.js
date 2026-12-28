@@ -34,8 +34,8 @@ test('missing measurements are skipped, and no measurements means no check', () 
   assert.equal(recordingCheck({}), null);
   assert.equal(recordingCheck({ dark: null, rawLufs: null }), null);
   const incomplete = recordingCheck({ rawLufs: -27 });
-  assert.equal(incomplete.status, 'warn');
-  assert.match(incomplete.detail, /unavailable/);
+  assert.equal(incomplete.status, 'skipped', 'not measured is no fault (28 Dec: the walk read it as one)');
+  assert.match(incomplete.detail, /^Not measured: a haze over the picture, the light on your face, the noise of the room/);
   assert.doesNotMatch(recordingCheck(NORMAL).detail, /Nothing holds this recording back/);
 });
 

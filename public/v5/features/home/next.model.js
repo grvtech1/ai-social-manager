@@ -14,7 +14,7 @@ const tapOf = (video) => failures(video).find((f) => f.oneTap) ?? null;
 function itemOf(video, kind, { to, platform = '', since = '' } = {}) {
   const s = stageOf(video);
   const link = to ?? linkOf(video, columnOf(s));
-  return Object.freeze({ kind, key: `${kind}:${platform}:${video.id}${since && `:${since}`}`, id: video.id, title: video.title, lang: video.lang, to: link, platform, coverUrl: video.coverUrl, frameUrl: video.frameUrl, updatedAt: video.updatedAt, editWaits: kind === 'review' && video.editWaits, noWords: kind === 'record' ? video.noWords : null });
+  return Object.freeze({ kind, key: `${kind}:${platform}:${video.id}${since && `:${since}`}`, id: video.id, title: video.title, lang: video.lang, to: link, platform, coverUrl: video.coverUrl, frameUrl: video.frameUrl, updatedAt: video.updatedAt, editWaits: kind === 'review' && video.editWaits, soundWaits: video.soundWaits, noWords: kind === 'record' ? video.noWords : null });
 }
 
 /** A failure: a post opens the Post screen ('check' = only he can say whether the platform has it), a video that could not be made its own screen. */

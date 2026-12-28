@@ -27,12 +27,15 @@ test('unmeasured face clearance remains an exact-render creator check', () => {
   assert.equal(captionClearanceCheck({}), null);
 });
 
-test('measured fallback bands and reserved headers still need exact-render creator review', () => {
-  for (const fields of [{ fallbacks: ['above-head'] }, { fallbacks: ['header'], headerHeight: 320 }, { headerHeight: 320 }]) {
+test('measured captions above the head still need exact-render creator review; under a reserved header, where all of them stand, they do not', () => {
+  for (const fields of [{ fallbacks: ['above-head'] }, { fallbacks: ['header', 'above-head'], headerHeight: 320 }]) {
     const check = captionClearanceCheck({ captionClearance: { status: 'measured', ...fields } });
     assert.equal(check.status, 'manual');
     assert.equal(check.id, 'captions.face_clearance');
-    assert.match(check.detail, /above the head|contained beneath/);
+    assert.match(check.detail, /above the head/);
+  }
+  for (const fields of [{ fallbacks: ['header'], headerHeight: 320 }, { headerHeight: 320 }]) {
+    assert.equal(captionClearanceCheck({ captionClearance: { status: 'measured', ...fields } }).status, 'pass');
   }
   const unknown = captionClearanceCheck({ captionClearance: { status: 'unknown', fallbacks: ['header'], headerHeight: 320 } });
   assert.match(unknown.detail, /unmeasured/);

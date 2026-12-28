@@ -18,16 +18,16 @@ import { criticChecks } from '../src/critic/index.js';
 
 const seconds = (sentence) => placesIn(sentence).map((p) => p.t);
 
-test('a place is the number after "at" and the two ends of a stretch', () => {
+test('a place is the number after "at" and the start of a stretch', () => {
   assert.deepEqual(seconds('Speech runs right up to the cut at 22.70 s (40 ms); stops dead at 30.10 s (120 ms of speech, then silence).'), [22.7, 30.1]);
   assert.deepEqual(seconds('a black frame at 12.30 s; a stray frame at 14.50 s'), [12.3, 14.5]);
-  assert.deepEqual(seconds('Two pictures see-through at once (a double exposure): 3.10 s to 7.30 s.'), [3.1, 7.3]);
+  assert.deepEqual(seconds('Two pictures see-through at once (a double exposure): 3.10 s to 7.30 s.'), [3.1]);
   assert.deepEqual(seconds('A white band beside the page: point 2, 14 px at 9.00 s.'), [9]);
   assert.deepEqual(seconds('The first word starts at 1480 ms (target: under 300 ms).'), [1.48], 'a thousandth is a thousandth');
 });
 
 test('a bare number is a length, not a place', () => {
-  assert.deepEqual(seconds('longest static stretch 4.20 s (3.10 s to 7.30 s); first new visual at 9.50 s.'), [3.1, 7.3, 9.5]);
+  assert.deepEqual(seconds('longest static stretch 4.20 s (3.10 s to 7.30 s); first new visual at 9.50 s.'), [3.1, 9.5]);
   for (const sentence of [
     'The longest frozen stretch is 4.2 s (wanted: 3 s or less).',
     'The video is 95 s; Facebook Reels take 90 s at most and no Facebook version was made.',
@@ -40,7 +40,7 @@ test('a bare number is a length, not a place', () => {
   ]) assert.deepEqual(seconds(sentence), [], String(sentence));
 });
 
-test('at most three, in the order of the video; the start of each stretch comes before the end of one', () => {
+test('at most three, in the order of the video', () => {
   const three = 'longest static stretch 8.00 s (20.00 s to 28.00 s; 3.10 s to 7.30 s; 40.00 s to 44.10 s).';
   assert.deepEqual(seconds(three), [3.1, 20, 40]);
   assert.deepEqual(placesIn(three).map((p) => p.label), ['0:03', '0:20', '0:40']);
@@ -72,7 +72,7 @@ test('the server still writes its sentences the way they are read here', async (
     const checks = await criticChecks({ render: { video_path: video, dir, cover_path: null }, timings: { scenes: [{ sceneId: 's1', start: 0, end: 30 }] }, tools: { levels: fail, decodePcm: fail, greyFrames: fail } });
     const stretch = checks.find((c) => c.id === 'critic.static_stretch');
     assert.equal(stretch.status, 'warn');
-    assert.deepEqual(seconds(stretch.detail), [0, 30], stretch.detail);
+    assert.deepEqual(seconds(stretch.detail), [0], stretch.detail);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -94,8 +94,8 @@ test('Check: the button says where, in the app’s words only; a check without a
     check('hook.first_change', 'pass', 'The first change is at 0.2 s (wanted: within 0.5 s).'),
   ]);
   const row = (id) => m.match(new RegExp(`<li data-check="${id}"[\\s\\S]*?</li>`))[0];
-  assert.match(row('critic.word_ends'), /<button type="button" class="btn sm" data-play="22.7" aria-label="Play it at 0:22: A word is cut off at the end">.*Play it at 0:22<\/button>/);
-  assert.deepEqual([...row('critic.static_stretch').matchAll(/data-play="([\d.]+)"/g)].map((x) => x[1]), ['3.1', '7.3']);
+  assert.match(row('critic.word_ends'), /<button type="button" class="btn sm" data-play="22.7" aria-label="Play it at 0:22: A word may be cut off">.*Play it at 0:22<\/button>/);
+  assert.deepEqual([...row('critic.static_stretch').matchAll(/data-play="([\d.]+)"/g)].map((x) => x[1]), ['3.1']);
   assert.doesNotMatch(row('motion.still_run'), /button/);
   assert.doesNotMatch(row('hook.first_change'), /button/);
   assert.doesNotMatch(m, /stops dead|static stretch|SERVER|120 ms/, 'never the server’s sentence');
@@ -120,7 +120,7 @@ test('a check in the Approve box has its button beside the tick, outside the lab
   assert.match(m, /<\/label><span class="rv-plays"><button type="button" class="btn sm" data-play="5"/);
   assert.equal(m.match(/data-play/g).length, 1);
   assert.equal(m.match(/type="checkbox"/g).length, 2);
-  assert.match(m, new RegExp(`I checked it: ${CHECK_NAMES['critic.cover']}</span></label>`));
+  assert.match(m, new RegExp(`I checked it: ${CHECK_NAMES['critic.cover']}<small class="rv-reason">[^<]+</small></span></label>`));
   assert.doesNotMatch(m, /Look at the picture/);
 });
 

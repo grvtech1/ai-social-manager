@@ -12,7 +12,7 @@ import { mountWaits } from '../public/v5/features/review/waits.panel.js';
 import { videosPage } from '../public/v5/features/videos/videos.model.js';
 import { EDIT_WAITS as W } from '../public/v5/strings/en.edit-waits.js';
 import { REMAKE } from '../public/v5/strings/en.remake.js';
-import { EDIT_WAITS as ASKED } from '../src/content/waiting-edit.js';
+import { editWaitsAsk } from '../src/content/waiting-edit.js';
 
 const turn = async () => { for (let i = 0; i < 12; i += 1) await new Promise((resolve) => { setImmediate(resolve); }); };
 const detailOf = (more = {}) => ({
@@ -141,7 +141,7 @@ function box({ detail = detailOf(), refuse = null, check = true, ask = false } =
 }
 
 test('Approve asks once, in the words of the server; "Approve as it is" names the draft he was asked about', async () => {
-  assert.equal(W.ask, ASKED);
+  assert.equal(W.ask, editWaitsAsk({ rev: 7 }));
   const h = box();
   assert.match(h.el.innerHTML, /<button type="button" class="btn ap-go" data-go>/, 'the black button is "Make it again"');
   await h.el.press('[data-go]');
@@ -170,7 +170,7 @@ test('"Make it again first" approves nothing; without a waiting change nothing i
 });
 
 test('he changed something in Edit while Check was open: the server asks, and the same question stands there after the page is read again', async () => {
-  const h = box({ detail: detailOf({ editWaits: null }), refuse: Object.assign(new Error(ASKED), { status: 409, code: 'edit_waiting' }) });
+  const h = box({ detail: detailOf({ editWaits: null }), refuse: Object.assign(new Error(editWaitsAsk({ rev: 7 })), { status: 409, code: 'edit_waiting' }) });
   h.detail = detailOf({ editWaits: { rev: 9 } });
   await h.el.press('[data-go]');
   assert.equal(h.loads, 1);
@@ -204,4 +204,24 @@ test('a paid voice may be used again: he is asked before anything starts, and hi
   const own = panel({ detail: { ...from, render: { ...from.render, tts_provider: 'camera' } }, settings: { publishing: { mode: 'publish_approved' }, production: { voice: { provider: 'elevenlabs' } } } });
   await own.slot.press('[data-waits="go"]');
   assert.equal(own.posts.length, 1);
+});
+
+test('a video that is not from a recording: every line names "Captions and sound" and the way leads there', async () => {
+  const detail = detailOf({ editWaits: { rev: 7, sound: true } });
+  const { slot } = panel({ detail });
+  assert.ok(slot.innerHTML.includes('Captions and sound'));
+  assert.match(slot.innerHTML, /href="#\/captions\/c1\?from=check"/);
+  assert.doesNotMatch(slot.innerHTML, /in Edit|#\/edit\//);
+  const h = panel({ detail, answer: () => { throw new Error('no'); } });
+  await h.slot.press('[data-waits="go"]');
+  assert.ok(h.slot.innerHTML.includes('Your changes are still on'));
+  const ask = box({ detail, check: false });
+  await ask.el.press('[data-go]');
+  assert.equal(W.askSound, editWaitsAsk(detail.editWaits));
+  assert.ok(ask.el.innerHTML.replaceAll('&quot;', '"').includes(W.askSound), 'the words of the server');
+  assert.match(ask.el.innerHTML, /#\/captions\/c1/);
+  assert.doesNotMatch(ask.el.innerHTML, /in Edit/);
+  const video = buildVideos({ items: [{ id: 'a', title: 'A', state: 'review_required', current_version_id: 'v1', renderedAt: '2026-12-01T10:00:00Z', updated_at: '2026-12-01T10:00:00Z', editWaits: true, soundWaits: true }] });
+  assert.equal(wordsOf(nextItems({ videos: video })[0]).line, W.listSound);
+  assert.equal(videosPage(video, { tab: 'needs' }).groups[0].rows[0].note, W.chipSound);
 });

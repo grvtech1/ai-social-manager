@@ -27,6 +27,10 @@ function asksOf(detail, settings, { go, edited }) {
   return [paid && !edited && REMAKE.paid, auto && REMAKE[auto]].filter(Boolean);
 }
 
+/** The app is away for a moment (true), or it was started again and does not know this browser until he opens it from its icon ('restarted');
+ * a phone it does not know any more has to be paired again ('unpaired'). */
+const awayOf = (err) => (err?.status !== 401 ? true : err.code === 'phone_unpaired' ? 'unpaired' : 'restarted');
+
 /** stays(detail): is this still a page of the card. paint({ page, ask, busy, stopping, error, offline, focus }); say(text): heard once; leave(detail): the video is there. */
 export function makingController({ detail, api, jobs, workshop, stays, paint, say, leave, now = Date.now }) {
   const id = detail.item.id;
@@ -35,11 +39,13 @@ export function makingController({ detail, api, jobs, workshop, stays, paint, sa
   let newest = null; // the newest question: only its answer is drawn, a slower older one is dropped
   let work = null; // the active work of the app at the last look
   let ui = Object.freeze({ ask: null, busy: false, stopping: false, error: '', offline: false });
+  let gone = null; // when the app stopped answering: the times stand still from there
   const page = () => makingPage(detail, { workshop, plain: plainWhy });
 
   function show(patch = {}, focus = null) {
     if (!alive) return;
     ui = Object.freeze({ ...ui, ...patch });
+    gone = ui.offline ? gone ?? now() : null;
     paint({ ...ui, page: page(), focus });
   }
 
@@ -64,7 +70,7 @@ export function makingController({ detail, api, jobs, workshop, stays, paint, sa
     newest = mine;
     return mine;
   }
-  const look = () => read().catch(() => show({ offline: true }));
+  const look = () => read().catch((err) => show({ offline: awayOf(err) }));
 
   async function start(confirmed) {
     if (ui.busy) return;
@@ -98,7 +104,7 @@ export function makingController({ detail, api, jobs, workshop, stays, paint, sa
   }
 
   const off = jobs.subscribe((ev) => {
-    if (ev.type === 'error') { show({ offline: true }); return; }
+    if (ev.type === 'error') { show({ offline: awayOf(ev.error) }); return; }
     if (ev.type !== 'tick') return;
     const active = ev.jobs.map((j) => `${j.id}:${j.status}`).join();
     const unseen = !active && ['making', 'busy'].includes(detail.making?.state); // nothing runs, though the page says so: a short step came and went between two looks
@@ -113,7 +119,7 @@ export function makingController({ detail, api, jobs, workshop, stays, paint, sa
   return Object.freeze({
     press: (action) => DO[action](),
     look,
-    times: () => (detail.making?.state === 'making' ? timesOf(detail.making, Math.max(0, Math.round((now() - at) / 1000))) : null),
+    times: () => (detail.making?.state === 'making' ? timesOf(detail.making, Math.max(0, Math.round(((gone ?? now()) - at) / 1000))) : null),
     cleanup,
   });
 }

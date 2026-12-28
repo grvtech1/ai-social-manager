@@ -3,7 +3,7 @@
 // pace. The join cuts on his sound, so this is "about": the screen says "Times are after cuts (about)".
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pauseRules, outputClock, lineTime, insertSpan, clockText, lengthText } from '../public/v5/features/edit/clock.model.js';
+import { pauseRules, outputClock, lineTime, insertSpan, clockText, lengthText, promiseText } from '../public/v5/features/edit/clock.model.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { PKG, TAKE, RULES } from './v5-edit-fixture.js';
 
@@ -58,4 +58,10 @@ test('clockText and lengthText: m:ss, and "take length -> output length"', () =>
 test('no kept words: end 0, no throw', () => {
   const empty = buildDoc({ pkg: { scenes: [] }, take: null, rules: RULES });
   assert.equal(outputClock(empty, { rules: RULES }).end, 0);
+});
+
+test('promiseText: the length his series promises, beside the length of the video; nothing for a series without one', () => {
+  assert.equal(promiseText({ topic: { series: 'AI in 30 Seconds' } }), 'Your series "AI in 30 Seconds" says 30 s at most.');
+  assert.equal(promiseText({ topic: { series: 'AI at Work' } }), '');
+  assert.equal(promiseText(null), '');
 });

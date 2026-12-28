@@ -19,6 +19,15 @@ The picture tour of the app is in the [README](README.md).
 - **Words the app remembers** are listed in Settings, where you can remove them.
 - Recordings that you added earlier keep their words. So do words that you saved by hand.
 
+### Check answers in one minute, 28 Dec
+
+- **One answer at the top:** "Ready to post", "2 things to look at" or "1 thing stops it". What stops the video stands first.
+- **The reason under each line,** with a button that plays the video at that place and one that opens the screen where you put it right.
+- **Checks of a video from your recording** read what you said, not a script. What the app could not measure is said in one quiet line, not as an alarm.
+- **New lines name real faults:** an effect that is not in the video, a caption over your face or one that stands too long, and a voice without a caption.
+- **What is new:** beside the video stands what changed since the version before.
+- **While a video is made,** the page says when a step goes on by itself, when it cannot be stopped, and what to do when the app was started again.
+
 ### Edit in true times, and cut in fewer presses, 28 Dec
 
 - **True times:** Play in Edit plays the video as it will be, cuts and pauses included. The time beside it, the length at the top and the length on Picture plan, Make and Check are the length of the finished video. Until the app has worked that out it says "about".

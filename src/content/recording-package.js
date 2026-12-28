@@ -13,6 +13,7 @@ import { RECORDING_PROVIDER, isRecordingOrigin } from './recording-origin.js';
 import { FULL_POINT, POINT_LIMITS, RECORDING_LIMITS } from './package-schema.js';
 import { autoCue } from './delivery.js';
 import { openingWords } from './opening-words.js';
+import { seriesWithoutLength } from '../../public/js/series-promise.js';
 
 export { RECORDING_PROVIDER, isRecordingOrigin, openingWords };
 export const MIN_SCENES = 3;
@@ -34,10 +35,8 @@ const sceneOf = (i, n, narration, headline) => ({
   visual: { type: 'title', headline: truncate(headline, 120) },
 });
 
-function seriesNameOf(settings) {
-  const first = settings?.series?.[0];
-  return truncate(first?.name ?? first?.id ?? 'AI', 60);
-}
+/** The app picks the series, so never one whose name promises a length: a talk is as long as he talked. */
+const seriesNameOf = (settings) => truncate(seriesWithoutLength(settings?.series)?.name ?? settings?.brand?.name ?? 'AI', 60);
 
 /** The hooks of a video that opens with the sentence `text`. */
 export function hooksOf(text) {

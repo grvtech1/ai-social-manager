@@ -24,6 +24,7 @@
 
 .mv-why { font-weight: 700; overflow-wrap: anywhere; }
 .mv-note { font-size: var(--fs-help); color: var(--ink2); }
+.mv-press { font-size: inherit; font-weight: 700; color: var(--ink); } /* only he can go on: open the app from its icon */
 .mv-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .mv-sheet .say.bad { color: var(--red); font-weight: 700; }
 

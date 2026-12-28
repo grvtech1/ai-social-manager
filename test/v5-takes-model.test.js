@@ -109,8 +109,12 @@ test('the choice is old after a part it uses is left out, a newer take, hearing 
   assert.equal(strip(out, 'ast_a').outText, 'Left out. The video still uses line 2 from it.');
   const newer = model({ takes: [take('ast_a'), take('ast_b'), take('ast_c', { createdAt: '2026-12-22T10:00:00.000Z' })] });
   assert.match(newer.choice.text, /newer take/);
-  const heard = model({ jobs: { transcribe: { status: 'succeeded', at: '2026-12-22T10:00:00.000Z', result: { transcribed: 1 } } } });
-  assert.match(heard.choice.text, /written again/);
+  const late = '2026-12-22T10:00:00.000Z';
+  const jobs = { transcribe: { status: 'succeeded', at: late, result: { transcribed: 1 } } };
+  assert.match(model({ jobs, takes: [take('ast_a', { heardAt: late }), take('ast_b')] }).choice.text, /written again/);
+  assert.equal(model({ jobs }).choice, null, 'work ran after the choice, and no words of a take were written');
+  const silent = take('ast_c', { transcript: null, heardAt: null, exclude: [{ from: 0, to: 42 }] });
+  assert.equal(model({ jobs, takes: [take('ast_a'), take('ast_b'), silent] }).choice, null, 'he only left out a take without words');
   const was = { planAt: PLAN.madeAt, excludes: { ast_a: [{ from: 30, to: 31 }], ast_b: [] } };
   assert.match(model({}, { changed: was }).choice.text, /you changed a take/);
   assert.equal(model({}, { changed: { planAt: PLAN.madeAt, excludes: { ast_a: [], ast_b: [] } } }).choice, null, 'put back as it was: not old');

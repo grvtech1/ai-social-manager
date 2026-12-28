@@ -23,7 +23,8 @@ export const BUNDLE_FILE = 'bundle.asmjob'; // not a known archive extension, so
 // What the render needs from the app; nothing else (no data folder, tests or dashboard) is sent.
 // The page files: the render and the Edit screen both read from them which words of a page an effect marks (src/media/footage-effects.js), how a file over
 // his words fills its place (src/media/over-piece.js), where the captions stand and where each one ends (src/media/captions.js), and where he stands (src/media/his-place.js).
-const SHARED = ['cap.breaks.js', 'cap.rule.js', 'fx.page.from.js', 'over.shape.js', 'place.rule.js'].map((name) => path.join('public', 'v5', 'features', 'edit', name));
+const SHARED = ['cap.breaks.js', 'cap.rule.js', 'fx.page.from.js', 'over.shape.js', 'place.rule.js'].map((name) => path.join('public', 'v5', 'features', 'edit', name))
+  .concat(path.join('public', 'js', 'series-promise.js')); // which series promises a length: a new recording and Edit both ask it
 const CODE = ['src', 'config', path.join('assets', 'fonts'), ...SHARED, 'package.json', 'package-lock.json'];
 // Only code, config and font files are packed; anything else that lands in those folders (a stray
 // key file, a .env, a secret) stays on this PC.
@@ -39,6 +40,9 @@ function walkFiles(root, rel) {
 
 const PRESENTER_CLIPS = new Set(['presenter_video', 'avatar_video']);
 const posix = (p) => p.split(path.sep).join('/');
+
+/** Every code file a cloud job takes along, as names under `root`. */
+export const cloudCode = (root = paths.root) => CODE.flatMap((rel) => walkFiles(root, rel)).sort();
 
 /** Every asset id named anywhere in a script package (scene media, stock and screen clips, presenter). */
 function packageAssetIds(value, out = new Set()) {
@@ -229,7 +233,7 @@ export async function buildCloudBundle({ db, settings, contentIds, dir, batchId 
     jobs.push({ contentId, versionId: version.id, item: itemForCloud(item), version: versionForCloud(version), assets });
   }
 
-  const code = CODE.flatMap((rel) => walkFiles(root, rel)).sort();
+  const code = cloudCode(root);
   for (const rel of code) entries.push({ name: `app/${posix(rel)}`, file: path.join(root, rel) });
   const hash = codeHash(root, code);
   const manifest = { format: BUNDLE_FORMAT, batchId, createdAt: nowIso(), codeHash: hash, node: process.version, settings: cloudSettings(settings), jobs };

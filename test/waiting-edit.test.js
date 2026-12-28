@@ -125,7 +125,7 @@ test('Approve in the chat on his phone answers with the sentence, approves nothi
   const draft = await t.change(MUSIC);
   await press();
   const answer = said.findLast((c) => c.method === 'answerCallbackQuery').text;
-  assert.match(answer, /^Your last changes in Edit are not in this video\./);
+  assert.match(answer, /^Your last changes on "Captions and sound" are not in this video\./);
   assert.ok(answer.length <= 200, 'the chat cuts a longer answer');
   assert.deepEqual([t.state(), t.approvals()], ['review_required', 0]);
   await t.data('POST', '/editor/undo', { rev: draft.rev });
@@ -142,4 +142,31 @@ test('a finished file made outside the app holds no change of his from Edit: not
   f.db.run('UPDATE renders SET timings_json = ? WHERE version_id = ?', JSON.stringify({ imported: { by: 'import' } }), reel.id);
   assert.equal(waitingEdit(f.db, f.item.id), null);
   assert.equal(editsWaiting(f.db).has(f.item.id), false);
+});
+
+test('the list reads a draft once for each state of it, and says a change that was taken back', async () => {
+  const t = await made();
+  await t.change(MUSIC);
+  const read = [];
+  const db = new Proxy(t.db, { get: (target, name) => (name === 'get' ? (sql, ...args) => { read.push(sql); return target.get(sql, ...args); } : typeof target[name] === 'function' ? target[name].bind(target) : target[name]) });
+  const drafts = () => read.splice(0).filter((sql) => sql.includes('project_json')).length;
+  assert.equal(editsWaiting(db).get(t.id), 'edit');
+  assert.equal(drafts(), 1);
+  assert.equal(editsWaiting(db).get(t.id), 'edit');
+  assert.equal(drafts(), 0, 'nothing changed, so nothing is read');
+  await t.data('POST', '/editor/reset', { rev: (await t.data('GET', '/editor')).rev });
+  assert.equal(editsWaiting(db).has(t.id), false);
+});
+
+test('a video with the voice of the app is changed on "Captions and sound": the question, the list and the rules name that page', async () => {
+  const t = await made({ chat: true }); // no takes, no recording
+  const draft = await t.change(MUSIC);
+  assert.deepEqual((await t.data('GET', '')).editWaits, { rev: draft.rev, sound: true });
+  assert.deepEqual([t.row().editWaits, t.row().soundWaits], [true, true]);
+  const no = await t.approve();
+  assert.equal(no.error.message, 'Your last changes on "Captions and sound" are not in this video. Approve it as it is?');
+  assert.equal(t.approvals(), 0);
+  const his = await made();
+  await his.change(MUSIC);
+  assert.deepEqual([his.row().editWaits, his.row().soundWaits], [true, false]);
 });

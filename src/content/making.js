@@ -127,7 +127,7 @@ const plainWhy = (text) => (text ? stripAbsPaths(redactString(String(text))).sli
 
 const jobStands = (job, now) => ({
   running: () => ({ state: 'running', seconds: secondsSince(job.started_at, now) }),
-  queued: () => ({ state: 'waiting', again: job.attempts > 0 }),
+  queued: () => ({ state: 'waiting', again: job.attempts > 0, ...(job.attempts > 0 && Date.parse(job.run_after) > now ? { againAt: job.run_after } : {}) }), // when it goes on by itself
   paused: () => ({ state: 'held', why: plainWhy(job.last_error) }),
   failed: () => ({ state: 'failed', why: plainWhy(job.last_error) }),
 }[job.status]());

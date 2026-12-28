@@ -20,7 +20,8 @@ export const ADD = Object.freeze({
   againName: 'Try {name} again',
   savedRow: 'Saved',
   late: 'Saved later, so it comes after the others.',
-  noPicture: 'No picture: this browser cannot show it. The app can still read it.',
+  noPicture: 'No picture: this browser cannot show it. The app tries to read it when it saves it.',
+  noPictureSaved: 'No picture: this browser cannot show it. The app can read it.',
   saving: 'Saving {n} of {of}',
   checking: 'Checking the file',
   left: Object.freeze({
