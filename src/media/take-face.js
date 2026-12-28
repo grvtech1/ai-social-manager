@@ -29,7 +29,7 @@ export function facePython() {
 }
 
 /**
- * A take's face scan { fps, rows: [[t, gaze, down, open, sharp, cx, cy, h, alone]], tall? }, or null when
+ * A take's face scan { fps, width, height, rows: [[t, gaze, down, open, sharp, cx, cy, h, alone]], tall? }, or null when
  * this PC has no Python with MediaPipe. `seconds`: the take's length (a long one is scanned at 1 fps);
  * `maxSeconds`: read at most that much (a file's header can claim any length); `timeoutMs`: the
  * longest the scan may run. `run(args)`: for the tests.
@@ -50,7 +50,8 @@ export async function scanTakeFace(file, { seconds = null, maxSeconds = null, ti
   }
   const rows = (Array.isArray(out?.rows) ? out.rows : []).filter((r) => Array.isArray(r) && r.length === 9 && r.every(Number.isFinite));
   const tall = Math.round((out.height / out.width) * 1000) / 1000; // kept for a picture taller than 9:16: only its middle is shown
-  return { fps: Number(out?.fps) || fps, rows, ...(tall > 1.79 ? { tall } : {}) };
+  // the shape of the picture: a wide one is cut to his part of a split screen (his-place.js headInSplit)
+  return { fps: Number(out?.fps) || fps, ...(tall > 0 ? { width: out.width, height: out.height } : {}), rows, ...(tall > 1.79 ? { tall } : {}) };
 }
 
 const median = (xs) => {

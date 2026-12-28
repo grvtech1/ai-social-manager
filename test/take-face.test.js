@@ -45,7 +45,7 @@ test('scanTakeFace: the scan script\'s JSON is read; malformed rows are dropped;
     return { stdout: `noise\n${JSON.stringify({ fps: 2, width: 360, height: 640, rows: [[0, 0.05, 0, 0.3, 100, 0.5, 0.4, 0.28, 1], [0.5, 'x'], [1, 0.05, 0, 0.3, 100, 0.5, 0.4, 0.28]] })}` };
   };
   const out = await scanTakeFace('C:/takes/a.mp4', { seconds: 30, run });
-  assert.deepEqual(out, { fps: 2, rows: [[0, 0.05, 0, 0.3, 100, 0.5, 0.4, 0.28, 1]] });
+  assert.deepEqual(out, { fps: 2, width: 360, height: 640, rows: [[0, 0.05, 0, 0.3, 100, 0.5, 0.4, 0.28, 1]] });
   assert.ok(seen[0].endsWith('take_scan.py') && seen.includes('C:/takes/a.mp4') && seen[seen.indexOf('--fps') + 1] === '2');
   assert.ok(!seen.includes('--max-seconds'), 'no cap asked: none passed');
   await scanTakeFace('x.mp4', { seconds: 900, maxSeconds: 120.4, run });

@@ -11,6 +11,9 @@ import { addVersion, createContentItem } from '../src/content/store.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
 import { buildCloudBundle } from '../src/cloud/bundle.js';
+import { splitFrameOf } from '../src/media/render.js';
+import { splitFrame } from '../src/media/slides.js';
+import { scanTakeFace } from '../src/media/take-face.js';
 
 /** A video told by his own clip (no real picture needed to pack it: the scan is made up). */
 function contentWithOwnClip(db, settings) {
@@ -42,4 +45,27 @@ test('his own clip goes to the cloud with where his head is in it, looked at onc
   db.run('UPDATE assets SET path = ?, meta_json = NULL WHERE id = ?', '\\\\another-host\\share\\clip.mp4', assetId);
   await assert.rejects(sent, /points to another computer/);
   assert.equal(looked, 1);
+});
+
+test('the clip on top: the seam over a wide clip and over an upright one is the same in the cloud as on this PC', async () => {
+  const seamOf = async (width, height) => {
+    const db = freshDb();
+    const settings = settingsFor(db);
+    const { contentId, assetId } = contentWithOwnClip(db, settings);
+    const rows = Array.from({ length: 20 }, (_, i) => [i / 2, 0.05, 0, 0.3, 100, 0.5, 0.42, 0.3, 1]);
+    // the scan as it comes from the script, read by the app's own scanTakeFace
+    const scan = (file, options) => scanTakeFace(file, { ...options, run: async () => ({ stdout: JSON.stringify({ fps: 0.5, width, height, rows }) }) });
+    const dir = path.join(paths.data, `bundle-seam-${width}`);
+    await buildCloudBundle({ db, settings, contentIds: [contentId], dir, scan });
+    const sent = JSON.parse(fs.readFileSync(path.join(dir, 'job.json'), 'utf8')).jobs[0].assets.find((a) => a.id === assetId);
+    const pkg = { presenter: { layout: 'split', splitOrder: 'clipTop', assetId }, scenes: [] };
+    const here = splitFrameOf(db, settings, pkg);
+    assert.deepEqual(splitFrameOf({ get: () => sent }, settings, pkg), here, `${width} x ${height}`);
+    assert.doesNotMatch(sent.meta_json, /rows|takeFace/);
+    return [here.seamY, splitFrame(settings, 'clipTop').seamY];
+  };
+  const [wide, plain] = await seamOf(1920, 1080);
+  assert.equal(wide, plain, 'a wide picture is cut to the height of his part: the seam stays');
+  const [upright] = await seamOf(1080, 1920);
+  assert.ok(upright < plain, 'an upright one leaves room for his head');
 });

@@ -171,10 +171,12 @@ export function metaForCloud(metaJson, { overWords = false } = {}) {
   return JSON.stringify(meta);
 }
 
-/** The notes of his clip with where his head is in it (three numbers, for his place in the frame): the scans they are read from stay on this PC. */
+/** The notes of his clip with where his head is in it (three numbers, for his place in the frame) and the size of the picture they are of: the scans they are read from stay on this PC. */
 export function withHead(db, pkg, row, metaJson) {
-  const head = PRESENTER_CLIPS.has(row.kind) ? headIn(db, pkg, db.get('SELECT * FROM assets WHERE id = ?', row.id)) : null;
-  return head ? JSON.stringify({ ...parseJson(metaJson, {}), head }) : metaJson;
+  const clip = PRESENTER_CLIPS.has(row.kind) ? db.get('SELECT * FROM assets WHERE id = ?', row.id) : null;
+  const head = clip && headIn(db, pkg, clip);
+  const { width, height } = parseJson(clip?.meta_json, {}).takeFace ?? {};
+  return head ? JSON.stringify({ ...parseJson(metaJson, {}), head, ...(width ? { size: { width, height } } : {}) }) : metaJson;
 }
 
 /**

@@ -66,8 +66,8 @@ export const inside = (head, bars) => (bars && head ? Object.fromEntries(Object.
  */
 export function headInSplit(db, pkg, bars = null) {
   const clip = rowOf(db, pkg.presenter?.assetId);
-  const { joinedFrom, takeFace } = notesOf(clip);
-  const { w, h } = bars ?? (joinedFrom ? {} : { w: takeFace?.width, h: takeFace?.height });
+  const { joinedFrom, takeFace, size = takeFace } = notesOf(clip); // the cloud's copy brings `size` along, never the scan
+  const { w, h } = bars ?? (joinedFrom ? {} : { w: size?.width, h: size?.height });
   return h / w < 1.75 ? null : inside(headIn(db, pkg, clip), bars);
 }
 
