@@ -58,7 +58,8 @@ function textCards({ db, settings, version, pkg }) {
 }
 
 /** A row of the whole picture as a row of what is left when its black bars are cut off. */
-const inside = (head, bars) => (bars && head ? Object.fromEntries(Object.entries(head).map(([k, y]) => [k, (y * bars.ih - bars.y) / bars.h])) : head);
+/** His head as shares of what is left of his picture without its black bars. */
+export const inside = (head, bars) => (bars && head ? Object.fromEntries(Object.entries(head).map(([k, y]) => [k, (y * bars.ih - bars.y) / bars.h])) : head);
 
 /**
  * { above: what the whole video plans above him (place.rule.js NOTHING_ABOVE), head, at(size, { cutOut, bars, stamp }) }: at() is his place for his picture of

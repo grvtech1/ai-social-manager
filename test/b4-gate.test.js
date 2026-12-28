@@ -149,4 +149,9 @@ test('music renders, and split videos whose chosen place reaches your half, rend
   assert.equal(fixes({ position: at(1), splitOrder: 'clipTop' }).splitSeam, true);
   assert.equal(fixes({ position: at(0.34), splitOrder: 'clipTop' }).splitSeam, false);
   assert.equal(fixes({ position: at(0.34), layout: 'face' }).splitSeam, false);
+  // The clip on top and his head measured: the seam stands higher than in the renders made before.
+  const head = { headTop: 0.28, faceY: 0.4, neck: 0.58 };
+  const measured = { get: (_sql, id) => (id === 'ast_him' ? { id, meta_json: JSON.stringify({ head }) } : undefined) };
+  const seamHead = (splitOrder, layout) => fingerprintFixes(measured, defaultSettings(), { presenter: { splitOrder, assetId: 'ast_him' }, scenes: [] }, layout).seamHead;
+  assert.deepEqual([seamHead('clipTop', 'split'), seamHead('clipTop', 'mixed'), seamHead('faceTop', 'split'), seamHead('clipTop', 'full')], [head, head, undefined, undefined]);
 });

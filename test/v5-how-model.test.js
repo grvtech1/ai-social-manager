@@ -100,9 +100,9 @@ test('the drawing places him as the render does', () => {
       assert.deepEqual([place.y, Math.round(place.h), Math.round(place.faceRow)], [theirs.shift - theirs.cropY, Math.round(h * theirs.scale), Math.round(theirs.faceAt * 1920)], `${w}x${h}, cards ${cards}`);
     }
   }
-  for (const order of ['faceTop', 'clipTop']) {
-    const theirs = splitFrame(settings, order);
-    const mine = halves(settings.presenter.presenterHeight, order);
+  for (const [order, head] of [['faceTop'], ['clipTop'], ['clipTop', { headTop: 0.28, faceY: 0.4, neck: 0.58 }]]) {
+    const theirs = splitFrame(settings, order, head);
+    const mine = halves(settings.presenter.presenterHeight, order, head);
     assert.deepEqual([mine.him.y, mine.him.h, mine.picture.y, mine.picture.h, mine.seam], [theirs.presY, theirs.presH, theirs.clipY, theirs.clipH, theirs.seamY], order);
     assert.equal(Math.round(mine.at * 1000) / 1000, theirs.faceAt, order);
   }

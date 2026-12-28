@@ -5,8 +5,8 @@ import path from 'node:path';
 import { buildAss, captionKeyTerms, captionLimits, pointCues, timeWords } from '../media/captions.js';
 import { cardStyleId, withCardStyle } from '../media/card-style.js';
 import { faceCaptionZone } from '../media/face-caption-zone.js';
-import { chooseLayout, clipSourceFor, splitOrderOf } from '../media/render.js';
-import { H, W, layoutFrame, splitFrame } from '../media/slides.js';
+import { chooseLayout, clipSourceFor, splitFrameOf } from '../media/render.js';
+import { H, W, layoutFrame } from '../media/slides.js';
 import { paths } from '../config.js';
 import { insideDir } from '../core/safe-paths.js';
 import { canonicalJson, parseJson } from '../core/util.js';
@@ -90,7 +90,7 @@ export function captionStill(db, given, contentId) {
   const split = layout === 'split';
   const clearance = captionFace(db, settings, contentId, pkg); // where his face stands in a face-first video
   const zone = faceCaptionZone(settings, { face, faceMeasured: Boolean(clearance), chin: clearance?.faceBottom }).settings;
-  const frame = split ? splitFrame(settings, splitOrderOf(settings, pkg)) : layoutFrame(zone);
+  const frame = split ? splitFrameOf(db, settings, pkg) : layoutFrame(zone);
   const capSettings = split ? { ...zone, production: { ...zone.production, captions: { ...zone.production.captions, maxLines: frame.captionMaxLines } } } : zone;
   const cap = capSettings.production.captions;
   const hand = pkg.editSettings?.captions?.cues?.length ? pkg.editSettings.captions.cues : null;

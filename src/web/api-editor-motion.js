@@ -5,8 +5,8 @@ import { getEditorDraft } from '../content/edit-drafts.js';
 import { currentVersion, latestRender } from '../content/store.js';
 import { canonicalJson, parseJson } from '../core/util.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
-import { chooseLayout, motionSpecFor, sceneLayouts, splitOrderOf } from '../media/render.js';
-import { faceFrame, layoutFrame, splitFrame } from '../media/slides.js';
+import { chooseLayout, motionSpecFor, sceneLayouts, splitFrameOf } from '../media/render.js';
+import { faceFrame, layoutFrame } from '../media/slides.js';
 import { pageFrameFor } from '../media/page-motion.js';
 import { createMotionCard } from '../media/motion-cards.js';
 import { styleOfSettings, withCardStyle } from '../media/card-style.js';
@@ -43,8 +43,8 @@ export function editorMotionPreview(db, givenSettings, contentId, sceneId, { rev
   if (face && index === 0 && scene.role === 'hook') throw invalid('The opening keeps your face; its motion card is not rendered');
   const perScene = face ? sceneLayouts(db, settings, pkg) : [];
   const splitHere = split || (face && perScene[index] === 'split');
-  const frame = face ? faceFrame(settings) : split ? splitFrame(settings, splitOrderOf(settings, pkg)) : layoutFrame(settings);
-  const geometry = pageFrameFor(settings, { full: face ? !splitHere : !split, splitF: splitHere ? splitFrame(settings, splitOrderOf(settings, pkg)) : frame });
+  const frame = face ? faceFrame(settings) : split ? splitFrameOf(db, settings, pkg) : layoutFrame(settings);
+  const geometry = pageFrameFor(settings, { full: face ? !splitHere : !split, splitF: splitHere ? splitFrameOf(db, settings, pkg) : frame });
   const version = currentVersion(db, contentId);
   const unchanged = version?.id === draft.baseVersionId
     && canonicalJson(sameNarration(pkg)) === canonicalJson(sameNarration(version.package))

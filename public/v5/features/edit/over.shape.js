@@ -63,6 +63,18 @@ export function seamFor({ hair, chin, line, lowest, cap, top }, { iw, ih }) {
   return { seam, up: seam - cap, captionBottom: seam - 8, scale, y: even(within(seam + air - scale * hair, H * (1 - scale), seam)) };
 }
 
+/**
+ * The same rule for a split screen with its clip on top: the row the clip ends at (`seam`), and where his face sits in his part under it (0 to 1), so that his hair is
+ * whole and his chin stays above the `line`. `head` as it was measured (his-place.js headIn). A split shows him at his own size: when his head has no room for
+ * both, his hair is whole.
+ */
+export function seamUnder({ headTop, neck, faceY }, { line, lowest, cap, top }) {
+  const [hair, chin] = [Math.max(0, headTop * H), Math.min(H, neck * H)];
+  const { seam } = seamFor({ hair, chin, line, lowest, cap, top }, { iw: W, ih: H });
+  const air = Math.max(AIR, (line - seam - (chin - hair)) / 2);
+  return { seam, faceAt: (air + faceY * H - hair) / (H - seam) };
+}
+
 /** Where a file that is shown whole stands in the `up` rows above the caption: at the width of the video if it can, right over the caption. */
 export function boxAbove({ iw, ih }, up) {
   const h = even(Math.min((W * ih) / iw, up - 2 * MARGIN));

@@ -3,23 +3,27 @@
 import { fmt } from '../../strings/en.js';
 import { HOW as W } from '../../strings/en.how.js';
 import { CARDS_AT, facePlacement, hisPlace, ownFace, standsLow } from '../edit/place.rule.js';
+import { seamUnder } from '../edit/over.shape.js';
 import { effective } from './how.model.js';
 
 export const FRAME_W = 1080;
 export const FRAME_H = 1920;
 const CHROME_TOP = 220; // the platform's own buttons at the top and its caption at the bottom
 const CHROME_BOTTOM = 470; //   (Settings' safe area as it is shipped)
+const CAPTION_ROWS = 102; // of the caption over the seam
 export const CAPTION_LOW = 1400;
 
 /** Where his picture of iw x ih lies in his part, and the row his face is on there. */
 const laid = ({ iw, ih }, { scale, cropY, shift }, faceY) => Object.freeze({ x: (FRAME_W - iw * scale) / 2, y: shift - cropY, w: iw * scale, h: ih * scale, faceRow: faceY * ih * scale - cropY + shift });
 
-/** The two halves: which part is his and which the picture's, and where his face sits in his. */
-export function halves(presenterHeight, order) {
-  const presH = Math.round(presenterHeight / 2) * 2;
+/** The two halves: which part is his and which the picture's, and where his face sits in his. `head`: his head as it was measured, or null. */
+export function halves(presenterHeight, order, head = null) {
+  const half = Math.round(presenterHeight / 2) * 2;
+  const under = order === 'clipTop' && head ? seamUnder(head, { line: FRAME_H - CHROME_BOTTOM, lowest: FRAME_H - half, cap: CAPTION_ROWS, top: CHROME_TOP }) : null;
+  const presH = under ? FRAME_H - under.seam : half;
   const clipH = FRAME_H - presH;
   if (order !== 'clipTop') return Object.freeze({ him: { y: 0, h: presH }, picture: { y: presH, h: clipH }, seam: presH, at: CARDS_AT });
-  const at = Math.min(0.42, Math.max(0.25, (FRAME_H - CHROME_BOTTOM - clipH - 120) / presH));
+  const at = under ? under.faceAt : Math.min(0.42, Math.max(0.25, (FRAME_H - CHROME_BOTTOM - clipH - 120) / presH));
   return Object.freeze({ him: { y: clipH, h: presH }, picture: { y: 0, h: clipH }, seam: clipH, at });
 }
 
@@ -62,13 +66,14 @@ export function sketchOf(screen, draft, still = null) {
   const now = effective(screen, draft);
   const found = arrangement(screen, draft);
   const { kind } = found;
-  const split = kind === 'half' ? halves(screen.presenterHeight, now.splitOrder) : null;
+  const known = now.mode === screen.mode ? screen.his.head : null; // another file is another picture of him
+  const split = kind === 'half' ? halves(screen.presenterHeight, now.splitOrder, known) : null;
   const him = kind === 'alone' || kind === 'full' ? null : split?.him ?? { y: 0, h: FRAME_H };
   const picture = kind === 'face' ? null : split?.picture ?? { y: 0, h: FRAME_H };
   const size = still ? { iw: still.w, ih: still.h } : { iw: FRAME_W, ih: FRAME_H };
   const room = now.mode === 'camera' || now.mode === 'avatar' ? now.background : 'original';
   const [studio, soft] = [room === 'studio', now.mode === 'camera' && room !== 'studio' && now.look === 'depth'];
-  const face = ownFace(now.mode === screen.mode ? screen.his.head : null, size); // another file is another picture of him
+  const face = ownFace(known, size);
   const faceY = draft.focusY ?? screen.chosenY ?? face?.faceY ?? screen.focusY;
   const above = aboveHim(screen, now, studio || soft);
   const place = !him ? null

@@ -42,8 +42,8 @@ import { savedTranscript } from './transcript.js';
 import { busyOf, drawFootage, footageFingerprint, composeOrWithout, drawOver, muxOrWithout, footageNotes, footageSoundTimes, footageState, hardEdges, hisSpans, ownPagesShown, planRenderFootage, shownOverlays, stampSpans, withoutCardSounds } from './footage-effects.js';
 import { measureHim } from './footage-face.js';
 import { himFor, WALL_SHOT } from './cutout/him.js';
-import { headIn, placing, scanOwnClip } from './his-place.js';
-import { chinAt, guessedChin, hisPlace, standsLow } from '../../public/v5/features/edit/place.rule.js';
+import { headIn, inside, placing, scanOwnClip } from './his-place.js';
+import { chinAt, framedBy, guessedChin, hisPlace, ownFace, standsLow } from '../../public/v5/features/edit/place.rule.js';
 import { effectsOf } from '../content/edit-effects.js';
 import { applyTranscriptAligned } from '../cloud/align-hindi.js';
 import { alignScenes, mergePauses } from './sentence-timing.js';
@@ -176,6 +176,7 @@ export function renderSettings(settings, narrationAsset, pkg = null, transcript 
     // under the voice), and so does a split video whose chosen caption place reaches your half. No key otherwise.
     ...(fixes.music ? { musicLevels: 1 } : {}),
     ...(fixes.splitSeam ? { splitSeam: 1 } : {}),
+    ...(fixes.seamHead ? { seamHead: fixes.seamHead } : {}),
     // The same for a video with a saved 3D shot in its joined pictures: earlier renders let its contacts drift from their sound (frame-cuts.js).
     ...(fixes.frameCuts ? { frameCuts: 1 } : {}),
     // And for a video with a number that used to count up through wrong ones ("1 mahine" on the way to "2 mahine", beats.js).
@@ -256,7 +257,9 @@ export function fingerprintFixes(db, settings, pkg, layout) {
   const faceFirst = layout === 'face' || layout === 'mixed';
   return {
     music: Boolean(music.enabled && assetRow(db, music.assetId)),
-    splitSeam: layout === 'split' && reachesYourHalf(settings, splitFrame(settings, splitOrderOf(settings, pkg))),
+    splitSeam: layout === 'split' && reachesYourHalf(settings, splitFrameOf(db, settings, pkg)),
+    // The clip on top and his head measured: earlier renders cut his hair off at the seam.
+    ...(splitOrderOf(settings, pkg) === 'clipTop' && (layout === 'split' || layout === 'mixed' || coldOpenPlays(db, settings, pkg)) && headIn(db, pkg) ? { seamHead: headIn(db, pkg) } : {}),
     ...(layout !== 'face' && pkg.scenes?.some((s) => s.broll?.kind === 'ai' && exactOf(assetRow(db, s.broll.assetId))) ? { frameCuts: true } : {}),
     ...(faceFirst && pkg.scenes?.some((s) => stoppedCounting(sceneBeats(s))) ? { pops: true } : {}),
     // His place, and his head as it was measured in his takes. A studio video with the title behind his head whose takes were not measured stands as before.
@@ -1068,6 +1071,9 @@ export function coldOpenPlays(db, settings, pkg) {
 /** Which part of a half screen is on top in this video: its own choice (Studio → AI Edit), else Setup's. */
 export const splitOrderOf = (settings, pkg) => (pkg.presenter?.splitOrder ?? settings.presenter.splitOrder ?? 'faceTop') === 'clipTop' ? 'clipTop' : 'faceTop';
 
+/** The two halves of a split point of this video: with the clip on top they leave room for his head as it was measured. */
+export const splitFrameOf = (db, settings, pkg, bars = null) => splitFrame(settings, splitOrderOf(settings, pkg), inside(headIn(db, pkg), bars));
+
 /**
  * 'face' (every point full face), 'split' (every point split), 'mixed' (face-first with split
  * points for demos) or 'full' (no presenter).
@@ -1254,7 +1260,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   // which will show the Hinglish QC warning via nonFaceMoveWarning below.
   // `fingerprint` is what main always gave (the face is not known yet); once it was measured the render is filed under `fingerprints.measured`.
   // His place in the frame is asked once, for the whole video: a section of it shows him where the finished video does.
-  if (face) await scanOwnClip(db, sourcePackage, { log });
+  if (face || (split && splitOrderOf(settings, sourcePackage) === 'clipTop')) await scanOwnClip(db, sourcePackage, { log });
   const his = face ? placing({ db, settings, version, pkg: sceneRange?.whole ?? sourcePackage }) : null;
   // Editor cards (B1): null unless the switch is on, a text insert is there and this version may still change; a section is checked on its own window clip.
   const insertDraw = insertDrawState({ db, settings, version, pkg, clip: presenterOverride });
@@ -1355,11 +1361,12 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const dark = audio.recording && mode === 'camera' ? await darkLevel(presenterAsset.path).catch(() => Number.NaN) : Number.NaN;
     const recording = audio.recording ? { ...audio.recording, dark: Number.isFinite(dark) ? dark : null, ...(studioFile ? studioStats(studioFile) : {}) } : null;
     log(`narration ready after ${Math.round((Date.now() - started) / 1000)}s`);
-    const frame = face ? faceFrame(settings) : split ? splitFrame(settings, splitOrderOf(settings, pkg)) : layoutFrame(settings);
+    const halves = splitFrameOf(db, settings, sceneRange?.whole ?? sourcePackage, bars);
+    const frame = face ? faceFrame(settings) : split ? halves : layoutFrame(settings);
     const canvas = split || face ? frame.canvas : VIDEO_CANVAS;
     // Face-first with split points: those points use the split geometry (you on top, demo below).
     // Also needed when a cold open is active in a pure face layout.
-    const splitF = (mixed || coldOpenActive) ? splitFrame(settings, splitOrderOf(settings, pkg)) : null;
+    const splitF = (mixed || coldOpenActive) ? halves : null;
     const splitWindows = [];
     // Resolved when the cold open runs (set inside the scene loop for mixed, after encoding for face).
     let coldOpenEnd = 0;
@@ -1896,8 +1903,10 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       // memory in check on an 8 GB laptop.
       // Auto punch-in: your half reframes inside the long still stretches too.
       autoPunch = autoPunchIns({ settings, mode, total, log, events: plannedEvents({ scenes: timings, cutTimes: audio.cutTimes ?? [] }), starts: sentenceStarts(timings, wordsOf), moving: movingWindowsOf({ scenes: timings }) });
+      const video = audio.presenterFile ?? presenterAsset.path;
+      const head = frame.order === 'clipTop' && inside(headIn(db, sceneRange?.whole ?? sourcePackage), bars);
       const [presenterFile, clips] = await withX264Threads(threads, () => together(
-        () => presenter({ dir, settings, pkg, asset: presenterAsset, sourceFile: audio.presenterFile ?? presenterAsset.path, total, narrationWav: path.join(dir, 'narration.wav'), frame, faceAt: frame.faceAt, sceneStarts: timings.map((x) => x.start), ...(autoPunch.length ? { cutTimes: autoPunch } : {}), look: encodeLook }),
+        async () => presenter({ dir, settings, pkg, asset: presenterAsset, sourceFile: video, ...(head ? { faceY: framedBy(settings, pkg, ownFace(head, await displaySize(video))) } : {}), total, narrationWav: path.join(dir, 'narration.wav'), frame, faceAt: frame.faceAt, sceneStarts: timings.map((x) => x.start), ...(autoPunch.length ? { cutTimes: autoPunch } : {}), look: encodeLook }),
         () => mapLimit(encodes, Math.max(1, Math.min(2, slots - 1)), encodeOne),
       ));
       await alone(() => stage('split stack', { dir, presenterFile, clipFiles: clips, settings, frame, total }, stackSplit, 'video.mp4'));

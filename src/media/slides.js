@@ -9,6 +9,7 @@ import { truncate } from '../core/util.js';
 import { styleOfSettings, styleDefs, badgeSvg, badgeInk, tagSvg } from './card-style.js';
 import { wallSvg } from './wall-above.js';
 import { hisPlace, wallEnds } from '../../public/v5/features/edit/place.rule.js';
+import { seamUnder } from '../../public/v5/features/edit/over.shape.js';
 
 export const W = 1080;
 export const H = 1920;
@@ -53,23 +54,30 @@ export function layoutFrame(settings) {
  * platform's top icons, and you below with your face above the line where the platform's caption,
  * name and buttons start (they cover the bottom of the frame, which a face tolerates and a headline
  * does not). presY / clipY: where each part starts; faceAt: your face centre in your part (0–1).
+ * `head` (render.js splitFrameOf): with your head as it was measured the seam of "clipTop" goes up until the whole of it has
+ * room above that line, and the caption stands over the seam, not on it (over.shape.js seamUnder).
  */
-export function splitFrame(settings, order = settings.presenter.splitOrder ?? 'faceTop') {
+export function splitFrame(settings, order = settings.presenter.splitOrder ?? 'faceTop', head = null) {
   const sa = settings.production.safeArea;
   const cap = settings.production.captions;
-  const presH = Math.round(settings.presenter.presenterHeight / 2) * 2;
-  const clipH = H - presH;
   const capBlock = Math.round(cap.fontSize * 1.3 + 44);
   const halfCap = Math.round(capBlock / 2);
   const clipTop = order === 'clipTop';
+  const half = Math.round(settings.presenter.presenterHeight / 2) * 2;
+  const capRows = 2 * Math.round((cap.fontSize * 1.3) / 2) + 14; // of a caption over the seam (over-captions.js halfOf)
+  const under = clipTop && head ? seamUnder(head, { line: H - sa.bottom, lowest: H - half, cap: capRows, top: sa.top }) : null;
+  const presH = under ? H - under.seam : half;
+  const clipH = H - presH;
   const seamY = clipTop ? clipH : presH;
   // Clip-half content: under the seam caption and above the platform's caption (you on top), or under the
   // platform's top icons and above the seam caption (clip on top).
   const top = clipTop ? sa.top + 16 : halfCap + 22;
-  const contentBottom = clipTop ? clipH - halfCap - 22 : clipH - sa.bottom - 16;
+  const captionBottom = under ? seamY - 8 : seamY + halfCap;
+  const captionTop = under ? seamY - capRows : seamY - halfCap;
+  const contentBottom = clipTop ? captionTop - 22 : clipH - sa.bottom - 16;
   // Your face: 56 % down your part on top (clear of the top icons), else as high as needed for your chin to stay
   // above the platform's caption line (about 120 px under the face centre), a third down at most.
-  const faceAt = clipTop ? Math.min(0.42, Math.max(0.25, (H - sa.bottom - clipH - 120) / presH)) : FACE_SPLIT_AT;
+  const faceAt = under ? under.faceAt : clipTop ? Math.min(0.42, Math.max(0.25, (H - sa.bottom - clipH - 120) / presH)) : FACE_SPLIT_AT;
   return {
     split: true,
     order: clipTop ? 'clipTop' : 'faceTop',
@@ -80,15 +88,15 @@ export function splitFrame(settings, order = settings.presenter.splitOrder ?? 'f
     clipY: clipTop ? 0 : presH,
     faceAt: Math.round(faceAt * 1000) / 1000,
     // The soft dark band of a clip half where the seam caption sits over it (at its top, or at its bottom).
-    seamBand: Math.round((halfCap + 22) * 1.4),
+    seamBand: Math.round(((under ? capRows : halfCap) + 22) * 1.4),
     canvas: { w: W, h: clipH },
     x: sa.left,
     w: W - sa.left - sa.right,
     top,
     bottom: contentBottom - 40,
     sourceY: contentBottom - 6,
-    captionBottom: seamY + halfCap,
-    captionTop: seamY - halfCap,
+    captionBottom,
+    captionTop,
     captionMaxLines: 1,
     progressY: sa.top + 18,
   };

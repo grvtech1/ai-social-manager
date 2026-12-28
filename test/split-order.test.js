@@ -39,6 +39,22 @@ test('splitFrame: you on top is as before; the clip on top sits under the top ic
   assert.equal(splitFrame({ ...SETTINGS, presenter: { ...SETTINGS.presenter, splitOrder: 'clipTop' } }).order, 'clipTop');
 });
 
+test('splitFrame, the clip on top and his head measured: his whole head has room between the seam and the caption line of the platform', () => {
+  // as shares of his picture: hair and chin of a head that fills a third of it, of a small one and of one that comes close
+  for (const [name, headTop, faceY, neck, seam] of [['a third', 534, 768, 1119, 840], ['small', 600, 740, 900, 1100], ['close', 400, 760, 1200, 702]]) {
+    const f = splitFrame(SETTINGS, 'clipTop', { headTop: headTop / 1920, faceY: faceY / 1920, neck: neck / 1920 });
+    assert.deepEqual([f.seamY, f.clipH, f.presY, f.presH, f.canvas.h], [seam, seam, seam, 1920 - seam, seam], name);
+    const row = (y) => f.presY + f.faceAt * f.presH + y - faceY; // of his picture, in the frame
+    assert.ok(row(headTop) >= f.seamY + 23, `${name}: his hair at ${row(headTop)}, the seam at ${f.seamY}`);
+    if (name !== 'close') assert.ok(row(neck) <= 1920 - 470, `${name}: his chin at ${row(neck)}`);
+    assert.ok(f.captionBottom < f.seamY && f.bottom + 40 <= f.captionTop && f.top === 236, `${name}: the caption is over the seam, the clip's content over the caption`);
+    assert.ok(f.bottom - f.top >= 300, `${name}: ${f.bottom - f.top} rows for the clip`);
+  }
+  const head = { headTop: 0.28, faceY: 0.4, neck: 0.58 };
+  assert.deepEqual(splitFrame(SETTINGS, 'faceTop', head), splitFrame(SETTINGS, 'faceTop'), 'you on top: as before');
+  assert.deepEqual(splitFrame(SETTINGS, 'clipTop', null), splitFrame(SETTINGS, 'clipTop'), 'nobody measured him: as before');
+});
+
 test('pageFrameFor: a page card in a clip half on top gets the clear band under the top icons', () => {
   const below = pageFrameFor(SETTINGS, { full: false });
   const above = pageFrameFor(SETTINGS, { full: false, order: 'clipTop' });
