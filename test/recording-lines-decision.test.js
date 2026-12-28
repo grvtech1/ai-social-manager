@@ -85,7 +85,7 @@ test('what nobody understood: kept it plays at its place, left out it is not ask
 test('the command refuses as a whole when the video would lose its last sentence', () => {
   const project = createEditProject(withDelivery(asked()));
   const ids = project.package.takePlan.lines.map((l) => l.id);
-  assert.throws(() => many(project, ids, 'drop'), (e) => e.status === 422 && e.message === 'This is the last sentence of your video.');
+  assert.throws(() => many(project, ids, 'drop'), (e) => e.status === 422 && e.message === 'Your video needs at least one sentence. Put another one back first, or cut fewer.');
   assert.ok(project.package.takePlan.lines.every((l) => l.status === 'kept'));
   assert.throws(() => parseEditorCommand({ type: 'lines.decision', lineIds: [], decision: 'drop' }), (e) => e.status === 422);
   assert.throws(() => parseEditorCommand({ type: 'lines.decision', lineIds: Array.from({ length: 201 }, (_, i) => `l${i}`), decision: null }), (e) => e.status === 422);

@@ -37,10 +37,10 @@ test('the only sentence of a point: cut in his draft, one Undo brings it back', 
 test('the last sentence of the video stays, with one plain sentence; a change that would take it is not made at all', () => {
   const v = recorded();
   const all = v.draft().project.package.takePlan.lines.map((l) => l.id);
-  assert.deepEqual(refusal(() => v.cut(...all)), { status: 422, message: 'This is the last sentence of your video.', details: { rule: 'lastSentence' } });
+  assert.deepEqual(refusal(() => v.cut(...all)), { status: 422, message: 'Your video needs at least one sentence. Put another one back first, or cut fewer.', details: { rule: 'lastSentence' } });
   assert.ok(status(v.draft().project.package).every((s) => s === 'kept'), 'nothing half cut');
   v.cut(...all.slice(1));
-  assert.equal(refusal(() => v.send({ type: 'line.decision', lineId: all[0], decision: 'drop' })).message, 'This is the last sentence of your video.');
+  assert.equal(refusal(() => v.send({ type: 'line.decision', lineId: all[0], decision: 'drop' })).message, 'Your video needs at least one sentence. Put another one back first, or cut fewer.');
   const batch = refusal(() => commandsEditorDraft(v.db, v.id, { commands: [{ type: 'words.cut', takeId: v.draft().project.package.takePlan.lines[0].takeId, ranges: [{ firstWord: 0, lastWord: 1 }], cut: true }, { type: 'line.decision', lineId: all[0], decision: 'drop' }], by: 'owner', expectedRev: v.draft().rev }));
   assert.equal(batch.details.cause.rule, 'lastSentence');
   assert.equal(v.draft().project.package.takePlan.wordCuts, undefined);
