@@ -3,7 +3,7 @@
 import { withHisTakes } from '../content/editor-source.js';
 import { parseJson } from '../core/util.js';
 import { layoutAwareApprovedKey } from '../moves/index.js';
-import { placeOf } from '../../public/v5/features/edit/place.rule.js';
+import { placeOf, withStamp } from '../../public/v5/features/edit/place.rule.js';
 import { aboveHim } from './above-him.js';
 import { insertDrawState } from './insert-overlay.js';
 import { lookOf } from './look.js';
@@ -53,15 +53,15 @@ const willCutOut = (pkg) => (pkg.presenter?.background === 'studio' || lookOf(pk
 const inside = (head, bars) => (bars && head ? Object.fromEntries(Object.entries(head).map(([k, y]) => [k, (y * bars.ih - bars.y) / bars.h])) : head);
 
 /**
- * { above: what the whole video plans above him (place.rule.js NOTHING_ABOVE), head, at(size, { cutOut, bars }) }: at() is his place for his picture of
- * iw x ih (his joined takes), with `faceY`, the height of that picture he is framed by. `print`: as if a print of his stood above him.
+ * { above: what the whole video plans above him (place.rule.js NOTHING_ABOVE), head, at(size, { cutOut, bars, stamp }) }: at() is his place for his picture of
+ * iw x ih (his joined takes), with `faceY`, the height of that picture he is framed by. `stamp`: as if a stamp over his words came to it. `print`: as if a print of his stood above him.
  */
 export function placing({ db, settings, version, pkg: saved, print }) {
   const pkg = withHisTakes(saved);
   const cards = insertDrawState({ db, settings, version, pkg, clip: null }) !== null || layoutAwareApprovedKey(db, version.id, true) !== null;
   const above = { ...aboveHim({ db, settings, pkg, cards, print }), cutOut: willCutOut(pkg) };
   const head = headIn(db, pkg);
-  return { above, head, at: (size = JOINED, { cutOut, bars = null } = {}) => placeOf({ settings, pkg, known: { above, head: inside(head, bars) }, size, cutOut }) };
+  return { above, head, at: (size = JOINED, { cutOut, bars = null, stamp = false } = {}) => placeOf({ settings, pkg, known: { above: stamp ? withStamp(above) : above, head: inside(head, bars) }, size, cutOut }) };
 }
 
 /**

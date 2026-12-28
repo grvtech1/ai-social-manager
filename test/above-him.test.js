@@ -6,7 +6,9 @@ import { freshDb, settingsFor } from './helpers.js';
 import { aboveHim } from '../src/media/above-him.js';
 import { leastBeatZone } from '../src/media/beats.js';
 import { hookBoxSvg } from '../src/media/slides.js';
-import { hisPlace, standsLow } from '../public/v5/features/edit/place.rule.js';
+import { hisPlace, NOTHING_ABOVE, standsLow, withStamp } from '../public/v5/features/edit/place.rule.js';
+import { placeStamp, stampSize } from '../src/footage-fx/core/stamp.js';
+import stamp from '../src/footage-fx/recipes/stamp.js';
 
 const scene = (id, over = {}) => ({ id, role: 'explanation', narration: 'Aaj ki baat bilkul seedhi hai.', visual: { type: 'title', headline: 'A long headline that is no pop-up at all' }, claimIds: [], layout: 'face', ...over });
 const HOOK = scene('hook', { role: 'hook' });
@@ -60,6 +62,24 @@ test('a print of his own file above his head needs 300 px; a file in the upper h
   assert.equal(above([scene('p1')], file('print')).hair, 260 + 300 + 30);
   assert.equal(above([scene('p1')], file('above')).hair, 0);
   assert.equal(above([scene('p1')], file('full')).hair, 0);
+});
+
+test('a stamp on his words counts while the video draws effects; at the row it asks for, the engine has a place for every stamp', () => {
+  const scenes = [scene('p1')];
+  const effects = [{ id: 'fx_1', effect: 'stamp', params: {} }];
+  const db = freshDb();
+  const ask = (production) => aboveHim({ db, settings: settingsFor(db, { production }), pkg: video(scenes, { editSettings: { effects } }) });
+  assert.deepEqual(ask({ footageEffects: true }), { cards: false, title: false, zone: 0, hair: withStamp(NOTHING_ABOVE).hair, stamp: true });
+  assert.equal(ask({ footageEffects: false }).hair, 0);
+  assert.equal(above(scenes, { editSettings: { effects: [{ id: 'fx_1', effect: 'zoom', params: {} }] } }).hair, 0);
+
+  const { hair } = withStamp(NOTHING_ABOVE);
+  const lean = stamp.tracks[0].lean * 1.3; // compile-paper.js: 0.7 to 1.3 of it, to either side
+  const him = (row) => ({ boxes: [{ x: 290, y: row, w: 500, h: 500 }, { x: 0, y: row + 500, w: 1080, h: 1920 }] });
+  const lands = (row) => Object.values(stamp.controls.size.options).flatMap((size) => Array.from({ length: stamp.controls.word.max }, (_, n) => [lean, -lean].map((turn) => (
+    placeStamp(stampSize('W'.repeat(n + 1), size * 0.72), turn, { face: { x: 0.5, y: (row + 225) / 1920 }, him: him(row), seed: 0 })))).flat());
+  assert.ok(lands(hair).every(Boolean), 'over his hair, whatever its word and size');
+  assert.ok(lands(hair - 20).some((at) => !at), 'and he is not moved further than that');
 });
 
 test('his own measured takes, a title and a number: he stays where he filmed himself', () => {

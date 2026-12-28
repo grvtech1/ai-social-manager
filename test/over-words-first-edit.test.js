@@ -57,6 +57,7 @@ test('the player has him where the finished video will have him before anything 
   const seen = () => forScreen(db, id, getEditorDraft(db, id));
   const before = seen().hisPlace;
   assert.equal(before.measured, true);
+  assert.deepEqual([before.stamped.hairAt, before.stamped.shift], [490, 160], 'and where he comes to when a stamp is put over his hair');
   commandEditorDraft(db, id, draft.rev, { ...set(wordsOf(lines[1])), file: over('ast_pic', { place: 'print' }) });
   const { hisPlace, captionFace } = seen();
   assert.equal(hisPlace.shift, 260);

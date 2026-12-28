@@ -150,13 +150,13 @@ export function projectedCaptionPackage(pkg, asset, total, { log = () => {}, pre
 
 /**
  * The draft with what each of its sentences shows on screen (`captionLines`), for a video joined sentence by sentence, where his face stands for them (`captionFace`),
- * and where the finished video has him, for the player (`hisPlace`: place.rule.js hisPlace, null for a video that is not built round his face).
+ * and where the finished video has him, for the player (`hisPlace`: place.rule.js hisPlace, and `stamped`, the same once a stamp is put over his words; null for a video that is not built round his face).
  */
 function withCaptionLines(db, contentId, draft) {
   const [pkg, settings] = [draft.project.package, getSettings(db)];
   const captionLines = captionLinesOf(db, pkg);
   const his = ['face', 'mixed'].includes(chooseLayout(db, settings, withHisTakes(pkg))) ? placing({ db, settings, version: currentVersion(db, contentId), pkg }) : null;
-  return { ...draft, ...(captionLines ? { captionLines } : {}), captionFace: captionFace(db, settings, contentId, pkg, his), hisPlace: his?.at() ?? null };
+  return { ...draft, ...(captionLines ? { captionLines } : {}), captionFace: captionFace(db, settings, contentId, pkg, his), hisPlace: his && { ...his.at(), stamped: his.at(undefined, { stamp: true }) } };
 }
 
 /** An editor route's answer for a screen: a draft, or an answer that holds one (`{ draft, ... }`), with the shown caption list and lines. Anything else as it is. */

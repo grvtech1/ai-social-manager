@@ -126,10 +126,11 @@ const overlaps = (a, b) => a.startFrame < b.startFrame + b.frames && b.startFram
 
 /**
  * { parts, notes, clip, words, map, place }: what the video will draw for `effects` (stored effects of the draft, or with a
- * candidate added). input = { doc, clock, pkg, settings, place (his, in the finished video), pageData (by asset id, fx.page.model.js) }.
+ * candidate added). input = { doc, clock, pkg, settings, place (his, in the finished video, and place.stamped: with a stamp in it), pageData (by asset id, fx.page.model.js) }.
  * engine = { planFootage(input, registry), effects } from core/plan.js and core/effects.js.
  */
-export function previewPlan(engine, { doc, clock, pkg, settings, place = null, pageData = {}, pageFailed, outlines = {} }, effects) {
+export function previewPlan(engine, { doc, clock, pkg, settings, place: his = null, pageData = {}, pageFailed, outlines = {} }, effects) {
+  const place = (effects.some((e) => e.effect === 'stamp') && his?.stamped) || his;
   const kept = keptWords(doc, clock);
   const words = planWords(doc, kept, pkg);
   const total = clock.end;

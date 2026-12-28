@@ -1,12 +1,13 @@
 // What a face-first video plans above his head, worked out from its package before anything is encoded: the finished video, a quick look, one section of it and
 // the player are all given the same answer, and so the same place for him (place.rule.js hisPlace).
+import { effectsOf } from '../content/edit-effects.js';
 import { fileInserts } from '../content/edit-inserts.js';
 import { hookLineOf } from '../qc/hook.js';
 import { leastBeatZone, sceneBeats } from './beats.js';
 import { insertCardBox } from './insert-overlay.js';
 import { CARD_VISUALS, clipSourceFor, opensWithFace, sceneLayouts } from './render.js';
 import { hookBoxSvg, hookRoom } from './slides.js';
-import { HAIR_GAP } from '../../public/v5/features/edit/place.rule.js';
+import { HAIR_GAP, withStamp } from '../../public/v5/features/edit/place.rule.js';
 
 /** The room a print of his own file needs above his head. */
 export const PRINT_ROOM = 300;
@@ -30,8 +31,8 @@ function leastZone(scene, w) {
 
 /**
  * { cards, title, hair, zone }: whether cards lie above him (`cards`: some that its points do not name), whether it opens with a title, the row his hair has to
- * stay under for the title, the pop-ups and his prints at their smallest (0: nothing is there), and the height the pop-ups and prints need. `print`: whether a print
- * of his stands there.
+ * stay under for the title, the pop-ups, his prints and a stamp at their smallest (0: nothing is there), and the height the pop-ups and prints need. `print`: whether
+ * a print of his stands there.
  */
 export function aboveHim({ db, settings, pkg, cards = false, print = fileInserts(pkg).some((insert) => insert.file.place === 'print') }) {
   const layouts = sceneLayouts(db, settings, pkg);
@@ -43,5 +44,6 @@ export function aboveHim({ db, settings, pkg, cards = false, print = fileInserts
     title ? hookBoxSvg(hookLineOf(pkg), 0).h - hookRoom(settings, 0) : 0,
     zone ? box.y + zone + HAIR_GAP : 0,
   );
-  return { cards: cards || over.includes('cards'), title, hair, zone };
+  const above = { cards: cards || over.includes('cards'), title, hair, zone };
+  return settings.production.footageEffects && effectsOf(pkg).some((e) => e.effect === 'stamp') ? withStamp(above) : above;
 }

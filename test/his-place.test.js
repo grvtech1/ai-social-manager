@@ -2,7 +2,7 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CARDS_AT, facePlacement, framedBy, hisPlace, NOTHING_ABOVE, ownFace, standsLow } from '../public/v5/features/edit/place.rule.js';
+import { CARDS_AT, facePlacement, framedBy, hisPlace, NOTHING_ABOVE, ownFace, standsLow, withStamp } from '../public/v5/features/edit/place.rule.js';
 
 const PORTRAIT = { iw: 1080, ih: 1920 };
 const LANDSCAPE = { iw: 1920, ih: 1080 };
@@ -69,6 +69,14 @@ test('his place is not moved by a guess: when nobody measured his head, only a f
   }
   assert.equal(guessed(0.4, NOTHING_ABOVE).neckAt, null, 'and no neck is made up');
   assert.ok(Math.abs(guessed(0.4, CARD).hairAt - (CARDS_AT * 1920 - 330)) <= 1, 'with cards the head is taken to be where it always was');
+});
+
+test('a stamp over his words: he comes down until its smallest slip lies over his hair; where nobody measured his head it keeps the low place, for it cannot get out of his way', () => {
+  const STAMP = withStamp(NOTHING_ABOVE);
+  assert.deepEqual(shifts(PORTRAIT, STAMP), [210, 114, 0, 0, 0, 0, 0]);
+  assert.equal(at(PORTRAIT, 0.3, withStamp({ ...TITLE, hair: 600 })).hairAt, 600, 'what needs more room keeps it');
+  assert.equal(at(PORTRAIT, 0.4, STAMP, null).shift, at(PORTRAIT, 0.4, CARD).shift);
+  assert.equal(at(PORTRAIT, 0.4, withStamp(CARD)).shift, at(PORTRAIT, 0.4, CARD).shift);
 });
 
 test('a picture taller than the video is cut as the player cuts it; a low face comes up, a missing pixel is first taken from the cut', () => {
