@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { paths } from '../src/config.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { createHandlers } from '../src/jobs/handlers.js';
@@ -86,6 +87,26 @@ test('a video that has gone since: the backup without it cannot bring it back, a
   assert.match(drill.problem, /1 video/);
   assert.doesNotMatch(drill.problem, /vault/, 'there is no other copy to send him to');
   await assert.rejects(stageRestore(named(made)), /1 video/);
+});
+
+test('a small file that should be in it and is not, or is another one: the check says so, though this laptop has it', async (t) => {
+  const { db, photo } = withFiles(t);
+  db.run("UPDATE assets SET sha256 = ? WHERE id = 'ast_floorphoto'", createHash('sha256').update(fs.readFileSync(photo)).digest('hex'));
+  const made = await createBackup(db, { statfs: free(TIGHT) });
+  assert.equal((await verifyBackup(named(made))).ok, true);
+  const spoiled = async (change) => {
+    const dir = fs.mkdtempSync(path.join(paths.tmp, 'spoil-'));
+    await runBinary(TAR, ['-xzf', made.file, '-C', dir]);
+    change(path.join(dir, 'uploads', path.basename(photo)));
+    await runBinary(TAR, ['-czf', made.file, '-C', dir, '.']);
+    fs.rmSync(dir, { recursive: true, force: true });
+    return verifyBackup(named(made));
+  };
+  const other = await spoiled((file) => fs.writeFileSync(file, 'another picture'));
+  assert.deepEqual([other.ok, other.changedUploads], [false, 1], JSON.stringify(other));
+  const lost = await spoiled((file) => fs.rmSync(file));
+  assert.deepEqual([lost.ok, lost.missingUploads], [false, 1]);
+  assert.match(lost.problem, /^1 upload is missing/);
 });
 
 test('the daily run, his press and the page say the same words', async (t) => {

@@ -281,19 +281,21 @@ async function inspectUnpacked(dir) {
     const integrity = snapshot.prepare('PRAGMA integrity_check').all().map((r) => Object.values(r)[0]).join('; ');
     const count = (table) => snapshot.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
     const holds = { contentItems: count('content_items'), versions: count('content_versions'), assets: count('assets'), posts: count('posts') };
-    const places = [...(databaseOnly ? [paths.uploads] : []), ...(databaseOnly && !noVideos ? [] : [path.join(dir, 'uploads')])];
-    let missingUploads = 0, changedUploads = 0;
+    // What this archive holds itself; the rest has to be on this laptop.
+    const packed = (relative) => !databaseOnly || (noVideos && withoutVideos(path.join(paths.uploads, relative)));
+    let missingUploads = 0, changedUploads = 0, lost = 0;
     for (const a of assetMap(dir, snapshot)) {
       if (a.cache) continue;
-      const file = a.relative ? places.map((place) => path.join(place, a.relative)).find((f) => fs.existsSync(f) && fs.statSync(f).isFile()) : null;
-      if (!file) { missingUploads++; continue; }
+      const own = Boolean(a.relative) && packed(a.relative);
+      const file = a.relative ? path.join(own ? path.join(dir, 'uploads') : paths.uploads, a.relative) : null;
+      if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) { missingUploads++; if (own) lost++; continue; }
       // The live uploads are not part of a database-only backup: they are not hashed against it.
-      if (!databaseOnly && a.sha256 && await sha256File(file) !== a.sha256) changedUploads++;
+      if (own && a.sha256 && await sha256File(file) !== a.sha256) changedUploads++;
     }
     const damaged = integrity !== 'ok';
-    const missingText = noVideos
+    const missingText = noVideos && !lost
       ? `${missingUploads} video${missingUploads === 1 ? '' : 's'} this backup was saved without ${missingUploads === 1 ? 'is' : 'are'} not on this laptop any more. Choose another backup`
-      : databaseOnly
+      : databaseOnly && !lost
       ? `${missingUploads} upload${missingUploads === 1 ? '' : 's'} this database-only backup names ${missingUploads === 1 ? 'is' : 'are'} not on this laptop: restore from the vault in your backup folder instead (it has them)`
       : `${missingUploads} upload${missingUploads === 1 ? ' is' : 's are'} missing or unresolved`;
     const problem = damaged ? `The database is damaged (${integrity.slice(0, 200)})` : missingUploads ? missingText : changedUploads ? `${changedUploads} upload(s) failed their file hash check` : null;
