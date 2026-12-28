@@ -12,6 +12,7 @@ import { getEditorDraft } from '../src/content/edit-drafts.js';
 import { renderEditorWindowPreview, windowRequest } from '../src/content/editor-window-preview.js';
 import { addVersion, currentVersion } from '../src/content/store.js';
 import { overRuns, slideOf } from '../src/media/over-draw.js';
+import { holdOf, slideAt } from '../public/v5/features/edit/over.shape.js';
 import { slideIn } from '../public/v5/features/edit/over.stage.model.js';
 import { handEdit, windowFixture } from './editor-window-fixture.js';
 import { addFile, over } from './over-words-fixture.js';
@@ -43,11 +44,14 @@ function fixture(inserts = () => []) {
   return f;
 }
 
-/** Makes the section with stubs; returns what the render was given. */
-async function section(f, { from = FROM, length = LENGTH } = {}) {
+/** Makes the section with stubs; returns what the render was given. `early`: his third sentence, to frame 360, ends so many frames before its cut does. */
+async function section(f, { from = FROM, length = LENGTH, early = 0 } = {}) {
   const given = [];
   const deps = {
-    plan: async () => planned(f),
+    plan: async () => {
+      const { edit, ...rest } = planned(f);
+      return { ...rest, edit: { ...edit, lines: edit.lines.map((l) => (l.id === 'ctx:2' ? { ...l, end: l.end - early / 30 } : l)) } };
+    },
     match: async () => ({ nudged: { gain: 1, du: 0, dv: 0, db: 0 } }),
     join: async (args) => { fs.writeFileSync(args.out, 'window join'); return { file: args.out, seconds: 5, matched: {}, batches: 1 }; },
     render: async (args) => {
@@ -115,6 +119,40 @@ test('a file above him comes in and goes in a section as in the finished video: 
     const { segments } = JSON.parse(given.presenterOverride.meta_json).joinedFrom;
     assert.deepEqual(ways({ ...geometry, segments }, given.packageHint.editSettings.inserts, given.sceneRange.around), those.map((n) => whole[n]), `from second ${from}`);
   }
+});
+
+test('a section that ends a few frames before a file above him does: it goes as far as it has gone in the finished video by then, and so does its caption', async () => {
+  const f = fixture((x) => [insert(x.takeB, 3, 5, over('ast_long', { place: 'above' }))]); // frames 300 to 360
+  const { geometry } = planned(f);
+  const { runs } = overRuns(geometry, getEditorDraft(f.db, f.item.id).project.package.editSettings.inserts);
+  const whole = slideOf(runs[0], { startsAt: 0, total: 450, runs });
+  for (const early of [0, 1, 3, 8, 12]) {
+    const { given } = await section(f, { early });
+    const { segments } = JSON.parse(given.presenterOverride.meta_json).joinedFrom;
+    const { around } = given.sceneRange;
+    const [run] = overRuns({ ...geometry, segments }, given.packageHint.editSettings.inserts).runs;
+    assert.equal(run.to + around.startsAt, 360 - early, 'the section ends so early');
+    const frames = run.to - run.from;
+    const slide = slideOf(run, around);
+    for (let k = 0; k < frames; k += 1) assert.equal(slideAt(k, frames, slide), slideAt(k, 60, whole), `${early} frames early: frame ${k}`);
+    assert.equal(Math.round(30 * holdOf(frames, slide)[1]), Math.max(0, 6 - early), `${early} frames early: the frames without a caption`);
+  }
+});
+
+test('a file far away in the video that gets other words does not make the section again; one that comes to touch a file in it does', async () => {
+  const f = fixture();
+  const keyWith = async (...others) => {
+    const { package: pkg } = currentVersion(f.db, f.item.id);
+    const inserts = [insert(f.takeA, 8, 10, over('ast_pic', { place: 'above' })), ...others]; // the first: frames 180 to 240, the end of the section
+    addVersion(f.db, f.item.id, { ...pkg, editSettings: { ...pkg.editSettings, inserts } }, { createdBy: 'test' });
+    f.db.run('DELETE FROM edit_drafts WHERE content_id = ?', f.item.id);
+    f.rev = getEditorDraft(f.db, f.item.id).rev;
+    return (await section(f, { from: 5, length: 5 })).made.key;
+  };
+  const clip = (takeId, from, to) => insert(takeId, from, to, over('ast_long', { place: 'above' }));
+  const before = await keyWith(clip(f.takeA, 14, 15));
+  assert.equal(await keyWith(clip(f.takeA, 15, 16)), before);
+  assert.notEqual(await keyWith(clip(f.takeB, 1, 3)), before);
 });
 
 test('the section is made again when what stands over his words changes, and only then', async () => {

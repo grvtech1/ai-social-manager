@@ -13,14 +13,15 @@ import { latestRender } from '../content/store.js';
 import { insertSpans } from '../edit/insert-spans.js';
 import { cardsAllowed, clipGeometry, outsideSplit } from './insert-overlay.js';
 import { encodeOver, shownSize } from './over-piece.js';
-import { holdOf, seamFor } from '../../public/v5/features/edit/over.shape.js';
+import { holdOf, seamFor, SLIDE } from '../../public/v5/features/edit/over.shape.js';
 
 const FPS = 30;
 const EPS = 1e-6;
 // Change this when a piece looks different or lies on other frames: a render made before is then made again.
 // v2 (28 Dec): a picture too tall for the half above him goes down once at full width.
 // v3 (28 Dec): above him it ends where his whole head and the caption have room (over.shape.js seamFor), and it comes in and goes in a third of a second.
-export const OVER_DRAW_VERSION = 3;
+// v4 (28 Dec): beside a very big head no second piece of his head stands.
+export const OVER_DRAW_VERSION = 4;
 /** The seconds at the start of the video that stay with him. */
 export const OPENING_SECONDS = 1;
 // The most frames of a cut's own pause that a picture may take, so that it arrives and leaves on the cut (cut.js: lead 0.03 s, tail up to 0.25 s).
@@ -165,11 +166,17 @@ const r3 = (x) => Math.round(x * 1000) / 1000;
 /**
  * Whether the file of a run above him comes in and goes: not where another file touches it, at the ends of the video, or where the section shows only a part of it.
  * All of that is asked of the whole video, `around`: { startsAt, total, runs }, the frame this render starts at in it, its frames and its runs (editor-window-preview.js).
+ * `rest`: how many frames of it come after a section that ends in its last ones.
  */
 export function slideOf({ from, to, skip, of, insert }, { startsAt, total, runs }) {
-  const before = skip + (insert.file.before ?? 0);
-  const [first, end] = [from + startsAt, to + startsAt];
-  return { arrives: first > 0 && before === 0 && !runs.some((r) => r.to === first), leaves: end < total && before + to - from >= (insert.file.of ?? of) && !runs.some((r) => r.from === end) };
+  const before = insert.file.before ?? 0;
+  const rest = Math.max(0, (insert.file.of ?? of) - before - of);
+  const [first, end] = [from + startsAt, to + startsAt + rest];
+  return {
+    arrives: first > 0 && before + skip === 0 && !runs.some((r) => r.to === first),
+    leaves: skip + to - from >= of && rest < SLIDE && end < total && !runs.some((r) => r.from === end),
+    ...(rest ? { rest } : {}),
+  };
 }
 
 /**

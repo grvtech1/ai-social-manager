@@ -164,10 +164,10 @@ test('as a print: he is the same picture beside it, in step, and the file hangs 
   near(await shown(out, PHONE, 540, zone.y + 16), 'its paper edge', PAPER, 14);
 });
 
-/** His whole picture, as the presenter encode makes it: here plain green, with a made-up head (one block) if its rows are given. */
-async function himself(dir, seconds, head = null, wall = GREEN) {
+/** His whole picture, as the presenter encode makes it: here plain green, with a made-up head (one block, `wide`) if its rows are given. */
+async function himself(dir, seconds, head = null, wall = GREEN, wide = 400) {
   const [hair, chin] = head ?? [0, 0];
-  const pic = await svg(dir, 'him.png', 1080, 1920, `<rect width="1080" height="1920" fill="rgb(${wall})"/><rect x="340" y="${hair}" width="400" height="${chin - hair}" fill="rgb(${HEAD})"/>`);
+  const pic = await svg(dir, 'him.png', 1080, 1920, `<rect width="1080" height="1920" fill="rgb(${wall})"/><rect x="${540 - wide / 2}" y="${hair}" width="${wide}" height="${chin - hair}" fill="rgb(${HEAD})"/>`);
   const him = path.join(dir, 'him.mp4');
   await ffmpeg(['-loop', '1', '-i', pic, '-t', String(seconds), '-r', '30', '-vf', 'scale=out_range=tv:out_color_matrix=bt709,format=yuv420p', '-c:v', 'libx264', '-preset', 'superfast', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', him]);
   return him;
@@ -235,6 +235,15 @@ test('above him, a head that makes him smaller: the wall at his sides has its ow
   }
 });
 
+test('above him, a head that makes him much smaller: beside him his wall goes on, never a second piece of his head', { skip }, async (t) => {
+  const dir = folder(t);
+  const file = await svg(dir, 'file.png', 1920, 1080, `<rect width="1920" height="1080" fill="rgb(${RED})"/>`);
+  const head = [300, 1500];
+  const out = await piece(dir, { file, place: 'above', him: await himself(dir, 1, head, GREEN, 840), half: halfOf(settings, { hairAt: head[0], neckAt: head[1] }) });
+  const { buf } = await read(dir, out);
+  for (const x of [0, 30, 60, 990, 1020, 1050]) for (let y = 1200; y < 1900; y += 60) near(colourIn(buf, 5, { x, y, w: 30, h: 30 }), `at ${x}, ${y}`, GREEN, 10);
+});
+
 test('the rows of the caption go softly from the colour above to the colour below, without a hard edge', { skip }, async (t) => {
   const dir = folder(t);
   const file = await svg(dir, 'two.png', 1600, 1000, '<rect width="1600" height="1000" fill="#207040"/><rect y="560" width="1600" height="440" fill="#e0a020"/>');
@@ -260,6 +269,10 @@ test('above him the picture comes in while he moves down and goes again while he
     return at;
   });
   hair.forEach((row, k) => assert.ok(Math.abs(row - (534 + y * slideAt(k, frames, { arrives: true, leaves: true }))) <= 12, `frame ${k}: his hair at ${row}`));
+  // a section that ends 3 frames before the picture: the same frames
+  const early = await piece(dir, { out: 'over_1.mp4', file, place: 'above', him: path.join(dir, 'him.mp4'), frames: frames - 3, slide: { arrives: true, leaves: true, rest: 3 } });
+  const cut = await read(dir, early);
+  for (const k of [0, 5, 20, frames - 8, frames - 5, frames - 4]) near(colourIn(cut.buf, k, { x: 510, y: 540, w: 60, h: 6 }), `frame ${k} of a section`, colourIn(buf, k, { x: 510, y: 540, w: 60, h: 6 }), 12);
   assert.ok(hair[0] > 534 && hair[SLIDE - 1] === hair[SLIDE] && hair.at(-1) > 520, `${hair}`);
 });
 

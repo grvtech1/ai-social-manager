@@ -23,7 +23,7 @@ import { PREVIEW, previewSettings, renderContent, sceneLayouts } from '../media/
 import { placing } from '../media/his-place.js';
 import { insertDrawState } from '../media/insert-overlay.js';
 import { fileInserts } from './edit-inserts.js';
-import { overRuns, overState, playedBy } from '../media/over-draw.js';
+import { overRuns, overState, playedBy, slideOf } from '../media/over-draw.js';
 import { parseTranscript, savedTranscript } from '../media/transcript.js';
 import { TRANSCRIPT_CLOCK } from '../cloud/asr-kaggle.js';
 import { FPS } from '../edit/cut.js';
@@ -288,7 +288,9 @@ export async function renderEditorWindowPreview({ db, secrets, settings, content
   const { above, head } = placing({ db, settings, version: currentVersion(db, contentId), pkg });
   // the whole video a file above him comes in and goes in (over-draw.js slideOf)
   const around = over && geometry ? { startsAt: win.f0, total: edit.segments.reduce((n, s) => n + s.frames, 0), runs: overRuns(geometry, fileInserts(pkg)).runs.map(({ from, to }) => ({ from, to })) } : null;
-  const key = windowKey({ win, part, mini, edit, takeRows, settings, cards, over, around, place: { above, head } });
+  // of the files outside the section only what they change in it
+  const slides = around && overRuns(onWindow, fileInserts(mini.pkg)).runs.filter((run) => run.insert.file.place === 'above').map((run) => slideOf(run, around));
+  const key = windowKey({ win, part, mini, edit, takeRows, settings, cards, over, around: slides, place: { above, head } });
   const kept = readKept(contentId);
   if (kept?.key === key) {
     rememberRequest(contentId, requestKey);

@@ -8,7 +8,7 @@ import { CLIP, LAY, PICTURE } from './v5-over-fixture.js';
 const [NETWORK, NOT_SUPPORTED] = [2, 4]; // MediaError
 
 /** The player at `second` with his clip (or another file) over seconds 1 to 3, every element it makes for a file, and what is written on the canvas. */
-function player(item = CLIP, { second = 2, ...over } = {}) {
+function player(item = CLIP, { second = 2, lay = LAY, ...over } = {}) {
   const made = [];
   const pictures = []; // [what, ...where from and to] of each drawImage
   const drawn = []; // ['fillText' | 'roundRect', ...]
@@ -32,7 +32,7 @@ function player(item = CLIP, { second = 2, ...over } = {}) {
     win: { document: { createElement: element } }, onTrouble: (id, what) => said.push([id, what]),
   });
   const one = { key: 'k1', item, start: 0, place: 'full', from: 1, to: 3, skip: 0, of: (over.to ?? 3) - (over.from ?? 1), ...over };
-  stage.show({ list: [one], lay: LAY, outputAt: (t) => t });
+  stage.show({ list: [one], lay, outputAt: (t) => t });
   return { made, said, stage, drawn, pictures, pills, ink };
 }
 const plays = (el) => { Object.assign(el, { readyState: 4, videoWidth: 1080, videoHeight: 1920 }); el.emit('loadeddata'); };
@@ -84,6 +84,21 @@ test('a picture too tall for the half above him is as wide as the video there, a
   assert.ok(short.rows[0] > 0 && short.rows[0] < 20 && short.rows[1] < 728 && !short.wash, `its top, growing slowly: ${short.rows}`);
   assert.equal(above(4.5, 8, { ...PICTURE, ai: true }).wash, true, 'one made with AI is shown whole');
   assert.equal(above(4.5, 8, CLIP).wash, true, 'a clip too');
+});
+
+test('above him, a head that makes him much smaller: at his sides the outermost column of his picture goes on, as in the video', () => {
+  /** What is drawn of him when his chin is in this row. */
+  const drawnOf = (chin) => {
+    const page = player({ ...PICTURE }, { place: 'above', lay: { ...LAY, half: { ...LAY.half, hair: 300, chin } } });
+    seen(page.made[0]);
+    return page.pictures.filter(([what]) => what.videoWidth === 1080);
+  };
+  const his = drawnOf(1500);
+  const sides = his.filter(([, , , sw]) => sw === 1);
+  assert.deepEqual(sides.map(([, sx]) => sx), [0, 1079]);
+  assert.ok(sides[0][5] <= 0 && sides[1][5] + sides[1][7] >= 1080, 'out to the edges of the frame');
+  assert.equal(his.length, 3, 'and he himself once');
+  assert.deepEqual(drawnOf(1100).map(([, , , sw]) => sw), [1080, 1080, 1080], 'a little smaller: his picture mirrored');
 });
 
 test('the site of a web page is written on it, as wide as the video writes it; a file without such words has none', () => {

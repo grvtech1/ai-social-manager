@@ -83,6 +83,8 @@ export function sizeAt(scale) {
 }
 /** From so many free columns on the wall in them is soft; a narrower strip is only mirrored. */
 export const SOFT_SIDE = 12;
+/** Up to so many free columns the wall in them is his picture mirrored; in wider ones his head would stand again (made smaller it is always some 750 rows tall), so there its outermost column goes on. */
+export const MIRROR_SIDE = 100;
 
 /** Where a file that is shown whole stands in the `up` rows above the caption: at the width of the video if it can, right over the caption. */
 export function boxAbove({ iw, ih }, up) {
@@ -90,15 +92,18 @@ export function boxAbove({ iw, ih }, up) {
   return { x: 0, y: up - MARGIN - h, w: W, h };
 }
 
-/** How far it has come in at frame k of the `frames` it stands: 0 to 1 (there). `arrives`, `leaves`: false where another picture touches it or the video ends. */
-export function slideAt(k, frames, { arrives, leaves }) {
-  if (frames < 3 * SLIDE) return 1;
-  const part = Math.min(1, arrives ? (k + 1) / SLIDE : 1, leaves ? (frames - k) / SLIDE : 1);
+/**
+ * How far it has come in at frame k of the `frames` it stands: 0 to 1 (there). `arrives`, `leaves`: false where another picture touches it or the video ends.
+ * `rest`: how many frames of it come after a section that ends before it does.
+ */
+export function slideAt(k, frames, { arrives, leaves, rest = 0 }) {
+  if (frames + rest < 3 * SLIDE) return 1;
+  const part = Math.min(1, arrives ? (k + 1) / SLIDE : 1, leaves ? (frames + rest - k) / SLIDE : 1);
   return 1 - (1 - part) ** 3;
 }
 
 /** The seconds at its start and at its end in which no caption stands above him: its row still lies on his hair then. */
-export const holdOf = (frames, { arrives, leaves }) => [arrives, leaves].map((moves) => (moves && frames >= 3 * SLIDE ? HOLD / 30 : 0));
+export const holdOf = (frames, { arrives, leaves, rest = 0 }) => [arrives && HOLD, leaves && HOLD - rest].map((held) => (frames + rest >= 3 * SLIDE ? Math.max(0, held) / 30 : 0));
 
 /**
  * fillOf for the part above him. A file that fits there at the width of the video stands whole. A picture that is too tall for it would be a strip there, with words nobody can read: it is as wide

@@ -5,7 +5,7 @@
 // plan: { list (shownOver), lay (GET .../editor/over), outputAt(take time) }. box: the player; video: his recording in it.
 import { pictureOf } from './over.model.js';
 import { clipTime, grownAt, H, himBelow, nearest, pictureIn, slideIn, standingAt, W } from './over.stage.model.js';
-import { BAR, boxAbove, EDGE, fillAbove, fillOf, PAPER, PRINT_FOCUS, printOf, seamFor, SOFT_SIDE, TURN, WASH } from './over.shape.js';
+import { BAR, boxAbove, EDGE, fillAbove, fillOf, MIRROR_SIDE, PAPER, PRINT_FOCUS, printOf, seamFor, SOFT_SIDE, TURN, WASH } from './over.shape.js';
 
 const SCALE = 0.5; // the canvas is half the size of the video
 const DRIFT = 0.12; // s: a clip that is further off than this is put right while it plays
@@ -96,7 +96,7 @@ export function createOverStage({ box, video, onRead = () => {}, onReady = () =>
     ctx.drawImage(...read(pictureIn(size, fill.fit ? box : to, fill, grown)));
   }
 
-  /** Him under a file, from row `top` on: mirrored where his picture ends, over his head or, when he stands smaller, at his sides. */
+  /** Him under a file, from row `top` on: mirrored where his picture ends, over his head or, when he stands smaller, at his sides (MIRROR_SIDE). */
   function below(ctx, main, shift, at, e, top) {
     if (!main.videoWidth) return;
     const { sx, sy, sw, sh, x, y, w, h } = himBelow({ vw: main.videoWidth, vh: main.videoHeight }, { shift }, at, e);
@@ -113,8 +113,10 @@ export function createOverStage({ box, video, onRead = () => {}, onReady = () =>
     ctx.clip();
     if (x > 0) {
       if (x >= SOFT_SIDE) ctx.filter = `blur(${14 * SCALE}px)`; // over-piece.js smaller
-      him(x, y, -1, 1);
-      him(W + w - x, y, -1, 1);
+      if (x <= MIRROR_SIDE) {
+        him(x, y, -1, 1);
+        him(W + w - x, y, -1, 1);
+      } else for (const [from, left] of [[sx, -48], [sx + sw - 1, x + w - 48]]) ctx.drawImage(main.element ?? main, from, sy, 1, sh, left, y, x + 96, h); // 48 more at both ends: the blur has no edge in the side
       ctx.filter = 'none';
     }
     if (y > top) him(x, y, 1, -1);

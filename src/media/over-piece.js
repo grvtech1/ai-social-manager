@@ -6,7 +6,7 @@
 // A clip plays as it is and holds its last picture when it is shorter than the words. A picture grows very slowly.
 import fs from 'node:fs';
 import path from 'node:path';
-import { BAR, boxAbove, COS, EDGE, fillAbove, fillOf, GROW, PAPER, PRINT_FOCUS, printOf, seamFor, SIN, sizeAt, SLIDE, SOFT_SIDE, TURN, WASH } from '../../public/v5/features/edit/over.shape.js';
+import { BAR, boxAbove, COS, EDGE, fillAbove, fillOf, GROW, MIRROR_SIDE, PAPER, PRINT_FOCUS, printOf, seamFor, SIN, sizeAt, SLIDE, SOFT_SIDE, TURN, WASH } from '../../public/v5/features/edit/over.shape.js';
 import { invalid } from '../core/errors.js';
 import { BT709, readColours, TO_BT709 } from './encoder.js';
 import { ffmpeg, locateFfmpeg, probe, runBinary } from './ffmpeg.js';
@@ -84,28 +84,28 @@ function startOf(probed, from) {
   return Number.isFinite(seconds) ? Math.max(0, Math.min(from, seconds - 0.1)) : from;
 }
 
-/** His whole picture at `scale` in the middle of the video's width; the rows of wall that are free at its sides then are mirrored out, softly. */
+/** His whole picture at `scale` in the middle of the video's width; at its sides, which are free then, his wall goes on, softly (MIRROR_SIDE). */
 function smaller(scale) {
   const { side, w, h } = sizeAt(scale);
   if (!side) return '';
   const part = side + 8;
   const wide = Math.max(128, 64 * Math.ceil(part / 64)); // gblur can spoil the colours of a picture of a few columns: at 20 of them on one computer and not on another
-  const mirrored = `,scale=${w}:${h},pad=${W}:${h}:${side}:0,fillborders=left=${side}:right=${side}:mode=mirror`;
-  return side < SOFT_SIDE ? mirrored : `${mirrored},split=3[mid][l0][r0];[l0]crop=${wide}:${h}:0:0,gblur=14,crop=${part}:${h}:0:0[l];[r0]crop=${wide}:${h}:${W - wide}:0,gblur=14,crop=${part}:${h}:${wide - part}:0[r];`
+  const filled = `,scale=${w}:${h},pad=${W}:${h}:${side}:0,fillborders=left=${side}:right=${side}:mode=${side > MIRROR_SIDE ? 'smear' : 'mirror'}`;
+  return side < SOFT_SIDE ? filled : `${filled},split=3[mid][l0][r0];[l0]crop=${wide}:${h}:0:0,gblur=14,crop=${part}:${h}:0:0[l];[r0]crop=${wide}:${h}:${W - wide}:0,gblur=14,crop=${part}:${h}:${wide - part}:0[r];`
     + `[mid][l]overlay=0:0[ml];[ml][r]overlay=${W - part}:0`;
 }
 
 /** slideAt for ffmpeg. The frame is read from its time: overlay and crop do not count their frames from the same number. */
-function slideOf(frames, { arrives, leaves }) {
-  if (frames < 3 * SLIDE || !(arrives || leaves)) return '1';
-  const parts = [...(arrives ? [`(round(t*${FPS})+1)/${SLIDE}`] : []), ...(leaves ? [`(${frames}-round(t*${FPS}))/${SLIDE}`] : [])];
+function slideOf(frames, { arrives, leaves, rest = 0 }) {
+  if (frames + rest < 3 * SLIDE || !(arrives || leaves)) return '1';
+  const parts = [...(arrives ? [`(round(t*${FPS})+1)/${SLIDE}`] : []), ...(leaves ? [`(${frames + rest}-round(t*${FPS}))/${SLIDE}`] : [])];
   return `(1-pow(1-min(1,${parts.length > 1 ? `min(${parts})` : parts[0]}),3))`;
 }
 
 /**
  * Makes one piece. file, moving, whole; place; frames; from: the clip's second to start at (a clip); tag: the "AI-generated"
  * label { file, x, y }; for `above` and `print` the talk: him, his whole picture, and at, his frame under the first one;
- * half (over-captions.js halfOf) and slide ({ arrives, leaves }: over.shape.js slideAt), or zone (insertCardBox). A piece that is
+ * half (over-captions.js halfOf) and slide ({ arrives, leaves, rest }: over.shape.js slideAt), or zone (insertCardBox). A piece that is
  * a part of a picture's words: since, the frames of them before it, and of, all of them. Returns the file.
  */
 export async function encodeOver({ dir, out, file, moving, whole = false, place, frames, from = 0, tag = null, him = null, at = 0, half = null, slide = {}, zone = null, since = 0, of = frames, signal }) {
