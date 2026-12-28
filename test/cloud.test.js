@@ -152,8 +152,8 @@ test('the job file holds the video, its files, safe settings and the app code â€
   assert.ok(names.includes('job.json') && names.includes('app/src/cloud/runner.mjs') && names.includes('app/package-lock.json'));
   assert.ok(names.includes(`files/${c.assetId}.wav`));
   assert.ok(names.some((n) => n.startsWith('app/assets/fonts/')));
-  const shared = ['cap.breaks.js', 'cap.rule.js', 'fx.page.from.js', 'over.shape.js', 'place.rule.js'].map((n) => `app/public/v5/features/edit/${n}`).concat('app/public/js/series-promise.js'); // the files of the pages that the render reads too
-  assert.ok(shared.every((n) => names.includes(n)), 'the render finds the words of a page, the measures of a file over his words and the place of the captions');
+  const shared = ['cap.breaks.js', 'cap.rule.js', 'fx.page.from.js', 'over.shape.js', 'place.rule.js', 'title.rule.js'].map((n) => `app/public/v5/features/edit/${n}`).concat('app/public/js/series-promise.js'); // the files of the pages that the render reads too
+  assert.ok(shared.every((n) => names.includes(n)), 'the render finds the words of a page, the measures of a file over his words, the place of the captions and the time of the title');
   assert.ok(!names.some((n) => !shared.includes(n) && /^(app\/)?(data|test|public|node_modules|\.git)\//.test(n)), 'no data, tests, dashboard or modules');
   const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'job.json'), 'utf8'));
   assert.equal(manifest.batchId, 'cb_test1234');

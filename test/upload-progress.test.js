@@ -78,5 +78,8 @@ test('both looks use this one: no page of the app has a second copy', () => {
   const code = (file) => fs.readFileSync(path.join(root, file), 'utf8').replace(/\/\/[^\n]*/g, '');
   const own = fs.readdirSync(root, { recursive: true }).map((f) => f.replaceAll('\\', '/')).filter((f) => f.endsWith('.js') && /XMLHttpRequest/.test(code(f)));
   assert.deepEqual(own, ['js/upload.js']);
-  for (const file of ['js/lib.js', 'v2/core/dom.js']) assert.match(code(file), /apiUpload = createUpload\(/, file);
+  for (const file of ['js/lib.js', 'v2/core/dom.js']) {
+    assert.match(code(file), /import \{ createUpload \} from '[./]*(?:js\/)?upload\.js'/, file);
+    assert.match(code(file), /export const apiUpload = (?:createUpload\(|\(\.\.\.args\) => upload\(\.\.\.args\))/, file);
+  }
 });

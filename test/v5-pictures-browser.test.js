@@ -290,8 +290,8 @@ test('Picture posts: list, post, approve, post with a question first, reject, dr
     assert.equal(await page.evalJs('document.querySelector(".pic-main").disabled'), true);
     assert.match(await textOf(page, '.pic-bar-why'), /no saved text, so it cannot be approved or posted/);
     await page.guards(1440);
-    await page.go('#/pictures/not-an-id', 'document.querySelector("[role=alert]") !== null');
-    assert.match(await textOf(page, '[role=alert]'), /not a picture post/);
+    await page.go('#/pictures/not-an-id', 'document.querySelector("#view [role=alert]") !== null');
+    assert.match(await textOf(page, '#view [role=alert]'), /not a picture post/);
     model.list = [];
     await page.go('#/pictures', 'document.querySelector(".board-state") !== null');
     assert.match(await textOf(page, '.board-state'), /No picture posts yet\./);
