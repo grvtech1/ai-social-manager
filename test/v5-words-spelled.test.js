@@ -15,6 +15,7 @@ import { diffDocView } from '../public/v5/features/edit/doc.patch.js';
 import { captionRows, slipsOf } from '../public/v5/features/edit/cap.model.js';
 import { morePlaces } from '../public/v5/features/edit/words.model.js';
 import { moreView } from '../public/v5/features/edit/words.view.js';
+import { WORDS } from '../public/v5/strings/en.words.js';
 import { wordsCard } from '../public/v5/features/settings/words.view.js';
 
 const texts = ['nimbora', 'app', 'phila', 'delfia', 'mein', 'hai'];
@@ -83,4 +84,9 @@ test('the card in Settings: reading, empty, the list, a failure, and no Remove w
   assert.match(list, /aria-label="Remove: nimbora, written Nimbura &lt;b&gt;"/);
   assert.doesNotMatch(String(wordsCard({ status: 'ready', words }, { readOnly: true })), /data-wordfix=/);
   assert.match(String(wordsCard({ status: 'failed', why: 'No reply.' })), /could not be read: No reply\.[\s\S]*Try again/);
+});
+
+test('in Settings a word that he wrote in two ways says that the app asks', () => {
+  const words = [{ id: 'a', heard: 'nimbora', right: 'Nimbura' }, { id: 'b', heard: 'nimbora', right: 'Nimbooda' }, { id: 'c', heard: 'velkari', right: 'Velkary' }];
+  assert.equal(String(wordsCard({ status: 'ready', words })).split(WORDS.listTwo).length, 3);
 });

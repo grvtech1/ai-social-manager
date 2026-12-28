@@ -64,7 +64,7 @@ test('the job says each file before it is heard here, and that the edit is made 
     const steps = [];
     await hearJob(v, { 'a.mp4': says(HELLO, BILL), 'b.mp4': new Error('no sound'), 'c.mp4': says(END) }, { steps });
     const here = { step: 'hear', where: 'here', files: 3, sound: 65, speed: 1.7 };
-    assert.deepEqual(steps, [{ ...here, file: 1, ahead: 130 }, { ...here, file: 2, ahead: 65 }, { ...here, file: 3, ahead: 0 }, { step: 'edit' }]);
+    assert.deepEqual(steps, [{ ...here, file: 1, ahead: 130 }, { ...here, file: 2, ahead: 65 }, { ...here, file: 3, ahead: 0 }, { step: 'edit' }, { step: 'ask' }, { step: 'edit' }]);
   } finally { back(); }
 });
 

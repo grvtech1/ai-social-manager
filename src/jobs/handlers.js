@@ -291,8 +291,11 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     const reader = more.all ? await readerOf(asked) : await nextReaderOf(asked, more.contentId);
     if (!mustNotAsk(db, more.contentId, reader)) {
       const ask = { db, secrets, settings, jobId: ctx.job.id, log: ctx.log, ...more };
+      if (fresh && reader) ctx.log('the free AI reads the words, then comes the edit', { progress: { step: 'ask' } });
       if (fresh) await spellRecording(ask);
-      return meaningForRecording(ask);
+      const meaning = await meaningForRecording(ask);
+      if (fresh && reader) ctx.log('the words are read, now the edit is made', { progress: { step: 'edit' } });
+      return meaning;
     }
     ctx.log('Google\'s AI does not read the words: the app had not said that it would. The edit is made with simple rules');
     return null;
