@@ -113,7 +113,7 @@ export function registerStoryboard(router, ctx) {
 
   router.get('/api/content/:id/storyboard', async (req, res, { id }) => {
     const settings = getSettings();
-    const measuring = clockNow({ db, settings, contentId: id, levelsOf });
+    const measuring = clockNow({ db, settings, contentId: id, levelsOf, soon: true });
     const clock = measuring && await measuring;
     const version = versionOf(id);
     const pkg = version.package;

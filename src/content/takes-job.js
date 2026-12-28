@@ -581,7 +581,7 @@ const MAX_MARKERS = 20;
  * tighten them again. Returns { assetId, seconds, segments, matched, pieces, ... }.
  */
 async function joinLines({ db, settings, contentId, pkg: saved, editorVersionId = null, renderLimits = null, log }) {
-  const pkg = withPauseRule(db, saved);
+  const pkg = withPauseRule(db, saved, currentVersion(db, contentId));
   const takeRows = Object.fromEntries(takesOf(db, contentId).map((t) => [t.id, t]));
   const { story, edit, shifts, geometry } = await planStoryJoin({ db, settings, pkg, takeRows, transcriptOf: savedTranscript, log });
   const id = newId('ast');

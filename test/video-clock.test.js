@@ -14,6 +14,7 @@ import { registerContent } from '../src/web/api-content.js';
 import { registerEditorPlan } from '../src/web/api-editor-plan.js';
 import { registerStoryboard } from '../src/web/api-storyboard.js';
 import { fakeRenderAndQc } from './helpers.js';
+import { AppError } from '../src/core/errors.js';
 import { callRoute } from './plan-hold-helpers.js';
 import { joinedClip, levelsOf, planned, recordedVideo, saidAs, sentences } from './real-clock-helpers.js';
 
@@ -75,6 +76,51 @@ test('the picture plan takes the times of the clock, exact; without a line of it
   assert.ok(Math.abs(view.totalSeconds - clock.seconds) < 0.01);
   const { [pkg.scenes[1].id]: _missing, ...rest } = clock.scenes;
   assert.ok(planView({ pkg, versionId: 'v', clock: { ...clock, scenes: rest } }).scenes.every((s) => s.approx));
+});
+
+test('the plan of a version is worked out once, however often a screen looks; again when a setting or a take changes', async () => {
+  const v = video();
+  const [file] = takesOf(v.db, v.id).map((t) => t.path);
+  let measured = 0;
+  const levelsOf_ = async (f) => { if (f === file) measured += 1; return levels(v)(f); };
+  const look = (settings = v.settings) => videoClock({ db: v.db, settings, contentId: v.id, version: v.version(), levelsOf: levelsOf_ });
+  const [first, same] = await Promise.all([look(), look()]);
+  assert.deepEqual(same, first);
+  assert.deepEqual(await look(), first);
+  assert.equal(measured, 1);
+  const faster = await look({ ...v.settings, aiEdit: { ...v.settings.aiEdit, speed: 1.3 } });
+  assert.ok(faster.seconds < first.seconds);
+  assert.equal(measured, 2);
+  const [take] = takesOf(v.db, v.id);
+  v.db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...take.meta, takeLook: { ...take.meta.takeLook, offset: 0.01 } }), take.id);
+  await look();
+  assert.equal(measured, 3, 'the take is another one now');
+  cutWord(v);
+  applyEditorDraft(v.db, v.settings, v.id, getEditorDraft(v.db, v.id).rev);
+  assert.ok((await look()).seconds < first.seconds, 'a new version has its own');
+  assert.equal(measured, 4);
+});
+
+test('a look that failed is not kept: the next one tries again', async () => {
+  const v = video();
+  const failing = async () => { throw new AppError('media_failed', 'no sound'); };
+  assert.equal(await videoClock({ db: v.db, settings: v.settings, contentId: v.id, version: v.version(), levelsOf: failing }), null);
+  assert.ok((await clockOf(v)).seconds > 0);
+});
+
+test('the picture plan does not wait for the sound of a take to be measured: it says about, and the next look has the length', async () => {
+  const v = video();
+  const router = createRouter();
+  let measure;
+  const measured = new Promise((done) => { measure = done; });
+  registerStoryboard(router, { db: v.db, getSettings: () => v.settings, secrets: { has: () => false, get: () => null }, levelsOf: async (file) => { await measured; return levels(v)(file); } });
+  const look = () => callRoute(router, 'GET', `/api/content/${v.id}/storyboard`);
+  const first = await Promise.race([look(), new Promise((done) => { setTimeout(done, 5000, 'it waits'); })]);
+  measure();
+  assert.notEqual(first, 'it waits');
+  assert.equal(first.data.plan.approx, true);
+  await clockOf(v);
+  assert.equal((await look()).data.plan.approx, false);
 });
 
 test('the answer about a video is of one moment, also when its file is finished while its length is worked out', async () => {
