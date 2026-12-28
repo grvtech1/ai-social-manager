@@ -43,3 +43,4 @@
   .wd-acts .btn { flex: 1 1 100%; min-height: 48px; justify-content: center; }
   .wd-or { margin: 4px 0 0; }
 }
+#word-fixes .acc-msg:empty { margin: 0; padding: 0; }

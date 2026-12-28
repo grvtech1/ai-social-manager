@@ -143,6 +143,7 @@ test('his heard words, spelled right', { skip: noBrowser || (!locateFfmpeg() && 
     await page.go('#/settings/brand', 'document.querySelector("#word-fixes .checks li")');
     assert.match(await flat('#word-fixes'), /velkari is written Velkary Remove nimbora is written Nimbura Remove/);
     await js('document.querySelector("#word-fixes").scrollIntoView({ block: "center" })');
+    assert.equal(await js('document.querySelector("#word-fixes > .acc-msg").offsetHeight'), 0, 'no empty box under the list');
     await shot('window-7-settings');
     await js('document.querySelector("#word-fixes [data-wordfix]").focus()');
     await enter();
