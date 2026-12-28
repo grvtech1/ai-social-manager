@@ -25,5 +25,5 @@ export function world({ inserts = [], cut = [], speed = 1 } = {}) {
 
 export const CLIP = Object.freeze({ id: 'ast_clip01', kind: 'screen_recording', name: 'settings page.mp4', addedAt: '2026-12-20T10:00:00.000Z', moving: true, seconds: 30, ai: false, url: '/files/uploads/ast_clip01.mp4' });
 export const PICTURE = Object.freeze({ id: 'ast_pic001', kind: 'screenshot', name: 'receipt.png', addedAt: '2026-12-19T10:00:00.000Z', moving: false, seconds: null, ai: false, url: '/files/uploads/ast_pic001.png' });
-export const LAY = Object.freeze({ half: { presH: 820, clipH: 1100, seamY: 1100, seamBand: 132, faceAt: 0.28, captionBottom: 1172, x: 60, top: 236 }, corner: { x: 60, y: 244 }, ink: '#0B1F4B', faceY: 0.4, zone: { x: 72, y: 260, w: 936, h: 455 } });
+export const LAY = Object.freeze({ half: { hair: 534, chin: 1119, line: 1450, lowest: 1100, cap: 112, top: 220, x: 60 }, corner: { x: 60, y: 244 }, ink: '#0B1F4B', faceY: 0.4, zone: { x: 72, y: 260, w: 936, h: 455 } });
 export const PLACES = Object.freeze([{ key: 'full' }, { key: 'above' }, { key: 'print' }]);

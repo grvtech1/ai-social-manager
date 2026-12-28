@@ -7,21 +7,24 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ffmpeg, probe } from '../src/media/ffmpeg.js';
-import { fillAbove } from '../public/v5/features/edit/over.shape.js';
+import { fillAbove, seamFor, SLIDE, slideAt } from '../public/v5/features/edit/over.shape.js';
+import { frameReader } from '../src/media/footage-render-frames.js';
 import { insertCardBox } from '../src/media/insert-overlay.js';
 import { encodeOver, shownSize } from '../src/media/over-piece.js';
-import { splitFrame, svgToPngAsync } from '../src/media/slides.js';
+import { halfOf } from '../src/media/over-captions.js';
+import { svgToPngAsync } from '../src/media/slides.js';
 import { labelTagPng } from '../src/media/split.js';
 import { assertBt709, folder, near, PHONE, RED, redStill, redVideo, shown, skip } from './colour-helpers.js';
 import { defaultSettings } from './helpers.js';
 import { decode } from './insert-trace-fixture.js';
-import { colourIn, numberedClip, numberIn, UPPER } from './over-words-video.js';
+import { colourIn, halvesAt, numberedClip, numberIn } from './over-words-video.js';
 
 const settings = defaultSettings();
-const half = splitFrame(settings, 'clipTop');
+const half = halfOf(settings, { hairAt: 534, neckAt: 1119 });
 const zone = insertCardBox({ safeTop: settings.production.safeArea.top, headTopY: 745 });
 const PAPER = [247, 242, 230];
 const GREEN = [40, 160, 70];
+const HEAD = [40, 70, 200];
 const FRAMES = 12;
 
 const piece = (dir, options) => encodeOver({ dir, out: 'over_0.mp4', moving: false, place: 'full', frames: FRAMES, half, zone, ...options });
@@ -161,45 +164,130 @@ test('as a print: he is the same picture beside it, in step, and the file hangs 
   near(await shown(out, PHONE, 540, zone.y + 16), 'its paper edge', PAPER, 14);
 });
 
-/** His lower half, as the presenter encode makes it: here plain green. */
-async function lowerHalf(dir, seconds) {
-  const lower = path.join(dir, 'lower.mp4');
-  await ffmpeg(['-f', 'lavfi', '-i', `color=c=0x28A046:s=1080x${half.presH}:r=30:d=${seconds}`, '-vf', 'scale=out_range=tv:out_color_matrix=bt709,format=yuv420p', '-c:v', 'libx264', '-preset', 'superfast', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', lower]);
-  return lower;
+/** His whole picture, as the presenter encode makes it: here plain green, with a made-up head (one block) if its rows are given. */
+async function himself(dir, seconds, head = null, wall = GREEN) {
+  const [hair, chin] = head ?? [0, 0];
+  const pic = await svg(dir, 'him.png', 1080, 1920, `<rect width="1080" height="1920" fill="rgb(${wall})"/><rect x="340" y="${hair}" width="400" height="${chin - hair}" fill="rgb(${HEAD})"/>`);
+  const him = path.join(dir, 'him.mp4');
+  await ffmpeg(['-loop', '1', '-i', pic, '-t', String(seconds), '-r', '30', '-vf', 'scale=out_range=tv:out_color_matrix=bt709,format=yuv420p', '-c:v', 'libx264', '-preset', 'superfast', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', him]);
+  return him;
 }
 
-test('above him: the clip in the upper part, he in the lower one, both in step', { skip }, async (t) => {
+/** The first row and the one after the last of a colour in the middle column of frame k. */
+async function rowsOf(file, colour, k) {
+  const reader = frameReader(file, { first: k, count: 1, width: 1080, height: 1920 });
+  try {
+    const picture = await reader.next();
+    const on = Array.from({ length: 1920 }, (_, y) => y).filter((y) => Math.hypot(...[0, 1, 2].map((c) => picture[4 * (y * 1080 + 540) + c] - colour[c])) < 40);
+    return [on[0], on.at(-1) + 1];
+  } finally {
+    await reader.stop();
+  }
+}
+
+test('above him: the clip in the upper part, he under it, both in step', { skip }, async (t) => {
   const dir = folder(t);
   const file = await numberedClip(dir, 'clip', { seconds: 2, offset: 300 });
-  const out = await piece(dir, { file, moving: true, place: 'above', him: await lowerHalf(dir, 1), at: 3 });
+  const out = await piece(dir, { file, moving: true, place: 'above', him: await himself(dir, 1), at: 3 });
   const { buf, count } = await read(dir, out);
-  assert.deepEqual(Array.from({ length: count }, (_, k) => numberIn(buf, k, UPPER)), Array.from({ length: FRAMES }, (_, k) => 300 + k));
-  near(await shown(out, PHONE, 540, half.seamY + 300), 'his part', GREEN, 4);
+  assert.deepEqual(Array.from({ length: count }, (_, k) => numberIn(buf, k, halvesAt(half).upper)), Array.from({ length: FRAMES }, (_, k) => 300 + k));
+  near(await shown(out, PHONE, 540, seamFor(half, { iw: 1080, ih: 1920 }).seam + 300), 'his part', GREEN, 4);
 });
 
-test('above him a picture too tall for that half is as wide as the video and goes down once, where the player has it at each second', { skip }, async (t) => {
+test('above him, every size of head: his hair is whole under the caption, and his chin above the line of the platform', { skip }, async (t) => {
   const dir = folder(t);
-  // 3:4, so 340 px too tall there; black to row 900 of its 1440, then white
+  for (const [who, head, [iw, ih]] of [['usual', [534, 1119], [1600, 1000]], ['near', [200, 1180], [1000, 1000]], ['far', [700, 950], [900, 1200]], ['cut by the edge', [0, 820], [1600, 900]]]) {
+    const him = await himself(dir, 1, head);
+    const rows = halfOf(settings, { hairAt: head[0], neckAt: head[1] });
+    const { seam, captionBottom, scale, y } = seamFor(rows, { iw, ih });
+    const file = await svg(dir, 'file.png', iw, ih, `<rect width="${iw}" height="${ih}" fill="rgb(${RED})"/>`);
+    const [hair, chin] = await rowsOf(await piece(dir, { file, place: 'above', him, half: rows }), HEAD, 5);
+    assert.ok(Math.abs(hair - (y + scale * head[0])) <= 4 && Math.abs(chin - (y + scale * head[1])) <= 4, `${who}: ${hair} to ${chin}, not ${y + scale * head[0]} to ${y + scale * head[1]}`);
+    assert.ok(hair >= captionBottom + 6 && hair >= seam - 2, `${who}: the hair begins at ${hair}, the caption ends at ${captionBottom}`);
+    assert.ok(chin <= rows.line, `${who}: the chin ends at ${chin}, the platform begins at ${rows.line}`);
+  }
+});
+
+test('above him, a head that comes very close: the video is made, and he fills his part down to the bottom', { skip }, async (t) => {
+  const dir = folder(t);
+  const file = await svg(dir, 'file.png', 1920, 1080, `<rect width="1920" height="1080" fill="rgb(${RED})"/>`);
+  for (const rows of [1100, 1136, 1150, 1200]) {
+    const head = [300, 300 + rows];
+    const out = await piece(dir, { file, place: 'above', him: await himself(dir, 1, head), half: halfOf(settings, { hairAt: head[0], neckAt: head[1] }) });
+    near(await shown(out, PHONE, 30, 1916), `${rows} rows: the last row`, GREEN, 8);
+  }
+});
+
+test('above him, a head that makes him smaller: the wall at his sides has its own colour in every column', { skip }, async (t) => {
+  const dir = folder(t);
+  const wall = [196, 158, 117];
+  const file = await svg(dir, 'file.png', 1920, 1080, `<rect width="1920" height="1080" fill="rgb(${RED})"/>`);
+  // rows of his head: he gets smaller by a few columns from about 726 on; the last ones leave wider sides. Once green is no proof here: the colours went wrong on some computers only
+  for (const rows of [715, 718, 722, 726, 727, 728, 731, 735, 740, 742, 771, 1120, 1132]) {
+    const head = [300, 300 + rows];
+    const out = await piece(dir, { file, place: 'above', him: await himself(dir, 1, head, wall), half: halfOf(settings, { hairAt: head[0], neckAt: head[1] }) });
+    const reader = frameReader(out, { first: 5, count: 1, width: 1080, height: 1920 });
+    const picture = await reader.next();
+    await reader.stop();
+    const off = (x) => Math.max(...wall.map((c, i) => Math.abs(picture[4 * (1800 * 1080 + x) + i] - c)));
+    const wrong = Array.from({ length: 1080 }, (_, x) => x).filter((x) => (x < 300 || x > 780) && off(x) > 5);
+    assert.deepEqual(wrong.map((x) => `${x}: ${off(x)}`).slice(0, 12), [], `${rows} rows`);
+  }
+});
+
+test('the rows of the caption go softly from the colour above to the colour below, without a hard edge', { skip }, async (t) => {
+  const dir = folder(t);
+  const file = await svg(dir, 'two.png', 1600, 1000, '<rect width="1600" height="1000" fill="#207040"/><rect y="560" width="1600" height="440" fill="#e0a020"/>');
+  const { seam, up } = seamFor(half, { iw: 1600, ih: 1000 });
+  const reader = frameReader(await piece(dir, { file, place: 'above', him: await himself(dir, 1) }), { first: 5, count: 1, width: 1080, height: 1920 });
+  const picture = await reader.next();
+  await reader.stop();
+  const steps = Array.from({ length: seam - up - 14 }, (_, i) => Math.abs(picture[4 * ((up + 4 + i) * 1080 + 540)] - picture[4 * ((up + 3 + i) * 1080 + 540)]));
+  assert.ok(Math.max(...steps) <= 12, `a step of ${Math.max(...steps)}`);
+});
+
+test('above him the picture comes in while he moves down and goes again while he moves up: no frame jumps, and none shows a gap', { skip }, async (t) => {
+  const dir = folder(t);
+  const frames = 40;
+  const size = { iw: 1600, ih: 1000 };
+  const file = await svg(dir, 'file.png', 1600, 1000, `<rect width="1600" height="1000" fill="rgb(${RED})"/>`);
+  const out = await piece(dir, { file, place: 'above', him: await himself(dir, 2, [534, 1119]), frames, slide: { arrives: true, leaves: true } });
+  const { y } = seamFor(half, size);
+  const { buf } = await read(dir, out);
+  const hair = Array.from({ length: frames }, (_, k) => {
+    const at = Array.from({ length: 320 }, (_, row) => row * 6).find((row) => Math.hypot(...colourIn(buf, k, { x: 510, y: row, w: 60, h: 6 }).map((c, i) => c - HEAD[i])) < 40);
+    assert.ok(Array.from({ length: 320 }, (_, row) => colourIn(buf, k, { x: 60, y: row * 6, w: 60, h: 6 })).every((c) => Math.max(...c) > 40), `frame ${k} has black rows: ${Array.from({ length: 320 }, (_, row) => row * 6).filter((row) => Math.max(...colourIn(buf, k, { x: 60, y: row, w: 60, h: 6 })) <= 40)}`);
+    return at;
+  });
+  hair.forEach((row, k) => assert.ok(Math.abs(row - (534 + y * slideAt(k, frames, { arrives: true, leaves: true }))) <= 12, `frame ${k}: his hair at ${row}`));
+  assert.ok(hair[0] > 534 && hair[SLIDE - 1] === hair[SLIDE] && hair.at(-1) > 520, `${hair}`);
+});
+
+test('above him a picture too tall for that part is as wide as the video and goes down once, where the player has it at each second', { skip }, async (t) => {
+  const dir = folder(t);
+  // 3:4, so 1440 rows there; black to row 720 of them, then white
   const size = { iw: 900, ih: 1200 };
-  const file = await svg(dir, 'tall.png', 900, 1200, '<rect width="900" height="1200" fill="#fff"/><rect width="900" height="750" fill="#000"/>');
-  const him = await lowerHalf(dir, 4);
-  const frames = 96;
-  /** The row of the video at which its black ends, in each frame, at x (above the dark band of the seam). */
-  const rows = async (options, x = 510) => {
+  const file = await svg(dir, 'tall.png', 900, 1200, '<rect width="900" height="1200" fill="#fff"/><rect width="900" height="600" fill="#000"/>');
+  const him = await himself(dir, 5);
+  const { up } = seamFor(half, size);
+  const frames = 144;
+  /** The row of the video at which its black ends, in each frame. */
+  const rows = async (options) => {
     const { buf, count } = await read(dir, await piece(dir, { file, place: 'above', him, ...options }));
-    return Array.from({ length: count }, (_, k) => 960 * (1 - colourIn(buf, k, { x, y: 0, w: 60, h: 960 })[0] / 255));
+    const h = 6 * Math.floor(up / 6);
+    return Array.from({ length: count }, (_, k) => h * (1 - colourIn(buf, k, { x: 510, y: 0, w: 60, h })[0] / 255));
   };
   const seen = await rows({ frames });
-  const rule = (k) => 900 - 340 * fillAbove(size, { w: 1080, h: half.clipH }, { seconds: frames / 30, at: k / 30 }).focus;
-  assert.deepEqual([rule(0), rule(frames - 1)], [900, 560]);
+  const rule = (k) => 720 - (1440 - up) * fillAbove(size, { w: 1080, h: up }, { seconds: frames / 30, at: k / 30 }).focus;
+  assert.deepEqual([rule(0), rule(frames - 1)], [720, up - 720]);
   const off = seen.map((y, k) => Math.abs(y - rule(k)));
-  assert.ok(Math.max(...off) <= 8, `the furthest is ${Math.max(...off)} px off, in frame ${off.indexOf(Math.max(...off))}`);
+  assert.ok(Math.max(...off) <= 10, `the furthest is ${Math.max(...off)} px off, in frame ${off.indexOf(Math.max(...off))}`);
   // a section of the video that starts in the middle of it: the picture is where it is by then
-  const part = await rows({ frames: 12, since: 42, of: frames }, 0);
-  part.forEach((y, k) => assert.ok(Math.abs(y - rule(42 + k)) <= 8, `frame ${k} of the section: ${y}, not ${rule(42 + k)}`));
-  // too short to be read on the way: its top, up to the edges of the video
-  const short = await rows({ frames: FRAMES }, 0);
-  assert.ok(short.every((y) => Math.abs(y - 900) <= 16), `${short}`);
+  const part = await rows({ frames: 12, since: 60, of: frames });
+  part.forEach((y, k) => assert.ok(Math.abs(y - rule(60 + k)) <= 10, `frame ${k} of the section: ${y}, not ${rule(60 + k)}`));
+  // too short to be read on the way: its top
+  const short = await rows({ frames: FRAMES });
+  assert.ok(short.every((y) => Math.abs(y - 720) <= 16), `${short}`);
 });
 
 test('an AI picture is shown whole, with the label "AI-generated" on it', { skip }, async (t) => {

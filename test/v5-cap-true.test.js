@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { holdOf, seamFor } from '../public/v5/features/edit/over.shape.js';
 import { captionOfAss } from '../src/content/caption-still.js';
 import { buildAss, captionLimits, pointCues } from '../src/media/captions.js';
 import { withEditSettings } from '../src/media/edit-settings.js';
@@ -49,7 +50,7 @@ function finished(pkg, face, { doc, clock }) {
     return pointCues([said], captionLimits(zone, frame), clock.starts[WORDS.findIndex((w) => w.k > k)] ?? Infinity);
   }).map((cue) => ({ ...cue, ...(face ? { faceTop: face.faceTop, faceBottom: face.faceBottom } : {}) }));
   const frames = (s) => Math.round(s * 30) / 30;
-  const spans = pkg.editSettings.inserts.filter((x) => x.file.place === 'above').flatMap((x) => insertSpans(doc, clock, x)).map(({ from, to }) => [frames(from), frames(to)]);
+  const spans = pkg.editSettings.inserts.filter((x) => x.file.place === 'above').flatMap((x) => insertSpans(doc, clock, x)).map(({ from, to }) => [frames(from), frames(to), 1920 - seamFor(LAY.half, { iw: 16, ih: 9 }).captionBottom, holdOf(Math.round((to - from) * 30), { arrives: true, leaves: true })]);
   return seamCues(cues, spans, seamOf(settings)).map((cue) => ({ start: cue.start, end: cue.end, ...captionOfAss(buildAss([cue], { settings: zone, frame }).ass) }));
 }
 
@@ -71,7 +72,7 @@ async function both(t, { face = null, ...his }) {
   const doc = buildDoc({ pkg, take: { id: TAKE_ID, words }, rules: pauseRules(1.4) }); // the pause rule of the stand-in server
   const clock = outputClock(doc, { rules: pauseRules(1.4) });
   const video = fakeVideo();
-  const lay = { ...LAY, half: { ...LAY.half, captionBottom: splitFrame(withEditSettings(DEFAULTS, pkg), 'clipTop').captionBottom } };
+  const lay = LAY;
   const page = await open(t, {
     pkg, words, video, canvas, editorExtra: { captionFace: face },
     reads: { '/api/settings': () => ({ settings: DEFAULTS }), [`/api/content/${ID}/editor/over`]: () => ({ taken: null, places: PLACES, lay, used: [PICTURE], files: [PICTURE], next: null }) },
@@ -88,7 +89,8 @@ async function both(t, { face = null, ...his }) {
 function assertSame(moments, what) {
   for (const { at, page, video } of moments) {
     const where = `${what}, ${at.toFixed(2)} s: ${JSON.stringify(page)}, the finished video ${JSON.stringify(video)}`;
-    assert.deepEqual(page.lines, video.lines, where);
+    assert.deepEqual(page?.lines ?? [], video?.lines ?? [], where); // none on both sides while a file above him comes in or goes
+    if (!video) continue;
     assert.ok(Math.abs(middle(page) - middle(video)) <= NEAR && Math.abs(page.x - video.x) <= NEAR && Math.abs(page.size - video.size) <= 1, where);
   }
 }
@@ -105,7 +107,7 @@ for (const [name, face] of Object.entries(FACES)) {
       for (const [from, to] of STRETCHES) {
         const moments = await both(t, { place, from, to, face });
         assertSame(moments, `words ${from} to ${to}`);
-        seen.push(...moments.map((m) => m.video.lines.length));
+        seen.push(...moments.map((m) => m.video?.lines.length));
       }
       if (place !== 'above') assert.ok(seen.includes(1) && seen.includes(2), 'captions of one line and of two');
     });

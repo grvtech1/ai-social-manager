@@ -120,7 +120,7 @@ test('where it can stand: the measures of this video, and no print when there is
   const w = overWorld();
   const usual = await ask(w);
   assert.deepEqual(usual.places.map((p) => [p.key, p.why ?? null]), [['full', null], ['above', null], ['print', null]], 'nobody measured his head yet');
-  assert.deepEqual([usual.lay.half.presH, usual.lay.half.clipH, usual.lay.half.seamY], [820, 1100, 1100]);
+  assert.deepEqual(usual.lay.half, { hair: 438, chin: 1008, line: 1450, lowest: 1100, cap: 112, top: 220, x: 72, shift: 0, measured: false });
   assert.deepEqual([usual.lay.zone.x, usual.lay.zone.w], [72, 936]);
   assert.deepEqual(usual.lay.corner, { x: w.settings.production.safeArea.left, y: w.settings.production.safeArea.top + 24 });
   assert.equal(usual.lay.faceY, w.settings.presenter.focusY);

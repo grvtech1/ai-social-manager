@@ -37,6 +37,7 @@ The picture tour of the app is in the [README](README.md).
 - **Hear what is cut:** the parts that the app took out and the parts that you took out are named apart, and you can listen to both.
 - **Preview this section** starts at the sentence that you chose and says how long the last one took.
 - **When a change cannot be saved,** the reason stands where you pressed.
+- **Changed after the video was made:** Home, Videos and Check say that a change in Edit is not in the video yet, and offer to make it again. Approve asks you once before it takes the video as it is.
 - **A web page over a sentence** can be asked for while your other changes in Edit are not saved yet.
 
 ### Your own recording, start to finish, 28 Dec
@@ -44,6 +45,7 @@ The picture tour of the app is in the [README](README.md).
 - **Edit your recording:** a new page takes the videos that you filmed on your phone, in your order, and leads straight to Edit. Home, Videos and Record have the way to it. One file may be 2 GB.
 - **The finished video:** "Next: Check" in Edit makes the whole video by itself. Check and Home say which step runs, about how long it takes, and what to do when it stops.
 - **Your picture:** you stay as you filmed yourself. You come down only when something above you needs the room, and your own wall goes on over your head.
+- **"Above, you below":** your whole head stands under your clip or picture, with the caption between the two. The picture comes in and goes calmly, and "Preview this section" shows it as the finished video does. The green stripes at the top edge are gone.
 - **Captions:** a caption is a piece of one sentence, on even lines, and the bright word follows your voice calmly. A video that you can still change gets them the next time it is made. An approved or posted one keeps its file.
 - **Big numbers:** a number stands large only when it is the point, written the way you corrected it.
 - **Heard on your laptop:** Hindi and English in one sentence are heard much better, in the letters that you type. A part that nobody understood has a line of its own with Listen, Keep and Cut. A file without words can be heard again or left out.

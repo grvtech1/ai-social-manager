@@ -7,10 +7,11 @@ import { softAt, WALL_SOFTER, wallRows } from '../../public/v5/features/edit/pla
 /** One step of the softness: a blurred copy laid over the rows, more of it the higher they are. */
 function soften({ w, shift, step: [px, begins, whole], from, to, k }) {
   const part = Math.min(8, px / 2); // blurred at a smaller size
+  const low = 2 * Math.ceil(Math.max(48, shift / part) / 2); // gblur spoils the colours of a picture of a few rows (green stripes)
   const weight = `st(0,clip(((H-1-Y)/H-${begins})/${whole - begins},0,1));255*ld(0)*ld(0)*(3-2*ld(0))`;
   return [
     `${from}split=2[sharp${k}][copy${k}]`,
-    `[copy${k}]scale=${w / part}:${Math.max(2, Math.ceil(shift / part))},gblur=sigma=${px / part}:steps=2,scale=${w}:${shift}[soft${k}]`,
+    `[copy${k}]scale=${w / part}:${low},gblur=sigma=${px / part}:sigmaV=${(px * low) / shift}:steps=2,scale=${w}:${shift}[soft${k}]`,
     `nullsrc=s=${w}x${shift}:r=1:d=1,format=gray,geq=lum='${weight}',split=3[y${k}][u${k}][v${k}]`,
     `[u${k}]scale=${w / 2}:${shift / 2}[uu${k}]`, `[v${k}]scale=${w / 2}:${shift / 2}[vv${k}]`,
     `[y${k}][uu${k}][vv${k}]mergeplanes=0x001020:yuv420p[mask${k}]`,

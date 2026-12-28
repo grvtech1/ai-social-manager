@@ -3,11 +3,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { moveShifted } from '../src/edit/captions.js';
-import { seamCues } from '../src/media/over-captions.js';
+import { seamCues as underFiles } from '../src/media/over-captions.js';
 
 const MARGIN = 900;
 const chunksOf = (words) => Array.from({ length: Math.ceil(words.length / 3) }, (_, i) => words.slice(i * 3, i * 3 + 3));
-const how = { marginV: MARGIN, chunksOf, fits: (text) => text.split(' ').length <= 3 };
+const how = { chunksOf, fits: (text) => text.split(' ').length <= 3 };
+/** All of them end at one row, as under one file. */
+const seamCues = (cues, spans, rules) => underFiles(cues, spans.map(([from, to]) => [from, to, MARGIN]), rules);
 /** A caption of words, half a second each, 0.4 s long, from `start` on; it stays up until `end`. */
 const cue = (text, start, end, more = {}) => ({ start, end, text, wordTimes: text.split(' ').map((_, i) => ({ start: start + i / 2, end: start + i / 2 + 0.4 })), ...more });
 const short = (cues) => cues.map((c) => [c.text, c.start, c.end, c.marginV ?? null]);
@@ -73,4 +75,27 @@ test('a sentence whose caption he moved, under or beside such a stretch: no word
     assert.ok(got.every((c) => (c.marginV === MARGIN) === (c.start >= span[0] - 0.001 && c.start < span[1] - 0.001)), at);
     assert.ok(got.every((c) => c.wordTimes.length === c.text.split(' ').length && c.wordTimes.every((w) => w.end >= w.start)), at);
   }
+});
+
+test('a caption that stands later than its words are said: each part of it ends after it begins', () => {
+  const at = (list) => list.map(([start, end]) => ({ start, end }));
+  const later = { start: 1.793, end: 2.733, text: 'one two three four', wordTimes: at([[1.37, 1.74], [1.74, 2.11], [2.11, 2.24], [2.24, 2.31]]) };
+  const long = { start: 2.542, end: 3.502, text: 'one two three four five', wordTimes: at([[2.07, 2.13], [2.13, 2.23], [2.23, 2.37], [2.37, 2.59], [2.59, 3.03]]) };
+  for (const [cue, spans] of [[later, [[1.9, 3]]], [long, [[1.7, 2.667], [2.667, 3.667]]]]) {
+    const got = seamCues([cue], spans.map((s) => [...s, MARGIN]), { ...how, chunksOf: (words) => [words.slice(0, 3), words.slice(3)].filter((line) => line.length) });
+    assert.equal(got.map((c) => c.text).join(' '), cue.text);
+    assert.ok(got.every((c, i) => c.end - c.start > 0.049 && (!i || c.start >= got[i - 1].end - 0.001)), JSON.stringify(short(got)));
+  }
+});
+
+test('two files of another shape end at another row, and so do their captions', () => {
+  assert.deepEqual(short(underFiles([cue('a b c d', 0, 2)], [[0, 1, 900], [1, 2, 980]], how)), [['a b', 0, 1, 900], ['c d', 1, 2, 980]]);
+});
+
+test('while the file comes in and goes there is no caption; the words keep their times inside what is left', () => {
+  const [got] = underFiles([cue('one two three', 0, 1.5)], [[0, 1.5, MARGIN, [0.2, 0.2]]], how);
+  assert.deepEqual([got.start, got.end], [0.2, 1.3]);
+  assert.deepEqual(got.wordTimes.map((w) => [w.start, w.end]), [[0.2, 0.4], [0.5, 0.9], [1, 1.3]]);
+  const [brief] = underFiles([cue('one', 0, 0.15)], [[0, 3, MARGIN, [0.2, 0.2]]], how);
+  assert.ok(brief.end - brief.start > 0.09, 'one that is over before that is still seen');
 });

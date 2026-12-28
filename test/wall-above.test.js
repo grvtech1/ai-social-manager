@@ -9,6 +9,7 @@ import { freshDb, settingsFor } from './helpers.js';
 import { ffmpeg, ffmpegVersion } from '../src/media/ffmpeg.js';
 import { coverFaceSvg, svgToPng } from '../src/media/slides.js';
 import { encodePresenter, JUMP_ZOOM } from '../src/media/split.js';
+import { wallAbove } from '../src/media/wall-above.js';
 import { wallRows } from '../public/v5/features/edit/place.rule.js';
 import { roomSvg } from './room-fixture.js';
 
@@ -112,4 +113,15 @@ test('the cover stands him in the same place with the same wall, and its title s
   assert.ok(join < 14, `the join on the cover: ${join}`);
   const [light, his] = [mean(strip(pic, 0, 60)(20)), mean(rows(0, 200).map((y) => mean(strip(take, 0, 60)(y))))];
   assert.ok(Math.abs(light - his) < 8, `the top of the cover has the light of his wall: ${light} against ${his}`);
+});
+
+test('a wall of any height keeps the colours of his own: a few rows of it have no stripes', { skip }, async (t) => {
+  const dir = fs.mkdtempSync(path.join(paths.tmp, 'wall-colours-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const shift of [2, 8, 18, 36, 72, 102, 120, 140, 300]) {
+    const file = path.join(dir, `${shift}.rgb`);
+    await ffmpeg(['-filter_complex', `color=c=0xB0A898:s=1080x1920:r=30:d=0.1,format=yuv420p[a];${wallAbove({ w: 1080, h: 1920, shift, hair: 353, from: '[a]', to: '[b]' })};[b]crop=1080:${shift}:0:0,format=rgb24[c]`, '-map', '[c]', '-frames:v', '1', '-f', 'rawvideo', file]);
+    const off = fs.readFileSync(file).reduce((most, v, i) => Math.max(most, Math.abs(v - [0xB0, 0xA8, 0x98][i % 3])), 0);
+    assert.ok(off <= 6, `${shift} rows of wall: a colour is ${off} off`);
+  }
 });

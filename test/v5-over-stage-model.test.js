@@ -1,7 +1,7 @@
 // What the player shows for a file over his words (public/v5/features/edit/over.stage.model.js): the numbers of the video.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clipTime, grownAt, himBelow, nearest, pictureIn, shownOver, standingAt } from '../public/v5/features/edit/over.stage.model.js';
+import { clipTime, grownAt, himBelow, nearest, pictureIn, shownOver, slideIn, standingAt } from '../public/v5/features/edit/over.stage.model.js';
 import { fillOf, GROW } from '../public/v5/features/edit/over.shape.js';
 import { CLIP, LAY, PICTURE, world } from './v5-over-fixture.js';
 
@@ -70,15 +70,22 @@ test('a picture grows round its middle; a whole one has its full width only at t
   near(wide[1], 1080);
 });
 
-test('he stands under the clip with his face where the video puts it, whatever the shape of his recording', () => {
-  const tall = himBelow({ vw: 1080, vh: 1920 }, LAY);
-  assert.deepEqual([tall.sx, tall.sw, tall.sh], [0, 1080, 820]);
-  near(tall.sy, 1920 * 0.4 - 820 * 0.28);
-  const wide = himBelow({ vw: 1920, vh: 1080 }, LAY);
-  near(wide.sh, 1080);
-  near(wide.sw, 1080 * (1080 / 820));
-  near(wide.sx, (1920 - wide.sw) / 2);
-  near(wide.sy, 0);
-  const low = himBelow({ vw: 1080, vh: 1920 }, { ...LAY, faceY: 0.95 });
-  near(low.sy, 1100);
+test('he stands under a file as the video shows him: the 9:16 middle of his recording, moved down, and with the file while it comes in', () => {
+  const at = { scale: 1, y: 330 };
+  assert.deepEqual(himBelow({ vw: 1080, vh: 1920 }, {}, at), { sx: 0, sy: 0, sw: 1080, sh: 1920, x: 0, y: 330, w: 1080, h: 1920 });
+  const wide = himBelow({ vw: 1920, vh: 1080 }, { shift: 100 }, at, 0.5);
+  assert.deepEqual([wide.sx, wide.sy, wide.sw, wide.sh, wide.y], [656.25, 0, 607.5, 1080, 265]);
+  const small = himBelow({ vw: 1080, vh: 1920 }, { shift: 100 }, { scale: 0.8, y: 600 });
+  assert.deepEqual([small.x, small.y, small.w, small.h].map(Math.round), [108, 680, 864, 1536]);
+});
+
+test('a file above him comes in and goes, but not where another one touches it or the video ends', () => {
+  const one = { place: 'above', from: 2, to: 4, skip: 0, of: 2 };
+  const at = (t, list = [one], end = 9) => slideIn(list[0], list, t, end);
+  assert.ok(at(2) > 0 && at(2) < 0.4 && at(3) === 1 && at(3.97) < 0.4);
+  assert.equal(at(3.97, [one], 4), 1);
+  const next = { place: 'full', from: 4, to: 5, skip: 0, of: 1 };
+  assert.equal(at(3.97, [one, next]), 1);
+  assert.equal(at(2, [{ ...one, skip: 1, of: 3 }]), 1, 'it goes on after a cutaway');
+  assert.equal(at(2, [{ ...one, place: 'print' }]), 1);
 });

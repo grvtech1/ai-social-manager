@@ -16,7 +16,17 @@ const PAGE_TALL = 2.4;
 const REST = 0.8; // s it stands still at its top, and at its end
 const READ = 240; // px of the video a second on its way, at most: a line of words is then 3 s between the platform's icons and the caption
 const TALLEST_PRINT = 0.8; // width : height; a taller file is cut to it, or the print would be a stamp
+// The file above him, and he under it with his whole head.
+const AIR = 24; // rows between the file and his hair, at least
+const MARGIN = 16; // of a file that is shown whole, to the caption
+const LEAST_UP = 600; // the file has so many rows (or all it needs) before he gets smaller for it
+const [W, H] = [1080, 1920];
+export const BAR = Object.freeze({ w: 6, h: 2, dark: 0.45 }); // the rows of the caption: the file's own colours from a copy of 6 x 2 px, darker
+/** The frames in which the file comes in from above while he moves down, and goes again. */
+export const SLIDE = 10;
+const HOLD = 6; // of those frames
 const even = (n) => 2 * Math.round(n / 2);
+const within = (x, a, b) => Math.min(b, Math.max(a, x));
 const rad = (Math.abs(TURN) * Math.PI) / 180;
 export const [COS, SIN] = [Math.cos(rad), Math.sin(rad)];
 
@@ -35,11 +45,53 @@ export function fillOf({ iw, ih }, { w, h }, whole = false) {
 export const tooTall = ({ iw, ih }, { w, h }) => h / ((w * ih) / iw) < 1 - MOST_CUT;
 
 /**
- * fillOf for the half above him. A picture that is too tall for it would be a strip there, with words nobody can read: it is as wide
+ * Where a file of iw x ih above him ends (`seam`), and he under it: the file has the rows down to `up`, the caption those from there to the seam (its lowest row:
+ * captionBottom), and his whole picture (the 1080x1920 he stands in elsewhere) lies at `scale`, in the middle, with its top at row `y`.
+ * half (src/media/over-captions.js halfOf): the rows of his hair and chin, the `line` his chin stays above, the lowest seam, the rows of a caption, and `top`, where the
+ * platform's icons end. His size is as he filmed it: the seam goes up for his head, and only when no room for the file would be left he gets smaller,
+ * down to the size at which his picture still reaches the bottom of the frame.
+ */
+export function seamFor({ hair, chin, line, lowest, cap, top }, { iw, ih }) {
+  const rows = (W * ih) / iw;
+  const head = chin - hair;
+  const most = Math.min(lowest, top + rows + MARGIN + cap);
+  const seam = 2 * Math.floor(within(line - AIR - head, Math.min(most, cap + Math.min(rows + 2 * MARGIN, LEAST_UP)), most) / 2);
+  const scale = Math.max(1 - seam / H, Math.min(1, (line - AIR - seam) / head));
+  const air = Math.max(AIR, (line - seam - scale * head) / 2);
+  return { seam, up: seam - cap, captionBottom: seam - 8, scale, y: even(within(seam + air - scale * hair, H * (1 - scale), seam)) };
+}
+
+/** His picture at `scale` in whole columns, and the free ones at each side of it: an even number, or his wall gets other colours there. */
+export function sizeAt(scale) {
+  const side = 2 * Math.round((W * (1 - scale)) / 4);
+  return { side, w: W - 2 * side, h: even(H * scale) };
+}
+/** From so many free columns on the wall in them is soft; a narrower strip is only mirrored. */
+export const SOFT_SIDE = 12;
+
+/** Where a file that is shown whole stands in the `up` rows above the caption: at the width of the video if it can, right over the caption. */
+export function boxAbove({ iw, ih }, up) {
+  const h = even(Math.min((W * ih) / iw, up - 2 * MARGIN));
+  return { x: 0, y: up - MARGIN - h, w: W, h };
+}
+
+/** How far it has come in at frame k of the `frames` it stands: 0 to 1 (there). `arrives`, `leaves`: false where another picture touches it or the video ends. */
+export function slideAt(k, frames, { arrives, leaves }) {
+  if (frames < 3 * SLIDE) return 1;
+  const part = Math.min(1, arrives ? (k + 1) / SLIDE : 1, leaves ? (frames - k) / SLIDE : 1);
+  return 1 - (1 - part) ** 3;
+}
+
+/** The seconds at its start and at its end in which no caption stands above him: its row still lies on his hair then. */
+export const holdOf = (frames, { arrives, leaves }) => [arrives, leaves].map((moves) => (moves && frames >= 3 * SLIDE ? HOLD / 30 : 0));
+
+/**
+ * fillOf for the part above him. A file that fits there at the width of the video stands whole. A picture that is too tall for it would be a strip there, with words nobody can read: it is as wide
  * as the video, and `focus` is where it has come at second `at` of the `seconds` it stands. `glide`: its { way (px), rest, moves (s) },
  * or none when it stands too short to be read on the way: then its top stays. A clip, and what was made with AI (`whole`), is as before.
  */
 export function fillAbove(size, box, { seconds, at = 0, whole = false, moving = false }) {
+  if ((box.w * size.ih) / size.iw <= box.h) return { fit: true };
   if (whole || moving || !tooTall(size, box)) return fillOf(size, box, whole);
   const [way, moves] = [(box.w * size.ih) / size.iw - box.h, seconds - 2 * REST];
   if (way > moves * READ) return { fit: false, focus: 0 };

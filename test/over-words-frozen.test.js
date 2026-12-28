@@ -11,7 +11,7 @@ import { paths } from '../src/config.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { applyEditorDraft, commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { OVER_DRAW_VERSION, overState } from '../src/media/over-draw.js';
-import { canReuseRender, renderContent, renderFingerprints } from '../src/media/render.js';
+import { canReuseRender, lowWallOf, renderContent, renderFingerprints } from '../src/media/render.js';
 import { addFile, fileRender, over, overInsert, overWorld, setOver } from './over-words-fixture.js';
 
 const key = (w, extra = {}) => overState({ db: w.db, version: w.now(), pkg: w.now().package, ...extra });
@@ -47,6 +47,35 @@ for (const [name, freeze] of Object.entries(FROZEN)) {
     assert.equal(canReuseRender(w.db, settingsFor(w.db), w.item.id), true, 'the file that is there is used again');
   });
 }
+
+/** His head as it was measured in the clip of this video, his hair at row `hair` of the frame. */
+function measuredAt(w, hair) {
+  const head = { headTop: hair / 1920, faceY: (hair + 240) / 1920, neck: (hair + 580) / 1920 };
+  w.db.run('UPDATE assets SET meta_json = json_set(meta_json, \'$.head\', json(?)) WHERE id = ?', JSON.stringify(head), w.now().package.presenter.assetId);
+}
+const lowWall = (w) => lowWallOf(w.db, { settings: settingsFor(w.db), version: w.now(), pkg: w.now().package });
+
+test('he stands a little lower: a finished video with the old green stripes over him is made again, one that may not change any more is not', () => {
+  // his opening title needs the rows down to 475
+  for (const [hair, asked] of [[454, true], [400, true], [350, true], [340, false], [500, false]]) {
+    const w = overWorld();
+    measuredAt(w, hair);
+    assert.equal(lowWall(w), asked, `his hair at row ${hair}`);
+  }
+  for (const freeze of Object.values(FROZEN)) {
+    const [older, newer] = [overWorld(), overWorld()];
+    for (const w of [older, newer]) measuredAt(w, 400);
+    finished(older, null);
+    assert.equal(lowWall(older), true, 'it may still change');
+    freeze(older);
+    assert.equal(lowWall(older), false, 'made before: its file stays');
+    const before = prints(newer);
+    finished(newer, null);
+    newer.db.run("UPDATE renders SET timings_json = json_set(timings_json, '$.lowWall', json('true')) WHERE content_id = ?", newer.item.id);
+    freeze(newer);
+    assert.deepEqual(prints(newer), before, 'made since: its file stays too');
+  }
+});
 
 test('approved, and the app draws such pictures in another way since: the recorded key stands', () => {
   const w = overWorld({ inserts: [insert()] });

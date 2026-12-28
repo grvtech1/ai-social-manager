@@ -5,9 +5,9 @@ import { parseJson } from '../core/util.js';
 import { PRINT_ROOM } from '../media/above-him.js';
 import { styleOfSettings, withCardStyle } from '../media/card-style.js';
 import { placing } from '../media/his-place.js';
+import { halfOf } from '../media/over-captions.js';
 import { insertCardBox } from '../media/insert-overlay.js';
 import { screenSourcePath } from '../media/screen-analyze.js';
-import { splitFrame } from '../media/slides.js';
 import { savedTranscript } from '../media/transcript.js';
 import { getEditorDraft } from './edit-drafts.js';
 import { isMoving, OVER_KINDS, overAssetIds } from './edit-inserts.js';
@@ -61,16 +61,16 @@ function filesFor(db, contentId, { q, after }, item) {
 }
 
 /**
- * Where a file lies in this video (px of 1080x1920), as render.js puts it: { lay, room }. lay, for the player and the small pictures: the half above him, the space
+ * Where a file lies in this video (px of 1080x1920), as render.js puts it: { lay, room }. lay, for the player and the small pictures: what decides where a file above him ends (over.shape.js seamFor), the space
  * above his head for a print (`zone`), and how far his picture comes down for one (`shift`). room: false when a print would lie on his hair all the same.
  */
 function layOf(db, settings, contentId, pkg) {
-  const his = placing({ db, settings, version: currentVersion(db, contentId), pkg, print: true }).at();
-  const { presH, clipH, seamY, seamBand, faceAt, captionBottom, x, top } = splitFrame(settings, 'clipTop');
+  const at = (print) => placing({ db, settings, version: currentVersion(db, contentId), pkg, print }).at();
+  const [his, now] = [at(true), at()]; // his place with a print, and the one he has: under a file he stands in that one
   const { left, top: safeTop } = settings.production.safeArea;
   const zone = insertCardBox({ safeTop, headTopY: his.hairAt, least: PRINT_ROOM });
   const lay = {
-    half: { presH, clipH, seamY, seamBand, faceAt, captionBottom, x, top },
+    half: { ...halfOf(settings, now), shift: now.shift, measured: now.measured },
     corner: { x: left, y: safeTop + 24 }, // where a file that fills the picture says it is made by AI (render.js)
     ink: styleOfSettings(withCardStyle(settings, pkg)).ink, // the colour of that label (split.js labelTagPng)
     faceY: his.faceY,

@@ -189,27 +189,37 @@ function divided(cue, spans, chunksOf) {
     return last?.stretch.n === stretch.n && last.stretch.from === stretch.from ? [...all.slice(0, -1), { ...last, words: [...last.words, word] }] : [...all, { stretch, words: [word] }];
   }, []);
   const timed = Boolean(cue.wordTimes);
+  const firstOf = (group) => within(group.words[0].start, cue.start + AT_LEAST, cue.end - AT_LEAST);
   return groups.flatMap(({ stretch: { n, from, to }, words }, g) => {
-    const end = Math.min(to, groups[g + 1]?.words[0].start ?? cue.end);
-    const start = Math.max(from, g ? Math.min(words[0].start, end - AT_LEAST) : cue.start);
+    const end = Math.min(to, groups[g + 1] ? firstOf(groups[g + 1]) : cue.end);
+    const start = Math.max(from, g ? Math.min(firstOf(groups[g]), end - AT_LEAST) : cue.start);
     if (n === null) return [{ n, cue: { ...cue, wordTimes: undefined, ...captionOf(words, start, end, timed) } }];
     const lines = chunksOf(words).map((line) => line.length);
     const firsts = lines.map((_, i) => lines.slice(0, i).reduce((a, b) => a + b, 0));
-    const starts = firsts.map((first, i) => (i ? Math.min(words[first].start, end - AT_LEAST * (lines.length - i)) : start));
+    const least = Math.min(AT_LEAST, (end - start) / lines.length);
+    const starts = firsts.map((first, i) => (i ? Math.min(Math.max(words[first].start, start + least * i), end - least * (lines.length - i)) : start));
     return lines.map((count, i) => ({ n, cue: captionOf(words.slice(firsts[i], firsts[i] + count), starts[i], starts[i + 1] ?? end, timed) }));
   });
 }
 
+/** A caption that waits until the file above him has come in, and goes before it leaves: `first` and `last` seconds of the stretch without one. */
+function held(cue, [from, to, marginV, [first, last] = [0, 0]]) {
+  const start = Math.max(cue.start, Math.min(from + first, cue.end - AT_LEAST));
+  const end = Math.min(cue.end, Math.max(to - last, start + AT_LEAST));
+  return { ...cue, marginV, start, end, ...(cue.wordTimes ? { wordTimes: cue.wordTimes.map((w) => ({ start: within(w.start, start, end), end: within(w.end, start, end) })) } : {}) };
+}
+
 /**
- * `cues` with those inside `spans` ([start, end) in seconds, in order) on the seam: `marginV` px from the bottom, one line each.
+ * `cues` with those inside `spans` ([start, end, marginV, hold], seconds, in order) under the file above him: `marginV` px from the bottom, one line each;
+ * hold (over.shape.js holdOf): how long none stands there at its start and its end.
  * chunksOf(words) -> the words of each caption of one row; fits(text): it is one row. The same list when there is no span.
  */
-export function seamCues(cues, spans, { marginV, chunksOf, fits }) {
+export function seamCues(cues, spans, { chunksOf, fits }) {
   if (!spans.length) return cues;
   const parts = cues.flatMap((cue) => (spans.some(([a, b]) => a < cue.end && b > cue.start) ? divided(cue, spans, chunksOf) : [{ n: null, cue }]));
   const runs = parts.reduce((all, part) => {
     const last = all.at(-1);
     return last && part.n !== null && last.n === part.n ? [...all.slice(0, -1), { ...last, cues: [...last.cues, part.cue] }] : [...all, { n: part.n, cues: [part.cue] }];
   }, []);
-  return runs.flatMap((run) => (run.n === null ? run.cues : mergeShortCues(run.cues.map((cue) => ({ ...cue, marginV })), { fits })));
+  return runs.flatMap((run) => (run.n === null ? run.cues : mergeShortCues(run.cues.map((cue) => ({ ...cue, marginV: spans[run.n][2] })), { fits }).map((cue) => held(cue, spans[run.n]))));
 }

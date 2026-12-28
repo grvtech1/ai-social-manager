@@ -57,11 +57,11 @@ const COVERED = (word) => `(() => {
 const COLOUR = (x, y) => `(() => { const c = document.querySelector('.ov-canvas'); if (!c || c.hidden) return null; const [r, g, b, a] = c.getContext('2d').getImageData(${x} * c.width / 1080, ${y} * c.height / 1920, 1, 1).data; return a ? [r, g, b] : null; })()`;
 const near = (got, want, by = 30) => Array.isArray(got) && got.every((v, i) => Math.abs(v - want[i]) <= by);
 
-const HALF = { w: 270, h: 240 };
-/** The upper half of every frame of a video (or of a picture), grey, at a quarter of its size: under row 960 lies the dark band of the caption. */
+const HALF = { w: 270, h: 165 };
+/** The upper part of every frame of a video (or of a picture), grey, at a quarter of its size: under row 660 lie the rows of the caption. */
 async function upperHalves(file) {
   const raw = `${file}.raw`;
-  await ffmpeg(['-i', file, '-vf', `scale=1080:1920,crop=1080:960:0:0,scale=${HALF.w}:${HALF.h}:flags=area,format=gray`, '-f', 'rawvideo', raw]);
+  await ffmpeg(['-i', file, '-vf', `scale=1080:1920,crop=1080:660:0:0,scale=${HALF.w}:${HALF.h}:flags=area,format=gray`, '-f', 'rawvideo', raw]);
   const bytes = fs.readFileSync(raw);
   fs.rmSync(raw);
   const size = HALF.w * HALF.h;
@@ -192,7 +192,7 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
     await wait(`${COLOUR(540, 1700)} !== null`);
     await seen('place-above-1440');
     const cap = await evalJs(`(() => { const box = document.querySelector('#e-cap').getBoundingClientRect(); const c = document.querySelector('#e-cap text')?.getBoundingClientRect(); return c ? ((c.top + c.bottom) / 2 - box.top) / box.height * 1920 : null; })()`);
-    assert.ok(cap > 1080 && cap < 1200, `the caption stands on the line between the two (${Math.round(cap)})`);
+    assert.ok(cap > 600 && cap < 1000, `the caption stands between the picture and his hair (${Math.round(cap)})`);
     await click(page, '.ovp [data-ov-place="print"]');
     await stands('print');
     await saved();
@@ -363,7 +363,7 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
     const db = openDatabase(paths.db);
     try {
       const [list, tall] = ['sowing list.png', 'half a list.png'].map((name) => path.join(paths.uploads, 'garden', name));
-      await ffmpeg(['-i', list, '-vf', 'crop=900:1350:0:0', tall]); // it goes from its top to its end while he says one sentence
+      await ffmpeg(['-i', list, '-vf', 'crop=900:1080:0:0', tall]); // it goes from its top to its end while he says one sentence
       addFile(db, null, 'ast_tall', 'screenshot', { onDisk: false, file: tall, name: 'half a list.png' });
       await open(1440);
       const word = await wordOf(2, 0);

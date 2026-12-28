@@ -5,7 +5,7 @@ import { paths } from '../config.js';
 import { assertDiskSpace } from '../ops/prune.js';
 import { canonicalJson, newId, nowIso, parseJson, sha256, sha256File } from '../core/util.js';
 import { conflict, invalid, MissingRequirementError } from '../core/errors.js';
-import { currentVersion, getItem } from '../content/store.js';
+import { currentVersion, getItem, latestRender } from '../content/store.js';
 import { transition } from '../content/states.js';
 import { renderFingerprintInput } from '../content/package-schema.js';
 import { coverFaceSvg, coverSplitSvg, coverSvg, faceFrame, facePlacement, floatingCardSvg, hookBoxSvg, hookRoom, hookRow, layoutFrame, sceneSvg, splitFrame, svgToPng, svgToPngAsync, VIDEO_CANVAS } from './slides.js';
@@ -90,7 +90,7 @@ import { joinedCuts } from './assemble.js';
 import { dropIntermediates } from './render-files.js';
 import { cardsAllowed, clipGeometry, drawableInserts, insertCardBox, insertCards, insertDrawState, skippedInserts, solidTestCard } from './insert-overlay.js';
 import { assertFilesHere, assertFilesShow, drawOverWords, NO_RUNS, overRows, overRuns, overState, planOver, quietUnder, secondsOfRuns } from './over-draw.js';
-import { seamCues, seamOf } from './over-captions.js';
+import { halfOf, seamCues, seamOf } from './over-captions.js';
 import { LOCKED_STATES } from './locked-states.js';
 import { joinedCaptionWords, presenterHasCutWords } from '../content/caption-words.js';
 import { beatsSaid } from '../edit/cut-captions.js';
@@ -182,6 +182,8 @@ export function renderSettings(settings, narrationAsset, pkg = null, transcript 
     ...(fixes.pops ? { popUps: 1 } : {}),
     // And for a video built round his face: earlier renders pushed his picture down and put a blurred copy above it (his-place.js).
     ...(fixes.place ? { place: fixes.place } : {}),
+    // And for a video in which he stands a little lower: earlier renders had green stripes in the low wall above him (lowWallOf).
+    ...(fixes.lowWall ? { lowWall: 1 } : {}),
     // And for a video with cut words: a render made before the captions left them out still shows them.
     ...(fixes.cutWords ? { cutWords: 1 } : {}),
     // And for a video whose spoken word is underlined: earlier renders cut the underline between the letters (captions.js buildAss).
@@ -264,6 +266,16 @@ export function fingerprintFixes(db, settings, pkg, layout) {
     // A render made before the captions left out his cut words still shows them.
     ...(presenterHasCutWords(db, pkg) ? { cutWords: true } : {}),
   };
+}
+
+const LOW_WALL = 128; // rows: up to here the wall above him had green stripes (wall-above.js)
+/** Whether he stands so little lower in this video. A version that may not change any more keeps what its own finished video recorded, as its files over his words do (over-draw.js overState). */
+export function lowWallOf(db, { settings, version, pkg }) {
+  if (!['face', 'mixed'].includes(chooseLayout(db, settings, pkg)) || pkg.presenter?.background === 'studio') return false;
+  const finished = cardsAllowed(db, version) ? null : latestRender(db, version.id);
+  if (finished) return Boolean(parseJson(finished.timings_json, {})?.lowWall);
+  const { shift } = placing({ db, settings, version, pkg }).at();
+  return shift > 0 && shift <= LOW_WALL;
 }
 
 function fontsDirFor(dir) {
@@ -998,7 +1010,7 @@ function currentFingerprints(db, settings, contentId) {
   const narrationAsset = db.get("SELECT * FROM assets WHERE content_id = ? AND kind = 'audio_narration' ORDER BY created_at DESC LIMIT 1", contentId);
   const over = overState({ db, version, pkg });
   const screen = screenKey(screenAssets([...pkg.scenes.map((s) => clipSourceFor(db, s).asset), ...(over ? overRows(db, pkg).values() : [])]), settings);
-  return { face, fps: fingerprintsOf(pkg, [settings, narrationAsset, pkg, transcriptKey(db, pkg), screen, layoutAwareApprovedKey(db, version.id, face)], insertDrawState({ db, settings, version, pkg, clip: null }), shotSoundOf(db, settings, pkg), fingerprintFixes(db, settings, pkg, layout), footageState(settings, pkg), over) };
+  return { face, fps: fingerprintsOf(pkg, [settings, narrationAsset, pkg, transcriptKey(db, pkg), screen, layoutAwareApprovedKey(db, version.id, face)], insertDrawState({ db, settings, version, pkg, clip: null }), shotSoundOf(db, settings, pkg), { ...fingerprintFixes(db, settings, pkg, layout), lowWall: lowWallOf(db, { settings, version, pkg }) }, footageState(settings, pkg), over) };
 }
 
 const PRESENTER_KINDS = { photo: 'presenter_photo', camera: 'presenter_video', avatar: 'avatar_video' };
@@ -1261,7 +1273,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   const drawnCards = []; // the inserts this render drew, recorded in its timings (the Edit screen counts the ones an approved video lacks)
   let overPlan = NO_RUNS; // where his files stand over his words, and those this render drew
   let overDrawn = [];
-  const fingerprints = fingerprintsOf(pkg, [settings, narrationAsset, pkg, transcriptKey(db, pkg, narrationAsset), screenKey(screenAssets(sceneAssets()), settings), layoutAwareApprovedKey(db, version.id, face)], insertDraw, shotSoundOf(db, settings, pkg), fingerprintFixes(db, settings, pkg, layout), footageState(settings, pkg), over);
+  let overSeams = []; // where the captions stand while one is above him
+  const lowWall = lowWallOf(db, { settings, version, pkg });
+  const fingerprints = fingerprintsOf(pkg, [settings, narrationAsset, pkg, transcriptKey(db, pkg, narrationAsset), screenKey(screenAssets(sceneAssets()), settings), layoutAwareApprovedKey(db, version.id, face)], insertDraw, shotSoundOf(db, settings, pkg), { ...fingerprintFixes(db, settings, pkg, layout), lowWall }, footageState(settings, pkg), over);
   const fingerprint = fingerprints.plain;
   const footage = footageState(settings, pkg); // effects on his footage, when the switch is on and the video has any
   let fx = null; // what this render did with them (footage-effects.js)
@@ -1837,14 +1851,13 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       }
       // His files over his words: whole pictures, so nothing of his own frame shows beside them, and one thing is on screen at a time.
       if (overPlan.runs.length) {
-        // Below his file he is framed as in the app's own half picture (a split point with the clip on top).
-        const half = splitFrame(settings, 'clipTop');
-        const lower = overPlan.runs.some((r) => r.insert.file.place === 'above') ? await presenter({ ...shot, sourceFile, frame: half, faceAt: half.faceAt, stand: null, out: 'presenter_above.mp4' }) : null;
-        const talk = { above: lower, print: presenterFile, half, zone };
+        // Under his file he is the same whole picture, moved down until his head has room there (over.shape.js seamFor): without the punch-in, which would need more.
+        const lower = overPlan.runs.some((r) => r.insert.file.place === 'above') ? await presenter({ ...shot, settings: { ...settings, presenter: { ...settings.presenter, jumpZoom: false } }, sourceFile, out: 'presenter_above.mp4' }) : null;
+        const talk = { above: lower, print: presenterFile, half: halfOf(settings, place), zone, around: sceneRange?.around ?? { startsAt: 0, total: Math.round(total * 30), runs: overPlan.runs } };
         const laid = await drawOverWords({ runs: overPlan.runs, rows: overRows(db, pkg), screens, dir, talk, tag: labelTag, stage, alone });
         faceOverlays.push(...laid.overlays);
         usedAssets.push(...laid.files.filter((f) => !usedAssets.some((u) => u.assetId === f.id)).map(assetUse));
-        overDrawn = laid.drawn;
+        [overDrawn, overSeams] = [laid.drawn, laid.seams];
         log(`his files over his words: ${overDrawn.map((d) => `${d.place} at ${d.at}s for ${d.seconds}s`).join(', ')}`);
       }
       // Split points: you on top and the demo below, played over your full-frame clip for their time.
@@ -1957,8 +1970,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         upperBandOccupied: captionUpperBandOccupied(cue, [...faceOverlays, ...stampSpans(fx)]),
       };
     });
-    // While his file stands above him he is in the lower part: the captions go on the seam.
-    cues = seamCues(cues, secondsOfRuns(overPlan.runs.filter((r) => r.insert.file.place === 'above')), seamOf(settings));
+    // While his file stands above him he is in the lower part: the captions go between the two.
+    cues = seamCues(cues, overSeams, seamOf(settings));
     footageSeams.onCues?.(cues);
     // Speaking freely is fine — but numbers from a source must be said as the source says them.
     const missingFacts = spoken ? missingSpokenFacts(pkg, spoken) : [];
@@ -2073,7 +2086,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       isRange ? 'range_preview' : preview ? 'preview' : 'succeeded', finalPath, videoSha, coverPath, path.join(dir, 'captions.srt'), path.join(dir, 'captions.vtt'), path.join(dir, 'captions.ass'), total, JSON.stringify(probeJson), // [slice1-range]
       JSON.stringify({
         // V-P1: the lane the QC quality numbers judge this render by (src/qc/media-metrics.js).
-        scenes: timings, lane: laneForRender({ tts_provider: audio.provider }, pkg), captionCues: cues.length, ...(insertDraw ? { insertCards: drawnCards } : {}), ...(over ? { overWords: { key: over, drawn: overDrawn } } : {}), captionClearance, slideIssues, captionIssues, ...(burned ? { captionTimes: burned } : {}), recordingNotes, timingMethod, sentenceTiming: audio.timing?.sentenceTiming ?? null,
+        scenes: timings, lane: laneForRender({ tts_provider: audio.provider }, pkg), captionCues: cues.length, ...(insertDraw ? { insertCards: drawnCards } : {}), ...(over ? { overWords: { key: over, drawn: overDrawn } } : {}), ...(lowWall ? { lowWall } : {}), captionClearance, slideIssues, captionIssues, ...(burned ? { captionTimes: burned } : {}), recordingNotes, timingMethod, sentenceTiming: audio.timing?.sentenceTiming ?? null,
         timingCoverage: audio.timing?.coverage ?? null, timingNote: audio.timing?.note ?? null, unheardScenes: audio.timing?.unheardScenes ?? [],
         // Sentence timing from pauses: the points whose part of the recording holds no speech at all.
         unspokenScenes: audio.timing?.sentenceTiming === 'pauses' ? audio.timing.scriptWords.map((w, i) => (w ? -1 : i)).filter((i) => i >= 0) : [],
