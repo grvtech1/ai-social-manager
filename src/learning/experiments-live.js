@@ -129,7 +129,7 @@ export function liveSummary(db, exp, result) {
   const metric = METRIC_LABELS[exp.primary_metric] ?? exp.primary_metric;
   const fmt = (x) => (Number.isFinite(x) ? (exp.primary_metric === 'skip_rate' ? `${Math.round(x)}%` : String(Math.round(x))) : '—');
   const name = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' };
-  const lines = Object.entries(result?.platforms ?? {}).map(([platform, p]) => `${name[platform] ?? platform}: ${p.arms.map((a) => `${VARIANT_LABELS[a.variant] ?? a.variant} ${a.n} video${a.n === 1 ? '' : 's'} (${metric} ${fmt(a.median)})`).join(' · ')}${p.leftOut ? ` · not counted, no number from that age yet: ${p.leftOut}` : ''}`);
+  const lines = Object.entries(result?.platforms ?? {}).map(([platform, p]) => `${name[platform] ?? platform}: ${p.arms.map((a) => `${VARIANT_LABELS[a.variant] ?? a.variant} ${a.n} video${a.n === 1 ? '' : 's'} (${metric} ${fmt(a.median)})`).join(' · ')}${p.leftOut ? ` · ${p.leftOut} not counted: no number from about ${exp.compare_at_hours} hours after posting` : ''}`);
   const leaders = [...new Set(Object.values(result?.platforms ?? {}).map(leaderOf).filter(Boolean))];
   const best = Object.values(result?.platforms ?? {}).find((p) => leaderOf(p));
   const verdict = leaders.length === 1

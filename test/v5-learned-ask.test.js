@@ -38,7 +38,7 @@ test('too few videos: how many are missing, and no side is marked ahead; views a
   const [q] = askModel([length([youtube({ metric: 'views', arms: [arm('under:35', 3, 1200), arm('from:35', 0, null)], state: 'need', missing: 5, leader: null, without: 1 })])]);
   assert.equal(q.platforms[0].sure, '5 more videos are needed on the side with fewer.');
   assert.deepEqual(q.platforms[0].sides.map((s) => [s.value, s.leads]), [['1,200', false], ['no number', false]]);
-  assert.equal(q.platforms[0].without, '1 more is not counted: no number from 3 days after posting yet.');
+  assert.equal(q.platforms[0].without, '1 more is not counted: no number from about 3 days after posting.');
   assert.doesNotMatch(String(askView([q], 'length')), /leads|ahead/);
 });
 

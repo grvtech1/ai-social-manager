@@ -26,11 +26,11 @@ function measure(row) {
   return fill(text, { h: row.compare_at_hours, metric: row.primary_metric });
 }
 
-function platformLine([platform, result], need, doubted) {
+function platformLine([platform, result], need, doubted, hours) {
   const name = L.platform[platform] ?? platform;
   const arms = result.arms ?? [];
   const many = arms.length > 2;
-  const missed = result.leftOut ? ` ${result.leftOut === 1 ? T.leftOutOne : fill(T.leftOut, { n: result.leftOut })}` : '';
+  const missed = result.leftOut ? ` ${fill(result.leftOut === 1 ? T.leftOutOne : T.leftOut, { n: result.leftOut, h: hours })}` : '';
   const counted = fill(T.counted, { platform: name, sides: arms.map((a) => fill(many && Number.isFinite(a.median) ? T.haveMiddle : T.have, { side: sideName(a.variant), n: a.n, middle: num(a.median) })).join(', ') }) + missed;
   if (many) return { counted, state: fill(T.manySides, { n: arms.length }), answered: null };
   const missing = need - Math.min(...arms.map((a) => a.n));
@@ -50,7 +50,7 @@ function entry(row, live) {
   const need = Math.max(row.min_posts_per_arm ?? 0, live ? LIVE_MIN : 0);
   const platforms = Object.entries(row.result?.platforms ?? {})
     .sort(([a], [b]) => ORDER.indexOf(a) - ORDER.indexOf(b))
-    .map((p) => platformLine(p, need, doubted));
+    .map((p) => platformLine(p, need, doubted, row.compare_at_hours));
   const leaders = [...new Set(platforms.map((p) => p.answered).filter(Boolean))];
   const stopped = row.status === 'stopped';
   // `next` is the server's label of a side; its rule row carries the variant our own words are keyed by.

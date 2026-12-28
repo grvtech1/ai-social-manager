@@ -46,9 +46,9 @@ test('a test with three sides shows each side\'s number and names no leader, als
 });
 
 test('posts left out for a missing number are said beside the counts', () => {
-  const said = (leftOut) => triesModel([row('e1', 'presenter', { instagram: { arms: arms('chehra', 5, 'ai_awaaz', 5), verdict: { label: 'no_clear_difference' }, leftOut } })], [])[0].platforms[0].counted;
-  assert.match(said(6), /6 more are not counted: no number from that age yet\./);
-  assert.match(said(1), /1 more is not counted: no number from that age yet\./);
+  const said = (leftOut) => triesModel([{ ...row('e1', 'presenter', { instagram: { arms: arms('chehra', 5, 'ai_awaaz', 5), verdict: { label: 'no_clear_difference' }, leftOut } }), compare_at_hours: 48 }], [])[0].platforms[0].counted;
+  assert.match(said(6), /6 more are not counted: no number from about 48 hours after posting\./);
+  assert.match(said(1), /1 more is not counted: no number from about 48 hours after posting\./);
   assert.doesNotMatch(said(0), /not counted/);
   assert.doesNotMatch(said(undefined), /not counted/, 'a result kept by an older version');
 });
