@@ -8,8 +8,8 @@ import { breakWords, evenLines, litTimes } from '../../public/v5/features/edit/c
 // Where a caption stands, how wide its lines are and which short ones are joined: the player of the Edit screen reads the same rule.
 export { CAPTION_OUTLINE, CAPTION_SHADOW, CAPTION_SPACING, captionFontSize, captionLineWidth, captionPlacement, mergeShortCues, MIN_CUE, reachesYourHalf } from '../../public/v5/features/edit/cap.rule.js';
 
-// Invalidates masters made before measured face clearance and scaled glyph-block fitting.
-export const CAPTION_LAYOUT_VERSION = 3;
+// A video made with an older version is made fresh: 4 = where a caption breaks (cap.breaks.js), what the pop-ups say and that his own effects win over them.
+export const CAPTION_LAYOUT_VERSION = 4;
 
 const words = (t) => String(t).split(/\s+/).filter(Boolean);
 // Reading speed above which a caption is named as too fast (characters a second, spaces aside):
