@@ -6,6 +6,7 @@
 //   titleWord(narration) -> 'UPI' | null
 // The object list and its keywords are the engine's (engine/lib/object-pick.mjs, a byte-exact copy): what is too weak to go by is kept here.
 import { OBJECT_IDS, pickObject } from './engine/lib/object-pick.mjs';
+import { objectWords } from './object-words.js';
 
 export const NOTHING = 'No object or name to show in 3D.'; // not "nothing": a proven number or Repair can still be made
 export const TITLE_MAX = 8; // the engine's lint: 1 to 8 letters and no digit (a number on screen needs a source)
@@ -16,6 +17,9 @@ const OBJECT_NAMES = Object.freeze({
   metal_tool_chest: 'Tool chest', seadogs_compass: 'Compass', cardboard_box_01: 'Cardboard box', CashRegister_01: 'Cash register',
   fire_alarm: 'Fire alarm', mousetrap: 'Mousetrap', binder_notebook: 'Binder',
 });
+
+// The names of two words, read whole before the single words of the object list: "security camera" is not "security".
+const LONG_NAMES = Object.freeze(Object.entries(OBJECT_NAMES).filter(([, name]) => name.includes(' ')).map(([id, name]) => Object.freeze([name.toLowerCase(), id])));
 
 const words = (text) => new Set(text.split(/\s+/).filter(Boolean));
 
@@ -81,12 +85,19 @@ export function titleWord(narration) {
   return best ? best.word.toUpperCase() : null;
 }
 
-/** The object the line names with a word that is strong enough, among the models that can be drawn; null when there is none. */
-function objectOf(narration, skip) {
-  const pick = pickObject(narration, { exclude: skip });
+/** The object of the best keyword that is strong enough, among the models that can be drawn; null when there is none. */
+function pickStrong(text, skip) {
+  const pick = pickObject(text, { exclude: skip });
   if (!pick) return null;
   const strong = pick.matched.filter((w) => !isWeak(w));
-  return strong.length ? { id: pick.id, words: strong } : objectOf(narration, [...skip, pick.id]);
+  return strong.length ? { id: pick.id, words: strong } : pickStrong(text, [...skip, pick.id]);
+}
+
+/** The object the line names: one named in full, else by its keywords; a denied word or an order to open something on a screen names none (object-words.js). */
+function objectOf(narration, skip) {
+  const { ids, text } = objectWords(narration, LONG_NAMES);
+  const id = ids.find((named) => !skip.includes(named));
+  return id ? { id, words: [objectName(id)] } : pickStrong(text, skip);
 }
 
 /** The object's name inside a sentence or on a button: 'cash register'; '' with none. */
