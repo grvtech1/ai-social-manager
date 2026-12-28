@@ -202,7 +202,7 @@ test('a web page on a point of a recording goes with the last sentence of that p
   assert.deepEqual(shotsOf(d, pkg, cut(d, 16, 23)), [], 'its other sentence still stands under it');
   assert.deepEqual(shotsOf(d, pkg, cut(d, 16, 31)), ['page']);
   assert.deepEqual(shotsOf(d, plain, cut(d, 16, 31)), [], 'nothing shows on it');
-  const half = longDoc(saved(pkg, cut(d, 16, 23).commands));
+  const half = predictAll(d, cut(d, 16, 23).commands);
   assert.deepEqual(shotsOf(half, pkg, cut(half, 24, 31)), ['page'], 'one after the other: asked at the last one');
   assert.deepEqual(shotsOf(base, pkg, cut(base, 16, 31)), []);
 });
