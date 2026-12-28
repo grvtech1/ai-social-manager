@@ -39,9 +39,13 @@ export function sentenceText(words, firstWord, lastWord) {
 
 const sentenceOf = (words, firstWord, lastWord) => ({
   firstWord, lastWord, start: words[firstWord].start, end: words[lastWord].end, text: sentenceText(words, firstWord, lastWord),
+  ...(words[firstWord].unheard ? { unheard: true } : {}),
 });
 
-/** [{ firstWord, lastWord, start, end, text }] from words [{ text, start, end }] in time order. */
+/**
+ * [{ firstWord, lastWord, start, end, text }] from words [{ text, start, end }] in time order. What nobody understood
+ * (`unheard`, src/edit/unheard.js) is a sentence of its own.
+ */
 export function sentencesFromWords(words, { maxWords = SENTENCE_MAX_WORDS, gapSeconds = SENTENCE_GAP_SECONDS, maxChars = SENTENCE_MAX_CHARS } = {}) {
   const spans = [];
   let first = 0;
@@ -50,7 +54,7 @@ export function sentencesFromWords(words, { maxWords = SENTENCE_MAX_WORDS, gapSe
     const next = words[i + 1];
     chars += plainText(w.text).length + 1;
     const full = next && chars + plainText(next.text).length + 1 > maxChars;
-    const ends = !next || full || ENDS.test(plainText(w.text)) || next.start - w.end >= gapSeconds || i - first + 1 >= maxWords;
+    const ends = !next || full || w.unheard || next.unheard || ENDS.test(plainText(w.text)) || next.start - w.end >= gapSeconds || i - first + 1 >= maxWords;
     if (!ends) return;
     spans.push([first, i]);
     first = i + 1;

@@ -34,7 +34,7 @@ function leftOut(doc, ids) {
   const covered = doc.inserts.some((x) => going.some((l) => span(x.fromWord, x.toWord).every((i) => inside(i, l))));
   const moves = going.some((l) => l.words.some((i) => doc.shared.includes(i)));
   if (last || covered || moves || !ids.every((id) => doc.lines.some((l) => l.id === id))) return doc;
-  return withCuts({ ...doc, lines: doc.lines.map((l) => (goes(l) ? { ...l, kind: 'dropped' } : l)) }, doc.cutRanges);
+  return withCuts({ ...doc, lines: doc.lines.map((l) => (ids.includes(l.id) ? { ...l, kind: 'dropped', ...(l.missed ? { missed: 'out' } : {}) } : l)) }, doc.cutRanges);
 }
 
 /** The document after `command`, as the server will give it; `doc` itself when the command is not predicted or the server would refuse it. */

@@ -6,12 +6,12 @@ const RUN_ON = 1 * HEAR_RATE; // s of the talk: a press in the first second of t
 const HEARD = 0.8; // so much of a line played counts as heard
 const JUMP = 0.5; // s: more than this between two frames was no playing
 
-/** kind: a question ('again', 'side'), 'out' (what was cut) or 'one' (a single line). pieces: [{ id, from, to, rate }]. */
+/** kind: a question ('again', 'side', 'unheard'), 'out' (what was cut) or 'one' (a single line). pieces: [{ id, from, to, rate }]. */
 export const startHearing = (kind, pieces) => ({ kind, pieces, at: 0, kept: [], ranOn: false, aside: null, last: null, seconds: pieces.map(() => 0) });
 
 /** What plays now: a stretch he asked for in between, else the line it is at. */
 export const pieceOf = (h) => h.aside ?? h.pieces[h.at];
-export const endsInCuts = (h) => h.kind === 'again' || h.kind === 'side';
+export const endsInCuts = (h) => ['again', 'side', 'unheard'].includes(h.kind);
 
 /** The stretch played to its end: the session goes on (to pieceOf().from), or is over (null). */
 export function goOn(h, { ranOn = true } = {}) {

@@ -51,12 +51,13 @@ export function captionLinesOf(db, pkg) {
 
 /**
  * A clip's notes with its lines marked, for a render elsewhere (the cloud gets neither the take plan nor the takes'
- * words). Notes of anything else, and of a video without word cuts, come back as they are.
+ * words). Notes of anything else, and of a video without word cuts and caption changes, come back as they are.
  */
 export function withMarkedLines(db, pkg, metaJson) {
   const meta = parseJson(metaJson, null);
-  if (!pkg.takePlan?.wordCuts?.length || !joinedLinesClip(meta?.joinedFrom)) return metaJson;
-  return JSON.stringify({ ...meta, joinedFrom: { ...meta.joinedFrom, lines: markedLines(db, pkg, meta.joinedFrom) } });
+  if (!joinedLinesClip(meta?.joinedFrom)) return metaJson;
+  const lines = markedLines(db, pkg, meta.joinedFrom);
+  return lines === meta.joinedFrom.lines ? metaJson : JSON.stringify({ ...meta, joinedFrom: { ...meta.joinedFrom, lines } });
 }
 
 /** Whether the video's presenter clip leaves out a script word: the same answer here and in the cloud. */

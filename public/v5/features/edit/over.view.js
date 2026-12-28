@@ -7,7 +7,8 @@ import { FX } from '../../strings/en.effects.js';
 import { OVER } from '../../strings/en.over.js';
 import { icon } from '../../ui/icons.js';
 import { kindText, momentText, nameText, ownPicture, pictureOf, secondsText, stripOf } from './over.model.js';
-import { EDGE, printOf, TURN } from './over.shape.js';
+import { EDGE, fillAbove, fillOf, printOf, tooTall, TURN } from './over.shape.js';
+import { inHisPlace } from './his.view.js';
 
 const NARROW = 0.045; // of the strip: a part of a long clip stays wide enough to take hold of
 const pct = (x) => `${Math.round(x * 10000) / 100}%`;
@@ -75,26 +76,35 @@ function shortView(item, part, need, fewer) {
 
 const SPREAD = 220; // px: the wash behind a file goes on past the edge, or its blur would let the paper in
 /** One place as a small picture of the video: his still, with the file where it would stand. */
-function placePicture(key, { him, file, size, lay, whole }) {
+function placePicture(key, { him, file, size, lay, whole, ...stands }) {
   const [still, pic] = [ownPicture(him), ownPicture(file)];
   const image = (url, x, y, w, h, fit) => (url ? html`<image href="${url}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="${fit}"/>` : html`<rect class="ov-blank" x="${x}" y="${y}" width="${w}" height="${h}"/>`);
   const all = image(still, 0, 0, 1080, 1920, 'xMidYMid slice');
   if (key === 'print') {
     const { hole, x, y } = printOf(lay.zone, size, whole);
     const [w, h] = [hole.w + 2 * EDGE, hole.h + 2 * EDGE];
-    return html`${all}<g transform="rotate(${TURN} ${x} ${y})"><rect class="ov-sheet" x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}"/>${image(pic, x - hole.w / 2, y - hole.h / 2, hole.w, hole.h, 'xMidYMin slice')}</g>`;
+    return html`${inHisPlace(all, lay)}<g transform="rotate(${TURN} ${x} ${y})"><rect class="ov-sheet" x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}"/>${image(pic, x - hole.w / 2, y - hole.h / 2, hole.w, hole.h, 'xMidYMin slice')}</g>`;
   }
-  const wide = size.iw / size.ih > 0.75 || whole;
   const box = key === 'above' ? lay.half.clipH : 1920;
-  const over = html`<rect class="ov-blank" x="0" y="0" width="1080" height="${box}"/>${wide ? html`<svg width="1080" height="${box}"><g class="ov-soft">${image(pic, -SPREAD, -SPREAD, 1080 + 2 * SPREAD, box + 2 * SPREAD, 'xMidYMid slice')}</g></svg>` : ''}${image(pic, 0, 0, 1080, box, wide ? 'xMidYMid meet' : 'xMidYMid slice')}`;
+  const at = { w: 1080, h: box };
+  const { fit, focus } = key === 'above' ? fillAbove(size, at, { whole, ...stands }) : fillOf(size, at, whole);
+  const over = html`<rect class="ov-blank" x="0" y="0" width="1080" height="${box}"/>${fit ? html`<svg width="1080" height="${box}"><g class="ov-soft">${image(pic, -SPREAD, -SPREAD, 1080 + 2 * SPREAD, box + 2 * SPREAD, 'xMidYMid slice')}</g></svg>` : ''}${image(pic, 0, 0, 1080, box, fit ? 'xMidYMid meet' : focus ? 'xMidYMid slice' : 'xMidYMin slice')}`;
   if (key === 'full') return over;
   const row = Math.min(1100, Math.max(0, 1920 * lay.faceY - lay.half.presH * lay.half.faceAt));
   return html`<svg x="0" y="${lay.half.seamY}" width="1080" height="${lay.half.presH}" viewBox="0 ${row} 1080 ${lay.half.presH}">${all}</svg>${over}`;
 }
 
-function placesView(places, current, drawn) {
+/** Of a file too tall for the half above him: what it does there ('goes', 'top' or 'small'); '' when it is not, or cannot stand there. */
+function tallAbove(places, { size, lay, whole, ...stands }) {
+  const up = { w: 1080, h: lay.half.clipH };
+  if (!tooTall(size, up) || !places.some((p) => p.key === 'above' && !p.why)) return '';
+  const { fit, glide } = fillAbove(size, up, { whole, ...stands });
+  return fit ? 'small' : glide ? 'goes' : 'top';
+}
+
+function placesView(places, current, drawn, tall) {
   const offered = places.filter((p) => !p.why || p.key === current);
-  return html`<div class="ov-where"><h3 class="lb" id="ov-where">${OVER.where}</h3><div class="ov-places" role="group" aria-labelledby="ov-where">${offered.map(({ key }) => html`<button type="button" data-ov-place="${key}" aria-pressed="${key === current ? 'true' : 'false'}"><svg viewBox="0 0 1080 1920" aria-hidden="true" focusable="false">${placePicture(key, drawn)}</svg><span class="nm">${OVER.places[key]}</span></button>`)}</div>${places.filter((p) => p.why && p.key !== current).map((p) => html`<p class="fxp-help">${p.why}</p>`)}</div>`;
+  return html`<div class="ov-where"><h3 class="lb" id="ov-where">${OVER.where}</h3><div class="ov-places" role="group" aria-labelledby="ov-where">${offered.map(({ key }) => html`<button type="button" data-ov-place="${key}" aria-pressed="${key === current ? 'true' : 'false'}"><svg viewBox="0 0 1080 1920" aria-hidden="true" focusable="false">${placePicture(key, drawn)}</svg><span class="nm">${OVER.places[key]}</span></button>`)}</div>${tall ? html`<p class="fxp-help">${OVER.tall[tall]}</p>` : ''}${places.filter((p) => p.why && p.key !== current).map((p) => html`<p class="fxp-help">${p.why}</p>`)}</div>`;
 }
 
 /**
@@ -105,9 +115,11 @@ function placesView(places, current, drawn) {
 export function adjustView(head, { item, part, need, places, place, drawn, fewer = false, playing = false, canPlay = true, trouble = '' }) {
   const wait = item.moving && !part ? html`<p class="ov-none">${OVER.loading}</p>` : '';
   const longer = part && !part.short && part.latest > 0;
-  const about = [item.moving ? OVER.mute : OVER.grows, item.ai ? OVER.made : '', OVER.troubles[trouble] ?? ''].filter(Boolean).join(' ');
+  const shown = { ...drawn, moving: item.moving, seconds: need };
+  const tall = tallAbove(places, shown);
+  const about = [item.moving ? OVER.mute : place === 'above' && tall === 'goes' ? OVER.goes : OVER.grows, item.ai ? OVER.made : '', OVER.troubles[trouble] ?? ''].filter(Boolean).join(' ');
   return sheet({ title: item.moving ? OVER.isClip : OVER.isPicture, ...head }, html`${wait}${longer ? partView(item, part, need) : ''}${part?.rest ? shortView(item, part, need, fewer) : ''}
-${placesView(places, place, drawn)}<p class="fxp-help">${about}</p>
+${placesView(places, place, shown, tall)}<p class="fxp-help">${about}</p>
 <div class="fxp-acts">${canPlay ? html`<button type="button" class="btn sm k" data-ov-do="play">${playing ? OVER.stop : OVER.play}</button>` : ''}<button type="button" class="btn sm" data-ov-do="other">${OVER.other}</button></div>
 <div class="fxp-acts fxp-end"><button type="button" class="link" data-ov-do="move">${OVER.move}</button><button type="button" class="link fxp-remove" data-ov-do="off">${OVER.off}</button></div>`);
 }

@@ -480,7 +480,6 @@ export const STRINGS = Object.freeze({
     soundNote: 'The finished video keeps the same overall loudness. Preview this section to hear it.',
     noTake: 'Add your videos to start your edit.',
     consent: 'This is me, or I have the person\'s written consent.',
-    waiting: 'Your recording is being transcribed. Your edit shows here when it is ready.',
     checkAgain: 'Check again',
     notLines: 'This video is not split into sentences, so it cannot be edited here yet.',
     editExists: 'Your edit already exists, so your lines were not made again.',

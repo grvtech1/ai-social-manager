@@ -1,17 +1,19 @@
 // What a sentence shows on screen instead of the script's words: the command, what the Edit screen is told, and the words the
 // captions are drawn from. It follows cuts and other takes, and nothing but the captions reads it. Words are made up.
-import './helpers.js';
+import { defaultSettings } from './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../src/config.js';
 import { newId, parseJson } from '../src/core/util.js';
+import { metaForCloud, versionForCloud } from '../src/cloud/bundle.js';
 import { applyEditorCommand } from '../src/content/edit-project.js';
 import { captionLinesFor, captionsUnplaced } from '../src/content/caption-lines.js';
 import { joinedCaptionWords, markedLines, withMarkedLines } from '../src/content/caption-words.js';
 import { besideHidden, onScreenWords, quietIn, withChanged } from '../src/edit/captions.js';
-import { chunkNarration, spokenSentenceCues, wordTimedCues } from '../src/media/captions.js';
+import { captionLimits, pointCues, spokenSentenceCues } from '../src/media/captions.js';
+import { layoutFrame } from '../src/media/slides.js';
 import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { forScreen } from '../src/content/caption-anchor-context.js';
 import { addVersion, currentVersion } from '../src/content/store.js';
@@ -24,6 +26,7 @@ import { baseProject } from './edit-diff-helpers.js';
 
 const r3 = (x) => Math.round(x * 1000) / 1000;
 const textOf = (list) => list.map((w) => w.text).join(' ');
+const LIMITS = captionLimits(defaultSettings(), layoutFrame(defaultSettings()));
 
 /** One take saying the points, 0.4 s a word, a pause between sentences. */
 function said() {
@@ -161,9 +164,9 @@ test('the caption before a hidden sentence goes when that sentence starts: it do
   const words = narration.split(' ').map((text, i) => ({ text, start: i * 0.5, end: i * 0.5 + 0.4 }));
   const line = (n, more = {}) => ({ id: `a:${n}`, sceneId: 'a', start: (n - 1) * 2, end: n * 2 - 0.05, ...more });
   const [point] = onScreenWords({ scenes: [{ id: 'a', narration }], lines: [line(1), line(2, { caption: { hide: true } }), line(3)], words });
-  const all = wordTimedCues(chunkNarration(textOf(point.words), { maxWords: 2, maxCharsPerLine: 24, maxLines: 2 }), point.words, 6);
+  const all = pointCues([point.words], LIMITS, 6);
   const cues = quietIn(all, point.changed);
-  assert.deepEqual(cues.map((c) => [c.text, c.start, c.end]), [['One two', 0, 1], ['three four.', 1, 2], ['Nine ten', 4, 5], ['eleven twelve.', 5, 6]]);
+  assert.deepEqual(cues.map((c) => [c.text, c.start, c.end]), [['One two three four.', 0, 2], ['Nine ten eleven twelve.', 4, 6]]);
   assert.equal(quietIn(all, []), all, 'nothing hidden: the same captions');
   assert.equal(quietIn(all), all);
 });
@@ -175,9 +178,8 @@ test('no caption runs from before a hidden sentence to after it, also when his w
   const [point] = onScreenWords({ scenes: [{ id: 'a', narration }], lines: [line(1, { caption: { text: 'One two three four more' } }), line(2, { caption: { hide: true } }), line(3)], words });
   const parts = besideHidden(point.words, point.changed);
   assert.deepEqual(parts.map(textOf), ['One two three four more', 'Nine ten eleven twelve.']);
-  const chunks = parts.flatMap((part) => chunkNarration(textOf(part), { maxWords: 3, maxCharsPerLine: 24, maxLines: 2 }));
-  const cues = quietIn(wordTimedCues(chunks, point.words, 6), point.changed);
-  assert.deepEqual(cues.map((c) => [c.text, c.start, c.end]), [['One two three', 0, 1.5], ['four more', 1.5, 2], ['Nine ten eleven twelve.', 4, 6]]);
+  const cues = quietIn(pointCues(parts, LIMITS, 6), point.changed);
+  assert.deepEqual(cues.map((c) => [c.text, c.start, c.end]), [['One two three four more', 0, 2], ['Nine ten eleven twelve.', 4, 6]]);
   assert.deepEqual(spokenSentenceCues(parts).map((c) => [c.text, c.start, c.end]), [['One two three four more', 0, 2], ['Nine ten eleven twelve.', 4, 5.9]], 'the subtitle file too');
   assert.deepEqual(besideHidden(words, []), [words], 'nothing hidden: one piece');
   assert.deepEqual(besideHidden(words), [words]);
@@ -266,16 +268,27 @@ test('the section preview keeps the fix though its lines are numbered again', as
   assert.equal(caption(out), 'Aur kisi ko pata nahi chala!!');
 });
 
-test('a render elsewhere gets the captions already worked out, for a video with cut words', async () => {
-  const f = fixture();
-  f.send({ type: 'caption.line', lineId: f.lineOf('Claude ne').id, text: 'Claude ne police ko 1 fake tip bhej di.' });
-  f.send({ type: 'words.cut', takeId: f.takeA, ranges: [{ firstWord: at('fake'), lastWord: at('fake') }], cut: true });
-  const { joinedFrom, words } = await joined(f);
-  const meta = JSON.parse(withMarkedLines(f.db, f.pkg(), JSON.stringify({ joinedFrom })));
-  const elsewhere = { get: () => undefined }; // no takes there
-  const out = joinedCaptionWords({ db: elsewhere, pkg: f.pkg(), joinedFrom: meta.joinedFrom, words });
-  assert.ok(caption(out).startsWith('Claude ne police ko 1 tip bhej di.'), caption(out));
-});
+/** The same video as the cloud makes it, from what it really gets: no takes, no take plan, and the clip's notes without his words. */
+async function inTheCloud(f) {
+  const { joinedFrom, words, out } = await joined(f);
+  const meta = JSON.parse(metaForCloud(withMarkedLines(f.db, f.pkg(), JSON.stringify({ joinedFrom }))));
+  const { package_json: sent } = versionForCloud({ package_json: JSON.stringify(f.pkg()) });
+  return { here: out, there: joinedCaptionWords({ db: { get: () => undefined }, pkg: JSON.parse(sent), joinedFrom: meta.joinedFrom, words }) };
+}
+
+for (const [name, change] of Object.entries({ typed: { text: 'Claude ne police ko 1 fake tip bhej di.' }, hidden: { hide: true }, 'moved earlier': { shift: -3 } })) {
+  test(`a caption he changed is the same in a video made in the cloud: ${name}, without and with a cut word`, async () => {
+    const f = fixture();
+    f.send({ type: 'caption.line', lineId: f.lineOf('Claude ne').id, ...change });
+    const whole = await inTheCloud(f);
+    assert.ok(whole.here.onScreen);
+    assert.deepEqual(whole.there.onScreen, whole.here.onScreen);
+    f.send({ type: 'words.cut', takeId: f.takeA, ranges: [{ firstWord: at('fake'), lastWord: at('fake') }], cut: true });
+    const cut = await inTheCloud(f);
+    assert.ok(!caption(cut.there).includes('fake'), caption(cut.there));
+    assert.deepEqual([cut.there.words, cut.there.onScreen], [cut.here.words, cut.here.onScreen]);
+  });
+}
 
 test('captions of what he was heard saying get the changed sentence in its place', () => {
   const heard = [{ text: 'Hi', start: 0, end: 0.4 }, { text: 'three', start: 1, end: 1.4 }, { text: 'lakh', start: 1.5, end: 1.9 }, { text: 'Bye', start: 2.2, end: 2.6 }];

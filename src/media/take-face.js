@@ -29,7 +29,7 @@ export function facePython() {
 }
 
 /**
- * A take's face scan { fps, rows: [[t, gaze, down, open, sharp, cx, cy, h, alone]] }, or null when
+ * A take's face scan { fps, rows: [[t, gaze, down, open, sharp, cx, cy, h, alone]], tall? }, or null when
  * this PC has no Python with MediaPipe. `seconds`: the take's length (a long one is scanned at 1 fps);
  * `maxSeconds`: read at most that much (a file's header can claim any length); `timeoutMs`: the
  * longest the scan may run. `run(args)`: for the tests.
@@ -49,7 +49,8 @@ export async function scanTakeFace(file, { seconds = null, maxSeconds = null, ti
     throw new AppError('face_scan_failed', `The face scan gave no result: ${last.slice(0, 160) || 'no output'}`, { hint: 'Check that the Python named as pythonExe in data\\local-tools.json has mediapipe and opencv-python.' });
   }
   const rows = (Array.isArray(out?.rows) ? out.rows : []).filter((r) => Array.isArray(r) && r.length === 9 && r.every(Number.isFinite));
-  return { fps: Number(out?.fps) || fps, rows };
+  const tall = Math.round((out.height / out.width) * 1000) / 1000; // kept for a picture taller than 9:16: only its middle is shown
+  return { fps: Number(out?.fps) || fps, rows, ...(tall > 1.79 ? { tall } : {}) };
 }
 
 const median = (xs) => {
@@ -99,4 +100,25 @@ export function faceJump(a, b) {
   const pos = Math.abs(a.cy - b.cy) / 0.1;
   const size = Math.abs(a.h - b.h) / Math.max(a.h, b.h) / 0.25;
   return Math.round(Math.min(1, Math.max(pos, size)) * 1000) / 1000;
+}
+
+// His hair and his beard reach past the face a scan measures (hairline to chin): shares of its height from its middle, read off real takes.
+const HAIR = -0.85;
+const BEARD = 0.55;
+const OUTLIERS = 1 / 8; // so many of the samples may lie beyond: he leans once, a hand is in front of his face
+
+/**
+ * His head over the parts [{ scan, start, end }] of his takes that a video shows, as place.rule.js reads it (shares of the height of the 9:16 picture that is
+ * shown of a take): { faceY: the middle of his face, headTop: his hair where it is highest, neck: the end of his chin and beard where it is lowest }.
+ * Null when one of the parts was not scanned, or his face was not found there.
+ */
+export function headOver(parts) {
+  const over = (part) => (part.scan?.rows ?? []).filter((r) => r[COL.t] >= part.start - 0.25 && r[COL.t] <= part.end + 0.25).map((r) => ({ row: r, tall: Math.max(1, ((part.scan.tall ?? 0) * 9) / 16) }));
+  const samples = parts.map(over);
+  if (!parts.length || samples.some((rows) => !rows.length)) return null;
+  const at = (share, part) => {
+    const rows = samples.flat().map(({ row, tall }) => 0.5 + (row[COL.cy] + share * row[COL.h] - 0.5) * tall).sort((a, b) => a - b);
+    return Math.round(rows[Math.floor((rows.length - 1) * part)] * 1000) / 1000;
+  };
+  return { faceY: at(0, 0.5), headTop: at(HAIR, OUTLIERS), neck: at(BEARD, 1 - OUTLIERS) };
 }

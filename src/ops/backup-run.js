@@ -23,6 +23,7 @@ function snapshotProblem(snapshot) {
 export async function runBackup(db, { keep, copyToDir = '', signal = null, log = () => {}, vault = createVaultSnapshot } = {}) {
   const vaultOn = Boolean(copyToDir);
   const made = await createBackup(db, { keep, uploads: !vaultOn });
+  if (made.note) log(made.note);
   if (!vaultOn) return made;
   try {
     const snapshot = await vault(db, { dir: copyToDir, signal, log });

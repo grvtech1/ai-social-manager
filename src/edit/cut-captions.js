@@ -3,28 +3,30 @@
 // (`unsaid`, read by src/edit/captions.js).
 //
 // The rule: a script word is not shown only when the heard words it lines up with (or, when it was not heard, the two
-// around it, inside one and the same cut) were cut by him and their sound is in no part of the joined clip. In doubt it
-// is shown: a word that is said and not shown is the worse fault.
+// around it, inside one and the same cut) were cut by him and the join made that cut. In doubt it is shown: a word that
+// is said and not shown is the worse fault.
 import { lineUp, saidTexts, scriptWordsOf } from './captions.js';
 import { tokenSim, tokensOf } from './tokens.js';
 import { MIN_SIM } from './align.js';
 import { fitsWords } from './word-times.js';
+import { isUnheardLine } from './unheard.js';
 
 /** A heard word is this line's when it starts within the line, give or take this (the captions' own margin). */
 const EDGE = 0.05;
 
 /**
  * The take's words of one told line, each with `cut`: null while it is said, else the number of the unbroken run of cut
- * words it is in. Cut means: inside a cut whose saved times are still its words' (else the join does not apply it), AND
- * its middle in no part of the clip (a cut the join could not make leaves the sound in).
+ * words it is in. Cut means: inside a cut whose saved times are still its words' (else the join does not apply it), and
+ * that no one piece of the clip plays from end to end (a cut the join could not make leaves the sound in). A piece that
+ * runs a little into the cut only lets the word before it ring out.
  */
 function heardOf(told, words, ranges, segments, shift) {
-  const fitting = ranges.filter((r) => fitsWords(words, r.firstWord, r.lastWord, r.from, r.to));
-  const inClip = (w) => segments.some((s) => s.takeId === told.takeId && (w.start + w.end) / 2 + shift >= s.in && (w.start + w.end) / 2 + shift <= s.out);
+  const inClip = (r) => segments.some((s) => s.takeId === told.takeId && s.in <= r.from + shift + EDGE && s.out >= r.to + shift - EDGE);
+  const made = ranges.filter((r) => fitsWords(words, r.firstWord, r.lastWord, r.from, r.to) && !inClip(r));
   let run = 0;
   let was = false;
   return words.map((w, i) => ({ w, i })).filter(({ w }) => w.start >= told.start - EDGE && w.start <= told.end + EDGE).map(({ w, i }) => {
-    const gone = fitting.some((r) => i >= r.firstWord && i <= r.lastWord) && !inClip(w);
+    const gone = made.some((r) => i >= r.firstWord && i <= r.lastWord);
     if (gone && !was) run += 1;
     was = gone;
     return { text: w.text, start: w.start, end: w.end, cut: gone ? run : null };
@@ -64,13 +66,17 @@ function unsaidOf(text, heard) {
   return shown.flatMap((word, at) => (unsaid(at) ? [{ at, word }] : []));
 }
 
+const everyWord = (text) => scriptWordsOf(text).map((word, at) => ({ at, word }));
+
 /**
  * The joined clip's lines, each with `unsaid` ([] when nothing of it was cut). Without word cuts the SAME list comes
- * back, and a line that already has `unsaid` is left as it is. told: the lines on their takes' own clock ([{ id,
- * takeId, start, end }]: the join's story, or the take plan); wordsByTake: the takes' saved words; segments and shifts:
+ * back, and a line that already has `unsaid` is left as it is. A line that nobody understood (src/edit/unheard.js) shows
+ * none of its words, cuts or not. told: the lines on their takes' own clock ([{ id, takeId, start, end }]: the join's
+ * story, or the take plan); wordsByTake: the takes' saved words; segments and shifts:
  * the clip's cut geometry (file clock).
  */
-export function markUnsaid(lines, { told = [], wordCuts, wordsByTake = {}, segments, shifts = {} }) {
+export function markUnsaid(given, { told = [], wordCuts, wordsByTake = {}, segments, shifts = {} }) {
+  const lines = given.some((l) => isUnheardLine(l.text)) ? given.map((l) => (isUnheardLine(l.text) ? { ...l, unsaid: everyWord(l.text) } : l)) : given;
   if (!wordCuts?.length || !segments?.length) return lines;
   return lines.map((line) => {
     if (line.unsaid) return line;

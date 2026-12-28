@@ -1,6 +1,8 @@
 // Where a caption of the video stands, how large its letters are and how wide its lines, which short ones are joined, and how they are divided on the seam while
 // his clip or picture stands above him. The render (src/media/captions.js, over-captions.js) and the caption on the player of the Edit screen (cap.sample.js,
 // cap.cues.js) both ask here, so what he sees is what is made. Pure; px of the 1080x1920 video, the width of a text comes in from outside.
+// Where a caption ends and the next begins: cap.breaks.js.
+import { ENDS, FLASH } from './cap.breaks.js';
 
 const [W, H] = [1080, 1920];
 
@@ -11,6 +13,7 @@ export const MIN_CUE = 0.8;
 export const CAPTION_OUTLINE = 7;
 export const CAPTION_SHADOW = 3;
 export const CAPTION_SPACING = 1;
+export const CAPTION_POP = 1.08; // captions that pop need this much more room
 const lineRoom = (w) => w * 0.97;
 
 // Editor canvas controls use final-output coordinates, independent of proxy resolution.
@@ -25,6 +28,12 @@ export function captionCanvasPosition(settings) {
 
 export const captionFontSize = (settings, multiplier = 1) => Math.round(settings.production.captions.fontSize * multiplier * (captionCanvasPosition(settings)?.scale ?? 1));
 export const captionLineWidth = (settings, frame) => Math.min(lineRoom(frame.w), captionCanvasPosition(settings) ? W - settings.production.safeArea.left - settings.production.safeArea.right - 2 * (CAPTION_OUTLINE + CAPTION_SHADOW) : Infinity);
+
+/** How wide the app makes the lines of a caption it breaks itself: at a place he chose, only as wide as keeps the letters at their size (captionPlacement makes a wider caption smaller). */
+export function captionRoom(settings, frame) {
+  const room = captionLineWidth(settings, frame);
+  return captionCanvasPosition(settings) ? room / (settings.production.captions.popScale ? CAPTION_POP : 1) - 20 * CAPTION_SPACING : room;
+}
 
 /**
  * A split video (splitFrame): does the chosen caption place reach into your half? Your face is there and is not
@@ -110,13 +119,15 @@ export function captionPlacement(cue, { settings, frame, fontSize, lineCount = 1
 
 /**
  * Captions on screen too briefly to read (under MIN_CUE) take the next caption along, or join the
- * one before, when the two still fit (`fits(text)`), sit at the same height and follow on within
- * `maxGap` seconds; otherwise they stay (QC still names a caption too fast to read). A new list.
+ * one before, when the two still fit (`fits(text)`), sit at the same height, follow on within
+ * `maxGap` seconds and are one sentence; otherwise they stay (QC still names a caption too fast to read). A new list.
  */
 export function mergeShortCues(cues, { fits, minSeconds = MIN_CUE, maxGap = 0.3 } = {}) {
   const short = (c) => c.end - c.start < minSeconds;
   // Never across a change of height, nor between a caption he moved in time and one that stays (edit/captions.js markShifts).
-  const can = (a, b) => b.start - a.end <= maxGap && (a.marginV ?? null) === (b.marginV ?? null) && (a.shift ?? 0) === (b.shift ?? 0) && fits(`${a.text} ${b.text}`);
+  // Two sentences stand together only when one of them is over in a flash.
+  const one = (a, b) => !ENDS.test(a.text) || Math.min(a.end - a.start, b.end - b.start) < FLASH;
+  const can = (a, b) => b.start - a.end <= maxGap && one(a, b) && (a.marginV ?? null) === (b.marginV ?? null) && (a.shift ?? 0) === (b.shift ?? 0) && fits(`${a.text} ${b.text}`);
   const join = (a, b) => {
     const { wordTimes: _w, ...rest } = a;
     const wordTimes = a.wordTimes && b.wordTimes ? [...a.wordTimes, ...b.wordTimes] : null;
@@ -182,7 +193,7 @@ function divided(cue, spans, chunksOf) {
     const end = Math.min(to, groups[g + 1]?.words[0].start ?? cue.end);
     const start = Math.max(from, g ? Math.min(words[0].start, end - AT_LEAST) : cue.start);
     if (n === null) return [{ n, cue: { ...cue, wordTimes: undefined, ...captionOf(words, start, end, timed) } }];
-    const lines = chunksOf(words.map((w) => w.text).join(' ')).map((line) => tokens(line).length);
+    const lines = chunksOf(words).map((line) => line.length);
     const firsts = lines.map((_, i) => lines.slice(0, i).reduce((a, b) => a + b, 0));
     const starts = firsts.map((first, i) => (i ? Math.min(words[first].start, end - AT_LEAST * (lines.length - i)) : start));
     return lines.map((count, i) => ({ n, cue: captionOf(words.slice(firsts[i], firsts[i] + count), starts[i], starts[i + 1] ?? end, timed) }));
@@ -191,7 +202,7 @@ function divided(cue, spans, chunksOf) {
 
 /**
  * `cues` with those inside `spans` ([start, end) in seconds, in order) on the seam: `marginV` px from the bottom, one line each.
- * chunksOf(text) -> its lines of one row; fits(text): it is one row. The same list when there is no span.
+ * chunksOf(words) -> the words of each caption of one row; fits(text): it is one row. The same list when there is no span.
  */
 export function seamCues(cues, spans, { marginV, chunksOf, fits }) {
   if (!spans.length) return cues;

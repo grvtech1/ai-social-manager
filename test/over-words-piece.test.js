@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ffmpeg, probe } from '../src/media/ffmpeg.js';
+import { fillAbove } from '../public/v5/features/edit/over.shape.js';
 import { insertCardBox } from '../src/media/insert-overlay.js';
 import { encodeOver, shownSize } from '../src/media/over-piece.js';
 import { splitFrame, svgToPngAsync } from '../src/media/slides.js';
@@ -160,15 +161,45 @@ test('as a print: he is the same picture beside it, in step, and the file hangs 
   near(await shown(out, PHONE, 540, zone.y + 16), 'its paper edge', PAPER, 14);
 });
 
+/** His lower half, as the presenter encode makes it: here plain green. */
+async function lowerHalf(dir, seconds) {
+  const lower = path.join(dir, 'lower.mp4');
+  await ffmpeg(['-f', 'lavfi', '-i', `color=c=0x28A046:s=1080x${half.presH}:r=30:d=${seconds}`, '-vf', 'scale=out_range=tv:out_color_matrix=bt709,format=yuv420p', '-c:v', 'libx264', '-preset', 'superfast', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', lower]);
+  return lower;
+}
+
 test('above him: the clip in the upper part, he in the lower one, both in step', { skip }, async (t) => {
   const dir = folder(t);
   const file = await numberedClip(dir, 'clip', { seconds: 2, offset: 300 });
-  const lower = path.join(dir, 'lower.mp4'); // his lower half, as the presenter encode makes it: here plain green, brighter each frame
-  await ffmpeg(['-f', 'lavfi', '-i', `color=c=0x28A046:s=1080x${half.presH}:r=30:d=1`, '-vf', 'scale=out_range=tv:out_color_matrix=bt709,format=yuv420p', '-c:v', 'libx264', '-preset', 'superfast', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', lower]);
-  const out = await piece(dir, { file, moving: true, place: 'above', him: lower, at: 3 });
+  const out = await piece(dir, { file, moving: true, place: 'above', him: await lowerHalf(dir, 1), at: 3 });
   const { buf, count } = await read(dir, out);
   assert.deepEqual(Array.from({ length: count }, (_, k) => numberIn(buf, k, UPPER)), Array.from({ length: FRAMES }, (_, k) => 300 + k));
   near(await shown(out, PHONE, 540, half.seamY + 300), 'his part', GREEN, 4);
+});
+
+test('above him a picture too tall for that half is as wide as the video and goes down once, where the player has it at each second', { skip }, async (t) => {
+  const dir = folder(t);
+  // 3:4, so 340 px too tall there; black to row 900 of its 1440, then white
+  const size = { iw: 900, ih: 1200 };
+  const file = await svg(dir, 'tall.png', 900, 1200, '<rect width="900" height="1200" fill="#fff"/><rect width="900" height="750" fill="#000"/>');
+  const him = await lowerHalf(dir, 4);
+  const frames = 96;
+  /** The row of the video at which its black ends, in each frame, at x (above the dark band of the seam). */
+  const rows = async (options, x = 510) => {
+    const { buf, count } = await read(dir, await piece(dir, { file, place: 'above', him, ...options }));
+    return Array.from({ length: count }, (_, k) => 960 * (1 - colourIn(buf, k, { x, y: 0, w: 60, h: 960 })[0] / 255));
+  };
+  const seen = await rows({ frames });
+  const rule = (k) => 900 - 340 * fillAbove(size, { w: 1080, h: half.clipH }, { seconds: frames / 30, at: k / 30 }).focus;
+  assert.deepEqual([rule(0), rule(frames - 1)], [900, 560]);
+  const off = seen.map((y, k) => Math.abs(y - rule(k)));
+  assert.ok(Math.max(...off) <= 8, `the furthest is ${Math.max(...off)} px off, in frame ${off.indexOf(Math.max(...off))}`);
+  // a section of the video that starts in the middle of it: the picture is where it is by then
+  const part = await rows({ frames: 12, since: 42, of: frames }, 0);
+  part.forEach((y, k) => assert.ok(Math.abs(y - rule(42 + k)) <= 8, `frame ${k} of the section: ${y}, not ${rule(42 + k)}`));
+  // too short to be read on the way: its top, up to the edges of the video
+  const short = await rows({ frames: FRAMES }, 0);
+  assert.ok(short.every((y) => Math.abs(y - 900) <= 16), `${short}`);
 });
 
 test('an AI picture is shown whole, with the label "AI-generated" on it', { skip }, async (t) => {

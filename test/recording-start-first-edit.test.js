@@ -15,7 +15,8 @@ import { commandEditorDraft, getEditorDraft, undoEditorDraft } from '../src/cont
 import { createRecording, firstEditOffer, meaningForRecording, startRecordingEdit, EDIT_EXISTS } from '../src/content/recording-start.js';
 import { afterTranscribe, afterTranscribeChain } from '../src/content/recording-route.js';
 import { newId, nowIso } from '../src/core/util.js';
-import { take } from './first-edit-helpers.js';
+import { missed, take } from './first-edit-helpers.js';
+import { planJoins } from '../src/content/takes-job.js';
 
 const HELLO = 'aaj dukaan ke ek kaam ki baat';
 const BILL = 'dukaan ka invoice printer se nikalta hai';
@@ -61,6 +62,19 @@ test('by default the lines come from the newest take alone, as before', () => {
   assert.deepEqual(takesUsed(v), [newest]);
   assert.equal(planOf(v).lines.length, 3);
   assert.equal(planOf(v).cuts, undefined);
+});
+
+test('what nobody understood stands in the lines of the newest take too, and choosing the takes again keeps its place and the question', async () => {
+  const v = video();
+  const id = addTake(v.db, v.contentId, [HELLO, missed(3), BILL, CARE, missed(14), END]);
+  startRecordingEdit(v.db, v.contentId);
+  const gone = () => planOf(v).lines.filter((l) => l.status === 'dropped').map((l) => [l.text, l.takeId, l.end - l.start > 10]);
+  const before = [planOf(v).marks, gone()];
+  assert.deepEqual(gone(), [['(not understood).', id, false], ['(not understood).', id, true]]);
+  assert.deepEqual(planOf(v).marks.map((m) => m.ask), ['unheard', 'unheard']);
+  await planJoins({ db: v.db, secrets: { has: () => false }, settings: v.settings, contentId: v.contentId });
+  assert.equal(currentVersion(v.db, v.contentId).created_by, 'takes');
+  assert.deepEqual([planOf(v).marks, gone()], before);
 });
 
 test("with 'all', every take is read, repeats are cut, and an answer from the AI becomes a question", () => {

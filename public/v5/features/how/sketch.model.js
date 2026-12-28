@@ -1,33 +1,24 @@
-// What the small drawing of the frame shows, in the frame's own numbers (1080 x 1920). The geometry is the render's:
-// splitFrame and facePlacement (src/media/slides.js) and faceCrop (src/media/split.js); a test pins them together.
+// What the small drawing of the frame shows, in the frame's own numbers (1080 x 1920). His place is the video's own rule (edit/place.rule.js), the halves are
+// splitFrame (src/media/slides.js); a test pins them together.
 import { fmt } from '../../strings/en.js';
 import { HOW as W } from '../../strings/en.how.js';
+import { CARDS_AT, facePlacement, hisPlace, ownFace, standsLow } from '../edit/place.rule.js';
 import { effective } from './how.model.js';
 
 export const FRAME_W = 1080;
 export const FRAME_H = 1920;
-const FACE_AT = 0.56; // the face centre, on the whole screen and on the upper half
-const MAX_SHIFT = 0.25; // a face that sits high is pushed down by at most this share
 const CHROME_TOP = 220; // the platform's own buttons at the top and its caption at the bottom
 const CHROME_BOTTOM = 470; //   (Settings' safe area as it is shipped)
 export const CAPTION_LOW = 1400;
 
-/** Where a picture of iw x ih goes in a box 1080 x h so that the face (faceY of its height) lands at `at` of the box. */
-export function placeFace({ iw, ih, h = FRAME_H, faceY, at = FACE_AT, maxShift = MAX_SHIFT }) {
-  const scale = Math.max(FRAME_W / iw, h / ih);
-  const w = iw * scale;
-  const tall = ih * scale;
-  const want = faceY * tall - h * at;
-  const cropY = want >= 0 ? Math.round(Math.min(want, tall - h)) : 0;
-  const shift = want >= 0 ? 0 : Math.round(Math.min(-want, h * maxShift) / 2) * 2;
-  return Object.freeze({ x: (FRAME_W - w) / 2, y: shift - cropY, w, h: tall, cropY, shift, faceRow: faceY * tall - cropY + shift });
-}
+/** Where his picture of iw x ih lies in his part, and the row his face is on there. */
+const laid = ({ iw, ih }, { scale, cropY, shift }, faceY) => Object.freeze({ x: (FRAME_W - iw * scale) / 2, y: shift - cropY, w: iw * scale, h: ih * scale, faceRow: faceY * ih * scale - cropY + shift });
 
 /** The two halves: which part is his and which the picture's, and where his face sits in his. */
 export function halves(presenterHeight, order) {
   const presH = Math.round(presenterHeight / 2) * 2;
   const clipH = FRAME_H - presH;
-  if (order !== 'clipTop') return Object.freeze({ him: { y: 0, h: presH }, picture: { y: presH, h: clipH }, seam: presH, at: FACE_AT });
+  if (order !== 'clipTop') return Object.freeze({ him: { y: 0, h: presH }, picture: { y: presH, h: clipH }, seam: presH, at: CARDS_AT });
   const at = Math.min(0.42, Math.max(0.25, (FRAME_H - CHROME_BOTTOM - clipH - 120) / presH));
   return Object.freeze({ him: { y: clipH, h: presH }, picture: { y: 0, h: clipH }, seam: clipH, at });
 }
@@ -60,6 +51,12 @@ function sentenceOf({ kind, what, n, first }, order) {
   return `${n ? fmt(D.line, { n }) : ''}${fmt(words[kind], { what: W.what[what ?? 'picture'] })}`;
 }
 
+/** What stands above him for these choices: a page or a card on half the screen keeps his upper part free in the whole video, and a title goes behind his cut-out head. */
+function aboveHim(screen, now, cutOut) {
+  const { above, cutsOut } = screen.his;
+  return { ...above, cards: above.cards || screen.lines.some((l) => l.card && l.n > 1 && now.showOf(l) === 'half'), cutOut: cutsOut && cutOut };
+}
+
 /** The drawing: the parts, where his picture lies in his part (`still` = { w, h } of it, or null) and one sentence that says it. */
 export function sketchOf(screen, draft, still = null) {
   const now = effective(screen, draft);
@@ -69,29 +66,34 @@ export function sketchOf(screen, draft, still = null) {
   const him = kind === 'alone' || kind === 'full' ? null : split?.him ?? { y: 0, h: FRAME_H };
   const picture = kind === 'face' ? null : split?.picture ?? { y: 0, h: FRAME_H };
   const size = still ? { iw: still.w, ih: still.h } : { iw: FRAME_W, ih: FRAME_H };
-  const place = him ? placeFace({ ...size, h: him.h, faceY: now.focusY, at: split ? split.at : FACE_AT, maxShift: split ? 0 : MAX_SHIFT }) : null;
   const room = now.mode === 'camera' || now.mode === 'avatar' ? now.background : 'original';
+  const [studio, soft] = [room === 'studio', now.mode === 'camera' && room !== 'studio' && now.look === 'depth'];
+  const face = ownFace(now.mode === screen.mode ? screen.his.head : null, size); // another file is another picture of him
+  const faceY = draft.focusY ?? screen.chosenY ?? face?.faceY ?? screen.focusY;
+  const above = aboveHim(screen, now, studio || soft);
+  const place = !him ? null
+    : split ? laid(size, facePlacement({ ...size, h: him.h, faceY, at: split.at, maxShift: 0 }), faceY)
+      : laid(size, hisPlace({ ...size, focusY: faceY, face, above, safeTop: screen.his.safeTop }), face?.faceY ?? faceY);
   return Object.freeze({
     kind,
     what: found.what,
     him: him ? Object.freeze({ ...him, place }) : null,
     picture: picture ? Object.freeze(picture) : null,
-    float: kind === 'face' && !found.first && now.faceFirst, // the small card that lies over his picture
+    float: kind === 'face' && !found.first && now.faceFirst && screen.his.above.cards, // the small card that lies over his picture
+    low: standsLow(above),
     seam: split?.seam ?? null,
-    studio: room === 'studio',
-    soft: now.mode === 'camera' && room !== 'studio' && now.look === 'depth',
+    studio,
+    soft,
     polish: now.mode === 'camera' && room !== 'studio' && now.look !== 'original',
     card: now.card,
     sentence: sentenceOf(found, now.splitOrder),
   });
 }
 
-/** True when moving the slider higher changes nothing in this drawing: on the whole screen he cannot go above how he was filmed. */
-export function atTop(screen, draft, still = null) {
-  const sketch = sketchOf(screen, draft, still);
-  if (sketch.kind !== 'face' || !sketch.him) return false;
-  const size = still ? { iw: still.w, ih: still.h } : { iw: FRAME_W, ih: FRAME_H };
-  const at = (faceY) => placeFace({ ...size, faceY }).y;
-  const { focusY } = effective(screen, draft);
-  return focusY < 1 && at(focusY) === at(1);
+/** Why the slider moves nothing in this drawing of him on the whole screen: 'filmed', he stays as he filmed himself; 'top', he cannot go higher than that; else ''. */
+export function heldAt(screen, draft, still = null) {
+  const { kind, low, him } = sketchOf(screen, draft, still);
+  if (kind !== 'face') return '';
+  if (!low) return 'filmed';
+  return him.place.y === sketchOf(screen, { ...draft, focusY: 1 }, still).him.place.y ? 'top' : '';
 }

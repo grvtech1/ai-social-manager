@@ -48,7 +48,8 @@ test('the address takes counts and nothing else', async () => {
     return out;
   };
   assert.equal((await post(COUNTS)).body.data.counted, true);
+  assert.equal((await post({ ...COUNTS, kind: 'unheard' })).body.data.counted, true);
   await assert.rejects(post({ ...COUNTS, text: 'a sentence' }), /not counts/);
   await assert.rejects(post(COUNTS, 'nobody'), /not found/i);
-  assert.equal(db.get("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'editor.first.heard'").n, 1);
+  assert.equal(db.get("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'editor.first.heard'").n, 2);
 });

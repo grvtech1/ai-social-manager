@@ -1,18 +1,18 @@
 // The words he has chosen in his text: with a drag, with Shift+Arrow word by word (Left, Right) or sentence by sentence (Up, Down). Pure. A selection is
 // { from, to } word numbers, either way round; `seen(line)` says which sentences stand on the page, and no other is ever part of it.
-import { stepOf, wordsIn } from './cut.model.js';
+import { plays, stepOf, wordsIn } from './cut.model.js';
 
-/** { words (marked in the text), step (what a press on the bar does: cut them, or put them back when all are out), line (the sentence where he let go: the bar stands under it) }. */
+/** { words (marked in the text), step (what a press on the bar does: cut them, or put them back when none is in the video), line (the sentence where he let go: the bar stands under it) }. */
 export function selectionOf(doc, range, seen) {
   const words = wordsIn(doc, range, seen);
   const last = range.to >= range.from ? words.at(-1) : words[0];
-  return { words, step: stepOf(doc, words, true) ?? stepOf(doc, words, false), line: words.length ? doc.words[last].line : null };
+  return { words, step: stepOf(doc, words, words.some((i) => plays(doc, i))), line: words.length ? doc.words[last].line : null };
 }
 
 /** Shift+Left, Shift+Right: the far end moves to the next word that can be chosen (dir 1 or -1); at the end of the text it stays. */
 export function stepRange(doc, range, dir, seen) {
   for (let i = range.to + dir; i >= 0 && i < doc.words.length; i += dir) {
-    if (wordsIn(doc, { from: i, to: i }, seen).length) return { from: range.from, to: i };
+    if (!doc.words[i].unheard && wordsIn(doc, { from: i, to: i }, seen).length) return { from: range.from, to: i };
   }
   return range;
 }

@@ -15,7 +15,7 @@ import { ok, readJson } from './http.js';
 
 const BODY_LIMIT = 1024;
 const count = z.number().int().min(0).max(100_000);
-const Heard = z.object({ kind: z.enum(['again', 'side', 'out']), lines: count, heard: count, kept: count, seconds: count, ended: z.boolean() }).strict();
+const Heard = z.object({ kind: z.enum(['again', 'side', 'unheard', 'out']), lines: count, heard: count, kept: count, seconds: count, ended: z.boolean() }).strict();
 
 const Make = z.object({ ai: z.boolean() }).strict();
 

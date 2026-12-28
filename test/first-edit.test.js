@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { firstEdit, sentencesOfTakes } from '../src/edit/first-edit.js';
-import { take } from './first-edit-helpers.js';
+import { missed, take } from './first-edit-helpers.js';
 
 const BILL = 'dukaan ka invoice printer se nikalta hai';
 const CARE = 'रोज़ सुबह दुकान खोलकर printer साफ़ करो';
@@ -89,6 +89,13 @@ test('an asked line with a number or a name said nowhere else is asked alone', (
 
 test('an answer that does not cover every sentence is not used', () => {
   assert.deepEqual(states(run([take('a', [BILL, MONEY])], [no('aside')])), ['in', 'in']);
+});
+
+test('what nobody understood stands apart: not compared, not asked of the model, no sentence its answer must cover', () => {
+  const takes = [take('a', [BILL, missed(14), MONEY]), take('b', [missed(3), CARE])];
+  const edit = run(takes, [keep, no('aside'), keep]);
+  assert.deepEqual([edit.lines.map((l) => l.text), edit.groups, edit.answered], [[BILL, MONEY, CARE].map((s) => `${s}.`), [], true]);
+  assert.deepEqual(edit.unheard.map((s) => [s.takeId, s.firstWord, s.lastWord, s.text]), [['a', 7, 7, '(not understood).'], ['b', 0, 0, '(not understood).']]);
 });
 
 test('nothing is changed in the input, and the same input gives the same edit', () => {

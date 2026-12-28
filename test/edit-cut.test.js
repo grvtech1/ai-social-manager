@@ -267,3 +267,20 @@ test('cut: a marked part stays out of a piece that is kept as found', () => {
   assert.equal(covers(r.segments, 1.31, 1.79), false, JSON.stringify(r.segments));
   assert.equal(covers(onFrames(r.segments), 1.31, 1.79), false);
 });
+
+test('cut: what nobody understood plays whole: no pause in it is shortened and its long sound is no hesitation', () => {
+  // He speaks from 2.0 to 9.0 with a rest of 1 s in it; the transcript has one entry there (src/edit/unheard.js).
+  const words = [w('phir', 1.0, 1.4), { ...w('(not understood)', 2.0, 9.0), unheard: true }, w('dekho', 9.2, 9.6)];
+  const lv = levelsOf(12, [[1.0, 1.4, -20], [2.0, 5.0, -20], [6.0, 9.0, -20], [9.2, 9.6, -20]]);
+  const lines = words.map((x, i) => ({ id: `l${i}`, start: x.s, end: x.e }));
+  const whole = (r) => r.segments.some((s) => s.in <= 2.0 && s.out >= 9.0);
+  const cut = (list, opts = {}) => cutPiece(piece(list), words, lv, { gate: GATE, lines, modeOf: () => 'broll', ...opts });
+  const r = cut(words);
+  assert.ok(whole(r), JSON.stringify(r.segments));
+  assert.equal(r.segments.length, 2, 'the pause before it is a pause like any other');
+  const alone = cut([words[1]]);
+  assert.ok(alone.segments.length === 1 && whole(alone) && alone.segments[0].in > 1.7 && alone.segments[0].out < 9.2, JSON.stringify(alone.segments));
+  assert.ok(whole(cut(words.slice(0, 2))) && whole(cut(words.slice(1))), 'first or last in its piece too');
+  const asWord = cutPiece(piece(words), words.map(({ unheard: _u, ...x }) => x), lv, { gate: GATE, lines, modeOf: () => 'broll' });
+  assert.ok(!whole(asWord), 'the same as a plain word would lose its middle');
+});

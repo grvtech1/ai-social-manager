@@ -6,7 +6,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { paths } from '../src/config.js';
-import { checkedWhisperResult, fasterWhisperFiles, fasterWhisperStatus, transcribeFasterWhisper } from '../src/media/asr-faster-whisper.js';
+import { checkedWhisperResult, fasterWhisperFiles, fasterWhisperStatus, hearParts, transcribeFasterWhisper } from '../src/media/asr-faster-whisper.js';
+import { HINT } from '../src/media/asr-recipe.js';
 import { hearRecording } from '../src/media/timing.js';
 
 function installed() {
@@ -14,6 +15,8 @@ function installed() {
   for (const name of ['python.exe', 'model.bin', 'config.json', 'tokenizer.json', 'vocabulary.json', 'audio.wav']) fs.writeFileSync(path.join(dir, name), 'fixture');
   return { dir, tools: { python: path.join(dir, 'python.exe'), modelDir: dir }, audio: path.join(dir, 'audio.wav') };
 }
+// Made-up sound levels (10 ms, dB): three seconds of voice; the tests never read a real sound.
+const VOICE = async () => new Float32Array(300).fill(-20);
 const result = { text: 'Aapka data safe hai.', seconds: 2.8, words: [{ text: ' Aapka', start: 0.12, end: 0.48 }, { text: 'data', start: 0.5, end: 1.1 }, { text: 'safe', start: 1.2, end: 1.7 }, { text: 'hai.', start: 1.9, end: 2.3 }] };
 
 test('missing model or executable fails before any process, upload or download', async () => {
@@ -54,16 +57,140 @@ test('CPU offline recognition passes Hindi and local paths; returned times keep 
     const run = async (bin, args, options) => {
       assert.equal(bin, f.tools.python);
       assert.equal(args[0], '-I');
-      assert.deepEqual(JSON.parse(options.input), { audioFile: f.audio, modelDir: f.dir, language: 'hi', threads: 2 });
+      assert.deepEqual(JSON.parse(options.input), { audioFile: f.audio, modelDir: f.dir, language: 'hi', threads: 2, latin: true, hotwords: HINT, temperature: [0, 0.4], clips: [0, 3] });
       assert.equal(options.timeoutMs, 12000);
       return { stdout: JSON.stringify(result) };
     };
-    const out = await transcribeFasterWhisper(f.audio, { language: 'hindi', tools: f.tools, run, timeoutMs: 12000 });
+    const out = await transcribeFasterWhisper(f.audio, { language: 'hindi', tools: f.tools, run, timeoutMs: 12000, levels: VOICE });
     assert.equal(out.clock, 'file');
     assert.equal(out.words[0].start, 0.12, 'no automatic shift, speed-up or silence removal');
     assert.equal(out.words.at(-1).end, 2.3);
     assert.equal(out.words[0].text, 'Aapka');
     assert.equal(out.engine, 'faster-whisper-cpu-int8');
+  } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
+});
+
+test('English, and a language the app does not know, are asked exactly as before: no hint, no letters rule, no windows', async () => {
+  const f = installed();
+  try {
+    const asked = [];
+    const run = async (_bin, _args, options) => { asked.push(JSON.parse(options.input)); return { stdout: JSON.stringify(result) }; };
+    const levels = async () => { throw new Error('its sound is not measured'); };
+    for (const language of ['english', null]) await transcribeFasterWhisper(f.audio, { language, tools: f.tools, run, timeoutMs: 12000, levels });
+    assert.deepEqual(asked, [{ audioFile: f.audio, modelDir: f.dir, language: 'en', threads: 2 }, { audioFile: f.audio, modelDir: f.dir, language: null, threads: 2 }]);
+  } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
+});
+
+test('a take without any voice: the model is not started, and the reason is "no words", not "it did not finish"', async () => {
+  const f = installed();
+  try {
+    const silent = (e) => e.code === 'integration_error' && e.details.silent === true;
+    const never = () => { throw new Error('must not run'); };
+    await assert.rejects(transcribeFasterWhisper(f.audio, { language: 'hindi', tools: f.tools, run: never, levels: async () => new Float32Array(3000).fill(-70) }), silent);
+    const nothing = async () => ({ stdout: JSON.stringify({ text: '', words: [], seconds: 3 }) });
+    await assert.rejects(transcribeFasterWhisper(f.audio, { language: 'hindi', tools: f.tools, run: nothing, levels: VOICE }), silent);
+  } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
+});
+
+test('how sure the model was of each word comes through; an older answer without it reads as before', () => {
+  const words = result.words.map((w, i) => (i === 1 ? { ...w, p: 0.31 } : i === 2 ? { ...w, p: 'x' } : w));
+  assert.deepEqual(checkedWhisperResult({ ...result, words }).words.map((w) => w.p), [undefined, 0.31, undefined, undefined]);
+  assert.equal(checkedWhisperResult(result).words.some((w) => 'p' in w), false);
+});
+
+test('the hint the model was given never comes back as his words', async () => {
+  const f = installed();
+  try {
+    const echo = HINT.split(' ').slice(0, 10).map((text, i) => ({ text, start: 1 + i * 0.1, end: 1.08 + i * 0.1 }));
+    const words = [{ text: 'Dukaan', start: 0.1, end: 0.6 }, ...echo, { text: 'band', start: 2.5, end: 2.8 }];
+    const run = async () => ({ stdout: JSON.stringify({ text: 'x', words, seconds: 3 }) });
+    const out = await transcribeFasterWhisper(f.audio, { language: 'hinglish', tools: f.tools, run, levels: VOICE });
+    assert.equal(out.text, 'Dukaan band');
+    assert.equal(out.words.length, 2);
+  } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
+});
+
+test('an answer whose letters were cut in two on the way here is refused: the worker writes ASCII only', async () => {
+  const f = installed();
+  try {
+    const run = async () => ({ stdout: JSON.stringify(result).replace('safe', 'sa\uFFFDfe') });
+    await assert.rejects(transcribeFasterWhisper(f.audio, { tools: f.tools, run, timeoutMs: 12000 }), /U\+FFFD/);
+    // The same character as the worker writes it (an escape) is the model's own: only its word goes.
+    const words = Array.from({ length: 6 }, (_, i) => ({ text: i === 3 ? '\uFFFD' : `w${i}`, start: i, end: i + 0.5 }));
+    const own = async () => ({ stdout: JSON.stringify({ text: 'x', seconds: 7, words }).replace('\uFFFD', '\\ufffd') });
+    assert.equal((await transcribeFasterWhisper(f.audio, { tools: f.tools, run: own, timeoutMs: 12000 })).text, 'w0 w1 w2 w4 w5');
+  } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
+});
+
+test('a long take has the time its length needs: five times its sound and the loading of the model, never under the given limit', async () => {
+  const f = installed();
+  try {
+    const limits = [];
+    const run = async (_bin, _args, options) => { limits.push(options.timeoutMs); return { stdout: JSON.stringify(result) }; };
+    for (const seconds of [60, 1200]) await transcribeFasterWhisper(f.audio, { tools: f.tools, run, probeAudio: async () => ({ format: { duration: seconds } }) });
+    assert.deepEqual(limits, [15 * 60_000, 103 * 60_000]);
+  } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
+});
+
+/** A stand-in for the worker's second mode: `answer(parts, start)` gives what one start says; the requests are kept. */
+function partsWorker(answer) {
+  const asked = [];
+  const run = async (_python, _args, { input, timeoutMs }) => {
+    const request = JSON.parse(input);
+    asked.push({ ...request, timeoutMs });
+    return { stdout: JSON.stringify({ text: 'x', seconds: 200, ...answer(request.parts, asked.length) }) };
+  };
+  return { asked, run };
+}
+const LONG_VOICE = new Float32Array(20000).fill(-20).fill(-70, 0, 200);
+const wordAt = ([from], text = 'kal') => ({ text, start: from + 0.3, end: from + 0.6, p: 0.9 });
+
+test('parts heard again: one start for all of them, each with six times its length but at least a minute', async () => {
+  const f = installed();
+  try {
+    const { asked, run } = partsWorker((parts) => ({ words: parts.map((p) => wordAt(p)) }));
+    const words = await hearParts(f.audio, [{ from: 45.6, to: 60.1 }, { from: 80, to: 84 }], { language: 'hinglish', levels: LONG_VOICE, tools: f.tools, run });
+    assert.deepEqual(words.map((w) => w.start.toFixed(1)), ['45.9', '80.3']);
+    assert.equal(asked.length, 1);
+    assert.deepEqual(asked[0].parts, [[45.6, 60.1, 87], [80, 84, 60]]);
+    assert.equal(asked[0].latin, true);
+    assert.equal(asked[0].hotwords, HINT);
+    assert.deepEqual(asked[0].temperature, [0, 0.4], 'two tries, not six');
+    assert.equal(asked[0].clips, undefined);
+    assert.ok(asked[0].timeoutMs >= (87 + 60) * 1000 + 60_000, 'time for the parts and for loading the model');
+    const english = partsWorker((parts) => ({ words: parts.map((p) => wordAt(p, 'then')) }));
+    await hearParts(f.audio, [{ from: 80, to: 84 }], { language: 'english', levels: LONG_VOICE, tools: f.tools, run: english.run });
+    assert.deepEqual([english.asked[0].language, english.asked[0].latin, english.asked[0].hotwords, english.asked[0].temperature], ['en', undefined, undefined, [0, 0.4]]);
+  } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
+});
+
+test('a long part is heard in windows like a whole take, and one without his voice is not heard at all', async () => {
+  const f = installed();
+  try {
+    const { asked, run } = partsWorker((parts) => ({ words: parts.map((p) => wordAt(p)) }));
+    await hearParts(f.audio, [{ from: 0, to: 1.5 }, { from: 100, to: 140 }], { language: 'hindi', levels: LONG_VOICE, tools: f.tools, run });
+    assert.deepEqual(asked[0].parts.map(([from, to]) => [from, to]), [[100, 128], [128, 140]]);
+    assert.deepEqual(await hearParts(f.audio, [{ from: 0, to: 1.5 }], { language: 'hindi', levels: LONG_VOICE, tools: f.tools, run: () => { throw new Error('must not run'); } }), []);
+  } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
+});
+
+test('a part that is given up does not take the others with it: the model starts again behind it', async () => {
+  const f = installed();
+  try {
+    const parts = [{ from: 10, to: 14 }, { from: 30, to: 34 }, { from: 50, to: 54 }];
+    const { asked, run } = partsWorker((left, start) => (start === 1 ? { words: [wordAt(left[0])], gaveUp: 1 } : { words: left.map((p) => wordAt(p)) }));
+    const notes = [];
+    const words = await hearParts(f.audio, parts, { language: 'hinglish', levels: LONG_VOICE, tools: f.tools, run, log: (m) => notes.push(m) });
+    assert.deepEqual(words.map((w) => w.start), [10.3, 50.3]);
+    assert.deepEqual(asked[1].parts, [[50, 54, 60]]);
+    assert.equal(notes.length, 1);
+    // The first one given up before a word was heard; and a start that breaks off after words were heard.
+    const first = partsWorker((left, start) => (start === 1 ? { words: [], gaveUp: 0 } : { words: left.map((p) => wordAt(p)) }));
+    assert.deepEqual((await hearParts(f.audio, parts, { language: 'hinglish', levels: LONG_VOICE, tools: f.tools, run: first.run })).map((w) => w.start), [30.3, 50.3]);
+    const breaks = partsWorker((left, start) => { if (start === 2) throw new Error('memory'); return { words: [wordAt(left[0])], gaveUp: 1 }; });
+    assert.deepEqual((await hearParts(f.audio, parts, { language: 'hinglish', levels: LONG_VOICE, tools: f.tools, run: breaks.run })).map((w) => w.start), [10.3]);
+    const broken = partsWorker(() => { throw new Error('memory'); });
+    await assert.rejects(hearParts(f.audio, parts, { language: 'hinglish', levels: LONG_VOICE, tools: f.tools, run: broken.run }), /memory/);
   } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
 });
 
@@ -98,6 +225,7 @@ test('recording timing routes selected offline engine and keeps failure visible 
     assert.equal(r.heard.clock, 'file');
     const fail = await hearRecording({ wav: 'recording.wav', language: 'hinglish', settings, transcribe: async () => { throw new Error('missing environment'); } });
     assert.equal(fail.heard, null);
+    assert.equal(fail.error.message, 'missing environment', 'the caller can say why');
     assert.match(fail.note, /unavailable/);
   } finally { if (previous === undefined) delete process.env.ASM_DISABLE_WHISPER; else process.env.ASM_DISABLE_WHISPER = previous; }
 });

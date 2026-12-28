@@ -39,6 +39,13 @@ test('a pause of 0.7 s or more ends a sentence (its text gets a full stop); a sh
   assert.deepEqual(spans(sentencesFromWords(words, { gapSeconds: 1 })), [[0, 5]], 'the gap is an option');
 });
 
+test('what nobody understood is a sentence of its own: it ends the one before it and joins nothing', () => {
+  const words = [...said('aaj main aapko'), { text: '(not understood)', start: 1.3, end: 14.9, unheard: true }, ...said('dikhaunga kaise', 15)];
+  const out = sentencesFromWords(words);
+  assert.deepEqual(out.map((s) => [s.text, s.unheard]), [['aaj main aapko.', undefined], ['(not understood).', true], ['dikhaunga kaise.', undefined]]);
+  assert.deepEqual([spans(out)[1], out[1].start, out[1].end], [[3, 3], 1.3, 14.9]);
+});
+
 test('a sentence holds at most 22 words; a trailing comma becomes a full stop', () => {
   const long = said(Array.from({ length: 30 }, (_, i) => `shabd${i}`).join(' '));
   const out = sentencesFromWords(long);

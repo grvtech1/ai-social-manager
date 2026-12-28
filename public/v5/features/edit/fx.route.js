@@ -37,7 +37,7 @@ const outlinesAt = (ask, place) => (takeId, time) => ask(...place(takeId, time))
 /** A selector that finds the same control again after the panel is drawn anew. */
 const keyOf = (el) => (el.tagName === 'SUMMARY' || el.tagName === 'H2' ? el.tagName.toLowerCase() : [...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => `[${a.name}="${a.value}"]`).join(''));
 
-export function createEffects({ root, api, contentId, state, send: save, onNotes = () => {}, onOpen = () => {}, signal, win = globalThis, load, video, place = (takeId, time) => [takeId, time] }) {
+export function createEffects({ root, api, contentId, state, send: save, onNotes = () => {}, onOpen = () => {}, onPlace = () => {}, signal, win = globalThis, load, video, place = (takeId, time) => [takeId, time] }) {
   const $ = (sel) => root.querySelector(sel);
   let ui = CLOSED;
   let local = {}; // values he is moving, not yet answered by the server
@@ -50,6 +50,7 @@ export function createEffects({ root, api, contentId, state, send: save, onNotes
   let looksAsked = false;
   let drawn = { slot: null, markup: '' };
   let leftOut = ''; // which effects the planner leaves out, as the screen last showed it
+  let stands = null; // his place in the live picture
   const set = (patch) => { ui = { ...ui, ...patch }; };
   const gone = () => signal.aborted;
   /** A change that is refused is told in the panel he pressed in; without one, the page tells it in his text. */
@@ -94,7 +95,7 @@ export function createEffects({ root, api, contentId, state, send: save, onNotes
   const lineOf = (target) => (target ? state().doc.words[target.firstWord].line : null);
   const input = () => {
     const { s, doc, clock } = state();
-    return { doc, clock, pkg: s.pkg, settings: s.raw?.settings, headTopY: s.raw?.detail?.render?.timings?.presenter?.headTopY ?? 0, pageData: pages.get(), pageFailed: pages.failed() };
+    return { doc, clock, pkg: s.pkg, settings: s.raw?.settings, place: s.raw?.editor?.hisPlace ?? null, pageData: pages.get(), pageFailed: pages.failed() };
   };
   const notes = () => mergeNotes(state().s.draft.effectNotes, live.notes());
 
@@ -120,6 +121,7 @@ export function createEffects({ root, api, contentId, state, send: save, onNotes
     wantLoop = null;
     live.show(input(), effects, { tried, loopId, pages: pages.get() });
     aim();
+    if (!same(live.place(), stands)) { stands = live.place(); onPlace(); }
     // the tags and the head say what the video leaves out; they are drawn by edit.route.js
     const left = JSON.stringify(live.notes().filter((n) => !n.drawn));
     if (left !== leftOut) { leftOut = left; onNotes(); }
@@ -587,7 +589,7 @@ export function createEffects({ root, api, contentId, state, send: save, onNotes
   signal.addEventListener('abort', () => throttle.flush(), { once: true });
 
   return Object.freeze({
-    draw, click, key, openRange, openLine, notes,
+    draw, click, key, openRange, openLine, notes, stands: () => stands,
     /** Another panel opens: this one goes away, and the focus stays where he pressed. */
     close: () => { if (ui.mode) close({ focus: false }); },
     flush: () => throttle.flush(),

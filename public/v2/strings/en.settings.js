@@ -113,7 +113,7 @@ export const settingsB = {
     'production.captions.popScale': { label: 'The spoken word grows slightly' },
     'production.captions.keyTerms': { label: 'Colour the key words', hint: 'Pop-up words and numbers get the accent colour.' },
     'production.captions.fontSize': { label: 'Caption size', hint: 'In pixels on a 1080 pixel wide video.' },
-    'production.captions.maxWordsPerChunk': { label: 'Most words in one caption' },
+    'production.captions.maxWordsPerChunk': { label: 'Words in one caption, about', hint: 'A caption ends where a person would take a breath, so it can hold up to 5 words. A number above 5 makes captions longer.' },
     'production.captions.maxLines': { label: 'Most lines in one caption' },
     'production.captions.maxCharsPerLine': { label: 'Most characters in one line' },
     'production.style': { label: 'Video style', hint: 'Faceless uses visuals only. Creator-led puts you on screen.' },

@@ -48,12 +48,12 @@ test('cut-out of him: the encoded wall is as filmed on its first frame and has t
 });
 
 test('cut-out of him: the place of the effect goes along, and where his picture was pushed down', async () => {
-  const { calls, ask } = made({ shift: 460 });
+  const { calls, ask } = made({ stand: { shift: 460, faceAt: 0.56 } });
   const box = { x: 90, y: 700, width: 400, height: 200 };
   await ask('fx1', 10, 5, { him: { frames: 'part', box } });
   assert.deepEqual(calls.cut[0].box, box);
-  // the punch-in grows around the row of his face, 1075 of 1920: the copy ends higher there
-  assert.deepEqual(calls.cut[0].wall.tops, { plain: { copied: 460, mixed: 550 }, near: { copied: 387, mixed: 487 } });
+  // the punch-in grows around the row of his face, 1075 of 1920: the wall that goes on above him ends higher there, and there is no soft edge between the two
+  assert.deepEqual(calls.cut[0].wall.tops, { plain: { copied: 460, mixed: 460 }, near: { copied: 387, mixed: 387 } });
 });
 
 test('cut-out of him: all cut-outs of a video have one hour together, so that the video itself is made in time', async (t) => {

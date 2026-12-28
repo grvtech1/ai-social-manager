@@ -28,7 +28,7 @@ export function createCut({ root, id, state, set, send, blocked, draw, files, ca
   let pressed = null; // the word of the last click; null: it was on the strip
 
   /** The sentences whose words stand on the page: nothing he does not see is ever chosen, or cut. */
-  const rows = () => { const { doc, ui, folded } = state(); return visibleLines(doc, ui.tab).filter((l) => l.kind === 'kept' || (l.kind === 'dropped' && !folded)); };
+  const rows = () => { const { doc, ui, folded } = state(); return visibleLines(doc, ui.tab).filter((l) => l.kind === 'kept' || l.missed === 'open' || (l.kind === 'dropped' && !folded)); };
   const seen = () => { const on = new Set(rows()); return (line) => on.has(line); };
   const chosen = (range = state().ui.range) => (range ? selectionOf(state().doc, range, seen()) : null);
 
@@ -40,7 +40,7 @@ export function createCut({ root, id, state, set, send, blocked, draw, files, ca
   function land(step, { dir = 1, self = null, held = false }) {
     const { doc, ui } = state();
     const on = seen();
-    const there = (i) => on(doc.lines[doc.words[i].line]) && !doc.words[i].est;
+    const there = (i) => on(doc.lines[doc.words[i].line]) && !doc.words[i].est && !doc.words[i].unheard;
     const [first, last] = [step.changed[0], step.changed.at(-1)];
     const [before, after] = [doc.words.slice(0, first).map((w) => w.i).reverse(), doc.words.slice(last + 1).map((w) => w.i)];
     const next = [...(dir > 0 ? after : before), ...(dir > 0 ? before : after)].find((i) => there(i) && !isOut(doc, i));
@@ -160,7 +160,7 @@ export function createCut({ root, id, state, set, send, blocked, draw, files, ca
     root,
     onMove(range) {
       for (const w of root.querySelectorAll?.('.tx .w.sel') ?? []) w.classList.remove('sel');
-      for (const i of chosen(range).words) button(i)?.classList.add('sel');
+      for (const i of chosen(range).words) (button(i) ?? $(`.tx [data-line="${state().doc.words[i].line}"] .miss`))?.classList.add('sel'); // speech nobody understood is no button
     },
     onDone: (range) => select(chosen(range).step ? range : null),
     signal,

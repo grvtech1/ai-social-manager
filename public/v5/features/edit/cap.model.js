@@ -20,11 +20,13 @@ const sizeFor = (name, settings) => Math.min(SIZE_LIMITS.max, Math.max(SIZE_LIMI
 
 /** A word without its case and its marks, as the render compares the words it colours. */
 export const keyOf = (text) => String(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-/** The words the video colours by itself: the pop-up words of the script and every number (src/media/captions.js captionKeyTerms). */
+/** The words the video colours by itself: the pop-up words of the script and every number, also one he typed into a caption (src/media/captions.js captionKeyTerms). */
 function keyWords(pkg) {
   const scenes = pkg?.scenes ?? [];
   const pops = scenes.flatMap((s) => (s.beats ?? []).flatMap((b) => wordsIn(b.word))).filter((w) => keyOf(w).length >= 3);
-  const numbers = scenes.flatMap((s) => wordsIn(s.narration).filter((w) => /\p{N}/u.test(w)));
+  const { lines, cues } = pkg?.editSettings?.captions ?? {};
+  const texts = [...scenes.map((s) => s.narration), ...[...(lines ?? []), ...(cues ?? [])].map((c) => c.text)];
+  const numbers = texts.flatMap((text) => wordsIn(text).filter((w) => /\p{N}/u.test(w)));
   return new Set([...pops, ...numbers].map(keyOf).filter(Boolean));
 }
 
@@ -64,7 +66,7 @@ export function captionRows(doc, captionLines, { heard = false } = {}) {
   return doc.lines.filter((l) => l.kind === 'kept' && byId.has(l.id)).sort((a, b) => nth.get(a.id) - nth.get(b.id)).map((l) => {
     const row = byId.get(l.id);
     const own = row.mark !== undefined;
-    const said = heard ? l.words.filter((i) => doc.words[i].kept).map((i) => doc.words[i].text).join(' ') || row.said : row.said;
+    const said = heard ? l.words.filter((i) => doc.words[i].kept && !doc.words[i].unheard).map((i) => doc.words[i].text).join(' ') || row.said : row.said;
     return { ...row, k: l.k, said, text: own ? row.text : said, ...(own && heard ? { mark: notIn(said, row.text) } : {}), ...(heard && !own ? { at: null } : {}) };
   });
 }
@@ -77,6 +79,7 @@ export function slipsOf(rows) {
   return Object.fromEntries(rows.flatMap((r) => {
     if (r.check) return [[r.k, { kind: 'check', text: CS.slipCheck }]];
     if (r.hide) return [[r.k, { kind: 'hide', text: CS.slipHide }]];
+    if (!r.text) return [[r.k, { kind: 'type', text: CS.slipType }]]; // nobody understood him there
     if (r.mark === undefined) return [];
     return [[r.k, { kind: 'mark', text: r.mark ? fmt(CS.slipMark, { text: r.mark }) : CS.slipShort }]];
   }));

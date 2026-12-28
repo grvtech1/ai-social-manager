@@ -137,7 +137,7 @@ export function connectionHealth(db, secrets, settings, {
   } else {
     const ageDays = (now - new Date(lb.at).getTime()) / 86_400_000;
     const status = ageDays > BACKUP_RED_DAYS ? 'red' : ageDays > BACKUP_AMBER_DAYS ? 'amber' : 'green';
-    push({ source: 'backup', label: 'Backup', status, detail: `${Math.round(ageDays)}d ago${lb.ok ? '' : ` (failed: ${lb.problem ?? '?'})`}` });
+    push({ source: 'backup', label: 'Backup', status, detail: `${Math.round(ageDays)}d ago${lb.ok ? (lb.note ? ' (without your videos)' : '') : ` (failed: ${lb.problem ?? '?'})`}` });
   }
 
   return out;

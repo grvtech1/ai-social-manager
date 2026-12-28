@@ -50,6 +50,9 @@
 .emenu .why { font-size: var(--fs-help); color: var(--muted); }
 .eband { margin-bottom: 12px; }
 .eband .btn { margin-left: auto; }
+/* two buttons in one row of the band (files without words): together at the end */
+.eb-acts { display: flex; flex-wrap: wrap; gap: 8px; flex: none; margin-left: auto; }
+.eb-acts .btn { margin-left: 0; }
 .epace { margin-bottom: 12px; padding: 14px 16px; }
 .epace h2 { font-size: 18px; font-weight: 800; margin-bottom: 8px; }
 .epace .plist { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
@@ -235,6 +238,22 @@
 
 /* states before an edit exists */
 .estate { margin-top: 16px; flex-wrap: wrap; }
+/* his words are not there yet: why, where they go when he presses, and the button */
+.estate-wait { display: grid; justify-items: start; gap: 12px; padding: 18px 20px 20px; }
+.estate-wait > p { max-width: 68ch; }
+.es-files { display: grid; gap: 4px; padding-left: 18px; }
+/* from his files to his edit: what is done, what goes on, what comes */
+.es-steps { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.es-steps li { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 0 10px; align-items: start; }
+.es-steps p { margin: 0; max-width: 68ch; line-height: 1.5; }
+.es-mark { display: grid; place-items: center; width: 26px; height: 26px; border: 1.5px solid var(--ink); border-radius: 50%; background: var(--card); }
+.es-steps .is-done .es-mark { background: var(--ok-bg); }
+.es-steps .is-now .es-mark { background: var(--yellow); }
+.es-steps .is-now p { font-weight: 700; }
+.es-steps .is-stop .es-mark { background: var(--warn-bg); }
+.es-steps .is-next { color: var(--muted); }
+.es-steps .is-next .es-mark { border: 1.5px dashed var(--ctl-line); }
+.es-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 /* a low window (a laptop screen at 150 % leaves about 1280 x 580): his words start higher. The note about saving stands in the row of the steps, in a column of its own
    width, so that the title does not move with its words; and there is less air over the words */
@@ -301,6 +320,7 @@
   .eband .btn { margin-left: 0; }
   /* the band's button goes under the text, not into the icon column (which widened it and pushed the text right) */
   .eband .band-row .btn { grid-column: 2; justify-self: start; }
+  .eb-acts { grid-column: 2; margin-left: 0; }
 }
 @media (max-width: 385px) {
   .etools :is(#e-undo, #e-redo) { width: 44px; padding: 0; justify-content: center; }

@@ -3,7 +3,6 @@
 import fs from 'node:fs';
 import { FPS } from '../../footage-fx/frames.js';
 import { JOIN } from '../assemble.js';
-import { FACE_FEATHER, FACE_FULL_AT } from '../slides.js';
 import { JUMP_ZOOM, MIN_SHOT } from '../split.js';
 import { cutOutFrames } from './cutout.js';
 import { cutOutModels } from './model.js';
@@ -17,24 +16,25 @@ const ZOOMED_AT = Math.round((MIN_SHOT + 0.1) * FPS);
 /** For all cut-outs of one video together: a render is stopped after 150 minutes (jobs/worker.js), and then there is no video at all. */
 const ALL_MS = 60 * 60_000;
 
-/** Where his picture was pushed down by `shift` rows: the end of the soft copy above it, and of the edge the two share. */
-function topOf(shift, zoom) {
-  const middle = FACE_FULL_AT * JOIN.h; // the punch-in grows around his face
-  const [copied, mixed] = [shift, shift + FACE_FEATHER].map((row) => Math.max(0, Math.ceil(middle + (row - middle) * zoom)));
-  return { copied, mixed };
+/** Where his picture was pushed down by `shift` rows: the end of the wall that goes on above it (wall-above.js), which is no part of the take. */
+function topOf(shift, zoom, faceAt) {
+  const middle = Math.round(faceAt * JOIN.h); // the punch-in grows around his face
+  const row = Math.max(0, Math.ceil(middle + (shift - middle) * zoom));
+  return { copied: row, mixed: row };
 }
 
 /**
  * `presenter`: the finished picture of him; `encode(file, out, more)`: the encode that made it, for another file, as
- * WALL_SHOT; `zooms`: its frames with the punch-in; `shift`: how many rows it was pushed down; `effects`: the video's effects;
+ * WALL_SHOT; `zooms`: its frames with the punch-in; `stand`: his place in the frame (place.rule.js); `effects`: the video's effects;
  * `ownRoom`: false when his room was replaced or softened. Returns the function the host asks for each part. The two models
  * come first, so nobody waits for a wall that cannot be used; they and each wall are asked for once, also when the answer is no.
  */
-export function himFor({ db, contentId, effects, presenter, encode, zooms, shift = 0, ownRoom, log, models = cutOutModels, find = wallOfTake, cut = cutOutFrames }) {
+export function himFor({ db, contentId, effects, presenter, encode, zooms, stand = { shift: 0, faceAt: 0.5 }, ownRoom, log, models = cutOutModels, find = wallOfTake, cut = cutOutFrames }) {
   let files = null;
   let until = null;
   const left = () => until - Date.now(); // one that is kept is given also when no time is left
-  const tops = shift ? { plain: topOf(shift, 1), near: topOf(shift, 1 + JUMP_ZOOM) } : null;
+  const { shift, faceAt } = stand;
+  const tops = shift ? { plain: topOf(shift, 1, faceAt), near: topOf(shift, 1 + JUMP_ZOOM, faceAt) } : null;
   const walls = new Map(); // one a take
   const wallFor = async (take, signal) => {
     const found = await find({ file: take.path, hash: take.sha256, signal, log, models: async () => files, totalMs: left() });

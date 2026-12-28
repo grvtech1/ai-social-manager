@@ -204,7 +204,7 @@ test('bandsView and statePageView: each state in plain words with a visible acti
   const waiting = String(statePageView({ mode: 'waiting', reason: 'Turn on Kaggle in Setup to transcribe your recording.' }));
   assert.match(waiting, /Turn on Kaggle in Setup to transcribe your recording\./);
   assert.match(waiting, /data-check/);
-  assert.match(String(statePageView({ mode: 'waiting', reason: '' })), /being transcribed/);
+  assert.doesNotMatch(String(statePageView({ mode: 'waiting', reason: '' })), /transcrib|finding/i, 'with no reason it does not claim that something runs');
   assert.match(String(statePageView({ mode: 'notLines' })), /My videos/);
   for (const s of [bands, noTake, waiting]) noStyle(s);
 });

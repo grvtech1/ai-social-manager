@@ -7,8 +7,10 @@ import { answerCommands } from './first.model.js';
 const numbers = (a, b) => Array.from({ length: Math.abs(b - a) + 1 }, (_, k) => Math.min(a, b) + k);
 const lineOf = (doc, i) => doc.lines[doc.words[i]?.line];
 
-/** Whether a word is out of the video: cut, or in a sentence that is left out. */
-export const isOut = (doc, i) => doc.words[i].cut || lineOf(doc, i)?.kind === 'dropped';
+/** Whether a word is in the video. */
+export const plays = (doc, i) => !doc.words[i].cut && lineOf(doc, i)?.kind === 'kept';
+/** Whether a word was taken out: cut, or in a sentence that is left out. Speech nobody understood that still waits for his answer (`missed` 'open') was not: he can cut it with the words around it. */
+export const isOut = (doc, i) => doc.words[i].cut || (lineOf(doc, i)?.kind === 'dropped' && lineOf(doc, i).missed !== 'open');
 
 /**
  * The words he can take out or put back from one word to another, either way round: the measured ones of the sentences that
@@ -30,14 +32,15 @@ const decide = (ids, out) => {
  *   with: { inserts, effects, lines } (what goes out along with the words: `lines` for their captions) }; null when they are that way already.
  */
 export function stepOf(doc, chosen, out) {
-  const changed = chosen.filter((i) => isOut(doc, i) !== out);
+  const changed = chosen.filter((i) => (out ? !isOut(doc, i) : !plays(doc, i)));
   if (!changed.length) return null;
   const now = new Set(changed);
   // A sentence can stand on the page in two pieces (another telling lies inside it): it is whole with both of them.
   const wordsOf = (id) => doc.lines.flatMap((l) => (l.id === id ? l.words : []));
   // a word whose time was not measured cannot be cut alone, so it goes with the last one that can be heard
   const leaves = (id) => wordsOf(id).every((i) => doc.words[i].cut || doc.words[i].est || now.has(i));
-  const whole = new Set([...new Set(changed.map((i) => lineOf(doc, i).id))].filter((id) => (out ? leaves(id) : doc.lines.some((l) => l.id === id && l.kind === 'dropped'))));
+  const kindOf = (id) => doc.lines.find((l) => l.id === id).kind;
+  const whole = new Set([...new Set(changed.map((i) => lineOf(doc, i).id))].filter((id) => (out ? leaves(id) : kindOf(id) === 'dropped')));
   const inWhole = (i) => whole.has(lineOf(doc, i)?.id);
   const beside = changed.filter((i) => !inWhole(i));
   const words = out ? beside : changed.filter((i) => doc.words[i].cut);
@@ -46,7 +49,7 @@ export function stepOf(doc, chosen, out) {
   const inserts = along(doc.inserts);
   return {
     out, changed,
-    count: { lines: whole.size, words: beside.length },
+    count: { lines: [...whole].filter((id) => !out || kindOf(id) === 'kept').length, words: beside.length },
     commands: [
       ...inserts.map((x) => ({ type: 'insert.clear', takeId: x.takeId, fromWord: x.fromWord })),
       ...(words.length ? [{ type: 'words.cut', takeId: doc.takeId, ranges: toRanges(words), cut: out }] : []),

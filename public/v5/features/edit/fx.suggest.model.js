@@ -4,7 +4,7 @@
 //   suggestPlaces(engine, input, effects, { dismissed }) -> [{ key, kind, effect, params, target, words, reason, at }]
 // input: what previewPlan takes, plus popups [{ sceneId, word }] (the words the video pops up by itself).
 import { FX, fill } from '../../strings/en.effects.js';
-import { limitReason, MOST as MOST_EFFECTS, stampWord, targetOf, wordsText } from './fx.model.js';
+import { limitReason, MOST as MOST_EFFECTS, shownText, stampWord, targetOf, wordsText } from './fx.model.js';
 import { candidateOf } from './fx.library.model.js';
 import { previewPlan } from './fx.plan.model.js';
 import { findWords, passageWords } from './fx.page.model.js';
@@ -28,7 +28,7 @@ const sameWord = (word, anchor) => word === anchor || (anchor.length >= 4 && wor
 const SMALL = /^(?:the|a|an|of|in|on|to|and|or|is|for|with|hai|ka|ki|ke|se)$/; // hinglish-ok: words a phrase should not end on
 
 /** The sentences he kept, as word numbers. */
-const sentencesOf = (doc, kept) => doc.lines.filter((l) => l.kind === 'kept').map((l) => l.words.filter((i) => kept.has(i))).filter((ids) => ids.length);
+const sentencesOf = (doc, kept) => doc.lines.filter((l) => l.kind === 'kept' && !l.missed).map((l) => l.words.filter((i) => kept.has(i))).filter((ids) => ids.length);
 
 /** Words that carry something already: an effect, a card of his, or a word the video pops up. */
 function takenWords(input, effects, scenes) {
@@ -37,7 +37,7 @@ function takenWords(input, effects, scenes) {
   for (const e of effects) for (let i = e.anchor.firstWord; i <= e.anchor.lastWord; i += 1) out.add(i);
   for (const { sceneId, word } of popups) {
     const anchor = bare(String(word).split(/\s+/)[0]);
-    if (anchor) for (const [i, scene] of scenes) if (scene === sceneId && sameWord(bare(doc.words[i].text), anchor)) out.add(i);
+    if (anchor) for (const [i, scene] of scenes) if (scene === sceneId && sameWord(bare(shownText(doc.words[i])), anchor)) out.add(i);
   }
   return out;
 }
@@ -55,13 +55,13 @@ function mustLand(found, tokens, said) {
 
 function numberCandidates(engine, { doc }, sentences) {
   return sentences.flatMap((ids) => {
-    const tokens = ids.map((i) => ({ t: bare(doc.words[i].text), s: doc.words[i].start, e: doc.words[i].end }));
-    const said = ids.map((i) => doc.words[i].text);
+    const said = ids.map((i) => shownText(doc.words[i])); // as he corrected them
+    const tokens = ids.map((i, n) => ({ t: bare(said[n]), s: doc.words[i].start, e: doc.words[i].end }));
     return engine.numbersIn(tokens).filter((found) => mustLand(found, tokens, said)).map((found) => {
       const unit = /^(?:percent|pratishat|rupees?|rupaye)$/.test(tokens[found.i1 + 1]?.t ?? '') ? 1 : 0; // hinglish-ok: units he says
       const run = ids.slice(found.i0, found.i1 + 1 + unit);
       // as he says it, never rounded or converted; only the stops and commas around it go
-      const spoken = run.map((i) => doc.words[i].text.replace(/^[^\p{L}\p{N}₹$]+|[^\p{L}\p{N}%+]+$/gu, '')).join(' ');
+      const spoken = run.map((i) => shownText(doc.words[i]).replace(/^[^\p{L}\p{N}₹$]+|[^\p{L}\p{N}%+]+$/gu, '')).join(' ');
       const word = spoken.toUpperCase();
       const stamp = word && word.length <= 14 ? [{ effect: 'stamp', params: { word }, reason: fill(FX.suggestStamp, { words: spoken }) }] : [];
       return { kind: 'number', first: run[0], last: run.at(-1), tries: [...stamp, { effect: 'zoom', params: { size: 'small' }, reason: fill(FX.suggestZoom, { words: spoken }) }] };

@@ -13,7 +13,8 @@ import { captionSlip } from './cap.view.js';
 import { looseSlip } from './loose.view.js';
 import { isOver } from './over.model.js';
 import { overTag } from './over.tags.view.js';
-import { askView, scissorView, tellingList, tellingMark } from './first.text.view.js';
+import { FIRST } from '../../strings/en.first.js';
+import { askView, missedActs, scissorView, tellingList, tellingMark } from './first.text.view.js';
 
 const E = STRINGS.edit;
 export const LOOK_CLASS = Object.freeze({ text: 'lk-text', '3d': 'lk-3d', screen: 'lk-screen', paper: 'lk-paper', file: 'lk-file' });
@@ -21,7 +22,7 @@ const TABS = Object.freeze([['all', E.tabAll, 'all'], ['cuts', E.tabCuts, 'cuts'
 
 // An estimated word (time not measured) cannot be cut: plain text with the reason, never a button.
 // On a draft made on an older version no word can be cut either: plain text with the reason (Reset first).
-const wordButton = (w, locked, marked, fx = '') => (w.est
+const wordButton = (w, locked, marked, fx = '') => (w.unheard ? html`<span class="w miss${marked ? ' sel' : ''}${fx}">${w.text}</span>` : w.est
   ? html`<span class="w est${fx}" title="${E.notMeasured}">${w.text}</span>`
   : locked ? html`<span class="w${w.cut ? ' cut' : ''}${fx}" title="${E.resetFirst}">${w.text}</span>` : html`<button type="button" class="w${w.cut ? ' cut' : ''}${marked ? ' sel' : ''}${fx}" data-w="${w.i}" aria-pressed="${w.cut ? 'true' : 'false'}">${w.text}</button>`);
 const pauseChip = (p) => html`<span class="pz" data-pz="${p.afterWord}">${fmt(E.pauseChip, { s: Number(p.seconds).toFixed(1) })}</span>`;
@@ -47,15 +48,17 @@ function lineWords(doc, line, selected, locked, marked, fxNotes, over) {
   });
 }
 
-function lineView(doc, line, { clock, selected, focusLine, locked, marked, fxNotes, over, slip, loose, ask, telling, lineId }) {
+function lineView(doc, line, { clock, selected, focusLine, locked, marked, fxNotes, over, slip, loose, ask, telling, lineId, hear }) {
   const focus = focusLine === line.k ? ' focus' : '';
+  const miss = line.missed ? ' miss' : '';
+  const acts = line.missed ? missedActs(line, { text: doc.words[line.words[0]].text, hear, locked }) : '';
   if (line.kind === 'retake') {
-    return html`<p class="ln retake${focus}" data-line="${line.k}"><span class="ts"></span><span class="rt">${line.words.map((i) => doc.words[i].text).join(' ')}</span> <span class="pz">${E.retake}</span></p>`;
+    return html`<p class="ln retake${miss}${focus}" data-line="${line.k}"><span class="ts"></span><span class="rt">${line.words.map((i) => doc.words[i].text).join(' ')}</span> <span class="pz">${line.missed ? E.leftOut : E.retake}</span>${acts}</p>`;
   }
   const at = lineTime(doc, clock, line);
   const dropped = line.kind === 'dropped';
-  const time = html`<button type="button" class="ts" data-goline="${line.k}">${dropped ? '' : clockText(at)}</button>`;
-  return html`<p class="ln${dropped ? ' dropped' : ''}${ask ? ' asked' : ''}${focus}" data-line="${line.k}"${lineId ? html` data-lineid="${line.id}"` : ''}>${time}${lineWords(doc, line, selected, locked, marked, fxNotes, over)}${dropped ? html`<span class="pz">${E.leftOut}</span>` : ''}${ask ? askView(line.k, ask) : ''}${telling ? tellingMark(line.k, telling) : ''}${slip ? captionSlip(slip, line.k) : ''}${loose ? looseSlip(loose) : ''}</p>`;
+  const time = dropped && line.missed ? html`<span class="ts"></span>` : html`<button type="button" class="ts" data-goline="${line.k}">${dropped ? '' : clockText(at)}</button>`;
+  return html`<p class="ln${dropped ? ' dropped' : ''}${miss}${ask || line.missed === 'open' ? ' asked' : ''}${focus}" data-line="${line.k}"${lineId || line.missed ? html` data-lineid="${line.id}"` : ''}>${time}${lineWords(doc, line, selected, locked, marked, fxNotes, over)}${dropped ? html`<span class="pz">${line.missed === 'open' ? FIRST.missedOpen : E.leftOut}</span>` : ''}${acts}${ask ? askView(line.k, ask) : ''}${telling ? tellingMark(line.k, telling) : ''}${slip ? captionSlip(slip, line.k) : ''}${loose ? looseSlip(loose) : ''}</p>`;
 }
 
 /** How many changes a tab counts: with a first edit, the lines that are out are cuts too. */
@@ -68,10 +71,11 @@ export const countOf = (doc, tab, first) => (doc.counts[tab] ?? 0) + (first && (
  * caps: { [sentence number]: the slip of a caption that is not what he says } (cap.model.js slipsOf),
  * loose: { [sentence number]: the slip of a sentence that leans on a cut one } (loose.view.js looseSlips),
  * first: the first edit in the text (first.route.js text()): the places where lines are out, the lines that are asked about, the other tellings,
+ * hear: 'on' | 'wait' | 'none': whether a part of the recording can be heard now (the lines nobody understood),
  * suggest: the "Suggest places" button stands on the Effects tab,
  * over: { [first word]: { name, picture } } of his files over his words (over.model.js marksOf) }.
  */
-export function docView(doc, { tab = 'all', clock, takes = '', selected = null, focusLine = null, locked = false, after = {}, marked = [], fxNotes = [], over = {}, caps = {}, loose = {}, first = null, suggest = false } = {}) {
+export function docView(doc, { tab = 'all', clock, takes = '', selected = null, focusLine = null, locked = false, after = {}, marked = [], fxNotes = [], over = {}, caps = {}, loose = {}, first = null, hear = 'none', suggest = false } = {}) {
   const mark = new Set(marked);
   const tabs = TABS.map(([key, name, countKey]) => html`<button type="button" role="tab" aria-selected="${key === tab ? 'true' : 'false'}" data-tab="${key}"${key === tab ? '' : html` tabindex="-1"`}>${name} <span class="ct">${countOf(doc, countKey, first)}</span></button>`);
   const lines = visibleLines(doc, tab);
@@ -79,8 +83,8 @@ export function docView(doc, { tab = 'all', clock, takes = '', selected = null, 
   // With a first edit, lines that are out are one thin row per place, not struck text between the others.
   const places = new Map(first && (tab === 'all' || tab === 'cuts') ? first.scissors.map((p) => [p.key, p]) : []);
   const row = (l) => {
-    if (places.size && l.kind !== 'kept') return places.has(l.k) ? scissorView(places.get(l.k), first, tab === 'cuts' ? { open: true, fixed: true } : {}) : '';
-    return html`${lineView(doc, l, { clock, selected, focusLine, locked, marked: mark, fxNotes, over, slip: caps[l.k], loose: loose[l.k], ask: first?.asks[l.k], telling: first?.tellings[l.k], lineId: Boolean(first) })}${first?.tellings[l.k]?.open ? tellingList(l.k, first.tellings[l.k]) : ''}${under(l.k)}`;
+    if (places.size && l.kind !== 'kept' && l.missed !== 'open') return places.has(l.k) ? scissorView(places.get(l.k), first, tab === 'cuts' ? { open: true, fixed: true } : {}) : '';
+    return html`${lineView(doc, l, { clock, selected, focusLine, locked, marked: mark, fxNotes, over, slip: caps[l.k], loose: loose[l.k], ask: first?.asks[l.k], telling: first?.tellings[l.k], lineId: Boolean(first), hear })}${first?.tellings[l.k]?.open ? tellingList(l.k, first.tellings[l.k]) : ''}${under(l.k)}`;
   };
   return html`<div class="tools"><div class="seg" role="tablist" aria-label="${E.tabs}">${tabs}</div>${takes ? html`<a class="link" id="e-takes" href="#/takes/${encodeURIComponent(takes)}">${TAKES.entry}</a>` : ''}<span class="muted note">${E.timesNote}</span></div>
 <div class="tx" role="tabpanel">${under('top')}${tab === 'effects' ? html`${suggest ? suggestButton() : ''}${effectsElsewhere(doc, fxNotes)}` : ''}${lines.length ? lines.map(row) : tab === 'effects' && doc.elsewhere.length ? '' : html`<p class="muted">${E.noLines}</p>`}</div>`;

@@ -74,7 +74,7 @@ function stripOf({ answer, words, active, used }, take, n) {
     frames: take.measured && take.seconds > 0 ? Array.from({ length: FRAMES }, (_, i) => (((i + 0.5) * take.seconds) / FRAMES).toFixed(2)) : [],
     ...stateOf(answer, active, take),
     sound: soundOf(take),
-    saysText: take.transcript && found?.says ? fmt(words.lines === 1 ? TAKES.saysOne : TAKES.says, { n: found.says.length, m: words.lines }) : '',
+    saysText: take.transcript && found?.says && !answer.firstEdit ? fmt(words.lines === 1 ? TAKES.saysOne : TAKES.says, { n: found.says.length, m: words.lines }) : '',
     used: numbers.length ? Object.freeze({ numbers, parts: usedParts, what: named, text: fmt(TAKES.usedFor, { what: named }) }) : null,
     out,
     outText: out ? (named ? fmt(TAKES.outUsed, { what: named }) : TAKES.outNot) : '',
@@ -113,8 +113,8 @@ const changedSince = (changed, plan, takes) => changed?.planAt === plan.madeAt
 function choiceOf({ answer, words, active, used, changed }) {
   const { plan, takes, jobs } = answer;
   if (active.length) return null;
-  // Words but no choice (the automatic run was stopped, or takes were added by hand): the way to choose.
-  if (!plan) return takes.some((t) => t.transcript) ? Object.freeze({ text: TAKES.notChosen, first: true }) : null;
+  // Words but no choice (the automatic run was stopped, or takes were added by hand): the way to choose. A recording gets its first edit first.
+  if (!plan) return !answer.firstEdit && takes.some((t) => t.transcript) ? Object.freeze({ text: TAKES.notChosen, first: true }) : null;
   const after = (at) => Boolean(at) && at > plan.madeAt;
   // A mark is on the file's clock, a plan on the transcript's (an older transcript's runs a little behind).
   const plays = playsOf(plan, used);
@@ -153,6 +153,7 @@ export function takesModel({ id = null, answer, words, jobs, video, changed, kee
     work: workLine(answer, active),
     failed: failedLines(answer, active),
     choice,
+    firstEdit: Boolean(answer.firstEdit) && strips.length > 0 && !active.length,
     notInVideo: waits && !lost,
     missing: lost ? (lost === 1 ? TAKES.missingOne : fmt(TAKES.missing, { n: lost })) : '',
     approved: Boolean(video?.approved),

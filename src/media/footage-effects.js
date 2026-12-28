@@ -2,10 +2,11 @@
 // engine plans from this video's facts, the parts the host draws, the hard edges beside a whip, and why one is not drawn.
 import { jobSignal } from '../core/job-context.js';
 import { ENGINE_VERSION, planFootage } from '../footage-fx/index.js';
-import { needsHim } from '../footage-fx/registry.js';
+import { EFFECTS, needsHim } from '../footage-fx/registry.js';
 import { SPRING_OVERSHOOT } from '../footage-fx/core/motions.js';
 import { effectsOf } from '../content/edit-effects.js';
 import { MARKS, PRINTED, markTurn, ownPage, pageOfEffect } from '../../public/v5/features/edit/fx.page.from.js';
+import { CARDS_AT, EYES_OVER_FACE } from '../../public/v5/features/edit/place.rule.js';
 import { captionClipOf } from '../content/caption-anchor-context.js';
 import { placeWords } from '../edit/caption-anchors.js';
 import { keptCores } from '../edit/insert-spans.js';
@@ -18,7 +19,6 @@ import { JUMP_ZOOM, punchBoundaries, punchRanges } from './split.js';
 import { probe } from './ffmpeg.js';
 
 const FPS = 30;
-const EYES_BY_DEFAULT = 0.51; // a little above the face's middle (slides.js FACE_FULL_AT)
 const NO_CLOSE_UP = 'The page close-up could not be drawn, so there is no change of picture here.';
 const HAIR_GAP = 24; // px at 1080 wide between the top of his hair and a pop-up's text, when a zoom is at its closest
 const TOO_LOW = 'A pop-up above your head is too low for this zoom to keep clear of your hair.';
@@ -238,6 +238,30 @@ export function wordsOnVideo(db, contentId, asset, tightened) {
   return placeWords({ ...clip, segments }, wordsByTake);
 }
 
+/** What stands on the picture or on his wall, and does not only move the camera or change the picture. */
+const PLACED = new Set(['stamp', 'tag', 'marker', 'circle', 'page', 'wallpage', 'wallword']);
+const EARLY = 0.5; // s: a page may begin on a change of picture a little before its words
+
+/** The seconds in which something he placed himself stands ([[from, to]]; words: wordsOnVideo): no pop-up of the app is up then (beats.js standingBeats). */
+export function placedSpans(words, effects) {
+  return effects.filter((e) => PLACED.has(e.effect)).flatMap(({ effect, anchor, params }) => {
+    const said = words.filter((w) => w.takeId === anchor.takeId && w.sceneId === anchor.sceneId && w.index >= anchor.firstWord && w.index <= anchor.lastWord);
+    if (!said.length) return [];
+    const { least = 0, tail = 0 } = EFFECTS[effect].recipe.tracks[0];
+    const from = said[0].start;
+    return [[from - EARLY, Math.max(said.at(-1).end + tail / FPS, from + least / FPS, from + (Number(params?.hold) || 0))]];
+  });
+}
+
+/** placedSpans() of this video; none when its words cannot be placed (planRenderFootage meets the same fault and says so): an effect never stops a video. */
+export function hisSpans({ db, contentId, pkg, asset, tightened }) {
+  try {
+    return placedSpans(wordsOnVideo(db, contentId, asset, tightened), effectsOf(pkg));
+  } catch {
+    return [];
+  }
+}
+
 /** In a section preview an effect outside the section is simply not there: no "its words were cut". */
 const inSection = (effects, pkg, words) => effects.filter(({ anchor }) => pkg.scenes.some((s) => s.id === anchor.sceneId)
   && words.some((w) => w.takeId === anchor.takeId && w.sceneId === anchor.sceneId && w.index >= anchor.firstWord && w.index <= anchor.lastWord));
@@ -251,7 +275,7 @@ const sceneOfPart = (part, effects) => effects.find((e) => part.id.split('+').in
  * as composeFace gets them, a page card marked `cardOf: sceneId`; soundsOf(overlays) -> the seconds their sounds start. A card that a close-up replaces is no page here.
  * Returns { parts, notes, replaced: [sceneId] }.
  */
-export function planOn({ words, effects, clip, busy = [], overlays = [], takeCuts = [], shape = null, soundsOf = () => [], cutOut = false }) {
+export function planOn({ words, effects, clip, busy = [], overlays = [], takeCuts = [], shape = null, faceAt = CARDS_AT, soundsOf = () => [], cutOut = false }) {
   const face = faceOf(shape);
   // without a measured face a stamp or a number tag would hang by a guess, maybe across it: it is left out
   const unseen = face ? [] : effects.filter((e) => HUNG.has(e.effect));
@@ -263,7 +287,7 @@ export function planOn({ words, effects, clip, busy = [], overlays = [], takeCut
     const facts = { ...clip, pages, soundFrames, zones: zonesOf(shown), cuts: changesOfPicture(takeCuts, pages, clip.frames), cutOut, ...(face ? { him: face.him } : {}) };
     return planFootage({ clip: facts, words, effects: wanted, face: aim, busy });
   };
-  const eyes = face?.eyes ?? { x: 0.5, y: EYES_BY_DEFAULT };
+  const eyes = face?.eyes ?? { x: 0.5, y: faceAt - EYES_OVER_FACE };
   const scenesWithPage = (planned) => new Set(planned.parts.filter((p) => p.inputs.page).map((p) => sceneOfPart(p, effects)).filter(Boolean));
   let replaced = new Set(effects.filter((e) => onCard(e) && e.page).map((e) => e.anchor.sceneId));
   let planned = run(replaced, eyes);
@@ -395,7 +419,7 @@ export async function muxOrWithout(state, mux, compose, log) {
 }
 
 async function planned({ db, contentId, pkg, asset, tightened = null, isRange = false, video }) {
-  const { total, presenter = null, overlays = [], windows = [], takeCuts = [], punch = null, busy = [], soundsOf, shape = null, split = false, cutOut = false } = video;
+  const { total, presenter = null, overlays = [], windows = [], takeCuts = [], punch = null, busy = [], soundsOf, shape = null, faceAt, split = false, cutOut = false } = video;
   const all = Math.ceil(total * FPS - 1e-6);
   const encoded = presenter ? Number((await probe(presenter)).streams.find((s) => s.codec_type === 'video')?.nb_frames) : 0;
   const frames = encoded > 0 ? Math.min(all, encoded) : all;
@@ -409,7 +433,7 @@ async function planned({ db, contentId, pkg, asset, tightened = null, isRange = 
     zooms: punch ? zoomsOf(punch) : [],
     splits: split ? [range(0, frames)] : windows.map(([from, to]) => range(Math.floor(from * FPS), Math.ceil(to * FPS))),
   };
-  const planned = planOn({ words, effects, clip, busy, overlays, takeCuts, shape, soundsOf, cutOut });
+  const planned = planOn({ words, effects, clip, busy, overlays, takeCuts, shape, faceAt, soundsOf, cutOut });
   const parts = presenter ? planned.parts : [];
   const notes = planned.notes.map((n) => (blocked.has(n.id) && !n.drawn ? { ...n, message: blocked.get(n.id) } : n));
   const changes = parts.filter((p) => p.hook === 'over').map((p) => p.inputs.b.first);

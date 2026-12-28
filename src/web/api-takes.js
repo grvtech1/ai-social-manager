@@ -5,6 +5,7 @@
 // (src/content/story-plan.js) he decides about each line no take holds (leave it out, or record it) and may
 // set this video's pace (1 to 1.05).
 import path from 'node:path';
+import { readerOf } from './api-editor-first.js';
 import { mediaUrl, ok, readJson, serveFile } from './http.js';
 import { takeFrame } from '../media/take-frames.js';
 import { proxyFile, proxyReady, requestProxy } from '../media/take-proxy.js';
@@ -13,6 +14,10 @@ import { paths } from '../config.js';
 import { addVersion, currentVersion, getItem, latestRender } from '../content/store.js';
 import { editablePackage } from '../content/presenter-actions.js';
 import { MAX_TAKES, TAKE_KIND, takeCount, takesOf } from '../content/takes-job.js';
+import { filesWithoutWords } from '../content/takes-heard.js';
+import { hearProgress } from '../content/hear-progress.js';
+import { firstEditOffer, fromAll } from '../content/recording-start.js';
+import { isRecordingOrigin, waitsForFirstEdit } from '../content/recording-package.js';
 import { startUploadChain } from '../content/recording-route.js';
 import { takeWords } from '../content/take-words.js';
 import { decideLine, pauseScalesOf } from '../content/story-plan.js';
@@ -138,7 +143,18 @@ export function registerTakes(router, ctx) {
   const { db, secrets, getSettings } = ctx;
   const jobOf = (type, id) => db.get('SELECT id, status, last_error, result_json, finished_at, created_at, run_after, payload_json FROM jobs WHERE type = ? AND json_extract(payload_json, \'$.contentId\') = ? ORDER BY (status = \'running\') DESC, created_at DESC LIMIT 1', type, id);
 
-  router.get('/api/content/:id/takes', (req, res, { id }) => {
+  /**
+   * A video made from his files: which of them have no words and why (null: every file has words), who reads the words when they are found,
+   * and `firstEdit` while it has none (null: it is there): { ready: it can be made of the words now, making: the job he asked it with }.
+   */
+  async function fromHisFiles(id, pkg, takes) {
+    if (!isRecordingOrigin(pkg)) return {};
+    const job = jobOf('editor.first-edit', id);
+    const firstEdit = waitsForFirstEdit(pkg) ? { ready: Boolean(firstEditOffer(db, id)), making: job ? { status: job.status, error: job.last_error } : null } : null;
+    return { withoutWords: filesWithoutWords(takes), reader: firstEdit?.ready || fromAll(db, id, getSettings()) ? await readerOf(ctx) : 'none', firstEdit };
+  }
+
+  router.get('/api/content/:id/takes', async (req, res, { id }) => {
     const version = currentVersion(db, id);
     if (!version) throw conflict('There is no script yet');
     const pkg = version.package;
@@ -148,21 +164,22 @@ export function registerTakes(router, ctx) {
       const j = jobOf(t, id);
       // A transcription AI Edit queued by itself (takes added on the laptop) says when it starts, so he can stop it first.
       const waits = j?.status === 'queued' && parseJson(j.payload_json, {}).chain === true;
-      return [t.slice(6), j ? { status: j.status, error: j.last_error, result: parseJson(j.result_json, null), at: j.finished_at ?? j.created_at, ...(waits ? { id: j.id, startsAt: j.run_after } : {}) } : null];
+      return [t.slice(6), j ? { status: j.status, error: j.last_error, result: parseJson(j.result_json, null), at: j.finished_at ?? j.created_at, ...(waits ? { id: j.id, startsAt: j.run_after } : {}), ...(t === 'takes.transcribe' && j.status === 'running' ? { progress: hearProgress(db, j.id) } : {}) } : null];
     }));
     const takes = takesOf(db, id);
     ok(res, {
       takes: takes.map(takeView),
+      ...await fromHisFiles(id, pkg, takes),
       ...rollField(db, id, pkg.takePlan, takes),
       total: takeCount(db, id),
       maxTakes: MAX_TAKES,
-      plan: pkg.takePlan ?? null,
+      plan: waitsForFirstEdit(pkg) ? null : pkg.takePlan ?? null,
       speed: pkg.takePlan?.speed ?? getSettings().aiEdit?.speed ?? 1,
       pauses: pauseScalesOf(pkg.takePlan, getSettings()),
       lines: pkg.scenes.map((s, i) => ({ n: i + 1, sceneId: s.id, role: s.role, narration: s.narration })),
       joined: joined ? { assetId: presenter.id, madeAt: joined.madeAt, parts: joined.segments.length, engine: joined.engine ?? 'points', speed: joined.speed ?? 1, pieces: (joined.pieces ?? []).map((p) => ({ lineIds: p.lineIds, parts: p.parts, pauses: p.pauses, hesitations: p.hesitations, cuts: p.cuts, gapAfter: p.gapAfter })), matched: (joined.matched ?? []).map((m) => String(m.what ?? '')).filter(Boolean).slice(0, 30) } : null,
       jobs,
-      kaggle: getSettings().production.timing.method !== 'faster-whisper' && cloudConfigured(getSettings(), secrets),
+      kaggle: getSettings().production.timing.method !== 'faster-whisper' && cloudConfigured(getSettings(), secrets, 'transcribe'),
       offlineSpeech: getSettings().production.timing.method === 'faster-whisper',
       // The latest render's AI Edit outcome: { ran, reason, step, at } or null.
       // The Studio AI Edit tab reads this to show a banner when AI Edit was skipped.
@@ -176,9 +193,11 @@ export function registerTakes(router, ctx) {
   // One job of each kind at a time per video: a second click while one runs returns the same job.
   for (const [route, type] of [['transcribe', 'takes.transcribe'], ['plan', 'takes.plan'], ['join', 'takes.join']]) {
     router.post(`/api/content/:id/takes/${route}`, async (req, res, { id }) => {
-      editablePackage(db, id, { asStored: true });
+      const pkg = editablePackage(db, id, { asStored: true });
       const takes = takesOf(db, id);
       if (type !== 'takes.join' && !takes.length) throw invalid('Upload your takes first');
+      // His recording has no lines of his yet: the app would look for its own placeholder lines in what he said.
+      if (type !== 'takes.transcribe' && waitsForFirstEdit(pkg)) throw conflict('Your first edit comes first.', 'Open this video in Edit: it is made there from what you said.');
       // "Transcribe again": named takes of this video get a new transcript (an older one missed some of his speech).
       const again = type === 'takes.transcribe' ? againIds(await readJson(req, 16 * 1024), takes) : [];
       ok(res, enqueue(db, { type, payload: { contentId: id, ...(again.length ? { again } : {}) }, idempotencyKey: `${type}:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);

@@ -13,8 +13,8 @@ import { applyPresenter } from './presenter.js';
 import { editablePackage, hasOwnNarration, newCameraLook } from './presenter-actions.js';
 import { takesOf, TAKE_KIND } from './takes-job.js';
 import { LINES_ENGINE } from './story-plan.js';
-import { isRecordingItem, startRecordingEdit } from './recording-start.js';
-import { isRecordingOrigin } from './recording-package.js';
+import { heardTakes, isRecordingItem, startRecordingEdit } from './recording-start.js';
+import { isRecordingOrigin, waitsForFirstEdit } from './recording-package.js';
 import { cloudConfigured } from '../cloud/batches.js';
 import { fasterWhisperFiles } from '../media/asr-faster-whisper.js';
 import { ffmpeg, probe } from '../media/ffmpeg.js';
@@ -196,7 +196,9 @@ export function afterPlan(db, contentId, planned, log = () => {}) {
 export const UPLOAD_SETTLE_MS = 120_000;
 
 // What a video started from his recording (P1C) says when its chain cannot go on: plain words, what to do next.
-export const NEEDS_KAGGLE = 'Your recording needs Kaggle to transcribe Hinglish. Turn on Kaggle in Setup, then press Transcribe.';
+export const NEEDS_KAGGLE = 'The small model on this laptop does not follow Hinglish well enough to make your edit. Turn on Kaggle in Setup, then press Transcribe.';
+const WEEK_USED = 'Kaggle\'s free hours for this week are used up, and the small model on this laptop does not follow Hinglish well enough to make your edit. Pick another account in Operations → Costs → Kaggle accounts, or wait until Saturday. Then press Transcribe.';
+const OFFLINE_MISSING = 'Hearing on this laptop is chosen in Setup (Timing for your recordings), but its files are missing. Ask Claude to set it up again, or choose another way there. Then press Transcribe.';
 export const TRANSCRIBE_FAILED = 'Transcription did not finish. Press Transcribe to try again.';
 const KAGGLE_OFF = 'Turn on Kaggle in Setup to transcribe your recording.';
 const FROM_PHONE = 'Your recording was added from the phone. Press Transcribe on the laptop to start.';
@@ -206,7 +208,7 @@ const POINTS_ENGINE = 'Your recording needs the lines engine. Choose it in Setup
 /** His lines exist already (a version of the video made from them): a later stop never hides "Your edit is ready". */
 function hasLines(db, contentId) {
   const pkg = currentVersion(db, contentId)?.package;
-  return isRecordingOrigin(pkg) && Boolean(pkg.takePlan);
+  return isRecordingOrigin(pkg) && !waitsForFirstEdit(pkg);
 }
 
 /** Approved, scheduled, uploading or published: its state reason is not written by a step that stopped. */
@@ -220,6 +222,12 @@ function noteForRecording(db, contentId, reason, log = () => {}) {
   return true;
 }
 
+/** Why the app does not go on by itself with his recording (routesThroughAiEdit says no, or it came from the phone), and what he can do. */
+const whyNotStarted = (settings, viaPhone = false) => (viaPhone ? FROM_PHONE
+  : settings.aiEdit?.fromRecorder === false ? AUTO_OFF
+    : (settings.aiEdit?.engine ?? LINES_ENGINE) !== LINES_ENGINE ? POINTS_ENGINE
+      : settings.production.timing?.method === 'faster-whisper' ? OFFLINE_MISSING : KAGGLE_OFF);
+
 /**
  * A take added to a recording item whose chain does not start (the phone, Kaggle off, AI Edit by itself off, the
  * points engine): the video says what to do. Returns that sentence, or null (not such a take, or the chain starts).
@@ -228,10 +236,7 @@ export function noteRecordingNotStarted(db, settings, secrets, { kind, contentId
   if (kind !== TAKE_KIND || !contentId || !isRecordingItem(db, contentId)) return null;
   if (takeUploadStartsChain(db, settings, secrets, { kind, contentId, viaPhone })) return null;
   if (LOCKED.has(db.get('SELECT state FROM content_items WHERE id = ?', contentId)?.state)) return null;
-  const reason = viaPhone ? FROM_PHONE
-    : settings.aiEdit?.fromRecorder === false ? AUTO_OFF
-      : (settings.aiEdit?.engine ?? LINES_ENGINE) !== LINES_ENGINE ? POINTS_ENGINE
-        : settings.production.timing?.method === 'faster-whisper' ? NEEDS_KAGGLE : KAGGLE_OFF;
+  const reason = whyNotStarted(settings, viaPhone);
   noteForRecording(db, contentId, reason);
   return reason;
 }
@@ -243,10 +248,17 @@ export function noteChainStopped(db, contentId, reason, log = () => {}) {
   return true;
 }
 
-/** A chain transcription of a recording item failed: the video says so (the job keeps the details). */
-export function noteTranscribeFailed(db, contentId, log = () => {}) {
-  if (isRecordingItem(db, contentId)) noteForRecording(db, contentId, TRANSCRIBE_FAILED, log);
+/** A chain that may not run any more (a setting changed after his files were queued): his recording says exactly why. */
+export const noteSwitchedOff = (db, settings, contentId, log) => noteChainStopped(db, contentId, isRecordingItem(db, contentId) ? whyNotStarted(settings) : SWITCHED_OFF, log);
+
+/** The transcription of a recording item failed, by itself or on his press: the video says so (the job keeps the details). */
+export function noteTranscribeFailed(db, contentId, log = () => {}, settings = null) {
+  const missing = settings?.production.timing?.method === 'faster-whisper' && !fasterWhisperFiles();
+  if (isRecordingItem(db, contentId)) noteForRecording(db, contentId, missing ? OFFLINE_MISSING : TRANSCRIBE_FAILED, log);
 }
+
+/** His own press on Transcribe goes on to the edit for a recording (a video with a script waits for his next press, as before). */
+export const pressGoesOn = (db, settings, contentId) => (settings.aiEdit?.engine ?? LINES_ENGINE) === LINES_ENGINE && isRecordingItem(db, contentId);
 
 /**
  * Whether takes he just added for a video go through AI Edit by themselves: the same rule as a Studio recording
@@ -344,17 +356,17 @@ function recordingEdit(db, contentId, log, { meaning = null, ahead = null }) {
 }
 
 /**
- * A recording item after its transcription: his lines when Kaggle heard it, or nothing new was to be heard (where is
- * null: every take was heard before); else the chain stops with the real reason (this PC and the offline model cannot
- * follow Hinglish well enough to cut on).
+ * A recording item after its transcription: his lines from the takes that were heard, on Kaggle or by the offline model here (where:
+ * 'local'). A take with no words does not hold up the others: Edit names it (takes-heard.js). The chain stops, with the real reason, when
+ * no take was heard, or when only this PC's small model was there ('pc': it cannot follow Hinglish well enough to cut on).
  */
 function recordingNext(db, contentId, done, log, ready) {
-  if (done.notKept?.length) {
-    noteForRecording(db, contentId, `Your recording was not transcribed (${truncate(plainText(done.notKept[0]), 160)}). Press Transcribe to try again.`, log);
+  if (done.where === 'pc') {
+    noteForRecording(db, contentId, done.weekUsed ? WEEK_USED : NEEDS_KAGGLE, log);
     return { chainStopped: 'kaggle_failed' };
   }
-  if (done.where && done.where !== 'kaggle') {
-    noteForRecording(db, contentId, NEEDS_KAGGLE, log);
+  if (done.notKept?.length && !heardTakes(db, contentId).length) {
+    noteForRecording(db, contentId, `Your recording was not transcribed (${truncate(plainText(done.notKept[0]), 160)}). Press Transcribe to try again.`, log);
     return { chainStopped: 'kaggle_failed' };
   }
   return recordingEdit(db, contentId, log, ready);

@@ -7,9 +7,11 @@ import { applyEditorCommand } from '../src/content/edit-project.js';
 import { captionLinesFor, withCaptions as withCaptionsOf } from '../src/content/caption-lines.js';
 import { besideHidden, moveShifted, onScreenWords, quietIn } from '../src/edit/captions.js';
 import { markUnsaid } from '../src/edit/cut-captions.js';
-import { captionKeyTerms, captionLineWidth, chunkNarration, cueFitter, lineFitter, mergeShortCues, wordTimedCues } from '../src/media/captions.js';
-import { measure, wrapText } from '../src/media/fonts.js';
+import { captionOfAss } from '../src/content/caption-still.js';
+import { buildAss, captionKeyTerms, captionLimits, cueFitter, pointCues } from '../src/media/captions.js';
+import { measure } from '../src/media/fonts.js';
 import { layoutFrame } from '../src/media/slides.js';
+import { litTimes } from '../public/v5/features/edit/cap.breaks.js';
 import { captionCues, cueAt, linesOf, wordAt } from '../public/v5/features/edit/cap.cues.js';
 import { captionRows, captionStyle, hideCommand } from '../public/v5/features/edit/cap.model.js';
 import { captionSpot, DROP, EM } from '../public/v5/features/edit/cap.sample.js';
@@ -49,12 +51,7 @@ function point(roll) {
 }
 
 /** What the render puts on screen for one point (src/media/render.js). */
-function rendered(said, hidden, settings) {
-  const c = settings.production.captions;
-  const frame = layoutFrame(settings);
-  const chunks = besideHidden(said, hidden).flatMap((part) => chunkNarration(textOf(part), { maxWords: c.maxWordsPerChunk, maxCharsPerLine: c.maxCharsPerLine, maxLines: c.maxLines, fitsLine: lineFitter(settings, frame) }));
-  return mergeShortCues(quietIn(wordTimedCues(chunks, said, Infinity), hidden), { fits: cueFitter(settings, frame, c.maxLines) });
-}
+const rendered = (said, hidden, settings) => quietIn(pointCues(besideHidden(said, hidden), captionLimits(settings, layoutFrame(settings)), Infinity), hidden);
 
 test('the same words stand together for the same time as in the video, long words, commas, quick words and a hidden sentence too', () => {
   const roll = dice(7);
@@ -64,21 +61,22 @@ test('the same words stand together for the same time as in the video, long word
     const pkg = { editSettings: { captions: settings.production.captions.position === 'lower' ? {} : { position: settings.production.captions.position } } };
     const look = captionStyle(pkg, settings);
     const { room } = captionSpot(pkg, settings);
-    assert.equal(room, captionLineWidth(settings, layoutFrame(settings)), 'a line may be as wide as in the video');
+    assert.equal(room, captionLimits(settings, layoutFrame(settings)).room, 'a line may be as wide as in the video');
     const sentences = point(roll);
     const words = sentences.flat();
     const off = sentences.findIndex((s, k) => n % 5 === 0 && k > 0 && s.at(-1).end - s[0].start > 0.5);
     const doc = { words, lines: sentences.map((s, k) => ({ k, words: s.map((w) => w.i) })) };
     const rows = sentences.map((s, k) => ({ k, id: `a:${k + 1}`, text: textOf(s), ...(k === off ? { hide: true } : {}) }));
     const cues = captionCues(doc, rows, look, { clock: { starts: words.map((w) => w.start), rates: words.map(() => 1) }, width: (text) => measure(text, look.size, 800), room }).filter((c) => c.words.length);
-    const said = sentences.filter((_, k) => k !== off).flat();
+    const said = sentences.filter((_, k) => k !== off).flatMap((s) => [...s.slice(0, -1), { ...s.at(-1), ends: true }]);
     const hidden = off < 0 ? [] : [{ start: sentences[off][0].start, end: sentences[off].at(-1).end, words: [] }];
     const video = rendered(said, hidden, settings);
     assert.deepEqual(cues.map((c) => textOf(c.words)), video.map((c) => c.text), `point ${n}`);
     for (const [j, c] of cues.entries()) {
       assert.ok(Math.abs(c.from - video[j].start) < 1e-6 && Math.abs(c.to - video[j].end) < 1e-6, `point ${n}, caption ${j}: ${c.from} to ${c.to}, in the video ${video[j].start} to ${video[j].end}`);
-      const lines = wrapText(video[j].text, { size: look.size, weight: 800, maxWidth: room }).lines;
-      assert.deepEqual(linesOf(c.words, (text) => measure(text, look.size, 800), room).map(textOf), lines, 'on the same lines');
+      if (!cueFitter(settings, layoutFrame(settings), 2)(video[j].text)) continue; // a word wider than the line
+      const { lines } = captionOfAss(buildAss([video[j]], { settings, frame: layoutFrame(settings) }).ass);
+      assert.deepEqual(linesOf(c.words, (text) => measure(text, look.size, 800), room).map((line) => line.map((w) => w.text)), lines, 'on the same lines');
     }
     joined += video.filter((c) => c.text.split(' ').length > settings.production.captions.maxWordsPerChunk + 1).length;
   }
@@ -111,7 +109,7 @@ test('his own words, and words heard another way, are coloured when the video co
     const inClip = doc.words.filter((w) => w.kept).map((w) => ({ line: w.line, text: w.text, start: clock.starts[w.i], end: clock.starts[w.i] + w.end - w.start }));
     const landed = lines.map((l, k) => { const its = inClip.filter((w) => doc.lines[w.line].id === l.id); return { id: l.id, sceneId: 'a', text: SCRIPT[k], start: its[0].start, end: its.at(-1).end }; });
     const mark = (list) => markUnsaid(list, { told: lines, wordCuts: pkg.takePlan.wordCuts, wordsByTake: { tk: said }, segments: [{ takeId: '', in: 0, out: 0 }] });
-    const video = onScreenWords({ scenes: pkg.scenes, lines: withCaptionsOf(mark(landed), pkg, mark), words: inClip })[0].words;
+    const video = litTimes(onScreenWords({ scenes: pkg.scenes, lines: withCaptionsOf(mark(landed), pkg, mark), words: inClip })[0].words);
     assert.deepEqual(mine.map((w) => w.text), video.map((w) => w.text), `script ${n}`);
     mine.forEach((w, i) => assert.ok(Math.abs(w.from - video[i].start) < 0.002 && Math.abs(w.to - video[i].end) < 0.002, `script ${n}, "${w.text}": ${w.from.toFixed(3)} to ${w.to.toFixed(3)}, in the video ${video[i].start} to ${video[i].end}`));
   }
@@ -121,6 +119,10 @@ test('the words the video colours by itself are the same ones, and none when Set
   const pkg = { scenes: [{ narration: 'A tree of 3.5 lakh leaves, (12) of them red.', beats: [{ word: 'Leaves' }, { word: 'on' }] }, { narration: 'No number here.' }] };
   assert.deepEqual(captionStyle(pkg, DEFAULTS).keys, captionKeyTerms(pkg));
   assert.ok(captionStyle(pkg, DEFAULTS).keys.has('35'));
+  // the numbers he typed in a caption, and those of a list made by hand
+  const typed = { ...pkg, editSettings: { captions: { lines: [{ lineId: 'a:0', was: 'x', from: 'x', text: 'Exactly 140 leaves' }, { lineId: 'a:1', was: 'y', hide: true }], cues: [{ start: 0, end: 1, text: '28 September' }] } } };
+  assert.deepEqual(captionStyle(typed, DEFAULTS).keys, captionKeyTerms(typed));
+  for (const n of ['35', '140', '28']) assert.ok(captionStyle(typed, DEFAULTS).keys.has(n), n);
   assert.equal(captionStyle(pkg, withCaptions({ keyTerms: false })).keys.size, 0);
   assert.equal(captionStyle(pkg, DEFAULTS).colours.key, DEFAULTS.production.captions.colors.key);
 });

@@ -7,7 +7,9 @@ import path from 'node:path';
 import { invalid } from '../core/errors.js';
 import { BT709, HDR, readColours, TO_BT709, toneMap } from './encoder.js';
 import { ffmpeg, probe } from './ffmpeg.js';
-import { escXml, FACE_FEATHER, svgToPng } from './slides.js';
+import { escXml, svgToPng } from './slides.js';
+import { wallAbove } from './wall-above.js';
+import { wallEnds } from '../../public/v5/features/edit/place.rule.js';
 import { lookFilter, measureLook } from './look.js';
 import { bounceForRender, MAX_BOUNCE_S } from './bounce.js';
 import { styleOfSettings } from './card-style.js';
@@ -70,7 +72,7 @@ export const FACE_AT = 0.56;
 const faceCrop = (w, h, faceY, at = FACE_AT) => `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h}:(iw-${w})/2:'max(0\\,min(ih-${h}\\,ih*${faceY.toFixed(3)}-${Math.round(h * at)}))'`;
 
 /**
- * The push-down of a face that sits high (`place` from facePlacement), done inside the studio
+ * The push-down of his picture (`place` from place.rule.js), done inside the studio
  * instead: how far to move you down in the clip's own pixels (`ih` tall), and where your face
  * centre then is (0–1 of the clip height).
  */
@@ -102,9 +104,11 @@ export function studioLift(place, ih, faceY) {
  * Your presenter track: the photo with gentle motion, or the camera / avatar clip cropped to your
  * face. `cutTimes`: where the jump cuts fall (the punch-in alternates on them too). `alpha`: the
  * file is your matte, and goes through exactly the same crop and zooms (kept as exact grey), so it
- * lines up with the picture frame for frame.
+ * lines up with the picture frame for frame. `stand`: his place in the full frame (place.rule.js:
+ * cut from cropY, pushed down by `shift` with his wall above him); without it the face goes to
+ * `faceAt` of the frame.
  */
-export async function encodePresenter({ dir, settings, pkg, asset, sourceFile = null, total, narrationWav, frame, sceneStarts = [], cutTimes = [], faceAt = FACE_AT, shift = 0, faceY: faceAtY = null, out: outName = 'presenter.mp4', alpha = false, look = null }) {
+export async function encodePresenter({ dir, settings, pkg, asset, sourceFile = null, total, narrationWav, frame, sceneStarts = [], cutTimes = [], faceAt = FACE_AT, stand = null, faceY: faceAtY = null, out: outName = 'presenter.mp4', alpha = false, look = null }) {
   const out = path.join(dir, outName);
   const mode = pkg.presenter.mode;
   // `faceY`: where the face is in `sourceFile` when that differs from the package (moved in the studio).
@@ -131,8 +135,8 @@ export async function encodePresenter({ dir, settings, pkg, asset, sourceFile = 
   }
   // Camera or AI-avatar clip (already jump-cut when pauses were trimmed): crop to the face,
   // hold the last frame if it is a little short, and punch in on every other point — the
-  // classic talking-head edit that hides cuts and keeps the eye moving. The face is placed at
-  // faceAt of the height (pushed down or cropped), so the punch-in grows around that point.
+  // classic talking-head edit that hides cuts and keeps the eye moving. The face is at faceAt of the
+  // height (as he filmed himself, pushed down or cropped), so the punch-in grows around that point.
   const src = sourceFile ?? asset.path;
   const sdr = alpha ? '' : await toSdr(src);
   const punch = settings.presenter.jumpZoom ? jumpZoom(w, h, punchBoundaries(sceneStarts, cutTimes), total, Math.round(faceAt * h)) : '';
@@ -142,28 +146,17 @@ export async function encodePresenter({ dir, settings, pkg, asset, sourceFile = 
   const polish = look && !alpha ? `,${look}` : '';
   const hold = `${alpha ? 'format=gray,' : 'scale=out_range=tv,'}setsar=1,fps=${FPS},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${dur}${polish}`;
   const inputs = ['-i', src];
-  let graph;
-  if (shift) {
-    // Face too high for the cards: push the picture down; the gap on top is a blurred, darker
-    // copy of the frame, blended in through a feathered edge.
-    const mask = path.join(dir, 'face_mask.png');
-    fs.writeFileSync(mask, svgToPng(featherMaskSvg(w, h - shift)));
-    inputs.push('-framerate', String(FPS), '-i', path.basename(mask));
-    graph = `[0:v]${sdr}scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h}:(iw-${w})/2:0,${hold},split=2[f][g];`
-      + `[g]scale=${w / 10}:${h / 10},boxblur=6:2,scale=${w}:${h},eq=brightness=-0.1:saturation=0.85[bg];`
-      + `[1:v]format=gray,loop=loop=${frames - 1}:size=1:start=0,setpts=N/${FPS}/TB[m];`
-      + `[f]crop=${w}:${h - shift}:0:0,format=rgba[fc];[fc][m]alphamerge[fg];`
-      + `[bg][fg]overlay=0:${shift}:shortest=1${punch},format=yuv420p`;
-  } else {
-    graph = `[0:v]${sdr}${faceCrop(w, h, faceY, faceAt)},${hold}${punch},format=${alpha ? 'gray' : 'yuv420p'}`;
-  }
+  const crop = stand ? `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h}:(iw-${w})/2:${stand.cropY}` : faceCrop(w, h, faceY, faceAt);
+  const format = `format=${alpha ? 'gray' : 'yuv420p'}`;
+  // Something above him needs more room than he left: his picture comes down, and his own wall goes on above it.
+  const wall = stand?.shift ? `,${format}[pic];${wallAbove({ w, h, shift: stand.shift, hair: wallEnds(stand), from: '[pic]', to: '', empty: alpha })}` : '';
+  let graph = `[0:v]${sdr}${crop},${hold}${wall}${punch},${format}`;
   if (mode === 'avatar' && !alpha) {
     const tag = avatarTagPng(dir, settings);
     // Under the platform's top icons on top; just under the seam caption when you are below the clip.
     const y = below ? 96 : Math.min(h - 80, settings.production.safeArea.top + 24);
-    const tagInput = shift ? 2 : 1; // after the clip (0) and, when pushed down, the mask (1)
     inputs.push('-i', tag);
-    graph += `[c];[c][${tagInput}:v]overlay=${settings.production.safeArea.left}:${y},format=yuv420p`;
+    graph += `[c];[c][1:v]overlay=${settings.production.safeArea.left}:${y},format=yuv420p`;
   }
   const seg = alpha ? [...SEG.filter((x) => x !== 'yuv420p' && x !== '-pix_fmt'), '-pix_fmt', 'gray'] : SEG;
   const tagged = alpha ? graph : `${graph},${TO_BT709},${BT709}`;
@@ -177,12 +170,6 @@ export async function displaySize(file) {
   if (!v) throw invalid(`This file has no picture (${path.basename(file)})`);
   const rot = Number(v.side_data_list?.find((d) => d.rotation !== undefined)?.rotation ?? v.tags?.rotate ?? 0);
   return Math.abs(rot) % 180 === 90 ? { iw: v.height, ih: v.width } : { iw: v.width, ih: v.height };
-}
-
-/** White (keep) with a soft fade over the top edge, as the alpha of the pushed-down picture. */
-function featherMaskSvg(w, h) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient></defs>`
-    + `<rect width="${w}" height="${h}" fill="#fff"/><rect width="${w}" height="${FACE_FEATHER}" fill="url(#g)"/></svg>`;
 }
 
 export const MIN_SHOT = 1.4; // seconds: a new point without a jump cut waits at least this long for its change
@@ -442,12 +429,12 @@ function faceRow({ iw, ih, w, h, faceY, at }) {
 
 /**
  * How far your full-frame picture moves as a split point comes in, so your face slides into your
- * window instead of jumping there: from its row in the full frame (pushed down `shift` px when it
- * sat high) to its row in the window. Up into the top window ("faceTop"), or down into the bottom
+ * window instead of jumping there: from its row in the full frame (`stand`: his place there) to its
+ * row in the window. Up into the top window ("faceTop"), or down into the bottom
  * one ("clipTop", the window starting at 1920 - presH). Never more than the clip half covers.
  */
-export function splitLift({ iw, ih, faceY, presH, shift = 0, fullAt = FACE_AT, windowAt = FACE_AT, order = 'faceTop' }) {
-  const full = shift ? faceY * ih * Math.max(1080 / iw, 1920 / ih) + shift : faceRow({ iw, ih, w: 1080, h: 1920, faceY, at: fullAt });
+export function splitLift({ iw, ih, faceY, presH, stand, windowAt = FACE_AT, order = 'faceTop' }) {
+  const full = faceY * ih * Math.max(1080 / iw, 1920 / ih) - stand.cropY + stand.shift;
   const inWindow = faceRow({ iw, ih, w: 1080, h: presH, faceY, at: windowAt }) + (order === 'clipTop' ? 1920 - presH : 0);
   const move = order === 'clipTop' ? inWindow - full : full - inWindow;
   return Math.round(Math.max(0, Math.min(1920 - presH, move)));

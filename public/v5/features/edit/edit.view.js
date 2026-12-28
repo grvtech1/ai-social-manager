@@ -7,6 +7,9 @@ import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { ENTRY } from '../../strings/en.record.js';
 import { UP } from '../../strings/en.edit.upload.js';
+import { STEPS, WAIT } from '../../strings/en.edit.wait.js';
+import { linked } from '../../ui/text-links.js';
+import { makeReturn } from '../../core/return-target.js';
 import { CHANGES } from '../../strings/en.edit-changes.js';
 import { stageTrackView } from '../post/post.view.js';
 import { chipOf } from './status.model.js';
@@ -87,17 +90,18 @@ function bothChanged(names) {
 const keptLine = (keys) => (keys.every((k) => k === 'platforms') ? E.carriedCaption : E.carriedOther);
 
 /** The notices above the edit; nothing when none applies. */
-export function bandsView({ staleWords = false, staleVersion = false, editExists = false, renderBlock = '', resetBusy = false, carried, conflicts, making = null } = {}) {
+export function bandsView({ files = '', staleWords = false, staleVersion = false, editExists = false, renderBlock = '', resetBusy = false, carried, conflicts, making = null } = {}) {
   const both = staleVersion && conflicts?.length ? bothChanged(conflicts) : '';
   const reset = html`<button type="button" class="btn sm" data-reset${resetBusy ? html` disabled` : ''}>${resetBusy ? E.resetting : E.reset}</button>`;
   const rows = [
+    files, // his files without words (nowords.route.js)
     making ? html`<div class="band-row ${making.refused ? 'block' : 'warn'}">${icon(making.refused ? 'warn' : 'film', { small: true })}<span><b>${making.text}</b></span><a class="btn sm" href="${making.href}">${MAKING.edit.see}</a></div>` : '',
     carried?.length ? html`<div class="band-row"><span>${keptLine(carried)}</span></div>` : '',
     staleWords && !both ? html`<div class="band-row block">${icon('warn', { small: true })}<span><b>${E.staleWords}</b></span>${reset}</div>` : '',
     both || (!staleWords && staleVersion) ? html`<div class="band-row block">${icon('warn', { small: true })}<span><b>${both || E.staleVersion}</b></span>${reset}</div>` : '',
     editExists ? html`<div class="band-row warn">${icon('warn', { small: true })}<span><b>${E.editExists}</b></span></div>` : '',
     renderBlock ? html`<div class="band-row warn">${icon('warn', { small: true })}<span><b>${fmt(E.renderBlocked, { why: sentence(renderBlock) })}</b></span></div>` : '',
-  ].filter((r) => r !== '');
+  ].filter((r) => String(r) !== '');
   return rows.length ? html`<section class="band eband" role="status">${rows}</section>` : html``;
 }
 
@@ -109,19 +113,31 @@ const KIND_PAGES = Object.freeze({
   unknown: { text: E.kindUnknown, to: () => '#/videos', label: () => E.back },
 });
 
+/**
+ * The page while his words are not there. `act`: 'start' (the app still waits for more files), 'find' (nothing hears his files: Find my words, with
+ * where the sound and the words go then in `goes`), 'make' (his words are there: Make my first edit), 'takes' (a video with a script: its button is on Your takes), or null. `files`: one line for each
+ * file the last hearing found no words in. What starts on the laptop only has no button on another device, only the sentence.
+ */
+const STEP_MARK = Object.freeze({ done: 'check', stop: 'warn' });
+/** The steps of edit.upload.model.js waitSteps. The minutes stand outside the live region: they change by themselves. */
+const stepsView = (steps, back) => html`<ol class="es-steps" aria-label="${STEPS.label}">${steps.map((x) => html`<li class="is-${x.state}"${x.state === 'now' ? html` aria-current="step"` : ''}><span class="es-mark">${STEP_MARK[x.state] ? icon(STEP_MARK[x.state], { small: true }) : ''}</span><p>${x.state === 'now' || x.state === 'stop' ? html`<span role="status">${linked(x.text, { back })}</span>` : x.text}${x.left ?? ''}</p></li>`)}</ol>${steps.some((x) => x.state === 'now') ? html`<p class="rec-hint">${STEPS.close}</p>` : ''}`;
+
+function waitingView({ reason, id, act, laptop, busy, files, goes, note, steps }) {
+  const back = makeReturn({ route: 'edit', id });
+  const press = (name, label) => (laptop ? html`<button type="button" class="btn k" data-${name}${busy ? html` aria-disabled="true" aria-busy="true"` : ''}>${busy ? UP.starting : label}</button>` : html`<p class="rec-hint">${WAIT.laptop}</p>`);
+  const button = act === 'start' ? press('start', UP.start) : act === 'find' ? press('find', WAIT.find) : act === 'make' ? press('make', WAIT.make) : act === 'takes' ? html`<a class="btn k" href="#/takes/${encodeURIComponent(id)}">${WAIT.takes}</a>` : '';
+  return html`<section class="box estate estate-wait">${steps.length ? stepsView(steps, back) : html`<p role="status">${linked(reason, { back })}</p>`}${files.length ? html`<ul class="es-files" aria-label="${WAIT.files}">${files.map((f) => html`<li>${f}</li>`)}</ul>` : ''}${goes.length ? html`<div class="rec-sends">${goes.map((line) => html`<p class="rec-hint">${linked(line, { back })}</p>`)}</div>` : ''}<div class="es-acts">${button}<button type="button" class="btn" data-check>${E.checkAgain}</button></div>${note}</section>`;
+}
+
 /** The page for a state with no edit yet: a plain message and one visible action. `kind` = kind.model.js kindOf (a recording when not given). */
-export function statePageView({ mode, kind = 'recording', approved = false, reason = '', busy = false, say = '', bad = false, id = '', where = '', later = false }) {
+export function statePageView({ mode, kind = 'recording', approved = false, reason = '', busy = false, say = '', bad = false, id = '', act = null, laptop = true, files = [], goes = [], steps = [] }) {
   const note = say ? html`<p class="say${bad ? ' bad' : ''}" role="status" aria-live="polite">${say}</p>` : '';
   const page = pageOf(kind, mode);
   const own = KIND_PAGES[page];
   if (own) return html`<div class="board-state estate"><span>${own.text}</span>${id || page === 'unknown' ? html`<a class="btn k" href="${own.to(id, approved)}">${own.label(approved)}</a>` : ''}${id && page === 'aiVoice' ? captionsLink(id, 'make') : ''}</div>`;
   // His videos are added by the shared part (features/add), which the route puts into #e-add.
   if (page === 'upload') return html`<section class="box add-own" aria-labelledby="e-addh"><header class="add-bar"><h2 id="e-addh">${E.noTake}</h2>${id ? html`<a class="btn" href="#/record/${encodeURIComponent(id)}">${ENTRY.edit}</a>` : ''}</header><div id="e-add"></div>${note}</section>`;
-  if (mode === 'waiting') {
-    // `where`: where a recording that was kept but not sent would go now; `later`: the app still waits for more files, so he may start it now.
-    const start = later ? html`<button type="button" class="btn k" data-start${busy ? html` aria-disabled="true" aria-busy="true"` : ''}>${busy ? UP.starting : UP.start}</button>` : '';
-    return html`<div class="board-state estate"><span>${reason || E.waiting}</span>${where}${start}<button type="button" class="btn sm" data-check>${E.checkAgain}</button>${note}</div>`;
-  }
+  if (mode === 'waiting') return waitingView({ reason, id, act, laptop, busy, files, goes, note, steps });
   return html`<div class="board-state estate"><span>${E.notLines}</span><a class="btn sm" href="#/videos">${E.back}</a></div>`;
 }
 

@@ -2,7 +2,7 @@
 // Read only. Words, size and place are read out of buildAss itself (the file the video is burned with), so the still cannot drift from the render.
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildAss, captionKeyTerms, chunkNarration, cueFitter, lineFitter, mergeShortCues, timeChunks } from '../media/captions.js';
+import { buildAss, captionKeyTerms, captionLimits, pointCues, timeWords } from '../media/captions.js';
 import { cardStyleId, withCardStyle } from '../media/card-style.js';
 import { faceCaptionZone } from '../media/face-caption-zone.js';
 import { chooseLayout, clipSourceFor, splitOrderOf } from '../media/render.js';
@@ -65,9 +65,7 @@ function pictureOf(db, settings, rows, pkg) {
 
 /** The words the video shows together: the first caption of the line with two words or more (so a look can mark one). */
 function cueText(scene, seconds, { settings, frame }) {
-  const c = settings.production.captions;
-  const chunks = chunkNarration(scene.narration, { maxWords: c.maxWordsPerChunk, maxCharsPerLine: c.maxCharsPerLine, maxLines: c.maxLines, fitsLine: lineFitter(settings, frame) });
-  const texts = seconds > 0 ? mergeShortCues(timeChunks(chunks, 0, seconds), { fits: cueFitter(settings, frame, c.maxLines) }).map((q) => q.text) : chunks;
+  const texts = pointCues([timeWords(scene.narration, 0, seconds || undefined)], captionLimits(settings, frame), Infinity).map((cue) => cue.text);
   return texts.find((t) => t.includes(' ')) ?? texts[0] ?? '';
 }
 
@@ -102,7 +100,7 @@ export function captionStill(db, given, contentId) {
   const seconds = (found?.timings ?? parseJson(rows[0]?.timings_json, {})).scenes?.find((s) => s.sceneId === scene?.id)?.speech ?? 0;
   const text = hand ? String(hand[0].text ?? '') : scene ? cueText(scene, seconds, { settings: capSettings, frame }) : '';
   const cue = { start: 0, end: 2, text, ...(clearance ? { faceTop: clearance.faceTop, faceBottom: clearance.faceBottom } : {}) };
-  const caption = text && !kinetic ? captionOfAss(buildAss([cue], { settings: capSettings, frame, keyTerms: cap.keyTerms ? captionKeyTerms(pkg) : null }).ass) : null;
+  const caption = text && !kinetic ? captionOfAss(buildAss([cue], { settings: capSettings, frame, keyTerms: cap.keyTerms ? captionKeyTerms(pkg) : null, byHand: Boolean(hand) }).ass) : null;
 
   return {
     kinetic,

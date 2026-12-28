@@ -49,6 +49,12 @@ button.fe-cut:hover::after { border-top-color: var(--ink2); }
 .fe-doubt:hover { text-decoration: underline; text-underline-offset: 3px; }
 .fe-one { display: inline-flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 4px 6px; vertical-align: middle; }
 
+/* speech nobody understood: the app's own words at its place, never struck; dots under them while it is asked about */
+.tx .w.miss, .tx .ln.miss .rt { font-style: italic; }
+.tx .w.miss:hover { background: none; }
+.tx .ln.miss .w, .tx .ln.miss .rt { text-decoration: none; }
+.tx .ln.miss.asked .w { color: var(--ink); }
+
 /* a sentence that was said more than once */
 .fe-n { position: relative; margin-left: 4px; padding: 0 7px; border: 1.5px dashed var(--ctl-line); border-radius: var(--r-ctl); background: none; color: var(--ink2); font-family: inherit; font-size: var(--fs-help); font-weight: 700; line-height: 1.6; cursor: pointer; }
 .fe-n::after { content: ''; position: absolute; inset: -8px -6px; }
@@ -82,6 +88,7 @@ button.fe-cut:hover::after { border-top-color: var(--ink2); }
   #e-fold.later { order: 3; }
 }
 @media (max-width: 640px) {
+  .tx .ln.miss .capslip::after { inset: -11px 0 -12px; } /* "Type what you said" is the way on there: as high as the buttons beside it */
   .fe-bar { padding-left: 10px; }
   .fe-open { margin-left: 0; }
   .edoc:has(.fe-slip) { padding-top: 6px; }

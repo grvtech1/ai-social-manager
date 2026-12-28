@@ -313,3 +313,16 @@ test('a Riso card whose read failed after it was on says "could not be read"; a 
   assert.match(m, /data-ops="reload"/);
   assert.doesNotMatch(m, /In use|data-kind=/);
 });
+
+test('a last backup without his videos: the row says it with the sizes and what to do, and one with everything says nothing more', async () => {
+  const note = 'Saved without your videos: 3.6 GB free, 4.4 GB needed.';
+  const row = async (lastBackup) => {
+    const regions = regionsOf(await open(standIn({ state: { ...freshState(), lastBackup } })));
+    return regions.backups.match(/<p class="ops-msg"[^>]*data-kind="last-backup"[^>]*>[^<]*<\/p>/)?.[0] ?? '';
+  };
+  const said = await row({ ok: true, at: '2026-12-21T02:00:00.000Z', note });
+  assert.match(said, /role="status" data-tone="info"/);
+  assert.ok(said.includes(`${note} Make room on this laptop, then press Save one now to keep them too.`), said);
+  assert.equal(await row({ ok: true, at: '2026-12-21T02:00:00.000Z' }), '');
+  assert.match(await row({ ok: false, at: '2026-12-21T02:00:00.000Z', problem: 'made up' }), /data-tone="error"/);
+});

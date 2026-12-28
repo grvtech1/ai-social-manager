@@ -3,16 +3,18 @@ import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { backOf, changesOf, choose, chooseLine, controlsOf, effective, screenOf, seeView, showOf, startDraft } from '../public/v5/features/how/how.model.js';
-import { atTop, halves, placeFace, sketchOf } from '../public/v5/features/how/sketch.model.js';
-import { facePlacement, splitFrame } from '../src/media/slides.js';
+import { halves, heldAt, sketchOf } from '../public/v5/features/how/sketch.model.js';
+import { placeOf } from '../public/v5/features/edit/place.rule.js';
+import { splitFrame } from '../src/media/slides.js';
 import { showOf as serverShowOf } from '../src/content/presenter-actions.js';
 import { freshDb, settingsFor } from './helpers.js';
 
 const scene = (id, clip, extra = {}) => ({ id, narration: `Words of ${id}.`, clip, layout: null, shot: null, ...extra });
 const file = (id, contentId = 'cnt_1', meta = {}) => ({ id, content_id: contentId, url: `/files/made-up/${id}`, meta_json: JSON.stringify(meta) });
-function answers({ presenter = {}, files = {}, video = {}, cold = {}, defaults = {}, plan = {} } = {}) {
+function answers({ presenter = {}, files = {}, video = {}, cold = {}, defaults = {}, plan = {}, his } = {}) {
   return {
     presenter: {
+      his,
       presenter: { mode: 'camera', assetId: 'cam1', focusY: 0.4, ...presenter },
       defaults: { photoAssetId: null, focusY: 0.4, presenterHeight: 820, background: 'original', look: 'polish', cameraLayout: 'face', ...defaults },
       scenes: [scene('s1', 'visual'), scene('s2', 'motion'), scene('s3', 'stock'), scene('s4', 'page', { shot: 'cutaway', layout: 'face' })],
@@ -81,13 +83,21 @@ test('the drawing and the server read the same thing as half or full', () => {
   for (const s of [{}, { layout: 'split' }, { layout: 'face' }, { shot: 'cutaway' }, { layout: 'face', shot: 'cutaway' }, { layout: 'split', shot: 'cutaway' }]) assert.equal(showOf(s), serverShowOf(s), JSON.stringify(s));
 });
 
+/** What GET presenter says of his place (src/media/his-place.js forSketch): his head measured, an opening title and nothing else above him. */
+const his = (over = {}) => ({ above: { cards: false, title: true, cutOut: false, hair: 420, ...over.above }, head: { faceY: 0.47, headTop: 0.32, neck: 0.57 }, cutsOut: true, safeTop: 220, ...over.rest });
+const ALL_FULL = { s2: 'full', s4: 'full' };
+/** The drawing of his face on the whole screen, after these choices. */
+const wholeOf = (s, layouts, ...choices) => sketchOf(s, { ...seeView(draftOf(s, ...choices), 'face'), layouts });
+
 test('the drawing places him as the render does', () => {
   const settings = settingsFor(freshDb('how-geometry'));
-  for (const [iw, ih] of [[1080, 1920], [1920, 1080], [1080, 1440]]) {
-    for (const faceY of [0.1, 0.4, 0.56, 0.7, 0.95]) {
-      const mine = placeFace({ iw, ih, faceY });
-      const theirs = facePlacement({ iw, ih, faceY });
-      assert.deepEqual([mine.cropY, mine.shift], [theirs.cropY, theirs.shift], `${iw}x${ih} at ${faceY}`);
+  for (const [w, h] of [[1080, 1920], [1920, 1080], [1080, 1440], [1080, 2400]]) {
+    for (const cards of [false, true]) {
+      const said = his({ above: { cards } });
+      const theirs = placeOf({ settings, pkg: { presenter: { focusY: 0.4 } }, known: { above: said.above, head: said.head }, size: { iw: w, ih: h } });
+      const s = screen({ his: said });
+      const { place } = sketchOf(s, { ...seeView(startDraft(s), 'face'), layouts: ALL_FULL }, { w, h }).him;
+      assert.deepEqual([place.y, Math.round(place.h), Math.round(place.faceRow)], [theirs.shift - theirs.cropY, Math.round(h * theirs.scale), Math.round(theirs.faceAt * 1920)], `${w}x${h}, cards ${cards}`);
     }
   }
   for (const order of ['faceTop', 'clipTop']) {
@@ -96,6 +106,25 @@ test('the drawing places him as the render does', () => {
     assert.deepEqual([mine.him.y, mine.him.h, mine.picture.y, mine.picture.h, mine.seam], [theirs.presY, theirs.presH, theirs.clipY, theirs.clipH, theirs.seamY], order);
     assert.equal(Math.round(mine.at * 1000) / 1000, theirs.faceAt, order);
   }
+});
+
+test('on the whole screen he stands where he filmed himself; low only with cards above him or the title behind his head', () => {
+  const s = screen({ his: his() });
+  assert.equal(wholeOf(s, ALL_FULL).him.place.y, 0);
+  assert.equal(wholeOf(s, ALL_FULL).float, false, 'no card is drawn over a video that has none');
+  assert.equal(wholeOf(s, { s2: 'half' }).him.place.y, Math.round((0.56 - 0.47) * 960) * 2, 'a card on half the screen: that look keeps the upper part free');
+  assert.equal(wholeOf(s, ALL_FULL, ['look', 'depth']).him.place.y, 172, 'the title stands behind his head');
+  assert.equal(wholeOf(screen({ his: his({ rest: { cutsOut: false } }) }), ALL_FULL, ['look', 'depth']).him.place.y, 0, 'this laptop cannot cut him out');
+  const cards = screen({ his: his({ above: { cards: true } }) });
+  assert.deepEqual([wholeOf(cards, ALL_FULL).him.place.y, wholeOf(cards, ALL_FULL).float], [172, true]);
+  assert.equal(wholeOf(screen(), ALL_FULL).him.place.y, 0, 'nobody measured him: he stays all the same');
+  // on half the screen his measured face decides, until he chooses a height himself
+  const half = (...choices) => sketchOf(s, draftOf(s, ...choices)).him.place.y;
+  assert.equal(half(), Math.round(-(0.47 * 1920 - 820 * 0.56)));
+  assert.equal(half(['focusY', 0.52]), Math.round(-(0.52 * 1920 - 820 * 0.56)));
+  assert.equal(half(['focusY', 0.4]), Math.round(-(0.4 * 1920 - 820 * 0.56)), 'also the number that Setup has');
+  assert.deepEqual(changesOf(s, draftOf(s, ['focusY', 0.4])).presenter.focusY, 0.401, 'which the video would read as no choice of his');
+  assert.equal(screen({ his: his() }).focusY, 0.47, 'the slider starts at his face');
 });
 
 test('the drawing follows each choice: who, which half, half or full, the card, the first second', () => {
@@ -115,12 +144,13 @@ test('the drawing follows each choice: who, which half, half or full, the card, 
   assert.deepEqual([at(['look', 'depth']).soft, at(['background', 'studio']).studio, at(['background', 'studio']).polish], [true, true, false]);
 });
 
-test('on the whole screen a face that was filmed low cannot go higher, and the sheet knows it', () => {
-  const whole = (focusY) => { const s = screen({ presenter: { focusY } }); return atTop(s, seeView(startDraft(s), 'face')); };
-  assert.equal(whole(0.7), true);
-  assert.equal(whole(0.4), false);
+test('the sheet knows when the slider moves nothing in the drawing: on the whole screen he stays as he filmed himself, and a low face cannot go higher', () => {
+  const whole = (focusY, layouts) => { const s = screen({ presenter: { focusY }, his: his() }); return heldAt(s, { ...seeView(startDraft(s), 'face'), layouts }); };
+  assert.equal(whole(0.4, ALL_FULL), 'filmed');
+  assert.equal(whole(0.7, { s2: 'half' }), 'top');
+  assert.equal(whole(0.42, { s2: 'half' }), '');
   const half = screen({ presenter: { focusY: 0.7 } });
-  assert.equal(atTop(half, startDraft(half)), false, 'on a half screen he can still go higher');
+  assert.equal(heldAt(half, startDraft(half)), '', 'on a half screen he can still go higher');
 });
 
 test('the back link is one of three screens of this video, never an address out of the link', () => {

@@ -1,42 +1,32 @@
-// Burned-in caption chunks follow the sentences: a chunk never carries the last word of one
-// sentence into the next ("hai? A… B… ya" / "C? Comment karo.").
+// Burned-in captions follow the sentences: a caption never carries the last word of one
+// sentence into the next ("hai? A… B… ya" / "C? Comment karo."). The rule itself: test/cap-breaks.test.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import './helpers.js';
-import { chunkNarration } from '../src/media/captions.js';
+import { defaultSettings } from './helpers.js';
+import { captionLimits, pointCues, timeWords } from '../src/media/captions.js';
+import { layoutFrame } from '../src/media/slides.js';
 
-const opts = { maxWords: 4, maxCharsPerLine: 24, maxLines: 2 };
+const shown = (text) => pointCues([timeWords(text)], captionLimits(defaultSettings(), layoutFrame(defaultSettings())), Infinity).map((cue) => cue.text);
 
 test('a word that ends its sentence stays with that sentence', () => {
-  assert.deepEqual(chunkNarration('Cookies clear karne ke baad kya ho sakta hai? A… B… ya C? Comment karo.', opts),
-    ['Cookies clear karne ke', 'baad kya ho sakta hai?', 'A…', 'B…', 'ya C?', 'Comment karo.']);
-  assert.deepEqual(chunkNarration('Pehle dekho: package missing hai, ya Python hi galat hai?', opts),
+  assert.deepEqual(shown('Cookies clear karne ke baad kya ho sakta hai? A… B… ya C? Comment karo.'),
+    ['Cookies clear karne ke baad', 'kya ho sakta hai?', 'A… B… ya C?', 'Comment karo.']);
+  assert.deepEqual(shown('Pehle dekho: package missing hai, ya Python hi galat hai?'),
     ['Pehle dekho:', 'package missing hai,', 'ya Python hi galat hai?']);
 });
 
-test('a new sentence always starts a new caption', () => {
-  assert.deepEqual(chunkNarration('Maine galat answer diya. Dekho kya hua.', opts), ['Maine galat answer diya.', 'Dekho kya hua.']);
-  assert.deepEqual(chunkNarration('Ruko. Ye mat karo.', opts), ['Ruko.', 'Ye mat karo.']);
-});
-
-test('the closing word is not squeezed in when the line would be too wide; it takes the word before it along', () => {
-  const fitsLine = (text) => text.length <= 18;
-  const chunks = chunkNarration('baad kya ho sakta hai? Phir dekho.', { ...opts, fitsLine });
-  assert.deepEqual(chunks, ['baad kya ho', 'sakta hai?', 'Phir dekho.']);
-  for (const c of chunks) assert.ok(fitsLine(c), `"${c}" fits`);
+test('a new sentence starts a new caption; only one that is over in a flash stands with its neighbour', () => {
+  assert.deepEqual(shown('Maine galat answer diya. Dekho kya hua.'), ['Maine galat answer diya.', 'Dekho kya hua.']);
+  assert.deepEqual(shown('Ruko. Ye mat karo.'), ['Ruko. Ye mat karo.']);
 });
 
 test('a sentence never ends on a lone word flashing by ("milega." on its own)', () => {
-  const fitsLine = (text) => text.length <= 24;
-  assert.deepEqual(chunkNarration('Setting kholo, wahan Personalize option milega.', { ...opts, fitsLine }), ['Setting kholo,', 'wahan Personalize', 'option milega.']);
-  // A one-word sentence stays one word; a pair that would not fit stays apart.
-  assert.deepEqual(chunkNarration('Bas. Ab ye har chat.', { ...opts, fitsLine }), ['Bas.', 'Ab ye har chat.']);
-  assert.deepEqual(chunkNarration('wahan Personalizationoption milega.', { ...opts, fitsLine: (t) => t.length <= 22 }), ['wahan', 'Personalizationoption', 'milega.']);
+  assert.deepEqual(shown('Setting kholo, wahan Personalize option milega.'), ['Setting kholo,', 'wahan Personalize', 'option milega.']);
 });
 
 test('no words are lost or reordered', () => {
   const text = 'Phir chat mein likho: Sirf mere notes use karo. Aur ek sawaal poochho. Mere jawab ka wait karo.';
-  assert.equal(chunkNarration(text, opts).join(' '), text);
+  assert.equal(shown(text).join(' '), text);
 });
 
 // QC for a Hinglish recording timed from its pauses: the recogniser's "not heard" list is ignored.
@@ -82,10 +72,12 @@ test('mergeShortCues: a caption too short to read takes the next one along, or j
 
 test('captionKeyTerms and buildAss: the script\'s pop-up words and numbers are coloured; the spoken word still gets the accent', async () => {
   const { buildAss, captionKeyTerms } = await import('../src/media/captions.js');
-  const { defaultSettings } = await import('./helpers.js');
   const pkg = { scenes: [{ narration: 'July 18 ko Claude ne police ko fake tip bheji.', beats: [{ word: 'fake tip' }, { word: 'Police' }, { word: 'ne' }] }] };
   const keys = captionKeyTerms(pkg);
   assert.deepEqual([...keys].sort(), ['18', 'fake', 'police', 'tip']);
+  const typed = { ...pkg, editSettings: { captions: { lines: [{ lineId: 's:0', was: 'x', from: 'x', text: 'Claude Haiku 4.5 ne 140 bug pakde.' }, { lineId: 's:1', was: 'y', hide: true }] } } };
+  assert.deepEqual([...captionKeyTerms(typed)].sort(), ['140', '18', '45', 'fake', 'police', 'tip'], 'the numbers he typed in a caption too');
+  assert.ok(captionKeyTerms({ ...pkg, editSettings: { captions: { cues: [{ start: 0, end: 1, text: '35 din mein' }] } } }).has('35'));
   const settings = structuredClone(defaultSettings());
   const frame = { w: 900, captionBottom: 1500 };
   // Caption colours are their own (24 Oct: white words, the spoken word yellow, key words cyan), not the brand colours.
