@@ -16,13 +16,13 @@ const two = { files: 3, without: [B, C] };
 
 test('one file without words: how many, its name, why, and two ways on', () => {
   const row = noWordsRow({ info: one });
-  assert.match(text(row), /^1 of 3 files has no words: clip-b\.mp4\. Finding its words took too long\. Hear it again Leave it out$/);
+  assert.match(text(row), /^1 of 3 files has no words, so it is not in your edit: clip-b\.mp4\. Finding its words took too long\. Hear it again Leave it out$/);
   assert.deepEqual(buttons(row), ['again', 'out']);
   assert.match(String(bandsView({ files: row })), /<section class="band eband" role="status">/);
 });
 
 test('two files: one row, each with its reason; the buttons are for both', () => {
-  assert.match(text(noWordsRow({ info: two })), /^2 of 3 files have no words: clip-b\.mp4 \(finding its words took too long\) and clip-c\.mp4 \(it has no sound\)\. Hear them again Leave them out$/);
+  assert.match(text(noWordsRow({ info: two })), /^2 of 3 files have no words, so they are not in your edit: clip-b\.mp4 \(finding its words took too long\) and clip-c\.mp4 \(it has no sound\)\. Hear them again Leave them out$/);
 });
 
 test('every file has words, or there are none: no row at all', () => {

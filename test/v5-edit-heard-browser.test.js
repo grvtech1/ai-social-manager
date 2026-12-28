@@ -174,7 +174,7 @@ test('from his files to his first edit', { skip: noBrowser || (!locateFfmpeg() &
 
     await t.test(`${size}: a file without words is named, with the reason and two ways on`, async () => {
       await page.go(`#/edit/${seed.some}`, 'document.querySelector("[data-nowords]") && document.querySelector("#e-first")');
-      assert.match(await flat('.eband'), /1 of 2 files has no words: week-2\.mp4\. .+ Hear it again Leave it out/);
+      assert.match(await flat('.eband'), /1 of 2 files has no words, so it is not in your edit: week-2\.mp4\. .+ Hear it again Leave it out/);
       await see('nowords', '[data-nowords]');
     });
 

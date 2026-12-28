@@ -6,7 +6,9 @@ import { paths } from '../config.js';
 import { IntegrationError, MissingRequirementError } from '../core/errors.js';
 import { takeLevels } from '../edit/levels.js';
 import { HINDI, hearingWindows, withoutEcho } from './asr-recipe.js';
+import { jobSignal } from '../core/job-context.js';
 import { probe, runBinary } from './ffmpeg.js';
+import { freeCommitMb, memoryFree } from './memory.js';
 
 const worker = fileURLToPath(new URL('./faster-whisper-worker.py', import.meta.url));
 const MODEL_FILES = ['model.bin', 'config.json', 'tokenizer.json'];
@@ -49,35 +51,58 @@ export async function fasterWhisperStatus({ tools = fasterWhisperTools(), run = 
  *   (INVALID_WORD_THRESHOLD).  Clamped-but-kept words are not counted as invalid.
  */
 const INVALID_WORD_THRESHOLD = 0.20;
+const ENGINE = 'faster-whisper-cpu-int8';
 const noWords = (message) => new IntegrationError(message, { details: { silent: true } }); // it ran, and there were none
 const BROKEN = '\uFFFD';
 
 export function checkedWhisperResult(out) {
+  assertAnswer(out);
+  const total = out.words.length;
+  const kept = timedWords(out);
+  const dropped = total - kept.length;
+  if (dropped / total > INVALID_WORD_THRESHOLD) {
+    throw new IntegrationError(`Offline Whisper returned too many invalid timestamps: ${dropped} of ${total} words dropped (threshold ${Math.round(INVALID_WORD_THRESHOLD * 100)}%)`);
+  }
+  if (!kept.length) throw new IntegrationError('Offline Whisper returned no valid word timestamps after filtering');
+  return { text: kept.map((w) => w.text).join(' '), words: kept, engine: ENGINE, clock: 'file' };
+}
+
+/** The worker's answer has the shape of one, and words. */
+function assertAnswer(out) {
   if (Array.isArray(out?.words) && !out.words.length) throw noWords('Offline Whisper returned no usable word timestamps: no words were heard');
   if (!out || typeof out.text !== 'string' || out.text.length > 300000 || !Array.isArray(out.words) || out.words.length > 12000
     || !Number.isFinite(out.seconds) || out.seconds <= 0 || out.seconds > 3600) throw new IntegrationError('Offline Whisper returned no usable word timestamps');
-  const total = out.words.length;
-  let dropped = 0;
+}
+
+/** The words with a usable time, none before the one it follows. */
+function timedWords(out) {
   let previous = 0;
   const kept = [];
   for (const word of out.words) {
     // Truly invalid: bad text, non-finite timestamps, or end beyond the audio duration.
     if (typeof word.text !== 'string' || !word.text.trim() || word.text.length > 500 || word.text.includes(BROKEN)
       || !Number.isFinite(word.start) || !Number.isFinite(word.end)
-      || word.end > out.seconds + 0.1) { dropped++; continue; }
+      || word.end > out.seconds + 0.1) continue;
     // Clamp an overlapping start to the previous word's end (a small overlap is a rounding
     // artefact, not a sign that the audio is wrong; never move the clock backwards).
     const start = Math.max(word.start, previous);
     // Zero-length after clamping (or originally zero-length) → drop.
-    if (word.end <= start) { dropped++; continue; }
+    if (word.end <= start) continue;
     kept.push({ text: word.text.trim(), start, end: word.end, ...(typeof word.p === 'number' ? { p: word.p } : {}) });
     previous = word.end;
   }
-  if (dropped / total > INVALID_WORD_THRESHOLD) {
-    throw new IntegrationError(`Offline Whisper returned too many invalid timestamps: ${dropped} of ${total} words dropped (threshold ${Math.round(INVALID_WORD_THRESHOLD * 100)}%)`);
-  }
-  if (!kept.length) throw new IntegrationError('Offline Whisper returned no valid word timestamps after filtering');
-  return { text: kept.map((w) => w.text).join(' '), words: kept, engine: 'faster-whisper-cpu-int8', clock: 'file' };
+  return kept;
+}
+
+/**
+ * The words of a Hindi hearing. The hint coming back and a circle go first: a circle's words often stand at one moment, and counted as
+ * bad times they cost him the whole take (28 Dec 2026: 59 of 199). Then the words without a usable time go, however many: speech that is
+ * left without words is found and heard again (src/edit/unheard.js).
+ */
+function hindiWords(out, levels) {
+  assertAnswer(out);
+  const words = withoutEcho(out.words.filter((w) => typeof w?.text === 'string' && Number.isFinite(w.start) && Number.isFinite(w.end)), levels);
+  return timedWords({ ...out, words });
 }
 
 const MIN_TIMEOUT_MS = 15 * 60_000; // 15 minutes
@@ -87,6 +112,10 @@ const LOADING_MS = 3 * 60_000; // the model itself, read from the disk of a busy
 // A part that is heard again has six times its length, at least a minute: one bad cut had no answer after six minutes.
 const PART_PACE = 6;
 const PART_LEAST = 60;
+// What Windows must be able to give out (MB). Measured on 28 Dec 2026: 4,300 with the model loaded and up to 5,900 while it hears, 3,400 of
+// it copies of the model laid out for speed (CT2_PACKED_GEMM); without them 850 with the model loaded.
+const FAST_MB = 7000;
+const SMALL_MB = 3500;
 const LANGUAGES = { hindi: 'hi', hinglish: 'hi', hi: 'hi', english: 'en', en: 'en' };
 
 /**
@@ -97,7 +126,7 @@ const LANGUAGES = { hindi: 'hi', hinglish: 'hi', hi: 'hi', english: 'en', en: 'e
  * five times that and the loading of the model.
  * `probeAudio` and `levels` are injectable so tests need no FFmpeg.
  */
-export async function transcribeFasterWhisper(audioFile, { language = null, timeoutMs = MIN_TIMEOUT_MS, tools = fasterWhisperTools(), run = runBinary, probeAudio = probe, levels = takeLevels } = {}) {
+export async function transcribeFasterWhisper(audioFile, { language = null, timeoutMs = MIN_TIMEOUT_MS, tools = fasterWhisperTools(), run = runWithRoom, probeAudio = probe, levels = takeLevels } = {}) {
   assertReady(audioFile, tools);
   // Scale timeout with media duration so a long recording does not hit the fixed 15-min cap.
   let durationS = 0;
@@ -110,13 +139,12 @@ export async function transcribeFasterWhisper(audioFile, { language = null, time
   const windows = sound && hearingWindows(sound);
   if (windows && !windows.length) throw noWords('Offline Whisper was not started: there is no voice in this sound');
   const out = await askWorker(tools, run, resolvedTimeout, { audioFile, modelDir: tools.modelDir, language: languageCode, threads: 2, ...(windows ? { ...HINDI, clips: windows.flat() } : {}) });
-  const heard = checkedWhisperResult(out);
-  if (!sound) return heard;
-  let words = withoutEcho(heard.words, sound);
+  if (!sound) return checkedWhisperResult(out);
+  let words = hindiWords(out, sound);
   // It wrote only its hint, or went in a circle: there may be speech under it, so each window is heard once more, alone.
   if (!words.length) words = await hearParts(audioFile, windows.map(([from, to]) => ({ from, to })), { language, levels: sound, tools, run });
   if (!words.length) throw new IntegrationError('Offline Whisper wrote only its own hint, twice: nothing of what he says');
-  return { ...heard, words, text: words.map((w) => w.text).join(' ') };
+  return { text: words.map((w) => w.text).join(' '), words, engine: ENGINE, clock: 'file' };
 }
 
 /** The parts of a sound as the worker hears them, [from, to, time limit] seconds: a long one in windows, one without his voice not at all. */
@@ -130,7 +158,7 @@ function partRequests(parts, levels) {
  * A part that takes longer than its time is given up, and the model starts again with those behind it. What was heard is never lost
  * to a later failure. `levels`: the 10 ms levels of the same sound.
  */
-export async function hearParts(audioFile, parts, { language = null, levels, tools = fasterWhisperTools(), run = runBinary, log = () => {} }) {
+export async function hearParts(audioFile, parts, { language = null, levels, tools = fasterWhisperTools(), run = runWithRoom, log = () => {} }) {
   assertReady(audioFile, tools);
   const languageCode = LANGUAGES[language] ?? null;
   const recipe = languageCode === 'hi' ? HINDI : { temperature: HINDI.temperature };
@@ -140,7 +168,7 @@ export async function hearParts(audioFile, parts, { language = null, levels, too
     try {
       const limit = LOADING_MS + 1000 * left.reduce((sum, part) => sum + part[2], 0);
       out = await askWorker(tools, run, limit, { audioFile, modelDir: tools.modelDir, language: languageCode, threads: 2, ...recipe, parts: left });
-      if (out.words?.length) words.push(...checkedWhisperResult(out).words);
+      if (out.words?.length) words.push(...(languageCode === 'hi' ? hindiWords(out, levels) : checkedWhisperResult(out).words));
     } catch (err) {
       if (!words.length) throw err;
       log(`hearing the missed parts again broke off (${err.message}); what was heard is kept`, null, 'warn');
@@ -150,7 +178,23 @@ export async function hearParts(audioFile, parts, { language = null, levels, too
     log(`the part from ${left[out.gaveUp]?.[0]} s on took too long and was given up`, null, 'warn');
     left = left.slice(out.gaveUp + 1);
   }
-  return languageCode === 'hi' ? withoutEcho(words, levels) : words;
+  return words;
+}
+
+/**
+ * The model's program, started as his laptop has room for it: the fast way, or the small one, which needs a fifth of the memory and
+ * about a quarter more time. When the fast one runs out of memory all the same, the small one goes on in its place.
+ */
+export async function runWithRoom(bin, args, options, { run = runBinary, freeMb = freeCommitMb, room = memoryFree } = {}) {
+  if ((await freeMb()) >= FAST_MB) {
+    try {
+      return await run(bin, args, options);
+    } catch (err) {
+      if (!err?.outOfMemory) throw err;
+    }
+  }
+  await room(SMALL_MB, { signal: jobSignal() }); // up to three minutes; then it is tried with what there is
+  return run(bin, args, { ...options, input: JSON.stringify({ ...JSON.parse(options.input), small: true }) });
 }
 
 function assertReady(audioFile, tools) {

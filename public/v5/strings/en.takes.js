@@ -26,10 +26,10 @@ export const TAKES = Object.freeze({
   hearing: 'The app is writing down its words now',
   queued: 'Waiting for its words',
   unheard: 'No words yet',
-  failed: 'Could not be read',
-  failedWhy: 'The app could not read it: {why}.',
+  failed: 'No words found',
+  failedWhy: 'The app has no words from it: {why}.',
   noWordsYet: 'This take has no words yet. Press play to check it yourself.',
-  failedNext: 'Write the words again, or record it again.',
+  failedNext: 'Write the words again. Record it again only if that does not help.',
   keptOld: 'Writing the words again did not work: {why} The words from before are kept.',
   noWordsNow: 'The words did not load. Reload the page.',
 

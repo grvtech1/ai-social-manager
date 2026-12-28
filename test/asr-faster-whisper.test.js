@@ -6,8 +6,10 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { paths } from '../src/config.js';
-import { checkedWhisperResult, fasterWhisperFiles, fasterWhisperStatus, hearParts, transcribeFasterWhisper } from '../src/media/asr-faster-whisper.js';
+import { checkedWhisperResult, fasterWhisperFiles, fasterWhisperStatus, hearParts, runWithRoom, transcribeFasterWhisper } from '../src/media/asr-faster-whisper.js';
 import { HINT } from '../src/media/asr-recipe.js';
+import { isOutOfMemory } from '../src/media/ffmpeg.js';
+import { WHY, whyFailed } from '../src/content/takes-heard.js';
 import { hearRecording } from '../src/media/timing.js';
 
 function installed() {
@@ -207,6 +209,75 @@ test('a part that is given up does not take the others with it: the model starts
     assert.deepEqual((await hearParts(f.audio, parts, { language: 'hinglish', levels: LONG_VOICE, tools: f.tools, run: breaks.run })).map((w) => w.start), [10.3]);
     const broken = partsWorker(() => { throw new Error('memory'); });
     await assert.rejects(hearParts(f.audio, parts, { language: 'hinglish', levels: LONG_VOICE, tools: f.tools, run: broken.run }), /memory/);
+  } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
+});
+
+test('a circle whose words have no length does not cost him the words before it: only the circle goes', async () => {
+  const f = installed();
+  try {
+    const good = 'aaj dukaan par ek naya form aaya usme naam likhna tha'.split(' ').map((text, i) => ({ text, start: 0.1 + i * 0.1, end: 0.18 + i * 0.1, p: 0.9 }));
+    // 28 Dec 2026: 59 of 199 words of a take, all of them the circle at its end, stood at one moment; the whole take was refused.
+    const circle = 'Kya aapko Ye aapko pata hai? hai? pata ye aapko pata hai? ye aapko hai?'.split(' ').map((text, i) => ({ text, start: 1.5 + (i < 3 ? i * 0.1 : 0.3), end: 1.5 + (i < 3 ? 0.08 + i * 0.1 : 0.3) }));
+    const asked = [];
+    const run = async (_bin, _args, { input }) => { asked.push(JSON.parse(input)); return { stdout: JSON.stringify({ text: 'x', seconds: 3, words: [...good, ...circle] }) }; };
+    const out = await transcribeFasterWhisper(f.audio, { language: 'hindi', tools: f.tools, run, levels: VOICE });
+    assert.equal(out.text, good.map((w) => w.text).join(' '));
+    assert.equal(asked.length, 1);
+    const part = await hearParts(f.audio, [{ from: 0, to: 3 }], { language: 'hindi', levels: await VOICE(), tools: f.tools, run });
+    assert.equal(part.length, good.length, 'the same when a part is heard again');
+    // Words without a length that are no circle: those go, the others stay; the speech under them is found by unheard.js.
+    const flat = async () => ({ stdout: JSON.stringify({ text: 'x', seconds: 3, words: [...good.slice(0, 5), ...'woh kal subah phir milenge bhai'.split(' ').map((text) => ({ text, start: 2, end: 2 }))] }) });
+    assert.equal((await transcribeFasterWhisper(f.audio, { language: 'hindi', tools: f.tools, run: flat, levels: VOICE })).words.length, 5);
+    await assert.rejects(transcribeFasterWhisper(f.audio, { language: 'english', tools: f.tools, run: flat, levels: VOICE }), /too many invalid/, 'English has no second hearing here: it is refused as before');
+  } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
+});
+
+test('the model starts the fast way when the laptop has room for it, else the small way; one that ran out of memory goes on the small way, any other failure ends it', async () => {
+  const full = Object.assign(new Error('python.exe exited with code 1 (out of memory)'), { outOfMemory: true });
+  const tried = async (free, ...ends) => {
+    const steps = [];
+    const run = async (_bin, _args, { input, timeoutMs }) => {
+      assert.equal(timeoutMs, 9);
+      steps.push(JSON.parse(input));
+      const end = ends.shift();
+      if (end) throw end;
+      return { stdout: 'ok' };
+    };
+    const room = async (mb) => { assert.ok(mb < 5000); steps.push('room'); return false; };
+    const out = await runWithRoom('py', [], { input: '{"language":"hi"}', timeoutMs: 9 }, { run, room, freeMb: async () => free }).catch((err) => err);
+    return [out, steps];
+  };
+  const [fast, small] = [{ language: 'hi' }, { language: 'hi', small: true }];
+  assert.deepEqual(await tried(9000), [{ stdout: 'ok' }, [fast]]);
+  assert.deepEqual(await tried(6000), [{ stdout: 'ok' }, ['room', small]]);
+  assert.deepEqual(await tried(9000, full), [{ stdout: 'ok' }, [fast, 'room', small]]);
+  assert.deepEqual(await tried(9000, full, full), [full, [fast, 'room', small]], 'never a third time');
+  const other = new Error('broken file');
+  assert.deepEqual(await tried(9000, other), [other, [fast]]);
+  assert.equal(whyFailed(full), 'memory');
+  assert.match(WHY.memory, /memory/);
+});
+
+test('the worker says when it ran out of memory, and nothing more about any other failure', (t) => {
+  const python = process.env.ASM_TEST_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  if (spawnSync(python, ['--version'], { windowsHide: true }).status !== 0) return t.skip('Python is not installed');
+  const f = installed();
+  try {
+    const said = (error) => {
+      const code = `
+import sys, types, io, runpy
+def Recognizer(*a, **k): raise ${error}
+sys.modules['faster_whisper'] = types.SimpleNamespace(WhisperModel=Recognizer)
+sys.stdin = io.StringIO(sys.argv[2])
+runpy.run_path(sys.argv[1], run_name='__main__')
+`;
+      const r = spawnSync(python, ['-I', '-X', 'utf8', '-c', code, fileURLToPath(new URL('../src/media/faster-whisper-worker.py', import.meta.url)), JSON.stringify({ modelDir: f.dir, audioFile: f.audio })], { encoding: 'utf8', windowsHide: true });
+      assert.equal(r.status, 1);
+      return r.stderr;
+    };
+    for (const error of ['MemoryError()', "RuntimeError('mkl_malloc: failed to allocate memory')", "RuntimeError('bad allocation')"]) assert.ok(isOutOfMemory(said(error)), error);
+    const other = said("RuntimeError('C:/secret/path is broken')");
+    assert.ok(!isOutOfMemory(other) && !other.includes('secret'), other);
   } finally { fs.rmSync(f.dir, { recursive: true, force: true }); }
 });
 
