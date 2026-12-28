@@ -37,10 +37,11 @@ export function outcomeOf({ response, now = Date.now(), truth = null }) {
 export const startsLater = (job, now = Date.now()) => job?.status === 'queued' && Boolean(job.startsAt) && Date.parse(job.startsAt) - now > SOON_MS;
 
 /** The sentence of the waiting page: what the video's jobs and its own reason say now, or `none`. `jobs` is the takes answer's `jobs` (a job: { status, error, result, startsAt }). */
-export function waitingText({ jobs, reason: told = '', now = Date.now(), none = UP.notStarted }) {
+export function waitingText({ jobs, reason: told = '', paused = false, now = Date.now(), none = UP.notStarted }) {
   const reason = told === NEW ? '' : told;
   const job = jobs?.transcribe ?? null;
   if (job?.status === 'running') return UP.running;
+  if (job?.status === 'queued' && paused) return STEPS.paused;
   if (job?.status === 'queued') return startsLater(job, now) ? fmt(UP.queued, { minutes: minutesTo(job.startsAt, now) }) : UP.queuedSoon;
   if (job?.status === 'failed' && (!reason || GENERAL.test(reason))) return fmt(UP.failed, { why: sentence(plainProblem(job.error) || UP.noReason) });
   return placeNames(reason) || none;
@@ -67,25 +68,25 @@ const TRIED = /^Your edit could not be made/; // the video's reason when the app
 const canMake = ({ jobs, firstEdit, withoutWords }) => Boolean(firstEdit?.ready) && (!withoutWords || jobs?.transcribe?.status === 'succeeded' || BUSY.has(firstEdit.making?.status));
 
 /** His words are there and he has no edit (the takes answer's `firstEdit`): the last step, with why it was not made when that is known. */
-function editStep({ making }, reason) {
-  if (BUSY.has(making?.status)) return { state: 'now', text: making.status === 'running' ? STEPS.edit : STEPS.editNext };
+function editStep({ making }, reason, paused) {
+  if (BUSY.has(making?.status)) return { state: 'now', text: making.status === 'running' ? STEPS.edit : paused ? STEPS.paused : STEPS.editNext };
   if (making?.status === 'failed') return { state: 'stop', text: fmt(STEPS.notMadeWhy, { why: sentence(plainProblem(making.error) || UP.noReason) }) };
   return { state: 'stop', text: TRIED.test(reason) ? sentence(placeNames(reason)) : STEPS.notMade };
 }
 
 /**
  * The steps from his saved files to his first edit: [{ state: 'done' | 'now' | 'next' | 'stop' (nothing runs, and why), text, left? }].
- * takes: the takes answer; laptop: this page stands on the laptop that does the work.
+ * takes: the takes answer; laptop: this page stands on the laptop that does the work; paused: he paused all background work.
  */
-export function waitSteps({ takes, reason = '', laptop = true, now = Date.now() }) {
+export function waitSteps({ takes, reason = '', laptop = true, paused = false, now = Date.now() }) {
   const jobs = takes?.jobs;
   const job = jobs?.transcribe;
   const saved = { state: 'done', text: savedText(takes?.takes ?? []) };
   const found = { state: 'done', text: STEPS.found };
   if (job?.status === 'running' && job.progress?.step === 'edit') return [saved, found, { state: 'now', text: STEPS.edit }];
-  if (canMake(takes ?? {}) && !BUSY.has(job?.status)) return [saved, found, editStep(takes.firstEdit, reason)];
+  if (canMake(takes ?? {}) && !BUSY.has(job?.status)) return [saved, found, editStep(takes.firstEdit, reason, paused)];
   const words = job?.status === 'running' ? { state: 'now', ...findingText(job.progress, laptop) }
-    : job?.status === 'queued' ? { state: 'now', text: startsLater(job, now) ? fmt(STEPS.startsIn, { minutes: minutesTo(job.startsAt, now) }) : STEPS.startsNext }
+    : job?.status === 'queued' ? { state: 'now', text: paused ? STEPS.paused : startsLater(job, now) ? fmt(STEPS.startsIn, { minutes: minutesTo(job.startsAt, now) }) : STEPS.startsNext }
       : { state: 'stop', text: waitingText({ jobs, reason, now, none: STEPS.notYet }) };
   return [saved, words, { state: 'next', text: STEPS.edit }];
 }

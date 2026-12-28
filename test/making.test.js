@@ -168,6 +168,10 @@ test('what he must do first is named: a script, a recording, his OK of the pictu
   assert.deepEqual(need(contentId), ['needs', 'recording']);
   db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, content_id, created_at) VALUES ('ast_1', 'take_video', 'x.mp4', 'x.mp4', 'x', 'user_upload', 'owned', ?, ?)", contentId, ago(1));
   assert.deepEqual(need(contentId), ['needs', 'words']);
+  assert.equal(makingOf(db, settings, contentId).paused, false);
+  updateOps(db, { paused: { worker: true } }, 'owner');
+  assert.equal(makingOf(db, settings, contentId).paused, true, 'Edit asks it too: his first edit may wait in the line then');
+  updateOps(db, { paused: { worker: false } }, 'owner');
   const plan = planVideo({ name: 'making-plan', fullAi: true });
   assert.deepEqual([making(plan).state, making(plan).needs], ['needs', 'plan']);
   const ok = planVideo({ name: 'making-ok', fullAi: true, approved: 'hash' });

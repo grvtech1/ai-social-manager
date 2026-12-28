@@ -115,7 +115,7 @@ const KIND_PAGES = Object.freeze({
 
 /**
  * The page while his words are not there. `act`: 'start' (the app still waits for more files), 'find' (nothing hears his files: Find my words, with
- * where the sound and the words go then in `goes`), 'make' (his words are there: Make my first edit), 'takes' (a video with a script: its button is on Your takes), or null. `files`: one line for each
+ * where the sound and the words go then in `goes`; beside it the way to Your takes, for a file whose words are never found), 'make' (his words are there: Make my first edit), 'takes' (a video with a script: its button is on Your takes), or null. `files`: one line for each
  * file the last hearing found no words in. What starts on the laptop only has no button on another device, only the sentence.
  */
 const STEP_MARK = Object.freeze({ done: 'check', stop: 'warn' });
@@ -125,7 +125,7 @@ const stepsView = (steps, back) => html`<ol class="es-steps" aria-label="${STEPS
 function waitingView({ reason, id, act, laptop, busy, files, goes, note, steps }) {
   const back = makeReturn({ route: 'edit', id });
   const press = (name, label) => (laptop ? html`<button type="button" class="btn k" data-${name}${busy ? html` aria-disabled="true" aria-busy="true"` : ''}>${busy ? UP.starting : label}</button>` : html`<p class="rec-hint">${WAIT.laptop}</p>`);
-  const button = act === 'start' ? press('start', UP.start) : act === 'find' ? press('find', WAIT.find) : act === 'make' ? press('make', WAIT.make) : act === 'takes' ? html`<a class="btn k" href="#/takes/${encodeURIComponent(id)}">${WAIT.takes}</a>` : '';
+  const button = act === 'start' ? press('start', UP.start) : act === 'find' ? html`${press('find', WAIT.find)}<a class="btn" href="#/takes/${encodeURIComponent(id)}">${WAIT.takes}</a>` : act === 'make' ? press('make', WAIT.make) : act === 'takes' ? html`<a class="btn k" href="#/takes/${encodeURIComponent(id)}">${WAIT.takes}</a>` : '';
   return html`<section class="box estate estate-wait">${steps.length ? stepsView(steps, back) : html`<p role="status">${linked(reason, { back })}</p>`}${files.length ? html`<ul class="es-files" aria-label="${WAIT.files}">${files.map((f) => html`<li>${f}</li>`)}</ul>` : ''}${goes.length ? html`<div class="rec-sends">${goes.map((line) => html`<p class="rec-hint">${linked(line, { back })}</p>`)}</div>` : ''}<div class="es-acts">${button}<button type="button" class="btn" data-check>${E.checkAgain}</button></div>${note}</section>`;
 }
 

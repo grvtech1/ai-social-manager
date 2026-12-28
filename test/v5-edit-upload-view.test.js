@@ -89,9 +89,10 @@ test('Find my words asks once for this video, then the page is read again; a ref
   const no = createUploadPart({ calls: { hear: async () => { throw new Error('This video is approved.'); } }, id: 'cnt_1', add: null, redraw() {}, reload: async () => {}, now: () => NOW });
   no.click(press);
   await settle();
-  const out = String(statePageView({ mode: 'waiting', ...no.page(s) }));
+  const out = String(statePageView({ mode: 'waiting', id: 'cnt_1', ...no.page(s) }));
   assert.match(out, /It did not start: This video is approved\./);
   assert.match(out, /data-find>Find my words/);
+  assert.match(out, /<a class="btn" href="#\/takes\/cnt_1">Open Your takes<\/a>/, 'words that are never found are no dead end: his files are there, to change or to leave out');
 });
 
 test('a video with a script whose take has no words is sent to Your takes, where its button is', () => {
