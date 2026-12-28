@@ -138,7 +138,9 @@ function foldLine(state, row, { typed, wordsByTake }) {
   const words = wordsIn(pkg.takePlan, line.id, wordsByTake);
   const runs = edit?.text && !row.check ? correctionOf(row.said, row.text, { typed, words }) : null;
   const unsaid = planMarker(pkg.takePlan, wordsByTake)(line.text, line.id);
-  const next = runs?.length && correctedLine(line, unsaid, row.said, row.text, runs);
+  // Only a mark or a capital is another caption, not another script; a torn number joined ("1 , 200") is the script's too.
+  const spelled = runs?.length || (runs && wordsOf(row.said).length !== wordsOf(row.text).length);
+  const next = spelled && correctedLine(line, unsaid, row.said, row.text, runs);
   if (!next || !tokensOf(next).length) return state;
   const written = rewritten(pkg, line, next, (text) => madeFrom(text, row.said, runs));
   if (!written) return state;
