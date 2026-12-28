@@ -13,11 +13,11 @@ const handlerOf = (kind) => (Object.hasOwn(HANDLERS, kind) ? HANDLERS[kind] : nu
 
 /**
  * ctx = { db, settings, log }; `by` is 'owner' or 'phone' (the session decides, never a request body) and is the actor of the
- * restore too. Returns the handler's answer plus the pick id. 404 unknown pick, 409 already undone or changed since, 422 unknown
+ * restore too. `versionId`: the script version his page showed (a hook Undo refuses another one). Returns the handler's answer plus the pick id. 404 unknown pick, 409 already undone or changed since, 422 unknown
  * kind or actor. It must be the OUTER transaction (there are no savepoints): called inside another one, a refused restore would
  * leave that caller's earlier writes in place.
  */
-export function undoPick(ctx, id, { by = 'owner' } = {}) {
+export function undoPick(ctx, id, { by = 'owner', versionId = null } = {}) {
   if (!UNDO_ACTORS.includes(by)) throw invalid('Only you can undo an AI pick.');
   const pick = getPick(ctx.db, id);
   if (!pick) throw notFound('AI pick');
@@ -25,7 +25,7 @@ export function undoPick(ctx, id, { by = 'owner' } = {}) {
   if (!handler) throw invalid('This kind of AI pick cannot be undone.');
   return ctx.db.tx(() => {
     markUndone(ctx.db, id, by);
-    return Object.freeze({ pickId: id, ...handler.undo({ ...ctx, by }, pick) });
+    return Object.freeze({ pickId: id, ...handler.undo({ ...ctx, by, versionId }, pick) });
   });
 }
 

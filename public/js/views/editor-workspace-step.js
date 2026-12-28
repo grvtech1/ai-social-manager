@@ -390,7 +390,7 @@ async function hookStep(el, { d, refresh, current }) {
   const data = await api('GET', `/api/content/${encodeURIComponent(d.item.id)}/hooks`);
   if (!current()) return () => {};
   remount(el, html`<div class="ew-step-card"><h2>Hook</h2><p class="help">The first 3 seconds decide if people stay. Pick the opening line.</p>${raw(hooksCard(d.item, data))}</div>`);  // hooksCard returns built markup as a string
-  wireHooksCard(el, d.item, refresh);
+  wireHooksCard(el, d.item, data, refresh);
   return () => {};
 }
 

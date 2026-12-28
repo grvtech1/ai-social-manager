@@ -1,6 +1,6 @@
 // What the AI changed in a video, and taking it back (P1B).
 //   GET  /api/content/:id/ai-picks[?kind=look|hook|cover][&open=true|false]  -> { picks }  (phone allowed: it only reads)
-//   POST /api/ai-picks/:id/undo?content=<video id>  {}  -> what was put back (kind-specific, see src/ai-picks/undo.js)
+//   POST /api/ai-picks/:id/undo?content=<video id>  { versionId? }  -> what was put back (kind-specific, see src/ai-picks/undo.js)
 // Undo is the laptop's job (src/web/phone.js; checked here too): a hook Undo makes a new version and cancels an approval, a cover
 // Undo changes what is published. The one who undoes is the session's, never the request's. An Undo must name the video it is
 // on (?content=, a 422 without it): a pick of another video is a 404, and the pick's video must still exist.
@@ -14,7 +14,7 @@ import { ok, readJson } from './http.js';
 
 const BODY_LIMIT = 4096;
 const PICK_ID = /^pck_[a-z0-9]{10,20}$/;
-const EmptyBody = z.object({}).strict();
+const UndoBody = z.object({ versionId: z.string().min(1).max(80).optional() }).strict(); // the script version the page showed
 const ListQuery = z.object({ kind: z.enum(PICK_KINDS).optional(), open: z.enum(['true', 'false']).optional() }).strict();
 const UndoQuery = z.object({ content: z.string().min(1).max(80) }).strict();
 
@@ -38,13 +38,13 @@ export function registerAiPicks(router, { db, getSettings, log }) {
     if (req.viaPhone) throw new AppError('laptop_only', 'Undo is done at the laptop: it can change the script or the cover, and the next render needs your attention there', { status: 403 });
     if (!PICK_ID.test(id)) throw invalid('That is not an AI pick.');
     const query = queryOf(url, UndoQuery);
-    const body = EmptyBody.safeParse(await readJson(req, BODY_LIMIT));
+    const body = UndoBody.safeParse(await readJson(req, BODY_LIMIT));
     if (!body.success) throw invalid('Undo takes no settings');
     const pick = getPick(db, id);
     if (!pick || query.content !== pick.contentId) throw notFound('AI pick');
     getItem(db, pick.contentId); // a pick whose video is gone is a 404
     // The session decides who undoes (never the request). The phone is refused above, so today this is always 'owner'; the
     // flag is read here so a later, deliberate opening of Undo to the phone is recorded as the phone.
-    ok(res, undoPick({ db, settings: getSettings(), log }, id, { by: req.viaPhone ? 'phone' : 'owner' }));
+    ok(res, undoPick({ db, settings: getSettings(), log }, id, { by: req.viaPhone ? 'phone' : 'owner', versionId: body.data.versionId }));
   });
 }

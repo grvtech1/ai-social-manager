@@ -37,7 +37,7 @@ test('another hook on a video with no OK: saved at once, the answer is said, the
   const env = await started();
   const loads = env.calls('load').length;
   await env.ctl.chooseHook(1);
-  assert.deepEqual(env.calls('chooseHook')[0], ['chooseHook', 'cnt_1', 1]);
+  assert.deepEqual(env.calls('chooseHook')[0], ['chooseHook', 'cnt_1', { index: 1, versionId: 'ver_fixture01', text: 'Free mein assistant? Gemini ka naya Tasks' }]);
   assert.equal(env.ctl.ui.hookMessage, 'Hook changed. The video is being made again.');
   assert.equal(env.ctl.ui.hookBusy, false);
   assert.equal(env.ctl.ui.hookStep, null);
@@ -52,7 +52,7 @@ test('another hook on an approved video: the strip first (nothing saved), then C
   assert.equal(env.calls('chooseHook').length, 0);
   assert.equal(env.ctl.takeFocus(), '[data-hold="hk"]');
   await env.ctl.confirmHook();
-  assert.deepEqual(env.calls('chooseHook')[0], ['chooseHook', 'cnt_1', 2]);
+  assert.deepEqual(env.calls('chooseHook')[0], ['chooseHook', 'cnt_1', { index: 2, versionId: 'ver_fixture01', text: 'Ye feature India mein aa gaya hai' }]);
   assert.equal(env.ctl.ui.hookStep, null);
   assert.equal(env.ctl.ui.hookMessage, 'Hook changed. The video needs a new OK and is being made again.');
 });
@@ -103,7 +103,7 @@ test('Undo of an AI hook pick on a video with no OK: saved at once and said', as
   const env = await started({ data: withPick() });
   env.impl.undo = hookUndoStub(env);
   await env.ctl.undo('pck_hookpick0001');
-  assert.deepEqual(env.calls('undo')[0], ['undo', 'cnt_1', 'pck_hookpick0001']);
+  assert.deepEqual(env.calls('undo')[0], ['undo', 'cnt_1', 'pck_hookpick0001', 'ver_fixture01']);
   assert.equal(env.ctl.ui.hookMessage, 'Hook put back. The video is being made again.');
   assert.equal(env.ctl.ui.undone, false, 'a hook Undo is not the looks note');
   assert.equal(env.ctl.state.hookPick, null);
@@ -132,6 +132,30 @@ test('Undo of the hook pick, cancelled: nothing is called; refused on the other 
   await plain.ctl.undo('pck_hookpick0001');
   assert.equal(plain.ctl.ui.hookError, 'You picked another hook since.');
   assert.equal(plain.ctl.ui.noteError, '', 'not the looks note');
+});
+
+test('the script changed in another tab (409): the openings of now are read, and the message stays under them', async () => {
+  const env = await started({ impl: { chooseHook: async () => { throw apiError('The script changed. Look at the openings again.', { status: 409 }); } } });
+  env.data.hooks = env.data.hooks.map((h) => (h.index === 1 ? { ...h, text: 'Neela wala rasta' } : h));
+  await env.ctl.chooseHook(1);
+  assert.equal(env.ctl.state.hooks[1].text, 'Neela wala rasta');
+  assert.equal(env.ctl.ui.hookError, 'The script changed. Look at the openings again.');
+  assert.equal(env.ctl.ui.hookBusy, false);
+});
+
+test('the page is read again while the question is open: his Yes still counts for the opening he pressed', async () => {
+  const env = await started({ approved: true, data: withPick() });
+  const press = async (open, name) => {
+    env.data = { ...clone(FIXTURE.data), hookPick: HOOK_PICK };
+    await env.ctl.reload();
+    await open();
+    env.data = { ...env.data, versionId: 'ver_other', hooks: env.data.hooks.map((h) => ({ ...h, text: 'Neela wala rasta' })) };
+    await env.ctl.reload();
+    await env.ctl.confirmHook();
+    return env.calls(name).at(-1);
+  };
+  assert.deepEqual(await press(() => env.ctl.chooseHook(2), 'chooseHook'), ['chooseHook', 'cnt_1', { index: 2, versionId: 'ver_fixture01', text: 'Ye feature India mein aa gaya hai' }]);
+  assert.deepEqual(await press(() => env.ctl.undo('pck_hookpick0001'), 'undo'), ['undo', 'cnt_1', 'pck_hookpick0001', 'ver_fixture01']);
 });
 
 test('the phone makes no hook Undo call', async () => {

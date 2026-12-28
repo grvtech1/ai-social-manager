@@ -42,11 +42,12 @@ export const scriptApi = (api) => Object.freeze({
   // Plans a look for every line that has none; the answer is { planned, pickId }.
   plan: (id) => api('POST', `/api/content/${enc(id)}/looks/plan`, {}),
   // Puts back what the AI changed (looks, hook or cover): the pick's id is on its AI PICK note. The server needs the video's id too (422 without it).
-  undo: (id, pickId) => api('POST', `/api/ai-picks/${enc(pickId)}/undo?content=${enc(id)}`, {}),
+  // `versionId` (a hook): the version the screen showed; another one is a 409 and nothing changes.
+  undo: (id, pickId, versionId) => api('POST', `/api/ai-picks/${enc(pickId)}/undo?content=${enc(id)}`, versionId ? { versionId } : {}),
   // The words of one line, by hand: a new version and a render (src/web/api-line-edit.js). `versionId` = the version the screen showed; `confirm` / `confirmPosts` only when his Yes was to a question that said the OK is taken back / a post will stop.
   lineEdit: (id, lineId, { words, versionId, confirm, confirmPosts }) => api('PUT', `/api/content/${enc(id)}/lines/${enc(lineId)}`, { words, versionId, confirm, confirmPosts }),
-  // A new version: the OK is taken back and a render starts (src/web/api-hooks.js).
-  chooseHook: (id, index) => api('POST', `/api/content/${enc(id)}/hooks/choose`, { index }),
+  // A new version: the OK is taken back and a render starts (src/web/api-hooks.js). `versionId` and `text`: what the screen showed.
+  chooseHook: (id, { index, versionId, text }) => api('POST', `/api/content/${enc(id)}/hooks/choose`, { index, versionId, text }),
   // Writes the script again (a new version). No instructions = "write it" and "try again".
   regenerate: (id, instructions) => {
     const text = instructionsOf(instructions);

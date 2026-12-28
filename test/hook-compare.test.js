@@ -61,6 +61,9 @@ function seedItem(db, settings) {
   return { item, version };
 }
 
+/** What the page sends for option `index`: the version and the words it showed. */
+const shown = (version, index) => ({ index, versionId: version.id, text: version.package.hooks[index]?.text });
+
 async function hooksRoutes(db, settings) {
   const { registerHooks } = await import('../src/web/api-hooks.js');
   const { router, routes } = makeRouter();
@@ -167,7 +170,7 @@ test('POST /api/content/:id/hooks/choose saves a new version with the chosen hoo
     registerHooks(router, { db, getSettings: () => settings, log: { warn: () => {}, error: () => {}, info: () => {} } });
 
     const res = fakeRes();
-    await routes['POST:/api/content/:id/hooks/choose'](bodyReq({ index: 2 }), res, { id: item.id });
+    await routes['POST:/api/content/:id/hooks/choose'](bodyReq(shown(version, 2)), res, { id: item.id });
     const { ok: isOk, data } = res.body;
     assert.ok(isOk);
     assert.ok(typeof data.version === 'number', 'returns new version number');
@@ -186,14 +189,14 @@ test('POST /api/content/:id/hooks/choose refuses an out-of-range index', async (
   const db = freshDb('hooks-bad-index');
   try {
     const settings = settingsFor(db);
-    const { item } = seedItem(db, settings);
+    const { item, version } = seedItem(db, settings);
     const { registerHooks } = await import('../src/web/api-hooks.js');
     const { router, routes } = makeRouter();
     registerHooks(router, { db, getSettings: () => settings, log: { warn: () => {}, error: () => {}, info: () => {} } });
 
     // index 99 does not exist (only 0-2)
     await assert.rejects(
-      () => routes['POST:/api/content/:id/hooks/choose'](bodyReq({ index: 99 }), fakeRes(), { id: item.id }),
+      () => routes['POST:/api/content/:id/hooks/choose'](bodyReq(shown(version, 99)), fakeRes(), { id: item.id }),
       (err) => err.status === 422,
       'bad index rejects with 422',
     );
@@ -206,14 +209,14 @@ test('POST /api/content/:id/hooks/choose returns approvalRevoked: true when item
   const db = freshDb('hooks-revoke');
   try {
     const settings = settingsFor(db);
-    const { item } = seedItem(db, settings);
+    const { item, version } = seedItem(db, settings);
     const { registerHooks } = await import('../src/web/api-hooks.js');
     const { router, routes } = makeRouter();
     registerHooks(router, { db, getSettings: () => settings, log: { warn: () => {}, error: () => {}, info: () => {} } });
 
     // A new version replaces approval (no approval in test, so approvalRevoked should be false)
     const res = fakeRes();
-    await routes['POST:/api/content/:id/hooks/choose'](bodyReq({ index: 0 }), res, { id: item.id });
+    await routes['POST:/api/content/:id/hooks/choose'](bodyReq(shown(version, 0)), res, { id: item.id });
     const { data } = res.body;
     assert.ok('approvalRevoked' in data, 'approvalRevoked key present');
     assert.equal(data.approvalRevoked, false, 'no approval was active to revoke');
@@ -315,10 +318,10 @@ test('POST hooks/choose: the new version says the new hook and a render is queue
   const db = freshDb('hooks-choose-render');
   try {
     const settings = settingsFor(db);
-    const { item } = seedItem(db, settings);
+    const { item, version } = seedItem(db, settings);
     const routes = await hooksRoutes(db, settings);
     const res = fakeRes();
-    await routes['POST:/api/content/:id/hooks/choose'](bodyReq({ index: 2 }), res, { id: item.id });
+    await routes['POST:/api/content/:id/hooks/choose'](bodyReq(shown(version, 2)), res, { id: item.id });
     const { data } = res.body;
     const { currentVersion } = await import('../src/content/store.js');
     const v = currentVersion(db, item.id);
@@ -338,7 +341,7 @@ test('POST hooks/choose: the hook already in use makes no version', async () => 
     const { item, version } = seedItem(db, settings);
     const routes = await hooksRoutes(db, settings);
     const res = fakeRes();
-    await routes['POST:/api/content/:id/hooks/choose'](bodyReq({ index: 1 }), res, { id: item.id });
+    await routes['POST:/api/content/:id/hooks/choose'](bodyReq(shown(version, 1)), res, { id: item.id });
     assert.equal(res.body.data.unchanged, true);
     assert.equal(res.body.data.approvalRevoked, false);
     const { currentVersion } = await import('../src/content/store.js');

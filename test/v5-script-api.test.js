@@ -46,7 +46,8 @@ test('the actions call the planned endpoints with strict bodies; ids are encoded
   await a.setLook('cnt_1', 's3', 'screen', 2);
   await a.plan('cnt_1');
   await a.undo('cnt_1', 'pck_abc1234567');
-  await a.chooseHook('cnt_1', 1);
+  await a.undo('cnt_1', 'pck_abc1234567', 'ver_9');
+  await a.chooseHook('cnt_1', { index: 1, versionId: 'ver_9', text: 'Free mein?' });
   await a.regenerate('cnt_1', 'Use simpler words.');
   await a.looks('cnt_1');
   await a.setLook('a/b', 'x y', 'face', 0);
@@ -54,7 +55,8 @@ test('the actions call the planned endpoints with strict bodies; ids are encoded
     ['PUT', '/api/content/cnt_1/looks/s3', { look: 'screen', rev: 2 }],
     ['POST', '/api/content/cnt_1/looks/plan', {}],
     ['POST', '/api/ai-picks/pck_abc1234567/undo?content=cnt_1', {}],
-    ['POST', '/api/content/cnt_1/hooks/choose', { index: 1 }],
+    ['POST', '/api/ai-picks/pck_abc1234567/undo?content=cnt_1', { versionId: 'ver_9' }],
+    ['POST', '/api/content/cnt_1/hooks/choose', { index: 1, versionId: 'ver_9', text: 'Free mein?' }],
     ['POST', '/api/content/cnt_1/regenerate', { stage: 'script', instructions: 'Use simpler words.' }],
     ['GET', '/api/content/cnt_1/looks?hooks=answers'],
     ['PUT', '/api/content/a%2Fb/looks/x%20y', { look: 'face', rev: 0 }],

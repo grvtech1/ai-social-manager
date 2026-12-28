@@ -60,8 +60,9 @@ export function hooksCard(item, data) {
 /**
  * Wire the "Use this hook" buttons inside `container` for `item`.
  * Wired on the card itself (made new each time the tab is shown), so one click never runs twice.
+ * `data`: the list the card shows. Its script version and words go back with the choice: a script changed meanwhile is refused.
  */
-export function wireHooksCard(container, item, refresh) {
+export function wireHooksCard(container, item, data, refresh) {
   const card = container?.querySelector('.hooks-card');
   if (!card) return;
   card.onclick = (e) => {
@@ -77,7 +78,11 @@ export function wireHooksCard(container, item, refresh) {
     if (!ok) return;
 
     act(btn, async () => {
-      const r = await api('POST', `/api/content/${item.id}/hooks/choose`, { index });
+      const { versionId, text } = data[index];
+      const r = await api('POST', `/api/content/${item.id}/hooks/choose`, { index, versionId, text }).catch(async (err) => {
+        if (err.status === 409) await refresh();            // the openings of now, under the message
+        throw err;
+      });
       await refresh();
       return r;
     }, (r) => (r?.unchanged ? 'This hook is in use already' : r?.waitingFor ? `Hook changed: the video renders once ${r.waitingFor} is there` : 'Hook changed: the video is being made again'));

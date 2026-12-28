@@ -2,8 +2,9 @@
 // can pick the strongest opening before the video is rendered.
 //
 // GET  /api/content/:id/hooks         — all hook options with checks and estimated read time
-// POST /api/content/:id/hooks/choose  — a new version that says the chosen hook (src/content/hook-choice.js),
-//                                        rendered as after an edit in Script
+// POST /api/content/:id/hooks/choose  { index, versionId, text } — a new version that says the chosen hook
+//                                        (src/content/hook-choice.js), rendered as after an edit in Script. versionId and
+//                                        text are the list's own: a script changed meanwhile is a 409, nothing is saved
 //
 // Laptop-only for POST: the phone can read the list but cannot change the hook, because the next render will need
 // his attention at the laptop.
@@ -36,6 +37,7 @@ export function registerHooks(router, ctx) {
       const secs = Math.round((n / WORDS_PER_SECOND) * 10) / 10;
       const checks = hookChecksFor(pkg, i);
       return {
+        versionId: version.id,
         text: h.text,
         angle: h.angle ?? null,
         wordCount: n,
@@ -60,6 +62,6 @@ export function registerHooks(router, ctx) {
     // A number only: Number() would turn true, "", null or [2] into an index.
     if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) throw invalid('index must be a non-negative integer');
 
-    ok(res, chooseHookVersion({ db, settings: getSettings(), log }, params.id, index));
+    ok(res, chooseHookVersion({ db, settings: getSettings(), log }, params.id, index, { seen: { versionId: body.versionId, text: body.text } }));
   });
 }

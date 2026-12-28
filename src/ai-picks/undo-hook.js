@@ -40,7 +40,9 @@ export const hookUndo = Object.freeze({
   undo(ctx, pick) {
     const stop = problem(ctx.db, pick);
     if (stop) throw stop.status === 422 ? invalid(stop.why) : conflict(stop.why);
-    const out = chooseHookVersion(ctx, pick.contentId, index(pick.before), { note: NOTE, actor: ctx.by ?? 'owner' });
+    // The script version his page showed, when it says so (the words of both hooks are compared above).
+    const seen = { versionId: ctx.versionId ?? currentVersion(ctx.db, pick.contentId).id, text: pick.before.text };
+    const out = chooseHookVersion(ctx, pick.contentId, index(pick.before), { note: NOTE, actor: ctx.by ?? 'owner', seen });
     return { kind: 'hook', ...out, message: 'Put back the hook the writer chose.' };
   },
 });

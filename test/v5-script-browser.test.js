@@ -249,7 +249,7 @@ describe('v5 Script in the browser', { skip }, () => {
     await openScript(1440, 900);
     await click('[data-hook="1"]');
     await wait('document.querySelector(".hooks .hk.on")?.dataset.hook === "1"');
-    assert.deepEqual(callsTo('POST', '/hooks/choose').map((c) => c.body), [{ index: 1 }]);
+    assert.deepEqual(callsTo('POST', '/hooks/choose').map((c) => c.body), [{ index: 1, versionId: 'ver_fixture01', text: 'Free mein assistant? Gemini ka naya Tasks' }]);
     assert.equal(await text('.hpanel .say'), 'Hook changed. The video is being made again.');
     await openScript(1440, 900, { approved: true, hookUndo: true });
     assert.equal(await evalJs('document.querySelector(".hpanel .pick [data-undo]").dataset.undo'), 'pck_hookpick0001');

@@ -14,6 +14,7 @@ export function hooksActions(ctx) {
     try {
       answer = await run();
     } catch (err) {
+      if (err?.status === 409) await ctx.reload(); // the script changed elsewhere: show the openings of now, the message stays
       if (ctx.alive) ctx.update({ hookBusy: false, hookError: plainError(err) });
       return;
     }
@@ -22,33 +23,38 @@ export function hooksActions(ctx) {
   }
 
   let asked = null; // the control that asked, so Keep can give it the focus back
-  const ask = (step, from) => {
+  let seen = null; // the opening (and the script version) he pressed on: his Yes counts for that one, also when the page was read again meanwhile
+  const ask = (step, from, what) => {
     asked = from;
+    seen = what;
     ctx.focusSel = selector('data-hold', 'hk'); // the question, not a button: a second Enter neither saves nor drops his pick
     ctx.update({ hookStep: step, hookMessage: '', hookError: '' });
   };
 
-  const saveChoice = (index) => save(() => ctx.calls.chooseHook(ctx.id, index), hookResult, selector('data-hook', index));
-  const saveUndo = (pickId) => save(() => ctx.calls.undo(ctx.id, pickId), (answer) => undoText({ ...answer, kind: 'hook' }));
+  const saveChoice = (choice) => save(() => ctx.calls.chooseHook(ctx.id, choice), hookResult, selector('data-hook', choice.index));
+  const saveUndo = (pickId, versionId) => save(() => ctx.calls.undo(ctx.id, pickId, versionId), (answer) => undoText({ ...answer, kind: 'hook' }));
 
   async function chooseHook(index) {
     const s = ctx.state;
-    if (!ctx.canWrite() || ctx.ui.hookBusy || !s.hooks.some((h) => h.index === index && !h.chosen)) return;
-    if (needsOk(s, index)) { ask(index, selector('data-hook', index)); return; }
-    await saveChoice(index);
+    const hook = s?.hooks.find((h) => h.index === index && !h.chosen);
+    if (!ctx.canWrite() || ctx.ui.hookBusy || !hook) return;
+    const choice = { index, versionId: s.versionId, text: hook.text };
+    if (needsOk(s, index)) { ask(index, selector('data-hook', index), choice); return; }
+    await saveChoice(choice);
   }
 
   async function undoHook(pickId) {
     if (!ctx.canWrite() || ctx.ui.hookBusy) return;
-    if (hookUndoNeedsOk(ctx.state)) { ask('undo', selector('data-undo', pickId)); return; }
-    await saveUndo(pickId);
+    const { versionId } = ctx.state;
+    if (hookUndoNeedsOk(ctx.state)) { ask('undo', selector('data-undo', pickId), { versionId }); return; }
+    await saveUndo(pickId, versionId);
   }
 
   async function confirmHook() {
     const step = ctx.ui.hookStep;
     if (!ctx.canWrite() || step === null || ctx.ui.hookBusy) return;
-    if (step === 'undo') { const pickId = ctx.state.hookPick?.undoId; if (pickId) await saveUndo(pickId); else ctx.update({ hookStep: null }); return; }
-    await saveChoice(step);
+    if (step === 'undo') { const pickId = ctx.state.hookPick?.undoId; if (pickId) await saveUndo(pickId, seen.versionId); else ctx.update({ hookStep: null }); return; }
+    await saveChoice(seen);
   }
 
   const cancelHook = () => { if (ctx.canWrite()) { ctx.focusSel = asked; ctx.update({ hookStep: null }); } };

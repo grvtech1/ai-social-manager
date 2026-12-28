@@ -106,7 +106,10 @@ export async function serve(t, { db, settings, id }) {
   return {
     put: (pkg) => call('PUT', '/package', { package: pkg }),
     detail: () => call('GET', ''),
-    choose: (index) => call('POST', '/hooks/choose', { index }),
+    choose: async (index) => {
+      const { json } = await call('GET', '/hooks');
+      return call('POST', '/hooks/choose', { index, versionId: json.data[index]?.versionId, text: json.data[index]?.text });
+    },
     coldOpen: (sceneId) => call('PUT', '/cold-open', { sceneId }),
     takesSpeed: (speed) => call('PUT', '/takes/speed', { speed }),
     upload: async (kind, file, name) => {

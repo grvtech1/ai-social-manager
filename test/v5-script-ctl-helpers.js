@@ -43,7 +43,7 @@ export function makeEnv(over = {}) {
       env.data.unplanned = env.data.lines.filter((l) => l.look === null).length;
       return { pickId, kind: 'look', restored: mine.length, kept: [] };
     }),
-    chooseHook: rec('chooseHook', async (id, index) => {
+    chooseHook: rec('chooseHook', async (id, { index }) => {
       env.data.hooks = env.data.hooks.map((h) => ({ ...h, chosen: h.index === index }));
       return { version: 2, unchanged: false, approvalRevoked: env.approved, captionChanged: false, waitingFor: null };
     }),
