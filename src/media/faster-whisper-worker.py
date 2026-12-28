@@ -42,6 +42,8 @@ def main():
     if request.get('check'):
         print(json.dumps({'ready': importlib.util.find_spec('faster_whisper') is not None}))
         return
+    if request.get('small'):
+        os.environ['CT2_PACKED_GEMM'] = '0'  # no second copy of the model laid out for speed: 3.4 GB less memory
     from faster_whisper import WhisperModel
 
     model_dir = request['modelDir']
@@ -97,7 +99,9 @@ def main():
 
 try:
     main()
-except Exception:
+except Exception as err:
     # The app provides the setup instructions; never log media text or private file paths.
-    print('Offline speech recognition failed; check the local environment and model files.', file=sys.stderr)
+    full = isinstance(err, MemoryError) or any(sign in str(err).lower() for sign in ('allocat', 'memory'))
+    print('Offline speech recognition ran out of memory.' if full
+          else 'Offline speech recognition failed; check the local environment and model files.', file=sys.stderr)
     sys.exit(1)

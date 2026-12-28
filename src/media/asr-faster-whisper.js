@@ -6,7 +6,9 @@ import { paths } from '../config.js';
 import { IntegrationError, MissingRequirementError } from '../core/errors.js';
 import { takeLevels } from '../edit/levels.js';
 import { HINDI, hearingWindows, withoutEcho } from './asr-recipe.js';
+import { jobSignal } from '../core/job-context.js';
 import { probe, runBinary } from './ffmpeg.js';
+import { freeCommitMb, memoryFree } from './memory.js';
 
 const worker = fileURLToPath(new URL('./faster-whisper-worker.py', import.meta.url));
 const MODEL_FILES = ['model.bin', 'config.json', 'tokenizer.json'];
@@ -87,6 +89,10 @@ const LOADING_MS = 3 * 60_000; // the model itself, read from the disk of a busy
 // A part that is heard again has six times its length, at least a minute: one bad cut had no answer after six minutes.
 const PART_PACE = 6;
 const PART_LEAST = 60;
+// What Windows must be able to give out (MB). Measured on 28 Dec 2026: 4,300 with the model loaded and up to 5,900 while it hears, 3,400 of
+// it copies of the model laid out for speed (CT2_PACKED_GEMM); without them 850 with the model loaded.
+const FAST_MB = 7000;
+const SMALL_MB = 3500;
 const LANGUAGES = { hindi: 'hi', hinglish: 'hi', hi: 'hi', english: 'en', en: 'en' };
 
 /**
@@ -97,7 +103,7 @@ const LANGUAGES = { hindi: 'hi', hinglish: 'hi', hi: 'hi', english: 'en', en: 'e
  * five times that and the loading of the model.
  * `probeAudio` and `levels` are injectable so tests need no FFmpeg.
  */
-export async function transcribeFasterWhisper(audioFile, { language = null, timeoutMs = MIN_TIMEOUT_MS, tools = fasterWhisperTools(), run = runBinary, probeAudio = probe, levels = takeLevels } = {}) {
+export async function transcribeFasterWhisper(audioFile, { language = null, timeoutMs = MIN_TIMEOUT_MS, tools = fasterWhisperTools(), run = runWithRoom, probeAudio = probe, levels = takeLevels } = {}) {
   assertReady(audioFile, tools);
   // Scale timeout with media duration so a long recording does not hit the fixed 15-min cap.
   let durationS = 0;
@@ -130,7 +136,7 @@ function partRequests(parts, levels) {
  * A part that takes longer than its time is given up, and the model starts again with those behind it. What was heard is never lost
  * to a later failure. `levels`: the 10 ms levels of the same sound.
  */
-export async function hearParts(audioFile, parts, { language = null, levels, tools = fasterWhisperTools(), run = runBinary, log = () => {} }) {
+export async function hearParts(audioFile, parts, { language = null, levels, tools = fasterWhisperTools(), run = runWithRoom, log = () => {} }) {
   assertReady(audioFile, tools);
   const languageCode = LANGUAGES[language] ?? null;
   const recipe = languageCode === 'hi' ? HINDI : { temperature: HINDI.temperature };
@@ -151,6 +157,22 @@ export async function hearParts(audioFile, parts, { language = null, levels, too
     left = left.slice(out.gaveUp + 1);
   }
   return languageCode === 'hi' ? withoutEcho(words, levels) : words;
+}
+
+/**
+ * The model's program, started as his laptop has room for it: the fast way, or the small one, which needs a fifth of the memory and
+ * about a quarter more time. When the fast one runs out of memory all the same, the small one goes on in its place.
+ */
+export async function runWithRoom(bin, args, options, { run = runBinary, freeMb = freeCommitMb, room = memoryFree } = {}) {
+  if ((await freeMb()) >= FAST_MB) {
+    try {
+      return await run(bin, args, options);
+    } catch (err) {
+      if (!err?.outOfMemory) throw err;
+    }
+  }
+  await room(SMALL_MB, { signal: jobSignal() }); // up to three minutes; then it is tried with what there is
+  return run(bin, args, { ...options, input: JSON.stringify({ ...JSON.parse(options.input), small: true }) });
 }
 
 function assertReady(audioFile, tools) {

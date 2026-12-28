@@ -14,6 +14,7 @@ export const WHY = Object.freeze({
   late: 'Finding its words took too long.',
   long: 'It is too long for the app. Split it into files of at most about 20 minutes.',
   failed: 'Finding its words did not finish.',
+  memory: 'Your laptop had too little free memory to find its words. Close programs that you do not use.',
   unread: 'The app could not read it.',
   weak: 'Only the small model on this laptop heard it, and that one does not follow Hinglish well enough.',
   waits: 'The app has not listened to it yet.',
@@ -39,6 +40,7 @@ export const heardWords = (words) => words
 export function whyFailed(err) {
   if (err?.details?.silent) return 'silent'; // it was heard to the end, and nobody speaks in it (asr-faster-whisper.js)
   if (err?.code === 'media_timeout') return 'late';
+  if (err?.outOfMemory) return 'memory';
   return /does not contain any stream|matches no streams/i.test(String(err?.message)) ? 'noSound' : 'failed';
 }
 
