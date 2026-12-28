@@ -40,8 +40,9 @@ export function createOffer({ make, state, draw, signal, timers = globalThis }) 
       }
       making = false;
       if (signal.aborted) return;
-      if (!error && !note) { await make.done(); return; }
-      draw();
+      if (error || note) { draw(); return; }
+      await make.done();
+      if (offer.short && now()?.short) { note = F.shortNoAnswer; draw(); } // made again, and still by rules alone
     },
   });
 }

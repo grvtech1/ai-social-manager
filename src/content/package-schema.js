@@ -284,6 +284,9 @@ export const takePlanSchema = z.object({
   marks: z.array(z.object({ lineId: text(60), ask: z.enum(['again', 'side', 'fact', 'unheard']), like: text(60).optional(), facts: z.array(z.string().max(60)).max(20).optional(), kept: z.literal(true).optional(), cut: z.literal(true).optional() }).strict()).max(RECORDING_LIMITS.lines).optional(),
   // The lines the first edit cut by itself: why, and the staying line that says it again.
   cuts: z.array(z.object({ lineId: text(60), why: z.enum(['again', 'broke', 'filler']), like: text(60).optional() }).strict()).max(RECORDING_LIMITS.lines).optional(),
+  // The short version beside the full one (src/edit/short-version.js): the lines it leaves out (`once`: nobody knows another telling), and `cut`:
+  // those that are out for it now, so that the full one brings back exactly these. `none`: the AI's answer held no good one.
+  short: z.object({ out: z.array(z.object({ lineId: text(60), once: z.literal(true).optional() }).strict()).min(1).max(RECORDING_LIMITS.lines).optional(), cut: z.array(z.object({ lineId: text(60) }).strict()).max(RECORDING_LIMITS.lines).optional(), none: z.literal(true).optional() }).strict().optional(),
   tellings: z.array(z.array(z.object({ lineId: text(60), takeId: text(60), firstWord: wordIndex, lastWord: wordIndex }).strict()).min(2).max(RECORDING_LIMITS.lines)).max(RECORDING_LIMITS.lines / 2).optional(),
   pieces: z.array(z.object({ takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0), lineIds: z.array(z.string().max(60)).max(100), cutouts: z.array(cutoutSchema).max(30) })).max(RECORDING_LIMITS.pieces).optional(),
   leftOut: z.array(z.object({ lineId: z.string().max(60), takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0), why: z.string().max(60) })).max(200).optional(),

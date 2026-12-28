@@ -9,9 +9,11 @@ import { createRouter, fail } from '../src/web/http.js';
 import { registerEditor } from '../src/web/api-editor.js';
 import { registerEditorFirst } from '../src/web/api-editor-first.js';
 import { LAPTOP_ONLY_JOBS, phoneBlocked } from '../src/web/phone.js';
+import { createHandlers } from '../src/jobs/handlers.js';
 import { paths } from '../src/config.js';
 import { currentVersion } from '../src/content/store.js';
 import { createRecording, firstEditOffer, startRecordingEdit } from '../src/content/recording-start.js';
+import { BY_MODEL } from '../src/content/recording-package.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { take } from './first-edit-helpers.js';
 
@@ -50,6 +52,47 @@ test('a video that may still change: its draft opens with the offer', async () =
   const reply = await setup().open();
   assert.equal(reply.status, 200);
   assert.deepEqual(reply.body.data.firstEdit, { takes: 2, ai: 'none' });
+});
+
+test('a first edit made by rules alone is offered again for its short version, while it is longer than his target and he changed nothing', async () => {
+  const f = setup();
+  addTake(f.db, f.id, ['mera bhai purani cycle roz chalata hai', 'cheeni wali chai doctor ne mana ki thi', 'barish mein chhat se paani tapakta raha'], 3);
+  startRecordingEdit(f.db, f.id, () => {}, { all: true });
+  assert.equal(firstEditOffer(f.db, f.id), null, 'short enough as it is');
+  settingsFor(f.db, { production: { durationTargetSeconds: 10 } });
+  assert.deepEqual(firstEditOffer(f.db, f.id), { takes: 3, short: true });
+  assert.equal((await f.make(true)).status, 202);
+  f.db.run("UPDATE content_versions SET created_by = 'owner' WHERE content_id = ?", f.id);
+  assert.equal(firstEditOffer(f.db, f.id), null, 'his own version is never replaced');
+});
+
+test('made with the free AI but without a good short version: he may ask again; with one, or short enough, there is no offer', () => {
+  const f = setup();
+  addTake(f.db, f.id, ['mera bhai purani cycle roz chalata hai', 'cheeni wali chai doctor ne mana ki thi', 'barish mein chhat se paani tapakta raha'], 3);
+  startRecordingEdit(f.db, f.id, () => {}, { all: true });
+  const { id, package: pkg } = currentVersion(f.db, f.id);
+  const store = (more) => f.db.run('UPDATE content_versions SET package_json = ? WHERE id = ?', JSON.stringify({ ...pkg, takePlan: { ...pkg.takePlan, ...more } }), id);
+  store({ by: BY_MODEL, short: { none: true } });
+  assert.equal(firstEditOffer(f.db, f.id), null, 'short enough as it is');
+  settingsFor(f.db, { production: { durationTargetSeconds: 10 } });
+  assert.deepEqual(firstEditOffer(f.db, f.id), { takes: 3, short: true });
+  store({ by: BY_MODEL });
+  assert.deepEqual(firstEditOffer(f.db, f.id), { takes: 3, short: true }, 'made before there was a short version');
+  store({ by: BY_MODEL, short: { out: [{ lineId: pkg.takePlan.lines[0].id }] } });
+  assert.equal(firstEditOffer(f.db, f.id), null);
+});
+
+test('asked again and the free AI cannot be reached: the edit made with its first answer is not made again by rules', async () => {
+  const f = setup();
+  startRecordingEdit(f.db, f.id, () => {}, { all: true });
+  const { id, package: pkg } = currentVersion(f.db, f.id);
+  f.db.run('UPDATE content_versions SET package_json = ? WHERE id = ?', JSON.stringify({ ...pkg, takePlan: { ...pkg.takePlan, by: BY_MODEL, marks: [{ lineId: pkg.takePlan.lines[1].id, ask: 'side' }] } }), id);
+  const handlers = createHandlers({ db: f.db, secrets: { has: () => false }, getSettings: () => settingsFor(f.db, {}) });
+  const make = (ai) => handlers['editor.first-edit']({ contentId: f.id, ai }, { log: () => {}, heartbeat: () => {}, job: { id: 'job_t' } });
+  assert.equal((await make(true)).unchanged, true);
+  assert.equal(currentVersion(f.db, f.id).id, id);
+  await make(false);
+  assert.notEqual(currentVersion(f.db, f.id).id, id, 'by rules when he asks for rules');
 });
 
 for (const state of ['approved', 'scheduled', 'uploading', 'published']) {

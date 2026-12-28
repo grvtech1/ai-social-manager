@@ -97,20 +97,22 @@ export function decisionsOf(plan, scenes = null) {
 const without = (l, key) => Object.fromEntries(Object.entries(l).filter(([k]) => k !== key));
 
 /**
- * `after` with the marks, cut reasons and tellings of the first edit that are still true: each is about a line's words,
+ * `after` with the marks, cut reasons, tellings and short version of the first edit that are still true: each is about a line's words,
  * so it goes when its line id no longer says what it said in `before`. A new package when something changes; inputs
  * unchanged.
  */
 export function settleMarks(before, after) {
   const plan = after?.takePlan;
-  if (!plan?.marks && !plan?.cuts && !plan?.tellings) return after;
+  if (!plan?.marks && !plan?.cuts && !plan?.tellings && !plan?.short) return after;
   const was = new Map((before.takePlan?.lines ?? []).map((l) => [l.id, l.text]));
   const same = new Set((plan.lines ?? []).filter((l) => was.get(l.id) === l.text).map((l) => l.id));
   const stillTrue = (list = []) => list.filter((m) => same.has(m.lineId)).map((m) => (m.like && !same.has(m.like) ? without(m, 'like') : m));
   const [marks, cuts] = [stillTrue(plan.marks), stillTrue(plan.cuts)];
   const tellings = (plan.tellings ?? []).map((g) => g.filter((t) => same.has(t.lineId))).filter((g) => g.length > 1);
-  const { marks: _marks, cuts: _cuts, tellings: _tellings, ...rest } = plan;
-  return { ...after, takePlan: { ...rest, ...(marks.length ? { marks } : {}), ...(cuts.length ? { cuts } : {}), ...(tellings.length ? { tellings } : {}) } };
+  const [out, cut] = [stillTrue(plan.short?.out), stillTrue(plan.short?.cut)];
+  const short = plan.short?.none ? plan.short : out.length ? { out, ...(cut.length ? { cut } : {}) } : null;
+  const { marks: _marks, cuts: _cuts, tellings: _tellings, short: _short, ...rest } = plan;
+  return { ...after, takePlan: { ...rest, ...(marks.length ? { marks } : {}), ...(cuts.length ? { cuts } : {}), ...(tellings.length ? { tellings } : {}), ...(short ? { short } : {}) } };
 }
 
 /**
@@ -122,6 +124,21 @@ export function rememberKept(plan, lineIds, decision) {
   if (!plan.marks?.some((m) => ids.has(m.lineId))) return plan;
   const said = (m) => (decision === null ? { kept: true } : m.ask === 'unheard' ? { cut: true } : {});
   return { ...plan, marks: plan.marks.map((m) => (ids.has(m.lineId) ? { ...without(without(m, 'kept'), 'cut'), ...said(m) } : m)) };
+}
+
+/**
+ * Which lines are out for the short version: `forShort` lines join them, and any other word of his about a line takes it off. One that he puts back
+ * himself is no line to leave out any more; all of them put back at once is the full version.
+ */
+export function rememberShort(plan, lineIds, decision, forShort = false) {
+  if (!plan.short?.out) return plan;
+  const ids = new Set(lineIds);
+  const before = plan.short.cut ?? [];
+  const cut = [...before.filter((c) => !ids.has(c.lineId)), ...(forShort && decision ? lineIds.map((lineId) => ({ lineId })) : [])];
+  const all = before.length > 1 && before.every((c) => ids.has(c.lineId));
+  const his = new Set(forShort || decision || all ? [] : before.map((c) => c.lineId).filter((id) => ids.has(id)));
+  const out = plan.short.out.filter((o) => !his.has(o.lineId));
+  return out.length ? { ...plan, short: { out, ...(cut.length ? { cut } : {}) } } : without(plan, 'short');
 }
 
 /**

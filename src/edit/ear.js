@@ -9,7 +9,7 @@ const NUKTA = '\u093c';
 const DEVANAGARI = /[\u0900-\u097f]/;
 // One spelling for each sound in Latin letters, in this order ("ch" is held as C while "c" is rewritten).
 const ROMAN = [
-  [/chh|ch/g, 'C'], [/sh/g, 's'], [/ph/g, 'f'], [/([kgjtdb])h/g, '$1'], [/ck/g, 'k'], [/tion|sion/g, 'sn'], [/c(?=[eiy])/g, 's'], [/[cq]/g, 'k'], [/C/g, 'c'],
+  [/c?chh|c?ch/g, 'C'], [/sh/g, 's'], [/ph/g, 'f'], [/([kgjtdb])h/g, '$1'], [/ck/g, 'k'], [/tion|sion/g, 'sn'], [/c(?=[eiy])/g, 's'], [/[cq]/g, 'k'], [/C/g, 'c'],
   [/x/g, 'ks'], [/w/g, 'v'], [/z/g, 'j'], [/ee|ii/g, 'i'], [/oo|uu/g, 'u'], [/aa/g, 'a'], [/ai|ei|ay|ey/g, 'e'], [/au|ou|ow/g, 'o'],
 ];
 

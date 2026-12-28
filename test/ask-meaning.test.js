@@ -44,6 +44,30 @@ test('every sentence goes with its number, its take, the pause before it and its
   assert.deepEqual(sent.map((s) => [s.id, s.take, s.pause_before, s.like]), [['s1', 1, 0, ['s2']], ['s2', 1, 1, ['s1']], ['s3', 2, 0, []]]);
 });
 
+test('which sentences a short version needs: his own length is in the question, and the answer is used only when it says so of every sentence', async () => {
+  const settings = defaultSettings();
+  settings.production = { ...settings.production, durationTargetSeconds: 45 };
+  const { calls, ask } = asking({ settings });
+  await ask();
+  assert.match(calls[0].system, /short version of about 45 seconds/);
+  const sent = calls[0].user.split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l).seconds);
+  assert.deepEqual(sent, [1.6, 1, 1.6]);
+  const said = (...short) => ({ sentences: good.sentences.map((s, i) => ({ ...s, ...(short[i] === undefined ? {} : { short: short[i] }) })) });
+  assert.deepEqual(checkAnswer(said(false, true, false), 3), checked.map((a, i) => ({ ...a, short: i === 1 })));
+  assert.deepEqual(checkAnswer(said(false, true), 3), checked);
+  assert.equal(checkAnswer(said(false, 'yes', false), 3), null);
+});
+
+test('the same words for another length are another question', async () => {
+  const db = freshDb();
+  await asking({ db }).ask();
+  const settings = defaultSettings();
+  settings.production = { ...settings.production, durationTargetSeconds: 90 };
+  const longer = asking({ db, settings });
+  await longer.ask();
+  assert.equal(longer.calls.length, 1);
+});
+
 for (const [name, sentences] of [
   ['every sentence twice', [...good.sentences, ...good.sentences]],
   ['a sentence is missing', good.sentences.slice(0, 2)],
@@ -78,6 +102,8 @@ test('a bad answer is kept as no answer: the words are not asked again', async (
   assert.equal(await bad.ask(), null);
   assert.equal(await bad.ask(), null);
   assert.equal(bad.calls.length, 1);
+  const pressed = asking({ db: bad.args.db });
+  assert.deepEqual(await askMeaning({ ...pressed.args, again: true }), checked, 'only his own press asks once more');
 });
 
 test('no key, a billed key or the main AI: no call at all', async () => {

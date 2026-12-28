@@ -250,16 +250,24 @@ const tellingsOf = (groups, lines, idOf) => groups.map((g) => g.map((key) => {
   return { lineId: idOf.get(key), takeId: line.takeId, firstWord: line.firstWord, lastWord: line.lastWord };
 }));
 
+/** The short version by the ids of the lines it leaves out; `cut`: those that are out for it now. */
+function shortOf(short, idOf) {
+  if (short.failed) return { none: true };
+  const out = short.out.map(({ at, once }) => ({ lineId: idOf.get(at), ...(once ? { once } : {}) }));
+  return { out, ...(short.opens ? { cut: out.map(({ lineId }) => ({ lineId })) } : {}) };
+}
+
 function pointsOf(pkg, lines, takes) {
   const groups = groupsOf(unitsOf(lines, takes));
   const scenes = groups.map((g, i) => sceneOf(i, groups.length, narrationOf(g), i === 0 ? pkg.topic?.title ?? 'Your recording' : g[0].head));
   return { scenes, ordered: groups.flatMap((g) => g.flatMap((u) => u.lines)) };
 }
 
-/** Every line of the edit in the order he said it, its place in the edit as its key. What nobody understood is out until he answers. */
-function linesOf({ lines, unheard = [] }, takes) {
+/** Every line of the edit in the order he said it, its place in the edit as its key. What nobody understood is out until he answers. An edit that opens on its short version has the other lines out too, their question kept for the full one. */
+function linesOf({ lines, unheard = [], short = null }, takes) {
   const at = new Map(takes.map((t, i) => [t.id, i]));
-  return [...lines.map((l, key) => ({ ...l, key })), ...unheard.map((l, i) => ({ ...l, key: `unheard ${i}`, state: 'out', why: 'unheard', like: null, facts: [] }))]
+  const left = new Set(short?.opens ? short.out.map((o) => o.at) : []);
+  return [...lines.map((l, key) => (left.has(key) ? { ...l, key, state: 'out', why: 'short', ...(l.state === 'ask' ? { asked: l } : {}) } : { ...l, key })), ...unheard.map((l, i) => ({ ...l, key: `unheard ${i}`, state: 'out', why: 'unheard', like: null, facts: [] }))]
     .sort((a, b) => at.get(a.takeId) - at.get(b.takeId) || a.firstWord - b.firstWord);
 }
 
@@ -289,7 +297,7 @@ export function fitsOneVideo(pkg, { takes, edit }) {
 /**
  * The package with every sentence of all his takes as its script: { takes: [{ id, words: [{ text, start, end }] }],
  * edit: firstEdit() of those takes }. A sentence that is out is a line dropped, with its reason (takePlan.cuts); an
- * asked one is kept with a mark (takePlan.marks), but what nobody understood is asked while it is out; tellings of one thing are listed (takePlan.tellings). A new package; nothing given is changed.
+ * asked one is kept with a mark (takePlan.marks), but what nobody understood is asked while it is out; tellings of one thing are listed (takePlan.tellings), and so is what a short version leaves out (takePlan.short). A new package; nothing given is changed.
  */
 export function packageFromTakes(pkg, { takes, edit }) {
   const { all, scenes, ordered } = laidOut(pkg, takes, edit);
@@ -300,14 +308,14 @@ export function packageFromTakes(pkg, { takes, edit }) {
   const decisions = Object.fromEntries(ordered.flatMap((l, i) => (l.state === 'out' ? [[script[i].id, 'drop']] : [])));
   const plan = storyPlan({ scenes, takes: takes.map((t) => ({ id: t.id, words: t.words, exclude: [] })), decisions, choices: lineChoices, pins: lineChoices });
   checkFound(plan.lines.filter((l) => l.status !== 'kept' && !decisions[l.id]));
-  const marks = ordered.flatMap((l, i) => (l.state === 'ask' || l.why === 'unheard' ? [markOf(l, script[i].id, idOf)] : []));
-  const cuts = ordered.flatMap((l, i) => (l.state === 'out' && l.why !== 'unheard' ? [cutOf(l, script[i].id, idOf)] : []));
+  const marks = ordered.flatMap((l, i) => (l.state === 'ask' || l.why === 'unheard' || l.asked ? [markOf(l.asked ?? l, script[i].id, idOf)] : []));
+  const cuts = ordered.flatMap((l, i) => (l.state === 'out' && !['unheard', 'short'].includes(l.why) ? [cutOf(l, script[i].id, idOf)] : []));
   const tellings = tellingsOf(edit.groups, all, idOf);
   return {
     ...pkg,
     hooks: hooksOf(ordered.find((l) => l.state !== 'out').text),
     recommendedHook: 0,
     scenes,
-    takePlan: { ...plan, by: edit.answered ? BY_MODEL : BY_RULES, pauseRule: 'tight', lineChoices, ...(marks.length ? { marks } : {}), ...(cuts.length ? { cuts } : {}), ...(tellings.length ? { tellings } : {}) },
+    takePlan: { ...plan, by: edit.answered ? BY_MODEL : BY_RULES, pauseRule: 'tight', lineChoices, ...(marks.length ? { marks } : {}), ...(cuts.length ? { cuts } : {}), ...(tellings.length ? { tellings } : {}), ...(edit.short ? { short: shortOf(edit.short, idOf) } : {}) },
   };
 }

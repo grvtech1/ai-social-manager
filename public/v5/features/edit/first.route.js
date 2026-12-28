@@ -1,13 +1,13 @@
 // The first edit on the Edit screen: the slip above the text (first.view.js) and what a press on it does. An answer is
 // one request with every line in it, so one Undo takes it back.
 import { FIRST as F } from '../../strings/en.first.js';
-import { answerCommands, everythingBack, firstModel, lostMarks, tellingCommands, textOf } from './first.model.js';
+import { answerCommands, everythingBack, firstModel, lostMarks, tellingCommands, textOf, versionCommands } from './first.model.js';
 import { createHear } from './first.hear.js';
 import { answerOf, heardLines } from './first.hear.model.js';
 import { lineTime, clockText, lengthSaid } from './clock.model.js';
 import { createOffer } from './first.offer.js';
 import { STRINGS, fmt } from '../../strings/en.js';
-import { doneText, everythingButton, offerView, slipView } from './first.view.js';
+import { doneText, everythingButton, offerView, slipView, shortOfferView } from './first.view.js';
 
 const AROUND = 1.5; // s of the sentences round another telling
 
@@ -23,6 +23,7 @@ export function createFirst({ state, rate, into, select, send, undo, draw, drawT
   let busy = false;
   let confirm = false; // the question of "Start from everything I said" is open
   let lost = 0;
+  let going = null; // the plan with the short version he pressed, until the server's own is there
   let opened = new Set(); // the lines (ids) of the places he opened
   let askOpen = null; // the line whose small question is open
   let tellOpen = null; // the sentence whose other tellings are open
@@ -31,7 +32,7 @@ export function createFirst({ state, rate, into, select, send, undo, draw, drawT
   /** The first edit as the screen shows it now; null when this video has none. */
   function model() {
     const { s, doc, clock } = state();
-    const plan = s?.pkg?.takePlan;
+    const plan = going ?? s?.pkg?.takePlan;
     if (!doc || !plan) return null;
     if (read.doc !== doc || read.clock !== clock || read.plan !== plan) {
       const { roll } = s.take;
@@ -49,9 +50,9 @@ export function createFirst({ state, rate, into, select, send, undo, draw, drawT
   const offer = createOffer({ make, state, draw: () => drawSlip(), signal });
   function drawSlip() {
     const m = model();
-    const old = m ? null : offer.now();
-    const opts = { done: lastDone(), busy, confirm, lost, hear: hearing(), hearing: hear.slip() };
-    into('#e-first', m ? slipView(m, opts) : old ? offerView(old, offer.state()) : '');
+    const old = offer.now();
+    const opts = { done: lastDone(), busy, confirm, lost, hear: hearing(), hearing: hear.slip(), ask: old?.short ? { ai: old.ai, ...offer.state() } : null, locked: state().s?.draft.stale ? STRINGS.edit.resetFirst : '' };
+    into('#e-first', m ? slipView(m, opts) : opts.ask ? shortOfferView(opts.ask) : old ? offerView(old, offer.state()) : '');
     select('#e-first')?.classList.toggle('stays', Boolean(opts.hearing));
     keepInOrder();
   }
@@ -72,6 +73,7 @@ export function createFirst({ state, rate, into, select, send, undo, draw, drawT
       await send(commands, () => { saved = true; askOpen = null; tellOpen = null; done = typeof result === 'string' ? null : { ...result, rev: state().s.draft.rev }; });
     } finally {
       busy = false;
+      going = null;
     }
     draw();
     if (saved) say(typeof result === 'string' ? result : `${doneText(done)} ${fmt(F.nowSay, { now: lengthSaid(state().clock) })}`);
@@ -136,7 +138,17 @@ export function createFirst({ state, rate, into, select, send, undo, draw, drawT
     if (!q) return undefined;
     return asked(answerCommands({ [decision]: q.ids }), { kind, ...(decision === 'drop' ? { cut: q.n, kept: 0 } : { cut: 0, kept: q.n }) });
   }
+  /** The other version, in one request; its press comes first, so nothing that plays or is asked is in its way. */
+  function choose(which) {
+    const { versions } = model() ?? {};
+    if (!versions?.open || versions.open === which || state().s.draft.stale) return undefined;
+    if (hear.on()) hear.stop();
+    const { takePlan } = state().s.pkg;
+    if (which === 'short') going = { ...takePlan, short: { ...takePlan.short, cut: versions.ids.map((lineId) => ({ lineId })) } };
+    return asked(versionCommands(versions), { version: which, n: versions.ids.length });
+  }
   const PRESSES = {
+    version: choose,
     make: (how) => offer.press(how === 'ai'),
     hear: (kind) => {
       if (hearing() !== 'on') return;

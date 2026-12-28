@@ -12,9 +12,11 @@ import { takesOf } from './takes-job.js';
 import { isHeard } from './takes-heard.js';
 import { fromAll, hasDraftSteps, isAppsEdit, RECORDING_NOTE } from './apps-edit.js';
 import { trimTakeWords } from './edit-drafts.js';
-import { isFirstEdit, isRecordingOrigin, packageFromRecording, placeholderPackage, waitsForFirstEdit } from './recording-package.js';
+import { BY_MODEL, BY_RULES, isFirstEdit, isRecordingOrigin, packageFromRecording, placeholderPackage, waitsForFirstEdit } from './recording-package.js';
 import { fitting, makeFirstEdit, newTelling } from './first-edit-make.js';
 import { askMeaning } from '../edit/ask-meaning.js';
+import { needsShort, secondsNow, shortRate } from '../edit/short-version.js';
+import { getSettings } from '../core/settings.js';
 import { spellTakes } from './heard-spelling.js';
 import { mergeRetakes, sentencesFromWords } from '../edit/transcript-sentences.js';
 import { conflict, invalid } from '../core/errors.js';
@@ -66,7 +68,7 @@ export function isRecordingItem(db, contentId) {
 /** The words, where each line was said and what was decided or asked: two packages with the same hold the same edit. */
 const linesKey = (pkg) => canonicalJson({
   narration: pkg.scenes.map((s) => s.narration), choices: pkg.takePlan?.lineChoices ?? null,
-  decisions: (pkg.takePlan?.lines ?? []).map((l) => l.decision ?? null), marks: pkg.takePlan?.marks ?? null,
+  decisions: (pkg.takePlan?.lines ?? []).map((l) => l.decision ?? null), marks: pkg.takePlan?.marks ?? null, short: pkg.takePlan?.short ?? null,
 });
 
 /** The takes with words good enough to cut on, oldest first. */
@@ -117,7 +119,7 @@ export async function firstEditAhead({ db, contentId, answer = null, all = null 
     const takes = allTakes(db, contentId);
     if (!takes.length) return null;
     const step = mayMake(db, contentId, pkg, currentVersion(db, contentId), true) ? 'makeFirstEdit' : 'newTelling';
-    const input = { pkg, takes, answer };
+    const input = { pkg, takes, answer, rate: shortRate(getSettings(db)) };
     const done = await offThread(step, input);
     return done && { step, of: canonicalJson(input), result: done.result };
   } catch {
@@ -151,7 +153,7 @@ export async function spellRecording({ db, secrets, settings, contentId, jobId =
  * What the free AI says each sentence of his takes means, asked before startRecordingEdit; null when the edit would not
  * use it (the setting, a version of his own) or no answer came. Never throws: the edit is then made by rules alone.
  */
-export async function meaningForRecording({ db, secrets, settings, contentId, jobId = null, log = () => {}, ask = askMeaning, all = null }) {
+export async function meaningForRecording({ db, secrets, settings, contentId, jobId = null, log = () => {}, ask = askMeaning, all = null, again = false }) {
   try {
     const pkg = packageToMake(db, settings, contentId, all);
     if (!pkg) return null;
@@ -159,24 +161,28 @@ export async function meaningForRecording({ db, secrets, settings, contentId, jo
     const fit = takes.length ? (await offThread('fitting', { pkg, takes }))?.result : null;
     if (!fit) return null;
     const { lines, groups } = fit.edit;
-    return await ask({ db, secrets, settings, contentId, jobId, lines, groups, log });
+    return await ask({ db, secrets, settings, contentId, jobId, lines, groups, again, anew: again && pkg.takePlan?.by === BY_MODEL, log });
   } catch (err) {
     log(`the free AI was not asked: ${truncate(String(err?.message ?? err), 200)}`, null, 'warn');
     return null;
   }
 }
 
+/** Whether the edit there was made with an answer of the free AI: without a new one it is not made again by rules. */
+export const keepsItsAnswer = (db, contentId) => currentVersion(db, contentId).package.takePlan?.by === BY_MODEL;
+
 /** The first edit of every take; `answer`: what the free AI said (meaningForRecording), or null. */
 function fromAllTakes(db, contentId, pkg, { answer, ahead }) {
   const takes = allTakes(db, contentId);
   if (!takes.length) throw invalid(NO_WORDS);
-  return stepNow(ahead, 'makeFirstEdit', { pkg, takes, answer });
+  return stepNow(ahead, 'makeFirstEdit', { pkg, takes, answer, rate: shortRate(getSettings(db)) });
 }
 
 /**
  * What the Edit screen may offer for a video that has no first edit, whatever the setting says: { takes }, or null; `first`: it has
  * no edit at all yet, so one heard take is enough. Else only with several heard takes. And only while the lines are as the app made
  * them (no version, no draft step of his).
+ * A first edit without a short version, long enough for one, may be made again with the free AI: { takes, short: true }.
  * A video that may not change now (approved to published, a finished reel) has no offer: its draft is still read.
  */
 export function firstEditOffer(db, contentId) {
@@ -184,8 +190,13 @@ export function firstEditOffer(db, contentId) {
   const version = currentVersion(db, contentId);
   if (LOCKED.has(getItem(db, contentId).state) || finishedReelOf(db, version.id)) return null;
   const pkg = version.package;
-  if (isFirstEdit(pkg.takePlan) || !mayMake(db, contentId, pkg, version, true)) return null;
-  const takes = allTakes(db, contentId).length;
+  if (!mayMake(db, contentId, pkg, version, true)) return null;
+  const all = allTakes(db, contentId);
+  const takes = all.length;
+  if (isFirstEdit(pkg.takePlan)) {
+    const rate = shortRate(getSettings(db));
+    return !pkg.takePlan.short?.out && needsShort(secondsNow(all, pkg.takePlan, rate), rate) ? { takes, short: true } : null;
+  }
   if (waitsForFirstEdit(pkg)) return takes ? { takes, first: true } : null;
   return takes > 1 ? { takes } : null;
 }
@@ -202,7 +213,7 @@ export function startRecordingEdit(db, contentId, log = () => {}, { answer = nul
   if (!isRecordingOrigin(pkg)) throw conflict('This video was not started from a recording');
   const current = currentVersion(db, contentId);
   if (!mayMake(db, contentId, pkg, current, all)) {
-    db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', (all && stepNow(ahead, 'newTelling', { pkg, takes: allTakes(db, contentId), answer })) || EDIT_EXISTS, contentId);
+    db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', (all && stepNow(ahead, 'newTelling', { pkg, takes: allTakes(db, contentId), answer, rate: shortRate(getSettings(db)) })) || EDIT_EXISTS, contentId);
     log('your own edit of this recording exists: its lines are not made again');
     return { editExists: true, versionId: current.id };
   }

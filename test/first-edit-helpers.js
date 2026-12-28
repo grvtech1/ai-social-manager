@@ -20,7 +20,7 @@ export function take(id, sentences, pause = SENTENCE_PAUSE) {
     }
     const parts = sentence.split(' ');
     parts.forEach((part, i) => {
-      words.push({ text: i === parts.length - 1 ? `${part}.` : part, start: r3(t), end: r3(t + WORD_SECONDS) });
+      words.push({ text: i === parts.length - 1 && !part.endsWith('…') ? `${part}.` : part, start: r3(t), end: r3(t + WORD_SECONDS) });
       t += WORD_SECONDS + WORD_GAP;
     });
     t += pause;

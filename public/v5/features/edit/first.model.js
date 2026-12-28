@@ -64,8 +64,8 @@ function questionsOf(doc, plan, rate) {
 
 export const textOf = (doc, line) => line.words.map((i) => doc.words[i].text).join(' ');
 
-/** Why a line is out: again, broke, filler, side or fact; what he cut himself is 'you', words in no line are 'unused'. */
-const reasons = (plan) => new Map([...(plan.marks ?? []).map((m) => [m.lineId, m.ask]), ...(plan.cuts ?? []).map((c) => [c.lineId, c.why])]);
+/** Why a line is out: again, broke, filler, side, fact, or short (not needed there); what he cut himself is 'you', words in no line are 'unused'. */
+const reasons = (plan) => new Map([...(plan.marks ?? []).map((m) => [m.lineId, m.ask]), ...(plan.cuts ?? []).map((c) => [c.lineId, c.why]), ...(plan.short?.cut ?? []).map((c) => [c.lineId, 'short'])]);
 
 /** Where lines are out: one entry per place, between two lines that stay. */
 function scissorsOf(doc, plan) {
@@ -93,17 +93,40 @@ function tellingsOf(doc, plan, wordsOf, asked) {
 }
 
 /**
+ * The two versions of this recording (the plan's `short`, src/edit/short-version.js), or null when there is nothing to choose: { open: 'short' | 'full', ids: the
+ * lines a press on the other one takes out or puts back, seconds: { short, full }, n of `of` lines are in it, less: how many more the short one leaves out,
+ * once: how many of the lines it leaves out he said only once }. { none: true }: the AI found no short one. A line with an insert on it is his choice.
+ */
+function versionsOf(doc, plan, rate, now) {
+  const { short } = plan;
+  if (!short?.out) return short?.none ? { none: true } : null;
+  const byId = new Map(doc.lines.map((l) => [l.id, l]));
+  const [cut, more] = [(short.cut ?? []).map((c) => byId.get(c.lineId)).filter((l) => l && l.kind !== 'kept'), short.out.map((o) => byId.get(o.lineId)).filter((l) => l?.kind === 'kept' && !l.inserts.length)];
+  const open = cut.length ? 'short' : 'full';
+  const lines = open === 'short' ? cut : more;
+  const these = new Set(lines.map((l) => l.k));
+  const heard = doc.lines.filter((l) => l.kind === 'kept' || (l.kind !== 'retake' && !l.missed));
+  const n = heard.filter((l) => l.kind === 'kept').length;
+  if (!lines.length || (open === 'full' && n - lines.length < 1)) return null;
+  const other = lengthWhen(doc, rate, (w, line) => (open === 'short' ? w.kept || (these.has(line.k) && !w.cut) : w.kept && !these.has(line.k)));
+  const once = new Set(short.out.filter((o) => o.once).map((o) => o.lineId));
+  return { open, ids: lines.map((l) => l.id), seconds: open === 'short' ? { short: now, full: other } : { short: other, full: now }, n, of: heard.length, less: lines.length, once: lines.filter((l) => once.has(l.id)).length };
+}
+
+/**
  * { doc, plan (as the screen reads it), clock (the screen's), rate (what an estimate goes by, clock.route.js options), wordsOf } -> null when the video
  * has no first edit (or one take of which nothing was cut or asked: that is the plain screen), else, frozen:
- * { before, now, about (now is an estimate), takes, byRules, questions, asks: { [k]: kind }, scissors, out: { n, mine, parts, pauses, hear, ks } (n, parts and pauses are the number on the tab Cuts; mine of the n lines he cut himself, hear and ks are the others), tellings, over, nothing }.
+ * { before, now, about (now is an estimate), takes, byRules, versions: versionsOf(), questions (in the short version nothing is asked), asks: { [k]: kind }, scissors, out: { n, mine, parts, pauses, hear, ks } (n, parts and pauses are the number on the tab Cuts; mine of the n lines he cut himself, hear and ks are the others), tellings, over, nothing }.
  */
 export function firstModel({ doc, plan, rate, clock = outputClock(doc, rate), wordsOf }) {
   if (!isFirstEdit(plan)) return null;
   const takes = new Set((plan.lineChoices ?? []).map((c) => c.takeId)).size || 1;
-  const untouched = !plan.cuts?.length && !plan.marks?.length;
+  const untouched = !plan.cuts?.length && !plan.marks?.length && !plan.short;
   if (takes < 2 && untouched) return null;
   const now = clock.end;
-  const asked = askedLines(doc, plan);
+  const versions = versionsOf(doc, plan, rate, now);
+  const short = versions?.open === 'short';
+  const asked = short ? [] : askedLines(doc, plan);
   const scissors = scissorsOf(doc, plan);
   const cut = scissors.flatMap((s) => s.lines);
   const byApp = cut.filter((l) => l.why !== 'you');
@@ -113,7 +136,8 @@ export function firstModel({ doc, plan, rate, clock = outputClock(doc, rate), wo
     before: lengthWhen(doc, { ...rate, rules: { keep: rate.rules.keep, long: Infinity }, order: undefined, known: null }, (w, line) => line.kind !== 'retake'), // as it was said, long pauses too
     now, about: clock.about === true, takes,
     byRules: plan.by === BY_RULES,
-    questions: questionsOf(doc, plan, rate),
+    versions,
+    questions: short ? [] : questionsOf(doc, plan, rate),
     asks: Object.fromEntries(asked.map((a) => [a.line.k, a.ask])),
     scissors,
     out: { n: cut.length, mine: cut.length - byApp.length, parts: doc.cutRanges.length, pauses: doc.pauses.length, hear: total(byApp.map((l) => l.seconds)) / HEAR_RATE, ks: byApp.map((l) => l.k) },
@@ -123,10 +147,13 @@ export function firstModel({ doc, plan, rate, clock = outputClock(doc, rate), wo
   });
 }
 
-/** The commands of an answer: what leaves, and what he keeps (asked no more). One request, so one Undo. */
 const inParts = (list) => Array.from({ length: Math.ceil(list.length / LINES_AT_ONCE) }, (_, i) => list.slice(i * LINES_AT_ONCE, (i + 1) * LINES_AT_ONCE));
+/** The commands of an answer: what leaves, and what he keeps (asked no more). One request, so one Undo. */
 export const answerCommands = ({ drop = [], keep = [] }) => [['drop', drop], [null, keep]]
   .flatMap(([decision, ids]) => inParts(ids).map((lineIds) => ({ type: 'lines.decision', lineIds, decision })));
+
+/** The other version: its lines leave, or come back, all at once and with nothing answered. */
+export const versionCommands = ({ open, ids }) => inParts(ids).map((lineIds) => ({ type: 'lines.decision', lineIds, decision: open === 'full' ? 'drop' : null, short: true }));
 
 /** "Use this one": the sentence takes the words of another telling; that telling's own line leaves when it stands in the video too. */
 export function tellingCommands(doc, line, telling) {

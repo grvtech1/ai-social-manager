@@ -22,6 +22,13 @@ test('cuts, effects and his own clips are counted too', () => {
   assert.equal(text(pkg(), after), 'New since version 4: 2 cuts more, 1 effect more, 1 clip or picture more.');
 });
 
+test('a cut inside a sentence that went is not counted beside it, one in a sentence that stays is', () => {
+  const at = (id, start, status = 'kept') => ({ ...line(id, status), takeId: 't1', start, end: start + 4 });
+  const before = pkg({ lines: [at('a', 0), at('b', 10)], cutouts: [{ start: 1, end: 2 }, { start: 11, end: 12 }] });
+  assert.equal(text(before, pkg({ lines: [at('a', 0), at('b', 10, 'dropped')], cutouts: [{ start: 1, end: 2 }] })), 'New since version 4: 1 sentence less.');
+  assert.equal(text(before, pkg({ lines: [at('a', 0), at('b', 10, 'dropped')] })), 'New since version 4: 1 sentence less, 1 cut less.');
+});
+
 test('nothing that can be counted: no line. The caption of a sentence that went is not counted beside it', () => {
   assert.equal(text(pkg(), pkg()), '');
   const captions = [{ lineId: 'b', was: 'words of b', hide: true }];

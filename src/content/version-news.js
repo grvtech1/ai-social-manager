@@ -15,7 +15,11 @@ function against(before, after, keyOf) {
 }
 
 const played = (pkg) => (pkg.takePlan?.lines ?? []).filter((l) => l.status === 'kept').map(({ id, text }) => ({ id, text }));
-const cuts = (pkg) => (pkg.takePlan?.pieces ?? []).flatMap((p) => (p.cutouts ?? []).map((c) => ({ key: `${p.takeId}:${c.start}:${c.end}` })));
+/** The cuts inside what is played, but for those in a sentence that is in one of the two versions only: it came or went with them. */
+const cuts = (pkg, both) => {
+  const alone = (pkg.takePlan?.lines ?? []).filter((l) => l.status === 'kept' && !both.has(l.id));
+  return (pkg.takePlan?.pieces ?? []).flatMap((p) => (p.cutouts ?? []).filter((c) => !alone.some((l) => l.takeId === p.takeId && c.start >= l.start && c.end <= l.end)).map((c) => ({ key: `${p.takeId}:${c.start}:${c.end}` })));
+};
 const files = (pkg) => (pkg.editSettings?.inserts ?? []).filter((i) => i.look === 'file');
 
 /** { sentences, cuts, captions, effects, clips }, each { more, less, changed }, or null when nothing of these differs. */
@@ -25,7 +29,7 @@ export function newsBetween(before, after) {
   const captions = against(was, is, (c) => c.lineId);
   const news = {
     sentences: against(played(before), played(after), (l) => l.id),
-    cuts: against(cuts(before), cuts(after), (c) => c.key),
+    cuts: against(cuts(before, both), cuts(after, both), (c) => c.key),
     captions: { more: 0, less: 0, changed: captions.more + captions.less + captions.changed }, // each is one sentence whose caption reads or stands differently
     effects: against(before.editSettings?.effects, after.editSettings?.effects, (e) => e.id),
     clips: against(files(before), files(after), (i) => `${i.takeId}:${i.fromWord}`),

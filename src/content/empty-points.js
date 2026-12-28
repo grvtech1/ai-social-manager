@@ -64,6 +64,7 @@ const planOf = (plan, { lineAt, pointAt, staying, renamed }) => withLists(plan, 
   lines: (list) => list.map((l) => ({ ...l, id: lineAt(l.id), sceneId: pointAt(l.sceneId) })),
   lineChoices: renamed, leftOut: renamed, marks: renamed, cuts: renamed,
   tellings: (groups) => groups.map(renamed),
+  short: (s) => withLists(s, { out: renamed, cut: renamed }),
   pieces: (list) => list.map((p) => ({ ...p, lineIds: p.lineIds.map(lineAt) })),
 });
 

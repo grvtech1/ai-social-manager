@@ -1,6 +1,6 @@
 // Pure, validated editor commands. A gesture changes a draft only: no queue, disk or network work.
 import { z } from 'zod';
-import { decideLine, rememberKept, savedCheck, settleMarks } from './story-plan.js';
+import { decideLine, rememberKept, rememberShort, savedCheck, settleMarks } from './story-plan.js';
 import { INSERT_LOOKS, RECORDING_LIMITS, MAX_CAPTION_SHIFT, captionCueInput, effectNameSchema, effectParamsSchema, fileFitsLook, insertFileSchema, packageSchema, validatePackage } from './package-schema.js';
 import { isRecordingOrigin } from './recording-origin.js';
 import { anchorSaved, assertCuesFollow, captionNotices, followDuplicate, followLineTake, followRemoved, followSplit, settleCues } from './caption-follow.js';
@@ -39,7 +39,7 @@ export const editorCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('scene.clip'), sceneId: sid, clipStart: number.min(0).max(3600), clipEnd: number.min(0).max(3600).optional() }).strict(),
   z.object({ type: z.literal('line.decision'), lineId: sid, decision: z.enum(['drop', 'leave']).nullable() }).strict(),
   // The same for many lines at once: one step, one Undo (the first edit's "Cut them").
-  z.object({ type: z.literal('lines.decision'), lineIds: z.array(sid).min(1).max(200), decision: z.literal('drop').nullable() }).strict(),
+  z.object({ type: z.literal('lines.decision'), lineIds: z.array(sid).min(1).max(200), decision: z.literal('drop').nullable(), short: z.literal(true).optional() }).strict(),
   z.object({ type: z.literal('take.switch'), sceneId: sid, takeId: sid, start: number.min(0), end: number.min(0) }).strict(),
   z.object({ type: z.literal('line.take'), lineId: sid, takeId: sid, firstWord: z.number().int().min(0).max(12000), lastWord: z.number().int().min(0).max(12000) }).strict(),
   z.object({ type: z.literal('take.exclude'), takeId: sid, ranges: z.array(range).max(100).optional(), firstWord: z.number().int().min(0).max(12000).optional(), lastWord: z.number().int().min(0).max(12000).optional() }).strict(),
@@ -210,11 +210,12 @@ export function applyEditorCommand(project, input, context = {}) {
       break;
     }
     case 'line.decision':
-      pkg.takePlan = rememberKept(decided(pkg, plan(pkg), command.lineId, command.decision), [command.lineId], command.decision);
+      pkg.takePlan = rememberShort(rememberKept(decided(pkg, plan(pkg), command.lineId, command.decision), [command.lineId], command.decision), [command.lineId], command.decision);
       break;
     case 'lines.decision': {
       const takePlan = command.lineIds.reduce((p, lineId) => decideNamed(pkg, p, lineId, command.decision), plan(pkg));
-      pkg.takePlan = rememberKept(takePlan, command.lineIds, command.decision);
+      // Between the short version and the full one nothing is answered: what the full one asks is asked there again.
+      pkg.takePlan = rememberShort(command.short ? takePlan : rememberKept(takePlan, command.lineIds, command.decision), command.lineIds, command.decision, command.short);
       break;
     }
     case 'take.switch': {

@@ -3,6 +3,7 @@
 // their own (first-edit.worker.js). Nothing here reads the database; inputs are never changed.
 import { MIN_SCENES, crowded, fitsOneVideo, isTooLong, packageFromRecording, packageFromTakes } from './recording-package.js';
 import { firstEdit } from '../edit/first-edit.js';
+import { askedLess, shortVersion } from '../edit/short-version.js';
 import { sentencesFromWords } from '../edit/transcript-sentences.js';
 
 const TOO_LONG_TOGETHER = 'together they are too long';
@@ -42,18 +43,32 @@ function uncut(pkg, { id, words }) {
   }
 }
 
-/** The first edit of the takes that fit, as { next, left }; `answer`: what the free AI said, or null. */
-export function makeFirstEdit({ pkg, takes, answer = null }) {
+/** The first edit with its short version, as the free AI's answer makes them. */
+function editBy(answer, takes, rate) {
+  const edit = firstEdit({ takes, answer });
+  const short = shortVersion({ takes, lines: edit.lines, groups: edit.groups, answer, rate });
+  if (!short) return edit;
+  const lines = askedLess(edit.lines, short);
+  return { ...edit, lines, short: short.failed ? short : { ...short, out: short.out.filter((o) => lines[o.at].state !== 'out') } };
+}
+
+/** The first edit of the takes that fit, as { next, left }; `answer`: what the free AI said, or null; `rate`: short-version.js shortRate(). */
+export function makeFirstEdit({ pkg, takes, answer = null, rate }) {
   const fit = fitting({ pkg, takes });
   if (!fit) return uncut(pkg, takes.at(-1));
-  const made = (said) => ({ next: packageFromTakes(pkg, { takes: fit.takes, edit: said ? firstEdit({ takes: fit.takes, answer: said }) : fit.edit }), left: fit.left });
-  try {
-    return made(answer);
-  } catch (err) {
-    // With what the AI cut the points may no longer fit, where the rules' own edit does.
-    if (!answer || !isTooLong(err)) throw err;
-    return made(null);
+  const made = (edit) => ({ next: packageFromTakes(pkg, { takes: fit.takes, edit }), left: fit.left });
+  if (!answer) return made(fit.edit);
+  const edit = editBy(answer, fit.takes, rate);
+  // With what the AI cut the points may no longer fit, where the full version, or the rules' own edit, does.
+  const ways = [...(edit.short?.opens ? [edit, { ...edit, short: { ...edit.short, opens: false } }] : [edit]), fit.edit];
+  for (const way of ways.slice(0, -1)) {
+    try {
+      return made(way);
+    } catch (err) {
+      if (!isTooLong(err)) throw err;
+    }
   }
+  return made(ways.at(-1));
 }
 
 /** What to tell him when a take newer than those his lines use says some of them again; null when none does. */

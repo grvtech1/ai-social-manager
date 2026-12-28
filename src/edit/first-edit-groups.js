@@ -28,6 +28,8 @@ function samenessOf(sentences, sound) {
   return (i, j) => {
     if (Math.min(content[i].length, content[j].length) < 2) return 0;
     const held = common(content[i], content[j], weight, sound);
+    // Two words in common are a second telling only when neither says anything else.
+    if (common(content[i], content[j], () => 1, sound) < 3 && held < Math.max(mass[i], mass[j]) - 1e-6) return 0;
     return (0.7 * held) / Math.min(mass[i], mass[j]) + (0.3 * held) / Math.max(mass[i], mass[j]);
   };
 }

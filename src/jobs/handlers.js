@@ -52,7 +52,7 @@ import { canScanFaces, joinPlannedTakes, planJoins, scanTakeFaces, sweepAsrLefto
 import { holdChainStep } from '../content/record-promise.js';
 import { limitsOf, renderSettings, takePromises } from '../content/promise-limits.js';
 import { afterPlan, afterPlanChain, afterTranscribe, afterTranscribeChain, asRecordedOnError, clearAiEditWaitingReport, fileRecordingAsTake, insertAiEditWaitingReport, noteChainStopped, noteSwitchedOff, noteTranscribeFailed, pressGoesOn, renderAsRecorded, routesThroughAiEdit, SWITCHED_OFF } from '../content/recording-route.js';
-import { firstEditAhead, meaningForRecording, spellRecording, startRecordingEdit } from '../content/recording-start.js';
+import { firstEditAhead, keepsItsAnswer, meaningForRecording, spellRecording, startRecordingEdit } from '../content/recording-start.js';
 import { mustNotAsk, nextReaderOf, readerOf } from '../content/words-reader.js';
 import { kaggleFor, kaggleForOwner } from '../cloud/accounts.js';
 import { fbVersionJob } from '../content/fb-version-job.js';
@@ -392,7 +392,8 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     // The first edit of one video, asked for on its Edit screen (api-editor-first.js), whatever the setting says.
     'editor.first-edit': async ({ contentId, ai }, ctx) => {
       const settings = getSettings();
-      const answer = ai ? await meaningAsTold({ settings, contentId, all: true }, ctx) : null;
+      const answer = ai ? await meaningAsTold({ settings, contentId, all: true, again: true }, ctx) : null;
+      if (ai && !answer && keepsItsAnswer(db, contentId)) return { editReady: true, unchanged: true };
       const ahead = await firstEditAhead({ db, contentId, answer, all: true });
       return startRecordingEdit(db, contentId, ctx.log, { answer, ahead, all: true });
     },

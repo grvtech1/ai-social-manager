@@ -14,8 +14,17 @@
 .fe-acts .btn small { font-family: Mono, monospace; font-size: 13px; font-weight: 400; }
 .fe-over { font-weight: 700; }
 .fe-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin-bottom: -6px; border-top: 1.5px dashed var(--dash); font-size: var(--fs-help); color: var(--muted); }
+/* two versions of one recording: two paper tabs, the open one yellow and in front */
+.fe-vers { display: flex; gap: 6px; }
+.fe-ver { min-height: var(--ctl); padding: 0 14px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--cream); color: var(--ink2); font: inherit; cursor: pointer; }
+.fe-ver:hover { background: var(--well); }
+.fe-ver b { color: inherit; font-weight: 700; }
+.fe-ver small { font-family: Mono, monospace; font-size: 13px; white-space: nowrap; }
+.fe-ver[aria-pressed="true"] { border-color: var(--ink); background: var(--yellow); color: var(--ink); box-shadow: var(--sh-flat); transform: rotate(-1deg); }
+.fe-ver[aria-disabled="true"] { border: 1.5px dashed var(--dash); box-shadow: none; cursor: not-allowed; }
+.fe-ver[aria-disabled="true"][aria-pressed="false"] { background: var(--well); color: var(--muted); }
 /* nothing is asked: one line */
-.fe-short { gap: 6px; padding: 10px 14px 8px; }
+.fe-short, .fe-two { gap: 6px; padding: 10px 14px 8px; }
 .fe-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; color: var(--muted); font-size: var(--fs-help); }
 .fe-line h2 { margin: 0; font-size: var(--fs-body); font-weight: 900; color: var(--ink); }
 .fe-line b { color: var(--ink); }
@@ -110,7 +119,14 @@ button.fe-cut:hover::after { border-top-color: var(--ink2); }
   .edit-page:has(#e-fold.later) #e-first.stays { top: 126px; }
   .fe-slip { gap: 7px; margin-top: 4px; padding: 11px 12px 10px; }
   .fe-q { gap: 8px; padding-top: 7px; }
-  .fe-short { padding: 12px 12px 8px; }
+  .fe-short, .fe-two { padding: 12px 12px 8px; }
+  /* the two tabs share the row beside the name, each length under its word */
+  .fe-line h2 { white-space: nowrap; }
+  .fe-line:has(.fe-vers) { column-gap: 10px; }
+  .fe-vers { flex: 1 1 200px; }
+  .fe-ver { flex: 1 1 0; padding: 4px 6px; }
+  .fe-ver small { display: block; }
+  .fe-why { flex: 1 1 100px; }
   .fe-q p { flex-basis: 100%; }
   .fe-acts { width: 100%; }
   .fe-acts .btn { flex: 1 1 130px; justify-content: center; gap: 5px; padding: 0 6px; font-size: 15px; }

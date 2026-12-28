@@ -41,6 +41,18 @@ test('a lost answer: it may still be being made', async () => {
   assert.equal((await press({ job: lost })).error, says);
 });
 
+test('asked for the short version and still made by rules alone: said in one line, and he can press again', async () => {
+  const said = async (after) => {
+    let firstEdit = { takes: 2, ai: 'google', short: true };
+    const state = () => ({ s: { ...S, raw: { editor: { firstEdit } } } });
+    const offer = createOffer({ make: { start: async () => ({ job: { id: 'j1' } }), job: async () => ({ status: 'succeeded' }), done: async () => { firstEdit = after; } }, state, draw() {}, signal: { aborted: false }, timers });
+    await offer.press(true);
+    return offer.state().note;
+  };
+  assert.match(await said({ takes: 2, ai: 'google', short: true }), /^The AI gave no clear answer\. This is still the full version\./);
+  assert.equal(await said(null), '');
+});
+
 test('one lost look is only tried again', async () => {
   let n = 0;
   assert.equal((await press({ job: () => { n += 1; return n === 1 ? lost() : Promise.resolve({ status: 'succeeded' }); } })).opened, 1);

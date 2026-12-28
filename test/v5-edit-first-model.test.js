@@ -14,6 +14,7 @@ import { outText, slipView } from '../public/v5/features/edit/first.view.js';
 import { countOf } from '../public/v5/features/edit/doc.view.js';
 import { ANSWER, TAKES, editorTakes, firstPackage, takesAnswer } from './v5-edit-first-fixture.js';
 import { freshDb, settingsFor } from './helpers.js';
+import { take } from './first-edit-helpers.js';
 
 /** The screen's reading of a package: { doc, model, s }. */
 function screen(pkg, takes = TAKES) {
@@ -182,14 +183,14 @@ test('one take: said so when something was cut or asked, today\'s screen when no
   const asked = screen(firstPackage({ takes: one, answer: ANSWER.slice(0, n) }), one).model;
   assert.equal(asked.takes, 1);
   assert.equal(asked.questions[0].kind, 'again');
-  const clean = [{ id: 't1', words: TAKES[2].words }];
-  assert.equal(screen(firstPackage({ takes: clean, answer: TAKES[2] && Array(14).fill({ use: true, reason: null, sameAs: null }) }), clean).model?.nothing ?? null, null);
+  const clean = [take('t1', ['Third you must look at the light', 'In winter they need water only once a week', 'Write the day on a small piece of tape'])];
+  assert.equal(screen(firstPackage({ takes: clean, answer: Array(3).fill({ use: true, reason: null, sameAs: null }) }), clean).model, null);
 });
 
 test('rules only, nothing found, and a video over three minutes', () => {
   const rules = screen(firstPackage({ answer: null })).model;
   assert.equal(rules.byRules, true);
-  assert.deepEqual(rules.questions, []);
+  assert.deepEqual(rules.questions.map((q) => q.ids.length), [1], 'one line is nearly said again: that is asked without the AI too');
   const plan = { ...PKG.takePlan, cuts: undefined, marks: undefined, lines: PKG.takePlan.lines.map((l) => ({ ...l, status: 'kept' })) };
   const same = screen({ ...PKG, takePlan: plan });
   assert.equal(same.model.nothing, false, 'long pauses are out: that is not nothing');

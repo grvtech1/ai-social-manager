@@ -66,7 +66,7 @@ test('what nobody understood is a line at its place in the text: out of the vide
 });
 
 test('a dropped sentence keeps the place where it was said, not where the same words were said better', () => {
-  const takes = [take('a', [`तो ${BILL}`, HELLO, CARE]), take('b', [BILL, MONEY, END, ASIDE, 'kal subah phir se kaam'])];
+  const takes = [take('a', [`haan, ${BILL}`, HELLO, CARE]), take('b', [BILL, MONEY, END, ASIDE, 'kal subah phir se kaam'])];
   const { plan } = built(takes);
   const [gone] = plan.lines.filter((l) => l.status === 'dropped');
   assert.equal(gone.takeId, 'a');

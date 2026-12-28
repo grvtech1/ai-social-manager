@@ -183,7 +183,7 @@ export function estimateCallUsd(settings, { system, user, task, effort }) {
 
 function cachedAnswer(call, leg, model, cacheKey) {
   const { db, settings, schema, task, jobId, contentId } = call;
-  if (!settings.ai.cacheResponses) return null;
+  if (!settings.ai.cacheResponses || call.fresh) return null;
   const hit = db.get('SELECT response_json FROM ai_cache WHERE key = ?', cacheKey);
   const parsed = hit ? schema.safeParse(JSON.parse(hit.response_json)) : null;
   if (!parsed?.success) return null;
@@ -513,10 +513,10 @@ async function askMainAi({ provider, model, effort, secrets, settings, system, u
  * `now` is the clock for a leg's time budget (tests pass a fake one).
  * @returns {{data, provider, model, cached, usd, jsonRepaired?, picked?, note?}}
  */
-export async function structuredCall({ db, secrets, settings, task, system, user, schema, schemaName, effort = null, jobId = null, contentId = null, privacyClass = null, now = Date.now }) {
+export async function structuredCall({ db, secrets, settings, task, system, user, schema, schemaName, effort = null, jobId = null, contentId = null, privacyClass = null, now = Date.now, fresh = false }) {
   // Feedback text never goes to any AI; then the call's privacy class decides which free legs may get it.
   assertNoFeedbackText(system, user);
-  const call = { db, secrets, settings, task, system, user, schema, schemaName, jobId, contentId, now, privacyClass: resolvePrivacyClass({ task, privacyClass, system, user }) };
+  const call = { db, secrets, settings, task, system, user, schema, schemaName, jobId, contentId, now, fresh, privacyClass: resolvePrivacyClass({ task, privacyClass, system, user }) };
   const { provider, model } = describeProvider(settings);
 
   // Explicit local mode takes priority over per-task cloud picks and fallback chains.
@@ -551,7 +551,7 @@ export async function structuredCall({ db, secrets, settings, task, system, user
   const useEffort = effort ?? settings.ai.anthropic.effort;
   const cacheKey = sha256(canonicalJson({ provider, model, effort: useEffort, system, user, schemaName }));
 
-  if (settings.ai.cacheResponses) {
+  if (settings.ai.cacheResponses && !fresh) {
     const hit = db.get('SELECT response_json FROM ai_cache WHERE key = ?', cacheKey);
     if (hit) {
       const parsed = schema.safeParse(JSON.parse(hit.response_json));

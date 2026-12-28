@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { alike, ear } from '../src/edit/ear.js';
 
 test('one word in three spellings has one key and counts as the same word', () => {
-  for (const [a, b, c] of [['jhoothi', 'झूठी', 'jhuthi'], ['mahine', 'maheene', 'महीने'], ['kitaab', 'kitab', 'किताब']]) {
+  for (const [a, b, c] of [['jhoothi', 'झूठी', 'jhuthi'], ['mahine', 'maheene', 'महीने'], ['kitaab', 'kitab', 'किताब'], ['accha', 'achha', 'अच्छा']]) {
     assert.equal(ear(a).key, ear(b).key, `${a} ${b}`);
     assert.equal(ear(a).key, ear(c).key, `${a} ${c}`);
     assert.ok(alike(a, b) >= 0.8, `${a} ${b}: ${alike(a, b)}`);
