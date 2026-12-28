@@ -16,15 +16,22 @@ const RESULT = 3;
 const SLIP = '#e-opening';
 const on = (name) => `${SLIP} [data-opening="${name}"]`;
 
-/** One heard recording with its real file, before the server starts. */
+/** A video from these takes with their real files, before the server starts. */
+async function recorded(db, takes) {
+  const said = takes.map((list) => saidAs(sentences(list, 1.2)));
+  const files = [];
+  for (const s of said) files.push(await takeFile(s));
+  const { id } = recordedVideo(said, { db, files });
+  return { id, takes: takesOf(db, id).map((t) => ({ id: t.id, words: savedTranscript(t).words })) };
+}
 async function prepare(db) {
-  const said = saidAs(sentences(TALK, 1.2));
-  const video = recordedVideo([said], { db, files: [await takeFile(said)] });
-  return { id: video.id, words: savedTranscript(takesOf(db, video.id)[0]).words };
+  const one = await recorded(db, [TALK]);
+  const two = await recorded(db, [TALK.slice(0, 3), TALK.slice(3)]);
+  return { id: one.id, words: one.takes[0].words, two };
 }
 
 test('other openings with the real server: heard, used, a word of the moved sentence cut, undone, and his own sentence', { skip: skip || (!locateFfmpeg() && 'no ffmpeg'), timeout: 300_000 }, async (t) => {
-  const { seed: { id, words }, page, db } = await startKit(t, { prepare });
+  const { seed: { id, words, two }, page, db } = await startKit(t, { prepare });
   const { evalJs } = page;
   const text = (sel) => evalJs(`(document.querySelector(${JSON.stringify(sel)})?.innerText ?? '').replace(/\\s+/g, ' ').trim()`);
   const until = async (js, what, ms = 25_000) => { for (let n = 0; n < ms / 50; n += 1) { if (await evalJs(`Boolean(${js})`)) return; await sleep(50); } assert.fail(`${what}: ${await text(SLIP)} / ${await text('#e-top')}`); };
@@ -113,6 +120,32 @@ test('other openings with the real server: heard, used, a word of the moved sent
     await key(page, 'Escape');
     assert.equal(await text(SLIP), '');
     assert.equal(await sideways(page), 0);
+  });
+  await t.test('a video of two takes: the sentence of the second one is heard first, used, and taken back', async () => {
+    await page.go(`#/edit/${two.id}`, 'document.querySelector("#e-video")?.readyState >= 1 && document.querySelector("#e-op-open")');
+    await sleep(1000);
+    const old = await lines();
+    const { roll } = await evalJs(`fetch('/api/content/${two.id}/takes').then((r) => r.json()).then((r) => r.data)`);
+    const take = two.takes.find((x) => /yeh/i.test(x.words[0].text));
+    const from = roll.takes.find((x) => x.id === take.id).from + take.words[0].start; // in the joined light copies
+    await click(page, '#e-op-open');
+    await until(`document.querySelector('${on('hear:result')}')`, 'the openings');
+    await click(page, on('hear:result'));
+    await plays();
+    const at = await now();
+    assert.ok(at > from - 0.4 && at < from + 1.6, `it starts at ${at}, the sentence is at ${from}`);
+    await sleep(600);
+    await shot(page, 'real-1280-two-takes');
+    assert.match(await evalJs('document.querySelector("#e-cap").textContent'), /yeh|dekho|poora|hisaab/i);
+    await until('document.querySelector("#e-video").paused', 'it ends by itself');
+    await click(page, on('use:result'));
+    await until('document.querySelector("#e-op-done")', 'used');
+    await sleep(600);
+    assert.match((await lines())[0], /^yeh dekho/i);
+    assert.match((await lines())[1], /^namaste/i);
+    await click(page, '#e-undo');
+    await sleep(700);
+    assert.deepEqual(await lines(), old);
   });
   await page.guards(1280);
 });
