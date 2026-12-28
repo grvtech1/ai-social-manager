@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, settingsFor } from './helpers.js';
 import { PRIOR_TRIALS, pBetter, videoValues } from '../src/analytics/bayes.js';
-import { analyzeExperiment, createExperiment } from '../src/analytics/learning.js';
+import { analyzeExperiment, compareSides, createExperiment, dashboardSummary } from '../src/analytics/learning.js';
 import { addVersion, createContentItem } from '../src/content/store.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
@@ -95,4 +95,51 @@ test('an experiment: the variant likely better is named with how likely; a skip 
   } finally {
     db.close();
   }
+});
+
+test('a new experiment takes exactly two different sides', () => {
+  const db = freshDb();
+  const make = (variants) => createExperiment(db, { name: 'Sides', hypothesis: 'x', variable: 'duration', variants, primary_metric: 'avg_view_pct' });
+  for (const variants of [['a'], ['a', 'b', 'c'], ['a', ' a '], ['a', ''], 'a,b']) assert.throws(() => make(variants), /exactly two different sides/, JSON.stringify(variants));
+  assert.equal(make([' short ', 'long']).variants_json, '["short","long"]');
+});
+
+const orders = (xs) => (xs.length < 2 ? [xs] : xs.flatMap((x, i) => orders(xs.filter((_, j) => j !== i)).map((rest) => [x, ...rest])));
+const sided = (variant, views) => views.map((v) => ({ platform: 'youtube', series: 's', experiment: { variant }, calc: {}, raw: { views: v } }));
+const compare = (posts, variants) => compareSides(posts, { variants, need: 5, atHours: 72, metricOn: () => 'views' }).youtube;
+
+test('three or four sides: each side keeps its own number, no leader and no percentage, whatever the order', () => {
+  const posts = [...sided('A', [90, 90, 90, 90, 90]), ...sided('B', [180, 180, 180, 180, 180]), ...sided('C', [400, 400, 400, 400, 400]), ...sided('D', [10, 10])];
+  for (const variants of [...orders(['A', 'B', 'C']), ...orders(['A', 'B', 'C', 'D'])]) {
+    const r = compare(posts, variants);
+    const median = Object.fromEntries(r.arms.map((a) => [a.variant, a.median]));
+    assert.deepEqual([median.A, median.B, median.C], [90, 180, 400]);
+    assert.deepEqual([r.verdict.label, r.pBetter, r.interval], ['many_sides', null, null]);
+    assert.doesNotMatch(r.verdict.text, /%|likely/);
+    assert.match(r.verdict.text, new RegExp(`${variants.length} sides`));
+  }
+});
+
+test('two sides: written the other way round, the same side leads with the same chance and the same interval', () => {
+  let seed = 11;
+  const next = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (let round = 0; round < 25; round += 1) {
+    const some = (n, base) => Array.from({ length: n }, () => Math.round(base * (0.5 + next())));
+    const posts = [...sided('A', some(5 + (round % 3), 100)), ...sided('B', some(6, 100 + round * 6))];
+    const [ab, ba] = [compare(posts, ['A', 'B']), compare(posts, ['B', 'A'])];
+    assert.equal(ba.verdict.label, ab.verdict.label);
+    assert.ok(Math.abs(ab.pBetter + ba.pBetter - 1) < 1e-9, `${ab.pBetter} and ${ba.pBetter}`);
+    assert.deepEqual([ba.interval.low, ba.interval.high, ba.interval.point], [-ab.interval.high, -ab.interval.low, -ab.interval.point].map((x) => x + 0));
+  }
+});
+
+test('a result kept by an older version for three sides is told without its leader; the row itself stays as it was', () => {
+  const db = freshDb();
+  const arms = ['A', 'B', 'C'].map((variant, i) => ({ variant, n: 5, median: 90 * (i + 1) }));
+  const old = JSON.stringify({ metric: 'views', platforms: { youtube: { metric: 'views', arms, interval: { low: 1, high: 2, point: 1 }, pBetter: 1, verdict: { label: 'directional', text: '"B" is likely better on views: 100% likely' }, confounders: [] } } });
+  db.run(`INSERT INTO experiments (id, name, hypothesis, variable, variants_json, primary_metric, compare_at_hours, min_posts_per_arm, status, result_json, created_at, updated_at)
+    VALUES ('exp_3', 'Three', 'x', 'duration', '["A","B","C"]', 'views', 72, 4, 'stopped', ?, ?, ?)`, old, nowIso(), nowIso());
+  const { youtube } = dashboardSummary(db, settingsFor(db)).experiments[0].result.platforms;
+  assert.deepEqual([youtube.verdict.label, youtube.pBetter, youtube.interval, youtube.arms.length], ['many_sides', null, null, 3]);
+  assert.equal(db.get('SELECT result_json FROM experiments').result_json, old);
 });

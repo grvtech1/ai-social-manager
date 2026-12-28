@@ -192,7 +192,7 @@ export async function render(el, rest = [], params = {}) {
           ${e.result && !Object.keys(e.result.platforms).length ? html`<p class="small muted">No published posts in this experiment yet (analysed ${fmtDate(e.result.analyzedAt)}).</p>` : ''}</div>`)}
         <div class="card"><h2>New experiment</h2><form id="exp-form" class="grid g2">
           ${field({ label: 'Name', name: 'name' })}${field({ label: 'Variable (one only)', name: 'variable', type: 'select', options: ['hook_angle', 'duration', 'cta_type', 'posting_time', 'caption_density', 'opening_visual', 'demo_vs_explanation', 'narration_pace', 'title_style', 'series'] })}
-          ${field({ label: 'Hypothesis (write it before posting)', name: 'hypothesis', type: 'textarea' })}${field({ label: 'Variants (comma separated)', name: 'variants', attrs: 'data-type="csv"' })}
+          ${field({ label: 'Hypothesis (write it before posting)', name: 'hypothesis', type: 'textarea' })}${field({ label: 'Two variants (comma between them)', name: 'variants', attrs: 'data-type="csv"' })}
           ${field({ label: 'Primary metric', name: 'primary_metric', type: 'select', options: ['avg_view_pct', 'engaged_view_rate', 'shares_per_1k_views', 'shares_per_1k_reach', 'saved_per_1k_reach', 'follows_per_1k_reach', 'subs_per_1k_engaged', 'skip_rate'] })}
           ${field({ label: 'Compare at (hours after posting)', name: 'compare_at_hours', type: 'number', value: 72 })}${field({ label: 'Minimum posts per variant', name: 'min_posts_per_arm', type: 'number', value: 4 })}
           <div><button class="btn primary" type="submit">Create</button></div></form></div>`);

@@ -9,6 +9,7 @@ const DOUBTED = 'topic_type';
 const LIVE_MIN = 5;
 const ORDER = Object.freeze(['youtube', 'instagram', 'facebook']);
 
+const num = (x) => Number(x).toLocaleString('en-IN', { maximumFractionDigits: 1 });
 const own = (map, key) => (Object.hasOwn(map, key) ? map[key] : null);
 /** A side in words. A length side carries its seconds: "under:35". */
 export function sideName(variant) {
@@ -28,12 +29,14 @@ function measure(row) {
 function platformLine([platform, result], need, doubted) {
   const name = L.platform[platform] ?? platform;
   const arms = result.arms ?? [];
-  const counted = fill(T.counted, { platform: name, sides: arms.map((a) => fill(T.have, { side: sideName(a.variant), n: a.n })).join(', ') });
+  const many = arms.length > 2;
+  const counted = fill(T.counted, { platform: name, sides: arms.map((a) => fill(many && Number.isFinite(a.median) ? T.haveMiddle : T.have, { side: sideName(a.variant), n: a.n, middle: num(a.median) })).join(', ') });
+  if (many) return { counted, state: fill(T.manySides, { n: arms.length }), answered: null };
   const missing = need - Math.min(...arms.map((a) => a.n));
   const label = result.verdict?.label;
   if (missing > 0) return { counted, state: missing === 1 ? T.needOne : fill(T.needMany, { n: missing }), answered: null };
   if (doubted) return { counted, state: '', answered: null };
-  if (label === 'directional' && Number.isFinite(result.pBetter) && arms.length >= 2) {
+  if (label === 'directional' && Number.isFinite(result.pBetter) && arms.length === 2) {
     const leader = result.pBetter >= 0.5 ? arms[1] : arms[0];
     return { counted, state: fill(T.ahead, { platform: name, side: sideName(leader.variant) }), answered: leader.variant };
   }

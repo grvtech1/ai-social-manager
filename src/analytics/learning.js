@@ -100,6 +100,18 @@ function primaryValue(post, metric) {
   return post.calc[metric] ?? post.raw[metric];
 }
 
+// Two sides are compared; of three or more, the answer would depend on which two were written first.
+const manySides = (n) => ({ label: 'many_sides', text: `This test has ${n} sides. The app compares two at a time, so it names no leader. Look at the number of each side, or start a new test with two of them.` });
+
+/** The second side against the first: the interval of the middle values and the chance that it is better. The same draws whichever side is written first, so the order never changes the answer. */
+function comparePair(first, second, metric) {
+  if (first.variant > second.variant) {
+    const { interval, chance } = comparePair(second, first, metric);
+    return { interval: { low: 0 - interval.high, high: 0 - interval.low, point: 0 - interval.point }, chance: chance === null ? null : Math.round((1 - chance) * 1000) / 1000 };
+  }
+  return { interval: bootstrapMedianDiff(first.values, second.values), chance: pBetter(first.weighed, second.weighed, metric)?.pBetter ?? null };
+}
+
 /** Per platform: each side's videos and middle value, and what can be said. `posts` carry their side in `experiment.variant`. */
 export function compareSides(posts, { variants, need, atHours, metricOn, nameOf = (v) => v }) {
   const byPlatform = {};
@@ -120,14 +132,15 @@ export function compareSides(posts, { variants, need, atHours, metricOn, nameOf 
     let verdict;
     let interval = null;
     let chance = null;
-    if (!enough || arms.length < 2) {
+    if (arms.length > 2) {
+      verdict = manySides(arms.length);
+    } else if (!enough || arms.length < 2) {
       verdict = { label: 'insufficient', text: `Not enough posts yet (need ${need} per variant with ${metric} at ~${atHours}h; have ${arms.map((a) => `${nameOf(a.variant)}: ${Math.min(a.n, of(a.variant).length)}`).join(', ')}).` };
     } else if (unseen) {
       verdict = { label: 'insufficient', text: `Almost no views on either side (both medians under ${MIN_MEDIAN_VIEWS}): nothing to compare yet.` };
     } else {
-      interval = bootstrapMedianDiff(arms[0].values, arms[1].values);
       // How likely the second variant is better, the video as the unit (bayes.js); for a skip rate, lower is better.
-      chance = pBetter(of(arms[0].variant), of(arms[1].variant), metric)?.pBetter ?? null;
+      ({ interval, chance } = comparePair(...arms.map((a) => ({ ...a, weighed: of(a.variant) })), metric));
       const p = chance ?? 0.5;
       const leader = nameOf(p >= 0.5 ? arms[1].variant : arms[0].variant);
       const direction = lowerIsBetter(metric) ? 'lower is better' : 'higher is better';
@@ -167,14 +180,24 @@ export function analyzeExperiment(db, experimentId) {
   return result;
 }
 
+/** A stored result as it is told: an older version named a leader of three sides by the order they were written in. The row stays as it is. */
+export function storedResult(row) {
+  const result = parseJson(row.result_json, null);
+  if (!result) return null;
+  const told = Object.entries(result.platforms ?? {}).map(([platform, p]) => [platform, p.arms?.length > 2 ? { ...p, interval: null, pBetter: null, verdict: manySides(p.arms.length) } : p]);
+  return { ...result, platforms: Object.fromEntries(told) };
+}
+
 export function createExperiment(db, input) {
-  const { name, hypothesis, variable, variants, primary_metric: metric, compare_at_hours: at = 72, min_posts_per_arm: asked = 4 } = input ?? {};
+  const { name, hypothesis, variable, variants: written, primary_metric: metric, compare_at_hours: at = 72, min_posts_per_arm: asked = 4 } = input ?? {};
   // At least two videos a side: one video has no spread, so nothing can be said from it (bayes.js).
   const min = Math.max(2, Math.round(Number(asked) || 4));
-  if (!name || !hypothesis || !variable || !Array.isArray(variants) || variants.length < 2) throw invalid('An experiment needs a name, a hypothesis written in advance, one variable and at least two variants');
+  if (!name || !hypothesis || !variable) throw invalid('An experiment needs a name, a hypothesis written in advance and one variable');
+  const variants = Array.isArray(written) ? written.map((v) => String(v).trim().slice(0, 40)) : [];
+  if (variants.length !== 2 || variants.includes('') || variants[0] === variants[1]) throw invalid('An experiment compares exactly two different sides. Write two, with a comma between them.');
   if (!Object.keys(CALCULATED_LABELS).includes(metric) && !['views', 'reach', 'shares', 'saved', 'follows', 'subscribersGained', 'averageViewPercentage'].includes(metric)) throw invalid('Unknown primary metric');
   const id = newId('exp');
-  db.run('INSERT INTO experiments (id, name, hypothesis, variable, variants_json, primary_metric, compare_at_hours, min_posts_per_arm, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id, String(name).slice(0, 120), String(hypothesis).slice(0, 600), String(variable).slice(0, 60), JSON.stringify(variants.slice(0, 4).map((v) => String(v).slice(0, 40))), metric, Number(at), Number(min), 'planned', nowIso(), nowIso());
+  db.run('INSERT INTO experiments (id, name, hypothesis, variable, variants_json, primary_metric, compare_at_hours, min_posts_per_arm, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id, String(name).slice(0, 120), String(hypothesis).slice(0, 600), String(variable).slice(0, 60), JSON.stringify(variants), metric, Number(at), Number(min), 'planned', nowIso(), nowIso());
   return db.get('SELECT * FROM experiments WHERE id = ?', id);
 }
 
@@ -282,7 +305,7 @@ export function dashboardSummary(db, settings) {
     // Only Instagram reports a skip rate; the opening fewest people skip comes first.
     byOpening: groupMedians(oncePerVideo(withData, 'skip_rate').filter((p) => p.opening), 'opening', 'skip_rate').reverse(),
     ranks,
-    experiments: db.all('SELECT * FROM experiments ORDER BY created_at DESC LIMIT 20').map((e) => ({ ...e, variants: parseJson(e.variants_json, []), result: parseJson(e.result_json, null) })),
+    experiments: db.all('SELECT * FROM experiments ORDER BY created_at DESC LIMIT 20').map((e) => ({ ...e, variants: parseJson(e.variants_json, []), result: storedResult(e) })),
     // `idea`: a video idea was made from this question before, so no screen offers to make a second one.
     audienceQuestions: db.all(`SELECT id, platform, author, text, published_at,
         EXISTS(SELECT 1 FROM topics t WHERE t.origin = 'audience_question' AND CASE WHEN json_valid(t.demand_json) THEN json_extract(t.demand_json, '$.commentId') END = comments.id) AS idea
