@@ -1,6 +1,6 @@
 // Learning loop: turn published results into planning weights, conservatively.
-//  - Each post gets a 0..1 score = its rank WITHIN its platform (retention 60 %,
-//    shares/saves per 1k 40 %) at the ~72 h snapshot, among the posts that have the same numbers.
+//  - Each post gets a 0..1 score = its place WITHIN its platform (retention 60 %,
+//    shares/saves per 1k 40 %) at the ~72 h snapshot. Each number is ranked among all posts that have it.
 //    Platforms are never mixed raw; Trial Reels, shown to people who do not follow him, are left out.
 //  - A series or hook angle only moves the plan once it has `minPosts` scored posts, and the
 //    effect is shrunk toward neutral (n / (n + 5)), so a lucky post cannot take over.
@@ -15,26 +15,27 @@ const MAX_DOWN = 0.6;
 
 const SPREAD = Object.freeze({ youtube: ['shares_per_1k_views'], instagram: ['saved_per_1k_reach', 'shares_per_1k_reach'] });
 
+const MIN_RANKED = 4; // with fewer posts a place says nothing
+
 /** Where v stands among the values (it is one of them), 0 to 1: equal ones share the middle of their places. */
-function rankOf(v, values) {
-  if (values.length < 2) return 0.5;
+function placeOf(v, values) {
+  if (values.length < MIN_RANKED) return 0.5;
   const below = values.filter((x) => x < v).length;
   const same = values.filter((x) => x === v).length;
-  return (below + (same - 1) / 2) / (values.length - 1);
+  return (below + same / 2) / values.length;
 }
 
-/** Score every published post with 72 h data (rank within its platform, among the posts with the same numbers). */
+/** Score every published post with 72 h data: each of its numbers by its place among all posts of the platform that have that number. */
 export function scorePosts(posts) {
   return Object.entries(SPREAD).flatMap(([platform, spreadKeys]) => {
     const read = posts.filter((p) => p.platform === platform && !p.sample && !p.trial).map((post) => {
-      const has = ['avg_view_pct', ...spreadKeys].filter((k) => Number.isFinite(post.calc[k]));
-      const spread = has.filter((k) => k !== 'avg_view_pct');
-      return { post, kind: has.join(), watched: has.includes('avg_view_pct') ? post.calc.avg_view_pct : null, spread: spread.length ? spread.reduce((sum, k) => sum + post.calc[k], 0) : null };
-    }).filter((x) => x.kind);
-    return read.map((x) => {
-      const group = read.filter((o) => o.kind === x.kind);
-      const r = x.watched === null ? null : rankOf(x.watched, group.map((o) => o.watched));
-      const s = x.spread === null ? null : rankOf(x.spread, group.map((o) => o.spread));
+      const spread = spreadKeys.filter((k) => Number.isFinite(post.calc[k]));
+      return { post, watched: post.calc.avg_view_pct, spreadOf: spread.join(), spread: spread.reduce((sum, k) => sum + post.calc[k], 0) };
+    });
+    const watched = read.map((x) => x.watched).filter(Number.isFinite);
+    return read.filter((x) => Number.isFinite(x.watched) || x.spreadOf).map((x) => {
+      const r = Number.isFinite(x.watched) ? placeOf(x.watched, watched) : null;
+      const s = x.spreadOf ? placeOf(x.spread, read.filter((o) => o.spreadOf === x.spreadOf).map((o) => o.spread)) : null;
       return { ...x.post, score: r !== null && s !== null ? 0.6 * r + 0.4 * s : r ?? s };
     });
   });
@@ -69,7 +70,7 @@ export function computeLearning(db, settings) {
     series,
     hooks,
     preferredHookAngle,
-    method: 'Rank within platform at ~72 h among posts with the same numbers (60 % retention, 40 % shares/saves per 1k); equal posts share the middle rank; Trial Reels left out; weights shrunk by n/(n+5), capped 0.6–1.5×.',
+    method: 'Place within platform at ~72 h, each number among all posts that have it (60 % retention, 40 % shares/saves per 1k); equal posts share the middle place; Trial Reels left out; weights shrunk by n/(n+5), capped 0.6–1.5×.',
   };
 }
 

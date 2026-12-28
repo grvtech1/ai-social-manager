@@ -53,7 +53,7 @@ test('learning loop: series weights need enough posts, are shrunk and capped, an
   settingsFor(db, { analytics: { minPostsForComparison: 3 } });
   updateLearning(db, settingsFor(db));
   const log = db.all('SELECT title FROM learning_log');
-  assert.ok(log.some((l) => /ai-in-30/.test(l.title)), 'clear patterns are logged as hypotheses');
+  assert.ok(log.some((l) => /prompt-before-after/.test(l.title)), 'clear patterns are logged as hypotheses');
   db.run("UPDATE learning_log SET status = 'refuted'");
   updateLearning(db, settingsFor(db));
   assert.equal(db.all("SELECT id FROM learning_log WHERE status = 'hypothesis'").length, 0, 'your verdict is never overwritten');
