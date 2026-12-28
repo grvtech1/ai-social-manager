@@ -76,6 +76,8 @@ test('cutting at his pace', { skip, timeout: 870_000 }, async (t) => {
     fs.writeFileSync(path.join(dir, `${name}-${size[0]}.png`), Buffer.from(image.data, 'base64'));
   };
   const open = async (id, now = SIZES.window) => {
+    // the server has his last change before the page has its answer: until then the browser would ask before it leaves, and wait for ever
+    await page.wait("window.dispatchEvent(new Event('beforeunload', { cancelable: true }))");
     size = now;
     const [width, height] = now;
     await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 });
