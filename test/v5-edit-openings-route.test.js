@@ -76,7 +76,7 @@ test('Hear it plays the first seconds of that opening with its real cuts, stops 
   assert.equal(heard[wordsOf(MOVED).length], wordsOf(0)[0]);
   assert.equal(video.paused, true);
   assert.ok(near(video.currentTime, startOf(4) + 0.2, 0.01), `it stands at ${video.currentTime} again`);
-  assert.doesNotMatch(plain(slip(page)), /You hear/);
+  assert.doesNotMatch(plain(slip(page)), /You hear|It is ready/);
   assert.equal(page.writes.length, writes);
   await page.click({}, { id: 'e-vplay' });
   assert.ok(near(video.currentTime, startOf(4) + 0.2, 0.05), 'Play goes on with his whole video there');
@@ -336,6 +336,24 @@ test('a plan that was not sent is asked for when he presses Hear it, once, and t
   await press(page, 'hear:result');
   await press(page, 'hear:result');
   assert.equal(page.asked().length, 2, 'it is there now');
+});
+
+test('the plan comes so late that the browser does not let it sound: it says so, and the next press plays', async (t) => {
+  const page = await opened(t, { answer: (state, line, key) => { const a = answerFor(state.pkg, state.rev, { line }); return key ? a : { ...a, openings: a.openings.map((o) => ({ ...o, plan: null })) }; } });
+  await press(page, 'open');
+  const { play } = page.video;
+  page.video.play = () => Promise.reject(new Error('NotAllowedError'));
+  await press(page, 'hear:result');
+  assert.equal(page.video.paused, true);
+  assert.match(plain(slip(page)), /It is ready. Press Hear it once more./);
+  assert.equal(await says(page), O.ready);
+  assert.match(strip(page, 'result'), />Hear it</);
+  page.video.play = play;
+  await press(page, 'hear:result');
+  assert.equal(page.video.paused, false);
+  assert.doesNotMatch(plain(slip(page)), /It is ready/);
+  await press(page, 'hear:result');
+  assert.doesNotMatch(plain(slip(page)), /It is ready/, 'he stopped it himself');
 });
 
 test('a plan that comes after he closed the slip plays nothing', async (t) => {

@@ -25,6 +25,7 @@ export function createOpenings({ root, state, ask, run, send, why, only, player,
   let back = null; // where his video stood before
   let turn = null; // the question about the openings that is on its way
   let making = null; // the question for one plan that is on its way: he can hear an opening while his sentence is looked at
+  let starts = null; // the second at which what he hears starts: when it ends there by itself, the browser did not let it play
   let shut = null; // the edit (its rev) that can have no other opening: his first edit is not made
   let drawn = { slot: null, markup: '' };
 
@@ -60,7 +61,7 @@ export function createOpenings({ root, state, ask, run, send, why, only, player,
     onMarks();
     onChange();
   }
-  const quiet = () => { if (playing()) { player.stop(); only.release(); } };
+  const quiet = () => { starts = null; if (playing()) { player.stop(); only.release(); } };
   function leave() { quiet(); turn = making = null; ui = CLOSED; $('.edit-page')?.classList?.toggle('oppick', false); }
 
   /** The openings of the draft as it stands, once his changes before this are saved. */
@@ -137,7 +138,9 @@ export function createOpenings({ root, state, ask, run, send, why, only, player,
     trial = clock;
     making = null;
     ui = { ...ui, last: key, note: '', getting: '' };
-    only.startParts(KEY + name, partsBetween(clock.pieces, at.from, at.to));
+    const parts = partsBetween(clock.pieces, at.from, at.to);
+    starts = parts[0]?.from ?? null;
+    only.startParts(KEY + name, parts);
     tell(nowLine(shown()));
   }
 
@@ -192,9 +195,11 @@ export function createOpenings({ root, state, ask, run, send, why, only, player,
     playing() {
       if (!trial) return;
       const t = back;
+      const silent = !playing() && starts !== null && Math.abs(player.now() - starts) < 0.05;
       if (!playing()) [trial, back] = [null, null];
       onHeard();
-      if (!trial) player.seek(t);
+      if (!trial) { starts = null; player.seek(t); }
+      if (silent) { ui = { ...ui, note: O.ready, last: null }; tell(O.ready); }
       draw();
     },
     /** A press on the slip or its way in, or on a sentence while he chooses one: true when it was used. */

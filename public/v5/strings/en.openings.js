@@ -19,6 +19,7 @@ export const OPENINGS = Object.freeze({
   }),
   hear: 'Hear it',
   getting: 'Getting it ready',
+  ready: 'It is ready. Press Hear it once more.',
   stop: 'Stop',
   left: 'Hear the place it leaves',
   use: 'Use this opening',
