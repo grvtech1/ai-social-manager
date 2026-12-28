@@ -43,16 +43,17 @@ function numbersStay(doc, plan) {
 function questionsOf(doc, plan, rate) {
   const asked = askedLines(doc, plan);
   const groups = [
+    { kind: 'unheard', list: doc.lines.filter((l) => l.missed === 'open').map((line) => ({ line })) }, // what is missing comes before what is too much
     ...['again', 'side'].map((kind) => ({ kind, list: asked.filter((a) => a.ask === kind) })),
     ...asked.filter((a) => a.ask === 'fact').map((a) => ({ kind: 'fact', list: [a] })),
   ].filter((g) => g.list.length);
   return groups.slice(0, AT_ONCE).map(({ kind, list }) => {
     const lines = list.map((a) => a.line).sort((a, b) => a.k - b.k);
-    const out = new Set(lines.map((l) => l.k));
+    const these = new Set(lines.map((l) => l.k));
     return {
       kind, ids: lines.map((l) => l.id), n: lines.length,
       hear: total(lines.map((l) => secondsOf(doc, l))) / HEAR_RATE,
-      left: lengthWhen(doc, rate, (w, line) => w.kept && !out.has(line.k)),
+      left: lengthWhen(doc, rate, (w, line) => (kind === 'unheard' ? w.kept || these.has(line.k) : w.kept && !these.has(line.k))),
       ...(kind === 'again' ? { numbers: numbersStay(doc, plan) } : {}),
       ...(kind === 'fact' ? { facts: list[0].mark.facts ?? [], text: textOf(doc, lines[0]) } : {}),
     };
@@ -68,8 +69,8 @@ const reasons = (plan) => new Map([...(plan.marks ?? []).map((m) => [m.lineId, m
 function scissorsOf(doc, plan) {
   const why = reasons(plan);
   return doc.lines.reduce((out, line) => {
-    if (line.kind === 'kept') return [...out, null];
-    const row = { k: line.k, id: line.id, text: textOf(doc, line), seconds: secondsOf(doc, line), why: line.kind === 'retake' ? 'unused' : why.get(line.id) ?? 'you' };
+    if (line.kind === 'kept' || line.missed === 'open') return [...out, null];
+    const row = { k: line.k, id: line.id, text: textOf(doc, line), seconds: secondsOf(doc, line), why: line.kind === 'retake' ? 'unused' : line.missed ? 'you' : why.get(line.id) ?? 'you' };
     const open = out.at(-1);
     return open ? [...out.slice(0, -1), [...open, row]] : [...out, [row]];
   }, []).filter(Boolean).map((lines) => ({ key: lines[0].k, n: lines.length, seconds: total(lines.map((l) => l.seconds)), lines }));
@@ -139,5 +140,5 @@ export const everythingBack = (plan) => answerCommands({ keep: [...new Set([...(
 /** How many asked lines are not the same line any more (their words changed elsewhere), so they are asked no longer. */
 export const lostMarks = (before, after) => {
   const still = new Set((after?.marks ?? []).map((m) => m.lineId));
-  return (before?.marks ?? []).filter((m) => !m.kept && !still.has(m.lineId)).length;
+  return (before?.marks ?? []).filter((m) => !m.kept && !m.cut && !still.has(m.lineId)).length;
 };

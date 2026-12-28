@@ -2,7 +2,8 @@
 // lines, words, pause chips and inserts out, and the editor command a click sends (words.cut, line.decision, insert.*).
 // The rules mirror the server's (src/content/edit-words.js, edit-inserts.js, src/edit/fillers.js findPauses); the server
 // checks every command again, so these only decide what to send and what to show.
-import { STRINGS } from '../../strings/en.js';
+import { STRINGS, fmt } from '../../strings/en.js';
+import { FIRST } from '../../strings/en.first.js';
 import { effectsOfDoc, effectsOnLine, elsewhereOfDoc } from './fx.model.js';
 
 const E = STRINGS.edit;
@@ -35,12 +36,17 @@ const takeLines = (plan, takeId) => (plan?.lines ?? [])
   .filter((l) => l.takeId === takeId && (l.status === 'kept' || l.status === 'dropped') && l.end > l.start)
   .sort((a, b) => a.start - b.start);
 
-/** Lines with their word indices; words in no line are grouped into "retake, not used" lines between them. */
+/** Speech nobody understood (`unheard` in the transcript, src/edit/unheard.js), as the screen says it. */
+const missedText = (w) => { const n = Math.max(1, Math.round(w.end - w.start)); return n === 1 ? FIRST.missedOne : fmt(FIRST.missed, { n }); };
+/** Its line is 'kept', 'open' (out, and still asked about) or 'out'. */
+const missedOf = (l, plan) => (l.kind === 'kept' ? 'kept' : (plan?.marks ?? []).some((m) => m.lineId === l.id && m.ask === 'unheard' && !m.cut) ? 'open' : 'out');
+
+/** Lines with their word indices; words in no line are grouped into "retake, not used" lines between them, speech nobody understood apart. */
 function groupLines(words, lines) {
   const out = words.reduce((acc, w, i) => {
     const inVideo = lines.findIndex((l) => l.status === 'kept' && insideLine(w, l)); // before one that is out: a sentence may play another one's telling
     const li = inVideo < 0 ? lines.findIndex((l) => insideLine(w, l)) : inVideo;
-    const key = li < 0 ? 'retake' : `line:${li}`;
+    const key = li >= 0 ? `line:${li}` : w.unheard ? `missed:${i}` : 'retake';
     const last = acc.at(-1);
     if (last && last.key === key) return [...acc.slice(0, -1), { ...last, words: [...last.words, i] }];
     const l = li < 0 ? null : lines[li];
@@ -63,7 +69,7 @@ const speedRangesOf = (plan, takeId) => (plan?.speedRanges ?? []).filter((r) => 
 
 /**
  * { pkg, take: { id, words: [{ text, start, end }] } | null, rules: { long, keep } } -> the frozen document:
- * { takeId, words: [{ i, text, start, end, cut, kept, line, insert, speed (its part's own speed, or null), part (which speed range it is in, or null) }], lines: [{ k, id, kind: 'kept'|'dropped'|'retake', words }],
+ * { takeId, words: [{ i, text, start, end, cut, kept, line, insert, speed (its part's own speed, or null), part (which speed range it is in, or null), unheard? }], lines: [{ k, id, kind: 'kept'|'dropped'|'retake', words, missed? }],
  *   pauses: [{ afterWord, seconds, saved }], inserts: [{ n, ...insert, allCut }], cutRanges, counts: { all, cuts, inserts }, stale, rules }.
  */
 export function buildDoc({ pkg, take, rules }) {
@@ -81,13 +87,13 @@ export function buildDoc({ pkg, take, rules }) {
   // Everything that depends on the cuts (cut, kept, pause chips, all-cut inserts, the counts) is set by withCuts, here and for a predicted cut alike.
   const words = raw.map((w, i) => {
     const l = lineOf.get(i);
-    return { i, text: String(w.text ?? ''), start: Number(w.start), end: Number(w.end), cut: false, est: w.est === true /* time not measured: the server refuses to cut it */, kept: false, line: l?.k ?? -1, insert: insertOf(i), speed: speedRanges[partOf(i)]?.speed ?? null, part: partOf(i) < 0 ? null : partOf(i) };
+    return { i, text: w.unheard ? missedText(w) : String(w.text ?? ''), ...(w.unheard ? { unheard: true } : {}), start: Number(w.start), end: Number(w.end), cut: false, est: w.est === true /* time not measured: the server refuses to cut it */, kept: false, line: l?.k ?? -1, insert: insertOf(i), speed: speedRanges[partOf(i)]?.speed ?? null, part: partOf(i) < 0 ? null : partOf(i) };
   });
   const stale = [...cutRanges, ...speedRanges].map((r) => [r.firstWord, r.lastWord, r.from, r.to]).concat(insertsRaw.map((x) => [x.fromWord, x.toWord, x.from, x.to]))
     .some(([a, b, f, t]) => !fits(raw, a, b, f, t));
   const base = {
     takeId, words, stale, rules,
-    lines: grouped.map((l) => ({ ...l, hasCut: false, inserts: [...new Set(l.words.map((i) => words[i].insert).filter(Boolean))] })),
+    lines: grouped.map((l) => ({ ...l, ...(l.words.every((i) => raw[i].unheard) ? { missed: missedOf(l, plan) } : {}), hasCut: false, inserts: [...new Set(l.words.map((i) => words[i].insert).filter(Boolean))] })),
     pauses: [], cutRanges: [], counts: { all: 0, cuts: 0, inserts: 0 },
     inserts: insertsRaw.map((x, k) => ({ n: k + 1, ...x, allCut: false })),
     effects: effectsOfDoc(pkg, takeId, raw.length),
@@ -136,7 +142,7 @@ export function visibleLines(doc, tab) {
 
 /** { cuts, left, seconds, inserts }: the AI pass summary's numbers (src/content/ai-edit-batch.js), read from the document, and the sentences left out whole (with their seconds). */
 export function summaryOf(doc) {
-  const out = doc.lines.filter((l) => l.kind === 'dropped' && l.words.length);
+  const out = doc.lines.filter((l) => l.kind === 'dropped' && l.words.length && l.missed !== 'open');
   const inOut = (i) => doc.lines[doc.words[i].line]?.kind === 'dropped'; // a cut inside a left-out sentence is already in its seconds
   const cutSeconds = doc.cutRanges.filter((r) => !inOut(r.firstWord)).reduce((s, r) => s + doc.words[r.lastWord].end - doc.words[r.firstWord].start, 0);
   const leftSeconds = out.reduce((s, l) => s + doc.words[l.words.at(-1)].end - doc.words[l.words[0]].start, 0);

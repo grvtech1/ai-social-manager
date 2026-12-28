@@ -176,7 +176,7 @@ export async function mount(view, route) {
   const drawDoc = () => {
     const slot = $('#e-doc');
     if (!slot) return;
-    const args = { doc, clock, takes: id, tab: ui.tab, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale, after: afterOf(), marked: ui.range ? selectionOf(doc, ui.range).words : ask.marked().length ? ask.marked() : part.marked().length ? part.marked() : ov.chosen(), fxNotes: fx.notes(), over: ov.marks(), caps: cs.slips(), loose: first.asking() ? {} : loose.slips(), first: first.text(), suggest: !s.approved && !s.draft.stale };
+    const args = { doc, clock, takes: id, tab: ui.tab, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale, after: afterOf(), marked: ui.range ? selectionOf(doc, ui.range).words : ask.marked().length ? ask.marked() : part.marked().length ? part.marked() : ov.chosen(), fxNotes: fx.notes(), over: ov.marks(), caps: cs.slips(), loose: first.asking() ? {} : loose.slips(), first: first.text(), hear: first.hearing(), suggest: !s.approved && !s.draft.stale };
     const ops = docDrawn?.slot === slot ? diffDocView(docDrawn.args, args) : null;
     const patched = ops && applyOps(slot, ops);
     if (patched) { if (docDrawn.rev !== s.draft.rev) lineActions.draw(); } // the sentence tools keep their own history and lock: the draft moved on
@@ -743,7 +743,7 @@ export async function mount(view, route) {
       return;
     }
     if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && !ev.target.closest?.('#e-fx, #e-ov, #e-cs, #e-changes, #e-ask')) {
-      const lines = visibleLines(doc, ui.tab).filter((l) => l.kind === 'kept' || (l.kind === 'dropped' && !first.model())); // a first edit's lines that are out stand folded in one row
+      const lines = visibleLines(doc, ui.tab).filter((l) => l.kind === 'kept' || l.missed === 'open' || (l.kind === 'dropped' && !first.model())); // a first edit's lines that are out stand folded in one row
       if (!lines.length) return;
       ev.preventDefault();
       const at = lines.findIndex((l) => l.k === ui.focusLine);

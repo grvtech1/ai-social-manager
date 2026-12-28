@@ -142,7 +142,7 @@ export function createRoll({ pkg, takes = [], roll, files = [] }) {
   if (alone && !pieces.every((p) => ownFile(own.get(p.takeId)))) return null; // the screen of one take, as before
   const times = timesOf(pieces, alone ? new Map() : froms);
   const words = pieces.flatMap((p) => byId.get(p.takeId).words.slice(p.from, p.to + 1)
-    .map((w) => Object.freeze({ text: w.text, est: w.est, start: r3(p.at + (w.start - p.a)), end: r3(p.at + (w.end - p.a)) })));
+    .map((w) => Object.freeze({ text: w.text, est: w.est, ...(w.unheard ? { unheard: true } : {}), start: r3(p.at + (w.start - p.a)), end: r3(p.at + (w.end - p.a)) })));
   const where = new Map(order.map((ref, i) => [`${ref.takeId}:${ref.word}`, i]));
   const state = alone ? 'ready' : made;
   const fileOf = alone ? (k) => own.get(pieces[k].takeId) : null;

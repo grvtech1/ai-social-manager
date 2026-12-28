@@ -27,6 +27,12 @@ export const tellingList = (k, { n, others, hear }) => html`<div class="fe-open"
 export const keepBar = ({ key, kept, like, aside }) => html`<div class="fe-bar" data-key="${key}"><button type="button" class="btn sm" data-first="keepit" aria-pressed="${kept ? 'true' : 'false'}" aria-keyshortcuts="k">${kept ? icon('check', { small: true }) : ''}${kept ? F.kept : F.keepThis} <small class="fe-key">K</small></button>${like ? html`<p><b>${fmt(F.like, { time: like.time })}</b> "${like.text}"</p><button type="button" class="btn sm" data-first="like"${aside ? html` aria-disabled="true"` : ''}>${icon('play', { small: true })}${F.hearOne}</button>` : ''}</div>`;
 export const keptMark = () => html` <span class="fe-kept">${F.kept}</span>`;
 
+/** Listen, Keep and Cut on the line of speech nobody understood (doc.model.js `missed`). hear: 'on' | 'wait' (the preview is being made) | 'none'. A line of no plan (id null) can only be heard. */
+export function missedActs({ k, id, missed }, { text, hear, locked }) {
+  const answers = id !== null && !locked;
+  return html` <span class="fe-one">${hear === 'none' ? '' : small(`one:${k}`, F.listen, { mark: 'play', more: text, off: hear === 'wait' })}${answers && missed !== 'kept' ? small(`keep1:${k}`, F.missedKeep, { more: text }) : ''}${answers && missed !== 'out' ? small(`cut1:${k}`, F.missedCut, { more: text }) : ''}</span>`;
+}
+
 /** The small question at the end of a line; a press on it shows what he can answer about this one line. */
 export function askView(k, { kind, open, hear }) {
   return html` <button type="button" class="fe-doubt" data-first="ask:${k}" aria-expanded="${open ? 'true' : 'false'}">${F.ask[kind]}</button>${open ? html` <span class="fe-one">${hear === 'on' ? small(`one:${k}`, F.hearOne, { mark: 'play' }) : ''}${small(`cut1:${k}`, F.cutOne)}${small(`keep1:${k}`, F.keep)}</span>` : ''}`;
