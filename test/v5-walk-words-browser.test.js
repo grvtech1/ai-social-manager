@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { locateFfmpeg } from '../src/media/ffmpeg.js';
 import { SIGNED_OUT as S } from '../public/v5/strings/en.signed-out.js';
-import { click, errorJson, intercept, rectOf, skip as noBrowser, sleep, startKit, textOf, type } from './v5-ui3-browser-kit.mjs';
+import { click, errorJson, intercept, rectOf, rewrite, skip as noBrowser, sleep, startKit, textOf, type } from './v5-ui3-browser-kit.mjs';
 import { recorded } from './v5-making-browser-data.mjs';
 
 process.env.ASM_NO_WORKER = '1';
@@ -77,6 +77,20 @@ test('the walk through Edit, and a restart of the app', { skip, timeout: 600_000
     await click(page, `[data-w="${word}"]`);
     await says('.etop .saved', 'Saved in your draft');
     assert.doesNotMatch(await textOf(page, '.etop .saved'), /Could not save/);
+  });
+
+  await t.test('Check names a file that is heard again beside his own edit, next to the button that makes the video', async () => {
+    const beside = 'The app is listening to garden-2.mp4 again. Your own edit stays as it is.';
+    const more = await rewrite(page, `*/api/content/${seed.video}`, (data) => ({ ...data, making: { ...data.making, beside } }));
+    for (const size of [HIS, PHONE]) {
+      await sized(size);
+      await page.go(`#/review/${seed.video}`, "document.querySelector('.mv-sheet') !== null");
+      await says('.mv-sheet', beside);
+      await says('.mv-sheet', 'Make the video');
+      await page.guards(size[0]);
+      await shot(`6-heard-beside-${size[0]}`);
+    }
+    await more.off();
   });
 
   await t.test('the app was started again: a page says so, goes on by itself, and what he typed stays', async () => {
