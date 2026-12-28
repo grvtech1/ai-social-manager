@@ -230,7 +230,6 @@ test('his files over his words are in the finished video: on the frames of the w
     assert.ok(place(first).includes('print'));
     assert.deepEqual(place(without), place(first).map((p) => (p === 'print' ? 'above' : p)));
     const said = overWordsCheck({ db: s.db, settings: getSettings(s.db), version: currentVersion(s.db, s.item.id), render: without });
-    assert.notEqual(said.status, 'fail', said.detail);
-    assert.doesNotMatch(said.detail, /Not in this video/);
+    assert.match(said.detail, /^Not in this video: "[^"]*" \(red\.png\): the sentence is not in the video\.$/, 'only the one whose sentence is gone');
   });
 });
