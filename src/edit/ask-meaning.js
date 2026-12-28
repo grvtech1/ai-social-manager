@@ -79,8 +79,8 @@ export function within(ms, request) {
 
 /**
  * The checked answer about these sentences, or null (no free AI, no internet, too slow, a bad answer). An answer that
- * came, good or bad, is stored under a hash of the words, the model's name and the rules version: the same words are
- * never asked twice. `again`: he asks for it himself, so a bad answer that was stored is asked about once more, past every
+ * came, good or bad, is stored under a hash of the whole question (words, takes, pauses, lengths, look-alikes), who is asked and
+ * the rules version: the same question is never asked twice. `again`: he asks for it himself, so a bad answer that was stored is asked about once more, past every
  * stored answer. `anew`: also a good one that gave him no short version; it stays when nothing better comes.
  */
 export async function askMeaning({ db, secrets, settings, contentId = null, jobId = null, lines, groups, again = false, anew = false, log = () => {}, aiCall = structuredCall, timeoutMs = TIMEOUT_MS }) {
@@ -91,12 +91,13 @@ export async function askMeaning({ db, secrets, settings, contentId = null, jobI
     return null;
   }
   const { seconds } = shortRate(settings);
-  const key = sha256(canonicalJson({ rules: RULES_VERSION, seconds, model: ai.model ?? ai.source, words: lines.map((l) => l.text) }));
+  const prompt = meaningPrompt(lines, groups, seconds);
+  const key = sha256(canonicalJson({ rules: RULES_VERSION, provider: ai.source, model: ai.model, ...prompt }));
   const stored = db.get('SELECT response_json FROM ai_cache WHERE key = ?', key);
   const known = stored && parseJson(stored.response_json, null);
   if (stored && (known ? !anew : !again)) return known;
   try {
-    const request = aiCall({ db, secrets, settings: ai.settings, task: 'first_edit', ...meaningPrompt(lines, groups, seconds), schema: answerSchema, schemaName: 'first-edit.v1', jobId, contentId, fresh: again });
+    const request = aiCall({ db, secrets, settings: ai.settings, task: 'first_edit', ...prompt, schema: answerSchema, schemaName: 'first-edit.v1', jobId, contentId, fresh: again });
     const res = await within(timeoutMs, request);
     const answer = checkAnswer(res?.data, lines.length);
     if (answer || !known) db.run('INSERT OR REPLACE INTO ai_cache (key, provider, model, response_json, created_at) VALUES (?, ?, ?, ?, ?)', key, 'first-edit', ai.model, JSON.stringify(answer), nowIso());

@@ -16,12 +16,13 @@ const checked = [{ use: false, reason: 'repeat', sameAs: 1 }, { use: true, reaso
 const withKey = { has: (name) => name === 'gemini_api_key' };
 const reply = (data) => async () => ({ data: structuredClone(data), provider: 'gemini', model: 'stand-in' });
 
+/** `groups`: which sentences look alike. */
 function asking(over = {}) {
   const calls = [];
   const answer = over.aiCall ?? reply(good);
   const args = {
     db: over.db ?? freshDb(), secrets: over.secrets ?? withKey, settings: over.settings ?? defaultSettings(), contentId: null,
-    lines: over.lines ?? lines, groups: [[0, 1]], timeoutMs: over.timeoutMs,
+    lines: over.lines ?? lines, groups: over.groups ?? [[0, 1]], timeoutMs: over.timeoutMs,
     aiCall: (call) => { calls.push(call); return answer(call); },
   };
   return { calls, args, ask: () => askMeaning(args) };
@@ -95,6 +96,43 @@ test('the same words are never asked twice; other words and another model are', 
   const newer = asking({ db, settings });
   await newer.ask();
   assert.equal(newer.calls.length, 1);
+});
+
+test('the same words said in another take, at another speed, after another pause or in another group are another question', async () => {
+  const [one, two, three] = lines;
+  for (const [what, over] of [
+    ['another take', { lines: [one, { ...two, takeId: 'b' }, { ...three, start: 5, end: 6.6 }] }],
+    ['another length', { lines: [one, { ...two, end: 6 }, three] }],
+    ['another pause', { lines: [one, { ...two, start: 5, end: 6 }, three] }],
+    ['another group', { groups: [[0, 2]] }],
+  ]) {
+    const db = freshDb();
+    await asking({ db }).ask();
+    const now = asking({ db, ...over });
+    await now.ask();
+    assert.equal(now.calls.length, 1, what);
+    await now.ask();
+    assert.equal(now.calls.length, 1, `${what}: its own answer is kept too`);
+  }
+});
+
+test('the same take under another name, or some hundredths of a second away, is the same question', async () => {
+  const db = freshDb();
+  await asking({ db }).ask();
+  const renamed = asking({ db, lines: lines.map((l) => ({ ...l, takeId: `new-${l.takeId}`, start: l.start + 0.01, end: l.end + 0.01 })) });
+  assert.deepEqual(await renamed.ask(), checked);
+  assert.equal(renamed.calls.length, 0);
+});
+
+test('the same model name at another provider is another question', async () => {
+  const db = freshDb();
+  await asking({ db }).ask();
+  const settings = defaultSettings();
+  settings.aiEdit = { ...settings.aiEdit, ai: 'local' };
+  settings.ai.local = { ...settings.ai.local, model: settings.ai.fallbackModels.gemini };
+  const local = asking({ db, settings });
+  await local.ask();
+  assert.equal(local.calls.length, 1);
 });
 
 test('a bad answer is kept as no answer: the words are not asked again', async () => {
