@@ -111,6 +111,44 @@ test('Instagram refusing a Trial Reel says so plainly, with its own words and th
   }
 });
 
+/** What the publish of a Trial Reel throws when Instagram answers the container with this error. */
+async function refusedBy(error, tag) {
+  const { server, base, bodies } = await mockGraph(() => error);
+  const db = freshDb();
+  try {
+    const instagramPublish = await reelPublisher(base, tag);
+    const failed = await instagramPublish({ token: 'tok', userId: '42', version: 'v26.0', filePath: videoFile(), settings: settingsFor(db), meta: { caption: 'hi', isAiGenerated: false, trial: 'MANUAL' }, onState: async () => {} }).then(() => null, (err) => err);
+    assert.equal(bodies.length, 1, 'one try');
+    return failed;
+  } finally {
+    server.close();
+    db.close();
+  }
+}
+
+test('another final error of a Trial Reel is told as it is, and says nothing about the account', async () => {
+  const caption = await refusedBy({ message: 'The caption is too long', type: 'OAuthException', code: 100, error_subcode: 2207010 }, 'caption');
+  assert.match(caption.message, /^Instagram container creation failed: The caption is too long/);
+  assert.match(caption.hint, /shorten it/);
+  assert.equal(caption.details?.trialRefused, undefined);
+  const others = ['Invalid parameter', '(#10) Application does not have permission for this action', 'Too many hashtags', 'Trial reels cannot have collaborators', 'This music is not available in trial reels', 'Trial reels are shown to non-followers first: remove the product tags'];
+  for (const [i, message] of others.entries()) {
+    const err = await refusedBy({ message, type: 'OAuthException', code: 100 }, `other${i}`);
+    assert.equal(err.details?.trialRefused, undefined, message);
+    assert.ok(err.message.includes(message) && !/as a Trial Reel/.test(err.message), err.message);
+  }
+});
+
+test('the follower rule of Trial Reels is the account\'s own refusal, in Hindi or in English', async () => {
+  const hindi = await refusedBy({ message: 'Invalid parameter', error_user_title: 'ट्रायल रील पर पर्याप्त फ़ॉलोअर नहीं हैं', error_user_msg: 'यह Instagram अकाउंट, ट्रायल रील बनाने के लिए ...', code: 100 }, 'hindi');
+  const english = await refusedBy({ message: 'Invalid parameter', error_user_title: 'Not enough followers for trial reels', error_user_msg: 'This Instagram account cannot create trial reels yet.', code: 100 }, 'english');
+  for (const err of [hindi, english]) {
+    assert.equal(err.details?.trialRefused, true, err.message);
+    assert.match(err.message, /did not take this video as a Trial Reel: .*enough followers for Trial Reels/i);
+    assert.match(err.hint, /normal Reel/);
+  }
+});
+
 test('Publish keeps the Trial Reel choice on the Instagram post; a change of mind starts a fresh container; a wrong value is refused', async () => {
   const db = freshDb();
   try {

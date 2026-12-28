@@ -25,6 +25,13 @@ const BY_WORDS = Object.freeze([
   [/ट्रायल रील/, KNOWN.trial],
 ]);
 
+// Trial Reels and the account in one refusal: KNOWN.trial above, and Meta's own English. (No subcode of it was seen so far.)
+const TRIAL_REEL = /trial reels?/i;
+const ACCOUNT_RULE = /enough followers|\d\+? followers|followers? (count|requirement)|eligible|available (for|on|to) (this|your) (instagram )?account/i;
+
+/** Whether this English refusal says that the account has no Trial Reels, not only that something was wrong with one. */
+export const refusesTrialReels = (text) => TRIAL_REEL.test(text) && ACCOUNT_RULE.test(text);
+
 /** { text, hint, raw } for a Meta refusal: English text always; raw = the original words when they were not English. */
 export function metaInEnglish({ message, subcode, platform = 'Instagram' }) {
   const said = String(message ?? '');

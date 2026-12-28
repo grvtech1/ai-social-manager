@@ -43,12 +43,12 @@ test('LOW 2: trialRefusal includes trialReelIneligibleReason in details', async 
   assert.ok(typeof igMod._trialRefusalForTest === 'function', '_trialRefusalForTest must be exported for testing');
   const { _trialRefusalForTest } = igMod;
 
-  const inner = new IntegrationError('Foo bar reason', { retryable: false, status: 400, details: { graphCode: 123 } });
+  const inner = new IntegrationError('Trial reels are not available for this account', { retryable: false, status: 400, details: { graphCode: 123 } });
   const result = _trialRefusalForTest(inner, 'SS_PERFORMANCE');
 
   assert.equal(result.details.trialRefused, true);
   assert.ok(result.details.trialReelIneligibleReason, 'trialReelIneligibleReason must be set');
-  assert.match(result.details.trialReelIneligibleReason, /Foo bar/i, 'must contain the original reason');
+  assert.match(result.details.trialReelIneligibleReason, /not available for this account/i, 'must contain the original reason');
 });
 
 // ── LOW 3: ideas.refill quota re-queue keeps force and uses distinct key ────────

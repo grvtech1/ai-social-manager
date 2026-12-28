@@ -7,7 +7,7 @@ import { request, form, retryableStatus, madeSince } from './http.js';
 import { saveAccount } from './oauth.js';
 import { AppError, IntegrationError, MissingRequirementError } from '../core/errors.js';
 import { sleep } from '../core/util.js';
-import { metaInEnglish, VIDEO_CHECKS_HINT, withMetaRaw } from './meta-errors.js';
+import { metaInEnglish, refusesTrialReels, VIDEO_CHECKS_HINT, withMetaRaw } from './meta-errors.js';
 import { metaFields, withMetaDetails } from './meta-details.js';
 
 // Base URLs are overridable only so contract tests can point at a local mock server.
@@ -66,12 +66,12 @@ function graphError(r, what) {
 }
 
 /**
- * A Trial Reel Instagram would not make (an account without Trial Reels yet, or a refusal of the trial itself) says
- * so, with Instagram's own words and the way out, and is not tried again by itself: publishing it as a normal Reel is
- * his choice. Waiting, a token, or "send a link" problems stay as they are (they are not about the trial).
+ * A Trial Reel Instagram would not make because the account has no Trial Reels yet says so, with Instagram's own words
+ * and the way out, and is not tried again by itself: publishing it as a normal Reel is his choice. Every other error
+ * (a caption that is too long, waiting, a token, "send a link") stays as it is: it says nothing about the account.
  */
 function trialRefusal(err, trial) {
-  if (!trial || err.retryable || err.details?.needsVideoUrl || err.code === 'missing_requirement') return err;
+  if (!trial || err.retryable || !refusesTrialReels(err.message)) return err;
   return new IntegrationError(`Instagram did not take this video as a Trial Reel: ${err.message}`.slice(0, 400), {
     retryable: false, status: err.status,
     details: { ...err.details, trialRefused: true, trialReelIneligibleReason: err.message.slice(0, 200) },
