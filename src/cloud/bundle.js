@@ -11,7 +11,7 @@ import { nowIso, parseJson } from '../core/util.js';
 import { writeTar } from './tar.js';
 import { presenterMode } from '../content/presenter.js';
 import { voiceFor, STORED_NARRATION_ENGINES } from '../media/voice-engines.js';
-import { headIn } from '../media/his-place.js';
+import { headIn, scanOwnClip } from '../media/his-place.js';
 import { isNetworkPath } from '../core/safe-paths.js';
 import { ensureScreenAnalysis, screenSourcePath } from '../media/screen-analyze.js';
 import { withMarkedLines } from '../content/caption-words.js';
@@ -164,7 +164,7 @@ export function metaForCloud(metaJson, { overWords = false } = {}) {
 
 /** The notes of his clip with where his head is in it (three numbers, for his place in the frame): the scans they are read from stay on this PC. */
 export function withHead(db, pkg, row, metaJson) {
-  const head = PRESENTER_CLIPS.has(row.kind) ? headIn(db, pkg, row) : null;
+  const head = PRESENTER_CLIPS.has(row.kind) ? headIn(db, pkg, db.get('SELECT * FROM assets WHERE id = ?', row.id)) : null;
   return head ? JSON.stringify({ ...parseJson(metaJson, {}), head }) : metaJson;
 }
 
@@ -188,9 +188,9 @@ function withoutCleanCopy(metaJson) {
 
 /**
  * Pack the current version of each content item into `dir/bundle.asmjob`.
- * Returns { file, bytes, jobs: [{ contentId, versionId }], codeHash }.
+ * Returns { file, bytes, jobs: [{ contentId, versionId }], codeHash }. `scan`: for the tests.
  */
-export async function buildCloudBundle({ db, settings, contentIds, dir, batchId = null, root = paths.root }) {
+export async function buildCloudBundle({ db, settings, contentIds, dir, batchId = null, root = paths.root, scan }) {
   if (!contentIds.length) throw conflict('There is nothing to render in the cloud');
   fs.mkdirSync(dir, { recursive: true });
   const entries = [];
@@ -212,6 +212,8 @@ export async function buildCloudBundle({ db, settings, contentIds, dir, batchId 
       if (isNetworkPath(row.path)) throw new MissingRequirementError(`The file for "${row.original_name ?? row.id}" points to another computer`, 'Upload it again in Studio, then render.');
       const { asset: a, cleanPacked } = row.kind === 'screen_recording' ? await screenForCloud(db, settings, row) : { asset: row, cleanPacked: false };
       if (!a.path || !fs.existsSync(a.path)) throw new MissingRequirementError(`The file for "${a.original_name ?? a.id}" is missing on this PC`, 'Upload it again in Studio, then render.');
+      // Where his head is in a clip of his own is looked up here: the cloud has no Python that finds a face.
+      if (a.id === pkg.presenter?.assetId && PRESENTER_CLIPS.has(a.kind)) await scanOwnClip(db, pkg, { scan });
       const ext = path.extname(a.path).toLowerCase();
       // One copy per file, even when several videos of the batch use it.
       const name = `files/${a.id}${ext}`;
