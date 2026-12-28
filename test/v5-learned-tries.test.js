@@ -45,6 +45,14 @@ test('a test with three sides shows each side\'s number and names no leader, als
   }
 });
 
+test('posts left out for a missing number are said beside the counts', () => {
+  const said = (leftOut) => triesModel([row('e1', 'presenter', { instagram: { arms: arms('chehra', 5, 'ai_awaaz', 5), verdict: { label: 'no_clear_difference' }, leftOut } })], [])[0].platforms[0].counted;
+  assert.match(said(6), /6 more are not counted: a number is missing\./);
+  assert.match(said(1), /1 more is not counted: a number is missing\./);
+  assert.doesNotMatch(said(0), /not counted/);
+  assert.doesNotMatch(said(undefined), /not counted/, 'a result kept by an older version');
+});
+
 test('the topic test is never called answered, and it stands after the tests that can be trusted', () => {
   const rows = [
     row('t', 'topic_type', { youtube: { arms: arms('problem_fix', 9, 'news', 9), verdict: { label: 'directional' }, pBetter: 0.01 } }),

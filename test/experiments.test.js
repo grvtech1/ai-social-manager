@@ -143,3 +143,19 @@ test('a result kept by an older version for three sides is told without its lead
   assert.deepEqual([youtube.verdict.label, youtube.pBetter, youtube.interval, youtube.arms.length], ['many_sides', null, null, 3]);
   assert.equal(db.get('SELECT result_json FROM experiments').result_json, old);
 });
+
+test('the middle value, the count, the interval and the chance come from the same posts; those left out are counted in one sentence', () => {
+  const skips = (variant, n, rate, views) => Array.from({ length: n }, () => ({ platform: 'instagram', series: 's', experiment: { variant }, calc: { skip_rate: rate }, raw: { reels_skip_rate: rate, ...(views ? { views } : {}) } }));
+  const run = (posts) => compareSides(posts, { variants: ['A', 'B'], need: 5, atHours: 24, metricOn: () => 'skip_rate' }).instagram;
+  const r = run([...skips('A', 5, 25, 400), ...skips('A', 6, 95), ...skips('B', 5, 70, 400)]);
+  assert.deepEqual(r.arms, [{ variant: 'A', n: 5, median: 25 }, { variant: 'B', n: 5, median: 70 }], 'was: A 95 (11)');
+  assert.deepEqual(r.interval, { low: 45, high: 45, point: 45 }, 'the same side is ahead in every number');
+  assert.match(r.verdict.text, /^"A" is likely better on skip_rate/);
+  assert.equal(r.leftOut, 6);
+  assert.match(r.verdict.text, /6 posts are not counted: a number the comparison needs is missing\.$/);
+  const one = run([...skips('A', 5, 25, 400), ...skips('B', 4, 70, 400), ...skips('B', 1, 70)]);
+  assert.match(one.verdict.text, /have A: 5, B: 4\)\. 1 post is not counted: a number the comparison needs is missing\.$/);
+  const none = run([...skips('A', 5, 25, 400), ...skips('B', 5, 70, 400)]);
+  assert.deepEqual([none.leftOut, /not counted/.test(none.verdict.text)], [0, false]);
+  assert.equal(run([...skips('A', 5, 25)]).leftOut, 5, 'a platform whose posts all miss a number is told, not dropped');
+});

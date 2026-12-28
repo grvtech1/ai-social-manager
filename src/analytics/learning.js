@@ -118,15 +118,17 @@ export function compareSides(posts, { variants, need, atHours, metricOn, nameOf 
   for (const platform of PLATFORMS) {
     const on = posts.filter((p) => p.platform === platform);
     const metric = metricOn(on);
-    const arms = variants.map((v) => {
-      const values = on.filter((p) => p.experiment.variant === v).map((p) => primaryValue(p, metric)).filter((x) => Number.isFinite(x));
-      return { variant: v, n: values.length, median: median(values), values };
+    const measured = on.filter((p) => Number.isFinite(primaryValue(p, metric)));
+    if (!measured.length) continue;
+    // One list for all that is said here: the posts with every number the comparison needs (a skip rate needs its views too).
+    const usable = videoValues(measured, metric, (p) => primaryValue(p, metric));
+    const arms = variants.map((variant) => {
+      const mine = usable.filter((x) => x.post.experiment.variant === variant);
+      const values = mine.map((x) => primaryValue(x.post, metric));
+      return { variant, n: mine.length, median: median(values), values, weighed: mine.map((x) => x.value) };
     });
-    if (!arms.some((a) => a.n)) continue;
-    // The videos each variant has with every number the comparison needs (a skip rate needs its views too).
-    const valued = videoValues(on, metric, (p) => primaryValue(p, metric));
-    const of = (variant) => valued.filter((x) => x.post.experiment.variant === variant).map((x) => x.value);
-    const enough = arms.every((a) => Math.min(a.n, of(a.variant).length) >= need);
+    const leftOut = on.length - usable.length;
+    const enough = arms.every((a) => a.n >= need);
     // 0 against 1 view is a platform nobody sees, not a better kind of video.
     const unseen = metric === 'views' && arms.every((a) => !(a.median >= MIN_MEDIAN_VIEWS));
     let verdict;
@@ -135,12 +137,12 @@ export function compareSides(posts, { variants, need, atHours, metricOn, nameOf 
     if (arms.length > 2) {
       verdict = manySides(arms.length);
     } else if (!enough || arms.length < 2) {
-      verdict = { label: 'insufficient', text: `Not enough posts yet (need ${need} per variant with ${metric} at ~${atHours}h; have ${arms.map((a) => `${nameOf(a.variant)}: ${Math.min(a.n, of(a.variant).length)}`).join(', ')}).` };
+      verdict = { label: 'insufficient', text: `Not enough posts yet (need ${need} per variant with ${metric} at ~${atHours}h; have ${arms.map((a) => `${nameOf(a.variant)}: ${a.n}`).join(', ')}).` };
     } else if (unseen) {
       verdict = { label: 'insufficient', text: `Almost no views on either side (both medians under ${MIN_MEDIAN_VIEWS}): nothing to compare yet.` };
     } else {
       // How likely the second variant is better, the video as the unit (bayes.js); for a skip rate, lower is better.
-      ({ interval, chance } = comparePair(...arms.map((a) => ({ ...a, weighed: of(a.variant) })), metric));
+      ({ interval, chance } = comparePair(...arms, metric));
       const p = chance ?? 0.5;
       const leader = nameOf(p >= 0.5 ? arms[1].variant : arms[0].variant);
       const direction = lowerIsBetter(metric) ? 'lower is better' : 'higher is better';
@@ -149,8 +151,9 @@ export function compareSides(posts, { variants, need, atHours, metricOn, nameOf 
         ? { label: 'directional', text: `"${leader}" is likely better on ${metric} (${direction}): ${Math.round(Math.max(p, 1 - p) * 100)}% likely, each video counted once (${diff}). Treat as a lead to re-test, not a rule.` }
         : { label: 'no_clear_difference', text: `No clear difference: "${nameOf(arms[1].variant)}" is better with ${Math.round(p * 100)}% likelihood (${direction}; ${diff}).` };
     }
+    if (leftOut) verdict = { ...verdict, text: `${verdict.text} ${leftOut === 1 ? '1 post is' : `${leftOut} posts are`} not counted: a number the comparison needs is missing.` };
     const seriesMix = arms.map((a) => `${nameOf(a.variant)}: ${[...new Set(on.filter((p) => p.experiment.variant === a.variant).map((p) => p.series))].join('/') || '—'}`);
-    byPlatform[platform] = { metric, arms: arms.map(({ values, ...rest }) => rest), interval, pBetter: chance, verdict, confounders: [`Series per variant — ${seriesMix.join('; ')}`, 'Posting day/time and the news cycle differ between posts.', 'Platform distribution changes over time; small samples swing easily.'] };
+    byPlatform[platform] = { metric, arms: arms.map(({ values, weighed, ...rest }) => rest), leftOut, interval, pBetter: chance, verdict, confounders: [`Series per variant — ${seriesMix.join('; ')}`, 'Posting day/time and the news cycle differ between posts.', 'Platform distribution changes over time; small samples swing easily.'] };
   }
   return byPlatform;
 }

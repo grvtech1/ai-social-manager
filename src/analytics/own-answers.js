@@ -22,9 +22,9 @@ const secondsOf = (post) => {
 /** One platform of an answer. Views are shown as the middle video's (what the statistics compare), a rate as the average. */
 function platformAnswer(key, platform, result, posts) {
   const { metric, verdict } = result;
-  const on = posts.filter((p) => p.platform === platform);
-  const counted = videoValues(on, metric, (p) => valueOf(p, metric));
-  const numbersOf = (variant, read) => on.filter((p) => p.experiment.variant === variant).map(read).filter(Number.isFinite);
+  // The posts the comparison used, no others.
+  const used = videoValues(posts.filter((p) => p.platform === platform), metric, (p) => valueOf(p, metric)).map((x) => x.post);
+  const numbersOf = (variant, read) => used.filter((p) => p.experiment.variant === variant).map(read).filter(Number.isFinite);
   // For the length question the seconds watched stand beside the views, when every side has them. They never judge.
   const seconds = key === 'length' ? result.arms.map((arm) => mean(numbersOf(arm.variant, secondsOf))) : [];
   const beside = seconds.every((s) => s !== null);
@@ -33,11 +33,10 @@ function platformAnswer(key, platform, result, posts) {
     value: metric === 'views' ? arm.median : mean(numbersOf(arm.variant, (p) => valueOf(p, metric))),
     seconds: beside ? seconds[i] ?? null : null,
   }));
-  const have = result.arms.map((arm) => counted.filter((x) => x.post.experiment.variant === arm.variant).length);
-  const missing = Math.max(0, MIN_PER_SIDE - Math.min(...have));
+  const missing = Math.max(0, MIN_PER_SIDE - Math.min(...result.arms.map((arm) => arm.n)));
   const state = missing ? 'need' : ({ directional: 'ahead', no_clear_difference: 'same' })[verdict.label] ?? 'unseen';
   const leader = state === 'ahead' && Number.isFinite(result.pBetter) ? result.arms[result.pBetter >= 0.5 ? 1 : 0].variant : null;
-  return { platform, metric, arms, state, missing, leader, without: on.length - on.filter((p) => Number.isFinite(valueOf(p, metric))).length };
+  return { platform, metric, arms, state, missing, leader, without: result.leftOut };
 }
 
 /** The questions that can be asked now: a side with no video leaves its question out, unless he is watching it. */

@@ -30,7 +30,8 @@ function platformLine([platform, result], need, doubted) {
   const name = L.platform[platform] ?? platform;
   const arms = result.arms ?? [];
   const many = arms.length > 2;
-  const counted = fill(T.counted, { platform: name, sides: arms.map((a) => fill(many && Number.isFinite(a.median) ? T.haveMiddle : T.have, { side: sideName(a.variant), n: a.n, middle: num(a.median) })).join(', ') });
+  const missed = result.leftOut ? ` ${result.leftOut === 1 ? T.leftOutOne : fill(T.leftOut, { n: result.leftOut })}` : '';
+  const counted = fill(T.counted, { platform: name, sides: arms.map((a) => fill(many && Number.isFinite(a.median) ? T.haveMiddle : T.have, { side: sideName(a.variant), n: a.n, middle: num(a.median) })).join(', ') }) + missed;
   if (many) return { counted, state: fill(T.manySides, { n: arms.length }), answered: null };
   const missing = need - Math.min(...arms.map((a) => a.n));
   const label = result.verdict?.label;
