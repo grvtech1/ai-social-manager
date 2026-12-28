@@ -5,7 +5,7 @@ import { NOWORDS as W } from '../../strings/en.edit.wait.js';
 import { aiReader } from '../../core/send-truth.model.js';
 import { withOut } from '../takes/marks.model.js';
 import { goesLines } from './edit.upload.model.js';
-import { namesText, noWordsRow, noteRow } from './nowords.view.js';
+import { leftOf, namesText, noWordsRow, noteRow } from './nowords.view.js';
 
 const EVERY = 5000; // ms between looks at the job
 const BUSY = new Set(['queued', 'running', 'paused']);
@@ -17,6 +17,7 @@ export function createNoWords({ calls, id, state, draw, load, reopen, signal, ti
   let busy = false;
   let asked = false; // his press was taken, and the page does not know the job yet
   let watching = false;
+  let last = null; // the job at the last look: the time it still needs goes down while he looks
   let error = '';
   let note = null; // { text, link }: what the last press did
 
@@ -35,8 +36,12 @@ export function createNoWords({ calls, id, state, draw, load, reopen, signal, ti
     while (!signal.aborted && (!takes || jobIn(takes))) {
       await wait();
       if (!signal.aborted) takes = await calls.takes(id).catch(() => null); // a lost look is tried again
+      const now = jobIn(takes);
+      const changed = now && (now.status !== last?.status || leftOf(now.progress) !== leftOf(last.progress));
+      last = now ?? last;
+      if (changed && !signal.aborted) draw();
     }
-    watching = false; asked = false;
+    watching = false; asked = false; last = null;
     if (signal.aborted) return;
     const made = takes.jobs?.transcribe?.result ?? {};
     const anew = made.editReady && !made.unchanged;
@@ -76,7 +81,7 @@ export function createNoWords({ calls, id, state, draw, load, reopen, signal, ti
     /** The row for the notice bands; '' when there is nothing to say. */
     row() {
       const { reason = '', raw } = state() ?? {};
-      const files = noWordsRow({ info: info(), job: jobIn(raw?.takes) ?? (asked ? { status: 'queued' } : null), busy, error, goes: goesLines({ kaggle: raw?.takes?.kaggle, reader: aiReader(raw?.takes?.reader) }) });
+      const files = noWordsRow({ info: info(), job: last ?? jobIn(raw?.takes) ?? (asked ? { status: 'queued' } : null), busy, error, goes: goesLines({ kaggle: raw?.takes?.kaggle, reader: aiReader(raw?.takes?.reader) }) });
       const telling = TELLING.test(reason) ? noteRow({ text: fmt(W.stays, { telling: reason }), id, link: true }) : '';
       const rules = raw?.takes?.aiNotAsked ? noteRow({ text: W.aiNotAsked, id, link: true }) : '';
       const said = [files, telling, rules, note ? noteRow({ ...note, id }) : ''].filter((r) => String(r) !== '');

@@ -5,6 +5,7 @@ import { MAKING as M } from '../../strings/en.making.js';
 import { REMAKE } from '../../strings/en.remake.js';
 import { home } from '../../strings/en.home.js';
 import { safety } from '../../strings/en.safety.js';
+import { missingText } from '../../core/missing.model.js';
 import { doingOf } from '../home/side.model.js';
 
 const OPEN = STRINGS.review.workshop;
@@ -71,17 +72,17 @@ const OF = Object.freeze({
     const goesOn = () => ({ lines: [...(m.seconds ? [fmt(M.long, { time: spanOf(m.seconds) })] : []), M.leave], notes: notesOf(m) });
     return { rows: rowsOf(m), stop: m.stop, ...(hold ? { title: M.title.paused, lines: [hold], main: SAFETY } : goesOn()) };
   },
-  failed: (m, { plain }) => {
+  failed: (m, { plain, missing }) => {
     const step = m.steps.find((s) => s.state === 'failed');
     const why = plain(step.why);
-    return { rows: rowsOf(m), why: why ? fmt(REMAKE.why, { why }) : REMAKE.whyUnclear, go: step.id === 'check' ? { stage: 'qc', label: M.checkAgain } : { stage: 'render', label: M.makeAgain } };
+    return { lines: missing, rows: rowsOf(m), why: why ? fmt(REMAKE.why, { why }) : REMAKE.whyUnclear, go: step.id === 'check' ? { stage: 'qc', label: M.checkAgain } : { stage: 'render', label: M.makeAgain } };
   },
-  notMade: (m, { edited }) => ({ lines: [edited ? M.editSaved : M.scriptReady], go: { stage: 'render', label: M.make } }),
+  notMade: (m, { edited, missing }) => ({ lines: [edited ? M.editSaved : M.scriptReady, ...missing], go: { stage: 'render', label: M.make } }),
   needs: (m, { id }) => ({ lines: [M.needs[m.needs].line], to: null, main: { href: `#/${PLACE[m.needs]}/${id}`, label: M.needs[m.needs].button } }),
   busy: (m, { plain }) => {
     const hold = holdOf([m.work], m.paused, plain);
     const rows = [{ id: 'busy', name: home.working[doingOf({ type: m.doing })], look: LOOK[m.work.state], say: waits(m.work) ? waitText(m.work, m) : '' }];
-    return { rows, ...(hold ? { title: M.title.workPaused, lines: [hold], main: SAFETY } : { lines: [M.after] }) };
+    return { rows, ...(hold ? { title: M.title.workPaused, lines: [hold], main: SAFETY } : { lines: m.says ? [m.says, M.hearLeave] : [M.after] }) };
   },
 });
 
@@ -95,8 +96,9 @@ export function makingPage(detail, { workshop = 'make', plain = () => '' } = {})
   if (!making || making.state === 'made') return null;
   const id = encodeURIComponent(detail.item.id);
   const edited = making.steps ? making.steps[0].id === 'edit' : workshop === 'edit';
+  const missing = [missingText(detail.noWords, 'edit', { named: true })].filter(Boolean);
   const to = edited ? { href: `#/edit/${id}`, label: OPEN.edit } : { href: `#/make/${id}`, label: OPEN.make };
-  return { kind: making.state, title: M.title[making.state], edited, needs: making.needs, doing: making.doing, lines: [], rows: [], notes: [], why: '', go: null, main: null, to, stop: null, ...OF[making.state](making, { id, edited, plain }) };
+  return { kind: making.state, title: M.title[making.state], edited, needs: making.needs, doing: making.doing, hears: Boolean(making.says), lines: [], rows: [], notes: [], why: '', go: null, main: null, to, stop: null, ...OF[making.state](making, { id, edited, plain, missing }) };
 }
 
 /** The video is there while he is typing on the page: it waits for his press. */
@@ -105,7 +107,9 @@ export const READY_PAGE = Object.freeze({ kind: 'ready', title: M.title.ready, l
 /** The step bar on Check for this page: the steps before Check that happened, and the link to his edit. */
 export function barOf(page, contentId) {
   const { kind, edited } = page;
+  const toEdit = { 2: `#/edit/${encodeURIComponent(contentId)}` };
+  if (page.hears) return { done: [0, 1], links: toEdit };
   const filmed = page.needs === 'words' || page.doing?.startsWith('takes.');
   if (kind === 'needs' || (kind === 'busy' && page.doing !== 'takes.join')) return { done: page.needs === 'script' || page.doing === 'content.script' ? [] : filmed ? [0, 1] : [0], links: {} };
-  return { done: edited ? [0, 1, 2] : kind === 'making' ? [0, 1] : [0], links: edited ? { 2: `#/edit/${encodeURIComponent(contentId)}` } : {} };
+  return { done: edited ? [0, 1, 2] : kind === 'making' ? [0, 1] : [0], links: edited ? toEdit : {} };
 }

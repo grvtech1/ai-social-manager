@@ -4,7 +4,7 @@
 import { invalid } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
 import { editAiSettings } from '../ai/edit-ai.js';
-import { hasDraftSteps } from './edit-drafts.js';
+import { hasDraftSteps } from './apps-edit.js';
 import { isFirstEdit } from './recording-package.js';
 import { fromAll, isRecordingItem } from './recording-start.js';
 import { TAKE_KIND } from './takes-job.js';

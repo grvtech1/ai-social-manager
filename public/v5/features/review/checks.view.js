@@ -7,7 +7,8 @@ import { playsView } from './jump.view.js';
 const R = STRINGS.review;
 const PROBLEM_KEYS = Object.freeze(['fix', 'okNeeded', 'warn']);
 
-const checkItem = (c) => html`<li data-check="${c.id}" tabindex="-1">${c.plays?.length ? html`<span>${c.name}</span>${playsView(c)}` : c.name}</li>`;
+const wayOf = (c) => (c.to ? html`<a class="btn sm" href="${c.to.href}">${c.to.label}</a>` : c.plays?.length ? playsView(c) : '');
+const checkItem = (c) => html`<li data-check="${c.id}" tabindex="-1">${c.to || c.plays?.length ? html`<span>${c.name}</span>${wayOf(c)}` : c.name}</li>`;
 const list = (checks) => html`<ul class="rv-list">${checks.map(checkItem)}</ul>`;
 const groupOf = (m, key) => m.groups.find((g) => g.key === key);
 

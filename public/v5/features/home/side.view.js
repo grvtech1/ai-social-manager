@@ -8,9 +8,9 @@ const number = (n) => n.toLocaleString('en-IN');
 const many = (n, forms) => fmt(n === 1 ? forms.one : forms.many, { n });
 const langOf = (x) => (x.lang ? html` lang="${x.lang}"` : '');
 
-/** rows = workingOn(...); note = why the work waits (background work paused or not running), or ''; offline = the app does not answer now. */
-export function workingView(rows, note = '', { offline = false } = {}) {
-  const said = (r) => html`<b${langOf(r)}>${r.id ? r.title : W.working.shared[r.what] ?? W.working.shared.other}</b><span>${W.working[r.doing]}</span>`;
+/** rows = workingOn(...); note = why the work waits (background work paused or not running), or ''; offline = the app does not answer now; said = the video the card speaks of already. */
+export function workingView(rows, note = '', { offline = false, said: told = '' } = {}) {
+  const said = (r) => html`<b${langOf(r)}>${r.id ? r.title : W.working.shared[r.what] ?? W.working.shared.other}</b><span>${r.says && r.id !== told ? r.says : W.working[r.doing]}</span>`;
   const list = rows.length
     ? html`<ul class="work">${rows.map((r) => html`<li>${r.id ? html`<a href="#/review/${encodeURIComponent(r.id)}" data-focus="work:${r.id}">${said(r)}</a>` : said(r)}</li>`)}</ul>`
     : offline ? html`<p class="hquiet">${W.working.unknown}</p>` : '';

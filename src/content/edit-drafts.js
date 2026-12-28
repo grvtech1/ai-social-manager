@@ -121,12 +121,6 @@ function createRow(db, id, version) {
   return readRow(db, id);
 }
 
-/** Whether his editor draft of this video holds a step, done or undone: nothing is then made again over it. */
-export function hasDraftSteps(db, id) {
-  const row = db.get('SELECT commands_json FROM edit_drafts WHERE content_id = ?', id);
-  return Boolean(row) && JSON.parse(row.commands_json).length > 0;
-}
-
 /**
  * A version made outside Edit would leave his unsaved changes there behind (Edit takes no step on a draft of an older
  * version): refused while there are some. A draft that is stale already loses nothing more; an unreadable one holds nothing.

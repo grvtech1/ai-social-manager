@@ -95,6 +95,7 @@ import { planCleanup, runCleanup } from '../riso/cleanup.js';
 import { addEvidenceFromUrl } from '../research/evidence.js';
 import { createContentItem, addVersion } from '../content/store.js';
 import { screenHold } from '../content/screen-hold.js';
+import { waitingEdit } from '../content/waiting-edit.js';
 import { validatePackage } from '../content/package-schema.js';
 import { withDelivery } from '../content/delivery.js';
 import { transition } from '../content/states.js';
@@ -244,6 +245,7 @@ export async function maybeAutoApprove({ db, settings, contentId, log }) {
   const newest = latestRender(db, version.id);
   const held = newest && screenHold(db, contentId, newest);
   if (held) reasons.push(held);
+  if (waitingEdit(db, contentId)) reasons.push('your last changes in Edit are not in this video');
   const series = settings.series.find((s) => s.name === version.package.topic.series)?.id ?? item.series;
   if (!auto.allowedSeries.includes(series)) reasons.push(`series "${series}" is not in the auto-publish list`);
   if (!qc || qc.result === 'fail') reasons.push('QC has failures');

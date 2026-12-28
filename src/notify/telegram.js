@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import { createBotClient, MAX_VIDEO_BYTES, tgEscape } from './telegram-api.js';
 import { alertText, HELP_TEXT, reviewCaption, statusText } from './messages.js';
 import { approve, contentDetail, getItem, latestQc, reject } from '../content/store.js';
+import { EDIT_WAITS_CHAT, waitingEdit } from '../content/waiting-edit.js';
 import { getOps, updateOps, updateSettings } from '../core/settings.js';
 import { resumeAllowed } from '../jobs/queue.js';
 import { spendSummary } from '../core/costs.js';
@@ -335,6 +336,7 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
     try {
       const d = contentDetail(db, row.content_id);
       if (!reviewCaption(d).phoneApprovable) return answer("Some checks need the dashboard — approve in the app (on the laptop or in the phone's browser).");
+      if (waitingEdit(db, row.content_id)) return answer(EDIT_WAITS_CHAT); // his buttons stay: the same press works once nothing waits
       const acknowledged = qc.checks.filter((c) => c.status === 'warn' || c.status === 'manual').map((c) => c.id);
       // Spend every button for this version first, so a crash mid-approval can never leave a
       // live Reject button on an approved video. If approval fails, /queue sends fresh ones.

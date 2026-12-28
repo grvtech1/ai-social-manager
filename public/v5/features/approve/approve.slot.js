@@ -4,6 +4,7 @@
 // cleared and the screen loads again (it then shows the approved layout). memo = { ticks, note, minutes }: minutes is what
 // he wrote in the box that may stay empty (not a tick, so a changed video keeps it); note says how the last
 // press ended when the screen had to load again ('refused' or 'unknown'), shown once on the next drawing.
+// With a change of his that waits in Edit (detail.editWaits) both screens ask once: "Approve it as it is?". makeAgain() = "Make it again first" (Check).
 // The Post screen (UI3 D1b) also gives ask (a question before anything is sent; the Review screen sends on the one press, as before),
 // blocked() (the sentence why nothing may be sent now, or '') and onBusy(true/false) around the request and the reading after it.
 //   refused: the app said no (409, 422, any 4xx). The screen loads again; if that dropped his ticks the video changed under
@@ -23,29 +24,30 @@ const unknownEnd = (err) => err?.code === 'offline' || err?.code === 'timeout' |
 function handleOf(el) {
   if (!el?.hasAttribute) return '';
   for (const a of ['data-box', 'data-screen']) if (el.hasAttribute(a)) return `[${a}="${CSS.escape(el.getAttribute(a))}"]`;
-  for (const a of ['data-accept', 'data-ask', 'data-yes', 'data-go', 'data-minutes']) if (el.hasAttribute(a)) return `[${a}]`;
+  for (const a of ['data-accept', 'data-ask', 'data-again', 'data-q', 'data-yes', 'data-go', 'data-minutes']) if (el.hasAttribute(a)) return `[${a}]`;
   return '';
 }
 
 export const approveSlot = Object.freeze({
-  mount(el, { detail, api, reload, memo, ask = false, blocked = () => '', onBusy = () => {} }) {
+  mount(el, { detail, api, reload, memo, ask = false, makeAgain = null, blocked = () => '', onBusy = () => {} }) {
     const stop = new AbortController();
     let alive = true;
     let busy = false;
-    let asking = false;
+    const { editWaits } = detail;
     const was = memo.get();
     let ticks = freshTicks(detail, was?.ticks ?? EMPTY_TICKS);
     let minutes = was?.minutes ?? '';
     // A note belongs to the press that made it: still the same ticks (nothing changed), or for 'refused' ticks just dropped.
     const same = ticks === was?.ticks;
-    let say = was?.note === 'unknown' ? (same ? A.unknown : '') : was?.note === 'refused' ? (same ? was.why || A.refused : A.changed) : '';
+    let say = was?.note === 'unknown' ? (same ? A.unknown : '') : was?.note === 'refused' ? (same ? was.why || A.refused : A.changed) : was?.note === 'editWaits' && !same ? A.changed : '';
+    let asking = same && was.note === 'editWaits' && Boolean(editWaits); // he changed something in Edit while this page was open: asked now
     const keep = (next) => { ticks = next; memo.set(Object.freeze({ ticks, note: '', minutes })); };
     keep(ticks);
 
     function draw() {
       const active = globalThis.document.activeElement;
       const handle = el.contains(active) ? handleOf(active) : '';
-      el.innerHTML = String(approveView(approveModel(detail, ticks), { busy, say, asking, minutes }));
+      el.innerHTML = String(approveView(approveModel(detail, ticks), { busy, say, asking, minutes, id: detail.item.id, makes: Boolean(makeAgain) }));
       if (handle) focusInPlace(el.querySelector(handle));
     }
 
@@ -70,6 +72,8 @@ export const approveSlot = Object.freeze({
       draw();
     }, { signal: stop.signal });
 
+    const toQuestion = () => focusInPlace(el.querySelector(editWaits ? '[data-q]' : '[data-ask]')); // never on a yes: a second Enter must not send it
+
     /** The question closes and the focus goes back to Approve. */
     const keepBack = () => {
       asking = false;
@@ -86,7 +90,8 @@ export const approveSlot = Object.freeze({
     el.addEventListener('click', async (ev) => {
       if (busy) return;
       if (asking && ev.target.closest('[data-ask]')) { keepBack(); return; }
-      if (asking && ev.target.closest('[data-go]')) { focusInPlace(el.querySelector('[data-ask]')); return; }
+      if (asking && ev.target.closest('[data-go]')) { toQuestion(); return; }
+      if (asking && ev.target.closest('[data-again]')) { asking = false; draw(); makeAgain(); return; }
       const yes = asking && Boolean(ev.target.closest('[data-yes]'));
       if (!yes && (asking || !ev.target.closest('[data-go]'))) return;
       const ready = approveModel(detail, ticks)?.body;
@@ -94,14 +99,14 @@ export const approveSlot = Object.freeze({
       // A number that cannot be kept is said before anything is sent: it must not be dropped without a word.
       const took = minutesOf(minutes);
       if (!took.ok) { say = MINUTES.bad; asking = false; draw(); el.querySelector('[data-minutes]')?.focus(); return; }
-      const body = took.minutes === null ? ready : { ...ready, minutesSpent: took.minutes };
+      const body = { ...ready, ...(took.minutes === null ? {} : { minutesSpent: took.minutes }), ...(editWaits ? { withoutEdits: editWaits.rev } : {}) };
       const why = blocked();
       if (why) { say = why; asking = false; draw(); el.querySelector('[data-go]')?.focus(); return; }
       say = '';
-      if (ask && !yes) {
+      if ((ask || editWaits) && !yes) {
         asking = true;
         draw();
-        focusInPlace(el.querySelector('[data-ask]'));
+        toQuestion();
         return;
       }
       busy = true;
@@ -117,7 +122,7 @@ export const approveSlot = Object.freeze({
         busy = false;
         // A hidden copy that still waits greys nothing out, so the server's own sentence is what says why (screen-hold.js).
         const why = err?.code === 'screen_waiting' ? err.message : '';
-        memo.set(Object.freeze({ ticks, note: unknownEnd(err) ? 'unknown' : 'refused', why, minutes }));
+        memo.set(Object.freeze({ ticks, note: err?.code === 'edit_waiting' ? 'editWaits' : unknownEnd(err) ? 'unknown' : 'refused', why, minutes }));
         await reload();
       } finally {
         onBusy(false);
@@ -125,6 +130,7 @@ export const approveSlot = Object.freeze({
     }, { signal: stop.signal });
 
     draw();
+    if (asking) toQuestion();
     return Object.freeze({
       cleanup: () => { alive = false; stop.abort(); },
       /** Takes this sentence off the box when it is the one shown: what it said is over. */

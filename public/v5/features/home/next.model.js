@@ -14,7 +14,7 @@ const tapOf = (video) => failures(video).find((f) => f.oneTap) ?? null;
 function itemOf(video, kind, { to, platform = '', since = '' } = {}) {
   const s = stageOf(video);
   const link = to ?? linkOf(video, columnOf(s));
-  return Object.freeze({ kind, key: `${kind}:${platform}:${video.id}${since && `:${since}`}`, id: video.id, title: video.title, lang: video.lang, to: link, platform, coverUrl: video.coverUrl, frameUrl: video.frameUrl, updatedAt: video.updatedAt });
+  return Object.freeze({ kind, key: `${kind}:${platform}:${video.id}${since && `:${since}`}`, id: video.id, title: video.title, lang: video.lang, to: link, platform, coverUrl: video.coverUrl, frameUrl: video.frameUrl, updatedAt: video.updatedAt, editWaits: kind === 'review' && video.editWaits, noWords: kind === 'record' ? video.noWords : null });
 }
 
 /** A failure: a post opens the Post screen ('check' = only he can say whether the platform has it), a video that could not be made its own screen. */
@@ -35,8 +35,8 @@ export function oneItem(video) {
   if (video.planWaits && tabOf(video) === 'needs' && stageOf(video) !== 'review') return itemOf(video, 'plan', { to: 'plan' });
   const { kind } = nextAction({ videos: [video] });
   if (kind === 'none') return null;
-  // A check is of one version and one make of it: a video that was made again is new to watch, so an old "Later" does not hide it.
-  const since = kind === 'review' ? [video.versionId, video.renderedAt].filter(Boolean).join('@') : '';
+  // A check is of one version and one make of it: a video that was made again is new to watch, and so is one he changed in Edit since: an old "Later" does not hide it.
+  const since = kind === 'review' ? [video.versionId, video.renderedAt, video.editWaits && 'edit'].filter(Boolean).join('@') : '';
   return itemOf(video, video.state === 'rejected' ? 'rejected' : kind, { since });
 }
 

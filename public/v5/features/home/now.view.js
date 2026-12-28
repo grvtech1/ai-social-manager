@@ -6,6 +6,8 @@ import { icon } from '../../ui/icons.js';
 import { pictureOf, videoPicture } from '../../ui/video-picture.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { home as W } from '../../strings/en.home.js';
+import { missingText } from '../../core/missing.model.js';
+import { EDIT_WAITS } from '../../strings/en.edit-waits.js';
 import { lengthText } from './hero.model.js';
 
 const PLATFORM = STRINGS.post.platform;
@@ -16,6 +18,8 @@ const langOf = (x) => (x.lang ? html` lang="${x.lang}"` : '');
 export function wordsOf(item, manual = false) {
   const key = item.kind === 'record' && item.to === 'edit' ? 'edit' : item.kind === 'ready' && manual ? 'readyByHand' : item.kind;
   const words = W.now[key];
+  if (item.editWaits) return { ...words, line: EDIT_WAITS.list };
+  if (key === 'edit' && item.noWords) return { ...words, line: missingText(item.noWords, 'edit') };
   return { ...words, line: fmt(words.line, { platform: PLATFORM[item.platform] ?? W.aPlatform }) };
 }
 
@@ -49,8 +53,9 @@ export function heroView(item, { facts = null, canWait = false, manual = false }
 <div class="acts"><a class="btn y big" href="${hrefOf(item)}" data-focus="main:${item.key}">${words.button}${icon('arrow')}</a>${later}</div></div>${presenter}</section>`;
 }
 
-/** Nothing needs him: the way to a new video. With no video yet the new video box itself is under these words (home.route.js), so no button. */
-export function calmView(hasVideos) {
+/** Nothing needs him: the way to a new video. With no video yet the new video box itself is under these words (home.route.js), so no button. waits = the video whose edit waits until a file is heard. */
+export function calmView(hasVideos, waits = null) {
+  if (waits) return html`<section class="hnow" aria-labelledby="now-h"><a class="${frameClass(waits)}" href="#/review/${encodeURIComponent(waits.id)}" tabindex="-1" aria-hidden="true">${pictureView(waits, { words: waits.title })}</a><div class="nb"><h1 id="now-h">${strip(W.hears.title)} <q${langOf(waits)}>${waits.title}</q></h1><p class="lead">${waits.hears}</p><div class="acts"><a class="btn big" href="#/edit/${encodeURIComponent(waits.id)}" data-focus="main:hears">${W.hears.button}</a></div></div>${presenter}</section>`;
   const words = hasVideos ? W.nothing : W.empty;
   const go = hasVideos ? html`<div class="acts"><button type="button" class="btn y big" data-new data-focus="main:new">${words.button}${icon('arrow')}</button></div>` : '';
   return html`<section class="hnow solo" aria-labelledby="now-h"><div class="nb"><h1 id="now-h">${strip(words.title)}</h1><p class="lead">${words.line}</p>${go}</div>${hasVideos ? presenter : ''}</section>`;
