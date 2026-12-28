@@ -53,7 +53,7 @@ async function prepare(db) {
   await apply(ids.walk);
   checks(ids.walk, [...WALK, NOT_MEASURED, ...MINE, ...PASSED]);
   checks(ids.clean, [NOT_MEASURED, ...MINE, ...PASSED]);
-  checks(ids.stopped, [row(['audio.clipping', 'fail', 'Peak 0 dB.']), WALK[4], ...MINE, ...PASSED]);
+  checks(ids.stopped, [row(['captions.match', 'fail', '61% of the script words were heard.']), WALK[4], ...MINE, ...PASSED]);
   command(ids.clean, { type: 'music.set', volumeDb: -14 }); // a change that waits, for the question before it is made again
   return { ids };
 }
@@ -116,12 +116,12 @@ test('Check says in one minute if he can post it, what is wrong, where, and what
   await t.test('one thing stops it: it stands first and Approve is not to be pressed', async () => {
     await open(ids.stopped);
     assert.equal(await textOf(page, '.rv-verdict'), '1 thing stops it, 1 more to look at');
-    assert.equal(await evalJs("document.querySelector('.rv-problems li').dataset.check"), 'audio.clipping');
+    assert.equal(await evalJs("document.querySelector('.rv-problems li').dataset.check"), 'captions.match');
     await look('5-stopped');
   });
 
   await t.test('"Make it again" while the app posts by itself: the question, the safe button has the focus', async () => {
-    const auto = await rewrite(page, '*/api/settings*', (s) => ({ ...s, publishing: { ...s.publishing, mode: 'auto', auto: { ...s.publishing?.auto, enabled: true } } }));
+    const auto = await rewrite(page, '*/api/settings*', ({ settings: s, ...more }) => ({ ...more, settings: { ...s, publishing: { ...s.publishing, mode: 'auto', auto: { ...s.publishing?.auto, enabled: true } } } }));
     await open(ids.clean);
     await click(page, '[data-waits="go"]');
     await wait("document.querySelector('.rw .confirm') !== null");
