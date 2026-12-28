@@ -11,7 +11,8 @@ import { buildEdit } from '../edit/plan.js';
 import { withWordCuts } from '../edit/word-cuts.js';
 import { markUnsaid } from '../edit/cut-captions.js';
 import { fittingSpeedRanges } from '../edit/speed-ranges.js';
-import { takeLevels, transcriptShift } from '../edit/levels.js';
+import { transcriptShift } from '../edit/levels.js';
+import { keptLevels } from '../edit/kept-levels.js';
 import { keptCores } from '../edit/insert-spans.js';
 import { sceneLayouts } from '../media/render.js';
 import { withHisTakes } from './editor-source.js';
@@ -167,7 +168,7 @@ export function pauseModes(db, settings, pkg) {
  * The story is chosen again from the script and transcripts as they are now (his decisions kept): a line still
  * missing without his decision stops the join.
  */
-export async function planStoryJoin({ db, settings, pkg, takeRows, transcriptOf, levelsOf = takeLevels, shiftOf = transcriptShift, log = () => {} }) {
+export async function planStoryJoin({ db, settings, pkg, takeRows, transcriptOf, levelsOf = keptLevels, shiftOf = transcriptShift, log = () => {} }) {
   const usable = Object.values(takeRows).map((t) => ({ t, tr: transcriptOf(t) })).filter((x) => x.tr);
   if (!usable.length) throw invalid('No take has a transcript yet: transcribe the takes first');
   // The same limit as planning (the line finder grows with words times lines): a join never stalls the app either.

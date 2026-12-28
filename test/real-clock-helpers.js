@@ -16,13 +16,13 @@ const STEP = 0.4; // s from one word to the next
 const r3 = (x) => Math.round(x * 1000) / 1000;
 
 /**
- * What he says, from second `from`: a word, a number (so many seconds of quiet more), or 'aaa' (0.6 s of sound that no
- * transcript holds). Returns { words, sounds: [[from, to]], end }.
+ * What he says, from second `from`: a word, a number (so many seconds of quiet more), or 'aaa' (0.45 s of sound that no
+ * transcript holds). A gap of 0.7 s between two words ends a sentence (transcript-sentences.js). Returns { words, sounds: [[from, to]], end }.
  */
 export function saidAs(parts, from = 0.5) {
   return parts.reduce(({ words, sounds, end }, part) => {
     if (typeof part === 'number') return { words, sounds, end: r3(end + part) };
-    if (part === 'aaa') return { words, sounds: [...sounds, [end, r3(end + 0.6)]], end: r3(end + 0.7) };
+    if (part === 'aaa') return { words, sounds: [...sounds, [end, r3(end + 0.45)]], end: r3(end + 0.55) };
     return { words: [...words, { text: part, start: end, end: r3(end + WORD) }], sounds: [...sounds, [end, r3(end + WORD)]], end: r3(end + STEP) };
   }, { words: [], sounds: [], end: from });
 }

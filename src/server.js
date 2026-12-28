@@ -66,6 +66,7 @@ import { registerVoiceWords } from './web/api-voice-words.js';
 import { registerEditor } from './web/api-editor.js';
 import { registerEditorResources } from './web/api-editor-resources.js';
 import { registerEditorWindow } from './web/api-editor-window.js';
+import { registerEditorPlan } from './web/api-editor-plan.js';
 import { registerSeen } from './web/api-seen.js';
 import { registerSaidFacts } from './web/api-said-facts.js';
 import { registerEditorPropose } from './web/api-editor-propose.js';
@@ -280,6 +281,7 @@ async function main() {
   registerEditorResources(router, ctx);
   registerOverWords(router, ctx); // his own clip or picture over his words
   registerEditorWindow(router, ctx); // Editor 2c: "Preview this section" of a recording from takes
+  registerEditorPlan(router, ctx); // where every word of his edit stands in the video, and how long it gets
   registerSeen(router, ctx); // "Have I shown this before?" on Check
   registerSaidFacts(router, ctx); // .../said-facts: his dates and numbers on the page he read
   registerEditorPropose(router, ctx); // R5: suggested edits (behind settings.aiEdit.proposals)

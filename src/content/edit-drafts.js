@@ -143,6 +143,13 @@ export function getEditorDraft(db, id) {
   });
 }
 
+/** The draft as it stands, only read: { rev, baseVersionId, package }, or null. A version of another screen is followed, and told, by getEditorDraft. */
+export function draftAsIs(db, id) {
+  const row = readRow(db, id);
+  const pkg = parseJson(row?.project_json, null)?.package;
+  return pkg ? { rev: row.rev, baseVersionId: row.base_version_id, package: pkg } : null;
+}
+
 /** `said` goes into the answer of the step (draft-follow.js). */
 function checkedRow(db, id, rev, { allowStale = false, allowDamaged = false, cleanOnly = false, commands = [] } = {}) {
   if (!Number.isSafeInteger(rev) || rev < 0) throw invalid('Send the revision of the draft you opened');
