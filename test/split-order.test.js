@@ -11,6 +11,8 @@ import { Resvg } from '@resvg/resvg-js';
 import { splitFrameOf } from '../src/media/render.js';
 import { sceneSvg, splitFrame } from '../src/media/slides.js';
 import { pageFrameFor } from '../src/media/page-motion.js';
+import { createMotionCard } from '../src/media/motion-cards.js';
+import { styleOfSettings } from '../src/media/card-style.js';
 import { composeFace, splitLift, stackSplit, SLIDE } from '../src/media/split.js';
 import { ffmpeg, ffmpegVersion } from '../src/media/ffmpeg.js';
 import { applyPresenter } from '../src/content/presenter.js';
@@ -58,10 +60,11 @@ test('splitFrame, the clip on top and his head measured: his whole head has room
 });
 
 /** The two halves of a split video with the clip on top whose points have these cards; his head fills `rows` of his picture (null: not measured). */
-function halvesWith(cards, rows, { scan = { width: 1080, height: 1920 }, settings = defaultSettings() } = {}) {
+function halvesWith(cards, rows, { scan = { width: 1080, height: 1920 }, settings = defaultSettings(), motion = [] } = {}) {
   const head = rows && { headTop: 480 / 1920, faceY: (480 + rows / 2) / 1920, neck: (480 + rows) / 1920 };
   const db = { get: (_sql, id) => (id === 'ast_him' ? { id, meta_json: JSON.stringify({ ...(head ? { head } : {}), takeFace: { ...scan, rows: [] } }) } : undefined) };
-  return splitFrameOf(db, settings, { presenter: { layout: 'split', splitOrder: 'clipTop', assetId: 'ast_him' }, scenes: cards.map((visual, i) => ({ id: `s${i}`, visual })) });
+  return splitFrameOf(db, settings, { presenter: { layout: 'split', splitOrder: 'clipTop', assetId: 'ast_him' }, sources: [{ id: 'src1', publisher: 'example.com' }],
+    scenes: [...cards.map((visual, i) => ({ id: `s${i}`, visual })), ...motion.map((m, i) => ({ id: `m${i}`, visual: CARDS.title, broll: { kind: 'motion', motion: m } }))] });
 }
 const words = (n) => 'Paste your notes and ask for the three main points in simple words'.split(' ').slice(0, n).join(' ');
 const sides = { left: { title: 'Before', items: [words(5), words(6), words(4)] }, right: { title: 'After', items: [words(5), words(6), words(4)] } };
@@ -102,6 +105,23 @@ test('the seam is chosen by measuring the cards: nothing is drawn for it', () =>
     const cards = Array.from({ length: 8 }, (_, i) => ({ ...CARDS.bullets, heading: `What to do now ${i}` }));
     // his head of 655 rows gives seams no other test asks for: a kept layer would hide a drawing
     assert.equal(halvesWith(cards, 655).seamY, 810);
+    assert.equal(drawn.mock.callCount(), 0);
+  } finally {
+    drawn.mock.restore();
+  }
+});
+
+test('a motion card asks for its room too, and is not drawn for it', () => {
+  const quote = { type: 'quote', text: `${words(13)}. ${words(13)}`, who: 'Someone', sourceId: 'src1' };
+  const settings = defaultSettings();
+  const notes = (frame) => createMotionCard({ spec: { ...quote, chip: 'example.com' }, duration: 6, frame: pageFrameFor(settings, { full: false, splitF: frame }), style: styleOfSettings(settings) }).notes;
+  const drawn = mock.method(Resvg.prototype, 'render');
+  try {
+    const bare = halvesWith([], 748);
+    assert.equal(notes(bare).length, 1, 'too long for the room his head leaves');
+    const frame = halvesWith([], 748, { motion: [quote] });
+    assert.deepEqual(notes(frame), []);
+    assert.ok(frame.seamY > bare.seamY && frame.seamY <= 802, `the seam at ${frame.seamY}`);
     assert.equal(drawn.mock.callCount(), 0);
   } finally {
     drawn.mock.restore();

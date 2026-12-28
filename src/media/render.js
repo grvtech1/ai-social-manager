@@ -83,7 +83,7 @@ import { laneForRender } from '../qc/media-metrics.js'; // V-P1
 import { beatLengths } from './beat-lengths.js';
 import { PAGE_MOTION_VERSION, pageFrameFor, renderPageClip } from './page-motion.js';
 import { VOICE_FILE } from '../critic/index.js';
-import { MOTION_VERSION, renderMotionClip } from './motion-cards.js';
+import { createMotionCard, MOTION_VERSION, renderMotionClip } from './motion-cards.js';
 import { cardStyleId, styleOfSettings, withCardStyle } from './card-style.js';
 import { cachedClip } from './clip-cache.js';
 import { joinedCuts } from './assemble.js';
@@ -1085,6 +1085,18 @@ export function coldOpenPlays(db, settings, pkg) {
 export const splitOrderOf = (settings, pkg) => (pkg.presenter?.splitOrder ?? settings.presenter.splitOrder ?? 'faceTop') === 'clipTop' ? 'clipTop' : 'faceTop';
 
 const SEAM_STEP = 10; // rows
+/** The cards of the split points of this video, each as its question whether it fits a clip half: measured, not drawn (a motion card tells what did not fit). */
+function splitCards(db, settings, pkg) {
+  const layouts = sceneLayouts(db, settings, pkg);
+  return pkg.scenes.filter((_, i) => layouts[i] === 'split').flatMap((scene) => {
+    const { kind } = clipSourceFor(db, scene);
+    if (kind === 'visual') return [(frame) => cardFits(scene.visual, settings, frame)];
+    if (kind !== 'motion') return [];
+    const card = { ...motionSpecFor(scene, pkg), duration: 10, style: styleOfSettings(settings) };
+    return [(frame) => createMotionCard({ ...card, frame: pageFrameFor(settings, { full: false, splitF: frame }) }).notes.length === 0];
+  });
+}
+
 /**
  * The two halves of a split point of this video: with the clip on top they leave room for his head as it was measured, but no less than its cards need. The whole
  * video has one seam: the highest at which every card fits that fits without his head.
@@ -1094,11 +1106,9 @@ export function splitFrameOf(db, settings, pkg, bars = null) {
   const plain = splitFrame(settings, order);
   const head = order === 'clipTop' ? headInSplit(db, pkg, bars) : null;
   if (!head) return plain;
-  const fitsIn = (frame) => ({ visual }) => cardFits(visual, settings, frame);
-  const layouts = sceneLayouts(db, settings, pkg);
-  const cards = pkg.scenes.filter((s, i) => layouts[i] === 'split' && clipSourceFor(db, s).kind === 'visual').filter(fitsIn(plain));
+  const cards = splitCards(db, settings, pkg).filter((fitsIn) => fitsIn(plain));
   let frame = splitFrame(settings, order, head);
-  while (!cards.every(fitsIn(frame))) {
+  while (!cards.every((fitsIn) => fitsIn(frame))) {
     if (frame.seamY >= plain.seamY) return plain;
     frame = splitFrame(settings, order, head, frame.seamY + SEAM_STEP);
   }
