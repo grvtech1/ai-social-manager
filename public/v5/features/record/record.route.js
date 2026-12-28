@@ -154,7 +154,7 @@ export async function mount(view, route) {
       addFiles: () => adding.open(),
     });
     view.innerHTML = recordView(ctl.args());
-    before = wireBefore({ box: view.querySelector('#rec-before'), sheetBox: view.querySelector('#rec-sheet'), id, detail, api, recorded: () => Object.keys(session.state().takes).length > 0 });
+    before = wireBefore({ box: view.querySelector('#rec-before'), sheetBox: view.querySelector('#rec-sheet'), id, detail, api, recorded: () => Object.keys(session.state().takes).length > 0 || ctl.args().ui.added !== '' });
     found = wireFound({ box: view.querySelector('#rec-found'), keep, video: id, keepTake: ctl.keepFound, busy: ctl.busy, say: live((text) => { const el = view.querySelector('#rec-say'); if (el) el.textContent = text; }) });
     // "Add the files": the recorder, and a take found from an earlier visit, wait behind the sheet that stands in their place.
     adding = createAddSheet({
