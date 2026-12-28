@@ -66,6 +66,13 @@ export function drawHis(ctx, source, place, { zoom = 1, wall = null } = {}) {
   if (place.shift && wall) wall(ctx, source, place);
 }
 
+/** A box of his own picture, as he filmed it (px of the frame), where the finished video has it. */
+export function boxInPlace({ x, y, w, h }, { shift, faceAt }, zoom = 1) {
+  const face = faceAt * H;
+  const [left, top, wide, high] = [W / 2 + (x - W / 2) * zoom, face + (y + shift - face) * zoom, w * zoom, h * zoom].map(Math.round);
+  return { x: left, y: top, w: wide, h: high };
+}
+
 const pct = (x) => `${Math.round(x * 100000) / 1000}%`;
 
 export function createHisStage({ box, video, place, signal }) {

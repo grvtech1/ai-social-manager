@@ -4,6 +4,7 @@ import { FPS, previewPlan } from './fx.plan.model.js';
 import { CANDIDATE } from './fx.library.model.js';
 import { loadEngine } from './fx.engine.js';
 import { behindFrames, createStage } from './fx.stage.js';
+import { AS_FILMED, boxInPlace } from './his.stage.js';
 import { FX } from '../../strings/en.effects.js';
 
 const PHONE = '(max-width: 640px)';
@@ -25,10 +26,10 @@ export function createLive({ host, video, signal, win = globalThis, load = loadE
   };
   const outlinesFor = (effects) => Object.fromEntries(effects.filter((e) => known[keyFor(effects, e.id)]).map((e) => [e.id, known[keyFor(effects, e.id)]]));
   const partWith = (id) => plan.parts.find((p) => p.id.split('+').includes(id));
-  /** Boxes of the take's picture, where the app's own zoom of that frame puts them. */
-  const zoomedAt = (boxes, frame) => {
-    const z = plan.clip.zooms.find((r) => frame >= r.startFrame && frame < r.startFrame + r.frames)?.scale ?? 1;
-    return boxes.map(({ x, y, w, h }) => ({ x: Math.round(540 + (x - 540) * z), y: Math.round(960 + (y - 960) * z), w: Math.round(w * z), h: Math.round(h * z) }));
+  /** Boxes of the take's picture, where the video has them on that frame. */
+  const placedAt = (boxes, frame) => {
+    const zoom = plan.clip.zooms.find((r) => frame >= r.startFrame && frame < r.startFrame + r.frames)?.scale;
+    return boxes.map((box) => boxInPlace(box, plan.place ?? AS_FILMED, zoom));
   };
 
   /** "Play it" for a thing behind him: his outline in that one picture is asked for, and only then is it drawn. */
@@ -45,7 +46,7 @@ export function createLive({ host, video, signal, win = globalThis, load = loadE
       return;
     }
     if (!stage.current(asked)) return;
-    known = { ...known, [key]: zoomedAt(found.boxes, picture) };
+    known = { ...known, [key]: placedAt(found.boxes, picture) };
     api.show(shown.input, shown.effects, { pages: shown.pages }); // laid out round his head
     onFound();
     const now = partWith(id);

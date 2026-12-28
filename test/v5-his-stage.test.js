@@ -2,38 +2,22 @@
 // split.js jumpZoom) on a canvas that only remembers what was drawn on it; the pixels of the two are compared in v5-his-place-browser.test.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { drawHis, createWall, createHisStage } from '../public/v5/features/edit/his.stage.js';
+import { boxInPlace, createHisStage, createWall, drawHis } from '../public/v5/features/edit/his.stage.js';
 import { hisPlace, softAt, WALL_SOFTER, wallRows } from '../public/v5/features/edit/place.rule.js';
+import { near, remembering, rowOn } from './canvas-memory.js';
 
 const FACE = { faceY: 0.4, headTop: 0.24, neck: 0.5 };
 const LOW = hisPlace({ iw: 1080, ih: 1920, focusY: 0.4, face: FACE, above: { cards: true, title: false, cutOut: false, hair: 0 } });
 
-/** A page whose canvases keep every drawImage: which rows of what, and the rows of the canvas (0-1 of its height) they land on. */
 function page() {
   const sheets = [];
   const canvas = () => {
-    let m = [1, 0, 0, 1, 0, 0];
-    const kept = [];
-    const el = { width: 0, height: 0, drawn: [], className: '', remove() { el.gone = true; }, setAttribute() {} };
-    const move = (x, y) => { m = [m[0], m[1], m[2], m[3], m[4] + m[0] * x, m[5] + m[3] * y]; };
-    const ctx = {
-      canvas: el, setTransform(...next) { m = next; }, translate: move, scale(x, y) { m = [m[0] * x, 0, 0, m[3] * y, m[4], m[5]]; },
-      save() { kept.push(m); }, restore() { m = kept.pop(); }, fillRect() {}, clearRect() { el.drawn = []; }, createLinearGradient: () => ({ addColorStop() {} }),
-      drawImage(from, ...n) {
-        const [sx, sy, sw, sh, dx, dy, dw, dh] = n.length === 8 ? n : [0, 0, from.width, from.height, ...n];
-        el.drawn.push({ from, sx, sw, rows: [sy, sy + sh], x: [m[0] * dx + m[4], m[0] * (dx + dw) + m[4]], to: [m[3] * dy + m[5], m[3] * (dy + dh) + m[5]] });
-      },
-    };
-    el.getContext = () => ctx;
+    const el = remembering({ className: '', remove() { el.gone = true; }, setAttribute() {} });
     sheets.push(el);
     return el;
   };
   return { sheets, doc: { createElement: (tag) => (tag === 'canvas' ? canvas() : { tag }) } };
 }
-/** Where row `row` of the picture `from` lies on a canvas, in rows of the finished frame. */
-const rowOn = (el, from, row) => el.drawn.filter((d) => d.from === from && row >= Math.min(...d.rows) && row <= Math.max(...d.rows))
-  .map((d) => ((d.to[0] + ((row - d.rows[0]) / (d.rows[1] - d.rows[0])) * (d.to[1] - d.to[0])) / el.height) * 1920);
-const near = (got, want) => assert.ok(got.some((y) => Math.abs(y - want) < 0.6), `${got.map((y) => y.toFixed(1))} for ${want}`);
 
 test('his picture on a canvas lies where the finished video has it, and the punch-in grows round his face', () => {
   const { doc } = page();
@@ -48,6 +32,9 @@ test('his picture on a canvas lies where the finished video has it, and the punc
   near(rowOn(sheet, video, 0.4 * 960), face);
   near(rowOn(sheet, video, 480), face + 1.12 * (960 + 308 - face));
   assert.deepEqual(sheet.drawn[0].x.map(Math.round), [-32, 572], 'as wide on both sides');
+  // a box of his picture lands where the picture itself does
+  const box = boxInPlace({ x: 540, y: 960, w: 100, h: 200 }, LOW, 1.12);
+  assert.deepEqual(box, { x: 540, y: Math.round(face + 1.12 * (960 + 308 - face)), w: 112, h: 224 });
 });
 
 test('a wide take fills the frame with its middle, as the join cuts it', () => {

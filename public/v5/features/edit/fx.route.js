@@ -92,7 +92,7 @@ export function createEffects({ root, api, contentId, state, send, onNotes = () 
   const lineOf = (target) => (target ? state().doc.words[target.firstWord].line : null);
   const input = () => {
     const { s, doc, clock } = state();
-    return { doc, clock, pkg: s.pkg, settings: s.raw?.settings, headTopY: s.raw?.detail?.render?.timings?.presenter?.headTopY ?? 0, pageData: pages.get(), pageFailed: pages.failed() };
+    return { doc, clock, pkg: s.pkg, settings: s.raw?.settings, place: s.raw?.editor?.hisPlace ?? null, pageData: pages.get(), pageFailed: pages.failed() };
   };
   const notes = () => mergeNotes(state().s.draft.effectNotes, live.notes());
 

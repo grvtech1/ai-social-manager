@@ -6,7 +6,7 @@ import { needsHim } from '../footage-fx/registry.js';
 import { SPRING_OVERSHOOT } from '../footage-fx/core/motions.js';
 import { effectsOf } from '../content/edit-effects.js';
 import { MARKS, PRINTED, markTurn, ownPage, pageOfEffect } from '../../public/v5/features/edit/fx.page.from.js';
-import { CARDS_AT } from '../../public/v5/features/edit/place.rule.js';
+import { CARDS_AT, EYES_OVER_FACE } from '../../public/v5/features/edit/place.rule.js';
 import { captionClipOf } from '../content/caption-anchor-context.js';
 import { placeWords } from '../edit/caption-anchors.js';
 import { keptCores } from '../edit/insert-spans.js';
@@ -19,7 +19,6 @@ import { JUMP_ZOOM, punchBoundaries, punchRanges } from './split.js';
 import { probe } from './ffmpeg.js';
 
 const FPS = 30;
-const EYES_OVER_FACE = 0.05; // his eyes, over the middle of his face, when his outline was not measured
 const NO_CLOSE_UP = 'The page close-up could not be drawn, so there is no change of picture here.';
 const HAIR_GAP = 24; // px at 1080 wide between the top of his hair and a pop-up's text, when a zoom is at its closest
 const TOO_LOW = 'A pop-up above your head is too low for this zoom to keep clear of your hair.';
