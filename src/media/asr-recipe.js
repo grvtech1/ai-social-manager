@@ -100,10 +100,11 @@ function runFrom(said, i, hint) {
   return longest;
 }
 
-/** How many words from `i` on go round in a circle: the same few words again and again; 0 when they do not. */
-function circleFrom(said, i) {
+/** How many words from `i` on go round in a circle: the same few words again and again; 0 when they do not. His last word before it stays: it does not come again, nor is it the hint's. */
+function circleFrom(said, i, hint) {
   const kinds = new Set(said.slice(i, i + CIRCLE_WORDS));
   if (said.length - i < CIRCLE_WORDS || kinds.size > CIRCLE_KINDS) return 0;
+  if (!said.slice(i + 1, i + CIRCLE_WORDS).includes(said[i]) && !hint.includes(said[i])) return 0;
   const end = said.findIndex((word, k) => k >= i && !kinds.has(word));
   return (end < 0 ? said.length : end) - i;
 }
@@ -121,7 +122,7 @@ export function withoutEcho(words, levels, hint = HINT) {
   for (let i = 0; i < words.length;) {
     const n = runFrom(said, i, read);
     const echo = n >= SURE_WORDS || (n >= ECHO_WORDS && voice(words[i].start, words[i + n - 1].end) < n * 5);
-    const skip = Math.max(echo ? n : 0, circleFrom(said, i));
+    const skip = Math.max(echo ? n : 0, circleFrom(said, i, read));
     if (!skip) kept.push(words[i]);
     i += skip || 1;
   }
