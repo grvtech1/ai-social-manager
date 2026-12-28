@@ -2,11 +2,12 @@
 // or "clipTop" (the clip on top in the clear band under the platform's top icons, you below with your face above
 // the line where the platform's caption, name and buttons start). Geometry, the lift into your window, the
 // stacking and the slide-in, checked on numbers and on the pixels of real encodes.
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Resvg } from '@resvg/resvg-js';
 import { splitFrameOf } from '../src/media/render.js';
 import { sceneSvg, splitFrame } from '../src/media/slides.js';
 import { pageFrameFor } from '../src/media/page-motion.js';
@@ -75,19 +76,36 @@ const CARDS = {
 test('the clip on top and a close head: a card that fitted before still fits, and his head gets the room that is left', () => {
   const settings = defaultSettings();
   const fits = (visual, frame) => sceneSvg({ visual, settings, frame }).overflow.length === 0;
-  const table = [];
+  const table = {};
   for (const rows of [500, 585, 624, 650, 700, 748, 900]) {
     const bare = halvesWith([], rows).seamY;
     for (const [name, card] of Object.entries(CARDS)) {
       assert.ok(fits(card, halvesWith([card], null)), `${name} fitted before`);
       const frame = halvesWith([CARDS.title, card], rows);
-      table.push([rows, name, bare, frame.seamY]);
+      (table[rows] ??= []).push(frame.seamY);
       assert.ok(fits(card, frame), `${name} over a head of ${rows} rows: the seam at ${frame.seamY}`);
       assert.ok(frame.seamY >= bare && frame.seamY <= 1100, `${name}, ${rows}: ${frame.seamY}`);
       assert.equal(frame.seamY === bare, fits(card, halvesWith([], rows)), `${name}, ${rows}: only as low as the card needs`);
     }
   }
   assert.equal(halvesWith([CARDS.title, CARDS.prompt], 585).seamY, halvesWith([], 585).seamY, 'cards with room: his whole head');
+  // title, bullets, flow, compare, prompt
+  assert.deepEqual(table, {
+    500: [926, 926, 926, 926, 926], 585: [840, 840, 850, 840, 840], 624: [802, 802, 852, 812, 802], 650: [776, 806, 856, 816, 776],
+    700: [726, 806, 856, 816, 726], 748: [712, 802, 852, 812, 712], 900: [712, 802, 852, 812, 712],
+  });
+});
+
+test('the seam is chosen by measuring the cards: nothing is drawn for it', () => {
+  const drawn = mock.method(Resvg.prototype, 'render');
+  try {
+    const cards = Array.from({ length: 8 }, (_, i) => ({ ...CARDS.bullets, heading: `What to do now ${i}` }));
+    // his head of 655 rows gives seams no other test asks for: a kept layer would hide a drawing
+    assert.equal(halvesWith(cards, 655).seamY, 810);
+    assert.equal(drawn.mock.callCount(), 0);
+  } finally {
+    drawn.mock.restore();
+  }
 });
 
 test('the clip on top and a recording of his own that is wide: it is cut to the height of his part, so the seam stays', () => {

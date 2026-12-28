@@ -667,6 +667,12 @@ function fitInZone(visual, style, zone, ctx) {
   return { result, overflow };
 }
 
+/** Whether a card fits this clip half with all its parts in, as sceneSvg would lay it out; nothing is drawn for the answer. */
+export function cardFits(visual, settings, frame) {
+  const steps = revealSteps(visual, settings);
+  return fitInZone(visual, styleOfSettings(settings), frame, { asset: null, r: steps, steps, compact: true }).overflow.length === 0;
+}
+
 /**
  * Build one scene's SVG at reveal step `reveal` (1-based; omitted = everything visible).
  * Tries progressively smaller type until the stack fits the content zone.

@@ -8,7 +8,7 @@ import { conflict, invalid, MissingRequirementError } from '../core/errors.js';
 import { currentVersion, getItem, latestRender } from '../content/store.js';
 import { transition } from '../content/states.js';
 import { renderFingerprintInput } from '../content/package-schema.js';
-import { coverFaceSvg, coverSplitSvg, coverSvg, faceFrame, facePlacement, floatingCardSvg, hookBoxSvg, hookRoom, hookRow, layoutFrame, sceneSvg, splitFrame, svgToPng, svgToPngAsync, VIDEO_CANVAS } from './slides.js';
+import { cardFits, coverFaceSvg, coverSplitSvg, coverSvg, faceFrame, facePlacement, floatingCardSvg, hookBoxSvg, hookRoom, hookRow, layoutFrame, sceneSvg, splitFrame, svgToPng, svgToPngAsync, VIDEO_CANVAS } from './slides.js';
 import { buildAss, reachesYourHalf, CAPTION_LAYOUT_VERSION, captionKeyTerms, captionLimits, expandWords, toSrt, toVtt } from './captions.js';
 import { buildKineticAss, resolveAccent as resolveKineticAccent } from '../moves/captions-kinetic.js';
 import { captionZoneReport, faceCaptionZone } from './face-caption-zone.js';
@@ -1094,7 +1094,7 @@ export function splitFrameOf(db, settings, pkg, bars = null) {
   const plain = splitFrame(settings, order);
   const head = order === 'clipTop' ? headInSplit(db, pkg, bars) : null;
   if (!head) return plain;
-  const fitsIn = (frame) => ({ visual }) => sceneSvg({ visual, settings, frame }).overflow.length === 0;
+  const fitsIn = (frame) => ({ visual }) => cardFits(visual, settings, frame);
   const layouts = sceneLayouts(db, settings, pkg);
   const cards = pkg.scenes.filter((s, i) => layouts[i] === 'split' && clipSourceFor(db, s).kind === 'visual').filter(fitsIn(plain));
   let frame = splitFrame(settings, order, head);
