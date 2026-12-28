@@ -9,6 +9,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { CREATOR_CHECK_IDS } from '../review/check-ids.js';
 import { playsOf } from '../review/jump.model.js';
 import { nameOf } from '../review/review.model.js';
+import { reasonText } from '../../strings/check-reasons.js';
 
 const A = STRINGS.approve;
 const freeze = Object.freeze;
@@ -102,7 +103,7 @@ const screenOf = (g) => freeze({
 
 /**
  * The Approve box, or null when the video is not in review.
- * { boxes: [{ id, name, checked, plays }], screens: [{ key, name, times, checked, moments, picture }], taste: { count, ticked } | null,
+ * { boxes: [{ id, name, why, checked, plays }], screens: [{ key, name, times, checked, moments, picture }], taste: { count, ticked } | null,
  *   versionNo, waits, reason, enabled, clean, body }. body is null until every condition is met. clean = the checks ran and none warns or stops.
  */
 export function approveModel(d, ticks) {
@@ -116,7 +117,7 @@ export function approveModel(d, ticks) {
   const hasScreens = Boolean(q) && q.mustFix.some((c) => c.id === PRIVACY_CHECK) && groups.length > 0;
   const screensDone = hasScreens && Boolean(privacyPayload(d, t.screens));
   const fix = q ? q.mustFix.filter((c) => !(c.id === PRIVACY_CHECK && hasScreens)).length : 0;
-  const boxes = boxChecks(q).map((c) => freeze({ id: c.id, name: nameOf(c), checked: t.boxes.includes(c.id), plays: playsOf(d, c) }));
+  const boxes = boxChecks(q).map((c) => freeze({ id: c.id, name: nameOf(c), why: reasonText(c), checked: t.boxes.includes(c.id), plays: playsOf(d, c) }));
   // The server also refuses a report that failed without naming a check (src/qc/override.js UNEXPLAINED_FAIL), and any
   // hard check it lists that is not a failing check here: no tick can clear those.
   const named = new Set(q ? q.mustFix.map((c) => c.id) : []);
@@ -134,6 +135,7 @@ export function approveModel(d, ticks) {
     taste: a?.taste.length ? freeze({ count: a.taste.length, ticked: t.accept !== '' && t.accept === tickKey(d) }) : null,
     versionNo: Number.isInteger(d.version?.version_no) ? d.version.version_no : null,
     waits: Boolean(d.editWaits), // a change of his in Edit is not in this video: he is asked before the OK is sent
+    soundWaits: Boolean(d.editWaits?.sound), // it was made on "Captions and sound", not in Edit
     reason,
     enabled: reason === '',
     clean: Boolean(q) && !blocked && q.fails.length === 0 && q.warns.length === 0,

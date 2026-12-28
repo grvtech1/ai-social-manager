@@ -18,13 +18,13 @@ test('every check the server can raise has its own words for the fault', () => {
 
 test('what the server measured stands in the line: how long, or after how long', () => {
   const said = (id, detail) => faultText({ id, detail });
-  assert.equal(said('critic.static_stretch', 'longest static stretch 4.20 s (3.10 s to 7.30 s).'), 'Nothing moves for 4.2 s');
-  assert.equal(said('critic.static_stretch', 'first new visual at 5.00 s.'), FAULT_NAMES['critic.static_stretch']);
+  assert.equal(said('critic.static_stretch', 'longest static stretch 4.20 s (3.10 s to 7.30 s).'), 'The picture stays the same for 4.2 s');
+  assert.equal(said('critic.static_stretch', 'first new visual at 5.00 s.'), 'The first new picture comes late');
   assert.equal(said('motion.still_run', 'The longest frozen stretch is 3.0 s (wanted: 2 s or less).'), 'A part stands still for 3 s');
   assert.equal(said('audio.silence', '2 silence(s) longer than 1.6s (max 2.3s).'), 'A silent gap of 2.3 s');
   assert.equal(said('critic.first_word', 'The first word starts at 850 ms (target: under 300 ms).'), 'The first word comes only after 0.9 s');
   assert.equal(said('video.black_frames', '1.2 s of black picture, the first at 3.4 s (4% of the video).'), '1.2 s of black picture');
-  assert.equal(said('critic.word_ends', 'Speech stops dead at 9.80 s (300 ms of speech, then silence).'), 'A word is cut off at the end');
+  assert.equal(said('critic.word_ends', 'Speech stops dead at 9.80 s (300 ms of speech, then silence).'), 'A word may be cut off');
 });
 
 test('the one row of picture numbers names the numbers that missed, not the row', () => {

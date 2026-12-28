@@ -11,6 +11,7 @@ import { captionClipOf } from '../content/caption-anchor-context.js';
 import { placeWords } from '../edit/caption-anchors.js';
 import { keptCores } from '../edit/insert-spans.js';
 import { savedTranscript } from './transcript.js';
+import { notesInTime } from './render-record.js';
 import { findPhrase } from './page-text.js';
 import { passageWords } from './footage-passage.js';
 import { parseJson, sha256 } from '../core/util.js';
@@ -483,6 +484,15 @@ export function footageNotes(state, pkg, log) {
   const notes = state.notes.map((n) => ({ id: n.id, effect: kinds.get(n.id), drawn: n.drawn, message: n.message }));
   for (const n of notes.filter((x) => !x.drawn)) log(`effect not drawn (${n.effect}): ${n.message}`, null, 'warn');
   return notes;
+}
+
+/** The same with the second of each (render-record.js), as they are when his words cannot be placed: a note never stops a video. */
+export function timedNotes(notes, { db, contentId, pkg, asset, tightened }) {
+  try {
+    return notesInTime(notes, effectsOf(pkg), wordsOnVideo(db, contentId, asset, tightened));
+  } catch {
+    return notes;
+  }
 }
 
 /** `times` without the sounds of the page cards a close-up replaced. cardSounds: [{ sceneId, times }], replaced: scene ids. */

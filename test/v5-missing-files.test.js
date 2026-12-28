@@ -45,6 +45,12 @@ test('Check with the video: it stands first in "worth a look", once, with a link
   assert.deepEqual(warn(m).map((c) => c.id), ['files.no_words', 'audio.loudness']);
   assert.equal(m.firstOpen, null);
   const markup = String(problemsView(m));
-  assert.match(markup, /not in this video\. It is called b\.mp4\.<\/span><a class="btn sm" href="#\/edit\/c1">Open Edit<\/a>/);
+  assert.match(markup, /not in this video\. It is called b\.mp4\.<\/span><\/span><span class="rv-ways"><a class="btn sm" href="#\/edit\/c1">Open Edit<\/a>/);
   assert.deepEqual(warn(reviewModel(d(null))).map((c) => c.id), ['audio.loudness']);
+});
+
+test('beside a finished video it never says there is no edit', () => {
+  assert.equal(missingText({ files: 1, names: ['a.mp4'] }, 'video'), 'Your file has no words yet.');
+  assert.equal(missingText({ files: 2, names: ['a.mp4', 'b.mp4'] }, 'video'), 'Your files have no words yet.');
+  assert.equal(missingText({ files: 1, names: ['a.mp4'] }, 'edit'), 'Your file has no words yet, so there is no edit.');
 });

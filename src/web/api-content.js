@@ -32,6 +32,7 @@ import { isWorking } from '../content/working.js';
 import { makeVideo } from '../content/make-video.js';
 import { makingOf } from '../content/making.js';
 import { waitingEdit } from '../content/waiting-edit.js';
+import { versionNews } from '../content/version-news.js';
 import { filesMissing } from '../content/files-missing.js';
 import { isRecordingOrigin } from '../content/recording-origin.js';
 import { clockNow } from '../content/video-clock.js';
@@ -382,7 +383,7 @@ export function registerContent(router, ctx) {
       groups: screens.map(({ path: file, ...g }) => ({ ...g, url: file && g.kind !== 'screen recording' ? mediaUrl(paths.data, file) : null })),
     } : null;
     const qcAccept = detail.qc ? { ...acceptView(detail.qc), versionId: detail.version.id, ...tickState(detail.approvals, here), privacy, screens: privacyState(detail.approvals, here) } : null;
-    ok(res, { ...(req.viaPhone ? withoutDiskPaths(detail) : detail), estimate, unfinished, next, working: isWorking(db, id), workflow, recordingNeeded, reviewRequired, qcOverridable, overrideCounts, qcAccept, privacyPending, sourceChecks: sourceChecks(db, detail.version?.package), dmOffer: dmOfferOf(db, id), making: makingOf(db, settings, id, { clock }), editWaits: waitingEdit(db, id), noWords: isRecordingOrigin(detail.version?.package) ? filesMissing(db, [id]).get(id) ?? null : null });
+    ok(res, { ...(req.viaPhone ? withoutDiskPaths(detail) : detail), estimate, unfinished, next, working: isWorking(db, id), workflow, recordingNeeded, reviewRequired, qcOverridable, overrideCounts, qcAccept, privacyPending, sourceChecks: sourceChecks(db, detail.version?.package), dmOffer: dmOfferOf(db, id), making: makingOf(db, settings, id, { clock }), editWaits: waitingEdit(db, id), news: versionNews(db, id, detail.version), noWords: isRecordingOrigin(detail.version?.package) ? filesMissing(db, [id]).get(id) ?? null : null });
   });
   // The + keeps idx_jobs_created (v39) out: walking it to find one video's jobs is slower than reading the table (30 ms, not 15).
   router.get('/api/content/:id/jobs', (req, res, { id }) => ok(res, db.all(

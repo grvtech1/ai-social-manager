@@ -7,7 +7,7 @@ import { softAt, WALL_SOFTER, wallRows } from '../../public/v5/features/edit/pla
 /** One step of the softness: a blurred copy laid over the rows, more of it the higher they are. */
 function soften({ w, shift, step: [px, begins, whole], from, to, k }) {
   const part = Math.min(8, px / 2); // blurred at a smaller size
-  const low = 2 * Math.ceil(Math.max(32, shift / part) / 2); // gblur spoils the colours of a picture of a few rows (green stripes)
+  const low = 2 * Math.ceil(Math.max(48, shift / part) / 2); // gblur spoils the colours of a picture of a few rows (green stripes)
   const weight = `st(0,clip(((H-1-Y)/H-${begins})/${whole - begins},0,1));255*ld(0)*ld(0)*(3-2*ld(0))`;
   return [
     `${from}split=2[sharp${k}][copy${k}]`,

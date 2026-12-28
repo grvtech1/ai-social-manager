@@ -57,7 +57,7 @@ const lowWall = (w) => lowWallOf(w.db, { settings: settingsFor(w.db), version: w
 
 test('he stands a little lower: a finished video with the old green stripes over him is made again, one that may not change any more is not', () => {
   // his opening title needs the rows down to 475
-  for (const [hair, asked] of [[454, true], [400, true], [355, true], [350, false], [500, false]]) {
+  for (const [hair, asked] of [[454, true], [400, true], [350, true], [340, false], [500, false]]) {
     const w = overWorld();
     measuredAt(w, hair);
     assert.equal(lowWall(w), asked, `his hair at row ${hair}`);

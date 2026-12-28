@@ -1,11 +1,22 @@
 /* UI3: small things on Check and Post. Light paper and the app's own lines and buttons; no new kind of box. */
 
-/* "Play it" at a check (features/review/jump.view.js): at the end of the check's line, under its words where there is no room. */
+/* A check (features/review/checks.view.js): what is wrong, under it why and where, and at the end of the line what he can press ("Play it", the
+   screen that puts it right), under the words where there is no room. */
+.rv-what { display: grid; gap: 2px; flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.rv-title { font-weight: 700; color: var(--ink); }
+.rv-reason { color: var(--ink2); line-height: 1.4; }
+.ap-box .rv-reason { display: block; font-size: var(--fs-help); }
+.rv-ways { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-left: auto; }
+.rv-ways > .btn { min-height: 44px; }
+.rv-verdict { font-size: 22px; font-weight: 900; letter-spacing: -.01em; line-height: 1.15; margin: 0 0 10px; }
+.rv-ready { font-size: var(--fs-body); color: var(--ink2); margin: 0; }
+.rv-quiet { font-size: var(--fs-help); color: var(--ink2); padding: 12px 0; line-height: 1.45; }
+.rv-quiet b { font-size: var(--fs-body); color: var(--ink); margin-right: 4px; }
 .rv-plays { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; font-size: var(--fs-help); color: var(--ink2); }
 .rv-plays .btn { min-height: 44px; }
-.rv-list li:has(.rv-plays), .ap-played { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 4px 6px 4px 12px; border-radius: var(--r-ctl); background: var(--well); }
+.rv-list li:has(.rv-ways), .ap-played { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 6px 6px 6px 12px; border-radius: var(--r-ctl); background: var(--well); }
 .ap-played { padding-left: 0; }
-@media (max-width: 640px) { .rv-list li:has(.rv-plays) { padding-block: 8px 6px; } }
+@media (max-width: 640px) { .rv-list li:has(.rv-ways) { padding-block: 8px 6px; } .rv-ways { flex: 1 1 100%; } }
 .ap-played .ap-box { flex: 1 1 200px; }
 /* The video file is gone (the player says so): nothing to play. */
 .rv-page:has(.review-video[hidden]) .rv-plays { display: none; }

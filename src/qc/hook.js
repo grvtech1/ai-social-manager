@@ -19,15 +19,27 @@ const wordCount = (t) => String(t).split(/\s+/).filter(Boolean).length;
 /** The line shown in the white box: the hook scene's headline, else the cover text. */
 export const hookLineOf = (pkg) => (pkg.scenes[0]?.visual?.type === 'title' ? pkg.scenes[0].visual.headline : pkg.cover.text);
 
+// The same check on his own recording, by the clock and not by a guess.
+function measuredHook(n, seconds) {
+  const base = { id: 'hook.length', group: 'Hook', label: 'First sentence said in the first 3 seconds' };
+  return seconds <= HOOK_SECONDS + 0.4
+    ? { ...base, status: 'pass', detail: `Your first sentence takes ${seconds} s.`, fix: null }
+    : { ...base, status: 'warn', detail: `Your first sentence takes ${seconds} s (${n} words), and the first 3 s decide whether people stay.`, fix: 'Cut words out of the first sentence in Edit, or start with a shorter one.' };
+}
+
 // The hook must be said within the first 3 seconds: at his natural pace (about 2.6 words a second,
 // src/media/takes.js PACE) that is about 8 words.
 const HOOK_SECONDS = 3;
 const WORDS_PER_SECOND = 2.6;
 
-/** One QC check: is the recommended hook short enough to be said in the first 3 seconds? */
-export function hookLengthCheck(pkg) {
-  const hook = pkg.hooks?.[pkg.recommendedHook]?.text ?? '';
+/**
+ * One QC check: is the recommended hook short enough to be said in the first 3 seconds? `seconds`: how long the first sentence `line` of
+ * his own recording really is (own-words.js); without it the time is guessed from the words.
+ */
+export function hookLengthCheck(pkg, { seconds = null, line = null } = {}) {
+  const hook = line ?? pkg.hooks?.[pkg.recommendedHook]?.text ?? '';
   const n = wordCount(hook);
+  if (Number.isFinite(seconds)) return measuredHook(n, seconds);
   const secs = Math.round((n / WORDS_PER_SECOND) * 10) / 10;
   const label = 'Hook said in the first 3 seconds';
   return secs <= HOOK_SECONDS + 0.4
@@ -182,10 +194,11 @@ export function hookOpenerStyleCheck(pkg) {
  * hook.rehook: is there an open loop or question in the 6–14 s window?
  * His viewers leave between 6 and 14 s, so a re-hook at ~8–12 s keeps them.
  * Estimates narration times at 2.6 words/s (the module constant).
- * Returns null for videos estimated under 15 s.
+ * Returns null for videos estimated under 15 s. `said`: his own sentences with their measured times ([{ text, start, end }]).
  */
-export function hookRehookCheck(pkg) {
+export function hookRehookCheck(pkg, { said = null } = {}) {
   const scenes = pkg.scenes ?? [];
+  if (said) return said.at(-1).end < 15 ? null : rehookOf(said.some((l) => l.start >= 6 && l.start <= 14 && pulls(l.text)));
   const totalWords = scenes.reduce((n, s) => n + String(s.narration ?? '').split(/\s+/).filter(Boolean).length, 0);
   const totalDuration = totalWords / WORDS_PER_SECOND;
   if (totalDuration < 15) return null; // skip short videos
@@ -197,12 +210,17 @@ export function hookRehookCheck(pkg) {
       const words = part.split(/\s+/).filter(Boolean).length;
       const startT = t;
       t += words / WORDS_PER_SECOND;
-      if (startT >= 6 && startT <= 14 && (LOOP.test(part) || REHOOK.test(part) || part.includes('?'))) {
-        return { id: 'hook.rehook', group: 'Hook', label: 'Re-hook at 6–14 s', status: 'pass',
-          detail: 'An open loop or question found in the 6–14 s window.', fix: null };
-      }
+      if (startT >= 6 && startT <= 14 && pulls(part)) return rehookOf(true);
     }
   }
+  return rehookOf(false);
+}
+
+/** Whether a sentence pulls the viewer on: an open loop, a turn or a question. */
+const pulls = (text) => LOOP.test(text) || REHOOK.test(text) || text.includes('?');
+
+function rehookOf(found) {
+  if (found) return { id: 'hook.rehook', group: 'Hook', label: 'Re-hook at 6–14 s', status: 'pass', detail: 'An open loop or question found in the 6–14 s window.', fix: null };
   return {
     id: 'hook.rehook', group: 'Hook', label: 'Re-hook at 6–14 s', status: 'warn',
     detail: 'No transition cue detected between 6 s and 14 s. A demo or a new piece of evidence can move the story forward without a spoken cue.',

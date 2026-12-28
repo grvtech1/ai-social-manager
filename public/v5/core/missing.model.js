@@ -9,6 +9,7 @@ export function missingText(noWords, place, { named = false } = {}) {
   if (!noWords?.names?.length) return '';
   const { files: n, names } = noWords;
   const k = names.length;
-  const line = k === n ? (n === 1 ? M.alone : M.none) : fmt(k === 1 ? M.one : M.many, { k, n, place: M.place[place] });
+  const all = place === 'video' ? M.made : M; // beside a finished video there is an edit: made before, or by another way
+  const line = k === n ? (n === 1 ? all.alone : all.none) : fmt(k === 1 ? M.one : M.many, { k, n, place: M.place[place] });
   return named && k < n ? fmt(k === 1 ? M.named : M.namedMany, { line, names: LIST.format(names) }) : line;
 }

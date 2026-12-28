@@ -14,6 +14,7 @@ import { screenScanCheck } from './screen.js';
 import { instagramSafeCheck } from './ig-safe.js';
 import { streamDurations } from './stream-durations.js';
 import { checkYouTubeChapters } from './chapters.js';
+import { captionLongCheck } from './caption-times.js';
 
 const check = (id, group, label, status, detail, fix = null) => ({ id, group, label, status, detail, fix });
 
@@ -457,8 +458,7 @@ export async function renderChecks(render, { settings, pkg = null }) {
   else if (capWarn.length) out.push(check('captions.fit', 'Captions', 'Captions readable and not clipped', 'warn', `${capWarn.length} caption(s) shown very briefly, e.g. "${capWarn[0].text}".`, 'Slow the voice rate or shorten sentences.'));
   else out.push(check('captions.fit', 'Captions', 'Captions readable and not clipped', 'pass', `${timings.captionCues} caption chunks, all inside the safe area.`));
 
-  const followed = captionFollowCheck(timings);
-  if (followed) out.push(followed);
+  for (const found of [captionFollowCheck(timings), captionLongCheck(timings)]) if (found) out.push(found);
   out.push(captionMatchCheck(timings));
   // A stray frame at a cut (another shot's, or black) looks broken: the render checked every cut
   // frame by frame on the finished video (src/qc/cut-frames.js); its result is read here.

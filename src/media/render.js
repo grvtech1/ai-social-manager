@@ -28,6 +28,7 @@ import { projectedCaptionPackage } from '../content/caption-anchor-context.js';
 import { captionsUnplaced } from '../content/caption-lines.js';
 import { pointAt } from '../edit/captions.js';
 import { captionWords, sentenceCaptions, videoCaptions } from './shown-words.js';
+import { captionTimes, overFaceTimes } from './render-record.js';
 import { hitSound, audioMixGraph, bedGain, LIMITER, placeSounds, VOICE_STEREO, voiceLift } from './audio-mix.js';
 import { shotPlay, shotSoundKey, stemSounds, storedFingerprint } from './shot-stem.js';
 import { cutSlot, pictureSlots } from './frame-cuts.js';
@@ -39,7 +40,7 @@ import { darkLevel } from './haze.js';
 import { applyScriptWords, hearRecording, markersFromPauses, timeFromHeard } from './timing.js';
 import { keytermsFrom } from './asr-deepgram.js';
 import { savedTranscript } from './transcript.js';
-import { busyOf, drawFootage, footageFingerprint, composeOrWithout, drawOver, muxOrWithout, footageNotes, footageSoundTimes, footageState, hardEdges, hisSpans, ownPagesShown, planRenderFootage, shownOverlays, stampSpans, withoutCardSounds } from './footage-effects.js';
+import { busyOf, drawFootage, footageFingerprint, composeOrWithout, drawOver, muxOrWithout, footageNotes, footageSoundTimes, footageState, hardEdges, hisSpans, ownPagesShown, planRenderFootage, shownOverlays, stampSpans, timedNotes, withoutCardSounds } from './footage-effects.js';
 import { measureHim } from './footage-face.js';
 import { himFor, WALL_SHOT } from './cutout/him.js';
 import { headIn, inside, placing, scanOwnClip } from './his-place.js';
@@ -271,7 +272,7 @@ export function fingerprintFixes(db, settings, pkg, layout) {
   };
 }
 
-const LOW_WALL = 122; // rows: up to here the wall above him had green stripes (wall-above.js)
+const LOW_WALL = 128; // rows: up to here the wall above him had green stripes (wall-above.js)
 /** Whether he stands so little lower in this video. A version that may not change any more keeps what its own finished video recorded, as its files over his words do (over-draw.js overState). */
 export function lowWallOf(db, { settings, version, pkg }) {
   if (!['face', 'mixed'].includes(chooseLayout(db, settings, pkg)) || pkg.presenter?.background === 'studio') return false;
@@ -1959,7 +1960,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // Split points of a face-first video: one line on the seam, like a split video.
     const [full, seam] = [{ limits: captionLimits(capSettings, capFrame) }, mixed ? { limits: captionLimits(settings, splitF, splitF.captionMaxLines), marginV: 1920 - splitF.captionBottom } : null];
     let cues = videoCaptions({ timings, shown: shownWords, onScreen, lookOf: (i) => (mixed && perScene[i] === 'split' ? seam : full), layouts: mixed ? perScene : [] });
-    const overrideIssues = captionsUnplaced(pkg, audio.timing) ? [{ text: 'Your own caption words', reason: 'the captions you changed could not be placed on this video, so it shows the words of the script', severity: 'warn' }] : [];
+    const overrideIssues = captionsUnplaced(pkg, audio.timing) ? [{ text: 'Your own caption words', reason: 'the captions you changed could not be placed on this video, so it shows the words of the script. A caption you hid shows again', severity: 'warn', kind: 'script_words' }] : [];
     const projected = projectedCaptionPackage(pkg, presenterAsset, total, { log, preview: preview || isRange }); // hand-made captions on the clip rendered; a caption it cannot place stops an export
     overrideIssues.push(...projected.issues);
     cues = editedCaptionCues(cues,projected.pkg,total,overrideIssues).map((cue) => {
@@ -2009,7 +2010,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         return captionTop < p.faceBottom && p.bottom > p.faceTop;
       });
       if (overlapping.length) {
-        captionClearance = { ...(captionClearance ?? { status: 'measured' }), overlapping };
+        captionClearance = { ...(captionClearance ?? { status: 'measured' }), overlapping, overFace: overFaceTimes(overlapping, cues) };
         log(`captions: ${overlapping.length} cue(s) overlap the face band after per-cue placement; QC will require review`, null, 'warn');
       }
     }
@@ -2017,7 +2018,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     if (face && seen) {
       const stray = captionZoneReport(assResult.placements ?? [], { safeBottom: capZone.safeBottom, headerIndexes: captionFallbacks.filter((f) => f.mode === 'header').map((f) => f.index) });
       if (stray) {
-        captionClearance = { ...captionClearance, zoneViolations: stray.violations };
+        const overFace = overFaceTimes(stray.violations.filter((v) => v.kind === 'over-face'), cues);
+        captionClearance = { ...captionClearance, zoneViolations: stray.violations, ...(overFace.length ? { overFace } : {}) };
         log(stray.warning, null, 'warn');
       }
     }
@@ -2087,14 +2089,15 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       ...usedAssets,
     ];
     const timingMethod = audio.mode !== 'upload' ? 'measured_per_scene_audio' : { whisper_aligned: 'measured_word_timestamps', markers: 'scene_markers' }[audio.timing?.method] ?? 'estimated_from_word_count';
-    const fxNotes = fx ? footageNotes(fx, pkg, log) : [];
+    const fxNotes = fx ? timedNotes(footageNotes(fx, pkg, log), { db, contentId, pkg, asset: presenterAsset, tightened: audio.tightened }) : [];
+    const burned = captionTimes(cues, onScreen, { byHand: Boolean(pkg.editSettings?.captions?.cues) });
     db.run(
       `UPDATE renders SET fingerprint = ?, status = ?, video_path = ?, video_sha256 = ?, cover_path = ?, srt_path = ?, vtt_path = ?, ass_path = ?, duration_s = ?, probe_json = ?, timings_json = ?, tts_provider = ?, assets_json = ?, cost_usd = ?, finished_at = ? WHERE id = ?`,
       footageFingerprint(storedFingerprint(captionClearance?.status === 'measured' ? fingerprints.measured : fingerprint, stemFailed), fx?.failed), // measured: filed under the fingerprint that includes the capped caption zone
       isRange ? 'range_preview' : preview ? 'preview' : 'succeeded', finalPath, videoSha, coverPath, path.join(dir, 'captions.srt'), path.join(dir, 'captions.vtt'), path.join(dir, 'captions.ass'), total, JSON.stringify(probeJson), // [slice1-range]
       JSON.stringify({
         // V-P1: the lane the QC quality numbers judge this render by (src/qc/media-metrics.js).
-        scenes: timings, lane: laneForRender({ tts_provider: audio.provider }, pkg), captionCues: cues.length, ...(insertDraw ? { insertCards: drawnCards } : {}), ...(over ? { overWords: { key: over, drawn: overDrawn } } : {}), ...(lowWall ? { lowWall } : {}), captionClearance, slideIssues, captionIssues, recordingNotes, timingMethod, sentenceTiming: audio.timing?.sentenceTiming ?? null,
+        scenes: timings, lane: laneForRender({ tts_provider: audio.provider }, pkg), captionCues: cues.length, ...(insertDraw ? { insertCards: drawnCards } : {}), ...(over ? { overWords: { key: over, drawn: overDrawn } } : {}), ...(lowWall ? { lowWall } : {}), captionClearance, slideIssues, captionIssues, ...(burned ? { captionTimes: burned } : {}), recordingNotes, timingMethod, sentenceTiming: audio.timing?.sentenceTiming ?? null,
         timingCoverage: audio.timing?.coverage ?? null, timingNote: audio.timing?.note ?? null, unheardScenes: audio.timing?.unheardScenes ?? [],
         // Sentence timing from pauses: the points whose part of the recording holds no speech at all.
         unspokenScenes: audio.timing?.sentenceTiming === 'pauses' ? audio.timing.scriptWords.map((w, i) => (w ? -1 : i)).filter((i) => i >= 0) : [],

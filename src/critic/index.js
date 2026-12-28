@@ -13,6 +13,7 @@ import { brollFindings } from './broll.js';
 import { visualChangeEvents, staticStretches, firstChange, movingWindowsOf } from '../media/static-stretch.js';
 import { coverEyes } from './cover.js';
 import { storyFindings } from './story.js';
+import { captionGaps } from './captions.js';
 
 /** The render's voice alone at 16 kHz (render.js keeps it for the critic: the finished sound has effects in it). */
 export const VOICE_FILE = 'voice_16k.flac';
@@ -63,6 +64,8 @@ export async function criticChecks({ render, timings = {}, story = null, config 
   // Bundle 2 retention checks (warn only, never fail; each returns null to skip when data is absent).
   const firstWord = await guard('critic.first_word', () => firstWordCheck(render, config, t));
   if (firstWord) out.push(firstWord);
+  const gaps = await captionGapsCheck(render, timings, t).catch((err) => { log(`critic: captions.gaps not measured: ${String(err?.message ?? err).slice(0, 160)}`); return null; }); // no box to tick for it
+  if (gaps) out.push(gaps);
   const firstMotion = await guard('critic.first_frame_motion', () => firstFrameMotionCheck(file, config, t));
   if (firstMotion) out.push(firstMotion);
   // A native 3D render (Slice 1A: timings.engineTimeline) moves on every frame and its parts are not cuts: not judged here (null).
@@ -161,6 +164,26 @@ async function coverCheck(coverPath, { warnEyesOpen = 0.21 }, t) {
   return check('critic.cover', 'pass', `Eyes open on the cover (${r.eyes_open}).`);
 }
 
+/** How loud his voice alone is ({ speech: every 10 ms, gate: louder is speech, as in storyCheck }); null without its file. */
+async function voiceOf(render, t) {
+  const file = render.dir ? path.join(render.dir, VOICE_FILE) : null;
+  if (!file || !fs.existsSync(file)) return null;
+  const [mono] = await t.decodePcm(file, { rate: 16000, channels: 1 });
+  const speech = frameLevels(mono, 16000, 10);
+  const sorted = Float64Array.from(speech).sort();
+  return { speech, gate: Math.max(-60, (sorted[Math.floor(0.9 * (sorted.length - 1))] ?? -20) - 22) };
+}
+
+/** captions.gaps: a voice is heard for a second or more and no caption shows. Null when there is none, and for a video whose captions were not filed. */
+async function captionGapsCheck(render, timings, t) {
+  const voice = timings.captionTimes ? await voiceOf(render, t) : null;
+  const gaps = voice ? captionGaps({ ...timings.captionTimes, ...voice }) : [];
+  if (!gaps.length) return null;
+  return { id: 'captions.gaps', group: 'Captions', label: 'A caption for everything that is said', status: 'warn',
+    detail: `No caption while a voice is heard: ${list(gaps, (g) => `${g.from.toFixed(1)} s to ${g.to.toFixed(1)} s`, 3)}.`,
+    fix: 'Listen there, then give those words a caption.' };
+}
+
 // --- Bundle 2 retention checks ---
 
 /**
@@ -169,13 +192,9 @@ async function coverCheck(coverPath, { warnEyesOpen = 0.21 }, t) {
  * Returns null (no entry) when the voice file is missing or contains no speech.
  */
 async function firstWordCheck(render, config, t) {
-  const voicePath = render.dir ? path.join(render.dir, VOICE_FILE) : null;
-  if (!voicePath || !fs.existsSync(voicePath)) return null;
-  const [mono] = await t.decodePcm(voicePath, { rate: 16000, channels: 1 });
-  const speech = frameLevels(mono, 16000, 10);
-  // Speech gate: same approach as storyCheck
-  const sorted = Float64Array.from(speech).sort();
-  const gate = Math.max(-60, (sorted[Math.floor(0.9 * (sorted.length - 1))] ?? -20) - 22);
+  const voice = await voiceOf(render, t);
+  if (!voice) return null;
+  const { speech, gate } = voice;
   let firstSpeechMs = null;
   for (let f = 0; f < speech.length; f++) {
     if (speech[f] >= gate) { firstSpeechMs = f * 10; break; }

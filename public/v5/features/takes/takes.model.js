@@ -111,7 +111,7 @@ const changedSince = (changed, plan, takes) => changed?.planAt === plan.madeAt
  * ranges } } as they were before his first change on this screen after that choice.
  */
 function choiceOf({ answer, words, active, used, changed }) {
-  const { plan, takes, jobs } = answer;
+  const { plan, takes } = answer;
   if (active.length) return null;
   // Words but no choice (the automatic run was stopped, or takes were added by hand): the way to choose. A recording gets its first edit first.
   if (!plan) return !answer.firstEdit && takes.some((t) => t.transcript) ? Object.freeze({ text: TAKES.notChosen, first: true }) : null;
@@ -124,7 +124,8 @@ function choiceOf({ answer, words, active, used, changed }) {
     return (t.exclude ?? []).some((r) => partsUnder(own, { from: r.from - shift, to: r.to - shift }).length);
   });
   const newer = takes.some((t) => after(t.createdAt) && t.transcript && !(t.exclude ?? []).some((r) => isWhole(r, t.seconds)));
-  const heard = jobs?.transcribe?.status === 'succeeded' && jobs.transcribe.result?.transcribed > 0 && after(jobs.transcribe.at);
+  // Only a take he uses: one that was heard again without a word, or that he left out, changes nothing in the choice.
+  const heard = takes.some((t) => t.transcript && after(t.heardAt) && !(t.exclude ?? []).some((r) => isWhole(r, t.seconds)));
   const text = (leftOut && TAKES.oldPart) || (newer && TAKES.oldNew) || (heard && TAKES.oldHeard) || (changedSince(changed, plan, takes) && TAKES.oldChanged);
   // stuck: it still uses a left out part. Line by line, the video can be offered too (its join reads what is left out);
   // a choice made point by point is joined as it stands, so never then.

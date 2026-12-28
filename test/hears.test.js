@@ -1,5 +1,6 @@
 // While a file of his is heard again the finished video waits for it, and the app says for what and how long: Check, the refusal and the list Home reads
 // say the same sentence. His own edit is never changed by a hearing, so nothing waits then. Made-up files.
+import './helpers.js'; // first: it gives this test a data folder of its own
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { hearings, hearsFor } from '../src/content/hears.js';

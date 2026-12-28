@@ -7,6 +7,8 @@ import { home } from '../../strings/en.home.js';
 import { safety } from '../../strings/en.safety.js';
 import { missingText } from '../../core/missing.model.js';
 import { doingOf } from '../home/side.model.js';
+import { timeText } from '../../core/clock.js';
+import { localParts } from '../../../js/publish-spacing.js';
 
 const OPEN = STRINGS.review.workshop;
 const SAFETY = Object.freeze({ href: '#/settings/safety', label: home.posting.safety });
@@ -27,7 +29,7 @@ const waits = (step) => step.state === 'waiting' || step.state === 'held';
 /** What a waiting step waits for. */
 function waitText(step, { ahead, paused }) {
   if (paused || step.state === 'held') return M.paused;
-  if (step.again) return M.again;
+  if (step.again) return step.againAt ? fmt(M.againAt, { time: timeText(localParts(Date.parse(step.againAt)).time) }) : M.again; // on the clock of the device he looks at
   return ahead ? fmt(ahead === 1 ? M.ahead.one : M.ahead.many, { n: ahead }) : M.starts;
 }
 
@@ -63,7 +65,8 @@ function rowsOf(making) {
 
 function notesOf(making) {
   if (making.where === 'kaggle') return [M.kaggle];
-  return [...(making.steps.some((s) => s.about === null) ? [M.noTime] : []), M.keepOn];
+  const runs = making.steps.some((s) => s.state === 'running') && !making.stop;
+  return [...(making.steps.some((s) => s.about === null) ? [M.noTime] : []), M.keepOn, ...(runs ? [M.noStop] : [])];
 }
 
 const OF = Object.freeze({
