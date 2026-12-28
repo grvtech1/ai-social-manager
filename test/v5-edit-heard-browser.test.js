@@ -138,7 +138,7 @@ test('from his files to his first edit', { skip: noBrowser || (!locateFfmpeg() &
       assert.match(await flat('#e-state'), /Your words are found Your first edit is not made yet\./);
       await see('first-1-not-made', '#e-state .btn');
       await click(page, '#e-state [data-make]');
-      await page.wait('document.querySelector("#e-state").textContent.includes("Making your first edit starts when the app is free")');
+      await page.wait('document.querySelector("#e-state").textContent.includes("Your first edit starts when the app is free")');
       assert.equal(await count(page, '#e-state [data-make]'), 0);
       await see('first-2-asked', '#e-state .btn');
     });

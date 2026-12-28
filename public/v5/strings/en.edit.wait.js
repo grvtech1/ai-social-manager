@@ -29,7 +29,7 @@ export const STEPS = Object.freeze({
   found: 'Your words are found',
   notYet: 'The app has not listened to your files yet.',
   edit: 'Making your first edit',
-  editNext: 'Making your first edit starts when the app is free',
+  editNext: 'Your first edit starts when the app is free',
   notMade: 'Your first edit is not made yet.',
   notMadeWhy: 'Your first edit was not made: {why}',
   close: 'You can close this page. Home says when it is ready.',

@@ -103,7 +103,7 @@ test('the hearing broke off after some of his files: it goes on with Find my wor
 });
 
 test('it is being made: no button, and he may close the page; not made: why, and the button again', () => {
-  assert.deepEqual(said(noEdit({ status: 'queued', error: null }))[2], ['now', 'Making your first edit starts when the app is free']);
+  assert.deepEqual(said(noEdit({ status: 'queued', error: null }))[2], ['now', 'Your first edit starts when the app is free']);
   const now = page(noEdit({ status: 'running', error: null }));
   assert.deepEqual(said(noEdit({ status: 'running', error: null }))[2], ['now', 'Making your first edit']);
   assert.doesNotMatch(now, /data-make|data-find/);
