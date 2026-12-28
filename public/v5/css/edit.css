@@ -163,7 +163,7 @@
 .estrip .esaid .say { flex: 0 1 auto; min-width: 0; margin: 0; }
 .estrip .confirm { margin: 0; }
 .tx .w.sel { background: rgba(59, 99, 255, .2); outline: 2px solid var(--blue); outline-offset: 0; }
-.tx .w { user-select: none; -webkit-user-select: none; scroll-margin-bottom: 72px; } /* the strip's room */
+.tx .w { user-select: none; -webkit-user-select: none; scroll-margin-bottom: 80px; } /* the strip's room */
 .tx { font-size: 16.5px; line-height: 1.85; color: var(--ink2); }
 .tx .ln { border-radius: var(--r-ctl); padding: 0 6px; margin: 0 -6px; }
 /* a long transcript: rows outside the screen are not laid out or painted until they come near (still found by Find, focusable and reachable by Tab); 62px is about two lines, remembered per row once seen. The clip margin keeps the larger tap areas of the time and look buttons (.ts::after, .tag::after) inside the row. */

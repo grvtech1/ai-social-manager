@@ -26,7 +26,7 @@
 /* ---- the first row of a sentence's dock: the field is two lines high and grows to four. What he can do with it stands under it, and beside it
    only where the row itself is wide enough for both (a panel beside his text takes from it) ---- */
 .capline { container-type: inline-size; }
-.cap-row { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 4px 12px; align-items: start; }
+.cap-row { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 8px 12px; align-items: start; }
 .cap-row > .sh, .cap-row > .sh + p { margin: 0; padding-top: 10px; }
 .capline textarea { width: 100%; min-width: 0; min-height: calc(2.9em + 17px); max-height: calc(5.8em + 17px); padding: 7px 10px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); font: inherit; font-size: var(--fs-body); line-height: 1.45; color: var(--ink); resize: none; field-sizing: content; }
 .cap-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: var(--ctl-main); } /* the row keeps its height when Save comes and goes */
@@ -80,7 +80,7 @@
 }
 @media (max-width: 640px) {
   .cap-looks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .cap-row { grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; }
+  .cap-row { grid-template-columns: auto minmax(0, 1fr); }
   .cap-row > .sh, .cap-row > .sh + p { padding-top: 0; }
   .cap-row > :is(textarea, p, .cap-acts) { grid-column: 1 / -1; }
   .cap-row > #e-cap-help:not(.warn) { grid-area: 1 / 2; text-align: right; } /* when it shows, beside "On screen": no row of its own */

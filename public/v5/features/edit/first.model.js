@@ -1,6 +1,6 @@
 // The first edit as he sees it (the plan's cuts, marks and tellings, src/content/recording-package.js), read from the
 // document of the Edit screen. Pure: what the slip says, which lines a press cuts, where the paper was cut, and which
-// sentences have other tellings. What the server refuses (the last sentence of a point) is never promised here.
+// sentences have other tellings. What the server refuses (the last sentence of the video) is never promised here.
 import { outputClock } from './clock.model.js';
 
 export const HEAR_RATE = 1.5; // what he listens to plays this fast
