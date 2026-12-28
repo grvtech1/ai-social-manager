@@ -208,6 +208,16 @@ test('above him, every size of head: his hair is whole under the caption, and hi
   }
 });
 
+test('above him, a head that comes very close: the video is made, and he fills his part down to the bottom', { skip }, async (t) => {
+  const dir = folder(t);
+  const file = await svg(dir, 'file.png', 1920, 1080, `<rect width="1920" height="1080" fill="rgb(${RED})"/>`);
+  for (const rows of [1100, 1136, 1150, 1200]) {
+    const head = [300, 300 + rows];
+    const out = await piece(dir, { file, place: 'above', him: await himself(dir, 1, head), half: halfOf(settings, { hairAt: head[0], neckAt: head[1] }) });
+    near(await shown(out, PHONE, 30, 1916), `${rows} rows: the last row`, GREEN, 8);
+  }
+});
+
 test('the rows of the caption go softly from the colour above to the colour below, without a hard edge', { skip }, async (t) => {
   const dir = folder(t);
   const file = await svg(dir, 'two.png', 1600, 1000, '<rect width="1600" height="1000" fill="#207040"/><rect y="560" width="1600" height="440" fill="#e0a020"/>');
