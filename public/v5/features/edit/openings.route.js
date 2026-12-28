@@ -107,7 +107,7 @@ export function createOpenings({ root, state, ask, run, send, why, only, player,
     tell(O.getting);
     let [got, err] = [null, null];
     await run(async () => {
-      try { got = await ask(ui.rev, { plan: key, ...(key === 'own' ? { line: ui.own.lineId } : {}) }); } catch (e) { err = e; if (e?.status === 409) throw e; }
+      try { got = await ask(ui.rev, key === 'own' ? { line: ui.own.lineId } : { plan: key }); } catch (e) { err = e; if (e?.status === 409) throw e; }
     }, { readOnly: true });
     if (making !== mine || signal.aborted) return;
     const full = got?.openings.find((o) => o.key === key && o.plan);

@@ -6,16 +6,18 @@ const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const namesOf = (doc, roll) => (i) => (roll ? roll.toTake(i) : { takeId: doc.takeId, word: i });
 
 /**
- * A part of the plan on the screen of several takes (roll.model.js): it stands on the piece of its take that shares the most with it. The screen has no
- * place for what the join plays beyond that piece's edges: these seconds are its lead and its tail.
+ * A part of the plan on the screen of several takes (roll.model.js): one part for each piece of the screen it plays, for sentences with a short pause between them are one part
+ * of the plan, and on the screen they can stand apart (an opening he hears, openings.route.js). The screen has no place for what the join plays beyond a piece's edges: these
+ * seconds are its lead and its tail; those between two pieces are the tail of the first one.
  */
 function onRoll(p, roll) {
-  const shared = (r) => (r.takeId === p.takeId ? Math.min(r.b, p.out) - Math.max(r.a, p.in) : -Infinity);
-  const r = roll.pieces.reduce((best, x) => (shared(x) > shared(best) ? x : best));
-  if (r.takeId !== p.takeId) return null;
-  const onScreen = (t) => r.at + clamp(t, r.a, r.b) - r.a;
-  const [lead, tail] = [r.a - p.in, p.out - r.b];
-  return { from: onScreen(p.in), to: onScreen(p.out), at: p.at + Math.max(0, lead) / p.rate, rate: p.rate, ...(lead > 0 ? { lead } : {}), ...(tail > 0 ? { tail } : {}) };
+  const mine = roll.pieces.filter((r) => r.takeId === p.takeId && Math.min(r.b, p.out) > Math.max(r.a, p.in)).toSorted((x, y) => x.a - y.a);
+  return mine.map((r, n) => {
+    const [from, to] = [n ? r.a : p.in, mine[n + 1]?.a ?? p.out];
+    const onScreen = (t) => r.at + clamp(t, r.a, r.b) - r.a;
+    const [lead, tail] = [r.a - from, to - r.b];
+    return { from: onScreen(from), to: onScreen(to), at: p.at + (from - p.in + Math.max(0, lead)) / p.rate, rate: p.rate, ...(lead > 0 ? { lead } : {}), ...(tail > 0 ? { tail } : {}) };
+  });
 }
 
 /** For JSON.stringify: the names in an object always in one order. */
@@ -42,7 +44,7 @@ export function planClock(plan, doc, roll = null) {
     const name = w.kept ? nameOf(w.i) : null;
     return name ? takes.get(name.takeId)?.[side][name.word] ?? null : null;
   }));
-  const pieces = roll ? plan.pieces.map((p) => onRoll(p, roll)).filter(Boolean)
+  const pieces = roll ? plan.pieces.flatMap((p) => onRoll(p, roll))
     : plan.pieces.filter((p) => p.takeId === doc.takeId).map(({ in: from, out: to, at, rate }) => ({ from, to, at, rate }));
   return Object.freeze({
     starts: times('starts'), ends: times('ends'), end: plan.seconds, pace: plan.pace,
