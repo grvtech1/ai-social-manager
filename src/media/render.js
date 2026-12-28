@@ -2127,9 +2127,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     } catch {
       // clearing is best effort: it never hides why the render failed
     }
-    // A preview that failed leaves the video as it was.
+    // A preview that failed leaves the video as it was; so does a new render of a video in review, which still has its finished one.
     const fresh = getItem(db, contentId);
-    if (!preview && ['scripted', 'rendered', 'review_required'].includes(fresh.state)) transition(db, contentId, 'failed', { reason: `Render failed: ${String(err.message).slice(0, 160)}` });
+    if (!preview && ['scripted', 'rendered'].includes(fresh.state)) transition(db, contentId, 'failed', { reason: `Render failed: ${String(err.message).slice(0, 160)}` });
     throw err;
   }
 }
