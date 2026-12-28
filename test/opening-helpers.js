@@ -33,8 +33,8 @@ export const SCRIPT = Object.freeze([
   { id: 'cta', role: 'cta', narration: 'Follow for more small shop fixes.' },
 ]);
 
-/** A video made from a script and two takes that say it. `change(pkg)`: the package he had when he recorded. */
-export function scriptShop(change = (pkg) => pkg) {
+/** A video made from a script and two takes that say it, `pause` seconds between two sentences. `change(pkg)`: the package he had when he recorded. */
+export function scriptShop(change = (pkg) => pkg, { pause = 1.2 } = {}) {
   const db = freshDb('opening-script');
   const settings = settingsFor(db, { production: { voice: { provider: 'upload' } }, aiEdit: { engine: 'lines' } });
   const { id } = createContentItem(db, { title: 'My shop', series: 'ai-in-30', pillar: 'news' });
@@ -43,7 +43,7 @@ export function scriptShop(change = (pkg) => pkg) {
   const pkg = change({ ...base, scenes, claims: [], sources: [], experiment: null, recommendedHook: 0, hooks: base.hooks.map((h, i) => ({ text: i ? h.text : 'Your shop loses one hour every day.', angle: h.angle, rationale: h.rationale })) });
   const lines = pkg.scenes.map((s) => s.narration.split(/(?<=\.) /).map((x) => x.slice(0, -1)));
   const video = { db, settings, id, said: {} };
-  for (const said of [saidAs(sentences(lines.slice(0, -2).flat(), 1.2)), saidAs(sentences([...lines[0], ...lines.at(-2), ...lines.at(-1)], 1.2), 2)]) video.said[addSpoken(db, id, said)] = said;
+  for (const said of [saidAs(sentences(lines.slice(0, -2).flat(), pause)), saidAs(sentences([...lines[0], ...lines.at(-2), ...lines.at(-1)], pause), 2)]) video.said[addSpoken(db, id, said)] = said;
   const assetId = joinedClip(video, { id: 'none' });
   const takes = takesOf(db, id).map((t) => ({ id: t.id, words: savedTranscript(t).words }));
   const planned = { ...pkg, takePlan: storyPlan({ scenes: pkg.scenes, takes }) };

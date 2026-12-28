@@ -8,10 +8,12 @@ const namesOf = (doc, roll) => (i) => (roll ? roll.toTake(i) : { takeId: doc.tak
 /**
  * A part of the plan on the screen of several takes (roll.model.js): one part for each piece of the screen it plays, for sentences with a short pause between them are one part
  * of the plan, and on the screen they can stand apart (an opening he hears, openings.route.js). The screen has no place for what the join plays beyond a piece's edges: these
- * seconds are its lead and its tail; those between two pieces are the tail of the first one.
+ * seconds are its lead and its tail; those between two pieces are the tail of the first one. A piece is played when one of its words is: a part ends in a little quiet, and that
+ * can reach into the piece beside it.
  */
 function onRoll(p, roll) {
-  const mine = roll.pieces.filter((r) => r.takeId === p.takeId && Math.min(r.b, p.out) > Math.max(r.a, p.in)).toSorted((x, y) => x.a - y.a);
+  const said = roll.wordsOf(p.takeId);
+  const mine = roll.pieces.filter((r) => r.takeId === p.takeId && said[r.from].start < p.out && said[r.to].end > p.in).toSorted((x, y) => x.a - y.a);
   return mine.map((r, n) => {
     const [from, to] = [n ? r.a : p.in, mine[n + 1]?.a ?? p.out];
     const onScreen = (t) => r.at + clamp(t, r.a, r.b) - r.a;
