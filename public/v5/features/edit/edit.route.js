@@ -203,7 +203,7 @@ export async function mount(view, route) {
     clock = outputClock(doc, { rules: s.rules, speed: s.speed });
   };
   const rebuild = () => {
-    truth = buildDoc({ pkg: s.pkg, take: s.take, rules: s.rules });
+    truth = buildDoc({ pkg: s.pkg, take: s.take, rules: s.rules, captionLines: s.captionLines });
     showPending();
   };
   // A cut, or a restore, shows at once; the page parts that depend on the cuts are drawn from the shown document.
