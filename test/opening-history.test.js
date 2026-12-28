@@ -12,7 +12,7 @@ import { CHANGES } from '../public/v5/strings/en.edit-changes.js';
 
 const doc = { lines: [], words: [] };
 
-test('"What changed": the step names its own sentence, and an older step names none that is wrong now', () => {
+test('"What changed": the step names its own sentence, and an older step names the sentence it was about, by its name of now', () => {
   const v = shop();
   const spots = () => v.draft().history.map((h) => h.spots?.map((s) => s.lineId ?? 'word') ?? null);
   v.send({ type: 'caption.line', lineId: v.idOf('printer'), text: 'Printer band' });
@@ -20,13 +20,13 @@ test('"What changed": the step names its own sentence, and an older step names n
   assert.deepEqual(spots(), [['hook:2'], ['word']]);
   const chai = v.idOf('chai');
   v.use('chai');
-  assert.deepEqual(spots(), [null, ['word'], ['hook:1']]);
+  assert.deepEqual(spots(), [['hook:3'], ['word'], ['hook:1']]);
   v.send({ type: 'caption.line', lineId: v.idOf('grahak'), hide: true });
-  assert.deepEqual(spots(), [null, ['word'], ['hook:1'], ['hook:4']]);
+  assert.deepEqual(spots(), [['hook:3'], ['word'], ['hook:1'], ['hook:4']]);
   v.use('naya');
-  assert.deepEqual(spots(), [null, ['word'], null, null, ['hook:1']]);
+  assert.deepEqual(spots(), [['hook:4'], ['word'], ['hook:2'], ['hook:5'], ['hook:1']]);
   undoEditorDraft(v.db, v.id, v.draft().rev);
-  assert.deepEqual(spots(), [null, ['word'], ['hook:1'], ['hook:4'], ['p2:2']]);
+  assert.deepEqual(spots(), [['hook:3'], ['word'], ['hook:1'], ['hook:4'], ['p2:2']]);
   undoEditorDraft(v.db, v.id, v.draft().rev);
   undoEditorDraft(v.db, v.id, v.draft().rev);
   assert.deepEqual(spots(), [['hook:2'], ['word'], [chai], null, null], 'a step he took back after it is about names the draft does not have');

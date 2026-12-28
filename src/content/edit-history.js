@@ -11,6 +11,7 @@ import { diffProjects } from './edit-diff/index.js';
 import { openingItem } from './edit-diff/other.js';
 import { checkContextFits } from './edit-diff/context.js';
 import { parseEditorCommand } from './edit-project.js';
+import { namesAfter } from './opening.js';
 import { AppError, invalid } from '../core/errors.js';
 
 export const MAX_HISTORY = 60;
@@ -134,21 +135,19 @@ function kindsOf(entries, { start, end }) {
   return Array.isArray(stored) && stored.length && stored.every((kind) => typeof kind === 'string') ? stored.slice(0, MAX_BATCH) : entries.slice(start, end).map((entry) => entry.command.type);
 }
 
-// Where a step acted, from its commands alone (no snapshot is read), so the list of changes can name the sentence.
+// Where a step acted, from its commands alone (of the snapshots only the one before another opening is read, for the names), so the list of changes can name the sentence.
 const MAX_SPOTS = 60;
 const inTake = (takeId, word) => (typeof takeId === 'string' && Number.isInteger(word) ? [{ takeId, word }] : []);
 /** Another opening gives the sentences new names: one named before it is not the one with that name after it. */
 const renames = (entry) => entry.command?.type === 'opening.use' && entry.command.kind !== 'straight';
 /**
- * The spot with the name its sentence has in the draft now, or none when another opening since then moved the names on. `at`: the step's
- * place in the log. The sentence of an opening that stands is the first one.
+ * The spot with the name its sentence has in the draft now. `at`: the step's place in the log. A step he took back that came after an opening he took
+ * back too has none: its name is not one of the draft's.
  */
 function spotNow(spot, entries, at, cursor) {
   if (!spot.lineId) return [spot];
-  const since = entries.slice(Math.min(at, cursor), Math.max(at, cursor)).filter(renames);
-  if (!since.length) return [spot];
-  const hook = since.length === 1 && since[0] === entries[at] ? entries[at].after?.package?.scenes?.[0]?.id : null;
-  return hook ? [{ lineId: `${hook}:1` }] : [];
+  if (at >= cursor) return entries.slice(cursor, at).some(renames) ? [] : [spot];
+  return [{ lineId: entries.slice(at, cursor).filter(renames).reduce((id, { command, before }) => namesAfter(before.package, command.lineId)(id), spot.lineId) }];
 }
 function spotsOfCommand(command) {
   if (typeof command?.lineId === 'string') return [{ lineId: command.lineId }];
@@ -174,7 +173,7 @@ function stepItem(entries, step, cursor) {
     ...(['cleanup','line-cut','line-cut-undo'].includes(first.kind) && first.summary ? { summary: first.summary } : {}), ...placeOfStep(entries, step, cursor) };
 }
 
-/** The cheap list for the API, one item per step: type (its first command), at, applied, by, why, commandKinds, and where (spots, back). Never reads a snapshot. */
+/** The cheap list for the API, one item per step: type (its first command), at, applied, by, why, commandKinds, and where (spots, back: placeOfStep). */
 export function historyItems(entries, cursor) {
   return groupSteps(entries).map((step) => stepItem(entries, step, cursor));
 }
