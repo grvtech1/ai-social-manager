@@ -2,7 +2,7 @@
 // sentence-level SRT/VTT files for platform upload and accessibility.
 import { measure, wrapText, hasDevanagari } from './fonts.js';
 import { W, H } from './slides.js';
-import { CAPTION_OUTLINE, CAPTION_SHADOW, CAPTION_SPACING, captionFontSize, captionLineWidth, captionPlacement } from '../../public/v5/features/edit/cap.rule.js';
+import { CAPTION_OUTLINE, CAPTION_POP, CAPTION_SHADOW, CAPTION_SPACING, captionFontSize, captionLineWidth, captionPlacement, captionRoom } from '../../public/v5/features/edit/cap.rule.js';
 import { breakWords, evenLines, litTimes } from '../../public/v5/features/edit/cap.breaks.js';
 
 // Where a caption stands, how wide its lines are and which short ones are joined: the player of the Edit screen reads the same rule.
@@ -28,7 +28,7 @@ export const cueFitter = (settings, frame, maxLines) => (text) => !wrapText(text
 /** What the rule of the breaks (cap.breaks.js) asks about these settings: how wide a text is, the room of a line, up to where a caption is kept on one line, and his limits. */
 export function captionLimits(settings, frame, lines = settings.production.captions.maxLines) {
   const { maxCharsPerLine, maxWordsPerChunk } = settings.production.captions;
-  const [size, room] = [captionFontSize(settings), captionLineWidth(settings, frame)];
+  const [size, room] = [captionFontSize(settings), captionRoom(settings, frame)];
   return { width: (text) => measure(text, size, CAPTION_WEIGHT), room, oneLine: Math.min(room, maxCharsPerLine * size * 0.62), lines, maxWords: maxWordsPerChunk };
 }
 
@@ -295,7 +295,7 @@ export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight 
     const lineWords = wrapped.lines.map((l) => words(l));
     const all = lineWords.flat();
     // A caption may sit at its own height (a split point in a face-first video: on the seam); 0 = the style's.
-    const visualScale = cap.popScale ? 1.08 : 1;
+    const visualScale = cap.popScale ? CAPTION_POP : 1;
     const widthAtSize = size => Math.max(...wrapped.lines.map(line => (measure(line, size, CAPTION_WEIGHT) + Math.max(0, line.length - 1) * CAPTION_SPACING) * visualScale));
     const placement = captionPlacement(c, { settings, frame, fontSize, lineCount: wrapped.lines.length, scale: visualScale, widthAtSize, headerHeight });
     if (placement.fallback) fallbacks.push({ index: i, mode: placement.fallback, headerHeight: placement.headerHeight, top: placement.bottom - placement.height, bottom: placement.bottom, fontSize: placement.fontSize });

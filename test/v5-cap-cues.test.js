@@ -8,7 +8,7 @@ import { captionLinesFor, withCaptions as withCaptionsOf } from '../src/content/
 import { besideHidden, moveShifted, onScreenWords, quietIn } from '../src/edit/captions.js';
 import { markUnsaid } from '../src/edit/cut-captions.js';
 import { captionOfAss } from '../src/content/caption-still.js';
-import { buildAss, captionKeyTerms, captionLimits, captionLineWidth, cueFitter, pointCues } from '../src/media/captions.js';
+import { buildAss, captionKeyTerms, captionLimits, cueFitter, pointCues } from '../src/media/captions.js';
 import { measure } from '../src/media/fonts.js';
 import { layoutFrame } from '../src/media/slides.js';
 import { litTimes } from '../public/v5/features/edit/cap.breaks.js';
@@ -61,7 +61,7 @@ test('the same words stand together for the same time as in the video, long word
     const pkg = { editSettings: { captions: settings.production.captions.position === 'lower' ? {} : { position: settings.production.captions.position } } };
     const look = captionStyle(pkg, settings);
     const { room } = captionSpot(pkg, settings);
-    assert.equal(room, captionLineWidth(settings, layoutFrame(settings)), 'a line may be as wide as in the video');
+    assert.equal(room, captionLimits(settings, layoutFrame(settings)).room, 'a line may be as wide as in the video');
     const sentences = point(roll);
     const words = sentences.flat();
     const off = sentences.findIndex((s, k) => n % 5 === 0 && k > 0 && s.at(-1).end - s[0].start > 0.5);

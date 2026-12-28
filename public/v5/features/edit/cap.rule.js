@@ -13,6 +13,7 @@ export const MIN_CUE = 0.8;
 export const CAPTION_OUTLINE = 7;
 export const CAPTION_SHADOW = 3;
 export const CAPTION_SPACING = 1;
+export const CAPTION_POP = 1.08; // captions that pop need this much more room
 const lineRoom = (w) => w * 0.97;
 
 // Editor canvas controls use final-output coordinates, independent of proxy resolution.
@@ -27,6 +28,12 @@ export function captionCanvasPosition(settings) {
 
 export const captionFontSize = (settings, multiplier = 1) => Math.round(settings.production.captions.fontSize * multiplier * (captionCanvasPosition(settings)?.scale ?? 1));
 export const captionLineWidth = (settings, frame) => Math.min(lineRoom(frame.w), captionCanvasPosition(settings) ? W - settings.production.safeArea.left - settings.production.safeArea.right - 2 * (CAPTION_OUTLINE + CAPTION_SHADOW) : Infinity);
+
+/** How wide the app makes the lines of a caption it breaks itself: at a place he chose, only as wide as keeps the letters at their size (captionPlacement makes a wider caption smaller). */
+export function captionRoom(settings, frame) {
+  const room = captionLineWidth(settings, frame);
+  return captionCanvasPosition(settings) ? room / (settings.production.captions.popScale ? CAPTION_POP : 1) - 20 * CAPTION_SPACING : room;
+}
 
 /**
  * A split video (splitFrame): does the chosen caption place reach into your half? Your face is there and is not

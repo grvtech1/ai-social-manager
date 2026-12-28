@@ -4,13 +4,12 @@ import { html } from '../../core/html.js';
 import { ownPath } from '../../core/own-path.js';
 import { linesOf } from './cap.cues.js';
 import { keyOf } from './cap.model.js';
-import { CAPTION_OUTLINE, CAPTION_SPACING, captionLineWidth, captionPlacement } from './cap.rule.js';
+import { CAPTION_OUTLINE, CAPTION_POP, CAPTION_SPACING, captionPlacement, captionRoom } from './cap.rule.js';
 
 export const FRAME = Object.freeze({ w: 1080, h: 1920 });
 const SAFE = Object.freeze({ top: 220, bottom: 470, left: 72, right: 150 }); // config/default-settings.json safeArea
 export const EM = 2048 / 2929; // the render's font size counts the font's full height (Inter ExtraBold: 2269 over the line and 660 under it, on an em of 2048)
 export const DROP = 660 / 2929; // the part of that height under the line
-const POP = 1.08; // captions that pop need this much more room (src/media/captions.js buildAss)
 const PAD = 10; // round the marked word
 const FONT = 'Caption, Inter, sans-serif';
 const textOf = (words) => words.map((w) => w.text).join(' ');
@@ -33,13 +32,13 @@ export function captionSpot(pkg, settings, face = null) {
   const captions = { ...settings?.production?.captions, ...pkg?.editSettings?.captions };
   const his = { production: { captions, safeArea: { ...safe, bottom: face?.safeBottom ?? safe.bottom } } };
   const frame = { w: FRAME.w - safe.left - safe.right, captionBottom: FRAME.h - his.production.safeArea.bottom };
-  const scale = captions.popScale ? POP : 1;
+  const scale = captions.popScale ? CAPTION_POP : 1;
   const place = ({ lines, size, measure, marginV }) => {
     const widthAtSize = (px) => Math.max(...lines.map((line) => measure(line, px) + Math.max(0, line.length - 1) * CAPTION_SPACING)) * scale;
     const at = placed(marginV ? { marginV } : { ...face }, { settings: his, frame, fontSize: size, lineCount: lines.length, scale, widthAtSize });
     return { x: at.positioned ? at.x : (safe.left + FRAME.w - safe.right) / 2, bottom: at.bottom, size: at.fontSize };
   };
-  return Object.freeze({ room: captionLineWidth(his, frame), place });
+  return Object.freeze({ room: captionRoom(his, frame), place });
 }
 /** These lines at their place: as the video puts them, or where a caller already knows it (the Captions screen: { x, bottom }). */
 const standing = (spot, lines, { look, measure, marginV }) => spot.place?.({ lines: lines.map(textOf), size: look.size, measure, marginV }) ?? { x: spot.x, bottom: spot.bottom, size: look.size };
