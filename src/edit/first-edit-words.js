@@ -149,6 +149,12 @@ export function asks(text) {
   return /\?\W*$/.test(text) || words.some((w, i) => QUESTIONS.some((q, k) => q.test(w) && (k === HOW_MUCH || (i < 2 && (!ENGLISH_QUESTION.test(w) || ASKS_NEXT.test(words[i + 1]))))));
 }
 
+/** "Kitna paani", "how much water": its answer is a number. */
+export const asksHowMuch = (text) => /\bhow (much|many)\b/i.test(text) || text.split(/\s+/).some((w) => QUESTIONS[HOW_MUCH].test(cleanWord(w)));
+
+/** A number in digits or in words; "ek" alone is mostly the article "a". */
+export const saysNumber = (text) => heardNumbers(text.split(/\s+/).map((w) => ({ text: w, start: 0, end: 0 }))).some((n) => n !== '1');
+
 /** "The friend gave the brother" has all the words of "the brother gave the friend": those that both hold must stand in the same order. */
 function sameOrder(a, b, same) {
   let from = 0;

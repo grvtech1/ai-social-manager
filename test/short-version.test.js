@@ -72,7 +72,7 @@ const CASES = [
   ['"kyunki ..." brings the sentence before it with it', needing(1, 5, 6, 9, 10, 17), {}, [1, 5, 6, 8, 9, 10, 17], 'inIt.add(full[n - 1])', 'inIt.add(full[n])'],
   ['or it goes too, when there is no room for both', needing(1, 5, 6, 9, 10, 17), { rate: { ...RATE, seconds: 14 } }, [1, 5, 6, 10, 17], 'inIt.delete(i);', ';'],
   ['nearly everything is no short version', DRIP_ANSWER.map((a, i) => ({ ...a, short: i !== 3 })), { rate: { ...RATE, seconds: 14 } }, FAILED, 'function rightLength(seconds, whole, target) {', 'function rightLength(seconds, whole, target) { return true;'],
-  ['a question brings its answer with it', needing(1, 5, 6, 8, 9, 10, 17), { takes: ASKED }, [1, 5, 6, 8, 9, 10, 11, 17], 'inIt.add(full[n + 1])', 'inIt.add(full[n])'],
+  ['a question brings its answer with it', needing(1, 5, 6, 8, 9, 10, 17), { takes: ASKED }, [1, 5, 6, 8, 9, 10, 11, 17], 'inIt.add(answer)', 'inIt.add(i)'],
   ['a sentence that is out in the full version is taken where it is said again', needing(1, 5, 6, 8, 10, 16), {}, [1, 5, 6, 8, 10, 17], 'lines[i].like === null ? [] : [lines[i].like]', '[]'],
 ];
 for (const [what, answer, more, expected, from, to] of CASES) {
@@ -89,12 +89,13 @@ const OPENS_ASKING = ['Kitna paani tapakta nal ek saal mein kha jaata hai', 'Pad
   'Purana washer kaala aur sakht ho jaata hai', 'Naya washer do saal chalta hai', 'Chhat par bhi ek nal tapak raha tha', 'Apne ghar ka har nal aaj raat ek baar check karo'];
 const chosen = (...places) => OPENS_ASKING.map((_, i) => ({ use: true, reason: null, sameAs: null, short: places.includes(i + 1) }));
 
-test('the sentence after a question is brought only where it fits: a question never cancels the whole short version', () => {
+test('the answer to "how much" is the sentence with the number: a question never cancels the whole short version', () => {
   const takes = [take('a', OPENS_ASKING)];
   const wanted = OPENS_ASKING.flatMap((_, i) => (i === 1 || i === 5 ? [] : [i + 1]));
   assert.deepEqual(keeps(chosen(...wanted), { takes, rate: { ...RATE, seconds: 40 } }), wanted, 'the answer he gave two sentences later is in the choice of the AI');
   assert.deepEqual(keeps(chosen(...wanted.filter((n) => n !== 7)), { takes, rate: { ...RATE, seconds: 40 } }), wanted, 'the sentence that another one hangs on still comes');
-  assert.deepEqual(keeps(chosen(1, 3, 4, 5, 9, 13, 17), { takes, rate: { ...RATE, seconds: 40 } }), [1, 2, 3, 4, 5, 9, 13, 17], 'where there is room the next one comes too');
+  assert.deepEqual(keeps(chosen(1, 3, 4, 5, 9, 13, 17), { takes, rate: { ...RATE, seconds: 40 } }), [1, 3, 4, 5, 9, 13, 17], 'what he said between the two stays out, as the AI chose');
+  assert.deepEqual(keeps(chosen(1, 4, 5, 9, 13, 17), { takes, rate: { ...RATE, seconds: 40 } }), [1, 3, 4, 5, 9, 13, 17], 'and the number comes when the AI forgot it');
 });
 
 test('"what I found" and "how I fixed it" ask nothing', () => {

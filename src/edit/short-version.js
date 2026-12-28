@@ -2,7 +2,7 @@
 // before it is offered. It says only which sentences of the full version it leaves out: they stay lines of the edit, and one press brings them
 // back. No short version is ever made up by rules. Each check is its own small function (test/short-version.test.js breaks them one by one). Pure.
 import { outputClock, pauseRules } from '../../public/v5/features/edit/clock.model.js';
-import { asks, cleanWord, onlyFiller } from './first-edit-words.js';
+import { asks, asksHowMuch, cleanWord, onlyFiller, saysNumber } from './first-edit-words.js';
 
 const USUAL_SECONDS = 60;
 const LEAST_LINES = 3;
@@ -13,6 +13,7 @@ const CLOSING_SHARE = 4; // the last sentence stands in the last quarter of what
 const CLOSING_LEAST = 4; // or among the last four
 const TAKE_GAP = 100_000; // s: two takes never share a time
 const MAX_SECONDS = 180; // src/qc/checks.js video.duration
+const NUMBER_SOON = 3; // sentences after "how much" in which its number may come
 
 /** What a length goes by: his own target, and his pauses and pace of Setup. */
 export const shortRate = (settings) => ({
@@ -73,11 +74,49 @@ function withoutHanging(places, full, lines) {
   return full.filter((i) => inIt.has(i));
 }
 
-/** With the sentence after each question: it is often the answer. */
+/**
+ * The place of the sentence that answers the one at i: the next he says (where that is out, the staying line that says it again), or for "how much" the
+ * first of the next three with a number. undefined when it asks nothing, or nothing comes after it.
+ */
+function answerTo(i, lines) {
+  if (!asks(lines[i].text)) return undefined;
+  const next = lines.flatMap((l, j) => (j > i ? [l.state === 'out' ? l.like : j] : [])).filter((at) => at > i);
+  const number = asksHowMuch(lines[i].text) ? next.slice(0, NUMBER_SOON).find((at) => saysNumber(lines[at].text)) : undefined;
+  return number ?? next[0];
+}
+
+/** With the answer to each question. */
 function withAnswers(places, full, lines) {
   const inIt = new Set(places);
-  full.forEach((i, n) => { if (inIt.has(i) && asks(lines[i].text) && n + 1 < full.length) inIt.add(full[n + 1]); });
+  full.forEach((i) => { const answer = inIt.has(i) ? answerTo(i, lines) : undefined; if (answer !== undefined) inIt.add(answer); });
   return full.filter((i) => inIt.has(i));
+}
+
+/** Without the questions whose answer is out, from the last to the first: a question may be what comes after another one. */
+function withoutAsking(places, full, lines) {
+  const inIt = new Set(places);
+  [...full].reverse().forEach((i) => { const answer = answerTo(i, lines); if (answer !== undefined && !inIt.has(answer)) inIt.delete(i); });
+  return full.filter((i) => inIt.has(i));
+}
+
+/** The step again and again until it changes nothing: what comes in may need a sentence too, and what goes may leave one alone. */
+const untilSame = (step) => function again(places) {
+  const next = step(places);
+  return next.length === places.length ? places : again(next);
+};
+
+/** Without lines the AI wanted that another line of the short version says again, the first ones first, until it fits. */
+function withoutTold(all, { wanted, lines, groups, complete, inTime }) {
+  return wanted.slice(1, -1).reduce((places, i) => {
+    const less = places.filter((at) => at !== i);
+    const again = lines[i].told && !asks(lines[i].text) && groups.some((g) => g.includes(i) && g.some((at) => less.includes(at)));
+    return !inTime(places) && again && complete(less).length === less.length ? less : places;
+  }, all);
+}
+
+/** The question the AI opens the video with does not go: with its answer it stays, or there is no short version. */
+function opensAsWanted(places, wanted, lines) {
+  return places.includes(wanted[0]) || !asks(lines[wanted[0]].text);
 }
 
 function enoughLines(places) {
@@ -96,7 +135,7 @@ function rightLength(seconds, whole, target) {
 /**
  * { takes, lines, groups: of firstEdit(), answer: the AI's checked answer, or null, rate: shortRate() } -> null when none is needed (the full
  * version is short enough, or no AI was asked), { failed: true } when the answer holds no good one, else { out: [{ at, once }] (the lines of
- * the full version it leaves out; once: neither the AI nor the app knows another telling), seconds, opens: true when the full version is longer than a post may be }.
+ * the full version it leaves out; once: neither the AI nor the app knows another telling), seconds, opens: true when the full version is longer than a post may be, and this one is not }.
  */
 export function shortVersion({ takes, lines, groups = [], answer, rate }) {
   if (answer?.length !== lines.length) return null;
@@ -105,12 +144,20 @@ export function shortVersion({ takes, lines, groups = [], answer, rate }) {
   const whole = length(full);
   if (!needsShort(whole, rate)) return null;
   const wanted = wantedPlaces(lines, answer);
-  // What else a sentence needs comes too where it fits: the one it hangs on, and before that the one after a question; else the choice of the AI is kept.
-  const places = [withAnswers(wanted, full, lines), wanted].map((some) => withBefore(some, full, lines)).find((some) => !needsShort(length(some), rate)) ?? withoutHanging(wanted, full, lines);
+  const inTime = (places) => !needsShort(length(places), rate);
+  const complete = untilSame((some) => withBefore(withAnswers(some, full, lines), full, lines));
+  const apart = untilSame((some) => withoutAsking(withoutHanging(some, full, lines), full, lines));
+  // What else a sentence needs comes too where it fits: the one it hangs on, and the answer to a question. An answer that does not fit takes the place
+  // of a line that is said twice, or else its question goes too. Where nothing is short enough, a longer one may still be worth showing (rightLength).
+  const all = complete(wanted);
+  const alone = withoutAsking(wanted, full, lines);
+  const tries = alone.length < wanted.length ? [all, withoutTold(all, { wanted, lines, groups, complete, inTime }), complete(alone)] : [all];
+  const good = (places) => enoughLines(places) && opensAsWanted(places, wanted, lines) && endsWell(places, full, lines) && rightLength(length(places), whole, rate.seconds);
+  const places = [...tries.filter(inTime), apart(wanted), all].find(good);
+  if (!places) return { failed: true };
   const seconds = length(places);
-  if (!enoughLines(places) || !endsWell(places, full, lines) || !rightLength(seconds, whole, rate.seconds)) return { failed: true };
   const twice = (at) => lines[at].told || answer.some((a) => a.sameAs === at) || lines.some((l) => l.like === at) || groups.some((g) => g.includes(at));
-  return { out: full.filter((i) => !places.includes(i)).map((at) => ({ at, once: answer[at].use && !twice(at) })), seconds, opens: whole > MAX_SECONDS };
+  return { out: full.filter((i) => !places.includes(i)).map((at) => ({ at, once: answer[at].use && !twice(at) })), seconds, opens: whole > MAX_SECONDS && seconds <= MAX_SECONDS };
 }
 
 /**
