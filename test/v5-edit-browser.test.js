@@ -989,7 +989,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     await click('[name="consent"]');
     await click('[data-focus="go"]');
     await wait('document.querySelector(".estate")?.textContent.includes("Saved, but not started.")', 30_000);
-    assert.doesNotMatch(await evalJs('document.querySelector(".estate").textContent'), /Could not upload|is being transcribed/);
+    assert.doesNotMatch(await evalJs('document.querySelector(".estate").textContent'), /Could not upload|is finding your words/);
     assert.deepEqual(errors, []);
   });
 

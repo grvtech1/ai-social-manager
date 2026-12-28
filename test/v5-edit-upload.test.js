@@ -3,7 +3,7 @@
 // Pure and fake calls: nothing is sent anywhere.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isHeldReason, outcomeOf, waitingText } from '../public/v5/features/edit/edit.upload.model.js';
+import { filesNotHeard, goesLines, outcomeOf, waitingText, wayOn } from '../public/v5/features/edit/edit.upload.model.js';
 import { uploadRecording } from '../public/v5/features/edit/edit.upload.js';
 import { editApi } from '../public/v5/features/edit/edit.api.js';
 import { WRITE } from '../public/v5/strings/en.write.js';
@@ -90,7 +90,7 @@ test('from the phone: the server keeps it and says what to do; nothing is said t
   const waits = 'Your recording was added from the phone. Press Transcribe on the laptop to start.';
   const out = await run(fakeCalls({ aiEditWaits: waits }), holder(truthAnswer('nowhere')));
   assert.equal(out.state, 'waits');
-  assert.match(out.text, /^Saved, but not started\. Your recording was added from the phone\. Press Transcribe on the laptop to start\. Nothing was sent\.$/);
+  assert.match(out.text, /^Saved, but not started\. Your recording was added from the phone\. Press Find my words on the laptop to start\. Nothing was sent\.$/);
   assert.doesNotMatch(out.text, /being transcribed/);
 });
 
@@ -125,55 +125,61 @@ test('any other failure says why and keeps nothing held', async () => {
 
 test('after a reload the page agrees with the server: running, queued, failed, waiting for him, nothing started', () => {
   const take = (job, reason = '') => waitingText({ jobs: { transcribe: job }, reason, now: NOW });
-  assert.match(take({ status: 'running' }), /^Your recording is being transcribed/);
-  assert.match(take({ status: 'queued', startsAt: AT(2) }), /^Your recording is saved\. Transcribing starts in about 2 minutes\.$/);
+  assert.match(take({ status: 'running' }), /^The app is finding your words\./);
+  assert.match(take({ status: 'queued', startsAt: AT(2) }), /^Your recording is saved\. Finding your words starts in about 2 minutes\.$/);
+  assert.match(take({ status: 'queued', startsAt: AT(1) }), /starts in about 1 minute\.$/, 'never "1 minutes"');
   assert.match(take({ status: 'queued' }), /starts soon/);
   assert.match(take({ status: 'queued', startsAt: AT(-1) }), /starts soon/, 'a start time already past is never "about 1 minute"');
   assert.match(take({ status: 'queued', startsAt: AT(0.2) }), /starts soon/);
-  assert.match(take({ status: 'failed', error: 'Kaggle said no' }), /^Transcribing did not finish: Kaggle said no\./);
+  assert.match(take({ status: 'failed', error: 'Kaggle said no' }), /^Finding your words did not finish: Kaggle said no\. Press Find my words to try again\.$/);
+  assert.match(take({ status: 'failed', error: 'Kaggle said no' }, 'Transcription did not finish. Press Transcribe to try again.'), /: Kaggle said no\./, 'the job knows more than the video');
+  assert.match(take({ status: 'failed', error: 'node.exe exited with code 1' }, 'Turn on Kaggle in Setup to transcribe your recording.'), /^Turn on Kaggle in Settings/, 'the video names the cause');
   const held = 'A setting changed after you chose this recording, so nothing was sent. Check where it goes now in Settings, then press Transcribe.';
-  assert.equal(take({ status: 'succeeded', result: { chainStopped: 'promise_changed' } }, held), held);
-  assert.equal(take(null, held), held);
-  assert.match(take(null), /^Your recording is saved\. Nothing is sent until you start transcribing\.$/);
-  assert.doesNotMatch(take(null), /being transcribed/);
-  assert.doesNotMatch(take({ status: 'cancelled' }), /being transcribed/);
+  const now = held.replace('press Transcribe', 'press Find my words'); // the button that stands on this page
+  assert.equal(take({ status: 'succeeded', result: { chainStopped: 'promise_changed' } }, held), now);
+  assert.equal(take(null, held), now);
+  assert.match(take(null), /^Your recording is saved\. The app has not listened to it yet\.$/);
+  assert.doesNotMatch(take(null), /is finding/);
+  assert.doesNotMatch(take({ status: 'cancelled' }), /is finding/);
 });
 
-test('the edit api reads the truth (a failure is null, never a guess), and Start now asks for this video', async () => {
+test('when no job hears his files there is a way on: his words are found here, a video with a script does that on Your takes', () => {
+  const way = (status, kind = 'recording') => wayOn({ kind, jobs: { transcribe: status && { status } } });
+  assert.deepEqual([null, 'succeeded', 'failed', 'cancelled'].map((s) => way(s)), ['find', 'find', 'find', 'find']);
+  assert.deepEqual(['queued', 'running', 'paused'].map((s) => way(s)), [null, null, null]);
+  assert.equal(way('succeeded', 'lines'), 'takes');
+});
+
+test('before the press he reads where the sound and the words go, as the settings are now', () => {
+  assert.deepEqual(goesLines({ kaggle: false, reader: 'none' }), ['The sound stays on this laptop. Your words are found here.', 'The words stay on this laptop. The app uses simple rules.']);
+  assert.match(goesLines({ kaggle: true, reader: 'google' }).join(' '), /The sound goes to Kaggle .* Google's free AI, as text only\. To change this, use the Kaggle switch in Settings\.$/);
+});
+
+test('several files without words are each named with the reason; one is named by the sentence itself', () => {
+  const after = (notKept, status = 'succeeded') => filesNotHeard({ transcribe: { status, result: { notKept } } });
+  assert.deepEqual(after(['a.mp4: no words were heard', 'b.mp4: it has no sound']), ['a.mp4: no words were heard.', 'b.mp4: it has no sound.']);
+  assert.deepEqual([after(['a.mp4: no words were heard']), after(['a', 'b'], 'running'), filesNotHeard(undefined)], [[], [], []]);
+});
+
+test('the edit api: Start now, Find my words, Hear it again and Leave it out ask for this video and its files', async () => {
   const seen = [];
-  const api = async (method, path) => { seen.push([method, path]); if (path.includes('record-truth')) throw new Error('down'); return {}; };
-  assert.equal(await editApi(api).truth('cnt_1'), null);
-  await editApi(api).start('cnt_1');
-  assert.deepEqual(seen, [['GET', '/api/content/cnt_1/record-truth'], ['POST', '/api/content/cnt_1/takes/start']]);
+  const calls = editApi(async (...asked) => { seen.push(asked); return {}; });
+  await calls.start('cnt_1');
+  await calls.hear('cnt_1');
+  await calls.hear('cnt_1', ['ast_b']);
+  await calls.exclude('ast_b', [{ from: 0, to: 65 }]);
+  assert.deepEqual(seen, [['POST', '/api/content/cnt_1/takes/start', {}], ['POST', '/api/content/cnt_1/takes/transcribe', {}], ['POST', '/api/content/cnt_1/takes/transcribe', { again: ['ast_b'] }], ['PUT', '/api/assets/ast_b/exclude', { ranges: [{ from: 0, to: 65 }] }]]);
 });
 
-test('the held reason (a setting changed) says where the recording would go: after a reload too', () => {
-  const reason = 'A setting changed after you chose this recording, so it was not sent. Check where it goes now in Settings, then press Transcribe.';
-  assert.equal(isHeldReason({ reason, job: null }), true);
-  assert.equal(isHeldReason({ reason: 'Turn on Kaggle in Setup to transcribe your recording.', job: null }), false);
-  assert.equal(isHeldReason({ reason: '', job: { status: 'succeeded', result: { chainStopped: 'promise_changed' } } }), true);
-  assert.equal(isHeldReason({ reason: '', job: { status: 'failed', error: reason } }), true);
-});
-
-test('the server\'s two held sentences are both recognised', async () => {
-  const { PROMISE_BROKEN, PROMISE_BROKEN_VOICE } = await import('../src/content/record-promise.js');
-  assert.equal(isHeldReason({ reason: PROMISE_BROKEN }), true);
-  assert.equal(isHeldReason({ reason: PROMISE_BROKEN_VOICE }), true);
-});
-
-test('after a reload, the waiting page of a kept-not-sent recording reads the answer and says where it would go; another waiting page does not', async () => {
+test('after a reload, the waiting page of a recording that was kept but not sent says why, where it goes now, and has the button it names', async () => {
   const { createUploadPart } = await import('../public/v5/features/edit/edit.upload.route.js');
-  const reads = [];
-  const calls = { truth: async () => { reads.push(1); return truthAnswer('kaggle'); } };
-  const part = createUploadPart({ calls, id: 'cnt_1', redraw: () => {}, reload: async () => {}, now: () => NOW });
-  const held = { mode: 'waiting', reason: 'A setting changed after you chose this recording, so it was not sent. Check where it goes now in Settings, then press Transcribe.', raw: { takes: { jobs: {} } } };
-  part.ensure(held);
-  await new Promise((r) => setTimeout(r, 10));
-  assert.equal(reads.length, 1);
-  assert.match(String(part.page(held).where), /Uploading saves your recording/);
-  const other = createUploadPart({ calls, id: 'cnt_1', redraw: () => {}, reload: async () => {}, now: () => NOW });
-  const plain = { mode: 'waiting', reason: 'Turn on Kaggle in Setup to transcribe your recording.', raw: { takes: { jobs: {} } } };
-  other.ensure(plain);
-  assert.equal(reads.length, 1, 'nothing is read for it');
-  assert.equal(String(other.page(plain).where), '');
+  const { statePageView } = await import('../public/v5/features/edit/edit.view.js');
+  const reason = 'A setting changed after you chose this recording, so it was not sent. Check where it goes now in Settings, then press Transcribe.';
+  const s = { mode: 'waiting', kind: 'recording', reason, raw: { takes: { jobs: {}, kaggle: true, reader: 'google' } } };
+  const page = (laptop) => String(statePageView({ mode: 'waiting', id: 'cnt_1', ...createUploadPart({ calls: {}, id: 'cnt_1', laptop, redraw: () => {}, reload: async () => {}, now: () => NOW }).page(s) }));
+  const out = page(true);
+  assert.match(out, /then press Find my words\..*The sound goes to Kaggle.*Google&#39;s free AI.*<button type="button" class="btn k" data-find>Find my words<\/button>/s);
+  assert.match(out, /href="#\/settings\/system\?field=cloud\.enabled&amp;back=%23%2Fedit%2Fcnt_1"/, 'the switch it names is a link that comes back here');
+  assert.doesNotMatch(page(false), /data-find/, 'on the phone there is no button that would be refused');
+  assert.match(page(false), /This starts on the laptop only\. Open this page there\./);
 });

@@ -4,7 +4,7 @@
 // needs half of that, so the whole window fits. Pure: 10 ms sound levels (src/edit/levels.js) and words in, windows and words out.
 
 /** Read by the model before every window: how such speech is written. Names may be added behind it (the model reads at most 223 pieces, this is 81). */
-export const HINT = 'Doston, kal maine ek form submit kiya tha, lekin website pe error aa raha tha. To maine support ko email kiya, aur unhone bola ki system mein koi problem hai. Kya aapko pata hai ye kyun hota hai? Nahi? To main abhi check karke batata hoon, please wait karo.';
+export const HINT = 'Doston, kal maine ek form submit kiya tha, lekin website pe error aa raha tha. To maine support ko email kiya, aur unhone bola ki system mein koi problem hai. Kya aapko pata hai ye kyun hota hai? Nahi? To main abhi check karke batata hoon, please wait karo.'; // hinglish-ok: only the speech model reads it
 
 /** What goes with the request: Roman letters only, the hint, and two tries for a bad window instead of six. */
 export const HINDI = Object.freeze({ latin: true, hotwords: HINT, temperature: Object.freeze([0, 0.4]) });

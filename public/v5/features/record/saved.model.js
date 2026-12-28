@@ -4,6 +4,8 @@
 import { fmt } from '../../strings/en.js';
 import { CAPTURE as K, OWN } from '../../strings/en.record.js';
 import { TRUTH } from '../../strings/en.record.truth.js';
+import { minutesText } from '../../core/minutes.js';
+import { placeNames } from '../../core/place-names.js';
 
 const MINUTE = 60_000;
 const sentence = (s) => (/[.!?]$/.test(String(s).trim()) ? String(s).trim() : `${String(s).trim()}.`);
@@ -25,9 +27,9 @@ export function savedNote({ source, response, now = Date.now(), truth = null }) 
   if (r.notApplied) return sentence(r.notApplied); // a finished reel: the take is only kept
   if (r.aiEditStarts) {
     const where = truth?.known ? { kaggle: K.startsIn, pc: K.startsInPc }[truth.soundGoes] : null;
-    return fmt(where ?? K.startsInUnknown, { n: Math.max(1, Math.round((Date.parse(r.aiEditStarts) - now) / MINUTE)) });
+    return fmt(where ?? K.startsInUnknown, { minutes: minutesText(Math.max(1, Math.round((Date.parse(r.aiEditStarts) - now) / MINUTE))) });
   }
-  return `${r.aiEditWaits ? `${sentence(r.aiEditWaits)} ` : ''}${K.savedPlain}`;
+  return `${r.aiEditWaits ? `${sentence(placeNames(r.aiEditWaits))} ` : ''}${K.savedPlain}`;
 }
 
 /** Where to go on: Make after a saved voice (the narration is used there), Edit after a saved camera take. */

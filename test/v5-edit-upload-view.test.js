@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { statePageView } from '../public/v5/features/edit/edit.view.js';
 import { createUploadPart } from '../public/v5/features/edit/edit.upload.route.js';
 import { startsLater } from '../public/v5/features/edit/edit.upload.model.js';
-import { sendsShortView, sendsView } from '../public/v5/core/send-truth.view.js';
+import { sendsShortView } from '../public/v5/core/send-truth.view.js';
 
 const TRUTH = { soundGoes: 'kaggle', rendersInCloud: true, voiceHeard: 'pc', voiceMakes: true, keys: { camera: 'kaggle|true', voice: 'v' }, why: null };
 const NOW = Date.parse('2026-12-28T10:00:00.000Z');
@@ -56,8 +56,8 @@ test('while the app waits for more files he may start it now; two quick presses 
   const part = createUploadPart({ calls: { start: async (id) => { started.push(id); await settle(); } }, id: 'cnt_1', add: null, redraw() {}, reload: async () => { reads += 1; }, now: () => NOW });
   const s = waiting(job('queued', 100));
   const page = String(statePageView({ mode: 'waiting', ...part.page(s) }));
-  assert.match(page, /Transcribing starts in about 2 minutes\..*<button type="button" class="btn k" data-start>Start now<\/button>/s);
-  const click = { target: { closest: (q) => q === '[data-start]' } };
+  assert.match(page, /Finding your words starts in about 2 minutes\..*<button type="button" class="btn k" data-start>Start now<\/button>/s);
+  const click = { target: { closest: (q) => (q.includes('[data-start]') ? { dataset: { start: '' } } : null) } };
   assert.deepEqual([part.click(click), part.click(click)], [true, true]);
   assert.match(String(statePageView({ mode: 'waiting', ...part.page(s) })), /aria-disabled="true" aria-busy="true">Starting\.\.\./);
   await settle();
@@ -68,19 +68,37 @@ test('while the app waits for more files he may start it now; two quick presses 
 
 test('it could not be started: the page says why, and the button stays', async () => {
   const part = createUploadPart({ calls: { start: async () => { throw new Error('The app is being updated.'); } }, id: 'cnt_1', add: null, redraw() {}, reload: async () => {}, now: () => NOW });
-  part.click({ target: { closest: () => true } });
+  part.click({ target: { closest: () => ({ dataset: { start: '' } }) } });
   await settle();
   const out = String(statePageView({ mode: 'waiting', ...part.page(waiting(job('queued', 100))) }));
   assert.match(out, /It did not start now: The app is being updated\./);
   assert.match(out, /data-start>/);
 });
 
-test('the waiting page can say where a recording that was kept but not sent would go now, with links that come back here', () => {
-  const where = sendsView({ source: 'camera', truth: TRUTH, id: 'cnt_1', screen: 'edit', domId: 'e-sends' });
-  const out = String(statePageView({ mode: 'waiting', reason: 'A setting changed.', where }));
-  assert.ok(out.indexOf('A setting changed.') < out.indexOf('id="e-sends"'));
-  assert.match(out, /back=%23%2Fedit%2Fcnt_1/);
-  assert.match(out, /data-check/);
+test('Find my words asks once for this video, then the page is read again; a refusal is said and the button stays', async () => {
+  const s = { ...waiting(null), kind: 'recording' };
+  const press = { target: { closest: () => ({ dataset: { find: '' } }) } };
+  const asked = [];
+  let reads = 0;
+  const part = createUploadPart({ calls: { hear: async (id) => { asked.push(id); await settle(); } }, id: 'cnt_1', add: null, redraw() {}, reload: async () => { reads += 1; }, now: () => NOW });
+  part.click(press);
+  part.click(press);
+  await settle();
+  await settle();
+  assert.deepEqual([asked, reads], [['cnt_1'], 1]);
+  const no = createUploadPart({ calls: { hear: async () => { throw new Error('This video is approved.'); } }, id: 'cnt_1', add: null, redraw() {}, reload: async () => {}, now: () => NOW });
+  no.click(press);
+  await settle();
+  const out = String(statePageView({ mode: 'waiting', ...no.page(s) }));
+  assert.match(out, /It did not start: This video is approved\./);
+  assert.match(out, /data-find>Find my words/);
+});
+
+test('a video with a script whose take has no words is sent to Your takes, where its button is', () => {
+  const part = createUploadPart({ calls: {}, id: 'cnt_1', add: null, redraw() {}, reload: async () => {}, now: () => NOW });
+  const out = String(statePageView({ mode: 'waiting', kind: 'lines', id: 'cnt_1', ...part.page({ ...waiting(null), kind: 'lines' }) }));
+  assert.match(out, /<a class="btn k" href="#\/takes\/cnt_1">Open Your takes<\/a>/);
+  assert.doesNotMatch(out, /data-find/);
 });
 
 test('files for a video that is there: the short sentences, the whole ones behind More, and the links come back to that page', () => {

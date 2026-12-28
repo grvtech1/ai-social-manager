@@ -67,7 +67,7 @@ const linesKey = (pkg) => canonicalJson({
 });
 
 /** A first edit from every take, or the newest take as it is: what the recording was made with, else the setting. */
-const fromAll = (db, contentId, settings = getSettings(db)) => (currentVersion(db, contentId)?.package.generation?.firstEdit ?? settings.aiEdit?.firstEdit) === 'all';
+export const fromAll = (db, contentId, settings = getSettings(db)) => (currentVersion(db, contentId)?.package.generation?.firstEdit ?? settings.aiEdit?.firstEdit) === 'all';
 
 /** The takes with words good enough to cut on, oldest first. */
 export const heardTakes = (db, contentId) => takesOf(db, contentId).filter(isHeard);

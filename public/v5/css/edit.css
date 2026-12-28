@@ -50,6 +50,9 @@
 .emenu .why { font-size: var(--fs-help); color: var(--muted); }
 .eband { margin-bottom: 12px; }
 .eband .btn { margin-left: auto; }
+/* two buttons in one row of the band (files without words): together at the end */
+.eb-acts { display: flex; flex-wrap: wrap; gap: 8px; flex: none; margin-left: auto; }
+.eb-acts .btn { margin-left: 0; }
 .epace { margin-bottom: 12px; padding: 14px 16px; }
 .epace h2 { font-size: 18px; font-weight: 800; margin-bottom: 8px; }
 .epace .plist { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
@@ -231,6 +234,11 @@
 
 /* states before an edit exists */
 .estate { margin-top: 16px; flex-wrap: wrap; }
+/* his words are not there yet: why, where they go when he presses, and the button */
+.estate-wait { display: grid; justify-items: start; gap: 12px; padding: 18px 20px 20px; }
+.estate-wait > p { max-width: 68ch; }
+.es-files { display: grid; gap: 4px; padding-left: 18px; }
+.es-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 /* no recording yet: the part that adds his videos (add.css) stands on this sheet */
 .estate-add { margin-top: 16px; padding: 16px 20px 20px; }
 .estate-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 14px; }
@@ -300,6 +308,7 @@
   .eband .btn { margin-left: 0; }
   /* the band's button goes under the text, not into the icon column (which widened it and pushed the text right) */
   .eband .band-row .btn { grid-column: 2; justify-self: start; }
+  .eb-acts { grid-column: 2; margin-left: 0; }
 }
 @media (max-width: 385px) {
   .etools :is(#e-undo, #e-redo) { width: 44px; padding: 0; justify-content: center; }

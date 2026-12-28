@@ -5,6 +5,7 @@
 // (src/content/story-plan.js) he decides about each line no take holds (leave it out, or record it) and may
 // set this video's pace (1 to 1.05).
 import path from 'node:path';
+import { readerOf } from './api-editor-first.js';
 import { mediaUrl, ok, readJson, serveFile } from './http.js';
 import { takeFrame } from '../media/take-frames.js';
 import { proxyFile, proxyReady, requestProxy } from '../media/take-proxy.js';
@@ -13,6 +14,9 @@ import { paths } from '../config.js';
 import { addVersion, currentVersion, getItem, latestRender } from '../content/store.js';
 import { editablePackage } from '../content/presenter-actions.js';
 import { MAX_TAKES, TAKE_KIND, takeCount, takesOf } from '../content/takes-job.js';
+import { filesWithoutWords } from '../content/takes-heard.js';
+import { fromAll } from '../content/recording-start.js';
+import { isRecordingOrigin } from '../content/recording-package.js';
 import { startUploadChain } from '../content/recording-route.js';
 import { takeWords } from '../content/take-words.js';
 import { decideLine, pauseScalesOf } from '../content/story-plan.js';
@@ -138,7 +142,7 @@ export function registerTakes(router, ctx) {
   const { db, secrets, getSettings } = ctx;
   const jobOf = (type, id) => db.get('SELECT id, status, last_error, result_json, finished_at, created_at, run_after, payload_json FROM jobs WHERE type = ? AND json_extract(payload_json, \'$.contentId\') = ? ORDER BY (status = \'running\') DESC, created_at DESC LIMIT 1', type, id);
 
-  router.get('/api/content/:id/takes', (req, res, { id }) => {
+  router.get('/api/content/:id/takes', async (req, res, { id }) => {
     const version = currentVersion(db, id);
     if (!version) throw conflict('There is no script yet');
     const pkg = version.package;
@@ -151,8 +155,11 @@ export function registerTakes(router, ctx) {
       return [t.slice(6), j ? { status: j.status, error: j.last_error, result: parseJson(j.result_json, null), at: j.finished_at ?? j.created_at, ...(waits ? { id: j.id, startsAt: j.run_after } : {}) } : null];
     }));
     const takes = takesOf(db, id);
+    // A video made from his files: which of them have no words and why, and who reads the words when they are found (null: every file has words).
+    const fresh = isRecordingOrigin(pkg) ? { withoutWords: filesWithoutWords(takes), reader: fromAll(db, id, getSettings()) ? await readerOf(ctx) : 'none' } : {};
     ok(res, {
       takes: takes.map(takeView),
+      ...fresh,
       ...rollField(db, id, pkg.takePlan, takes),
       total: takeCount(db, id),
       maxTakes: MAX_TAKES,
@@ -162,7 +169,7 @@ export function registerTakes(router, ctx) {
       lines: pkg.scenes.map((s, i) => ({ n: i + 1, sceneId: s.id, role: s.role, narration: s.narration })),
       joined: joined ? { assetId: presenter.id, madeAt: joined.madeAt, parts: joined.segments.length, engine: joined.engine ?? 'points', speed: joined.speed ?? 1, pieces: (joined.pieces ?? []).map((p) => ({ lineIds: p.lineIds, parts: p.parts, pauses: p.pauses, hesitations: p.hesitations, cuts: p.cuts, gapAfter: p.gapAfter })), matched: (joined.matched ?? []).map((m) => String(m.what ?? '')).filter(Boolean).slice(0, 30) } : null,
       jobs,
-      kaggle: getSettings().production.timing.method !== 'faster-whisper' && cloudConfigured(getSettings(), secrets),
+      kaggle: getSettings().production.timing.method !== 'faster-whisper' && cloudConfigured(getSettings(), secrets, 'transcribe'),
       offlineSpeech: getSettings().production.timing.method === 'faster-whisper',
       // The latest render's AI Edit outcome: { ran, reason, step, at } or null.
       // The Studio AI Edit tab reads this to show a banner when AI Edit was skipped.
