@@ -13,7 +13,7 @@ import { LINES_ENGINE, isLeftOut } from './story-plan.js';
 
 const isTitle = (scene) => scene.visual.type === 'title';
 /** A narration that ends as a sentence, so that the next one starts a new one. */
-const ended = (text) => (/[.?!]$/.test(text) ? text : `${text}.`);
+export const ended = (text) => (/[.?!]$/.test(text) ? text : `${text}.`);
 
 /** Of each point, whether every sentence of it was left out. */
 const emptyPoints = ({ scenes, takePlan }) => scenes.map((s) => {
@@ -37,6 +37,9 @@ function pointOf({ into, from }, i, groups, opening) {
   return { ...into, role, visual, narration, ...(into.delivery ? { delivery: { ...into.delivery, cue: autoCue(narration) } } : {}) };
 }
 
+/** The entries of a list that are about a sentence, with its new name. */
+const renamedBy = (lineAt) => (list) => list.map((x) => ({ ...x, lineId: lineAt(x.lineId), ...(x.like ? { like: lineAt(x.like) } : {}) }));
+
 /** Where a point and a sentence stand now. A sentence's id is its place, "point:sentence" (src/edit/lines.js). */
 function placesOf(groups) {
   const at = new Map(groups.flatMap(({ into, from }) => from.map((s, k) => [s.id, { id: into.id, before: from.slice(0, k).reduce((n, x) => n + sentences(ended(x.narration)).length, 0) }])));
@@ -51,8 +54,7 @@ function placesOf(groups) {
     pointAt: (id) => at.get(id)?.id ?? id,
     /** The entries of a list that are about a point which is still there. */
     staying: (list) => list.filter((x) => stays.has(x.sceneId)),
-    /** The entries of a list that are about a sentence, with its new place. */
-    renamed: (list) => list.map((x) => ({ ...x, lineId: lineAt(x.lineId), ...(x.like ? { like: lineAt(x.like) } : {}) })),
+    renamed: renamedBy(lineAt),
   };
 }
 
@@ -74,6 +76,12 @@ function settingsOf(settings, { pointAt, staying, renamed }) {
   return withLists(settings, { effects: anchored, transforms: staying, captions: (c) => withLists(c, { cues: anchored, lines: renamed }) });
 }
 
+/** The package with every sentence under its new name, `lineAt(id)`, wherever one is named. The points stay as they are. */
+export function withLineNames(pkg, lineAt) {
+  const places = { lineAt, pointAt: (id) => id, staying: (list) => list, renamed: renamedBy(lineAt) };
+  return { ...pkg, takePlan: planOf(pkg.takePlan, places), ...(pkg.editSettings ? { editSettings: settingsOf(pkg.editSettings, places) } : {}) };
+}
+
 /** The package with its points as `groups` say. What belongs to a point and to none of its sentences goes with it. */
 function folded(pkg, groups) {
   const places = placesOf(groups);
@@ -92,7 +100,7 @@ function folded(pkg, groups) {
 }
 
 /** Whether the picture plan shows something on this point besides his face. */
-const hasShot = (pkg, scene) => Boolean(scene.broll) || scene.shot === 'cutaway' || !isTitle(scene)
+export const hasShot = (pkg, scene) => Boolean(scene.broll) || scene.shot === 'cutaway' || !isTitle(scene)
   || (pkg.storyboard?.scenes ?? []).some((s) => s.sceneId === scene.id && s.kind !== 'face');
 
 /** The approval of the picture plan: it covers the points that are left, unless one of its shots went away with a point. */

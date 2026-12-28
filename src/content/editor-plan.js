@@ -52,18 +52,23 @@ export function openingSeconds(db, settings, pkg, { edit, geometry }) {
   return r3(coldOpenDuration(pkg.scenes[0].narration, (everyWord ?? words)[0], edit.markers[0] ?? edit.seconds));
 }
 
+/** The plan of a package of a draft, told under the names that package has for its sentences: { edit: the join's own, told: { ...planTold, coldOpen (openingSeconds) } }. */
+export async function toldPlan({ db, settings, contentId, pkg: draft, version, ...stubs }) {
+  const pkg = withoutEmptyPoints(draft); // as it is saved: a point he cut all of is not in the video
+  const idOf = new Map(pkg.takePlan.lines.map((l, i) => [l.id, draft.takePlan.lines[i].id])); // folding points keeps the order of the sentences
+  const plan = await planOf({ db, settings, contentId, pkg, version, ...stubs });
+  const told = planTold(plan.edit, shownWords(db, pkg, plan));
+  return { edit: plan.edit, told: { ...told, coldOpen: openingSeconds(db, settings, pkg, plan), lines: told.lines.map((l) => ({ ...l, id: idOf.get(l.id) })) } };
+}
+
 /** The plan of the draft as it stands: { rev, ...planTold, coldOpen (openingSeconds) }, or { rev, why } in the join's own words when it cannot be joined as it is. */
 export async function editorPlan({ db, settings, contentId, ...stubs }) {
   getItem(db, contentId);
   const draft = draftAsIs(db, contentId);
   if (!draft) throw conflict('Open the editor draft first');
   if (draft.package.takePlan?.engine !== LINES_ENGINE) throw conflict('This video is not cut from your takes line by line');
-  const pkg = withoutEmptyPoints(draft.package); // as it is saved: a point he cut all of is not in the video
-  const idOf = new Map(pkg.takePlan.lines.map((l, i) => [l.id, draft.package.takePlan.lines[i].id])); // the names his draft has for them
   try {
-    const plan = await planOf({ db, settings, contentId, pkg, version: getVersion(db, draft.baseVersionId), ...stubs });
-    const told = planTold(plan.edit, shownWords(db, pkg, plan));
-    return { rev: draft.rev, ...told, coldOpen: openingSeconds(db, settings, pkg, plan), lines: told.lines.map((l) => ({ ...l, id: idOf.get(l.id) })) };
+    return { rev: draft.rev, ...(await toldPlan({ db, settings, contentId, pkg: draft.package, version: getVersion(db, draft.baseVersionId), ...stubs })).told };
   } catch (err) {
     if (err instanceof AppError && err.code === 'validation_failed') return { rev: draft.rev, why: err.message };
     throw err;

@@ -26,6 +26,7 @@ import { withChangedFiles } from './line-facts.js';
 import { withoutEmptyPoints } from './empty-points.js';
 import { insertNotes } from './insert-notes.js';
 import { assertPlaceFree, measureOver, overFile } from './over-words.js';
+import { assertOverDrawn, openingTakes } from './opening-context.js';
 import { looseEndNotes } from './loose-end-notes.js';
 import { assertBehindOff, effectNotes, effectsOf } from './edit-effects.js';
 import { captionSaveContext, withAnchoredLegacyCues } from './caption-anchor-context.js';
@@ -181,6 +182,7 @@ function commandContext(db, id, command, prepared, project) {
     const anchoring=captionSaveContext(db,currentVersion(db,id),project.package);
     return anchoring ? {captionAnchoring:anchoring} : {};
   }
+  if (command.type === 'opening.use') return { takeSources: openingTakes(db, id, project.package) };
   if(command.type==='point.split') {
     return {takeSources:db.all("SELECT * FROM assets WHERE content_id = ? AND kind = 'take_video' LIMIT 30",id).map(row=>({id:row.id,words:savedTranscript(row)?.words ?? []}))};
   }
@@ -261,7 +263,7 @@ export function assertMovableRecording(db, id, pkg) {
  * `author` is made here on the server ('owner' for one command, the batch's `by`): no client field can claim it.
  */
 function applyChecked(db, id, project, command, prepared, author = 'owner') {
-  if (['point.move','point.remove','point.split','point.duplicate'].includes(command.type)) assertMovableRecording(db, id, project.package);
+  if (['point.move','point.remove','point.split','point.duplicate','opening.use'].includes(command.type)) assertMovableRecording(db, id, project.package);
   if (command.type === 'scene.look' && getSettings(db).aiEdit?.proposals !== true) throw invalid('This change is not switched on');
   if (command.type === 'effect.set' && !getSettings(db).production?.footageHim) assertBehindOff(project.package, command);
   if (command.type === 'music.set') assertMusic(db, id, command);
@@ -271,6 +273,7 @@ function applyChecked(db, id, project, command, prepared, author = 'owner') {
     const pkg = result.project.package;
     assertPlaceFree({ db, settings: getSettings(db), pkg: withoutEmptyPoints(pkg) }, pkg.editSettings.inserts.find((i) => i.takeId === command.takeId && i.fromWord === command.fromWord));
   }
+  if (command.type === 'opening.use') assertOverDrawn(db, getSettings(db), project.package, result.project.package);
   return result;
 }
 

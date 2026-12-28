@@ -94,7 +94,7 @@ const FIGURE_ON_SCREEN = /\d+(?:[.,]\d+)*|\b(?:ek|teen|chaar|char|paanch|panch|d
 
 // A re-hook: a line that opens the next part ("Ab asli kaam ki cheez dikhata hoon.", "Ruko.").
 // Not "Par twist ye hai…": writing.human flags that formula.
-const REHOOK = /\b(asli (?:kaam|kahani|baat|cheez|game|maza)|abhi baaki|ab (?:dekho|suno|asli)|ruko|(?:lekin|par) ek (?:problem|dikkat|baat|cheez)|but wait|here'?s the (?:catch|thing)|the (?:catch|best part))\b/i; // hinglish-ok: Hinglish re-hook phrase detection pattern
+export const REHOOK = /\b(asli (?:kaam|kahani|baat|cheez|game|maza)|abhi baaki|ab (?:dekho|suno|asli)|ruko|(?:lekin|par) ek (?:problem|dikkat|baat|cheez)|but wait|here'?s the (?:catch|thing)|the (?:catch|best part))\b/i; // hinglish-ok: Hinglish re-hook phrase detection pattern
 
 // Four opener styles that kept viewers watching (his data, 17–21 Oct reels).
 const OPENER_FIX =
@@ -108,11 +108,14 @@ const earlyNarration = (pkg) => (pkg.scenes ?? []).map((s) => String(s.narration
 
 const EARLY_NUMBER = /(?:₹\s?\d[\d,]*|\d+(?:[.,]\d+)?\s?(?:%|din|ghante|minute|second|sec|rupaye|rs|lakh|crore|gb|mb|x)?)/i; // hinglish-ok: Hinglish units in a detail detector
 
+/** Whether a sentence shows a finished result. */
+export const showsResult = (sentence) => SHOW_RESULT.test(sentence) && RESULT_VERB.test(sentence);
+
 /** The first concrete detail in a stretch of narration (a number / amount, or a shown result), or null. */
 export function earlyValueIn(text) {
   const t = String(text ?? '');
   const first = t.split(/(?<=[.?!।])\s+/)[0] ?? '';
-  if (SHOW_RESULT.test(first) && RESULT_VERB.test(first)) return first.trim().slice(0, 60);
+  if (showsResult(first)) return first.trim().slice(0, 60);
   const m = t.match(EARLY_NUMBER);
   return m && /\d/.test(m[0]) ? m[0].trim() : null;
 }
