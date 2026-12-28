@@ -1,7 +1,7 @@
 // Pure: his word cuts (takePlan.wordCuts), speed ranges (takePlan.speedRanges) and inserts (editSettings.inserts) carried onto a newly planned package, kept
 // only where the take's words are still the same (same indices, same times). The rest is dropped and named in a plain
 // note, never cut in the wrong place. Effects (editSettings.effects) are never dropped: they move with their sentence or are marked. Returns { package, note } (note null when nothing was dropped); no input is changed.
-import { fitsWords, insideLine } from './edit-words.js';
+import { fitsWords, standsOnLine } from './edit-words.js';
 import { replannedEffects } from './edit-effects-follow.js';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -32,9 +32,9 @@ export function carryWordEdits(previous, next, wordsByTake, takeIds = Object.key
     .map((x) => ({ takeId: x.takeId, ranges: x.ranges.filter((r) => fits(x.takeId, r.firstWord, r.lastWord, r.from, r.to)) }))
     .filter((x) => x.ranges.length);
   const oldInserts = previous.editSettings?.inserts ?? [];
-  // A plan made line by line also keeps an insert only while its sentence is still kept (on the same take).
+  // A plan made line by line also keeps an insert only while a sentence it stands on is still kept (on the same take).
   const nextLines = next.takePlan?.engine === 'lines' && Array.isArray(next.takePlan.lines) ? next.takePlan.lines : null;
-  const onKeptLine = (i) => !nextLines || nextLines.some((l) => l.status === 'kept' && l.takeId === i.takeId && l.end > l.start && insideLine({ start: i.from, end: i.to }, l));
+  const onKeptLine = (i) => !nextLines || nextLines.some((l) => l.status === 'kept' && l.takeId === i.takeId && l.end > l.start && standsOnLine(i, l));
   const inserts = oldInserts.filter((i) => fits(i.takeId, i.fromWord, i.toWord, i.from, i.to) && onKeptLine(i));
 
   const droppedCuts = oldCuts.flatMap((x) => x.ranges.filter((r) => !fits(x.takeId, r.firstWord, r.lastWord, r.from, r.to)).map(() => x.takeId));
