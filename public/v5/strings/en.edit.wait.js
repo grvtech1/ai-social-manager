@@ -30,6 +30,7 @@ export const STEPS = Object.freeze({
   found: 'Your words are found',
   notYet: 'The app has not listened to your files yet.',
   edit: 'Making your first edit',
+  ask: 'The free AI is still reading your words. It can take 2 minutes, then your first edit is made',
   editNext: 'Your first edit starts when the app is free',
   notMade: 'Your first edit is not made yet.',
   notMadeWhy: 'Your first edit was not made: {why}',

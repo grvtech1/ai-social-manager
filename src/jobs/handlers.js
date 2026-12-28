@@ -52,7 +52,7 @@ import { canScanFaces, joinPlannedTakes, planJoins, scanTakeFaces, sweepAsrLefto
 import { holdChainStep } from '../content/record-promise.js';
 import { limitsOf, renderSettings, takePromises } from '../content/promise-limits.js';
 import { afterPlan, afterPlanChain, afterTranscribe, afterTranscribeChain, asRecordedOnError, clearAiEditWaitingReport, fileRecordingAsTake, insertAiEditWaitingReport, noteChainStopped, noteSwitchedOff, noteTranscribeFailed, pressGoesOn, renderAsRecorded, routesThroughAiEdit, SWITCHED_OFF } from '../content/recording-route.js';
-import { firstEditAhead, meaningForRecording, startRecordingEdit } from '../content/recording-start.js';
+import { firstEditAhead, meaningForRecording, spellRecording, startRecordingEdit } from '../content/recording-start.js';
 import { mustNotAsk, nextReaderOf, readerOf } from '../content/words-reader.js';
 import { kaggleFor, kaggleForOwner } from '../cloud/accounts.js';
 import { fbVersionJob } from '../content/fb-version-job.js';
@@ -288,11 +288,18 @@ export async function maybeAutoApprove({ db, settings, contentId, log }) {
 
 // quickTunnel: the temporary public link Instagram fetches carousel pictures and chosen covers through (src/publishing/quick-tunnel.js).
 export function createHandlers({ db, secrets, getSettings, quickTunnel = null, veoRuntime = null, _renderer = null, _transcribe = transcribeTakes, _join = joinPlannedTakes, _renderContent = renderContent }) {
-  /** What the AI says his sentences mean. Not asked (null: by rules) when it is Google's and he was told otherwise. */
-  async function meaningAsTold({ settings, ...more }, ctx) {
+  /** What the AI says his sentences mean; `fresh`: his words were heard just now, so it reads their spelling first. Not asked (null: by rules) when it is Google's and he was told otherwise. */
+  async function meaningAsTold({ settings, fresh = false, ...more }, ctx) {
     const asked = { db, secrets, getSettings: () => settings };
     const reader = more.all ? await readerOf(asked) : await nextReaderOf(asked, more.contentId);
-    if (!mustNotAsk(db, more.contentId, reader)) return meaningForRecording({ db, secrets, settings, jobId: ctx.job.id, log: ctx.log, ...more });
+    if (!mustNotAsk(db, more.contentId, reader)) {
+      const ask = { db, secrets, settings, jobId: ctx.job.id, log: ctx.log, ...more };
+      if (fresh && reader) ctx.log('the free AI reads the words, then comes the edit', { progress: { step: 'ask' } });
+      if (fresh) await spellRecording(ask);
+      const meaning = await meaningForRecording(ask);
+      if (fresh && reader) ctx.log('the words are read, now the edit is made', { progress: { step: 'edit' } });
+      return meaning;
+    }
     ctx.log('Google\'s AI does not read the words: the app had not said that it would. The edit is made with simple rules');
     return null;
   }
@@ -376,7 +383,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       // on a thread of its own, here, where waiting is possible; neither is part of the job's result.
       const heard = done.where !== 'pc'; // the small model's words are not cut on
       if (heard) ctx.log('the hearing is done, next comes the edit', { progress: { step: 'edit' } });
-      const meaning = heard ? await meaningAsTold({ settings, contentId }, ctx) : null;
+      const meaning = heard ? await meaningAsTold({ settings, contentId, fresh: true }, ctx) : null;
       const ahead = heard ? await firstEditAhead({ db, contentId, answer: meaning }) : null;
       if (auto) return { ...done, ...(await asRecordedOnError(db, contentId, true, 'the next step could not start', ctx.log, async () => afterTranscribe(db, contentId, done, ctx.log, { meaning, ahead }))) };
       // chain: no renderAsRecorded fallback — the job fails and the user retries manually

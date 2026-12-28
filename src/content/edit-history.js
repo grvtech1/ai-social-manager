@@ -16,6 +16,9 @@ export const MAX_HISTORY = 60;
 export const MAX_DRAFT_BYTES = 8 * 1024 * 1024;
 /** The plan's most items in one AI proposal (and so in one batch). */
 export const MAX_BATCH = 12;
+/** Captions he changes together: one word he spells right, in every sentence that holds it (package-schema.js: a video keeps 200 of them). */
+export const MAX_CAPTIONS = 200;
+const mostOf = (commands, by) => (by === 'owner' && Array.isArray(commands) && commands.every((c) => c?.type === 'caption.line') && commands.length ? MAX_CAPTIONS : MAX_BATCH);
 export const MAX_WHY = 160;
 export const AUTHORS = Object.freeze(['owner', 'rules', 'ai']);
 
@@ -56,10 +59,11 @@ export function failedAt(index, total, error) {
 // These two commands carry a file check made by the server (prepareEditorCommand), which a batch cannot hold.
 const SINGLE_ONLY = new Set(['scene.clip', 'asset.relink']);
 
-/** A batch request checked at the boundary: 1 to MAX_BATCH commands, each parsed by the editor schema, a known author, a clean reason. */
+/** A batch request checked at the boundary: 1 to MAX_BATCH commands (his captions: MAX_CAPTIONS), each parsed by the editor schema, a known author, a clean reason. */
 export function checkBatch(input) {
   const { commands, by, why } = input ?? {};
-  if (!Array.isArray(commands) || commands.length < 1 || commands.length > MAX_BATCH) throw invalid(`Send between 1 and ${MAX_BATCH} editor commands`);
+  const most = mostOf(commands, by);
+  if (!Array.isArray(commands) || commands.length < 1 || commands.length > most) throw invalid(`Send between 1 and ${most} editor commands`);
   if (!AUTHORS.includes(by)) throw invalid('Say who made this change: owner, rules or ai');
   const parsed = commands.map((command, i) => {
     try {

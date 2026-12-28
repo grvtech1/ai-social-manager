@@ -2,6 +2,7 @@
 // bottom of a phone), the "On screen" row of a sentence, and the caption over the player. Every change is an editor command in the page's own queue.
 //   createCapSound({ root, api, id, state(), change(make, after), openSentence(k), player, onOpen(), above(), signal }) -> { start, draw, paint, dock, slips, written, typing, at, playing, click, key, close, flush, unsaved }
 // player: the page's player { now(), play(), stop(), seek(t) }.
+// saved(id): the caption of this sentence is saved.
 // above(): his files that stand above him on the player, the row their captions end at and how long none stands there (over.route.js).
 // change(make, after): make() works the command out in the queue's turn, on the newest draft (null = nothing to send); after() runs once it is saved.
 import { CS } from '../../strings/en.capsound.js';
@@ -26,7 +27,7 @@ const keyOf = (el) => (el?.dataset?.cs ? `[data-cs="${el.dataset.cs}"]` : focusK
 /** The two paper slips under the player, each with what is set now. A press opens its panel. offer: the look he kept, first on a video with none of its own. */
 export const slipsView = ({ open = null, captions = '', sound = '', offer = '' }) => html`<div class="cs-slips">${offer}${[['captions', CS.captions, captions], ['sound', CS.sound, sound]].map(([key, name, line]) => html`<button type="button" class="cs-slip" data-cs="open:${key}" aria-expanded="${open === key ? 'true' : 'false'}"><b>${name}</b><span>${line}</span></button>`)}</div>`;
 
-export function createCapSound({ root, api, id, state, change, openSentence, player, onOpen = () => {}, above = () => ({ inserts: [] }), signal, win = globalThis, hearing }) {
+export function createCapSound({ root, api, id, state, change, openSentence, player, onOpen = () => {}, above = () => ({ inserts: [] }), saved = () => {}, signal, win = globalThis, hearing }) {
   const $ = (sel) => root.querySelector(sel);
   const page = globalThis.document;
   let mode = null; // the open panel: 'captions', 'sound'
@@ -118,7 +119,7 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     if (!asked[id] && !lineCommand(row, text)) { typed = without(typed, id); paintSave(); return undefined; }
     const mine = { text };
     asked = { ...asked, [id]: mine };
-    const kept = () => { if (typed[id] === text) typed = without(typed, id); paintSave(); tell(CS.saved); };
+    const kept = () => { if (typed[id] === text) typed = without(typed, id); paintSave(); tell(CS.saved); saved(id); };
     return Promise.resolve(change(() => lineCommand(rowOf(id), text), kept)).finally(() => { if (asked[id] === mine) asked = without(asked, id); tidy(id); paintSave(); });
   }
   const without = (list, id) => Object.fromEntries(Object.entries(list).filter(([k]) => k !== id));

@@ -48,6 +48,7 @@ import { editorSource, editorJoinReady } from './editor-source.js';
 import { assertDiskSpace } from '../ops/prune.js';
 import { WEAK_SOURCE, WHY, heardWords, isHeard, isLeftOut, isWeak, whyFailed } from './takes-heard.js';
 import { hearMissed, showMissed } from './takes-again.js';
+import { finished } from './heard-words.js';
 import { hearSpeed, hearStep, keepHearSpeed } from './hear-progress.js';
 import { assertJobActive } from '../core/job-context.js';
 import { invalid, conflict, isDiskFull, MissingRequirementError } from '../core/errors.js';
@@ -144,9 +145,11 @@ export async function hearOnPc({ take, pkg, settings, log, hearing = hearRecordi
  * 29 Oct 2026: optional `aligned` is a parallel array to transcript.words with CTC-aligned {s,e}
  * or null per word; filtered and saved alongside the transcript as `transcriptAligned` so the
  * render can use it when production.captions.alignedTimes is on.
+ * The words of his recording are finished first (heard-words.js): names, dates and numbers written right.
  * `unheard: null`: what these words miss is still to be looked for (markUnheard); words from before have no such field, or a number.
  */
-function saveTranscript(db, take, transcript, aligned = null) {
+function saveTranscript(db, take, heard, measured = null) {
+  const { transcript, aligned } = finished(db, take, heard, measured);
   const duration = take.meta.takeLook?.seconds ?? Infinity;
   // Filter words and aligned times together to keep their 1:1 correspondence.
   const pairs = transcript.words.map((w, k) => ({ w, al: aligned?.[k] ?? null }));
@@ -481,7 +484,7 @@ async function planLines({ db, contentId, pkg, startVersion, log }) {
   // What nobody understood says the same everywhere: only its place tells one such line from another.
   const asked = new Set((pkg.takePlan?.marks ?? []).map((m) => m.lineId));
   const choices = (pkg.takePlan?.lineChoices ?? []).filter((c) => first || asked.has(c.lineId));
-  const plan = storyPlan({ scenes: pkg.scenes, takes, decisions: decisionsOf(pkg.takePlan, pkg.scenes), choices });
+  const plan = storyPlan({ scenes: pkg.scenes, takes, decisions: decisionsOf(pkg.takePlan, pkg.scenes), choices, pins: isRecordingOrigin(pkg) ? pkg.takePlan?.lineChoices : [] });
   assertUnchanged(db, contentId, startVersion, 'The script changed while the takes were being chosen: choose them again');
   // His pace and pauses for this video stay with it when the takes are chosen again; a first edit also keeps where each
   // line was said and what was cut, asked and kept.

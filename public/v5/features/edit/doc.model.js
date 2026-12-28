@@ -78,12 +78,25 @@ function shownOn(row, spoken) {
   return new Map(spoken.map((w, n) => [w.i, texts.filter((_, j) => on[j] === n).join(' ')]));
 }
 
+/** The two lists over his words, each entry with the numbers of its words here; one whose words are not on the page is left out. */
+const lookOn = (heardWords, saidIn) => Object.fromEntries(['changed', 'checks'].map((name) => [name, (heardWords?.[name] ?? []).flatMap((x) => {
+  const said = saidIn(x.lineId);
+  return said[x.to] === undefined ? [] : [{ ...x, fromWord: said[x.from], toWord: said[x.to] }];
+}).sort((a, b) => a.fromWord - b.fromWord)]));
+
+/** The heard words he or the app spelled another way: Map(word number -> text). Each comes with what was heard, so that it can stand on no other word. */
+const spelledOn = (captionLines, raw, saidIn) => new Map((captionLines?.lines ?? []).filter((row) => row.spelled).flatMap((row) => {
+  const said = saidIn(row.id);
+  return row.spelled.filter(([n, heard]) => raw[said[n]]?.text === heard).map(([n, , text]) => [said[n], text]);
+}));
+
 /**
  * { pkg, take: { id, words: [{ text, start, end }] } | null, rules: { long, keep }, captionLines? } -> the frozen document:
- * { takeId, words: [{ i, text, shown (what his caption says on it, where that is something else), start, end, cut, kept, line, insert, speed (its part's own speed, or null), part (which speed range it is in, or null), unheard? }], lines: [{ k, id, kind: 'kept'|'dropped'|'retake', words, missed? }],
- *   pauses: [{ afterWord, seconds, saved }], inserts: [{ n, ...insert, allCut }], cutRanges, counts: { all, cuts, inserts }, stale, rules }.
+ * { takeId, words: [{ i, text, shown (what his caption says on it, where that is something else), spelled? (the word as it is spelled right), ask? (he should listen to it), start, end, cut, kept, line, insert, speed (its part's own speed, or null), part (which speed range it is in, or null), unheard? }], lines: [{ k, id, kind: 'kept'|'dropped'|'retake', words, missed? }],
+ *   pauses: [{ afterWord, seconds, saved }], inserts: [{ n, ...insert, allCut }], cutRanges, counts: { all, cuts, inserts }, stale, rules,
+ *   look: { changed, checks } of `heardWords` (src/content/heard-checks.js), each with its words in this document: fromWord, toWord }.
  */
-export function buildDoc({ pkg, take, rules, captionLines = null }) {
+export function buildDoc({ pkg, take, rules, captionLines = null, heardWords = null }) {
   const plan = pkg?.takePlan ?? null;
   const takeId = take?.id ?? null;
   const raw = Array.isArray(take?.words) ? take.words : [];
@@ -100,16 +113,20 @@ export function buildDoc({ pkg, take, rules, captionLines = null }) {
     const line = grouped.find((l) => l.kind === 'kept' && l.id === row.id);
     return [...shownOn(row, (line?.words ?? []).filter((i) => !isCut(i)).map((i) => ({ i, start: Number(raw[i].start) })))];
   }));
+  const saidIn = (id) => (grouped.find((l) => l.kind === 'kept' && l.id === id)?.words ?? []).filter((i) => !isCut(i) && !raw[i].est);
+  const spelled = spelledOn(captionLines, raw, saidIn);
+  const look = lookOn(heardWords, saidIn);
+  const asks = new Set(look.checks.flatMap((c) => raw.slice(c.fromWord, c.toWord + 1).map((_, i) => c.fromWord + i)));
   // Everything that depends on the cuts (cut, kept, pause chips, all-cut inserts, the counts) is set by withCuts, here and for a predicted cut alike.
   const words = raw.map((w, i) => {
     const l = lineOf.get(i);
     const text = w.unheard ? missedText(w) : String(w.text ?? '');
-    return { i, text, ...(w.unheard ? { unheard: true } : {}), ...((shown.get(i) ?? text) === text ? {} : { shown: shown.get(i) }), start: Number(w.start), end: Number(w.end), cut: false, est: w.est === true /* time not measured: the server refuses to cut it */, kept: false, line: l?.k ?? -1, insert: insertOf(i), speed: speedRanges[partOf(i)]?.speed ?? null, part: partOf(i) < 0 ? null : partOf(i) };
+    return { i, text, ...(w.unheard ? { unheard: true } : {}), ...((shown.get(i) ?? text) === text ? {} : { shown: shown.get(i) }), ...(spelled.has(i) ? { spelled: spelled.get(i) } : {}), ...(asks.has(i) ? { ask: true } : {}), start: Number(w.start), end: Number(w.end), cut: false, est: w.est === true /* time not measured: the server refuses to cut it */, kept: false, line: l?.k ?? -1, insert: insertOf(i), speed: speedRanges[partOf(i)]?.speed ?? null, part: partOf(i) < 0 ? null : partOf(i) };
   });
   const stale = [...cutRanges, ...speedRanges].map((r) => [r.firstWord, r.lastWord, r.from, r.to]).concat(insertsRaw.map((x) => [x.fromWord, x.toWord, x.from, x.to]))
     .some(([a, b, f, t]) => !fits(raw, a, b, f, t));
   const base = {
-    takeId, words, stale, rules,
+    takeId, words, stale, rules, look,
     lines: grouped.map((l) => ({ ...l, ...(l.words.every((i) => raw[i].unheard) ? { missed: missedOf(l, plan) } : {}), hasCut: false, inserts: [...new Set(l.words.map((i) => words[i].insert).filter(Boolean))] })),
     pauses: [], cutRanges: [], counts: { all: 0, cuts: 0, inserts: 0 },
     inserts: insertsRaw.map((x, k) => ({ n: k + 1, ...x, allCut: false })),

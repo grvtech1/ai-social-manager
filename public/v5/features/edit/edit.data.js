@@ -89,6 +89,7 @@ export function screenState(raw) {
     pkg,
     plan, // as the server holds it (pkg is the same object for one take)
     captionLines: shown?.captionLines,
+    heardWords: editor?.heardWords,
     take,
     draft,
     rules: pauseRules(pkg?.takePlan?.pauseScales?.face ?? takes?.pauses?.face, pkg?.takePlan?.pauseRule ?? takes?.pauseRule),
@@ -109,7 +110,7 @@ export function screenState(raw) {
 }
 
 /** The next state after a draft answer (a command, undo, redo, reset or the AI pass): the takes and the video stay. */
-export const withDraft = (state, draft) => screenState({ ...state.raw, editor: { ...state.raw.editor, insertNotes: [], effectNotes: [], looseEnds: [], bakedWarning: false, carried: undefined, conflicts: undefined, ...draft } });
+export const withDraft = (state, draft) => screenState({ ...state.raw, editor: { ...state.raw.editor, insertNotes: [], effectNotes: [], looseEnds: [], heardWords: undefined, bakedWarning: false, carried: undefined, conflicts: undefined, ...draft } });
 
 /** 'warn' when saving a changed draft would take back an OK or stop a scheduled post and he has not confirmed; else 'go'. */
 /** Where Next leads: a changed video always needs a new look (Check); an unchanged one that was already approved goes straight on to Post. */

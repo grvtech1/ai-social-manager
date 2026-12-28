@@ -42,6 +42,7 @@ test('what is not known is not said: a length, the file, or any minutes on Kaggl
 });
 
 test('the words are there and the edit is being made', () => {
+  assert.match(said(running({ step: 'ask', where: null, file: null, files: null, minutes: null, late: false })).at(-1)[1], /^The free AI is still reading your words/);
   assert.deepEqual(said(running({ step: 'edit', where: null, file: null, files: null, minutes: null, late: false })).slice(1), [['done', 'Your words are found'], ['now', 'Making your first edit']]);
 });
 

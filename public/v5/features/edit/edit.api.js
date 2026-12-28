@@ -38,6 +38,8 @@ export const editApi = (api) => {
     beforeNext: async (id) => { const [detail, settings] = await Promise.all([loadReview(api, id), readSettings(api)]); return { detail, settings }; },
     lineAction: (id, step, body) => api('POST', `/api/content/${enc(id)}/editor/line-actions/${enc(step)}`, body),
     // "Fine as it is" under a sentence that leans on a cut one (api-editor-loose.js).
+    /** "It is right": a word he listened to is not asked again. -> { heardWords } */
+    wordFine: (id, key) => api('POST', `/api/content/${enc(id)}/editor/words/fine`, { key }),
     looseFine: (id, lineId) => api('POST', `/api/content/${enc(id)}/editor/loose-ends/fine`, { lineId }),
     /** A first edit from every take of this video; ai: the free AI may read the words. Answers { job }. */
     makeFirst: (id, ai, reader) => api('POST', `/api/content/${enc(id)}/editor/first/make`, { ai, ...(reader ? { reader } : {}) }),

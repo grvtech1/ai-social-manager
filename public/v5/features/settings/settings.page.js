@@ -20,6 +20,7 @@ import { personal as PW } from '../../strings/en.personal.js';
 import { mountOperations } from './ops.page.js';
 import { mountSeries } from './series.page.js';
 import { mountReelCheck } from './reel-check.page.js';
+import { mountWords } from './words.page.js';
 import { mountFind } from './find.page.js';
 import { mountStart } from './start.page.js';
 import { mountNeeds } from './needs.page.js';
@@ -67,6 +68,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     sample.redraw(); // and the line of caption
     series?.redraw(); // and the Series list card of System (its frame is written again; the list that was typed is kept by its controller)
     reelCheck?.redraw(); // and the 3D check card
+    spelt?.redraw(); // and the words he corrected
     for (const id of open) { const fold = $(`#${id}`); if (fold) fold.open = true; }
   };
   const say = (kind, text) => { const line = $(kind === 'assertive' ? '#set-alert' : '#set-say'); if (line) line.textContent = text; };
@@ -94,6 +96,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     else personal.wipe(); // moving away empties a chosen file and typed words, unticks the consent box and closes a question
     if (id === 'operations') operations.show(); // the jobs, health, costs, accounts, data, logs and backups are read each time too (reads only)
     else operations.wipe(); // moving away closes a question that is open and forgets a choice that was being made
+    if (id === 'brand') spelt.show(); // the words he corrected (reads only)
     if (id === 'reel-engine') reelCheck.show(); // the 3D check is read each time the group is opened (reads only)
     if (id !== 'system') series?.close(); // a question about removing a series closes too (the list that was typed stays)
   };
@@ -114,6 +117,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   // The AI group's instant switches wait while a save is on its way (and Save waits while a switch is), so the two never write the same part at once.
   let ai = null;
   let series = null; // the Series list card of System (a live part with its own save)
+  let spelt = null; // the words he corrected, in Look and captions
   let reelCheck = null; // the 3D check card of Reel engine (reads only)
   const call = async (method, path, body) => {
     state.running += 1;
@@ -226,6 +230,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     blocked: () => state.running > 0 || Boolean(accounts.busy() || keys.busy() || ai?.switching() || personal.busy()),
   });
   stops.push(() => series.destroy());
+  spelt = mountWords({ view, request, listen, isAlive, readOnly: () => state.readOnly });
   reelCheck = mountReelCheck({ view, request, listen, isAlive, phone: () => state.readOnly });
 
   // Find a setting: a result opens the group of the setting and puts focus on it, the way a deep link does. It moves nothing and saves nothing.
@@ -296,6 +301,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   if (target.group === null) start.show();
   needs.show(target.group);
   if (target.group === 'safety') safety.show();
+  if (target.group === 'brand') spelt.show();
   if (target.group === 'reel-engine') reelCheck.show();
   if (target.group === 'ai') ai.show();
   if (target.group === 'accounts') { accounts.show(target.field); keys.show(target.field); } // a deep link names a part or a key: it only scrolls to it

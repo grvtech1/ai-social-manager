@@ -65,7 +65,7 @@ export function checkAnswer(raw, count) {
 }
 
 /** The request, or a rejection after `ms`. */
-function within(ms, request) {
+export function within(ms, request) {
   let timer;
   const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`no answer in ${ms / 1000} s`)), ms); });
   return Promise.race([request, late]).finally(() => clearTimeout(timer));

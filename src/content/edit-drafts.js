@@ -30,6 +30,9 @@ import { looseEndNotes } from './loose-end-notes.js';
 import { assertBehindOff, effectNotes, effectsOf } from './edit-effects.js';
 import { captionSaveContext, withAnchoredLegacyCues } from './caption-anchor-context.js';
 import { DRAFT_REFUSED_STATES } from '../media/locked-states.js';
+import { correctedCaptions } from './caption-words.js';
+import { learnWords } from './word-fixes.js';
+import { respelledClip, withLinks } from './respelled-clip.js';
 
 const MUTATING_JOBS = new Set(['content.render', 'content.preview', 'content.regenerate', 'takes.join', 'takes.plan', 'takes.from_recording', 'content.storyboard', 'voice.candidates.join']);
 function json(value) { return JSON.stringify(value); }
@@ -463,9 +466,9 @@ function assertEditableState(db,id) {
 /** Whether an edit changed what its takes are joined from. */
 const takesChanged = (previous, pkg) => canonicalJson(previous.takePlan ?? null) !== canonicalJson(pkg.takePlan ?? null)
     || canonicalJson(previous.scenes.map(s => ({ id:s.id, narration:s.narration, layout:s.layout, shot:s.shot }))) !== canonicalJson(pkg.scenes.map(s => ({ id:s.id, narration:s.narration, layout:s.layout, shot:s.shot })));
-function enqueueApplied(db, settings, previous, version,{forceJoin=false,full=false}={}) {
+function enqueueApplied(db, settings, previous, version,{forceJoin=false,full=false,carried=false}={}) {
   const pkg = version.package;
-  const takeChanged = takesChanged(previous, pkg);
+  const takeChanged = !carried && takesChanged(previous, pkg); // carried: only words spelled another way, their clip came with them
   const presenter = pkg.presenter?.assetId ? db.get('SELECT meta_json FROM assets WHERE id = ?', pkg.presenter.assetId) : null;
   const mustJoin = Boolean(pkg.takePlan && (takeChanged||forceJoin||beforeFirstJoin(pkg)) && (parseJson(presenter?.meta_json,{}).joinedFrom || pkg.takePlan.points.some(p => p.takeId)));
   return startNext(db,settings,version,{join:mustJoin,full});
@@ -474,7 +477,7 @@ function enqueueApplied(db, settings, previous, version,{forceJoin=false,full=fa
 /** `make: 'full'`: the finished video is made after it, also when nothing changed but it is not there yet (make-video.js); else the older look's quick copy. */
 export function applyEditorDraft(db,settings,id,rev,{make=null}={}) {
   const full = make === 'full';
-  return db.tx(() => {
+  return withLinks((links) => db.tx(() => {
     const { row, version:previous } = checkedRow(db,id,rev);
     const draft = decode(row,previous);
     recordCleanupApply(db, id, draft);
@@ -483,24 +486,28 @@ export function applyEditorDraft(db,settings,id,rev,{make=null}={}) {
     assertNoMutatingJob(db,id);
     assertMusic(db,id,draft.project.package.editSettings?.music);
     const anchored = withAnchoredLegacyCues(db, previous, draft.project.package); // old captions that map exactly get their anchor now
-    const edited = withChangedFiles(db, previous.package, withoutEmptyPoints(anchored), id); // a point of his recording he cut all of leaves the video here; a replaced clip brings its own credit
-    // The pause rule is written down with an edit that is joined again; with any other it would ask for a join of its own.
-    const nextPackage = takesChanged(previous.package, edited) ? withPauseRule(db, edited, previous) : edited;
+    const changed = withChangedFiles(db, previous.package, withoutEmptyPoints(anchored), id); // a point of his recording he cut all of leaves the video here; a replaced clip brings its own credit
+    const { package: edited, ...taught } = correctedCaptions(db, changed, previous.package); // a word he spelled right in a caption is the script's word now
+    learnWords(db, id, taught);
     // A previous editor join is derived media for its immutable version. Carry it into the next
     // package when the owner changed only visual/audio controls, never their selected take plan.
     const previousNeedsJoin=Boolean(db.get("SELECT id FROM jobs WHERE type='takes.join' AND json_extract(payload_json,'$.editorVersionId')=? LIMIT 1",previous.id));
     const forceJoin=previousNeedsJoin&&!editorSource(db,id,previous.id);
+    // Words that he only spelled right: the clip he has goes on (respelled-clip.js), nothing is joined again.
+    const respelled = edited !== changed && !forceJoin && !takesChanged(previous.package, changed) ? respelledClip(db, previous, edited, links) : null;
+    // The pause rule is written down with an edit that is joined again; with any other it would ask for a join of its own.
+    const nextPackage = !respelled && takesChanged(previous.package, edited) ? withPauseRule(db, edited, previous) : edited;
     const effectivePrevious = forceJoin ? previous.package : editorSourcePackage(db, previous);
     const carrySource = canonicalJson(nextPackage.presenter ?? null) === canonicalJson(previous.package.presenter ?? null)
       && canonicalJson(nextPackage.takePlan ?? null) === canonicalJson(previous.package.takePlan ?? null)
       && canonicalJson(nextPackage.scenes.map(s => ({id:s.id,narration:s.narration}))) === canonicalJson(previous.package.scenes.map(s => ({id:s.id,narration:s.narration})));
-    const version = addVersion(db,id,carrySource ? {...nextPackage,presenter:effectivePrevious.presenter} : nextPackage,{ createdBy:'owner',note:'Editor draft applied',actor:'owner' });
-    const queued = enqueueApplied(db,settings,previous.package,version,{forceJoin,full});
+    const version = addVersion(db,id,respelled ? {...nextPackage,presenter:respelled} : carrySource ? {...nextPackage,presenter:effectivePrevious.presenter} : nextPackage,{ createdBy:'owner',note:'Editor draft applied',actor:'owner' });
+    const queued = enqueueApplied(db,settings,previous.package,version,{forceJoin,full,carried:Boolean(respelled)});
     const project = createEditProject(version.package);
     const saved = persist(db,id,row,project,[],0,{baseVersionId:version.id,baseJson:json(project)});
     db.audit('owner','editor.apply',id,{rev:saved.rev,versionId:version.id});
     return { draft:saved,version,...queued };
-  });
+  }));
 }
 
 export function restoreEditorVersion(db,settings,id,rev,versionId) {

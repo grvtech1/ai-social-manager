@@ -12,9 +12,10 @@ import { nowIso, truncate } from '../core/util.js';
 import { RECORDING_PROVIDER, isRecordingOrigin } from './recording-origin.js';
 import { FULL_POINT, POINT_LIMITS, RECORDING_LIMITS } from './package-schema.js';
 import { autoCue } from './delivery.js';
+import { openingWords } from './opening-words.js';
 import { seriesWithoutLength } from '../../public/js/series-promise.js';
 
-export { RECORDING_PROVIDER, isRecordingOrigin };
+export { RECORDING_PROVIDER, isRecordingOrigin, openingWords };
 export const MIN_SCENES = 3;
 export const MAX_SCENES = 10;
 // Points aim at about this many characters and keep to 400 where the talk fits that way; a long talk may fill a point to
@@ -23,7 +24,6 @@ const NARRATION_AIM = 300;
 // Lines a take plan of his recording holds (package-schema.js).
 const MAX_LINES = RECORDING_LIMITS.lines;
 const HOOK_ANGLES = ['outcome', 'question', 'contrast'];
-const HOOK_MAX = 120;
 const TOO_LONG = `This recording is too long for one video: it can have at most ${MAX_LINES} sentences, in ${MAX_SCENES} parts of up to ${FULL_POINT.narration} characters`;
 const ROLE_LAST = 'takeaway';
 
@@ -37,16 +37,6 @@ const sceneOf = (i, n, narration, headline) => ({
 
 /** The app picks the series, so never one whose name promises a length: a talk is as long as he talked. */
 const seriesNameOf = (settings) => truncate(seriesWithoutLength(settings?.series)?.name ?? settings?.brand?.name ?? 'AI', 60);
-
-/**
- * The opening words, at most `max` characters, cut at a word with no "…": point 1's narration then starts with the hook
- * exactly (QC hook.matches). A first word longer than that (never, words are 40 characters at most) is cut as is.
- */
-export function openingWords(text, max = HOOK_MAX) {
-  if (text.length <= max) return text;
-  const cut = text.slice(0, max + 1).replace(/\s+\S*$/, '');
-  return cut || text.slice(0, max);
-}
 
 /** The hooks of a video that opens with the sentence `text`. */
 export function hooksOf(text) {
@@ -189,7 +179,7 @@ export function packageFromRecording(pkg, { takeId, words, sentences }) {
   if (lines.length !== all.length) throw invalid('The lines of this recording could not be read: transcribe it again');
   const lineChoices = lines.map((l, i) => ({ lineId: l.id, takeId, start: all[i].start, end: Math.max(all[i].end, all[i].start + 0.01) }));
   const missed = lines.filter((_, i) => all[i].unheard).map((l) => l.id);
-  const plan = storyPlan({ scenes, takes: [{ id: takeId, words, exclude: [] }], decisions: Object.fromEntries(missed.map((id) => [id, 'drop'])), choices: lineChoices });
+  const plan = storyPlan({ scenes, takes: [{ id: takeId, words, exclude: [] }], decisions: Object.fromEntries(missed.map((id) => [id, 'drop'])), choices: lineChoices, pins: lineChoices });
   checkFound(plan.lines.filter((l) => l.status !== 'kept' && !missed.includes(l.id)));
   return {
     ...pkg,
@@ -308,7 +298,7 @@ export function packageFromTakes(pkg, { takes, edit }) {
   const idOf = new Map(ordered.map((l, i) => [l.key, script[i].id]));
   const lineChoices = ordered.map((l, i) => ({ lineId: script[i].id, takeId: l.takeId, start: l.start, end: Math.max(l.end, l.start + 0.01) }));
   const decisions = Object.fromEntries(ordered.flatMap((l, i) => (l.state === 'out' ? [[script[i].id, 'drop']] : [])));
-  const plan = storyPlan({ scenes, takes: takes.map((t) => ({ id: t.id, words: t.words, exclude: [] })), decisions, choices: lineChoices });
+  const plan = storyPlan({ scenes, takes: takes.map((t) => ({ id: t.id, words: t.words, exclude: [] })), decisions, choices: lineChoices, pins: lineChoices });
   checkFound(plan.lines.filter((l) => l.status !== 'kept' && !decisions[l.id]));
   const marks = ordered.flatMap((l, i) => (l.state === 'ask' || l.why === 'unheard' ? [markOf(l, script[i].id, idOf)] : []));
   const cuts = ordered.flatMap((l, i) => (l.state === 'out' && l.why !== 'unheard' ? [cutOf(l, script[i].id, idOf)] : []));

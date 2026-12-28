@@ -83,7 +83,7 @@ export function waitSteps({ takes, reason = '', laptop = true, paused = false, n
   const job = jobs?.transcribe;
   const saved = { state: 'done', text: savedText(takes?.takes ?? []) };
   const found = { state: 'done', text: STEPS.found };
-  if (job?.status === 'running' && job.progress?.step === 'edit') return [saved, found, { state: 'now', text: STEPS.edit }];
+  if (job?.status === 'running' && ['ask', 'edit'].includes(job.progress?.step)) return [saved, found, { state: 'now', text: STEPS[job.progress.step] }];
   if (canMake(takes ?? {}) && !BUSY.has(job?.status)) return [saved, found, editStep(takes.firstEdit, reason, paused)];
   const words = job?.status === 'running' ? { state: 'now', ...findingText(job.progress, laptop) }
     : job?.status === 'queued' ? { state: 'now', text: paused ? STEPS.paused : startsLater(job, now) ? fmt(STEPS.startsIn, { minutes: minutesTo(job.startsAt, now) }) : STEPS.startsNext }

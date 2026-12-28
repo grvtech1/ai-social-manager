@@ -20,6 +20,9 @@ const wordSchema = z.object({
   est: z.boolean().optional(),
   doubt: z.boolean().optional(), // the recogniser was not sure of this word
   unheard: z.boolean().optional(), // no word: he speaks here and nobody understood what (src/edit/unheard.js)
+  maybe: z.string().max(160).optional(), // what he may have said here: he is asked (src/edit/heard-finish.js, ask-spelling.js)
+  maybeWords: z.number().int().min(2).max(9).optional(), // from this word on, how many words that is about, when it is more than one
+  was: z.string().max(160).optional(), // what was heard, where the app wrote it another way (src/edit/heard-finish.js)
 });
 const transcriptSchema = z.object({
   source: z.string().trim().min(1).max(120),

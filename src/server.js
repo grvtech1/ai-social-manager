@@ -87,6 +87,7 @@ import { registerEffectLooks } from './web/api-effect-looks.js';
 import { registerFxOutline } from './web/api-fx-outline.js';
 import { registerEditorEffects } from './web/api-editor-effects.js';
 import { registerEditorLoose } from './web/api-editor-loose.js';
+import { registerWordFixes } from './web/api-word-fixes.js';
 import { registerEditorFirst } from './web/api-editor-first.js';
 import { registerAnimatedRender } from './web/api-animated.js';
 import { registerEngineReels } from './web/api-engine-reels.js'; // R3-PORT
@@ -306,6 +307,7 @@ async function main() {
   registerEditorEffects(router, ctx); // .../editor/effects: what "Suggest places" asks for, and his No thanks
   registerEditorFirst(router, ctx); // .../editor/first: how the first edit's questions were listened to
   registerEditorLoose(router, ctx); // .../editor/loose-ends: his "Fine as it is" under a sentence
+  registerWordFixes(router, ctx); // /api/word-fixes: the words he corrected
   registerEngineReels(router, ctx); // R3-PORT
   registerRiso(router, ctx); // Phase 1: AI-andar-se series
   const sessionKey = newSessionKey(paths.data);
