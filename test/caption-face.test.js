@@ -38,7 +38,8 @@ function video(presenter) {
 test('a video without a cut-out of him does not measure his face: his look as recorded or polished, a split picture, no presenter', () => {
   const v = video(CAMERA);
   v.made(MEASURED);
-  for (const his of [{ ...CAMERA, look: 'polish' }, { ...CAMERA, look: undefined }, { ...CAMERA, layout: 'split' }, { mode: 'none' }, null]) assert.equal(v.face(his), null, JSON.stringify(his));
+  for (const his of [{ ...CAMERA, layout: 'split' }, { mode: 'none' }, null]) assert.equal(v.face(his), null, JSON.stringify(his));
+  for (const look of ['polish', undefined]) assert.deepEqual(v.face({ ...CAMERA, look }), { safeBottom: 210 }, 'cards bring him down here: the captions go under where his chin is taken to be');
 });
 
 test('a video with one: the low line, and his head and neck once it was made', () => {
@@ -53,11 +54,11 @@ test('a video with one: the low line, and his head and neck once it was made', (
   v.made({ status: 'unknown' }, CAMERA, 'failed');
   assert.equal(v.face().faceBottom, 1400, 'the newest one that was made');
   v.made({ status: 'unknown' });
-  assert.equal(v.face(), null, 'this computer could not cut him out');
+  assert.deepEqual(v.face(), { safeBottom: 210 }, 'this computer could not cut him out: he is taken to stand low, under his cards');
 });
 
 test('the Edit screen is told with every draft, and the still of Captions and sound stands on the same line', () => {
-  for (const [presenter, captionFace, bottom] of [[CAMERA, { safeBottom: 210 }, 1710], [{ ...CAMERA, look: 'polish' }, null, 1450]]) {
+  for (const [presenter, captionFace, bottom] of [[CAMERA, { safeBottom: 210 }, 1710], [{ ...CAMERA, look: 'polish' }, { safeBottom: 210 }, 1710]]) {
     const v = video(presenter);
     if (!captionFace) v.made(MEASURED, CAMERA); // it had another look once
     const draft = getEditorDraft(v.db, v.id);

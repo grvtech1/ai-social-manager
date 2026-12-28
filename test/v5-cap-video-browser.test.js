@@ -17,7 +17,7 @@ import { ffmpeg } from '../src/media/ffmpeg.js';
 import { renderContent } from '../src/media/render.js';
 import { skipUnlessFfmpeg } from './insert-trace-fixture.js';
 import { addFile } from './over-words-fixture.js';
-import { GARDEN_TALK, gardenFiles, presenterTake, spokenTalk } from './over-words-media.js';
+import { GARDEN_TALK, gardenFiles, presenterScan, presenterTake, spokenTalk } from './over-words-media.js';
 import { rectOf, skip as noBrowser, sleep, startKit } from './v5-ui3-browser-kit.mjs';
 
 const SHOTS = process.env.ASM_SHOTS_DIR ?? '';
@@ -50,7 +50,7 @@ async function prepare(db) {
   const { contentId } = createRecording(db, getSettings(db), { title: 'My garden on one page', language: 'hinglish' });
   const takeId = newId('ast');
   db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at, meta_json) VALUES (?, 'take_video', ?, 'recording.mp4', ?, 'user_upload', 'owned', '[]', 1, ?, ?, ?)",
-    takeId, take, await sha256File(take), contentId, nowIso(), JSON.stringify({ takeLook: { seconds }, transcript: { source: 'made up', method: 'asr', clock: 'file', words: said } }));
+    takeId, take, await sha256File(take), contentId, nowIso(), JSON.stringify({ takeLook: { seconds }, takeFace: presenterScan(seconds), transcript: { source: 'made up', method: 'asr', clock: 'file', words: said } }));
   startRecordingEdit(db, contentId);
   const files = await gardenFiles(path.join(paths.uploads, 'garden'));
   for (const [key, kind] of [['sprouts', 'stock_video'], ['packets', 'image']]) addFile(db, null, `ast_${key}`, kind, { onDisk: false, file: files[key].file, seconds: files[key].seconds, sha: await sha256File(files[key].file) });

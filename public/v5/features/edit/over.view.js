@@ -119,7 +119,7 @@ export function adjustView(head, { item, part, need, places, place, drawn, fewer
   const longer = part && !part.short && part.latest > 0;
   const shown = { ...drawn, moving: item.moving, seconds: need };
   const tall = tallAbove(places, shown);
-  const about = [item.moving ? OVER.mute : place === 'above' && tall === 'goes' ? OVER.goes : OVER.grows, item.ai ? OVER.made : '', OVER.troubles[trouble] ?? ''].filter(Boolean).join(' ');
+  const about = [item.moving ? OVER.mute : place === 'above' && tall === 'goes' ? OVER.goes : OVER.grows, item.ai ? OVER.made : '', OVER.troubles[trouble] ?? '', places.find((p) => p.say)?.why ?? '', place === 'print' && places.some((p) => p.say) ? OVER.instead : ''].filter(Boolean).join(' ');
   return sheet({ title: item.moving ? OVER.isClip : OVER.isPicture, ...head }, html`${wait}${longer ? partView(item, part, need) : ''}${part?.rest ? shortView(item, part, need, fewer) : ''}
 ${placesView(places, place, shown, tall)}<p class="fxp-help">${about}</p>
 <div class="fxp-acts">${canPlay ? html`<button type="button" class="btn sm k" data-ov-do="play">${playing ? OVER.stop : OVER.play}</button>` : ''}<button type="button" class="btn sm" data-ov-do="other">${OVER.other}</button></div>

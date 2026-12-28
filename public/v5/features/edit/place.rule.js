@@ -9,6 +9,7 @@ export const CARDS_AT = 0.56;
 export const MAX_SHIFT = 0.25;
 const HIGH_FACE = 0.3; // hair under the platform's icons brings his face down to here at most
 const HAIR_OVER_FACE = 330; // where his hair is taken to be, over the middle of his face, while nobody measured it
+const CHIN_UNDER_FACE = 240; // and his chin, under it
 /** Between his hair and what stands above it. */
 export const HAIR_GAP = 30;
 /** Between his eyes and the middle of his face, as a share of the frame, while nobody measured his outline. */
@@ -24,8 +25,8 @@ export const WALL_SOFTER = Object.freeze([[10, 0.02, 0.4], [36, 0.3, 0.95]]);
 export const NOTHING_ABOVE = Object.freeze({ cards: false, title: false, cutOut: false, hair: 0 });
 /** The row his hair has to stay under so that the smallest slip of any stamp lies over it (footage-fx/core/stamp.js, which refuses one that would cover him). */
 const STAMP_HAIR = 490;
-/** What is above him when a stamp over his words comes to it. `fixed`: this one cannot get smaller or go out of his way. */
-export const withStamp = (above) => ({ ...above, hair: Math.max(above.hair, STAMP_HAIR), fixed: true });
+/** What is above him when a stamp over his words comes to it. */
+export const withStamp = (above) => ({ ...above, hair: Math.max(above.hair, STAMP_HAIR) });
 
 /**
  * Where a picture of iw x ih goes in a w x h frame so that the face (faceY of the picture's height) lands at `at`: it covers the
@@ -73,7 +74,7 @@ export function ownFace(face, { iw, ih }) {
 
 /**
  * His place in the finished frame. `face` = his head as it was measured in this take, or null: then `focusY` says where his face
- * is, and a guess moves nobody (what is planned above him gets smaller instead; with something that cannot he stands low). With cards over him he is framed by `focusY`
+ * is, and a guess moves nobody (what is planned above him gets smaller instead, or waits: src/content/his-face.js). With cards over him he is framed by `focusY`
  * (framedBy). Returns the cut and the push of his picture and where he ends up: faceAt (0-1 of the frame), hairAt and neckAt (rows;
  * no neck without a measured one).
  */
@@ -82,7 +83,7 @@ export function hisPlace({ iw, ih, focusY, face = null, above = NOTHING_ABOVE, s
   const tall = ih * scale;
   const middle = (face?.faceY ?? focusY) * tall;
   const hair = face ? face.headTop * tall : middle - HAIR_OVER_FACE;
-  const { cropY, shift } = standsLow(above) || (above.fixed && !face)
+  const { cropY, shift } = standsLow(above)
     ? facePlacement({ iw, ih, faceY: focusY })
     : ownPlace({ tall, middle, hair, needs: face ? above.hair : 0, safeTop, cutOff: Boolean(face) && hair <= HAIR_MARGIN });
   const row = (y) => Math.round(y - cropY + shift);
@@ -95,6 +96,9 @@ export function placeOf({ settings, pkg, known: { above, head }, size, cutOut = 
   const faceY = framedBy(settings, pkg, face);
   return { ...hisPlace({ ...size, focusY: faceY, face, above: { ...above, cutOut }, safeTop: settings.production.safeArea.top }), faceY };
 }
+
+/** The row his chin is taken to end at, while nobody measured it. */
+export const guessedChin = ({ faceAt }) => Math.round(faceAt * H) + CHIN_UNDER_FACE;
 
 /** The row of his picture (not moved yet) down to which there is only wall over his hair. A head that nobody measured may be larger than it is taken to be: half of it, then. */
 export const wallEnds = ({ hairAt, shift, measured }) => (hairAt - shift) * (measured ? 1 : 0.5);

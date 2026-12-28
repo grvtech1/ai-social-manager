@@ -58,6 +58,8 @@ export const editApi = (api) => {
     windowPreview: (id, rev, line, until) => api('POST', `/api/content/${enc(id)}/editor/window-preview`, { rev, line, ...(until ? { until } : {}) }),
     // The job that makes it (api-core.js GET /api/jobs/:id): only the job, never its log.
     job: (jobId) => api('GET', `/api/jobs/${enc(jobId)}`).then((r) => r?.job ?? null),
+    // The app looks for his face in his takes (api-takes.js): { id } of the job.
+    lookForFace: (id) => api('POST', `/api/content/${enc(id)}/takes/face`, {}),
     // The app listens to his takes now, not two minutes after the last one (api-takes.js).
     start: (id) => api('POST', `/api/content/${enc(id)}/takes/start`, {}),
     // His own press: the words of every take that has none, or of the takes in `again`; for a recording the edit follows (jobs/handlers.js).

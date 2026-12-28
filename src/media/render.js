@@ -43,7 +43,7 @@ import { busyOf, drawFootage, footageFingerprint, composeOrWithout, drawOver, mu
 import { measureHim } from './footage-face.js';
 import { himFor, WALL_SHOT } from './cutout/him.js';
 import { headIn, placing, scanOwnClip } from './his-place.js';
-import { chinAt, hisPlace, standsLow } from '../../public/v5/features/edit/place.rule.js';
+import { chinAt, guessedChin, hisPlace, standsLow } from '../../public/v5/features/edit/place.rule.js';
 import { effectsOf } from '../content/edit-effects.js';
 import { applyTranscriptAligned } from '../cloud/align-hindi.js';
 import { alignScenes, mergePauses } from './sentence-timing.js';
@@ -90,6 +90,7 @@ import { dropIntermediates } from './render-files.js';
 import { cardsAllowed, clipGeometry, drawableInserts, insertCardBox, insertCards, insertDrawState, skippedInserts, solidTestCard } from './insert-overlay.js';
 import { assertFilesHere, assertFilesShow, drawOverWords, NO_RUNS, overRows, overRuns, overState, planOver, quietUnder, secondsOfRuns } from './over-draw.js';
 import { halfOf, seamCues, seamOf } from './over-captions.js';
+import { standsAs } from '../../public/v5/features/edit/over.shape.js';
 import { LOCKED_STATES } from './locked-states.js';
 import { joinedCaptionWords, presenterHasCutWords } from '../content/caption-words.js';
 import { beatsSaid } from '../edit/cut-captions.js';
@@ -1837,10 +1838,11 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       }
       // His files over his words: whole pictures, so nothing of his own frame shows beside them, and one thing is on screen at a time.
       if (overPlan.runs.length) {
+        const runs = overPlan.runs.map((r) => ({ ...r, insert: { ...r.insert, file: { ...r.insert.file, place: standsAs(r.insert.file.place, place.measured) } } }));
         // Under his file he is the same whole picture, moved down until his head has room there (over.shape.js seamFor): without the punch-in, which would need more.
-        const lower = overPlan.runs.some((r) => r.insert.file.place === 'above') ? await presenter({ ...shot, settings: { ...settings, presenter: { ...settings.presenter, jumpZoom: false } }, sourceFile, out: 'presenter_above.mp4' }) : null;
+        const lower = runs.some((r) => r.insert.file.place === 'above') ? await presenter({ ...shot, settings: { ...settings, presenter: { ...settings.presenter, jumpZoom: false } }, sourceFile, out: 'presenter_above.mp4' }) : null;
         const talk = { above: lower, print: presenterFile, half: halfOf(settings, place), zone, total: Math.round(total * 30) };
-        const laid = await drawOverWords({ runs: overPlan.runs, rows: overRows(db, pkg), screens, dir, talk, tag: labelTag, stage, alone });
+        const laid = await drawOverWords({ runs, rows: overRows(db, pkg), screens, dir, talk, tag: labelTag, stage, alone });
         faceOverlays.push(...laid.overlays);
         usedAssets.push(...laid.files.filter((f) => !usedAssets.some((u) => u.assetId === f.id)).map(assetUse));
         [overDrawn, overSeams] = [laid.drawn, laid.seams];
@@ -1913,11 +1915,11 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
 
     // Captions: one line on the seam for split screens; real word times for your recordings.
     // Face-first with your face measured: captions may sit lower than Setup's bottom safe area (face-caption-zone.js),
-    // on a copy of the settings. Every other layout, and a face that could not be measured, keeps Setup's value.
+    // on a copy of the settings. Every other layout keeps Setup's value; a face that could not be measured does too, unless he stands so low that they would lie on his mouth.
     // Your face in the finished picture: as your takes were measured (the punch-in brings your chin a little lower), else from your cut-out.
     const seen = place?.measured ? { faceTop: place.hairAt, faceBottom: chinAt(place, settings.presenter.jumpZoom ? JUMP_ZOOM : 0) }
       : shape ? { faceTop: Math.round(shape.headTop * 1920), faceBottom: Math.round(shape.neck * 1920) } : null;
-    const capZone = faceCaptionZone(settings, { face, faceMeasured: Boolean(seen), chin: seen?.faceBottom });
+    const capZone = faceCaptionZone(settings, { face, faceMeasured: Boolean(seen ?? place), chin: seen?.faceBottom ?? (place && guessedChin(place)) });
     const zoneSettings = capZone.settings;
     const capSettings = split ? { ...zoneSettings, production: { ...zoneSettings.production, captions: { ...zoneSettings.production.captions, maxLines: frame.captionMaxLines } } } : zoneSettings;
     const c = capSettings.production.captions;

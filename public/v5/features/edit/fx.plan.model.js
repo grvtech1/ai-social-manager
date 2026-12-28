@@ -15,6 +15,7 @@ const JUMP_ZOOM = 0.12;
 const HEAD_SIDES = Object.freeze({ left: 0.25, right: 0.75 }); // the head's width is not kept with a video: the middle half
 const HOOK_SECONDS = 5; // the opening title stays this long at most
 const MOVING = new Set(['stock', 'recording', 'ai']);
+const HUNG = new Set(['stamp', 'tag']); // src/media/footage-effects.js: what must keep off his face
 const PAGES = new Set(['page', 'wallpage']); // they stand in for the page card of their point
 
 /** The kept words with their place in the video: [{ w, start, end }] in seconds, in the order of the video. */
@@ -121,7 +122,8 @@ export function previewPlan(engine, { doc, clock, pkg, settings, place: his = nu
   const zooms = settings?.presenter?.jumpZoom ? punchZooms(layout.sceneStarts, cuts, total) : [];
   const head = headFrom(place);
   const cutOut = Boolean(settings?.production?.footageHim);
-  const printed = printedOn(effects, pkg, pageData, pageFailed);
+  const unseen = place?.measured === false ? effects.filter((e) => HUNG.has(e.effect)) : []; // as the video: by a guess they could lie on his face
+  const printed = printedOn(effects.filter((e) => !unseen.includes(e)), pkg, pageData, pageFailed);
   const run = (replaced, aim) => {
     const pages = layout.covers.filter((c) => !replaced.has(c.cardOf)).map(({ startFrame, frames: long }) => ({ startFrame, frames: long }));
     const clip = { frames, presenter: true, cuts: changesOfPicture(cuts, pages, frames), zooms, pages, splits: layout.splits, soundFrames: [], cutOut, ownRoom: ownRoomOf(pkg),
@@ -151,7 +153,8 @@ export function previewPlan(engine, { doc, clock, pkg, settings, place: his = nu
     return part.inputs.page ? { ...aimed, cardOf: sceneOf(part) } : aimed;
   });
   const notes = planned.notes.map((n) => why.find((w) => w.id === n.id) ?? n)
-    .map((n) => (!n.drawn && printed.blocked.has(n.id) ? { ...n, message: printed.blocked.get(n.id) } : n));
+    .map((n) => (!n.drawn && printed.blocked.has(n.id) ? { ...n, message: printed.blocked.get(n.id) } : n))
+    .concat(unseen.map((e) => ({ id: e.id, effect: e.effect, drawn: false, message: his.face?.why ?? '' })));
   return { parts, notes, clip: planned.clip, words, map: { outputAt: videoTime(clock), takeAt: takeTime(clock) }, place };
 }
 

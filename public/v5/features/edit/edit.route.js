@@ -52,6 +52,7 @@ import { createAddPart } from '../add/add.part.js';
 import { createEffects } from './fx.route.js';
 import { createCapSound } from './capsound.route.js';
 import { rollApi } from './roll.door.js';
+import { createFaceLook } from './edit.face.js';
 import { createRollPart, rollWait } from './roll.route.js';
 import { MAX_COMMANDS } from './roll.plan.model.js';
 import { captionStyle, lookCommand as captionLook } from './cap.model.js';
@@ -259,6 +260,7 @@ export async function mount(view, route) {
     cs.start(); ask.start();
     if (s.pacingOn) loadPace();
     rolls.check();
+    face.check();
   }
   const bindPlayer = () => { player.bind(); his.draw(); };
   async function load() {
@@ -344,6 +346,7 @@ export async function mount(view, route) {
   // reload brings the server's truth. A later change that is saved never wipes it. `task` is null when sending again would be wrong (`retry: false`: Reset asks
   // first; a refusal because his words changed; a step that is not a change); `step` marks what is not a change (Next: Post, cleanup).
   const fail = (f) => set({ fails: [...ui.fails, f] });
+  const face = createFaceLook({ calls, id, face: () => s?.raw?.editor?.hisPlace?.face, again: () => readAgain().then(() => { if (here()) ov.faceKnown(); }), signal: stop.signal });
   const readAgain = () => calls.editor(id).then(applyDraft).catch(() => {});
   const pressing = pressWatch(document, stop.signal);
   // `mark` names the change for Undo: the last change queued in front of it (`lastMark`), and whether it failed (`failedMarks`). Retry sends the same mark again.

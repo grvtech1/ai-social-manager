@@ -17,7 +17,7 @@ import { createRecording, startRecordingEdit } from '../src/content/recording-st
 import { newId, nowIso } from '../src/core/util.js';
 import { wordsOf } from './editor-ai-pass-helpers.js';
 import { addFile } from './over-words-fixture.js';
-import { GARDEN_TALK, gardenFiles, presenterTake, seedPage } from './over-words-media.js';
+import { GARDEN_TALK, gardenFiles, presenterScan, presenterTake, seedPage } from './over-words-media.js';
 import { answer, click, count, intercept, okJson, rectOf, skip as noBrowser, sleep, startKit, textOf, type } from './v5-ui3-browser-kit.mjs';
 
 const skip = noBrowser || (locateFfmpeg() ? false : 'no ffmpeg');
@@ -28,7 +28,7 @@ async function prepare(db) {
   const seconds = Math.ceil(WORDS.at(-1).end + 1);
   const take = await presenterTake(path.join(paths.media, 'garden-talk.mp4'), seconds);
   const { contentId } = createRecording(db, getSettings(db), { title: 'My garden on one page', language: 'hinglish' });
-  const meta = { takeLook: { seconds }, transcript: { source: 'made up', method: 'asr', clock: 'file', words: WORDS.map((w) => ({ ...w })) } };
+  const meta = { takeLook: { seconds }, takeFace: presenterScan(seconds), transcript: { source: 'made up', method: 'asr', clock: 'file', words: WORDS.map((w) => ({ ...w })) } };
   db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at, meta_json) VALUES (?, 'take_video', ?, 'recording.mp4', 'x', 'user_upload', 'owned', '[]', 1, ?, ?, ?)",
     newId('ast'), take, contentId, nowIso(), JSON.stringify(meta));
   startRecordingEdit(db, contentId);
@@ -192,7 +192,7 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
     await wait(`${COLOUR(540, 1700)} !== null`);
     await seen('place-above-1440');
     const cap = await evalJs(`(() => { const box = document.querySelector('#e-cap').getBoundingClientRect(); const c = document.querySelector('#e-cap text')?.getBoundingClientRect(); return c ? ((c.top + c.bottom) / 2 - box.top) / box.height * 1920 : null; })()`);
-    assert.ok(cap > 600 && cap < 1000, `the caption stands between the picture and his hair (${Math.round(cap)})`);
+    assert.ok(cap > 600 && cap < 1020, `the caption stands between the picture and his hair (${Math.round(cap)})`);
     await click(page, '.ovp [data-ov-place="print"]');
     await stands('print');
     await saved();
@@ -363,7 +363,7 @@ test('a file of his over his words, on the Edit screen', { skip, timeout: 870_00
     const db = openDatabase(paths.db);
     try {
       const [list, tall] = ['sowing list.png', 'half a list.png'].map((name) => path.join(paths.uploads, 'garden', name));
-      await ffmpeg(['-i', list, '-vf', 'crop=900:1080:0:0', tall]); // it goes from its top to its end while he says one sentence
+      await ffmpeg(['-i', list, '-vf', 'crop=900:1200:0:0', tall]); // it goes from its top to its end while he says one sentence
       addFile(db, null, 'ast_tall', 'screenshot', { onDisk: false, file: tall, name: 'half a list.png' });
       await open(1440);
       const word = await wordOf(2, 0);

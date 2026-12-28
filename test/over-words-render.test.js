@@ -23,6 +23,7 @@ import { renderContent, renderFingerprints } from '../src/media/render.js';
 import { assertBt709, near, PHONE, RED, redStill, shown } from './colour-helpers.js';
 import { FPS, buildScenario, decode, readAll, runsWhere, skipUnlessFfmpeg, structureCommands, traceSettings } from './insert-trace-fixture.js';
 import { addFile } from './over-words-fixture.js';
+import { scanOf } from './room-fixture.js';
 import { hisPlace } from '../public/v5/features/edit/place.rule.js';
 import { seamFor, SLIDE, slideAt } from '../public/v5/features/edit/over.shape.js';
 import { colourIn, halvesAt, loudness, numberedClip, numberIn, TONE, WHOLE } from './over-words-video.js';
@@ -31,6 +32,7 @@ const skip = skipUnlessFfmpeg();
 const LONG = { seconds: 8, offset: 1536 }; // the numbers of its frames: 1536 to 1775
 const SHORT = { seconds: 0.8, offset: 1800 }; // 24 frames
 const OTHER = { seconds: 8, offset: 1280 };
+const HEAD = scanOf({ hair: 800, face: 1152, seconds: 120 }); // where a head would be in the made-up picture
 const CUT_PAUSE = 9; // over-draw.js: the most frames of a cut's own pause that a file takes
 const REUSED = 'picture over his words: reused from an earlier render';
 const finishJobs = (db) => db.run("UPDATE jobs SET status = 'succeeded' WHERE status IN ('queued', 'running', 'paused')");
@@ -45,6 +47,7 @@ test('his files over his words are in the finished video: on the frames of the w
     fs.rmSync(dir, { recursive: true, force: true });
   });
   const s = await buildScenario({ dir, settingsPatch: traceSettings({ cards: false }) });
+  s.db.run("UPDATE assets SET meta_json = json_set(meta_json, '$.takeFace', json(?)) WHERE kind = 'take_video'", JSON.stringify(HEAD));
   const file = async (id, kind, made, more = {}) => addFile(s.db, null, id, kind, { file: made, onDisk: false, sha: await sha256File(made), name: path.basename(made), ...more });
   await file('ast_long', 'stock_video', await numberedClip(dir, 'long', LONG), { seconds: LONG.seconds });
   await file('ast_short', 'stock_video', await numberedClip(dir, 'short', SHORT), { seconds: SHORT.seconds });
@@ -87,7 +90,7 @@ test('his files over his words are in the finished video: on the frames of the w
     const row = s.db.get('SELECT * FROM renders WHERE id = ?', made.renderId);
     return { ...row, logs, timings: JSON.parse(row.timings_json) };
   };
-  const half = halfOf(getSettings(s.db), hisPlace({ iw: 1080, ih: 1920, focusY: 0.6 })); // nobody measured the made-up head
+  const half = halfOf(getSettings(s.db), hisPlace({ iw: 1080, ih: 1920, focusY: 0.6, face: { faceY: 0.6, headTop: 800 / 1920, neck: 1380 / 1920 } })); // the head of HEAD
   /** Where the clip and he are at frame k of a run above him; the clip only once the rows with its number have come in. */
   const halves = (run, k) => {
     const { upper, lower } = halvesAt(half, slideAt(k - run.from, run.to - run.from, slideOf(run, runs, talk.length)));

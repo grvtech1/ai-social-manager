@@ -85,11 +85,11 @@ test('his place is not moved by a guess: when nobody measured his head, only a f
   assert.ok(Math.abs(guessed(0.4, CARD).hairAt - (CARDS_AT * 1920 - 330)) <= 1, 'with cards the head is taken to be where it always was');
 });
 
-test('a stamp over his words: he comes down until its smallest slip lies over his hair; where nobody measured his head it keeps the low place, for it cannot get out of his way', () => {
+test('a stamp over his words: he comes down until its smallest slip lies over his hair; where nobody measured his head he stays, and the stamp waits (his-face.js)', () => {
   const STAMP = withStamp(NOTHING_ABOVE);
   assert.deepEqual(shifts(PORTRAIT, STAMP), [210, 114, 0, 0, 0, 0, 0]);
   assert.equal(at(PORTRAIT, 0.3, withStamp({ ...TITLE, hair: 600 })).hairAt, 600, 'what needs more room keeps it');
-  assert.equal(at(PORTRAIT, 0.4, STAMP, null).shift, at(PORTRAIT, 0.4, CARD).shift);
+  assert.equal(at(PORTRAIT, 0.4, STAMP, null).shift, 0);
   assert.equal(at(PORTRAIT, 0.4, withStamp(CARD)).shift, at(PORTRAIT, 0.4, CARD).shift);
 });
 

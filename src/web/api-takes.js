@@ -15,6 +15,7 @@ import { addVersion, currentVersion, getItem, latestRender } from '../content/st
 import { editablePackage } from '../content/presenter-actions.js';
 import { MAX_TAKES, TAKE_KIND, takeCount, takesOf } from '../content/takes-job.js';
 import { filesWithoutWords } from '../content/takes-heard.js';
+import { faceState } from '../content/his-face.js';
 import { hearProgress } from '../content/hear-progress.js';
 import { firstEditOffer } from '../content/recording-start.js';
 import { isRecordingOrigin, waitsForFirstEdit } from '../content/recording-package.js';
@@ -210,6 +211,15 @@ export function registerTakes(router, ctx) {
       ok(res, enqueue(db, { type, payload: { contentId: id, ...(again.length ? { again } : {}) }, idempotencyKey: `${type}:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
     });
   }
+
+  // His face was never looked for in his takes: the same job as after a transcription (handlers.js), never a second one.
+  router.post('/api/content/:id/takes/face', (req, res, { id }) => {
+    getItem(db, id); // 404 for an unknown video
+    const face = faceState(db, id, currentVersion(db, id)?.package ?? {});
+    if (face.state === 'looking') return ok(res, { id: face.job });
+    if (face.state !== 'can') throw conflict(face.why ?? 'The app knows your face in this video already.');
+    return ok(res, { id: enqueue(db, { type: 'takes.face', payload: { contentId: id }, idempotencyKey: `takes.face:${id}`, allowRepeat: true, maxAttempts: 1 }).id }, 202);
+  });
 
   // "Start now": he has added every take, so the run that waits two minutes for more starts at once. The same run, never a second one.
   router.post('/api/content/:id/takes/start', (req, res, { id }) => {

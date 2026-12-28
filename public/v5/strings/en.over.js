@@ -61,6 +61,7 @@ export const OVER = Object.freeze({
   made: 'Made with AI, so the video shows "AI-generated" on it.',
   mute: 'Your voice goes on. The sound of the clip is off.',
   grows: 'Your voice goes on. The picture grows very slowly.',
+  instead: 'Your video shows this one above you instead.',
   goes: 'Your voice goes on. The picture goes down once.',
   // why the player does not show the clip (over.stage.js)
   troubles: Object.freeze({

@@ -107,6 +107,13 @@ test('a whip sits on the same change of picture, and a word far from one is refu
   same([fx('fx1', 'whip', 'root')], 'whip far');
 });
 
+test('a stamp and a tag wait while nobody measured his head: the reason is said, and the other effects go on', () => {
+  const place = { faceAt: 0.4, measured: false, face: { state: 'not_found', why: 'not found' } };
+  const plan = previewPlan(engine, { doc, clock, pkg, settings, place: { ...place, stamped: { faceAt: 0.4, measured: false } } }, [fx('fx1', 'zoom', 'every', { size: 'medium' }), fx('fx3', 'stamp', 'garden', { word: 'GROW', size: 'small' })]);
+  assert.equal(plan.parts.length, 1);
+  assert.deepEqual(plan.notes.filter((n) => !n.drawn), [{ id: 'fx3', effect: 'stamp', drawn: false, message: 'not found' }]);
+});
+
 test('the camera aims at his face where the finished video has it, measured or not', () => {
   const zoom = [fx('fx1', 'zoom', 'every', { size: 'medium' })];
   const camera = (plan) => plan.parts[0].scene.camera;

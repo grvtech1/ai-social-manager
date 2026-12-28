@@ -41,6 +41,9 @@ export function fillOf({ iw, ih }, { w, h }, whole = false) {
   return whole || cut > MOST_CUT ? { fit: true } : { fit: false, focus: 0.5 };
 }
 
+/** The place a file really stands in: a print would hang by a guess, maybe on his face, while nobody measured his head (`measured` false); it stands above him then. */
+export const standsAs = (place, measured) => (place === 'print' && measured === false ? 'above' : place);
+
 /** Whether a file as wide as w is so much taller than h that filling it would cut away more than is allowed. */
 export const tooTall = ({ iw, ih }, { w, h }) => h / ((w * ih) / iw) < 1 - MOST_CUT;
 

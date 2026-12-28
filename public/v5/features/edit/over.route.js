@@ -153,7 +153,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
   function show() {
     const { doc, clock } = state();
     const lay = files.lay();
-    plan = lay && doc.inserts.some(isOver) ? { list: shownOver(doc, clock, files.known(), local), lay, outputAt: videoTime(clock), end: clock.end } : null;
+    plan = lay && doc.inserts.some(isOver) ? { list: shownOver(doc, clock, files.known(), local, lay.measured), lay, outputAt: videoTime(clock), end: clock.end } : null;
     stage.show(plan);
     onShown();
   }
@@ -487,6 +487,8 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
       const up = captionEnds(plan);
       return up.size ? state().doc.inserts.filter((ins) => isOver(ins) && up.has(keyOf(ins))).map((insert) => ({ insert, ...up.get(keyOf(insert)) })) : [];
     },
+    /** What the app knows of his head has changed: where a file can stand is asked again. */
+    faceKnown: () => { if (files.lay()) files.again(); },
     /** Another panel opens: this one goes away, and the focus stays where he pressed. */
     close: () => { if (ui.mode) close({ back: false }); },
     flush: save,

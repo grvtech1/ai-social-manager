@@ -30,9 +30,9 @@ function leastZone(scene, w) {
 }
 
 /**
- * { cards, title, hair, zone, fixed? }: whether cards lie above him (`cards`: some that its points do not name), whether it opens with a title, the row his hair has to
- * stay under for the title, the pop-ups, his prints and a stamp at their smallest (0: nothing is there), the height the pop-ups and prints need, and whether one of them
- * cannot get smaller or go out of his way (a print, a stamp). `print`: whether a print of his stands there.
+ * { cards, title, hair, zone }: whether cards lie above him (`cards`: some that its points do not name), whether it opens with a title, the row his hair has to
+ * stay under for the title, the pop-ups, his prints and a stamp at their smallest (0: nothing is there), and the height the pop-ups and prints need.
+ * `print`: whether a print of his stands there.
  */
 export function aboveHim({ db, settings, pkg, cards = false, print = fileInserts(pkg).some((insert) => insert.file.place === 'print') }) {
   const layouts = sceneLayouts(db, settings, pkg);
@@ -44,6 +44,6 @@ export function aboveHim({ db, settings, pkg, cards = false, print = fileInserts
     title ? hookBoxSvg(hookLineOf(pkg), 0).h - hookRoom(settings, 0) : 0,
     zone ? box.y + zone + HAIR_GAP : 0,
   );
-  const above = { cards: cards || over.includes('cards'), title, hair, zone, ...(print ? { fixed: true } : {}) };
+  const above = { cards: cards || over.includes('cards'), title, hair, zone };
   return settings.production.footageEffects && effectsOf(pkg).some((e) => e.effect === 'stamp') ? withStamp(above) : above;
 }

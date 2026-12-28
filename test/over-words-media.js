@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { ffmpeg, runBinary } from '../src/media/ffmpeg.js';
 import { PAGE_TALL, capturePage } from '../src/media/page-capture.js';
 import { svgToPng } from '../src/media/slides.js';
+import { scanOf } from './room-fixture.js';
 
 const svg = (w, h, body) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`;
 const rect = (x, y, w, h, fill, r = 0) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}"/>`;
@@ -102,6 +103,9 @@ export async function spokenTalk(dir, talk = GARDEN_TALK) {
 const pot = (x, y, size, colour, leaf) => `<g transform="translate(${x} ${y}) scale(${size})">${rect(0, 0, 86, 74, colour, 6)}<path d="M43 0 q-46 -70 -8 -120 q40 44 8 120 Z" fill="${leaf}"/><path d="M43 0 q52 -58 66 -96 q-60 10 -66 96 Z" fill="${leaf}"/></g>`;
 const wall = () => svg(540, 960, `${rect(0, 0, 540, 960, '#EFE6D0')}${rect(0, 196, 540, 11, '#8A7A58')}${pot(36, 140, 0.75, '#C0342B', '#4F8F4A')}${pot(150, 140, 0.75, '#1F2A5C', '#6FA35F')}${pot(410, 140, 0.75, '#E08A1E', '#4F8F4A')}`);
 const table = () => svg(540, 960, `${rect(0, 700, 540, 260, '#C49A6C')}${rect(0, 700, 540, 14, '#DDB88A')}<path d="M0 790 H540 M0 880 H540" stroke="#B4895B" stroke-width="3"/><g transform="rotate(-5 160 800)">${rect(64, 752, 190, 122, '#FBF6E8', 4)}<path d="M84 782 H232 M84 806 H232 M84 830 H190" stroke="#C9BFA4" stroke-width="4"/></g>${pot(396, 724, 1, '#C0342B', '#4F8F4A')}`);
+
+/** Where the head of that drawing is, as the app's own measuring writes it down (takes-job.js scanTakeFaces). */
+export const presenterScan = (seconds) => scanOf({ hair: 558, face: 768, seconds });
 
 /** His recording, drawn: the cartoon presenter of the app at a table, his face where the app expects one (settings.presenter.focusY), with a quiet tone in place of a voice, or with `voice` (a sound file). */
 export async function presenterTake(file, seconds, { voice = null } = {}) {

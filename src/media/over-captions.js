@@ -4,19 +4,19 @@
 // the player of the Edit screen asks too.
 import { captionLimits } from './captions.js';
 import { breakWords } from '../../public/v5/features/edit/cap.breaks.js';
+import { guessedChin } from '../../public/v5/features/edit/place.rule.js';
 import { splitFrame } from './slides.js';
 
 export { seamCues } from '../../public/v5/features/edit/cap.rule.js';
 
 const H = 1920;
-const CHIN_UNDER_FACE = 240; // where his chin is taken to end, under the middle of his face, while nobody measured it
 
 /** What over.shape.js seamFor has to know of a video: his head at its place in the full frame (place.rule.js hisPlace), the platform's line and the rows of a caption. */
 export function halfOf(settings, { hairAt, neckAt, faceAt }) {
   const { top, bottom } = settings.production.safeArea;
   const { clipH, x } = splitFrame(settings, 'clipTop');
   return {
-    hair: Math.max(0, hairAt), chin: Math.min(H, neckAt ?? Math.round(faceAt * H) + CHIN_UNDER_FACE),
+    hair: Math.max(0, hairAt), chin: Math.min(H, neckAt ?? guessedChin({ faceAt })),
     line: H - bottom, lowest: clipH, cap: 2 * Math.round((settings.production.captions.fontSize * 1.3) / 2) + 14, top, x,
   };
 }

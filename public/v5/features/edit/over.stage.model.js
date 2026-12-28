@@ -2,7 +2,7 @@
 // then, and where the pictures go. Pure; px of the 1080x1920 video. The measures are those of the video (over.shape.js).
 import { insertSpans } from './clock.model.js';
 import { isOver, ownPicture } from './over.model.js';
-import { GROW, holdOf, seamFor, slideAt } from './over.shape.js';
+import { GROW, holdOf, seamFor, slideAt, standsAs } from './over.shape.js';
 
 export const [W, H] = [1080, 1920];
 const HOLD = 0.05; // s before a clip's end: its last picture can still be shown
@@ -15,16 +15,16 @@ export const keyOf = (ins) => `${ins.fromWord} ${ins.file.assetId}`;
 /**
  * The files over his words that can be shown: [{ key, item, start, place, from, to, skip, of }], from and to in seconds of the video. One that stands at several
  * places is there once for each: `skip` is how long it has stood before, `of` how long it stands in all.
- * `known`: item by asset id; `local`: { [first word]: { start?, place? } }, what he is changing right now.
+ * `known`: item by asset id; `local`: { [first word]: { start?, place? } }, what he is changing right now. `measured`: whether his head is (over.shape.js standsAs).
  */
-export function shownOver(doc, clock, known, local = {}) {
+export function shownOver(doc, clock, known, local = {}, measured = true) {
   return doc.inserts.filter(isOver).flatMap((ins) => {
     const { assetId, start, place } = ins.file;
     const item = known.get(assetId);
     if (!ownPicture(item?.url)) return [];
     const spans = insertSpans(doc, clock, ins);
     const long = (list) => list.reduce((sum, s) => sum + s.to - s.from, 0);
-    return spans.map(({ from, to }, n) => ({ key: keyOf(ins), item, start, place, ...local[ins.fromWord], from, to, skip: long(spans.slice(0, n)), of: long(spans) }));
+    return spans.map(({ from, to }, n) => ({ key: keyOf(ins), item, start, ...local[ins.fromWord], place: standsAs(local[ins.fromWord]?.place ?? place, measured), from, to, skip: long(spans.slice(0, n)), of: long(spans) }));
   });
 }
 

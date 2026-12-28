@@ -4,6 +4,7 @@
 import { parseJson } from '../core/util.js';
 import { PRINT_ROOM } from '../media/above-him.js';
 import { styleOfSettings, withCardStyle } from '../media/card-style.js';
+import { faceState } from './his-face.js';
 import { placing } from '../media/his-place.js';
 import { halfOf } from '../media/over-captions.js';
 import { insertCardBox } from '../media/insert-overlay.js';
@@ -98,9 +99,11 @@ export function overChoices(db, settings, contentId, { words = {}, q = '', after
   const pkg = withoutEmptyPoints(getEditorDraft(db, contentId).project.package);
   const item = (row) => itemOf(db, settings, row, url);
   const { lay, room } = layOf(db, settings, contentId, pkg);
+  // `say`: the panel tells him why, for the app or he can change it
+  const print = { key: 'print', ...(!lay.measured ? { why: faceState(db, contentId, pkg).why, say: true } : room ? {} : { why: NO_ROOM }) };
   return {
     taken: takenAt(db, settings, contentId, pkg, words),
-    places: [{ key: 'full' }, { key: 'above' }, { key: 'print', ...(room ? {} : { why: NO_ROOM }) }],
+    places: [{ key: 'full' }, { key: 'above' }, print],
     lay,
     used: overAssetIds(pkg).map((id) => db.get(`SELECT ${COLUMNS} FROM assets WHERE id = ?`, id)).filter(Boolean).map(item),
     ...filesFor(db, contentId, { q, after }, item),

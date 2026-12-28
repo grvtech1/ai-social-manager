@@ -18,6 +18,7 @@ import { createRouter } from '../src/web/http.js';
 import { registerOverWords } from '../src/web/api-over-words.js';
 import { call, contentRouter } from './files-fixture.js';
 import { skipUnlessFfmpeg } from './insert-trace-fixture.js';
+import { FACE_WHY } from '../src/content/his-face.js';
 import { addFile, over, overInsert, overWorld, setOver } from './over-words-fixture.js';
 
 const router = (w) => {
@@ -119,7 +120,8 @@ test('the small label on a file has the ink of this video\'s cards, as the finis
 test('where it can stand: the measures of this video, and no print when there is no space above his head', async () => {
   const w = overWorld();
   const usual = await ask(w);
-  assert.deepEqual(usual.places.map((p) => [p.key, p.why ?? null]), [['full', null], ['above', null], ['print', null]], 'nobody measured his head yet');
+  assert.deepEqual(usual.places.map((p) => [p.key, p.why ?? null]), [['full', null], ['above', null], ['print', FACE_WHY.no_tool]], 'nobody measured his head, and nothing here can');
+  assert.equal(usual.places[2].say, true, 'the panel says why');
   assert.deepEqual(usual.lay.half, { hair: 438, chin: 1008, line: 1450, lowest: 1100, cap: 112, top: 220, x: 72, shift: 0, measured: false });
   assert.deepEqual([usual.lay.zone.x, usual.lay.zone.w], [72, 936]);
   assert.deepEqual(usual.lay.corner, { x: w.settings.production.safeArea.left, y: w.settings.production.safeArea.top + 24 });

@@ -17,6 +17,7 @@ import { renderEditorWindowPreview } from '../src/content/editor-window-preview.
 import { createRecording, startRecordingEdit } from '../src/content/recording-start.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { FILLED, wordsOf } from './editor-ai-pass-helpers.js';
+import { scanOf } from './room-fixture.js';
 import { click, count, rectOf, rewrite, skip as noBrowser, sleep, startKit, textOf } from './v5-ui3-browser-kit.mjs';
 
 /** A second made-up recording for "Suggest places": a number (the app already pops it up, so no stamp), a turn, and
@@ -54,7 +55,7 @@ async function recorded(db, name, title, words) {
   const seconds = Math.ceil(words.at(-1).end + 1);
   const file = await drawnTake(name, words, seconds);
   const { contentId } = createRecording(db, getSettings(db), { title, language: 'hinglish' });
-  const meta = { takeLook: { seconds }, transcript: { source: 'made up', method: 'asr', clock: 'file', words: words.map((w) => ({ ...w })) } };
+  const meta = { takeLook: { seconds }, takeFace: scanOf({ hair: 430, face: 768, seconds }), transcript: { source: 'made up', method: 'asr', clock: 'file', words: words.map((w) => ({ ...w })) } };
   db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at, meta_json) VALUES (?, 'take_video', ?, 'recording.mp4', 'x', 'user_upload', 'owned', '[]', 1, ?, ?, ?)",
     newId('ast'), file, contentId, nowIso(), JSON.stringify(meta));
   startRecordingEdit(db, contentId);
