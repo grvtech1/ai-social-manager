@@ -47,7 +47,8 @@ function tableView(table) {
 function notes(table) {
   return html`${table.rows.some(r => r.key === 'shownInFeed') ? html`<p class="res-note">${T.shownHelp}</p>` : ''}
     ${table.trialInPair ? html`<p class="res-note">${T.trialNote}</p>` : ''}
-    ${table.tooFew ? html`<p class="res-note">${fmt(T.tooFew, { n: MIN_VIEWS })}</p>` : ''}
+    ${table.fewBy.map(by => html`<p class="res-note">${fmt(T.tooFew[by], { n: MIN_VIEWS })}</p>`)}
+    ${table.standIns.map(by => html`<p class="res-note">${T.standIn[by]}</p>`)}
     ${table.unknownSize ? html`<p class="res-note">${T.unknownSize}</p>` : ''}
     ${table.lengthNote ? html`<p class="res-note">${T.lengthNote}</p>` : ''}
     ${table.mixedAge ? html`<p class="res-note">${T.mixedAge}</p>` : ''}`;
