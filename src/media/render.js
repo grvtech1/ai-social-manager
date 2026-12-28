@@ -9,7 +9,7 @@ import { currentVersion, getItem } from '../content/store.js';
 import { transition } from '../content/states.js';
 import { renderFingerprintInput } from '../content/package-schema.js';
 import { coverFaceSvg, coverSplitSvg, coverSvg, FACE_FULL_AT, faceFrame, facePlacement, floatingCardSvg, hookBoxSvg, layoutFrame, sceneSvg, splitFrame, svgToPng, svgToPngAsync, VIDEO_CANVAS } from './slides.js';
-import { buildAss, reachesYourHalf, CAPTION_LAYOUT_VERSION, captionKeyTerms, captionLimits, expandWords, pointCues, sentenceCues, spokenSentenceCues, timeWords, toSrt, toVtt } from './captions.js';
+import { buildAss, reachesYourHalf, CAPTION_LAYOUT_VERSION, captionKeyTerms, captionLimits, expandWords, toSrt, toVtt } from './captions.js';
 import { buildKineticAss, resolveAccent as resolveKineticAccent } from '../moves/captions-kinetic.js';
 import { captionZoneReport, faceCaptionZone } from './face-caption-zone.js';
 import { BT709, lastPassArgs, readColours, TO_BT709, withEncoder } from './encoder.js';
@@ -26,8 +26,8 @@ import { faceExtentForCue, silhouette } from './silhouette.js';
 import { withEditSettings, editedCaptionCues } from './edit-settings.js';
 import { projectedCaptionPackage } from '../content/caption-anchor-context.js';
 import { captionsUnplaced } from '../content/caption-lines.js';
-import { besideHidden, markShifts, moveShifted, pointAt, quietIn } from '../edit/captions.js';
-import { captionWords, pointEnds } from './shown-words.js';
+import { pointAt } from '../edit/captions.js';
+import { captionWords, sentenceCaptions, videoCaptions } from './shown-words.js';
 import { hitSound, audioMixGraph, bedGain, LIMITER, placeSounds, VOICE_STEREO, voiceLift } from './audio-mix.js';
 import { shotPlay, shotSoundKey, stemSounds, storedFingerprint } from './shot-stem.js';
 import { cutSlot, pictureSlots } from './frame-cuts.js';
@@ -1910,19 +1910,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // your "next point" markers.
     if (audio.timing?.sentenceTiming === 'heard') log('captions: the words of your script, each timed by what you were heard saying (joined line by line)');
     else if (wantSpoken && !transcriptFits) log(`captions: your script text (${pkg.language === 'en' ? 'transcript not in Latin letters' : `${pkg.language} speech is not transcribed in Roman letters`})`);
-    const pieces = (ws, i) => besideHidden(ws, onScreen?.[i]?.changed, onScreen?.[i]?.shifted); // no caption runs from before a hidden sentence to after it, nor into a moved one
     // Split points of a face-first video: one line on the seam, like a split video.
-    const [fullLimits, seamLimits] = [captionLimits(capSettings, capFrame), mixed ? captionLimits(settings, splitF, splitF.captionMaxLines) : null];
-    const ends = pointEnds(timings, shownWords, onScreen, mixed ? perScene : []);
-    let cues = timings.flatMap((sc, i) => {
-      const onSeam = mixed && perScene[i] === 'split';
-      const limits = onSeam ? seamLimits : fullLimits;
-      const made = shownWords[i] ? pointCues(pieces(shownWords[i], i), limits, ends[i])
-        : pointCues([timeWords(sc.narration, sc.start, sc.speech)], limits, sc.start + sc.speech).map(({ wordTimes: _estimated, ...cue }) => cue);
-      const list = markShifts(quietIn(made, onScreen?.[i]?.changed), onScreen?.[i]?.shifted);
-      return onSeam ? list.map((q) => ({ ...q, marginV: 1920 - splitF.captionBottom })) : list;
-    });
-    cues = moveShifted(cues); // his "Earlier" and "Later", over the whole video: a neighbour in another point gives way too
+    const [full, seam] = [{ limits: captionLimits(capSettings, capFrame) }, mixed ? { limits: captionLimits(settings, splitF, splitF.captionMaxLines), marginV: 1920 - splitF.captionBottom } : null];
+    let cues = videoCaptions({ timings, shown: shownWords, onScreen, lookOf: (i) => (mixed && perScene[i] === 'split' ? seam : full), layouts: mixed ? perScene : [] });
     const overrideIssues = captionsUnplaced(pkg, audio.timing) ? [{ text: 'Your own caption words', reason: 'the captions you changed could not be placed on this video, so it shows the words of the script', severity: 'warn' }] : [];
     const projected = projectedCaptionPackage(pkg, presenterAsset, total, { log, preview: preview || isRange }); // hand-made captions on the clip rendered; a caption it cannot place stops an export
     overrideIssues.push(...projected.issues);
@@ -1987,8 +1977,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     }
     fs.writeFileSync(path.join(dir, 'captions.ass'), ass, 'utf8');
     // SRT/VTT: sentence-level cues on the same clock as the burned-in captions.
-    const inPoint = (ws, i) => markShifts(spokenSentenceCues(pieces(ws, i)), onScreen?.[i]?.shifted);
-    const exportCues = pkg.editSettings?.captions?.cues ? cues : moveShifted(timings.flatMap((sc, i) => (shownWords[i] ? inPoint(shownWords[i], i) : sentenceCues([sc]))));
+    const exportCues = pkg.editSettings?.captions?.cues ? cues : sentenceCaptions({ timings, shown: shownWords, onScreen });
     fs.writeFileSync(path.join(dir, 'captions.srt'), toSrt(exportCues), 'utf8');
     fs.writeFileSync(path.join(dir, 'captions.vtt'), toVtt(exportCues), 'utf8');
 
