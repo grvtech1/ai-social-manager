@@ -191,6 +191,8 @@ export const PLACES = new Map([
   ['check platform on the Publishing page', 'check platform on the Post screen', null],
   ['(Publishing page)', '(Post screen)', null],
   ['Research page', 'Ideas screen', '#/ideas'],
+  ['in Ideas → Evidence (or Ideas → More tools → Evidence), press "Flag…" beside the source and save it as "active"',
+    'on Ideas, under All topics, open the story and press "It is fine after all" beside the source', '#/ideas'],
 ].map(([old, name, href]) => [old, Object.freeze({ name, href })]));
 
 const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

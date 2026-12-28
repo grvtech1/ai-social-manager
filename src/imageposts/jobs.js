@@ -33,6 +33,11 @@ const IG_PUBLISH_SCOPE = 'instagram_business_content_publish';
 const RECHECK_RETRY_WAITS_MS = [2000, 5000];   // before the 2nd and 3rd look at a source that could not be checked
 const MISSING_RECORD = 'Evidence record is missing'; // src/research/evidence.js recheckEvidence: no page to fetch again
 
+// What he does about a held news post, with the names of the screens (the new look says its own: public/v5/core/place-names.js). A changed source stays
+// marked until he says that he looked (research/evidence.js), so a new approval alone never helps; a page that is gone can never pass again.
+const LOOK_AND_MARK = 'Open each source link and fix the slides to match the page as it is now. Then, in Ideas → Evidence (or Ideas → More tools → Evidence), press "Flag…" beside the source and save it as "active". Then approve again.';
+const REPLACE_SOURCE = 'A page that is gone cannot be checked, so this post cannot go out. Add another page that says the same with Add URL (Research page, or Ideas → More tools), then make a new post from that topic.';
+
 /** Older renders of one post: replaced pictures are deleted (they are the app's own derived files). */
 function pruneOldRenders(postId, keepDir) {
   const root = path.join(paths.media, 'image-posts', postId);
@@ -268,23 +273,25 @@ async function holdIfSourcesChanged(db, post, platformName, recheck, { wait, log
   }
   r = { ...r, unverifiable: [...missing, ...r.unverifiable] };
   if (!r.removed.length && !r.changed.length && !r.unverifiable.length) return;
+  // A page that was gone and answers again comes with a reason (its mark still stands): it needs his look, not another page.
+  const gone = r.removed.filter((s) => !s.reason);
+  const marked = r.removed.length - gone.length + r.changed.length;
   // 9 Dec: only the parts that happened ("0 removed, 0 changed" said nothing), and exactly what to do.
   const what = [
-    r.removed.length ? `${r.removed.length} source page(s) no longer online` : null,
-    r.changed.length ? `${r.changed.length} source page(s) changed` : null,
+    gone.length ? `${gone.length} source page(s) no longer online` : null,
+    marked ? `${marked} source page(s) changed` : null,
     r.unverifiable.length ? `${r.unverifiable.length} source(s) could not be checked` : null,
   ].filter(Boolean).join(', ');
-  const todo = r.removed.length || r.changed.length
-    ? 'Open each source link on the post page, fix the slides to match the pages as they are now, then approve again.'
-    : 'Open each source link on the post page. If it still says what the slides say, approve again: the app checks the sources again before posting.';
+  const todo = gone.length ? REPLACE_SOURCE : marked ? LOOK_AND_MARK : null;
   if (carousel === 'unsure') throw new AppError('conflict', `Not sent to ${platformName}: ${what} since it was approved, and an earlier try may have posted it. ${unreadableAdvice('instagram')}`, { status: 409, details: { uncertain: true } });
+  const note = [`Held: ${what}. Nothing was sent.`, todo].filter(Boolean).join(' ');
   const held = db.tx(() => {
-    const back = sendBackToReview(db, post.id, `Held: ${what}. Nothing was sent.`);
+    const back = sendBackToReview(db, post.id, note);
     if (back && carousel) setCarouselAside(db, post.id);
     return back;
   });
   if (held) {
-    throw conflict(`Held: ${what}. Nothing was sent.`, todo);
+    throw conflict(note, todo ? null : 'Open each source link on the post page. If it still says what the slides say, approve again: the app checks the sources again before posting.');
   }
   throw conflict(`Not sent to ${platformName}: ${what} since it was approved. It is already live elsewhere, so it stays as it is.`, 'Make a new post with the current facts if it still matters.');
 }

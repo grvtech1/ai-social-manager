@@ -64,7 +64,7 @@ test('a source changed since the carousel was prepared: nothing is sent, the pos
   const held = w.get();
   assert.equal(held.state, 'review');
   assert.equal(held.approvedHash, null);
-  assert.equal(held.lastError, 'Held: 1 source page(s) changed. Nothing was sent.');
+  assert.match(held.lastError, /^Held: 1 source page\(s\) changed\. Nothing was sent\. /);
   assert.equal(held.igState?.carouselId, undefined, 'the prepared carousel is set aside');
   const kept = w.db.get("SELECT details_json FROM audit_log WHERE action = 'imagepost.carousel_set_aside' AND target = ?", w.id);
   assert.equal(JSON.parse(kept.details_json).carouselId, 'car_old', 'and stays in the record');

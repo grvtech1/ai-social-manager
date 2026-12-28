@@ -346,7 +346,7 @@ test('a changed source on the first check holds at once, with no retry', async (
     { ok: [{ id: 'ev_2' }] },
   ]);
   await assert.rejects(publishImagePostInstagram({ ...base, recheck }),
-    (err) => err.message === 'Held: 1 source page(s) changed, 1 source(s) could not be checked. Nothing was sent.' && /fix the slides/.test(err.hint));
+    (err) => err.message.startsWith('Held: 1 source page(s) changed, 1 source(s) could not be checked. Nothing was sent. ') && /fix the slides/.test(err.message)); // what to do is part of the saved note
   assert.equal(calls.length, 1);
   assert.deepEqual(waits, []);
   assert.equal(getImagePost(db, post.id).state, 'review');
@@ -360,7 +360,7 @@ test('a source found removed on the second try holds the post', async () => {
     { ok: [{ id: 'ev_2' }] },
   ]);
   await assert.rejects(publishImagePostInstagram({ ...base, recheck }),
-    (err) => err.message === 'Held: 1 source page(s) no longer online. Nothing was sent.');
+    (err) => err.message.startsWith('Held: 1 source page(s) no longer online. Nothing was sent. '));
   assert.equal(calls.length, 2, 'no third try once a source is gone');
   assert.deepEqual(waits, [2000]);
   assert.equal(getImagePost(db, post.id).state, 'review');
