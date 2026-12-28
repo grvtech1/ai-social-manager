@@ -371,7 +371,7 @@ export async function runImport(spec, { db, paths, appMods, mode = 'dry', log = 
       return { ...filed, qc: 'superseded' };
     }
     const qc = await runQc({ db, settings, contentId: filed.contentId, recheck: false, log });
-    return { ...filed, qc: qc.result, counts: qc.counts };
+    return { ...filed, qc: qc.stale ? 'superseded' : qc.result, counts: qc.counts };
   } catch (err) {
     log(`[warn] QC could not finish (${err.message}); open the video to run it again`);
     return { ...filed, qc: 'failed' };

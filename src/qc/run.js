@@ -142,7 +142,6 @@ export function lookCheck(pkg, timings) {
 }
 
 export async function runQc({ db, settings, contentId, log = () => {}, recheck = true }) {
-  const item = getItem(db, contentId);
   const version = currentVersion(db, contentId);
   if (!version) throw conflict('Nothing to check: no script yet');
   const render = latestRender(db, version.id);
@@ -197,8 +196,20 @@ export async function runQc({ db, settings, contentId, log = () => {}, recheck =
   const finalChecks = muted.size ? applyMutes(listed, muted) : listed;
   const result = summarise(finalChecks);
   const id = newId('qc');
-  db.run('INSERT INTO qc_reports (id, content_id, version_id, render_id, result, checks_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, contentId, version.id, render.id, result, JSON.stringify(finalChecks), nowIso());
   const counts = ['fail', 'warn', 'manual'].map((s) => `${finalChecks.filter((c) => c.status === s).length} ${s}`).join(', ');
+  // The checks took a while: the video as it is now decides. A report of an older version or video is not filed (the
+  // newest report is the current one), and a video that was approved, planned or sent meanwhile stays where it is.
+  const filed = db.tx(() => {
+    const now = getItem(db, contentId);
+    if (now.current_version_id !== version.id || latestRender(db, version.id)?.id !== render.id) return false;
+    db.run('INSERT INTO qc_reports (id, content_id, version_id, render_id, result, checks_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, contentId, version.id, render.id, result, JSON.stringify(finalChecks), nowIso());
+    if (['rendered', 'review_required'].includes(now.state)) transition(db, contentId, 'review_required', { reason: `QC ${result}: ${counts}` });
+    return true;
+  });
+  if (!filed) {
+    log(`QC ${result} (${counts}) not used: a newer version or video was made while this one was checked`);
+    return { stale: true };
+  }
   // The ledger: one delivery row per checked render (what the critic found, which rules were applied), and his words
   // already in the app's tables brought in. Learning is never a reason for QC to fail.
   try {
@@ -207,9 +218,6 @@ export async function runQc({ db, settings, contentId, log = () => {}, recheck =
     syncLedger(db);
   } catch (err) {
     log(`feedback ledger not updated (${String(err?.message ?? err).slice(0, 160)})`, null, 'warn');
-  }
-  if (['rendered', 'review_required'].includes(item.state)) {
-    transition(db, contentId, 'review_required', { reason: `QC ${result}: ${counts}` });
   }
   log(`QC ${result} (${counts})`);
   return { qcId: id, result, counts };

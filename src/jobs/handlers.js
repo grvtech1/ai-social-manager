@@ -628,6 +628,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     'content.qc': async ({ contentId }, ctx) => {
       const settings = getSettings();
       const r = await runQc({ db, settings, contentId, log: ctx.log });
+      if (r.stale) return r;                                 // a newer version or video has its own check
       const auto = await maybeAutoApprove({ db, settings, contentId, log: ctx.log });
       return { ...r, auto };
     },
