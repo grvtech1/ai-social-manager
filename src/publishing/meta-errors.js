@@ -22,12 +22,17 @@ const BY_SUBCODE = Object.freeze({ 2207052: KNOWN.download, 2207003: KNOWN.timeo
 const BY_WORDS = Object.freeze([
   [/मीडिया डाउनलोड नहीं हो पाया|URI हमारी शर्तें/, KNOWN.download],
   [/टाइमआउट|डाउनलोड करने में बहुत अधिक समय/, KNOWN.timeout],
-  [/ट्रायल रील/, KNOWN.trial],
+  [/^(?=[^]*ट्रायल रील)[^]*पर्याप्त (?:\u095e|\u092b\u093c?)ॉलोअर/, KNOWN.trial],     // "not enough followers"; both ways to write the f
 ]);
 
 // Trial Reels and the account in one refusal: KNOWN.trial above, and Meta's own English. (No subcode of it was seen so far.)
 const TRIAL_REEL = /trial reels?/i;
-const ACCOUNT_RULE = /enough followers|\d\+? followers|followers? (count|requirement)|eligible|available (for|on|to) (this|your) (instagram )?account/i;
+const ACCOUNT_RULE = new RegExp([
+  'enough followers|\\d\\+? followers|followers? (count|requirement)',
+  '(account|you)\\b[^.]{0,20}(not|n.t)( yet)? eligible',
+  'trial reels? (are|is)( not|n.t)( yet)? available (for|on|to) (you|(this|your) (instagram )?account)',
+  'account (cannot|can.t) \\w+ trial reels?( yet)?(\\.|$| \\()',
+].join('|'), 'i');
 
 /** Whether this English refusal says that the account has no Trial Reels, not only that something was wrong with one. */
 export const refusesTrialReels = (text) => TRIAL_REEL.test(text) && ACCOUNT_RULE.test(text);

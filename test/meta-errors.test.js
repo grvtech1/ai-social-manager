@@ -3,7 +3,7 @@
 // kept for the log (raw), never shown on the page. English messages are left as they are.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { metaInEnglish, VIDEO_CHECKS_HINT } from '../src/publishing/meta-errors.js';
+import { metaInEnglish, refusesTrialReels, VIDEO_CHECKS_HINT } from '../src/publishing/meta-errors.js';
 
 const DEVANAGARI = /[ऀ-ॿ]/;
 
@@ -25,6 +25,17 @@ test('the Hindi timeout (Meta -2/2207003) and the Trial Reel follower refusal be
   assert.match(trial.text, /Trial Reel/);
   assert.match(trial.text, /followers/);
   for (const e of [timeout, trial]) assert.doesNotMatch(e.text + (e.hint ?? ''), DEVANAGARI);
+});
+
+test('only a refusal of the account itself says that it has no Trial Reels, in English and in Hindi', () => {
+  const account = ['This Instagram account cannot create trial reels yet.', 'Trial reels are not available to you', 'Trial reels aren\'t available for this account', 'Trial reels are not available on your Instagram account',
+    'Not enough followers for trial reels', 'You need at least 1,000 followers to use trial reels', 'This account is not eligible for trial reels',
+    'ट्रायल रील पर पर्याप्त फ़ॉलोअर नहीं हैं: यह Instagram अकाउंट, ट्रायल रील बनाने के लिए ...', 'ट्रायल रील पर पर्याप्त \u092b\u093cॉलोअर नहीं हैं', 'ट्रायल रील पर पर्याप्त \u095eॉलोअर नहीं हैं'];
+  const other = ['This account cannot create trial reels with collaborators.', 'This music is not available to you in trial reels', 'This audio is not eligible for trial reels', 'The caption is too long for trial reels', 'Trial reels are not available',
+    'ट्रायल रील में कोलैबोरेटर नहीं जोड़े जा सकते', 'ट्रायल रील का कैप्शन बहुत लंबा है', 'ट्रायल रील पहले नॉन-फ़ॉलोअर को दिखती है: प्रोडक्ट टैग हटाएँ'];
+  for (const message of account) assert.equal(refusesTrialReels(metaInEnglish({ message }).text), true, message);
+  for (const message of other) assert.equal(refusesTrialReels(metaInEnglish({ message }).text), false, message);
+  assert.match(metaInEnglish({ message: other[5] }).text, /does not know/, 'and it does not speak of followers');
 });
 
 test('an unknown Hindi message says in English that it is unknown, and what to do', () => {
