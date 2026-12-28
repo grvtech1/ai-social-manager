@@ -61,6 +61,17 @@ test('a look that got lost is made again at the next one', async () => {
   assert.deepEqual([h.reads, h.mk.line().text], [2, W.now]);
 });
 
+test('the work began and ended between two looks at the list of jobs: the line goes all the same', async () => {
+  const h = watch('making');
+  await h.tick();
+  h.mk.take({ making: { state: 'making' } });
+  h.state = 'made';
+  await h.tick();
+  assert.equal(h.mk.line(), null);
+  await h.tick();
+  assert.equal(h.reads, 1, 'and nothing is read while there is no line');
+});
+
 test('the refusal of the real server is known, and only that one', () => {
   const h = watch('making');
   const v = recordingVideo();

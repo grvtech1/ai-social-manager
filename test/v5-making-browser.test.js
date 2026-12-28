@@ -165,8 +165,8 @@ test('from Edit to the finished video on Check', { skip, timeout: 870_000 }, asy
     await click(page, '[data-mv-do=go]');
     await rows('done wait next next');
     assert.equal(jobs(ids.broken).at(-1), 'takes.join queued');
-    await work.all();
-    await wait("document.querySelector('.review-video') !== null");
+    await work.all(); // so fast that the list of jobs may never show it: the page finds out at its next look, up to 15 seconds later
+    await wait("document.querySelector('.review-video') !== null", 40_000);
   });
 
   await t.test('nothing was made: every recording he edited before this. One black button, and a double click starts one video', async () => {

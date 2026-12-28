@@ -101,7 +101,8 @@ export function makingController({ detail, api, jobs, workshop, stays, paint, sa
     if (ev.type === 'error') { show({ offline: true }); return; }
     if (ev.type !== 'tick') return;
     const active = ev.jobs.map((j) => `${j.id}:${j.status}`).join();
-    if (active === work && !ui.offline) return;
+    const unseen = !active && ['making', 'busy'].includes(detail.making?.state); // nothing runs, though the page says so: a short step came and went between two looks
+    if (active === work && !ui.offline && !unseen) return;
     work = active;
     look();
   });

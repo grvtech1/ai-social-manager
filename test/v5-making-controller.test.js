@@ -143,6 +143,17 @@ test('the poller asks again before the answer to his press is there: the button 
   assert.equal(h.posts().length, 2);
 });
 
+test('a short step begins and ends between two looks at the list of jobs: the page goes on to the finished video', async () => {
+  const h = open(failed);
+  await h.tick();
+  h.after = video(joining);
+  await h.press('go');
+  assert.equal(h.state.page.kind, 'making');
+  h.latest = READY;
+  await h.tick();
+  assert.deepEqual(h.left, [READY]);
+});
+
 test('the same for Stop: when it came too late, the button is back and says why', async () => {
   const h = open({ ...MAKING, stop: 'job 7', steps: steps('waiting') });
   h.quickList = true;

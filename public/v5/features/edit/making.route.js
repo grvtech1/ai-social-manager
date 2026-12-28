@@ -25,7 +25,8 @@ export function createMaking({ api, id, jobs, signal, changed }) {
   const off = jobs.subscribe((ev) => {
     if (ev.type !== 'tick') return;
     const active = ev.jobs.map((j) => `${j.id}:${j.status}`).join();
-    if (active === work) return;
+    const unseen = !active && (on || refused); // nothing runs, though the line says so: the work came and went between two looks
+    if (active === work && !unseen) return;
     work = active;
     if (!on && !refused && !ev.jobs.some((j) => j.contentId === id)) return; // the app works on something else
     loadReview(api, id).then(take, () => { work = null; }); // asked again at the next look
