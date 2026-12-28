@@ -413,7 +413,8 @@ export const canScanFaces = () => Boolean(facePython());
 /**
  * Job 'takes.face' (after the transcription): his face through each take without a scan yet (eyes on
  * the lens, eyes open, sharp, where it sits), on this PC with the covers' MediaPipe Python; each scan
- * reads at most the take's own length and a failed one is tried again next time. Returns { scanned, failed }.
+ * reads at most the take's own length and a failed one is tried again next time. Returns { scanned, failed };
+ * when no take could be read the job fails: that was no search (his-face.js).
  */
 export async function scanTakeFaces({ db, contentId, log = () => {}, heartbeat = () => {}, scanFace = scanTakeFace }) {
   let scanned = 0;
@@ -430,6 +431,7 @@ export async function scanTakeFaces({ db, contentId, log = () => {}, heartbeat =
     } else failed += 1;
     heartbeat();
   }
+  if (failed && !scanned) throw new Error('No take could be read to look for your face');
   return { scanned, failed };
 }
 

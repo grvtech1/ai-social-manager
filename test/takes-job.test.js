@@ -296,6 +296,7 @@ test('scanTakeFaces (job takes.face, after the transcription): each take scanned
   assert.ok(a.meta.takeLook && a.meta.transcript, 'the look and the transcript are kept alongside');
   assert.match(warned.join(' '), /face not measured \(out of memory\)/);
   assert.ok(scanned[0].maxSeconds <= a.meta.takeLook.seconds + 1.01 && scanned[0].timeoutMs > 0, 'read no further than the take itself');
+  await assert.rejects(scanTakeFaces({ db, contentId: item.id, scanFace: async () => { throw new Error('out of memory'); } }), /No take could be read/, 'nothing was read: that is no search');
   await scanTakeFaces({ db, contentId: item.id, scanFace });
   assert.equal(scanned.length, 3, 'only the take without a scan is scanned again');
   assert.equal(takesOf(db, item.id)[1].meta.takeFace.rows.length, 1);

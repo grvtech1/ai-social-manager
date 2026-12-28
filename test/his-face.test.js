@@ -8,6 +8,8 @@ import { createRouter, fail } from '../src/web/http.js';
 import { registerTakes } from '../src/web/api-takes.js';
 import { FACE_WHY, faceState } from '../src/content/his-face.js';
 import { currentVersion } from '../src/content/store.js';
+import { getEditorDraft } from '../src/content/edit-drafts.js';
+import { facePython } from '../src/media/take-face.js';
 import { faceCaptionZone } from '../src/media/face-caption-zone.js';
 import { guessedChin, hisPlace, NOTHING_ABOVE, withStamp } from '../public/v5/features/edit/place.rule.js';
 import { shownOver } from '../public/v5/features/edit/over.stage.model.js';
@@ -16,7 +18,7 @@ import { createFaceLook } from '../public/v5/features/edit/edit.face.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { outputClock, pauseRules } from '../public/v5/features/edit/clock.model.js';
 import { defaultSettings } from './helpers.js';
-import { overWorld } from './over-words-fixture.js';
+import { addFile, overWorld } from './over-words-fixture.js';
 import { PICTURE } from './v5-over-fixture.js';
 
 const HEAD = { fps: 2, rows: Array.from({ length: 48 }, (_, i) => [i / 2, 0.05, 0, 0.3, 100, 0.5, 0.42, 0.16, 1]) };
@@ -32,6 +34,12 @@ test('what the app knows of his face: measured, not looked for yet, looking, not
   assert.deepEqual(state(w), { state: 'looking', job: 'job_f', why: FACE_WHY.looking });
   w.db.run("UPDATE jobs SET status = 'succeeded'");
   assert.deepEqual(state(w), { state: 'not_found', why: FACE_WHY.not_found }, 'it looked and could not read a take');
+  for (const status of ['failed', 'cancelled']) {
+    w.db.run('UPDATE jobs SET status = ?', status);
+    assert.deepEqual([state(w).state, state(w).why], ['can', FACE_WHY.again], `${status}: nobody has looked`);
+    assert.equal(state(w, false).state, 'no_tool');
+  }
+  w.db.run("UPDATE jobs SET status = 'succeeded'");
   w.db.run("UPDATE jobs SET created_at = '2000-01-01T00:00:00.000Z'");
   assert.equal(state(w).state, 'can', 'a take that came after the last look');
   scanned(w, { fps: 2, rows: [] });
@@ -55,9 +63,33 @@ test('the page may ask for it: one job, and none where there is nothing to look 
   job(w, 'queued');
   const going = await ask();
   assert.deepEqual([going.status, going.body.data.id], [200, 'job_f']);
+  const count = () => w.db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'takes.face'").n;
+  if (facePython()) {
+    w.db.run("UPDATE jobs SET status = 'failed'");
+    assert.deepEqual([(await ask()).status, (await ask()).status, count()], [202, 200, 2], 'after one that failed: once more');
+    w.db.run("DELETE FROM jobs WHERE id <> 'job_f'");
+  }
   scanned(w, HEAD);
   assert.equal((await ask()).status, 409);
-  assert.equal(w.db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'takes.face'").n, 1);
+  assert.equal(count(), 1);
+});
+
+test('it is asked of the draft, which is what the page shows: a take that only the draft uses is looked at', async () => {
+  const w = overWorld();
+  scanned(w, HEAD);
+  const router = createRouter();
+  registerTakes(router, { db: w.db, secrets: null });
+  getEditorDraft(w.db, w.item.id);
+  addFile(w.db, w.item.id, 'tk_new', 'take_video', { meta: { takeLook: { seconds: 24 } } });
+  const row = w.db.get('SELECT project_json FROM edit_drafts WHERE content_id = ?', w.item.id);
+  w.db.run('UPDATE edit_drafts SET project_json = ? WHERE content_id = ?', row.project_json.replaceAll('"takeId":"tk_a"', '"takeId":"tk_new"').replaceAll('"takeId":"tk_b"', '"takeId":"tk_new"'), w.item.id);
+  assert.equal(faceState(w.db, w.item.id, getEditorDraft(w.db, w.item.id).project.package, { can: true }).state, 'can');
+  job(w, 'queued');
+  const u = new URL(`http://127.0.0.1/api/content/${w.item.id}/takes/face`);
+  const { handler, params } = router.match('POST', u.pathname);
+  const reply = {};
+  await handler(Readable.from([]), { writeHead(status) { reply.status = status; }, end(value) { reply.body = JSON.parse(value); } }, params, u);
+  assert.deepEqual([reply.status, reply.body.data.id], [200, 'job_f']);
 });
 
 test('a stamp or a print over a head that nobody measured: he stays as he filmed himself', () => {
@@ -106,4 +138,19 @@ test('the page looks once when it opens, waits for the job, and reads the draft 
   for (const s of ['measured', 'not_found', 'no_tool']) await made({ state: s }).check();
   await made(undefined).check();
   assert.deepEqual(said, []);
+});
+
+test('a search that fails is not started again while the page is open: the next opening does', async () => {
+  let asked = 0;
+  const calls = { lookForFace: async () => { asked += 1; return { id: 'job_1' }; }, job: async () => ({ status: 'failed' }) };
+  const open = () => {
+    const look = createFaceLook({ calls, id: 'cnt_1', face: () => ({ state: 'can' }), again: () => look.check(), signal: new AbortController().signal });
+    return look;
+  };
+  const page = open();
+  await page.check();
+  for (let n = 0; n < 5; n += 1) await page.check();
+  assert.equal(asked, 1);
+  await open().check();
+  assert.equal(asked, 2);
 });
