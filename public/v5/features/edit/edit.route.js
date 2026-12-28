@@ -66,6 +66,7 @@ import { createPlayOnly } from './play.only.js';
 import { createPlayPart } from './play-part.route.js';
 import { touchedWords } from './touched.model.js';
 import { createWords } from './words.route.js';
+import { isQuiet } from './words.model.js';
 
 const E = STRINGS.edit;
 const ID = /^[\w-]{1,80}$/;
@@ -152,7 +153,7 @@ export async function mount(view, route) {
     first: first.entry(), ask: s.draft.stale ? '' : askEntry(),
     heading: first.model() ? FIRST.heading : undefined,
     effects: effectsHead(doc, fx.notes(), { off: s.raw.settings?.production?.footageEffects === false }),
-    next: { step: ui.nextStep, ...ui.nextAsk, busy: ui.nextBusy, quiet: first.black() || ov.black() || ask.black(), to: nextTarget({ dirty: s.draft.dirty || pending.length > 0, approved: s.approved }) },
+    next: { step: ui.nextStep, ...ui.nextAsk, busy: ui.nextBusy, quiet: first.black() || ov.black() || ask.black() || spelt.black(), to: nextTarget({ dirty: s.draft.dirty || pending.length > 0, approved: s.approved }) },
     error: ui.headError,
     moreOpen: ui.moreOpen,
     changesOpen: past.isOpen(),
@@ -170,7 +171,7 @@ export async function mount(view, route) {
   const drawDoc = () => {
     const slot = $('#e-doc');
     if (!slot) return;
-    const args = { doc, clock, takes: id, tab: ui.tab, selected: selected(), focusLine: ui.focusLine, locked: s.draft.stale, after: afterOf(), marked: cut.marked() ?? (ask.marked().length ? ask.marked() : part.marked().length ? part.marked() : ov.chosen()), fxNotes: fx.notes(), over: ov.marks(), caps: cs.slips(), loose: first.asking() ? {} : loose.slips(), first: first.text(), hear: first.hearing(), suggest: !s.approved && !s.draft.stale };
+    const args = { doc, clock, takes: id, tab: ui.tab, selected: selected(), focusLine: ui.focusLine, locked: s.draft.stale, after: afterOf(), marked: cut.marked() ?? (ask.marked().length ? ask.marked() : part.marked().length ? part.marked() : spelt.marked().length ? spelt.marked() : ov.chosen()), fxNotes: fx.notes(), over: ov.marks(), caps: cs.slips(), loose: first.asking() ? {} : loose.slips(), first: first.text(), hear: first.hearing(), suggest: !s.approved && !s.draft.stale };
     const ops = docDrawn?.slot === slot ? diffDocView(docDrawn.args, args) : null;
     const patched = ops && applyOps(slot, ops);
     if (patched) { if (docDrawn.rev !== s.draft.rev) lineActions.draw(); } // the sentence tools keep their own history and lock: the draft moved on
@@ -192,7 +193,7 @@ export async function mount(view, route) {
   };
   const drawTimeline = () => { into('#e-tline', timelineView({ doc, seconds: s.take.seconds, takeId: s.take.id, peaks: ui.peaks, selected: selected(), frame: s.take.frame, over: ov.marks() })); player.drawPlace(); };
   const drawPace = () => { if (pace) into('#e-pace', pacingView({ ...pace, ready: player.ready() && Boolean(s.take?.proxyUrl ?? s.take?.url), stale: s.draft.stale, ...paceState })); };
-  const drawEdit = () => { drawTop(); drawHead(); first.draw(); drawBands(); drawPace(); drawMeta(); drawDoc(); drawTimeline(); fx.draw(); ov.draw(); cs.draw(); past.draw(); ask.draw(); his.draw(); };
+  const drawEdit = () => { drawTop(); drawHead(); first.draw(); spelt.draw(); drawBands(); drawPace(); drawMeta(); drawDoc(); drawTimeline(); fx.draw(); ov.draw(); cs.draw(); past.draw(); ask.draw(); his.draw(); };
   // What the screen shows: the server's document with the cuts still waiting predicted on top, in the order they were clicked.
   const showPending = () => {
     doc = replay(truth, pending);
@@ -202,11 +203,11 @@ export async function mount(view, route) {
   const times = createClock({ ask: () => calls.plan(id), state: () => ({ s, waiting: pending.length > 0 }), signal: stop.signal,
     changed: async () => { if (pressing()) await pressing(); if (here() && s.mode === 'ready') { showPending(); drawShown(); } } });
   const rebuild = () => {
-    truth = buildDoc({ pkg: s.pkg, take: s.take, rules: s.rules, captionLines: s.captionLines });
+    truth = buildDoc({ pkg: s.pkg, take: s.take, rules: s.rules, captionLines: s.captionLines, heardWords: isQuiet(s) ? null : s.heardWords });
     showPending();
   };
   // A cut, or a restore, shows at once; the page parts that depend on the cuts are drawn from the shown document.
-  const drawShown = () => { drawHead(); first.draw(); drawMeta(); drawDoc(); drawTimeline(); fx.draw(); ov.draw(); cs.draw(); past.draw(); ask.draw(); };
+  const drawShown = () => { drawHead(); first.draw(); spelt.draw(); drawMeta(); drawDoc(); drawTimeline(); fx.draw(); ov.draw(); cs.draw(); past.draw(); ask.draw(); };
   const player = createPlayerPart({ select: $, into, win: window, state: () => ({ s, doc, clock }), rolls, parts: () => first.hear.parts() ?? only.parts() ?? clock.pieces, hearing: () => first.hear.on(), proxy: calls.proxy,
     at: (t) => { ov.at(t); cs.at(t); first.hear.onTime(t); }, onEnd: () => first.hear.onEnd(),
     onState: (playing) => { first.hear.onState(playing); only.playing(playing); if (playing) lineActions.close(); cs.playing(playing); ov.playing(); } });
@@ -441,7 +442,9 @@ export async function mount(view, route) {
     player: { now: player.now, play: player.start, stop: () => { wholeAgain(); player.stop(); }, seek: player.seek }, above: () => ov.above(), saved: (lineId) => spelt.corrected(lineId),
     openSentence: (k) => { if (!ui.dockOpen || ui.focusLine !== k) { set({ dockOpen: false }); chooseLine(k, { open: true }); } $(`.ln[data-line="${k}"]`)?.scrollIntoView({ block: 'nearest' }); }, onOpen: () => { part.close(); fx.close(); past.close(); ask.close(); ov.close(); } });
   const loose = createLoose({ state: () => ({ s, doc }), keep: (lineId) => calls.looseFine(id, lineId), send, draw: () => { if (here()) drawDoc(); }, time: (k) => $(`.ln[data-line="${k}"] [data-goline]`), why: (err) => (lostReply(err) ? WRITE.unknown : fmt(E.failed, { why: why(err) })) }); // the slip under a sentence that leans on a cut one
-  const spelt = createWords({ select: $, state: () => ({ s, doc }), send, draw: () => { if (here()) drawDoc(); } }); // his heard words, spelled right
+  // His heard words, spelled right: what the app corrected, what he should listen to, and the same word in other places.
+  const spelt = createWords({ root: view, state: () => ({ s, doc, clock }), send, only, signal: stop.signal, black: () => first.black(), draw: () => { if (here()) drawDoc(); }, drawAll: () => { if (here()) { drawHead(); drawDoc(); } },
+    fine: async (key) => { const { heardWords } = await calls.wordFine(id, key); s = { ...s, heardWords, raw: { ...s.raw, editor: { ...s.raw.editor, heardWords } } }; rebuild(); } });
   const closeMore = () => { set({ moreOpen: false }); $('.emore')?.removeAttribute('open'); };
   // The edit was made anew on the server: nothing of the old one is kept on the screen.
   const reopen = () => { doc = null; set({ sel: null, focusLine: null, anchor: null, range: null, offer: null, said: null, dockOpen: false, peaks: null }); return load(); };
@@ -504,7 +507,7 @@ export async function mount(view, route) {
   };
   // Only a change of his counts: a refused Next or Clean up changed nothing in the draft (`notChange`).
   const lostChanges = () => ui.fails.filter((f) => !f.notChange).length + (ui.unsure ? 1 : 0);
-  const unsaved = () => waiting + lostChanges() + fx.unsaved() + ov.unsaved() + cs.unsaved();
+  const unsaved = () => waiting + lostChanges() + fx.unsaved() + ov.unsaved() + cs.unsaved() + spelt.unsaved();
   // The real control the focus goes to when a button that had it goes away (Retry, Dismiss, the yes of the Reset question): the focused sentence's first word, else Play.
   const sensibleFocus = () => ($(`.ln[data-line="${ui.focusLine}"] [data-w]`) ?? $('#e-vplay'))?.focus({ preventScroll: true });
   // Reset, leaving with unsaved changes, and the draft that cannot be read: edit.questions.js.
@@ -606,7 +609,7 @@ export async function mount(view, route) {
 
   function clickEdit(ev, t) {
     const d = t.dataset;
-    if (noWords.click(d) || part.click(d) || first.click(d) || fx.click(ev, t) || ov.click(ev, t) || cs.click(ev, t) || lineActions.click(d)) return;
+    if (noWords.click(d) || spelt.click(d) || part.click(d) || first.click(d) || fx.click(ev, t) || ov.click(ev, t) || cs.click(ev, t) || lineActions.click(d)) return;
     if ('pseek' in d) {
       wholeAgain();
       const hint = pace?.hints.find((h) => h.key === d.pseek);
@@ -620,7 +623,6 @@ export async function mount(view, route) {
     if (d.sel === 'over') { const range = ui.range; if (!ov.moving()) { set({ range: null }); drawDoc(); } return ov.openRange(range, ev.detail === 0); }
     if (d.sel) return cut.bar(d.sel);
     if ('w' in d) return cut.word(Number(d.w), ev.shiftKey, ev.detail);
-    if (spelt.click(d)) return;
     if (d.looseback || d.loosefine) return loose.press(d);
     if (d.offer) return cut.answer(d.offer);
     if ('ins' in d) { const ins = doc.inserts[Number(d.ins) - 1]; if (ins) { set({ sel: { insertFrom: ins.fromWord }, focusLine: doc.words[ins.fromWord]?.line ?? null, dockOpen: isOver(ins) ? ui.dockOpen : true }); drawDoc(); drawTimeline(); if (isOver(ins)) ov.openInsert(ins.n, ev.detail === 0); } return; }
@@ -678,7 +680,7 @@ export async function mount(view, route) {
     if (!here() || !doc || ev.isComposing || ev.altKey || ui.resetAsk || ui.leaveAsk) return; // behind the open Reset question no key acts
     if (ev.key === 'Escape' && ui.nextStep === 'warn') { ev.preventDefault(); keepEditing(); return; }
     if (ev.key === 'Escape' && cut.escape()) { ev.preventDefault(); return; }
-    if (part.key(ev) || first.key(ev) || fx.key(ev) || ov.key(ev) || cs.key(ev) || past.key(ev) || ask.key(ev)) return;
+    if (spelt.key(ev) || part.key(ev) || first.key(ev) || fx.key(ev) || ov.key(ev) || cs.key(ev) || past.key(ev) || ask.key(ev)) return;
     if (ev.key === 'Escape' && ui.dockOpen && !$('.emore[open]')) { ev.preventDefault(); closeDock(); return; }
     if (ev.key === 'Escape') { const open = $('.emore[open]'); if (open) { ev.preventDefault(); open.removeAttribute('open'); open.querySelector('summary')?.focus(); return; } }
     if (ev.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;

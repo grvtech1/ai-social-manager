@@ -17,6 +17,7 @@ import { placing } from '../media/his-place.js';
 import { chooseLayout } from '../media/render.js';
 import { captionFace } from './caption-face.js';
 import { captionLinesOf } from './caption-words.js';
+import { heardWordsOf } from './heard-checks.js';
 import { withoutEmptyPoints } from './empty-points.js';
 
 const LINES_ENGINE = 'lines';
@@ -156,9 +157,10 @@ export function projectedCaptionPackage(pkg, asset, total, { log = () => {}, pre
 function withCaptionLines(db, contentId, draft) {
   const [pkg, settings] = [draft.project.package, getSettings(db)];
   const captionLines = captionLinesOf(db, pkg);
+  const heardWords = heardWordsOf(db, contentId, pkg, captionLines);
   const video = withoutEmptyPoints(pkg);
   const his = ['face', 'mixed'].includes(chooseLayout(db, settings, withHisTakes(video))) ? placing({ db, settings, version: currentVersion(db, contentId), pkg: video }) : null;
-  return { ...draft, ...(captionLines ? { captionLines } : {}), captionFace: captionFace(db, settings, contentId, pkg, his), hisPlace: his && { ...his.at(), stamped: his.at(undefined, { stamp: true }) } };
+  return { ...draft, ...(captionLines ? { captionLines } : {}), ...(heardWords ? { heardWords } : {}), captionFace: captionFace(db, settings, contentId, pkg, his), hisPlace: his && { ...his.at(), stamped: his.at(undefined, { stamp: true }) } };
 }
 
 /** An editor route's answer for a screen: a draft, or an answer that holds one (`{ draft, ... }`), with the shown caption list and lines. Anything else as it is. */

@@ -86,6 +86,15 @@ export function swappedIn(text, heard, right) {
   return { text: places ? out.join(' ') : text, places };
 }
 
+/** The words of `a` that stand in `b` as they are: [[number in a, number in b]]. */
+export function standing(a, b) {
+  const runs = runsOf(a, b);
+  return a.flatMap((_, i) => {
+    if (runs.some((r) => i >= r.from && i < r.to)) return [];
+    return [[i, runs.filter((r) => r.to <= i).reduce((j, r) => j + (r.end - r.at) - (r.to - r.from), i)]];
+  });
+}
+
 const letters = (text) => text.replace(/[^\p{L}\p{M}\p{N}]/gu, '');
 /** Another capital counts too, but not the one that only opens a sentence. */
 const otherLetters = (a, b, first) => { const [x, y] = [letters(a), letters(b)]; return first ? x.slice(1) !== y.slice(1) : x !== y; };

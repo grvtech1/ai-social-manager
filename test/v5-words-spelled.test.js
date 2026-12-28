@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { createRouter } from '../src/web/http.js';
 import { registerWordFixes } from '../src/web/api-word-fixes.js';
 import { createRecording } from '../src/content/recording-start.js';
+import { routeCall } from './route-call.js';
 import { learnWords, wordPairs } from '../src/content/word-fixes.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { docView } from '../public/v5/features/edit/doc.view.js';
@@ -58,29 +59,19 @@ test('the same words in other sentences are changed in one step', () => {
   assert.equal(morePlaces(null, 'a:1'), null);
 });
 
-async function call(router, method, path, body) {
-  const chunks = [];
-  const res = { writeHead(status) { this.status = status; return this; }, setHeader() {}, end(text) { chunks.push(text ?? ''); } };
-  const { Readable } = await import('node:stream');
-  const req = Object.assign(Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]), { method, url: path, headers: { 'content-type': 'application/json' } });
-  const found = router.match(method, path);
-  await found.handler(req, res, found.params ?? {});
-  return { status: res.status, body: JSON.parse(chunks.join('') || 'null') };
-}
-
 test('the list of his corrections, and Remove', async () => {
   const db = freshDb();
   const { contentId } = createRecording(db, settingsFor(db), { title: 'Made up', language: 'hinglish' });
   learnWords(db, contentId, { pairs: [{ heard: 'nimbora', right: 'Nimbura' }, { heard: 'zentari', right: 'Zentary' }] });
   const router = createRouter();
   registerWordFixes(router, { db });
-  const got = await call(router, 'GET', '/api/word-fixes');
-  assert.deepEqual(got.body.data.words.map((w) => w.heard), ['zentari', 'nimbora'], 'the newest first');
-  const left = await call(router, 'POST', '/api/word-fixes/remove', { id: got.body.data.words[0].id });
-  assert.deepEqual(left.body.data.words.map((w) => w.heard), ['nimbora']);
+  const got = await routeCall(router, 'GET', '/api/word-fixes');
+  assert.deepEqual(got.data.words.map((w) => w.heard), ['zentari', 'nimbora'], 'the newest first');
+  const left = await routeCall(router, 'POST', '/api/word-fixes/remove', { id: got.data.words[0].id });
+  assert.deepEqual(left.data.words.map((w) => w.heard), ['nimbora']);
   assert.equal(wordPairs(db).length, 1);
-  await assert.rejects(() => call(router, 'POST', '/api/word-fixes/remove', { id: 'wfx_gone' }));
-  await assert.rejects(() => call(router, 'POST', '/api/word-fixes/remove', { id: 'x', more: 1 }), /which word/);
+  await assert.rejects(() => routeCall(router, 'POST', '/api/word-fixes/remove', { id: 'wfx_gone' }));
+  await assert.rejects(() => routeCall(router, 'POST', '/api/word-fixes/remove', { id: 'x', more: 1 }), /which word/);
 });
 
 test('the card in Settings: reading, empty, the list, a failure, and no Remove where nothing can be changed', () => {

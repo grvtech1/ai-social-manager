@@ -50,7 +50,8 @@ export function captionLinesOf(db, pkg) {
   return markFixes(pkg, captionLinesFor(pkg, words), words);
 }
 
-function keptTakeWords(db, pkg) {
+/** The saved words of the takes that the kept sentences are on: { take id: words }. */
+export function keptTakeWords(db, pkg) {
   const takes = new Set((pkg.takePlan?.lines ?? []).filter((l) => l.status === 'kept' && l.takeId).map((l) => l.takeId));
   return Object.fromEntries([...takes].map((id) => [id, takeWords(db, id)]));
 }

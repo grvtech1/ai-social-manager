@@ -17,30 +17,13 @@ import { parseJson } from '../src/core/util.js';
 import { DOWN_40 } from '../src/db/migrations-down.js';
 import { addTake } from './first-edit-db-helpers.js';
 import { take } from './first-edit-helpers.js';
+import { recordingVideo } from './heard-words-helpers.js';
 
 const OPENS = 'nimbora app aaj bahut kaam aata hai';
 const SAYS = ['maine kal nimbora se poora bill banaya', 'grahak ko paisa wapas turant milta hai', 'dukaan ka hisaab ab seedha hai', 'agle hafte phir milenge dosto'];
 const wordsAt = (texts) => texts.split(' ').map((text, i) => ({ text, start: i / 2, end: i / 2 + 0.4 }));
 
-function video(sentences = [OPENS, ...SAYS], title = 'Dukaan in one minute') {
-  const db = freshDb();
-  const settings = settingsFor(db, { aiEdit: { firstEdit: 'all' } });
-  const { contentId } = createRecording(db, settings, { title, language: 'hinglish' });
-  const takeId = addTake(db, contentId, sentences);
-  startRecordingEdit(db, contentId, () => {}, {});
-  let draft = getEditorDraft(db, contentId);
-  const pkg = () => draft.project.package;
-  const v = {
-    db, settings, contentId, takeId, pkg,
-    line: (part) => pkg().takePlan.lines.find((l) => l.text.includes(part)),
-    send: (command) => { draft = commandEditorDraft(db, contentId, draft.rev, command); return draft; },
-    say: (part, text, more = {}) => v.send({ type: 'caption.line', lineId: v.line(part).id, text, ...more }),
-    undo: () => { draft = undoEditorDraft(db, contentId, draft.rev); return draft; },
-    screen: () => forScreen(db, contentId, draft).captionLines.lines,
-    save: () => { draft = applyEditorDraft(db, settings, contentId, draft.rev).draft; return currentVersion(db, contentId).package; },
-  };
-  return v;
-}
+const video = (sentences = [OPENS, ...SAYS], title) => recordingVideo(sentences, { title });
 const pairsOf = (db) => wordPairs(db).map((p) => [p.heard, p.right]);
 
 test('where two texts differ, and which differences are only the right spelling', () => {

@@ -1,0 +1,35 @@
+/* His heard words, spelled right (features/edit/words.view.js): one line over his words, the list of what the app corrected, the walk
+   through what he should listen to, and the dots under those words. The sheets are the first edit's own (first.css). */
+.wd-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 10px 0 8px; font-size: var(--fs-help); }
+.wd-line > b { margin-right: 2px; font-size: var(--fs-body); font-weight: 900; }
+.wd-done { display: inline-flex; align-items: center; gap: 6px; min-height: var(--ctl); font-size: var(--fs-body); font-weight: 700; color: var(--green); }
+.tx .w.ask:not(.cut) { text-decoration: underline dotted 2px var(--warn-ink); text-underline-offset: 6px; }
+
+.wd-slip { margin-top: 16px; }
+.wd-slip .fe-h { align-items: center; }
+.wd-slip .fe-h h2:focus { outline: none; }
+.wd-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 0 28px; margin: 0; padding: 0; list-style: none; }
+.wd-list li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 6px 0; border-top: 1.5px dashed var(--dash); }
+.wd-time { font-family: Mono, monospace; font-size: 13px; color: var(--muted); }
+.wd-pair { overflow-wrap: anywhere; line-height: 1.35; }
+.wd-pair span:first-child { color: var(--muted); }
+
+.wd-walk { gap: 8px; }
+.wd-said q { quotes: none; }
+.wd-said b, .wd-acts .btn b { text-decoration: underline dotted 2px var(--warn-ink); text-underline-offset: 5px; }
+.wd-walk textarea { display: block; width: 100%; min-height: 56px; padding: 8px 10px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); color: var(--ink); font: inherit; font-size: 17px; line-height: 1.4; resize: vertical; }
+.wd-walk textarea::selection { background: var(--yellow); color: var(--ink); }
+.wd-acts, .wd-more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wd-acts .btn { font-weight: 700; }
+.wd-or { margin-left: 6px; color: var(--muted); font-size: var(--fs-help); }
+.wd-walk .say.bad:empty { display: none; }
+
+@media (max-width: 640px) {
+  .wd-line .btn { flex: 1 1 130px; justify-content: center; padding: 0 8px; }
+  .wd-line > b { display: none; }
+  .wd-list { grid-template-columns: minmax(0, 1fr); }
+  .wd-list li { grid-template-columns: 40px minmax(0, 1fr) auto; }
+  .wd-list li .btn:last-child { grid-column: 2 / -1; justify-self: start; }
+  .wd-acts .btn { flex: 1 1 100%; min-height: 48px; justify-content: center; }
+  .wd-or { margin: 4px 0 0; }
+}
