@@ -3,8 +3,10 @@
 import { choices } from './remake.model.js';
 import { qcView } from '../../../v2/features/videos/approve.model.js';
 import { reviewCounts } from '../../../v2/features/videos/review-counts.js';
+import { missingText } from '../../core/missing.model.js';
 import { ownFile } from '../../core/own-path.js';
 import { STRINGS } from '../../strings/en.js';
+import { MISSING } from '../../strings/en.missing.js';
 import { CHECK_NAMES, faultText } from '../../strings/checks.js';
 import { playsOf } from './jump.model.js';
 import { sourcesOf } from './sources.model.js';
@@ -50,13 +52,20 @@ function problemOf(d) {
 /** The flagged screens the page can show: privacy.media then waits for his own look, not for a fix. */
 const screensOf = (d) => (Array.isArray(d?.qcAccept?.privacy?.groups) ? d.qcAccept.privacy.groups.length : 0);
 
+/** What is worth a look and no check of the video file says: a file of his that is not in it. */
+function besides(d) {
+  const name = missingText(d.noWords, 'video', { named: true });
+  return name ? [Object.freeze({ id: 'files.no_words', name, to: Object.freeze({ href: `#/edit/${encodeURIComponent(d.item.id)}`, label: MISSING.open }) })] : [];
+}
+
 /** The checks in the order of what holds Approve: to fix, needs his OK, for him to check, then warnings and passed (nothing to look at there). */
 function groupsOf(d, q, screens) {
   const isScreens = (c) => screens > 0 && c.id === PRIVACY_CHECK;
   const groups = [['fix', q.mustFix.filter((c) => !isScreens(c))], ['okNeeded', q.overridable], ['yours', [...q.mustFix.filter(isScreens), ...q.manual]], ['warn', q.warns], ['passed', q.passed]];
   const FAULTS = ['fix', 'okNeeded', 'warn']; // these say what is wrong; his own checks and the passed ones say what holds
-  return Object.freeze(groups.filter(([, list]) => list.length).map(([key, list]) => Object.freeze({
-    key, checks: Object.freeze(list.map((c) => Object.freeze({ id: String(c.id), name: (FAULTS.includes(key) && faultText(c)) || nameOf(c), ...(key === 'passed' ? {} : { plays: playsOf(d, c) }) }))),
+  const more = { warn: besides(d) };
+  return Object.freeze(groups.filter(([key, list]) => list.length || more[key]?.length).map(([key, list]) => Object.freeze({
+    key, checks: Object.freeze([...(more[key] ?? []), ...list.map((c) => Object.freeze({ id: String(c.id), name: (FAULTS.includes(key) && faultText(c)) || nameOf(c), ...(key === 'passed' ? {} : { plays: playsOf(d, c) }) }))]),
   })));
 }
 

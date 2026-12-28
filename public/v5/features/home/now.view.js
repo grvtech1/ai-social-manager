@@ -6,6 +6,7 @@ import { icon } from '../../ui/icons.js';
 import { pictureOf, videoPicture } from '../../ui/video-picture.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { home as W } from '../../strings/en.home.js';
+import { missingText } from '../../core/missing.model.js';
 import { EDIT_WAITS } from '../../strings/en.edit-waits.js';
 import { lengthText } from './hero.model.js';
 
@@ -18,6 +19,7 @@ export function wordsOf(item, manual = false) {
   const key = item.kind === 'record' && item.to === 'edit' ? 'edit' : item.kind === 'ready' && manual ? 'readyByHand' : item.kind;
   const words = W.now[key];
   if (item.editWaits) return { ...words, line: EDIT_WAITS.list };
+  if (key === 'edit' && item.noWords) return { ...words, line: missingText(item.noWords, 'edit') };
   return { ...words, line: fmt(words.line, { platform: PLATFORM[item.platform] ?? W.aPlatform }) };
 }
 
