@@ -479,7 +479,7 @@ export async function mount(view, route) {
   const panelsOff = () => { fx.close(); cs.close({ focus: false }); past.close(); ov.close(); ask.close(); set({ range: null }); };
   // How his video starts: other openings, heard before one is taken (openings.route.js).
   const openings = createOpenings({ root: view, signal: stop.signal, state: () => ({ s, doc, clock }), ask: (rev, of) => calls.openings(id, rev, of), run, send, why, only, player: { now: player.now, seek: player.seek, stop: player.stop },
-    onOpen: () => { part.close(); panelsOff(); lineActions.close(); }, onMarks: () => drawDoc(), onChange: () => { drawHead(); part.draw(); }, onHeard: () => { fx.draw(); ov.draw(); cs.paint(); player.drawTime(); } });
+    onOpen: () => { first.hear.end(); part.close(); panelsOff(); lineActions.close(); }, onMarks: () => drawDoc(), onChange: () => { drawHead(); part.draw(); }, onHeard: () => { fx.draw(); ov.draw(); cs.paint(); player.drawTime(); } });
   const section = createSection({ root: view, id, calls, queue, signal: stop.signal, state: () => ({ s, doc, clock, line: ui.focusLine }), blocked, here, quiet: () => { wholeAgain(); player.stop(); },
     words: () => (ui.range ? { fromWord: Math.min(ui.range.from, ui.range.to), toWord: Math.max(ui.range.from, ui.range.to) } : part.words() ?? ov.words()) });
   /** What a panel still holds back goes into the queue. */

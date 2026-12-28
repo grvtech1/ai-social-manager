@@ -1,0 +1,50 @@
+/* "Try another opening" (features/edit/openings.view.js): one taped slip over his words. A strip of paper for each opening, its name on tape, parted by the slip's own
+   dashed fold; the one that is heard is lit. While he chooses a sentence the slip is one line that stays in sight. */
+.op-slip { position: relative; margin: 14px 0 18px; padding: 12px 18px 8px; border: 1.5px solid var(--ink); border-radius: var(--r); background: var(--card); box-shadow: var(--sh-flat); }
+.op-slip p { margin: 0; line-height: 1.45; }
+.op-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 6px; }
+.op-head h2 { margin: 0; font-size: 19px; font-weight: 900; text-wrap: balance; }
+.op-list { margin: 0; padding: 0; list-style: none; }
+.op-strip { display: grid; grid-template-columns: 104px minmax(0, 1fr) 124px 136px; gap: 0 12px; align-items: center; margin: 0 -18px; padding: 9px 18px; border-top: 1.5px dashed var(--dash); }
+.op-strip.on { background: var(--warn-bg); }
+.op-tag { justify-self: start; margin: 0; padding: 4px 9px 3px; background: rgba(236, 219, 150, .86); box-shadow: 0 1px 2px rgba(60, 42, 14, .25); font-size: var(--fs-help); font-weight: 900; line-height: 1.3; transform: rotate(-2deg); }
+.op-strip:nth-child(even) .op-tag { transform: rotate(1.5deg); }
+.op-words { text-wrap: pretty; }
+.op-help { color: var(--muted); font-size: var(--fs-help); }
+/* the buttons of the strips stand under each other: hear, then use */
+.op-acts { display: contents; }
+.op-acts .btn { grid-row: 1; padding: 0 8px; justify-content: center; font-size: var(--fs-help); }
+.op-acts [data-opening^="hear:"] { grid-column: 3; }
+.op-acts [data-opening^="use:"], .op-stamp { grid-column: 4; }
+.op-stamp { grid-row: 1; justify-self: center; color: var(--accent-ink); }
+.op-acts .btn.op-less { grid-area: 2 / 2; justify-self: start; padding: 0; margin-bottom: -8px; border: 0; background: none; color: var(--link); }
+.op-less:hover { box-shadow: none; transform: none; text-decoration: underline; text-underline-offset: 3px; }
+.op-foot, .op-line { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 16px; }
+.op-foot { margin: 0 -18px; padding: 8px 18px 0; border-top: 1.5px dashed var(--dash); }
+.op-foot p, .op-line p { flex: 1 1 260px; min-width: 0; max-width: 62ch; }
+.op-line { padding: 10px 14px; }
+.op-line .op-line, .op-bad { padding: 0; }
+.op-bad { color: var(--red); font-weight: 700; }
+#e-opening { scroll-margin-top: 14px; }
+/* one question at a time: what else is asked over his words waits */
+.edoc:has(#e-op-h, .op-pick) > :is(#e-first, #e-words) { display: none; }
+#e-opening:has(.op-pick) { position: sticky; top: 0; z-index: 6; margin: 0 -6px; padding: 0 6px; background: var(--card); }
+.edit-page.oppick .tx .w { cursor: pointer; }
+
+/* one column: the small player stays on top, the slip under it */
+@media (max-width: 1100px) {
+  #e-opening { scroll-margin-top: 180px; }
+  #e-opening:has(.op-pick) { top: 168px; z-index: 4; }
+}
+@media (max-width: 640px) {
+  .op-slip { margin-top: 6px; padding: 8px 12px 6px; }
+  .op-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; margin: 0 -12px; padding: 10px 12px; }
+  .op-stamp { grid-area: 1 / 2; justify-self: end; }
+  .op-said { grid-area: 2 / 1 / auto / -1; }
+  .op-acts .btn { grid-row: 3; }
+  .op-acts [data-opening^="hear:"] { grid-column: 1; }
+  .op-acts [data-opening^="use:"] { grid-column: 2; }
+  .op-acts .btn.op-less { grid-area: 4 / 1 / auto / -1; margin: -4px 0 -8px; }
+  .op-foot { margin: 0 -12px; padding: 8px 12px 0; }
+  .op-foot .btn { flex: 1 1 100%; justify-content: center; }
+}
