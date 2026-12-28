@@ -47,7 +47,7 @@ The picture tour of the app is in the [README](README.md).
 - **Your picture:** you stay as you filmed yourself. You come down only when something above you needs the room, and your own wall goes on over your head.
 - **"Above, you below":** your whole head stands under your clip or picture, with the caption between the two. The picture comes in and goes calmly, and "Preview this section" shows it as the finished video does. The green stripes at the top edge are gone.
 - **Your face first:** a stamp, a number tag or a print waits until the app has looked for your face in the take, and Edit says so. If it finds none, you stay as you filmed yourself, and Edit says why and what you can do.
-- **Split screen with the clip on top:** your whole head stands under the clip, with the caption between the two. A video that is already made keeps its file.
+- **Split screen with the clip on top:** your whole head stands under the clip, as far as its cards leave room, with the caption between the two. A video that is already made keeps its file.
 - **Captions:** a caption is a piece of one sentence, on even lines, and the bright word follows your voice calmly. A video that you can still change gets them the next time it is made. An approved or posted one keeps its file.
 - **Big numbers:** a number stands large only when it is the point, written the way you corrected it.
 - **Heard on your laptop:** Hindi and English in one sentence are heard much better, in the letters that you type. A part that nobody understood has a line of its own with Listen, Keep and Cut. A file without words can be heard again or left out.
