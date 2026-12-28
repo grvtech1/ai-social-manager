@@ -26,7 +26,7 @@ test('a person who talks and nothing else: nothing stands above him', () => {
 test('the opening title needs its smallest box and a gap over his hair; a video that opens without a hook has none', () => {
   const found = above([HOOK, scene('p1')]);
   const least = hookBoxSvg(video([]).cover.text, 0).h;
-  assert.deepEqual(found, { cards: false, title: true, hair: 290 + least + 16, zone: 0 });
+  assert.deepEqual(found, { cards: false, title: true, hair: 260 + (least - 2 * 14) + 52, zone: 0 });
   assert.equal(above([scene('p1'), HOOK]).title, false, 'only the first point is the opening');
 });
 

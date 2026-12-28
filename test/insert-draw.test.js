@@ -306,7 +306,7 @@ test('the cards are pushed into faceOverlays after the hook box, the pop-ups and
     return i;
   };
   const hook = at('const hook = hookBoxSvg(hookLine, hookRoom(settings, headTopY));');
-  const hookPush = at("faceOverlays.push({ file, x: (1080 - hook.w) / 2, y: frame.hookY");
+  const hookPush = at("faceOverlays.push({ file, x: (1080 - hook.w) / 2, y: row");
   const pops = at('faceOverlays.push({ sequence: { pattern: `beat_${n}_%02d.png` }');
   const moves = at('for (const o of moveOvs) faceOverlays.push(o);');
   const cardsAt = at('insertCards(');

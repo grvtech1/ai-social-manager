@@ -8,7 +8,7 @@ import { conflict, invalid, MissingRequirementError } from '../core/errors.js';
 import { currentVersion, getItem } from '../content/store.js';
 import { transition } from '../content/states.js';
 import { renderFingerprintInput } from '../content/package-schema.js';
-import { coverFaceSvg, coverSplitSvg, coverSvg, faceFrame, facePlacement, floatingCardSvg, hookBoxSvg, hookRoom, layoutFrame, sceneSvg, splitFrame, svgToPng, svgToPngAsync, VIDEO_CANVAS } from './slides.js';
+import { coverFaceSvg, coverSplitSvg, coverSvg, faceFrame, facePlacement, floatingCardSvg, hookBoxSvg, hookRoom, hookRow, layoutFrame, sceneSvg, splitFrame, svgToPng, svgToPngAsync, VIDEO_CANVAS } from './slides.js';
 import { buildAss, reachesYourHalf, CAPTION_LAYOUT_VERSION, captionKeyTerms, chunkNarration, cueFitter, expandWords, lineFitter, mergeShortCues, sentenceCues, spokenSentenceCues, timeChunks, toSrt, toVtt, wordTimedCues } from './captions.js';
 import { buildKineticAss, resolveAccent as resolveKineticAccent } from '../moves/captions-kinetic.js';
 import { captionZoneReport, faceCaptionZone } from './face-caption-zone.js';
@@ -1791,10 +1791,11 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
           depthUsed = true;
         } else {
           const hook = hookBoxSvg(hookLine, hookRoom(settings, headTopY)); // smaller letters before it lies on your hair
+          const row = hookRow(settings, headTopY, hook.h);
           if (hook.overflow) slideIssues.push({ sceneId: hookPlan.sceneId, issue: 'hook line longer than two lines' });
           const file = path.join(dir, 'hook.png');
           fs.writeFileSync(file, await svgToPngAsync(hook.svg));
-          faceOverlays.push({ file, x: (1080 - hook.w) / 2, y: frame.hookY, bottom: frame.hookY + hook.h, covers: { x: (1080 - hook.w) / 2, y: frame.hookY, w: hook.w, h: hook.h }, start: titleStart, end: hookPlan.end, fadeIn: false });
+          faceOverlays.push({ file, x: (1080 - hook.w) / 2, y: row, bottom: row + hook.h, covers: { x: (1080 - hook.w) / 2, y: row, w: hook.w, h: hook.h }, start: titleStart, end: hookPlan.end, fadeIn: false });
         }
       }
       const hookOverlays = faceOverlays.slice(beforeHook);

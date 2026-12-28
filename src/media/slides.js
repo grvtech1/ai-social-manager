@@ -8,7 +8,7 @@ import { evenLines, fitText, fontPaths, measure } from './fonts.js';
 import { truncate } from '../core/util.js';
 import { styleOfSettings, styleDefs, badgeSvg, badgeInk, tagSvg } from './card-style.js';
 import { wallSvg } from './wall-above.js';
-import { HAIR_GAP, hisPlace } from '../../public/v5/features/edit/place.rule.js';
+import { hisPlace } from '../../public/v5/features/edit/place.rule.js';
 
 export const W = 1080;
 export const H = 1920;
@@ -151,9 +151,14 @@ export function floatingCardSvg(innerSvg, card) {
 
 const HOOK_LEAST = 44; // the smallest letters of the hook line
 const HOOK_PAD = 14; // round the hook line's own picture, for its shadow
+const HOOK_GAP = 52; // between its box and his hair, which the punch-in brings about 40 px up
 
+/** The highest row its picture begins at: the box begins where the pop-ups do (insertCardBox). */
+const highestHook = (settings) => settings.production.safeArea.top + 40 - HOOK_PAD;
 /** The most the hook line's own picture may be high to stay clear of hair at this row. */
-export const hookRoom = (settings, hairAt) => hairAt - HAIR_GAP + HOOK_PAD - faceFrame(settings).hookY;
+export const hookRoom = (settings, hairAt) => hairAt - HOOK_GAP + HOOK_PAD - highestHook(settings);
+/** The row that picture, `h` high, begins at over hair at this row: the usual one, or higher by the pixels that are missing. */
+export const hookRow = (settings, hairAt, h) => Math.max(highestHook(settings), Math.min(faceFrame(settings).hookY, hairAt - HOOK_GAP + HOOK_PAD - h));
 
 /** The white-box hook line (bold black text) at most `maxH` high, as content placed at (x, y), plus its size. */
 function hookBox(line, x = 0, y = 0, maxH = Infinity) {
@@ -192,10 +197,9 @@ export function coverFaceSvg(pkg, settings, still, line, place = hisPlace({ iw: 
   const picture = place.shift
     ? `<defs>${him}</defs><use href="#him" y="${place.shift}"/>${wallSvg({ w: W, shift: place.shift, hair: place.hairAt - place.shift, picture: '#him' })}`
     : him;
-  const frame = faceFrame(settings);
   const room = hookRoom(settings, place.hairAt) - HOOK_PAD;
   const probe = hookBox(line, 0, 0, room);
-  const box = hookBox(line, Math.round((W - probe.w) / 2), frame.hookY, room);
+  const box = hookBox(line, Math.round((W - probe.w) / 2), hookRow(settings, place.hairAt, probe.h + HOOK_PAD), room);
   return {
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${HOOK_SHADOW}${picture}${box.svg}</svg>`,
     overflow: box.overflow ? ['cover hook line too long'] : [],
