@@ -5,11 +5,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { freshDb } from './helpers.js';
+import { freshDb, settingsFor } from './helpers.js';
 import { paths } from '../src/config.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { createImagePost, getImagePost, markPosted, updateSpec } from '../src/imageposts/store.js';
-import { addPhoto, checkAddPhoto, duplicateSlide, moveSlide, removeCopy, swapHook } from '../src/imageposts/edits.js';
+import { addPhoto, checkAddPhoto, duplicateSlide, moveSlide, removeCopy, swapHook, undoLast } from '../src/imageposts/edits.js';
+import { saveDocument } from '../src/imageposts/save-document.js';
 import { TEMPLATE_SAMPLES } from '../src/imageposts/templates/samples.js';
 
 function postWith(db, spec, state = 'review') {
@@ -45,6 +46,38 @@ test('another hook on the cover: the replaced one joins the others, the post goe
   assert.throws(() => swapHook(db, post.id, 'Boss ko *2 line* ka jawab?'), /still being made/, 'one change at a time');
   const other = postWith(db, { ...sample, hookOptions: ['Boss ko *2 line* ka jawab?'] });
   assert.throws(() => swapHook(db, other.id, 'Koi bhi naya hook'), /not one of this post's other hooks/);
+  db.close();
+});
+
+test('a change whose redraw cannot be queued is not saved either: the post, its approval and the audit list stay as they were', () => {
+  const db = freshDb();
+  settingsFor(db, { imagePosts: { designTools: true } }); // the undo list is only kept with them on
+  const own = { ...TEMPLATE_SAMPLES.breaking, hookOptions: ['Aapko bhi *jhoothi tip* mili?'] };
+  const { id } = postWith(db, own);
+  duplicateSlide(db, id, { index: 1 }); // a real version first: it gives the post its hash, an undo step and a copy to take back
+  db.run("UPDATE jobs SET status = 'succeeded'");
+  db.run("UPDATE image_posts SET state = 'approved', approved_hash = spec_hash WHERE id = ?", id);
+  const assetId = photoAsset(db);
+  const row = () => db.get('SELECT * FROM image_posts WHERE id = ?', id);
+  const audits = () => db.get('SELECT COUNT(*) AS n FROM audit_log').n;
+  const before = { row: row(), audits: audits() };
+  const { specHash, spec } = getImagePost(db, id);
+  const { slides, caption, hashtags } = spec;
+  db.exec("CREATE TRIGGER no_job BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'the disk is full'); END");
+  for (const [name, change] of Object.entries({
+    hook: () => swapHook(db, id, 'Aapko bhi *jhoothi tip* mili?'),
+    photo: () => addPhoto(db, id, { assetId, credit: 'Photo: X, CC0', use: 'cover' }),
+    copy: () => duplicateSlide(db, id, { index: 1 }),
+    'copy taken back': () => removeCopy(db, id, { index: 2 }),
+    undo: () => undoLast(db, id, { specHash }),
+    'whole post': () => saveDocument(db, id, { expectedHash: specHash, slides: [{ ...slides[0], hook: 'Naya *hook* yahan' }, ...slides.slice(1)], caption, hashtags, takeBackApproval: true }),
+  })) {
+    assert.throws(change, /the disk is full/, name);
+    assert.deepEqual({ row: row(), audits: audits() }, before, name);
+  }
+  db.exec('DROP TRIGGER no_job');
+  assert.equal(db.tx(() => duplicateSlide(db, id, { index: 1 })).post.state, 'generating', 'it also works inside a transaction of the caller');
+  assert.equal(queuedRedraws(db, id).length, 1);
   db.close();
 });
 

@@ -3,7 +3,7 @@
 // checks every other edit makes). Only changed slides send the post back to be drawn: a caption alone keeps the pictures.
 import { conflict } from '../core/errors.js';
 import { canonicalJson } from '../core/util.js';
-import { redraw, specOf } from './edits.js';
+import { saveAndRedraw, specOf } from './edits.js';
 import { assertNotImported, getImagePost, updateCaption, updateSpec } from './store.js';
 
 /** The post he may save into: while it is being drawn a save is taken too (the draw gives way to the newest words, store.js writeRender). */
@@ -27,6 +27,5 @@ export function saveDocument(db, id, { expectedHash, slides, caption, hashtags, 
   if (post.state === 'approved' && takeBackApproval !== true) throw conflict('This post is approved, and saving a change takes the approval back', 'Confirm that, or leave the post as it is.');
   // A post being drawn has no pictures: whatever he changed, the draw must run again for the newest words.
   if (!slidesChanged && post.state !== 'generating') return { post: updateCaption(db, id, { caption, hashtags }), job: null };
-  const updated = updateSpec(db, id, { ...post.spec, slides, caption, hashtags }, { action: 'document' });
-  return { post: updated, job: redraw(db, id) };
+  return saveAndRedraw(db, id, () => updateSpec(db, id, { ...post.spec, slides, caption, hashtags }, { action: 'document' }));
 }
