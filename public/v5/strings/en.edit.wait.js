@@ -37,8 +37,8 @@ export const STEPS = Object.freeze({
 });
 
 export const NOWORDS = Object.freeze({
-  one: '1 of {n} files has no words: {name}.',
-  many: '{k} of {n} files have no words: {names}.',
+  one: '1 of {n} files has no words, so it is not in your edit: {name}.',
+  many: '{k} of {n} files have no words, so they are not in your edit: {names}.',
   why: '{name} ({why})',
   again: 'Hear it again',
   againMany: 'Hear them again',
