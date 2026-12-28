@@ -132,6 +132,8 @@ test('the drawing follows each choice: who, which half, half or full, the card, 
   const at = (...choices) => sketchOf(s, draftOf(s, ...choices));
   assert.deepEqual([at().kind, at().what, at().him.y, at().picture.y], ['half', 'card', 0, 820], 'it starts on the first card line');
   assert.equal(at(['splitOrder', 'clipTop']).him.y, 1100);
+  const low = screen({ his: his({ rest: { seam: 972 } }) });
+  assert.equal(sketchOf(low, draftOf(low, ['splitOrder', 'clipTop'])).him.y, 972, 'the row the cards of this video need, as the server says it');
   const full = sketchOf(s, chooseLine(startDraft(s), 's2', 'full'));
   assert.deepEqual([full.kind, full.him], ['full', null]);
   assert.match(full.sentence, /face is hidden/);

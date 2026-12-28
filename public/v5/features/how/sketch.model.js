@@ -16,10 +16,10 @@ export const CAPTION_LOW = 1400;
 /** Where his picture of iw x ih lies in his part, and the row his face is on there. */
 const laid = ({ iw, ih }, { scale, cropY, shift }, faceY) => Object.freeze({ x: (FRAME_W - iw * scale) / 2, y: shift - cropY, w: iw * scale, h: ih * scale, faceRow: faceY * ih * scale - cropY + shift });
 
-/** The two halves: which part is his and which the picture's, and where his face sits in his. `head`: his head as it was measured, or null. */
-export function halves(presenterHeight, order, head = null) {
+/** The two halves: which part is his and which the picture's, and where his face sits in his. `head`: his head as it was measured, or null; `least`: the row the cards need. */
+export function halves(presenterHeight, order, head = null, least = 0) {
   const half = Math.round(presenterHeight / 2) * 2;
-  const under = order === 'clipTop' && head ? seamUnder(head, { line: FRAME_H - CHROME_BOTTOM, lowest: FRAME_H - half, cap: CAPTION_ROWS, top: CHROME_TOP }) : null;
+  const under = order === 'clipTop' && head ? seamUnder(head, { line: FRAME_H - CHROME_BOTTOM, lowest: FRAME_H - half, cap: CAPTION_ROWS, top: CHROME_TOP, least }) : null;
   const presH = under ? FRAME_H - under.seam : half;
   const clipH = FRAME_H - presH;
   if (order !== 'clipTop') return Object.freeze({ him: { y: 0, h: presH }, picture: { y: presH, h: clipH }, seam: presH, at: CARDS_AT });
@@ -67,7 +67,7 @@ export function sketchOf(screen, draft, still = null) {
   const found = arrangement(screen, draft);
   const { kind } = found;
   const known = now.mode === screen.mode ? screen.his.head : null; // another file is another picture of him
-  const split = kind === 'half' ? halves(screen.presenterHeight, now.splitOrder, known) : null;
+  const split = kind === 'half' ? halves(screen.presenterHeight, now.splitOrder, known, screen.his.seam) : null;
   const him = kind === 'alone' || kind === 'full' ? null : split?.him ?? { y: 0, h: FRAME_H };
   const picture = kind === 'face' ? null : split?.picture ?? { y: 0, h: FRAME_H };
   const size = still ? { iw: still.w, ih: still.h } : { iw: FRAME_W, ih: FRAME_H };

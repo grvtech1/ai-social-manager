@@ -97,7 +97,7 @@ export function registerPresenter(router, ctx) {
     ok(res, {
       presenter: pkg.presenter ?? { mode: 'none', assetId: null, focusY: settings.presenter.focusY },
       defaults: { photoAssetId: settings.presenter.photoAssetId || null, focusY: settings.presenter.focusY, presenterHeight: settings.presenter.presenterHeight, background: settings.presenter.background, look: settings.presenter.look, cameraLayout: settings.presenter.cameraLayout },
-      his: forSketch({ db, settings, version, pkg }),
+      his: { ...forSketch({ db, settings, version, pkg }), seam: clipTopSeam(settings, pkg) },
       waitingFor: recordingNeededFor(db, settings, id, version),
       ownNarration: hasOwnNarration(db, id),
       scenes: pkg.scenes.map((s) => ({
@@ -186,6 +186,9 @@ export function registerPresenter(router, ctx) {
     assertPlanSeen(currentVersion(db, id) ?? {}, b.versionId);
     ok(res, setSceneMotion(db, getSettings(), id, { sceneId: String(b.sceneId ?? ''), motion: b.motion ?? {}, show: b.show ? String(b.show) : null }));
   });
+
+  /** The row a split screen of this video parts at when its clip is on top, whatever he chose, for the drawing of "How it looks". */
+  const clipTopSeam = (settings, pkg) => splitFrameOf(db, withEditSettings(withCardStyle(settings, pkg), pkg), { ...pkg, presenter: { ...pkg.presenter, splitOrder: 'clipTop' } }).seamY;
 
   /**
    * Where a preview of point `sceneId` with `broll` plays and for how long: { pkg, scene, index,

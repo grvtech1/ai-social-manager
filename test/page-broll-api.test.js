@@ -240,4 +240,5 @@ test('the preview of a card in a split point has the seam of the finished video,
   const film = splitFrameOf(db, withEditSettings(withCardStyle(settings, now), now), now).clipH;
   assert.notEqual(film, splitFrameOf(db, settings, now).clipH, 'bigger captions move the seam');
   assert.equal(png.readUInt32BE(20), film);
+  assert.equal((await json(await get(`/api/content/${mine.id}/presenter`))).body.data.his.seam, film, 'and the drawing of "How it looks" is told of it');
 });
