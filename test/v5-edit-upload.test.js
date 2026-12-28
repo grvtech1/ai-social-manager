@@ -118,8 +118,8 @@ test('any other failure comes back with its reason', async () => {
 test('after a reload the page agrees with the server: running, queued, failed, waiting for him, nothing started', () => {
   const take = (job, reason = '') => waitingText({ jobs: { transcribe: job }, reason, now: NOW });
   assert.match(take({ status: 'running' }), /^Your recording is being transcribed/);
-  assert.match(take({ status: 'queued', startsAt: AT(2) }), /^Your recording is saved\. Transcribing starts in about 2 minutes\.$/);
-  assert.match(take({ status: 'queued' }), /starts soon/);
+  assert.match(take({ status: 'queued', startsAt: AT(2) }), /^Your recording is saved\. Transcribing starts in about 2 minutes\. Your edit shows here when it is ready\.$/);
+  assert.match(take({ status: 'queued' }), /^Your recording is saved\. Transcribing starts soon\. Your edit shows here when it is ready\.$/);
   assert.match(take({ status: 'queued', startsAt: AT(-1) }), /starts soon/, 'a start time already past is never "about 1 minute"');
   assert.match(take({ status: 'queued', startsAt: AT(0.2) }), /starts soon/);
   assert.match(take({ status: 'failed', error: 'Kaggle said no' }), /^Transcribing did not finish: Kaggle said no\./);
