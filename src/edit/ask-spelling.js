@@ -10,11 +10,11 @@ import { canonicalJson, nowIso, parseJson, sha256 } from '../core/util.js';
 import { TIMEOUT_MS, within } from './ask-meaning.js';
 import { alikeEars, ear } from './ear.js';
 import { bare, isCommon, sameSpelling } from './common-words.js';
-import { knownWord, MAX_PAIR_WORDS, phrase } from './heard-finish.js';
-import { hasNo, soundsSame, turnsRound, wordsOf } from './respelled.js';
+import { isCapital, knownWord, MAX_PAIR_WORDS, phrase } from './heard-finish.js';
+import { hasNo, soundsSame, turnsMeaning, turnsRound, wordsOf } from './respelled.js';
 
 // Part of the stored answer's key: raise it when the question or the checks change.
-export const RULES_VERSION = 'spelling-1';
+export const RULES_VERSION = 'spelling-2';
 const MAX_SENTENCES = 200;
 const MAX_FIXES = 120; // an answer with more is no list of mistakes
 const MAX_ASKED = 12; // he is not sent through more than this for the AI's sake
@@ -70,7 +70,8 @@ function verdict(heard, right, isKnown) {
   const readsWell = spoken.every(knows);
   if (soundsSame(heard, right)) {
     if (readsWell) return heard.length === right.length && heard.every((w, k) => sameSpelling(bare(w), bare(right[k]))) ? null : 'ask';
-    return right.every((w) => isNumber(w) || knows(w)) ? 'take' : 'ask';
+    const otherWord = turnsMeaning(heard, right) || (heard.some(isCapital) && right.every(isCommon)); // a name is no plain word heard wrong
+    return !otherWord && right.every((w) => isNumber(w) || knows(w)) ? 'take' : 'ask';
   }
   // a name can be heard badly, but not as just anything
   return !digits && !readsWell && heard.length === right.length && nearBy(heard, right) >= NAME_ALIKE ? 'ask' : null;
@@ -89,8 +90,7 @@ export function checkSpelling(raw, sentences, { typed = [] } = {}) {
     const words = wordsOf(text);
     const found = parsed.data.fixes.filter((f) => f.sentence === idOf(i)).flatMap(({ heard, right }) => {
       const [h, r] = [wordsOf(heard), wordsOf(right)];
-      const does = verdict(h, r, isKnown);
-      return placesOf(words, heard).map((first) => ({ does, sentence: i, first, last: first + h.length - 1, right: r.join(' ') }));
+      return placesOf(words, heard).map((first) => ({ does: verdict(words.slice(first, first + h.length), r, isKnown), sentence: i, first, last: first + h.length - 1, right: r.join(' ') }));
     });
     const single = found.filter((f, k) => !found.slice(0, k).some((x) => x.first <= f.last && f.first <= x.last));
     const changed = single.reduce((n, f) => n + f.last - f.first + 1, 0);

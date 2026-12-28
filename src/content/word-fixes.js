@@ -5,6 +5,7 @@ import { notFound } from '../core/errors.js';
 import { newId, nowIso } from '../core/util.js';
 import { bare, isCommon } from '../edit/common-words.js';
 import { ear } from '../edit/ear.js';
+import { turnsMeaning } from '../edit/respelled.js';
 import { MAX_PAIR_WORDS, isCapital, phrase } from '../edit/heard-finish.js';
 
 const MAX_LETTERS = 160;
@@ -39,6 +40,7 @@ export const teaches = ({ heard, right }) => {
 /** Does a correction hold for other recordings too? Another name (Ramesh, Rakesh) or a name for a plain word is right here only: the next time the person may be that one. */
 function lasts({ heard, right }) {
   const sound = (text) => ear(text).key.replace(/y$/, ''); // "zentari", "Zentary"
+  if (turnsMeaning(heard.split(' '), right.split(' '))) return false;
   const names = (text) => text.split(' ').some(isCapital);
   if (!names(heard)) return !names(right) || sound(heard) === sound(right);
   return names(right) && sound(heard) === sound(right);

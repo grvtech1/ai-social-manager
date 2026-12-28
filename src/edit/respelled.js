@@ -49,6 +49,17 @@ export const hasNo = (list) => list.some((w) => NO.has(bare(w)));
 /** "nahi" heard for "ne", or the other way: one word that turns the meaning round. */
 export const turnsRound = (a, b) => a.length === 1 && b.length === 1 && [[a, b], [b, a]].some(([x, y]) => NO.has(bare(x[0])) && bare(y[0]) === DID); // hinglish-ok: the two words
 
+const NEGATIVE = new Set(['mat', 'na', 'not', 'no', 'never', 'bina', 'without', 'nahi', 'nahin']); // hinglish-ok: words that say no
+const NEGATIVE_START = /^(?:il|im|in|ir|un|na|non|dis)/;
+const gainsNo = (a, b) => NEGATIVE_START.test(b) && alikeEars(ear(b.replace(NEGATIVE_START, '')), ear(a)) > alikeEars(ear(b), ear(a));
+
+/** Does the meaning turn between the two: a word that says no comes or goes, or its start does ("legal", "illegal")? */
+export function turnsMeaning(heard, right) {
+  const [a, b] = [heard, right].map((list) => list.map(bare));
+  if (a.filter((w) => NEGATIVE.has(w)).length !== b.filter((w) => NEGATIVE.has(w)).length) return true;
+  return gainsNo(a.join(''), b.join('')) || gainsNo(b.join(''), a.join(''));
+}
+
 /** Whether two stretches of words are the same words by their sound. */
 export function soundsSame(heard, right) {
   if (hasDigit(heard) || hasDigit(right)) return sameNumber(heard, right);

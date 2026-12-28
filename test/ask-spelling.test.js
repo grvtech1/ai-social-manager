@@ -28,6 +28,19 @@ test('a word written wrong that becomes a word the app or he knows is taken', ()
   assert.deepEqual([place.sentence, place.first, place.last], [1, 4, 4]);
 });
 
+test('a name that would become a plain word, and a "no" that comes or goes inside a word, are asked', () => {
+  const one = (sentence, heard, right) => { const { take, ask } = checkSpelling({ fixes: [fix('s1', heard, right)] }, [sentence]); return [take.map((f) => f.right), ask.map((f) => f.right)]; };
+  for (const [heard, right] of [['Kiran', 'karna'], ['Riya', 'raha'], ['Meera', 'mera'], ['Rohan', 'rahna']]) assert.deepEqual(one(`kal ${heard} ne mujhe phone kiya`, heard, right), [[], [right]], heard);
+  for (const [heard, right] of [['legul', 'illegal'], ['possibel', 'impossible'], ['mumkeen', 'namumkin'], ['matt', 'mat'], ['naa', 'na']]) assert.deepEqual(one(`ye ${heard} hai mere dost aaj`, heard, right)[0], [], heard);
+  assert.deepEqual(one('ye legul hai mere dost aaj', 'legul', 'illegal')[1], ['illegal']);
+  assert.deepEqual(one('ye possibel hai mere dost aaj', 'possibel', 'possible'), [['possible'], []], 'the same word stays a taken one');
+});
+
+test('two equal proposals side by side are two questions', () => {
+  const words = withProposals('ye frobnik frobnik hai yaar'.split(' ').map((text, i) => ({ text, start: i, end: i + 0.5 })), { take: [], ask: [1, 2].map((n) => ({ first: n, last: n, right: 'Froznik' })) });
+  assert.deepEqual(doubtsIn(words).map((d) => [d.firstWord, d.lastWord, d.right]), [[1, 1, 'Froznik'], [2, 2, 'Froznik']]);
+});
+
 test('two numbers one after the other never become one by themselves', () => {
   const { take, ask } = checkSpelling({ fixes: [fix('s1', '4 5', '4.5')] }, ['aaj 4 5 log dukaan par aaye the bhai']);
   assert.deepEqual([take.length, ask.length], [0, 0]);
