@@ -141,6 +141,13 @@ test('two lines are even, and the first does not end on a word that leans on the
   }
 });
 
+test('a word is measured once, however many captions are tried: the player works out a whole long video again after every cut', () => {
+  const words = say(SENTENCES.map(([s]) => s).join(' '));
+  let asked = 0;
+  breakWords(words, { ...LOOK, width: (text) => { asked += 1; return width(text); } });
+  assert.ok(asked <= words.length + 1, `${asked} texts measured for ${words.length} words`);
+});
+
 test('the lit word stays at least 0.12 s, never before the word before it has ended; words with room keep their time', () => {
   const words = [['Aur', 0, 0.3], ['wo', 0.3, 0.32], ['bhi', 0.32, 0.34], ['kal', 0.34, 0.7], ['aaya', 1.2, 1.5]].map(([text, start, end]) => ({ text, start, end }));
   const lit = litTimes(words);

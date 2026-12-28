@@ -120,54 +120,74 @@ export const onlyLeans = (texts) => texts.every((text) => ON.has(bare(text)) || 
 /** A word that names nothing by itself: it leans on another one, or finishes one. */
 export const isSmall = (text) => [BACK, HELPS, BACK_A_LITTLE, ON, NOT, ON_A_LITTLE].some((list) => list.has(bare(text)));
 
-/** Every way to put `words` on `count` lines that are no wider than the room: [[line, ...], ...]. */
-function layouts(words, count, fits) {
-  if (count === 1) return fits(words) ? [[words]] : [];
-  return words.slice(1).flatMap((_, n) => (fits(words.slice(0, n + 1)) ? layouts(words.slice(n + 1), count - 1, fits).map((rest) => [words.slice(0, n + 1), ...rest]) : []));
+/**
+ * What the rule asks again and again about the words, worked out once. told: seconds told before each word (and after the last), a pause counted as PAUSE at most.
+ * wide(i, j): how wide words i to j - 1 are; letters stand one after the other, so the widths of the words add up (less a hair, for sums of fractions).
+ */
+function study(words, width) {
+  const gaps = words.slice(0, -1); // a break can stand after each of these
+  const space = width(' ');
+  const edges = [0];
+  const told = [0];
+  words.forEach((w, i) => {
+    edges.push(edges[i] + width(w.text) + space);
+    told.push(told[i] + w.end - w.start + Math.min(PAUSE, Math.max(0, (words[i + 1]?.start ?? w.end) - w.end)));
+  });
+  const ends = words.map((_, i) => endsSentence(words, i));
+  const breaks = gaps.map((_, i) => (ends[i] ? 0 : breakCost(words, i)));
+  return {
+    told, ends, breaks,
+    commas: words.map((w) => COMMA.test(w.text)),
+    lineBreaks: gaps.map((_, i) => (ends[i] ? 0 : breaks[i] + leansOn(words, i))),
+    wide: (i, j) => edges[j] - edges[i] - space - 1e-6,
+    flash: (i) => told[ends.indexOf(true, i) + 1] - told[i ? ends.lastIndexOf(true, i - 1) + 1 : 0] < FLASH, // the sentence of word i is over in a flash
+  };
 }
 
-/** The best way to put the words of a caption on lines, no more of them than it needs: { lines, cost }. More than `lines`: as they fill up. */
-function laidOut(words, { width, room, lines: most = Infinity }) {
-  const wide = (line) => width(textOf(line));
-  const filled = words.reduce((out, w) => (out.length && wide([...out.at(-1), w]) <= room ? [...out.slice(0, -1), [...out.at(-1), w]] : [...out, [w]]), []);
+/** Every way to put words i to j - 1 on `count` lines that are no wider than the room (a word alone may be): [[the word each line ends before, ...], ...]. */
+function layouts(known, i, j, count, room) {
+  const fits = (to) => to === i + 1 || known.wide(i, to) <= room;
+  if (count === 1) return fits(j) ? [[j]] : [];
+  const out = [];
+  for (let to = i + 1; to < j && fits(to); to += 1) out.push(...layouts(known, to, j, count - 1, room).map((rest) => [to, ...rest]));
+  return out;
+}
+
+/** The best way to put words i to j - 1 on lines, no more of them than they need: { lines, cost }, lines as in layouts. More than `most`: as they fill up. */
+function laidOut(known, i, j, room, most = Infinity) {
+  const filled = [];
+  for (let to = i + 1, from = i; to <= j; to += 1) if (to === j || known.wide(from, to + 1) > room) { filled.push(to); from = to; }
   if (filled.length === 1 || filled.length > most) return { lines: filled, cost: 0 };
   const costOf = (lines) => {
-    const sizes = lines.map(wide);
-    const breaks = lines.slice(0, -1).map((_, n) => lines.slice(0, n + 1).flat().length - 1);
-    return ((Math.max(...sizes) - Math.min(...sizes)) / room) * COST.uneven + breaks.reduce((sum, i) => sum + (endsSentence(words, i) ? 0 : breakCost(words, i) + leansOn(words, i)), 0);
+    const sizes = lines.map((to, n) => known.wide(n ? lines[n - 1] : i, to));
+    return ((Math.max(...sizes) - Math.min(...sizes)) / room) * COST.uneven + lines.slice(0, -1).reduce((sum, to) => sum + known.lineBreaks[to - 1], 0);
   };
-  return layouts(words, filled.length, (line) => line.length === 1 || wide(line) <= room).map((lines) => ({ lines, cost: costOf(lines) })).reduce((a, b) => (b.cost < a.cost ? b : a));
+  return layouts(known, i, j, filled.length, room).map((lines) => ({ lines, cost: costOf(lines) })).reduce((a, b) => (b.cost < a.cost - 1e-6 ? b : a));
 }
 
 /** The words of a caption on its lines: as even as they go, and no line ends on a word that leans on the next. width(text) and room in the same unit. */
-export const evenLines = (words, limits) => (words.length ? laidOut(words, limits).lines : []);
-
-/** Seconds told before each word (and after the last), a pause counted as PAUSE at most: words i to j - 1 stand on screen for told[j] - told[i]. */
-const toldTimes = (words) => words.reduce((out, w, i) => [...out, out[i] + w.end - w.start + Math.min(PAUSE, Math.max(0, (words[i + 1]?.start ?? w.end) - w.end))], [0]);
-
-/** What a caption of words i to j - 1 costs by itself; Infinity when it may not be. Time grows without a step, so that two clocks that differ by a hair give the same breaks. */
-function captionCost(words, i, j, { ends, flash, told }, { width, room, oneLine, lines, most, wish, longest }) {
-  const group = words.slice(i, j);
-  const many = j - i;
-  const wide = width(textOf(group));
-  const layout = laidOut(group, { width, room, lines });
-  if (many > 1 && layout.lines.length > lines) return Infinity;
-  const fresh = i === 0 || ends[i - 1] || COMMA.test(words[i - 1].text);
-  const inside = group.slice(0, -1).reduce((sum, w, n) => {
-    if (ends[i + n]) return sum + (flash(i + n) || flash(i + n + 1) ? COST.inside : Infinity);
-    return sum + (COMMA.test(w.text) ? (fresh ? COST.comma : COST.tornComma) : 0);
-  }, 0);
-  const whole = (i === 0 || ends[i - 1]) && ends[j - 1];
-  const seconds = told[j] - told[i];
-  return COST.caption + inside + (many === 1 && !whole ? COST.alone : 0) + (wide <= oneLine ? 0 : COST.twoLines + layout.cost / 4)
-    + Math.max(0, many - most) * COST.tooMany + Math.max(0, Math.min(many, most) - wish) * COST.more
-    + Math.max(0, SHORT + 0.05 - seconds) * 110 + Math.min(9, Math.max(0, seconds - longest) * 7);
+export function evenLines(words, { width, room, lines }) {
+  if (!words.length) return [];
+  return laidOut(study(words, width), 0, words.length, room, lines).lines.map((to, n, all) => words.slice(n ? all[n - 1] : 0, to));
 }
 
-/** Which words end a sentence, and whether the sentence of word i is over in a flash. */
-function sentencesOf(words) {
-  const [ends, told] = [words.map((_, i) => endsSentence(words, i)), toldTimes(words)];
-  return { ends, told, flash: (i) => told[ends.indexOf(true, i) + 1] - told[i ? ends.lastIndexOf(true, i - 1) + 1 : 0] < FLASH };
+/** What a caption of words i to j - 1 costs by itself; Infinity when it may not be. Time grows without a step, so that two clocks that differ by a hair give the same breaks. */
+function captionCost(known, i, j, { room, oneLine, lines, most, wish, longest }) {
+  const { ends, commas, told } = known;
+  const many = j - i;
+  const layout = laidOut(known, i, j, room, lines);
+  if (many > 1 && layout.lines.length > lines) return Infinity;
+  const fresh = i === 0 || ends[i - 1] || commas[i - 1];
+  let inside = 0;
+  for (let n = i; n < j - 1; n += 1) {
+    if (ends[n]) inside += known.flash(n) || known.flash(n + 1) ? COST.inside : Infinity;
+    else if (commas[n]) inside += fresh ? COST.comma : COST.tornComma;
+  }
+  const whole = (i === 0 || ends[i - 1]) && ends[j - 1];
+  const seconds = told[j] - told[i];
+  return COST.caption + inside + (many === 1 && !whole ? COST.alone : 0) + (known.wide(i, j) <= oneLine ? 0 : COST.twoLines + layout.cost / 4)
+    + Math.max(0, many - most) * COST.tooMany + Math.max(0, Math.min(many, most) - wish) * COST.more
+    + Math.max(0, SHORT + 0.05 - seconds) * 110 + Math.min(9, Math.max(0, seconds - longest) * 7);
 }
 
 /**
@@ -175,14 +195,14 @@ function sentencesOf(words) {
  * caption is kept on one line; lines: how many it may have; maxWords: his "Words in one caption, about": above 5 it lets captions grow, below that it only leans to short ones.
  */
 export function breakWords(words, { width, room, oneLine = room, lines = 2, maxWords = 2, longest = LONG }) {
-  const sentences = sentencesOf(words);
-  const limits = { width, room, oneLine, lines, longest, most: Math.max(MOST, maxWords), wish: maxWords };
+  const known = study(words, width);
+  const limits = { room, oneLine, lines, longest, most: Math.max(MOST, maxWords), wish: maxWords };
   const best = [{ cost: 0, from: 0 }];
   for (let j = 1; j <= words.length; j += 1) {
-    const after = sentences.ends[j - 1] ? 0 : breakCost(words, j - 1);
+    const after = known.breaks[j - 1] ?? 0;
     best[j] = { cost: Infinity, from: j - 1 };
     for (let i = j - 1; i >= 0 && j - i <= limits.most * 2; i -= 1) {
-      const own = captionCost(words, i, j, sentences, limits);
+      const own = captionCost(known, i, j, limits);
       if (own === Infinity) break; // nor any longer one
       const cost = best[i].cost + own + after;
       if (cost < best[j].cost - 1e-6) best[j] = { cost, from: i };
