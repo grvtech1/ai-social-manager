@@ -110,7 +110,8 @@ test('the caption on the player stands where the finished video has it, at the s
   const found = [];
   const pairs = [];
   for (const { from, to, place } of seed.spans) {
-    for (const [when, word] of [['start', from], ['middle', Math.round((from + to) / 2)], ['end', to]]) {
+    const edge = place === 'above' ? 1 : 0; // while a file above him comes in and goes no caption is shown
+    for (const [when, word] of [['start', from + edge], ['middle', Math.round((from + to) / 2)], ['end', to - edge]]) {
       const [his, made] = [seed.said[word], seed.inVideo[word]];
       assert.equal(made.text, his.text, 'the same word');
       await page.evalJs(`document.querySelector('#e-video').currentTime = ${(his.start + his.end) / 2}`);

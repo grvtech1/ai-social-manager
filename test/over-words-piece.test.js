@@ -208,6 +208,17 @@ test('above him, every size of head: his hair is whole under the caption, and hi
   }
 });
 
+test('the rows of the caption go softly from the colour above to the colour below, without a hard edge', { skip }, async (t) => {
+  const dir = folder(t);
+  const file = await svg(dir, 'two.png', 1600, 1000, '<rect width="1600" height="1000" fill="#207040"/><rect y="560" width="1600" height="440" fill="#e0a020"/>');
+  const { seam, up } = seamFor(half, { iw: 1600, ih: 1000 });
+  const reader = frameReader(await piece(dir, { file, place: 'above', him: await himself(dir, 1) }), { first: 5, count: 1, width: 1080, height: 1920 });
+  const picture = await reader.next();
+  await reader.stop();
+  const steps = Array.from({ length: seam - up - 14 }, (_, i) => Math.abs(picture[4 * ((up + 4 + i) * 1080 + 540)] - picture[4 * ((up + 3 + i) * 1080 + 540)]));
+  assert.ok(Math.max(...steps) <= 12, `a step of ${Math.max(...steps)}`);
+});
+
 test('above him the picture comes in while he moves down and goes again while he moves up: no frame jumps, and none shows a gap', { skip }, async (t) => {
   const dir = folder(t);
   const frames = 40;

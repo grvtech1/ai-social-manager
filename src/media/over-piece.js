@@ -123,8 +123,8 @@ export async function encodeOver({ dir, out, file, moving, whole = false, place,
     const e = scale < 1 ? '1' : slideOf(frames, slide);
     graph.push(
       `${fileIn(W, up, fillAbove(size, { w: W, h: up }, { whole, moving, seconds: of / FPS }), boxAbove(size, up))},split=2[pic][all]`,
-      // the caption's own rows: the colours of the file, darker, so nothing of it lies under the letters
-      `[all]scale=${BAR.w}:${BAR.h}:flags=area,scale=${W}:${seam - up}:flags=bicubic,drawbox=x=0:y=0:w=iw:h=ih:color=black@${BAR.dark}:t=fill,drawbox=x=0:y=ih-6:w=iw:h=6:color=white@0.22:t=fill[bar]`,
+      // the caption's own rows: the colours of the file, darker, so nothing of it lies under the letters; enlarged in steps, since at one go ffmpeg leaves a hard edge between its two rows
+      `[all]scale=${BAR.w}:${BAR.h}:flags=area,${[2, 4, 16].map((n) => `scale=${n * BAR.w}:${n * BAR.h}:flags=bilinear,`).join('')}scale=${W}:${seam - up}:flags=bilinear,drawbox=x=0:y=0:w=iw:h=ih:color=black@${BAR.dark}:t=fill,drawbox=x=0:y=ih-6:w=iw:h=6:color=white@0.22:t=fill[bar]`,
       '[pic][bar]vstack=inputs=2[up]',
       `[1:v]setpts=PTS-STARTPTS,trim=end_frame=${frames},setsar=1${smaller(scale)},pad=${W}:ih+${seam}:0:${seam},crop=${W}:${H}:0:'${seam}-${y}*${e}'[low]`,
       `[low][up]overlay=0:'${seam}*(${e}-1)'[made]`,
