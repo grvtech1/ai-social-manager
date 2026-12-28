@@ -151,7 +151,8 @@ test('three takes against the real routes: the preview is made, plays over the b
     await saved(2);
     assert.deepEqual(await cuts(), []);
     const lastOfFirst = model.toTake(model.pieces[1].first - 1).word;
-    await click(page, `#e-doc [data-w="${word(0, lastOfFirst)}"]`);
+    // the word before the last: a word that is out already is not sent again, and the step is to change both takes
+    await click(page, `#e-doc [data-w="${word(0, lastOfFirst - 1)}"]`);
     await saved(3);
     await click(page, `#e-doc [data-w="${model.pieces[1].first + 1}"]`, { shift: true });
     await saved(4);
