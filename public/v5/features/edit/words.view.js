@@ -12,7 +12,7 @@ const press = (what, label, { main = false, small = true, mark = '', name = '', 
 export const moreView = (places) => html`<div class="estrip"><div class="esel" role="group" aria-label="${places.name}">${press('more', places.name)}${press('leave', W.leave)}</div></div>`;
 
 /** "8 words corrected"; on a phone "8 corrected", so that both stand in one row with the way to his takes (words.css). */
-const brief = (label) => { const [, n, word, rest] = label.match(/^(\S+ )(words? )(.*)$/); return html`${n}<span class="wd-w">${word}</span>${rest}`; };
+const brief = (label) => { const [, n, word, rest] = label.match(/^(\S+ )(words? )(.*)$/); return html`<span>${n}<span class="wd-w">${word}</span>${rest}</span>`; };
 
 /** "8 words corrected" and "5 words to check"; nothing when there is nothing. `open`: 'fixed' while its list is open. */
 export function lineView({ fixed, checks, open = null, done = false }) {

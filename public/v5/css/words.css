@@ -47,7 +47,7 @@
 /* a phone: in the row of "See your takes", where the note about the times stands otherwise */
 @supports (anchor-name: --e-tools) {
   @media (min-width: 375px) and (max-width: 560px) {
-    .edoc:has(> #e-words > .wd-line:only-child):not(:has(.wd-done)) .tools { anchor-name: --e-tools; }
+    .edoc:has(> #e-words > .wd-line:only-child):not(:has(.wd-done)) .tools { anchor-name: --e-tools; row-gap: 6px; }
     .edoc:has(> #e-words > .wd-line:only-child):not(:has(.wd-done)) .tools .note { visibility: hidden; }
     .wd-line:only-child:not(:has(.wd-done)) { position: absolute; position-anchor: --e-tools; right: anchor(right); bottom: anchor(bottom); flex-wrap: nowrap; margin: 0; }
     .wd-line:only-child:not(:has(.wd-done)) .btn { flex: 0 0 auto; }

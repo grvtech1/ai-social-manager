@@ -136,6 +136,10 @@ test('his heard words, spelled right', { skip: noBrowser || (!locateFfmpeg() && 
     const texts = (await editor(id)).captionLines.lines.map((l) => l.text).join(' ');
     assert.equal(texts.match(/Nimbura/g).length, 4, 'one word, right in every place');
     assert.doesNotMatch(texts, /nimbora|velkari/);
+    await page.go('#/videos', 'document.querySelector(".edit-page") === null');
+    await page.go(`#/edit/${id}`, 'document.querySelector(".tx .ln")');
+    assert.equal(await flat('#e-words'), '', 'nothing to ask: no line');
+    await shot('window-0-nothing-to-ask');
     await js('document.querySelector("#e-next").focus()');
     await enter();
     await page.wait('location.hash.startsWith("#/review/")');
@@ -151,7 +155,6 @@ test('his heard words, spelled right', { skip: noBrowser || (!locateFfmpeg() && 
     const after = await editor(id);
     assert.deepEqual([after.captionLines.lines.filter((l) => l.mark !== undefined).length, after.heardWords.changed.length, after.heardWords.checks.length], [0, 0, 0], 'nothing is left to say, and nothing is asked again');
     assert.match(await flat('.tx'), /Nimbura app/);
-    await shot('window-0-nothing-to-ask');
     await page.go('#/settings/brand', 'document.querySelector("#word-fixes .checks li")');
     assert.match(await flat('#word-fixes'), /velkari is written Velkary Remove nimbora is written Nimbura Remove/);
     await js('document.querySelector("#word-fixes").scrollIntoView({ block: "center" })');

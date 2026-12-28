@@ -44,7 +44,7 @@ test('nothing is asked on a video that is approved as it is, or on a draft that 
 });
 
 test('the line counts both, and stands only while there is something to say', () => {
-  const text = (x) => String(lineView(x)).replace(/<\/?span class="wd-w">|(?<=\w )<\/span>/g, '').replace(/<svg.*?<\/svg>/g, '').replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
+  const text = (x) => String(lineView(x)).replace(/<span>(\S+ )<span class="wd-w">(.*?)<\/span>(.*?)<\/span>/g, '$1$2$3').replace(/<svg.*?<\/svg>/g, '').replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
   assert.equal(String(lineView({ fixed: 0, checks: 0 })), '');
   assert.equal(text({ fixed: 1, checks: 1 }), '|Your words|1 word corrected|1 word to check|');
   assert.equal(text({ fixed: 8, checks: 5 }), '|Your words|8 words corrected|5 words to check|');
