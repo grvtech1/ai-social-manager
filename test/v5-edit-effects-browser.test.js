@@ -337,7 +337,7 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
     const offered = await slips();
     t.diagnostic(`offered: ${await textOf(page, '.fxp .fxs-list')}`);
     assert.ok(offered.length >= 2 && offered.length <= 3 && offered.includes('snap'), offered.join());
-    assert.equal(offered.includes('stamp'), false, '90% already pops up over him');
+    assert.equal(offered.includes('stamp'), true, 'nothing pops up on 90% by itself in his recording, so a stamp is offered');
     const first = offered[0];
     await page.guards(1440);
     assert.deepEqual((await evalJs(TARGETS)).filter((x) => x.h < 39.5), [], 'controls of 40 px');
