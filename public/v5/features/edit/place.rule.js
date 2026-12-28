@@ -109,4 +109,4 @@ export function wallRows(shift, hair) {
 export const softAt = ([, begins, whole], up) => { const u = Math.min(1, Math.max(0, (up - begins) / (whole - begins))); return u * u * (3 - 2 * u); };
 
 /** The lowest row his chin reaches in a place that was measured. `punch`: how much the punch-in grows his picture round his face (0: it does not). */
-export const chinAt = (place, punch) => Math.round(place.neckAt + punch * (place.neckAt - place.faceAt * H));
+export const chinAt = (place, punch) => Math.min(H - 1, Math.round(place.neckAt + punch * (place.neckAt - place.faceAt * H)));

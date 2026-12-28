@@ -30,7 +30,7 @@ const atHome = (edit, plan) => plan.some((l) => l.id === edit.lineId && keyOf(l.
  * The entry of a sentence ({ id, text }), or undefined. By id and words; an entry whose own id is gone (a point was split or
  * copied) belongs to the sentence with the same words. Two sentences with the same words never share one entry.
  */
-export const editFor = (edits, line, plan) => edits.find((e) => keyOf(e.was) === keyOf(line.text) && (e.lineId === line.id || !atHome(e, plan)));
+export const editFor = (edits, line, plan) => edits.find((e) => keyOf(e.was) === keyOf(line.text) && (e.lineId === line.id || (plan.length > 0 && !atHome(e, plan))));
 
 // The plan alone, before a join: a word in a cut is not said (no part of a clip holds it).
 const NOWHERE = Object.freeze([Object.freeze({ takeId: '', in: 0, out: 0 })]);

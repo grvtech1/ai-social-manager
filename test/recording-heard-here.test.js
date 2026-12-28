@@ -16,6 +16,7 @@ import { takesOf } from '../src/content/takes-job.js';
 import { maxRunFor } from '../src/jobs/worker.js';
 import { paths } from '../src/config.js';
 import { AppError } from '../src/core/errors.js';
+import { ASR_SOURCE } from '../src/cloud/asr-kaggle.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -177,6 +178,28 @@ test('Kaggle is off or used up and the offline model is there: it hears them, an
     assert.equal(done.where, 'local');
     assert.equal(done.editReady, true);
     assert.equal(v.settings.production.timing.method, 'whisper', 'his setting is not changed');
+  } finally { back(); }
+});
+
+test('Kaggle breaks off: the offline model on this laptop hears them; without it the video says that it did not finish', async () => {
+  const broken = { payload: {}, over: () => false, kaggleClient: { whoami: async () => 'me' }, asr: async () => { throw new AppError('kaggle_failed', 'The Kaggle transcription ended: ERROR', { retryable: true }); } };
+  const alone = filmed({});
+  addFile(alone, 'a.mp4');
+  await assert.rejects(hearJob(alone, { 'a.mp4': says(HELLO, BILL, END) }, broken), (e) => e.code === 'kaggle_failed');
+  assert.match(reasonOf(alone), /did not finish/);
+  const back = offlineModel();
+  try {
+    const v = filmed({});
+    const id = addFile(v, 'a.mp4');
+    const logged = [];
+    const done = await hearJob(v, { 'a.mp4': says(HELLO, BILL, END) }, { ...broken, logged });
+    assert.deepEqual([done.where, done.editReady, done.weekUsed], ['local', true, undefined]);
+    assert.ok(logged.some((m) => /Kaggle could not hear them.*ended: ERROR/.test(m)), 'the reason is in the log');
+    assert.ok(!logged.some((m) => /the cloud is off/.test(m)));
+    // Heard on Kaggle before: this laptop's words would be worse, so his press for new ones still says that Kaggle broke off.
+    const meta = metaOf(v, id);
+    v.db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...meta, transcript: { ...meta.transcript, source: ASR_SOURCE } }), id);
+    await assert.rejects(hearJob(v, { 'a.mp4': says(HELLO) }, { ...broken, payload: { again: [id] } }), (e) => e.code === 'kaggle_failed');
   } finally { back(); }
 });
 

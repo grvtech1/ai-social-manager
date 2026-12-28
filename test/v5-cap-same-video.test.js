@@ -204,3 +204,19 @@ test('an AI voice: the sample of the Captions screen shows a caption of the fini
     assert.equal(still.caption.lines.flat().join(' '), cues.find((c) => c.text.includes(' ')).text);
   }
 });
+
+test('"Rs. 500", "no. 2", a number before a number, and words cut out of a sentence: the same captions on both sides', async () => {
+  const talk = [
+    ['Yeh sirf Rs. 500 mein milta hai yaar.', 'Phir phase no. 2 dekho aur wahan se aage badho.'],
+    ['ChatGPT vs. Claude ka farak 4. 5 minute mein samajh lo.', 'Uske baad |0.3 apna page kholo |0.5 aur wahan pe naam likho.'],
+    ['Bas itna hi karna hai aaj ke liye.', 'Kal phir milte hain ek naye idea ke saath.'],
+  ];
+  const same = async (w, what) => assert.deepEqual(onPage(w).cues.map(lineOf), (await finished(w)).cues.map(lineOf), what);
+  await same(video(talk), 'nothing cut');
+  for (const word of ['sirf', 'dekho', 'farak', 'apna', 'wahan', 'karna', 'phir', 'naye']) {
+    await same(video(talk, (pkg, words) => {
+      const i = words.findIndex((w) => w.text === word);
+      return { ...pkg, takePlan: { ...pkg.takePlan, wordCuts: [{ takeId: TAKE, ranges: [{ firstWord: i, lastWord: i, from: words[i].start, to: words[i].end }] }] } };
+    }), `without "${word}"`);
+  }
+});

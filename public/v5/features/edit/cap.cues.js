@@ -1,7 +1,7 @@
 // The captions of the edit in time (pure): which words stand on screen together and when, in seconds of the video, for the picture over the player (clock.model.js
 // videoTime turns its place in the recording into that). Where a caption ends is the one rule of the video too (cap.breaks.js); test/v5-cap-cues.test.js holds
 // the rest to the render (src/media/captions.js pointCues).
-import { breakWords, evenLines, litTimes } from './cap.breaks.js';
+import { breakWords, ENDS, evenLines, litTimes } from './cap.breaks.js';
 import { seamCues } from './cap.rule.js';
 
 const STAYS = 0.6; // seconds the last caption of a point stays up after its last word
@@ -33,7 +33,7 @@ function timed({ k, text, at: times }, spoken, clock) {
   const step = spoken.length / texts.length; // 1, but in the moment after a cut, before the server has answered
   return texts.map((word, j) => {
     const [at, end] = times?.[j] ?? [spoken[Math.floor(j * step)].start, spoken[Math.min(spoken.length, Math.ceil((j + 1) * step)) - 1].end];
-    return { text: word, k, from: inVideo(at), to: inVideo(end), ...(j === texts.length - 1 ? { ends: true } : {}) };
+    return { text: word, k, from: inVideo(at), to: inVideo(end), ...(j === texts.length - 1 && !ENDS.test(word) ? { ends: true } : {}) };
   });
 }
 

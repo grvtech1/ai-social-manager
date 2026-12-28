@@ -7,6 +7,7 @@
 import { addVersion, createContentItem, currentVersion, getItem } from './store.js';
 import { LOCKED, editablePackage } from './presenter-actions.js';
 import { finishedReelOf } from './finished-reel.js';
+import { isBeingMade } from './making.js';
 import { takesOf } from './takes-job.js';
 import { isHeard } from './takes-heard.js';
 import { hasDraftSteps, trimTakeWords } from './edit-drafts.js';
@@ -77,11 +78,13 @@ const allTakes = (db, contentId) => heardTakes(db, contentId).map((t) => ({ id: 
 
 /**
  * Whether the lines may be made (again): over the placeholder (also when its own lines were looked for in his takes), or over the
- * lines version itself. With the first edit of every take a step in his editor draft counts as his work too.
+ * lines version itself. With the first edit of every take a step in his editor draft counts as his work too. Not while its video is
+ * being made: that is the edit he sent with "Next: Check", and lines made anew would take its place without his face and his voice.
  */
 function mayMake(db, contentId, pkg, version, all) {
   if (!pkg.takePlan) return true;
   if (waitsForFirstEdit(pkg)) return !hasDraftSteps(db, contentId);
+  if (isBeingMade(db, contentId, version)) return false;
   if (version.created_by !== 'system' || !String(version.change_note ?? '').startsWith(RECORDING_NOTE)) return false;
   return !(all && hasDraftSteps(db, contentId));
 }

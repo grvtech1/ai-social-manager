@@ -40,6 +40,6 @@ export function captionFace(db, settings, contentId, saved, his = null) {
   ).find((r) => cutOut(parseJson(r.package_json, {})));
   const { status, faceTop, faceBottom } = parseJson(last?.timings_json, {}).captionClearance ?? {};
   if (status === 'unknown') return null; // the cut-out did not work on this computer
-  const { safeBottom } = faceCaptionZone(settings, { face: true, faceMeasured: true });
+  const { safeBottom } = faceCaptionZone(settings, { face: true, faceMeasured: true, ...(status === 'measured' ? { chin: faceBottom } : {}) });
   return { safeBottom, ...(status === 'measured' ? { faceTop, faceBottom } : {}) };
 }

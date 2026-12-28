@@ -10,14 +10,17 @@ export function editorSource(db, contentId, versionId) {
   const rows = db.all("SELECT * FROM assets WHERE content_id = ? AND kind = 'presenter_video' AND CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.editorVersionId') END = ? ORDER BY created_at DESC, rowid DESC", contentId, versionId);
   return rows.find((a) => a.path && fs.existsSync(a.path) && parseJson(a.meta_json, {}).joinedFrom) ?? null;
 }
+const joinAsked = (db, versionId) => db.get("SELECT id FROM jobs WHERE type = 'takes.join' AND json_extract(payload_json, '$.editorVersionId') = ? LIMIT 1", versionId);
 export function editorSourcePackage(db, version) {
   const source = editorSource(db, version.content_id, version.id);
-  const required = db.get("SELECT id FROM jobs WHERE type = 'takes.join' AND json_extract(payload_json, '$.editorVersionId') = ? LIMIT 1",version.id);
+  const required = joinAsked(db, version.id);
   if(required && !source)throw conflict('The edited takes have not joined successfully for this version','Retry its editor join in Operations. The old presenter clip cannot be rendered as this edit.');
   return source ? { ...version.package, presenter: { ...version.package.presenter, mode:'camera',assetId:source.id } } : version.package;
 }
 /** A video started from his recording whose takes are not joined into a clip yet: nothing joins before he edits (recording-start.js), so its package names no presenter. */
 export const beforeFirstJoin = (pkg) => isRecordingOrigin(pkg) && Boolean(pkg.takePlan) && pkg.presenter?.mode === undefined;
+/** The clip of his takes is not there for this version: a video made now would be without his face and his voice, or with the cuts of an older clip. */
+export const waitsForJoin = (db, version) => !editorSource(db, version.content_id, version.id) && (beforeFirstJoin(version.package) || Boolean(joinAsked(db, version.id)));
 /** The package as its video is made: before the first join it is him, from his takes, as takes-job.js puts it then. */
 export const withHisTakes = (pkg) => (beforeFirstJoin(pkg) ? { ...pkg, presenter: { ...pkg.presenter, mode: 'camera' } } : pkg);
 /**

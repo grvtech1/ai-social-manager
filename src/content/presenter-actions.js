@@ -2,7 +2,7 @@
 // approval is revoked and the video is reviewed again) and queues a render — unless the video
 // is waiting for one of your recordings, in which case it waits instead of failing.
 import { addVersion, currentVersion, getItem } from './store.js';
-import { editorSourcePackage } from './editor-source.js';
+import { beforeFirstJoin, editorSourcePackage } from './editor-source.js';
 import { assertNotFinished, finishedReelOf } from './finished-reel.js';
 import { PLAN_WAIT, planHash, planHeld } from './plan-approval.js';
 import { applyPresenter, presenterMode, setBroll, withDisclosures } from './presenter.js';
@@ -29,6 +29,7 @@ export const hasOwnNarration = (db, contentId) => Boolean(db.get("SELECT id FROM
 
 /** What this video is waiting for from you before it can render, or null. */
 export function waitingFor(db, settings, contentId, pkg) {
+  if (beforeFirstJoin(pkg)) return null; // his takes are his face and his voice
   const mode = presenterMode(pkg);
   if (CLIP_MODES.has(mode) && !pkg.presenter.assetId) return `your ${mode === 'avatar' ? 'AI avatar' : 'camera'} clip`;
   if (mode === 'photo' && !(pkg.presenter.assetId || settings.presenter.photoAssetId)) return 'your presenter photo (Setup → Presenter)';

@@ -124,7 +124,7 @@ export function createHisStage({ box, video, place, signal }) {
   return Object.freeze({
     draw() {
       const [b, v, at] = [box(), video(), now()];
-      if (!b || !v) return;
+      if (!b || !v || !b.animate) return;
       tell(b, at);
       wire(v);
       if (!at.shift) { canvas?.remove(); canvas = null; return; }

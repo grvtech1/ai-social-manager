@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { gapCode, kernelCode, promptOf, romanisedWords, silenceFilter, soundArgs, transcribeOnKaggle } from '../src/cloud/asr-kaggle.js';
+import { cublasCode, gapCode, kernelCode, promptOf, romanisedWords, silenceFilter, soundArgs, transcribeOnKaggle } from '../src/cloud/asr-kaggle.js';
 import { spawnSync } from 'node:child_process';
 import { facePython } from '../src/media/take-face.js';
 import { cleanupKaggle } from '../src/cloud/kaggle-cleanup.js';
@@ -231,6 +231,36 @@ const PY = [process.env.ASM_TEST_PYTHON, facePython(), LIVE_TOOLS].find((p) => p
 test('the transcription kernel is valid Python, whatever the script holds', { skip: !PY && 'no local Python' }, () => {
   const r = spawnSync(PY, ['-c', 'import ast, sys; ast.parse(sys.stdin.read())'], { input: kernelCode('Namaste "doston", it\'s ${x} \n the script'), encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
+});
+
+test('the kernel brings the library its speech engine asks for by name, only where the machine has none, and in a folder of its own', { skip: !PY && 'no local Python' }, () => {
+  const script = `
+import json, sys
+class Lib:
+    RTLD_GLOBAL = 256
+    def __init__(self, there): self.there, self.loaded = there, []
+    def CDLL(self, name, mode=0):
+        if '/' not in name and not self.there: raise OSError(name)
+        self.loaded.append([name, mode])
+class Run:
+    def __init__(self): self.ran = []
+    def run(self, args, check=False): self.ran.append(args[1:])
+${cublasCode()}
+out = []
+for there in (True, False):
+    ctypes, subprocess = Lib(there), Run()
+    cublas12()
+    out.append([ctypes.loaded, subprocess.ran])
+print(json.dumps(out))`;
+  const r = spawnSync(PY, ['-I', '-c', script], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const [there, missing] = JSON.parse(r.stdout);
+  assert.deepEqual(there, [[['libcublas.so.12', 0]], []], 'nothing is installed on a machine that has it');
+  assert.equal(missing[1].length, 1);
+  assert.deepEqual(missing[1][0], ['-m', 'pip', 'install', '-q', '--target', '/tmp/cublas12', 'nvidia-cublas-cu12']);
+  assert.deepEqual(missing[0].map(([name, mode]) => [name.replace('/tmp/cublas12/nvidia/', ''), mode]), [['cuda_nvrtc/lib/libnvrtc.so.12', 256], ['cublas/lib/libcublasLt.so.12', 256], ['cublas/lib/libcublas.so.12', 256]]);
+  const code = kernelCode('x');
+  assert.ok(code.indexOf('\ncublas12()') > 0 && code.indexOf('\ncublas12()') < code.indexOf('model = WhisperModel('), 'before the model starts');
 });
 
 test('fill_gaps: speech Whisper jumped over is heard again (without the prompt if need be); a pause with a cough is not', { skip: !PY && 'no local Python with numpy' }, () => {

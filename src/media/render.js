@@ -32,7 +32,7 @@ import { hitSound, audioMixGraph, bedGain, LIMITER, placeSounds, VOICE_STEREO, v
 import { shotPlay, shotSoundKey, stemSounds, storedFingerprint } from './shot-stem.js';
 import { cutSlot, pictureSlots } from './frame-cuts.js';
 import { exactOf } from '../looks/shot-manifest.js';
-import { editorSourcePackage } from '../content/editor-source.js';
+import { beforeFirstJoin, editorSourcePackage } from '../content/editor-source.js';
 import { boundedClipAsset } from './editor-clips.js';
 import { changeBoxes, isFramedFor, KEYBOARD_TOP, zoomFilter, zoomPlan } from './autozoom.js';
 import { darkLevel } from './haze.js';
@@ -1203,6 +1203,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   const version = currentVersion(db, contentId);
   if (!version) throw conflict('There is no script to render yet', 'Generate or write the script first.');
   const sourcePackage = packageHint ?? editorSourcePackage(db, version); // [slice1-range] draft package for range renders
+  if (!packageHint && beforeFirstJoin(sourcePackage)) throw conflict('Your takes are not joined for this edit yet', 'Press "Next: Check" in Edit: it joins them, then the video is made with your face and your voice.');
   const pkg = (() => { const base = preview ? previewPackage(sourcePackage) : sourcePackage; return isRange ? { ...base, scenes: base.scenes.slice(sceneRange.from, sceneRange.to + 1) } : base; })(); // [slice1-range] filter scenes; fingerprint unchanged for full renders (isRange=false)
   // The card style this video is drawn in (card-style.js: his choice for it, else by its topic), resolved once: every
   // card, slide and page clip reads it from these settings, and it is part of the render's fingerprint.

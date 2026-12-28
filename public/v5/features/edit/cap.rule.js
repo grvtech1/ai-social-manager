@@ -82,7 +82,7 @@ export function captionPlacement(cue, { settings, frame, fontSize, lineCount = 1
     // Fallback bands are concrete positioned blocks, with the same real glyph measurement
     // as a canvas position. Never move a too-wide block outside the safe edges.
     if ((position || fallback) && widthAtSize) while (size > 0 && widthAtSize(size) + edge * 2 > safeRight - safeLeft) size -= 1;
-    if (size < Math.min(48, requested)) return null;
+    if (size < Math.min(reserved ? 24 : 48, requested)) return null;
     const height = Math.ceil(size * factor + CAPTION_OUTLINE * 2 + CAPTION_SHADOW);
     const bottom = Math.min(limit, Math.max(wantedBottom, top + height));
     const width = widthAtSize ? widthAtSize(size) : frame.w;

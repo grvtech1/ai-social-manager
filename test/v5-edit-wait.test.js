@@ -19,8 +19,8 @@ const running = (progress) => answer({ status: 'running', progress });
 const queued = (seconds) => answer({ status: 'queued', startsAt: new Date(NOW + seconds * 1000).toISOString() });
 const steps = (takes, more = {}) => waitSteps({ takes, now: NOW, ...more });
 const said = (...asked) => steps(...asked).map((s) => [s.state, `${s.text}${s.left ?? ''}`]);
-const page = (takes, { kind = 'recording', reason = '', laptop = true } = {}) => String(statePageView({ mode: 'waiting', kind, id: 'cnt_1',
-  ...createUploadPart({ calls: {}, id: 'cnt_1', laptop, redraw() {}, reload: async () => {}, now: () => NOW }).page({ mode: 'waiting', kind, reason, raw: { takes } }) }));
+const page = (takes, { kind = 'recording', reason = '', laptop = true, detail } = {}) => String(statePageView({ mode: 'waiting', kind, id: 'cnt_1',
+  ...createUploadPart({ calls: {}, id: 'cnt_1', laptop, redraw() {}, reload: async () => {}, now: () => NOW }).page({ mode: 'waiting', kind, reason, raw: { takes, detail } }) }));
 const plain = (markup) => markup.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 const CLOSE = 'You can close this page. Home says when it is ready.';
 /** His words are there and he has no edit; `making`: the job he asked it with. */
@@ -49,6 +49,21 @@ test('it has not started: when it does, in whole words; "soon" is said for a job
   assert.equal(said(queued(120))[1][1], 'Finding your words starts in about 2 minutes');
   assert.equal(said(queued(50))[1][1], 'Finding your words starts in about 1 minute');
   assert.equal(said(queued(-5))[1][1], 'Finding your words starts when the app is free');
+});
+
+test('he paused background work: nothing is said to start when the app is free or in some minutes, but what starts it, with the way there; a file that is being heard goes on', () => {
+  const detail = { making: { state: 'busy', paused: true } };
+  const waits = 'Background work is paused. This starts when you switch it back on in Settings, under Stop and pause';
+  for (const seconds of [-5, 120]) {
+    const out = page(queued(seconds), { detail });
+    assert.ok(plain(out).includes(waits), plain(out));
+    assert.match(out, /<a class="tlink" href="#\/settings\/safety/);
+    assert.doesNotMatch(plain(out), /when the app is free|starts in about/);
+    assert.ok(plain(page(queued(seconds), { kind: 'lines', detail })).includes(waits), 'a video with a script says it in one sentence');
+  }
+  assert.ok(plain(page(noEdit({ status: 'queued', error: null }), { detail })).includes(waits), 'his first edit waits the same way');
+  assert.match(plain(page(running(HERE), { detail })), /Finding your words on this laptop: file 2 of 3/);
+  assert.match(plain(page(queued(-5), { detail: { making: { state: 'busy', paused: false } } })), /Finding your words starts when the app is free/);
 });
 
 test('nothing runs: the second step says why, with the button it names, and nothing claims to work', () => {
