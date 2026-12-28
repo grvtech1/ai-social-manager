@@ -24,6 +24,7 @@ import { placing } from '../media/his-place.js';
 import { insertDrawState } from '../media/insert-overlay.js';
 import { fileInserts } from './edit-inserts.js';
 import { overRuns, overState, playedBy, slideOf } from '../media/over-draw.js';
+import { standsAs } from '../../public/v5/features/edit/over.shape.js';
 import { parseTranscript, savedTranscript } from '../media/transcript.js';
 import { TRANSCRIPT_CLOCK } from '../cloud/asr-kaggle.js';
 import { FPS } from '../edit/cut.js';
@@ -164,10 +165,10 @@ function withInsertsInside(pkg, { geometry, played = () => ({ before: 0 }) }) {
   return Object.keys(editSettings).length ? { ...bare, editSettings } : bare;
 }
 
-/** An insert whose file has played `before` frames already starts that much later. Above him it is told these and how many it has in `all` when the window shows only a part of them: a tall picture moves by that (over-piece.js). */
+/** An insert whose file has played `before` frames already starts that much later. One that leaves him in the picture is told these and how many it has in `all` when the window shows only a part of them: a tall picture moves by that (over-piece.js). */
 const goingOn = (insert, { before, all }, here) => (before > 0 || all > here ? {
   ...insert,
-  file: { ...insert.file, start: r3(insert.file.start + before / FPS), ...(insert.file.place === 'above' ? { of: all, before } : {}) },
+  file: { ...insert.file, start: r3(insert.file.start + before / FPS), ...(insert.file.place !== 'full' ? { of: all, before } : {}) },
 } : insert);
 
 /** The package's inserts that map to a piece of the window (the mapper of the master draw, on the window's geometry), in their order. */
@@ -289,7 +290,7 @@ export async function renderEditorWindowPreview({ db, secrets, settings, content
   // the whole video a file above him comes in and goes in (over-draw.js slideOf)
   const around = over && geometry ? { startsAt: win.f0, total: edit.segments.reduce((n, s) => n + s.frames, 0), runs: overRuns(geometry, fileInserts(pkg)).runs.map(({ from, to }) => ({ from, to })) } : null;
   // of the files outside the section only what they change in it
-  const slides = around && overRuns(onWindow, fileInserts(mini.pkg)).runs.filter((run) => run.insert.file.place === 'above').map((run) => slideOf(run, around));
+  const slides = around && overRuns(onWindow, fileInserts(mini.pkg)).runs.filter((run) => standsAs(run.insert.file.place, head !== null) === 'above').map((run) => slideOf(run, around));
   const key = windowKey({ win, part, mini, edit, takeRows, settings, cards, over, around: slides, place: { above, head } });
   const kept = readKept(contentId);
   if (kept?.key === key) {

@@ -155,6 +155,22 @@ test('a file far away in the video that gets other words does not make the secti
   assert.notEqual(await keyWith(clip(f.takeB, 1, 3)), before);
 });
 
+test('a print that stands above him while his face is not measured: a section through it goes on as the finished video does', async () => {
+  const f = fixture((x) => [insert(x.takeA, 2, 7, over('ast_pic', { place: 'print' }))]);
+  const { given } = await section(f);
+  assert.deepEqual(given.packageHint.editSettings.inserts.map((i) => i.file), [{ assetId: 'ast_pic', start: 1.5, place: 'print', of: 105, before: 45 }]);
+  const keyWith = async (...inserts) => {
+    const { package: pkg } = currentVersion(f.db, f.item.id);
+    addVersion(f.db, f.item.id, { ...pkg, editSettings: { ...pkg.editSettings, inserts } }, { createdBy: 'test' });
+    f.db.run('DELETE FROM edit_drafts WHERE content_id = ?', f.item.id);
+    f.rev = getEditorDraft(f.db, f.item.id).rev;
+    return (await section(f, { from: 5, length: 5 })).made.key;
+  };
+  const print = insert(f.takeA, 8, 10, over('ast_pic', { place: 'print' }));
+  const clip = (takeId, from, to) => insert(takeId, from, to, over('ast_long', { place: 'above' }));
+  assert.notEqual(await keyWith(print, clip(f.takeB, 1, 3)), await keyWith(print, clip(f.takeA, 14, 15)), 'a file that touches it: it does not slide out');
+});
+
 test('the section is made again when what stands over his words changes, and only then', async () => {
   const f = fixture((x) => [insert(x.takeA, 6, 7, over('ast_pic'))]);
   const before = key(f);
