@@ -3,7 +3,7 @@
 // platform's failure can never hide the other's. Only that key is added: carouselId, mediaId, postSent and postId, which
 // the edit locks and a resume read, are never touched here. image_posts.last_error holds the one note the post shows.
 import { nowIso } from '../core/util.js';
-import { asksToCheck, isStarted } from './publish-status.js';
+import { asksToCheck, isStarted, REFUSAL } from './publish-status.js';
 import { readState, setFbState, setIgState } from './store.js';
 
 const PLATFORMS = Object.freeze({
@@ -44,12 +44,12 @@ function save(db, postId, platform, note, { check = false, beforeSend = false } 
  * for his explicit resume, and an uncertain transport result is never a reason to publish again by itself. The note
  * starts with the platform's name (a network error or a stop does not say it).
  */
-export function rememberPublishFailure(db, postId, platform, err) {
-  const check = Boolean(err.details?.uncertain || err.details?.alreadyPublished);
+export function rememberPublishFailure(db, postId, platform, err, { mayBeLive = false } = {}) {
+  const check = Boolean(mayBeLive || err.details?.uncertain || err.details?.alreadyPublished);
   const resume = !err.retryable ? ''
     : check ? ` Automatic retry is off. Check ${platform} before resuming this post.`
       : ' Automatic retry is off. Wait, then press Publish to resume the saved progress.';
-  const what = err.message.startsWith(platform) ? err.message : `${platform} publishing failed: ${err.message}`;
+  const what = err.message.startsWith(platform) || REFUSAL.test(err.message) ? err.message : `${platform} publishing failed: ${err.message}`;
   save(db, postId, platform, `${what}${resume}`.slice(0, 2000), { check });
 }
 
@@ -58,7 +58,7 @@ export async function savingRefusal(db, postId, platform, checks) {
   try {
     return await checks();
   } catch (err) {
-    const note = /^(?:Held:|Not sent to )/.test(err.message) ? err.message : `Not sent to ${platform}: ${err.message}`;
+    const note = REFUSAL.test(err.message) ? err.message : `Not sent to ${platform}: ${err.message}`;
     save(db, postId, platform, note.slice(0, 2000), { beforeSend: true });
     throw err;
   }

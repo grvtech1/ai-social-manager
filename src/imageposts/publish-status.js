@@ -50,7 +50,7 @@ export function unconfirmedFacebookSend(post) {
 }
 
 // How a refusal's note starts: nothing was sent (publish-notes.js savingRefusal).
-const REFUSAL = /^(?:Held:|Not sent to )/;
+export const REFUSAL = /^(?:Held:|Not sent to )/;
 
 /** A fresh approval answers a refusal, unless it asks him to check or its platform may already show the post. */
 const isAnswered = (post, platform, note) => REFUSAL.test(String(note ?? '')) && !asksToCheck(note) && !(platform && isStarted(post, platform));

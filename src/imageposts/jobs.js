@@ -17,14 +17,14 @@ import { FACEBOOK_PUBLISH_SCOPE, facebookPublishPhotos, facebookToken } from '..
 import { PausedError } from '../publishing/publisher.js';
 import { captionWithTags } from './spec.js';
 import { clearResolvedNote, rememberPublishFailure, resumeState, savingRefusal } from './publish-notes.js';
-import { unconfirmedFacebookSend, unreadableNote } from './publish-status.js';
+import { unconfirmedFacebookSend, unreadableAdvice, unreadableNote } from './publish-status.js';
 import { renderImagePost } from './render.js';
 import { phoneCheck } from './phone-check.js';
 import { creatorFor, shotsFor } from './media.js';
 import { aiLabelFor, hasAiPicture, noteAiPicture } from './ai-label.js';
 import { postAiSettings, prepareImagePost, writeImagePostSpec } from './generate.js';
 import { TEMPLATE_RULES } from './templates/rules.js';
-import { absInMedia, assertCarousel, assertGuideOutline, assertNotImported, assertStillApproved, beginPublishing, designToolsOn, endPublishing, failImagePost, getImagePost, markPosted, notACarousel, sendBackToReview, setFbState, savePhoneCheck, setIgState, specForWrite, writeRender } from './store.js';
+import { absInMedia, assertCarousel, assertGuideOutline, assertNotImported, assertStillApproved, beginPublishing, designToolsOn, endPublishing, failImagePost, getImagePost, markPosted, notACarousel, sendBackToReview, setCarouselAside, setFbState, savePhoneCheck, setIgState, specForWrite, writeRender } from './store.js';
 import { recheckEvidence } from '../research/evidence.js';
 import { estimateCallUsd } from '../ai/llm.js';
 import { assertSeenVersion } from './seen.js';
@@ -171,7 +171,8 @@ async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigi
     refuseUnreadable(before, 'instagram');
     const approved = await assertStillApproved(db, postId);
     if (approved.slides.length < 2) throw conflict('An Instagram carousel needs at least 2 slides');
-    // News goes out only while its sources still say what the post says (as for time-sensitive videos).
+    // News goes out only while its sources still say what the post says (as for time-sensitive videos). They are read again
+    // just before the carousel goes out (beforeSend below): for one that is already prepared, that is the only time.
     if (approved.kind === 'news' && !approved.igState?.carouselId) await holdIfSourcesChanged(db, approved, 'Instagram', recheck, { wait, log });
     const access = await getToken({ db, secrets });
     // An approved post is locked while Instagram takes it (no edit or reject); one already live elsewhere (Facebook, or
@@ -184,6 +185,13 @@ async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigi
   });
   if (already) return already;
   const shareKey = `imagepost:${postId}`;
+  // An earlier try had the carousel and its answer was lost, or the app stopped in the middle of it.
+  const mayBeLive = Boolean(post.igState?.carouselId && (post.state === 'publishing' || post.igState.failure?.check));
+  const beforeSend = async () => {
+    if (post.kind === 'news') await holdIfSourcesChanged(db, post, 'Instagram', recheck, { wait, log, carousel: mayBeLive ? 'unsure' : 'unsent' });
+    const now = getImagePost(db, postId);
+    if (now.igPostedAt || now.approvedHash !== post.approvedHash) throw conflict('Not sent to Instagram: the post changed while it was being published', 'Look at the post again.');
+  };
   let posted = false;
   let lease = null;                                         // the temporary link, when no tunnel is named on this PC
   try {
@@ -204,7 +212,7 @@ async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigi
     const res = await publish({
       token: token.access_token, userId: token.user_id, version: settings.publishing.instagram.graphVersion, imageUrls, caption: captionWithTags(post.spec),
       aiLabel: aiLabelFor(db, settings, post), state: resumeState(post.igState), onState: async (s) => { setIgState(db, postId, s); log(`Instagram: ${s.mediaId ? 'published' : s.carouselId ? 'carousel made' : `${s.items.length}/${imageUrls.length} pictures sent`}`); },
-      shouldAbort: abortCheck(db),
+      shouldAbort: abortCheck(db), beforeSend,
     });
     markPosted(db, postId, { platform: 'instagram', url: res.permalink ?? null, actor: 'publisher' });
     clearResolvedNote(db, postId, 'Instagram');
@@ -220,7 +228,7 @@ async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigi
   } catch (err) {
     // Instagram may already show it (published, not found yet): it stays locked until he checks and marks it.
     if (locks && !err.details?.alreadyPublished) endPublishing(db, postId);
-    rememberPublishFailure(db, postId, 'Instagram', err);
+    rememberPublishFailure(db, postId, 'Instagram', err, { mayBeLive });
     throw err;
   } finally {
     try {
@@ -235,8 +243,10 @@ async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigi
 /**
  * A news post goes out only while its sources still say what the post says. When one changed it goes back to his
  * review, unless it is already live on Instagram or Facebook (then it stays as it is and only this platform is skipped).
+ * `carousel`: one is prepared on Instagram. An 'unsent' one is set aside with the hold; an 'unsure' one (it may be live)
+ * stays with the post, which then waits for his look at the profile.
  */
-async function holdIfSourcesChanged(db, post, platformName, recheck, { wait, log }) {
+async function holdIfSourcesChanged(db, post, platformName, recheck, { wait, log, carousel = null }) {
   const ids = (post.spec?.sources ?? []).map((s) => s.evidenceId).filter(Boolean);
   // Nothing saved to check against (a hand-made post): say so, instead of "0 removed, 0 changed" and a bounce to review.
   if (!ids.length) throw conflict(`Not sent to ${platformName}: this news post has no saved source, so the app cannot check it before posting`, 'Add the news pages with Add URL (Research page, or Ideas → More tools), then make the post from that topic.');
@@ -264,7 +274,13 @@ async function holdIfSourcesChanged(db, post, platformName, recheck, { wait, log
   const todo = r.removed.length || r.changed.length
     ? 'Open each source link on the post page, fix the slides to match the pages as they are now, then approve again.'
     : 'Open each source link on the post page. If it still says what the slides say, approve again: the app checks the sources again before posting.';
-  if (sendBackToReview(db, post.id, `Held: ${what}. Nothing was sent.`)) {
+  if (carousel === 'unsure') throw new AppError('conflict', `Not sent to ${platformName}: ${what} since it was approved, and an earlier try may have posted it. ${unreadableAdvice('instagram')}`, { status: 409, details: { uncertain: true } });
+  const held = db.tx(() => {
+    const back = sendBackToReview(db, post.id, `Held: ${what}. Nothing was sent.`);
+    if (back && carousel) setCarouselAside(db, post.id);
+    return back;
+  });
+  if (held) {
     throw conflict(`Held: ${what}. Nothing was sent.`, todo);
   }
   throw conflict(`Not sent to ${platformName}: ${what} since it was approved. It is already live elsewhere, so it stays as it is.`, 'Make a new post with the current facts if it still matters.');

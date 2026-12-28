@@ -360,9 +360,10 @@ async function createCarouselItem({ url, body, n, shouldAbort, wait }) {
  * container with the children and caption, then media_publish. `state` ({ items, carouselId, mediaId }) is saved by
  * the caller after each step, so a crash resumes without a second carousel or a second publish. Instagram fetches each
  * picture from its public link (JPEG) when the item container is made. `aiLabel` asks for the "AI info" label: Meta takes
- * it on the carousel container only (changelog, 16 Dec 2026).
+ * it on the carousel container only (changelog, 16 Dec 2026). `beforeSend`: the caller's last look, asked only once
+ * Instagram says that the carousel is ready and not published; what it throws stops the send.
  */
-export async function instagramPublishCarousel({ token, userId, version, imageUrls, caption, aiLabel = false, state = {}, onState, shouldAbort, wait = sleep }) {
+export async function instagramPublishCarousel({ token, userId, version, imageUrls, caption, aiLabel = false, state = {}, onState, shouldAbort, beforeSend, wait = sleep }) {
   if (!Array.isArray(imageUrls) || imageUrls.length < 2 || imageUrls.length > 10) throw new AppError('invalid', 'An Instagram carousel needs 2 to 10 pictures');
   const qs = (p) => form({ ...p, access_token: token });
   let s = { items: [], ...state };
@@ -396,9 +397,14 @@ export async function instagramPublishCarousel({ token, userId, version, imageUr
   if (!s.mediaId) {
     const quota = await instagramPublishingQuota({ token, version, userId });
     if (quota && quota.total && quota.used >= quota.total) throw new IntegrationError(`Instagram publishing limit reached (${quota.used}/${quota.total} in 24 h)`, { retryable: true });
+    await beforeSend?.();
     if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped just before the final publish step');
     const r = await request(`${GRAPH}/${version}/${userId}/media_publish`, { method: 'POST', body: qs({ creation_id: s.carouselId }) });
-    if (!r.ok || !r.json?.id) throw graphError(r, 'carousel publish');
+    if (!r.ok || !r.json?.id) {
+      const err = graphError(r, 'carousel publish');
+      if (r.ok || r.status >= 500) err.details = { ...err.details, uncertain: true };   // no clear answer: it may be live
+      throw err;
+    }
     s = { ...s, mediaId: r.json.id, ...issueOf(r.json) };
     await onState(s);
   }

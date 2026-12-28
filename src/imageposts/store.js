@@ -236,6 +236,16 @@ export function sendBackToReview(db, id, reason) {
   return Number(r.changes ?? 0) > 0;
 }
 
+/**
+ * Instagram itself said that this prepared carousel is not published: the post lets go of it, so it can be edited and the
+ * next Publish makes a new one. Its ids stay in the audit log.
+ */
+export function setCarouselAside(db, id) {
+  const { failure: _old, ...carousel } = getImagePost(db, id).igState ?? {};
+  db.run('UPDATE image_posts SET ig_state_json = NULL, updated_at = ? WHERE id = ?', nowIso(), id);
+  db.audit('system', 'imagepost.carousel_set_aside', id, carousel);
+}
+
 /** A single picture goes out only with its short description (alt text); a post that is not a single needs none. */
 /** Instagram takes 2,200 characters with the hashtags; a caption over it is refused only when posting, so Approve refuses it first. */
 const INSTAGRAM_CAPTION_MAX = 2200;
