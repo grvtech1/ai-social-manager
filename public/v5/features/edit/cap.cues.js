@@ -72,14 +72,14 @@ function moved(cues) {
 
 /**
  * [{ k, from, to, words: [{ text, k, from, to }] }]: every caption of the edit, in seconds of the video and in its order; after them, with no words, the sentences
- * whose caption he hid. rows: captionRows(); look: captionStyle(); clock: videoClock(); width(text), room: as linesOf.
+ * without a caption (he hid it, or only a small word is left of the sentence). rows: captionRows(); look: captionStyle(); clock: videoClock(); width(text), room: as linesOf.
  */
 export function captionCues(doc, rows, look, { clock, width, room }) {
   const runs = rows.flatMap((r) => {
     const spoken = doc.lines[r.k].words.map((i) => doc.words[i]).filter((w) => w.kept);
     if (!spoken.length) return [];
     const last = spoken.at(-1);
-    return [{ k: r.k, point: pointOf(r.id), by: r.hide ? 0 : (r.shift ?? 0) / 10, from: clock.starts[spoken[0].i], to: clock.starts[last.i] + (last.end - last.start) / clock.rates[last.i], words: r.hide ? [] : timed(r, spoken, clock) }];
+    return [{ k: r.k, point: pointOf(r.id), by: r.hide ? 0 : (r.shift ?? 0) / 10, from: clock.starts[spoken[0].i], to: clock.starts[last.i] + (last.end - last.start) / clock.rates[last.i], words: r.hide || r.rest ? [] : timed(r, spoken, clock) }];
   }).reduce((out, next) => {
     const last = out.at(-1);
     return last?.point === next.point && last.by === next.by && last.words.length && next.words.length ? [...out.slice(0, -1), { ...last, to: next.to, words: [...last.words, ...next.words] }] : [...out, next];

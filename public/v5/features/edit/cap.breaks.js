@@ -99,6 +99,9 @@ function breakCost(words, i) {
   return OF.has(a) ? COST.afterOf : COST.inPhrase;
 }
 
+/** Nothing but small words that lean on others: all that is left of a sentence he cut ("to."). */
+export const onlyLeans = (texts) => texts.every((text) => ON.has(bare(text)) || BACK.has(bare(text)));
+
 /** Every way to put `words` on `count` lines that are no wider than the room: [[line, ...], ...]. */
 function layouts(words, count, fits) {
   if (count === 1) return fits(words) ? [[words]] : [];

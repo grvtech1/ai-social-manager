@@ -7,6 +7,7 @@
 import { tokensOf } from './tokens.js';
 import { sentences } from './lines.js';
 import { findTellings } from './align.js';
+import { LIT, onlyLeans } from '../../public/v5/features/edit/cap.breaks.js';
 
 const r3 = (x) => Math.round(x * 1000) / 1000;
 
@@ -36,17 +37,35 @@ export function saidTexts(text, unsaid) {
   return [...body.slice(0, -1), mark ? `${end.replace(END_MARK, '')}${mark}` : end];
 }
 
+/** Whether all that is left of a sentence he cut is a small word ("to."): the video says it, and it needs no caption. */
+export const isRest = (text, unsaid) => Boolean(unsaid?.length) && onlyLeans(saidTexts(text, unsaid));
+
 /** Which heard words say which words as written: { flat: [{ t, wi }], tokens: [{ t, s, e, hi }], pairs: [[flat, token]] }. */
 export function lineUp(texts, heard) {
   const flat = texts.flatMap((text, wi) => tokensOf(text).map((t) => ({ t, wi })));
   const tokens = heard.flatMap((h, hi) => tokensOf(h.text).map((t) => ({ t, s: h.start, e: h.end, hi })));
-  const best = flat.length && tokens.length ? findTellings(flat.map((x) => x.t), tokens, { minCoverage: 0, max: 1, maxGap: 30 })[0] : null;
-  return { flat, tokens, pairs: best?.pairs ?? [] };
+  return { flat, tokens, pairs: pairsOf(flat.map((x) => x.t), tokens) };
+}
+
+/** Pairs of a line's words and heard ones: of the best telling, then of what stands before and after it, so that a word behind two he wrote another way is still the one he says. */
+function pairsOf(line, tokens) {
+  const pairs = line.length && tokens.length ? findTellings(line, tokens, { minCoverage: 0, max: 1, maxGap: 30 })[0]?.pairs : null;
+  if (!pairs?.length) return [];
+  const [[l0, w0], [l1, w1]] = [pairs[0], pairs.at(-1)];
+  return [...pairsOf(line.slice(0, l0), tokens.slice(0, w0)), ...pairs, ...pairsOf(line.slice(l1 + 1), tokens.slice(w1 + 1)).map(([l, w]) => [l + l1 + 1, w + w1 + 1])];
+}
+
+/** The times of words said one after the other from `from` to `to`, each as long as its letters ask. */
+function byLetters(texts, from, to) {
+  const letters = texts.map((t) => Math.max(1, t.replace(/[^\p{L}\p{N}]/gu, '').length));
+  const each = Math.max(0, to - from) / letters.reduce((sum, n) => sum + n, 0);
+  return letters.reduce((out, n) => { const start = out.at(-1)?.end ?? from; return [...out, { start, end: start + n * each }]; }, []);
 }
 
 /**
  * One line's shown words timed: matched words take their heard word's time; the rest share the time between their
- * matched neighbours by letters (the line's own start and end at its edges). Times never go back.
+ * matched neighbours by letters (the line's own start and end at its edges), and where he said nothing in between that
+ * the eye could follow, the neighbours' time too. Times never go back.
  */
 function timeLine(text, line, heard) {
   const shown = saidTexts(text, line.unsaid).map((w) => ({ text: w }));
@@ -57,40 +76,22 @@ function timeLine(text, line, heard) {
     const h = tokens[wi];
     times[w] = times[w] ? { start: Math.min(times[w].start, h.s), end: Math.max(times[w].end, h.e) } : { start: h.s, end: h.e };
   }
-  // Unmatched words share the time between matched neighbours, by their letters.
-  let k = 0;
-  while (k < shown.length) {
-    if (times[k]) { k += 1; continue; }
-    let j = k;
-    while (j < shown.length && !times[j]) j += 1;
-    const from = k ? times[k - 1].end : line.start;
-    const to = j < shown.length ? times[j].start : line.end;
-    const letters = shown.slice(k, j).map((w) => Math.max(1, w.text.replace(/[^\p{L}\p{N}]/gu, '').length));
-    const total = letters.reduce((a, b) => a + b, 0);
-    let t = from;
-    for (let i = k; i < j; i += 1) {
-      const d = (Math.max(0, to - from) * letters[i - k]) / total;
-      times[i] = { start: t, end: t + d };
-      t += d;
-    }
-    k = j;
-  }
+  const share = (i, j, from, to) => times.splice(i, j - i, ...byLetters(shown.slice(i, j).map((w) => w.text), from, to));
   // Shown words that took the same heard word ("AI generated" heard as "AI-generated") share its time, by letters.
   for (let i = 0; i < shown.length;) {
     let j = i + 1;
-    while (j < shown.length && times[j].start === times[i].start && times[j].end === times[i].end) j += 1;
-    if (j - i > 1) {
-      const { start: s0, end: e0 } = times[i];
-      const letters = shown.slice(i, j).map((w) => Math.max(1, w.text.replace(/[^\p{L}\p{N}]/gu, '').length));
-      const total = letters.reduce((x, y) => x + y, 0);
-      let t = s0;
-      for (let m = i; m < j; m += 1) {
-        const d = ((e0 - s0) * letters[m - i]) / total;
-        times[m] = { start: t, end: t + d };
-        t += d;
-      }
-    }
+    while (times[i] && times[j]?.start === times[i].start && times[j].end === times[i].end) j += 1;
+    if (j - i > 1) share(i, j, times[i].start, times[i].end);
     i = j;
+  }
+  // Unmatched words share the time between matched neighbours, by their letters; too short to be seen there, the neighbours give theirs.
+  for (let k = 0; k < shown.length; k += 1) {
+    if (times[k]) continue;
+    const next = times.findIndex((t, n) => n > k && t);
+    const j = next < 0 ? shown.length : next;
+    const [from, to] = [k ? times[k - 1].end : line.start, next < 0 ? line.end : times[j].start];
+    if (to - from >= LIT * (j - k)) share(k, j, from, to);
+    else share(Math.max(0, k - 1), Math.min(shown.length, j + 1), k ? times[k - 1].start : from, next < 0 ? to : times[j].end);
   }
   // A word never starts before the one before it ends.
   let last = line.start;
@@ -219,6 +220,9 @@ export function moveShifted(cues) {
   });
 }
 
+/** The last word of a sentence says that it ends there when no mark does: the next sentence starts a caption of its own. */
+const closed = (words) => (words.length && !END_MARK.test(words.at(-1).text) ? [...words.slice(0, -1), { ...words.at(-1), ends: true }] : words);
+
 function timedLines({ scenes, lines, words, onScreen = false }) {
   return scenes.map((scene) => {
     const said = sentences(scene.narration);
@@ -230,7 +234,7 @@ function timedLines({ scenes, lines, words, onScreen = false }) {
       const text = caption?.text ?? said[k];
       if (!text) return [];
       const heard = words.filter((w) => w.start >= l.start - 0.05 && w.start <= l.end + 0.05);
-      const shown = caption?.hide ? [] : timeLine(text, caption ? { ...l, unsaid: caption.unsaid } : l, heard);
+      const shown = caption?.hide ? [] : closed(timeLine(text, caption ? { ...l, unsaid: caption.unsaid } : l, heard));
       return [{ start: l.start, end: l.end, words: shown, changed: Boolean(caption), ...(onScreen && l.shift ? { shift: l.shift } : {}) }];
     });
   });
