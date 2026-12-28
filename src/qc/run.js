@@ -32,6 +32,7 @@ import { usesAiClips } from '../content/line-facts.js';
 import { stockCredit } from '../media/stock.js';
 import { laneOf, mediaMetricChecks } from './media-metrics.js';
 import { overWordsCheck } from './over-words.js';
+import { effectsMissingCheck } from './effects-missing.js';
 import { ownWordsOf, unheardCheck } from './own-words.js';
 import { promisedSeconds } from '../core/series-promise.js';
 
@@ -178,6 +179,8 @@ export async function runQc({ db, settings, contentId, log = () => {}, recheck =
   if (unheard) checks.push(unheard);
   const overWords = overWordsCheck({ db, settings, version, render });
   if (overWords) checks.push(overWords);
+  const lostEffects = effectsMissingCheck(pkg, parseJson(render.timings_json, {}));
+  if (lostEffects) checks.push(lostEffects);
   // Motion, changes, black frames, peak and first change, judged by the lane of the video. Hints only: never a fail.
   checks.push(...(await mediaMetricChecks({ render, lane: laneOf({ timings: parseJson(render.timings_json, {}), recorded }), log })));
   // Narration heard vs script: compares each selected take's Whisper transcript

@@ -12,7 +12,9 @@ export const at = (t) => `${Math.floor(Number(t) / 60)}:${String(Math.floor(Numb
 const many = (n, one, more) => `${n} ${Number(n) === 1 ? one : more}`;
 const cap = (text) => `${text.slice(0, 1).toUpperCase()}${text.slice(1)}`;
 /** The server's first sentences as they are: only for the checks whose words are written for him (own-words.js, over-words.js, …). */
-const own = (detail) => String(detail ?? '').trim();
+const own = (detail) => String(detail ?? '').trim()
+  .replace(/(\d+(?:\.\d+)?) s to (\d+(?:\.\d+)?) s\b/g, (_, from, to) => `${at(from)} to ${at(to)}`)
+  .replace(/\bat (\d+(?:\.\d+)?) s\b/g, (_, t) => `at ${at(t)}`);
 const OWN = [[/^[\s\S]+$/, (m) => own(m[0])]];
 
 const MOVES = 'A cut, a zoom or a picture there keeps people watching.';
@@ -70,6 +72,8 @@ export const REASONS = Object.freeze({
     'A caption does not fit on the screen.',
   ],
   'captions.followed': OWN,
+  'captions.long': OWN,
+  'captions.gaps': OWN,
   'captions.face_clearance': [
     [/^Captions stand over your face/, (m) => own(m.input)],
     [/^(\d+) caption\(s\) overlapped/, (m) => `${many(m[1], 'caption stands', 'captions stand')} over your mouth or your face.`],
@@ -125,6 +129,7 @@ export const REASONS = Object.freeze({
     'Look at the light and listen to the sound.',
   ],
   'recording.unheard': OWN,
+  'effects.missing': OWN,
   // The opening
   'hook.matches': [[/promises "([^"]+)"/, (m) => `The start promises ${m[1]}, and no list of ${m[1]} comes.`], 'The first part starts with other words than the chosen first line.'],
   'hook.formula': [

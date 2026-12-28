@@ -7,7 +7,7 @@ import { placesIn } from './jump.model.js';
 const PUBLISHED_WORDS = new Set(['title.keyword', 'metadata.limits', 'instagram.caption_hashtags', 'youtube.chapters', 'content.links', 'disclosure.stock']);
 // On his recording: what he can cut, hide, move or hear on Edit. `0` = it is about the start of the video.
 const EDIT = Object.freeze({
-  'recording.unheard': null, 'edit.over_words': null, 'captions.followed': null, 'captions.fit': null, 'captions.face_clearance': null,
+  'recording.unheard': null, 'edit.over_words': null, 'effects.missing': null, 'captions.long': null, 'captions.gaps': null, 'captions.followed': null, 'captions.fit': null, 'captions.face_clearance': null,
   'audio.silence': null, 'critic.word_ends': null, 'critic.story': null, 'critic.static_stretch': null, 'critic.transitions': null, 'cuts.frames': null, 'quality.numbers': null,
   'series.length': null, 'video.duration': null, 'hook.rehook': 6, 'hook.length': 0, 'critic.first_word': 0, 'critic.first_frame_motion': 0,
 });

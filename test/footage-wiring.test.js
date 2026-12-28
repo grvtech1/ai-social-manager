@@ -24,6 +24,7 @@ import { renderFootageParts } from '../src/media/footage-render.js';
 import { locateBrowser } from '../src/media/cdp.js';
 import { runQc } from '../src/qc/run.js';
 import { assertBt709 } from './colour-helpers.js';
+import { reasonText } from '../public/v5/strings/check-reasons.js';
 
 const noFfmpeg = !ffmpegVersion() && 'FFmpeg not installed';
 const PERSON = path.join(import.meta.dirname, 'fixtures', 'fake-rvm-person-worker.mjs');
@@ -163,10 +164,19 @@ test('a word on the wall of his own recording is planned: the render measures hi
 });
 
 test('a video is still made, without its effects, when the picture cannot be put together with them', { skip: noFfmpeg, timeout: 380_000 }, async () => {
-  const made = await render(await video('broken', [{ effect: 'zoom', scene: 3, first: 2 }]), { broken: true });
+  const his = await video('broken', [{ effect: 'zoom', scene: 3, first: 2 }]);
+  const made = await render(his, { broken: true });
   assert.ok(fs.existsSync(made.file));
   assert.deepEqual(made.notes.map((n) => [n.effect, n.drawn]), [['zoom', false]]);
   assert.match(made.notes[0].message, /could not be put together/);
+  // and he reads it on Check: which effect, where, and why, with the captions filed beside it
+  const { checks } = await runQc({ db: his.db, settings: his.settings, contentId: his.item.id });
+  const lost = checks.find((c) => c.id === 'effects.missing');
+  assert.equal(lost.status, 'warn');
+  assert.match(reasonText(lost), /^Your zoom in at 0:05 is not in the video: the video could not be put together with this effect, so it was left out\.$/);
+  const filed = JSON.parse(his.db.get('SELECT timings_json FROM renders WHERE content_id = ?', his.item.id).timings_json).captionTimes;
+  assert.deepEqual(filed.shown.map(([, , text]) => text).join(' ').replace(/\s+/g, ' ').split(' ').length, WORDS.length, JSON.stringify(filed));
+  assert.deepEqual(filed.off, []);
 });
 
 test('a page an effect brings with it: the close-up is drawn where there is no page, and the privacy check asks for your look', { skip: noFfmpeg, timeout: 380_000 }, async () => {
