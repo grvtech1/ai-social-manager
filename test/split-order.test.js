@@ -14,6 +14,7 @@ import { pageFrameFor } from '../src/media/page-motion.js';
 import { createMotionCard } from '../src/media/motion-cards.js';
 import { styleOfSettings } from '../src/media/card-style.js';
 import { composeFace, splitLift, stackSplit, SLIDE } from '../src/media/split.js';
+import { visualSchema } from '../src/content/package-schema.js';
 import { ffmpeg, ffmpegVersion } from '../src/media/ffmpeg.js';
 import { applyPresenter } from '../src/content/presenter.js';
 import { defaultSettings, freshDb, settingsFor } from './helpers.js';
@@ -67,19 +68,20 @@ function halvesWith(cards, rows, { scan = { width: 1080, height: 1920 }, setting
     scenes: [...cards.map((visual, i) => ({ id: `s${i}`, visual })), ...motion.map((m, i) => ({ id: `m${i}`, visual: CARDS.title, broll: { kind: 'motion', motion: m } }))] });
 }
 const words = (n) => 'Paste your notes and ask for the three main points in simple words'.split(' ').slice(0, n).join(' ');
-const sides = { left: { title: 'Before', items: [words(5), words(6), words(4)] }, right: { title: 'After', items: [words(5), words(6), words(4)] } };
+const sides = { leftLabel: 'Before', leftText: `${words(13)}. ${words(9)}`, rightLabel: 'After', rightText: `${words(13)}. ${words(9)}` };
 const CARDS = {
-  title: { type: 'title', title: 'How AI reads your text', kicker: 'Basics' },
+  title: { type: 'title', headline: 'How AI reads your text', kicker: 'Basics' },
   bullets: { type: 'bullets', heading: 'What to do now', items: [words(8), words(9), words(7), words(8)] },
   flow: { type: 'flow', heading: 'How it works', steps: [words(4), words(5), words(3), words(4)] },
   compare: { type: 'compare', heading: 'Old and new', ...sides },
-  prompt: { type: 'prompt', heading: 'Say this', prompt: `${words(13)}. ${words(13)}. ${words(13)}` },
+  prompt: { type: 'prompt', label: 'Say this', text: `${words(13)}. ${words(13)}. ${words(13)}` },
 };
 
 test('the clip on top and a close head: a card that fitted before still fits, and his head gets the room that is left', () => {
   const settings = defaultSettings();
   const fits = (visual, frame) => sceneSvg({ visual, settings, frame }).overflow.length === 0;
   const table = {};
+  for (const [name, card] of Object.entries(CARDS)) assert.deepEqual(visualSchema.parse(card), card, `${name}: a card as the app has it`);
   for (const rows of [500, 585, 624, 650, 700, 748, 900]) {
     const bare = halvesWith([], rows).seamY;
     for (const [name, card] of Object.entries(CARDS)) {
@@ -92,10 +94,10 @@ test('the clip on top and a close head: a card that fitted before still fits, an
     }
   }
   assert.equal(halvesWith([CARDS.title, CARDS.prompt], 585).seamY, halvesWith([], 585).seamY, 'cards with room: his whole head');
-  // title, bullets, flow, compare, prompt
+  // title, bullets, flow, compare, prompt: as the rule before cardFits had them, which drew each card
   assert.deepEqual(table, {
-    500: [926, 926, 926, 926, 926], 585: [840, 840, 850, 840, 840], 624: [802, 802, 852, 812, 802], 650: [776, 806, 856, 816, 776],
-    700: [726, 806, 856, 816, 726], 748: [712, 802, 852, 812, 712], 900: [712, 802, 852, 812, 712],
+    500: [926, 926, 926, 976, 926], 585: [840, 840, 850, 970, 840], 624: [802, 802, 852, 972, 802], 650: [776, 806, 856, 976, 806],
+    700: [726, 806, 856, 976, 806], 748: [712, 802, 852, 972, 802], 900: [712, 802, 852, 972, 802],
   });
 });
 
