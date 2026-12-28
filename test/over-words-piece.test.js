@@ -165,9 +165,9 @@ test('as a print: he is the same picture beside it, in step, and the file hangs 
 });
 
 /** His whole picture, as the presenter encode makes it: here plain green, with a made-up head (one block) if its rows are given. */
-async function himself(dir, seconds, head = null) {
+async function himself(dir, seconds, head = null, wall = GREEN) {
   const [hair, chin] = head ?? [0, 0];
-  const pic = await svg(dir, 'him.png', 1080, 1920, `<rect width="1080" height="1920" fill="rgb(${GREEN})"/><rect x="340" y="${hair}" width="400" height="${chin - hair}" fill="rgb(${HEAD})"/>`);
+  const pic = await svg(dir, 'him.png', 1080, 1920, `<rect width="1080" height="1920" fill="rgb(${wall})"/><rect x="340" y="${hair}" width="400" height="${chin - hair}" fill="rgb(${HEAD})"/>`);
   const him = path.join(dir, 'him.mp4');
   await ffmpeg(['-loop', '1', '-i', pic, '-t', String(seconds), '-r', '30', '-vf', 'scale=out_range=tv:out_color_matrix=bt709,format=yuv420p', '-c:v', 'libx264', '-preset', 'superfast', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', him]);
   return him;
@@ -215,6 +215,23 @@ test('above him, a head that comes very close: the video is made, and he fills h
     const head = [300, 300 + rows];
     const out = await piece(dir, { file, place: 'above', him: await himself(dir, 1, head), half: halfOf(settings, { hairAt: head[0], neckAt: head[1] }) });
     near(await shown(out, PHONE, 30, 1916), `${rows} rows: the last row`, GREEN, 8);
+  }
+});
+
+test('above him, a head that makes him smaller: the wall at his sides has its own colour in every column', { skip }, async (t) => {
+  const dir = folder(t);
+  const wall = [196, 158, 117];
+  const file = await svg(dir, 'file.png', 1920, 1080, `<rect width="1920" height="1080" fill="rgb(${RED})"/>`);
+  // rows of his head: he gets smaller by a few columns from about 726 on; the last ones leave wider sides
+  for (const rows of [715, 718, 722, 726, 727, 728, 731, 735, 740, 742, 771, 1120, 1132]) {
+    const head = [300, 300 + rows];
+    const out = await piece(dir, { file, place: 'above', him: await himself(dir, 1, head, wall), half: halfOf(settings, { hairAt: head[0], neckAt: head[1] }) });
+    const reader = frameReader(out, { first: 5, count: 1, width: 1080, height: 1920 });
+    const picture = await reader.next();
+    await reader.stop();
+    const off = (x) => Math.max(...wall.map((c, i) => Math.abs(picture[4 * (1800 * 1080 + x) + i] - c)));
+    const wrong = Array.from({ length: 1080 }, (_, x) => x).filter((x) => (x < 300 || x > 780) && off(x) > 5);
+    assert.deepEqual(wrong.map((x) => `${x}: ${off(x)}`).slice(0, 12), [], `${rows} rows`);
   }
 });
 

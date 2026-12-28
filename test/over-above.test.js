@@ -4,7 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultSettings } from './helpers.js';
 import { halfOf } from '../src/media/over-captions.js';
-import { boxAbove, fillAbove, holdOf, seamFor, slideAt, SLIDE } from '../public/v5/features/edit/over.shape.js';
+import { boxAbove, fillAbove, holdOf, seamFor, sizeAt, slideAt, SLIDE } from '../public/v5/features/edit/over.shape.js';
+import { himBelow } from '../public/v5/features/edit/over.stage.model.js';
 
 const settings = defaultSettings();
 const LINE = 1920 - settings.production.safeArea.bottom; // the platform's own caption begins here
@@ -29,6 +30,10 @@ test('his whole head stands under the file with air over it, the caption touches
       assert.ok(at.y <= at.seam && at.y + at.scale * 1920 >= 1920 - 1e-6, `his picture fills his part: ${name}`);
       assert.ok(at.seam <= 1100, `never lower than the half picture of a script video: ${name}`);
       assert.equal(at.seam % 2 + at.y % 2, 0);
+      const { side, w, h } = sizeAt(at.scale);
+      const player = himBelow({ vw: 1080, vh: 1920 }, {}, at);
+      assert.ok(side % 2 === 0 && w + 2 * side === 1080 && at.y + h >= 1920, `whole columns, the same number of them at both sides: ${name}`);
+      assert.deepEqual([player.x, player.w, player.h], [side, w, h], 'the player shows him in the same rows and columns');
     }
   }
 });

@@ -61,6 +61,14 @@ export function seamFor({ hair, chin, line, lowest, cap, top }, { iw, ih }) {
   return { seam, up: seam - cap, captionBottom: seam - 8, scale, y: even(within(seam + air - scale * hair, H * (1 - scale), seam)) };
 }
 
+/** His picture at `scale` in whole columns, and the free ones at each side of it: an even number, or his wall gets other colours there. */
+export function sizeAt(scale) {
+  const side = 2 * Math.round((W * (1 - scale)) / 4);
+  return { side, w: W - 2 * side, h: even(H * scale) };
+}
+/** From so many free columns on the wall in them is soft; a narrower strip is only mirrored. */
+export const SOFT_SIDE = 12;
+
 /** Where a file that is shown whole stands in the `up` rows above the caption: at the width of the video if it can, right over the caption. */
 export function boxAbove({ iw, ih }, up) {
   const h = even(Math.min((W * ih) / iw, up - 2 * MARGIN));

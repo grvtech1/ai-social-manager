@@ -6,7 +6,7 @@
 // A clip plays as it is and holds its last picture when it is shorter than the words. A picture grows very slowly.
 import fs from 'node:fs';
 import path from 'node:path';
-import { BAR, boxAbove, COS, EDGE, fillAbove, fillOf, GROW, PAPER, PRINT_FOCUS, printOf, seamFor, SIN, SLIDE, TURN, WASH } from '../../public/v5/features/edit/over.shape.js';
+import { BAR, boxAbove, COS, EDGE, fillAbove, fillOf, GROW, PAPER, PRINT_FOCUS, printOf, seamFor, SIN, sizeAt, SLIDE, SOFT_SIDE, TURN, WASH } from '../../public/v5/features/edit/over.shape.js';
 import { invalid } from '../core/errors.js';
 import { BT709, readColours, TO_BT709 } from './encoder.js';
 import { ffmpeg, locateFfmpeg, probe, runBinary } from './ffmpeg.js';
@@ -86,11 +86,11 @@ function startOf(probed, from) {
 
 /** His whole picture at `scale` in the middle of the video's width; the rows of wall that are free at its sides then are mirrored out, softly. */
 function smaller(scale) {
-  const [w, h] = [even(W * scale), even(H * scale)];
-  const side = (W - w) / 2;
+  const { side, w, h } = sizeAt(scale);
   if (!side) return '';
   const part = side + 8;
-  return `,scale=${w}:${h},pad=${W}:${h}:${side}:0,fillborders=left=${side}:right=${side}:mode=mirror,split=3[mid][l0][r0];[l0]crop=${part}:${h}:0:0,gblur=14[l];[r0]crop=${part}:${h}:${W - part}:0,gblur=14[r];`
+  const mirrored = `,scale=${w}:${h},pad=${W}:${h}:${side}:0,fillborders=left=${side}:right=${side}:mode=mirror`;
+  return side < SOFT_SIDE ? mirrored : `${mirrored},split=3[mid][l0][r0];[l0]crop=${part}:${h}:0:0,gblur=14[l];[r0]crop=${part}:${h}:${W - part}:0,gblur=14[r];`
     + `[mid][l]overlay=0:0[ml];[ml][r]overlay=${W - part}:0`;
 }
 

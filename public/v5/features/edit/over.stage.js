@@ -5,7 +5,7 @@
 // plan: { list (shownOver), lay (GET .../editor/over), outputAt(take time) }. box: the player; video: his recording in it.
 import { pictureOf } from './over.model.js';
 import { clipTime, grownAt, H, himBelow, nearest, pictureIn, slideIn, standingAt, W } from './over.stage.model.js';
-import { BAR, boxAbove, EDGE, fillAbove, fillOf, PAPER, PRINT_FOCUS, printOf, seamFor, TURN, WASH } from './over.shape.js';
+import { BAR, boxAbove, EDGE, fillAbove, fillOf, PAPER, PRINT_FOCUS, printOf, seamFor, SOFT_SIDE, TURN, WASH } from './over.shape.js';
 
 const SCALE = 0.5; // the canvas is half the size of the video
 const DRIFT = 0.12; // s: a clip that is further off than this is put right while it plays
@@ -112,7 +112,7 @@ export function createOverStage({ box, video, onRead = () => {}, onReady = () =>
     ctx.rect(0, top, W, H - top);
     ctx.clip();
     if (x > 0) {
-      ctx.filter = `blur(${14 * SCALE}px)`; // over-piece.js smaller
+      if (x >= SOFT_SIDE) ctx.filter = `blur(${14 * SCALE}px)`; // over-piece.js smaller
       him(x, y, -1, 1);
       him(W + w - x, y, -1, 1);
       ctx.filter = 'none';
