@@ -12,12 +12,11 @@ import { faceCaptionZone } from '../media/face-caption-zone.js';
 import { lookOf } from '../media/look.js';
 
 const RECENT = 8;
-const FRAME = { iw: 1080, ih: 1920 }; // his takes are joined at the size of the video
 const cutOut = (pkg) => pkg.presenter?.background === 'studio' || lookOf(pkg) === 'depth';
 
 /** His hair and the lowest row of his chin in his place, and the bottom safe area of captions under it; null when nobody measured his head. */
 function inHisPlace(settings, pkg, his) {
-  const place = his.at(FRAME);
+  const place = his.at();
   if (!place.measured) return null;
   const edited = withEditSettings(settings, pkg);
   const faceBottom = chinAt(place, edited.presenter.jumpZoom ? JUMP_ZOOM : 0);

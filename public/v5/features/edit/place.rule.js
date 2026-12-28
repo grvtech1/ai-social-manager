@@ -11,6 +11,15 @@ const HIGH_FACE = 0.3; // hair under the platform's icons brings his face down t
 const HAIR_OVER_FACE = 330; // where his hair is taken to be, over the middle of his face, while nobody measured it
 /** Between his hair and what stands above it. */
 export const HAIR_GAP = 30;
+/** Between his eyes and the middle of his face, as a share of the frame, while nobody measured his outline. */
+export const EYES_OVER_FACE = 0.05;
+const HAIR_MARGIN = 24; // rows over his hair that are not mirrored into the wall above him: loose hair, a small nod
+const LEAST_ROWS = 16; // of a head cut by the top edge
+/**
+ * His wall above his picture gets softer in two steps, [blur in px, where in the gap it begins, where it is complete] (0 at his picture, 1 at the top of the frame):
+ * one strong blur alone leaves sharp edges shining through it.
+ */
+export const WALL_SOFTER = Object.freeze([[10, 0.02, 0.4], [36, 0.3, 0.95]]);
 /** What a video plans above him: cards, its opening title, his cut-out (the title can stand behind his head), and the row his hair has to stay under. */
 export const NOTHING_ABOVE = Object.freeze({ cards: false, title: false, cutOut: false, hair: 0 });
 
@@ -79,6 +88,15 @@ export function placeOf({ settings, pkg, known: { above, head }, size, cutOut = 
   const faceY = framedBy(settings, pkg, face);
   return { ...hisPlace({ ...size, focusY: faceY, face, above: { ...above, cutOut }, safeTop: settings.production.safeArea.top }), faceY };
 }
+
+/** How many rows of his picture (not moved yet) go on upwards as his wall when his hair begins at row `hair`, and how often they are repeated for `shift` rows. */
+export function wallRows(shift, hair) {
+  const rows = Math.min(shift, Math.max(LEAST_ROWS, 2 * Math.round((hair - HAIR_MARGIN) / 2)));
+  return { rows, times: Math.ceil(shift / rows) };
+}
+
+/** How much of the blurred copy of a step lies on the wall at `up` (0 at his picture, 1 at the top of the frame). */
+export const softAt = ([, begins, whole], up) => { const u = Math.min(1, Math.max(0, (up - begins) / (whole - begins))); return u * u * (3 - 2 * u); };
 
 /** The lowest row his chin reaches in a place that was measured. `punch`: how much the punch-in grows his picture round his face (0: it does not). */
 export const chinAt = (place, punch) => Math.round(place.neckAt + punch * (place.neckAt - place.faceAt * H));

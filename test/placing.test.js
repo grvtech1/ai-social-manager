@@ -23,6 +23,9 @@ test('his head comes from the parts of the takes the video is made of, before an
   const draft = headIn(db, video({}, both));
   assert.deepEqual(draft, { faceY: 0.47, headTop: 0.317, neck: 0.619 }, 'the lower chin is that of the second take');
   assert.deepEqual(headIn(db, video({ assetId: 'joined' }, both)), draft, 'the player before the join and the video after it');
+  const line = (takeId, status = 'kept') => ({ id: `p1:${takeId}`, sceneId: 'p1', takeId, status, start: 0, end: 9 });
+  const byLines = { takePlan: { ...plan(['take_c', 0, 4]).takePlan, lines: [line('take_a'), line('take_b', 'cut')] } };
+  assert.equal(headIn(db, video({}, byLines)).neck, 0.569, 'the sentences he kept say which takes are in it');
   assert.equal(headIn(db, video({}, plan(['take_a', 2, 9], ['take_c', 0, 4]))), null);
   assert.equal(headIn(db, video()), null, 'nothing recorded yet');
 });

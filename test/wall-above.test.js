@@ -9,7 +9,7 @@ import { freshDb, settingsFor } from './helpers.js';
 import { ffmpeg, ffmpegVersion } from '../src/media/ffmpeg.js';
 import { coverFaceSvg, svgToPng } from '../src/media/slides.js';
 import { encodePresenter, JUMP_ZOOM } from '../src/media/split.js';
-import { wallRows } from '../src/media/wall-above.js';
+import { wallRows } from '../public/v5/features/edit/place.rule.js';
 
 const [W, H] = [1080, 1920];
 const HAIR = 520;

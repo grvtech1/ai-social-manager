@@ -11,7 +11,14 @@ import { headOver, scanTakeFace } from './take-face.js';
 
 const rowOf = (db, id) => (id ? db.get('SELECT * FROM assets WHERE id = ?', id) : null);
 const notesOf = (row) => parseJson(row?.meta_json, null) ?? {};
+const JOINED = Object.freeze({ iw: 1080, ih: 1920 }); // his takes are joined at the size of the video
 const SPARSE = Object.freeze({ rate: 0.5, maxSeconds: 120, timeoutMs: 3 * 60_000 }); // one picture every two seconds says where he sits
+
+/** The parts of his takes a plan puts into the video: the sentences he kept, else its points. */
+function partsOf({ lines = [], points = [] } = {}) {
+  const kept = lines.filter((line) => line.status === 'kept');
+  return (kept.length ? kept : points).filter((part) => part.takeId);
+}
 
 /**
  * His head in what the video shows of him { faceY, headTop, neck } (take-face.js headOver), or null when nobody measured it: over the parts of the takes his
@@ -20,7 +27,7 @@ const SPARSE = Object.freeze({ rate: 0.5, maxSeconds: 120, timeoutMs: 3 * 60_000
 export function headIn(db, pkg, clip = rowOf(db, pkg.presenter?.assetId)) {
   const notes = notesOf(clip);
   if (notes.head) return notes.head;
-  const parts = clip && !notes.joinedFrom ? [] : (pkg.takePlan?.points ?? []).filter((p) => p.takeId);
+  const parts = clip && !notes.joinedFrom ? [] : partsOf(pkg.takePlan);
   if (parts.length) return headOver(parts.map((p) => ({ scan: notesOf(rowOf(db, p.takeId)).takeFace, start: p.start, end: p.end })));
   return headOver([{ scan: notes.takeFace, start: 0, end: Infinity }]);
 }
@@ -45,11 +52,11 @@ const inside = (head, bars) => (bars && head ? Object.fromEntries(Object.entries
 
 /**
  * { above: what the whole video plans above him (place.rule.js NOTHING_ABOVE), head, at(size, { cutOut, bars }) }: at() is his place for his picture of
- * iw x ih, with `faceY`, the height of that picture he is framed by.
+ * iw x ih (his joined takes), with `faceY`, the height of that picture he is framed by. `print`: as if a print of his stood above him.
  */
-export function placing({ db, settings, version, pkg }) {
+export function placing({ db, settings, version, pkg, print }) {
   const cards = insertDrawState({ db, settings, version, pkg, clip: null }) !== null || layoutAwareApprovedKey(db, version.id, true) !== null;
-  const above = { ...aboveHim({ db, settings, pkg, cards }), cutOut: willCutOut(pkg) };
+  const above = { ...aboveHim({ db, settings, pkg, cards, print }), cutOut: willCutOut(pkg) };
   const head = headIn(db, pkg);
-  return { above, head, at: (size, { cutOut, bars = null } = {}) => placeOf({ settings, pkg, known: { above, head: inside(head, bars) }, size, cutOut }) };
+  return { above, head, at: (size = JOINED, { cutOut, bars = null } = {}) => placeOf({ settings, pkg, known: { above, head: inside(head, bars) }, size, cutOut }) };
 }

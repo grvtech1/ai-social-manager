@@ -9,6 +9,7 @@ import { paths } from '../src/config.js';
 import { OVER_PAGE } from '../src/content/over-files.js';
 import { fileHere, PLACE_WORDS } from '../src/content/over-words.js';
 import { CARD_STYLE_IDS, cardStyle } from '../src/media/card-style.js';
+import { forScreen } from '../src/content/caption-anchor-context.js';
 import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { ffmpeg } from '../src/media/ffmpeg.js';
 import { SCREEN_ANALYSIS_VERSION } from '../src/media/screen-analyze.js';
@@ -17,7 +18,7 @@ import { createRouter } from '../src/web/http.js';
 import { registerOverWords } from '../src/web/api-over-words.js';
 import { call, contentRouter } from './files-fixture.js';
 import { skipUnlessFfmpeg } from './insert-trace-fixture.js';
-import { addFile, fileRender, over, overInsert, overWorld, setOver } from './over-words-fixture.js';
+import { addFile, over, overInsert, overWorld, setOver } from './over-words-fixture.js';
 
 const router = (w) => {
   const r = createRouter();
@@ -30,6 +31,8 @@ const ask = async (w, query = '') => {
   return reply.data;
 };
 const ids = (list) => list.map((f) => f.id);
+/** The scan the app keeps with his takes: his face in them, `h` of the height from hairline to chin. */
+const sits = (w, cy, h) => w.db.run("UPDATE assets SET meta_json = json_set(meta_json, '$.takeFace', json(?)) WHERE id IN ('tk_a', 'tk_b')", JSON.stringify({ fps: 2, rows: Array.from({ length: 48 }, (_, i) => [i / 2, 0.05, 0, 0.3, 100, 0.5, cy, h, 1]) }));
 
 test('his clips and pictures of this video and of the library, newest first; no other kind, no other video, none that is gone', async () => {
   const w = overWorld();
@@ -116,24 +119,38 @@ test('the small label on a file has the ink of this video\'s cards, as the finis
 test('where it can stand: the measures of this video, and no print when there is no space above his head', async () => {
   const w = overWorld();
   const usual = await ask(w);
-  assert.deepEqual(usual.places.map((p) => [p.key, p.why ?? null]), [['full', null], ['above', null], ['print', null]]);
+  assert.deepEqual(usual.places.map((p) => [p.key, p.why ?? null]), [['full', null], ['above', null], ['print', null]], 'nobody measured his head yet');
   assert.deepEqual([usual.lay.half.presH, usual.lay.half.clipH, usual.lay.half.seamY], [820, 1100, 1100]);
   assert.deepEqual([usual.lay.zone.x, usual.lay.zone.w], [72, 936]);
   assert.deepEqual(usual.lay.corner, { x: w.settings.production.safeArea.left, y: w.settings.production.safeArea.top + 24 });
   assert.equal(usual.lay.faceY, w.settings.presenter.focusY);
-  fileRender(w, { presenter: { faceY: 0.41, headTopY: 560 } });
+  // his hair at row 622: there is space for a print, and he stays where he filmed himself
+  sits(w, 0.46, 0.16);
+  const low = await ask(w);
+  assert.deepEqual([low.lay.faceY, low.lay.shift, low.lay.zone.y, low.lay.zone.y + low.lay.zone.h], [0.46, 0, 260, 622 - 30]);
+  // at row 487 he comes down as far as a print of 300 px needs, and it ends above his hair there
+  sits(w, 0.4, 0.172);
   const high = await ask(w);
-  assert.equal(high.lay.faceY, 0.41);
-  assert.equal(high.lay.zone.y + high.lay.zone.h, 530, 'it ends above his head');
-  assert.match(high.places.find((p) => p.key === 'print').why, /space above your head/);
-  // the video moves a high face down; the player shows the recording: there the space ends that much higher, over his head
-  const px = Math.round((0.56 - w.settings.presenter.focusY) * 1920);
-  assert.equal(px, 307);
-  const down = usual.lay.zone.y + usual.lay.zone.h;
-  assert.ok(Math.abs(down - (0.56 * 1920 - 330 - 30 - px)) <= 2 && usual.lay.zone.y === 40, `it ends at ${down}`);
-  fileRender(w, { presenter: { faceY: 0.56, faceYInTake: 0.46, headTopY: 700 } });
-  const studio = await ask(w);
-  assert.deepEqual([studio.lay.faceY, studio.lay.zone.y + studio.lay.zone.h], [0.46, 670 - 192], 'moved down in the studio: the same');
+  assert.deepEqual([high.lay.shift, high.lay.zone.h], [102, 300]);
+  assert.equal(high.places.find((p) => p.key === 'print').why, undefined);
+  // a face that fills the picture leaves none, however far he comes down
+  sits(w, 0.45, 0.42);
+  assert.match((await ask(w)).places.find((p) => p.key === 'print').why, /space above your head/);
+});
+
+test('the draft says where the finished video has him, for the player; not for a video that is not built round his face', () => {
+  const placeOf = (w) => forScreen(w.db, w.item.id, getEditorDraft(w.db, w.item.id)).hisPlace;
+  const w = overWorld();
+  sits(w, 0.46, 0.16);
+  const own = placeOf(w);
+  assert.deepEqual([own.shift, own.faceAt, own.hairAt, own.measured], [0, 0.46, 622, true]);
+  const { rev } = getEditorDraft(w.db, w.item.id);
+  commandEditorDraft(w.db, w.item.id, rev, setOver(12, 16, over('ast_pic', { place: 'print' })), {});
+  sits(w, 0.4, 0.172);
+  assert.equal(placeOf(w).shift, 102, 'he comes down for the print');
+  const half = (pkg) => ({ ...pkg, scenes: pkg.scenes.map((s, i) => ({ ...s, layout: i ? 'split' : 'face' })) });
+  assert.equal(placeOf(overWorld({ change: half })).shift, 308, 'half screens with cards: the place that look was made for (0.56 - 0.4 of the height)');
+  assert.equal(placeOf(overWorld({ layout: 'split' })), null);
 });
 
 test('a still of his screen shows what the video shows: the copy without the hidden parts, never the recording itself', { skip: skipUnlessFfmpeg() }, async () => {

@@ -30,15 +30,15 @@ function leastZone(scene, w) {
 
 /**
  * { cards, title, hair, zone }: whether cards lie above him (`cards`: some that its points do not name), whether it opens with a title, the row his hair has to
- * stay under for the title, the pop-ups and his prints at their smallest (0: nothing is there), and the height the pop-ups and prints need.
+ * stay under for the title, the pop-ups and his prints at their smallest (0: nothing is there), and the height the pop-ups and prints need. `print`: whether a print
+ * of his stands there.
  */
-export function aboveHim({ db, settings, pkg, cards = false }) {
+export function aboveHim({ db, settings, pkg, cards = false, print = fileInserts(pkg).some((insert) => insert.file.place === 'print') }) {
   const layouts = sceneLayouts(db, settings, pkg);
   const over = pkg.scenes.map((scene, i) => overPoint(db, scene, i, layouts[i]));
   const box = insertCardBox({ safeTop: settings.production.safeArea.top, headTopY: 0 });
   const title = over.includes('title');
-  const print = fileInserts(pkg).some((insert) => insert.file.place === 'print') ? PRINT_ROOM : 0;
-  const zone = Math.max(print, ...pkg.scenes.filter((_, i) => over[i] === 'beats').map((scene) => leastZone(scene, box.w)));
+  const zone = Math.max(print ? PRINT_ROOM : 0, ...pkg.scenes.filter((_, i) => over[i] === 'beats').map((scene) => leastZone(scene, box.w)));
   const hair = Math.max(
     title ? hookBoxSvg(hookLineOf(pkg), 0).h - hookRoom(settings, 0) : 0,
     zone ? box.y + zone + HAIR_GAP : 0,
