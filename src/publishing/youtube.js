@@ -4,7 +4,7 @@
 // Nov 2, 2026: unverified-project private lock removed (videos.insert no longer defaults to private).
 // Nov 3, 2026: thumbnails.set now works for Shorts — call only after processingStatus=succeeded.
 import fs from 'node:fs';
-import { request, form, retryableStatus, madeSince } from './http.js';
+import { request, form, givenNumber, retryableStatus, madeSince } from './http.js';
 import { getAccount, saveAccount } from './oauth.js';
 import { IntegrationError, MissingRequirementError, AppError } from '../core/errors.js';
 import { sleep } from '../core/util.js';
@@ -282,7 +282,7 @@ export async function youtubeVideoMetrics({ accessToken, videoId, startDate, end
   if (!r.ok) throw apiError(r, 'analytics');
   const headers = (r.json?.columnHeaders ?? []).map((h) => h.name);
   const row = r.json?.rows?.[0];
-  return row ? Object.fromEntries(headers.map((h, i) => [h, Number(row[i])])) : {};
+  return row ? Object.fromEntries(headers.map((h, i) => [h, givenNumber(row[i])]).filter(([, n]) => n !== null)) : {};
 }
 
 export async function youtubeRetention({ accessToken, videoId, startDate, endDate }) {

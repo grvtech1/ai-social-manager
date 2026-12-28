@@ -1,8 +1,10 @@
-// A number Instagram did not give is missing, never 0: in the answer in one piece and in the single ones. Made-up answers.
+// A number a platform did not give is missing, never 0: Instagram (in one answer and in the single ones), Facebook and YouTube. Made-up answers.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb } from './helpers.js';
 import { IG_METRICS, instagramInsights } from '../src/publishing/instagram.js';
+import { facebookReelInsights } from '../src/publishing/facebook.js';
+import { youtubeVideoMetrics } from '../src/publishing/youtube.js';
 import { collectSnapshot } from '../src/analytics/collect.js';
 import { saveAccount } from '../src/publishing/oauth.js';
 
@@ -52,4 +54,19 @@ test('the snapshot keeps no made-up watch time: the page gets the reason instead
   await collectSnapshot({ db, secrets, settings: { publishing: { instagram: { graphVersion: 'v26.0' } } }, postId: 'post_1', label: '24h' });
   assert.deepEqual(db.all('SELECT metric, value FROM metric_observations ORDER BY metric').map((r) => [r.metric, r.value]), [['reach', 200], ['saved', 0]]);
   assert.ok(db.get("SELECT reason FROM metric_unavailable WHERE metric = 'ig_reels_avg_watch_time'").reason);
+});
+
+test('Facebook: null, empty and unreadable are missing with a reason; a real 0 counts', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => answer({ data: [
+    row('fb_reels_total_plays', 0), row('blue_reels_play_count', null), row('fb_reels_replay_count', ''), row('post_video_avg_time_watched', null), row('post_video_view_time', 'n/a'),
+    row('post_video_likes_by_reaction_type', null), row('post_video_social_actions', null), row('post_video_followers', 3),
+  ] }));
+  const { values, unavailable } = await facebookReelInsights({ token: 't', version: 'v26.0', videoId: '1' });
+  assert.deepEqual(values, { views: 0, follows: 3 });
+  for (const name of ['plays', 'replays', 'fb_reels_avg_watch_time', 'fb_reels_view_total_time', 'likes', 'comments', 'shares']) assert.ok(unavailable[name], name);
+});
+
+test('YouTube: a column with null is missing, a real 0 counts', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => answer({ columnHeaders: ['views', 'shares', 'averageViewPercentage'].map((name) => ({ name })), rows: [[120, 0, null]] }));
+  assert.deepEqual(await youtubeVideoMetrics({ accessToken: 't', videoId: 'v', startDate: '2026-12-01', endDate: '2026-12-02' }), { views: 120, shares: 0 });
 });

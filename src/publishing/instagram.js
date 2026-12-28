@@ -3,7 +3,7 @@
 // upload_type=resumable via rupload.facebook.com (no public URL needed), is_ai_generated,
 // 100 API posts / 24h, containers expire after 24h, no native scheduling for Reels.
 import fs from 'node:fs';
-import { request, form, retryableStatus, madeSince } from './http.js';
+import { request, form, givenNumber, retryableStatus, madeSince } from './http.js';
 import { saveAccount } from './oauth.js';
 import { AppError, IntegrationError, MissingRequirementError } from '../core/errors.js';
 import { sleep } from '../core/util.js';
@@ -406,18 +406,11 @@ export async function instagramPublishCarousel({ token, userId, version, imageUr
   return { mediaId: s.mediaId, permalink: media.permalink, timestamp: media.timestamp, state: s, configIssue: s.configIssue ?? null };
 }
 
-/** The number in one metric's answer, a real 0 too; null when it is absent, empty or not a number (Number('') and Number(null) are 0). */
-function insightNumber(d) {
-  const given = d?.values?.[0]?.value ?? d?.total_value?.value;
-  const readable = typeof given === 'number' || (typeof given === 'string' && given.trim() !== '');
-  return readable && Number.isFinite(Number(given)) ? Number(given) : null;
-}
-
 export async function instagramInsights({ token, version, mediaId }) {
   const values = {};
   const unavailable = {};
   const keep = (metric, d) => {
-    const n = insightNumber(d);
+    const n = givenNumber(d?.values?.[0]?.value ?? d?.total_value?.value);
     if (n !== null) values[metric] = n;
   };
   // Ask for all metrics; if the API rejects some, fall back to one-by-one so one bad metric
