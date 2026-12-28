@@ -2,43 +2,58 @@
 // (src/media/captions.js), the player of the Edit screen (cap.cues.js), the sample still and the subtitle files. It looks at the whole text at once and takes
 // the breaks that cost least, instead of filling captions from the left. Pure; how wide a text is comes in from outside.
 
-const set = (text) => new Set(text.split(/\s+/));
+/** The words of patterns: they are matched, never shown. */
+const set = (...lists) => new Set(lists.flatMap((list) => list.source.split('|')));
 
 // The words were counted in the scripts and ideas of this repository. A word may stand in more than one list ("ki", English "in").
 /** Lean on the word before them: no caption starts with one inside a sentence. */
-const BACK = set(`ko ka ki ke ne se mein me pe par tak hi bhi na liye wala wale wali hai hain hoon tha thi hoga hogi honge hua hui hue hota hoti hote raha rahe rahi gaya gaye gayi
-  sakta sakte sakti chahiye chuka chuke chuki
-  को का की के ने से में पे पर तक ही भी ना न लिए वाला वाले वाली है हैं हूँ था थी थे होगा होगी होंगे हुआ हुई हुए होता होती होते रहा रहे रही गया गए गई सकता सकते सकती चाहिए चुका चुके चुकी
-  of to in on at for`);
+const BACK = set(
+  /ko|ka|ki|ke|ne|se|mein|me|pe|par|tak|hi|bhi|na|liye|wala|wale|wali|hai|hain|hoon|tha|thi|hoga|hogi|honge|hua|hui|hue|hota|hoti|hote|raha|rahe|rahi|gaya|gaye|gayi/, // hinglish-ok: matched, never shown
+  /sakta|sakte|sakti|chahiye|chuka|chuke|chuki/, // hinglish-ok: matched, never shown
+  /को|का|की|के|ने|से|में|पे|पर|तक|ही|भी|ना|न|लिए|वाला|वाले|वाली|है|हैं|हूँ|था|थी|थे|होगा|होगी|होंगे|हुआ|हुई|हुए|होता|होती|होते|रहा|रहे|रही|गया|गए|गई|सकता|सकते|सकती|चाहिए|चुका|चुके|चुकी/,
+  /of|to|in|on|at|for/,
+);
 /** Verbs that finish the word before them ("submit kar", "daal diya"); after "ko", "mein" or a comma they are verbs of their own ("website pe | jaata hai"). */
-const HELPS = set(`ho kar karo karna karne karni karta karte karti kiya kiye karke karega karenge karunga kare karein diya diye di do deta dete deti dena dega denge doge
-  liya leta lete leti lena lega lo jaata jaate jaati jaye jayega jayenge
-  हो कर करो करना करने करनी करता करते करती किया किए करके करेगा करेंगे करें दिया दिए दी दो देता देते देती देना देगा देंगे दोगे लिया लेता लेते लेती लेना लो जाता जाते जाती`);
+const HELPS = set(
+  /ho|kar|karo|karna|karne|karni|karta|karte|karti|kiya|kiye|karke|karega|karenge|karunga|kare|karein|diya|diye|di|do|deta|dete|deti|dena|dega|denge|doge/, // hinglish-ok: matched, never shown
+  /liya|leta|lete|leti|lena|lega|lo|jaata|jaate|jaati|jaye|jayega|jayenge/, // hinglish-ok: matched, never shown
+  /हो|कर|करो|करना|करने|करनी|करता|करते|करती|किया|किए|करके|करेगा|करेंगे|करें|दिया|दिए|दी|दो|देता|देते|देती|देना|देगा|देंगे|दोगे|लिया|लेता|लेते|लेती|लेना|लो|जाता|जाते|जाती/,
+);
 /** Words after which a phrase is complete: a break there is a good one. */
-const CLOSES = set(`ko ne se mein me pe par tak hai hain tha thi usko isko unko usne isne unhone usse isse usmein ismein hamein mujhe tumhe aapko
-  को ने से में पे पर तक है हैं था थी थे उसको इसको उनको उसने इसने उन्होंने उससे इससे उसमें इसमें हमें मुझे तुम्हें आपको`);
-const BACK_A_LITTLE = set('from by with into than them me us');
+const CLOSES = set(
+  /ko|ne|se|mein|me|pe|par|tak|hai|hain|tha|thi|usko|isko|unko|usne|isne|unhone|usse|isse|usmein|ismein|hamein|mujhe|tumhe|aapko/, // hinglish-ok: matched, never shown
+  /को|ने|से|में|पे|पर|तक|है|हैं|था|थी|थे|उसको|इसको|उनको|उसने|इसने|उन्होंने|उससे|इससे|उसमें|इसमें|हमें|मुझे|तुम्हें|आपको/,
+);
+const BACK_A_LITTLE = set(/from|by|with|into|than|them|me|us/);
 /** Lean on the word after them: no caption ends with one inside a sentence. */
-const ON = set(`aur ya lekin magar but to toh ki jab agar kyunki taaki jo jis jise ek ye yeh wo woh vo us is in un har koi kisi kuch bina phir
-  apna apne apni mera mere meri tera tere teri tumhara tumhare tumhari aapka aapke aapki hamara hamare hamari uska uske uski iska iske iski unka unke unki inka inke inki jiska jiske jiski
-  और या लेकिन मगर तो कि जब अगर क्योंकि ताकि जो जिस एक ये यह वो वह उस इस इन उन हर कोई किसी कुछ बिना फिर अपना अपने अपनी मेरा मेरे मेरी तुम्हारा तुम्हारे तुम्हारी
-  आपका आपके आपकी हमारा हमारे उसका उसके उसकी इसका इसके इसकी उनका उनके उनकी
-  the a an my your his her its our their this that these those every each any no and or if because of to in on at for from by with into than as
-  about after before between during over through under until without`);
-const NOT = set("nahi nahin mat नहीं मत not don't doesn't didn't isn't can't won't");
-const ON_A_LITTLE = set(`main hum tum aap sirf lagbhag sabhi bahut sabse itna itne itni aisa aise aisi kitna kitne kitni kaun-sa pehla pehli doosra doosri agla agle agli naya naye nayi bada bade badi chhota chhote chhoti
-  lamba lambe lambi asli sahi galat khatarnaak
-  मैं हम तुम आप सिर्फ़ सिर्फ लगभग सभी बहुत सबसे नया नए नई
-  i you we they it he she is are was were can could will would should must may might do does did when while what which who how where so very more most one
-  new old big small long short next last first same other own real free good best whole single exact clear specific important`);
+const ON = set(
+  /aur|ya|lekin|magar|but|to|toh|ki|jab|agar|kyunki|taaki|jo|jis|jise|ek|ye|yeh|wo|woh|vo|us|is|in|un|har|koi|kisi|kuch|bina|phir/, // hinglish-ok: matched, never shown
+  /apna|apne|apni|mera|mere|meri|tera|tere|teri|tumhara|tumhare|tumhari|aapka|aapke|aapki|hamara|hamare|hamari|uska|uske|uski|iska|iske|iski|unka|unke|unki|inka|inke|inki|jiska|jiske|jiski/, // hinglish-ok: matched, never shown
+  /और|या|लेकिन|मगर|तो|कि|जब|अगर|क्योंकि|ताकि|जो|जिस|एक|ये|यह|वो|वह|उस|इस|इन|उन|हर|कोई|किसी|कुछ|बिना|फिर|अपना|अपने|अपनी|मेरा|मेरे|मेरी|तुम्हारा|तुम्हारे|तुम्हारी/,
+  /आपका|आपके|आपकी|हमारा|हमारे|उसका|उसके|उसकी|इसका|इसके|इसकी|उनका|उनके|उनकी/,
+  /the|a|an|my|your|his|her|its|our|their|this|that|these|those|every|each|any|no|and|or|if|because|of|to|in|on|at|for|from|by|with|into|than|as/,
+  /about|after|before|between|during|over|through|under|until|without/,
+);
+const NOT = set(/nahi|nahin|mat|नहीं|मत|not|don't|doesn't|didn't|isn't|can't|won't/); // hinglish-ok: matched, never shown
+const ON_A_LITTLE = set(
+  /main|hum|tum|aap|sirf|lagbhag|sabhi|bahut|sabse|itna|itne|itni|aisa|aise|aisi|kitna|kitne|kitni|kaun-sa|pehla|pehli|doosra|doosri|agla|agle|agli|naya|naye|nayi|bada|bade|badi|chhota|chhote|chhoti/, // hinglish-ok: matched, never shown
+  /lamba|lambe|lambi|asli|sahi|galat|khatarnaak/, // hinglish-ok: matched, never shown
+  /मैं|हम|तुम|आप|सिर्फ़|सिर्फ|लगभग|सभी|बहुत|सबसे|नया|नए|नई/,
+  /i|you|we|they|it|he|she|is|are|was|were|can|could|will|would|should|must|may|might|do|does|did|when|while|what|which|who|how|where|so|very|more|most|one/,
+  /new|old|big|small|long|short|next|last|first|same|other|own|real|free|good|best|whole|single|exact|clear|specific|important/,
+);
 /** Open a new thought: a break before one is a good one. */
-const OPENS = set('aur ya lekin magar but toh jo jab agar kyunki taaki phir और या लेकिन मगर तो जो जब अगर क्योंकि ताकि फिर and or because when while which who so');
-const OF = set('ka ke ki का के की');
+const OPENS = set(/aur|ya|lekin|magar|but|toh|jo|jab|agar|kyunki|taaki|phir|और|या|लेकिन|मगर|तो|जो|जब|अगर|क्योंकि|ताकि|फिर|and|or|because|when|while|which|who|so/); // hinglish-ok: matched, never shown
+const OF = set(/ka|ke|ki|का|के|की/); // hinglish-ok: matched, never shown
 /** "ke baad", "ki taraf", "uske paas": two words that are one. */
-const AFTER_OF = set(`baad liye saath andar paas bina baare beech upar neeche saamne hisaab mutabiq time samay bahar aage peeche taraf wajah zariye alawa jaisa jaise jaisi
-  बाद लिए साथ अंदर पास बिना बारे बीच ऊपर नीचे सामने हिसाब समय बाहर आगे पीछे तरफ वजह ज़रिए`);
-const COUNT = set(`do teen char chaar paanch chhe saat aath nau das bees pachaas sau hazaar lakh crore two three four five six seven eight nine ten hundred thousand million billion
-  दो तीन चार पाँच छह सात आठ नौ दस सौ हज़ार लाख करोड़`);
+const AFTER_OF = set(
+  /baad|liye|saath|andar|paas|bina|baare|beech|upar|neeche|saamne|hisaab|mutabiq|time|samay|bahar|aage|peeche|taraf|wajah|zariye|alawa|jaisa|jaise|jaisi/, // hinglish-ok: matched, never shown
+  /बाद|लिए|साथ|अंदर|पास|बिना|बारे|बीच|ऊपर|नीचे|सामने|हिसाब|समय|बाहर|आगे|पीछे|तरफ|वजह|ज़रिए/,
+);
+const COUNT = set(
+  /do|teen|char|chaar|paanch|chhe|saat|aath|nau|das|bees|pachaas|sau|hazaar|lakh|crore|two|three|four|five|six|seven|eight|nine|ten|hundred|thousand|million|billion/, // hinglish-ok: matched, never shown
+  /दो|तीन|चार|पाँच|छह|सात|आठ|नौ|दस|सौ|हज़ार|लाख|करोड़/,
+);
 
 /** The end of a sentence, by its mark. */
 export const ENDS = /[.!?…।॥]["'’”)\]]*$/;
@@ -101,6 +116,9 @@ function breakCost(words, i) {
 
 /** Nothing but small words that lean on others: all that is left of a sentence he cut ("to."). */
 export const onlyLeans = (texts) => texts.every((text) => ON.has(bare(text)) || BACK.has(bare(text)));
+
+/** A word that names nothing by itself: it leans on another one, or finishes one. */
+export const isSmall = (text) => [BACK, HELPS, BACK_A_LITTLE, ON, NOT, ON_A_LITTLE].some((list) => list.has(bare(text)));
 
 /** Every way to put `words` on `count` lines that are no wider than the room: [[line, ...], ...]. */
 function layouts(words, count, fits) {
