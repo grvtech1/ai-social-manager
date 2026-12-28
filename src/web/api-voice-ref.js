@@ -12,6 +12,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../config.js';
 import { ok, streamToFile, sniffMedia } from './http.js';
+import { partPath } from './upload-part.js';
+import { renameHeld } from '../core/rename-held.js';
 import { invalid } from '../core/errors.js';
 import { newId, nowIso, sha256File, safeFilename } from '../core/util.js';
 import { updateSettings } from '../core/settings.js';
@@ -78,14 +80,15 @@ export function registerVoiceRef(router, ctx) {
 
     const id = newId('ast');
     const file = path.join(paths.uploads, `${id}${ext}`);
+    const part = partPath(id, ext);
     fs.mkdirSync(paths.uploads, { recursive: true });
 
-    await streamToFile(req, file, MAX_BYTES);
+    await streamToFile(req, part, MAX_BYTES);
 
-    const sniffed = sniffMedia(file);
+    const sniffed = sniffMedia(part);
     const expectedSniff = ext === '.wav' ? 'wav' : 'mp3';
     if (sniffed !== expectedSniff) {
-      fs.rmSync(file, { force: true });
+      fs.rmSync(part, { force: true });
       throw invalid('The file content does not match its extension');
     }
 
@@ -101,7 +104,8 @@ export function registerVoiceRef(router, ctx) {
       }
     }
 
-    const sha = await sha256File(file);
+    const sha = await sha256File(part);
+    renameHeld(part, file);
     const createdAt = nowIso();
     // Store the transcript in meta_json so dispatchVoiceRun can read it from the asset directly.
     const metaJson = JSON.stringify({ refText: transcript });

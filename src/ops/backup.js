@@ -48,7 +48,9 @@ function assetMap(dir, snapshot) {
 // Left out of uploads: stock clips are re-downloadable; my-videos holds your own copies of videos
 // kept elsewhere (Home → Meri videos), and the frames made from them.
 const LEFT_OUT = new Set(['stock', 'my-videos']);
-export const keptUpload = (src) => !LEFT_OUT.has(relativeUpload(src)?.split('/')[0]);
+// A file the app is still writing (x.part, x.part.mp4; src/web/upload-part.js): renamed into place when complete, backed up then.
+const IN_PROGRESS = /\.part(\.[a-z0-9]{1,5})?$/i;
+export const keptUpload = (src) => !LEFT_OUT.has(relativeUpload(src)?.split('/')[0]) && !IN_PROGRESS.test(src);
 // What makes a backup big: his takes and every other video file. A voice recorded in the app ends in .webm too and is kept: `voices` are
 // those files (their paths in uploads).
 const VIDEO_FILE = /\.(?:mp4|m4v|mov|webm|mkv|avi)$/i;

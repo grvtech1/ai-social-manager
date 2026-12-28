@@ -35,6 +35,8 @@ import { finishedReelOf, hasFinishedVideo, notAppliedNote, saveOwnerEdit } from 
 import { recordTruth } from '../content/record-truth.js';
 import { nextReaderOf } from './api-editor-first.js';
 import { MIN_FREE_BYTES } from '../ops/prune.js';
+import { partPath } from './upload-part.js';
+import { renameHeld } from '../core/rename-held.js';
 import { keepWithoutSending, uploadPromise } from '../content/record-promise.js';
 import { limitsOf, storePromise } from '../content/promise-limits.js';
 import { readStamp } from '../content/read-stamp.js';
@@ -561,7 +563,7 @@ export function registerContent(router, ctx) {
     }
     const face = CUTOUTS.has(q.kind) ? faceBox(q.face) : null;
     const id = newId('ast');
-    const file = path.join(paths.uploads, `${id}${ext}`);
+    const file = partPath(id, ext);
     const converted = q.kind === 'screen_recording' && (ext === '.webm' || q.via === 'recorder');
     await streamToFile(req, file, kind.max, { copies: converted ? 2 : 1, ...(q.kind === 'take_video' ? { spare: MIN_FREE_BYTES } : {}) });
     const type = sniff(file);
@@ -583,18 +585,16 @@ export function registerContent(router, ctx) {
     // No sound (a screen recording's sound is never used), and an encoder setting that keeps a long recording small.
     let savedFile = file;
     if (converted) {
-      const mp4Path = path.join(paths.uploads, `${id}.mp4`);
-      const converting = path.join(paths.uploads, `${id}.converting.mp4`);
+      const converting = partPath(`${id}.converting`, '.mp4');
       try {
         await ffmpegRun(['-i', file, '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', converting], { timeoutMs: 30 * 60_000 });
         fs.rmSync(file, { force: true });
-        fs.renameSync(converting, mp4Path);
       } catch {
         fs.rmSync(file, { force: true });
         fs.rmSync(converting, { force: true });
         throw invalid('The screen recording could not be converted to mp4');
       }
-      savedFile = mp4Path;
+      savedFile = converting;
     }
     let probeInfo = null;
     if (['screen_recording', 'audio_narration', 'music', 'presenter_video', 'avatar_video', 'take_video', 'ai_video'].includes(q.kind)) {
@@ -622,6 +622,9 @@ export function registerContent(router, ctx) {
       fs.rmSync(savedFile, { force: true });
       throw notFound('Content item');
     }
+    const checked = savedFile;
+    savedFile = path.join(paths.uploads, `${id}${path.extname(checked)}`);
+    renameHeld(checked, savedFile);
     db.run(
       `INSERT INTO assets (id, kind, path, original_name, sha256, origin, license, attribution, usage_rights, rights_note, platforms_allowed_json, voice_consent, illustrative, privacy_checked, content_id, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,

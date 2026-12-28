@@ -40,8 +40,6 @@ export const KEEP = Object.freeze({ recent: 3, daily: 30, monthly: 12 });
 export const STALE_MS = 36 * 3600_000;
 const SNAPSHOT_NAME = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/;
 const SHA256 = /^[0-9a-f]{64}$/;
-// A file the app is still writing (x.part, x.part.mp4): renamed into place when complete, backed up then.
-const IN_PROGRESS = /\.part(\.[a-z0-9]{1,5})?$/i;
 // Leftovers (an upload nothing names, a .part from a run cut short) go only once this old: a run still writing is
 // never pulled from under itself.
 const LEFTOVER_AGE_MS = 24 * 3600_000;
@@ -449,7 +447,7 @@ export async function createVaultSnapshot(db, { dir, keep = KEEP, statfs = fs.st
     const index = readJsonFile(INDEX(), {});
     const nextIndex = {};
     const found = [];
-    for (const rel of walk(paths.uploads, (p) => keptUpload(p) && !IN_PROGRESS.test(p))) {
+    for (const rel of walk(paths.uploads, keptUpload)) {
       signal?.throwIfAborted();
       try {
         const entry = await hashed(rel, path.join(paths.uploads, ...rel.split('/')), index);
