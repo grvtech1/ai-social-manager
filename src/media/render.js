@@ -1213,6 +1213,16 @@ const TITLE_FLASH = 0.5; // a section preview with less of the title left than t
 /** How long the opening title stands at most: on his own recording as long as it takes to read (title.rule.js). */
 export const titleMost = (pkg) => (isRecordingOrigin(pkg) ? titleSeconds(hookLineOf(pkg)) : HOOK_TITLE_SECONDS);
 
+/**
+ * From when the title stands in this render, and until when in the video at most. On his recording it is read after the clip that opens the video. A section
+ * (`range`) may not hold that clip: it is told how long it lasts in the whole video (`coldOpen`).
+ */
+export function titleIn(pkg, { coldOpenEnd, range = null }) {
+  if (!isRecordingOrigin(pkg)) return { start: coldOpenEnd, most: HOOK_TITLE_SECONDS };
+  const clip = range?.coldOpen ?? coldOpenEnd;
+  return { start: Math.max(coldOpenEnd, clip - (range?.openedAt ?? 0)), most: clip + titleMost(pkg) };
+}
+
 /** When the title shows, `most` seconds at most. `openedAt`: a section preview starts this many seconds into the opening; null: the title is already gone there. */
 export function titleSpan({ start = 0, hookEnd, openedAt = 0, most = HOOK_TITLE_SECONDS }) {
   const end = Math.min(hookEnd, most - openedAt);
@@ -1428,7 +1438,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // The white-box hook line (face-first): the hook scene's headline, else the cover text.
     const hookLine = hookLineOf(pkg);
     const ownRecording = isRecordingOrigin(pkg);
-    const mostTitle = () => titleMost(pkg) + (ownRecording ? coldOpenEnd : 0); // his title is read once the clip that opens the video is gone
+    const titleHere = () => titleIn(pkg, { coldOpenEnd, range: sceneRange });
     // A transcript in the script's own alphabet (English recognised in Latin letters) can time
     // card reveals and captions word by word; Hinglish/Hindi use the script's words instead.
     const transcriptFits = pkg.language === 'en' && latinShare(audio.timing?.heardText) >= 0.8;
@@ -1805,7 +1815,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       // Auto punch-in fills the still stretches of what is planned so far (the title's span is known before it is drawn).
       autoPunch = autoPunchIns({
         settings, mode, total, log,
-        events: plannedEvents({ scenes: timings, cutTimes: audio.cutTimes ?? [], overlays: faceOverlays, pops, windows: [...splitWindows, ...overSpans], title: hookPlan ? { start: coldOpenEnd, end: Math.min(hookPlan.end, mostTitle()) } : null }),
+        events: plannedEvents({ scenes: timings, cutTimes: audio.cutTimes ?? [], overlays: faceOverlays, pops, windows: [...splitWindows, ...overSpans], title: hookPlan ? { start: coldOpenEnd, end: Math.min(hookPlan.end, titleHere().most) } : null }),
         starts: sentenceStarts(timings, wordsOf),
         // A full-frame cutaway hides your face: a reframe under it would never be seen.
         covered: [...faceOverlays.filter((o) => o.x === 0 && o.y === 0 && !o.layer && !o.sequence).map((o) => [o.start, o.end]), ...overSpans],
@@ -1845,9 +1855,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         // The title opens the video, then leaves your face alone (a few seconds, never the whole hook). After a cold
         // open it comes in as your face comes back (under the clip half it would never be seen); with under a second
         // of the hook left there is none, and the captions carry the hook.
-        const titleStart = coldOpenEnd;
-        const span = titleSpan({ start: titleStart, hookEnd: hookPlan.end, openedAt: sceneRange?.openedAt, most: mostTitle() });
-        if (coldOpenTimings && hookPlan.end - titleStart < 1) {
+        const titleStart = titleHere().start;
+        const span = titleSpan({ start: titleStart, hookEnd: hookPlan.end, openedAt: sceneRange?.openedAt, most: titleHere().most });
+        if (titleStart > 0 && hookPlan.end - titleStart < 1) {
           log('opening title skipped: the cold open fills the hook (the captions carry it)');
         } else if ((ownRecording || (title && y >= sa.top + 10)) && !span) {
           log('opening title left out: the full video no longer shows it where this section starts');
@@ -2146,7 +2156,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         ...(look ? { look: { version: LOOK_VERSION, face: look.face, background: look.background, ...(depthRoom ? { depth: DEPTH_VERSION } : depthSkipped ? { depthSkipped } : {}) } } : {}),
         // How the saved transcript's word times were made (asr/manual/estimated/mixed/unspecified).
         transcriptProvenance: audio.timing?.transcriptProvenance ?? null,
-        layout: mixed ? 'mixed' : face ? 'face' : split ? 'split' : 'full', popups: popTimes.length, depthTitle: depthUsed, ...(ownRecording && hookPlan ? { hookTitle: { start: coldOpenEnd, end: Math.min(hookPlan.end, mostTitle()) } } : {}),
+        layout: mixed ? 'mixed' : face ? 'face' : split ? 'split' : 'full', popups: popTimes.length, depthTitle: depthUsed, ...(ownRecording && hookPlan ? { hookTitle: { start: coldOpenEnd, end: Math.min(hookPlan.end, titleHere().most) } } : {}),
         ...(coldOpenTimings ? { coldOpen: coldOpenTimings } : {}),
         // Every change of picture this edit made (the critic's still-stretch check reads it), and the auto punch-ins.
         // moves hook — store exact word list so the director can read post-edit times on the next run.

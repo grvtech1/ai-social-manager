@@ -3,12 +3,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, settingsFor } from './helpers.js';
-import { titleLine, titleSeconds } from '../public/v5/features/edit/title.rule.js';
+import { LONGEST_CLIP, titleLine, titleSeconds } from '../public/v5/features/edit/title.rule.js';
 import { previewPlan } from '../public/v5/features/edit/fx.plan.model.js';
+import { COLD_OPEN_MAX_S } from '../src/content/cold-open.js';
 import { hookLineOf } from '../src/qc/hook.js';
 import { aboveHim } from '../src/media/above-him.js';
 import { sceneBeats } from '../src/media/beats.js';
-import { fingerprintFixes, renderSettings, titleMost, titleSpan } from '../src/media/render.js';
+import { fingerprintFixes, renderSettings, titleIn, titleMost, titleSpan } from '../src/media/render.js';
 
 const scene = (id, over = {}) => ({ id, role: 'explanation', narration: 'Aaj ki baat yahi hai doston.', visual: { type: 'title', headline: 'Aaj ki baat' }, delivery: { cue: 'Stress "yahi" in this line.' }, claimIds: [], ...over });
 const SCENES = [scene('hook', { role: 'hook' }), scene('p1')];
@@ -35,17 +36,42 @@ test('his recording: the title of the video ends then; a video from a script kee
   assert.equal(titleSpan({ hookEnd: 12, openedAt: 3, most: titleMost(HIS) }), null, 'or after it');
 });
 
-test('Edit says the title is on screen just as long', () => {
+test('after a clip that opens the video the title has its full time, also in a section that starts in the first point without that clip', () => {
+  assert.deepEqual(titleIn(HIS, { coldOpenEnd: 3 }), { start: 3, most: 5.5 });
+  const section = (range, coldOpenEnd = 0) => { const { start, most } = titleIn(HIS, { coldOpenEnd, range }); return titleSpan({ start, hookEnd: 9, openedAt: range.openedAt, most }); };
+  assert.deepEqual(section({ openedAt: 2.5, coldOpen: 3 }), { start: 0.5, end: 3 }, 'the video shows it from 3 to 5.5 seconds');
+  assert.deepEqual(section({ openedAt: 4, coldOpen: 3 }), { start: 0, end: 1.5 });
+  assert.equal(section({ openedAt: 6, coldOpen: 3 }), null);
+  assert.deepEqual(section({ openedAt: 1 }), { start: 0, end: 1.5 }, 'no clip opens it');
+  assert.deepEqual(titleIn(SCRIPT, { coldOpenEnd: 2, range: { openedAt: 1, coldOpen: 3 } }), { start: 2, most: 5 }, 'a video from a script as before');
+});
+
+/** What Edit takes for busy and for split, in frames, over a talk of 12 seconds in one point. `clock`: what the join's plan adds to it. */
+function inEdit(pkg, clock = {}, settings = {}) {
   const words = Array.from({ length: 24 }, (_, i) => ({ i, text: 'baat', start: i / 2, end: i / 2 + 0.4, kept: true, line: 0 }));
-  const busy = (pkg) => {
-    let seen = null;
-    const doc = { takeId: 't', words, lines: [{ id: 'hook:1' }], recording: pkg === HIS };
-    const clock = { starts: words.map((w) => w.start), ends: words.map((w) => w.end), end: 12, pieces: [{ from: 0, to: 12, at: 0, rate: 1 }] };
-    previewPlan({ planFootage: (plan) => { seen = plan; return { parts: [], notes: [] }; }, effects: {} }, { doc, clock, pkg: { ...pkg, takePlan: { lines: [{ id: 'hook:1', sceneId: 'hook' }] } }, settings: {} }, []);
-    return JSON.stringify(seen).match(/"what":"The opening title","startFrame":0,"frames":(\d+)/)?.[1];
-  };
-  assert.equal(busy(HIS), String(2.5 * 30));
-  assert.equal(busy(SCRIPT), String(5 * 30));
+  let seen = null;
+  const doc = { takeId: 't', words, lines: [{ id: 'hook:1' }], recording: pkg.generation.provider === 'recording' };
+  const times = { starts: words.map((w) => w.start), ends: words.map((w) => w.end), end: 12, pieces: [{ from: 0, to: 12, at: 0, rate: 1 }] };
+  previewPlan({ planFootage: (plan) => { seen = plan; return { parts: [], notes: [] }; }, effects: {} }, { doc, clock: { ...times, ...clock }, pkg: { ...pkg, takePlan: { lines: [{ id: 'hook:1', sceneId: 'hook' }] } }, settings }, []);
+  const flat = (list) => list.map((r) => [r.startFrame, r.startFrame + r.frames]);
+  return { busy: flat(seen.busy), splits: flat(seen.clip.splits) };
+}
+const CLIP = { broll: { kind: 'stock', assetId: 'ast_clip' } };
+
+test('Edit says the title is on screen just as long', () => {
+  assert.deepEqual(inEdit(HIS), { busy: [[0, 75]], splits: [] });
+  assert.deepEqual(inEdit(SCRIPT), { busy: [[0, 150]], splits: [] });
+});
+
+test('a clip that opens the video: Edit has the title after it, as the video, and never says it is gone too early', () => {
+  const his = { ...HIS, scenes: [SCENES[0], { ...SCENES[1], ...CLIP }] };
+  assert.deepEqual(inEdit(his, { coldOpen: 3 }), { busy: [[90, 165]], splits: [[0, 90]] }, 'as the plan of the join says');
+  assert.deepEqual(inEdit(his, { coldOpen: 0 }), { busy: [[0, 75]], splits: [] }, 'its file is not here');
+  assert.equal(LONGEST_CLIP, COLD_OPEN_MAX_S);
+  assert.deepEqual(inEdit(his), { busy: [[0, 165]], splits: [] }, 'until the plan is there: the longest it can be');
+  assert.deepEqual(inEdit({ ...his, coldOpen: null }).busy, [[0, 75]], 'he switched it off');
+  assert.deepEqual(inEdit(his, {}, { production: { coldOpen: 'off' } }).busy, [[0, 75]], 'or off in Setup');
+  assert.deepEqual(inEdit({ ...his, generation: SCRIPT.generation }, { coldOpen: 3 }), { busy: [[0, 150]], splits: [] }, 'a video from a script as before');
 });
 
 test('his recording shows only the pop-ups he asked for, and keeps no room over his head for others', () => {

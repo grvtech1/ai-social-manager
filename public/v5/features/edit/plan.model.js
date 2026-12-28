@@ -31,7 +31,7 @@ export function madeOf(pkg) {
   const { engine, lines = [], lineChoices = [], wordCuts = [], takeExcludes = [], speedRanges = [], speed, pauseScale, pauseScales, pauseRule } = pkg.takePlan ?? {};
   const said = lines.map((l) => [l.id, l.sceneId, l.text, l.status, l.decision]);
   const points = (pkg.scenes ?? []).map((s) => [s.id, s.narration, s.role, s.shot, s.layout, s.broll?.kind, s.broll?.assetId, s.visual?.type, s.visual?.assetId]);
-  return JSON.stringify([said, points, lineChoices, wordCuts, takeExcludes, speedRanges, { engine, speed, pauseScale, pauseScales, pauseRule, mode, assetId, layout }], sorted);
+  return JSON.stringify([said, points, lineChoices, wordCuts, takeExcludes, speedRanges, { engine, speed, pauseScale, pauseScales, pauseRule, mode, assetId, layout, coldOpen: pkg.coldOpen }], sorted);
 }
 
 /** The plan as the screen's clock: every length and time in it is the join's own. A word that is not in the shown document (or that the join left out) has no time. */
@@ -47,6 +47,7 @@ export function planClock(plan, doc, roll = null) {
   return Object.freeze({
     starts: times('starts'), ends: times('ends'), end: plan.seconds, pace: plan.pace,
     rates: Object.freeze(doc.words.map((w) => w.speed || plan.pace)), pieces: Object.freeze(pieces.map((p) => Object.freeze(p))),
+    coldOpen: plan.coldOpen, // seconds of the clip that opens the video (fx.plan.model.js)
     shown: new Map(plan.lines.map((l) => [l.id, l.shown])), // the words of the video's captions, sentence by sentence (cap.cues.js)
   });
 }

@@ -11,3 +11,9 @@ export function titleSeconds(line) {
   const words = String(line ?? '').split(/\s+/).filter(Boolean).length;
   return Math.min(MOST, Math.max(LEAST, Math.round((words / READ.wordsPerSecond + READ.settle) * 10) / 10));
 }
+
+export const LONGEST_CLIP = 3; // seconds of a clip that opens the video: COLD_OPEN_MAX_S of src/content/cold-open.js
+
+/** Whether a clip may open this video, with the title after it (src/content/cold-open.js resolveColdOpen): the server knows whether its file is there. */
+export const mayOpenWithClip = (pkg, settings) => pkg.coldOpen !== null && (pkg.coldOpen !== undefined || settings?.production?.coldOpen !== 'off')
+  && pkg.scenes.some((s) => s.role !== 'hook' && ['recording', 'stock'].includes(s.broll?.kind) && s.broll.assetId);

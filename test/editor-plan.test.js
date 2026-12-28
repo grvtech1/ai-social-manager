@@ -48,6 +48,7 @@ test('the plan of the draft as it stands: every word, part and sentence as the j
   assert.ok(data.pieces.slice(1).every((p, i) => Math.abs(p.at - (data.pieces[i].at + data.pieces[i].out - data.pieces[i].in)) < 0.002), 'each part starts where the one before ends');
   assert.deepEqual(data.lines.map(({ shown: _s, ...line }) => line), edit.lines.map(({ id, start, end }) => ({ id, start, end })));
   assert.ok(data.lines.every((l) => l.shown.text === l.shown.words.map(([word]) => word).join(' ') && l.shown.words.every(([, from, to]) => from >= l.start - 0.001 && to <= l.end + 0.001)), 'and the words of its caption, in its time');
+  assert.equal(data.coldOpen, 0, 'no clip opens this video');
   const words = data.takes.flatMap((t) => t.starts.flatMap((s, i) => (s === null ? [] : [[s, t.ends[i]]])));
   assert.deepEqual(words.sort((a, b) => a[0] - b[0]), edit.words.map((w) => [w.start, w.end]));
   assert.equal(data.takes.find((t) => t.id === takeId).starts[1], null, 'the cut word');

@@ -10,6 +10,7 @@ import { paths } from '../src/config.js';
 import { newId, nowIso, parseJson } from '../src/core/util.js';
 import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { addVersion, currentVersion } from '../src/content/store.js';
+import { scriptLines } from '../src/edit/lines.js';
 import { createHandlers } from '../src/jobs/handlers.js';
 import { windowFixture, handEdit } from './editor-window-fixture.js';
 import { renderEditorWindowPreview, latestWindowPreview, miniPackage, windowRequest } from '../src/content/editor-window-preview.js';
@@ -217,6 +218,22 @@ test('a section that starts inside the opening point tells the render how much o
   await run(f, { ...deps, plan: async (...args) => { const made = await deps.plan(...args); return { ...made, edit: plan(made.edit) }; } }, { from: 1.8, length: 5 });
   assert.equal(calls.render[0].packageHint.scenes[0].id, 'hook');
   assert.ok(calls.render[0].sceneRange.openedAt > 1, String(calls.render[0].sceneRange.openedAt));
+  assert.equal('coldOpen' in calls.render[0].sceneRange, false);
+});
+
+test('a section in the opening of his recording knows how long the clip that opens the video lasts, a later one does not ask', async () => {
+  const f = windowFixture();
+  const saved = currentVersion(f.db, f.item.id).package;
+  const clip = path.join(paths.uploads, 'opens-the-video.mp4');
+  fs.writeFileSync(clip, 'clip');
+  f.db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, created_at) VALUES ('ast_opens', 'stock_video', ?, 'x', 'x', 'stock', 'licensed', ?)", clip, nowIso());
+  addVersion(f.db, f.item.id, { ...saved, coldOpen: undefined, generation: { ...saved.generation, method: 'manual', provider: 'recording' }, takePlan: { ...saved.takePlan, lines: scriptLines(saved).map(({ id, sceneId, text }) => ({ id, sceneId, text, status: 'kept', takeId: f.takeA, start: 0, end: 1, why: 'said' })) }, scenes: saved.scenes.map((s) => (s.id === 'cta' ? { ...s, broll: { kind: 'stock', assetId: 'ast_opens' } } : s)) }, { createdBy: 'test' });
+  const { calls, deps } = stubs(f);
+  const { rev } = getEditorDraft(f.db, f.item.id);
+  await run(f, deps, { rev, from: 0, length: 5 });
+  assert.ok(calls.render[0].sceneRange.coldOpen >= 1, JSON.stringify(calls.render[0].sceneRange));
+  await run(f, deps, { rev, from: 7, length: 5 });
+  assert.equal('coldOpen' in calls.render[1].sceneRange, false, JSON.stringify(calls.render[1].sceneRange));
 });
 
 test('the title behind his head: 5 s at most, counted from the start of the video, never a flash', async () => {

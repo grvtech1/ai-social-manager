@@ -11,6 +11,7 @@ import path from 'node:path';
 import { currentVersion } from './store.js';
 import { getEditorDraft } from './edit-drafts.js';
 import { withHisTakes } from './editor-source.js';
+import { openingSeconds } from './editor-plan.js';
 import { withPauseRule } from './pause-rule.js';
 import { withoutEmptyPoints } from './empty-points.js';
 import { isRecordingOrigin } from './recording-origin.js';
@@ -20,7 +21,7 @@ import { rangeSettings } from './editor-range-preview.js';
 import { keepPreview, readKept, rememberRequest } from './editor-window-store.js';
 import { joinTakes, matchFor } from '../media/assemble.js';
 import { joinPart } from '../edit/speed-ranges.js';
-import { PREVIEW, previewSettings, renderContent, sceneLayouts } from '../media/render.js';
+import { PREVIEW, previewSettings, coldOpenPlays, renderContent, sceneLayouts, titleMost } from '../media/render.js';
 import { placing } from '../media/his-place.js';
 import { insertDrawState } from '../media/insert-overlay.js';
 import { fileInserts } from './edit-inserts.js';
@@ -71,6 +72,11 @@ const footageKey = (settings, pkg) => (footageState(settings, pkg) ? { footageV:
 const overKey = (over) => (over ? { over } : {});
 /** His own recording: never a section kept from before its title and pop-ups changed (render.js fingerprintFixes ownLook). */
 const ownLook = (pkg) => (isRecordingOrigin(pkg) ? { ownLook: 1 } : {});
+/** For a section of his recording that shows some of the title after the clip that opens the video: how long that clip lasts (render.js titleIn). */
+const clipBefore = (db, settings, pkg, { mini, openedAt, plan }) => {
+  const seconds = isRecordingOrigin(pkg) && mini.scenes[0]?.id === pkg.scenes[0]?.id ? openingSeconds(db, settings, pkg, plan) : 0;
+  return seconds > 0 && openedAt < seconds + titleMost(pkg) ? { coldOpen: seconds } : {};
+};
 
 /** The draft he has open (`rev`) as { pkg: the package its video is made of, nameOf: what a sentence of the draft is called in it }, when it is a recording made from takes; else a 409. */
 function recordingDraft(db, contentId, rev) {
@@ -111,7 +117,7 @@ export function windowRequest(db, settings, contentId, { rev, from, line, until,
   const cards = insertDrawState({ db, settings, version, pkg, clip: null }) !== null;
   const over = overState({ db, version, pkg, draft: true });
   // With word cuts: never the preview kept before the captions left cut words out. Without them the key is as it was.
-  const requestKey = sha256(canonicalJson({ v: WINDOW_PREVIEW_VERSION, ...place, length, pkg, takes, settings: keySettings(settings), ...(pkg.takePlan?.wordCuts?.length ? { cutWords: 1 } : {}), ...ownLook(pkg), ...(cards ? { cardsV: WINDOW_CARDS_VERSION } : {}), ...overKey(over), ...footageKey(settings, pkg) }));
+  const requestKey = sha256(canonicalJson({ v: WINDOW_PREVIEW_VERSION, ...place, length, pkg, takes, settings: keySettings(settings), ...(pkg.takePlan?.wordCuts?.length ? { cutWords: 1 } : {}), ...ownLook(pkg), ...(isRecordingOrigin(pkg) && coldOpenPlays(db, settings, pkg) ? { clipBefore: 1 } : {}), ...(cards ? { cardsV: WINDOW_CARDS_VERSION } : {}), ...overKey(over), ...footageKey(settings, pkg) }));
   return { pkg, takeRows, place, requestKey, cards, over };
 }
 
@@ -219,11 +225,11 @@ function windowAsset(part, mini, file, geometry = null) {
  * what the colour and loudness match is measured from (every part of the whole join, the takes' levels), and his `place`:
  * it hangs on the whole video (a title the section does not show moves him all the same).
  */
-function windowKey({ win, part, mini, edit, takeRows, settings, cards, over, around, place }) {
+function windowKey({ win, part, mini, edit, takeRows, settings, cards, over, around, place, opens }) {
   const take = (id) => ({ path: takeRows[id]?.path, sha256: takeRows[id]?.sha256, lufs: takeRows[id]?.meta?.takeLook?.lufs ?? null });
   const segments = part.segments.map((s) => ({ ...s, take: take(s.takeId) }));
   const whole = edit.segments.map((s) => ({ takeId: s.takeId, in: s.in, out: s.out, frames: s.frames, take: take(s.takeId) }));
-  return sha256(canonicalJson({ v: WINDOW_PREVIEW_VERSION, frames: [win.f0, win.f1], segments, whole, speed: part.speed, words: part.words, lines: mini.lines, markers: mini.markers, pkg: mini.pkg, place, settings: keySettings(settings), preview: PREVIEW, ...(cards ? { cardsV: WINDOW_CARDS_VERSION } : {}), ...overKey(over), ...(around ? { around } : {}), ...footageKey(settings, mini.pkg), ...ownLook(mini.pkg) }));
+  return sha256(canonicalJson({ v: WINDOW_PREVIEW_VERSION, frames: [win.f0, win.f1], segments, whole, speed: part.speed, words: part.words, lines: mini.lines, markers: mini.markers, pkg: mini.pkg, place, settings: keySettings(settings), preview: PREVIEW, ...(cards ? { cardsV: WINDOW_CARDS_VERSION } : {}), ...overKey(over), ...(around ? { around } : {}), ...footageKey(settings, mini.pkg), ...ownLook(mini.pkg), ...opens }));
 }
 
 /** A render row of this content made by this preview: its folder (only when it is ours) and the row go. */
@@ -240,7 +246,7 @@ function dropRender(db, contentId, row) {
 const leftRows = (db, contentId, since) => db.all("SELECT id, dir FROM renders WHERE content_id = ? AND status IN ('range_previewing', 'range_preview_failed', 'range_preview') AND created_at >= ?", contentId, since);
 
 /** Join the window from the original takes into `out` and render it; returns the finished file (moved into `work`). */
-async function makeWindow({ db, secrets, settings, contentId, takeRows, edit, whole, part, mini, openedAt, startsAt, around, geometry, work, deps, log }) {
+async function makeWindow({ db, secrets, settings, contentId, takeRows, edit, whole, part, mini, openedAt, opens, startsAt, around, geometry, work, deps, log }) {
   const out = path.join(work, 'window.mp4');
   const onFiles = (segs) => segs.map((s) => joinPart(takeRows[s.takeId].path, s));
   const levels = Object.fromEntries(Object.values(takeRows).map((t) => [t.path, t.meta?.takeLook?.lufs ?? null]));
@@ -249,7 +255,7 @@ async function makeWindow({ db, secrets, settings, contentId, takeRows, edit, wh
   await deps.join({ segments: onFiles(part.segments), out, preset: previewSettings(settings).hardware.x264Preset, levels, speed: part.speed, match, log });
   const result = await deps.render({
     db, secrets, settings: rangeSettings(settings), contentId, log, force: true, preview: true,
-    sceneRange: { from: 0, to: mini.pkg.scenes.length - 1, whole, ...(openedAt > 0 ? { openedAt } : {}), ...(startsAt === null ? {} : { startsAt }), ...(around ? { around } : {}) }, packageHint: mini.pkg, presenterOverride: windowAsset(part, mini, out, geometry),
+    sceneRange: { from: 0, to: mini.pkg.scenes.length - 1, whole, ...(openedAt > 0 ? { openedAt } : {}), ...opens, ...(startsAt === null ? {} : { startsAt }), ...(around ? { around } : {}) }, packageHint: mini.pkg, presenterOverride: windowAsset(part, mini, out, geometry),
   });
   const row = db.get('SELECT id, dir, video_path FROM renders WHERE id = ?', result?.renderId ?? null);
   if (!row?.video_path || !fs.existsSync(row.video_path)) throw new AppError('render_failed', 'The section preview made no video', { status: 500 });
@@ -289,12 +295,13 @@ export async function renderEditorWindowPreview({ db, secrets, settings, content
   const lines = markedLines(db, pkg, { lines: part.lines, segments: edit.segments, shifts: geometry?.shifts ?? {} });
   const mini = miniPackage(pkg, { ...part, lines }, { edit, t0: win.f0 / FPS, cards: cards || over ? { geometry: onWindow, played: (insert) => ({ before: playedBy(geometry, insert, win.f0), all: playedBy(geometry, insert) }) } : null });
   const openedAt = openingGone(pkg, mini.pkg, win);
+  const opens = clipBefore(db, settings, pkg, { mini: mini.pkg, openedAt, plan: { edit, geometry } });
   const { above, head } = placing({ db, settings, version: currentVersion(db, contentId), pkg });
   // the whole video a file above him comes in and goes in (over-draw.js slideOf)
   const around = over && geometry ? { startsAt: win.f0, total: edit.segments.reduce((n, s) => n + s.frames, 0), runs: overRuns(geometry, fileInserts(pkg)).runs.map(({ from, to }) => ({ from, to })) } : null;
   // of the files outside the section only what they change in it
   const slides = around && overRuns(onWindow, fileInserts(mini.pkg)).runs.filter((run) => standsAs(run.insert.file.place, head !== null) === 'above').map((run) => slideOf(run, around));
-  const key = windowKey({ win, part, mini, edit, takeRows, settings, cards, over, around: slides, place: { above, head } });
+  const key = windowKey({ win, part, mini, edit, takeRows, settings, cards, over, around: slides, place: { above, head }, opens });
   const kept = readKept(contentId);
   if (kept?.key === key) {
     rememberRequest(contentId, requestKey);
@@ -306,7 +313,7 @@ export async function renderEditorWindowPreview({ db, secrets, settings, content
   const work = fs.mkdtempSync(path.join(paths.tmp, 'window-preview-'));
   const since = nowIso();
   try {
-    const file = await makeWindow({ db, secrets, settings, contentId, takeRows, edit, whole: pkg, part, mini, openedAt, startsAt: over ? win.f0 / FPS : null, around, geometry: onWindow, work, deps: use, log });
+    const file = await makeWindow({ db, secrets, settings, contentId, takeRows, edit, whole: pkg, part, mini, openedAt, opens, startsAt: over ? win.f0 / FPS : null, around, geometry: onWindow, work, deps: use, log });
     const approximate = approximations(db, settings, pkg, mini);
     log(`section ${win.start}-${win.end} s (${part.segments.length} part(s)) made${approximate.length ? `; may differ from the full render: ${approximate.join(', ')}` : ''}`);
     return answer(keepPreview(contentId, { key, requestKey, from: win.start, to: win.end, seconds: win.seconds, approximate, file }), false);

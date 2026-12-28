@@ -16,6 +16,7 @@ import { getIdea } from '../src/research/ideas.js';
 import { applyPresenter } from '../src/content/presenter.js';
 import { nowIso, sha256File } from '../src/core/util.js';
 import { frameReader } from '../src/media/footage-render-frames.js';
+import { openingSeconds } from '../src/content/editor-plan.js';
 import { roomSvg, scanOf } from './room-fixture.js';
 
 const skip = !ffmpegVersion() && 'FFmpeg not installed';
@@ -35,24 +36,27 @@ const addAsset = async (db, contentId, id, kind, file, meta) => db.run(
   "INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, privacy_checked, content_id, created_at, meta_json) VALUES (?, ?, ?, ?, ?, 'user_upload', 'owned', '[]', 1, 1, ?, ?, ?)",
   id, kind, file, path.basename(file), await sha256File(file), contentId, nowIso(), JSON.stringify(meta));
 
-async function rendered(own) {
+/** `opens`: the last point has a stock clip, which then opens the video. */
+async function rendered(own, { opens = false } = {}) {
   ensureDataDirs();
   const db = freshDb(`title-${own ? 'own' : 'script'}`);
   const settings = settingsFor(db, { production: { motion: 'none', voice: { provider: 'upload' }, footageEffects: true, sfx: { enabled: false } }, hardware: { x264Preset: 'ultrafast' }, review: { humanOnly: true } });
   const item = createContentItem(db, { title: `Title ${own}`, series: 'ai-in-30', pillar: 'tutorial' });
-  const [still, clip] = ['png', 'mp4'].map((ext) => path.join(paths.uploads, `title-${own}.${ext}`));
+  const [still, clip] = ['png', 'mp4'].map((ext) => path.join(paths.uploads, `title-${own}-${opens}.${ext}`));
   fs.writeFileSync(still, new Resvg(roomSvg(HEAD)).render().asPng());
   await ffmpeg(['-y', '-loop', '1', '-framerate', '30', '-t', String(TOTAL), '-i', still, '-f', 'lavfi', '-i', `sine=frequency=300:duration=${TOTAL}`, '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-shortest', clip]);
   const takeFace = scanOf({ ...HEAD, seconds: TOTAL });
   const ids = POINTS.flatMap((lines, p) => lines.map((_, k) => ({ id: `s${p + 1}:${k + 1}`, sceneId: `s${p + 1}` })));
   const lines = SAID.map((text, i) => ({ ...ids[i], text, start: i * EACH, end: (i + 1) * EACH }));
   const segments = SAID.map((_, i) => ({ takeId: 'ast_take_t', in: i * EACH, out: (i + 1) * EACH, wordsIn: i * EACH, wordsOut: (i + 1) * EACH, f0: i * EACH * 30, f1: (i + 1) * EACH * 30, frames: EACH * 30, lineId: ids[i].id }));
-  await addAsset(db, item.id, 'ast_take_t', 'take_video', clip, { takeFace, transcript: { source: 'test', method: 'asr', clock: 'file', words: WORDS } });
-  await addAsset(db, item.id, 'ast_joined_t', 'presenter_video', clip, { takeFace, joinedFrom: { engine: 'lines', tight: true, speed: 1, shifts: {}, segments, lines } });
+  const transcript = { source: 'test', method: 'asr', clock: 'file', words: WORDS };
+  await addAsset(db, item.id, 'ast_take_t', 'take_video', clip, { takeFace, transcript });
+  await addAsset(db, item.id, 'ast_joined_t', 'presenter_video', clip, { takeFace, transcript, joinedFrom: { engine: 'lines', tight: true, speed: 1, shifts: {}, segments, lines } });
+  if (opens) await addAsset(db, item.id, 'ast_stock_t', 'stock_video', clip, {});
   const base = packageFromIdea(getIdea('token-basics'), settings);
   const scenes = POINTS.map((said, i) => {
     const { beats: _b, delivery: _d, broll: _r, ...scene } = base.scenes[i];
-    return { ...scene, id: `s${i + 1}`, narration: said.join(' '), claimIds: [], visual: { type: 'title', headline: i ? 'Bas itna' : HEADLINE }, ...(i === 1 ? { delivery: { cue: 'Aaj ki baat *yahi* hai doston.' } } : {}) };
+    return { ...scene, id: `s${i + 1}`, narration: said.join(' '), claimIds: [], visual: { type: 'title', headline: i ? 'Bas itna' : HEADLINE }, ...(i === 1 ? { delivery: { cue: 'Aaj ki baat *yahi* hai doston.' } } : {}), ...(opens && i === 2 ? { broll: { kind: 'stock', assetId: 'ast_stock_t' } } : {}) };
   });
   const { start, end, text } = WORDS[STAMPED];
   const anchor = { sceneId: 's1', takeId: 'ast_take_t', firstWord: STAMPED, lastWord: STAMPED, from: start, to: end, heard: text, lead: 0, lag: 0 };
@@ -68,7 +72,7 @@ async function rendered(own) {
   }));
   const { renderId } = await renderContent({ db, secrets: null, settings, contentId: item.id, footageSeams: { matte, draw: none } });
   const row = db.get('SELECT * FROM renders WHERE id = ?', renderId);
-  return { file: row.video_path, timings: JSON.parse(row.timings_json), drawn };
+  return { file: row.video_path, timings: JSON.parse(row.timings_json), drawn, planned: openingSeconds(db, settings, pkg, { edit: { lines, words: WORDS, markers: [8, 10], seconds: TOTAL }, geometry: { segments, shifts: {} } }) };
 }
 
 /** The share of nearly white points in the rows over his head at `second`: the title's box is white, the wall is not. */
@@ -90,6 +94,17 @@ test('his recording: the title is gone once it is read, his stamp comes after it
   assert.ok(await whiteAt(file, 3, 'recording') < 0.01, 'and gone');
   assert.deepEqual(drawn, ['fx1'], JSON.stringify(timings.footageNotes));
   assert.equal(timings.popups, 0);
+});
+
+test('his recording that opens with a clip: the title stands its full time after it, and the plan for Edit knows that time', { skip, timeout: 380_000 }, async () => {
+  const { file, timings, planned } = await rendered(true, { opens: true });
+  const { end } = timings.coldOpen;
+  assert.ok(end >= 1);
+  assert.equal(planned, end);
+  assert.deepEqual(timings.hookTitle.start, end);
+  assert.equal(Number((timings.hookTitle.end - end).toFixed(3)), 2.5);
+  assert.ok(await whiteAt(file, end + 2.2, 'opens') > 0.05, 'later than 2.5 seconds it is still there');
+  assert.ok(await whiteAt(file, end + 2.7, 'opens') < 0.01, 'and then gone');
 });
 
 test('the same from a script: the title for the whole first point, no stamp under it, and a word that the app picked', { skip, timeout: 380_000 }, async () => {
