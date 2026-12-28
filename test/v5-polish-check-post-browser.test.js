@@ -160,14 +160,14 @@ test('Check and Post: each state says itself, with at most one black button in t
   await check(ids.clean, 390);
   assert.match((await black())[0], /^Tick your \d+ checks$/, 'on the phone the black button leads to the boxes');
 
-  // with warnings the phone's button names them first; after they were on the screen it counts the ticks
+  // with things to look at the phone's button names them first; after they were on the screen it counts the ticks
   const tick = () => textOf(page, '.rv-tick');
   await check(ids.warned, 390);
-  assert.equal(await tick(), 'See 3 warnings');
+  assert.equal(await tick(), 'See 3 things to look at');
   await page.evalJs('document.querySelector(".rv-tick").focus()');
   await page.key('Enter', 'Enter', 13);
   await page.wait('/^Tick your \\d+ checks$/.test(document.querySelector(".rv-tick").textContent)');
-  assert.ok(await page.evalJs('(() => { const r = document.querySelector(".rv-problems li:last-child").getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()'), 'the press lands on the warnings');
+  assert.ok(await page.evalJs('(() => { const r = document.querySelector(".rv-problems li:last-child").getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()'), 'the press lands on them');
   await check(ids.warned, 390); // and by scrolling alone, with no press
   await page.evalJs('window.scrollTo(0, 0)');
   await page.evalJs('document.querySelector(".rv-problems li:last-child").scrollIntoView({ block: "center" })');

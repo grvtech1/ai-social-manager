@@ -7,6 +7,7 @@ import { factsState } from '../content/said-facts-state.js';
 import { currentVersion } from '../content/store.js';
 import { parseJson } from '../core/util.js';
 import { summarise } from './checks.js';
+import { askCheck, ownWordsOf } from './own-words.js';
 
 const OF_CLAIMS = new Set(['claims.sourced', 'claims.attribution', 'claims.prediction', 'claims.rumor', 'claims.quoted', 'claims.dates']);
 const OF_SOURCES = new Set(['sources.fresh', 'sources.verified']);
@@ -19,8 +20,18 @@ export function factsPageCheck(facts) {
   return { ...base, status: 'warn', detail: 'Some dates or numbers you said are not on a page you checked.', fix: 'On Check, under "Facts you said", paste the link of the page you read.' };
 }
 
-export function recordingChecks(db, contentId, pkg, checks) {
-  if (!isRecordingOrigin(pkg) || pkg.claims.length) return checks;
+// Questions about how a script is written. He said these words as he said them, and the app wrote them down (often a word wrong): a line
+// that "sounds unfinished", is "worded" badly or is in another language than Setup says is no fault of this video. What is really wrong
+// with his speech has checks of its own: a word cut off (critic.word_ends), speech without words (recording.unheard), a long start (hook.length).
+const OF_A_SCRIPT = new Set(['writing.spoken', 'writing.rhythm', 'hook.formula', 'content.language']);
+
+/** Advice, not a stop: a recording has no "ask" point that could be missing. More than one is still a fault. */
+const asked = (pkg, c) => (c.id === 'content.cta' && c.status === 'fail' && !pkg.scenes.some((s) => s.role === 'cta') ? askCheck(ownWordsOf(pkg).pkg, { id: c.id, group: c.group, label: c.label }) : c);
+
+export function recordingChecks(db, contentId, pkg, all) {
+  if (!isRecordingOrigin(pkg)) return all;
+  const checks = all.filter((c) => !OF_A_SCRIPT.has(c.id)).map((c) => asked(pkg, c));
+  if (pkg.claims.length) return checks;
   // With a cited source, or news that must be fresh, the source checks have something to read.
   const sourced = pkg.sources.length > 0 || pkg.timeSensitive;
   return checks.flatMap((c) => {

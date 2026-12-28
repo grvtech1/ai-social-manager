@@ -12,12 +12,11 @@ const NONE = Object.freeze([]);
 /** Words of the script that a sentence quotes may hold a number too: they are left out. */
 const told = (sentence) => String(sentence ?? '').split('\n').filter((line) => !line.startsWith('OK: ')).join('\n').replace(/"[^"]*"/g, '');
 
-/** [{ t, label }]: at most three, in the order of the video. The start of every stretch counts before the end of one. */
+/** [{ t, label }]: at most three, in the order of the video. A stretch is played from its start: its end comes by itself. */
 export function placesIn(sentence) {
   const found = [...told(sentence).matchAll(TIME)].filter(([, at, , , end]) => at || end !== undefined);
   const starts = found.map(([, , number, unit]) => Number(number) / (unit === 'ms' ? 1000 : 1));
-  const ends = found.flatMap(([, , , , end]) => (end === undefined ? [] : [Number(end)]));
-  const apart = [...starts, ...ends].reduce((kept, t) => (kept.some((k) => Math.abs(k - t) < SAME_S) ? kept : [...kept, t]), []);
+  const apart = starts.reduce((kept, t) => (kept.some((k) => Math.abs(k - t) < SAME_S) ? kept : [...kept, t]), []);
   return Object.freeze(apart.slice(0, SHOWN).sort((a, b) => a - b).map((t) => Object.freeze({ t, label: clock(t) })));
 }
 

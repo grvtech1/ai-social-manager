@@ -44,7 +44,7 @@ export const CHECK_POST = Object.freeze({
   // features/review/review.view.js: the phone's black button while something is wrong that he has not scrolled to.
   see: Object.freeze({
     fix: Object.freeze({ one: 'See what to fix', many: 'See {n} things to fix' }),
-    warn: Object.freeze({ one: 'See 1 warning', many: 'See {n} warnings' }),
+    warn: Object.freeze({ one: 'See 1 thing to look at', many: 'See {n} things to look at' }),
   }),
   // Why a platform cannot be sent from this page (post.data.js); it shows under Where.
   off: Object.freeze({

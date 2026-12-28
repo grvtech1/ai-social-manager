@@ -4,6 +4,8 @@
 //     pieces: [{ from, to, at, rate, lead?, tail? }]: what the video plays of his recording, in its order: second `from` to second `to` at second `at` of the
 //     video (lead, tail: seconds more before and after them, plan.model.js); about: true for an estimate }
 import { STRINGS, fmt } from '../../strings/en.js';
+import { PROMISE } from '../../strings/en.verdict.js';
+import { promisedSeconds } from '../../../js/series-promise.js';
 
 const LONG = Object.freeze({ long: 0.8, keep: 0.3 }); // src/edit/cut.js RULES.face
 const SHORT = Object.freeze({ from: 0.36, keep: 0.22 }); // src/edit/cut.js TIGHT_RULES.face
@@ -141,3 +143,10 @@ export const lengthSaid = (clock, seconds = clock.end) => (clock.about ? fmt(STR
 
 /** "1:12 → 0:54": the take's length, then the length after cuts. */
 export const lengthText = (takeSeconds, clock) => `${clockText(takeSeconds)} → ${lengthSaid(clock)}`;
+
+/** What the name of his series promises, beside the length; '' for a series that promises none. */
+export function promiseText(pkg) {
+  const name = pkg?.topic?.series;
+  const seconds = promisedSeconds(name);
+  return seconds ? fmt(PROMISE.series, { name, seconds }) : '';
+}

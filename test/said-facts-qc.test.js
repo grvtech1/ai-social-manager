@@ -75,7 +75,7 @@ test('the list is left alone for a script and for a recording that has claims; a
   const list = NOT_FOR_A_RECORDING.map((x) => ({ id: x, status: 'pass' }));
   const script = packageFromIdea(getIdea('token-basics'), settingsFor(db));
   assert.equal(recordingChecks(db, id, script, list), list);
-  assert.equal(recordingChecks(db, id, { ...pkg, claims: [{ id: 'c1' }] }, list), list);
+  assert.deepEqual(recordingChecks(db, id, { ...pkg, claims: [{ id: 'c1' }] }, list), list);
   const ids = (p) => recordingChecks(db, id, p, list).map((c) => c.id);
   assert.deepEqual(ids(pkg), ['facts.page']);
   assert.deepEqual(ids({ ...pkg, timeSensitive: true }), ['facts.page', 'sources.fresh', 'sources.verified']);

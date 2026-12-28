@@ -22,6 +22,7 @@ import { startUploadChain } from '../content/recording-route.js';
 import { takeWords } from '../content/take-words.js';
 import { decideLine, pauseScalesOf } from '../content/story-plan.js';
 import { pauseRuleOf } from '../content/pause-rule.js';
+import { forgetTake } from '../content/files-missing.js';
 import { savedTranscript } from '../media/transcript.js';
 import { enqueue } from '../jobs/queue.js';
 import { cloudConfigured } from '../cloud/batches.js';
@@ -43,6 +44,7 @@ const takeView = (t) => {
     // The light copy the Edit screen plays (src/media/take-proxy.js), once made; the video is always made from `url`.
     proxyUrl: proxyReady(t.id) ? mediaUrl(paths.data, proxyFile(t.id)) : null,
     seconds: t.meta.takeLook?.seconds ?? null, clipped: Boolean(t.meta.takeLook?.clipped), measured: Boolean(t.meta.takeLook),
+    heardAt: t.meta.heardAt ?? null, // when these words were written down (none for a take heard before 28 Dec 2026)
     transcript: tr ? { words: tr.words.length, source: tr.provenance.source, text: tr.text.slice(0, 400) } : null,
     exclude: t.meta.exclude ?? [],
     // His speech the transcript has no words for (src/edit/unheard.js): worth transcribing again.
@@ -314,6 +316,7 @@ export function registerTakes(router, ctx) {
     const meta = parseJson(a.meta_json, {});
     const ranges = excludeRanges(b, meta.takeLook?.seconds ?? Infinity);
     db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...meta, exclude: ranges }), id);
+    forgetTake(db, id);
     db.audit('owner', 'take.exclude', id, { ranges: ranges.length });
     ok(res, { id, exclude: ranges });
   });

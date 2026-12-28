@@ -4,6 +4,7 @@ export const MISSING = Object.freeze({
   many: '{k} of your {n} files have no words yet, so they are not in {place}.',
   alone: 'Your file has no words yet, so there is no edit.',
   none: 'Your files have no words yet, so there is no edit.',
+  made: Object.freeze({ alone: 'Your file has no words yet.', none: 'Your files have no words yet.' }),
   named: '{line} It is called {names}.',
   namedMany: '{line} They are called {names}.',
   place: Object.freeze({ edit: 'the edit', video: 'this video' }),

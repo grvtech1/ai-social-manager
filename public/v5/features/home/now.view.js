@@ -18,7 +18,7 @@ const langOf = (x) => (x.lang ? html` lang="${x.lang}"` : '');
 export function wordsOf(item, manual = false) {
   const key = item.kind === 'record' && item.to === 'edit' ? 'edit' : item.kind === 'ready' && manual ? 'readyByHand' : item.kind;
   const words = W.now[key];
-  if (item.editWaits) return { ...words, line: EDIT_WAITS.list };
+  if (item.editWaits) return { ...words, line: item.soundWaits ? EDIT_WAITS.listSound : EDIT_WAITS.list };
   if (key === 'edit' && item.noWords) return { ...words, line: missingText(item.noWords, 'edit') };
   return { ...words, line: fmt(words.line, { platform: PLATFORM[item.platform] ?? W.aPlatform }) };
 }

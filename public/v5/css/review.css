@@ -5,11 +5,12 @@
 .rv-right { display: grid; gap: 16px; min-width: 0; }
 .rv-video { display: grid; gap: 8px; justify-items: center; margin: 0; }
 .rv-video figcaption { font-size: 13px; font-weight: 700; color: var(--ink2); text-align: center; }
+.rv-news { display: block; margin-top: 8px; font-weight: 400; }
 /* The video element itself is the sized box: its own ratio, never a fixed frame; 9:16 until the browser has read its size. */
 .review-video { display: block; height: min(45vh, 480px); width: auto; max-width: 100%; aspect-ratio: auto 9 / 16; object-fit: contain; border: 6px solid #fff; box-shadow: var(--sh); background: var(--well); }
 .rv-note { font-size: 13px; color: var(--warn-ink); margin-top: 8px; }
 .rv-list { list-style: none; display: grid; gap: 4px; margin: 4px 0 12px; }
-.rv-list li { min-height: 44px; display: flex; align-items: center; padding: 8px 12px; border-radius: var(--r-ctl); background: var(--well); font-size: 13.5px; }
+.rv-list li { min-height: 44px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 12px; border-radius: var(--r-ctl); background: var(--well); font-size: 13.5px; }
 .rv-list li:focus { outline: 3px solid var(--ink); outline-offset: 2px; }
 .rv-checks .line { color: var(--ink2); font-size: var(--fs-body); margin: 2px 0 10px; }
 .rv-sources li { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
@@ -47,6 +48,7 @@
 .ap-min input:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .ap-min small { grid-column: 1 / -1; color: var(--muted); font-size: var(--fs-help); }
 .ap-clean { font-size: var(--fs-help); color: var(--ink2); margin: 0 0 8px; }
+.rv-right .ap-clean { display: none; } /* the answer above it says so already */
 /* Why Approve is not there yet, in the place where it will come. */
 .ap-why { display: flex; align-items: center; min-height: 44px; margin: 4px 0 0; padding: 8px 14px; border: 1.5px dashed var(--dash); border-radius: var(--r-ctl); background: var(--well); font-size: var(--fs-body); font-weight: 700; color: var(--ink2); }
 .ap-why:empty { display: none; }
@@ -73,6 +75,7 @@
 @media (max-width: 760px) {
   .is-docked .rv-video { position: fixed; inset: 0 0 auto; z-index: 5; grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: start; gap: 12px; padding: 8px 16px; background: var(--card); box-shadow: var(--sh); }
   .is-docked .rv-video figcaption { grid-area: 1 / 2; text-align: left; }
+  .is-docked .rv-news { display: none; }
   .is-docked .review-video { grid-area: 1 / 1; height: clamp(110px, 20vh, 170px); border-radius: var(--r-ctl); }
   .rv-right :is(input, button, a, summary, li) { scroll-margin-top: calc(20vh + 40px); }
 }

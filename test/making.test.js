@@ -140,7 +140,9 @@ test('a job that waits for its second try, one that is paused, and background wo
   const v = recordingVideo();
   press(v);
   setJob(v, 'takes.join', { attempts: 1, last_error: 'busy', run_after: '2999-01-01T00:00:00.000Z' });
-  assert.deepEqual([states(making(v))[1], making(v).steps[1].again], ['join waiting', true]);
+  assert.deepEqual([states(making(v))[1], making(v).steps[1].again, making(v).steps[1].againAt], ['join waiting', true, '2999-01-01T00:00:00.000Z']);
+  setJob(v, 'takes.join', { attempts: 1, last_error: 'busy', run_after: '2020-01-01T00:00:00.000Z' });
+  assert.equal('againAt' in making(v).steps[1], false, 'its time is over: it starts now');
   setJob(v, 'takes.join', { status: 'paused', last_error: 'This laptop has no room left on the disk.' });
   assert.deepEqual([making(v).state, states(making(v))[1], making(v).steps[1].why], ['making', 'join held', 'This laptop has no room left on the disk.']);
   updateOps(v.db, { paused: { worker: true } }, 'test');

@@ -112,6 +112,7 @@
 .eside .meta { display: flex; gap: 8px; flex-wrap: wrap; }
 .meta a.chip { display: inline-flex; align-items: center; min-height: 36px; text-decoration: none; }
 .meta a.chip:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.len-promise { margin: 6px 0 0; font-size: 13px; color: var(--ink2); }
 .chip.len { background: var(--card); color: var(--ink); border: 1px solid var(--line); }
 .caps { margin-top: 12px; }
 /* Preview this section (editor 2c): a text button under the video, its status line, notes and the section video */

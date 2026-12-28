@@ -12,7 +12,7 @@ import { sourcesPanel } from './sources.view.js';
 import { factsPanel } from './facts.view.js';
 import { changePanel } from './change.view.js';
 import { seenPanel } from './seen.view.js';
-import { problemsView, passedView, yoursView } from './checks.view.js';
+import { problemsView, passedView, quietView, yoursView } from './checks.view.js';
 import { claimsPanel } from './claims.view.js';
 import { HOW } from '../../strings/en.how.js';
 import { captionsLink } from '../captions/way-in.view.js';
@@ -40,7 +40,7 @@ function videoView(m) {
   if (m.problem === 'makeFailed') return failedMake(m);
   if (!m.videoUrl) return html`<p class="say bad">${R.missingFile}</p>`;
   const label = m.versionNo ? fmt(R.exact, { n: m.versionNo }) : R.exactNoNo;
-  return html`<figure class="rv-video"><figcaption>${label}</figcaption><video class="review-video" src="${m.videoUrl}"${m.posterUrl ? html` poster="${m.posterUrl}"` : ''} controls preload="metadata" playsinline aria-label="${label}"></video><p class="say bad rv-missing" role="status" hidden>${R.missingFile}</p></figure>${m.fbCut ? html`<p class="rv-note">${R.fbCut} <a class="tlink" href="#/post/${encodeURIComponent(m.id)}">${R.openPost}</a></p>` : ''}`;
+  return html`<figure class="rv-video"><figcaption>${label}${m.news ? html`<span class="rv-news">${m.news}</span>` : ''}</figcaption><video class="review-video" src="${m.videoUrl}"${m.posterUrl ? html` poster="${m.posterUrl}"` : ''} controls preload="metadata" playsinline aria-label="${label}"></video><p class="say bad rv-missing" role="status" hidden>${R.missingFile}</p></figure>${m.fbCut ? html`<p class="rv-note">${R.fbCut} <a class="tlink" href="#/post/${encodeURIComponent(m.id)}">${R.openPost}</a></p>` : ''}`;
 }
 
 const filesView = (m) => (m.files.length ? html`<p class="rv-files"><b>${R.filesTitle}</b>${m.files.map((f) => html`<a class="tlink" href="${f.url}" download>${f.name}</a>`)}</p>` : '');
@@ -91,7 +91,7 @@ export function reviewView(m, { slots = [], changed = false, notice = '', ready 
   const places = inReview && m.problem !== 'makeFailed' ? (slots.length ? slots.map((_, i) => html`<div class="rv-slot" id="rv-slot-${i}"></div>`) : html`<p class="muted rv-older">${R.olderApp}</p>`) : '';
   const watch = inReview && m.videoUrl && (!m.problem || m.problem === 'noChecks');
   const judged = !['noVideo', 'notMade', 'makeFailed'].includes(m.problem);
-  const more = html`${seenPanel()}${factsOf(m)}${claimsPanel(m.claims)}${sourcesPanel(m.sources)}${judged ? html`${passedView(m)}${yoursView(m, { inBox, done: !inReview })}` : ''}`;
+  const more = html`${seenPanel()}${factsOf(m)}${claimsPanel(m.claims)}${sourcesPanel(m.sources)}${judged ? html`${yoursView(m, { inBox, done: !inReview })}${quietView(m)}${passedView(m)}` : ''}`;
   const strip = watch && ready;
   return html`<div class="wrap rv-page">${top}${strip ? html`<div class="phead"><h2 id="rv-notice" tabindex="-1">${MAKING.isReady}</h2></div>` : ''}
     ${watch ? '' : html`<section class="rv-head"><h2 tabindex="-1">${head}</h2>${inReview ? '' : postLink(m)}</section>`}
@@ -99,5 +99,5 @@ export function reviewView(m, { slots = [], changed = false, notice = '', ready 
       ${watch ? html`<section class="box rv-watch">${strip ? '' : html`<div class="rv-head"><h2 tabindex="-1">${REMAKE.watch}</h2></div>`}
         ${videoView(m)}${filesView(m)}</section>${m.firstOpen ? tickButton(m) : ''}` : html`${videoView(m)}${filesView(m)}`}
       ${linksView(m, inReview)}
-    </div><div class="rv-right">${standsView(m)}${judged ? problemsView(m) : ''}${places}${folds(more)}${changePanel(inReview ? remakePanel() : '')}</div></div></div>`;
+    </div><div class="rv-right">${standsView(m)}${judged ? problemsView(m, { verdict: inReview }) : ''}${places}${folds(more)}${changePanel(inReview ? remakePanel() : '')}</div></div></div>`;
 }
