@@ -25,7 +25,7 @@ export const MAKING = Object.freeze({
   paused: 'Paused',
   held: 'It goes on when you switch it back on.',
   noTime: 'The app has not made one like this here yet, so it cannot say how long it takes.',
-  keepOn: 'It is made on this laptop, so keep the laptop on.',
+  keepOn: 'It is made on your laptop, so keep the laptop on.', // also true on his phone
   kaggle: 'The picture is made on Kaggle, a free computer in the cloud. The app cannot say how long that takes.',
   stop: 'Stop',
   stopping: 'Stopping',

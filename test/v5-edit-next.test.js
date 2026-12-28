@@ -46,7 +46,10 @@ test('the question on the page: every sentence, one yes that says what it does, 
   assert.ok(out.includes('Auto publishing is on. If the new checks pass your rules, the app can approve this video and schedule it without asking you.'));
   assert.match(out, /data-next="confirm">Save and make the video</);
   assert.match(out, /data-next="cancel">Keep editing</);
-  assert.doesNotMatch(String(editHeadView({ summary: '', next: { step: 'edit', asks: [REMAKE.autoOn] } })), /class="confirm"/);
+  assert.match(out, /class="btn" id="e-next"/, 'the yes is the one black button');
+  const calm = String(editHeadView({ summary: '', next: { step: 'edit', asks: [REMAKE.autoOn] } }));
+  assert.doesNotMatch(calm, /class="confirm"/);
+  assert.match(calm, /class="btn k" id="e-next"/);
 });
 
 const kinds = (p) => p.writes.map((w) => w.path.split('/').pop());
