@@ -285,6 +285,7 @@ test('a plan that was not sent is asked for when he presses Hear it, once, and t
   assert.match(strip(page, 'result'), />Getting it ready</);
   assert.equal(await says(page), 'Getting it ready');
   assert.equal(page.video.paused, true);
+  assert.match(strip(page, 'result'), /class="btn k" data-opening="hear:result"/, 'not heard yet: Use this opening is not the next step');
   await press(page, 'hear:result');
   go();
   await settle();
@@ -295,6 +296,19 @@ test('a plan that was not sent is asked for when he presses Hear it, once, and t
   await press(page, 'hear:result');
   await press(page, 'hear:result');
   assert.equal(page.asked().length, 2, 'it is there now');
+});
+
+test('a plan that comes after he closed the slip plays nothing', async (t) => {
+  let go;
+  const wait = new Promise((resolve) => { go = resolve; });
+  const page = await opened(t, { answer: async (state, line, key) => { if (key) await wait; const a = answerFor(state.pkg, state.rev, { line }); return key ? a : { ...a, openings: a.openings.map((o) => ({ ...o, plan: null })) }; } });
+  await press(page, 'open');
+  await press(page, 'hear:result');
+  await press(page, 'close');
+  go();
+  await settle();
+  assert.equal(page.video.paused, true);
+  assert.equal(slip(page), '');
 });
 
 test('a plan that does not come: one sentence, and the strips are still there', async (t) => {
