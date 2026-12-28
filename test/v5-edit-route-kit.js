@@ -45,6 +45,7 @@ export const button = (dataset, extra = {}) => ({ dataset, id: '', disabled: fal
  * over.saveSettings(body): the settings are changed (PUT /api/settings). over.hostname: the address the page was opened on (the laptop's own, if not given).
  * over.canvas(): the canvas the page measures its letters with; without it they are only counted.
  * over.commands: { [type]: (package, command) => package } for a command that is not in the app yet. over.posts: { [address]: (body) => answer } of other writes.
+ * over.answers: { [address]: (state, query) => answer } of other reads; one with a `status` is a refusal of the server ({ status, error }).
  * over.realCommands: false = every command is just counted (no package change).
  */
 export function server(over = {}) {
@@ -111,6 +112,8 @@ export function server(over = {}) {
       gets.push(path);
       if (state.unreadable && path === `/api/content/${ID}/editor`) return refused(409, { code: 'conflict', message: 'This saved draft cannot be read', details: { rev: 7, resettable: true } });
       if (state.loadFails && path === `/api/content/${ID}/editor`) return refused(503, { code: 'unavailable', message: 'The app is busy' });
+      const [address, query] = path.split('?');
+      if (over.answers?.[address]) { const got = await over.answers[address](state, new URLSearchParams(query)); return got.status ? refused(got.status, got.error) : reply(got); }
       return reply(await (reads[path] ?? reads[path.split('?')[0]])?.() ?? []);
     }
     const body = JSON.parse(opts.body);

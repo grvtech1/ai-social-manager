@@ -77,3 +77,40 @@ export const raw = (pkg, { rev = 3, dirty = false, file = true, stale = false, h
   editor: { rev, dirty, stale, canUndo: dirty, canRedo: false, history, project: { package: pkg }, takes: [{ id: TAKE, seconds: SECONDS, words: WORDS }], captionLines: captionLinesFor(pkg, { [TAKE]: WORDS }) },
   takes: { takes: [{ id: TAKE, url: '/files/uploads/tk_a.mp4', ...(file ? { proxyUrl: '/files/uploads/tk_a-light.mp4' } : {}), seconds: SECONDS }], pauses: { face: 1 }, speed: 1 },
 });
+
+const say = (n) => SENTENCES[n].text;
+/** GET .../editor/openings as the contract has it, for the video in the order he said it. line: the sentence he chose himself (its id). own: more fields of that one. */
+export function answerFor(pkg, rev, { line = null, result = true, straight = true, refused = null, own = {}, hidden = 0 } = {}) {
+  const kept = pkg.takePlan.lines.filter((l) => l.status === 'kept');
+  const orderOf = (first) => [first, ...SENTENCES.map((_, n) => n).filter((n) => n !== first)];
+  const numberOf = (id) => SENTENCES.findIndex((x) => x.text === kept.find((l) => l.id === id)?.text);
+  // the plan of the changed video, told with the line ids of the draft
+  const told = (changed) => {
+    const plan = planOf(changed);
+    const ids = new Map(kept.map((l) => [l.text, l.id]));
+    const text = new Map(changed.takePlan.lines.map((l) => [l.id, l.text]));
+    return { ...plan, coldOpen: hidden, lines: plan.lines.map((l) => ({ ...l, id: ids.get(text.get(l.id)) ?? l.id })) };
+  };
+  const move = (key, n, more) => {
+    const plan = told(recording(orderOf(n)));
+    const { starts, ends } = plan.takes[0];
+    return { key, lineId: kept.find((l) => l.text === say(n)).id, words: say(n), why: null, advice: [], left: ends[SENTENCES[n - 1].last] + (starts[SENTENCES[n + 1]?.first] === undefined ? 0 : 0.1), plan, command: { type: 'opening.use', kind: key, lineId: kept.find((l) => l.text === say(n)).id }, ...more };
+  };
+  const chosen = line && !refused ? numberOf(line) : -1;
+  return {
+    rev,
+    openings: [
+      { key: 'asis', lineId: null, words: kept[0].text, why: null, advice: ['greeting', ...(hidden ? ['hidden'] : [])], left: null, plan: told(pkg), command: null },
+      ...(result ? [move('result', MOVED, { why: 'number' })] : []),
+      ...(straight ? [{ key: 'straight', lineId: kept[0].id, words: say(1), why: null, advice: [], left: null, plan: told(recording(undefined, { drop: [0] })), command: { type: 'opening.use', kind: 'straight', lineId: kept[0].id } }] : []),
+      ...(chosen > 0 ? [move('own', chosen, own)] : []),
+    ],
+    refused,
+  };
+}
+/** What the server's opening.use does with the made-up recording: the sentence goes first, or the greeting goes. */
+export const useOpening = (pkg, { kind, lineId }) => {
+  const n = SENTENCES.findIndex((x) => x.text === pkg.takePlan.lines.find((l) => l.id === lineId).text);
+  const next = kind === 'straight' ? recording(undefined, { drop: [n] }) : recording([n, ...SENTENCES.map((_, k) => k).filter((k) => k !== n)]);
+  return { ...pkg, scenes: pkg.scenes.map((s) => ({ ...s, narration: next.scenes.find((x) => x.id === s.id)?.narration ?? s.narration })), takePlan: { ...pkg.takePlan, lines: next.takePlan.lines } };
+};

@@ -1,28 +1,12 @@
 // The real Edit route on a recording of one take whose fourth sentence opens the video (v5-edit-openings-fixture.js): what the page asks for, plays, says and sends.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ID, fakeVideo, open, settle } from './v5-edit-route-kit.js';
-import { FIRST_MOVED, MOVED, SENTENCES, TAKE, WORDS, planOf, raw, recording } from './v5-edit-openings-fixture.js';
-import { baseProject } from './edit-diff-helpers.js';
+import { settle } from './v5-edit-route-kit.js';
+import { FIRST_MOVED, MOVED, SENTENCES, TAKE, WORDS } from './v5-edit-openings-fixture.js';
+import { opened as openRecording, sentences } from './v5-edit-openings-page.js';
 
 const { first } = SENTENCES[MOVED];
-/** The made-up recording on a package the real command function takes. */
-export function valid(pkg) {
-  const base = baseProject().package;
-  const [scene] = base.scenes;
-  return { ...base, ...pkg, scenes: pkg.scenes.map((s, n) => ({ ...(base.scenes[n] ?? scene), ...s })), takePlan: { ...base.takePlan, ...pkg.takePlan, pieces: [], leftOut: [], lineChoices: [] } };
-}
-function opened(t, { order = FIRST_MOVED, light = true, ...over } = {}) {
-  const answer = raw(recording(order), { file: light });
-  return open(t, {
-    pkg: valid(recording(order)), words: WORDS, video: fakeVideo(),
-    editorTakes: [{ id: TAKE, name: 'rec.mp4', seconds: answer.takes.takes[0].seconds, clock: 'file', words: WORDS }],
-    plan: (state) => ({ rev: state.rev, ...planOf(state.pkg) }),
-    reads: { [`/api/content/${ID}/takes`]: () => answer.takes, [`/api/assets/${TAKE}/waveform`]: () => ({ peaks: [0.1, 0.5, 0.9, 0.2] }) },
-    ...over,
-  });
-}
-const sentences = (page) => [...page.shown('#e-doc').matchAll(/<p class="ln(?: focus)?" data-line="(\d+)".*?<\/p>/gs)].map(([p, k]) => ({ k: Number(k), text: p.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), words: [...p.matchAll(/data-w="(\d+)"/g)].map((m) => Number(m[1])) }));
+const opened = (t, over = {}) => openRecording(t, { order: FIRST_MOVED, ...over });
 
 test('the page shows the moved sentence first, and its time is the start of the video', async (t) => {
   const page = await opened(t);

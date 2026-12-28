@@ -1,0 +1,41 @@
+// App v5: "Try another opening" on the Edit screen: up to three ways to start his video, heard before anything is changed. Simple English, no dash characters, no emoji.
+// Pure: no imports. {name}, {n}, {why} are filled in by code. The codes under `how` and `advice` are the server's (GET .../editor/openings).
+export const OPENINGS = Object.freeze({
+  open: 'Try another opening',
+  title: 'How should your video start?',
+  close: 'Close',
+  reading: 'Looking for sentences that can come first.',
+  now: 'Now',
+  name: Object.freeze({ asis: 'As it is', result: 'Result first', straight: 'Straight in', own: 'Your choice' }),
+  // why this one is offered, or what it does
+  how: Object.freeze({ number: 'It says a number.', result: 'It says what you get.', turn: 'It says something people do not expect.', question: 'It asks a question.', straight: 'Your first words are left out.' }),
+  advice: Object.freeze({
+    hidden: 'A clip covers the first {n} seconds. You are heard, not seen.',
+    pointsBack: 'It may sound cut off: it points to something said before.',
+    greeting: 'It starts with a greeting.',
+    late: 'There is a pause before the first word.',
+    long: 'The first sentence is long. Viewers decide in about 2 seconds.',
+  }),
+  hiddenOne: 'A clip covers the first second. You are heard, not seen.',
+  hear: 'Hear it',
+  stop: 'Stop',
+  left: 'Hear the place it leaves',
+  use: 'Use this opening',
+  saving: 'Saving',
+  of: '{what}: {name}', // the name of a button for a screen reader
+  hearing: 'You hear “{name}”. Nothing is changed yet.',
+  hearingLeft: 'You hear the place where the sentence was. Nothing is changed yet.',
+  choose: 'Choose a sentence yourself',
+  chooseAgain: 'Choose another sentence',
+  trying: 'Trying your sentence.',
+  pick: 'Press the sentence that should come first.',
+  cancel: 'Cancel',
+  out: 'That sentence is not in your video. Press another one.',
+  first: 'That sentence opens your video already. Press another one.',
+  none: 'No other sentence stands out. Choose one yourself.',
+  used: 'This sentence opens the video now. Undo brings the old opening back.',
+  moved: 'Your edit was changed in another window. These are the openings it has now.',
+  failed: 'The openings could not be read. {why}',
+  again: 'Try again',
+  notUsed: 'The opening was not changed. {why}',
+});

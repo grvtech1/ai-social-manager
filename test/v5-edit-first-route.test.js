@@ -309,12 +309,12 @@ test('a first edit made again puts "Play what changed" and a chosen part away: t
   const page = await offering(t, 'none', () => ({ status: 'succeeded' }));
   await page.click({ w: '2' });
   await page.ctrlZ();
-  assert.match(plain(page.shown('#e-part')), /Play a part Play what changed/);
+  assert.match(plain(page.shown('#e-part')), /Play a part Try another opening Play what changed/);
   await page.click({ part: 'pick' });
   await page.click({ first: 'make:rules' });
   assert.equal(page.made.length, 1);
   await later(3200);
-  assert.equal(plain(page.shown('#e-part')), 'Play a part');
+  assert.equal(plain(page.shown('#e-part')), 'Play a part Try another opening');
 });
 
 test('after a change of his own the first edit is offered no more', async (t) => {

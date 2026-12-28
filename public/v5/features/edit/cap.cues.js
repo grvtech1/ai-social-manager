@@ -37,10 +37,11 @@ function timed({ k, text, at: times }, spoken, clock) {
   });
 }
 
-/** The same as the join's plan has them (src/content/caption-words.js shownWords): the video's own words and times, while the sentence still shows what they were made for. */
-function planned({ k, id, text }, shown) {
+/** The same as the join's plan has them (src/content/caption-words.js shownWords): the video's own words and times, while the sentence still shows what they were made for.
+ *  trial: the plan is of another cut than the text on the page (an opening he hears, openings.route.js): its words count. */
+function planned({ k, id, text }, { shown, trial }) {
   const own = shown?.get(id);
-  return own?.text === text && own.words.length ? own.words.map(([word, from, to], j, all) => ({ text: word, k, from, to, ...(j === all.length - 1 && !ENDS.test(word) ? { ends: true } : {}) })) : null;
+  return (own?.text === text || (trial && own)) && own.words.length ? own.words.map(([word, from, to], j, all) => ({ text: word, k, from, to, ...(j === all.length - 1 && !ENDS.test(word) ? { ends: true } : {}) })) : null;
 }
 
 const AT_LEAST = 0.1; // seconds a caption stays, whatever moves
@@ -83,11 +84,11 @@ function moved(cues) {
 export function captionCues(doc, rows, look, { clock, width, room }) {
   const runs = rows.flatMap((r) => {
     const spoken = doc.lines[r.k].words.map((i) => doc.words[i]).filter((w) => typeof clock.starts[w.i] === 'number');
-    const own = planned(r, clock.shown);
+    const own = planned(r, clock);
     if (!spoken.length && !own) return [];
     const [from, to] = spoken.length ? [clock.starts[spoken[0].i], clock.ends[spoken.at(-1).i]] : [own[0].from, own.at(-1).to];
     return [{ k: r.k, point: pointOf(r.id), by: r.hide ? 0 : (r.shift ?? 0) / 10, from, to, words: r.hide ? [] : own ?? (r.rest ? [] : timed(r, spoken, clock)) }];
-  }).reduce((out, next) => {
+  }).sort((a, b) => a.from - b.from).reduce((out, next) => {
     const last = out.at(-1);
     return last?.point === next.point && last.by === next.by && last.words.length && next.words.length ? [...out.slice(0, -1), { ...last, to: next.to, words: [...last.words, ...next.words] }] : [...out, next];
   }, []);
