@@ -9,6 +9,17 @@ The picture tour of the app is in the [README](README.md).
 
 "The new look" is the set of new screens. You switch it on by adding `?ui=3` to the app's address.
 
+### Safer posting and honest numbers, 29 Dec
+
+- **A news picture post reads its sources again** right before it goes out. If a page changed or is gone, nothing is sent and you read what to do.
+- **A check that ends late** no longer changes a video that you changed in the meantime.
+- **Choosing an opening line** never takes the wrong one when the script changed since the list was made: the app asks you to look again.
+- **A short version keeps a question and its answer together,** or leaves both out.
+- **A number that Instagram did not give is shown as not known,** no longer as 0, and it does not change what the app learns.
+- **Fairer comparisons:** each platform is measured with the length of the film that went there, equal posts count as equal, and Trial Reels are kept apart.
+- **Tests have two sides.** An older test with more sides shows its numbers and names no leader.
+- **"Use pages less" is said only after three videos** that have both your face and pages.
+
 ### Try another opening, 29 Dec
 
 - **Hear how your video could start.** In Edit, "Try another opening" shows how it starts now and up to two suggestions from your own sentences, each with its reason.
