@@ -172,7 +172,7 @@ function sentencesOf(words) {
 
 /**
  * Words ([{ text, start, end, ends? }], seconds) -> the captions, each a run of the same words. width(text), room: how wide a line may be; oneLine: up to this width a
- * caption is kept on one line; lines: how many it may have; maxWords: his "Most words in one caption": above 5 it lets captions grow, below that it only leans to short ones.
+ * caption is kept on one line; lines: how many it may have; maxWords: his "Words in one caption, about": above 5 it lets captions grow, below that it only leans to short ones.
  */
 export function breakWords(words, { width, room, oneLine = room, lines = 2, maxWords = 2, longest = LONG }) {
   const sentences = sentencesOf(words);
