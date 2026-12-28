@@ -15,6 +15,8 @@ export const CUT = Object.freeze({
   file: 'your file "{name}"',
   card: 'your card "{name}"',
   noName: 'your card',
+  page: 'the web page that shows there',
+  shot: 'the picture or clip that shows there',
   effect: 'your effect "{name}"',
   caption: 'the caption you wrote: "{name}"',
   more: '{n} more',

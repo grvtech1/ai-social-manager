@@ -36,6 +36,7 @@ import { docView } from './doc.view.js';
 import { timelineView } from './timeline.view.js';
 import { dockView, dockLine } from './dock.view.js';
 import { createCut, sentenceAt } from './cut.route.js';
+import { shotsOf } from './cut.model.js';
 import { previewView, previewMetaView, sideView, vplayParts, vzoomParts } from './preview.view.js';
 import { windowParts } from './window.view.js';
 import { createSection } from './window.route.js';
@@ -489,7 +490,8 @@ export async function mount(view, route) {
     send: (list, after) => blocked() || run(async () => { applyDraft(await calls.commands(id, s.draft.rev, list)); after(); }, { retry: false }) });
   // Undo, Redo and "What changed" with its way back.
   const past = createChanges({ root: view, api: door, calls, id, signal: stop.signal, state: () => ({ s, doc }), run, blocked, apply: applyDraft, readAgain, flush: () => flush(), mark: () => lastMark, failed: (m) => failedMarks.has(m),
-    skipped: () => set({ said: { k: ui.focusLine, act: null, ...ui.said, text: [ui.said?.text, E.undoSkipped].filter(Boolean).join(' ') } }), travelled: () => set({ fails: ui.fails.map((f) => ({ ...f, task: null })) }), onOpen: () => { part.close(); fx.close(); cs.close({ focus: false }); ask.close(); ov.close(); }, only, stopPlay: () => player?.stop() });
+    skipped: () => set({ said: { k: ui.focusLine, act: null, ...ui.said, text: [ui.said?.text, E.undoSkipped].filter(Boolean).join(' ') } }), travelled: () => { set({ fails: ui.fails.map((f) => ({ ...f, task: null })) }); if (ui.offer) cut.answer('cancel'); }, // the question was about the text as it stood
+    onOpen: () => { part.close(); fx.close(); cs.close({ focus: false }); ask.close(); ov.close(); }, only, stopPlay: () => player?.stop() });
   // "Ask for changes": his wish in his own words, the answer as a list he ticks: ask.route.js.
   const ask = createAsk({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock }), run, blocked, apply: applyDraft, readAgain, only, laptop, stopPlay: () => player?.stop(), touched: () => touched, undo: () => past.travel('undo'), quiet: () => first.black(),
     onOpen: () => { closeMore(); part.close(); fx.close(); cs.close({ focus: false }); past.close(); ov.close(); lineActions.close(); }, onMarks: () => drawDoc(), onHead: () => drawHead() });
@@ -522,7 +524,7 @@ export async function mount(view, route) {
     }, { words, mark: entry });
   }
   // Choosing, cutting and putting back in the text, and what is said there: cut.route.js.
-  const cut = createCut({ root: view, id, state: () => ({ doc, ui, folded: Boolean(first.model()) }), set, send: sendCut, blocked, draw: () => drawDoc(), files: () => ov.marks(), captionOf: (k) => cs.written(k),
+  const cut = createCut({ root: view, id, state: () => ({ doc, ui, folded: Boolean(first.model()) }), set, send: sendCut, blocked, draw: () => drawDoc(), files: () => ov.marks(), captionOf: (k) => cs.written(k), shots: (step) => shotsOf(doc, s.pkg, step),
     bar: () => ({ over: ov.moving() ? 'move' : ov.waits() ? 'new' : null, play: only.can() }), picking: (i) => ov.picking(i), ranged: () => ov.ranged(), signal: stop.signal });
   const cleanup = () => {
     if (blocked() || ui.cleanupBusy || !s.cleanup) return;

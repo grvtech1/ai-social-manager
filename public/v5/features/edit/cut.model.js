@@ -59,6 +59,21 @@ export function stepOf(doc, chosen, out) {
   };
 }
 
+const pointOf = (lineId) => lineId.slice(0, lineId.lastIndexOf(':'));
+/**
+ * What shows on a whole point of a recording that the step empties: its kind ('page', 'photo', ...), one for each point. It hangs on the point and on no
+ * sentence of it, so it leaves the video with the last one (src/content/empty-points.js). A script video never loses a point like that.
+ */
+export function shotsOf(doc, pkg, step) {
+  if (!step?.out || !doc.recording) return [];
+  const going = new Set(step.with.lines.map((l) => l.id));
+  const left = (l) => l.kind === 'kept' || l.missed === 'open';
+  return (pkg?.scenes ?? []).filter((s) => {
+    const mine = doc.lines.filter((l) => l.id && pointOf(l.id) === s.id && left(l));
+    return s.broll?.assetId && mine.length && mine.every((l) => going.has(l.id));
+  }).map((s) => s.broll.kind);
+}
+
 /** A click on a word: out of the video, or back into it. */
 export const toggleWord = (doc, i) => (doc.words[i] ? stepOf(doc, wordsIn(doc, { from: i, to: i }), !isOut(doc, i)) : null);
 

@@ -1,7 +1,7 @@
 // Cutting at his pace: a press on a word, Shift+click, a drag, Shift+Arrow, and Delete or Backspace take what he chose out of the video or put it back. One press is
 // one step, so one Undo takes it back. The strip under his sentence (selection.view.js) carries the bar over the chosen words, the one question there is, and why
 // something could not be done: it stays in the window (css: sticky). Browser only.
-//   createCut({ root, id, state(), set(patch), send(step), blocked(), draw(), files(), captionOf(k), bar(), picking(word), ranged(), signal }) ->
+//   createCut({ root, id, state(), set(patch), send(step), blocked(), draw(), files(), captionOf(k), shots(step), bar(), picking(word), ranged(), signal }) ->
 //     { rows, marked, strip, select, word, bar, answer, escape, key, say }
 // state(): { doc, ui, folded }; folded: what is out stands behind one row, not in the text (a first edit). send(step): saved as one change, shown at once.
 import { CUT } from '../../strings/en.cut.js';
@@ -21,7 +21,7 @@ export function sentenceAt(el) {
   return row ? Number(row.dataset.line) : null;
 }
 
-export function createCut({ root, id, state, set, send, blocked, draw, files, captionOf, bar, picking, ranged, signal }) {
+export function createCut({ root, id, state, set, send, blocked, draw, files, captionOf, shots, bar, picking, ranged, signal }) {
   const $ = (sel) => root.querySelector(sel);
   const button = (i) => $(`[data-w="${i}"]`);
   const focus = (i) => button(i)?.focus({ preventScroll: true });
@@ -62,7 +62,7 @@ export function createCut({ root, id, state, set, send, blocked, draw, files, ca
   /** Cuts or puts back. Something of his that would go along is named first, and asked. */
   function take(step, at) {
     if (blocked()) return undefined;
-    const things = step ? alongText(step, { files: files(), captionOf }) : '';
+    const things = step ? alongText(step, { files: files(), captionOf, shots: shots(step) }) : '';
     if (step && !things) return go(step, at);
     if (step) set({ said: null, offer: { step, things, at, k: state().doc.words[step.changed.at(-1)].line } });
     draw();
@@ -108,7 +108,7 @@ export function createCut({ root, id, state, set, send, blocked, draw, files, ca
   function answer(what) {
     pressed = null;
     const { offer } = state().ui;
-    if (what === 'drop' && offer) return go(offer.step, offer.at);
+    if (what === 'drop' && offer) return go(offer.step, { ...offer.at, held: false }); // the focus is on the answer, not on the word
     set({ offer: null });
     draw();
     if (offer) focus(offer.at.self ?? offer.step.changed.at(-1));

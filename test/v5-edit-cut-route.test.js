@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { open } from './v5-edit-route-kit.js';
+import { baseProject } from './edit-diff-helpers.js';
 
 const sent = (p) => p.writes.map((w) => w.path.split('/').pop());
 const commands = (p, n = -1) => { const { body } = p.writes.at(n); return body.commands ?? [body.command]; };
@@ -128,6 +129,39 @@ test('a card he wrote himself stands on the sentence: the question names it; Kee
   await p.ctrlZ();
   assert.deepEqual(out(p), []);
   assert.match(doc(p), /class="tag lk-text"/, 'the card is back too');
+});
+
+/** His card stands on sentence 2 (words 16 to 23), all of it is cut but its last word, and a press on that one asks. */
+const askedAtLastWord = async (t) => {
+  const p = await open(t);
+  await p.click({ goline: '2' });
+  await p.click({ look: 'text' });
+  for (let word = 16; word < 23; word += 1) await p.key('Delete', { word });
+  await p.click({ w: '23' });
+  assert.match(strip(p), /data-offer="drop"/);
+  return p;
+};
+
+test('the question came from a press on a word: after the answer the focus is on that word, not lost', async (t) => {
+  const p = await askedAtLastWord(t);
+  await p.click({ offer: 'drop' });
+  assert.deepEqual([out(p), focused(p)], [['s2:1'], 23]);
+});
+
+test('Undo while the question stands: the text is another one, so the question goes and nothing more is cut', async (t) => {
+  const p = await askedAtLastWord(t);
+  await p.ctrlZ();
+  assert.doesNotMatch(doc(p), /data-offer/);
+  assert.deepEqual([out(p), struck(p), focused(p)], [[], [16, 17, 18, 19, 20, 21], 23]);
+});
+
+test('a web page that shows on a point is named before the last sentence of that point goes', async (t) => {
+  const plain = baseProject().package;
+  const p = await open(t, { pkg: { ...plain, generation: { ...plain.generation, provider: 'recording' }, scenes: plain.scenes.map((s) => (s.id === 's2' ? { ...s, broll: { kind: 'page', assetId: 'ast_page' } } : s)) } });
+  await choose(p, 16, 1);
+  await p.key('Delete');
+  assert.deepEqual(sent(p), []);
+  assert.match(strip(p), /This also takes out the web page that shows there\./);
 });
 
 test('the server refuses in the middle of a change: nothing is half saved, the reason stands under the sentence he pressed, and Retry sends the same change', async (t) => {

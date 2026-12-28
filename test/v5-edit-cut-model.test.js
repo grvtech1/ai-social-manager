@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyEditorCommand } from '../src/content/edit-project.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
-import { rangeCommand, stepOf, toggleWord, wordsIn } from '../public/v5/features/edit/cut.model.js';
+import { rangeCommand, shotsOf, stepOf, toggleWord, wordsIn } from '../public/v5/features/edit/cut.model.js';
 import { selectionOf, stepLines, stepRange } from '../public/v5/features/edit/selection.model.js';
 import { predictAll } from '../public/v5/features/edit/optimistic.model.js';
 import { readable, sendable } from '../public/v5/features/edit/roll.plan.model.js';
@@ -192,4 +192,17 @@ test('stepOf keeps nothing it was given and changes nothing', () => {
   const chosen = Object.freeze([3, 4]);
   assert.deepEqual(stepOf(doc, chosen, true).changed, [3, 4]);
   assert.equal(stepOf(doc, chosen, false), null);
+});
+
+test('a web page on a point of a recording goes with the last sentence of that point, and only then; a script video keeps its points', () => {
+  const plain = baseProject().package;
+  const point = plain.scenes.find((s) => s.id === 's2');
+  const pkg = { ...plain, generation: { ...plain.generation, provider: 'recording' }, scenes: plain.scenes.map((s) => (s === point ? { ...s, broll: { kind: 'page', assetId: 'ast_page' } } : s)) };
+  const d = longDoc(pkg);
+  assert.deepEqual(shotsOf(d, pkg, cut(d, 16, 23)), [], 'its other sentence still stands under it');
+  assert.deepEqual(shotsOf(d, pkg, cut(d, 16, 31)), ['page']);
+  assert.deepEqual(shotsOf(d, plain, cut(d, 16, 31)), [], 'nothing shows on it');
+  const half = longDoc(saved(pkg, cut(d, 16, 23).commands));
+  assert.deepEqual(shotsOf(half, pkg, cut(half, 24, 31)), ['page'], 'one after the other: asked at the last one');
+  assert.deepEqual(shotsOf(base, pkg, cut(base, 16, 31)), []);
 });

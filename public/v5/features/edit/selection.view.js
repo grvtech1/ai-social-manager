@@ -48,11 +48,12 @@ const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
 const short = (text) => { const words = text.split(' '); return words.length > 6 ? `${words.slice(0, 6).join(' ')}…` : text; };
 /**
  * What he made that goes out along with the words of a step, by name; '' when nothing does. A card the app put there is not asked about.
- * files: { [first word]: { name } } (over.model.js marksOf); captionOf(k): the caption he wrote for sentence k, or ''.
+ * files: { [first word]: { name } } (over.model.js marksOf); captionOf(k): the caption he wrote for sentence k, or ''; shots: cut.model.js shotsOf.
  */
-export function alongText({ out, with: along }, { files = {}, captionOf = () => '' } = {}) {
+export function alongText({ out, with: along }, { files = {}, captionOf = () => '', shots = [] } = {}) {
   if (!out) return '';
   const names = [
+    ...shots.map((kind) => (kind === 'page' ? CUT.page : CUT.shot)),
     ...along.inserts.filter((x) => x.by === 'owner').map((x) => (isOver(x) ? fmt(CUT.file, { name: files[x.fromWord]?.name ?? OVER.noName }) : x.text ? fmt(CUT.card, { name: short(x.text) }) : CUT.noName)),
     ...along.effects.map((e) => fmt(CUT.effect, { name: nameOf(e.effect) })),
     ...along.lines.map((l) => captionOf(l.k)).filter(Boolean).map((text) => fmt(CUT.caption, { name: short(text) })),
