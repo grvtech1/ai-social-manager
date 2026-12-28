@@ -2,7 +2,7 @@
 // engine plans from this video's facts, the parts the host draws, the hard edges beside a whip, and why one is not drawn.
 import { jobSignal } from '../core/job-context.js';
 import { ENGINE_VERSION, planFootage } from '../footage-fx/index.js';
-import { needsHim } from '../footage-fx/registry.js';
+import { EFFECTS, needsHim } from '../footage-fx/registry.js';
 import { SPRING_OVERSHOOT } from '../footage-fx/core/motions.js';
 import { effectsOf } from '../content/edit-effects.js';
 import { MARKS, PRINTED, markTurn, ownPage, pageOfEffect } from '../../public/v5/features/edit/fx.page.from.js';
@@ -236,6 +236,30 @@ export function wordsOnVideo(db, contentId, asset, tightened) {
   const cores = keptCores(clip.segments, wordsByTake, clip.shifts);
   const segments = clip.segments.map((s, k) => (cores[k].wordsOut > cores[k].wordsIn ? { ...s, ...cores[k] } : s));
   return placeWords({ ...clip, segments }, wordsByTake);
+}
+
+/** What stands on the picture or on his wall, and does not only move the camera or change the picture. */
+const PLACED = new Set(['stamp', 'tag', 'marker', 'circle', 'page', 'wallpage', 'wallword']);
+const EARLY = 0.5; // s: a page may begin on a change of picture a little before its words
+
+/** The seconds in which something he placed himself stands ([[from, to]]; words: wordsOnVideo): no pop-up of the app is up then (beats.js standingBeats). */
+export function placedSpans(words, effects) {
+  return effects.filter((e) => PLACED.has(e.effect)).flatMap(({ effect, anchor, params }) => {
+    const said = words.filter((w) => w.takeId === anchor.takeId && w.sceneId === anchor.sceneId && w.index >= anchor.firstWord && w.index <= anchor.lastWord);
+    if (!said.length) return [];
+    const { least = 0, tail = 0 } = EFFECTS[effect].recipe.tracks[0];
+    const from = said[0].start;
+    return [[from - EARLY, Math.max(said.at(-1).end + tail / FPS, from + least / FPS, from + (Number(params?.hold) || 0))]];
+  });
+}
+
+/** placedSpans() of this video; none when its words cannot be placed (planRenderFootage meets the same fault and says so): an effect never stops a video. */
+export function hisSpans({ db, contentId, pkg, asset, tightened }) {
+  try {
+    return placedSpans(wordsOnVideo(db, contentId, asset, tightened), effectsOf(pkg));
+  } catch {
+    return [];
+  }
 }
 
 /** In a section preview an effect outside the section is simply not there: no "its words were cut". */

@@ -6,7 +6,7 @@
 // voice, so a cut, or the sentence from another take, moves the caption with it. An entry stays with its sentence as long as the
 // sentence says the same; a sentence whose script changed is never given a caption made for other words.
 import { tokensOf } from '../edit/tokens.js';
-import { saidTexts, shownTimes } from '../edit/captions.js';
+import { isRest, saidTexts, shownTimes } from '../edit/captions.js';
 import { markUnsaid } from '../edit/cut-captions.js';
 import { invalid, notFound } from '../core/errors.js';
 import { diffWords } from './edit-diff/captions.js';
@@ -61,8 +61,8 @@ function needsCheck(edit, line, unsaidOf) {
 const saidIn = (plan, line, words = []) => { const cut = isCutIn(wordCutsOf(plan, line.takeId)); return words.filter((w, i) => insideLine(w, line) && !cut(i) && !w.est); };
 
 /**
- * What each kept sentence shows on screen, for the Edit screen: { lines: [{ id, text, said, mark?, hide?, check?, at? }], unused }.
- * said: its caption without his change; mark: the words he put there; check: he should look at it again; at: when each word shown is
+ * What each kept sentence shows on screen, for the Edit screen: { lines: [{ id, text, said, mark?, hide?, rest?, check?, at? }], unused }.
+ * said: its caption without his change; rest: only a small word is left of it, so it has no caption; mark: the words he put there; check: he should look at it again; at: when each word shown is
  * said, on its take's clock, where that is not word for word as heard (shownTimes). unused: entries whose
  * sentence the script no longer has. null for a video that is not joined sentence by sentence. wordsByTake: the takes' saved words.
  */
@@ -72,11 +72,13 @@ export function captionLinesFor(pkg, wordsByTake = {}) {
   const edits = captionLineEdits(pkg);
   const unsaidOf = planMarker(plan, wordsByTake);
   const shown = (line) => {
-    const said = shownText(line.text, unsaidOf(line.text, line.id));
+    const unsaid = unsaidOf(line.text, line.id);
+    const said = shownText(line.text, unsaid);
+    const rest = isRest(line.text, unsaid) ? { rest: true } : {};
     const edit = editFor(edits, line, plan.lines);
-    if (!edit) return { id: line.id, text: said, said };
+    if (!edit) return { id: line.id, text: said, said, ...rest };
     const kept = { ...(edit.hide ? { hide: true } : {}), ...(edit.shift ? { shift: edit.shift } : {}) };
-    if (!edit.text) return { id: line.id, text: said, said, ...kept };
+    if (!edit.text) return { id: line.id, text: said, said, ...rest, ...kept };
     const mark = diffWords(edit.from, edit.text).filter((d) => d.op === 'added').map((d) => d.text).join(' ');
     return { id: line.id, text: shownText(edit.text, unsaidIn(edit, (text) => unsaidOf(text, line.id))), said, mark, ...kept, ...(needsCheck(edit, line, unsaidOf) ? { check: true } : {}) };
   };
@@ -126,7 +128,15 @@ function withLines(pkg, lines) {
  * The joined clip's lines, each with what it shows instead (`caption`: { hide } or { text, unsaid }) and how far its captions
  * are moved (`shift`); without an entry the SAME list. mark(lines): the lines with the words he never says (`unsaid`) worked out on their text. A line that has one keeps it.
  */
-export function withCaptions(lines, pkg, mark) {
+export const withCaptions = (lines, pkg, mark) => withoutRests(withHisCaptions(lines, pkg, mark));
+
+/** A sentence of which only a small word is left needs no caption, unless he typed one. */
+function withoutRests(lines) {
+  const rest = (l) => !l.caption && Boolean(l.text) && isRest(l.text, l.unsaid);
+  return lines.some(rest) ? lines.map((l) => (rest(l) ? { ...l, caption: { hide: true } } : l)) : lines;
+}
+
+function withHisCaptions(lines, pkg, mark) {
   const edits = captionLineEdits(pkg);
   if (!edits.length) return lines;
   const plan = pkg.takePlan?.lines ?? [];

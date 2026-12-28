@@ -56,7 +56,7 @@ test('the still says what the video will show: the settings\' size at the usual 
   assert.equal(first.caption.x, 501);
   assert.equal(first.caption.bottom, 1450);
   const words = first.caption.lines.flat();
-  assert.ok(words.length >= 1 && words.length <= 4, 'one caption, not the whole line');
+  assert.ok(words.length >= 1 && words.length <= 5, 'one caption, not the whole line');
   assert.ok(currentVersion(db, item.id).package.scenes[0].narration.replace(/\s+/g, ' ').includes(words[0]), 'its words are the words of the first line');
 
   change(sizeCommand('big', captionStyle(getEditorDraft(db, item.id).project.package, settings), settings));
@@ -64,7 +64,8 @@ test('the still says what the video will show: the settings\' size at the usual 
   change(placeCommand('top', 'auto'));
   const top = captionStill(db, settings, item.id).caption;
   assert.ok(Math.abs(top.bottom - 1920 * 0.34) <= 1, `top: ${top.bottom}`);
-  assert.equal(top.x, 540);
+  assert.ok(top.x <= 540 && top.x > 500, `in the middle, a wide one as near to it as the safe edge lets it: ${top.x}`);
+  assert.equal(top.size, 91, 'at a place he chose the letters keep their size');
   change(lookCommand('box', captionStyle(getEditorDraft(db, item.id).project.package, settings)));
   assert.deepEqual(captionStill(db, settings, item.id).caption, top, 'a look changes no word, size or place');
 });

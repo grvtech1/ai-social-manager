@@ -52,7 +52,7 @@
             "serifScale": 1.15
           }
         },
-        "captionLayout": 3,
+        "captionLayout": 4,
         "safeArea": {
           "top": 220,
           "bottom": 470,
@@ -137,7 +137,7 @@
             "serifScale": 1.15
           }
         },
-        "captionLayout": 3,
+        "captionLayout": 4,
         "safeArea": {
           "top": 220,
           "bottom": 470,
@@ -172,8 +172,8 @@
       }
     },
     "fingerprints": {
-      "plain": "75bdd63a74f5462a55a2018fc54edfcbd0ebfb67ff9b3dfc4217436fa6f2c09b",
-      "measured": "5e98ded10d873ff7d472388b3baa0355adcee40a38d05357956743d2b197c6b4"
+      "plain": "3e33af8b2b053733eefcf563cc51da50ca49f91a40f456cb02177377818af60c",
+      "measured": "220c960a6847805448b9248506eda79f2161691606b2f33d8cc06adaa17b3795"
     }
   },
   "withInserts": {
@@ -229,7 +229,7 @@
             "serifScale": 1.15
           }
         },
-        "captionLayout": 3,
+        "captionLayout": 4,
         "safeArea": {
           "top": 220,
           "bottom": 470,
@@ -314,7 +314,7 @@
             "serifScale": 1.15
           }
         },
-        "captionLayout": 3,
+        "captionLayout": 4,
         "safeArea": {
           "top": 220,
           "bottom": 470,
@@ -349,8 +349,8 @@
       }
     },
     "fingerprints": {
-      "plain": "178a59a3517b3bc2101d28c5a58e75d99f373ce07d0f4848f567d29d30a75b77",
-      "measured": "fa28a0e90afb757c36fc03aeae85a3e496440d089720a8d4f269266ecf0829f1"
+      "plain": "a181acb792a18a5fd28454917731ac944b2cdb5c8268f3d9919858a642870150",
+      "measured": "7f664c5cf1d906d35c821fe9a6afa4c42d72395db5999023decc170a42473931"
     }
   }
 }

@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { captionOfAss } from '../src/content/caption-still.js';
-import { buildAss, chunkNarration, cueFitter, lineFitter, mergeShortCues, wordTimedCues } from '../src/media/captions.js';
+import { buildAss, captionLimits, pointCues } from '../src/media/captions.js';
 import { withEditSettings } from '../src/media/edit-settings.js';
 import { faceCaptionZone } from '../src/media/face-caption-zone.js';
 import { measure } from '../src/media/fonts.js';
@@ -43,12 +43,10 @@ const draft = ({ place: where, from, to, captions = {} }) => ({
 function finished(pkg, face, { doc, clock }) {
   const settings = withEditSettings(DEFAULTS, pkg);
   const zone = faceCaptionZone(settings, { face: true, faceMeasured: Boolean(face) }).settings;
-  const c = zone.production.captions;
   const frame = layoutFrame(zone);
   const cues = lines.flatMap((_, k) => {
     const said = WORDS.flatMap((w, i) => (w.k === k ? [{ text: w.text, start: clock.starts[i], end: clock.starts[i] + w.end - w.start }] : []));
-    const chunks = chunkNarration(said.map((w) => w.text).join(' '), { maxWords: c.maxWordsPerChunk, maxCharsPerLine: c.maxCharsPerLine, maxLines: c.maxLines, fitsLine: lineFitter(zone, frame) });
-    return mergeShortCues(wordTimedCues(chunks, said, clock.starts[WORDS.findIndex((w) => w.k > k)] ?? Infinity), { fits: cueFitter(zone, frame, c.maxLines) });
+    return pointCues([said], captionLimits(zone, frame), clock.starts[WORDS.findIndex((w) => w.k > k)] ?? Infinity);
   }).map((cue) => ({ ...cue, ...(face ? { faceTop: face.faceTop, faceBottom: face.faceBottom } : {}) }));
   const frames = (s) => Math.round(s * 30) / 30;
   const spans = pkg.editSettings.inserts.filter((x) => x.file.place === 'above').map((x) => insertSpan(doc, clock, x)).map(({ from, to }) => [frames(from), frames(to)]);

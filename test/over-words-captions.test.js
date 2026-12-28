@@ -6,7 +6,7 @@ import { moveShifted } from '../src/edit/captions.js';
 import { seamCues } from '../src/media/over-captions.js';
 
 const MARGIN = 900;
-const chunksOf = (text) => { const w = text.split(' '); return Array.from({ length: Math.ceil(w.length / 3) }, (_, i) => w.slice(i * 3, i * 3 + 3).join(' ')); };
+const chunksOf = (words) => Array.from({ length: Math.ceil(words.length / 3) }, (_, i) => words.slice(i * 3, i * 3 + 3));
 const how = { marginV: MARGIN, chunksOf, fits: (text) => text.split(' ').length <= 3 };
 /** A caption of words, half a second each, 0.4 s long, from `start` on; it stays up until `end`. */
 const cue = (text, start, end, more = {}) => ({ start, end, text, wordTimes: text.split(' ').map((_, i) => ({ start: start + i / 2, end: start + i / 2 + 0.4 })), ...more });

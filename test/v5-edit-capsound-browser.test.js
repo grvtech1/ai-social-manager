@@ -158,7 +158,7 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
     const tall = (await rectOf(page, '.capline')).h;
     said = await evalJs(`document.querySelector('#e-cap-text').value`);
     const words = said.split(' ');
-    await rewriteField([...words.slice(0, -1), '3.5 lakh'].join(' '));
+    await rewriteField([...words.slice(0, -1), '3.5 lakh baar'].join(' '));
     await wait(`document.querySelector('#e-cap-save').hidden === false`);
     await calm(1440, 'typing');
     assert.equal((await rectOf(page, '.capline')).h, tall, 'Save comes in and nothing moves');

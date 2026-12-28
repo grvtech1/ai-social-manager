@@ -77,10 +77,15 @@ export function shifted(doc, pkg, item, dir) {
   return target.error ? null : target;
 }
 
-/** The word a new stamp or word on the wall prints: the longest word of the target in English letters and numbers, at most 14. */
+/** What the caption shows on a word: his own spelling where he corrected it, '' where it shows nothing new (doc.model.js `shown`). */
+export const shownText = (word) => word.shown ?? word.text;
+
+/** The word a new stamp or word on the wall prints: the longest word the caption shows on the target, in English letters and numbers, at most 14. */
 export function stampWord(doc, { firstWord, lastWord }) {
-  const clean = doc.words.slice(firstWord, lastWord + 1).filter((w) => !w.cut)
-    .map((w) => w.text.replace(/[^A-Za-z0-9%₹+]/g, '')).sort((a, b) => b.length - a.length)[0] ?? '';
+  const kept = (from, to) => doc.words.slice(from, to).filter((w) => !w.cut).map(shownText).filter(Boolean);
+  const said = kept(firstWord, lastWord + 1);
+  const clean = (said.length ? said : kept(0, firstWord).slice(-1)).flatMap((text) => text.split(' ')) // a longer word of the caption may still be on
+    .map((text) => text.replace(/[^A-Za-z0-9%₹+]/g, '')).sort((a, b) => b.length - a.length)[0] ?? '';
   return clean.slice(0, 14).toUpperCase();
 }
 
