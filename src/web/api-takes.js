@@ -17,6 +17,7 @@ import { MAX_TAKES, TAKE_KIND, takeCount, takesOf } from '../content/takes-job.j
 import { filesWithoutWords } from '../content/takes-heard.js';
 import { faceState } from '../content/his-face.js';
 import { getEditorDraft } from '../content/edit-drafts.js';
+import { withoutEmptyPoints } from '../content/empty-points.js';
 import { hearProgress } from '../content/hear-progress.js';
 import { firstEditOffer } from '../content/recording-start.js';
 import { isRecordingOrigin, waitsForFirstEdit } from '../content/recording-package.js';
@@ -218,7 +219,7 @@ export function registerTakes(router, ctx) {
   // His face was never looked for in his takes: the same job as after a transcription (handlers.js), never a second one.
   router.post('/api/content/:id/takes/face', (req, res, { id }) => {
     getItem(db, id); // 404 for an unknown video
-    const face = faceState(db, id, getEditorDraft(db, id).project.package); // the draft: what the page shows
+    const face = faceState(db, id, withoutEmptyPoints(getEditorDraft(db, id).project.package)); // the draft: what the page shows (caption-anchor-context.js)
     if (face.state === 'looking') return ok(res, { id: face.job });
     if (face.state !== 'can') throw conflict(face.why ?? 'The app knows your face in this video already.');
     return ok(res, { id: enqueue(db, { type: 'takes.face', payload: { contentId: id }, idempotencyKey: `takes.face:${id}`, allowRepeat: true, maxAttempts: 1 }).id }, 202);
