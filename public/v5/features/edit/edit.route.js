@@ -13,7 +13,8 @@ import { screenState, withDraft, nextTarget, readiness } from './edit.data.js';
 import { nextAsk } from './next.model.js';
 import { createMaking } from './making.route.js';
 import { buildDoc, toggleWord, rangeCommand, lookCommand, summaryOf, visibleLines } from './doc.model.js';
-import { outputClock, clockText, lengthText } from './clock.model.js';
+import { clockText, lengthText } from './clock.model.js';
+import { createClock } from './clock.route.js';
 import { playSpans } from './play.model.js';
 import { speedCommand } from './speed.model.js';
 import { createPlayer } from './edit.player.js';
@@ -163,7 +164,7 @@ export async function mount(view, route) {
   const making = createMaking({ api, id, jobs: getJobs(), signal: stop.signal, changed: () => { if (here() && doc) drawBands(); } });
   const postHref = `#/post/${encodeURIComponent(id)}`;
   const chips = () => readiness(platformRows({ ...s.rowsInput, media: { ...s.rowsInput.media, durationS: clock.end } }));
-  const lengthNow = () => (first.model() ? '' : lengthText(s.take.seconds, clock.end)); // the slip of a first edit says it
+  const lengthNow = () => (first.model() ? '' : lengthText(s.take.seconds, clock)); // the slip of a first edit says it
   // The side of the player: the length and platform chips.
   const drawMeta = () => { into('#e-pmeta', previewMetaView({ length: lengthNow(), chips: chips(), postHref })); part.draw(); };
   // The player's one Play button follows the state of the player.
@@ -205,8 +206,11 @@ export async function mount(view, route) {
   // What the screen shows: the server's document with the cuts still waiting predicted on top, in the order they were clicked.
   const showPending = () => {
     doc = replay(truth, pending);
-    clock = outputClock(doc, { rules: s.rules, speed: s.speed });
+    clock = times.of(doc);
   };
+  // The times of the video are the join's own (clock.route.js); they are drawn when they come, never in the middle of a press.
+  const times = createClock({ ask: () => calls.plan(id), state: () => ({ s, waiting: pending.length > 0 }), signal: stop.signal,
+    changed: async () => { if (pressing()) await pressing(); if (here() && s.mode === 'ready') { showPending(); drawShown(); } } });
   const rebuild = () => {
     truth = buildDoc({ pkg: s.pkg, take: s.take, rules: s.rules, captionLines: s.captionLines });
     showPending();
@@ -297,7 +301,7 @@ export async function mount(view, route) {
     const got = await loadEdit(api, id);
     if (!alive) return;
     s = screenState(got);
-    touched = null; part.forget(); // they name words of the edit before
+    touched = null; part.forget(); times.forget(); // they name words of the edit before
     making.take(got.detail);
     if (s.mode === 'ready') { if (!doc || !$('#e-doc')) showEdit(); else { rebuild(); drawEdit(); } } else showStatePage();
   }
@@ -463,7 +467,7 @@ export async function mount(view, route) {
   const loose = createLoose({ state: () => ({ s, doc }), keep: (lineId) => calls.looseFine(id, lineId), send, draw: () => { if (here()) drawDoc(); }, time: (k) => $(`.ln[data-line="${k}"] [data-goline]`), why: (err) => (lostReply(err) ? WRITE.unknown : fmt(E.failed, { why: why(err) })) }); // the slip under a sentence that leans on a cut one
   const closeMore = () => { set({ moreOpen: false }); $('.emore')?.removeAttribute('open'); };
   // The first edit's slip and its questions: first.route.js.
-  const first = createFirst({ state: () => ({ s, doc, clock }), into, select: $, find: (sel) => view.querySelectorAll?.(sel) ?? [], signal: stop.signal, keepInOrder: () => keepOrder(),
+  const first = createFirst({ state: () => ({ s, doc, clock }), rate: times.options, into, select: $, find: (sel) => view.querySelectorAll?.(sel) ?? [], signal: stop.signal, keepInOrder: () => keepOrder(),
     make: { start: (ai) => calls.makeFirst(id, ai), job: calls.job, done: () => { doc = null; set({ sel: null, focusLine: null, anchor: null, range: null, offer: null, dockOpen: false, peaks: null }); return load(); } }, heard: (counts) => { calls.firstHeard(id, counts).catch(() => {}); }, showAll: () => { if (ui.tab !== 'all') { set({ tab: 'all' }); drawDoc(); } },
     player: { now: () => rolls.video()?.currentTime ?? 0, play: () => { if (rolls.video()?.paused) player?.toggle(); }, stop: () => player?.stop(), seek: (t) => player?.seek(t), ready: () => Boolean(player), wait: () => Boolean(rollWait(s.take)), begin: () => { lineActions.close(); wholeAgain(); } },
     closeMore, drawText: () => drawDoc(), draw: () => { if (here()) drawEdit(); }, undo: () => past.travel('undo'),

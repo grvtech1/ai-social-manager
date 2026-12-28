@@ -3,6 +3,7 @@
 //   createEffects({ root, api, state(), send(command, after), onNotes(), signal }) -> { draw, click, key, openRange,
 //     openLine, notes, flush, unsaved, playerPressed }
 import { html } from '../../core/html.js';
+import { insertSpan } from './clock.model.js';
 import { FX, fill } from '../../strings/en.effects.js';
 import { addCommand, changeCommand, resetCommand, moveCommand, removeCommand, lineTarget, targetOf, shifted, noteFor, mergeNotes, nameOf, stampWord, sceneOfWord } from './fx.model.js';
 import { createCards } from './fx.cards.js';
@@ -151,6 +152,7 @@ export function createEffects({ root, api, contentId, state, send, onNotes = () 
 
   function adjusting(item) {
     const { s, doc, clock } = state();
+    const span = insertSpan(doc, clock, item);
     const recipe = recipeOf(item);
     // a new stamp or wall word starts with the word he said, so that is what "Reset" brings back
     const auto = recipe?.controls.word ? stampWord(doc, { firstWord: item.fromWord, lastWord: item.toWord }) : null;
@@ -166,7 +168,7 @@ export function createEffects({ root, api, contentId, state, send, onNotes = () 
         section: Boolean(sheet) && !pages.get()[sheet], page: pageOf(item, recipe, note),
         siblings: doc.effects.filter((e) => e.fromWord <= item.toWord && e.toWord >= item.fromWord),
         playing: live.looping() === item.id, fine: ui.fine,
-        wordsSeconds: (doc.words[item.toWord].end - doc.words[item.fromWord].start) / clock.pace,
+        wordsSeconds: span ? span.to - span.from : undefined,
         naming: ui.naming, lookName: ui.lookName,
         noLive: Boolean(live.trouble()), oneStill: live.oneStill(item.id), rough: live.rough(item.id), moves: item.effect === 'stamp' || item.effect === 'tag',
         canEarlier: Boolean(shifted(doc, s.pkg, item, -1)), canLater: Boolean(shifted(doc, s.pkg, item, 1)),

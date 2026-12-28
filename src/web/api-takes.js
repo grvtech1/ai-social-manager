@@ -16,6 +16,7 @@ import { MAX_TAKES, TAKE_KIND, takeCount, takesOf } from '../content/takes-job.j
 import { startUploadChain } from '../content/recording-route.js';
 import { takeWords } from '../content/take-words.js';
 import { decideLine, pauseScalesOf } from '../content/story-plan.js';
+import { pauseRuleOf } from '../content/pause-rule.js';
 import { savedTranscript } from '../media/transcript.js';
 import { enqueue } from '../jobs/queue.js';
 import { cloudConfigured } from '../cloud/batches.js';
@@ -159,6 +160,7 @@ export function registerTakes(router, ctx) {
       plan: pkg.takePlan ?? null,
       speed: pkg.takePlan?.speed ?? getSettings().aiEdit?.speed ?? 1,
       pauses: pauseScalesOf(pkg.takePlan, getSettings()),
+      pauseRule: pauseRuleOf(db, pkg, version),
       lines: pkg.scenes.map((s, i) => ({ n: i + 1, sceneId: s.id, role: s.role, narration: s.narration })),
       joined: joined ? { assetId: presenter.id, madeAt: joined.madeAt, parts: joined.segments.length, engine: joined.engine ?? 'points', speed: joined.speed ?? 1, pieces: (joined.pieces ?? []).map((p) => ({ lineIds: p.lineIds, parts: p.parts, pauses: p.pauses, hesitations: p.hesitations, cuts: p.cuts, gapAfter: p.gapAfter })), matched: (joined.matched ?? []).map((m) => String(m.what ?? '')).filter(Boolean).slice(0, 30) } : null,
       jobs,

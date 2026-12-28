@@ -1,6 +1,7 @@
 // Hearing a tune under his own voice before he takes it. Browser only: the player plays his edit from where it stands, and the tune runs beside it at the level the
 // render gives it (GET .../editor/music-level), lower while he speaks. It ends after a few seconds, with a pause of the player, or when he presses something else.
-import { outputAt, speaksAt } from './sound.model.js';
+import { videoTime } from './clock.model.js';
+import { speaksAt } from './sound.model.js';
 
 export const HEAR_MS = 8000;
 const DOWN_S = 0.02; // src/media/audio-mix.js, the ducker: how fast the tune goes down under a word, and comes back after it
@@ -81,7 +82,7 @@ export function createHearing({ ask, state, player, onState, tune = createTune()
       mine.from = nothingLeft(player.now()) ? 0 : player.now(); // where he stands by now; at the end, where Play starts
       mine.level = level;
       apply(speaksAt(doc, mine.from), 0);
-      await tune.play(outputAt(doc, clock, mine.from));
+      await tune.play(videoTime(clock)(mine.from)); // the tune runs on the finished video's clock
       if (now !== mine) return;
       mine.phase = 'playing';
       player.play();

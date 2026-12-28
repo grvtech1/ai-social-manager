@@ -3,9 +3,8 @@
 import { fmt } from '../../strings/en.js';
 import { PART as P } from '../../strings/en.part.js';
 import { quoteOf } from './changes.model.js';
-import { clockText } from './clock.model.js';
+import { clockText, insertSpan } from './clock.model.js';
 import { partView } from './play-part.view.js';
-import { heardFromTo } from './window.model.js';
 
 export const BESIDE = 1; // s heard before and after a changed place
 const KEY = 'part';
@@ -30,7 +29,7 @@ export function createPlayPart({ root, state, only, stopPlay, touched, onOpen = 
     if (!slot || !state().doc) return;
     if (!only.can()) forget(); // no video on the page now: nothing here can be played
     const part = words();
-    const time = part && heardFromTo(state().doc, state().clock, part);
+    const time = part && insertSpan(state().doc, state().clock, part);
     if (phase() === 'chosen' && !time) at = null; // nothing of it is in the video any more
     const markup = !only.can() ? '' : String(partView({ phase: phase(), say, playing: only.key() === KEY, changed: Boolean(touched()),
       time: time && { from: clockText(time.from), to: clockText(time.to), s: Math.max(1, Math.round(time.to - time.from)) } }));

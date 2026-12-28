@@ -134,10 +134,12 @@ test('the panel: the empty list says so, the way back says how many, a taken bac
 });
 
 test('the speed of the whole video: three choices with the length each gives, only for a video cut from takes', () => {
-  const rows = speedRows({ pkg: PKG, doc, rules: RULES, speed: 1.02 });
+  const clock = { end: 76, pace: 1, pieces: [{ from: 0, to: 76, at: 0, rate: 1 }] };
+  const rows = speedRows({ pkg: PKG, clock, speed: 1.02 });
   assert.deepEqual(rows.map((r) => [r.name, r.on]), [['made', false], ['little', true], ['faster', false]]);
-  assert.ok(rows.every((r) => /^\d+:\d\d$/.test(r.length)));
-  assert.equal(speedRows({ pkg: { generation: {} }, doc, rules: RULES, speed: 1 }), null);
+  assert.deepEqual(rows.map((r) => r.length), ['1:16', '1:14', '1:12']);
+  assert.equal(speedRows({ pkg: PKG, clock: { ...clock, about: true }, speed: 1 })[2].length, 'about 1:12');
+  assert.equal(speedRows({ pkg: { generation: {} }, clock, speed: 1 }), null);
   assert.deepEqual(speedSetCommand('faster', 1), { type: 'pace.set', speed: 1.05 });
   assert.deepEqual(speedSetCommand('made', 1.02), { type: 'pace.set', speed: 1 });
   assert.equal(speedSetCommand('made', 1), null);
@@ -146,7 +148,7 @@ test('the speed of the whole video: three choices with the length each gives, on
 
 test('the Sound panel draws the speed beside the pauses, and nothing for a video without one', () => {
   const base = { tunes: [], mix: { voice: 0, music: 0, sfx: 0 }, on: { music: false, sfx: true } };
-  const with3 = String(soundPanel({ ...base, speeds: speedRows({ pkg: PKG, doc, rules: RULES, speed: 1 }) }));
+  const with3 = String(soundPanel({ ...base, speeds: speedRows({ pkg: PKG, clock: { end: 76, pace: 1, pieces: [{ from: 0, to: 76, at: 0, rate: 1 }] }, speed: 1 }) }));
   assert.match(with3, /Speed of the whole video/);
   assert.match(with3, /data-cs="speed:made" aria-pressed="true"/);
   assert.match(with3, /A little faster/);

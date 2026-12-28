@@ -46,6 +46,8 @@ export const editApi = (api) => {
     cleanup: (id, rev) => draft(id, 'cleanup')(rev),
     undoCleanup: (id, rev) => draft(id, 'cleanup/undo')(rev),
     editor: (id) => api('GET', `/api/content/${enc(id)}/editor`),
+    // The join's own plan of the draft (api-editor-plan.js): where every word stands in the video, and how long it gets.
+    plan: (id) => api('GET', `/api/content/${enc(id)}/editor/plan`),
     // P10 E2: the pacing hints (src/web/api-editor-pacing.js) and keeping one as it is; { key, reason } only.
     pacing: (id) => api('GET', `/api/content/${enc(id)}/editor/pacing`),
     dismissPacing: (id, key, reason) => api('POST', `/api/content/${enc(id)}/editor/pacing/dismiss`, { key, reason }),

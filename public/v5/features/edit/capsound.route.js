@@ -10,7 +10,7 @@ import { html } from '../../core/html.js';
 import { focusKey, focusTarget } from './controls.model.js';
 import { captionRows, captionStyle, hideCommand, lineCommand, shiftCommand, shiftWords, sizeCommand, slipsOf } from './cap.model.js';
 import { captionCues, onSeam } from './cap.cues.js';
-import { insertSpan, videoClock, videoTime } from './clock.model.js';
+import { insertSpan, takeTime, videoTime } from './clock.model.js';
 import { capRows } from './roll.plan.model.js';
 import { captionsLine, captionsPanel, onScreenView } from './cap.view.js';
 import { captionSpot } from './cap.sample.js';
@@ -49,17 +49,16 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     const { s, doc, clock } = state();
     const { bottom, inserts } = above();
     const seam = [bottom, ...inserts.map((x) => [x.fromWord, x.toWord])].join();
-    if (known.doc === doc && known.editor === s.raw.editor && known.seam === seam) return known;
+    if (known.doc === doc && known.clock === clock && known.editor === s.raw.editor && known.seam === seam) return known;
     const look = captionStyle(s.pkg, settings());
     const heard = s.pkg?.language === 'en' && settings()?.production?.captions?.source === 'spoken';
     const rows = captionRows(doc, s.captionLines, { heard });
     const spot = captionSpot(s.pkg, settings(), s.raw.editor?.captionFace);
-    const played = videoClock(doc, rows, clock);
     const letters = { width: (text) => measure(text, look.size), room: spot.room };
-    const spoken = captionCues(doc, s.take?.roll ? capRows(rows, doc, s.take.roll) : rows, look, { clock: played, ...letters });
-    const spans = inserts.map((x) => insertSpan(doc, played, x)).filter(Boolean).map(({ from, to }) => [from, to]);
+    const spoken = captionCues(doc, s.take?.roll ? capRows(rows, doc, s.take.roll) : rows, look, { clock, ...letters });
+    const spans = inserts.map((x) => insertSpan(doc, clock, x)).filter(Boolean).map(({ from, to }) => [from, to]);
     const cues = spans.length ? onSeam(spoken, spans, { bottom, look, ...letters }) : spoken;
-    known = { doc, editor: s.raw.editor, seam, look, rows, unused: s.captionLines?.unused ?? [], cues, inVideo: videoTime(doc, played), spot };
+    known = { doc, clock, editor: s.raw.editor, seam, look, rows, unused: s.captionLines?.unused ?? [], cues, inVideo: videoTime(clock), spot };
     return known;
   }
   const rowAt = (k) => now().rows.find((r) => r.k === k);
@@ -145,9 +144,10 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
   /** Two words of the sentence he is on, over a picture of that moment, for the prints. */
   function sample() {
     const { cues, spot } = now();
-    const { s, dock: k } = state();
+    const { s, clock, dock: k } = state();
     const cue = cues.find((c) => c.words.length > 1 && c.words[0].k === k) ?? cues.find((c) => c.words.length > 1);
-    return { words: cue?.words.slice(0, 2) ?? [{ text: CS.captions }], spot, measure, still: cue ? (s.take.frame?.(cue.from) ?? `/api/takes/${encodeURIComponent(s.take.id)}/frame?t=${Math.round(cue.from * 10) / 10}`) : null };
+    const at = cue && takeTime(clock)(cue.from);
+    return { words: cue?.words.slice(0, 2) ?? [{ text: CS.captions }], spot, measure, still: cue ? (s.take.frame?.(at) ?? `/api/takes/${encodeURIComponent(s.take.id)}/frame?t=${Math.round(at * 10) / 10}`) : null };
   }
   const sound = createSound({ api, id, state, press, player, redraw: () => draw(), tell, signal, win, hearing });
   const keep = createKeep({ api, state, press, redraw: () => draw(), tell, name: () => $('#e-keep-name')?.value ?? '', focus: (sel) => { panelFocus = sel; }, signal });

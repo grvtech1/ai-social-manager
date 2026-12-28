@@ -6,6 +6,7 @@ import { CHANGES } from '../../strings/en.edit-changes.js';
 import { fadeCommand, fadesOf, pauseCommand, pausesNow, sfxCommand, soundLine, speedRows, speedSetCommand, tuneName, tuneNow, tuneRows, useCommand } from './sound.model.js';
 import { soundPanel } from './sound.view.js';
 import { createHearing } from './sound.play.js';
+import { lengthSaid } from './clock.model.js';
 
 /** The length of a file (s), read from its head only; undefined when it cannot be read. */
 const lengthOf = (url, win) => new Promise((done) => {
@@ -74,7 +75,7 @@ export function createSound({ api, id, state, press, player, redraw, tell, signa
     use: (tuneId) => press(`use ${tuneId}`, () => useCommand(tuneId, now()), () => tell(tuneId ? fmt(CS.used, { name: nameOf(tuneId) }) : CS.musicOff)),
     fade: (what) => { const [side, name] = what.split(':'); return press(`fade ${what}`, () => fadeCommand(side, name, fadesOf(state().s.pkg, settings()))); },
     sfx: (want) => press(`sfx ${want}`, () => sfxCommand(want, state().s.sound)),
-    speed: (name) => press(`speed ${name}`, () => speedSetCommand(name, state().s.speed), () => tell(fmt(CHANGES.speedSet, { length: speedRows({ ...state().s, doc: state().doc })?.find((r) => r.on)?.length ?? '' }))),
+    speed: (name) => press(`speed ${name}`, () => speedSetCommand(name, state().s.speed), () => tell(fmt(CHANGES.speedSet, { length: lengthSaid(state().clock) }))),
     pause: (what) => { const [kind, name] = what.split(':'); return press(`pause ${what}`, () => pauseCommand(kind, name, state().s.pkg, settings())); },
   });
 
@@ -83,7 +84,7 @@ export function createSound({ api, id, state, press, player, redraw, tell, signa
     start: read,
     panel: ({ more, keep }) => soundPanel({
       tunes: rows(), failed, hearing: playing, say, locked: state().s.draft.stale, mix: state().s.mix, on: state().s.sound,
-      fades: fadesOf(state().s.pkg, settings()), pauses: pausesNow(state().s.pkg, settings()), speeds: speedRows({ ...state().s, doc: state().doc }), more, keep,
+      fades: fadesOf(state().s.pkg, settings()), pauses: pausesNow(state().s.pkg, settings()), speeds: speedRows({ ...state().s, clock: state().clock }), more, keep,
     }),
     line: () => { const { sound: on, mix: levels } = state().s; const at = now(); return soundLine({ on, mix: levels, tune: at && tunes ? rows().find((r) => r.id === at).name : '' }); },
     opened: () => { say = ''; return tunes ? measure() : undefined; },

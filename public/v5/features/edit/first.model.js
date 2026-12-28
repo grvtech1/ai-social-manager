@@ -17,7 +17,10 @@ const secondsOf = (doc, line) => { const { from, to } = spanOf(doc, line); retur
 const total = (numbers) => numbers.reduce((sum, n) => sum + n, 0);
 
 /** The length of the video when these words are in it: kept(word, line) decides. */
-const lengthWhen = (doc, rate, kept) => outputClock({ ...doc, words: doc.words.map((w) => ({ ...w, kept: !w.est && kept(w, doc.lines[w.line]) })) }, rate).end;
+function lengthWhen(doc, rate, kept) {
+  const words = doc.words.map((w) => ({ ...w, kept: !w.est && kept(w, doc.lines[w.line]) }));
+  return outputClock({ ...doc, words }, { ...rate, order: rate.order?.map((w) => words[w.i]) }).end;
+}
 
 /** The asked lines that can leave: a point always keeps one sentence, and a line that carries an insert is his choice. */
 function askedLines(doc, plan) {
@@ -90,24 +93,24 @@ function tellingsOf(doc, plan, wordsOf, asked) {
 }
 
 /**
- * { doc, plan (as the screen reads it), rate: { rules, speed } (as the screen's clock), wordsOf } -> null when the video
+ * { doc, plan (as the screen reads it), clock (the screen's), rate (what an estimate goes by, clock.route.js options), wordsOf } -> null when the video
  * has no first edit (or one take of which nothing was cut or asked: that is the plain screen), else, frozen:
- * { before, now, takes, byRules, questions, asks: { [k]: kind }, scissors, out: { n, parts, pauses, hear, ks } (its three counts are the number on the tab Cuts), tellings, over, nothing }.
+ * { before, now, about (now is an estimate), takes, byRules, questions, asks: { [k]: kind }, scissors, out: { n, parts, pauses, hear, ks } (its three counts are the number on the tab Cuts), tellings, over, nothing }.
  */
-export function firstModel({ doc, plan, rate, wordsOf }) {
+export function firstModel({ doc, plan, rate, clock = outputClock(doc, rate), wordsOf }) {
   if (!isFirstEdit(plan)) return null;
   const takes = new Set((plan.lineChoices ?? []).map((c) => c.takeId)).size || 1;
   const untouched = !plan.cuts?.length && !plan.marks?.length;
   if (takes < 2 && untouched) return null;
-  const now = lengthWhen(doc, rate, (w) => w.kept);
+  const now = clock.end;
   const asked = askedLines(doc, plan);
   const scissors = scissorsOf(doc, plan);
   const cut = scissors.flatMap((s) => s.lines);
   const ids = new Set(asked.map((a) => a.line.id));
   const least = lengthWhen(doc, rate, (w, line) => w.kept && !ids.has(line.id));
   return Object.freeze({
-    before: lengthWhen(doc, { ...rate, rules: { ...rate.rules, long: Infinity } }, (w, line) => line.kind !== 'retake'), // as it was said, long pauses too
-    now, takes,
+    before: lengthWhen(doc, { ...rate, rules: { keep: rate.rules.keep, long: Infinity }, order: undefined, known: null }, (w, line) => line.kind !== 'retake'), // as it was said, long pauses too
+    now, about: clock.about === true, takes,
     byRules: plan.by === BY_RULES,
     questions: questionsOf(doc, plan, rate),
     asks: Object.fromEntries(asked.map((a) => [a.line.k, a.ask])),

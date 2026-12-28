@@ -4,7 +4,7 @@ import { FIRST as F } from '../../strings/en.first.js';
 import { answerCommands, everythingBack, firstModel, lostMarks, tellingCommands, textOf } from './first.model.js';
 import { createHear } from './first.hear.js';
 import { answerOf, heardLines } from './first.hear.model.js';
-import { lineTime, clockText } from './clock.model.js';
+import { lineTime, clockText, lengthSaid } from './clock.model.js';
 import { createOffer } from './first.offer.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { doneText, everythingButton, offerView, slipView } from './first.view.js';
@@ -16,9 +16,9 @@ const AROUND = 1.5; // s of the sentences round another telling
  * only when it was saved; undo(): one step back; draw(): the whole screen; drawText(): the text only;
  * closeMore(): puts the More menu away; showAll(): the tab with every line; find(selector): all of them; player: the page's
  * (first.hear.js), with wait() while its preview is being made; heard(counts): how a listening went; make: first.offer.js;
- * keepInOrder(): the parts of a narrow page; signal: the page goes away.
+ * keepInOrder(): the parts of a narrow page; rate(doc): what an estimate of a length goes by (clock.route.js options); signal: the page goes away.
  */
-export function createFirst({ state, into, select, send, undo, draw, drawText, closeMore, showAll, find, player, heard, make, keepInOrder, signal }) {
+export function createFirst({ state, rate, into, select, send, undo, draw, drawText, closeMore, showAll, find, player, heard, make, keepInOrder, signal }) {
   let done = null; // what the last answer did { kind, cut, kept, rev }: shown while one Undo takes exactly that back
   let busy = false;
   let confirm = false; // the question of "Start from everything I said" is open
@@ -26,17 +26,17 @@ export function createFirst({ state, into, select, send, undo, draw, drawText, c
   let opened = new Set(); // the lines (ids) of the places he opened
   let askOpen = null; // the line whose small question is open
   let tellOpen = null; // the sentence whose other tellings are open
-  let read = { doc: null, plan: null, model: null };
+  let read = { doc: null, clock: null, plan: null, model: null };
 
   /** The first edit as the screen shows it now; null when this video has none. */
   function model() {
-    const { s, doc } = state();
+    const { s, doc, clock } = state();
     const plan = s?.pkg?.takePlan;
     if (!doc || !plan) return null;
-    if (read.doc !== doc || read.plan !== plan) {
+    if (read.doc !== doc || read.clock !== clock || read.plan !== plan) {
       const { roll } = s.take;
       const wordsOf = roll ? roll.toWords : (_, a, b) => Array.from({ length: b - a + 1 }, (__, i) => a + i);
-      read = { doc, plan, model: firstModel({ doc, plan, rate: { rules: s.rules, speed: s.speed }, wordsOf }) };
+      read = { doc, clock, plan, model: firstModel({ doc, plan, clock, rate: rate(doc), wordsOf }) };
     }
     // Nothing is asked about a video that is approved as it is, nor on a draft that takes no change before a Reset.
     const quiet = s.draft.stale || (s.approved && !s.draft.dirty);
@@ -74,7 +74,7 @@ export function createFirst({ state, into, select, send, undo, draw, drawText, c
       busy = false;
     }
     draw();
-    if (saved) say(typeof result === 'string' ? result : `${doneText(done)} ${fmt(F.nowSay, { now: clockText(model()?.now) })}`);
+    if (saved) say(typeof result === 'string' ? result : `${doneText(done)} ${fmt(F.nowSay, { now: lengthSaid(state().clock) })}`);
     return saved;
   }
   const pieces = (ks) => { const { doc } = state(); return ks.map((k) => doc.lines[k]).filter((l) => l?.words.length).map((l) => ({ id: l.id, from: doc.words[l.words[0]].start, to: doc.words[l.words.at(-1)].end })); };

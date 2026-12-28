@@ -119,16 +119,17 @@ test('no preview could be made: the takes\' own files play one after the other a
   }
 });
 
-test('one take: the page asks the server for exactly what it asked before', async (t) => {
+test('one take: the page asks the server for what it always asked, and for the plan of each new draft', async (t) => {
   const page = await open(t, { video: fakeVideo() });
   await page.click({ w: '1' });
   await page.ctrlZ();
+  const plan = `/api/content/${ID}/editor/plan`;
   // without the app's own look at its jobs: one for the whole app, it comes when it comes
   assert.deepEqual(page.gets.filter((p) => !p.startsWith('/api/jobs')), [
     `/api/content/${ID}`, '/api/accounts', '/api/settings', '/api/posts?covers=0',
-    `/api/content/${ID}/editor`, `/api/content/${ID}/takes`, '/api/preflight', `/api/assets/${TAKE_ID}/waveform`,
+    `/api/content/${ID}/editor`, `/api/content/${ID}/takes`, '/api/preflight', plan, `/api/assets/${TAKE_ID}/waveform`,
     // the music row and the saved looks, read after the first change (capsound.route.js)
-    `/api/editor/media?contentId=${ID}&kind=music`, '/api/editor/presets',
+    `/api/editor/media?contentId=${ID}&kind=music`, '/api/editor/presets', plan, plan,
   ]);
   assert.deepEqual(page.writes.map((w) => [w.path, Object.keys(w.body)]), [
     [command, ['rev', 'command']], [`/api/content/${ID}/editor/undo`, ['rev']],

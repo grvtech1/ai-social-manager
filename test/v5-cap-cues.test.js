@@ -15,7 +15,7 @@ import { litTimes } from '../public/v5/features/edit/cap.breaks.js';
 import { captionCues, cueAt, linesOf, wordAt } from '../public/v5/features/edit/cap.cues.js';
 import { captionRows, captionStyle, hideCommand } from '../public/v5/features/edit/cap.model.js';
 import { captionSpot, DROP, EM } from '../public/v5/features/edit/cap.sample.js';
-import { outputClock, pauseRules, videoClock, videoTime } from '../public/v5/features/edit/clock.model.js';
+import { outputClock, pauseRules, videoTime } from '../public/v5/features/edit/clock.model.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { baseProject, takeWords } from './edit-diff-helpers.js';
 
@@ -67,7 +67,7 @@ test('the same words stand together for the same time as in the video, long word
     const off = sentences.findIndex((s, k) => n % 5 === 0 && k > 0 && s.at(-1).end - s[0].start > 0.5);
     const doc = { words, lines: sentences.map((s, k) => ({ k, words: s.map((w) => w.i) })) };
     const rows = sentences.map((s, k) => ({ k, id: `a:${k + 1}`, text: textOf(s), ...(k === off ? { hide: true } : {}) }));
-    const cues = captionCues(doc, rows, look, { clock: { starts: words.map((w) => w.start), rates: words.map(() => 1) }, width: (text) => measure(text, look.size, 800), room }).filter((c) => c.words.length);
+    const cues = captionCues(doc, rows, look, { clock: { starts: words.map((w) => w.start), ends: words.map((w) => w.end), rates: words.map(() => 1) }, width: (text) => measure(text, look.size, 800), room }).filter((c) => c.words.length);
     const said = sentences.filter((_, k) => k !== off).flatMap((s) => [...s.slice(0, -1), { ...s.at(-1), ends: true }]);
     const hidden = off < 0 ? [] : [{ start: sentences[off][0].start, end: sentences[off].at(-1).end, words: [] }];
     const video = rendered(said, hidden, settings);
@@ -139,7 +139,7 @@ const words = takeWords(48);
 const run = (pkg, command) => applyEditorCommand({ package: pkg }, command, { takeWords: words, takeLimit: 30 }).project.package;
 const docOf = (pkg) => buildDoc({ pkg, take: { id: 'tk_a', words }, rules: pauseRules(1) });
 /** A time in his recording as a time of the video. */
-const inVideo = (pkg, t) => { const doc = docOf(pkg); return videoTime(doc, outputClock(doc))(t); };
+const inVideo = (pkg, t) => videoTime(outputClock(docOf(pkg)))(t);
 function cuesOf(pkg, opts) {
   const doc = docOf(pkg);
   const look = captionStyle(pkg, withCaptions({}));
@@ -186,7 +186,7 @@ test('a caption he moved, with words cut out before it and sentences in another 
     const shifts = doc.lines.map(() => (roll() < 0.5 ? 0 : Math.round(roll() * 30 - 15)));
     const hidden = order.length > 2 && n % 4 === 0 ? order[1].k : -1;
     const rows = (shiftOf) => order.map(({ k, words }) => ({ k, id: `p${k}:1`, text: textOf(words.map((i) => doc.words[i]).filter((w) => w.kept)), shift: shiftOf(k), ...(k === hidden ? { hide: true } : {}) }));
-    const clock = videoClock(doc, rows(() => 0), outputClock(doc, { rules: doc.rules }));
+    const clock = outputClock(doc, { rules: doc.rules, order: order.flatMap((l) => l.words.map((i) => doc.words[i])) });
     const cuesWith = (shiftOf) => captionCues(doc, rows(shiftOf), look, { clock, width: (text) => measure(text, look.size, 800), room: 1047 });
     const still = cuesWith(() => 0).filter((c) => c.words.length);
     const video = moveShifted(still.map((c) => ({ start: ms(c.from), end: ms(c.to), text: textOf(c.words), shift: shifts[c.k], wordTimes: c.words.map((w) => ({ start: ms(w.from), end: ms(w.to) })) })));
@@ -201,7 +201,7 @@ test('a caption he moved, with words cut out before it and sentences in another 
       if (c.words.some((w, i) => Math.abs(w.from - still[j].words[i].from - (shifts[c.k] / 10)) > 0.01)) squeezed += 1;
     });
     // what he sees while the recording plays: the moments of each word he keeps
-    const inVideo = videoTime(doc, clock);
+    const inVideo = videoTime(clock);
     for (const w of doc.words.filter((x) => x.kept)) {
       for (const part of [0.1, 0.5, 0.9]) {
         const t = w.start + (w.end - w.start) * part;
@@ -227,7 +227,7 @@ test('"Earlier" over a cut: 4 seconds are cut out between two sentences, and the
   const look = captionStyle({ editSettings: { captions: {} } }, withCaptions({}));
   const clock = outputClock(doc, { rules: doc.rules });
   const cues = captionCues(doc, [{ k: 0, id: 'a:1', text: 'Seeds grow.', shift: 0 }, { k: 2, id: 'b:1', text: 'Roots too.', shift: -10 }], look, { clock, width: (text) => measure(text, look.size, 800), room: 1047 });
-  const shown = (t) => cueAt(cues, videoTime(doc, clock)(t))?.k;
+  const shown = (t) => cueAt(cues, videoTime(clock)(t))?.k;
   assert.deepEqual([0.25, 0.75, 1.25, 1.75].map(shown), [0, 0, 2, 2]);
 });
 
@@ -236,6 +236,6 @@ test('in a pause that the video makes shorter the caption waits with him, and co
   const doc = { words, lines: [{ k: 0, words: [0, 1] }, { k: 1, words: [2, 3] }], rules: pauseRules(1) };
   const clock = outputClock(doc, { rules: doc.rules });
   assert.equal(clock.starts[2], 1.3);
-  const inVideo = videoTime(doc, clock);
-  assert.deepEqual([1, 2, 3.7, 3.9, 4].map((t) => Math.round(inVideo(t) * 100) / 100), [1, 1, 1, 1.2, 1.3]);
+  const inVideo = videoTime(clock);
+  assert.deepEqual([1, 2, 3.7, 3.9, 4].map((t) => Math.round(inVideo(t) * 100) / 100), [1, 1.15, 1.15, 1.2, 1.3], 'half of the pause that is left stands on each side of the cut');
 });

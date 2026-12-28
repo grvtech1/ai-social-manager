@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyEditorCommand } from '../src/content/edit-project.js';
 import * as M from '../public/v5/features/edit/sound.model.js';
+import { videoTime } from '../public/v5/features/edit/clock.model.js';
 import { soundPanel } from '../public/v5/features/edit/sound.view.js';
 import { HEAR_MS, createHearing } from '../public/v5/features/edit/sound.play.js';
 import { soundOn } from '../public/v5/features/edit/controls.model.js';
@@ -71,8 +72,8 @@ test('pauses: shorter, as made and longer round the length of Setup, inside the 
 
 test('the tune runs on the clock of the finished video and goes down only under a word he keeps', () => {
   const doc = { words: [{ i: 0, start: 0, end: 1, kept: true }, { i: 1, start: 1, end: 2, kept: false }, { i: 2, start: 2, end: 4, kept: true }] };
-  const clock = { starts: [0, null, 1], rates: [1, 1, 2] };
-  assert.deepEqual([0.5, 1.5, 3, 9].map((t) => M.outputAt(doc, clock, t)), [0.5, 1, 1.5, 2]);
+  const clock = { pieces: [{ from: 0, to: 1, at: 0, rate: 1 }, { from: 2, to: 4, at: 1, rate: 2 }] };
+  assert.deepEqual([0.5, 1.5, 3, 9].map(videoTime(clock)), [0.5, 1, 1.5, 2]);
   assert.deepEqual([0.5, 1.5, 2, 4].map((t) => M.speaksAt(doc, t)), [true, false, true, false]);
 });
 
@@ -83,7 +84,7 @@ function bench({ ask = async () => ({ gainDb: -20, duckDb: -6 }) } = {}) {
   let at = 0;
   const doc = { words: [{ i: 0, start: 0, end: 1, kept: true }, { i: 1, start: 2, end: 3, kept: true }] };
   const hearing = createHearing({
-    ask, state: () => ({ doc, clock: { starts: [0, 2], rates: [1, 1] } }),
+    ask, state: () => ({ doc, clock: { pieces: [{ from: 0, to: 3, at: 0, rate: 1 }] } }),
     player: { now: () => at, play: () => log.push('play'), stop: () => log.push('stop'), seek: (t) => { at = t; log.push(`seek ${t}`); } },
     onState: (on, bad) => log.push(bad ? 'failed' : on ? `${on.phase} ${on.id}` : 'over'),
     tune: { wake: () => log.push('wake'), load: async (url) => { log.push(`load ${url}`); }, set: (g) => log.push(`level ${g.toFixed(3)}`), play: async (sec) => log.push(`tune ${sec}`), stop: () => log.push('tune off'), close() {} },

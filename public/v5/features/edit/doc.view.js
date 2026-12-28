@@ -58,6 +58,9 @@ function lineView(doc, line, { clock, selected, focusLine, locked, marked, fxNot
   return html`<p class="ln${dropped ? ' dropped' : ''}${ask ? ' asked' : ''}${focus}" data-line="${line.k}"${lineId ? html` data-lineid="${line.id}"` : ''}>${time}${lineWords(doc, line, selected, locked, marked, fxNotes, over)}${dropped ? html`<span class="pz">${E.leftOut}</span>` : ''}${ask ? askView(line.k, ask) : ''}${telling ? tellingMark(line.k, telling) : ''}${slip ? captionSlip(slip, line.k) : ''}${loose ? looseSlip(loose) : ''}</p>`;
 }
 
+/** The times beside the sentences are the plan's, or an estimate (clock.model.js). */
+export const timesNote = (clock) => (clock.about ? E.timesAbout : E.timesNote);
+
 /** How many changes a tab counts: with a first edit, the lines that are out are cuts too. */
 export const countOf = (doc, tab, first) => (doc.counts[tab] ?? 0) + (first && (tab === 'all' || tab === 'cuts') ? first.scissors.reduce((n, p) => n + p.n, 0) : 0);
 
@@ -86,7 +89,7 @@ export function docView(doc, { tab = 'all', clock, takes = '', selected = null, 
     if (places.size && l.kind !== 'kept') return places.has(l.k) ? scissorView(places.get(l.k), first, tab === 'cuts' ? { open: true, fixed: true } : {}) : '';
     return html`${lineView(doc, l, { clock, selected, focusLine, locked, marked: mark, fxNotes, over, slip: caps[l.k], loose: loose[l.k], ask: first?.asks[l.k], telling: first?.tellings[l.k], lineId: Boolean(first) })}${first?.tellings[l.k]?.open ? tellingList(l.k, first.tellings[l.k]) : ''}${under(l)}`;
   };
-  return html`<div class="tools"><div class="seg" role="tablist" aria-label="${E.tabs}">${tabs}</div>${takes ? html`<a class="link" id="e-takes" href="#/takes/${encodeURIComponent(takes)}">${TAKES.entry}</a>` : ''}<span class="muted note">${E.timesNote}</span></div>
+  return html`<div class="tools"><div class="seg" role="tablist" aria-label="${E.tabs}">${tabs}</div>${takes ? html`<a class="link" id="e-takes" href="#/takes/${encodeURIComponent(takes)}">${TAKES.entry}</a>` : ''}<span class="muted note">${timesNote(clock)}</span></div>
 ${offer && !offerAt ? offerView() : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}
 <div class="tx" role="tabpanel">${tab === 'effects' ? html`${suggest ? suggestButton() : ''}${effectsElsewhere(doc, fxNotes)}` : ''}${lines.length ? lines.map(row) : tab === 'effects' && doc.elsewhere.length ? '' : html`<p class="muted">${E.noLines}</p>`}</div>`;
 }

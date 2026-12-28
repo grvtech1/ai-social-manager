@@ -5,7 +5,7 @@
 import { ownFile } from '../../core/own-path.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { PART } from '../../strings/en.part.js';
-import { clockText } from './clock.model.js';
+import { clockText, insertSpan } from './clock.model.js';
 
 const E = STRINGS.edit;
 export const IDLE = Object.freeze({ phase: 'idle', from: 0, preview: null, jobId: null, why: '' });
@@ -22,20 +22,12 @@ export function startHint(doc, clock, focusLine) {
   const line = kept.find((l) => l.k === focusLine) ?? kept[0];
   if (!line) return 0;
   const words = timed(line);
-  const last = words.at(-1);
-  const end = clock.starts[last] + (doc.words[last].end - doc.words[last].start) / clock.pace;
-  return tenth((clock.starts[words[0]] + end) / 2);
+  return tenth((clock.starts[words[0]] + clock.ends[words.at(-1)]) / 2);
 }
 
 const SHORTEST = 5; // s, as the server takes them (src/web/api-editor-window.js)
 const LONGEST = 10;
 const keptOf = (clock, { fromWord, toWord }) => Array.from({ length: toWord - fromWord + 1 }, (_, k) => fromWord + k).filter((i) => typeof clock.starts[i] === 'number');
-/** Where the words are heard in the video: { from, to } in its seconds, or null when all of them are out. */
-export function heardFromTo(doc, clock, words) {
-  const kept = keptOf(clock, words);
-  const last = kept.at(-1);
-  return last === undefined ? null : { from: clock.starts[kept[0]], to: clock.starts[last] + (doc.words[last].end - doc.words[last].start) / clock.pace };
-}
 
 /**
  * The section that holds the words { fromWord, toWord }: { from, length } in seconds of the video. The server starts it at the
@@ -46,7 +38,7 @@ export function sectionOf(doc, clock, { fromWord, toWord }) {
   const line = doc.lines[doc.words[kept[0] ?? fromWord]?.line];
   const from = startHint(doc, clock, line?.k);
   const begins = clock.starts[line?.words.find((i) => typeof clock.starts[i] === 'number')] ?? from;
-  const ends = heardFromTo(doc, clock, { fromWord, toWord })?.to ?? begins;
+  const ends = insertSpan(doc, clock, { fromWord, toWord })?.to ?? begins;
   return { from, length: Math.min(LONGEST, Math.max(SHORTEST, tenth(ends - begins + 0.5))), over: ends - begins > LONGEST };
 }
 

@@ -9,7 +9,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { visibleLines } from './doc.model.js';
 import { lineTime, clockText } from './clock.model.js';
 import { looseSlip } from './loose.view.js';
-import { countOf } from './doc.view.js';
+import { countOf, timesNote } from './doc.view.js';
 
 const E = STRINGS.edit;
 const TABS = Object.freeze(['all', 'cuts', 'inserts']);
@@ -58,6 +58,7 @@ export function diffDocView(prev, next) {
     ...pauseOps(p, n),
     ...looseOps(prev, next),
     ...n.lines.filter((l) => l.kind === 'kept' && timeOf(prev, p.lines[l.k]) !== timeOf(next, l)).map((l) => ({ op: 'time', k: l.k, text: timeOf(next, l) })),
+    ...(timesNote(prev.clock) !== timesNote(next.clock) ? [{ op: 'note', text: timesNote(next.clock) }] : []),
     ...TABS.filter((t) => n.counts[t] !== p.counts[t]).map((tab) => ({ op: 'count', tab, n: countOf(n, tab, next.first) })),
     ...(prev.focusLine !== next.focusLine ? [{ op: 'focus', from: prev.focusLine, to: next.focusLine }] : []),
   ];
@@ -76,6 +77,7 @@ function resolve(slot, ops) {
       case 'pauseText': return at(`[data-pz="${o.after}"]`);
       case 'pauseOn': return at(word(o.after));
       case 'time': return at(`${line(o.k)} .ts`);
+      case 'note': return at('.tools .note');
       case 'loose': return at(line(o.k));
       case 'count': return at(`[data-tab="${o.tab}"] .ct`);
       case 'focus': return [Number.isInteger(o.from) ? at(line(o.from)) : undefined, Number.isInteger(o.to) ? at(line(o.to)) : undefined];
@@ -102,7 +104,7 @@ export function applyOps(slot, ops) {
       chip.setAttribute('data-pz', String(o.after));
       chip.textContent = o.text;
       el.after(slot.ownerDocument.createTextNode(' '), chip);
-    } else if (o.op === 'pauseText' || o.op === 'time' || o.op === 'count') {
+    } else if (o.op === 'pauseText' || o.op === 'time' || o.op === 'note' || o.op === 'count') {
       el.textContent = o.op === 'count' ? String(o.n) : o.text;
     } else if (o.op === 'loose') {
       el.querySelector('.loose')?.remove();

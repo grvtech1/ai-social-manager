@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { placeWords, rowsOf } from '../public/v5/features/edit/changes.model.js';
-import { heardFromTo, sectionOf, statusText } from '../public/v5/features/edit/window.model.js';
+import { insertSpan } from '../public/v5/features/edit/clock.model.js';
+import { sectionOf, statusText } from '../public/v5/features/edit/window.model.js';
 import { PART } from '../public/v5/strings/en.part.js';
 import { TAKE_ID, fakeVideo, open, place } from './v5-edit-route-kit.js';
 import { CLIP, LAY, PLACES, world } from './v5-over-fixture.js';
@@ -12,10 +13,10 @@ const part = (p) => p.shown('#e-part').replace(/<[^>]+>/g, ' ').replace(/\s+/g, 
 
 test('where words are heard in the video, and that a part can be longer than a section', () => {
   const { doc, clock } = world({ cut: [[5, 6]] });
-  const all = heardFromTo(doc, clock, { fromWord: 0, toWord: 39 });
+  const all = insertSpan(doc, clock, { fromWord: 0, toWord: 39 });
   assert.equal(all.from, clock.starts[0]);
   assert.ok(all.to > clock.starts[39]);
-  assert.equal(heardFromTo(doc, clock, { fromWord: 5, toWord: 6 }), null, 'all of them are out');
+  assert.equal(insertSpan(doc, clock, { fromWord: 5, toWord: 6 }), null, 'all of them are out');
   assert.equal(sectionOf(doc, clock, { fromWord: 0, toWord: 39 }).over, true);
   assert.equal(sectionOf(doc, clock, { fromWord: 12, toWord: 14 }).over, false);
   assert.ok(statusText({ phase: 'making', from: 1, preview: null, over: true }).endsWith(PART.over));

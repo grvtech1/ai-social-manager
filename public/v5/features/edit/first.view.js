@@ -4,7 +4,7 @@ import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { fmt } from '../../strings/en.js';
 import { FIRST as F } from '../../strings/en.first.js';
-import { clockText } from './clock.model.js';
+import { clockText, lengthSaid } from './clock.model.js';
 import { MAX_SECONDS } from './first.model.js';
 
 /** "1 line" or "7 lines": the key's own words for one. */
@@ -59,12 +59,12 @@ const hearingView = (x) => html`<div class="fe-q"><p><b>${fmt(x.kept ? F.hearing
  * "Start from everything I said"), lost (lines that changed under their question), hearing: first.hear.js slip() while lines play }.
  */
 export function slipView(m, { done = null, hear = 'none', busy = false, confirm = false, lost = 0, hearing = null } = {}) {
-  const length = m.before > m.now + 0.5 ? fmt(F.lengths, { before: clockText(m.before), now: clockText(m.now) }) : clockText(m.now);
+  const length = m.before > m.now + 0.5 ? fmt(F.lengths, { before: clockText(m.before), now: lengthSaid(m, m.now) }) : lengthSaid(m, m.now);
   const title = html`<h2>${F.name}</h2><span class="fe-len">${length}</span>`;
   if (hearing) return html`<section class="fe-slip" aria-label="${F.name}"><div class="fe-h">${title}</div>${hearingView(hearing)}</section>`;
   const note = [notes(m, lost), hear === 'wait' && (m.questions.length || m.out.n) ? F.hearLater : ''].filter(Boolean).join(' ');
   const said = note ? html`<p class="fe-note">${note}</p>` : '';
-  const over = m.over ? html`<p class="fe-over">${counted('over', m.over, { max: MAX_SECONDS / 60, now: clockText(m.now) })}</p>` : '';
+  const over = m.over ? html`<p class="fe-over">${counted('over', m.over, { max: MAX_SECONDS / 60, now: lengthSaid(m, m.now) })}</p>` : '';
   const undo = done ? press('undo', F.undo, { mark: 'undo', off: busy }) : '';
   const listen = m.out.n && hear !== 'none' ? html`<button type="button" class="fe-link" data-first="hear:out"${hear === 'wait' || busy ? html` aria-disabled="true"` : ''}>${F.hearOut} (${clockText(m.out.hear)})</button>` : '';
   const gone = outText(m.out, Boolean(done));

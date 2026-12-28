@@ -21,7 +21,7 @@ import { layoutFrame } from '../src/media/slides.js';
 import { captionCues } from '../public/v5/features/edit/cap.cues.js';
 import { captionRows, captionStyle } from '../public/v5/features/edit/cap.model.js';
 import { captionSpot } from '../public/v5/features/edit/cap.sample.js';
-import { outputClock, pauseRules, videoClock } from '../public/v5/features/edit/clock.model.js';
+import { outputClock, pauseRules, videoOrder } from '../public/v5/features/edit/clock.model.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 
 const FRAME = 1 / 30;
@@ -100,7 +100,7 @@ function onPage({ settings, pkg, words }) {
   const doc = buildDoc({ pkg, take: { id: TAKE, words }, rules, captionLines });
   const rows = captionRows(doc, captionLines);
   const look = captionStyle(pkg, settings);
-  const clock = videoClock(doc, rows, outputClock(doc, { rules, speed: settings.aiEdit.speed }));
+  const clock = outputClock(doc, { rules, speed: settings.aiEdit.speed, order: videoOrder(doc, pkg.takePlan) });
   const cues = captionCues(doc, rows, look, { clock, width: (text) => measure(text, look.size, 800), room: captionSpot(pkg, settings).room }).filter((c) => c.words.length);
   return { cues, said: new Map(clock.starts.flatMap((at, i) => (at === null ? [] : [[i, at]]))), seconds: clock.end };
 }

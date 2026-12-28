@@ -52,7 +52,7 @@ test('clockText and lengthText: m:ss, and "take length -> output length"', () =>
   assert.equal(clockText(5.2), '0:05');
   assert.equal(clockText(72.4), '1:12');
   assert.equal(clockText(null), '');
-  assert.equal(lengthText(72, 54.3), '1:12 → 0:54');
+  assert.equal(lengthText(72, { end: 54.3 }), '1:12 → 0:54');
 });
 
 test('no kept words: end 0, no throw', () => {

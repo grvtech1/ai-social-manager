@@ -1,12 +1,11 @@
 // The planner's input from the Edit screen's document, on the output clock, so the live picture draws the same parts as
-// the video (src/media/footage-effects.js planOn does this for the video). Times after cuts are estimates here, so a part
+// the video (src/media/footage-effects.js planOn does this for the video). The times are the clock's (clock.model.js): a part
 // can start a few frames apart. Pure: the engine is handed in.
-import { insertSpan } from './clock.model.js';
+import { insertSpan, takeTime, videoTime } from './clock.model.js';
 import { printedOn } from './fx.page.model.js';
 import { ownPage } from './fx.page.from.js';
 
 export const FPS = 30;
-const CUT = 0.05; // s: take time that the video leaves out between two words, from which the picture is seen to jump
 // src/media/split.js punchBoundaries / JUMP_ZOOM: the app's own zoom on every other shot
 const MIN_SHOT = 1.4;
 const CUT_SHOT = 0.8;
@@ -18,35 +17,14 @@ const HOOK_SECONDS = 5; // the opening title stays this long at most
 const MOVING = new Set(['stock', 'recording', 'ai']);
 const PAGES = new Set(['page', 'wallpage']); // they stand in for the page card of their point
 
-/** The kept words with their place in the video: [{ w, start, end }] in seconds, in order. */
-export function keptWords(doc, clock) {
+/** The kept words with their place in the video: [{ w, start, end }] in seconds, in the order of the video. */
+function keptWords(doc, clock) {
   return doc.words.filter((w) => typeof clock.starts[w.i] === 'number')
-    .map((w) => ({ w, start: clock.starts[w.i], end: clock.starts[w.i] + Math.max(0, w.end - w.start) / (clock.rates?.[w.i] ?? clock.pace) }));
-}
-
-const between = (x, a, b, c, d) => (b > a ? c + ((d - c) * (x - a)) / (b - a) : c);
-
-/** Take time <-> video time, straight between the word edges. */
-export function timeMap(doc, clock) {
-  const points = keptWords(doc, clock).flatMap(({ w, start, end }) => [[w.start, start], [w.end, end]]);
-  const read = (x, from, to) => {
-    if (!points.length) return 0;
-    const i = points.findIndex((p) => p[from] >= x);
-    if (i === 0) return Math.max(0, points[0][to] - (points[0][from] - x));
-    if (i < 0) return points.at(-1)[to] + (x - points.at(-1)[from]);
-    return between(x, points[i - 1][from], points[i][from], points[i - 1][to], points[i][to]);
-  };
-  return Object.freeze({ outputAt: (takeTime) => read(takeTime, 0, 1), takeAt: (videoTime) => read(videoTime, 1, 0) });
+    .map((w) => ({ w, start: clock.starts[w.i], end: clock.ends[w.i] })).sort((a, b) => a.start - b.start);
 }
 
 /** The video times at which something of his take is left out, so the picture jumps. */
-function takeCuts(kept, pace) {
-  return kept.slice(1).flatMap((now, k) => {
-    const before = kept[k];
-    const removed = (now.w.start - before.w.end) - (now.start - before.end) * pace;
-    return removed > CUT || now.w.i !== before.w.i + 1 && removed > 0 ? [(before.end + now.start) / 2] : [];
-  });
-}
+const takeCuts = ({ pieces }) => pieces.slice(1).filter((p, k) => p.lead || pieces[k].tail || Math.abs(p.from - pieces[k].to) > 1e-3).map((p) => p.at - (p.lead ?? 0) / p.rate);
 
 const sceneOfLine = (pkg) => new Map((pkg?.takePlan?.lines ?? []).map((l) => [l.id, l.sceneId]));
 
@@ -137,7 +115,7 @@ export function previewPlan(engine, { doc, clock, pkg, settings, headTopY = 0, p
   const words = planWords(doc, kept, pkg);
   const total = clock.end;
   const frames = Math.round(total * FPS);
-  const cuts = takeCuts(kept, clock.pace);
+  const cuts = takeCuts(clock);
   const layout = layoutOf(pkg, settings, words, total);
   const zooms = settings?.presenter?.jumpZoom ? punchZooms(layout.sceneStarts, cuts, total) : [];
   const face = faceFrom(headTopY);
@@ -173,7 +151,7 @@ export function previewPlan(engine, { doc, clock, pkg, settings, headTopY = 0, p
   });
   const notes = planned.notes.map((n) => why.find((w) => w.id === n.id) ?? n)
     .map((n) => (!n.drawn && printed.blocked.has(n.id) ? { ...n, message: printed.blocked.get(n.id) } : n));
-  return { parts, notes, clip: planned.clip, words, map: timeMap(doc, clock) };
+  return { parts, notes, clip: planned.clip, words, map: { outputAt: videoTime(clock), takeAt: takeTime(clock) } };
 }
 
 /** The kept word nearest to a video frame (for "Use that place"). */

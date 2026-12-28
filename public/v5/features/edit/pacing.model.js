@@ -4,7 +4,7 @@ import { STRINGS } from '../../strings/en.js';
 
 /** The take time (seconds) of the first kept word at or after output time `t`; null when `t` is past the end or nothing is kept. */
 export function takeTimeAt(doc, clock, t) {
-  const kept = doc.words.filter((w) => typeof clock.starts[w.i] === 'number');
+  const kept = doc.words.filter((w) => typeof clock.starts[w.i] === 'number').sort((a, b) => clock.starts[a.i] - clock.starts[b.i]);
   if (!kept.length || !(t <= clock.end)) return null;
   return (kept.find((w) => clock.starts[w.i] >= t) ?? kept.at(-1)).start;
 }
@@ -18,7 +18,7 @@ function sceneSpans(doc, clock) {
     const starts = l.words.filter((i) => typeof clock.starts[i] === 'number').map((i) => clock.starts[i]);
     return l.id && starts.length ? [{ sceneId: l.id.split(':')[0], from: starts[0], last: starts.at(-1) }] : [];
   });
-  const scenes = kept.reduce((acc, k) => (acc.at(-1)?.sceneId === k.sceneId ? [...acc.slice(0, -1), { ...acc.at(-1), last: k.last }] : [...acc, k]), []);
+  const scenes = kept.sort((a, b) => a.from - b.from).reduce((acc, k) => (acc.at(-1)?.sceneId === k.sceneId ? [...acc.slice(0, -1), { ...acc.at(-1), last: k.last }] : [...acc, k]), []);
   return scenes.map((s, n) => ({ ...s, to: scenes[n + 1]?.from ?? clock.end }));
 }
 

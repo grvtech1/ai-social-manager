@@ -40,6 +40,7 @@ export const button = (dataset, extra = {}) => ({ dataset, id: '', disabled: fal
  * over.patchable: the transcript slot takes in-place patches (a route test of the patched redraw).
  * over.reads: more answers, by address (one that throws is a read that failed).
  * over.files: his files, as a file over his words needs them (over-words.js overFile).
+ * over.plan(state): what GET .../editor/plan answers (the join's own plan of the draft), or a promise of it; without it the screen only has its estimate.
  * over.proposal(state): what GET .../editor/proposal answers ("Ask for changes"); its ticked commands are really applied. over.running: another wish of this video is at work.
  * over.saveSettings(body): the settings are changed (PUT /api/settings). over.hostname: the address the page was opened on (the laptop's own, if not given).
  * over.canvas(): the canvas the page measures its letters with; without it they are only counted.
@@ -74,6 +75,7 @@ export function server(over = {}) {
     '/api/accounts': () => ({ instagram: { status: 'connected' } }),
     '/api/settings': () => ({ settings: { publishing: { mode: 'publish_approved', platforms: ['instagram'] } } }),
     '/api/preflight': () => ({ checks: [] }),
+    ...(over.plan ? { [`/api/content/${ID}/editor/plan`]: () => over.plan(state) } : {}),
     ...(over.proposal ? { [`/api/content/${ID}/editor/proposal`]: () => over.proposal(state) } : {}),
     ...over.reads,
   };
@@ -106,7 +108,7 @@ export function server(over = {}) {
       gets.push(path);
       if (state.unreadable && path === `/api/content/${ID}/editor`) return refused(409, { code: 'conflict', message: 'This saved draft cannot be read', details: { rev: 7, resettable: true } });
       if (state.loadFails && path === `/api/content/${ID}/editor`) return refused(503, { code: 'unavailable', message: 'The app is busy' });
-      return reply((reads[path] ?? reads[path.split('?')[0]])?.() ?? []);
+      return reply(await (reads[path] ?? reads[path.split('?')[0]])?.() ?? []);
     }
     const body = JSON.parse(opts.body);
     if (path.endsWith('/editor/first/make')) { made.push(body); return reply({ job: { id: 'j1' } }); }

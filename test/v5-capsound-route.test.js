@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { leaveGuard } from '../public/v2/core/leave-guard.js';
-import { fakeVideo, open, place, WORDS } from './v5-edit-route-kit.js';
+import { TAKE_ID, fakeVideo, open, place, WORDS } from './v5-edit-route-kit.js';
 
 const commands = (p) => p.writes.filter((w) => w.path.endsWith('/command')).map((w) => w.body.command);
 const lines = (p) => p.truth().editSettings?.captions?.lines ?? [];
@@ -217,8 +217,10 @@ test('what he typed and did not save is saved before Undo and before Next', asyn
 
 test('a still player shows the caption that comes next, to be read and pressed; while it plays only what the video shows then', async (t) => {
   const video = fakeVideo();
-  const p = await open(t, { video });
-  video.currentTime = WORDS.at(-1).end + 1; // after his last word
+  const { end } = WORDS.at(-1); // a second and a half of the video come after his last word
+  const plan = ({ rev }) => ({ rev, seconds: end + 1.5, pace: 1, lines: [], pieces: [{ takeId: TAKE_ID, in: 0, out: end + 1.5, at: 0, rate: 1 }], takes: [{ id: TAKE_ID, starts: WORDS.map((w) => w.start), ends: WORDS.map((w) => w.end) }] });
+  const p = await open(t, { video, plan });
+  video.currentTime = end + 1;
   video.emit('seeked');
   assert.match(p.shown('#e-cap'), /data-capline="\d+"/);
   video.play();

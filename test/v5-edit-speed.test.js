@@ -61,7 +61,7 @@ test('clock: times after cuts and speed; the sped sentence is shorter by its spe
   assert.ok(Math.abs((before.end - after.end) - saved) < 1e-9);
   const span = insertSpan(fast, after, fast.inserts[0]);
   assert.ok(Math.abs(span.to - span.from - (WORDS[12].end - WORDS[9].start) / 1.25) < 1e-9, 'the insert over it is shorter too');
-  assert.deepEqual(outputClock(plain, { rules: RULES, speed: 1.04 }).starts, before.starts.map((s) => (s === null ? null : s / 1.04)), 'no range: as before');
+  outputClock(plain, { rules: RULES, speed: 1.04 }).starts.forEach((s, i) => (s === null ? assert.equal(before.starts[i], null) : assert.ok(Math.abs(s - before.starts[i] / 1.04) < 1e-9, 'no range: as before')));
 });
 
 test('clock: a pause is sped only inside one range; two separate ranges at the same speed keep the pause between them at the pace', () => {

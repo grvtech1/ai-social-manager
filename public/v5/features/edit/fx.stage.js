@@ -44,7 +44,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
   let pending = Promise.resolve();
   let stilled = null; // { id, key, time }: a still is up, and stays until he plays or seeks
   let raf = 0;
-  let looped = null; // { part, from, to } in take seconds
+  let looped = null; // { part, from, to } in seconds of the video
   let drawn = 0;
   let slowSince = 0;
   let askedAt = 0;
@@ -233,8 +233,9 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
     raf = 0;
     const v = video();
     if (!v || !plan) return;
-    if (looped && (v.currentTime >= looped.to || v.ended || (v.paused && v.currentTime >= looped.to - 0.3))) {
-      v.currentTime = looped.from;
+    const at = plan.map.outputAt(v.currentTime);
+    if (looped && (at >= looped.to || v.ended || (v.paused && at >= looped.to - 0.3))) {
+      v.currentTime = plan.map.takeAt(looped.from);
       v.play().catch(() => {});
     }
     paint();
@@ -251,7 +252,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
     for (const type of ['play', 'seeking']) v.addEventListener(type, () => api.quiet(), { signal: listening.signal });
     v.addEventListener('pause', () => paint(), { signal: listening.signal });
     // the file under an effect playing round is swapped (the take's light copy came): the browser stops it at its start
-    v.addEventListener('loadedmetadata', () => { if (!looped) return; v.currentTime = looped.from; v.play().catch(() => {}); run(); }, { signal: listening.signal });
+    v.addEventListener('loadedmetadata', () => { if (!looped) return; v.currentTime = plan.map.takeAt(looped.from); v.play().catch(() => {}); run(); }, { signal: listening.signal });
   }
 
   const api = {
@@ -288,7 +289,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
       skipping = false;
       looped = { id, ...spanOf(part) };
       askedAt = win.performance.now();
-      v.currentTime = looped.from;
+      v.currentTime = plan.map.takeAt(looped.from);
       v.play().catch(() => {});
       run();
       return true;
@@ -394,8 +395,8 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
   };
   // the player stops at his last kept word, so a loop must turn back before it
   const spanOf = (part) => ({
-    from: plan.map.takeAt(Math.max(0, part.startFrame / FPS - BEFORE)),
-    to: plan.map.takeAt(Math.min((part.startFrame + part.frames) / FPS + AFTER, plan.words.at(-1)?.end ?? Infinity)),
+    from: Math.max(0, part.startFrame / FPS - BEFORE),
+    to: Math.min((part.startFrame + part.frames) / FPS + AFTER, plan.words.at(-1)?.end ?? Infinity),
   });
   signal?.addEventListener('abort', () => api.close(), { once: true });
   return Object.freeze(api);

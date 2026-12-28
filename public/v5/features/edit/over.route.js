@@ -6,7 +6,7 @@ import { OVER } from '../../strings/en.over.js';
 import { createAdder } from '../files/add.route.js';
 import { filesApi } from '../files/files.api.js';
 import { ONLY_SEEN } from '../files/add.model.js';
-import { timeMap } from './fx.plan.model.js';
+import { videoTime } from './clock.model.js';
 import { noteLine } from './insert-note.model.js';
 import { createOverFiles } from './over.data.js';
 import { fewerWords, isOver, marksOf, offCommand, partOf, pictureOf, putCommands, quoteOf, secondsOn, setCommand, startIn, wordsFor, wordsOfLine } from './over.model.js';
@@ -153,7 +153,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
   function show() {
     const { doc, clock } = state();
     const lay = files.lay();
-    plan = lay && doc.inserts.some(isOver) ? { list: shownOver(doc, clock, files.known(), local), lay, outputAt: timeMap(doc, clock).outputAt } : null;
+    plan = lay && doc.inserts.some(isOver) ? { list: shownOver(doc, clock, files.known(), local), lay, outputAt: videoTime(clock) } : null;
     stage.show(plan);
     onShown();
   }

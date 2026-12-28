@@ -1,0 +1,54 @@
+// The join's own plan of the edit (GET .../editor/plan, src/content/editor-plan.js) as the clock of the screen (clock.model.js), and what the estimate of
+// the next change takes over from it. Pure.
+const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+
+/** A word of the screen as the server names it: { takeId, word }. */
+const namesOf = (doc, roll) => (i) => (roll ? roll.toTake(i) : { takeId: doc.takeId, word: i });
+
+/**
+ * A part of the plan on the screen of several takes (roll.model.js): it stands on the piece of its take that shares the most with it. The screen has no
+ * place for what the join plays beyond that piece's edges: these seconds are its lead and its tail.
+ */
+function onRoll(p, roll) {
+  const shared = (r) => (r.takeId === p.takeId ? Math.min(r.b, p.out) - Math.max(r.a, p.in) : -Infinity);
+  const r = roll.pieces.reduce((best, x) => (shared(x) > shared(best) ? x : best));
+  if (r.takeId !== p.takeId) return null;
+  const onScreen = (t) => r.at + clamp(t, r.a, r.b) - r.a;
+  const [lead, tail] = [r.a - p.in, p.out - r.b];
+  return { from: onScreen(p.in), to: onScreen(p.out), at: p.at + Math.max(0, lead) / p.rate, rate: p.rate, ...(lead > 0 ? { lead } : {}), ...(tail > 0 ? { tail } : {}) };
+}
+
+/** The plan as the screen's clock: every length and time in it is the join's own. A word that is not in the shown document (or that the join left out) has no time. */
+export function planClock(plan, doc, roll = null) {
+  const takes = new Map(plan.takes.map((t) => [t.id, t]));
+  const nameOf = namesOf(doc, roll);
+  const times = (side) => Object.freeze(doc.words.map((w) => {
+    const name = w.kept ? nameOf(w.i) : null;
+    return name ? takes.get(name.takeId)?.[side][name.word] ?? null : null;
+  }));
+  const pieces = roll ? plan.pieces.map((p) => onRoll(p, roll)).filter(Boolean)
+    : plan.pieces.filter((p) => p.takeId === doc.takeId).map(({ in: from, out: to, at, rate }) => ({ from, to, at, rate }));
+  return Object.freeze({
+    starts: times('starts'), ends: times('ends'), end: plan.seconds, pace: plan.pace,
+    rates: Object.freeze(doc.words.map((w) => w.speed || plan.pace)), pieces: Object.freeze(pieces.map((p) => Object.freeze(p))),
+  });
+}
+
+/**
+ * What the last plan did, for the estimate of the edit after it (clock.model.js outputClock `known`): length(i): how long word i is at normal speed, as the join
+ * cut it; gap(i, j): the seconds of the video between two words that followed each other; both undefined where the plan does not know. lead, tail: before its first word, after its last.
+ */
+export function learnedFrom(plan, doc, roll = null) {
+  const nameOf = namesOf(doc, roll);
+  const key = (takeId, word) => `${takeId} ${word}`;
+  const words = plan.takes.flatMap((t) => t.starts.flatMap((start, i) => (start === null ? [] : [{ key: key(t.id, i), start, end: t.ends[i] }]))).sort((a, b) => a.start - b.start);
+  const nth = new Map(words.map((w, n) => [w.key, n]));
+  const placeOf = (i) => { const name = nameOf(i); return name ? nth.get(key(name.takeId, name.word)) : undefined; };
+  const rateAt = (t) => plan.pieces.findLast((p) => p.at <= t + 1e-3)?.rate ?? plan.pace;
+  return Object.freeze({
+    length: (i) => { const w = words[placeOf(i)]; return w && (w.end - w.start) * rateAt(w.start); },
+    gap: (i, j) => { const n = placeOf(i); return n !== undefined && placeOf(j) === n + 1 ? words[n + 1].start - words[n].end : undefined; },
+    lead: words[0]?.start ?? 0,
+    tail: words.length ? plan.seconds - words.at(-1).end : 0,
+  });
+}

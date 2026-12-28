@@ -26,8 +26,8 @@ export function captionGroups(words, look, letters) {
 function timed({ k, text, at: times }, spoken, clock) {
   const inVideo = (t) => {
     const n = Math.max(0, spoken.findLastIndex((w) => w.start <= t));
-    const next = spoken[n + 1];
-    return Math.min(clock.starts[spoken[n].i] + Math.max(0, t - spoken[n].start) / clock.rates[spoken[n].i], next ? clock.starts[next.i] : Infinity);
+    const [w, next] = [spoken[n], spoken[n + 1]];
+    return Math.min(clock.starts[w.i] + Math.max(0, t - w.start) / clock.rates[w.i], next ? clock.starts[next.i] : clock.ends[w.i]);
   };
   const texts = wordsIn(text);
   const step = spoken.length / texts.length; // 1, but in the moment after a cut, before the server has answered
@@ -72,14 +72,14 @@ function moved(cues) {
 
 /**
  * [{ k, from, to, words: [{ text, k, from, to }] }]: every caption of the edit, in seconds of the video and in its order; after them, with no words, the sentences
- * without a caption (he hid it, or only a small word is left of the sentence). rows: captionRows(); look: captionStyle(); clock: videoClock(); width(text), room: as linesOf.
+ * without a caption (he hid it, or only a small word is left of the sentence). rows: captionRows(); look: captionStyle(); clock: clock.model.js; width(text), room: as linesOf.
  */
 export function captionCues(doc, rows, look, { clock, width, room }) {
   const runs = rows.flatMap((r) => {
-    const spoken = doc.lines[r.k].words.map((i) => doc.words[i]).filter((w) => w.kept);
+    const spoken = doc.lines[r.k].words.map((i) => doc.words[i]).filter((w) => typeof clock.starts[w.i] === 'number');
     if (!spoken.length) return [];
     const last = spoken.at(-1);
-    return [{ k: r.k, point: pointOf(r.id), by: r.hide ? 0 : (r.shift ?? 0) / 10, from: clock.starts[spoken[0].i], to: clock.starts[last.i] + (last.end - last.start) / clock.rates[last.i], words: r.hide || r.rest ? [] : timed(r, spoken, clock) }];
+    return [{ k: r.k, point: pointOf(r.id), by: r.hide ? 0 : (r.shift ?? 0) / 10, from: clock.starts[spoken[0].i], to: clock.ends[last.i], words: r.hide || r.rest ? [] : timed(r, spoken, clock) }];
   }).reduce((out, next) => {
     const last = out.at(-1);
     return last?.point === next.point && last.by === next.by && last.words.length && next.words.length ? [...out.slice(0, -1), { ...last, to: next.to, words: [...last.words, ...next.words] }] : [...out, next];

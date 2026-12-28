@@ -14,7 +14,7 @@ import { effectsFrom } from '../src/footage-fx/core/effects.js';
 import { RECIPES } from '../src/footage-fx/recipes/index.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { outputClock, pauseRules } from '../public/v5/features/edit/clock.model.js';
-import { previewPlan, timeMap, wordAtFrame } from '../public/v5/features/edit/fx.plan.model.js';
+import { previewPlan, wordAtFrame } from '../public/v5/features/edit/fx.plan.model.js';
 import { printedOn } from '../public/v5/features/edit/fx.page.model.js';
 
 const engine = { planFootage, effects: effectsFrom(RECIPES) };
@@ -132,10 +132,10 @@ test('the page of a point is found as the video finds it', () => {
 });
 
 test('take time and video time go both ways, and a frame finds its word', () => {
-  const map = timeMap(doc, clock);
+  const live = previewPlan(engine, { doc, clock, pkg, settings }, []);
+  const { map } = live;
   const w = TAKE_WORDS[indexOf('Water')];
   assert.ok(Math.abs(map.takeAt(map.outputAt(w.start)) - w.start) < 1e-6);
-  const live = previewPlan(engine, { doc, clock, pkg, settings }, []);
   assert.equal(wordAtFrame(live, Math.round(map.outputAt(w.start) * 30) + 2), indexOf('Water'));
 });
 

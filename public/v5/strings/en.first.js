@@ -21,7 +21,7 @@ export const FIRST = Object.freeze({
   hearWord: 'Hear',
   cut: 'Cut them',
   cutOne: 'Cut it',
-  cutTo: 'to {now}',
+  cutTo: 'to about {now}',
   keep: 'Keep it',
   outLines: '{n} lines',
   outLinesOne: '1 line',

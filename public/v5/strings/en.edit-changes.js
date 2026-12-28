@@ -127,7 +127,7 @@ export const CHANGES = Object.freeze({
   speedTitle: 'Speed of the whole video',
   speeds: Object.freeze({ made: 'As recorded', little: 'A little faster', faster: 'Faster' }),
   speedNote: 'The times show how long your video gets.',
-  speedSet: 'Your video is now about {length} long.',
+  speedSet: 'Your video is now {length} long.',
 });
 
 /** The ways out of one sentence (its dock). */

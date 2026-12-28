@@ -3,7 +3,7 @@
 import { STRINGS, fmt } from '../../strings/en.js';
 import { CS } from '../../strings/en.capsound.js';
 import { ownFile } from '../../core/own-path.js';
-import { clockText, outputClock } from './clock.model.js';
+import { clockText, lengthAt, lengthSaid } from './clock.model.js';
 import { levelText } from './controls.model.js';
 
 const E = STRINGS.edit;
@@ -46,11 +46,6 @@ export function tuneRows(tunes, { now = null, lengths = {} } = {}) {
 /** assetId '' = no music. */
 export const useCommand = (assetId, now) => (assetId === (now ?? '') ? null : assetId ? { type: 'music.set', assetId, enabled: true, mute: false } : { type: 'music.set', enabled: false });
 
-/** Seconds into the finished video when the recording stands at t (the tune runs on the finished video's clock). */
-export function outputAt(doc, clock, t) {
-  const w = doc.words.findLast((x) => x.kept && x.start <= t);
-  return w ? clock.starts[w.i] + (Math.min(t, w.end) - w.start) / clock.rates[w.i] : 0;
-}
 /** Is he speaking at t? The tune goes down under his words. */
 export const speaksAt = (doc, t) => doc.words.some((w) => w.kept && t >= w.start && t < w.end);
 
@@ -86,9 +81,9 @@ export function pauseCommand(kind, name, pkg, settings) {
  * The three speeds with how long the video gets at each: [{ name, on, length }], or null for a video that has no speed (only one cut from takes
  * has: it has a take plan). `speed`: the one set now; another value than these three leaves none of them pressed.
  */
-export function speedRows({ pkg, doc, rules, speed }) {
+export function speedRows({ pkg, clock, speed }) {
   if (!pkg?.takePlan) return null;
-  return Object.entries(SPEEDS).map(([name, value]) => ({ name, on: value === speed, length: clockText(outputClock(doc, { rules, speed: value }).end) }));
+  return Object.entries(SPEEDS).map(([name, value]) => ({ name, on: value === speed, length: lengthSaid(clock, lengthAt(clock, value)) }));
 }
 export function speedSetCommand(name, now) {
   return Object.hasOwn(SPEEDS, name) && SPEEDS[name] !== now ? { type: 'pace.set', speed: SPEEDS[name] } : null;

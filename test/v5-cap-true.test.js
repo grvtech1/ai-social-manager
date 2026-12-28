@@ -77,7 +77,7 @@ async function both(t, { face = null, ...his }) {
     reads: { '/api/settings': () => ({ settings: DEFAULTS }), [`/api/content/${ID}/editor/over`]: () => ({ taken: null, places: PLACES, lay, used: [PICTURE], files: [PICTURE], next: null }) },
   });
   const burned = finished(pkg, face, { doc, clock });
-  const inVideo = videoTime(doc, clock);
+  const inVideo = videoTime(clock);
   return WORDS.flatMap((w) => [0.3, 0.7].map((part) => w.start + (w.end - w.start) * part)).map((at) => {
     video.currentTime = at;
     for (const type of ['timeupdate', 'seeked']) video.emit(type);

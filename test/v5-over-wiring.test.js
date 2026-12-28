@@ -139,10 +139,11 @@ test('a video with such a file: its name is in the text once the app has told it
   await select(p, 2, 6);
   await p.click({ sel: 'over' });
   await p.click({ ovFile: CLIP.id });
-  const before = p.gets.length;
+  const asked = () => p.gets.filter((path) => !path.endsWith('/editor/plan')).length;
+  const before = asked();
   await p.click(word(9));
   await p.click(word(10));
-  assert.equal(p.gets.length, before, 'cutting words asks nothing about his files');
+  assert.equal(asked(), before, 'cutting words asks nothing about his files');
 });
 
 test('he puts it above himself: the caption goes to the line between the two at once, over the words of the clip only, before the answer is there', async (t) => {

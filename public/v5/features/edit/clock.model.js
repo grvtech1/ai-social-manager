@@ -1,69 +1,86 @@
-// App v5 P1C (PR C4): times after cuts. Pure. The join cuts on his sound (src/edit/cut.js), so these are estimates: the
-// screen says "Times are after cuts (about)". Rules: walk the kept words in order; between two of them, a gap with
-// left-out words in it becomes min(gap before, gap after, rules.keep); a gap longer than rules.long becomes rules.keep;
-// any other gap stays. Everything is divided by the pace (takePlan.speed, 1 to 1.05), or by a part's own speed (1.15 to
-// 1.25, takePlan.speedRanges) inside that part.
-const FACE = Object.freeze({ long: 0.8, keep: 0.3 }); // src/edit/cut.js RULES.face
+// App v5 P1C (PR C4): the clock of the Edit screen: where things stand in the video after the cuts. Pure. There is one clock. The join's own plan makes it
+// (plan.model.js planClock); until that is there, and between a change and its answer, it is an estimate (outputClock) and the screen says "about". Its shape, frozen:
+//   { starts, ends: where each word stands in the video, null for a word that is not in it; end: the length; pace, rates: each word's speed;
+//     pieces: [{ from, to, at, rate, lead?, tail? }]: what the video plays of his recording, in its order: second `from` to second `to` at second `at` of the
+//     video (lead, tail: seconds more before and after them, plan.model.js); about: true for an estimate }
+import { STRINGS, fmt } from '../../strings/en.js';
 
-/** The join's face pause rules scaled by his pause scale (0.6 to 1.4; anything else = 1), as src/edit/cut.js scaledRules. */
-export function pauseRules(scale = 1) {
+const LONG = Object.freeze({ long: 0.8, keep: 0.3 }); // src/edit/cut.js RULES.face
+const SHORT = Object.freeze({ from: 0.36, keep: 0.22 }); // src/edit/cut.js TIGHT_RULES.face
+
+/**
+ * The join's pauses over his face, scaled by his pause scale (0.6 to 1.4; anything else = 1), as src/edit/cut.js scaledRules: a pause over `from` seconds (with no
+ * `from`: over `long`) is made `keep` long. rule: 'tight' for a video from his recording (src/content/pause-rule.js). `long` is what the text calls a long pause.
+ */
+export function pauseRules(scale = 1, rule = 'loose') {
   const n = Number(scale);
   const s = Math.min(1.4, Math.max(0.6, Number.isFinite(n) && n > 0 ? n : 1));
-  return Object.freeze({ long: FACE.long * s, keep: FACE.keep * s });
+  return Object.freeze(rule === 'tight' ? { long: LONG.long * s, keep: SHORT.keep * s, from: SHORT.from * s } : { long: LONG.long * s, keep: LONG.keep * s });
+}
+
+/** His words as they follow each other in the video: the sentences in the order of the plan (a point he moved stands somewhere else than in his recording). */
+export function videoOrder(doc, plan) {
+  const nth = new Map((plan?.lines ?? []).map((l, n) => [l.id, n]));
+  return doc.lines.filter((l) => l.kind === 'kept').sort((a, b) => nth.get(a.id) - nth.get(b.id)).flatMap((l) => l.words.map((i) => doc.words[i]));
+}
+
+/** Seconds of his recording heard between two words that follow each other in the video, and whether something is left out there. */
+function between(words, prev, w, { long, keep, from = long }, breaks) {
+  const gap = Math.max(0, w.start - prev.end);
+  if (w.i === prev.i + 1 && gap <= from && !breaks?.has(w.i)) return { heard: gap, out: false };
+  const after = (words[prev.i + 1]?.start ?? Infinity) - prev.end;
+  const before = w.start - (words[w.i - 1]?.end ?? -Infinity);
+  return { heard: Math.max(0, Math.min(after, before, keep)), out: true };
+}
+
+/** The parts with word w after them. In a pause made short, and in a cut, half of what is heard stands on each side; a part with its own speed starts and ends at its words. */
+function withWord(pieces, w, prev, { heard, out, start, rate }) {
+  const last = pieces.at(-1);
+  if (last && !out && last.rate === rate) return [...pieces.slice(0, -1), { ...last, to: w.end }];
+  const [to, from] = out ? [prev?.end + heard / 2, w.start - heard / 2] : w.speed ? [w.start, w.start] : [prev.end, prev.end];
+  return [...pieces.slice(0, -1), ...(last ? [{ ...last, to }] : []), { from, to: w.end, at: start - (w.start - from) / rate, rate }];
 }
 
 /**
- * { starts: [output start or null per word], end, pace, rates: [each word's playback rate] }: where each kept word
- * starts on the output clock, and the length. A word in a part with its own speed (phase 1, doc word.speed) plays at
- * that speed, and so does the pause between two words of that same part (not between two separate parts); everything else plays at the pace.
- * order: the words as they follow each other in the video, when that is not how he said them.
+ * The clock as an estimate, from the times of the words he was heard saying. The join cuts on his sound, so it cannot be exact: a gap with left-out words in it
+ * becomes min(gap before, gap after, rules.keep), a pause over rules.from becomes rules.keep, any other gap stays. A word plays at the pace (takePlan.speed, 1 to
+ * 1.05) or at the speed of its own part (1.15 to 1.25, takePlan.speedRanges), and so does the pause between two words of one such part.
+ * order: videoOrder(); breaks: words that start a new take on the screen; known: what the last plan did with these words (plan.model.js learnedFrom): it knows better.
  */
-export function outputClock(doc, { rules = FACE, speed = 1, order = doc.words } = {}) {
+export function outputClock(doc, { rules = LONG, speed = 1, order = doc.words, breaks = null, known = null } = {}) {
   const pace = Number(speed) >= 1 ? Number(speed) : 1;
-  const words = doc.words;
-  const gapBefore = (w, prev) => (w.i !== prev.i + 1
-    ? Math.min((words[prev.i + 1]?.start ?? Infinity) - prev.end, w.start - (words[w.i - 1]?.end ?? -Infinity), rules.keep)
-    : (w.start - prev.end > rules.long ? rules.keep : w.start - prev.end));
-  let base = 0; // take seconds played at the pace (divided by it once, as the join does)
-  let fast = 0; // output seconds of the parts at their own speed
-  let prev = null;
-  const startOf = new Map(order.filter((w) => w.kept).map((w) => {
-    const gap = prev ? Math.max(0, gapBefore(w, prev)) : 0;
-    if (prev && w.speed && prev.part === w.part) fast += gap / w.speed;
-    else base += gap;
-    const at = base / pace + fast;
-    const length = Math.max(0, w.end - w.start);
-    if (w.speed) fast += length / w.speed;
-    else base += length;
-    prev = w;
-    return [w.i, at];
-  }));
-  const starts = words.map((w) => startOf.get(w.i) ?? null);
-  const rates = words.map((w) => w.speed || pace);
-  return Object.freeze({ starts: Object.freeze(starts), end: base / pace + fast, pace, rates: Object.freeze(rates) });
+  const rates = doc.words.map((w) => w.speed || pace);
+  const none = doc.words.map(() => null);
+  const { starts, ends, pieces, end } = order.filter((w) => w.kept).reduce((so, w) => {
+    const { prev } = so;
+    const joint = prev ? between(doc.words, prev, w, rules, breaks) : { heard: 0, out: true };
+    const gap = (prev && known?.gap(prev.i, w.i)) ?? joint.heard / (w.speed && prev?.part === w.part ? w.speed : pace);
+    const start = so.end + gap;
+    const rate = rates[w.i];
+    so.starts[w.i] = start;
+    so.ends[w.i] = start + (known?.length(w.i) ?? Math.max(0, w.end - w.start)) / rate;
+    return { ...so, prev: w, end: so.ends[w.i], pieces: withWord(so.pieces, w, prev, { ...joint, start, rate }) };
+  }, { starts: [...none], ends: [...none], pieces: [], prev: null, end: known?.lead ?? 0 });
+  return Object.freeze({
+    starts: Object.freeze(starts), ends: Object.freeze(ends), end: pieces.length ? end + (known?.tail ?? 0) : 0, pace,
+    rates: Object.freeze(rates), pieces: Object.freeze(pieces.map((p) => Object.freeze(p))), about: true,
+  });
 }
 
-/** The clock with the sentences in the order of the video (rows: cap.model.js captionRows): a point he moved stands somewhere else in the video than in his recording. */
-export function videoClock(doc, rows, clock) {
-  if (rows.every((r, n) => n === 0 || r.k > rows[n - 1].k)) return clock;
-  return outputClock(doc, { rules: doc.rules, speed: clock.pace, order: rows.flatMap((r) => doc.lines[r.k].words.map((i) => doc.words[i])) });
-}
-
-/**
- * (seconds of his recording) -> seconds of the video. In a pause that the video makes shorter, or cuts out, it waits at the end of the word before
- * and then runs up to the word that comes; when the video goes on somewhere else after that word, it only waits.
- */
-export function videoTime(doc, clock) {
-  const kept = doc.words.filter((w) => typeof clock.starts[w.i] === 'number');
-  const inVideo = [...kept].sort((a, b) => clock.starts[a.i] - clock.starts[b.i]);
-  const after = new Map(inVideo.map((w, n) => [w.i, inVideo[n + 1]?.i]));
+/** (second of his recording) -> second of the video. A part that is out counts as the moment of the cut. */
+export function videoTime({ pieces }) {
+  const said = pieces.toSorted((a, b) => a.from - b.from); // as he said them
   return (t) => {
-    const n = kept.findLastIndex((w) => w.start <= t);
-    const [w, next] = [kept[n], kept[n + 1]];
-    if (!w) return next ? clock.starts[next.i] - (next.start - t) : 0;
-    const at = (x) => clock.starts[w.i] + (x - w.start) / clock.rates[w.i];
-    if (t < w.end || !next) return at(t);
-    return after.get(w.i) === next.i ? Math.max(at(w.end), clock.starts[next.i] - (next.start - t) / clock.rates[next.i]) : at(w.end);
+    const p = said.findLast((x) => x.from <= t);
+    return p ? p.at + (Math.min(t, p.to) - p.from) / p.rate : said[0]?.at ?? 0;
+  };
+}
+
+/** (second of the video) -> the second of his recording that plays then. */
+export function takeTime({ pieces }) {
+  return (t) => {
+    const p = pieces.findLast((x) => x.at <= t + 1e-6) ?? pieces[0];
+    return p ? Math.min(p.to, p.from + Math.max(0, t - p.at) * p.rate) : 0;
   };
 }
 
@@ -73,12 +90,17 @@ export function lineTime(doc, clock, line) {
   return first === undefined ? null : clock.starts[first];
 }
 
-/** An insert's span on the output clock: { from, to } (its first and last kept word), or null when all its words are cut. */
-export function insertSpan(doc, clock, ins) {
-  const kept = doc.words.slice(ins.fromWord, ins.toWord + 1).filter((w) => typeof clock.starts[w.i] === 'number');
-  if (!kept.length) return null;
-  const last = kept.at(-1);
-  return Object.freeze({ from: clock.starts[kept[0].i], to: clock.starts[last.i] + (last.end - last.start) / (clock.rates?.[last.i] ?? clock.pace) });
+/** Where words fromWord to toWord stand in the video: { from, to }, or null when none of them is in it. */
+export function insertSpan(doc, clock, { fromWord, toWord }) {
+  const inVideo = doc.words.slice(fromWord, toWord + 1).map((w) => w.i).filter((i) => typeof clock.starts[i] === 'number');
+  if (!inVideo.length) return null;
+  return Object.freeze({ from: Math.min(...inVideo.map((i) => clock.starts[i])), to: Math.max(...inVideo.map((i) => clock.ends[i])) });
+}
+
+/** How long the video gets when what plays at the pace plays at `speed`; a part with its own speed keeps it. */
+export function lengthAt({ end, pace, pieces }, speed) {
+  const own = pieces.filter((p) => p.rate !== pace).reduce((sum, p) => sum + (p.to - p.from) / p.rate, 0);
+  return own + ((end - own) * pace) / speed;
 }
 
 /** Seconds as m:ss ('' for no time). */
@@ -88,5 +110,8 @@ export function clockText(seconds) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+/** The length of the video as the screen says it, or another one worked out from it: "1:16", and "about 1:16" while the clock is an estimate. */
+export const lengthSaid = (clock, seconds = clock.end) => (clock.about ? fmt(STRINGS.edit.about, { time: clockText(seconds) }) : clockText(seconds));
+
 /** "1:12 → 0:54": the take's length, then the length after cuts. */
-export const lengthText = (takeSeconds, outSeconds) => `${clockText(takeSeconds)} → ${clockText(outSeconds)}`;
+export const lengthText = (takeSeconds, clock) => `${clockText(takeSeconds)} → ${lengthSaid(clock)}`;

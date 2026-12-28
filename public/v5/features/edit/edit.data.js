@@ -90,7 +90,7 @@ export function screenState(raw) {
     captionLines: shown?.captionLines,
     take,
     draft,
-    rules: pauseRules(pkg?.takePlan?.pauseScales?.face ?? takes?.pauses?.face),
+    rules: pauseRules(pkg?.takePlan?.pauseScales?.face ?? takes?.pauses?.face, pkg?.takePlan?.pauseRule ?? takes?.pauseRule),
     speed: Number(pkg?.takePlan?.speed ?? takes?.speed ?? 1) || 1,
     approved: (detail?.approvals ?? []).some((a) => a.decision === 'approved' && !a.revoked_at && a.version_id === versionId),
     scheduled: (detail?.posts ?? []).some((p) => OPEN_POSTS.has(p.state)),
