@@ -237,7 +237,7 @@ test('the first edit on Edit: asked, heard, cut, undone; places opened; keyboard
     app.state.rev += 1;
     delete extra.firstEdit;
     await slipSays(page, '10 lines say something again', 15_000);
-    assert.deepEqual(app.made, [{ ai: false }]);
+    assert.deepEqual(app.made, [{ ai: false, reader: 'google' }]);
     await until(page, 'document.querySelector("#e-video")?.readyState >= 1', 'the player is there');
     await click(page, '[data-first="hear:side"]');
     await slipSays(page, 'Hearing 2 of 7');
