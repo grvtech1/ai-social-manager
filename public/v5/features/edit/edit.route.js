@@ -65,6 +65,7 @@ import { isOver } from './over.model.js';
 import { createPlayOnly } from './play.only.js';
 import { createPlayPart } from './play-part.route.js';
 import { touchedWords } from './touched.model.js';
+import { createWords } from './words.route.js';
 
 const E = STRINGS.edit;
 const ID = /^[\w-]{1,80}$/;
@@ -187,8 +188,7 @@ export async function mount(view, route) {
   const afterOf = () => {
     const k = dockAt();
     const out = k === null ? {} : { [k]: String(dockView({ doc, selected: selected(), notes: s.draft.insertNotes, fxNotes: fx.notes(), over: { marks: ov.marks(), cards: s.raw.settings?.production?.editorCards === true }, onScreen: cs.dock(k), video: { id: s.id, lines: s.pkg?.takePlan?.lines } })) };
-    const strip = cut.strip();
-    return strip ? { ...out, [strip.k ?? 'top']: `${strip.markup}${out[strip.k] ?? ''}` } : out;
+    return [spelt.strip(), cut.strip()].filter(Boolean).reduce((all, strip) => ({ ...all, [strip.k ?? 'top']: `${strip.markup}${all[strip.k ?? 'top'] ?? ''}` }), out);
   };
   const drawTimeline = () => { into('#e-tline', timelineView({ doc, seconds: s.take.seconds, takeId: s.take.id, peaks: ui.peaks, selected: selected(), frame: s.take.frame, over: ov.marks() })); player.drawPlace(); };
   const drawPace = () => { if (pace) into('#e-pace', pacingView({ ...pace, ready: player.ready() && Boolean(s.take?.proxyUrl ?? s.take?.url), stale: s.draft.stale, ...paceState })); };
@@ -438,9 +438,10 @@ export async function mount(view, route) {
   // command out in the queue's turn, on the newest draft.
   const change = (make, after) => blocked() || run(async () => { const c = make(); if (!c) return; applyDraft(await calls.command(id, s.draft.rev, c)); after?.(); }, { retry: false });
   const cs = createCapSound({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock, dock: doc && dockAt() }), change,
-    player: { now: player.now, play: player.start, stop: () => { wholeAgain(); player.stop(); }, seek: player.seek }, above: () => ov.above(),
+    player: { now: player.now, play: player.start, stop: () => { wholeAgain(); player.stop(); }, seek: player.seek }, above: () => ov.above(), saved: (lineId) => spelt.corrected(lineId),
     openSentence: (k) => { if (!ui.dockOpen || ui.focusLine !== k) { set({ dockOpen: false }); chooseLine(k, { open: true }); } $(`.ln[data-line="${k}"]`)?.scrollIntoView({ block: 'nearest' }); }, onOpen: () => { part.close(); fx.close(); past.close(); ask.close(); ov.close(); } });
   const loose = createLoose({ state: () => ({ s, doc }), keep: (lineId) => calls.looseFine(id, lineId), send, draw: () => { if (here()) drawDoc(); }, time: (k) => $(`.ln[data-line="${k}"] [data-goline]`), why: (err) => (lostReply(err) ? WRITE.unknown : fmt(E.failed, { why: why(err) })) }); // the slip under a sentence that leans on a cut one
+  const spelt = createWords({ select: $, state: () => ({ s, doc }), send, draw: () => { if (here()) drawDoc(); } }); // his heard words, spelled right
   const closeMore = () => { set({ moreOpen: false }); $('.emore')?.removeAttribute('open'); };
   // The edit was made anew on the server: nothing of the old one is kept on the screen.
   const reopen = () => { doc = null; set({ sel: null, focusLine: null, anchor: null, range: null, offer: null, said: null, dockOpen: false, peaks: null }); return load(); };
@@ -619,6 +620,7 @@ export async function mount(view, route) {
     if (d.sel === 'over') { const range = ui.range; if (!ov.moving()) { set({ range: null }); drawDoc(); } return ov.openRange(range, ev.detail === 0); }
     if (d.sel) return cut.bar(d.sel);
     if ('w' in d) return cut.word(Number(d.w), ev.shiftKey, ev.detail);
+    if (spelt.click(d)) return;
     if (d.looseback || d.loosefine) return loose.press(d);
     if (d.offer) return cut.answer(d.offer);
     if ('ins' in d) { const ins = doc.inserts[Number(d.ins) - 1]; if (ins) { set({ sel: { insertFrom: ins.fromWord }, focusLine: doc.words[ins.fromWord]?.line ?? null, dockOpen: isOver(ins) ? ui.dockOpen : true }); drawDoc(); drawTimeline(); if (isOver(ins)) ov.openInsert(ins.n, ev.detail === 0); } return; }

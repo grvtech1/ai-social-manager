@@ -141,7 +141,7 @@ const SLOT_CLASS = new Map([['safety', 'saf-slot'], ['ai', 'ai-slot'], ['account
 const keysSlot = html`<div class="keys-slot" data-slot="keys"></div>`; // the Accounts group has a second slot, for its keys
 const liveSlot = (group) => (LIVE_GROUPS.includes(group.id) ? html`<div class="${SLOT_CLASS.get(group.id) ?? ''}" data-slot="${group.id}"></div>${group.id === 'accounts' ? keysSlot : ''}` : '');
 // A part that is not a setting sits between two cards of its group: the Series list (System) goes after the Research card (series.page.js draws it).
-const SLOT_AFTER = new Map([['system-research', html`<div class="ser-slot" data-slot="series"></div>`], ['voice-reel', html`<div data-slot="reel-check"></div>`]]); // and the 3D check after its switch (reel-check.page.js)
+const SLOT_AFTER = new Map([['system-research', html`<div class="ser-slot" data-slot="series"></div>`], ['voice-reel', html`<div data-slot="reel-check"></div>`], ['voice-captions', html`<div data-slot="word-fixes"></div>`]]); // and the 3D check after its switch (reel-check.page.js)
 const aboutView = (id, readOnly) => (W.about[id] && !readOnly ? html`<p class="set-about">${W.about[id]}</p>` : '');
 const MANY = 4; // a sheet with this many parts names them under its title
 /** One line of plain links under the title of a long sheet: each leads to one part of it. The address stays (settings.page.js moves the page and the focus). */

@@ -482,7 +482,7 @@ async function planLines({ db, contentId, pkg, startVersion, log }) {
   // What nobody understood says the same everywhere: only its place tells one such line from another.
   const asked = new Set((pkg.takePlan?.marks ?? []).map((m) => m.lineId));
   const choices = (pkg.takePlan?.lineChoices ?? []).filter((c) => first || asked.has(c.lineId));
-  const plan = storyPlan({ scenes: pkg.scenes, takes, decisions: decisionsOf(pkg.takePlan, pkg.scenes), choices });
+  const plan = storyPlan({ scenes: pkg.scenes, takes, decisions: decisionsOf(pkg.takePlan, pkg.scenes), choices, pins: pkg.takePlan?.lineChoices });
   assertUnchanged(db, contentId, startVersion, 'The script changed while the takes were being chosen: choose them again');
   // His pace and pauses for this video stay with it when the takes are chosen again; a first edit also keeps where each
   // line was said and what was cut, asked and kept.

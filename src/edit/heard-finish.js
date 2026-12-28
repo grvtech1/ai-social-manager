@@ -39,8 +39,8 @@ const NAMES = Object.freeze(['Anthropic', 'OpenAI', 'Google', 'Microsoft', 'Deep
   'Infosys', 'Flipkart', 'Zomato', 'Swiggy', 'Cloudflare', 'GitHub', 'OnePlus', 'Xiaomi', 'Realme', 'Motorola', 'Lenovo', 'Huawei', 'Samsung', 'Claude', 'Claude Haiku', 'Claude Opus', 'Claude Sonnet',
   'ChatGPT', 'Gemini', 'Copilot', 'Midjourney', 'ElevenLabs', 'WhatsApp', 'Instagram', 'YouTube', 'Facebook', 'Telegram', 'LinkedIn', 'Canva', ...PLACES]);
 
-const headOf = (text) => text.match(/^[^\p{L}\p{M}\p{N}]*/u)[0];
-const tailOf = (text) => text.match(/[^\p{L}\p{M}\p{N}]*$/u)[0];
+export const headOf = (text) => text.match(/^[^\p{L}\p{M}\p{N}]*/u)[0];
+export const tailOf = (text) => text.match(/[^\p{L}\p{M}\p{N}]*$/u)[0];
 /** `right` with the marks that stood before and after what was heard. */
 const dressed = (right, first, last = first) => `${headOf(first.text)}${right}${tailOf(last.text)}`;
 const heardOf = (part) => part.map((w) => w.was ?? w.text).join(' ');

@@ -5,6 +5,7 @@
 // what the render needs to know about it: where each point starts, where every word landed, where the picture cuts.
 // Local only: no AI reads anything here.
 import { scriptLines } from '../edit/lines.js';
+import { readAsWritten } from '../edit/respelled.js';
 import { chooseStoryFromTranscripts } from '../edit/choose.js';
 import { tokensOf } from '../edit/tokens.js';
 import { buildEdit } from '../edit/plan.js';
@@ -40,11 +41,13 @@ const sameWords = (a, b) => tokensOf(a).join(' ') === tokensOf(b).join(' ');
  * The story plan: { engine, madeAt, by, lines, pieces, leftOut, points } (times on each take's transcript clock).
  * scenes: the script's; takes: [{ id, words: [{ text, start, end }], exclude: [{ from, to }] (transcript clock) }];
  * decisions: { [lineId]: 'leave' | 'drop' } he made before ('leave' kept for a line still missing; 'drop' keeps a line
- * out, 'dropped' when a take holds it). `points` (one per scene: the take its first kept line is in) keeps the older
+ * out, 'dropped' when a take holds it); pins: where he said lines, also those that are not kept to it: a word he spelled right in the script
+ * is read there as he wrote it. `points` (one per scene: the take its first kept line is in) keeps the older
  * views working.
  */
-export function storyPlan({ scenes, takes, decisions = {}, choices = [] }) {
+export function storyPlan({ scenes, takes: given, decisions = {}, choices = [], pins = choices }) {
   const lines = scriptLines({ scenes });
+  const takes = pins.length ? readAsWritten(given, lines, pins) : given;
   const drop = new Set(Object.entries(decisions).filter(([, d]) => d === 'drop').map(([id]) => id));
   const leave = new Set(Object.entries(decisions).filter(([, d]) => d === 'leave').map(([id]) => id));
   const story = chooseStoryFromTranscripts(lines, takes.map((t) => ({ id: t.id, words: t.words, exclude: (t.exclude ?? []).map((x) => ({ from: x.from, to: x.to })), ...(t.marked ? { marked: t.marked } : {}) })), tokensOf, { drop, leave, choices });

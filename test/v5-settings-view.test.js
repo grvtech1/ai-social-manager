@@ -59,7 +59,7 @@ test('the Safety panel leaves one slot for its own file, with the group name and
   assert.match(safety, /<div class="saf-slot" data-slot="safety"><\/div>/);
   assert.doesNotMatch(safety, /class="set-ctl|class="set-ro/);
   assert.equal(out.match(/data-slot="safety"/g).length, 1);
-  assert.doesNotMatch(out, /data-slot="(?!safety|ai"|ai-more"|accounts"|keys"|personal"|operations"|series"|reel-check")/, 'no other slot than the live groups (AI has two: its question, and the part inside More options), the Series list and the 3D check');
+  assert.doesNotMatch(out, /data-slot="(?!safety|ai"|ai-more"|accounts"|keys"|personal"|operations"|series"|reel-check"|word-fixes")/, 'no other slot than the live groups (AI has two: its question, and the part inside More options), the Series list, the 3D check and the words he corrected');
   assert.match(out, /<div class="ops-slot" data-slot="operations"><\/div>/, 'the Operations group leaves its own slot');
   const ai = out.match(/<section class="set-panel"[^>]*id="set-p-ai"[\s\S]*?<\/section>/)[0];
   assert.match(ai, /<div class="ai-slot" data-slot="ai"><\/div>/, 'the AI group leaves its own slot above its cards');

@@ -34,7 +34,7 @@ export const editFor = (edits, line, plan) => edits.find((e) => keyOf(e.was) ===
 
 // The plan alone, before a join: a word in a cut is not said (no part of a clip holds it).
 const NOWHERE = Object.freeze([Object.freeze({ takeId: '', in: 0, out: 0 })]);
-const planMarker = (plan, wordsByTake) => (text, lineId) => markUnsaid([{ id: lineId, text }], { told: plan.lines, wordCuts: plan.wordCuts, wordsByTake, segments: NOWHERE })[0].unsaid ?? [];
+export const planMarker = (plan, wordsByTake) => (text, lineId) => markUnsaid([{ id: lineId, text }], { told: plan.lines, wordCuts: plan.wordCuts, wordsByTake, segments: NOWHERE })[0].unsaid ?? [];
 const shownText = (text, unsaid) => saidTexts(text, unsaid).join(' ');
 
 /** Which words of his own text leave the screen with the cuts (unsaidOf(text)): never one he added himself, unless he only wrote a word that is cut now another way. */
@@ -58,7 +58,7 @@ function needsCheck(edit, line, unsaidOf) {
 }
 
 /** The words of its take he says in a sentence, without the cut ones: the page counts them the same way (doc.model.js). */
-const saidIn = (plan, line, words = []) => { const cut = isCutIn(wordCutsOf(plan, line.takeId)); return words.filter((w, i) => insideLine(w, line) && !cut(i) && !w.est); };
+export const saidIn = (plan, line, words = []) => { const cut = isCutIn(wordCutsOf(plan, line.takeId)); return words.filter((w, i) => insideLine(w, line) && !cut(i) && !w.est); };
 
 /**
  * What each kept sentence shows on screen, for the Edit screen: { lines: [{ id, text, said, mark?, hide?, rest?, check?, at? }], unused }.
@@ -118,7 +118,7 @@ export function applyCaptionLine(pkg, { lineId, text, hide, shift }, { takeWords
   return withLines(pkg, next.text || next.hide || next.shift ? [...others, next] : others);
 }
 
-function withLines(pkg, lines) {
+export function withLines(pkg, lines) {
   const { lines: _old, ...captions } = pkg.editSettings?.captions ?? {};
   const next = lines.length ? { ...captions, lines } : captions;
   return withSetting(pkg, 'captions', Object.keys(next).length ? next : null);

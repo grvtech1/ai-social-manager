@@ -24,3 +24,11 @@ DROP INDEX IF EXISTS idx_jobs_created;
 DROP INDEX IF EXISTS idx_evidence_recent;
 DELETE FROM schema_migrations WHERE version = 39;
 `;
+
+// v40 (word_fixes): nothing else references the table, so a rollback loses only the words he taught.
+export const DOWN_40 = `
+DROP INDEX IF EXISTS idx_word_fixes_pair;
+DROP INDEX IF EXISTS idx_word_fixes_video;
+DROP TABLE IF EXISTS word_fixes;
+DELETE FROM schema_migrations WHERE version = 40;
+`;

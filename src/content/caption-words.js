@@ -4,7 +4,8 @@ import { heardCaptionWords, onScreenWords } from '../edit/captions.js';
 import { markUnsaid } from '../edit/cut-captions.js';
 import { savedTranscript } from '../media/transcript.js';
 import { parseJson } from '../core/util.js';
-import { captionLinesFor, withCaptions } from './caption-lines.js';
+import { captionLineEdits, captionLinesFor, withCaptions } from './caption-lines.js';
+import { markFixes, withCorrections } from './caption-truth.js';
 
 const takeWords = (db, id) => savedTranscript(db.get('SELECT * FROM assets WHERE id = ?', id))?.words;
 const joinedLinesClip = (joinedFrom) => joinedFrom?.engine === 'lines' && Array.isArray(joinedFrom.lines);
@@ -45,9 +46,17 @@ export function joinedCaptionWords({ db, pkg, joinedFrom, words }) {
 
 /** What each sentence of a draft shows on screen (captionLinesFor), with the saved words of the takes it is on. */
 export function captionLinesOf(db, pkg) {
-  const takes = new Set((pkg.takePlan?.lines ?? []).filter((l) => l.status === 'kept' && l.takeId).map((l) => l.takeId));
-  return captionLinesFor(pkg, Object.fromEntries([...takes].map((id) => [id, takeWords(db, id)])));
+  const words = keptTakeWords(db, pkg);
+  return markFixes(pkg, captionLinesFor(pkg, words), words);
 }
+
+function keptTakeWords(db, pkg) {
+  const takes = new Set((pkg.takePlan?.lines ?? []).filter((l) => l.status === 'kept' && l.takeId).map((l) => l.takeId));
+  return Object.fromEntries([...takes].map((id) => [id, takeWords(db, id)]));
+}
+
+/** The package he saves, with every caption he corrected in its script too, and what it teaches (caption-truth.js). */
+export const correctedCaptions = (db, pkg) => (captionLineEdits(pkg).length ? withCorrections(pkg, keptTakeWords(db, pkg)) : { package: pkg });
 
 /**
  * A clip's notes with its lines marked, for a render elsewhere (the cloud gets neither the take plan nor the takes'

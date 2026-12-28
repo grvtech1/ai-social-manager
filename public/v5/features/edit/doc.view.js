@@ -24,7 +24,7 @@ const TABS = Object.freeze([['all', E.tabAll, 'all'], ['cuts', E.tabCuts, 'cuts'
 // On a draft made on an older version no word can be cut either: plain text with the reason (Reset first).
 const wordButton = (w, locked, marked, fx = '') => (w.unheard ? html`<span class="w miss${marked ? ' sel' : ''}${fx}">${w.text}</span>` : w.est
   ? html`<span class="w est${fx}" title="${E.notMeasured}">${w.text}</span>`
-  : locked ? html`<span class="w${w.cut ? ' cut' : ''}${fx}" title="${E.resetFirst}">${w.text}</span>` : html`<button type="button" class="w${w.cut ? ' cut' : ''}${marked ? ' sel' : ''}${fx}" data-w="${w.i}" aria-pressed="${w.cut ? 'true' : 'false'}">${w.text}</button>`);
+  : locked ? html`<span class="w${w.cut ? ' cut' : ''}${fx}" title="${E.resetFirst}">${w.spelled ?? w.text}</span>` : html`<button type="button" class="w${w.cut ? ' cut' : ''}${marked ? ' sel' : ''}${fx}" data-w="${w.i}" aria-pressed="${w.cut ? 'true' : 'false'}">${w.spelled ?? w.text}</button>`);
 const pauseChip = (p) => html`<span class="pz" data-pz="${p.afterWord}">${fmt(E.pauseChip, { s: Number(p.seconds).toFixed(1) })}</span>`;
 
 /** One line's words: runs inside an insert are wrapped in its highlight, followed by the look tag; pause chips between. */

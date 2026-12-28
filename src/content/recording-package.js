@@ -12,8 +12,9 @@ import { nowIso, truncate } from '../core/util.js';
 import { RECORDING_PROVIDER, isRecordingOrigin } from './recording-origin.js';
 import { FULL_POINT, POINT_LIMITS, RECORDING_LIMITS } from './package-schema.js';
 import { autoCue } from './delivery.js';
+import { openingWords } from './opening-words.js';
 
-export { RECORDING_PROVIDER, isRecordingOrigin };
+export { RECORDING_PROVIDER, isRecordingOrigin, openingWords };
 export const MIN_SCENES = 3;
 export const MAX_SCENES = 10;
 // Points aim at about this many characters and keep to 400 where the talk fits that way; a long talk may fill a point to
@@ -22,7 +23,6 @@ const NARRATION_AIM = 300;
 // Lines a take plan of his recording holds (package-schema.js).
 const MAX_LINES = RECORDING_LIMITS.lines;
 const HOOK_ANGLES = ['outcome', 'question', 'contrast'];
-const HOOK_MAX = 120;
 const TOO_LONG = `This recording is too long for one video: it can have at most ${MAX_LINES} sentences, in ${MAX_SCENES} parts of up to ${FULL_POINT.narration} characters`;
 const ROLE_LAST = 'takeaway';
 
@@ -37,16 +37,6 @@ const sceneOf = (i, n, narration, headline) => ({
 function seriesNameOf(settings) {
   const first = settings?.series?.[0];
   return truncate(first?.name ?? first?.id ?? 'AI', 60);
-}
-
-/**
- * The opening words, at most `max` characters, cut at a word with no "…": point 1's narration then starts with the hook
- * exactly (QC hook.matches). A first word longer than that (never, words are 40 characters at most) is cut as is.
- */
-export function openingWords(text, max = HOOK_MAX) {
-  if (text.length <= max) return text;
-  const cut = text.slice(0, max + 1).replace(/\s+\S*$/, '');
-  return cut || text.slice(0, max);
 }
 
 /** The hooks of a video that opens with the sentence `text`. */

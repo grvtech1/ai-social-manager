@@ -1334,4 +1334,22 @@ CREATE INDEX IF NOT EXISTS idx_jobs_created ON jobs(created_at);                
 CREATE INDEX IF NOT EXISTS idx_evidence_recent ON evidence(COALESCE(published_at, retrieved_at));      -- src/research/evidence.js listEvidence
 `,
   },
+  {
+    // Recheck the number at merge if another branch added a migration meanwhile.
+    version: 40,
+    name: 'word_fixes (what he corrected in his heard words, for the next recording and for asking a video only once)',
+    sql: `
+-- v40: additive only; its down step is DOWN_40 (src/db/migrations-down.js). An older release does not read it.
+CREATE TABLE word_fixes (
+  id         TEXT PRIMARY KEY,
+  kind       TEXT NOT NULL CHECK (kind IN ('pair','back','fine')), -- pair: heard -> right, for every video; back: put back in this video; fine: right as it stands in this video
+  content_id TEXT NOT NULL,                 -- the video it comes from
+  heard      TEXT NOT NULL,                 -- small letters, no marks, one to three words (fine: with its neighbours)
+  right_text TEXT NOT NULL DEFAULT '',      -- as he writes it (pair only)
+  created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX idx_word_fixes_pair ON word_fixes(heard, right_text) WHERE kind = 'pair';
+CREATE UNIQUE INDEX idx_word_fixes_video ON word_fixes(content_id, kind, heard) WHERE kind <> 'pair';
+`,
+  },
 ];

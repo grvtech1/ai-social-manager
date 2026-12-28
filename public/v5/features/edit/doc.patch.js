@@ -17,7 +17,7 @@ const same = (a, b) => a === b || JSON.stringify(a ?? null) === JSON.stringify(b
 const sameList = (a, b) => a === b || (a.length === b.length && a.every((x, i) => x === b[i]));
 
 // Everything about the words and sentences except what a cut changes (cut, kept, hasCut) must be equal.
-const sameWord = (a, b) => a === b || (a.text === b.text && a.est === b.est && a.line === b.line && a.insert === b.insert && a.speed === b.speed && a.part === b.part && a.start === b.start && a.end === b.end);
+const sameWord = (a, b) => a === b || (a.text === b.text && a.spelled === b.spelled && a.est === b.est && a.line === b.line && a.insert === b.insert && a.speed === b.speed && a.part === b.part && a.start === b.start && a.end === b.end);
 const sameLine = (a, b) => a === b || (a.kind === b.kind && a.missed === b.missed && a.id === b.id && a.k === b.k && sameList(a.words, b.words) && same(a.inserts, b.inserts));
 const sameInsert = (a, b) => a === b || (a.allCut === b.allCut && same({ ...a, allCut: 0 }, { ...b, allCut: 0 }));
 

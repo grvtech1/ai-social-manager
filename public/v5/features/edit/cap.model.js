@@ -80,7 +80,8 @@ export function slipsOf(rows) {
     if (r.check) return [[r.k, { kind: 'check', text: CS.slipCheck }]];
     if (r.hide) return [[r.k, { kind: 'hide', text: CS.slipHide }]];
     if (!r.text) return [[r.k, { kind: 'type', text: CS.slipType }]]; // nobody understood him there
-    if (r.mark === undefined) return [];
+    if (r.joined) return [[r.k, { kind: 'mark', text: fmt(CS.slipMark, { text: r.joined }) }]]; // two heard words that are one: the word itself cannot show it
+    if (r.mark === undefined || r.fix) return []; // spelled right: the words show it
     return [[r.k, { kind: 'mark', text: r.mark ? fmt(CS.slipMark, { text: r.mark }) : CS.slipShort }]];
   }));
 }
