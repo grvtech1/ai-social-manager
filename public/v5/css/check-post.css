@@ -34,6 +34,7 @@
 }
 .rw { background: var(--warn-soft); }
 .rw-line { font-size: var(--fs-body); margin: 0 0 12px; }
+.rw .confirm { display: block; padding: 0; background: none; color: inherit; font-size: inherit; } /* the question stands on this paper itself */
 .rw .acts { display: flex; flex-wrap: wrap; gap: 10px; }
 .rw .btn { min-height: 44px; }
 .rw .say { margin-top: 12px; }

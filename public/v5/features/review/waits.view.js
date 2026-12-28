@@ -2,8 +2,9 @@
 import { html } from '../../core/html.js';
 import { EDIT_WAITS as W } from '../../strings/en.edit-waits.js';
 
-/** What the app does by itself after it is made (it may post): asked first. The button that goes back stands first and gets the focus. */
-const askView = (asks) => html`${asks.map((text) => html`<p class="rw-line">${text}</p>`)}<div class="acts"><button type="button" class="btn" data-waits="no">${W.back}</button><button type="button" class="btn k" data-waits="yes">${W.again}</button></div>`;
+/** What the app does by itself after it is made (it may post): asked first. The button that goes back stands first and gets the focus;
+ * the box is one the press guard knows, so the second press of a double press never answers it. */
+const askView = (asks) => html`<div class="confirm" role="group" aria-labelledby="rw-h">${asks.map((text) => html`<p class="rw-line">${text}</p>`)}<div class="acts"><button type="button" class="btn" data-waits="no">${W.back}</button><button type="button" class="btn k" data-waits="yes">${W.again}</button></div></div>`;
 
 /** { id, approved, asks, busy, error }. approved: he gave his OK already, so only Edit can put the change in (it asks about the OK). */
 export function waitsView({ id, approved = false, asks = null, busy = false, error = '' }) {
