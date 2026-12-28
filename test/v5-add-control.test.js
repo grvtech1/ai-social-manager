@@ -221,6 +221,12 @@ test('the frame: his tick is empty, only videos the app takes are offered, and t
   assert.doesNotMatch(out, / style=/);
 });
 
+test('the long name of a phone breaks at its joints on a narrow page, not inside a number', async () => {
+  const p = await part();
+  p.ctl.add([file('VID_20261222_1015.mp4', 1)]);
+  assert.match(String(filesView(p.state())), />VID_<wbr>20261222_<wbr>1015\.mp4/);
+});
+
 test('leaving while files are on their way asks, in words that fit the number', () => {
   assert.match(words(leaveView(1)), /1 video is not saved yet\. If you leave now, it is not added\. Keep saving Leave$/);
   assert.match(words(leaveView(3)), /3 videos are not saved yet\. If you leave now, they are not added\./);

@@ -21,7 +21,10 @@ function rowState(row) {
 
 const failure = (row) => html`<p class="add-why">${problemWords(row.problem)}</p><p class="add-ways"><button type="button" class="btn sm" data-add="again" data-id="${row.id}" data-focus="again-${row.id}">${A.again}<span class="sr">: ${row.name}</span></button><button type="button" class="btn sm" data-add="out" data-id="${row.id}" data-focus="out-${row.id}">${A.out}<span class="sr">: ${row.name}</span></button></p>`;
 
-const rowView = (row) => html`<li class="add-row" data-row="${row.id}" data-state="${row.state}">${still(row)}<span class="add-what"><b class="add-name" title="${row.name}">${row.name}</b><span class="add-meta">${rowWords(row)}</span>${row.picture === '' ? html`<span class="add-meta">${A.noPicture}</span>` : ''}${row.late ? html`<span class="add-meta">${A.late}</span>` : ''}</span>${rowState(row)}${row.state === 'failed' ? failure(row) : ''}</li>`;
+/** A phone's file name has no spaces: on a narrow page it breaks at its own joints. */
+const nameView = (name) => name.split(/(?<=[_-])/).map((part) => html`${part}<wbr>`);
+
+const rowView = (row) => html`<li class="add-row" data-row="${row.id}" data-state="${row.state}">${still(row)}<span class="add-what"><b class="add-name" title="${row.name}">${nameView(row.name)}</b><span class="add-meta">${rowWords(row)}</span>${row.picture === '' ? html`<span class="add-meta">${A.noPicture}</span>` : ''}${row.late ? html`<span class="add-meta">${A.late}</span>` : ''}</span>${rowState(row)}${row.state === 'failed' ? failure(row) : ''}</li>`;
 
 const leftOut = (left) => (left.length ? html`<div class="add-left"><ul>${leftWords(left).map((line) => html`<li>${line}</li>`)}</ul><button type="button" class="btn sm" data-add="seen">${A.leftOk}</button></div>` : '');
 const chooseButton = (words, main) => html`<button type="button" class="btn ${main ? 'k' : 'sm'}" data-add="choose" data-focus="choose">${icon('film', { small: true })}${words}</button>`;
