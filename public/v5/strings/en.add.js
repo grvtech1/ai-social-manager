@@ -78,7 +78,7 @@ export const ADD = Object.freeze({
     title: 'Edit your recording',
     line: 'Add what you filmed. The app writes down your words, takes out repeats and slips, and makes a first edit that you can change.',
     about: 'What is it about?',
-    aboutHint: 'It is only a name: you can change it on Post, or leave it empty.',
+    aboutHint: 'It is only a name: you can change it on Post, or leave it empty. Names you write here come out spelled right in your words.',
     go: 'Start my edit',
     goOne: 'Go on with 1 video',
     goMany: 'Go on with {n} videos',

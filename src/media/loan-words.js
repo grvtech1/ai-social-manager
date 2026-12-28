@@ -39,6 +39,8 @@ const HEARD = Object.freeze({
   plan: 'प्लान', premium: 'प्रीमियम', subscription: 'सब्सक्रिप्शन', price: 'प्राइस', offer: 'ऑफर', limit: 'लिमिट',
   payment: 'पेमेंट', company: 'कंपनी कम्पनी', business: 'बिजनेस',
   team: 'टीम',
+  // news
+  police: 'पुलिस', murder: 'मर्डर मडर', case: 'केस',
   // everyday words
   use: 'यूज', user: 'यूजर', users: 'यूजर्स', trick: 'ट्रिक', tricks: 'ट्रिक्स', tip: 'टिप', tips: 'टिप्स', step: 'स्टेप', steps: 'स्टेप्स',
   simple: 'सिंपल', easy: 'ईजी', best: 'बेस्ट', smart: 'स्मार्ट', fast: 'फास्ट', speed: 'स्पीड', problem: 'प्रॉब्लम प्रोब्लम', example: 'एग्जाम्पल',
