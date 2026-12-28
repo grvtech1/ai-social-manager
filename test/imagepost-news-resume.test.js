@@ -11,7 +11,7 @@ import { updateOps } from '../src/core/settings.js';
 import { publishImagePostInstagram } from '../src/imageposts/jobs.js';
 import { approveImagePost, getImagePost, markPosted, setIgState, updateCaption } from '../src/imageposts/store.js';
 
-const SAVED = Object.freeze({ items: ['i1', 'i2', 'i3', 'i4'], carouselId: 'car_old', createdAt: '2026-12-01T10:00:00.000Z' });
+const SAVED = Object.freeze({ items: ['i1', 'i2', 'i3', 'i4'], carouselId: 'car_old', createdAt: '2026-12-01T10:00:00.000Z', sendingAt: null });
 const same = async () => ({ ok: [{ id: 'ev_1' }], removed: [], changed: [], unverifiable: [] });
 const changed = async () => ({ ok: [], removed: [], changed: [{ id: 'ev_1' }], unverifiable: [] });
 const unreadable = async () => ({ ok: [], removed: [], changed: [], unverifiable: [{ id: 'ev_1', reason: 'fetch failed' }] });
@@ -185,8 +185,9 @@ test('an earlier try may have reached Instagram: the carousel is not set aside a
     assert.equal(markPosted(w.db, w.id, { platform: 'instagram', url: null }).state, 'published', 'he can still mark it as posted');
     t.mock.restoreAll();
   }
-  // The app stopped in the middle of an earlier try: the post still says "publishing".
-  const w = await preparedNews(t, 'news-resume-interrupted');
+  // Prepared by an older version of the app, which kept no mark, and stopped in the middle: the post still says "publishing".
+  const { sendingAt: _none, ...older } = SAVED;
+  const w = await preparedNews(t, 'news-resume-interrupted', { state: older });
   w.db.run("UPDATE image_posts SET state = 'publishing' WHERE id = ?", w.id);
   for (let press = 1; press <= 2; press += 1) {              // the doubt outlives the first refusal
     await assert.rejects(w.publish(changed), /earlier try may have posted it/);

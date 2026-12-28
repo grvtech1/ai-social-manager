@@ -24,7 +24,7 @@ import { creatorFor, shotsFor } from './media.js';
 import { aiLabelFor, hasAiPicture, noteAiPicture } from './ai-label.js';
 import { postAiSettings, prepareImagePost, writeImagePostSpec } from './generate.js';
 import { TEMPLATE_RULES } from './templates/rules.js';
-import { absInMedia, assertCarousel, assertGuideOutline, assertNotImported, assertStillApproved, beginPublishing, designToolsOn, endPublishing, failImagePost, getImagePost, markPosted, notACarousel, sendBackToReview, setCarouselAside, setFbState, savePhoneCheck, setIgState, specForWrite, writeRender } from './store.js';
+import { absInMedia, assertCarousel, assertGuideOutline, assertNotImported, assertStillApproved, beginPublishing, designToolsOn, endPublishing, failImagePost, getImagePost, markOldCarousel, markPosted, notACarousel, sendBackToReview, setCarouselAside, setFbState, savePhoneCheck, setIgState, specForWrite, writeRender } from './store.js';
 import { recheckEvidence } from '../research/evidence.js';
 import { estimateCallUsd } from '../ai/llm.js';
 import { assertSeenVersion } from './seen.js';
@@ -158,6 +158,7 @@ export async function publishImagePostInstagram(args) {
 async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigin(), tunnel = null, log = () => {}, publish = instagramPublishCarousel, getToken = instagramToken, recheck = recheckEvidence, wait = sleep }) {
   // Everything checked before anything is sent: a refusal here is saved for this platform too (publish-notes.js).
   const { already, readiness, post, token, locks } = await savingRefusal(db, postId, 'Instagram', async () => {
+    markOldCarousel(db, postId);
     const queued = getImagePost(db, postId);
     assertCarousel(queued);
     assertGuideOutline(queued);
@@ -185,10 +186,10 @@ async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigi
   });
   if (already) return already;
   const shareKey = `imagepost:${postId}`;
-  // An earlier try had the carousel and its answer was lost, or the app stopped in the middle of it.
-  const mayBeLive = Boolean(post.igState?.carouselId && (post.state === 'publishing' || post.igState.failure?.check));
+  // A request to make the carousel public went out and Instagram never clearly refused it.
+  const mayBeLive = () => Boolean(getImagePost(db, postId).igState?.sendingAt);
   const beforeSend = async () => {
-    if (post.kind === 'news') await holdIfSourcesChanged(db, post, 'Instagram', recheck, { wait, log, carousel: mayBeLive ? 'unsure' : 'unsent' });
+    if (post.kind === 'news') await holdIfSourcesChanged(db, post, 'Instagram', recheck, { wait, log, carousel: mayBeLive() ? 'unsure' : 'unsent' });
     const now = getImagePost(db, postId);
     if (now.igPostedAt || now.approvedHash !== post.approvedHash) throw conflict('Not sent to Instagram: the post changed while it was being published', 'Look at the post again.');
   };
@@ -211,7 +212,7 @@ async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigi
     });
     const res = await publish({
       token: token.access_token, userId: token.user_id, version: settings.publishing.instagram.graphVersion, imageUrls, caption: captionWithTags(post.spec),
-      aiLabel: aiLabelFor(db, settings, post), state: resumeState(post.igState), onState: async (s) => { setIgState(db, postId, s); log(`Instagram: ${s.mediaId ? 'published' : s.carouselId ? 'carousel made' : `${s.items.length}/${imageUrls.length} pictures sent`}`); },
+      aiLabel: aiLabelFor(db, settings, post), state: resumeState(post.igState), onState: async (s) => { setIgState(db, postId, s); log(`Instagram: ${s.mediaId ? 'published' : s.sendingAt ? 'publishing the carousel' : s.carouselId ? 'carousel made' : `${s.items.length}/${imageUrls.length} pictures sent`}`); },
       shouldAbort: abortCheck(db), beforeSend,
     });
     markPosted(db, postId, { platform: 'instagram', url: res.permalink ?? null, actor: 'publisher' });
@@ -228,7 +229,9 @@ async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigi
   } catch (err) {
     // Instagram may already show it (published, not found yet): it stays locked until he checks and marks it.
     if (locks && !err.details?.alreadyPublished) endPublishing(db, postId);
-    rememberPublishFailure(db, postId, 'Instagram', err, { mayBeLive });
+    const unsure = mayBeLive();
+    if (err.details?.containerExpired && !unsure) setCarouselAside(db, postId);   // Instagram says it never went out and never will: the next Publish makes a new one
+    rememberPublishFailure(db, postId, 'Instagram', err, { mayBeLive: unsure });
     throw err;
   } finally {
     try {
@@ -349,6 +352,7 @@ export async function publishImagePostFacebook(args) {
 
 async function publishFacebookOnce({ db, secrets, settings, postId, sendAgain = null, log = () => {}, publish = facebookPublishPhotos, getToken = facebookToken, recheck = recheckEvidence, wait = sleep }) {
   const { already, post, token, locks, confirmed } = await savingRefusal(db, postId, 'Facebook', async () => {
+    markOldCarousel(db, postId);
     const queued = getImagePost(db, postId);
     assertCarousel(queued);
     assertGuideOutline(queued);

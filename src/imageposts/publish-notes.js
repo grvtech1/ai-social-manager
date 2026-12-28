@@ -46,8 +46,8 @@ function save(db, postId, platform, note, { check = false, beforeSend = false } 
  */
 export function rememberPublishFailure(db, postId, platform, err, { mayBeLive = false } = {}) {
   const check = Boolean(mayBeLive || err.details?.uncertain || err.details?.alreadyPublished);
-  const resume = !err.retryable ? ''
-    : check ? ` Automatic retry is off. Check ${platform} before resuming this post.`
+  const resume = check && (err.retryable || !asksToCheck(err.message)) ? ` Automatic retry is off. Check ${platform} before resuming this post.`
+    : !err.retryable ? ''
       : ' Automatic retry is off. Wait, then press Publish to resume the saved progress.';
   const what = err.message.startsWith(platform) || REFUSAL.test(err.message) ? err.message : `${platform} publishing failed: ${err.message}`;
   save(db, postId, platform, `${what}${resume}`.slice(0, 2000), { check });

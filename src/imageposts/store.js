@@ -237,6 +237,17 @@ export function sendBackToReview(db, id, reason) {
 }
 
 /**
+ * A carousel made before the app kept the mark `sendingAt` (publishing/instagram.js) gets one, before anything can change what tells how its last
+ * try ended. Only a try that clearly failed counts as "never sent": stopped in the middle, an unclear answer, or no record at all may be live.
+ */
+export function markOldCarousel(db, id) {
+  const { state, igState } = getImagePost(db, id);
+  if (!igState?.carouselId || igState.mediaId || 'sendingAt' in igState) return;
+  const mayBeLive = state === 'publishing' || !igState.failure || igState.failure.check;
+  setIgState(db, id, { ...igState, sendingAt: mayBeLive ? 'unknown' : null });
+}
+
+/**
  * Instagram itself said that this prepared carousel is not published: the post lets go of it, so it can be edited and the
  * next Publish makes a new one. Its ids stay in the audit log.
  */
@@ -472,6 +483,7 @@ export function setFbState(db, id, state) {
 
 /** He posted it himself (YouTube always; Instagram/Facebook in export-only mode) or the app published it. */
 export function markPosted(db, id, { platform, url = null, actor = 'owner' }) {
+  markOldCarousel(db, id);
   const post = getImagePost(db, id);
   if (!['approved', 'publishing', 'published'].includes(post.state)) throw conflict('Approve the post before marking it as posted');
   if (!POSTED[platform]) throw invalid('platform must be youtube, instagram or facebook');

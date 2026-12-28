@@ -318,7 +318,7 @@ async function waitContainer({ token, version, containerId, what, shouldAbort })
     const st = await instagramContainerStatus({ token, version, containerId });
     if (st.code === 'FINISHED' || st.code === 'PUBLISHED') return st.code;
     if (st.code === 'ERROR') throw new IntegrationError(`Instagram could not take ${what}: ${st.detail ?? 'unknown error'}`, { details: { containerFailed: true } });
-    if (st.code === 'EXPIRED') throw new IntegrationError(`The Instagram container for ${what} expired (24 h) before publishing`, { details: { containerFailed: true } });
+    if (st.code === 'EXPIRED') throw new IntegrationError(`The Instagram container for ${what} expired (24 h) before publishing`, { details: { containerFailed: true, containerExpired: true } });
     if (Date.now() > deadline) throw new IntegrationError(`Instagram is still processing ${what} after 5 minutes`, { retryable: true, details: { stillProcessing: true } });
     if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped while Instagram processed the pictures; it can resume later');
     await sleep(POLL_MS);
@@ -355,10 +355,17 @@ async function createCarouselItem({ url, body, n, shouldAbort, wait }) {
   return r;
 }
 
+/** Instagram clearly did not take the request: a refusal in its own words that is neither a passing problem (is_transient, codes 1 and 2) nor a server fault. */
+function isClearNo(r) {
+  const e = r.json?.error;
+  return r.status >= 400 && r.status < 500 && r.status !== 408 && e?.code > 2 && !e.is_transient;
+}
+
 /**
  * Publish an image carousel step by step: one container per picture (image_url, is_carousel_item), one CAROUSEL
- * container with the children and caption, then media_publish. `state` ({ items, carouselId, mediaId }) is saved by
- * the caller after each step, so a crash resumes without a second carousel or a second publish. Instagram fetches each
+ * container with the children and caption, then media_publish. `state` ({ items, carouselId, sendingAt, mediaId }) is saved by
+ * the caller after each step, so a crash resumes without a second carousel or a second publish. `sendingAt` is the mark "it may be live": saved just
+ * before media_publish, back to what it was only after a clear no (null: no try ever got that far). Instagram fetches each
  * picture from its public link (JPEG) when the item container is made. `aiLabel` asks for the "AI info" label: Meta takes
  * it on the carousel container only (changelog, 16 Dec 2026). `beforeSend`: the caller's last look, asked only once
  * Instagram says that the carousel is ready and not published; what it throws stops the send.
@@ -379,7 +386,7 @@ export async function instagramPublishCarousel({ token, userId, version, imageUr
     if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped before the carousel was made; it can resume later');
     const r = await request(`${GRAPH}/${version}/${userId}/media`, { method: 'POST', body: qs({ media_type: 'CAROUSEL', children: s.items.join(','), caption, is_ai_generated: aiLabel ? 'true' : undefined }) });
     if (!r.ok || !r.json?.id) throw graphError(r, 'carousel creation');
-    s = { ...s, carouselId: r.json.id, createdAt: new Date().toISOString() };
+    s = { ...s, carouselId: r.json.id, createdAt: new Date().toISOString(), sendingAt: null };
     await onState(s);
   }
   if (!s.mediaId) {
@@ -388,6 +395,7 @@ export async function instagramPublishCarousel({ token, userId, version, imageUr
       const found = await instagramFindRecent({ token, version, userId, caption, sinceIso: s.createdAt ?? new Date(Date.now() - 2 * 3600_000).toISOString() });
       if (!found) {
         // Live already, but not found by its caption yet: never publish the same carousel a second time.
+        await onState({ ...s, sendingAt: s.sendingAt ?? new Date().toISOString() });
         throw new IntegrationError('Instagram says this carousel is already published, but the post was not found yet. Check your Instagram profile and mark it posted.', { details: { alreadyPublished: true, carouselId: s.carouselId } });
       }
       s = { ...s, mediaId: found.id };
@@ -399,10 +407,14 @@ export async function instagramPublishCarousel({ token, userId, version, imageUr
     if (quota && quota.total && quota.used >= quota.total) throw new IntegrationError(`Instagram publishing limit reached (${quota.used}/${quota.total} in 24 h)`, { retryable: true });
     await beforeSend?.();
     if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped just before the final publish step');
+    const before = s;
+    s = { ...s, sendingAt: s.sendingAt ?? new Date().toISOString() };
+    await onState(s);
     const r = await request(`${GRAPH}/${version}/${userId}/media_publish`, { method: 'POST', body: qs({ creation_id: s.carouselId }) });
     if (!r.ok || !r.json?.id) {
       const err = graphError(r, 'carousel publish');
-      if (r.ok || r.status >= 500) err.details = { ...err.details, uncertain: true };   // no clear answer: it may be live
+      if (isClearNo(r)) await onState(before);                                             // the doubt of an earlier try stays
+      else err.details = { ...err.details, uncertain: true };                              // no clear answer: it may be live
       throw err;
     }
     s = { ...s, mediaId: r.json.id, ...issueOf(r.json) };
