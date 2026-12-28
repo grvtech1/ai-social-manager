@@ -10,27 +10,31 @@ export const TRUTH = Object.freeze({
   fresh: Object.freeze({
     sound: Object.freeze({
       kaggle: 'The sound goes to Kaggle to find your words. It is deleted there afterwards.',
-      pc: 'The sound stays on this laptop. Your words are found here.',
-      nowhere: 'The sound stays on this laptop, so your edit does not start by itself.',
+      pc: 'The sound is heard on this laptop to find your words.',
+      nowhere: 'The sound is not sent to find your words, so your edit does not start by itself.',
     }),
     words: Object.freeze({
       google: 'The words go to Google\'s free AI, as text only.',
-      here: 'The words stay on this laptop. The AI on it reads them.',
-      none: 'The words stay on this laptop. The app uses simple rules.',
+      here: 'The words are read by the AI on this laptop.',
+      none: 'The words are not sent to an AI. The app uses simple rules.',
     }),
     video: Object.freeze({
-      stays: 'The video stays on this laptop.',
+      here: 'The video is made on this laptop.',
       kaggle: 'The video, with your face, goes to Kaggle when your edit is made into a video.',
     }),
     change: 'To change this, use the Kaggle switch in Settings.',
   }),
-  cameraKaggle: 'About 2 minutes after your last take, the app sends only the sound to Kaggle to find the words, and deletes it there afterwards. The picture stays on this laptop. To save takes without sending any sound, switch off Join recordings by themselves in Settings.',
+  // said last, only while it is on: a video that is ready goes to Telegram, and the backup copies every file
+  review: 'When the video is ready to check, it goes to your Telegram (over 50 MB: only its cover).',
+  copied: 'A backup copy goes to your backup folder, which may be online (such as Google Drive).',
+  cameraKaggle: 'About 2 minutes after your last take, the app sends only the sound to Kaggle to find the words, and deletes it there afterwards. The picture is not sent for this. To save takes without sending any sound, switch off Join recordings by themselves in Settings.',
   cameraPc: 'The sound is heard on this laptop to find the words. Nothing is sent to Kaggle for the words.',
   cameraNowhere: 'Nothing is sent anywhere.',
+  cameraNoCloud: 'Nothing is sent to Kaggle.', // the same while Telegram review or a backup folder is on
   cameraRender: 'Kaggle cloud work is on, so when the joined video is made, the video with your face goes to Kaggle. To stop that, turn it off with the Kaggle switch in Settings.',
   why: Object.freeze({
     off: 'Join recordings by themselves is switched off.',
-    phone: 'This page is on a phone, and takes from a phone are never sent.',
+    phone: 'This page is on a phone, and the app does not find the words of takes from a phone by itself.',
     reel: 'This video is a finished video, so the take is only kept with it.',
     locked: 'This video is approved, so it is not cut again.',
     points: 'AI Edit is set to use points, which does not start by itself.',
