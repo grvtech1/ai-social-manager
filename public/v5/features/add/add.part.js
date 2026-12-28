@@ -9,9 +9,9 @@ import { createStills } from './stills.js';
 import { leftWords, shareWords } from './list.model.js';
 import { filesView, frameView, goView, goWords, leaveView, phoneView, waitView, whereView } from './add.view.js';
 
-/** The row on its way stays in sight of a long list; the page itself never moves. */
-function follow(rows) {
-  const row = rows.querySelector('[data-state="sending"]');
+/** The first row in this state comes into sight of a long list; the page itself never moves. */
+function follow(rows, state) {
+  const row = rows.querySelector(`[data-state="${state}"]`);
   if (!row) return;
   const [box, at] = [rows.getBoundingClientRect(), row.getBoundingClientRect()];
   if (at.bottom > box.bottom) rows.scrollTop += at.bottom - box.bottom;
@@ -40,7 +40,7 @@ export function createAddPart({ root, video = null, back = null, done, calls = a
     if (!slots) return;
     const s = { ...ctl.state(), back };
     const top = $('.add-rows')?.scrollTop ?? 0;
-    if (slots.files(String(filesView(s))) && $('.add-rows')) { $('.add-rows').scrollTop = top; follow($('.add-rows')); }
+    if (slots.files(String(filesView(s))) && $('.add-rows')) { $('.add-rows').scrollTop = top; follow($('.add-rows'), 'sending'); }
     slots.where(String(whereView(s)));
     slots.go(String(goView(s)));
     Object.assign($('[name="consent"]'), { checked: s.consent, disabled: s.busy });
@@ -60,9 +60,13 @@ export function createAddPart({ root, video = null, back = null, done, calls = a
   const name = () => $('[name="about"]')?.value ?? '';
   async function press() {
     if ($('[name="about"]') === doc.activeElement) focus('[data-focus="go"]'); // Enter in the name: the field is closed while they are saved
-    const end = await ctl.press(name());
+    leftToDo(await ctl.press(name()));
+  }
+  /** The press is over: he stands where something is missing, and sees the first file that was not saved. */
+  function leftToDo(end) {
     if (end === 'files') focus('[data-focus="choose"]');
     if (end === 'consent') focus('[name="consent"]');
+    if (end === 'some' || end === 'none') follow($('.add-rows'), 'failed');
   }
   /** A row is gone: the keyboard goes on at the next one. */
   function leaveOut(id) {
@@ -74,7 +78,7 @@ export function createAddPart({ root, video = null, back = null, done, calls = a
   const acts = {
     choose: () => $('[data-add-field]').click(),
     out: leaveOut,
-    again: (id) => { focus('[data-focus="go"]'); ctl.again(id, name()); },
+    again: async (id) => { focus('[data-focus="go"]'); leftToDo(await ctl.again(id, name())); },
     check: () => ctl.read(),
     seen: () => { ctl.seen(); focus('[data-focus="choose"]'); },
     stay: () => answer?.(false),

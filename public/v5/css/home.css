@@ -232,7 +232,7 @@ a.slot:hover, button.slot:hover { border-style: solid; background: var(--card); 
 @media (max-width: 640px) { .filmed-line .link { display: inline-flex; align-items: center; min-height: var(--ctl); } }
 .filmed { max-width: 760px; margin-bottom: 32px; padding: 18px 20px 20px; border-radius: var(--r); background: var(--card); box-shadow: var(--sh-flat); }
 .filmed h2 { font-size: 20px; font-weight: 900; letter-spacing: -.01em; line-height: 1.25; }
-.filmed p { margin: 4px 0 14px; color: var(--ink2); }
+.filmed p { margin: 4px 0 14px; color: var(--ink2); text-wrap: pretty; }
 @media (min-width: 1181px) {
   .first .desk:not(:has(#pile-slot > *)) { grid-template-columns: minmax(0, 760px) minmax(280px, 1fr); gap: 0 40px; }
   .first #prompt-slot { display: contents; }

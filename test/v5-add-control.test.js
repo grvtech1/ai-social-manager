@@ -44,7 +44,7 @@ test('from three files to the edit: one press, in the order he filmed them', asy
   p.ctl.add([file('c.mp4', 3), file('a.mp4', 1), file('notes.txt', 9), file('b.mov', 2)]);
   await settle();
   assert.deepEqual(p.state().list.rows.map((r) => [r.name, r.seconds, r.picture]), [['a.mp4', 60, 'blob:a.mp4'], ['b.mov', 60, 'blob:b.mov'], ['c.mp4', 60, 'blob:c.mp4']]);
-  assert.match(words(filesView(p.state())), /^3 videos, 3:00 long In the order you filmed them .*notes\.txt is not an MP4, MOV or WEBM video\./);
+  assert.match(words(filesView(p.state())), /^3 videos, 3:00 long In the order you filmed them Add more a\.mp4 .*notes\.txt is not an MP4, MOV or WEBM video\./);
   p.ctl.tick(true);
   await p.ctl.press('  Shop talk ');
   assert.deepEqual(p.sent(), ['a.mp4', 'b.mov', 'c.mp4']);
@@ -95,7 +95,7 @@ test('one file fails: its row says why, Try again sends only that one, and then 
   await p.ctl.press('');
   assert.deepEqual(p.finished, []);
   assert.match(words(filesView(p.state())), /b\.mov .*Not saved: the app cannot read this file\..* Try again .*Leave it out/);
-  assert.match(words(goView(p.state())), /^2 of 3 videos are saved\. .* Go on with 2 videos$/);
+  assert.match(words(goView(p.state())), /^Saved: 2 of 3\. Try the other one again, or leave it out\. Go on with 2 videos$/);
   await p.ctl.again(2);
   assert.deepEqual(p.sent(), ['a.mp4', 'b.mov', 'c.mp4', 'b.mov']);
   assert.equal(p.finished.length, 1);
@@ -112,6 +112,14 @@ test('he leaves the failed one out, or goes on without it: what is saved is his 
     await p.ctl.press('');
     assert.deepEqual([p.sent(), p.finished.length, p.did.at(-1)], [['a.mp4', 'b.mov'], 1, ['start', 'cnt_1']], way);
   }
+});
+
+test('two failed: the note names them together, and he can go on with the one that is saved', async () => {
+  const p = await part({ answers: { 'b.mov': [new Error('no')], 'c.mp4': [new Error('no')] } });
+  p.ctl.add([file('a.mp4', 1), file('b.mov', 2), file('c.mp4', 3)]);
+  p.ctl.tick(true);
+  await p.ctl.press('');
+  assert.match(words(goView(p.state())), /^Saved: 1 of 3\. Try the others again, or leave them out\. Go on with 1 video$/);
 });
 
 test('nothing could be saved: no video is left behind, and the same button tries again', async () => {

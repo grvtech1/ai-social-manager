@@ -36,7 +36,7 @@ export const ADD = Object.freeze({
     full: 'Not saved: this laptop has no room for it. Free some space, then try again.',
     tooBig: 'Not saved: it is larger than 2 GB.',
     offline: 'Not saved: the app did not answer. Check that it is running, then try again.',
-    fault: 'Not saved: something went wrong in the app. Try again.',
+    fault: 'Not saved: something went wrong in the app.',
     phone: 'Not saved: adding videos only works on the laptop.',
     unreadable: 'Not saved: the app cannot read this file. Copy it from the phone again, then add the new copy.',
     failed: 'Not saved: {why}',
@@ -57,7 +57,8 @@ export const ADD = Object.freeze({
     changed: 'A setting changed, so nothing more was sent. Read where your videos go now, tick the box again, then press {go}.',
     unchecked: 'Nothing was sent: the app could not check where your videos would go. Press Check again.',
     none: 'Nothing was saved. The reason stands beside each video.',
-    some: '{n} of {of} videos are saved. Try the others again, or leave them out.',
+    some: 'Saved: {n} of {of}. Try the others again, or leave them out.',
+    someOne: 'Saved: {n} of {of}. Try the other one again, or leave it out.',
   }),
   // the ways to it from other screens
   filmed: 'Already filmed it?',

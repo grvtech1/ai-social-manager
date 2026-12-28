@@ -24,12 +24,12 @@ const failure = (row) => html`<p class="add-why">${problemWords(row.problem)}</p
 const rowView = (row) => html`<li class="add-row" data-row="${row.id}" data-state="${row.state}">${still(row)}<span class="add-what"><b class="add-name" title="${row.name}">${row.name}</b><span class="add-meta">${rowWords(row)}</span>${row.picture === '' ? html`<span class="add-meta">${A.noPicture}</span>` : ''}${row.late ? html`<span class="add-meta">${A.late}</span>` : ''}</span>${rowState(row)}${row.state === 'failed' ? failure(row) : ''}</li>`;
 
 const leftOut = (left) => (left.length ? html`<div class="add-left"><ul>${leftWords(left).map((line) => html`<li>${line}</li>`)}</ul><button type="button" class="btn sm" data-add="seen">${A.leftOk}</button></div>` : '');
-const chooseButton = (words, main) => html`<button type="button" class="btn${main ? ' k' : ''}" data-add="choose" data-focus="choose">${icon('film', { small: true })}${words}</button>`;
+const chooseButton = (words, main) => html`<button type="button" class="btn ${main ? 'k' : 'sm'}" data-add="choose" data-focus="choose">${icon('film', { small: true })}${words}</button>`;
 
 /** The files: the place to drop them, or the list in the order he filmed them. */
 export function filesView({ list, left, busy }) {
   if (!list.rows.length) return html`<div class="add-empty"><p class="add-prints" aria-hidden="true">${[0, 1, 2].map(() => html`<i>${icon('play')}</i>`)}</p><h2 id="add-h">${A.drop}</h2>${chooseButton(A.choose, true)}<p class="add-small">${A.kinds}</p></div>${leftOut(left)}`;
-  return html`<div class="add-head"><h2 id="add-h">${totalWords(list)}</h2>${list.rows.length > 1 ? html`<p class="add-small">${A.order}</p>` : ''}</div><ol class="add-rows">${list.rows.map(rowView)}</ol>${leftOut(left)}${busy ? '' : html`<div class="add-foot">${chooseButton(A.more, false)}</div>`}`;
+  return html`<div class="add-head"><div><h2 id="add-h">${totalWords(list)}</h2>${list.rows.length > 1 ? html`<p class="add-small">${A.order}</p>` : ''}</div>${busy ? '' : chooseButton(A.more, false)}</div><ol class="add-rows">${list.rows.map(rowView)}</ol>${leftOut(left)}`;
 }
 
 /** Where they go, before the button that sends them. `back`: the place a setting's link comes back to. */
@@ -49,9 +49,10 @@ export function goWords({ fresh, list, busy }) {
 /** The button, what a press came to above it, and what is missing beside it, in words. */
 export function goView(state) {
   const { list, consent, busy, note } = state;
-  const { files, saved } = counts(list);
+  const { files, saved, failed } = counts(list);
   const beside = busy ? A.keepOpen : !files ? A.needFiles : !consent ? A.needTick : '';
-  const said = A.notes[note] ? fmt(A.notes[note], { go: goWords({ ...state, busy: false }), n: saved, of: files }) : '';
+  const words = A.notes[note === 'some' && failed === 1 ? 'someOne' : note];
+  const said = words ? fmt(words, { go: goWords({ ...state, busy: false }), n: saved, of: files }) : '';
   return html`${said ? html`<p class="add-note">${said}</p>` : ''}<div class="add-go"><button type="submit" class="btn${files ? ' k' : ''}" data-focus="go" aria-describedby="add-beside add-sends"${busy ? html` aria-disabled="true" aria-busy="true"` : ''}>${goWords(state)}</button><p class="add-beside${note === 'files' || note === 'consent' ? ' bad' : ''}" id="add-beside">${beside}</p></div>`;
 }
 
