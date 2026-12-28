@@ -357,3 +357,10 @@ test('his video stood in a pause that is cut: it is there again, not at the star
   await press(page, 'hear:result');
   assert.ok(near(page.video.currentTime, pause, 0.01), String(page.video.currentTime));
 });
+
+test('a video that can have no other opening: the reason in one sentence, no strips, and Next is the black button', async (t) => {
+  const page = await opened(t, { answer: (state) => ({ rev: state.rev, openings: [], refused: { code: 'lines', message: 'This video is not cut from your takes sentence by sentence, so its opening stays.' } }) });
+  await press(page, 'open');
+  assert.equal(plain(slip(page)), `${O.title} This video is not cut from your takes sentence by sentence, so its opening stays. ${O.close}`);
+  assert.match(page.shown('#e-head'), /class="btn k"[^>]*id="e-next"|id="e-next"[^>]*class="btn k"/);
+});

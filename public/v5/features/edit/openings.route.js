@@ -80,6 +80,7 @@ export function createOpenings({ root, state, ask, run, send, why, only, player,
     const note = line && !own ? got?.refused?.message ?? '' : moved ? O.moved : ui.note === O.trying ? '' : ui.note;
     set({ busy: false, rev: asked, answer: err ? null : got, own, note, failed: err ? fmt(O.failed, { why: why(err) }) : '' });
     onMarks();
+    onChange();
     tell(ui.failed || ui.note || strips().filter((x) => x.use).map((x) => `${x.name}: ${x.words}`).join(' ') || nowLine(shown()));
   }
 
@@ -175,7 +176,8 @@ export function createOpenings({ root, state, ask, run, send, why, only, player,
     /** What is heard is another cut of his recording: its clock; null: it is his video. */
     clock: () => (playing() ? trial : null),
     on: () => Boolean(playing()),
-    black: () => ['open', 'pick'].includes(ui.phase),
+    /** The next step is on the slip: not when there is nothing to choose. */
+    black: () => ui.phase === 'pick' || (ui.phase === 'open' && ui.answer?.openings.length !== 0),
     /** Something plays or stops (play.only.js). After an opening his video is there again, where it stood. */
     playing() {
       if (!trial) return;

@@ -96,6 +96,13 @@ test('other openings with the real server: heard, used, a word of the moved sent
     assert.equal(use[1].type, 'opening.use');
     assert.equal(words[cut[1].ranges[0].firstWord].text, await text('#e-doc .ln .w.cut'));
     assert.ok(cut[1].ranges[0].firstWord > starts[RESULT] && cut[1].ranges[0].firstWord < starts[RESULT + 1], 'counted in his recording');
+    await click(page, '[data-chg="toggle"]');
+    await until('document.querySelectorAll(".chg-row").length === 2', 'the list of changes');
+    assert.match(await text('.chg-row:nth-child(2)'), /^Took another opening.*yeh dekho/i, 'the list names the sentence');
+    await click(page, '.chg-row:nth-child(2) .chg-open');
+    await sleep(700);
+    await shot(page, 'real-1280-changes');
+    await click(page, '[data-chg="close"]');
     await click(page, '#e-undo');
     await until('!document.querySelector("#e-doc .ln .w.cut")', 'the word is back');
     await click(page, '#e-undo');
