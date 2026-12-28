@@ -18,6 +18,7 @@ import { controlsView } from '../public/v5/features/edit/fx.controls.view.js';
 import { libraryView } from '../public/v5/features/edit/fx.panel.view.js';
 import { createStage } from '../public/v5/features/edit/fx.stage.js';
 import { FX } from '../public/v5/strings/en.effects.js';
+import { remembering } from './canvas-memory.js';
 
 const HIM = ['wallword', 'wallpage', 'freeze'];
 const engine = { planFootage, effects: effectsFrom(RECIPES), recipes: RECIPES };
@@ -55,10 +56,11 @@ test('before the first video nothing is guessed: the effects behind him are offe
 
 test('the switch changes nothing for a stamp: it is laid the same with it on or off, measured or not', () => {
   const stamp = [{ ...candidateOf(engine, doc, 'stamp', target), id: 'fx1' }];
-  for (const headTopY of [0, 520]) {
-    const [off, on] = [false, true].map((footageHim) => previewPlan(engine, { ...input(footageHim), headTopY }, stamp));
-    assert.deepEqual(on.parts, off.parts, `head top ${headTopY}`);
+  for (const place of [{ faceAt: 0.4, measured: false }, { faceAt: 0.4, measured: true, hairAt: 520, neckAt: 1000 }]) {
+    const [off, on] = [false, true].map((footageHim) => previewPlan(engine, { ...input(footageHim), place }, stamp));
+    assert.deepEqual(on.parts, off.parts, JSON.stringify(place));
     assert.deepEqual(on.clip.him, off.clip.him);
+    assert.deepEqual(on.clip.him?.boxes.map(({ y, h }) => [y, h]), place.measured ? [[520, 480], [1000, 920]] : undefined, 'what marks and stamps keep off');
   }
 });
 
@@ -139,12 +141,11 @@ function browser() {
     pause() { this.paused = true; this.emit('pause'); },
   });
   const video = playable();
-  const context = () => ({ drawImage() {}, getImageData: (_x, _y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(200) }) });
   const box = { querySelector: (sel) => (sel === 'video' ? { after: (...nodes) => { for (const node of nodes) { node.parentNode = box; added.push(node); } } } : null) };
   const loaded = [];
   const drawn = [];
   const win = {
-    document: { createElement: (tag) => (tag === 'video' ? playable() : Object.assign(element(), { getContext: context })) },
+    document: { createElement: (tag) => (tag === 'video' ? playable() : remembering(element())) },
     performance: { now: () => 0 },
     requestAnimationFrame: (fn) => { frames.push(fn); return frames.length; },
     cancelAnimationFrame() {},
@@ -236,6 +237,13 @@ test('Play it asks for his outline in one picture and draws the still with it, l
   assert.deepEqual(page.loaded.at(-1).part.scene.behind.outline, BOXES, 'laid out round his real head');
   assert.equal(told(), 1);
   assert.equal(page.note().hidden, true);
+});
+
+test('his outline is taken from the take as he filmed it, and laid out where the finished video has him', async () => {
+  const { page, live } = await playing(async () => ({ boxes: BOXES, image: { width: 540, height: 960 } }));
+  live.show({ ...input(true), place: { shift: 200, faceAt: 0.46, hairAt: 680, neckAt: 1100, measured: true } }, [EFFECT], { loopId: 'fx1', pages: {} });
+  await until(() => page.drawn.some((d) => d.sources.him));
+  assert.deepEqual(page.loaded.at(-1).part.scene.behind.outline.map((b) => b.y), BOXES.map((b) => b.y + 200));
 });
 
 test('when he cannot be found it says the video will show it, and draws nobody', async () => {

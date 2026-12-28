@@ -11,6 +11,7 @@ import { nowIso, parseJson } from '../core/util.js';
 import { writeTar } from './tar.js';
 import { presenterMode } from '../content/presenter.js';
 import { voiceFor, STORED_NARRATION_ENGINES } from '../media/voice-engines.js';
+import { headIn, scanOwnClip } from '../media/his-place.js';
 import { isNetworkPath } from '../core/safe-paths.js';
 import { ensureScreenAnalysis, screenSourcePath } from '../media/screen-analyze.js';
 import { withMarkedLines } from '../content/caption-words.js';
@@ -20,9 +21,9 @@ import { editorSource } from '../content/editor-source.js';
 export const BUNDLE_FORMAT = 1;
 export const BUNDLE_FILE = 'bundle.asmjob'; // not a known archive extension, so Kaggle keeps it as one file
 // What the render needs from the app; nothing else (no data folder, tests or dashboard) is sent.
-// The page files: the render and the Edit screen both read from them which words of a page an effect marks
-// (src/media/footage-effects.js), how a file over his words fills its place (src/media/over-piece.js), where the captions stand and where each one ends (src/media/captions.js).
-const SHARED = ['cap.breaks.js', 'cap.rule.js', 'fx.page.from.js', 'over.shape.js'].map((name) => path.join('public', 'v5', 'features', 'edit', name));
+// The page files: the render and the Edit screen both read from them which words of a page an effect marks (src/media/footage-effects.js), how a file over
+// his words fills its place (src/media/over-piece.js), where the captions stand and where each one ends (src/media/captions.js), and where he stands (src/media/his-place.js).
+const SHARED = ['cap.breaks.js', 'cap.rule.js', 'fx.page.from.js', 'over.shape.js', 'place.rule.js'].map((name) => path.join('public', 'v5', 'features', 'edit', name));
 const CODE = ['src', 'config', path.join('assets', 'fonts'), ...SHARED, 'package.json', 'package-lock.json'];
 // Only code, config and font files are packed; anything else that lands in those folders (a stray
 // key file, a .env, a secret) stays on this PC.
@@ -36,6 +37,7 @@ function walkFiles(root, rel) {
   return fs.readdirSync(full, { withFileTypes: true }).flatMap((e) => (e.isDirectory() || e.isFile() ? walkFiles(root, path.join(rel, e.name)) : []));
 }
 
+const PRESENTER_CLIPS = new Set(['presenter_video', 'avatar_video']);
 const posix = (p) => p.split(path.sep).join('/');
 
 /** Every asset id named anywhere in a script package (scene media, stock and screen clips, presenter). */
@@ -164,6 +166,12 @@ export function metaForCloud(metaJson, { overWords = false } = {}) {
   return JSON.stringify(meta);
 }
 
+/** The notes of his clip with where his head is in it (three numbers, for his place in the frame): the scans they are read from stay on this PC. */
+export function withHead(db, pkg, row, metaJson) {
+  const head = PRESENTER_CLIPS.has(row.kind) ? headIn(db, pkg, db.get('SELECT * FROM assets WHERE id = ?', row.id)) : null;
+  return head ? JSON.stringify({ ...parseJson(metaJson, {}), head }) : metaJson;
+}
+
 /**
  * A screen recording as the cloud gets it: scanned first (a valid earlier scan is reused), then its clean copy when
  * there is one, else the original (nothing found to hide, or the scan failed: QC then asks for his eyes).
@@ -184,9 +192,9 @@ function withoutCleanCopy(metaJson) {
 
 /**
  * Pack the current version of each content item into `dir/bundle.asmjob`.
- * Returns { file, bytes, jobs: [{ contentId, versionId }], codeHash }.
+ * Returns { file, bytes, jobs: [{ contentId, versionId }], codeHash }. `scan`: for the tests.
  */
-export async function buildCloudBundle({ db, settings, contentIds, dir, batchId = null, root = paths.root }) {
+export async function buildCloudBundle({ db, settings, contentIds, dir, batchId = null, root = paths.root, scan }) {
   if (!contentIds.length) throw conflict('There is nothing to render in the cloud');
   fs.mkdirSync(dir, { recursive: true });
   const entries = [];
@@ -208,12 +216,14 @@ export async function buildCloudBundle({ db, settings, contentIds, dir, batchId 
       if (isNetworkPath(row.path)) throw new MissingRequirementError(`The file for "${row.original_name ?? row.id}" points to another computer`, 'Upload it again in Studio, then render.');
       const { asset: a, cleanPacked } = row.kind === 'screen_recording' ? await screenForCloud(db, settings, row) : { asset: row, cleanPacked: false };
       if (!a.path || !fs.existsSync(a.path)) throw new MissingRequirementError(`The file for "${a.original_name ?? a.id}" is missing on this PC`, 'Upload it again in Studio, then render.');
+      // Where his head is in a clip of his own is looked up here: the cloud has no Python that finds a face.
+      if (a.id === pkg.presenter?.assetId && PRESENTER_CLIPS.has(a.kind)) await scanOwnClip(db, pkg, { scan });
       const ext = path.extname(a.path).toLowerCase();
       // One copy per file, even when several videos of the batch use it.
       const name = `files/${a.id}${ext}`;
       if (!entries.some((e) => e.name === name)) entries.push({ name, file: a.path });
       // Your original file names stay here; the import puts them back into the render's records.
-      assets.push({ ...a, path: name, original_name: `${a.id}${ext}`, meta_json: cleanPacked ? forCloud(a.meta_json) : withoutCleanCopy(forCloud(a.meta_json)) });
+      assets.push({ ...a, path: name, original_name: `${a.id}${ext}`, meta_json: withHead(db, pkg, a, cleanPacked ? forCloud(a.meta_json) : withoutCleanCopy(forCloud(a.meta_json))) });
     }
     jobs.push({ contentId, versionId: version.id, item: itemForCloud(item), version: versionForCloud(version), assets });
   }

@@ -4,7 +4,7 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { faceJump, faceOver, faceSpot, GAZE_ON, pictureOf, scanTakeFace } from '../src/media/take-face.js';
+import { faceJump, faceOver, faceSpot, GAZE_ON, headOver, pictureOf, scanTakeFace } from '../src/media/take-face.js';
 import { planTakes } from '../src/content/take-plan.js';
 import { eyesAdvice, takeVerdict } from '../src/media/take-check.js';
 
@@ -53,6 +53,26 @@ test('scanTakeFace: the scan script\'s JSON is read; malformed rows are dropped;
   assert.equal(seen[seen.indexOf('--max-seconds') + 1], '121', 'read no further than asked');
   await assert.rejects(scanTakeFace('x.mp4', { run: async () => ({ stdout: 'Traceback: no module named mediapipe' }) }), /face scan gave no result: Traceback/);
   assert.equal(await scanTakeFace('x.mp4'), null, 'the tests have no Python named: left out');
+});
+
+test('headOver: his head over the parts a video shows: the middle of his face, his hair at its highest, his beard at its lowest; one leaning moment does not count', () => {
+  const near = (head, want) => { for (const [k, v] of Object.entries(want)) assert.ok(Math.abs(head[k] - v) < 0.0011, `${k} ${head[k]} is not ${v}`); };
+  const talk = { fps: 2, rows: [...scan(0, 4.5, { cy: 0.3 }), ...scan(5, 24.5, { cy: 0.47, h: 0.18 }), [25, 0, 0, 0.3, 100, 0.5, 0.2, 0.18, 1]] };
+  near(headOver([{ scan: talk, start: 5, end: 25 }]), { faceY: 0.47, headTop: 0.47 - 0.85 * 0.18, neck: 0.47 + 0.55 * 0.18 });
+  const low = { fps: 2, rows: scan(0, 20, { cy: 0.55, h: 0.18 }) };
+  near(headOver([{ scan: talk, start: 5, end: 25 }, { scan: low, start: 0, end: 20 }]), { headTop: 0.47 - 0.85 * 0.18, neck: 0.55 + 0.55 * 0.18 });
+  assert.equal(headOver([{ scan: talk, start: 5, end: 25 }, { scan: null, start: 0, end: 9 }]), null, 'one take was not scanned: nobody knows');
+  assert.equal(headOver([{ scan: talk, start: 60, end: 70 }]), null, 'his face was not found in that part');
+  assert.equal(headOver([]), null);
+  // A take taller than 9:16 is shown by its 9:16 middle: a row at 47 % of a 20:9 picture is at 46 % of what is shown.
+  near(headOver([{ scan: { ...low, tall: 20 / 9 }, start: 0, end: 20 }]), { faceY: 0.5 + 0.05 * 1.25 });
+});
+
+test('scanTakeFace keeps how much taller than 9:16 a take is, and nothing about the usual ones', async () => {
+  const of = async (width, height) => (await scanTakeFace('x.mp4', { run: async () => ({ stdout: JSON.stringify({ fps: 2, width, height, rows: [] }) }) })).tall;
+  assert.equal(await of(360, 800), 2.222);
+  assert.equal(await of(360, 640), undefined);
+  assert.equal(await of(360, 202), undefined);
 });
 
 const speak = (text, t0) => text.split(' ').map((w, i) => ({ text: w, start: Math.round((t0 + i * 0.38) * 1000) / 1000, end: Math.round((t0 + i * 0.38 + 0.3) * 1000) / 1000 }));

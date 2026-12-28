@@ -1,11 +1,12 @@
 // One picture or clip over his words as a piece of the video: 1080x1920, exactly its frames, no sound, nothing see-through.
 //   full   it fills the picture.
 //   above  it stands in the upper part and he below: the app's own half picture with the clip on top (slides.js splitFrame).
+//          A picture too tall for that part is as wide as the video and goes down once (over.shape.js fillAbove).
 //   print  he stays as he is, and it hangs as a paper print in the free space above his head.
 // A clip plays as it is and holds its last picture when it is shorter than the words. A picture grows very slowly.
 import fs from 'node:fs';
 import path from 'node:path';
-import { COS, EDGE, fillOf, GROW, PAPER, PRINT_FOCUS, printOf, SIN, TURN, WASH } from '../../public/v5/features/edit/over.shape.js';
+import { COS, EDGE, fillAbove, fillOf, GROW, PAPER, PRINT_FOCUS, printOf, SIN, TURN, WASH } from '../../public/v5/features/edit/over.shape.js';
 import { invalid } from '../core/errors.js';
 import { BT709, readColours, TO_BT709 } from './encoder.js';
 import { ffmpeg, locateFfmpeg, probe, runBinary } from './ffmpeg.js';
@@ -43,6 +44,12 @@ function grow(frames) {
   return `perspective=x0='${x}':y0='${y}':x1='W-${x}':y1='${y}':x2='${x}':y2='H-${y}':x3='W-${x}':y3='H-${y}':interpolation=cubic:sense=source:eval=frame`;
 }
 
+/** Goes down its `way` once, as fillAbove says of its second `at`, in a stream that shows all of it; `since`: the frames of it before the first one here. */
+function goDown({ way, rest, moves }, since) {
+  const y = `${way}*(3-2*st(0,clip(((on-1+${since})/${FPS}-${rest})/${moves},0,1)))*ld(0)*ld(0)`;
+  return `perspective=x0=0:y0='${y}':x1=W:y1='${y}':x2=0:y2='H+${y}':x3=W:y3='H+${y}':interpolation=cubic:sense=source:eval=frame`;
+}
+
 /** A drawn PNG in the colours of the video, still see-through. */
 const SEEN_THROUGH = 'format=rgba,scale=out_range=tv:out_color_matrix=bt709,format=yuva420p';
 const SEE_THROUGH = /^(rgba|bgra|argb|abgr|ya\d|pal8|gbrap|yuva)/;
@@ -56,8 +63,8 @@ function overWash(w, h, share = 1) {
     + `[own]scale=${Math.round(w * share)}:${Math.round(h * share)}:force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2[whole];[wash][whole]overlay=(W-w)/2:(H-h)/2`;
 }
 
-/** Input 0, the file, as a w x h stream of `frames` frames from 0 on, in the colours of the video. `fill`: how it fills that (fillOf). */
-function fileGraph({ probed, fill: { fit, focus }, w, h, moving, frames }) {
+/** Input 0, the file, as a w x h stream of `frames` frames from 0 on, in the colours of the video. `fill`: how it fills that (fillOf, fillAbove). */
+function fileGraph({ probed, fill: { fit, focus, glide }, w, h, moving, frames, since }) {
   const pix = probed.streams.find((s) => s.codec_type === 'video')?.pix_fmt;
   // square pixels first, or the picture would be stretched
   const read = `${readColours(probed)}${moving ? '' : onPaper(pix)}scale=w=iw*sar:h=ih,setsar=1,${TO_BT709}`;
@@ -66,7 +73,8 @@ function fileGraph({ probed, fill: { fit, focus }, w, h, moving, frames }) {
     return `[0:v]fps=${FPS}:start_time=0,${read},${fit ? overWash(w, h) : coverCrop(w, h, focus)},setsar=1,tpad=stop_mode=clone:stop_duration=${(frames / FPS + 1).toFixed(3)}`;
   }
   // shown whole, it starts a little smaller and has just its full width when it has grown: no edge of it is cut
-  return `[0:v]${read},${fit ? overWash(w, h, 1 / (1 + GROW)) : coverCrop(w, h, focus)},setsar=1,format=yuv420p,loop=loop=${frames - 1}:size=1:start=0,settb=1/${FPS},setpts=N,${grow(frames)}`;
+  const filled = fit ? overWash(w, h, 1 / (1 + GROW)) : glide ? coverCrop(w, even(h + glide.way), 0) : coverCrop(w, h, focus);
+  return `[0:v]${read},${filled},setsar=1,format=yuv420p,loop=loop=${frames - 1}:size=1:start=0,settb=1/${FPS},setpts=N,${glide ? `${goDown(glide, since)},crop=${w}:${h}:0:0` : grow(frames)}`;
 }
 
 /** Where a clip starts to be read: never past its last picture, which then stays. */
@@ -78,22 +86,23 @@ function startOf(probed, from) {
 /**
  * Makes one piece. file, moving, whole; place; frames; from: the clip's second to start at (a clip); tag: the "AI-generated"
  * label { file, x, y }; for `above` and `print` the talk: him, his picture for that place (the lower half alone, or the whole
- * frame) and at, his frame under the first one; half (splitFrame with the clip on top); zone (insertCardBox). Returns the file.
+ * frame) and at, his frame under the first one; half (splitFrame with the clip on top); zone (insertCardBox). A piece that is
+ * a part of a picture's words: since, the frames of them before it, and of, all of them. Returns the file.
  */
-export async function encodeOver({ dir, out, file, moving, whole = false, place, frames, from = 0, tag = null, him = null, at = 0, half = null, zone = null, signal }) {
+export async function encodeOver({ dir, out, file, moving, whole = false, place, frames, from = 0, tag = null, him = null, at = 0, half = null, zone = null, since = 0, of = frames, signal }) {
   const probed = await probe(file);
   const size = await shownSize(file, moving);
   const start = moving ? startOf(probed, from) : 0;
   const inputs = [...(start > 0 ? ['-noaccurate_seek', '-ss', start.toFixed(3)] : []), '-i', file];
   if (place !== 'full') inputs.push(...(at > 0 ? ['-ss', ((at - 0.5) / FPS).toFixed(4)] : []), '-i', him);
   const you = `[1:v]setpts=PTS-STARTPTS,trim=end_frame=${frames},setsar=1[you]`;
-  const fileIn = (w, h, fill = fillOf(size, { w, h }, whole)) => fileGraph({ probed, fill, w, h, moving, frames });
+  const fileIn = (w, h, fill = fillOf(size, { w, h }, whole)) => fileGraph({ probed, fill, w, h, moving, frames, since });
   const graph = [];
   let mark = tag;
   if (place === 'above') {
     const { clipH, seamY, seamBand, x, top } = half;
     graph.push(
-      `${fileIn(W, clipH)},drawbox=x=0:y=${clipH - seamBand}:w=iw:h=${seamBand}:color=black@0.35:t=fill[up]`,
+      `${fileIn(W, clipH, fillAbove(size, { w: W, h: clipH }, { whole, moving, seconds: of / FPS }))},drawbox=x=0:y=${clipH - seamBand}:w=iw:h=${seamBand}:color=black@0.35:t=fill[up]`,
       you,
       `[up][you]vstack=inputs=2,drawbox=x=0:y=${seamY - 3}:w=iw:h=6:color=white@0.22:t=fill[made]`,
     );

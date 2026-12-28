@@ -9,10 +9,12 @@ import { invalid } from '../core/errors.js';
 import { getSettings } from '../core/settings.js';
 import { savedTranscript } from '../media/transcript.js';
 import { canPlace, projectCues } from '../edit/caption-anchors.js';
-import { editorSource } from './editor-source.js';
+import { editorSource, withHisTakes } from './editor-source.js';
 import { currentVersion } from './store.js';
 import { anchorSaved, cuesOf, hasUnanchoredCues, reviewSentence } from './caption-follow.js';
 import { WHERE_VOICE_TIMING } from './caption-reset-hint.js';
+import { placing } from '../media/his-place.js';
+import { chooseLayout } from '../media/render.js';
 import { captionFace } from './caption-face.js';
 import { captionLinesOf } from './caption-words.js';
 
@@ -146,10 +148,15 @@ export function projectedCaptionPackage(pkg, asset, total, { log = () => {}, pre
   return { pkg: { ...pkg, editSettings: { ...pkg.editSettings, captions: { ...pkg.editSettings.captions, cues: fitted } } }, issues };
 }
 
-/** The draft with what each of its sentences shows on screen (`captionLines`), for a video joined sentence by sentence, and where his face stands for them (`captionFace`). */
+/**
+ * The draft with what each of its sentences shows on screen (`captionLines`), for a video joined sentence by sentence, where his face stands for them (`captionFace`),
+ * and where the finished video has him, for the player (`hisPlace`: place.rule.js hisPlace, and `stamped`, the same once a stamp is put over his words; null for a video that is not built round his face).
+ */
 function withCaptionLines(db, contentId, draft) {
-  const captionLines = captionLinesOf(db, draft.project.package);
-  return { ...draft, ...(captionLines ? { captionLines } : {}), captionFace: captionFace(db, getSettings(db), contentId, draft.project.package) };
+  const [pkg, settings] = [draft.project.package, getSettings(db)];
+  const captionLines = captionLinesOf(db, pkg);
+  const his = ['face', 'mixed'].includes(chooseLayout(db, settings, withHisTakes(pkg))) ? placing({ db, settings, version: currentVersion(db, contentId), pkg }) : null;
+  return { ...draft, ...(captionLines ? { captionLines } : {}), captionFace: captionFace(db, settings, contentId, pkg, his), hisPlace: his && { ...his.at(), stamped: his.at(undefined, { stamp: true }) } };
 }
 
 /** An editor route's answer for a screen: a draft, or an answer that holds one (`{ draft, ... }`), with the shown caption list and lines. Anything else as it is. */

@@ -81,6 +81,15 @@ test('a clip that began before the section goes on in it where it is by then', a
   assert.equal(getEditorDraft(f.db, f.item.id).project.package.editSettings.inserts[0].file.start, 1.5, 'the draft is not touched');
 });
 
+test('a picture above him that the section shows only a part of: how long it stands in all goes with it, for a tall one moves by that', async () => {
+  // words 2 to 7 s of take A: 45 frames in the hook, 60 in the section; words 6 to 7 s stand in it whole
+  const f = fixture((x) => [insert(x.takeA, 2, 7, over('ast_pic', { place: 'above' }))]);
+  const { given } = await section(f);
+  assert.deepEqual(given.packageHint.editSettings.inserts.map((i) => i.file), [{ assetId: 'ast_pic', start: 1.5, place: 'above', of: 105 }]);
+  const whole = await section(fixture((x) => [insert(x.takeA, 6, 7, over('ast_pic', { place: 'above' }))]));
+  assert.deepEqual(whole.given.packageHint.editSettings.inserts.map((i) => i.file), [{ assetId: 'ast_pic', start: 0, place: 'above' }]);
+});
+
 test('the section is made again when what stands over his words changes, and only then', async () => {
   const f = fixture((x) => [insert(x.takeA, 6, 7, over('ast_pic'))]);
   const before = key(f);

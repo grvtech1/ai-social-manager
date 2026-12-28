@@ -91,6 +91,22 @@ export function wrapText(text, { size, weight = 700, maxWidth, maxLines = 99 }) 
   return { lines: lines.slice(0, maxLines), overflow };
 }
 
+/** The lines of a title broken again where they come out most even, so that no short word is left alone: the same words on as many lines. */
+export function evenLines(lines, { size, weight = 700 }) {
+  const words = lines.join(' ').split(' ');
+  const best = (from, left) => {
+    if (left === 1) {
+      const rest = words.slice(from).join(' ');
+      return { lines: [rest], widest: measure(rest, size, weight) };
+    }
+    return words.slice(from, words.length - left + 1).map((_, k) => {
+      const [line, after] = [words.slice(from, from + k + 1).join(' '), best(from + k + 1, left - 1)];
+      return { lines: [line, ...after.lines], widest: Math.max(measure(line, size, weight), after.widest) };
+    }).reduce((a, b) => (b.widest < a.widest ? b : a));
+  };
+  return best(0, lines.length).lines;
+}
+
 /** Largest font size (stepping down) at which the text fits; reports overflow at minSize. */
 export function fitText(text, { maxSize, minSize, weight = 700, maxWidth, maxLines }) {
   for (let size = maxSize; size >= minSize; size -= 2) {

@@ -5,7 +5,7 @@
 // plan: { list (shownOver), lay (GET .../editor/over), outputAt(take time) }. box: the player; video: his recording in it.
 import { pictureOf } from './over.model.js';
 import { clipTime, grownAt, H, himBelow, nearest, pictureIn, standingAt, W } from './over.stage.model.js';
-import { EDGE, fillOf, PAPER, PRINT_FOCUS, printOf, TURN, WASH } from './over.shape.js';
+import { EDGE, fillAbove, fillOf, PAPER, PRINT_FOCUS, printOf, TURN, WASH } from './over.shape.js';
 
 const SCALE = 0.5; // the canvas is half the size of the video
 const DRIFT = 0.12; // s: a clip that is further off than this is put right while it plays
@@ -78,8 +78,7 @@ export function createOverStage({ box, video, onRead = () => {}, onReady = () =>
     if (playing && want < el.duration - DRIFT) { if (el.paused) el.play().catch(() => {}); } else if (!el.paused) el.pause();
   }
 
-  function filled(ctx, el, size, to, grown, whole) {
-    const fill = fillOf(size, to, whole);
+  function filled(ctx, el, size, to, grown, fill) {
     const read = (p) => [el, p.sx, p.sy, p.sw, p.sh, p.x, p.y, p.w, p.h];
     if (fill.fit) { // whole, over a wash of its own colours (over-piece.js overWash)
       soft ??= doc.createElement('canvas');
@@ -149,10 +148,15 @@ export function createOverStage({ box, video, onRead = () => {}, onReady = () =>
     let corner = lay.corner;
     if (one.place === 'print') corner = hung(ctx, el, size, lay.zone, grown, whole);
     else if (one.place === 'above') {
-      filled(ctx, el, size, { x: 0, y: 0, w: W, h: lay.half.clipH }, grown, whole);
+      const up = { x: 0, y: 0, w: W, h: lay.half.clipH };
+      const fill = fillAbove(size, up, { whole, moving: one.item.moving, seconds: one.to - one.from, at: t - one.from });
+      filled(ctx, el, size, up, fill.glide ? null : grown, fill);
       below(ctx, main, lay);
       corner = { x: lay.half.x, y: lay.half.top + 16 };
-    } else filled(ctx, el, size, { x: 0, y: 0, w: W, h: H }, grown, whole);
+    } else {
+      const all = { x: 0, y: 0, w: W, h: H };
+      filled(ctx, el, size, all, grown, fillOf(size, all, whole));
+    }
     if (one.item.label) labelled(ctx, corner, one.item.label, lay.ink);
   }
 

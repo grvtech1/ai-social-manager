@@ -10,6 +10,7 @@ import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { outputClock, pauseRules } from '../public/v5/features/edit/clock.model.js';
 import { targetOf } from '../public/v5/features/edit/fx.model.js';
 import { CANDIDATE, candidateOf, libraryItems, withLocal } from '../public/v5/features/edit/fx.library.model.js';
+import { previewPlan } from '../public/v5/features/edit/fx.plan.model.js';
 import { createThrottle } from '../public/v5/features/edit/fx.send.js';
 
 const engine = { planFootage, effects: effectsFrom(RECIPES), recipes: RECIPES };
@@ -44,6 +45,17 @@ test('every recipe is listed with its pack, and one that fits has no reason', ()
   assert.ok(items.every((i) => i.pack === RECIPES[i.id].pack));
   assert.equal(byId(items).zoom.reason, '');
   assert.equal(byId(items).stamp.reason, '');
+});
+
+test('a stamp is offered where he comes down for it, and is tried in that place; every other effect in the one he has', () => {
+  const as = (shift) => ({ shift, faceAt: 0.3 + shift / 1920, hairAt: 330 + shift, neckAt: 850 + shift, measured: true });
+  const stampAt = (place) => byId(libraryItems(engine, { ...input, place }, [], target('root'))).stamp.reason;
+  assert.match(stampAt(as(0)), /There is no free place for a stamp here/);
+  const his = { ...as(0), stamped: as(160) };
+  assert.equal(stampAt(his), '');
+  const plan = (effect) => previewPlan(engine, { ...input, place: his }, [candidateOf(engine, doc, effect, target('root'))]);
+  assert.equal(plan('stamp').place.shift, 160);
+  assert.equal(plan('zoom').place.shift, 0);
 });
 
 test('one that cannot be here says why, and the whip names the place where it can', () => {

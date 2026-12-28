@@ -1,6 +1,7 @@
 // "How it looks" (#/how/<video>): what the video has now, his draft, and what one press would send. Pure and immutable.
 // A field of the draft that is null (or missing) is a choice he has not touched: it follows the video.
 import { HOW as W } from '../../strings/en.how.js';
+import { NOTHING_ABOVE } from '../edit/place.rule.js';
 
 export const MODES = Object.freeze(['camera', 'photo', 'avatar', 'none']); // "Nobody" never stands first
 export const LOOKS = Object.freeze(['original', 'polish', 'depth']);
@@ -62,6 +63,8 @@ const lineOf = (scene, i) => Object.freeze({
   card: scene.clip === 'page' || scene.clip === 'motion', moving: MOVING.includes(scene.clip),
 });
 
+const NOTHING_KNOWN = Object.freeze({ above: NOTHING_ABOVE, head: null, cutsOut: false, safeTop: 220 }); // of his place
+
 /** From GET presenter, storyboard and cold-open: everything the sheet needs. */
 export function screenOf(id, { presenter, plan, cold }) {
   const now = presenter.presenter ?? { mode: 'none' };
@@ -73,6 +76,9 @@ export function screenOf(id, { presenter, plan, cold }) {
   const numberOf = (sceneId) => lines.find((l) => l.id === sceneId)?.n;
   const openers = (cold?.options ?? []).map((o) => ({ id: o.sceneId, n: numberOf(o.sceneId) })).filter((o) => o.n);
   const card = plan?.cardStyle ?? {};
+  const his = presenter.his ?? NOTHING_KNOWN;
+  const usualY = defaults.focusY ?? 0.4;
+  const chosenY = (now.focusY ?? usualY) === usualY ? null : now.focusY; // the number of Setup is no choice of his (place.rule.js framedBy)
   return Object.freeze({
     id,
     versionId: plan?.versionId ?? null,
@@ -83,7 +89,10 @@ export function screenOf(id, { presenter, plan, cold }) {
     files,
     copiedVoice: copiedVoice(files.avatar),
     assetId: now.assetId ?? null,
-    focusY: now.focusY ?? defaults.focusY ?? 0.4,
+    his,
+    usualY,
+    chosenY,
+    focusY: chosenY ?? his.head?.faceY ?? usualY,
     ownRoom: now.background ?? null,
     firstRoom: defaults.background ?? 'original',
     ownLook: now.look ?? null,
@@ -163,7 +172,7 @@ export function changesOf(screen, draft) {
     ? {
       mode: now.mode,
       ...(swapped && now.mode !== 'none' ? { assetId: screen.files[now.mode]?.id ?? null } : {}),
-      ...(moved ? { focusY: draft.focusY } : {}),
+      ...(moved ? { focusY: draft.focusY === screen.usualY ? draft.focusY + 0.001 : draft.focusY } : {}), // exactly the number of Setup would read as no choice
       ...(roomed ? { background: draft.background } : {}),
     }
     : null;

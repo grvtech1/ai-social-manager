@@ -87,6 +87,40 @@ test('the places: small pictures, the one in use pressed, one that does not work
   assert.match(String(there), /data-ov-place="print" aria-pressed="true"/, 'the one that is there stays to be seen');
 });
 
+test('over a print he stands where the finished video has him, his wall going on above him; over his half he is cut from the picture as he filmed it', () => {
+  const moved = (lay) => String(adjust({ item: PICTURE, drawn: { ...drawn, lay: { ...LAY, ...lay } } })).split('data-ov-place=').slice(1);
+  const [full, above, print] = moved({ shift: 102, hairAt: 589, measured: true });
+  assert.match(print, /<svg x="0" y="0" width="1080" height="102" viewBox="0 0 1080 102"><g transform="translate\(0 102\) scale\(1 -1\)">/);
+  assert.match(print, /<g transform="translate\(0 102\)"><image href="\/api\/takes\/tk1/);
+  assert.doesNotMatch(full + above, /translate\(0 102\)/);
+  assert.doesNotMatch(moved({ shift: 0, hairAt: 589 }).join(''), /translate\(0/, 'nothing has to make room');
+  // his hair near the top edge: the few rows over it go up and down again, never his head
+  const [, , low] = moved({ shift: 240, hairAt: 240 + 124, measured: true });
+  const strips = (drawn) => [...drawn.matchAll(/<svg x="0" y="(-?\d+)" width="1080" height="100"/g)].map((m) => Number(m[1]));
+  assert.deepEqual(strips(low), [140, 40, -60]);
+  assert.deepEqual(strips(moved({ shift: 240, hairAt: 240 + 2 * 124, measured: false })[2]), [140, 40, -60], 'a head nobody measured may be larger: only the upper half of what is over it goes on');
+});
+
+test('a file too tall for the half above him: which place suits it, and what it does there, before the video is made', () => {
+  const tall = { size: { iw: 1080, ih: 2400 } };
+  const panel = (over, more = {}) => adjust({ item: PICTURE, need: 8, ...over, drawn: { ...drawn, ...tall, ...more } });
+  assert.match(text(panel()), /This picture is tall: "Fills the picture" shows it best\. Above you it goes slowly from its top to its end\./);
+  assert.match(text(panel({ need: 3 })), /shows it best\. Above you only its top is seen, for these words are too short for all of it\./);
+  for (const item of [{ ...CLIP, seconds: 60 }, { ...PICTURE, ai: true }]) {
+    assert.match(text(panel({ item }, { whole: item.ai })), /This file is tall: "Fills the picture" shows it best\. Above you it is small\./);
+  }
+  assert.doesNotMatch(text(adjust({ item: PICTURE })), /is tall/);
+  assert.doesNotMatch(text(panel({ places: [{ key: 'full' }, { key: 'above', why: 'Not at this point.' }] })), /is tall/, 'no word about a place he cannot choose');
+  // what is said of the picture where it stands is true there
+  assert.match(text(panel({ place: 'above' })), /Your voice goes on\. The picture goes down once\./);
+  assert.match(text(panel({ place: 'full' })), /The picture grows very slowly/);
+  // and the small picture of that place shows it so
+  const above = (out) => String(out).split('data-ov-place=')[2];
+  assert.match(above(panel()), /height="1100" preserveAspectRatio="xMidYMin slice"/);
+  assert.doesNotMatch(above(panel()), /ov-soft/);
+  assert.match(above(panel({ item: { ...PICTURE, ai: true } }, { whole: true })), /ov-soft[\s\S]*height="1100" preserveAspectRatio="xMidYMid meet"/);
+});
+
 test('one black button; what the video does with sound, a made picture and a clip that cannot play here is said', () => {
   assert.equal(count(adjust(), /class="btn sm k"/g), 1);
   assert.match(text(adjust()), /Play these words/);

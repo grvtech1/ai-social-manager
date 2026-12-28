@@ -8,7 +8,7 @@
 // leaves at the top is a dark field the picture fades into. His face
 // stays the take's own pixels: never upscaled, regraded or retouched.
 import fs from 'node:fs';
-import { measure, wrapText } from './fonts.js';
+import { evenLines, measure, wrapText } from './fonts.js';
 import { H, W } from './slides.js';
 import { THEMES, propSvg } from './thumb-props.js';
 
@@ -64,7 +64,7 @@ export function fitWords(words, maxWidth, maxHeight = Infinity) {
   const plain = words.map((x) => x.w).join(' ');
   for (const size of SIZES) {
     const { lines, overflow } = wrapText(plain, { size, weight: WEIGHT, maxWidth, maxLines: MAX_LINES });
-    if (!overflow && blockHeight(size, lines.length) <= maxHeight) return { size, lines, overflow: false };
+    if (!overflow && blockHeight(size, lines.length) <= maxHeight) return { size, lines: evenLines(lines, { size, weight: WEIGHT }), overflow: false };
   }
   const size = SIZES.at(-1);
   return { size, ...wrapText(plain, { size, weight: WEIGHT, maxWidth, maxLines: MAX_LINES }), overflow: true };

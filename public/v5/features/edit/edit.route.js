@@ -58,6 +58,7 @@ import { captionStyle, lookCommand as captionLook } from './cap.model.js';
 import { effectsHead } from './fx.tags.view.js';
 import { createChanges } from './changes.route.js';
 import { createOver } from './over.route.js';
+import { createHisStage } from './his.stage.js';
 import { createAsk } from './ask.route.js';
 import { askEntry } from './ask.view.js';
 import { isOver } from './over.model.js';
@@ -201,7 +202,7 @@ export async function mount(view, route) {
   };
   const drawTimeline = () => into('#e-tline', timelineView({ doc, seconds: s.take.seconds, takeId: s.take.id, peaks: ui.peaks, selected: selected(), frame: s.take.frame, over: ov.marks() }));
   const drawPace = () => { if (pace) into('#e-pace', pacingView({ ...pace, ready: Boolean(player) && Boolean(s.take?.proxyUrl ?? s.take?.url), stale: s.draft.stale, ...paceState })); };
-  const drawEdit = () => { drawTop(); drawHead(); first.draw(); drawBands(); drawPace(); drawMeta(); drawDoc(); drawTimeline(); fx.draw(); ov.draw(); cs.draw(); past.draw(); ask.draw(); };
+  const drawEdit = () => { drawTop(); drawHead(); first.draw(); drawBands(); drawPace(); drawMeta(); drawDoc(); drawTimeline(); fx.draw(); ov.draw(); cs.draw(); past.draw(); ask.draw(); his.draw(); };
   // What the screen shows: the server's document with the cuts still waiting predicted on top, in the order they were clicked.
   const showPending = () => {
     doc = replay(truth, pending);
@@ -292,6 +293,7 @@ export async function mount(view, route) {
       // Seeking his phone's originals is slow: the light copy takes over once the server has made it.
       if (!s.take.proxyUrl) watchProxy({ takeId: s.take.id, ask: calls.proxy, use: (url) => swapSource(video, url, bindingSignal), signal: bindingSignal });
     }
+    his.draw();
   }
   async function load() {
     const got = await loadEdit(api, id);
@@ -448,12 +450,14 @@ export async function mount(view, route) {
     stop: () => { fx.playerPressed(); first.hear.end(); player?.stop(); }, seek: (t) => player?.seek(t), paused: () => rolls.video()?.paused !== false } });
   const wholeAgain = () => { fx.playerPressed(); only.release(); };
   // One of his files over his words: over.route.js.
+  // where the finished video has him; what stands above him can change with every answer of the draft, and with a stamp that he tries on
+  const his = createHisStage({ box: () => $('#e-preview .phone'), video: () => $('#e-video'), place: () => fx.stands() ?? s?.raw?.editor?.hisPlace ?? null, signal: stop.signal });
   const ov = createOver({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock, range: ui.range }), send, asked: (command) => rolls.wire(command)[0], only,
     player: { video: rolls.video, now: () => rolls.video()?.currentTime ?? 0, stop: () => { wholeAgain(); player?.stop(); }, seek: (t) => player?.seek(t) }, unselect: () => set({ range: null }),
     stand: (word) => { set({ sel: { insertFrom: word }, focusLine: doc.words[word]?.line ?? null }); drawDoc(); drawTimeline(); },
     onOpen: () => { part.close(); fx.close(); cs.close({ focus: false }); past.close(); ask.close(); lineActions.close(); }, onMarks: () => { drawDoc(); drawTimeline(); }, onBlack: () => drawHead(), onShown: () => cs.paint() });
   // Effects on his footage (words -> effect -> adjust, seen live in the player): fx.route.js, saved through `send`.
-  const fx = createEffects({ root: view, api: door, video: rolls.video, place: rolls.place, contentId: id, signal: stop.signal, state: () => ({ s, doc, clock }), send, onNotes: () => { drawHead(); drawDoc(); }, onOpen: () => { part.close(); cs.close({ focus: false }); past.close(); ask.close(); ov.close(); } });
+  const fx = createEffects({ root: view, api: door, video: rolls.video, place: rolls.place, contentId: id, signal: stop.signal, state: () => ({ s, doc, clock }), send, onPlace: () => his.draw(), onNotes: () => { drawHead(); drawDoc(); }, onOpen: () => { part.close(); cs.close({ focus: false }); past.close(); ask.close(); ov.close(); } });
   // Captions and sound: the two slips under the player, their panel, the "On screen" row and the caption on the player (capsound.route.js). `make` works the
   // command out in the queue's turn, on the newest draft.
   const change = (make, after) => blocked() || run(async () => { const c = make(); if (!c) return; applyDraft(await calls.command(id, s.draft.rev, c)); after?.(); }, { retry: false });

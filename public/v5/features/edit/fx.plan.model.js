@@ -4,6 +4,7 @@
 import { insertSpan } from './clock.model.js';
 import { printedOn } from './fx.page.model.js';
 import { ownPage } from './fx.page.from.js';
+import { CARDS_AT, EYES_OVER_FACE } from './place.rule.js';
 
 export const FPS = 30;
 const CUT = 0.05; // s: take time that the video leaves out between two words, from which the picture is seen to jump
@@ -11,8 +12,6 @@ const CUT = 0.05; // s: take time that the video leaves out between two words, f
 const MIN_SHOT = 1.4;
 const CUT_SHOT = 0.8;
 const JUMP_ZOOM = 0.12;
-const EYES_BY_DEFAULT = 0.51; // src/media/footage-effects.js
-const HEAD_DOWN = 560 / 1920; // render.js: the neck when only the head top was kept
 const HEAD_SIDES = Object.freeze({ left: 0.25, right: 0.75 }); // the head's width is not kept with a video: the middle half
 const HOOK_SECONDS = 5; // the opening title stays this long at most
 const MOVING = new Set(['stock', 'recording', 'ai']);
@@ -98,14 +97,12 @@ function layoutOf(pkg, settings, words, total) {
   return out;
 }
 
-/** From the head top a finished video of his kept: where the camera aims and what marks and stamps keep off. */
-export function faceFrom(headTopY) {
-  if (!(headTopY > 0)) return null;
-  const top = headTopY / 1920;
-  const neck = top + HEAD_DOWN;
+/** His head where the finished video has it (place.rule.js hisPlace): where the camera aims under a card and what marks and stamps keep off. Null while nobody measured it. */
+function headFrom(place) {
+  if (!place?.measured) return null;
+  const [top, neck] = [place.hairAt / 1920, place.neckAt / 1920];
   const box = (left, a, right, b) => ({ x: Math.round(left * 1080), y: Math.round(a * 1920), w: Math.round((right - left) * 1080), h: Math.round((b - a) * 1920) });
   return {
-    eyes: { x: 0.5, y: top * 0.55 + neck * 0.45 },
     crown: { x: 0.5, y: top },
     him: { boxes: [box(HEAD_SIDES.left, top, HEAD_SIDES.right, neck), box(0, neck, 1, 1)] },
   };
@@ -128,11 +125,12 @@ function changesOfPicture(cuts, pages, frames) {
 const overlaps = (a, b) => a.startFrame < b.startFrame + b.frames && b.startFrame < a.startFrame + a.frames;
 
 /**
- * { parts, notes, clip, words, map }: what the video will draw for `effects` (stored effects of the draft, or with a
- * candidate added). input = { doc, clock, pkg, settings, headTopY, pageData (by asset id, fx.page.model.js) }.
+ * { parts, notes, clip, words, map, place }: what the video will draw for `effects` (stored effects of the draft, or with a
+ * candidate added). input = { doc, clock, pkg, settings, place (his, in the finished video, and place.stamped: with a stamp in it), pageData (by asset id, fx.page.model.js) }.
  * engine = { planFootage(input, registry), effects } from core/plan.js and core/effects.js.
  */
-export function previewPlan(engine, { doc, clock, pkg, settings, headTopY = 0, pageData = {}, pageFailed, outlines = {} }, effects) {
+export function previewPlan(engine, { doc, clock, pkg, settings, place: his = null, pageData = {}, pageFailed, outlines = {} }, effects) {
+  const place = (effects.some((e) => e.effect === 'stamp') && his?.stamped) || his;
   const kept = keptWords(doc, clock);
   const words = planWords(doc, kept, pkg);
   const total = clock.end;
@@ -140,17 +138,17 @@ export function previewPlan(engine, { doc, clock, pkg, settings, headTopY = 0, p
   const cuts = takeCuts(kept, clock.pace);
   const layout = layoutOf(pkg, settings, words, total);
   const zooms = settings?.presenter?.jumpZoom ? punchZooms(layout.sceneStarts, cuts, total) : [];
-  const face = faceFrom(headTopY);
+  const head = headFrom(place);
   const cutOut = Boolean(settings?.production?.footageHim);
   const printed = printedOn(effects, pkg, pageData, pageFailed);
   const run = (replaced, aim) => {
     const pages = layout.covers.filter((c) => !replaced.has(c.cardOf)).map(({ startFrame, frames: long }) => ({ startFrame, frames: long }));
     const clip = { frames, presenter: true, cuts: changesOfPicture(cuts, pages, frames), zooms, pages, splits: layout.splits, soundFrames: [], cutOut, ownRoom: ownRoomOf(pkg),
-      ...(face ? { him: face.him } : {}), // what marks and stamps keep off, with the switch on or off
+      ...(head ? { him: head.him } : {}), // what marks and stamps keep off, with the switch on or off
       ...(cutOut ? { outlines } : {}) }; // what goes behind him is laid out from the picture "Play it" found, never a guess
     return { ...engine.planFootage({ clip, words, effects: printed.effects, face: aim, busy: layout.busy }, engine.effects), clip };
   };
-  const eyes = face?.eyes ?? { x: 0.5, y: EYES_BY_DEFAULT };
+  const eyes = { x: 0.5, y: (place?.faceAt ?? CARDS_AT) - EYES_OVER_FACE };
   // as the video: a close-up that brings its own page hides no card
   const onCard = (effect) => PAGES.has(effect.effect) && !ownPage(effect);
   const sceneOf = (part) => printed.effects.find((e) => part.id.split('+').includes(e.id) && onCard(e))?.anchor.sceneId;
@@ -164,8 +162,8 @@ export function previewPlan(engine, { doc, clock, pkg, settings, headTopY = 0, p
     planned = run(replaced, eyes);
   }
   // an insert card above his head: a zoom from his eyes would push his head into it, so it aims from the crown there
-  const cards = face ? doc.inserts.map((x) => insertSpan(doc, clock, x)).filter(Boolean).map((s) => range(s.from, s.to)) : [];
-  const fromCrown = cards.length ? run(replaced, face.crown) : null;
+  const cards = head ? doc.inserts.map((x) => insertSpan(doc, clock, x)).filter(Boolean).map((s) => range(s.from, s.to)) : [];
+  const fromCrown = cards.length ? run(replaced, head.crown) : null;
   const parts = planned.parts.map((part) => {
     const high = cards.some((c) => overlaps(part, c)) ? fromCrown.parts.find((p) => p.id === part.id) : null;
     const aimed = high ? { ...part, scene: { ...part.scene, camera: high.scene.camera } } : part;
@@ -173,7 +171,7 @@ export function previewPlan(engine, { doc, clock, pkg, settings, headTopY = 0, p
   });
   const notes = planned.notes.map((n) => why.find((w) => w.id === n.id) ?? n)
     .map((n) => (!n.drawn && printed.blocked.has(n.id) ? { ...n, message: printed.blocked.get(n.id) } : n));
-  return { parts, notes, clip: planned.clip, words, map: timeMap(doc, clock) };
+  return { parts, notes, clip: planned.clip, words, map: timeMap(doc, clock), place };
 }
 
 /** The kept word nearest to a video frame (for "Use that place"). */

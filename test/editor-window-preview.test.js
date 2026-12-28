@@ -64,7 +64,9 @@ test('window preview: the window joined from the original takes, rendered from a
   assert.equal(r.override.kind, 'presenter_video');
   assert.equal(f.db.get('SELECT COUNT(*) AS n FROM assets WHERE path = ?', r.presenterOverride.path).n, 0);
   assert.deepEqual(r.packageHint.scenes.map((s) => [s.id, s.narration]), [['ctx', 'July 18 ko test mein ye hua. Aur kisi ko pata nahi chala.']]);
-  assert.deepEqual(r.sceneRange, { from: 0, to: 0 });
+  const { whole, ...range } = r.sceneRange;
+  assert.deepEqual(range, { from: 0, to: 0 });
+  assert.deepEqual(whole.scenes.map((s) => s.id), currentVersion(f.db, f.item.id).package.scenes.map((s) => s.id), 'his place hangs on the whole video');
   assert.equal(r.preview, true);
   const meta = parseJson(r.presenterOverride.meta_json, {});
   assert.equal(meta.joinedFrom.engine, 'lines');

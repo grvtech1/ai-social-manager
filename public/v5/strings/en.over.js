@@ -52,9 +52,16 @@ export const OVER = Object.freeze({
   earlier: 'Start it earlier',
   where: 'Where it stands',
   places: Object.freeze({ full: 'Fills the picture', above: 'Above, you below', print: 'A print beside you' }),
+  // a file too tall for the half above him: which place suits it, and what it does there (over.shape.js fillAbove)
+  tall: Object.freeze({
+    goes: 'This picture is tall: "Fills the picture" shows it best. Above you it goes slowly from its top to its end.',
+    top: 'This picture is tall: "Fills the picture" shows it best. Above you only its top is seen, for these words are too short for all of it.',
+    small: 'This file is tall: "Fills the picture" shows it best. Above you it is small.',
+  }),
   made: 'Made with AI, so the video shows "AI-generated" on it.',
   mute: 'Your voice goes on. The sound of the clip is off.',
   grows: 'Your voice goes on. The picture grows very slowly.',
+  goes: 'Your voice goes on. The picture goes down once.',
   // why the player does not show the clip (over.stage.js)
   troubles: Object.freeze({
     still: 'This browser cannot play this clip, so you see one picture of it here. In the video it moves.',

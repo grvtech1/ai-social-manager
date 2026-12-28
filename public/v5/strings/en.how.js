@@ -17,6 +17,7 @@ export const HOW = Object.freeze({
   }),
   stand: Object.freeze({
     title: 'Where you stand', label: 'Move yourself lower or higher', lower: 'Lower', higher: 'Higher',
+    filmed: 'On the whole screen you stay as you filmed yourself. This moves you on half the screen.',
     top: 'On the whole screen you cannot go higher than you were filmed.',
     studio: 'In the studio the app finds your face and places you on the whole screen.',
   }),
