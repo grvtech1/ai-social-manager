@@ -9,12 +9,11 @@ const HALF = /^ast_\w+(?:\.converting)?\.part\.[a-z0-9]+$/;
 /** Where the upload `id` is written; `ext` with its dot. */
 export const partPath = (id, ext) => path.join(paths.uploads, `${id}.part${ext}`);
 
-/** At the start of the app, before it takes an upload: removes the half files. Never one that a row names. Returns how many. */
+/** At the start of the app, before it takes an upload: removes the half files, never one that a row names. Returns how many; one that is held goes at the next start. */
 export function removeHalfUploads(db) {
   if (!fs.existsSync(paths.uploads)) return 0;
-  const half = fs.readdirSync(paths.uploads).filter((name) => HALF.test(name))
+  return fs.readdirSync(paths.uploads).filter((name) => HALF.test(name))
     .map((name) => path.join(paths.uploads, name))
-    .filter((file) => !db.get('SELECT 1 FROM assets WHERE path = ?', file));
-  for (const file of half) fs.rmSync(file, { force: true });
-  return half.length;
+    .filter((file) => !db.get('SELECT 1 FROM assets WHERE path = ?', file))
+    .filter((file) => { try { fs.rmSync(file, { force: true }); return true; } catch { return false; } }).length;
 }

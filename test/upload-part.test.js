@@ -71,6 +71,17 @@ test('the start of the app removes half uploads, and never a file with a row or 
   assert.equal(removeHalfUploads(db), 0, 'no uploads folder yet');
 });
 
+test('a half file that Windows holds does not stop the start of the app: it goes the next time', (t) => {
+  const { db } = app(t);
+  for (const name of ['ast_held.part.mp4', 'ast_free.part.mp4']) fs.writeFileSync(path.join(paths.uploads, name), 'made up');
+  const real = fs.rmSync;
+  const held = t.mock.method(fs, 'rmSync', (file, opts) => { if (String(file).includes('ast_held')) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return real(file, opts); });
+  assert.equal(removeHalfUploads(db), 1);
+  held.mock.restore();
+  assert.deepEqual(kept(), ['ast_held.part.mp4']);
+  assert.equal(removeHalfUploads(db), 1);
+});
+
 test('a backup made while an upload is on its way does not hold the half file', async (t) => {
   const { db } = app(t);
   for (const name of ['ast_half.part.mp4', 'ast_whole.jpg']) fs.writeFileSync(path.join(paths.uploads, name), 'made up');
