@@ -65,7 +65,7 @@ export function needsOf(state, { now, timeZone }) {
   if (jobs.status === 'failed' || unread.length) return is(jobs.status === 'failed' ? S.board.unread : N.unread);
   if (!board || !health.data || !ops.data) return is(S.loading);
   const look = doctor.filter((r) => r.status === 'amber');
-  const last = backups?.rows.length ? fill(N.lastBackup, { when: whenText(backups.rows[0].at, timeZone) || S.unknown }) : '';
+  const last = backups?.rows.length ? `${fill(N.lastBackup, { when: whenText(backups.rows[0].at, timeZone) || S.unknown })} ${backups.last?.note ?? ''}`.trim() : '';
   if (held) return is(`${held} ${last}`.trim(), null, SAFETY);
   const fine = look.length ? `${N.notBroken} ${plural(look.length, S.health.checks, { list: labels(look) })}` : doctor.length ? N.fine : N.notBroken;
   return is(`${fine} ${last}`.trim(), look.length ? 'health' : null);

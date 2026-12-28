@@ -8,7 +8,7 @@
 //   - the words of an error come from its code, never from the app's own sentence; a failure never says "nothing changed" unless it is the app's refusal.
 // Pure: no DOM, no network, no timers.
 import { operations as S } from '../../strings/en.operations.js';
-import { fill, plural, whenText, sizeText, isObject, countOf, plainProblem } from './ops.text.model.js';
+import { fill, plural, whenText, sizeText, isObject, countOf, plainProblem, plainLine } from './ops.text.model.js';
 import { ROLE_KEYS, SLOTS, canRetry, canCancel, packOf, typedPackOf } from './ops.read.model.js';
 import { stopPlan, jobName } from './ops.stop.model.js';
 import { linksPlan, scriptsPlan, weekPlan } from './ops.routines.model.js';
@@ -159,7 +159,7 @@ export function backupSummary(result) {
   const v = isObject(r.vault) ? r.vault : null;
   const copied = v && countOf(v.newUploads) !== null && countOf(v.uploads) !== null ? plural(v.newUploads, S.backups.said.vaultNew, { total: v.uploads }) : '';
   const failed = typeof r.vaultError === 'string' && r.vaultError ? S.backups.said.vaultFailed : '';
-  return [base, copied, failed].filter(Boolean).join(' ');
+  return [base, plainLine(r.note), copied, failed].filter(Boolean).join(' ');
 }
 
 const PRUNED = new Map(Object.entries(S.cleanup.parts));

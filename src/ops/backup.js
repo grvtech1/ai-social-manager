@@ -3,6 +3,7 @@
 // are tied to this Windows account — reconnect accounts after restoring elsewhere).
 // With a backup folder set (his Google Drive: src/ops/vault.js keeps each upload there once), the copy on this
 // laptop holds the database only (backup-<time>-db.tar.gz): full archives of every take had filled the disk.
+// A backup keeps the app's floor (MIN_FREE_BYTES stay free): when his videos do not fit it holds the database and the small files, and says so.
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
@@ -10,8 +11,9 @@ import { paths } from '../config.js';
 import { snapshotDatabase } from '../db/snapshot.js';
 import { runBinary } from '../media/ffmpeg.js';
 import { invalid, MissingRequirementError, notFound } from '../core/errors.js';
-import { nowIso, safeFilename, sha256File } from '../core/util.js';
+import { nowIso, parseJson, safeFilename, sha256File } from '../core/util.js';
 import { runPowerShell, psQuote } from '../core/powershell.js';
+import { MIN_FREE_BYTES } from './prune.js';
 import { lockDownRestored } from './after-restore.js';
 
 const TAR = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
@@ -47,7 +49,10 @@ function assetMap(dir, snapshot) {
 // kept elsewhere (Home → Meri videos), and the frames made from them.
 const LEFT_OUT = new Set(['stock', 'my-videos']);
 export const keptUpload = (src) => !LEFT_OUT.has(relativeUpload(src)?.split('/')[0]);
-// The laptop copy when the uploads are kept in the backup folder's vault: the database alone.
+// What makes a backup big: his takes and every other video file.
+const VIDEO_FILE = /\.(?:mp4|m4v|mov|webm|mkv|avi)$/i;
+const withoutVideos = (src) => keptUpload(src) && !VIDEO_FILE.test(src);
+// A copy without his recordings: the database alone when the uploads are kept in the backup folder's vault, with the small files when the videos did not fit.
 const DB_ONLY = /-db\.tar\.gz$/;
 const tarPack = (file, dir) => runBinary(TAR, ['-czf', file, '-C', dir, '.'], { timeoutMs: 10 * 60_000 });
 
@@ -62,22 +67,37 @@ function bytesIn(dir, keep = () => true) {
   return total;
 }
 
-// A backup needs room for its staging copy and the archive. Refusing up front beats a half-written
-// archive (11 Oct: tar.exe "Write error" on a full disk).
-function assertBackupSpace(statfs, withUploads) {
-  let free, data;
+const inGb = (bytes, round) => `${(round(bytes / 1e8) / 10).toFixed(1)} GB`;
+
+/**
+ * What this backup can hold while MIN_FREE_BYTES stay free on the disk: { keep: which uploads, note: said when his videos stay out }. Its
+ * staging copy and the archive (then the copy its check unpacks) stand on the disk together. When not even the small one fits it is
+ * refused up front, which beats a half-written archive (11 Oct: tar.exe "Write error" on a full disk).
+ */
+function whatFits(statfs, uploads) {
+  const choices = uploads ? [keptUpload, withoutVideos] : [null];
+  let free, needs;
   try {
     const s = statfs(paths.backups);
     free = Number(s.bavail) * Number(s.bsize);
-    data = (fs.existsSync(paths.db) ? fs.statSync(paths.db).size : 0) + (withUploads && fs.existsSync(paths.uploads) ? bytesIn(paths.uploads, keptUpload) : 0);
+    const db = fs.existsSync(paths.db) ? fs.statSync(paths.db).size : 0;
+    needs = choices.map((keep) => 2 * (db + (keep && fs.existsSync(paths.uploads) ? bytesIn(paths.uploads, keep) : 0)) + MIN_FREE_BYTES);
   } catch {
-    return; // this check only advises: if the disk or a file cannot be measured, carry on
+    return { keep: choices[0], note: '' }; // this check only advises: if the disk or a file cannot be measured, carry on
   }
-  const need = 2 * data + 200e6;
-  if (Number.isFinite(free) && free < need) {
-    throw new MissingRequirementError(`Not enough free disk for a backup (${(free / 1e9).toFixed(1)} GB free, about ${(need / 1e9).toFixed(1)} GB needed)`,
-      `Free some space, or keep fewer backups in Setup (each one is about ${(data / 1e9).toFixed(1)} GB). Your earlier backups are untouched.`);
+  const fits = needs.findIndex((need) => !(free < need));
+  if (fits < 0) {
+    throw new MissingRequirementError(`Not enough free disk for a backup (${inGb(free, Math.floor)} free, about ${inGb(needs.at(-1), Math.ceil)} needed)`,
+      `Free some space, or keep fewer backups in Setup. The app leaves ${inGb(MIN_FREE_BYTES, Math.round)} of the disk free. Your earlier backups are untouched.`);
   }
+  return { keep: choices[fits], note: fits ? `Saved without your videos: ${inGb(free, Math.floor)} free, ${inGb(needs[0], Math.ceil)} needed.` : '' };
+}
+
+/** What the archive says it holds; `uploadsKept: false`: a restore leaves the uploads on this laptop where they are. */
+function holding(uploads, note) {
+  if (!uploads) return { contains: ['app.db'], uploadsKept: false, uploadsAt: 'the backup folder\'s vault (Setup → Advanced)' };
+  if (note) return { contains: ['app.db', 'uploads/ (without the videos)'], uploadsKept: false, uploadsAt: 'this laptop', withoutVideos: true };
+  return { contains: ['app.db', 'uploads/'] };
 }
 
 // ---- Offsite copy path validation (Fix 2) ----
@@ -122,18 +142,20 @@ export async function validateCopyToDir(dir, { getDriveType = defaultGetDriveTyp
 
 /**
  * A backup on this laptop. `uploads: false` (his uploads are kept in the backup folder's vault) writes the database
- * alone as backup-<time>-db.tar.gz. The newest `keep` of each kind are kept: a database-only backup never prunes a
- * full one (deleting those is his call, Operations → Backups).
+ * alone as backup-<time>-db.tar.gz. When his videos do not fit (whatFits), the small files go with it under the same kind of name,
+ * and `note` says so. The newest `keep` of each kind are kept: a backup without his recordings never prunes a full one
+ * (deleting those is his call, Operations → Backups).
  */
 export async function createBackup(db, { keep = 10, uploads = true, pack = tarPack, statfs = fs.statfsSync } = {}) {
   fs.mkdirSync(paths.backups, { recursive: true });
   // A crash during an earlier backup can leave a .part archive: never a usable backup.
   for (const f of fs.readdirSync(paths.backups).filter((n) => /^backup-.*\.tar\.gz\.part$/.test(n))) fs.rmSync(path.join(paths.backups, f), { force: true });
-  assertBackupSpace(statfs, uploads);
+  const { keep: goesIn, note } = whatFits(statfs, uploads);
+  const whole = uploads && !note;
   const stamp = nowIso().replace(/[:.]/g, '-');
   const staging = path.join(paths.tmp, `backup-${stamp}`);
   const snapshot = path.join(staging, 'app.db');
-  const file = path.join(paths.backups, `backup-${stamp}${uploads ? '' : '-db'}.tar.gz`);
+  const file = path.join(paths.backups, `backup-${stamp}${whole ? '' : '-db'}.tar.gz`);
   // Written as .part and renamed when complete: a failed archive is never listed, restored, or
   // counted by the pruning below (which would otherwise remove a good backup in its place).
   const part = `${file}.part`;
@@ -142,20 +164,20 @@ export async function createBackup(db, { keep = 10, uploads = true, pack = tarPa
     // The database first: an upload added meanwhile is only an extra file. One deleted in between fails the restore drill, so that
     // archive is not trusted and the older backups stay.
     await snapshotDatabase(db, snapshot);
-    if (uploads && fs.existsSync(paths.uploads)) fs.cpSync(paths.uploads, path.join(staging, 'uploads'), { recursive: true, filter: keptUpload });
+    if (goesIn && fs.existsSync(paths.uploads)) fs.cpSync(paths.uploads, path.join(staging, 'uploads'), { recursive: true, filter: goesIn });
     const savedDb = new DatabaseSync(snapshot, { readOnly: true });
     let rows;
     try { rows = savedDb.prepare('SELECT id, path, origin, sha256 FROM assets').all(); } finally { savedDb.close(); }
     const assets = {};
     for (const a of rows) {
       const relative = relativeUpload(a.path);
-      // A database-only backup hashes the uploads as they are on this laptop (the vault checks its own copies).
-      const copy = relative ? (uploads ? path.join(staging, 'uploads', relative) : path.join(paths.uploads, relative)) : null;
+      // A backup without his recordings hashes the uploads as they are on this laptop (the vault checks its own copies).
+      const copy = relative ? (whole ? path.join(staging, 'uploads', relative) : path.join(paths.uploads, relative)) : null;
       assets[a.id] = { relative, cache: a.origin === 'pexels' && relative?.startsWith('stock/'),
         sha256: a.sha256 || (copy && fs.existsSync(copy) && fs.statSync(copy).isFile() ? await sha256File(copy) : null) };
     }
     fs.writeFileSync(path.join(staging, 'backup.json'), JSON.stringify({ version: 2, uploadsRoot: paths.uploads, assets, createdAt: nowIso(),
-      ...(uploads ? { contains: ['app.db', 'uploads/'] } : { contains: ['app.db'], uploadsKept: false, uploadsAt: 'the backup folder\'s vault (Setup → Advanced)' }),
+      ...holding(uploads, note),
       excludes: ['media/ (re-render)', 'exports/ (re-export)', 'secrets/ (reconnect)', 'uploads/stock/ (re-download)', 'uploads/my-videos/ (your own copies)'], app: 'ai-social-manager' }, null, 2));
     await pack(part, staging);
     fs.renameSync(part, file);
@@ -167,7 +189,7 @@ export async function createBackup(db, { keep = 10, uploads = true, pack = tarPa
   }
   // Pruning happens only after a successful restore drill (see pruneBackups): if the drill
   // fails the new archive is kept for inspection and the older ones survive intact.
-  return { file, size: fs.statSync(file).size, databaseOnly: !uploads };
+  return { file, size: fs.statSync(file).size, databaseOnly: !whole, ...(note ? { note } : {}) };
 }
 
 /**
@@ -197,18 +219,19 @@ export function listBackups() {
 }
 
 /**
- * The outcome of the most recently completed ops.backup job: { ok, at } on success or
+ * The outcome of the most recently completed ops.backup job: { ok, at } on success (with `note` when his videos did not fit) or
  * { ok: false, problem, at } on failure.  Returns null when no backup job has ever finished.
  * Reads only finished jobs (succeeded / failed) so an in-progress backup is not reported.
  * A failed backup is NEVER reported as ok=true.
  */
 export function lastBackupOutcome(db) {
   const job = db.get(
-    "SELECT status, last_error, finished_at, updated_at FROM jobs WHERE type = 'ops.backup' AND status IN ('succeeded', 'failed') ORDER BY updated_at DESC, rowid DESC LIMIT 1",
+    "SELECT status, last_error, result_json, finished_at, updated_at FROM jobs WHERE type = 'ops.backup' AND status IN ('succeeded', 'failed') ORDER BY updated_at DESC, rowid DESC LIMIT 1",
   );
   if (!job) return null;
   const at = job.finished_at ?? job.updated_at;
-  if (job.status === 'succeeded') return { ok: true, at };
+  const note = parseJson(job.result_json, null)?.note;
+  if (job.status === 'succeeded') return { ok: true, at, ...(note ? { note } : {}) };
   return { ok: false, problem: job.last_error ?? 'Backup failed', at };
 }
 
@@ -241,7 +264,7 @@ export function foreignSchema(snapshot) {
  * What an unpacked backup holds and whether it can be used: SQLite's integrity check on its
  * database, row counts, and the uploads its database names that are missing from it (stock
  * clips are left out of backups on purpose and are not counted). A database-only backup keeps
- * the uploads on this laptop: those must be here (the vault in the backup folder has them all).
+ * the uploads on this laptop: those must be here (the vault in the backup folder has them all), or in it (the small files).
  * A database with a view or trigger is refused before any of it is read.
  */
 async function inspectUnpacked(dir) {
@@ -249,24 +272,28 @@ async function inspectUnpacked(dir) {
   if (!fs.existsSync(dbFile)) return { ok: false, damaged: true, problem: 'This backup has no database' };
   let snapshot;
   try {
-    const databaseOnly = readManifest(dir).uploadsKept === false;
+    const manifest = readManifest(dir);
+    const databaseOnly = manifest.uploadsKept === false;
+    const noVideos = databaseOnly && manifest.withoutVideos === true;
     snapshot = new DatabaseSync(dbFile, { readOnly: true });
     const foreign = foreignSchema(snapshot);
     if (foreign.length) return { ok: false, damaged: true, problem: `This backup's database holds what this app never makes (${foreign.slice(0, 3).join(', ')}): it is not restored` };
     const integrity = snapshot.prepare('PRAGMA integrity_check').all().map((r) => Object.values(r)[0]).join('; ');
     const count = (table) => snapshot.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
     const holds = { contentItems: count('content_items'), versions: count('content_versions'), assets: count('assets'), posts: count('posts') };
-    const uploadsDir = databaseOnly ? paths.uploads : path.join(dir, 'uploads');
+    const places = [...(databaseOnly ? [paths.uploads] : []), ...(databaseOnly && !noVideos ? [] : [path.join(dir, 'uploads')])];
     let missingUploads = 0, changedUploads = 0;
     for (const a of assetMap(dir, snapshot)) {
       if (a.cache) continue;
-      const file = a.relative ? path.join(uploadsDir, a.relative) : null;
-      if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) { missingUploads++; continue; }
+      const file = a.relative ? places.map((place) => path.join(place, a.relative)).find((f) => fs.existsSync(f) && fs.statSync(f).isFile()) : null;
+      if (!file) { missingUploads++; continue; }
       // The live uploads are not part of a database-only backup: they are not hashed against it.
       if (!databaseOnly && a.sha256 && await sha256File(file) !== a.sha256) changedUploads++;
     }
     const damaged = integrity !== 'ok';
-    const missingText = databaseOnly
+    const missingText = noVideos
+      ? `${missingUploads} video${missingUploads === 1 ? '' : 's'} this backup was saved without ${missingUploads === 1 ? 'is' : 'are'} not on this laptop any more. Choose another backup`
+      : databaseOnly
       ? `${missingUploads} upload${missingUploads === 1 ? '' : 's'} this database-only backup names ${missingUploads === 1 ? 'is' : 'are'} not on this laptop: restore from the vault in your backup folder instead (it has them)`
       : `${missingUploads} upload${missingUploads === 1 ? ' is' : 's are'} missing or unresolved`;
     const problem = damaged ? `The database is damaged (${integrity.slice(0, 200)})` : missingUploads ? missingText : changedUploads ? `${changedUploads} upload(s) failed their file hash check` : null;
@@ -344,7 +371,7 @@ export async function applyRestoreAtBoot(log) {
 
 /**
  * Called at boot. Keeps the current database as app.db.pre-restore-<time> (and the current uploads as
- * uploads.pre-restore-<time>; a database-only backup leaves the uploads where they are).
+ * uploads.pre-restore-<time>; a database-only backup leaves the uploads where they are and puts back the small files it holds).
  */
 export async function applyPendingRestore(log) {
   if (!fs.existsSync(paths.restoreMarker)) return null;
@@ -374,10 +401,9 @@ export async function applyPendingRestore(log) {
   try {
     // Prepare all bytes before moving the current installation. A copy failure changes nothing.
     fs.copyFileSync(path.join(marker.staging, 'app.db'), readyDb);
-    if (!keepUploads) {
-      fs.mkdirSync(readyUploads);
-      if (fs.existsSync(path.join(marker.staging, 'uploads'))) fs.cpSync(path.join(marker.staging, 'uploads'), readyUploads, { recursive: true });
-    }
+    if (!keepUploads) fs.mkdirSync(readyUploads);
+    // Into uploads that stay only what is gone from there: nothing on this laptop is written over.
+    if (fs.existsSync(path.join(marker.staging, 'uploads'))) fs.cpSync(path.join(marker.staging, 'uploads'), keepUploads ? paths.uploads : readyUploads, { recursive: true, force: !keepUploads });
     for (const suffix of ['', '-wal', '-shm']) {
       const f = `${paths.db}${suffix}`;
       if (fs.existsSync(f)) { fs.renameSync(f, `${paths.db}.pre-restore-${stamp}${suffix}`); movedDb.push(suffix); }

@@ -30,6 +30,7 @@ function backupLine(list, timeZone) {
 
 function lastLine(last, timeZone) {
   if (!last) return '';
+  if (last.ok && last.note) return html`<p class="ops-msg" role="status" data-tone="info" data-kind="last-backup">${last.note} ${S.backups.makeRoom}</p>`;
   const text = last.ok ? fill(S.backups.lastOk, { when: whenText(last.at, timeZone) || S.unknown }) : `${S.backups.lastFailed} ${last.problem}`.trim();
   return html`<p class="ops-msg" role="${last.ok ? 'status' : 'alert'}" data-tone="${last.ok ? 'ok' : 'error'}" data-kind="last-backup">${text}</p>`;
 }
@@ -47,7 +48,7 @@ export function backupsView(state, ctx) {
   const follow = state.follow.backups;
   return partRow('backups', {
     ...base, action,
-    line: html`${lineView('backups', backupLine(list, timeZone))}${follow || (list?.last?.ok && list.rows.length) ? '' : lastLine(list?.last, timeZone)}`, // the one he just started says how it went itself, and one that went well is the newest in the line above
+    line: html`${lineView('backups', backupLine(list, timeZone))}${follow || (list?.last?.ok && !list.last.note && list.rows.length) ? '' : lastLine(list?.last, timeZone)}`, // the one he just started says how it went itself, and one that went well is the newest in the line above
     said: html`${sayLine(followWords('backups', follow))}${base.said}`,
     body: html`${rows}${list ? unreadableLine(list.unreadable) : ''}${rows && !phone ? sub(S.backups.help) : ''}${sub(S.backups.sub)}`,
   });
