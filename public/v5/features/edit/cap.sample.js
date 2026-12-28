@@ -44,10 +44,14 @@ export function captionSpot(pkg, settings, face = null) {
 /** These lines at their place: as the video puts them, or where a caller already knows it (the Captions screen: { x, bottom }). */
 const standing = (spot, lines, { look, measure, marginV }) => spot.place?.({ lines: lines.map(textOf), size: look.size, measure, marginV }) ?? { x: spot.x, bottom: spot.bottom, size: look.size };
 
-/** One caption: words [{ text }], `on` = the word being said, look = captionStyle(), spot = captionSpot(), marginV: as there. */
-export function captionSvg({ words, on = 0, look, spot, marginV, measure = roughWidth }) {
+/**
+ * One caption: words [{ text }], `on` = the word being said, look = captionStyle(), spot = captionSpot(), marginV: as there. counts: how many words stand on each line,
+ * where the caller knows the video's own lines (the Captions screen).
+ */
+export function captionSvg({ words, counts = null, on = 0, look, spot, marginV, measure = roughWidth }) {
   const all = words.map((w, n) => ({ text: w.text, n }));
-  const lines = linesOf(all, (text) => measure(text, look.size), spot.room);
+  const from = (i) => counts.slice(0, i).reduce((sum, n) => sum + n, 0);
+  const lines = counts ? counts.map((n, i) => all.slice(from(i), from(i) + n)) : linesOf(all, (text) => measure(text, look.size), spot.room);
   const { x: middle, bottom, size } = standing(spot, lines, { look, measure, marginV });
   const em = size * EM;
   const wide = (text) => measure(text, em) + text.length * CAPTION_SPACING;
