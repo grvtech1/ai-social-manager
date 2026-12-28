@@ -1,8 +1,9 @@
 // Changes he made in Edit and did not take into the video ("Next: Check"): they wait in his draft, and the video he looks at is without them.
 // approve() (store.js), the auto-publish rules, Telegram and the lists ask here. Read only. A draft without a change of his follows every new
-// version by itself (draft-follow.js), so it never waits.
+// version by itself (draft-follow.js), so it never waits. Nor does one behind a finished file made outside the app: no change in Edit can go into that.
 import { AppError } from '../core/errors.js';
 import { canonicalJson, parseJson } from '../core/util.js';
+import { finishedReelOf } from './finished-reel.js';
 
 const NOT_IN_IT = 'Your last changes in Edit are not in this video.';
 export const EDIT_WAITS = `${NOT_IN_IT} Approve it as it is?`;
@@ -16,15 +17,15 @@ function isChanged({ project_json: draft, base_json: base }) {
 
 /** { rev } of the draft with changes that are not in his version, or null. */
 export function waitingEdit(db, contentId) {
-  const row = db.get('SELECT rev, project_json, base_json FROM edit_drafts WHERE content_id = ?', contentId);
-  return row && isChanged(row) ? { rev: row.rev } : null;
+  const row = db.get('SELECT d.rev, d.project_json, d.base_json, c.current_version_id FROM edit_drafts d JOIN content_items c ON c.id = d.content_id WHERE d.content_id = ?', contentId);
+  return row && isChanged(row) && !finishedReelOf(db, row.current_version_id) ? { rev: row.rev } : null;
 }
 
 /** The videos that wait for his check with such a draft -> Set of content ids. One query for the whole list. */
 export function editsWaiting(db) {
-  const rows = db.all(`SELECT d.content_id, d.project_json, d.base_json FROM edit_drafts d JOIN content_items c ON c.id = d.content_id
+  const rows = db.all(`SELECT d.content_id, d.project_json, d.base_json, c.current_version_id FROM edit_drafts d JOIN content_items c ON c.id = d.content_id
     WHERE c.state = 'review_required' AND d.project_json <> d.base_json`);
-  return new Set(rows.filter(isChanged).map((r) => r.content_id));
+  return new Set(rows.filter((r) => isChanged(r) && !finishedReelOf(db, r.current_version_id)).map((r) => r.content_id));
 }
 
 /** The question before an approval, once for each state of the draft: `answered` = the rev of the draft he said "as it is" to. */

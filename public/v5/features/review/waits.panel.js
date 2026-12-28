@@ -36,8 +36,9 @@ export function mountWaits(slot, { detail, approved, api, reload, blocked = () =
     show({ busy: true, asks: null, error: '' }, '[data-waits="go"]');
     onBusy(true);
     try {
-      const { auto } = confirmed ? {} : warnings(detail, await readSettings(api), 'render');
-      if (auto) { show({ busy: false, asks: [REMAKE[auto]] }, '[data-waits="no"]'); return; } // never the yes: a second Enter must not start it
+      const { paid, auto } = confirmed ? {} : warnings(detail, await readSettings(api), 'render');
+      const asks = [paid && REMAKE.paid, auto && REMAKE[auto]].filter(Boolean);
+      if (asks.length) { show({ busy: false, asks }, '[data-waits="no"]'); return; } // never the yes: a second Enter must not start it
       if (!alive) return;
       await makeFromEdit(api, id, detail.editWaits.rev);
       await reload();

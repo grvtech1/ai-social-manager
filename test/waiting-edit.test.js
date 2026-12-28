@@ -4,8 +4,9 @@ import { fakeRenderAndQc, settingsFor } from './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { paths } from '../src/config.js';
+import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { addVersion, currentVersion, getItem, listContent } from '../src/content/store.js';
-import { waitingEdit } from '../src/content/waiting-edit.js';
+import { editsWaiting, waitingEdit } from '../src/content/waiting-edit.js';
 import { maybeAutoApprove } from '../src/jobs/handlers.js';
 import { createTelegramService } from '../src/notify/telegram.js';
 import { registerContent } from '../src/web/api-content.js';
@@ -130,4 +131,15 @@ test('Approve in the chat on his phone answers with the sentence, approves nothi
   await t.data('POST', '/editor/undo', { rev: draft.rev });
   await press();
   assert.equal(t.state(), 'approved', 'the same button works once nothing waits');
+});
+
+test('a finished file made outside the app holds no change of his from Edit: nothing asks, and nothing offers to make it again', async () => {
+  const f = fixture();
+  commandEditorDraft(f.db, f.item.id, getEditorDraft(f.db, f.item.id).rev, MUSIC);
+  assert.ok(waitingEdit(f.db, f.item.id));
+  const reel = addVersion(f.db, f.item.id, currentVersion(f.db, f.item.id).package, { createdBy: 'import' });
+  await fakeRenderAndQc(f.db, f.item.id, reel.id, { qcResult: 'pass', checks: CHECKS });
+  f.db.run('UPDATE renders SET timings_json = ? WHERE version_id = ?', JSON.stringify({ imported: { by: 'import' } }), reel.id);
+  assert.equal(waitingEdit(f.db, f.item.id), null);
+  assert.equal(editsWaiting(f.db).has(f.item.id), false);
 });

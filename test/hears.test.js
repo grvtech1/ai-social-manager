@@ -86,3 +86,22 @@ test('nothing waits when no file is heard, when the hearing is over, or when its
   assert.equal(hearings(v.db, [v.id]).size, 0);
   assert.equal(hearsFor(v.db, v.settings, v.id, currentVersion(v.db, v.id), null), null);
 });
+
+test('a new file has its words, and the app still looks for missed speech or makes the edit: the video waits until the job is over', () => {
+  const v = video();
+  const job = hear(v, { chain: true, only: [v.takeId] }); // its words are saved already
+  for (const step of ['hear', 'edit']) {
+    running(v, job, { step });
+    assert.deepEqual([says(v), inList(v)], ['The app makes your edit again now.', 'The app makes your edit again now.'], step);
+    assert.throws(() => makeVideo(v.db, v.settings, v.id), (err) => err.status === 409, step);
+  }
+  v.db.run("UPDATE jobs SET status = 'failed', finished_at = ? WHERE id = ?", nowIso(), job.id);
+  assert.equal(makingOf(v.db, v.settings, v.id).state, 'notMade');
+});
+
+test('the list promises nothing for a video that is being made without the file', () => {
+  const v = video();
+  assert.equal(makeVideo(v.db, v.settings, v.id).started, true);
+  hear(v);
+  assert.equal(inList(v), null);
+});
