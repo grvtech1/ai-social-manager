@@ -92,6 +92,43 @@ test('what nobody understood after both hearings stands in the words of the take
   assert.equal(metaOf(v, id).transcript.words.filter((w) => w.unheard).length, 1, 'heard again: the old entry is gone with the old words');
 });
 
+test('a take whose new hearing fails keeps its words and its one entry: nothing is heard or marked a second time', async () => {
+  const v = filmed();
+  const id = addFile(v, 'clip-a.mp4', { takeLook: { seconds: 12 } });
+  await tone(v.db.get('SELECT path FROM assets WHERE id = ?', id).path);
+  const asked = [];
+  const run = (hear, more = {}) => transcribeTakes({ db: v.db, secrets: NO_KEYS, settings: v.settings, contentId: v.contentId, localReady: () => true, hear, hearAgain: async () => { asked.push(1); return null; }, ...more });
+  await run(async () => ({ words: [word('namaste', 1, 2), word('phir', 8, 9)], engine: 'faster-whisper-cpu-int8', clock: 'file' }));
+  const first = metaOf(v, id);
+  assert.equal(first.transcript.words.filter((w) => w.unheard).length, 1);
+  await run(async () => { throw new Error('the model stopped'); }, { again: [id] });
+  const { notHeard: _why, ...after } = metaOf(v, id);
+  assert.deepEqual(after, first);
+  assert.equal(asked.length, 1);
+});
+
+test('the app was closed while it was listening: what the first files miss is still found when the job goes on', async () => {
+  const v = filmed();
+  const [a, b] = ['clip-a.mp4', 'clip-b.mp4'].map((name) => addFile(v, name, { takeLook: { seconds: 12 } }));
+  const old = addFile(v, 'older.mp4', { takeLook: { seconds: 12 }, transcript: { source: 'Whisper large-v3 on Kaggle', method: 'asr', clock: 'file', words: FIRST } });
+  for (const id of [a, b, old]) await tone(v.db.get('SELECT path FROM assets WHERE id = ?', id).path);
+  const asked = [];
+  const run = (hear) => transcribeTakes({ db: v.db, secrets: NO_KEYS, settings: v.settings, contentId: v.contentId, localReady: () => true, hear, hearAgain: async ({ take }) => { asked.push(take.original_name); return null; } });
+  const said = async () => ({ words: [word('namaste', 1, 2), word('phir', 8, 9)], engine: 'faster-whisper-cpu-int8', clock: 'file' });
+  const closed = Object.assign(new Error('the app is closing'), { code: 'ENOSPC' }); // a fault that ends the job at once, as closing the app does
+  await assert.rejects(run(async (args) => { if (args.take.id === b) throw closed; return said(); }));
+  assert.deepEqual(asked, [], 'the second hearing comes after the first one of every file');
+  const done = await run(said);
+  assert.deepEqual(asked, ['clip-a.mp4', 'clip-b.mp4']);
+  assert.deepEqual([a, b].map((id) => metaOf(v, id).transcript.words.filter((w) => w.unheard).length), [1, 1]);
+  assert.deepEqual(done.unheard.map((u) => u.take), ['clip-a.mp4', 'clip-b.mp4']);
+  assert.deepEqual(metaOf(v, old).transcript.words, FIRST, 'words from before are not touched: his edit may stand on them');
+  // Closed after the last file was heard: nothing is left to hear, and the holes are still looked for.
+  v.db.run("UPDATE assets SET meta_json = json_set(meta_json, '$.unheard', NULL, '$.transcript.words', json(?)) WHERE id = ?", JSON.stringify((await said()).words), b);
+  assert.deepEqual((await run(async () => { throw new Error('nothing to hear'); })).unheard.map((u) => u.take), ['clip-b.mp4']);
+  assert.equal(metaOf(v, b).transcript.words.filter((w) => w.unheard).length, 1);
+});
+
 test('a take that Kaggle heard is heard again here too, and the times measured from its sound stay beside their words', async () => {
   const v = filmed({});
   const id = addFile(v, 'clip-a.mp4');

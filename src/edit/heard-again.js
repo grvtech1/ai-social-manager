@@ -99,12 +99,13 @@ export function withHeardAgain(pairs, parts, found, levels) {
 
 /**
  * A take's words with an entry (unheard.js) for each stretch nobody understood, in its place. A word that was stretched over
- * it keeps the end that has his sound. Without a long enough stretch the same list.
+ * it keeps the end that has his sound. Entries from before give way. Without a long enough stretch the same list.
  */
 export function withUnheard(pairs, stretches, levels) {
   const entries = stretches.filter((s) => s.to - s.from >= UNHEARD_LINE_SECONDS).map((s) => ({ text: UNHEARD_TEXT, start: s.from, end: s.to, unheard: true }));
-  if (!entries.length) return pairs;
-  const words = pairs.map((p) => {
+  const spoken = pairs.filter((p) => !p.w.unheard);
+  if (!entries.length) return spoken.length === pairs.length ? pairs : spoken;
+  const words = spoken.map((p) => {
     const under = entries.filter((e) => p.w.start < e.end && p.w.end > e.start);
     return under.length ? shrunk(p, ownEnd(p.w, under, levels) ?? ownSound(p.w)[0], under) : p;
   });

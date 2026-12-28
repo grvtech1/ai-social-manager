@@ -81,5 +81,5 @@ export async function unheardSpeech(take, transcript, { levels = takeLevels } = 
   const lv = await levels(take.path, { exclude: take.meta?.exclude ?? [], seconds: take.meta?.takeLook?.seconds ?? null });
   const stretches = unheardStretches(lv, words);
   const seconds = Math.round(stretches.reduce((t, s) => t + (s.to - s.from), 0) * 10) / 10;
-  return { seconds, stretches: stretches.slice(0, 20) };
+  return { seconds, stretches };
 }

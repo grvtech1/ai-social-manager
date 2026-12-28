@@ -105,6 +105,13 @@ test('what nobody understood stands in the words as an entry of its own, from 1.
   assert.equal(withUnheard(first, [{ from: 1.97, to: 2.96 }], voice(12)), first, 'shorter than 1.0 s: the number says it, no line');
 });
 
+test('marked twice it has one entry: the old ones give way to the new', () => {
+  const levels = voice(20);
+  const row = pairs(word('kal', 1, 1.4), word('phir', 18, 18.4));
+  const once = withUnheard(row, [{ from: 2, to: 17 }], levels);
+  assert.deepEqual(withUnheard(once, [{ from: 2, to: 17 }], levels), once);
+});
+
 test('the line of the script made of an entry is known by its words', () => {
   assert.equal(isUnheardLine(sentenceText([{ text: UNHEARD_TEXT }], 0, 0)), true);
   assert.equal(isUnheardLine('It was not understood.'), false);

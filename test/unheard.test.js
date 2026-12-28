@@ -112,6 +112,12 @@ test('unheardSpeech: an entry for what nobody understood is no word: the stretch
   assert.deepEqual(await of([...heard, entry]), before);
 });
 
+test('a long talk with many holes: every one of them is given on', async () => {
+  const holes = Array.from({ length: 25 }, (_, i) => [i * 3 + 1, i * 3 + 2.5]);
+  const { stretches } = await unheardSpeech({ path: 'none.mp4', meta: {} }, { clock: 'file', words: [] }, { levels: async () => levels(80, holes) });
+  assert.equal(stretches.length, 25);
+});
+
 test('transcribeTakes: speech without words is measured and kept with each new transcript; "again" redoes only the takes named', async () => {
   const db = freshDb();
   const settings = settingsFor(db);
