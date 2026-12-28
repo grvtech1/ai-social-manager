@@ -96,7 +96,7 @@ test('a cut over two takes is one step: all or nothing, and one Undo takes both 
     assert.match(bad.body.error.message, /2 of 2/);
     assert.equal((await v.draft()).body.data.rev, rev, 'nothing was written');
     const other = await v.post('commands', { rev, commands: [{ type: 'pace.set', speed: 1.02 }] });
-    assert.match(other.body.error.message, /Only cuts, takes, inserts, effects and speeds/);
+    assert.match(other.body.error.message, /Only cuts, takes, inserts, captions, effects and speeds/);
     assert.equal((await v.post('commands', { rev, commands: Array.from({ length: 13 }, () => commands[0]) })).status >= 400, true, 'at most 12');
 
     const done = (await v.post('commands', { rev, commands })).body.data;

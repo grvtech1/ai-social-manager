@@ -11,10 +11,13 @@ const press = (what, label, { main = false, small = true, mark = '', name = '', 
 /** places: words.model.js morePlaces. */
 export const moreView = (places) => html`<div class="estrip"><div class="esel" role="group" aria-label="${places.name}">${press('more', places.name)}${press('leave', W.leave)}</div></div>`;
 
+/** "8 words corrected"; on a phone "8 corrected", so that both stand in one row with the way to his takes (words.css). */
+const brief = (label) => { const [, n, word, rest] = label.match(/^(\S+ )(words? )(.*)$/); return html`${n}<span class="wd-w">${word}</span>${rest}`; };
+
 /** "8 words corrected" and "5 words to check"; nothing when there is nothing. `open`: 'fixed' while its list is open. */
 export function lineView({ fixed, checks, open = null, done = false }) {
   if (!fixed && !checks && !done) return '';
-  return html`<div class="wd-line"><b>${W.row}</b>${fixed ? html`<button type="button" class="btn sm" data-words="fixed" aria-expanded="${open === 'fixed' ? 'true' : 'false'}">${counted(W.fixed, fixed)}</button>` : ''}${checks ? press('walk', counted(W.toCheck, checks)) : ''}${done ? html`<span class="wd-done" id="e-wd-done" tabindex="-1">${icon('check', { small: true })}${W.done}</span>` : ''}</div>`;
+  return html`<div class="wd-line"><b>${W.row}</b>${fixed ? html`<button type="button" class="btn sm" data-words="fixed" aria-expanded="${open === 'fixed' ? 'true' : 'false'}">${brief(counted(W.fixed, fixed))}</button>` : ''}${checks ? press('walk', brief(counted(W.toCheck, checks))) : ''}${done ? html`<span class="wd-done" id="e-wd-done" tabindex="-1">${icon('check', { small: true })}${W.done}</span>` : ''}</div>`;
 }
 
 /** The list of what the app corrected. rows: [{ n, time, heard, now }]; can: something can be played now. */

@@ -68,6 +68,14 @@ test('his heard words, spelled right', { skip: noBrowser || (!locateFfmpeg() && 
     assert.ok(top <= 300, `his first words stay high in the window: ${top}`);
     assert.equal(await count(page, '.tx .w.ask'), 8, 'dots under the words in doubt');
     await shot('window-1-line');
+    await click(page, '[data-cs="open:captions"]');
+    await page.wait('document.querySelector("#e-cs h2")?.getBoundingClientRect().height > 0');
+    await sleep(600);
+    assert.ok(Math.abs(await js('document.querySelector(".tx .ln .w").getBoundingClientRect().top + scrollY') - top) <= 1, 'beside a panel his words stay where they are');
+    await shot('window-1-panel');
+    await click(page, '[data-cs="open:captions"]');
+    await page.wait('document.querySelector("#e-words .wd-line").getBoundingClientRect().height > 0');
+    await js('scrollTo(0, 0)');
 
     await js('document.querySelector("[data-words=fixed]").focus()');
     await enter();
@@ -143,6 +151,7 @@ test('his heard words, spelled right', { skip: noBrowser || (!locateFfmpeg() && 
     const after = await editor(id);
     assert.deepEqual([after.captionLines.lines.filter((l) => l.mark !== undefined).length, after.heardWords.changed.length, after.heardWords.checks.length], [0, 0, 0], 'nothing is left to say, and nothing is asked again');
     assert.match(await flat('.tx'), /Nimbura app/);
+    await shot('window-0-nothing-to-ask');
     await page.go('#/settings/brand', 'document.querySelector("#word-fixes .checks li")');
     assert.match(await flat('#word-fixes'), /velkari is written Velkary Remove nimbora is written Nimbura Remove/);
     await js('document.querySelector("#word-fixes").scrollIntoView({ block: "center" })');
@@ -192,6 +201,8 @@ test('his heard words, spelled right', { skip: noBrowser || (!locateFfmpeg() && 
     await at(390, 844);
     await open(id);
     await shot('phone-1-line');
+    const [row, tools, way] = await js('["#e-words .wd-line", ".edoc .tools", "#e-takes"].map((s) => document.querySelector(s).getBoundingClientRect()).map((r) => [r.top, r.bottom, r.left, r.right])');
+    assert.ok(row[0] >= tools[0] && row[1] <= tools[1] + 1 && row[2] >= way[3], `in the row of the way to his takes, beside it: ${row}; ${tools}; ${way}`);
     await click(page, '[data-words=fixed]');
     await page.wait('document.querySelector(".wd-list")');
     await shot('phone-2-corrected');
