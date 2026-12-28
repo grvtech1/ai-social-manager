@@ -6,6 +6,7 @@
 import { autoCue } from '../content/delivery.js';
 import { cueWords } from '../content/package-schema.js';
 import { isVerb } from '../qc/spoken.js';
+import { isSmall } from '../../public/v5/features/edit/cap.breaks.js';
 import { bigNumbers, isDated, joinFigures } from './big-number.js';
 import { fitText, measure } from './fonts.js';
 
@@ -47,12 +48,13 @@ export function stressedWords(cue) {
 /** Whether these words stand in the text as they are, one after the other. */
 const says = (text, part) => ` ${norm(text)} `.includes(` ${norm(part)} `);
 
-/** A beat from a stressed word: the word itself, or with its next word when it means little alone. A number pops by its own rule (big-number.js). */
+/** A beat from a stressed word: the word itself, or with its next word when it means little alone. A number keeps its place here and pops by its own rule (big-number.js). */
 function stressBeat({ word, next }) {
   const w = norm(word);
-  if (!w || SKIP.has(w) || isVerb(w) || NUMBER.test(word)) return null;
+  if (!w || SKIP.has(w) || isVerb(w)) return null;
+  if (NUMBER.test(word)) return { kind: 'number' };
   const text = (NEEDS_NEXT.has(w) && next ? `${word} ${next}` : word).replace(/[.,!?;:]+$/, '');
-  return text.length > 28 ? null : { word, text, kind: 'keyword' };
+  return text.length > 28 || isSmall(text) ? null : { word, text, kind: 'keyword' };
 }
 
 /** The narration word an element of the visual is said on: its longest word, matched by its first 4 letters. */
@@ -117,7 +119,8 @@ export function autoBeats(scene) {
   // Lists already give this point its pop-ups; otherwise one stressed word per sentence (two at most).
   if (!out.some((b) => b.kind === 'check')) {
     const room = out.length ? 1 : 2;
-    for (const b of stressedWords(scene.delivery?.cue).map(stressBeat).filter((b) => b && says(scene.narration, b.text)).slice(0, room)) add(b);
+    const stressed = stressedWords(scene.delivery?.cue).map(stressBeat).filter((b) => b && (b.kind === 'number' || says(scene.narration, b.text)));
+    for (const b of stressed.slice(0, room)) if (b.kind !== 'number') add(b);
   }
   return out;
 }

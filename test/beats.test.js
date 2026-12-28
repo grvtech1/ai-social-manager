@@ -144,6 +144,14 @@ test('a number pops only when it is the point, with its noun', () => {
   assert.deepEqual(autoBeats(scene('Aaj *18* July hai.', title, 'Aaj *18* July hai.')), [], 'a stressed date is still a date');
 });
 
+test('a stressed number keeps its place among the stressed words: no other word moves up into it, and a word that only joins never pops up', () => {
+  const title = { type: 'title', headline: 'Ek lambi si heading jo pop nahi hoti' };
+  const texts = (cue) => autoBeats(scene(cue.replace(/\*|\/\/ /g, ''), title, cue)).map((b) => b.text);
+  assert.deepEqual(texts('Almost *90%* beej ugte hain. // *Garden* saaf rakho.'), ['90%']);
+  assert.deepEqual(texts('Aaj *18* July hai. // *Garden* saaf rakho. // *Paani* bhi do.'), ['Garden'], 'also a date, which does not pop up itself');
+  assert.deepEqual(texts('Beej so rahe hain. // *Lekin* paani do. // *Garden* saaf rakho.'), ['Garden']);
+});
+
 test("a recording's pop-ups are made of the words its captions show, never of what it was heard saying", () => {
   const heard = 'Anekseptebal vepsait. Usne 14 bag pakde. 21, 28 saptamabar ko.';
   const point = scene(heard, { type: 'title', headline: 'Anekseptebal vepsait.' }, '*Anekseptebal* vepsait. // Usne 14 bag *pakde*. // 21, 28 *saptamabar* ko.');
