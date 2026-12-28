@@ -73,7 +73,7 @@ function assertCanBeMade(db, contentId, version) {
   if (isRecordingOrigin(pkg) && !pkg.takePlan && !pkg.presenter?.assetId) throw conflict('This video has no recording with words yet', 'Record it first. The app writes down what you say.');
 }
 
-/** Starts the first thing that is missing, in one step with the look at what is there. */
+/** Starts the first thing that is missing, in one step with the look at what is there; nothing (working) while other work changes the video. */
 function startMissing(db, settings, contentId) {
   const version = currentVersion(db, contentId);
   assertCanBeMade(db, contentId, version);
@@ -83,7 +83,7 @@ function startMissing(db, settings, contentId) {
   const { render, checked, last } = facts;
   const madeAgain = last?.step === 'video' && last.status === 'failed'; // "Make the video again" stopped: the older file is not what he asked for
   if (checked && !madeAgain) return READY;
-  if (facts.changing) throw conflict(WORKING_NOW);
+  if (facts.changing) return { working: true };
   const copy = keptReel(db, contentId, version);
   if (copy) return { make: 'video', started: true, job: copy };
   if (render && !madeAgain) return { make: 'video', started: true, job: enqueue(db, { type: 'content.qc', payload: { contentId }, idempotencyKey: `qc:${render.id}`, maxAttempts: 2, allowRepeat: true }) };
@@ -93,11 +93,12 @@ function startMissing(db, settings, contentId) {
 /** { make: 'join' | 'voice' | 'video' | 'ready', started, job? }: what was started, what runs already, or that the finished video is there. */
 export function makeVideo(db, settings, contentId) {
   const next = db.tx(() => startMissing(db, settings, contentId));
+  if (next.working) throw conflict(WORKING_NOW);
   if (next.waitingFor) throw conflict(`This video waits for ${next.waitingFor}`);
   return next;
 }
 
-/** "Next: Check" on a draft he did not change: the same, but what waits for him, or may not be made now (approved, posted), is no refusal: Edit goes on to its page. */
+/** "Next: Check" on a draft he did not change: the same, but what waits for him or for other work, or may not be made now (approved, posted), is no refusal: Edit goes on to its page. */
 export function makeUnchanged(db, settings, contentId) {
   if (mayBeMade(getItem(db, contentId).state)) return db.tx(() => startMissing(db, settings, contentId));
   return finishedRender(db, currentVersion(db, contentId)) ? READY : {};

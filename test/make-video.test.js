@@ -146,10 +146,11 @@ test('work of an older version does not count as work on this one', async () => 
   assert.deepEqual(said(makeVideo(v.db, v.settings, v.id)), ['video', true]);
 });
 
-test('other work on the video first: a plain refusal, nothing started', () => {
+test('other work on the video first: a plain refusal, nothing started; "Next: Check" with nothing changed goes on to Check, which says what the app does', () => {
   const v = recordingVideo();
   enqueue(v.db, { type: 'takes.plan', payload: { contentId: v.id } });
   assert.throws(() => makeVideo(v.db, v.settings, v.id), (e) => e.status === 409 && e.message === WORKING_NOW);
+  assert.deepEqual([pressAgain(v).unchanged, pressAgain(v).make], [true, undefined]);
   assert.deepEqual(kindsOf(v.db, v.id), ['takes.plan queued']);
 });
 
