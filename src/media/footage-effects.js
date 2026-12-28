@@ -274,12 +274,12 @@ const sceneOfPart = (part, effects) => effects.find((e) => part.id.split('+').in
 /**
  * planFootage on this video's overlays, takes and his measured outline. `clip` without pages, cuts, sounds and him; `overlays`
  * as composeFace gets them, a page card marked `cardOf: sceneId`; soundsOf(overlays) -> the seconds their sounds start. A card that a close-up replaces is no page here.
- * Returns { parts, notes, replaced: [sceneId] }.
+ * `measured`: whether his head is measured in his takes (place.rule.js). Returns { parts, notes, replaced: [sceneId] }.
  */
-export function planOn({ words, effects, clip, busy = [], overlays = [], takeCuts = [], shape = null, faceAt = CARDS_AT, soundsOf = () => [], cutOut = false }) {
+export function planOn({ words, effects, clip, busy = [], overlays = [], takeCuts = [], shape = null, faceAt = CARDS_AT, soundsOf = () => [], cutOut = false, measured = true }) {
   const face = faceOf(shape);
-  // without a measured face a stamp or a number tag would hang by a guess, maybe across it: it is left out
-  const unseen = face ? [] : effects.filter((e) => HUNG.has(e.effect));
+  // without a measured face a stamp or a number tag would hang by a guess, maybe across it: it is left out, as the player does (fx.plan.model.js)
+  const unseen = face && measured ? [] : effects.filter((e) => HUNG.has(e.effect));
   const wanted = effects.filter((e) => !unseen.includes(e));
   const run = (replaced, aim) => {
     const shown = overlays.filter((o) => !replaced.has(o.cardOf));
@@ -420,7 +420,7 @@ export async function muxOrWithout(state, mux, compose, log) {
 }
 
 async function planned({ db, contentId, pkg, asset, tightened = null, isRange = false, video }) {
-  const { total, presenter = null, overlays = [], windows = [], takeCuts = [], punch = null, busy = [], soundsOf, shape = null, faceAt, split = false, cutOut = false } = video;
+  const { total, presenter = null, overlays = [], windows = [], takeCuts = [], punch = null, busy = [], soundsOf, shape = null, faceAt, split = false, cutOut = false, measured = true } = video;
   const all = Math.ceil(total * FPS - 1e-6);
   const encoded = presenter ? Number((await probe(presenter)).streams.find((s) => s.codec_type === 'video')?.nb_frames) : 0;
   const frames = encoded > 0 ? Math.min(all, encoded) : all;
@@ -434,7 +434,7 @@ async function planned({ db, contentId, pkg, asset, tightened = null, isRange = 
     zooms: punch ? zoomsOf(punch) : [],
     splits: split ? [range(0, frames)] : windows.map(([from, to]) => range(Math.floor(from * FPS), Math.ceil(to * FPS))),
   };
-  const planned = planOn({ words, effects, clip, busy, overlays, takeCuts, shape, faceAt, soundsOf, cutOut });
+  const planned = planOn({ words, effects, clip, busy, overlays, takeCuts, shape, faceAt, soundsOf, cutOut, measured });
   const parts = presenter ? planned.parts : [];
   const notes = planned.notes.map((n) => (blocked.has(n.id) && !n.drawn ? { ...n, message: blocked.get(n.id) } : n));
   const changes = parts.filter((p) => p.hook === 'over').map((p) => p.inputs.b.first);
