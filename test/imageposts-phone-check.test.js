@@ -169,6 +169,23 @@ test('RED 7: an OCR that agrees leaves nothing unread', async () => {
   assert.deepEqual(out.ocr, { state: 'read', unread: [] });
 });
 
+test('OCR counts whole words in their order: "7 din" is not read in "70 din"', async () => {
+  const { phoneCheck } = await phone();
+  const unread = async (headline, read) => {
+    const post = withFiles({ ...GUIDE, slides: GUIDE.slides.map((s) => (s.type === 'cta' ? { ...s, headline } : s)) });
+    const { ocr } = await phoneCheck(post, { settings, decode: fakeDecode, ocr: ocrOf(post.slides.map(() => read)) });
+    assert.equal(ocr.state, 'read');
+    return ocr.unread.some((u) => u.element === 'call to action');
+  };
+  for (const [headline, read] of [
+    ['7 din mein', '70 din mein'], ['Sirf ₹500 mein', 'Sirf ₹5000 mein'], ['Sirf ₹500 mein', 'Sirf 500 mein'], ['10% bachao', '110% bachao'], ['10% bachao', '10 bachao'],
+    ['Save karo', 'karo Save'], ['Ab kar do', 'Ab karna do'], ['७ दिन में', '७० दिन में'], ['सात दिन', 'सात दिने'],
+  ]) assert.equal(await unread(headline, read), true, `${headline} / ${read}`);
+  for (const [headline, read] of [
+    ['7 din mein', 'Aaj se: 7 DIN mein, bas'], ['Sirf ₹500 mein', 'Sirf ₹ 500 mein!'], ['10% bachao', '10 % bachao'], ['सात दिन', 'बस सात दिन।'], ['Save *karo*', 'Save karo'],
+  ]) assert.equal(await unread(headline, read), false, `${headline} / ${read}`);
+});
+
 test('RED: a picture that cannot be decoded still gets its size check; its contrast is "not run"', async () => {
   const { phoneCheck } = await phone();
   const out = await phoneCheck(withFiles(GUIDE), { settings, decode: async () => { throw new Error('not a picture'); } });
