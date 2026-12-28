@@ -91,7 +91,7 @@ export function bandsView({ staleWords = false, staleVersion = false, editExists
   const both = staleVersion && conflicts?.length ? bothChanged(conflicts) : '';
   const reset = html`<button type="button" class="btn sm" data-reset${resetBusy ? html` disabled` : ''}>${resetBusy ? E.resetting : E.reset}</button>`;
   const rows = [
-    making ? html`<div class="band-row${making.refused ? ' block' : ''}"><span>${making.refused ? html`<b>${making.text}</b>` : making.text}</span><a class="btn sm" href="${making.href}">${MAKING.edit.see}</a></div>` : '',
+    making ? html`<div class="band-row ${making.refused ? 'block' : 'warn'}">${icon(making.refused ? 'warn' : 'film', { small: true })}<span><b>${making.text}</b></span><a class="btn sm" href="${making.href}">${MAKING.edit.see}</a></div>` : '',
     carried?.length ? html`<div class="band-row"><span>${keptLine(carried)}</span></div>` : '',
     staleWords && !both ? html`<div class="band-row block">${icon('warn', { small: true })}<span><b>${E.staleWords}</b></span>${reset}</div>` : '',
     both || (!staleWords && staleVersion) ? html`<div class="band-row block">${icon('warn', { small: true })}<span><b>${both || E.staleVersion}</b></span>${reset}</div>` : '',

@@ -86,8 +86,9 @@ test('the answer to Next goes away with the work it was about', async () => {
 
 test('the words: one line with the way to Check, no word of the builder', () => {
   const band = (refused) => String(bandsView({ making: { text: refused ? W.notNow : W.now, href: '#/review/a', refused } }));
-  assert.match(band(false), /<div class="band-row"><span>The app is making your video\. What you change now is saved, but it is not in that video\.<\/span><a class="btn sm" href="#\/review\/a">See how far it is<\/a><\/div>/);
-  assert.match(band(true), /<div class="band-row block"><span><b>[^<]*Press Next: Check again when it is ready\.<\/b><\/span><a class="btn sm" href="#\/review\/a">/);
+  const row = (kind, icon) => new RegExp(`<div class="band-row ${kind}"><svg[^>]*><use href="#i-${icon}"/></svg><span><b>([^<]*)</b></span><a class="btn sm" href="#/review/a">See how far it is</a></div>`); // the icon: without one a phone puts the button beside the words, off the screen
+  assert.equal(row('warn', 'film').exec(band(false))?.[1], 'The app is making your video. What you change now is saved, but it is not in that video.');
+  assert.match(row('block', 'warn').exec(band(true))?.[1] ?? '', /Press Next: Check again when it is ready\.$/);
   assert.doesNotMatch(band(false) + band(true), /\bjobs?\b|render|draft|version/i);
 });
 
