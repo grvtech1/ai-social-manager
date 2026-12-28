@@ -126,7 +126,7 @@ test('another tab takes another opening: his next change is refused, and the cap
   otherTab(page, { opening: true });
   await page.click({ w: String(SENTENCES[4].first) });
   const told = plain(page.shown('#e-doc'));
-  assert.match(told, /This edit changed in another window\. The order/);
+  assert.match(told, /This edit changed in another window/);
   assert.match(told, PUT_AWAY);
   assert.notEqual(field.value, 'His own words');
   await page.tell('focusout', field);
@@ -167,6 +167,52 @@ test('the caption that is put away is given back as he typed it, never as markup
     assert.doesNotMatch(page.shown('#e-doc'), /<img src=x>/);
     assert.notEqual(field.value, typed);
   }
+});
+
+/** He types a caption, another tab changes the order, and his next change is refused: his caption is given back in a message. */
+async function givenBack(t) {
+  const page = await opened(t);
+  const field = await typeCaption(page);
+  otherTab(page, { opening: true });
+  await page.click({ w: String(SENTENCES[4].first) });
+  return { page, field, message: () => plain(page.shown('#e-doc')) };
+}
+
+test('the message with his caption stays while he goes to the sentence and presses a word; what was said about a press goes, as before', async (t) => {
+  const { page, message } = await givenBack(t);
+  assert.match(message(), /This edit changed in another window/);
+  await page.click({ goline: '1' });
+  assert.match(message(), PUT_AWAY);
+  assert.doesNotMatch(message(), /This edit changed in another window/);
+  await page.click({ w: String(SENTENCES[2].first) });
+  assert.match(message(), PUT_AWAY);
+});
+
+test('Close takes the message with his caption away', async (t) => {
+  const { page, message } = await givenBack(t);
+  assert.match(page.shown('#e-doc'), /<button type="button" class="btn sm" data-lostclose>Close<\/button>/);
+  await page.click({ lostclose: '' });
+  assert.doesNotMatch(message(), /His own words/);
+  await page.click({ goline: '1' });
+  assert.doesNotMatch(message(), /His own words/);
+});
+
+test('a caption that is saved again takes the message away; one that is refused does not', async (t) => {
+  const { page, field, message } = await givenBack(t);
+  page.refuseWrite(2, 503, { code: 'unavailable', message: 'The app is busy' });
+  field.value = 'Again, his words';
+  await page.tell('input', field);
+  await page.tell('focusout', field);
+  assert.match(message(), PUT_AWAY);
+  await page.tell('focusout', field);
+  assert.deepEqual(sent(page), ['words.cut', 'caption.line', 'caption.line']);
+  assert.doesNotMatch(message(), /was not saved\. Add it again/);
+});
+
+test('opened again, Edit does not show the message of the time before', async (t) => {
+  const { page } = await givenBack(t);
+  const again = await opened(t, { pkg: page.truth() });
+  assert.doesNotMatch(again.shown('#e-doc'), /was not saved\. Add it again/);
 });
 
 test('"Fine as it is", pressed while another opening is being saved, is not said of another sentence', async (t) => {

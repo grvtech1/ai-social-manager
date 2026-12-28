@@ -162,7 +162,7 @@
    text, and stays inside the window while the text goes by */
 .tx .estrip { position: sticky; top: 8px; bottom: 8px; z-index: 7; display: grid; gap: 8px; width: fit-content; max-width: 100%; margin: 6px 0 10px; padding: 8px 10px; background: var(--cream); border-radius: var(--r); box-shadow: var(--sh-flat); font-size: var(--fs-body); line-height: 1.4; color: var(--ink); }
 .estrip :is(.esel, .esaid) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.estrip .esaid .say { flex: 0 1 auto; min-width: 0; margin: 0; }
+.estrip .esaid .say { flex: 0 1 auto; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .estrip .confirm { margin: 0; }
 .tx .w.sel { background: rgba(59, 99, 255, .2); outline: 2px solid var(--blue); outline-offset: 0; }
 .tx .w { user-select: none; -webkit-user-select: none; scroll-margin-bottom: 80px; } /* the strip's room */

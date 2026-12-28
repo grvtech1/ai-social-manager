@@ -2,6 +2,7 @@
 // something of his goes along, and why something could not be done, with the way on. Pure; '' when there is nothing to show.
 import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
+import { CS } from '../../strings/en.capsound.js';
 import { CUT } from '../../strings/en.cut.js';
 import { FX } from '../../strings/en.effects.js';
 import { OVER } from '../../strings/en.over.js';
@@ -40,6 +41,8 @@ const WAYS = Object.freeze({
 });
 /** Why it could not be done. `act`: the way on that stands beside it, 'retry' or 'script' (of video `id`). */
 export const saidView = ({ text, act = null }, id = '') => html`<div class="esaid" role="alert"><p class="say bad">${text}</p>${WAYS[act]?.(id) ?? ''}</div>`;
+/** A caption of his that could not be saved, given back with its words: it stays until he saved a caption again or closes it. */
+export const lostView = ({ text }) => html`<div class="esaid lost" role="alert"><p class="say bad">${text}</p><button type="button" class="btn sm" data-lostclose>${CS.closePanel}</button></div>`;
 /** The one strip: `parts` are the views above that stand in it now. */
 export const stripView = (parts) => html`<div class="estrip">${parts}</div>`;
 

@@ -106,7 +106,7 @@ export async function mount(view, route) {
   let touched = null; // the words the last change was about: "Play what changed"
   let docDrawn = null; // what the transcript on the page was drawn from { slot, args }: the next draw changes only what differs (doc.patch.js)
   let waiting = 0; // changes asked for and not settled: the page asks before it is left while there is one
-  let ui = { tab: 'all', sel: null, focusLine: null, anchor: null, offer: null, said: null, headError: '', saving: false, cleanupBusy: false, unchanged: false,
+  let ui = { tab: 'all', sel: null, focusLine: null, anchor: null, offer: null, said: null, lost: null, headError: '', saving: false, cleanupBusy: false, unchanged: false,
     nextStep: 'edit', nextAsk: null, nextBusy: false, resetBusy: false, staleWords: false, peaks: null,
     fails: [], unsure: false, resetAsk: false, leaveAsk: false, damaged: null, damagedError: '', range: null, moreOpen: false, dockOpen: false };
   const set = (patch) => { ui = { ...ui, ...patch }; };
@@ -353,9 +353,9 @@ export async function mount(view, route) {
   // first; a refusal because his words changed; a step that is not a change); `step` marks what is not a change (Next: Post, cleanup).
   const fail = (f) => set({ fails: [...ui.fails, f] });
   const face = createFaceLook({ calls, id, face: () => s?.raw?.editor?.hisPlace?.face, again: () => readAgain().then(() => { if (here()) ov.faceKnown(); }), signal: stop.signal });
-  /** The draft is read from the server. Another tab may have taken another opening: a caption he typed here is then put away and given back in a message; '' when there was none. */
+  /** The draft is read from the server. Another tab may have taken another opening: a caption he typed here is then put away and given back in a message. */
   const readAgain = () => calls.editor(id).then(applyDraft).catch(() => {}).then(() => putAway());
-  const putAway = () => { const gone = cs.reordered(); if (gone) set({ said: { k: ui.focusLine, act: null, text: gone } }); return gone; };
+  const putAway = () => { const gone = cs.reordered(); if (gone) set({ lost: { k: ui.focusLine, text: [ui.lost?.text, gone].filter(Boolean).join(' ') } }); };
   const pressing = pressWatch(document, stop.signal);
   // `mark` names the change for Undo: the last change queued in front of it (`lastMark`), and whether it failed (`failedMarks`). Retry sends the same mark again.
   const failedMarks = new WeakSet();
@@ -371,8 +371,7 @@ export async function mount(view, route) {
     if (track && !readOnly) lastMark = mark;
     const k = place ?? ui.focusLine;
     let sent = []; // the commands the task sends, as it names them
-    let gone = ''; // a caption he typed was put away when the draft was read again: said beside the failure
-    const tell = (text, act = null) => set(head ? { headError: text } : { said: { text: gone ? `${text.replace(/\.?$/, '.')} ${gone}` : text, k, act } });
+    const tell = (text, act = null) => set(head ? { headError: text } : { said: { text, k, act } });
     return queue.add(async () => {
       failedMarks.delete(mark); // sent again by Retry: it may be saved by now
       // The page may be gone (he chose Leave anyway): the change is still sent; only the drawing and the messages need the page.
@@ -395,7 +394,7 @@ export async function mount(view, route) {
         if (wordsChanged) set({ staleWords: true });
         // Another screen saved a version (draft-follow.js): the step counted with what the video held before, so it is not offered again.
         const elsewhere = err?.status === 409 && /changed on another screen/i.test(err?.message ?? '');
-        if (!answered || lostReply(err) || elsewhere || (err?.status === 409 && /changed in another window|revision/i.test(err?.message ?? ''))) gone = await readAgain();
+        if (!answered || lostReply(err) || elsewhere || (err?.status === 409 && /changed in another window|revision/i.test(err?.message ?? ''))) await readAgain();
         if (!here()) return;
         if (!answered || lostReply(err)) {
           set({ unsure: true });
@@ -457,8 +456,8 @@ export async function mount(view, route) {
   // Captions and sound: the two slips under the player, their panel, the "On screen" row and the caption on the player (capsound.route.js). `make` works the
   // command out in the queue's turn, on the newest draft.
   const change = (make, after) => blocked() || run(async (sends) => { const c = make(); if (!c) return; applyDraft(await calls.command(id, s.draft.rev, sends(c))); after?.(); }, { retry: false });
-  const cs = createCapSound({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock: heard(), dock: doc && dockAt() }), change,
-    player: { now: player.now, play: player.start, stop: () => { wholeAgain(); player.stop(); }, seek: player.seek }, above: () => ov.above(), saved: (lineId) => spelt.corrected(lineId),
+  const cs = createCapSound({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock: heard(), dock: doc && dockAt(), lost: ui.lost }), change,
+    player: { now: player.now, play: player.start, stop: () => { wholeAgain(); player.stop(); }, seek: player.seek }, above: () => ov.above(), saved: (lineId) => { set({ lost: null }); spelt.corrected(lineId); },
     openSentence: (k) => openSentence(k), onOpen: () => { aside(); fx.close(); past.close(); ask.close(); ov.close(); } });
   const loose = createLoose({ state: () => ({ s, doc }), send,
     keep: (lineId, at = linesOf(s)) => new Promise((done, failed) => { queue.add(() => Promise.resolve().then(() => { stillNamed(at, [{ lineId }]); return calls.looseFine(id, lineId); }).then(done, failed)); }),
@@ -468,7 +467,7 @@ export async function mount(view, route) {
     fine: async (key) => { const { heardWords } = await calls.wordFine(id, key); s = { ...s, heardWords, raw: { ...s.raw, editor: { ...s.raw.editor, heardWords } } }; rebuild(); } });
   const closeMore = () => { set({ moreOpen: false }); $('.emore')?.removeAttribute('open'); };
   // The edit was made anew on the server: nothing of the old one is kept on the screen.
-  const reopen = () => { doc = null; set({ sel: null, focusLine: null, anchor: null, range: null, offer: null, said: null, dockOpen: false, peaks: null }); return load(); };
+  const reopen = () => { doc = null; set({ sel: null, focusLine: null, anchor: null, range: null, offer: null, said: null, lost: null, dockOpen: false, peaks: null }); return load(); };
   // His files without words: nowords.route.js.
   const noWords = createNoWords({ calls, id, state: () => s, draw: () => { if (here() && s?.mode === 'ready') drawBands(); }, load: () => load(), reopen, signal: stop.signal });
   // The first edit's slip and its questions: first.route.js.
@@ -667,6 +666,7 @@ export async function mount(view, route) {
     if ('ins' in d) { const ins = doc.inserts[Number(d.ins) - 1]; if (ins) { set({ sel: { insertFrom: ins.fromWord }, focusLine: doc.words[ins.fromWord]?.line ?? null, dockOpen: isOver(ins) ? ui.dockOpen : true }); drawDoc(); drawTimeline(); if (isOver(ins)) ov.openInsert(ins.n, ev.detail === 0); } return; }
     if ('goline' in d) { chooseLine(Number(d.goline), { open: true }); return seekLine(Number(d.goline)); }
     if (d.dock === 'close') return closeDock();
+    if ('lostclose' in d) { const { k } = ui.lost; set({ lost: null }); drawDoc(); cs.draw(); if (document.activeElement === document.body) $(`.ln[data-line="${k}"] [data-goline]`)?.focus({ preventScroll: true }); return; }
     if (d.tab) { set({ tab: d.tab }); drawDoc(); $(`[data-tab="${d.tab}"]`)?.focus(); return; }
     if (d.look) {
       const r = lookCommand(doc, selected(), d.look);
