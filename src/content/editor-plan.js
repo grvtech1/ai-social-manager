@@ -4,6 +4,7 @@ import { getItem, getVersion } from './store.js';
 import { draftAsIs } from './edit-drafts.js';
 import { LINES_ENGINE, planStoryJoin } from './story-plan.js';
 import { withPauseRule } from './pause-rule.js';
+import { withoutEmptyPoints } from './empty-points.js';
 import { takesOf } from './takes-job.js';
 import { savedTranscript } from '../media/transcript.js';
 import { FPS } from '../edit/cut.js';
@@ -46,9 +47,12 @@ export async function editorPlan({ db, settings, contentId, ...stubs }) {
   const draft = draftAsIs(db, contentId);
   if (!draft) throw conflict('Open the editor draft first');
   if (draft.package.takePlan?.engine !== LINES_ENGINE) throw conflict('This video is not cut from your takes line by line');
+  const pkg = withoutEmptyPoints(draft.package); // as it is saved: a point he cut all of is not in the video
+  const idOf = new Map(pkg.takePlan.lines.map((l, i) => [l.id, draft.package.takePlan.lines[i].id])); // the names his draft has for them
   try {
-    const { edit } = await planOf({ db, settings, contentId, pkg: draft.package, version: getVersion(db, draft.baseVersionId), ...stubs });
-    return { rev: draft.rev, ...planTold(edit) };
+    const { edit } = await planOf({ db, settings, contentId, pkg, version: getVersion(db, draft.baseVersionId), ...stubs });
+    const told = planTold(edit);
+    return { rev: draft.rev, ...told, lines: told.lines.map((l) => ({ ...l, id: idOf.get(l.id) })) };
   } catch (err) {
     if (err instanceof AppError && err.code === 'validation_failed') return { rev: draft.rev, why: err.message };
     throw err;

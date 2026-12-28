@@ -11,6 +11,7 @@ import { takesOf } from '../src/content/takes-job.js';
 import { keptLevels } from '../src/edit/kept-levels.js';
 import { levelsOf, planned, recordedVideo, saidAs, sentences } from './real-clock-helpers.js';
 import { windowFixture } from './editor-window-fixture.js';
+import { recorded } from './recording-points-helpers.js';
 
 const TALK = ['aaj dukaan 0.5 ke kaam', 'roz subah 0.5 printer saaf', 'grahak ko 0.5 paisa wapas', 'invoice yahan 0.5 se nikalta', 'chai garam 0.5 rakhna zaroori', 'agle hafte 0.5 phir milenge'];
 const video = () => recordedVideo([saidAs(sentences(TALK.slice(0, 3), 1.2)), saidAs(sentences(TALK.slice(3), 1.2))]);
@@ -80,6 +81,27 @@ test('what the join refuses the plan says in the same words, with the revision i
   assert.equal(status, 200);
   assert.deepEqual(data, { rev, why: said });
 });
+
+for (const [point, at] of [['the opening', 0], ['one in the middle', 2]]) {
+  test(`a point he cut all of (${point}): the plan is that of the video it is saved as, under the names the sentences have in his draft`, async () => {
+    const r = recorded();
+    const said = Object.fromEntries(takesOf(r.db, r.id).map((t) => {
+      const { words } = t.meta.transcript;
+      return [t.id, { sounds: words.map((w) => [w.start, w.end]), end: words.at(-1).end + 0.5 }];
+    }));
+    const v = { ...r, said };
+    const { scenes, takePlan } = r.draft().project.package;
+    r.cut(...takePlan.lines.filter((l) => l.sceneId === scenes[at].id).map((l) => l.id));
+    const kept = r.draft().project.package.takePlan.lines.filter((l) => l.status === 'kept').map((l) => l.id);
+    const { body: { data } } = await route(v)();
+    assert.equal(data.why, undefined);
+    assert.deepEqual(data.lines.map((l) => l.id), kept);
+    r.save();
+    const { edit } = await planned(v);
+    assert.equal(data.seconds, edit.seconds);
+    assert.deepEqual(data.lines.map((l) => [l.start, l.end]), edit.lines.map((l) => [l.start, l.end]));
+  });
+}
 
 test('nothing is changed by asking: a version another screen saved is left for the page to follow and to tell', async () => {
   const v = video();
