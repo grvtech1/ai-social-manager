@@ -162,10 +162,9 @@ test('straight in: the greeting is cut as his own word cut, or as a whole senten
   assert.deepEqual(v.pkg().takePlan.wordCuts.map((c) => c.ranges.map((r) => [r.firstWord, r.lastWord])), [[[0, 1]]]);
   const whole = shop([['namaste dosto', ...TALK[0].slice(1)], TALK[1]]);
   const [first] = whole.pkg().takePlan.lines;
-  if (first.text.startsWith('namaste') && first.status === 'kept') {
-    whole.send({ type: 'opening.use', kind: 'straight', lineId: first.id });
-    assert.deepEqual([whole.pkg().takePlan.lines[0].status, spoken(whole.pkg())[0]], ['dropped', 'printer subah chalta hi nahi tha.']);
-  }
+  assert.deepEqual([first.text, first.status], ['namaste dosto.', 'kept'], 'the greeting is a sentence of its own');
+  whole.send({ type: 'opening.use', kind: 'straight', lineId: first.id });
+  assert.deepEqual([whole.pkg().takePlan.lines[0].status, spoken(whole.pkg())[0]], ['dropped', 'printer subah chalta hi nahi tha.']);
   assert.throws(() => v.use('namaste', 'straight'), { message: REFUSED.none }, 'there is no greeting left');
 });
 
