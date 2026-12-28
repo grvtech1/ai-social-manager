@@ -6,7 +6,7 @@ import { currentVersion, getItem } from '../content/store.js';
 import { approveStoryboard } from '../content/storyboard-job.js';
 import { nextStep, proceed, runGoing, stepFacts, waitWord } from '../content/approval-step.js';
 import { planView, visualWords } from '../content/storyboard-view.js';
-import { videoClock } from '../content/video-clock.js';
+import { clockNow } from '../content/video-clock.js';
 import { assertPlanSeen, PLAN_WAIT } from '../content/plan-approval.js';
 import { finishedReelOf } from '../content/finished-reel.js';
 import { isWorking, WORKING_NOW } from '../content/working.js';
@@ -113,9 +113,10 @@ export function registerStoryboard(router, ctx) {
 
   router.get('/api/content/:id/storyboard', async (req, res, { id }) => {
     const settings = getSettings();
+    const measuring = clockNow({ db, settings, contentId: id, levelsOf });
+    const clock = measuring && await measuring;
     const version = versionOf(id);
     const pkg = version.package;
-    const clock = pkg.takePlan ? await videoClock({ db, settings, contentId: id, version, ...(levelsOf ? { levelsOf } : {}) }) : null;
     const voice = voiceOf(db, paths.data, id, pkg);
     const view = planView({
       pkg, versionId: version.id, voice, clock, wordsPerSecond: settings.production.wordsPerSecond,

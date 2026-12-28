@@ -2,8 +2,8 @@
 // Built on the Script screen's answer (service.js looksView: lines, looks, madeAs) and the pictures of frames.js: nothing of
 // those is copied. This file adds the time of each line, which looks can be made now, the estimates from his own history, the
 // state of each shot, the voice and the queue. It only reads: no version, no job, no approval is touched.
-import { getItem, currentVersion, getVersion } from '../content/store.js';
-import { clockSoon, videoClock } from '../content/video-clock.js';
+import { getItem, currentVersion } from '../content/store.js';
+import { clockNow } from '../content/video-clock.js';
 import { listPicks } from '../ai-picks/store.js';
 import { checkUndo } from '../ai-picks/undo.js';
 import { looksAvailability, looksCapabilities } from './availability.js';
@@ -198,8 +198,8 @@ function screenState(view, pkg) {
 
 /** GET /api/content/:id/make. `checks` = GET /api/preflight's checks, or null when they did not load. */
 export async function makeState(ctx, contentId, { canWrite, checks, deps }) {
+  const clock = await clockNow({ db: ctx.db, settings: ctx.settings, contentId, soon: true });
   const { view, pkg, versionId, availability, capabilities } = await readEnvironment(ctx, contentId, { canWrite, checks, deps });
-  const clock = pkg?.takePlan ? await clockSoon(videoClock({ db: ctx.db, settings: ctx.settings, contentId, version: getVersion(ctx.db, versionId) })) : null;
   const board = boardOf(ctx, contentId, view, pkg, deps, clock);
   const { voice } = board;
   const clip = clipVoice(pkg);

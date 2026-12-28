@@ -2,6 +2,7 @@
 // as the join's own plan cuts it (editor-plan.js). The screens that name a length read it here, so none of them counts words for one.
 import { planOf } from './editor-plan.js';
 import { editorSourcePackage } from './editor-source.js';
+import { currentVersion } from './store.js';
 import { LINES_ENGINE } from './story-plan.js';
 import { FPS } from '../edit/cut.js';
 import { AppError } from '../core/errors.js';
@@ -42,13 +43,23 @@ function clockOf({ segments, lines }) {
   return { seconds: r3(end), scenes: Object.fromEntries(scenes.map(([id, start], i) => [id, { start: r3(start), seconds: r3((scenes[i + 1]?.[1] ?? end) - start) }])) };
 }
 
-const SOON_MS = 300;
-
-/** `clock` (videoClock's promise), or null when it takes longer: the first plan of a recording measures its sound for seconds, and no page waits for that. The next look has it. */
-export const clockSoon = (clock) => Promise.race([clock, new Promise((done) => { setTimeout(done, SOON_MS, null); })]);
-
 /** { seconds, scenes: { [scene id]: { start, seconds } } } of a saved version, in seconds of the video, or null when nothing here can tell. */
 export async function videoClock({ db, settings, contentId, version, ...stubs }) {
   const cut = joinedEdit(db, version) ?? await plannedEdit({ db, settings, contentId, version, ...stubs });
   return cut?.segments?.length ? clockOf(cut) : null;
+}
+
+const SOON_MS = 300;
+const late = () => new Promise((done) => { setTimeout(done, SOON_MS, null); });
+
+/**
+ * The clock of the version he has now, as a promise, or null at once for a video with no takes. An answer asks for it before it reads anything else, so that
+ * all the rest of it is of one moment: a clock whose version is no longer the newest by then is none. `soon`: null when it takes longer, for the first plan
+ * of a recording measures its sound for seconds, and no page waits for that; the next look has it.
+ */
+export function clockNow({ db, settings, contentId, levelsOf, soon = false }) {
+  const version = currentVersion(db, contentId);
+  if (!version?.package.takePlan) return null;
+  const clock = videoClock({ db, settings, contentId, version, ...(levelsOf ? { levelsOf } : {}) });
+  return (soon ? Promise.race([clock, late()]) : clock).then((told) => (currentVersion(db, contentId)?.id === version.id ? told : null));
 }

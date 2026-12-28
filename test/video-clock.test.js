@@ -13,6 +13,7 @@ import { createRouter } from '../src/web/http.js';
 import { registerContent } from '../src/web/api-content.js';
 import { registerEditorPlan } from '../src/web/api-editor-plan.js';
 import { registerStoryboard } from '../src/web/api-storyboard.js';
+import { fakeRenderAndQc } from './helpers.js';
 import { callRoute } from './plan-hold-helpers.js';
 import { joinedClip, levelsOf, planned, recordedVideo, saidAs, sentences } from './real-clock-helpers.js';
 
@@ -74,6 +75,21 @@ test('the picture plan takes the times of the clock, exact; without a line of it
   assert.ok(Math.abs(view.totalSeconds - clock.seconds) < 0.01);
   const { [pkg.scenes[1].id]: _missing, ...rest } = clock.scenes;
   assert.ok(planView({ pkg, versionId: 'v', clock: { ...clock, scenes: rest } }).scenes.every((s) => s.approx));
+});
+
+test('the answer about a video is of one moment, also when its file is finished while its length is worked out', async () => {
+  const v = video();
+  const router = createRouter();
+  let done = false;
+  const levelsOf_ = async (file) => {
+    if (!done) { done = true; await fakeRenderAndQc(v.db, v.id, v.version().id); }
+    return levels(v)(file);
+  };
+  registerContent(router, { db: v.db, getSettings: () => v.settings, secrets: { has: () => false, get: () => null }, levelsOf: levelsOf_ });
+  const { data } = await callRoute(router, 'GET', `/api/content/${v.id}`);
+  assert.equal(done, true);
+  assert.equal(data.making.state, 'made');
+  assert.ok(data.render, 'made, and the file is in the same answer');
 });
 
 test('Edit, the picture plan and Check say one length: before the join, after a cut and after the join', async () => {

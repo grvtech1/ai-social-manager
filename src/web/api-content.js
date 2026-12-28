@@ -31,7 +31,7 @@ import { numbersDue } from '../analytics/manual-numbers.js';
 import { isWorking } from '../content/working.js';
 import { makeVideo } from '../content/make-video.js';
 import { makingOf } from '../content/making.js';
-import { clockSoon, videoClock } from '../content/video-clock.js';
+import { clockNow } from '../content/video-clock.js';
 import { finishedReelOf, hasFinishedVideo, notAppliedNote, saveOwnerEdit } from '../content/finished-reel.js';
 import { recordTruth } from '../content/record-truth.js';
 import { keepReader, nextReaderOf, readerSaid, withReader } from '../content/words-reader.js';
@@ -322,12 +322,13 @@ export function registerContent(router, ctx) {
     ok(res, withReader(truth, await nextReaderOf({ db, secrets, getSettings }, id)));
   });
   router.get('/api/content/:id', async (req, res, { id }) => {
+    const settings = getSettings();
+    // How long the video gets that his takes make, before anything else is read.
+    const measuring = clockNow({ db, settings, contentId: id, levelsOf, soon: true });
+    const clock = measuring && await measuring;
     const found = contentDetail(db, id);
     const detail = { ...withUrls(found), finishedVideo: Boolean(found.version && hasFinishedVideo(db, found.version.id)),
       keepsFinishedReel: Boolean(found.version && finishedReelOf(db, found.version.id)) }; // also while its copy job waits: no start may replace it
-    const settings = getSettings();
-    // How long the video gets that his takes make: only until its file is there, which says it itself.
-    const clock = found.version?.package.takePlan && !found.render ? await clockSoon(videoClock({ db, settings, contentId: id, version: found.version, ...(levelsOf ? { levelsOf } : {}) })) : null;
     // How long the script runs at your measured pace (before recording: is it the right length?).
     const estimate = detail.version ? scriptEstimate(detail.version.package, settings, measuredPace(db)) : null;
     // Hinglish lines that would sound unfinished when you read them (shown before recording).
