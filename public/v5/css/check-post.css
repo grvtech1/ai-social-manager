@@ -23,6 +23,21 @@
 .rv-fold[open] { padding-bottom: 14px; }
 .rv-passed .rv-list, .rv-yours .rv-list { margin-bottom: 0; }
 
+/* A change he left in Edit (features/review/waits.view.js): beside the video and above all checks; on a phone above the video. */
+.rv-waits { grid-column: 2; min-width: 0; }
+.rv-grid:has(> .rv-waits) { grid-template-rows: auto 1fr; }
+.rv-grid > .rv-waits ~ .rv-left { grid-area: 1 / 1 / span 2; }
+.rv-grid > .rv-waits ~ .rv-right { grid-area: 2 / 2; }
+@media (max-width: 760px) {
+  .rv-grid:has(> .rv-waits) { grid-template-rows: none; }
+  .rv-grid > .rv-waits, .rv-grid > .rv-waits ~ :is(.rv-left, .rv-right) { grid-area: auto; }
+}
+.rw { background: var(--warn-soft); }
+.rw-line { font-size: var(--fs-body); margin: 0 0 12px; }
+.rw .acts { display: flex; flex-wrap: wrap; gap: 10px; }
+.rw .btn { min-height: 44px; }
+.rw .say { margin-top: 12px; }
+
 /* The folded lines of Check lie on one ruled paper. */
 .rv-folds { padding: 4px 18px; }
 .rv-folds:not(:has(> :not([hidden]))) { display: none; }

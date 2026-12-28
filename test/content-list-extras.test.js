@@ -71,7 +71,7 @@ test('listExtras: the topic title when the video came from a topic, and every fi
   assert.equal(c6.topic, 'Hackers disrupt refrigeration systems');
   assert.equal(out.find((i) => i.id === 'c1').topic, null);
   for (const [i, row] of out.entries()) {
-    const { coverUrl, frameUrl, renderedAt, topic, approvalId, editable, fromRecording, cloudRender, planWaits, ...rest } = row;
+    const { coverUrl, frameUrl, renderedAt, topic, approvalId, editable, fromRecording, cloudRender, planWaits, editWaits, ...rest } = row;
     assert.deepEqual(rest, items[i], 'the original row, unchanged, in the same order');
   }
   assert.notEqual(out, items, 'a new array; the rows given are not edited');
@@ -122,7 +122,8 @@ test('listExtras: four queries for the whole list, and none for an empty one', (
   const counting = { ...db, all: (...args) => { calls += 1; return db.all(...args); }, get: (...args) => { calls += 1; return db.get(...args); } };
   listExtras(counting, items, paths.data);
   // release 11: one more, for the stills of the takes of every video with no cover (one query whatever the length of the list)
-  assert.ok(calls <= 6, `${calls} queries`);
+  // and one for the changes that wait in Edit (one query over the drafts)
+  assert.ok(calls <= 7, `${calls} queries`);
   calls = 0;
   assert.deepEqual(listExtras(counting, [], paths.data), []);
   assert.equal(calls, 0);

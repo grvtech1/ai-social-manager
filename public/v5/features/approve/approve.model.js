@@ -103,7 +103,7 @@ const screenOf = (g) => freeze({
 /**
  * The Approve box, or null when the video is not in review.
  * { boxes: [{ id, name, checked, plays }], screens: [{ key, name, times, checked, moments, picture }], taste: { count, ticked } | null,
- *   versionNo, reason, enabled, clean, body }. body is null until every condition is met. clean = the checks ran and none warns or stops.
+ *   versionNo, waits, reason, enabled, clean, body }. body is null until every condition is met. clean = the checks ran and none warns or stops.
  */
 export function approveModel(d, ticks) {
   if (d?.item?.state !== 'review_required') return null;
@@ -133,6 +133,7 @@ export function approveModel(d, ticks) {
     // Offered while the screens still wait too: the tick only counts (acceptPayload) once nothing else blocks.
     taste: a?.taste.length ? freeze({ count: a.taste.length, ticked: t.accept !== '' && t.accept === tickKey(d) }) : null,
     versionNo: Number.isInteger(d.version?.version_no) ? d.version.version_no : null,
+    waits: Boolean(d.editWaits), // a change of his in Edit is not in this video: he is asked before the OK is sent
     reason,
     enabled: reason === '',
     clean: Boolean(q) && !blocked && q.fails.length === 0 && q.warns.length === 0,

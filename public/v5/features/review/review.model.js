@@ -87,6 +87,7 @@ export function reviewModel(d, { now = Date.now(), tz } = {}) {
     files: Object.freeze(problem && problem !== 'noChecks' ? [] : FILES.filter((key) => ownFile(d?.urls?.[key])).map((key) => Object.freeze({ name: R.files[key], url: d.urls[key] }))),
     fbCut: Boolean(d?.urls?.fbNeedsReview),
     problem,
+    editWaits: Boolean(d?.editWaits) && ['review', 'approved'].includes(kind) && (!problem || problem === 'noChecks'), // a change of his in Edit is not in this video
     remake: problem === 'makeFailed' ? choices(d) : null, // can it be made again from this page?
     counts: q ? Object.freeze(reviewCounts(q)) : null,
     screens: screens > 0 ? 1 : 0,
