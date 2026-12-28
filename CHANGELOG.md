@@ -9,6 +9,12 @@ The picture tour of the app is in the [README](README.md).
 
 "The new look" is the set of new screens. You switch it on by adding `?ui=3` to the app's address.
 
+### Small things a walk with a real recording found, 28 Dec
+
+- **After a restart of the app** an open page says that it is signed out and how to sign in again (open the app once from its icon), and then goes on by itself. What you typed stays.
+- **A change that could not be saved is named,** and the red line goes when the same thing is saved.
+- **Press the time of a sentence** in Edit, and the player goes there.
+
 ### Heard words come out spelled right, 28 Dec
 
 - **Names, dates and torn numbers** in a new recording are put right before you see them: the names in your title and topic, known places, months, "4 .5" and "chote -mote".
