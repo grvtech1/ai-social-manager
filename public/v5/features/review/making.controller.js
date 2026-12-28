@@ -17,7 +17,7 @@ const standing = ({ making }) => [making?.state, making?.needs, making?.doing, m
 
 function heardOf(page, titleBefore) {
   const at = page.rows.find((r) => r.look === 'now' || r.look === 'wait');
-  const now = at && page.title !== M.title.paused ? fmt(M.now, { step: at.name }) : page.why || page.lines.join(' ');
+  const now = at && !page.main ? fmt(M.now, { step: at.name }) : page.why || page.lines.join(' ');
   return [page.title === titleBefore ? '' : `${page.title}.`, now].filter(Boolean).join(' ');
 }
 
@@ -32,7 +32,7 @@ export function makingController({ detail, api, jobs, workshop, stays, paint, sa
   const id = detail.item.id;
   let alive = true;
   let at = now(); // when the newest answer came: the times go on from there
-  let asked = 0; // only the newest question may draw: a slow older answer is dropped
+  let newest = null; // the newest question: only its answer is drawn, a slower older one is dropped
   let work = null; // the active work of the app at the last look
   let ui = Object.freeze({ ask: null, busy: false, stopping: false, error: '', offline: false });
   const page = () => makingPage(detail, { workshop, plain: plainWhy });
@@ -43,20 +43,26 @@ export function makingController({ detail, api, jobs, workshop, stays, paint, sa
     paint({ ...ui, page: page(), focus });
   }
 
-  function take(next, patch, focus) {
+  function take(next) {
     const [title, stood] = [page().title, standing(detail)];
     detail = next;
     at = now();
     if (!stays(next)) { cleanup(); leave(next); return; }
-    if (standing(next) !== stood || page().title !== title) say(heardOf(page(), title));
-    show({ error: '', offline: false, ...patch }, focus);
+    const moved = standing(next) !== stood;
+    if (moved || page().title !== title) say(heardOf(page(), title));
+    show({ error: '', offline: false, ...(moved ? { ask: null } : {}) }); // an open question was about what stood there before
   }
 
-  async function read(patch, focus) {
-    if (!alive) return;
-    const mine = ++asked;
-    const next = await loadReview(api, id);
-    if (alive && mine === asked) take(next, patch, focus);
+  /** Done when the newest answer is drawn: a look of the poller often overtakes the answer that his press waits for. */
+  function read() {
+    if (!alive) return Promise.resolve();
+    const mine = loadReview(api, id).then((next) => {
+      if (mine !== newest) return newest;
+      if (alive) take(next);
+      return null;
+    });
+    newest = mine;
+    return mine;
   }
   const look = () => read().catch(() => show({ offline: true }));
 
@@ -67,17 +73,18 @@ export function makingController({ detail, api, jobs, workshop, stays, paint, sa
       if (!confirmed) {
         const [next, settings] = await Promise.all([loadReview(api, id), readSettings(api)]);
         if (!alive) return;
-        if (standing(next) !== standing(detail)) { take(next, { busy: false }, HEADING); return; } // it moved meanwhile: shown, nothing is sent
+        if (standing(next) !== standing(detail)) { take(next); show({ busy: false }, HEADING); return; } // it moved meanwhile: shown, nothing is sent
         const ask = asksOf(next, settings, page());
         if (ask.length) { show({ busy: false, ask }, '[data-mv-do="no"]'); return; } // never the yes: a second Enter must not start it
       }
       await makeVideo(api, id);
       jobs.tickNow();
-      await read({ busy: false }, HEADING);
+      await read();
+      show({ busy: false }, HEADING);
     } catch (err) {
       const stood = standing(detail);
-      await read({ busy: false }).catch(() => {});
-      if (alive && standing(detail) === stood) show({ busy: false, error: lostReply(err) ? M.noAnswer : M.notStarted });
+      await read().catch(() => {});
+      show({ busy: false, ...(standing(detail) === stood ? { error: lostReply(err) ? M.noAnswer : M.notStarted } : {}) });
     }
   }
 
@@ -86,8 +93,8 @@ export function makingController({ detail, api, jobs, workshop, stays, paint, sa
     if (!stop || ui.stopping) return;
     show({ stopping: true, error: '' });
     const error = await cancelWork(api, stop).then(() => '', (err) => (lostReply(err) ? M.offline : REMAKE.late));
-    await read({ stopping: false }).catch(() => show({ stopping: false }));
-    if (error) show({ error });
+    await read().catch(() => {});
+    show({ stopping: false, error });
   }
 
   const off = jobs.subscribe((ev) => {

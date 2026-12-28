@@ -19,11 +19,16 @@ const turn = async () => { for (let i = 0; i < 12; i += 1) await new Promise((re
 
 function open(making, settings = { publishing: { mode: 'publish_approved' } }) {
   const h = { calls: [], said: [], left: [], painted: 0, now: 0, latest: video(making), fail: null, listen: null };
+  let sent = 0;
   const api = async (method, path, body) => {
     h.calls.push([method, path, ...(body ? [body] : [])]);
     if (method === 'POST') { if (h.fail) throw h.fail; h.latest = h.after ?? h.latest; return h.answer ?? {}; }
     if (path === '/api/settings') { if (!settings) throw new Error('x'); return { settings }; }
     if (h.down) throw Object.assign(new Error('offline'), { status: 0 });
+    if (h.quickList && h.posts().length > sent) { // as in the browser: the list of the jobs is there before the video he waits for, so it is asked for once more
+      sent = h.posts().length;
+      h.listen({ type: 'tick', jobs: [{ id: `after ${sent}`, status: 'queued' }] });
+    }
     return h.latest;
   };
   const jobs = { subscribe: (fn) => { h.listen = fn; return () => { h.listen = null; }; }, tickNow: () => { h.asked = true; } };
@@ -70,9 +75,13 @@ test('he pauses background work, and switches it on again: both are heard, thoug
   h.latest = video(waiting);
   await h.tick('queued');
   assert.equal(h.said.at(-1), 'Your video is being made. Now: Joining your takes.');
-  h.latest = video({ state: 'busy', doing: 'takes.transcribe' });
+  const words = { state: 'busy', doing: 'takes.transcribe', work: { state: 'running', seconds: 1 }, ahead: 0, paused: false };
+  h.latest = video(words);
   await h.tick('running');
   assert.equal(h.said.at(-1), 'The app is working on this video. Now: Writing down what you say.');
+  h.latest = video({ ...words, work: { state: 'waiting' }, paused: true });
+  await h.tick('queued');
+  assert.equal(h.said.at(-1), 'The work on this video is paused. Background work is paused. Nothing runs until you switch it back on.');
 });
 
 test('the clock goes on from the last answer', async () => {
@@ -118,6 +127,39 @@ test('Make the video: one press starts it once, and the page turns into the one 
   assert.deepEqual(h.posts(), ['/api/content/c1/make-video']);
   assert.deepEqual([h.state.page.kind, h.state.busy, h.state.focus, h.asked], ['making', false, '#mv-h', true]);
   assert.deepEqual(h.said, ['Your video is being made. Now: Joining your takes.']);
+});
+
+test('the poller asks again before the answer to his press is there: the button is not left dead, so a new try after a failure starts', async () => {
+  const h = open(notMade);
+  h.quickList = true;
+  h.after = video(joining);
+  await h.press('go');
+  assert.deepEqual([h.state.page.kind, h.state.busy], ['making', false]);
+  h.after = null;
+  h.latest = video(failed);
+  await h.tick();
+  assert.deepEqual([h.state.page.kind, h.state.busy], ['failed', false]);
+  await h.press('go');
+  assert.equal(h.posts().length, 2);
+});
+
+test('the same for Stop: when it came too late, the button is back and says why', async () => {
+  const h = open({ ...MAKING, stop: 'job 7', steps: steps('waiting') });
+  h.quickList = true;
+  h.fail = Object.assign(new Error('x'), { status: 409 });
+  await h.press('stop');
+  assert.deepEqual([h.state.error, h.state.stopping], [REMAKE.late, false]);
+});
+
+test('the question is open and the video is started on his phone: the question goes, and the page says what is true', async () => {
+  const h = open(notMade, { publishing: { mode: 'auto', auto: { enabled: true } } });
+  await h.press('go');
+  assert.deepEqual(h.state.ask, [REMAKE.autoOn]);
+  await h.tick('queued');
+  assert.deepEqual(h.state.ask, [REMAKE.autoOn], 'other work of the app does not take it away');
+  h.latest = video(joining);
+  await h.tick('running');
+  assert.deepEqual([h.state.page.kind, h.state.ask], ['making', null]);
 });
 
 test('auto publishing is on: it asks first; Go back sends nothing, the yes starts it', async () => {
