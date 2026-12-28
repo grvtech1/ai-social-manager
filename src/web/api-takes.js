@@ -5,7 +5,7 @@
 // (src/content/story-plan.js) he decides about each line no take holds (leave it out, or record it) and may
 // set this video's pace (1 to 1.05).
 import path from 'node:path';
-import { readerOf } from './api-editor-first.js';
+import { nextReaderOf, readerOf } from './api-editor-first.js';
 import { mediaUrl, ok, readJson, serveFile } from './http.js';
 import { takeFrame } from '../media/take-frames.js';
 import { proxyFile, proxyReady, requestProxy } from '../media/take-proxy.js';
@@ -16,7 +16,7 @@ import { editablePackage } from '../content/presenter-actions.js';
 import { MAX_TAKES, TAKE_KIND, takeCount, takesOf } from '../content/takes-job.js';
 import { filesWithoutWords } from '../content/takes-heard.js';
 import { hearProgress } from '../content/hear-progress.js';
-import { firstEditOffer, fromAll } from '../content/recording-start.js';
+import { firstEditOffer } from '../content/recording-start.js';
 import { isRecordingOrigin, waitsForFirstEdit } from '../content/recording-package.js';
 import { startUploadChain } from '../content/recording-route.js';
 import { takeWords } from '../content/take-words.js';
@@ -151,7 +151,7 @@ export function registerTakes(router, ctx) {
     if (!isRecordingOrigin(pkg)) return {};
     const job = jobOf('editor.first-edit', id);
     const firstEdit = waitsForFirstEdit(pkg) ? { ready: Boolean(firstEditOffer(db, id)), making: job ? { status: job.status, error: job.last_error } : null } : null;
-    return { withoutWords: filesWithoutWords(takes), reader: firstEdit?.ready || fromAll(db, id, getSettings()) ? await readerOf(ctx) : 'none', firstEdit };
+    return { withoutWords: filesWithoutWords(takes), reader: firstEdit?.ready ? await readerOf(ctx) : await nextReaderOf(ctx, id), firstEdit };
   }
 
   router.get('/api/content/:id/takes', async (req, res, { id }) => {

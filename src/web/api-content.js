@@ -33,6 +33,7 @@ import { makeVideo } from '../content/make-video.js';
 import { makingOf } from '../content/making.js';
 import { finishedReelOf, hasFinishedVideo, notAppliedNote, saveOwnerEdit } from '../content/finished-reel.js';
 import { recordTruth } from '../content/record-truth.js';
+import { nextReaderOf } from './api-editor-first.js';
 import { keepWithoutSending, uploadPromise } from '../content/record-promise.js';
 import { limitsOf, storePromise } from '../content/promise-limits.js';
 import { readStamp } from '../content/read-stamp.js';
@@ -311,9 +312,10 @@ export function registerContent(router, ctx) {
     ok(res, items.map((c) => (steps.has(c.id) ? { ...c, aie_step: steps.get(c.id) } : c)));
   });
   // What leaves this laptop when a take is saved for this video (the Record screen says it before he presses Use this take). Read only.
-  router.get('/api/content/:id/record-truth', (req, res, { id }) => {
+  router.get('/api/content/:id/record-truth', async (req, res, { id }) => {
     getItem(db, id);
-    ok(res, recordTruth(db, getSettings(), secrets, { contentId: id, viaPhone: Boolean(req.viaPhone) }));
+    const truth = recordTruth(db, getSettings(), secrets, { contentId: id, viaPhone: Boolean(req.viaPhone) });
+    ok(res, { ...truth, reader: await nextReaderOf({ db, secrets, getSettings }, id) });
   });
   router.get('/api/content/:id', (req, res, { id }) => {
     const found = contentDetail(db, id);

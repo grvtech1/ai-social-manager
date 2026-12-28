@@ -95,7 +95,7 @@ test('it still has no words: the row is back with the new reason and its buttons
   await p.settle();
   p.set({ reason: '', raw: { takes: takesWith({ files: 3, without: [{ ...B, why: 'No words were heard in it.' }] }, { status: 'succeeded' }) } });
   await p.step();
-  assert.match(text(p.part.row()), /No words were heard in it\. Hear it again Leave it out$/);
+  assert.match(text(p.part.row()), /No words were heard in it\. The sound stays on this laptop\. Your words are found here\. Hear it again Leave it out$/);
   assert.equal(p.did('reopen').length, 0, 'nothing changed in the edit: it is not opened anew under his hands');
 });
 

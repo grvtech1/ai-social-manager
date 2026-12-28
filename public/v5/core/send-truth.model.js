@@ -10,11 +10,14 @@ export function truthOf(raw) {
   const ok = raw && typeof raw === 'object' && SOUND.includes(raw.soundGoes) && typeof raw.rendersInCloud === 'boolean' && HEARD.includes(raw.voiceHeard)
     && typeof raw.voiceMakes === 'boolean' && typeof raw.keys?.camera === 'string' && typeof raw.keys?.voice === 'string';
   if (!ok) return Object.freeze({ known: false });
-  return Object.freeze({ known: true, soundGoes: raw.soundGoes, rendersInCloud: raw.rendersInCloud, voiceHeard: raw.voiceHeard, voiceMakes: raw.voiceMakes, keys: Object.freeze({ camera: raw.keys.camera, voice: raw.keys.voice }), why: typeof raw.why === 'string' && T.why[raw.why] ? raw.why : null });
+  return Object.freeze({ known: true, reader: raw.reader, soundGoes: raw.soundGoes, rendersInCloud: raw.rendersInCloud, voiceHeard: raw.voiceHeard, voiceMakes: raw.voiceMakes, keys: Object.freeze({ camera: raw.keys.camera, voice: raw.keys.voice }), why: typeof raw.why === 'string' && T.why[raw.why] ? raw.why : null });
 }
 
 // How a camera take's sentences open: Record's own take, the Edit screen's upload, files added to a video that is there.
 const BASE = Object.freeze({ record: T.cameraBase, edit: T.uploadBase, add: T.addBase });
+
+/** The reader when it is an AI, else null: "simple rules" is only said where the edit itself is asked for. */
+export const aiReader = (reader) => (reader === 'none' ? null : reader);
 
 /** The sentences (strings: the setting names inside become links) said before the take is saved: for a 'voice' or 'camera' take; `screen` 'edit' or 'add' opens as that page does. */
 export function sendsLines(source, truth, screen = 'record') {
@@ -22,7 +25,8 @@ export function sendsLines(source, truth, screen = 'record') {
   if (source === 'voice' && !truth.voiceMakes) return Object.freeze([T.voiceKept, T.voiceHeard[truth.voiceHeard]]);
   if (source === 'voice') return Object.freeze([T.voiceBase, T.voiceHeard[truth.voiceHeard], ...(truth.rendersInCloud ? [T.voiceRender] : [])]);
   const sound = truth.soundGoes === 'kaggle' ? [T.cameraKaggle] : truth.soundGoes === 'pc' ? [T.cameraPc] : [T.cameraNowhere, ...(truth.why ? [T.why[truth.why]] : [])];
-  return Object.freeze([BASE[screen], ...sound, ...(truth.rendersInCloud && truth.soundGoes !== 'nowhere' ? [T.cameraRender] : [])]);
+  const words = truth.soundGoes === 'nowhere' ? null : T.fresh.words[aiReader(truth.reader)];
+  return Object.freeze([BASE[screen], ...sound, ...(words ? [words] : []), ...(truth.rendersInCloud && truth.soundGoes !== 'nowhere' ? [T.cameraRender] : [])]);
 }
 
 /** The sentences of "Edit your recording": where the sound, the words and the video go. `raw` is the answer of GET /api/recordings/truth. */

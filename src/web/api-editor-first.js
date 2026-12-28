@@ -7,7 +7,7 @@ import { conflict, invalid } from '../core/errors.js';
 import { getItem } from '../content/store.js';
 import { logHeard } from '../content/first-edit-log.js';
 import { editablePackage } from '../content/presenter-actions.js';
-import { firstEditOffer } from '../content/recording-start.js';
+import { firstEditOffer, fromAll, isRecordingItem } from '../content/recording-start.js';
 import { editAiSettings } from '../ai/edit-ai.js';
 import { parseJson } from '../core/util.js';
 import { enqueue } from '../jobs/queue.js';
@@ -26,6 +26,9 @@ export async function readerOf({ secrets, getSettings }) {
   const ai = await editAiSettings({ settings, secrets });
   return ai.none ? 'none' : settings.aiEdit?.ai === 'local' ? 'here' : 'google';
 }
+
+/** The same for the words the next hearing of this video finds: 'none' for a video with a script, and when the edit is the newest take as it is. */
+export const nextReaderOf = async (ctx, id) => (isRecordingItem(ctx.db, id) && fromAll(ctx.db, id, ctx.getSettings()) ? readerOf(ctx) : 'none');
 
 /** { firstEdit: { takes, ai } } for the Edit screen, or {}. */
 export async function offerFor(ctx, id) {
