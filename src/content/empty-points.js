@@ -42,13 +42,13 @@ function placesOf(groups) {
   const at = new Map(groups.flatMap(({ into, from }) => from.map((s, k) => [s.id, { id: into.id, before: from.slice(0, k).reduce((n, x) => n + sentences(ended(x.narration)).length, 0) }])));
   const lineAt = (id) => {
     const colon = id.lastIndexOf(':');
-    const { id: point, before } = at.get(id.slice(0, colon));
-    return `${point}:${before + Number(id.slice(colon + 1))}`;
+    const to = at.get(id.slice(0, colon));
+    return to ? `${to.id}:${to.before + Number(id.slice(colon + 1))}` : id; // a note about a point that is long gone stays as it is
   };
   const stays = new Set(groups.map((g) => g.into.id));
   return {
     lineAt,
-    pointAt: (id) => at.get(id).id,
+    pointAt: (id) => at.get(id)?.id ?? id,
     /** The entries of a list that are about a point which is still there. */
     staying: (list) => list.filter((x) => stays.has(x.sceneId)),
     /** The entries of a list that are about a sentence, with its new place. */

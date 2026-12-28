@@ -154,3 +154,9 @@ test('any set of sentences but all of them can go: what is saved is valid, and s
     assert.equal(withoutEmptyPoints(pkg), pkg, 'once is enough');
   }
 });
+
+test('a note about a sentence of a point that is long gone does not keep him from saving', () => {
+  const draft = cut(TALK, 'p2:1', 'p2:2');
+  const old = { ...draft, takePlan: { ...draft.takePlan, leftOut: [...(draft.takePlan.leftOut ?? []), { lineId: 'old9:1' }] } };
+  assert.equal(withoutEmptyPoints(old).takePlan.leftOut.at(-1).lineId, 'old9:1');
+});
