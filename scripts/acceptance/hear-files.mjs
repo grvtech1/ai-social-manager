@@ -5,7 +5,6 @@
 //   ASM_DATA_DIR=<a new scratch folder> node scripts/acceptance/hear-files.mjs <local-tools.json> <a.mp4> [b.mp4 ...]
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { MAIN_DATA, scratchProblem } from './safe-scratch.mjs';
 import { ensureDataDirs, paths } from '../../src/config.js';
 import { newId, nowIso, parseJson } from '../../src/core/util.js';
@@ -68,4 +67,4 @@ async function main([tools, ...files]) {
   console.log(`\nThe edit (${out.took} s, "${out.reason}")\n${out.lines.map((l) => `${l.status === 'kept' ? '+' : '-'} ${l.text}`).join('\n')}\n\nEvery word with its times: ${path.join(paths.data, 'heard.json')}`);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main(process.argv.slice(2));
+if (import.meta.main) await main(process.argv.slice(2));
