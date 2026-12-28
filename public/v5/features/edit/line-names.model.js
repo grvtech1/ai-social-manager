@@ -13,6 +13,8 @@ export function renamed(before, now, commands) {
   return commands.flatMap(namesIn).some((id) => {
     const line = before.find((l) => l.id === id);
     if (!line?.takeId) return false;
+    const still = now.find((l) => l.id === id);
+    if (still?.takeId && same(still, line)) return false; // two sentences can play the same words ("Use this one")
     const there = now.find((l) => l.takeId && same(l, line));
     return Boolean(there) && there.id !== id;
   });

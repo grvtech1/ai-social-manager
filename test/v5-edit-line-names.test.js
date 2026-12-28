@@ -94,3 +94,10 @@ test('a name is another sentence\'s only when the sentence he pressed stands und
   const told = one.map((l) => (l.id === 'hook:0' ? { ...l, start: WORDS[2].start } : l));
   assert.equal(renamed(one, told, drop('hook:0')), false, 'another telling of the same sentence');
 });
+
+test('two sentences on the same words, after "Use this one": each keeps its name, so a change on the second one is sent', () => {
+  const lines = [{ id: 'p1:0', takeId: 'a', start: 4 }, { id: 'p1:1', takeId: 'a', start: 4 }, { id: 'p1:2', takeId: 'a', start: 9 }];
+  const cut = [{ type: 'line.decision', lineId: 'p1:1', decision: 'drop' }];
+  assert.equal(renamed(lines, [...lines], cut), false);
+  assert.equal(renamed(lines, [lines[2], lines[0], lines[1]].map((l, n) => ({ ...l, id: `p1:${n}` })), [{ ...cut[0], lineId: 'p1:0' }]), true, 'another opening: p1:0 is another sentence now');
+});
