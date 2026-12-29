@@ -89,13 +89,15 @@ const who = 'ravi';
 
 test('findUserFolders flags a real person\'s user folder in every shape, without repeating the name', () => {
   const shapes = [`C:\\Users\\${who}\\a.txt`, `C:\\\\Users\\\\${who}\\\\a.txt`, `c:/users/${who}`, `file:///C:/Users/${who}/a.js`,
-    `open /Users/${who}/x`, `file:///home/${who}/f.txt`, `.claude/projects/c--Users-${who}-Documents`, `D:\\Users\\${who} Kumar\\x`];
+    `open /Users/${who}/x`, `file:///home/${who}/f.txt`, `.claude/projects/c--Users-${who}-Documents`, `D:\\Users\\${who} Kumar\\x`,
+    `cd /c/Users/${who}/x`, `/mnt/c/Users/${who}`, `/cygdrive/d/users/${who}/x`, `projects/C--Users-${who}-Documents`];
   for (const s of shapes) assert.deepEqual(findUserFolders(`ok\n${s}`), [{ line: 2, name: 'user folder of a real person' }], s);
 });
 
 test('findUserFolders allows made-up names, placeholders and web paths', () => {
   const fine = ['C:\\Users\\someone\\a.txt', 'C:/Users/x/y', '/Users/me/exports', '/home/someone/f.txt', 'C:/Users/someone.', 'C:\\Users\\<name>\\x',
-    '<home>/Documents', 'C:/Users/...', `C:/Users/\${user}`, 'https://example.com/home/feed', '#/home/abc?shot=1', 'GET /api/users/42'];
+    '<home>/Documents', 'C:/Users/...', `C:/Users/\${user}`, 'https://example.com/home/feed', '#/home/abc?shot=1', 'GET /api/users/42',
+    '/c/Users/someone/x', 'C:/Users/Public/Desktop', '/Users/Shared/x', 'GET /api/c/users/abc'];
   assert.deepEqual(findUserFolders(fine.join('\n')), []);
 });
 
