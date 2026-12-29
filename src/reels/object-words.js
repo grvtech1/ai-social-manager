@@ -14,6 +14,7 @@ const FILLER = words('hi bhi hai hain tha thi the to toh bilkul koi kisi ki zaro
 const PLACE = words('pe par mein me pr पे पर में');
 const IS = words('hai hain tha thi है हैं');
 const POINTS = words('ye yeh koi this that यह ये कोई'); // "yeh tool nahi hai" says what it is not; "paise nahi hai" says that there are none
+const HARM = words('scam scams fraud phishing spam fake virus malware bug bugs error errors khatra dhokha'); // "virus nahi hai": good news, there is none to show
 const JOINS = words('ya aur or and या और');
 const OF = words('ke kiye के किए');
 // The word after nahi or mat with which the thing itself is denied ("software nahi chahiye", "tool mat lo"); any other denies what is done: "payment nahi ho raha", "password mat do".
@@ -21,6 +22,9 @@ const OF_THE_THING = /^(?:chahiye|lagta|lagti|lo|lena|lein|lijiye|kharid.*|use|i
 const DO_NOT = /^(?:karna|karo|kariye|karein|करना|करो)$/;
 const GOT = words('use install download'); // "koi software install nahi karna"
 const ONLY = words('sirf only bas सिर्फ'); // "sirf password nahi, OTP bhi"
+
+const IS_SO = words('is are was were'); // "no password is safe" is about passwords
+const NEEDED = /^(?:need|require|necessary)/; // "no password is needed"
 
 const ORDER = /^(?:khol(?:o|iye|iyega|en|ein)?|daba(?:o|iye|iyega|yein)?|खोल(?:ो|िए|ें)?|दबा(?:ओ|इए|एं)?|jao|jaiye|jayein|open|press|tap|click)$/;
 const NO_ORDER = /^(?:kart[aei]|source)$/; // "click karta hai", "open source"
@@ -48,11 +52,16 @@ function deniedBy(clause, i) {
     const end = clause.findIndex((t, j) => j > i && OF.has(t.word)); // "bina kisi extra software ke"
     if (end > 0) return clause.map((_, j) => j).slice(i + 1, end);
   }
-  if (deniesAfter(word)) return reach(clause, i, 1, filler);
+  const harm = (j) => HARM.has(at(clause, j));
+  if (deniesAfter(word)) {
+    const found = reach(clause, i, 1, filler);
+    const is = found.at(-1) + 1;
+    return word === 'no' && IS_SO.has(at(clause, is)) && !NEEDED.test(at(clause, is + 1)) ? found.filter(harm) : found;
+  }
   if (!DENIES_BEFORE.has(word) || clause.some((t) => ONLY.has(t.word))) return [];
   const after = at(clause, i + 1);
   if (GOT.has(at(clause, i - 1)) && DO_NOT.test(after)) return reach(clause, i - 1, -1, filler);
-  if (IS.has(after) && !clause.some((t) => POINTS.has(t.word))) return [];
+  if (IS.has(after) && !clause.some((t) => POINTS.has(t.word))) return reach(clause, i, -1, filler).filter(harm);
   const last = clause.slice(i + 1).every((t) => FILLER.has(t.word));
   return last || OF_THE_THING.test(after) ? reach(clause, i, -1, (w) => filler(w) || (last && PLACE.has(w))) : [];
 }

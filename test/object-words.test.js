@@ -79,6 +79,16 @@ test('what is denied of a thing is not the thing itself', () => {
   all([['Password mat do', 'kite_shield'], ['Anjaan ko paise mat bhejo', 'CashRegister_01'], ['Bank kabhi password nahi maangta', 'kite_shield']]);
 });
 
+test('a danger that is not there is no object, also without "yeh" or "koi"; a thing that is missing stays', () => {
+  all(['Scam nahi hai', 'Virus nahi hai', 'Is app mein virus nahi hai', 'Scam ya fraud nahi hai', 'Code mein bug nahi hai'].map((line) => [line, null]));
+  all([['Scam nahi hai, par password badlo', 'kite_shield'], ['Bill nahi hai mere paas', 'CashRegister_01'], ['Parcel nahi hai ghar pe', 'cardboard_box_01']]);
+});
+
+test('"No password is safe" is about passwords; "No password is needed" is not', () => {
+  all([['No password is safe', 'kite_shield'], ['No laptop is perfect', 'classic_laptop'], ['No refund is coming', 'CashRegister_01']]);
+  all(['No password is needed', 'No laptop is required', 'No virus was found', 'No scam is involved', 'There is no scam'].map((line) => [line, null]));
+});
+
 test('to open or press something on a screen names no object', () => {
   all([
     'Chrome mein Settings kholiye', 'Browser khol kar dekho', 'Website pe click kar do', 'Chrome mein jao, phir Settings kholo', 'Laptop pe yeh button dabao', 'Website par tap karo',
