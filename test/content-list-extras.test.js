@@ -71,7 +71,7 @@ test('listExtras: the topic title when the video came from a topic, and every fi
   assert.equal(c6.topic, 'Hackers disrupt refrigeration systems');
   assert.equal(out.find((i) => i.id === 'c1').topic, null);
   for (const [i, row] of out.entries()) {
-    const { coverUrl, frameUrl, renderedAt, topic, approvalId, editable, fromRecording, cloudRender, planWaits, editWaits, soundWaits, noWords, hears, ...rest } = row;
+    const { coverUrl, frameUrl, renderedAt, topic, approvalId, editable, fromRecording, cloudRender, planWaits, editWaits, soundWaits, noWords, hears, hearsBeside, ...rest } = row;
     assert.deepEqual(rest, items[i], 'the original row, unchanged, in the same order');
   }
   assert.notEqual(out, items, 'a new array; the rows given are not edited');

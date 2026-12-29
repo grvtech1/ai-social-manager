@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { buildVideos } from '../public/v2/shared/status-model.js';
 import { waitsForWords, workingOn } from '../public/v5/features/home/side.model.js';
 import { workingView } from '../public/v5/features/home/side.view.js';
+import { homePlan } from '../public/v5/features/home/next.model.js';
 import { calmView } from '../public/v5/features/home/now.view.js';
 import { noWordsRow } from '../public/v5/features/edit/nowords.view.js';
 import { barOf, makingPage } from '../public/v5/features/review/making.model.js';
@@ -34,6 +35,16 @@ test('Home: the card says it, and the list beside it does not say it twice; with
   assert.match(card, /href="#\/edit\/c1"/);
   assert.ok(!text(workingView(workingOn([v]), '', { said: 'c1' })).includes(LINE));
   assert.ok(text(workingView(workingOn([v]))).includes(LINE));
+});
+
+test('Home says what runs beside his own edit too, and not that the edit waits', () => {
+  const own = 'The app is listening to b.mp4 again. Your own edit stays as it is.';
+  const [v] = buildVideos({ items: [{ id: 'c1', title: 'My week', state: 'scripted', hears: null, hearsBeside: own }], jobs: [{ id: 'j', type: 'takes.transcribe', status: 'running', payload: { contentId: 'c1' } }] });
+  assert.equal(homePlan({ videos: [v] }).first, null);
+  const card = text(calmView(true, waitsForWords([v])));
+  assert.ok(card.includes(own));
+  assert.ok(!card.includes(W.nothing.title) && !card.includes(W.hears.title));
+  assert.ok(text(workingView(workingOn([v]))).includes(own));
 });
 
 test('Home: over, or nothing heard: the calm card as it was', () => {

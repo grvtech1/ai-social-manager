@@ -51,12 +51,12 @@ export function hearsBeside(db, settings, contentId, version, job) {
   return files.names.length ? lineFor(db, job, files, true) : null;
 }
 
-/** The same for the list: Map content id -> sentence; none for a video that is being made (it is made without the file). One query while nothing is heard. */
+/** The same for the list: Map content id -> { hears, beside } (one of the two sentences, the other null); none for a video that is being made (it is made without the file). One query while nothing is heard. */
 export function hearings(db, contentIds) {
   const wanted = new Set(contentIds);
   const jobs = db.all(`SELECT id, status, payload_json FROM jobs WHERE type = 'takes.transcribe' AND status IN ${ACTIVE} ORDER BY status = 'running'`)
     .map((j) => ({ ...j, payload: parseJson(j.payload_json, {}) })).filter((j) => wanted.has(j.payload.contentId)); // what runs comes last, so it wins
   const settings = jobs.length ? getSettings(db) : null;
-  const lineOf = (j, id = j.payload.contentId, version = currentVersion(db, id)) => (version && isBeingMade(db, id, version) ? null : hearsFor(db, settings, id, version, j));
-  return new Map(jobs.map((j) => [j.payload.contentId, lineOf(j)]).filter(([, line]) => line));
+  const linesOf = (j, id = j.payload.contentId, version = currentVersion(db, id)) => (version && isBeingMade(db, id, version) ? {} : { hears: hearsFor(db, settings, id, version, j), beside: hearsBeside(db, settings, id, version, j) });
+  return new Map(jobs.map((j) => [j.payload.contentId, linesOf(j)]).filter(([, l]) => l.hears || l.beside));
 }

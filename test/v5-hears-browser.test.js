@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../src/config.js';
+import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
+import { currentVersion } from '../src/content/store.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { openDatabase } from '../src/db/database.js';
 import { enqueue } from '../src/jobs/queue.js';
@@ -76,5 +78,15 @@ test('a file that is not in the edit, and the wait while it is heard again', { s
     await page.go(`#/edit/${seed.id}`, "/finding the words/.test(document.querySelector('.eband')?.innerText ?? '')");
     assert.match(await textOf(page, '.eband'), /finding the words in second-part\.mp4 now, about 3 min left/);
     await look('5-edit-hears');
+  });
+
+  await t.test('beside his own edit: Home says what runs, and not that nothing needs him', async () => {
+    commandEditorDraft(db, seed.id, getEditorDraft(db, seed.id).rev, { type: 'music.set', volumeDb: -14 });
+    db.run("UPDATE content_versions SET created_by = 'owner' WHERE id = ?", currentVersion(db, seed.id).id);
+    await page.go('#/home', "document.querySelector('#now-h') !== null");
+    await page.send('Page.reload', {});
+    await page.wait("/Your own edit stays as it is/.test(document.querySelector('.hnow')?.innerText ?? '')");
+    assert.match(await textOf(page, '#now-h'), /^Writing down what you say/);
+    await look('6-home-hears-beside');
   });
 });

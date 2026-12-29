@@ -87,6 +87,7 @@ export function toVideo(item, { posts = [], jobs = [], learned = false } = {}) {
     soundWaits: item.soundWaits === true, // that change was made on "Captions and sound"
     noWords: item.noWords ?? null, // files of his that are in no edit: { files, names } (GET /api/content)
     hears: String(item.hears ?? ''), // the sentence while his edit waits for the words of a file
+    hearsBeside: String(item.hearsBeside ?? ''), // the same beside his own edit, which waits for nothing
     posts: freezeAll(currentPosts(posts, versionId)),
     jobs: freezeAll(jobs.map(toJob).filter((j) => ACTIVE_JOB.has(j.status))),
     learned: Boolean(learned),

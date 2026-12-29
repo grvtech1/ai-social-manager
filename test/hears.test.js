@@ -74,7 +74,9 @@ test('his own edit is not changed by a hearing: the video can be made at once', 
   v.db.run("UPDATE content_versions SET created_by = 'owner' WHERE id = ?", currentVersion(v.db, v.id).id);
   assert.deepEqual([makingOf(v.db, v.settings, v.id).state, inList(v)], ['notMade', null]);
   assert.equal(makingOf(v.db, v.settings, v.id).beside, 'The app listens to b.mp4 again next. Your own edit stays as it is.');
+  assert.equal(listExtras(v.db, listContent(v.db), paths.data).find((i) => i.id === v.id).hearsBeside, makingOf(v.db, v.settings, v.id).beside, 'Home gets the same sentence');
   assert.equal(makeVideo(v.db, v.settings, v.id).started, true);
+  assert.equal(listExtras(v.db, listContent(v.db), paths.data).find((i) => i.id === v.id).hearsBeside, null, 'not while the video is made');
 });
 
 test('beside his own edit nothing is named when nothing is heard; while the app makes the edit itself the other sentence stands', () => {
