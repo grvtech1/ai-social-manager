@@ -745,8 +745,9 @@ export async function mount(view, route) {
     }
   }, { signal: stop.signal });
 
-  // The page asks before it is left (in the app: the router's leave question; closing the tab: the browser's) while a change is on its way, failed, or not confirmed.
-  const unguard = guardUnsaved({ register: leaveGuard.set, count: () => unsaved() + upload.onWay(), ask: (n) => (upload.onWay() ? upload.ask(n) : asking.mayLeave(n)), win: window });
+  // The page asks before it is left (in the app: the router's leave question; closing the tab: the browser's) while a change is on its way, failed, or not confirmed. A message with
+  // his caption in it is the only place where those words still are.
+  const unguard = guardUnsaved({ register: leaveGuard.set, count: () => unsaved() + (ui.lost ? 1 : 0) + upload.onWay(), ask: (n) => (upload.onWay() ? upload.ask(n) : asking.mayLeave(n)), win: window });
 
   // The cleanup goes back at once and the edit loads after: leaving mid-load must not draw into the next screen.
   view.innerHTML = STATE_PAGE;

@@ -210,6 +210,17 @@ test('the message with his caption stays while he goes to the sentence and press
   assert.match(message(), PUT_AWAY);
 });
 
+test('while the message is the only place with his caption, the page is not left or read again without a question', async (t) => {
+  for (const press of ['retry', 'dismiss']) {
+    const { page, message } = await givenBack(t);
+    await page.click({ [press]: '' });
+    assert.match(message(), PUT_AWAY);
+    assert.equal(page.leave(), true, press);
+    await page.click({ lostclose: '' });
+    assert.equal(page.leave(), false, `${press}, then Close`);
+  }
+});
+
 test('Close takes the message with his caption away', async (t) => {
   const { page, message } = await givenBack(t);
   assert.match(page.shown('#e-doc'), /<button type="button" class="btn sm" data-lostclose>Close<\/button>/);

@@ -28,7 +28,7 @@ export function onScreenView(row, { hand = false, locked = false } = {}) {
   const held = (limit) => (shift === limit ? html` aria-disabled="true"` : '');
   const move = html`<span class="cap-move" role="group" aria-label="${CS.when}"><button type="button" class="btn sm" id="e-cap-earlier" data-cs="earlier"${held(-MAX_SHIFT)}>${CS.earlier}</button><button type="button" class="btn sm" id="e-cap-later" data-cs="later"${held(MAX_SHIFT)}>${CS.later}</button></span>`;
   return rowView(html`<label class="sh" for="e-cap-text">${CS.onScreen}</label>
-<textarea id="e-cap-text" rows="2" maxlength="400" spellcheck="false" aria-label="${CS.onScreenField}" aria-describedby="e-cap-help" data-cap-row="${row.id}">${row.text}</textarea>
+<textarea id="e-cap-text" rows="2" maxlength="400" spellcheck="false" aria-label="${CS.onScreenField}" aria-describedby="e-cap-help" data-guarded data-cap-row="${row.id}">${row.text}</textarea>
 <div class="cap-acts"><button type="button" class="btn sm k" id="e-cap-save" data-cs="save"${row.check ? '' : html` hidden`}>${row.check ? CS.keep : CS.save}</button>${back}${none ? '' : html`<button type="button" class="btn sm" id="e-cap-hide" data-cs="hide">${CS.hide}</button>${move}`}</div>
 <p class="cap-help${row.check ? ' warn' : ''}" id="e-cap-help">${row.check ? CS.checkWhy : none ? CS.nothingYet : html`${fmt(CS.shows, { how: shiftWords(shift) })}<span class="cap-voice"> ${CS.voiceStays}</span>`}</p>`);
 }
