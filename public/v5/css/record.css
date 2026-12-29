@@ -70,10 +70,11 @@
 /* the chooser on Home */
 .rec-choose { display: flex; flex-direction: column; gap: 8px; }
 .rec-choose h3 { margin: 0; }
-.rec-choices { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.rec-choices li { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
-.rec-ctitle { min-width: 0; overflow-wrap: anywhere; font-weight: 700; }
-.rec-choose .btn { min-height: 44px; min-width: 44px; }
+.rec-choices { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.rec-choices li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: center; padding-block: 8px; }
+.rec-choices li + li { border-top: 1px solid var(--dash); }
+.rec-ctitle { overflow-wrap: anywhere; font-weight: 700; }
+.rec-choose .btn { min-height: 44px; justify-content: center; }
 .rec-sends { display: flex; flex-direction: column; gap: 4px; }
 .rec-sends .rec-hint { color: var(--ink2); }
 .rec-more summary { display: inline-flex; align-items: center; min-height: 44px; color: var(--link); font-size: var(--fs-help); font-weight: 700; cursor: pointer; }
