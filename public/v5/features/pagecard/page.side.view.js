@@ -53,9 +53,9 @@ function putView(screen, draft, places, ui, from) {
     ? html`<label class="pc-check pc-privacy"><input type="checkbox" name="looked" data-focus="looked"${draft.looked ? html` checked` : ''}><span>${W.privacy}</span></label><p class="pc-why">${W.privacyHint}</p>`
     : html`<p class="pc-why">${W.looked}</p>`;
   const ask = ui.ask === 'put' ? html`<section class="confirm pc-ask" role="group" aria-labelledby="pc-ask-h" aria-describedby="pc-ask-l"><b id="pc-ask-h">${W.ask.title}</b><span id="pc-ask-l">${W.ask.line}</span><div class="acts"><button type="button" class="btn sm" data-act="ask-no" data-ask="no" data-focus="ask-no">${W.ask.keep}</button><button type="button" class="btn sm y" data-act="ask-go" data-focus="ask-go">${W.ask.go}</button></div></section>` : null;
-  return html`<section class="pc-part pc-put">${screen.laptop ? look : null}
+  return html`<section class="pc-part pc-put">${screen.laptop && from === 'edit' ? html`<p class="pc-why">${W.whenNext}</p>` : null}${screen.laptop ? look : null}
 ${ui.putError ? html`<p class="pc-said bad">${ui.putError}</p>` : null}
-${ask ?? html`${screen.laptop ? html`<button type="button" class="btn y pc-main" data-act="put" data-focus="put"${off(ui.busy || why)}${ui.busy === 'put' ? html` aria-busy="true"` : ''}${why ? html` aria-describedby="pc-put-why"` : ''}>${ui.busy === 'put' ? W.putting : W.put}</button>${from === 'edit' ? html`<p class="pc-why">${W.whenNext}</p>` : null}` : null}${why ? html`<p class="pc-why" id="pc-put-why">${why}</p>` : null}`}</section>`;
+${ask ?? html`${screen.laptop ? html`<button type="button" class="btn y pc-main" data-act="put" data-focus="put"${off(ui.busy || why)}${ui.busy === 'put' ? html` aria-busy="true"` : ''}${why ? html` aria-describedby="pc-put-why"` : ''}>${ui.busy === 'put' ? W.putting : W.put}</button>` : null}${why ? html`<p class="pc-why" id="pc-put-why">${why}</p>` : null}`}</section>`;
 }
 
 /** The question before he leaves with marks that are not on the line. */

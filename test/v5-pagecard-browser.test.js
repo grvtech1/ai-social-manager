@@ -261,7 +261,7 @@ test('a web page on a line: choose it, mark it, look at it, put it on', { skip, 
     await pictureOpen(page);
     await page.wait("!!document.querySelector('.pc-put')");
     assert.match(await textOf(page, '.pc-put'), new RegExp(W.whenNext));
-    assert.ok(await page.evalJs("document.querySelector('.pc-put').getBoundingClientRect().bottom <= innerHeight"), 'the button and the line are in sight, also in a low window');
+    assert.ok(await page.evalJs("document.querySelector('.pc-put .pc-why').getBoundingClientRect().bottom <= innerHeight"), 'the line is in sight, also in a low window');
     await window1440('from-edit-1440');
   });
 

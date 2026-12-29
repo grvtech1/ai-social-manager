@@ -68,7 +68,7 @@
 
 /* the slip beside it */
 /* the slip is as tall as the window is under the head, so its foot (the put button) is in sight without scrolling */
-.pc-side { position: sticky; top: 8px; max-height: max(360px, calc(100vh - 212px)); overflow: auto; background: var(--card); box-shadow: var(--sh); border-radius: var(--r); padding: 0 18px; }
+.pc-side { position: sticky; top: 8px; max-height: max(420px, calc(100vh - 212px)); overflow: auto; background: var(--card); box-shadow: var(--sh); border-radius: var(--r); padding: 0 18px; }
 .pc-part { padding: 14px 0 16px; border-top: 1px dashed var(--dash); }
 .pc-part:first-child { border-top: 0; }
 .pc-part h3 { margin-bottom: 8px; font-size: var(--fs-body); font-weight: 900; }
