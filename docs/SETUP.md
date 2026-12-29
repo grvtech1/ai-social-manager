@@ -16,7 +16,7 @@ Docker is **not** used or required.
 ## Install
 
 ```powershell
-cd C:\Users\Gaurav\Documents\ai-social-manager
+cd $HOME\Documents\ai-social-manager
 scripts\setup.ps1              # add -InstallFfmpeg to install FFmpeg without a prompt
 ```
 

@@ -1,7 +1,7 @@
 # AI PopUp: YouTube channel playbook
 
 > **Status 2026-10-02.** The channel is live: https://www.youtube.com/@aipop_up (channel ID
-> `UC30TlMA4AhTDxT5-EcPve8w`). It is a Brand Account managed by your personal Google account. The personal "Gaurav Pal"
+> `UC30TlMA4AhTDxT5-EcPve8w`). It is a Brand Account managed by your personal Google account. The personal
 > channel is untouched.
 >
 > **Already done and checked on the public page:**
