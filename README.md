@@ -14,59 +14,41 @@ browser dashboard and a phone view. Nothing goes public without your approval, a
 <img alt="Windows" src="https://img.shields.io/badge/runs%20on-Windows-0078D6">
 <img alt="Your data" src="https://img.shields.io/badge/data-stays%20on%20your%20PC-6c47ff">
 
-<img src="docs/readme/phone.jpg" alt="The app on a phone (v2): Today with the next step and the pipeline, a scheduled video with its platform status, and Image posts" width="100%">
+<img src="docs/readme/phone.jpg" alt="The new look on a phone, with made-up data" width="100%">
 
 </div>
 
-**Ek nazar mein:** Research (20 feeds) → Ideas (har hafte top picks) → Script (bina key ke template, ya AI) →
+**Ek nazar mein:** Research (30 feeds) → Ideas (har hafte top picks) → Script (bina key ke template, ya AI) →
 AI Edit (facts, storyboard, takes) → Render (laptop ya free Kaggle GPU) → QC checks + aapki approval → YouTube,
 Instagram aur Facebook par publish, aapke chune hue cover ke saath → Results aur "Meri videos" mein numbers → agla idea.
 Videos ke beech mein image posts (carousels): 5 templates, 3 hooks, value check aur asli photos. Sab kuch aapke laptop
 par, data sirf aapka; default kharcha ₹0.
 
-**Contents:** [What's new](#whats-new-3-dec-2026) · [Features](#features) · [Screenshot tour](#screenshot-tour) ·
+**Contents:** [What's new](#whats-new-29-dec-2026) · [Features](#features) · [Screenshot tour](#screenshot-tour) ·
 [Post templates](#post-templates) · [How it works](#how-it-works) · [Safety and trust](#safety-and-trust) ·
 [Quick start](#quick-start-windows-powershell) · [Configuration](#configuration) · [Folders](#folders) ·
 [Tests](#tests) · [Docs](#docs) · [License](#license) · [Changelog](CHANGELOG.md)
 
 ---
 
-## What's new (3 Dec 2026)
+## What's new (29 Dec 2026)
 
-Live on `main` since 2 Dec (9822086). The full list, with commit ids, is in [CHANGELOG.md](CHANGELOG.md).
-
-| | Change | What you notice |
-|---|---|---|
-| 🧊 | **Exact 3D range preview** | A 3D reel part can be previewed on its own, exactly as it will render; Review findings point at the rendered part; a timing receipt ties the render to its timeline (24 Nov) |
-| 🤖 | **AI edit suggestions (R5)** | The AI proposes caption and take changes you accept item by item, with the diff of each change; strict rules keep the hook, the call to action, numbers and names safe. Off by default (25 Nov) |
-| 🔁 | **Safer publishing** | A Reel or Facebook post is never sent twice; an unconfirmed Facebook send goes again only after your confirm step; a dead Instagram container gets one fresh retry; Retry keeps a future time slot; a manual-check panel always has a way out (25-29 Nov) |
-| 🔑 | **Instagram connect** | Paste an Instagram token when the login button cannot finish; the connect page works over HTTPS (28 Nov) |
-| 🌙 | **Dark mode follows Windows** | The app switches with the Windows theme, live (28 Nov) |
-| 📰 | **News and Ideas fit the channel** | Today's picks show their age and fit the channel's topics; Settings use plain labels, Ctrl+K search and 12-hour India time (29 Nov) |
-| 🎙️ | **Record page** | Bigger script text, with the next line shown (29 Nov) |
-| 📱 | **Phone fixes** | Settings selects that fit a phone screen; Today keeps each step's Open link; the video page uses the full width (27-30 Nov) |
-| 📺 | **Series page (off by default)** | A read-only page for the "AI andar se" episodes, switched on with `risoReels.enabled` (1 Dec) |
-| 📊 | **Facebook numbers** | The app no longer asks Facebook for Reel reach, which Facebook refuses (2 Dec) |
-
-## Earlier (18 Nov 2026)
+**The new look** is a full set of new screens: a paper desk with prints, tape and stamps. Open it with `/?ui=3`. The older
+looks still work (`/?ui=2` and `/?ui=1`). Everything below is live on `main`; the full list is in [CHANGELOG.md](CHANGELOG.md).
 
 | | Change | What you notice |
 |---|---|---|
-| 💬 | **Comment → DM** | A published second Meta app sends the DM as a tappable link button; every-comment mode added; a rule can target an image post as well as a video (20–23 Oct) |
-| 🎬 | **Retention editing** | The first second opens on a result clip (cold open); captions grow on the spoken word; the hook is checked before you record (23 Oct) |
-| 🔒 | **Screen tutorial: private details blurred** | Windows OCR covers emails, phone numbers, API keys and your own words with a frosted blur in every screen recording; a Screen check panel shows what was blurred (24 Oct) |
-| 🎙️ | **Poori AI video** | One button runs the full pipeline: voice on Kaggle (IndicF5), ElevenLabs or Kokoro, then storyboard, optional AI clips and render — approval at every step (24 Oct) |
-| 🎨 | **Three card styles** | Blue & White, Pink Vivid and Neo-Pop; the topic's kind picks the style automatically; captions now use Inter ExtraBold with a 7 px outline (24 Oct) |
-| ✅ | **QC: taste override, AI Edit first, dark mode** | A taste check that blocks a video you like can be overridden with a one-line reason; AI Edit is now the first Studio tab; dark mode follows the device; Home shows how many videos are waiting to be recorded (24 Oct) |
-| ✨ | **Motion effects** | Word-anchored on-screen effects (kinetic word, dot-grid, code card, huge strike, countdown flip); SVG with optional 3D via three.js; approved per video in Studio → Effects |
-| 🏭 | **R3 reel engine** | A 3D reel engine for authored spec reels (three.js, Chrome, Rhubarb mouth-sync, per-window content keys); off by default; switch on in Settings → Reel engine (7 Nov) |
-| 🤖 | **AI compare** | The same script, storyboard or comment task sent to 2–3 free AIs at once; results shown blind (A / B / C); your pick trains the per-task AI choice shown in Settings → AI → scoreboard |
-| 📰 | **Newsroom template** | A dark, brand-coloured layout with a company logo plate, photo headline and Confirmed vs Not-stated fact-check slides; the AI writes it like Breaking News |
-| 📢 | **Publish everywhere** | One button queues an approved image post to Instagram and Facebook together; already-posted platforms are skipped so a re-press is always safe |
-| 🧠 | **Gemini 4 Hydrogen default + new fallbacks** | Gemini 4 Hydrogen is now the default free AI; the default fallback is openrouter, and Groq and Cloudflare are available as optional free fallbacks |
-| 🖥️ | **v2 UI (opt-in)** | A new "Reel Pop" design system; try it at `/?ui=2` or set `ui.version: 2` in Settings |
-
-Everything since 4 Oct is in [CHANGELOG.md](CHANGELOG.md).
+| 🎥 | **Your own recording, start to finish** | "Edit your recording" takes the videos you filmed on your phone and leads straight to Edit. "Next: Check" makes the whole video |
+| ✂️ | **First edit** | The app makes the first cut of a new recording. It says what it left out, asks where it is not sure, and Undo takes any answer back |
+| ⏱️ | **Edit in true times** | Play shows the video as it will be, cuts and pauses included. The word you hear is marked, and one press cuts a sentence |
+| 🔤 | **Heard words spelled right** | Names, dates and torn numbers are put right. Correct a word once and the app remembers it for the next recording |
+| 🎬 | **Try another opening** | Up to two other first sentences from your own words. You hear each one before you choose |
+| 🖼️ | **Over your words** | Put a clip, a picture or a web page over a sentence: full screen, above you, or as a paper print beside you |
+| ✨ | **Footage effects** | 16 effects for real footage, such as marker, circle, stamp, freeze and paper tear, chosen per sentence |
+| ✅ | **Check in one minute** | One answer at the top: ready, things to look at, or what stops the video. Each line plays the place it talks about |
+| 📊 | **What the app learned** | Starts with what your own numbers say about the next video, and answers ready questions such as "Shorter or longer?" |
+| 🧊 | **Better 3D objects** | The object fits what the sentence means, and a thing that you say is not there is not shown |
+| 🛟 | **Nothing typed is lost** | A caption that could not be saved is shown to you again, and typed words stay after a restart of the app |
 
 ---
 
@@ -78,7 +60,7 @@ Everything since 4 Oct is in [CHANGELOG.md](CHANGELOG.md).
 
 | Feature | What it does | Needs |
 |---|---|---|
-| Research | 20 news feeds plus demand signals (Hacker News, YouTube search); evidence saved per topic; scoring with an India bonus and a US-hardware-only penalty | ✅ nothing (YouTube search: free Data API key) |
+| Research | 30 news feeds plus demand signals (Hacker News, YouTube search); evidence saved per topic; scoring with an India bonus and a US-hardware-only penalty | ✅ nothing (YouTube search: free Data API key) |
 | Ideas | Weekly top picks as cards, the rest archived | ✅ |
 | Calendar | Plan by series and content mix | ✅ |
 
@@ -102,6 +84,8 @@ Everything since 4 Oct is in [CHANGELOG.md](CHANGELOG.md).
 | Studio look | Your own studio photo behind you, matched to the light of your room | ✅ |
 | Render | Local FFmpeg, 1080×1920; a free Kaggle T4 GPU with the laptop as fallback; AI voice clean-up on the GPU | ✅ (Kaggle token for the GPU) |
 | Covers | Real-frame Shorts / Reels covers (classic and pro looks), approved together with the video and sent when publishing | ✅ |
+| Your own recording | A phone video becomes a first cut with captions; cut by words, hear another opening, put a clip, picture or web page over a sentence | ✅ |
+| Footage effects | 16 effects on real footage (marker, circle, stamp, tag, freeze, tear, zooms), set on the words you choose in Edit | ✅ |
 | Motion effects | Word-anchored on-screen effects (kinetic word, dot-grid, code card, huge strike, countdown flip); SVG with optional 3D via three.js; approved per video in Studio → Effects | ✅ |
 | R3 reel engine | 3D authored reels (spec → gated 1080×1920 mp4): Chrome + three.js rendering, Rhubarb mouth-sync, per-window content keys; off by default; switch on in Settings → Reel engine | ✅ (Chrome, Rhubarb, Python; `engineReels.enabled: false` by default) |
 
@@ -150,53 +134,63 @@ Everything since 4 Oct is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Screenshot tour
 
-The v2 interface on 3 Dec 2026 (light theme, 1440 px), from the real data. Taken with `scripts/smoke/screens.mjs --ui 2` (a read-only copy; nothing runs or publishes).
+The new look (`/?ui=3`) on 29 Dec 2026. The names, videos and numbers in these pictures are made up: they come from the app's own browser tests.
 
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/readme/today.jpg" alt="Today: the one next step with its main button, the pipeline counts and what is ready to publish" width="100%"><br>
-<b>Today</b>: the one next step and its button, the pipeline from Idea to Live, and what is ready to publish.
+<img src="docs/readme/home.jpg" alt="Home: the one thing that needs you, the week and a box for a new topic" width="100%"><br>
+<b>Home</b>: the one thing that needs you first, then your week. Here a post did not go out, and one button opens the reason.
 </td>
 <td width="50%" valign="top">
-<img src="docs/readme/videos.jpg" alt="Videos: a scheduled episode with its cover, chapters and the YouTube, Instagram and Facebook status" width="100%"><br>
-<b>Videos</b>: every video with its stage; a scheduled one shows its time and the status on each platform.
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<img src="docs/readme/checks.jpg" alt="A video in review: checks passed, warnings to accept and the checks only the creator can tick, with the sources" width="100%"><br>
-<b>Videos → Checks</b>: what passed, what to accept and what only you can tick (sources, AI disclosure). Nothing publishes before your approval.
-</td>
-<td width="50%" valign="top">
-<img src="docs/readme/ai-edit.jpg" alt="AI Edit: six steps, facts checked against the sources, the Facebook cut and the storyboard" width="100%"><br>
-<b>AI Edit</b>: facts against the sources, the Facebook cut, a storyboard per point, then the recording card and the takes.
+<img src="docs/readme/ideas.jpg" alt="Ideas: story cards with source, strength and a Make this video button" width="100%"><br>
+<b>Ideas</b>: today’s stories with their sources, how strong each one is and why it suits the channel.
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/readme/image-posts.jpg" alt="Image posts: carousels by status, Your turn, Ready, Published and Needs fix" width="100%"><br>
-<b>Image posts</b>: carousels by status; J / K moves between them, Enter opens one.
+<img src="docs/readme/script.jpg" alt="Script: hooks on the left, lines with their looks on the right" width="100%"><br>
+<b>Script</b>: three hooks with checks, and for each line what is heard and what is seen.
 </td>
 <td width="50%" valign="top">
-<img src="docs/readme/image-post.jpg" alt="An image post: the published Warren Buffett carousel with its slides, credited photo and caption" width="100%"><br>
-<b>Image post</b>: the slides, the credited photo and the caption, published to Instagram and Facebook together.
+<img src="docs/readme/picture-plan.jpg" alt="Picture plan: scenes as paper prints and the checks for the first seconds" width="100%"><br>
+<b>Picture plan</b>: every scene as a print on the desk before anything is made, with advice for the first 3 seconds.
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/readme/ideas.jpg" alt="Ideas: today's picks from AI and tech news with their age, the source and Start, Later or Drop" width="100%"><br>
-<b>Ideas</b>: today's picks from news up to 7 days old, with the source and a warning when only one source has it.
+<img src="docs/readme/edit.jpg" alt="Edit: the transcript with cuts and effects, the player and the Stamp panel" width="100%"><br>
+<b>Edit</b>: cut the video by its words. Pauses, cuts and effects stand in the text; here a stamp is set on two words.
 </td>
 <td width="50%" valign="top">
-<img src="docs/readme/stats.jpg" alt="Stats: this week's lesson from the numbers and the best video of the last 7 days" width="100%"><br>
-<b>Stats</b>: a weekly lesson from your own numbers; YouTube, Instagram and Facebook views are never added together.
+<img src="docs/readme/check.jpg" alt="Check: the finished video, Ready to post and the Approve button" width="100%"><br>
+<b>Check</b>: one answer at the top, then you watch the exact video and approve that version.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/readme/captions.jpg" alt="Captions and sound: five caption looks, size, place and music" width="100%"><br>
+<b>Captions and sound</b>: caption look, size and place, music and effect sounds, shown on your own picture.
+</td>
+<td width="50%" valign="top">
+<img src="docs/readme/picture-posts.jpg" alt="Picture posts: six carousels, each with its state and next step" width="100%"><br>
+<b>Picture posts</b>: carousels with their state and the one next step for each.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/readme/calendar.jpg" alt="Calendar: the week with planned videos and one free day" width="100%"><br>
+<b>Calendar</b>: the next 7 days, starting today, with the planned topics.
+</td>
+<td width="50%" valign="top">
+<img src="docs/readme/learned.jpg" alt="What the app learned: a lesson from 14 videos and rules that wait for a yes" width="100%"><br>
+<b>What the app learned</b>: what your own numbers say about the next video, and rules that wait for your yes.
 </td>
 </tr>
 </table>
 
-Menu: **Today · Videos · Ideas · Inbox · Calendar · Image posts · Stats · Automations · ⚙ Settings** (a top bar on the laptop,
-a bottom bar on the phone). Ctrl+K searches everything. The older v1 pages still open with `/?ui=1`.
+Menu: **Home · Videos · Results · Settings**. Ideas, Calendar, Picture posts and Comments open from there. Ctrl+K searches everything, and
+Alt with 1 to 4 opens the four tabs.
 
 ---
 
@@ -413,7 +407,7 @@ publishing, research, ai, budget, hardware, community, analytics, backup, onboar
 imagePosts, aiEdit, presenter, stock, cloud, moves, engineReels, ui. Notable defaults: AI provider `template`,
 free fallback chain leads with Gemini 4 Hydrogen, posts and AI Edit on the free AI, post template `auto`,
 budget $1/day and $15/month, publishing `export_only`, `review.humanOnly` true, snapshots at 24 / 72 / 168 hours,
-`engineReels.enabled` false (switch on in Settings → Reel engine), `ui.version` 1 (v2 opt-in via `/?ui=2`).
+`engineReels.enabled` false (switch on in Settings → Reel engine), `ui.version` 1 (the new look opens with `/?ui=3`, v2 with `/?ui=2`).
 
 **Policy** (`CLAUDE.md`): a ₹0 budget by default; ask first before new downloads, dependencies, models, cloud runs or
 any upload of the creator's media; AI-made media always carries labels; the creator's face and lips are never
@@ -433,6 +427,8 @@ src/
                presenter, delivery steps, next step, Veo prompts
   core/        Config, errors, costs, logger, secrets, settings, safe paths
   db/          SQLite and migrations
+  edit/        The new Edit: cuts, first edit, openings, true times
+  footage-fx/  Effects for real footage: recipes, building blocks, runtime
   imageposts/  Carousels: spec, templates (breaking, chat, quiz, mistake, top3, newsroom), hooks, value check,
                edits, Wikimedia photos, drawing
   jobs/        Queue, worker, scheduler, handlers
@@ -448,7 +444,8 @@ src/
   research/    Feeds, evidence, scoring, demand, ideas
   scripting/   Script generation, hooks, templates
   web/         HTTP server, session, phone pairing, API routes
-public/        Current dashboard (plain JS, no build step): index.html, js/app.js, js/views/*, css/*, fonts/
+public/        Classic dashboard (plain JS, no build step): index.html, js/app.js, js/views/*, css/*, fonts/
+  v5/          The new look (`/?ui=3`): index.html, app.js, features/ (one folder per screen), core/, ui/, strings/, css/
   v2/          Opt-in v2 dashboard (Reel Pop design system): index.html, app.js, features/, ui/, css/, fonts/
 config/        default-settings.json, idea-bank.json, pricing.json, sources.default.json
 scripts/       start/stop/status/setup/backup/restore/recover/autostart/shortcut (PowerShell)
