@@ -458,6 +458,7 @@ export async function mount(view, route) {
   const change = (make, after) => blocked() || run(async (sends) => { const c = make(); if (!c) return; applyDraft(await calls.command(id, s.draft.rev, sends(c))); after?.(); }, { retry: false });
   const cs = createCapSound({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock: heard(), dock: doc && dockAt(), lost: ui.lost }), change,
     player: { now: player.now, play: player.start, stop: () => { wholeAgain(); player.stop(); }, seek: player.seek }, above: () => ov.above(), saved: (lineId) => spelt.corrected(lineId),
+    retell: (text) => { set({ lost: text && { ...ui.lost, text } }); drawDoc(); cs.draw(); },
     openSentence: (k) => openSentence(k), onOpen: () => { aside(); fx.close(); past.close(); ask.close(); ov.close(); } });
   const loose = createLoose({ state: () => ({ s, doc }), send,
     keep: (lineId, at = linesOf(s)) => new Promise((done, failed) => { queue.add(() => Promise.resolve().then(() => { stillNamed(at, [{ lineId }]); return calls.looseFine(id, lineId); }).then(done, failed)); }),

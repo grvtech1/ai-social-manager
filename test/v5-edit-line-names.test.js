@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ID } from './v5-edit-route-kit.js';
 import { MOVED, SENTENCES, TAKE, WORDS, recording, useOpening } from './v5-edit-openings-fixture.js';
-import { opened, plain, valid } from './v5-edit-openings-page.js';
+import { opened, plain, sentences, valid } from './v5-edit-openings-page.js';
 import { renamed } from '../public/v5/features/edit/line-names.model.js';
 
 const FINE = `/api/content/${ID}/editor/loose-ends/fine`;
@@ -166,6 +166,28 @@ test('the caption that is put away is given back as he typed it, never as markup
     assert.match(page.shown('#e-doc'), want);
     assert.doesNotMatch(page.shown('#e-doc'), /<img src=x>/);
     assert.notEqual(field.value, typed);
+  }
+});
+
+test('the caption that he cleared and that is back: hiding it again takes that sentence out of the message, and nothing else', async (t) => {
+  const BACK = /A caption that you cleared is back/;
+  for (const [two, after] of [[false, null], [true, /Your caption “Other words” was not saved/]]) {
+    const page = await opened(t);
+    await typeCaption(page, ' ');
+    if (two) await typeCaption(page, 'Other words', 'hook:1');
+    otherTab(page, { opening: true });
+    await page.click({ w: String(SENTENCES[4].first) });
+    const hide = async (n) => {
+      await page.click({ goline: String(sentences(page).find((x) => x.text.includes(SENTENCES[n].text.split(' ')[0])).k) });
+      await page.click({ cs: 'hide' });
+      assert.equal(page.writes.at(-1).body.command?.lineId, page.truth().takePlan.lines.find((l) => l.text === SENTENCES[n].text).id);
+    };
+    await hide(5); // another sentence
+    assert.match(page.shown('#e-doc'), BACK);
+    await hide(0);
+    assert.doesNotMatch(page.shown('#e-doc'), BACK);
+    if (after) assert.match(page.shown('#e-doc'), after);
+    else assert.doesNotMatch(page.shown('#e-doc'), /The order of your video changed/);
   }
 });
 

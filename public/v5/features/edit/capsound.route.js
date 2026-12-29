@@ -28,12 +28,13 @@ const keyOf = (el) => (el?.dataset?.cs ? `[data-cs="${el.dataset.cs}"]` : focusK
 /** The two paper slips under the player, each with what is set now. A press opens its panel. offer: the look he kept, first on a video with none of its own. */
 export const slipsView = ({ open = null, captions = '', sound = '', offer = '' }) => html`<div class="cs-slips">${offer}${[['captions', CS.captions, captions], ['sound', CS.sound, sound]].map(([key, name, line]) => html`<button type="button" class="cs-slip" data-cs="open:${key}" aria-expanded="${open === key ? 'true' : 'false'}"><b>${name}</b><span>${line}</span></button>`)}</div>`;
 
-export function createCapSound({ root, api, id, state, change, openSentence, player, onOpen = () => {}, above = () => ({ inserts: [] }), saved = () => {}, signal, win = globalThis, hearing }) {
+export function createCapSound({ root, api, id, state, change, openSentence, player, onOpen = () => {}, above = () => ({ inserts: [] }), saved = () => {}, retell = () => {}, signal, win = globalThis, hearing }) {
   const $ = (sel) => root.querySelector(sel);
   const page = globalThis.document;
   let mode = null; // the open panel: 'captions', 'sound'
   let typed = {}; // { sentence id: what he typed and has not saved }
   let typedIn = {}; // { sentence id: the lines of his edit when he typed it }
+  let backs = []; // the lines whose cleared caption is back, as the message says
   let busy = new Set(); // presses that wait for their answer: the same press again does nothing
   let asked = {}; // { sentence id: { text } }: his words on their way to being saved, the newest press
   let panelFocus = null; // where the focus goes after the next drawing of the panel
@@ -134,6 +135,7 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
   function reordered() {
     const gone = Object.keys(typed).filter((id) => renamed(typedIn[id], linesOf(state().s), [{ lineId: id }]));
     const texts = gone.map((id) => typed[id].trim());
+    if (gone.length) backs = [...(state().lost ? backs : []), ...gone.filter((id) => !typed[id].trim()).map((id) => typedIn[id].find((l) => l.id === id))];
     gone.forEach((id) => { typed = without(typed, id); });
     const field = $('#e-cap-text');
     if (gone.includes(field?.dataset?.capRow)) field.value = rowOf(field.dataset.capRow)?.text ?? '';
@@ -147,9 +149,18 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     typed = without(typed, row.id);
     return press(`back ${row.id}`, () => ({ type: 'caption.line', lineId: row.id, text: null }), () => { handOn($('#e-cap-back')); tell(CS.isBack); });
   };
+  /** He hid the caption that was back: that is no longer said. */
+  function hiddenAgain(id) {
+    const line = linesOf(state().s).find((l) => l.id === id);
+    const left = backs.filter((b) => b.takeId !== line?.takeId || b.start !== line.start);
+    if (left.length === backs.length || !state().lost) return;
+    backs = left;
+    const text = state().lost.text.replace(` ${CS.captionBack}`, '');
+    retell(text === CS.orderChanged ? null : text);
+  }
   const hide = (row) => {
     if (typed[row.id]?.trim() === '') typed = without(typed, row.id); // emptied, then hidden: his words come back with Show caption
-    return press(`hide ${row.id}`, () => hideCommand(row), () => tell(row.hide ? CS.nowShown : CS.nowHidden));
+    return press(`hide ${row.id}`, () => hideCommand(row), () => { tell(row.hide ? CS.nowShown : CS.nowHidden); if (!row.hide) hiddenAgain(row.id); });
   };
 
   /** "Earlier" (-1) or "Later" (1) beside the caption of the sentence: each press is saved at once, from where it then stands. */
