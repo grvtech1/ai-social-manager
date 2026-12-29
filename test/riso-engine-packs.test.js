@@ -1,5 +1,5 @@
 // Phase 3A: engine pack import, verify, activate, pruning; lock; disk check; snapshot; input-key; doctor.
-// Run: TEMP='C:\Users\Gaurav\Documents\ai-social-manager\.worktrees\suite-tmp' node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test test/riso-engine-packs.test.js
+// Run: TEMP='<home>\Documents\ai-social-manager\.worktrees\suite-tmp' node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test test/riso-engine-packs.test.js
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,6 +13,7 @@ import { checkRisoDisk } from '../src/riso/engine/disk.js';
 import { snapshotEpisode } from '../src/riso/engine/snapshot.js';
 import { computeInputKey } from '../src/riso/engine/input-key.js';
 import { risoDoctor } from '../src/riso/engine/doctor.js';
+import { WORK_DIR } from '../scripts/owner-paths.mjs';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -196,23 +197,23 @@ test('ENGINE_FILES contains the page looks (engine 864ddca), so the app can take
   }
 });
 
-test('@laptop drift: every _riso root entry is in ENGINE_FILES or EXCLUDED', { skip: !fs.existsSync('C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\_riso') }, () => {
-  const risoDir = 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\_riso';
+test('@laptop drift: every _riso root entry is in ENGINE_FILES or EXCLUDED', { skip: !fs.existsSync(path.join(WORK_DIR, 'reels', '_riso')) }, () => {
+  const risoDir = path.join(WORK_DIR, 'reels', '_riso');
   const entries = fs.readdirSync(risoDir);
   const engineSet = new Set(ENGINE_FILES);
   const unaccounted = entries.filter((e) => !engineSet.has(e) && !EXCLUDED.has(e) && !e.startsWith('.'));
   assert.deepEqual(unaccounted, [], `These _riso entries are neither in ENGINE_FILES nor EXCLUDED: ${unaccounted.join(', ')}`);
 });
 
-test('@laptop: every ENGINE_FILES entry exists in _riso', { skip: !fs.existsSync('C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\_riso') }, () => {
-  const risoDir = 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\_riso';
+test('@laptop: every ENGINE_FILES entry exists in _riso', { skip: !fs.existsSync(path.join(WORK_DIR, 'reels', '_riso')) }, () => {
+  const risoDir = path.join(WORK_DIR, 'reels', '_riso');
   const missing = ENGINE_FILES.filter((e) => !fs.existsSync(path.join(risoDir, e)));
   assert.deepEqual(missing, [], `These ENGINE_FILES entries are missing from _riso: ${missing.join(', ')}`);
 });
 
-test('@laptop: sync.mjs text and binary files are all in ENGINE_FILES', { skip: !fs.existsSync('C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\_riso\\sync.mjs') }, () => {
+test('@laptop: sync.mjs text and binary files are all in ENGINE_FILES', { skip: !fs.existsSync(path.join(WORK_DIR, 'reels', '_riso', 'sync.mjs')) }, () => {
   // Parse sync.mjs as text to extract names from TEXT_FILES and BINARY_FILES only (do not import it).
-  const src = fs.readFileSync('C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\_riso\\sync.mjs', 'utf8');
+  const src = fs.readFileSync(path.join(WORK_DIR, 'reels', '_riso', 'sync.mjs'), 'utf8');
   // Extract only the content inside TEXT_FILES = [...] and BINARY_FILES = [...] array literals.
   const textSection  = /const TEXT_FILES\s*=\s*\[([\s\S]*?)\];/.exec(src)?.[1] ?? '';
   const binarySection = /const BINARY_FILES\s*=\s*\[([\s\S]*?)\];/.exec(src)?.[1] ?? '';

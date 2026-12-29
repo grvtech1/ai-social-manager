@@ -749,7 +749,7 @@ test('cloudSettings: strips indicf5RefText and indicf5RefAssetId from production
     production: {
       voice: {
         provider: 'indicf5',
-        indicf5RefText: 'Mera naam Gaurav hai.',
+        indicf5RefText: 'Mera naam Asha hai.',
         indicf5RefAssetId: 'ast_abc123',
         piperExe: '',
         piperModel: '',

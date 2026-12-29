@@ -8,8 +8,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { measuresOf, readSeries } from '../src/qc/media-metrics.js';
+import { REVIEW_DIR } from '../scripts/owner-paths.mjs';
 
-const DIR = 'C:/Users/Gaurav/Documents/AI-PopUp-review/196-VOICE-ai-bijli/full';
+const DIR = `${REVIEW_DIR}/196-VOICE-ai-bijli/full`;
 const CANDIDATES = [`${DIR}/bijli-full-v3.mp4`, `${DIR}/bijli-video-only-v3.mp4`];
 const EXPECTED = { cutsPerMin: 52.4, cutsTol: 2, motionMean: 8.89, motionTol: 0.3 };
 

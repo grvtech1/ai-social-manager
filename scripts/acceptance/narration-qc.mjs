@@ -10,13 +10,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { REVIEW_DIR, WORK_DIR } from '../owner-paths.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-const ASR_JSON    = 'C:/Users/Gaurav/Documents/AI-PopUp-work/voice-data/cursor-cc-run1/asr.json';
-const UNITS_JSON  = 'C:/Users/Gaurav/Documents/AI-PopUp-work/reels/cursor-cc/voice/job-inputs/units_v1.json';
-const PICKS_JSON  = 'C:/Users/Gaurav/Documents/AI-PopUp-work/reels/cursor-cc/voice/picks_v3.json';
-const REPORT_DIR  = 'C:/Users/Gaurav/Documents/AI-PopUp-review/191-PORT-NARRATION-QC';
+const ASR_JSON    = `${WORK_DIR}/voice-data/cursor-cc-run1/asr.json`;
+const UNITS_JSON  = `${WORK_DIR}/reels/cursor-cc/voice/job-inputs/units_v1.json`;
+const PICKS_JSON  = `${WORK_DIR}/reels/cursor-cc/voice/picks_v3.json`;
+const REPORT_DIR  = `${REVIEW_DIR}/191-PORT-NARRATION-QC`;
 const REPORT_FILE = path.join(REPORT_DIR, 'REPORT.md');
 
 for (const f of [ASR_JSON, UNITS_JSON, PICKS_JSON]) {

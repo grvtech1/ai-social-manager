@@ -1,5 +1,5 @@
 // Generate contact sheets + entrance strips for M04 info-card only.
-// Output: C:/Users/Gaurav/Documents/AI-PopUp-review/181-FX-BATCH-2/info-card/
+// Output: <home>/Documents/AI-PopUp-review/181-FX-BATCH-2/info-card/
 import fs from 'node:fs';
 import path from 'node:path';
 import { Resvg } from '@resvg/resvg-js';
@@ -7,8 +7,9 @@ import { move as infoCard } from '../src/moves/lib/info-card.js';
 import { cardStyle } from '../src/media/card-style.js';
 import { styleTokens, FACE_ZONES } from '../src/moves/shared/motion.js';
 import { fontPaths } from '../src/media/fonts.js';
+import { REVIEW_DIR } from './owner-paths.mjs';
 
-const OUT = 'C:/Users/Gaurav/Documents/AI-PopUp-review/181-FX-BATCH-2/info-card';
+const OUT = `${REVIEW_DIR}/181-FX-BATCH-2/info-card`;
 fs.mkdirSync(OUT, { recursive: true });
 
 const STYLES = [
@@ -165,7 +166,7 @@ function makeSideBySide(m, params, tokens) {
   const infoCardStripPng = svgToPng(infoCardStripSvg);
 
   // Check for reference strips
-  const REF_DIR = 'C:/Users/Gaurav/Documents/AI-PopUp-review/181-FX-BATCH-2';
+  const REF_DIR = `${REVIEW_DIR}/181-FX-BATCH-2`;
   const refPaths = ['e07_strip.jpg', 'e09_strip.jpg']
     .map(f => path.join(REF_DIR, f))
     .filter(p => fs.existsSync(p));

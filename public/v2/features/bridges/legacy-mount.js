@@ -42,7 +42,7 @@ export function demoteHeadings(root) {
   return changed;
 }
 
-// A folder of this PC ("C:\Users\Gaurav\...\exports", "D:/exports/week", "\\PC\share\x") is no use to him on a page and carries his user name into every screenshot.
+// A folder of this PC ("<home>\...\exports", "D:/exports/week", "\\PC\share\x") is no use to him on a page and carries his user name into every screenshot.
 // A drive letter must stand alone and be followed by a back slash or a single slash, so "https://", "19:00" and "a: b" are never touched.
 const LOCAL_PATH = /(?<![A-Za-z0-9])[A-Za-z]:(?:\\|\/(?!\/))[^\s<>"'|?*]*|\\\\[\w$.-]+\\[^\s<>"'|?*]*/g;
 const PATH_START = /^\s*(?:[A-Za-z]:(?:\\|\/(?!\/))|\\\\[\w$.-]+\\)/;

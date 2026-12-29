@@ -19,7 +19,7 @@ test('unsafeKind names markup, links, emails, paths and tokens', () => {
     ['link', 'open evil.com/path'],
     ['link', '\uFF48\uFF54\uFF54\uFF50\uFF53\uFF1A//evil.example'],
     ['email', 'mail me at someone@example.org please'],
-    ['path', 'see C:\\Users\\Gaurav\\secret.txt'],
+    ['path', 'see C:\\Users\\someone\\secret.txt'],
     ['path', 'forward c:/Users/x/y.mp4'],
     ['path', 'share \\\\server\\share\\x'],
     ['path', 'read /etc/passwd now'],
@@ -57,7 +57,7 @@ test('plainText gives plain text only', () => {
   assert.equal(plainText('Fix <b>this</b> now', 100), 'Fix this now');
   assert.equal(plainText('<script>alert(1)</script>', 100), 'alert(1)');
   assert.equal(plainText('see https://evil.example/x ok', 100), 'see ok');
-  assert.equal(plainText('read C:\\Users\\Gaurav\\a.txt ok', 100).includes('Users'), false);
+  assert.equal(plainText('read C:\\Users\\someone\\a.txt ok', 100).includes('Users'), false);
   assert.equal(plainText('a < b', 100), 'a b');
   assert.equal(plainText('word '.repeat(60), 20).length, 20);
   assert.equal(plainText(undefined, 20), '');

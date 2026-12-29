@@ -1,5 +1,5 @@
 // Generate contact sheets + 12-frame entrance strips for M05 count-up v2
-// Output: C:/Users/Gaurav/Documents/AI-PopUp-review/179-FX-BATCH-1/count-up/
+// Output: <home>/Documents/AI-PopUp-review/179-FX-BATCH-1/count-up/
 //
 // Produces for each style (blue, pink, neo):
 //   contact sheet × 2 backgrounds (mid-grey #7a7a7a, synthetic warm face-frame)
@@ -16,12 +16,13 @@ import { move as countUp } from '../src/moves/lib/count-up.js';
 import { cardStyle } from '../src/media/card-style.js';
 import { styleTokens } from '../src/moves/shared/motion.js';
 import { fontPaths } from '../src/media/fonts.js';
+import { REVIEW_DIR } from './owner-paths.mjs';
 
-const OUT = 'C:/Users/Gaurav/Documents/AI-PopUp-review/179-FX-BATCH-1/count-up';
+const OUT = `${REVIEW_DIR}/179-FX-BATCH-1/count-up`;
 const REF_STRIPS = [
-  'C:/Users/Gaurav/Documents/AI-PopUp-review/178-EFFECTS-CATALOGUE/e05_strip.jpg',
-  'C:/Users/Gaurav/Documents/AI-PopUp-review/178-EFFECTS-CATALOGUE/e06_strip.jpg',
-  'C:/Users/Gaurav/Documents/AI-PopUp-review/178-EFFECTS-CATALOGUE/e11_strip.jpg',
+  `${REVIEW_DIR}/178-EFFECTS-CATALOGUE/e05_strip.jpg`,
+  `${REVIEW_DIR}/178-EFFECTS-CATALOGUE/e06_strip.jpg`,
+  `${REVIEW_DIR}/178-EFFECTS-CATALOGUE/e11_strip.jpg`,
 ];
 fs.mkdirSync(OUT, { recursive: true });
 

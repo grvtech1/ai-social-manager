@@ -32,7 +32,7 @@ test('plainServerText: the common causes become one plain sentence; the raw text
   assert.equal(plain.plainServerText('HTTP 503 Service Unavailable').plain, P.busy);
   assert.equal(plain.plainServerText('The app was restarted while this was running').plain, P.interrupted);
   assert.equal(plain.plainServerText('FATAL ERROR: heap out of memory').plain, P.memory);
-  const perm = plain.plainServerText('EACCES: permission denied, open C:\\Users\\Gaurav\\data\\a.txt');
+  const perm = plain.plainServerText('EACCES: permission denied, open C:\\Users\\someone\\data\\a.txt');
   assert.equal(perm.plain, P.permission);
   assert.equal(/C:\\|Users|a\.txt/.test(perm.technical), false);
   assert.ok(perm.technical.includes('[path]'));

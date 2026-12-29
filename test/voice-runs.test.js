@@ -1262,7 +1262,7 @@ test('dispatchVoiceRun: refText written to run_meta.json in dataset (not kernelE
     const refAssetId = insertVoiceRef(db, contentId);
 
     // Store refText in the voice_ref asset's meta_json (Fix 9 stores it there)
-    const refTranscript = 'Mera naam Gaurav hai aur main AI sikhata hoon';
+    const refTranscript = 'Mera naam Asha hai aur main AI sikhata hoon';
     db.run("UPDATE assets SET meta_json = ? WHERE id = ?",
       JSON.stringify({ refText: refTranscript }), refAssetId);
 

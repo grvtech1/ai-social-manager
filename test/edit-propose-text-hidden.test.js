@@ -30,16 +30,16 @@ const KEY = 'abcdEFGH12345678';
 for (const [name, h] of Object.entries(HIDDEN)) {
   test(`a hidden character (${name}) cannot split a key, a path or a link`, () => {
     const key = `sk-${h}${KEY}`;
-    const path = `C${h}:\\Users\\Gaurav\\x.mp4`;
+    const path = `C${h}:\\Users\\someone\\x.mp4`;
     const link = `see h${h}ttps:${h}//a`;
     assert.equal(unsafeKind(key), 'token', 'key');
     assert.equal(unsafeKind(path), 'path', 'path');
     assert.equal(unsafeKind(link), 'link', 'link');
     assert.ok(!scrub(key, 400).includes(KEY), `key reached the prompt: ${scrub(key, 400)}`);
-    assert.ok(!/Users|Gaurav/.test(scrub(path, 400)), `path reached the prompt: ${scrub(path, 400)}`);
+    assert.ok(!/Users|someone/.test(scrub(path, 400)), `path reached the prompt: ${scrub(path, 400)}`);
     assert.ok(!/ttps|\/\/a/.test(scrub(link, 400)), `link reached the prompt: ${scrub(link, 400)}`);
     assert.ok(!/ttps|\/\/a/.test(plainText(link, 160)), `link shown: ${plainText(link, 160)}`);
-    assert.ok(!/Users|Gaurav/.test(plainText(path, 160)), `path shown: ${plainText(path, 160)}`);
+    assert.ok(!/Users|someone/.test(plainText(path, 160)), `path shown: ${plainText(path, 160)}`);
   });
 }
 

@@ -88,7 +88,7 @@ test('there is no image, frame or picture input of any kind', () => {
 
 test('every spoken or typed text is scrubbed of emails, links, paths and tokens', () => {
   const project = structuredClone(makeProject());
-  project.package.scenes[1].narration = 'mail me@canary.example or open https://canary.example/x or C:\\Users\\Gaurav\\CANARY.mp4 key sk-CANARYTOKEN123456789 ok';
+  project.package.scenes[1].narration = 'mail me@canary.example or open https://canary.example/x or C:\\Users\\someone\\CANARY.mp4 key sk-CANARYTOKEN123456789 ok';
   const words = makeWords();
   words[3] = { ...words[3], text: 'me@canary.example' };
   const cues = [{ start: 0, end: 1, text: 'see www.canary.example now' }];

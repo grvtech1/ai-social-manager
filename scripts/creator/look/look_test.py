@@ -8,6 +8,7 @@
 # little of the backdrop's light wrapped onto his outline. T-shirt: only the plain red cloth
 # below his chin is recoloured in Lab, keeping its folds.
 import argparse
+import os
 import subprocess
 
 import cv2
@@ -26,7 +27,8 @@ ap.add_argument('--shirt', default='none')  # the mask is for the old crimson te
 ap.add_argument('--masks', action='store_true')
 args = ap.parse_args()
 
-MODEL = 'C:/Users/Gaurav/Documents/ai-social-manager/data/models/Xenova/modnet/onnx/model.onnx'
+APP_DIR = os.environ.get('AIPOP_APP_DIR') or os.path.expanduser('~/Documents/ai-social-manager')  # as scripts/owner-paths.mjs
+MODEL = APP_DIR + '/data/models/Xenova/modnet/onnx/model.onnx'
 SHIRTS = {  # target Lab (OpenCV scale: a, b around 128) and lightness factor
     'navy': (133, 104, 0.55), 'black': (128, 127, 0.32), 'olive': (122, 150, 0.80), 'grey': (128, 128, 1.05),
 }

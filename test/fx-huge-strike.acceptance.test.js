@@ -11,11 +11,11 @@
 //     test/csp-no-inline-style.test.js
 //
 // Spec source:
-//   C:/Users/Gaurav/Documents/AI-PopUp-work/skills/aipop-motion/specs/vibha-nov04/huge-strike.md
+//   <home>/Documents/AI-PopUp-work/skills/aipop-motion/specs/vibha-nov04/huge-strike.md
 //
 // Reference strips (visual judge):
-//   C:/Users/Gaurav/Documents/AI-PopUp-work/references/_analysis/inc-motion-rahux.png
-//   C:/Users/Gaurav/Documents/AI-PopUp-work/references/_analysis/inc-motion-turban.png
+//   <home>/Documents/AI-PopUp-work/references/_analysis/inc-motion-rahux.png
+//   <home>/Documents/AI-PopUp-work/references/_analysis/inc-motion-turban.png
 
 import test from 'node:test';
 import assert from 'node:assert/strict';

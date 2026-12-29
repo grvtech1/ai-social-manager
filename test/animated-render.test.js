@@ -23,6 +23,7 @@ import { validatePresenterFilePath } from '../src/presenter/path-validate.js';
 import { buildAnimatedProject } from '../src/presenter/animated/build.js';
 import { LOCAL_ONLY_SETTINGS, localTools } from '../src/core/local-tools.js';
 import { createRouter, ok, fail, send } from '../src/web/http.js';
+import { WORK_DIR } from '../scripts/owner-paths.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_RIG_DIR  = path.join(here, 'fixtures', 'animated-rig', 'muse');
@@ -1354,7 +1355,7 @@ test('H1: /api/presenter/animated/status includes gsapPath basename', async (t) 
 });
 
 test('L6 (real gsap): real gsap.min.js passes checkCompositionUrls — skipped when absent', async () => {
-  const REAL_GSAP = 'C:/Users/Gaurav/Documents/AI-PopUp-work/spikes/hyperframes-c0/proj/assets/vendor/gsap.min.js';
+  const REAL_GSAP = `${WORK_DIR}/spikes/hyperframes-c0/proj/assets/vendor/gsap.min.js`;
   if (!fs.existsSync(REAL_GSAP)) return; // skip — real gsap absent
   assert.doesNotThrow(
     () => checkCompositionUrls(path.dirname(path.dirname(REAL_GSAP))),
@@ -1740,7 +1741,7 @@ test('Item 2(b): content.script (template path, no AI) does not enqueue content.
 // ---------------------------------------------------------------------------
 
 test('L1 validatePresenterFilePath: non-existent path shows basename not full path + hint', () => {
-  const fullPath = 'C:/Users/Gaurav/Documents/AI-PopUp-work/tools/rhubarb.exe';
+  const fullPath = 'C:/Users/someone/Documents/AI-PopUp-work/tools/rhubarb.exe';
   assert.throws(
     () => validatePresenterFilePath(fullPath, 'rhubarbPath'),
     (err) => {
@@ -1757,7 +1758,7 @@ test('L1 validatePresenterFilePath: non-existent path shows basename not full pa
 });
 
 test('L1 validatePresenterFilePath: not-a-file path shows basename not full path + hint', () => {
-  const fullPath = 'C:/Users/Gaurav/Documents/AI-PopUp-work/tools';
+  const fullPath = 'C:/Users/someone/Documents/AI-PopUp-work/tools';
   // A directory exists, so existsSync passes but isFile fails
   // Use FIXTURE_RIG_DIR which is a real directory
   assert.throws(
@@ -1792,7 +1793,7 @@ test('L1 validateAnimatedSettings: relative rigDir shows basename not full path 
 });
 
 test('L1 buildAnimatedProject: non-existent rigDir error shows basename not full path + hint', async () => {
-  const fakePath = 'C:/Users/Gaurav/Documents/AI-PopUp-work/presenter/nonexistent-rig';
+  const fakePath = 'C:/Users/someone/Documents/AI-PopUp-work/presenter/nonexistent-rig';
   let err;
   try {
     await buildAnimatedProject({

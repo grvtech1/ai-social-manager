@@ -98,7 +98,7 @@ test('plainArtist: extracts "Ralf Roletschek" from bdi/span HTML', () => {
 });
 
 test('plainArtist: decodes &amp; entity', () => {
-  assert.equal(plainArtist('Gaurav &amp; Co'), 'Gaurav & Co');
+  assert.equal(plainArtist('Asha &amp; Co'), 'Asha & Co');
 });
 
 test('plainArtist: decodes numeric entity &#233;', () => {

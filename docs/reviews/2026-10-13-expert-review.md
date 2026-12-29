@@ -64,12 +64,12 @@ Three lessons:
 - `data\session.key`;
 - **`AppData\Roaming\Microsoft\Protect`** (your DPAPI master keys).
 
-The "AI Social Manager" task runs `start.ps1` **as Gaurav every 10 minutes**. So code running inside a Codex sandbox (for example a prompt-injected Codex) can change `start.ps1` or the app code and run as you within 10 minutes. From there it can decrypt every secret. Once Instagram or YouTube tokens exist, that includes posting.
+The "AI Social Manager" task runs `start.ps1` **as the owner every 10 minutes**. So code running inside a Codex sandbox (for example a prompt-injected Codex) can change `start.ps1` or the app code and run as you within 10 minutes. From there it can decrypt every secret. Once Instagram or YouTube tokens exist, that includes posting.
 
-- Likely root cause: Codex trusts the whole home folder `C:\Users\Gaurav` with the "elevated" sandbox.
-- **Fix** (system security settings, so only Gaurav can do it; an exact script can be prepared for him to read and run):
+- Likely root cause: Codex trusts the whole home folder `<home>` (the owner's whole home folder) with the "elevated" sandbox.
+- **Fix** (system security settings, so only the owner can do it; an exact script can be prepared for him to read and run):
   1. In Codex, trust only the project folders, not the whole home folder.
-  2. Run the **live** app from a separate folder that only Gaurav, SYSTEM and Administrators can write (dev/prod separation). Codex and Claude work in the dev copy; a release is a `git pull` into the live copy. Point the task and the shortcut at the live copy.
+  2. Run the **live** app from a separate folder that only the owner, SYSTEM and Administrators can write (dev/prod separation). Codex and Claude work in the dev copy; a release is a `git pull` into the live copy. Point the task and the shortcut at the live copy.
   3. Remove Codex access from `AppData\Roaming\Microsoft\Protect`, the Startup folder and Desktop.
   4. Set fixed paths for FFmpeg (`ASM_FFMPEG`/`ASM_FFPROBE`). It is found through PATH today, and PATH contains folders that do not exist, where a fake ffmpeg could be planted.
 

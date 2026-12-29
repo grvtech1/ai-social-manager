@@ -74,6 +74,37 @@ export function findKeys(text) {
   return hits;
 }
 
+// A user folder carries a person's name: Users\<name> on a drive (slashes may be escaped), /Users/<name>, /home/<name>, the
+// /c/Users/<name> of Git Bash and WSL, and Claude's c--Users-<name> form. Tests and docs use one of the made-up names, or a placeholder like <home>.
+const USER_FOLDERS = [
+  /[a-z]:[\\/]+users[\\/]+([a-z0-9_][a-z0-9._-]*)/gi,
+  /(?<![a-z0-9._#-])\/(?:Users|home)\/([A-Za-z0-9_][A-Za-z0-9._-]*)/g,
+  /(?<![a-z0-9._#-])(?:\/mnt|\/cygdrive)?\/[a-z]\/users\/([a-z0-9_][a-z0-9._-]*)/gi,
+  /c--Users-([a-z0-9_]+)/gi,
+];
+const MADE_UP_USERS = new Set(['someone', 'sample', 'synthetic', 'user', 'asha', 'bob', 'me', 'you', 'a', 'u', 'x', 'runner', 'runneradmin', 'public', 'shared']);
+
+/** Agent instructions that change only on the owner's word. Remove a line when its file is cleaned. */
+export const USER_FOLDER_PENDING = new Set([
+  'CLAUDE.md',
+  '.claude/skills/ai-twin-video/SKILL.md',
+  '.claude/skills/repo-architecture/SKILL.md',
+  '.claude/skills/video-review/SKILL.md',
+]);
+
+const isRealUser = (name) => !MADE_UP_USERS.has(name.replace(/\.+$/, '').toLowerCase());
+
+/** Lines holding the user folder of a real person: [{ line, name }]. Never returns the person's name. */
+export function findUserFolders(text) {
+  const hits = [];
+  text.split(/\r?\n/).forEach((lineText, i) => {
+    if (USER_FOLDERS.some((re) => [...lineText.matchAll(re)].some((m) => isRealUser(m[1])))) {
+      hits.push({ line: i + 1, name: 'user folder of a real person' });
+    }
+  });
+  return hits;
+}
+
 export function isForbiddenPath(p) {
   const posix = p.replace(/\\/g, '/');
   return FORBIDDEN_PATHS.some((re) => re.test(posix));

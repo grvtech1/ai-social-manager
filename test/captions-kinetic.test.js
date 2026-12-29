@@ -297,7 +297,7 @@ test('buildKineticAss: cues without wordTimes produce events with estimated timi
 });
 
 // ── 11. libass smoke: kinetic ASS renders non-empty caption pixels at 3 times ────────────────────
-const SCRATCHPAD = 'C:/Users/Gaurav/AppData/Local/Temp/claude/c--Users-Gaurav-Documents-Deops-mentor/c82e1a38-3e4d-4fb2-b575-0edab98895ea/scratchpad';
+const SCRATCHPAD = process.env.KINETIC_SNAP_DIR || ''; // set it to keep the report frames
 
 test(
   'libass smoke: kinetic ASS burns onto a 3-second lavfi clip; caption pixels present at 3 timestamps',

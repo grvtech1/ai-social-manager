@@ -7,7 +7,7 @@
  * (\\server\share\... or //server/share/...) with <path>.
  * Only the path itself goes, never the reason after it ("C:\x\music.wav: Invalid data found" keeps its reason).
  * A path is: the drive, then folder names that end in a separator (these MAY contain spaces, so
- * C:\Users\Gaurav\Documents\Deops mentor\x is stripped whole — test E), then a last name that ends at the next
+ * <home>\Documents\My Project\x is stripped whole — test E), then a last name that ends at the next
  * whitespace, colon, quote, backtick or parenthesis. A last file name that itself contains a space therefore
  * keeps its tail; callers that know the exact file replace it literally first.
  */

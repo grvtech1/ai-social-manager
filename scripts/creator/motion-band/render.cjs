@@ -3,7 +3,7 @@
 // lands on the spoken words. The sounds the scene asks for are written next to the video
 // (<out>.sfx.json, on the timeline's clock) for the mixer. Fonts are the app's own (assets/fonts).
 //   node scripts/creator/motion-band/render.cjs <timeline.js> <stills dir with pages.json> <out.mp4> [--fps 30] [--range 6.5:12]
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/Gaurav/Documents/Deops mentor/bf 2 kaam/playwright/node_modules/playwright');
+const { chromium } = require(require('../../owner-paths.mjs').PLAYWRIGHT_MODULE);
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');

@@ -67,7 +67,7 @@ function startFixtureServer() {
       if (p === '/api/engine-reels/status') {
         if (state.mode === '401') return refuse(res, 401, { ok: false, error: { code: 'unauthorized', message: 'Sign in again' } });
         if (state.mode === '403') return refuse(res, 403, { ok: false, error: { code: 'forbidden', message: 'No' } });
-        if (state.mode === '500') return refuse(res, 500, { ok: false, error: { code: 'boom', message: 'Server error at C:\\Users\\Gaurav\\data' } });
+        if (state.mode === '500') return refuse(res, 500, { ok: false, error: { code: 'boom', message: 'Server error at C:\\Users\\someone\\data' } });
         return ok(res, status());
       }
       if (p === '/api/voices/kokoro') return ok(res, { modelReady: true, voices: [] });
@@ -209,7 +209,7 @@ for (const [name, set, want] of [
 
 test('a path or a made-up name in the status never reaches the page (only ids the page knows become words)', { skip }, async () => {
   const s = await boot();
-  await s.open({ set: { enabled: true, missing: ['chrome', 'C:\\Users\\Gaurav\\secret.exe', '<img src=x>'] } });
+  await s.open({ set: { enabled: true, missing: ['chrome', 'C:\\Users\\someone\\secret.exe', '<img src=x>'] } });
   const page = await s.evalJs('document.getElementById("view").innerHTML');
   assert.doesNotMatch(page, /secret\.exe|C:\\Users|<img src=x/);
   assert.doesNotMatch(await s.evalJs('document.getElementById("view").innerText'), /[A-Za-z]:\\/);

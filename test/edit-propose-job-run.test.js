@@ -115,7 +115,7 @@ test('garbage that is not an answer at all fails plainly: "did not answer clearl
 });
 
 test('every failure of the AI call is told in plain words, never in its own words, and nothing changes', async () => {
-  const leak = 'key sk-LEAK-123 at C:\\Users\\Gaurav\\data 10.0.0.1 Cannot read properties of undefined';
+  const leak = 'key sk-LEAK-123 at C:\\Users\\someone\\data 10.0.0.1 Cannot read properties of undefined';
   const cases = [
     ['quota', new AppError('ai_quota', `daily limit reached ${leak}`, { status: 429 }), /reached its limit/],
     ['rate limit', new AppError('ai_rate_limited', leak, { status: 429, retryable: true }), /reached its limit/],

@@ -4,6 +4,7 @@
 // <twin run dir> gives markers.json (the scene starts the app cuts at). Dry run by default.
 import fs from 'node:fs';
 import path from 'node:path';
+import { APP_DIR } from '../../../owner-paths.mjs';
 
 const [ID, RUN, CLIP, WORDS] = process.argv.slice(2, 6).map((x, i) => (i === 0 ? x : path.resolve(x ?? '')));
 const SAVE = process.argv.includes('--save');
@@ -18,7 +19,7 @@ const method = est === 0 ? 'asr' : est === words.length ? 'estimated' : 'mixed';
 console.log(`${ID}: ${seconds.toFixed(1)} s, ${sceneStarts.length} scenes, ${words.length} caption words (${est} estimated → ${method}); clip ${path.basename(CLIP)}`);
 if (!SAVE) process.exit(0);
 
-const { appClient } = await import('file:///C:/Users/Gaurav/Documents/ai-social-manager/scripts/creator/app-api.mjs');
+const { appClient } = await import(`file:///${APP_DIR}/scripts/creator/app-api.mjs`);
 const call = await appClient();
 const wasPaused = Boolean((await call('GET', '/api/ops')).ops?.paused?.worker);
 if (!wasPaused) await call('POST', '/api/ops/pause', { component: 'worker', paused: true });

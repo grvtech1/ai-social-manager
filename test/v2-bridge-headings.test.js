@@ -160,7 +160,7 @@ test('a view that fails to draw leaves no observer behind', async () => {
   handle.destroy();
 });
 
-// ---------- a folder of this PC is not shown on a bridged page (wave 4 real-data preview: "C:\Users\Gaurav\...\exports" printed under the weekly bundle) ----------
+// ---------- a folder of this PC is not shown on a bridged page (wave 4 real-data preview: "<home>\...\exports" printed under the weekly bundle) ----------
 const para = (doc, ...parts) => {
   const p = doc.createElement('p');
   for (const part of parts) {
@@ -173,7 +173,7 @@ const para = (doc, ...parts) => {
 test('scrubLocalPaths: the <code> of a folder goes with the dot that led to it; what follows stays', () => {
   const doc = createDocument();
   const root = doc.createElement('div');
-  const p = para(doc, 'Latest: 3 videos for 2026-11-09 \u2192 2026-11-15 (1 spare) \u00b7 ', { tag: 'code', text: 'C:\\Users\\Gaurav\\Documents\\ai-social-manager\\data\\exports\\week-2026-11-09' }, { tag: 'span', text: 'Not exported: Reel 2 (the video file is missing)' });
+  const p = para(doc, 'Latest: 3 videos for 2026-11-09 \u2192 2026-11-15 (1 spare) \u00b7 ', { tag: 'code', text: 'C:\\Users\\someone\\Documents\\ai-social-manager\\data\\exports\\week-2026-11-09' }, { tag: 'span', text: 'Not exported: Reel 2 (the video file is missing)' });
   root.append(p);
   assert.equal(scrubLocalPaths(root), 1);
   assert.equal(p.querySelectorAll('code').length, 0, 'the folder element is gone');
@@ -185,7 +185,7 @@ test('scrubLocalPaths: the <code> of a folder goes with the dot that led to it; 
 test('scrubLocalPaths: a folder with spaces in its name, inside a <code>, goes whole', () => {
   const doc = createDocument();
   const root = doc.createElement('div');
-  const p = para(doc, 'Latest: 1 video \u00b7 ', { tag: 'code', text: 'C:\\Users\\Gaurav\\Documents\\Deops mentor\\exports\\week one' });
+  const p = para(doc, 'Latest: 1 video \u00b7 ', { tag: 'code', text: 'C:\\Users\\someone\\Documents\\Deops mentor\\exports\\week one' });
   root.append(p);
   assert.equal(scrubLocalPaths(root), 1);
   assert.doesNotMatch(p.textContent, /mentor|week one|Users/);

@@ -23,11 +23,12 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileFacts, fingerprintTree, guardLog, installGuards, netLog, rawFs, sha256Of } from './r5-ai-edit-guard.mjs';
 import { badOutputs, tamperCases } from './r5-ai-edit-bad-outputs.mjs';
 import { unsafeFolders, withKeyRecordRemoved } from './r5-ai-edit-paths.mjs';
+import { APP_DIR } from '../owner-paths.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const flag = (name) => process.argv.includes(`--${name}`);
 const opt = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback; };
-const LIVE_DATA = path.resolve(opt('live', 'C:/Users/Gaurav/Documents/ai-social-manager/data'));
+const LIVE_DATA = path.resolve(opt('live', `${APP_DIR}/data`));
 const LIVE_APP = path.dirname(LIVE_DATA);
 const SCRATCH = path.resolve(opt('scratch', 'D:/reel-engine-scratch/app-b2-scratch/p7'));
 const DATA = path.join(SCRATCH, 'data');

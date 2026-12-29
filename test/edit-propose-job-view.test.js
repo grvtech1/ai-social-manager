@@ -15,7 +15,7 @@ import { REQUEST_MAX } from '../src/content/edit-propose/policy.js';
 import { GOOD, answer, jobFixture, mockAi, runArgs, storeProposal } from './edit-propose-job-helpers.js';
 import { proposeEdits } from '../src/content/edit-propose/propose.js';
 
-const MARKUP = 'cut the slips <img src=x onerror="alert(1)"> in "point 2" <script>steal()</script> see https://evil.example/x and C:\\Users\\Gaurav\\a.mp4 or me@evil.example';
+const MARKUP = 'cut the slips <img src=x onerror="alert(1)"> in "point 2" <script>steal()</script> see https://evil.example/x and C:\\Users\\someone\\a.mp4 or me@evil.example';
 const queuedRequest = (f, request) => {
   const out = requestProposal(f.db, settingsFor(f.db), f.contentId, { request, attempt: 1 });
   return out.jobId;
@@ -26,7 +26,7 @@ test('7. a queued request with markup, a link, a path and an address comes back 
   const jobId = queuedRequest(f, MARKUP);
   const seen = proposalView(f.db, f.contentId).request;
   assert.ok(!/[<>]/.test(seen), seen);
-  assert.ok(!/onerror|script|evil|Users|Gaurav|\.mp4/.test(seen), seen); // the text between two tags is plain text and stays
+  assert.ok(!/onerror|script|evil|Users|someone|\.mp4/.test(seen), seen); // the text between two tags is plain text and stays
   assert.match(seen, /cut the slips/);
   assert.match(seen, /"point 2"/, 'quotes are plain text: kept');
   assert.equal(JSON.parse(f.db.get('SELECT payload_json FROM jobs WHERE id = ?', jobId).payload_json).request, MARKUP, 'the stored request is as typed');

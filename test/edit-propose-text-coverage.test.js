@@ -22,9 +22,9 @@ test('any name.tld with a letter-only ending, any scheme://, www. and an IP addr
 });
 
 test('file: swallows to the end of the line, spaces in a folder name included, and keeps the next line', () => {
-  const dirty = 'open file:///C:/Users/Gaurav/My Documents/a.mp4\ntrim point 2';
+  const dirty = 'open file:///C:/Users/someone/My Documents/a.mp4\ntrim point 2';
   const clean = scrub(dirty, 400);
-  assert.ok(!/Gaurav|Documents|a\.mp4|Users/.test(clean), clean);
+  assert.ok(!/someone|Documents|a\.mp4|Users/.test(clean), clean);
   assert.ok(clean.endsWith('trim point 2'), clean);
   assert.ok(!/Documents/.test(plainText(dirty, 400)), plainText(dirty, 400));
 });
@@ -37,16 +37,16 @@ test('ordinary dotted words are not links (versions, numbers, tech names, abbrev
 });
 
 test('a path glued to a letter, a colon or a comma is still a path', () => {
-  for (const glued of ['saved to:C:\\Users\\Gaurav\\x.mp4', 'file,C:\\Users\\Gaurav\\x.mp4', 'toC:\\Users\\Gaurav\\x.mp4', 'at:D:/Users/Gaurav/x.mp4', '(C:\\Users\\Gaurav\\x.mp4)']) {
+  for (const glued of ['saved to:C:\\Users\\someone\\x.mp4', 'file,C:\\Users\\someone\\x.mp4', 'toC:\\Users\\someone\\x.mp4', 'at:D:/Users/someone/x.mp4', '(C:\\Users\\someone\\x.mp4)']) {
     assert.equal(unsafeKind(glued), 'path', glued);
-    assert.ok(!/Users|Gaurav/.test(scrub(glued, 400)), `${glued} -> ${scrub(glued, 400)}`);
+    assert.ok(!/Users|someone/.test(scrub(glued, 400)), `${glued} -> ${scrub(glued, 400)}`);
   }
   assert.equal(unsafeKind('see https://evil.example/x'), 'link', 'a URL is not read as a drive path');
 });
 
 test('a path ends where the path ends: the rest of the request is kept', () => {
-  assert.equal(scrub('open C:\\Users\\Gaurav\\x.mp4 and trim point 2 please', 400), 'open [removed] and trim point 2 please');
-  assert.equal(scrub('open C:\\Users\\Gaurav\\My Documents\\a.mp4 and trim point 2', 400), 'open [removed] and trim point 2');
+  assert.equal(scrub('open C:\\Users\\someone\\x.mp4 and trim point 2 please', 400), 'open [removed] and trim point 2 please');
+  assert.equal(scrub('open C:\\Users\\someone\\My Documents\\a.mp4 and trim point 2', 400), 'open [removed] and trim point 2');
   assert.equal(scrub('see \\\\server\\share\\x and fix it', 400), 'see [removed] and fix it');
   assert.equal(scrub('use ../../x then cut', 400), 'use [removed] then cut');
   assert.equal(scrub('C:\\x\\y.mp4, then cut', 400).endsWith('then cut'), true);

@@ -17,7 +17,7 @@
 // Playwright comes from PLAYWRIGHT_MODULE (default: the copy in the creator's playwright project).
 // Some sites (OpenAI) block automated browsers after a few loads: never work around it; use a
 // reputable report of the same fact that the video also cites. Example: twin/examples/ai-agents-page-bands.json.
-const { chromium, devices } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/Gaurav/Documents/Deops mentor/bf 2 kaam/playwright/node_modules/playwright');
+const { chromium, devices } = require(require('../owner-paths.mjs').PLAYWRIGHT_MODULE);
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');

@@ -1,7 +1,7 @@
 // Acceptance tests — M02 comment-cta (new SVG move).
 //
 // Spec source:
-//   C:/Users/Gaurav/Documents/AI-PopUp-review/178-EFFECTS-CATALOGUE/CATALOGUE.md
+//   <home>/Documents/AI-PopUp-review/178-EFFECTS-CATALOGUE/CATALOGUE.md
 //   ### M02 (Top-12 specs) + Master Effect List row M02
 //
 // Reference events in per-reel event tables (no dedicated frame strip extracted):

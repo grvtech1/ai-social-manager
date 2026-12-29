@@ -335,7 +335,7 @@ export async function render(el, _rest, params = {}) {
         <p class="small">Record an 8–12 s clip of you talking the way you do in your videos (lively, no music, no echo), upload it here with its exact transcript, then choose <strong>IndicF5</strong> as the voice. IndicF5 cuts a clip longer than 15 s, and the cut clip no longer matches its transcript, so the voice comes out garbled. The clip goes only to your own Kaggle dataset and never to any AI. Runs only on this laptop (not the phone). Needs a Kaggle account with GPU quota (~25 min per video).</p>
         ${refStatus}
         <label class="field"><span>Reference clip (.wav or .mp3, up to 30 MB)</span><input type="file" name="voiceRefFile" accept=".wav,.mp3"></label>
-        <label class="field"><span>Transcript (what you say in the clip, max 500 characters)</span><textarea name="voiceRefTranscript" rows="3" maxlength="500" placeholder="Mera naam Gaurav hai aur aaj main aapko bataunga…">${voiceRef.transcript ?? ''}</textarea></label>
+        <label class="field"><span>Transcript (what you say in the clip, max 500 characters)</span><textarea name="voiceRefTranscript" rows="3" maxlength="500" placeholder="Namaste doston, aaj main aapko bataunga…">${voiceRef.transcript ?? ''}</textarea></label>
         <label class="check field small"><input type="checkbox" name="voiceRefConsent"><span>This is my own voice.</span></label>
         <div class="row"><button class="btn primary" data-voice-ref type="button">Save reference clip</button>${voiceRef.ready ? html`<button class="btn danger" data-voice-ref-clear type="button">Clear</button>` : ''}</div>
         </div>

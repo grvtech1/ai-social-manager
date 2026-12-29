@@ -12,16 +12,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { REVIEW_DIR, WORK_DIR } from '../owner-paths.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 // External paths (outside the repo — never read inside data/ or .env).
-const WAV_DIR      = 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\voice-data\\cursor-cc-run1';
-const UNITS_FILE   = 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\cursor-cc\\voice\\job-inputs\\units_v1.json';
+const WAV_DIR      = path.join(WORK_DIR, 'voice-data', 'cursor-cc-run1');
+const UNITS_FILE   = path.join(WORK_DIR, 'reels', 'cursor-cc', 'voice', 'job-inputs', 'units_v1.json');
 const ASR_FILE     = path.join(WAV_DIR, 'asr.json');
-const PICKS_V3_F   = 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\cursor-cc\\voice\\picks_v3.json';
-const TIMELINE_F   = 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\cursor-cc\\voice\\vo_timeline_v3.json';
-const OUT_DIR      = 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-review\\190-PORT-VOICE-FLOW';
+const PICKS_V3_F   = path.join(WORK_DIR, 'reels', 'cursor-cc', 'voice', 'picks_v3.json');
+const TIMELINE_F   = path.join(WORK_DIR, 'reels', 'cursor-cc', 'voice', 'vo_timeline_v3.json');
+const OUT_DIR      = path.join(REVIEW_DIR, '190-PORT-VOICE-FLOW');
 
 // Chapter starts for this reel: units where a new scene begins.
 const CHAPTER_STARTS = new Set(['u02', 'u06', 'u11', 'u14', 'u18', 'u21']);

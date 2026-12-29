@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // CI key scan (W7.1): fails when a tracked file holds something shaped like a real API key or private key, or when a
-// database, env, key or secret file is tracked at all. It prints the file, line and key type, never the value.
+// database, env, key or secret file is tracked at all, or a line holds the user folder of a real person. It prints the
+// file, line and kind, never the value.
 // Rules live in scripts/ci-key-scan-lib.mjs. Limits: it checks the files as they are now, not every commit in a push,
-// so GitHub push protection is the guard that stops a key before it is public. Names, local folders and emails are a
-// separate privacy clean-up; this check is keys and secret files only.
+// so GitHub push protection is the guard that stops a key before it is public. Names and emails on their own are a
+// separate matter and are not looked for.
 //
 // Run:  node scripts/ci-key-scan.mjs     Exit: 0 = clean, 1 = something found, 2 = the scan could not run.
 
@@ -11,7 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findKeys, isForbiddenPath, decodeForScan } from './ci-key-scan-lib.mjs';
+import { findKeys, isForbiddenPath, decodeForScan, findUserFolders, USER_FOLDER_PENDING } from './ci-key-scan-lib.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const MAX_FILE_BYTES = 50 * 1024 * 1024; // memory guard only; anything bigger is reported as not scanned
@@ -39,7 +40,8 @@ function scanFile(rel, skipped) {
     skipped.binary += 1;
     return [];
   }
-  return findKeys(text).map((h) => `${rel}:${h.line} ${h.name}`);
+  const folders = USER_FOLDER_PENDING.has(rel) ? [] : findUserFolders(text);
+  return [...findKeys(text), ...folders].map((h) => `${rel}:${h.line} ${h.name}`);
 }
 
 function main() {
@@ -64,7 +66,7 @@ function main() {
     console.error(`ci-key-scan: ${problems.length} problem(s)\n${problems.join('\n')}`);
     return 1;
   }
-  console.log(`ci-key-scan: ${files.length} tracked files (${skipped.binary} binary, not read), no keys or secret files`);
+  console.log(`ci-key-scan: ${files.length} tracked files (${skipped.binary} binary, not read), no keys, secret files or user folders`);
   return 0;
 }
 

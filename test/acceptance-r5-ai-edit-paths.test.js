@@ -9,14 +9,14 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { unsafeFolders, withKeyRecordRemoved } from '../scripts/acceptance/r5-ai-edit-paths.mjs';
 
-const LIVE = 'C:/Users/Gaurav/Documents/ai-social-manager/data';
+const LIVE = 'C:/Users/someone/Documents/ai-social-manager/data';
 
 test('the live app folder, the live data folder, a folder inside either, or a parent of them is refused as the scratch folder', () => {
   for (const scratch of [
-    'C:/Users/Gaurav/Documents/ai-social-manager', 'C:/Users/Gaurav/Documents/ai-social-manager/', 'C:/Users/Gaurav/Documents/ai-social-manager/data',
-    'C:/Users/Gaurav/Documents/ai-social-manager/data/p7', 'C:/Users/Gaurav/Documents/ai-social-manager/tmp/p7', 'C:/Users/Gaurav/Documents/ai-social-manager/tmp/../',
-    'c:/users/gaurav/documents/AI-SOCIAL-MANAGER', 'C:\\Users\\Gaurav\\Documents\\ai-social-manager\\p7',
-    'C:/Users/Gaurav/Documents', 'C:/Users/Gaurav', 'C:/',
+    'C:/Users/someone/Documents/ai-social-manager', 'C:/Users/someone/Documents/ai-social-manager/', 'C:/Users/someone/Documents/ai-social-manager/data',
+    'C:/Users/someone/Documents/ai-social-manager/data/p7', 'C:/Users/someone/Documents/ai-social-manager/tmp/p7', 'C:/Users/someone/Documents/ai-social-manager/tmp/../',
+    'c:/users/someone/documents/AI-SOCIAL-MANAGER', 'C:\\Users\\someone\\Documents\\ai-social-manager\\p7',
+    'C:/Users/someone/Documents', 'C:/Users/someone', 'C:/',
   ]) {
     const why = unsafeFolders({ liveData: LIVE, scratch });
     assert.equal(typeof why, 'string', `${scratch} must be refused`);
@@ -25,7 +25,7 @@ test('the live app folder, the live data folder, a folder inside either, or a pa
 });
 
 test('a folder of its own is allowed, also one that only starts with the same letters as the app folder', () => {
-  for (const scratch of ['D:/reel-engine-scratch/app-b2-scratch/p7', 'C:/Users/Gaurav/Documents/ai-social-manager-copies/p7', 'C:/Users/Gaurav/Documents/ai-social-manager2', 'E:/x']) {
+  for (const scratch of ['D:/reel-engine-scratch/app-b2-scratch/p7', 'C:/Users/someone/Documents/ai-social-manager-copies/p7', 'C:/Users/someone/Documents/ai-social-manager2', 'E:/x']) {
     assert.equal(unsafeFolders({ liveData: LIVE, scratch }), null, scratch);
   }
 });

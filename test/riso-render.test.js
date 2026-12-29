@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
+import { WORK_DIR } from '../scripts/owner-paths.mjs';
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 function tmpDir(t, label) {
@@ -13,7 +14,7 @@ function tmpDir(t, label) {
   return d;
 }
 const W = new URL('../src/riso/', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
-const RISO_DIR = path.resolve('C:/Users/Gaurav/Documents/AI-PopUp-work/reels/_riso');
+const RISO_DIR = path.resolve(`${WORK_DIR}/reels/_riso`);
 const RISO_AVAILABLE = fs.existsSync(path.join(RISO_DIR, 'render.mjs'));
 
 // ── render/progress-parse ──────────────────────────────────────────────────

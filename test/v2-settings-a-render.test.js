@@ -46,7 +46,7 @@ const SETTINGS = {
 };
 const ACCOUNTS = {
   mode: 'publish_approved',
-  youtube: { status: 'connected', account_name: 'Gaurav <b>Pal</b>', token_expires_at: '2026-12-21T12:00:00Z', clientConfigured: true, requestedScopes: [] },
+  youtube: { status: 'connected', account_name: 'Asha <b>Rao</b>', token_expires_at: '2026-12-21T12:00:00Z', clientConfigured: true, requestedScopes: [] },
   instagram: { status: 'expired', appConfigured: true, tunnelHelper: false, last_error: 'Long-lived token expired', details: {} },
   facebook: { status: 'disconnected', appConfigured: false, requestedScopes: [], details: {} },
 };
@@ -75,8 +75,8 @@ test('Accounts: three cards, one checklist, text from the server is escaped, one
   const out = str(accounts.accountsHtml({ accounts: ACCOUNTS, settings: SETTINGS, phone: { serving: false, devices: [] } }, { readOnly: false }));
   noBadMarkup(out, 'accounts');
   assert.equal(count(out, /id="acct-(youtube|instagram|facebook)"/g), 3);
-  assert.equal(out.includes('<b>Pal</b>'), false, 'a channel name with markup is escaped');
-  assert.match(out, /Gaurav &lt;b&gt;Pal&lt;\/b&gt;/);
+  assert.equal(out.includes('<b>Rao</b>'), false, 'a channel name with markup is escaped');
+  assert.match(out, /Asha &lt;b&gt;Rao&lt;\/b&gt;/);
   assert.match(out, /3 of 6 done/);
   assert.equal(count(out.split('pp-set-grid')[0], /btn-neo/g), 1, 'one primary action in the "Get set up" card');
   assert.match(out, /Sign in again/);

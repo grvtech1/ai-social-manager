@@ -16,12 +16,13 @@
 // Exit 2 when the source files are not there.
 import fs from 'node:fs';
 import path from 'node:path';
+import { WORK_DIR } from '../owner-paths.mjs';
 
 const args = Object.fromEntries(process.argv.slice(2).map((a) => {
   const [k, v] = a.replace(/^--/, '').split('=');
   return [k, v ?? true];
 }));
-const REEL = process.env.C3_REEL_DIR ?? 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\ai-bijli';
+const REEL = process.env.C3_REEL_DIR ?? path.join(WORK_DIR, 'reels', 'ai-bijli');
 const SCRATCH = path.resolve(args.out ?? 'C:\\tmp\\c3-audio');
 const APP_DUCK_DB = args.duck === undefined ? null : Number(args.duck);
 const DUCK_OPTIONS = APP_DUCK_DB === null ? { alreadyDucked: true } : { alreadyDucked: false, duckDb: APP_DUCK_DB };
