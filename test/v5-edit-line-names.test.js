@@ -221,6 +221,19 @@ test('while the message is the only place with his caption, the page is not left
   }
 });
 
+test('a caption whose save failed is counted as not saved until it is saved, also after Dismiss', async (t) => {
+  const page = await opened(t);
+  page.refuseWrites(500, { code: 'internal', message: 'The disk is full.' });
+  await page.tell('focusout', await typeCaption(page));
+  assert.equal(page.leave(), true, 'failed');
+  await page.click({ dismiss: '' });
+  assert.equal(page.leave(), true, 'dismissed, his words still stand in the field');
+  page.allowWrites();
+  await page.tell('focusout', await typeCaption(page));
+  assert.equal(sent(page).at(-1), 'caption.line');
+  assert.equal(page.leave(), false, 'saved');
+});
+
 test('Close takes the message with his caption away', async (t) => {
   const { page, message } = await givenBack(t);
   assert.match(page.shown('#e-doc'), /<button type="button" class="btn sm" data-lostclose>Close<\/button>/);
