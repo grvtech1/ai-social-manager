@@ -1,5 +1,5 @@
 // Generate visual review strips for M11 kinetic-word.
-// Outputs to C:/Users/Gaurav/Documents/AI-PopUp-review/192-FX-BATCH-3/kinetic-word/
+// Outputs to <home>/Documents/AI-PopUp-review/192-FX-BATCH-3/kinetic-word/
 // Run from the worktree root:
 //   node --disable-warning=ExperimentalWarning scripts/gen-kinetic-word-strips.mjs
 import fs from 'node:fs';
@@ -9,12 +9,13 @@ import { move } from '../src/moves/lib/kinetic-word.js';
 import { cardStyle } from '../src/media/card-style.js';
 import { styleTokens } from '../src/moves/shared/motion.js';
 import { fontPaths } from '../src/media/fonts.js';
+import { REVIEW_DIR } from './owner-paths.mjs';
 
-const OUT = 'C:/Users/Gaurav/Documents/AI-PopUp-review/192-FX-BATCH-3/kinetic-word';
+const OUT = `${REVIEW_DIR}/192-FX-BATCH-3/kinetic-word`;
 fs.mkdirSync(OUT, { recursive: true });
 
 // Real face frame source (from R2 reference reel)
-const FACE_FRAME_PATH = 'C:/Users/Gaurav/Documents/AI-PopUp-review/178-EFFECTS-CATALOGUE/frames/r2/f0004.jpg';
+const FACE_FRAME_PATH = `${REVIEW_DIR}/178-EFFECTS-CATALOGUE/frames/r2/f0004.jpg`;
 
 const STYLES = [
   { id: 'blue', tokens: styleTokens(cardStyle('blue')) },
@@ -219,7 +220,7 @@ function makeEventStrip(styleId, tokens, event, eventTimes) {
 // ── Side-by-side reference vs ours ───────────────────────────────────────────
 function makeSideBySide(tokens) {
   // Load reference strip (e04_strip.jpg)
-  const refPath = 'C:/Users/Gaurav/Documents/AI-PopUp-review/178-EFFECTS-CATALOGUE/e04_strip.jpg';
+  const refPath = `${REVIEW_DIR}/178-EFFECTS-CATALOGUE/e04_strip.jpg`;
   let refB64 = null;
   let refPngW = 1080, refPngH = 200;
   try {

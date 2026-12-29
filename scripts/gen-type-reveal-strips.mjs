@@ -1,5 +1,5 @@
 // Generate review strips for M08 type-reveal move.
-// Output: C:/Users/Gaurav/Documents/AI-PopUp-review/181-FX-BATCH-2/type-reveal/
+// Output: <home>/Documents/AI-PopUp-review/181-FX-BATCH-2/type-reveal/
 //
 // Produces:
 //   {blue,pink,neo}-contact-grey.png       3-frame contact sheet on #7a7a7a
@@ -22,14 +22,15 @@ import { move as typeReveal } from '../src/moves/lib/type-reveal.js';
 import { cardStyle } from '../src/media/card-style.js';
 import { styleTokens } from '../src/moves/shared/motion.js';
 import { fontPaths } from '../src/media/fonts.js';
+import { REVIEW_DIR } from './owner-paths.mjs';
 
 // ── Output folder ─────────────────────────────────────────────────────────────
-const OUT = 'C:/Users/Gaurav/Documents/AI-PopUp-review/181-FX-BATCH-2/type-reveal';
+const OUT = `${REVIEW_DIR}/181-FX-BATCH-2/type-reveal`;
 fs.mkdirSync(OUT, { recursive: true });
 
 // ── Video frame for real-bg strips ───────────────────────────────────────────
 // r6/f0005 is a 180×320 portrait thumbnail of the reference reel.
-const FRAME_PATH = 'C:/Users/Gaurav/Documents/AI-PopUp-review/178-EFFECTS-CATALOGUE/frames/r6/f0005.jpg';
+const FRAME_PATH = `${REVIEW_DIR}/178-EFFECTS-CATALOGUE/frames/r6/f0005.jpg`;
 const frameB64 = fs.readFileSync(FRAME_PATH).toString('base64');
 // 180×320 → scale by 6× to fill 1080px wide → 1080×1920; use xMidYMid slice in SVG
 const FRAME_URI = `data:image/jpeg;base64,${frameB64}`;
@@ -200,7 +201,7 @@ function makeEventStrip(styleId, tokens, frameIndices, label, filename) {
 // e16_strip.jpg is 4320×1920 — 4 frames of 1080×1920 side by side.
 // We compare at t=0, t=0.5, t=0.95 (3 frames) using the blue style.
 function makeSideBySide() {
-  const e16Path = 'C:/Users/Gaurav/Documents/AI-PopUp-review/178-EFFECTS-CATALOGUE/e16_strip.jpg';
+  const e16Path = `${REVIEW_DIR}/178-EFFECTS-CATALOGUE/e16_strip.jpg`;
   const e16B64  = fs.readFileSync(e16Path).toString('base64');
   const e16URI  = `data:image/jpeg;base64,${e16B64}`;
 

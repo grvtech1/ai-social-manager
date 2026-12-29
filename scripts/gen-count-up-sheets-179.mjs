@@ -15,8 +15,9 @@ import { move as countUp } from '../src/moves/lib/count-up.js';
 import { cardStyle } from '../src/media/card-style.js';
 import { styleTokens } from '../src/moves/shared/motion.js';
 import { fontPaths } from '../src/media/fonts.js';
+import { REVIEW_DIR } from './owner-paths.mjs';
 
-const OUT = 'C:/Users/Gaurav/Documents/AI-PopUp-review/179-FX-BATCH-1/count-up';
+const OUT = `${REVIEW_DIR}/179-FX-BATCH-1/count-up`;
 fs.mkdirSync(OUT, { recursive: true });
 
 const STYLES = [

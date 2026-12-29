@@ -1,5 +1,5 @@
 // Generate review strips for FX BATCH-2 — type-reveal (M08).
-// Output: C:/Users/Gaurav/Documents/AI-PopUp-review/181-FX-BATCH-2/type-reveal/final/
+// Output: <home>/Documents/AI-PopUp-review/181-FX-BATCH-2/type-reveal/final/
 //
 // Strips produced (3 styles each unless noted):
 //   01-entrance-{blue,pink,neo}.png    12f @ 20fps covering 0–0.55s
@@ -20,8 +20,9 @@ import { move } from '../src/moves/lib/type-reveal.js';
 import { cardStyle } from '../src/media/card-style.js';
 import { styleTokens } from '../src/moves/shared/motion.js';
 import { fontPaths } from '../src/media/fonts.js';
+import { REVIEW_DIR } from './owner-paths.mjs';
 
-const OUT = 'C:/Users/Gaurav/Documents/AI-PopUp-review/181-FX-BATCH-2/type-reveal/final';
+const OUT = `${REVIEW_DIR}/181-FX-BATCH-2/type-reveal/final`;
 fs.mkdirSync(OUT, { recursive: true });
 
 const STYLES = [

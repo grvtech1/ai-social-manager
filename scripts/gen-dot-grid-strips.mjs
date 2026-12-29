@@ -7,8 +7,9 @@ import { move }        from '../src/moves/lib/dot-grid.js';
 import { cardStyle }   from '../src/media/card-style.js';
 import { styleTokens } from '../src/moves/shared/motion.js';
 import { fontPaths }   from '../src/media/fonts.js';
+import { REVIEW_DIR } from './owner-paths.mjs';
 
-const OUT = 'C:/Users/Gaurav/Documents/AI-PopUp-review/192-FX-BATCH-3/dot-grid';
+const OUT = `${REVIEW_DIR}/192-FX-BATCH-3/dot-grid`;
 fs.mkdirSync(OUT, { recursive: true });
 
 const STYLES = [

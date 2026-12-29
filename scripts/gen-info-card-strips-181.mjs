@@ -1,5 +1,5 @@
 // Generate review strips for FX BATCH-2 — info-card (M04).
-// Output: C:/Users/Gaurav/Documents/AI-PopUp-review/181-FX-BATCH-2/info-card/final/
+// Output: <home>/Documents/AI-PopUp-review/181-FX-BATCH-2/info-card/final/
 //
 // Strips produced (3 styles each unless noted):
 //   01-entrance-{blue,pink,neo}.png     12f @ 20fps covering 0–0.55s card entrance
@@ -19,8 +19,9 @@ import { move } from '../src/moves/lib/info-card.js';
 import { cardStyle } from '../src/media/card-style.js';
 import { styleTokens } from '../src/moves/shared/motion.js';
 import { fontPaths } from '../src/media/fonts.js';
+import { REVIEW_DIR } from './owner-paths.mjs';
 
-const OUT = 'C:/Users/Gaurav/Documents/AI-PopUp-review/181-FX-BATCH-2/info-card/final';
+const OUT = `${REVIEW_DIR}/181-FX-BATCH-2/info-card/final`;
 fs.mkdirSync(OUT, { recursive: true });
 
 const STYLES = [

@@ -13,8 +13,9 @@ import { move as kineticWord } from '../src/moves/lib/kinetic-word.js';
 import { cardStyle } from '../src/media/card-style.js';
 import { styleTokens } from '../src/moves/shared/motion.js';
 import { fontPaths } from '../src/media/fonts.js';
+import { REVIEW_DIR } from './owner-paths.mjs';
 
-const OUT = 'C:/Users/Gaurav/Documents/AI-PopUp-review/192-FX-BATCH-3/kinetic-word';
+const OUT = `${REVIEW_DIR}/192-FX-BATCH-3/kinetic-word`;
 fs.mkdirSync(OUT, { recursive: true });
 
 const STYLES = [

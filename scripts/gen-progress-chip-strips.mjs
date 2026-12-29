@@ -1,5 +1,5 @@
 // Generate contact sheets + 12-frame entrance strips for M06 progress-chip
-// Output: C:/Users/Gaurav/Documents/AI-PopUp-review/179-FX-BATCH-1/progress-chip/
+// Output: <home>/Documents/AI-PopUp-review/179-FX-BATCH-1/progress-chip/
 //
 // Produces for each style (blue, pink, neo):
 //   contact sheet   × 2 backgrounds (mid-grey, synthetic face-frame)
@@ -16,9 +16,10 @@ import { move as progressChip } from '../src/moves/lib/progress-chip.js';
 import { cardStyle } from '../src/media/card-style.js';
 import { styleTokens } from '../src/moves/shared/motion.js';
 import { fontPaths } from '../src/media/fonts.js';
+import { REVIEW_DIR } from './owner-paths.mjs';
 
-const OUT = 'C:/Users/Gaurav/Documents/AI-PopUp-review/179-FX-BATCH-1/progress-chip';
-const REF_STRIP = 'C:/Users/Gaurav/Documents/AI-PopUp-review/178-EFFECTS-CATALOGUE/e03_strip.jpg';
+const OUT = `${REVIEW_DIR}/179-FX-BATCH-1/progress-chip`;
+const REF_STRIP = `${REVIEW_DIR}/178-EFFECTS-CATALOGUE/e03_strip.jpg`;
 fs.mkdirSync(OUT, { recursive: true });
 
 const STYLES = [

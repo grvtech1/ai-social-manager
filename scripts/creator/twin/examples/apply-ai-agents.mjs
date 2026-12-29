@@ -11,6 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { APP_DIR } from '../../../owner-paths.mjs';
 
 const HERE = import.meta.dirname;
 const SCREENS = path.join(HERE, '..', 'screens');
@@ -106,7 +107,7 @@ const method = estimated === 0 ? 'asr' : estimated === words.length ? 'estimated
 console.log(`twin: ${total.toFixed(1)} s, ${sceneStarts.length} scenes, ${words.length} caption words (${sentences.filter((s) => s.words).length}/${sentences.length} sentences with heard word times; ${estimated} estimated → method ${method})`);
 if (!SAVE) process.exit(0);
 
-const { appClient } = await import('file:///C:/Users/Gaurav/Documents/ai-social-manager/scripts/creator/app-api.mjs');
+const { appClient } = await import(`file:///${APP_DIR}/scripts/creator/app-api.mjs`);
 const call = await appClient();
 const NEW_S4 = 'Par twist ye hai, ki trust abhi kam hai. YouGov ne US mein survey kiya. Jo AI shopping try karna chahte hain, unmein bhi sirf 4% bina check kiye purchase karne denge.';
 // The twin's "India ke liye kya?" was too short for a steady take; the longer question speaks cleanly.

@@ -1,5 +1,5 @@
 // Generate final review strips for FX BATCH-1 (count-up v3, progress-chip v4, chapter-dots v2).
-// Output: C:/Users/Gaurav/Documents/AI-PopUp-review/179-FX-BATCH-1/final/
+// Output: <home>/Documents/AI-PopUp-review/179-FX-BATCH-1/final/
 // Background: grey #7a7a7a for all frames; each frame labelled with its time.
 // Deletes the 6 stale copies that existed before the M05/M06/M10 fixes.
 //
@@ -24,8 +24,9 @@ import { move as chapterDots }  from '../src/moves/lib/chapter-dots.js';
 import { cardStyle }    from '../src/media/card-style.js';
 import { styleTokens }  from '../src/moves/shared/motion.js';
 import { fontPaths }    from '../src/media/fonts.js';
+import { REVIEW_DIR } from './owner-paths.mjs';
 
-const OUT = 'C:/Users/Gaurav/Documents/AI-PopUp-review/179-FX-BATCH-1/final';
+const OUT = `${REVIEW_DIR}/179-FX-BATCH-1/final`;
 fs.mkdirSync(OUT, { recursive: true });
 
 // ── Delete stale copies from pre-fix runs ─────────────────────────────────────

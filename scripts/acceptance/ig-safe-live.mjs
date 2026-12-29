@@ -17,8 +17,9 @@ import { fileURLToPath } from 'node:url';
 import { probeMp4 } from '../../src/media/ffmpeg.js';
 import { withReadOnlyCopy } from './db-copy.mjs';
 import { readMp4Layout, instagramSafeFacts, instagramSafeFindings, instagramSafeCheck } from '../../src/qc/ig-safe.js';
+import { REVIEW_DIR } from '../owner-paths.mjs';
 
-const REVIEW = 'C:/Users/Gaurav/Documents/AI-PopUp-review';
+const REVIEW = REVIEW_DIR;
 const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const showPublished = process.argv.includes('--published');
 const FILES = [

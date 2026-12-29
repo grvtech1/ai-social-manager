@@ -9,7 +9,7 @@
 // Output: <id>.png and pages.json: { id: { url, png, w, h, scale, phrases: { text: [[x, y, w, h], ...] },
 //   inputs: { selector: [x, y, w, h] } } } in CSS px of the still (one box per line of the phrase).
 // A phrase must sit in one text node (a link inside the sentence splits it: give the part up to it).
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/Gaurav/Documents/Deops mentor/bf 2 kaam/playwright/node_modules/playwright');
+const { chromium } = require(require('../../owner-paths.mjs').PLAYWRIGHT_MODULE);
 const fs = require('node:fs');
 const path = require('node:path');
 

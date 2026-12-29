@@ -1,5 +1,5 @@
 // Generate review strips for FX BATCH-3 — code-card (M07).
-// Output: C:/Users/Gaurav/Documents/AI-PopUp-review/192-FX-BATCH-3/code-card/
+// Output: <home>/Documents/AI-PopUp-review/192-FX-BATCH-3/code-card/
 //
 // Files produced (grey bg = #7a7a7a so neo black outline is inspectable):
 //   {blue,pink,neo}-contact-grey.png       3-frame contact sheet (t=0.3, 1.5, 2.85 s)
@@ -20,8 +20,9 @@ import { move } from '../src/moves/lib/code-card.js';
 import { cardStyle } from '../src/media/card-style.js';
 import { styleTokens } from '../src/moves/shared/motion.js';
 import { fontPaths } from '../src/media/fonts.js';
+import { REVIEW_DIR } from './owner-paths.mjs';
 
-const OUT = 'C:/Users/Gaurav/Documents/AI-PopUp-review/192-FX-BATCH-3/code-card';
+const OUT = `${REVIEW_DIR}/192-FX-BATCH-3/code-card`;
 fs.mkdirSync(OUT, { recursive: true });
 
 const STYLES = [

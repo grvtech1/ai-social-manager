@@ -10,8 +10,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { APP_DIR, WORK_DIR } from '../../../owner-paths.mjs';
 
-const WORK = 'C:/Users/Gaurav/Documents/AI-PopUp-work/video-A-gemini';
+const WORK = `${WORK_DIR}/video-A-gemini`;
 const SCREENS = path.join(WORK, 'screens', 'frames');
 const OUT = path.resolve(process.argv[2] ?? '');
 const CLIP = path.resolve(process.argv[3] ?? '');
@@ -112,7 +113,7 @@ const method = estimated === 0 ? 'asr' : estimated === words.length ? 'estimated
 console.log(`twin: ${total.toFixed(1)} s, ${sceneStarts.length} scenes, ${words.length} caption words (${sentences.filter((s) => s.words).length}/${sentences.length} sentences heard; ${estimated} estimated → method ${method}); clip ${path.basename(CLIP)}`);
 if (!SAVE) process.exit(0);
 
-const { appClient } = await import('file:///C:/Users/Gaurav/Documents/ai-social-manager/scripts/creator/app-api.mjs');
+const { appClient } = await import(`file:///${APP_DIR}/scripts/creator/app-api.mjs`);
 const call = await appClient();
 const wasPaused = Boolean((await call('GET', '/api/ops')).ops?.paused?.worker);
 if (!wasPaused) await call('POST', '/api/ops/pause', { component: 'worker', paused: true });
