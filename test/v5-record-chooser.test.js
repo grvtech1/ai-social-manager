@@ -1,6 +1,7 @@
 // UI3 step 6 (parity row 62): Home offers the scripts that wait for his recording, up to eight, each opening the Record screen.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { recordChoices, MAX_CHOICES } from '../public/v5/features/record/chooser.model.js';
 import { chooserView } from '../public/v5/features/record/chooser.view.js';
 
@@ -45,4 +46,11 @@ test('with nothing waiting it says so and still has no dead end', () => {
 
 test('a title with no text still has a name', () => {
   assert.match(String(chooserView(recordChoices([video('a1', { title: '' })]))), /Untitled video/);
+});
+
+test('the Record button keeps its own width: a long title gives way, never the button', () => {
+  const css = readFileSync(new URL('../public/v5/css/record.css', import.meta.url), 'utf8');
+  const rule = (selector) => css.split(/\r?\n/).find((line) => line.startsWith(`${selector} {`)) ?? '';
+  assert.match(rule('.rec-choices li'), /grid-template-columns: minmax\(0, 1fr\) auto;/);
+  assert.doesNotMatch(rule('.rec-choose .btn'), /min-width/); // a set min-width let the row squeeze the button below its word
 });
