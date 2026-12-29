@@ -68,6 +68,13 @@ for (const row of PAIRS) {
   });
 }
 
+test('a "not" of any spelling is another meaning: the model\'s word does not let the line without it leave', () => {
+  for (const no of ["wouldn't", 'hadn’t', "ain't", "mustn't", "needn't", "mightn't", "shan't"]) {
+    assert.deepEqual(statesOf('We close the shop on Sunday', `We ${no} close the shop on Sunday`, { said: [{ use: false, reason: 'repeat', sameAs: 1 }] }), ['ask', 'in'], no);
+  }
+  assert.deepEqual(statesOf('Maine dukaan ka darwaza band kiya', 'Maine dukaan ka darwaza band naa kiya', { said: [{ use: false, reason: 'repeat', sameAs: 1 }] }), ['ask', 'in']);
+});
+
 test('the same words again leave by rules, whatever the case, the marks, a filler set apart and the known spellings', () => {
   for (const [first, second] of [
     ['Maine dukaan ka darwaza khud kholkar dekha', 'maine dukaan ka darwaza, khud kholkar dekha.'], ['Meri dukan par bahut kaam tha', 'Meri dukaan par bohot kaam tha'],

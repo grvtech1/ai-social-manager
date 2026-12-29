@@ -11,7 +11,7 @@ import { JOINERS, SMALL_ROMAN, bothScripts, hindiSound, isPlainHindi } from './r
 
 // Small words that say nothing by themselves, in both scripts.
 export const SMALL = new Set([...bothScripts('ने को में और का के की कि से पर पे तो ये यह वो वह है हैं था थे थी हो ही भी जो जब तब अब एक कोई कुछ इस उस इसको उसको उसमें इसके उनको उनके उन्होंने उसने अपने अपनी अपना हम हमें मैंने आज जिनको लिए लिखा गया रहा रह कर करता करते करना करी किया किसी क्या क्यों कैसे ऐसा ऐसे वहाँ यहाँ हर तक बोला देते देना दी दे हाँ चलो नहीं पता बारे हुआ हुई होता होती जाता चाहिए हो् लिखके बिना यही'.split(' ')), ...SMALL_ROMAN]); // hinglish-ok: words he says, not UI text
-const NOT = /^(nahi|nahin|nhi|nai|nehi|not|no|na|mat|bina|never|without|dont|didnt|wont|cant|cannot|doesnt|isnt|arent|wasnt|werent|couldnt|shouldnt|hasnt|havent|नहीं|नही|ना|न|मत|बिना|मना)$/; // hinglish-ok: negation words he says
+const NOT = /^(nahi|nahin|nhi|nai|nehi|not|no|na|naa|mat|bina|never|without|dont|didnt|wont|cant|cannot|doesnt|isnt|arent|wasnt|werent|couldnt|shouldnt|wouldnt|hasnt|havent|hadnt|aint|mustnt|neednt|mightnt|shant|नहीं|नही|ना|न|मत|बिना|मना)$/; // hinglish-ok: negation words he says
 // Numbers said as one word ("ek" is mostly the article "a", so it is not here).
 const NUMBER_OF = { दो: 2, do: 2, two: 2, तीन: 3, teen: 3, three: 3, चार: 4, four: 4, पांच: 5, पाँच: 5, five: 5, छह: 6, six: 6, सात: 7, seven: 7, आठ: 8, eight: 8, नौ: 9, nine: 9, दस: 10, ten: 10, सौ: 100, हज़ार: 1000, लाख: 100000 }; // hinglish-ok: number words he says
 // Said in Latin letters: a "yes", a sound, a thank you, and three whole phrases. Not here: "ab theek hai", "ye hai", which may be what came of the story.
