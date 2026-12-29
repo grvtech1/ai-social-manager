@@ -7,12 +7,18 @@ export const tokenIn = (markup) => /<meta name="csrf-token" content="([\w-]+)">/
 
 /**
  * -> unsaved(): could something of his be lost if the page was read again? What the page itself guards, and anything he typed or ticked since it was opened:
- * a screen may hold that in memory only (a reply he has not sent), so the fields on the page cannot tell.
+ * a screen may hold that in memory only (a reply he has not sent), so the fields on the page cannot tell. A field whose key made the page guard itself is
+ * watched by its screen: the guard alone speaks for it, and what is saved there holds nothing back. A search is no draft.
  */
 export function unsavedWatch({ win, doc }) {
-  let typed = false;
-  doc.addEventListener('input', () => { typed = true; }, { capture: true });
-  return () => typed || !win.dispatchEvent(new win.Event('beforeunload', { cancelable: true }));
+  const guarded = () => !win.dispatchEvent(new win.Event('beforeunload', { cancelable: true }));
+  const typed = new Set(); // the fields that no screen speaks for
+  const watched = new WeakSet();
+  let before = false;
+  const open = ({ target }) => target?.type !== 'search' && !watched.has(target);
+  doc.addEventListener('input', (ev) => { if (open(ev)) { before = guarded(); typed.add(ev.target); } }, { capture: true });
+  doc.addEventListener('input', (ev) => { if (open(ev) && !before && guarded()) { watched.add(ev.target); typed.delete(ev.target); } });
+  return () => typed.size > 0 || guarded();
 }
 
 /**

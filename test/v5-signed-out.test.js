@@ -138,3 +138,39 @@ test('unsavedWatch: what a page guards itself, and anything he typed or ticked s
   typed.doc.dispatchEvent(new Event('input'));
   assert.equal(typed.unsaved(), true, 'a reply he wrote can live in the page only');
 });
+
+/** A page with fields: type(field, does) is one key in it; the document hears it first, then the screen (does), then the document again. count: what the screen says is not saved. */
+function typing() {
+  const heard = { first: [], last: [] };
+  const doc = { addEventListener: (_name, on, { capture = false } = {}) => heard[capture ? 'first' : 'last'].push(on) };
+  const page = { count: 0, unsaved: null, type: (field, does = () => {}) => { const ev = { target: field }; heard.first.forEach((on) => on(ev)); does(); heard.last.forEach((on) => on(ev)); } };
+  page.unsaved = unsavedWatch({ win: { Event, dispatchEvent: () => page.count === 0 }, doc });
+  return page;
+}
+
+test('unsavedWatch: what he typed in a field that its screen watches holds the page back only until it is saved', () => {
+  const page = typing();
+  const caption = {};
+  page.type(caption, () => {}); // a space at the end: nothing to save yet
+  page.type(caption, () => { page.count = 1; });
+  page.type(caption);
+  assert.equal(page.unsaved(), true);
+  page.count = 0; // saved
+  assert.equal(page.unsaved(), false);
+  page.type(caption, () => { page.count = 1; });
+  assert.equal(page.unsaved(), true, 'typed again, not saved');
+});
+
+test('unsavedWatch: a field that no screen speaks for still holds the page back, also beside one that is saved', () => {
+  const page = typing();
+  page.type({}, () => { page.count = 1; });
+  page.type({}); // while the first one is not saved: nobody can tell whose it is
+  page.count = 0;
+  assert.equal(page.unsaved(), true);
+});
+
+test('unsavedWatch: what he looked for in a search box is no draft', () => {
+  const page = typing();
+  page.type({ type: 'search' });
+  assert.equal(page.unsaved(), false);
+});
