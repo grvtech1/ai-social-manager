@@ -10,6 +10,7 @@ The picture tour of the app is in the [README](README.md).
 - **The app now opens with the new look.** For the older one, add `?ui=2` to the app's address.
 - A browser that was given the older look before (a phone, say) keeps it until you open `?ui=3` there once.
 - Home: the **Record** buttons in the script list are all one size and stand in one column. A long title no longer squeezes them.
+- A link in a Telegram message or on the health page opens the matching new screen, not Home.
 
 ## 24 - 28 Dec: the new look grows up (newest first)
 

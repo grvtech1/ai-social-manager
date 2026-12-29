@@ -2,7 +2,10 @@
 // a plain fragment (the skip link "#view") is not a route.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveRoute, createRouter } from '../public/v5/core/router.js';
+import { readFileSync } from 'node:fs';
+import { resolveRoute, createRouter, movedHash } from '../public/v5/core/router.js';
+import { ROUTES } from '../public/v5/core/routes.js';
+import { GROUP_IDS } from '../public/v5/features/settings/settings.model.js';
 
 const known = ['home'];
 
@@ -195,4 +198,47 @@ test('going back to the page that was just torn down (the next page is already m
   assert.deepEqual(log, ['home mount', 'home cleanup', 'results mount', 'home mount', 'results cleanup']);
   stop();
   assert.deepEqual(log.slice(-1), ['home cleanup']);
+});
+
+// The app's own messages (Telegram, the health page, the brief) still use the older screens' names. With the new screens as the default,
+// a phone that taps one of them must land on the same thing, not on Home.
+const MOVED = [
+  ['#/research', '#/ideas'], ['#/community', '#/comments'], ['#/analytics', '#/results'], ['#/operations', '#/settings/operations'],
+  ['#/studio', '#/videos'], ['#/studio/vid_12', '#/takes/vid_12'], ['#/setup', '#/settings'], ['#/setup?tab=publishing', '#/settings/accounts'],
+  ['#/setup?tab=ai', '#/settings/ai'], ['#/setup?tab=advanced', '#/settings/system'], ['#/setup?tab=production&section=voice', '#/settings/voice'],
+];
+
+test('the router rewrites an older address before it opens the screen', async () => {
+  const win = { location: { hash: '#/research' }, addEventListener() {}, removeEventListener() {} };
+  const view = { innerHTML: '', setAttribute() {}, removeAttribute() {}, focus() {}, querySelector: () => null, replaceChildren() {} };
+  const seen = [];
+  const page = (name) => async () => ({ mount() { seen.push(name); } });
+  const stop = createRouter({ routes: { home: page('home'), ideas: page('ideas') }, view, win, restore: (hash) => { seen.push(hash); win.location.hash = hash; } });
+  await new Promise((done) => setTimeout(done, 20));
+  stop();
+  assert.deepEqual(seen, ['#/ideas', 'ideas']);
+});
+
+test('a link with an older name is moved to the screen that shows the same thing', () => {
+  for (const [old, now] of MOVED) assert.equal(movedHash(old), now, old);
+  for (const h of ['', '#view', '#/home', '#/videos', '#/settings/ai', '#/nothing', '#/studio/../x']) {
+    if (h !== '#/studio/../x') assert.equal(movedHash(h), null, h);
+    else assert.equal(movedHash(h), '#/videos', h);
+  }
+  for (const [, now] of MOVED) {
+    const [name, group] = now.slice(2).split('/');
+    assert.ok(Object.hasOwn(ROUTES, name), name);
+    if (name === 'settings' && group) assert.ok(GROUP_IDS.includes(group), group);
+  }
+});
+
+test('every in-app link the server writes opens a screen that exists', () => {
+  const files = ['../src/ops/health.js', '../src/notify/big-story.js', '../src/notify/messages.js', '../src/planning/brief.js'];
+  const links = files.flatMap((f) => readFileSync(new URL(f, import.meta.url), 'utf8').match(/#\/[a-z]+(\/|\?[a-z=&]+)?/g) ?? []);
+  assert.ok(links.length > 8, 'the links were found');
+  for (const link of links) {
+    const hash = link.endsWith('/') ? `${link}vid_1` : link;
+    const shown = resolveRoute(movedHash(hash) ?? hash, Object.keys(ROUTES));
+    if (hash !== '#/home') assert.notEqual(shown.name, 'home', link);
+  }
 });

@@ -18,6 +18,21 @@ function nameFiles(doc, name) {
   }
 }
 
+// The older screens' names, still written by the app's own messages (Telegram, the health page): each moves to the screen here that shows the
+// same thing. #/studio/<id> is the "AI Edit has stopped" message: its decisions (leave a line out, record it again) are on Takes.
+const PLAIN_MOVES = Object.freeze({ research: '#/ideas', community: '#/comments', analytics: '#/results', operations: '#/settings/operations' });
+const SETUP_TABS = Object.freeze({ publishing: 'accounts', ai: 'ai', production: 'voice', advanced: 'system' });
+
+/** The address here for an older one, else null. */
+export function movedHash(hash) {
+  const r = parseHash(hash);
+  if (!r) return null;
+  if (Object.hasOwn(PLAIN_MOVES, r.name)) return PLAIN_MOVES[r.name];
+  if (r.name === 'studio') return /^[A-Za-z0-9_-]+$/.test(r.rest[0] ?? '') ? `#/takes/${r.rest[0]}` : '#/videos';
+  if (r.name === 'setup') return Object.hasOwn(SETUP_TABS, r.params.tab ?? '') ? `#/settings/${SETUP_TABS[r.params.tab]}` : '#/settings';
+  return null;
+}
+
 /** The route for a hash: a known name, else Home (only Home exists for now). null for a fragment that is not a route ("#view"). */
 export function resolveRoute(hash, known) {
   const r = parseHash(hash);
@@ -124,6 +139,8 @@ export function createRouter({
     view.querySelector('button')?.addEventListener('click', () => win.location.reload());
   }
   async function show() {
+    const moved = movedHash(win.location.hash);
+    if (moved) restore(moved); // the same history entry: Back never meets the older name
     // A plain fragment (the skip link, #preflight) leaves the page alone, but on the first load it still opens Home.
     const route = resolveRoute(win.location.hash, Object.keys(routes)) ?? (turn === 0 ? resolveRoute('', [HOME]) : null);
     if (!route) return;
