@@ -76,7 +76,7 @@ const BAD = [
   ['an image handler in a reason', proposal(item({ type: 'pace.set', speed: 1.02 }, 'see <img src=x onerror=alert(1)>')), 0, /plain text/],
   // A link, path or email next to words is cut out and the change stays (edit-propose-validate-fixes.test.js); one with nothing else is no reason.
   ['a reason that is only a link', proposal(item({ type: 'pace.set', speed: 1.02 }, 'https://evil.example/x')), 0, /plain text/],
-  ['a reason that is only a Windows path', proposal(item({ type: 'pace.set', speed: 1.02 }, 'C:\\Users\\Gaurav\\secret.txt')), 0, /plain text/],
+  ['a reason that is only a Windows path', proposal(item({ type: 'pace.set', speed: 1.02 }, 'C:\\Users\\someone\\secret.txt')), 0, /plain text/],
   ['a reason that is only an email', proposal(item({ type: 'pace.set', speed: 1.02 }, 'boss@example.org')), 0, /plain text/],
   ['a reason that is too long', proposal(item({ type: 'pace.set', speed: 1.02 }, `${'long reason '.repeat(20)}end`)), 0, /why/],
   ['no reason at all', proposal({ cmd: { type: 'pace.set', speed: 1.02 } }), 0, /why/],

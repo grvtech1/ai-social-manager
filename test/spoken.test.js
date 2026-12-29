@@ -44,7 +44,7 @@ test('a package without scenes or narration does not crash', () => {
 });
 
 test('whole English sentences are left to English grammar', () => {
-  assert.equal(unfinished('Hello guys, this is Gaurav.'), null);
+  assert.equal(unfinished('Hello guys, this is Asha.'), null);
   assert.equal(unfinished('So we started a new channel for AI.'), null);
   // A Hinglish fragment with an English word is still judged.
   assert.equal(unfinished('Kuch minute mein tumhare notes ka podcast ready.'), 'has no verb');

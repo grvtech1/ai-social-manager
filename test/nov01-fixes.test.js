@@ -540,7 +540,7 @@ test('fix9: gen-moves-sheets.mjs uses MOVES_REVIEW_DIR env var, not a hardcoded 
     'utf8',
   );
   assert.ok(
-    !src.includes('C:/Users/Gaurav'),
+    !/Users[\\/]/i.test(src),
     'hardcoded user path must be removed from gen-moves-sheets.mjs',
   );
   assert.ok(

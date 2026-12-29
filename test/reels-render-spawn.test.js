@@ -296,7 +296,7 @@ test('E: stripAbsPaths strips paths with spaces — no path fragment leaks after
 
   // A path where the directory segment after the space is 'mentor' and 'my-project'.
   // The old regex stops at the space; those segments survive and leak path structure.
-  const pathWithSpace = 'C:\\Users\\Gaurav\\Documents\\Deops mentor\\my-project\\scene.json';
+  const pathWithSpace = 'C:\\Users\\someone\\Documents\\Deops mentor\\my-project\\scene.json';
   const _spawn = fakeSpawnFactory({
     exitCode: 1,
     stderr: `Error reading file ${pathWithSpace}: ENOENT`,

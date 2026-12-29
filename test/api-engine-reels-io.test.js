@@ -77,7 +77,7 @@ test('estimate: an engine failure is a plain message with the right status; the 
   assert.equal(err(low).code, 'engine_low_disk');
   assert.match(err(low).message, /Not enough free space/);
   assert.ok(err(low).hint);
-  w.behave.dry = async () => { throw new Error('spawn EPERM C:\\Users\\Gaurav\\secret\\node.exe'); };
+  w.behave.dry = async () => { throw new Error('spawn EPERM C:\\Users\\someone\\secret\\node.exe'); };
   const odd = await press(w, 'estimate');
   assert.equal(odd.status, 500);
   assert.doesNotMatch(JSON.stringify(odd.json), /EPERM|secret|node\.exe/);

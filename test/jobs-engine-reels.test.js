@@ -654,7 +654,7 @@ test('start-up: the app removes snapshot folders older than 2 hours in the scrat
 });
 
 test('unexpected errors are wrapped in plain words at the job boundary: no path of this PC and no raw text of a scene (L2, L3)', async (t) => {
-  const NO_PATH = /eng-job-|[A-Za-z]:[\\/]|Gaurav|\u0007/;
+  const NO_PATH = /eng-job-|[A-Za-z]:[\\/]|someone|\u0007/;
   const look = (err) => JSON.stringify([err.message, err.hint, err.details]);
   const w = world(t); // a raw file system error: a file where the folder of the preview must be
   fs.mkdirSync(path.join(w.scratch, w.reelId), { recursive: true });
@@ -671,7 +671,7 @@ test('unexpected errors are wrapped in plain words at the job boundary: no path 
   assert.equal(w2.runs.length, 0);
 
   const w3 = world(t); // text thrown from a scene or a tool: cut, cleaned, no path
-  w3.behave.render = async () => { throw new Error(`scene broke at C:\\Users\\Gaurav\\reels\\a.js:3 \u0007 ${'y'.repeat(900)}`); };
+  w3.behave.render = async () => { throw new Error(`scene broke at C:\\Users\\someone\\reels\\a.js:3 \u0007 ${'y'.repeat(900)}`); };
   err = await rejects(w3.job(), 'engine_internal');
   assert.doesNotMatch(look(err), NO_PATH);
   assert.ok(err.message.length <= 400, `${err.message.length}`);

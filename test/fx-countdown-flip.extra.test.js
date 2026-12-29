@@ -278,7 +278,7 @@ test('CF script: gen-cf-strips resolves its output folder from env or argv, defa
   assert.strictEqual(mod.resolveOutDir({ CF_STRIPS_DIR: path.join(tmp, 'cf-env') }, []), path.join(tmp, 'cf-env'));
   assert.strictEqual(mod.resolveOutDir({ CF_STRIPS_DIR: path.join(tmp, 'cf-env') }, [path.join(tmp, 'cf-arg')]), path.join(tmp, 'cf-arg'));
   const source = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'gen-cf-strips.mjs'), 'utf8');
-  assert.ok(!/Users[\\/]Gaurav/i.test(source), 'no personal path anywhere in the script');
+  assert.ok(!/Users[\\/]/i.test(source), 'no personal path anywhere in the script');
 });
 
 // ── label ─────────────────────────────────────────────────────────────────────

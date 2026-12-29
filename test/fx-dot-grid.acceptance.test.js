@@ -10,7 +10,7 @@
 //     test/csp-no-inline-style.test.js
 //
 // Spec source:
-//   C:/Users/Gaurav/Documents/AI-PopUp-review/178-EFFECTS-CATALOGUE/CATALOGUE.md
+//   <home>/Documents/AI-PopUp-review/178-EFFECTS-CATALOGUE/CATALOGUE.md
 //   ### M09 (Top-12 specs — "Beat-it spec") + Master Effect List row M09
 //
 // Reference strips for M09 in the per-reel event tables:

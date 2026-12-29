@@ -401,7 +401,7 @@ test('mixReelAudio: SFX json problems — bad JSON, wrong shape, too many events
       ['db too quiet', { version: 1, events: [ev({ db: -90 })] }],
       ['db not a number', { version: 1, events: [ev({ db: 'x' })] }],
       ['escaping sample', { version: 1, events: [ev({ file: '../../secret.wav' })] }],
-      ['absolute sample', { version: 1, events: [ev({ file: 'C:\\Users\\Gaurav\\x.wav' })] }],
+      ['absolute sample', { version: 1, events: [ev({ file: 'C:\\Users\\someone\\x.wav' })] }],
       ['missing sample', { version: 1, events: [ev({ file: 'audio/sfx/nope.wav' })] }],
       ['wrong version', { version: 7, events: [ev()] }],
     ];

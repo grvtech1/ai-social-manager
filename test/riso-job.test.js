@@ -5,7 +5,7 @@
 // "progress k/N" lines and exits 0.
 //
 // Run with:
-//   TEMP='C:\Users\Gaurav\Documents\ai-social-manager\.worktrees\suite-tmp' node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test test/riso-job.test.js
+//   TEMP='<home>\Documents\ai-social-manager\.worktrees\suite-tmp' node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test test/riso-job.test.js
 
 import './helpers.js';
 import test from 'node:test';

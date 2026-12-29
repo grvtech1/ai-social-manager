@@ -111,7 +111,7 @@ test('isLaptopOnly: the server code laptop_only means this is a phone, anything 
 // ---------- accounts ----------
 
 const NOW = new Date('2026-11-06T10:00:00Z');
-const youtube = { status: 'connected', account_name: 'Gaurav Pal', token_expires_at: '2026-11-08T10:00:00Z', last_error: null, clientConfigured: true, redirectUri: 'http://127.0.0.1:8787/oauth/youtube', requestedScopes: ['x/youtube.upload'] };
+const youtube = { status: 'connected', account_name: 'Asha Rao', token_expires_at: '2026-11-08T10:00:00Z', last_error: null, clientConfigured: true, redirectUri: 'http://127.0.0.1:8787/oauth/youtube', requestedScopes: ['x/youtube.upload'] };
 
 test('expiryText says when a sign-in ends in plain words', () => {
   assert.equal(expiryText(null, NOW), null);
@@ -125,7 +125,7 @@ test('accountCard: connected YouTube offers Disconnect, never Connect, and says 
   const c = accountCard('youtube', youtube, { now: NOW });
   assert.equal(c.status, 'connected');
   assert.equal(c.statusWord, T.accounts.status.connected);
-  assert.match(c.line, /Gaurav Pal/);
+  assert.match(c.line, /Asha Rao/);
   assert.deepEqual(c.actions.map((a) => a.action), ['disconnect']);
   // 15 Nov 2026: for YouTube token_expires_at is the one-hour access pass the app renews by itself, not the end of his
   // sign-in; showing it said "The sign-in ended on 15 Nov" in orange on a healthy account. A failed renewal shows an error.

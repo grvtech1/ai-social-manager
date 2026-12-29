@@ -1,7 +1,7 @@
 // Acceptance tests — vibha-countdown-flip (countdown-flip SVG move).
 //
 // Spec source:
-//   C:/Users/Gaurav/Documents/AI-PopUp-work/skills/aipop-motion/specs/vibha-nov04/countdown-flip.md
+//   <home>/Documents/AI-PopUp-work/skills/aipop-motion/specs/vibha-nov04/countdown-flip.md
 //
 // Idea from the Vibha-Ramprakash/claude-video-effects set (MIT).
 // Our implementation is wholly original SVG in the @aipop_up system.

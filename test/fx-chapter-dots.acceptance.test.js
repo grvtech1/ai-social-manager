@@ -10,7 +10,7 @@
 //     test/csp-no-inline-style.test.js
 //
 // Spec source:
-//   C:/Users/Gaurav/Documents/AI-PopUp-review/178-EFFECTS-CATALOGUE/CATALOGUE.md
+//   <home>/Documents/AI-PopUp-review/178-EFFECTS-CATALOGUE/CATALOGUE.md
 //   ### M10 (Top-12 specs) + Master Effect List row M10
 //
 // Reference strips for M10 chapter-dots in the per-reel event tables:

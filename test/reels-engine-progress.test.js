@@ -51,14 +51,14 @@ test('splitter: the default limit is 16 KB', () => {
 
 // ---- progress lines ----
 
-const PLAN = 'render reel.spec.json 0-81 s -> windows 0..10 (0-88 s, widened to whole windows): 10 cached, 1 to render, PREVIEW 540x960; gpu d3d11 (verified for this machine); C: free 989 MB; scratch C:\\Users\\Gaurav\\x\\reel-engine\\bijli-97439e';
+const PLAN = 'render reel.spec.json 0-81 s -> windows 0..10 (0-88 s, widened to whole windows): 10 cached, 1 to render, PREVIEW 540x960; gpu d3d11 (verified for this machine); C: free 989 MB; scratch C:\\Users\\someone\\x\\reel-engine\\bijli-97439e';
 
 test('progress: the plan line gives windows total, reused and to make, and says when it is a preview', () => {
   const e = parseProgressLine(PLAN);
   assert.equal(e.kind, 'plan');
   assert.deepEqual(e.data, { total: 11, cached: 10, toRender: 1, preview: true });
   assert.equal(e.message, 'Plan: 11 windows, 10 reused, 1 to make (preview size)');
-  assert.ok(!/C:|Gaurav|scratch/.test(e.message), 'no path from the child reaches a message');
+  assert.ok(!/C:|someone|scratch/.test(e.message), 'no path from the child reaches a message');
   assert.equal(parseProgressLine(PLAN.replace(', PREVIEW 540x960', '')).data.preview, false);
 });
 
@@ -168,12 +168,12 @@ test('tracker: the log is bounded; after the limit one notice is written and no 
 test('tracker: the tail keeps the last lines only, each cut, control characters removed, paths stripped', () => {
   const { t } = tracker({ limits: { tailLines: 3 } });
   for (let i = 0; i < 10; i += 1) t.line(`line ${i}`);
-  t.line(`bad \u0007\u001b[31m thing C:\\Users\\Gaurav\\secret\\file.txt ${'y'.repeat(1000)}`);
+  t.line(`bad \u0007\u001b[31m thing C:\\Users\\someone\\secret\\file.txt ${'y'.repeat(1000)}`);
   const tail = t.tail();
   assert.equal(tail.length, 3);
   assert.deepEqual(tail.slice(0, 2), ['line 8', 'line 9'], 'the last three of eleven lines: 8, 9 and the odd one');
   assert.ok(tail[2].length <= 300);
-  assert.ok(!/Gaurav|secret|\u0007|\u001b/.test(tail[2]), tail[2]);
+  assert.ok(!/someone|secret|\u0007|\u001b/.test(tail[2]), tail[2]);
   assert.ok(Object.isFrozen(tail));
 });
 

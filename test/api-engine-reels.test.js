@@ -487,7 +487,7 @@ test('job view: progress comes from the newest event that has it; the events are
   const id = (await press(w, 'preview')).json.data.job.id;
   setStatus(w, id, 'running');
   addEvent(w.db, id, 'info', 'Plan: 3 windows, 1 reused, 2 to make', { progress: { done: 0, toRender: 2, percent: 0 } });
-  addEvent(w.db, id, 'info', 'Copied files to C:\\Users\\Gaurav\\secret\\snap\\a.txt for the render');
+  addEvent(w.db, id, 'info', 'Copied files to C:\\Users\\someone\\secret\\snap\\a.txt for the render');
   for (let i = 0; i < 30; i += 1) addEvent(w.db, id, 'info', `noise ${i}`);
   addEvent(w.db, id, 'info', 'Window 1 of 2 ready (240 frames in 12 s)', { progress: { done: 1, toRender: 2, percent: 50 } });
   const v = (await w.call('GET', `${API}/jobs/${id}`)).json.data.job;
@@ -528,7 +528,7 @@ test('job view: every engine failure the runner can report ends as a path-free, 
   for (const code of codes) {
     const id = (await press(w, 'preview')).json.data.job.id;
     setStatus(w, id, 'running');
-    const hostile = mapEngineFailure({ v: 1, tool: 'render', ok: false, code, exit: 1, retryable: false, message: 'failed at C:\\Users\\Gaurav\\Documents\\secret\\scene.js line 4', drive: 'C:\\', freeMB: 10, minMB: 600 });
+    const hostile = mapEngineFailure({ v: 1, tool: 'render', ok: false, code, exit: 1, retryable: false, message: 'failed at C:\\Users\\someone\\Documents\\secret\\scene.js line 4', drive: 'C:\\', freeMB: 10, minMB: 600 });
     failJob(w.db, id, hostile, { retryable: false });
     const v = (await w.call('GET', `${API}/jobs/${id}`)).json.data.job;
     assert.equal(v.status, 'failed', code);
@@ -603,7 +603,7 @@ test('friendlyEngineError: engine codes keep their words (paths removed, bounded
   assert.ok(f.hint && f.hint.length > 5, 'a hint comes from the table when the error has none');
   const plain = friendlyEngineError(new AppError('validation_failed', 'The reel folder is not there', { status: 422 }));
   assert.deepEqual({ code: plain.code, message: plain.message, status: plain.status }, { code: 'validation_failed', message: 'The reel folder is not there', status: 422 });
-  for (const bad of [new Error('ENOENT C:\\Users\\Gaurav\\secret.txt'), 'oops', null, undefined, new AppError('engine_made_up', 'x')]) {
+  for (const bad of [new Error('ENOENT C:\\Users\\someone\\secret.txt'), 'oops', null, undefined, new AppError('engine_made_up', 'x')]) {
     const g = friendlyEngineError(bad);
     assert.equal(g.status >= 500, true);
     assert.doesNotMatch(g.message, /ENOENT|secret|made_up|undefined|null/);

@@ -10,7 +10,7 @@
 //     test/csp-no-inline-style.test.js
 //
 // Spec source:
-//   C:/Users/Gaurav/Documents/AI-PopUp-review/178-EFFECTS-CATALOGUE/CATALOGUE.md
+//   <home>/Documents/AI-PopUp-review/178-EFFECTS-CATALOGUE/CATALOGUE.md
 //   ### M08 (Top-12 specs) + Master Effect List row M08
 //
 // Reference strips for M08 type-reveal in the per-reel event tables:
@@ -810,7 +810,7 @@ test(
 
     assert.ok(
       trOverlay.y < FACE_ZONES.face.y,
-      `overlay y (${trOverlay.y}) must be above the face zone (${FACE_ZONES.face.y}) — never covers Gaurav's face`,
+      `overlay y (${trOverlay.y}) must be above the face zone (${FACE_ZONES.face.y}) — never covers the creator's face`,
     );
   },
 );

@@ -3,12 +3,12 @@
 // We write our own SVG move in our card styles; do not copy her code or white-iOS-only look.
 //
 // Spec:
-//   C:/Users/Gaurav/Documents/AI-PopUp-work/skills/aipop-motion/specs/vibha-nov04/apple-toggles.md
+//   <home>/Documents/AI-PopUp-work/skills/aipop-motion/specs/vibha-nov04/apple-toggles.md
 // Reference strips (10-fps motion strips):
-//   C:/Users/Gaurav/Documents/AI-PopUp-work/references/_analysis/inc-motion-rahux.png
-//   C:/Users/Gaurav/Documents/AI-PopUp-work/references/_analysis/inc-motion-turban.png
+//   <home>/Documents/AI-PopUp-work/references/_analysis/inc-motion-rahux.png
+//   <home>/Documents/AI-PopUp-work/references/_analysis/inc-motion-turban.png
 // Bar:
-//   C:/Users/Gaurav/Documents/AI-PopUp-work/references/_analysis/BAR-8-REFS-nov04.md
+//   <home>/Documents/AI-PopUp-work/references/_analysis/BAR-8-REFS-nov04.md
 //
 // Every test is RED until src/moves/lib/apple-toggles.js is implemented.
 // Tests marked "[quality bar N]" enforce the universal requirements in BAR-8-REFS-nov04.md.

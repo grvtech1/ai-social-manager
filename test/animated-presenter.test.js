@@ -10,6 +10,7 @@ import { paths } from '../src/config.js';
 import { defaultSettings } from '../src/core/settings.js';
 import { buildAnimatedProject, selectPose } from '../src/presenter/animated/build.js';
 import { AppError } from '../src/core/errors.js';
+import { WORK_DIR } from '../scripts/owner-paths.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -18,8 +19,8 @@ const FIXTURE_RIG_DIR = path.join(here, 'fixtures', 'animated-rig', 'muse');
 const FIXTURE_GSAP = path.join(here, 'fixtures', 'animated-rig', 'gsap.min.js');
 
 // Real rig (optional) — present only on the creator's machine
-const REAL_RIG_DIR = 'C:/Users/Gaurav/Documents/AI-PopUp-work/presenter/rig/muse';
-const REAL_GSAP = 'C:/Users/Gaurav/Documents/AI-PopUp-work/spikes/hyperframes-c0/proj/assets/vendor/gsap.min.js';
+const REAL_RIG_DIR = `${WORK_DIR}/presenter/rig/muse`;
+const REAL_GSAP = `${WORK_DIR}/spikes/hyperframes-c0/proj/assets/vendor/gsap.min.js`;
 const hasRealRig = fs.existsSync(REAL_RIG_DIR) && fs.existsSync(REAL_GSAP);
 
 // Default config uses the synthetic fixture so tests are self-contained

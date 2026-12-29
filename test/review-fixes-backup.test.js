@@ -41,7 +41,7 @@ test('validateCopyToDir: a relative path is rejected', async () => {
 test('validateCopyToDir: a local drive (DriveType 3) is accepted', async () => {
   // DriveType 3 = Local Disk: OneDrive and Google Drive for desktop use this
   const localDrive = async () => 3;
-  await assert.doesNotReject(validateCopyToDir('C:\\Users\\gaurav\\OneDrive', { getDriveType: localDrive }));
+  await assert.doesNotReject(validateCopyToDir('C:\\Users\\someone\\OneDrive', { getDriveType: localDrive }));
 });
 
 test('validateCopyToDir: a network drive (DriveType 4) is rejected', async () => {

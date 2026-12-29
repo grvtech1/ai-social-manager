@@ -285,7 +285,7 @@ test('ok: blank lines after the RESULT line are fine; a last line without a newl
 
 test('ok: stderr noise does not matter; a warning list is passed on', async (t) => {
   const r = rig(t);
-  const out = await r.run({ stderr: 'WARNING something C:\\Users\\Gaurav\\x\n', lines: [result({ ...OK, warnings: [{ code: 'gpu_unverified', msg: 'slow path' }] })] });
+  const out = await r.run({ stderr: 'WARNING something C:\\Users\\someone\\x\n', lines: [result({ ...OK, warnings: [{ code: 'gpu_unverified', msg: 'slow path' }] })] });
   assert.equal(out.result.warnings[0].code, 'gpu_unverified');
 });
 
@@ -301,11 +301,11 @@ test('ok: the render tool runs render.mjs; make is refused before anything start
 
 test('RESULT: no RESULT line at all (the engine was killed) is engine_no_result, with the exit code, not retried', async (t) => {
   const r = rig(t);
-  const err = await rejects(r.run({ lines: ['w00 [0-8 s] 1 frames in 1.0 s = 1.00 frames/s (x)', 'FAIL something'], exit: 1, stderr: 'boom at C:\\Users\\Gaurav\\x.js:3' }), 'engine_no_result');
+  const err = await rejects(r.run({ lines: ['w00 [0-8 s] 1 frames in 1.0 s = 1.00 frames/s (x)', 'FAIL something'], exit: 1, stderr: 'boom at C:\\Users\\someone\\x.js:3' }), 'engine_no_result');
   assert.equal(err.retryable, false);
   assert.match(err.message, /without an answer/);
   assert.match(err.message, /exit code 1/);
-  assert.ok(!/Gaurav/.test(JSON.stringify([err.message, err.hint, err.details])), 'no path leaks');
+  assert.ok(!/someone/.test(JSON.stringify([err.message, err.hint, err.details])), 'no path leaks');
   assert.ok(err.details.tail.length >= 1 && err.details.tail.length <= 20);
 });
 
@@ -407,9 +407,9 @@ test('mapping: only a busy lock and a locked file are retried, each waits at lea
 });
 
 test('mapping: the detail of a render or internal error is short, free of paths and control characters', () => {
-  const err = mapEngineFailure({ v: 1, tool: 'render', ok: false, code: 'page_error', exit: 1, retryable: false, message: `scene broke at C:\\Users\\Gaurav\\x.js \u0007\u001b[31m ${'y'.repeat(900)}` });
+  const err = mapEngineFailure({ v: 1, tool: 'render', ok: false, code: 'page_error', exit: 1, retryable: false, message: `scene broke at C:\\Users\\someone\\x.js \u0007\u001b[31m ${'y'.repeat(900)}` });
   assert.ok(err.message.length <= 400);
-  assert.ok(!/Gaurav|\u0007|\u001b/.test(err.message), err.message);
+  assert.ok(!/someone|\u0007|\u001b/.test(err.message), err.message);
 });
 
 test('mapping: odd values in the details are not repeated (a drive that is not a drive, a check name with markup, a tool name with a path)', () => {

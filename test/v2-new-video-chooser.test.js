@@ -4,7 +4,7 @@
 // are covered here; browser/focus tests live in v2-shell-browser.test.js.
 //
 // Run (from the worktree):
-//   TEMP='C:\Users\Gaurav\Documents\ai-social-manager\.worktrees\suite-tmp' node \
+//   TEMP='<home>\Documents\ai-social-manager\.worktrees\suite-tmp' node \
 //     --disable-warning=ExperimentalWarning --import ./test/env.mjs --test \
 //     test/v2-new-video-chooser.test.js
 

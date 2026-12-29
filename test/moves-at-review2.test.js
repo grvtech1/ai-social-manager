@@ -175,7 +175,6 @@ test('AT-EX-120 scripts: the apple-toggles review scripts have no hard-coded use
   for (const f of ['gen-at-strips.mjs', 'gen-at-sidebyside.mjs', 'gen-at-event-strips.mjs']) {
     const src = fs.readFileSync(path.join(ROOT, 'scripts', f), 'utf8');
     assert.ok(!/[A-Za-z]:[\\/]+Users/i.test(src), `${f}: hard-coded C:/Users path`);
-    assert.ok(!/Gaurav/i.test(src), `${f}: personal name in a path`);
     assert.ok(!/process\.cwd\(\)/.test(src), `${f}: default output must not be inside the working tree`);
   }
 });

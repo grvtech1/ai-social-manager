@@ -104,7 +104,7 @@ const pace = (why) => run(proposal(item({ type: 'pace.set', speed: 1.03 }, why))
 
 test('a reason with a link, a path, an address or a number like 0.7/1.0 keeps the change and loses only the address', () => {
   const cases = [
-    ['Slows by 0.7/1.0 of a second', 'Slows by 0.7/1.0 of a second'], ['read https://evil.example/x first', 'read first'], ['copied from C:\Users\Gaurav\secret.txt', 'copied from'],
+    ['Slows by 0.7/1.0 of a second', 'Slows by 0.7/1.0 of a second'], ['read https://evil.example/x first', 'read first'], ['copied from C:\Users\someone\secret.txt', 'copied from'],
     ['ask boss@example.org', 'ask'], ['see evil.ru now', 'see now'], ['see h\u200Bttps:\u200B//a now', 'see now'], ['key sk-abcdef1234567890ABCD used', 'key used'],
   ];
   for (const [why, shown] of cases) {

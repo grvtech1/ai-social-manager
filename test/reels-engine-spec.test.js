@@ -10,8 +10,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ENGINE_SPEC_LIMITS, specPathProblem, validateEngineSpec, loadEngineSpec } from '../src/reels/engine-spec.js';
+import { WORK_DIR } from '../scripts/owner-paths.mjs';
 
-const REAL_REEL = 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\ai-bijli';
+const REAL_REEL = path.join(WORK_DIR, 'reels', 'ai-bijli');
 
 function tmpDir(t, prefix = 'eng-spec-') {
   const base = process.env.ASM_TEST_RUN_DIR || os.tmpdir();

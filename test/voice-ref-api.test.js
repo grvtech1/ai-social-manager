@@ -112,19 +112,19 @@ test('POST /api/settings/voice-ref: saves voice_ref asset and updates settings',
   fs.mkdirSync(paths.uploads, { recursive: true });
 
   const req = fakeUploadReq(FAKE_WAV);
-  const res = await handle(router, req, '/api/settings/voice-ref?filename=ref.wav&voice_consent=1&transcript=Mera+naam+Gaurav+hai+aur+main+AI+sikhata+hoon');
+  const res = await handle(router, req, '/api/settings/voice-ref?filename=ref.wav&voice_consent=1&transcript=Mera+naam+Asha+hai+aur+main+AI+sikhata+hoon');
   const b = body(res);
 
   assert.equal(res._status, 201, `expected 201, got ${res._status}: ${res._body}`);
   assert.equal(b.ok, true);
   assert.ok(b.data.assetId?.startsWith('ast_'), `assetId should start with ast_: ${b.data.assetId}`);
   assert.equal(b.data.name, 'ref.wav');
-  assert.ok(b.data.transcript.includes('Gaurav'), 'transcript should be returned');
+  assert.ok(b.data.transcript.includes('Asha'), 'transcript should be returned');
 
   // Settings should be updated
   const settings = getSettings(db);
   assert.equal(settings.production.voice.indicf5RefAssetId, b.data.assetId);
-  assert.ok(settings.production.voice.indicf5RefText.includes('Gaurav'));
+  assert.ok(settings.production.voice.indicf5RefText.includes('Asha'));
 
   // Asset row should exist in DB
   const asset = db.get('SELECT * FROM assets WHERE id = ?', b.data.assetId);
@@ -425,7 +425,7 @@ test('POST /api/settings/voice-ref: transcript is stored in asset meta_json.refT
   const { router } = await buildRouter(db);
   fs.mkdirSync(paths.uploads, { recursive: true });
 
-  const transcript = 'Mera naam Gaurav hai aur main yahan hoon.';
+  const transcript = 'Mera naam Asha hai aur main yahan hoon.';
   const req = fakeUploadReq(FAKE_WAV);
   const res = await handle(router, req, `/api/settings/voice-ref?filename=ref.wav&voice_consent=1&transcript=${encodeURIComponent(transcript)}`);
   assert.equal(res._status, 201, `Upload failed: ${res._body}`);

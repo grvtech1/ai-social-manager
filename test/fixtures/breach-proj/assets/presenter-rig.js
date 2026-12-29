@@ -1,8 +1,8 @@
-/* Gaurav presenter rig (28 Oct 2026, review 162): a code-drawn cartoon "Gaurav" for every reel.
- * Pure function of time: GaurvRig.render(t) draws the pose, mouth, blink and breath for that instant, so a renderer
+/* Presenter rig (28 Oct 2026, review 162): a code-drawn cartoon presenter for every reel.
+ * Pure function of time: PresenterRig.render(t) draws the pose, mouth, blink and breath for that instant, so a renderer
  * that seeks frames (HyperFrames, Playwright) always gets the same picture.
- *   GauravRig.mount(svgElement, { poses: [[time, name], ...], mouth: [shapeIndexPerFrame], fps, blinks: [times] })
- *   GauravRig.render(t)
+ *   PresenterRig.mount(svgElement, { poses: [[time, name], ...], mouth: [shapeIndexPerFrame], fps, blinks: [times] })
+ *   PresenterRig.render(t)
  * Poses: rest, point_up_left, point_up_right, open_palms, both_hands_up, count_1, count_2, count_3, hand_on_chin,
  * thumbs_up, arms_wide, wave. Mouth shapes (Rhubarb letters): X A B C D E F (indices 0..6).
  * When his Muse character images arrive, the same pose/mouth timeline drives sprites instead of these paths. */
@@ -161,7 +161,7 @@
     return { R: mix(prev.R, cur.R), L: mix(prev.L, cur.L), name: list[i][1], p };
   }
 
-  window.GauravRig = {
+  window.PresenterRig = {
     mount(svgEl, d) {
       svg = svgEl; data = d;
       svg.setAttribute('viewBox', '0 0 600 760');

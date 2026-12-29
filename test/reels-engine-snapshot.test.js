@@ -13,8 +13,9 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { loadEngineSpec } from '../src/reels/engine-spec.js';
 import { SNAPSHOT_LIMITS, snapshotSpecClosure } from '../src/reels/engine-snapshot.js';
+import { WORK_DIR } from '../scripts/owner-paths.mjs';
 
-const RUNNER_IMPORTGRAPH = 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\_kit3d\\runner\\lib\\importgraph.mjs';
+const RUNNER_IMPORTGRAPH = path.join(WORK_DIR, 'reels', '_kit3d', 'runner', 'lib', 'importgraph.mjs');
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
 function tmpDir(t) {

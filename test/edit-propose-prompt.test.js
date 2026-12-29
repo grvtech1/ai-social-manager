@@ -93,7 +93,7 @@ test('canaries planted in feedback, secrets, paths, emails and notes never reach
   pkg.topic.title = canary.feedback;
   pkg.sources[0] = { ...pkg.sources[0], url: `https://canary.example/${canary.path}`, publisher: canary.secret, title: canary.note };
   pkg.platforms.youtube.description = `${canary.note} ${canary.email}`;
-  pkg.presenter = { mode: 'camera', assetId: `C:\\Users\\Gaurav\\${canary.path}\\me.mp4`, focusY: 0.4 };
+  pkg.presenter = { mode: 'camera', assetId: `C:\\Users\\someone\\${canary.path}\\me.mp4`, focusY: 0.4 };
   pkg.scenes[2].aiPrompt = canary.secret;
   pkg.scenes[2].broll = { kind: 'recording', assetId: canary.path };
   pkg.takePlan.points[0].why = canary.decision;

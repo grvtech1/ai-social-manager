@@ -30,6 +30,7 @@ import { afterRenderFiledSafe } from '../src/content/after-render.js';
 import { runQc } from '../src/qc/run.js';
 import { insertEpisode, listStepsForEpisode } from '../src/riso/steps-store.js';
 import { risoFileJob } from '../src/riso/file/riso-file-job.js';
+import { WORK_DIR } from '../scripts/owner-paths.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -55,7 +56,7 @@ const reelDir = path.join(reelsRoot, reelRel);
 const appDir = path.join(reelDir, 'app');
 
 // Copy the reel folder structure from the real reel dir (read-only)
-const realReelDir = 'C:/Users/Gaurav/Documents/AI-PopUp-work/reels/ai-thinking-ep12';
+const realReelDir = `${WORK_DIR}/reels/ai-thinking-ep12`;
 
 function copyDir(src, dst, skip = new Set()) {
   fs.mkdirSync(dst, { recursive: true });
