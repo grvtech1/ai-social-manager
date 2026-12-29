@@ -14,7 +14,8 @@ The picture tour of the app is in the [README](README.md).
 - A yes counts for the takes the page named, and for the edit you pressed it on. If the takes, the edit or your answer change while a job waits, nothing is sent and the app says so. This is asked again before every request, also when a busy AI is tried a second time.
 - **Write the words again** without saying who reads them ends the earlier yes for that take.
 - When your words were heard again after a cut, the app is not sure which ones you left out. Then it asks no AI: press **Choose the takes again** first.
-- A take you left out, and a part you marked "do not use", are not in the questions about the first edit and the spelling. A search for stock clips has no word of a sentence you left out.
+- A take you left out, and a part you marked "do not use", are not in the questions about the first edit and the spelling.
+- **Stock clips:** in a video made from your recording the app no longer makes search words from what you said, and does not pick clips by itself. Press "Find stock…" on a point and type what it should show: only what you type goes to Pexels.
 - The older engine that plans point by point asks no AI about your recording: it is planned line by line, so what you left out stays known.
 - An AI voice, a compare of AIs and an AI rewrite can no longer be started on a video made from your recording, nor an AI voice on its Riso reel.
 - The kind of first line that did best so far no longer changes the plan or the scripts. A few posts are too few to tell.

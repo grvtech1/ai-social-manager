@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { z } from 'zod';
-import { CTX, GOOGLE, KEYS, SECOND, call, edited, freeOnly, hostsOf, job, kept, newVersion, otherOrigin, queued, sentBy, video, withSuggestions, words } from './words-permission-helpers.js';
+import { CTX, GOOGLE, KEYS, SECOND, call, edited, freeOnly, hostsOf, job, kept, newVersion, otherOrigin, queued, sentBy, stockJob, stockRoute, video, withSuggestions, words } from './words-permission-helpers.js';
 import { HERE, addFile, filmed } from './heard-here-helpers.js';
 import { settingsFor } from './helpers.js';
 import { fakeSecrets, jobFixture } from './edit-propose-job-helpers.js';
@@ -15,7 +15,6 @@ import { fakeEngine, hinglishVideo, timelineOf } from './riso-from-content.helpe
 import { paths } from '../src/config.js';
 import { createRouter } from '../src/web/http.js';
 import { registerTakes } from '../src/web/api-takes.js';
-import { createHandlers } from '../src/jobs/handlers.js';
 import { askOneLeg, structuredCall } from '../src/ai/llm.js';
 import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { saidPackage } from '../src/content/his-words.js';
@@ -454,16 +453,22 @@ test('10. a recording that was planned point by point before: which sentences ar
   assert.deepEqual((await job(t, v, 'content.storyboard', { versionId }, settings)).sent, []);
 });
 
-test('10. a search for stock clips has no word of a sentence he left out', async (t) => {
+test('10. no search for stock clips is made of his recording: not by the job, not by the button, not by the box that opens filled in', async (t) => {
   const v = await edited(t, 'google', 'google');
-  const of = currentVersion(v.db, v.contentId).package.takePlan.lines.find((l) => SECRET.test(l.text)).sceneId;
-  withoutSecret(v);
-  newVersion(v, (p) => ({ ...p, scenes: p.scenes.map((s) => (s.id === of ? { ...s, role: 'context' } : s)) }));
-  const secrets = { has: () => true, get: async () => 'made-up' };
-  const { sent } = await sentBy(t, () => createHandlers({ db: v.db, secrets, getSettings: () => v.settings })['content.stock_autopick']({ contentId: v.contentId }, CTX), () => json(200, { videos: [] }));
-  const asked = sent.map((s) => s.query);
-  assert.ok(asked.length > 0);
-  for (const query of asked) assert.doesNotMatch(query, SECRET);
+  for (const open of [() => v, () => { otherOrigin(v); return v; }]) {
+    open();
+    const { package: pkg } = currentVersion(v.db, v.contentId);
+    assert.ok(pkg.scenes.some((s) => s.role === 'hook' && !s.broll && s.visual.type !== 'media'), 'there is a point to search for');
+    const { sent, error } = await stockJob(t, v);
+    assert.deepEqual(sent, []);
+    assert.match(error?.message ?? '', /made of your recording/);
+    const pressed = await stockRoute(v, 'POST', 'clips/auto').catch((err) => err);
+    assert.match(pressed.message ?? '', /made of your recording/);
+    const { scenes } = (await stockRoute(v, 'GET', 'presenter')).data;
+    assert.ok(scenes.length > 0);
+    assert.deepEqual(scenes.map((s) => s.suggestedQuery), scenes.map(() => ''));
+  }
+  assert.equal(v.db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'content.stock_autopick'").n, 0);
 });
 
 test('10. "simple rules" said while a "do not use" mark is on its way stays', async () => {

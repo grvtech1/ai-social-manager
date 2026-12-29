@@ -19,7 +19,7 @@ import { chooseLayout, motionSpecFor, pageSpecFor, sceneLayouts, splitFrameOf } 
 import { forSketch } from '../media/his-place.js';
 import { styleOfSettings, withCardStyle } from '../media/card-style.js';
 import { withEditSettings } from '../media/edit-settings.js';
-import { downloadStock, searchStock, sceneQuery } from '../media/stock.js';
+import { assertMayAutoPick, downloadStock, searchStock, suggestedQuery } from '../media/stock.js';
 import { VEO_SETTINGS, veoPrompt } from '../content/veo-prompt.js';
 import { AI_PROMPT_MAX, motionSchema, pageBrollSchema } from '../content/package-schema.js';
 import { enqueue } from '../jobs/queue.js';
@@ -109,7 +109,7 @@ export function registerPresenter(router, ctx) {
         ...(s.broll?.kind === 'motion' ? { motion: s.broll.motion } : {}),
         layout: s.layout ?? null,
         shot: s.shot ?? null,
-        suggestedQuery: sceneQuery(s, pkg),
+        suggestedQuery: suggestedQuery(db, id, s, pkg),
         // The prompt to paste into Veo (Flow / Gemini app): the one the clip was made from, the
         // scene's own written prompt, or a starting template.
         veoPrompt: s.broll?.kind === 'ai' && s.broll.prompt ? s.broll.prompt : veoPrompt(s, pkg),
@@ -254,6 +254,7 @@ export function registerPresenter(router, ctx) {
   });
 
   router.post('/api/content/:id/clips/auto', (req, res, { id }) => {
+    assertMayAutoPick(db, id);
     if (!secrets.has('pexels_api_key')) throw invalid('Add a free Pexels API key first (Setup → Secrets)');
     ok(res, enqueue(db, { type: 'content.stock_autopick', payload: { contentId: id }, idempotencyKey: `stock:${id}:${Date.now()}`, maxAttempts: 1 }), 202);
   });

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { paths } from '../config.js';
 import { overAssetIds } from '../content/edit-inserts.js';
 import { holdsHisWords, saidPackage } from '../content/his-words.js';
-import { IntegrationError, MissingRequirementError, invalid } from '../core/errors.js';
+import { IntegrationError, MissingRequirementError, conflict, invalid } from '../core/errors.js';
 import { keywords, newId, nowIso, sha256File, truncate } from '../core/util.js';
 import { probe } from './ffmpeg.js';
 
@@ -142,12 +142,22 @@ function isMp4(file) {
 }
 
 /** A search phrase for a scene: its on-screen words first, then the narration. */
-export function sceneQuery(scene, pkg) {
+function sceneQuery(scene, pkg) {
   const v = scene.visual;
   const onScreen = [v.headline, v.heading, v.label, ...(v.items ?? []), ...(v.steps ?? [])].filter(Boolean).join(' ');
   const words = keywords(`${onScreen} ${scene.narration}`).filter((w) => w.length > 2 && !/^(ai|you|your|this|that|with)$/.test(w));
   const topic = keywords(pkg.topic.title).slice(0, 1);
   return [...new Set([...words.slice(0, 3), ...topic])].slice(0, 4).join(' ');
+}
+
+/**
+ * A search goes out of this PC. In a video made of his recording the text, the titles on it and often its name are what he said, so the app
+ * makes no search words of them: he types what the clip should show himself.
+ */
+export const suggestedQuery = (db, contentId, scene, pkg) => (holdsHisWords(db, contentId) ? '' : sceneQuery(scene, pkg));
+
+export function assertMayAutoPick(db, contentId) {
+  if (holdsHisWords(db, contentId)) throw conflict('This video is made of your recording, so the app does not search for stock clips by itself', 'Nothing was sent to Pexels. Press "Find stock…" on a point and type what the clip should show.');
 }
 
 /** Credit line for the descriptions from the stock assets a package uses: clips behind a line, and Pexels files shown as a line or over his words. */
@@ -164,15 +174,15 @@ export function stockCredit(db, pkg) {
 
 /** Pick a different, relevant stock clip for each mood-setting scene that has none yet. */
 export async function autoPickStock({ db, settings, apiKey, pkg, contentId, fetchImpl, log = () => {} }) {
+  assertMayAutoPick(db, contentId);
   const picks = {};
   // Pexels video ids already in this video (asset names are "pexels-<id>.mp4").
   const used = new Set(pkg.scenes.map((s) => (s.broll?.assetId ? db.get('SELECT original_name FROM assets WHERE id = ?', s.broll.assetId)?.original_name : null)).filter(Boolean).map((n) => n.replace(/^pexels-|\.mp4$/g, '')));
-  // A search goes out of this PC: never with a sentence of his that he left out. The title on a point of his recording is its first sentence as it was.
+  // Never with a sentence of the script that he left out.
   const said = saidPackage(db, contentId, pkg);
-  const ownWords = holdsHisWords(db, contentId);
   for (const [i, scene] of pkg.scenes.entries()) {
     if (!AUTO_ROLES.has(scene.role) || scene.visual.type === 'media' || scene.broll) continue;
-    const query = sceneQuery({ ...said.scenes[i], ...(ownWords ? { visual: {} } : {}) }, pkg);
+    const query = sceneQuery(said.scenes[i], pkg);
     if (!query) continue;
     const results = await searchStock({ apiKey, query, orientation: settings.stock.orientation, perPage: 8, fetchImpl });
     const choice = results.find((r) => !used.has(r.id) && r.duration >= 3);

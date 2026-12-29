@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { z } from 'zod';
-import { GOOGLE, KEYS, SECOND, call, edited, freeOnly, hostsOf, job, kept, newVersion, queued, sentBy, video, withSuggestions } from './words-permission-helpers.js';
+import { GOOGLE, KEYS, SECOND, call, edited, freeOnly, hostsOf, job, kept, newVersion, queued, sentBy, stockJob, stockRoute, video, withSuggestions } from './words-permission-helpers.js';
 import { HERE, filmed } from './heard-here-helpers.js';
 import { paths } from '../src/config.js';
 import { askOneLeg, structuredCall } from '../src/ai/llm.js';
@@ -120,4 +120,14 @@ test('an AI may compare the takes of a script (the older engine) until he takes 
   assert.equal(may({ takeExcludes: [{ takeId: v.ids[1], ranges: [{ from: 0, to: 1 }] }] }), false);
   v.db.run("UPDATE assets SET meta_json = json_set(meta_json, '$.exclude', json('[{\"from\":0,\"to\":1}]')) WHERE id = ?", v.ids[1]);
   assert.equal(may({}), false, 'a part he marked "do not use"');
+});
+
+test('a video from a script alone still gets its stock clips by itself, and the search box opens filled in', async (t) => {
+  const v = scripted();
+  const { sent, error } = await stockJob(t, v);
+  assert.equal(error, null);
+  assert.ok(sent.length > 0);
+  assert.deepEqual(hostsOf(sent), ['api.pexels.com']);
+  assert.ok((await stockRoute(v, 'GET', 'presenter')).data.scenes.every((s) => s.suggestedQuery));
+  assert.ok((await stockRoute(v, 'POST', 'clips/auto')).data);
 });

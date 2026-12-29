@@ -9,6 +9,7 @@ import { registerTakes } from '../src/web/api-takes.js';
 import { registerEditorFirst } from '../src/web/api-editor-first.js';
 import { registerEditorPropose } from '../src/web/api-editor-propose.js';
 import { registerStoryboard } from '../src/web/api-storyboard.js';
+import { registerPresenter } from '../src/web/api-presenter.js';
 import { createHandlers } from '../src/jobs/handlers.js';
 import { addVersion, currentVersion } from '../src/content/store.js';
 import { parseJson } from '../src/core/util.js';
@@ -88,3 +89,15 @@ export const otherOrigin = (v) => newVersion(v, (pkg) => ({ ...pkg, generation: 
 export const freeOnly = (settings) => ({ ...settings, ai: { ...settings.ai, provider: 'template', freeFallbacks: true, cacheResponses: false } });
 /** The suggestions of the Edit screen switched on. */
 export const withSuggestions = (v, ai = 'free') => { v.settings = { ...freeOnly(v.settings), aiEdit: { ...v.settings.aiEdit, proposals: true, ai } }; return v; };
+
+/** The stock clips of a video with a made-up Pexels key: the job that picks them, and the routes of the page. */
+const PEXELS = { has: () => true, get: async () => 'made-up' };
+export const stockJob = (t, v) => sentBy(t, () => createHandlers({ db: v.db, secrets: PEXELS, getSettings: () => v.settings })['content.stock_autopick']({ contentId: v.contentId }, CTX), () => new Response('{"videos":[]}', { status: 200, headers: { 'content-type': 'application/json' } }));
+export async function stockRoute(v, method, rest) {
+  const router = createRouter();
+  registerPresenter(router, { db: v.db, secrets: PEXELS, getSettings: () => v.settings });
+  const { handler, params } = router.match(method, `/api/content/${v.contentId}/${rest}`);
+  let body = '';
+  await handler(Readable.from([]), { writeHead: () => {}, end: (x) => { body = String(x ?? ''); } }, params, new URL('http://127.0.0.1/'));
+  return JSON.parse(body);
+}
