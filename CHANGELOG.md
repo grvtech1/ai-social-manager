@@ -9,6 +9,17 @@ The picture tour of the app is in the [README](README.md).
 
 "The new look" is the set of new screens. You switch it on by adding `?ui=3` to the app's address.
 
+### Small things found in use, 29 Dec
+
+- **On a phone in Edit** the player no longer lies over the red line that says why a change was not saved.
+- **A web page asked for in Edit** says that it comes into your video when you press Next.
+- **Two sentences that are nearly the same:** the question goes when you cut one of them yourself.
+- **The first edit** knows more words that turn a sentence around, such as "wouldn't", "hadn't" and "naa", so it does not take out the wrong one.
+- **3D objects:** "Scam nahi hai" shows no trap, and "No password is safe" keeps its shield.
+- **While the app hears a file again,** Home says so, also when the video has your own edit.
+- **A page that you left open** loads the new app by itself once what you typed in Edit, Post or another page with its own Save is saved.
+- **Captions:** "A caption that you cleared is back" goes when you hide that caption again.
+
 ### Safer posting and honest numbers, 29 Dec
 
 - **A news picture post reads its sources again** right before it goes out. If a page changed or is gone, nothing is sent and you read what to do.

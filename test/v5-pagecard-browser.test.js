@@ -255,6 +255,15 @@ test('a web page on a line: choose it, mark it, look at it, put it on', { skip, 
     await shot('blocked-1440');
   });
 
+  await t.test('asked for in Edit: the page says beside its button when it comes into the video', async () => {
+    await page.size(1440);
+    await page.go(`#/page/${videos.main.id}/${videos.main.line}?from=edit`, "!!document.querySelector('.pc-head h2')");
+    await pictureOpen(page);
+    await page.wait("!!document.querySelector('.pc-put')");
+    assert.match(await textOf(page, '.pc-put'), new RegExp(W.whenNext));
+    await window1440('from-edit-1440');
+  });
+
   await t.test('on a phone width: no sideways scroll, the picture, a mark, the tick and the button', async () => {
     await page.size(390);
     await open(page, videos.empty);
