@@ -68,6 +68,24 @@ for (const row of PAIRS) {
   });
 }
 
+test('two sentences with a different "not" each mean something else: neither leaves, in either order, with or without the model', () => {
+  const pairs = [
+    ['Dukaan ka darwaza band karo naa dosto', 'Dukaan ka darwaza band mat karo dosto'], ['Yeh app dukaan ke kaam ka hai naa', 'Yeh app dukaan ke kaam ka nahi hai'],
+    ["You mustn't close the shop on Sunday", "You needn't close the shop on Sunday"], ["I wouldn't close the shop on Sunday", "I couldn't close the shop on Sunday"],
+    ["We hadn't closed the shop on Sunday", "We haven't closed the shop on Sunday"], ["We shan't close the shop on Sunday", "We mightn't close the shop on Sunday"],
+    ['Maine dukaan ka darwaza band kiya', 'Maine dukaan ka darwaza band naa kiya'],
+  ];
+  for (const [a, b] of pairs) {
+    for (const [first, second] of [[a, b], [b, a]]) {
+      for (const one of [false, true]) {
+        for (const said of [null, [{ use: false, reason: 'repeat', sameAs: 1 }], [{ use: false, reason: 'slip', sameAs: 1 }]]) {
+          assert.ok(!statesOf(first, second, { one, said }).includes('out'), `${first} / ${second} / ${one} / ${said?.[0].reason}`);
+        }
+      }
+    }
+  }
+});
+
 test('a "not" of any spelling is another meaning: the model\'s word does not let the line without it leave', () => {
   for (const no of ["wouldn't", 'hadn’t', "ain't", "mustn't", "needn't", "mightn't", "shan't"]) {
     assert.deepEqual(statesOf('We close the shop on Sunday', `We ${no} close the shop on Sunday`, { said: [{ use: false, reason: 'repeat', sameAs: 1 }] }), ['ask', 'in'], no);

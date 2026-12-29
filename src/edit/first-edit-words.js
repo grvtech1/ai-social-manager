@@ -11,7 +11,10 @@ import { JOINERS, SMALL_ROMAN, bothScripts, hindiSound, isPlainHindi } from './r
 
 // Small words that say nothing by themselves, in both scripts.
 export const SMALL = new Set([...bothScripts('ने को में और का के की कि से पर पे तो ये यह वो वह है हैं था थे थी हो ही भी जो जब तब अब एक कोई कुछ इस उस इसको उसको उसमें इसके उनको उनके उन्होंने उसने अपने अपनी अपना हम हमें मैंने आज जिनको लिए लिखा गया रहा रह कर करता करते करना करी किया किसी क्या क्यों कैसे ऐसा ऐसे वहाँ यहाँ हर तक बोला देते देना दी दे हाँ चलो नहीं पता बारे हुआ हुई होता होती जाता चाहिए हो् लिखके बिना यही'.split(' ')), ...SMALL_ROMAN]); // hinglish-ok: words he says, not UI text
-const NOT = /^(nahi|nahin|nhi|nai|nehi|not|no|na|naa|mat|bina|never|without|dont|didnt|wont|cant|cannot|doesnt|isnt|arent|wasnt|werent|couldnt|shouldnt|wouldnt|hasnt|havent|hadnt|aint|mustnt|neednt|mightnt|shant|नहीं|नही|ना|न|मत|बिना|मना)$/; // hinglish-ok: negation words he says
+const NOT = /^(nahi|nahin|nhi|nai|nehi|not|no|na|mat|bina|never|without|dont|didnt|wont|cant|cannot|doesnt|isnt|arent|wasnt|werent|couldnt|shouldnt|hasnt|havent|नहीं|नही|ना|न|मत|बिना|मना)$/; // hinglish-ok: negation words he says
+// Each of these is a "not" of its own: "mustn't" is not "needn't", and a "naa" at the end only asks for a yes.
+const NOT_TOO = /^(naa|wouldnt|hadnt|aint|mustnt|neednt|mightnt|shant)$/; // hinglish-ok: negation words he says
+const isNot = (w) => NOT.test(w) || NOT_TOO.test(w);
 // Numbers said as one word ("ek" is mostly the article "a", so it is not here).
 const NUMBER_OF = { दो: 2, do: 2, two: 2, तीन: 3, teen: 3, three: 3, चार: 4, four: 4, पांच: 5, पाँच: 5, five: 5, छह: 6, six: 6, सात: 7, seven: 7, आठ: 8, eight: 8, नौ: 9, nine: 9, दस: 10, ten: 10, सौ: 100, हज़ार: 1000, लाख: 100000 }; // hinglish-ok: number words he says
 // Said in Latin letters: a "yes", a sound, a thank you, and three whole phrases. Not here: "ab theek hai", "ye hai", which may be what came of the story.
@@ -78,11 +81,11 @@ export function weightsOf(lists, sound) {
 const heardNumbers = (words) => numbersIn(words.flatMap((w) => tokensOf(w.text).map((t) => ({ t, s: w.start, e: w.end })))).map((n) => String(n.value));
 
 /** An English word or a name: it must be said again as it is. Every Latin word that is not on the list of plain Hindi is one. */
-const isTerm = (w) => ENGLISH.test(w) && !isPlainHindi(w) && !NOT.test(w) && !QUESTIONS.some((q) => q.test(w));
+const isTerm = (w) => ENGLISH.test(w) && !isPlainHindi(w) && !isNot(w) && !QUESTIONS.some((q) => q.test(w));
 
 function factsOfSentence(words) {
   const all = words.map((w) => cleanWord(w.text)).filter(Boolean).map((w) => (NUMBER.test(w) ? `#${w}` : NUMBER_OF[w] !== undefined ? `#${NUMBER_OF[w]}` : w));
-  const content = all.filter((w) => !SMALL.has(w) || NOT.test(w));
+  const content = all.filter((w) => !SMALL.has(w) || isNot(w));
   const named = new Set(words.slice(1).filter((w) => CAPITAL.test(String(w.text).trim())).map((w) => cleanWord(w.text)));
   const terms = content.filter((w) => isTerm(w) || (named.has(w) && LATIN.test(w)));
   return {
@@ -90,13 +93,13 @@ function factsOfSentence(words) {
     all,
     content,
     terms,
-    must: all.filter((w) => !JOINERS.has(w) && !terms.includes(w) && !/\d/.test(w) && !NOT.test(w) && !QUESTIONS.some((q) => q.test(w))),
+    must: all.filter((w) => !JOINERS.has(w) && !terms.includes(w) && !/\d/.test(w) && !isNot(w) && !QUESTIONS.some((q) => q.test(w))),
     said: all.filter((w) => !JOINERS.has(w)),
     digits: new Set(all.filter((w) => /\d/.test(w)).map((w) => w.replace(/[^\d.:]/g, ''))),
     heard: new Set(heardNumbers(words)),
-    not: all.some((w) => NOT.test(w)),
+    not: [all.some((w) => NOT.test(w)), ...all.filter((w) => NOT_TOO.test(w))].join(),
     asks: [...QUESTIONS.map((q) => all.some((w) => q.test(w))), words.some((w) => String(w.text).includes('?'))].join(),
-    plain: plainWords(words, { isFiller: (texts) => onlyFiller(texts.map(cleanWord)), isNot: (text) => NOT.test(cleanWord(text)) }),
+    plain: plainWords(words, { isFiller: (texts) => onlyFiller(texts.map(cleanWord)), isNot: (text) => isNot(cleanWord(text)) }),
     // A name: a capital letter inside the sentence.
     names: words.slice(1).map((w) => String(w.text).trim()).filter((t) => /^[A-Z][A-Za-z]{2}/.test(t)).map((t) => t.replace(/[^\p{L}\p{M}\p{N}]/gu, '')),
   };
