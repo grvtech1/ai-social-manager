@@ -314,6 +314,7 @@
   .edit-page .epv { order: 6; align-items: start; grid-template-rows: auto auto 1fr; }
   .edit-page #e-fold { order: 7; }
   .edit-page .edoc { order: 8; }
+  .egrid:has([data-part="changed"]) .tx .estrip { top: 226px; } /* "Play what changed" gives the player one row more */
   .edit-page #e-fold.later { order: 9; }
   .edit-page .eside { order: 10; }
   .tlh .keys { display: none; }
