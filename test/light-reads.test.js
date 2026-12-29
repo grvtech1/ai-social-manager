@@ -9,7 +9,7 @@ import { fakeRenderAndQc, freshDb, settingsFor } from './helpers.js';
 import { paths } from '../src/config.js';
 import { newId } from '../src/core/util.js';
 import { migrate } from '../src/db/database.js';
-import { DOWN_39, DOWN_40 } from '../src/db/migrations-down.js';
+import { DOWN_39, DOWN_40, DOWN_41 } from '../src/db/migrations-down.js';
 import { activeApproval, addVersion, approve, createContentItem } from '../src/content/store.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
@@ -164,7 +164,8 @@ test('v39 adds two indexes; its down step removes only them, can run twice, and 
   const db = freshDb('light-v39');
   try {
     assert.deepEqual(v39Indexes(db), V39);
-    db.raw.exec(DOWN_40); // the newest step goes first
+    db.raw.exec(DOWN_41); // the newest step goes first
+    db.raw.exec(DOWN_40);
     db.raw.exec(DOWN_39);
     db.raw.exec(DOWN_39);
     assert.deepEqual(v39Indexes(db), []);

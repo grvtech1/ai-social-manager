@@ -1,6 +1,6 @@
-// R4-V2 F1: which interface a browser gets. Two shells exist (1 = the classic pages, 2 = the new frame); a browser
-// chooses with /?ui=1|2, which sets the `ui` cookie, and the `ui.version` setting decides for a browser with no cookie.
-// Small helpers (node only, no package): the only value that ever reaches a header or a file choice is 1 or 2.
+// R4-V2 F1: which interface a browser gets. Three shells exist (1 = the classic pages, 2 = the new frame, 3 = the new screens);
+// a browser chooses with /?ui=1|2|3, which sets the `ui` cookie, and the `ui.version` setting decides for a browser with no cookie.
+// Small helpers (node only, no package): the only value that ever reaches a header or a file choice is 1, 2 or 3.
 import fs from 'node:fs';
 import path from 'node:path';
 import { readCookie } from './session.js';

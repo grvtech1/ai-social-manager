@@ -32,3 +32,10 @@ DROP INDEX IF EXISTS idx_word_fixes_video;
 DROP TABLE IF EXISTS word_fixes;
 DELETE FROM schema_migrations WHERE version = 40;
 `;
+
+// v41 (data only): a stored 3 goes back to 2. Whether it was 1, 2 or 3 before is not kept.
+export const DOWN_41 = `
+UPDATE settings SET value_json = json_set(value_json, '$.ui.version', 2)
+WHERE key = 'app' AND CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$.ui.version') END = 3;
+DELETE FROM schema_migrations WHERE version = 41;
+`;

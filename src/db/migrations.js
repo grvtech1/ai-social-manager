@@ -1352,4 +1352,14 @@ CREATE UNIQUE INDEX idx_word_fixes_pair ON word_fixes(heard, right_text) WHERE k
 CREATE UNIQUE INDEX idx_word_fixes_video ON word_fixes(content_id, kind, heard) WHERE kind NOT IN ('pair','maybe');
 `,
   },
+  {
+    // Recheck the number at merge if another branch added a migration meanwhile.
+    version: 41,
+    name: 'the new screens are the default: a stored ui.version 1 or 2 becomes 3',
+    sql: `
+-- v41: data only; its down step is DOWN_41 (src/db/migrations-down.js). No screen writes this setting, so a stored 1 or 2 is an old default.
+UPDATE settings SET value_json = json_set(value_json, '$.ui.version', 3)
+WHERE key = 'app' AND CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$.ui.version') END IN (1, 2);
+`,
+  },
 ];

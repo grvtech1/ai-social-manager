@@ -2,11 +2,10 @@
 .SYNOPSIS  Start the app in the background (dashboard + worker + scheduler) and open the dashboard.
 .PARAMETER NoBrowser  Do not open the browser (used by the logon task).
 .PARAMETER AppWindow  Open the dashboard in its own window (Edge app mode: no tabs or address bar), like a desktop app.
-.PARAMETER Ui  Which interface the opened browser gets: 2 (default), 3 = the new screens, 1 = the classic pages. It is set with the sign-in link, so the
-               shortcut opens the same interface every time, even in a browser that has no choice stored yet. A browser in which you chose the
-               new screens keeps them.
+.PARAMETER Ui  Which interface the opened browser gets: 3 (default) = the new screens, 2 = the older look, 1 = the classic pages. It is set with the sign-in link, so the
+               shortcut opens the same interface every time, even in a browser that has no choice stored yet.
 #>
-param([switch]$NoBrowser, [switch]$AppWindow, [ValidateSet(1, 2, 3)][int]$Ui = 2)
+param([switch]$NoBrowser, [switch]$AppWindow, [ValidateSet(1, 2, 3)][int]$Ui = 3)
 . "$PSScriptRoot\common.ps1"
 Set-Location $Root
 # The "AI PopUp" shortcut runs this script hidden (no console): a failure shows a message box instead of nothing.

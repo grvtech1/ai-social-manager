@@ -21,7 +21,8 @@ let nextPort = 19500 + Math.floor(Math.random() * 400) * 2;
 const PHONE_HOST = 'laptop.tail0uiswitch.ts.net';
 const FLAGS = 'Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict';
 
-const isV2 = (html) => html.includes('/v2/');
+const isV3 = (html) => html.includes('/v5/');
+const isV2 = (html) => html.includes('/v2/') && !isV3(html); // the new screens borrow fonts from /v2/
 const isV1 = (html) => html.includes('/css/app.css') && !html.includes('/v2/');
 const tokenOf = (html) => html.match(/name="csrf-token" content="([^"]+)"/)?.[1];
 const noSetCookie = (res, why) => assert.equal(res.headers['set-cookie'], undefined, why);
@@ -195,12 +196,32 @@ noSecondShell('a second shell that cannot be read (index.html is a folder): the 
   makeV2: (publicDir) => fs.mkdirSync(path.join(publicDir, 'v2', 'index.html'), { recursive: true }),
 });
 
+// ---- a fresh install: no stored setting ----
+describe('a fresh install', () => {
+  let s;
+  before(async () => {
+    s = await bootServer();
+  });
+  after(async () => {
+    if (s) await stopServer(s);
+  });
+
+  it('a browser with no cookie gets the new screens; an older look is one ?ui= away', async () => {
+    const res = await s.laptop('/');
+    assert.ok(isV3(res.text), 'new screens');
+    assert.ok(tokenOf(res.text), 'with its CSRF token');
+    assert.ok(isV2((await s.laptop('/', s.withUi(2))).text));
+    assert.ok(isV1((await s.laptop('/', s.withUi(1))).text));
+  });
+});
+
 // ---- 3: the second shell is there ----
 describe('with a second shell', () => {
   let s;
   before(async () => {
     layStub();
     s = await bootServer();
+    assert.equal((await s.putSettings({ ui: { version: 1 } })).status, 200); // these cases start from the classic pages
   });
   after(async () => {
     try {
@@ -264,10 +285,9 @@ describe('with a second shell', () => {
       assert.deepEqual(cookies(await s.call({ path: `/launch?k=${encodeURIComponent(key)}&ui=${bad}` })), [s.cookie], `ui=${bad}`);
     }
     assert.deepEqual(cookies(await s.call({ path: `/launch?k=${encodeURIComponent(key)}` })), [s.cookie], 'no ui: the old behaviour');
-    // the shortcut always asks for 2: a browser in which he chose the new screens (3) keeps them, any other one gets 2; an asked 1 or 3 always counts
+    // what the launch link asks for counts, whatever this browser had chosen
     const from = async (had, asked) => cookies(await s.call({ path: `/launch?k=${encodeURIComponent(key)}&ui=${asked}`, headers: { Cookie: `ui=${had}` } }));
-    assert.deepEqual(await from('3', 2), [s.cookie], 'the new screens stay');
-    for (const had of ['1', '2', '4', '']) assert.deepEqual(await from(had, 2), [s.cookie, 'ui=2'], `had ${had}`);
+    for (const had of ['1', '2', '3', '4', '']) assert.deepEqual(await from(had, 2), [s.cookie, 'ui=2'], `had ${had}`);
     assert.deepEqual(await from('3', 1), [s.cookie, 'ui=1']);
     assert.deepEqual(await from('2', 3), [s.cookie, 'ui=3']);
     const wrong = await s.call({ path: '/launch?k=not-the-key&ui=2' });
@@ -400,7 +420,7 @@ describe('with a second shell', () => {
   it('the setting decides when the browser has no cookie; the cookie still wins', async () => {
     const settings = JSON.parse((await s.laptop('/api/settings')).text).data;
     assert.equal(settings.settings.ui.version, 1);
-    assert.equal(settings.defaults.ui.version, 1);
+    assert.equal(settings.defaults.ui.version, 3);
     assert.equal((await s.putSettings({ ui: { version: 4 } })).status, 422, 'only 1, 2 or 3');
     assert.equal((await s.putSettings({ ui: { version: '2' } })).status, 422, 'a number, not text');
     try {

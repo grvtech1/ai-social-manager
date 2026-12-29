@@ -33,7 +33,7 @@ par, data sirf aapka; default kharcha ₹0.
 
 ## What's new (29 Dec 2026)
 
-**The new look** is a full set of new screens: a paper desk with prints, tape and stamps. Open it with `/?ui=3`. The older
+**The new look** is a full set of new screens: a paper desk with prints, tape and stamps. It is what the app opens with. The older
 looks still work (`/?ui=2` and `/?ui=1`). Everything below is live on `main`; the full list is in [CHANGELOG.md](CHANGELOG.md).
 
 | | Change | What you notice |
@@ -134,7 +134,7 @@ looks still work (`/?ui=2` and `/?ui=1`). Everything below is live on `main`; th
 
 ## Screenshot tour
 
-The new look (`/?ui=3`) on 29 Dec 2026. The names, videos and numbers in these pictures are made up: they come from the app's own browser tests.
+The new look (the default) on 29 Dec 2026. The names, videos and numbers in these pictures are made up: they come from the app's own browser tests.
 
 <table>
 <tr>
@@ -407,7 +407,7 @@ publishing, research, ai, budget, hardware, community, analytics, backup, onboar
 imagePosts, aiEdit, presenter, stock, cloud, moves, engineReels, ui. Notable defaults: AI provider `template`,
 free fallback chain leads with Gemini 4 Hydrogen, posts and AI Edit on the free AI, post template `auto`,
 budget $1/day and $15/month, publishing `export_only`, `review.humanOnly` true, snapshots at 24 / 72 / 168 hours,
-`engineReels.enabled` false (switch on in Settings → Reel engine), `ui.version` 1 (the new look opens with `/?ui=3`, v2 with `/?ui=2`).
+`engineReels.enabled` false (switch on in Settings → Reel engine), `ui.version` 3 (the new look; v2 opens with `/?ui=2`, the classic pages with `/?ui=1`).
 
 **Policy** (`CLAUDE.md`): a ₹0 budget by default; ask first before new downloads, dependencies, models, cloud runs or
 any upload of the creator's media; AI-made media always carries labels; the creator's face and lips are never
@@ -445,7 +445,7 @@ src/
   scripting/   Script generation, hooks, templates
   web/         HTTP server, session, phone pairing, API routes
 public/        Classic dashboard (plain JS, no build step): index.html, js/app.js, js/views/*, css/*, fonts/
-  v5/          The new look (`/?ui=3`): index.html, app.js, features/ (one folder per screen), core/, ui/, strings/, css/
+  v5/          The new look (the default): index.html, app.js, features/ (one folder per screen), core/, ui/, strings/, css/
   v2/          Opt-in v2 dashboard (Reel Pop design system): index.html, app.js, features/, ui/, css/, fonts/
 config/        default-settings.json, idea-bank.json, pricing.json, sources.default.json
 scripts/       start/stop/status/setup/backup/restore/recover/autostart/shortcut (PowerShell)

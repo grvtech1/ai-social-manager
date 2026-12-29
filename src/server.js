@@ -338,7 +338,7 @@ async function main() {
     + `<button class="btn primary" type="submit">Pair</button></form></main></body></html>`;
   const page = (title, body) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><link rel="stylesheet" href="/css/app.css"></head><body class="callback"><main class="card"><h1>${title}</h1><p>${body}</p></main></body></html>`;
 
-  // R4-V2 F1: the ui.version setting (1 or 2); if it cannot be read, the first interface is served.
+  // R4-V2 F1: the ui.version setting (1, 2 or 3); if it cannot be read, the first interface is served.
   const uiSetting = () => uiSettingFrom(settingsNow, log);
 
   server = http.createServer({ requestTimeout: REQUEST_TIME_MS }, async (req, res) => {
@@ -373,12 +373,10 @@ async function main() {
         const launchAccess = guard(req, url.pathname);
         if (!safeEqual(url.searchParams.get('k'), sessionKey)) return send(res, 403, page('Invalid launch link', 'Start the app with scripts\\start.ps1 to open the dashboard.'), { 'Content-Type': 'text/html; charset=utf-8' });
         // The desktop shortcut says which interface it wants (&ui=1|2|3), so it opens the same one every time, with or without a ui cookie in
-        // this browser. Only after the key was checked, only one that is offered, and never from a link on another site. The shortcut's usual 2
-        // does not take him back from the new screens (3) when he chose them in this browser.
+        // this browser. Only after the key was checked, only one that is offered, and never from a link on another site.
         const cookies = [sessionCookie(sessionKey)];
         const wanted = parseUi(url.searchParams.get('ui'));
-        const stays = wanted === 2 && offered(3) && parseUi(readUiCookie(req)) === 3;
-        if (switchAllowed(req) && offered(wanted) && !stays) cookies.push(uiCookie(wanted, { secure: Boolean(launchAccess?.viaPhone) }));
+        if (switchAllowed(req) && offered(wanted)) cookies.push(uiCookie(wanted, { secure: Boolean(launchAccess?.viaPhone) }));
         res.writeHead(302, { ...SECURITY_HEADERS, 'Set-Cookie': cookies, Location: '/', 'Cache-Control': 'no-store' });
         return res.end();
       }
@@ -397,7 +395,7 @@ async function main() {
       }
       // A handler that refuses the phone for one kind of job (the path alone cannot tell) reads this.
       req.viaPhone = Boolean(access?.viaPhone);
-      // R4-V2 F1: /?ui=1|2 picks the interface for this browser. Only here, after the guard: a request that is not signed in
+      // R4-V2 F1: /?ui=1|2|3 picks the interface for this browser. Only here, after the guard: a request that is not signed in
       // (or an unpaired phone) never gets this far, so it never receives the cookie. The answer is always 303 to "/" or to one of
       // a few fixed pages of look 2 (switchTarget: nothing else of the request is in it); any other value is ignored, and 2 is
       // ignored while there is no second shell.

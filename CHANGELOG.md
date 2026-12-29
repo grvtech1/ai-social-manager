@@ -5,6 +5,10 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 29 Dec: the new look is the default
+
+- **The app now opens with the new look.** For the older one, add `?ui=2` to the app's address.
+
 ## 24 - 28 Dec: the new look grows up (newest first)
 
 "The new look" is the set of new screens. You switch it on by adding `?ui=3` to the app's address.

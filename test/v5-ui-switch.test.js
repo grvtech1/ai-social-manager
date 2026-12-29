@@ -112,10 +112,12 @@ describe('server: the v5 shell (real public/)', () => {
   before(async () => { s = await bootServer(); });
   after(async () => { if (s) await stopServer(s); });
 
-  it('the default is unchanged: no cookie and ui.version 1 serve the first interface', async () => {
+  it('the default is the new screens; with ui.version 1 and no cookie the first interface is served', async () => {
     const settings = JSON.parse((await s.laptop('/api/settings')).text).data;
-    assert.equal(settings.defaults.ui.version, 1);
-    assert.equal(settings.settings.ui.version, 1);
+    assert.equal(settings.defaults.ui.version, 3);
+    assert.equal(settings.settings.ui.version, 3);
+    assert.ok(isV5((await s.laptop('/')).text));
+    assert.equal((await s.putSettings({ ui: { version: 1 } })).status, 200); // the cases below start from the classic pages
     assert.ok(isV1((await s.laptop('/')).text));
   });
 

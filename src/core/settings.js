@@ -500,8 +500,8 @@ export const settingsSchema = z.object({
   moves: z.object({
     html3d: z.boolean().default(false),
   }).default({ html3d: false }),
-  // R4-V2 F1: which interface a browser with no `ui` cookie gets: 1 = the classic pages, 2 = the new frame (src/web/ui-switch.js).
-  ui: z.object({ version: z.union([z.literal(1), z.literal(2), z.literal(3)]) }), // 3 = the v5 app (default stays 1)
+  // R4-V2 F1: which interface a browser with no `ui` cookie gets: 1 = the classic pages, 2 = the new frame, 3 = the new screens (src/web/ui-switch.js).
+  ui: z.object({ version: z.union([z.literal(1), z.literal(2), z.literal(3)]) }), // 3 = the v5 app, the default
   // R3-PORT: the 3D reel engine (src/reels/). OFF by default; numbers only (bounds in src/reels/engine-config.js).
   engineReels: engineReelsSchema,
   // Phase 1: AI-andar-se series (Riso engine). OFF by default; local paths in data/local-tools.json only.
