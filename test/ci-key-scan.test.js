@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { findKeys, isForbiddenPath, decodeForScan } from '../scripts/ci-key-scan-lib.mjs';
+import { findKeys, isForbiddenPath, decodeForScan, findUserFolders, USER_FOLDER_PENDING } from '../scripts/ci-key-scan-lib.mjs';
 
 // Fake keys are built from parts so this file never holds a full key shape itself.
 const fake = {
@@ -82,6 +82,25 @@ test('decodeForScan reads UTF-16 files (PowerShell output) and skips real binari
   assert.equal(findKeys(decodeForScan(Buffer.concat([Buffer.from([0xfe, 0xff]), be]))).length, 1, 'UTF-16 BE');
   assert.equal(decodeForScan(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01])), null, 'binary');
   assert.equal(decodeForScan(Buffer.from('plain text', 'utf8')), 'plain text');
+});
+
+// The person is filled in from a variable so this file never holds a real-looking user folder itself.
+const who = 'ravi';
+
+test('findUserFolders flags a real person\'s user folder in every shape, without repeating the name', () => {
+  const shapes = [`C:\\Users\\${who}\\a.txt`, `C:\\\\Users\\\\${who}\\\\a.txt`, `c:/users/${who}`, `file:///C:/Users/${who}/a.js`,
+    `open /Users/${who}/x`, `file:///home/${who}/f.txt`, `.claude/projects/c--Users-${who}-Documents`, `D:\\Users\\${who} Kumar\\x`];
+  for (const s of shapes) assert.deepEqual(findUserFolders(`ok\n${s}`), [{ line: 2, name: 'user folder of a real person' }], s);
+});
+
+test('findUserFolders allows made-up names, placeholders and web paths', () => {
+  const fine = ['C:\\Users\\someone\\a.txt', 'C:/Users/x/y', '/Users/me/exports', '/home/someone/f.txt', 'C:/Users/someone.', 'C:\\Users\\<name>\\x',
+    '<home>/Documents', 'C:/Users/...', `C:/Users/\${user}`, 'https://example.com/home/feed', '#/home/abc?shot=1', 'GET /api/users/42'];
+  assert.deepEqual(findUserFolders(fine.join('\n')), []);
+});
+
+test('only the agent instructions that wait for the owner are left out of the user folder check', () => {
+  assert.deepEqual([...USER_FOLDER_PENDING].filter((p) => p !== 'CLAUDE.md' && !p.startsWith('.claude/skills/')), []);
 });
 
 test('the script really scans this repo and says how many files it read', () => {
