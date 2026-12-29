@@ -22,7 +22,7 @@ import { stockCredit } from '../media/stock.js';
 import { editAiSettings } from '../ai/edit-ai.js';
 import { editPreferences, pointKind, recordDecision } from '../analytics/edit-learning.js';
 import { keptChoices } from './storyboard-keep.js';
-import { assertSameWords, saidPackage } from './his-words.js';
+import { assertSameWords, saidPackage, sameTakesCheck } from './his-words.js';
 import { coldOpenOptions } from './cold-open.js';
 import { getBrandMemory } from '../core/settings.js';
 import { structuredCall } from '../ai/llm.js';
@@ -148,7 +148,7 @@ const countKinds = (choices) => Object.entries(choices.reduce((acc, c) => ({ ...
 export async function makeStoryboard({ db, secrets, settings, contentId, versionId = null, jobId = null, log = () => {}, capture = capturePageAsset, call = structuredCall, preferences = null }) {
   const pkg = editablePackage(db, contentId);
   const startVersion = currentVersion(db, contentId).id;
-  assertSameWords(pkg, startVersion, versionId);
+  assertSameWords(db, contentId, versionId);
   const evidence = evidenceByIds(db, pkg.sources.map((s) => s.evidenceId).filter(Boolean));
   const evidenceById = Object.fromEntries(evidence.map((e) => [e.id, e]));
   const ai = await editAiSettings({ settings, secrets });
@@ -157,7 +157,11 @@ export async function makeStoryboard({ db, secrets, settings, contentId, version
   if (learned.length) log(`storyboard follows ${learned.length} standing preference(s) from his decisions and numbers`);
   // The half screen's order in this video (its own choice, else Setup's): with the clip on top, a scene for every point.
   const splitOrder = (pkg.presenter?.splitOrder ?? settings.presenter?.splitOrder) === 'clipTop' ? 'clipTop' : 'faceTop';
-  const plan = await planStoryboard({ pkg: saidPackage(db, contentId, pkg), evidence, settings: ai.settings, preferences: learned, splitOrder, log, call: ai.none ? null : (a) => call({ db, secrets, settings: ai.settings, jobId, contentId, ...a }) });
+  const sameTakes = sameTakesCheck(db, contentId);
+  let said = null; // what the video still says; not sure of it: no AI is asked, and the rules make the plan
+  try { said = saidPackage(db, contentId, pkg); } catch (err) { if (err?.code !== 'words_unsure') throw err; log(err.message); }
+  const check = () => { assertSameWords(db, contentId, startVersion); sameTakes(); };
+  const plan = await planStoryboard({ pkg: said ?? pkg, evidence, settings: ai.settings, preferences: learned, splitOrder, log, call: ai.none || !said ? null : (a) => call({ db, secrets, settings: ai.settings, jobId, contentId, check, ...a }) });
   // Scenes he changed himself (by:'owner') are carried forward unchanged so "Make it again"
   // does not overwrite his deliberate picks.  A scene whose id is no longer in the script is
   // dropped by keptChoices — a script change that removed a scene must also re-plan it.

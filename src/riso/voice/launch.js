@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import { newId, nowIso, parseJson } from '../../core/util.js';
 import { AppError, conflict } from '../../core/errors.js';
 import { KAGGLE_OWNER, ACCOUNT_SLOTS, OWNERS_KEY, overBudget } from '../../cloud/accounts.js';
+import { assertNotHisWords } from '../../content/his-words.js';
 import { enqueue } from '../../jobs/queue.js';
 import { insertVoiceStep } from '../steps-store.js';
 import { slotsAvailable } from './slots.js';
@@ -66,6 +67,15 @@ export function savedKaggleOwners(db, secrets) {
 }
 
 /**
+ * A reel made from the script of a video that holds his own recorded words gets no AI voice. The video is named by the steps of the episode
+ * (riso.from_content) and by the reel folder's own file (`contentId`).
+ */
+export function assertNotHisReel(db, episodeId, contentId = null) {
+  const named = db.all("SELECT DISTINCT json_extract(result_json, '$.contentId') AS id FROM riso_steps WHERE episode_id = ? AND json_valid(result_json)", episodeId);
+  for (const id of [contentId, ...named.map((n) => n.id)]) assertNotHisWords(db, id);
+}
+
+/**
  * Queue a riso voice run for an episode, creating the voice step in the same transaction.
  * The step is created with status 'queued' and input_key = 'voice:<unitsSha>'.
  * Any existing live voice step for the episode is superseded.
@@ -76,15 +86,17 @@ export function savedKaggleOwners(db, secrets) {
  * @param {object} opts
  * @param {string} opts.episodeId
  * @param {Array}  opts.units    - [{id, text, ...}] from episode.json
+ * @param {string} [opts.contentId] - the video the reel folder says it was made from
  * @param {string} [opts.account]  - explicit Kaggle owner username; omit for default (slot 1)
  * @param {number[]} [opts.seeds]  - seed overrides; defaults to settings.defaultSeeds
  * @returns {{ runId: string, stepId: string }}
  */
-export function queueRisoVoiceRun(db, settings, secrets, { episodeId, units, account, seeds }) {
+export function queueRisoVoiceRun(db, settings, secrets, { episodeId, units, account, seeds, contentId = null }) {
   if (!settings?.risoReels?.enabled) {
     throw new AppError('riso_disabled', 'Turn on Riso reels in Settings first.', { status: 409 });
   }
 
+  assertNotHisReel(db, episodeId, contentId);
   if (!slotsAvailable(db, settings)) {
     const max = settings.risoReels?.maxKaggleVoiceRuns ?? 2;
     throw new AppError(

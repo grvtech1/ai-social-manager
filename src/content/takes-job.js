@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { addVersion, currentVersion } from './store.js';
+import { holdsHisWords, nothingLeftOut, sameTakesCheck } from './his-words.js';
 import { assertUnchanged, editablePackage, setPresenter } from './presenter-actions.js';
 import { renderLimitsFor } from './promise-limits.js';
 import { planTakes } from './take-plan.js';
@@ -267,7 +268,7 @@ function keeper(db, log) {
 }
 
 /** The takes to hear now: without words, asked for `again`, or (for his recording's edit) with only the small model's words; not one he left out whole. */
-function takesToHear(db, contentId, pkg, redo) {
+export function takesToHear(db, contentId, pkg, redo) {
   return takesOf(db, contentId).filter((t) => redo.has(t.id) || (!isLeftOut(t) && (!savedTranscript(t) || (isRecordingOrigin(pkg) && isWeak(t)))));
 }
 
@@ -455,11 +456,14 @@ export async function planJoins({ db, secrets, settings, contentId, jobId = null
   if (!takes.length) throw invalid('No take has a transcript yet: transcribe the takes first');
   const words = takes.reduce((n, t) => n + t.words.length, 0);
   if (words > MAX_WORDS) throw invalid(`The takes hold ${words} words; the app reads at most ${MAX_WORDS}: leave out takes you will not use`);
-  // A first edit is planned line by line whatever the engine: a plan per point would forget where each line was said.
-  if (isFirstEdit(pkg.takePlan) || (settings.aiEdit?.engine ?? LINES_ENGINE) === LINES_ENGINE) return planLines({ db, contentId, pkg, startVersion, log });
+  // A first edit is planned line by line whatever the engine: a plan per point would forget where each line was said. So is every other video
+  // of his own words: without its lines the app would not know which of them he left out.
+  if (isFirstEdit(pkg.takePlan) || holdsHisWords(db, contentId) || (settings.aiEdit?.engine ?? LINES_ENGINE) === LINES_ENGINE) return planLines({ db, contentId, pkg, startVersion, log });
   const ai = await editAiSettings({ settings, secrets });
+  const sameTakes = sameTakesCheck(db, contentId);
+  const check = () => { assertUnchanged(db, contentId, startVersion, 'The script changed while the takes were being chosen: choose them again'); sameTakes(); };
   const exclude = Object.fromEntries(takes.map((t) => [t.id, t.exclude]));
-  const plan = await planTakes({ scenes: pkg.scenes, takes, exclude, log, preferences: editPreferences(db, getBrandMemory(db)), call: ai.none ? null : (a) => call({ db, secrets, settings: ai.settings, jobId, contentId, ...a }) });
+  const plan = await planTakes({ scenes: pkg.scenes, takes, exclude, log, preferences: editPreferences(db, getBrandMemory(db)), call: ai.none || !nothingLeftOut(db, contentId, pkg) ? null : (a) => call({ db, secrets, settings: ai.settings, jobId, contentId, check, ...a }) });
   // He may have changed the script meanwhile (the AI review takes a while): never save over that.
   assertUnchanged(db, contentId, startVersion, 'The script changed while the takes were being chosen: choose them again');
   const v = addVersion(db, contentId, { ...pkg, takePlan: { madeAt: nowIso(), by: truncate(plan.by, 120), points: plan.points } }, { createdBy: 'takes', note: `Takes planned (${truncate(plan.by, 60)})`, actor: 'system' });

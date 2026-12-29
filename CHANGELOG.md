@@ -11,7 +11,12 @@ The picture tour of the app is in the [README](README.md).
 - The app no longer guesses a yes. A recording made before this change is edited by rules until you press **Write the words again** on each take.
 - One check now covers every question to an AI: the first edit, the picture plan, the chat, the suggestions and Riso. Only Google's free AI may get the words.
 - Sentences and words you left out are not sent, once the first edit is made. So a suggestion can no longer bring back a sentence you left out; you can, in Edit.
-- An AI voice can no longer be started on a video made from your recording.
+- A yes counts for the takes the page named, and for the edit you pressed it on. If the takes, the edit or your answer change while a job waits, nothing is sent and the app says so. This is asked again before every request, also when a busy AI is tried a second time.
+- **Write the words again** without saying who reads them ends the earlier yes for that take.
+- When your words were heard again after a cut, the app is not sure which ones you left out. Then it asks no AI: press **Choose the takes again** first.
+- A take you left out, and a part you marked "do not use", are not in the questions about the first edit and the spelling. A search for stock clips has no word of a sentence you left out.
+- The older engine that plans point by point asks no AI about your recording: it is planned line by line, so what you left out stays known.
+- An AI voice, a compare of AIs and an AI rewrite can no longer be started on a video made from your recording, nor an AI voice on its Riso reel.
 - The kind of first line that did best so far no longer changes the plan or the scripts. A few posts are too few to tell.
 
 ## 29 Dec: the new look is the default

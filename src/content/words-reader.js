@@ -39,18 +39,21 @@ export function readerSaid(value) {
 const takeRows = (db, contentId) => db.all('SELECT id, meta_json FROM assets WHERE content_id = ? AND kind = ?', contentId, TAKE_KIND)
   .map((row) => ({ id: row.id, meta: parseJson(row.meta_json, {}) }));
 
-/** Keeps who he was told reads the words: with the takes named, or with every take of the video (a press for the first edit, made of them all). */
+/**
+ * Keeps who he was told reads the words: with the takes named, or with every take of the video (a no speaks of them all). null takes the kept
+ * answer away. Each answer gets the next number (toldRev), so a press from before it counts no more (his-words.js).
+ */
 export function keepReader(db, contentId, reader, takeIds = null) {
-  for (const { id, meta } of takeRows(db, contentId)) {
-    if (takeIds === null || takeIds.includes(id)) db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...meta, toldReader: reader }), id);
+  for (const { id, meta: { toldReader: _old, toldRev = 0, ...meta } } of takeRows(db, contentId)) {
+    if (takeIds === null || takeIds.includes(id)) db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...meta, toldRev: toldRev + 1, ...(reader ? { toldReader: reader } : {}) }), id);
   }
 }
 
 /** True when Google's AI would read the words now and he was not told so about every take (also an older one, with nothing kept). */
 export const mustNotAsk = (db, contentId, readerNow) => readerNow === 'google' && !mayGoToGoogle(db, contentId);
 
-/** Whether a take holds the AI back for another reason than his own choice of simple rules. */
-const notToldOf = (db, contentId) => takeRows(db, contentId).some(({ meta }) => ![CHOSE_RULES, 'google'].includes(meta.toldReader));
+/** Whether a take with words holds the AI back for another reason than his own choice of simple rules. */
+const notToldOf = (db, contentId) => takeRows(db, contentId).filter(({ meta }) => meta.transcript?.words?.length).some(({ meta }) => ![CHOSE_RULES, 'google'].includes(meta.toldReader));
 
 /** True while the video's edit is the app's own first edit by rules and Google's AI was not asked, because he was not told that it would be. */
 export const aiNotAsked = async (ctx, version) => isFirstEdit(version.package.takePlan) && version.package.takePlan.by !== BY_MODEL && version.created_by === 'system'

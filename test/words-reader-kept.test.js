@@ -9,6 +9,7 @@ import { createRouter, fail } from '../src/web/http.js';
 import { registerTakes } from '../src/web/api-takes.js';
 import { registerEditorFirst } from '../src/web/api-editor-first.js';
 import { createHandlers } from '../src/jobs/handlers.js';
+import { takesWithWords } from '../src/content/his-words.js';
 import { addVersion, currentVersion } from '../src/content/store.js';
 import { parseJson } from '../src/core/util.js';
 
@@ -109,6 +110,6 @@ test('"Make my first edit" says it with the press', async () => {
   const v = video('none', 'none');
   const make = (body) => call(v, 'POST', `/api/content/${v.contentId}/editor/first/make`, body);
   assert.equal((await make({ ai: true, reader: 'everyone' })).status, 422);
-  assert.equal((await make({ ai: true, reader: 'google' })).status, 202);
+  assert.equal((await make({ ai: true, reader: 'google', takeIds: takesWithWords(v.db, v.contentId) })).status, 202);
   assert.deepEqual(toldNow(v), ['google', 'google']);
 });

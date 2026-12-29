@@ -5,6 +5,7 @@
 // (src/content/story-plan.js) he decides about each line no take holds (leave it out, or record it) and may
 // set this video's pace (1 to 1.05).
 import path from 'node:path';
+import { takesWithWords } from '../content/his-words.js';
 import { aiNotAsked, keepReader, nextReaderOf, readerOf, readerSaid } from '../content/words-reader.js';
 import { mediaUrl, ok, readJson, serveFile } from './http.js';
 import { takeFrame } from '../media/take-frames.js';
@@ -13,7 +14,7 @@ import { requestRoll } from '../media/take-roll.js';
 import { paths } from '../config.js';
 import { addVersion, currentVersion, getItem, latestRender } from '../content/store.js';
 import { editablePackage } from '../content/presenter-actions.js';
-import { MAX_TAKES, TAKE_KIND, takeCount, takesOf } from '../content/takes-job.js';
+import { MAX_TAKES, TAKE_KIND, takeCount, takesOf, takesToHear } from '../content/takes-job.js';
 import { filesWithoutWords } from '../content/takes-heard.js';
 import { faceState } from '../content/his-face.js';
 import { getEditorDraft } from '../content/edit-drafts.js';
@@ -152,13 +153,13 @@ export function registerTakes(router, ctx) {
   /**
    * A video made from his files: which of them have no words and why (null: every file has words), who reads the words when they are found,
    * `aiNotAsked` when Google's AI was left out of the edit because he was told otherwise (words-reader.js),
-   * and `firstEdit` while it has none (null: it is there): { ready: it can be made of the words now, making: the job he asked it with }.
+   * and `firstEdit` while it has none (null: it is there): { ready: it can be made of the words now, takeIds: the takes with words, making: the job he asked it with }.
    */
   async function fromHisFiles(id, version, takes) {
     const pkg = version.package;
     if (!isRecordingOrigin(pkg)) return {};
     const job = jobOf('editor.first-edit', id);
-    const firstEdit = waitsForFirstEdit(pkg) ? { ready: Boolean(firstEditOffer(db, id)), making: job ? { status: job.status, error: job.last_error } : null } : null;
+    const firstEdit = waitsForFirstEdit(pkg) ? { ready: Boolean(firstEditOffer(db, id)), takeIds: takesWithWords(db, id), making: job ? { status: job.status, error: job.last_error } : null } : null;
     return { withoutWords: filesWithoutWords(takes), reader: firstEdit?.ready ? await readerOf(ctx) : await nextReaderOf(ctx, id), aiNotAsked: await aiNotAsked(ctx, version), firstEdit };
   }
 
@@ -199,6 +200,16 @@ export function registerTakes(router, ctx) {
   // The words of each take with their times, and the script lines each take says (the Takes screen of ?ui=3). Read only.
   router.get('/api/content/:id/takes/words', async (req, res, { id }) => ok(res, await takeWords(db, id)));
 
+  /**
+   * The press speaks of the takes that are heard now: the ones he named, else those that have no words yet. A take with words that is heard
+   * again without that gets new words he was told nothing about: his earlier answer about it ends. (A spelling put right keeps it.)
+   */
+  function keepAnswer(id, { heard, again, reader }) {
+    const said = !reader ? [] : again.length ? again : heard.filter((t) => !savedTranscript(t)).map((t) => t.id);
+    keepReader(db, id, null, heard.filter((t) => savedTranscript(t) && !said.includes(t.id)).map((t) => t.id));
+    if (reader) keepReader(db, id, reader, said);
+  }
+
   // One job of each kind at a time per video: a second click while one runs returns the same job.
   for (const [route, type] of [['transcribe', 'takes.transcribe'], ['plan', 'takes.plan'], ['join', 'takes.join']]) {
     router.post(`/api/content/:id/takes/${route}`, async (req, res, { id }) => {
@@ -212,8 +223,7 @@ export function registerTakes(router, ctx) {
       const again = againIds(body, takes);
       const reader = readerSaid(body?.reader);
       ok(res, db.tx(() => {
-        // The press speaks of the takes that are heard now: the ones he named, else those that have no words yet.
-        if (reader) keepReader(db, id, reader, again.length ? again : takes.filter((t) => !savedTranscript(t)).map((t) => t.id));
+        if (type === 'takes.transcribe') keepAnswer(id, { heard: takesToHear(db, id, pkg, new Set(again)), again, reader });
         return enqueue(db, { type, payload: { contentId: id, ...(again.length ? { again } : {}) }, idempotencyKey: `${type}:${id}`, allowRepeat: true, maxAttempts: 1 });
       }), 202);
     });
@@ -325,9 +335,9 @@ export function registerTakes(router, ctx) {
 
   // A part of a take never to use (a phone call, a mistake): seconds on the take's own clock.
   router.put('/api/assets/:id/exclude', async (req, res, { id }) => {
-    const a = db.get('SELECT * FROM assets WHERE id = ?', id);
-    if (!a || a.kind !== TAKE_KIND) throw notFound('Take');
     const b = await readJson(req);
+    const a = db.get('SELECT * FROM assets WHERE id = ?', id); // read after the wait: his answer about who reads the words may have come meanwhile
+    if (!a || a.kind !== TAKE_KIND) throw notFound('Take');
     const meta = parseJson(a.meta_json, {});
     const ranges = excludeRanges(b, meta.takeLook?.seconds ?? Infinity);
     db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...meta, exclude: ranges }), id);

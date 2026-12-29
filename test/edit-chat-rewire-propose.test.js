@@ -28,9 +28,9 @@ test('a request the rules cannot read: a proposal job with his request, the plai
   assert.deepEqual([r.proposal.status, r.proposal.alreadyRunning], ['queued', false]);
   const jobs = jobsOf(f.db);
   assert.equal(jobs.length, 1);
-  assert.deepEqual(JSON.parse(jobs[0].payload_json), { contentId: f.contentId, request: 'make it feel more exciting', attempt: 1 });
-  assert.equal(r.proposal.jobId, jobs[0].id);
   const draft = draftOf(f);
+  assert.deepEqual(JSON.parse(jobs[0].payload_json), { contentId: f.contentId, request: 'make it feel more exciting', attempt: 1, about: { baseVersionId: draft.baseVersionId, draftRev: draft.rev, reader: 'google', files: [], told: false } });
+  assert.equal(r.proposal.jobId, jobs[0].id);
   assert.deepEqual([draft.rev, draft.history.length], [before.draft.rev, 0]);
   assert.ok(sameProject(draft.project, before.draft.project));
   assert.deepEqual({ ...tally(f.db, f.contentId), proposeJobs: 0 }, { ...before.tally, proposeJobs: 0 });
@@ -101,7 +101,7 @@ test('the chat route still queues the same content.edit_chat job for the same re
     assert.deepEqual(feedbackFor(f.db, f.contentId).filter((x) => x.source === 'chat').map((x) => x.text), ['point 2 full screen karo']);
   }
   assert.deepEqual(rows[1], rows[0], 'the same job row, whatever the switch says');
-  assert.deepEqual(rows[0], { type: 'content.edit_chat', payload: { contentId: 'same', versionId: 'the one he saw', text: 'point 2 full screen karo' }, key: 'chat:<id>' });
+  assert.deepEqual(rows[0], { type: 'content.edit_chat', payload: { contentId: 'same', versionId: 'the one he saw', reader: 'google', text: 'point 2 full screen karo' }, key: 'chat:<id>' });
 });
 
 test('end to end with a fake free AI: chat asks, the job runs, he ticks one item, it lands as ONE step by the AI; still 0 versions and 0 render jobs', async () => {
@@ -110,7 +110,7 @@ test('end to end with a fake free AI: chat asks, the job runs, he ticks one item
   assert.equal(r.proposal.status, 'queued');
   const job = claimNext(f.db, 'test-worker', 60_000);
   const ai = mockAi(answer(GOOD.cut, GOOD.pace));
-  complete(f.db, job.id, await proposeEdits(runArgs(f, ai, { jobId: job.id, request: job.payload.request, attempt: job.payload.attempt })));
+  complete(f.db, job.id, await proposeEdits(runArgs(f, ai, { jobId: job.id, ...job.payload })));
   assert.equal(proposalView(f.db, f.contentId).state, 'ready');
   const base = draftOf(f);
   acceptProposal({ db: f.db, settings: settingsFor(f.db), contentId: f.contentId, proposalId: job.id, pick: [0] });

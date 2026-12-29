@@ -119,7 +119,7 @@ test('the prompt holds no image, link, address or path', () => {
 test('the current state says what is not known, and what was cut from the lists', () => {
   const project = structuredClone(makeProject());
   delete project.package.editSettings;
-  project.package.takePlan.lines = Array.from({ length: 300 }, (_, i) => ({ id: `x${i}`, sceneId: 'hook', text: 'a line', status: 'kept', why: 'x' }));
+  project.package.takePlan.lines = Array.from({ length: 300 }, (_, i) => ({ id: `x${i}`, sceneId: 'hook', text: 'a line', status: 'missing', why: 'x' }));
   const cues = Array.from({ length: 500 }, (_, i) => ({ start: i * 2, end: i * 2 + 1.5, text: `cue ${i}` }));
   const { user } = buildPrompt(buildInputs(project, makeCtx({ cues }), REQUEST));
   assert.match(user, /music unknown; sound effects unknown/);

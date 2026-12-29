@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { structuredCall } from '../ai/llm.js';
 import { paths } from '../config.js';
-import { saidPackage } from '../content/his-words.js';
+import { assertSameWords, saidPackage, sameTakesCheck } from '../content/his-words.js';
 import { getVersion } from '../content/store.js';
 import { AppError, IntegrationError } from '../core/errors.js';
 import { localTools } from '../core/local-tools.js';
@@ -90,7 +90,10 @@ async function work({ step, episode, notes, scratchDir, reelsRoot, ctx, opts, ph
   const engine = { sha: pack.sha12, dir: path.join(paths.data, 'riso-engine', pack.sha12) };
   const tools = localTools();
   const risoWorkDir = opts._risoWorkDir ?? tools.risoWorkDir;
-  const call = opts._call ?? ((args) => structuredCall({ db, secrets, settings: freeAi(settings), task: 'riso_from_content', contentId: notes.contentId, ...args }));
+  const sameTakes = sameTakesCheck(db, notes.contentId);
+  const check = () => { assertSameWords(db, notes.contentId, notes.versionId); sameTakes(); }; // of an edit he has changed since, nothing is made
+  check();
+  const call = opts._call ?? ((args) => structuredCall({ db, secrets, settings: freeAi(settings), task: 'riso_from_content', contentId: notes.contentId, check, ...args }));
   const meta = { slug: episode.reel_rel, series: episode.series, number: episode.number, title: episode.title, contentId: notes.contentId, versionId: notes.versionId };
   const reelDir = path.join(reelsRoot, meta.slug);
   const snapDir = path.join(scratchDir, 'snap');

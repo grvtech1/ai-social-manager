@@ -49,9 +49,13 @@ function setup() {
 }
 
 test('a video that may still change: its draft opens with the offer', async () => {
-  const reply = await setup().open();
+  const f = setup();
+  const reply = await f.open();
   assert.equal(reply.status, 200);
-  assert.deepEqual(reply.body.data.firstEdit, { takes: 2, ai: 'none' });
+  const takeIds = f.db.all("SELECT id FROM assets WHERE content_id = ? AND kind = 'take_video'", f.id).map((row) => row.id);
+  const { takeIds: named, ...offer } = reply.body.data.firstEdit;
+  assert.deepEqual(offer, { takes: 2, ai: 'none' });
+  assert.deepEqual([...named].sort(), takeIds.sort(), 'the takes that a yes here is about');
 });
 
 test('a first edit made by rules alone is offered again for its short version, while it is longer than his target and he changed nothing', async () => {

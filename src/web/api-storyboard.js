@@ -20,6 +20,7 @@ import { planFbCut } from '../scripting/fb-cut.js';
 import { productionNotes } from '../scripting/production-notes.js';
 import { recordingCard, recordingCardMarkdown } from '../scripting/recording-card.js';
 import { enqueue } from '../jobs/queue.js';
+import { readerNow } from '../content/his-words.js';
 import { CHAT_MAX, quickLayout } from '../content/edit-chat.js';
 import { lineTools, movePoint, removePoint, repeatPoint, splitLine } from '../content/point-order.js';
 import { LOCKED, setCardStyle, setLook, setSplitOrder, usesAppVoice, waitingFor } from '../content/presenter-actions.js';
@@ -172,7 +173,7 @@ export function registerStoryboard(router, ctx) {
     script(id);
     const text = String((await readJson(req)).text ?? '').replace(/\s+/g, ' ').trim();
     if (text.length < 3 || text.length > CHAT_MAX) throw invalid(`Write what to change in 3–${CHAT_MAX} letters`);
-    ok(res, enqueue(db, { type: 'content.edit_chat', payload: { contentId: id, versionId: versionOf(id).id, text }, idempotencyKey: `chat:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
+    ok(res, enqueue(db, { type: 'content.edit_chat', payload: { contentId: id, versionId: versionOf(id).id, reader: readerNow(getSettings()), text }, idempotencyKey: `chat:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
   });
 
   router.post('/api/content/:id/storyboard/approve', async (req, res, { id }) => {

@@ -37,17 +37,18 @@ test('the presses say it too', async () => {
   await editApi(api).hear('c', [], 'google');
   await editApi(api).hear('c', ['ast_b'], 'none');
   await editApi(api).makeFirst('c', true, 'here');
+  await editApi(api).makeFirst('c', true, 'google', ['ast_b']);
   await takesApi(api).hear('c', ['ast_b'], 'google');
   await takesApi(api).hear('c', []);
-  assert.deepEqual(seen, [{ reader: 'google' }, { again: ['ast_b'], reader: 'none' }, { ai: true, reader: 'here' }, { again: ['ast_b'], reader: 'google' }, {}]);
+  assert.deepEqual(seen, [{ reader: 'google' }, { again: ['ast_b'], reader: 'none' }, { ai: true, reader: 'here' }, { ai: true, reader: 'google', takeIds: ['ast_b'] }, { again: ['ast_b'], reader: 'google' }, {}]);
 });
 
 test('Find my words and Make my first edit send the reader the page was drawn with', async () => {
-  for (const [name, args] of [['find', ['cnt_1', [], 'google']], ['make', ['cnt_1', true, 'google']]]) {
+  for (const [name, args] of [['find', ['cnt_1', [], 'google']], ['make', ['cnt_1', true, 'google', ['ast_a']]]]) {
     const asked = [];
     const log = async (...got) => { asked.push(got); };
     const part = createUploadPart({ calls: { hear: log, makeFirst: log }, id: 'cnt_1', redraw() {}, reload: async () => {} });
-    part.page({ mode: 'waiting', kind: 'recording', raw: { takes: { takes: [], jobs: {}, reader: 'google', kaggle: false } } });
+    part.page({ mode: 'waiting', kind: 'recording', raw: { takes: { takes: [], jobs: {}, reader: 'google', kaggle: false, firstEdit: { ready: false, takeIds: ['ast_a'], making: null } } } });
     part.click({ target: { closest: () => ({ dataset: { [name]: '' } }) } });
     await settle();
     assert.deepEqual(asked, [args], name);
@@ -57,10 +58,10 @@ test('Find my words and Make my first edit send the reader the page was drawn wi
 test('the offer for a first edit from every take sends the reader it named, also when he takes the simple rules', async () => {
   for (const ai of [true, false]) {
     const asked = [];
-    const offer = createOffer({ state: () => ({ s: { draft: {}, raw: { editor: { firstEdit: { takes: 2, ai: 'google' } } } } }), draw() {}, signal: new AbortController().signal,
+    const offer = createOffer({ state: () => ({ s: { draft: {}, raw: { editor: { firstEdit: { takes: 2, ai: 'google', takeIds: ['ast_a', 'ast_b'] } } } } }), draw() {}, signal: new AbortController().signal,
       make: { start: async (...got) => { asked.push(got); return { job: { id: 'j' } }; }, job: async () => ({ status: 'succeeded' }), done: async () => {} }, timers: { setTimeout: (go) => setTimeout(go, 0) } });
     await offer.press(ai);
-    assert.deepEqual(asked, [[ai, 'google']]);
+    assert.deepEqual(asked, [[ai, 'google', ['ast_a', 'ast_b']]]);
   }
 });
 

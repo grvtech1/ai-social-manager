@@ -13,6 +13,7 @@ import { loadPricing, assertBudget, recordCost } from '../core/costs.js';
 import { getOps } from '../core/settings.js';
 import { conflict, IntegrationError, MissingRequirementError } from '../core/errors.js';
 import { jobSignal } from '../core/job-context.js';
+import { assertNotHisWords } from '../content/his-words.js';
 import { voiceFor, STORED_NARRATION_ENGINES } from './voice-engines.js';
 
 // A paid voice request may take a while for a long scene, never forever: its own deadline (headers and body), and the
@@ -212,6 +213,7 @@ export async function paidTts({ provider, jobs, voice, db, secrets, settings, jo
   const model = provider === 'openai' ? voice.openaiModel : voice.elevenlabsModel;
   const jobWords = {};
   for (const j of jobs) {
+    assertNotHisWords(db, contentId); // what he said himself never goes to a voice service; asked before every request
     let res;
     if (provider === 'openai') {
       res = await fetch('https://api.openai.com/v1/audio/speech', {

@@ -164,7 +164,7 @@ test('garbage project and context never throw (800 seeded cases)', () => {
       try {
         const inputs = buildInputs(project, ctx, REQUEST);
         if (inputs.moveAllowed !== free || (!free && /point\.move/.test(buildPrompt(inputs).system))) failures.push(`${i}: move offered though the order was not known to be free`);
-      } catch (err) { if (err?.code !== 'validation_failed') failures.push(`${i}: buildInputs threw ${err?.message}`); }
+      } catch (err) { if (!['validation_failed', 'words_unsure'].includes(err?.code)) failures.push(`${i}: buildInputs threw ${err?.message}`); }
     } catch (err) {
       failures.push(`${i}: threw ${err?.message}`);
     }

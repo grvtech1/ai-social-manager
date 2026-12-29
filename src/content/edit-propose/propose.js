@@ -6,10 +6,12 @@ import { editAiSettings } from '../../ai/edit-ai.js';
 import { structuredCall } from '../../ai/llm.js';
 import { conflict } from '../../core/errors.js';
 import { sha256 } from '../../core/util.js';
-import { getEditorDraft } from '../edit-drafts.js';
+import { draftAsIs, getEditorDraft } from '../edit-drafts.js';
+import { assertSameReader, heardFiles, holdsHisWords, sameFiles, sameTakesCheck } from '../his-words.js';
+import { currentVersion } from '../store.js';
 import { proposalContext } from './context.js';
 import { buildInputs } from './inputs.js';
-import { aiFailed, assertEnabled, fitResult, noKey, refused } from './job.js';
+import { aiFailed, assertEnabled, filesChanged, fitResult, noKey, refused, stale } from './job.js';
 import { refusalFor } from './policy.js';
 import { buildPrompt } from './prompt.js';
 import { validateProposal } from './validate.js';
@@ -22,6 +24,8 @@ const envelope = z.object({ items: z.array(z.unknown()), reply: z.string().optio
 const UNCLEAR = 'The free AI did not answer clearly. Try again.';
 const LIMIT_CODES = new Set(['ai_quota', 'ai_rate_limited', 'ai_no_credit', 'budget_exceeded']);
 const UNREACHABLE_CODES = new Set(['ai_unavailable', 'integration_error']);
+// The app's own refusals: his words may not go, or this is no longer what he asked about. They say so themselves.
+const OWN_CODES = new Set(['words_not_told', 'words_unsure', 'conflict', 'suggest_stale', 'suggest_files_changed']);
 const NETWORK = /abort|timeout|timed out|ETIMEDOUT|ECONN|ENOTFOUND|fetch failed|network/i;
 const LIMIT_TEXT = /\b429\b|quota|rate.?limit|resource.?exhausted/i; // read only to tell the kind of failure; never shown
 
@@ -37,7 +41,7 @@ async function ask(aiCall, args, log) {
     return await aiCall(args);
   } catch (err) {
     log(`The free AI call failed (${err?.code ?? err?.name ?? 'error'}): ${String(err?.message ?? err).slice(0, 300)}`, null, 'warn');
-    throw err?.code === 'words_not_told' ? err : plainAiError(err);
+    throw OWN_CODES.has(err?.code) ? err : plainAiError(err);
   }
 }
 
@@ -62,15 +66,35 @@ function resultOf({ draft, inputs, raw, verdict, res }) {
 }
 
 /**
+ * Is this still what he asked about? The draft he saw, and the files his press named (`about`, requestProposal). A request of an older app names
+ * nothing: it goes on only when none of his words are in the video.
+ */
+function assertAsAsked(db, contentId, about) {
+  const files = heardFiles(db, contentId);
+  if (!about) {
+    if (files.length || holdsHisWords(db, contentId)) throw stale();
+    return;
+  }
+  const draft = draftAsIs(db, contentId);
+  if (draft?.rev !== about.draftRev || draft.baseVersionId !== about.baseVersionId || currentVersion(db, contentId)?.id !== about.baseVersionId) throw stale();
+  if (!sameFiles(about.files.map((f) => f.id), files.map((f) => f.id))) throw filesChanged();
+}
+
+/**
  * Job 'content.edit_propose': suggestions for the open draft of one video, from the free AI (or the local one).
+ * `about`: what the press was about, asked again right before every request to an AI.
  * Returns the proposal { baseVersionId, draftRev, request, items, skipped, reply, by, model, truncated }, at most 64 KB.
  * Throws plain errors: switch off, a baked reel, the billed route, no key, a draft older than the saved version, a request
  * outside 3-400 letters, a failed or unclear AI answer.
  */
-export async function proposeEdits({ db, secrets, settings, contentId, request, attempt = 1, toldNow = [], jobId = null, log = () => {}, aiCall = structuredCall }) {
+export async function proposeEdits({ db, secrets, settings, contentId, request, attempt = 1, about = null, jobId = null, log = () => {}, aiCall = structuredCall }) {
   assertEnabled(settings);
+  assertSameReader(settings, about?.reader);
   const draft = getEditorDraft(db, contentId);
   if (draft.stale) throw conflict('A newer saved version is available', 'Reset the draft to the newest version, then ask again.');
+  const sameTakes = sameTakesCheck(db, contentId);
+  const check = () => { assertAsAsked(db, contentId, about); sameTakes(); };
+  check();
   const ctx = proposalContext(db, settings, contentId, draft.project);
   const why = refusalFor(ctx);
   if (why) throw refused(why);
@@ -78,7 +102,7 @@ export async function proposeEdits({ db, secrets, settings, contentId, request, 
   const ai = await editAiSettings({ settings, secrets });
   if (ai.none) throw noKey();
   const { system, user } = buildPrompt(inputs, { attempt });
-  const res = await ask(aiCall, { db, secrets, settings: ai.settings, task: 'edit_propose', system, user, schema: envelope, schemaName: 'edit-propose.v1', jobId, contentId, toldNow }, log);
+  const res = await ask(aiCall, { db, secrets, settings: ai.settings, task: 'edit_propose', system, user, schema: envelope, schemaName: 'edit-propose.v1', jobId, contentId, toldNow: about?.told ? about.files : [], check }, log);
   const raw = envelope.safeParse(res?.data);
   if (!raw.success) throw aiFailed(UNCLEAR);
   return fitResult(resultOf({ draft, inputs, raw: raw.data, verdict: validateProposal(raw.data, draft.project, ctx), res }));

@@ -3,72 +3,16 @@
 // is a stand-in that counts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Readable } from 'node:stream';
 import { z } from 'zod';
 import { HERE, addFile, filmed } from './heard-here-helpers.js';
-import { take } from './first-edit-helpers.js';
-import { createRouter, fail } from '../src/web/http.js';
-import { registerTakes } from '../src/web/api-takes.js';
-import { registerEditorFirst } from '../src/web/api-editor-first.js';
-import { registerStoryboard } from '../src/web/api-storyboard.js';
-import { createHandlers } from '../src/jobs/handlers.js';
+import { FIRST, KEYS, SECOND, CTX, call, edited, handlersOf, job, kept, label, sentBy, video } from './words-permission-helpers.js';
 import { structuredCall } from '../src/ai/llm.js';
-import { saidPackage } from '../src/content/his-words.js';
+import { heardFiles, saidPackage, takesWithWords } from '../src/content/his-words.js';
 import { addVersion, createContentItem, currentVersion } from '../src/content/store.js';
-import { getEditorDraft } from '../src/content/edit-drafts.js';
+import { aboutNow } from '../src/content/edit-propose/job.js';
 import { proposeEdits } from '../src/content/edit-propose/propose.js';
 import { startFullAi } from '../src/content/full-ai.js';
 import { newId, nowIso, parseJson } from '../src/core/util.js';
-
-const KEYS = { has: (n) => ['gemini_api_key', 'groq_api_key', 'anthropic_api_key'].includes(n), get: async () => 'made-up' };
-const words = (...lines) => ({ source: 'Whisper', method: 'asr', clock: 'file', words: take('t', lines).words });
-const FIRST = words('aaj dukaan ke ek kaam ki baat', 'dukaan ka invoice printer se nikalta hai');
-const SECOND = words('mera secret bhaav kisi ko mat batana', 'dukaan mein grahak ko paisa wapas turant milta');
-
-/** A recording with two heard files; `told`: who he was told reads the words of each (undefined: nothing kept). */
-function video(...told) {
-  const v = filmed(HERE);
-  v.ids = [FIRST, SECOND].map((transcript, i) => addFile(v, `${i}.mp4`, { transcript, ...(told[i] ? { toldReader: told[i] } : {}) }));
-  return v;
-}
-const handlersOf = (v, settings = v.settings) => createHandlers({ db: v.db, secrets: KEYS, getSettings: () => settings, _transcribe: async () => ({ where: 'kaggle', takes: 2 }) });
-const CTX = { log: () => {}, heartbeat: () => {}, signal: null, job: { id: 'job_t' } };
-
-/** What went out while `work` ran: [{ host, body }]. */
-async function sentBy(t, work) {
-  const sent = [];
-  const net = t.mock.method(globalThis, 'fetch', async (url, init) => { sent.push({ host: new URL(String(url)).host, body: String(init?.body ?? '') }); return new Response('{"error":{"message":"made up"}}', { status: 400 }); });
-  let error = null;
-  try { await work(); } catch (err) { error = err; } finally { net.mock.restore(); }
-  return { sent, error };
-}
-const job = (t, v, type, payload = {}, settings = v.settings) => sentBy(t, () => handlersOf(v, settings)[type]({ contentId: v.contentId, ...payload }, CTX));
-
-async function call(v, method, url, body) {
-  const router = createRouter();
-  const ctx = { db: v.db, secrets: KEYS, getSettings: () => v.settings };
-  registerTakes(router, ctx);
-  registerEditorFirst(router, ctx);
-  registerStoryboard(router, ctx);
-  const { handler, params } = router.match(method, url);
-  const reply = {};
-  const res = { writeHead(status) { reply.status = status; }, end(text) { reply.data = JSON.parse(text).data; } };
-  const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]);
-  try { await handler(req, res, params, new URL(url, 'http://127.0.0.1')); } catch (err) { fail(res, err); }
-  return reply;
-}
-const kept = (v) => v.ids.map((id) => parseJson(v.db.get('SELECT meta_json FROM assets WHERE id = ?', id).meta_json).toldReader);
-const label = (v, id, reader) => v.db.run('UPDATE assets SET meta_json = json_set(meta_json, \'$.toldReader\', ?) WHERE id = ?', reader, id);
-
-/** The same with its first edit made by rules, whatever the takes say afterwards. */
-async function edited(t, ...told) {
-  const v = video('none', 'none');
-  const { error } = await job(t, v, 'takes.transcribe');
-  assert.equal(error, null);
-  assert.ok(currentVersion(v.db, v.contentId).package.takePlan);
-  v.ids.forEach((id, i) => (told[i] ? label(v, id, told[i]) : v.db.run('UPDATE assets SET meta_json = json_remove(meta_json, \'$.toldReader\') WHERE id = ?', id)));
-  return v;
-}
 
 test('"simple rules" is kept as a no: nothing goes then, and nothing goes at a later step', async (t) => {
   const v = video('google', 'google');
@@ -85,7 +29,7 @@ test('a no can be taken back with the next press', async (t) => {
   const make = (body) => call(v, 'POST', `/api/content/${v.contentId}/editor/first/make`, body);
   await make({ ai: false, reader: 'google' });
   v.db.run("UPDATE jobs SET status = 'succeeded'");
-  await make({ ai: true, reader: 'google' });
+  await make({ ai: true, reader: 'google', takeIds: takesWithWords(v.db, v.contentId) });
   assert.deepEqual(kept(v), ['google', 'google']);
   assert.ok((await job(t, v, 'editor.first-edit', { ai: true })).sent.length > 0);
 });
@@ -112,9 +56,10 @@ test('"Write the words again" on one take speaks for that take only', async () =
 test('the picture plan and the chat ask no AI about a recording he was not told about', async (t) => {
   for (const told of [['none', 'none'], ['google'], ['rules', 'rules']]) {
     const v = await edited(t, ...told);
-    const plan = await job(t, v, 'content.storyboard');
+    const now = () => ({ versionId: currentVersion(v.db, v.contentId).id });
+    const plan = await job(t, v, 'content.storyboard', now());
     assert.deepEqual([plan.sent, plan.error], [[], null], 'the plan is made by the rules');
-    const chat = await job(t, v, 'content.edit_chat', { text: 'make the middle part more exciting' });
+    const chat = await job(t, v, 'content.edit_chat', { ...now(), text: 'make the middle part more exciting' });
     assert.deepEqual(chat.sent, []);
     assert.equal(chat.error.code, 'words_not_told');
   }
@@ -128,7 +73,7 @@ test('when he was told, only Google gets them, and not what he left out', async 
   assert.match(pkg.scenes.map((s) => s.narration).join(' '), /secret/, 'the script still holds the sentence');
   addVersion(v.db, v.contentId, pkg, { createdBy: 'owner', note: 'one sentence left out', actor: 'owner' });
   for (const [type, payload] of [['content.storyboard', {}], ['content.edit_chat', { text: 'make the middle part more exciting' }]]) {
-    const { sent } = await job(t, v, type, payload);
+    const { sent } = await job(t, v, type, { versionId: currentVersion(v.db, v.contentId).id, ...payload });
     assert.ok(sent.length > 0, type);
     assert.deepEqual([...new Set(sent.map((s) => s.host))], ['generativelanguage.googleapis.com'], type);
     assert.ok(sent.every((s) => /dukaan/.test(s.body) && !/secret/.test(s.body)), type);
@@ -167,7 +112,7 @@ test('the door itself: no AI but the one he was told about, for any task that na
 
 test('he takes his yes back while the job waits: it is asked again at the moment of sending', async (t) => {
   const v = video('google', 'google');
-  await call(v, 'POST', `/api/content/${v.contentId}/editor/first/make`, { ai: true, reader: 'google' });
+  await call(v, 'POST', `/api/content/${v.contentId}/editor/first/make`, { ai: true, reader: 'google', takeIds: takesWithWords(v.db, v.contentId) });
   label(v, v.ids[0], 'rules');
   assert.deepEqual((await job(t, v, 'editor.first-edit', { ai: true })).sent, []);
 });
@@ -200,10 +145,9 @@ test('suggestions for a recording read only what its video still says: no senten
   const lines = pkg.takePlan.lines.map((l) => (/secret/.test(l.text) ? { ...l, status: 'dropped' } : l));
   const wordCuts = [{ takeId: v.ids[0], ranges: [{ firstWord: at, lastWord: at, from: cut.start, to: cut.end }] }];
   addVersion(v.db, v.contentId, { ...pkg, takePlan: { ...pkg.takePlan, lines, wordCuts } }, { createdBy: 'owner', note: 'left out', actor: 'owner' });
-  getEditorDraft(v.db, v.contentId);
   let asked = null;
   const settings = { ...v.settings, aiEdit: { ...v.settings.aiEdit, proposals: true } };
-  await assert.rejects(proposeEdits({ db: v.db, secrets: KEYS, settings, contentId: v.contentId, request: 'make it faster', aiCall: async (args) => { asked = args.user; throw new Error('made up'); } }), (e) => asked !== null || assert.fail(e.message));
+  await assert.rejects(proposeEdits({ db: v.db, secrets: KEYS, settings, contentId: v.contentId, request: 'make it faster', about: { ...aboutNow(v.db, settings, v.contentId), told: false }, aiCall: async (args) => { asked = args.user; throw new Error('made up'); } }), (e) => asked !== null || assert.fail(e.message));
   assert.match(asked, /dukaan ka invoice printer/);
   assert.doesNotMatch(asked, /secret|bhaav/);
   const listed = [...asked.matchAll(/^W(\d+) (\S+) /gm)].map(([, i, text]) => [Number(i), text]);
@@ -217,7 +161,7 @@ test('a version made since then in another way does not make them anyone else\'s
   const v = await edited(t, 'here', 'here');
   const { package: pkg } = currentVersion(v.db, v.contentId);
   addVersion(v.db, v.contentId, { ...pkg, generation: { ...pkg.generation, method: 'ai', provider: 'gemini' } }, { createdBy: 'owner', note: 'other origin', actor: 'owner' });
-  const { sent } = await job(t, v, 'content.storyboard');
+  const { sent } = await job(t, v, 'content.storyboard', { versionId: currentVersion(v.db, v.contentId).id });
   assert.deepEqual(sent, []);
 });
 
@@ -238,7 +182,7 @@ test('suggestions for a script video with a clip or a voice file of his: the pag
     const ask = (task, toldNow) => sentBy(t, () => structuredCall({ db: v.db, secrets: KEYS, settings: { ...v.settings, ai: { ...v.settings.ai, provider: 'template', freeFallbacks: true, cacheResponses: false } }, task, system: 's', user: 'dukaan', schema: z.object({}), schemaName: 'made-up', contentId: id, toldNow }));
     const not = await ask('edit_propose', []);
     assert.deepEqual([not.sent, not.error.code], [[], 'words_not_told'], kind);
-    const told = await ask('edit_propose', [file]);
+    const told = await ask('edit_propose', heardFiles(v.db, id));
     assert.deepEqual([...new Set(told.sent.map((s) => s.host))], ['generativelanguage.googleapis.com'], kind);
     assert.ok((await ask('storyboard', [])).sent.length > 0, 'his script alone goes as before');
   }
@@ -253,7 +197,7 @@ test('a "google" kept by an older app is not a yes: it was kept for "simple rule
 
 test('"simple rules" pressed while the AI edit waits: that press is refused, the no is kept, and the waiting edit sends nothing', async (t) => {
   const v = video('google', 'google');
-  const make = (ai) => call(v, 'POST', `/api/content/${v.contentId}/editor/first/make`, { ai, reader: 'google' });
+  const make = (ai) => call(v, 'POST', `/api/content/${v.contentId}/editor/first/make`, { ai, reader: 'google', ...(ai ? { takeIds: takesWithWords(v.db, v.contentId) } : {}) });
   assert.equal((await make(true)).status, 202);
   assert.equal((await make(false)).status, 409);
   assert.deepEqual(kept(v), ['rules', 'rules']);
@@ -269,7 +213,7 @@ test('he was told, and the other free AIs are switched off: Google still answers
 
 test('a refusal names a way out that works for every video: the page where he asks says who reads the words', async (t) => {
   const v = await edited(t, 'none', 'none');
-  const { error } = await job(t, v, 'content.edit_chat', { text: 'make the middle part more exciting' });
+  const { error } = await job(t, v, 'content.edit_chat', { versionId: currentVersion(v.db, v.contentId).id, text: 'make the middle part more exciting' });
   assert.match(error.hint, /Ask for changes/);
 });
 

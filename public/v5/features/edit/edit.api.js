@@ -42,7 +42,7 @@ export const editApi = (api) => {
     wordFine: (id, key) => api('POST', `/api/content/${enc(id)}/editor/words/fine`, { key }),
     looseFine: (id, lineId) => api('POST', `/api/content/${enc(id)}/editor/loose-ends/fine`, { lineId }),
     /** A first edit from every take of this video; ai: the free AI may read the words. Answers { job }. */
-    makeFirst: (id, ai, reader) => api('POST', `/api/content/${enc(id)}/editor/first/make`, { ai, ...(reader ? { reader } : {}) }),
+    makeFirst: (id, ai, reader, takeIds) => api('POST', `/api/content/${enc(id)}/editor/first/make`, { ai, ...(reader ? { reader } : {}), ...(takeIds ? { takeIds } : {}) }),
     // How a question of the first edit was listened to: counts only (api-editor-first.js).
     firstHeard: (id, counts) => api('POST', `/api/content/${enc(id)}/editor/first/heard`, counts),
     cleanup: (id, rev) => draft(id, 'cleanup')(rev),

@@ -4,6 +4,8 @@
 import './helpers.js';
 import test, { after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { settingsFor } from './helpers.js';
+import { aboutNow } from '../src/content/edit-propose/job.js';
 import { proposeEdits } from '../src/content/edit-propose/propose.js';
 import { TAKE_ID } from './edit-propose-fixture.js';
 import { GOOD, answer, counts, jobFixture, runArgs, SECRET_KEY } from './edit-propose-job-helpers.js';
@@ -61,8 +63,9 @@ test('the real call path: a rate-limit answer from the provider is "reached its 
 test('the real call path: a page that did not say who reads his words, or a take added since: nothing is sent', async () => {
   fakeNetwork(() => reply(answer(GOOD.pace)));
   const f = jobFixture();
-  for (const toldNow of [[], ['ast_another']]) {
-    await assert.rejects(proposeEdits(runArgs(f, { call: undefined }, { aiCall: undefined, toldNow })), (e) => e.code === 'words_not_told');
+  const about = aboutNow(f.db, settingsFor(f.db), f.contentId);
+  for (const [other, code] of [[{ told: false }, 'words_not_told'], [{ told: true, files: [] }, 'suggest_files_changed'], [{ told: true, files: about.files.map((file) => ({ ...file, rev: file.rev + 1 })) }, 'words_not_told']]) {
+    await assert.rejects(proposeEdits(runArgs(f, { call: undefined }, { aiCall: undefined, about: { ...about, ...other } })), (e) => e.code === code);
   }
   assert.equal(requests.length, 0);
 });

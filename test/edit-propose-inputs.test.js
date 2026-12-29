@@ -42,8 +42,8 @@ test('a take the project does not use is never read, whatever the caller passed'
 });
 
 test('words are capped at 3000 in all, and the cut is reported', () => {
-  const many = Array.from({ length: 12000 }, (_, k) => ({ text: `w${k}`, start: k * 0.1, end: k * 0.1 + 0.05 }));
-  const inputs = build({ ctx: makeCtx({ takes: { [TAKE_ID]: { words: many, limitS: 1300 } } }) });
+  const many = Array.from({ length: 12000 }, (_, k) => ({ text: `w${k}`, start: k * 0.005, end: k * 0.005 + 0.004 }));
+  const inputs = build({ ctx: makeCtx({ takes: { [TAKE_ID]: { words: many, limitS: 60 } } }) });
   assert.equal(inputs.takes[0].shown, MAX_WORDS);
   assert.equal(inputs.takes[0].total, 12000);
   assert.equal(inputs.takes[0].words.length, MAX_WORDS);
@@ -54,7 +54,7 @@ test('words are capped at 3000 in all, and the cut is reported', () => {
 test('cues are capped at 400, lines at 200, narration at 400 letters', () => {
   const cues = Array.from({ length: 1000 }, (_, i) => ({ start: i * 2, end: i * 2 + 1.5, text: `cue ${i}` }));
   const project = structuredClone(makeProject());
-  project.package.takePlan.lines = Array.from({ length: 500 }, (_, i) => ({ id: `x${i}`, sceneId: 'hook', text: 'a line', status: 'kept', why: 'x' }));
+  project.package.takePlan.lines = Array.from({ length: 500 }, (_, i) => ({ id: `x${i}`, sceneId: 'hook', text: 'a line', status: 'missing', why: 'x' }));
   project.package.scenes[0].narration = 'long '.repeat(200);
   const inputs = build({ project, ctx: makeCtx({ cues }) });
   assert.equal(inputs.cues.length, MAX_CUES);

@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../config.js';
 import { overAssetIds } from '../content/edit-inserts.js';
+import { holdsHisWords, saidPackage } from '../content/his-words.js';
 import { IntegrationError, MissingRequirementError, invalid } from '../core/errors.js';
 import { keywords, newId, nowIso, sha256File, truncate } from '../core/util.js';
 import { probe } from './ffmpeg.js';
@@ -166,9 +167,12 @@ export async function autoPickStock({ db, settings, apiKey, pkg, contentId, fetc
   const picks = {};
   // Pexels video ids already in this video (asset names are "pexels-<id>.mp4").
   const used = new Set(pkg.scenes.map((s) => (s.broll?.assetId ? db.get('SELECT original_name FROM assets WHERE id = ?', s.broll.assetId)?.original_name : null)).filter(Boolean).map((n) => n.replace(/^pexels-|\.mp4$/g, '')));
-  for (const scene of pkg.scenes) {
+  // A search goes out of this PC: never with a sentence of his that he left out. The title on a point of his recording is its first sentence as it was.
+  const said = saidPackage(db, contentId, pkg);
+  const ownWords = holdsHisWords(db, contentId);
+  for (const [i, scene] of pkg.scenes.entries()) {
     if (!AUTO_ROLES.has(scene.role) || scene.visual.type === 'media' || scene.broll) continue;
-    const query = sceneQuery(scene, pkg);
+    const query = sceneQuery({ ...said.scenes[i], ...(ownWords ? { visual: {} } : {}) }, pkg);
     if (!query) continue;
     const results = await searchStock({ apiKey, query, orientation: settings.stock.orientation, perPage: 8, fetchImpl });
     const choice = results.find((r) => !used.has(r.id) && r.duration >= 3);

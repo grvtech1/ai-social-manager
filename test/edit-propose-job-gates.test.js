@@ -9,7 +9,7 @@ import { LAPTOP_ONLY_JOBS, phoneBlocked } from '../src/web/phone.js';
 import { registerCore } from '../src/web/api-core.js';
 import { enqueue } from '../src/jobs/queue.js';
 import { createHandlers } from '../src/jobs/handlers.js';
-import { JOB_TYPE } from '../src/content/edit-propose/job.js';
+import { JOB_TYPE, aboutNow } from '../src/content/edit-propose/job.js';
 import { jobFixture, noGeminiKey } from './edit-propose-job-helpers.js';
 
 test('the flag is off by default, in the defaults file and in the schema', () => {
@@ -59,5 +59,5 @@ test('the job handler is registered; with the flag off it stops before any AI or
   assert.equal(f.db.get('SELECT COUNT(*) AS n FROM audit_log').n, before);
   settingsFor(f.db, { aiEdit: { proposals: true } });
   const noKey = createHandlers({ db: f.db, secrets: noGeminiKey, getSettings: () => settingsFor(f.db) })[JOB_TYPE];
-  await assert.rejects(noKey({ contentId: f.contentId, request: 'cut the slips in point 2' }, { log() {}, job: { id: 'job_x' } }), (e) => /Gemini key/.test(e.message) && Boolean(e.hint));
+  await assert.rejects(noKey({ contentId: f.contentId, request: 'cut the slips in point 2', about: aboutNow(f.db, settingsFor(f.db), f.contentId) }, { log() {}, job: { id: 'job_x' } }), (e) => /Gemini key/.test(e.message) && Boolean(e.hint));
 });

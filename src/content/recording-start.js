@@ -9,7 +9,9 @@ import { LOCKED, editablePackage } from './presenter-actions.js';
 import { finishedReelOf } from './finished-reel.js';
 import { isBeingMade } from './making.js';
 import { takesOf } from './takes-job.js';
-import { isHeard } from './takes-heard.js';
+import { isHeard, isLeftOut } from './takes-heard.js';
+import { isMarked } from './said-words.js';
+import { sameTakesCheck } from './his-words.js';
 import { fromAll, hasDraftSteps, isAppsEdit, RECORDING_NOTE } from './apps-edit.js';
 import { trimTakeWords } from './edit-drafts.js';
 import { BY_MODEL, BY_RULES, isFirstEdit, isRecordingOrigin, packageFromRecording, placeholderPackage, waitsForFirstEdit } from './recording-package.js';
@@ -74,8 +76,8 @@ const linesKey = (pkg) => canonicalJson({
 /** The takes with words good enough to cut on, oldest first. */
 export const heardTakes = (db, contentId) => takesOf(db, contentId).filter(isHeard);
 
-/** Every take with heard words, oldest first, each word on the trim's clock: what the first edit reads. */
-const allTakes = (db, contentId) => heardTakes(db, contentId).map((t) => ({ id: t.id, words: trimTakeWords(db, t) })).filter((t) => t.words.length);
+/** Every take with heard words that he did not leave out, oldest first, each word on the trim's clock: what the first edit reads. */
+const allTakes = (db, contentId) => heardTakes(db, contentId).filter((t) => !isLeftOut(t)).map((t) => ({ id: t.id, words: trimTakeWords(db, t) })).filter((t) => t.words.length);
 
 /**
  * Whether the lines may be made (again): over the placeholder (also when its own lines were looked for in his takes), or over the
@@ -149,6 +151,17 @@ export async function spellRecording({ db, secrets, settings, contentId, jobId =
   }
 }
 
+/** The sentences as the free AI may read them: without the words in a part he marked "do not use". Each keeps its place, also with nothing left. */
+function withoutMarked(db, contentId, takes, lines) {
+  const wordsOf = Object.fromEntries(takes.map((t) => [t.id, t.words]));
+  const marks = Object.fromEntries(heardTakes(db, contentId).map((t) => [t.id, t.meta.exclude]));
+  return lines.map((l) => {
+    const words = wordsOf[l.takeId].slice(l.firstWord, l.lastWord + 1);
+    const left = words.filter((w) => !isMarked(w, marks[l.takeId]));
+    return left.length === words.length ? l : { ...l, text: left.map((w) => w.text).join(' ') };
+  });
+}
+
 /**
  * What the free AI says each sentence of his takes means, asked before startRecordingEdit; null when the edit would not
  * use it (the setting, a version of his own) or no answer came. Never throws: the edit is then made by rules alone.
@@ -160,8 +173,10 @@ export async function meaningForRecording({ db, secrets, settings, contentId, jo
     const takes = allTakes(db, contentId);
     const fit = takes.length ? (await offThread('fitting', { pkg, takes }))?.result : null;
     if (!fit) return null;
-    const { lines, groups } = fit.edit;
-    return await ask({ db, secrets, settings, contentId, jobId, lines, groups, again, anew: again && pkg.takePlan?.by === BY_MODEL, log });
+    const check = sameTakesCheck(db, contentId);
+    const lines = withoutMarked(db, contentId, takes, fit.edit.lines);
+    if (!lines.some((l) => l.text)) return null;
+    return await ask({ db, secrets, settings, contentId, jobId, lines, check, groups: fit.edit.groups, again, anew: again && pkg.takePlan?.by === BY_MODEL, log });
   } catch (err) {
     log(`the free AI was not asked: ${truncate(String(err?.message ?? err), 200)}`, null, 'warn');
     return null;

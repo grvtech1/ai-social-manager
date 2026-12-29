@@ -4,7 +4,8 @@
 import { z } from 'zod';
 import { AppError, invalid } from '../../core/errors.js';
 import { enqueue } from '../../jobs/queue.js';
-import { heardFileIds } from '../his-words.js';
+import { getEditorDraft } from '../edit-drafts.js';
+import { assertSameReader, heardFiles, readerNow, sameFiles } from '../his-words.js';
 import { baseFacts } from './context.js';
 import { REQUEST_MAX, REQUEST_MIN, refusalFor } from './policy.js';
 
@@ -20,6 +21,7 @@ export const notEnabled = () => error('suggest_not_enabled', 'AI suggestions are
 export const refused = (reason) => error('suggest_refused', reason, 409, 'Nothing was changed. You can still edit by hand.');
 export const rateLimited = () => error('suggest_rate_limited', `You have asked for suggestions ${MAX_PER_HOUR} times in the last hour for this video`, 429, 'Wait a little, or edit by hand.');
 export const stale = () => error('suggest_stale', 'The video changed since this suggestion: ask again', 409, 'Nothing was changed. Press Suggest edits again.');
+export const filesChanged = () => error('suggest_files_changed', 'The files of this video have changed since you asked', 409, 'Nothing was sent. See who reads your words, then ask again.');
 export const used = () => error('suggest_used', 'This suggestion was already used or skipped', 409, 'Nothing was changed. Press Suggest edits again for new ones.');
 export const unreadable = () => error('suggest_unreadable', 'This suggestion cannot be read: ask again', 409, 'Nothing was changed. Press Suggest edits again.');
 export const notReady = () => error('suggest_not_ready', 'This suggestion is not ready yet', 409, 'Wait for it to finish.');
@@ -35,11 +37,12 @@ export function assertEnabled(settings) {
 const LENGTH = `Write what to change in ${REQUEST_MIN}-${REQUEST_MAX} letters`;
 const ATTEMPT = 'Try again must be a whole number from 1 to 20';
 const requestText = z.string(LENGTH).transform((t) => t.replace(/\s+/g, ' ').trim()).pipe(z.string().min(REQUEST_MIN, LENGTH).max(REQUEST_MAX, LENGTH));
-/** What the client may send to ask: his request, the "try again" count and who the page said reads his words, nothing else. */
+/** What the client may send to ask: his request, the "try again" count, and who the page said reads the words of which files, nothing else. */
 export const proposeBody = z.object({
   request: requestText,
   attempt: z.number(ATTEMPT).int(ATTEMPT).min(1, ATTEMPT).max(20, ATTEMPT).default(1),
   reader: z.enum(['google', 'here']).optional(),
+  files: z.array(z.string().max(80)).max(200).optional(),
 }).strict();
 
 /** `body` checked by `schema`; a plain 422 message, never zod's own wording. */
@@ -64,14 +67,22 @@ export function fitResult(result, max = MAX_RESULT_BYTES) {
   return fitted;
 }
 
+/** What a press now is about: the draft as it is, who reads the words, and the files with words ({ id, rev }). proposeEdits goes on for nothing else. */
+export function aboutNow(db, settings, contentId) {
+  const { baseVersionId, rev: draftRev } = getEditorDraft(db, contentId);
+  return { baseVersionId, draftRev, reader: readerNow(settings), files: heardFiles(db, contentId) };
+}
+
 /**
  * Queue a propose job for the video: refused when the switch is off, the version is a baked reel or the route is billed, a
  * running one is handed back as it is, and at most MAX_PER_HOUR requests an hour. { jobId, status, alreadyRunning }.
+ * The job keeps what the press was about. `told`: the page named that reader and exactly those files, so this one press is a yes for them.
  */
-export function requestProposal(db, settings, contentId, { request, attempt, reader = null }) {
+export function requestProposal(db, settings, contentId, { request, attempt, reader = null, files: shown = null }) {
   assertEnabled(settings);
   const why = refusalFor(baseFacts(db, settings, contentId));
   if (why) throw refused(why);
+  assertSameReader(settings, reader);
   return db.tx(() => {
     const key = jobKey(contentId);
     // By job type and video from the payload, not by the key alone: a job that lost its key (a newer job took it) still counts.
@@ -81,7 +92,9 @@ export function requestProposal(db, settings, contentId, { request, attempt, rea
     // Created OR started in the last hour: a job that was run again later keeps its old created_at.
     const { n } = db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = ? AND json_extract(payload_json, '$.contentId') = ? AND (created_at > ? OR started_at > ?)", JOB_TYPE, contentId, since, since);
     if (n >= MAX_PER_HOUR) throw rateLimited();
-    const job = enqueue(db, { type: JOB_TYPE, payload: { contentId, request, attempt, ...(reader === 'google' ? { toldNow: heardFileIds(db, contentId) } : {}) }, idempotencyKey: key, allowRepeat: true, maxAttempts: 1 });
+    const about = { ...aboutNow(db, settings, contentId), told: Boolean(reader && shown) };
+    if (shown && !sameFiles(shown, about.files.map((f) => f.id))) throw filesChanged();
+    const job = enqueue(db, { type: JOB_TYPE, payload: { contentId, request, attempt, about }, idempotencyKey: key, allowRepeat: true, maxAttempts: 1 });
     return { jobId: job.id, status: job.status, alreadyRunning: false };
   });
 }

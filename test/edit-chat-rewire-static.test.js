@@ -51,20 +51,24 @@ test('FLAG OFF IDENTITY: edit-chat.js differs from the code before this phase by
   assert.deepEqual(now.filter((line) => !was.includes(line)), [
     "import { assertUnchanged, editablePackage, noteChange, samePlan, saveAndRender } from './presenter-actions.js';",
     "import { chatToDraft } from './edit-chat-draft.js';",
-    "import { assertSameWords, saidPackage } from './his-words.js';",
+    "import { assertSameReader, assertSameWords, saidPackage, sameTakesCheck } from './his-words.js';",
     '  if (samePlan(pkg, next)) return { changed, errors, saved: { unchanged: true } };', // Picture plan: a chat request that changes nothing takes back no approval
-    'export async function chatChange({ db, secrets, settings, contentId, versionId = null, text, jobId = null, log = () => {}, call = structuredCall, capture = capturePageAsset, listModels }) {',
+    'export async function chatChange({ db, secrets, settings, contentId, versionId = null, reader = null, text, jobId = null, log = () => {}, call = structuredCall, capture = capturePageAsset, listModels }) {',
+    '  assertSameWords(db, contentId, versionId);',
     '  // R5 P4: with the switch on, the request goes into the editor draft or becomes a proposal: no version, no render (edit-chat-draft.js).',
-    '  if (settings.aiEdit?.proposals === true) return chatToDraft({ db, settings, contentId, request, parseRequest });',
-    '  assertSameWords(pkg, startVersion, versionId);',
+    '  if (settings.aiEdit?.proposals === true) return chatToDraft({ db, settings, contentId, request, reader, parseRequest });',
+    '    assertSameReader(settings, reader);',
+    '    const sameTakes = sameTakesCheck(db, contentId);',
     '    const { system, user } = chatPrompts(saidPackage(db, contentId, pkg), request);',
+    "    const res = await call({ db, secrets, settings: ai.settings, task: 'edit_chat', system, user, schema: opsSchema, schemaName: 'edit-chat.v1', jobId, contentId, check: () => { assertSameWords(db, contentId, startVersion); sameTakes(); } });",
   ]);
   assert.deepEqual(was.filter((line) => !now.includes(line)), [
     "import { assertUnchanged, editablePackage, noteChange, saveAndRender } from './presenter-actions.js';",
     'export async function chatChange({ db, secrets, settings, contentId, text, jobId = null, log = () => {}, call = structuredCall, capture = capturePageAsset, listModels }) {',
     '    const { system, user } = chatPrompts(pkg, request);',
+    "    const res = await call({ db, secrets, settings: ai.settings, task: 'edit_chat', system, user, schema: opsSchema, schemaName: 'edit-chat.v1', jobId, contentId });",
   ], 'only the import line of the old file changed');
-  assert.equal(now.length, was.length + 6, 'six lines added, none moved out');
+  assert.equal(now.length, was.length + 8, 'eight lines added, none moved out');
   const branch = now.findIndex((l) => l.includes('chatToDraft({'));
   const guard = now.findIndex((l) => l.includes('request.length < 3'));
   const firstWork = now.findIndex((l, i) => i > guard && l.includes('editablePackage(db, contentId)') && l.includes('const pkg'));

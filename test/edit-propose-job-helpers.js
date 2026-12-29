@@ -9,7 +9,7 @@ import { addVersion, createContentItem } from '../src/content/store.js';
 import { getEditorDraft } from '../src/content/edit-drafts.js';
 import { paths } from '../src/config.js';
 import { applyEditorCommand } from '../src/content/edit-project.js';
-import { JOB_TYPE } from '../src/content/edit-propose/job.js';
+import { JOB_TYPE, aboutNow } from '../src/content/edit-propose/job.js';
 import { proposeEdits } from '../src/content/edit-propose/propose.js';
 import { claimNext, complete, enqueue } from '../src/jobs/queue.js';
 import { nowIso } from '../src/core/util.js';
@@ -69,7 +69,7 @@ export function failingAi(error) {
 }
 
 /** The arguments of a propose job for fixture `f`. */
-export const runArgs = (f, ai, extra = {}) => ({ db: f.db, secrets: f.secrets, settings: settingsFor(f.db), contentId: f.contentId, request: 'cut the slips in point 2 and fix caption spelling', jobId: 'job_test', aiCall: ai.call, ...extra });
+export const runArgs = (f, ai, extra = {}) => ({ db: f.db, secrets: f.secrets, settings: settingsFor(f.db), contentId: f.contentId, about: { ...aboutNow(f.db, extra.settings ?? settingsFor(f.db), f.contentId), told: true }, request: 'cut the slips in point 2 and fix caption spelling', jobId: 'job_test', aiCall: ai.call, ...extra });
 
 /**
  * A finished propose job for fixture `f`, made the way the worker makes one: queued, claimed, run with a fake AI that answers

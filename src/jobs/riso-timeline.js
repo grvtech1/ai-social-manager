@@ -16,12 +16,26 @@ import { getActivePack } from '../riso/engine/pack.js';
 import { buildTimeline } from '../riso/timeline/build.js';
 import { localTools } from '../core/local-tools.js';
 import { paths } from '../config.js';
-import { AppError } from '../core/errors.js';
+import { assertNotHisWords, assertSameWords } from '../content/his-words.js';
+import { AppError, conflict } from '../core/errors.js';
 import { stripAbsPaths } from '../core/strip-paths.js';
 
 /** Resolve the absolute path to the reel folder. Opts._reelsRoot overrides in tests. */
 function reelDir(episode, reelsRoot) {
   return path.join(reelsRoot, episode.reel_rel);
+}
+
+/**
+ * The video a script-made reel is about, and the check that it is still that edit. A reel that does not name them asks no AI. Nor does one of his
+ * recording: it gets no AI voice (assertNotHisReel), and the text in an older folder may still hold what he left out.
+ */
+function madeFrom(db, reel) {
+  const { contentId, versionId } = readManifest(reel) ?? {};
+  const owner = db.get('SELECT content_id AS id FROM content_versions WHERE id = ?', versionId ?? '')?.id;
+  if (!owner || owner !== contentId) throw conflict('This reel does not say which video it was made from. Make it again from the video.');
+  const check = () => { assertNotHisWords(db, contentId); assertSameWords(db, contentId, versionId); };
+  check();
+  return { contentId, check };
 }
 
 /**
@@ -86,7 +100,7 @@ export async function risoTimelineJob(payload, ctx, opts = {}) {
   const onTimeline = isScriptMade(reel)
     ? (stageDir) => redrawOnVoice({
       reelDir: reel, keep: redrawn, stageDir, engine: { dir: engineDir, sha: engineSha }, series: settings.brand.name, signal, log,
-      call: opts._call ?? ((args) => structuredCall({ db, secrets, settings: freeAi(settings), task: 'riso_from_content', contentId: readManifest(reel).contentId, ...args })),
+      call: opts._call ?? ((args) => structuredCall({ db, secrets, settings: freeAi(settings), task: 'riso_from_content', ...madeFrom(db, reel), ...args })),
     })
     : undefined;
 

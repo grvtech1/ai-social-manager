@@ -33,7 +33,7 @@ export function createOffer({ make, state, draw, signal, timers = globalThis }) 
       making = true; error = ''; note = '';
       draw();
       try {
-        const { job } = await make.start(ai && offer.ai !== 'none', offer.ai);
+        const { job } = await make.start(ai && offer.ai !== 'none', offer.ai, offer.takeIds);
         await follow(job.id);
       } catch (err) {
         error = !Number.isInteger(err?.status) ? F.makeUnknown : (err.status < 500 && err.message) || F.makeFailed; // no status: the answer was lost

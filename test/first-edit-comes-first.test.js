@@ -8,6 +8,7 @@ import { createRouter } from '../src/web/http.js';
 import { registerTakes } from '../src/web/api-takes.js';
 import { registerEditorFirst } from '../src/web/api-editor-first.js';
 import { createHandlers } from '../src/jobs/handlers.js';
+import { takesWithWords } from '../src/content/his-words.js';
 import { addVersion, currentVersion } from '../src/content/store.js';
 import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { planJoins } from '../src/content/takes-job.js';
@@ -100,12 +101,13 @@ test('the next hearing gets it out too, without a press', async (t) => {
 
 test('words found before, and no edit made of them: the same offer', async () => {
   const v = filmed();
-  assert.deepEqual(await firstEditOf(v), { ready: false, making: null }, 'no file, no words');
+  assert.deepEqual(await firstEditOf(v), { ready: false, takeIds: [], making: null }, 'no file, no words');
   assert.equal(firstEditOffer(v.db, v.contentId), null);
   heard(v, 'a.mp4', ...SAID);
   heard(v, 'b.mp4', ...MORE);
   assert.deepEqual(firstEditOffer(v.db, v.contentId), { takes: 2, first: true });
-  assert.deepEqual(await firstEditOf(v), { ready: true, making: null });
+  assert.deepEqual(await firstEditOf(v), { ready: true, takeIds: takesWithWords(v.db, v.contentId), making: null });
+  assert.equal(takesWithWords(v.db, v.contentId).length, 2);
 });
 
 test('the page hears that it was not made, and why; who reads the words is the one who would', async () => {
@@ -114,7 +116,7 @@ test('the page hears that it was not made, and why; who reads the words is the o
   const { job } = await call(v, 'POST', '/editor/first/make', { ai: true });
   v.db.run("UPDATE jobs SET status = 'failed', last_error = 'made up' WHERE id = ?", job.id);
   const got = await call(v, 'GET', '/takes');
-  assert.deepEqual([got.firstEdit, got.reader], [{ ready: true, making: { status: 'failed', error: 'made up' } }, 'here']);
+  assert.deepEqual([got.firstEdit, got.reader], [{ ready: true, takeIds: takesWithWords(v.db, v.contentId), making: { status: 'failed', error: 'made up' } }, 'here']);
 });
 
 test('work of his is never replaced', async () => {

@@ -5,6 +5,7 @@
 import { comparePlan, runCompareCalls } from '../ai/compare.js';
 import { assertPickable, createRun, decideRun, failRun, getRun, markRunning, runView, saveRunResults, setRunJob } from '../ai/compare-store.js';
 import { enqueue } from './queue.js';
+import { assertNotHisWords } from '../content/his-words.js';
 import { conflict, invalid } from '../core/errors.js';
 import { applyScriptPick, scriptCandidate, scriptCompareInputs, scriptPlanInputs } from '../scripting/compare-script.js';
 import { applyIdeaPick, ideaCandidate, ideaCompareInputs, ideaPlanInputs } from '../research/compare-ideas.js';
@@ -31,6 +32,7 @@ function adapterFor(task) {
 export function comparePlanFor({ db, secrets, settings, task, contentId = null, target = null }) {
   const adapter = adapterFor(task);
   if (adapter.needsContent && !contentId) throw invalid('Which video? (contentId required)');
+  if (adapter.needsContent) assertNotHisWords(db, contentId); // several AIs would read what he said, and rewrite it
   const pre = adapter.plan({ db, settings, contentId, target });
   return {
     ...comparePlan({ settings, secrets, task, privacyClass: pre.privacyClass, extraCalls: pre.extraCalls, db }),
@@ -77,6 +79,7 @@ export async function runCompareJob({ db, secrets, settings, runId, log = () => 
   const adapter = adapterFor(run.task);
   markRunning(db, runId);
   try {
+    if (adapter.needsContent) assertNotHisWords(db, run.content_id); // he may have recorded since he asked
     const inputs = await adapter.inputs({ db, secrets, settings, contentId: run.content_id, context: run.context, log, jobId });
     const { entries, privacyClass, skipped } = await runCompareCalls({
       db, secrets, settings, task: run.task, system: inputs.system, user: inputs.user, schema: inputs.schema, schemaName: inputs.schemaName,

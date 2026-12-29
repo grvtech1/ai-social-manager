@@ -1,0 +1,90 @@
+// What the tests about "who may read the words of his recording" share (test/words-permission*.test.js): a recording with two heard files, its
+// routes and jobs as the app runs them, and a network that only counts what goes out. Made-up words, no model, no key, no real AI.
+import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+import { HERE, addFile, filmed } from './heard-here-helpers.js';
+import { take } from './first-edit-helpers.js';
+import { createRouter, fail } from '../src/web/http.js';
+import { registerTakes } from '../src/web/api-takes.js';
+import { registerEditorFirst } from '../src/web/api-editor-first.js';
+import { registerEditorPropose } from '../src/web/api-editor-propose.js';
+import { registerStoryboard } from '../src/web/api-storyboard.js';
+import { createHandlers } from '../src/jobs/handlers.js';
+import { addVersion, currentVersion } from '../src/content/store.js';
+import { parseJson } from '../src/core/util.js';
+
+export const GOOGLE = 'generativelanguage.googleapis.com';
+export const KEYS = { has: (n) => ['gemini_api_key', 'groq_api_key', 'openrouter_api_key', 'anthropic_api_key'].includes(n), get: async () => 'made-up' };
+export const words = (...lines) => ({ source: 'Whisper', method: 'asr', clock: 'file', words: take('t', lines).words });
+export const FIRST = words('aaj dukaan ke ek kaam ki baat', 'dukaan ka invoice printer se nikalta hai');
+export const SECOND = words('mera secret bhaav kisi ko mat batana', 'dukaan mein grahak ko paisa wapas turant milta');
+
+/** A recording with two heard files; `told`: who he was told reads the words of each (undefined: nothing kept). */
+export function video(...told) {
+  const v = filmed(HERE);
+  v.ids = [FIRST, SECOND].map((transcript, i) => addFile(v, `${i}.mp4`, { transcript, ...(told[i] ? { toldReader: told[i] } : {}) }));
+  return v;
+}
+
+export const handlersOf = (v, settings = v.settings) => createHandlers({ db: v.db, secrets: KEYS, getSettings: () => settings, _transcribe: async () => ({ where: 'kaggle', takes: 2 }) });
+export const CTX = { log: () => {}, heartbeat: () => {}, signal: null, job: { id: 'job_t' } };
+
+/** What went out while `work` ran: [{ host, query, body }]. `answer(n)` may give the nth answer, or do something at that moment; else a 400. */
+export async function sentBy(t, work, answer = () => null) {
+  const sent = [];
+  const net = t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const at = new URL(String(url));
+    sent.push({ host: at.host, query: at.searchParams.get('query'), body: String(init?.body ?? '') });
+    return answer(sent.length) ?? new Response('{"error":{"message":"made up"}}', { status: 400 });
+  });
+  let error = null;
+  let result = null;
+  try { result = await work(); } catch (err) { error = err; } finally { net.mock.restore(); }
+  return { sent, error, result };
+}
+export const job = (t, v, type, payload = {}, settings = v.settings, answer = undefined) => sentBy(t, () => handlersOf(v, settings)[type]({ contentId: v.contentId, ...payload }, CTX), answer);
+
+export async function call(v, method, url, body) {
+  const router = createRouter();
+  const ctx = { db: v.db, secrets: KEYS, getSettings: () => v.settings };
+  for (const register of [registerTakes, registerEditorFirst, registerEditorPropose, registerStoryboard]) register(router, ctx);
+  const { handler, params } = router.match(method, url);
+  const reply = {};
+  const res = { writeHead(status) { reply.status = status; }, end(text) { const got = JSON.parse(text); reply.data = got.data; reply.error = got.error; } };
+  const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]);
+  try { await handler(req, res, params, new URL(url, 'http://127.0.0.1')); } catch (err) { fail(res, err); }
+  return reply;
+}
+
+/** The newest job of a type, run by the app's own handler with exactly what its press queued. */
+export function queued(t, v, type, settings = v.settings, answer = undefined) {
+  const row = v.db.get('SELECT payload_json FROM jobs WHERE type = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', type);
+  assert.ok(row, `a ${type} job is queued`);
+  return sentBy(t, () => handlersOf(v, settings)[type](parseJson(row.payload_json), CTX), answer);
+}
+
+export const kept = (v) => v.ids.map((id) => parseJson(v.db.get('SELECT meta_json FROM assets WHERE id = ?', id).meta_json).toldReader);
+export const label = (v, id, reader) => v.db.run('UPDATE assets SET meta_json = json_set(meta_json, \'$.toldReader\', ?) WHERE id = ?', reader, id);
+
+/** The same with its first edit made by rules, whatever the takes say afterwards. */
+export async function edited(t, ...told) {
+  const v = video('none', 'none');
+  const { error } = await job(t, v, 'takes.transcribe');
+  assert.equal(error, null);
+  assert.ok(currentVersion(v.db, v.contentId).package.takePlan);
+  v.ids.forEach((id, i) => (told[i] ? label(v, id, told[i]) : v.db.run('UPDATE assets SET meta_json = json_remove(meta_json, \'$.toldReader\') WHERE id = ?', id)));
+  return v;
+}
+
+export const hostsOf = (sent) => [...new Set(sent.map((s) => s.host))];
+/** A new version of the video, made from its newest one. */
+export function newVersion(v, change, note = 'changed') {
+  const { package: pkg } = currentVersion(v.db, v.contentId);
+  return addVersion(v.db, v.contentId, change(pkg), { createdBy: 'owner', note, actor: 'owner' });
+}
+/** A version whose own record says that Gemini wrote it, on top of his recording. */
+export const otherOrigin = (v) => newVersion(v, (pkg) => ({ ...pkg, generation: { ...pkg.generation, method: 'ai', provider: 'gemini' } }));
+/** Free AI only, nothing from the cache. */
+export const freeOnly = (settings) => ({ ...settings, ai: { ...settings.ai, provider: 'template', freeFallbacks: true, cacheResponses: false } });
+/** The suggestions of the Edit screen switched on. */
+export const withSuggestions = (v, ai = 'free') => { v.settings = { ...freeOnly(v.settings), aiEdit: { ...v.settings.aiEdit, proposals: true, ai } }; return v; };

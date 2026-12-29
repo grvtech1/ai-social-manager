@@ -87,20 +87,20 @@ function takesToDraft(ctx, takes) {
 }
 
 /** A request the rules cannot read: the P3b propose job (a running one is handed back). Nothing is changed. */
-function proposalInstead({ db, settings, contentId, request }) {
-  const queued = requestProposal(db, settings, contentId, { request, attempt: 1 });
+function proposalInstead({ db, settings, contentId, request, reader }) {
+  const queued = requestProposal(db, settings, contentId, { request, attempt: 1, reader });
   if (!queued.alreadyRunning) record(db, contentId, request, 'ai', { ops: [], changed: 0, errors: 0, proposed: true });
   const reply = queued.alreadyRunning ? `Suggestions are already being prepared. ${WHERE}` : `Preparing suggestions. ${WHERE} Nothing changes until you tick the ones you want.`;
   return said('ai', reply, { proposal: queued });
 }
 
 /**
- * Job 'content.edit_chat' with the switch on. `parseRequest` is edit-chat.js's own rules reader (passed in, so the two files do not
+ * Job 'content.edit_chat' with the switch on. `reader`: who read his words when he asked. `parseRequest` is edit-chat.js's own rules reader (passed in, so the two files do not
  * import each other). Returns { by, reply, changed: [point numbers], errors, draftRev?, proposal? }. Throws plain errors: a live video,
  * a baked reel (P3 reason), the billed route for a proposal (P3 reason), a draft older than the saved version, a draft that moved
  * on, an unreadable draft.
  */
-export function chatToDraft({ db, settings, contentId, request, parseRequest }) {
+export function chatToDraft({ db, settings, contentId, request, reader = null, parseRequest }) {
   editablePackage(db, contentId, { draft: true }); // a live video is refused, as the chat always did
   // The rules cost no AI: here only what the version is (a baked reel) is checked; the billed route is refused by requestProposal.
   const { aiMode: _billed, ...origin } = baseFacts(db, settings, contentId);
@@ -108,7 +108,7 @@ export function chatToDraft({ db, settings, contentId, request, parseRequest }) 
   if (why) throw refused(why);
   const draft = getEditorDraft(db, contentId);
   if (draft.stale) throw conflict('A newer saved version is available', 'Reset the draft to the newest version, then ask again.');
-  const ctx = { db, settings, contentId, request, draft };
+  const ctx = { db, settings, contentId, request, reader, draft };
   const pkg = draft.project.package;
   const takes = parseTakesRequest(request, pkg, takesNow(pkg, settings));
   if (takes) return takesToDraft(ctx, takes);

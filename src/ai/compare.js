@@ -138,7 +138,7 @@ async function askOne(candidate, label, args, now) {
     const answer = await askOneLeg(candidate.id, { ...args, operation: `${args.task} (compare)` });
     return { label, provider: candidate.id, model: answer.model ?? candidate.model, outcome: 'ok', jsonStatus: answer.jsonRepaired ? 'repaired' : 'clean', ms: took(), data: answer.data, error: null };
   } catch (err) {
-    if (err?.code === 'egress_blocked') throw err; // a privacy refusal is never shown as a provider's failure
+    if (['egress_blocked', 'words_not_told', 'conflict'].includes(err?.code)) throw err; // a privacy refusal is never shown as a provider's failure
     const busy = err?.code === 'ai_leg_busy';
     return { label, provider: candidate.id, model: candidate.model, outcome: busy ? 'busy' : 'failed', jsonStatus: err?.code === 'ai_bad_output' ? 'failed' : null, ms: took(), data: null, error: compareError(err) };
   }

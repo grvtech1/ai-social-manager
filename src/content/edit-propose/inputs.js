@@ -3,7 +3,7 @@
 // travel. Free text (script, words, captions, request) goes through `scrub`. There is no image input of any kind.
 import { invalid } from '../../core/errors.js';
 import { RECORDING_LIMITS, isRecordingOrigin } from '../edit-project.js';
-import { isSaidIn, narrationOf, saidLines } from '../said-words.js';
+import { narrationOf, sureSpeech } from '../said-words.js';
 import { aliasOf, aliasesFor } from './aliases.js';
 import { MAX_CUES, MAX_LINES, MAX_POINTS, MAX_WORDS, REQUEST_MAX, REQUEST_MIN, movesAllowed, refusalFor } from './policy.js';
 import { scrub } from './text.js';
@@ -58,13 +58,7 @@ export function shownCues(ctx) {
   return shown.every(isCue) ? shown : [];
 }
 
-/** What his recording's video still says: { lines, isSaid(takeId) }. Null for a video from a script: its lines are the script, which the model may put back. */
-function saidOf(pkg, ctx) {
-  if (!isRecordingOrigin(pkg) || !Array.isArray(pkg.takePlan?.lines)) return null;
-  return { lines: saidLines(pkg.takePlan, (id) => ctx?.takes?.[id]?.words ?? null), isSaid: (takeId) => isSaidIn(pkg.takePlan, takeId) };
-}
-
-function pointsOf(pkg, aliases, said) {
+function pointsOf(pkg, aliases, said, spoken) {
   const windows = Array.isArray(pkg.takePlan?.points) ? pkg.takePlan.points : [];
   return pkg.scenes.slice(0, MAX_POINTS).flatMap((scene, sceneIndex) => {
     const alias = aliasOf(aliases, 'scene', scene?.id);
@@ -72,7 +66,7 @@ function pointsOf(pkg, aliases, said) {
     const win = windows.find((w) => w?.sceneId === scene.id);
     const take = aliasOf(aliases, 'take', win?.takeId);
     const layout = scene.shot === 'cutaway' ? 'cutaway' : scene.layout === 'split' ? 'split' : 'face';
-    return [{ alias, sceneIndex, role: ROLES.includes(scene.role) ? scene.role : 'unknown', layout, narration: scrub(said ? narrationOf(said.lines, scene.id) : scene.narration, isRecordingOrigin(pkg) ? RECORDING_LIMITS.narration : NARRATION_MAX), ...(take && finite(win.start) && finite(win.end) ? { take, from: round2(win.start), to: round2(win.end) } : {}) }];
+    return [{ alias, sceneIndex, role: ROLES.includes(scene.role) ? scene.role : 'unknown', layout, narration: scrub(spoken ? narrationOf(said.lines, scene.id) : scene.narration, isRecordingOrigin(pkg) ? RECORDING_LIMITS.narration : NARRATION_MAX), ...(take && finite(win.start) && finite(win.end) ? { take, from: round2(win.start), to: round2(win.end) } : {}) }];
   });
 }
 
@@ -116,19 +110,19 @@ export function buildInputs(project, ctx, request) {
   if (!Array.isArray(pkg?.scenes) || pkg.scenes.length === 0) throw invalid('The project could not be read');
   const text = requestText(request);
   const takes = visibleTakes(project, ctx);
+  const spoken = ctx?.spoken === true || isRecordingOrigin(pkg);
   const aliases = aliasesFor(project, takes.map((t) => t.id));
   const cues = shownCues(ctx);
-  const said = saidOf(pkg, ctx);
-  const wordsOf = (t) => {
-    const isSaid = said?.isSaid(t.id) ?? (() => true);
-    return t.words.flatMap((w, i) => (isSaid(w, i) ? [{ i, text: scrub(w.text, WORD_MAX), start: round2(w.start), end: round2(w.end) }] : [])); // each keeps its own number
-  };
+  const said = sureSpeech(pkg, isObject(ctx?.takes) ? ctx.takes : {}, { spoken });
+  // A caption of an older render, or typed by hand, may still show what he took out: it is told only when the video says it.
+  const shows = (c) => !said || said.shows(c.text) || (said.untouched && ctx.captionSource !== 'stale-render') || Boolean(said.lines?.find((l) => l.id === c.lineId)?.whole);
+  const wordsOf = (t) => t.words.flatMap((w, i) => (said?.keeps(t.id, i) ? [{ i, text: scrub(w.text, WORD_MAX), start: round2(w.start), end: round2(w.end) }] : [])); // each keeps its own number
   return deepFreeze({
     request: text,
-    points: pointsOf(pkg, aliases, said),
+    points: pointsOf(pkg, aliases, said, spoken && Boolean(said?.lines)),
     lines: linesOf(pkg, aliases, said),
     takes: takes.map((t) => { const words = wordsOf(t); return { alias: aliasOf(aliases, 'take', t.id), total: t.total, shown: words.length, words }; }),
-    cues: cues.map((c, i) => ({ i, startMs: Math.round(c.start * 1000), endMs: Math.round(c.end * 1000), text: scrub(c.text, NARRATION_MAX) })),
+    cues: cues.flatMap((c, i) => (shows(c) ? [{ i, startMs: Math.round(c.start * 1000), endMs: Math.round(c.end * 1000), text: scrub(c.text, NARRATION_MAX) }] : [])), // each keeps its own number
     state: stateOf(pkg),
     moveAllowed: movesAllowed(ctx),
     truncated: { words: takes.some((t) => t.shown < t.total), cues: Array.isArray(ctx?.cues) && ctx.cues.length > cues.length, lines: Array.isArray(pkg.takePlan?.lines) && pkg.takePlan.lines.length > MAX_LINES },

@@ -8,7 +8,9 @@ import { createRouter } from '../src/web/http.js';
 import { registerEditorPropose } from '../src/web/api-editor-propose.js';
 import { getEditorDraft } from '../src/content/edit-drafts.js';
 import { sameProject } from '../src/content/edit-project.js';
+import { aboutNow } from '../src/content/edit-propose/job.js';
 import { proposeEdits } from '../src/content/edit-propose/propose.js';
+import { TAKE_ID } from './edit-propose-fixture.js';
 import { claimNext, complete, getJob } from '../src/jobs/queue.js';
 import { GOOD, answer, applyByHand, callRoute, counts, jobFixture, mockAi, noGeminiKey, runArgs } from './edit-propose-job-helpers.js';
 
@@ -62,7 +64,7 @@ test('asking queues ONE job with only what the client may send; the AI is not ca
   assert.equal(out.data.alreadyRunning, false);
   const [job] = jobs();
   assert.equal(job.id, out.data.jobId);
-  assert.deepEqual(JSON.parse(job.payload_json), { contentId: f.contentId, request: REQUEST, attempt: 1 });
+  assert.deepEqual(JSON.parse(job.payload_json), { contentId: f.contentId, request: REQUEST, attempt: 1, about: { ...aboutNow(f.db, settingsFor(f.db), f.contentId), told: false } });
   assert.equal(job.max_attempts, 1);
   assert.equal(job.idempotency_key, `edit-propose:${f.contentId}`);
   assert.deepEqual({ ...counts(f.db, f.contentId), otherJobs: 0 }, { ...before, otherJobs: 0 });
@@ -88,7 +90,7 @@ test('request and attempt are checked at the boundary: 3-400 letters, attempt 1-
   assert.equal(jobs().length, 0);
   const ok = await call('POST', '/propose', { request: '  cut   the\n slips ', attempt: 4 });
   assert.equal(ok.status, 202);
-  assert.deepEqual(JSON.parse(jobs()[0].payload_json), { contentId: f.contentId, request: 'cut the slips', attempt: 4 });
+  assert.deepEqual(JSON.parse(jobs()[0].payload_json), { contentId: f.contentId, request: 'cut the slips', attempt: 4, about: { ...aboutNow(f.db, settingsFor(f.db), f.contentId), told: false } });
 });
 
 test('the billed "main" route and baked reels are refused before a job is queued, with their plain sentences', async () => {
@@ -156,7 +158,7 @@ test('a video without a saved script gets a plain refusal, not a crash', async (
 
 test('the whole flow: ask, the worker runs it, read it, tick two, use them, read it again; then Undo', async () => {
   const { f, call } = setup();
-  assert.deepEqual((await call('GET', '/proposal')).data, { status: 'none', reader: 'google', canWrite: true });
+  assert.deepEqual((await call('GET', '/proposal')).data, { status: 'none', reader: 'google', files: [TAKE_ID], canWrite: true });
   const asked = await call('POST', '/propose', { request: REQUEST });
   assert.equal((await call('GET', '/proposal')).data.status, 'queued');
   const base = getEditorDraft(f.db, f.contentId);

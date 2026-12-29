@@ -97,8 +97,8 @@ describe('v5 Edit: Ask for changes, in the browser', { skip }, () => {
     const db = openDatabase(path.join(paths.data, 'app.db'));
     try {
       const job = claimNext(db, 'test-worker', 60_000, new Date(), { types: [JOB_TYPE] });
-      const { contentId, request, attempt } = job.payload;
-      complete(db, job.id, await proposeEdits({ db, secrets: fakeSecrets, settings: settingsFor(db), contentId, request, attempt, jobId: job.id, aiCall: mockAi(answer(...items)).call }));
+      const { contentId, request, attempt, about } = job.payload;
+      complete(db, job.id, await proposeEdits({ db, secrets: fakeSecrets, settings: settingsFor(db), contentId, request, attempt, about, jobId: job.id, aiCall: mockAi(answer(...items)).call }));
       return request;
     } finally { db.close(); }
   };

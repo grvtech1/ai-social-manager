@@ -102,7 +102,7 @@ export function checkSpelling(raw, sentences, { typed = [] } = {}) {
 
 
 /** What the free AI proposes for these sentences, checked: { take, ask }; null when it was not asked or did not answer. Never throws. */
-export async function askSpelling({ db, secrets, settings, contentId = null, jobId = null, sentences, typed = [], log = () => {}, aiCall = structuredCall, timeoutMs = TIMEOUT_MS }) {
+export async function askSpelling({ db, secrets, settings, contentId = null, jobId = null, sentences, typed = [], check = null, log = () => {}, aiCall = structuredCall, timeoutMs = TIMEOUT_MS }) {
   try {
     const some = sentences.slice(0, MAX_SENTENCES);
     const ai = await editAiSettings({ settings, secrets });
@@ -110,7 +110,7 @@ export async function askSpelling({ db, secrets, settings, contentId = null, job
     const key = sha256(canonicalJson({ rules: RULES_VERSION, model: ai.model ?? ai.source, words: some, typed }));
     const stored = db.get('SELECT response_json FROM ai_cache WHERE key = ?', key);
     if (stored) return checkSpelling(parseJson(stored.response_json, null), some, { typed });
-    const request = aiCall({ db, secrets, settings: ai.settings, task: 'first_edit', ...spellingPrompt(some, typed), schema: answerSchema, schemaName: 'heard-spelling.v1', jobId, contentId });
+    const request = aiCall({ db, secrets, settings: ai.settings, task: 'first_edit', ...spellingPrompt(some, typed), schema: answerSchema, schemaName: 'heard-spelling.v1', jobId, contentId, check });
     const res = await within(timeoutMs, request);
     db.run('INSERT OR REPLACE INTO ai_cache (key, provider, model, response_json, created_at) VALUES (?, ?, ?, ?, ?)', key, 'heard-spelling', ai.model, JSON.stringify(res?.data ?? null), nowIso());
     return checkSpelling(res?.data, some, { typed });

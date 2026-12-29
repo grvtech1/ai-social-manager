@@ -584,9 +584,9 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     'shot.render': (payload, ctx) => shotRenderJob({ db, settings: getSettings(), payload, log: ctx.log, signal: ctx.signal }),
 
     // AI Edit, stage 6: a change he asked for in words ("point 3 full screen").
-    'content.edit_chat': ({ contentId, versionId = null, text }, ctx) => chatChange({ db, secrets, settings: getSettings(), contentId, versionId, text, jobId: ctx.job.id, log: ctx.log }),
+    'content.edit_chat': ({ contentId, versionId = null, reader = null, text }, ctx) => chatChange({ db, secrets, settings: getSettings(), contentId, versionId, reader, text, jobId: ctx.job.id, log: ctx.log }),
     // R5: suggested edits for the editor draft: asks the free AI, checks the answer, stores the proposal. Changes nothing else.
-    'content.edit_propose': ({ contentId, request, attempt, toldNow = [] }, ctx) => proposeEdits({ db, secrets, settings: getSettings(), contentId, request, attempt, toldNow, jobId: ctx.job.id, log: ctx.log }),
+    'content.edit_propose': ({ contentId, request, attempt, about = null }, ctx) => proposeEdits({ db, secrets, settings: getSettings(), contentId, request, attempt, about, jobId: ctx.job.id, log: ctx.log }),
     'content.fb_version': ({ renderId, manual, sceneIds }, ctx) => fbVersionJob({ db, settings: getSettings(), renderId, manual: Boolean(manual), sceneIds: Array.isArray(sceneIds) ? sceneIds : null, log: ctx.log }),
 
     'cloud.dispatch': ({ batchId }, ctx) => dispatchBatch({ db, secrets, settings: getSettings(), batchId, log: ctx.log }),
