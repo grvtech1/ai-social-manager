@@ -22,6 +22,8 @@ function nameFiles(doc, name) {
 // same thing. #/studio/<id> is the "AI Edit has stopped" message: its decisions (leave a line out, record it again) are on Takes.
 const PLAIN_MOVES = Object.freeze({ research: '#/ideas', community: '#/comments', analytics: '#/results', operations: '#/settings/operations' });
 const SETUP_TABS = Object.freeze({ publishing: 'accounts', ai: 'ai', production: 'voice', advanced: 'system' });
+// Two warnings share the older Advanced tab, so their links say which one they are (the older screens skip the extra word).
+const WARNED = Object.freeze({ backup: '#/settings/operations?field=backups', kaggle: '#/settings/accounts?field=kaggle_api_token' });
 
 /** The address here for an older one, else null. */
 export function movedHash(hash) {
@@ -29,6 +31,7 @@ export function movedHash(hash) {
   if (!r) return null;
   if (Object.hasOwn(PLAIN_MOVES, r.name)) return PLAIN_MOVES[r.name];
   if (r.name === 'studio') return /^[A-Za-z0-9_-]+$/.test(r.rest[0] ?? '') ? `#/takes/${r.rest[0]}` : '#/videos';
+  if (r.name === 'setup' && Object.hasOwn(WARNED, r.params.what ?? '')) return WARNED[r.params.what];
   if (r.name === 'setup') return Object.hasOwn(SETUP_TABS, r.params.tab ?? '') ? `#/settings/${SETUP_TABS[r.params.tab]}` : '#/settings';
   return null;
 }

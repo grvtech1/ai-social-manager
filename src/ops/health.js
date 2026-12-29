@@ -24,11 +24,11 @@ const SOURCE_LINK = {
   youtube: '#/setup?tab=publishing',
   instagram: '#/setup?tab=publishing',
   facebook: '#/setup?tab=publishing',
-  kaggle: '#/setup?tab=advanced',
+  kaggle: '#/setup?tab=advanced&what=kaggle',
   gemini: '#/setup?tab=ai',
   voice: '#/setup?tab=production&section=voice',
   disk: '#/operations',
-  backup: '#/setup?tab=advanced',
+  backup: '#/setup?tab=advanced&what=backup',
 };
 
 /**

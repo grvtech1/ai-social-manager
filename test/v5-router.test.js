@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolveRoute, createRouter, movedHash } from '../public/v5/core/router.js';
 import { ROUTES } from '../public/v5/core/routes.js';
-import { GROUP_IDS } from '../public/v5/features/settings/settings.model.js';
+import { GROUP_IDS, resolveTarget } from '../public/v5/features/settings/settings.model.js';
 
 const known = ['home'];
 
@@ -229,6 +229,15 @@ test('a link with an older name is moved to the screen that shows the same thing
     const [name, group] = now.slice(2).split('/');
     assert.ok(Object.hasOwn(ROUTES, name), name);
     if (name === 'settings' && group) assert.ok(GROUP_IDS.includes(group), group);
+  }
+});
+
+test('the Backup and the Kaggle warnings each open their own card', () => {
+  const links = readFileSync(new URL('../src/ops/health.js', import.meta.url), 'utf8');
+  for (const [source, group, field] of [['backup', 'operations', 'backups'], ['kaggle', 'accounts', 'kaggle_api_token']]) {
+    const link = links.match(new RegExp(`\\b${source}: '([^']+)'`))[1];
+    const shown = resolveRoute(movedHash(link), Object.keys(ROUTES));
+    assert.deepEqual(resolveTarget(shown.rest, shown.params), { group, field }, link);
   }
 });
 
