@@ -686,8 +686,8 @@ export function registerContent(router, ctx) {
     // Scanned in the background right away (private details, loading, a filmed screen): the render that uses it later
     // finds the work done (docs/SCREEN-TUTORIAL.md).
     if (q.kind === 'screen_recording') enqueue(db, { type: 'screen.analyze', payload: { assetId: id }, idempotencyKey: `screen:${id}`, allowRepeat: true, maxAttempts: 2 });
-    // Who he was told reads the words is kept with the take, as the promise below is (words-reader.js).
-    if (q.kind === 'take_video' && q.content_id) keepReader(db, q.content_id, readerTold ?? await nextReaderOf({ db, secrets, getSettings }, q.content_id), id);
+    // Who he was told reads the words is kept with the take, as the promise below is (words-reader.js); a page that said nothing told him nothing.
+    if (q.kind === 'take_video' && q.content_id && readerTold) keepReader(db, q.content_id, readerTold, [id]);
     // A camera clip from the Studio's recorder goes through AI Edit by itself when it can (never from the phone: that
     // sends his recording to Kaggle); any other recording uploaded for a video is used straight away (new version + render).
     const settings = getSettings();

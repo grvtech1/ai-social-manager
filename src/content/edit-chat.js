@@ -21,6 +21,7 @@ import { opValue, parseTakesRequest, takesReply, withTakesOps } from './edit-cha
 import { pauseScalesOf } from './story-plan.js';
 import { saveJoinedChange } from './point-order.js';
 import { chatToDraft } from './edit-chat-draft.js';
+import { assertSameWords, saidPackage } from './his-words.js';
 
 export const CHAT_MAX = 400;
 const sceneId = z.string().max(40);
@@ -167,13 +168,14 @@ function takesChange({ db, settings, contentId, pkg, startVersion, request, take
   return { by: 'rules', reply: `${takesReply(takes.ops)}: ${saved.rejoining ? 'joining your takes again' : saved.waitingFor ? 'saved' : 'rendering again'}.`, changed: [], errors: [], ...saved };
 }
 
-export async function chatChange({ db, secrets, settings, contentId, text, jobId = null, log = () => {}, call = structuredCall, capture = capturePageAsset, listModels }) {
+export async function chatChange({ db, secrets, settings, contentId, versionId = null, text, jobId = null, log = () => {}, call = structuredCall, capture = capturePageAsset, listModels }) {
   const request = String(text ?? '').replace(/\s+/g, ' ').trim();
   if (request.length < 3 || request.length > CHAT_MAX) throw invalid(`Write what to change in 3–${CHAT_MAX} letters`);
   // R5 P4: with the switch on, the request goes into the editor draft or becomes a proposal: no version, no render (edit-chat-draft.js).
   if (settings.aiEdit?.proposals === true) return chatToDraft({ db, settings, contentId, request, parseRequest });
   const pkg = editablePackage(db, contentId);
   const startVersion = currentVersion(db, contentId).id;
+  assertSameWords(pkg, startVersion, versionId);
   // His joined takes first (pace, pauses, his lines): understood here, without any AI (edit-chat-takes.js).
   const now = { speed: pkg.takePlan?.speed ?? settings.aiEdit?.speed ?? 1, pauseScale: pkg.takePlan?.pauseScale ?? settings.aiEdit?.pauseScale ?? 1, pauseScales: pauseScalesOf(pkg.takePlan, settings) };
   const takes = parseTakesRequest(request, pkg, now);
@@ -184,7 +186,7 @@ export async function chatChange({ db, secrets, settings, contentId, text, jobId
   if (!ops) {
     const ai = await editAiSettings({ settings, secrets, ...(listModels ? { listModels } : {}) });
     if (ai.none) throw invalid('Say it simply — e.g. "point 3 full screen", "point 2 face only", "point 4 redo" — or set up the free Gemini key (Setup → Secrets) for other requests');
-    const { system, user } = chatPrompts(pkg, request);
+    const { system, user } = chatPrompts(saidPackage(db, contentId, pkg), request);
     const res = await call({ db, secrets, settings: ai.settings, task: 'edit_chat', system, user, schema: opsSchema, schemaName: 'edit-chat.v1', jobId, contentId });
     ops = res.data.ops;
     reply = truncate(res.data.reply, 300);

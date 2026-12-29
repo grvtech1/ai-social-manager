@@ -8,7 +8,7 @@ import { getItem } from '../content/store.js';
 import { logHeard } from '../content/first-edit-log.js';
 import { editablePackage } from '../content/presenter-actions.js';
 import { firstEditOffer } from '../content/recording-start.js';
-import { keepReader, readerOf, readerSaid } from '../content/words-reader.js';
+import { CHOSE_RULES, keepReader, readerOf, readerSaid } from '../content/words-reader.js';
 import { parseJson } from '../core/util.js';
 import { enqueue } from '../jobs/queue.js';
 import { ok, readJson } from './http.js';
@@ -40,9 +40,16 @@ export function registerEditorFirst(router, { db }) {
     editablePackage(db, id, { asStored: true }); // approved to published, or a finished reel: refused in its own words
     if (!firstEditOffer(db, id)) throw conflict('This video has an edit of your own now, so a first edit is not made over it.');
     const key = `editor.first-edit:${id}`;
+    // Simple rules although an AI was offered is a no; with no AI to offer ('none') it is not. A no is kept also when this press is refused
+    // because an AI edit waits: that one then sends nothing.
+    const told = parsed.data.ai || reader === 'none' ? reader : CHOSE_RULES;
+    if (told === CHOSE_RULES) keepReader(db, id, told);
     assertSameChoice(db, key, parsed.data.ai);
-    if (reader) keepReader(db, id, reader);
-    ok(res, { job: enqueue(db, { type: 'editor.first-edit', payload: { contentId: id, ai: parsed.data.ai }, idempotencyKey: key, allowRepeat: true, maxAttempts: 1 }) }, 202);
+    const job = db.tx(() => {
+      if (told) keepReader(db, id, told);
+      return enqueue(db, { type: 'editor.first-edit', payload: { contentId: id, ai: parsed.data.ai }, idempotencyKey: key, allowRepeat: true, maxAttempts: 1 });
+    });
+    ok(res, { job }, 202);
   });
 
   router.post('/api/content/:id/editor/first/heard', async (req, res, { id }) => {

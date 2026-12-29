@@ -39,9 +39,9 @@ function finish({ settings, topic, hooks, recommendedHook, hookRationale, scenes
   };
 }
 
-export function packageFromIdea(idea, settings, { experiment = null, method = 'template', preferredHookAngle = null } = {}) {
+export function packageFromIdea(idea, settings, { experiment = null, method = 'template' } = {}) {
   const name = seriesName(settings, idea.series);
-  const recommended = pickHook(idea.hooks, idea.recommendedHook, experiment, preferredHookAngle);
+  const recommended = pickHook(idea.hooks, idea.recommendedHook, experiment);
   const scenes = [
     { id: 'hook', role: 'hook', narration: idea.loop ? `${idea.hooks[recommended].text} ${idea.loop}` : idea.hooks[recommended].text, visual: { type: 'title', kicker: name, headline: idea.cover }, claimIds: [] },
     ...applyDurationVariant(idea.scenes, experiment).map((s, i) => ({ id: `s${i + 1}`, role: s.role, narration: s.narration, visual: s.visual, claimIds: s.claims ?? [] })),
@@ -68,14 +68,12 @@ export function packageFromIdea(idea, settings, { experiment = null, method = 't
   });
 }
 
-function pickHook(hooks, recommended, experiment, preferredAngle = null) {
+function pickHook(hooks, recommended, experiment) {
   if (experiment?.variable === 'hook_angle') {
     const idx = hooks.findIndex((h) => h.angle === experiment.variant);
     if (idx >= 0) return idx;
   }
-  // The learning loop's preferred angle (only set once results clearly favour it).
-  const learned = preferredAngle ? hooks.findIndex((h) => h.angle === preferredAngle) : -1;
-  return learned >= 0 ? learned : recommended;
+  return recommended;
 }
 
 function applyDurationVariant(scenes, experiment) {

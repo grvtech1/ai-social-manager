@@ -49,7 +49,7 @@ test('he asks in his own words; it says so while it works, and the edit stays us
   assert.match(panel(p), /Google(&#39;|')s free AI/);
   await type(p, 'jo do baar bola hai woh kaat do');
   await p.click({ askfor: 'send' });
-  assert.deepEqual(posts(p, '/propose').map((w) => w.body), [{ request: 'jo do baar bola hai woh kaat do', attempt: 1 }]);
+  assert.deepEqual(posts(p, '/propose').map((w) => w.body), [{ request: 'jo do baar bola hai woh kaat do', attempt: 1, reader: 'google' }], 'with who the page said reads his words');
   assert.match(panel(p), /Looking through your words/);
   assert.equal(p.leave(), false, 'a question is not a change of his: he can leave');
   await p.click({ askfor: 'close' });

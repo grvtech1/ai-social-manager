@@ -211,8 +211,11 @@ export function registerTakes(router, ctx) {
       const body = type === 'takes.transcribe' ? await readJson(req, 16 * 1024) : {};
       const again = againIds(body, takes);
       const reader = readerSaid(body?.reader);
-      if (reader) keepReader(db, id, reader);
-      ok(res, enqueue(db, { type, payload: { contentId: id, ...(again.length ? { again } : {}) }, idempotencyKey: `${type}:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
+      ok(res, db.tx(() => {
+        // The press speaks of the takes that are heard now: the ones he named, else those that have no words yet.
+        if (reader) keepReader(db, id, reader, again.length ? again : takes.filter((t) => !savedTranscript(t)).map((t) => t.id));
+        return enqueue(db, { type, payload: { contentId: id, ...(again.length ? { again } : {}) }, idempotencyKey: `${type}:${id}`, allowRepeat: true, maxAttempts: 1 });
+      }), 202);
     });
   }
 

@@ -160,10 +160,11 @@ export function registerStoryboard(router, ctx) {
 
   // One storyboard job at a time per video: a second click while it runs returns the same job.
   router.post('/api/content/:id/storyboard', async (req, res, { id }) => {
-    assertPlanSeen(versionOf(id), (await readJson(req)).versionId); // the older screen sends none
+    const version = versionOf(id);
+    assertPlanSeen(version, (await readJson(req)).versionId); // the older screen sends none
     if (!planningNow(db, id) && isWorking(db, id)) throw conflict(WORKING_NOW);
     // He is waiting for it: before the background housekeeping (publishing still goes first).
-    ok(res, enqueue(db, { type: 'content.storyboard', payload: { contentId: id }, idempotencyKey: `storyboard:${id}`, allowRepeat: true, maxAttempts: 1, priority: 5 }), 202);
+    ok(res, enqueue(db, { type: 'content.storyboard', payload: { contentId: id, versionId: version.id }, idempotencyKey: `storyboard:${id}`, allowRepeat: true, maxAttempts: 1, priority: 5 }), 202);
   });
 
   // A change in his words ("point 3 full screen"): a job, since it may capture a page. One at a time per video.
@@ -171,7 +172,7 @@ export function registerStoryboard(router, ctx) {
     script(id);
     const text = String((await readJson(req)).text ?? '').replace(/\s+/g, ' ').trim();
     if (text.length < 3 || text.length > CHAT_MAX) throw invalid(`Write what to change in 3–${CHAT_MAX} letters`);
-    ok(res, enqueue(db, { type: 'content.edit_chat', payload: { contentId: id, text }, idempotencyKey: `chat:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
+    ok(res, enqueue(db, { type: 'content.edit_chat', payload: { contentId: id, versionId: versionOf(id).id, text }, idempotencyKey: `chat:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
   });
 
   router.post('/api/content/:id/storyboard/approve', async (req, res, { id }) => {

@@ -85,7 +85,11 @@ test('a change suggestion reads the whole point of a recording, and 400 letters 
   const read = (method, provider) => {
     const project = structuredClone(makeProject());
     project.package.generation = { ...project.package.generation, method, provider };
-    project.package.scenes[0].narration = 'long '.repeat(300).trim();
+    const scene = project.package.scenes[0];
+    scene.narration = 'long '.repeat(300).trim();
+    // What a recording says is read from its kept sentences: here the point is one long one.
+    const line = project.package.takePlan.lines.find((l) => l.sceneId === scene.id);
+    project.package.takePlan = { ...project.package.takePlan, wordCuts: [], lines: [{ ...line, status: 'kept', text: scene.narration }] };
     return buildInputs(project, makeCtx(), 'cut the slips in point 1').points[0].narration.length;
   };
   assert.equal(read('manual', 'recording'), 1499);

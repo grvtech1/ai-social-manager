@@ -37,7 +37,7 @@ async function ask(aiCall, args, log) {
     return await aiCall(args);
   } catch (err) {
     log(`The free AI call failed (${err?.code ?? err?.name ?? 'error'}): ${String(err?.message ?? err).slice(0, 300)}`, null, 'warn');
-    throw plainAiError(err);
+    throw err?.code === 'words_not_told' ? err : plainAiError(err);
   }
 }
 
@@ -67,7 +67,7 @@ function resultOf({ draft, inputs, raw, verdict, res }) {
  * Throws plain errors: switch off, a baked reel, the billed route, no key, a draft older than the saved version, a request
  * outside 3-400 letters, a failed or unclear AI answer.
  */
-export async function proposeEdits({ db, secrets, settings, contentId, request, attempt = 1, jobId = null, log = () => {}, aiCall = structuredCall }) {
+export async function proposeEdits({ db, secrets, settings, contentId, request, attempt = 1, toldNow = [], jobId = null, log = () => {}, aiCall = structuredCall }) {
   assertEnabled(settings);
   const draft = getEditorDraft(db, contentId);
   if (draft.stale) throw conflict('A newer saved version is available', 'Reset the draft to the newest version, then ask again.');
@@ -78,7 +78,7 @@ export async function proposeEdits({ db, secrets, settings, contentId, request, 
   const ai = await editAiSettings({ settings, secrets });
   if (ai.none) throw noKey();
   const { system, user } = buildPrompt(inputs, { attempt });
-  const res = await ask(aiCall, { db, secrets, settings: ai.settings, task: 'edit_propose', system, user, schema: envelope, schemaName: 'edit-propose.v1', jobId, contentId }, log);
+  const res = await ask(aiCall, { db, secrets, settings: ai.settings, task: 'edit_propose', system, user, schema: envelope, schemaName: 'edit-propose.v1', jobId, contentId, toldNow }, log);
   const raw = envelope.safeParse(res?.data);
   if (!raw.success) throw aiFailed(UNCLEAR);
   return fitResult(resultOf({ draft, inputs, raw: raw.data, verdict: validateProposal(raw.data, draft.project, ctx), res }));

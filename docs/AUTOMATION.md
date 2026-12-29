@@ -57,7 +57,7 @@ Operations → Data flows). Unpair any time.
 
 - **Learning loop:** each post is scored against your own posts on the same platform at ~72 h (60 % retention, 40 %
   shares/saves per 1k). A series only gains weight in the calendar (0.6–1.5×) after `minPostsForComparison` scored posts,
-  shrunk toward neutral; a hook angle becomes "preferred" only with a clear lead. Patterns go to the learning log as
+  shrunk toward neutral; hook angles are counted and shown, but nothing follows them (too few posts to tell). Patterns go to the learning log as
   hypotheses — your *supported/refuted* verdicts are never overwritten. Reports & learning → Learning log.
 - **Idea inbox:** Mondays, when fewer than 10 unplanned ideas remain and an AI provider is set, 5 ideas are drafted
   **from stored research evidence only**. Every factual claim must quote that evidence word for word; the quote is

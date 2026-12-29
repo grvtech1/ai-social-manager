@@ -5,6 +5,15 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 29 Dec: the words of a recording go to an AI only when you were told
+
+- **"Simple rules" is a no that stays.** Before, the next step could still ask Google's AI.
+- The app no longer guesses a yes. A recording made before this change is edited by rules until you press **Write the words again** on each take.
+- One check now covers every question to an AI: the first edit, the picture plan, the chat, the suggestions and Riso. Only Google's free AI may get the words.
+- Sentences and words you left out are not sent, once the first edit is made. So a suggestion can no longer bring back a sentence you left out; you can, in Edit.
+- An AI voice can no longer be started on a video made from your recording.
+- The kind of first line that did best so far no longer changes the plan or the scripts. A few posts are too few to tell.
+
 ## 29 Dec: the new look is the default
 
 - **The app now opens with the new look.** For the older one, add `?ui=2` to the app's address.

@@ -288,16 +288,16 @@ export async function maybeAutoApprove({ db, settings, contentId, log }) {
 
 // quickTunnel: the temporary public link Instagram fetches carousel pictures and chosen covers through (src/publishing/quick-tunnel.js).
 export function createHandlers({ db, secrets, getSettings, quickTunnel = null, veoRuntime = null, _renderer = null, _transcribe = transcribeTakes, _join = joinPlannedTakes, _renderContent = renderContent }) {
-  /** What the AI says his sentences mean; `fresh`: his words were heard just now, so it reads their spelling first. Not asked (null: by rules) when it is Google's and he was told otherwise. */
+  /** What the AI says his sentences mean; `fresh`: his words were heard just now, so it reads their spelling first. Not asked (null: by rules) when it is Google's and he was not told so. */
   async function meaningAsTold({ settings, fresh = false, ...more }, ctx) {
     const asked = { db, secrets, getSettings: () => settings };
     const reader = more.all ? await readerOf(asked) : await nextReaderOf(asked, more.contentId);
     if (!mustNotAsk(db, more.contentId, reader)) {
       const ask = { db, secrets, settings, jobId: ctx.job.id, log: ctx.log, ...more };
-      if (fresh && reader) ctx.log('the free AI reads the words, then comes the edit', { progress: { step: 'ask' } });
+      if (fresh && reader !== 'none') ctx.log('the free AI reads the words, then comes the edit', { progress: { step: 'ask' } });
       if (fresh) await spellRecording(ask);
       const meaning = await meaningForRecording(ask);
-      if (fresh && reader) ctx.log('the words are read, now the edit is made', { progress: { step: 'edit' } });
+      if (fresh && reader !== 'none') ctx.log('the words are read, now the edit is made', { progress: { step: 'edit' } });
       return meaning;
     }
     ctx.log('Google\'s AI does not read the words: the app had not said that it would. The edit is made with simple rules');
@@ -345,7 +345,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       return applyStockPicks(db, settings, contentId, picks);
     },
     // AI Edit, stage 2: the storyboard before recording (pages captured one at a time; nothing renders).
-    'content.storyboard': ({ contentId }, ctx) => makeStoryboard({ db, secrets, settings: getSettings(), contentId, jobId: ctx.job.id, log: ctx.log }),
+    'content.storyboard': ({ contentId, versionId = null }, ctx) => makeStoryboard({ db, secrets, settings: getSettings(), contentId, versionId, jobId: ctx.job.id, log: ctx.log }),
     // AI Edit, stage 4: his takes transcribed (Kaggle: only the sound goes up), planned, joined into the camera clip.
     // A Studio recording on its way through AI Edit by itself (src/content/recording-route.js): made a take, then the
     // usual steps with `auto`, each queueing the next; a step that fails renders the recording as recorded.
@@ -584,9 +584,9 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     'shot.render': (payload, ctx) => shotRenderJob({ db, settings: getSettings(), payload, log: ctx.log, signal: ctx.signal }),
 
     // AI Edit, stage 6: a change he asked for in words ("point 3 full screen").
-    'content.edit_chat': ({ contentId, text }, ctx) => chatChange({ db, secrets, settings: getSettings(), contentId, text, jobId: ctx.job.id, log: ctx.log }),
+    'content.edit_chat': ({ contentId, versionId = null, text }, ctx) => chatChange({ db, secrets, settings: getSettings(), contentId, versionId, text, jobId: ctx.job.id, log: ctx.log }),
     // R5: suggested edits for the editor draft: asks the free AI, checks the answer, stores the proposal. Changes nothing else.
-    'content.edit_propose': ({ contentId, request, attempt }, ctx) => proposeEdits({ db, secrets, settings: getSettings(), contentId, request, attempt, jobId: ctx.job.id, log: ctx.log }),
+    'content.edit_propose': ({ contentId, request, attempt, toldNow = [] }, ctx) => proposeEdits({ db, secrets, settings: getSettings(), contentId, request, attempt, toldNow, jobId: ctx.job.id, log: ctx.log }),
     'content.fb_version': ({ renderId, manual, sceneIds }, ctx) => fbVersionJob({ db, settings: getSettings(), renderId, manual: Boolean(manual), sceneIds: Array.isArray(sceneIds) ? sceneIds : null, log: ctx.log }),
 
     'cloud.dispatch': ({ batchId }, ctx) => dispatchBatch({ db, secrets, settings: getSettings(), batchId, log: ctx.log }),

@@ -96,12 +96,12 @@ test('the chat route still queues the same content.edit_chat job for the same re
     assert.equal(posted.status, 202);
     const job = f.db.get("SELECT type, payload_json, idempotency_key FROM jobs WHERE type = 'content.edit_chat'");
     const payload = JSON.parse(job.payload_json);
-    rows.push({ type: job.type, payload: { ...payload, contentId: payload.contentId === f.contentId ? 'same' : 'other' }, key: job.idempotency_key.replace(f.contentId, '<id>') });
+    rows.push({ type: job.type, payload: { ...payload, contentId: payload.contentId === f.contentId ? 'same' : 'other', versionId: payload.versionId === f.db.get('SELECT current_version_id AS id FROM content_items WHERE id = ?', f.contentId).id ? 'the one he saw' : 'other' }, key: job.idempotency_key.replace(f.contentId, '<id>') });
     assert.ok(syncLedger(f.db) >= 1);
     assert.deepEqual(feedbackFor(f.db, f.contentId).filter((x) => x.source === 'chat').map((x) => x.text), ['point 2 full screen karo']);
   }
   assert.deepEqual(rows[1], rows[0], 'the same job row, whatever the switch says');
-  assert.deepEqual(rows[0], { type: 'content.edit_chat', payload: { contentId: 'same', text: 'point 2 full screen karo' }, key: 'chat:<id>' });
+  assert.deepEqual(rows[0], { type: 'content.edit_chat', payload: { contentId: 'same', versionId: 'the one he saw', text: 'point 2 full screen karo' }, key: 'chat:<id>' });
 });
 
 test('end to end with a fake free AI: chat asks, the job runs, he ticks one item, it lands as ONE step by the AI; still 0 versions and 0 render jobs', async () => {

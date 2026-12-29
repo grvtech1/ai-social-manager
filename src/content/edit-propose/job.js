@@ -4,6 +4,7 @@
 import { z } from 'zod';
 import { AppError, invalid } from '../../core/errors.js';
 import { enqueue } from '../../jobs/queue.js';
+import { heardFileIds } from '../his-words.js';
 import { baseFacts } from './context.js';
 import { REQUEST_MAX, REQUEST_MIN, refusalFor } from './policy.js';
 
@@ -34,10 +35,11 @@ export function assertEnabled(settings) {
 const LENGTH = `Write what to change in ${REQUEST_MIN}-${REQUEST_MAX} letters`;
 const ATTEMPT = 'Try again must be a whole number from 1 to 20';
 const requestText = z.string(LENGTH).transform((t) => t.replace(/\s+/g, ' ').trim()).pipe(z.string().min(REQUEST_MIN, LENGTH).max(REQUEST_MAX, LENGTH));
-/** What the client may send to ask: his request and the "try again" count, nothing else. */
+/** What the client may send to ask: his request, the "try again" count and who the page said reads his words, nothing else. */
 export const proposeBody = z.object({
   request: requestText,
   attempt: z.number(ATTEMPT).int(ATTEMPT).min(1, ATTEMPT).max(20, ATTEMPT).default(1),
+  reader: z.enum(['google', 'here']).optional(),
 }).strict();
 
 /** `body` checked by `schema`; a plain 422 message, never zod's own wording. */
@@ -66,7 +68,7 @@ export function fitResult(result, max = MAX_RESULT_BYTES) {
  * Queue a propose job for the video: refused when the switch is off, the version is a baked reel or the route is billed, a
  * running one is handed back as it is, and at most MAX_PER_HOUR requests an hour. { jobId, status, alreadyRunning }.
  */
-export function requestProposal(db, settings, contentId, { request, attempt }) {
+export function requestProposal(db, settings, contentId, { request, attempt, reader = null }) {
   assertEnabled(settings);
   const why = refusalFor(baseFacts(db, settings, contentId));
   if (why) throw refused(why);
@@ -79,7 +81,7 @@ export function requestProposal(db, settings, contentId, { request, attempt }) {
     // Created OR started in the last hour: a job that was run again later keeps its old created_at.
     const { n } = db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = ? AND json_extract(payload_json, '$.contentId') = ? AND (created_at > ? OR started_at > ?)", JOB_TYPE, contentId, since, since);
     if (n >= MAX_PER_HOUR) throw rateLimited();
-    const job = enqueue(db, { type: JOB_TYPE, payload: { contentId, request, attempt }, idempotencyKey: key, allowRepeat: true, maxAttempts: 1 });
+    const job = enqueue(db, { type: JOB_TYPE, payload: { contentId, request, attempt, ...(reader === 'google' ? { toldNow: heardFileIds(db, contentId) } : {}) }, idempotencyKey: key, allowRepeat: true, maxAttempts: 1 });
     return { jobId: job.id, status: job.status, alreadyRunning: false };
   });
 }

@@ -95,7 +95,7 @@ test('what is said before his words are found', { skip: noBrowser || (!locateFfm
     try { keepReader(db, id, 'none'); } finally { db.close(); }
     await page.go('#/videos', 'document.querySelector("#view h1") !== null');
     await page.go(`#/edit/${id}`, 'document.querySelector("[data-nowords]") !== null');
-    assert.match(await flat('.eband'), /This edit was made with simple rules\. .*To ask it, press "Write the words again" in Your takes\./);
+    assert.match(await flat('.eband'), /This edit was made with simple rules\. .*To ask it, press "Write the words again" on each take in Your takes\./);
     await look('d-edit-not-asked');
   });
 });

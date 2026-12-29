@@ -121,7 +121,7 @@ test('the call carries text only: no image, no frame, no base64, no data URL, no
   const ai = mockAi(answer(GOOD.pace));
   await proposeEdits(runArgs(f, ai));
   const { db: _db, secrets: _secrets, settings: _settings, schema: _schema, ...rest } = ai.calls[0];
-  assert.deepEqual(Object.keys(rest).sort(), ['contentId', 'jobId', 'schemaName', 'system', 'task', 'user']);
+  assert.deepEqual(Object.keys(rest).sort(), ['contentId', 'jobId', 'schemaName', 'system', 'task', 'toldNow', 'user']);
   const text = JSON.stringify(rest);
   assert.ok(!/data:|image_url|inline_data|base64|\.mp4|\.png|\.jpg|\.wav/i.test(text));
   assert.ok(!/[A-Za-z0-9+/=]{120,}/.test(text), 'no long encoded run');

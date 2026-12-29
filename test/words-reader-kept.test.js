@@ -20,7 +20,7 @@ const SECOND = words('dukaan ka invoice printer se nikalta hai', 'grahak ko pais
 /** A recording with two heard files; `told`: who he was told reads the words of each (undefined: an older take, nothing kept). */
 function video(...told) {
   const v = filmed(HERE);
-  v.ids = [FIRST, SECOND].map((transcript, i) => addFile(v, `${i}.mp4`, { transcript, ...(told[i] ? { reader: told[i] } : {}) }));
+  v.ids = [FIRST, SECOND].map((transcript, i) => addFile(v, `${i}.mp4`, { transcript, ...(told[i] ? { toldReader: told[i] } : {}) }));
   return v;
 }
 
@@ -46,7 +46,7 @@ async function call(v, method, url, body) {
   try { await handler(req, res, params, new URL(url, 'http://127.0.0.1')); } catch (err) { fail(res, err); }
   return reply;
 }
-const toldNow = (v) => v.ids.map((id) => parseJson(v.db.get('SELECT meta_json FROM assets WHERE id = ?', id).meta_json).reader);
+const toldNow = (v) => v.ids.map((id) => parseJson(v.db.get('SELECT meta_json FROM assets WHERE id = ?', id).meta_json).toldReader);
 const notAsked = async (v) => (await call(v, 'GET', `/api/content/${v.contentId}/takes`)).data.aiNotAsked;
 
 test('he read "Google\'s free AI": it reads the words', async (t) => {
@@ -67,10 +67,10 @@ test('one file of two was promised: the words of both would go, so none go', asy
   assert.deepEqual(await run(t, video('none', 'google'), 'takes.transcribe'), []);
 });
 
-test('takes from before this was kept go on as before', async (t) => {
+test('takes from before this was kept: he was never told, so nothing goes, and Edit says how to ask the AI', async (t) => {
   const v = video();
-  assert.ok((await run(t, v, 'takes.transcribe')).length > 0);
-  assert.equal(await notAsked(v), false);
+  assert.deepEqual(await run(t, v, 'takes.transcribe'), []);
+  assert.equal(await notAsked(v), true);
 });
 
 test('"Make my first edit" keeps to it too', async (t) => {
@@ -85,10 +85,14 @@ test('an edit of his own: nothing about an AI that would not be asked', async (t
   assert.equal(await notAsked(v), false);
 });
 
-test('a press says who reads the words now: that holds for every file of the video', async (t) => {
+test('a press says who reads the words now: that holds for the files it names, and the AI is asked once all are named', async (t) => {
   const v = video('none', 'none');
   await run(t, v, 'takes.transcribe');
-  assert.equal((await call(v, 'POST', `/api/content/${v.contentId}/takes/transcribe`, { reader: 'google' })).status, 202);
+  const press = (body) => call(v, 'POST', `/api/content/${v.contentId}/takes/transcribe`, body);
+  assert.equal((await press({ again: [v.ids[0]], reader: 'google' })).status, 202);
+  assert.deepEqual(toldNow(v), ['google', 'none']);
+  assert.equal(await notAsked(v), true, 'the other file still holds it back');
+  assert.equal((await press({ again: [v.ids[1]], reader: 'google' })).status, 202);
   assert.deepEqual(toldNow(v), ['google', 'google']);
   assert.equal(await notAsked(v), false, 'the line goes: the AI is asked now');
   assert.ok((await run(t, v, 'takes.transcribe')).length > 0);

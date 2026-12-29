@@ -1,15 +1,19 @@
 // Who reads the words of his recording for the first edit, and who he was told reads them. The page sends what it said with each upload and each
-// press (`reader`); it is kept with the take (asset.meta_json.reader), beside the promise about the sound (promise-limits.js). Words he was not
-// told about never go to Google's AI: the first edit is then made by rules, and Edit says so (aiNotAsked).
+// press (`reader`); it is kept with the take (asset.meta_json.toldReader), beside the promise about the sound (promise-limits.js). Words he was not
+// told about never go to Google's AI (his-words.js): the first edit is then made by rules, and Edit says so (aiNotAsked). An older app kept
+// "google" as meta_json.reader for simple rules and for a guess too, so that one counts for nothing.
 import { invalid } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
 import { editAiSettings } from '../ai/edit-ai.js';
 import { hasDraftSteps } from './apps-edit.js';
-import { isFirstEdit } from './recording-package.js';
+import { mayGoToGoogle } from './his-words.js';
+import { BY_MODEL, isFirstEdit } from './recording-package.js';
 import { fromAll, isRecordingItem } from './recording-start.js';
 import { TAKE_KIND } from './takes-job.js';
 
 const READERS = Object.freeze(['google', 'here', 'none']);
+/** Kept with a take when he chose simple rules although an AI was offered: a no, until a later press says otherwise. */
+export const CHOSE_RULES = 'rules';
 
 /** Who would read his words: 'google' (free Gemini), 'here' (the AI on this PC), or 'none' (simple rules). */
 export async function readerOf({ secrets, getSettings }) {
@@ -35,16 +39,19 @@ export function readerSaid(value) {
 const takeRows = (db, contentId) => db.all('SELECT id, meta_json FROM assets WHERE content_id = ? AND kind = ?', contentId, TAKE_KIND)
   .map((row) => ({ id: row.id, meta: parseJson(row.meta_json, {}) }));
 
-/** Keeps who he was told reads the words: with one take (its upload), or with every take of the video (a press: the edit is made of them all). */
-export function keepReader(db, contentId, reader, takeId = null) {
+/** Keeps who he was told reads the words: with the takes named, or with every take of the video (a press for the first edit, made of them all). */
+export function keepReader(db, contentId, reader, takeIds = null) {
   for (const { id, meta } of takeRows(db, contentId)) {
-    if (takeId === null || id === takeId) db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...meta, reader }), id);
+    if (takeIds === null || takeIds.includes(id)) db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...meta, toldReader: reader }), id);
   }
 }
 
-/** True when Google's AI would read the words now and he was told otherwise about one of the takes. An older take has nothing kept: no limit. */
-export const mustNotAsk = (db, contentId, readerNow) => readerNow === 'google' && takeRows(db, contentId).some(({ meta }) => meta.reader !== undefined && meta.reader !== 'google');
+/** True when Google's AI would read the words now and he was not told so about every take (also an older one, with nothing kept). */
+export const mustNotAsk = (db, contentId, readerNow) => readerNow === 'google' && !mayGoToGoogle(db, contentId);
 
-/** True while the video's edit is the app's own first edit and Google's AI was not asked, because he was told otherwise. */
-export const aiNotAsked = async (ctx, version) => isFirstEdit(version.package.takePlan) && version.created_by === 'system'
-  && !hasDraftSteps(ctx.db, version.content_id) && mustNotAsk(ctx.db, version.content_id, await nextReaderOf(ctx, version.content_id));
+/** Whether a take holds the AI back for another reason than his own choice of simple rules. */
+const notToldOf = (db, contentId) => takeRows(db, contentId).some(({ meta }) => ![CHOSE_RULES, 'google'].includes(meta.toldReader));
+
+/** True while the video's edit is the app's own first edit by rules and Google's AI was not asked, because he was not told that it would be. */
+export const aiNotAsked = async (ctx, version) => isFirstEdit(version.package.takePlan) && version.package.takePlan.by !== BY_MODEL && version.created_by === 'system'
+  && !hasDraftSteps(ctx.db, version.content_id) && notToldOf(ctx.db, version.content_id) && mustNotAsk(ctx.db, version.content_id, await nextReaderOf(ctx, version.content_id));

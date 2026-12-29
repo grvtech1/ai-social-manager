@@ -28,8 +28,7 @@ function diary(weeks) {
   return n ? fill(n === 1 ? F.diary.one : F.diary.many, { n, day: weeks[0].week }) : F.diary.none;
 }
 
-function steer({ hook, moved }) {
-  if (hook) return fill(F.steer.hook, { name: hook });
+function steer({ moved }) {
   return moved ? count(moved, F.steer.one, F.steer.many) : F.steer.none;
 }
 

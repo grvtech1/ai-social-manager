@@ -1,5 +1,5 @@
 // P1C, PR C1 review M3: a recording-first video has no hook angle of its own (its 3 hooks are his first sentence with
-// made-up angles), so the channel's learning never counts one for it (preferredHookAngle reads only real choices), and
+// made-up angles), so the channel's learning never counts one for it (the counts by angle hold only real choices), and
 // the exported script shows his opening line once, without an angle.
 import test from 'node:test';
 import assert from 'node:assert/strict';

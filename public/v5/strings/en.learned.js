@@ -184,7 +184,7 @@ export const LEARN = Object.freeze({
     tries: Object.freeze({ none: 'nothing running', running: '{n} running' }),
     diary: Object.freeze({ none: 'empty', one: '1 note, week of {day}', many: '{n} notes, the newest week of {day}' }),
     judges: 'counted from your ticks, notes and choices',
-    steer: Object.freeze({ none: 'nothing yet', hook: 'prefers the "{name}" first line', one: '1 series picked more or less often', many: '{n} series picked more or less often' }),
+    steer: Object.freeze({ none: 'nothing yet', one: '1 series picked more or less often', many: '{n} series picked more or less often' }),
     outside: Object.freeze({ none: 'none followed', one: '1 post followed', many: '{n} posts followed' }),
     bring: 'from YouTube, Meta or your own table',
   }),
@@ -292,8 +292,7 @@ export const LEARN = Object.freeze({
   steer: Object.freeze({
     heading: 'What your results change in the plan',
     none: 'Nothing yet. The app works this out from your results.',
-    hook: 'The plan prefers the "{name}" kind of first line.',
-    noHook: 'No kind of first line is preferred yet.',
+    noHook: 'First lines do not follow your results: a few posts are too few to tell which kind is better.',
     up: 'Series "{name}" is picked more often ({n} posts).',
     down: 'Series "{name}" is picked less often ({n} posts).',
     noSeries: 'No series is picked more or less often yet.',

@@ -4,8 +4,9 @@
 //    posts that have it; saves and shares count as the middle of their places. A number a post does not have, or that
 //    fewer than MIN_RANKED posts have, is left out of its score; 0.5 when nothing is left.
 //    Platforms are never mixed raw; Trial Reels, shown to people who do not follow him, are left out.
-//  - A series or hook angle only moves the plan once it has `minPosts` scored posts, and the
+//  - A series only moves the plan once it has `minPosts` scored posts, and the
 //    effect is shrunk toward neutral (n / (n + 5)), so a lucky post cannot take over.
+//  - Hook angles are counted and shown, and nothing follows them: with so few posts the best of them is mostly luck.
 //  - Weights bias which idea the calendar picks next; the content mix stays yours.
 import { publishedPosts, upsertLearning } from './learning.js';
 import { nowIso, parseJson } from '../core/util.js';
@@ -61,8 +62,6 @@ export function computeLearning(db, settings) {
   const withIds = scored.map((p) => ({ ...p, seriesId: seriesNames[p.series] ?? p.series }));
   const series = groupWeights(withIds, 'seriesId', minPosts);
   const hooks = groupWeights(withIds, 'hookAngle', minPosts);
-  const readyHooks = hooks.filter((h) => h.ready);
-  const preferredHookAngle = readyHooks.length >= 2 && readyHooks[0].mean - readyHooks.at(-1).mean >= 0.15 ? readyHooks[0].name : null;
   return {
     computedAt: nowIso(),
     scoredPosts: scored.length,
@@ -70,7 +69,6 @@ export function computeLearning(db, settings) {
     seriesWeights: Object.fromEntries(series.filter((s) => s.ready).map((s) => [s.name, s.weight])),
     series,
     hooks,
-    preferredHookAngle,
     method: 'Place within platform at ~72 h, each number among all posts that have it (60 % retention, 40 % shares/saves per 1k); equal posts share the middle place; Trial Reels left out; weights shrunk by n/(n+5), capped 0.6–1.5×.',
   };
 }
@@ -87,17 +85,13 @@ export function updateLearning(db, settings) {
   for (const s of state.series.filter((x) => x.ready && (x.weight >= 1.15 || x.weight <= 0.85))) {
     notes.push({ key: `series:${s.name}`, title: `Series "${s.name}" is ${s.weight > 1 ? 'above' : 'below'} your average`, pattern: `Across ${s.n} posts its mean within-platform score is ${s.mean} (0.5 = your average). The calendar now picks it ${s.weight}× as readily. Re-check after more posts.` });
   }
-  if (state.preferredHookAngle) {
-    const h = state.hooks.find((x) => x.name === state.preferredHookAngle);
-    notes.push({ key: `hook:${h.name}`, title: `"${h.name}" hooks lead so far`, pattern: `${h.n} posts, mean score ${h.mean}. The calendar prefers this angle when an idea offers it (except during a hook experiment week).` });
-  }
   const logged = db.all('SELECT id, status, evidence_json FROM learning_log');
   for (const n of notes) {
     const existing = logged.find((l) => parseJson(l.evidence_json, []).some((e) => e?.key === n.key));
     if (existing && existing.status !== 'hypothesis') continue; // your verdict (supported/refuted/retired) is never overwritten
     upsertLearning(db, { id: existing?.id ?? null, title: n.title, pattern: n.pattern, evidence: [{ key: n.key, at: state.computedAt, scoredPosts: state.scoredPosts }], status: 'hypothesis' });
   }
-  db.audit('system', 'learning.update', null, { scoredPosts: state.scoredPosts, weights: state.seriesWeights, hook: state.preferredHookAngle });
+  db.audit('system', 'learning.update', null, { scoredPosts: state.scoredPosts, weights: state.seriesWeights });
   return state;
 }
 

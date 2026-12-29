@@ -6,6 +6,7 @@ import { GEMINI_OPENAI_BASE } from './models.js';
 import { assertBudget, estimateTokens, llmCost, llmRates, recordCost } from '../core/costs.js';
 import { getOps } from '../core/settings.js';
 import { AppError, MissingRequirementError } from '../core/errors.js';
+import { settingsForHisWords } from '../content/his-words.js';
 import { canonicalJson, nowIso, sha256 } from '../core/util.js';
 import { checkBaseUrlChange } from '../core/local-tools.js';
 import { recordProviderHealth } from './provider-health.js';
@@ -511,9 +512,12 @@ async function askMainAi({ provider, model, effort, secrets, settings, system, u
  * and a private call never reaches a public-only relay (AgentRouter).
  * A busy pick falls back to the rest of the order; the answer then says who answered, `picked` and his `note`.
  * `now` is the clock for a leg's time budget (tests pass a fake one).
+ * A call that carries the words of his recording goes only where he was told they go (src/content/his-words.js); `toldNow`: the takes that
+ * the press behind this call told him about.
  * @returns {{data, provider, model, cached, usd, jsonRepaired?, picked?, note?}}
  */
-export async function structuredCall({ db, secrets, settings, task, system, user, schema, schemaName, effort = null, jobId = null, contentId = null, privacyClass = null, now = Date.now, fresh = false }) {
+export async function structuredCall({ db, secrets, settings: asked, task, system, user, schema, schemaName, effort = null, jobId = null, contentId = null, privacyClass = null, now = Date.now, fresh = false, toldNow = [] }) {
+  const settings = settingsForHisWords({ db, settings: asked, task, contentId, toldNow });
   // Feedback text never goes to any AI; then the call's privacy class decides which free legs may get it.
   assertNoFeedbackText(system, user);
   const call = { db, secrets, settings, task, system, user, schema, schemaName, jobId, contentId, now, fresh, privacyClass: resolvePrivacyClass({ task, privacyClass, system, user }) };

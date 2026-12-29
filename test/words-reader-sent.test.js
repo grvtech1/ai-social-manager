@@ -77,7 +77,7 @@ test('"Hear it again" sends it', async () => {
 
 test('Edit says in one line that Google\'s AI was not asked, with the way to ask it', () => {
   const said = row({ aiNotAsked: true }).row();
-  assert.equal(text(said), 'This edit was made with simple rules. Google\'s AI did not read your words, because the app had not told you that it would. To ask it, press "Write the words again" in Your takes.');
+  assert.equal(text(said), 'This edit was made with simple rules. Google\'s AI did not read your words, because the app had not told you that it would. To ask it, press "Write the words again" on each take in Your takes.');
   assert.match(String(said), /href="#\/takes\/cnt_1"/);
   for (const aiNotAsked of [false, undefined]) assert.equal(row({ aiNotAsked }).row(), '');
 });

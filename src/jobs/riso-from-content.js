@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { structuredCall } from '../ai/llm.js';
 import { paths } from '../config.js';
+import { saidPackage } from '../content/his-words.js';
 import { getVersion } from '../content/store.js';
 import { AppError, IntegrationError } from '../core/errors.js';
 import { localTools } from '../core/local-tools.js';
@@ -95,7 +96,7 @@ async function work({ step, episode, notes, scratchDir, reelsRoot, ctx, opts, ph
   const snapDir = path.join(scratchDir, 'snap');
   const stageDir = reelMadeFor(reelsRoot, meta)
     ? await rebuildFolder({ reelDir, snapDir, engine, risoWorkDir, signal })
-    : await makeFolder({ reelsRoot, meta, pkg: getVersion(db, notes.versionId).package, engine, snapDir, risoWorkDir, series: settings.brand.name, call, signal, log, phase });
+    : await makeFolder({ reelsRoot, meta, pkg: saidPackage(db, notes.contentId, getVersion(db, notes.versionId).package), engine, snapDir, risoWorkDir, series: settings.brand.name, call, signal, log, phase });
   phase('stills');
   signal?.throwIfAborted();
   const appStillsDir = path.join(reelDir, 'app', 'stills', step.id);
