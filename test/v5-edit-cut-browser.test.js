@@ -228,6 +228,29 @@ test('cutting at his pace', { skip, timeout: 870_000 }, async (t) => {
     }
   });
 
+  await t.test('on a phone the player with "Play what changed" in it does not lie over the reason why a cut was not saved', async (t) => {
+    await open(ids.wide, SIZES.phone);
+    const cut = async (k) => { await evalJs(`document.querySelector('${w(firstWord(k))}').focus()`); await hold('ArrowDown', 40, 1); await press(black); };
+    await cut(1);
+    await wait(`document.querySelector('[data-part="changed"]') !== null`);
+    const broken = await intercept(page, '*/api/content/*/editor*', (r) => (r.method === 'GET' ? null : errorJson(500, 'internal', 'The disk is full.')));
+    await cut(5);
+    await wait(`document.querySelector('.estrip .esaid') !== null`);
+    await still();
+    await shot('10-not-saved-changed');
+    for (const by of [0, 60, 120]) { // as it stands, and with his text moved on under the player
+      await evalJs(`scrollBy(0, ${by})`);
+      await still();
+      const [player, strip] = [await box('#e-preview'), await box('.estrip .esaid')];
+      t.diagnostic(q({ by, player: [player.top, player.bottom], strip: [strip.top, strip.bottom] }));
+      if (by) await shot(`10-not-saved-changed-${by}`);
+      assert.ok(strip.top >= player.bottom, `the player ends at ${player.bottom}, the reason starts at ${strip.top}`);
+    }
+    await broken.off();
+    await press('.estrip [data-retry]');
+    await until('sent again', () => out(ids.wide).length === 2);
+  });
+
   await t.test('what cannot be done is said where he pressed, inside the window', async (t) => {
     const says = '.estrip .esaid';
     const refusal = async (text, name) => {
