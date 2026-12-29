@@ -131,9 +131,9 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
 
   /** What he typed and did not save yet is saved now (before Undo, Next, or leaving). */
   const flush = () => { for (const id of Object.keys(typed)) if (typed[id].trim()) save(id); };
-  /** The sentences may have other names now: what he typed for one that has is put away, or it would be saved for the sentence that has its name. Returns what to tell him, with his text ('' when there was none); why is said once, in the message that stands already. */
+  /** The sentences may have other names now: what he typed for one that has, or that is cut, is put away, or it would be saved for the sentence that has its name. Returns what to tell him, with his text ('' when there was none); why is said once, in the message that stands already. */
   function reordered() {
-    const gone = Object.keys(typed).filter((id) => renamed(typedIn[id], linesOf(state().s), [{ lineId: id }]));
+    const gone = Object.keys(typed).filter((id) => !rowOf(id) || renamed(typedIn[id], linesOf(state().s), [{ lineId: id }]));
     const texts = gone.map((id) => typed[id].trim());
     if (gone.length) backs = [...(state().lost ? backs : []), ...gone.filter((id) => !typed[id].trim()).map((id) => typedIn[id].find((l) => l.id === id))];
     gone.forEach((id) => { typed = without(typed, id); });

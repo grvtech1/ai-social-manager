@@ -145,6 +145,18 @@ test('the refused change is that caption: it is not sent again for the sentence 
   assert.deepEqual(sent(page), ['caption.line', 'opening.use']);
 });
 
+test('another tab cuts the sentence whose caption he is typing: his words stand in the message, and the page is not left without a question', async (t) => {
+  const page = await opened(t);
+  await typeCaption(page);
+  const { pkg } = page.state;
+  page.state.pkg = { ...pkg, takePlan: { ...pkg.takePlan, lines: pkg.takePlan.lines.map((l) => (l.id === 'hook:0' ? { ...l, decision: 'drop', status: 'dropped' } : l)) } };
+  page.state.rev += 1;
+  await page.click({ w: String(SENTENCES[4].first) });
+  assert.match(plain(page.shown('#e-doc')), /Your caption “His own words” was not saved\. Add it again\./);
+  for (const press of ['retry', 'dismiss']) await page.click({ [press]: '' });
+  assert.equal(page.leave(), true);
+});
+
 test('another tab saves a change that leaves the order alone: the caption he typed here stays, and is saved', async (t) => {
   const page = await opened(t);
   const field = await typeCaption(page);

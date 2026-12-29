@@ -24,7 +24,7 @@ const GOT = words('use install download'); // "koi software install nahi karna"
 const ONLY = words('sirf only bas सिर्फ'); // "sirf password nahi, OTP bhi"
 
 const IS_SO = words('is are was were'); // "no password is safe" is about passwords
-const NOT_THERE = /(?:ed|necessary)$/; // "no password is needed", "is stored", "is really asked": there is none
+const NOT_THERE = /(?:ed|necessary|sent|kept|given|taken|stolen|found)$/; // "no password is needed", "is stored", "is really asked": there is none
 
 const ORDER = /^(?:khol(?:o|iye|iyega|en|ein)?|daba(?:o|iye|iyega|yein)?|खोल(?:ो|िए|ें)?|दबा(?:ओ|इए|एं)?|jao|jaiye|jayein|open|press|tap|click)$/;
 const NO_ORDER = /^(?:kart[aei]|source)$/; // "click karta hai", "open source"
