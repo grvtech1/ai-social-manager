@@ -17,7 +17,7 @@ The picture tour of the app is in the [README](README.md).
 - **The first edit** knows more words that turn a sentence around, such as "wouldn't", "hadn't" and "naa", so it does not take out the wrong one.
 - **3D objects:** "Scam nahi hai" shows no trap, and "No password is safe" keeps its shield.
 - **While the app hears a file again,** Home says so, also when the video has your own edit.
-- **A page that you left open** loads the new app by itself once what you typed in Edit, Post or another page with its own Save is saved.
+- **A page that you left open:** a caption that you typed in Edit no longer keeps the page from loading the new app once it is saved. Everything else that you typed still does, except a search, so that nothing is lost.
 - **Captions:** "A caption that you cleared is back" goes when you hide that caption again.
 
 ### Safer posting and honest numbers, 29 Dec

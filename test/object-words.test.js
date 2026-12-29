@@ -86,7 +86,8 @@ test('a danger that is not there is no object, also without "yeh" or "koi"; a th
 
 test('"No password is safe" is about passwords; "No password is needed" is not', () => {
   all([['No password is safe', 'kite_shield'], ['No laptop is perfect', 'classic_laptop'], ['No refund is coming', 'CashRegister_01']]);
-  all(['No password is needed', 'No laptop is required', 'No virus was found', 'No scam is involved', 'There is no scam'].map((line) => [line, null]));
+  all([['No password is really safe', 'kite_shield'], ['No password is ever fully safe', 'kite_shield']]);
+  all(['No password is needed', 'No password is asked', 'No password is stored', 'No password is really needed', 'No password is even required', 'No laptop is necessary', 'No laptop is required', 'No virus was found', 'No scam is involved', 'There is no scam'].map((line) => [line, null]));
 });
 
 test('to open or press something on a screen names no object', () => {

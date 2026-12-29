@@ -24,7 +24,7 @@ const GOT = words('use install download'); // "koi software install nahi karna"
 const ONLY = words('sirf only bas सिर्फ'); // "sirf password nahi, OTP bhi"
 
 const IS_SO = words('is are was were'); // "no password is safe" is about passwords
-const NEEDED = /^(?:need|require|necessary)/; // "no password is needed"
+const NOT_THERE = /(?:ed|necessary)$/; // "no password is needed", "is stored", "is really asked": there is none
 
 const ORDER = /^(?:khol(?:o|iye|iyega|en|ein)?|daba(?:o|iye|iyega|yein)?|खोल(?:ो|िए|ें)?|दबा(?:ओ|इए|एं)?|jao|jaiye|jayein|open|press|tap|click)$/;
 const NO_ORDER = /^(?:kart[aei]|source)$/; // "click karta hai", "open source"
@@ -56,7 +56,7 @@ function deniedBy(clause, i) {
   if (deniesAfter(word)) {
     const found = reach(clause, i, 1, filler);
     const is = found.at(-1) + 1;
-    return word === 'no' && IS_SO.has(at(clause, is)) && !NEEDED.test(at(clause, is + 1)) ? found.filter(harm) : found;
+    return word === 'no' && IS_SO.has(at(clause, is)) && ![1, 2].some((n) => NOT_THERE.test(at(clause, is + n))) ? found.filter(harm) : found;
   }
   if (!DENIES_BEFORE.has(word) || clause.some((t) => ONLY.has(t.word))) return [];
   const after = at(clause, i + 1);
