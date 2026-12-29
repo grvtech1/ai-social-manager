@@ -24,13 +24,14 @@ function lengthWhen(doc, rate, kept) {
   return outputClock({ ...doc, words }, { ...rate, order }).end;
 }
 
-/** The asked lines that can leave: the video always keeps one sentence, and a line that carries an insert is his choice. */
+/** The asked lines that can leave: the video always keeps one sentence, a line that carries an insert is his choice, and one is said again only while the sentence it is like is in the video. */
 function askedLines(doc, plan) {
   let left = doc.lines.filter((l) => l.kind === 'kept').length;
   const byId = new Map(doc.lines.map((l) => [l.id, l]));
   return ['again', 'side', 'fact'].flatMap((ask) => (plan.marks ?? []).filter((m) => m.ask === ask && !m.kept).flatMap((m) => {
     const line = byId.get(m.lineId);
-    if (line?.kind !== 'kept' || line.inserts.length || left < 2) return [];
+    const like = ask === 'again' ? byId.get(m.like) : null;
+    if (line?.kind !== 'kept' || line.inserts.length || left < 2 || (like && like.kind !== 'kept')) return [];
     left -= 1;
     return [{ ask, line, mark: m }];
   }));

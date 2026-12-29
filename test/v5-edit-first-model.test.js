@@ -100,7 +100,8 @@ test('scissor lines: one per place, each cut line with its reason', () => {
 test('only the last sentence of the video is never promised: the server would refuse the whole press', () => {
   const kept = (pkg) => pkg.takePlan.lines.filter((l) => l.status === 'kept');
   const asked = PKG.takePlan.marks.map((m) => m.lineId);
-  let pkg = run(PKG, kept(PKG).filter((l) => !asked.includes(l.id)).map((l) => ({ type: 'line.decision', lineId: l.id, decision: 'drop' })));
+  const alone = { ...PKG, takePlan: { ...PKG.takePlan, marks: PKG.takePlan.marks.map(({ like: _like, ...m }) => m) } }; // no line to compare with: asked all the same
+  let pkg = run(alone, kept(PKG).filter((l) => !asked.includes(l.id)).map((l) => ({ type: 'line.decision', lineId: l.id, decision: 'drop' })));
   assert.ok(kept(pkg).length > 1);
   for (const kind of ['again', 'side', 'fact']) {
     const q = screen(pkg).model.questions.find((x) => x.kind === kind);
@@ -205,6 +206,18 @@ test('rules only, nothing found, and a video over three minutes', () => {
   const long = firstModel({ doc: slow, plan: s.pkg.takePlan, rate: { rules: { long: 99, keep: 1 }, speed: 1 }, wordsOf: s.take.roll.toWords });
   assert.equal(long.over, Math.ceil(long.now - 180));
   assert.equal(screen(PKG).model.over, 0);
+});
+
+test('the question about two alike sentences goes when he cuts the other one himself, and comes back with it', () => {
+  const pkg = firstPackage({ answer: null });
+  const { questions: [q], asks } = screen(pkg).model;
+  const mark = pkg.takePlan.marks.find((m) => m.lineId === q.ids[0]);
+  const cut = run(pkg, answerCommands({ drop: [mark.like] }));
+  const after = screen(cut).model;
+  assert.deepEqual([Object.values(asks), after.questions, after.asks], [['again'], [], {}], 'nothing in his video says nearly the same any more');
+  assert.doesNotMatch(String(slipView(after)), /nearly the same/);
+  const back = run(cut, [{ type: 'lines.decision', lineIds: [mark.like], decision: null }]);
+  assert.deepEqual(screen(back).model.questions.map((x) => x.ids), [q.ids]);
 });
 
 test('the length with a line nobody understood kept counts that line, also in the order of the video', () => {
