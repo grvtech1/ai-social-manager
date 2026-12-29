@@ -50,7 +50,7 @@ export async function mount(view, route) {
     put('choose', chosen ? null : chooseView(screen, draft, ui));
     put('print', printView(draft, picture, ui));
     put('after', chosen ? chooseView(screen, draft, ui) : null);
-    put('side', sideView(screen, draft, picture, places, ui));
+    put('side', sideView(screen, draft, picture, places, ui, route.params?.from));
     const ink = slot('print').querySelector('[data-ink]');
     if (ink && picture) ink.innerHTML = String(inkView(picture, draft, places ?? []));
     const scroll = slot('print').querySelector('[data-scroll]');

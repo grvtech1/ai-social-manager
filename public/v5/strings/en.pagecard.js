@@ -84,6 +84,7 @@ export const PAGECARD = Object.freeze({
   looked: 'You already looked at this picture.',
   put: 'Put it on this line',
   putting: 'Putting it on',
+  whenNext: 'It comes into your video when you press Next in Edit.',
   needPicture: 'First take or choose a picture of the page.',
   needMark: 'First mark at least one place on the page.',
   needFix: 'First remove the mark that is not on this picture.',

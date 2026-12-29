@@ -48,6 +48,14 @@ test('the two covers have their own heading; the size heading stands only where 
   assert.ok(!noSize.includes(W.big) && noSize.includes(`>${W.hiddenHead}</h3>`));
 });
 
+test('asked for in Edit, the page says when it comes into the video; from another screen it does not', () => {
+  const draft = withPicture(startDraft(screen()), ASSET);
+  const slip = (...from) => text(sideView(screen(), draft, PICTURE, [], UI, ...from));
+  assert.ok(slip('edit').includes(W.whenNext));
+  assert.ok(!slip('make').includes(W.whenNext) && !slip().includes(W.whenNext));
+  assert.ok(!text(sideView(screen({ laptop: false }), draft, PICTURE, [], UI, 'edit')).includes(W.whenNext), 'a phone cannot put it on');
+});
+
 test('the tick is offered only while the picture is open, and is never ticked for him', () => {
   const draft = withPicture(startDraft(screen()), ASSET);
   assert.doesNotMatch(text(sideView(screen(), draft, null, null, UI)), /name="looked"/);

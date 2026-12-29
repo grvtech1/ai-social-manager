@@ -46,7 +46,7 @@ ${why ? html`<p class="pc-why" id="pc-frames-why">${why}</p>` : null}${ui.busy =
 ${frames ? html`<div class="pc-frames${stale ? ' stale' : ''}">${frames.files.filter((f) => ownFile(f)).map((f, i) => html`<a href="${f}" target="_blank" rel="noopener" data-focus="frame-${i}"><img src="${f}" alt="${fmt(W.frameAlt, { n: i + 1 })}" width="108" height="192"></a>`)}</div><p class="pc-why">${stale ? W.stale : fmt(frames.full ? W.framesFull : W.framesHalf, { s: frames.seconds })}</p>${!stale && frames.missing.length ? html`<p class="pc-why bad">${fmt(W.previewMissing, { list: frames.missing.join(', ') })}</p>` : null}` : null}</section>`;
 }
 
-function putView(screen, draft, places, ui) {
+function putView(screen, draft, places, ui, from) {
   const why = putBlock(screen, draft, places);
   const open = places !== null;
   const look = !open || !draft.asset ? null : needsLook(draft)
@@ -55,14 +55,14 @@ function putView(screen, draft, places, ui) {
   const ask = ui.ask === 'put' ? html`<section class="confirm pc-ask" role="group" aria-labelledby="pc-ask-h" aria-describedby="pc-ask-l"><b id="pc-ask-h">${W.ask.title}</b><span id="pc-ask-l">${W.ask.line}</span><div class="acts"><button type="button" class="btn sm" data-act="ask-no" data-ask="no" data-focus="ask-no">${W.ask.keep}</button><button type="button" class="btn sm y" data-act="ask-go" data-focus="ask-go">${W.ask.go}</button></div></section>` : null;
   return html`<section class="pc-part pc-put">${screen.laptop ? look : null}
 ${ui.putError ? html`<p class="pc-said bad">${ui.putError}</p>` : null}
-${ask ?? html`${screen.laptop ? html`<button type="button" class="btn y pc-main" data-act="put" data-focus="put"${off(ui.busy || why)}${ui.busy === 'put' ? html` aria-busy="true"` : ''}${why ? html` aria-describedby="pc-put-why"` : ''}>${ui.busy === 'put' ? W.putting : W.put}</button>` : null}${why ? html`<p class="pc-why" id="pc-put-why">${why}</p>` : null}`}</section>`;
+${ask ?? html`${screen.laptop ? html`<button type="button" class="btn y pc-main" data-act="put" data-focus="put"${off(ui.busy || why)}${ui.busy === 'put' ? html` aria-busy="true"` : ''}${why ? html` aria-describedby="pc-put-why"` : ''}>${ui.busy === 'put' ? W.putting : W.put}</button>${from === 'edit' ? html`<p class="pc-why">${W.whenNext}</p>` : null}` : null}${why ? html`<p class="pc-why" id="pc-put-why">${why}</p>` : null}`}</section>`;
 }
 
 /** The question before he leaves with marks that are not on the line. */
 export const leaveView = () => html`<section class="confirm pc-leave" role="group" aria-labelledby="pc-leave-h" aria-describedby="pc-leave-l"><b id="pc-leave-h">${W.leave.title}</b><span id="pc-leave-l">${W.leave.line}</span><div class="acts"><button type="button" class="btn sm" data-act="leave-no" data-ask="no" data-focus="leave-no">${W.leave.keep}</button><button type="button" class="btn sm y" data-act="leave-go" data-focus="leave-go">${W.leave.go}</button></div></section>`;
 
-/** The whole slip. `places` = where each mark stands on the open picture, or null while it is not open. */
-export function sideView(screen, draft, page, places, ui) {
+/** The whole slip. `places` = where each mark stands on the open picture, or null while it is not open. `from` = the screen he came from. */
+export function sideView(screen, draft, page, places, ui, from) {
   if (!draft.asset) return null;
-  return html`${marksView(screen, draft, places, ui)}${stampsView(draft)}${bigView(screen, draft, page)}${framesView(draft, places, ui)}${putView(screen, draft, places, ui)}`;
+  return html`${marksView(screen, draft, places, ui)}${stampsView(draft)}${bigView(screen, draft, page)}${framesView(draft, places, ui)}${putView(screen, draft, places, ui, from)}`;
 }
