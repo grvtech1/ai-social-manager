@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchBrowser, locateBrowser } from '../src/media/cdp.js';
+import { APP_DIR } from '../scripts/owner-paths.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = path.join(root, 'public');
@@ -33,9 +34,9 @@ const SETTINGS = {
   budget: { dailyUsd: 1, monthlyUsd: 10, perJobMaxUsd: 1 }, backup: { keep: 7, dailyTime: '03:15', copyToDir: '', pruneRendersAfterDays: 14 },
   cloud: { enabled: true, accelerator: 'NvidiaTeslaT4', batchDelayMinutes: 5, maxWaitMinutes: 120, fallbackToLaptop: true, keepOnKaggle: false },
 };
-const ACCOUNTS = { mode: 'publish_approved', youtube: { status: 'connected', account_name: 'Gaurav', token_expires_at: '2027-01-01T00:00:00Z', clientConfigured: true, requestedScopes: [] }, instagram: { status: 'expired', appConfigured: true, details: {} }, facebook: { status: 'disconnected', appConfigured: false, requestedScopes: [], details: {} } };
+const ACCOUNTS = { mode: 'publish_approved', youtube: { status: 'connected', account_name: 'Asha', token_expires_at: '2027-01-01T00:00:00Z', clientConfigured: true, requestedScopes: [] }, instagram: { status: 'expired', appConfigured: true, details: {} }, facebook: { status: 'disconnected', appConfigured: false, requestedScopes: [], details: {} } };
 // What the older publishing page (Accounts > More tools) shows with real data: posts with long titles, links and errors, and a weekly bundle with the folder it was written to.
-const LOCAL_FOLDER = 'C:\\Users\\Gaurav\\Documents\\ai-social-manager\\data\\exports\\week-2026-11-09';
+const LOCAL_FOLDER = path.join(APP_DIR, 'data', 'exports', 'week-2026-11-09');
 const POSTS = [
   { id: 'p1', content_id: 'c1', title: 'Ek AI sawaal = kitni bijli? Purana 10x number, naya naap, aur India ke data centers', mode: 'api', platform: 'youtube', state: 'failed', scheduled_at: '2026-11-08T12:30:00Z', published_at: null, remote_url: null, cover: 'failed: the platform refused the thumbnail', last_error: 'YouTube reply failed: quotaExceeded for the daily limit of this project', recovery_hint: 'Try again after midnight Pacific time.', attemptsLog: [{ attempt_no: 1, started_at: '2026-11-07T10:00:00Z', outcome: 'failed', error: 'quotaExceeded' }], needsManualCheck: false },
   { id: 'p2', content_id: 'c2', title: 'Government agencies driving AI adoption in India: GitHub\u2019s Sharryn Napier', mode: 'api', platform: 'instagram', state: 'published', scheduled_at: '2026-11-02T12:30:00Z', published_at: '2026-11-02T12:31:00Z', remote_url: 'https://www.instagram.com/reel/DRxyzAbCdEfGhIjKlMnOpQrStUvWxYz0123456789/', cover: 'set', last_error: null, recovery_hint: null, attemptsLog: [], needsManualCheck: false },
