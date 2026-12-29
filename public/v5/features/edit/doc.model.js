@@ -4,6 +4,7 @@
 // checks every command again, so these only decide what to send and what to show.
 import { STRINGS, fmt } from '../../strings/en.js';
 import { FIRST } from '../../strings/en.first.js';
+import { isRecordingOrigin } from '../../core/recording-origin.js';
 import { effectsOfDoc, effectsOnLine, elsewhereOfDoc, shownText } from './fx.model.js';
 
 const E = STRINGS.edit;
@@ -135,7 +136,7 @@ export function buildDoc({ pkg, take, rules, captionLines = null, heardWords = n
     inserts: insertsRaw.map((x, k) => ({ n: k + 1, ...x, allCut: false })),
     effects: effectsOfDoc(pkg, takeId, raw.length),
     elsewhere: elsewhereOfDoc(pkg, takeId),
-    recording: pkg?.generation?.provider === 'recording', // made from his recording: no script holds a sentence in its point
+    recording: isRecordingOrigin(pkg), // made from his recording: no script holds a sentence in its point
     others: (plan?.lines ?? []).some((l) => l.status === 'kept' && l.takeId !== takeId), // the video has sentences on another recording too
     shared: raw.flatMap((w, i) => (lines.filter((l) => insideLine(w, l)).length > 1 ? [i] : [])), // words inside two sentences: when one goes they stand in the other
   };

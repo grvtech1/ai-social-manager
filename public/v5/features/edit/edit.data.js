@@ -1,6 +1,7 @@
 // App v5 P1C (PR C4): the Edit screen's state from the existing API answers. Pure and immutable.
 // Input = loadEdit(): detail (GET /api/content/:id), accounts, settings, posts, editor (GET .../editor: the draft and
 // the takes' words), takes (GET .../takes: URLs, pause scales, pace), preflight (GET /api/preflight or null).
+import { isRecordingOrigin } from '../../core/recording-origin.js';
 import { fromDetail } from '../post/post.data.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { mainTakeId, isAiPassEntry } from './doc.model.js';
@@ -62,7 +63,7 @@ export function screenState(raw) {
   const roll = createRoll({ pkg: plan, takes: editor?.takes ?? [], roll: takes?.roll, files: takes?.takes });
   const pkg = roll ? readable(plan, roll) : plan;
   const shown = roll ? readableEditor(editor, roll, plan) : editor;
-  const recording = pkg?.generation?.provider === 'recording';
+  const recording = isRecordingOrigin(pkg);
   const take = roll ? rollTake(roll, staleIn(plan, roll), ownOf(roll, takes?.takes)) : takeOf(editor, takes, pkg);
   const mode = modeOf({ editor, take, pkg, recording, noEdit: Boolean(takes?.firstEdit) });
   const stale = Boolean(editor?.stale);

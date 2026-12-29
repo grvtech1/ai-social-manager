@@ -157,7 +157,7 @@ test('Undo while the question stands: the text is another one, so the question g
 
 test('a web page that shows on a point is named before the last sentence of that point goes', async (t) => {
   const plain = baseProject().package;
-  const p = await open(t, { pkg: { ...plain, generation: { ...plain.generation, provider: 'recording' }, scenes: plain.scenes.map((s) => (s.id === 's2' ? { ...s, broll: { kind: 'page', assetId: 'ast_page' } } : s)) } });
+  const p = await open(t, { pkg: { ...plain, generation: { method: 'manual', provider: 'recording' }, scenes: plain.scenes.map((s) => (s.id === 's2' ? { ...s, broll: { kind: 'page', assetId: 'ast_page' } } : s)) } });
   await choose(p, 16, 1);
   await p.key('Delete');
   assert.deepEqual(sent(p), []);

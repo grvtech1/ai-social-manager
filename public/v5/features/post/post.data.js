@@ -7,6 +7,7 @@ import { PLATFORM_ORDER, ON_PLATFORM_STATES, whenLabel } from './post.model.js';
 import { CHECK_POST } from '../../strings/en.check-post.js';
 import { postStates, approvalClosed } from './states.model.js';
 import { exportOffered, manualOffers } from './after-post.model.js';
+import { isRecordingOrigin } from '../../core/recording-origin.js';
 
 const P = STRINGS.post;
 const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
@@ -39,7 +40,7 @@ function holdsOf(states, { tz, now, early, posted, approvalId }) {
 const blockingPosts = (posts, versionId) => posts.filter((p) => ON_PLATFORM_STATES.includes(p.state) || !versionId || !p.version_id || p.version_id === versionId);
 
 /** A package with a script (as src/content/recording-origin.js sees it): not one made from his recording, and not none. */
-const fromScript = (pkg) => Boolean(pkg) && !(pkg.generation?.method === 'manual' && pkg.generation?.provider === 'recording');
+const fromScript = (pkg) => Boolean(pkg) && !isRecordingOrigin(pkg);
 
 const WAITING = Object.freeze(['pending', 'scheduled', 'missed']); // the posts a new version cancels
 

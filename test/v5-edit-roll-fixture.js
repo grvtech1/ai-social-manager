@@ -22,7 +22,7 @@ const line = (id, takeId, list, first, last, status = 'kept') => ({ id, sceneId:
 /** The video's order: A's greeting, B's two sentences, A's last tip (said in the first take, standing third), C's two. */
 export const LINES = [line('hook:0', 'ta', A, 0, 2), line('p1:0', 'tb', B, 0, 3), line('p1:1', 'ta', A, 10, 12), line('p1:2', 'tb', B, 4, 8), line('p2:0', 'tc', C, 0, 2), line('p2:1', 'tc', C, 3, 5, 'dropped')];
 
-export const PKG = { generation: { provider: 'recording' }, takePlan: { engine: 'lines', lines: LINES }, editSettings: {} };
+export const PKG = { generation: { method: 'manual', provider: 'recording' }, takePlan: { engine: 'lines', lines: LINES }, editSettings: {} };
 
 /** The roll: the three copies one after the other; `from` as the server reads it from the joined file. */
 export const ROLL = { state: 'ready', url: '/files/uploads/roll_1.mp4', key: 'k1', takes: [{ id: 'ta', from: 0, seconds: 8 }, { id: 'tb', from: 8.033, seconds: 6 }, { id: 'tc', from: 14.066, seconds: 4 }] };

@@ -21,7 +21,7 @@ import { wordsCard } from '../public/v5/features/settings/words.view.js';
 const texts = ['nimbora', 'app', 'phila', 'delfia', 'mein', 'hai'];
 const words = texts.map((text, i) => ({ text, start: i / 2, end: i / 2 + 0.4 }));
 const line = { id: 'hook:1', sceneId: 'hook', text: 'nimbora app phila delfia mein hai', status: 'kept', takeId: 'tk', start: 0, end: 2.9 };
-const pkg = (wordCuts = []) => ({ takePlan: { engine: 'lines', lines: [line], wordCuts }, generation: { provider: 'recording' } });
+const pkg = (wordCuts = []) => ({ takePlan: { engine: 'lines', lines: [line], wordCuts }, generation: { method: 'manual', provider: 'recording' } });
 const doc = (row, wordCuts) => buildDoc({ pkg: pkg(wordCuts), take: { id: 'tk', words }, rules: { long: 1, keep: 0.3 }, captionLines: { lines: [{ id: 'hook:1', text: 'Nimbura app Philadelphia mein hai', said: line.text, ...row }] } });
 const clockOf = (d) => outputClock(d, { rules: d.rules, speed: 1 });
 const view = (d) => String(docView(d, { clock: clockOf(d) }));

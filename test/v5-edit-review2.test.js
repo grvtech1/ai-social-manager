@@ -116,7 +116,7 @@ test('a refused caption place or sound level gets no Retry: sent again later it 
 
 test('the More menu stays open while the head is drawn again for something else, and Clean up closes it', async (t) => {
   const pkg = baseProject().package;
-  const p = await open(t, { pkg: { ...pkg, generation: { ...pkg.generation, provider: 'recording' } } });
+  const p = await open(t, { pkg: { ...pkg, generation: { method: 'manual', provider: 'recording' } } });
   assert.match(p.shown('#e-head'), /class="emore"/, 'the recording has a More menu');
   await p.toggleMore(true);
   await p.click(word(3)); // a save redraws the head
@@ -129,7 +129,7 @@ test('the More menu stays open while the head is drawn again for something else,
 
 test('pressing Clean up in the More menu puts the menu away', async (t) => {
   const pkg = baseProject().package;
-  const p = await open(t, { pkg: { ...pkg, generation: { ...pkg.generation, provider: 'recording' } } });
+  const p = await open(t, { pkg: { ...pkg, generation: { method: 'manual', provider: 'recording' } } });
   await p.toggleMore(true);
   await p.click({}, { id: 'e-cleanup' });
   assert.doesNotMatch(p.shown('#e-head'), /<details class="emore" open/);
@@ -137,7 +137,7 @@ test('pressing Clean up in the More menu puts the menu away', async (t) => {
 
 test('a menu he just opened stays open when the page is drawn before its toggle event has arrived', async (t) => {
   const pkg = baseProject().package;
-  const p = await open(t, { pkg: { ...pkg, generation: { ...pkg.generation, provider: 'recording' } } });
+  const p = await open(t, { pkg: { ...pkg, generation: { method: 'manual', provider: 'recording' } } });
   p.node('.emore').open = true; // opened on the page; the `toggle` event comes a moment later
   await p.click(word(3)); // a cut draws the head again
   assert.match(p.shown('#e-head'), /<details class="emore" open/);

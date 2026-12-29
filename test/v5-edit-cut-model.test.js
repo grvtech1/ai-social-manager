@@ -197,7 +197,7 @@ test('stepOf keeps nothing it was given and changes nothing', () => {
 test('a web page on a point of a recording goes with the last sentence of that point, and only then; a script video keeps its points', () => {
   const plain = baseProject().package;
   const point = plain.scenes.find((s) => s.id === 's2');
-  const pkg = { ...plain, generation: { ...plain.generation, provider: 'recording' }, scenes: plain.scenes.map((s) => (s === point ? { ...s, broll: { kind: 'page', assetId: 'ast_page' } } : s)) };
+  const pkg = { ...plain, generation: { method: 'manual', provider: 'recording' }, scenes: plain.scenes.map((s) => (s === point ? { ...s, broll: { kind: 'page', assetId: 'ast_page' } } : s)) };
   const d = longDoc(pkg);
   assert.deepEqual(shotsOf(d, pkg, cut(d, 16, 23)), [], 'its other sentence still stands under it');
   assert.deepEqual(shotsOf(d, pkg, cut(d, 16, 31)), ['page']);

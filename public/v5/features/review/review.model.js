@@ -6,6 +6,7 @@ import { qcView } from '../../../v2/features/videos/approve.model.js';
 import { reviewCounts } from '../../../v2/features/videos/review-counts.js';
 import { missingText } from '../../core/missing.model.js';
 import { ownFile } from '../../core/own-path.js';
+import { isRecordingOrigin } from '../../core/recording-origin.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { MISSING } from '../../strings/en.missing.js';
 import { CHECK_NAMES, faultText, passedText } from '../../strings/checks.js';
@@ -30,7 +31,6 @@ export function currentApprovalId(d) {
 const FILES = Object.freeze(['video', 'fb', 'srt', 'vtt', 'cover']); // the older screen's download links, in its order
 const PRIVACY_CHECK = 'privacy.media';
 const STOPPED = new Set(['rejected', 'cancelled', 'expired']);
-const RECORDING = 'recording'; // src/content/recording-origin.js RECORDING_PROVIDER, which the browser cannot import
 const FAILED_MAKING = new Set(['failed', 'cancelled']);
 
 /** The check's name in the app's own words, or one fixed sentence for a check this app has no name for. */
@@ -99,11 +99,10 @@ export function reviewModel(d, { now = Date.now(), tz } = {}) {
   const item = d?.item ?? {};
   const posts = Array.isArray(d?.posts) ? d.posts : [];
   const versionId = d?.version?.id ?? item.current_version_id ?? null;
-  const made = d?.version?.package?.generation;
   const problem = problemOf(d ?? {});
   const q = problem ? null : qcView(d);
   const screens = q && q.mustFix.some((c) => c.id === PRIVACY_CHECK) ? screensOf(d) : 0;
-  const workshop = made?.method === 'manual' && made.provider === RECORDING ? 'edit' : 'make';
+  const workshop = isRecordingOrigin(d?.version?.package) ? 'edit' : 'make';
   const groups = q ? groupsOf(d, q, screens, workshop) : Object.freeze([]);
   const page = makingPage(d, { workshop });
   const kind = kindOf(item.state, posts, page);
