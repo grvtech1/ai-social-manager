@@ -208,3 +208,57 @@ test('carousel: pictures Instagram already has are not put on the Page again', a
   assert.equal(meta.photos.made.length, 1);
   assert.equal(pictures().length, 1);
 });
+
+// --- photos an earlier run could not take away -------------------------------------------------------------------------------------
+
+const { picturesOnPage } = await import('../src/publishing/page-picture.js');
+const picture = (db) => { const { dir } = db.get('SELECT dir FROM renders LIMIT 1'); const file = `${dir}/leftover.jpg`; fs.writeFileSync(file, jpeg(1080, 1920)); return file; };
+/** The same module as after a restart of the app: it remembers nothing but what is stored. */
+let starts = 0;
+const restarted = async () => (await import(`../src/publishing/page-picture.js?start=${starts += 1}`)).picturesOnPage;
+
+test('a photo that could not be deleted is deleted at the next run, once, and nothing else is', async () => {
+  const ctx = await coverPost('leftover-delete');
+  meta.photos.deleteFails = true;
+  await publishNow(ctx);
+  assert.deepEqual([meta.photos.made, meta.photos.deleted], [['9000'], []]);
+  meta.photos.deleteFails = false;
+  const args = { db: ctx.db, secrets, settings: ctx.settings, files: [picture(ctx.db)] };
+  await (await picturesOnPage(args)).release();
+  assert.deepEqual(meta.photos.deleted, ['9000', '9001']);
+  await (await picturesOnPage(args)).release();
+  assert.deepEqual(meta.photos.deleted, ['9000', '9001', '9002'], 'a deleted one is forgotten');
+});
+
+test('the app stopped while its photo was on the Page: the next start deletes it; a photo still in use is left alone', async () => {
+  const ctx = await coverPost('leftover-crash');
+  const args = { db: ctx.db, secrets, settings: ctx.settings, files: [picture(ctx.db)] };
+  const running = await picturesOnPage(args);
+  const other = await picturesOnPage(args);
+  assert.deepEqual(meta.photos.deleted, [], 'another publish still needs the first one');
+  await other.release();
+  const afterCrash = await restarted();
+  const next = await afterCrash(args);
+  assert.deepEqual(meta.photos.deleted, ['9001', '9000']);
+  await next.release();
+  await running.release();
+  assert.ok(meta.photos.deleted.every((id) => meta.photos.made.includes(id)));
+});
+
+test('a leftover photo that is gone already is forgotten; one made on another Page is not asked of this one', async () => {
+  const ctx = await coverPost('leftover-gone');
+  const args = { db: ctx.db, secrets, settings: ctx.settings, files: [picture(ctx.db)] };
+  await picturesOnPage(args);
+  meta.photos.gone = true;
+  await (await (await restarted())(args)).release();
+  const asked = named('fb.delete').length;
+  meta.photos.gone = false;
+  await (await (await restarted())(args)).release();
+  assert.equal(named('fb.delete').length, asked + 1, 'only the new one');
+
+  await picturesOnPage(args);
+  const elsewhere = { getJson: async (k) => (k === 'facebook_tokens' ? { page_token: 'fb-token', page_id: '222' } : secrets.getJson(k)) };
+  const before = meta.photos.deleted.length;
+  await (await (await restarted())({ ...args, secrets: elsewhere })).release();
+  assert.equal(meta.photos.deleted.length, before + 1);
+});
