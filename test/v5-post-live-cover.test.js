@@ -263,6 +263,23 @@ test('an answer that comes after he pressed something else, or left, opens nothi
   assert.doesNotMatch(places['#p-live'].innerHTML, /live-ask/);
 });
 
+test('the page reads the posts by itself: an open question stays; it closes with a sentence only when its post is gone', async () => {
+  const places = { '#p-live': { innerHTML: '', querySelector: () => null }, '#p-live-say': { textContent: '', className: '', focus() {} } };
+  let live = [YT];
+  const wire = createLiveCoverWire({
+    api: async () => [listed(YT)], $: (sel) => places[sel], here: () => true, load: async () => {},
+    state: () => ({ raw: { detail: { posts: live } }, data: { states: live.map((p) => ({ postId: p.id })) } }),
+  });
+  await wire.onClick({ dataset: PRESS });
+  assert.match(places['#p-live'].innerHTML, /live-ask/);
+  wire.afterLook();
+  assert.match(places['#p-live'].innerHTML, /live-ask/);
+  live = [];
+  wire.afterLook();
+  assert.doesNotMatch(places['#p-live'].innerHTML, /live-ask/);
+  assert.match(places['#p-live-say'].textContent, /This post changed while the question was open/);
+});
+
 test('markup: the question can be read by name, and its texts are escaped', () => {
   const m = String(liveCoverView({ posts: [{ id: 'p"1', platform: 'youtube', name: 'YouTube' }], asking: { id: 'p"1', platform: 'youtube', name: 'YouTube', choice: 'a/b', url: '/files/a.jpg', same: true } }));
   assert.match(m, /data-post="p&quot;1"/);

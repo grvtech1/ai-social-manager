@@ -57,8 +57,9 @@ export function createPostWatch({ read, facts, lost = () => {}, timers, page, si
       if (misses >= LOST_AFTER && !signal.aborted) lost(false);
       misses = 0;
       if (changed) changedAt = timers.now();
-    } catch {
+    } catch (err) {
       misses += 1;
+      if (misses === 1) console.warn('Post: the posts could not be read again', err);
       if (misses === LOST_AFTER && !signal.aborted) lost(true);
     } finally {
       looking = false;
@@ -70,7 +71,7 @@ export function createPostWatch({ read, facts, lost = () => {}, timers, page, si
     look();
   }, { signal });
   signal.addEventListener('abort', () => { if (timer !== null) timers.clear(timer); timer = null; }, { once: true });
-  return Object.freeze({ follow() { turn += 1; changedAt = timers.now(); plan(); } });
+  return Object.freeze({ follow() { turn += 1; misses = 0; changedAt = timers.now(); plan(); } });
 }
 
 /** Draws with draw(), then puts the focus (and the caret) back on the same control when the drawing replaced it. */
@@ -87,8 +88,11 @@ export function keepFocus(view, draw, page = globalThis.document) {
   if (caret) el.setSelectionRange?.(...caret);
 }
 
-/** A selector for this control: its id, else its data attributes. '' = nothing to find it by. */
+/** A selector for this control: its id, its data attributes, its address, or its name and value. '' = nothing to find it by. */
 function markOf(el) {
   if (el.id) return `[id="${CSS.escape(el.id)}"]`;
-  return [...(el.attributes ?? [])].filter((a) => a.name.startsWith('data-')).map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join('');
+  if (el.localName === 'summary') return markOf(el.parentElement) && `${markOf(el.parentElement)} > summary`;
+  const attrs = [...(el.attributes ?? [])];
+  const data = attrs.filter((a) => a.name.startsWith('data-'));
+  return (data.length ? data : attrs.filter((a) => ['href', 'name', 'value'].includes(a.name))).map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join('');
 }

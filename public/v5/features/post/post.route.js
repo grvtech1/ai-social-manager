@@ -118,8 +118,10 @@ export async function mount(view, route) {
     msg.className = postHold ? 'say bad' : st.done && !st.lost ? 'chip ok' : bad ? 'say bad' : '';
   }
   const igOn = () => st.rows.some((r) => r.key === 'instagram' && r.on && r.canPost);
-  const drawPlats = () => { $('#p-plats').innerHTML = String(platformsView(chooseRows(st.rows, st.data.states), { fbBusy: st.fbBusy })) + (igOn() ? String(trialView({ accounts: st.raw?.accounts ?? null, value: st.trial })) : ''); };
-  const drawWhen = () => { $('#p-when').innerHTML = String(whenView({ choice: st.choice, slotLabel: whenLabel(slot(), { tz: st.data.tz }), planned: slot().planned, after: slot().after, picked: st.picked })); };
+  const platsText = () => String(platformsView(chooseRows(st.rows, st.data.states), { fbBusy: st.fbBusy })) + (igOn() ? String(trialView({ accounts: st.raw?.accounts ?? null, value: st.trial })) : '');
+  const drawPlats = () => { $('#p-plats').innerHTML = platsText(); };
+  const whenText = () => String(whenView({ choice: st.choice, slotLabel: whenLabel(slot(), { tz: st.data.tz }), planned: slot().planned, after: slot().after, picked: st.picked }));
+  const drawWhen = () => { $('#p-when').innerHTML = whenText(); };
   const drawCover = () => {
     $('#p-cover').innerHTML = String(coverView(coverChoices(st.covers), { step: st.coverStep, error: st.coverError, canMake: Boolean(st.data.renderId), making: st.coverMaking, busy: st.coverBusy, pickId: st.coverPick?.pickId ?? null, canUndo: st.canWrite !== false }));
     const undo = $('#p-cover [data-undo]');
@@ -147,7 +149,8 @@ export async function mount(view, route) {
     const undo = $('#p-cap .ft [data-cap="cancel"]');
     if (undo) undo.disabled = !changed() || capLocked();
   };
-  const drawCaption = () => { $('#p-cap').innerHTML = String(captionView({ tab: st.tab, fields: st.typed, step: st.capStep, dirty: dirty(), changed: changed(), busy: st.capBusy, error: st.capError, lang: st.data.lang, notice: st.notice, waiting: cancelLine(st.raw?.detail?.posts), orphans: orphanTags(st.data.pkg, st.typed.instagram) })); syncCapButtons(); drawPlan(); };
+  const captionText = () => String(captionView({ tab: st.tab, fields: st.typed, step: st.capStep, dirty: dirty(), changed: changed(), busy: st.capBusy, error: st.capError, lang: st.data.lang, notice: st.notice, waiting: cancelLine(st.raw?.detail?.posts), orphans: orphanTags(st.data.pkg, st.typed.instagram) }));
+  const drawCaption = () => { $('#p-cap').innerHTML = captionText(); syncCapButtons(); drawPlan(); };
   const drawAll = () => {
     root.className = PAGE_CLASS; // read: the loading sentence goes, the page is shown
     $('#p-load').innerHTML = '';
@@ -156,13 +159,13 @@ export async function mount(view, route) {
     drawPosts(); drawPlats(); drawWhen(); drawCover(); drawCaption();
   };
   /** The posts and what hangs on where they stand. */
-  function drawPosts() {
+  function drawPosts({ look = false } = {}) {
     wire.afterLoad();
     catchWire.afterLoad();
-    liveWire.afterLoad();
+    if (look) liveWire.afterLook(); else liveWire.afterLoad();
     shapesWire.afterLoad();
     fbWire.afterLoad();
-    decideWire.afterLoad();
+    decideWire.afterLoad({ look });
     slip.afterLoad(); // before the head: its post button is off while the slip has changes
     drawHead();
   }
@@ -223,7 +226,7 @@ export async function mount(view, route) {
     const rows = keepOff(platformRows(data.rowsInput), st.off);
     const { typed, notice } = locks(got.detail, data, rows) ? { typed: captionsOf(data.pkg), notice: null } : restoreDrafts(drafts, id, data.pkg);
     const fromHome = st.data ? null : pickedFromHome(route.params?.day, data.usualTime, { tz: data.tz, now: Date.now(), from: route.params?.from }); // the free day he pressed on Home: the first load only
-    set({ raw: got, data, live, rows, covers, ...picked, typed, notice, choice: data.slot.date ? st.choice : 'pick',
+    set({ raw: got, lost: false, data, live, rows, covers, ...picked, typed, notice, choice: data.slot.date ? st.choice : 'pick',
       ...(fromHome ? { choice: 'pick', picked: fromHome, homeDay: fromHome.date, homeFrom: route.params?.from === 'calendar' ? 'calendar' : '' } : {}) });
     drawAll();
     watch.follow();
@@ -247,9 +250,11 @@ export async function mount(view, route) {
     if (!free()) return false;
     writer.flush();
     const rows = keepOff(platformRows(data.rowsInput), st.off);
+    const fields = [[platsText, drawPlats], [whenText, drawWhen], [captionText, drawCaption]].map(([text, draw]) => ({ text, draw, was: text() }));
     const wordsClosed = locks(detail, data, rows) && !locks(before.detail, st.data, st.rows);
     set({ raw, data, live, rows, done: '', ...(wordsClosed ? { typed: captionsOf(data.pkg), notice: null } : {}) });
-    keepFocus(view, () => { drawPosts(); drawPlats(); drawWhen(); drawCaption(); });
+    // Fields that would read the same are not drawn: a date half typed and a long caption's place in it stay.
+    keepFocus(view, () => { drawPosts({ look: true }); for (const f of fields) if (f.text() !== f.was) f.draw(); syncCapButtons(); });
     const head = headNow();
     $('#p-now').textContent = [head?.title, head?.line].filter(Boolean).join('. '); // read out: nobody pressed anything
     return true;

@@ -92,6 +92,16 @@ test('no answer three times: the page says so, and takes it back when the app an
   assert.deepEqual(r.said, [true, false]);
 });
 
+test('the screen was read by a press of his: the misses start from nothing again', async () => {
+  const no = () => new Error('down');
+  const r = rig({ answers: [no(), no(), no(), no(), no()] });
+  r.watch.follow();
+  await r.pass(FAST_MS * 2);
+  r.watch.follow();
+  await r.pass(FAST_MS * 2);
+  assert.deepEqual(r.said, []);
+});
+
 test('the screen is closed: nothing is asked any more', async () => {
   const r = rig();
   r.watch.follow();
