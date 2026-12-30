@@ -13,7 +13,7 @@ import { privacyGroups, confirmPrivacy } from '../qc/privacy-confirm.js';
 import { CREATOR_ONLY_CHECK_IDS } from '../qc/check-classes.js';
 import { getSettings } from '../core/settings.js';
 import { chosenCoverSha } from '../media/cover-choice.js';
-import { manualCheckState } from '../publishing/post-check.js';
+import { holdMaybeLive, manualCheckState } from '../publishing/post-check.js';
 import { noteWithCarry, planEffectsCarry, saveEffectsCarry } from '../moves/carry-store.js';
 import { flagPackage } from './hook-answer.js';
 import { screenHold } from './screen-hold.js';
@@ -104,6 +104,7 @@ export function addVersion(db, contentId, pkg, { createdBy, note = null, actor =
     if (hadApproval) {
       db.run("UPDATE approvals SET revoked_at = ?, revoked_reason = ? WHERE content_id = ? AND decision = 'approved' AND revoked_at IS NULL", now, `superseded by v${versionNo}`, contentId);
       db.run('UPDATE content_items SET approved_version_id = NULL WHERE id = ?', contentId);
+      holdMaybeLive(db, contentId, ['pending', 'scheduled', 'missed']);
       db.run("UPDATE posts SET state = 'cancelled', last_error = ?, updated_at = ? WHERE content_id = ? AND state IN ('pending', 'scheduled', 'missed')", `Cancelled: content edited (v${versionNo}) after approval`, now, contentId);
     }
     if (['idea', 'researched', 'scripted', 'rendered', 'review_required', 'approved', 'scheduled', 'failed', 'rejected', 'expired'].includes(item.state)) {
@@ -318,6 +319,7 @@ export function reject(db, contentId, { reason, reviewer = 'owner' }) {
     }
     db.run("UPDATE approvals SET revoked_at = ?, revoked_reason = 'rejected' WHERE content_id = ? AND decision = 'approved' AND revoked_at IS NULL", nowIso(), contentId);
     db.run('UPDATE content_items SET approved_version_id = NULL WHERE id = ?', contentId);
+    holdMaybeLive(db, contentId, ['pending', 'scheduled', 'missed']);
     db.run("UPDATE posts SET state = 'cancelled', last_error = 'Content rejected', updated_at = ? WHERE content_id = ? AND state IN ('pending', 'scheduled', 'missed')", nowIso(), contentId);
     transition(db, contentId, 'rejected', { reason: String(reason).slice(0, 300), actor: reviewer });
     return getItem(db, contentId);

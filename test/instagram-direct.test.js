@@ -33,7 +33,7 @@ test('direct: the file goes to Meta with the Page token, no temporary link, and 
   assert.deepEqual(calledOn('ig').filter((n) => /create|publish/.test(n)), []);
 });
 
-test('direct: the post keeps the id the Instagram Login token knows; when it cannot be looked up, the direct id', async () => {
+test('direct: the post keeps the id the Instagram Login token knows; when it cannot be looked up, the shortcode (never the direct id)', async () => {
   const known = await directPost('direct-id');
   await publishNow(known);
   assert.equal(postRow(known.db, known.postId).remote_id, 'ig-media-1');
@@ -45,11 +45,11 @@ test('direct: the post keeps the id the Instagram Login token knows; when it can
     const { result, error } = await publishNow(ctx);
     assert.equal(error, undefined, error?.message);
     assert.equal(result.state, 'published');
-    assert.equal(postRow(ctx.db, ctx.postId).remote_id, 'fb-media-1');
+    assert.equal(postRow(ctx.db, ctx.postId).remote_id, 'DIRECT1');
   }
 });
 
-test('direct: a Reel that is not in the account\'s list yet is looked up again before its direct id is kept', async () => {
+test('direct: a Reel that is not in the account\'s list yet is looked up again before its shortcode is kept', async () => {
   const ctx = await directPost('direct-id-late');
   meta.ig.recentLate = 2;
   await publishNow(ctx);
@@ -136,16 +136,14 @@ test('NEVER twice: the publish answer is lost and nothing was made: the same con
   assert.deepEqual(calledOn('ig').filter((n) => /create|publish/.test(n)), []);
 });
 
-test('NEVER twice: a refused or failed publish step never starts today\'s way', async () => {
-  for (const publish of [{ http: 500, json: { error: { message: 'server error', code: 2 } } }, { http: 400, json: { error: { message: 'not allowed', code: 10 } } }]) {
-    const ctx = await directPost('direct-publish-fails');
-    meta.fb.publish = publish;
-    await publishNow(ctx);
-    assert.deepEqual(calledOn('ig').filter((n) => /create|publish/.test(n)), []);
-    assert.equal(ctx.tunnel.opened, 0);
-    assert.equal(sessionOf(ctx).route, 'direct');
-    assert.equal(Boolean(sessionOf(ctx).sendingAt), publish.http === 500, 'only a clear no takes the mark back');
-  }
+test('NEVER twice: a failed publish step without a clear no never starts today\'s way', async () => {
+  const ctx = await directPost('direct-publish-fails');
+  meta.fb.publish = { http: 500, json: { error: { message: 'server error', code: 2 } } };
+  await publishNow(ctx);
+  assert.deepEqual(calledOn('ig').filter((n) => /create|publish/.test(n)), []);
+  assert.equal(ctx.tunnel.opened, 0);
+  assert.equal(sessionOf(ctx).route, 'direct');
+  assert.ok(sessionOf(ctx).sendingAt, 'only a clear no takes the mark back');
 });
 
 test('NEVER twice: a container that fails AFTER the publish request is looked up on the account first', async () => {
@@ -261,10 +259,12 @@ test('an upload saved half-way by an earlier run goes on by offset; one that arr
   meta.received = 1_200_000;
   await (await sendBigFile('later', { containerId: 'c5', route: 'direct', uploadUri: `${process.env.ASM_TEST_IG_RUPLOAD}/v26.0/c5` })).run;
   assert.deepEqual(meta.uploads.map((u) => u.offset), [1_200_000]);
-  resetMeta();
-  meta.received = 3_000_000;
-  await (await sendBigFile('whole', { containerId: 'c6', route: 'direct', uploadUri: `${process.env.ASM_TEST_IG_RUPLOAD}/v26.0/c6` })).run;
-  assert.equal(meta.uploads.length, 0);
+  for (const [phase, sent] of [['complete', []], ['in_progress', [0]]]) {
+    resetMeta();
+    Object.assign(meta, { received: 3_000_000, phase });
+    await (await sendBigFile('whole', { containerId: 'c6', route: 'direct', uploadUri: `${process.env.ASM_TEST_IG_RUPLOAD}/v26.0/c6` })).run;
+    assert.deepEqual(meta.uploads.map((u) => u.offset), sent, `all bytes counted, upload ${phase}: only Meta's "complete" means it is done`);
+  }
 });
 
 test('Meta does not say how much arrived: the upload starts again at 0', async () => {

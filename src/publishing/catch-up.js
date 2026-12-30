@@ -4,7 +4,7 @@
 // An offer exists while ALL of these hold, as of the `now` that is passed in (never the real clock, so a replay on a copy of
 // the database with a faked clock gives the same answer as the day itself):
 //   1. the latest attempt of the post (started by `now`) is a "missed" one: no later try, held, failed or published;
-//   2. no publish call was sent for it (the deadBeforePublish rule): no media id, finish call or video id saved, no remote id;
+//   2. no publish call was sent for it (the deadBeforePublish rule): no publish mark, media id, finish call or video id saved, no remote id;
 //   3. its approval is unchanged: not revoked by `now`, and still the video's active approval;
 //   4. it is less than 12 hours after the miss was written (CATCH_UP_WINDOW_MS);
 //   5. the platform is still switched on in Setup (for Facebook: "Post to Facebook" was on from the slot to now);
@@ -13,7 +13,7 @@
 import { activeApproval } from '../content/store.js';
 import { conflict, invalid } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
-import { livePost, publishJobWaiting, readSession } from './post-check.js';
+import { livePost, mayBeLive, publishJobWaiting, readSession } from './post-check.js';
 import { MISS_BECAUSE, missCodeFromText } from './miss-reason.js';
 import { retryPost } from './publisher.js';
 import { facebookOffBetween } from './facebook-switch.js';
@@ -37,7 +37,7 @@ const hasLedger = (db) => Boolean(db.get("SELECT 1 AS found FROM sqlite_master W
 function publishCallSent(post) {
   const session = readSession(post.upload_session_json);
   if (session === null) return true;
-  return Boolean(post.remote_id || session.mediaId || session.finishSent || session.finished || session.videoId);
+  return Boolean(post.remote_id || mayBeLive(session) || session.finishSent || session.finished || session.videoId);
 }
 
 // The missed attempts that are the post's latest one at `now` and fall inside the window. Rule 1 and rule 4.

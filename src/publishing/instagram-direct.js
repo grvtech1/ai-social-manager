@@ -4,13 +4,15 @@
 // Instagram Login, so this way is used only when the connected Page is linked to that very same Instagram account.
 import { getAccount } from './oauth.js';
 import { FACEBOOK_GRAPH, INSTAGRAM_SCOPES, facebookToken } from './facebook.js';
-import { instagramResolveShortcode, instagramToken } from './instagram.js';
+import { instagramResolveShortcode, instagramToken, shortcodeOf } from './instagram.js';
+import { mayBeLive } from './post-check.js';
 import { IntegrationError } from '../core/errors.js';
 import { sleep } from '../core/util.js';
 
 const DIRECT = 'direct';
 const LOOKUP_TRIES = 3;                                  // a Reel can be missing from the account's list for a moment
 const LOOKUP_WAIT_MS = Number(process.env.ASM_TEST_IG_POLL_MS ?? 10_000);
+const DIRECT_RUNS = 2;                                   // a post whose direct way failed this often goes today's way
 const NEEDED = Object.freeze([...INSTAGRAM_SCOPES, 'pages_read_engagement']);
 
 const sameName = (a, b) => Boolean(a) && String(a).toLowerCase() === String(b ?? '').toLowerCase();
@@ -55,41 +57,53 @@ export async function accessFor({ db, secrets, settings, session }) {
   return { token: t.access_token, userId: t.user_id, version: settings.publishing.instagram.graphVersion };
 }
 
-const shortcodeOf = (media) => media.shortcode ?? String(media.permalink ?? '').match(/\/(?:reel|p|tv)\/([A-Za-z0-9_-]+)/)?.[1] ?? null;
+/** Meta answered, and it was a no that asking again does not change (a dead or taken-back token, no permission). */
+const refusedByMeta = (err) => err.details?.graphCode !== undefined && !err.retryable;
+
+/**
+ * A question about a saved direct upload: null when Meta refuses to answer it, as when the Page is not connected any more
+ * (the caller then looks on the account itself). Today's way, and a passing problem, throw as before.
+ */
+export const askDirect = (session, question) => question.catch((err) => {
+  if (isDirect(session) && refusedByMeta(err)) return null;
+  throw err;
+});
 
 /**
  * The media id for everything after the publish (numbers, comments, comment-to-DM use the Instagram Login token): a Reel
- * made the direct way is looked up by its shortcode with that token. Not found: the id it has. Never an error: the Reel is live.
+ * made the direct way is looked up by its shortcode with that token. Not found: the shortcode itself, which the numbers
+ * collector looks up again later (comments wait until then); the direct id is one that token does not know. Never an error.
  */
 export async function idForInstagramLogin({ db, secrets, settings, access, media, log = () => {} }) {
   const shortcode = access.api ? shortcodeOf(media) : null;
   if (!shortcode) return media.id;
-  try {
-    const t = await instagramToken({ db, secrets });
-    for (let attempt = 1; attempt <= LOOKUP_TRIES; attempt += 1) {
+  for (let attempt = 1; attempt <= LOOKUP_TRIES; attempt += 1) {
+    try {
+      const t = await instagramToken({ db, secrets });
       const id = await instagramResolveShortcode({ token: t.access_token, version: settings.publishing.instagram.graphVersion, userId: t.user_id, shortcode, maxPages: 1 });
       if (id) return id;
-      if (attempt < LOOKUP_TRIES) await sleep(LOOKUP_WAIT_MS);
+    } catch (err) {
+      log(`The Reel's id could not be looked up (${err.message})`, null, 'warn');
     }
-    return media.id;
-  } catch (err) {
-    log(`The Reel's id was not looked up again (${err.message}); the one Meta gave is kept`, null, 'warn');
-    return media.id;
+    if (attempt < LOOKUP_TRIES) await sleep(LOOKUP_WAIT_MS);
   }
+  return shortcode;
 }
 
 /**
  * The direct way first: the Reel's file straight to Meta, no temporary link. Returns the result, or null for
- * today's way: when the direct way is not possible, a saved upload was made on today's way, or Meta refused before the
- * request that makes a Reel public (`sendingAt`) ever went out. Anything after that request, or without a clear answer, is
- * thrown: a second way then could post the Reel twice. `send(access)`, `current()` and `forget()`: the caller's saved progress.
+ * today's way: when the direct way is not possible, a saved upload was made on today's way, or nothing can be live
+ * (no `sendingAt`, no `mediaId`) and Meta said no, or the direct way failed DIRECT_RUNS times for this post. The container is
+ * then forgotten: only a saved one is ever published, so it never goes live. Once the request that makes a Reel public went
+ * out, every trouble is "uncertain" (the platform is asked): a second way then could post the Reel twice.
+ * `send(access)`, `current()`, `keep(progress)` and `forget(progress)`: the caller's saved progress.
  */
-export async function directFirst({ db, secrets, settings, trial, session, send, current, forget, log }) {
+export async function directFirst({ db, secrets, settings, trial, session, send, current, keep, forget, log }) {
   const saved = Boolean(session.containerId || session.mediaId);
-  if (saved && !isDirect(session)) return null;
+  if (saved ? !isDirect(session) : session.directRuns >= DIRECT_RUNS) return null;
   const access = saved ? await accessFor({ db, secrets, settings, session }) : await directForNew({ db, secrets, settings, trial });
   if (!access) {
-    if (session.sendingAt || session.mediaId) throw new IntegrationError('Instagram may already have this Reel, and the Facebook Page it went through is not connected any more. Nothing more is sent.', { details: { uncertain: true } });
+    if (mayBeLive(session)) throw new IntegrationError('Instagram may already have this Reel, and the Facebook Page it went through is not connected any more. Nothing more is sent.', { details: { uncertain: true } });
     if (saved) await forget();                               // never sent: that container can never go live
     return null;
   }
@@ -98,13 +112,18 @@ export async function directFirst({ db, secrets, settings, trial, session, send,
     const mediaId = await idForInstagramLogin({ db, secrets, settings, access, media: { id: result.mediaId, permalink: result.permalink, shortcode: result.shortcode }, log });
     return { ...result, mediaId };
   } catch (err) {
-    const { containerFailed, graphCode } = err.details ?? {};
-    const { sendingAt, mediaId, uploaded } = current();
-    if (containerFailed && sendingAt) err.details = { ...err.details, uncertain: true }; // looked up on the account before anything else
-    const refused = containerFailed || (graphCode !== undefined && !uploaded);           // Meta answered, and it was a no
-    if (!refused || sendingAt || mediaId) throw err;
+    if (err.paused || err.code === 'publishing_stopped' || err.details?.notSent) throw err; // it goes on later from here
+    if (mayBeLive(current())) {
+      err.details = { ...err.details, uncertain: true };      // looked up on the account before anything else
+      throw err;
+    }
+    const directRuns = (current().directRuns ?? 0) + 1;
+    if (!err.details?.containerFailed && !refusedByMeta(err) && directRuns < DIRECT_RUNS) {
+      await keep({ ...current(), directRuns });
+      throw err;
+    }
     log(`Meta did not take the Reel straight from this PC (${err.message}): it goes the usual way`, null, 'warn');
-    await forget();
+    await forget({ directRuns });
     return null;
   }
 }

@@ -1,7 +1,8 @@
 // The upload an earlier try made, kept as session.earlier when a post is scheduled again with a new cover or Trial
 // Reel choice: what the platform says about it, asked before anything new is sent.
-import { instagramContainerStatus, instagramFindRecent, instagramMedia } from './instagram.js';
-import { accessFor, idForInstagramLogin } from './instagram-direct.js';
+import { instagramContainerStatus, instagramFindRecent, instagramMedia, shortcodeOf } from './instagram.js';
+import { accessFor, askDirect, idForInstagramLogin, isDirect } from './instagram-direct.js';
+import { mayBeLive } from './post-check.js';
 import { facebookReelStatus, facebookToken } from './facebook.js';
 
 // Instagram's container codes that say "not published". Any other code (PUBLISHED, a new or a missing one) does not.
@@ -16,12 +17,18 @@ export function keptForCheck(platform, session) {
 
 async function checkInstagram({ db, secrets, settings, earlier, caption, lookup }) {
   const access = await accessFor({ db, secrets, settings, session: earlier });
-  // Without the publish request (sendingAt) a container never goes live, so nobody has to be asked.
-  if (!access && !earlier.sendingAt && !earlier.mediaId) return { notPublished: true };
-  if (!access) return { unsure: 'The earlier upload went through the Facebook Page, which is not connected any more' };
-  const found = async (media) => ({ found: { remoteId: await idForInstagramLogin({ db, secrets, settings, access, media }), url: media.permalink } });
-  if (earlier.mediaId) return found({ ...await instagramMedia({ ...access, mediaId: earlier.mediaId }), id: earlier.mediaId });
-  const { code } = await instagramContainerStatus({ ...access, containerId: earlier.containerId });
+  const found = async (media, by = access) => ({ found: { remoteId: await idForInstagramLogin({ db, secrets, settings, access: by, media }), url: media.permalink } });
+  const live = access && earlier.mediaId ? await askDirect(earlier, instagramMedia({ ...access, mediaId: earlier.mediaId })) : null;
+  if (live) return found({ ...live, id: earlier.mediaId });
+  const status = access && !earlier.mediaId ? await askDirect(earlier, instagramContainerStatus({ ...access, containerId: earlier.containerId })) : null;
+  if (!status) {
+    // Nobody can ask that container any more. Without the publish request it never goes live; with it, the account is searched.
+    if (!mayBeLive(earlier)) return { notPublished: true };
+    const login = await accessFor({ db, secrets, settings, session: {} });
+    const media = await instagramFindRecent({ ...login, caption, ...lookup });
+    return media ? found(media, login) : { unsure: 'The earlier upload went through the Facebook Page, which is not connected any more' };
+  }
+  const { code } = status;
   if (code !== 'PUBLISHED' && !CONTAINER_NOT_PUBLISHED.includes(code)) return { unsure: `Instagram did not say whether the earlier upload was published (status: ${code ?? 'none'})` };
   // Reconciliation's rule: whatever the container says, this post's Reel found on the account is the answer.
   const media = await instagramFindRecent({ ...access, caption, ...lookup });
@@ -44,12 +51,14 @@ async function checkFacebook({ secrets, settings, earlier }) {
 /**
  * The saved progress of an earlier upload the platform has: it names the post that is there (Instagram's media id; a
  * finished Facebook Reel), so a publish step run again after a later failure sends nothing of that upload. The Instagram id
- * is the one the Instagram Login token knows, so the direct way's route goes with it.
+ * is the one the Instagram Login token knows, so the direct way's route goes with it. An id that is still only the shortcode
+ * (see idForInstagramLogin) cannot be asked about: the direct progress then stays as it was, marked as maybe live.
  */
-export const adoptedProgress = (platform, earlier, remoteId) => ({
-  ...earlier,
-  ...(platform === 'instagram' ? { mediaId: remoteId, route: undefined } : { videoId: remoteId, uploaded: true, finishSent: true, finished: true }),
-});
+export function adoptedProgress(platform, earlier, { remoteId, url }) {
+  if (platform !== 'instagram') return { ...earlier, videoId: remoteId, uploaded: true, finishSent: true, finished: true };
+  if (isDirect(earlier) && remoteId === shortcodeOf({ permalink: url })) return { ...earlier, sendingAt: earlier.sendingAt ?? new Date().toISOString() };
+  return { ...earlier, mediaId: remoteId, route: undefined };
+}
 
 const CHECKS = Object.freeze({ instagram: checkInstagram, facebook: checkFacebook });
 
