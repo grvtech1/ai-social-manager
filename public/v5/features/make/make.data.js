@@ -84,6 +84,7 @@ const lineOf = (l, i) => Object.freeze({
   pickId: orNull(l.pickId),
   inVideo: l.inVideo === true,
   long3d: l.long3d === true,
+  noPage: l.noPage === true,
   show3d: text(l.show3d),
   object3d: text(l.object3d),
   canApply: typeof l.canApply === 'boolean' ? l.canApply : null, // a 3D line only (switch on): its saved full-size shot can go into the video (true) or not (false); null = not said

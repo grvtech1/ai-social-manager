@@ -21,6 +21,7 @@ import { pictureCheck, previewsRoot } from './preview-files.js';
 import { modelObjects } from '../reels/engine-config.js';
 import { NOTHING, objectName, whatToShow } from '../reels/what-to-show.js';
 import { risoLineCount } from './adapters/riso-still.js';
+import { linesWithoutPage } from './adapters/screen-render.js';
 import { withPickStates } from './pick-rows.js';
 import { withRisoStates } from './riso-rows.js';
 import { masterReady } from './shot-apply.js';
@@ -81,7 +82,7 @@ function placesOf(view, voice, clock) {
 }
 
 /** Each line with its start and end: measured when they are known (placesOf), else "about" from the script's pace. `blocks` = shot-blocks.js (a 3D, Paper, AI clip or Real screen line says why its look cannot go in). */
-function timedLines(view, voice, clock, pkg, evidence, blocks, objects) {
+function timedLines(view, voice, clock, pkg, evidence, blocks, objects, pageless) {
   const places = placesOf(view, voice, clock);
   const measured = places?.scenes;
   const seconds = places ? round2(places.seconds) : view.seconds;
@@ -97,6 +98,7 @@ function timedLines(view, voice, clock, pkg, evidence, blocks, objects) {
       evidence: evidenceView(evidence.get(line.lineId)),
       timing,
       long3d: tooLongFor3d(timing.seconds),
+      noPage: pageless.has(line.lineId), // Real screen has nothing to show here
       show3d: show?.why ?? NOTHING, // what a 3D shot of this line would show, or that it has no object or name
       object3d: objectName(show?.object), // the object's button on the 3D shot; '' when the line names none that can be drawn
       ...(blockOf(pkg, blocks, line) ? { block: blockOf(pkg, blocks, line) } : remakeBlockOf(blocks, line) ? { remakeBlock: remakeBlockOf(blocks, line) } : {}),
@@ -150,7 +152,7 @@ function boardOf(ctx, contentId, view, pkg, deps, clock = null) {
   const { db, dataDir } = ctx;
   const voice = voiceOf(db, dataDir, contentId, pkg);
   const evidence = pkg ? lineEvidence(db, { contentId, pkg, lines: view.lines }) : new Map();
-  const { lines, seconds } = timedLines(view, voice, clock, pkg, evidence, shotBlocks(pkg, ctx.settings), modelObjects(ctx.settings?.engineReels));
+  const { lines, seconds } = timedLines(view, voice, clock, pkg, evidence, shotBlocks(pkg, ctx.settings), modelObjects(ctx.settings?.engineReels), pkg ? linesWithoutPage(db, pkg) : new Set());
   const rows = estimateRows(lines, (deps?.samples ?? allSamples)(db));
   const queue = heavyQueue(db);
   const perLine = (look, lineId) => {

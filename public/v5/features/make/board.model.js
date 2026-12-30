@@ -68,7 +68,8 @@ function statusOf(state, kind, line, shot) {
       return { title: ST.paused, detail, label: `${ST.paused}: ${detail}` };
     }
     case 'capture': return { title: ST.capture, detail: ST.captureWhy, fix: ST.captureFix, label: `${ST.capture}: ${ST.captureWhy}` };
-    case 'failed': return { title: ST.failed, detail: shot?.error?.message ?? '', fix: fixOr(shot?.error?.fix), action: ST.tryAgain, label: ST.failed };
+    case 'failed': if (line.look === 'screen' && line.noPage) return { title: ST.failed, detail: M.noPage, fix: M.noPageCard, label: ST.failed }; // another try would fail again
+      return { title: ST.failed, detail: shot?.error?.message ?? '', fix: fixOr(shot?.error?.fix), action: ST.tryAgain, label: ST.failed };
     case 'waits': return { title: ST.waits[av.waits], detail: av.reason, fix: fixOr(av.fix), label: ST.waits[av.waits] };
     case 'gone': {
       const title = av.waits === 'drive' ? ST.goneDrive : ST.gone;

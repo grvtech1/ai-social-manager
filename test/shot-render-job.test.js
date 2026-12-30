@@ -21,7 +21,9 @@ import { startShot, shotStatus } from '../src/looks/shot-render.js';
 import { findPreview, savePreview } from '../src/looks/preview-files.js';
 import { listRows } from '../src/looks/line-looks.js';
 import { lineHash } from '../src/looks/text-hash.js';
-import { approvalState } from './looks-make-helpers.js';
+import { linesWithoutPage } from '../src/looks/adapters/screen-render.js';
+import { makeState } from '../src/looks/make-state.js';
+import { OK_CHECKS, SIGNAL_DEPS, approvalState } from './looks-make-helpers.js';
 
 const REPORT = 'On July 18, during an automated test, Claude submitted a tip to a police website. The tip was flagged as spam by the police system. Anthropic told police on October 8, more than two months later.';
 const POLICE = 'Police said they were told on 7 October 2026. The form asks for a description of the incident.';
@@ -116,6 +118,29 @@ test('a line that already has its page shown from a capture uses that picture: n
   await run(f, shot, { capture: cap.capture });
   assert.deepEqual(cap.calls, []);
   assert.ok(findPreview({ root: root(f), contentId: f.item.id, versionId: withPage.id, lineId: 'opinion', look: 'screen' }));
+});
+
+test('a page he chose himself for a line no source says: made again after a failed try, it is that page', async () => {
+  const f = setup();
+  const asset = await fakeCapture(f, REPORT).capture({ url: 'https://example.com/report', contentId: f.item.id });
+  const withPage = addVersion(f.db, f.item.id, { ...f.version.package, scenes: f.version.package.scenes.map((s) => (s.id === 'opinion' ? { ...s, broll: { kind: 'page', assetId: asset.id, page: { sourceId: 's1', marks: [{ text: 'a tip to a police website' }], stamps: [] } } } : s)) }, { createdBy: 'test' });
+  const shot = { contentId: f.item.id, versionId: withPage.id, lineId: 'opinion', look: 'screen', textHash: lineHash(withPage.package.scenes[2].narration), fresh: true };
+  const cap = fakeCapture(f, REPORT);
+  const result = await run(f, shot, { capture: cap.capture });
+  assert.deepEqual([cap.calls, result.assetId], [[], asset.id]);
+});
+
+test('which lines no page can be shown for: known before anything is made', async () => {
+  const f = setup();
+  assert.deepEqual([...linesWithoutPage(f.db, f.version.package)], ['hook', 'opinion']);
+  const asset = await fakeCapture(f, REPORT).capture({ url: 'https://example.com/report', contentId: f.item.id });
+  const own = { ...f.version.package, scenes: f.version.package.scenes.map((s) => (s.id === 'opinion' ? { ...s, broll: { kind: 'page', assetId: asset.id } } : s)) };
+  assert.deepEqual([...linesWithoutPage(f.db, own)], ['hook'], 'his own page counts');
+  fs.rmSync(asset.path);
+  assert.deepEqual([...linesWithoutPage(f.db, own)], ['hook', 'opinion'], 'not when its picture is gone');
+  assert.deepEqual([...linesWithoutPage(f.db, { ...f.version.package, sources: [], claims: [] })], [], 'a video with no page at all says so for every line (availability.js)');
+  const { lines } = await makeState({ db: f.db, settings: f.settings, dataDir: f.dir, secrets: { has: () => false } }, f.item.id, { canWrite: true, checks: OK_CHECKS, deps: SIGNAL_DEPS });
+  assert.deepEqual(lines.map((l) => l.noPage), [true, false, true]);
 });
 
 /** A video whose line 'opinion' already shows a captured page (recent, with the line on it) and the shot asked for that line. */

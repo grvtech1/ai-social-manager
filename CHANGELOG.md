@@ -5,6 +5,12 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 30 Dec: Make says it when no web page says a line
+
+- Make: **Real screen** can be chosen for a line only when a web page of the video says that line. Before, it was offered for every line, and "Try again" could never work.
+- A line without a page now says **No web page of this video says this line**, with a way to show a web page of your own for it.
+- A web page that you choose yourself is used when you press **Make it again**, also after a try that failed.
+
 ## 29 Dec: the new look is the default
 
 - **The app now opens with the new look.** For the older one, add `?ui=2` to the app's address.

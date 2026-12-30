@@ -32,12 +32,17 @@ const LONG_3D = Object.freeze({ available: false, reason: M.long3d, fix: M.long3
 /** A 3D shot of a line over 15 s of script pace is refused by the server; a look already unavailable keeps its own reason. */
 const tooLong = (line, key, av) => key === '3d' && line.long3d === true && av?.available !== false;
 
+const NO_PAGE = Object.freeze({ available: false, reason: M.noPage, fix: M.noPageFix });
+/** Real screen on a line no web page of the video says: a shot of it can only fail. */
+const nothingToShow = (line, key, av) => key === 'screen' && line.noPage === true && av?.available !== false;
+
 function tileOf(state, line, look) {
   const shot = shotOf(state, line.lineId, look.key);
   // The 3D tile says what it would show for this line and why, while no shot shows another choice of his.
   const show3d = look.key === '3d' && (!shot || shot.state === 'none' || shot.action === 'object') ? line.show3d : '';
   const made = shot?.state === 'ready';
-  const av = tooLong(line, look.key, state.availability[look.key]) ? LONG_3D : state.availability[look.key];
+  const general = state.availability[look.key];
+  const av = tooLong(line, look.key, general) ? LONG_3D : nothingToShow(line, look.key, general) ? NO_PAGE : general;
   const inUse = line.look === look.key;
   const video = videoOf(shot); // the shot of this line in this look only
   const img = look.key === 'text' || video ? null : (made && look.key !== 'clip' && shot.previewUrl) || line.samples[look.key] || (inUse ? line.frame.url : null) || look.img;
@@ -92,6 +97,7 @@ function remakeButton(state, line) {
   if (shot?.state === 'paused') return Object.freeze({ label, disabled: true, reason: M.pausedReason });
   if (MASTER_ACTIVE.has(shot?.master?.state)) return Object.freeze({ label, disabled: true, reason: M.full.remakeWait });
   if (av?.available === false) return Object.freeze({ label, disabled: true, reason: av.reason });
+  if (nothingToShow(line, line.look, av)) return Object.freeze({ label, disabled: true, reason: M.noPage });
   if (line.look === '3d' && line.long3d) return Object.freeze({ label, disabled: true, reason: M.long3d });
   return Object.freeze({ label, disabled: false, reason: '' });
 }
@@ -125,8 +131,8 @@ export function sideButtons(state, line, session = {}) {
     laptop: state.canWrite ? '' : M.laptop,
     remakeWhy: alike ? '' : remake.reason,
     remakeSeen: remake.reason === '' ? '' : alike ? 'mk-reuse-why' : 'mk-remake-why',
-    // A demo step with no proof of its own gets the way to it: the line's web page. Not on the phone (the picture is taken on the laptop).
-    pageHref: state.canWrite && line.evidence?.status === 'capture_required' && state.id ? `#/page/${encodeURIComponent(state.id)}/${encodeURIComponent(line.lineId)}?from=make` : '',
+    // A demo step with no proof of its own, or a line no page says, gets the way to it: the line's web page. Not on the phone (the picture is taken on the laptop).
+    pageHref: state.canWrite && (line.evidence?.status === 'capture_required' || line.noPage) && state.id ? `#/page/${encodeURIComponent(state.id)}/${encodeURIComponent(line.lineId)}?from=make` : '',
   });
 }
 
