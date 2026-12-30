@@ -165,6 +165,7 @@ export const STRINGS = Object.freeze({
     noId: 'No video was chosen. Go back to My videos and pick one.',
     loadFailed: 'Could not open this video: {why}',
     retry: 'Try again',
+    lost: 'The app is not answering, so what this page shows may be old. It keeps asking.',
   }),
   // W3.2 S3: one word and one "what to do" line for every post state (src/publishing/post-states.js).
   postStates: Object.freeze({
@@ -173,6 +174,7 @@ export const STRINGS = Object.freeze({
     scheduled: Object.freeze({ word: 'Scheduled', todo: 'Goes out {when}.' }),
     scheduled_remote: Object.freeze({ word: 'Scheduled', todo: '{name} publishes it on its own.' }),
     uploading: Object.freeze({ word: 'Sending', todo: 'The app is uploading it. Keep the app open.' }),
+    turn: Object.freeze({ word: 'Next' }),
     processing_remote: Object.freeze({ word: 'Processing on the platform', todo: '{name} is still working on it.' }),
     needs_reconciliation: Object.freeze({ word: 'Upload outcome unknown', todo: 'The app has not confirmed it yet. Do not post it a second time. Look here again later.' }),
     held_for_review: Object.freeze({ word: 'Approval needed again' }),

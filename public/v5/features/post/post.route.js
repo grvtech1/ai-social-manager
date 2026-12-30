@@ -40,6 +40,7 @@ import { leaveGuard } from '../../../v2/core/leave-guard.js';
 import { createWriteGuard, lostReply } from '../../core/write-guard.js';
 import { WRITE } from '../../strings/en.write.js';
 import { focusInPlace } from '../../core/focus-in-place.js';
+import { createPostWatch, keepFocus } from './post.watch.js';
 
 const P = STRINGS.post;
 const C = STRINGS.caption;
@@ -70,7 +71,7 @@ export async function mount(view, route) {
   // open = the decision he pressed Change on (a row that needs him is open as well, plan.model.js)
   let st = { raw: null, data: null, rows: [], choice: 'slot', picked: { date: '', time: '' }, homeDay: '', homeFrom: '', busy: false, done: '', error: '', fbBusy: false,
     covers: null, coverPick: null, canWrite: null, coverStep: 'edit', coverPending: null, coverBusy: false, coverError: '', coverMaking: false,
-    tab: 'instagram', trial: '', typed: null, capStep: 'edit', capBusy: false, capError: '', notice: null, open: '', off: [] }; // off = the platforms he turned off here
+    tab: 'instagram', trial: '', typed: null, capStep: 'edit', capBusy: false, capError: '', notice: null, open: '', off: [], lost: false }; // off = the platforms he turned off here
   const set = (patch) => { st = { ...st, ...patch }; };
   // W1.4: unsaved caption typing is kept in the browser and comes back when this video is opened again.
   const drafts = createDrafts({ storage: browserStorage() });
@@ -93,11 +94,12 @@ export async function mount(view, route) {
   const locks = (detail, data, rows) => outLocks(detail?.item?.state ?? '', data.states, rows);
   const drawPlan = () => rowsOnPage(planRows({ ...chosen(), locked: locks(st.raw?.detail, st.data, st.rows), noVideo: noVideo(), covers: st.covers, coverMaking: st.coverMaking, coverNeeds: st.coverStep === 'warn' || Boolean(st.coverError),
     typed: st.typed, lang: st.data.lang, unsaved: changed(), captionNeeds: st.capStep === 'warn' || st.capBusy || Boolean(st.capError || st.notice), open: st.open }));
+  const headNow = () => postHead({ states: st.data.states, posts: st.raw?.detail?.posts ?? [], rows: st.rows, detail: st.raw?.detail, approvalId: st.data.approvalId, contentId: id, tz: st.data.tz, now: Date.now() });
   function drawHead() {
     unsayHeld(); // saved or undone: the "save first" lines beside the posts go
     const stopped = stoppedLine(st.raw?.detail); // rejected or cancelled: no post button, nothing to set up
     const over = done() || Boolean(stopped);
-    const state = postHead({ states: st.data.states, posts: st.raw?.detail?.posts ?? [], rows: st.rows, detail: st.raw?.detail, approvalId: st.data.approvalId, contentId: id, tz: st.data.tz, now: Date.now() });
+    const state = headNow();
     // The bar is there only while this video can be scheduled from here: an OK and a connected account are got elsewhere.
     const canSend = st.rows.some((r) => r.canPost);
     const bar = !over && canSend && Boolean(st.data.approvalId);
@@ -111,8 +113,9 @@ export async function mount(view, route) {
     $('#p-cover-box').hidden = (allOut() && !liveWire.offered()) || Boolean(stopped); // a live post can still take another cover
     $('#p-where').hidden = Boolean(stopped) || !chooseRows(st.rows, st.data.states).length;
     const msg = $('#post-done');
-    msg.textContent = postHold || st.done || st.error;
-    msg.className = postHold ? 'say bad' : st.done ? 'chip ok' : st.error ? 'say bad' : '';
+    const bad = st.error || (st.lost ? P.lost : '');
+    msg.textContent = postHold || (st.lost ? '' : st.done) || bad;
+    msg.className = postHold ? 'say bad' : st.done && !st.lost ? 'chip ok' : bad ? 'say bad' : '';
   }
   const igOn = () => st.rows.some((r) => r.key === 'instagram' && r.on && r.canPost);
   const drawPlats = () => { $('#p-plats').innerHTML = String(platformsView(chooseRows(st.rows, st.data.states), { fbBusy: st.fbBusy })) + (igOn() ? String(trialView({ accounts: st.raw?.accounts ?? null, value: st.trial })) : ''); };
@@ -150,6 +153,10 @@ export async function mount(view, route) {
     $('#p-load').innerHTML = '';
     $('#p-top').innerHTML = String(postTopView({ title: st.data.title, lang: st.data.lang, id, make: st.data.madeFromScript, done: doneSteps({ made: Boolean(st.data.renderId), approved: Boolean(st.data.approvalId) }) }));
     $('#p-preview').innerHTML = String(previewView({ videoUrl: st.data.videoUrl, posterUrl: st.data.posterUrl, at: openAt }));
+    drawPosts(); drawPlats(); drawWhen(); drawCover(); drawCaption();
+  };
+  /** The posts and what hangs on where they stand. */
+  function drawPosts() {
     wire.afterLoad();
     catchWire.afterLoad();
     liveWire.afterLoad();
@@ -157,8 +164,8 @@ export async function mount(view, route) {
     fbWire.afterLoad();
     decideWire.afterLoad();
     slip.afterLoad(); // before the head: its post button is off while the slip has changes
-    drawHead(); drawPlats(); drawWhen(); drawCover(); drawCaption();
-  };
+    drawHead();
+  }
 
   // ---- After Post: Change time, Try again, I posted it myself, Not on my account, Cancel this post, Export (after-post.flow.js) ----
   const wire = createAfterWire({ id, api, $, here, state: () => st, load: () => load(), ended: () => settle(), offered: () => catchWire.offered() }); // after-post.wire.js: the flow, its drawing and its focus
@@ -219,7 +226,39 @@ export async function mount(view, route) {
     set({ raw: got, data, live, rows, covers, ...picked, typed, notice, choice: data.slot.date ? st.choice : 'pick',
       ...(fromHome ? { choice: 'pick', picked: fromHome, homeDay: fromHome.date, homeFrom: route.params?.from === 'calendar' ? 'calendar' : '' } : {}) });
     drawAll();
+    watch.follow();
   }
+
+  // ---- while a post is on its way (post.watch.js) ----
+  /** What the posts part is drawn from: the same = nothing to draw. */
+  const factsOf = (detail, data) => JSON.stringify([detail?.item?.state, data.approvalId, data.states]);
+  /** Asks for the video once. Changed: only the parts about the posts are drawn; the preview plays on and his typing stays. */
+  async function lookAgain() {
+    const before = st.raw;
+    const free = () => here() && st.raw === before && !anyInFlight({ ...others(), ...decideWire.flags() }); // a press of his reads the video itself
+    if (!free()) return false;
+    const detail = await api('GET', `/api/content/${encodeURIComponent(id)}`);
+    if (!free()) return false;
+    const raw = { ...before, detail };
+    const data = fromDetail({ ...raw, now: Date.now() });
+    if (factsOf(detail, data) === factsOf(before.detail, st.data)) return false;
+    if (data.versionId !== st.data.versionId || data.renderId !== st.data.renderId) { await load(); return true; } // another version: everything is new
+    const live = liveFacts(detail.posts ?? [], await loadViews(api, liveIds(detail.posts ?? [])));
+    if (!free()) return false;
+    writer.flush();
+    const rows = keepOff(platformRows(data.rowsInput), st.off);
+    const wordsClosed = locks(detail, data, rows) && !locks(before.detail, st.data, st.rows);
+    set({ raw, data, live, rows, done: '', ...(wordsClosed ? { typed: captionsOf(data.pkg), notice: null } : {}) });
+    keepFocus(view, () => { drawPosts(); drawPlats(); drawWhen(); drawCaption(); });
+    const head = headNow();
+    $('#p-now').textContent = [head?.title, head?.line].filter(Boolean).join('. '); // read out: nobody pressed anything
+    return true;
+  }
+  const watch = createPostWatch({
+    read: lookAgain, facts: () => (st.data ? { states: st.data.states, posts: st.raw?.detail?.posts ?? [] } : {}), page: document, signal: stop.signal,
+    lost: (lost) => { set({ lost }); if (here()) drawHead(); },
+    timers: { set: (fn, ms) => setTimeout(fn, ms), clear: (t) => clearTimeout(t), now: () => Date.now() },
+  });
 
   // ---- Make covers (a video with none): one job, then a look every 5 s for at most 3 minutes ----
   let coverBase = null; // the newest covers when he pressed: new covers are another set than this one
