@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { request, form, givenNumber, retryableStatus, madeSince } from './http.js';
-import { saveAccount } from './oauth.js';
+import { getAccount, saveAccount } from './oauth.js';
 import { AppError, IntegrationError, MissingRequirementError } from '../core/errors.js';
 import { sleep } from '../core/util.js';
 import { metaInEnglish, withMetaRaw } from './meta-errors.js';
@@ -25,7 +25,9 @@ export const FACEBOOK_PUBLISH_SCOPE = 'pages_manage_posts';
 // Reading the Page and its Reel numbers; posting is added only while publishing from the app is on, with
 // pages_read_user_content for his chosen cover on a Reel (POST /{video}/thumbnails also needs pages_manage_engagement).
 const READ_SCOPES = Object.freeze(['pages_show_list', 'pages_read_engagement', 'pages_manage_engagement', 'read_insights']);
-const POST_SCOPES = Object.freeze([FACEBOOK_PUBLISH_SCOPE, 'pages_read_user_content']);
+// The two Instagram ones let a Reel go to Instagram as a file, with no public link (instagram-direct.js): asked for, never required.
+export const INSTAGRAM_SCOPES = Object.freeze(['instagram_basic', 'instagram_content_publish']);
+const POST_SCOPES = Object.freeze([FACEBOOK_PUBLISH_SCOPE, 'pages_read_user_content', ...INSTAGRAM_SCOPES]);
 export const REEL_MAX_SECONDS = 90;
 // Facebook ids: a Page or video is digits, a Page post is "<page>_<post>".
 const NUMERIC_ID = /^\d{1,30}$/;
@@ -108,6 +110,14 @@ async function pageInfo({ version, pageId, token }) {
   return r.json;
 }
 
+/** The Instagram account linked to the Page: { id, username }, null when there is none, undefined when it could not be read (never an error). */
+async function linkedInstagram({ version, pageId, token }) {
+  const r = await request(`${GRAPH}/${version}/${pathId(pageId, NUMERIC_ID, 'Page')}?fields=instagram_business_account{id,username}&access_token=${encodeURIComponent(token)}`).catch(() => null);
+  if (!r?.ok || !r.json?.id) return undefined;
+  const linked = r.json.instagram_business_account;
+  return NUMERIC_ID.test(String(linked?.id)) ? { id: String(linked.id), username: linked.username ?? null } : null;
+}
+
 /** The Page to post to: the one asked for, the only one, or a question back (409 choose_page, Pages without tokens). */
 function choosePage(pages, pageId) {
   const list = pages.filter((p) => NUMERIC_ID.test(String(p.id)))
@@ -155,10 +165,11 @@ export async function facebookConnectWithToken({ db, secrets, settings, token, p
     page = { ...chosen, link: p.link ?? null };
   }
   if (!NUMERIC_ID.test(page.id)) throw new IntegrationError('Facebook gave an unexpected Page id');
+  const instagram = scopes.includes('instagram_basic') ? { instagram: await linkedInstagram({ version, pageId: page.id, token: page.token }) ?? null } : {};
   await secrets.setJson('facebook_tokens', { page_token: page.token, page_id: page.id, page_name: page.name, obtained_at: Date.now(), source: 'pasted_token' });
   return saveAccount(db, 'facebook', {
     status: 'connected', account_id: page.id, account_name: page.name, scopes, token_expires_at: null, connected_at: new Date().toISOString(), last_error: null,
-    details: { link: page.link, tasks: page.tasks },
+    details: { link: page.link, tasks: page.tasks, ...instagram },
   });
 }
 
@@ -175,9 +186,12 @@ export async function facebookToken({ secrets }) {
  */
 export async function facebookCheck({ db, secrets, settings }) {
   const t = await facebookToken({ secrets });
-  const r = await request(`${GRAPH}/${settings.publishing.facebook.graphVersion}/${pathId(t.page_id, NUMERIC_ID, 'Page')}?fields=id,name&access_token=${encodeURIComponent(t.page_token)}`);
+  const version = settings.publishing.facebook.graphVersion;
+  const r = await request(`${GRAPH}/${version}/${pathId(t.page_id, NUMERIC_ID, 'Page')}?fields=id,name&access_token=${encodeURIComponent(t.page_token)}`);
   if (r.ok && r.json?.id) {
-    saveAccount(db, 'facebook', { status: 'connected', last_error: null });
+    const { scopes, details } = getAccount(db, 'facebook');
+    const instagram = scopes.includes('instagram_basic') ? await linkedInstagram({ version, pageId: t.page_id, token: t.page_token }) : undefined;
+    saveAccount(db, 'facebook', { status: 'connected', last_error: null, ...(instagram === undefined ? {} : { details: { ...details, instagram } }) });
     return 'token ok';
   }
   const err = graphError(r, 'Page check');
