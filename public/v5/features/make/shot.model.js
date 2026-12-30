@@ -1,7 +1,7 @@
 // App v5 P1D (PR D4): the selected shot (pure, immutable). The "Show this line as" tiles with their state, estimate, reason
 // and Fix (Paper drawing last, "Pick by hand"), the side buttons, and the arrow keys between shot cards.
 import { STRINGS, fmt } from '../../strings/en.js';
-import { canPickFile, pickOfShot, playsRecording, recordingGone, shotOf, threeDSaved, videoOf } from './board.model.js';
+import { canPickFile, clipsFull, noWord3d, pickOfShot, playsRecording, recordingGone, shotOf, threeDSaved, videoOf } from './board.model.js';
 import { blockedSentence } from './next.model.js';
 
 const M = STRINGS.make;
@@ -32,12 +32,26 @@ const LONG_3D = Object.freeze({ available: false, reason: M.long3d, fix: M.long3
 /** A 3D shot of a line over 15 s of script pace is refused by the server; a look already unavailable keeps its own reason. */
 const tooLong = (line, key, av) => key === '3d' && line.long3d === true && av?.available !== false;
 
+const NO_PAGE = Object.freeze({ available: false, reason: M.noPage, fix: M.noPageFix });
+/** Real screen on a line no web page of the video says: a shot of it can only fail. */
+const nothingToShow = (line, key, av) => key === 'screen' && line.noPage === true && av?.available !== false;
+
+/** A look this line can never take (`shut`, the server's rule), unless it is the look in use: that one says it beside its button. */
+function shutTile(line, key) {
+  const why = line.look === key ? null : line.shut?.[key];
+  if (!why) return null;
+  if (why === 'clips') return Object.freeze({ available: false, reason: M.twoClips, fix: M.twoClipsFix });
+  if (why === 'picks') return Object.freeze({ available: false, reason: M.twoPicks, fix: M.twoPicksFix });
+  return Object.freeze({ available: false, reason: blockedSentence([{ ...line, look: key, block: why }]), fix: '' });
+}
+
 function tileOf(state, line, look) {
   const shot = shotOf(state, line.lineId, look.key);
   // The 3D tile says what it would show for this line and why, while no shot shows another choice of his.
   const show3d = look.key === '3d' && (!shot || shot.state === 'none' || shot.action === 'object') ? line.show3d : '';
   const made = shot?.state === 'ready';
-  const av = tooLong(line, look.key, state.availability[look.key]) ? LONG_3D : state.availability[look.key];
+  const general = state.availability[look.key];
+  const av = shutTile(line, look.key) ?? (tooLong(line, look.key, general) ? LONG_3D : nothingToShow(line, look.key, general) ? NO_PAGE : general);
   const inUse = line.look === look.key;
   const video = videoOf(shot); // the shot of this line in this look only
   const img = look.key === 'text' || video ? null : (made && look.key !== 'clip' && shot.previewUrl) || line.samples[look.key] || (inUse ? line.frame.url : null) || look.img;
@@ -76,13 +90,14 @@ export function panelTiles(state, line) {
   return Object.freeze(tiles.map((t) => (t.key === '3d' && t.reason === M.long3d ? Object.freeze({ ...t, reason: '', fix: '' }) : t)));
 }
 
-function remakeButton(state, line) {
+function remakeButton(state, line, draft) {
   const shot = line.look ? shotOf(state, line.lineId, line.look) : null;
   const av = line.look ? state.availability[line.look] : null;
   const made = shot && ['ready', 'failed', 'gone'].includes(shot.state);
   const label = made || INSTANT.has(line.look) ? M.remake : M.makeShot;
   if (!state.canWrite) return Object.freeze({ label, disabled: true, reason: M.laptop });
   if (line.evidence?.status === 'capture_required') return Object.freeze({ label, disabled: true, reason: `${M.state.capture}. ${M.state.captureFix}` });
+  if (!line.block && line.remakeBlock && line.look === 'clip' && (shot?.state === 'ready' || line.inVideo)) return Object.freeze({ label, disabled: true, reason: M.clipStays });
   const gate = line.block || line.remakeBlock;
   const shut = gate ? blockedSentence([{ ...line, block: gate }]) : ''; // a shot the video would never play is not made from here: an AI clip run costs money
   if (shut) return Object.freeze({ label, disabled: true, reason: shut });
@@ -92,12 +107,15 @@ function remakeButton(state, line) {
   if (shot?.state === 'paused') return Object.freeze({ label, disabled: true, reason: M.pausedReason });
   if (MASTER_ACTIVE.has(shot?.master?.state)) return Object.freeze({ label, disabled: true, reason: M.full.remakeWait });
   if (av?.available === false) return Object.freeze({ label, disabled: true, reason: av.reason });
+  if (nothingToShow(line, line.look, av)) return Object.freeze({ label, disabled: true, reason: M.noPage });
   if (line.look === '3d' && line.long3d) return Object.freeze({ label, disabled: true, reason: M.long3d });
+  if (clipsFull(line)) return Object.freeze({ label, disabled: true, reason: `${M.twoClips} ${M.twoClipsFix}` });
+  if (noWord3d(state, line) && threeChoice(state, line, draft).on === 'word') return Object.freeze({ label, disabled: true, reason: M.nothing3d });
   return Object.freeze({ label, disabled: false, reason: '' });
 }
 
 /**
- * session = { changes: [{ lineId, from, to }] (this session's look changes, newest last), mixPickId (the last Mix or One look) }.
+ * session = { draft (his new choice for a 3D shot, threeChoice), changes: [{ lineId, from, to }] (this session's look changes, newest last), mixPickId (the last Mix or One look) }.
  * Undo takes back this shot's last change first; with none it offers the last Mix; else it is off.
  */
 function undoButton(state, line, { changes = [], mixPickId = null }) {
@@ -113,7 +131,7 @@ function undoButton(state, line, { changes = [], mixPickId = null }) {
  * remakeSeen = the id of the paragraph that says why the button is off.
  */
 export function sideButtons(state, line, session = {}) {
-  const remake = remakeButton(state, line);
+  const remake = remakeButton(state, line, session.draft);
   const picked = line.look === 'riso' && Boolean(shotOf(state, line.lineId, 'riso')?.pick);
   const said = reuseNote(state, line);
   const alike = remake.reason !== '' && (remake.reason === said || (remake.reason === M.long3d && said === STRINGS.make.reuse.tooLong));
@@ -125,8 +143,8 @@ export function sideButtons(state, line, session = {}) {
     laptop: state.canWrite ? '' : M.laptop,
     remakeWhy: alike ? '' : remake.reason,
     remakeSeen: remake.reason === '' ? '' : alike ? 'mk-reuse-why' : 'mk-remake-why',
-    // A demo step with no proof of its own gets the way to it: the line's web page. Not on the phone (the picture is taken on the laptop).
-    pageHref: state.canWrite && line.evidence?.status === 'capture_required' && state.id ? `#/page/${encodeURIComponent(state.id)}/${encodeURIComponent(line.lineId)}?from=make` : '',
+    // A demo step with no proof of its own, or a line no page says, gets the way to it: the line's web page. Not on the phone (the picture is taken on the laptop).
+    pageHref: state.canWrite && (line.evidence?.status === 'capture_required' || line.noPage) && state.id ? `#/page/${encodeURIComponent(state.id)}/${encodeURIComponent(line.lineId)}?from=make` : '',
   });
 }
 

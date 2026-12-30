@@ -25,6 +25,7 @@ const CAUSES = Object.freeze([
   ['words', /invalid(Title|Description|VideoMetadata)\b|invalid or empty video (title|description)|caption[^.]{0,40}too long|too long[^.]{0,40}caption|too many hashtags/i],
   ['fbCut', /Facebook version is not made yet/i],
   ['size', /longer than a [A-Za-z]+ Reel|can be at most \d+ seconds|video[^.]{0,30}too (long|large|big)|uploadTooLarge|HTTP 413|entity too large/i],
+  ['links', /not giving out new temporary links/i], // src/publishing/quick-tunnel.js: asking again at once only makes it longer
   ['link', /temporary link/i],
   ['tunnel', /cloudflared/i],
   ['offline', /Network error calling|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|fetch failed/i],

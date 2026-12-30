@@ -13,6 +13,7 @@ import { api, onRefused, setErrorWords, setToken } from '../v2/core/dom.js';
 import { placeNames } from './core/place-names.js';
 import { mountOlderLink } from './ui/older-link.js';
 import { mountLabels } from './ui/sub-labels.js';
+import { askWaiting } from './features/pictures/pictures.waiting.js';
 import { mountSignedOut } from './ui/signed-out.js';
 
 setErrorWords(placeNames); // a refusal names a place of this look
@@ -27,6 +28,7 @@ mountFindBox(document.getElementById('top'), {
   picked: (line) => shellState.patch({ search: line.search ?? '' }),
 });
 shellState.subscribe((next, prev) => { if (next.needs !== prev.needs || next.needsBlock !== prev.needsBlock) bar.setNeeds(next.needs, next.needsBlock); });
+shellState.subscribe((next, prev) => { if (next.waiting !== prev.waiting) bar.setWaiting(next.waiting); });
 shellState.subscribe((next) => bar.setSearch(next.search)); // "Clear search" on Videos empties the box too
 // "Setup: N to do" opens the setup list, which is on Home: from any other screen it goes there first (Home itself opens the list).
 document.addEventListener('click', (ev) => {
@@ -38,4 +40,4 @@ const view = document.getElementById('view');
 mountSignedOut(view, { api, onRefused, setToken });
 const olderLink = mountOlderLink(view);
 const labels = mountLabels(view, { api });
-createRouter({ routes: ROUTES, view, onOpening: (name) => { document.title = pageTitle(name); labels(); }, onShown: (name) => { document.title = pageTitle(name); olderLink(); } });
+createRouter({ routes: ROUTES, view, onOpening: (name) => { document.title = pageTitle(name); labels(); askWaiting(api); }, onShown: (name) => { document.title = pageTitle(name); olderLink(); } });

@@ -57,7 +57,7 @@ const stateWord = (card) => (card.kind === 'ready' ? M.state.ready : card.status
 
 /** One card. The selected card is pressed and is the one Tab stops on (the arrows move between cards). */
 export function shotCardView(card, { selected = false, lang = '', canWrite = true, busy = false } = {}) {
-  const retry = card.kind === 'failed'
+  const retry = card.kind === 'failed' && card.status?.action
     ? html`<button type="button" class="btn sm mk-retry" data-retry="${card.lineId}"${offAttr(!canWrite, busy)}>${icon('redo', { small: true })}${M.state.tryAgain}</button>` : '';
   return html`<li class="mk-cell"><button type="button" class="mk-shot${selected ? ' on' : ''}" data-shot="${card.lineId}" aria-pressed="${selected ? 'true' : 'false'}" tabindex="${selected ? '0' : '-1'}" aria-label="${fmt(M.shotAria, { n: card.n, look: card.lookLabel, state: stateWord(card) })}">${frameView(card, { lang })}<span class="mk-say"${langOf(lang)}>${card.text}</span><span class="mk-tm">${card.atText}</span>${card.sample ? html`<span class="mk-tm">${M.state.sampleStyle}</span>` : ''}</button>${retry}${watchView(card, canWrite)}${freshView(card)}${sourceView(card)}</li>`;
 }

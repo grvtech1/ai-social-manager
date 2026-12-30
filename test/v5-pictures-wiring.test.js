@@ -1,4 +1,4 @@
-// UI3 step 9: how Picture posts is reached. Its own route, under Videos in the top bar (still four places), a way in from My videos and a count on Home,
+// UI3 step 9: how Picture posts is reached. Its own route and, since 30 Dec, its own tab in the top bar (Carousel), a count there and on Home,
 // its stylesheet linked once with its own class prefix, its words in its own strings file, and nothing sent just by opening it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +9,7 @@ import { currentPage, topBarView } from '../public/v5/ui/top-bar.js';
 import { resolveRoute } from '../public/v5/core/router.js';
 import { PIC } from '../public/v5/strings/en.pictures.js';
 import { waitingView } from '../public/v5/features/pictures/pictures.link.view.js';
-import { labelsFor, labelsView } from '../public/v5/ui/sub-labels.js';
+import { labelsFor } from '../public/v5/ui/sub-labels.js';
 import { picturesApi, loadList, loadPost } from '../public/v5/features/pictures/pictures.api.js';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -18,21 +18,18 @@ test('Picture posts is a route of its own: the list and one post share one modul
   assert.equal(typeof ROUTES.pictures, 'function');
   assert.deepEqual({ ...resolveRoute('#/pictures', Object.keys(ROUTES)) }, { name: 'pictures', rest: [], params: {} });
   assert.deepEqual({ ...resolveRoute('#/pictures/ip_abc123', Object.keys(ROUTES)) }, { name: 'pictures', rest: ['ip_abc123'], params: {} });
-  assert.equal(pageTitle('pictures'), 'Picture posts · AI PopUp');
+  assert.equal(pageTitle('pictures'), 'Carousel · AI PopUp');
 });
 
-test('the top bar keeps four places: Picture posts belongs under Videos and has no link of its own', () => {
-  assert.equal(currentPage('pictures'), 'videos');
-  assert.equal((String(topBarView()).match(/class="(home|videos|results|settings|calendar|pictures)-link"/g) ?? []).length, 4);
-  assert.doesNotMatch(String(topBarView()), /#\/pictures/);
+test('picture posts have a tab of their own between Videos and Results: Carousel', () => {
+  assert.equal(currentPage('pictures'), 'pictures');
+  assert.deepEqual([...String(topBarView()).matchAll(/href="#\/(\w+)"/g)].map(([, page]) => page), ['home', 'videos', 'pictures', 'results', 'settings']);
 });
 
-// Polish round (27 Dec): the link at the top right of My videos is now a small paper label under the bar, on Videos and Picture posts.
-test('Videos carries a Picture posts label, with the count that waits when there is one', () => {
-  const row = labelsFor('#/videos');
-  assert.deepEqual(row.names, ['recording', 'pictures']); // since 28 Dec beside Edit your recording
-  assert.match(String(labelsView(row)), /<a href="#\/pictures">Picture posts<b data-waiting="pictures" hidden><\/b><\/a>/);
-  assert.match(String(labelsView(row, { pictures: 3 })), />Picture posts<b data-waiting="pictures">3<\/b></);
+test('Videos has no way in to them any more, and the count on the tab is read on every screen', () => {
+  assert.deepEqual(labelsFor('#/videos').names, ['recording']);
+  assert.equal(labelsFor('#/pictures'), null);
+  assert.match(read('public/v5/app.js'), /onOpening: \(name\) => \{[^}]*askWaiting\(api\);/);
   assert.doesNotMatch(read('public/v5/features/videos/videos.route.js'), /pics-link|#\/pictures/);
 });
 
@@ -40,7 +37,7 @@ test('Home says how many picture posts wait for him, and says nothing when none 
   assert.equal(String(waitingView(0)), '');
   assert.match(String(waitingView(1)), /1 picture post waits for you\./);
   assert.match(String(waitingView(4)), /4 picture posts wait for you\./);
-  assert.match(String(waitingView(2)), /href="#\/pictures"[^>]*>Open picture posts</);
+  assert.match(String(waitingView(2)), /href="#\/pictures"[^>]*>Open Carousel</);
   const route = read('public/v5/features/home/home.route.js');
   assert.match(route, /id="pics-slot"/);
   assert.match(route, /mountWaiting\(/);
@@ -60,7 +57,7 @@ test('the stylesheet is linked once, every class in it starts with pic-, and the
 test('every word on the screens comes from en.pictures.js: simple English with no Hinglish', () => {
   const words = JSON.stringify(PIC);
   for (const bad of ['karo', 'nahi', 'kaam', 'hai ', 'wala']) assert.doesNotMatch(words, new RegExp(bad, 'i'), bad);
-  assert.equal(PIC.title, 'Picture posts');
+  assert.equal(PIC.title, 'Carousel');
 });
 
 test('the calls: reading sends nothing but GETs; a write exists only as a named call and goes to the existing routes', async () => {

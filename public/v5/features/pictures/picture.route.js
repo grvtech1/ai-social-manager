@@ -24,6 +24,7 @@ import { mountArrange } from './arrange.mount.js';
 import { aroundRow } from './arrange.paint.js';
 import { mountMore } from './more.mount.js';
 import { moreApi } from './more.api.js';
+import { askWaiting } from './pictures.waiting.js';
 
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
 
@@ -100,6 +101,7 @@ export async function mountPicture(view, id) {
   async function read() {
     const next = await loadPost(api, id);
     if (!still()) return false;
+    if (raw && raw.state !== next.state) askWaiting(api); // drawn, posted or rejected: the number on the tab follows
     raw = next;
     model = pictureModel(raw, { keep: keptSlides(docOf(raw), shown, keep) });
     if (!model.dimmed && model.total) keep = model.slides;

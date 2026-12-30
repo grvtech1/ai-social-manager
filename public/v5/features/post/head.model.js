@@ -19,7 +19,7 @@ const ENDED_BY = Object.freeze({
   'sources changed before publishing': X.heldWhy.sources,
 });
 const STUCK = new Set(['stuck', 'stuckApproved', 'videoRejected', 'videoCancelled', 'closed', 'noApproval']);
-const WAITS = new Set(['paused', 'exportOnly', 'late', 'sending']);
+const WAITS = new Set(['paused', 'exportOnly', 'late', 'sending', 'turn']);
 const QUEUED = new Set(['pending', 'scheduled']);
 const BY_STATE = Object.freeze({
   published: 'posted', failed: 'failed', missed: 'missed', held_for_review: 'held', needs_reconciliation: 'unknown',
@@ -27,7 +27,7 @@ const BY_STATE = Object.freeze({
   pending: 'goes', scheduled: 'goes', scheduled_remote: 'goes',
 });
 /** Problems first, then what is out, then what is coming. */
-const ORDER = Object.freeze(['failed', 'unconnected', 'missed', 'held', 'unknown', 'stopped', 'hidden', 'paused', 'exportOnly', 'late', 'posted', 'sending', 'goes']);
+const ORDER = Object.freeze(['failed', 'unconnected', 'missed', 'held', 'unknown', 'stopped', 'hidden', 'paused', 'exportOnly', 'late', 'posted', 'sending', 'turn', 'goes']);
 
 /** Why the last OK ended, or '' when this video never had one (or still has it). */
 export function endedOk(detail, approvalId = null) {
@@ -57,7 +57,7 @@ function timeOf(entry, posts, clock) {
 
 /** A post that still has to go out on a platform whose account is not connected: it will not, until he connects. */
 const cutOff = (entry, rows) => (QUEUED.has(entry.state) || entry.state === 'missed') && rows.some((r) => r.key === entry.key && r.block === 'account');
-const UNSENT = new Set(['goes', 'late', 'sending']);
+const UNSENT = new Set(['goes', 'late', 'sending', 'turn']);
 
 /** [{ kind, keys, when }] for the posts, problems first; platforms that stand the same are named together. */
 function groupsOf(states, posts, clock, on) {

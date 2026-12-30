@@ -27,7 +27,7 @@ const css = (name) => fs.readFileSync(`public/v5/css/${name}.css`, 'utf8');
 test('the page is a screen of its own under Videos, with its name on the tab and in the labels', () => {
   assert.deepEqual([ROUTES.recording.place, ROUTES.recording.video], ['videos', undefined]);
   assert.equal(pageTitle('recording'), 'Edit your recording · AI PopUp');
-  assert.deepEqual(labelsFor('#/videos'), { names: ['recording', 'pictures'], current: '' });
+  assert.deepEqual(labelsFor('#/videos'), { names: ['recording'], current: '' });
   assert.equal(labelsFor(HERE).current, 'recording');
 });
 

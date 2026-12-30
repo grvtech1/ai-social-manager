@@ -3,6 +3,7 @@
 import { fmt } from '../../strings/en.js';
 import { CHECK_POST } from '../../strings/en.check-post.js';
 import { afterPost } from '../../strings/en.after-post.js';
+import { postExtra } from '../../strings/en.post-extra.js';
 import { focusInPlace } from '../../core/focus-in-place.js';
 import { afterWhy, isLost } from './after-post.model.js';
 import { createAsk } from './ask.flow.js';
@@ -10,6 +11,7 @@ import { coverPosts, coverToSend } from './live-cover.model.js';
 import { liveCoverView } from './live-cover.view.js';
 
 const T = CHECK_POST.live;
+const W = postExtra.catchUp;
 const MINUTE_MS = 60_000; // the server takes one cover a minute for a post
 const POINTS = /quota|points/i;
 
@@ -123,5 +125,12 @@ export function createLiveCoverWire({ api, $, here, state, load, blocked = () =>
     if (back) opener(back.id)?.focus();
   }
 
-  return Object.freeze({ afterLoad: () => { ask.leave(); draw(); }, onClick, onKey, leave, chosen, offered: () => posts().some((p) => p.current), busy: () => ask.state().busy });
+  /** The screen read the posts by itself: an open question stays while its post can still take a cover. */
+  function afterLook() {
+    const about = ask.state().asking;
+    if (about && !posts().some((p) => p.id === about.id)) ask.drop(W.changed);
+    draw();
+  }
+
+  return Object.freeze({ afterLoad: () => { ask.leave(); draw(); }, afterLook, onClick, onKey, leave, chosen, offered: () => posts().some((p) => p.current), busy: () => ask.state().busy });
 }

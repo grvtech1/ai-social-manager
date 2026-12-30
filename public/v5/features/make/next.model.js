@@ -25,9 +25,13 @@ export function blockedSentence(lines) {
     const numbers = (block) => lines.filter((l) => whatKey(l) === key && l.block === block).map((l) => l.n);
     const media = numbers('media');
     const opening = numbers('opening');
+    const first = numbers('first');
+    const demo = numbers('demo');
     return [
       ...(media.length ? [fmt(media.length === 1 ? M.blockMediaOne : M.blockMediaMany, { list: listText(media), what })] : []),
       ...(opening.length ? [fmt(M.blockOpening, { list: listText(opening), what })] : []),
+      ...(first.length ? [fmt(M.blockFirst, { list: listText(first), what })] : []),
+      ...(demo.length ? [fmt(demo.length === 1 ? M.blockDemoOne : M.blockDemoMany, { list: listText(demo), what })] : []),
     ];
   }).join(' ');
 }

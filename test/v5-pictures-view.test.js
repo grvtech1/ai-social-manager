@@ -16,10 +16,11 @@ test('the list: one row for each post, a link to its page, its state word and it
   assert.equal((html.match(/class="pic-row"/g) ?? []).length, 2);
   assert.match(html, /href="#\/pictures\/ip_a"/);
   assert.match(html, /Look and approve/);
-  assert.match(html, /<h1[^>]*>Picture posts/);
+  assert.match(html, /<h1[^>]*>Carousel/);
   assert.match(html, /2 picture posts/);
   assert.match(html, /1 waits for you/);
   assert.match(html, /<img src="\/files\/p\/ip_a\/1\.png" alt=""/);
+  assert.deepEqual([...html.matchAll(/<h2[^>]*>([^<]+) <span>(\d+)</g)].map(([, title, n]) => [title, n]), [['Waiting for you', '1'], ['Posted', '1']], 'each part under its heading');
   noStyle(html);
 });
 
@@ -30,10 +31,10 @@ test('the list escapes titles and sets a language mark only when the title needs
   assert.match(html, /lang="hi"/);
 });
 
-test('the list has a way back to My videos, says when it shows only the newest 60, and a row without a picture shows a plain tile', () => {
+test('the list is a place of its own with no way back to Videos, says when it shows only the newest 60, and a row without a picture shows a plain tile', () => {
   const sixty = Array.from({ length: 60 }, (_, i) => row(`ip_${i}`, 'published', { cover: null }));
   const html = String(listView(listModel(sixty)));
-  assert.match(html, /href="#\/videos"/);
+  assert.doesNotMatch(html, /href="#\/videos"/);
   assert.match(html, /Showing the newest 60/);
   assert.match(html, /class="pic-thumb-none"/);
 });

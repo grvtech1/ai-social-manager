@@ -94,8 +94,8 @@ export function createDecideWire({ id, api, $, here, state, load, blocked = () =
     (!button.disabled ? button : slot?.focusTarget() ?? $('#p-decide-say'))?.focus();
   }
 
-  /** The screen read the video again: the whole panel is drawn from the new reading, with a fresh Approve box. */
-  function afterLoad() {
+  /** The screen read the video again: the whole panel is drawn from the new reading, with a fresh Approve box. look = it read by itself: what he unfolded stays open. */
+  function afterLoad({ look = false } = {}) {
     if (!here()) return;
     const panel = $('#p-decide');
     if (!panel) return;
@@ -103,6 +103,7 @@ export function createDecideWire({ id, api, $, here, state, load, blocked = () =
     const active = globalThis.document?.activeElement;
     const inside = (el) => Boolean(active && el?.contains?.(active));
     const held = inside(panel) || inside(again);
+    const unfolded = look && Boolean(panel.querySelector('details')?.open);
     dropSlot();
     say('');
     const now = detail();
@@ -114,6 +115,8 @@ export function createDecideWire({ id, api, $, here, state, load, blocked = () =
     if (again) again.innerHTML = ended ? String(againView(reviewModel(now, { now: Date.now() }))) : '';
     panel.innerHTML = now ? String(panelView(choices, flow.state().error)) : '';
     if (!now) return;
+    const fold = unfolded ? panel.querySelector('details') : null;
+    if (fold) fold.open = true;
     drawActs();
     mountSlot();
     flow.checkJobs();

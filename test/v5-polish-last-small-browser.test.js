@@ -87,13 +87,13 @@ test('setup steps done, today’s brief, the four keys', { skip, timeout: 600_00
     await page.wait('location.hash === "#/ideas" && document.querySelector("dialog.brief") === null');
   });
 
-  await t.test('Alt 1 to 4 go to the four places, and the tabs say their keys', async () => {
+  await t.test('Alt 1 to 5 go to the five places, and the tabs say their keys', async () => {
     await open(1440);
-    for (const [n, hash] of [[2, '#/videos'], [3, '#/results'], [4, '#/settings'], [1, '#/home']]) {
+    for (const [n, hash] of [[2, '#/videos'], [3, '#/pictures'], [4, '#/results'], [5, '#/settings'], [1, '#/home']]) {
       await alt(n);
       await page.wait(`location.hash.split("?")[0].startsWith("${hash}")`);
     }
-    assert.deepEqual(await page.evalJs('[...document.querySelectorAll(".nav a")].map((a) => a.title)'), ['Alt 1', 'Alt 2', 'Alt 3', 'Alt 4']);
+    assert.deepEqual(await page.evalJs('[...document.querySelectorAll(".nav a")].map((a) => a.title)'), ['Alt 1', 'Alt 2', 'Alt 3', 'Alt 4', 'Alt 5']);
     await click(page, '#search');
     await page.send('Input.insertText', { text: 'keys' });
     await page.wait('document.querySelector("#find-keys").innerText.includes("Alt 1, 2, 3, 4")');

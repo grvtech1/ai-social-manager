@@ -5,7 +5,7 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
-## 29 Dec: the words of a recording go to an AI only when you were told
+## 31 Dec: the words of a recording go to an AI only when you were told
 
 - **"Simple rules" is a no that stays.** Before, the next step could still ask Google's AI.
 - The app no longer guesses a yes. A recording made before this change is edited by rules until you press **Write the words again** on each take.
@@ -39,6 +39,20 @@ The picture tour of the app is in the [README](README.md).
 - The older engine that plans point by point asks no AI about your recording: it is planned line by line, so what you left out stays known.
 - An AI voice, a compare of AIs and an AI rewrite can no longer be started on a video made from your recording, nor an AI voice on its Riso reel.
 - The kind of first line that did best so far no longer changes the plan or the scripts. A few posts are too few to tell.
+
+## 30 Dec: Make offers only the looks it can make
+
+- Make: a look that could only be refused is now grey, and says why. This is for a line that shows your own media, the opening of a face-first video, the first shot and a demo step (an AI clip never goes there), and a third AI clip.
+- **Mix looks for me** no longer gives a shot a look that cannot be made there. Before, it could plan an AI clip for shot 1. It also counts the clips that are made or chosen already, so a video never gets a third one.
+- **Make the rest** leaves out the shots that could only be refused or fail. A 3D line where you chose **Repair** is made.
+- 3D: a line with no object and no name says so, and offers **Repair**.
+- **Real screen** is grey when the sources of the video have no saved page text, also in **One look for all**.
+
+## 30 Dec: Make says it when no web page says a line
+
+- Make: **Real screen** can be chosen for a line only when a web page of the video says that line. Before, it was offered for every line, and "Try again" could never work.
+- A line without a page now says **No web page of this video says this line**, with a way to show a web page of your own for it.
+- A web page that you choose yourself is used when you press **Make it again**, also after a try that failed.
 
 ## 29 Dec: the new look is the default
 

@@ -203,7 +203,7 @@ function looksActions(ctx, run) {
   const makeRest = () => run('looks', 'rest', async () => {
     let first = null;
     const { versionId } = ctx.state; // the version the press was made on: a newer one met during the loop is refused, never used
-    for (const c of heavyNotMade(ctx.state)) {
+    for (const c of heavyNotMade(ctx.state, ctx.ui.threeAction)) {
       let answer = null;
       try {
         answer = await ctx.calls.remake(ctx.id, c.lineId, null, null, versionId, ...threeOf(ctx, c.lineId));

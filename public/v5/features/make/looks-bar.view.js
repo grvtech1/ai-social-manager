@@ -21,8 +21,10 @@ const chipView = (c) => html`<li class="mk-chip${c.dim ? ' dim' : ''}" data-coun
 const oneLookUsed = (lines) => lines.length > 1 && lines.every((l) => l.look && l.look === lines[0].look);
 
 function oneListView(state, busy) {
-  const ordered = [...state.looks.filter((l) => l.mixable), ...state.looks.filter((l) => !l.mixable)].map((l) => ({ ...l, ...state.availability[l.key] }));
+  const noPages = state.availability.screen?.available !== false && state.lines.length > 0 && state.lines.every((l) => l.noPage); // a shot of it could only fail
+  const ordered = [...state.looks.filter((l) => l.mixable), ...state.looks.filter((l) => !l.mixable)].map((l) => ({ ...l, ...state.availability[l.key], ...(l.key === 'clip' && state.availability.clip?.available !== false ? { available: false, reason: M.clipNotAll, fix: '' } : {}), ...(l.key === 'screen' && noPages ? { available: false, reason: M.noPageAll, fix: '' } : {}) }));
   const off = (l) => l.available === false;
+  // An AI clip never opens a video and a video takes two: it can not be the one look of every shot.
   const pick = (l, tagged = true) => html`<button type="button" class="mk-onebtn" data-one="${l.key}"${offAttr(off(l), busy)}><span class="mk-th lk-${l.key}">${thumb(l.img)}</span><span>${l.name}</span>${tagged ? previewTag(l.previewOnly) : ''}${l.mixable ? '' : html`<span class="mk-hand">${M.pickByHand}</span>`}</button>`;
   return html`<div class="mk-one" role="group" aria-labelledby="mk-one-h"><p class="mk-oneh" id="mk-one-h">${M.oneTitle}</p><ul>${ordered.filter((l) => !off(l)).map((l) => html`<li>${pick(l)}</li>`)}</ul>${notReadyView(ordered.filter(off), (l) => pick(l, false))}<button type="button" class="btn sm q" data-act="one-cancel">${M.oneCancel}</button></div>`;
 }

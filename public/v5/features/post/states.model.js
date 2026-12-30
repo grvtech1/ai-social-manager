@@ -68,14 +68,18 @@ function heldText(approval, row, { currentApprovalId, itemState, closed }) {
   return line(word, todo, 'warn', { open: true, say: approved ? 'approvedAgain' : 'held' });
 }
 
+/** The app sends one platform after another: while this video goes to one, the others whose time has come wait for their turn. */
+const oneGoes = (posts, row) => posts.some((p) => p.state === 'uploading' && p.id !== row.id);
+
 /** Which case a queued, unknown or ended post is in, where the state alone does not say: the key of its line. '' = the state's own line. */
-function caseKey(row, { currentApprovalId, itemState, paused, exportOnly, closed, now }) {
+function caseKey(row, { posts, currentApprovalId, itemState, paused, exportOnly, closed, now }) {
   if (QUEUED.has(row.state)) {
     if (Object.hasOwn(DROPPED, itemState)) return DROPPED[itemState];
     if (paused) return 'paused';
     if (exportOnly) return 'exportOnly';
     const past = now - Date.parse(row.scheduled_at ?? '');
     if (!(past >= 0)) return ''; // its time is ahead, or it has none
+    if (oneGoes(posts, row)) return 'turn';
     return past < SENDING_MS ? 'sending' : 'late';
   }
   if (row.state === 'needs_reconciliation') {
@@ -102,7 +106,7 @@ function textOf(row, ctx) {
   const todo = fmt(words, values);
   const tone = row.state === 'published' ? 'ok' : WARN.has(row.state) || known === S.unknown ? 'warn' : 'len';
   const again = TRY_AGAIN.has(row.state) && !Object.hasOwn(DROPPED, ctx.itemState) && !closed;
-  return line(say === 'sending' ? S.uploading.word : known.word, todo, tone, { open: again, again, say });
+  return line({ sending: S.uploading.word, turn: S.turn.word }[say] ?? known.word, todo, tone, { open: again, again, say });
 }
 
 /** The reason a post failed. Connected again since then: no connect button, the reason stays as what happened. */
@@ -114,7 +118,7 @@ function whyFailed(row, account, at) {
 
 /** One entry per platform that has a post worth showing: { key, name, postId, state, word, todo, tone, open, sent, earlier }, in the screen's platform order. */
 export function postStates({ posts = [], approvals = [], versionId = null, currentApprovalId = null, itemState = '', paused = false, exportOnly = false, tz, now = Date.now(), accounts = null }) {
-  const ctx = { approvals, currentApprovalId, itemState, paused, exportOnly, tz, now };
+  const ctx = { posts, approvals, currentApprovalId, itemState, paused, exportOnly, tz, now };
   // Changing a time moves every waiting post of the video, the older ones this screen does not show too: asked once, over all of them.
   const canMove = moveAllowed(posts, currentApprovalId);
   return Object.freeze(PLATFORM_ORDER.flatMap((key) => {

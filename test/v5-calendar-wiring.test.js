@@ -15,7 +15,7 @@ test('the Calendar is a route of its own, with its own tab title', () => {
   assert.deepEqual({ ...resolveRoute('#/calendar?week=2026-12-28&day=2026-12-30', Object.keys(ROUTES)) }, { name: 'calendar', rest: [], params: { week: '2026-12-28', day: '2026-12-30' } });
 });
 
-test('the top bar stays four places: no fifth link, and Home is marked while the Calendar is open', () => {
+test('the top bar has no link of its own for it, and Home is marked while the Calendar is open', () => {
   assert.equal((String(topBarView()).match(/class="(home|videos|results|settings|calendar)-link"/g) ?? []).length, 4);
   assert.doesNotMatch(String(topBarView()), /#\/calendar/);
   assert.equal(currentPage('calendar'), 'home');

@@ -1,10 +1,9 @@
 // App v5: the words of Picture posts (the list, one post, and what he decides there). Same rules as en.js: simple English, no Hinglish, no emoji.
 // Pure: no imports. {name} is filled in by code. A post's own title and caption are shown as they are stored.
 export const PIC = Object.freeze({
-  title: 'Picture posts',
-  navTitle: 'Picture posts',
-  back: 'My videos',
-  backToList: 'Picture posts',
+  title: 'Carousel',
+  navTitle: 'Carousel',
+  backToList: 'Carousel',
   opening: 'Opening…',
   untitled: 'Picture post with no title',
   noId: 'This address is not a picture post. Open the list and pick one.',
@@ -23,6 +22,7 @@ export const PIC = Object.freeze({
     picturesOne: '1 picture',
     noPictures: 'No pictures yet',
     open: 'Open',
+    group: Object.freeze({ turn: 'Waiting for you', moving: 'On the way', failed: 'Did not work', posted: 'Posted', away: 'Put away' }),
   }),
   state: Object.freeze({
     making: 'Being drawn',
@@ -146,10 +146,10 @@ export const PIC = Object.freeze({
     changed: 'This post changed. Look at it again.',
   }),
   waiting: Object.freeze({
-    heading: 'Picture posts',
+    heading: 'Carousel',
     one: '1 picture post waits for you.',
     many: '{n} picture posts wait for you.',
-    open: 'Open picture posts',
+    open: 'Open Carousel',
   }),
   edit: Object.freeze({
     open: 'Change the text',

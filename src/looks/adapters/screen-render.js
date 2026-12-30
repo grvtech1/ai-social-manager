@@ -21,8 +21,9 @@ function ownPicture(db, scene) {
 }
 
 /** The first page choice the rules accept for this line: a source that quotes it word for word, the quote highlighted. */
-export function pageChoice(pkg, evidenceById, sceneId) {
-  const ctx = pointContexts(pkg, evidenceById).find((c) => c.scene.id === sceneId);
+export const pageChoice = (pkg, evidenceById, sceneId) => choiceIn(pkg, evidenceById, pointContexts(pkg, evidenceById).find((c) => c.scene.id === sceneId));
+
+function choiceIn(pkg, evidenceById, ctx) {
   for (const proof of (ctx?.proofs ?? []).filter((p) => p.quote && p.sourceId)) {
     const line = highlightLine(proof.quote, proof.found);
     if (!line) continue;
@@ -32,14 +33,26 @@ export function pageChoice(pkg, evidenceById, sceneId) {
   return null;
 }
 
+/**
+ * The lines Real screen can show nothing for (ids): no page of theirs, and no source of the video says them. The Make screen does not offer
+ * the look there. None for a video with no web page at all: availability.js says that for the whole video. A recording plays as it is.
+ */
+export function linesWithoutPage(db, pkg) {
+  if (!pkg.sources?.length) return new Set();
+  const evidenceById = evidenceMap(db, pkg);
+  const isBare = (ctx) => ctx.scene.broll?.kind !== 'recording' && !ownPicture(db, ctx.scene) && !choiceIn(pkg, evidenceById, ctx);
+  return new Set(pointContexts(pkg, evidenceById).filter(isBare).map((ctx) => ctx.scene.id));
+}
+
 export const evidenceMap = (db, pkg) => Object.fromEntries(evidenceByIds(db, [...new Set(pkg.sources.map((s) => s.evidenceId).filter(Boolean))]).map((e) => [e.id, e]));
 
 /** -> { from, assetId }: the picture's file and the page_still asset it is a picture of (the job keeps it for Next: Check). `fresh` = a shot made again: the page is captured anew (a new asset), never the picture the line shows or a recent capture. */
 export async function renderScreen({ db, log = () => {} }, shot, { pkg, scene, capture, fresh = false }) {
-  const own = fresh ? null : ownPicture(db, scene);
-  if (own) return own;
+  const own = ownPicture(db, scene);
+  if (own && !fresh) return own;
   const evidenceById = evidenceMap(db, pkg);
   const choice = pageChoice(pkg, evidenceById, scene.id);
+  if (!choice && own) return own; // the page he chose himself: no source says the line, so there is no other to capture
   if (!choice) throw noPage();
   let failure = null;
   const watching = async (args) => {

@@ -40,7 +40,7 @@ function hintView(state, note) {
 
 const playButton = (state) => html`<button type="button" class="btn" data-act="play"${state.lines.length ? '' : html` disabled`}>${icon('play', { small: true })}${fmt(M.playAll, { length: clockText(playLength(playSpans(state))) })}</button>`;
 const reelLink = (state) => (paperReelHref(state) ? html`<a class="link mk-reel" href="${paperReelHref(state)}">${RISO.link}</a>` : '');
-const restShown = (state) => heavyNotMade(state).length > 0 && state.canWrite;
+const restShown = (state, drafts) => heavyNotMade(state, drafts).length > 0 && state.canWrite; // drafts: his new Word or Repair choices, by line
 const step = (black) => (black ? html` aria-describedby="mk-next-why"` : ''); // the sentence under the next step says what is missing
 const restButton = (black, busy) => html`<button type="button" class="btn${black ? ' k' : ' sm'}"${step(black)} data-act="rest"${offAttr(false, busy)}>${M.makeRest}</button>`;
 /** Beside Make the rest: when that press starts an AI clip, where it is made and what it uses. '' = no clip among them. */
@@ -67,14 +67,14 @@ function insideWords(lines) {
 }
 
 /** "Or go shot by shot" while nothing is made: one folded line. Open, it has the head's buttons, and the shots follow it. */
-export function orView(state, { busy = false, shotsOpen = false } = {}) {
+export function orView(state, { busy = false, shotsOpen = false, threeAction = {} } = {}) {
   if (!nothingStarted(state)) return '';
   const fold = html`<h3><button type="button" class="mk-fold" data-act="shots" aria-expanded="${shotsOpen ? 'true' : 'false'}"><b>${W.or}</b><span>${insideWords(state.lines)}</span></button></h3>`;
   if (!shotsOpen) return html`<div class="mk-or">${fold}</div>`;
   const { fix } = readout(state);
   // lines on looks that need no work can go into the video as they are; nothing is made, so there is nothing to play yet
   const next = nextState(state).can ? html`<button type="button" class="btn sm" data-act="next"${offAttr(false, busy)}>${nextTarget(state).label}</button>` : '';
-  return html`<div class="mk-or">${fold}${next}${fix ? fixButton(fix, false) : ''}${restShown(state) ? restButton(false, busy) : ''}${captionsLink(state.id, 'make')}${reelLink(state)}${restClip(state) ? html`<p class="mk-why">${restClip(state)}</p>` : ''}</div>`;
+  return html`<div class="mk-or">${fold}${next}${fix ? fixButton(fix, false) : ''}${restShown(state, threeAction) ? restButton(false, busy) : ''}${captionsLink(state.id, 'make')}${reelLink(state)}${restClip(state) ? html`<p class="mk-why">${restClip(state)}</p>` : ''}</div>`;
 }
 
 /** The shot to open next: the first one that cannot go in, else the first that is not made and not being made. */
@@ -88,27 +88,27 @@ function toOpen(state) {
  * The one next step: Next when every shot can go in, else the press that gets there (never a grey Next). A shot that cannot go in comes
  * before Make the rest: the sentence under the button names it. `black` is off while a way of the row below is open. '' = nothing to press.
  */
-function stepButton(state, go, fix, busy, black) {
+function stepButton(state, go, fix, busy, black, drafts) {
   const cls = black ? 'btn k' : 'btn';
   const next = nextTarget(state);
   if (go.can) return html`<button type="button" class="${cls}" data-act="next"${offAttr(false, busy)} aria-describedby="mk-next-why">${next.label}${icon('arrow', { small: true })}</button>`;
   if (fix) return fixButton(fix, black);
   const open = state.canWrite ? toOpen(state) : null;
   const goShot = open ? html`<button type="button" class="${cls}"${step(true)} data-fix="${open.lineId}">${fmt(W.goShot, { n: open.n })}</button>` : '';
-  if (!restShown(state)) return goShot;
+  if (!restShown(state, drafts)) return goShot;
   const stopped = Object.values(stoppers(state)).some((lines) => lines.length > 0);
   return stopped && goShot ? html`${goShot}${restButton(false, busy)}` : restButton(black, busy);
 }
 
 /** The head: heading, hint, the readout (bar, "6 of 8 ready", time left), Play all and the next step with what is still missing under it. */
-export function headView(state, { note = null, busy = false, detail = null, panelOpen = false, vw = null } = {}) {
+export function headView(state, { note = null, busy = false, detail = null, panelOpen = false, vw = null, threeAction = {} } = {}) {
   if (nothingStarted(state)) return askHead(state, note, detail);
   const r = readout(state);
   const go = nextState(state);
   const count = r.ready > 0 || hasActiveShot(state) ? html`<div class="mk-prog">${progressView(r.pct, r.text)}<span class="mk-rt"><b>${r.text}</b>${r.left ? html` · ${r.left}` : ''}</span></div>` : '';
   return html`<section class="mk-head"><div class="mk-htext"><h2>${M.heading}</h2>${hintView(state, note)}</div>
 <div class="mk-acts">${count}${playButton(state)}
-<div class="mk-next">${stepButton(state, go, r.fix, busy, !panelOpen && !wordsAsked(vw))}<p class="mk-why" id="mk-next-why">${[go.why, go.can || r.fix ? '' : restClip(state)].filter(Boolean).join(' ')}</p>${captionsLink(state.id, 'make')}${reelLink(state)}</div></div></section>`;
+<div class="mk-next">${stepButton(state, go, r.fix, busy, !panelOpen && !wordsAsked(vw), threeAction)}<p class="mk-why" id="mk-next-why">${[go.why, go.can || r.fix ? '' : restClip(state)].filter(Boolean).join(' ')}</p>${captionsLink(state.id, 'make')}${reelLink(state)}</div></div></section>`;
 }
 
 /** The ready screen, or the state page (recording-first, no script) under the same top row. */

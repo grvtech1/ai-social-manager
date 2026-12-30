@@ -176,22 +176,24 @@ describe('v5 Home in the browser', { skip }, () => {
 
   // The brand's grid column shrinks to what the right side leaves, but its words do not: at 390 px with the Settings link and the needs chip the words "AI PopUp" ran
   // 37 px under "See results" while every box looked fine. So the words are measured with a range, not the brand's box.
-  it('widths 320 to 1100 with the needs chip: the brand words, the four places and the chip never overlap, and nothing sticks out of the screen', async () => {
+  it('widths 320 to 1100 with the needs chip: the brand words, the five places (15 wait on Carousel) and the chip never overlap, and nothing sticks out of the screen', async () => {
     const MEASURE = `(() => {
       const box = (r) => ({ l: r.left, t: r.top, r: r.right, b: r.bottom });
       const words = document.createRange();
       words.selectNodeContents(document.querySelector('.top .brand').lastChild);
       const of = (name, sel) => [name, box(document.querySelector(sel).getBoundingClientRect())];
-      const parts = Object.fromEntries([['brand words', box(words.getBoundingClientRect())], of('mark', '.top .mark'), of('Home', '.top .home-link'), of('Videos', '.top .videos-link'), of('Results', '.top .results-link'), of('Settings', '.top .settings-link'), of('chip', '.top .chip.needs'), of('search', '.top .search')]);
-      return JSON.stringify({ parts, sideways: document.documentElement.scrollWidth, chips: document.querySelectorAll('.top .chip.needs').length });
+      const parts = Object.fromEntries([['brand words', box(words.getBoundingClientRect())], of('mark', '.top .mark'), of('Home', '.top .home-link'), of('Videos', '.top .videos-link'), of('Carousel', '.top .pictures-link'), of('Results', '.top .results-link'), of('Settings', '.top .settings-link'), of('chip', '.top .chip.needs'), of('search', '.top .search')]);
+      return JSON.stringify({ parts, sideways: document.documentElement.scrollWidth, cut: [...document.querySelectorAll('.top .nav a')].filter((a) => { const r = a.getBoundingClientRect(); const w = document.createRange(); w.selectNodeContents(a); const t = w.getBoundingClientRect(); const slant = parseFloat(getComputedStyle(a).clipPath.match(/polygon\\(([\\d.]+)px/)?.[1] ?? 0) * (1 - (t.top - r.top) / r.height); return t.left < r.left + slant - 0.3 || t.right > r.right - slant + 0.3; }).map((a) => a.textContent), chips: document.querySelectorAll('.top .chip.needs').length });
     })()`;
     for (const width of [320, 360, 375, 376, 390, 414, 430, 450, 500, 640, 700, 860, 861, 1000, 1080, 1100]) {
       await open(width, 800);
       // release 11: a test machine has only a technician's setup lines, which are no chip: the bar's own chip for two of his own is put in,
       // and the bar is measured in the same turn (the setup check can answer at any time and would take the made-up chip away).
       const got = JSON.parse(await evalJs(`import('/v5/ui/top-bar.js').then((m) => { const t = document.createElement('template'); t.innerHTML = String(m.topBarView({ needs: 2 }));
-        document.querySelector('.top .setup-link').replaceChildren(...t.content.querySelector('.setup-link').childNodes); return ${MEASURE}; })`));
+        document.querySelector('.top .setup-link').replaceChildren(...t.content.querySelector('.setup-link').childNodes);
+        document.querySelector('#pics-n').innerHTML = '<b class="n">15</b>'; return ${MEASURE}; })`));
       assert.equal(got.chips, 1, `${width}: the needs chip is on the page (the widest case)`);
+      assert.deepEqual(got.cut, [], `${width}: the slanted edge of a tab cuts no word`);
       const names = Object.keys(got.parts);
       const hits = [];
       for (let i = 0; i < names.length; i += 1) {
@@ -208,16 +210,16 @@ describe('v5 Home in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
-  it('Tab order: skip link, the four places, (needs chip), search, the topic box, the way to the stories, the way for what he filmed, (Safety), Stop, (setup chip), then the card', async () => {
+  it('Tab order: skip link, the five places, (needs chip), search, the topic box, the way to the stories, the way for what he filmed, (Safety), Stop, (setup chip), then the card', async () => {
     await open(1440, 900);
     const seen = [];
-    for (let i = 0; i < 18; i += 1) {
+    for (let i = 0; i < 19; i += 1) {
       await press('Tab', 'Tab', 9);
       seen.push(await evalJs('(() => { const e = document.activeElement; const r = e.getBoundingClientRect(); return (e.id || e.dataset.focus?.split(":")[0] || e.dataset.posting || e.className || e.tagName) + (r.width > 0 && r.height > 0 ? "" : " (hidden)"); })()'));
     }
     const order = seen.filter((s) => !['chip warn needs', 'safety', 'tlink brief-link'].includes(s) && !s.startsWith('band-chip')); // the brief's link is there only on a day with a brief
     // Polish round (27 Dec): the three paper labels under the bar (Ideas, Calendar, Your files: plain links, 'A') come next.
-    assert.deepEqual(order.slice(0, 16), ['skip', 'home-link', 'videos-link', 'results-link', 'settings-link', 'search', 'A', 'A', 'A', 'topic', 'btn k', 'stories', 'filmed', 'stop', 'main', 'later'], seen.join(' > '));
+    assert.deepEqual(order.slice(0, 17), ['skip', 'home-link', 'videos-link', 'pictures-link', 'results-link', 'settings-link', 'search', 'A', 'A', 'A', 'topic', 'btn k', 'stories', 'filmed', 'stop', 'main', 'later'], seen.join(' > '));
     assert.ok(!seen.some((s) => s.endsWith('(hidden)')), seen.join(' > '));
   });
 

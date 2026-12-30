@@ -1,21 +1,22 @@
-// UI3 step 2 (review F20) and row 1.5: the top menu marks one of its four places on EVERY screen, and the screen list is the route table
+// UI3 step 2 (review F20) and row 1.5: the top menu marks one of its five places on EVERY screen, and the screen list is the route table
 // itself, so a new screen without a place fails here.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { currentPage, mountTopBar } from '../public/v5/ui/top-bar.js';
 import { ROUTES } from '../public/v5/core/routes.js';
 
-const PLACES = ['home', 'videos', 'results', 'settings'];
+const PLACES = ['home', 'videos', 'pictures', 'results', 'settings'];
 
-test('every screen of the route table has one of the four places, and the bar marks it', () => {
+test('every screen of the route table has one of the five places, and the bar marks it', () => {
   for (const [name, route] of Object.entries(ROUTES)) {
     assert.ok(PLACES.includes(route.place), `${name} has no place in the bar`);
     assert.equal(currentPage(name), route.place, name);
   }
 });
 
-test('the screens of one video belong to Videos; Your files, Calendar and Ideas to Home; Comments and What the app learned to Results', () => {
-  for (const name of ['script', 'make', 'edit', 'review', 'post', 'record', 'plan', 'takes', 'page', 'riso', 'how', 'pictures']) assert.equal(currentPage(name), 'videos', name);
+test('the screens of one video belong to Videos, picture posts to Carousel; Your files, Calendar and Ideas to Home; Comments and What the app learned to Results', () => {
+  for (const name of ['script', 'make', 'edit', 'review', 'post', 'record', 'plan', 'takes', 'page', 'riso', 'how', 'recording']) assert.equal(currentPage(name), 'videos', name);
+  assert.equal(currentPage('pictures'), 'pictures');
   for (const name of ['files', 'calendar', 'ideas']) assert.equal(currentPage(name), 'home', name);
   for (const name of ['comments', 'learned']) assert.equal(currentPage(name), 'results', name);
 });
@@ -25,7 +26,7 @@ test('a screen whose address ends in a video id says so', () => {
   assert.deepEqual(ofVideo, ['captions', 'edit', 'how', 'make', 'page', 'plan', 'post', 'record', 'review', 'script', 'takes']);
 });
 
-test('currentPage: the four places mark themselves; a name that is no screen marks nothing', () => {
+test('currentPage: the five places mark themselves; a name that is no screen marks nothing', () => {
   assert.equal(currentPage(''), 'home');
   for (const name of PLACES) assert.equal(currentPage(name), name);
   for (const odd of ['nowhere', 'constructor', '__proto__']) assert.equal(currentPage(odd), null, odd);
@@ -33,7 +34,7 @@ test('currentPage: the four places mark themselves; a name that is no screen mar
 
 // A bar on a fake page: links remember which one has aria-current.
 function fakeBar(hash) {
-  const links = Object.fromEntries(['home', 'videos', 'results', 'settings'].map((p) => [p, { attrs: new Map(),
+  const links = Object.fromEntries(['home', 'videos', 'pictures', 'results', 'settings'].map((p) => [p, { attrs: new Map(),
     setAttribute(k, v) { this.attrs.set(k, v); }, removeAttribute(k) { this.attrs.delete(k); } }]));
   const box = { addEventListener() {}, focus() {} };
   const el = { innerHTML: '', querySelector: (q) => (q === '#search' ? box : q === '.setup-link' ? { innerHTML: '' } : links[q.slice(1).replace('-link', '')]) };

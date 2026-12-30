@@ -33,11 +33,15 @@ function rowOf(r) {
 
 const ranked = (rows) => rows.map((row, at) => ({ row, at })).sort((a, b) => ORDER.indexOf(a.row.key) - ORDER.indexOf(b.row.key) || a.at - b.at).map(({ row }) => row);
 
-/** The page: { rows (needs him first), total, waiting (his turn to approve or post), capped (the server stops at 60), empty }. */
+// The list in parts, so a long one reads at a glance: what waits for him first, what is finished below it.
+const GROUPS = Object.freeze([['turn', ['review', 'approved']], ['moving', ['making', 'publishing']], ['failed', ['failed']], ['posted', ['posted']], ['away', ['rejected', 'other']]]);
+const groupsOf = (rows) => Object.freeze(GROUPS.map(([key, keys]) => Object.freeze({ key, title: L.group[key], rows: Object.freeze(rows.filter((r) => keys.includes(r.key))) })).filter((g) => g.rows.length));
+
+/** The page: { rows (needs him first), groups (the same rows under their headings), total, waiting (his turn to approve or post), capped (the server stops at 60), empty }. */
 export function listModel(rows) {
   const own = (Array.isArray(rows) ? rows : []).filter((r) => r && typeof r === 'object' && typeof r.id === 'string' && r.id);
   const drawn = ranked(own.map(rowOf));
-  return Object.freeze({ rows: Object.freeze(drawn), total: drawn.length, waiting: drawn.filter((r) => NEEDS_HIM.has(r.key)).length, capped: own.length >= LIMITS.listCap, empty: drawn.length === 0 });
+  return Object.freeze({ rows: Object.freeze(drawn), groups: groupsOf(drawn), total: drawn.length, waiting: drawn.filter((r) => NEEDS_HIM.has(r.key)).length, capped: own.length >= LIMITS.listCap, empty: drawn.length === 0 });
 }
 
 const MINUTE = 60_000;

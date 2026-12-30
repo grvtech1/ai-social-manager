@@ -1,9 +1,9 @@
-// App v5: the words of Home (what needs him now, the week, posting, what the app works on, the last 7 days) and of the top bar's four places.
+// App v5: the words of Home (what needs him now, the week, posting, what the app works on, the last 7 days) and of the top bar's five places.
 // Kept apart from en.js (800-line cap). Same rules as en.js: simple English, no Hinglish, no emoji. Pure: no imports. {name} is filled in by code.
 const item = (title, line, button) => Object.freeze({ title, line, button });
 
 export const home = Object.freeze({
-  nav: Object.freeze({ label: 'Main', home: 'Home', videos: 'Videos', results: 'Results', settings: 'Settings' }),
+  nav: Object.freeze({ label: 'Main', home: 'Home', videos: 'Videos', pictures: 'Carousel', results: 'Results', settings: 'Settings', waiting: '{n} wait for you', waitingOne: '1 waits for you' }),
   loading: 'Loading your videos…',
   // The one thing that needs him: a heading (the video's title follows it), one plain line and the button.
   now: Object.freeze({

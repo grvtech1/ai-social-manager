@@ -14,6 +14,9 @@ const SCREEN_STATES = new Set(['ready', 'recording', 'no_script', 'no_lines']);
 const TIMING_BASES = new Set(['measured', 'script_pace', 'none']);
 const FRESH = new Set(['fresh', 'stale', 'unverified']);
 const PROOF_KINDS = new Set(['page', 'recording']);
+const BLOCKS = new Set(['media', 'opening', 'first', 'demo']); // src/looks/shot-blocks.js
+/** { look: why } for the looks this line cannot take: a block, or 'clips' (two other lines have the AI clips); anything else is dropped. */
+const shutOf = (s) => Object.freeze(Object.fromEntries(Object.entries(object(s)).filter(([look, why]) => KNOWN.has(look) && (BLOCKS.has(why) || why === 'clips' || why === 'picks'))));
 const PROOF_STATES = new Set(['ok', 'capture_required', 'source_check']);
 /**
  * A line's proof as the server says it: { kind, status } for a demo step, { kind, status: null } for a page or recording outside a
@@ -84,11 +87,14 @@ const lineOf = (l, i) => Object.freeze({
   pickId: orNull(l.pickId),
   inVideo: l.inVideo === true,
   long3d: l.long3d === true,
+  noPage: l.noPage === true,
+  shut: shutOf(l.shut),
+  nothing3d: l.nothing3d === true,
   show3d: text(l.show3d),
   object3d: text(l.object3d),
   canApply: typeof l.canApply === 'boolean' ? l.canApply : null, // a 3D line only (switch on): its saved full-size shot can go into the video (true) or not (false); null = not said
-  remakeBlock: l.remakeBlock === 'media' || l.remakeBlock === 'opening' ? l.remakeBlock : null, // an exempt clip or page the remake route would still refuse (a new run could never show)
-  block: l.block === 'media' || l.block === 'opening' ? l.block : null, // a 3D or Paper line: why no shot can go into this line (his own media, or the opening of a face-first video); null = nothing
+  remakeBlock: BLOCKS.has(l.remakeBlock) ? l.remakeBlock : null, // why a NEW shot of its look would be refused, also where the one the video shows may stay (and for an AI clip: the first shot, a demo step)
+  block: BLOCKS.has(l.block) ? l.block : null, // why the shot of its look cannot go into this line (his own media, or the opening); null = nothing
   // the one length of the line (the server's: board, 3D length check and shot job all use it); seconds only through num()
   timing: timingOf(l.timing),
   evidence: evidenceOf(l.evidence),

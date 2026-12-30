@@ -123,7 +123,7 @@ test('the frame: search, older look, marked place', { skip, timeout: 300_000 }, 
 
     await t.test(`the marked place and the tab title at ${width} on the newer screens`, async () => {
       await page.size(width);
-      for (const [hash, href] of [['#/files', '#/home'], [`#/takes/${video.id}`, '#/videos'], [`#/plan/${video.id}`, '#/videos'], ['#/riso', '#/videos'], ['#/learned', '#/results']]) {
+      for (const [hash, href] of [['#/files', '#/home'], [`#/takes/${video.id}`, '#/videos'], [`#/plan/${video.id}`, '#/videos'], ['#/riso', '#/videos'], ['#/pictures', '#/pictures'], ['#/learned', '#/results']]) {
         // The title follows once the screen has mounted; some screens draw their heading before that.
         await page.go(hash, 'document.querySelector("#view h1") !== null && document.title.includes(" · ")');
         assert.equal(await place(page), href, hash);

@@ -21,6 +21,7 @@ const CASES = [
   ['busy', 'Instagram asked to wait (rate limit, code 4) during upload', 'YouTube asked the app to wait.', 'Try again in a few minutes.', ''],
   ['size', 'This video is 200 s long, longer than a YouTube Reel', 'The video is too long or too big for YouTube.', 'Make a shorter video in Edit, then check it and post it again.', ''],
   ['offline', 'Network error calling www.googleapis.com: ETIMEDOUT', 'The app could not reach YouTube.', 'Check the internet, then try again.', ''],
+  ['links', 'Instagram container creation failed: The parameter video_url is required (Meta code 100); the temporary link for the video did not open (Cloudflare is not giving out new temporary links right now: too many were asked for (error 429))', 'The app got no temporary link to hand the video to YouTube.', 'Nothing was sent. Wait an hour or so, then try again.', ''],
   ['link', "Instagram could not download the file from the app's temporary link", 'YouTube could not fetch the video from this laptop.', 'Keep the laptop online and the app open, then try again.', ''],
   ['words', 'YouTube upload failed: invalidTitle — The request metadata specifies an invalid or empty video title.', 'YouTube refused the title or caption.', 'Change it under Caption below, then check the video and post it again. Sent as it is, it will fail again.', ''],
   ['twin', 'YouTube: another post of this video is already there, so nothing was sent.', 'Another post of this video is on YouTube, or may be, so nothing was sent.', 'Look at YouTube before you try again.', ''],
