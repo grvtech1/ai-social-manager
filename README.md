@@ -173,8 +173,8 @@ The new look (the default) on 29 Dec 2026. The names, videos and numbers in thes
 <b>Captions and sound</b>: caption look, size and place, music and effect sounds, shown on your own picture.
 </td>
 <td width="50%" valign="top">
-<img src="docs/readme/picture-posts.jpg" alt="Picture posts: six carousels, each with its state and next step" width="100%"><br>
-<b>Picture posts</b>: carousels with their state and the one next step for each.
+<img src="docs/readme/picture-posts.jpg" alt="Carousel: six picture posts, each with its state and next step" width="100%"><br>
+<b>Carousel</b>: picture posts with their state and the one next step for each.
 </td>
 </tr>
 <tr>
@@ -189,8 +189,8 @@ The new look (the default) on 29 Dec 2026. The names, videos and numbers in thes
 </tr>
 </table>
 
-Menu: **Home · Videos · Results · Settings**. Ideas, Calendar, Picture posts and Comments open from there. Ctrl+K searches everything, and
-Alt with 1 to 4 opens the four tabs.
+Menu: **Home · Videos · Carousel · Results · Settings**. Carousel holds the picture posts; Ideas, Calendar and Comments open from the others. Ctrl+K searches everything, and
+Alt with 1 to 5 opens the five tabs.
 
 ---
 

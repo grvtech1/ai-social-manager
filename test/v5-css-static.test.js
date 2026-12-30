@@ -278,9 +278,9 @@ test('Edit: the dock and the rest of the transcript box can shrink, and so can w
   assert.ok(list.some((r) => r.selector === '.edoc' && r.decls['min-width'] === '0'));
 });
 
-// The top bar had three rows on a phone and its links sat on the brand words below about 430 px. The four places now have a row of their own that they share
+// The top bar had three rows on a phone and its links sat on the brand words below about 430 px. The five places have a row of their own that they share
 // evenly (test/v5-shell-browser.test.js measures it from 320 px up).
-test('Top bar: on a narrow screen the four places share one full row under the brand, each at least 44 px high', () => {
+test('Top bar: on a narrow screen the five places share one full row under the brand, each at least 44 px high', () => {
   const css = read('components.css');
   const nav = (sel) => rules(mediaBlock(css, '@media (max-width: 860px)')).find((r) => r.selector === sel)?.decls ?? {};
   assert.equal(nav('.top')['flex-wrap'], 'wrap');

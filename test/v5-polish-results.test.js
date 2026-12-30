@@ -158,7 +158,7 @@ test('videos whose post did not go out stand first, say so in the headline and h
   assert.ok(html.indexOf('btn y') < html.indexOf(rows[1].title), 'the first row');
 });
 
-test('the labels under the bar: on the four places and their pages, never on the steps of one video', () => {
+test('the labels under the bar: on Home, Videos and Results and their pages, never on the steps of one video', () => {
   assert.deepEqual(labelsFor('#/home'), { names: ['ideas', 'calendar', 'files'], current: '' });
   assert.deepEqual(labelsFor('#/calendar').current, 'calendar');
   assert.deepEqual(labelsFor('#/results').names, ['comments', 'learned']);

@@ -1,4 +1,4 @@
-// UI3 step 9: how many picture posts wait for him, read once for Home and the Picture posts label. A read that fails is "none": those pages never break for it.
+// UI3 step 9: how many picture posts wait for him, read once for Home and for the number on the Carousel tab. A read that fails is "none": those pages never break for it.
 import { loadList } from './pictures.api.js';
 import { waitingCount } from './pictures.list.model.js';
 import { waitingView } from './pictures.link.view.js';

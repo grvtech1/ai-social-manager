@@ -13,6 +13,7 @@ import { api, onRefused, setErrorWords, setToken } from '../v2/core/dom.js';
 import { placeNames } from './core/place-names.js';
 import { mountOlderLink } from './ui/older-link.js';
 import { mountLabels } from './ui/sub-labels.js';
+import { readWaiting } from './features/pictures/pictures.waiting.js';
 import { mountSignedOut } from './ui/signed-out.js';
 
 setErrorWords(placeNames); // a refusal names a place of this look
@@ -38,4 +39,5 @@ const view = document.getElementById('view');
 mountSignedOut(view, { api, onRefused, setToken });
 const olderLink = mountOlderLink(view);
 const labels = mountLabels(view, { api });
-createRouter({ routes: ROUTES, view, onOpening: (name) => { document.title = pageTitle(name); labels(); }, onShown: (name) => { document.title = pageTitle(name); olderLink(); } });
+const countWaiting = () => { readWaiting(api).then((n) => bar.setWaiting(n)); }; // read again on every screen: an approved post leaves the number at once
+createRouter({ routes: ROUTES, view, onOpening: (name) => { document.title = pageTitle(name); labels(); countWaiting(); }, onShown: (name) => { document.title = pageTitle(name); olderLink(); } });

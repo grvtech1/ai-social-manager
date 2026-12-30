@@ -54,8 +54,8 @@ test('Picture posts: list, post, approve, post with a question first, reject, dr
       const words = await page.evalJs('[...document.querySelectorAll(".pic-row .chip")].map((e) => e.textContent)');
       for (const w of ['Your turn', 'Approved', 'Posted', 'Did not work', 'Rejected']) assert.ok(words.includes(w), w);
       assert.equal(await page.evalJs('document.querySelector(".pic-row .chip").textContent'), 'Your turn', 'what needs him comes first');
-      assert.equal(await page.evalJs('document.querySelector(".videos-link")?.getAttribute("aria-current")'), 'page', 'Videos is marked: Pictures belongs under it');
-      assert.equal(await page.evalJs('document.querySelectorAll(".nav a").length'), 4);
+      assert.equal(await page.evalJs('document.querySelector(".pictures-link")?.getAttribute("aria-current")'), 'page', 'Carousel is marked');
+      assert.equal(await page.evalJs('document.querySelectorAll(".nav a").length'), 5);
       for (const h of await page.evalJs('[...document.querySelectorAll(".pic-page a, .pic-page button")].map((e) => e.getBoundingClientRect().height)')) assert.ok(h >= (width === 390 ? 44 : 40), `target ${h}`);
       // the name keeps its room: on a phone the button stands under the words, not beside them
       for (const w of width === 390 ? [320, 390] : [width]) {
@@ -68,12 +68,19 @@ test('Picture posts: list, post, approve, post with a question first, reject, dr
       assert.equal(writes(), 0);
     });
 
-    await t.test(`${width}: My videos links here and Home says how many wait`, async () => {
-      // Polish round (27 Dec): the link above the list became a paper label under the bar, with the same number.
-      await page.go('#/videos', 'document.querySelector(".labels [data-waiting=pictures]")?.textContent === "2"');
-      assert.match(await textOf(page, '.labels a[href="#/pictures"]'), /Picture posts\s*2/);
-      await click(page, '.labels a[href="#/pictures"]');
-      await page.wait('location.hash === "#/pictures"');
+    await t.test(`${width}: the Carousel tab leads here from Videos and says how many wait, and Home says it too`, async () => {
+      await page.go('#/videos', 'document.querySelector(".nav #pics-n b")?.textContent === "2"');
+      assert.equal(await page.evalJs('document.querySelector(".labels a[href=\\"#/pictures\\"]")'), null, 'no second way in under Videos');
+      assert.match(await textOf(page, '.nav .pictures-link'), /Carousel\s*2/);
+      await click(page, '.nav .pictures-link');
+      await page.wait('location.hash === "#/pictures" && document.querySelector(".nav .pictures-link").getAttribute("aria-current") === "page"');
+      for (const w of [360, 375, 640, 860, 1024, 1080, 1280, width]) { // five tabs on one line, no word cut, each easy to press
+        await page.size(w);
+        const tabs = await page.evalJs('[...document.querySelectorAll(".nav a")].map((a) => { const r = a.getBoundingClientRect(); return [a.textContent, Math.round(r.left), Math.round(r.right), Math.round(r.bottom), Math.round(r.height), a.scrollWidth - a.clientWidth]; })');
+        assert.equal(new Set(tabs.map(([, , , bottom]) => bottom)).size, 1, `one line at ${w}: ${JSON.stringify(tabs)}`);
+        for (const [name, left, right, , high, over] of tabs) assert.ok(left >= 0 && right <= w && high >= 44 && over <= 0, `${name} at ${w}: ${JSON.stringify(tabs)}`);
+        await page.guards(w);
+      }
       await page.go('#/home', 'document.querySelector("#pics-slot .pic-wait") !== null');
       assert.match(await textOf(page, '#pics-slot'), /2 picture posts wait for you\./);
       await page.guards(width);

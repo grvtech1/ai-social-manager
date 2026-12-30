@@ -1,18 +1,16 @@
 // UI3 step 9: the Picture posts list as markup. Pure: model in, markup out (core/html.js escapes every value). No style attributes: css/picture.css.
 import { html } from '../../core/html.js';
-import { icon } from '../../ui/icons.js';
 import { PIC } from '../../strings/en.pictures.js';
 import { fmt } from '../../strings/en.js';
 import { LIMITS } from '../../../v2/features/posts/posts.api.js';
 
 const L = PIC.list;
-const crumb = html`<p class="pic-crumb"><a class="back" href="#/videos">${icon('back', { small: true })}${PIC.back}</a></p>`;
 
 function headView(model = null) {
   const note = model && !model.empty
     ? [model.total === 1 ? L.countOne : fmt(L.count, { n: model.total }), model.waiting ? (model.waiting === 1 ? L.waitingOne : fmt(L.waiting, { n: model.waiting })) : ''].filter(Boolean).join(', ')
     : '';
-  return html`${crumb}<div class="pic-head"><h1 class="sec">${PIC.title}${note ? html` <span>${note}</span>` : ''}</h1><a class="btn y pic-newbtn" href="#/pictures/new" data-focus="new">${L.make}</a></div>`;
+  return html`<div class="pic-head"><h1 class="sec">${PIC.title}${note ? html` <span>${note}</span>` : ''}</h1><a class="btn y pic-newbtn" href="#/pictures/new" data-focus="new">${L.make}</a></div>`;
 }
 
 const thumbView = (r) => (r.thumb
@@ -24,11 +22,14 @@ const rowView = (r) => html`<li class="pic-row">${thumbView(r)}<h3 class="pic-na
 <div class="pic-m"><span class="chip ${r.tone}">${r.word}</span><span>${r.countText}</span>${r.line ? html`<span class="pic-line">${r.line}</span>` : ''}</div>
 <a class="pic-go" href="${r.href}" data-focus="open:${r.id}">${r.action}<span class="sr">: ${r.title}</span></a></li>`;
 
+/** One part of the list under its heading. */
+const groupView = (g) => html`<section class="pic-group" aria-labelledby="pic-g-${g.key}"><h2 class="pic-group-h" id="pic-g-${g.key}">${g.title} <span>${g.rows.length}</span></h2><ul class="pic-rows">${g.rows.map(rowView)}</ul></section>`;
+
 /** The screen for a read list. */
 export function listView(model, daily = '') {
   if (model.empty) return html`<div class="wrap pic-page">${headView()}<div class="board-state"><span>${L.empty}</span><span class="muted">${L.emptyHelp}</span></div>${daily}</div>`;
   const cap = model.capped ? html`<p class="pic-cap muted">${fmt(L.capped, { n: LIMITS.listCap })}</p>` : '';
-  return html`<div class="wrap pic-page">${headView(model)}<ul class="pic-rows">${model.rows.map(rowView)}</ul>${cap}${daily}</div>`;
+  return html`<div class="wrap pic-page">${headView(model)}${model.groups.map(groupView)}${cap}${daily}</div>`;
 }
 
 /** Until the first answer. */

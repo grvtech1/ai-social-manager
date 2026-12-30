@@ -3,7 +3,7 @@
 const item = (title, line, button) => Object.freeze({ title, line, button });
 
 export const home = Object.freeze({
-  nav: Object.freeze({ label: 'Main', home: 'Home', videos: 'Videos', results: 'Results', settings: 'Settings' }),
+  nav: Object.freeze({ label: 'Main', home: 'Home', videos: 'Videos', pictures: 'Carousel', results: 'Results', settings: 'Settings', waiting: '{n} wait for you', waitingOne: '1 waits for you' }),
   loading: 'Loading your videos…',
   // The one thing that needs him: a heading (the video's title follows it), one plain line and the button.
   now: Object.freeze({

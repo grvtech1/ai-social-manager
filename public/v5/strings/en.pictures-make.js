@@ -97,7 +97,7 @@ export const MAKE = Object.freeze({
   writing: Object.freeze({
     word: 'Being written',
     frame: 'Writing your post…',
-    line: 'The AI is writing the post, then the app draws it. It takes about a minute. You can leave this page: the post waits for you in Picture posts.',
+    line: 'The AI is writing the post, then the app draws it. It takes about a minute. You can leave this page: the post waits for you in Carousel.',
     caption: 'The caption comes together with the pictures.',
     form: 'No AI answered, so the app filled a fixed form with the words of the source. For a better post, add a free Gemini key, then have it written again.',
     key: 'Add the key in Settings',

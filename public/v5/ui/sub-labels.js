@@ -1,17 +1,15 @@
-// The small paper labels under the bar: the pages that hung on scattered links. On the four places and on these pages themselves,
-// never on the steps of one video. Beside Comments stands the app's own cheap count (GET /api/comments/waiting); beside Picture posts
-// the number that waits for him (the link on My videos said it before).
+// The small paper labels under the bar: the pages that hung on scattered links. On the places that have some and on these pages themselves,
+// never on the steps of one video. Beside Comments stands the app's own cheap count (GET /api/comments/waiting).
 import { parseHash } from '../../v2/core/route-parse.js';
 import { html } from '../core/html.js';
 import { ROUTES } from '../core/routes.js';
 import { screenName } from '../core/page-title.js';
-import { readWaiting } from '../features/pictures/pictures.waiting.js';
 import { LABELS } from '../strings/en.labels.js';
 
 // The first page of each row is the place in the bar; the others are its labels.
 const ROWS = Object.freeze({
   home: Object.freeze(['ideas', 'calendar', 'files']),
-  videos: Object.freeze(['recording', 'pictures']),
+  videos: Object.freeze(['recording']),
   results: Object.freeze(['comments', 'learned']),
 });
 
@@ -29,7 +27,6 @@ export function labelsFor(hash) {
 // How many wait behind a label. A read that fails is none: the label stands without a number.
 const COUNTS = Object.freeze({
   comments: async api => Number((await api('GET', '/api/comments/waiting'))?.waiting) || 0,
-  pictures: readWaiting,
 });
 
 const mark = (name, n) => (n > 0 ? html`<b data-waiting="${name}">${n}</b>` : html`<b data-waiting="${name}" hidden></b>`);

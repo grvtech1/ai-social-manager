@@ -169,7 +169,8 @@ async function checkRetry(b, server, summary) {
     await js('document.querySelector("[data-retry]").focus()'); // the way to What the app learned stands after it
     await press(send, 'Enter', 13);
     await wait('!!document.querySelector("#res-ranks")');
-    // Each drawn page also asks which posts wait for numbers (the slip on top); the failed load does not.
+    // Each drawn page also asks which posts wait for numbers (the slip on top); the failed load does not. It asks just after the page is drawn.
+    for (let i = 0; i < 60 && reads.length < before + 3; i += 1) await new Promise((done) => setTimeout(done, 50));
     assert.deepEqual(reads.slice(before), [summaryPath, summaryPath, duePath]);
     assert.ok(await js('document.querySelectorAll(".dw-row a").length > 0'), 'the drawing is there after the retry');
     assert.ok(await js('"lead" in document.activeElement.dataset'), 'after a retry the focus is on the answer');
