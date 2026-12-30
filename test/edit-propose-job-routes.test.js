@@ -21,14 +21,14 @@ function setup(options) {
   const router = createRouter();
   registerEditorPropose(router, { db: f.db, secrets: f.secrets, getSettings: () => (options?.billed ? billedWithSuggestions(settingsFor(f.db)) : settingsFor(f.db)) });
   const base = `/api/content/${f.contentId}/editor`;
-  // "Ask" says which draft the page shows, as both pages do.
+  // "Ask" says what the page shows (the draft, who reads his words, of which takes), as both pages do.
   const call = (method, suffix, body) => callRoute(router, method, `${base}${suffix}`, suffix === '/propose' && body && typeof body === 'object' ? { ...shown(f), ...body } : body);
   const jobs = () => f.db.all("SELECT * FROM jobs WHERE type = 'content.edit_propose' ORDER BY created_at, rowid");
   return { f, router, call, jobs };
 }
 
 /** What a press keeps, written out here; the mark of the heard words is checked by its shape alone. */
-const pressOf = (f) => ({ baseVersionId: f.db.get('SELECT current_version_id AS v FROM content_items WHERE id = ?', f.contentId).v, draftRev: 0, reader: 'google', files: [{ id: TAKE_ID, rev: 0 }], told: false });
+const pressOf = (f) => ({ baseVersionId: f.db.get('SELECT current_version_id AS v FROM content_items WHERE id = ?', f.contentId).v, draftRev: 0, reader: 'google', files: [{ id: TAKE_ID, rev: 0 }], told: true });
 function kept(job) {
   const { about: { takes, ...about }, ...rest } = JSON.parse(job.payload_json);
   assert.match(takes, /^[0-9a-f]{64}$/);
@@ -166,7 +166,9 @@ test('a video without a saved script gets a plain refusal, not a crash', async (
 
 test('the whole flow: ask, the worker runs it, read it, tick two, use them, read it again; then Undo', async () => {
   const { f, call } = setup();
-  assert.deepEqual((await call('GET', '/proposal')).data, { status: 'none', reader: 'google', files: [{ id: TAKE_ID, rev: 0 }], draft: { baseVersionId: pressOf(f).baseVersionId, draftRev: 0 }, canWrite: true });
+  const { takes, ...first } = (await call('GET', '/proposal')).data;
+  assert.match(takes, /^[0-9a-f]{64}$/, 'the mark that an ask sends back');
+  assert.deepEqual(first, { status: 'none', reader: 'google', files: [{ id: TAKE_ID, rev: 0 }], draft: { baseVersionId: pressOf(f).baseVersionId, draftRev: 0 }, canWrite: true });
   const asked = await call('POST', '/propose', { request: REQUEST });
   assert.equal((await call('GET', '/proposal')).data.status, 'queued');
   const base = getEditorDraft(f.db, f.contentId);

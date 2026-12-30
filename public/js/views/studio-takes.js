@@ -137,15 +137,17 @@ export async function mountTakes(el, d, refresh, data = null, onData = null) {
       await refresh();
     }, 'Stopped: press Transcribe when the takes are ready');
   });
+  /** A press refused because the takes changed since this page was drawn: drawn again as they are now; he presses again himself. */
+  const sent = (press) => press.catch(async (err) => { if (err.status === 409) await refresh(); throw err; });
   el.querySelectorAll('[data-run]').forEach((b) => {
     b.onclick = () => act(b, async () => {
-      await api('POST', `/api/content/${id}/takes/${b.dataset.run}`);
+      await sent(api('POST', `/api/content/${id}/takes/${b.dataset.run}`, { asks: t.asks, ...(b.dataset.run === 'transcribe' ? { takeIds: t.toHear } : {}) }));
       await refresh();
     }, { transcribe: 'Transcribing the takes', plan: 'Choosing the best takes', join: 'Joining the takes' }[b.dataset.run]);
   });
   el.querySelectorAll('[data-again]').forEach((b) => {
     b.onclick = () => act(b, async () => {
-      await api('POST', `/api/content/${id}/takes/transcribe`, { again: [b.dataset.again] });
+      await sent(api('POST', `/api/content/${id}/takes/transcribe`, { again: [b.dataset.again], asks: t.asks }));
       await refresh();
     }, 'Transcribing it again');
   });

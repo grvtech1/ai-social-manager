@@ -114,7 +114,7 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, r
     busy = true; say = null; done = null; draw();
     return run(async () => {
       try {
-        const { jobId, status, alreadyRunning } = await api('POST', `${base}/propose`, { request: last.wish, attempt: last.tries, baseVersionId: state().s.raw.editor.baseVersionId, draftRev: rev(), ...(['google', 'here'].includes(view?.reader) ? { reader: view.reader, files: view.files } : {}) });
+        const { jobId, status, alreadyRunning } = await api('POST', `${base}/propose`, { request: last.wish, attempt: last.tries, baseVersionId: state().s.raw.editor.baseVersionId, draftRev: rev(), ...(['google', 'here'].includes(view?.reader) ? { reader: view.reader, files: view.files, takes: view.takes } : {}) });
         if (alreadyRunning) { last = { ...last, tries: last.tries - 1 }; watch.stop(); await read({ inTurn: true }); return; } // another window's wish: that one is shown, his own stays in the box
         view = { ...view, id: jobId, status, request: last.wish, state: undefined, proposal: undefined, error: undefined };
         tell(A.working);

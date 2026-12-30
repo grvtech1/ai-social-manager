@@ -8,7 +8,7 @@ import { readJson, ok, mediaUrl } from './http.js';
 import { getBrandMemory, getOps, loadSettings, saveBrandMemory, updateOps, updateSettings, defaultSettings } from '../core/settings.js';
 import { LOCAL_ONLY_SETTINGS, checkBaseUrlChange } from '../core/local-tools.js';
 import { workerHealth } from '../jobs/worker.js';
-import { cancelJob, jobEvents, getJob, listJobs, retryJob, enqueue, resumeAllowed } from '../jobs/queue.js';
+import { askAgainOf, cancelJob, jobEvents, getJob, listJobs, retryJob, enqueue, resumeAllowed } from '../jobs/queue.js';
 import { withAbout } from '../jobs/about.js';
 import { loadPricing, spendSummary } from '../core/costs.js';
 import { deleteBackup, lastBackupOutcome, listBackups, stageRestore, verifyBackup, validateCopyToDir } from '../ops/backup.js';
@@ -206,7 +206,7 @@ export function registerCore(router, ctx) {
     ok(res, { url: mediaUrl(paths.data, file) });
   });
 
-  router.get('/api/jobs', (req, res, p, url) => ok(res, withAbout(db, listJobs(db, { status: url.searchParams.get('status') || null, limit: 200 }))));
+  router.get('/api/jobs', (req, res, p, url) => ok(res, withAbout(db, listJobs(db, { status: url.searchParams.get('status') || null, limit: 200 })).map((job) => ({ ...job, askAgain: askAgainOf(job) !== null })))); // askAgain: the list has no Retry for it
   router.get('/api/jobs/:id', (req, res, { id }) => ok(res, { job: getJob(db, id), events: jobEvents(db, id) }));
   // Backups and clean-ups are the laptop's (like starting them, /api/jobs/run/ops.*): a phone cannot re-run or stop one.
   const opsJobFromPhone = (req, id) => {

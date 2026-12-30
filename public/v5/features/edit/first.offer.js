@@ -6,7 +6,7 @@ const EVERY = 3000; // ms between looks at the job
 const ASK_AGAIN = /ask again/i; // what the app says when something changed since the press (src/content/his-words.js)
 const TRIES = 400; // twenty minutes: long takes, and other jobs before it
 
-/** make: { start(ai, reader: who the offer says reads his words) -> { job }, job(id), done(): opens the edit again }; state(): { s }; draw(): the slip; signal: the page goes away. */
+/** make: { start(ai, reader: who the offer says reads his words, takeIds, asks: what the offer is about) -> { job }, job(id), done(): opens the edit again }; state(): { s }; draw(): the slip; signal: the page goes away. */
 export function createOffer({ make, state, draw, signal, timers = globalThis }) {
   let making = false;
   let error = '';
@@ -35,7 +35,7 @@ export function createOffer({ make, state, draw, signal, timers = globalThis }) 
       making = true; error = ''; note = ''; old = false;
       draw();
       try {
-        const { job } = await make.start(ai && offer.ai !== 'none', offer.ai, offer.takeIds);
+        const { job } = await make.start(ai && offer.ai !== 'none', offer.ai, offer.takeIds, offer.asks);
         await follow(job.id);
       } catch (err) {
         old = err?.status === 409;

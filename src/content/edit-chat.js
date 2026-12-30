@@ -184,7 +184,7 @@ export async function chatChange({ db, secrets, settings, settingsNow = () => se
   let by = 'rules';
   let reply = null;
   if (!ops) {
-    const asAsked = askedCheck({ db, contentId, asked, settings, settingsNow });
+    const asAsked = askedCheck({ db, contentId, asked, settings, settingsNow, heard: true });
     asAsked();
     const ai = await editAiSettings({ settings, secrets, ...(listModels ? { listModels } : {}) });
     if (ai.none) throw invalid('Say it simply — e.g. "point 3 full screen", "point 2 face only", "point 4 redo" — or set up the free Gemini key (Setup → Secrets) for other requests');

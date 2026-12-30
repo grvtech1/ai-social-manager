@@ -172,7 +172,7 @@ export async function render(el) {
       mount(body, html`<div class="row">${['research.run', 'planning.autodraft', 'report.weekly', 'ops.backup', 'accounts.refresh', 'experiments.analyze'].map((t) => html`<button class="btn sm" data-run="${t}">Run ${t}</button>`)}</div>
         <div class="table-wrap"><table><thead><tr><th>Type</th><th>Status</th><th>Attempts</th><th>Run after</th><th>Updated</th><th>Error</th><th></th></tr></thead><tbody>
         ${jobs.map((j) => html`<tr><td><code>${j.type}</code></td><td>${badge(j.status)}</td><td class="num">${j.attempts}/${j.max_attempts}</td><td class="small">${fmtDate(j.run_after)}</td><td class="small">${ago(j.updated_at)}</td><td class="small">${j.last_error ?? ''}</td>
-          <td class="nowrap"><button class="btn sm ghost" data-events="${j.id}">Log</button>${['failed', 'paused', 'cancelled'].includes(j.status) && !j.type.startsWith('publish.post') ? html`<button class="btn sm" data-retry="${j.id}">Retry</button>` : ''}${['queued', 'paused', 'failed'].includes(j.status) ? html`<button class="btn sm ghost" data-cancel="${j.id}">Cancel</button>` : ''}</td></tr>`)}
+          <td class="nowrap"><button class="btn sm ghost" data-events="${j.id}">Log</button>${['failed', 'paused', 'cancelled'].includes(j.status) && !j.askAgain && !j.type.startsWith('publish.post') ? html`<button class="btn sm" data-retry="${j.id}">Retry</button>` : ''}${['queued', 'paused', 'failed'].includes(j.status) ? html`<button class="btn sm ghost" data-cancel="${j.id}">Cancel</button>` : ''}</td></tr>`)}
         </tbody></table></div>`);
       body.querySelectorAll('[data-run]').forEach((b) => {
         b.onclick = () => act(b, async () => {

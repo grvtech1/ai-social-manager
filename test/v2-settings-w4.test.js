@@ -98,6 +98,7 @@ test('Jobs: a failed job shows one plain sentence and a closed Technical details
   assert.ok(out.includes('[link]'));
   assert.equal(out.includes('<b>x</b>'), false);
   const none = str(panels.jobsHtml([JOB({ status: 'succeeded', last_error: null })], { readOnly: false }));
+  assert.deepEqual([false, true].map((askAgain) => str(panels.jobsHtml([JOB({ askAgain })], { readOnly: false })).includes('data-action="job-retry"')), [true, false], 'a job that is asked for again on its own screen has no Retry');
   assert.equal(none.includes('pp-set-tech'), false);
 });
 

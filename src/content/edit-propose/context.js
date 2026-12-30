@@ -8,7 +8,7 @@ import { assertMovableRecording, trimTakeWords } from '../edit-drafts.js';
 import { editorCaptions } from '../editor-preview.js';
 import { captionLinesFor } from '../caption-lines.js';
 import { currentVersion, latestRender } from '../store.js';
-import { asksOfHisWords, holdsHisWords } from '../his-words.js';
+import { asksOfHisWords, exactWords, holdsHisWords } from '../his-words.js';
 
 const MAX_TAKES = 30; // the editor lists at most this many takes
 
@@ -25,7 +25,7 @@ export function baseFacts(db, settings, contentId) {
 
 /**
  * Takes of this video with a saved transcript: { [assetId]: { words (file clock), trimWords, limitS } }, the way the editor reads
- * them. `marked` are the parts he said not to use. `trimWords` are the words a trim reads (aligned times when production.captions.alignedTimes is on), from the editor's own function.
+ * them. `marked` are the parts he said not to use, `exact` the words on their exact times: for those parts alone. `trimWords` are the words a trim reads (aligned times when production.captions.alignedTimes is on), from the editor's own function.
  */
 function takesOf(db, contentId) {
   const rows = db.all("SELECT * FROM assets WHERE content_id = ? AND kind = 'take_video' ORDER BY created_at, id LIMIT ?", contentId, MAX_TAKES);
@@ -33,7 +33,7 @@ function takesOf(db, contentId) {
     const words = savedTranscript(row)?.words;
     if (!words) return [];
     const meta = parseJson(row.meta_json, {});
-    return [[row.id, { words, trimWords: trimTakeWords(db, { ...row, meta }), marked: meta.exclude ?? [], limitS: meta.takeLook?.seconds ?? words.at(-1)?.end ?? 0 }]];
+    return [[row.id, { words, trimWords: trimTakeWords(db, { ...row, meta }), ...exactWords(words, meta.transcriptAligned), marked: meta.exclude ?? [], limitS: meta.takeLook?.seconds ?? words.at(-1)?.end ?? 0 }]];
   }));
 }
 

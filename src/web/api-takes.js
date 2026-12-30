@@ -5,9 +5,10 @@
 // (src/content/story-plan.js) he decides about each line no take holds (leave it out, or record it) and may
 // set this video's pace (1 to 1.05).
 import path from 'node:path';
-import { takeIdsShape } from '../content/asked-shape.js';
-import { askedNow, sameFiles, takesWithWords } from '../content/his-words.js';
-import { aiNotAsked, keepReader, nextReaderOf, readerOf, readerSaid } from '../content/words-reader.js';
+import { pageShape, seenOf } from '../content/asked-shape.js';
+import { pressHear } from '../content/hear-press.js';
+import { asksOfHisWords, assertSeen, takesPage, takesWithWords } from '../content/his-words.js';
+import { aiNotAsked, readerNowOf, readerSaid, takesReaderOf } from '../content/words-reader.js';
 import { mediaUrl, ok, readJson, serveFile } from './http.js';
 import { takeFrame } from '../media/take-frames.js';
 import { proxyFile, proxyReady, requestProxy } from '../media/take-proxy.js';
@@ -156,12 +157,13 @@ export function registerTakes(router, ctx) {
    * `aiNotAsked` when Google's AI was left out of the edit because he was told otherwise (words-reader.js),
    * and `firstEdit` while it has none (null: it is there): { ready: it can be made of the words now, takeIds: the takes with words, making: the job he asked it with }.
    */
-  async function fromHisFiles(id, version, takes) {
+  async function fromHisFiles(id, version, takes, settings) {
     const pkg = version.package;
     if (!isRecordingOrigin(pkg)) return {};
+    const now = { ...ctx, getSettings: () => settings }; // the settings `asks` was made with
     const job = jobOf('editor.first-edit', id);
     const firstEdit = waitsForFirstEdit(pkg) ? { ready: Boolean(firstEditOffer(db, id)), takeIds: takesWithWords(db, id), making: job ? { status: job.status, error: job.last_error } : null } : null;
-    return { withoutWords: filesWithoutWords(takes), reader: firstEdit?.ready ? await readerOf(ctx) : await nextReaderOf(ctx, id), aiNotAsked: await aiNotAsked(ctx, version), firstEdit };
+    return { withoutWords: filesWithoutWords(takes), reader: await takesReaderOf(now, id), aiNotAsked: await aiNotAsked(now, version), firstEdit };
   }
 
   router.get('/api/content/:id/takes', async (req, res, { id }) => {
@@ -177,10 +179,14 @@ export function registerTakes(router, ctx) {
       return [t.slice(6), j ? { status: j.status, error: j.last_error, result: parseJson(j.result_json, null), at: j.finished_at ?? j.created_at, ...(waits ? { id: j.id, startsAt: j.run_after } : {}), ...(t === 'takes.transcribe' && j.status === 'running' ? { progress: hearProgress(db, j.id) } : {}) } : null];
     }));
     const takes = takesOf(db, id);
+    const settings = getSettings();
+    const asks = takesPage(db, settings, id); // of the same moment as the takes shown: the page sends it back with a press
+    const his = await fromHisFiles(id, version, takes, settings);
     ok(res, {
       takes: takes.map(takeView),
+      asks: { ...asks, shown: his.reader ?? 'none' }, // and who it says reads the words
       toHear: takesToHear(db, id, pkg, new Set()).map((t) => t.id), // what "Find my words" listens to: the page sends it back with the press
-      ...await fromHisFiles(id, version, takes),
+      ...his,
       ...rollField(db, id, pkg.takePlan, takes),
       total: takeCount(db, id),
       maxTakes: MAX_TAKES,
@@ -202,43 +208,23 @@ export function registerTakes(router, ctx) {
   // The words of each take with their times, and the script lines each take says (the Takes screen of ?ui=3). Read only.
   router.get('/api/content/:id/takes/words', async (req, res, { id }) => ok(res, await takeWords(db, id)));
 
-  /**
-   * The press speaks of the takes that the page named: the ones to hear again, and those it showed without words. A page that names none (an older
-   * one) speaks of no take. A take with words that is heard again without that gets new words he was told nothing about: his earlier answer about
-   * it ends. (A spelling put right keeps it.)
-   */
-  function keepAnswer(id, { heard, named, reader }) {
-    const said = reader ? named : [];
-    keepReader(db, id, null, heard.filter((t) => savedTranscript(t) && !said.includes(t.id)).map((t) => t.id));
-    if (reader) keepReader(db, id, reader, said);
-  }
-
-  /** The takes the page named: the ones to hear again and those it showed as not heard yet (`takeIds`), when they are the ones to hear now; null when it names none. */
-  function shownToHear(id, pkg, body, again) {
-    if (body?.takeIds === undefined) return again.length ? again : null;
-    const shown = takeIdsShape.safeParse(body.takeIds);
-    if (!shown.success) throw invalid('Name each take to listen to once');
-    if (!sameFiles(shown.data, takesToHear(db, id, pkg, new Set()).map((t) => t.id))) throw conflict('Your takes changed since this page was opened. Nothing was sent.', 'Open this video again: it says which takes have no words yet.');
-    return [...new Set([...again, ...shown.data])];
-  }
-
-  // One job of each kind at a time per video: a second click while one runs returns the same job.
+  // One job of each kind at a time per video: a second click while one runs returns the same job (of a hearing only the same press: hear-press.js).
   for (const [route, type] of [['transcribe', 'takes.transcribe'], ['plan', 'takes.plan'], ['join', 'takes.join']]) {
     router.post(`/api/content/:id/takes/${route}`, async (req, res, { id }) => {
+      const body = type === 'takes.join' ? {} : await readJson(req, 16 * 1024);
+      const reader = type === 'takes.transcribe' ? readerSaid(body?.reader) : null;
+      const may = type === 'takes.transcribe' ? await readerNowOf(ctx, takesReaderOf, id) : null; // first: the rest is read in one go
       const pkg = editablePackage(db, id, { asStored: true });
       const takes = takesOf(db, id);
       if (type !== 'takes.join' && !takes.length) throw invalid('Upload your takes first');
       // His recording has no lines of his yet: the app would look for its own placeholder lines in what he said.
       if (type !== 'takes.transcribe' && waitsForFirstEdit(pkg)) throw conflict('Your first edit comes first.', 'Open this video in Edit: it is made there from what you said.');
+      const seen = seenOf(pageShape, body?.asks);
       // "Transcribe again": named takes of this video get a new transcript (an older one missed some of his speech).
-      const body = type === 'takes.transcribe' ? await readJson(req, 16 * 1024) : {};
-      const again = againIds(body, takes);
-      const reader = readerSaid(body?.reader);
-      ok(res, db.tx(() => {
-        const only = type === 'takes.transcribe' ? shownToHear(id, pkg, body, again) : null; // these and no other: a take added meanwhile waits for its own press
-        if (type === 'takes.transcribe') keepAnswer(id, { heard: takesToHear(db, id, pkg, new Set(again)).filter((t) => !only || only.includes(t.id)), named: only ?? [], reader });
-        return enqueue(db, { type, payload: { contentId: id, ...(again.length ? { again } : {}), ...(only ? { only } : {}), ...(type === 'takes.plan' ? { asked: askedNow(db, getSettings(), id) } : {}) }, idempotencyKey: `${type}:${id}`, allowRepeat: true, maxAttempts: 1 });
-      }), 202);
+      if (type === 'takes.transcribe') return ok(res, pressHear(db, getSettings(), id, { pkg, again: againIds(body, takes), takeIds: body?.takeIds, reader, seen, may }), 202);
+      const asked = takesPage(db, getSettings(), id);
+      if (type === 'takes.plan' && asksOfHisWords(db, id, true)) assertSeen(asked, seen); // an AI may compare the takes
+      return ok(res, enqueue(db, { type, payload: { contentId: id, ...(type === 'takes.plan' ? { asked } : {}) }, idempotencyKey: `${type}:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
     });
   }
 

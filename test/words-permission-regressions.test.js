@@ -179,7 +179,8 @@ test('4. a press that names no takes (a page of an older app) gives no yes for a
 
 test('5. "write the words again" without saying who reads them ends the earlier yes for that take', async (t) => {
   const v = video('google', 'google');
-  assert.equal((await call(v, 'POST', url(v, 'takes/transcribe'), { again: [v.ids[1]] })).status, 202);
+  const { asks } = await page(v, 'takes.transcribe');
+  assert.equal((await call(v, 'POST', url(v, 'takes/transcribe'), { again: [v.ids[1]], asks })).status, 202);
   assert.deepEqual(kept(v), ['google', undefined]);
   assert.deepEqual((await job(t, v, 'editor.first-edit', { ai: true })).sent, []);
 });

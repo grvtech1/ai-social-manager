@@ -53,15 +53,14 @@ test('while his yes stands, a busy model\'s backup and the second try are still 
 
 test('the first edit goes on with the takes the page named; a yes from before needs no names', async (t) => {
   const v = video('none', 'none');
-  const { takeIds } = (await call(v, 'GET', url(v, 'takes'))).data.firstEdit;
-  const make = (body) => call(v, 'POST', url(v, 'editor/first/make'), { ai: true, reader: 'google', ...body });
-  assert.equal((await make({ takeIds })).status, 202);
+  const { firstEdit: { takeIds }, asks } = await page(v, 'editor.first-edit');
+  assert.equal((await call(v, 'POST', url(v, 'editor/first/make'), { ai: true, reader: 'google', takeIds, asks })).status, 202);
   assert.deepEqual(kept(v), ['google', 'google']);
   const { sent } = await queued(t, v, 'editor.first-edit');
   assert.ok(sent.length > 0);
   assert.deepEqual(hostsOf(sent), [GOOGLE]);
   const told = video('google', 'google');
-  assert.equal((await call(told, 'POST', url(told, 'editor/first/make'), { ai: true, reader: 'google' })).status, 202);
+  assert.equal((await call(told, 'POST', url(told, 'editor/first/make'), { ai: true, reader: 'google', asks: (await page(told, 'editor.first-edit')).asks })).status, 202);
 });
 
 test('the words put right in the job that found them keep his yes', async (t) => {

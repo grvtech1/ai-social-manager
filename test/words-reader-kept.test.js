@@ -3,12 +3,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
-import { HERE, addFile, filmed } from './heard-here-helpers.js';
+import { allTakes, HERE, addFile, filmed } from './heard-here-helpers.js';
 import { take } from './first-edit-helpers.js';
 import { createRouter, fail } from '../src/web/http.js';
 import { registerTakes } from '../src/web/api-takes.js';
 import { registerEditorFirst } from '../src/web/api-editor-first.js';
 import { createHandlers } from '../src/jobs/handlers.js';
+import { boundNow } from '../src/content/bound-takes.js';
 import { askedNow, takesWithWords } from '../src/content/his-words.js';
 import { addVersion, currentVersion } from '../src/content/store.js';
 import { parseJson } from '../src/core/util.js';
@@ -29,8 +30,8 @@ function video(...told) {
 async function run(t, v, type, payload = {}) {
   const sent = [];
   const google = t.mock.method(globalThis, 'fetch', async (url, init) => { sent.push(`${url} ${init?.body ?? ''}`); return new Response('{"error":{"message":"made up"}}', { status: 400 }); });
-  const handlers = createHandlers({ db: v.db, secrets: GOOGLE, getSettings: () => v.settings, _transcribe: async () => ({ where: 'kaggle', takes: 2 }) });
-  try { await handlers[type]({ contentId: v.contentId, ...payload }, { log: () => {}, heartbeat: () => {}, signal: null, job: { id: 'job_t' } }); } finally { google.mock.restore(); }
+  const handlers = createHandlers({ db: v.db, secrets: GOOGLE, getSettings: () => v.settings, _transcribe: async () => ({ where: 'kaggle', transcribed: 2 }) });
+  try { await handlers[type]({ contentId: v.contentId, ...(type === 'takes.transcribe' ? { only: allTakes(v), bound: boundNow(v.db, v.settings, v.contentId) } : {}), ...payload }, { log: () => {}, heartbeat: () => {}, signal: null, job: { id: 'job_t' } }); } finally { google.mock.restore(); }
   assert.ok(currentVersion(v.db, v.contentId).package.takePlan, 'the first edit is made either way');
   return sent.filter((line) => line.includes('dukaan'));
 }
@@ -47,6 +48,8 @@ async function call(v, method, url, body) {
   try { await handler(req, res, params, new URL(url, 'http://127.0.0.1')); } catch (err) { fail(res, err); }
   return reply;
 }
+/** What the page showed of the takes: it is sent back with a press. */
+const asksOf = async (v) => (await call(v, 'GET', `/api/content/${v.contentId}/takes`)).data.asks;
 const toldNow = (v) => v.ids.map((id) => parseJson(v.db.get('SELECT meta_json FROM assets WHERE id = ?', id).meta_json).toldReader);
 const notAsked = async (v) => (await call(v, 'GET', `/api/content/${v.contentId}/takes`)).data.aiNotAsked;
 
@@ -90,7 +93,7 @@ test('an edit of his own: nothing about an AI that would not be asked', async (t
 test('a press says who reads the words now: that holds for the files it names, and the AI is asked once all are named', async (t) => {
   const v = video('none', 'none');
   await run(t, v, 'takes.transcribe');
-  const press = (body) => call(v, 'POST', `/api/content/${v.contentId}/takes/transcribe`, body);
+  const press = async (body) => { const got = await call(v, 'POST', `/api/content/${v.contentId}/takes/transcribe`, { ...body, asks: await asksOf(v) }); v.db.run("UPDATE jobs SET status = 'succeeded'"); return got; }; // its job is done before the next one
   assert.equal((await press({ again: [v.ids[0]], reader: 'google' })).status, 202);
   assert.deepEqual(toldNow(v), ['google', 'none']);
   assert.equal(await notAsked(v), true, 'the other file still holds it back');
@@ -102,7 +105,7 @@ test('a press says who reads the words now: that holds for the files it names, a
 
 test('a press that does not say it changes nothing, and one that says something else is refused', async () => {
   const v = video('none', 'google');
-  assert.equal((await call(v, 'POST', `/api/content/${v.contentId}/takes/transcribe`, {})).status, 202);
+  assert.equal((await call(v, 'POST', `/api/content/${v.contentId}/takes/transcribe`, { takeIds: [], asks: await asksOf(v) })).status, 202);
   assert.deepEqual(toldNow(v), ['none', 'google']);
   assert.equal((await call(v, 'POST', `/api/content/${v.contentId}/takes/transcribe`, { reader: 'everyone' })).status, 422);
 });
@@ -111,6 +114,6 @@ test('"Make my first edit" says it with the press', async () => {
   const v = video('none', 'none');
   const make = (body) => call(v, 'POST', `/api/content/${v.contentId}/editor/first/make`, body);
   assert.equal((await make({ ai: true, reader: 'everyone' })).status, 422);
-  assert.equal((await make({ ai: true, reader: 'google', takeIds: takesWithWords(v.db, v.contentId) })).status, 202);
+  assert.equal((await make({ ai: true, reader: 'google', takeIds: takesWithWords(v.db, v.contentId), asks: await asksOf(v) })).status, 202);
   assert.deepEqual(toldNow(v), ['google', 'google']);
 });

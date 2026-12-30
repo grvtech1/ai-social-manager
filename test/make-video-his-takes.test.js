@@ -33,7 +33,7 @@ const withSettings = (patch) => {
 };
 const withVoice = (provider) => withSettings({ production: { voice: { provider } } });
 /** "Hear it again" on his take, or one more file of his: the same job. */
-const hear = (v) => enqueue(v.db, { type: 'takes.transcribe', payload: { contentId: v.id, again: [v.takeId] }, idempotencyKey: `takes.transcribe:${v.id}`, allowRepeat: true, maxAttempts: 1 });
+const hear = (v) => enqueue(v.db, { type: 'takes.transcribe', payload: { contentId: v.id, again: [v.takeId], only: [v.takeId] }, idempotencyKey: `takes.transcribe:${v.id}`, allowRepeat: true, maxAttempts: 1 });
 /**
  * Every job of the video in its turn; a hearing finds new words. `during`: what happens while the join or the render runs. Returns what was
  * rendered: which version, with whose face, from which clip; `said`: what the video says when its render starts; `checked`: whether its checks found that file.

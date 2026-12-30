@@ -3,7 +3,7 @@
 // "do not use" mark counts on either clock of the words. Fake network, made-up words.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GOOGLE, KEYS, busy, call, edited, freeOnly, hostsOf, kept, newVersion, page, press, pressed, queued, refused, reply, video, waiting, withSuggestions } from './words-permission-helpers.js';
+import { GOOGLE, KEYS, boundTo, busy, call, edited, freeOnly, hostsOf, kept, newVersion, page, press, pressed, queued, refused, reply, video, waiting, withSuggestions } from './words-permission-helpers.js';
 import { addFile } from './heard-here-helpers.js';
 import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { meaningForRecording } from '../src/content/recording-start.js';
@@ -73,7 +73,7 @@ test('... and not when he changed the draft while the order waited', async (t) =
   const v = await draftBehind(t);
   assert.equal((await press(v, CHAT)).status, 202);
   commandEditorDraft(v.db, v.contentId, getEditorDraft(v.db, v.contentId).rev, { type: 'pace.set', speed: 1.05 });
-  refused(await queued(t, v, CHAT), 'suggest_stale');
+  refused(await queued(t, v, CHAT), 'conflict', /Your edit changed while this waited/);
   assert.equal(waiting(v, PROPOSE), 0);
 });
 
@@ -85,7 +85,8 @@ function halfHeard() {
   v.db.run("UPDATE assets SET meta_json = json_remove(meta_json, '$.transcript') WHERE id = ?", v.ids[1]);
   return v;
 }
-const hearAgain = (v, body) => call(v, 'POST', url(v, 'takes/transcribe'), { reader: 'google', ...body });
+/** He presses it on the page as it was when he opened it (`shown`), else as it is now. */
+const hearAgain = async (v, body, shown = null) => call(v, 'POST', url(v, 'takes/transcribe'), { reader: 'google', asks: (shown ?? await page(v, HEAR)).asks, ...body });
 
 test('one take is heard again, and the page shows another without words: a yes for both, and the job listens to both alone', async () => {
   const v = halfHeard();
@@ -93,15 +94,16 @@ test('one take is heard again, and the page shows another without words: a yes f
   assert.deepEqual(toHear, [v.ids[1]]);
   const { status } = await hearAgain(v, { again: [v.ids[0]], takeIds: toHear });
   assert.deepEqual([status, kept(v)], [202, ['google', 'google']]);
-  const { only, ...rest } = payloadOf(v, HEAR);
+  const { only, press: pressedFor, bound, ...rest } = payloadOf(v, HEAR);
+  assert.ok(pressedFor && bound);
   assert.deepEqual([rest, [...only ?? []].sort()], [{ contentId: v.contentId, again: [v.ids[0]] }, [...v.ids].sort()]);
 });
 
 test('a take added since that page was opened: hearing one again is refused, with no yes and no job', async () => {
   const v = halfHeard();
-  const { toHear } = await page(v, HEAR);
+  const shown = await page(v, HEAR);
   v.ids.push(addFile(v, 'new.mp4', {}));
-  const { status } = await hearAgain(v, { again: [v.ids[0]], takeIds: toHear });
+  const { status } = await hearAgain(v, { again: [v.ids[0]], takeIds: shown.toHear }, shown);
   assert.deepEqual([status, waiting(v, HEAR), kept(v)], [409, 0, ['google', undefined, undefined]]);
 });
 
@@ -140,7 +142,7 @@ for (const [what, type] of [['the first edit', FIRST_EDIT], ['the spelling', HEA
   test(`a part marked "do not use" on the exact times is not in the question about ${what}`, async (t) => {
     const v = markedLater(free(video('google', 'google')), 3.2);
     if (type === FIRST_EDIT) await press(v, type);
-    else enqueue(v.db, { type, payload: { contentId: v.contentId }, idempotencyKey: 'hear', maxAttempts: 1 });
+    else enqueue(v.db, { type, payload: { contentId: v.contentId, ...boundTo(v) }, idempotencyKey: 'hear', maxAttempts: 1 });
     const { sent } = await queued(t, v, type, null, busy);
     assert.deepEqual(hostsOf(sent), [GOOGLE]);
     for (const { body } of sent) { assert.match(body, /invoice/); assert.doesNotMatch(body, SECRET); }

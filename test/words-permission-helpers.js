@@ -2,7 +2,7 @@
 // routes and jobs as the app runs them, and a network that only counts what goes out. Made-up words, no model, no key, no real AI.
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
-import { HERE, addFile, filmed } from './heard-here-helpers.js';
+import { HERE, addFile, allTakes, filmed } from './heard-here-helpers.js';
 import { take } from './first-edit-helpers.js';
 import { createRouter, fail } from '../src/web/http.js';
 import { registerTakes } from '../src/web/api-takes.js';
@@ -11,6 +11,7 @@ import { registerEditorPropose } from '../src/web/api-editor-propose.js';
 import { registerStoryboard } from '../src/web/api-storyboard.js';
 import { registerPresenter } from '../src/web/api-presenter.js';
 import { createHandlers } from '../src/jobs/handlers.js';
+import { boundNow } from '../src/content/bound-takes.js';
 import { addVersion, currentVersion } from '../src/content/store.js';
 import { parseJson } from '../src/core/util.js';
 
@@ -28,29 +29,31 @@ export function video(...told) {
 }
 
 /** The jobs as the app runs them; without `settings` they read what the video's settings are at each moment (v.settings). */
-export const handlersOf = (v, settings = null) => createHandlers({ db: v.db, secrets: KEYS, getSettings: () => settings ?? v.settings, _transcribe: async () => ({ where: 'kaggle', takes: 2 }) });
+export const handlersOf = (v, settings = null) => createHandlers({ db: v.db, secrets: KEYS, getSettings: () => settings ?? v.settings, _transcribe: async () => ({ where: 'kaggle', transcribed: 2 }) });
 const lines = [];
 export const CTX = { log: (text) => { lines.push(text); }, heartbeat: () => {}, signal: null, job: { id: 'job_t' } };
 
-/** What went out while `work` ran: [{ host, query, body }], and what the job wrote in its log. `answer(n)` may give the nth answer, or do something at that moment; else a 400. */
+/** What went out while `work` ran: [{ host, query, body }], and what the job wrote in its log. `answer(n, body)` may give the nth answer, or do something at that moment; else a 400. */
 export async function sentBy(t, work, answer = () => null) {
   const sent = [];
   lines.length = 0;
   const net = t.mock.method(globalThis, 'fetch', async (url, init) => {
     const at = new URL(String(url));
     sent.push({ host: at.host, query: at.searchParams.get('query'), body: String(init?.body ?? '') });
-    return answer(sent.length) ?? new Response('{"error":{"message":"made up"}}', { status: 400 });
+    return answer(sent.length, sent.at(-1).body) ?? new Response('{"error":{"message":"made up"}}', { status: 400 });
   });
   let error = null;
   let result = null;
   try { result = await work(); } catch (err) { error = err; } finally { net.mock.restore(); }
   return { sent, error, result, log: [...lines] };
 }
-export const job = (t, v, type, payload = {}, settings = null, answer = undefined) => sentBy(t, () => handlersOf(v, settings)[type]({ contentId: v.contentId, ...payload }, CTX), answer);
+/** What the app keeps with a job of the hearing when it is queued now; every other job gets its own from its press. */
+export const boundTo = (v, type = 'takes.transcribe', settings = null) => (type === 'takes.transcribe' ? { only: allTakes(v), bound: boundNow(v.db, settings ?? v.settings, v.contentId) } : {});
+export const job = (t, v, type, payload = {}, settings = null, answer = undefined) => sentBy(t, () => handlersOf(v, settings)[type]({ contentId: v.contentId, ...boundTo(v, type, settings), ...payload }, CTX), answer);
 
 export async function call(v, method, url, body) {
   const router = createRouter();
-  const ctx = { db: v.db, secrets: KEYS, getSettings: () => v.settings };
+  const ctx = { db: v.db, secrets: v.secrets ?? KEYS, getSettings: () => v.settings };
   for (const register of [registerTakes, registerEditorFirst, registerEditorPropose, registerStoryboard]) register(router, ctx);
   const { handler, params } = router.match(method, url);
   const reply = {};
@@ -72,11 +75,11 @@ export const waiting = (v, type) => v.db.get("SELECT COUNT(*) AS n FROM jobs WHE
 export const WISH = 'make the middle part more exciting';
 /** The buttons that may end in a question to an AI: the page each is on, and what that page sends of what it showed. */
 const PRESS = {
-  'content.edit_propose': ['editor/proposal', 'editor/propose', ({ reader, files, draft }, { text }) => ({ request: text, reader, files, ...draft })],
+  'content.edit_propose': ['editor/proposal', 'editor/propose', ({ reader, files, takes, draft }, { text }) => ({ request: text, reader, files, takes, ...draft })],
   'content.edit_chat': ['storyboard', 'chat', ({ asks }, { text }) => ({ text, ...(asks ? { asks } : {}) })],
   'content.storyboard': ['storyboard', 'storyboard', ({ versionId, asks }) => ({ versionId, ...(asks ? { asks } : {}) })],
-  'editor.first-edit': ['takes', 'editor/first/make', ({ firstEdit }) => ({ ai: true, reader: 'google', takeIds: firstEdit.takeIds })],
-  'takes.transcribe': ['takes', 'takes/transcribe', ({ toHear }) => ({ reader: 'google', ...(toHear ? { takeIds: toHear } : {}) })],
+  'editor.first-edit': ['takes', 'editor/first/make', ({ firstEdit, asks }) => ({ ai: true, reader: 'google', takeIds: firstEdit.takeIds, asks })],
+  'takes.transcribe': ['takes', 'takes/transcribe', ({ toHear, asks }) => ({ reader: 'google', takeIds: toHear, asks })],
 };
 /** What he sees when he opens the page of that button. */
 export const page = async (v, type) => (await call(v, 'GET', `/api/content/${v.contentId}/${PRESS[type][0]}`)).data;

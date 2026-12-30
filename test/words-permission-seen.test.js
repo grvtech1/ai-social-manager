@@ -58,7 +58,7 @@ test('1. an order to the chat on a page that shows another draft, version or ans
 });
 
 test('1. an order that waited while the draft, his answer, the words or a mark changed is not handed to the suggestions', async (t) => {
-  for (const [what, code] of [['the draft', 'suggest_stale'], ['his answer, taken back and given again', 'suggest_files_changed'], ['the heard words', 'suggest_files_changed'], ['a part he marked "do not use"', 'suggest_files_changed']]) {
+  for (const [what, code] of [['the draft', 'conflict'], ['his answer, taken back and given again', 'suggest_files_changed'], ['the heard words', 'suggest_files_changed'], ['a part he marked "do not use"', 'suggest_files_changed']]) {
     const v = withSuggestions(await editedNow());
     assert.equal((await press(v, CHAT)).status, 202);
     CHANGES[what](v);
@@ -230,8 +230,9 @@ test('9. the press gives a yes for the takes it showed, and its job listens to t
   const v = unheard();
   assert.equal((await press(v, HEAR)).status, 202);
   assert.deepEqual(kept(v), ['google', 'google']);
-  const { only, ...rest } = payloadOf(v, HEAR);
+  const { only, press: pressedFor, bound, ...rest } = payloadOf(v, HEAR);
   assert.deepEqual([rest, [...only ?? []].sort()], [{ contentId: v.contentId }, [...v.ids].sort()]);
+  assert.ok(pressedFor && bound, 'and it keeps what the press was about');
 });
 
 test('9. a page that does not name the takes gives no yes for any', async () => {

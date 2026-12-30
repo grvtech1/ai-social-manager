@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { z } from 'zod';
-import { CTX, GOOGLE, KEYS, SECOND, busy, call, edited, freeOnly, handlersOf, hostsOf, kept, newVersion, page, press, pressed, queued, refused, reply, sentBy, stockJob, stockRoute, video, waiting, withSuggestions, words } from './words-permission-helpers.js';
+import { GOOGLE, KEYS, SECOND, busy, edited, freeOnly, hostsOf, job, kept, newVersion, page, press, pressed, queued, refused, reply, sentBy, stockJob, stockRoute, video, waiting, withSuggestions, words } from './words-permission-helpers.js';
 import { HERE, addFile, filmed } from './heard-here-helpers.js';
 import { fakeSecrets, jobFixture } from './edit-propose-job-helpers.js';
 import { settingsFor } from './helpers.js';
@@ -195,7 +195,7 @@ test('11. one take left out and never answered about: the other one, with his ye
 test('11. with a take left out, "Find my words" still gets the spelling of the other one read', async (t) => {
   const v = free(video('google'));
   setMeta(v, v.ids[1], '$.exclude', LEFT_OUT);
-  const { sent } = await sentBy(t, () => handlersOf(v)['takes.transcribe']({ contentId: v.contentId }, CTX), busy);
+  const { sent } = await job(t, v, 'takes.transcribe', {}, null, busy);
   assert.ok(sent.length > 0);
   assert.deepEqual(hostsOf(sent), [GOOGLE]);
   for (const { body } of sent) assert.doesNotMatch(body, /secret|bhaav|grahak/);
@@ -206,7 +206,7 @@ test('11. with a take left out, "Find my words" still gets the spelling of the o
 test('a spelling put right: one question with exactly his sentences, and the answer is in his words', async (t) => {
   const v = free(filmed(HERE));
   v.ids = [addFile(v, 'one.mp4', { toldReader: 'google', transcript: words('dukaan ka invoise printer se nikalta hai', 'grahak ko paisa wapas milta hai') })];
-  const { sent, error } = await sentBy(t, () => handlersOf(v)['takes.transcribe']({ contentId: v.contentId }, CTX), (n) => (n === 1 ? reply({ fixes: [{ sentence: 's1', heard: 'invoise', right: 'invoice' }] }) : null));
+  const { sent, error } = await job(t, v, 'takes.transcribe', {}, null, (n) => (n === 1 ? reply({ fixes: [{ sentence: 's1', heard: 'invoise', right: 'invoice' }] }) : null));
   assert.equal(error, null);
   assert.equal(sent[0].host, GOOGLE);
   const { messages } = JSON.parse(sent[0].body);

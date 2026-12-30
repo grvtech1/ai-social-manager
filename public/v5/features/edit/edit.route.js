@@ -473,7 +473,7 @@ export async function mount(view, route) {
   const noWords = createNoWords({ calls, id, state: () => s, draw: () => { if (here() && s?.mode === 'ready') drawBands(); }, load: () => load(), reopen, signal: stop.signal });
   // The first edit's slip and its questions: first.route.js.
   const first = createFirst({ state: () => ({ s, doc, clock }), rate: times.options, into, select: $, find: (sel) => view.querySelectorAll?.(sel) ?? [], signal: stop.signal, keepInOrder: () => keepOrder(),
-    make: { start: (ai, reader, takeIds) => calls.makeFirst(id, ai, reader, takeIds), job: calls.job, done: reopen }, heard: (counts) => { calls.firstHeard(id, counts).catch(() => {}); }, showAll: () => { if (ui.tab !== 'all') { set({ tab: 'all' }); drawDoc(); } },
+    make: { start: (ai, reader, takeIds, asks) => calls.makeFirst(id, ai, reader, takeIds, asks), job: calls.job, done: reopen }, heard: (counts) => { calls.firstHeard(id, counts).catch(() => {}); }, showAll: () => { if (ui.tab !== 'all') { set({ tab: 'all' }); drawDoc(); } },
     player: { now: player.now, play: player.start, stop: player.stop, seek: player.seek, ready: player.ready, wait: () => Boolean(rollWait(s.take)), begin: () => { lineActions.close(); wholeAgain(); } },
     closeMore, drawText: () => drawDoc(), draw: () => { if (here()) drawEdit(); }, undo: () => past.travel('undo'),
     send: (list, after) => blocked() || run(async (sends) => { applyDraft(await calls.commands(id, s.draft.rev, sends(list))); after(); }, { retry: false }) });

@@ -92,6 +92,12 @@ test('Find my words asks once for this video, then the page is read again; a ref
   const out = String(statePageView({ mode: 'waiting', id: 'cnt_1', ...no.page(s) }));
   assert.match(out, /It did not start: This video is approved\./);
   assert.match(out, /data-find>Find my words/);
+  let again = 0;
+  const old = createUploadPart({ calls: { hear: async () => { throw Object.assign(new Error('This video changed since the page was opened.'), { status: 409 }); } }, id: 'cnt_1', add: null, redraw() {}, reload: async () => { again += 1; }, now: () => NOW });
+  old.click(press);
+  await settle();
+  assert.equal(again, 1, 'refused because the page is of before: it is read again');
+  assert.match(String(statePageView({ mode: 'waiting', id: 'cnt_1', ...old.page(s) })), /It did not start: This video changed since the page was opened\./);
   assert.match(out, /<a class="btn" href="#\/takes\/cnt_1">Open Your takes<\/a>/, 'words that are never found are no dead end: his files are there, to change or to leave out');
 });
 

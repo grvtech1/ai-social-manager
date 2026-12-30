@@ -5,9 +5,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { HERE, addFile, filmed } from './heard-here-helpers.js';
-import { FIRST, KEYS, SECOND, CTX, WISH, call, edited, handlersOf, job, kept, label, press, pressed, queued, refused, sentBy, video } from './words-permission-helpers.js';
+import { FIRST, KEYS, SECOND, CTX, WISH, call, edited, handlersOf, job, kept, label, page, press, pressed, queued, refused, sentBy, video } from './words-permission-helpers.js';
 import { structuredCall } from '../src/ai/llm.js';
-import { heardFiles, saidPackage, takesWithWords } from '../src/content/his-words.js';
+import { heardFiles, saidPackage } from '../src/content/his-words.js';
 import { addVersion, createContentItem, currentVersion } from '../src/content/store.js';
 import { aboutNow } from '../src/content/edit-propose/job.js';
 import { proposeEdits } from '../src/content/edit-propose/propose.js';
@@ -26,10 +26,9 @@ test('"simple rules" is kept as a no: nothing goes then, and nothing goes at a l
 
 test('a no can be taken back with the next press', async (t) => {
   const v = video('google', 'google');
-  const make = (body) => call(v, 'POST', `/api/content/${v.contentId}/editor/first/make`, body);
-  await make({ ai: false, reader: 'google' });
+  await call(v, 'POST', `/api/content/${v.contentId}/editor/first/make`, { ai: false, reader: 'google' });
   v.db.run("UPDATE jobs SET status = 'succeeded'");
-  await make({ ai: true, reader: 'google', takeIds: takesWithWords(v.db, v.contentId) });
+  assert.equal((await press(v, 'editor.first-edit')).status, 202);
   assert.deepEqual(kept(v), ['google', 'google']);
   assert.ok((await queued(t, v, 'editor.first-edit')).sent.length > 0);
 });
@@ -49,7 +48,8 @@ test('a take with nothing kept, alone or beside one he was told about: nothing g
 
 test('"Write the words again" on one take speaks for that take only', async () => {
   const v = video('none', 'none');
-  assert.equal((await call(v, 'POST', `/api/content/${v.contentId}/takes/transcribe`, { again: [v.ids[1]], reader: 'google' })).status, 202);
+  const { asks } = await page(v, 'takes.transcribe');
+  assert.equal((await call(v, 'POST', `/api/content/${v.contentId}/takes/transcribe`, { again: [v.ids[1]], reader: 'google', asks })).status, 202);
   assert.deepEqual(kept(v), ['none', 'google']);
 });
 
@@ -111,7 +111,7 @@ test('the door itself: no AI but the one he was told about, for any task that na
 
 test('he takes his yes back while the job waits: it is asked again at the moment of sending', async (t) => {
   const v = video('google', 'google');
-  await call(v, 'POST', `/api/content/${v.contentId}/editor/first/make`, { ai: true, reader: 'google', takeIds: takesWithWords(v.db, v.contentId) });
+  assert.equal((await press(v, 'editor.first-edit')).status, 202);
   label(v, v.ids[0], 'rules');
   assert.deepEqual((await queued(t, v, 'editor.first-edit')).sent, []);
 });
@@ -196,9 +196,8 @@ test('a "google" kept by an older app is not a yes: it was kept for "simple rule
 
 test('"simple rules" pressed while the AI edit waits: that press is refused, the no is kept, and the waiting edit sends nothing', async (t) => {
   const v = video('google', 'google');
-  const make = (ai) => call(v, 'POST', `/api/content/${v.contentId}/editor/first/make`, { ai, reader: 'google', ...(ai ? { takeIds: takesWithWords(v.db, v.contentId) } : {}) });
-  assert.equal((await make(true)).status, 202);
-  assert.equal((await make(false)).status, 409);
+  assert.equal((await press(v, 'editor.first-edit')).status, 202);
+  assert.equal((await call(v, 'POST', `/api/content/${v.contentId}/editor/first/make`, { ai: false, reader: 'google' })).status, 409);
   assert.deepEqual(kept(v), ['rules', 'rules']);
   assert.deepEqual((await job(t, v, 'editor.first-edit', { ai: true })).sent, []);
 });
@@ -219,7 +218,7 @@ test('a refusal names a way out that works for every video: the page where he as
 test('the picture plan and the chat keep which edit he pressed for', async () => {
   const v = video('none', 'none');
   v.db.run("UPDATE jobs SET status = 'succeeded'");
-  const { error } = await (async () => { try { await handlersOf(v)['takes.transcribe']({ contentId: v.contentId }, CTX); return {}; } catch (err) { return { error: err }; } })();
+  const { error } = await (async () => { try { await handlersOf(v)['takes.transcribe']({ contentId: v.contentId, only: v.ids }, CTX); return {}; } catch (err) { return { error: err }; } })();
   assert.equal(error, undefined);
   const { id } = currentVersion(v.db, v.contentId);
   const files = [...v.ids].sort().map((file) => ({ id: file, rev: 0 }));

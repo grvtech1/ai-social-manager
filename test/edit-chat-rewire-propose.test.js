@@ -19,7 +19,7 @@ import { draftOf, say, storyboardVideo, tally } from './edit-chat-rewire-helpers
 const WHERE = 'Suggestions will appear in the editor under Changes.';
 const jobsOf = (db) => db.all("SELECT * FROM jobs WHERE type = 'content.edit_propose' ORDER BY created_at, rowid");
 
-const NO_TAKES = '44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a'; // sha256 of {}
+const NO_TAKES = '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'; // sha256 of []
 
 test('a request the rules cannot read: a proposal job with his request, the plain reply, and NOTHING changes (no version, render, draft revision or AI call)', async () => {
   const f = storyboardVideo();

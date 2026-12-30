@@ -58,7 +58,7 @@ export function createNoWords({ calls, id, state, draw, load, reopen, signal, ti
     busy = true; error = ''; note = null; draw();
     try {
       if (what === 'again') {
-        await calls.hear(id, files.map((f) => f.id), state().raw.takes.reader);
+        await calls.hear(id, files.map((f) => f.id), state().raw.takes.reader, null, state().raw.takes.asks);
         asked = true;
       } else {
         for (const { id: takeId } of files) {
@@ -71,6 +71,7 @@ export function createNoWords({ calls, id, state, draw, load, reopen, signal, ti
     } catch (err) {
       note = null;
       error = Number.isInteger(err?.status) ? fmt(what === 'again' ? W.failed : W.outFailed, { why: why(err) }) : W.lost;
+      if (err?.status === 409) await load().catch(() => {}); // something changed: the row says what is there now, and the next press is about that
     }
     busy = false;
     draw();

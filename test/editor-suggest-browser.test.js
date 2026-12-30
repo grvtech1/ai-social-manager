@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { EDITOR_SUGGEST as S } from '../public/js/strings.js';
 import { diffProjects } from '../src/content/edit-diff/index.js';
 import { afterCommands, baseContext, baseProject } from './edit-diff-helpers.js';
-import { boot, closeAfter, skip, cutDiff, capDiff, ready, error } from './editor-suggest-browser-helpers.js';
+import { READS, boot, closeAfter, skip, cutDiff, capDiff, ready, error, sleep } from './editor-suggest-browser-helpers.js';
 
 closeAfter(test.after);
 
@@ -63,7 +63,7 @@ test('asking: sends the request once, says it is asking, then shows 3 cards, non
   await t.waitFor('!document.getElementById("host").hidden');
   await t.evalJs('document.querySelector("[data-sg-request]").value = "  cut the slips in point 2  "; document.querySelector("[data-sg-ask]").click()');
   await t.waitFor(`${text('[data-sg-status]')}.includes(${JSON.stringify(S.asking)})`);
-  assert.deepEqual((await posts(t)).map((c) => [c.url.split('/editor/')[1], c.body]), [['propose', { request: 'cut the slips in point 2', attempt: 1 }]]);
+  assert.deepEqual((await posts(t)).map((c) => [c.url.split('/editor/')[1], c.body]), [['propose', { request: 'cut the slips in point 2', attempt: 1, ...READS }]]);
   await t.waitFor('document.querySelectorAll("[data-sg-card]").length === 3');
   assert.equal(await t.evalJs(text('[data-sg-status]')), '3 changes suggested, 2 skipped');
   assert.equal(await t.evalJs('[...document.querySelectorAll("[data-sg-pick]")].some((c) => c.checked)'), false, 'nothing is ticked by default');
@@ -132,6 +132,19 @@ test('Skip all: posts the skip, says nothing changed, focus returns to the box',
   assert.equal(await t.evalJs('document.activeElement === document.querySelector("[data-sg-request]")'), true);
 });
 
+test('another request is being worked on: the page says so and shows none of his as sent; his words stay in the box', { skip }, async () => {
+  const t = await boot1({ width: 1440, scenario: { view: { id: null } } });
+  await t.waitFor('document.querySelector("[data-sg-ask]")');
+  await t.evalJs(`window.__S.alreadyRunning = true; window.__S.view = { id: 'job_7', status: 'running', request: 'cut the slips', at: 'now' }; document.querySelector('[data-sg-request]').value = 'make it faster'; document.querySelector('[data-sg-ask]').click()`);
+  await t.waitFor(`${text('[data-sg-status]')} === ${JSON.stringify(S.otherRuns)}`);
+  await sleep(400); // and it still says so after the next looks
+  assert.equal(await t.evalJs(text('[data-sg-status]')), S.otherRuns);
+  assert.equal(await t.evalJs('document.querySelector("[data-sg-request]").value'), 'make it faster');
+  await t.evalJs(`window.__S.view = ${JSON.stringify(ready())}`);
+  await t.waitFor('document.querySelectorAll("[data-sg-card]").length === 3');
+  assert.equal((await posts(t)).length, 1);
+});
+
 test('stale: plain message and an Ask again button that asks with the same words (attempt 2)', { skip }, async () => {
   const t = await boot1({ width: 1440, scenario: { view: ready({ state: 'stale' }) } });
   await t.waitFor('document.querySelector("[data-sg-again]")');
@@ -139,7 +152,7 @@ test('stale: plain message and an Ask again button that asks with the same words
   assert.equal(await t.evalJs('document.querySelectorAll("[data-sg-card]").length'), 0);
   await t.evalJs('document.querySelector("[data-sg-again]").click()');
   await t.waitFor('window.__calls.some((c) => c.method === "POST")');
-  assert.deepEqual((await posts(t)).map((c) => c.body), [{ request: 'cut the slips', attempt: 2 }]);
+  assert.deepEqual((await posts(t)).map((c) => c.body), [{ request: 'cut the slips', attempt: 2, ...READS }]);
 });
 
 test('accepted and skipped proposals from an earlier visit say so and offer a new ask', { skip }, async () => {
@@ -158,7 +171,7 @@ test('failed job: a plain message in an alert and a Try again that asks again', 
   assert.equal(await t.evalJs('document.querySelector("[data-sg-alert]").getAttribute("role")'), 'alert');
   await t.evalJs('document.querySelector("[data-sg-retry]").click()');
   await t.waitFor('window.__calls.some((c) => c.method === "POST")');
-  assert.deepEqual((await posts(t)).map((c) => c.body), [{ request: 'tighten it', attempt: 2 }]);
+  assert.deepEqual((await posts(t)).map((c) => c.body), [{ request: 'tighten it', attempt: 2, ...READS }]);
 });
 
 test('ask errors: rate limited, no AI, refused, AI failed, each its own plain message', { skip }, async () => {

@@ -25,20 +25,22 @@ export function withProposals(words, { take, ask }) {
   return respell(asked, take.filter(free).map((f) => ({ ...f, right: inner(f.right) })));
 }
 
-/** Writes the words of a take, its aligned times beside them; words that would not pass the app's own check are not written. */
-function save(db, take, heard, proposals) {
+/** Writes the words of a take, its aligned times beside them, and tells `wrote` of them; words that would not pass the app's own check are not written. */
+function save(db, take, heard, proposals, wrote) {
   const meta = parseJson(db.get('SELECT meta_json FROM assets WHERE id = ?', take.id)?.meta_json, {});
   const aligned = meta.transcriptAligned;
   const words = withProposals(aligned ? heard.map((w, i) => ({ ...w, al: aligned[i] ?? null })) : heard, proposals);
   const checked = parseTranscript({ ...meta.transcript, words: words.map(({ al: _al, ...w }) => w) }, { duration: meta.takeLook?.seconds ?? Infinity });
-  db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...meta, transcript: checked, ...(aligned ? { transcriptAligned: words.map((w) => w.al ?? null) } : {}) }), take.id);
+  const written = { transcript: checked, ...(aligned ? { transcriptAligned: words.map((w) => w.al ?? null) } : {}) };
+  db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...meta, ...written }), take.id);
+  wrote(take.id, written);
 }
 
 /** The saved words of a take as a recogniser heard them; null for words he saved by hand. */
 const heardWords = (take) => (parseJson(take.meta_json, null)?.transcript?.method === 'asr' ? savedTranscript(take)?.words : null);
 
 /** Asks about the takes ([asset rows with heard words]) and writes what stands: { taken, asked }. Never throws. */
-export async function spellTakes({ db, secrets, settings, contentId, pkg, takes, jobId = null, check = null, log = () => {}, ask = askSpelling }) {
+export async function spellTakes({ db, secrets, settings, contentId, pkg, takes, jobId = null, check = null, wrote = () => {}, log = () => {}, ask = askSpelling }) {
   try {
     const heard = takes.map((take) => ({ take, words: heardWords(take) })).filter(({ words }) => words?.length);
     const sentences = heard.flatMap(({ take, words }, i) => sentencesOf(words, i, markedWords(parseJson(take.meta_json, {}))));
@@ -56,7 +58,7 @@ export async function spellTakes({ db, secrets, settings, contentId, pkg, takes,
     });
     heard.forEach(({ take, words }, i) => {
       const proposals = { take: here(answer.take, i), ask: here(answer.ask, i) };
-      if (proposals.take.length + proposals.ask.length) save(db, take, words, proposals);
+      if (proposals.take.length + proposals.ask.length) save(db, take, words, proposals, wrote);
     });
     const counts = { taken: answer.take.length, asked: answer.ask.length };
     if (counts.taken + counts.asked) log(`the free AI read the spelling: ${counts.taken} corrected, ${counts.asked} to ask you about`);

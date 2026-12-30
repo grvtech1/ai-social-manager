@@ -14,7 +14,7 @@ import { claimNext, complete } from '../src/jobs/queue.js';
 import { proposeEdits } from '../src/content/edit-propose/propose.js';
 import { REFUSAL } from '../src/content/edit-propose/policy.js';
 import { EDITOR_SUGGEST as S } from '../public/js/strings.js';
-import { GOOD, answer, counts, jobFixture, mockAi, runArgs, storeProposal } from './edit-propose-job-helpers.js';
+import { GOOD, answer, counts, jobFixture, mockAi, noGeminiKey, runArgs, storeProposal } from './edit-propose-job-helpers.js';
 import { boot, closeAfter, hooks, skip } from './editor-suggest-browser-helpers.js';
 
 closeAfter(test.after);
@@ -35,12 +35,12 @@ window.__ready = true;
 `;
 
 /** Real routes over the fixture's database; the workspace page is served next to the app's public files. */
-function serve(f) {
+function serve(f, secrets = f.secrets) {
   const router = createRouter();
   const getSettings = () => f.settings;
   registerEditor(router, { db: f.db, getSettings });
   registerEditorResources(router, { db: f.db });
-  registerEditorPropose(router, { db: f.db, getSettings });
+  registerEditorPropose(router, { db: f.db, secrets, getSettings });
   const detail = () => ({
     item: f.db.get('SELECT * FROM content_items WHERE id=?', f.contentId), version: currentVersion(f.db, f.contentId),
     versions: f.db.all('SELECT * FROM content_versions WHERE content_id=? ORDER BY version_no DESC', f.contentId), render: null, urls: { video: '/v.mp4' },
@@ -53,8 +53,8 @@ function serve(f) {
   hooks.pages['/workspace.js'] = ['text/javascript', SCRIPT];
 }
 
-async function openWorkspace(f, width = 1440) {
-  serve(f);
+async function openWorkspace(f, width = 1440, secrets = f.secrets) {
+  serve(f, secrets);
   const t = await boot();
   await t.goto('/workspace.html', { width });
   await t.waitFor('window.__ready === true', 20000);
@@ -118,6 +118,17 @@ test('flag on: asking queues exactly one suggestion job, then the answer appears
   await t.waitFor('document.querySelectorAll("[data-sg-card]").length === 1', 12000);
   assert.equal(await t.evalJs(text('[data-sg-status]')), '1 change suggested');
   assert.equal(await t.evalJs('document.documentElement.scrollWidth <= window.innerWidth'), true, 'no sideways scroll at 390');
+});
+
+test('no free key: Ask says what is missing and sends nothing', { skip }, async () => {
+  const f = jobFixture({ proposals: true });
+  const t = await openWorkspace(f, 1440, noGeminiKey);
+  await t.waitFor('!document.querySelector("[data-ew-suggest]").hidden');
+  await t.evalJs('document.querySelector("[data-sg-request]").value = "cut the slips"; document.querySelector("[data-sg-ask]").click()');
+  await t.waitFor('document.querySelector("[data-sg-alert]").textContent.length > 0');
+  assert.equal(await t.evalJs(text('[data-sg-alert]')), S.errors.suggest_no_ai);
+  assert.equal((await suggestCalls(t)).filter((c) => c.startsWith('POST')).length, 0);
+  assert.equal(f.db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'content.edit_propose'").n, 0);
 });
 
 test('a Stage or 3D version cannot get suggestions: the server reason is shown as the answer to Ask', { skip }, async () => {

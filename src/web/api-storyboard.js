@@ -20,7 +20,7 @@ import { planFbCut } from '../scripting/fb-cut.js';
 import { productionNotes } from '../scripting/production-notes.js';
 import { recordingCard, recordingCardMarkdown } from '../scripting/recording-card.js';
 import { enqueue } from '../jobs/queue.js';
-import { seenShape } from '../content/asked-shape.js';
+import { seenOf, seenShape } from '../content/asked-shape.js';
 import { askedNow, asksOfHisWords, assertSeen } from '../content/his-words.js';
 import { draftAsIs } from '../content/edit-drafts.js';
 import { CHAT_MAX, quickLayout } from '../content/edit-chat.js';
@@ -108,14 +108,6 @@ function approvalView({ db, secrets, settings }, id, pkg) {
 /** What an order or a picture plan asked for now is about: his-words.js askedNow, with the number of the draft. The page gets it, and says it back. */
 const asksNow = (db, settings, id) => ({ ...askedNow(db, settings, id), draftRev: draftAsIs(db, id)?.rev ?? 0 });
 
-/** What the page says it showed (`asks`); null when it says nothing. */
-function seenOf(body) {
-  if (body?.asks === undefined) return null;
-  const seen = seenShape.safeParse(body.asks);
-  if (!seen.success) throw invalid('Say which edit this page shows, and each file once.');
-  return seen.data;
-}
-
 export function registerStoryboard(router, ctx) {
   const { db, secrets, getSettings, levelsOf } = ctx;
   const versionOf = (id) => {
@@ -141,10 +133,9 @@ export function registerStoryboard(router, ctx) {
     const byId = Object.fromEntries(evidenceByIds(db, pkg.sources.map((s) => s.evidenceId).filter(Boolean)).map((e) => [e.id, e]));
     const job = db.get("SELECT id, status, last_error, result_json, created_at, finished_at FROM jobs WHERE type = 'content.storyboard' AND json_extract(payload_json, '$.contentId') = ? ORDER BY created_at DESC LIMIT 1", id);
     const chat = db.get("SELECT status, last_error, result_json, payload_json, finished_at, created_at FROM jobs WHERE type = 'content.edit_chat' AND json_extract(payload_json, '$.contentId') = ? ORDER BY created_at DESC LIMIT 1", id);
-    const { takes: _mark, ...asks } = asksNow(db, settings, id);
     ok(res, {
       versionId,
-      asks, // sent back with "Make the plan" and with an order in words
+      asks: asksNow(db, settings, id), // sent back with "Make the plan" and with an order in words
       // approvedAt is null once the plan changed after its approval (the older screen then offers Approve again); `outdated` says so.
       storyboard: pkg.storyboard ? { madeAt: pkg.storyboard.madeAt, by: pkg.storyboard.by, approvedAt: plan.approved ? pkg.storyboard.approvedAt : null, outdated: plan.outdated } : null,
       points: pkg.scenes.map((s, i) => ({ ...pointView(db, pkg, s, i), ...scenes[i] })),
@@ -176,12 +167,12 @@ export function registerStoryboard(router, ctx) {
 
   // One storyboard job at a time per video: a second click while it runs returns the same job.
   router.post('/api/content/:id/storyboard', async (req, res, { id }) => {
-    const version = versionOf(id);
     const body = await readJson(req);
+    const version = versionOf(id);
     assertPlanSeen(version, body.versionId); // the older screen sends none
     const asked = asksNow(db, getSettings(), id);
-    const seen = seenOf(body);
-    if (seen && asksOfHisWords(db, id, true)) assertSeen(asked, { ...seen, draftRev: asked.draftRev }); // the plan is made of the saved version, not of a draft
+    const seen = seenOf(seenShape, body.asks);
+    if (asksOfHisWords(db, id, true)) assertSeen(asked, seen && { ...seen, draftRev: asked.draftRev }); // the plan is made of the saved version, not of a draft
     if (!planningNow(db, id) && isWorking(db, id)) throw conflict(WORKING_NOW);
     // He is waiting for it: before the background housekeeping (publishing still goes first).
     ok(res, enqueue(db, { type: 'content.storyboard', payload: { contentId: id, asked }, idempotencyKey: `storyboard:${id}`, allowRepeat: true, maxAttempts: 1, priority: 5 }), 202);
@@ -195,8 +186,8 @@ export function registerStoryboard(router, ctx) {
     if (text.length < 3 || text.length > CHAT_MAX) throw invalid(`Write what to change in 3–${CHAT_MAX} letters`);
     const settings = getSettings();
     const asked = asksNow(db, settings, id);
-    const seen = seenOf(body);
-    if (asksOfHisWords(db, id, settings.aiEdit?.proposals === true)) assertSeen(asked, seen);
+    const seen = seenOf(seenShape, body.asks);
+    if (asksOfHisWords(db, id, true)) assertSeen(asked, seen);
     ok(res, enqueue(db, { type: 'content.edit_chat', payload: { contentId: id, asked, text }, idempotencyKey: `chat:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
   });
 

@@ -15,9 +15,25 @@ The picture tour of the app is in the [README](README.md).
 - A first edit you asked the AI for is not made by simple rules when one of these changed meanwhile. The app says what changed, and you press again. Simple rules still make it when no AI answers.
 - **Find my words** speaks of the takes the page shows, also when you hear one take again. A take added after that waits for its own press.
 - **Write the words again** without saying who reads them ends the earlier yes for that take.
+- A page left open is not enough: when a take's words, a "do not use" mark or your answer changed in another window, the press is refused. Look at the page again, then press once more. "Simple rules" is always taken.
+- **Write the words again** on two takes, one after the other: the second press now says that the app is still listening, and gives no yes. Before, it got the job of the first take.
+- The spelling and the meaning after **Find my words** are asked about the takes as they were when you pressed. If something else changed meanwhile, the words are still written, and the edit is made by simple rules.
+- A take you left out whole is not listened to, also when you left it out after the press.
+- An order in the chat ("1.02x") no longer writes over a change you made in Edit while it waited.
+- A part you marked "do not use" stays out of the suggestions on both clocks of the words. A script sentence you took out no longer comes back through its point or its stock clip search, and a caption with letters the app cannot compare is not sent.
 - When your words were heard again after a cut, the app is not sure which ones you left out. Then it asks no AI: press **Choose the takes again** first.
 - A take you left out, and a part you marked "do not use", are not in the questions about the first edit and the spelling. A take you left out whole needs no yes, and no longer holds back the other takes.
-- The suggestions read a caption only when the video says it now. An old caption can no longer carry words you took out or changed.
+- The suggestions read your request, the words kept in this edit and matching captions, also a caption you typed for a sentence that still matches. An old caption can no longer carry words you took out or changed.
+- An old page of **Your takes** can no longer turn a "no" into a "yes", also for a file whose words are not found yet. A yes for Google is kept only when the page said Google and Google is what Settings says now.
+- A job that waits asks an AI only about your takes as they were when it was started. A stopped or failed **Find my words** is not started again from the job list: press it again in Your takes. Files that you add one after another still work as one.
+- The stock clip search leaves out a heading, a list item or a name that holds a piece of a sentence you took out.
+- Suggestions in the older editor: when another request is being worked on, the page says so, and that yours was not sent.
+- **Add files** and **Record** keep a yes for Google only when the page named Google. When the page says that nothing is sent anywhere, or a setting changes while the file is coming, the file is saved without a yes.
+- A page that said "no AI" gives no yes for Google later, also when the key was added meanwhile. Open the page again: it says who reads the words now.
+- A hearing that finds no new words asks no AI again.
+- **Hear it again** in Edit reads the page again when something changed in another window, so the next press works.
+- **Write the words again** and **Find my words** say "already listening" also while the app listens to a file it started by itself. Before, the second run could put an edit made by simple rules in place of the AI's edit.
+- A recording from the older Studio page has no answer from you about its words, so its first edit is made by simple rules and no AI is asked.
 - With the AI on this PC set for everything, no other AI is asked, also not by a compare.
 - **Stock clips:** in a video made from your recording the app no longer makes search words from what you said, and does not pick clips by itself. Press "Find stock…" on a point and type what it should show: only what you type goes to Pexels.
 - The older engine that plans point by point asks no AI about your recording: it is planned line by line, so what you left out stays known.

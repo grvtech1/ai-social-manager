@@ -38,7 +38,7 @@ import { isRecordingOrigin } from '../content/recording-origin.js';
 import { clockNow } from '../content/video-clock.js';
 import { finishedReelOf, hasFinishedVideo, notAppliedNote, saveOwnerEdit } from '../content/finished-reel.js';
 import { recordTruth } from '../content/record-truth.js';
-import { keepReader, nextReaderOf, readerSaid, withReader } from '../content/words-reader.js';
+import { keepReader, nextReaderOf, pageKey, readerNowOf, readerSaid, readerShown, uploadYes, withReader } from '../content/words-reader.js';
 import { MIN_FREE_BYTES } from '../ops/prune.js';
 import { partPath } from './upload-part.js';
 import { renameHeld } from '../core/rename-held.js';
@@ -550,9 +550,19 @@ export function registerContent(router, ctx) {
     if (q.kind === 'audio_narration' && q.voice_consent !== '1') throw invalid('Confirm that the narration is your own voice or that you have the speaker\'s consent');
     if (LIKENESS.has(q.kind) && q.voice_consent !== '1') throw invalid('Confirm that this is you (or that the person shown has given written consent)');
     if (q.kind === 'ai_video' && q.rules_ok !== '1') throw invalid('Confirm the AI clip shows no real or famous people, no logos or brands, and no real app screens');
+    if (q.content_id && !db.get('SELECT 1 FROM content_items WHERE id = ?', q.content_id)) throw notFound('Content item'); // taken back: not "a setting changed"
     const readerTold = readerSaid(q.reader);
+    const { key: truthKey, shown } = pageKey(q.truth_key);
+    // Who he was told reads the words, against what the page showed and what is true at this moment (words-reader.js uploadYes).
+    const readerNow = async () => {
+      if (q.kind !== 'take_video' || !q.content_id || !readerTold) return () => 'keep';
+      const shownNow = async (now, id) => readerShown(recordTruth(db, now.getSettings(), secrets, { contentId: id, viaPhone: Boolean(req.viaPhone) }), await nextReaderOf(now, id));
+      const may = await readerNowOf({ db, secrets, getSettings }, shownNow, q.content_id);
+      return () => uploadYes(readerTold, shown, may, getSettings());
+    };
     // The Record page sends the key of what it told him leaves the laptop. If a setting changed since (another tab), nothing is stored: he reads the new note and presses again.
-    if (uploadPromise(db, getSettings(), secrets, { kind: q.kind, contentId: q.content_id, viaPhone: Boolean(req.viaPhone), truthKey: q.truth_key }).broken) {
+    const toldFirst = await readerNow();
+    if (toldFirst() === 'changed' || uploadPromise(db, getSettings(), secrets, { kind: q.kind, contentId: q.content_id, viaPhone: Boolean(req.viaPhone), truthKey }).broken) {
       throw new AppError('record_changed', 'What happens to this take has changed since the page was opened.', { status: 409, hint: 'Read the new note under the take, then press Use this take again.' });
     }
     // Scene markers (seconds from the start): set while recording, or where each point starts in an avatar clip.
@@ -626,6 +636,7 @@ export function registerContent(router, ctx) {
     }
     const platforms = q.kind === 'music' ? String(q.platforms ?? '').split(',').filter((x) => ['youtube', 'instagram'].includes(x)) : ['youtube', 'instagram'];
     const sha256 = await sha256File(savedFile);
+    const toldNow = await readerNow(); // again: the file took its time. From here on nothing waits.
     // Taken back while its first file was still being checked (DELETE /api/recordings/:id): the file goes with the video.
     if (q.content_id && !db.get('SELECT 1 FROM content_items WHERE id = ?', q.content_id)) {
       fs.rmSync(savedFile, { force: true });
@@ -687,17 +698,18 @@ export function registerContent(router, ctx) {
     // finds the work done (docs/SCREEN-TUTORIAL.md).
     if (q.kind === 'screen_recording') enqueue(db, { type: 'screen.analyze', payload: { assetId: id }, idempotencyKey: `screen:${id}`, allowRepeat: true, maxAttempts: 2 });
     // Who he was told reads the words is kept with the take, as the promise below is (words-reader.js); a page that said nothing told him nothing.
-    if (q.kind === 'take_video' && q.content_id && readerTold) keepReader(db, q.content_id, readerTold, [id]);
+    const told = toldNow();
+    if (q.kind === 'take_video' && q.content_id && readerTold && told === 'keep') keepReader(db, q.content_id, readerTold, [id]);
     // A camera clip from the Studio's recorder goes through AI Edit by itself when it can (never from the phone: that
     // sends his recording to Kaggle); any other recording uploaded for a video is used straight away (new version + render).
     const settings = getSettings();
     // A slow upload can outlive a setting: asked again now that the file is stored, with the same reading the work below uses. A broken promise keeps the take and starts nothing.
-    const promised = uploadPromise(db, settings, secrets, { kind: q.kind, contentId: q.content_id, viaPhone: Boolean(req.viaPhone), truthKey: q.truth_key });
+    const promised = uploadPromise(db, settings, secrets, { kind: q.kind, contentId: q.content_id, viaPhone: Boolean(req.viaPhone), truthKey });
     // The promise lives with the take (the key he was shown, else the server's own of this moment): every later step that sends or renders reads it from here.
     const promise = promised.promise ?? promised.now;
     if (promise !== null) storePromise(db, id, promise);
     const saved = db.get('SELECT * FROM assets WHERE id = ?', id);
-    if (promised.broken) {
+    if (promised.broken || told === 'changed') {
       keepWithoutSending(db, saved.content_id, q.kind);
       return ok(res, forPage(req, { ...saved, promiseBroken: true }), 201);
     }

@@ -57,7 +57,7 @@ test('FLAG OFF IDENTITY: edit-chat.js differs from the code before this phase by
     '  assertSameWords(db, contentId, asked?.versionId);',
     '  // R5 P4: with the switch on, the request goes into the editor draft or becomes a proposal: no version, no render (edit-chat-draft.js).',
     '  if (settings.aiEdit?.proposals === true) return chatToDraft({ db, settings, contentId, request, asked, parseRequest });',
-    '    const asAsked = askedCheck({ db, contentId, asked, settings, settingsNow });',
+    '    const asAsked = askedCheck({ db, contentId, asked, settings, settingsNow, heard: true });',
     '    asAsked();',
     '    const sameTakes = sameTakesCheck(db, contentId);',
     '    const { system, user } = chatPrompts(saidPackage(db, contentId, pkg), request);',

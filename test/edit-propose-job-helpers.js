@@ -11,6 +11,7 @@ import { paths } from '../src/config.js';
 import { applyEditorCommand } from '../src/content/edit-project.js';
 import { JOB_TYPE, aboutNow } from '../src/content/edit-propose/job.js';
 import { proposeEdits } from '../src/content/edit-propose/propose.js';
+import { askedNow } from '../src/content/his-words.js';
 import { claimNext, complete, enqueue } from '../src/jobs/queue.js';
 import { nowIso } from '../src/core/util.js';
 import { TAKE_ID, item, makeCues, makeProject, makeWords } from './edit-propose-fixture.js';
@@ -72,7 +73,8 @@ export function failingAi(error) {
 export function shown(f) {
   const { v } = f.db.get('SELECT current_version_id AS v FROM content_items WHERE id = ?', f.contentId);
   const draft = f.db.get('SELECT base_version_id, rev FROM edit_drafts WHERE content_id = ?', f.contentId);
-  return { baseVersionId: draft?.base_version_id ?? v, draftRev: draft?.rev ?? 0 };
+  const { reader, files, takes } = askedNow(f.db, settingsFor(f.db), f.contentId);
+  return { baseVersionId: draft?.base_version_id ?? v, draftRev: draft?.rev ?? 0, reader, files, takes };
 }
 
 /** The arguments of a propose job for fixture `f`. */

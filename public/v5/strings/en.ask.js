@@ -19,7 +19,7 @@ export const ASK = Object.freeze({
   again: 'Ask again',
   short: 'Write a little more: 3 letters or more.',
   reads: Object.freeze({
-    google: "Your wish and everything you say in the takes of this video go to Google's free AI as text, never the picture or the sound.",
+    google: "Google's free AI reads your request, the words kept in this edit, matching captions, and a caption you typed for a sentence that still matches, never the picture or the sound.",
     here: 'The AI on this computer reads your words. Nothing is sent.',
   }),
   // ---- while it is switched off: what it does, then where his words would go (reads.google, or one of these), and the switch ----

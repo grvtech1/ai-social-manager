@@ -14,6 +14,7 @@ import { paths } from '../src/config.js';
 import { currentVersion } from '../src/content/store.js';
 import { createRecording, firstEditOffer, startRecordingEdit } from '../src/content/recording-start.js';
 import { BY_MODEL } from '../src/content/recording-package.js';
+import { askedNow } from '../src/content/his-words.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { take } from './first-edit-helpers.js';
 
@@ -45,7 +46,10 @@ function setup() {
     try { await handler(sent, res, params, url); } catch (err) { fail(res, err); }
     return reply;
   };
-  return { db, id, open: (req) => call('GET', '', null, req), make: (ai) => call('POST', '/first/make', { ai }), jobs: () => db.all("SELECT * FROM jobs WHERE type = 'editor.first-edit'") };
+  const open = (req) => call('GET', '', null, req);
+  /** A press, with what the page showed: an AI edit needs it. */
+  const make = async (ai) => call('POST', '/first/make', { ai, ...(ai ? { asks: (await open()).body.data?.firstEdit?.asks } : {}) });
+  return { db, id, open, make, jobs: () => db.all("SELECT * FROM jobs WHERE type = 'editor.first-edit'") };
 }
 
 test('a video that may still change: its draft opens with the offer', async () => {
@@ -53,9 +57,11 @@ test('a video that may still change: its draft opens with the offer', async () =
   const reply = await f.open();
   assert.equal(reply.status, 200);
   const takeIds = f.db.all("SELECT id FROM assets WHERE content_id = ? AND kind = 'take_video'", f.id).map((row) => row.id);
-  const { takeIds: named, ...offer } = reply.body.data.firstEdit;
+  const { takeIds: named, asks, ...offer } = reply.body.data.firstEdit;
   assert.deepEqual(offer, { takes: 2, ai: 'none' });
   assert.deepEqual([...named].sort(), takeIds.sort(), 'the takes that a yes here is about');
+  assert.deepEqual([asks.versionId, asks.reader, asks.files.map((x) => x.id).sort()], [currentVersion(f.db, f.id).id, 'google', takeIds]);
+  assert.match(asks.takes, /^[0-9a-f]{64}$/, 'the mark of the words as they are now');
 });
 
 test('a first edit made by rules alone is offered again for its short version, while it is longer than his target and he changed nothing', async () => {
@@ -92,7 +98,7 @@ test('asked again and the free AI cannot be reached: the edit made with its firs
   const { id, package: pkg } = currentVersion(f.db, f.id);
   f.db.run('UPDATE content_versions SET package_json = ? WHERE id = ?', JSON.stringify({ ...pkg, takePlan: { ...pkg.takePlan, by: BY_MODEL, marks: [{ lineId: pkg.takePlan.lines[1].id, ask: 'side' }] } }), id);
   const handlers = createHandlers({ db: f.db, secrets: { has: () => false }, getSettings: () => settingsFor(f.db, {}) });
-  const make = (ai) => handlers['editor.first-edit']({ contentId: f.id, ai }, { log: () => {}, heartbeat: () => {}, job: { id: 'job_t' } });
+  const make = (ai) => handlers['editor.first-edit']({ contentId: f.id, ai, asked: askedNow(f.db, settingsFor(f.db, {}), f.id) }, { log: () => {}, heartbeat: () => {}, job: { id: 'job_t' } });
   assert.equal((await make(true)).unchanged, true);
   assert.equal(currentVersion(f.db, f.id).id, id);
   await make(false);

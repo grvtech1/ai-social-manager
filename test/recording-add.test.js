@@ -143,7 +143,8 @@ test('it also says who reads his words for the first edit, or that nobody does',
   const readerOf = async (patch, secrets) => (await call(app(patch, secrets).router, 'GET', '/api/recordings/truth')).body.data.reader;
   assert.equal(await readerOf(CLOUD, GOOGLE), 'google');
   assert.equal(await readerOf(CLOUD, KAGGLE), 'none');
-  assert.equal(await readerOf({ aiEdit: { ai: 'local' } }, GOOGLE), 'here');
+  assert.equal(await readerOf({ ...CLOUD, aiEdit: { ai: 'local' } }, GOOGLE), 'here');
+  assert.equal(await readerOf({ aiEdit: { ai: 'local' } }, GOOGLE), 'none', 'nothing finds the words by itself: nobody reads them');
   assert.equal(await readerOf({ aiEdit: { ai: 'main' } }, GOOGLE), 'none', 'the main AI may cost money: it is not asked');
 });
 

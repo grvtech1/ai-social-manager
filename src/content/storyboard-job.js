@@ -148,7 +148,7 @@ const countKinds = (choices) => Object.entries(choices.reduce((acc, c) => ({ ...
 export async function makeStoryboard({ db, secrets, settings, settingsNow = () => settings, contentId, asked = null, jobId = null, log = () => {}, capture = capturePageAsset, call = structuredCall, preferences = null }) {
   const pkg = editablePackage(db, contentId);
   const startVersion = currentVersion(db, contentId).id;
-  const asAsked = askedCheck({ db, contentId, asked, settings, settingsNow });
+  const asAsked = askedCheck({ db, contentId, asked, settings, settingsNow, heard: true });
   asAsked();
   const evidence = evidenceByIds(db, pkg.sources.map((s) => s.evidenceId).filter(Boolean));
   const evidenceById = Object.fromEntries(evidence.map((e) => [e.id, e]));

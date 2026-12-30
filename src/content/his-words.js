@@ -7,7 +7,7 @@ import { parseJson, sha256 } from '../core/util.js';
 import { applyTranscriptAligned } from '../cloud/align-hindi.js';
 import { savedTranscript } from '../media/transcript.js';
 import { CHANGE_IN_EDIT, RECORDING_PROVIDER } from './recording-origin.js';
-import { isMarked, narrationOf, sureSpeech } from './said-words.js';
+import { isMarked, keptScript, narrationOf, sureSpeech } from './said-words.js';
 import { isWeak } from './takes-heard.js';
 
 const TAKE = 'take_video'; // TAKE_KIND of takes-job.js
@@ -19,10 +19,17 @@ const HEARD_KINDS = Object.freeze([TAKE, 'presenter_video', 'audio_narration']);
 
 export const NOT_TOLD = 'The AI did not get the words of your recording: the app had not told you that they would go there.';
 
-/** isOut(i): is this word of a take in a part he marked "do not use", on the heard times or on the exact ones (transcriptAligned)? */
+/** { exact }: the words of a take on their exact times (transcriptAligned), [] when those times are not of these words; {} without such times. */
+export const exactWords = (words, aligned) => (aligned ? { exact: aligned.length === words.length ? applyTranscriptAligned(words, aligned) : [] } : {});
+
+/**
+ * isOut(i): is this word of a take in a part he marked "do not use", on the heard times or on the exact ones? With parts marked and exact times
+ * that are not of these words, every word may be meant.
+ */
 export function markedWords(meta) {
   const words = meta.transcript?.words ?? [];
-  const exact = applyTranscriptAligned(words, meta.transcriptAligned);
+  const { exact = words } = exactWords(words, meta.transcriptAligned);
+  if (exact.length !== words.length) return () => meta.exclude?.length > 0;
   return (i) => isMarked(words[i], meta.exclude) || isMarked(exact[i], meta.exclude);
 }
 
@@ -77,11 +84,12 @@ export const readerNow = (settings) => (settings.aiEdit?.ai === 'local' ? 'here'
 
 /** What decides who may get his words in these settings. A change of it while a job waits or an AI is asked ends the question. */
 const policyOf = (settings) => JSON.stringify([settings.aiEdit?.ai ?? null, settings.ai?.provider === 'local', settings.ai?.gemini?.freeTier !== false]);
+export const policyMark = (settings) => sha256(policyOf(settings));
 export function assertSamePolicy(before, now) {
   if (policyOf(before) !== policyOf(now)) throw readerChanged();
 }
 
-const readerChanged = () => new AppError('reader_changed', 'Who reads your words has changed since you asked', { status: 409, hint: 'Nothing was sent. See who reads them now, then ask again.' });
+export const readerChanged = () => new AppError('reader_changed', 'Who reads your words has changed since you asked', { status: 409, hint: 'Nothing was sent. See who reads them now, then ask again.' });
 
 /** His press said that the words stay on this PC, or that Google reads them: with the other setting it is another question. `reader`: what it said. */
 export function assertSameReader(settings, reader) {
@@ -108,7 +116,9 @@ export function settingsForHisWords({ db, settings, task, contentId, toldNow = [
 export const askedNow = (db, settings, contentId) => ({ versionId: versionIdOf(db, contentId), reader: readerNow(settings), files: heardFiles(db, contentId), takes: takesMark(db, contentId) });
 
 const versionIdOf = (db, contentId) => db.get('SELECT current_version_id AS id FROM content_items WHERE id = ?', contentId)?.id ?? null;
-const takesMark = (db, contentId) => sha256(JSON.stringify(savedTakes(db, contentId)));
+/** One mark for the takes as they are: the words, their exact times and the parts he marked, also those of a take without words yet. */
+const takesMark = (db, contentId) => sha256(JSON.stringify(takeRows(db, contentId)
+  .map(({ id, words, aligned, marked }) => [id, words ?? null, aligned ?? null, marked ?? []]).filter(([, words, , marked]) => words || marked.length)));
 
 /**
  * A question about his recording is asked about the edit he pressed it for (`versionId`), never about a newer one. One that does not name its
@@ -145,21 +155,32 @@ export function askedCheck({ db, contentId, asked, settings, settingsNow = () =>
 }
 
 /**
- * Is what his page showed (`seen`: { versionId, draftRev, reader, files }) what is there now (`now`: askedNow, with the number of the draft)? A page
- * that does not say it is refused.
+ * What a page about his takes shows, for a press that may keep an answer of his: the same, and one mark of his answer about every take, also about one
+ * that is not heard yet (`files` names only those with words that may be sent). `shown`: who the page says reads the words ('google', 'here' or 'none':
+ * words-reader.js readerOf), which is not always what the settings say (`reader`): without a key it is nobody. assertYes holds a yes to it.
+ */
+export const takesPage = (db, settings, contentId, shown) => ({ ...askedNow(db, settings, contentId), told: toldMark(db, contentId), ...(shown ? { shown } : {}) });
+const toldMark = (db, contentId) => sha256(JSON.stringify(db.all('SELECT id, meta_json FROM assets WHERE content_id = ? AND kind = ? ORDER BY id', contentId, TAKE)
+  .map((row) => [row.id, parseJson(row.meta_json, {}).toldRev ?? 0])));
+
+/**
+ * Is what his page showed (`seen`: { versionId, reader, files, takes }, with draftRev where a draft is read and told where answers are kept) what is there now
+ * (`now`: askedNow, with the same)? A page that does not say it is refused.
  */
 export function assertSeen(now, seen) {
   if (!seen) throw conflict('This page does not say which edit it shows. Nothing was sent.', 'Open this video again, then ask once more.');
   if (seen.reader !== now.reader) throw readerChanged();
-  if (seen.versionId !== now.versionId || seen.draftRev !== now.draftRev || !sameAnswers(seen.files, now.files)) throw conflict('This video changed since the page was opened. Nothing was sent.', 'Look at it as it is now, then ask once more.');
+  if (seen.versionId !== now.versionId || seen.draftRev !== now.draftRev || seen.takes !== now.takes || seen.told !== now.told || !sameAnswers(seen.files, now.files)) throw conflict('This video changed since the page was opened. Nothing was sent.', 'Look at it as it is now, then ask once more.');
 }
 
-/** The takes as keptSpeech reads them; the aligned times are there because a trim may have read them (trimTakeWords, edit-drafts.js). */
-const savedTakes = (db, contentId) => Object.fromEntries(db.all('SELECT id, meta_json FROM assets WHERE content_id = ? AND kind = ?', contentId, TAKE).flatMap((row) => {
-  const words = savedTranscript(row)?.words;
+const takeRows = (db, contentId) => db.all('SELECT id, meta_json FROM assets WHERE content_id = ? AND kind = ? ORDER BY id', contentId, TAKE).map((row) => {
   const { transcriptAligned: aligned, exclude: marked } = parseJson(row.meta_json, {});
-  return words ? [[row.id, { words, marked, ...(aligned ? { trimWords: applyTranscriptAligned(words, aligned) } : {}) }]] : [];
-}));
+  return { id: row.id, words: savedTranscript(row)?.words, aligned, marked };
+});
+
+/** The takes as keptSpeech reads them; the aligned times are there because a trim may have read them (trimTakeWords, edit-drafts.js). */
+const savedTakes = (db, contentId) => Object.fromEntries(takeRows(db, contentId).flatMap(({ id, words, aligned, marked }) => (words
+  ? [[id, { words, marked, ...exactWords(words, aligned), ...(aligned ? { trimWords: applyTranscriptAligned(words, aligned) } : {}) }]] : [])));
 
 /**
  * Did he leave nothing out of this video and its takes so far, also of a take that the edit no longer uses? Only then may an AI compare the takes
@@ -192,7 +213,12 @@ export function saidPackage(db, contentId, pkg) {
   const lines = sureSpeech(pkg, savedTakes(db, contentId), { spoken })?.lines;
   if (!lines) return pkg; // a recording still without its first edit
   if (spoken) return { ...pkg, scenes: pkg.scenes.map((s) => ({ ...s, narration: narrationOf(lines, s.id) })) };
-  const script = lines.filter((l) => l.whole);
-  const isOf = (s) => narrationOf(pkg.takePlan.lines, s.id) === s.narration; // else the script was written anew since
-  return { ...pkg, scenes: pkg.scenes.map((s) => (isOf(s) ? { ...s, narration: narrationOf(script, s.id) } : s)) };
+  const { narration } = keptScript(pkg, lines);
+  return { ...pkg, scenes: pkg.scenes.map((s) => ({ ...s, narration: narration(s) })) };
+}
+
+/** isGone(text) of keptScript for a video from a script: what he left out of it is not looked for either when it is written on the screen. */
+export function goneFrom(db, contentId, pkg) {
+  const lines = holdsHisWords(db, contentId) || !pkg.takePlan?.lines?.length ? null : sureSpeech(pkg, savedTakes(db, contentId), { spoken: false })?.lines;
+  return lines ? keptScript(pkg, lines).isGone : () => false;
 }

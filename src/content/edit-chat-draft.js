@@ -99,7 +99,7 @@ function proposalInstead({ db, settings, contentId, request, asked }) {
  * Job 'content.edit_chat' with the switch on. `asked`: what his order was about when he sent it (askedNow, and the number of the draft). `parseRequest` is edit-chat.js's own rules reader (passed in, so the two files do not
  * import each other). Returns { by, reply, changed: [point numbers], errors, draftRev?, proposal? }. Throws plain errors: a live video,
  * a baked reel (P3 reason), the billed route for a proposal (P3 reason), a draft older than the saved version, a draft that moved
- * on, an unreadable draft.
+ * on since he sent his order, also for a step the rules make, an unreadable draft.
  */
 export function chatToDraft({ db, settings, contentId, request, asked = null, parseRequest }) {
   editablePackage(db, contentId, { draft: true }); // a live video is refused, as the chat always did
@@ -108,9 +108,10 @@ export function chatToDraft({ db, settings, contentId, request, asked = null, pa
   const why = refusalFor(origin);
   if (why) throw refused(why);
   const before = draftAsIs(db, contentId)?.rev ?? 0; // as his page showed it: reading it for a step may give it a new number (a version from another page)
+  if (asked && asked.draftRev !== undefined && asked.draftRev !== before) throw conflict('Your edit changed while this waited. Nothing was changed.', 'Look at it as it is now, then ask once more.');
   const draft = getEditorDraft(db, contentId);
   if (draft.stale) throw conflict('A newer saved version is available', 'Reset the draft to the newest version, then ask again.');
-  const ctx = { db, settings, contentId, request, asked: asked?.draftRev === before ? { ...asked, draftRev: draft.rev } : asked, draft };
+  const ctx = { db, settings, contentId, request, asked: asked && { ...asked, draftRev: draft.rev }, draft };
   const pkg = draft.project.package;
   const takes = parseTakesRequest(request, pkg, takesNow(pkg, settings));
   if (takes) return takesToDraft(ctx, takes);

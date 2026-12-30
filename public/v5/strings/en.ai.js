@@ -46,7 +46,7 @@ export const ai = Object.freeze({
     savedOn: 'Ask for changes is on. You find it in Edit, under More.',
     savedOff: 'Ask for changes is off.',
     reader: Object.freeze({
-      google: 'Your wish and everything you say in the takes of the video go to Google\'s free AI as text, never the picture or the sound.',
+      google: 'Google\'s free AI reads your request, the words kept in this edit, matching captions, and a caption you typed for a sentence that still matches, never the picture or the sound.',
       here: 'The AI on this computer reads your words. Nothing is sent.',
       noKey: 'It needs a free Gemini key, and none is saved.',
       billed: 'It does not work now: your Gemini key has billing on, and this uses only free AI.',

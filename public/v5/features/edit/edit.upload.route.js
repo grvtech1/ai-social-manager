@@ -21,6 +21,7 @@ export function createUploadPart({ calls, id, add, redraw, reload, laptop = true
   let reader; // who the page on screen says reads the words
   let takeIds; // and of which takes
   let toHear; // the takes without words that it shows
+  let asks; // and the takes as it shows them, as the server marked them
 
   async function readAgain() {
     try { await reload(); } catch (err) { say = fmt(E.loadFailed, { why: why(err) }); bad = true; redraw(); }
@@ -35,9 +36,10 @@ export function createUploadPart({ calls, id, add, redraw, reload, laptop = true
   async function begin(what) {
     if (busy) return;
     busy = true; say = ''; bad = false; redraw();
-    try { await calls[what](id, ...(what === 'makeFirst' ? [true, reader, takeIds] : what === 'hear' ? [[], reader, toHear] : [])); } catch (err) { say = fmt(what === 'start' ? UP.startFailed : WAIT.findFailed, { why: why(err) }); bad = true; }
+    let changed = false; // refused because the page is of before: it is read again, and says why
+    try { await calls[what](id, ...(what === 'makeFirst' ? [true, reader, takeIds, asks] : what === 'hear' ? [[], reader, toHear, asks] : [])); } catch (err) { say = fmt(what === 'start' ? UP.startFailed : WAIT.findFailed, { why: why(err) }); bad = true; changed = err?.status === 409; }
     busy = false;
-    if (bad) redraw(); else await readAgain();
+    if (bad && !changed) redraw(); else await readAgain();
   }
 
   return Object.freeze({
@@ -49,6 +51,7 @@ export function createUploadPart({ calls, id, add, redraw, reload, laptop = true
       reader = takes?.reader;
       takeIds = takes?.firstEdit?.takeIds;
       toHear = takes?.toHear;
+      asks = takes?.asks;
       const act = startsLater(takes?.jobs?.transcribe, now()) ? 'start' : wayOn({ kind: s.kind, jobs: takes?.jobs, firstEdit: takes?.firstEdit, withoutWords: takes?.withoutWords });
       const steps = s.kind === 'recording' ? waitSteps({ takes, reason: s.reason, laptop, paused, now: now() }) : [];
       return { busy, say, bad, act, laptop, steps, reason: waitingText({ jobs: takes?.jobs, reason: s.reason, paused, now: now() }), files: filesNotHeard(takes?.jobs), goes: act === 'find' ? goesLines(takes ?? {}) : act === 'make' ? [TRUTH.fresh.words[takes.reader]] : [] };

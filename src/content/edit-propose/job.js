@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { AppError, invalid } from '../../core/errors.js';
 import { enqueue } from '../../jobs/queue.js';
 import { getEditorDraft } from '../edit-drafts.js';
-import { filesShape } from '../asked-shape.js';
+import { filesShape, markShape } from '../asked-shape.js';
 import { askedNow, asksOfHisWords, assertSameReader, sameAnswers } from '../his-words.js';
 import { baseFacts } from './context.js';
 import { REQUEST_MAX, REQUEST_MIN, refusalFor } from './policy.js';
@@ -38,12 +38,13 @@ export function assertEnabled(settings) {
 const LENGTH = `Write what to change in ${REQUEST_MIN}-${REQUEST_MAX} letters`;
 const ATTEMPT = 'Try again must be a whole number from 1 to 20';
 const requestText = z.string(LENGTH).transform((t) => t.replace(/\s+/g, ' ').trim()).pipe(z.string().min(REQUEST_MIN, LENGTH).max(REQUEST_MAX, LENGTH));
-/** What the client may send to ask: his request, the "try again" count, the draft it shows, and who it said reads the words of which files, nothing else. */
+/** What the client may send to ask: his request, the "try again" count, the draft it shows, who it said reads the words of which files, and its mark of the takes, nothing else. */
 export const proposeBody = z.object({
   request: requestText,
   attempt: z.number(ATTEMPT).int(ATTEMPT).min(1, ATTEMPT).max(20, ATTEMPT).default(1),
   reader: z.enum(['google', 'here']).optional(),
   files: filesShape.optional(),
+  takes: markShape.optional(),
   baseVersionId: z.string().max(80).optional(),
   draftRev: z.number().int().min(0).optional(),
 }).strict();
@@ -77,17 +78,19 @@ export function aboutNow(db, settings, contentId) {
   return { baseVersionId, draftRev, reader, files, takes };
 }
 
-/** Is this what his page showed, or what his order to the chat was about (`seen`)? With words of his in the video, it must say which draft that was. */
+/** Is this what his page showed, or what his order to the chat was about (`seen`)? With words of his in the video, it must say all of it. */
 function assertAsSeen(db, contentId, about, seen) {
-  if (asksOfHisWords(db, contentId, true) && (seen.baseVersionId === undefined || seen.draftRev === undefined)) throw stale();
+  const his = asksOfHisWords(db, contentId, true);
+  if (his && (seen.baseVersionId === undefined || seen.draftRev === undefined)) throw stale();
+  if (his && !(seen.reader && seen.files && seen.takes)) throw filesChanged();
   if ((seen.baseVersionId ?? about.baseVersionId) !== about.baseVersionId || (seen.draftRev ?? about.draftRev) !== about.draftRev) throw stale();
   if ((seen.files && !sameAnswers(seen.files, about.files)) || (seen.takes ?? about.takes) !== about.takes) throw filesChanged();
 }
 
 /**
- * Queue a propose job for the video: refused when the switch is off, the version is a baked reel or the route is billed, a
- * running one is handed back as it is, and at most MAX_PER_HOUR requests an hour. { jobId, status, alreadyRunning }.
- * The job keeps what the press was about, which must be what he saw (`seen`: { baseVersionId, draftRev, reader, files, takes? }). `told`: the page
+ * Queue a propose job for the video: refused when the switch is off, the version is a baked reel, the route is billed or the video is not as he
+ * saw it, a running one is handed back as it is, and at most MAX_PER_HOUR requests an hour. { jobId, status, alreadyRunning }.
+ * The job keeps what the press was about, which must be what he saw (`seen`: { baseVersionId, draftRev, reader, files, takes }). `told`: the page
  * named that reader and exactly those files, so this one press is a yes for them.
  */
 export function requestProposal(db, settings, contentId, { request, attempt, seen = {}, told = false }) {
@@ -96,6 +99,8 @@ export function requestProposal(db, settings, contentId, { request, attempt, see
   if (why) throw refused(why);
   assertSameReader(settings, seen.reader);
   return db.tx(() => {
+    const about = { ...aboutNow(db, settings, contentId), told: Boolean(told && seen.reader && seen.files) };
+    assertAsSeen(db, contentId, about, seen);
     const key = jobKey(contentId);
     // By job type and video from the payload, not by the key alone: a job that lost its key (a newer job took it) still counts.
     const running = db.get("SELECT id, status FROM jobs WHERE type = ? AND json_extract(payload_json, '$.contentId') = ? AND status IN ('queued', 'running', 'paused') ORDER BY created_at, rowid LIMIT 1", JOB_TYPE, contentId);
@@ -104,8 +109,6 @@ export function requestProposal(db, settings, contentId, { request, attempt, see
     // Created OR started in the last hour: a job that was run again later keeps its old created_at.
     const { n } = db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = ? AND json_extract(payload_json, '$.contentId') = ? AND (created_at > ? OR started_at > ?)", JOB_TYPE, contentId, since, since);
     if (n >= MAX_PER_HOUR) throw rateLimited();
-    const about = { ...aboutNow(db, settings, contentId), told: Boolean(told && seen.reader && seen.files) };
-    assertAsSeen(db, contentId, about, seen);
     const job = enqueue(db, { type: JOB_TYPE, payload: { contentId, request, attempt, about }, idempotencyKey: key, allowRepeat: true, maxAttempts: 1 });
     return { jobId: job.id, status: job.status, alreadyRunning: false };
   });

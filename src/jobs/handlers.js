@@ -1,7 +1,8 @@
 // Job type → module function. Pipeline stages chain: script → render → QC (→ auto rules).
 import path from 'node:path';
+import { boundNow, followTakes, leftToThis } from '../content/bound-takes.js';
 import { askedCheck, assertSamePolicy } from '../content/his-words.js';
-import { enqueue } from './queue.js';
+import { HEAR_AGAIN, enqueue } from './queue.js';
 import { runResearch } from '../research/collector.js';
 import { scriptContent } from '../scripting/generate.js';
 import { canReuseRender, renderContent } from '../media/render.js';
@@ -53,7 +54,7 @@ import { canScanFaces, joinPlannedTakes, planJoins, scanTakeFaces, sweepAsrLefto
 import { holdChainStep } from '../content/record-promise.js';
 import { limitsOf, renderSettings, takePromises } from '../content/promise-limits.js';
 import { afterPlan, afterPlanChain, afterTranscribe, afterTranscribeChain, asRecordedOnError, clearAiEditWaitingReport, fileRecordingAsTake, insertAiEditWaitingReport, noteChainStopped, noteSwitchedOff, noteTranscribeFailed, pressGoesOn, renderAsRecorded, routesThroughAiEdit, SWITCHED_OFF } from '../content/recording-route.js';
-import { firstEditAhead, keepsItsAnswer, meaningForRecording, spellRecording, startRecordingEdit } from '../content/recording-start.js';
+import { EDIT_READY, editKnows, firstEditAhead, isRecordingItem, keepsItsAnswer, meaningForRecording, spellRecording, startRecordingEdit } from '../content/recording-start.js';
 import { mustNotAsk, nextReaderOf, readerOf } from '../content/words-reader.js';
 import { kaggleFor, kaggleForOwner } from '../cloud/accounts.js';
 import { fbVersionJob } from '../content/fb-version-job.js';
@@ -68,7 +69,7 @@ import { renderEditorWindowPreview } from '../content/editor-window-preview.js';
 import { renderEditorDelivery } from '../content/editor-delivery.js';
 import { runImportChecks } from '../imageposts/import-save.js';
 import { autoDraftImagePosts, makeImagePost, publishImagePostFacebook, publishImagePostInstagram, takeSendAgain } from '../imageposts/jobs.js';
-import { AppError } from '../core/errors.js';
+import { AppError, conflict } from '../core/errors.js';
 import { analyzeScreenRecording, ensureScreenAnalysis, queueScreenRerender } from '../media/screen-analyze.js';
 import { transliterateVoice, dispatchVoiceRun, pollVoiceRun } from '../cloud/voice-runs.js';
 import { fullAiNext } from '../content/full-ai.js';
@@ -289,7 +290,10 @@ export async function maybeAutoApprove({ db, settings, contentId, log }) {
 
 // quickTunnel: the temporary public link Instagram fetches carousel pictures and chosen covers through (src/publishing/quick-tunnel.js).
 export function createHandlers({ db, secrets, getSettings, quickTunnel = null, veoRuntime = null, _renderer = null, _transcribe = transcribeTakes, _join = joinPlannedTakes, _renderContent = renderContent }) {
-  /** What the AI says his sentences mean; `fresh`: his words were heard just now, so it reads their spelling first. Not asked (null: by rules) when it is Google's and he was not told so. */
+  /**
+   * What the AI says his sentences mean; `fresh`: his words were heard just now, so it reads their spelling first. Not asked (null: by rules) when it is
+   * Google's and he was not told so. `check`: asked before each request; `wrote`: told of the words a spelling put right (bound-takes.js).
+   */
   async function meaningAsTold({ settings, fresh = false, check = () => assertSamePolicy(settings, getSettings()), ...more }, ctx) {
     const read = { db, secrets, getSettings: () => settings };
     const reader = more.all ? await readerOf(read) : await nextReaderOf(read, more.contentId);
@@ -356,8 +360,10 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       enqueue(db, { type: 'takes.transcribe', payload: { contentId, auto: true, only: [filed.takeId] }, idempotencyKey: `takes.transcribe:auto:${assetId}`, maxAttempts: 1 });
       return filed;
     }),
-    'takes.transcribe': async ({ contentId, auto = false, chain = false, again = [], only = null, promises = null }, ctx) => {
+    'takes.transcribe': async ({ contentId, auto = false, chain = false, again = [], only = null, promises = null, bound = null }, ctx) => {
       const settings = getSettings(); // one reading for the checks and for what is sent
+      // A press of his is about what his page showed; what the app queued by itself, about the takes as they are now (bound-takes.js).
+      const takes = followTakes({ db, contentId, bound: auto || chain ? boundNow(db, settings, contentId) : bound, settingsNow: getSettings });
       if (auto && !routesThroughAiEdit(settings, secrets)) return { renderedAsRecorded: Boolean(renderAsRecorded(db, contentId, SWITCHED_OFF, ctx.log)) };
       if (chain && !routesThroughAiEdit(settings, secrets)) {
         noteSwitchedOff(db, settings, contentId, ctx.log);
@@ -366,7 +372,10 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       // What the page told him about each take it is about to send (stored with the take; a payload's older list too) still holds? Else nothing goes and the video waits for him.
       const held = chain ? holdChainStep(db, settings, secrets, { contentId, promises: [...new Set([...(promises ?? []), ...takePromises(db, contentId, only)])] }, ctx.log) : null;
       if (held) return held;
-      const done = await asRecordedOnError(db, contentId, auto, 'the transcription failed', ctx.log, () => _transcribe({ db, secrets, settings, contentId, again, only, log: ctx.log, heartbeat: ctx.heartbeat }))
+      const done = await asRecordedOnError(db, contentId, auto, 'the transcription failed', ctx.log, async () => {
+        if (!Array.isArray(only)) throw conflict('This was asked for in an older version of the app and does not say which files to listen to', HEAR_AGAIN);
+        return _transcribe({ db, secrets, settings, contentId, again, only, wrote: takes.wrote, log: ctx.log, heartbeat: ctx.heartbeat });
+      })
         .catch((err) => {
           // A video started from his recording says so plainly (the job keeps the details).
           if (!auto) noteTranscribeFailed(db, contentId, ctx.log, settings);
@@ -384,19 +393,27 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       // on a thread of its own, here, where waiting is possible; neither is part of the job's result.
       const heard = done.where !== 'pc'; // the small model's words are not cut on
       if (heard) ctx.log('the hearing is done, next comes the edit', { progress: { step: 'edit' } });
-      const meaning = heard ? await meaningAsTold({ settings, contentId, fresh: true }, ctx) : null;
+      // No take was left to hear, or none of them got new words: this job asks no AI about the others, and leaves an edit the AI made. A run before it
+      // that left the edit to this one did find words.
+      const nothing = !done.transcribed && !done.heardMore && !leftToThis(db, contentId);
+      if (nothing && isRecordingItem(db, contentId) && keepsItsAnswer(db, contentId) && editKnows(db, contentId, only)) {
+        if (auto) db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', EDIT_READY, contentId); // it said that the recording is being cut
+        return { ...done, editReady: true, unchanged: true };
+      }
+      const said = heard && !nothing && takes.holds() ? await meaningAsTold({ settings, contentId, fresh: true, check: takes.check, wrote: takes.wrote }, ctx) : null;
+      const meaning = takes.holds() ? said : null; // an answer about the takes as they were is no help for an edit of these
       const ahead = heard ? await firstEditAhead({ db, contentId, answer: meaning }) : null;
-      if (auto) return { ...done, ...(await asRecordedOnError(db, contentId, true, 'the next step could not start', ctx.log, async () => afterTranscribe(db, contentId, done, ctx.log, { meaning, ahead }))) };
+      if (auto) return { ...done, ...(await asRecordedOnError(db, contentId, true, 'the next step could not start', ctx.log, async () => afterTranscribe(db, contentId, done, ctx.log, { meaning, ahead, asks: !nothing && takes.holds() }))) };
       // chain: no renderAsRecorded fallback — the job fails and the user retries manually
-      return { ...done, ...afterTranscribeChain(db, contentId, done, ctx.log, { meaning, ahead }) };
+      return { ...done, ...afterTranscribeChain(db, contentId, done, ctx.log, { meaning, ahead, asks: !nothing && takes.holds() }) };
     },
     // The first edit of one video, asked for on its Edit screen (api-editor-first.js), whatever the setting says.
     'editor.first-edit': async ({ contentId, ai, asked = null }, ctx) => {
       const settings = getSettings();
       // The edit he asked the AI for is about the takes, the words and the answers of that press. When they changed, before the AI was asked or
       // meanwhile, nothing is made and he is told why: simple rules are for when no AI answers.
-      const asksAi = ai && await readerOf({ db, secrets, getSettings: () => settings }) !== 'none';
-      const check = asksAi ? askedCheck({ db, contentId, asked, settings, settingsNow: getSettings, heard: true }) : () => {};
+      // That holds as well when no AI can answer now: what he asked for is not there any more, whoever would have read it.
+      const check = ai ? askedCheck({ db, contentId, asked, settings, settingsNow: getSettings, heard: true }) : () => {};
       check();
       const answer = ai ? await meaningAsTold({ settings, contentId, check, all: true, again: true }, ctx) : null;
       check();

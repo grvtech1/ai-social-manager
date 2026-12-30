@@ -141,10 +141,10 @@ function packageToMake(db, settings, contentId, all) {
 }
 
 /** The free AI reads the words that were just heard for wrong spelling, before anything is made of them (heard-spelling.js). Never throws. */
-export async function spellRecording({ db, secrets, settings, contentId, jobId = null, check = null, log = () => {}, spell = spellTakes }) {
+export async function spellRecording({ db, secrets, settings, contentId, jobId = null, check = null, wrote = () => {}, log = () => {}, spell = spellTakes }) {
   try {
     const pkg = packageToMake(db, settings, contentId, null);
-    if (pkg) await spell({ db, secrets, settings, contentId, pkg, takes: heardTakes(db, contentId), jobId, check, log });
+    if (pkg) await spell({ db, secrets, settings, contentId, pkg, takes: heardTakes(db, contentId), jobId, check, wrote, log });
   } catch (err) {
     log(`the spelling was not read: ${truncate(String(err?.message ?? err), 200)}`, null, 'warn');
   }
@@ -185,6 +185,12 @@ export async function meaningForRecording({ db, secrets, settings, contentId, jo
 
 /** Whether the edit there was made with an answer of the free AI: without a new one it is not made again by rules. */
 export const keepsItsAnswer = (db, contentId) => currentVersion(db, contentId).package.takePlan?.by === BY_MODEL;
+
+/** Was the edit there made after the words of these takes were found? One made before does not have them. */
+export function editKnows(db, contentId, takeIds) {
+  const { created_at: made } = currentVersion(db, contentId);
+  return takesOf(db, contentId).every((t) => !takeIds?.includes(t.id) || !t.meta.heardAt || t.meta.heardAt <= made);
+}
 
 /** The first edit of every take; `answer`: what the free AI said (meaningForRecording), or null. */
 function fromAllTakes(db, contentId, pkg, { answer, ahead }) {

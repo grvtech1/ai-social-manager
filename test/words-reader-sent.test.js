@@ -31,6 +31,8 @@ test('the upload call puts it in the address; without one nothing is sent', asyn
   assert.deepEqual(paths.map(readerIn), ['here', null]);
 });
 
+const ASKS = Object.freeze({ versionId: 'v1', reader: 'google', files: [], takes: 'mark' }); // what the server says the page shows: sent back as it is
+
 test('the presses say it too', async () => {
   const seen = [];
   const api = async (method, path, body) => { seen.push(body); return {}; };
@@ -41,15 +43,19 @@ test('the presses say it too', async () => {
   await takesApi(api).hear('c', ['ast_b'], 'google');
   await takesApi(api).hear('c', []);
   await takesApi(api).hear('c', [], 'google', ['ast_b']);
+  for (const press of [() => editApi(api).hear('c', [], 'google', ['ast_b'], ASKS), () => takesApi(api).hear('c', [], 'google', ['ast_b'], ASKS), () => editApi(api).makeFirst('c', true, 'google', ['ast_b'], ASKS), () => takesApi(api).choose('c', ASKS)]) {
+    await press();
+    assert.deepEqual(seen.pop().asks, ASKS);
+  }
   assert.deepEqual(seen, [{ reader: 'google' }, { again: ['ast_b'], reader: 'none' }, { ai: true, reader: 'here' }, { ai: true, reader: 'google', takeIds: ['ast_b'] }, { again: ['ast_b'], reader: 'google' }, {}, { reader: 'google', takeIds: ['ast_b'] }]);
 });
 
 test('Find my words and Make my first edit send the reader the page was drawn with', async () => {
-  for (const [name, args] of [['find', ['cnt_1', [], 'google', ['ast_b']]], ['make', ['cnt_1', true, 'google', ['ast_a']]]]) {
+  for (const [name, args] of [['find', ['cnt_1', [], 'google', ['ast_b'], ASKS]], ['make', ['cnt_1', true, 'google', ['ast_a'], ASKS]]]) {
     const asked = [];
     const log = async (...got) => { asked.push(got); };
     const part = createUploadPart({ calls: { hear: log, makeFirst: log }, id: 'cnt_1', redraw() {}, reload: async () => {} });
-    part.page({ mode: 'waiting', kind: 'recording', raw: { takes: { takes: [], jobs: {}, reader: 'google', toHear: ['ast_b'], kaggle: false, firstEdit: { ready: false, takeIds: ['ast_a'], making: null } } } });
+    part.page({ mode: 'waiting', kind: 'recording', raw: { takes: { takes: [], jobs: {}, reader: 'google', toHear: ['ast_b'], asks: ASKS, kaggle: false, firstEdit: { ready: false, takeIds: ['ast_a'], making: null } } } });
     part.click({ target: { closest: () => ({ dataset: { [name]: '' } }) } });
     await settle();
     assert.deepEqual(asked, [args], name);
@@ -59,10 +65,10 @@ test('Find my words and Make my first edit send the reader the page was drawn wi
 test('the offer for a first edit from every take sends the reader it named, also when he takes the simple rules', async () => {
   for (const ai of [true, false]) {
     const asked = [];
-    const offer = createOffer({ state: () => ({ s: { draft: {}, raw: { editor: { firstEdit: { takes: 2, ai: 'google', takeIds: ['ast_a', 'ast_b'] } } } } }), draw() {}, signal: new AbortController().signal,
+    const offer = createOffer({ state: () => ({ s: { draft: {}, raw: { editor: { firstEdit: { takes: 2, ai: 'google', takeIds: ['ast_a', 'ast_b'], asks: ASKS } } } } }), draw() {}, signal: new AbortController().signal,
       make: { start: async (...got) => { asked.push(got); return { job: { id: 'j' } }; }, job: async () => ({ status: 'succeeded' }), done: async () => {} }, timers: { setTimeout: (go) => setTimeout(go, 0) } });
     await offer.press(ai);
-    assert.deepEqual(asked, [[ai, 'google', ['ast_a', 'ast_b']]]);
+    assert.deepEqual(asked, [[ai, 'google', ['ast_a', 'ast_b'], ASKS]]);
   }
 });
 
@@ -71,10 +77,10 @@ const row = (takes, calls = {}) => createNoWords({ calls, id: 'cnt_1', draw() {}
 
 test('"Hear it again" sends it', async () => {
   const asked = [];
-  const part = row({ reader: 'google', withoutWords: { files: 1, without: [{ id: 'ast_a', name: 'a.mp4', why: 'It has no sound.' }] } }, { hear: async (...got) => { asked.push(got); throw new Error('enough'); } });
+  const part = row({ reader: 'google', asks: ASKS, withoutWords: { files: 1, without: [{ id: 'ast_a', name: 'a.mp4', why: 'It has no sound.' }] } }, { hear: async (...got) => { asked.push(got); throw new Error('enough'); } });
   part.click({ nowords: 'again' });
   await settle();
-  assert.deepEqual(asked, [['cnt_1', ['ast_a'], 'google']]);
+  assert.deepEqual(asked, [['cnt_1', ['ast_a'], 'google', null, ASKS]]);
 });
 
 test('Edit says in one line that Google\'s AI was not asked, with the way to ask it', () => {
