@@ -8,6 +8,7 @@ import { loadList, loadOptions } from './pictures.api.js';
 import { saveDaily } from './more.api.js';
 import { createDaily, dailyView } from './daily.js';
 import { listModel, listPollMs } from './pictures.list.model.js';
+import { sayWaiting } from './pictures.waiting.js';
 import { listError, listLoading, listView } from './pictures.list.view.js';
 
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
@@ -37,6 +38,7 @@ async function mountList(view) {
     const rows = await loadList(api);
     if (!still()) return;
     shown = rows;
+    sayWaiting(rows);
     show();
     schedule(rows);
   }

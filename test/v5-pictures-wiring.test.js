@@ -29,7 +29,7 @@ test('picture posts have a tab of their own between Videos and Results: Carousel
 test('Videos has no way in to them any more, and the count on the tab is read on every screen', () => {
   assert.deepEqual(labelsFor('#/videos').names, ['recording']);
   assert.equal(labelsFor('#/pictures'), null);
-  assert.match(read('public/v5/app.js'), /onOpening: \(name\) => \{[^}]*countWaiting\(\);/);
+  assert.match(read('public/v5/app.js'), /onOpening: \(name\) => \{[^}]*askWaiting\(api\);/);
   assert.doesNotMatch(read('public/v5/features/videos/videos.route.js'), /pics-link|#\/pictures/);
 });
 

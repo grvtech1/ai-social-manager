@@ -183,7 +183,7 @@ describe('v5 Home in the browser', { skip }, () => {
       words.selectNodeContents(document.querySelector('.top .brand').lastChild);
       const of = (name, sel) => [name, box(document.querySelector(sel).getBoundingClientRect())];
       const parts = Object.fromEntries([['brand words', box(words.getBoundingClientRect())], of('mark', '.top .mark'), of('Home', '.top .home-link'), of('Videos', '.top .videos-link'), of('Carousel', '.top .pictures-link'), of('Results', '.top .results-link'), of('Settings', '.top .settings-link'), of('chip', '.top .chip.needs'), of('search', '.top .search')]);
-      return JSON.stringify({ parts, sideways: document.documentElement.scrollWidth, cut: [...document.querySelectorAll('.top .nav a')].filter((a) => a.scrollWidth > a.clientWidth).map((a) => a.textContent), chips: document.querySelectorAll('.top .chip.needs').length });
+      return JSON.stringify({ parts, sideways: document.documentElement.scrollWidth, cut: [...document.querySelectorAll('.top .nav a')].filter((a) => { const r = a.getBoundingClientRect(); const w = document.createRange(); w.selectNodeContents(a); const t = w.getBoundingClientRect(); const slant = parseFloat(getComputedStyle(a).clipPath.match(/polygon\\(([\\d.]+)px/)?.[1] ?? 0) * (1 - (t.top - r.top) / r.height); return t.left < r.left + slant - 0.3 || t.right > r.right - slant + 0.3; }).map((a) => a.textContent), chips: document.querySelectorAll('.top .chip.needs').length });
     })()`;
     for (const width of [320, 360, 375, 376, 390, 414, 430, 450, 500, 640, 700, 860, 861, 1000, 1080, 1100]) {
       await open(width, 800);
@@ -193,7 +193,7 @@ describe('v5 Home in the browser', { skip }, () => {
         document.querySelector('.top .setup-link').replaceChildren(...t.content.querySelector('.setup-link').childNodes);
         document.querySelector('#pics-n').innerHTML = '<b class="n">15</b>'; return ${MEASURE}; })`));
       assert.equal(got.chips, 1, `${width}: the needs chip is on the page (the widest case)`);
-      assert.deepEqual(got.cut, [], `${width}: no tab cuts its word`);
+      assert.deepEqual(got.cut, [], `${width}: the slanted edge of a tab cuts no word`);
       const names = Object.keys(got.parts);
       const hits = [];
       for (let i = 0; i < names.length; i += 1) {
