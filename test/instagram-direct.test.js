@@ -202,6 +202,22 @@ test('Facebook was disconnected after the Reel went out: the check finds it with
   assert.equal(postRow(ctx.db, ctx.postId).remote_id, 'ig-media-1');
 });
 
+test('NEVER twice: the app stopped right after the Reel went out: a new run, or the check, only records it', async () => {
+  const live = { containerId: 'c4', route: 'direct', uploaded: true, createdAt: new Date().toISOString(), sendingAt: new Date().toISOString(), mediaId: 'fb-media-1' };
+  const again = await directPost('direct-stopped-run');
+  saveRaw(again.db, again.postId, JSON.stringify(live));
+  assert.equal((await publishNow(again)).result.state, 'published');
+  assert.deepEqual([publishes(), named('fb.create').length, meta.uploads.length, again.tunnel.opened], [0, 0, 0, 0]);
+  assert.equal(postRow(again.db, again.postId).remote_id, 'ig-media-1');
+
+  const checked = await directPost('direct-stopped-check');
+  saveRaw(checked.db, checked.postId, JSON.stringify(live));
+  checked.db.run("UPDATE posts SET state = 'needs_reconciliation' WHERE id = ?", checked.postId);
+  assert.equal((await reconcile(checked)).state, 'published');
+  assert.equal(postRow(checked.db, checked.postId).remote_id, 'ig-media-1');
+  assert.equal(publishes(), 0);
+});
+
 test('an earlier direct upload is asked about on its own host before a changed cover is sent', async () => {
   const ctx = await directPost('direct-earlier');
   meta.fb.published = true;
