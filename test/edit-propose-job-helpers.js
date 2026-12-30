@@ -68,6 +68,13 @@ export function failingAi(error) {
   return { call: async (args) => { calls.push(args); throw error; }, calls };
 }
 
+/** What the page says of the edit it shows, read from the tables: a draft that was never opened begins with number 0. */
+export function shown(f) {
+  const { v } = f.db.get('SELECT current_version_id AS v FROM content_items WHERE id = ?', f.contentId);
+  const draft = f.db.get('SELECT base_version_id, rev FROM edit_drafts WHERE content_id = ?', f.contentId);
+  return { baseVersionId: draft?.base_version_id ?? v, draftRev: draft?.rev ?? 0 };
+}
+
 /** The arguments of a propose job for fixture `f`. */
 export const runArgs = (f, ai, extra = {}) => ({ db: f.db, secrets: f.secrets, settings: settingsFor(f.db), contentId: f.contentId, about: { ...aboutNow(f.db, extra.settings ?? settingsFor(f.db), f.contentId), told: true }, request: 'cut the slips in point 2 and fix caption spelling', jobId: 'job_test', aiCall: ai.call, ...extra });
 

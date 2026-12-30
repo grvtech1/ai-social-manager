@@ -69,7 +69,7 @@ export function createPlanActions({ id, calls, load, setUi, focus, reveal = () =
 
   function ask(kind, extra = {}) {
     if (busy()) return;
-    setUi({ ask: Object.freeze({ kind, versionId: model().versionId, busy: false, ...extra }), said: null });
+    setUi({ ask: Object.freeze({ kind, versionId: model().versionId, asks: model().asks, busy: false, ...extra }), said: null });
     focus('ask-no');
   }
   function cancel() {
@@ -97,7 +97,7 @@ export function createPlanActions({ id, calls, load, setUi, focus, reveal = () =
     if (open.kind === 'split' && !open.at) return; // no word pressed yet
     setUi({ ask: Object.freeze({ ...open, busy: true }) });
     if (open.kind === 'approve') await write(() => calls.approve(id, open.versionId), approved);
-    else if (open.kind === 'again') await write(() => calls.make(id, open.versionId), changed(''));
+    else if (open.kind === 'again') await write(() => calls.make(id, open.versionId, open.asks), changed(''));
     else {
       const [send, words] = sceneChange(open);
       const done = await write(send, changed(words));
@@ -168,7 +168,7 @@ export function createPlanActions({ id, calls, load, setUi, focus, reveal = () =
     const now = model()?.button;
     if (plan === 'approve') { if (now?.on && !now.go && get().ui.ask?.kind !== 'approve' && !unsaved()) ask('approve'); }
     else if (plan === 'ask-again') ask('again');
-    else if (plan === 'make') { if (now?.on) write(() => calls.make(id, model().versionId), changed('')); }
+    else if (plan === 'make') { if (now?.on) write(() => calls.make(id, model().versionId, model().asks), changed('')); }
     else if (plan === 'looked') write(() => calls.looked(asset), changed('')).then((done) => { if (done) focus('main'); });
   }
 

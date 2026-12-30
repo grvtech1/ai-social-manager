@@ -17,7 +17,7 @@ const render = (f, timings) => f.db.run("INSERT INTO renders (id, content_id, ve
 test('every field comes from the database: who made the version, the AI route, takes with measured words, cues, duration, caption source', () => {
   const f = jobFixture();
   const ctx = ctxOf(f);
-  assert.deepEqual(Object.keys(ctx).sort(), ['aiMode', 'captionSource', 'createdBy', 'cues', 'durationS', 'imported', 'pointOrderFixed', 'spoken', 'takes']);
+  assert.deepEqual(Object.keys(ctx).sort(), ['aiMode', 'captionSource', 'createdBy', 'cues', 'durationS', 'heard', 'imported', 'pointOrderFixed', 'spoken', 'takes']);
   assert.equal(ctx.spoken, false, 'the video began with a script');
   assert.equal(ctx.createdBy, 'owner');
   assert.equal(ctx.aiMode, 'free');

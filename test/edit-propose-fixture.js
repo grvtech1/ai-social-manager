@@ -65,3 +65,13 @@ export function seeded(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+/** `n` kept sentences and the take that says them: what he said, word by word. */
+export function keptLines(n, text = 'a line') {
+  const parts = text.split(' ');
+  const at = (i, k) => Math.round((i * 2 + k * 0.4) * 10) / 10;
+  return {
+    lines: Array.from({ length: n }, (_, i) => ({ id: `x${i}`, sceneId: 'hook', text, status: 'kept', takeId: TAKE_ID, start: at(i, 0), end: at(i, parts.length), why: 'x' })),
+    takes: { [TAKE_ID]: { words: Array.from({ length: n }, (_, i) => parts.map((word, k) => ({ text: word, start: at(i, k), end: at(i, k + 1) }))).flat(), limitS: n * 2 } },
+  };
+}

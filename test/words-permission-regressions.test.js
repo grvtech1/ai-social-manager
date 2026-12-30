@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { z } from 'zod';
-import { CTX, GOOGLE, KEYS, SECOND, call, edited, freeOnly, hostsOf, job, kept, newVersion, otherOrigin, queued, sentBy, stockJob, stockRoute, video, withSuggestions, words } from './words-permission-helpers.js';
+import { CTX, GOOGLE, KEYS, SECOND, WISH, busy, call, edited, freeOnly, hostsOf, job, kept, newVersion, otherOrigin, page, press, pressed, queued, refused, sentBy, stockJob, stockRoute, video, waiting, withSuggestions, words } from './words-permission-helpers.js';
 import { HERE, addFile, filmed } from './heard-here-helpers.js';
 import { settingsFor } from './helpers.js';
 import { fakeSecrets, jobFixture } from './edit-propose-job-helpers.js';
@@ -17,9 +17,10 @@ import { createRouter } from '../src/web/http.js';
 import { registerTakes } from '../src/web/api-takes.js';
 import { askOneLeg, structuredCall } from '../src/ai/llm.js';
 import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
-import { saidPackage } from '../src/content/his-words.js';
+import * as his from '../src/content/his-words.js';
 import { keepReader } from '../src/content/words-reader.js';
 import { addVersion, createContentItem, currentVersion } from '../src/content/store.js';
+import { aboutNow } from '../src/content/edit-propose/job.js';
 import { proposeEdits } from '../src/content/edit-propose/propose.js';
 import { comparePlanFor, startCompare } from '../src/jobs/compare-job.js';
 import { regenerateScene } from '../src/scripting/variants.js';
@@ -35,19 +36,12 @@ import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
 import { newId, nowIso, parseJson } from '../src/core/util.js';
 
-const WISH = 'make the middle part more exciting';
 const url = (v, rest) => `/api/content/${v.contentId}/${rest}`;
-/** He opens "Ask for changes" and presses it: the body is what that page sends (it names the files it was given). */
-async function pressAsk(v, page = null) {
-  const { reader, files } = page ?? (await call(v, 'GET', url(v, 'editor/proposal'))).data;
-  return call(v, 'POST', url(v, 'editor/propose'), { request: WISH, reader, ...(files ? { files } : {}) });
-}
+const [PROPOSE, CHAT, PLAN] = ['content.edit_propose', 'content.edit_chat', 'content.storyboard'];
+const pressAsk = (v, shown = null) => press(v, PROPOSE, { shown });
 const ask = (v, more = {}) => ({ db: v.db, secrets: KEYS, settings: freeOnly(v.settings), task: 'storyboard', system: 's', user: 'dukaan', schema: z.object({}), schemaName: 'made-up', contentId: v.contentId, ...more });
-const suggestionsOf = (v) => v.db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'content.edit_propose'").n;
+const suggestionsOf = (v) => waiting(v, PROPOSE);
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-const busy = () => json(503, { error: { message: 'busy' } });
-/** Nothing went out, and the reason is the app's own refusal. */
-const refused = ({ sent, error }, code) => assert.deepEqual([sent, error?.code], [[], code]);
 
 /* 1. A press that waits, and a later no */
 
@@ -55,7 +49,7 @@ test('1. "simple rules" said after the press: the suggestion that waits sends no
   const v = withSuggestions(await edited(t, 'none', 'none'));
   assert.equal((await pressAsk(v)).status, 202);
   keepReader(v.db, v.contentId, 'rules');
-  refused(await queued(t, v, 'content.edit_propose'), 'words_not_told');
+  refused(await queued(t, v, 'content.edit_propose'), 'suggest_files_changed', /your answer about who reads them, changed/);
 });
 
 /* 2. A press is about one edit, one reader and the files on the page */
@@ -74,22 +68,22 @@ test('2. the draft or the version changed after the press: the suggestion that w
 
 test('2. a file added after the page was opened: the press on that page is refused, and nothing is queued', async (t) => {
   const v = withSuggestions(await edited(t, 'none', 'none'));
-  const page = (await call(v, 'GET', url(v, 'editor/proposal'))).data;
+  const shown = await page(v, PROPOSE);
   addFile(v, 'new.mp4', { transcript: words('nayi baat jo page par nahi thi') });
-  const { status } = await pressAsk(v, page);
+  const { status } = await pressAsk(v, shown);
   assert.deepEqual([status, suggestionsOf(v)], [409, 0]);
 });
 
 test('2. he asked while his words stayed on this PC, then Google was set: nothing goes to Google', async (t) => {
   const v = withSuggestions(await edited(t, 'google', 'google'), 'local');
-  assert.equal((await pressAsk(v, { reader: 'here', files: (await call(v, 'GET', url(v, 'editor/proposal'))).data.files })).status, 202);
+  assert.equal((await pressAsk(v, { ...await page(v, PROPOSE), reader: 'here' })).status, 202);
   withSuggestions(v, 'free');
   refused(await queued(t, v, 'content.edit_propose'), 'reader_changed');
 });
 
 test('2. the chat hands its request to the suggestions only for the edit he asked it about', async (t) => {
   const v = withSuggestions(await edited(t, 'google', 'google'));
-  assert.equal((await call(v, 'POST', url(v, 'chat'), { text: WISH })).status, 202);
+  assert.equal((await press(v, CHAT)).status, 202);
   newVersion(v, (pkg) => ({ ...pkg, cover: { text: 'Another cover' } }));
   const chat = await queued(t, v, 'content.edit_chat');
   assert.equal(suggestionsOf(v), 0, 'no suggestion is queued');
@@ -100,7 +94,7 @@ test('2. the chat asked with the AI on this PC does not go to Google when that s
   for (const proposals of [true, false]) {
     const v = withSuggestions(await edited(t, 'google', 'google'), 'local');
     v.settings = { ...v.settings, aiEdit: { ...v.settings.aiEdit, proposals } };
-    assert.equal((await call(v, 'POST', url(v, 'chat'), { text: WISH })).status, 202);
+    assert.equal((await press(v, CHAT)).status, 202);
     v.settings = { ...v.settings, aiEdit: { ...v.settings.aiEdit, ai: 'free' } };
     const chat = await queued(t, v, 'content.edit_chat');
     assert.equal(suggestionsOf(v), 0, 'no suggestion is queued');
@@ -117,8 +111,7 @@ async function bodies(t, v) {
   assert.equal((await pressAsk(v)).status, 202);
   out.push(...(await queued(t, v, 'content.edit_propose')).sent);
   v.settings = { ...v.settings, aiEdit: { ...v.settings.aiEdit, proposals: false } };
-  const { id: versionId } = currentVersion(v.db, v.contentId);
-  for (const [type, more] of [['content.edit_chat', { text: WISH }], ['content.storyboard', {}]]) out.push(...(await job(t, v, type, { versionId, ...more })).sent);
+  for (const type of [CHAT, PLAN]) out.push(...(await pressed(t, v, type)).sent);
   return out;
 }
 
@@ -130,7 +123,7 @@ test('3. words trimmed off a sentence in Edit are in no request', async (t) => {
   const { project } = commandEditorDraft(v.db, v.contentId, getEditorDraft(v.db, v.contentId).rev, { type: 'trim.atWord', sceneIndex: pkg.scenes.findIndex((s) => s.id === point.sceneId), wordIndex: at + 1, side: 'start' });
   assert.equal(project.package.takePlan.takeExcludes.length, 1, 'the trim is in the edit');
   // The chat, the picture plan and a Riso reel are asked about this copy (they wait until his takes are joined again after a trim).
-  const told = saidPackage(v.db, v.contentId, project.package).scenes.map((s) => s.narration).join(' ');
+  const told = his.saidPackage(v.db, v.contentId, project.package).scenes.map((s) => s.narration).join(' ');
   assert.deepEqual([/kisi ko mat batana/.test(told), /secret|bhaav/.test(told)], [true, false]);
   withSuggestions(v);
   assert.equal((await pressAsk(v)).status, 202);
@@ -162,12 +155,8 @@ test('3. a video from a script with a filmed take: cut, trimmed and left-out wor
   assert.ok(sent.every((s) => /so today we look/.test(s.body)));
   assert.deepEqual(sent.filter((s) => /matlab/.test(s.body)), []);
 });
-/** What a press would keep for the job now (an older app keeps the ids of the takes). */
-function aboutOf(f) {
-  const { baseVersionId, rev: draftRev } = getEditorDraft(f.db, f.contentId);
-  const [{ id, meta_json: meta }] = f.db.all("SELECT id, meta_json FROM assets WHERE content_id = ? AND kind = 'take_video'", f.contentId);
-  return { about: { baseVersionId, draftRev, reader: 'google', files: [{ id, rev: parseJson(meta).toldRev ?? 0 }], told: true }, toldNow: [id] };
-}
+/** What a press on that page keeps for the job. */
+const aboutOf = (f) => ({ about: { ...aboutNow(f.db, freeOnly(settingsFor(f.db)), f.contentId), told: true } });
 
 /* 4. The offer of a first edit is about the takes it named */
 
@@ -221,11 +210,10 @@ test('6. a video from a script gets his recording while the AI is asked: no othe
 });
 
 test('6. the edit changed while the first model is busy: the plan and the chat ask no other model about the old one', async (t) => {
-  for (const [type, more] of [['content.storyboard', {}], ['content.edit_chat', { text: WISH }]]) {
+  for (const type of [PLAN, CHAT]) {
     const v = await edited(t, 'google', 'google');
     v.settings = freeOnly(v.settings);
-    const { id: versionId } = currentVersion(v.db, v.contentId);
-    const { sent, error } = await job(t, v, type, { versionId, ...more }, v.settings, (n) => { if (n === 1) newVersion(v, (pkg) => ({ ...pkg, cover: { text: 'Another cover' } })); return busy(); });
+    const { sent, error } = await pressed(t, v, type, { answer: (n) => { if (n === 1) newVersion(v, (pkg) => ({ ...pkg, cover: { text: 'Another cover' } })); return busy(); } });
     assert.deepEqual([sent.map((s) => s.host), error?.code], [[GOOGLE], 'conflict'], type);
   }
 });
@@ -345,7 +333,8 @@ async function risoButton(t) {
   const reels = path.join(v.work, 'reels');
   fs.mkdirSync(reels);
   const settings = freeOnly(settingsFor(v.db));
-  const run = (answer) => sentBy(t, () => risoFromContentJob({ stepId: step.id }, { db: v.db, secrets: KEYS, getSettings: () => settings, log: CTX.log, signal: null }, { _reelsRoot: reels, _risoWorkDir: risoWorkDir }), answer);
+  const asked = his.askedNow?.(v.db, settings, v.contentId); // what its press keeps
+  const run = (answer) => sentBy(t, () => risoFromContentJob({ stepId: step.id, asked }, { db: v.db, secrets: KEYS, getSettings: () => settings, log: CTX.log, signal: null }, { _reelsRoot: reels, _risoWorkDir: risoWorkDir }), answer);
   return { ...v, reels, settings, run };
 }
 
@@ -407,7 +396,7 @@ for (const [what, ranges] of [['a whole take he left out', [{ from: 0, to: 86_40
     const v = video('google', 'google');
     v.settings = freeOnly(v.settings);
     mark(v, v.ids[1], ranges);
-    sentWithoutSecret(await job(t, v, 'editor.first-edit', { ai: true }));
+    sentWithoutSecret(await pressed(t, v, 'editor.first-edit'));
   });
 
   test(`10. ${what} is not in the question about the spelling`, async (t) => {
@@ -421,7 +410,7 @@ for (const [what, ranges] of [['a whole take he left out', [{ from: 0, to: 86_40
 test('10. he marks a part "do not use" while the first model is busy: no backup model gets the words', async (t) => {
   const v = video('google', 'google');
   v.settings = freeOnly(v.settings);
-  const { sent } = await job(t, v, 'editor.first-edit', { ai: true }, v.settings, (n) => { if (n === 1) mark(v, v.ids[1], [{ from: 0, to: 3.2 }]); return busy(); });
+  const { sent } = await pressed(t, v, 'editor.first-edit', { answer: (n) => { if (n === 1) mark(v, v.ids[1], [{ from: 0, to: 3.2 }]); return busy(); } });
   assert.equal(sent.length, 1);
 });
 
@@ -437,7 +426,7 @@ test('10. the older engine (point by point) asks no AI about his recording and k
   withoutSecret(v);
   const { sent, error } = await job(t, v, 'takes.plan');
   assert.deepEqual([sent, error], [[], null]);
-  const chat = await job(t, v, 'content.edit_chat', { versionId: currentVersion(v.db, v.contentId).id, text: 'make it more fun please' });
+  const chat = await pressed(t, v, CHAT);
   assert.equal(hostsOf(chat.sent).join(), GOOGLE);
   for (const { body } of chat.sent) assert.doesNotMatch(body, SECRET);
 });
@@ -445,12 +434,10 @@ test('10. the older engine (point by point) asks no AI about his recording and k
 test('10. a recording that was planned point by point before: which sentences are left out is not known, so nothing is sent', async (t) => {
   const v = withSuggestions(await edited(t, 'google', 'google'));
   newVersion(v, (pkg) => ({ ...pkg, takePlan: { madeAt: pkg.takePlan.madeAt, by: 'machine', points: pkg.scenes.map((s) => ({ sceneId: s.id, takeId: v.ids[0], start: 0, end: 3, score: 1, why: 'made up', added: [], drop: [], alternatives: [] })) } }));
-  const versionId = currentVersion(v.db, v.contentId).id;
-  assert.equal((await pressAsk(v)).status, 202);
-  refused(await queued(t, v, 'content.edit_propose'), 'words_unsure');
-  const settings = { ...v.settings, aiEdit: { ...v.settings.aiEdit, proposals: false } };
-  refused(await job(t, v, 'content.edit_chat', { versionId, text: 'make it more fun please' }, settings), 'words_unsure');
-  assert.deepEqual((await job(t, v, 'content.storyboard', { versionId }, settings)).sent, []);
+  refused(await pressed(t, v, PROPOSE), 'words_unsure');
+  v.settings = { ...v.settings, aiEdit: { ...v.settings.aiEdit, proposals: false } };
+  refused(await pressed(t, v, CHAT), 'words_unsure');
+  assert.deepEqual((await pressed(t, v, PLAN)).sent, []);
 });
 
 test('10. no search for stock clips is made of his recording: not by the job, not by the button, not by the box that opens filled in', async (t) => {

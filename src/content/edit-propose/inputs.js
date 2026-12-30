@@ -3,7 +3,7 @@
 // travel. Free text (script, words, captions, request) goes through `scrub`. There is no image input of any kind.
 import { invalid } from '../../core/errors.js';
 import { RECORDING_LIMITS, isRecordingOrigin } from '../edit-project.js';
-import { narrationOf, sureSpeech } from '../said-words.js';
+import { narrationOf, scriptSays, sureSpeech } from '../said-words.js';
 import { aliasOf, aliasesFor } from './aliases.js';
 import { MAX_CUES, MAX_LINES, MAX_POINTS, MAX_WORDS, REQUEST_MAX, REQUEST_MIN, movesAllowed, refusalFor } from './policy.js';
 import { scrub } from './text.js';
@@ -114,8 +114,11 @@ export function buildInputs(project, ctx, request) {
   const aliases = aliasesFor(project, takes.map((t) => t.id));
   const cues = shownCues(ctx);
   const said = sureSpeech(pkg, isObject(ctx?.takes) ? ctx.takes : {}, { spoken });
-  // A caption of an older render, or typed by hand, may still show what he took out: it is told only when the video says it.
-  const shows = (c) => !said || said.shows(c.text) || (said.untouched && ctx.captionSource !== 'stale-render') || Boolean(said.lines?.find((l) => l.id === c.lineId)?.whole);
+  // A caption (of an older render, typed by hand) may still show what he took out, or words that were written anew since. With words of his in the
+  // video it is told only when the video says it now: as his takes do, or, without a plan of them, as the script does. One he typed for a sentence
+  // (`lineId`) ends with the text it was made for (caption-lines.js), so it is told while his take still says that text.
+  const says = said?.shows ?? (ctx?.heard === true ? scriptSays(pkg) : () => true);
+  const shows = (c) => says(c.text) || Boolean(said?.lines?.find((l) => l.id === c.lineId)?.same);
   const wordsOf = (t) => t.words.flatMap((w, i) => (said?.keeps(t.id, i) ? [{ i, text: scrub(w.text, WORD_MAX), start: round2(w.start), end: round2(w.end) }] : [])); // each keeps its own number
   return deepFreeze({
     request: text,

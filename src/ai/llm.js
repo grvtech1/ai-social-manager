@@ -4,9 +4,9 @@ import { localAiOrigin, localStructured } from './local.js';
 import { openaiCompatibleStructured } from './openai-compatible.js';
 import { GEMINI_OPENAI_BASE } from './models.js';
 import { assertBudget, estimateTokens, llmCost, llmRates, recordCost } from '../core/costs.js';
-import { getOps } from '../core/settings.js';
+import { getOps, getSettings } from '../core/settings.js';
 import { AppError, MissingRequirementError, conflict } from '../core/errors.js';
-import { settingsForHisWords } from '../content/his-words.js';
+import { assertSamePolicy, settingsForHisWords } from '../content/his-words.js';
 import { canonicalJson, nowIso, sha256 } from '../core/util.js';
 import { checkBaseUrlChange } from '../core/local-tools.js';
 import { recordProviderHealth } from './provider-health.js';
@@ -218,11 +218,16 @@ async function orItsReason(work) {
   try { return await work; } catch (err) { throw err instanceof Stopped ? err.cause : err; }
 }
 
-/** What runs right before EVERY request of a call, a backup model's and a second try too: the caller's own `check`, and his answer about his words as it is now. */
+/**
+ * What runs right before EVERY request of a call, a backup model's and a second try too: the caller's own `check`, and his answer about his words
+ * and what Settings says of the free AI, both as they are now.
+ */
 function guardOf({ db, asked, settings, task, contentId, toldNow, check }) {
+  const before = settings === asked ? null : getSettings(db); // null: none of his words, or they stay on this PC
   return () => {
     try {
       check?.();
+      if (before) assertSamePolicy(before, getSettings(db));
       const now = settingsForHisWords({ db, settings: asked, task, contentId, toldNow });
       if (settings === asked && now !== asked) throw conflict('This video got a recording while the AI was asked. Ask again.');
     } catch (err) { throw new Stopped(err); }
@@ -653,6 +658,7 @@ async function askAi({ db, secrets, settings: asked, task, system, user, schema,
  * Throws the leg's error, or ai_leg_busy when its circuit is open (a compare shows that as "busy", not a loss).
  */
 export async function askOneLeg(providerId, { db, secrets, settings: asked, task, system, user, schema, schemaName, jobId = null, contentId = null, privacyClass = null, now = Date.now, operation = null }) {
+  if (asked.ai.provider === 'local') throw new AppError('ai_leg_unavailable', 'Settings says that the AI on this PC does all the work: no other AI is asked', { status: 412 });
   const settings = settingsForHisWords({ db, settings: asked, task, contentId }); // his own words: Google's free AI alone, or nobody
   assertNoFeedbackText(system, user);
   const cls = resolvePrivacyClass({ task, privacyClass, system, user });

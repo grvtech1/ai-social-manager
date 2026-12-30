@@ -6,9 +6,8 @@ import { inner, phrase, proposed, respell } from '../edit/heard-finish.js';
 import { sentencesFromWords } from '../edit/transcript-sentences.js';
 import { savedTranscript, parseTranscript } from '../media/transcript.js';
 import { parseJson } from '../core/util.js';
-import { sameTakesCheck } from './his-words.js';
+import { markedWords, sameTakesCheck } from './his-words.js';
 import { typedFor } from './recording-origin.js';
-import { isMarked } from './said-words.js';
 import { putBack } from './word-fixes.js';
 import { wordsOf } from '../edit/respelled.js';
 
@@ -16,7 +15,7 @@ import { wordsOf } from '../edit/respelled.js';
  * The sentences of one take: [{ take (its number), from (its first word), text }]; one whose text is not word for word its words is left out, and
  * so is one with a word in a part he marked "do not use" (`marked`).
  */
-const sentencesOf = (words, take, marked) => sentencesFromWords(words).filter((s) => !s.unheard && !words.slice(s.firstWord, s.lastWord + 1).some((w) => isMarked(w, marked)) && wordsOf(s.text).length === s.lastWord - s.firstWord + 1)
+const sentencesOf = (words, take, isOut) => sentencesFromWords(words).filter((s) => !s.unheard && !words.slice(s.firstWord, s.lastWord + 1).some((_w, i) => isOut(s.firstWord + i)) && wordsOf(s.text).length === s.lastWord - s.firstWord + 1)
   .map((s) => ({ take, from: s.firstWord, text: s.text }));
 
 /** The words with the checked proposals in them. take, ask: [{ first, last, right }] by the numbers of the words. */
@@ -39,13 +38,14 @@ function save(db, take, heard, proposals) {
 const heardWords = (take) => (parseJson(take.meta_json, null)?.transcript?.method === 'asr' ? savedTranscript(take)?.words : null);
 
 /** Asks about the takes ([asset rows with heard words]) and writes what stands: { taken, asked }. Never throws. */
-export async function spellTakes({ db, secrets, settings, contentId, pkg, takes, jobId = null, log = () => {}, ask = askSpelling }) {
+export async function spellTakes({ db, secrets, settings, contentId, pkg, takes, jobId = null, check = null, log = () => {}, ask = askSpelling }) {
   try {
     const heard = takes.map((take) => ({ take, words: heardWords(take) })).filter(({ words }) => words?.length);
-    const sentences = heard.flatMap(({ take, words }, i) => sentencesOf(words, i, parseJson(take.meta_json, {}).exclude));
+    const sentences = heard.flatMap(({ take, words }, i) => sentencesOf(words, i, markedWords(parseJson(take.meta_json, {}))));
     if (!sentences.length) return { taken: 0, asked: 0 };
     const typed = typedFor(pkg);
-    const answer = await ask({ db, secrets, settings, contentId, jobId, sentences: sentences.map((s) => s.text), typed, check: sameTakesCheck(db, contentId), log });
+    const sameTakes = sameTakesCheck(db, contentId);
+    const answer = await ask({ db, secrets, settings, contentId, jobId, sentences: sentences.map((s) => s.text), typed, check: () => { check?.(); sameTakes(); }, log });
     if (!answer) return { taken: 0, asked: 0 };
     const stays = new Set(putBack(db, contentId));
     const here = (list, i) => list.flatMap((f) => {

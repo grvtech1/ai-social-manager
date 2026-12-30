@@ -171,7 +171,7 @@ export function planOf(answer) {
   const toolsOn = (OPEN.has(state) || state === 'approved') && !readOnly && !video.working && !video.locked && !notAi;
   return Object.freeze({
     approvedOn: state === 'approved' ? dayText(answer.storyboard?.approvedAt) : '',
-    state, versionId: answer.versionId ?? null, readOnly, note, warn: warnOf(answer), summary: state === 'none' ? '' : summary, scenes,
+    state, versionId: answer.versionId ?? null, asks: answer.asks ?? null, readOnly, note, warn: warnOf(answer), summary: state === 'none' ? '' : summary, scenes,
     first: state === 'none' ? null : firstOf(answer, scenes), button, start,
     ask: button.on && !button.go && OPEN.has(state) ? askOf(start) : null,
     tools: Object.freeze({ on: toolsOn, why: toolsOn ? '' : notAi ? PLAN.tools.notAi : readOnly ? PLAN.note.phone : PLAN.tools.off }),

@@ -27,12 +27,15 @@ export function video(...told) {
   return v;
 }
 
-export const handlersOf = (v, settings = v.settings) => createHandlers({ db: v.db, secrets: KEYS, getSettings: () => settings, _transcribe: async () => ({ where: 'kaggle', takes: 2 }) });
-export const CTX = { log: () => {}, heartbeat: () => {}, signal: null, job: { id: 'job_t' } };
+/** The jobs as the app runs them; without `settings` they read what the video's settings are at each moment (v.settings). */
+export const handlersOf = (v, settings = null) => createHandlers({ db: v.db, secrets: KEYS, getSettings: () => settings ?? v.settings, _transcribe: async () => ({ where: 'kaggle', takes: 2 }) });
+const lines = [];
+export const CTX = { log: (text) => { lines.push(text); }, heartbeat: () => {}, signal: null, job: { id: 'job_t' } };
 
-/** What went out while `work` ran: [{ host, query, body }]. `answer(n)` may give the nth answer, or do something at that moment; else a 400. */
+/** What went out while `work` ran: [{ host, query, body }], and what the job wrote in its log. `answer(n)` may give the nth answer, or do something at that moment; else a 400. */
 export async function sentBy(t, work, answer = () => null) {
   const sent = [];
+  lines.length = 0;
   const net = t.mock.method(globalThis, 'fetch', async (url, init) => {
     const at = new URL(String(url));
     sent.push({ host: at.host, query: at.searchParams.get('query'), body: String(init?.body ?? '') });
@@ -41,9 +44,9 @@ export async function sentBy(t, work, answer = () => null) {
   let error = null;
   let result = null;
   try { result = await work(); } catch (err) { error = err; } finally { net.mock.restore(); }
-  return { sent, error, result };
+  return { sent, error, result, log: [...lines] };
 }
-export const job = (t, v, type, payload = {}, settings = v.settings, answer = undefined) => sentBy(t, () => handlersOf(v, settings)[type]({ contentId: v.contentId, ...payload }, CTX), answer);
+export const job = (t, v, type, payload = {}, settings = null, answer = undefined) => sentBy(t, () => handlersOf(v, settings)[type]({ contentId: v.contentId, ...payload }, CTX), answer);
 
 export async function call(v, method, url, body) {
   const router = createRouter();
@@ -57,12 +60,46 @@ export async function call(v, method, url, body) {
   return reply;
 }
 
-/** The newest job of a type, run by the app's own handler with exactly what its press queued. */
-export function queued(t, v, type, settings = v.settings, answer = undefined) {
-  const row = v.db.get('SELECT payload_json FROM jobs WHERE type = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', type);
-  assert.ok(row, `a ${type} job is queued`);
+/** The newest job of a type, run by the app's own handler with exactly what its press queued. `again`: it is run once more (a retry). */
+export function queued(t, v, type, settings = null, answer = undefined, { again = false } = {}) {
+  const row = v.db.get('SELECT id, status, payload_json FROM jobs WHERE type = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', type);
+  assert.ok(row && (again || row.status === 'queued'), `a ${type} job is queued`);
+  v.db.run("UPDATE jobs SET status = 'succeeded' WHERE id = ?", row.id); // the next press queues a new one
   return sentBy(t, () => handlersOf(v, settings)[type](parseJson(row.payload_json), CTX), answer);
 }
+export const waiting = (v, type) => v.db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = ? AND status = 'queued'", type).n;
+
+export const WISH = 'make the middle part more exciting';
+/** The buttons that may end in a question to an AI: the page each is on, and what that page sends of what it showed. */
+const PRESS = {
+  'content.edit_propose': ['editor/proposal', 'editor/propose', ({ reader, files, draft }, { text }) => ({ request: text, reader, files, ...draft })],
+  'content.edit_chat': ['storyboard', 'chat', ({ asks }, { text }) => ({ text, ...(asks ? { asks } : {}) })],
+  'content.storyboard': ['storyboard', 'storyboard', ({ versionId, asks }) => ({ versionId, ...(asks ? { asks } : {}) })],
+  'editor.first-edit': ['takes', 'editor/first/make', ({ firstEdit }) => ({ ai: true, reader: 'google', takeIds: firstEdit.takeIds })],
+  'takes.transcribe': ['takes', 'takes/transcribe', ({ toHear }) => ({ reader: 'google', ...(toHear ? { takeIds: toHear } : {}) })],
+};
+/** What he sees when he opens the page of that button. */
+export const page = async (v, type) => (await call(v, 'GET', `/api/content/${v.contentId}/${PRESS[type][0]}`)).data;
+/** He presses it, on the page as it was when he opened it (`shown`), else as it is now. */
+export async function press(v, type, { shown = null, text = WISH } = {}) {
+  const [, route, body] = PRESS[type];
+  return call(v, 'POST', `/api/content/${v.contentId}/${route}`, body(shown ?? await page(v, type), { text }));
+}
+/** He presses it on the page as it is now, and its job runs at once. */
+export async function pressed(t, v, type, { text = WISH, answer = undefined } = {}) {
+  const { status, error } = await press(v, type, { text });
+  assert.equal(status, 202, JSON.stringify(error));
+  return queued(t, v, type, null, answer);
+}
+
+/** An answer of Google's free AI, as it comes over the network. */
+export const reply = (content) => new Response(JSON.stringify({ model: 'gemini-test', choices: [{ message: { content: JSON.stringify(content) } }], usage: { prompt_tokens: 1, completion_tokens: 1 } }), { status: 200, headers: { 'content-type': 'application/json' } });
+export const busy = () => new Response('{"error":{"message":"busy"}}', { status: 503, headers: { 'content-type': 'application/json' } });
+/** Nothing went out, and the reason is the app's own refusal. */
+export const refused = ({ sent, error }, code, says = null) => {
+  assert.deepEqual([sent, error?.code], [[], code]);
+  if (says) assert.match(error.message, says);
+};
 
 export const kept = (v) => v.ids.map((id) => parseJson(v.db.get('SELECT meta_json FROM assets WHERE id = ?', id).meta_json).toldReader);
 export const label = (v, id, reader) => v.db.run('UPDATE assets SET meta_json = json_set(meta_json, \'$.toldReader\', ?) WHERE id = ?', reader, id);

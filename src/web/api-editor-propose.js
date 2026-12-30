@@ -9,6 +9,8 @@ import { REFUSAL, refusalFor } from '../content/edit-propose/policy.js';
 import { acceptBody, acceptProposal, proposalView, skipBody, skipProposal } from '../content/edit-propose/accept.js';
 import { assertEnabled, parseBody, proposeBody, requestProposal } from '../content/edit-propose/job.js';
 import { heardFiles, readerNow } from '../content/his-words.js';
+import { draftAsIs } from '../content/edit-drafts.js';
+import { currentVersion } from '../content/store.js';
 import { forScreen } from '../content/caption-anchor-context.js';
 
 const BODY_LIMIT = 8192;
@@ -31,15 +33,16 @@ export function registerEditorPropose(router, { db, secrets, getSettings }) {
   // Ask: queues one job (a running one is handed back; at most 20 an hour). Answers 202 { jobId, status, alreadyRunning }.
   router.post(`${base}/propose`, async (req, res, { id }) => {
     assertEnabled(getSettings());
-    const body = parseBody(proposeBody, await readJson(req, BODY_LIMIT));
-    ok(res, requestProposal(db, getSettings(), id, body), 202);
+    const { request, attempt, ...seen } = parseBody(proposeBody, await readJson(req, BODY_LIMIT));
+    ok(res, requestProposal(db, getSettings(), id, { request, attempt, seen, told: true }), 202);
   });
 
   // Read the latest proposal of the video (see proposalView for its shape), who would read his words, in which files, and whether this device may ask.
   router.get(`${base}/proposal`, async (req, res, { id }) => {
     const settings = getSettings();
     assertEnabled(settings);
-    ok(res, { ...proposalView(db, id, settings), reader: await readerOf(db, settings, secrets, id), files: heardFiles(db, id).map((f) => f.id), canWrite: !req.viaPhone });
+    const { baseVersionId, rev: draftRev } = draftAsIs(db, id) ?? { baseVersionId: currentVersion(db, id)?.id, rev: 0 }; // not opened yet: as it begins
+    ok(res, { ...proposalView(db, id, settings), reader: await readerOf(db, settings, secrets, id), files: heardFiles(db, id), draft: { baseVersionId, draftRev }, canWrite: !req.viaPhone });
   });
 
   // Use the ticked items: { proposalId, pick: [item numbers] }. Answers the new draft plus { proposal: { id, picked } }.

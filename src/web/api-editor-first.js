@@ -9,7 +9,8 @@ import { getItem } from '../content/store.js';
 import { logHeard } from '../content/first-edit-log.js';
 import { editablePackage } from '../content/presenter-actions.js';
 import { firstEditOffer } from '../content/recording-start.js';
-import { mayGoToGoogle, sameFiles, takesWithWords } from '../content/his-words.js';
+import { takeIdsShape } from '../content/asked-shape.js';
+import { askedNow, mayGoToGoogle, sameFiles, takesWithWords } from '../content/his-words.js';
 import { CHOSE_RULES, keepReader, readerOf, readerSaid } from '../content/words-reader.js';
 import { parseJson } from '../core/util.js';
 import { enqueue } from '../jobs/queue.js';
@@ -19,7 +20,7 @@ const BODY_LIMIT = 16 * 1024;
 const count = z.number().int().min(0).max(100_000);
 const Heard = z.object({ kind: z.enum(['again', 'side', 'unheard', 'out']), lines: count, heard: count, kept: count, seconds: count, ended: z.boolean() }).strict();
 
-const Make = z.object({ ai: z.boolean(), reader: z.string().optional(), takeIds: z.array(z.string().max(80)).max(200).optional() }).strict();
+const Make = z.object({ ai: z.boolean(), reader: z.string().optional(), takeIds: takeIdsShape.optional() }).strict();
 
 /** { firstEdit: { takes, ai, takeIds } } for the Edit screen, or {}. */
 export async function offerFor(ctx, id) {
@@ -42,11 +43,11 @@ function takesOfYes(db, id, takeIds) {
   throw conflict('Your takes changed since this page was opened. Nothing was sent.', 'Open this video in Edit again: it says who reads the words of which takes.');
 }
 
-export function registerEditorFirst(router, { db }) {
+export function registerEditorFirst(router, { db, getSettings }) {
   router.post('/api/content/:id/editor/first/make', async (req, res, { id }) => {
     getItem(db, id);
     const parsed = Make.safeParse(await readJson(req, BODY_LIMIT));
-    if (!parsed.success) throw invalid('Say whether the free AI may read your words.');
+    if (!parsed.success) throw invalid('Say whether the free AI may read your words, and name each take once.');
     const reader = readerSaid(parsed.data.reader);
     editablePackage(db, id, { asStored: true }); // approved to published, or a finished reel: refused in its own words
     if (!firstEditOffer(db, id)) throw conflict('This video has an edit of your own now, so a first edit is not made over it.');
@@ -59,7 +60,7 @@ export function registerEditorFirst(router, { db }) {
     assertSameChoice(db, key, parsed.data.ai);
     const job = db.tx(() => {
       if (told) keepReader(db, id, told, named);
-      return enqueue(db, { type: 'editor.first-edit', payload: { contentId: id, ai: parsed.data.ai }, idempotencyKey: key, allowRepeat: true, maxAttempts: 1 });
+      return enqueue(db, { type: 'editor.first-edit', payload: { contentId: id, ai: parsed.data.ai, asked: askedNow(db, getSettings(), id) }, idempotencyKey: key, allowRepeat: true, maxAttempts: 1 });
     });
     ok(res, { job }, 202);
   });

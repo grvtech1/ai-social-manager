@@ -10,8 +10,7 @@ import { finishedReelOf } from './finished-reel.js';
 import { isBeingMade } from './making.js';
 import { takesOf } from './takes-job.js';
 import { isHeard, isLeftOut } from './takes-heard.js';
-import { isMarked } from './said-words.js';
-import { sameTakesCheck } from './his-words.js';
+import { markedWords, sameTakesCheck } from './his-words.js';
 import { fromAll, hasDraftSteps, isAppsEdit, RECORDING_NOTE } from './apps-edit.js';
 import { trimTakeWords } from './edit-drafts.js';
 import { BY_MODEL, BY_RULES, isFirstEdit, isRecordingOrigin, packageFromRecording, placeholderPackage, waitsForFirstEdit } from './recording-package.js';
@@ -142,10 +141,10 @@ function packageToMake(db, settings, contentId, all) {
 }
 
 /** The free AI reads the words that were just heard for wrong spelling, before anything is made of them (heard-spelling.js). Never throws. */
-export async function spellRecording({ db, secrets, settings, contentId, jobId = null, log = () => {}, spell = spellTakes }) {
+export async function spellRecording({ db, secrets, settings, contentId, jobId = null, check = null, log = () => {}, spell = spellTakes }) {
   try {
     const pkg = packageToMake(db, settings, contentId, null);
-    if (pkg) await spell({ db, secrets, settings, contentId, pkg, takes: heardTakes(db, contentId), jobId, log });
+    if (pkg) await spell({ db, secrets, settings, contentId, pkg, takes: heardTakes(db, contentId), jobId, check, log });
   } catch (err) {
     log(`the spelling was not read: ${truncate(String(err?.message ?? err), 200)}`, null, 'warn');
   }
@@ -154,29 +153,30 @@ export async function spellRecording({ db, secrets, settings, contentId, jobId =
 /** The sentences as the free AI may read them: without the words in a part he marked "do not use". Each keeps its place, also with nothing left. */
 function withoutMarked(db, contentId, takes, lines) {
   const wordsOf = Object.fromEntries(takes.map((t) => [t.id, t.words]));
-  const marks = Object.fromEntries(heardTakes(db, contentId).map((t) => [t.id, t.meta.exclude]));
+  const marks = Object.fromEntries(heardTakes(db, contentId).map((t) => [t.id, markedWords(t.meta)]));
   return lines.map((l) => {
     const words = wordsOf[l.takeId].slice(l.firstWord, l.lastWord + 1);
-    const left = words.filter((w) => !isMarked(w, marks[l.takeId]));
+    const left = words.filter((_w, i) => !marks[l.takeId](l.firstWord + i));
     return left.length === words.length ? l : { ...l, text: left.map((w) => w.text).join(' ') };
   });
 }
 
 /**
  * What the free AI says each sentence of his takes means, asked before startRecordingEdit; null when the edit would not
- * use it (the setting, a version of his own) or no answer came. Never throws: the edit is then made by rules alone.
+ * use it (the setting, a version of his own) or no answer came. `check`: asked with it before each request. Never throws: the edit is then made by rules alone.
  */
-export async function meaningForRecording({ db, secrets, settings, contentId, jobId = null, log = () => {}, ask = askMeaning, all = null, again = false }) {
+export async function meaningForRecording({ db, secrets, settings, contentId, jobId = null, check = null, log = () => {}, ask = askMeaning, all = null, again = false }) {
   try {
     const pkg = packageToMake(db, settings, contentId, all);
     if (!pkg) return null;
+    const sameTakes = sameTakesCheck(db, contentId); // from before the fitting: that takes a while, and the lines are of these words
     const takes = allTakes(db, contentId);
     const fit = takes.length ? (await offThread('fitting', { pkg, takes }))?.result : null;
     if (!fit) return null;
-    const check = sameTakesCheck(db, contentId);
+    sameTakes();
     const lines = withoutMarked(db, contentId, takes, fit.edit.lines);
     if (!lines.some((l) => l.text)) return null;
-    return await ask({ db, secrets, settings, contentId, jobId, lines, check, groups: fit.edit.groups, again, anew: again && pkg.takePlan?.by === BY_MODEL, log });
+    return await ask({ db, secrets, settings, contentId, jobId, lines, check: () => { check?.(); sameTakes(); }, groups: fit.edit.groups, again, anew: again && pkg.takePlan?.by === BY_MODEL, log });
   } catch (err) {
     log(`the free AI was not asked: ${truncate(String(err?.message ?? err), 200)}`, null, 'warn');
     return null;

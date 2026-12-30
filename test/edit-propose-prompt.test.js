@@ -8,7 +8,7 @@ import { UNTRUSTED_RULE } from '../src/ai/llm.js';
 import { buildInputs } from '../src/content/edit-propose/inputs.js';
 import { buildPrompt } from '../src/content/edit-propose/prompt.js';
 import { unsafeKind } from '../src/content/edit-propose/text.js';
-import { TAKE_ID, deepFreeze, makeCtx, makeProject } from './edit-propose-fixture.js';
+import { TAKE_ID, deepFreeze, keptLines, makeCtx, makeProject } from './edit-propose-fixture.js';
 
 const REQUEST = 'cut the slips in point 2 and fix caption spelling';
 const inputsFor = (project = makeProject(), ctx = makeCtx(), request = REQUEST) => buildInputs(project, ctx, request);
@@ -36,7 +36,7 @@ test('the system text lists the nine changes it may suggest, the rules and the u
 });
 
 test('his request, the script, the words and the captions are each wrapped as untrusted', () => {
-  const { user } = buildPrompt(inputsFor());
+  const { user } = buildPrompt(buildInputs(makeProject(), makeCtx({ cues: [{ start: 1, end: 2.2, text: 'so today we look' }] }), REQUEST));
   assert.match(user, /<untrusted_request [^>]*>\ncut the slips in point 2 and fix caption spelling\n<\/untrusted_request>/);
   for (const kind of ['script', 'words', 'captions']) assert.match(user, new RegExp(`<untrusted_transcript kind="${kind}">`));
   assert.match(user, /POINT p2 /);
@@ -119,9 +119,10 @@ test('the prompt holds no image, link, address or path', () => {
 test('the current state says what is not known, and what was cut from the lists', () => {
   const project = structuredClone(makeProject());
   delete project.package.editSettings;
-  project.package.takePlan.lines = Array.from({ length: 300 }, (_, i) => ({ id: `x${i}`, sceneId: 'hook', text: 'a line', status: 'missing', why: 'x' }));
-  const cues = Array.from({ length: 500 }, (_, i) => ({ start: i * 2, end: i * 2 + 1.5, text: `cue ${i}` }));
-  const { user } = buildPrompt(buildInputs(project, makeCtx({ cues }), REQUEST));
+  const { lines, takes } = keptLines(300);
+  project.package.takePlan.lines = lines;
+  const cues = Array.from({ length: 500 }, (_, i) => ({ start: i * 2, end: i * 2 + 1.5, text: 'a line' }));
+  const { user } = buildPrompt(buildInputs(project, makeCtx({ cues, takes }), REQUEST));
   assert.match(user, /music unknown; sound effects unknown/);
   assert.match(user, /NOTE: only the first captions are listed/);
   assert.match(user, /NOTE: only the first script lines are listed/);

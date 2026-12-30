@@ -34,7 +34,6 @@ function readTake(plan, takeId, take, windows, out) {
     return inside.length > 0 && Math.abs(inside[0].start - line.start) <= SAME_EDGE && Math.abs(inside.at(-1).end - line.end) <= SAME_EDGE;
   });
   return {
-    marks: cuts.length + ranges.length + marked.length,
     unsure: cuts.some((r) => !fitsWords(words, r.firstWord, r.lastWord, r.from, r.to)),
     isMadeOf,
     keeps: (i) => i < words.length && !isOut(i) && at(i, (w) => windows.some((r) => within(w, r))),
@@ -42,11 +41,20 @@ function readTake(plan, takeId, take, windows, out) {
   };
 }
 
+/** says(text): do these texts ([{ text }]) say this, word after word? */
+function saysIn(texts) {
+  const all = ` ${tokensOf(texts.map((t) => t.text).join(' ')).join(' ')} `;
+  return (text) => { const words = tokensOf(text).join(' '); return words === '' || all.includes(` ${words} `); };
+}
+/** The same of the script of a video. */
+export const scriptSays = (pkg) => saysIn(pkg.scenes.map((s) => ({ text: s.narration })));
+
 /**
  * { unsure, lines, keeps, shows }, or null for a video that is not made from takes.
- * lines: its sentences as they may be told to an AI, [{ ...line, text, whole }] (whole: nothing was taken out of it); null when it was planned
+ * lines: its sentences as they may be told to an AI, [{ ...line, text, whole, same }] (whole: nothing was taken out of it; same: and his take still
+ * says its text, so his words were not written anew since); null when it was planned
  * point by point. A sentence he left out is not in them; one that no take says is, in a video from a script. keeps(takeId, i): is word i of a
- * take still in the video? shows(text): is this caption made only of what it says? untouched: he left nothing out at all. `spoken`: the
+ * take still in the video? shows(text): is this caption made only of what it says? `spoken`: the
  * sentences are his own words, not a script.
  */
 export function keptSpeech(pkg, takes, { spoken }) {
@@ -60,19 +68,18 @@ export function keptSpeech(pkg, takes, { spoken }) {
     return [id, readTake(plan, id, Object.hasOwn(takes, id) ? takes[id] : undefined, kept.filter(mine), left.filter(mine))];
   }));
   const told = byLine ? plan.lines.flatMap((line) => {
-    if (line.status !== 'kept') return line.status === 'missing' && !spoken ? [{ ...line, whole: true }] : [];
+    if (line.status !== 'kept') return line.status === 'missing' && !spoken ? [{ ...line, whole: true, same: true }] : [];
     const words = reads.get(line.takeId).of(line);
     const whole = words.every((w) => !w.out);
-    return [{ ...line, whole, text: whole && !spoken ? line.text : joined(words.filter((w) => !w.out)) }];
+    const same = whole && (!spoken || tokensOf(line.text).join(' ') === tokensOf(joined(words)).join(' '));
+    return [{ ...line, whole, same, text: whole && !spoken ? line.text : joined(words.filter((w) => !w.out)) }];
   }) : null;
-  const says = [told ?? pkg.scenes.map((s) => ({ text: s.narration })), kept.map((x) => ({ text: joined(reads.get(x.takeId).of(x).filter((w) => !w.out)) }))]
-    .map((texts) => ` ${tokensOf(texts.map((t) => t.text).join(' ')).join(' ')} `);
+  const shown = [told ?? pkg.scenes.map((s) => ({ text: s.narration })), kept.map((x) => ({ text: joined(reads.get(x.takeId).of(x).filter((w) => !w.out)) }))].map(saysIn);
   return {
     unsure: [...reads.values()].some((t) => t.unsure) || (byLine && kept.some((l) => !reads.get(l.takeId).isMadeOf(l))),
-    untouched: left.length === 0 && [...reads.values()].every((t) => t.marks === 0),
     lines: told,
     keeps: (takeId, i) => reads.get(takeId)?.keeps(i) ?? false,
-    shows: (text) => { const words = tokensOf(text).join(' '); return words === '' || says.some((s) => s.includes(` ${words} `)); },
+    shows: (text) => shown.some((says) => says(text)),
   };
 }
 

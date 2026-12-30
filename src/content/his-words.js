@@ -3,11 +3,12 @@
 // them is kept with each take (asset.meta_json.toldReader, words-reader.js), with the number of that answer (toldRev): only 'google' is a yes,
 // and only for Google's free AI. Nothing kept is not a yes. Reads the tables itself: llm.js uses it, and the content modules use llm.js.
 import { AppError, conflict } from '../core/errors.js';
-import { parseJson } from '../core/util.js';
+import { parseJson, sha256 } from '../core/util.js';
 import { applyTranscriptAligned } from '../cloud/align-hindi.js';
 import { savedTranscript } from '../media/transcript.js';
 import { CHANGE_IN_EDIT, RECORDING_PROVIDER } from './recording-origin.js';
-import { narrationOf, sureSpeech } from './said-words.js';
+import { isMarked, narrationOf, sureSpeech } from './said-words.js';
+import { isWeak } from './takes-heard.js';
 
 const TAKE = 'take_video'; // TAKE_KIND of takes-job.js
 // What was heard in his takes goes with these tasks, also for a video that began with a script. Every other task sends the script alone,
@@ -18,11 +19,29 @@ const HEARD_KINDS = Object.freeze([TAKE, 'presenter_video', 'audio_narration']);
 
 export const NOT_TOLD = 'The AI did not get the words of your recording: the app had not told you that they would go there.';
 
-/** The files with words of his: [{ id, reader, rev }]. A take that has no words yet has none to send. */
-const filesOf = (db, contentId, kinds) => db.all(`SELECT id, kind, meta_json FROM assets WHERE content_id = ? AND kind IN (${kinds.map(() => '?').join(', ')}) ORDER BY id`, contentId, ...kinds)
-  .map((row) => ({ id: row.id, kind: row.kind, meta: parseJson(row.meta_json, {}) }))
-  .filter((f) => f.kind !== TAKE || f.meta.transcript?.words?.length > 0)
-  .map((f) => ({ id: f.id, reader: f.meta.toldReader, rev: f.meta.toldRev ?? 0 }));
+/** isOut(i): is this word of a take in a part he marked "do not use", on the heard times or on the exact ones (transcriptAligned)? */
+export function markedWords(meta) {
+  const words = meta.transcript?.words ?? [];
+  const exact = applyTranscriptAligned(words, meta.transcriptAligned);
+  return (i) => isMarked(words[i], meta.exclude) || isMarked(exact[i], meta.exclude);
+}
+
+/** Has this take words that may be sent at all? Not one without words, nor one whose every word is in a part he marked "do not use". */
+function hasWords(meta) {
+  const isOut = markedWords(meta);
+  return (meta.transcript?.words ?? []).some((_w, i) => !isOut(i));
+}
+
+const rowsOf = (db, contentId, kinds) => db.all(`SELECT id, kind, meta_json FROM assets WHERE content_id = ? AND kind IN (${kinds.map(() => '?').join(', ')}) ORDER BY id`, contentId, ...kinds)
+  .map((row) => ({ ...row, meta: parseJson(row.meta_json, {}) }))
+  .filter((f) => f.kind !== TAKE || hasWords(f.meta));
+const asFile = ({ id, meta }) => ({ id, reader: meta.toldReader, rev: meta.toldRev ?? 0 });
+
+/** The files with words of his that a question may hold: [{ id, reader, rev }]. A take he left out whole is none: it needs no yes, and holds none back. */
+const filesOf = (db, contentId, kinds) => rowsOf(db, contentId, kinds).map(asFile);
+/** The takes a first edit is made of: with words good enough to cut on (heardTakes, recording-start.js). */
+const firstEditFiles = (db, contentId) => rowsOf(db, contentId, [TAKE]).filter((row) => !isWeak(row)).map(asFile);
+const filesFor = (db, contentId, task) => (task === 'first_edit' ? firstEditFiles(db, contentId) : filesOf(db, contentId, task === 'edit_propose' ? HEARD_KINDS : [TAKE]));
 
 /** A yes: kept with the file, or said by the press this call comes from about this file, with no answer of his about it since then. */
 const allTold = (files, toldNow) => files.length > 0 && files.every((f) => f.reader === 'google' || toldNow.some((t) => t.id === f.id && t.rev === f.rev));
@@ -30,14 +49,18 @@ const allTold = (files, toldNow) => files.length > 0 && files.every((f) => f.rea
 /** The files whose heard words the suggestions may hold, each with the number of his last answer about it: what one press on that page speaks of. */
 export const heardFiles = (db, contentId) => filesOf(db, contentId, HEARD_KINDS).map(({ id, rev }) => ({ id, rev }));
 
-/** The takes the first edit speaks of: every one with words. */
-export const takesWithWords = (db, contentId) => filesOf(db, contentId, [TAKE]).map((f) => f.id);
+/** The takes the first edit speaks of: every one whose words it reads. */
+export const takesWithWords = (db, contentId) => firstEditFiles(db, contentId).map((f) => f.id);
+/** Who he was told reads the words of each of them. */
+export const readersTold = (db, contentId) => firstEditFiles(db, contentId).map((f) => f.reader);
 
-/** Do these two lists name the same files? */
-export const sameFiles = (a, b) => a.length === b.length && a.every((id) => b.includes(id));
+/** Do these two lists name the same files, each of them once? */
+export const sameFiles = (a, b) => new Set(a).size === a.length && a.length === b.length && a.every((id) => b.includes(id));
+/** And with the same answer of his about each: [{ id, rev }]. */
+export const sameAnswers = (a, b) => sameFiles(a.map((f) => f.id), b.map((f) => f.id)) && a.every((f) => b.find((x) => x.id === f.id).rev === f.rev);
 
-/** True when he was told about every take that Google's free AI reads its words. */
-export const mayGoToGoogle = (db, contentId) => allTold(filesOf(db, contentId, [TAKE]), []);
+/** True when he was told about every take of a first edit that Google's free AI reads its words. */
+export const mayGoToGoogle = (db, contentId) => allTold(firstEditFiles(db, contentId), []);
 
 /** Whether any version of the video was made from his recording: a version made since then in another way still holds what he said. */
 export const holdsHisWords = (db, contentId) => Boolean(contentId) && Boolean(db.get("SELECT 1 AS yes FROM content_versions WHERE content_id = ? AND json_extract(package_json, '$.generation.provider') = ? LIMIT 1", contentId, RECORDING_PROVIDER));
@@ -52,9 +75,17 @@ export const notTold = () => new AppError('words_not_told', NOT_TOLD, { status: 
 /** Who reads his words in the Edit screen with these settings: 'here' (the AI on this PC) or 'google'. */
 export const readerNow = (settings) => (settings.aiEdit?.ai === 'local' ? 'here' : 'google');
 
+/** What decides who may get his words in these settings. A change of it while a job waits or an AI is asked ends the question. */
+const policyOf = (settings) => JSON.stringify([settings.aiEdit?.ai ?? null, settings.ai?.provider === 'local', settings.ai?.gemini?.freeTier !== false]);
+export function assertSamePolicy(before, now) {
+  if (policyOf(before) !== policyOf(now)) throw readerChanged();
+}
+
+const readerChanged = () => new AppError('reader_changed', 'Who reads your words has changed since you asked', { status: 409, hint: 'Nothing was sent. See who reads them now, then ask again.' });
+
 /** His press said that the words stay on this PC, or that Google reads them: with the other setting it is another question. `reader`: what it said. */
 export function assertSameReader(settings, reader) {
-  if (reader && reader !== readerNow(settings)) throw new AppError('reader_changed', 'Who reads your words has changed since you asked', { status: 409, hint: 'Nothing was sent. See who reads them now, then ask again.' });
+  if (reader && reader !== readerNow(settings)) throw readerChanged();
 }
 
 /**
@@ -63,11 +94,21 @@ export function assertSameReader(settings, reader) {
  */
 export function settingsForHisWords({ db, settings, task, contentId, toldNow = [] }) {
   if (!contentId || settings.ai.provider === 'local') return settings;
-  const files = filesOf(db, contentId, task === 'edit_propose' ? HEARD_KINDS : [TAKE]);
+  const files = filesFor(db, contentId, task);
   if (!(HEARD_TASKS.includes(task) && files.length) && !holdsHisWords(db, contentId)) return settings;
+  if (readerNow(settings) === 'here') throw new AppError('words_stay_here', 'Your words stay on this PC: that is what Settings says. Nothing was sent.', { status: 409, hint: 'Choose the free AI in Settings if Google may read them.' });
   if (!allTold(files, toldNow)) throw notTold();
   return { ...settings, ai: { ...settings.ai, provider: 'template', freeFallbacks: true, fallbackOnly: ['gemini'] } };
 }
+
+/**
+ * What a press is about: the edit, who reads the words, the files with words and the number of his answer about each, and a mark of the heard words
+ * with the parts he marked "do not use". A job keeps it from the press on; nothing is sent for anything else.
+ */
+export const askedNow = (db, settings, contentId) => ({ versionId: versionIdOf(db, contentId), reader: readerNow(settings), files: heardFiles(db, contentId), takes: takesMark(db, contentId) });
+
+const versionIdOf = (db, contentId) => db.get('SELECT current_version_id AS id FROM content_items WHERE id = ?', contentId)?.id ?? null;
+const takesMark = (db, contentId) => sha256(JSON.stringify(savedTakes(db, contentId)));
 
 /**
  * A question about his recording is asked about the edit he pressed it for (`versionId`), never about a newer one. One that does not name its
@@ -76,7 +117,41 @@ export function settingsForHisWords({ db, settings, task, contentId, toldNow = [
 export function assertSameWords(db, contentId, versionId) {
   if (!holdsHisWords(db, contentId)) return;
   if (!versionId) throw conflict('The app does not know which edit this was about. Ask again.');
-  if (db.get('SELECT current_version_id AS id FROM content_items WHERE id = ?', contentId)?.id !== versionId) throw conflict('Your edit changed while this waited. Ask again.');
+  if (versionIdOf(db, contentId) !== versionId) throw conflict('Your edit changed while this waited. Ask again.');
+}
+
+const editChanged = () => conflict('Your edit changed while this waited. Ask again.');
+const filesChanged = () => conflict('Your files, or your answer about who reads them, changed while this waited. Ask again.');
+const takesChanged = () => conflict('Your takes changed while this waited. Ask again.');
+
+/** Does this question hold words of his? `heard`: what was heard in his takes is in it, also in a video that began with a script. */
+export const asksOfHisWords = (db, contentId, heard = false) => holdsHisWords(db, contentId) || (heard && heardFiles(db, contentId).length > 0);
+
+/**
+ * A check for the time an AI is asked, before each request: is everything as it was at his press (`asked`: askedNow of that moment)? `settings`: what
+ * the job reads; settingsNow(): what they are now. A video with none of his words goes on as before.
+ */
+export function askedCheck({ db, contentId, asked, settings, settingsNow = () => settings, heard = false }) {
+  return () => {
+    if (!asksOfHisWords(db, contentId, heard)) return;
+    if (!asked) throw conflict('The app does not know what this was about. Ask again.');
+    const now = askedNow(db, settingsNow(), contentId);
+    assertSamePolicy(settings, settingsNow());
+    assertSameReader(settingsNow(), asked.reader);
+    if (now.versionId !== asked.versionId) throw editChanged();
+    if (!sameAnswers(asked.files, now.files)) throw filesChanged();
+    if (now.takes !== asked.takes) throw takesChanged();
+  };
+}
+
+/**
+ * Is what his page showed (`seen`: { versionId, draftRev, reader, files }) what is there now (`now`: askedNow, with the number of the draft)? A page
+ * that does not say it is refused.
+ */
+export function assertSeen(now, seen) {
+  if (!seen) throw conflict('This page does not say which edit it shows. Nothing was sent.', 'Open this video again, then ask once more.');
+  if (seen.reader !== now.reader) throw readerChanged();
+  if (seen.versionId !== now.versionId || seen.draftRev !== now.draftRev || !sameAnswers(seen.files, now.files)) throw conflict('This video changed since the page was opened. Nothing was sent.', 'Look at it as it is now, then ask once more.');
 }
 
 /** The takes as keptSpeech reads them; the aligned times are there because a trim may have read them (trimTakeWords, edit-drafts.js). */

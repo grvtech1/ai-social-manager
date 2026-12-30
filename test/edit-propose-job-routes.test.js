@@ -8,11 +8,10 @@ import { createRouter } from '../src/web/http.js';
 import { registerEditorPropose } from '../src/web/api-editor-propose.js';
 import { getEditorDraft } from '../src/content/edit-drafts.js';
 import { sameProject } from '../src/content/edit-project.js';
-import { aboutNow } from '../src/content/edit-propose/job.js';
 import { proposeEdits } from '../src/content/edit-propose/propose.js';
 import { TAKE_ID } from './edit-propose-fixture.js';
 import { claimNext, complete, getJob } from '../src/jobs/queue.js';
-import { GOOD, answer, applyByHand, callRoute, counts, jobFixture, mockAi, noGeminiKey, runArgs } from './edit-propose-job-helpers.js';
+import { GOOD, answer, applyByHand, callRoute, counts, jobFixture, mockAi, noGeminiKey, runArgs, shown } from './edit-propose-job-helpers.js';
 
 const PAID = 'Suggestions use only free AI. Switch AI Edit to Free in Settings.';
 const REQUEST = 'cut the slips in point 2 and fix caption spelling';
@@ -22,9 +21,18 @@ function setup(options) {
   const router = createRouter();
   registerEditorPropose(router, { db: f.db, secrets: f.secrets, getSettings: () => (options?.billed ? billedWithSuggestions(settingsFor(f.db)) : settingsFor(f.db)) });
   const base = `/api/content/${f.contentId}/editor`;
-  const call = (method, suffix, body) => callRoute(router, method, `${base}${suffix}`, body);
+  // "Ask" says which draft the page shows, as both pages do.
+  const call = (method, suffix, body) => callRoute(router, method, `${base}${suffix}`, suffix === '/propose' && body && typeof body === 'object' ? { ...shown(f), ...body } : body);
   const jobs = () => f.db.all("SELECT * FROM jobs WHERE type = 'content.edit_propose' ORDER BY created_at, rowid");
   return { f, router, call, jobs };
+}
+
+/** What a press keeps, written out here; the mark of the heard words is checked by its shape alone. */
+const pressOf = (f) => ({ baseVersionId: f.db.get('SELECT current_version_id AS v FROM content_items WHERE id = ?', f.contentId).v, draftRev: 0, reader: 'google', files: [{ id: TAKE_ID, rev: 0 }], told: false });
+function kept(job) {
+  const { about: { takes, ...about }, ...rest } = JSON.parse(job.payload_json);
+  assert.match(takes, /^[0-9a-f]{64}$/);
+  return { ...rest, about };
 }
 
 /** What the worker does with the queued propose job: run it with the fake AI and store its result. */
@@ -64,7 +72,7 @@ test('asking queues ONE job with only what the client may send; the AI is not ca
   assert.equal(out.data.alreadyRunning, false);
   const [job] = jobs();
   assert.equal(job.id, out.data.jobId);
-  assert.deepEqual(JSON.parse(job.payload_json), { contentId: f.contentId, request: REQUEST, attempt: 1, about: { ...aboutNow(f.db, settingsFor(f.db), f.contentId), told: false } });
+  assert.deepEqual(kept(job), { contentId: f.contentId, request: REQUEST, attempt: 1, about: pressOf(f) });
   assert.equal(job.max_attempts, 1);
   assert.equal(job.idempotency_key, `edit-propose:${f.contentId}`);
   assert.deepEqual({ ...counts(f.db, f.contentId), otherJobs: 0 }, { ...before, otherJobs: 0 });
@@ -90,7 +98,7 @@ test('request and attempt are checked at the boundary: 3-400 letters, attempt 1-
   assert.equal(jobs().length, 0);
   const ok = await call('POST', '/propose', { request: '  cut   the\n slips ', attempt: 4 });
   assert.equal(ok.status, 202);
-  assert.deepEqual(JSON.parse(jobs()[0].payload_json), { contentId: f.contentId, request: 'cut the slips', attempt: 4, about: { ...aboutNow(f.db, settingsFor(f.db), f.contentId), told: false } });
+  assert.deepEqual(kept(jobs()[0]), { contentId: f.contentId, request: 'cut the slips', attempt: 4, about: pressOf(f) });
 });
 
 test('the billed "main" route and baked reels are refused before a job is queued, with their plain sentences', async () => {
@@ -158,7 +166,7 @@ test('a video without a saved script gets a plain refusal, not a crash', async (
 
 test('the whole flow: ask, the worker runs it, read it, tick two, use them, read it again; then Undo', async () => {
   const { f, call } = setup();
-  assert.deepEqual((await call('GET', '/proposal')).data, { status: 'none', reader: 'google', files: [TAKE_ID], canWrite: true });
+  assert.deepEqual((await call('GET', '/proposal')).data, { status: 'none', reader: 'google', files: [{ id: TAKE_ID, rev: 0 }], draft: { baseVersionId: pressOf(f).baseVersionId, draftRev: 0 }, canWrite: true });
   const asked = await call('POST', '/propose', { request: REQUEST });
   assert.equal((await call('GET', '/proposal')).data.status, 'queued');
   const base = getEditorDraft(f.db, f.contentId);

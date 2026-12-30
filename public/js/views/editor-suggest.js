@@ -15,8 +15,8 @@ const fill = (template, n) => template.replace('{n}', () => String(n));
 const FRESH = { model: NONE, proposalId: null, picked: [], misfits: {}, general: [], notice: '', error: '', retry: null, busy: false, slow: false, timedOut: false, watching: false, attempt: 1 };
 
 class Panel {
-  constructor(el, { id, onApplied, video, pollMs, slowMs, capMs, backoffAfterMs, slowPollMs }) {
-    Object.assign(this, { el, base: `/api/content/${encodeURIComponent(id)}/editor`, onApplied, video, pollMs, slowMs, capMs, backoffAfterMs, slowPollMs });
+  constructor(el, { id, onApplied, video, draft, pollMs, slowMs, capMs, backoffAfterMs, slowPollMs }) {
+    Object.assign(this, { el, base: `/api/content/${encodeURIComponent(id)}/editor`, onApplied, video, draft, pollMs, slowMs, capMs, backoffAfterMs, slowPollMs });
     this.startedAt = null;                 // when the job being watched was first seen: the 5-minute cap counts from here
     this.st = FRESH;
     this.timer = null;
@@ -177,12 +177,13 @@ class Panel {
     if (this.st.busy || this.st.watching) return; // a job is running: a second click would only hand back the same job
     this.set({ busy: true, error: '', notice: '', retry: null, attempt }, true);
     try {
-      await api('POST', this.url('propose'), { request, attempt });
+      await api('POST', this.url('propose'), { request, attempt, ...this.draft() });
       if (this.disposed) return;
       this.set({ busy: false });
       this.asking({ ...NONE, phase: 'asking', request });
     } catch (err) {
       this.actionError(err, '[data-sg-ask]');
+      if (err?.code === 'suggest_stale') this.onApplied(); // the edit moved on in another window: the page reads it again
     }
   }
 
@@ -330,7 +331,7 @@ class Panel {
 }
 
 /** Mount the panel on `el` (a section that stays empty and hidden unless the server says the feature is on). */
-export function mountSuggest(el, { id, onApplied = () => {}, video = () => null, pollMs = SUGGEST_LIMITS.POLL_MS, slowMs = SUGGEST_LIMITS.SLOW_MS, capMs = POLL_LIMITS.CAP_MS, backoffAfterMs = POLL_LIMITS.BACKOFF_AFTER_MS, slowPollMs = POLL_LIMITS.SLOW_POLL_MS } = {}) {
-  const panel = new Panel(el, { id, onApplied, video, pollMs, slowMs, capMs, backoffAfterMs, slowPollMs });
+export function mountSuggest(el, { id, onApplied = () => {}, video = () => null, draft = () => null, pollMs = SUGGEST_LIMITS.POLL_MS, slowMs = SUGGEST_LIMITS.SLOW_MS, capMs = POLL_LIMITS.CAP_MS, backoffAfterMs = POLL_LIMITS.BACKOFF_AFTER_MS, slowPollMs = POLL_LIMITS.SLOW_POLL_MS } = {}) {
+  const panel = new Panel(el, { id, onApplied, video, draft, pollMs, slowMs, capMs, backoffAfterMs, slowPollMs });
   return { ready: panel.start(), destroy: () => panel.destroy() };
 }

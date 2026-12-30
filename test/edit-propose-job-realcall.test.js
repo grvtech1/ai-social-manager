@@ -64,7 +64,7 @@ test('the real call path: a page that did not say who reads his words, or a take
   fakeNetwork(() => reply(answer(GOOD.pace)));
   const f = jobFixture();
   const about = aboutNow(f.db, settingsFor(f.db), f.contentId);
-  for (const [other, code] of [[{ told: false }, 'words_not_told'], [{ told: true, files: [] }, 'suggest_files_changed'], [{ told: true, files: about.files.map((file) => ({ ...file, rev: file.rev + 1 })) }, 'words_not_told']]) {
+  for (const [other, code] of [[{ told: false }, 'words_not_told'], [{ told: true, files: [] }, 'suggest_files_changed'], [{ told: true, files: about.files.map((file) => ({ ...file, rev: file.rev + 1 })) }, 'suggest_files_changed']]) {
     await assert.rejects(proposeEdits(runArgs(f, { call: undefined }, { aiCall: undefined, about: { ...about, ...other } })), (e) => e.code === code);
   }
   assert.equal(requests.length, 0);

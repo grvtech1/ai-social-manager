@@ -7,7 +7,7 @@ import { structuredCall } from '../../ai/llm.js';
 import { conflict } from '../../core/errors.js';
 import { sha256 } from '../../core/util.js';
 import { draftAsIs, getEditorDraft } from '../edit-drafts.js';
-import { assertSameReader, heardFiles, holdsHisWords, sameFiles, sameTakesCheck } from '../his-words.js';
+import { askedNow, asksOfHisWords, assertSamePolicy, assertSameReader, sameAnswers } from '../his-words.js';
 import { currentVersion } from '../store.js';
 import { proposalContext } from './context.js';
 import { buildInputs } from './inputs.js';
@@ -25,7 +25,7 @@ const UNCLEAR = 'The free AI did not answer clearly. Try again.';
 const LIMIT_CODES = new Set(['ai_quota', 'ai_rate_limited', 'ai_no_credit', 'budget_exceeded']);
 const UNREACHABLE_CODES = new Set(['ai_unavailable', 'integration_error']);
 // The app's own refusals: his words may not go, or this is no longer what he asked about. They say so themselves.
-const OWN_CODES = new Set(['words_not_told', 'words_unsure', 'conflict', 'suggest_stale', 'suggest_files_changed']);
+const OWN_CODES = new Set(['words_not_told', 'words_unsure', 'words_stay_here', 'reader_changed', 'conflict', 'suggest_stale', 'suggest_files_changed']);
 const NETWORK = /abort|timeout|timed out|ETIMEDOUT|ECONN|ENOTFOUND|fetch failed|network/i;
 const LIMIT_TEXT = /\b429\b|quota|rate.?limit|resource.?exhausted/i; // read only to tell the kind of failure; never shown
 
@@ -66,34 +66,33 @@ function resultOf({ draft, inputs, raw, verdict, res }) {
 }
 
 /**
- * Is this still what he asked about? The draft he saw, and the files his press named (`about`, requestProposal). A request of an older app names
- * nothing: it goes on only when none of his words are in the video.
+ * Is this still what he asked about (`about`, requestProposal): the draft, who reads his words, the files with his answers, the heard words and the
+ * parts he marked? A request of an older app names nothing: it goes on only when none of his words are in the video.
  */
-function assertAsAsked(db, contentId, about) {
-  const files = heardFiles(db, contentId);
+function assertAsAsked(db, settings, contentId, about) {
   if (!about) {
-    if (files.length || holdsHisWords(db, contentId)) throw stale();
+    if (asksOfHisWords(db, contentId, true)) throw stale();
     return;
   }
   const draft = draftAsIs(db, contentId);
   if (draft?.rev !== about.draftRev || draft.baseVersionId !== about.baseVersionId || currentVersion(db, contentId)?.id !== about.baseVersionId) throw stale();
-  if (!sameFiles(about.files.map((f) => f.id), files.map((f) => f.id))) throw filesChanged();
+  assertSameReader(settings, about.reader);
+  const now = askedNow(db, settings, contentId);
+  if (!sameAnswers(about.files, now.files) || about.takes !== now.takes) throw filesChanged();
 }
 
 /**
  * Job 'content.edit_propose': suggestions for the open draft of one video, from the free AI (or the local one).
- * `about`: what the press was about, asked again right before every request to an AI.
+ * `about`: what the press was about, asked again right before every request to an AI, with the settings as they are then (settingsNow).
  * Returns the proposal { baseVersionId, draftRev, request, items, skipped, reply, by, model, truncated }, at most 64 KB.
  * Throws plain errors: switch off, a baked reel, the billed route, no key, a draft older than the saved version, a request
  * outside 3-400 letters, a failed or unclear AI answer.
  */
-export async function proposeEdits({ db, secrets, settings, contentId, request, attempt = 1, about = null, jobId = null, log = () => {}, aiCall = structuredCall }) {
+export async function proposeEdits({ db, secrets, settings, settingsNow = () => settings, contentId, request, attempt = 1, about = null, jobId = null, log = () => {}, aiCall = structuredCall }) {
   assertEnabled(settings);
-  assertSameReader(settings, about?.reader);
   const draft = getEditorDraft(db, contentId);
   if (draft.stale) throw conflict('A newer saved version is available', 'Reset the draft to the newest version, then ask again.');
-  const sameTakes = sameTakesCheck(db, contentId);
-  const check = () => { assertAsAsked(db, contentId, about); sameTakes(); };
+  const check = () => { assertAsAsked(db, settingsNow(), contentId, about); assertSamePolicy(settings, settingsNow()); };
   check();
   const ctx = proposalContext(db, settings, contentId, draft.project);
   const why = refusalFor(ctx);

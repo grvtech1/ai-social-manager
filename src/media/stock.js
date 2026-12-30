@@ -151,10 +151,20 @@ function sceneQuery(scene, pkg) {
 }
 
 /**
- * A search goes out of this PC. In a video made of his recording the text, the titles on it and often its name are what he said, so the app
- * makes no search words of them: he types what the clip should show himself.
+ * The words the search box of each scene opens with. A search goes out of this PC: in a video made of his recording the text, the titles on it and
+ * often its name are what he said, so the app makes no search words of them, and he types what the clip should show. In a video from a script: never
+ * of a sentence he left out, and none at all when the app is not sure which those are.
  */
-export const suggestedQuery = (db, contentId, scene, pkg) => (holdsHisWords(db, contentId) ? '' : sceneQuery(scene, pkg));
+export function suggestedQueries(db, contentId, pkg) {
+  const none = pkg.scenes.map(() => '');
+  if (holdsHisWords(db, contentId)) return none;
+  try {
+    return saidPackage(db, contentId, pkg).scenes.map((scene) => sceneQuery(scene, pkg));
+  } catch (err) {
+    if (err?.code !== 'words_unsure') throw err;
+    return none;
+  }
+}
 
 export function assertMayAutoPick(db, contentId) {
   if (holdsHisWords(db, contentId)) throw conflict('This video is made of your recording, so the app does not search for stock clips by itself', 'Nothing was sent to Pexels. Press "Find stock…" on a point and type what the clip should show.');

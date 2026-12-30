@@ -89,7 +89,9 @@ test('afterTranscribe and afterPlan: each step queues the next; a line he did no
   const { contentId, asset } = videoWithRecording(db, settings);
   routeRecording(db, settings, asset);
   assert.deepEqual(afterTranscribe(db, contentId, { transcribed: 1, where: 'kaggle', notKept: [] }), { next: 'takes.plan' });
-  assert.deepEqual(jobs(db, 'takes.plan').map((j) => j.payload), [{ contentId, auto: true }]);
+  const [{ payload: { asked, ...payload } }, ...others] = jobs(db, 'takes.plan');
+  assert.deepEqual([payload, others], [{ contentId, auto: true }, []]);
+  assert.deepEqual([asked.versionId, asked.reader, asked.files.map((f) => f.rev)], [currentVersion(db, contentId).id, 'google', [0]], 'the edit, the reader and the answers of that moment');
   assert.deepEqual(afterPlan(db, contentId, { versionNo: 3, missing: [], undecided: 2 }), { waitingForHim: true });
   assert.equal(jobs(db, 'takes.join').length, 0);
   assert.match(getItem(db, contentId).state_reason, /AI Edit waits for you: 2 line\(s\) of the script are not in your recording/);

@@ -1,5 +1,6 @@
 // Job type → module function. Pipeline stages chain: script → render → QC (→ auto rules).
 import path from 'node:path';
+import { askedCheck, assertSamePolicy } from '../content/his-words.js';
 import { enqueue } from './queue.js';
 import { runResearch } from '../research/collector.js';
 import { scriptContent } from '../scripting/generate.js';
@@ -289,11 +290,11 @@ export async function maybeAutoApprove({ db, settings, contentId, log }) {
 // quickTunnel: the temporary public link Instagram fetches carousel pictures and chosen covers through (src/publishing/quick-tunnel.js).
 export function createHandlers({ db, secrets, getSettings, quickTunnel = null, veoRuntime = null, _renderer = null, _transcribe = transcribeTakes, _join = joinPlannedTakes, _renderContent = renderContent }) {
   /** What the AI says his sentences mean; `fresh`: his words were heard just now, so it reads their spelling first. Not asked (null: by rules) when it is Google's and he was not told so. */
-  async function meaningAsTold({ settings, fresh = false, ...more }, ctx) {
-    const asked = { db, secrets, getSettings: () => settings };
-    const reader = more.all ? await readerOf(asked) : await nextReaderOf(asked, more.contentId);
+  async function meaningAsTold({ settings, fresh = false, check = () => assertSamePolicy(settings, getSettings()), ...more }, ctx) {
+    const read = { db, secrets, getSettings: () => settings };
+    const reader = more.all ? await readerOf(read) : await nextReaderOf(read, more.contentId);
     if (!mustNotAsk(db, more.contentId, reader)) {
-      const ask = { db, secrets, settings, jobId: ctx.job.id, log: ctx.log, ...more };
+      const ask = { db, secrets, settings, jobId: ctx.job.id, check, log: ctx.log, ...more };
       if (fresh && reader !== 'none') ctx.log('the free AI reads the words, then comes the edit', { progress: { step: 'ask' } });
       if (fresh) await spellRecording(ask);
       const meaning = await meaningForRecording(ask);
@@ -345,7 +346,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       return applyStockPicks(db, settings, contentId, picks);
     },
     // AI Edit, stage 2: the storyboard before recording (pages captured one at a time; nothing renders).
-    'content.storyboard': ({ contentId, versionId = null }, ctx) => makeStoryboard({ db, secrets, settings: getSettings(), contentId, versionId, jobId: ctx.job.id, log: ctx.log }),
+    'content.storyboard': ({ contentId, asked = null }, ctx) => makeStoryboard({ db, secrets, settings: getSettings(), settingsNow: getSettings, contentId, asked, jobId: ctx.job.id, log: ctx.log }),
     // AI Edit, stage 4: his takes transcribed (Kaggle: only the sound goes up), planned, joined into the camera clip.
     // A Studio recording on its way through AI Edit by itself (src/content/recording-route.js): made a take, then the
     // usual steps with `auto`, each queueing the next; a step that fails renders the recording as recorded.
@@ -390,11 +391,18 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       return { ...done, ...afterTranscribeChain(db, contentId, done, ctx.log, { meaning, ahead }) };
     },
     // The first edit of one video, asked for on its Edit screen (api-editor-first.js), whatever the setting says.
-    'editor.first-edit': async ({ contentId, ai }, ctx) => {
+    'editor.first-edit': async ({ contentId, ai, asked = null }, ctx) => {
       const settings = getSettings();
-      const answer = ai ? await meaningAsTold({ settings, contentId, all: true, again: true }, ctx) : null;
+      // The edit he asked the AI for is about the takes, the words and the answers of that press. When they changed, before the AI was asked or
+      // meanwhile, nothing is made and he is told why: simple rules are for when no AI answers.
+      const asksAi = ai && await readerOf({ db, secrets, getSettings: () => settings }) !== 'none';
+      const check = asksAi ? askedCheck({ db, contentId, asked, settings, settingsNow: getSettings, heard: true }) : () => {};
+      check();
+      const answer = ai ? await meaningAsTold({ settings, contentId, check, all: true, again: true }, ctx) : null;
+      check();
       if (ai && !answer && keepsItsAnswer(db, contentId)) return { editReady: true, unchanged: true };
       const ahead = await firstEditAhead({ db, contentId, answer, all: true });
+      check();
       return startRecordingEdit(db, contentId, ctx.log, { answer, ahead, all: true });
     },
     'takes.face': ({ contentId }, ctx) => scanTakeFaces({ db, contentId, log: ctx.log, heartbeat: ctx.heartbeat }),
@@ -408,7 +416,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       if (rerender) queueScreenRerender(db, assetId);
       return { status: screen?.privacy?.status ?? null, items: screen?.privacy?.items?.length ?? 0, blurred: screen?.clean?.blurred ?? 0, stabilized: Boolean(screen?.clean?.stabilized) };
     },
-    'takes.plan': async ({ contentId, auto = false, chain = false }, ctx) => {
+    'takes.plan': async ({ contentId, auto = false, chain = false, asked = null }, ctx) => {
       const settings = getSettings();
       // Asked again before the plan: with the "points" engine it would send the transcripts to the AI.
       if (auto && !routesThroughAiEdit(settings, secrets)) return { renderedAsRecorded: Boolean(renderAsRecorded(db, contentId, SWITCHED_OFF, ctx.log)) };
@@ -416,7 +424,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
         noteChainStopped(db, contentId, SWITCHED_OFF, ctx.log);
         return { chainStopped: 'ai_edit_off' };
       }
-      const planned = await asRecordedOnError(db, contentId, auto, 'choosing the lines failed', ctx.log, () => planJoins({ db, secrets, settings, contentId, jobId: ctx.job.id, log: ctx.log }));
+      const planned = await asRecordedOnError(db, contentId, auto, 'choosing the lines failed', ctx.log, () => planJoins({ db, secrets, settings, settingsNow: getSettings, contentId, asked, jobId: ctx.job.id, log: ctx.log, ...(asked ? {} : { call: null }) })); // an older job does not say what it was about: by rules
       if (!auto && !chain) return planned;
       if (auto) {
         const afterResult = await asRecordedOnError(db, contentId, true, 'the join could not start', ctx.log, async () => afterPlan(db, contentId, planned, ctx.log));
@@ -584,9 +592,9 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     'shot.render': (payload, ctx) => shotRenderJob({ db, settings: getSettings(), payload, log: ctx.log, signal: ctx.signal }),
 
     // AI Edit, stage 6: a change he asked for in words ("point 3 full screen").
-    'content.edit_chat': ({ contentId, versionId = null, reader = null, text }, ctx) => chatChange({ db, secrets, settings: getSettings(), contentId, versionId, reader, text, jobId: ctx.job.id, log: ctx.log }),
+    'content.edit_chat': ({ contentId, asked = null, text }, ctx) => chatChange({ db, secrets, settings: getSettings(), settingsNow: getSettings, contentId, asked, text, jobId: ctx.job.id, log: ctx.log }),
     // R5: suggested edits for the editor draft: asks the free AI, checks the answer, stores the proposal. Changes nothing else.
-    'content.edit_propose': ({ contentId, request, attempt, about = null }, ctx) => proposeEdits({ db, secrets, settings: getSettings(), contentId, request, attempt, about, jobId: ctx.job.id, log: ctx.log }),
+    'content.edit_propose': ({ contentId, request, attempt, about = null }, ctx) => proposeEdits({ db, secrets, settings: getSettings(), settingsNow: getSettings, contentId, request, attempt, about, jobId: ctx.job.id, log: ctx.log }),
     'content.fb_version': ({ renderId, manual, sceneIds }, ctx) => fbVersionJob({ db, settings: getSettings(), renderId, manual: Boolean(manual), sceneIds: Array.isArray(sceneIds) ? sceneIds : null, log: ctx.log }),
 
     'cloud.dispatch': ({ batchId }, ctx) => dispatchBatch({ db, secrets, settings: getSettings(), batchId, log: ctx.log }),

@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { z } from 'zod';
-import { GOOGLE, KEYS, SECOND, call, edited, freeOnly, hostsOf, job, kept, newVersion, queued, sentBy, stockJob, stockRoute, video, withSuggestions } from './words-permission-helpers.js';
+import { GOOGLE, KEYS, SECOND, WISH, busy, call, edited, freeOnly, hostsOf, job, kept, newVersion, page, pressed, queued, sentBy, stockJob, stockRoute, video, withSuggestions } from './words-permission-helpers.js';
 import { HERE, filmed } from './heard-here-helpers.js';
 import { paths } from '../src/config.js';
 import { askOneLeg, structuredCall } from '../src/ai/llm.js';
@@ -19,9 +19,7 @@ import { getIdea } from '../src/research/ideas.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { settingsFor } from './helpers.js';
 
-const WISH = 'make the middle part more exciting';
 const url = (v, rest) => `/api/content/${v.contentId}/${rest}`;
-const busy = () => new Response('{"error":{"message":"busy"}}', { status: 503 });
 const later = () => new Response(JSON.stringify([{ error: { code: 429, message: 'slow down', details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier' }] }, { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '0.1s' }] } }]), { status: 429 });
 const ask = (v, more = {}) => ({ db: v.db, secrets: KEYS, settings: freeOnly(v.settings), task: 'storyboard', system: 's', user: 'dukaan', schema: z.object({}), schemaName: 'made-up', contentId: v.contentId, ...more });
 
@@ -36,10 +34,9 @@ function scripted() {
 
 test('one press on "Ask for changes" sends his words to Google alone, and keeps no yes for later', async (t) => {
   const v = withSuggestions(await edited(t, 'none', 'none'));
-  const { reader, files } = (await call(v, 'GET', url(v, 'editor/proposal'))).data;
-  assert.deepEqual([reader, [...files].sort()], ['google', [...v.ids].sort()]);
-  assert.equal((await call(v, 'POST', url(v, 'editor/propose'), { request: WISH, reader, files })).status, 202);
-  const { sent } = await queued(t, v, 'content.edit_propose');
+  const { reader, files, draft } = await page(v, 'content.edit_propose');
+  assert.deepEqual([reader, files, draft], ['google', [...v.ids].sort().map((id) => ({ id, rev: 0 })), { baseVersionId: currentVersion(v.db, v.contentId).id, draftRev: 0 }]);
+  const { sent } = await pressed(t, v, 'content.edit_propose');
   assert.ok(sent.length > 0);
   assert.deepEqual(hostsOf(sent), [GOOGLE]);
   assert.ok(sent.every((s) => /invoice printer/.test(s.body)));
@@ -78,8 +75,8 @@ test('the words put right in the job that found them keep his yes', async (t) =>
 test('not sure which words are left: the picture plan is still made, by the rules', async (t) => {
   const v = await edited(t, 'google', 'google');
   const at = SECOND.words.findIndex((w) => w.text === 'secret');
-  const { id: versionId } = newVersion(v, (pkg) => ({ ...pkg, takePlan: { ...pkg.takePlan, wordCuts: [{ takeId: v.ids[1], ranges: [{ firstWord: at + 1, lastWord: at + 1, from: 0.1, to: 0.2 }] }] } }));
-  const { sent, error, result } = await job(t, v, 'content.storyboard', { versionId });
+  newVersion(v, (pkg) => ({ ...pkg, takePlan: { ...pkg.takePlan, wordCuts: [{ takeId: v.ids[1], ranges: [{ firstWord: at + 1, lastWord: at + 1, from: 0.1, to: 0.2 }] }] } }));
+  const { sent, error, result } = await pressed(t, v, 'content.storyboard');
   assert.deepEqual([sent, error], [[], null]);
   assert.ok(result.versionNo > 0);
 });

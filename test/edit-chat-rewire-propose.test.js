@@ -19,6 +19,8 @@ import { draftOf, say, storyboardVideo, tally } from './edit-chat-rewire-helpers
 const WHERE = 'Suggestions will appear in the editor under Changes.';
 const jobsOf = (db) => db.all("SELECT * FROM jobs WHERE type = 'content.edit_propose' ORDER BY created_at, rowid");
 
+const NO_TAKES = '44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a'; // sha256 of {}
+
 test('a request the rules cannot read: a proposal job with his request, the plain reply, and NOTHING changes (no version, render, draft revision or AI call)', async () => {
   const f = storyboardVideo();
   const before = { draft: draftOf(f), tally: tally(f.db, f.contentId) };
@@ -29,7 +31,7 @@ test('a request the rules cannot read: a proposal job with his request, the plai
   const jobs = jobsOf(f.db);
   assert.equal(jobs.length, 1);
   const draft = draftOf(f);
-  assert.deepEqual(JSON.parse(jobs[0].payload_json), { contentId: f.contentId, request: 'make it feel more exciting', attempt: 1, about: { baseVersionId: draft.baseVersionId, draftRev: draft.rev, reader: 'google', files: [], told: false } });
+  assert.deepEqual(JSON.parse(jobs[0].payload_json), { contentId: f.contentId, request: 'make it feel more exciting', attempt: 1, about: { baseVersionId: draft.baseVersionId, draftRev: draft.rev, reader: 'google', files: [], takes: NO_TAKES, told: false } });
   assert.equal(r.proposal.jobId, jobs[0].id);
   assert.deepEqual([draft.rev, draft.history.length], [before.draft.rev, 0]);
   assert.ok(sameProject(draft.project, before.draft.project));
@@ -96,12 +98,12 @@ test('the chat route still queues the same content.edit_chat job for the same re
     assert.equal(posted.status, 202);
     const job = f.db.get("SELECT type, payload_json, idempotency_key FROM jobs WHERE type = 'content.edit_chat'");
     const payload = JSON.parse(job.payload_json);
-    rows.push({ type: job.type, payload: { ...payload, contentId: payload.contentId === f.contentId ? 'same' : 'other', versionId: payload.versionId === f.db.get('SELECT current_version_id AS id FROM content_items WHERE id = ?', f.contentId).id ? 'the one he saw' : 'other' }, key: job.idempotency_key.replace(f.contentId, '<id>') });
+    rows.push({ type: job.type, payload: { ...payload, contentId: payload.contentId === f.contentId ? 'same' : 'other', asked: { ...payload.asked, versionId: payload.asked.versionId === f.db.get('SELECT current_version_id AS id FROM content_items WHERE id = ?', f.contentId).id ? 'the one he saw' : 'other' } }, key: job.idempotency_key.replace(f.contentId, '<id>') });
     assert.ok(syncLedger(f.db) >= 1);
     assert.deepEqual(feedbackFor(f.db, f.contentId).filter((x) => x.source === 'chat').map((x) => x.text), ['point 2 full screen karo']);
   }
   assert.deepEqual(rows[1], rows[0], 'the same job row, whatever the switch says');
-  assert.deepEqual(rows[0], { type: 'content.edit_chat', payload: { contentId: 'same', versionId: 'the one he saw', reader: 'google', text: 'point 2 full screen karo' }, key: 'chat:<id>' });
+  assert.deepEqual(rows[0], { type: 'content.edit_chat', payload: { contentId: 'same', asked: { versionId: 'the one he saw', reader: 'google', files: [], takes: NO_TAKES, draftRev: 0 }, text: 'point 2 full screen karo' }, key: 'chat:<id>' });
 });
 
 test('end to end with a fake free AI: chat asks, the job runs, he ticks one item, it lands as ONE step by the AI; still 0 versions and 0 render jobs', async () => {

@@ -8,7 +8,7 @@ import { assertMovableRecording, trimTakeWords } from '../edit-drafts.js';
 import { editorCaptions } from '../editor-preview.js';
 import { captionLinesFor } from '../caption-lines.js';
 import { currentVersion, latestRender } from '../store.js';
-import { holdsHisWords } from '../his-words.js';
+import { asksOfHisWords, holdsHisWords } from '../his-words.js';
 
 const MAX_TAKES = 30; // the editor lists at most this many takes
 
@@ -72,5 +72,5 @@ function orderFixed(db, contentId, pkg) {
 /** The whole context for one video and its draft `project`. A frozen plain object (no handle, no function). */
 export function proposalContext(db, settings, contentId, project) {
   const takes = takesOf(db, contentId);
-  return Object.freeze({ ...baseFacts(db, settings, contentId), spoken: holdsHisWords(db, contentId), takes, ...captionsOf(db, contentId, project?.package, takes), pointOrderFixed: orderFixed(db, contentId, project?.package) });
+  return Object.freeze({ ...baseFacts(db, settings, contentId), spoken: holdsHisWords(db, contentId), heard: asksOfHisWords(db, contentId, true), takes, ...captionsOf(db, contentId, project?.package, takes), pointOrderFixed: orderFixed(db, contentId, project?.package) });
 }

@@ -67,7 +67,7 @@ export const editApi = (api) => {
     // The app listens to his takes now, not two minutes after the last one (api-takes.js).
     start: (id) => api('POST', `/api/content/${enc(id)}/takes/start`, {}),
     // His own press: the words of every take that has none, or of the takes in `again`; for a recording the edit follows (jobs/handlers.js).
-    hear: (id, again = [], reader = null) => api('POST', `/api/content/${enc(id)}/takes/transcribe`, { ...(again.length ? { again } : {}), ...(reader ? { reader } : {}) }),
+    hear: (id, again = [], reader = null, takeIds = null) => api('POST', `/api/content/${enc(id)}/takes/transcribe`, { ...(again.length ? { again } : {}), ...(reader ? { reader } : {}), ...(takeIds ? { takeIds } : {}) }),
     exclude: (takeId, ranges) => api('PUT', `/api/assets/${enc(takeId)}/exclude`, { ranges }),
   });
 };

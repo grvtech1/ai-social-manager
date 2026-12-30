@@ -11,10 +11,14 @@ The picture tour of the app is in the [README](README.md).
 - The app no longer guesses a yes. A recording made before this change is edited by rules until you press **Write the words again** on each take.
 - One check now covers every question to an AI: the first edit, the picture plan, the chat, the suggestions and Riso. Only Google's free AI may get the words.
 - Sentences and words you left out are not sent, once the first edit is made. So a suggestion can no longer bring back a sentence you left out; you can, in Edit.
-- A yes counts for the takes the page named, and for the edit you pressed it on. If the takes, the edit or your answer change while a job waits, nothing is sent and the app says so. This is asked again before every request, also when a busy AI is tried a second time.
+- A yes counts for the takes the page named, and for the edit you see on it. If the takes, their words, your marks, the edit, your answer or the setting for the AI changed since, nothing is sent and the app says so. This is asked again before every request, also when a busy AI is tried a second time or a job is run again.
+- A first edit you asked the AI for is not made by simple rules when one of these changed meanwhile. The app says what changed, and you press again. Simple rules still make it when no AI answers.
+- **Find my words** speaks of the takes the page shows, also when you hear one take again. A take added after that waits for its own press.
 - **Write the words again** without saying who reads them ends the earlier yes for that take.
 - When your words were heard again after a cut, the app is not sure which ones you left out. Then it asks no AI: press **Choose the takes again** first.
-- A take you left out, and a part you marked "do not use", are not in the questions about the first edit and the spelling.
+- A take you left out, and a part you marked "do not use", are not in the questions about the first edit and the spelling. A take you left out whole needs no yes, and no longer holds back the other takes.
+- The suggestions read a caption only when the video says it now. An old caption can no longer carry words you took out or changed.
+- With the AI on this PC set for everything, no other AI is asked, also not by a compare.
 - **Stock clips:** in a video made from your recording the app no longer makes search words from what you said, and does not pick clips by itself. Press "Find stock…" on a point and type what it should show: only what you type goes to Pexels.
 - The older engine that plans point by point asks no AI about your recording: it is planned line by line, so what you left out stays known.
 - An AI voice, a compare of AIs and an AI rewrite can no longer be started on a video made from your recording, nor an AI voice on its Riso reel.

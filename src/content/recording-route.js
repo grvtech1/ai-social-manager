@@ -8,6 +8,8 @@
 // a step that fails renders it as recorded too, so a video is never left without one.
 import fs from 'node:fs';
 import path from 'node:path';
+import { askedNow } from './his-words.js';
+import { getSettings } from '../core/settings.js';
 import { getItem, currentVersion, addVersion } from './store.js';
 import { applyPresenter } from './presenter.js';
 import { editablePackage, hasOwnNarration, newCameraLook } from './presenter-actions.js';
@@ -172,7 +174,7 @@ export function afterTranscribe(db, contentId, done, log = () => {}, ready = {})
   if (done.where === 'pc' || done.notKept?.length) {
     return { renderedAsRecorded: Boolean(renderAsRecorded(db, contentId, done.where === 'pc' ? 'Kaggle could not transcribe it (its week is nearly used, or the cloud is off)' : 'the take was not transcribed', log)) };
   }
-  enqueue(db, { type: 'takes.plan', payload: { contentId, auto: true }, idempotencyKey: `takes.plan:${contentId}`, allowRepeat: true, maxAttempts: 1 });
+  enqueue(db, { type: 'takes.plan', payload: { contentId, auto: true, asked: askedNow(db, getSettings(db), contentId) }, idempotencyKey: `takes.plan:${contentId}`, allowRepeat: true, maxAttempts: 1 });
   return { next: 'takes.plan' };
 }
 
@@ -394,7 +396,7 @@ export function afterTranscribeChain(db, contentId, done, log = () => {}, ready 
   // A video started from his recording: his lines, then his edit; nothing joins before he edits.
   if (isRecordingItem(db, contentId)) return recordingNext(db, contentId, done, log, ready);
   if (notHeardWell(done)) return stopChain(db, contentId, done, log);
-  enqueue(db, { type: 'takes.plan', payload: { contentId, chain: true }, idempotencyKey: `takes.plan:chain:${contentId}`, allowRepeat: true, maxAttempts: 1 });
+  enqueue(db, { type: 'takes.plan', payload: { contentId, chain: true, asked: askedNow(db, getSettings(db), contentId) }, idempotencyKey: `takes.plan:chain:${contentId}`, allowRepeat: true, maxAttempts: 1 });
   return { next: 'takes.plan' };
 }
 

@@ -257,6 +257,7 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
     suggest = mountSuggest(slot, {
       id,
       onApplied: () => { draftState = null; showStep(); },   // the draft changed: the step reads it again
+      draft: () => draftState && { baseVersionId: draftState.baseVersionId, draftRev: draftState.rev }, // the one on the screen: a request is about it
       video: () => el.querySelector('.ew-panel video') ?? el.querySelector('.ew-preview video'),
     });
   }
@@ -388,7 +389,7 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
         d: data.d, jobs: data.jobs, refresh, current,
         previewVideo: () => el.querySelector('.ew-preview video'),
         onDraft: (draft) => {
-          draftState = { dirty: Boolean(draft.dirty), stale: Boolean(draft.stale), rev: draft.rev, finished: draft.bakedWarning === true };
+          draftState = { dirty: Boolean(draft.dirty), stale: Boolean(draft.stale), baseVersionId: draft.baseVersionId, rev: draft.rev, finished: draft.bakedWarning === true };
           if (Array.isArray(draft.history)) { data.draft = draft; if (current()) syncStepDone(); }
           changes?.sync(draft);
           if (current()) { showRecoveryBannerOnce(draft); draftChip(); }
@@ -400,7 +401,7 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
     }
     if (!draftState && current()) {
       // The steps that do not read the draft still show whether one is waiting to be applied.
-      api('GET', endpoint(id)).then((draft) => { if (current()) { draftState = { dirty: Boolean(draft.dirty), stale: Boolean(draft.stale), rev: draft.rev, finished: draft.bakedWarning === true }; showRecoveryBannerOnce(draft); draftChip(); } }).catch(() => {});
+      api('GET', endpoint(id)).then((draft) => { if (current()) { draftState = { dirty: Boolean(draft.dirty), stale: Boolean(draft.stale), baseVersionId: draft.baseVersionId, rev: draft.rev, finished: draft.bakedWarning === true }; showRecoveryBannerOnce(draft); draftChip(); } }).catch(() => {});
     }
   }
 

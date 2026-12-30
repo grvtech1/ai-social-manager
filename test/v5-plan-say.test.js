@@ -14,6 +14,8 @@ const text = (m) => String(m ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '
 const chat = (over = {}) => ({ status: 'succeeded', error: null, text: 'scene 3 full screen', result: { by: 'rules', reply: 'Changed point 3.', changed: [3], errors: [], versionNo: 4, waitingFor: 'x' }, ...over });
 
 // ---------- what became of it ----------
+const ASKS = { versionId: 'ver_1', draftRev: 3, reader: 'google', files: [{ id: 'ast_t', rev: 1 }] };
+
 test('what became of his order is said in our words; what the AI wrote back is quoted as the AI\'s', () => {
   const said = (over) => { const s = sayOf(chat(over)); return [s.state, s.text]; };
   assert.equal(sayOf(null), null);
@@ -82,7 +84,7 @@ test('before he sends, the box says who reads an order the app cannot read by it
 // ---------- sending ----------
 function rig({ say = {}, on = true, busy = false, fail = null } = {}) {
   const log = { calls: [], loads: 0, focus: [] };
-  let state = { model: model({ tools: { on } }), ui: { ...ui({ say }), busy, quick: { error: '' } } };
+  let state = { model: { ...model({ tools: { on } }), asks: ASKS }, ui: { ...ui({ say }), busy, quick: { error: '' } } };
   const call = (name) => async (...args) => { log.calls.push([name, ...args]); if (fail) throw fail; return {}; };
   const actions = createSay({ id: 'cnt_say1', calls: { say: call('say'), makeQuick: call('quick') }, load: async () => { log.loads += 1; return true; }, setUi: (patch) => { state = { ...state, ui: { ...state.ui, ...patch } }; }, focus: (n) => log.focus.push(n), get: () => state, gone: () => false });
   const press = (data, off = false) => actions.click({ target: { closest: () => ({ dataset: data, getAttribute: () => (off ? 'true' : null) }) } });
@@ -96,7 +98,7 @@ test('one order at a time: it is sent once, the plan is read again, and the box 
   r.press({ saysend: '' });
   assert.equal(r.ui().busy, true);
   await tick();
-  assert.deepEqual(r.log.calls, [['say', 'cnt_say1', 'scene 3 full screen']]);
+  assert.deepEqual(r.log.calls, [['say', 'cnt_say1', 'scene 3 full screen', ASKS]], 'with the edit and the files that the page showed');
   assert.deepEqual([r.ui().busy, r.ui().say, r.log.loads], [false, { text: '', sent: true, error: '' }, 1]);
 });
 

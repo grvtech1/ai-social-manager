@@ -40,15 +40,16 @@ test('the presses say it too', async () => {
   await editApi(api).makeFirst('c', true, 'google', ['ast_b']);
   await takesApi(api).hear('c', ['ast_b'], 'google');
   await takesApi(api).hear('c', []);
-  assert.deepEqual(seen, [{ reader: 'google' }, { again: ['ast_b'], reader: 'none' }, { ai: true, reader: 'here' }, { ai: true, reader: 'google', takeIds: ['ast_b'] }, { again: ['ast_b'], reader: 'google' }, {}]);
+  await takesApi(api).hear('c', [], 'google', ['ast_b']);
+  assert.deepEqual(seen, [{ reader: 'google' }, { again: ['ast_b'], reader: 'none' }, { ai: true, reader: 'here' }, { ai: true, reader: 'google', takeIds: ['ast_b'] }, { again: ['ast_b'], reader: 'google' }, {}, { reader: 'google', takeIds: ['ast_b'] }]);
 });
 
 test('Find my words and Make my first edit send the reader the page was drawn with', async () => {
-  for (const [name, args] of [['find', ['cnt_1', [], 'google']], ['make', ['cnt_1', true, 'google', ['ast_a']]]]) {
+  for (const [name, args] of [['find', ['cnt_1', [], 'google', ['ast_b']]], ['make', ['cnt_1', true, 'google', ['ast_a']]]]) {
     const asked = [];
     const log = async (...got) => { asked.push(got); };
     const part = createUploadPart({ calls: { hear: log, makeFirst: log }, id: 'cnt_1', redraw() {}, reload: async () => {} });
-    part.page({ mode: 'waiting', kind: 'recording', raw: { takes: { takes: [], jobs: {}, reader: 'google', kaggle: false, firstEdit: { ready: false, takeIds: ['ast_a'], making: null } } } });
+    part.page({ mode: 'waiting', kind: 'recording', raw: { takes: { takes: [], jobs: {}, reader: 'google', toHear: ['ast_b'], kaggle: false, firstEdit: { ready: false, takeIds: ['ast_a'], making: null } } } });
     part.click({ target: { closest: () => ({ dataset: { [name]: '' } }) } });
     await settle();
     assert.deepEqual(asked, [args], name);

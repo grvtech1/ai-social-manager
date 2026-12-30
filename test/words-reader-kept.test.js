@@ -9,7 +9,7 @@ import { createRouter, fail } from '../src/web/http.js';
 import { registerTakes } from '../src/web/api-takes.js';
 import { registerEditorFirst } from '../src/web/api-editor-first.js';
 import { createHandlers } from '../src/jobs/handlers.js';
-import { takesWithWords } from '../src/content/his-words.js';
+import { askedNow, takesWithWords } from '../src/content/his-words.js';
 import { addVersion, currentVersion } from '../src/content/store.js';
 import { parseJson } from '../src/core/util.js';
 
@@ -75,8 +75,9 @@ test('takes from before this was kept: he was never told, so nothing goes, and E
 });
 
 test('"Make my first edit" keeps to it too', async (t) => {
-  assert.deepEqual(await run(t, video('none', 'none'), 'editor.first-edit', { ai: true }), []);
-  assert.ok((await run(t, video('google', 'google'), 'editor.first-edit', { ai: true })).length > 0);
+  const make = (v) => run(t, v, 'editor.first-edit', { ai: true, asked: askedNow(v.db, v.settings, v.contentId) });
+  assert.deepEqual(await make(video('none', 'none')), []);
+  assert.ok((await make(video('google', 'google'))).length > 0);
 });
 
 test('an edit of his own: nothing about an AI that would not be asked', async (t) => {

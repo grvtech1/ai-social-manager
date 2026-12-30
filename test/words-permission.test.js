@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { HERE, addFile, filmed } from './heard-here-helpers.js';
-import { FIRST, KEYS, SECOND, CTX, call, edited, handlersOf, job, kept, label, sentBy, video } from './words-permission-helpers.js';
+import { FIRST, KEYS, SECOND, CTX, WISH, call, edited, handlersOf, job, kept, label, press, pressed, queued, refused, sentBy, video } from './words-permission-helpers.js';
 import { structuredCall } from '../src/ai/llm.js';
 import { heardFiles, saidPackage, takesWithWords } from '../src/content/his-words.js';
 import { addVersion, createContentItem, currentVersion } from '../src/content/store.js';
@@ -31,7 +31,7 @@ test('a no can be taken back with the next press', async (t) => {
   v.db.run("UPDATE jobs SET status = 'succeeded'");
   await make({ ai: true, reader: 'google', takeIds: takesWithWords(v.db, v.contentId) });
   assert.deepEqual(kept(v), ['google', 'google']);
-  assert.ok((await job(t, v, 'editor.first-edit', { ai: true })).sent.length > 0);
+  assert.ok((await queued(t, v, 'editor.first-edit')).sent.length > 0);
 });
 
 test('with no AI to ask, the rules are not a no: a key saved later is still said in Edit', async (t) => {
@@ -56,10 +56,9 @@ test('"Write the words again" on one take speaks for that take only', async () =
 test('the picture plan and the chat ask no AI about a recording he was not told about', async (t) => {
   for (const told of [['none', 'none'], ['google'], ['rules', 'rules']]) {
     const v = await edited(t, ...told);
-    const now = () => ({ versionId: currentVersion(v.db, v.contentId).id });
-    const plan = await job(t, v, 'content.storyboard', now());
+    const plan = await pressed(t, v, 'content.storyboard');
     assert.deepEqual([plan.sent, plan.error], [[], null], 'the plan is made by the rules');
-    const chat = await job(t, v, 'content.edit_chat', { ...now(), text: 'make the middle part more exciting' });
+    const chat = await pressed(t, v, 'content.edit_chat');
     assert.deepEqual(chat.sent, []);
     assert.equal(chat.error.code, 'words_not_told');
   }
@@ -72,8 +71,8 @@ test('when he was told, only Google gets them, and not what he left out', async 
   const pkg = { ...version.package, takePlan: { ...version.package.takePlan, lines: version.package.takePlan.lines.map((l) => (l === secret ? { ...l, status: 'dropped' } : l)) } };
   assert.match(pkg.scenes.map((s) => s.narration).join(' '), /secret/, 'the script still holds the sentence');
   addVersion(v.db, v.contentId, pkg, { createdBy: 'owner', note: 'one sentence left out', actor: 'owner' });
-  for (const [type, payload] of [['content.storyboard', {}], ['content.edit_chat', { text: 'make the middle part more exciting' }]]) {
-    const { sent } = await job(t, v, type, { versionId: currentVersion(v.db, v.contentId).id, ...payload });
+  for (const type of ['content.edit_chat', 'content.storyboard']) {
+    const { sent } = await pressed(t, v, type);
     assert.ok(sent.length > 0, type);
     assert.deepEqual([...new Set(sent.map((s) => s.host))], ['generativelanguage.googleapis.com'], type);
     assert.ok(sent.every((s) => /dukaan/.test(s.body) && !/secret/.test(s.body)), type);
@@ -114,16 +113,16 @@ test('he takes his yes back while the job waits: it is asked again at the moment
   const v = video('google', 'google');
   await call(v, 'POST', `/api/content/${v.contentId}/editor/first/make`, { ai: true, reader: 'google', takeIds: takesWithWords(v.db, v.contentId) });
   label(v, v.ids[0], 'rules');
-  assert.deepEqual((await job(t, v, 'editor.first-edit', { ai: true })).sent, []);
+  assert.deepEqual((await queued(t, v, 'editor.first-edit')).sent, []);
 });
 
 test('the edit changed while the plan or the chat waited: neither goes on with other words', async (t) => {
   const v = await edited(t, 'google', 'google');
-  const { id: versionId, package: pkg } = currentVersion(v.db, v.contentId);
-  addVersion(v.db, v.contentId, { ...pkg, cover: { text: 'Another cover' } }, { createdBy: 'owner', note: 'changed', actor: 'owner' });
-  for (const [type, payload] of [['content.storyboard', { versionId }], ['content.edit_chat', { versionId, text: 'make the middle part more exciting' }]]) {
-    const { sent, error } = await job(t, v, type, payload);
-    assert.deepEqual([sent, error?.code], [[], 'conflict'], type);
+  for (const type of ['content.edit_chat', 'content.storyboard']) {
+    assert.equal((await press(v, type)).status, 202);
+    const { package: pkg } = currentVersion(v.db, v.contentId);
+    addVersion(v.db, v.contentId, { ...pkg, cover: { text: `Another cover, ${type}` } }, { createdBy: 'owner', note: 'changed', actor: 'owner' });
+    refused(await queued(t, v, type), 'conflict', /edit changed while this waited/);
   }
 });
 
@@ -161,7 +160,7 @@ test('a version made since then in another way does not make them anyone else\'s
   const v = await edited(t, 'here', 'here');
   const { package: pkg } = currentVersion(v.db, v.contentId);
   addVersion(v.db, v.contentId, { ...pkg, generation: { ...pkg.generation, method: 'ai', provider: 'gemini' } }, { createdBy: 'owner', note: 'other origin', actor: 'owner' });
-  const { sent } = await job(t, v, 'content.storyboard', { versionId: currentVersion(v.db, v.contentId).id });
+  const { sent } = await pressed(t, v, 'content.storyboard');
   assert.deepEqual(sent, []);
 });
 
@@ -213,7 +212,7 @@ test('he was told, and the other free AIs are switched off: Google still answers
 
 test('a refusal names a way out that works for every video: the page where he asks says who reads the words', async (t) => {
   const v = await edited(t, 'none', 'none');
-  const { error } = await job(t, v, 'content.edit_chat', { versionId: currentVersion(v.db, v.contentId).id, text: 'make the middle part more exciting' });
+  const { error } = await pressed(t, v, 'content.edit_chat');
   assert.match(error.hint, /Ask for changes/);
 });
 
@@ -223,9 +222,12 @@ test('the picture plan and the chat keep which edit he pressed for', async () =>
   const { error } = await (async () => { try { await handlersOf(v)['takes.transcribe']({ contentId: v.contentId }, CTX); return {}; } catch (err) { return { error: err }; } })();
   assert.equal(error, undefined);
   const { id } = currentVersion(v.db, v.contentId);
-  for (const [url, body, type] of [['storyboard', { versionId: id }, 'content.storyboard'], ['chat', { text: 'make the middle part more exciting' }, 'content.edit_chat']]) {
-    const res = await call(v, 'POST', `/api/content/${v.contentId}/${url}`, body);
-    assert.equal(res.status, 202, url);
-    assert.equal(parseJson(v.db.get('SELECT payload_json FROM jobs WHERE type = ? ORDER BY created_at DESC LIMIT 1', type).payload_json).versionId, id, url);
+  const files = [...v.ids].sort().map((file) => ({ id: file, rev: 0 }));
+  for (const [type, more] of [['content.edit_chat', { text: WISH }], ['content.storyboard', {}]]) {
+    assert.equal((await press(v, type)).status, 202, type);
+    const { asked: { takes, ...asked }, ...rest } = parseJson(v.db.get('SELECT payload_json FROM jobs WHERE type = ? ORDER BY created_at DESC LIMIT 1', type).payload_json);
+    assert.deepEqual([rest, asked], [{ contentId: v.contentId, ...more }, { versionId: id, reader: 'google', files, draftRev: 0 }], type);
+    assert.match(takes, /^[0-9a-f]{64}$/, type);
+    v.db.run("UPDATE jobs SET status = 'succeeded'");
   }
 });

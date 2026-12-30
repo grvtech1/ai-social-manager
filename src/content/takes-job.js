@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { addVersion, currentVersion } from './store.js';
-import { holdsHisWords, nothingLeftOut, sameTakesCheck } from './his-words.js';
+import { askedCheck, holdsHisWords, nothingLeftOut, sameTakesCheck } from './his-words.js';
 import { assertUnchanged, editablePackage, setPresenter } from './presenter-actions.js';
 import { renderLimitsFor } from './promise-limits.js';
 import { planTakes } from './take-plan.js';
@@ -449,7 +449,7 @@ const plannable = (db, contentId) => takesOf(db, contentId).map((t) => ({ t, tr:
  * Job 'takes.plan': plan the joins and save the plan with the script (a new version, no render).
  * Returns { versionNo, by, missing: [point numbers no take has] }.
  */
-export async function planJoins({ db, secrets, settings, contentId, jobId = null, log = () => {}, call = structuredCall }) {
+export async function planJoins({ db, secrets, settings, settingsNow = () => settings, contentId, asked = null, jobId = null, log = () => {}, call = structuredCall }) {
   const pkg = editablePackage(db, contentId, { asStored: true });
   const startVersion = currentVersion(db, contentId).id;
   const takes = plannable(db, contentId);
@@ -461,9 +461,10 @@ export async function planJoins({ db, secrets, settings, contentId, jobId = null
   if (isFirstEdit(pkg.takePlan) || holdsHisWords(db, contentId) || (settings.aiEdit?.engine ?? LINES_ENGINE) === LINES_ENGINE) return planLines({ db, contentId, pkg, startVersion, log });
   const ai = await editAiSettings({ settings, secrets });
   const sameTakes = sameTakesCheck(db, contentId);
-  const check = () => { assertUnchanged(db, contentId, startVersion, 'The script changed while the takes were being chosen: choose them again'); sameTakes(); };
+  const asAsked = asked && askedCheck({ db, contentId, asked, settings, settingsNow, heard: true });
+  const check = () => { assertUnchanged(db, contentId, startVersion, 'The script changed while the takes were being chosen: choose them again'); asAsked?.(); sameTakes(); };
   const exclude = Object.fromEntries(takes.map((t) => [t.id, t.exclude]));
-  const plan = await planTakes({ scenes: pkg.scenes, takes, exclude, log, preferences: editPreferences(db, getBrandMemory(db)), call: ai.none || !nothingLeftOut(db, contentId, pkg) ? null : (a) => call({ db, secrets, settings: ai.settings, jobId, contentId, check, ...a }) });
+  const plan = await planTakes({ scenes: pkg.scenes, takes, exclude, log, preferences: editPreferences(db, getBrandMemory(db)), call: !call || ai.none || !nothingLeftOut(db, contentId, pkg) ? null : (a) => call({ db, secrets, settings: ai.settings, jobId, contentId, check, ...a }) });
   // He may have changed the script meanwhile (the AI review takes a while): never save over that.
   assertUnchanged(db, contentId, startVersion, 'The script changed while the takes were being chosen: choose them again');
   const v = addVersion(db, contentId, { ...pkg, takePlan: { madeAt: nowIso(), by: truncate(plan.by, 120), points: plan.points } }, { createdBy: 'takes', note: `Takes planned (${truncate(plan.by, 60)})`, actor: 'system' });

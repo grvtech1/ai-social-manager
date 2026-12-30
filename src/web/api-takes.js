@@ -5,7 +5,8 @@
 // (src/content/story-plan.js) he decides about each line no take holds (leave it out, or record it) and may
 // set this video's pace (1 to 1.05).
 import path from 'node:path';
-import { takesWithWords } from '../content/his-words.js';
+import { takeIdsShape } from '../content/asked-shape.js';
+import { askedNow, sameFiles, takesWithWords } from '../content/his-words.js';
 import { aiNotAsked, keepReader, nextReaderOf, readerOf, readerSaid } from '../content/words-reader.js';
 import { mediaUrl, ok, readJson, serveFile } from './http.js';
 import { takeFrame } from '../media/take-frames.js';
@@ -75,8 +76,8 @@ function rollField(db, contentId, plan, takes) {
 export function againIds(body, takes) {
   const asked = body?.again;
   if (asked === undefined) return [];
-  if (!Array.isArray(asked) || asked.length > 30 || asked.some((x) => typeof x !== 'string' || !takes.some((t) => t.id === x))) throw invalid('Name takes of this video to transcribe again');
-  return [...new Set(asked)];
+  if (!Array.isArray(asked) || asked.length > 30 || asked.some((x, i) => typeof x !== 'string' || asked.indexOf(x) !== i || !takes.some((t) => t.id === x))) throw invalid('Name takes of this video to transcribe again, each once');
+  return asked;
 }
 
 /** A point of the plan with one of its attempts (the chosen one or an alternative) made the chosen one. */
@@ -178,6 +179,7 @@ export function registerTakes(router, ctx) {
     const takes = takesOf(db, id);
     ok(res, {
       takes: takes.map(takeView),
+      toHear: takesToHear(db, id, pkg, new Set()).map((t) => t.id), // what "Find my words" listens to: the page sends it back with the press
       ...await fromHisFiles(id, version, takes),
       ...rollField(db, id, pkg.takePlan, takes),
       total: takeCount(db, id),
@@ -201,13 +203,23 @@ export function registerTakes(router, ctx) {
   router.get('/api/content/:id/takes/words', async (req, res, { id }) => ok(res, await takeWords(db, id)));
 
   /**
-   * The press speaks of the takes that are heard now: the ones he named, else those that have no words yet. A take with words that is heard
-   * again without that gets new words he was told nothing about: his earlier answer about it ends. (A spelling put right keeps it.)
+   * The press speaks of the takes that the page named: the ones to hear again, and those it showed without words. A page that names none (an older
+   * one) speaks of no take. A take with words that is heard again without that gets new words he was told nothing about: his earlier answer about
+   * it ends. (A spelling put right keeps it.)
    */
-  function keepAnswer(id, { heard, again, reader }) {
-    const said = !reader ? [] : again.length ? again : heard.filter((t) => !savedTranscript(t)).map((t) => t.id);
+  function keepAnswer(id, { heard, named, reader }) {
+    const said = reader ? named : [];
     keepReader(db, id, null, heard.filter((t) => savedTranscript(t) && !said.includes(t.id)).map((t) => t.id));
     if (reader) keepReader(db, id, reader, said);
+  }
+
+  /** The takes the page named: the ones to hear again and those it showed as not heard yet (`takeIds`), when they are the ones to hear now; null when it names none. */
+  function shownToHear(id, pkg, body, again) {
+    if (body?.takeIds === undefined) return again.length ? again : null;
+    const shown = takeIdsShape.safeParse(body.takeIds);
+    if (!shown.success) throw invalid('Name each take to listen to once');
+    if (!sameFiles(shown.data, takesToHear(db, id, pkg, new Set()).map((t) => t.id))) throw conflict('Your takes changed since this page was opened. Nothing was sent.', 'Open this video again: it says which takes have no words yet.');
+    return [...new Set([...again, ...shown.data])];
   }
 
   // One job of each kind at a time per video: a second click while one runs returns the same job.
@@ -223,8 +235,9 @@ export function registerTakes(router, ctx) {
       const again = againIds(body, takes);
       const reader = readerSaid(body?.reader);
       ok(res, db.tx(() => {
-        if (type === 'takes.transcribe') keepAnswer(id, { heard: takesToHear(db, id, pkg, new Set(again)), again, reader });
-        return enqueue(db, { type, payload: { contentId: id, ...(again.length ? { again } : {}) }, idempotencyKey: `${type}:${id}`, allowRepeat: true, maxAttempts: 1 });
+        const only = type === 'takes.transcribe' ? shownToHear(id, pkg, body, again) : null; // these and no other: a take added meanwhile waits for its own press
+        if (type === 'takes.transcribe') keepAnswer(id, { heard: takesToHear(db, id, pkg, new Set(again)).filter((t) => !only || only.includes(t.id)), named: only ?? [], reader });
+        return enqueue(db, { type, payload: { contentId: id, ...(again.length ? { again } : {}), ...(only ? { only } : {}), ...(type === 'takes.plan' ? { asked: askedNow(db, getSettings(), id) } : {}) }, idempotencyKey: `${type}:${id}`, allowRepeat: true, maxAttempts: 1 });
       }), 202);
     });
   }
