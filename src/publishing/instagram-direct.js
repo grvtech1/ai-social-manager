@@ -1,0 +1,78 @@
+// The direct way to Instagram: a Reel's file goes straight to Meta (upload_type=resumable), with no public link. Meta gives
+// it only to "Instagram API with Facebook Login": graph.facebook.com, the Facebook Page's token, instagram_basic and
+// instagram_content_publish (Meta's "Upload Video to Meta Servers", read 30 Dec 2026). The app signs in to Instagram itself with
+// Instagram Login, so this way is used only when the connected Page is linked to that very same Instagram account.
+import { getAccount } from './oauth.js';
+import { FACEBOOK_GRAPH, INSTAGRAM_SCOPES, facebookToken } from './facebook.js';
+import { instagramResolveShortcode, instagramToken } from './instagram.js';
+import { sleep } from '../core/util.js';
+
+const DIRECT = 'direct';
+const LOOKUP_TRIES = 3;                                  // a Reel can be missing from the account's list for a moment
+const LOOKUP_WAIT_MS = Number(process.env.ASM_TEST_IG_POLL_MS ?? 10_000);
+const NEEDED = Object.freeze([...INSTAGRAM_SCOPES, 'pages_read_engagement']);
+
+const sameName = (a, b) => Boolean(a) && String(a).toLowerCase() === String(b ?? '').toLowerCase();
+/** The Page's Instagram account is the one the app is connected to (its id can differ between the two logins, its name cannot). */
+const sameAccount = (linked, account) => String(linked.id) === String(account.account_id) || sameName(linked.username, account.account_name);
+
+/**
+ * Whether Reels can go straight to Meta, from what is stored (no call): null when they can, else what is missing:
+ * 'facebook' (no Page connected), 'permissions' (its token lacks them), 'account' (the Page is not linked to this Instagram
+ * account), 'settings' (a setting the direct way cannot keep: Reels tab only, or his own public link).
+ */
+export function directMissing(db, settings) {
+  const page = getAccount(db, 'facebook');
+  if (page.status !== 'connected') return 'facebook';
+  if (!NEEDED.every((s) => page.scopes.includes(s))) return 'permissions';
+  const linked = page.details.instagram;
+  if (!linked?.id || !sameAccount(linked, getAccount(db, 'instagram'))) return 'account';
+  const { shareToFeed, uploadMethod } = settings.publishing.instagram;
+  return shareToFeed && uploadMethod !== 'public_url' ? null : 'settings';
+}
+
+/** Who asks, and where, on the direct way: { token, userId, version, api }; null when the Page cannot be used for it. */
+async function directAccess({ db, secrets, settings }) {
+  const { token, pageId } = await facebookToken({ secrets }).then((t) => ({ token: t.page_token, pageId: String(t.page_id) }), () => ({}));
+  const page = getAccount(db, 'facebook');
+  if (!token || pageId !== String(page.account_id)) return null;
+  return { token, userId: page.details.instagram.id, version: settings.publishing.facebook.graphVersion, api: Object.freeze({ graph: FACEBOOK_GRAPH, route: DIRECT }) };
+}
+
+/** The direct way for a new Reel, or null. A Trial Reel keeps today's way: trial_params is not in the direct way's list. */
+export const directForNew = async (args) => (args.trial || directMissing(args.db, args.settings) ? null : directAccess(args));
+
+export const isDirect = (session) => session?.route === DIRECT;
+
+/**
+ * Who asks about a saved upload: the way it was made on, with that way's token. null when it went the direct way and the
+ * Page cannot be used any more (nobody can ask that container then).
+ */
+export async function accessFor({ db, secrets, settings, session }) {
+  if (isDirect(session)) return ['facebook', 'permissions', 'account'].includes(directMissing(db, settings)) ? null : directAccess({ db, secrets, settings });
+  const t = await instagramToken({ db, secrets });
+  return { token: t.access_token, userId: t.user_id, version: settings.publishing.instagram.graphVersion };
+}
+
+const shortcodeOf = (media) => media.shortcode ?? String(media.permalink ?? '').match(/\/(?:reel|p|tv)\/([A-Za-z0-9_-]+)/)?.[1] ?? null;
+
+/**
+ * The media id for everything after the publish (numbers, comments, comment-to-DM use the Instagram Login token): a Reel
+ * made the direct way is looked up by its shortcode with that token. Not found: the id it has. Never an error: the Reel is live.
+ */
+export async function idForInstagramLogin({ db, secrets, settings, access, media, log = () => {} }) {
+  const shortcode = access.api ? shortcodeOf(media) : null;
+  if (!shortcode) return media.id;
+  try {
+    const t = await instagramToken({ db, secrets });
+    for (let attempt = 1; attempt <= LOOKUP_TRIES; attempt += 1) {
+      const id = await instagramResolveShortcode({ token: t.access_token, version: settings.publishing.instagram.graphVersion, userId: t.user_id, shortcode, maxPages: 1 });
+      if (id) return id;
+      if (attempt < LOOKUP_TRIES) await sleep(LOOKUP_WAIT_MS);
+    }
+    return media.id;
+  } catch (err) {
+    log(`The Reel's id was not looked up again (${err.message}); the one Meta gave is kept`, null, 'warn');
+    return media.id;
+  }
+}

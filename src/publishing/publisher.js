@@ -12,6 +12,7 @@ import { recheckEvidence } from '../research/evidence.js';
 import { getAccount, saveAccount } from './oauth.js';
 import { youtubeAccessToken, youtubeFindRecentUpload, youtubeResource, youtubeSetThumbnail, youtubeUpload, youtubeVideoStatus, YOUTUBE_SCOPES, queryOffset } from './youtube.js';
 import { configIssueNote, instagramContainerStatus, instagramFindRecent, instagramMedia, instagramPublish, instagramToken } from './instagram.js';
+import { accessFor, directForNew, idForInstagramLogin, isDirect } from './instagram-direct.js';
 import { FACEBOOK_PUBLISH_SCOPE, REEL_MAX_SECONDS, facebookFindRecentReel, facebookPublishReel, facebookReelStatus, facebookSetReelCover, facebookToken } from './facebook.js';
 import { FB_FILE } from '../media/fb-version.js';
 import { publishablePlatforms } from '../content/next-step.js';
@@ -738,6 +739,37 @@ export async function instagramWithVideoLink({ db, postId, filePath, tunnel, pub
   throw new IntegrationError('Instagram could not process the video after two temporary-link attempts', { details: { containerFailed: true } });
 }
 
+/**
+ * The direct way first (instagram-direct.js): the Reel's file straight to Meta, no temporary link. Returns the result, or null for
+ * today's way: when the direct way is not possible, a saved upload was made on today's way, or Meta refused before the
+ * request that makes a Reel public (`sendingAt`) ever went out. Anything after that request, or without a clear answer, is
+ * thrown: a second way then could post the Reel twice. `send(access)`, `current()` and `forget()`: the caller's saved progress.
+ */
+async function instagramDirectFirst({ db, secrets, settings, post, session, send, current, forget, log }) {
+  const saved = Boolean(session.containerId || session.mediaId);
+  if (saved && !isDirect(session)) return null;
+  const access = saved ? await accessFor({ db, secrets, settings, session }) : await directForNew({ db, secrets, settings, trial: trialOf(post) });
+  if (!access) {
+    if (session.sendingAt || session.mediaId) throw new IntegrationError('Instagram may already have this Reel, and the Facebook Page it went through is not connected any more. Nothing more is sent.', { details: { uncertain: true } });
+    if (saved) forget();                               // never sent: that container can never go live
+    return null;
+  }
+  try {
+    const result = await send(access);
+    const mediaId = await idForInstagramLogin({ db, secrets, settings, access, media: { id: result.mediaId, permalink: result.permalink, shortcode: result.shortcode }, log });
+    return { ...result, mediaId };
+  } catch (err) {
+    const { containerFailed, graphCode } = err.details ?? {};
+    const { sendingAt, mediaId, uploaded } = current();
+    if (containerFailed && sendingAt) err.details = { ...err.details, uncertain: true }; // looked up on the account before anything else
+    const refused = containerFailed || (graphCode !== undefined && !uploaded);           // Meta answered, and it was a no
+    if (!refused || sendingAt || mediaId) throw err;
+    forget();
+    log(`Meta did not take the Reel straight from this PC (${err.message}): it goes the usual way`, null, 'warn');
+    return null;
+  }
+}
+
 async function publishInstagram({ db, secrets, settings, post, pkg, render, cover, saveSession, log, heartbeat, tunnel = null }) {
   // Scope gate: the stored account must have the publish scope; read-only accounts were connected
   // before publishing was enabled or reconnected in export_only mode.
@@ -754,6 +786,7 @@ async function publishInstagram({ db, secrets, settings, post, pkg, render, cove
     const origin = publicBaseOrigin();
     publicUrl = shareUrl(origin, createShare(db, { filePath: render.video_path, postId: post.id }), render.video_path);
   }
+  let session = parseJson(post.upload_session_json, {});
   // The cover never stops the video: if it cannot be prepared, the Reel goes with a note.
   const { coverUrl, note: coverNote, release: endCoverLink } = await instagramCoverStep({ db, cover, postId: post.id, tunnel, log }).catch((err) => {
     if (err.paused || err.details?.appStopping) throw err;
@@ -761,18 +794,20 @@ async function publishInstagram({ db, secrets, settings, post, pkg, render, cove
     return { coverUrl: null, note: `Your chosen cover could not be prepared (${String(err.message).slice(0, 120)}): set it in the Instagram app.`, release: () => {} };
   });
   try {
-    const reel = (videoUrl, attempt = 1) => instagramPublish({
-      token: t.access_token, userId: t.user_id, version, filePath: render.video_path, settings, publicUrl: videoUrl, coverUrl,
+    const reel = (videoUrl, attempt = 1, access = { token: t.access_token, userId: t.user_id, version }) => instagramPublish({
+      ...access, filePath: render.video_path, settings, publicUrl: videoUrl, coverUrl,
       meta: { caption: pkg.platforms.instagram.caption, isAiGenerated: pkg.platforms.instagram.isAiGenerated, trial: trialOf(post) },
       // The first link try follows a failed container creation, so nothing was saved in between. The automatic second
       // try follows a container that ended in ERROR: it starts clean, never resuming that dead container.
-      state: attempt > 1 ? {} : parseJson(post.upload_session_json, {}),
-      onState: async (s) => { heartbeat(); saveSession(s); log(`Instagram: ${s.mediaId ? 'published' : s.uploaded ? 'uploaded, processing' : 'container created'}`); },
+      state: attempt > 1 ? {} : session,
+      onState: async (s) => { heartbeat(); session = s; saveSession(s); log(`Instagram: ${s.mediaId ? 'published' : s.uploaded ? 'uploaded, processing' : 'container created'}`); },
       shouldAbort: abortCheck(db),
     });
+    const forget = () => { session = {}; setPost(db, post.id, { upload_session_json: null }); };
+    const direct = await instagramDirectFirst({ db, secrets, settings, post, session, send: (access) => reel(null, 1, access), current: () => session, forget, log });
     // a link named on this PC goes as it is; otherwise the upload, and the temporary link if Instagram asks for one
-    const result = publicUrl ? await reel(publicUrl)
-      : await instagramWithVideoLink({ db, postId: post.id, filePath: render.video_path, tunnel, log, shouldAbort: abortCheck(db), publish: (url, attempt) => { if (url) log('Instagram asked for a public link to the video: sending it through the temporary link'); return reel(url, attempt); } });
+    const result = direct ?? (publicUrl ? await reel(publicUrl)
+      : await instagramWithVideoLink({ db, postId: post.id, filePath: render.video_path, tunnel, log, shouldAbort: abortCheck(db), publish: (url, attempt) => { if (url) log('Instagram asked for a public link to the video: sending it through the temporary link'); return reel(url, attempt); } }));
     return { remoteId: result.mediaId, containerId: result.state.containerId, url: result.permalink, state: 'published', note: instagramPublishNote({ configIssue: result.configIssue, coverNote }) };
   } finally {
     try {
@@ -1275,21 +1310,20 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
     return safeToRetry('Reconciliation: no matching Reel exists on the Page.');
   }
 
-  const t = await instagramToken({ db, secrets });
-  const version = settings.publishing.instagram.graphVersion;
-  if (session.mediaId) {
-    const m = await instagramMedia({ token: t.access_token, version, mediaId: session.mediaId });
-    return markPublished(session.mediaId, m.permalink);
-  }
-  if (session.containerId) {
-    const st = await instagramContainerStatus({ token: t.access_token, version, containerId: session.containerId });
+  // A Reel sent the direct way is asked about there. Without that Page any more, only the account itself can be looked at.
+  const own = await accessFor({ db, secrets, settings, session });
+  const access = own ?? await accessFor({ db, secrets, settings, session: {} });
+  const foundReel = async (m) => markPublished(await idForInstagramLogin({ db, secrets, settings, access, media: m, log }), m.permalink);
+  if (session.mediaId && own) return foundReel({ ...await instagramMedia({ ...access, mediaId: session.mediaId }), id: session.mediaId });
+  if (session.containerId && own) {
+    const st = await instagramContainerStatus({ ...access, containerId: session.containerId });
     if (st.code === 'PUBLISHED') {
       // The container reports PUBLISHED — the Reel is on Instagram. A caption search that finds nothing, or fails, is not
       // proof it is missing: clearing the session and re-uploading would create a duplicate public post.
       const hint = `Instagram says this Reel was published, but the app could not find it on your account. ${waysOut('Instagram', 'Reel')}`;
-      const found = await instagramFindRecent({ token: t.access_token, version, userId: t.user_id, caption: pkg.platforms.instagram.caption, ...lookup })
+      const found = await instagramFindRecent({ ...access, caption: pkg.platforms.instagram.caption, ...lookup })
         .catch((err) => { waitForOwner(hint); throw err; }); // the job still fails (and retries): a later search can settle it
-      if (found) return markPublished(found.id, found.permalink);
+      if (found) return foundReel(found);
       waitForOwner(hint);
       log('Instagram: container PUBLISHED but Reel not found by caption — needs manual check', null, 'warn');
       return { state: 'needs_reconciliation', needsManualCheck: true };
@@ -1297,8 +1331,12 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
     if (st.code === 'FINISHED' || (st.code === 'IN_PROGRESS' && session.uploaded)) return resume('Container ready on Instagram — continuing to the publish step.');
     if (st.code === 'IN_PROGRESS' && !session.uploaded) return resume('Container exists but the video was not uploaded — re-sending the video to the same container.');
   }
-  const found = await instagramFindRecent({ token: t.access_token, version, userId: t.user_id, caption: pkg.platforms.instagram.caption, ...lookup });
-  if (found) return markPublished(found.id, found.permalink);
+  const found = await instagramFindRecent({ ...access, caption: pkg.platforms.instagram.caption, ...lookup });
+  if (found) return foundReel(found);
+  if (!own && (session.sendingAt || session.mediaId)) {
+    waitForOwner(`This Reel was sent through your Facebook Page, which is not connected any more, and the app could not find it on your account. ${waysOut('Instagram', 'Reel')}`);
+    return { state: 'needs_reconciliation', needsManualCheck: true };
+  }
   return safeToRetry('Reconciliation: no matching Reel exists on the account.');
 }
 

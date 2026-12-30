@@ -1,6 +1,7 @@
 // The upload an earlier try made, kept as session.earlier when a post is scheduled again with a new cover or Trial
 // Reel choice: what the platform says about it, asked before anything new is sent.
-import { instagramContainerStatus, instagramFindRecent, instagramMedia, instagramToken } from './instagram.js';
+import { instagramContainerStatus, instagramFindRecent, instagramMedia } from './instagram.js';
+import { accessFor, idForInstagramLogin } from './instagram-direct.js';
 import { facebookReelStatus, facebookToken } from './facebook.js';
 
 // Instagram's container codes that say "not published". Any other code (PUBLISHED, a new or a missing one) does not.
@@ -14,17 +15,17 @@ export function keptForCheck(platform, session) {
 }
 
 async function checkInstagram({ db, secrets, settings, earlier, caption, lookup }) {
-  const { access_token: token, user_id: userId } = await instagramToken({ db, secrets });
-  const version = settings.publishing.instagram.graphVersion;
-  if (earlier.mediaId) {
-    const media = await instagramMedia({ token, version, mediaId: earlier.mediaId });
-    return { found: { remoteId: earlier.mediaId, url: media.permalink } };
-  }
-  const { code } = await instagramContainerStatus({ token, version, containerId: earlier.containerId });
+  const access = await accessFor({ db, secrets, settings, session: earlier });
+  // Without the publish request (sendingAt) a container never goes live, so nobody has to be asked.
+  if (!access && !earlier.sendingAt && !earlier.mediaId) return { notPublished: true };
+  if (!access) return { unsure: 'The earlier upload went through the Facebook Page, which is not connected any more' };
+  const found = async (media) => ({ found: { remoteId: await idForInstagramLogin({ db, secrets, settings, access, media }), url: media.permalink } });
+  if (earlier.mediaId) return found({ ...await instagramMedia({ ...access, mediaId: earlier.mediaId }), id: earlier.mediaId });
+  const { code } = await instagramContainerStatus({ ...access, containerId: earlier.containerId });
   if (code !== 'PUBLISHED' && !CONTAINER_NOT_PUBLISHED.includes(code)) return { unsure: `Instagram did not say whether the earlier upload was published (status: ${code ?? 'none'})` };
   // Reconciliation's rule: whatever the container says, this post's Reel found on the account is the answer.
-  const media = await instagramFindRecent({ token, version, userId, caption, ...lookup });
-  if (media) return { found: { remoteId: media.id, url: media.permalink } };
+  const media = await instagramFindRecent({ ...access, caption, ...lookup });
+  if (media) return found(media);
   return code === 'PUBLISHED' ? { unsure: 'Instagram says the earlier upload was published, but the app could not find it' } : { notPublished: true };
 }
 
@@ -42,11 +43,12 @@ async function checkFacebook({ secrets, settings, earlier }) {
 
 /**
  * The saved progress of an earlier upload the platform has: it names the post that is there (Instagram's media id; a
- * finished Facebook Reel), so a publish step run again after a later failure sends nothing of that upload.
+ * finished Facebook Reel), so a publish step run again after a later failure sends nothing of that upload. The Instagram id
+ * is the one the Instagram Login token knows, so the direct way's route goes with it.
  */
 export const adoptedProgress = (platform, earlier, remoteId) => ({
   ...earlier,
-  ...(platform === 'instagram' ? { mediaId: remoteId } : { videoId: remoteId, uploaded: true, finishSent: true, finished: true }),
+  ...(platform === 'instagram' ? { mediaId: remoteId, route: undefined } : { videoId: remoteId, uploaded: true, finishSent: true, finished: true }),
 });
 
 const CHECKS = Object.freeze({ instagram: checkInstagram, facebook: checkFacebook });

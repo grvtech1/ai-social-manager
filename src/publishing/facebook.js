@@ -18,6 +18,7 @@ import { withMetaDetails } from './meta-details.js';
 
 // Base URLs are overridable only so contract tests can point at a local mock server.
 const GRAPH = process.env.ASM_TEST_FB_GRAPH ?? 'https://graph.facebook.com';
+export const FACEBOOK_GRAPH = GRAPH; // the direct way to Instagram (instagram-direct.js) asks the same address
 const RUPLOAD = process.env.ASM_TEST_FB_RUPLOAD ?? 'https://rupload.facebook.com/video-upload';
 const POLL_MS = Number(process.env.ASM_TEST_FB_POLL_MS ?? 10_000);
 
