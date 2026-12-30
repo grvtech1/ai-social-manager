@@ -26,6 +26,7 @@ const MAX_TOKEN = 4096;
 const SOON_DAYS = 3;
 const DAY_MS = 86_400_000;
 const MONTHS = Object.freeze(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
+const REELS_WAYS = new Set(Object.keys(S.platforms.reelsWay)); // how Instagram Reels leave this PC, as the app says it
 const SECURE_ADDRESS = /^https:\/\/[^\s"'<>]+$/i;
 
 export const fill = (template, vars) => String(template).replace(/\{(\w+)\}/g, (whole, key) => (key in vars ? String(vars[key]) : whole));
@@ -116,6 +117,7 @@ function cardOf(id, acct, { now, timeZone }) {
     signInPossible: !(id === 'instagram' && known && acct.signInPossible === false),
     trialIneligible: id === 'instagram' && details.trialReelIneligible === true,
     noLinkHelper: id === 'instagram' && status === 'connected' && acct.tunnelHelper === false, // picture posts and his own cover need it
+    reelsWay: id === 'facebook' && known && REELS_WAYS.has(acct.reelsWay) ? acct.reelsWay : null,
   });
 }
 

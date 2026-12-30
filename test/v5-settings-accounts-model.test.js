@@ -62,7 +62,7 @@ test('readAccounts: only the fields the page needs are copied; the app\'s error 
   const text = JSON.stringify(got);
   assert.doesNotMatch(text, /fake-token-not-real/);
   assert.doesNotMatch(text, /raw words/);
-  assert.deepEqual(Object.keys(got.youtube).sort(), ['configured', 'expiry', 'id', 'link', 'name', 'noLinkHelper', 'signInPossible', 'status', 'trialIneligible', 'type']);
+  assert.deepEqual(Object.keys(got.youtube).sort(), ['configured', 'expiry', 'id', 'link', 'name', 'noLinkHelper', 'reelsWay', 'signInPossible', 'status', 'trialIneligible', 'type']);
   assert.equal(Object.isFrozen(got), true);
   assert.equal(Object.isFrozen(got.youtube), true);
 });

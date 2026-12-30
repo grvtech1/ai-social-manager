@@ -36,6 +36,13 @@ export const accounts = Object.freeze({
       disconnect: 'Disconnect', resetTrial: 'Try Trial Reel again',
     }),
     noLinkHelper: 'Picture posts and your own cover cannot go to Instagram: a small free helper is missing. You set it up once: run the get-cloudflared script from the scripts folder of the app, or ask Claude to run it.',
+    reelsWay: Object.freeze({
+      direct: 'Instagram Reels go straight to Meta, no temporary link needed (a Trial Reel still uses one).',
+      facebook: 'Instagram Reels go through a temporary link. To send them straight to Meta, connect your Facebook Page here with instagram_basic and instagram_content_publish ticked.',
+      permissions: 'Instagram Reels go through a temporary link. To send them straight to Meta, paste a new token with instagram_basic and instagram_content_publish ticked.',
+      account: 'Instagram Reels go through a temporary link. To send them straight to Meta, link this Instagram account to your Facebook Page, then paste the token again.',
+      feed: 'Instagram Reels go through a temporary link. To send them straight to Meta, turn on "Also share Reels to the feed" in Settings.',
+    }),
     instagramHttpNote: 'Instagram only accepts a secure address for sign-in, and this app runs on this PC. Paste a token instead.',
     disconnect: Object.freeze({
       title: 'Disconnect {name}?',

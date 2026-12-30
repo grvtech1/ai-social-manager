@@ -20,7 +20,7 @@ const sameAccount = (linked, account) => String(linked.id) === String(account.ac
 /**
  * Whether Reels can go straight to Meta, from what is stored (no call): null when they can, else what is missing:
  * 'facebook' (no Page connected), 'permissions' (its token lacks them), 'account' (the Page is not linked to this Instagram
- * account), 'settings' (a setting the direct way cannot keep: Reels tab only, or his own public link).
+ * account), or a setting the direct way cannot keep: 'feed' (Reels tab only), 'ownLink' (his own public link).
  */
 export function directMissing(db, settings) {
   const page = getAccount(db, 'facebook');
@@ -29,7 +29,7 @@ export function directMissing(db, settings) {
   const linked = page.details.instagram;
   if (!linked?.id || !sameAccount(linked, getAccount(db, 'instagram'))) return 'account';
   const { shareToFeed, uploadMethod } = settings.publishing.instagram;
-  return shareToFeed && uploadMethod !== 'public_url' ? null : 'settings';
+  return uploadMethod === 'public_url' ? 'ownLink' : shareToFeed ? null : 'feed';
 }
 
 /** Who asks, and where, on the direct way: { token, userId, version, api }; null when the Page cannot be used for it. */

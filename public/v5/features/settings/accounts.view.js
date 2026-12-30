@@ -54,9 +54,10 @@ function cardRegion(id, state, { phone }) {
   const expiry = card.expiry ? html`<p class="set-hint" data-tone="${card.expiry.kind === 'until' ? 'ok' : 'warn'}">${fill(S.platforms.expiry[card.expiry.kind], { day: card.expiry.day })}</p>` : '';
   const httpNote = id === 'instagram' && !card.signInPossible && card.status !== 'connected' ? html`<p class="set-note">${S.platforms.instagramHttpNote}</p>` : '';
   const helper = card.noLinkHelper ? html`<p class="set-note" data-tone="warn">${S.platforms.noLinkHelper}</p>` : '';
+  const reels = card.reelsWay ? html`<p class="set-hint" data-tone="${card.reelsWay === 'direct' ? 'ok' : 'warn'}">${S.platforms.reelsWay[card.reelsWay]}</p>` : '';
   const sure = !phone && state.confirm?.kind === 'disconnect' && state.confirm.platform === id
     ? confirmView({ kind: 'disconnect', title: fill(S.platforms.disconnect.title, { name }), body: fill(S.platforms.disconnect.body, { name }), confirmLabel: S.platforms.disconnect.confirm }) : '';
-  return html`${headView(id, name, chip(CHIP_TONE[card.status], S.platforms.status[card.status]))}<p class="acc-line">${lineOf(card)}${link}</p>${expiry}${helper}${httpNote}${buttons.length ? html`<div class="acc-act">${buttons}</div>` : ''}${sure}${messageView(state.message, `platform:${id}`)}`;
+  return html`${headView(id, name, chip(CHIP_TONE[card.status], S.platforms.status[card.status]))}<p class="acc-line">${lineOf(card)}${link}</p>${expiry}${helper}${reels}${httpNote}${buttons.length ? html`<div class="acc-act">${buttons}</div>` : ''}${sure}${messageView(state.message, `platform:${id}`)}`;
 }
 
 /** The pasted-token form of Instagram or Facebook: nothing when it is not open. The field is empty when drawn and is emptied again by the page after every press. */
