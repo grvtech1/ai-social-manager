@@ -36,7 +36,7 @@ export async function hearFiles(files, { say = console.log, ...over } = {}) {
     const from = Date.now();
     const log = (message) => say(`${Math.round((Date.now() - from) / 1000)} s: ${message}`);
     const handlers = createHandlers({ db, secrets: NO_KEYS, getSettings: () => getSettings(db), ...over });
-    await handlers['takes.transcribe']({ contentId, chain: true }, { log, heartbeat: () => {}, job: { id: 'job_real' } });
+    await handlers['takes.transcribe']({ contentId, chain: true, only: ids }, { log, heartbeat: () => {}, job: { id: 'job_real' } });
     const heard = ids.map((id) => {
       const row = db.get('SELECT original_name, meta_json FROM assets WHERE id = ?', id);
       const meta = parseJson(row.meta_json, {});
