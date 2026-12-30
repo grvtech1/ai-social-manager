@@ -9,7 +9,8 @@ import { localDate, nowIso, parseJson, sleep } from '../core/util.js';
 import { cancelJob, enqueue } from '../jobs/queue.js';
 import { getAccount } from '../publishing/oauth.js';
 import { isFacebookOn } from '../publishing/facebook-switch.js';
-import { configIssueNote, instagramPublishCarousel, instagramToken } from '../publishing/instagram.js';
+import { configIssueNote, instagramPublishCarousel, instagramToken, pictureNotTaken } from '../publishing/instagram.js';
+import { picturesOnPage } from '../publishing/page-picture.js';
 import { createShare, revokeShares, shareUrl } from '../publishing/shares.js';
 import { tunnelOrigin } from '../publishing/share-listener.js';
 import { CLOUDFLARED_SETUP_HINT } from '../publishing/quick-tunnel.js';
@@ -200,7 +201,26 @@ async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigi
   };
   let posted = false;
   let lease = null;                                         // the temporary link, when no tunnel is named on this PC
-  try {
+  let photos = null;                                        // or unpublished photos on his Facebook Page, tried before that link
+  const files = post.slides.map((s) => absInMedia(s.jpg));
+  const send = (imageUrls) => publish({
+    token: token.access_token, userId: token.user_id, version: settings.publishing.instagram.graphVersion, imageUrls, caption: captionWithTags(post.spec),
+    aiLabel: aiLabelFor(db, settings, post), state: resumeState(getImagePost(db, postId).igState), onState: async (s) => { setIgState(db, postId, s); log(`Instagram: ${s.mediaId ? 'published' : s.sendingAt ? 'publishing the carousel' : s.carouselId ? 'carousel made' : `${s.items.length}/${imageUrls.length} pictures sent`}`); },
+    shouldAbort: abortCheck(db), beforeSend,
+  });
+  const throughPage = async () => {
+    const { items = [], carouselId } = post.igState ?? {};
+    photos = await picturesOnPage({ db, secrets, settings, files: files.map((f, i) => (carouselId || i < items.length ? null : f)), log });
+    return photos && send(photos.urls).catch((err) => {
+      const now = getImagePost(db, postId).igState ?? {};
+      // Only about the pictures, before there is a carousel: nothing can be live, so the link may give them instead.
+      if (now.carouselId || now.sendingAt || now.mediaId || !(pictureNotTaken(err) || err.details?.containerFailed)) throw err;
+      if (err.details?.containerFailed) setIgState(db, postId, { ...now, items: [] });       // a picture it could not take never recovers
+      log(`Instagram did not take a picture from your Facebook Page (${err.message})`);
+      return null;
+    });
+  };
+  const throughLink = async () => {
     let base = readiness.origin;
     if (!base) {
       log('opening a temporary public link (Cloudflare) so Instagram can fetch the pictures; a new link can take a few minutes to start working');
@@ -211,15 +231,10 @@ async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigi
       });
       base = lease.origin;
     }
-    const imageUrls = post.slides.map((s) => {
-      const file = absInMedia(s.jpg);
-      return shareUrl(base, createShare(db, { filePath: file, postId: shareKey, ttlMinutes: 120 }), file);
-    });
-    const res = await publish({
-      token: token.access_token, userId: token.user_id, version: settings.publishing.instagram.graphVersion, imageUrls, caption: captionWithTags(post.spec),
-      aiLabel: aiLabelFor(db, settings, post), state: resumeState(post.igState), onState: async (s) => { setIgState(db, postId, s); log(`Instagram: ${s.mediaId ? 'published' : s.sendingAt ? 'publishing the carousel' : s.carouselId ? 'carousel made' : `${s.items.length}/${imageUrls.length} pictures sent`}`); },
-      shouldAbort: abortCheck(db), beforeSend,
-    });
+    return send(files.map((file) => shareUrl(base, createShare(db, { filePath: file, postId: shareKey, ttlMinutes: 120 }), file)));
+  };
+  try {
+    const res = (readiness.origin ? null : await throughPage()) ?? await throughLink();
     markPosted(db, postId, { platform: 'instagram', url: res.permalink ?? null, actor: 'publisher' });
     clearResolvedNote(db, postId, 'Instagram');
     posted = true;
@@ -243,6 +258,7 @@ async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigi
       revokeShares(db, shareKey);
     } finally {
       lease?.release();                                     // the temporary link closes with the step, whatever happens
+      await photos?.release();                              // and the Page's photos are deleted
     }
     if (!posted) log('Instagram publishing did not finish; press Publish again to resume where it stopped');
   }

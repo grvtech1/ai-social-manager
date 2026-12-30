@@ -11,8 +11,9 @@ import { keywords, localDate, newId, nowIso, parseJson, sha256File } from '../co
 import { recheckEvidence } from '../research/evidence.js';
 import { getAccount, saveAccount } from './oauth.js';
 import { youtubeAccessToken, youtubeFindRecentUpload, youtubeResource, youtubeSetThumbnail, youtubeUpload, youtubeVideoStatus, YOUTUBE_SCOPES, queryOffset } from './youtube.js';
-import { configIssueNote, instagramContainerStatus, instagramFindRecent, instagramMedia, instagramPublish, instagramToken } from './instagram.js';
-import { accessFor, directForNew, idForInstagramLogin, isDirect } from './instagram-direct.js';
+import { configIssueNote, instagramContainerStatus, instagramFindRecent, instagramMedia, instagramPublish, instagramToken, pictureNotTaken } from './instagram.js';
+import { accessFor, directFirst, idForInstagramLogin, isDirect } from './instagram-direct.js';
+import { picturesOnPage } from './page-picture.js';
 import { FACEBOOK_PUBLISH_SCOPE, REEL_MAX_SECONDS, facebookFindRecentReel, facebookPublishReel, facebookReelStatus, facebookSetReelCover, facebookToken } from './facebook.js';
 import { FB_FILE } from '../media/fb-version.js';
 import { publishablePlatforms } from '../content/next-step.js';
@@ -578,14 +579,17 @@ export async function applyPostCover({ db, secrets, settings, postId, expected, 
 const NO_COVER_LINK = 'Instagram shows a frame of the video as the cover: set your chosen cover in the Instagram app (Reel → ⋯ → Edit → Cover).';
 
 /**
- * His chosen cover for Instagram: a short-lived share link (cover_url) through the tunnel named on this PC, else
- * through the temporary link this step opens (`tunnel`); with neither, a note to set it in the Instagram app
+ * His chosen cover for Instagram: a short-lived share link (cover_url) through the tunnel named on this PC, else an
+ * unpublished photo on his Facebook Page (`putOnPage`, page-picture.js), else
+ * through the temporary link this step opens (`tunnel`); with none, a note to set it in the Instagram app
  * (Instagram then shows the frame at thumb_offset). `cover`: as checked by the publish step (null: none).
- * Returns { coverUrl, note, release }: release() when the step ends (it closes a temporary link).
+ * Returns { coverUrl, note, release, onPage }: release() when the step ends (it closes a temporary link, or deletes the photo).
  */
-export async function instagramCoverStep({ db, cover, postId, origin = tunnelOrigin(), tunnel = null, prepare = uploadableCover, log = () => {} }) {
+export async function instagramCoverStep({ db, cover, postId, origin = tunnelOrigin(), tunnel = null, putOnPage = null, prepare = uploadableCover, log = () => {} }) {
   const nothing = () => {};
   if (!cover) return { coverUrl: null, note: null, release: nothing };
+  const photo = !origin && putOnPage ? await putOnPage([await prepare(cover.file)]) : null;
+  if (photo) return { coverUrl: photo.urls[0], note: null, release: photo.release, onPage: true };
   let base = origin;
   let release = nothing;
   if (!base && tunnel?.available()) {
@@ -740,34 +744,30 @@ export async function instagramWithVideoLink({ db, postId, filePath, tunnel, pub
 }
 
 /**
- * The direct way first (instagram-direct.js): the Reel's file straight to Meta, no temporary link. Returns the result, or null for
- * today's way: when the direct way is not possible, a saved upload was made on today's way, or Meta refused before the
- * request that makes a Reel public (`sendingAt`) ever went out. Anything after that request, or without a clear answer, is
- * thrown: a second way then could post the Reel twice. `send(access)`, `current()` and `forget()`: the caller's saved progress.
+ * The cover of a Reel while it is published: first an unpublished photo on his Facebook Page, and `byLink()` swaps that for a
+ * link once the photo did not do. It never stops the video: if it cannot be prepared, the Reel goes with a note.
+ * `made`: a saved direct container has its cover already; only a new container needs one again (then through a link).
  */
-async function instagramDirectFirst({ db, secrets, settings, post, session, send, current, forget, log }) {
-  const saved = Boolean(session.containerId || session.mediaId);
-  if (saved && !isDirect(session)) return null;
-  const access = saved ? await accessFor({ db, secrets, settings, session }) : await directForNew({ db, secrets, settings, trial: trialOf(post) });
-  if (!access) {
-    if (session.sendingAt || session.mediaId) throw new IntegrationError('Instagram may already have this Reel, and the Facebook Page it went through is not connected any more. Nothing more is sent.', { details: { uncertain: true } });
-    if (saved) forget();                               // never sent: that container can never go live
-    return null;
-  }
-  try {
-    const result = await send(access);
-    const mediaId = await idForInstagramLogin({ db, secrets, settings, access, media: { id: result.mediaId, permalink: result.permalink, shortcode: result.shortcode }, log });
-    return { ...result, mediaId };
-  } catch (err) {
-    const { containerFailed, graphCode } = err.details ?? {};
-    const { sendingAt, mediaId, uploaded } = current();
-    if (containerFailed && sendingAt) err.details = { ...err.details, uncertain: true }; // looked up on the account before anything else
-    const refused = containerFailed || (graphCode !== undefined && !uploaded);           // Meta answered, and it was a no
-    if (!refused || sendingAt || mediaId) throw err;
-    forget();
-    log(`Meta did not take the Reel straight from this PC (${err.message}): it goes the usual way`, null, 'warn');
-    return null;
-  }
+async function openReelCover({ db, secrets, settings, cover, postId, tunnel, made, log }) {
+  const step = (putOnPage) => instagramCoverStep({ db, cover, postId, tunnel, putOnPage, log }).catch((err) => {
+    if (err.paused || err.details?.appStopping) throw err;
+    log(`Instagram cover left out (${err.message})`, null, 'warn');
+    return { coverUrl: null, note: `Your chosen cover could not be prepared (${String(err.message).slice(0, 120)}): set it in the Instagram app.`, release: () => {} };
+  });
+  const none = { coverUrl: null, note: null, release: () => {}, onPage: true };
+  let shown = made ? none : await step((files) => picturesOnPage({ db, secrets, settings, files, log }));
+  return {
+    url: () => shown.coverUrl,
+    note: () => shown.note,
+    isPagePhoto: () => Boolean(shown.onPage && shown.coverUrl),
+    release: () => shown.release(),
+    byLink: async () => {
+      if (!shown.onPage) return;
+      await shown.release();
+      shown = none;
+      shown = await step(null);
+    },
+  };
 }
 
 async function publishInstagram({ db, secrets, settings, post, pkg, render, cover, saveSession, log, heartbeat, tunnel = null }) {
@@ -787,33 +787,45 @@ async function publishInstagram({ db, secrets, settings, post, pkg, render, cove
     publicUrl = shareUrl(origin, createShare(db, { filePath: render.video_path, postId: post.id }), render.video_path);
   }
   let session = parseJson(post.upload_session_json, {});
-  // The cover never stops the video: if it cannot be prepared, the Reel goes with a note.
-  const { coverUrl, note: coverNote, release: endCoverLink } = await instagramCoverStep({ db, cover, postId: post.id, tunnel, log }).catch((err) => {
-    if (err.paused || err.details?.appStopping) throw err;
-    log(`Instagram cover left out (${err.message})`, null, 'warn');
-    return { coverUrl: null, note: `Your chosen cover could not be prepared (${String(err.message).slice(0, 120)}): set it in the Instagram app.`, release: () => {} };
-  });
+  const reelCover = await openReelCover({ db, secrets, settings, cover, postId: post.id, tunnel, made: isDirect(session), log });
   try {
-    const reel = (videoUrl, attempt = 1, access = { token: t.access_token, userId: t.user_id, version }) => instagramPublish({
-      ...access, filePath: render.video_path, settings, publicUrl: videoUrl, coverUrl,
+    const reel = (videoUrl, access = { token: t.access_token, userId: t.user_id, version }) => instagramPublish({
+      ...access, filePath: render.video_path, settings, publicUrl: videoUrl, coverUrl: reelCover.url(),
       meta: { caption: pkg.platforms.instagram.caption, isAiGenerated: pkg.platforms.instagram.isAiGenerated, trial: trialOf(post) },
       // The first link try follows a failed container creation, so nothing was saved in between. The automatic second
-      // try follows a container that ended in ERROR: it starts clean, never resuming that dead container.
-      state: attempt > 1 ? {} : session,
-      onState: async (s) => { heartbeat(); session = s; saveSession(s); log(`Instagram: ${s.mediaId ? 'published' : s.uploaded ? 'uploaded, processing' : 'container created'}`); },
+      // try follows a container that ended in ERROR: it starts clean (`send`), never resuming that dead container.
+      state: session,
+      onState: async (s) => { heartbeat(); session = s; saveSession(s); log(`Instagram: ${s.mediaId ? 'published' : s.sendingAt ? 'publishing' : s.uploaded ? 'uploaded, processing' : 'container created'}`); },
       shouldAbort: abortCheck(db),
     });
-    const forget = () => { session = {}; setPost(db, post.id, { upload_session_json: null }); };
-    const direct = await instagramDirectFirst({ db, secrets, settings, post, session, send: (access) => reel(null, 1, access), current: () => session, forget, log });
+    // A picture Instagram could not fetch from the Page: nothing was made, so the same way is asked once more with a link.
+    const send = async (videoUrl, attempt, access) => {
+      if (attempt > 1) {
+        session = {};
+        await reelCover.byLink();
+      }
+      return reel(videoUrl, access).catch(async (err) => {
+        if (!reelCover.isPagePhoto() || session.containerId || !pictureNotTaken(err)) throw err;
+        log('Instagram could not fetch the cover from your Facebook Page: giving it through a link instead');
+        await reelCover.byLink();
+        return reel(videoUrl, access);
+      });
+    };
+    const forget = async () => {
+      session = {};
+      setPost(db, post.id, { upload_session_json: null });
+      await reelCover.byLink();
+    };
+    const direct = await directFirst({ db, secrets, settings, trial: trialOf(post), session, send: (access) => send(null, 1, access), current: () => session, forget, log });
     // a link named on this PC goes as it is; otherwise the upload, and the temporary link if Instagram asks for one
-    const result = direct ?? (publicUrl ? await reel(publicUrl)
-      : await instagramWithVideoLink({ db, postId: post.id, filePath: render.video_path, tunnel, log, shouldAbort: abortCheck(db), publish: (url, attempt) => { if (url) log('Instagram asked for a public link to the video: sending it through the temporary link'); return reel(url, attempt); } }));
-    return { remoteId: result.mediaId, containerId: result.state.containerId, url: result.permalink, state: 'published', note: instagramPublishNote({ configIssue: result.configIssue, coverNote }) };
+    const result = direct ?? (publicUrl ? await send(publicUrl)
+      : await instagramWithVideoLink({ db, postId: post.id, filePath: render.video_path, tunnel, log, shouldAbort: abortCheck(db), publish: (url, attempt) => { if (url) log('Instagram asked for a public link to the video: sending it through the temporary link'); return send(url, attempt); } }));
+    return { remoteId: result.mediaId, containerId: result.state.containerId, url: result.permalink, state: 'published', note: instagramPublishNote({ configIssue: result.configIssue, coverNote: reelCover.note() }) };
   } finally {
     try {
       revokeShares(db, post.id); // every link made for this post (video, cover) ends with the publish step
     } finally {
-      endCoverLink();            // …and so does a temporary link opened for the cover, whatever happens
+      await reelCover.release(); // …and so does a temporary link or a Page photo made for the cover, whatever happens
     }
   }
 }

@@ -386,6 +386,31 @@ async function findSentPost({ token, version, pageId, caption, sentAt, sendAgain
   throw unconfirmed('Facebook may already have this post, so the app did not send it again.');
 }
 
+/** One picture on the Page as an unpublished photo, from the file itself: its id. `what` names it in an error. */
+export async function facebookPutPhoto({ token, version, pageId, file, what = 'picture upload' }) {
+  const body = new FormData();
+  body.set('source', await fs.openAsBlob(file, { type: 'image/jpeg' }), path.basename(file));
+  body.set('published', 'false');
+  body.set('access_token', token);
+  const r = await request(`${GRAPH}/${version}/${pathId(pageId, NUMERIC_ID, 'Page')}/photos`, { method: 'POST', body, timeoutMs: 5 * 60_000 });
+  if (!r.ok || !r.json?.id) throw graphError(r, what);
+  pathId(r.json.id, NUMERIC_ID, 'photo');
+  return String(r.json.id);
+}
+
+/** The largest copy of a photo that Facebook keeps: { width, height, source } or null. */
+export async function facebookPhotoImage({ token, version, photoId }) {
+  const r = await request(`${GRAPH}/${version}/${pathId(photoId, NUMERIC_ID, 'photo')}?fields=images&access_token=${encodeURIComponent(token)}`);
+  if (!r.ok) throw graphError(r, 'picture address');
+  return (r.json?.images ?? []).reduce((best, i) => (i.width > (best?.width ?? 0) ? i : best), null);
+}
+
+/** Deletes a photo this app put on the Page (page-picture.js); only ever called with an id Facebook gave a moment before. */
+export async function facebookDeletePhoto({ token, version, photoId }) {
+  const r = await request(`${GRAPH}/${version}/${pathId(photoId, NUMERIC_ID, 'photo')}?access_token=${encodeURIComponent(token)}`, { method: 'DELETE', timeoutMs: 15_000 });
+  if (!r.ok) throw graphError(r, 'picture removal');
+}
+
 /**
  * Publish pictures as one Page post: each picture uploaded unpublished from the file itself, then the post with all
  * of them. `state` ({ photoIds, postSent, sentAt, lastSentAt, postId }) is saved after each step. A post already sent is
@@ -398,14 +423,8 @@ export async function facebookPublishPhotos({ token, pageId, version, files, cap
   if (!s.postId) {
     for (let i = s.photoIds.length; i < files.length; i += 1) {
       if (shouldAbort?.()) throw stopped('before every picture was sent');
-      const body = new FormData();
-      body.set('source', await fs.openAsBlob(files[i], { type: 'image/jpeg' }), path.basename(files[i]));
-      body.set('published', 'false');
-      body.set('access_token', token);
-      const r = await request(`${GRAPH}/${version}/${page}/photos`, { method: 'POST', body, timeoutMs: 5 * 60_000 });
-      if (!r.ok || !r.json?.id) throw graphError(r, `picture ${i + 1} upload`);
-      pathId(r.json.id, NUMERIC_ID, 'photo');
-      s = { ...s, photoIds: [...s.photoIds, String(r.json.id)] };
+      const id = await facebookPutPhoto({ token, version, pageId, file: files[i], what: `picture ${i + 1} upload` });
+      s = { ...s, photoIds: [...s.photoIds, id] };
       await onState(s);
     }
     if (s.postSent) {

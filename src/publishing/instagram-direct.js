@@ -5,6 +5,7 @@
 import { getAccount } from './oauth.js';
 import { FACEBOOK_GRAPH, INSTAGRAM_SCOPES, facebookToken } from './facebook.js';
 import { instagramResolveShortcode, instagramToken } from './instagram.js';
+import { IntegrationError } from '../core/errors.js';
 import { sleep } from '../core/util.js';
 
 const DIRECT = 'direct';
@@ -40,7 +41,7 @@ async function directAccess({ db, secrets, settings }) {
 }
 
 /** The direct way for a new Reel, or null. A Trial Reel keeps today's way: trial_params is not in the direct way's list. */
-export const directForNew = async (args) => (args.trial || directMissing(args.db, args.settings) ? null : directAccess(args));
+const directForNew = async (args) => (args.trial || directMissing(args.db, args.settings) ? null : directAccess(args));
 
 export const isDirect = (session) => session?.route === DIRECT;
 
@@ -74,5 +75,36 @@ export async function idForInstagramLogin({ db, secrets, settings, access, media
   } catch (err) {
     log(`The Reel's id was not looked up again (${err.message}); the one Meta gave is kept`, null, 'warn');
     return media.id;
+  }
+}
+
+/**
+ * The direct way first: the Reel's file straight to Meta, no temporary link. Returns the result, or null for
+ * today's way: when the direct way is not possible, a saved upload was made on today's way, or Meta refused before the
+ * request that makes a Reel public (`sendingAt`) ever went out. Anything after that request, or without a clear answer, is
+ * thrown: a second way then could post the Reel twice. `send(access)`, `current()` and `forget()`: the caller's saved progress.
+ */
+export async function directFirst({ db, secrets, settings, trial, session, send, current, forget, log }) {
+  const saved = Boolean(session.containerId || session.mediaId);
+  if (saved && !isDirect(session)) return null;
+  const access = saved ? await accessFor({ db, secrets, settings, session }) : await directForNew({ db, secrets, settings, trial });
+  if (!access) {
+    if (session.sendingAt || session.mediaId) throw new IntegrationError('Instagram may already have this Reel, and the Facebook Page it went through is not connected any more. Nothing more is sent.', { details: { uncertain: true } });
+    if (saved) await forget();                               // never sent: that container can never go live
+    return null;
+  }
+  try {
+    const result = await send(access);
+    const mediaId = await idForInstagramLogin({ db, secrets, settings, access, media: { id: result.mediaId, permalink: result.permalink, shortcode: result.shortcode }, log });
+    return { ...result, mediaId };
+  } catch (err) {
+    const { containerFailed, graphCode } = err.details ?? {};
+    const { sendingAt, mediaId, uploaded } = current();
+    if (containerFailed && sendingAt) err.details = { ...err.details, uncertain: true }; // looked up on the account before anything else
+    const refused = containerFailed || (graphCode !== undefined && !uploaded);           // Meta answered, and it was a no
+    if (!refused || sendingAt || mediaId) throw err;
+    log(`Meta did not take the Reel straight from this PC (${err.message}): it goes the usual way`, null, 'warn');
+    await forget();
+    return null;
   }
 }

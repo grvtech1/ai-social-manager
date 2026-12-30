@@ -24,15 +24,15 @@ export function connectFacebook(db) {
   saveAccount(db, 'facebook', { status: 'connected', account_id: '111', account_name: 'AI PopUp', scopes: ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts'], token_expires_at: null, last_error: null });
 }
 
-/** Draw (stand-in picture files) and approve a post in `db`; the settings must already allow publishing. */
-export async function addApprovedPost(db) {
+/** Draw (stand-in picture files, or what `jpg(i)` gives) and approve a post in `db`; the settings must already allow publishing. */
+export async function addApprovedPost(db, { jpg = (i) => `jpg ${i}` } = {}) {
   const post = createImagePost(db, { kind: 'work', title: 'Excel', theme: 'Excel' });
   const dir = path.join(paths.media, 'image-posts', post.id, '20261125T000000Z');
   fs.mkdirSync(dir, { recursive: true });
   const files = SLIDES.map((slide, i) => {
     const file = { png: path.join(dir, `${i + 1}.png`), jpg: path.join(dir, `${i + 1}.jpg`), type: slide.type };
     fs.writeFileSync(file.png, `png ${i}`);
-    fs.writeFileSync(file.jpg, `jpg ${i}`);
+    fs.writeFileSync(file.jpg, jpg(i));
     return file;
   });
   await setRender(db, post.id, { spec: SPEC, files, renderDir: dir });

@@ -387,6 +387,12 @@ const MEDIA_TIMEOUT = Object.freeze({ code: -2, subcode: 2207003 });
 const ITEM_RETRY_WAITS_MS = Object.freeze([15_000, 30_000]);
 const isMediaTimeout = (r) => !r.ok && r.json?.error?.code === MEDIA_TIMEOUT.code && r.json?.error?.error_subcode === MEDIA_TIMEOUT.subcode;
 
+// The other answers about a picture Instagram did not get from its address: 9004 / 2207052 (could not be fetched), 2207020
+// (gone), 2207004 and 2207005 (its size or type). Same page as above.
+const PICTURE_SUBCODES = Object.freeze([MEDIA_TIMEOUT.subcode, 2207052, 2207020, 2207004, 2207005]);
+/** Instagram did not take a picture from the address it was given: another address may do. */
+export const pictureNotTaken = (err) => Boolean(err.details?.mediaDownloadTimeout) || err.details?.graphCode === 9004 || PICTURE_SUBCODES.includes(err.details?.graphSubcode);
+
 /**
  * One picture's container (image_url): only when Meta could not download the picture in time it is asked again, at most
  * twice more after a short wait (nothing public exists yet at this step, so a repeat can never make a second post).
