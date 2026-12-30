@@ -38,7 +38,7 @@ test('the answer has the keys the Make screen reads, for a scripted video', asyn
   assert.deepEqual(d.looks.map((l) => l.key), LOOK_KEYS);
   assert.ok(f.lineIds.length >= 3);
   const line = d.lines[0];
-  assert.deepEqual(Object.keys(line).sort(), ['end', 'evidence', 'frame', 'inVideo', 'lineId', 'long3d', 'look', 'n', 'noPage', 'object3d', 'pickId', 'reason', 'rev', 'role', 'show3d', 'source', 'start', 'text', 'timeApprox', 'timing']);
+  assert.deepEqual(Object.keys(line).sort(), ['end', 'evidence', 'frame', 'inVideo', 'lineId', 'long3d', 'look', 'n', 'noPage', 'nothing3d', 'object3d', 'pickId', 'reason', 'rev', 'role', 'show3d', 'shut', 'source', 'start', 'text', 'timeApprox', 'timing']);
   assert.deepEqual([line.lineId, line.n, line.text, line.look, line.source, line.rev, line.pickId], ['s1', 1, textOf(f, 's1'), null, null, 0, null]);
   assert.deepEqual(Object.keys(line.frame).sort(), ['kind', 'real', 'text', 'url']);
   assert.deepEqual(Object.keys(d.availability).sort(), [...LOOK_KEYS].sort());

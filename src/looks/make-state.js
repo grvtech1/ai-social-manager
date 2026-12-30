@@ -7,11 +7,12 @@ import { clockNow } from '../content/video-clock.js';
 import { listPicks } from '../ai-picks/store.js';
 import { checkUndo } from '../ai-picks/undo.js';
 import { looksAvailability, looksCapabilities } from './availability.js';
-import { withClipStates } from './clip-rows.js';
+import { clipLinesOf, readyClips, withClipStates } from './clip-rows.js';
 import { lookOfPoint } from './from-storyboard.js';
 import { lineEvidence } from './line-evidence.js';
 import { lineTiming, tooLongFor3d } from './line-seconds.js';
 import { LOOK_KEYS } from './catalog.js';
+import { CLIPS_PER_MIX } from './limits.js';
 import { withEngineRecords } from './engine-record.js';
 import { estimateLook } from './estimate.js';
 import { allSamples } from './history.js';
@@ -25,7 +26,7 @@ import { linesWithoutPage } from './adapters/screen-render.js';
 import { withPickStates } from './pick-rows.js';
 import { withRisoStates } from './riso-rows.js';
 import { masterReady } from './shot-apply.js';
-import { blockFor, blocksLook, shotBlocks } from './shot-blocks.js';
+import { blockFor, newShotBlock, shotBlocks, shownThere } from './shot-blocks.js';
 import { heavyQueue, queueCounts, shotsOf } from './shot-rows.js';
 import { looksView } from './service.js';
 import { lineHash } from './text-hash.js';
@@ -72,7 +73,18 @@ const evidenceView = (proof) => (proof ? freeze({ kind: proof.kind, status: proo
 /** Why this line's look cannot go in (shot-blocks.js blockFor: a clip or page the video already shows is not newly blocked), or null. */
 const blockOf = (pkg, blocks, line) => blockFor(pkg, blocks, line.lineId, line.look);
 /** The block a NEW run on this line would meet, for a line that is exempt from blockOf (a clip or page the video already shows): the remake route refuses it, so the screen does not offer Make it again. */
-const remakeBlockOf = (blocks, line) => (blocksLook(line.look) ? blocks[line.lineId] ?? null : null);
+const remakeBlockOf = (pkg, blocks, line) => newShotBlock(pkg, blocks, line.lineId, line.look);
+
+/** The looks that can not be chosen on this line, with why: { look: 'media' | 'opening' | 'first' | 'demo' (shot-blocks.js) | 'clips' (two other lines used the AI clips of this video) | 'picks' (with the lines that have the look, two others take them) }.
+ * The first of the two is the make's own limit, by what was made (remake-service.js assertClipRoom: a line with a clip of its own always may); the second is that of Next: Check, by the looks (apply-service.js), and a line that has the look already is not asked it. */
+function shutLooks(pkg, blocks, line, { clipRuns, made }, picked) {
+  const plays = (look, block) => look === 'clip' && (block === 'first' || block === 'demo') && (Boolean(made[line.lineId]) || shownThere(pkg, line.lineId, look)); // made already: the video plays it there
+  const why = LOOK_KEYS.map((look) => [look, newShotBlock(pkg, blocks, line.lineId, look)]).filter(([look, block]) => block && !plays(look, block));
+  const used = clipRuns.has(line.lineId) ? [] : [...clipRuns];
+  const taken = line.look === 'clip' ? used : [...new Set([...used, ...picked])];
+  const full = used.length >= CLIPS_PER_MIX ? 'clips' : taken.length >= CLIPS_PER_MIX ? 'picks' : null;
+  return freeze({ ...(full ? { clip: full } : {}), ...Object.fromEntries(why) });
+}
 
 /** Where each line stands: { scenes: [{ start, end }], seconds } from the video his takes make (`clock`: video-clock.js), else from the voice when it is this script's, else null. */
 function placesOf(view, voice, clock) {
@@ -82,7 +94,8 @@ function placesOf(view, voice, clock) {
 }
 
 /** Each line with its start and end: measured when they are known (placesOf), else "about" from the script's pace. `blocks` = shot-blocks.js (a 3D, Paper, AI clip or Real screen line says why its look cannot go in). */
-function timedLines(view, voice, clock, pkg, evidence, blocks, objects, pageless) {
+function timedLines(view, voice, clock, pkg, evidence, blocks, objects, pageless, ofClips) {
+  const picked = view.lines.filter((l) => l.look === 'clip').map((l) => l.lineId);
   const places = placesOf(view, voice, clock);
   const measured = places?.scenes;
   const seconds = places ? round2(places.seconds) : view.seconds;
@@ -99,9 +112,11 @@ function timedLines(view, voice, clock, pkg, evidence, blocks, objects, pageless
       timing,
       long3d: tooLongFor3d(timing.seconds),
       noPage: pageless.has(line.lineId), // Real screen has nothing to show here
+      shut: shutLooks(pkg, blocks, line, ofClips, picked), // the looks the panel does not offer here
+      nothing3d: !show, // no object and no name: only Repair can be made
       show3d: show?.why ?? NOTHING, // what a 3D shot of this line would show, or that it has no object or name
       object3d: objectName(show?.object), // the object's button on the 3D shot; '' when the line names none that can be drawn
-      ...(blockOf(pkg, blocks, line) ? { block: blockOf(pkg, blocks, line) } : remakeBlockOf(blocks, line) ? { remakeBlock: remakeBlockOf(blocks, line) } : {}),
+      ...(blockOf(pkg, blocks, line) ? { block: blockOf(pkg, blocks, line) } : remakeBlockOf(pkg, blocks, line) ? { remakeBlock: remakeBlockOf(pkg, blocks, line) } : {}),
     });
   });
   return { lines: freeze(lines), seconds };
@@ -152,7 +167,10 @@ function boardOf(ctx, contentId, view, pkg, deps, clock = null) {
   const { db, dataDir } = ctx;
   const voice = voiceOf(db, dataDir, contentId, pkg);
   const evidence = pkg ? lineEvidence(db, { contentId, pkg, lines: view.lines }) : new Map();
-  const { lines, seconds } = timedLines(view, voice, clock, pkg, evidence, shotBlocks(pkg, ctx.settings), modelObjects(ctx.settings?.engineReels), pkg ? linesWithoutPage(db, pkg) : new Set());
+  const versionNow = currentVersion(db, contentId)?.id ?? null;
+  const clipRuns = clipLinesOf(db, { contentId, versionId: versionNow, pkg });
+  const ofClips = { clipRuns, made: readyClips(db, { contentId, versionId: versionNow, lineIds: [...clipRuns] }) };
+  const { lines, seconds } = timedLines(view, voice, clock, pkg, evidence, shotBlocks(pkg, ctx.settings), modelObjects(ctx.settings?.engineReels), pkg ? linesWithoutPage(db, pkg) : new Set(), ofClips);
   const rows = estimateRows(lines, (deps?.samples ?? allSamples)(db));
   const queue = heavyQueue(db);
   const perLine = (look, lineId) => {
@@ -167,7 +185,7 @@ function boardOf(ctx, contentId, view, pkg, deps, clock = null) {
   };
   const minutesFor = (look, lineId) => (look === 'riso' ? paperRun(lineId) : perLine(look, lineId));
   const shotLines = lines.map((l, i) => freeze({ lineId: l.lineId, look: l.look, frame: l.frame, textHash: lineHash(view.lines[i].narration), seconds: l.timing.seconds, spoken: l.timing.spoken, block: l.block ?? null }));
-  const versionId = currentVersion(db, contentId)?.id ?? null;
+  const versionId = versionNow;
   const made = shotsOf(db, { contentId, versionId, lines: shotLines, queue, minutesFor, hasPicture: pictureCheck({ root: previewsRoot(dataDir), contentId, versionId }) });
   const with3d = withThreeDStates(db, made, { contentId, versionId, lines: shotLines, minutesFor, settings: ctx.settings }); // a 3D shot is an engine.reels preview job
   const withClips = withClipStates(db, { contentId, versionId, shots: with3d, pkg }); // an AI clip is a run of ai-clips.js, not a shot.render job

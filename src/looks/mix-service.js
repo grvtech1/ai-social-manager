@@ -12,6 +12,7 @@ import { whatToShow } from '../reels/what-to-show.js';
 import { currentVersion, getItem } from '../content/store.js';
 import { recordPick } from '../ai-picks/store.js';
 import { VIDEO_LOOKS } from './availability.js';
+import { clipLinesOf } from './clip-rows.js';
 import { CLIPS_PER_MIX } from './limits.js';
 import { CAPTURE_REQUIRED, SOURCE_CHECK, lineEvidence } from './line-evidence.js';
 import { applyPlan } from './line-looks.js';
@@ -19,6 +20,7 @@ import { readEnvironment } from './make-state.js';
 import { mixLooks, oneLook } from './mix.js';
 import { planLooks } from './plan.js';
 import { looksView } from './service.js';
+import { mixBlock, shotBlocks } from './shot-blocks.js';
 import { lineHash, wordsOf } from './text-hash.js';
 
 export const MIX_REASON = 'Mixed the looks so neighbouring shots differ where they can.';
@@ -54,10 +56,11 @@ export function assertFresh(lines, revs) {
   if (!same) throw conflict(STALE, 'Reload the page to see the latest looks.');
 }
 
-/** The looks this line must not get: Real screen with no page or recording to show (his recording is a real screen too), 3D with nothing to show in it. */
-export function bansOf(scene, objects) {
+/** The looks this line must not get: Real screen with no page or recording to show (his recording is a real screen too), 3D with nothing to show in it, and a look whose new shot could never play there (`shut`, shot-blocks.js). */
+export function bansOf(scene, objects, shut = () => false) {
   const screen = ['page', 'recording'].includes(scene?.broll?.kind) ? [] : ['screen'];
-  return [...screen, ...(whatToShow({ narration: scene?.narration, objects }) ? [] : ['3d'])];
+  const nothing3d = whatToShow({ narration: scene?.narration, objects }) ? [] : ['3d'];
+  return [...new Set([...screen, ...nothing3d, ...['clip', 'screen', '3d'].filter(shut)])];
 }
 
 /**
@@ -65,11 +68,12 @@ export function bansOf(scene, objects) {
  * that). Real screen needs a page to show, and that is per line: a line whose scene has no page may not get it, however many
  * pages the video has as sources (the shot maker would have nothing to capture).
  */
-function mixLines(version, view, objects) {
+function mixLines(version, view, objects, settings, noClip) {
+  const blocks = shotBlocks(version.package, settings);
   const scenes = new Map(version.package.scenes.map((s) => [s.id, s]));
   const planned = new Map(planLooks({ scenes: version.package.scenes, storyboard: version.package.storyboard ?? null, rows: [], madeAs: view.madeAs }).map((e) => [e.lineId, e.look]));
   return view.lines.map((l) => {
-    const not = bansOf(scenes.get(l.lineId), objects);
+    const not = bansOf(scenes.get(l.lineId), objects, (look) => (look === 'clip' && noClip(l.lineId)) || mixBlock(version.package, blocks, l.lineId, look) !== null);
     return l.look
       ? { lineId: l.lineId, role: l.role, look: l.look, source: l.source, not }
       : { lineId: l.lineId, role: l.role, look: planned.get(l.lineId) ?? null, source: planned.has(l.lineId) ? 'ai' : null, not };
@@ -95,14 +99,25 @@ function stepsOf(evidence, lines) {
   });
 }
 
+/**
+ * The two AI clips of a video, for a Mix: a line that has used one (`used`, clip-rows.js clipLinesOf) and a line he set to one both count. { cap: how many
+ * lines it may set to a clip, noClip(lineId): not this line }. With both taken, only a line that has used one may keep it.
+ */
+function clipRoom(used, lines) {
+  const chosen = lines.filter((l) => l.source === 'owner' && l.look === 'clip').map((l) => l.lineId);
+  const left = CLIPS_PER_MIX - new Set([...used, ...chosen]).size;
+  return left > 0 ? { cap: left, noClip: () => false } : { cap: Math.max(0, CLIPS_PER_MIX - chosen.length), noClip: (lineId) => !used.has(lineId) };
+}
+
 /** What each mode writes: the rule's answer and how it is written. */
-function choose(mode, { version, view, body, availability, evidence, objects }) {
+function choose(mode, { version, view, body, availability, evidence, objects, settings, clipRuns }) {
   if (mode === 'one') {
     const result = oneLook({ lines: view.lines.map((l) => ({ lineId: l.lineId })), look: body.look, availability, madeAs: view.madeAs });
     return { result, write: { source: 'owner', actor: 'owner', replaceOwner: true }, rowReason: () => '', pickReason: ONE_REASON };
   }
-  const lines = mixLines(version, view, objects);
-  const result = mixLooks({ lines, availability: forMix(availability), locked: [], limits: { CLIPS_PER_MIX }, madeAs: view.madeAs, steps: stepsOf(evidence, lines) });
+  const room = clipRoom(clipRuns, view.lines);
+  const lines = mixLines(version, view, objects, settings, room.noClip);
+  const result = mixLooks({ lines, availability: forMix(availability), locked: [], limits: { CLIPS_PER_MIX: room.cap }, madeAs: view.madeAs, steps: stepsOf(evidence, lines) });
   return { result, write: { source: 'ai', actor: 'ai', replaceOwner: false }, rowReason: (a) => a.reason, pickReason: MIX_REASON };
 }
 
@@ -136,7 +151,7 @@ function writeLooks(ctx, contentId, body, availability) {
   const view = looksView(ctx, contentId, { canWrite: true });
   assertFresh(view.lines, body.revs);
   const evidence = lineEvidence(db, { contentId, pkg: version.package, lines: view.lines });
-  const mode = choose(body.mode, { version, view, body, availability, evidence, objects: modelObjects(ctx.settings?.engineReels) });
+  const mode = choose(body.mode, { version, view, body, availability, evidence, objects: modelObjects(ctx.settings?.engineReels), settings: ctx.settings, clipRuns: clipLinesOf(db, { contentId, versionId: version.id, pkg: version.package }) });
   const done = applyPlan(db, { contentId, versionId: version.id, entries: entriesOf(version, view, mode.result.assignments, mode.rowReason), ...mode.write });
   // Nothing changed (a second Mix that picks the same looks) = nothing to undo, so no pick.
   const pick = done.after.length

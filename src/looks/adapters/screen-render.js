@@ -40,7 +40,6 @@ function choiceIn(pkg, evidenceById, ctx) {
 export function linesWithoutPage(db, pkg) {
   if (!pkg.sources?.length) return new Set();
   const evidenceById = evidenceMap(db, pkg);
-  if (!Object.keys(evidenceById).length) return new Set();
   const isBare = (ctx) => ctx.scene.broll?.kind !== 'recording' && !ownPicture(db, ctx.scene) && !choiceIn(pkg, evidenceById, ctx);
   return new Set(pointContexts(pkg, evidenceById).filter(isBare).map((ctx) => ctx.scene.id));
 }

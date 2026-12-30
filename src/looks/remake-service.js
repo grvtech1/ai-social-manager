@@ -17,7 +17,7 @@ import { readEnvironment } from './make-state.js';
 import { assertSeenVersion, scriptVersion } from './mix-service.js';
 import { looksView } from './service.js';
 import { adapterFor, shotStatus, startShot } from './shot-render.js';
-import { blocksLook, shotBlocks } from './shot-blocks.js';
+import { newShotBlock, shotBlocks } from './shot-blocks.js';
 import { lineHash } from './text-hash.js';
 import { OBJECT_ACTIONS, threeDJobs } from './three-d-jobs.js';
 import { provePageObject } from '../reels/object-page.js';
@@ -143,7 +143,7 @@ const summary = (db, shot) => {
  * run makes would be ignored by the render in the same two places. proof = line-evidence.js's entry (the wording says "a screen recording" for a recording).
  */
 function assertShowable(pkg, settings, line, look, proof) {
-  const block = blocksLook(look) ? shotBlocks(pkg, settings)[line.lineId] : null;
+  const block = newShotBlock(pkg, shotBlocks(pkg, settings), line.lineId, look);
   if (block) throw refuse('look_unsupported', unsupportedMessage([{ lineId: line.lineId, n: line.n, look, block, evidence: proof }]), null, { shots: [line.n] });
 }
 

@@ -218,10 +218,17 @@ export function stoppers(state) {
 /** True when the one button that takes a file he chose is on this line: the switch is on, a 3D or Paper line, nothing blocks it and it is not over 15 seconds. */
 export const canPickFile = (state, line) => Boolean(state.shotPromotion && line && !line.block && !line.long3d && (line.look === '3d' || line.look === 'riso'));
 
-export function heavyNotMade(state) {
+/** An AI clip line past the two a video takes: its clip is refused (the server's `shut`). */
+export const clipsFull = (line) => line?.look === 'clip' && line.shut?.clip === 'clips';
+/** A 3D line with no object or name and no shot yet: the word shot is refused, only Repair can be made. */
+export const noWord3d = (state, line) => line?.look === '3d' && line.nothing3d === true && ['none', undefined].includes(shotOf(state, line.lineId, '3d')?.state);
+/** A line whose shot can only be refused or fail: never started by "Make the rest". `drafts` = his new choice for a 3D shot by line (Repair needs no word). */
+const cannotBeMade = (state, line, drafts) => Boolean(line.block || line.remakeBlock) || clipsFull(line) || (noWord3d(state, line) && drafts?.[line.lineId] !== 'repair') || (line.look === 'screen' && line.noPage);
+
+export function heavyNotMade(state, drafts = {}) {
   const cards = shotCards(state);
   const plays = new Set(state.lines.filter(playsRecording).map((l) => l.lineId));
-  const shut = new Set(state.lines.filter((l) => l.block).map((l) => l.lineId)); // a clip or shot the video would never play is not made from here (an AI clip run costs money)
+  const shut = new Set(state.lines.filter((l) => cannotBeMade(state, l, drafts)).map((l) => l.lineId)); // an AI clip run also costs money
   const startable = cards.filter((c) => c.kind === 'notMade' && c.look && !INSTANT.has(c.look) && !plays.has(c.lineId) && !shut.has(c.lineId) && state.availability[c.look]?.available === true
     && !(c.look === 'clip' && shotOf(state, c.lineId, 'clip')?.needsShot === true));
   const clipBusy = cards.some((c) => c.look === 'clip' && ACTIVE.has(c.kind));

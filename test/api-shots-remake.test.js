@@ -248,9 +248,9 @@ test('an instant look is answered even when the queue is full or the remake cap 
 
 test('a look that cannot be made now: 409 look_unavailable with the reason and the fix, no job', async () => {
   const f = setup();
-  f.setLook('s1', 'screen');
+  f.setLook('s2', 'screen'); // not s1: an AI clip never opens a video, which is said first
   for (const look of ['3d', 'riso', 'clip']) {
-    const reply = await f.remake('s1', { look });
+    const reply = await f.remake('s2', { look });
     assert.equal(reply.status, 409, look);
     assert.equal(reply.body.error.code, 'look_unavailable');
     assert.ok(reply.body.error.message.length > 10 && reply.body.error.hint.length > 10);

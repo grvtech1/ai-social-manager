@@ -100,7 +100,7 @@ function reuseView(state, line, { busy, reuseFrom }) {
 }
 
 function sideBox(state, line, { session, busy, error, remaking, shotTexts, shotNotes, wait, savedNow, reuseFrom, draft, back, clipInfo, clipCopy, fileDone }) {
-  const b = sideButtons(state, line, session);
+  const b = sideButtons(state, line, { ...session, draft });
   const phone = !state.canWrite;
   const remakeWait = b.remake.disabled || busy || remaking === line.lineId;
   const remake = b.remake.hidden ? '' : html`<button type="button" class="btn sm" data-act="remake"${offAttr(phone, remakeWait)}${b.remakeSeen ? html` aria-describedby="${b.remakeSeen}"` : ''}>${icon('redo', { small: true })}${remaking === line.lineId ? M.remaking : b.remake.label}</button>

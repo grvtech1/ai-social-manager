@@ -60,9 +60,13 @@ function blockMessages(shots) {
     const numbers = (block) => shots.filter((s) => whatOf(s) === look && s.block === block).map((s) => s.n);
     const media = numbers('media');
     const opening = numbers('opening');
+    const first = numbers('first');
+    const demo = numbers('demo');
     return [
       ...(media.length ? [`${media.length === 1 ? `Shot ${media[0]} already shows` : `Shots ${listText(media)} already show`} your own media, so ${what} cannot go in. Choose another look for ${media.length === 1 ? 'it' : 'them'}.`] : []),
       ...(opening.length ? [`Shot ${opening[0]} is the opening, where your face comes first, so ${what} cannot go in there. Choose another look for it.`] : []),
+      ...(first.length ? [`Shot ${first[0]} opens the video, and ${what} never does. Choose another look for it.`] : []),
+      ...(demo.length ? [`${demo.length === 1 ? `Shot ${demo[0]} is a demo step` : `Shots ${listText(demo)} are demo steps`} and must show the real thing, so ${what} cannot go in. Choose another look for ${demo.length === 1 ? 'it' : 'them'}.`] : []),
     ];
   });
 }
