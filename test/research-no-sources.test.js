@@ -30,7 +30,9 @@ function world(t, { readable = [], sources = FEEDS } = {}) {
     `src_${i}`, `Feed ${i}`, url, `Publisher ${i}`, new Date().toISOString()));
   const settings = settingsFor(db, { research: { demandProviders: [] }, ai: { freeFallbacks: false } }); // no AI unless a test asks
   t.mock.method(dns, 'lookup', async () => [{ address: '93.184.216.34', family: 4 }]);
+  const asked = [];
   t.mock.method(transport, 'get', async (url) => {
+    asked.push(String(url));
     if (readable.includes(String(url))) return rss();
     throw new Error('getaddrinfo ENOTFOUND');
   });
@@ -39,7 +41,7 @@ function world(t, { readable = [], sources = FEEDS } = {}) {
   const run = (payload = {}) => handlers['research.run'](payload, { job: { id: 'job_x' }, log() {} });
   const tries = () => queued().map((j) => JSON.parse(j.payload_json).networkWaits).filter(Boolean);
   const today = localDate(new Date(), settings.publishing.timezone);
-  return { db, settings, handlers, queued, run, readable, tries, today };
+  return { db, settings, handlers, queued, run, readable, asked, tries, today };
 }
 const lastRun = (db) => db.get('SELECT status, error, finished_at FROM research_runs ORDER BY started_at DESC, rowid DESC LIMIT 1');
 
@@ -50,6 +52,26 @@ test('a run that reads no source is a failed run with a plain reason, not a succ
   assert.equal(row.status, 'failed');
   assert.equal(row.error, 'None of your 2 sources could be read (check the internet connection)');
   assert.ok(row.finished_at);
+});
+
+test('with no source read nothing later runs: no Hacker News, no AI', async (t) => {
+  const { db, settings, readable, asked } = world(t, { readable: [...FEEDS] });
+  await runResearch({ db, settings }); // a story is there, and no AI line has been tried for it (the AI is off here)
+  const withAi = settingsFor(db, { ai: { freeFallbacks: true } });
+  let calls = 0;
+  const call = async () => { calls += 1; throw new Error('no AI in this test'); };
+
+  readable.length = 0;
+  asked.length = 0;
+  await assert.rejects(runResearch({ db, settings: withAi, call }), (err) => err.code === 'research_no_sources');
+  assert.deepEqual(asked, FEEDS, 'only the sources were asked');
+  assert.equal(calls, 0);
+
+  readable.push(...FEEDS); // and in a run that reads, both steps do run: the two checks above can fail
+  asked.length = 0;
+  await runResearch({ db, settings: withAi, call });
+  assert.ok(asked.some((url) => url.includes('hacker-news')));
+  assert.ok(calls > 0);
 });
 
 test('a run that read some sources stays a success', async (t) => {

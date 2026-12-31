@@ -14,6 +14,7 @@ import { createAiController } from '../public/v5/features/settings/ai.ctl.js';
 import { AI_DEFS } from '../public/v5/features/settings/ai.model.js';
 import { aiWords, aiOptionLabel, aiLabelsIn, switchWords } from '../public/v5/features/settings/ai.words.js';
 import { refusalOf } from '../public/v5/features/settings/settings.refusal.js';
+import { FAILURE_CLASSES } from '../src/ai/failure-class.js';
 
 const FAKE_SECRET = 'FAKE-SECRET-123';
 const SETTINGS = () => ({
@@ -402,7 +403,7 @@ test('no failed call, no health answer or a damaged one: no line and no empty bo
 });
 
 test('every class the app stores has its words, one and many', () => {
-  for (const cls of ['busy', 'limit', 'limit_day', 'limit_minute', 'timeout', 'offline', 'bad_answer', 'refused', 'key', 'other', 'unknown']) {
+  for (const cls of [...FAILURE_CLASSES, 'unknown']) { // 'unknown': the summary's word for calls stored before there was a class
     assert.ok(A.failures.one[cls] ?? A.failures.many[cls], cls);
     assert.match(A.failures.many[cls], /\{n\}/, cls);
   }

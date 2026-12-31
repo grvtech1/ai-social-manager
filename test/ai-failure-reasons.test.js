@@ -10,7 +10,7 @@ import { recordToolCall, aiFailureSummary } from '../src/ops/tool-calls.js';
 import { openaiCompatibleStructured } from '../src/ai/openai-compatible.js';
 import { anthropicStructured } from '../src/ai/anthropic.js';
 import { localStructured } from '../src/ai/local.js';
-import { failureOf } from '../src/ai/failure-class.js';
+import { failureOf, FAILURE_CLASSES } from '../src/ai/failure-class.js';
 import { migrations } from '../src/db/migrations.js';
 import { DOWN_42 } from '../src/db/migrations-down.js';
 
@@ -152,4 +152,11 @@ test('the summary counts the failures of the last 7 days per service; answers, c
     { provider: 'gemini', counts: { busy: 2, limit_day: 1 } },
     { provider: 'groq', counts: { timeout: 1 } },
   ]);
+});
+
+test('only a class of the list is ever given, so every stored class has words on the screen', () => {
+  assert.equal(failureOf({ limitWindow: 'fortnight' }).failClass, 'other');
+  for (const err of [{}, null, { code: 'ai_refusal' }, { httpStatus: 503 }, { limitWindow: 'day' }, { limitWindow: 'minute' }, { timedOut: true }, { offline: true }]) {
+    assert.ok(FAILURE_CLASSES.includes(failureOf(err).failClass));
+  }
 });

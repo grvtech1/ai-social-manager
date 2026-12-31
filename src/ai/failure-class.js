@@ -2,7 +2,9 @@
 // are kept, never the error's words. It reads what the adapters mark on their errors: httpStatus (an answer arrived), limitWindow ('day' or
 // 'minute', only where the answer says which), timedOut, offline and refused. The marks change nothing in how a call is retried.
 
-/** 'busy' | 'limit' | 'limit_day' | 'limit_minute' | 'timeout' | 'offline' | 'bad_answer' | 'refused' | 'key' | 'other' */
+/** Every class there is: failureOf gives no other, and the screen has words for each (strings/en.ai.js). */
+export const FAILURE_CLASSES = Object.freeze(['busy', 'limit', 'limit_day', 'limit_minute', 'timeout', 'offline', 'bad_answer', 'refused', 'key', 'other']);
+
 function classOf(err, http) {
   const code = err?.code;
   if (code === 'ai_refusal' || err?.refused) return 'refused';
@@ -19,7 +21,8 @@ function classOf(err, http) {
 
 export function failureOf(err) {
   const httpStatus = Number.isInteger(err?.httpStatus) ? err.httpStatus : null;
-  return { failClass: classOf(err, httpStatus), httpStatus };
+  const failClass = classOf(err, httpStatus);
+  return { failClass: FAILURE_CLASSES.includes(failClass) ? failClass : 'other', httpStatus };
 }
 
 /** Which limit a provider's own words name, or null when they name none. */
