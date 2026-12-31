@@ -152,7 +152,8 @@ export function rememberShort(plan, lineIds, decision, forShort = false) {
   const all = before.length > 1 && before.every((c) => ids.has(c.lineId));
   const his = new Set(forShort || decision || all ? [] : before.map((c) => c.lineId).filter((id) => ids.has(id)));
   const out = plan.short.out.filter((o) => !his.has(o.lineId));
-  const looked = his.size > 0 || (!forShort && decision !== null && ids.has(plan.short.at)); // he put a line back, or took out the one the note is about
+  const asks = plan.short.check === 'unanswered' && ids.has(plan.short.at); // the note is about a line nothing answers
+  const looked = his.size > 0 || (!forShort && decision !== null && asks); // he put a line back, or took that one out
   const kept = without(looked ? without(without(plan.short, 'check'), 'at') : plan.short, 'cut');
   return out.length ? { ...plan, short: { ...kept, out, ...(cut.length ? { cut } : {}) } } : without(plan, 'short');
 }

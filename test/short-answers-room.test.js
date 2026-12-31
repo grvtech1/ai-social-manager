@@ -54,9 +54,31 @@ test('where the best answer is too long, the next one that says it is taken', ()
   assert.ok(v.seconds <= 35, `${v.seconds} s`);
 });
 
+test('a version that is too long without links takes no answer in to grow further', () => {
+  const v = made([take('a', said(80))], 80, [...range(1, 24), 80], { parts: { 1: 'opening' }, links: Object.fromEntries(range(1, 20).map((i) => [i, [29 + i]])), rate: { ...RATE, seconds: 58 } });
+  assert.ok(v.seconds > 58 * 1.25 && v.seconds < 80, `${v.seconds} s`);
+  assert.equal(v.check, 'left');
+});
+
+test('an answer does not come in for lines the AI chose', () => {
+  const own = Object.fromEntries([6, 9, 12].map((i) => [i, `Uske baad ${sentence(i)}`]));
+  const chosen = [1, 2, 3, 6, 9, 12, 16];
+  const of = (links) => made([take('a', said(16, own))], 16, chosen, { parts: { 1: 'opening' }, links, rate: { ...RATE, seconds: 26 } });
+  assert.deepEqual(chosen.filter((i) => !of({}).keeps.includes(i)), [], 'without links they are all in');
+  const v = of({ 1: [14] });
+  assert.deepEqual([chosen.filter((i) => !v.keeps.includes(i)), v.keeps.includes(14), v.check, v.at], [[], false, 'left', 14]);
+});
+
+test('the answer to the opening comes before the answer to a later line, wherever they stand', () => {
+  const v = made([take('a', said(16))], 16, [...range(1, 6), 16], { parts: { 2: 'opening', 16: 'outcome' }, links: { 1: [12], 2: [13] }, rate: { ...RATE, seconds: 20 } });
+  assert.deepEqual([v.keeps.includes(13), v.keeps.includes(12), v.check, v.at], [true, false, 'left', 12]);
+});
+
 test('an answer that opens a question itself gets its answer too', () => {
   const v = made([take('a', said(16))], 16, [...range(1, 7), 16], { parts: { 1: 'opening' }, links: { 1: [10], 10: [12] } });
   assert.deepEqual([v.keeps.includes(10), v.keeps.includes(12), v.check], [true, true, undefined]);
+  const later = made([take('a', said(16))], 16, [...range(1, 7), 16], { parts: { 1: 'opening' }, links: { 3: [10], 10: [12] } });
+  assert.deepEqual([later.keeps.includes(10), later.keeps.includes(12)], [true, true], 'also when a later line opens it');
 });
 
 test('a link does not end the story: what the AI chose after the answer stays', () => {
@@ -85,7 +107,9 @@ test('"why" comes in only with the sentence it hangs on, and only when it asks',
 });
 
 test('an AI that writes an empty list on every sentence said nothing with it', () => {
-  const answers = (links) => checkAnswer({ sentences: links.map((answered_by, i) => ({ id: `s${i + 1}`, use: true, short: true, answered_by })) }, links.length).map((a) => a.answers);
+  const answers = (links, short = () => true) => checkAnswer({ sentences: links.map((answered_by, i) => ({ id: `s${i + 1}`, use: true, short: short(i), part: i === 0 ? 'opening' : 'none', answered_by })) }, links.length).map((a) => a.answers);
   assert.deepEqual(answers([['s4'], [], [], [], [], []]), [[3], undefined, undefined, undefined, undefined, undefined]);
   assert.deepEqual(answers([['s4'], [], null, null, null, null]), [[3], [], undefined, undefined, undefined, undefined]);
+  assert.deepEqual(answers([['s4'], [], [], null, null, null, null, null], (i) => i < 3), [[3], ...Array(7).fill(undefined)], 'also when it does so only on the lines it chose');
+  assert.deepEqual(answers([[], [], [], [], [], []]), [[], ...Array(5).fill(undefined)], 'of the opening itself it is believed');
 });

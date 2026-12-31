@@ -64,30 +64,35 @@ const staying = (lines, i) => (lines[i].state !== 'out' ? [i] : lines[i].like ==
 /** The places the AI's answer says this of, in his order, each a line of the full version. */
 const placesOf = (lines, answer, says) => inOrder(answer.flatMap((a, i) => (says(a) ? staying(lines, i) : [])));
 
+const opens = (answer, { from }) => answer[from].part === 'opening';
+
 /**
- * What the sentences make a stranger wait for, as the AI linked them (ask-meaning.js `answered_by`): [{ from, any }] in his order, places of the full version.
+ * What the sentences make a stranger wait for, as the AI linked them (ask-meaning.js `answered_by`): [{ from, any }], the openings first, then in his order: places of the full version.
  * Each of `any` answers it by itself, the best one first; empty: he never says it, or not in the full version. The links of a telling that is out count only
  * where the staying one has none.
  */
 const waitsOf = (lines, answer) => answer.flatMap((a, i) => (a.answers === undefined ? [] : staying(lines, i).filter((from) => from === i || answer[from].answers === undefined).map((from) => (
-  { from, any: a.answers.flatMap((n) => staying(lines, n)).filter((at) => at > from) })))).sort((a, b) => a.from - b.from);
+  { from, any: a.answers.flatMap((n) => staying(lines, n)).filter((at) => at > from) })))).sort((a, b) => opens(answer, b) - opens(answer, a) || a.from - b.from);
 
 const ANSWERS_TRIED = 3; // of the lines the AI says answer one opening
 
 /**
- * The version with what it makes a stranger wait for, one answer after another in his order (an answer may open something itself), or undefined when there is
- * none. find: the best version that also holds these answers. An answer comes in only when the version stays in time; what finds no room is told (toCheck).
+ * The version with what it makes a stranger wait for, one answer after another (an answer may open something itself), or undefined when there is none.
+ * find: the best version that also holds these answers. An answer comes in only when the version stays in time and keeps every line the AI wants in it; what
+ * finds no room is told (toCheck). Where there is no version without answers, the first one that makes one may be longer.
  */
 function withWhatWaits({ waits, wanted, find, inTime }) {
-  const start = find([]);
-  const loose = !start || !inTime(start); // nothing in time to keep: then a longer one may do, as without links
-  return waits.reduce(({ answers, places }, w) => {
+  const step = ({ answers, places }, w) => {
     const has = places ?? wanted;
     if (!has.includes(w.from) || (places && w.any.some((at) => has.includes(at)))) return { answers, places };
+    const held = has.filter((i) => wanted.includes(i));
     const first = [...w.any].sort((a, b) => wanted.includes(b) - wanted.includes(a)).slice(0, ANSWERS_TRIED); // what the AI wants in anyway goes first
-    const tried = first.map((at) => ({ answers: [...answers, at], places: find([...answers, at]) })).filter((t) => t.places);
-    return tried.find((t) => inTime(t.places)) ?? (loose ? tried[0] : undefined) ?? { answers, places };
-  }, { answers: [], places: start }).places;
+    const tried = first.filter((at) => !places || inTime(inOrder([...held, at]))).map((at) => ({ answers: [...answers, at], places: find([...answers, at]) })).filter((t) => t.places);
+    return tried.find((t) => inTime(t.places) && (!places || held.every((i) => t.places.includes(i)))) ?? (places ? undefined : tried[0]) ?? { answers, places };
+  };
+  const start = find([]);
+  const once = waits.reduce(step, { answers: [], places: start });
+  return (start ? once : waits.reduce(step, once)).places; // an answer that made no version alone may fit beside a later one
 }
 
 /**

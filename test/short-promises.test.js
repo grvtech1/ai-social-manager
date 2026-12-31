@@ -168,6 +168,8 @@ test('the made edit keeps the note and its line, through Short and Full; it goes
   assert.deepEqual([back.check, back.at], [undefined, undefined], 'he looked himself');
   const gone = run(cut, [short.at], 'drop').takePlan.short;
   assert.deepEqual([gone.check, gone.at], [undefined, undefined], 'the line that asks is out: nothing waits');
+  const left = { ...cut, takePlan: { ...cut.takePlan, short: { ...cut.takePlan.short, check: 'left', at: all[0] } } };
+  assert.equal(run(left, [all[0]], 'drop').takePlan.short.check, 'left', 'the answer is out of both: what asks still waits');
   const other = { ...pkg, takePlan: { ...pkg.takePlan, lines: pkg.takePlan.lines.map((l) => (l.id === short.at ? { ...l, text: 'Kuch aur' } : l)) } };
   const settled = settleMarks(pkg, other).takePlan.short;
   assert.deepEqual([settled.check, settled.at], ['unanswered', undefined], 'the note stays, without a line to go to');
