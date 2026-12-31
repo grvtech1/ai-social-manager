@@ -10,6 +10,8 @@ import { getIdea } from '../src/research/ideas.js';
 import { analyzeExperiment, publishedPosts } from '../src/analytics/learning.js';
 import { keepQuestion, ownAnswers, refreshOwn } from '../src/analytics/own-answers.js';
 import { QUESTIONS, metricFor, questionOf, sidesOf } from '../src/learning/own-questions.js';
+import { addVideo, appFor, at as reading, face, voice } from './results-helpers.js';
+import { askModel } from '../public/v5/features/learned/ask.model.js';
 
 const TZ = 'Asia/Kolkata';
 const at = (question, post, variants = QUESTIONS[question].sides([])) => QUESTIONS[question].sideOf(post, variants, { timeZone: TZ });
@@ -220,4 +222,44 @@ test('an answer shows the numbers of the videos it is judged by; one whose views
   // The two have the number but no views, so nothing says how many it was a share of: left out, and said.
   assert.deepEqual([ig.metric, ig.state, ig.leader, ig.without, ig.excluded.exposure], ['skip_rate', 'ahead', 'asks', 0, 2]);
   assert.deepEqual(ig.arms.map((a) => [a.variant, a.n, a.value]), [['asks', 8, 25], ['tells', 8, 70]]);
+});
+
+// ---- your own camera, or a made voice -----------------------------------------------------------------------------
+
+/** One published YouTube video for each number of views. */
+const made = (app, content, views) => views.forEach((v) => addVideo(app.db, { platform: 'youtube', content: content(), readings: [reading('views', v, 72)] }));
+const run = (from, n) => Array.from({ length: n }, (_, i) => from + i);
+const speaker = async (app) => (await app.get('/api/learning/questions')).find((q) => q.key === 'speaker');
+
+test('own camera or a made voice: a recorded voice, an avatar and an unknown speaker are on neither side', () => {
+  const side = (presenterMode, ttsProvider) => at('speaker', { presenterMode, ttsProvider });
+  assert.deepEqual(QUESTIONS.speaker.sides([]), ['face', 'ai']);
+  assert.deepEqual([side('camera', null), side('none', 'sarvam'), side(null, 'upload'), side('avatar', 'sarvam'), side(null, null)], ['face', 'ai', null, null, null]);
+  assert.deepEqual(QUESTIONS.speaker.metrics, ['views'], 'never the share watched: it falls with the length');
+});
+
+test('eight on each side and clearly apart: the camera is named, by views, in words', async () => {
+  const app = appFor('own-speaker');
+  made(app, face, run(280, 8));
+  made(app, voice, run(30, 9));
+  const q = await speaker(app);
+  const yt = q.platforms.find((p) => p.platform === 'youtube');
+  assert.deepEqual([yt.metric, yt.state, yt.leader], ['views', 'ahead', 'face']);
+  assert.deepEqual(yt.arms.map((a) => [a.variant, a.n, a.value]), [['face', 8, 283.5], ['ai', 9, 34]]);
+  const [shown] = askModel([q]);
+  assert.equal(shown.label, 'Your own camera, or a made voice?');
+  assert.deepEqual(shown.platforms[0].sides.map((s) => s.label), ['Your own camera', 'A made voice']);
+});
+
+test('own camera: seven on one side names no side, and neither does a tie', async () => {
+  const few = appFor('own-speaker-few');
+  made(few, face, run(280, 7));
+  made(few, voice, run(30, 9));
+  const early = (await speaker(few)).platforms[0];
+  assert.deepEqual([early.state, early.missing, early.leader], ['need', 1, null]);
+  const tie = appFor('own-speaker-tie');
+  made(tie, face, run(100, 8));
+  made(tie, voice, run(100, 8));
+  const same = (await speaker(tie)).platforms[0];
+  assert.deepEqual([same.state, same.leader], ['same', null]);
 });
