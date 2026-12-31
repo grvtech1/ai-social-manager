@@ -181,7 +181,7 @@ test('after it: what the app does now, and what was taken back, in the words of 
 
 test('the pile put away: one sheet with the count, the last change and one button; no pile without an older version', () => {
   const s = flat(versionsView(stateOf(), OLD_QUIET, { id: 'cnt_1' }));
-  assert.match(s, /^Earlier versions 3 older versions are kept here\. Last change: You, 26 Dec, .* Show them$/);
+  assert.match(s, /^Earlier versions 3 older versions are kept here\. Last change: You, 26 Dec( 2026)?, .* Show them$/);
   assert.equal(versionsView(stateOf({ versions: [ROWS[0]] }), OLD_QUIET, { id: 'cnt_1' }), '');
   assert.match(flat(versionsView(stateOf({ versions: ROWS.slice(0, 2) }), OLD_QUIET, { id: 'cnt_1' })), /1 older version is kept here/);
   assert.match(String(scriptView(stateOf(), {}, { id: 'cnt_1' })), /class="oldv"/, 'the page draws it, also with no ui at all');

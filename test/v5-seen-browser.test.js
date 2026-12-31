@@ -98,7 +98,7 @@ test('Check: "Have I shown this before?" in a real browser', { skip, timeout: 40
     await page.size(1440);
     await page.go(`#/review/${me}`, 'document.querySelector(".rv-seen .print") !== null && document.querySelector("#rv-slot-0 [data-go]") !== null');
     const early = await textOf(page, '.rv-seen');
-    assert.match(early, /You started like this on 12 Dec\./);
+    assert.match(early, /You started like this on 12 Dec( 2026)?\./);
     assert.match(early, /Getting the picture/);
     await shot('seen-loading-1440');
     await hold.off();
@@ -210,6 +210,6 @@ test('Check: "Have I shown this before?" in a real browser', { skip, timeout: 40
     await answer(page, '#view [data-go]'); // the app drops a press that comes right after the one before (press-guard.js)
     await page.wait('/Approved, version\\s\\d+/.test(document.querySelector(".rv-head")?.innerText ?? "")');
     assert.equal(write((db) => db.get('SELECT state FROM content_items WHERE id = ?', me).state), 'approved');
-    assert.match(await textOf(page, '.rv-seen'), /You started like this on 12 Dec\./, 'the slip is still there, and still only tells him');
+    assert.match(await textOf(page, '.rv-seen'), /You started like this on 12 Dec( 2026)?\./, 'the slip is still there, and still only tells him');
   });
 });
