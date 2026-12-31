@@ -16,7 +16,7 @@ const REASONS = ['repeat', 'aside', 'slip', 'unfinished'];
 const PARTS = new Set(['opening', 'why', 'outcome']); // what the short version may not lose (short-version.js)
 
 const answerSchema = z.object({
-  sentences: z.array(z.object({ id: z.string(), use: z.boolean(), why_not: z.enum(REASONS).nullish(), same_as: z.string().nullish(), short: z.boolean().nullish(), part: z.string().nullish() })).max(200),
+  sentences: z.array(z.object({ id: z.string(), use: z.boolean(), why_not: z.enum(REASONS).nullish(), same_as: z.string().nullish(), short: z.boolean().nullish(), part: z.string().nullish().catch(null) })).max(200),
 });
 
 const systemFor = (seconds) => [
@@ -33,7 +33,7 @@ const systemFor = (seconds) => [
   `7. "short" is true for the sentences of a second, short version of about ${seconds} seconds, between ${Math.round(seconds * (1 - NEAR))} and ${Math.round(seconds * (1 + NEAR))}. "seconds" says how long each one is: add them up. First choose what the story cannot do without: what happened, why, and what came of it. Then cut to the length, in this order: general advice, a thank-you or another subject after the story is over; what is said again; a question he asks only to lead on to the next sentence; background a stranger does not miss. Never cut what came of it to save time: a little longer is better.`,
   '8. The short version opens strong: one of the first things he said, and a line that makes a stranger stop. Then read it as that stranger: what does the opening make them wait for, also when it is no question ("nobody noticed for three days")? The answer is in it. It keeps the order he said it in and has one ending: the sentence where the story is answered or the result is shown, also when he goes on to talk after it. Of two tellings of it, one complete one.',
   '9. Every sentence of the short version is understood without the ones that are out. A question keeps its answer. A sentence that starts with "jo", "kyunki", "aur usmein" or "uske baad" never loses the sentence before it: both are in, or both are out.', // hinglish-ok: words he says
-  '10. "part" names the few sentences the short version may not lose: "opening" makes a stranger wait for something; "why" is the reason it happened; "outcome" is what came of it, the answer to the opening, the result he shows, or a warning the viewer must hear. General advice is no outcome. Leave "part" out of every other sentence. When he never says how it came out, no sentence is "outcome".',
+  '10. "part" names the few sentences the short version may not lose: "opening" is among the first of them and makes a stranger wait for something; "why" is the reason it happened; "outcome" is what came of it, the answer to the opening, the result he shows, or a warning the viewer must hear. General advice is no outcome. Leave "part" out of every other sentence. When he never says how it came out, no sentence is "outcome".',
   UNTRUSTED_RULE,
 ].join('\n');
 

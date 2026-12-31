@@ -86,7 +86,7 @@ test('much longer than he asked for, and still a third shorter than the full one
 });
 
 test('he tells why it happened after what came of it: both are in, and the story ends there', () => {
-  const short = made(answer([1, 2, 5, 7, 10, 11, 14, 17, 18], { 1: OPENING, 2: OPENING, 10: OUTCOME, 13: WHY }));
+  const short = made(answer([1, 2, 5, 7, 10, 11, 14, 17, 18], { 1: OPENING, 2: OPENING, 10: OUTCOME, 13: WHY }), { rate: { ...RATE, seconds: 28 } });
   assert.deepEqual([short.keeps, short.check], [[1, 2, 5, 7, 10, 11, 13], 'early']);
 });
 
@@ -122,6 +122,52 @@ test('the outcome told twice: the telling that stays is the one that is kept', (
   assert.deepEqual([short.keeps, short.check], [[1, 2, 7, 8, 10, 13], 'early']);
 });
 
+const withSaid = (n, text) => [take('a', SAID.map((s, i) => (i === n - 1 ? text : s)))];
+
+test('naming parts never loses a version that was good without them', () => {
+  const short = [1, 2, 4, 5, 7, 8, 10, 11, 13, 17, 18];
+  const rate = { ...RATE, seconds: 18 };
+  assert.deepEqual([made(answer(short), { rate }).keeps, made(answer(short, { 1: OPENING, 2: OUTCOME }), { rate }).keeps], [short, short]);
+});
+
+test('it ends on no reason when the outcome came in the first half, on no new promise, and on no "haan theek hai"', () => {
+  assert.deepEqual(made(answer([1, 2, 5, 7, 8, 10], { 1: OPENING, 2: OUTCOME, 10: WHY })), FAILED);
+  assert.deepEqual(made(answer([1, 2, 5, 7, 8, 10, 12], { 1: OPENING, 10: OUTCOME, 12: OPENING }), { takes: withSaid(12, 'Lekin ek aur ajeeb baat abhi baaki hai') }), FAILED);
+  const asked = [take('a', SAID.map((s, i) => (i === 11 ? 'Kya freezer phir se chalu hua' : i === 12 ? 'haan theek hai' : s)))];
+  assert.deepEqual(made(answer([1, 2, 7, 8, 10, 12, 13], PARTS), { takes: asked }), FAILED);
+});
+
+test('the talk after the story stays when without it the version is much too short', () => {
+  const short = [1, 2, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18];
+  assert.deepEqual(made(answer(short, { 1: OPENING, 2: OPENING, 10: OUTCOME }), { rate: { ...RATE, seconds: 34 } }).keeps, short);
+});
+
+test('an outcome that sounds like a question needs no answer', () => {
+  for (const text of ['Tab jaakar freezer wapas chalu hua hai na?', 'Tab pata chala ki andar kitna nuksaan hua tha', 'Phir kya chauthe din freezer wapas chalu hua']) {
+    const short = made(answer(STORY, PARTS), { takes: withSaid(13, text) });
+    assert.deepEqual([short.keeps, short.check], [STORY, 'early'], text);
+  }
+});
+
+test('to make room for an answer a named line does not go, though it is said twice', () => {
+  const twice = SAID.map((s, i) => ({ 3: 'Bijli wale ne naya board lagaya tha', 5: 'Us bijli wale ne wahan naya board lagaya tha', 6: 'Mistri ne purana darwaza khol diya', 8: 'Us mistri ne wahan purana darwaza khol diya', 9: 'Kyun hua yeh sab' })[i] ?? s);
+  const kept = made(answer([1, 2, 6, 7, 9, 10, 12, 13], { 1: OPENING, 4: WHY, 13: OUTCOME }), { takes: [take('a', twice)], rate: { ...RATE, seconds: 26 } });
+  assert.deepEqual(kept.keeps, [1, 2, 4, 6, 9, 10, 11, 12, 13], '7 goes, which 9 says again: not 4, which 6 says again, and not the question at 10');
+});
+
+test('a little over his length is his length: the ending the AI chose stays', () => {
+  const short = made(answer([1, 2, 5, 7, 8, 10, 13, 17], PARTS), { rate: { ...RATE, seconds: 27 } });
+  assert.deepEqual([short.keeps.at(-1), short.seconds > 27 && short.seconds < 29.25], [17, true]);
+});
+
+test('without the talk after the story a question still gets its answer', () => {
+  assert.deepEqual(made(answer([1, 2, 7, 8, 11, 12], { 1: OPENING, 7: WHY, 11: OUTCOME }), { takes: withSaid(8, 'Kyun hua yeh sab') }).keeps, [1, 2, 7, 8, 9, 11]);
+});
+
+test('a story of two sentences is no short version: the longer one is still shown', () => {
+  assert.deepEqual(made(answer([1, 14, 15, 16, 17, 18], { 11: OUTCOME }), { rate: { ...RATE, seconds: 13 } }).keeps, [1, 11, 14, 15, 16, 17, 18]);
+});
+
 test('what is out of the full version does not come back because the AI calls it the outcome', () => {
   const takes = [take('a', SAID.map((s, i) => (i === 12 ? 'haan theek hai' : s)))];
   assert.deepEqual(made(answer([1, 2, 7, 8, 10], PARTS, { 13: { use: false, reason: 'aside', sameAs: null } }), { takes }), FAILED);
@@ -148,6 +194,7 @@ test('"ki kya hua hai" carries a sentence on: it asks nothing and brings no answ
 test('the part of a sentence is taken from the answer; a part the app does not know changes nothing else', () => {
   const sentences = [{ id: 's1', use: true, short: true, part: 'opening' }, { id: 's2', use: true, short: false, part: null }, { id: 's3', use: true, short: true, part: 'moral' }, { id: 's4', use: true, short: true }];
   assert.deepEqual(checkAnswer({ sentences }, 4).map((a) => a.part), ['opening', undefined, undefined, undefined]);
+  for (const part of [false, 3, ['outcome'], { name: 'why' }]) assert.deepEqual(checkAnswer({ sentences: sentences.map((s) => ({ ...s, part })) }, 4)?.map((a) => a.part), Array(4).fill(undefined), JSON.stringify(part));
   assert.equal(checkAnswer({ sentences: sentences.map(({ short: _, ...s }) => s) }, 4)[0].part, undefined, 'without a short version there is no part of one');
 });
 
@@ -168,6 +215,8 @@ test('the made edit keeps what to look at, through his Short and Full and a chan
   const run = (p, decision) => applyEditorCommand({ package: p }, { type: 'lines.decision', lineIds: pkg.takePlan.short.out.map((o) => o.lineId), decision, short: true }, {}).project.package;
   const short = run(pkg, 'drop');
   assert.deepEqual([short.takePlan.short.check, run(short, null).takePlan.short.check, settleMarks(pkg, pkg).takePlan.short.check], ['early', 'early', 'early']);
+  const back = applyEditorCommand({ package: short }, { type: 'lines.decision', lineIds: [pkg.takePlan.short.out.at(-1).lineId], decision: null }, {}).project.package;
+  assert.ok(back.takePlan.short.out && back.takePlan.short.check === undefined, 'he put a line back himself: he looked');
   const page = (check) => slipView({ before: 60, now: 60, takes: 2, versions: { open: 'full', ids: ['a'], seconds: { short: 30, full: 60 }, n: 18, of: 18, less: 11, once: 0, check }, questions: [], out: { n: 0, mine: 0, parts: 0, pauses: 0, hear: 0, ks: [] } }).toString();
   assert.ok(page('early').includes(FIRST.shortCheck.early));
   assert.ok(page('unanswered').includes(FIRST.shortCheck.unanswered));

@@ -152,7 +152,8 @@ export function rememberShort(plan, lineIds, decision, forShort = false) {
   const all = before.length > 1 && before.every((c) => ids.has(c.lineId));
   const his = new Set(forShort || decision || all ? [] : before.map((c) => c.lineId).filter((id) => ids.has(id)));
   const out = plan.short.out.filter((o) => !his.has(o.lineId));
-  return out.length ? { ...plan, short: { ...without(plan.short, 'cut'), out, ...(cut.length ? { cut } : {}) } } : without(plan, 'short');
+  const kept = without(his.size ? without(plan.short, 'check') : plan.short, 'cut'); // he put a line back: he looked at it himself
+  return out.length ? { ...plan, short: { ...kept, out, ...(cut.length ? { cut } : {}) } } : without(plan, 'short');
 }
 
 /**
