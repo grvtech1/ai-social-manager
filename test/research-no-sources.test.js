@@ -54,6 +54,20 @@ test('a run that reads no source is a failed run with a plain reason, not a succ
   assert.ok(row.finished_at);
 });
 
+test('with no connection at all it stops after five addresses: thirty time limits in a row would hold up every other job', async (t) => {
+  const many = Array.from({ length: 12 }, (_, i) => `https://93.184.216.34/feed${i}.xml`);
+  const off = world(t, { sources: many });
+  await assert.rejects(runResearch(off), (err) => err.code === 'research_no_sources');
+  assert.equal(off.asked.length, 5);
+});
+
+test('sources that are down do not end the run while others may answer', async (t) => {
+  const many = Array.from({ length: 12 }, (_, i) => `https://93.184.216.34/feed${i}.xml`);
+  const some = world(t, { sources: many, readable: [many[1], many[11]] });
+  await runResearch(some);
+  assert.equal(some.asked.filter((url) => many.includes(url)).length, 12);
+});
+
 test('with no source read nothing later runs: no Hacker News, no AI', async (t) => {
   const { db, settings, readable, asked } = world(t, { readable: [...FEEDS] });
   await runResearch({ db, settings }); // a story is there, and no AI line has been tried for it (the AI is off here)

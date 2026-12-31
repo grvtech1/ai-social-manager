@@ -154,6 +154,21 @@ test('the worker holds for the length of the job, and lets go also when the job 
   assert.deepEqual(events, ['hold content.render', 'run', 'let go content.render', 'hold reels.render', 'run', 'let go reels.render']);
 });
 
+test('a job that does not end at its time limit no longer keeps the laptop awake', async () => {
+  const db = freshDb('awake-limit');
+  const { events, keepAwake } = recorder();
+  let end;
+  const handlers = { 'content.render': () => new Promise((resolve) => { end = resolve; }) }; // hears no stop signal
+  enqueue(db, { type: 'content.render', maxAttempts: 1 });
+  const worker = createWorker({ db, handlers, log: QUIET, keepAwake, maxRunMs: () => 20, wait: () => new Promise((r) => setTimeout(r, 5)) });
+  worker.start();
+  await until(() => events.includes('let go content.render'));
+  const before = [...events];
+  end();
+  await worker.stop();
+  assert.deepEqual(before, ['hold content.render', 'let go content.render'], 'let go while the job still hung');
+});
+
 test('the publishing lane holds too', async () => {
   const db = freshDb('awake-lane');
   const { events, keepAwake } = recorder();
