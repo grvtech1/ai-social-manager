@@ -4,7 +4,7 @@ import { enqueue } from '../jobs/queue.js';
 import { addIdeaManually, approveDraft, listDrafts, poolSize, rejectDraft } from '../research/idea-refill.js';
 import { competitorBoard } from '../research/youtube-public.js';
 import { trendingView } from '../research/trending.js';
-import { getLearningState, updateLearning, efficiency } from '../analytics/learning-loop.js';
+import { currentLearning, updateLearning, efficiency } from '../analytics/learning-loop.js';
 import { createLanguageVariant } from '../scripting/variants.js';
 import { generateImage, imageConfig } from '../media/imagegen.js';
 import { invalid, notFound } from '../core/errors.js';
@@ -41,7 +41,7 @@ export function registerIdeas(router, ctx) {
   router.post('/api/research/trending/refresh', (req, res) => ok(res, enqueue(db, { type: 'research.trending', idempotencyKey: `manual:trending:${Math.floor(Date.now() / 60_000)}`, maxAttempts: 1 }), 202));
   router.post('/api/research/revisit', (req, res) => ok(res, enqueue(db, { type: 'research.revisit', idempotencyKey: `manual:revisit:${Date.now()}`, maxAttempts: 1 }), 202));
 
-  router.get('/api/learning/state', (req, res) => ok(res, getLearningState(db)));
+  router.get('/api/learning/state', (req, res) => ok(res, currentLearning(db, getSettings())));
   router.post('/api/learning/update', (req, res) => ok(res, updateLearning(db, getSettings())));
   router.get('/api/analytics/efficiency', (req, res, p, url) => ok(res, efficiency(db, { days: Math.min(365, Math.max(7, Number(url.searchParams.get('days')) || 30)) })));
 

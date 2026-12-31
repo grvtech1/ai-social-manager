@@ -4,6 +4,7 @@
 // net is a dry run: the story the join would choose has to say every sentence from the same place as before, and each word as often. Else the change is
 // refused, in one plain sentence.
 import { scriptLines } from '../edit/lines.js';
+import { wordsOf } from './spoken-opening.js';
 import { tokensOf } from '../edit/tokens.js';
 import { withWordCuts } from '../edit/word-cuts.js';
 import { invalid, notFound } from '../core/errors.js';
@@ -222,7 +223,9 @@ export function withTrueHook(before, pkg) {
   const { text } = firstLine(pkg);
   if (isRecordingOrigin(pkg) || text === firstLine(before).text || !clean(opened).startsWith(clean(chosen.text))) return pkg;
   const { hookChoice: _pick, ...rest } = pkg;
-  const hook = { text: openingWords(text), angle: chosen.angle, rationale: HOOK_WHY };
+  // Other first words than before: the label was written for the old ones (spoken-opening.js). Undo brings both back.
+  const changed = chosen.angleDropped || wordsOf(text).join(' ') !== wordsOf(firstLine(before).text).join(' ');
+  const hook = { text: openingWords(text), angle: chosen.angle, rationale: HOOK_WHY, ...(changed ? { angleDropped: true } : {}) };
   return { ...rest, hooks: pkg.hooks.map((h, i) => (i === pkg.recommendedHook ? hook : h)), experiment: OF_THE_HOOK.includes(pkg.experiment?.variable) ? null : pkg.experiment };
 }
 

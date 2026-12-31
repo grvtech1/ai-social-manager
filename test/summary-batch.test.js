@@ -6,6 +6,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb } from './helpers.js';
 import { hookAngleOf, publishedPosts } from '../src/analytics/learning.js';
+import { audienceOf } from '../src/analytics/evidence.js';
+import { opensWithHook } from '../src/content/spoken-opening.js';
 import { calculated } from '../src/analytics/metrics.js';
 import { trialType } from '../src/analytics/post-comparison.js';
 import { OPENING_LABELS, openingTypeOf } from '../src/learning/opening-type.js';
@@ -15,22 +17,28 @@ import { newId, parseJson } from '../src/core/util.js';
 
 // (Its rule moved with the app on 29 Dec: of two readings at one moment the one saved last counts, the window's edges are rounded to 2 decimals, and
 // a reading of unknown age counts at no age (it did only at age 0), and a rate needs two counts read at most a quarter of the age apart, else its bottom number is the one read nearest to the top one.
-// test/reading-moments.test.js holds those rules. The data here has no number typed twice for one check-in.)
+// test/reading-moments.test.js holds those rules. The data here has no typed number and no check-in label.)
+// (Phase 5, Results: of two equally near readings the later collected one counts, then the one saved last; every rate also keeps the
+// views or reach read close to it, which is what says how many it was a share of.)
 const edgeOf = (hours, share) => Math.round(hours * share * 100) / 100;
 function referenceSnapshotAt(db, postId, targetHours) {
-  const rows = db.all('SELECT metric, value, post_age_hours, source FROM metric_observations WHERE post_id = ? AND metric != ? ORDER BY post_age_hours, metric, id', postId, 'retention_curve');
+  const rows = db.all('SELECT id, metric, value, post_age_hours, collected_at, source FROM metric_observations WHERE post_id = ? AND metric != ? ORDER BY post_age_hours, metric, id', postId, 'retention_curve');
   const out = {};
   const meta = {};
+  const kept = {};
+  const nearer = (a, b) => Math.abs(a.post_age_hours - targetHours) - Math.abs(b.post_age_hours - targetHours) || b.collected_at.localeCompare(a.collected_at) || b.id - a.id;
   for (const r of rows) {
     if (r.post_age_hours === null || r.post_age_hours < edgeOf(targetHours, 0.65) || r.post_age_hours > edgeOf(targetHours, 1.35)) continue;
-    const prev = meta[r.metric];
-    if (!prev || r.post_age_hours === prev.age || Math.abs(r.post_age_hours - targetHours) < Math.abs(prev.age - targetHours)) {
+    if (!kept[r.metric] || nearer(r, kept[r.metric]) < 0) {
+      kept[r.metric] = r;
       out[r.metric] = r.value;
       meta[r.metric] = { age: r.post_age_hours, source: r.source };
     }
   }
   const bottoms = {};
-  for (const [top, bottom] of [['engagedViews', 'views'], ['shares', 'views'], ['subscribersGained', 'engagedViews'], ['shares', 'reach'], ['saved', 'reach'], ['follows', 'reach']]) {
+  const pairs = [['reels_skip_rate', 'views'], ['averageViewPercentage', 'views'], ['ig_reels_avg_watch_time', 'views'], ['fb_reels_avg_watch_time', 'views'], ['fb_reels_avg_watch_time', 'plays'],
+    ['stayedToWatchPct', 'shownInFeed'], ['stayedToWatchPct', 'views'], ['engagedViews', 'views'], ['shares', 'views'], ['subscribersGained', 'engagedViews'], ['shares', 'reach'], ['saved', 'reach'], ['follows', 'reach']];
+  for (const [top, bottom] of pairs) {
     if (!meta[top] || !meta[bottom] || Math.abs(meta[top].age - meta[bottom].age) <= targetHours / 4) continue;
     let near = null;
     for (const r of rows) {
@@ -58,7 +66,8 @@ function referencePublishedPosts(db, ageHours = 72) {
         id: p.id, contentId: p.content_id, platform: p.platform, title: p.title, series: pkg.topic?.series ?? p.series, pillar: p.pillar,
         durationSeconds: p.duration_s, durationBucket: p.duration_s ? (p.duration_s < 30 ? '<30s' : p.duration_s < 45 ? '30–45s' : '45s+') : 'unknown',
         hookAngle: hookAngleOf(pkg), opening: OPENING_LABELS[openingTypeOf(pkg)], experiment: pkg.experiment ?? null, mode: p.mode, url: p.remote_url,
-        hookChoice: pkg.hookChoice ?? null, trial: p.platform === 'instagram' ? trialType(p.options_json) : null,
+        hookChoice: opensWithHook(pkg) ? pkg.hookChoice ?? null : null, trial: p.platform === 'instagram' ? trialType(p.options_json) : null,
+        audience: audienceOf({ platform: p.platform, options: p.options_json, mode: p.mode }),
         presenterMode: pkg.presenter?.mode ?? null, ttsProvider: p.tts_provider ?? null,
         firstLine: pkg.scenes?.[0]?.narration ?? null, ytTitle: pkg.platforms?.youtube?.title ?? null,
         publishedAt: p.published_at, raw: snap.values, rawMeta: snap.meta, bottoms: snap.bottoms, calc: calculated(p.platform, snap.values, p.duration_s, snap.bottoms), sample: Boolean(p.sample),

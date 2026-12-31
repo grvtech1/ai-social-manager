@@ -4,7 +4,7 @@ import { getIdea, loadIdeas } from '../research/ideas.js';
 import { historyKeywords } from '../research/collector.js';
 import { addDaysToDateStr, jaccard, keywords, localDate, newId, nowIso, parseJson } from '../core/util.js';
 import { invalid } from '../core/errors.js';
-import { getLearningState } from '../analytics/learning-loop.js';
+import { currentLearning } from '../analytics/learning-loop.js';
 
 export const WEEKLY_EXPERIMENTS = [
   { variable: 'baseline', variants: ['standard'], hypothesis: 'Establish a baseline for each series before changing anything.' },
@@ -97,7 +97,7 @@ export function generateCalendar(db, settings, { startDate = null, days = 30, ov
     .filter((t) => !taken.has(t.id) && t.score >= 0.45);
 
   // Learning loop: series that perform better are picked more readily (weights 0.6–1.5×).
-  const learning = getLearningState(db);
+  const learning = currentLearning(db, settings);
   const weightOf = (t) => learning?.seriesWeights?.[t.series] ?? 1;
   const seq = pillarSequence(settings.contentMix, days * perDay);
   const created = [];

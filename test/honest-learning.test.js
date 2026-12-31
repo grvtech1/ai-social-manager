@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { freshDb, settingsFor } from './helpers.js';
 import { newId } from '../src/core/util.js';
 import { addVersion, createContentItem } from '../src/content/store.js';
-import { pBetter } from '../src/analytics/bayes.js';
+import { claim } from '../public/v5/core/claim.js';
 import { analyzeExperiment, dashboardSummary } from '../src/analytics/learning.js';
 import { confirmRule, listRules, undoRule } from '../src/learning/rules.js';
 import { ensureLiveExperiments, suggestFromResult } from '../src/learning/experiments-live.js';
@@ -61,48 +61,48 @@ test('concept videos do not count against "problem → fix"', () => withDb('hl-c
   assert.deepEqual(arms.map((a) => [a.variant, a.n, a.median]), [['problem_fix', 5, 315], ['news', 5, 320]]);
 }));
 
-test('four videos on a side say nothing yet, also for an experiment saved with the old limit of three', () => withDb('hl-five', (db, s, exp) => {
+test('seven videos on a side say nothing yet, also for an experiment saved with the old limit of three', () => withDb('hl-eight', (db, s, exp) => {
   db.run('UPDATE experiments SET min_posts_per_arm = 3 WHERE id = ?', exp.id);
-  news(db, s, [300, 310, 320, 330, 340]);
-  fixes(db, s, [10, 11, 12, 13]);
+  news(db, s, [300, 310, 320, 330, 340, 300, 320, 340]);
+  fixes(db, s, [10, 11, 12, 13, 14, 15, 16]);
   const before = analyzeExperiment(db, exp.id);
   assert.equal(before.platforms.youtube.verdict.label, 'insufficient');
-  assert.match(before.platforms.youtube.verdict.text, /need 5 per variant/);
+  assert.match(before.platforms.youtube.verdict.text, /8 different videos are needed on each side/);
   assert.equal(suggestFromResult(db, exp, before), null);
-  fixes(db, s, [14]);
+  fixes(db, s, [17]);
   assert.equal(analyzeExperiment(db, exp.id).platforms.youtube.verdict.label, 'directional');
 }));
 
 test('a few hits do not make a kind of video better: views are compared by the typical video', () => {
   const usual = [160, 150, 120, 165, 130, 200, 140, 180];
   const withHits = [150, 130, 190, 140, 160, 1250, 1300, 170, 145, 1200, 155, 135];
-  const { pBetter: p } = pBetter(usual, withHits, 'views');
-  assert.ok(p > 0.05 && p < 0.95, `no winner (${p})`);
-  assert.ok(pBetter(usual, withHits.map((x) => x + 300), 'views').pBetter > 0.95, 'a kind that does better every time still wins');
+  const { leader, support } = claim(usual, withHits);
+  assert.deepEqual([leader, support > 0.05 && support < 0.95], [null, true], `no winner (${support})`);
+  assert.equal(claim(usual, withHits.map((x) => x + 300)).leader, 1, 'a kind that does better every time still wins');
 });
 
 test('0 views against 1 view is no result; 0 against 300 is', () => withDb('hl-no-views', (db, s, exp) => {
-  news(db, s, [1, 1, 1, 2, 1, 1], 'facebook');
-  fixes(db, s, [0, 0, 0, 0, 0, 0], 'facebook');
+  news(db, s, [1, 1, 1, 2, 1, 1, 1, 2], 'facebook');
+  fixes(db, s, [0, 0, 0, 0, 0, 0, 0, 0], 'facebook');
   const result = analyzeExperiment(db, exp.id);
   assert.equal(result.platforms.facebook.verdict.label, 'insufficient');
   assert.match(result.platforms.facebook.verdict.text, /almost no views/i);
   assert.equal(suggestFromResult(db, exp, result), null);
-  news(db, s, [300, 310, 320, 330, 340]);
-  fixes(db, s, [0, 0, 1, 0, 2]);
+  news(db, s, [300, 310, 320, 330, 340, 300, 320, 340]);
+  fixes(db, s, [0, 0, 1, 0, 2, 0, 1, 0]);
   assert.equal(analyzeExperiment(db, exp.id).platforms.youtube.verdict.label, 'directional');
 }));
 
 test('a suggestion the numbers no longer support is withdrawn, and comes back when they do', () => withDb('hl-withdraw', (db, s, exp) => {
   const run = () => suggestFromResult(db, exp, analyzeExperiment(db, exp.id));
   const rule = () => listRules(db).find((r) => r.key === 'topic.news');
-  news(db, s, [300, 310, 320, 330, 340]);
-  fixes(db, s, [150, 155, 160, 165, 170]);
+  news(db, s, [300, 310, 320, 330, 340, 300, 320, 340]);
+  fixes(db, s, [150, 155, 160, 165, 170, 175, 180, 185]);
   assert.equal(run(), 'topic.news');
-  assert.deepEqual([rule().status, rule().evidence[0].arms[0].n], ['candidate', 5]);
+  assert.deepEqual([rule().status, rule().evidence[0].arms[0].n], ['candidate', 8]);
   fixes(db, s, [158]);
   assert.equal(run(), null, 'still supported: not a new suggestion');
-  assert.equal(rule().evidence[0].arms[0].n, 6, 'but it shows the numbers of today');
+  assert.equal(rule().evidence[0].arms[0].n, 9, 'but it shows the numbers of today');
   fixes(db, s, Array.from({ length: 20 }, (_, i) => 300 + (i % 5) * 10));
   assert.equal(run(), null);
   assert.equal(rule().status, 'expired');
@@ -114,8 +114,8 @@ test('a suggestion the numbers no longer support is withdrawn, and comes back wh
 }));
 
 test('a rule he confirmed or said no to is never touched by the numbers', () => withDb('hl-his-word', (db, s, exp) => {
-  news(db, s, [300, 310, 320, 330, 340]);
-  fixes(db, s, [150, 155, 160, 165, 170]);
+  news(db, s, [300, 310, 320, 330, 340, 300, 320, 340]);
+  fixes(db, s, [150, 155, 160, 165, 170, 175, 180, 185]);
   suggestFromResult(db, exp, analyzeExperiment(db, exp.id));
   confirmRule(db, 'topic.news');
   fixes(db, s, Array(20).fill(900));

@@ -181,9 +181,9 @@ export async function render(el, rest = [], params = {}) {
             ${x.lines.length ? html`<ul class="small">${x.lines.map((l) => html`<li>${l}</li>`)}</ul>` : html`<p class="small muted">No numbers yet for any video in this experiment (for the time window shown below).</p>`}
             <p class="small"><strong>${x.verdict}</strong></p>
             ${x.next ? html`<p class="small muted">Next new script: ${x.next}</p>` : ''}
-            ${x.rules.filter((r) => r.status === 'candidate').map((r) => html`<div class="alert good"><span>Apply rule? <strong>${r.text}</strong></span><span class="row"><button class="btn sm primary" type="button" data-rule-yes="${r.key}">Yes</button><button class="btn sm" type="button" data-rule-no="${r.key}">No</button></span></div>`)}
+            ${x.rules.filter((r) => r.status === 'candidate').map((r) => html`<div class="alert good"><span>Apply rule? <strong>${r.text}</strong></span><span class="row"><button class="btn sm primary" type="button" data-rule-yes="${r.key}" data-rev="${r.rev ?? ''}">Yes</button><button class="btn sm" type="button" data-rule-no="${r.key}">No</button></span></div>`)}
             ${x.rules.filter((r) => r.status === 'confirmed').map((r) => html`<div class="alert info"><span>✓ Rule active: ${r.text}</span><button class="btn sm ghost" type="button" data-rule-no="${r.key}">Remove</button></div>`)}
-            ${x.rules.filter((r) => r.status === 'refuted').map((r) => html`<p class="small muted">You declined: ${r.text} <button class="btn sm ghost" type="button" data-rule-yes="${r.key}">Apply now</button></p>`)}
+            ${x.rules.filter((r) => r.status === 'refuted').map((r) => html`<p class="small muted">You declined: ${r.text} <button class="btn sm ghost" type="button" data-rule-yes="${r.key}" data-rev="${r.rev ?? ''}">Apply now</button></p>`)}
           </div>`)}
         </div>` : ''}
         <p class="small muted">One variable at a time, hypothesis written before the posts go out, compared within one platform at the same post age. A "directional" result is a lead to re-test, never a permanent rule.</p>
@@ -205,7 +205,8 @@ export async function render(el, rest = [], params = {}) {
       // His answer to a rule an experiment suggests: yes confirms it (rules.js); no, or remove, puts it aside.
       body.querySelectorAll('[data-rule-yes]').forEach((b) => {
         b.onclick = () => act(b, async () => {
-          await api('POST', `/api/learning/rules/${encodeURIComponent(b.dataset.ruleYes)}/confirm`);
+          await api('POST', `/api/learning/rules/${encodeURIComponent(b.dataset.ruleYes)}/confirm`, b.dataset.rev ? { seen: b.dataset.rev } : {})
+            .catch(async (err) => { if (err.status === 409) await views.experiments(); throw err; });
           await views.experiments();
         }, 'Rule applied: next scripts and videos will follow it');
       });

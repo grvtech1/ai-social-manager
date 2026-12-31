@@ -10,11 +10,11 @@ const row = (id, variable, platforms, extra = {}) => ({
   primary_metric: variable === 'presenter' ? 'skip_rate' : 'views', compare_at_hours: 24, min_posts_per_arm: 4, result: platforms ? { platforms } : null, ...extra,
 });
 
-test('how many videos are still needed is counted from the weaker side, at least 5 for a live one; the stored name never shows', () => {
-  const rows = [row('e1', 'presenter', { instagram: { arms: arms('chehra', 2, 'ai_awaaz', 7), verdict: { label: 'insufficient' } } })];
+test('how many videos are still needed is counted from the weaker side, at least 8 before a side can be named; the stored name never shows', () => {
+  const rows = [row('e1', 'presenter', { instagram: { arms: arms('chehra', 5, 'ai_awaaz', 7), verdict: { label: 'insufficient' } } })];
   const [t] = triesModel(rows, [{ id: 'e1', rules: [], next: null }]);
   assert.equal(t.platforms[0].state, '3 more videos are needed on the side with fewer.');
-  assert.equal(t.platforms[0].counted, 'Counted on Instagram. Your face: 2, AI voice: 7.');
+  assert.equal(t.platforms[0].counted, 'Counted on Instagram. Your face: 5, AI voice: 7.');
   assert.equal(t.stamp, 'early');
   const page = String(triesView([t]));
   assert.doesNotMatch(page, /Chehra|awaaz|chehra/);
@@ -23,11 +23,11 @@ test('how many videos are still needed is counted from the weaker side, at least
 
 test('no videos counted yet says how many are needed on each side', () => {
   const [t] = triesModel([row('e1', 'presenter', null)], [{ id: 'e1' }]);
-  assert.equal(t.empty, 'No video is counted yet. 5 are needed on each side.');
+  assert.equal(t.empty, 'No video is counted yet. 8 are needed on each side.');
 });
 
 test('an answer names the side ahead and stays careful: the stamp says likely, never proved', () => {
-  const rows = [row('e1', 'presenter', { instagram: { arms: arms('chehra', 6, 'ai_awaaz', 5), verdict: { label: 'directional' }, pBetter: 0.03 } })];
+  const rows = [row('e1', 'presenter', { instagram: { arms: arms('chehra', 9, 'ai_awaaz', 8), verdict: { label: 'directional' }, pBetter: 0.03 } })];
   const [t] = triesModel(rows, [{ id: 'e1' }]);
   assert.equal(t.platforms[0].state, 'Instagram: Your face is ahead so far. An early answer: it can change as you post more.');
   assert.equal(t.stamp, 'likely');

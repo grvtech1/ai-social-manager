@@ -28,7 +28,7 @@ function observe(db, post, platform, rows) {
   }
 }
 
-/** Video one is 9 days old and has all three readings; video two is a day and a bit old. Instagram's second reel is a trial reel. */
+/** Video one is 9 days old and has all three readings; video two is a day and a bit old. Instagram's second reel is a trial reel. The app posted them: of a post made by hand nobody knows the audience. */
 function prepare(db) {
   const now = Date.now();
   const at = hours => new Date(now - hours * HOUR).toISOString();
@@ -36,7 +36,7 @@ function prepare(db) {
     db.run("INSERT INTO content_items (id,title,state,created_at,updated_at) VALUES (?,?,'published',?,?)", id, title, at(age), at(age));
     db.run("INSERT INTO content_versions (id,content_id,version_no,package_json,content_hash,created_by,created_at) VALUES (?,?,1,'{}','hash','test',?)", `${id}-v`, id, at(age));
     for (const [platform, short, options] of [['youtube', 'yt', null], ['instagram', 'ig', id === TWO ? '{"trial":"MANUAL"}' : null]]) {
-      db.run("INSERT INTO posts (id,content_id,platform,version_id,approval_id,state,mode,remote_id,published_at,created_at,updated_at,options_json) VALUES (?,?,?,?,'approval','published','manual',?,?,?,?,?)",
+      db.run("INSERT INTO posts (id,content_id,platform,version_id,approval_id,state,mode,remote_id,published_at,created_at,updated_at,options_json) VALUES (?,?,?,?,'approval','published','publish',?,?,?,?,?)",
         `${id}-${short}`, id, platform, `${id}-v`, `remote-${id}-${short}`, at(age), at(age), at(age), options);
     }
   };

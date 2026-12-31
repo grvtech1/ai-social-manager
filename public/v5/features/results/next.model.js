@@ -1,9 +1,10 @@
 // Results, "What to do next" (UI3 review F12): one conclusion from the owner's own numbers. Pure.
 // The rules are the app's own: numbers from about 72 hours after posting, one platform at a time, a video counted once
-// by its newest version, 3 videos or more in a kind. Trial reels and samples are never counted.
+// by its newest version, 8 videos or more in each of two kinds (core/claim.js). Trial reels and samples are never counted.
 // The kind of a video and its opening are guessed by word rules and cannot be corrected yet, so no answer gets past a hint.
 import { PLATFORMS, quartiles } from '../../../v2/features/stats/best-of.js';
-import { MIN_SAMPLE, MIN_VIEWS, views } from './results.model.js';
+import { claim, CLAIM_PER_SIDE } from '../../core/claim.js';
+import { ordinary, shareSeen, views } from './results.model.js';
 
 const MIN_MEDIAN_VIEWS = 5; // as in src/analytics/learning.js: under this, nobody sees the platform
 const STRENGTH = Object.freeze(['hint', 'close', 'low', 'few']);
@@ -11,7 +12,7 @@ const STRENGTH = Object.freeze(['hint', 'close', 'low', 'few']);
 const GAP = Object.freeze({ views: 20, times: 1.25, skipPoints: 5 });
 
 // A share of a handful of views says nothing.
-const skipRate = post => Number.isFinite(post.calc?.skip_rate) && views(post) >= MIN_VIEWS ? post.calc.skip_rate : null;
+const skipRate = post => Number.isFinite(post.calc?.skip_rate) && shareSeen(post, 'skip_rate') ? post.calc.skip_rate : null;
 const KINDS = Object.freeze({
   topic: Object.freeze({ label: post => post.topic, value: post => views(post), lower: false,
     gap: (a, b) => a - b >= GAP.views && a >= b * GAP.times }),
@@ -24,7 +25,7 @@ function middle(sorted) {
   return sorted.length % 2 ? sorted[at] : (sorted[at - 1] + sorted[at]) / 2;
 }
 
-const counts = post => !post.sample && !post.trial;
+const counts = post => !post.sample && ordinary(post);
 const distinct = posts => new Set(posts.map(p => p.contentId)).size;
 
 /** One post per video: the newest version that has this number. */
@@ -49,14 +50,17 @@ const inside = (value, group) => value >= group.low && value <= group.high;
 function verdictOf([a, b], by) {
   if (!b) return 'few';
   if (by === 'topic' && a.median < MIN_MEDIAN_VIEWS) return 'low';
-  return inside(a.median, b) || inside(b.median, a) || !KINDS[by].gap(a.median, b.median) ? 'close' : 'hint';
+  if (inside(a.median, b) || inside(b.median, a) || !KINDS[by].gap(a.median, b.median)) return 'close';
+  // Said only when the numbers can bear it: the same test as every other screen (core/claim.js).
+  const [first, second] = [a, b].map(group => group.videos.map(v => v.value));
+  return claim(second, first, { lower: KINDS[by].lower }).leader === 1 ? 'hint' : 'close';
 }
 
 /** How many more videos the two fullest kinds need before they can be compared. */
 function needed(groups) {
   if (groups.length < 2) return [];
   return groups.toSorted((a, b) => b.n - a.n).slice(0, 2)
-    .filter(g => g.n < MIN_SAMPLE).map(g => ({ label: g.label, n: MIN_SAMPLE - g.n }));
+    .filter(g => g.n < CLAIM_PER_SIDE).map(g => ({ label: g.label, n: CLAIM_PER_SIDE - g.n }));
 }
 
 function compareKinds(posts, platform, by) {
@@ -67,8 +71,8 @@ function compareKinds(posts, platform, by) {
   const known = rows.filter(label);
   const groups = [...new Set(known.map(label))]
     .map(name => groupOf(name, known.filter(p => label(p) === name), value))
-    .toSorted((a, b) => (b.n >= MIN_SAMPLE) - (a.n >= MIN_SAMPLE) || (lower ? a.median - b.median : b.median - a.median));
-  const kind = verdictOf(groups.filter(g => g.n >= MIN_SAMPLE), by);
+    .toSorted((a, b) => (b.n >= CLAIM_PER_SIDE) - (a.n >= CLAIM_PER_SIDE) || (lower ? a.median - b.median : b.median - a.median));
+  const kind = verdictOf(groups.filter(g => g.n >= CLAIM_PER_SIDE), by);
   const trials = distinct(posts.filter(p => p.platform === platform && p.trial));
   return { kind, by, platform, lower, groups, need: kind === 'few' ? needed(groups) : [],
     unknown: rows.length - known.length, unread: distinct(own) - rows.length, trials, n: rows.length };

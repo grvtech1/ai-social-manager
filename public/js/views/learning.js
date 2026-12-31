@@ -47,7 +47,7 @@ export async function render(el) {
       const row = (r) => html`<div class="qc-item rule-item"><span>${badge(r.status === 'confirmed' ? 'pass' : r.status === 'candidate' ? 'warn' : '', r.status)}</span><div>
         <strong>${r.text}</strong>
         <div class="help">${KIND_LABEL[r.kind] ?? r.kind}${r.evidence.length ? ` · ${r.evidence.map(evidenceText).join(', ')}` : ''}${r.history.length ? ` · ${fmtDate(r.history.at(-1).at)}: ${r.history.at(-1).to}${r.history.at(-1).why ? ` (${r.history.at(-1).why})` : ''}` : ''}</div>
-        <div class="row">${r.status !== 'confirmed' ? html`<button class="btn sm primary" type="button" data-confirm="${r.key}">Yes, keep this rule</button>` : ''}${r.status === 'confirmed' || r.status === 'candidate' ? html`<button class="btn sm" type="button" data-undo="${r.key}">${r.status === 'confirmed' ? 'Undo' : 'No thanks'}</button>` : ''}</div></div></div>`;
+        <div class="row">${r.status !== 'confirmed' ? html`<button class="btn sm primary" type="button" data-confirm="${r.key}" data-rev="${r.rev ?? ''}">Yes, keep this rule</button>` : ''}${r.status === 'confirmed' || r.status === 'candidate' ? html`<button class="btn sm" type="button" data-undo="${r.key}">${r.status === 'confirmed' ? 'Undo' : 'No thanks'}</button>` : ''}</div></div></div>`;
       mount(body, html`<div class="card"><div class="spread"><h2>Rules from your feedback</h2><button class="btn sm" data-seed type="button">Starter pack (reviews 99–104)</button></div>
         <p class="small">A rule does nothing until you confirm it, and you can take it back any time. Rules come only from a fixed list: a prompt gets the rule's own sentence, never your words. Nothing learned approves a video, ticks a manual check or loosens a failed check.</p>
         <h3>In use</h3>${by('confirmed').length ? by('confirmed').map(row) : html`<p class="muted small">None yet.</p>`}
@@ -61,7 +61,8 @@ export async function render(el) {
       }, 'Starter pack added as suggestions: confirm the ones you want');
       body.querySelectorAll('[data-confirm]').forEach((b) => {
         b.onclick = () => act(b, async () => {
-          await api('POST', `/api/learning/rules/${encodeURIComponent(b.dataset.confirm)}/confirm`);
+          await api('POST', `/api/learning/rules/${encodeURIComponent(b.dataset.confirm)}/confirm`, b.dataset.rev ? { seen: b.dataset.rev } : {})
+            .catch(async (err) => { if (err.status === 409) await views.rules(); throw err; });
           await views.rules();
         }, 'Rule in use');
       });
@@ -98,7 +99,7 @@ function calibrationCard(rows, rule = { minVideos: 5, muteFrom: 0.6 }) {
 function loopCard(st) {
   const weights = st ? Object.entries(st.seriesWeights ?? {}) : [];
   return html`<div class="card"><div class="spread"><h2>What your results are steering</h2><button class="btn sm" data-loop type="button">Recompute now</button></div>
-    <p class="small">Each post is scored against your own posts on the same platform at ~72 h (60 % retention, 40 % shares/saves). A series or hook angle only moves the plan after ${st?.minPosts ?? 3}+ scored posts, and the effect is shrunk toward neutral, so one lucky video cannot take over. The content mix stays yours.</p>
+    <p class="small">Each post is scored against your own posts on the same platform at ~72 h (60 % retention, 40 % shares/saves). A series only moves the plan after ${st?.minPosts ?? 8}+ scored posts that are clearly apart from your other posts, and the effect is shrunk toward neutral. The content mix stays yours.</p>
     ${!st ? html`<p class="muted small">Not computed yet — it runs with each weekly report.</p>` : html`
       <p class="small muted">${st.scoredPosts} scored post(s) · computed ${fmtDate(st.computedAt)}</p>
       <div class="grid g2"><div><h3>Series</h3>${st.series.length ? html`<table><tbody>${st.series.map((x) => html`<tr><td>${x.name}</td><td class="num">${x.n} posts</td><td class="num">score ${x.mean}</td><td>${x.ready ? badge(x.weight > 1 ? 'pass' : x.weight < 1 ? 'warn' : '', `${x.weight}× in the calendar`) : html`<span class="muted small">needs ${st.minPosts} posts</span>`}</td></tr>`)}</tbody></table>` : html`<p class="muted small">No scored posts yet.</p>`}</div>

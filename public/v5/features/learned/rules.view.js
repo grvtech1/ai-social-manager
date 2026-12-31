@@ -8,19 +8,20 @@ const T = L.rules;
 const SHOWN_WEEKS = 4;
 const SHOWN_SUGGESTED = 3;
 
-const press = (act, key, label) => html`<button type="button" class="btn" data-act="${act}" data-id="${key}" data-focus="${act}-${key}">${label}<span class="sr">: ${T.text[key] ?? key}</span></button>`;
+// `rev` goes with a yes: the server refuses it when the numbers behind the suggestion are no longer the ones shown here.
+const press = (act, key, label, rev = '') => html`<button type="button" class="btn" data-act="${act}" data-id="${key}" data-rev="${rev}" data-focus="${act}-${key}">${label}<span class="sr">: ${T.text[key] ?? key}</span></button>`;
 
 const BUTTONS = Object.freeze({
   confirmed: (key) => press('rule-off', key, T.turnOff),
-  candidate: (key) => html`${press('rule-on', key, T.yes)} ${press('rule-drop', key, T.no)}`,
-  refuted: (key) => press('rule-on', key, T.again),
-  expired: (key) => press('rule-on', key, T.turnOn),
+  candidate: (key, rev) => html`${press('rule-on', key, T.yes, rev)} ${press('rule-drop', key, T.no)}`,
+  refuted: (key, rev) => press('rule-on', key, T.again, rev),
+  expired: (key, rev) => press('rule-on', key, T.turnOn, rev),
 });
 
 /** One rule: the sentence, under it one line (what it rests on and what it changes), its buttons beside it. */
 const rule = (r) => html`<li class="learn-rule">
-  <div><h3>${r.text}</h3><p class="learn-note">${r.status === 'confirmed' ? '' : r.from} ${r.effect} ${r.since}</p></div>
-  <div class="learn-acts">${BUTTONS[r.status](r.key)}</div></li>`;
+  <div><h3>${r.text}</h3><p class="learn-note">${r.gone} ${r.status === 'confirmed' ? '' : r.from} ${r.effect} ${r.since}</p></div>
+  <div class="learn-acts">${BUTTONS[r.status](r.key, r.rev)}</div></li>`;
 
 const list = (items) => html`<ul class="learn-rules">${items.map(rule)}</ul>`;
 const fold = (id, title, items) => (items.length

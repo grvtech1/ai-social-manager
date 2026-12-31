@@ -7,7 +7,7 @@
 //   - 'setting': a Setup value, changed on confirm and put back on undo;
 //   - 'param': a number in Setup moved one step on confirm (never past its hard limits), put back on undo.
 // Nothing learned approves a video, ticks a manual check, changes Human-only or loosens a fail.
-import { nowIso, parseJson } from '../core/util.js';
+import { nowIso, parseJson, sha256 } from '../core/util.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
 import { deepMerge, loadSettings, updateSettings } from '../core/settings.js';
 import { PROTECTED_CHECKS, RULES, ruleDef, rulesForTag } from './registry.js';
@@ -21,11 +21,21 @@ const CANDIDATE_DAYS = 60;
 const WITHDRAWN = 'the numbers no longer support it';
 const expiry = () => new Date(Date.now() + CANDIDATE_DAYS * 86400_000).toISOString();
 
+/** What a screen saw of a rule: a press that names another mark than today's is an old screen's. */
+export const revisionOf = (r) => sha256(`${r.status}|${r.evidence_json}`).slice(0, 12);
+
 const view = (r) => {
   const def = ruleDef(r.key);
-  return { key: r.key, status: r.status, kind: def?.kind ?? null, text: def?.text ?? '(no longer in the list)', evidence: parseJson(r.evidence_json, []), history: parseJson(r.history_json, []), value: parseJson(r.value_json, null), createdAt: r.created_at, updatedAt: r.updated_at, expiresAt: r.expires_at };
+  return { key: r.key, status: r.status, kind: def?.kind ?? null, text: def?.text ?? '(no longer in the list)', evidence: parseJson(r.evidence_json, []), history: parseJson(r.history_json, []), value: parseJson(r.value_json, null), createdAt: r.created_at, updatedAt: r.updated_at, expiresAt: r.expires_at, rev: revisionOf(r),
+    withdrawn: r.status === 'expired' && parseJson(r.history_json, []).at(-1)?.why === WITHDRAWN }; // taken back by the app itself
 };
 const get = (db, key) => db.get('SELECT * FROM learned_rules WHERE key = ?', key);
+
+/** The row as it stands, with whether the app itself took the suggestion back; null when there is none. */
+export function ruleRow(db, key) {
+  const r = get(db, key);
+  return r ? view(r) : null;
+}
 
 function setStatus(db, key, status, { by, why, value } = {}) {
   const r = get(db, key);
@@ -159,6 +169,7 @@ export function suggestFromExperiment(db, key, { evidence = [], why }) {
   const r = get(db, key);
   const back = r?.status === 'expired' && parseJson(r.history_json, []).at(-1)?.why === WITHDRAWN;
   if (!back && r?.status !== 'candidate') return suggest(db, key, { evidence, why });
+  if (!back && r.evidence_json === JSON.stringify(evidence)) return false; // nothing new: a read stays a read
   // Still suggested: the numbers of today, not those of the first day. Withdrawn before: suggested again.
   if (back) setStatus(db, key, 'candidate', { by: 'app', why });
   db.run('UPDATE learned_rules SET evidence_json = ?, expires_at = COALESCE(expires_at, ?) WHERE key = ?', JSON.stringify(evidence), expiry(), key);

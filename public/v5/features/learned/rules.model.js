@@ -34,10 +34,11 @@ function changeText(rule) {
 function item(rule, now) {
   const changed = rule.status === 'confirmed' || rule.status === 'refuted';
   return {
-    key: rule.key, status: rule.status,
+    key: rule.key, status: rule.status, rev: rule.rev,
     text: own(T.text, rule.key) ?? rule.text,
     changes: Boolean(rule.change),
     from: source(rule),
+    gone: rule.withdrawn ? T.gone : '', // the app took this suggestion back: its sentence is no longer true today
     // a rule that changes a setting says the values; the others say what they do
     effect: changeText(rule) || (own(T.effect, rule.kind) ?? ''),
     since: changed && rule.updatedAt ? fill(T.since, { age: agoOf(rule.updatedAt, now) }) : '',

@@ -177,7 +177,7 @@ test('a script with two takes: the sentence opens it, the hook is true, and what
   const run = (pkg, kind, lineId) => applyEditorCommand({ package: pkg }, { type: 'opening.use', kind, lineId }, { takeSources }).project.package;
   const after = run(before, 'result', v.idOf('This small'));
   assert.deepEqual(shape(after), ['hook hook: in in in', 'why context: in in', 'how demo: in in', 'keep takeaway: in', 'cta cta: in']);
-  assert.deepEqual(after.hooks[0], { text: SCRIPT[2].narration, angle: before.hooks[0].angle, rationale: 'The first thing you say in this video' });
+  assert.deepEqual(after.hooks[0], { text: SCRIPT[2].narration, angle: before.hooks[0].angle, rationale: 'The first thing you say in this video', angleDropped: true });
   assert.deepEqual(after.hooks.slice(1), before.hooks.slice(1));
   assert.ok(after.scenes[0].narration.includes(before.hooks[0].text), 'his hook is still said');
   assert.deepEqual([after.experiment, after.hookChoice], [null, undefined], 'nothing is learned about a hook nobody hears');

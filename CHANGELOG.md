@@ -15,6 +15,23 @@ The picture tour of the app is in the [README](README.md).
 - On a phone, the "caption was not saved" message in the captions sheet has **no second Close**: it has **Copy my text**, and **Put it back** when your sentence still stands as it was.
 - **Numbers not in yet** on Home now opens Results with the form for the waiting numbers. Results opened any other way is as before.
 
+## Results, part 2: the app says "too early to tell" when it is (branch, not released)
+
+- **One rule before anything is called better**: one platform, the same age, the usual audience, at least 8 different videos on each side, a clear difference in the typical video, still there after rounding. Until then every screen says "too early to tell" and why.
+- The same rule for experiments, your own questions, the next-video card, "Your videos in groups", the weekly report, the series the calendar picks more often, and rule suggestions.
+- **Pairs and the rank test are a description only**: "In 64 of 64 pairs of videos ...". No screen shows a percentage as a chance of winning.
+- **Older answers are worked out again** before they are shown. Saved rows are not rewritten. Lines an older weekly report claimed from too little are left out when you open it, and an older guess in the learning log is hidden until today's numbers bear it out.
+- **An old screen cannot turn on a suggestion** whose numbers have changed since: it says to refresh, and nothing changes. What you choose yourself, undo and your earlier answers stay as they were.
+- **A changed first sentence loses its old label** (question, outcome, ...). Undo gives it back. Published videos keep theirs.
+
+## Results, part 1: one number for one post (branch, not released)
+
+- **One rule for a reading**, on Compare, Outcomes, experiments, your own questions and the weekly report: the number you typed for a check-in first (the latest one), else the reading nearest to that age, then the latest collected. Before, two screens could show two numbers for the same post.
+- **One video counts once** per platform and age. A video published again no longer adds up, and a video on both sides of a comparison is counted on neither.
+- **Trial Reels, ordinary posts and unknown audiences stay apart.** A Reel posted by hand or outside the app has an unknown audience: nobody knows whether it was a Trial Reel. Compare no longer calls it a normal post.
+- **A rate needs enough seen behind it**: 100 views, read at about the same time. The rate is still shown. No skipped views are worked out from a percentage.
+- The screens say how many videos were left out and why.
+
 ## 31 Dec: the short version keeps the story
 
 - The **Short** version of your recording now keeps what its opening makes people wait for, why it happened and what came of it. Only then does it look at the length.

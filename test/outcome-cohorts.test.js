@@ -253,13 +253,16 @@ function tieFixture(db) {
 }
 const comparePick = (db, post, other) => postComparison(db, post, other).checkIns[0].a.views?.value;
 
-test('guard (green before and after): the two tie fixtures separate Compare (manual first, then newest) from snapshotAt (nearest, earliest age)', () => {
+// Until Phase 5 (Results) Compare and snapshotAt answered these two differently (111 and 333 for the latter). One rule now:
+// what he typed first, else the nearest, then the latest collected. The two fixtures stay as the cross-reader cases.
+test('the two tie fixtures read the same on Compare, in the learning and in the post list', () => {
   const db = freshDb();
   const { manual, equal, filler } = tieFixture(db);
-  assert.equal(comparePick(db, manual, filler), 222);
-  assert.equal(snapshotAt(db, manual, 24).values.views, 111);
-  assert.equal(comparePick(db, equal, filler), 444);
-  assert.equal(snapshotAt(db, equal, 24).values.views, 333);
+  for (const [post, expected] of [[manual, 222], [equal, 444]]) {
+    assert.equal(comparePick(db, post, filler), expected);
+    assert.equal(snapshotAt(db, post, 24).values.views, expected);
+    assert.equal(publishedPosts(db, 24).find(p => p.id === post).raw.views, expected);
+  }
 });
 
 test('RED: E3 takes the reading the Compare screen shows (manual over automated, then the newest of two equally near), not the snapshotAt one', () => {

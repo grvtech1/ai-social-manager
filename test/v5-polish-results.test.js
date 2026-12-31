@@ -83,9 +83,11 @@ test('a long number gets a wider column in every row, and the bar of the named v
 test('the closed line of the groups says which does best, or that there is not enough yet', () => {
   const pick = { platform: 'youtube', metric: 'views' };
   const of = (views, durationBucket) => views.map((v, i) => post(`${durationBucket}${i}`, v, { durationBucket }));
-  assert.equal(groupsAnswer([...of([400, 410, 420, 430, 440], '<30s'), ...of([100, 110, 120, 130, 140], '45s+')], pick), 'under 30 seconds does best');
-  assert.equal(groupsAnswer(of([400, 410, 420, 430, 440], '<30s'), pick), 'not enough videos yet'); // one group: nothing to set it against
-  assert.equal(groupsAnswer([...of([400, 410], '<30s'), ...of([100, 110], '45s+')], pick), 'not enough videos yet');
+  const eight = from => Array.from({ length: 8 }, (_, i) => from + i * 10);
+  assert.equal(groupsAnswer([...of(eight(400), '<30s'), ...of(eight(100), '45s+')], pick), 'under 30 seconds does best');
+  assert.equal(groupsAnswer([...of([400, 410, 420, 430, 440], '<30s'), ...of([100, 110, 120, 130, 140], '45s+')], pick), 'too early to tell'); // five a side
+  assert.equal(groupsAnswer(of([400, 410, 420, 430, 440], '<30s'), pick), 'too early to tell'); // one group: nothing to set it against
+  assert.equal(groupsAnswer([...of([400, 410], '<30s'), ...of([100, 110], '45s+')], pick), 'too early to tell');
 });
 
 test('views are whole numbers', () => {

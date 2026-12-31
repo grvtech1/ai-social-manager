@@ -40,7 +40,7 @@ export function scriptTimes(pkg, timings, videoSha256) {
 /** The hook lines of the exported script: every option with its angle, or for a recording-first video his opening line once. */
 export function hookLines(pkg) {
   if (isRecordingOrigin(pkg)) return [`**→** ${pkg.hooks[0]?.text ?? ''} — _first sentence of your recording_`];
-  return pkg.hooks.map((h, i) => `${i === pkg.recommendedHook ? '**→**' : '-'} (${h.angle}) ${h.text} — _${h.rationale}_`);
+  return pkg.hooks.map((h, i) => `${i === pkg.recommendedHook ? '**→**' : '-'} ${h.angleDropped ? '' : `(${h.angle}) `}${h.text} — _${h.rationale}_`);
 }
 
 function scriptMarkdown(pkg, timings, videoSha256) {

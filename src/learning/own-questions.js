@@ -1,9 +1,11 @@
 // The ready questions he can ask his own published videos ("Ask your own videos" in What the app learned). Each has two sides the
 // app reads by itself from every published video, so he types no name, no variable and no metric. Pure.
 import { localTime } from '../core/util.js';
+import { pickSides } from '../analytics/evidence.js';
+import { CLAIM_PER_SIDE } from '../../public/v5/core/claim.js';
 
 const PREFIX = 'own_';
-export const MIN_PER_SIDE = 5; // the limit the experiments that run themselves use
+export const MIN_PER_SIDE = CLAIM_PER_SIDE; // different videos on each side before anything is claimed
 export const AT_HOURS = 72; // the same post age on both sides
 
 const DAY_FROM = 5;
@@ -94,13 +96,20 @@ export function sidesOf(posts, key, { timeZone, variants = null }) {
 export const valueOf = (post, metric) => post.calc?.[metric] ?? post.raw?.[metric];
 
 /**
- * The number that fits the question on one platform: the first that is closest to answering (the most videos on the side that has
- * the fewest, up to what an answer needs), else the first any side has, else the first. One hand-typed number does not win.
+ * The number that fits the question on one platform: the one closest to answering (the most videos that may stand on the side
+ * that has the fewest, up to what an answer needs; then the most with any number), in the order above. One hand-typed number
+ * does not win, and views never stand in for a number about staying once any video has one.
  */
 export function metricFor(spec, posts, variants) {
-  const count = (metric, variant) => posts.filter((p) => p.experiment.variant === variant && Number.isFinite(valueOf(p, metric))).length;
-  const least = (metric) => Math.min(MIN_PER_SIDE, ...variants.map((v) => count(metric, v)));
-  const best = Math.max(...spec.metrics.map(least));
-  if (best > 0) return spec.metrics.find((m) => least(m) === best);
-  return spec.metrics.find((m) => variants.some((v) => count(m, v))) ?? spec.metrics[0];
+  const sideOf = (p) => p.experiment.variant;
+  const numbered = (metric) => variants.map((v) => posts.filter((p) => sideOf(p) === v && Number.isFinite(valueOf(p, metric))).length);
+  const read = spec.metrics.filter((m) => numbered(m).some(Boolean));
+  if (!read.length) return spec.metrics[0];
+  const candidates = read.some((m) => m !== 'views') ? read.filter((m) => m !== 'views') : read;
+  const fewest = (counts) => Math.min(MIN_PER_SIDE, ...counts);
+  const score = new Map(candidates.map((metric) => [metric, [
+    fewest(pickSides(posts, { variants, sideOf, metric, valueOf: (p) => valueOf(p, metric) }).arms.map((arm) => arm.posts.length)),
+    fewest(numbered(metric)),
+  ]]));
+  return candidates.toSorted((a, b) => score.get(b)[0] - score.get(a)[0] || score.get(b)[1] - score.get(a)[1])[0];
 }

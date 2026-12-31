@@ -42,6 +42,33 @@ export function nearestTo(rows, age) {
   return rows.reduce((best, r) => (best && order(best, r) <= 0 ? best : r), null);
 }
 
+/** One post's rows that count at a check-in: inside its window, and a number typed for another check-in stays there. */
+export function rowsAt(rows, hours) {
+  const [from, to] = windowOf(hours);
+  return rows.filter((row) => {
+    const age = row.post_age_hours;
+    if (!Number.isFinite(age) || age < from || age > to || !Number.isFinite(row.value)) return false;
+    // An automatic reading that came late counts for the age it was taken at.
+    const asked = /^\d+h$/.test(row.snapshot_label ?? '') ? Number.parseInt(row.snapshot_label, 10) : hours;
+    return asked === hours || (!isTyped(row) && age > asked);
+  });
+}
+
+const savedLater = (a, b) => (b.id ?? 0) - (a.id ?? 0);
+const laterCollected = (a, b) => String(b.collected_at ?? '').localeCompare(String(a.collected_at ?? '')) || savedLater(a, b);
+
+/**
+ * The one reading of each metric at a check-in, the same on every screen: Map of metric → row. A number he typed comes
+ * first (the latest correction); else the one read nearest to that age, then the latest collected, then the one saved
+ * last. The order of the rows never matters.
+ */
+export function readingsAt(rows, hours) {
+  const distance = (row) => Math.abs(row.post_age_hours - hours);
+  const order = (a, b) => isTyped(b) - isTyped(a) || (isTyped(a) ? savedLater(a, b) : distance(a) - distance(b) || laterCollected(a, b));
+  const counted = Map.groupBy(rowsAt(rows, hours), (row) => row.metric);
+  return new Map([...counted].map(([metric, list]) => [metric, list.reduce((best, row) => (order(best, row) <= 0 ? best : row))]));
+}
+
 /**
  * The bottom number of a rate at check-in h: the one taken for the page (`{ value, ageHours }`), or, when that was read too far
  * from the top number, the reading of `rows` (the same window) nearest to the top number. Null when that is too far as well.

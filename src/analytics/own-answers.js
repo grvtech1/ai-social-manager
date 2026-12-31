@@ -1,6 +1,6 @@
 // "Ask your own videos": the answer to each ready question (own-questions.js) with the same statistics as an experiment, and
 // "Keep watching this", which stores one in the experiments table. Looking writes nothing.
-import { videoValues } from './bayes.js';
+import { pickSides } from './evidence.js';
 import { analyzeExperiment, compareSides, publishedPosts } from './learning.js';
 import { AT_HOURS, MIN_PER_SIDE, QUESTIONS, metricFor, sidesOf, valueOf, variableOf } from '../learning/own-questions.js';
 import { loadSettings } from '../core/settings.js';
@@ -19,24 +19,24 @@ const secondsOf = (post) => {
   return Number.isFinite(ms) ? ms / 1000 : undefined;
 };
 
-/** One platform of an answer. Views are shown as the middle video's (what the statistics compare), a rate as the average. */
+/** One platform of an answer. Each side shows its typical (middle) video: the number the statistics compare. */
 function platformAnswer(key, platform, result, posts) {
   const { metric, verdict } = result;
-  // The posts the comparison used, no others.
-  const used = videoValues(posts.filter((p) => p.platform === platform), metric, (p) => valueOf(p, metric)).map((x) => x.post);
-  const numbersOf = (variant, read) => used.filter((p) => p.experiment.variant === variant).map(read).filter(Number.isFinite);
+  // The videos the comparison used, no others.
+  const used = pickSides(posts.filter((p) => p.platform === platform), { variants: result.arms.map((arm) => arm.variant), sideOf: (p) => p.experiment.variant, metric, valueOf: (p) => valueOf(p, metric) }).arms;
+  const numbersOf = (variant, read) => (used.find((arm) => arm.variant === variant)?.posts ?? []).map(read).filter(Number.isFinite);
   // For the length question the seconds watched stand beside the views, when every side has them. They never judge.
   const seconds = key === 'length' ? result.arms.map((arm) => mean(numbersOf(arm.variant, secondsOf))) : [];
   const beside = seconds.every((s) => s !== null);
   const arms = result.arms.map((arm, i) => ({
     variant: arm.variant, n: arm.n,
-    value: metric === 'views' ? arm.median : mean(numbersOf(arm.variant, (p) => valueOf(p, metric))),
+    value: Number.isFinite(arm.median) ? Math.round(arm.median * 10) / 10 : null,
     seconds: beside ? seconds[i] ?? null : null,
   }));
   const missing = Math.max(0, MIN_PER_SIDE - Math.min(...result.arms.map((arm) => arm.n)));
   const state = missing ? 'need' : ({ directional: 'ahead', no_clear_difference: 'same' })[verdict.label] ?? 'unseen';
   const leader = state === 'ahead' && Number.isFinite(result.pBetter) ? result.arms[result.pBetter >= 0.5 ? 1 : 0].variant : null;
-  return { platform, metric, arms, state, missing, leader, without: result.leftOut };
+  return { platform, metric, arms, state, missing, leader, without: result.leftOut, excluded: result.excluded };
 }
 
 /** The questions that can be asked now: a side with no video leaves its question out, unless he is watching it. */

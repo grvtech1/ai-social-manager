@@ -13,10 +13,12 @@ const N = STRINGS.results.next;
 const A = STRINGS.results.all;
 const TWO_KINDS = ['News', 'Problem → fix'];
 
-/** The seeded posts say no kind in their titles: give them two kinds with different numbers, 6 videos and more in each. */
+/** The seeded posts say no kind in their titles: give them two kinds with different numbers, 8 videos and more in each (older copies fill it up). */
 function twoKinds(summary) {
-  const ids = [...new Set(summary.posts.filter((p) => !p.sample).map((p) => p.contentId))];
-  return { ...summary, posts: summary.posts.map((p) => {
+  const older = summary.posts.map((p) => ({ ...p, id: `${p.id}-older`, contentId: `${p.contentId}-older`, publishedAt: new Date(Date.parse(p.publishedAt) - 60 * 86_400_000).toISOString() }));
+  const posts = [...summary.posts, ...older];
+  const ids = [...new Set(posts.filter((p) => !p.sample).map((p) => p.contentId))];
+  return { ...summary, posts: posts.map((p) => {
     const at = ids.indexOf(p.contentId);
     if (at < 0) return p;
     const news = at % 2 === 0;

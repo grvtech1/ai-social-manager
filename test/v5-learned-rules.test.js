@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { diaryModel, judgesModel, rulesModel, steerModel } from '../public/v5/features/learned/rules.model.js';
 import { diaryView, rulesView, steerView } from '../public/v5/features/learned/rules.view.js';
+import { turnRuleOn } from '../public/v5/features/learned/learned.api.js';
 
 const NOW = Date.parse('2026-05-20T12:00:00Z');
 const rule = (key, status, extra = {}) => ({ key, status, kind: 'prompt', text: 'server text', evidence: [], history: [], change: null, updatedAt: '2026-05-18T12:00:00Z', ...extra });
@@ -43,6 +44,20 @@ test('suggested rules offer Turn on and Not for me; turned off ones are folded a
   assert.match(page, /No rule is in use\./);
   assert.doesNotMatch(page, /data-act="rule-seed"/);
   assert.match(String(rulesView(rulesModel({ rules: [], catalogue: [{ key: 'cuts.clean', seed: true }] }, { now: NOW }))), /data-act="rule-seed"/);
+});
+
+test('turning a rule on sends back the mark of what the screen showed', async () => {
+  const page = String(rulesView(rulesModel({ rules: [rule('cuts.clean', 'candidate', { rev: 'abc123' })] }, { now: NOW })));
+  assert.match(page, /data-act="rule-on" data-id="cuts\.clean" data-rev="abc123"/);
+  const sent = [];
+  await turnRuleOn(async (...call) => sent.push(call), 'cuts.clean', 'abc123');
+  assert.deepEqual(sent, [['POST', '/api/learning/rules/cuts.clean/confirm', { seen: 'abc123' }]]);
+});
+
+test('a suggestion the app took back says so, right under its sentence', () => {
+  const m = rulesModel({ rules: [rule('presenter.ai_more', 'expired', { withdrawn: true }), rule('hook.short', 'expired')] }, { now: NOW });
+  assert.deepEqual(m.expired.map((r) => r.gone), ['Your numbers no longer show this.', '']);
+  assert.match(String(rulesView(m)), /as many people[^<]*<\/h3><p class="learn-note">Your numbers no longer show this\./);
 });
 
 test('the diary is grouped by week, newest first, with proved and too early stamped', () => {

@@ -3,7 +3,7 @@
 // by its newest version that has the number. Samples and trial reels are never counted. Platforms are never put together.
 import { PLATFORMS } from '../../../v2/features/stats/best-of.js';
 import { median } from '../../../v2/features/stats/charts.js';
-import { MIN_VIEWS, views } from './results.model.js';
+import { MIN_VIEWS, views, shareSeen } from './results.model.js';
 
 export const MIN_USUAL = 3; // under this there is no usual value
 export const MIN_CLEAR = 5; // under this a group says little, and no video is marked
@@ -18,12 +18,12 @@ const FAR = Object.freeze({ views: 20, times: 1.5, ahead: 1.25, points: 10, lead
 // A share of a handful of views says nothing.
 const share = key => post => {
   const value = post.calc?.[key];
-  return views(post) >= MIN_VIEWS && Number.isFinite(value) && value >= 0 ? value : null;
+  return Number.isFinite(value) && value >= 0 && shareSeen(post, key) ? value : null;
 };
 const has = key => post => Number.isFinite(post.calc?.[key]);
 
 export const METRICS = Object.freeze({
-  views: Object.freeze({ value: post => views(post), lower: false, percent: false, only: null }),
+  views: Object.freeze({ value: post => views(post), lower: false, percent: false, only: null, floor: 5 }), // a typical video under 5 views: nobody sees the platform
   watched: Object.freeze({ value: share('avg_view_pct'), read: has('avg_view_pct'), lower: false, percent: true, only: null }),
   skipped: Object.freeze({ value: share('skip_rate'), read: has('skip_rate'), lower: true, percent: true, only: 'instagram' }),
 });

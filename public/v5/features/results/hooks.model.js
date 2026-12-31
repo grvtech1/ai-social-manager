@@ -85,4 +85,4 @@ export function biggestWhenTooFew(groups) {
 }
 
 /** Something to draw: a group, a post left out, or an image post. */
-export const hasHookResults = outcomes => groupsOf(outcomes).length > 0 || outcomes?.leftOut > 0 || outcomes?.imagePosts > 0;
+export const hasHookResults = outcomes => groupsOf(outcomes).length > 0 || ['leftOut', 'imagePosts', 'unknownAudience', 'bothArms'].some(key => outcomes?.[key] > 0);

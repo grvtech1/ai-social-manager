@@ -1,7 +1,10 @@
 // Results, the videos in groups: by length, series, topic and opening, for the platform and number of the drawing. Pure.
-// A video counts once. A group under 5 videos has no usual value: it says it is too small. Nothing here says what to do.
+// A video counts once. A group under 5 videos has no usual value: it says it is too small. A group is called the best only
+// when core/claim.js may say it against the group right behind it (8 videos in both). Nothing here says what to do.
 import { median } from '../../../v2/features/stats/charts.js';
+import { claim } from '../../core/claim.js';
 import { measured, METRICS, metricsFor, MIN_CLEAR } from './draw.model.js';
+import { ordinary } from './results.model.js';
 
 const LENGTHS = Object.freeze(['<30s', '30–45s', '45s+']);
 export const DIMENSIONS = Object.freeze({
@@ -31,15 +34,24 @@ function groupsFor(rows, keyOf, lower, byLength) {
         || (a.usual === null ? b.n - a.n : rank(b.usual, lower) - rank(a.usual, lower))));
 }
 
-/** { platform, metric, n, dimensions: [{ id, groups: [{ key, n, usual, width, videos }] }] } */
+/** The key of the group that did better than the others, only when that may be said; else null. */
+function bestOf(groups, { lower, floor }) {
+  const [first, next] = groups.filter(g => g.key !== null && g.usual !== null).toSorted((a, b) => rank(b.usual, lower) - rank(a.usual, lower));
+  if (!next) return null;
+  const [mine, other] = [first, next].map(g => g.videos.map(v => v.value));
+  return claim(other, mine, { lower, floor }).leader === 1 ? first.key : null;
+}
+
+/** { platform, metric, n, dimensions: [{ id, best, groups: [{ key, n, usual, width, videos }] }] } */
 export function groupsModel(posts, platform, metric) {
   const safe = metricsFor(platform).includes(metric) ? metric : 'views';
-  const { lower, percent } = METRICS[safe];
-  const { rows } = measured(posts, platform, safe);
+  const { lower, percent, floor = null } = METRICS[safe];
+  // Groups are held against each other, so a post whose audience is not known is in none (trial reels already are out).
+  const { rows } = measured(posts.filter(ordinary), platform, safe);
   const dimensions = Object.entries(DIMENSIONS).map(([id, keyOf]) => {
     const groups = groupsFor(rows, keyOf, lower, id === 'length');
     const top = Math.max(percent ? 100 : 1, ...groups.map(g => g.usual ?? 0));
-    return { id, groups: groups.map(g => ({ ...g, width: g.usual === null ? 0 : Math.round(g.usual / top * 1000) / 10 })) };
+    return { id, best: bestOf(groups, { lower, floor }), groups: groups.map(g => ({ ...g, width: g.usual === null ? 0 : Math.round(g.usual / top * 1000) / 10 })) };
   });
   return { platform, metric: safe, n: rows.length, dimensions };
 }

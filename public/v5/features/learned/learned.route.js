@@ -66,7 +66,10 @@ export async function mount(view, route) {
   const bring = createBring(page, api, { signal: stop.signal, after: async () => { await Promise.all([readNumbers(), readAsked()]); await rules.read(); } });
 
   // A rule turned on or off may change a setting, the diary stays: only the rules are read again.
-  const rule = (button, send, done) => press(page, button, () => send(api, button.dataset.id), { done, after: rules.read });
+  const rule = (button, send, done) => press(page, button, () => send(api, button.dataset.id, button.dataset.rev).catch(async (err) => {
+    if (err.status === 409) await rules.read(); // the suggestion changed since this screen read it: show it as it is now
+    throw err;
+  }), { done, after: rules.read });
   const actions = {
     ...outside.actions,
     ...bring.actions,

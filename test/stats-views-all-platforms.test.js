@@ -211,6 +211,7 @@ test('Facebook keeps its own average watch share in the per-platform medians (it
     db.run("INSERT INTO approvals (id, content_id, version_id, render_id, content_hash, decision, reviewer, acknowledged_json, created_at) VALUES (?, ?, ?, ?, 'h', 'approved', 'owner', '[]', ?)", approval, row.content_id, row.version_id, render, nowIso());
     db.run('UPDATE posts SET approval_id = ? WHERE id = ?', approval, id);
     obs(db, id, 'facebook', 'fb_reels_avg_watch_time', 12000);
+    obs(db, id, 'facebook', 'views', 200); // a share of the video is compared only with enough views behind it
     const { byPlatform } = dashboardSummary(db, settingsFor(db));
     const fb = byPlatform.find((g) => g.group.startsWith('facebook'));
     assert.ok(fb, 'Facebook is in byPlatform');

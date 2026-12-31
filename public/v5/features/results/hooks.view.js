@@ -94,10 +94,9 @@ export function hookBodyView(outcomes, pick) {
     ${groups.length ? groups.map(groupView) : html`<p class="res-note">${T.empty}</p>`}`;
 }
 
-function leftOutLine(outcomes) {
-  const n = outcomes.leftOut;
-  return n > 0 ? html`<p class="res-note">${n === 1 ? T.leftOutOne : fmt(T.leftOutMany, { n })}</p>` : '';
-}
+const countLine = (n, one, many) => (n > 0 ? html`<p class="res-note">${n === 1 ? one : fmt(many, { n })}</p>` : '');
+/** What is in no row, and why: made outside the app, audience not known, on both sides. */
+const leftOutLines = (outcomes) => html`${countLine(outcomes.leftOut, T.leftOutOne, T.leftOutMany)}${countLine(outcomes.unknownAudience, T.unknownOne, T.unknownMany)}${countLine(outcomes.bothArms, T.bothOne, T.bothMany)}`;
 
 /** The Hook results section, drawn after the four-week outcomes; nothing when the summary has no `outcomes` to show. */
 export function hookResultsView(outcomes, pick = defaultHookPick(outcomes)) {
@@ -111,7 +110,7 @@ export function hookResultsView(outcomes, pick = defaultHookPick(outcomes)) {
         .map(w => chip('window', w, T.when[w], w === pick.age))}</div></div>
     <div id="res-hooks-body" class="res-hook-body" aria-live="polite">${hookBodyView(outcomes, pick)}</div>
     <p class="res-note">${T.key}</p>` : ''}
-    ${leftOutLine(outcomes)}
+    ${leftOutLines(outcomes)}
     ${outcomes.imagePosts > 0 ? html`<p class="res-note">${T.images}</p>` : ''}
     ${found.length ? html`<p class="res-note res-foot">${T.footer}</p>` : ''}</section>`;
 }

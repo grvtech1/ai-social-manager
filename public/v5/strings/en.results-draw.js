@@ -53,7 +53,7 @@ export const GROUPS = freeze({
   best: '{name} does best',
   bestNamed: '“{name}” does best',
   bestOpening: 'opening with “{name}” does best',
-  noBest: 'not enough videos yet',
+  noBest: 'too early to tell',
   why: 'Why people leave',
   one: '1 video',
   many: '{n} videos',
