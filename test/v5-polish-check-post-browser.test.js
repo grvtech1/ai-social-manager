@@ -167,10 +167,10 @@ test('Check and Post: each state says itself, with at most one black button in t
   await page.evalJs('document.querySelector(".rv-tick").focus()');
   await page.key('Enter', 'Enter', 13);
   await page.wait('/^Tick your \\d+ checks$/.test(document.querySelector(".rv-tick").textContent)');
-  assert.ok(await page.evalJs('(() => { const r = document.querySelector(".rv-problems li:last-child").getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()'), 'the press lands on them');
+  assert.ok(await page.evalJs('(() => { const r = [...document.querySelectorAll(".rv-problems li")].at(-1).getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()'), 'the press lands on them');
   await check(ids.warned, 390); // and by scrolling alone, with no press
   await page.evalJs('window.scrollTo(0, 0)');
-  await page.evalJs('document.querySelector(".rv-problems li:last-child").scrollIntoView({ block: "center" })');
+  await page.evalJs('[...document.querySelectorAll(".rv-problems li")].at(-1).scrollIntoView({ block: "center" })');
   await page.wait('/^Tick your \\d+ checks$/.test(document.querySelector(".rv-tick").textContent)');
 
   await each(post, 'post-never', ids.never, async () => {
