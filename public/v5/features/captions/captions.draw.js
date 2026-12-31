@@ -3,6 +3,8 @@
 import { html } from '../../core/html.js';
 import { ownPath } from '../../core/own-path.js';
 import { captionSvg, EM, FRAME, roughWidth } from '../edit/cap.sample.js';
+import { blockOf, fxLook, lookSize } from '../edit/capfx/index.js';
+import { drawnStyle } from '../edit/capfx/preview.js';
 
 /** For a print of a look when the video's own caption cannot be drawn (moving words). */
 export const standIn = (size) => ({ lines: [['Your', 'words']], size, x: 501, bottom: 1450 });
@@ -35,8 +37,11 @@ export function stillSvg({ picture, caption, look, measure, label }) {
 
 /** A small print of one look: cut out of the frame round the place where the caption stands. For the eye only (the button around it has the name). */
 export function lookPrint({ picture, caption, look, measure = roughWidth }) {
-  const widest = Math.max(...caption.lines.map((line) => measure(line.join(' '), caption.size * EM)));
-  const tall = caption.lines.length * caption.size;
+  const fx = fxLook(drawnStyle(look.style, caption.lines.flat()));
+  const size = fx ? lookSize(fx, caption.size) : caption.size; // a moving look has its own letters and its box round them
+  const block = fx ? blockOf(fx, caption.lines) : null;
+  const widest = block ? block.width(size) - 40 : Math.max(...caption.lines.map((line) => measure(line.join(' '), size * EM)));
+  const tall = block ? Math.ceil(block.height(size)) : caption.lines.length * size;
   const w = Math.min(FRAME.w, Math.max(560, Math.ceil(widest) + 80));
   const h = Math.max(Math.round(w * 0.5), tall + 80);
   const cut = (middle, size, all) => Math.round(Math.max(0, Math.min(all - size, middle - size / 2)));

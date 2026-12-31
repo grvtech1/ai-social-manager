@@ -1,0 +1,116 @@
+// The moving caption looks on the app's screens (capfx/preview.js, cap.stage.js): the player draws the very parts the video's caption file is written
+// from, stands still where less motion is asked for, and does no work when nothing moves. Made-up words; nothing is read from disk but the code.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { assEscape, assTime, buildAss, captionKeyTerms } from '../src/media/captions.js';
+import { defaultSettings } from '../src/core/settings.js';
+import { captionStyle } from '../public/v5/features/edit/cap.model.js';
+import { captionSpot, captionSvg } from '../public/v5/features/edit/cap.sample.js';
+import { createCaptionStage } from '../public/v5/features/edit/cap.stage.js';
+import { LOOKS } from '../public/v5/features/edit/capfx/index.js';
+import { breakWidth } from '../public/v5/features/edit/capfx/layout.js';
+import { lookTrack } from '../public/v5/features/edit/capfx/preview.js';
+import { fxEvents } from '../public/v5/features/edit/capfx/write-ass.js';
+import { clipCues, FRAME, settingsFor } from './caption-looks-fixture.js';
+
+const PKG = { scenes: [{ narration: 'Aaj hum dekhenge.', beats: [{ word: 'paise' }] }] };
+const words = (text) => text.split(/\s+/);
+/** The render's cues as the page has them (cap.cues.js captionCues): the same words, each with its time. */
+const onPage = (cues) => cues.map((c, k) => ({ k, from: c.start, to: c.end, words: c.wordTimes.map((w, i) => ({ k, text: words(c.text)[i], from: w.start, to: w.end })), ...(c.marginV ? { marginV: c.marginV } : {}) }));
+/** The font's own widths, as the page's canvas measures them. */
+const measure = (text, em) => breakWidth(text, em);
+
+function both(style, { cue = {}, face = null, captions = {} } = {}) {
+  const settings = settingsFor(style, captions);
+  const cues = clipCues(settings).map((c) => ({ ...c, ...cue }));
+  const look = captionStyle(PKG, settings);
+  const spot = captionSpot(PKG, settings, face);
+  const made = buildAss(cues.map((c) => ({ ...c, ...face })), { settings, frame: FRAME, keyTerms: captionKeyTerms(PKG), important: look.important });
+  return { cues, look, spot, made };
+}
+const fileLines = (ass) => ass.split('\n').filter((l) => l.startsWith('Dialogue: '));
+
+test('what the player draws from is what the file is written from: the same lines, to the byte', () => {
+  for (const style of Object.keys(LOOKS)) {
+    for (const [name, given] of [['usual', {}], ['face', { face: { safeBottom: 470, faceTop: 300, faceBottom: 900 } }], ['seam', { cue: { marginV: 900 } }], ['moved and big', { captions: { fontSize: 91, position: { x: 0.5, y: 0.6, scale: 1 } } }]]) {
+      const { cues, look, spot, made } = both(style, given);
+      const track = lookTrack(onPage(cues), { look, spot, measure });
+      const page = cues.flatMap((_, i) => fxEvents(track.parts(i), { time: assTime, escape: assEscape }));
+      assert.deepEqual(page, fileLines(made.ass), `${style} ${name}`);
+    }
+  }
+});
+
+test('where less motion is asked for, a look stands at rest: nothing rises, wipes, springs or slides', () => {
+  for (const style of Object.keys(LOOKS)) {
+    const { cues, look, spot } = both(style);
+    const track = lookTrack(onPage(cues), { look, spot, measure, motion: false });
+    for (let i = 0; i < cues.length; i += 1) {
+      assert.ok(track.parts(i).every((p) => !p.rise && !p.wipe && !p.spring), `${style} ${i}`);
+    }
+    if (style !== 'slide') continue;
+    const boxes = track.parts(0).filter((p) => p.box);
+    assert.equal(boxes.length, cues[0].wordTimes.length, 'one box a word: it goes there at once');
+  }
+});
+
+/** The stage over a stand-in for the page: every write of the picture is counted. */
+function staged(style, { reduced = false, near = false, cues: given = null, texts = null } = {}) {
+  const settings = settingsFor(style);
+  const cues = given ?? clipCues(settings);
+  let inner = '';
+  let writes = 0;
+  const svg = { set innerHTML(v) { inner = v; writes += 1; }, get innerHTML() { return inner; } };
+  const stage = createCaptionStage({ slot: () => svg, say: () => null, measure, reduced: () => reduced });
+  const page = onPage(cues).map((c) => (texts ? { ...c, words: c.words.map((w, i) => ({ ...w, text: texts[i % texts.length] })) } : c));
+  stage.show({ cues: page, inVideo: (t) => t, look: captionStyle(PKG, settings), spot: captionSpot(PKG, settings), near });
+  return { stage, cues, inner: () => inner, writes: () => writes };
+}
+
+test('the player at 60 frames a second writes the picture only when it changes', (t) => {
+  for (const style of Object.keys(LOOKS)) {
+    const s = staged(style);
+    const before = s.writes();
+    let parts = 0;
+    const began = process.hrtime.bigint();
+    for (let k = 0; k < 20 * 60; k += 1) {
+      s.stage.at(k / 60);
+      parts = Math.max(parts, (s.inner().match(/<(path|text)\b/g) ?? []).length);
+    }
+    const writes = s.writes() - before;
+    const each = Number(process.hrtime.bigint() - began) / 1e6 / 1200; // its own counting of the pieces is in this too
+    t.diagnostic(`${style}: ${writes} writes in 1200 frames, at most ${parts} drawn pieces, ${each.toFixed(3)} ms a frame`);
+    // most frames change nothing: only the short moves (a rise, the marker, a spring, the box) are drawn frame by frame
+    assert.ok(writes < 1200 * 0.6, `${style}: ${writes} writes`);
+    assert.ok(parts > 0 && parts <= 60, `${style}: ${parts} pieces`);
+  }
+});
+
+test('the stage: the paper is down before the first word, a still player between captions shows the next one at rest', () => {
+  const s = staged('paper', { cues: [{ start: 1, end: 3, text: 'Aaj hum', wordTimes: [{ start: 1, end: 1.5 }, { start: 1.5, end: 3 }] }] });
+  s.stage.at(0.5);
+  assert.equal(s.inner(), '');
+  s.stage.at(0.95);
+  assert.match(s.inner(), /#FBF6E9/);
+  const still = staged('paper', { near: true, cues: [{ start: 5, end: 7, text: 'Aaj hum', wordTimes: [{ start: 5, end: 5.5 }, { start: 5.5, end: 7 }] }] });
+  still.stage.at(1);
+  assert.match(still.inner(), /#FBF6E9/);
+  assert.match(still.inner(), /data-capline="0"/);
+});
+
+test('over Devanagari words the player draws the plain colour look, as the video does', () => {
+  const s = staged('paper', { texts: ['नमस्ते', 'दोस्तों'] });
+  s.stage.at(1);
+  assert.match(s.inner(), /<tspan/);
+  assert.doesNotMatch(s.inner(), /#FBF6E9/);
+});
+
+test('the still pictures of the panel: each look is drawn at rest, with its own shape', () => {
+  const two = [{ text: 'paise' }, { text: 'wapas' }];
+  const of = (style) => String(captionSvg({ words: two, on: 1, look: captionStyle(PKG, settingsFor(style)), spot: captionSpot(null, defaultSettings()), measure }));
+  assert.match(of('paper'), /#FBF6E9/);
+  assert.match(of('paper'), /#FFD23F/);
+  assert.match(of('slide'), /<path[^>]*fill="#FFD23F"/);
+  assert.doesNotMatch(of('pop'), /<path/);
+  assert.match(of('pop'), /#FFD23F/, 'the word the script puts on screen');
+});

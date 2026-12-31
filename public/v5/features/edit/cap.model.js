@@ -3,13 +3,14 @@
 import { CS } from '../../strings/en.capsound.js';
 import { fmt } from '../../strings/en.js';
 import { wordsIn } from './cap.cues.js';
+import { importantOf, keyOf } from './capfx/important.js';
 
 const clean = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
 const HEX = /^#[0-9a-f]{6}$/i;
 const COLOURS = Object.freeze({ text: '#FFFFFF', active: '#FFD23F', key: '#22D3EE' });
 
-/** The looks he can pick, by the render's own highlight style (src/media/captions.js highlightTag). */
-export const LOOK_STYLES = Object.freeze({ clean: 'none', bold: 'highlighter', colour: 'colour', underline: 'underline', box: 'box' });
+/** The looks he can pick, by the render's own highlight style (src/media/captions.js highlightTag); paper, slide and pop move (capfx). */
+export const LOOK_STYLES = Object.freeze({ clean: 'none', bold: 'highlighter', colour: 'colour', underline: 'underline', box: 'box', paper: 'paper', slide: 'slide', pop: 'pop' });
 export const SIZES = Object.freeze(['small', 'made', 'big']);
 const SIZE_BY = Object.freeze({ small: 0.8, made: 1, big: 1.2 });
 const SIZE_LIMITS = Object.freeze({ min: 24, max: 100 }); // src/content/package-schema.js editSettings.captions.fontSize
@@ -19,7 +20,7 @@ const madeSize = (settings) => settings?.production?.captions?.fontSize ?? 76;
 const sizeFor = (name, settings) => Math.min(SIZE_LIMITS.max, Math.max(SIZE_LIMITS.min, Math.round(madeSize(settings) * SIZE_BY[name])));
 
 /** A word without its case and its marks, as the render compares the words it colours. */
-export const keyOf = (text) => String(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+export { keyOf };
 /** The words the video colours by itself: the pop-up words of the script and every number, also one he typed into a caption (src/media/captions.js captionKeyTerms). */
 function keyWords(pkg) {
   const scenes = pkg?.scenes ?? [];
@@ -30,7 +31,7 @@ function keyWords(pkg) {
   return new Set([...pops, ...numbers].map(keyOf).filter(Boolean));
 }
 
-/** What the captions of this video look like: { look, style, moving, sizeName, size, colours, keys, hand, maxWords, lines, chars }. look, sizeName: '' = set elsewhere, no button of it. */
+/** What the captions of this video look like: { look, style, moving, sizeName, size, colours, keys, important, hand, maxWords, lines, chars }. look, sizeName: '' = set elsewhere, no button of it. */
 export function captionStyle(pkg, settings) {
   const c = captionsOf(pkg, settings);
   const style = c.highlightWord === false ? 'none' : c.highlightStyle ?? 'colour';
@@ -44,6 +45,7 @@ export function captionStyle(pkg, settings) {
     colours: Object.freeze(Object.fromEntries(Object.entries(COLOURS).map(([k, v]) => [k, HEX.test(c.colors?.[k] ?? '') ? c.colors[k] : v]))),
     hand: Boolean(pkg?.editSettings?.captions?.cues?.length),
     keys: c.keyTerms ? keyWords(pkg) : new Set(),
+    important: importantOf(pkg), // the words Word pop moves
     maxWords: Math.max(1, Number(c.maxWordsPerChunk) || 2),
     lines: Number(c.maxLines) || 2,
     chars: Number(c.maxCharsPerLine) || 24,

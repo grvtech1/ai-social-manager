@@ -4,6 +4,7 @@ import { CS } from '../../strings/en.capsound.js';
 import { fmt } from '../../strings/en.js';
 import { LOOK_STYLES, MAX_SHIFT, SIZES, shiftWords } from './cap.model.js';
 import { sampleView } from './cap.sample.js';
+import { hasHindiLetters } from './capfx/preview.js';
 import { placeView } from './controls.view.js';
 
 const PENCIL = html`<svg class="cap-pencil" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2.5 13.5l.8-3.2 7.4-7.4 2.4 2.4-7.4 7.4z M9.4 4.2l2.4 2.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
@@ -56,7 +57,7 @@ const unusedView = (unused) => (unused.length ? html`<h3 class="fxp-pack">${CS.u
 /** The whole Captions panel. sample: { words, spot, still, measure } for the prints; keep: the "for your next video" part (keep.view.js). */
 export function captionsPanel({ look, place, rows, unused = [], sample, keep = '' }) {
   if (look.hand) return html`<p class="fxp-note">${CS.handMade}</p><div class="fxp-acts"><button type="button" class="btn" data-cs="voice">${CS.fromVoice}</button></div><p class="fxp-help">${CS.fromVoiceWhy}</p>`;
-  return html`${look.moving ? html`<p class="fxp-note">${CS.moving}</p>` : ''}${looksView(look, sample)}
+  return html`${look.moving ? html`<p class="fxp-note">${CS.moving}</p>` : ''}${looksView(look, sample)}${hasHindiLetters(rows.map((r) => r.text)) ? html`<p class="fxp-help">${CS.hindiKeeps}</p>` : ''}
 <div class="fxp-c"><p class="lb">${CS.sizeTitle}</p><div class="fxp-ops" role="group" aria-label="${CS.sizeTitle}">${SIZES.map((s) => html`<button type="button" class="fxp-op" data-cs="size:${s}" aria-pressed="${look.sizeName === s ? 'true' : 'false'}">${CS.sizes[s]}</button>`)}</div></div>
 ${placeView(place)}
 <h3 class="fxp-pack">${CS.changedTitle}</h3>${changedView(rows)}${unusedView(unused)}${keep}`;

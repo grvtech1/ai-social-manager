@@ -89,9 +89,9 @@ test('the note under the still says what it is: a picture of this video, or a pa
   assert.ok(String(stillView({ still: { ...still, caption: null, kinetic: true }, look })).includes(CD.stillMoving));
 });
 
-test('five looks, three sizes, four places; tunes can be heard or taken out; no control changes a word', () => {
+test('eight looks, three sizes, four places; tunes can be heard or taken out; no control changes a word', () => {
   const caps = String(captionsSheet({ look, place: 'auto', still: null }));
-  assert.equal(count(caps, /data-cap="/g), 5);
+  assert.equal(count(caps, /data-cap="/g), 8);
   assert.equal(count(caps, /data-cs="size:/g), 3);
   assert.equal(count(caps, /data-place="/g), 4);
   const sound = String(soundSheet({ tunes: [{ id: 'm1', name: 'Calm', url: '/files/a.wav', now: true, about: '' }, { id: 'm2', name: 'Fast', url: '/files/b.wav', now: false, about: '' }], failed: false, playing: null, say: '', mix: { voice: 0, music: 0, sfx: 0 }, on: { music: true, sfx: true }, fades: { in: 'short', out: 'short' }, more: false }));

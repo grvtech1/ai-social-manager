@@ -4,6 +4,9 @@ import { html } from '../../core/html.js';
 import { ownPath } from '../../core/own-path.js';
 import { linesOf } from './cap.cues.js';
 import { keyOf } from './cap.model.js';
+import { blockOf, fxLook } from './capfx/index.js';
+import { drawnStyle, lookLines, lookPlace, stillFrame } from './capfx/preview.js';
+import { fxSvg } from './capfx/write-svg.js';
 import { CAPTION_OUTLINE, CAPTION_POP, CAPTION_SPACING, captionPlacement, captionRoom } from './cap.rule.js';
 import { inHisPlace } from './his.view.js';
 
@@ -34,9 +37,10 @@ export function captionSpot(pkg, settings, face = null) {
   const his = { production: { captions, safeArea: { ...safe, bottom: face?.safeBottom ?? safe.bottom } } };
   const frame = { w: FRAME.w - safe.left - safe.right, captionBottom: FRAME.h - his.production.safeArea.bottom };
   const scale = captions.popScale ? CAPTION_POP : 1;
-  const place = ({ lines, size, measure, marginV }) => {
+  // block: what a moving look takes at a size (capfx blockOf); its box and its own rise are in it, so the captions' pop is not.
+  const place = ({ lines, size, measure, marginV, block = null }) => {
     const widthAtSize = (px) => Math.max(...lines.map((line) => measure(line, px) + Math.max(0, line.length - 1) * CAPTION_SPACING)) * scale;
-    const at = placed(marginV ? { marginV } : { ...face }, { settings: his, frame, fontSize: size, lineCount: lines.length, scale, widthAtSize });
+    const at = placed(marginV ? { marginV } : { ...face }, { settings: his, frame, fontSize: size, lineCount: lines.length, scale: block ? 1 : scale, widthAtSize, block });
     return { x: at.positioned ? at.x : (safe.left + FRAME.w - safe.right) / 2, bottom: at.bottom, size: at.fontSize };
   };
   return Object.freeze({ room: captionRoom(his, frame), place });
@@ -51,6 +55,12 @@ const standing = (spot, lines, { look, measure, marginV }) => spot.place?.({ lin
 export function captionSvg({ words, counts = null, on = 0, look, spot, marginV, measure = roughWidth }) {
   const all = words.map((w, n) => ({ text: w.text, n }));
   const from = (i) => counts.slice(0, i).reduce((sum, n) => sum + n, 0);
+  const style = drawnStyle(look.style, words.map((w) => w.text));
+  if (fxLook(style)) {
+    const moving = { ...look, style };
+    const texts = counts ? counts.map((n, i) => all.slice(from(i), from(i) + n).map((w) => w.text)) : lookLines(all, moving, spot);
+    return fxSvg(stillFrame({ lines: texts, on, look: moving, spot, marginV, measure }), `cap-${style}`);
+  }
   const lines = counts ? counts.map((n, i) => all.slice(from(i), from(i) + n)) : linesOf(all, (text) => measure(text, look.size), spot.room);
   const { x: middle, bottom, size } = standing(spot, lines, { look, measure, marginV });
   const em = size * EM;
@@ -77,10 +87,12 @@ export function captionSvg({ words, counts = null, on = 0, look, spot, marginV, 
  * the place where the caption stands, with him where the finished video has him (`his`). At the edge of the picture the cut moves, never the caption.
  */
 export function sampleView({ words, look, spot, still = null, his = null, measure = roughWidth }) {
-  const lines = linesOf(words, (text) => measure(text, look.size), spot.room);
-  const at = standing(spot, lines, { look, measure });
-  const w = Math.max(560, ...lines.map((line) => Math.ceil(measure(textOf(line), at.size * EM)) + 80)); // as wide as the words need
-  const tall = lines.length * at.size;
+  const fx = fxLook(drawnStyle(look.style, words.map((w) => w.text)));
+  const lines = fx ? lookLines(words, look, spot) : linesOf(words, (text) => measure(text, look.size), spot.room).map((line) => line.map((word) => word.text));
+  const at = fx ? lookPlace(lines, { look, spot, measure }) : spot.place?.({ lines: lines.map((line) => line.join(' ')), size: look.size, measure }) ?? { x: spot.x, bottom: spot.bottom, size: look.size };
+  const block = fx ? blockOf(fx, lines) : null;
+  const w = Math.max(560, ...(block ? [Math.ceil(block.width(at.size)) + 40] : lines.map((line) => Math.ceil(measure(line.join(' '), at.size * EM)) + 80))); // as wide as the words need
+  const tall = block ? Math.ceil(block.height(at.size)) : lines.length * at.size;
   const h = Math.max(Math.round(w * 0.41), tall + 80);
   const cut = (middle, size, all) => Math.round(Math.max(0, Math.min(all - size, middle - size / 2)));
   const x = cut(at.x, w, FRAME.w);

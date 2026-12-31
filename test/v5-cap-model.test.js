@@ -158,7 +158,7 @@ test('the panel: his words on screen with the ones to check first, the ones whos
   const out = String(captionsPanel({ look, place: 'auto', rows, unused: [{ lineId: 'gone:1', text: 'Old words' }], sample }));
   assert.deepEqual([...out.matchAll(/data-capline="(\d)"/g)].map((m) => m[1]), ['1', '0']);
   assert.match(out, /Old words[\s\S]*data-cs="drop:gone:1"/);
-  assert.equal((out.match(/class="cap-look"/g) ?? []).length, 5);
+  assert.equal((out.match(/class="cap-look"/g) ?? []).length, 8);
   assert.match(out, /data-cap="colour" aria-pressed="true"/);
   assert.match(String(captionsPanel({ look, place: 'auto', rows: [], sample })), /press the time of its sentence/);
   const hand = String(captionsPanel({ look: { ...look, hand: true }, place: 'auto', rows, sample }));
