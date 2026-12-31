@@ -8,6 +8,12 @@
 .id-research.bad { color: var(--red); font-weight: 700; }
 .id-head .btn { flex: none; }
 
+/* "what worked" (worked.model.js): one quiet line in the room the head already has, so that no story moves down for it */
+.id-worked { flex: 1 1 0; min-width: 240px; font-size: var(--fs-help); color: var(--ink2); }
+.id-worked .link { white-space: nowrap; }
+/* a phone: the link is as tall as a finger needs, and its row stays as tall as the others */
+@media (max-width: 640px) { .id-worked .link { display: inline-flex; align-items: center; height: var(--ctl); margin-block: calc((1lh - var(--ctl)) / 2); } }
+
 /* index tabs */
 .id-tabs { position: relative; margin: 0 0 18px; }
 .id-tabs::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--card); box-shadow: var(--sh-flat); }
@@ -295,6 +301,7 @@ a.id-way { display: inline-flex; align-items: center; min-height: var(--ctl); te
   .id-page { padding-inline: 14px; }
   .id-head { flex-wrap: wrap; align-items: center; gap: 4px 12px; }
   .id-title { flex: 1 1 100%; }
+  .id-worked { flex: 1 1 100%; margin-bottom: 10px; }
   .id-h1 { font-size: 28px; }
   .id-head .btn { min-height: var(--ctl); }
   .id-tabs { margin-inline: -14px; }

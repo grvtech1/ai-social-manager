@@ -6,7 +6,7 @@ import { excludedText, sideName } from './tries.model.js';
 const A = L.ask;
 const T = L.tries;
 
-const shown = (metric, value) => {
+export const shown = (metric, value) => {
   if (!Number.isFinite(value)) return A.noNumber;
   return metric === 'views' ? Math.round(value).toLocaleString('en-IN') : fill(A.percent, { n: Math.round(value) });
 };

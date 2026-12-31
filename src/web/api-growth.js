@@ -10,7 +10,7 @@ import { facebookConnectWithToken, facebookDisconnect, facebookScopes } from '..
 import { applyPostCover, cancelPost, recordManualPost, resetTrialReelIneligible, retryPost, schedulePublishing } from '../publishing/publisher.js';
 import { listPosts } from './posts-list.js';
 import { enqueue, RECONCILE_MAX_ATTEMPTS } from '../jobs/queue.js';
-import { analyzeExperiment, createExperiment, currentResult, dashboardSummary, shownRecommendations, shownReport, upsertLearning, weeklyReport } from '../analytics/learning.js';
+import { analyzeExperiment, createExperiment, currentResult, dashboardSummary, dataMark, shownRecommendations, shownReport, upsertLearning, weeklyReport } from '../analytics/learning.js';
 import { importMetricsCsv, retentionCurve } from '../analytics/collect.js';
 import { currentLearning, shownLog } from '../analytics/learning-loop.js';
 import { keepQuestion, ownAnswers, refreshOwn } from '../analytics/own-answers.js';
@@ -243,6 +243,15 @@ export function registerGrowth(router, ctx) {
   router.get('/api/learning/questions', (req, res) => {
     refreshOwn(db);
     ok(res, ownAnswers(db));
+  });
+  // The same answers for the one line on Ideas: a visit there counts no kept question again, so it writes nothing. They take about
+  // a second on a long history, so they are worked out again only when a number, a post (dataMark)
+  // or a question he keeps watching has changed.
+  let worked = null;
+  router.get('/api/learning/worked', (req, res) => {
+    const mark = JSON.stringify([dataMark(db), db.all("SELECT status, variants_json FROM experiments WHERE variable LIKE 'own_%' ORDER BY id")]);
+    if (worked?.mark !== mark) worked = { mark, answers: ownAnswers(db) };
+    ok(res, worked.answers);
   });
   router.post('/api/learning/questions/:key/keep', (req, res, { key }) => ok(res, keepQuestion(db, key), 201));
   router.post('/api/experiments', async (req, res) => ok(res, createExperiment(db, await readJson(req)), 201));

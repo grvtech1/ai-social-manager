@@ -41,9 +41,9 @@ export function unreadList(head, err, act = 'reread') {
 }
 
 /** `busy` = the press is on its way; `say` = a line that replaces the research line for a moment (a press that failed). */
-export function headView({ research = null, busy = false, say = '' } = {}, now = Date.now()) {
+export function headView({ research = null, busy = false, say = '', worked = null } = {}, now = Date.now()) {
   const off = busy || research?.state === 'running';
-  return html`<div class="id-head"><div class="id-title"><h1 class="id-h1">${W.title}</h1><p class="id-research${research?.state === 'failed' ? ' bad' : ''}" role="status">${say || researchLine(research, now)}</p></div>
+  return html`<div class="id-head"><div class="id-title"><h1 class="id-h1">${W.title}</h1><p class="id-research${research?.state === 'failed' ? ' bad' : ''}" role="status">${say || researchLine(research, now)}</p></div>${workedView(worked)}
 <button type="button" class="btn" data-act="research" data-focus="research"${off ? html` aria-busy="true" aria-disabled="true"` : ''}>${W.findStories}</button></div>`;
 }
 
@@ -51,3 +51,6 @@ export function headView({ research = null, busy = false, say = '' } = {}, now =
 export function tabsView(open, counts = {}) {
   return html`<nav class="id-tabs" aria-label="${W.tabsLabel}"><div class="id-tabs-row">${TABS.map((t) => html`<a href="${viewHref(t)}" data-focus="tab:${t}"${t === open ? html` aria-current="page"` : ''}>${W.tabs[t]}${counts[t] > 0 ? html` <span class="id-n">${counts[t]}</span>` : ''}</a>`)}</div></nav>`;
 }
+
+/** What his own numbers hold up (worked.model.js): one quiet line with the way to them, or nothing at all. */
+export const workedView = (line) => (line ? html`<p class="id-worked">${line.text} <a class="link" href="#/learned/ask/${line.key}" data-focus="worked">${W.worked.link}</a></p>` : '');

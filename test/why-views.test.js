@@ -17,6 +17,8 @@ test('who spoke: his face on camera, an avatar, his recorded voice, an AI voice 
   assert.equal(speakerOf({ presenter: { mode: 'none' } }, { tts_provider: 'upload' }), 'voice');
   assert.equal(speakerOf({ presenter: { mode: 'none' } }, { tts_provider: 'indicf5-clone' }), 'ai');
   assert.equal(speakerOf({}, null), 'unknown');
+  assert.equal(speakerOf({ presenter: { mode: 'none' } }, { tts_provider: 'camera' }), 'face', 'a finished camera video brought in as a file: only its voice says so');
+  assert.equal(speakerOf({ presenter: { mode: 'none' } }, { tts_provider: 'none' }), 'unknown', 'nobody speaks');
 });
 
 test('a platform\'s numbers: Instagram watch time in ms read as seconds and as a share of the video; YouTube\'s % viewed', () => {

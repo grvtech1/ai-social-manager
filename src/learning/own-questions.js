@@ -2,6 +2,7 @@
 // app reads by itself from every published video, so he types no name, no variable and no metric. Pure.
 import { localTime } from '../core/util.js';
 import { pickSides } from '../analytics/evidence.js';
+import { speakerOf } from '../analytics/why-views.js';
 import { CLAIM_PER_SIDE } from '../../public/v5/core/claim.js';
 
 const PREFIX = 'own_';
@@ -65,6 +66,17 @@ export const QUESTIONS = Object.freeze({
     sideOf(post) {
       const said = String(post.firstLine ?? '').trim();
       return said ? (/[?？]$/.test(said.match(FIRST_SENTENCE)[0]) ? 'asks' : 'tells') : null;
+    },
+  }),
+  speaker: Object.freeze({
+    key: 'speaker',
+    text: 'Your own camera, or a made voice?',
+    metrics: Object.freeze(['views']), // not the share watched: it falls with the length
+    sides: () => ['face', 'ai'],
+    // Who spoke (why-views.js): a recorded voice, an avatar and a video with no render count on neither side.
+    sideOf(post) {
+      const who = speakerOf({ presenter: { mode: post.presenterMode } }, { tts_provider: post.ttsProvider });
+      return who === 'face' || who === 'ai' ? who : null;
     },
   }),
 });

@@ -112,6 +112,7 @@ export const LEARN = Object.freeze({
       day: 'Posted in the day (5 am to 5 pm)', evening: 'Posted in the evening or at night',
       number: 'Title with a number', plain: 'Title with no number',
       asks: 'First line asks a question', tells: 'First line asks nothing',
+      face: 'Your own camera', ai: 'A made voice',
     }),
     hypothesis: Object.freeze({
       presenter: 'Does your face keep more people in the first 3 seconds than an AI voice alone?',
@@ -158,6 +159,7 @@ export const LEARN = Object.freeze({
     none: 'No question can be asked yet. Each one needs posted videos on both sides, for example some shorter and some longer.',
     q: Object.freeze({
       length: 'Shorter or longer?', time: 'Evening or daytime?', title: 'Does a number in the title help?', opening: 'Does a question in the first line help?',
+      speaker: 'Your own camera, or a made voice?',
     }),
     metric: Object.freeze({
       avg_view_pct: 'How much of a typical video people watched, 3 days after posting',

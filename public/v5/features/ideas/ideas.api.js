@@ -53,4 +53,6 @@ export const createSource = (api, body) => api('POST', '/api/sources', body);
 export const deleteSource = (api, id) => api('DELETE', `/api/sources/${enc(id)}`);
 
 export const loadStrong = (api) => api('GET', '/api/topics/strong');
+/** The answers of his ready questions, for the one line under the tabs. */
+export const loadWorked = (api) => api('GET', '/api/learning/worked');
 export const TOPICS_CAP = 200; // GET /api/topics returns at most this many (src/web/api-content.js)
