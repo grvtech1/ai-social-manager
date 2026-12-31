@@ -2,21 +2,34 @@
 // sure: a word that can also start a real sentence counts when a pause mark, the next of these, or the end of the sentence follows it.
 // The words are read as he said them, in Roman or in Hindi letters.
 
-const ALL = "(?:sab(?:hi)?(?: ka| ko| log)?|doston?|दोस्तों|दोस्तो|आप सब(?: का| को)?)"; // hinglish-ok: words of a greeting
+const ALL = "(?:sab(?:hi)?(?: ?(?:ka|ko)| log)?|doston?|दोस्तों|दोस्तो|आप (?:सब|सभी)(?: का| को)?|सब(?:को| लोग)?|सभी(?: को| का)?)"; // hinglish-ok: words of a greeting
 const YOU = '(?:aap(?:ko| sab ko| sabko| logon ko)?|tumhe|tumko|आपको)'; // hinglish-ok: words of an announcement
 const TELL = '(?:bataunga|bataungi|batane wala hoon|batane wali hoon|dikhaunga|dikhaungi|batayenge|dikhayenge|dekhenge|sikhenge|baat karenge|बताऊंगा|बताऊंगी|दिखाऊंगा|दिखाऊंगी|देखेंगे)'; // hinglish-ok: words of an announcement
+const HI = '(?:hi+|hello|hey|हेलो|हैलो|हाय)'; // hinglish-ok: greetings
+const SMALL = '(?:so|toh?|ok(?:ay)?|alright|तो)'; // what he may say before "guys" // hinglish-ok: small words
+const GUESTS = 'guys|friends|गाइज़|गाइज|गाइस|फ्रेंड्स'; // hinglish-ok: who is greeted
 const end = '(?= |$)';
-const rule = (kind, text, more = {}) => ({ kind, is: new RegExp(`^(?:${text})${end}`, 'iu'), ...more });
+const words = (list) => new Set(list.normalize('NFC').split(' '));
+// After one of these, with no pause between, the greeting word belongs to the sentence: "Doston ke saath ...", "Namaste karna bhi ...".
+const GOES_ON = words('ke ko ne se ka ki kar karna karne karke karo kehna bolna bolne routine message messages wish walk के को ने से का की कर करना करने करके कहना बोलना में'); // hinglish-ok: words that carry a sentence on
+const TO = words('to'); // "welcome to Raju Electronics" is not "welcome, toh ..."
+const rule = (kind, text, more = {}) => ({ kind, is: new RegExp(`^(?:${text})${end}`.normalize('NFC'), 'iu'), ...more });
 
-// sure: it is never the start of anything else. after: only behind another of these.
+// sure: it is never the start of anything else. after: only behind another of these. unless: see GOES_ON.
 const RULES = [
-  rule('greeting', 'namaste|namaskaa?r|salaam|assalam[ou]? ?alaikum|good (?:morning|afternoon|evening)|नमस्ते|नमस्कार', { sure: true }), // hinglish-ok: greetings
-  rule('greeting', `(?:aap (?:sab )?ka )?(?:bahut )?swagat hai(?: aap (?:sab )?ka)?(?: (?:mere|hamare|is) (?:channel|video) (?:par|pe|mein|me))?`, { sure: true }), // hinglish-ok: greetings
+  rule('greeting', 'namaste|namaskaa?r|salaam|assalam[ou]? ?alaikum|good (?:morning|afternoon|evening)|नमस्ते|नमस्कार', { sure: true, unless: GOES_ON }), // hinglish-ok: greetings
+  rule('greeting', `(?:aap(?: sab(?:hi)?)? ?ka )?(?:bahut )?swagat hai(?: aap(?: sab(?:hi)?)? ?ka)?(?: (?:mere|hamare|is) (?:channel|video) (?:par|pe|mein|me))?`, { sure: true }), // hinglish-ok: greetings
+  rule('greeting', `(?:आप(?: (?:सब|सभी))? ?का )?(?:बहुत )?स्वागत है(?: आप(?: (?:सब|सभी))? ?का)?(?: (?:मेरे|हमारे|इस) (?:चैनल|वीडियो) (?:पर|पे|में))?`, { sure: true }), // hinglish-ok: greetings
   rule('greeting', "welcome(?: back)? to (?:my|our|the|this) (?:channel|video|page)", { sure: true }),
-  rule('greeting', "hi+|hello|hey|welcome(?: back)?|what'?s up|हेलो|हैलो|हाय"),
-  rule('greeting', `(?:aap sab )?(?:kaise (?:ho|hain?)|kya haal(?: chaal)?(?: hai| hain)?)(?: aap)?(?: ${ALL})?`), // hinglish-ok: greetings
-  rule('greeting', '(?:toh? )?(?:doston?|दोस्तों|दोस्तो)', { sure: true }), // hinglish-ok: greetings
-  rule('greeting', `guys|friends|everyone|everybody|(?:aap )?${ALL}|ji`, { after: true }), // hinglish-ok: who is greeted
+  rule('greeting', `(?:${SMALL} )?${HI} (?:${GUESTS})`, { sure: true, unless: GOES_ON }),
+  rule('greeting', `(?:${SMALL} )?${HI}|welcome(?: back)?|what'?s up`, { unless: TO }),
+  rule('greeting', `(?:${SMALL} )?(?:guys|गाइज़|गाइज|गाइस)|${SMALL} (?:friends|फ्रेंड्स)`), // hinglish-ok: who is greeted
+  rule('greeting', 'ram ram|sat sri akal|aadaa?b|vanakkam|radhe radhe|jai jinendra|jai (?:shri|shree|sri) (?:ram|krishna|shyam)|राम राम|आदाब|सत श्री अकाल|राधे राधे|जय श्री (?:राम|कृष्ण)'), // hinglish-ok: greetings
+  rule('greeting', `(?:aap (?:sab |log )?)?(?:kaise (?:ho|hain?)|kya haal(?: chaal)?(?: hai| hain)?)(?: aap)?(?: ${ALL})?`), // hinglish-ok: greetings
+  rule('greeting', `(?:आप (?:सब |लोग )?)?(?:कैसे (?:हो|हैं)|क्या हाल(?: चाल)?(?: है| हैं)?)(?: आप)?(?: ${ALL})?`), // hinglish-ok: greetings
+  rule('greeting', '(?:toh? )?(?:doston?|दोस्तों|दोस्तो)', { sure: true, unless: GOES_ON }), // hinglish-ok: greetings
+  rule('greeting', 'ji|जी', { after: true, sure: true }), // hinglish-ok: "Namaste ji"
+  rule('greeting', `${GUESTS}|everyone|everybody|एवरीवन|(?:aap )?${ALL}`, { after: true }), // hinglish-ok: who is greeted
   rule('announcement', '(?:toh? )?(?:aaj ki(?: is)?|is) video (?:mein|me)|आज की(?: इस)? वीडियो में|इस वीडियो में', { sure: true }), // hinglish-ok: announcements
   rule('announcement', "in (?:this|today'?s) video", { sure: true }),
   rule('announcement', `(?:toh? )?(?:aaj|आज) (?:main?|mein|hum|ham|मैं|हम) (?:${YOU} )?${TELL}(?: ki| कि)?`, { sure: true }), // hinglish-ok: announcements
@@ -28,24 +41,30 @@ const RULES = [
 const plain = (word) => word.replace(/[^\p{L}\p{M}\p{N}']/gu, '');
 const PAUSE = /[,!?.।…]["”']?$/;
 
-/** The end of the lead that starts at word `i`: `i` itself when none does. */
-function leadEnd(words, i) {
-  if (i >= words.length) return i;
-  const rest = words.slice(i).map(plain).join(' ');
-  for (const { is, sure, after } of RULES) {
+/** The lead that starts at word `i`, rule by rule: [{ kind, to }], [] when none starts there. */
+function leadFrom(said, i) {
+  if (i >= said.length) return [];
+  const rest = said.slice(i).map(plain).join(' ');
+  for (const { kind, is, sure, after, unless } of RULES) {
     const found = after && i === 0 ? null : rest.match(is);
     if (!found) continue;
     const next = i + found[0].split(' ').length;
-    const to = leadEnd(words, next);
-    if (sure || to > next || next === words.length || PAUSE.test(words[next - 1])) return to;
+    const paused = PAUSE.test(said[next - 1]);
+    if (!paused && unless?.has(plain(said[next] ?? '').toLowerCase())) continue;
+    const more = leadFrom(said, next);
+    if (sure || more.length || next === said.length || paused) return [{ kind, to: next }, ...more];
   }
-  return i;
+  return [];
 }
 
-/** { words: how many words of the start are a greeting or an announcement, kind: what it starts with } for the words of a sentence, or null. */
-export function leadOf(words) {
-  const count = leadEnd(words, 0);
-  if (!count) return null;
-  const text = words.map(plain).join(' ');
-  return { words: count, kind: RULES.find((r) => !r.after && r.is.test(text)).kind };
+/**
+ * For the words of a sentence: { words: how many at the start are a greeting or an announcement, kind: what it starts with, greeting: how many of them
+ * are greeting, up to the first announcement } or null.
+ */
+export function leadOf(list) {
+  const parts = leadFrom(list.map((w) => w.normalize('NFC')), 0);
+  if (!parts.length) return null;
+  const announced = parts.findIndex((p) => p.kind === 'announcement');
+  const greeting = parts[0].kind !== 'greeting' ? 0 : (announced < 0 ? parts.at(-1) : parts[announced - 1]).to;
+  return { words: parts.at(-1).to, kind: parts[0].kind, greeting };
 }
