@@ -123,10 +123,10 @@ export async function mount(view, route) {
   const whenText = () => String(whenView({ choice: st.choice, slotLabel: whenLabel(slot(), { tz: st.data.tz }), planned: slot().planned, after: slot().after, picked: st.picked }));
   const drawWhen = () => { $('#p-when').innerHTML = whenText(); };
   const drawCover = () => {
-    $('#p-cover').innerHTML = String(coverView(coverChoices(st.covers), { step: st.coverStep, error: st.coverError, canMake: Boolean(st.data.renderId), making: st.coverMaking, busy: st.coverBusy, pickId: st.coverPick?.pickId ?? null, canUndo: st.canWrite !== false }));
+    $('#p-cover').innerHTML = String(coverView(coverChoices(st.covers), { step: st.coverStep, error: st.coverError, canMake: Boolean(st.data.renderId && !st.data.gone), making: st.coverMaking, busy: st.coverBusy, pickId: st.coverPick?.pickId ?? null, canUndo: st.canWrite !== false }));
     const undo = $('#p-cover [data-undo]');
     if (undo) undo.disabled = st.coverBusy;
-    drawOptions($('#p-cover-opts'), { renderId: st.data.renderId, latest: latestRun(), line: coverLine(st.data.pkg, st.data.title), making: st.coverMaking });
+    drawOptions($('#p-cover-opts'), { renderId: st.data.gone ? null : st.data.renderId, latest: latestRun(), line: coverLine(st.data.pkg, st.data.title), making: st.coverMaking });
     drawPlan();
   };
   const latestRun = () => st.covers?.runs?.[0] ?? null;
@@ -155,7 +155,7 @@ export async function mount(view, route) {
     root.className = PAGE_CLASS; // read: the loading sentence goes, the page is shown
     $('#p-load').innerHTML = '';
     $('#p-top').innerHTML = String(postTopView({ title: st.data.title, lang: st.data.lang, id, make: st.data.madeFromScript, done: doneSteps({ made: Boolean(st.data.renderId), approved: Boolean(st.data.approvalId) }) }));
-    $('#p-preview').innerHTML = String(previewView({ videoUrl: st.data.videoUrl, posterUrl: st.data.posterUrl, at: openAt }));
+    $('#p-preview').innerHTML = String(previewView({ videoUrl: st.data.videoUrl, posterUrl: st.data.posterUrl, at: openAt, gone: st.data.gone, tz: st.data.tz }));
     drawPosts(); drawPlats(); drawWhen(); drawCover(); drawCaption();
   };
   /** The posts and what hangs on where they stand. */

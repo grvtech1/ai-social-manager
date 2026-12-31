@@ -76,7 +76,8 @@ export function fromDetail({ detail, accounts = null, settings, ops = null, post
       waitingPostIds: Object.freeze(posted.filter((p) => WAITING.includes(p.state)).map((p) => p.id)),
     }),
     states,
-    canExport: exportOffered({ itemState: item.state ?? '', approvalId, renderId: detail?.render?.id ?? null, entries: states }) || manual.length > 0, // Export for a manual upload: also while a platform has no post of its own
+    gone: detail?.filmDeleted?.at ? detail.filmDeleted : null, // he deleted the file: no player, no export
+    canExport: !detail?.filmDeleted && (exportOffered({ itemState: item.state ?? '', approvalId, renderId: detail?.render?.id ?? null, entries: states }) || manual.length > 0), // Export for a manual upload: also while a platform has no post of its own
     manual, // I posted it myself, on a platform with no post of its own
     closed: approvalClosed(item.state ?? '', approvalId),
     pkg: detail?.version?.package ?? null,
