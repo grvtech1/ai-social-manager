@@ -248,6 +248,26 @@ test('save: same input twice returns same IDs', async (t) => {
   assert.equal(r2.replayed, true, 'second save: replayed flag set');
 });
 
+test('save: the same spec again after its film was deleted from the computer is filed anew, not answered with the empty one', async (t) => {
+  ensureDataDirs();
+  const tmpDir = fs.mkdtempSync(path.join(paths.tmp, 'test-gone-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const mp4 = makeTestVideo(tmpDir);
+  const db = freshDb('finished-save-gone');
+  ensureDataDirs();
+  const spec = await makeSpec(mp4);
+  const save = () => runImport(spec, { db, paths, appMods: makeAppMods(), mode: 'save', log: () => {} });
+  const film = (r) => db.get('SELECT video_path AS file FROM renders WHERE id = ?', r.renderId).file;
+
+  const first = await save();
+  fs.unlinkSync(film(first));
+  const again = await save();
+  assert.equal(again.replayed, false);
+  assert.notEqual(again.contentId, first.contentId, 'the old video keeps its own record');
+  assert.equal(fs.existsSync(film(again)), true, 'the film is here again');
+  assert.equal((await save()).renderId, again.renderId, 'a third time finds the one that has its film');
+});
+
 test('save: injected failure after file copy → no rows, no stray files', async (t) => {
   ensureDataDirs();
   const tmpDir = fs.mkdtempSync(path.join(paths.tmp, 'test-fail-'));

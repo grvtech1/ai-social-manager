@@ -125,21 +125,34 @@ test('a newer version that is being made from the render keeps the film', () => 
   assert.equal(exists(made.video), true, 'the unposted new film stays');
 });
 
-test('a film made after what went out is unposted work and stays; an older take of a posted video goes', () => {
+const OTHER_CUT = 'c'.repeat(700); // a film with another picture or sound than the one that was posted
+
+test('only the film that was posted goes: another cut never went out, so it is nowhere else and stays', () => {
   const db = freshDb();
   const p = posted(db);
-  const older = addRender(db, p.id, p.version, { days: 60 });
+  const older = addRender(db, p.id, p.version, { days: 60, film: OTHER_CUT });
   const newer = addRender(db, p.id, addVersion(db, p.id, 2), { days: 1 });
   const [row] = listFilms(db).rows;
-  assert.equal(row.files, 2);
+  assert.deepEqual([row.files, row.bytes], [1, FILM.length], 'the question names the posted film alone');
   press(db, [p]);
-  assert.deepEqual([exists(p.render.video), exists(older.video), exists(newer.video)], [false, false, true]);
+  assert.deepEqual([exists(p.render.video), exists(older.video), exists(newer.video)], [false, true, true]);
+  assert.equal(filmDeletedAt(older.dir, older.video), null);
 });
 
-test('"not yet" counts everything that may go once the hold ends, an older take too, and never unposted work', () => {
+test('an older file that is the posted film itself, bit for bit, goes with it', () => {
+  const db = freshDb();
+  const p = posted(db);
+  const same = addRender(db, p.id, p.version, { days: 60 });
+  assert.equal(listFilms(db).rows[0].files, 2);
+  press(db, [p]);
+  assert.deepEqual([exists(p.render.video), exists(same.video)], [false, false]);
+});
+
+test('"not yet" counts what may go once the hold ends, and never a film that was not posted', () => {
   const db = freshDb();
   const p = posted(db, { days: 2 });
   addRender(db, p.id, p.version, { days: 60 });
+  addRender(db, p.id, p.version, { days: 50, film: OTHER_CUT });
   addRender(db, p.id, addVersion(db, p.id, 2), { days: 0 });
   assert.deepEqual(listFilms(db).later, { count: 1, bytes: FILM.length * 2 });
 });
@@ -155,6 +168,14 @@ test('a folder two videos use: both must qualify, or the film stays and is not o
   assert.equal(listed.reduce((n, r) => n + r.files, 0), 2, 'the shared film is counted once, beside the film of the other');
   press(db, listed);
   assert.equal(exists(p.render.video), false);
+});
+
+test('a film another video names from outside its own folder stays while that video needs it', () => {
+  const db = freshDb();
+  const p = posted(db);
+  const other = posted(db, { post: { state: 'scheduled' } });
+  addRender(db, other.id, other.version, { film: null, videoPath: p.render.video });
+  assert.equal(offered(db, p), false);
 });
 
 test('a new version that reuses the folder and is not posted keeps the film', () => {
