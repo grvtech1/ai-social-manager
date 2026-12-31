@@ -91,5 +91,43 @@
 .vreel:hover { text-decoration: underline; text-underline-offset: 3px; }
 .vreels { margin-top: 14px; }
 
+/* Set aside: a quiet button under the row's action, above the card-wide link, so the card grows no line; its question takes
+   one. A quiet row keeps its one line. */
+.vaside-btn { position: relative; z-index: 2; grid-column: 3; grid-row: 2; justify-self: center; align-self: start; min-height: var(--ctl); padding: 0 6px; border: 0; background: none; font-size: var(--fs-help); font-weight: 700; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.vaside-btn:hover { color: var(--ink); }
+.vc:has(.vaside-btn) .vl { grid-row: 1; align-self: end; }
+.vc.vq:has(.vaside-btn) { grid-template-columns: 44px minmax(0, 1fr) auto auto; }
+.vc.vq:has(.vaside-btn) .vl { grid-row: 1 / span 2; align-self: center; }
+.vc.vq .vaside-btn { grid-column: 4; grid-row: 1 / span 2; align-self: center; }
+@media (max-width: 640px) {
+  .vc .vaside-btn { grid-column: 2 / -1; grid-row: auto; justify-self: end; }
+  .vc:has(.vaside-btn) .vl { grid-row: 2; align-self: center; }
+  .vc.vq:has(.vaside-btn) { grid-template-columns: 44px minmax(0, 1fr) auto; }
+  .vc.vq:has(.vaside-btn) .vl { grid-row: 1 / span 2; }
+  .vc.vq .vaside-btn { grid-column: 2 / -1; grid-row: auto; justify-self: start; min-height: 32px; }
+}
+.vask { position: relative; z-index: 2; grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; font-size: var(--fs-help); }
+.vask span { flex: 1 1 200px; }
+.vask .btn { min-height: 44px; }
+.vold { margin: 0 0 16px; }
+.vold .btn, .vold-acts .btn, .vaside .btn { min-height: 44px; }
+.vold-list { margin: 0 0 20px; }
+.vold-list h2 { font-size: var(--fs-body); font-weight: 900; }
+.vold-list > p { font-size: var(--fs-help); color: var(--muted); }
+.vold-list ul { max-height: 50vh; overflow: auto; margin: 10px 0; list-style: none; }
+.vold-list li { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+.vold-list li b { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-body); }
+.vold-list li span { font-size: var(--fs-help); color: var(--muted); }
+.vold-acts { display: flex; flex-wrap: wrap; gap: 10px; }
+.vsaid { margin: 0 0 12px; font-size: var(--fs-help); font-weight: 700; }
+.vaside { margin: 28px 0 0; border-top: 1px solid var(--line); }
+.vaside summary { display: flex; align-items: center; gap: 12px; min-height: 56px; font-size: 16px; font-weight: 700; cursor: pointer; }
+.vaside summary::before { content: '+'; width: 1ch; font-size: 20px; }
+.vaside[open] summary::before { content: '\2212'; }
+.vaside ul { list-style: none; }
+.vaside li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+.vaside li a { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.vaside li time { font-size: var(--fs-help); color: var(--muted); }
+
 /* The one black button of the page (.btn.y): the first row that waits for him. */
 .vc .vl.btn { margin-right: 4px; } /* it keeps the place of every row's button, only black */

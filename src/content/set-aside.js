@@ -42,22 +42,22 @@ const holds = (mark, item, f) => Boolean(mark) && UNFINISHED.has(item.state) && 
   && mark.versionId === (item.current_version_id ?? null) && !f.busy.has(item.id) && !f.posted.has(item.id) && !(f.file.get(item.id) > mark.at);
 
 /**
- * For each row of the list: setAsideAt (null when not aside) and loose (null for work that is finished or out):
- * { canSetAside, old, planned: 'YYYY-MM-DD' | null, ready, recording }. old = untouched for 30 days and no job,
- * nor a plan date still to come: what "Set aside old ones" offers.
+ * For each row of the list, null for work that is finished or out, else { at, canSetAside, old, planned, ready,
+ * recording }. at: when he set it aside (null: it is not aside). planned: 'YYYY-MM-DD' or null. old: untouched for 30
+ * days, no job and no plan date still to come (what "Set aside old ones" offers).
  */
 export function asideOf(db, items, now = new Date()) {
   const f = factsOf(db);
   const cutoff = new Date(now.getTime() - OLD_DAYS * 86_400_000).toISOString();
   const today = now.toISOString().slice(0, 10);
   return new Map(items.map((item) => {
-    const setAsideAt = holds(f.marks[item.id], item, f) ? f.marks[item.id].at : null;
-    if (!UNFINISHED.has(item.state) || f.posted.has(item.id)) return [item.id, { setAsideAt, loose: null }];
+    if (!UNFINISHED.has(item.state) || f.posted.has(item.id)) return [item.id, null];
+    const at = holds(f.marks[item.id], item, f) ? f.marks[item.id].at : null;
     const planned = later(item.scheduled_at?.slice(0, 10), f.slot.get(item.id));
     const busy = f.busy.has(item.id);
     const touched = later(item.updated_at, f.file.get(item.id), f.version.get(item.id));
-    const old = !busy && !setAsideAt && touched < cutoff && !(planned && planned >= today);
-    return [item.id, { setAsideAt, loose: { canSetAside: !busy, old, planned, ready: f.made.has(item.current_version_id), recording: f.recorded.has(item.id) } }];
+    const old = !busy && !at && touched < cutoff && !(planned && planned >= today);
+    return [item.id, { at, canSetAside: !busy, old, planned, ready: f.made.has(item.current_version_id), recording: f.recorded.has(item.id) }];
   }));
 }
 

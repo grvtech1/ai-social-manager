@@ -13,6 +13,8 @@ import { withJobs } from '../home/side.model.js';
 import { PAGE, videosPage } from './videos.model.js';
 import { errorView, loadingView, looksView, pageView } from './videos.view.js';
 import { paperReels } from '../riso/ways-in.js';
+import { fmt } from '../../strings/en.js';
+import { ASIDE } from '../../strings/en.aside.js';
 
 let left = null; // { tab, shown } he opened a video from: the way back ("My videos" has no tab in its address) shows it again, once
 
@@ -34,15 +36,56 @@ export async function mount(view, route) {
   let reels = new Map(); // the videos that have a paper reel
   let gone = false;
   const draw = createRedraw(slot, document); // writes only a changed page and keeps focus on the same button
+  let ui = Object.freeze({ asking: '', listing: false, awayOpen: false, said: '' }); // "Set aside": what is open and the last thing said
+  let page = null; // the model on screen
+  let sending = false;
 
   function drawPage() {
     const { snapshot, status, error } = appData.store.get();
     if (!snapshot) { draw(String(status === 'error' ? errorView(error ?? '') : loadingView())); return; }
     const { search } = shellState.get();
-    const page = videosPage(withJobs(snapshot.videos, getJobs().snapshot().jobs), { tab, search, shown, workerPaused: isPaused(snapshot) });
+    page = videosPage(withJobs(snapshot.videos, getJobs().snapshot().jobs), { tab, search, shown, workerPaused: isPaused(snapshot), aside: snapshot.aside });
     open = page.tab;
     if (!page.searching) tab = page.tab; // it stays open when new data empties it
-    draw(String(pageView(page, { search, stale: status === 'error', reels })));
+    draw(String(pageView(page, { search, stale: status === 'error', reels, ...ui })));
+  }
+
+  const setUi = (next) => { ui = Object.freeze({ ...ui, ...next }); drawPage(); };
+  const focusOn = (name) => slot.querySelector(`[data-focus="${CSS.escape(name)}"]`)?.focus();
+
+  /** His press on "Set aside" or "Bring back": the videos themselves are not changed. */
+  async function move(path, ids, said) {
+    if (sending || !ids.length) return;
+    sending = true;
+    try {
+      await api('POST', path, { ids });
+      ui = Object.freeze({ ...ui, asking: '', listing: false, said });
+      await appData.load({ force: true });
+    } catch (err) {
+      ui = Object.freeze({ ...ui, said: fmt(ASIDE.failed, { why: String(err?.message ?? err) }) });
+    } finally {
+      sending = false;
+      if (!gone) drawPage();
+    }
+  }
+  const setAside = (ids) => move('/api/set-aside', ids, ASIDE.done);
+
+  function asideClick(target) {
+    const row = target.closest('[data-aside]')?.dataset.aside;
+    if (row) {
+      const stands = page?.groups.flatMap((g) => g.rows).find((r) => r.id === row)?.aside;
+      if (!stands?.length) return setAside([row]);
+      setUi({ asking: row, said: '' });
+      return focusOn(`no-${row}`);
+    }
+    const yes = target.closest('[data-aside-yes]')?.dataset.asideYes;
+    if (yes) return setAside([yes]);
+    if (target.closest('[data-aside-no]')) { const kept = ui.asking; setUi({ asking: '' }); return focusOn(`aside-${kept}`); }
+    if (target.closest('[data-old]')) { setUi({ listing: true, said: '' }); return focusOn('old-no'); }
+    if (target.closest('[data-old-no]')) { setUi({ listing: false }); return focusOn('old'); }
+    if (target.closest('[data-old-yes]')) return setAside(page.old.map((r) => r.id));
+    const back = target.closest('[data-bring]')?.dataset.bring;
+    return back ? move('/api/bring-back', [back], ASIDE.returned) : undefined;
   }
 
   function openTab(key) {
@@ -76,7 +119,9 @@ export async function mount(view, route) {
     if (ev.target.closest('[data-clear]')) { shellState.patch({ search: '' }); focusTab(); }
     if (ev.target.closest('.vc a')) left = { tab: open, shown };
     if (ev.target.closest('[data-retry]')) appData.load({ force: true });
+    asideClick(ev.target);
   });
+  slot.addEventListener('toggle', (ev) => { if (ev.target.matches?.('.vaside')) ui = Object.freeze({ ...ui, awayOpen: ev.target.open }); }, true);
   view.querySelector('[data-drafts]').addEventListener('click', () => {
     shellState.patch({ search: '' }); // a search shows its matches in any tab: the button promises all his drafts
     openTab('drafts');

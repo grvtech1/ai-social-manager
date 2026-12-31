@@ -1,0 +1,67 @@
+// "Set aside" on My videos, page side: the row button, what a row says before it is set aside, the list to look at first,
+// the one place for what is set aside, and the app's shared data leaving those out of every list and number. No browser.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildVideos } from '../public/v2/shared/status-model.js';
+import { createAppData } from '../public/v2/core/store.js';
+import { videosPage } from '../public/v5/features/videos/videos.model.js';
+import { pageView } from '../public/v5/features/videos/videos.view.js';
+
+const aside = (over = {}) => ({ at: null, canSetAside: true, old: false, planned: null, ready: false, recording: false, ...over });
+const item = (id, over = {}) => ({ id, title: `Made-up ${id}`, state: 'scripted', current_version_id: 'v1', updated_at: '2026-10-01T10:00:00.000Z', aside: aside(), ...over });
+const ITEMS = [
+  item('old', { aside: aside({ old: true }) }),
+  item('noted', { aside: aside({ old: true, planned: '2026-11-03', recording: true }) }),
+  item('busy', { aside: aside({ canSetAside: false }) }),
+  item('out', { state: 'published', aside: null }),
+];
+const AWAY = [item('gone', { aside: aside({ at: '2026-12-30T10:00:00.000Z' }) })];
+const page = (opts = {}) => videosPage(buildVideos({ items: ITEMS }), { tab: 'drafts', aside: buildVideos({ items: AWAY }), ...opts });
+const rowsOf = (m) => Object.fromEntries(m.groups.flatMap((g) => g.rows).map((r) => [r.id, r]));
+
+test('a row can be set aside unless the app works on it or it is out; the row knows what stands on the piece', () => {
+  const rows = rowsOf(page());
+  assert.deepEqual(rows.old.aside, []);
+  assert.deepEqual(rows.noted.aside, ['a plan date (3 Nov)', 'your recording']);
+  assert.equal(rows.busy.aside, null);
+  assert.equal(rowsOf(page({ tab: 'posted' })).out.aside, null);
+});
+
+test('the old ones are one button, then a list to look at with what stands on each', () => {
+  const m = page();
+  assert.deepEqual(m.old.map((r) => r.id).sort(), ['noted', 'old']);
+  const closed = String(pageView(m));
+  assert.match(closed, /data-old data-focus="old">Set aside 2 old ones</);
+  assert.doesNotMatch(closed, /data-old-yes/);
+  const open = String(pageView(m, { listing: true }));
+  assert.match(open, /Has a plan date \(3 Nov\) and your recording\./);
+  assert.match(open, />Set aside these 2</);
+  assert.equal(page({ search: 'noted' }).old.length, 0, 'not offered while he searches');
+});
+
+test('a row with something standing on it says so and asks, on the row', () => {
+  const out = String(pageView(page(), { asking: 'noted' }));
+  assert.match(out, /This one has a plan date \(3 Nov\) and your recording\. Set it aside\?/);
+  assert.match(out, /data-aside-yes="noted"/);
+  assert.match(out, /data-aside="old"/);
+});
+
+test('what is set aside has one closed place, with a way back', () => {
+  const m = page();
+  assert.equal(m.total, 4, 'not counted with the rest');
+  const out = String(pageView(m));
+  assert.match(out, /<details class="vaside"><summary>Set aside \(1\)<\/summary>/);
+  assert.match(out, /data-bring="gone"/);
+  const all = String(pageView(videosPage([], { aside: buildVideos({ items: AWAY }) })));
+  assert.match(all, /Every video is set aside\./);
+  assert.match(all, /data-bring="gone"/);
+});
+
+test('the app\'s shared data keeps what is set aside out of the videos, and keeps it for that one place', async () => {
+  const answers = { '/api/overview': {}, '/api/content': [...ITEMS, ...AWAY], '/api/posts?covers=0': [] };
+  const data = createAppData({ api: async (method, url) => answers[url] ?? [], fetchJobs: async () => [], badges: {}, win: null });
+  await data.load();
+  const { snapshot } = data.store.get();
+  assert.deepEqual(snapshot.videos.map((v) => v.id), ['old', 'noted', 'busy', 'out']);
+  assert.deepEqual(snapshot.aside.map((v) => v.id), ['gone']);
+});

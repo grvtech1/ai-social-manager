@@ -22,6 +22,7 @@ function piece(db, { state = 'scripted', at = LONG_AGO, scheduledAt = null, vers
 const rowOf = (db, id) => db.get('SELECT * FROM content_items WHERE id = ?', id);
 const listed = (db) => db.all("SELECT * FROM content_items WHERE state != 'cancelled'");
 const of = (db, id) => asideOf(db, listed(db), NOW).get(id);
+const at = (db, id) => of(db, id)?.at ?? null;
 const file = (db, contentId, kind, at = nowIso()) => db.run("INSERT INTO assets (id, kind, path, origin, usage_rights, content_id, created_at) VALUES (?, ?, 'x', 'user_upload', 'owned', ?, ?)", newId('ast'), kind, contentId, at);
 const job = (db, contentId, status) => db.run("INSERT INTO jobs (id, type, status, payload_json, run_after, created_at, updated_at) VALUES (?, 'content.render', ?, ?, ?, ?, ?)", newId('job'), status, JSON.stringify({ contentId }), nowIso(), nowIso(), nowIso());
 
@@ -30,12 +31,12 @@ test('set aside and brought back: the piece itself is never changed', () => {
   const id = piece(db, { scheduledAt: '2026-10-05T09:00:00.000Z' });
   file(db, id, 'take_video', LONG_AGO);
   const before = rowOf(db, id);
-  assert.equal(of(db, id).setAsideAt, null, 'nothing is aside without his press');
+  assert.equal(at(db, id), null, 'nothing is aside without his press');
   setAside(db, [id]);
-  assert.ok(of(db, id).setAsideAt);
+  assert.ok(at(db, id));
   assert.deepEqual(rowOf(db, id), before);
   bringBack(db, [id]);
-  assert.equal(of(db, id).setAsideAt, null);
+  assert.equal(at(db, id), null);
   assert.deepEqual(rowOf(db, id), before);
   assert.equal(db.get('SELECT COUNT(*) AS n FROM assets WHERE content_id = ?', id).n, 1);
 });
@@ -49,8 +50,8 @@ test('it comes back by itself the moment anything happens to it', () => {
   db.run("UPDATE content_items SET state = 'review_required' WHERE id = ?", moved);
   file(db, recorded, 'audio_narration', '2099-01-01T00:00:00.000Z');
   db.run('UPDATE content_items SET updated_at = ? WHERE id = ?', nowIso(), still); // a background touch alone is not activity
-  for (const id of [running, edited, moved, recorded]) assert.equal(of(db, id).setAsideAt, null, id);
-  assert.ok(of(db, still).setAsideAt);
+  for (const id of [running, edited, moved, recorded]) assert.equal(at(db, id), null, id);
+  assert.ok(at(db, still));
 });
 
 test('refused, all or none: a running job, a posted or a published piece, an unknown id, an empty list', () => {
@@ -59,13 +60,13 @@ test('refused, all or none: a running job, a posted or a published piece, an unk
   job(db, busy, 'running');
   db.run("INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, created_at, updated_at) VALUES ('p1', ?, 'youtube', 'v1', 'a', 'scheduled', 'auto', ?, ?)", posted, nowIso(), nowIso());
   assert.throws(() => setAside(db, [fine, busy]), (e) => e.code === 'conflict');
-  assert.equal(of(db, fine).setAsideAt, null);
+  assert.equal(at(db, fine), null);
   assert.throws(() => setAside(db, [out]), (e) => e.code === 'conflict');
   assert.throws(() => setAside(db, [posted]), (e) => e.code === 'conflict');
   assert.throws(() => setAside(db, ['cnt_nope']), (e) => e.code === 'not_found');
   assert.throws(() => setAside(db, []), (e) => e.code === 'validation_failed');
-  assert.equal(of(db, out).loose, null);
-  assert.equal(of(db, posted).loose, null);
+  assert.equal(of(db, out), null);
+  assert.equal(of(db, posted), null);
 });
 
 test('what stands on a piece is said, and only untouched pieces with nothing ahead are "old"', () => {
@@ -79,12 +80,12 @@ test('what stands on a piece is said, and only untouched pieces with nothing ahe
   file(db, newFile, 'take_video', '2026-12-29T10:00:00.000Z');
   const ready = piece(db, { state: 'review_required', version: 'vr' });
   db.run("INSERT INTO renders (id, content_id, version_id, status, created_at) VALUES ('r1', ?, 'vr', 'succeeded', ?)", ready, LONG_AGO);
-  assert.deepEqual(of(db, plain).loose, { canSetAside: true, old: true, planned: null, ready: false, recording: false });
-  assert.deepEqual(of(db, planned).loose, { canSetAside: true, old: false, planned: '2027-01-09', ready: false, recording: false });
-  assert.deepEqual([of(db, slotted).loose.old, of(db, slotted).loose.planned], [true, '2026-11-03']);
-  assert.equal(of(db, fresh).loose.old, false);
-  assert.deepEqual([of(db, newFile).loose.old, of(db, newFile).loose.recording], [false, true]);
-  assert.equal(of(db, ready).loose.ready, true);
+  assert.deepEqual(of(db, plain), { at: null, canSetAside: true, old: true, planned: null, ready: false, recording: false });
+  assert.deepEqual(of(db, planned), { at: null, canSetAside: true, old: false, planned: '2027-01-09', ready: false, recording: false });
+  assert.deepEqual([of(db, slotted).old, of(db, slotted).planned], [true, '2026-11-03']);
+  assert.equal(of(db, fresh).old, false);
+  assert.deepEqual([of(db, newFile).old, of(db, newFile).recording], [false, true]);
+  assert.equal(of(db, ready).ready, true);
 });
 
 // ── the routes ───────────────────────────────────────────────────────────────
@@ -116,7 +117,7 @@ test('the routes: his press sets aside and brings back; the list says which; an 
   assert.equal((await call('POST', '/api/set-aside', { ids: [old] })).status, 200);
   const list = (await call('GET', '/api/content')).data;
   const found = list.find((v) => v.id === old);
-  assert.ok(found?.setAsideAt, 'still there to bring back');
+  assert.ok(found?.aside.at, 'still there to bring back');
   assert.equal(list.length, 201);
   assert.equal((await call('POST', '/api/bring-back', { ids: [old] })).status, 200);
   assert.equal((await call('GET', '/api/content')).data.some((v) => v.id === old), false, 'back in its own place, past the limit');

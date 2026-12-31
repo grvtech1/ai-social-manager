@@ -111,6 +111,6 @@ export function listExtras(db, items, dataDir) {
   const stills = takeStills(db, items.filter((i) => !covers.get(i.id)).map((i) => i.id));
   return items.map((i) => {
     const render = renders.get(i.current_version_id) ?? null;
-    return { ...i, ...aside.get(i.id), coverUrl: covers.get(i.id), frameUrl: stills.get(i.id) ?? null, renderedAt: render?.created_at ?? null, topic: topics.get(i.topic_id) ?? null, approvalId: approvals.get(i.id) ?? null, editable: editable.has(i.current_version_id), fromRecording: editable.get(i.current_version_id) === true, cloudRender: cloud.get(i.id) ?? null, planWaits: waiting.has(i.current_version_id), editWaits: edits.has(i.id), soundWaits: edits.get(i.id) === 'sound', noWords: missing.get(i.id) ?? null, hears: heard.get(i.id)?.hears ?? null, hearsBeside: heard.get(i.id)?.beside ?? null };
+    return { ...i, aside: aside.get(i.id), coverUrl: covers.get(i.id), frameUrl: stills.get(i.id) ?? null, renderedAt: render?.created_at ?? null, topic: topics.get(i.topic_id) ?? null, approvalId: approvals.get(i.id) ?? null, editable: editable.has(i.current_version_id), fromRecording: editable.get(i.current_version_id) === true, cloudRender: cloud.get(i.id) ?? null, planWaits: waiting.has(i.current_version_id), editWaits: edits.has(i.id), soundWaits: edits.get(i.id) === 'sound', noWords: missing.get(i.id) ?? null, hears: heard.get(i.id)?.hears ?? null, hearsBeside: heard.get(i.id)?.beside ?? null };
   });
 }
