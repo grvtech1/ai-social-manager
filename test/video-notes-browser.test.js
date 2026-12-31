@@ -21,7 +21,8 @@ import { canonicalJson, newId, nowIso, sha256, sha256File } from '../src/core/ut
 import { runQc } from '../src/qc/run.js';
 import { runImport } from '../src/riso/file/import-finished.js';
 
-const [HIS, TALL, PHONE, SMALL_PHONE] = [[1280, 580], [1440, 900], [390, 844], [360, 740]];
+const [HIS, TALL, PHONE] = [[1280, 580], [1440, 900], [390, 844]];
+const OTHER_PHONES = [[360, 740], [360, 800], [375, 812], [412, 915], [600, 900]];
 const SCENE_S = 10;
 const LINES = ['Open the settings page. Press the blue button.', 'Type a made up name. Then press save.', 'That is the whole trick. Follow for more.'];
 const NOTE = Object.freeze({ late: 'Show the save button bigger here', early: 'The first title is too small', mid: 'Say the name slower', end: 'Let the last card stay longer' });
@@ -124,7 +125,7 @@ test('steps 1 to 5: note, list, brief, the video comes back, Fixed or Still ther
 
   /** The button stands beside the video, which is as large as without it (so its own full-screen button stays), whatever the button says. */
   const beside = async (words) => {
-    for (const wh of [HIS, PHONE, SMALL_PHONE]) {
+    for (const wh of [HIS, PHONE, ...OTHER_PHONES]) {
       await size(wh);
       assert.equal(await textOf(page, '[data-vn-new]'), words);
       const [film, button, paper, alone] = await page.evalJs(`(() => {
