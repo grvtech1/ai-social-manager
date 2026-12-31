@@ -68,6 +68,17 @@ test('sources that are down do not end the run while others may answer', async (
   assert.equal(some.asked.filter((url) => many.includes(url)).length, 12);
 });
 
+test('an address that answers with something unusable is a connection: the other sources are still asked', async (t) => {
+  const many = Array.from({ length: 8 }, (_, i) => `https://93.184.216.34/feed${i}.xml`);
+  const world8 = world(t, { sources: many, readable: [many[7]] });
+  t.mock.method(transport, 'get', async (url) => {
+    world8.asked.push(String(url));
+    return String(url) === many[7] ? rss() : new Response(null, { status: 302 }) /* a redirect to nowhere */;
+  });
+  await runResearch(world8);
+  assert.equal(world8.asked.filter((url) => many.includes(url)).length, 8);
+});
+
 test('with no source read nothing later runs: no Hacker News, no AI', async (t) => {
   const { db, settings, readable, asked } = world(t, { readable: [...FEEDS] });
   await runResearch({ db, settings }); // a story is there, and no AI line has been tried for it (the AI is off here)

@@ -368,6 +368,7 @@ export async function runResearch({ db, secrets = null, settings, log = () => {}
         db.run('UPDATE sources SET last_fetched_at = ?, last_status = ? WHERE id = ?', nowIso(), `error: ${err.message}`.slice(0, 200), source.id);
         stats.failedSources.push({ name: source.name, error: err.message });
         log(`source failed: ${source.name}: ${err.message}`, null, 'warn');
+        answered ||= !['fetch_failed', 'offline'].includes(err.code); // a page too large or a wrong redirect is an answer too
         if (!answered && stats.failedSources.length >= NO_CONNECTION_AFTER) break;
         continue;
       }
