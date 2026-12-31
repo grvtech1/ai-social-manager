@@ -15,6 +15,7 @@ import { recordPick } from '../ai-picks/store.js';
 import { COVER_ID, KNOWN_LOOKS, RUN_NAME, defaultRunners, listCoverRuns, makeCovers, newRunDir, redrawCovers } from './covers.js';
 import { ffmpeg } from './ffmpeg.js';
 import { lookFilter } from './look.js';
+import { filmDeletedAt, filmDeletedLine } from './film-gone.js';
 
 const TAKE_KINDS = Object.freeze({ camera: 'presenter_video', avatar: 'avatar_video' });
 const TAKE_TYPES = /\.(mp4|mov|m4v|webm|mkv)$/i;
@@ -123,6 +124,8 @@ export function sourceForCover(db, render) {
   // Full-AI video: use the render's own video path.
   // Pinned to render.dir (not just paths.media) to prevent path-traversal via a tampered render row.
   // Also requires a video extension: cover frames can only come from a video file.
+  const gone = filmDeletedAt(render);
+  if (gone) throw conflict(filmDeletedLine(gone));
   const videoPath = realFileIn(render.dir, render.video_path);
   if (!videoPath || !TAKE_TYPES.test(videoPath)) throw conflict('The render video is missing or is not a video file; render again before making covers.', 'Render the video first.');
   return { take: videoPath, name: path.basename(videoPath), avatar: false, fullAi: true };

@@ -19,6 +19,7 @@ import { AppError, conflict, notFound } from '../core/errors.js';
 import { currentVersion, latestRender } from '../content/store.js';
 import { nowIso, parseJson } from '../core/util.js';
 import { ok, readJson } from './http.js';
+import { filmDeletedAt, filmDeletedLine } from '../media/film-gone.js';
 
 const MAX_SCENE_IDS = 40;
 
@@ -73,6 +74,8 @@ export function enqueueFbVersion(db, contentId, sceneIds = null) {
     );
   }
 
+  const gone = filmDeletedAt(render);
+  if (gone) throw conflict(filmDeletedLine(gone));
   const durationS = Number(render.duration_s);
   if (durationS <= REEL_MAX_SECONDS) {
     throw conflict(

@@ -68,6 +68,7 @@ import { registerEditorResources } from './web/api-editor-resources.js';
 import { registerEditorWindow } from './web/api-editor-window.js';
 import { registerEditorPlan } from './web/api-editor-plan.js';
 import { registerSeen } from './web/api-seen.js';
+import { registerFilms } from './web/api-films.js';
 import { registerSaidFacts } from './web/api-said-facts.js';
 import { registerEditorPropose } from './web/api-editor-propose.js';
 import { registerEditorPacing } from './web/api-editor-pacing.js';
@@ -273,6 +274,7 @@ async function main() {
   registerWaveform(router, ctx);
   registerScreenRecord(router, ctx);
   registerFiles(router, ctx);
+  registerFilms(router, ctx);
   registerScreen(router, ctx);
   registerAiHealth(router, ctx);
   const preflightChecks = registerPreflight(router, ctx);

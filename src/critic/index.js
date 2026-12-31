@@ -14,6 +14,7 @@ import { visualChangeEvents, staticStretches, firstChange, movingWindowsOf } fro
 import { coverEyes } from './cover.js';
 import { storyFindings } from './story.js';
 import { captionGaps } from './captions.js';
+import { filmDeletedAt, filmDeletedLine } from '../media/film-gone.js';
 
 /** The render's voice alone at 16 kHz (render.js keeps it for the critic: the finished sound has effects in it). */
 export const VOICE_FILE = 'voice_16k.flac';
@@ -50,7 +51,10 @@ const list = (items, f, max = 5) => `${items.slice(0, max).map(f).join('; ')}${i
  */
 export async function criticChecks({ render, timings = {}, story = null, config = criticConfig(), tools = {}, log = () => {} }) {
   const file = render?.video_path;
-  if (!file || !fs.existsSync(file)) return [check('critic.loudness', 'manual', 'The finished video file is missing, so the critic could not check it.', 'Render again, then run the checks again.')];
+  if (!file || !fs.existsSync(file)) {
+    const gone = filmDeletedAt(render);
+    return [check('critic.loudness', 'manual', gone ? filmDeletedLine(gone) : 'The finished video file is missing, so the critic could not check it.', 'Render again, then run the checks again.')];
+  }
   const t = { levels, decodePcm, greyFrames, coverEyes, ...tools };
   const out = [
     await guard('critic.loudness', () => loudnessCheck(file, config.loudness, t)),

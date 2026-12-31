@@ -29,6 +29,12 @@ export function filmDeletedAt(render) {
   return typeof at === 'string' && !Number.isNaN(Date.parse(at)) ? at : null;
 }
 
+/** What a screen is told about a deleted film: the day and where to watch the video; null while there is nothing to say. */
+export function filmGone(db, contentId, render) {
+  const at = filmDeletedAt(render);
+  return at ? { at, links: watchLinks(db.all('SELECT platform, state, remote_url, remote_id FROM posts WHERE content_id = ?', contentId)) } : null;
+}
+
 const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
 /** The one sentence a refusal or a check says about such a film. */
