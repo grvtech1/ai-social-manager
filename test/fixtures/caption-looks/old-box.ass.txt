@@ -1,0 +1,188 @@
+== usual
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Caption,Inter ExtraBold,76,&H00FFFFFF,&H003FD2FF,&H00000000,&H64000000,0,0,0,0,100,100,1,0,1,7,3,2,72,150,470,1
+Style: WordBox,Inter ExtraBold,76,&H00FFFFFF,&H00FFFFFF,&H33000000,&H00000000,0,0,0,0,100,100,1,0,3,10,0,2,72,150,470,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.20,0:00:00.60,Caption,,0,0,0,,{\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}AI{\r} ne {\c&H00EED322}police{\c&H00FFFFFF}
+Dialogue: 0,0:00:00.60,0:00:01.00,Caption,,0,0,0,,AI {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}ne{\r} {\c&H00EED322}police{\c&H00FFFFFF}
+Dialogue: 0,0:00:01.00,0:00:01.40,Caption,,0,0,0,,AI ne {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}police{\r}
+Dialogue: 0,0:00:01.40,0:00:01.80,Caption,,0,0,0,,{\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}₹500{\r} ka fine
+Dialogue: 0,0:00:01.80,0:00:02.20,Caption,,0,0,0,,{\c&H00EED322}₹500{\c&H00FFFFFF} {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}ka{\r} fine
+Dialogue: 0,0:00:02.20,0:00:02.60,Caption,,0,0,0,,{\c&H00EED322}₹500{\c&H00FFFFFF} ka {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}fine{\r}
+Dialogue: 0,0:00:02.60,0:00:03.53,Caption,,0,0,0,,{\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}Theek{\r} hai
+Dialogue: 0,0:00:03.53,0:00:04.20,Caption,,0,0,0,,Theek {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}hai{\r}
+Dialogue: 0,0:00:04.20,0:00:04.50,Caption,,0,0,0,,{\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}paise{\r} wapas kaise\Nmilenge dekho abhi
+Dialogue: 0,0:00:04.50,0:00:04.80,Caption,,0,0,0,,{\c&H00EED322}paise{\c&H00FFFFFF} {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}wapas{\r} kaise\Nmilenge dekho abhi
+Dialogue: 0,0:00:04.80,0:00:05.10,Caption,,0,0,0,,{\c&H00EED322}paise{\c&H00FFFFFF} wapas {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}kaise{\r}\Nmilenge dekho abhi
+Dialogue: 0,0:00:05.10,0:00:05.40,Caption,,0,0,0,,{\c&H00EED322}paise{\c&H00FFFFFF} wapas kaise\N{\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}milenge{\r} dekho abhi
+Dialogue: 0,0:00:05.40,0:00:05.70,Caption,,0,0,0,,{\c&H00EED322}paise{\c&H00FFFFFF} wapas kaise\Nmilenge {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}dekho{\r} abhi
+Dialogue: 0,0:00:05.70,0:00:06.00,Caption,,0,0,0,,{\c&H00EED322}paise{\c&H00FFFFFF} wapas kaise\Nmilenge dekho {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}abhi{\r}
+Dialogue: 0,0:00:06.00,0:00:06.50,Caption,,0,0,0,,Ruko
+== face
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Caption,Inter ExtraBold,76,&H00FFFFFF,&H003FD2FF,&H00000000,&H64000000,0,0,0,0,100,100,1,0,1,7,3,2,72,150,470,1
+Style: WordBox,Inter ExtraBold,76,&H00FFFFFF,&H00FFFFFF,&H33000000,&H00000000,0,0,0,0,100,100,1,0,3,10,0,2,72,150,470,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.20,0:00:00.60,Caption,,0,0,470,,{\fs53}{\rWordBox\fs53\fscx108\fscy108\t(0,80,\fscx100\fscy100)}AI{\r}{\fs53} ne {\c&H00EED322}police{\c&H00FFFFFF}
+Dialogue: 0,0:00:00.60,0:00:01.00,Caption,,0,0,470,,{\fs53}AI {\rWordBox\fs53\fscx108\fscy108\t(0,80,\fscx100\fscy100)}ne{\r}{\fs53} {\c&H00EED322}police{\c&H00FFFFFF}
+Dialogue: 0,0:00:01.00,0:00:01.40,Caption,,0,0,470,,{\fs53}AI ne {\rWordBox\fs53\fscx108\fscy108\t(0,80,\fscx100\fscy100)}police{\r}{\fs53}
+Dialogue: 0,0:00:01.40,0:00:01.80,Caption,,0,0,470,,{\fs53}{\rWordBox\fs53\fscx108\fscy108\t(0,80,\fscx100\fscy100)}₹500{\r}{\fs53} ka fine
+Dialogue: 0,0:00:01.80,0:00:02.20,Caption,,0,0,470,,{\fs53}{\c&H00EED322}₹500{\c&H00FFFFFF} {\rWordBox\fs53\fscx108\fscy108\t(0,80,\fscx100\fscy100)}ka{\r}{\fs53} fine
+Dialogue: 0,0:00:02.20,0:00:02.60,Caption,,0,0,470,,{\fs53}{\c&H00EED322}₹500{\c&H00FFFFFF} ka {\rWordBox\fs53\fscx108\fscy108\t(0,80,\fscx100\fscy100)}fine{\r}{\fs53}
+Dialogue: 0,0:00:02.60,0:00:03.53,Caption,,0,0,470,,{\fs53}{\rWordBox\fs53\fscx108\fscy108\t(0,80,\fscx100\fscy100)}Theek{\r}{\fs53} hai
+Dialogue: 0,0:00:03.53,0:00:04.20,Caption,,0,0,470,,{\fs53}Theek {\rWordBox\fs53\fscx108\fscy108\t(0,80,\fscx100\fscy100)}hai{\r}{\fs53}
+Dialogue: 0,0:00:04.20,0:00:04.50,Caption,,0,0,1528,,{\an2\pos(501,392)}{\fs55}{\rWordBox\fs55\fscx108\fscy108\t(0,80,\fscx100\fscy100)}paise{\r}{\fs55} wapas kaise\Nmilenge dekho abhi
+Dialogue: 0,0:00:04.50,0:00:04.80,Caption,,0,0,1528,,{\an2\pos(501,392)}{\fs55}{\c&H00EED322}paise{\c&H00FFFFFF} {\rWordBox\fs55\fscx108\fscy108\t(0,80,\fscx100\fscy100)}wapas{\r}{\fs55} kaise\Nmilenge dekho abhi
+Dialogue: 0,0:00:04.80,0:00:05.10,Caption,,0,0,1528,,{\an2\pos(501,392)}{\fs55}{\c&H00EED322}paise{\c&H00FFFFFF} wapas {\rWordBox\fs55\fscx108\fscy108\t(0,80,\fscx100\fscy100)}kaise{\r}{\fs55}\Nmilenge dekho abhi
+Dialogue: 0,0:00:05.10,0:00:05.40,Caption,,0,0,1528,,{\an2\pos(501,392)}{\fs55}{\c&H00EED322}paise{\c&H00FFFFFF} wapas kaise\N{\rWordBox\fs55\fscx108\fscy108\t(0,80,\fscx100\fscy100)}milenge{\r}{\fs55} dekho abhi
+Dialogue: 0,0:00:05.40,0:00:05.70,Caption,,0,0,1528,,{\an2\pos(501,392)}{\fs55}{\c&H00EED322}paise{\c&H00FFFFFF} wapas kaise\Nmilenge {\rWordBox\fs55\fscx108\fscy108\t(0,80,\fscx100\fscy100)}dekho{\r}{\fs55} abhi
+Dialogue: 0,0:00:05.70,0:00:06.00,Caption,,0,0,1528,,{\an2\pos(501,392)}{\fs55}{\c&H00EED322}paise{\c&H00FFFFFF} wapas kaise\Nmilenge dekho {\rWordBox\fs55\fscx108\fscy108\t(0,80,\fscx100\fscy100)}abhi{\r}{\fs55}
+Dialogue: 0,0:00:06.00,0:00:06.50,Caption,,0,0,470,,{\fs53}Ruko
+== seam
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Caption,Inter ExtraBold,76,&H00FFFFFF,&H003FD2FF,&H00000000,&H64000000,0,0,0,0,100,100,1,0,1,7,3,2,72,150,470,1
+Style: WordBox,Inter ExtraBold,76,&H00FFFFFF,&H00FFFFFF,&H33000000,&H00000000,0,0,0,0,100,100,1,0,3,10,0,2,72,150,470,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.20,0:00:00.60,Caption,,0,0,900,,{\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}AI{\r} ne {\c&H00EED322}police{\c&H00FFFFFF}
+Dialogue: 0,0:00:00.60,0:00:01.00,Caption,,0,0,900,,AI {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}ne{\r} {\c&H00EED322}police{\c&H00FFFFFF}
+Dialogue: 0,0:00:01.00,0:00:01.40,Caption,,0,0,900,,AI ne {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}police{\r}
+Dialogue: 0,0:00:01.40,0:00:01.80,Caption,,0,0,900,,{\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}₹500{\r} ka fine
+Dialogue: 0,0:00:01.80,0:00:02.20,Caption,,0,0,900,,{\c&H00EED322}₹500{\c&H00FFFFFF} {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}ka{\r} fine
+Dialogue: 0,0:00:02.20,0:00:02.60,Caption,,0,0,900,,{\c&H00EED322}₹500{\c&H00FFFFFF} ka {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}fine{\r}
+Dialogue: 0,0:00:02.60,0:00:03.53,Caption,,0,0,900,,{\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}Theek{\r} hai
+Dialogue: 0,0:00:03.53,0:00:04.20,Caption,,0,0,900,,Theek {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}hai{\r}
+Dialogue: 0,0:00:04.20,0:00:04.50,Caption,,0,0,900,,{\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}paise{\r} wapas kaise\Nmilenge dekho abhi
+Dialogue: 0,0:00:04.50,0:00:04.80,Caption,,0,0,900,,{\c&H00EED322}paise{\c&H00FFFFFF} {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}wapas{\r} kaise\Nmilenge dekho abhi
+Dialogue: 0,0:00:04.80,0:00:05.10,Caption,,0,0,900,,{\c&H00EED322}paise{\c&H00FFFFFF} wapas {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}kaise{\r}\Nmilenge dekho abhi
+Dialogue: 0,0:00:05.10,0:00:05.40,Caption,,0,0,900,,{\c&H00EED322}paise{\c&H00FFFFFF} wapas kaise\N{\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}milenge{\r} dekho abhi
+Dialogue: 0,0:00:05.40,0:00:05.70,Caption,,0,0,900,,{\c&H00EED322}paise{\c&H00FFFFFF} wapas kaise\Nmilenge {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}dekho{\r} abhi
+Dialogue: 0,0:00:05.70,0:00:06.00,Caption,,0,0,900,,{\c&H00EED322}paise{\c&H00FFFFFF} wapas kaise\Nmilenge dekho {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}abhi{\r}
+Dialogue: 0,0:00:06.00,0:00:06.50,Caption,,0,0,900,,Ruko
+== moved
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Caption,Inter ExtraBold,91,&H00FFFFFF,&H003FD2FF,&H00000000,&H64000000,0,0,0,0,100,100,1,0,1,7,3,2,72,150,470,1
+Style: WordBox,Inter ExtraBold,91,&H00FFFFFF,&H00FFFFFF,&H33000000,&H00000000,0,0,0,0,100,100,1,0,3,10,0,2,72,150,470,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.20,0:00:00.60,Caption,,0,0,768,,{\an2\pos(432,1152)}{\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}AI{\r} ne {\c&H00EED322}police{\c&H00FFFFFF}
+Dialogue: 0,0:00:00.60,0:00:01.00,Caption,,0,0,768,,{\an2\pos(432,1152)}AI {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}ne{\r} {\c&H00EED322}police{\c&H00FFFFFF}
+Dialogue: 0,0:00:01.00,0:00:01.40,Caption,,0,0,768,,{\an2\pos(432,1152)}AI ne {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}police{\r}
+Dialogue: 0,0:00:01.40,0:00:01.80,Caption,,0,0,768,,{\an2\pos(432,1152)}{\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}₹500{\r} ka fine
+Dialogue: 0,0:00:01.80,0:00:02.20,Caption,,0,0,768,,{\an2\pos(432,1152)}{\c&H00EED322}₹500{\c&H00FFFFFF} {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}ka{\r} fine
+Dialogue: 0,0:00:02.20,0:00:02.60,Caption,,0,0,768,,{\an2\pos(432,1152)}{\c&H00EED322}₹500{\c&H00FFFFFF} ka {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}fine{\r}
+Dialogue: 0,0:00:02.60,0:00:03.53,Caption,,0,0,768,,{\an2\pos(432,1152)}{\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}Theek{\r} hai
+Dialogue: 0,0:00:03.53,0:00:04.20,Caption,,0,0,768,,{\an2\pos(432,1152)}Theek {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}hai{\r}
+Dialogue: 0,0:00:04.20,0:00:04.54,Caption,,0,0,768,,{\an2\pos(499.3,1152)}{\fs84}{\rWordBox\fs84\fscx108\fscy108\t(0,80,\fscx100\fscy100)}paise{\r}{\fs84} wapas kaise\Nmilenge dekho
+Dialogue: 0,0:00:04.54,0:00:04.88,Caption,,0,0,768,,{\an2\pos(499.3,1152)}{\fs84}{\c&H00EED322}paise{\c&H00FFFFFF} {\rWordBox\fs84\fscx108\fscy108\t(0,80,\fscx100\fscy100)}wapas{\r}{\fs84} kaise\Nmilenge dekho
+Dialogue: 0,0:00:04.88,0:00:05.22,Caption,,0,0,768,,{\an2\pos(499.3,1152)}{\fs84}{\c&H00EED322}paise{\c&H00FFFFFF} wapas {\rWordBox\fs84\fscx108\fscy108\t(0,80,\fscx100\fscy100)}kaise{\r}{\fs84}\Nmilenge dekho
+Dialogue: 0,0:00:05.22,0:00:05.66,Caption,,0,0,768,,{\an2\pos(499.3,1152)}{\fs84}{\c&H00EED322}paise{\c&H00FFFFFF} wapas kaise\N{\rWordBox\fs84\fscx108\fscy108\t(0,80,\fscx100\fscy100)}milenge{\r}{\fs84} dekho
+Dialogue: 0,0:00:05.66,0:00:06.00,Caption,,0,0,768,,{\an2\pos(499.3,1152)}{\fs84}{\c&H00EED322}paise{\c&H00FFFFFF} wapas kaise\Nmilenge {\rWordBox\fs84\fscx108\fscy108\t(0,80,\fscx100\fscy100)}dekho{\r}{\fs84}
+Dialogue: 0,0:00:06.00,0:00:06.50,Caption,,0,0,768,,{\an2\pos(432,1152)}Ruko
+== big
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Caption,Inter ExtraBold,91,&H00FFFFFF,&H003FD2FF,&H00000000,&H64000000,0,0,0,0,100,100,1,0,1,7,3,2,72,150,470,1
+Style: WordBox,Inter ExtraBold,91,&H00FFFFFF,&H00FFFFFF,&H33000000,&H00000000,0,0,0,0,100,100,1,0,3,10,0,2,72,150,470,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.20,0:00:00.60,Caption,,0,0,0,,{\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}AI{\r} ne {\c&H00EED322}police{\c&H00FFFFFF}
+Dialogue: 0,0:00:00.60,0:00:01.00,Caption,,0,0,0,,AI {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}ne{\r} {\c&H00EED322}police{\c&H00FFFFFF}
+Dialogue: 0,0:00:01.00,0:00:01.40,Caption,,0,0,0,,AI ne {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}police{\r}
+Dialogue: 0,0:00:01.40,0:00:01.80,Caption,,0,0,0,,{\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}₹500{\r} ka fine
+Dialogue: 0,0:00:01.80,0:00:02.20,Caption,,0,0,0,,{\c&H00EED322}₹500{\c&H00FFFFFF} {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}ka{\r} fine
+Dialogue: 0,0:00:02.20,0:00:02.60,Caption,,0,0,0,,{\c&H00EED322}₹500{\c&H00FFFFFF} ka {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}fine{\r}
+Dialogue: 0,0:00:02.60,0:00:03.53,Caption,,0,0,0,,{\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}Theek{\r} hai
+Dialogue: 0,0:00:03.53,0:00:04.20,Caption,,0,0,0,,Theek {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}hai{\r}
+Dialogue: 0,0:00:04.20,0:00:04.54,Caption,,0,0,0,,{\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}paise{\r} wapas kaise\Nmilenge dekho
+Dialogue: 0,0:00:04.54,0:00:04.88,Caption,,0,0,0,,{\c&H00EED322}paise{\c&H00FFFFFF} {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}wapas{\r} kaise\Nmilenge dekho
+Dialogue: 0,0:00:04.88,0:00:05.22,Caption,,0,0,0,,{\c&H00EED322}paise{\c&H00FFFFFF} wapas {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}kaise{\r}\Nmilenge dekho
+Dialogue: 0,0:00:05.22,0:00:05.66,Caption,,0,0,0,,{\c&H00EED322}paise{\c&H00FFFFFF} wapas kaise\N{\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}milenge{\r} dekho
+Dialogue: 0,0:00:05.66,0:00:06.00,Caption,,0,0,0,,{\c&H00EED322}paise{\c&H00FFFFFF} wapas kaise\Nmilenge {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}dekho{\r}
+Dialogue: 0,0:00:06.00,0:00:06.50,Caption,,0,0,0,,Ruko
+== devanagari
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Caption,Noto Sans Devanagari,76,&H00FFFFFF,&H003FD2FF,&H00000000,&H64000000,-1,0,0,0,100,100,1,0,1,7,3,2,72,150,470,1
+Style: WordBox,Noto Sans Devanagari,76,&H00FFFFFF,&H00FFFFFF,&H33000000,&H00000000,-1,0,0,0,100,100,1,0,3,10,0,2,72,150,470,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:00.40,Caption,,0,0,0,,{\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}नमस्ते{\r} दोस्तो आज
+Dialogue: 0,0:00:00.40,0:00:00.80,Caption,,0,0,0,,नमस्ते {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}दोस्तो{\r} आज
+Dialogue: 0,0:00:00.80,0:00:01.20,Caption,,0,0,0,,नमस्ते दोस्तो {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}आज{\r}
+Dialogue: 0,0:00:01.20,0:00:01.60,Caption,,0,0,0,,{\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}क्या{\r} हुआ
+Dialogue: 0,0:00:01.60,0:00:02.00,Caption,,0,0,0,,क्या {\rWordBox\fscx108\fscy108\t(0,80,\fscx100\fscy100)}हुआ{\r}
+== unlit
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Caption,Inter ExtraBold,76,&H00FFFFFF,&H003FD2FF,&H00000000,&H64000000,0,0,0,0,100,100,1,0,1,7,3,2,72,150,470,1
+Style: WordBox,Inter ExtraBold,76,&H00FFFFFF,&H00FFFFFF,&H33000000,&H00000000,0,0,0,0,100,100,1,0,3,10,0,2,72,150,470,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.20,0:00:01.40,Caption,,0,0,0,,AI ne {\c&H00EED322}police{\c&H00FFFFFF}
+Dialogue: 0,0:00:01.40,0:00:02.60,Caption,,0,0,0,,{\c&H00EED322}₹500{\c&H00FFFFFF} ka fine
+Dialogue: 0,0:00:02.60,0:00:04.20,Caption,,0,0,0,,Theek hai
+Dialogue: 0,0:00:04.20,0:00:06.00,Caption,,0,0,0,,{\c&H00EED322}paise{\c&H00FFFFFF} wapas kaise\Nmilenge dekho abhi
+Dialogue: 0,0:00:06.00,0:00:06.50,Caption,,0,0,0,,Ruko
