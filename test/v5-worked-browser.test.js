@@ -21,6 +21,7 @@ const STORIES = [
 ];
 
 function prepare(db) {
+  db.run('DELETE FROM metric_observations'); // the seed's own numbers go: the two sides below are then the only ones counted
   const value = (v) => ({ value: v, weight: 0.14, reason: 'r' });
   for (const [id, lane, title, score] of STORIES) {
     db.run('INSERT INTO evidence (id,url,publisher,title,summary,published_at,retrieved_at,claims_json,trust_tier,is_vendor,status) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
