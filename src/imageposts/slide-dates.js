@@ -7,6 +7,8 @@ const DAY_MS = 86_400_000;
 // The other days written with a date: "16-18 October", "16, 17 and 18 October", "October 16 se 18".
 const DAY_BEFORE = /(?<![\d.,₹$€£])(\d{1,2})(?:st|nd|rd|th)?\s?([-–—,&]|to|se|and|aur|से|और|तथा)\s?$/i; // hinglish-ok: "16 se 18 October"
 const DAY_AFTER = /^\s?([-–—,&]|to|se|and|aur|से|और|तथा)\s?(\d{1,2})(?:st|nd|rd|th)?(?![\d%a-z]|[.,]\d)/i; // hinglish-ok: "October 16 se 18"
+// "1 April se 12 lakh", "5 December aur 30 products": on a slide, after these words, a number is a day only when nothing else is counted by it.
+const LOOSE = /^(?:se|aur|से|और|तथा)$/i; // hinglish-ok: words read between two days
 const THROUGH = /^(?:[-–—]|to|se|से)$/i; // every day between is meant
 // "may", "march", "mar" and "jan" are words too ("7 may surprise you", "5 jan"): on a slide a month only with a capital and nothing but a time word
 // after it. A page is read as it is: one date more there only asks less.
@@ -17,8 +19,8 @@ function certain(text, d) {
   return !word || (/^[A-Z]/.test(word) && ENDS_DATE.test(text.slice(d.index + d.text.length)));
 }
 
-/** [{ day, through }]: the days written before or after a date as part of it. */
-function besideDays(text, d) {
+/** [{ day, through }]: the days written before or after a date as part of it. slide: read less freely (LOOSE). */
+function besideDays(text, d, slide) {
   const out = [];
   let head = text.slice(Math.max(0, d.index - 40), d.index);
   for (let m = head.match(DAY_BEFORE); m; m = head.match(DAY_BEFORE)) {
@@ -27,8 +29,10 @@ function besideDays(text, d) {
   }
   let tail = text.slice(d.index + d.text.length, d.index + d.text.length + 200); // a short piece: a page is long
   for (let m = tail.match(DAY_AFTER); m; m = tail.match(DAY_AFTER)) {
+    const rest = tail.slice(m[0].length);
+    if (slide && LOOSE.test(m[1]) && !ENDS_DATE.test(rest) && !DAY_AFTER.test(rest)) break;
     out.push({ day: Number(m[2]), through: THROUGH.test(m[1]) });
-    tail = tail.slice(m[0].length);
+    tail = rest;
   }
   return out.filter((o) => o.day >= 1 && o.day <= 31);
 }
@@ -41,7 +45,7 @@ const spaced = (text) => text.replace(/(\d)-(?=(?:jan|feb|mar|apr|may|jun|jul|au
  * slide, where a month that is also a word must look like a date. */
 function daysIn(text, { fill = false, doubt = false } = {}) {
   return datesIn(text).filter((d) => !doubt || certain(text, d)).flatMap((d) => {
-    const others = besideDays(text, d).flatMap((o) => {
+    const others = besideDays(text, d, doubt).flatMap((o) => {
       if (!fill || !o.through) return [o.day];
       const [from, to] = [Math.min(d.day, o.day), Math.max(d.day, o.day)];
       return Array.from({ length: to - from + 1 }, (_, i) => from + i);

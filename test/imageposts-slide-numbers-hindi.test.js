@@ -186,6 +186,26 @@ test('a page date written in digits, the day first', () => {
   ], 'look');
 });
 
+test('a number after a date is another day only when nothing else is counted by it', () => {
+  each([
+    ['1 अप्रैल से 12 लाख तक की income tax free', 'From 1 April, income up to Rs 12 lakh is tax free.'],
+    ['1 April se 12 lakh tak ki income tax free', 'From 1 April, income up to Rs 12 lakh is tax free.'],
+    ['1 अप्रैल से 5 free withdrawal', 'The new rule from 1 April allows 5 free withdrawals.'],
+    ['5 दिसंबर और 30 products', 'The sale on 5 December offers 30 products.'],
+    ['5 December aur 30 products', 'The sale on 5 December offers 30 products.'],
+    ['2 मई से 5 जिलों में शुरू', 'Phase one covers 5 districts from 2 May.'],
+    ['अक्टूबर 16 से 18 तक', 'The event runs from October 16 to 18 in Delhi.'],
+    ['October 16, 17 aur 18 ko', 'The event is on October 16, 17 and 18 in Delhi.'],
+    ['7 अक्टूबर को भी', 'यह अक्टूबर 5 से 8 चलेगा।'],
+  ], 'ok');
+  each([
+    ['अक्टूबर 16 से 19 तक', 'The event runs from October 16 to 18 in Delhi.'],
+    ['October 16 se 19 tak', 'The event runs from October 16 to 18 in Delhi.'],
+    ['अक्टूबर 16 और 19 को', 'The event is on October 16 and 18 in Delhi.'],
+    ['1 अप्रैल से 5 free withdrawal', 'The new rule from 2 April allows 5 free withdrawals.'],
+  ], 'look');
+});
+
 test('a long run of one thing in a saved page is read in good time', () => {
   for (const piece of ['1', ' ', '1-1-1-', '५', '₹', 'lakh ']) {
     const page = piece.repeat(Math.ceil(100_000 / piece.length));
