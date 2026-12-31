@@ -66,9 +66,11 @@ export function captionPlacement(cue, { settings, frame, fontSize, lineCount = 1
   const band = block && onSeam ? (frame.seamY ? frame.captionBottom - frame.captionTop : Math.round(captionFontSize(settings) * 1.3 + 44)) : Infinity;
   const plain = captionFontSize(settings) * Math.max(1, lineCount) * 1.3 * (settings.production.captions.popScale ? CAPTION_POP : 1);
   const seamRoom = Math.max(band, Math.ceil(plain + CAPTION_OUTLINE * 2 + CAPTION_SHADOW));
+  // Too wide makes it smaller only down to the plain captions' own floor: one very long word (a link) runs over and is said not to fit, as there.
   const fitted = (most, room) => {
     let size = most;
-    while (size > 0 && (heightOf(size) > Math.min(room, seamRoom) || block.width(size) > W - settings.production.safeArea.left - settings.production.safeArea.right)) size -= 1;
+    const tooWide = () => size > Math.min(48, most) && block.width(size) > W - settings.production.safeArea.left - settings.production.safeArea.right;
+    while (size > 0 && (heightOf(size) > Math.min(room, seamRoom) || tooWide())) size -= 1;
     return size;
   };
   if (!Number.isFinite(faceBottom) && !position && !headerHeight) {

@@ -393,3 +393,31 @@ test('paper strip: a marker lies on its own strip from its first frame, it never
   }
   assert.ok(early > 0 && markers.length > early, 'both kinds: a word said while the strip lands, and one said later');
 });
+
+/** A link: one "word" far wider than the screen, of `n` letters. */
+const link = (n) => `https://made-up.example/${'a1b2c3'.repeat(40)}`.slice(0, n);
+
+test('a very long word: the video is made, no header for its sake, letters of 48 px or more, and it is said not to fit', () => {
+  for (const style of NEW) {
+    for (const n of [44, 90, 140]) {
+      for (const face of [{}, { faceTop: 500, faceBottom: 1100 }]) {
+        const what = `${style}, ${n} letters, ${face.faceBottom ? 'a measured face' : 'no face'}`;
+        const made = burned(style, { cues: [{ start: 0, end: 2, text: link(n) }], cue: face });
+        assert.equal(made.headerHeight, 0, `${what}: the picture keeps its size`);
+        const sizes = eventsOf(made.ass).filter((e) => !e.path).map((e) => e.size);
+        assert.ok(sizes.length && sizes.every((size) => size >= 48), `${what}: letters of ${sizes[0]} px`);
+        assert.ok(made.issues.some((i) => i.reason === 'wider than the safe area'), `${what}: it is said`);
+      }
+    }
+  }
+});
+
+test('a long word that can fit is made small enough to fit', () => {
+  for (const style of NEW) {
+    const made = burned(style, { cues: [{ start: 0, end: 2, text: 'responsibilities' }] });
+    for (const e of eventsOf(made.ass).filter((x) => !x.path)) {
+      const { left, right } = extent(e);
+      assert.ok(left >= 72 && right <= 1080 - 150, `${style}: ${e.size} px letters from ${left} to ${right}`);
+    }
+  }
+});
