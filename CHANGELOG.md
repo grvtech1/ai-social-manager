@@ -5,6 +5,14 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 31 Dec: the short version keeps the story
+
+- The **Short** version of your recording now keeps what its opening makes people wait for, why it happened and what came of it. Only then does it look at the length.
+- It may end where your story ends, also when you talk on after that. Advice and other talk after the story go first when it is too long.
+- When it ends before your last lines, or the AI found no answer to the opening, the page asks you to check it, and it never opens by itself.
+- A line like "ki kya hua hai", which only finishes the line before it, is no longer taken for a question.
+- The AI is still asked once for each edit, and only when you allowed it.
+
 ## 31 Dec: the words of a recording go to an AI only when you were told
 
 - **"Simple rules" is a no that stays.** Before, the next step could still ask Google's AI.

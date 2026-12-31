@@ -6,22 +6,23 @@ import { z } from 'zod';
 import { editAiSettings } from '../ai/edit-ai.js';
 import { structuredCall } from '../ai/llm.js';
 import { UNTRUSTED_RULE, untrusted } from '../ai/untrusted.js';
-import { shortRate } from './short-version.js';
+import { NEAR, shortRate } from './short-version.js';
 import { canonicalJson, nowIso, parseJson, sha256 } from '../core/util.js';
 
 // Part of the stored answer's key: raise it when the question or the check changes.
-export const RULES_VERSION = 'first-edit-2';
+export const RULES_VERSION = 'first-edit-3';
 export const TIMEOUT_MS = 40_000;
 const REASONS = ['repeat', 'aside', 'slip', 'unfinished'];
+const PARTS = new Set(['opening', 'why', 'outcome']); // what the short version may not lose (short-version.js)
 
 const answerSchema = z.object({
-  sentences: z.array(z.object({ id: z.string(), use: z.boolean(), why_not: z.enum(REASONS).nullish(), same_as: z.string().nullish(), short: z.boolean().nullish() })).max(200),
+  sentences: z.array(z.object({ id: z.string(), use: z.boolean(), why_not: z.enum(REASONS).nullish(), same_as: z.string().nullish(), short: z.boolean().nullish(), part: z.string().nullish() })).max(200),
 });
 
 const systemFor = (seconds) => [
   'You help to edit one talking video. A creator spoke freely to the camera in Hinglish, in one or more takes, with false starts, repeats and asides. You get every sentence as it was heard, in the order it was said. A machine wrote it down, so a word may be wrong.',
   'Say for each sentence whether the finished video needs it. Do not write new words. Do not decide times, cuts or effects.',
-  'Answer with JSON only: {"sentences":[{"id":"s1","use":true,"why_not":null,"same_as":null,"short":true},{"id":"s2","use":false,"why_not":"repeat","same_as":"s4","short":false}]}',
+  'Answer with JSON only: {"sentences":[{"id":"s1","use":true,"why_not":null,"same_as":null,"short":true,"part":"opening"},{"id":"s2","use":false,"why_not":"repeat","same_as":"s4","short":false}]}',
   'Rules:',
   '1. Every id exactly once.',
   '2. He often says the same thing two to five times until it comes out well. Such sentences are a group, also when the words differ a little. "like" names sentences that look alike by rule; it is a hint and not complete. Use the ONE telling that is complete, clear and fits its neighbours. The others get "use": false, "why_not": "repeat" and "same_as" with the id that is used.',
@@ -29,9 +30,10 @@ const systemFor = (seconds) => [
   '4. Talk to himself or to somebody behind the camera ("yes, this is right", "sorry", "once more") is "aside".',
   '5. A sentence that stops in the middle is "unfinished", unless the next sentence carries it on; then both are used. A wrong start that he puts right at once is "slip".',
   '6. "why_not" is one of "repeat", "aside", "slip", "unfinished"; it and "same_as" are null for a used sentence.',
-  `7. "short" is true for the sentences of a second, short version of about ${seconds} seconds. "seconds" says how long each one is: add them up. Many true and good sentences are out of it, because it only needs the story: what happened, why, and what the viewer takes from it.`,
-  '8. The short version opens strong: one of the first things he said, and a line that makes a stranger stop. It keeps the order he said it in, and it has one ending, not two: the better one of the last things he said.',
+  `7. "short" is true for the sentences of a second, short version of about ${seconds} seconds, between ${Math.round(seconds * (1 - NEAR))} and ${Math.round(seconds * (1 + NEAR))}. "seconds" says how long each one is: add them up. First choose what the story cannot do without: what happened, why, and what came of it. Then cut to the length, in this order: general advice, a thank-you or another subject after the story is over; what is said again; a question he asks only to lead on to the next sentence; background a stranger does not miss. Never cut what came of it to save time: a little longer is better.`,
+  '8. The short version opens strong: one of the first things he said, and a line that makes a stranger stop. Then read it as that stranger: what does the opening make them wait for, also when it is no question ("nobody noticed for three days")? The answer is in it. It keeps the order he said it in and has one ending: the sentence where the story is answered or the result is shown, also when he goes on to talk after it. Of two tellings of it, one complete one.',
   '9. Every sentence of the short version is understood without the ones that are out. A question keeps its answer. A sentence that starts with "jo", "kyunki", "aur usmein" or "uske baad" never loses the sentence before it: both are in, or both are out.', // hinglish-ok: words he says
+  '10. "part" names the few sentences the short version may not lose: "opening" makes a stranger wait for something; "why" is the reason it happened; "outcome" is what came of it, the answer to the opening, the result he shows, or a warning the viewer must hear. General advice is no outcome. Leave "part" out of every other sentence. When he never says how it came out, no sentence is "outcome".',
   UNTRUSTED_RULE,
 ].join('\n');
 
@@ -53,7 +55,8 @@ export function meaningPrompt(lines, groups, seconds) {
 
 /**
  * The model's answer checked whole, as [{ use, reason, sameAs, short }] in the order of the sentences, or null: every sentence
- * exactly once, only known numbers, a reason from the fixed list for every sentence left out. `short` is there only when it was said of every sentence.
+ * exactly once, only known numbers, a reason from the fixed list for every sentence left out. `short` is there only when it was said of every sentence,
+ * and `part` ('opening', 'why' or 'outcome') only beside it; a part the app does not know is none.
  */
 export function checkAnswer(raw, count) {
   const parsed = answerSchema.safeParse(raw);
@@ -65,7 +68,7 @@ export function checkAnswer(raw, count) {
     const at = places.get(s.id);
     const sameAs = s.same_as == null ? null : places.get(s.same_as);
     if (at === undefined || out[at] || sameAs === undefined || sameAs === at || (!s.use && !s.why_not)) return null;
-    out[at] = { ...(s.use ? { use: true, reason: null, sameAs: null } : { use: false, reason: s.why_not, sameAs }), ...(told ? { short: s.short } : {}) };
+    out[at] = { ...(s.use ? { use: true, reason: null, sameAs: null } : { use: false, reason: s.why_not, sameAs }), ...(told ? { short: s.short, ...(PARTS.has(s.part) ? { part: s.part } : {}) } : {}) };
   }
   return out;
 }

@@ -28,6 +28,11 @@ test('it opens on the full version, and says what the short one leaves out befor
   assert.match(slip(page), new RegExp(`${keptOf(PKG).length} of 18 lines\\. The short one leaves out ${OUT.length} more\\. You said ${ONCE} of them only once\\.`));
 });
 
+test('a short version he should look at says so beside its tab', async (t) => {
+  const page = await openDrip(t, { pkg: { ...PKG, takePlan: { ...PKG.takePlan, short: { ...PKG.takePlan.short, check: 'early' } } } });
+  assert.ok(slip(page).includes(FIRST.shortCheck.early));
+});
+
 test('one press on Short is one request and one step; nothing is asked there, and each line it left out says why', async (t) => {
   const page = await openDrip(t);
   await page.click({ first: 'version:short' });

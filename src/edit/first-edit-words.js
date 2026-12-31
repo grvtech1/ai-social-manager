@@ -146,10 +146,13 @@ function wordsHeld(a, b, same) {
   return a.must.every((w) => b.said.some((x) => same(w, x)));
 }
 
+// "... nobody knew | ki kya hua hai": the rest of the sentence before it, cut off by a pause.
+const CARRIES_ON = /^(ki|कि)$/; // hinglish-ok: a word he says
+
 /** "Kitna paani kha jaata hai", "kyun ...", "... hai?": what is said next may be its answer. */
 export function asks(text) {
   const words = text.split(/\s+/).map(cleanWord);
-  return /\?\W*$/.test(text) || words.some((w, i) => QUESTIONS.some((q, k) => q.test(w) && (k === HOW_MUCH || (i < 2 && (!ENGLISH_QUESTION.test(w) || ASKS_NEXT.test(words[i + 1]))))));
+  return /\?\W*$/.test(text) || (!CARRIES_ON.test(words[0]) && words.some((w, i) => QUESTIONS.some((q, k) => q.test(w) && (k === HOW_MUCH || (i < 2 && (!ENGLISH_QUESTION.test(w) || ASKS_NEXT.test(words[i + 1])))))));
 }
 
 /** "Kitna paani", "how much water": its answer is a number. */

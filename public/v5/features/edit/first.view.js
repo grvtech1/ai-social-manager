@@ -36,7 +36,7 @@ export const everythingButton = () => html`<button type="button" class="btn" dat
 /** One line of plain words about this edit, when there is something to say; what a second press says takes the place of what the first one found. */
 function notes(m, lost, ask) {
   const again = Boolean(ask?.making || ask?.note || ask?.error);
-  return [m.byRules ? F.byRules : '', m.takes === 1 ? F.oneTake : '', m.nothing ? F.nothing : '', m.versions?.none && !again ? F.shortNone : '', lost ? counted('lost', lost) : ''].filter(Boolean).join(' ');
+  return [m.byRules ? F.byRules : '', m.takes === 1 ? F.oneTake : '', m.nothing ? F.nothing : '', m.versions?.none && !again ? F.shortNone : '', F.shortCheck[m.versions?.check] ?? '', lost ? counted('lost', lost) : ''].filter(Boolean).join(' ');
 }
 
 /** What the last answer did, by its question: "Said again: 8 lines out, you kept 2." */

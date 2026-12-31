@@ -8,9 +8,11 @@ const USUAL_SECONDS = 60;
 const LEAST_LINES = 3;
 const LONGEST = 1.25; // times the length he set: at most this long is right, and a full version up to here needs no short one
 const SHORTEST = 0.5;
+export const NEAR = 1 / 12; // of the length he set: 60 seconds are 55 to 65, which is what the AI is asked for
 const CLEARLY_SHORTER = 2 / 3; // of the full version: a short one of another length is still worth showing
 const CLOSING_SHARE = 4; // the last sentence stands in the last quarter of what he said,
-const CLOSING_LEAST = 4; // or among the last four
+const CLOSING_LEAST = 4; // or among the last four, or it is the outcome the AI named: that one stands
+const OUTCOME_FROM = 1 / 2; // in the second half
 const TAKE_GAP = 100_000; // s: two takes never share a time
 const MAX_SECONDS = 180; // src/qc/checks.js video.duration
 const NUMBER_SOON = 3; // sentences after "how much" in which its number may come
@@ -54,11 +56,21 @@ export function secondsNow(takes, plan, rate) {
   return secondsOf(takes, lines, rate);
 }
 
-/** The places the AI needs, in his order, each a line of the full version: for a line that is out there, the staying line that says it again. */
-function wantedPlaces(lines, answer) {
-  const at = answer.flatMap((a, i) => (!a.short ? [] : lines[i].state !== 'out' ? [i] : lines[i].like === null ? [] : [lines[i].like]));
-  return [...new Set(at)].sort((a, b) => a - b);
+const inOrder = (places) => [...new Set(places)].sort((a, b) => a - b);
+
+/** The places the AI's answer says this of, in his order, each a line of the full version: for a line that is out there, the staying line that says it again. */
+const placesOf = (lines, answer, says) => inOrder(answer.flatMap((a, i) => (!says(a) ? [] : lines[i].state !== 'out' ? [i] : lines[i].like === null ? [] : [lines[i].like])));
+
+/** What the short version may not lose, as the AI named it (ask-meaning.js `part`): { opening, all, end: the last of them, once an outcome is named }. An answer that names nothing holds none. */
+function storyOf(lines, answer) {
+  const part = (name) => placesOf(lines, answer, (a) => a.part === name);
+  const [opening, outcome] = [part('opening'), part('outcome')];
+  const all = inOrder([...opening, ...part('why'), ...outcome]);
+  return { opening, all, end: outcome.length ? all.at(-1) : undefined };
 }
+
+/** Without what he says after the story is over, for a version that is longer than he asked for. */
+const toTheEnd = (wanted, { end }) => (end === undefined ? wanted : wanted.filter((i) => i <= end));
 
 /** With the sentence each hanging one hangs on, back to one that stands by itself. */
 function withBefore(places, full, lines) {
@@ -128,6 +140,9 @@ function endsWell(places, full, lines) {
   return closing.includes(places.at(-1)) && !onlyFiller(wordsOf(lines[places.at(-1)]));
 }
 
+/** The story may be over before he stops talking: it ends where the AI said, with its outcome told. Never in the first half. */
+const endsTheStory = (places, full, { end }) => places.at(-1) === end && full.indexOf(end) >= full.length * OUTCOME_FROM;
+
 function rightLength(seconds, whole, target) {
   return (seconds >= SHORTEST * target && seconds <= LONGEST * target) || seconds <= CLEARLY_SHORTER * whole;
 }
@@ -135,7 +150,8 @@ function rightLength(seconds, whole, target) {
 /**
  * { takes, lines, groups: of firstEdit(), answer: the AI's checked answer, or null, rate: shortRate() } -> null when none is needed (the full
  * version is short enough, or no AI was asked), { failed: true } when the answer holds no good one, else { out: [{ at, once }] (the lines of
- * the full version it leaves out; once: neither the AI nor the app knows another telling), seconds, opens: true when the full version is longer than a post may be, and this one is not }.
+ * the full version it leaves out; once: neither the AI nor the app knows another telling), seconds, opens: true when the full version is longer than a post may be, and this one is not,
+ * check: what he should look at, so it never opens by itself: 'early' (it ends on the outcome, before his last lines) or 'unanswered' (the AI found no answer to its opening) }.
  */
 export function shortVersion({ takes, lines, groups = [], answer, rate }) {
   if (answer?.length !== lines.length) return null;
@@ -143,21 +159,28 @@ export function shortVersion({ takes, lines, groups = [], answer, rate }) {
   const length = (places) => secondsOf(takes, places.map((i) => lines[i]), rate);
   const whole = length(full);
   if (!needsShort(whole, rate)) return null;
-  const wanted = wantedPlaces(lines, answer);
+  const story = storyOf(lines, answer);
+  const wanted = inOrder([...placesOf(lines, answer, (a) => a.short), ...story.all]);
   const inTime = (places) => !needsShort(length(places), rate);
   const complete = untilSame((some) => withBefore(withAnswers(some, full, lines), full, lines));
   const apart = untilSame((some) => withoutAsking(withoutHanging(some, full, lines), full, lines));
   // What else a sentence needs comes too where it fits: the one it hangs on, and the answer to a question. An answer that does not fit takes the place
   // of a line that is said twice, or else its question goes too. Where nothing is short enough, a longer one may still be worth showing (rightLength).
-  const all = complete(wanted);
-  const alone = withoutAsking(wanted, full, lines);
-  const tries = alone.length < wanted.length ? [all, withoutTold(all, { wanted, lines, groups, complete, inTime }), complete(alone)] : [all];
-  const good = (places) => enoughLines(places) && opensAsWanted(places, wanted, lines) && endsWell(places, full, lines) && rightLength(length(places), whole, rate.seconds);
-  const places = [...tries.filter(inTime), apart(wanted), all].find(good);
+  const triesOf = (some) => {
+    const all = complete(some);
+    const alone = withoutAsking(some, full, lines);
+    return alone.length < some.length ? [all, withoutTold(all, { wanted: some, lines, groups, complete, inTime }), complete(alone)] : [all];
+  };
+  const less = toTheEnd(wanted, story);
+  const first = length(complete(wanted)) > rate.seconds * (1 + NEAR) ? less : wanted; // the story comes before the length, and other talk after both
+  const holdsStory = (places) => story.all.every((i) => places.includes(i));
+  const good = (places) => enoughLines(places) && holdsStory(places) && opensAsWanted(places, wanted, lines) && (endsWell(places, full, lines) || endsTheStory(places, full, story)) && rightLength(length(places), whole, rate.seconds);
+  const places = [...[...triesOf(first), ...triesOf(wanted)].filter(inTime), apart(less), complete(less)].find(good);
   if (!places) return { failed: true };
   const seconds = length(places);
+  const check = !endsWell(places, full, lines) ? 'early' : story.opening.length && story.end === undefined ? 'unanswered' : null;
   const twice = (at) => lines[at].told || answer.some((a) => a.sameAs === at) || lines.some((l) => l.like === at) || groups.some((g) => g.includes(at));
-  return { out: full.filter((i) => !places.includes(i)).map((at) => ({ at, once: answer[at].use && !twice(at) })), seconds, opens: whole > MAX_SECONDS && seconds <= MAX_SECONDS };
+  return { out: full.filter((i) => !places.includes(i)).map((at) => ({ at, once: answer[at].use && !twice(at) })), seconds, opens: !check && whole > MAX_SECONDS && seconds <= MAX_SECONDS, ...(check ? { check } : {}) };
 }
 
 /**
