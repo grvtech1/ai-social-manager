@@ -3,6 +3,7 @@
 import { newId, nowIso, parseJson } from '../core/util.js';
 import { notFound, conflict, isDiskFull, diskFull } from '../core/errors.js';
 import { redactString } from '../core/logger.js';
+import { noteScriptFailure } from '../content/script-failure.js';
 
 /** Job types whose side effects are external and must never be blindly retried after a crash. */
 // M6: riso.voice.dispatch is non-idempotent (starts a GPU run on Kaggle — never auto-retry).
@@ -149,6 +150,7 @@ export function fail(db, jobId, error, { retryable = false, paused = false } = {
         message + hint, now.toISOString(), now.toISOString(), jobId
       );
       addEvent(db, jobId, 'error', `failed: ${message}${hint}`);
+      if (job.type === 'content.script') noteScriptFailure(db, parseJson(job.payload_json, {}).contentId, message);
     }
     return getJob(db, jobId);
   });
@@ -186,6 +188,7 @@ export function recoverExpiredLeases(db, now = new Date(), { exclude = [] } = {}
         `Interrupted ${job.attempts} times (the app stopped while it ran); not started again: start it from the job when ready`, now.toISOString(), now.toISOString(), job.id
       );
       addEvent(db, job.id, 'warn', `interrupted again after ${job.attempts} attempts — stopped, not re-queued`);
+      if (job.type === 'content.script') noteScriptFailure(db, parseJson(job.payload_json, {}).contentId, 'Interrupted');
       stopped += 1;
       continue;
     }

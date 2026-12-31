@@ -65,3 +65,13 @@ test('the app\'s shared data keeps what is set aside out of the videos, and keep
   assert.deepEqual(snapshot.videos.map((v) => v.id), ['old', 'noted', 'busy', 'out']);
   assert.deepEqual(snapshot.aside.map((v) => v.id), ['gone']);
 });
+
+test('a script that was not written says why on its row, with "Try again"; not while it is being written again', () => {
+  const reason = 'Script not written: the free AI limit was used up. Press Try again.';
+  const failed = item('failed', { state: 'researched', current_version_id: null, state_reason: reason });
+  const m = videosPage(buildVideos({ items: [failed] }), { tab: 'drafts' });
+  assert.deepEqual([rowsOf(m).failed.note, rowsOf(m).failed.tone, rowsOf(m).failed.again], ['Script not written: the free AI limit was used up.', 'bad', true]);
+  assert.match(String(pageView(m)), /data-again="failed"[^>]*>Try again</);
+  const writing = videosPage(buildVideos({ items: [failed], jobs: [{ id: 'j1', type: 'content.script', status: 'running', payload_json: '{"contentId":"failed"}' }] }), { tab: 'making' });
+  assert.ok(writing.groups.flatMap((g) => g.rows).every((r) => !r.again));
+});

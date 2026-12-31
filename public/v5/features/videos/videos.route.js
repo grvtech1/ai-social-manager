@@ -70,7 +70,25 @@ export async function mount(view, route) {
   }
   const setAside = (ids) => move('/api/set-aside', ids, ASIDE.done);
 
+  /** "Try again" on a row whose script was not written: the same request the Script screen sends. */
+  async function writeAgain(id) {
+    if (sending) return;
+    sending = true;
+    try {
+      await api('POST', `/api/content/${encodeURIComponent(id)}/regenerate`, { stage: 'script' });
+      ui = Object.freeze({ ...ui, said: '' });
+      await appData.load({ force: true });
+    } catch (err) {
+      ui = Object.freeze({ ...ui, said: fmt(ASIDE.failed, { why: String(err?.message ?? err) }) });
+    } finally {
+      sending = false;
+      if (!gone) drawPage();
+    }
+  }
+
   function asideClick(target) {
+    const again = target.closest('[data-again]')?.dataset.again;
+    if (again) return writeAgain(again);
     const row = target.closest('[data-aside]')?.dataset.aside;
     if (row) {
       const stands = page?.groups.flatMap((g) => g.rows).find((r) => r.id === row)?.aside;

@@ -91,6 +91,10 @@
 .vreel:hover { text-decoration: underline; text-underline-offset: 3px; }
 .vreels { margin-top: 14px; }
 
+/* A script that was not written: its reason is read in full, and "Try again" has its own line. */
+.vc .chip.why { white-space: normal; }
+.vagain { position: relative; z-index: 2; grid-column: 2 / -1; justify-self: end; min-height: 44px; }
+
 /* Set aside: a quiet button under the row's action, above the card-wide link, so the card grows no line; its question takes
    one. A quiet row keeps its one line. */
 .vaside-btn { position: relative; z-index: 2; grid-column: 3; grid-row: 2; justify-self: center; align-self: start; min-height: var(--ctl); padding: 0 6px; border: 0; background: none; font-size: var(--fs-help); font-weight: 700; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }

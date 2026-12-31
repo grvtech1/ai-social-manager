@@ -8,6 +8,7 @@ import { enqueue } from '../jobs/queue.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
 import { newId, nowIso, parseJson, zonedTimeToUtc } from '../core/util.js';
 import { getSettings } from '../core/settings.js';
+import { NOT_WRITTEN } from '../looks/script-state.js';
 
 function startChain(db, contentId, instructions = null) {
   return enqueue(db, { type: 'content.script', payload: { contentId, instructions, chain: true }, idempotencyKey: `script:${contentId}:${Date.now()}`, maxAttempts: 2 });
@@ -54,6 +55,7 @@ export function regenerate(db, contentId, stage, { instructions = null } = {}) {
   if (stage === 'script') {
     return db.tx(() => {
       if (scriptBusy(db, contentId)) throw conflict(SCRIPT_BUSY);
+      db.run('UPDATE content_items SET state_reason = NULL WHERE id = ? AND state_reason LIKE ?', contentId, `${NOT_WRITTEN}%`); // the last failure is history now
       return enqueue(db, { type: 'content.script', payload: { contentId, instructions, chain: true }, idempotencyKey: key, maxAttempts: 2 });
     });
   }

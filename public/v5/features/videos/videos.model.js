@@ -39,6 +39,8 @@ function postPlace(failure) {
 const scriptJobs = (video) => video.jobs.filter((j) => j.type === 'content.script');
 
 const DRAFT = Object.freeze(['idea', 'record']);
+// The server's words on a video whose script job gave up (src/content/script-failure.js).
+const NOT_WRITTEN = 'Script not written: ';
 
 /** What makes the video now: its own jobs, and the cloud batch it is in. A draft waits for nobody while the app works on it, whatever the work is (Home names it too). */
 function makersOf(video) {
@@ -55,6 +57,7 @@ function stageNow(video, makers) {
 
 function draftPlace(video, stage, workerPaused) {
   if (stage === 'writing') return { note: V.note[waitOf(scriptJobs(video), workerPaused) || stage] };
+  if (video.reason?.startsWith(NOT_WRITTEN) && !scriptJobs(video).length) return { tone: 'bad', note: video.reason.replace(' Press Try again.', ''), says: true, again: true };
   if (video.state === 'rejected') return { tone: 'warn', note: V.note.rejected };
   if (video.state === 'expired') return { note: V.note.expired, action: V.action[video.versionId ? 'script' : 'idea'] };
   return {};
@@ -107,6 +110,7 @@ function toRow(video, workerPaused) {
   return Object.freeze({
     ...place, id: video.id, title: video.title, lang: video.lang, coverUrl: video.coverUrl, frameUrl: video.frameUrl, at, date: inWords(DAY, at), platforms: Object.freeze(platforms),
     aside: video.aside?.canSetAside ? standsOn(video.aside) : null, // null: no "Set aside" on this row
+    again: place.again === true, // its script was not written: "Try again" on the row
     old: video.aside?.old === true,
   });
 }
