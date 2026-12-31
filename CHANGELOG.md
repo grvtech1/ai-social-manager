@@ -9,8 +9,8 @@ The picture tour of the app is in the [README](README.md).
 
 - **Voice.** A reel made outside the app must say whose voice it has: a clone of your voice (with your consent written down), your own recording, or a stock voice. Before, every import was filed as your voice with your consent.
 - **Music and sound effects.** The app no longer writes "made in code" on its own. What the reel does not say is held, and the message names what is missing.
-- **Check of a video.** A stock voice asks you to look at its terms. A video whose voice has no source gets a warning when it is checked again. Videos you already approved or scheduled stay as they are.
-- **News pictures.** A number on a slide is compared with the source of that slide: "5%" is not "17.5%", "₹15,000" is not "₹1,500". A wrong number goes back to the AI once. When only a part of the source is saved, the page asks you to look.
+- **Check of a video.** A stock voice asks you to look at its terms. A clone of your voice without your consent written down gets a warning. Older imports, and videos you already approved or scheduled, stay as they are.
+- **News pictures.** A number on a slide is compared with the source of that slide: "5%" is not "17.5%", "₹15,000" is not "₹1,500". A wrong price or percent goes back to the AI once. A number that may be worked out, or that was not found as it is written, is only shown to you to look at. Dates, years and numbers written as words are not compared yet.
 
 ## 31 Dec: the words of a recording go to an AI only when you were told
 

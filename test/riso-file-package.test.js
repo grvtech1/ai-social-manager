@@ -153,6 +153,14 @@ test('buildImportSpec ep12: structure matches golden fixture', () => {
   assert.ok(!spec.contentId, 'no contentId for new item');
 });
 
+test('buildImportSpec: his own recorded voice is not called an AI voice; a clone and a stock voice are', () => {
+  const synthetic = (more) => buildImportSpec({
+    def: { ...readJson('ep12-import-def.json'), ...more }, evidenceIds: readJson('ep12-evidence-ids.json'), tl: readJson('ep12-stage-timeline.json'),
+    videoPath: 'x', videoSha256: 'a'.repeat(64), videoDurationS: 101.26,
+  }).package.disclosures.syntheticVoice;
+  assert.deepEqual([synthetic({ VOICE_SOURCE: 'own_recording' }), synthetic({}), synthetic({ VOICE_SOURCE: 'stock' })], [false, true, true]);
+});
+
 test('buildImportSpec: missing SCENES entry for a clip throws', () => {
   const def = readJson('ep12-import-def.json');
   const evidenceIds = readJson('ep12-evidence-ids.json');

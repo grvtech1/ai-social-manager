@@ -27,6 +27,7 @@ test('consent is never assumed, and a stock voice is not his', () => {
   assert.deepEqual(issuesOf({ ...DEF, VOICE_CONSENT: false }), ['VOICE_CONSENT']);
   assert.deepEqual(issuesOf({ ...DEF, ...STOCK, VOICE_SOURCE: 'own_clone' }), ['VOICE_SOURCE']);
   assert.deepEqual(issuesOf({ ...DEF, ...STOCK }), []);
+  assert.deepEqual(issuesOf({ ...DEF, VOICE_NOTE: 'The pictures are stock footage; the voice is a clone of his own.' }), [], 'only the voice\'s own name and licence are read');
   const stock = voiceAsset({ ...DEF, ...STOCK });
   assert.deepEqual([stock.usage_rights, stock.voice_consent], ['licensed', false], 'a consent left in the file counts for no other voice');
   assert.deepEqual([voiceAsset(DEF).usage_rights, voiceAsset(DEF).voice_consent], ['owned', true]);
@@ -55,7 +56,7 @@ test('a reel that leaves something out is held, and the message names what is mi
   assert.equal(checkSoundAndVoice({ assets: [], spoken: ' ' }).ok, true, 'a silent film needs no voice');
 });
 
-test('the check of a video: a stock voice is looked at, a voice of unknown source is a warning, a stated one is neither', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async (t) => {
+test('the check of a video: a stock voice is looked at, a clone without his consent is a warning, a stated one is neither', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async (t) => {
   const settings = settingsFor(freshDb());
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-voice-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -63,7 +64,7 @@ test('the check of a video: a stock voice is looked at, a voice of unknown sourc
   await ffmpeg(['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x606060:s=108x192:r=30:d=1', '-f', 'lavfi', '-i', 'sine=frequency=300:d=1', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-c:a', 'aac', film]);
   const voiceRow = async (voice) => (await renderChecks({ video_path: film, dir, duration_s: 1, probe_json: '{}', assets_json: JSON.stringify([{ kind: 'tts_voice', name: 'V', origin: 'generated', ...voice }]), timings_json: '{"scenes":[],"captionIssues":[],"slideIssues":[]}' }, { settings })).find((c) => c.id === 'assets.voice');
   assert.equal((await voiceRow({ voice_source: 'stock', license: 'Sarvam terms' })).status, 'manual');
-  assert.match((await voiceRow({ voice_consent: true })).detail, /does not say where its voice comes from/);
+  assert.equal((await voiceRow({ voice_consent: true })).status, 'pass', 'an older import has no voice_source: a new check does not hold its post');
   assert.equal((await voiceRow({ voice_source: 'own_clone' })).status, 'warn', 'a clone without consent');
   assert.equal((await voiceRow({ voice_source: 'own_clone', voice_consent: true })).status, 'pass');
   assert.equal((await voiceRow({ voice_source: 'own_recording' })).status, 'pass');

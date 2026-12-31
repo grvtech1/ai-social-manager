@@ -138,19 +138,19 @@ export function buildImportSpec({ def, evidenceIds, tl, videoPath, videoSha256, 
 
   // Disclosures
   // Validate DISCLOSURE_FLAGS: default-true disclosures must not be suppressed.
-  // syntheticPresenter and syntheticVoice are always true for this channel (item 4).
+  // syntheticVoice follows VOICE_SOURCE below: a flag may not switch it off (item 4).
   const DEFAULT_TRUE_DISCLOSURES = new Set(['syntheticPresenter', 'syntheticVoice']);
   const flags = defParsed.DISCLOSURE_FLAGS ?? {};
   for (const [key, val] of Object.entries(flags)) {
     if (DEFAULT_TRUE_DISCLOSURES.has(key) && val === false) {
       throw new Error(
-        `DISCLOSURE_FLAGS.${key} cannot be set to false — it is always true for this channel`,
+        `DISCLOSURE_FLAGS.${key} cannot be set to false — it follows from the reel (for the voice: VOICE_SOURCE)`,
       );
     }
   }
   const sound = soundOf(defParsed);
   const disclosures = {
-    syntheticVoice: true,
+    syntheticVoice: defParsed.VOICE_SOURCE !== 'own_recording',
     aiGeneratedVisuals: false,
     illustrativeVisuals: true,
     syntheticPresenter: false,

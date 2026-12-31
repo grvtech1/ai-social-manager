@@ -52,7 +52,7 @@ export function valueCheck(spec, { evidence = [] } = {}) {
     if (evidence.length) {
       const strange = numbersNotInSource(spec, evidence);
       add('slideNumbers', !strange.length, 'Every number on a slide is in its source',
-        strange.map((n) => `Slide ${n.slide} says ${n.said}, but ${n.sure ? 'its source does not. Write the number of the source, or take it out.' : 'the saved part of its source does not. Look at the source.'}`).join(' '), strange.some((n) => n.sure));
+        strange.map((n) => `Slide ${n.slide} says ${n.said}${n.sure ? ', but its source does not. Write the number of the source, or take it out.' : n.whole ? '. That was not found in its source: look at the source.' : ', but the saved part of its source does not. Look at the source.'}`).join(' '), strange.some((n) => n.sure));
     }
     add('sources', (spec?.sources ?? []).length >= 2, 'Two or more sources', 'Add one more reliable source if you can.');
   } else {

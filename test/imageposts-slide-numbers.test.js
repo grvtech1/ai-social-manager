@@ -28,6 +28,47 @@ test('the same number written another way is the same number', () => {
   assert.equal(strange('5 lakh log.', '500,000 people use it.'), 0);
 });
 
+/** 'ok', 'look' (a person looks at it) or 'wrong' (it goes back to the AI once) for one text beside one source. */
+const verdict = (body, source, other) => {
+  const [n] = numbersNotInSource(news(body), [page('e1', source), page('e2', other ?? 'Nothing here.')]);
+  return !n ? 'ok' : n.sure ? 'wrong' : 'look';
+};
+
+test('a normal slide is left alone: the same number in other words, a date, a version, a list', () => {
+  for (const [body, source] of [
+    ['Company ne ₹500 Cr lagaye.', 'It invested ₹500 crore.'],
+    ['₹5 lakh crore ka plan.', 'A plan of ₹5,00,000 crore.'],
+    ['50 lakh log.', 'Five million people use it.'],
+    ['5 million log.', 'Used by five million people.'],
+    ['10 lakh log.', 'One million people joined.'],
+    ['5 hazaar log.', '5,000 people joined.'],
+    ['$1.5T ki company.', 'Now worth $1.5 trillion.'],
+    ['Version 2.1 aaya.', 'Today we release v2.1.'],
+    ['Qwen 3.5 aaya.', 'Meet Qwen3.5, our new model.'],
+    ['16 October ko aaya, 2026 ka report.', 'Published 2026-10-16.'],
+    ['2 minute mein samjho.', 'A long page.'],
+    ['24/7 chalta hai.', 'It never sleeps.'],
+    ['Top 10 tools.', 'A list of tools.'],
+    ['Tool #12 dekho.', 'A list of tools.'],
+  ]) assert.equal(verdict(body, source), 'ok', body);
+});
+
+test('a number that may be worked out, or stands there as another kind of thing, is for the person to look at', () => {
+  assert.equal(verdict('Yaani ₹1,760.', 'It costs $20 a month, and $1 = ₹88.'), 'look', 'a price worked out from another currency');
+  assert.equal(verdict('Yaani ₹1,760.', 'It costs $20 a month.'), 'look');
+  assert.equal(verdict('Error 30% kam hua.', 'Errors fell from 10 to 7.'), 'look', 'no percent is written there');
+  assert.equal(verdict('Ab ₹999 mein.', '999 users joined.'), 'look', 'a count is no price');
+  assert.equal(verdict('Score 40% badha.', '40 teams took part.'), 'look', 'a count is no percent');
+  assert.equal(verdict('9,000 log aaye.', '4,000 people came.'), 'look', 'a count may be of something else');
+  assert.equal(verdict('5 ghante lage.', 'It took nine hours.'), 'look');
+});
+
+test('another size is another number', () => {
+  assert.equal(verdict('₹500 Cr lagaye.', 'It invested ₹500 lakh.'), 'wrong');
+  assert.equal(verdict('$5T ki company.', 'Worth $5 billion.'), 'wrong');
+  assert.equal(verdict('₹5 hazaar mein.', 'It costs ₹50,000.'), 'wrong');
+});
+
 test('a slide is compared with the source it names; without a name, with all of them', () => {
   const rows = [page('e1', 'Nothing here.'), page('e2', 'Errors fell by 17.5%.')];
   assert.deepEqual(numbersNotInSource(news('Error 17.5% kam hua.'), rows).map((n) => n.slide), [2], 'the number is in s2, the slide names s1');
@@ -49,6 +90,9 @@ test('the value check: a number the whole source does not say goes back once; wh
   const part = rowOf(`Errors fell by 17.5%. ${'word '.repeat(1200)}`.slice(0, 6000));
   assert.deepEqual([part.ok, part.critical], [false, false]);
   assert.match(part.fix, /the saved part of its source does not/);
+  const look = rowOf('Errors fell from 10 to 7.');
+  assert.deepEqual([look.ok, look.critical], [false, false]);
+  assert.match(look.fix, /Slide 2 says 5%\. That was not found in its source: look at the source/);
   assert.equal(rowOf('Errors fell by 5%.').ok, true);
   assert.equal(valueCheck(news('Error 5% kam hua.')).items.some((i) => i.id === 'slideNumbers'), false, 'without sources there is no such row');
 });

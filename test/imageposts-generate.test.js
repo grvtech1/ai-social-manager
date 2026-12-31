@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { freshDb, settingsFor } from './helpers.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { newsCandidates, nextTheme, prepareImagePost, writeImagePostSpec, THEMES } from '../src/imageposts/generate.js';
+import { registerImagePosts } from '../src/web/api-imageposts.js';
 import { createImagePost, setRender } from '../src/imageposts/store.js';
 
 const db = freshDb('imageposts-generate');
@@ -183,6 +184,29 @@ test('a valid post that misses its value goes back once with the fixes; a broken
   assert.equal(second.length, 2, 'never more than two calls');
   assert.equal(kept.spec.slides.length, hollow.slides.length, 'the first, valid answer stays');
   assert.deepEqual(kept.generation.valueMisses.sort(), ['example', 'prompt']);
+});
+
+test('news: a changed number goes back to the AI once, and the page of the post compares with the saved source too', async () => {
+  db.run(`UPDATE image_posts SET state = 'rejected'`);
+  const ev = evidence({ title: 'Gemini is faster' });
+  db.run('UPDATE evidence SET excerpt = ? WHERE id = ?', 'Gemini is 17.5% faster in this release.', ev);
+  const post = prepareImagePost(db, settings, { kind: 'news', topicId: topic({ title: 'Gemini gets faster', ev: [ev] }) });
+  const says = (n) => ({ ...goodAi('news'), slides: goodAi('news').slides.map((s) => (s.type === 'point' ? { ...s, body: `Gemini ab ${n}% tez hai.` } : s)) });
+  const calls = [];
+  const callAi = async (args) => { calls.push(args); return { data: says(calls.length === 1 ? '5' : '17.5'), provider: 'fake', model: 'f', usd: 0 }; };
+  const { spec } = await writeImagePostSpec({ db, secrets, settings, post, callAi, aiReady: true });
+  assert.match(calls[1]?.user ?? '', /Slide 2 says 5%, but its source does not/);
+
+  const gets = new Map();
+  registerImagePosts(new Proxy({}, { get: (_t, method) => (route, handler) => { if (method === 'get') gets.set(route, handler); } }), { db, getSettings: () => settings, secrets: { has: () => false } });
+  const numbersOf = async (shown) => {
+    db.run('UPDATE image_posts SET spec_json = ? WHERE id = ?', JSON.stringify(shown), post.id);
+    let out;
+    await gets.get('/api/image-posts/:id')({}, { writeHead() {}, end: (b) => { out = JSON.parse(b); } }, { id: post.id }, new URL('http://x/'));
+    return (out.data ?? out).value.items.find((i) => i.id === 'slideNumbers')?.ok;
+  };
+  assert.equal(await numbersOf(spec), true);
+  assert.equal(await numbersOf({ ...spec, slides: spec.slides.map((s) => (s.type === 'point' ? { ...s, body: 'Gemini ab 5% tez hai.' } : s)) }), false);
 });
 
 test('the AI is asked for icons from the app\'s list; a name the app does not have is dropped, not an error', async () => {
