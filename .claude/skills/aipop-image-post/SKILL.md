@@ -32,7 +32,7 @@ Six slides: cover, the first question (point), the examples (list), how to choos
 - A news guide is drawn with a Sources page the app adds: 7 pictures from 6 written slides.
 - The source tag is drawn at 30 px on a guide and 24 px elsewhere (`src/imageposts/visuals.js`).
 - **Phone check** (`src/imageposts/phone-check.js`, advice): each example, the caveat, the call to action and the source tag are read as they show on a phone 360 px wide. Text size there = drawn size ÷ 3, floor `PHONE_MIN_PX` = 10 (**PROVISIONAL**, still open with the creator; `src/imageposts/phone-floor.js`). Contrast is measured on the delivered JPEG decoded to 360×450 grey, floor `MIN_CONTRAST` = 3. It runs once when a guide is drawn with the switch on and is kept with the pictures it read; a changed picture or a changed limit makes the kept result stale.
-- "Approve anyway" exists for the size item only (`public/v2/features/posts/posts.design.js`). A hard miss has no anyway. A contrast miss is shown and stops nothing. The server itself never refuses on phone size.
+- **Approve with small letters** (older look: "Approve anyway", `public/v2/features/posts/posts.design.js`) exists for the size item only. A hard miss has no anyway. A contrast miss is shown and stops nothing. The server itself never refuses on phone size.
 
 ## 4. Single picture (`src/imageposts/single.js`)
 - Made from one slide of a ready, classic-look, not-imported post. Slide types: cover, point, stat, compare, list. No AI is asked.

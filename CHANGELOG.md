@@ -5,6 +5,12 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 31 Dec: the skill pages follow today's app
+
+- The architecture page said the older look is the default: the new screens are. The editor page now starts with the new Edit screen and says where each screen is.
+- Addresses that only work in the older look are marked so on the pages that use them.
+- Button and settings names follow the app: **Next: Check** on Make, **3D and paper reels** in Settings, **Approve with small letters** on picture posts.
+
 ## 31 Dec: numbers on news slides
 
 - A news slide is now also looked at when the number is in the source but says something else there: a **minus** that is gone or added, "up" where the source says down, **din 7** where it says 7 days, **7 din** where it says 7 hours, **30%** where it says 30 percentage points, a price **a year** where it says a month, **°F** where it says °C.

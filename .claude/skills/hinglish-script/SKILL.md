@@ -5,6 +5,8 @@ description: Write or revise an @aipop_up script in natural spoken Hinglish (Rom
 
 # Spoken Hinglish Script Guide (@aipop_up)
 
+> **Screens:** the app opens on the new screens. An address that starts `#/videos/<id>` here works in the older look only (**Open this video in the older look**, under a screen of that video). New addresses: `video-editor`, "Where each screen is".
+
 Write lines that sound like one real Indian tech creator explaining something clearly to a friend — never an essay or translated template (`writing.spoken` & `writing.rhythm` in `src/qc/spoken.js`, `writing.human` in `src/qc/human-writing.js`, `hook.formula` in `src/qc/hook.js`).
 
 ## 1. Voice, Address & Line Rules

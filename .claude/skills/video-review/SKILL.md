@@ -5,6 +5,8 @@ description: Review a rendered @aipop_up video before the creator judges it — 
 
 # Review Rendered Video & Prepare Approval Packet
 
+> **Screens:** the app opens on the new screens. An address that starts `#/videos/<id>` here works in the older look only (**Open this video in the older look**, under a screen of that video). New addresses: `video-editor`, "Where each screen is".
+
 **Measurements are diagnostics; they never approve (`CLAUDE.md`).** Only the creator watches the final render and acknowledges human-only checks (`creator.*`) on `#/videos/<id>`. Twice earlier a render went out with obvious defects (blurred face from a studio cutout, 2x clip in the wrong spot) — fix objective defects before handing off a needs-review preview, never mark a preview as "ready".
 
 ## 1. Automated Diagnostics First
