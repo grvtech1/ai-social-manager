@@ -53,7 +53,7 @@ export async function mount(view, route) {
   const rules = createPart(page, 'rules', { load: () => loadRules(api), view: rulesView });
   const diary = createPart(page, 'diary', { load: () => loadDiary(api), view: diaryView, answer: ANSWERS.diary });
   const steer = createPart(page, 'steer', { load: () => loadSteer(api), view: steerView, answer: ANSWERS.steer });
-  let asked = null; // the question he pressed
+  let asked = route?.rest?.[0] === 'ask' ? route.rest[1] ?? null : null; // the question he pressed, or the one the address names
   const ask = createPart(page, 'ask', { load: () => loadQuestions(api), view: (questions) => askView(questions, asked) });
   const parts = { lead, why: where, speak, tries, rules, diary, steer, ask };
   page.slot('judges').innerHTML = String(judgesView());

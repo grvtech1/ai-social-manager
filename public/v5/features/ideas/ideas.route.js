@@ -12,8 +12,8 @@ import { IDEAS as W } from '../../strings/en.ideas.js';
 import { LATER_KEY } from '../../../v2/features/ideas/ideas.later.js';
 import { loadSettings } from '../settings/settings.api.js';
 import { boardKey, buildBoard, stepId, videosByTopic } from './board.model.js';
-import { unreadList, headView, tabsView, viewOf } from './frame.view.js';
-import { loadDrafts, loadRuns, loadTopics, loadVideos, runResearch } from './ideas.api.js';
+import { unreadList, headView, tabsView, viewOf, workedView } from './frame.view.js';
+import { loadDrafts, loadRuns, loadTopics, loadVideos, loadWorked, runResearch } from './ideas.api.js';
 import { splitByLane, researchState } from './lists.model.js';
 import { createMake } from './make.js';
 import { createShelf } from './shelf.js';
@@ -27,9 +27,10 @@ import { createChannelsTab, createTrendingTab } from './radar.tab.js';
 import { createTopicsTab } from './topics.tab.js';
 import { createSourcesTab } from './sources.tab.js';
 import { keepCaret } from './typing.js';
+import { workedLine } from './worked.model.js';
 import { storyHref, viewHref } from './words.js';
 
-const PAGE = html`<div class="wrap id-page"><div id="id-head"></div><div id="id-tabs"></div><div id="id-body"></div><div id="id-extra"></div>
+const PAGE = html`<div class="wrap id-page"><div id="id-head"></div><div id="id-tabs"></div><div id="id-worked"></div><div id="id-body"></div><div id="id-extra"></div>
 <p class="sr" id="id-say" role="status"></p><div id="id-toast"></div><dialog class="id-sheet" aria-labelledby="sheet-h"></dialog></div>`;
 const POLL_MS = 5_000;
 const POLLS = 120; // 10 minutes
@@ -44,13 +45,13 @@ export async function mount(view) {
   const $ = (id) => view.querySelector(`#${id}`);
   const sheet = view.querySelector('dialog');
   const extra = $('id-extra'); // held: it moves between the board and its own place under the body
-  const draw = Object.fromEntries(['id-head', 'id-tabs', 'id-body', 'id-extra', 'id-toast'].map((id) => [id, createRedraw($(id), document)]));
+  const draw = Object.fromEntries(['id-head', 'id-tabs', 'id-worked', 'id-body', 'id-extra', 'id-toast'].map((id) => [id, createRedraw($(id), document)]));
   const drawSheet = createRedraw(sheet, document);
   const timers = window;
   const control = new AbortController();
 
   let alive = true;
-  let data = Object.freeze({ topics: null, offTopics: [], error: null, runs: undefined, settings: null, drafts: null, videos: [] });
+  let data = Object.freeze({ topics: null, offTopics: [], error: null, runs: undefined, settings: null, drafts: null, videos: [], worked: null });
   let at = { view: 'today', id: '' };
   let asking = ''; // the story whose "Not for me" reasons are open
   let current = ''; // the story the keys point at
@@ -124,6 +125,7 @@ export async function mount(view) {
     draw['id-tabs'](String(tabsView(at.view, { later: laterCount, drafts: data.drafts?.drafts?.length ?? 0 })));
     const row = $('id-tabs').querySelector('.id-tabs-row');
     if (row !== tabStrip) { tabStrip = row; revealTab(row); }
+    draw['id-worked'](String(workedView(data.worked)));
     draw['id-body'](String(tab.body()));
     placeExtra();
     tab.after?.($('id-body'));
@@ -194,6 +196,8 @@ export async function mount(view) {
     await readTopics();
     const runs = await readRuns();
     if (runs?.[0]?.status === 'running') poll(0);
+    // asked for last: it reads every published video, and the stories must not wait for it
+    if (alive) loadWorked(api).then((answers) => { if (alive) patch({ worked: workedLine(answers) }); }, () => {});
   }
   async function lookForStories() {
     if (researching) return;

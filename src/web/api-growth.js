@@ -244,6 +244,8 @@ export function registerGrowth(router, ctx) {
     refreshOwn(db);
     ok(res, ownAnswers(db));
   });
+  // The same answers for the one line on Ideas: a visit there counts no kept question again, so it writes nothing.
+  router.get('/api/learning/worked', (req, res) => ok(res, ownAnswers(db)));
   router.post('/api/learning/questions/:key/keep', (req, res, { key }) => ok(res, keepQuestion(db, key), 201));
   router.post('/api/experiments', async (req, res) => ok(res, createExperiment(db, await readJson(req)), 201));
   router.post('/api/experiments/:id/analyze', (req, res, { id }) => ok(res, analyzeExperiment(db, id)));

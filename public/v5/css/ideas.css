@@ -8,6 +8,10 @@
 .id-research.bad { color: var(--red); font-weight: 700; }
 .id-head .btn { flex: none; }
 
+/* "what worked": one quiet line between the tabs and the stories (worked.model.js) */
+.id-worked { margin: 0 0 14px; font-size: var(--fs-help); color: var(--ink2); }
+@media (max-width: 640px) { .id-worked .link { display: inline-flex; align-items: center; min-height: var(--ctl); } }
+
 /* index tabs */
 .id-tabs { position: relative; margin: 0 0 18px; }
 .id-tabs::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--card); box-shadow: var(--sh-flat); }
@@ -332,4 +336,5 @@ a.id-way { display: inline-flex; align-items: center; min-height: var(--ctl); te
   .id-page { padding-top: 0; }
   .id-head { margin-bottom: 4px; }
   .id-tabs { margin-bottom: 8px; }
+  .id-worked { margin-bottom: 8px; }
 }

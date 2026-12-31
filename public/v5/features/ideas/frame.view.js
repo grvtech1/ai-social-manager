@@ -40,3 +40,6 @@ export function headView({ research = null, busy = false, say = '' } = {}, now =
 export function tabsView(open, counts = {}) {
   return html`<nav class="id-tabs" aria-label="${W.tabsLabel}"><div class="id-tabs-row">${TABS.map((t) => html`<a href="${viewHref(t)}" data-focus="tab:${t}"${t === open ? html` aria-current="page"` : ''}>${W.tabs[t]}${counts[t] > 0 ? html` <span class="id-n">${counts[t]}</span>` : ''}</a>`)}</div></nav>`;
 }
+
+/** What his own numbers hold up (worked.model.js): one quiet line with the way to them, or nothing at all. */
+export const workedView = (line) => (line ? html`<p class="id-worked">${line.text} <a class="link" href="#/learned/ask/${line.key}" data-focus="worked">${W.worked.link}</a></p>` : '');
