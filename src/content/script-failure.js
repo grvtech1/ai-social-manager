@@ -29,10 +29,13 @@ export function scriptFailureWords(error) {
 
 const replaceable = (item) => !item.state_reason ? !item.current_version_id : WAITING.some((start) => item.state_reason.startsWith(start));
 
-/** A script job ended 'failed': say why on its video, unless the video says something else that still holds. */
-export function noteScriptFailure(db, contentId, error) {
+/**
+ * A script job ended 'failed': say why on its video, unless the video says something else that still holds. again: the video said so
+ * before and he pressed Try again (content/produce.js regenerate), so a second failure is said too.
+ */
+export function noteScriptFailure(db, contentId, error, { again = false } = {}) {
   const item = db.get('SELECT state_reason, current_version_id FROM content_items WHERE id = ?', contentId);
-  if (!item || !replaceable(item)) return;
+  if (!item || !(replaceable(item) || (again && !item.state_reason))) return;
   db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', scriptFailureWords(error), contentId);
 }
 

@@ -55,8 +55,8 @@ export function regenerate(db, contentId, stage, { instructions = null } = {}) {
   if (stage === 'script') {
     return db.tx(() => {
       if (scriptBusy(db, contentId)) throw conflict(SCRIPT_BUSY);
-      db.run('UPDATE content_items SET state_reason = NULL WHERE id = ? AND state_reason LIKE ?', contentId, `${NOT_WRITTEN}%`); // the last failure is history now
-      return enqueue(db, { type: 'content.script', payload: { contentId, instructions, chain: true }, idempotencyKey: key, maxAttempts: 2 });
+      const told = db.run('UPDATE content_items SET state_reason = NULL WHERE id = ? AND state_reason LIKE ?', contentId, `${NOT_WRITTEN}%`).changes > 0; // the last failure is history now
+      return enqueue(db, { type: 'content.script', payload: { contentId, instructions, chain: true, ...(told && { again: true }) }, idempotencyKey: key, maxAttempts: 2 });
     });
   }
   if (stage === 'render' && planHeldFor(db, getSettings(db), contentId, currentVersion(db, contentId)?.package)) throw conflict(`This video waits for ${PLAN_WAIT}`, 'Approve the picture plan first: the video is made then.');
