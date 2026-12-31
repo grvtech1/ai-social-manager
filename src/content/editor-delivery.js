@@ -12,6 +12,7 @@ import { insideDir } from '../core/safe-paths.js';
 import { ownedMediaFile } from './editor-preview.js';
 import { mediaUrl } from '../web/http.js';
 import { ffmpeg, probeMp4 } from '../media/ffmpeg.js';
+import { filmDeletedAt, filmDeletedLine } from '../media/film-gone.js';
 import { withX264Threads } from '../media/memory.js';
 import { assertJobActive } from '../core/job-context.js';
 
@@ -85,6 +86,8 @@ function checkedMaster(db, contentId, { versionId, renderId, videoSha256 } = {})
   if (!version || version.id !== versionId) throw conflict('The applied version changed', 'Open Delivery again to export the current full render.');
   const render = latestRender(db, version.id);
   if (!render || render.id !== renderId || (videoSha256 && render.video_sha256 !== videoSha256)) throw conflict('The full render changed', 'Choose the latest full render before exporting another aspect ratio.');
+  const gone = filmDeletedAt(render);
+  if (gone) throw conflict(filmDeletedLine(gone));
   if (!HASH.test(render.video_sha256 ?? '') || !ownedMediaFile(render.video_path) || !Number.isFinite(render.duration_s) || render.duration_s <= 0 || render.duration_s > 3600) throw invalid('The full render is missing or its identity is incomplete');
   return { version, render };
 }

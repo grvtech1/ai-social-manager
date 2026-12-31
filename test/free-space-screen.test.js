@@ -50,14 +50,14 @@ test('the question counts files and bytes of what is ticked, and sends only thos
   assert.equal(plan.effect, 'They stay where you posted them. The script, cover, captions and results stay here. This cannot be undone.');
   assert.equal(plan.confirmLabel, 'Delete them');
   assert.equal(plan.cancelLabel, 'Keep them');
-  assert.deepEqual(plan.request, { method: 'POST', path: '/api/films/delete', body: { ids: ['cnt_old'], what: 'films' } });
+  assert.deepEqual(plan.request, { method: 'POST', path: '/api/films/delete', body: { ids: ['cnt_old'], what: 'films', files: 2 } });
   assert.equal(filmsPlan(filmsTarget('films', data(), NO_FILM_PICKS), data()), null, 'nothing ticked, no question');
 });
 
 test('the copies button asks about the Facebook copies only, with no tick needed', () => {
   const plan = filmsPlan(filmsTarget('copies', data(), NO_FILM_PICKS), data());
   assert.equal(plan.title, 'Delete 1 Facebook copy (200.0 MB) from this computer?');
-  assert.deepEqual(plan.request.body, { ids: ['cnt_old'], what: 'copies' });
+  assert.deepEqual(plan.request.body, { ids: ['cnt_old'], what: 'copies', files: 1 });
 });
 
 test('his paired phone may ask for this one; every other change stays with the laptop', () => {
@@ -72,6 +72,8 @@ test('the answer is said in words: what was freed, what another program held, wh
   assert.deepEqual(filmsOutcome({ videos: 12, files: 12, bytes: 1_400_000_000, held: 0, stayed: 0 }), { tone: 'ok', text: 'Freed 1.40 GB. 12 video files deleted.' });
   assert.deepEqual(filmsOutcome({ videos: 1, files: 1, bytes: 5_000_000, held: 2, stayed: 1 }), { tone: 'info', text: 'Freed 5.0 MB. 1 video file deleted. 2 files stayed because another program was using them. 1 video stayed: something new waits for it.' });
   assert.equal(filmsOutcome({ files: 0, bytes: 0, held: 1, stayed: 0 }).text, 'Nothing was deleted. 1 file stayed because another program was using it.');
+  assert.equal(filmsOutcome({ files: 1, bytes: 5_000_000 }, 'copies').text, 'Freed 5.0 MB. 1 Facebook copy deleted.', 'the video is still here');
+  assert.equal(filmsOutcome({ files: 3, bytes: 5_000_000 }, 'copies').text, 'Freed 5.0 MB. 3 Facebook copies deleted.');
   assert.equal(filmsOutcome({}).text, 'The app answered, but did not say what was deleted. What is shown now is what is there.');
 });
 
@@ -85,7 +87,7 @@ test('closed: one line with the size and "See them"; no list, and nothing at all
 test('open: the copies first, then each video with an empty box, cover, title, day, links and size; the foot says nothing is ticked', () => {
   const markup = view();
   const said = text(markup);
-  assert.match(said, /Only the copies made for Facebook: 200\.0 MB\. The app can make them again\. Delete the copies/);
+  assert.match(said, /Only the copies made for Facebook: 200\.0 MB\. Delete the copies/);
   assert.match(said, /Oldest first Largest first Tick all posted more than 30 days ago/);
   assert.match(said, /Made-up reel A Posted 12 Nov YouTube Instagram Facebook 500\.0 MB/);
   assert.match(said, /1 more video \(100\.0 MB\) cannot be deleted yet/);

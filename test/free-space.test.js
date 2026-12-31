@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../src/config.js';
 import { listFilms, deleteFilms } from '../src/ops/films.js';
-import { filmDeletedAt } from '../src/media/film-gone.js';
+import { filmDeletedAt, MARKER } from '../src/media/film-gone.js';
 import { pruneRenders } from '../src/ops/prune.js';
 import { COPY, FILM, addApproval, addJob, addPost, addRender, addVersion, ago, posted, uid } from './free-space-seed.mjs';
 
@@ -46,7 +46,20 @@ test('a video with no published post is not offered', () => {
   assert.deepEqual(ids(db), []);
 });
 
-test('a failed or missed post that Retry would still send keeps the film; one that can no longer be sent does not', () => {
+test('a platform he chose for the video that it never reached keeps the film', () => {
+  const db = freshDb();
+  const p = posted(db, { targets: ['youtube', 'facebook'] });
+  assert.equal(offered(db, p), false, 'nothing was ever sent to Facebook');
+  assert.deepEqual(listFilms(db).later, { count: 1, bytes: FILM.length }, 'it is counted as not yet');
+  assert.equal(press(db, [p]).files, 0);
+  assert.equal(exists(p.render.video), true);
+  addPost(db, p, { platform: 'facebook', state: 'cancelled' });
+  assert.equal(offered(db, p), false, 'a post he took back can be planned again');
+  db.run("UPDATE posts SET state = 'published', published_at = ? WHERE content_id = ? AND platform = 'facebook'", ago(9), p.id);
+  assert.equal(offered(db, p), true, 'it is everywhere he wanted it');
+});
+
+test('a failed or missed post keeps the film until that platform has the video', () => {
   for (const state of ['failed', 'missed']) {
     const db = freshDb();
     const waits = posted(db);
@@ -56,7 +69,7 @@ test('a failed or missed post that Retry would still send keeps the film; one th
     const replaced = posted(db);
     const old = addApproval(db, replaced.id, replaced.version, replaced.render.id, { revoked: true });
     addPost(db, replaced, { platform: 'facebook', state, approval: old });
-    assert.equal(offered(db, replaced), true, `${state}: its approval was replaced, Retry is refused`);
+    assert.equal(offered(db, replaced), false, `${state}: his OK was taken back; he can approve it again and post it`);
 
     const out = posted(db);
     addPost(db, out, { platform: 'youtube', state, version: addVersion(db, out.id, 2) });
@@ -245,6 +258,34 @@ test('everything is checked again at the press: a post planned after the list wa
   assert.deepEqual([done.videos, done.stayed], [1, 1]);
   assert.deepEqual([exists(a.render.video), exists(b.render.video)], [true, false]);
   assert.deepEqual(listFilms(db).later, { count: 1, bytes: FILM.length }, 'and it is counted as not yet');
+});
+
+test('a press never deletes more files than its question named', () => {
+  const db = freshDb();
+  const [a, b] = [posted(db), posted(db)];
+  assert.equal(listFilms(db).rows.reduce((n, r) => n + r.files, 0), 2);
+  fs.writeFileSync(a.render.copy, COPY); // the Facebook copy was made after the list was read
+  assert.throws(() => press(db, [a, b], { most: 2 }), (err) => err.code === 'conflict' && /list has changed/.test(err.message));
+  assert.deepEqual([a.render.video, a.render.copy, b.render.video].map(exists), [true, true, true], 'nothing was deleted');
+  assert.equal(press(db, [a, b], { most: 3 }).files, 3);
+});
+
+test('a film whose day cannot be noted stays: no screen could say what happened to it', (t) => {
+  const db = freshDb();
+  const p = posted(db);
+  fs.mkdirSync(path.join(p.render.dir, MARKER)); // nothing can be written there
+  const done = press(db, [p]);
+  assert.deepEqual([done.files, done.held, exists(p.render.video)], [0, 1, true]);
+
+  // a full disk is the reason he deletes: the film goes first and makes the room for the note
+  const full = posted(db);
+  const write = fs.writeFileSync;
+  t.mock.method(fs, 'writeFileSync', (file, ...rest) => {
+    if (path.basename(String(file)) === MARKER && exists(full.render.video)) throw Object.assign(new Error('full'), { code: 'ENOSPC' });
+    return write(file, ...rest);
+  });
+  assert.equal(press(db, [full]).files, 1);
+  assert.ok(filmDeletedAt({ dir: full.render.dir, video_path: full.render.video }), 'noted after the film made room');
 });
 
 test('a file another program holds stays, is counted, and a second press finishes it', () => {

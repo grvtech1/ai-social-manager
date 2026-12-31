@@ -6,6 +6,7 @@ import { paths } from '../config.js';
 import { insideDir, isNetworkPath } from '../core/safe-paths.js';
 import { sha256, sha256File } from '../core/util.js';
 import { ffmpeg, probe } from '../media/ffmpeg.js';
+import { filmDeletedAt, filmDeletedLine } from '../media/film-gone.js';
 import { withX264Threads } from '../media/memory.js';
 import { mediaUrl } from '../web/http.js';
 import { projectedCaptionList } from './caption-anchor-context.js';
@@ -51,6 +52,8 @@ export async function renderEditorRange({db,contentId,versionId,renderId=null,vi
   if(!version || version.id!==versionId)throw conflict('The version changed before the range preview started');
   const render=latestRender(db,versionId);
   if(renderId && (render?.id!==renderId||render.video_sha256!==videoSha256))throw conflict('The full render changed before this sample started','Request a fresh sample of the current full render.');
+  const gone=filmDeletedAt(render);
+  if(gone)throw conflict(filmDeletedLine(gone));
   if(!render || !ownedMediaFile(render.video_path))throw invalid('Make the full render before requesting a composition-accurate sample');
   if(!Number.isFinite(from)||!Number.isFinite(to)||from<0||to<=from||to>render.duration_s+0.001||to-from>30)throw invalid('Choose a range of up to 30 seconds inside the full render');
   if(await sha256File(render.video_path)!==render.video_sha256)throw conflict('The full render changed on disk');

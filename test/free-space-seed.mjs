@@ -51,9 +51,9 @@ export function addApproval(db, contentId, versionId, renderId, { revoked = fals
 }
 
 /** One video that was posted `days` ago: item, version, render with its files, approval and one published post. */
-export function posted(db, { days = 20, title = 'A made-up video', copy = null, film = FILM, state = 'published', post = {} } = {}) {
+export function posted(db, { days = 20, title = 'A made-up video', copy = null, film = FILM, state = 'published', post = {}, targets = ['youtube'] } = {}) {
   const id = uid('cnt');
-  db.run('INSERT INTO content_items (id, title, language, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)', id, title, 'en', state, ago(40), ago(days));
+  db.run('INSERT INTO content_items (id, title, language, state, target_platforms_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, title, 'en', state, JSON.stringify(targets), ago(40), ago(days));
   const version = addVersion(db, id);
   db.run('UPDATE content_items SET current_version_id = ? WHERE id = ?', version, id);
   const render = addRender(db, id, version, { film, copy, days: days + 10 });

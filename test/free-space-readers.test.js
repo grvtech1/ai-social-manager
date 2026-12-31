@@ -10,6 +10,8 @@ import { paths } from '../src/config.js';
 import { addVersion, approve, createContentItem, listContent, verifyIntegrity } from '../src/content/store.js';
 import { assertReelFile } from '../src/content/finished-reel.js';
 import { pictureSlot } from '../src/content/seen-pictures.js';
+import { queueEditorDelivery } from '../src/content/editor-delivery.js';
+import { renderEditorRange } from '../src/content/editor-preview.js';
 import { listMyVideos } from '../src/analytics/my-videos.js';
 import { criticChecks } from '../src/critic/index.js';
 import { sourceForCover } from '../src/media/cover-choice.js';
@@ -24,6 +26,7 @@ import { registerContent } from '../src/web/api-content.js';
 import { enqueueFbVersion } from '../src/web/api-fb-version.js';
 import { registerFilms } from '../src/web/api-films.js';
 import { listExtras } from '../src/web/content-list.js';
+import { jobDetail } from '../src/web/engine-reels-support.js';
 import { createRouter, fail } from '../src/web/http.js';
 import { phoneBlockEntry } from '../src/web/phone.js';
 import { ago, posted } from './free-space-seed.mjs';
@@ -40,6 +43,7 @@ async function realPosted(db) {
   await approve(db, item.id, { versionId: version.id, acknowledged: ['disclosure.ai'], reviewer: 'owner' });
   recordManualPost(db, item.id, { platform: 'youtube', url: LINK }, null);
   db.run('UPDATE posts SET published_at = ? WHERE content_id = ?', ago(20), item.id);
+  db.run("UPDATE content_items SET target_platforms_json = '[\"youtube\"]' WHERE id = ?", item.id);
   const render = () => db.get('SELECT * FROM renders WHERE id = ?', renderId);
   const drop = () => assert.equal(deleteFilms(db, { ids: [item.id] }).files, 1);
   return { item, version, renderId, video, render, drop, settings };
@@ -85,6 +89,19 @@ test('the checks, the cover maker and the Facebook version say the same line', a
   db.run('UPDATE renders SET duration_s = 120 WHERE id = ?', p.renderId);
   assert.throws(() => enqueueFbVersion(db, p.item.id), LINE);
   assert.equal(db.all("SELECT * FROM jobs WHERE type = 'content.fb_version'").length, 0);
+});
+
+test('a sample of the finished video, another shape of it and the reel maker say it too, and give no address', async () => {
+  const db = freshDb();
+  const p = await realPosted(db);
+  const version = p.render().version_id;
+  const row = { id: 'job_1', type: 'reels.engine_master', status: 'succeeded', payload_json: JSON.stringify({ mode: 'full' }), result_json: JSON.stringify({ contentId: p.item.id, renderId: p.renderId }) };
+  assert.equal(typeof jobDetail(db, row).result.videoUrl, 'string', 'while the file is there');
+  p.drop();
+  await assert.rejects(renderEditorRange({ db, contentId: p.item.id, versionId: version, from: 0, to: 1 }), LINE);
+  assert.throws(() => queueEditorDelivery(db, p.item.id, { aspectRatio: '1:1', versionId: version, renderId: p.renderId }), LINE);
+  const { result } = jobDetail(db, row);
+  assert.deepEqual([result.renderId, result.videoUrl], [p.renderId, undefined]);
 });
 
 test('a film that went some other way is still "missing": nothing says he deleted it', async () => {
@@ -160,12 +177,12 @@ test('the delete route: a wrong body deletes nothing; a paired phone may ask', a
   const p = posted(db);
   const router = createRouter();
   registerFilms(router, { db });
-  for (const body of [{}, { ids: [] , what: 'films' }, { ids: p.id, what: 'films' }, { ids: [p.id] }, { ids: [p.id], what: 'all' }, { ids: [1], what: 'films' }]) {
+  for (const body of [{}, { ids: [] , what: 'films' }, { ids: p.id, what: 'films' }, { ids: [p.id] }, { ids: [p.id], what: 'all', files: 1 }, { ids: [1], what: 'films', files: 1 }, { ids: [p.id], what: 'films' }, { ids: [p.id], what: 'films', files: 0 }]) {
     assert.equal((await call(router, 'POST', '/api/films/delete', body)).status, 422, JSON.stringify(body));
   }
   assert.equal(fs.existsSync(p.render.video), true);
   for (const [method, url] of [['GET', '/api/films'], ['POST', '/api/films/delete']]) assert.equal(phoneBlockEntry(method, url) ?? null, null, url);
-  const reply = await call(router, 'POST', '/api/films/delete', { ids: [p.id], what: 'films' }, true);
+  const reply = await call(router, 'POST', '/api/films/delete', { ids: [p.id], what: 'films', files: 1 }, true);
   assert.deepEqual([reply.status, reply.body.data.videos], [200, 1]);
   assert.equal(fs.existsSync(p.render.video), false);
 });

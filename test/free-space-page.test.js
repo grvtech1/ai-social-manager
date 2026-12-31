@@ -73,7 +73,7 @@ test('"Delete them" sends the ticked ids once, however often it is pressed; then
   m.press({ ops: 'confirm' });
   assert.equal(m.dom.buttons({ ops: 'confirm' }).includes(yes), false);
   await flush();
-  assert.deepEqual(m.sent(), [['POST', '/api/films/delete', { ids: ['cnt_old'], what: 'films' }]]);
+  assert.deepEqual(m.sent(), [['POST', '/api/films/delete', { ids: ['cnt_old'], what: 'films', files: 2 }]]);
   assert.equal(m.app.calls.filter(([, p]) => p === '/api/films').length, 2);
   assert.match(m.said(), /Freed 500\.0 MB\. 2 video files deleted\./);
   assert.match(m.said(), /Nothing is ticked/);
@@ -87,7 +87,7 @@ test('the copies button sends every video that has a copy, without a tick', { ti
   assert.deepEqual(m.sent(), []);
   m.press({ ops: 'confirm' });
   await flush();
-  assert.deepEqual(m.sent(), [['POST', '/api/films/delete', { ids: ['cnt_old'], what: 'copies' }]]);
+  assert.deepEqual(m.sent(), [['POST', '/api/films/delete', { ids: ['cnt_old'], what: 'copies', files: 1 }]]);
 });
 
 test('a change of the ticks closes an open question, so it never names other videos than those ticked', { timeout: 10000 }, async () => {

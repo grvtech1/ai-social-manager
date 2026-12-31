@@ -62,20 +62,20 @@ export function filmsPlan(target, data) {
     confirmLabel: W.ask.yes, cancelLabel: W.ask.no, danger: true,
     phoneToo: true, // his paired phone may ask for this one (src/web/api-films.js)
     place: 'films',
-    request: Object.freeze({ method: 'POST', path: '/api/films/delete', body: Object.freeze({ ids: Object.freeze(rows.map((r) => r.id)), what: copies ? 'copies' : 'films' }) }),
+    request: Object.freeze({ method: 'POST', path: '/api/films/delete', body: Object.freeze({ ids: Object.freeze(rows.map((r) => r.id)), what: copies ? 'copies' : 'films', files: count }) }),
     reread: ['films'],
   };
 }
 
-/** What came of a press, from the app's answer: { tone, text }. */
-export function filmsOutcome(answer) {
+/** What came of a press, from the app's answer: { tone, text }. `what` = what he pressed for: 'films' or 'copies'. */
+export function filmsOutcome(answer, what = 'films') {
   const files = countOf(answer?.files);
   const bytes = countOf(answer?.bytes);
   if (files === null || bytes === null) return Object.freeze({ tone: 'info', text: W.done.unclear });
   const held = countOf(answer.held) ?? 0;
   const stayed = countOf(answer.stayed) ?? 0;
   const text = [
-    files ? plural(files, W.done.freed, { size: sizeText(bytes) }) : W.done.nothing,
+    files ? plural(files, what === 'copies' ? W.done.copies : W.done.freed, { size: sizeText(bytes) }) : W.done.nothing,
     held ? plural(held, W.done.held) : '',
     stayed ? plural(stayed, W.done.stayed) : '',
   ].filter(Boolean).join(' ');

@@ -104,7 +104,7 @@ test('Settings, Old files and disk room: the videos already posted, deleted by h
     await openList();
     await js('document.querySelector(".films").scrollIntoView({ block: "start" })');
     await shoot('list-1440');
-    assert.match(await textOf(page, '.films-copies'), /^Only the copies made for Facebook: .+\. The app can make them again\./);
+    assert.match(await textOf(page, '.films-copies'), /^Only the copies made for Facebook: [\d.]+.[KMG]B\./);
     await press('[data-fid="films-copies"]');
     assert.match(await textOf(page, '.films-ask'), /^Delete 2 Facebook copies /);
     await askInView(1440);

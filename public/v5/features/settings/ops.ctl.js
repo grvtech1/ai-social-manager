@@ -136,7 +136,8 @@ export function createOperationsController({ request, phone = () => false, onPho
   // ---------- reads ----------
   async function show() {
     if (!alive || state.busy) return;
-    await Promise.all([...READERS.keys()].map((id) => readSource(id)));
+    await Promise.all([...READERS.keys()].filter((id) => id !== 'films').map((id) => readSource(id)));
+    await readSource('films'); // looks at every film on the disk, and the app does one thing at a time: the rest of the page first
   }
 
   /** Reads one source without a word about it: no "reading", and an answer that does not come leaves what stands. */
@@ -248,7 +249,7 @@ export function createOperationsController({ request, phone = () => false, onPho
       case 'backup-delete': return D.backups?.rows.some((r) => r.name === plan.target) ? note('info', plan.kind, S.backups.said.notDeleted) : note('ok', plan.kind, S.backups.said.deleted);
       case 'vault-verify': return withTone(testOutcome(answer, S.vault.said, 'uploads'), plan.kind);
       case 'vault-restore': case 'vault-trust': return withTone(stagedOutcome(answer, S.vault.said), plan.kind);
-      case 'films-delete': return withTone(filmsOutcome(answer), plan.kind);
+      case 'films-delete': return withTone(filmsOutcome(answer, plan.request.body.what), plan.kind);
       case 'riso-update': return withTone(risoMadeOutcome(answer, D.riso?.engine), plan.kind);
       case 'riso-activate': return withTone(risoActivatedOutcome(plan.sha, D.riso?.engine), plan.kind);
       case 'riso-free-takes': return D.riso?.takes?.count === 0 ? note('ok', plan.kind, S.riso.said.takesDeleted) : note('info', plan.kind, S.riso.said.takesLeft);

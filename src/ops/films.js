@@ -5,7 +5,8 @@
 // Everything here is synchronous on purpose: no other request can change a post between the check and the delete.
 import fs from 'node:fs';
 import path from 'node:path';
-import { activeApproval } from '../content/store.js';
+import { targetPlatforms } from '../content/next-step.js';
+import { conflict } from '../core/errors.js';
 import { isNetworkPath } from '../core/safe-paths.js';
 import { parseJson } from '../core/util.js';
 import { chosenCover, realFileIn, realRenderDir } from '../media/cover-choice.js';
@@ -24,9 +25,11 @@ function postsHold(db, contentId, posts, now) {
   if (!published.length || posts.some((p) => NOT_FINAL.has(p.state))) return true;
   if (published.some((p) => !(now - Date.parse(p.published_at) >= KEEP_DAYS * 86_400_000))) return true;
   if (!published.some((p) => p.remote_url || p.remote_id)) return true;
-  // Retry sends a failed or missed post again, and needs the film: the same two conditions as retryPost.
-  const approval = activeApproval(db, contentId);
-  return posts.some((p) => ['failed', 'missed'].includes(p.state) && approval?.id === p.approval_id && !livePost(db, contentId, p.platform, p.id));
+  // It never reached a platform he chose for it: it can only go there while the film is here.
+  const chosen = targetPlatforms(db.get('SELECT target_platforms_json FROM content_items WHERE id = ?', contentId));
+  if (chosen.some((platform) => !published.some((p) => p.platform === platform))) return true;
+  // A failed or missed post can be sent again, with Retry or after a new OK, until that platform has the video.
+  return posts.some((p) => ['failed', 'missed'].includes(p.state) && !livePost(db, contentId, p.platform, p.id));
 }
 
 /** The videos a job is working on, or waits to when it reads their files. */
@@ -122,17 +125,19 @@ export function listFilms(db, { now = new Date(), toUrl = () => null } = {}) {
   return { rows: list, later: { count: later.size, bytes: [...later.values()].reduce((n, b) => n + b, 0) } };
 }
 
-// The day is noted first, so a stop in between leaves no video without its line; a full disk may refuse the note, so it is tried again after.
+// The day is noted first, so a stop in between leaves no video without its line. A full disk may refuse the note: then it is
+// tried again after the film made room. Refused for another reason, the film stays: no screen could say what happened to it.
 function remove({ dir, file }, at, unlink) {
   const note = (day) => {
     try {
       markFilm(dir, path.basename(file), day);
-      return true;
-    } catch {
-      return false;
+      return null;
+    } catch (err) {
+      return err.code ?? 'unknown';
     }
   };
-  const noted = note(at);
+  const refused = note(at);
+  if (refused && refused !== 'ENOSPC') return false;
   try {
     unlink(file);
   } catch (err) {
@@ -141,22 +146,24 @@ function remove({ dir, file }, at, unlink) {
       return false;
     }
   }
-  if (!noted) note(at);
+  if (refused) note(at);
   return true;
 }
 
 /**
- * His press: the films (or, with `copies`, only the Facebook copies) of the videos `ids` that still may go.
+ * His press: the films (or, with `copies`, only the Facebook copies) of the videos `ids` that still may go. `most` = how many
+ * files his question named: were there more now, nothing goes and he is asked again.
  * -> { videos, files, bytes, held: files another program holds, stayed: videos that must now stay }. One line in the audit log.
  */
-export function deleteFilms(db, { ids, copies = false, now = new Date(), unlink = fs.unlinkSync }) {
+export function deleteFilms(db, { ids, copies = false, most = Infinity, now = new Date(), unlink = fs.unlinkSync }) {
   const { rows, later } = collect(db, now);
+  const mine = [...new Set(ids)].map((id) => [id, (rows.get(id) ?? []).filter((f) => !copies || f.remake)]);
+  if (mine.reduce((n, [, files]) => n + files.length, 0) > most) throw conflict('The list has changed', 'Look at the list again, then choose.');
   const done = [];
   let held = 0;
-  for (const id of new Set(ids)) {
+  for (const [id, files] of mine) {
     // Copies go first: if the app stops half way, the film is still listed and a second press finishes it.
-    const files = (rows.get(id) ?? []).filter((f) => !copies || f.remake).sort((a, b) => Number(b.copy) - Number(a.copy));
-    for (const f of files) {
+    for (const f of files.toSorted((a, b) => Number(b.copy) - Number(a.copy))) {
       if (remove(f, now.toISOString(), unlink)) done.push({ id, bytes: f.bytes });
       else held += 1;
     }
