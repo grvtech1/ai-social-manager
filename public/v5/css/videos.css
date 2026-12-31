@@ -107,6 +107,7 @@
 @media (max-width: 640px) {
   .vc .vunder { grid-column: 2 / -1; grid-row: auto; justify-self: end; }
   .vc:has(.vunder) .vl { grid-row: 2; align-self: center; }
+  .vc:has(.vunder) .fr { grid-row: 1 / span 3; } /* the two buttons stand beside the picture: the card stays low */
   .vc.vq:has(.vunder) { grid-template-columns: 44px minmax(0, 1fr) auto; }
   .vc.vq:has(.vunder) .vl { grid-row: 1 / span 2; }
   .vc.vq .vunder { grid-column: 2 / -1; grid-row: auto; justify-self: start; }
