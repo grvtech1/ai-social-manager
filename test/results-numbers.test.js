@@ -11,6 +11,9 @@ import { nextStep } from '../public/v5/features/results/next.model.js';
 import { groupsModel } from '../public/v5/features/results/groups.model.js';
 import { hookResultsView } from '../public/v5/features/results/hooks.view.js';
 import { triesModel } from '../public/v5/features/learned/tries.model.js';
+import { measured } from '../public/v5/features/results/draw.model.js';
+import { atAge } from '../public/v5/features/results/compare.model.js';
+import { addTrackedLink } from '../src/analytics/tracked-links.js';
 
 const skip = (value, age = 24, extra = {}) => at('reels_skip_rate', value, age, extra);
 const views = (value, age = 24, extra = {}) => at('views', value, age, extra);
@@ -114,6 +117,15 @@ test('R2: the newest published version with the number stands for the video, in 
   assert.equal(cell.cells.views.value, 30);
 });
 
+test('R2: in an experiment too, the newest published version stands for the video', async () => {
+  const app = appFor();
+  const old = addVideo(app.db, { content: face(), publishedAt: ago(200), readings: [skip(10), views(600)] });
+  addVideo(app.db, { video: old.video, content: face(), publishedAt: ago(90), readings: [skip(30), views(600)] });
+  addVideo(app.db, { video: old.video, content: face(), publishedAt: ago(150), readings: [skip(20), views(600)] });
+  const platform = await presenter(app);
+  assert.deepEqual(platform.arms.find((arm) => arm.variant === 'chehra').median, 30);
+});
+
 test('R2: a video whose two versions carry two hook notes is in neither row of Outcomes', () => {
   const app = appFor();
   const note = (chosenBy) => pkg({ hookChoice: { offerId: 'hk_000000000001', chosenBy, text: 'Line', answerRef: null, contentRevision: 1, format: 'video', angle: 'result' } });
@@ -170,6 +182,17 @@ test('R8: YouTube has no trial setting, and a post made outside the app has no k
   assert.deepEqual(publishedPosts(app.db, 72).map((p) => p.audience).sort(), ['ordinary', 'unknown']);
 });
 
+test('R8: the comparison of two videos does not call a hand-posted or followed reel an ordinary one', async () => {
+  const app = appFor('compare-audience');
+  const hand = addVideo(app.db, { mode: 'manual', readings: [views(500)] });
+  const sent = addVideo(app.db, { readings: [views(600)] });
+  const followed = addTrackedLink(app.db, { platform: 'instagram', title: 'Followed reel', url: 'https://www.instagram.com/reel/abc123DEF99/', publishedAt: ago(100) });
+  const pair = await app.get(`/api/analytics/compare?a=${hand.post}&b=${sent.post}`);
+  assert.deepEqual(atAge(pair, 24).audiences, [null, 'normal']);
+  const { posts } = await app.get('/api/analytics/compare');
+  assert.equal(posts.find((p) => p.id === followed.id).audience, 'unknown');
+});
+
 test('R8: group medians, Outcomes and the results cards keep the three audiences apart, and a zero stays a zero', () => {
   const app = appFor();
   const read = (n, extra = [at('averageViewPercentage', n, 72)]) => [views(1000, 72), at('ig_reels_avg_watch_time', n * 350, 72), ...extra];
@@ -212,6 +235,23 @@ test('R6: the views must be read within six hours of the rate; the rate is shown
   assert.deepEqual(armsN(platform), [1, 1], 'exactly six hours counts, a little more does not');
   assert.equal(platform.excluded.exposure, 2);
   assert.equal(platform.arms.find((arm) => arm.variant === 'chehra').median, 30, 'the percentage as reported');
+});
+
+test('the weekly learning scores no post of an unknown audience and no share that too few saw', async () => {
+  const app = appFor('learn-seen');
+  const share = (seen) => [at('ig_reels_avg_watch_time', 7000, 72), views(seen, 72)];
+  addVideo(app.db, { readings: share(600) });
+  addVideo(app.db, { readings: share(600), mode: 'manual' });
+  addVideo(app.db, { readings: share(5) });
+  assert.equal((await app.post('/api/learning/update', {})).body.data.scoredPosts, 1);
+});
+
+test('a share is drawn only with enough views read beside it, not with views counted weeks later', async () => {
+  const app = appFor('drawn');
+  addVideo(app.db, { readings: [skip(30, 72), views(40, 72), views(5000, 400)] });
+  addVideo(app.db, { readings: [skip(30, 72), views(600, 72)] });
+  const { posts } = await app.get('/api/analytics/summary');
+  assert.equal(measured(posts, 'instagram', 'skipped').rows.length, 1);
 });
 
 test('the screens say what was left out and why', async () => {

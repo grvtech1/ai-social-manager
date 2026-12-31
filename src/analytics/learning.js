@@ -283,7 +283,7 @@ function seriesOf(group) {
   return { platform: platformName(platform), series: named ? series : 'videos with no series', named };
 }
 
-/** Per platform: the series whose typical video is watched longest, only when it is clearly ahead of the next one. */
+/** Per platform, only when clearly apart: the series watched longest (against the next) and shortest (against the one above). */
 function watchedClaims(posts) {
   // A share of 0 is a platform that has not counted yet: no reading is not zero.
   const watched = comparable(posts.filter((p) => p.calc.avg_view_pct > 0), 'avg_view_pct');
@@ -293,16 +293,20 @@ function watchedClaims(posts) {
       .filter((g) => g.values.length >= CLAIM_PER_SIDE)
       .sort((a, b) => median(b.values) - median(a.values));
     if (groups.length < 2) return [];
+    const ahead = (a, b) => claim(b.values, a.values).leader === 1;
     const [best, next] = groups;
-    const found = claim(next.values, best.values);
-    return found.leader === 1 ? [{ best, next }] : [];
+    const [over, worst] = groups.slice(-2);
+    return [
+      ...(ahead(best, next) ? [{ most: true, first: best, second: next }] : []),
+      ...(ahead(over, worst) ? [{ most: false, first: worst, second: over }] : []),
+    ];
   });
 }
 
 const share = (values) => Math.round(median(values)) || 'less than 1';
-function watchedLine({ best, next }) {
-  const [a, b] = [seriesOf(best.group), seriesOf(next.group)];
-  return `On ${a.platform}, people watched more of ${a.series} than of ${b.series}: typical video ${share(best.values)}% against ${share(next.values)}% (${best.values.length} and ${next.values.length} videos), after 3 days.`;
+function watchedLine({ most, first, second }) {
+  const [a, b] = [seriesOf(first.group), seriesOf(second.group)];
+  return `On ${a.platform}, people watched ${most ? 'more' : 'less'} of ${a.series} than of ${b.series}: typical video ${share(first.values)}% against ${share(second.values)}% (${first.values.length} and ${second.values.length} videos), after 3 days.`;
 }
 
 const TOO_EARLY_SERIES = `Too early to tell which series holds people better. It takes ${CLAIM_PER_SIDE} videos in each of two series on one platform, and a clear difference between them.`;
@@ -343,14 +347,14 @@ export function weeklyReport(db, settings, now = new Date()) {
   let strength = 'insufficient';
   if (!withData.length) {
     working.push('No video posted this week has numbers from after 3 days yet, so this report cannot say what worked. It only covers what was made and what went wrong.');
-  } else if (clear.length) {
-    strength = 'weak';
-    working.push(...clear.map(watchedLine));
-    const best = seriesOf(clear[0].best.group);
-    if (best.named) actions.push(`Make one more ${best.series} video next week and look again: one clear difference is a hint, not a rule.`);
   } else {
+    const ahead = clear.filter((c) => c.most);
     const counted = withData.length === 1 ? '1 post has' : `${withData.length} posts have`;
-    working.push(`${counted} numbers so far.`, TOO_EARLY_SERIES);
+    working.push(...(ahead.length ? ahead.map(watchedLine) : [`${counted} numbers so far.`, ...(clear.length ? [] : [TOO_EARLY_SERIES])]));
+    improve.push(...clear.filter((c) => !c.most).map(watchedLine));
+    if (clear.length) strength = 'weak';
+    const best = ahead.length ? seriesOf(ahead[0].first.group) : null;
+    if (best?.named) actions.push(`Make one more ${best.series} video next week and look again: one clear difference is a hint, not a rule.`);
   }
   for (const e of summary.experiments.filter((x) => x.result)) {
     for (const [pl, r] of Object.entries(e.result.platforms ?? {})) working.push(`Your test "${e.name}" on ${platformName(pl)}: ${r.verdict.text}`);

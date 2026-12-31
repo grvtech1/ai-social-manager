@@ -32,7 +32,8 @@ export function confirmFromScreen(db, key, { seen, by = 'owner' } = {}) {
   const rule = ruleRow(db, key);
   if (rule && rule.status !== 'confirmed') {
     if (seen !== undefined && seen !== rule.rev) throw changed();
-    if (rule.withdrawn) throw changed();
+    // Taken back by the app: only a screen that shows it so may still apply it, as his own choice.
+    if (rule.withdrawn && seen === undefined) throw changed();
     if (rule.status === 'candidate' && rule.evidence[0]?.experiment && (seen !== rule.rev || !stillHolds(db, rule))) throw changed();
   }
   return confirmRule(db, key, { by });

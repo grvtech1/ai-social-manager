@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { settingsFor } from './helpers.js';
 import { addReadings, addVideo, ago, appFor, at, face, liveOf, pkg, statements, voice } from './results-helpers.js';
-import { weeklyReport } from '../src/analytics/learning.js';
+import { dataMark, weeklyReport } from '../src/analytics/learning.js';
 import { triesModel } from '../public/v5/features/learned/tries.model.js';
 import { nextStep } from '../public/v5/features/results/next.model.js';
 import { groupsModel } from '../public/v5/features/results/groups.model.js';
@@ -47,6 +47,11 @@ for (const [name, faces, voices] of [
     assert.deepEqual([question.state, question.leader, question.missing], ['need', null, 3]);
     assert.deepEqual((await rulesOf(app)).filter((r) => r.key.startsWith('presenter.')), []);
     assert.doesNotMatch(weeklyReport(app.db, settingsFor(app.db)).body, /is likely better|did better/);
+    // An experiment saved when five were enough: its card asks for today's eight.
+    app.db.run("UPDATE experiments SET min_posts_per_arm = 5 WHERE variable = 'presenter'");
+    const rows = (await app.get('/api/experiments')).filter((r) => r.variable === 'presenter');
+    const [line] = triesModel(rows, await app.get('/api/experiments/live'))[0].platforms;
+    assert.match(line.state, /^3 more videos are needed/);
   });
 }
 
@@ -76,6 +81,7 @@ for (const [faces, voices, leader, variant, key, asked] of [
     const [line] = triesModel(rows, await app.get('/api/experiments/live'))[0].platforms;
     assert.match(line.state, /is ahead so far/);
     assert.match(line.pairs, /64 of 64 pairs.*not a chance of winning/);
+    assert.ok(line.pairs.includes(`“${leader}” had the better number`), line.pairs);
     const suggested = (await rulesOf(app)).filter((r) => r.key.startsWith('presenter.') && r.status === 'candidate');
     assert.deepEqual(suggested.map((r) => r.key), [key]);
     assert.equal(live.rules.find((r) => r.variant === variant).status, 'candidate');
@@ -102,6 +108,8 @@ test('the order of the videos and of their readings never changes the answer', a
 for (const [name, faces, voices] of [
   ['the same numbers on both sides', Array(8).fill(40), Array(8).fill(40)],
   ['a difference that rounds away', Array(8).fill(40.2), Array(8).fill(40.4)],
+  // 96 % of the draws favour the first side, and the 90 % range of the difference still touches zero.
+  ['a lead that only the ties hold up', [40, 40, 30, 30, 30, 30, 30, 30], [40, 40, 40, 40, 40, 40, 30, 30]],
 ]) {
   test(`${name}: nobody is named`, async () => {
     const { app } = sides('even', faces, voices);
@@ -111,6 +119,28 @@ for (const [name, faces, voices] of [
     assert.deepEqual((await rulesOf(app)).filter((r) => r.key.startsWith('presenter.')), []);
   });
 }
+
+test('platforms that disagree name neither side and suggest nothing', async () => {
+  const app = appFor('split');
+  const seen = (platform, extra, values) => values.forEach((value) => addVideo(app.db, { platform, ...extra, readings: [at('views', value, 72)] }));
+  seen('instagram', { pillar: 'news' }, eight(900));
+  seen('instagram', {}, eight(100));
+  seen('youtube', { pillar: 'news' }, eight(100));
+  seen('youtube', {}, eight(900));
+  const live = await liveOf(app, 'topic_type');
+  assert.match(live.verdict, /platforms disagree, so neither side is named/);
+  assert.deepEqual((await rulesOf(app)).filter((r) => r.key.startsWith('topic.')), []);
+});
+
+test('a platform nobody sees names no winner, however clear the handful of views looks', async () => {
+  const app = appFor('unseen');
+  const seen = (extra, values) => values.forEach((value) => addVideo(app.db, { platform: 'facebook', ...extra, readings: [at('views', value, 72)] }));
+  seen({ pillar: 'news' }, Array(8).fill(4));
+  seen({}, Array(8).fill(1));
+  const { verdict } = (await liveOf(app, 'topic_type')).platforms.facebook;
+  assert.match(verdict.text, /^Too early to tell: almost no views/);
+  assert.deepEqual((await rulesOf(app)).filter((r) => r.key.startsWith('topic.')), []);
+});
 
 // ---- old and stale verdicts --------------------------------------------------------------------------------------
 
@@ -133,6 +163,11 @@ test('a verdict stored by the older method is worked out again before it is show
   assert.match(live.verdict, /^Too early to tell/);
   assert.deepEqual((await rulesOf(app)).filter((r) => r.key.startsWith('presenter.')), []);
   assert.doesNotMatch(weeklyReport(app.db, settingsFor(app.db)).body, /99% likely/);
+  // The numbers unchanged, but judged by a rule of another name: that answer is not repeated either.
+  const other = JSON.stringify({ ...JSON.parse(OLD_RESULT), method: 'typical-1', mark: dataMark(app.db) });
+  app.db.run("UPDATE experiments SET result_json = ? WHERE variable = 'presenter'", other);
+  const again = (await app.get('/api/experiments')).find((e) => e.variable === 'presenter').result.platforms.instagram;
+  assert.equal(again.verdict.label, 'insufficient');
 });
 
 /** He types the numbers of his face videos again: now they are no different from the AI voice ones. */
@@ -170,7 +205,10 @@ test('an old screen cannot confirm a suggestion whose numbers have changed', asy
   assert.equal(JSON.stringify(settingsFor(app.db)), settings);
   assert.equal((await rulesOf(app)).find((r) => r.key === 'presenter.ai_more').status, 'expired', 'the next read takes the suggestion back');
   assert.equal((await confirm(app, 'presenter.ai_more', { seen: shown.rev })).status, 409);
+  assert.equal((await confirm(app, 'presenter.ai_more', {})).status, 409, 'a press that saw nothing is not a choice');
   assert.equal(ruleRow(app, 'presenter.ai_more').status, 'expired');
+  const now = (await rulesOf(app)).find((r) => r.key === 'presenter.ai_more');
+  assert.equal((await confirm(app, 'presenter.ai_more', { seen: now.rev })).status, 200, 'from the screen that shows it taken back, the choice is his');
 });
 
 test('a suggestion is confirmed only with what the screen showed, and confirming twice has one effect', async () => {
@@ -181,6 +219,12 @@ test('a suggestion is confirmed only with what the screen showed, and confirming
   assert.equal(ruleRow(app, 'presenter.ai_more').status, 'candidate');
   const again = (await rulesOf(app)).find((r) => r.key === 'presenter.ai_more');
   assert.equal(again.rev, shown.rev, 'reading again with the same numbers changes nothing');
+  const writes = [];
+  const run = app.db.run;
+  app.db.run = (...args) => { writes.push(args[0]); return run(...args); };
+  await rulesOf(app);
+  app.db.run = run;
+  assert.deepEqual(writes, [], 'and writes nothing');
   assert.equal((await confirm(app, 'presenter.ai_more', { seen: shown.rev })).status, 200);
   const once = ruleRow(app, 'presenter.ai_more');
   assert.equal(once.status, 'confirmed');
@@ -226,8 +270,34 @@ for (const [better, worse] of [['Alpha', 'Beta'], ['Beta', 'Alpha']]) {
     const body = reportOf(app);
     assert.match(body, new RegExp(`On Instagram, people watched more of ${better} than of ${worse}: typical video 64% against 34% \\(8 and 8 videos\\)`));
     assert.match(body, new RegExp(`Make one more ${better} video next week`));
+    assert.match(body, new RegExp(`## What needs improvement\\n- On Instagram, people watched less of ${worse} than of ${better}: typical video 34% against 64%`));
   });
 }
+
+test('the weekly report still says which series is clearly the weakest when the top two are level', () => {
+  const app = appFor('weekly-weak');
+  series(app, 'Alpha', eight(60));
+  series(app, 'Beta', eight(60));
+  series(app, 'Gamma', eight(30));
+  const body = reportOf(app);
+  assert.match(body, /## What needs improvement\n- On Instagram, people watched less of Gamma than of (Alpha|Beta)/);
+  assert.doesNotMatch(body, /watched more of|Make one more/);
+});
+
+test('a small series on top does not hide the difference between two full ones', () => {
+  const app = appFor('weekly-small');
+  series(app, 'Tiny', [90, 91, 92]);
+  series(app, 'Alpha', eight(60));
+  series(app, 'Beta', eight(30));
+  assert.match(reportOf(app), /people watched more of Alpha than of Beta/);
+});
+
+test('eight videos a side that overlap name no series', () => {
+  const app = appFor('weekly-mixed');
+  series(app, 'Alpha', eight(1).map((i) => i * 10));
+  series(app, 'Beta', eight(1).map((i) => i * 10 + 5));
+  assert.doesNotMatch(reportOf(app), /people watched (more|less) of/);
+});
 
 test('a report saved by the older method does not repeat its claims', async () => {
   const app = appFor('old-report');
@@ -262,9 +332,10 @@ test('a series moves the plan only when the claim holds, and an older stored sta
   app.db.run("UPDATE settings SET value_json = ? WHERE key = 'learning_state'", JSON.stringify({ computedAt: ago(1), seriesWeights: { Gamma: 1.5 }, series: [{ name: 'Gamma', n: 9, weight: 1.5, ready: true }], hooks: [] }));
   assert.equal((await app.get('/api/learning/state')).seriesWeights.Gamma, undefined);
   app.db.run("INSERT INTO learning_log (id, title, pattern, evidence_json, status, created_at, updated_at) VALUES ('learn_old', 'Series \"Gamma\" is above your average', 'x', '[{\"key\":\"series:Gamma\"}]', 'hypothesis', ?, ?)", ago(1), ago(1));
+  app.db.run("INSERT INTO learning_log (id, title, pattern, evidence_json, status, created_at, updated_at) VALUES ('learn_hook', 'Hook angle', 'x', '[{\"key\":\"hook:question\"}]', 'hypothesis', '2026-10-01', '2026-10-01')");
   app.db.run("INSERT INTO learning_log (id, title, pattern, evidence_json, status, created_at, updated_at) VALUES ('learn_mine', 'Mine', 'x', '[{\"key\":\"series:Delta\"}]', 'supported', ?, ?)", ago(1), ago(1));
   const log = await app.get('/api/learning');
-  assert.deepEqual(log.map((l) => l.id).filter((id) => ['learn_old', 'learn_mine'].includes(id)), ['learn_mine'], 'his own verdict stays');
+  assert.deepEqual(log.map((l) => l.id).filter((id) => ['learn_old', 'learn_hook', 'learn_mine'].includes(id)), ['learn_mine'], 'his own verdict stays');
 });
 
 // ---- the cards on Results ----------------------------------------------------------------------------------------
@@ -296,6 +367,12 @@ for (const [name, news, fix, leader] of [
     assert.equal(groupsModel(posts, 'youtube', 'views').dimensions.find((d) => d.id === 'topic').best, leader);
   });
 }
+
+test('eight a side that overlap: the groups call neither the best', async () => {
+  const app = appFor('next-mixed');
+  topicPosts(app, eight(1).map((i) => i * 100), eight(1).map((i) => i * 100 + 50));
+  assert.equal(groupsModel(await cards(app), 'youtube', 'views').dimensions.find((d) => d.id === 'topic').best, null);
+});
 
 test('the older Stats page gives no order to lean on a kind', () => {
   assert.doesNotMatch(`${STRINGS.stats.lesson.gap} ${STRINGS.stats.lesson.hint}`, /lean into/i);

@@ -8,7 +8,11 @@ import { opensWithHook } from '../src/content/spoken-opening.js';
 import { currentVersion } from '../src/content/store.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { openingTypeOf } from '../src/learning/opening-type.js';
+import { hookLines } from '../src/publishing/export.js';
+import { registerHooks } from '../src/web/api-hooks.js';
+import { createRouter } from '../src/web/http.js';
 import { scriptShop } from './opening-helpers.js';
+import { call } from './results-helpers.js';
 
 const withPick = (pkg) => ({
   ...pkg, experiment: { id: 'x1', variable: 'hook_style', variant: 'fayda' },
@@ -28,7 +32,7 @@ const labels = (db, post) => {
   return [hookAngle, experiment?.variable ?? null];
 };
 
-test('R9: another sentence in front drops the label; Undo gives it back, Redo drops it, and the published video keeps its own', () => {
+test('R9: another sentence in front drops the label; Undo gives it back, Redo drops it, and the published video keeps its own', async () => {
   const v = scriptShop(withPick);
   const first = publish(v.db, v.id);
   assert.deepEqual(labels(v.db, first), ['question', 'hook_style']);
@@ -46,6 +50,11 @@ test('R9: another sentence in front drops the label; Undo gives it back, Redo dr
   const second = publish(v.db, v.id);
   assert.deepEqual(labels(v.db, second), [null, null], 'the old label never enters what is learned from the new opening');
   assert.deepEqual(labels(v.db, first), ['question', 'hook_style'], 'history is not rewritten');
+  const router = createRouter();
+  registerHooks(router, { db: v.db, getSettings: () => v.settings, secrets: { has: () => false } });
+  const hooks = (await call(router, 'GET', `/api/content/${v.id}/hooks`)).body.data;
+  assert.equal(hooks[0].angle, null, 'the Script screen is not sent the old label');
+  assert.doesNotMatch(hookLines(v.pkg()).join('\n'), /\(question\)/, 'the exported script does not carry it either');
 });
 
 test('R9: the label stays only while the video still opens with its hook', () => {
@@ -67,6 +76,11 @@ test('R9: the label stays only while the video still opens with its hook', () =>
   assert.equal(as((pkg) => lines(pkg, (l, i) => (i === 1 ? { ...l, text: firstLine.text } : l))), 'question', 'the line said twice still opens the video');
   assert.equal(as((pkg) => lines(pkg, (l) => (l.id === firstLine.id ? { ...l, text: 'My own first words for this one.' } : l))), null, 'words of his own');
   assert.equal(as((pkg) => lines(pkg, (l) => ({ ...l, status: 'missing' }))), null, 'none of the words were said');
+  const picked = (pkg) => ({ ...pkg, hookChoice: { offerId: 'offer-1' } });
+  as(picked);
+  assert.deepEqual([read(v.db, post).experiment?.variable, read(v.db, post).hookChoice?.offerId], ['hook_style', 'offer-1']);
+  as((pkg) => picked(lines(pkg, (l) => (l.id === firstLine.id ? { ...l, text: 'My own first words for this one.' } : l))));
+  assert.deepEqual([read(v.db, post).experiment, read(v.db, post).hookChoice], [null, null], 'nor the hook test or the pick made for the old sentence');
   assert.equal(as(cutAt(firstLine, 'wordCuts')), null, 'a word cut out of the first sentence can turn it round');
   assert.equal(as(cutAt(original.takePlan.lines.at(-1), 'wordCuts')), 'question', 'a word cut later does not');
   assert.equal(as((pkg) => ({ ...pkg, takePlan: { ...pkg.takePlan, takeExcludes: [{ takeId: firstLine.takeId, ranges: [{ from: firstLine.start, to: firstLine.start + 0.5 }] }] } })), null, 'a stretch left out of it');

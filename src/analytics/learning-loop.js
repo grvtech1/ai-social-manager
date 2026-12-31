@@ -107,11 +107,12 @@ export function currentLearning(db, settings) {
 
 const moves = (s) => s.ready && (s.weight >= 1.15 || s.weight <= 0.85);
 
-/** The learning log, without a guess about a series that today's numbers no longer bear out. His own verdicts stay. */
+/** The learning log, without a guess about a series or a hook kind that today's numbers no longer bear out. His own verdicts stay. */
 export function shownLog(rows, state) {
-  const holds = new Set((state?.series ?? []).filter(moves).map((s) => `series:${s.name}:${s.weight > 1}`));
+  const moved = (kind, list = []) => list.filter(moves).map((s) => `${kind}:${s.name}:${s.weight > 1}`);
+  const holds = new Set([...moved('series', state?.series), ...moved('hook', state?.hooks)]);
   return rows.filter((row) => {
-    const guess = row.status === 'hypothesis' && row.evidence.find((e) => String(e?.key).startsWith('series:'));
+    const guess = row.status === 'hypothesis' && row.evidence.find((e) => /^(series|hook):/.test(e?.key));
     return !guess || holds.has(`${guess.key}:${guess.up}`);
   });
 }

@@ -41,10 +41,10 @@ function cellOf(post, reading, hours) {
   return { kind: post.availableHours.includes(hours) ? 'none' : 'young' };
 }
 
-/** What the post is shown to: only when the app knows (a post followed from outside, and any YouTube post, has no trial setting). */
+/** What the post is shown to: only when the app knows (a post followed from outside or posted by hand, and any YouTube post, has no trial setting we know). */
 function audienceOf(post) {
   if (post.trial) return 'trial';
-  return post.platform === 'instagram' && !post.tracked ? 'normal' : null;
+  return post.platform === 'instagram' && !post.tracked && post.audience !== 'unknown' ? 'normal' : null;
 }
 
 /** How many people a post had, and the number that says so: views, and where there are none the accounts reached or the times it was shown in the feed. */

@@ -55,7 +55,7 @@ export function addReadings(db, post, platform, publishedAt, readings) {
   }
 }
 
-async function call(router, method, url, body) {
+export async function call(router, method, url, body) {
   const u = new URL(url, 'http://127.0.0.1');
   const route = router.match(method, u.pathname);
   assert.ok(route, `no route for ${method} ${u.pathname}`);
