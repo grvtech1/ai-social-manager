@@ -32,8 +32,9 @@ const END_GRACE_MS = 10_000; // a helper that has not ended this long after its 
  * cannot start never stops the job: one line goes to the log.
  */
 export function createKeepAwake({ log, platform = process.platform, spawnImpl = spawn }) {
+  const off = spawnImpl === spawn && process.env.ASM_NO_KEEP_AWAKE === '1'; // the test suite (test/env.mjs): no real helper
   return (jobType) => {
-    if (platform !== 'win32' || !AWAKE_JOB_TYPES.includes(jobType)) return null;
+    if (off || platform !== 'win32' || !AWAKE_JOB_TYPES.includes(jobType)) return null;
     let told = false;
     const cannot = (why) => {
       if (told) return;

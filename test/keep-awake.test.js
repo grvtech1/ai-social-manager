@@ -122,6 +122,11 @@ test('a helper that comes without its pipes (Windows out of file handles): nothi
   assert.equal(half.warned.length, 1);
 });
 
+test('the test suite starts no real PowerShell, also in a test that runs the whole app', () => {
+  assert.equal(process.env.ASM_NO_KEEP_AWAKE, '1', 'test/env.mjs sets it');
+  assert.equal(createKeepAwake({ log: QUIET, platform: 'win32' })('publish.post'), null);
+});
+
 test('off Windows nothing is started', () => {
   const { hold, started } = keeper({ platform: 'linux' });
   assert.equal(hold('publish.post'), null);
