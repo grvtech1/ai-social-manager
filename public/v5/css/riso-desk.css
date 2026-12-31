@@ -87,6 +87,11 @@
   .rd-pictures > canvas { grid-area: 1 / 1 / -1 / 2; height: calc(92dvh - 50px); max-width: none; }
   .rd-pictures h2 { font-size: 20px; }
 }
+@media (min-width: 641px) and (max-height: 760px) { /* the finished steps stand low, so the button of the next one stays in the window */
+  .rd-row.is-done { padding: 5px 0; }
+  .rd-row.is-done .rd-proof { width: 76px; margin: 2px 0; padding: 3px; }
+  .rd-row.is-now { padding-top: 18px; }
+}
 .rd-row.is-now .rd-proof { width: 100%; margin-top: 18px; padding: 10px; transform: rotate(-.2deg); }
 .rd-screen { width: 260px; max-width: 100%; margin: 8px 0; padding: 8px; background: #fff; box-shadow: var(--sh); }
 .rd-screen video { display: block; width: 100%; aspect-ratio: 9 / 16; background: var(--well); }
