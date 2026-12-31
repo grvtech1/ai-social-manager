@@ -159,6 +159,7 @@ export function createFirst({ state, rate, into, select, send, undo, draw, drawT
       if (!m?.versions?.open || state().s.draft.stale || hear.on()) return;
       const { doc } = state();
       const plan = read.plan;
+      player.stop(); // behind the window he could not stop it
       comparison = { doc, plan, close: compareCuts(doc, plan, m, signal, PRESSES.see) };
     },
     version: choose,

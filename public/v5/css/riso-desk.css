@@ -80,6 +80,13 @@
 @media (max-width: 380px) {
   .rd-turn .btn, .rd-turn select { font-size: var(--fs-help); }
 }
+@media (min-width: 641px) and (max-height: 760px) { /* a low window: the picture keeps the height, the controls stand beside it */
+  .rd-pictures { width: max-content; }
+  .rd-pictures[open] { display: grid; grid-template: auto auto auto auto auto 1fr / auto 260px; gap: 10px 20px; }
+  .rd-pictures > * { grid-column: 2; }
+  .rd-pictures > canvas { grid-area: 1 / 1 / -1 / 2; height: calc(92dvh - 50px); max-width: none; }
+  .rd-pictures h2 { font-size: 20px; }
+}
 .rd-row.is-now .rd-proof { width: 100%; margin-top: 18px; padding: 10px; transform: rotate(-.2deg); }
 .rd-screen { width: 260px; max-width: 100%; margin: 8px 0; padding: 8px; background: #fff; box-shadow: var(--sh); }
 .rd-screen video { display: block; width: 100%; aspect-ratio: 9 / 16; background: var(--well); }
