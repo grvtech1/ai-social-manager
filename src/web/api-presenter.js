@@ -118,7 +118,7 @@ export function registerPresenter(router, ctx) {
       })),
       veo: { settings: VEO_SETTINGS, flowUrl: FLOW_URL },
       sources: pkg.sources.map((s) => ({ id: s.id, publisher: s.publisher, title: s.title, url: s.url })),
-      files: { photo: files([PRESENTER_KIND.photo]), camera: files([PRESENTER_KIND.camera]), avatar: files([PRESENTER_KIND.avatar]), recordings: files(['screen_recording']), stock: files(['stock_video']), ai: files(['ai_video']), pages: files(['page_still']).filter((a) => !isBotWall(parseJson(a.meta_json, {}))).map(({ url: _u, ...a }) => pageAsset(a)) },
+      files: { photo: files([PRESENTER_KIND.photo]), camera: files([PRESENTER_KIND.camera]), avatar: files([PRESENTER_KIND.avatar]), recordings: files(['screen_recording']), stock: files(['stock_video']), ai: files(['ai_video']), pages: files(['page_still']).filter((a) => !isBotWall(parseJson(a.meta_json, {}))).map(({ url: _u, ...a }) => pageAsset(db, a)) },
       stockKey: secrets.has('pexels_api_key'),
     });
   });
