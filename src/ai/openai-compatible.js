@@ -8,7 +8,9 @@ import { legDailyQuota } from './leg-quota.js'; // groq-cf leg
 // Node's fetch dies with a TypeError("fetch failed") whose `cause.code` names the system error: no DNS, no route, connection refused.
 // That is THIS PC being offline (just woke up, wifi not back), not a provider fault. A timeout (AbortError) stays a provider fault.
 const LOCAL_NETWORK_CODES = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'ENETDOWN', 'UND_ERR_CONNECT_TIMEOUT', 'ETIMEDOUT']);
-export const isLocalNetworkFailure = (err) => err?.name !== 'AbortError' && LOCAL_NETWORK_CODES.has(err?.cause?.code ?? err?.code);
+// A refused connection to a server on this PC means that server is not running: it says nothing about the internet.
+const refusedHere = (cause) => cause?.code === 'ECONNREFUSED' && (cause.errors ?? [cause]).every((e) => /^(127\.|::1$)/.test(String(e?.address ?? '')));
+export const isLocalNetworkFailure = (err) => err?.name !== 'AbortError' && !refusedHere(err?.cause) && LOCAL_NETWORK_CODES.has(err?.cause?.code ?? err?.code);
 
 /** True when the whole answer is one JSON object as sent (no fence, prose or trailing comma to repair). */
 function isCleanJsonObject(text) {

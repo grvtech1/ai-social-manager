@@ -9,6 +9,7 @@ import { claimNext, enqueue, fail, recoverExpiredLeases } from '../src/jobs/queu
 import { regenerate } from '../src/content/produce.js';
 import { scriptState } from '../src/looks/script-state.js';
 import { healScriptReasons, scriptFailureWords } from '../src/content/script-failure.js';
+import { isLocalNetworkFailure } from '../src/ai/openai-compatible.js';
 import { nowIso } from '../src/core/util.js';
 
 const item = (db, { state = 'researched', reason = null, version = null } = {}) => {
@@ -32,6 +33,25 @@ test('the words: what happened, in simple English, and what to press', () => {
   assert.match(says('The AI service is busy (503)'), /was busy/);
   assert.match(says('Cannot read properties of undefined'), /^Script not written: something went wrong\. Press Try again\.$/);
   assert.doesNotMatch(says('Failed to open C:\\Users\\someone\\file.json'), /Users/, 'no path of this PC on a screen');
+});
+
+test('a local AI that refuses is not "no internet"; a locked file or a full disk is not a refused key', () => {
+  const says = (m) => scriptFailureWords(m);
+  for (const m of ['Could not reach 127.0.0.1:1234: fetch failed', 'Could not reach localhost:1234: timeout', 'Local AI could not finish on this PC']) assert.match(says(m), /the AI on this laptop did not answer/, m);
+  assert.match(says("EPERM: operation not permitted, open 'x.json'"), /a file on this laptop could not be opened/);
+  assert.match(says("EACCES: permission denied, open 'x.json'"), /a file on this laptop could not be opened/);
+  assert.match(says('ENOSPC: no space left on device, write'), /the disk of this laptop is full/);
+  assert.match(says('403 PERMISSION_DENIED'), /the AI key was not accepted/);
+  assert.match(says('Could not reach api.example.com: fetch failed'), /there was no internet/);
+});
+
+test('a refused connection to a server on this laptop does not mean this PC is offline', () => {
+  const failed = (cause) => Object.assign(new TypeError('fetch failed'), { cause });
+  assert.equal(isLocalNetworkFailure(failed({ code: 'ECONNREFUSED', address: '127.0.0.1' })), false);
+  assert.equal(isLocalNetworkFailure(failed({ code: 'ECONNREFUSED', address: '::1' })), false);
+  assert.equal(isLocalNetworkFailure(failed({ code: 'ECONNREFUSED', errors: [{ address: '::1' }, { address: '127.0.0.1' }] })), false);
+  assert.equal(isLocalNetworkFailure(failed({ code: 'ECONNREFUSED', address: '203.0.113.9' })), true);
+  assert.equal(isLocalNetworkFailure(failed({ code: 'ENOTFOUND' })), true);
 });
 
 test('a job that gives up replaces the waiting message; nothing else of the video changes', () => {
