@@ -109,7 +109,7 @@ export function drawnOf(svg) {
   for (const [, x, y, width, height, clipped, alone, transform, texts] of svg.matchAll(PIECE)) {
     const tag = clipped ?? alone;
     if (tag) {
-      const box = attr(tag, 'stroke') ? null : pathBox(tag, clipped ? { x: Number(x), y: Number(y), width: Number(width), height: Number(height) } : null);
+      const box = attr(tag, 'filter') ? null : pathBox(tag, clipped ? { x: Number(x), y: Number(y), width: Number(width), height: Number(height) } : null);
       if (box) paths_.push({ fill: attr(tag, 'fill'), box });
     } else words.push(wordBox(texts.match(/<text [^>]*>[^<]*<\/text>/g).at(-1), transform));
   }

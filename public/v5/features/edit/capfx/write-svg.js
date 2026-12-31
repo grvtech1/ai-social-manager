@@ -5,6 +5,8 @@ import { widthOf, emOf } from './layout.js';
 
 const FONT = 'Caption, Inter, sans-serif';
 const SHADOW_ALPHA = 0.61; // the file's &H64000000
+// the file's \blur N is a normal curve of 0.847 N (read off a burned edge)
+const SIGMA = 0.847;
 const one = (v) => Math.round(v * 10) / 10;
 const two = (v) => Math.round(v * 100) / 100;
 const between = (v) => Math.max(0, Math.min(1, v));
@@ -19,11 +21,13 @@ function sizeAt(keys, ms) {
 
 /** Where a part's own move is at second t: { dy, scale, reach (of its wipe) }. */
 function moveAt(part, t) {
-  const ms = Math.round((t - part.from) * 1000);
+  // the video's clock: whole milliseconds, from a start the file holds in hundredths of a second
+  const ms = Math.floor(t * 1000 + 1e-6) - Math.round(part.from * 100) * 10;
   return {
     dy: part.rise ? one(part.rise.dy * (1 - between(ms / part.rise.ms))) : 0,
     scale: part.spring ? two(sizeAt(part.spring, ms)) : 1,
-    reach: part.wipe ? Math.round(part.wipe.x0 + 2 + (part.wipe.x1 - part.wipe.x0 - 2) * between(ms / part.wipe.ms)) : 0,
+    // and its clip edge stands on a whole pixel, the last one it has passed
+    reach: part.wipe ? Math.floor(part.wipe.x0 + 2 + (part.wipe.x1 - part.wipe.x0 - 2) * between(ms / part.wipe.ms) + 1e-6) : 0,
   };
 }
 
@@ -37,9 +41,13 @@ export function frameAt(parts, t) {
 const turn = (part) => (part.turn ? `rotate(${-part.turn} ${part.org[0]} ${part.org[1]}) ` : ''); // the file counts up to the left, SVG to the right
 const points = (d) => `${d.map(([op, ...v]) => `${op}${v.join(' ')}`).join('')}Z`;
 
+// A soft edge, as the video blurs it. The room is in shares of the shape, so two filters of one name are the same filter.
+const soft = (id, blur) => html`<filter id="${id}" x="-150%" y="-150%" width="400%" height="400%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${two(SIGMA * blur)}"/></filter>`;
+
 function path({ part, dy, reach }, clip) {
-  const soft = part.blur ? html` stroke="${part.fill}" stroke-width="${part.blur}" stroke-opacity="${two(part.alpha * 0.35)}"` : '';
-  const shape = html`<path d="${points(part.d)}" transform="${turn(part)}translate(${one(part.x)} ${one(part.y + dy)})" fill="${part.fill}" fill-opacity="${part.alpha}"${soft}/>`;
+  const id = `${clip}-soft${part.blur}`;
+  const blurred = part.blur ? html` filter="url(#${id})"` : '';
+  const shape = html`${part.blur ? soft(id, part.blur) : ''}<path d="${points(part.d)}" transform="${turn(part)}translate(${one(part.x)} ${one(part.y + dy)})" fill="${part.fill}" fill-opacity="${part.alpha}"${blurred}/>`;
   if (!part.wipe) return shape;
   const { x0, y0, y1 } = part.wipe;
   return html`<clipPath id="${clip}"><rect x="${x0}" y="${y0}" width="${Math.max(0, reach - x0)}" height="${y1 - y0}"/></clipPath><g clip-path="url(#${clip})">${shape}</g>`;

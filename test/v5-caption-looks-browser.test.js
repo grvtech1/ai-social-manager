@@ -25,6 +25,7 @@ const skip = noBrowser || (locateFfmpeg() ? false : 'no ffmpeg');
 const PKG = { scenes: [{ narration: 'Aaj hum dekhenge.', beats: [{ word: 'paise' }] }] };
 const PAPER = '#FBF6E9';
 const GROWN = 7;
+const OWN = 24; // how near a pixel is to a word's own colour: the darkest a strip's shadow gets (44 off the ink) is not the word
 const words = (text) => text.split(/\s+/);
 const onPage = (cues) => cues.map((c, k) => ({ k, from: c.start, to: c.end, words: c.wordTimes.map((w, i) => ({ k, text: words(c.text)[i], from: w.start, to: w.end })) }));
 const moments = (cues) => cues.flatMap((c) => [c.start + 0.07, c.start + (c.end - c.start) * 0.62]).map((t) => Math.round(t * 30));
@@ -82,23 +83,24 @@ test('the moving caption looks in a browser', { skip }, async (t) => {
       await page.go('#/', 'document.querySelector("#view") !== null');
       await video();
       await page.evalJs(stageOf(settings, onPage(cues)));
-      let [worstBox, worstWord] = [0, 0];
+      let [worstBox, worstWord] = [{ px: 0 }, { px: 0 }];
+      const worse = (was, px, what) => (px > was.px ? { px, what } : was);
       for (const n of numbers) {
         const drawn = drawnOf(await page.evalJs(at(n / 30)));
         const screen = await picture(`${style}-${n}`);
         const frame = frames.get(n);
-        const held = (fill, region) => {
-          const [here, there] = [inkBox(screen, fill, region), inkBox(frame, fill, region)];
+        const held = (fill, region, near) => {
+          const [here, there] = [inkBox(screen, fill, region, near), inkBox(frame, fill, region, near)];
           assert.ok(here && there, `${style} frame ${n}: ${fill} is ${here ? 'not in the video' : 'not on the player'}`);
           return apart(here, there);
         };
         const grown = (b, by) => ({ left: b.left - by, top: b.top - by, right: b.right + by, bottom: b.bottom + by });
-        for (const fill of new Set(drawn.paths.map((p) => p.fill).filter((f) => f === PAPER || f === '#FFD23F'))) worstBox = Math.max(worstBox, held(fill, grown(joined(drawn.paths.filter((p) => p.fill === fill).map((p) => p.box)), 20)));
-        for (const word of drawn.words) worstWord = Math.max(worstWord, held(word.fill, grown(word.box, GROWN)));
+        for (const fill of new Set(drawn.paths.map((p) => p.fill).filter((f) => f === PAPER || f === '#FFD23F'))) worstBox = worse(worstBox, held(fill, grown(joined(drawn.paths.filter((p) => p.fill === fill).map((p) => p.box)), 20)), `frame ${n}, ${fill}`);
+        for (const word of drawn.words) worstWord = worse(worstWord, held(word.fill, grown(word.box, GROWN), OWN), `frame ${n}, "${word.text}"`);
       }
-      sub.diagnostic(`${style}: boxes and strips at most ${worstBox} px apart, words ${worstWord} px`);
-      assert.ok(worstBox <= 4, `boxes ${worstBox}`);
-      assert.ok(worstWord <= 4, `words ${worstWord}`);
+      sub.diagnostic(`${style}: boxes and strips at most ${worstBox.px} px apart, words ${worstWord.px} px`);
+      assert.ok(worstBox.px <= 4, `boxes ${worstBox.px} (${worstBox.what})`);
+      assert.ok(worstWord.px <= 4, `words ${worstWord.px} (${worstWord.what})`);
     });
   }
 
