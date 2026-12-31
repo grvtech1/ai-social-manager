@@ -88,7 +88,7 @@ test('steps 1 to 5: note, list, brief, the video comes back, Fixed or Still ther
       await page.evalJs(`(() => { window.scrollTo(0, 0); const e = ${show ? `document.querySelector(${JSON.stringify(show)})` : 'null'}; e?.scrollIntoView({ block: 'nearest' }); })()`);
       await sleep(300);
       await page.guards(wh[0]);
-      const small = await page.evalJs(`[...document.querySelectorAll('.vn-add button, .vn-box button, .vn-box textarea')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().height < ${wh[0] < 600 ? 44 : 40}).map((e) => e.outerHTML)`);
+      const small = await page.evalJs(`[...document.querySelectorAll('.vn-add button, .vn-box button, .vn-box textarea')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().height < 44).map((e) => e.outerHTML)`);
       assert.deepEqual(small, [], `${name} at ${wh[0]}: every target is tall enough`);
       assert.ok(await page.evalJs("document.querySelectorAll('.btn.k').length === 0 || [...document.querySelectorAll('.btn.k')].filter((b) => b.getClientRects().length).length <= 1"), `${name} at ${wh[0]}: one black button`);
       if (!process.env.ASM_SHOTS_DIR) continue;
