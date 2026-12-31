@@ -11,7 +11,7 @@ const SIZES = [[1280, 580], [1440, 900], [390, 844]];
 const READY = `!!document.querySelector('.cut-lead')`;
 const LINE = '.id-worked';
 const HERE = `!!document.querySelector('${LINE}')`;
-const SAID = 'On YouTube your own camera videos were seen more: 284 views against 35 (9 and 10 videos). See the numbers';
+const SAID = 'On YouTube your own camera videos were seen more: 284 views against 35 in the first 3 days (9 and 10 videos). See the numbers';
 
 const STORIES = [
   ['i1', 'ai_use', 'Parrot app now reads restaurant menus aloud in eleven languages', 0.82],
@@ -70,7 +70,11 @@ test('Ideas: one line about what worked, or none; three windows', { skip, timeou
       assert.ok(line.y + line.h <= lead.y, `${width}: above the first story (${line.y + line.h} over ${lead.y})`);
       ends[width] = Math.round(main.y + main.h);
       t.diagnostic(`${width}x${height}: line ${Math.round(line.w)} by ${Math.round(line.h)} px, the first button ends at ${ends[width]}`);
-      if (width < 600) assert.ok(link.h >= 44, `${width}: a finger can press the link (${link.h})`);
+      if (width < 600) {
+        assert.ok(link.h >= 44, `${width}: a finger can press the link (${link.h})`);
+        const row = await page.evalJs(`parseFloat(getComputedStyle(document.querySelector('${LINE}')).lineHeight)`);
+        assert.ok(Math.abs(line.h / row - Math.round(line.h / row)) < 0.1, `${width}: the link does not push its row down (${line.h} px, rows of ${row})`);
+      }
       await page.guards(width);
       await glance(`worked-with-${width}`);
     }

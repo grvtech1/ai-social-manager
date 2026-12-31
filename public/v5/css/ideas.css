@@ -11,7 +11,8 @@
 /* "what worked" (worked.model.js): one quiet line in the room the head already has, so that no story moves down for it */
 .id-worked { flex: 1 1 0; min-width: 240px; font-size: var(--fs-help); color: var(--ink2); }
 .id-worked .link { white-space: nowrap; }
-@media (max-width: 640px) { .id-worked .link { display: inline-flex; align-items: center; min-height: var(--ctl); } }
+/* a phone: the link is as tall as a finger needs, and its row stays as tall as the others */
+@media (max-width: 640px) { .id-worked .link { display: inline-flex; align-items: center; height: var(--ctl); margin-block: calc((1lh - var(--ctl)) / 2); } }
 
 /* index tabs */
 .id-tabs { position: relative; margin: 0 0 18px; }
