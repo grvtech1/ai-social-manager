@@ -55,7 +55,7 @@ export function createAiController({ request, store, aiPause = null, phone = () 
       chooser,
       refreshing: state.refreshing,
       legs: legRows({ now, legs: state.legs, keys: state.keys }),
-      notes: notesOf({ aiPause, freeFallbacks: now('ai.freeFallbacks'), keys: state.keys }),
+      notes: notesOf({ aiPause, freeFallbacks: now('ai.freeFallbacks'), keys: state.keys, ai: store.settings()?.ai }),
       writer: writerOf({ settings: store.settings(), keys: state.keys, legs: state.legs, lists: state.lists, pause: aiPause }),
       reader: changesReader({ ai: store.settings()?.aiEdit?.ai, freeTier: store.settings()?.ai?.gemini?.freeTier, keys: state.keys }),
       switches: Object.freeze(Object.fromEntries(SWITCH_IDS.map((id) => [id, switchState(id, state.switches)]))),

@@ -35,6 +35,12 @@ export const ai = Object.freeze({
     none: 'No AI writes your scripts now. The app can only fill in a fixed pattern, in English. It is free, and nothing is sent.',
     stuck: 'No AI can write a script now: none of the free AIs has a key.',
     noKey: 'No AI can write a script now: the main AI has no key.',
+    closed: 'No AI can write a script now: your main AI, GitHub Models, is closed. Choose another main AI.',
+  }),
+  // The chosen AI no longer exists (ai.model.js notesOf).
+  closed: Object.freeze({
+    order: 'GitHub closed GitHub Models, the only AI in your free order. The app added no other AI in its place. The AI set for each task is still used. Change the free order under More AI settings.',
+    main: 'GitHub closed GitHub Models, your main AI. Nothing is sent to it. Choose another main AI.',
   }),
   fold: Object.freeze({ title: 'More AI settings', inside: 'Ask for changes in Edit, the free AIs, who does which task, spending limits' }),
   // The switch "aiEdit.proposals": what he asks for in Edit comes back as a list to tick (src/web/api-editor-propose.js).

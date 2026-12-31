@@ -5,6 +5,13 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 31 Dec: GitHub Models is closed
+
+- GitHub closed **GitHub Models**, so the app never calls it: not as a free AI, not as the main AI, and it does not ask it for a list of models.
+- A free order that held **only GitHub Models** stays as it is. The app puts no other AI in its place, and Settings tells you to change it. The AI set for each task is still used.
+- A mixed order works on in its order, without GitHub.
+- An old GitHub token can be removed. A new one is not saved.
+
 ## 31 Dec: the short version keeps the story
 
 - The **Short** version of your recording now keeps what its opening makes people wait for, why it happened and what came of it. Only then does it look at the length.

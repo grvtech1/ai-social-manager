@@ -95,7 +95,7 @@ test('#/settings/accounts reads the keys once next to the accounts, draws a pass
   assert.equal(r.secretReads().length, 1);
   assert.deepEqual(r.writes(), []);
   assert.match(r.view.innerHTML, /<div class="keys-slot" data-slot="keys"><\/div>/);
-  assert.equal(r.domK.nodes().filter((n) => n.dataset.accInput === 'key').length, 24);
+  assert.equal(r.domK.nodes().filter((n) => n.dataset.accInput === 'key').length, 23); // the old GitHub Models token has no field
   assert.match(r.domK.region('row-openai_api_key').html, new RegExp(K.state.saved));
   assert.match(r.domA.html(), /My Channel/, 'the accounts part is drawn too');
   r.stop();

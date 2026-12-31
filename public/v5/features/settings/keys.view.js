@@ -6,7 +6,7 @@ import { html, raw } from '../../core/html.js';
 import { keys as K } from '../../strings/en.keys.js';
 import { fill } from './accounts.model.js';
 import { button, chip, messageView, partLine, confirmView } from './accounts.parts.js';
-import { KEY_SLOTS, KEY_GROUPS, SIGN_INS, slotsOfGroup, slotState } from './keys.model.js';
+import { KEY_SLOTS, KEY_GROUPS, SIGN_INS, REMOVE_ONLY, slotsOfGroup, slotState } from './keys.model.js';
 
 const STATE_TONE = new Map([['saved', 'ok'], ['missing', 'off'], ['unreadable', 'warn'], ['unknown', 'off']]);
 const SIGN_IN_TONE = new Map([['stored', 'ok'], ['none', 'off'], ['unknown', 'off']]);
@@ -19,8 +19,9 @@ function rowFrame({ name }, phone) {
   const w = K.names[name];
   const hint = w.hint ? html`<span class="set-hint" id="key-h-${name}">${w.hint}</span>` : '';
   const described = w.hint ? raw(` aria-describedby="key-h-${name}"`) : '';
-  const label = phone ? html`<b class="key-name" id="key-l-${name}">${w.label}</b>` : html`<label class="key-name" id="key-l-${name}" for="key-in-${name}">${w.label}</label>`;
-  const field = phone ? '' : html`<input class="set-in key-in" id="key-in-${name}" type="password" autocomplete="new-password" data-1p-ignore data-lpignore="true" autocapitalize="off" spellcheck="false" placeholder="${K.pasteLabel}"${described} data-acc-input="key" data-fid="key-in:${name}">`;
+  const noField = phone || REMOVE_ONLY.includes(name);
+  const label = noField ? html`<b class="key-name" id="key-l-${name}">${w.label}</b>` : html`<label class="key-name" id="key-l-${name}" for="key-in-${name}">${w.label}</label>`;
+  const field = noField ? '' : html`<input class="set-in key-in" id="key-in-${name}" type="password" autocomplete="new-password" data-1p-ignore data-lpignore="true" autocapitalize="off" spellcheck="false" placeholder="${K.pasteLabel}"${described} data-acc-input="key" data-fid="key-in:${name}">`;
   return html`<li class="key-row" id="key-${name}" tabindex="-1"><div class="key-text">${label}${hint}</div>${field}<div data-region="row-${name}"></div></li>`;
 }
 
@@ -52,7 +53,7 @@ function rowRegion(slot, state, { phone }) {
   const at = state.busy === slot;
   const extra = (aria) => html` data-name="${slot}" aria-label="${fill(aria, { name: w.label })}"`;
   const may = st === 'saved' || st === 'unknown'; // a slot that may hold a key: replace and remove (each with a confirm)
-  const buttons = html`${may
+  const buttons = html`${REMOVE_ONLY.includes(slot) ? '' : may
     ? button({ act: 'replace', fid: `key-replace:${slot}`, label: K.replace, small: true, locked, busy: at, extra: extra(K.replaceAria) })
     : button({ act: 'save', fid: `key-save:${slot}`, label: K.save, small: true, locked, busy: at, extra: extra(K.saveAria) })}${st === 'missing'
     ? '' : button({ act: 'remove', fid: `key-remove:${slot}`, label: K.remove, small: true, locked, busy: at, extra: extra(K.removeAria) })}`;

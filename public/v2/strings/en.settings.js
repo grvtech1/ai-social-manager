@@ -403,7 +403,7 @@ export const settingsA = {
       anthropic_api_key: { label: 'Claude (Anthropic) key', hint: 'Used when Claude is your main AI.' },
       openai_api_key: { label: 'ChatGPT (OpenAI) key', hint: 'Also works for services that copy the OpenAI way of working.' },
       gemini_api_key: { label: 'Gemini key (Google AI Studio)', hint: 'A free key from aistudio.google.com. No card needed.' },
-      github_models_token: { label: 'GitHub Models token (free)', hint: 'A GitHub token with no repository access and read-only permission for Models.' },
+      github_models_token: { label: 'Old GitHub Models token', hint: 'GitHub closed GitHub Models. The app does not use this token. You can remove a saved one.' },
       openrouter_api_key: { label: 'OpenRouter key (free models)', hint: 'From openrouter.ai, under Keys. No card needed. Only free models are used.' },
       agentrouter_api_key: { label: 'AgentRouter key', hint: 'Not used. This app does not call AgentRouter.' },
       groq_api_key: { label: 'Groq key (Free plan)', hint: 'From console.groq.com. Use a Free-plan account with no card. Public work only.' },
@@ -454,6 +454,10 @@ export const settingsA = {
     warn: {
       none: 'The free AIs are on, but no key is saved. Add a Gemini, OpenRouter, Groq or Cloudflare key, or they cannot work.',
       public_only: 'Only a Groq or Cloudflare key is saved. They do public work only. Add a Gemini or OpenRouter key for private work such as comments and your own requests.',
+    },
+    closed: {
+      order: 'GitHub closed GitHub Models, the only AI in your free order. The app added no other AI in its place. The AI set for each task is still used. Change the free order.',
+      main: 'GitHub closed GitHub Models, your main AI. Nothing is sent to it. Choose another main AI.',
     },
     addKey: 'Add a key', problems: 'Some saved settings were not valid, so their defaults are used:', allSettings: 'All settings',
     fold: { daily: '${n} a day' },

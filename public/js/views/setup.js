@@ -4,7 +4,7 @@ import { renderPhone } from './phone-setup.js';
 import { mountAiChooser } from './ai-chooser.js';
 import { parseAlwaysBlur } from './screen-panel-text.js';
 import { AGENTROUTER_OFF, AI_PROVIDER_FIELDS } from './ai-provider-fields.js';
-import { freeKeyWarning, legRowsHtml, mainAiGroqNote } from './ai-leg-status.js'; // groq-cf leg
+import { closedNotes, freeKeyWarning, legRowsHtml, mainAiGroqNote } from './ai-leg-status.js'; // groq-cf leg
 import { scoreboardCard } from './ai-compare.js';
 import { helpWithValue } from './setup-help.js';
 import { suggestSwitchCard, wireSuggestSwitch } from './setup-suggest.js';
@@ -385,6 +385,7 @@ export async function render(el, _rest, params = {}) {
       } else if (keyWarning === 'public_only') {
         extra = html`<div class="card settings-warn"><p><strong>Only Groq or Cloudflare keys are stored.</strong> They get public work only, so private work (comments, your requests, AI Edit) has no free AI. Add a <strong>Gemini</strong> or <strong>OpenRouter</strong> key for that.</p></div>`;
       }
+      for (const note of closedNotes(fresh)) extra = html`${extra}<div class="card settings-warn"><p>${note}</p></div>`;
       const groqNote = mainAiGroqNote(fresh);
       if (groqNote) extra = html`${extra}<div class="card settings-warn"><p>${groqNote}</p></div>`;
       const legBudgets = (await api('GET', '/api/ai/health').catch(() => null))?.legs ?? []; // the app's own daily limit per Groq / Cloudflare
@@ -512,7 +513,7 @@ export async function render(el, _rest, params = {}) {
     mount(body, html`<div class="card"><p class="small">Values are encrypted with Windows DPAPI for your Windows account, stored in data/secrets, never shown again, never logged and never exported. Account tokens (YouTube/Instagram/Facebook) are created by the Connect and Paste-a-token buttons in Publishing, never typed here.</p>
       <table><thead><tr><th>Secret</th><th>Status</th><th>Set / replace</th><th></th></tr></thead><tbody>
       ${list.filter((x) => !x.internal).map((x) => html`<tr><td><strong>${x.label}</strong><div class="help">${x.group} · <code>${x.name}</code>${x.hint ? ` — ${x.hint}` : ''}</div></td><td>${x.configured ? html`${badge('pass', 'stored')}<div class="help">${fmtDate(x.updatedAt)} · ${x.scheme}</div>` : badge('', 'not set')}</td>
-        <td><input type="password" autocomplete="off" data-secret="${x.name}" placeholder="Paste value"></td><td class="nowrap"><button class="btn sm primary" data-save="${x.name}">Save</button>${x.configured ? html`<button class="btn sm ghost" data-remove="${x.name}">Remove</button>` : ''}</td></tr>`)}
+        <td>${x.removeOnly ? '' : html`<input type="password" autocomplete="off" data-secret="${x.name}" placeholder="Paste value">`}</td><td class="nowrap">${x.removeOnly ? '' : html`<button class="btn sm primary" data-save="${x.name}">Save</button>`}${x.configured ? html`<button class="btn sm ghost" data-remove="${x.name}">Remove</button>` : ''}</td></tr>`)}
       </tbody></table>
       <h3>Connected-account tokens</h3><ul class="small">${list.filter((x) => x.internal).map((x) => html`<li>${x.label}: ${x.configured ? 'stored' : 'none'}</li>`)}</ul></div>`);
     body.querySelectorAll('[data-save]').forEach((b) => {

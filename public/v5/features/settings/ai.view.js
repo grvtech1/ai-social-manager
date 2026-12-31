@@ -40,16 +40,18 @@ export function answerText(w) {
 }
 
 function answerView(w, phone = false) {
-  const go = phone ? '' : ['stuck', 'noKey'].includes(w.kind) ? html` <a class="tlink" href="${keyHref('gemini_api_key')}">${A.keys.link}</a>`
+  const go = phone || w.kind === 'closed' ? '' : ['stuck', 'noKey'].includes(w.kind) ? html` <a class="tlink" href="${keyHref('gemini_api_key')}">${A.keys.link}</a>`
     : w.instead ? html` <button type="button" class="tlink" data-find="ai.taskProviders.script">${A.answer.change}</button>` : '';
-  return html`<p class="ai-answer" id="ai-answer" role="status"${['stuck', 'noKey'].includes(w.kind) ? raw(' data-tone="warn"') : ''}>${answerText(w)}${go}</p>`;
+  return html`<p class="ai-answer" id="ai-answer" role="status"${['stuck', 'noKey', 'closed'].includes(w.kind) ? raw(' data-tone="warn"') : ''}>${answerText(w)}${go}</p>`;
 }
 
 // ---------- the notes ----------
 function notesView(notes, writer) {
   const pause = notes.pause ? html`<p class="set-note" data-tone="warn" id="ai-pause">${fmt(A.pause, { model: prettyModel(notes.pause.model) })}</p>` : '';
   const warn = notes.warn && writer.kind !== 'stuck' ? html`<p class="set-note" data-tone="warn" id="ai-warn">${A.warn[notes.warn]}</p>` : '';
-  return html`${pause}${warn}`;
+  const order = notes.closed?.order ? html`<p class="set-note" data-tone="warn" id="ai-closed-order">${notes.closed.order}</p>` : '';
+  const main = notes.closed?.main ? html`<p class="set-note" data-tone="warn" id="ai-closed-main">${notes.closed.main}</p>` : '';
+  return html`${order}${main}${pause}${warn}`;
 }
 
 // ---------- the main AI ----------

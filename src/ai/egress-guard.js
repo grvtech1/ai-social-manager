@@ -9,7 +9,7 @@
 //   - Feedback text never goes to any AI at all (src/learning/ledger.js); a prompt wrapped as feedback is refused.
 // Hosts: each provider's key goes only to that provider's own https host (src/ai/provider-registry.js).
 import { AppError } from '../core/errors.js';
-import { PROVIDERS } from './provider-registry.js';
+import { PROVIDERS, isClosedAiUrl } from './provider-registry.js';
 
 export const PRIVACY = Object.freeze({ PUBLIC: 'public', PRIVATE: 'private' });
 
@@ -75,8 +75,14 @@ export function assertProviderHost(provider, url) {
 // dashboard's main-AI allow-list (src/core/local-tools.js): a main AI he set to Groq himself keeps working as before.
 const PUBLIC_ONLY_HOSTS = Object.freeze([...PROVIDERS.filter((p) => p.privacy !== 'any' && p.relay).map((p) => p.host), 'ps.air-outer.com']);
 
-/** The main AI gets every task, private ones too: it may never be a public-only relay. */
+/** An address of an AI that is closed (GitHub Models): nothing is sent there. */
+export function assertAiNotClosed(baseUrl) {
+  if (isClosedAiUrl(baseUrl)) throw blocked('GitHub closed GitHub Models, so nothing was sent to it', 'Settings → AI: choose another main AI.');
+}
+
+/** The main AI gets every task, private ones too: it may never be a closed AI or a public-only relay. */
 export function assertMainAiHost(baseUrl) {
+  assertAiNotClosed(baseUrl);
   let host = null;
   try { host = new URL(baseUrl).hostname.toLowerCase(); } catch { return; }
   if (PUBLIC_ONLY_HOSTS.includes(host)) {

@@ -8,6 +8,7 @@
 // Pure: no DOM, no network.
 import { AI_FIELDS, ALL_AI_FIELDS, aiChoices, currentAiChoice, FREE_LEGS, legStatus, freeKeyWarning } from '../../../v2/features/settings/ai.model.js';
 import { ai as A } from '../../strings/en.ai.js';
+import { mainClosed, orderClosed } from '../../../js/closed-ai.js';
 
 const at = (obj, path) => String(path).split('.').reduce((o, k) => (o === null || o === undefined ? undefined : o[k]), obj);
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
@@ -193,6 +194,7 @@ export function writerOf({ settings, keys, legs, lists, pause }) {
     return ready.length ? free(ready[0]) : is(main.id === 'template' ? 'none' : 'stuck');
   }
   if (main.id === 'template') return is('none');
+  if (mainClosed(ai)) return is('closed'); // the app sends it nothing, and no free AI takes its place
   const key = keyState(main, keys);
   if (key === 'missing') return ready.length ? Object.freeze({ ...free(ready[0]), instead: null }) : is(isFree ? 'stuck' : 'noKey');
   if (pause && pause.model === base.model && ready.length) return Object.freeze({ ...free(ready[0]), instead: null });
@@ -208,9 +210,12 @@ export function changesReader({ ai, freeTier, keys }) {
   return !keys ? 'unknown' : keys.has('gemini_api_key') ? 'google' : 'noKey';
 }
 
-/** The two notes at the top: the paused main AI (its name only; the app's own reason text is never shown) and the free AIs with no usable key. */
-export function notesOf({ aiPause, freeFallbacks, keys }) {
+/** The notes at the top: the paused main AI (its name only; the app's own reason text is never shown), the free AIs with no usable key,
+ * and `closed` when a saved choice is an AI that no longer exists (GitHub Models), from the SAVED settings `ai`. */
+export function notesOf({ aiPause, freeFallbacks, keys, ai }) {
   const pause = aiPause && typeof aiPause.model === 'string' && aiPause.model.trim() !== '' ? Object.freeze({ model: aiPause.model }) : null;
   const warn = keys ? freeKeyWarning({ freeFallbacks, has: (name) => keys.has(name) }) : null;
-  return Object.freeze({ pause, warn });
+  const order = orderClosed(ai) ? A.closed.order : null;
+  const main = mainClosed(ai) ? A.closed.main : null;
+  return Object.freeze({ pause, warn, ...(order || main ? { closed: Object.freeze({ order, main }) } : {}) });
 }

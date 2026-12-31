@@ -21,7 +21,7 @@ export const keys = Object.freeze({
     anthropic_api_key: Object.freeze({ label: 'Claude (Anthropic) key', hint: 'Used when Claude is your main AI.' }),
     openai_api_key: Object.freeze({ label: 'ChatGPT (OpenAI) key', hint: 'Also works for services that copy the OpenAI way of working.' }),
     gemini_api_key: Object.freeze({ label: 'Gemini key (Google AI Studio)', hint: 'A free key from aistudio.google.com. No card needed.' }),
-    github_models_token: Object.freeze({ label: 'GitHub Models token (free)', hint: 'A GitHub token with no repository access and read-only permission for Models.' }),
+    github_models_token: Object.freeze({ label: 'Old GitHub Models token', hint: 'GitHub closed GitHub Models. The app does not use this token. You can remove a saved one.' }),
     openrouter_api_key: Object.freeze({ label: 'OpenRouter key (free models)', hint: 'From openrouter.ai, under Keys. No card needed. Only free models are used.' }),
     agentrouter_api_key: Object.freeze({ label: 'AgentRouter key', hint: 'Not used. This app does not call AgentRouter.' }),
     groq_api_key: Object.freeze({ label: 'Groq key (Free plan)', hint: 'From console.groq.com. Use a Free-plan account with no card. Public work only.' }),

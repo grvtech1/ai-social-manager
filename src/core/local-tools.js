@@ -158,6 +158,6 @@ export function checkBaseUrlChange(urlStr) {
     return null; // malformed URL: zod schema validation will reject it separately
   }
   throw new AppError('local_only',
-    `AI base URL "${urlStr.slice(0, 60)}" is not a known provider, so the AI key is not sent there. Choose one in Settings → AI (OpenAI, Gemini, GitHub Models, OpenRouter, Groq, Together, DeepSeek) or a server on this PC (localhost).`,
+    `AI base URL "${urlStr.slice(0, 60)}" is not a known provider, so the AI key is not sent there. Choose one in Settings → AI (OpenAI, Gemini, OpenRouter, Groq, Together, DeepSeek) or a server on this PC (localhost).`,
     { status: 403 });
 }

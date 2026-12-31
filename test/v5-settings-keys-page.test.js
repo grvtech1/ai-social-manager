@@ -69,7 +69,7 @@ test('show() draws the frame once, reads the list once, and changes nothing; eve
   assert.deepEqual(r.app.reads(), ['/api/secrets']);
   assert.deepEqual(r.app.writes(), []);
   assert.equal(r.box().frames, 1, 'the frame is written once');
-  assert.equal(r.nodes().filter((n) => n.dataset.accInput === 'key').length, 24);
+  assert.equal(r.nodes().filter((n) => n.dataset.accInput === 'key').length, 23);
   assert.match(r.region('row-openai_api_key').html, new RegExp(K.state.saved));
   assert.match(r.region('row-anthropic_api_key').html, new RegExp(K.state.missing));
   assert.match(r.region('signins').html, new RegExp(K.signIns.title));
@@ -287,7 +287,7 @@ test('Try again only reads; Reload page reloads and sends nothing', async () => 
 
 test('when the page turns into a phone\'s the frame is written again with no field; when the page is written again (a new slot) it is drawn again', async () => {
   const r = await opened({ app: fakeSecrets({ saved: ['openai_api_key'] }) });
-  assert.equal(r.nodes().filter((n) => n.dataset.accInput === 'key').length, 24);
+  assert.equal(r.nodes().filter((n) => n.dataset.accInput === 'key').length, 23);
   r.field('openai_api_key').value = FAKE;
   r.state.phone = true;
   r.page.redraw();
@@ -297,7 +297,7 @@ test('when the page turns into a phone\'s the frame is written again with no fie
   r.newSlot();
   r.page.redraw();
   assert.equal(r.box().frames, 1);
-  assert.equal(r.nodes().filter((n) => n.dataset.accInput === 'key').length, 24);
+  assert.equal(r.nodes().filter((n) => n.dataset.accInput === 'key').length, 23);
   assert.equal(r.field('openai_api_key').value, '', 'a field that is drawn again is empty');
   const frames = r.box().frames;
   r.page.redraw();

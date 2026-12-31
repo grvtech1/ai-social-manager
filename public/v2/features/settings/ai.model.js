@@ -45,7 +45,7 @@ export function legStatus(leg, has) {
   return { code: 'none', text: T.ai.keyStatus.none, tone: 'warn' };
 }
 
-const ANY_WORK_KEYS = Object.freeze(['gemini_api_key', 'openrouter_api_key', 'github_models_token']);
+const ANY_WORK_KEYS = Object.freeze(['gemini_api_key', 'openrouter_api_key']);
 
 /**
  * What to warn about when the free AIs are on: 'none' (no usable key), 'public_only' (only Groq or Cloudflare, which never get private work:

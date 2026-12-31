@@ -174,10 +174,10 @@ export const PROVIDERS = Object.freeze([
     offReason: 'AgentRouter: for coding tools only (Claude Code / Codex) — their Terms of Use forbid content work, so it is disabled in this app',
   },
   {
-    // Retired leg (no new keys since 30 Jul): only used when he puts it in the fallback order himself.
+    // GitHub closed GitHub Models: never called. The entry stays so that a saved order, an old token and the history still have a name for it.
     id: 'github_models',
     name: 'GitHub Models',
-    label: 'GitHub Models (old)',
+    label: 'GitHub Models (closed)',
     labelHi: 'GitHub Models (retired)',
     secretName: 'github_models_token',
     baseUrl: 'https://models.github.ai/inference',
@@ -190,7 +190,9 @@ export const PROVIDERS = Object.freeze([
     freeModelsOnly: false,
     privacy: 'any',
     relay: false,
-    appUse: true,
+    appUse: false,
+    closed: true,
+    offReason: 'GitHub closed GitHub Models',
   },
 ].map(freezeEntry));
 
@@ -201,6 +203,24 @@ export const DEFAULT_FALLBACK_CHAIN = Object.freeze(['gemini', 'openrouter']);
 
 /** Whether the app may call this provider at all (AgentRouter: no, see above). */
 export const isAppLeg = (id) => PROVIDERS.some((p) => p.id === id && p.appUse !== false);
+
+const isClosed = (id) => PROVIDERS.some((p) => p.id === id && p.closed);
+
+/** The addresses of GitHub Models, old and new. It is closed: never asked, as a free AI or as the main AI. */
+export const CLOSED_AI_HOSTS = Object.freeze(['models.github.ai', 'models.inference.ai.azure.com']);
+
+export function isClosedAiUrl(url) {
+  try {
+    return CLOSED_AI_HOSTS.includes(new URL(url).hostname.toLowerCase().replace(/\.$/, ''));
+  } catch {
+    return false;
+  }
+}
+
+/** True when a saved free order names a closed AI and no AI the app can still call: no other AI may take its place. */
+export function orderIsClosed(ids) {
+  return Array.isArray(ids) && ids.some(isClosed) && !ids.some(isAppLeg);
+}
 
 /**
  * The per-task choices in Settings → AI (and the AIs a compare may use), by name: Gemini first (the default).
@@ -219,9 +239,14 @@ export function readTaskPick(value) {
   return READS_AS_GEMINI.includes(value) ? 'gemini' : value;
 }
 
-/** A stored fallback order without the legs the app no longer calls; left empty by that = the default order. */
+/**
+ * A stored fallback order without the legs the app no longer calls. Three things stay apart: an order with a closed AI and nothing
+ * the app can call stays that (no other AI is put in); a mixed order keeps the rest in its order; one left empty otherwise
+ * (AgentRouter alone) is the default order.
+ */
 export function readFallbackChain(ids) {
   if (!Array.isArray(ids)) return ids;
+  if (orderIsClosed(ids)) return [ids.find(isClosed)];
   const kept = ids.filter((id) => typeof id !== 'string' || !PROVIDERS.some((p) => p.id === id && p.appUse === false));
   return kept.length || !ids.length ? kept : [...DEFAULT_FALLBACK_CHAIN];
 }

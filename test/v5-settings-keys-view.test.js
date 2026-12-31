@@ -26,7 +26,7 @@ const draw = (state, phone = false) => Object.fromEntries(Object.entries(keyRegi
 const all = (state, phone = false) => Object.values(draw(state, phone)).join('\n');
 const btn = (out, act) => out.match(new RegExp(`<button[^>]*data-acc="${act}"[^>]*>[^<]*</button>`))?.[0] ?? null;
 
-test('the frame is one row for each of the 24 slots, grouped, each with a name, a hint, and (on a laptop) a password field with no value', () => {
+test('the frame is one row for each of the 24 slots, grouped, each with a name, a hint, and (on a laptop) a password field with no value; the closed GitHub slot has none', () => {
   const out = frame();
   assert.match(out, /<section[^>]*id="acc-keys"[^>]*aria-labelledby="acc-h-keys"[^>]*tabindex="-1"/);
   assert.equal(out.match(/<li class="key-row"/g).length, 24);
@@ -37,7 +37,8 @@ test('the frame is one row for each of the 24 slots, grouped, each with a name, 
     assert.ok(out.includes(`id="key-g-${group}"`), group);
   }
   const fields = [...out.matchAll(/<input[^>]*>/g)].map((m) => m[0]);
-  assert.equal(fields.length, 24);
+  assert.equal(fields.length, 23); // every slot but the old GitHub Models token, which can only be removed
+  assert.doesNotMatch(out, /key-in-github_models_token/);
   for (const f of fields) {
     assert.match(f, /type="password"/);
     assert.match(f, /autocomplete="new-password"/, 'item 10: Chrome ignores "off" on a password field');
@@ -50,7 +51,7 @@ test('the frame is one row for each of the 24 slots, grouped, each with a name, 
     assert.doesNotMatch(f, /\svalue=/, 'nothing is ever written into a field by us');
     assert.match(f, /data-fid="key-in:[a-z0-9_]+"/);
   }
-  assert.equal([...out.matchAll(/<label[^>]*for="key-in-([a-z0-9_]+)"/g)].length, 24, 'every field has its label');
+  assert.equal([...out.matchAll(/<label[^>]*for="key-in-([a-z0-9_]+)"/g)].length, 23, 'every field has its label');
   assert.doesNotMatch(out, /\sstyle=/);
   assert.doesNotMatch(out, /<form/);
   assert.equal(new Set([...out.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1])).size, [...out.matchAll(/\sid="([^"]+)"/g)].length, 'unique ids');
