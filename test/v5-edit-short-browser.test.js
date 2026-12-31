@@ -64,6 +64,13 @@ test('Short and Full on Edit, one press apart', { skip: skip || (!locateFfmpeg()
       await shot(page, `${width}-undone`);
     });
 
+    await t.test(`${width}: a short version he should look at`, async () => {
+      await show({ ...FULL, takePlan: { ...FULL.takePlan, short: { ...FULL.takePlan.short, check: 'early' } } }, size);
+      await shot(page, `${width}-look`);
+      assert.match(await slip(page), /ends before your last lines\. Check that the story is complete\./);
+      assert.ok(await sideways(page) <= 0, 'sideways');
+    });
+
     await t.test(`${width}: no answer, a failed one, and too long for one post`, async () => {
       extra.firstEdit = { takes: 2, ai: 'google', short: true };
       await show(dripPackage({ answer: null }), size);
