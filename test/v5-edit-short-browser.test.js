@@ -62,6 +62,19 @@ test('Short and Full on Edit, one press apart', { skip: skip || (!locateFfmpeg()
       await key(page, 'Escape');
       await page.wait('!document.querySelector(".fe-compare")');
       assert.equal(await page.evalJs('document.activeElement.dataset.first'), 'compare');
+      const at = await page.evalJs('(() => { const r = document.querySelector("[data-first=compare]").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()');
+      for (const clickCount of [1, 2]) for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount });
+      await sleep(300);
+      assert.equal(await visible(), all, 'the second click of a double click presses no line in it');
+      if (width < 600) {
+        await page.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 640, deviceScaleFactor: 1, mobile: true });
+        await page.wait('innerWidth === 320');
+        await shot(page, '320-compare');
+        assert.ok(await page.evalJs('(() => { const d = document.querySelector(".fe-compare"); const r = d.getBoundingClientRect(); return d.scrollWidth <= d.clientWidth && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })()'), 'at 320');
+        await page.send('Emulation.setDeviceMetricsOverride', { width, height: size[1], deviceScaleFactor: 1, mobile: true });
+        await page.wait(`innerWidth === ${width}`);
+      }
+      await key(page, 'Escape');
       assert.equal(app.writes.length, writes);
       await click(page, '[data-first="version:short"]');
       await slipSays(page, `The short version: ${OUT.length} lines out.`);
@@ -84,6 +97,22 @@ test('Short and Full on Edit, one press apart', { skip: skip || (!locateFfmpeg()
       assert.deepEqual([kept(app), await pressed()], [all, 'version:full']);
       await look(width);
       await shot(page, `${width}-undone`);
+    });
+
+    if (width === 1280) await t.test('Compare cuts goes with what it shows: a change of the edit closes it, and so does leaving', async () => {
+      await show(FULL, size);
+      const writes = app.writes.length;
+      const isOpen = '!!document.querySelector(".fe-compare[open]")';
+      await click(page, '[data-first="compare"]');
+      assert.equal(await page.evalJs(isOpen), true);
+      await page.evalJs('document.querySelector("#e-doc .ln button.w").click()'); // a cut that was on its way
+      await page.wait(`!(${isOpen})`);
+      assert.equal(app.writes.length, writes + 1);
+      await show(FULL, size);
+      await click(page, '[data-first="compare"]');
+      assert.equal(await page.evalJs(isOpen), true);
+      await page.go('#/videos', 'location.hash === "#/videos"');
+      await page.wait('!document.querySelector(".review-dialog")');
     });
 
     await t.test(`${width}: a short version he should look at`, async () => {

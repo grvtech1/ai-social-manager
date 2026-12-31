@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cutRows, cutsView } from '../public/v5/features/edit/compare.js';
-import { pictureAt, withPicture } from '../public/v5/features/riso/pictures.js';
+import { pictureAt, restOf, withPicture } from '../public/v5/features/riso/pictures.js';
 import { drawings } from '../public/v5/features/riso/step.view.js';
 
 const plan = { lines: ['b', 'a', 'c'].map((id) => ({ id })), short: { out: [{ lineId: 'b', once: true }, { lineId: 'c' }] } };
@@ -58,4 +58,25 @@ test('adding a picture reference preserves notes exactly, including the size lim
   assert.equal(withPicture('', 3, 2000), 'Picture 3 · ');
   assert.equal(withPicture('Old note', 3, 2000), 'Old note\nPicture 3 · ');
   assert.equal(withPicture('Old note', 3, 10), null);
+});
+
+test('a video from two recordings: the last line of this one is not called the end, and it says that lines are missing here', () => {
+  const rows = cutRows(doc, plan, versions);
+  assert.match(String(cutsView(rows, versions, false)), /Short ends here/);
+  const part = String(cutsView(rows, versions, false, true));
+  assert.doesNotMatch(part, /Short ends here/);
+  assert.match(part, /The video uses another recording too/);
+});
+
+test('the same picture is named once in a row', () => {
+  assert.equal(withPicture('Old note\nPicture 3 · ', 3, 2000), 'Old note\nPicture 3 · ');
+  assert.equal(withPicture('Picture 3 · too dark', 3, 2000), 'Picture 3 · too dark\nPicture 3 · ');
+  assert.equal(withPicture('Picture 13 · ', 3, 2000), 'Picture 13 · \nPicture 3 · ');
+});
+
+test('words typed while a note is on its way stay, and the part that is saved is not sent again', () => {
+  assert.equal(restOf('First thought', 'First thought'), '');
+  assert.equal(restOf('First thought\nand one more', 'First thought'), 'and one more');
+  assert.equal(restOf('First thoughts', 'First thought'), 'First thoughts', 'a word that went on is a change, not an addition');
+  assert.equal(restOf('Another one', 'First thought'), 'Another one');
 });

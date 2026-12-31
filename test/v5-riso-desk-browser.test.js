@@ -180,6 +180,13 @@ test('the paper reel desk: from the script to Check, by his own presses only', {
   await page.wait('!document.querySelector("[data-act=note]").disabled');
   assert.equal(await page.evalJs('document.querySelector("#rd-note").value'), 'My next thought');
   assert.match(await textOf(page, '[data-note-said]'), /still need saving/);
+  await page.evalJs('document.querySelector("#rd-note").value = "First thought"');
+  await answer(page, '[data-act="note"]');
+  await page.wait('document.querySelector("[data-act=note]").disabled');
+  await page.evalJs('document.querySelector("#rd-note").value = "First thought\\nand one more"');
+  await api.release(okJson({}));
+  await page.wait('!document.querySelector("[data-act=note]").disabled');
+  assert.equal(await page.evalJs('document.querySelector("#rd-note").value'), 'and one more', 'the saved part is not sent a second time');
   await page.size(320);
   await click(page, '[data-browse]');
   const beyond = await page.evalJs(`[...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > 320.5).slice(0, 12).map(e => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().right))`);
