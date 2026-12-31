@@ -5,6 +5,7 @@ import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import dns from 'node:dns/promises';
+import http from 'node:http';
 import { freshDb, settingsFor } from './helpers.js';
 import { transport } from '../src/research/fetch.js';
 import { runResearch } from '../src/research/collector.js';
@@ -12,6 +13,9 @@ import { createHandlers, MAX_NETWORK_WAITS, NETWORK_WAIT_MS } from '../src/jobs/
 import { createWorker } from '../src/jobs/worker.js';
 import { enqueue, getJob } from '../src/jobs/queue.js';
 import { localDate } from '../src/core/util.js';
+import { createRouter } from '../src/web/http.js';
+import { registerContent } from '../src/web/api-content.js';
+import { researchState } from '../public/v5/features/ideas/lists.model.js';
 
 const QUIET = { info() {}, warn() {}, error() {} };
 const FEEDS = ['https://93.184.216.34/one.xml', 'https://93.184.216.34/two.xml'];
@@ -139,6 +143,30 @@ test('a leftover try and the new day\'s run in the queue together make one run',
   const daily = enqueue(db, { type: 'research.run', idempotencyKey: 'research:today' });
   await work(db, handlers, [old, daily]);
   assert.equal(runsMade(db), 1);
+});
+
+test('the list of runs says when the waiting try comes, and Ideas reads that as waiting', async (t) => {
+  const { db, settings, run, queued, readable } = world(t);
+  const router = createRouter();
+  registerContent(router, { db, getSettings: () => settings, secrets: {} });
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    const match = router.match(req.method, url.pathname);
+    await match.handler(req, res, match.params, url);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
+  const list = async () => (await (await fetch(`http://127.0.0.1:${server.address().port}/api/research/runs`)).json()).data;
+
+  await run();
+  const offline = await list();
+  assert.equal(offline[0].retryAt, queued()[0].run_after);
+  assert.equal(researchState(offline).state, 'waiting');
+  readable.push(...FEEDS);
+  await run();
+  const back = await list();
+  assert.equal(back.filter((r) => r.retryAt).length, 0);
+  assert.equal(researchState(back).state, 'done');
 });
 
 test('any other failure is passed on as before, with no wait', async (t) => {

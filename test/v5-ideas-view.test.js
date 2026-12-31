@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { buildBoard } from '../public/v5/features/ideas/board.model.js';
 import { toStory } from '../public/v5/features/ideas/story.model.js';
 import { headView, tabsView, TABS, viewOf } from '../public/v5/features/ideas/frame.view.js';
+import { researchState } from '../public/v5/features/ideas/lists.model.js';
+import { timeText } from '../public/v5/core/clock.js';
 import { boardView, loadingView, failedView, toastView } from '../public/v5/features/ideas/today.view.js';
 import { pasteView } from '../public/v5/features/ideas/paste.view.js';
 import { storyView, missingView } from '../public/v5/features/ideas/story.view.js';
@@ -33,6 +35,21 @@ test('the head says what the research is doing, failed or did, and offers to loo
   assert.match(S(headView({ research: { state: 'done', at: ago(1), found: 4, failed: 2 } }, NOW)), /4 new[\s\S]*2 sources could not be read/);
   assert.match(S(headView({ research: { state: 'never' } })), /No search for stories has run yet/);
   assert.match(S(headView({})), /<h1[^>]*>Ideas<\/h1>/);
+});
+
+test('while a try waits, the head says the app reads again by itself and about when, and keeps the button', () => {
+  const two = (n) => String(n).padStart(2, '0');
+  const inMinutes = (n) => new Date(NOW + n * 60_000);
+  const failed = { status: 'failed', started_at: ago(0), finished_at: ago(0), error: 'None of your 2 sources could be read' };
+  const head = (run) => S(headView({ research: researchState([run]) }, NOW));
+  const waiting = head({ ...failed, retryAt: inMinutes(3).toISOString() });
+  assert.match(waiting, /None of your 2 sources could be read\. The app tries again by itself at about/);
+  assert.ok(waiting.includes(timeText(`${two(inMinutes(3).getHours())}:${two(inMinutes(3).getMinutes())}`)), 'about when');
+  assert.doesNotMatch(waiting, /Press Look for new stories/);
+  assert.match(waiting, /<button[^>]*data-act="research"/);
+  assert.doesNotMatch(waiting, /aria-disabled/, 'he can still press it');
+  assert.match(head({ ...failed, retryAt: inMinutes(-1).toISOString() }), /about to try again by itself/);
+  assert.match(head(failed), /Press Look for new stories to try again/, 'the last try has failed');
 });
 
 test('one big cutting with the main button, three smaller, the rest thin, each with Later and Not for me', () => {

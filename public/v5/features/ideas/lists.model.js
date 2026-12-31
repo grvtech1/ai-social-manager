@@ -68,7 +68,11 @@ export function researchState(runs) {
   if (!last) return Object.freeze({ state: 'never', at: null, found: 0, failed: 0, why: '' });
   const at = last.finished_at ?? last.started_at;
   if (last.status === 'running') return Object.freeze({ state: 'running', at: last.started_at, found: 0, failed: 0, why: '' });
-  if (last.status === 'failed') return Object.freeze({ state: 'failed', at, found: 0, failed: 0, why: str(last.error).split('\n')[0].slice(0, 160) });
+  if (last.status === 'failed') {
+    const why = str(last.error).split('\n')[0].slice(0, 160);
+    // retryAt: the app tries again by itself, so he is not asked to
+    return Object.freeze(last.retryAt ? { state: 'waiting', at, retryAt: last.retryAt, found: 0, failed: 0, why } : { state: 'failed', at, found: 0, failed: 0, why });
+  }
   return Object.freeze({ state: 'done', at, found: Number(last.stats?.topicsCreated) || 0, failed: last.stats?.failedSources?.length ?? 0, why: '' });
 }
 

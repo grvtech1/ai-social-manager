@@ -13,6 +13,8 @@ export const IDEAS = Object.freeze({
     found: 'Stories last checked {when}: {n} new.',
     running: 'Looking for new stories now. This takes a few minutes. You can keep working.',
     failed: 'The last search for stories failed {when}: {why} Press Look for new stories to try again.',
+    waiting: 'The last search for stories failed {when}: {why} The app tries again by itself at about {time}.',
+    waitingNow: 'The last search for stories failed {when}: {why} The app is about to try again by itself.',
     someSources: '{n} sources could not be read. See Sources.',
     oneSource: '1 source could not be read. See Sources.',
     started: 'Looking for new stories now.',
