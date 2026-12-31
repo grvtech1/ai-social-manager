@@ -28,7 +28,7 @@ function placed(cue, by) {
 
 /**
  * Where the captions of this video stand, by the rule of the video itself (cap.rule.js): { room: the widest line, place({ lines, size, measure, marginV }) -> { x: their middle,
- * bottom, size } }. face: { safeBottom, faceTop?, faceBottom? }, where his face stands in the finished video (src/content/caption-face.js); null when the video does not measure
+ * bottom, size, header? } }, header: true only where the video makes the picture smaller for them. face: { safeBottom, faceTop?, faceBottom? }, where his face stands in the finished video (src/content/caption-face.js); null when the video does not measure
  * it. marginV: of a caption that stands on the seam under his own file (cap.cues.js onSeam).
  */
 export function captionSpot(pkg, settings, face = null) {
@@ -41,7 +41,8 @@ export function captionSpot(pkg, settings, face = null) {
   const place = ({ lines, size, measure, marginV, block = null }) => {
     const widthAtSize = (px) => Math.max(...lines.map((line) => measure(line, px) + Math.max(0, line.length - 1) * CAPTION_SPACING)) * scale;
     const at = placed(marginV ? { marginV } : { ...face }, { settings: his, frame, fontSize: size, lineCount: lines.length, scale: block ? 1 : scale, widthAtSize, block });
-    return { x: at.positioned ? at.x : (safe.left + FRAME.w - safe.right) / 2, bottom: at.bottom, size: at.fontSize, header: at.fallback === 'header' }; // header: the picture is made smaller
+    const where = { x: at.positioned ? at.x : (safe.left + FRAME.w - safe.right) / 2, bottom: at.bottom, size: at.fontSize };
+    return at.fallback === 'header' ? { ...where, header: true } : where; // header: the picture is made smaller to make room
   };
   return Object.freeze({ room: captionRoom(his, frame), place });
 }
