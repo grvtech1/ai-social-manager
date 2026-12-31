@@ -10,34 +10,59 @@ const MONEY = new Set(['₹', '$', '€', '£']);
 const isMoney = (f) => MONEY.has(f.unit);
 const isKind = (f) => f.unit === '%' || isMoney(f);
 
-// Size words that figures.js leaves out, also one after another ("5 lakh crore", "five million"); T is trillion only right after the digits.
-const SIZES = { thousand: 1e3, hazaar: 1e3, hazar: 1e3, lakh: 1e5, million: 1e6, crore: 1e7, cr: 1e7, billion: 1e9, trillion: 1e12, tn: 1e12 }; // hinglish-ok: size words read in posts, not UI text
-const SIZE_WORD = new RegExp(`^[\\s-]?(${Object.keys(SIZES).join('|')})\\b`, 'i');
+// Size words that figures.js leaves out: plurals, and one after another ("5 lakh crore", "five hundred million"). T is trillion only right after the digits.
+const SIZES = { hundred: 1e2, thousand: 1e3, hazaar: 1e3, hazar: 1e3, hajaar: 1e3, lakh: 1e5, lac: 1e5, million: 1e6, crore: 1e7, cr: 1e7, billion: 1e9, trillion: 1e12, tn: 1e12 }; // hinglish-ok: size words read in posts, not UI text
+const HI_SIZES = Object.fromEntries([['हजार', 1e3], ['हज़ार', 1e3], ['लाख', 1e5], ['करोड', 1e7], ['करोड़', 1e7], ['ट्रिलियन', 1e12]].map(([w, n]) => [w.normalize('NFC'), n])); // hinglish-ok: size words read in posts, not UI text
+const ONE_SIZE = `(?:${Object.keys(SIZES).join('|')})s?(?![a-z])`;
+const SIZE_WORD = new RegExp(`^[ -]?(?:(${Object.keys(SIZES).join('|')})s?(?![a-z])|(${Object.keys(HI_SIZES).join('|')})(?![\\u0900-\\u0963\\u0970-\\u097F]))`, 'i');
+const UNIT_WORD = /^[ -]?(?:(percent|per cent|pratishat)|(dollars?|usd)|(rupees?|rupaye|inr))(?![a-z])/i; // hinglish-ok: unit words read in posts, not UI text
+
 function sized(text, f) {
   let rest = text.slice(f.index + f.text.length);
   let times = /^T\b(?!-)/.test(rest) ? 1e12 : 1;
   for (let m = rest.match(SIZE_WORD); m; m = rest.match(SIZE_WORD)) {
-    times *= SIZES[m[1].toLowerCase()];
+    times *= m[1] ? SIZES[m[1].toLowerCase()] : HI_SIZES[m[2]];
     rest = rest.slice(m[0].length);
   }
-  return times === 1 ? f : { ...f, value: f.value * times, size: f.size * times };
+  const [, percent, dollar, rupee] = (!f.unit && rest.match(UNIT_WORD)) || [];
+  return { ...f, value: f.value * times, size: f.size * times, unit: f.unit || (percent ? '%' : dollar ? '$' : rupee ? '₹' : '') };
 }
 
+// "₹15-20 lakh", "$8 to 10 billion", "10-20%": both ends have the sign and the size.
+const RANGE = new RegExp(`(?<![\\w.,-])([₹$€£]?)(\\d[\\d,.]*)( ?[-–—] ?| to | se )([₹$€£]?)(\\d[\\d,.]*)( ?(?:%|percent\\b|(?:[kmb]|bn|mn)\\b|${ONE_SIZE}(?: ${ONE_SIZE})*))?`, 'gi');
+const plainNumber = (digits) => Number(digits.replace(/,/g, ''));
+const bothEnds = (text) => text.replace(RANGE, (all, sign, from, dash, sign2, to, size = '') => {
+  if (!(size || (/[-–—]/.test(dash) && (sign || sign2)))) return all;
+  return `${sign || sign2}${from}${plainNumber(from) <= plainNumber(to) ? size : ''} - ${sign2 || sign}${to}${size}`; // "₹50,000-1 lakh" is no 50,000 lakh
+});
+/** The text as the figures are read from it: "Rs. 500" and "INR 500" are ₹500, and a size word of the next line belongs to no figure of this one. */
+const tidy = (text) => bothEnds(text.normalize('NFC').replace(/\n/g, '\n\n').replace(/(?<![A-Za-z])(?:Rs\.?|INR) ?(?=\d)/gi, '₹'));
+const A_SIZE = new RegExp(`\\ban? (?=${ONE_SIZE})`, 'gi'); // "a trillion dollar company"
+
 /** "24/7", "Top 10" and "#12" count nothing a source would say. */
-const isPhrase = (text, f) => f.prev === 'top' || text[f.index - 1] === '#' || /^24\/7\b/.test(text.slice(f.index));
+const isPhrase = (text, f) => (f.prev === 'top' && !isKind(f)) || text[f.index - 1] === '#' || /^24\/7\b/.test(text.slice(f.index));
 
 /** These digits stand in the source as they are, also in a date or a name ("2026-10-16", "v2.1", "Qwen3.5"). */
 const standsIn = (source, f) => new RegExp(`(?<![\\d.,])${f.digits.replace('.', '\\.')}(?!\\d|[.,]\\d)`).test(source);
 
+/** A price that may be worked out from this one in another currency: a rupee price is 60 to 160 times it, the others are near each other. */
+function workedOut(f, g) {
+  if (!isMoney(f) || !isMoney(g) || f.unit === g.unit) return false;
+  if (f.unit !== '₹' && g.unit !== '₹') return Math.max(f.value, g.value) <= 2 * Math.min(f.value, g.value);
+  const times = f.unit === '₹' ? f.value / g.value : g.value / f.value;
+  return times >= 60 && times <= 160;
+}
+
 /**
  * What is wrong with a figure of a slide beside its source: null (it is there), 'look', or 'wrong': a price or percent of which the source has only other
- * values. A price is not sure when the source has another currency too (it may be worked out); a small count only when the source has another of its unit.
+ * values. Not so sure: a price that may be worked out from another currency, and "100%", which may only say "all". A count is never sure; a small one is
+ * asked about only when the source has another of its unit.
  */
 function strange(f, source, says) {
   if (says.some((g) => sameFigure(f, g) && (!isKind(f) || g.unit === f.unit))) return null;
-  if (!isKind(f)) return standsIn(source, f) || (small(f) && !says.some((g) => f.unit && g.unit === f.unit)) ? null : 'look';
-  const other = isMoney(f) && says.some((g) => isMoney(g) && g.unit !== f.unit);
-  return !other && says.some((g) => g.unit === f.unit) && !says.some((g) => sameFigure(f, g)) ? 'wrong' : 'look';
+  if (!isKind(f)) return (f.size === 1 && standsIn(source, f)) || (small(f) && !says.some((g) => f.unit && g.unit === f.unit)) ? null : 'look';
+  if ((f.unit === '%' && f.value === 100) || says.some((g) => workedOut(f, g))) return 'look';
+  return says.some((g) => g.unit === f.unit) ? 'wrong' : 'look';
 }
 
 /**
@@ -51,10 +76,10 @@ export function numbersNotInSource(spec, evidence = []) {
     if (NO_FACTS.has(slide.type)) return [];
     const sources = of(slide.sourceIds);
     if (!sources.length) return []; // no source is saved: there is nothing to compare with
-    const source = sources.map(sourceText).join('\n');
+    const source = tidy(sources.map(sourceText).join('\n')).replace(A_SIZE, '1 ');
     const says = figuresIn(source, { spelled: true }).map((g) => sized(source, g));
     const whole = sources.every((e) => textState(e) === 'full');
-    const text = slideText(slide).filter(Boolean).join('\n');
+    const text = tidy(slideText(slide).filter(Boolean).join('\n'));
     return numbersIn(text, { counted: true }).filter((f) => !isPhrase(text, f)).map((f) => [f, strange(sized(text, f), source, says)])
       .filter(([, how]) => how).map(([f, how]) => ({ slide: i + 1, said: f.label, sure: how === 'wrong' && whole, whole }));
   });

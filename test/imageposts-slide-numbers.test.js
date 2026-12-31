@@ -50,7 +50,22 @@ test('a normal slide is left alone: the same number in other words, a date, a ve
     ['24/7 chalta hai.', 'It never sleeps.'],
     ['Top 10 tools.', 'A list of tools.'],
     ['Tool #12 dekho.', 'A list of tools.'],
+    ['₹15 crores ka deal.', 'A deal of ₹15 crore.'],
+    ['₹5 lac mein.', 'It costs ₹5 lakhs.'],
+    ['₹2,000 Crs lagaye.', 'It invested ₹2,000 crore.'],
+    ['₹5 लाख करोड़ का प्लान.', 'A plan of ₹5 lakh crore.'], // hinglish-ok: what a slide says
+    ['$5 ट्रिलियन की कंपनी.', 'Worth $5 trillion.'], // hinglish-ok: what a slide says
+    ['₹15 lakh se shuru.', 'It costs ₹15-20 lakh.'],
+    ['₹15-20 lakh mein.', 'It costs between ₹15 lakh and ₹20 lakh.'],
+    ['$8 billion tak.', 'It raised $8 to 10 billion.'],
+    ['₹50,000-1 lakh mein.', 'It costs between ₹50,000 and ₹1 lakh.'],
+    ['₹82,900 se shuru.', 'From INR 82,900, with a cheaper one at Rs. 59,900.'],
+    ['$1 trillion ki company.', 'A trillion dollar company; its rival is at $900 billion.'],
+    ['$500 ka jurmana.', 'A five hundred dollar fine, not the $50 one.'],
+    ['90% log.', 'Ninety percent of them, up from 80%.'],
   ]) assert.equal(verdict(body, source), 'ok', body);
+  const heading = news('Crore log use karte hain.', { heading: 'SIRF ₹500' });
+  assert.deepEqual(numbersNotInSource(heading, [page('e1', 'Just ₹500 a month.'), page('e2', 'Text.')]), [], 'a heading and the text under it are not "₹500 crore"');
 });
 
 test('a number that may be worked out, or stands there as another kind of thing, is for the person to look at', () => {
@@ -60,6 +75,8 @@ test('a number that may be worked out, or stands there as another kind of thing,
   assert.equal(verdict('Ab ₹999 mein.', '999 users joined.'), 'look', 'a count is no price');
   assert.equal(verdict('Score 40% badha.', '40 teams took part.'), 'look', 'a count is no percent');
   assert.equal(verdict('9,000 log aaye.', '4,000 people came.'), 'look', 'a count may be of something else');
+  assert.equal(verdict('500 crore users.', '500 million users.'), 'look', 'the same digits with another size');
+  assert.equal(verdict('100% free.', 'It is free, with 99.9% uptime.'), 'look', 'a way to say "all"');
   assert.equal(verdict('5 ghante lage.', 'It took nine hours.'), 'look');
 });
 
@@ -67,6 +84,15 @@ test('another size is another number', () => {
   assert.equal(verdict('₹500 Cr lagaye.', 'It invested ₹500 lakh.'), 'wrong');
   assert.equal(verdict('$5T ki company.', 'Worth $5 billion.'), 'wrong');
   assert.equal(verdict('₹5 hazaar mein.', 'It costs ₹50,000.'), 'wrong');
+  assert.equal(verdict('5-20% tak sasta.', 'Prices fall by 10-20%.'), 'wrong', 'one end of a range');
+  assert.equal(verdict('Top 5% mein India.', 'India is in the top 15%.'), 'wrong');
+});
+
+test('a bare number, or a price in another currency, does not cover for a changed one', () => {
+  assert.equal(verdict('Error 5% kam hua.', 'Errors fell by 17.5%. Step 5 is next.'), 'wrong');
+  assert.equal(verdict('Ab ₹15,000 mein.', 'It costs ₹1,500. Over 15,000 units were sold.'), 'wrong');
+  assert.equal(verdict('Ab ₹15,000 mein.', 'It costs ₹1,500 ($18).'), 'wrong', '₹15,000 is not worked out from $18');
+  assert.equal(verdict('Ab ₹1,760 mein.', 'It costs $20, or ₹1,999 in India.'), 'look', '$20 is about ₹1,760');
 });
 
 test('a slide is compared with the source it names; without a name, with all of them', () => {

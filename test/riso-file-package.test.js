@@ -158,7 +158,7 @@ test('buildImportSpec: his own recorded voice is not called an AI voice; a clone
     def: { ...readJson('ep12-import-def.json'), ...more }, evidenceIds: readJson('ep12-evidence-ids.json'), tl: readJson('ep12-stage-timeline.json'),
     videoPath: 'x', videoSha256: 'a'.repeat(64), videoDurationS: 101.26,
   }).package.disclosures.syntheticVoice;
-  assert.deepEqual([synthetic({ VOICE_SOURCE: 'own_recording' }), synthetic({}), synthetic({ VOICE_SOURCE: 'stock' })], [false, true, true]);
+  assert.deepEqual([synthetic({ VOICE_SOURCE: 'own_recording', TTS_PROVIDER: 'upload' }), synthetic({}), synthetic({ VOICE_SOURCE: 'stock' })], [false, true, true]);
 });
 
 test('buildImportSpec: missing SCENES entry for a clip throws', () => {

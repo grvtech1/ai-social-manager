@@ -27,7 +27,10 @@ test('consent is never assumed, and a stock voice is not his', () => {
   assert.deepEqual(issuesOf({ ...DEF, VOICE_CONSENT: false }), ['VOICE_CONSENT']);
   assert.deepEqual(issuesOf({ ...DEF, ...STOCK, VOICE_SOURCE: 'own_clone' }), ['VOICE_SOURCE']);
   assert.deepEqual(issuesOf({ ...DEF, ...STOCK }), []);
-  assert.deepEqual(issuesOf({ ...DEF, VOICE_NOTE: 'The pictures are stock footage; the voice is a clone of his own.' }), [], 'only the voice\'s own name and licence are read');
+  assert.deepEqual(issuesOf({ ...DEF, VOICE_NOTE: 'The pictures are stock footage; the voice is a clone of his own.' }), [], 'stock footage is no stock voice');
+  assert.deepEqual(issuesOf({ ...DEF, VOICE_NOTE: 'The narration is a stock voice of ElevenLabs.' }), ['VOICE_SOURCE']);
+  assert.deepEqual(issuesOf({ ...DEF, VOICE_SOURCE: 'own_recording' }), ['TTS_PROVIDER'], 'the check of a video knows a recording by "upload"');
+  assert.deepEqual(issuesOf({ ...DEF, VOICE_SOURCE: 'own_recording', TTS_PROVIDER: 'upload' }), []);
   const stock = voiceAsset({ ...DEF, ...STOCK });
   assert.deepEqual([stock.usage_rights, stock.voice_consent], ['licensed', false], 'a consent left in the file counts for no other voice');
   assert.deepEqual([voiceAsset(DEF).usage_rights, voiceAsset(DEF).voice_consent], ['owned', true]);

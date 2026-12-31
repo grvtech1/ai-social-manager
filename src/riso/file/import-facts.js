@@ -8,7 +8,8 @@ export const VOICE_RIGHTS = Object.freeze({ own_clone: 'owned', own_recording: '
 /** [{ field, message }]: a clone of his voice needs his consent stated, and a stock voice is not his. */
 export function voiceIssues(d) {
   if (d.VOICE_SOURCE === 'own_clone' && d.VOICE_CONSENT !== true) return [{ field: 'VOICE_CONSENT', message: 'a clone of the creator\'s voice needs VOICE_CONSENT: true' }];
-  if (d.VOICE_SOURCE !== 'stock' && /stock/i.test(`${d.VOICE_ASSET_NAME} ${d.VOICE_LICENSE}`)) return [{ field: 'VOICE_SOURCE', message: `"${d.VOICE_SOURCE}", but the reel calls it a stock voice` }];
+  if (d.VOICE_SOURCE !== 'stock' && (/stock/i.test(`${d.VOICE_ASSET_NAME} ${d.VOICE_LICENSE}`) || /\bstock (voice|tts)\b/i.test(d.VOICE_NOTE))) return [{ field: 'VOICE_SOURCE', message: `"${d.VOICE_SOURCE}", but the reel calls it a stock voice` }];
+  if (d.VOICE_SOURCE === 'own_recording' && d.TTS_PROVIDER !== 'upload') return [{ field: 'TTS_PROVIDER', message: 'write "upload" for his own recording' }];
   return [];
 }
 
