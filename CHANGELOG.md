@@ -5,6 +5,17 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 1 Jan 2027: a quieter Check, notes with a second, disk room, and what worked
+
+- **A quieter Check.** Warnings that most of your last posted videos had too now stand in one closed line at the end, such as "4 small notes, same as your last videos". What is new, or stops a video, stands open above it. A finished video you bring in is now also looked at for a black or a frozen picture: until now only videos built in the app were. No rule for approving or posting changed.
+- **Set aside.** On My videos, unfinished work you will not touch soon can be put away with one press and brought back with one press, also several at once when nothing happened to them for 30 days. Nothing is deleted.
+- **Notes with a second.** Watch a finished video on Check and write what is wrong at the second you see it. The app keeps the note with that video file, shows the sentence said there, and makes one text for whoever repairs it. On the next version each note asks: fixed, or still there? The text also says when a new version would take back your OK. On a posted video the notes stay to read, change and copy.
+- **Disk room.** Settings, "Old files and disk room", lists the video files of videos you have already posted, with their size, day and links. Nothing is ticked before you tick it. Only the video file and its Facebook copy go: script, cover, captions, posts and results stay. A video that still waits for a platform, a retry, an approval or a job is not offered, and every rule is checked again at the press. The app never deletes one by itself.
+- **What worked.** Ideas says one sentence when your own numbers are clear, such as "On YouTube your own camera videos were seen more: typically 284 views against 35 in the first 3 days (9 and 10 videos)", with the way to the numbers. When nothing is clear it says nothing.
+- **Compare cuts** on Edit lists what you say in the Full and in the Short version: what is in both, what is only in Full, what is said only once. A press on a line takes you to it.
+- **Review pictures** on the paper reel's desk shows the pictures of a finished reel one at a time and puts the picture's number into your note. A note is never sent twice, also when the app's answer gets lost.
+- **Make, on a low window:** the button for the timing stands in the window without scrolling.
+
 ## 31 Dec: AI failures say why, research that read nothing tries again, the laptop stays awake
 
 - **Why an AI call failed** is now kept: busy, over the per-minute or daily limit, too slow, no connection, an unusable answer, refused, or a key or account problem, with the error number. No prompt, answer or key is stored. The AI settings show one line per service for the last 7 days, such as "Gemini: 12 busy, 5 over the daily limit in 7 days". Older failures are counted as having no reason stored.
