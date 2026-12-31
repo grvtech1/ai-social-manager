@@ -11,7 +11,7 @@ export const operations = Object.freeze({
   scopeLabel: 'What it touches',
   effectLabel: 'What happens',
   laptopOnly: 'Do this on the laptop',
-  phoneLine: 'On a phone you can look here. Starting, stopping, saving and deleting are done on the laptop.',
+  phoneLine: 'On a phone you can look here. Starting, stopping, saving and deleting are done on the laptop. Only the video files of posted videos can be deleted from here too.',
   updated: Object.freeze({ text: 'Updated {ago}', now: 'just now', min: '{n} min ago', hours: '{n} h ago', again: 'Look again' }),
   /** The three sheets of the page. */
   sheets: Object.freeze({ now: 'What the app is doing', start: 'Things you can start by hand', look: 'Look it up' }),

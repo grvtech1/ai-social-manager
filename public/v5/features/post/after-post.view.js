@@ -124,5 +124,5 @@ export function byHandView(after) {
   if (!String(inside)) return afterView(after);
   const own = state.action?.kind === 'export' || (state.action?.kind === 'postedMyself' && !state.action.postId);
   const open = Boolean(after.exportOnly || after.unfolded || state.folder || (own && (state.step || state.busy || state.error)));
-  return html`${outside(after)}<details class="by-hand pa-hand"${open ? html` open` : ''}><summary>${A.upload.heading}</summary><p class="d">${A.upload.say}</p>${inside}</details>`;
+  return html`${outside(after)}<details class="by-hand pa-hand"${open ? html` open` : ''}><summary>${A.upload.heading}</summary><p class="d">${after.gone ? A.upload.sayGone : A.upload.say}</p>${inside}</details>`;
 }

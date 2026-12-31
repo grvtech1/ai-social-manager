@@ -15,6 +15,7 @@ import { instagramSafeCheck } from './ig-safe.js';
 import { streamDurations } from './stream-durations.js';
 import { checkYouTubeChapters } from './chapters.js';
 import { captionLongCheck } from './caption-times.js';
+import { filmDeletedAt, filmDeletedLine } from '../media/film-gone.js';
 
 const check = (id, group, label, status, detail, fix = null) => ({ id, group, label, status, detail, fix });
 
@@ -424,7 +425,8 @@ const AI_EDIT_RESUME = Object.freeze({
 export async function renderChecks(render, { settings, pkg = null, ownLengths = [] }) {
   const out = [];
   if (!render || !render.video_path || !fs.existsSync(render.video_path)) {
-    return [check('video.present', 'Video', 'Rendered video exists', 'fail', 'No rendered video file.', 'Render the video.')];
+    const gone = filmDeletedAt(render);
+    return [check('video.present', 'Video', 'Rendered video exists', 'fail', gone ? filmDeletedLine(gone) : 'No rendered video file.', 'Render the video.')];
   }
   const probe = parseJson(render.probe_json, {});
   const timings = parseJson(render.timings_json, { scenes: [], slideIssues: [], captionIssues: [] });

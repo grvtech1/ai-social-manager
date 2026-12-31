@@ -9,6 +9,7 @@ import { lastRun } from './ops.board.model.js';
 import { fieldHref } from './settings.model.js';
 import { fill, whenText, sizeText } from './ops.text.model.js';
 import { button, chip, rowView, listView, unreadableLine, lineView, stateLine, partRow, saidOf } from './ops.view.parts.js';
+import { filmsView } from './ops.films.view.js';
 
 const sub = (text) => html`<p class="set-hint">${text}</p>`;
 const sayLine = (words) => (words ? html`<p class="ops-msg" role="${words.tone === 'error' ? 'alert' : 'status'}" data-tone="${words.tone}" data-kind="follow">${words.text}</p>` : '');
@@ -94,5 +95,7 @@ export function cleanupView(state, ctx) {
   const locked = state.busy !== null || jobs.reading || jobs.status === 'idle'; // not before the first reading
   const line = jobs.status === 'ready' ? lineView('cleanup', lastRun('ops.prune', jobs.data.rows, timeZone)) : stateLine('cleanup', jobs);
   const action = phone ? '' : button({ act: 'act', kind: 'prune', fid: 'prune', part: 'cleanup', label: S.cleanup.button, small: false, locked });
-  return partRow('cleanup', { does: S.cleanup.does, line, action, said: html`${sayLine(followWords('cleanup', state.follow.cleanup))}${saidOf(state, 'cleanup')}`, body: sub(S.cleanup.sub), ctx });
+  const mine = { ...state, confirm: state.confirm?.kind === 'films-delete' ? null : state.confirm, notes: state.notes.cleanup?.place === 'films' ? {} : state.notes }; // the films say their own
+  const row = partRow('cleanup', { does: S.cleanup.does, line, action, said: html`${sayLine(followWords('cleanup', state.follow.cleanup))}${saidOf(mine, 'cleanup')}`, body: sub(S.cleanup.sub), ctx });
+  return html`${row}${filmsView(state, ctx)}`;
 }

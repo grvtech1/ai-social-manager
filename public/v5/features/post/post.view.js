@@ -11,6 +11,7 @@ import { decide } from '../../strings/en.decide.js';
 import { PLAN } from '../../strings/en.post-plan.js';
 import { LIMITS, joinCaption } from './caption.model.js';
 import { ownFile } from '../../core/own-path.js'; // only this app's own files (/files/...) are loaded as media; any other address shows none
+import { goneView } from '../../ui/film-gone.js';
 
 const C = STRINGS.caption;
 const V = STRINGS.cover;
@@ -177,6 +178,6 @@ export function whenView({ choice = 'slot', slotLabel = '', planned = false, aft
 
 /** His real video in a light frame, the cover as its poster; nothing is loaded until he presses play. */
 // at: a second to open on (the link of a repeat finding on Check); the browser seeks there itself, nothing plays.
-export const previewView = ({ videoUrl, posterUrl = null, at = null }) => (ownFile(videoUrl)
+export const previewView = ({ videoUrl, posterUrl = null, at = null, gone = null, tz }) => (gone ? goneView(gone, posterUrl, tz) : ownFile(videoUrl)
   ? html`<div class="phone"><video class="screen" src="${videoUrl}${at === null ? '' : `#t=${at}`}"${ownFile(posterUrl) && at === null ? html` poster="${posterUrl}"` : ''} controls preload="${at === null ? 'none' : 'metadata'}" playsinline></video></div>`
   : html`<div class="phone empty"><p>${P.noVideo}</p></div>`);

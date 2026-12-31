@@ -14,12 +14,13 @@ import { hearings } from '../content/hears.js';
 import { getSettings } from '../core/settings.js';
 import { parseJson } from '../core/util.js';
 import { asideOf } from '../content/set-aside.js';
+import { filmGone } from '../media/film-gone.js';
 
 const marks = (n) => Array.from({ length: n }, () => '?').join(',');
 
 function latestRenders(db, versionIds) {
   if (!versionIds.length) return new Map();
-  const rows = db.all(`SELECT version_id, cover_path, created_at FROM renders WHERE status = 'succeeded' AND version_id IN (${marks(versionIds.length)}) ORDER BY created_at DESC, rowid DESC`, ...versionIds);
+  const rows = db.all(`SELECT version_id, dir, video_path, cover_path, created_at FROM renders WHERE status = 'succeeded' AND version_id IN (${marks(versionIds.length)}) ORDER BY created_at DESC, rowid DESC`, ...versionIds);
   const latest = new Map();
   for (const r of rows) if (!latest.has(r.version_id)) latest.set(r.version_id, r);
   return latest;
@@ -70,6 +71,12 @@ function plansWaiting(db, versionIds) {
 
 const coverOf = (render, dataDir) => (render?.cover_path && fs.existsSync(render.cover_path) ? mediaUrl(dataDir, render.cover_path) : null);
 
+// His own press deleted the film (src/ops/films.js): the row says when, and where to watch. No field for any other row.
+function filmGoneOf(db, contentId, render) {
+  const gone = filmGone(db, contentId, render);
+  return gone ? { filmDeleted: gone } : {};
+}
+
 // The record of a take holds every word of it (100 KB and more): it is opened once, and again only when its size has changed.
 const seenTakes = new WeakMap(); // db -> Map take id -> { size, measured }
 function isMeasured(db, { id, size }) {
@@ -111,6 +118,6 @@ export function listExtras(db, items, dataDir) {
   const stills = takeStills(db, items.filter((i) => !covers.get(i.id)).map((i) => i.id));
   return items.map((i) => {
     const render = renders.get(i.current_version_id) ?? null;
-    return { ...i, aside: aside.get(i.id), coverUrl: covers.get(i.id), frameUrl: stills.get(i.id) ?? null, renderedAt: render?.created_at ?? null, topic: topics.get(i.topic_id) ?? null, approvalId: approvals.get(i.id) ?? null, editable: editable.has(i.current_version_id), fromRecording: editable.get(i.current_version_id) === true, cloudRender: cloud.get(i.id) ?? null, planWaits: waiting.has(i.current_version_id), editWaits: edits.has(i.id), soundWaits: edits.get(i.id) === 'sound', noWords: missing.get(i.id) ?? null, hears: heard.get(i.id)?.hears ?? null, hearsBeside: heard.get(i.id)?.beside ?? null };
+    return { ...i, aside: aside.get(i.id), coverUrl: covers.get(i.id), frameUrl: stills.get(i.id) ?? null, renderedAt: render?.created_at ?? null, topic: topics.get(i.topic_id) ?? null, approvalId: approvals.get(i.id) ?? null, editable: editable.has(i.current_version_id), fromRecording: editable.get(i.current_version_id) === true, cloudRender: cloud.get(i.id) ?? null, planWaits: waiting.has(i.current_version_id), editWaits: edits.has(i.id), soundWaits: edits.get(i.id) === 'sound', noWords: missing.get(i.id) ?? null, hears: heard.get(i.id)?.hears ?? null, hearsBeside: heard.get(i.id)?.beside ?? null, ...filmGoneOf(db, i.id, render) };
   });
 }

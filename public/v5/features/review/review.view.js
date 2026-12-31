@@ -16,6 +16,7 @@ import { problemsView, passedView, quietView, yoursView } from './checks.view.js
 import { claimsPanel } from './claims.view.js';
 import { HOW } from '../../strings/en.how.js';
 import { captionsLink } from '../captions/way-in.view.js';
+import { goneView } from '../../ui/film-gone.js';
 
 const R = STRINGS.review;
 const CHECK_STAGE = 3; // Script, Make or Record, Edit, Check, Post
@@ -38,6 +39,7 @@ function failedMake({ id, remake }) {
 function videoView(m) {
   if (m.problem === 'noVideo' || m.problem === 'notMade') return html`<p class="empty">${m.problem === 'notMade' ? R.notMade : R.noVideo}</p>`;
   if (m.problem === 'makeFailed') return failedMake(m);
+  if (m.gone) return goneView(m.gone, m.posterUrl, m.tz);
   if (!m.videoUrl) return html`<p class="say bad">${R.missingFile}</p>`;
   const label = m.versionNo ? fmt(R.exact, { n: m.versionNo }) : R.exactNoNo;
   return html`<figure class="rv-video"><figcaption>${label}${m.news ? html`<span class="rv-news">${m.news}</span>` : ''}</figcaption><video class="review-video" src="${m.videoUrl}"${m.posterUrl ? html` poster="${m.posterUrl}"` : ''} controls preload="metadata" playsinline aria-label="${label}"></video><p class="say bad rv-missing" role="status" hidden>${R.missingFile}</p></figure>${m.fbCut ? html`<p class="rv-note">${R.fbCut} <a class="tlink" href="#/post/${encodeURIComponent(m.id)}">${R.openPost}</a></p>` : ''}`;
@@ -84,7 +86,7 @@ export function reviewView(m, { slots = [], changed = false, notice = '', ready 
   const top = html`${topView(m)}${notice ? html`<p class="rv-note" id="rv-notice" role="status" tabindex="-1">${notice}</p>` : ''}${changed ? html`<p class="rv-note" role="status">${REMAKE.changed}</p>` : ''}`;
   if (m.making) return html`<div class="wrap rv-page">${top}<div data-making></div>${folds(seenPanel(), factsOf(m), claimsPanel(m.claims), sourcesPanel(m.sources))}</div>`;
   if (m.kind === 'notReady' || m.kind === 'stopped') return html`<div class="wrap rv-page">${top}<p class="empty rv-early">${m.kind === 'stopped' ? R.stopped : m.failed ? R.failed : R.notReady}</p>${m.kind === 'notReady' ? html`${folds(seenPanel(), factsOf(m), claimsPanel(m.claims), sourcesPanel(m.sources))}${remakePanel()}<p class="rv-acts"><a class="btn" href="#/${m.workshop}/${encodeURIComponent(m.id)}">${R.workshop[m.workshop]}</a>${m.workshop === 'make' ? captionsLink(m.id, 'check') : ''}</p>` : ''}</div>`;
-  if (m.kind === 'posts') return html`<div class="wrap rv-page">${top}${standsView(m)}<p class="rv-acts">${postLink(m)}</p>${filesView(m)}${folds(factsOf(m), claimsPanel(m.claims), sourcesPanel(m.sources))}</div>`;
+  if (m.kind === 'posts') return html`<div class="wrap rv-page">${top}${standsView(m)}${goneView(m.gone, m.posterUrl, m.tz)}<p class="rv-acts">${postLink(m)}</p>${filesView(m)}${folds(factsOf(m), claimsPanel(m.claims), sourcesPanel(m.sources))}</div>`;
   const inReview = m.kind === 'review';
   const inBox = inReview && slots.length > 0;
   const head = inReview ? R.heading : (m.versionNo ? fmt(R.approved, { n: m.versionNo }) : R.approvedNoNo);

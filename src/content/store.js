@@ -18,6 +18,7 @@ import { noteWithCarry, planEffectsCarry, saveEffectsCarry } from '../moves/carr
 import { flagPackage } from './hook-answer.js';
 import { screenHold } from './screen-hold.js';
 import { askAboutEdits } from './waiting-edit.js';
+import { filmDeletedAt, filmDeletedLine } from '../media/film-gone.js';
 
 export function packageHash(pkg) {
   return sha256(canonicalJson(pkg));
@@ -194,6 +195,8 @@ export async function verifyIntegrity(db, versionId, render) {
     throw conflict('Stored content does not match its recorded hash', 'Create a new version and review it again.');
   }
   if (render) {
+    const gone = filmDeletedAt(render);
+    if (gone) throw conflict(filmDeletedLine(gone));
     if (!render.video_path || !fs.existsSync(render.video_path)) throw conflict('The rendered video file is missing', 'Render again.');
     const actual = await sha256File(render.video_path);
     if (actual !== render.video_sha256) throw conflict('The rendered video changed on disk after rendering', 'Render again and re-review.');

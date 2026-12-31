@@ -34,7 +34,7 @@ export function statesView(entries, after = null) {
     // folded line above the decisions; it stands open while something in it needs him, and stays as he left it when it is drawn again (after.unfolded).
     if (!after?.canExport && !after?.manual?.length) return '';
     const { step, error, busy } = after.state;
-    return html`<details class="box pstates by-hand"${after.exportOnly || after.unfolded || step || error || busy ? html` open` : ''}><summary class="sh">${afterPost.upload.heading}</summary><p class="d">${afterPost.upload.say}</p>${afterView(after)}</details>`;
+    return html`<details class="box pstates by-hand"${after.exportOnly || after.unfolded || step || error || busy ? html` open` : ''}><summary class="sh">${afterPost.upload.heading}</summary><p class="d">${after.gone ? afterPost.upload.sayGone : afterPost.upload.say}</p>${afterView(after)}</details>`;
   }
   const rows = entries.map((e) => html`<div class="pl"><span class="lg lg-${e.key}">${icon(LOGO[e.key])}</span><div><b>${e.name}</b>${whyLines(e.why, after?.contentId)}${e.todo && !waiting(e) ? html`<span class="d">${pointed(e.todo, after?.contentId)}</span>` : ''}${e.looked ? html`<span class="d pa-look">${e.looked.text} ${e.looked.when}</span>` : ''}${liveLine(e, after?.live?.[e.postId])}${e.key === 'instagram' && e.sent ? html`<span class="d">${CHECK_POST.live.instagram}</span>` : ''}${rowButtons(e, after)}</div><div class="rt"><span class="chip ${e.tone}">${e.word}</span></div></div>`);
   return html`<section class="box pstates" aria-label="${S.heading}"><h3 class="sh">${S.heading}</h3><div class="plats">${rows}</div>${after ? byHandView(after) : ''}</section>`;

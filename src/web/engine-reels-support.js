@@ -14,6 +14,7 @@ import { paths } from '../config.js';
 import { AppError, invalid } from '../core/errors.js';
 import { stripAbsPaths } from '../core/strip-paths.js';
 import { parseJson } from '../core/util.js';
+import { filmDeletedAt } from '../media/film-gone.js';
 import { isReelId } from '../reels/engine-disk.js';
 import { MASTER_PARTS, PREVIEW_PARTS } from '../jobs/engine-reels.js';
 import { mediaUrl } from './http.js';
@@ -236,8 +237,8 @@ function resultView(db, row, mode, r) {
   const renderId = idOr(r.renderId, /^[A-Za-z0-9_-]{3,80}$/);
   const versionId = idOr(r.versionId, /^[A-Za-z0-9_-]{3,80}$/);
   if (!contentId || !renderId) return out;
-  const render = db.get('SELECT video_path FROM renders WHERE id = ? AND content_id = ?', renderId, contentId);
-  return { ...out, contentId, ...(versionId && { versionId }), renderId, ...(render?.video_path && { videoUrl: mediaUrl(paths.data, render.video_path) }) };
+  const render = db.get('SELECT dir, video_path FROM renders WHERE id = ? AND content_id = ?', renderId, contentId);
+  return { ...out, contentId, ...(versionId && { versionId }), renderId, ...(render?.video_path && !filmDeletedAt(render) && { videoUrl: mediaUrl(paths.data, render.video_path) }) };
 }
 
 /** What the browser sees of one job: its state, progress, the last events, a plain message, and the result links. */

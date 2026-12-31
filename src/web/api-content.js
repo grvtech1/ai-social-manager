@@ -64,6 +64,7 @@ import { updateSettings, getOps } from '../core/settings.js';
 import { addDaysToDateStr, localDate, newId, nowIso, parseJson, safeFilename, sha256, sha256File, zonedTimeToUtc } from '../core/util.js';
 import { parseTranscript } from '../media/transcript.js';
 import { FB_FILE } from '../media/fb-version.js';
+import { filmDeletedAt, filmGone } from '../media/film-gone.js';
 import { takeFramesDir } from '../media/take-frames.js';
 import { removeProxy } from '../media/take-proxy.js';
 import { syncLedger } from '../learning/ledger.js';
@@ -175,7 +176,7 @@ function withUrls(detail) {
   return {
     ...detail,
     urls: r ? {
-      video: mediaUrl(dataDir, r.video_path), cover: mediaUrl(dataDir, r.cover_path), srt: mediaUrl(dataDir, r.srt_path), vtt: mediaUrl(dataDir, r.vtt_path),
+      video: filmDeletedAt(r) ? null : mediaUrl(dataDir, r.video_path), cover: mediaUrl(dataDir, r.cover_path), srt: mediaUrl(dataDir, r.srt_path), vtt: mediaUrl(dataDir, r.vtt_path),
       // The Facebook version of a video longer than a Reel (made after the render).
       fb: parseJson(r.timings_json, {}).fbVersion && r.dir && fs.existsSync(path.join(r.dir, FB_FILE)) ? mediaUrl(dataDir, path.join(r.dir, FB_FILE)) : null,
       // Whether the FB cut needs the creator to watch and confirm before publishing.
@@ -346,7 +347,7 @@ export function registerContent(router, ctx) {
     const measuring = clockNow({ db, settings, contentId: id, levelsOf, soon: true });
     const clock = measuring && await measuring;
     const found = contentDetail(db, id);
-    const detail = { ...withUrls(found), finishedVideo: Boolean(found.version && hasFinishedVideo(db, found.version.id)),
+    const detail = { ...withUrls(found), filmDeleted: filmGone(db, id, found.render), finishedVideo: Boolean(found.version && hasFinishedVideo(db, found.version.id)),
       keepsFinishedReel: Boolean(found.version && finishedReelOf(db, found.version.id)) }; // also while its copy job waits: no start may replace it
     // How long the script runs at your measured pace (before recording: is it the right length?).
     const estimate = detail.version ? scriptEstimate(detail.version.package, settings, measuredPace(db)) : null;

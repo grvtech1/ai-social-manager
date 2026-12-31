@@ -11,6 +11,7 @@ import { withDelivery } from './delivery.js';
 import { withLineFacts } from './line-facts.js';
 import { renderFingerprintInput, validatePackage } from './package-schema.js';
 import { addVersion, currentVersion, getItem } from './store.js';
+import { filmDeletedAt, filmDeletedLine } from '../media/film-gone.js';
 
 const CAN_CHANGE = 'You can change its title, description, caption and hashtags: the finished video stays as it is.';
 const WAY_OUT = '"Write a new script" makes a new version.';
@@ -62,6 +63,8 @@ export function notAppliedNote(db, asset) {
 }
 
 export function assertReelFile(reel) {
+  const gone = filmDeletedAt(reel);
+  if (gone) throw conflict(filmDeletedLine(gone), 'To change its words, import the finished video again.');
   if (!reel.video_path || !fs.existsSync(reel.video_path)) throw conflict('The finished video file is missing', 'Import the finished video again, then change its words.');
 }
 

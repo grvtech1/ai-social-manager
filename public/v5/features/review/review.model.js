@@ -127,6 +127,8 @@ export function reviewModel(d, { now = Date.now(), tz } = {}) {
     news: newsText(d?.news),
     videoUrl: d?.render && ownFile(d?.urls?.video) ? d.urls.video : null,
     posterUrl: ownFile(d?.urls?.cover) ? d.urls.cover : null,
+    gone: d?.filmDeleted?.at ? d.filmDeleted : null, // he deleted the file: the cover and a line stand where the player stood
+    tz,
     files: Object.freeze(problem && problem !== 'noChecks' ? [] : FILES.filter((key) => ownFile(d?.urls?.[key])).map((key) => Object.freeze({ name: R.files[key], url: d.urls[key] }))),
     fbCut: Boolean(d?.urls?.fbNeedsReview),
     problem,

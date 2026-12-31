@@ -36,6 +36,7 @@ import { missReason } from './miss-reason.js';
 import { failureDetails } from './meta-details.js';
 import { assertInstagramLive } from './instagram-check.js';
 import { approvalInvalidMessage } from './revoke-reason.js';
+import { filmDeletedAt, filmDeletedLine } from '../media/film-gone.js';
 import { paths } from '../config.js';
 import { uploadsEarly } from '../../public/js/publish-spacing.js';
 
@@ -225,6 +226,8 @@ export function schedulePublishing(db, settings, contentId, { platforms, at = nu
   const approval = activeApproval(db, contentId);
   if (expectedApprovalId !== undefined && approval?.id !== expectedApprovalId) throw conflict('The approval changed while publishing was open', 'Open Publish again and check the current version.');
   if (!approval || !item.approved_version_id) throw conflict('Only approved content can be published', 'Approve the current version first.');
+  const gone = filmDeletedAt(db.get('SELECT dir, video_path FROM renders WHERE id = ?', approval.render_id));
+  if (gone) throw conflict(filmDeletedLine(gone)); // nothing to send: said at the press, not by a failed post later
   const when = at ? new Date(at) : new Date();
   if (Number.isNaN(when.getTime())) throw invalid('Invalid publish time');
   if (when.getTime() < Date.now() - 5 * 60_000) throw invalid('That time is in the past');

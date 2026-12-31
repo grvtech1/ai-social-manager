@@ -16,7 +16,7 @@ const { operations: S } = await import('../public/v5/strings/en.operations.js');
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const flush = async () => { for (let i = 0; i < 18; i += 1) await tick(); };
-const GETS = ['GET /api/bundles', 'GET /api/calendar?', 'GET /api/cloud/accounts', 'GET /api/cloud/batches', 'GET /api/content?state=approved', 'GET /api/content?state=scripted', 'GET /api/costs', 'GET /api/dataflows', 'GET /api/jobs', 'GET /api/logs', 'GET /api/ops', 'GET /api/ops/health', 'GET /api/ops/pulse', 'GET /api/settings', 'GET /api/settings', 'GET /api/settings'];
+const GETS = ['GET /api/bundles', 'GET /api/calendar?', 'GET /api/cloud/accounts', 'GET /api/cloud/batches', 'GET /api/content?state=approved', 'GET /api/content?state=scripted', 'GET /api/costs', 'GET /api/dataflows', 'GET /api/films', 'GET /api/jobs', 'GET /api/logs', 'GET /api/ops', 'GET /api/ops/health', 'GET /api/ops/pulse', 'GET /api/settings', 'GET /api/settings', 'GET /api/settings'];
 
 function rig({ hostname = 'localhost', route = { rest: ['operations'], params: {} }, state = freshState(), rules = {} } = {}) {
   const doc = { activeElement: null, body: { name: 'body' }, addEventListener() {}, removeEventListener() {} };

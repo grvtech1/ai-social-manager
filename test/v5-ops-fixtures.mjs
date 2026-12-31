@@ -38,6 +38,7 @@ export function freshState(extra = {}) {
     bundles: [{ period_start: '2026-12-21', period_end: '2026-12-27', created_at: iso(20, 13), data: { dir: '/made-up/exports/week_2026-12-21', videos: 3, spare: 0, problems: [] } }],
     riso: { enabled: false, scratchConfigured: true, active: null, createdAt: null, fileCount: null, packs: [], nextSha: 'fedcba987654' },
     health: [{ source: 'disk', label: 'Disk', status: 'green', detail: '120.0 GB free' }, { source: 'kaggle', label: 'Kaggle', status: 'amber', detail: 'No token saved' }, { source: 'gemini', label: 'Gemini', status: 'red', detail: 'API key missing' }],
+    films: { rows: [], later: { count: 0, bytes: 0 } },
     ...extra,
   };
 }
@@ -62,6 +63,7 @@ export function standIn({ rules = {}, state = freshState() } = {}) {
     if (rule?.answer !== undefined) return typeof rule.answer === 'function' ? rule.answer(body, s) : rule.answer;
     if (method === 'GET') {
       if (path === '/api/jobs') return structuredClone(s.jobs);
+      if (path === '/api/films') return structuredClone(s.films);
       if (path.startsWith('/api/jobs/')) { const j = job(decodeURIComponent(path.slice(10))); if (!j) throw refusal('not_found', 404); return { job: structuredClone(j), events: [{ at: iso(21, 11), level: 'info', message: 'started', data_json: null }, { at: iso(21, 12), level: 'error', message: 'It failed at C:\\fake-folder\\x.txt', data_json: null }] }; }
       if (path === '/api/ops') return { ops: { emergencyStop: false, paused: { worker: false, scheduler: false, paidGeneration: false, publishing: false } }, worker: { running: true, current: null, health: { ok: true } }, lastSchedulerTick: s.lastTick, backups: structuredClone(s.backups), vault: structuredClone(s.vault), lastBackup: s.lastBackup, sleepGaps: structuredClone(s.sleepGaps) };
       if (path === '/api/ops/health') return { sources: structuredClone(s.health) };

@@ -9,6 +9,7 @@ import { home as W } from '../../strings/en.home.js';
 import { RISO } from '../../strings/en.riso-desk.js';
 import { PAGE } from './videos.model.js';
 import { ASIDE } from '../../strings/en.aside.js';
+import { goneLine } from '../../ui/film-gone.js';
 
 const V = STRINGS.videos;
 const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
@@ -76,7 +77,7 @@ const saidView = (said) => (said ? html`<p class="vsaid">${said}</p>` : '');
 function rowView(row, reels, main, quiet, asking) {
   return html`<li class="vc${quiet ? ' vq' : ''}">${pictureView(row, quiet)}<h3 class="vname"${row.lang ? html` lang="${row.lang}"` : ''}>${row.title}</h3>
 <div class="m"><span class="chip ${row.tone}${row.says ? ' says' : ''}${row.again ? ' why' : ''}">${row.note}${platformsView(row.platforms)}</span>${row.date ? html`<time datetime="${row.at}">${row.date}</time>` : ''}</div>
-<a class="vl${main ? ' btn y' : ''}" href="#/${row.to}/${encodeURIComponent(row.id)}">${row.action}<span class="sr">: ${row.title}</span></a>${reels?.has(row.id) ? html`<a class="vreel" href="${reels.get(row.id)}">${RISO.link}<span class="sr">: ${row.title}</span></a>` : ''}${underView(row, asking)}${askView(row, asking)}</li>`;
+${goneLine(row.gone)}<a class="vl${main ? ' btn y' : ''}" href="#/${row.to}/${encodeURIComponent(row.id)}">${row.action}<span class="sr">: ${row.title}</span></a>${reels?.has(row.id) ? html`<a class="vreel" href="${reels.get(row.id)}">${RISO.link}<span class="sr">: ${row.title}</span></a>` : ''}${underView(row, asking)}${askView(row, asking)}</li>`;
 }
 
 // One black button: the first row's, when something there waits for him (a red one stands first). Posted rows ask nothing.

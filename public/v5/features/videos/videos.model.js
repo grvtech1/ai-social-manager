@@ -108,7 +108,7 @@ function toRow(video, workerPaused) {
   const at = whenOf(video, place.tab);
   const platforms = place.tab === 'posted' ? Object.keys(PLATFORM_NAME).filter((k) => video.posts.some((p) => p.platform === k && p.state === 'published')) : [];
   return Object.freeze({
-    ...place, id: video.id, title: video.title, lang: video.lang, coverUrl: video.coverUrl, frameUrl: video.frameUrl, at, date: inWords(DAY, at), platforms: Object.freeze(platforms),
+    ...place, id: video.id, title: video.title, lang: video.lang, coverUrl: video.coverUrl, frameUrl: video.frameUrl, gone: video.filmDeleted, at, date: inWords(DAY, at), platforms: Object.freeze(platforms),
     aside: video.aside?.canSetAside ? standsOn(video.aside) : null, // null: no "Set aside" on this row
     planned: video.aside?.planned ?? null, // the plan date as shown: "Set aside" sends it back
     again: place.again === true, // its script was not written: "Try again" on the row
