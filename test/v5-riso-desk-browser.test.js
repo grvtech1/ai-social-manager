@@ -251,6 +251,15 @@ test('the paper reel desk: from the script to Check, by his own presses only', {
 
   // Timing, then the real pictures, which he says yes to.
   await inSight(page);
+  // The same in his low window, with a sheet as tall as a real one (20 drawings, 2190 x 2578).
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 580, deviceScaleFactor: 1, mobile: false });
+  await page.wait('innerHeight === 580');
+  await page.evalJs('document.querySelector(".is-done .rd-proof img").style.aspectRatio = "2190 / 2578"');
+  await inSight(page);
+  await shot('desk-timing-1280x580');
+  await page.evalJs('document.querySelector(".is-done .rd-proof img").style.aspectRatio = ""');
+  await page.size(1440);
+  await page.wait('innerHeight === 900');
   await click(page, '[data-act="timing"]');
   await page.wait(`${now('timing')}?.innerText.includes('timing every line')`);
   withDb((db) => {
