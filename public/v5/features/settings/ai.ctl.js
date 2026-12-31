@@ -9,7 +9,7 @@
 //   - Nothing here spends money: every call is a list or a read, and no key value is ever read.
 // Messages are codes ({ tone, kind }); the words are chosen by the view. The app's own error text is never shown.
 import { valueNow } from './settings.model.js';
-import { CHOICE_IDS, changesReader, choiceOf, stagePlan, readModels, readHealth, keySetOf, chooserModel, legRows, notesOf, switchState, switchPatch, writerOf } from './ai.model.js';
+import { CHOICE_IDS, changesReader, choiceOf, stagePlan, readModels, readHealth, failureLines, keySetOf, chooserModel, legRows, notesOf, switchState, switchPatch, writerOf } from './ai.model.js';
 import { loadModels, loadHealth, loadKeys, saveSwitch, readSettings } from './ai.api.js';
 import { errorKind } from './safety.model.js';
 
@@ -32,7 +32,7 @@ const switchSettingsOf = (settings) => Object.freeze({
  */
 export function createAiController({ request, store, aiPause = null, phone = () => false, onPhone = () => {}, onStaged = () => {}, saving = () => false }) {
   let state = Object.freeze({
-    keys: null, legs: Object.freeze([]), lists: Object.freeze({}), pick: null, refreshing: null, busy: null, message: null, switchMessage: null,
+    keys: null, legs: Object.freeze([]), failures: Object.freeze([]), lists: Object.freeze({}), pick: null, refreshing: null, busy: null, message: null, switchMessage: null,
     switches: switchSettingsOf(store.settings()),
   });
   let alive = true;
@@ -55,6 +55,7 @@ export function createAiController({ request, store, aiPause = null, phone = () 
       chooser,
       refreshing: state.refreshing,
       legs: legRows({ now, legs: state.legs, keys: state.keys }),
+      failures: state.failures,
       notes: notesOf({ aiPause, freeFallbacks: now('ai.freeFallbacks'), keys: state.keys, ai: store.settings()?.ai }),
       writer: writerOf({ settings: store.settings(), keys: state.keys, legs: state.legs, lists: state.lists, pause: aiPause }),
       reader: changesReader({ ai: store.settings()?.aiEdit?.ai, freeTier: store.settings()?.ai?.gemini?.freeTier, keys: state.keys }),
@@ -96,7 +97,7 @@ export function createAiController({ request, store, aiPause = null, phone = () 
     const wantList = id !== 'template' && !usable(state.lists[id]);
     await Promise.all([
       loadKeys(request).then((answer) => { if (current()) set({ keys: answer === null ? null : keySetOf(answer) }); }),
-      loadHealth(request).then((answer) => { if (current()) set({ legs: readHealth(answer) }); }),
+      loadHealth(request).then((answer) => { if (current()) set({ legs: readHealth(answer), failures: failureLines(answer) }); }),
       wantList ? fetchList(id).then((entry) => { if (current()) set(withList(id, entry)); }) : null,
     ]);
   }

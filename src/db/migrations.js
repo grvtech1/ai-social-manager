@@ -1362,4 +1362,14 @@ UPDATE settings SET value_json = json_set(value_json, '$.ui.version', 3)
 WHERE key = 'app' AND CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$.ui.version') END IN (1, 2);
 `,
   },
+  {
+    // Recheck the number at merge if another branch added a migration meanwhile.
+    version: 42,
+    name: 'why an AI call failed: its class and the HTTP status of the answer (tool_calls)',
+    sql: `
+-- v42: additive only; its down step is DOWN_42 (src/db/migrations-down.js). An older release neither reads nor writes these columns.
+ALTER TABLE tool_calls ADD COLUMN fail_class TEXT;     -- src/ai/failure-class.js; NULL = answered, or stored before v42
+ALTER TABLE tool_calls ADD COLUMN http_status INTEGER; -- of the answer; NULL = no answer arrived
+`,
+  },
 ];

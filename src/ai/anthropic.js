@@ -3,10 +3,12 @@ import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { AppError, IntegrationError, MissingRequirementError } from '../core/errors.js';
 import { trimOverlongStrings } from './json-repair.js';
+import { limitWindowOf } from './failure-class.js';
+import { isLocalNetworkFailure } from './openai-compatible.js';
 
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 
-function mapError(err) {
+function asAppError(err) {
   if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
     return new MissingRequirementError('Anthropic rejected the API key', 'Update the key in Setup → Secrets. Keys are created at console.anthropic.com.');
   }
@@ -20,6 +22,18 @@ function mapError(err) {
   if (err instanceof Anthropic.APIConnectionError) return new IntegrationError('Could not reach the Anthropic API', { retryable: true, hint: 'Check the internet connection.' });
   if (err instanceof Anthropic.APIError) return new IntegrationError(`Anthropic API error ${err.status}`, { retryable: (err.status ?? 500) >= 500 });
   return err;
+}
+
+/** The app's error, with the marks for the stored reason of a failure (src/ai/failure-class.js); nothing else reads them. */
+function mapError(err) {
+  if (!(err instanceof Anthropic.APIError)) return asAppError(err);
+  const timedOut = err instanceof Anthropic.APIConnectionTimeoutError;
+  return Object.assign(asAppError(err), {
+    httpStatus: err.status ?? null,
+    limitWindow: err.status === 429 ? limitWindowOf(err.message) : null,
+    timedOut,
+    offline: !timedOut && err instanceof Anthropic.APIConnectionError && isLocalNetworkFailure(err.cause),
+  });
 }
 
 /**

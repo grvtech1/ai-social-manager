@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { AppError, IntegrationError, MissingRequirementError } from '../core/errors.js';
 import { extractJsonObject, trimOverlongStrings } from './json-repair.js';
 import { legDailyQuota } from './leg-quota.js'; // groq-cf leg
+import { limitWindowOf } from './failure-class.js';
 
 // Node's fetch dies with a TypeError("fetch failed") whose `cause.code` names the system error: no DNS, no route, connection refused.
 // That is THIS PC being offline (just woke up, wifi not back), not a provider fault. A timeout (AbortError) stays a provider fault.
@@ -58,6 +59,7 @@ function parseDelaySec(str) {
 // Returns { kind: 'per_minute', delayMs } for a short per-minute limit,
 //         { kind: 'daily_quota' } when the day's free quota is spent,
 //         or null for non-Gemini 429s or unclassifiable responses.
+// `window` ('day' | 'minute' | null) is what the answer itself names, for the stored reason of the failure.
 function checkGemini429(parsed, baseUrl) {
   if (!baseUrl.includes('generativelanguage.googleapis.com')) return null;
   const details = parsed.details.filter((d) => d && typeof d === 'object');
@@ -76,12 +78,13 @@ function checkGemini429(parsed, baseUrl) {
 
   // A spent day wins over a minute limit in the same answer: Google's retryDelay on a daily quota is often a few
   // seconds, and waiting it out only meets the same wall again.
-  if (names(/per[_-]?day/i)) return { kind: 'daily_quota' };
-  if (names(/per[_-]?minute/i) || (delaySec !== null && delaySec <= 60)) {
-    return { kind: 'per_minute', delayMs: Math.min(MAX_INLINE_WAIT_MS, delaySec !== null ? Math.ceil(delaySec * 1000) : 30_000) };
+  if (names(/per[_-]?day/i)) return { kind: 'daily_quota', window: 'day' };
+  const minute = names(/per[_-]?minute/i);
+  if (minute || (delaySec !== null && delaySec <= 60)) {
+    return { kind: 'per_minute', window: minute ? 'minute' : null, delayMs: Math.min(MAX_INLINE_WAIT_MS, delaySec !== null ? Math.ceil(delaySec * 1000) : 30_000) };
   }
   // A long delay, or a Gemini 429 that names no window: treat as the day spent (safer than retrying).
-  return { kind: 'daily_quota' };
+  return { kind: 'daily_quota', window: null };
 }
 
 // The longest the app waits inside one call for a per-minute limit; a longer wait goes back to the job queue.
@@ -151,7 +154,7 @@ async function refusal429(res, apiKey) {
  * retried for nothing): no credit left on the account (retrying never helps) or a rate limit (wait).
  * Accepts a pre-parsed body when the response has already been read (to avoid reading twice).
  */
-async function throwTooMany(res, baseUrl, apiKey, parsed = null) {
+async function throwTooMany(res, baseUrl, apiKey, parsed = null, window = null) {
   const host = new URL(baseUrl).host;
   const { type, code, said } = parsed ?? (await refusal(res, apiKey)); // apiKey: the key, or { key, ids } to hide
   if (code === 'insufficient_quota' || type === 'insufficient_quota') {
@@ -160,12 +163,13 @@ async function throwTooMany(res, baseUrl, apiKey, parsed = null) {
   // a provider's (or proxy's) Retry-After is untrusted: Infinity used to break the queue's date maths
   const ra = Number(res.headers.get('retry-after'));
   const retryAfterSec = Number.isFinite(ra) && ra > 0 ? Math.min(ra, 3600) : null;
+  const limited = (err) => Object.assign(err, { limitWindow: window ?? limitWindowOf(said) });
   if (code === 'rate_limit_exceeded' || /rate limit/i.test(said)) {
-    throw new AppError('ai_rate_limited', `The AI provider (${host}) hit its rate limit${said ? `: ${said}` : ''}`, {
+    throw limited(new AppError('ai_rate_limited', `The AI provider (${host}) hit its rate limit${said ? `: ${said}` : ''}`, {
       status: 429, retryable: true, details: { retryAfterSec }, hint: 'It is retried by itself. A free tier allows only a few requests a minute.',
-    });
+    }));
   }
-  throw new IntegrationError(`Provider returned HTTP 429${said ? `: ${said}` : ''}`, { retryable: true, status: 429, details: { retryAfterSec }, hint: FREE_HINT });
+  throw limited(new IntegrationError(`Provider returned HTTP 429${said ? `: ${said}` : ''}`, { retryable: true, status: 429, details: { retryAfterSec }, hint: FREE_HINT }));
 }
 
 /**
@@ -207,7 +211,7 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
     if (redirect === 'error' && /redirect/i.test(`${err?.message ?? ''} ${err?.cause?.message ?? ''}`)) {
       throw new IntegrationError(`The AI provider (${new URL(baseUrl).host}) answered with a redirect, so the request was stopped: the key is never sent to another address`, { retryable: false, hint: 'Nothing was sent anywhere else. Check that the provider address has not changed.' });
     }
-    throw new IntegrationError(`Could not reach ${new URL(baseUrl).host}: ${err?.name === 'AbortError' ? 'timeout' : redactKey(err?.message, hide)}`, { retryable: true, ...(isLocalNetworkFailure(err) ? { details: { network: true } } : {}) });
+    throw Object.assign(new IntegrationError(`Could not reach ${new URL(baseUrl).host}: ${err?.name === 'AbortError' ? 'timeout' : redactKey(err?.message, hide)}`, { retryable: true, ...(isLocalNetworkFailure(err) ? { details: { network: true } } : {}) }), { timedOut: err?.name === 'AbortError' });
   }
   // Timer remains active — it will fire and abort any stalled body read below.
   try {
@@ -220,31 +224,33 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
       if (geminiAction?.kind === 'per_minute') {
         // Short per-minute delay: wait and retry once inline rather than failing the job.
         await delayFn(geminiAction.delayMs, controller.signal);
+        const cutShort = controller.signal.aborted; // the call's own time ran out while it waited: the limit is the reason, not a slow answer
         beforeRetry?.();
         try {
           res = await fetch(fetchUrl, { method: 'POST', ...(redirect ? { redirect } : {}), signal: controller.signal, headers: fetchHeaders, body: fetchBody });
         } catch (err) {
-          throw new IntegrationError(`Could not reach ${new URL(baseUrl).host}: ${err?.name === 'AbortError' ? 'timeout' : redactKey(err?.message, hide)}`, { retryable: true, ...(isLocalNetworkFailure(err) ? { details: { network: true } } : {}) });
+          const failed = new IntegrationError(`Could not reach ${new URL(baseUrl).host}: ${err?.name === 'AbortError' ? 'timeout' : redactKey(err?.message, hide)}`, { retryable: true, ...(isLocalNetworkFailure(err) ? { details: { network: true } } : {}) });
+          throw Object.assign(failed, cutShort ? { limitWindow: geminiAction.window } : { timedOut: err?.name === 'AbortError' });
         }
         if (res.status === 429) {
           // Still throttled after the inline retry: throw normally (job queue handles backoff).
-          await throwTooMany(res, baseUrl, hide);
+          await throwTooMany(res, baseUrl, hide, null, geminiAction.window);
         }
         if (res.status === 401 || res.status === 403) throw new MissingRequirementError('The provider rejected the API key', 'Update it in Setup → Secrets.');
         // Any other non-200 falls through to the checks below.
       } else if (geminiAction?.kind === 'daily_quota') {
         // Daily free-tier quota spent: tell the caller when to retry (next midnight LA).
         const host = new URL(baseUrl).host;
-        throw new AppError('ai_quota', `The AI provider (${host}) free daily quota is spent for today`, {
+        throw Object.assign(new AppError('ai_quota', `The AI provider (${host}) free daily quota is spent for today`, {
           status: 429,
           retryable: true,
           details: { retryAfter: nextGeminiQuotaReset() },
           hint: 'The free Gemini quota resets at midnight Pacific time. The script job will retry automatically.',
-        });
+        }), { limitWindow: geminiAction.window });
       } else {
         // Non-Gemini 429 or unclassifiable: use the already-parsed body.
         const spentDay = legQuota ? legDailyQuota(parsed, baseUrl, res.headers.get('retry-after'), now()) : null; // groq-cf leg: a spent free day is a quota
-        if (spentDay) throw spentDay;
+        if (spentDay) throw Object.assign(spentDay, { limitWindow: 'day' });
         await throwTooMany(res, baseUrl, hide, parsed);
       }
     }
@@ -270,7 +276,7 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
       ]);
     } catch (err) {
       if (err?.name === 'AbortError') {
-        throw new IntegrationError(`Could not reach ${new URL(baseUrl).host}: timeout`, { retryable: true });
+        throw Object.assign(new IntegrationError(`Could not reach ${new URL(baseUrl).host}: timeout`, { retryable: true }), { timedOut: true });
       }
       // res.json() itself threw a parse error — body was not valid JSON at all.
       const badErr = new AppError('ai_bad_output', 'The AI response was not valid JSON', { retryable: true });
@@ -280,10 +286,13 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
     }
     const usage = { inputTokens: body.usage?.prompt_tokens ?? 0, outputTokens: body.usage?.completion_tokens ?? 0 };
     const text = body?.choices?.[0]?.message?.content ?? '';
+    // A blocked answer arrives as an unusable one (retried the same way); the stored reason says it was refused.
+    const blocked = body?.choices?.[0]?.finish_reason === 'content_filter' || Boolean(body?.choices?.[0]?.message?.refusal);
     // Fences, prose, {placeholders} and trailing commas around the object are repaired (src/ai/json-repair.js).
     const json = extractJsonObject(text);
     if (json === null) {
       const parseErr = new AppError('ai_bad_output', 'The AI response was not valid JSON', { retryable: true });
+      parseErr.refused = blocked;
       // The provider billed these tokens even though the answer was unusable: record them.
       parseErr.usage = usage;
       parseErr.responseModel = body.model ?? model;
@@ -302,6 +311,7 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
       const schemaErr = new AppError('ai_bad_output', `The AI response did not match the expected structure (${first})`, { retryable: true });
       schemaErr.usage = usage;
       schemaErr.responseModel = body.model ?? model;
+      schemaErr.refused = blocked;
       throw schemaErr;
     }
     return {
@@ -311,6 +321,9 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
       // false = the answer was one clean JSON object; true = it parsed only after the repair step (AI muqabla shows it).
       repaired: trimmed || !isCleanJsonObject(text),
     };
+  } catch (err) {
+    if (err && typeof err === 'object') err.httpStatus ??= res.status; // of the answer that arrived
+    throw err;
   } finally {
     clearTimeout(timer);
   }

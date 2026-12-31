@@ -61,6 +61,17 @@ export const ai = Object.freeze({
   }),
   legs: Object.freeze({ title: 'Free AIs and their keys', empty: 'The state of the keys could not be read, so they are not listed as saved or missing.' }),
   keys: Object.freeze({ line: 'Keys are saved under Accounts.', link: 'Open the AI keys' }),
+  // Why AI calls failed (ai.model.js failureLines): one line per service. The classes are the app's own (src/ai/failure-class.js).
+  failures: Object.freeze({
+    title: 'AI calls that failed',
+    line: '{name}: {parts} in {days} days',
+    names: Object.freeze({ gemini: 'Gemini', openrouter: 'OpenRouter', groq: 'Groq', cloudflare: 'Cloudflare', anthropic: 'Claude', openai_compatible: 'ChatGPT or your server', local: 'AI on this computer' }),
+    many: Object.freeze({
+      busy: '{n} busy', limit: '{n} over a limit', limit_day: '{n} over the daily limit', limit_minute: '{n} over the limit per minute', timeout: '{n} too slow', offline: '{n} with no connection',
+      bad_answer: '{n} unusable answers', refused: '{n} refused', key: '{n} with a key or account problem', other: '{n} for another reason', unknown: '{n} with no reason stored',
+    }),
+    one: Object.freeze({ bad_answer: '1 unusable answer' }),
+  }),
   instant: Object.freeze({
     mark: 'Saves as soon as you switch it. No Save needed.',
     saving: 'Your changes are being saved. Switches work again when that is done.',

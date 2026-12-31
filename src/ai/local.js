@@ -2,6 +2,7 @@
 // Model installation is a separate, explicit operation outside the dashboard.
 import { z } from 'zod';
 import { AppError, IntegrationError, MissingRequirementError } from '../core/errors.js';
+import { isLocalNetworkFailure } from './openai-compatible.js';
 
 export const LOCAL_MODEL_MAX_BYTES = 3 * 1024 ** 3;
 const MODEL_NAME = /^[a-zA-Z0-9][\w./:-]{0,119}$/;
@@ -31,7 +32,7 @@ async function request(origin, route, { body, signal, fetchImpl }) {
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   // Do not echo server error bodies (they can contain a prompt or local paths).
-  if (!res.ok) throw new IntegrationError(`Local AI returned HTTP ${res.status}`, { status: res.status });
+  if (!res.ok) throw Object.assign(new IntegrationError(`Local AI returned HTTP ${res.status}`, { status: res.status }), { httpStatus: res.status });
   let bytes = 0;
   const chunks = [];
   for await (const chunk of res.body) {
@@ -98,6 +99,7 @@ export async function localStructured({ settings, model, system, user, schema, f
     return { data: parsed.data, model, usage: { inputTokens: count(out.prompt_eval_count), outputTokens: count(out.eval_count) } };
   } catch (err) {
     if (err instanceof AppError) throw err;
-    throw new IntegrationError('Local AI could not finish on this PC', { hint: 'Start Ollama, check the model, or shorten the task. Local mode never sends the prompt to a cloud provider.' });
+    const failed = new IntegrationError('Local AI could not finish on this PC', { hint: 'Start Ollama, check the model, or shorten the task. Local mode never sends the prompt to a cloud provider.' });
+    throw Object.assign(failed, { timedOut: ['TimeoutError', 'AbortError'].includes(err?.name), offline: isLocalNetworkFailure(err) });
   }
 }

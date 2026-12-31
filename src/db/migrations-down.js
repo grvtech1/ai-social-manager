@@ -39,3 +39,10 @@ UPDATE settings SET value_json = json_set(value_json, '$.ui.version', 2)
 WHERE key = 'app' AND CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$.ui.version') END = 3;
 DELETE FROM schema_migrations WHERE version = 41;
 `;
+
+// v42 (two columns of tool_calls): a rollback loses only the stored reasons of failed AI calls.
+export const DOWN_42 = `
+ALTER TABLE tool_calls DROP COLUMN fail_class;
+ALTER TABLE tool_calls DROP COLUMN http_status;
+DELETE FROM schema_migrations WHERE version = 42;
+`;

@@ -27,7 +27,7 @@ const rows = (db) => db.all('SELECT kind, provider, task, started_at, duration_m
 test('migration 33 creates tool_calls with its columns and the (kind, started_at) index', () => {
   const db = freshDb('tool-calls');
   const cols = db.all('PRAGMA table_info(tool_calls)').map((c) => c.name);
-  assert.deepEqual(cols, ['id', 'kind', 'provider', 'task', 'started_at', 'duration_ms', 'ok', 'error_code', 'cache_hit', 'content_id']);
+  assert.deepEqual(cols, ['id', 'kind', 'provider', 'task', 'started_at', 'duration_ms', 'ok', 'error_code', 'cache_hit', 'content_id', 'fail_class', 'http_status']); // the last two: v42
   const idx = db.all('PRAGMA index_list(tool_calls)').map((i) => i.name);
   assert.ok(idx.includes('idx_tool_calls_kind_started'));
   assert.deepEqual(db.all("PRAGMA index_info('idx_tool_calls_kind_started')").map((c) => c.name), ['kind', 'started_at']);
