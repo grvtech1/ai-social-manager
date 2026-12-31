@@ -9,6 +9,7 @@ import { frameView, regionViews } from './ops.view.js';
 import { partOf } from './ops.model.js';
 import { needsOf } from './ops.needs.model.js';
 import { MAX_CHARS } from './ops.links.model.js';
+import { NO_FILM_PICKS, filmsTarget, oldIds } from './ops.films.model.js';
 import { ROLE_KEYS } from './ops.read.model.js';
 import { focusInPlace } from '../../core/focus-in-place.js';
 
@@ -17,7 +18,7 @@ const fidOf = (el) => el?.dataset?.fid ?? null;
 
 const LOOK_MS = 15_000; // while work goes on the list of jobs is read again this often (only while this page is in front of him)
 const OLD_MS = 60_000; // a page he comes back to is read again when it is older than this
-const NO_PICKS = Object.freeze({ open: Object.freeze([]), vault: null, cloud: null, riso: null, links: null });
+const NO_PICKS = Object.freeze({ open: Object.freeze([]), vault: null, cloud: null, riso: null, links: null, films: NO_FILM_PICKS });
 const repeat = (fn, ms) => { const timer = setInterval(fn, ms); timer.unref?.(); return () => clearInterval(timer); };
 
 /**
@@ -75,6 +76,8 @@ export function mountOperations({ view, doc, request, listen, isAlive, reload = 
     const held = active && active !== doc.body && box.contains(active) ? holdOf(box, active) : null; // a reading draws a card again too
     if (state.notes.cloud?.kind === 'cloud-roles' && picks.cloud) picks = { ...picks, cloud: null }; // the save was answered: the boxes show what the app reports
     if (state.notes.riso?.kind === 'riso-activate' && state.notes.riso.tone === 'ok' && picks.riso) picks = { ...picks, riso: null }; // the pack name was used: the box is empty again
+    const listed = state.src.films.data?.rows; // a video that left the list loses its tick: nothing comes back ticked
+    if (listed && picks.films.ticked.some((id) => !listed.some((r) => r.id === id))) pickFilms({ ticked: picks.films.ticked.filter((id) => listed.some((r) => r.id === id)) });
     if (state.links !== noted) { noted = state.links; if (noted) picks = { ...picks, links: null }; } // the links were read in: the answer takes the place of the file's lines
     for (const [name, markup] of regionViews(state, { phone: phone(), timeZone, picks, now: now() })) {
       if (cache.get(name) === markup) continue;
@@ -105,11 +108,16 @@ export function mountOperations({ view, doc, request, listen, isAlive, reload = 
     if (kind === 'cloud-roles') return rolesOf(box);
     if (kind?.startsWith('vault-')) return valueOf(box, '#ops-vault-stamp');
     if (kind === 'links-read') return picks.links?.text ?? null;
+    if (kind === 'films-delete') return filmsTarget(el.dataset.key, ctl.state().src.films.data, picks.films);
     return kind === 'riso-activate' ? valueOf(box, '#ops-riso-sha') : el.dataset.key ?? null;
   };
 
   /** The question is about the file it was asked for: another file, or none, closes it. */
   const dropLinksQuestion = () => { if (ctl.state().confirm?.part === 'links') ctl.cancelConfirm(); };
+
+  const pickFilms = (more) => { picks = { ...picks, films: Object.freeze({ ...picks.films, ...more }) }; };
+  /** A question about films names the videos it was asked for: a change of the ticks closes it. */
+  const dropFilmsQuestion = () => { if (ctl.state().confirm?.kind === 'films-delete') ctl.cancelConfirm(); };
 
   /** The file of links he chose: read here only to show its lines. Nothing is sent. */
   async function takeLinks(file) {
@@ -142,6 +150,9 @@ export function mountOperations({ view, doc, request, listen, isAlive, reload = 
       case 'log': logOpener = { fid: fidOf(el), part }; want = { fid: 'log-head', part }; ctl.openLog(el.dataset.key); break;
       case 'close-log': want = logOpener ?? { fid: null, part }; ctl.closeLog(); break;
       case 'drop-links': picks = { ...picks, links: null }; dropLinksQuestion(); want = { fid: 'links-file', part }; paint(); break;
+      case 'films-open': want = { fid: 'films-open', part }; pickFilms({ open: !picks.films.open }); dropFilmsQuestion(); paint(); break;
+      case 'films-sort': want = { fid: `films-sort:${el.dataset.key}`, part }; pickFilms({ sort: el.dataset.key }); paint(); break;
+      case 'films-old': want = { fid: 'films-old', part }; pickFilms({ ticked: [...new Set([...picks.films.ticked, ...oldIds(ctl.state().src.films.data, now())])] }); dropFilmsQuestion(); paint(); break;
       default: break;
     }
   });
@@ -151,6 +162,12 @@ export function mountOperations({ view, doc, request, listen, isAlive, reload = 
     if (!el || !box || !box.contains(el) || !isAlive()) return;
     if (el.dataset.opsPick === 'vault') picks = { ...picks, vault: el.value };
     else if (el.dataset.opsPick === 'links') takeLinks(el.files?.[0]);
+    else if (el.dataset.opsPick === 'film') {
+      const others = picks.films.ticked.filter((id) => id !== el.dataset.key);
+      pickFilms({ ticked: el.checked ? [...others, el.dataset.key] : others });
+      dropFilmsQuestion();
+      paint();
+    }
     else if (el.dataset.opsPick === 'riso') picks = { ...picks, riso: String(el.value ?? '').slice(0, 12) };
     else if (el.dataset.opsPick === 'role' && ROLE_KEYS.includes(el.dataset.role)) picks = { ...picks, cloud: { ...(picks.cloud ?? {}), [el.dataset.role]: el.value } };
   });

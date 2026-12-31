@@ -1,0 +1,34 @@
+/* The films of posted videos: the list under Settings, "Old files and disk room", and what a screen shows for a video whose
+   file he deleted (its cover and one line, where the player stood). */
+
+.films { display: grid; gap: 12px; min-width: 0; margin-top: 14px; overflow-wrap: anywhere; }
+.films .btn { min-height: 44px; }
+.films .ops-msg { margin: 0; }
+.films-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0; font-weight: 900; }
+.films-failed { margin: 0; }
+.films-panel { display: grid; gap: 12px; min-width: 0; }
+.films-copies { display: grid; gap: 8px; justify-items: start; padding: 12px 14px; background: var(--card); box-shadow: var(--sh-flat); border-radius: var(--r-ctl); }
+.films-copies p { margin: 0; }
+.films-tools { display: flex; flex-wrap: wrap; gap: 8px 10px; }
+.films-tools .btn { white-space: normal; }
+.films-tools .btn[aria-pressed="true"] { background: var(--yellow); }
+.films-rows { min-width: 0; margin: 0; padding: 0; list-style: none; }
+.films-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--dash); }
+.films-row input { width: 24px; height: 24px; accent-color: var(--ink); }
+.films-cover { display: block; width: 45px; height: 80px; overflow: hidden; border-radius: 4px; background: var(--well); }
+.films-cover img { width: 100%; height: 100%; object-fit: cover; }
+.films-what { display: grid; gap: 2px; min-width: 0; font-size: 13px; }
+.films-what label { font-size: var(--fs-body); font-weight: 900; }
+.films-links { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.films-size { font-weight: 700; white-space: nowrap; }
+/* The foot stays in sight while he reads the list: how much is ticked, and the question about it. */
+.films-foot { position: sticky; bottom: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 14px; background: var(--card); box-shadow: var(--sh), 0 -2px 14px rgba(60,42,14,.14); border-radius: var(--r-ctl); }
+.films-foot > p[role="status"] { margin: 0; font-weight: 900; }
+.films-ask { max-width: none; margin: 0; }
+.films-foot .films-ask { flex: 1 1 100%; }
+
+/* A video whose file was deleted: the cover and the line, never an empty player. */
+.film-gone-box { display: grid; gap: 10px; justify-items: start; max-width: 320px; margin: 0; }
+.film-gone-cover { width: 100%; max-width: 230px; max-height: 60vh; aspect-ratio: 9 / 16; object-fit: cover; border-radius: var(--r); box-shadow: var(--sh-flat); background: var(--well); }
+.film-gone { margin: 0; font-size: var(--fs-body); font-weight: 700; overflow-wrap: anywhere; }
+.film-gone a { position: relative; z-index: 2; } /* over a row that is one big link (My videos) */

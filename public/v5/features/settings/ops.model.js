@@ -3,7 +3,8 @@
 // restore, /api/cloud/accounts/check, /api/cloud/check, PUT /api/settings for the cloud accounts). This file decides what the page may offer and send:
 //   - an action is a PLAN made from the list the app last reported (a job, a backup or a copy that is not on that list has no plan), never from the screen;
 //   - every plan carries what it touches and what happens, for the confirm that always comes first;
-//   - a phone is offered no action at all (the app refuses all of them for a phone anyway): its plans are not allowed and have no request;
+//   - a phone is offered no action (the app refuses all of them for a phone anyway): its plans are not allowed and have no request. The one
+//     exception is deleting the films of posted videos (ops.films.model.js, phoneToo);
 //   - the second, explicit step of a restore from an unknown copy (trustUnknown) exists only after the app asked for it;
 //   - the words of an error come from its code, never from the app's own sentence; a failure never says "nothing changed" unless it is the app's refusal.
 // Pure: no DOM, no network, no timers.
@@ -12,6 +13,7 @@ import { fill, plural, whenText, sizeText, isObject, countOf, plainProblem, plai
 import { ROLE_KEYS, SLOTS, canRetry, canCancel, packOf, typedPackOf } from './ops.read.model.js';
 import { stopPlan, jobName } from './ops.stop.model.js';
 import { linksPlan, scriptsPlan, weekPlan } from './ops.routines.model.js';
+import { filmsPlan } from './ops.films.model.js';
 
 /** The three sheets of the page, each with its rows in order: what goes on now, what he can start, and what he can look up. */
 export const SHEETS = Object.freeze([
@@ -31,7 +33,7 @@ const SLOT_SET = new Set(SLOTS);
 
 export const OPS_PATHS = Object.freeze({
   jobs: '/api/jobs', ops: '/api/ops', health: '/api/ops/health', pulse: '/api/ops/pulse', costs: '/api/costs',
-  cloud: '/api/cloud/accounts', batches: '/api/cloud/batches', flows: '/api/dataflows', logs: '/api/logs', settings: '/api/settings', riso: '/api/riso/engine', takes: '/api/riso/takes/space',
+  cloud: '/api/cloud/accounts', batches: '/api/cloud/batches', flows: '/api/dataflows', logs: '/api/logs', settings: '/api/settings', riso: '/api/riso/engine', takes: '/api/riso/takes/space', films: '/api/films',
 });
 export const jobPath = (id) => `/api/jobs/${encodeURIComponent(id)}`;
 
@@ -132,6 +134,7 @@ export const ACTION_KINDS = Object.freeze([...MAKERS.keys()]);
 
 /** What this page can do beyond the older screen's actions, each with its card and its maker. */
 const MORE = new Map([
+  ['films-delete', { part: 'cleanup', make: (target, data) => filmsPlan(target, data.films) }],
   ['job-stop', { part: 'jobs', make: (id, data) => stopPlan(data.jobs?.rows.find((r) => r.id === id)) }], // the run itself, not only the job that follows it
   ['scripts-write', { part: 'scripts', make: (_target, data) => scriptsPlan(data) }],
   ['week-make', { part: 'week', make: (_target, data) => weekPlan(data) }],
@@ -147,7 +150,7 @@ export function planOf(kind, target, data = {}, opts = {}) {
   const make = typeof kind === 'string' ? MAKERS.get(kind) ?? MORE.get(kind)?.make : null;
   const base = make ? make(target, data ?? {}, opts ?? {}) : null;
   if (!base) return null;
-  const allowed = !opts?.phone;
+  const allowed = !opts?.phone || base.phoneToo === true;
   return Object.freeze({ ...base, kind, target, allowed, reason: allowed ? null : S.laptopOnly, request: allowed ? base.request : null });
 }
 

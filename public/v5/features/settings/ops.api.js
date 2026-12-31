@@ -4,6 +4,7 @@
 // own sender. Every read below only reads. The requests of a change are built by ops.model.js (an action that is not on its list builds none).
 import { loadOps, sendChange } from './safety.api.js';
 import { OPS_PATHS, jobPath } from './ops.model.js';
+import { readFilms } from './ops.films.model.js';
 import { readJobs, readJobDetail, readDoctor, readPulse, readCosts, readCloud, readBatches, readFlows, readLogs, readOpsParts, readRisoGate, readRisoEngine, readTakeSpace } from './ops.read.model.js';
 
 export { sendChange };
@@ -22,6 +23,11 @@ const soft = async (read) => {
 /** GET /api/ops -> { system, backups, vault } or null (damaged). A failed request throws. */
 export async function readOpsState(request) {
   return readOpsParts(await loadOps(request));
+}
+
+/** GET /api/films -> the films of posted videos that are on this computer, or null (damaged). */
+export async function readFilmsState(request) {
+  return readFilms(await ask(request, OPS_PATHS.films));
 }
 
 /** GET /api/jobs -> the jobs, or null (damaged). */

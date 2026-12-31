@@ -15,12 +15,13 @@ import { planOf, partOfKind, kindOf, followWords, phaseLower, stagedOutcome, tes
 import { jobIdOf } from './ops.read.model.js';
 import { didStop, stopOutcome } from './ops.stop.model.js';
 import { linksOutcome } from './ops.routines.model.js';
+import { filmsOutcome } from './ops.films.model.js';
 import { clip, fill, isObject } from './ops.text.model.js';
-import { readOpsState, readJobList, readJob, readHealthState, readCostState, readCloudState, readDataState, readRisoState, sendChange } from './ops.api.js';
+import { readOpsState, readJobList, readJob, readHealthState, readCostState, readCloudState, readDataState, readRisoState, readFilmsState, sendChange } from './ops.api.js';
 import { readScriptsState, readWeekState } from './ops.routines.api.js';
 
-const READERS = new Map([['scripts', readScriptsState], ['week', readWeekState], ['jobs', readJobList], ['health', readHealthState], ['costs', readCostState], ['cloud', readCloudState], ['data', readDataState], ['ops', readOpsState], ['riso', readRisoState]]);
-const USABLE = new Map([['scripts', Boolean], ['week', Boolean], ['jobs', Boolean], ['health', (d) => Boolean(d?.doctor)], ['costs', Boolean], ['cloud', (d) => Boolean(d?.cloud)], ['data', (d) => Boolean(d?.flows || d?.logs)], ['ops', Boolean], ['riso', Boolean]]);
+const READERS = new Map([['scripts', readScriptsState], ['week', readWeekState], ['jobs', readJobList], ['health', readHealthState], ['costs', readCostState], ['cloud', readCloudState], ['data', readDataState], ['ops', readOpsState], ['riso', readRisoState], ['films', readFilmsState]]);
+const USABLE = new Map([['scripts', Boolean], ['week', Boolean], ['jobs', Boolean], ['health', (d) => Boolean(d?.doctor)], ['costs', Boolean], ['cloud', (d) => Boolean(d?.cloud)], ['data', (d) => Boolean(d?.flows || d?.logs)], ['ops', Boolean], ['riso', Boolean], ['films', Boolean]]);
 const SOURCE_OF = new Map([['scripts', 'scripts'], ['week', 'week'], ['jobs', 'jobs'], ['health', 'health'], ['costs', 'costs'], ['cloud', 'cloud'], ['data', 'data'], ['backups', 'ops'], ['vault', 'ops'], ['system', 'ops'], ['cleanup', 'jobs'], ['run', 'jobs'], ['links', 'week'], ['riso', 'riso'], ['takes', 'riso']]);
 const FOLLOWED = new Set(['backups', 'cleanup', 'scripts', 'week']); // the cards that start a job and then read that job's phase
 const ROUTINES = new Set(['scripts', 'week']); // the cards with a routine: whether it is going already is read from the list of jobs
@@ -62,7 +63,7 @@ export function createOperationsController({ request, phone = () => false, onPho
   const setSrc = (id, patch) => set({ src: withKey(state.src, id, Object.freeze({ ...state.src[id], ...patch })) });
   const setNote = (part, message) => set({ notes: message ? withKey(state.notes, part, message) : without(state.notes, part) });
   const turn = (key) => { reads.set(key, (reads.get(key) ?? 0) + 1); return reads.get(key); };
-  const data = () => Object.freeze({ scripts: state.src.scripts.data, week: state.src.week.data, jobs: state.src.jobs.data, backups: state.src.ops.data?.backups ?? null, vault: state.src.ops.data?.vault ?? null, cloud: state.src.cloud.data?.cloud ?? null, riso: state.src.riso.data });
+  const data = () => Object.freeze({ scripts: state.src.scripts.data, week: state.src.week.data, jobs: state.src.jobs.data, backups: state.src.ops.data?.backups ?? null, vault: state.src.ops.data?.vault ?? null, cloud: state.src.cloud.data?.cloud ?? null, riso: state.src.riso.data, films: state.src.films.data });
   const planFor = (kind, target) => planOf(kind, target, data(), { phone: phone(), timeZone, trustFor: state.trustFor });
 
   /**
@@ -174,6 +175,7 @@ export function createOperationsController({ request, phone = () => false, onPho
     const id = sourceOfPart(part);
     const jobs = [];
     if (id) jobs.push(readSource(id));
+    if (part === 'cleanup') jobs.push(readSource('films'));
     if (ROUTINES.has(part)) jobs.push(readSource('jobs'));
     if (FOLLOWED.has(part) && state.follow[part]) jobs.push(readFollow(part, state.follow[part].id));
     await Promise.all(jobs);
@@ -246,6 +248,7 @@ export function createOperationsController({ request, phone = () => false, onPho
       case 'backup-delete': return D.backups?.rows.some((r) => r.name === plan.target) ? note('info', plan.kind, S.backups.said.notDeleted) : note('ok', plan.kind, S.backups.said.deleted);
       case 'vault-verify': return withTone(testOutcome(answer, S.vault.said, 'uploads'), plan.kind);
       case 'vault-restore': case 'vault-trust': return withTone(stagedOutcome(answer, S.vault.said), plan.kind);
+      case 'films-delete': return withTone(filmsOutcome(answer), plan.kind);
       case 'riso-update': return withTone(risoMadeOutcome(answer, D.riso?.engine), plan.kind);
       case 'riso-activate': return withTone(risoActivatedOutcome(plan.sha, D.riso?.engine), plan.kind);
       case 'riso-free-takes': return D.riso?.takes?.count === 0 ? note('ok', plan.kind, S.riso.said.takesDeleted) : note('info', plan.kind, S.riso.said.takesLeft);
@@ -284,7 +287,8 @@ export function createOperationsController({ request, phone = () => false, onPho
     else if (!allRead) message = note('error', 'unread', S.errors.unread);
     else message = await successNote(plan, answer);
     if (!alive) return;
-    set({ busy: null, trustFor: plan.kind === 'vault-trust' || plan.kind === 'vault-restore' ? null : state.trustFor, notes: message ? withKey(state.notes, plan.part, message) : without(state.notes, plan.part) });
+    const said = message && plan.place ? Object.freeze({ ...message, place: plan.place }) : message; // a plan may say its answer somewhere else on its card
+    set({ busy: null, trustFor: plan.kind === 'vault-trust' || plan.kind === 'vault-restore' ? null : state.trustFor, notes: said ? withKey(state.notes, plan.part, said) : without(state.notes, plan.part) });
   }
 
   return Object.freeze({
