@@ -435,10 +435,11 @@ export async function mount(view, route) {
     } catch (err) { refused(err.message); return null; }
   };
   // Several commands are one step (one Undo). `refused(text)`: the panel that asked says why not, instead of the text. When that panel has gone (false), or Next
-  // waits behind the change, it is a lost change like any other.
-  const send = (command, after, refused) => {
+  // waits behind the change, it is a lost change like any other. `stop()`: asked at its turn, why it is not to be sent after all ('' = send it).
+  const send = (command, after, refused, stop = () => '') => {
     const list = blocked() ? null : wire(command, refused);
-    return list ? run(async (sends) => { applyDraft(await calls.commands(id, s.draft.rev, sends(list))); after?.(); }, { retry: false, noReply: refused, onError: refused && ((err) => (refused(why(err)) !== false && !ui.nextBusy ? 'said' : null)) }) : undefined;
+    const go = () => { if (stop()) throw Object.assign(new Error(stop()), { status: 400 }); };
+    return list ? run(async (sends) => { go(); applyDraft(await calls.commands(id, s.draft.rev, sends(list))); after?.(); }, { retry: false, noReply: refused, onError: refused && ((err) => (refused(why(err)) !== false && !ui.nextBusy ? 'said' : null)) }) : undefined;
   };
   // Only some of his words are played (play.only.js); wholeAgain(): he moves the player himself, so an effect going round and those words end.
   const only = createPlayOnly({ state: () => ({ doc, clock }), changed: () => { openings.playing(); ov.playing(); ask.playing(); past.draw(); part.draw(); }, player: { ready: player.ready, play: player.start,
@@ -493,7 +494,14 @@ export async function mount(view, route) {
   const panelsOff = () => { fx.close(); cs.close({ focus: false }); past.close(); ov.close(); ask.close(); set({ range: null }); };
   // How his video starts: other openings, heard before one is taken (openings.route.js).
   const openings = createOpenings({ root: view, signal: stop.signal, state: () => ({ s, doc, clock }), ask: (rev, of) => calls.openings(id, rev, of), run, why,
-    send: (command, after, refused) => { flush(); return send(command, () => { outOfDate(); after(); }, refused); }, // a caption he typed is saved first: it is of a sentence by its old name
+    // `heard`: { rev, other } of what he heard. When another change of his got in before this one, he heard another video: nothing is taken. A caption he typed is
+    // saved first (it is of a sentence by its old name), after that look, so it does not count.
+    send: (command, after, refused, heard) => {
+      let stopped = '';
+      run(async () => { if (s.draft.rev !== heard.rev) stopped = heard.other; }, { readOnly: true });
+      flush();
+      return send(command, () => { outOfDate(); after(); }, refused, () => stopped);
+    },
     only, player: { now: player.now, seek: player.seek, stop: player.stop },
     onOpen: () => { first.hear.end(); part.close(); panelsOff(); lineActions.close(); }, onMarks: () => drawDoc(), onChange: () => { drawHead(); part.draw(); }, onHeard: () => { fx.draw(); ov.draw(); cs.paint(); player.drawTime(); } });
   const section = createSection({ root: view, id, calls, queue, signal: stop.signal, state: () => ({ s, doc, clock, line: ui.focusLine }), blocked, here, quiet: () => { wholeAgain(); player.stop(); },

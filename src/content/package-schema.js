@@ -269,7 +269,7 @@ export const takePlanSchema = z.object({
   pauseRule: z.enum(['tight', 'loose']).optional(),
   // Editor decisions belong to this package, never to an original take's asset metadata.
   takeExcludes: z.array(z.object({ takeId: text(60), ranges: z.array(z.object({ from: z.number().min(0).max(36000), to: z.number().min(0).max(36000) }).strict().refine(r => r.to > r.from, 'An exclusion must end after it starts')).max(100) }).strict()).max(30).optional(),
-  lineChoices: z.array(z.object({ lineId: text(60), takeId: text(60), start: z.number().min(0).max(36000), end: z.number().min(0).max(36000), by: z.literal('owner').optional() }).strict().refine(r => r.end > r.start, 'A line choice must end after it starts')).max(RECORDING_LIMITS.lines).optional(),
+  lineChoices: z.array(z.object({ lineId: text(60), takeId: text(60), start: z.number().min(0).max(36000), end: z.number().min(0).max(36000) }).strict().refine(r => r.end > r.start, 'A line choice must end after it starts')).max(RECORDING_LIMITS.lines).optional(),
   // P1C: single words he cut inside kept lines (indices in the take's saved words, and their times on its transcript clock).
   // The join cuts them out of the pieces AFTER the line finder (src/edit/word-cuts.js), so a cut word never hides its line.
   wordCuts: z.array(z.object({ takeId: text(60), ranges: z.array(wordRangeSchema).min(1).max(100) }).strict()).min(1).max(30).optional(),

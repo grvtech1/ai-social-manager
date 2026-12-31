@@ -8,6 +8,7 @@ import { planned } from './real-clock-helpers.js';
 import { redoEditorDraft, undoEditorDraft } from '../src/content/edit-drafts.js';
 import { applyEditorCommand } from '../src/content/edit-project.js';
 import { openingTakes } from '../src/content/opening-context.js';
+import { greetingOf } from '../src/content/opening-greeting.js';
 
 const [FIRST, SECOND] = TALK;
 const RESULT = 'yeh dekho';
@@ -137,6 +138,12 @@ test('the plan he hears is the join of the video the command makes: greeting out
   }
 });
 
+test('the sentence after a greeting is his: its first words go only when he pauses after them', () => {
+  const parts = (...lines) => { const v = shop([[...lines, 'yeh dekho poora hisaab ek minute mein ban gaya', 'printer subah chalta hi nahi tha'], SECOND]); return greetingOf(v.pkg(), v.wordsByTake, v.idOf(RESULT)).words; };
+  assert.equal(parts('Hello dosto', 'Namaste London film mein ek dukaan thi'), 'Hello dosto.');
+  assert.equal(parts('Hello dosto', 'Namaste, London film mein ek dukaan thi'), 'Hello dosto. Namaste,');
+});
+
 test('the result that stood right after the greeting leaves no join behind', async () => {
   const v = shop([['Namaste dosto', 'yeh dekho poora hisaab ek minute mein ban gaya', 'printer subah chalta hi nahi tha', 'grahak bahar khade rehte the']]);
   const found = await resultOf(v, '&plan=result&skip=1');
@@ -163,11 +170,25 @@ test('skip is asked only with the plan of the result', async () => {
 test('a greeting he chose to keep stays: kept when he was asked, or its take chosen by him', async () => {
   const asked = shop();
   patched(asked, (pkg) => ({ ...pkg, takePlan: { ...pkg.takePlan, marks: [{ lineId: asked.idOf('namaste'), ask: 'side', kept: true }] } }));
-  await stays(asked, 'locked', /chose to keep/);
+  await stays(asked, 'locked', /chose this sentence/);
 
   const taken = shop();
   taken.send({ type: 'line.take', lineId: taken.idOf('namaste'), ...taken.wordsOf('namaste') });
-  await stays(taken, 'locked', /chose to keep/);
+  await stays(taken, 'locked', /chose this sentence/);
+  assert.deepEqual(Object.keys(taken.pkg().takePlan.lineChoices[0]).sort(), ['end', 'lineId', 'start', 'takeId'], 'an app of before this can still read the draft');
+  // a choice made before this was built is stored the same way; one whose list of choices was made again keeps it too
+  patched(taken, (pkg) => ({ ...pkg, takePlan: { ...pkg.takePlan, lineChoices: [] } }));
+  await stays(taken, 'locked', /chose this sentence/);
+
+  const split = shop(alone('Namaste dosto'));
+  split.send({ type: 'line.take', lineId: split.idOf('namaste'), ...split.wordsOf('namaste') });
+  split.send({ type: 'point.split', sceneId: lineWith(split, 'namaste').sceneId, wordIndex: 2 });
+  await stays(split, 'locked', /chose this sentence/);
+
+  const back = shop(alone('Namaste dosto'));
+  back.send({ type: 'line.decision', lineId: back.idOf('namaste'), decision: 'drop' });
+  back.send({ type: 'line.decision', lineId: back.idOf('namaste'), decision: null });
+  await stays(back, 'locked', /chose this sentence/);
 
   const other = shop();
   other.send({ type: 'line.take', lineId: other.idOf('chai'), ...other.wordsOf('chai') });

@@ -6,13 +6,13 @@ import { invalid } from '../core/errors.js';
 import { cuesOf } from './caption-follow.js';
 import { spans } from './edit-timeline.js';
 import { MIN_LEFT, cutOf, saidLines } from './opening.js';
-import { leadOf } from './opening-lead.js';
+import { leadOf, pausesAfter } from './opening-lead.js';
 
 const EPS = 0.001;
 
 /** Why the greeting stays: a code for the page, and the sentence he reads. */
 export const STAYS = Object.freeze({
-  locked: 'You chose to keep your greeting sentence, so it stays.',
+  locked: 'You chose this sentence yourself, so its greeting stays.',
   answer: 'Your greeting sentence answers your hook, so it stays.',
   fact: 'Your greeting sentence holds a number or a date, so it stays.',
   insert: 'Something you put over the words is on your greeting. Take it off first.',
@@ -22,12 +22,15 @@ export const STAYS = Object.freeze({
 });
 export const stays = (code) => invalid(STAYS[code], { opening: code });
 
-/** The sentences at the start that he greets with: [{ line: of saidLines(), count: how many of its first words are greeting }]. */
+/**
+ * The sentences at the start that he greets with: [{ line: of saidLines(), count: how many of its first words are greeting }]. After the first one, the
+ * first words of a sentence count only when he pauses after them: "Hello dosto." "Namaste London film ..." is not two greetings.
+ */
 function greetingAt(pkg, wordsByTake) {
   const found = [];
   for (const line of saidLines(pkg, wordsByTake)) {
     const count = leadOf(line.words.map((w) => w.text))?.greeting ?? 0;
-    if (!count) break;
+    if (!count || (found.length && count < line.words.length && !pausesAfter(line.words[count - 1].text))) break;
     found.push({ line, count });
     if (count < line.words.length) break;
   }
@@ -45,8 +48,9 @@ function standsOn(pkg, wordsByTake, part) {
   return (x) => x.takeId === takeId && x.to > from + EPS && x.from < to - EPS;
 }
 
-/** He was asked about the sentence and keeps it, or he chose its take himself. */
-const keptByHim = ({ takePlan }, id) => (takePlan.marks ?? []).some((m) => m.lineId === id && m.kept) || (takePlan.lineChoices ?? []).some((c) => c.lineId === id && c.by === 'owner');
+const HIS = new Set(['Chosen in the editor', 'put back by you']); // why a sentence is in the video (edit-project.js line.take, story-plan.js lineDecision)
+/** He was asked about the sentence and keeps it, or he chose its take or put it back himself. */
+const keptByHim = ({ takePlan }, id) => (takePlan.marks ?? []).some((m) => m.lineId === id && m.kept) || takePlan.lines.some((l) => l.id === id && HIS.has(l.why));
 
 /** Whether the line that answers his hook is in this sentence. */
 function answersHook(pkg, { id, sceneId }) {

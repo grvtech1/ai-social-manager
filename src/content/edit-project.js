@@ -274,7 +274,7 @@ export function applyEditorCommand(project, input, context = {}) {
       if (selected.some(w => w.est)) throw invalid('A line choice needs measured words, not estimated timing');
       const candidate = chooseStoryFromTranscripts([{...target,tokens:tokensOf(target.text)}],[{id:command.takeId,words:selected}],tokensOf).lines[0];
       if (candidate?.status !== 'kept' || !(candidate.end > candidate.start)) throw invalid('These source words do not contain this line; choose its complete telling');
-      p.lineChoices = [...(p.lineChoices ?? []).filter(c => c.lineId !== target.id),{lineId:target.id,takeId:command.takeId,start:candidate.start,end:candidate.end,by:'owner'}];
+      p.lineChoices = [...(p.lineChoices ?? []).filter(c => c.lineId !== target.id),{lineId:target.id,takeId:command.takeId,start:candidate.start,end:candidate.end}];
       p.lines = p.lines.map(({check,...l}) => l.id !== target.id ? {...l,...(check ? {check} : {})} : {...l,...savedCheck(candidate.check),takeId:command.takeId,start:candidate.start,end:candidate.end,coverage:candidate.coverage,why:'Chosen in the editor',...(l.status === 'missing' ? {status:'kept'} : {})});
       p.pieces = [];
       followLineTake(pkg, target, { takeId: command.takeId, firstWord: command.firstWord, words: selected });

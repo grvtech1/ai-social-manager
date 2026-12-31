@@ -270,6 +270,37 @@ test('his edit changed in another window while it is on its way: nothing plays, 
   assert.equal(page.writes.length, 0);
 });
 
+/** He cut a word and heard the video without the greeting after it. */
+async function heardAfterCut(t) {
+  const page = await page_(t);
+  await page.click({ w: String(SENTENCES[4].first) });
+  await press(page, 'open');
+  await press(page, 'skip:result');
+  await press(page, 'hear:result');
+  return page;
+}
+test('Use pressed while another change of his is still being saved: what he heard is not that video, so nothing is taken', async (t) => {
+  const page = await heardAfterCut(t);
+  const before = page.writes.length;
+  page.hold();
+  await page.click({ travel: 'undo' });
+  await press(page, 'use:result');
+  await page.release();
+  await settle();
+  assert.deepEqual(page.writes.slice(before).map((w) => w.path.split('/').at(-1)), ['undo'], 'only the Undo is sent');
+  assert.ok(plain(slip(page)).includes(O.changedSince), plain(slip(page)));
+});
+
+test('an edit that changed after he heard an opening: the choice is off, and the black button is Hear again', async (t) => {
+  const page = await heardAfterCut(t);
+  assert.match(slip(page), /class="[^"]* k(?: [^"]*)?"[^>]*data-opening="use:result"/);
+  page.state.rev += 1;
+  await press(page, 'use:result');
+  await settle();
+  assert.ok(!ticked(page));
+  assert.doesNotMatch(slip(page), /class="[^"]* k(?: [^"]*)?"[^>]*data-opening="use:/);
+});
+
 test('Use pressed twice writes once; the choice does not move while it is saved', async (t) => {
   const page = await page_(t);
   await press(page, 'open');

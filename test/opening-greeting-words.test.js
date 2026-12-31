@@ -23,6 +23,14 @@ test('greetings in Roman letters', () => {
   ]);
 });
 
+test('who is greeted goes with the greeting: no half of it stays behind', () => {
+  rows([
+    ['Namaste bhaiyon aur behno', 'aaj ka kaam dekho'], ['Namaskar saathiyo', 'aaj ka kaam dekho'], ['Hello bhai log', 'printer atak gaya'], ['Arre doston', 'ek baat batani hai'],
+    ['Aap sabhi ko namaskar', 'aaj ka kaam dekho'], ['Sabka swagat hai', 'aaj ka kaam dekho'], ['Hello and welcome to my channel', 'printer ka haal dekho'],
+    ['Welcome back to another video', 'printer ka haal dekho'], ['नमस्ते भाइयों और बहनों', 'आज का काम देखो'], ['Namaste dosto to', 'printer kharab hai'],
+  ]);
+});
+
 test('greetings in Hindi letters', () => {
   rows([
     ['हेलो दोस्तों,', 'आज का काम देखो'], ['हाय गाइज़,', 'आज का काम देखो'], ['हेलो गाइस', 'आज का काम'], ['नमस्कार दोस्तों,', 'आज का काम'],
@@ -38,10 +46,17 @@ test('a sentence that only starts like a greeting keeps every word', () => {
     'Hello to all the shop owners here', 'Hello kitty wala cover das minute mein', 'Hello bolne se pehle grahak chala gaya', 'Hi-tech printer sirf do hazaar ka', 'Friends ke saath dukaan kholi thi', 'Hello friends ke saath dukaan kholi thi',
     'Guys ye dekho kya hua', 'So friends ke saath kya hua', 'Kaise ho sakta hai ye', 'Kaise hain aapke printer ab', 'Kya haal kar diya printer ka', 'Ram ram karte karte din nikal gaya',
     'So jao printer raat bhar chalega', 'Hey Google ko bolo light band karo', 'Sabko pata hai printer atakta hai', 'Dost ne bataya ek naya tarika', 'Radhe radhe bolne wale dukaandar',
+    'Doston pe bharosa karna padta hai', 'Doston wala plan cancel ho gaya', 'Doston jaisa koi nahi hota', 'दोस्तों पर भरोसा करना पड़ता है', 'Doston mein se sirf ek ne help ki thi',
+    'Namaste bhi nahi bola usne', 'Salaam hai is dukaandar ko', 'Good evening snacks banane ka tarika', 'Good morning habits that changed my shop', 'Good morning wala message band karo',
+    'Hello guys naam ka naya app aaya', 'Hi friends jaisa koi app nahi', 'Hello ji bolne wala robot aaya', 'Bhai log kaam pe nahi aaye',
   ]) {
     assert.equal(greeting(text), '', text);
     assert.equal(leadOf(text.split(' ')), null, `${text}: nothing for "Straight in" either`);
   }
+});
+
+test('English "to" after a greeting is not the Hindi "toh"', () => {
+  for (const [text, start] of [['Welcome friends to our shop today', ''], ['Good morning to all of you', '']]) assert.equal(greeting(text), start, text);
 });
 
 test('a pause mark settles it: the greeting is said, and then the sentence', () => {

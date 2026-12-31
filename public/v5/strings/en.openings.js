@@ -45,4 +45,5 @@ export const OPENINGS = Object.freeze({
   again: 'Try again',
   notHeard: 'This opening could not be played. {why}',
   notUsed: 'The opening was not changed. {why}',
+  changedSince: 'Your edit changed after these openings were made. Hear it again.',
 });

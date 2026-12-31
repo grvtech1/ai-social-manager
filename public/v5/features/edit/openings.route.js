@@ -90,8 +90,9 @@ export function createOpenings({ root, state, ask, run, send, why, only, player,
     const own = got?.openings.some((o) => o.key === 'own') ? ui.own : null;
     const refused = line && !own && got ? { words: ui.own.text, why: got.refused?.message ?? '' } : null;
     const note = moved ? O.moved : ui.note === O.trying ? '' : ui.note;
-    const skip = ui.skip && asked === ui.rev; // an edit that changed: he chooses again
-    set({ busy: false, rev: asked, answer: err ? null : got, own, refused, note, skip, failed: err ? fmt(O.failed, { why: why(err) }) : '' });
+    const same = asked === ui.rev; // an edit that changed: he chooses and hears again
+    if (!same) quiet();
+    set({ busy: false, rev: asked, answer: err ? null : got, own, refused, note, skip: ui.skip && same, last: same ? ui.last : null, failed: err ? fmt(O.failed, { why: why(err) }) : '' });
     onMarks();
     onChange();
     tell(ui.failed || refused?.why || ui.note || strips().filter((x) => x.use).map((x) => `${x.name}: ${x.words}`).join(' ') || nowLine(shown()));
@@ -174,7 +175,7 @@ export function createOpenings({ root, state, ask, run, send, why, only, player,
     const said = command.skipGreeting ? O.usedSkip : O.used;
     const done = captionStays(state().s) ? `${said} ${O.caption}` : said;
     set({ saving: key, busy: false, note: '', getting: '' });
-    const sent = send(command, () => { ui = { ...CLOSED, phase: 'done', done, rev: rev() }; }, refused);
+    const sent = send(command, () => { ui = { ...CLOSED, phase: 'done', done, rev: rev() }; }, refused, { rev: ui.rev, other: O.changedSince });
     if (!sent) { set({ saving: '' }); return; }
     sent.then(() => { if (signal.aborted || ui.phase !== 'done') return; enter({}); tell(done); $('#e-op-open')?.focus({ preventScroll: true }); });
   }

@@ -85,8 +85,7 @@ function withGreeting(desk, found) {
 
 /** Where the sentence was taken out: the second of the new video where the one after it starts to play, or null when no join is left there. */
 function joinLeft(pkg, lineId, { lines, pieces }) {
-  const order = pkg.scenes.flatMap((s) => pkg.takePlan.lines.filter((l) => l.sceneId === s.id && l.status === 'kept')).map((l) => l.id)
-    .filter((id) => id === lineId || lines.some((l) => l.id === id)); // a greeting that is left out is not in the new video
+  const order = pkg.scenes.flatMap((s) => pkg.takePlan.lines.filter((l) => l.sceneId === s.id && l.status === 'kept')).map((l) => l.id);
   const [before, after] = [-1, 1].map((step) => lines.find((l) => l.id === order[order.indexOf(lineId) + step]));
   return before && after ? Math.max(before.end, pieces.findLast((p) => p.at <= after.start).at) : null;
 }

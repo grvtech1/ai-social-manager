@@ -8,8 +8,9 @@ The picture tour of the app is in the [README](README.md).
 ## 31 Dec: start with the result and skip the greeting
 
 - On **Try another opening**, "Result first" now has **Skip the greeting too**, off until you tick it. **Hear it** plays exactly that video, past the place where the greeting was, and one Undo brings everything back.
+- If your edit changes after you heard an opening, **Use this opening** takes nothing and says so: hear it again first.
 - A greeting sentence goes whole; a sentence that only begins with a greeting loses those words. What you said after the greeting about what is coming stays (**Straight in** takes that too).
-- The greeting **stays, with the reason**, when its sentence holds a number or a date, answers your hook, is one you chose to keep, has something of yours on it, or is all that would follow the first sentence.
+- The greeting **stays, with the reason**, when its sentence holds a number or a date, answers your hook, is one you chose, put back or kept yourself, has something of yours on it, or is all that would follow the first sentence.
 - Greetings are recognised better, also in Hindi letters. A sentence that only starts with such a word ("Doston ke saath…", "Namaste karna…", "Welcome to" a shop) is no longer cut by **Straight in**.
 - On a phone, the "caption was not saved" message in the captions sheet has **no second Close**: it has **Copy my text**, and **Put it back** when your sentence still stands as it was.
 - **Numbers not in yet** on Home now opens Results with the form for the waiting numbers. Results opened any other way is as before.
