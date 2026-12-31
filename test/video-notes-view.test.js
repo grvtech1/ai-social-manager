@@ -17,7 +17,9 @@ test('a second reads like the player: minutes and seconds, never rounded up', ()
 
 test('the second of a press stays inside the video, also when the player runs a hair past its length', () => {
   assert.equal(secondAt(23.0049, 24), 23);
-  assert.equal(secondAt(23.996, 23.996), 23.996);
+  assert.equal(secondAt(22.996, 24), 22.99, 'a player at 0:22 never gives a note at 0:23');
+  assert.equal(secondAt(23.4, 24), 23.4, '23.4 * 100 is a hair under 2340 and is still 23.4');
+  assert.equal(secondAt(23.996, 23.996), 23.99);
   assert.equal(secondAt(24.2, 24), 24);
   assert.equal(secondAt(-1, 24), 0);
   assert.equal(secondAt(Number.NaN, 24), 0);

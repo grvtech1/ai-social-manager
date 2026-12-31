@@ -7,8 +7,8 @@ export function stamp(second) {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
 
-/** The player's time as a note keeps it: hundredths, never before the start or past the video's `length`. */
-export const secondAt = (time, length) => Math.min(Number.isFinite(time) ? Math.max(0, Math.round(time * 100) / 100) : 0, length);
+/** The player's time as a note keeps it: hundredths, cut not rounded (0:22 never becomes 0:23), never before the start or past `length`. */
+export const secondAt = (time, length) => Math.min(Number.isFinite(time) ? Math.max(0, Math.floor(time * 100 + 1e-6) / 100) : 0, length);
 
 export const textProblem = (text) => {
   const size = String(text).trim().length;
