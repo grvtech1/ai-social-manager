@@ -61,7 +61,7 @@ function oldView(page, listing) {
   if (!n) return '';
   if (!listing) return html`<p class="vold"><button type="button" class="btn sm" data-old data-focus="old">${n === 1 ? ASIDE.oldOne : fmt(ASIDE.old, { n })}</button></p>`;
   const line = (r) => html`<li><b${r.lang ? html` lang="${r.lang}"` : ''}>${r.title}</b><span>${r.date}${r.aside?.length ? html` · ${fmt(ASIDE.has, { what: andList(r.aside) })}` : ''}</span></li>`;
-  return html`<section class="box vold-list" aria-label="${ASIDE.listTitle}"><h2>${ASIDE.listTitle}</h2><p>${ASIDE.listSay}</p><ul>${page.old.map(line)}</ul><p class="vold-acts"><button type="button" class="btn k" data-old-yes data-focus="old-yes">${n === 1 ? ASIDE.confirmOne : fmt(ASIDE.confirm, { n })}</button><button type="button" class="btn" data-old-no="no" data-focus="old-no">${ASIDE.keepThem}</button></p></section>`;
+  return html`<section class="box vold-list" aria-labelledby="vold-h"><h2 id="vold-h">${fmt(ASIDE.listTitle, { n })}</h2><p>${ASIDE.listSay}</p><ul>${page.old.map(line)}</ul><p class="vold-acts"><button type="button" class="btn k" data-old-yes data-focus="old-yes">${n === 1 ? ASIDE.confirmOne : fmt(ASIDE.confirm, { n })}</button><button type="button" class="btn" data-old-no="no" data-focus="old-no">${ASIDE.keepThem}</button></p></section>`;
 }
 
 /** The one place for what he set aside: closed until he opens it (open while a search finds something in it). */
@@ -104,7 +104,7 @@ export function pageView(page, { search = '', stale = false, reels = null, askin
   if (page.searching && !page.total) return html`${headView()}${old}<div class="board-state"><span role="status">${fmt(V.noMatch, { q: search.trim() })}</span>${clearView}</div>${away}`;
   if (!page.total && page.aside?.length) return html`${headView()}${old}<p class="board-state">${ASIDE.allAside}</p>${away}`;
   if (!page.total) return html`${headView()}${old}<div class="board-state vnone"><span>${V.none}</span><a class="btn" href="#/home">${V.start}</a>${filmedButton}${findStoryLink()}</div>`;
-  const rows = page.count ? page.groups.map((g, i) => groupView(g, page, reels, i === 0, asking)) : html`<p class="board-state">${page.tab === 'needs' ? V.nothingNeeded : V.empty}</p>`;
+  const rows = page.count ? page.groups.map((g, i) => groupView(g, page, reels, i === 0 && !(listing && page.old.length), asking)) : html`<p class="board-state">${page.tab === 'needs' ? V.nothingNeeded : V.empty}</p>`;
   return html`${headView(countWords(page, search), stateWords(page))}${old}${page.searching ? clearView : ''}${saidView(said)}${oldView(page, listing)}<div class="vtabs" role="group" aria-label="${V.tabs}">${page.tabs.map((t) => tabView(t, page))}</div>${rows}${moreView(page)}${awayView(page, awayOpen)}${reels?.size ? html`<p class="vreels"><a class="link" href="#/riso">${RISO.listTitle}</a></p>` : ''}`;
 }
 

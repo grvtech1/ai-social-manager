@@ -36,7 +36,10 @@ test('the old ones are one button, then a list to look at with what stands on ea
   const closed = String(pageView(m));
   assert.match(closed, /data-old data-focus="old">Set aside 2 not touched for 30 days</);
   assert.doesNotMatch(closed, /data-old-yes/);
+  assert.equal(closed.match(/class="(?:vl btn y|btn k)/g)?.length, 1, 'the first row stands out');
   const open = String(pageView(m, { listing: true }));
+  assert.match(open, /<h2 id="vold-h">2 not touched for 30 days<\/h2>/, 'how many: the list may be longer than its window');
+  assert.equal(open.match(/class="(?:vl btn y|btn k)/g).length, 1, 'one black button: the rows step back while he is asked');
   assert.match(open, /Has a plan date \(3 Nov\) and your recording\./);
   assert.match(open, />Set aside these 2</);
   assert.equal(page({ search: 'noted' }).old.length, 0, 'not offered while he searches');
