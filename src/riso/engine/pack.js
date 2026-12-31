@@ -129,6 +129,10 @@ export const ENGINE_FILES = [
   'layout-canvas.mjs',
   'font-measure.js', // real Inter advances for the card build
   'font-advances.json',
+  // ink sets and shots without the frame's furniture (engine a6b2167): scene.js, print.js, card-v2.js and episode-from-card.mjs import them
+  'ink-sets.js',
+  'ink-topic.js',
+  'plain-shots.js',
   // page looks (engine 864ddca: sync.mjs ships the page-*.js and objects-page-*.js files; scene.js, card-v2.js and card-camera.js import them)
   'page-bake.js',
   'page-beats.js',
