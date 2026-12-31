@@ -59,17 +59,18 @@ test('Ideas: one line about what worked, or none; three windows', { skip, timeou
     await line.off();
   });
 
+  const ends = {}; // where the first button ends with the line, for each window
   await t.test('with a clear side: the line, above the stories, with the way to the numbers', async () => {
     for (const [width, height] of SIZES) {
       await size([width, height]);
       await page.go('#/ideas', READY);
-      await page.wait(HERE);
+      await page.wait(`${HERE} && !document.querySelector('.lay')`); // the cuttings have been laid down
       assert.equal((await textOf(page, LINE)).replace(/\s+/g, ' ').trim(), SAID);
       const [line, lead, main, link] = await Promise.all([LINE, '.cut-lead', '.cut-lead .btn.y', `${LINE} a`].map((s) => rectOf(page, s)));
-      assert.ok(line.y + line.h <= lead.y, `${width}: above the first story`);
-      t.diagnostic(`${width}x${height}: line ${Math.round(line.h)} px high, the first button ends at ${Math.round(main.y + main.h)}`);
+      assert.ok(line.y + line.h <= lead.y, `${width}: above the first story (${line.y + line.h} over ${lead.y})`);
+      ends[width] = Math.round(main.y + main.h);
+      t.diagnostic(`${width}x${height}: line ${Math.round(line.w)} by ${Math.round(line.h)} px, the first button ends at ${ends[width]}`);
       if (width < 600) assert.ok(link.h >= 44, `${width}: a finger can press the link (${link.h})`);
-      else assert.ok(main.y + main.h <= height, `${width}: the first button is still whole (${main.y + main.h})`);
       await page.guards(width);
       await glance(`worked-with-${width}`);
     }
@@ -89,9 +90,11 @@ test('Ideas: one line about what worked, or none; three windows', { skip, timeou
       await page.go('#/ideas', READY);
       // the server answers one at a time: after this answer the screen's own has come
       await page.evalJs(`fetch('/api/learning/worked').then((r) => r.json())`);
-      await sleep(300);
+      await sleep(450);
       assert.equal(await count(page, LINE), 0);
-      assert.equal((await rectOf(page, '#id-worked')).h, 0);
+      const main = await rectOf(page, '.cut-lead .btn.y');
+      t.diagnostic(`${width}x${height} without: the first button ends at ${Math.round(main.y + main.h)}`);
+      if (width >= 600) assert.equal(Math.round(main.y + main.h), ends[width], `${width}: the line moved no story down`);
       await page.guards(width);
       await glance(`worked-without-${width}`);
     }

@@ -30,9 +30,9 @@ export function unreadList(head, err, act = 'reread') {
 }
 
 /** `busy` = the press is on its way; `say` = a line that replaces the research line for a moment (a press that failed). */
-export function headView({ research = null, busy = false, say = '' } = {}, now = Date.now()) {
+export function headView({ research = null, busy = false, say = '', worked = null } = {}, now = Date.now()) {
   const off = busy || research?.state === 'running';
-  return html`<div class="id-head"><div class="id-title"><h1 class="id-h1">${W.title}</h1><p class="id-research${research?.state === 'failed' ? ' bad' : ''}" role="status">${say || researchLine(research, now)}</p></div>
+  return html`<div class="id-head"><div class="id-title"><h1 class="id-h1">${W.title}</h1><p class="id-research${research?.state === 'failed' ? ' bad' : ''}" role="status">${say || researchLine(research, now)}</p></div>${workedView(worked)}
 <button type="button" class="btn" data-act="research" data-focus="research"${off ? html` aria-busy="true" aria-disabled="true"` : ''}>${W.findStories}</button></div>`;
 }
 

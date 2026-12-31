@@ -12,7 +12,7 @@ import { IDEAS as W } from '../../strings/en.ideas.js';
 import { LATER_KEY } from '../../../v2/features/ideas/ideas.later.js';
 import { loadSettings } from '../settings/settings.api.js';
 import { boardKey, buildBoard, stepId, videosByTopic } from './board.model.js';
-import { unreadList, headView, tabsView, viewOf, workedView } from './frame.view.js';
+import { unreadList, headView, tabsView, viewOf } from './frame.view.js';
 import { loadDrafts, loadRuns, loadTopics, loadVideos, loadWorked, runResearch } from './ideas.api.js';
 import { splitByLane, researchState } from './lists.model.js';
 import { createMake } from './make.js';
@@ -30,7 +30,7 @@ import { keepCaret } from './typing.js';
 import { workedLine } from './worked.model.js';
 import { storyHref, viewHref } from './words.js';
 
-const PAGE = html`<div class="wrap id-page"><div id="id-head"></div><div id="id-tabs"></div><div id="id-worked"></div><div id="id-body"></div><div id="id-extra"></div>
+const PAGE = html`<div class="wrap id-page"><div id="id-head"></div><div id="id-tabs"></div><div id="id-body"></div><div id="id-extra"></div>
 <p class="sr" id="id-say" role="status"></p><div id="id-toast"></div><dialog class="id-sheet" aria-labelledby="sheet-h"></dialog></div>`;
 const POLL_MS = 5_000;
 const POLLS = 120; // 10 minutes
@@ -45,7 +45,7 @@ export async function mount(view) {
   const $ = (id) => view.querySelector(`#${id}`);
   const sheet = view.querySelector('dialog');
   const extra = $('id-extra'); // held: it moves between the board and its own place under the body
-  const draw = Object.fromEntries(['id-head', 'id-tabs', 'id-worked', 'id-body', 'id-extra', 'id-toast'].map((id) => [id, createRedraw($(id), document)]));
+  const draw = Object.fromEntries(['id-head', 'id-tabs', 'id-body', 'id-extra', 'id-toast'].map((id) => [id, createRedraw($(id), document)]));
   const drawSheet = createRedraw(sheet, document);
   const timers = window;
   const control = new AbortController();
@@ -121,11 +121,10 @@ export async function mount(view) {
   let tabStrip = null; // the strip last brought to the open tab: not again while it stands, or his own scrolling would be undone
   function paint() {
     const laterCount = data.topics ? board().later.length : 0;
-    draw['id-head'](String(headView({ research: research(), say: headSay })));
+    draw['id-head'](String(headView({ research: research(), say: headSay, worked: data.worked })));
     draw['id-tabs'](String(tabsView(at.view, { later: laterCount, drafts: data.drafts?.drafts?.length ?? 0 })));
     const row = $('id-tabs').querySelector('.id-tabs-row');
     if (row !== tabStrip) { tabStrip = row; revealTab(row); }
-    draw['id-worked'](String(workedView(data.worked)));
     draw['id-body'](String(tab.body()));
     placeExtra();
     tab.after?.($('id-body'));

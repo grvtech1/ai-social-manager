@@ -8,8 +8,9 @@
 .id-research.bad { color: var(--red); font-weight: 700; }
 .id-head .btn { flex: none; }
 
-/* "what worked": one quiet line between the tabs and the stories (worked.model.js) */
-.id-worked { margin: 0 0 14px; font-size: var(--fs-help); color: var(--ink2); }
+/* "what worked" (worked.model.js): one quiet line in the room the head already has, so that no story moves down for it */
+.id-worked { flex: 1 1 0; min-width: 240px; font-size: var(--fs-help); color: var(--ink2); }
+.id-worked .link { white-space: nowrap; }
 @media (max-width: 640px) { .id-worked .link { display: inline-flex; align-items: center; min-height: var(--ctl); } }
 
 /* index tabs */
@@ -299,6 +300,7 @@ a.id-way { display: inline-flex; align-items: center; min-height: var(--ctl); te
   .id-page { padding-inline: 14px; }
   .id-head { flex-wrap: wrap; align-items: center; gap: 4px 12px; }
   .id-title { flex: 1 1 100%; }
+  .id-worked { flex: 1 1 100%; }
   .id-h1 { font-size: 28px; }
   .id-head .btn { min-height: var(--ctl); }
   .id-tabs { margin-inline: -14px; }
@@ -336,5 +338,4 @@ a.id-way { display: inline-flex; align-items: center; min-height: var(--ctl); te
   .id-page { padding-top: 0; }
   .id-head { margin-bottom: 4px; }
   .id-tabs { margin-bottom: 8px; }
-  .id-worked { margin-bottom: 8px; }
 }

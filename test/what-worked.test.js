@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { addVideo, appFor, at, face, statements, voice } from './results-helpers.js';
 import { QUESTIONS } from '../src/learning/own-questions.js';
 import { workedLine } from '../public/v5/features/ideas/worked.model.js';
-import { workedView } from '../public/v5/features/ideas/frame.view.js';
+import { headView, workedView } from '../public/v5/features/ideas/frame.view.js';
 import { loadWorked } from '../public/v5/features/ideas/ideas.api.js';
 
 const arm = (variant, n, value) => ({ variant, n, value });
@@ -58,6 +58,8 @@ test('the view: one quiet line with the way to the numbers, or nothing at all', 
   assert.equal(String(workedView(null)), '');
   assert.equal(String(workedView(workedLine([camera()]))),
     '<p class="id-worked">On YouTube your own camera videos were seen more: 280 views against 37 (9 and 52 videos). <a class="link" href="#/learned/ask/speaker" data-focus="worked">See the numbers</a></p>');
+  assert.match(String(headView({ worked: workedLine([camera()]) })), /<\/div><p class="id-worked">[\s\S]*<\/p>\s*<button /, 'in the head, between the title and its button');
+  assert.doesNotMatch(String(headView({})), /id-worked/);
 });
 
 test('the screen asks with one reading call, answered as the questions are, and no kept question is counted again', async () => {
