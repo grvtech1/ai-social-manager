@@ -21,15 +21,24 @@ function noteOut(row) {
   };
 }
 
-/** Every open note of a video: the newest version's first, then the newest file's, each file's by time. */
-export const openNotes = (db, contentId) => db.all(
-  `SELECT f.*, v.version_no FROM feedback f LEFT JOIN content_versions v ON v.id = f.version_id LEFT JOIN renders r ON r.id = f.render_id
-   WHERE f.content_id = ? AND f.source = 'note' AND json_extract(f.detail_json, '$.state') = 'open'
-   ORDER BY v.version_no DESC, r.created_at DESC, r.rowid DESC, json_extract(f.detail_json, '$.second'), f.created_at, f.rowid`, contentId,
-).map(noteOut);
-
-/** The file Check plays now: the newest finished one of the video's newest version. A note of any other file is an earlier video's. */
+/** The file Check plays now: the newest finished one of the video's newest version. A note of any other film is an earlier video's. */
 export const videoOnCheck = (db, contentId) => latestRender(db, getItem(db, contentId).current_version_id) ?? null;
+
+/** New words for the title or the caption give a new version with the very same film: what he noted on it is still about what he sees. */
+const sameFilm = (render, now) => Boolean(render && now) && (render.id === now.id || (Boolean(render.video_sha256) && render.video_sha256 === now.video_sha256));
+
+/** Every open note of a video: those of the film on Check first, then the newest version's, then the newest file's; each film's by time. */
+export function openNotes(db, contentId) {
+  const now = videoOnCheck(db, contentId);
+  const place = now && { versionId: now.version_id, versionNo: db.get('SELECT version_no FROM content_versions WHERE id = ?', now.version_id)?.version_no ?? null, renderId: now.id };
+  const notes = db.all(
+    `SELECT f.*, v.version_no, r.video_sha256 FROM feedback f LEFT JOIN content_versions v ON v.id = f.version_id LEFT JOIN renders r ON r.id = f.render_id
+     WHERE f.content_id = ? AND f.source = 'note' AND json_extract(f.detail_json, '$.state') = 'open'
+     ORDER BY v.version_no DESC, r.created_at DESC, r.rowid DESC, json_extract(f.detail_json, '$.second'), f.created_at, f.rowid`, contentId,
+  ).map((row) => (sameFilm({ id: row.render_id, video_sha256: row.video_sha256 }, now) ? { ...noteOut(row), ...place } : noteOut(row)));
+  const here = (note) => note.renderId === now?.id;
+  return [...notes.filter(here).toSorted((a, b) => a.second - b.second), ...notes.filter((n) => !here(n))];
+}
 
 /** The finished video the second is counted on. `renderId` = the file on his screen (a version can be made again); without it, the newest. */
 function videoOf(db, versionId, renderId = null) {
@@ -79,11 +88,15 @@ function resend(db, row, { versionId, render, text, second }) {
     JSON.stringify({ ...detail, second, ...saidAt(db, versionId, render, second), changedAt: nowIso() }), row.id);
 }
 
-/** The open note an earlier try of this Save made, or the free key for it. One answered meanwhile is left as it is: this is a new note. */
-function pressed(db, key) {
+/**
+ * The open note an earlier try of this Save made, or the free key for it. `words` = what he sends now and what those tries sent. A note
+ * answered meanwhile, or saying anything else by now (another tab saved it, he changed it in the list), is left as it is: this is a new note.
+ */
+function pressed(db, key, words) {
   const same = db.get('SELECT * FROM feedback WHERE dedupe_key = ?', key);
   if (!same) return { key, row: null };
-  return parseJson(same.detail_json, {}).state === 'open' ? { key, row: same } : pressed(db, `${key}:after:${same.id}`);
+  const mine = parseJson(same.detail_json, {}).state === 'open' && words.includes(same.text);
+  return mine ? { key, row: same } : pressed(db, `${key}:after:${same.id}`, words);
 }
 
 /** The note's row when it is this video's; null when there is no such note any more. Another video's note is never touched. */
@@ -96,15 +109,15 @@ function rowOf(db, contentId, noteId) {
 
 /**
  * Keep a note on the video he watches (`versionId`, `renderId`) at `second`. `key` names one press of Save: the same key again is the
- * same note, with what he sends now if he changed it after a save whose answer was lost.
+ * same note, with what he sends now if he changed it after a save whose answer was lost (`sent` = the words of those tries).
  */
-export function addNote(db, contentId, { versionId, renderId = null, second, text, key }) {
+export function addNote(db, contentId, { versionId, renderId = null, second, text, key, sent = [] }) {
   getItem(db, contentId);
   if (!db.get('SELECT 1 FROM content_versions WHERE id = ? AND content_id = ?', versionId, contentId)) throw notFound('Version');
   const render = videoOf(db, versionId, renderId);
   inside(render, second);
   return db.tx(() => {
-    const { key: dedupeKey, row: same } = pressed(db, `note:${contentId}:${key}`);
+    const { key: dedupeKey, row: same } = pressed(db, `note:${contentId}:${key}`, [text, ...sent]);
     if (same) {
       resend(db, same, { versionId, render, text, second });
       return byId(db, same.id);
@@ -133,8 +146,8 @@ export function removeNote(db, contentId, noteId) {
 }
 
 /**
- * A note of an earlier video, seen on the newest one (`versionId`, `renderId` = the file on his screen): 'fixed' closes it; 'still'
- * carries it over at `second`, the place he is looking at. The old note is kept, answered.
+ * A note of an earlier video, seen on the newest one (`versionId`, `renderId` = the file on his screen): 'fixed' closes it and 'undo'
+ * takes that back; 'still' carries it over at `second`, the place he is looking at. The old note is kept, answered.
  */
 export function answerNote(db, contentId, noteId, { answer, versionId, renderId = null, second }) {
   const item = getItem(db, contentId);
@@ -142,9 +155,14 @@ export function answerNote(db, contentId, noteId, { answer, versionId, renderId 
     const row = rowOf(db, contentId, noteId);
     if (!row) throw notFound('Note');
     const detail = parseJson(row.detail_json, {});
+    if (answer === 'undo') {
+      if (detail.state === 'carried') throw conflict('This note was already answered.');
+      if (detail.state === 'fixed') update(db, row.id, row.text, { ...detail, state: 'open', answeredOn: undefined });
+      return;
+    }
     if (detail.state !== 'open') return; // the second press of a double press
     const now = videoOnCheck(db, contentId);
-    if (row.render_id === now?.id) throw conflict('This note is about the video you see now: change it or remove it.');
+    if (sameFilm(db.get('SELECT id, video_sha256 FROM renders WHERE id = ?', row.render_id), now)) throw conflict('This note is about the video you see now: change it or remove it.');
     if (versionId !== item.current_version_id || !now || (renderId && renderId !== now.id)) throw new AppError('version_stale', 'A newer video has arrived. Reload to see it.', { status: 409 });
     if (answer === 'still') {
       const render = videoOf(db, versionId, now.id);

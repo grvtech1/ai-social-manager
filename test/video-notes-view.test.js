@@ -105,6 +105,17 @@ test('a note of an earlier video offers Fixed and Still there, with its old seco
   assert.match(markup, /data-vn-still="fb_9" aria-label="Still there: the note at 0:07"/);
 });
 
+test('where no video plays (a posted one) a note is plain words: nothing to press that does nothing, and no "Still there"', () => {
+  const nasty = '<img src=x>';
+  const here = String(listView([note('fb_1', 'v2', 2, 23.4, nasty)], { plays: false }));
+  assert.doesNotMatch(here, /<img|data-seek|vn-play"/);
+  assert.match(here, /<b>0:23<\/b>/);
+  assert.match(here, /data-vn-change="fb_1"[\s\S]*data-vn-remove="fb_1"/);
+  const older = String(olderView([note('fb_9', 'v1', 1, 7, 'too fast')], { plays: false }));
+  assert.doesNotMatch(older, /data-seek|data-vn-still|Play to the place/);
+  assert.match(older, /data-vn-fixed="fb_9"/);
+});
+
 test('an older note with a change not saved yet says so and can still be changed', () => {
   const older = [note('fb_9', 'v1', 1, 7, 'too fast'), note('fb_8', 'v1', 1, 9, 'too dark')];
   const markup = String(olderView(older, { unsaved: new Set(['fb_9']) }));

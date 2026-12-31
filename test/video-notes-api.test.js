@@ -8,6 +8,8 @@ import { Readable } from 'node:stream';
 import { paths } from '../src/config.js';
 import { createRouter } from '../src/web/http.js';
 import { registerVideoNotes } from '../src/web/api-video-notes.js';
+import { notesBrief } from '../src/content/video-notes-brief.js';
+import { addNote } from '../src/content/video-notes.js';
 import { finishedVideo, newVersion } from './video-notes-helpers.js';
 
 const WORDS = 'the sky should be purple';
@@ -44,8 +46,8 @@ test('a saved note comes back with the list; the same press twice is one note', 
   assert.equal(first.renderId, v.renderId, 'the video on Check');
   assert.equal(first.notes.length, 1);
   assert.equal(first.notes[0].text, `${WORDS}\nand bigger`, 'spaces around it go, a new line stays one new line');
-  const again = await call('POST', base(v), press(v, { text: `${WORDS}\nand bigger` }));
-  assert.equal(again.notes.length, 1);
+  const again = await call('POST', base(v), press(v, { text: `${WORDS}\u2028and bigger` }));
+  assert.equal(again.notes.length, 1, 'the line break of a pasted text is a new line too');
   assert.deepEqual((await call('GET', base(v))).notes, again.notes);
 });
 
@@ -57,6 +59,7 @@ test('text of 1 to 500 characters and a second inside the video; the body holds 
     press(v, { text: '' }), press(v, { text: '   \n ' }), press(v, { text: 'purple'.repeat(84) }), press(v, { text: 7 }),
     press(v, { second: -1 }), press(v, { second: '3' }), press(v, { second: null }), press(v, { second: 24.5 }),
     press(v, { key: 'short' }), press(v, { versionId: '../../x' }), press(v, { renderId: undefined }), press(v, { extra: WORDS }),
+    press(v, { sent: WORDS }), press(v, { sent: ['purple'.repeat(84)] }), press(v, { sent: Array(6).fill('x') }),
   ];
   for (const body of bad) await assert.rejects(call('POST', base(v), body), quiet(422), JSON.stringify(body).slice(0, 80));
   const infinite = JSON.stringify(press(v)).replace('"second":3.2', '"second":1e400');
@@ -111,6 +114,49 @@ test('Fixed and Still there on a new version; a stale screen or a missing second
   const { notes, versionId } = await answer(two[1], { answer: 'still', versionId: next.versionId, second: 10.5 });
   assert.equal(versionId, next.versionId);
   assert.deepEqual(notes.map((n) => [n.text, n.second, n.versionId]), [['purple again', 10.5, next.versionId]]);
+});
+
+test('the words of a try whose answer was lost find that note again; "undo" opens a fixed one', async () => {
+  const db = freshDb();
+  const v = finishedVideo(db);
+  const call = api(db);
+  await call('POST', base(v), press(v));
+  const once = await call('POST', base(v), press(v, { text: 'better words', sent: [WORDS] }));
+  assert.deepEqual(once.notes.map((n) => n.text), ['better words']);
+  const next = newVersion(db, v.contentId);
+  const answer = (kind) => call('POST', `${base(v)}/${once.notes[0].id}/answer`, { answer: kind, versionId: next.versionId, renderId: next.renderId });
+  assert.equal((await answer('fixed')).notes.length, 0);
+  assert.equal((await answer('undo')).notes.length, 1);
+});
+
+test('the brief ends with what the maker may do now: an approved video is asked about first, a posted one is a new video', () => {
+  const db = freshDb();
+  const v = finishedVideo(db);
+  addNote(db, v.contentId, { versionId: v.versionId, second: 3.2, text: 'The button should be green', key: 'press-key-0001' });
+  const last = () => notesBrief(db, v.contentId).text.split('\n').at(-1);
+  const send = `When the new video is ready, send it back into this same video: import it with contentId "${v.contentId}".`;
+  assert.equal(last(), send);
+  const state = (s) => db.run('UPDATE content_items SET state = ? WHERE id = ?', s, v.contentId);
+  const ask = `The owner has approved this video. Ask them before you send a new one: it takes back their OK and cancels a planned post. After their yes, import it with contentId "${v.contentId}".`;
+  for (const s of ['approved', 'scheduled']) { state(s); assert.equal(last(), ask, s); }
+  for (const s of ['published', 'uploading']) { state(s); assert.equal(last(), 'This video is already posted. The repaired one is a new video: import it without a contentId.', s); }
+  state('cancelled');
+  assert.equal(last(), 'This video was put away. The repaired one is a new video: import it without a contentId.');
+  // his OK or a waiting post counts, whatever the state says
+  state('failed');
+  db.run("INSERT INTO approvals (id, content_id, version_id, content_hash, decision, reviewer, created_at) VALUES ('apr_1', ?, ?, 'h', 'approved', 'owner', '2026-12-31T00:00:00Z')", v.contentId, v.versionId);
+  assert.equal(last(), ask);
+  db.run("UPDATE approvals SET revoked_at = '2026-12-31T01:00:00Z'");
+  state('review_required');
+  assert.equal(last(), send);
+});
+
+test('a sentence of more than one line stands on one line of the brief', () => {
+  const db = freshDb();
+  const v = finishedVideo(db);
+  db.run('UPDATE content_versions SET package_json = replace(package_json, ?, ?) WHERE id = ?', 'Open the settings', 'Open the\\nsettings', v.versionId);
+  addNote(db, v.contentId, { versionId: v.versionId, second: 3, text: 'Slower', key: 'press-key-0001' });
+  assert.match(notesBrief(db, v.contentId).text, /Said then: "Open the settings page\."/);
 });
 
 test('the brief: every open note with its second, the sentence, the file and the version', async () => {

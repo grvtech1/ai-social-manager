@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { stamp } from '../../public/v5/features/review/video-notes.model.js'; // pure: the screen's own 0:23
-import { getItem } from './store.js';
+import { activeApproval, getItem } from './store.js';
 import { openNotes, videoOnCheck } from './video-notes.js';
 
 /** Where the note's video is: its full path, or with `relativeTo` (the phone) the path inside the app's data folder. */
@@ -19,7 +19,8 @@ function videoOf(db, note, relativeTo) {
 
 const saidLine = (note) => {
   if (!note.said) return 'Said then: not known';
-  return note.saidHow === 'estimated' ? `Said about then (estimated): "${note.said}"` : `Said then: "${note.said}"`;
+  const said = note.said.replace(/\s+/g, ' ');
+  return note.saidHow === 'estimated' ? `Said about then (estimated): "${said}"` : `Said then: "${said}"`;
 };
 
 const fileLine = (note, inData) => {
@@ -28,7 +29,19 @@ const fileLine = (note, inData) => {
   return `File: ${note.video} (${inData ? "in the app's data folder, " : ''}${length})`;
 };
 
-function textOf({ contentId, title, notes }, inData) {
+// The states the maker's import refuses: a new version cannot bring such a video back to Check.
+const CLOSED = Object.freeze({ published: 'already posted', uploading: 'already posted', cancelled: 'put away' });
+
+/** What the maker may do with the new video. Never a way round the owner's OK: a new version takes it back. */
+function endOf(db, item) {
+  if (Object.hasOwn(CLOSED, item.state)) return `This video ${item.state === 'cancelled' ? 'was' : 'is'} ${CLOSED[item.state]}. The repaired one is a new video: import it without a contentId.`;
+  const into = `import it with contentId "${item.id}".`;
+  const waits = db.get("SELECT 1 FROM posts WHERE content_id = ? AND state IN ('scheduled', 'held_for_review', 'uploading', 'publishing')", item.id);
+  if (!waits && !activeApproval(db, item.id) && item.state !== 'approved' && item.state !== 'scheduled') return `When the new video is ready, send it back into this same video: ${into}`;
+  return `The owner has approved this video. Ask them before you send a new one: it takes back their OK and cancels a planned post. After their yes, ${into}`;
+}
+
+function textOf({ contentId, title, notes }, inData, end) {
   const head = ['Notes for the maker', `Video: ${title} (id ${contentId})`];
   if (!notes.length) return [...head, 'No open notes.'].join('\n');
   const count = notes.length === 1 ? '1 open note' : `${notes.length} open notes`;
@@ -43,8 +56,7 @@ function textOf({ contentId, title, notes }, inData) {
       `   ${saidLine(note)}`,
     ];
   });
-  return [...head, `${count}. Each time is counted in the file named above it.`, ...lines, '',
-    `When the new video is ready, send it back into this same video: import it with contentId "${contentId}".`].join('\n');
+  return [...head, `${count}. Each time is counted in the file named above it.`, ...lines, '', end].join('\n');
 }
 
 /** { contentId, title, version, open, notes, text } */
@@ -57,5 +69,5 @@ export function notesBrief(db, contentId, { relativeTo = null } = {}) {
     version: n.versionNo, current: n.renderId === now, ...videoOf(db, n, relativeTo),
   }));
   const data = { contentId, title: item.title, version, open: notes.length, notes };
-  return { ...data, text: textOf(data, Boolean(relativeTo)) };
+  return { ...data, text: textOf(data, Boolean(relativeTo), endOf(db, item)) };
 }
