@@ -4,7 +4,7 @@ export const ASIDE = Object.freeze({
   button: 'Set aside',
   oldOne: 'Set aside 1 not touched for 30 days', // "old ones" read as the videos named above it
   old: 'Set aside {n} not touched for 30 days',
-  listTitle: 'Not touched for 30 days',
+  listTitle: '{n} not touched for 30 days',
   listSay: 'Nothing is deleted. Each one can be brought back.',
   confirmOne: 'Set aside this one',
   confirm: 'Set aside these {n}',
