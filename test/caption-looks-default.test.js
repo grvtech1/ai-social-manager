@@ -9,6 +9,11 @@ import { packageFromRecording } from '../src/content/recording-package.js';
 import { scriptContent } from '../src/scripting/generate.js';
 import { skeletonPackage } from '../src/scripting/template.js';
 import { STRESS_TIERS } from '../src/content/delivery.js';
+import { applyEditorCommand, createEditProject } from '../src/content/edit-project.js';
+import { packageFromIdea } from '../src/scripting/template.js';
+import { getIdea } from '../src/research/ideas.js';
+import { captionStyle } from '../public/v5/features/edit/cap.model.js';
+import { keptOf, useKept } from '../public/v5/features/edit/keep.view.js';
 import { choseOwn, hasOwn } from '../public/v5/features/edit/keep.view.js';
 import { lookForNewVideo, withCaptionLook } from '../public/v5/features/edit/capfx/new-video.js';
 import { NEGATIONS, popIndexes, UNSHOWN } from '../public/v5/features/edit/capfx/important.js';
@@ -82,4 +87,23 @@ test('Word pop knows every word the stress rule of a script can pick: it pops it
   const cued = (cue) => ({ sentences: [{ keys: cue.split(' '), stress: 1 }], onScreen: new Set() });
   assert.deepEqual([...popIndexes(['yeh', 'free', 'hai'], cued('yeh free hai'))], [1]);
   assert.deepEqual([...popIndexes(['yeh', 'sirf', 'hai'], cued('yeh sirf hai'))], []);
+});
+
+test('a look he kept from a video that names no style stays Yellow word, or the style of his Setup, on a new video', () => {
+  const db = freshDb('looks-kept');
+  const base = settingsFor(db, {});
+  const made = (captions) => ({ ...packageFromIdea(getIdea('counter-arguments'), base), ...(captions ? { editSettings: { captions } } : {}) });
+  const used = (kept, target) => applyEditorCommand(createEditProject(target), useKept({ settings: keptOf(made(kept)).settings })).project.package;
+  const older = { fontSize: 91, maxLines: 1 }; // made before the looks: no style named
+  for (const [setup, look] of [['colour', 'colour'], ['box', 'box']]) {
+    const settings = { ...base, production: { ...base.production, captions: { ...base.production.captions, highlightStyle: setup } } };
+    const after = used(older, made({ highlightStyle: 'paper' }));
+    assert.equal(captionStyle(after, settings).style, look, `his Setup says ${setup}`);
+    assert.equal(after.editSettings.captions.fontSize, 91, 'with the size he kept');
+  }
+  // opposite: a look that names its style is used as named, and what keeps no captions leaves them alone
+  assert.equal(used({ highlightStyle: 'slide' }, made({ highlightStyle: 'paper' })).editSettings.captions.highlightStyle, 'slide');
+  const sounds = applyEditorCommand(createEditProject(made({ highlightStyle: 'paper' })), { type: 'preset.apply', editSettings: { music: { volumeDb: -20 } } }).project.package;
+  assert.equal(sounds.editSettings.captions.highlightStyle, 'paper');
+  assert.equal(used(older, made({ highlightStyle: 'pop' })).editSettings.captions.highlightStyle, 'pop', 'a style he chose on the new video is his, as before');
 });

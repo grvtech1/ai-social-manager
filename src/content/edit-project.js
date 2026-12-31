@@ -1,5 +1,6 @@
 // Pure, validated editor commands. A gesture changes a draft only: no queue, disk or network work.
 import { z } from 'zod';
+import { NEW_VIDEO_LOOK } from '../../public/v5/features/edit/capfx/new-video.js';
 import { decideLine, rememberKept, rememberShort, savedCheck, settleMarks } from './story-plan.js';
 import { INSERT_LOOKS, RECORDING_LIMITS, MAX_CAPTION_SHIFT, captionCueInput, effectNameSchema, effectParamsSchema, fileFitsLook, insertFileSchema, packageSchema, validatePackage } from './package-schema.js';
 import { isRecordingOrigin } from './recording-origin.js';
@@ -382,6 +383,11 @@ export function applyEditorCommand(project, input, context = {}) {
       if (command.editSettings.captions?.lines !== undefined) throw invalid('A reusable preset does not include this video\'s caption words');
       if(command.editSettings.transforms !== undefined)throw invalid('A reusable preset does not include this video\'s scene transforms');
       pkg.editSettings = {...pkg.editSettings,...Object.fromEntries(['captions','music','sfx'].filter(k => pkg.editSettings?.[k] || command.editSettings[k]).map(k => [k,{...pkg.editSettings?.[k],...command.editSettings[k]}])),...(command.editSettings.mix ? {mix:command.editSettings.mix} : {})};
+      // A kept look that names no style was of a video in the plain one, or his Setup's: the style a new video starts with gives way to it.
+      if (command.editSettings.captions && command.editSettings.captions.highlightStyle === undefined && pkg.editSettings.captions.highlightStyle === NEW_VIDEO_LOOK) {
+        const { highlightStyle: _starting, ...captions } = pkg.editSettings.captions;
+        pkg.editSettings = { ...pkg.editSettings, captions };
+      }
       if (command.cardStyle !== undefined) pkg.cardStyle = command.cardStyle;
       break;
     }
