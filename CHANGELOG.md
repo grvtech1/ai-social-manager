@@ -14,7 +14,9 @@ The picture tour of the app is in the [README](README.md).
 ## 31 Dec: numbers on news slides
 
 - A news slide is now also looked at when the number is in the source but says something else there: a **minus** that is gone or added, "up" where the source says down, **din 7** where it says 7 days, **7 din** where it says 7 hours, **30%** where it says 30 percentage points, a price **a year** where it says a month, **°F** where it says °C.
-- **Dates, months, years and numbers written as words** ("saat din", "paanch lakh") are compared with the source too.
+- **Dates, months, years and numbers written as words** with a size or a unit ("saat din", "paanch lakh") are compared with the source too.
+- **Hindi letters** are read for the common number words, up and down words, month names and degrees. Rarer words are not.
+- A range keeps its size at both ends also as "₹6 से ₹9 लाख", "10 to 15 per cent" or "between $8 and $10 billion", so such an honest slide is not sent back to the AI.
 - All of these are only **shown to you**. A slide goes back to the AI only for a changed price or percent (as before), or for opposite signs typed clearly on both sides ("+" against "minus" or "−"). A short hyphen is never enough for that.
 - The phone check's reading of a picture (not switched on yet) keeps a number whole: "5%" is no longer found inside "17.5%", nor "7" inside "-7".
 

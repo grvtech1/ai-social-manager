@@ -17,9 +17,9 @@ const HI_END = String.raw`(?![\u0900-\u0963\u0970-\u097F])`; // the full stop �
 // अरब is a billion, but "15 अरब देश" are Arab countries.
 const HI_SIZES = [['लाख', 'lakh'], ['करो(?:ड़?|\u095C)', 'crore'], ['ह(?:ज़?|\u095B)ार', 'thousand'], ['मिलियन', 'million'], ['बिलियन', 'billion'], [String.raw`अरब(?!\s+(?:देश|मुल्क|अमीरात))`, 'billion'],
   ['प्रतिशत', 'percent'], ['पर्?से(?:ं|न्)ट', 'percent'], ['(?:फ\u093C?|\u095E)ीसदी?', 'percent']]; // hinglish-ok: words read in scripts, not UI text
-const HI_SIZE = HI_SIZES.map(([hi]) => hi).join('|');
+export const HI_SIZE = HI_SIZES.map(([hi]) => hi).join('|');
 const hiSize = (word) => HI_SIZES.find(([hi]) => new RegExp(`^(?:${hi})$`).test(word))?.[1];
-const HI_MONTHS = ['जनवरी', '(?:फ़?|\u095E)रवरी', 'मार्च', 'अप्र[ैे]ल', 'मई', 'जून', 'जुलाई', 'अगस्त', 'सित(?:ं|म्)बर', 'अक्[टत]ूबर', 'नव(?:ं|म्)बर', 'दिस(?:ं|म्)बर']; // hinglish-ok: month names read in scripts, not UI text
+export const HI_MONTHS = ['जनवरी', '(?:फ़?|\u095E)रवरी', 'मार्च', 'अप्र[ैे]ल', 'मई', 'जून', 'जुलाई', 'अगस्त', 'सित(?:ं|म्)बर', 'अक्[टत]ूबर', 'नव(?:ं|म्)बर', 'दिस(?:ं|म्)बर']; // hinglish-ok: month names read in scripts, not UI text
 const HI_MONTH_RE = `(${HI_MONTHS.join('|')})`;
 // A month only beside a day number. A number that carries a size or a decimal after the month is a figure, not a day.
 const HI_DAY = '(3[01]|[12]\\d|0?[1-9])';
