@@ -15,8 +15,17 @@ export function pictureAt(width, height, count, i) {
 }
 
 export function withPicture(value, n, limit) {
-  const text = value + (value && !value.endsWith('\n') ? '\n' : '') + fmt(P.prefix, { n });
+  const name = fmt(P.prefix, { n });
+  if (value.split('\n').at(-1) === name) return value; // the note is at this picture already
+  const text = value + (value && !value.endsWith('\n') ? '\n' : '') + name;
   return text.length <= limit ? text : null;
+}
+
+/** What stays in the box when `sent` is saved: what he typed after it. A note he changed meanwhile stays whole. */
+export function restOf(now, sent) {
+  if (!now.startsWith(sent)) return now;
+  const rest = now.slice(sent.length);
+  return !rest || /^\s/.test(rest) || /\s$/.test(sent) ? rest.trimStart() : now;
 }
 
 const tile = (image, count, index) => pictureAt(image.naturalWidth, image.naturalHeight, count, index);

@@ -11,7 +11,7 @@ import { askModel } from './voice.ask.js';
 import { takesModel } from './takes.view.js';
 import { createRisoActions } from './riso.actions.js';
 import { createDeskReader, plainError } from './riso.data.js';
-import { enablePictures, reviewPictures } from './pictures.js';
+import { enablePictures, restOf, reviewPictures } from './pictures.js';
 
 const POLL = 4000;
 const POLL_VOICE = 10_000; // a Kaggle run takes many minutes
@@ -149,7 +149,7 @@ export async function mountDesk(view, { id, calls, switched, laptop }) {
     button.disabled = true;
     try {
       await calls.note(id, text);
-      if (box.value === before) box.value = '';
+      box.value = restOf(box.value, before);
       said.textContent = box.value ? R.picturesReview.unsaved : R.note.saved;
     } catch (err) {
       said.textContent = plainError(err);

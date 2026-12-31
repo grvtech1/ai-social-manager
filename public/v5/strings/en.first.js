@@ -15,6 +15,7 @@ export const FIRST = Object.freeze({
     title: 'Compare cuts', close: 'Close', help: 'Select a line to find it in your edit.',
     all: 'All lines', short: 'Read Short', removed: 'Left out',
     kept: 'In both', out: 'Full only', once: 'Said only once', check: 'Check this line', end: 'Short ends here',
+    part: 'The video uses another recording too. Only the lines of this one are here.',
   }),
   version: Object.freeze({ short: 'Short', full: 'Full' }),
   versionIn: '{n} of {of} lines.',
