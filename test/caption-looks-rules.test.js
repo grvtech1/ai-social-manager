@@ -200,7 +200,7 @@ test('the looks keep off his face and off the app buttons, at Small, As made and
 });
 
 test('on the seam a look is never taller than the plain captions are there', () => {
-  for (const style of ['paper', 'slide']) {
+  for (const style of NEW) {
     const { ass, placements } = burned(style, { cue: { marginV: 900 } });
     for (const e of eventsOf(ass)) assert.ok(extent(e).bottom <= 1920 - 900 + 1, `${style}: ${extent(e).bottom}`);
     assert.ok(placements.every((p) => p.bottom === 1020), style);
@@ -217,8 +217,49 @@ test('on the seam a look is never taller than the plain captions are there', () 
 
 test('Small and Big make the look smaller and larger, and as made is the size of the trial', () => {
   const size = (style, fontSize) => Math.max(...eventsOf(burned(style, { captions: { fontSize } }).ass).filter((e) => !e.path).map((e) => e.size));
-  for (const style of ['paper', 'slide']) assert.deepEqual([size(style, 61), size(style, 76), size(style, 91)], [79, 98, 117], style);
-  assert.deepEqual([size('pop', 61), size('pop', 76), size('pop', 91)], [61, 76, 91], 'word pop keeps the plain size');
+  for (const style of NEW) assert.deepEqual([size(style, 61), size(style, 76), size(style, 91)], [79, 98, 117], style);
+});
+
+test('the three looks set the same caption in the same letter size, at Small, As made and Big', () => {
+  const sizes = (style, fontSize) => burned(style, { captions: { fontSize }, important: importantOf({ scenes: [] }) }).drawn.map((d) => Math.round(d.size * LOOKS[style].scale));
+  for (const fontSize of [61, 76, 91]) {
+    const [paper, slide, pop] = NEW.map((style) => sizes(style, fontSize));
+    assert.equal(pop.length, paper.length);
+    // a line too wide for the screen is made smaller in every look; word pop is never made smaller than the smaller of the other two
+    for (const [i, size] of pop.entries()) assert.ok(size >= Math.min(paper[i], slide[i]), `${fontSize}, caption ${i}: paper ${paper[i]}, slide ${slide[i]}, pop ${size}`);
+  }
+});
+
+test('word pop: at its largest the word stays on the screen and clear of the letters beside it and on the other line', () => {
+  const plain = importantOf({ scenes: [{ narration: 'x', beats: [{ word: 'extraordinarily' }] }] });
+  const lineOf = (w) => (w.anchor === 5 ? w.y + w.size / 2 : w.y); // a word that springs is placed by its middle
+  let [looked, beside] = [0, 0];
+  for (const important of [plain, importantOf({ scenes: [] })]) {
+    for (const fontSize of [61, 76, 91]) {
+      for (const position of [undefined, { x: 0.15, y: 0.9, scale: 1.4 }, { x: 0.85, y: 0.3, scale: 1 }]) {
+        const words = eventsOf(burned('pop', { captions: { fontSize, ...(position ? { position } : {}) }, important }).ass);
+        for (const e of words.filter((w) => w.spring)) {
+          const peak = Math.max(...[...e.raw.matchAll(/\\fscx(\d+)/g)].map((m) => Number(m[1]))) / 100;
+          const rest = extent(e);
+          const [more, tall] = [((peak - 1) * (rest.right - rest.left)) / 2, ((peak - 1) * (rest.bottom - rest.top)) / 2];
+          const big = { left: rest.left - more, right: rest.right + more, top: rest.top - tall, bottom: rest.bottom + tall };
+          const where = `${fontSize} ${JSON.stringify(position)} "${e.text}" x ${peak}`;
+          assert.ok(peak >= 1.05 && peak <= 1.16, where);
+          assert.ok(big.left - 7 >= 72 - 1 && big.right + 7 <= 1080 - 150 + 1 && big.bottom <= 1920 - 470 + 1, `${where}: off the safe area, ${big.left.toFixed(0)} to ${big.right.toFixed(0)}, bottom ${big.bottom.toFixed(0)}`);
+          // beside it on its line: its black edge may not reach the next word's letters
+          const neighbours = words.filter((o) => o !== e && !o.spring && o.from <= e.from + 0.08 && o.to > e.from + 0.08 && Math.abs(lineOf(o) - lineOf(e)) < 2);
+          beside += neighbours.length;
+          for (const o of neighbours) {
+            const other = extent({ ...o, anchor: 1 });
+            const gap = other.left >= rest.right - 1 ? other.left - (big.right + 7) : big.left - 7 - other.right;
+            assert.ok(gap >= -1, `${where}: ${(-gap).toFixed(1)} px into "${o.text}"`);
+          }
+          looked += 1;
+        }
+      }
+    }
+  }
+  assert.ok(looked > 60 && beside > looked, `${looked} pops looked at, ${beside} words beside them`);
 });
 
 test('his colours: the box, the marker and the popped word take the active one, the plain words the text and key ones', () => {

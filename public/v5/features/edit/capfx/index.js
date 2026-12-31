@@ -4,7 +4,7 @@
 import { paper } from './look.paper.js';
 import { pop } from './look.pop.js';
 import { slide } from './look.slide.js';
-import { dropOf, placeLines, widest } from './layout.js';
+import { placeLines, widest } from './layout.js';
 import { keyOf, popIndexes } from './important.js';
 import { seedOf } from './shapes.js';
 
@@ -13,11 +13,11 @@ export const CAPTION_LOOKS_VERSION = 1; // a look drawn differently makes its vi
 export const fxLook = (style) => (Object.hasOwn(LOOKS, style) ? LOOKS[style] : null);
 /** The letters of this look for captions of `size`. */
 export const lookSize = (look, size) => Math.round(size * look.scale);
-/** What a look takes on the frame at a size, for captionPlacement (cap.rule.js); null: placed as the plain captions are. */
-export const blockOf = (look, lines) => (look.box ? Object.freeze({
+/** What a look takes on the frame at a size, for captionPlacement (cap.rule.js). */
+export const blockOf = (look, lines) => Object.freeze({
   height: (size) => look.height(lines, size),
   width: (size) => look.width(lines, size),
-}) : null);
+});
 
 /** The words' times, held inside their caption and in the order they are said. */
 const held = (times, cue) => times.reduce((out, t, i) => {
@@ -32,9 +32,8 @@ const held = (times, cue) => times.reduce((out, t, i) => {
  */
 export function captionParts({ style, lines, at, cue, next = Infinity, times, colours, keys = null, important, motion = true }) {
   const look = LOOKS[style];
-  const box = look.box ? look.box(at.size, widest(lines, at.size, look)) : null;
-  const base = box ? at.bottom - box.bottom : at.bottom - dropOf(at.size);
-  const placed = placeLines(lines, { size: at.size, look, step: look.step(at.size), middle: at.x, base });
+  const box = look.box(at.size, widest(lines, at.size, look));
+  const placed = placeLines(lines, { size: at.size, look, step: look.step(at.size), middle: at.x, base: at.bottom - box.bottom });
   const words = placed.flatMap((line) => line.words);
   const texts = words.map((w) => w.text);
   return look.parts({

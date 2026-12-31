@@ -9,7 +9,7 @@ The picture tour of the app is in the [README](README.md).
 
 - **Paper strip**: each line stands on its own torn strip of paper, a little tilted, and a marker runs under the words as you say them. **A new video starts with it.** Videos and drafts you already have keep their captions exactly as they were. If you have chosen a caption look in your settings, that one is used.
 - **Slide box**: one box that slides to the word being said.
-- **Word pop**: the words stand still and only the important ones spring: what the script puts on screen or stresses, else a number, a product name or a "no" that carries the sentence. One or two a caption.
+- **Word pop**: large letters, as in the other two. The words stand still and only the important ones spring: what the script puts on screen or stresses, else a number, a product name or a "no" that carries the sentence. One or two a caption.
 - All three follow your size, place, colours and caption words, stay off your face and clear of the app buttons, and look the same on the player and in the finished video. With "reduce motion" on, the player shows them at rest.
 - On the seam of a split video they are never taller than the plain captions, so their letters can come out a little smaller there.
 - Captions in Hindi letters keep the Yellow word look, and the Captions panel says so.

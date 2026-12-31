@@ -12,6 +12,9 @@ import { breakWidth } from '../public/v5/features/edit/capfx/layout.js';
 import { lookTrack } from '../public/v5/features/edit/capfx/preview.js';
 import { fxEvents } from '../public/v5/features/edit/capfx/write-ass.js';
 import { clipCues, FRAME, settingsFor } from './caption-looks-fixture.js';
+import { sampleMarkup } from '../public/v5/features/settings/sample.page.js';
+import { lookPrint } from '../public/v5/features/captions/captions.draw.js';
+import { drawnOf } from './caption-looks-frames-helpers.js';
 
 const PKG = { scenes: [{ narration: 'Aaj hum dekhenge.', beats: [{ word: 'paise' }] }] };
 const words = (text) => text.split(/\s+/);
@@ -122,4 +125,26 @@ test('the still pictures of the panel: each look is drawn at rest, with its own 
   assert.match(of('slide'), /<path[^>]*fill="#FFD23F"/);
   assert.doesNotMatch(of('pop'), /<path/);
   assert.match(of('pop'), /#FFD23F/, 'the word the script puts on screen');
+});
+
+test('the small pictures of Settings and of the caption panel set the three looks in the same letter size, inside their frame', () => {
+  const letters = (markup) => [...new Set([...markup.matchAll(/font-size="([\d.]+)"/g)].map((m) => Number(m[1])))];
+  const inside = (markup, where) => {
+    const [x, y, w, h] = markup.match(/viewBox="([^"]+)"/)[1].split(' ').map(Number);
+    const words = drawnOf(markup).words;
+    assert.ok(words.length, `${where}: no words`);
+    for (const { text, box } of words) assert.ok(box.left >= x && box.right <= x + w && box.top >= y && box.bottom <= y + h, `${where}: "${text}" is cut off`);
+  };
+  for (const fontSize of [61, 76, 91]) {
+    const seen = Object.keys(LOOKS).map((style) => {
+      const captions = { ...settingsFor(style, { fontSize }).production.captions, maxWordsPerChunk: 4 };
+      const settings = { ...settingsFor(style), production: { ...settingsFor(style).production, captions } };
+      const panel = String(sampleMarkup(captions));
+      const print = String(lookPrint({ picture: null, caption: { lines: [['Phone', 'mein'], ['extraordinary', '₹500']], x: 501, bottom: 1450, size: fontSize }, look: captionStyle({}, settings) }));
+      inside(panel, `${style} ${fontSize} Settings`);
+      inside(print, `${style} ${fontSize} caption panel`);
+      return [letters(panel).join(), letters(print).join()];
+    });
+    assert.deepEqual(seen, [seen[0], seen[0], seen[0]], `at ${fontSize}: ${JSON.stringify(seen)}`);
+  }
 });

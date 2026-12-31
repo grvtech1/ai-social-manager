@@ -10,6 +10,7 @@ import { ffmpegVersion } from '../src/media/ffmpeg.js';
 import { captionStyle } from '../public/v5/features/edit/cap.model.js';
 import { captionSpot } from '../public/v5/features/edit/cap.sample.js';
 import { LOOKS } from '../public/v5/features/edit/capfx/index.js';
+import { importantOf } from '../public/v5/features/edit/capfx/important.js';
 import { breakWidth } from '../public/v5/features/edit/capfx/layout.js';
 import { lookTrack } from '../public/v5/features/edit/capfx/preview.js';
 import { fxSvg } from '../public/v5/features/edit/capfx/write-svg.js';
@@ -66,3 +67,62 @@ for (const style of Object.keys(LOOKS)) {
     }
   });
 }
+
+/** How many pixels of this colour stand in the box. */
+function inkCount(frame, hex, { left, top, right, bottom }) {
+  const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  let count = 0;
+  for (let y = Math.floor(top); y < Math.ceil(bottom); y += 1) {
+    for (let x = Math.floor(left); x < Math.ceil(right); x += 1) {
+      const i = (y * 1080 + x) * 3;
+      count += Math.abs(frame[i] - rgb[0]) + Math.abs(frame[i + 1] - rgb[1]) + Math.abs(frame[i + 2] - rgb[2]) <= 40 ? 1 : 0;
+    }
+  }
+  return count;
+}
+
+test('pop: while a word springs no other word moves or loses a pixel, on its line or the other, and it comes to rest where it stood', { skip: !ffmpegVersion() && 'no FFmpeg' }, async (t) => {
+  const text = 'Ye extraordinary ₹2,00,000 offer'; // two lines at every size, a long word over an amount
+  const important = importantOf({ scenes: [{ narration: 'x', beats: [{ word: 'extraordinary' }, { word: '₹2,00,000' }] }] });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'looks-pop-'));
+  try {
+    let checked = 0;
+    for (const fontSize of [61, 76, 91]) {
+      const settings = settingsFor('pop', { fontSize });
+      const cue = { start: 0, end: 4, text, wordTimes: words(text).map((_, i) => ({ start: 0.2 + i * 0.5, end: 0.2 + (i + 1) * 0.5 })) };
+      const { ass, issues } = buildAss([cue], { settings, frame: FRAME, important });
+      assert.deepEqual(issues.filter((i) => i.severity !== 'warn'), []);
+      const look = captionStyle(PKG, settings);
+      const track = lookTrack(onPage([cue]), { look: { ...look, important }, spot: captionSpot(PKG, settings), measure: breakWidth });
+      const places = drawnOf(String(fxSvg(track.frame(0, 0.1).frame, 'rest'))).words;
+      assert.equal(places.length, 4);
+      const popped = [1, 2]; // the long word and the amount
+      const said = popped.map((n) => cue.wordTimes[n].start);
+      const moment = (s) => Math.round(s * 30);
+      const frames = await burnedFrames(dir, ass, [moment(0.1), ...said.flatMap((s) => [moment(s + 0.08), moment(s + 0.4)])]);
+      const rest = frames.get(moment(0.1));
+      for (const [k, n] of popped.entries()) {
+        const peak = frames.get(moment(said[k] + 0.08));
+        const settled = frames.get(moment(said[k] + 0.4));
+        for (const [m, word] of places.entries()) {
+          if (popped.includes(m)) continue;
+          const region = { left: word.box.left - 2, top: word.box.top - 2, right: word.box.right + 2, bottom: word.box.bottom + 2 };
+          const [before, now] = [inkCount(rest, word.fill, region), inkCount(peak, word.fill, region)];
+          assert.ok(before > 200, `${fontSize}: "${word.text}" is not where the player draws it`);
+          assert.ok(now >= before * 0.995, `${fontSize}: "${word.text}" loses ${before - now} of ${before} pixels while word ${n} springs`);
+          assert.deepEqual(inkBox(peak, word.fill, region), inkBox(rest, word.fill, region), `${fontSize}: "${word.text}" moves`);
+          checked += 1;
+        }
+        const own = places[n].box;
+        const region = { left: own.left - 6, top: own.top - 6, right: own.right + 6, bottom: own.bottom + 6 };
+        const [stood, stands] = [inkBox(rest, places[n].fill, region), inkBox(settled, look.colours.active, region)];
+        assert.ok(stands && apart(stood, stands) <= 2, `${fontSize}: the popped word jumps, ${JSON.stringify(stood)} to ${JSON.stringify(stands)}`);
+        const grown = inkBox(peak, look.colours.active, { left: own.left - 40, top: own.top - 30, right: own.right + 40, bottom: own.bottom + 30 });
+        assert.ok(grown.right - grown.left > (stands.right - stands.left) * 1.04, `${fontSize}: it does grow, ${grown.right - grown.left} against ${stands.right - stands.left}`);
+      }
+    }
+    t.diagnostic(`${checked} words stood still and whole beside a springing one`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
