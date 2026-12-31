@@ -54,6 +54,25 @@ test('it comes back by itself the moment anything happens to it', () => {
   assert.ok(at(db, still));
 });
 
+test('a saved change in Edit and a job that failed after the press count as something happening', () => {
+  const db = freshDb('aside-edit');
+  db.run('PRAGMA foreign_keys = OFF'); // the versions of these made-up pieces have no rows of their own
+  const draft = (id, when, cursor = 1) => db.run("INSERT INTO edit_drafts (content_id, base_version_id, rev, project_json, base_json, commands_json, cursor, updated_at) VALUES (?, 'v1', 1, '{}', '{}', '[]', ?, ?)", id, cursor, when);
+  const failedJob = (id, when) => db.run("INSERT INTO jobs (id, type, status, payload_json, run_after, created_at, updated_at) VALUES (?, 'content.script', 'failed', ?, ?, ?, ?)", newId('job'), JSON.stringify({ contentId: id }), when, when, when);
+  const [edited, stopped, before, working, undone] = [piece(db), piece(db), piece(db), piece(db), piece(db)];
+  failedJob(before, LONG_AGO);
+  setAside(db, [edited, stopped, before]);
+  draft(edited, '2099-01-01T00:00:00.000Z');
+  failedJob(stopped, '2099-01-01T00:00:00.000Z');
+  assert.equal(at(db, edited), null);
+  assert.equal(at(db, stopped), null);
+  assert.ok(at(db, before), 'a job that had failed before his press does not bring it back');
+  draft(working, '2026-12-30T10:00:00.000Z');
+  draft(undone, '2026-12-30T10:00:00.000Z', 0);
+  assert.equal(of(db, working).old, false, 'edited yesterday');
+  assert.equal(of(db, undone).old, true, 'every change undone: nothing saved');
+});
+
 test('refused, all or none: a running job, a posted or a published piece, an unknown id, an empty list', () => {
   const db = freshDb('aside-no');
   const [fine, busy, out, posted] = [piece(db), piece(db), piece(db, { state: 'published' }), piece(db, { state: 'approved' })];

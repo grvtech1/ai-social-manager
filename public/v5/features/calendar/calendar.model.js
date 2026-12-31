@@ -65,14 +65,14 @@ export function dayName(day) {
 }
 
 /**
- * buildWeek({ videos, plans, now, tz, time, start, readyId }) -> { start, end, range, isThisWeek, days }.
+ * buildWeek({ videos, aside, plans, now, tz, time, start, readyId }) -> { start, end, range, isThisWeek, days }.
  * Each day is a Home strip day plus: plans (the plan slots of the day, open ones first), name (what a screen reader hears), scheduleId (the
  * ready video a free day offers, or '').
  */
-export function buildWeek({ videos = [], plans = [], now, tz, time = '', start, readyId = '' }) {
+export function buildWeek({ videos = [], aside = [], plans = [], now, tz, time = '', start, readyId = '' }) {
   const strip = buildStrip({ videos, now, tz, time, from: start, days: DAYS });
   const shown = new Set(strip.flatMap((d) => d.entries.map((e) => e.id)));
-  const items = planItems(plans, videos, shown);
+  const items = planItems(plans, [...videos, ...aside], shown); // a planned video he set aside is opened, not "being made"
   const today = todayIn(now, tz);
   const lastDay = addDays(today, DAYS_ON_CALENDAR - 1); // the last day Post takes
   const days = strip.map((d) => {

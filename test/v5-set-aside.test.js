@@ -7,6 +7,7 @@ import { createAppData } from '../public/v2/core/store.js';
 import { videosPage } from '../public/v5/features/videos/videos.model.js';
 import { pageView } from '../public/v5/features/videos/videos.view.js';
 import { QUESTIONS } from '../public/v5/core/press-guard.js';
+import { buildWeek } from '../public/v5/features/calendar/calendar.model.js';
 
 const aside = (over = {}) => ({ at: null, canSetAside: true, old: false, planned: null, ready: false, recording: false, ...over });
 const item = (id, over = {}) => ({ id, title: `Made-up ${id}`, state: 'scripted', current_version_id: 'v1', updated_at: '2026-10-01T10:00:00.000Z', aside: aside(), ...over });
@@ -72,6 +73,12 @@ test('the app\'s shared data keeps what is set aside out of the videos, and keep
   const { snapshot } = data.store.get();
   assert.deepEqual(snapshot.videos.map((v) => v.id), ['old', 'noted', 'busy', 'out']);
   assert.deepEqual(snapshot.aside.map((v) => v.id), ['gone']);
+});
+
+test('a planned day whose video is set aside opens the video, and does not say it is being made', () => {
+  const plans = [{ id: 's1', date: '2026-12-03', slot_index: 1, title: 'Made up', status: 'in_production', content_id: 'gone' }];
+  const week = buildWeek({ videos: [], aside: buildVideos({ items: AWAY }), plans, now: Date.parse('2026-12-01T05:00:00Z'), tz: 'Asia/Kolkata', time: '19:00', start: '2026-12-01' });
+  assert.equal(week.days.find((d) => d.date === '2026-12-03').plans[0].next.kind, 'open');
 });
 
 test('a script that was not written says why on its row, with "Try again"; not while it is being written again', () => {
