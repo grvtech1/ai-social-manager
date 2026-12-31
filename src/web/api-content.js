@@ -7,6 +7,7 @@ import { removeScreenDerivatives } from '../media/screen-analyze.js';
 import { paths } from '../config.js';
 import { readJson, ok, streamToFile, mediaUrl, sniffMedia as sniff } from './http.js';
 import { listExtras } from './content-list.js';
+import { bringBack, setAside, withAside } from '../content/set-aside.js';
 import { checkScriptQuality } from '../qc/script-quality.js';
 import { scriptHookVerdicts } from '../qc/hook-gate.js';
 import { buildShotSheet } from '../content/shot-sheet.js';
@@ -312,7 +313,9 @@ export function registerContent(router, ctx) {
   // ---- content / studio ----
   router.get('/api/content', (req, res, p, url) => {
     // Each row with its picture, render time and topic (the v2 Videos list shows the real cover): src/web/content-list.js.
-    const items = listExtras(db, listContent(db, { state: url.searchParams.get('state') || null }), paths.data);
+    const state = url.searchParams.get('state') || null;
+    const rows = listContent(db, { state });
+    const items = listExtras(db, state ? rows : withAside(db, rows), paths.data); // what he set aside stays listed, to bring back
     // AI Edit at work on a video right now: its row says "AI Edit: transcribing". One query for the whole list; a
     // running step wins over a queued one.
     const steps = new Map();
@@ -321,6 +324,9 @@ export function registerContent(router, ctx) {
     }
     ok(res, items.map((c) => (steps.has(c.id) ? { ...c, aie_step: steps.get(c.id) } : c)));
   });
+  // Set aside / bring back: his press only; nothing about the videos themselves changes (src/content/set-aside.js).
+  router.post('/api/set-aside', async (req, res) => ok(res, setAside(db, (await readJson(req)).ids)));
+  router.post('/api/bring-back', async (req, res) => ok(res, bringBack(db, (await readJson(req)).ids)));
   // What leaves this laptop when a take is saved for this video (the Record screen says it before he presses Use this take). Read only.
   router.get('/api/content/:id/record-truth', async (req, res, { id }) => {
     getItem(db, id);

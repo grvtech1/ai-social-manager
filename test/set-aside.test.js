@@ -1,0 +1,123 @@
+// "Set aside" (31 Dec): unfinished work leaves Home and Videos on his press only, nothing about it changes, one press or
+// any new activity brings it back. Made-up titles; no ffmpeg, no browser.
+import './helpers.js';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { freshDb, settingsFor } from './helpers.js';
+import { createContentItem } from '../src/content/store.js';
+import { newId, nowIso } from '../src/core/util.js';
+import { createRouter, fail, send } from '../src/web/http.js';
+import { registerContent } from '../src/web/api-content.js';
+import { asideOf, setAside, bringBack } from '../src/content/set-aside.js';
+
+const LONG_AGO = '2026-10-01T10:00:00.000Z';
+const NOW = new Date('2026-12-31T10:00:00.000Z');
+
+function piece(db, { state = 'scripted', at = LONG_AGO, scheduledAt = null, version = 'v1' } = {}) {
+  const item = createContentItem(db, { title: 'Made-up piece', series: 'ai-in-30', pillar: 'tutorial', state });
+  db.run('UPDATE content_items SET state = ?, current_version_id = ?, scheduled_at = ?, created_at = ?, updated_at = ? WHERE id = ?', state, version, scheduledAt, at, at, item.id);
+  return item.id;
+}
+const rowOf = (db, id) => db.get('SELECT * FROM content_items WHERE id = ?', id);
+const listed = (db) => db.all("SELECT * FROM content_items WHERE state != 'cancelled'");
+const of = (db, id) => asideOf(db, listed(db), NOW).get(id);
+const file = (db, contentId, kind, at = nowIso()) => db.run("INSERT INTO assets (id, kind, path, origin, usage_rights, content_id, created_at) VALUES (?, ?, 'x', 'user_upload', 'owned', ?, ?)", newId('ast'), kind, contentId, at);
+const job = (db, contentId, status) => db.run("INSERT INTO jobs (id, type, status, payload_json, run_after, created_at, updated_at) VALUES (?, 'content.render', ?, ?, ?, ?, ?)", newId('job'), status, JSON.stringify({ contentId }), nowIso(), nowIso(), nowIso());
+
+test('set aside and brought back: the piece itself is never changed', () => {
+  const db = freshDb('aside');
+  const id = piece(db, { scheduledAt: '2026-10-05T09:00:00.000Z' });
+  file(db, id, 'take_video', LONG_AGO);
+  const before = rowOf(db, id);
+  assert.equal(of(db, id).setAsideAt, null, 'nothing is aside without his press');
+  setAside(db, [id]);
+  assert.ok(of(db, id).setAsideAt);
+  assert.deepEqual(rowOf(db, id), before);
+  bringBack(db, [id]);
+  assert.equal(of(db, id).setAsideAt, null);
+  assert.deepEqual(rowOf(db, id), before);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM assets WHERE content_id = ?', id).n, 1);
+});
+
+test('it comes back by itself the moment anything happens to it', () => {
+  const db = freshDb('aside-back');
+  const [running, edited, moved, recorded, still] = [piece(db), piece(db), piece(db), piece(db), piece(db)];
+  setAside(db, [running, edited, moved, recorded, still]);
+  job(db, running, 'queued');
+  db.run("UPDATE content_items SET current_version_id = 'v2' WHERE id = ?", edited);
+  db.run("UPDATE content_items SET state = 'review_required' WHERE id = ?", moved);
+  file(db, recorded, 'audio_narration', '2099-01-01T00:00:00.000Z');
+  db.run('UPDATE content_items SET updated_at = ? WHERE id = ?', nowIso(), still); // a background touch alone is not activity
+  for (const id of [running, edited, moved, recorded]) assert.equal(of(db, id).setAsideAt, null, id);
+  assert.ok(of(db, still).setAsideAt);
+});
+
+test('refused, all or none: a running job, a posted or a published piece, an unknown id, an empty list', () => {
+  const db = freshDb('aside-no');
+  const [fine, busy, out, posted] = [piece(db), piece(db), piece(db, { state: 'published' }), piece(db, { state: 'approved' })];
+  job(db, busy, 'running');
+  db.run("INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, created_at, updated_at) VALUES ('p1', ?, 'youtube', 'v1', 'a', 'scheduled', 'auto', ?, ?)", posted, nowIso(), nowIso());
+  assert.throws(() => setAside(db, [fine, busy]), (e) => e.code === 'conflict');
+  assert.equal(of(db, fine).setAsideAt, null);
+  assert.throws(() => setAside(db, [out]), (e) => e.code === 'conflict');
+  assert.throws(() => setAside(db, [posted]), (e) => e.code === 'conflict');
+  assert.throws(() => setAside(db, ['cnt_nope']), (e) => e.code === 'not_found');
+  assert.throws(() => setAside(db, []), (e) => e.code === 'validation_failed');
+  assert.equal(of(db, out).loose, null);
+  assert.equal(of(db, posted).loose, null);
+});
+
+test('what stands on a piece is said, and only untouched pieces with nothing ahead are "old"', () => {
+  const db = freshDb('aside-old');
+  const plain = piece(db);
+  const planned = piece(db, { scheduledAt: '2027-01-09T09:00:00.000Z' });
+  const slotted = piece(db);
+  db.run("INSERT INTO calendar_slots (id, date, pillar, title, kind, content_id, created_at, updated_at) VALUES ('s1', '2026-11-03', 'tutorial', 't', 'post', ?, ?, ?)", slotted, LONG_AGO, LONG_AGO);
+  const fresh = piece(db, { at: '2026-12-20T10:00:00.000Z' });
+  const newFile = piece(db);
+  file(db, newFile, 'take_video', '2026-12-29T10:00:00.000Z');
+  const ready = piece(db, { state: 'review_required', version: 'vr' });
+  db.run("INSERT INTO renders (id, content_id, version_id, status, created_at) VALUES ('r1', ?, 'vr', 'succeeded', ?)", ready, LONG_AGO);
+  assert.deepEqual(of(db, plain).loose, { canSetAside: true, old: true, planned: null, ready: false, recording: false });
+  assert.deepEqual(of(db, planned).loose, { canSetAside: true, old: false, planned: '2027-01-09', ready: false, recording: false });
+  assert.deepEqual([of(db, slotted).loose.old, of(db, slotted).loose.planned], [true, '2026-11-03']);
+  assert.equal(of(db, fresh).loose.old, false);
+  assert.deepEqual([of(db, newFile).loose.old, of(db, newFile).loose.recording], [false, true]);
+  assert.equal(of(db, ready).loose.ready, true);
+});
+
+// ── the routes ───────────────────────────────────────────────────────────────
+async function serve(t, db, settings) {
+  const router = createRouter();
+  registerContent(router, { db, getSettings: () => settings, secrets: null });
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      const match = router.match(req.method, url.pathname);
+      if (match) return await match.handler(req, res, match.params, url);
+      return send(res, 404, 'not found');
+    } catch (err) { fail(res, err); }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
+  return async (method, p, body) => {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}${p}`, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const json = await res.json();
+    return { status: res.status, data: json.data };
+  };
+}
+
+test('the routes: his press sets aside and brings back; the list says which; an aside piece is listed beyond the row limit', async (t) => {
+  const db = freshDb('aside-api');
+  const call = await serve(t, db, settingsFor(db));
+  const old = piece(db);
+  for (let i = 0; i < 200; i += 1) piece(db, { at: '2026-12-30T10:00:00.000Z' });
+  assert.equal((await call('POST', '/api/set-aside', { ids: [old] })).status, 200);
+  const list = (await call('GET', '/api/content')).data;
+  const found = list.find((v) => v.id === old);
+  assert.ok(found?.setAsideAt, 'still there to bring back');
+  assert.equal(list.length, 201);
+  assert.equal((await call('POST', '/api/bring-back', { ids: [old] })).status, 200);
+  assert.equal((await call('GET', '/api/content')).data.some((v) => v.id === old), false, 'back in its own place, past the limit');
+});

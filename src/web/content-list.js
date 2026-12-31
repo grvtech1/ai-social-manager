@@ -13,6 +13,7 @@ import { filesMissing } from '../content/files-missing.js';
 import { hearings } from '../content/hears.js';
 import { getSettings } from '../core/settings.js';
 import { parseJson } from '../core/util.js';
+import { asideOf } from '../content/set-aside.js';
 
 const marks = (n) => Array.from({ length: n }, () => '?').join(',');
 
@@ -105,10 +106,11 @@ export function listExtras(db, items, dataDir) {
   const waiting = plansWaiting(db, unique((i) => (i.state === 'scripted' ? i.current_version_id : null)));
   const his = items.filter((i) => editable.get(i.current_version_id) && !LOCKED.has(i.state)).map((i) => i.id);
   const [missing, heard] = [filesMissing(db, his), hearings(db, his)];
+  const aside = asideOf(db, items);
   const covers = new Map(items.map((i) => [i.id, coverOf(renders.get(i.current_version_id), dataDir)]));
   const stills = takeStills(db, items.filter((i) => !covers.get(i.id)).map((i) => i.id));
   return items.map((i) => {
     const render = renders.get(i.current_version_id) ?? null;
-    return { ...i, coverUrl: covers.get(i.id), frameUrl: stills.get(i.id) ?? null, renderedAt: render?.created_at ?? null, topic: topics.get(i.topic_id) ?? null, approvalId: approvals.get(i.id) ?? null, editable: editable.has(i.current_version_id), fromRecording: editable.get(i.current_version_id) === true, cloudRender: cloud.get(i.id) ?? null, planWaits: waiting.has(i.current_version_id), editWaits: edits.has(i.id), soundWaits: edits.get(i.id) === 'sound', noWords: missing.get(i.id) ?? null, hears: heard.get(i.id)?.hears ?? null, hearsBeside: heard.get(i.id)?.beside ?? null };
+    return { ...i, ...aside.get(i.id), coverUrl: covers.get(i.id), frameUrl: stills.get(i.id) ?? null, renderedAt: render?.created_at ?? null, topic: topics.get(i.topic_id) ?? null, approvalId: approvals.get(i.id) ?? null, editable: editable.has(i.current_version_id), fromRecording: editable.get(i.current_version_id) === true, cloudRender: cloud.get(i.id) ?? null, planWaits: waiting.has(i.current_version_id), editWaits: edits.has(i.id), soundWaits: edits.get(i.id) === 'sound', noWords: missing.get(i.id) ?? null, hears: heard.get(i.id)?.hears ?? null, hearsBeside: heard.get(i.id)?.beside ?? null };
   });
 }
