@@ -9,12 +9,7 @@
 
 import { createHash } from 'node:crypto';
 import { importDefSchema } from './import-def-schema.js';
-
-// Standard notes that make_import.py appends (must stay in sync with the Python).
-const STANDARD_VOICE_NOTE =
-  'The narration is an AI clone of your own voice (IndicF5, free Kaggle T4); "AI VOICE" is on screen for the first 4 s and in the end credits.';
-const MUSIC_NOTE =
-  'Music and every sound effect were synthesised in code: no samples, no third-party audio.';
+import { soundOf, voiceAsset } from './import-facts.js';
 
 /**
  * Assign each caption word to the clip whose time range it falls into.
@@ -153,6 +148,7 @@ export function buildImportSpec({ def, evidenceIds, tl, videoPath, videoSha256, 
       );
     }
   }
+  const sound = soundOf(defParsed);
   const disclosures = {
     syntheticVoice: true,
     aiGeneratedVisuals: false,
@@ -164,9 +160,9 @@ export function buildImportSpec({ def, evidenceIds, tl, videoPath, videoSha256, 
     stockFootage: defParsed.STOCK,
     sponsorship: null,
     notes: [
-      defParsed.VOICE_NOTE ?? STANDARD_VOICE_NOTE,
+      defParsed.VOICE_NOTE,
       ...(defParsed.DISCLOSURE_NOTES ?? []),
-      MUSIC_NOTE,
+      sound.note,
     ],
     ...flags,
   };
@@ -210,28 +206,9 @@ export function buildImportSpec({ def, evidenceIds, tl, videoPath, videoSha256, 
 
   // Assets list
   const assets = [
-    {
-      kind: 'tts_voice',
-      name: defParsed.VOICE_ASSET_NAME ?? 'AI clone of your voice (IndicF5, from your 11 s reference)',
-      origin: 'generated',
-      license: defParsed.VOICE_LICENSE ?? 'Your voice, cloned with your consent; IndicF5 MIT',
-      usage_rights: 'owned',
-      voice_consent: true,
-    },
+    voiceAsset(defParsed),
     ...(defParsed.FOOTAGE ?? []),
-    {
-      kind: 'music',
-      name: 'Original score (synthesised in code)',
-      origin: 'generated',
-      usage_rights: 'owned',
-      platforms: ['youtube', 'instagram', 'facebook'],
-    },
-    {
-      kind: 'sfx',
-      name: 'Sound effects synthesised in code (no samples)',
-      origin: 'generated',
-      usage_rights: 'owned',
-    },
+    ...sound.assets,
     {
       kind: 'font',
       name: (defParsed.FONTS ?? ['Inter + Roboto Mono', 'OFL-1.1'])[0],
@@ -253,7 +230,7 @@ export function buildImportSpec({ def, evidenceIds, tl, videoPath, videoSha256, 
     video: videoPath,
     srt: null,
     coverAt,
-    ttsProvider: defParsed.TTS_PROVIDER ?? 'indicf5-clone',
+    ttsProvider: defParsed.TTS_PROVIDER,
     timeline,
     captionCues: tl.caps.length,
     timingNote: defParsed.TIMING_NOTE ?? (

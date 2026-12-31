@@ -2,6 +2,7 @@
 // Every check here mirrors import_packer.py validate_def() and the app's package-schema.js.
 // If a constant changes in package-schema.js, update import_packer.py's SchemaConstantsTest too.
 import { z } from 'zod';
+import { VOICE_RIGHTS, soundIssue, voiceIssues } from './import-facts.js';
 
 // --- Schema constants (mirrored from import_packer.py and package-schema.js) ---
 export const MAX_SCENES = 10;        // package-schema.js scenes max(10)
@@ -182,7 +183,7 @@ export const importDefSchema = z.object({
   YT_TAGS: z.array(z.string()),
   DISCLOSURE_FLAGS: z.record(z.boolean()).optional().default({}),
   DISCLOSURE_NOTES: z.array(str(MAX_DISCLOSURE_NOTE)).optional().default([]),
-  VOICE_NOTE: optStr(MAX_DISCLOSURE_NOTE),
+  VOICE_NOTE: str(MAX_DISCLOSURE_NOTE),
   STOCK: str(300),
   FOOTAGE: z.array(footageAssetSchema).optional().default([]),
   PAGES: z.array(z.tuple([z.string(), z.string().url(), z.string()])).optional().default([]),
@@ -190,12 +191,21 @@ export const importDefSchema = z.object({
   TIME_SENSITIVE: z.boolean().optional().default(true),
   TIMING_NOTE: optStr(400),
   HOW: str(500),
-  TTS_PROVIDER: optStr(60),
-  VOICE_ASSET_NAME: optStr(300),
-  VOICE_LICENSE: optStr(200),
+  TTS_PROVIDER: str(60),
+  VOICE_SOURCE: z.enum(Object.keys(VOICE_RIGHTS)),
+  VOICE_CONSENT: z.boolean().optional(),
+  VOICE_ASSET_NAME: str(300),
+  VOICE_LICENSE: str(200),
+  MUSIC: z.unknown().optional(),
+  SFX: z.unknown().optional(),
   CONTENT_ID: z.string().regex(/^cnt_[a-z0-9]+$/).optional(),
   PAGE_ASSETS: z.array(z.string().regex(/^ast_[a-z0-9]+$/)).optional(),
 }).superRefine((d, ctx) => {
+  for (const { field, message } of voiceIssues(d)) ctx.addIssue({ code: 'custom', path: [field], message });
+  for (const field of ['MUSIC', 'SFX']) {
+    const message = soundIssue(d[field], field);
+    if (message) ctx.addIssue({ code: 'custom', path: [field], message });
+  }
   // IG hashtag cross-checks
   for (const issue of checkIgHashtags(d.IG_HASHTAGS, d.IG_CAPTION)) {
     ctx.addIssue({ code: 'custom', path: ['IG_HASHTAGS'], message: issue });
