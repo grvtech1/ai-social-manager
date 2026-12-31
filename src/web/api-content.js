@@ -29,7 +29,7 @@ import { insideDir } from '../core/safe-paths.js';
 import { getAccount } from '../publishing/oauth.js';
 import { qcAfterPrivacyTick } from '../qc/run.js';
 import { lookedAt } from '../qc/looked.js';
-import { foldOf, usualWarnings } from '../qc/usual.js';
+import { foldOf, usualStill, usualWarnings } from '../qc/usual.js';
 import { numbersDue } from '../analytics/manual-numbers.js';
 import { isWorking } from '../content/working.js';
 import { makeVideo } from '../content/make-video.js';
@@ -394,7 +394,7 @@ export function registerContent(router, ctx) {
     // The report still stops on screens he has since ticked (in another video): check it again, once per report.
     if (screenFail && !screens.length && detail.item.state === 'review_required') enqueue(db, { type: 'content.qc', payload: { contentId: id }, idempotencyKey: `qc:looked:${detail.qc.id}`, maxAttempts: 2 });
     // What the Check screen shows first, and which warnings it folds into one line (src/qc/usual.js).
-    const qcFold = detail.qc ? foldOf(detail.qc.checks, usualWarnings(db, id)) : null;
+    const qcFold = detail.qc ? foldOf(detail.qc.checks, usualWarnings(db, id), usualStill(db, id)) : null;
     ok(res, { ...(req.viaPhone ? withoutDiskPaths(detail) : detail), estimate, unfinished, next, working: isWorking(db, id), workflow, recordingNeeded, reviewRequired, qcOverridable, overrideCounts, qcAccept, qcFold, privacyPending, sourceChecks: sourceChecks(db, detail.version?.package), dmOffer: dmOfferOf(db, id), making: makingOf(db, settings, id, { clock }), editWaits: waitingEdit(db, id), news: versionNews(db, id, detail.version), noWords: isRecordingOrigin(detail.version?.package) ? filesMissing(db, [id]).get(id) ?? null : null });
   });
   // The + keeps idx_jobs_created (v39) out: walking it to find one video's jobs is slower than reading the table (30 ms, not 15).

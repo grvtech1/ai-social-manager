@@ -17,7 +17,7 @@ import { durationCheck } from '../src/qc/checks.js';
 import { privacyGroups } from '../src/qc/privacy-confirm.js';
 import { withCurrentPrivacy, qcAfterPrivacyTick } from '../src/qc/run.js';
 import { lookedAt } from '../src/qc/looked.js';
-import { usualWarnings, foldOf, postedLengths, CARE, FOLDABLE } from '../src/qc/usual.js';
+import { usualWarnings, usualStill, foldOf, postedLengths, CARE, FOLDABLE } from '../src/qc/usual.js';
 import { CHECK_CLASSES } from '../src/qc/check-classes.js';
 import { createRouter, fail, send } from '../src/web/http.js';
 import { registerContent } from '../src/web/api-content.js';
@@ -114,14 +114,14 @@ test('a tick also re-checks a video in review that shows the same file under ano
   assert.equal(db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'content.qc'").n, 1);
 });
 
-test('lookedAt: a recording\'s tick carries to another upload only while private details are blurred', () => {
+test('lookedAt: a screen recording\'s tick never carries to another upload, which can go out as the bare original', () => {
   const db = freshDb('looked-rec');
-  asset(db, { sha: 'rrr', kind: 'screen_recording', checked: true });
+  const first = asset(db, { sha: 'rrr', kind: 'screen_recording', checked: true });
   const twin = asset(db, { sha: 'rrr', kind: 'screen_recording' });
-  assert.equal(lookedAt(db, row(db, twin)), true);
-  const { production } = settingsFor(db);
-  settingsFor(db, { production: { ...production, screenTutorial: { ...production.screenTutorial, privacyBlur: false } } });
-  assert.equal(lookedAt(db, row(db, twin)), false, 'with blur off the other upload would go out bare');
+  assert.equal(lookedAt(db, row(db, first)), true, 'the file he ticked stays ticked');
+  assert.equal(lookedAt(db, row(db, twin)), false);
+  asset(db, { sha: 'sss', kind: 'screenshot', checked: true });
+  assert.equal(lookedAt(db, row(db, asset(db, { sha: 'sss', kind: 'screenshot' }))), true, 'a picture carries');
 });
 
 test('his screen confirmation is remembered for a screenshot, not for a recording or a captured page', async () => {
@@ -164,7 +164,7 @@ test('foldOf: usual warnings are small notes; a fail, a tick of his own, rights,
   const checks = [c('privacy.media', 'fail'), c('creator.visuals', 'manual'), c('privacy.screen_scan'), c('assets.rights'), c('facebook.version'), c('claims.attribution'), c('writing.human'), c('hook.rehook'), c('video.duration'), c('title.keyword', 'pass')];
   const fold = foldOf(checks, new Set(checks.map((x) => x.id).filter((id) => id !== 'hook.rehook')));
   assert.deepEqual(fold.care, ['privacy.screen_scan', 'assets.rights', 'facebook.version']);
-  assert.deepEqual(fold.small, ['writing.human', 'video.duration']);
+  assert.deepEqual(fold.small, ['writing.human']);
 });
 
 test('foldOf: with nothing approved yet, every warning is new', () => {
@@ -175,6 +175,50 @@ test('foldOf: only a habit of how videos are made can fold; this video\'s words,
   const ids = ['facts.page', 'captions.match', 'recording.unheard', 'content.repeat_story', 'pages.highlights', 'language.hype', 'audio.silence', 'critic.word_ends', 'a.new_check'];
   assert.deepEqual(foldOf(ids.map((id) => ({ id, status: 'warn' })), new Set(ids)), { care: [], small: [] });
   for (const id of FOLDABLE) assert.ok(Object.hasOwn(CHECK_CLASSES, id) && !CARE.includes(id), id);
+});
+
+// ── the same id, a habit today and a fault tomorrow ──
+const warn = (id, more = {}) => ({ id, status: 'warn', ...more });
+const foldsOne = (check, still) => foldOf([check], new Set([check.id]), still).small.length === 1;
+
+test('quality numbers fold only when what missed is a habit: never black frames or a frozen stretch', () => {
+  const numbers = (misses) => warn('quality.numbers', { metrics: Object.fromEntries(['motion.mean', 'motion.still_run', 'video.black_frames', 'audio.true_peak', 'hook.first_change'].map((id) => [id, misses.includes(id) ? 'warn' : 'pass'])) });
+  assert.equal(foldsOne(numbers(['motion.mean', 'audio.true_peak', 'hook.first_change'])), true);
+  assert.equal(foldsOne(numbers(['motion.mean', 'video.black_frames'])), false, '12 s of black is not a small note');
+  assert.equal(foldsOne(numbers(['motion.still_run'])), false, 'nor a 40 s freeze');
+  assert.equal(foldsOne(warn('quality.numbers')), false, 'a report that does not say what missed');
+});
+
+test('loudness is always shown: it warns only 2.5 LU or more from -14, five times what the finaliser leaves', () => {
+  assert.equal(foldsOne(warn('audio.loudness')), false);
+});
+
+test('a still picture folds only when it is no longer than in the videos he last approved', () => {
+  const stretch = (s, first = null) => warn('critic.static_stretch', { detail: `longest static stretch ${s} s (0.00 s to ${s} s)${first ? `; first new visual at ${first} s` : ''}.` });
+  const usual = { longest: 20, first: 6 };
+  assert.equal(foldsOne(stretch('17.12'), usual), true);
+  assert.equal(foldsOne(stretch('17.12', '5.00'), usual), true);
+  assert.equal(foldsOne(stretch('90.00'), usual), false, 'the same id, a fault this time');
+  assert.equal(foldsOne(stretch('17.12', '12.00'), usual), false, 'a later first new picture');
+  assert.equal(foldsOne(stretch('5.00')), false, 'nothing to compare with');
+  assert.equal(foldsOne(warn('critic.static_stretch', { detail: 'something else' }), usual), false);
+
+  const db = freshDb('usual-still');
+  db.run('PRAGMA foreign_keys = OFF');
+  for (const [i, detail] of [[1, stretch('12.00', '6.00').detail], [2, stretch('20.50').detail]]) {
+    db.run("INSERT INTO approvals (id, content_id, version_id, render_id, content_hash, decision, reviewer, acknowledged_json, created_at) VALUES (?, ?, 'v', ?, 'h', 'approved', 'owner', '[]', ?)", `a${i}`, `c${i}`, `r${i}`, day(i + 1));
+    db.run("INSERT INTO qc_reports (id, content_id, version_id, render_id, result, checks_json, created_at) VALUES (?, ?, 'v', ?, 'warn', ?, ?)", `q${i}`, `c${i}`, `r${i}`, JSON.stringify([{ id: 'critic.static_stretch', status: 'warn', detail }]), day(i));
+  }
+  assert.deepEqual(usualStill(db, 'this'), { longest: 20.5, first: 6 });
+});
+
+test('an empty frame after a cut is never folded with the usual cross-fades', () => {
+  assert.equal(foldsOne(warn('critic.transitions', { detail: 'Two pictures see-through at once (a double exposure): 1.00 s to 1.20 s.' })), true);
+  assert.equal(foldsOne(warn('critic.transitions', { detail: 'An empty frame right after a cut: at 3.00 s.' })), false);
+});
+
+test('the length note and the recording\'s light and sound are about this video, so they are shown', () => {
+  for (const id of ['video.duration', 'recording.quality']) assert.equal(foldsOne(warn(id)), false, id);
 });
 
 // ── GET /api/content/:id ─────────────────────────────────────────────────────
