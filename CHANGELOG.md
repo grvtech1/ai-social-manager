@@ -5,6 +5,12 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 31 Dec: AI failures say why, research that read nothing tries again, the laptop stays awake
+
+- **Why an AI call failed** is now kept: busy, over the per-minute or daily limit, too slow, no connection, an unusable answer, refused, or a key or account problem, with the error number. No prompt, answer or key is stored. The AI settings show one line per service for the last 7 days, such as "Gemini: 12 busy, 5 over the daily limit in 7 days". Older failures are counted as having no reason stored.
+- **Research that could read none of its sources** no longer counts as done. It waits three minutes and tries again, up to 20 more times, then stops as failed and says what to do. A run that read some sources is as before.
+- **The laptop stays awake** while a post is being sent or a video is made or heard, and may sleep again right after, also if the app stops or crashes. Nothing is installed and no power setting is changed. Closing the lid or pressing the power button still puts it to sleep. If it cannot be kept awake, the job goes on and the log says so.
+
 ## 31 Dec: three moving caption looks
 
 - **Paper strip**: each line stands on its own torn strip of paper, a little tilted, and a marker runs under the words as you say them. **A new video starts with it.** Videos and drafts you already have keep their captions exactly as they were. If you have chosen a caption look in your settings, that one is used.
