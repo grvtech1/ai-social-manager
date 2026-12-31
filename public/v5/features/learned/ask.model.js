@@ -1,7 +1,7 @@
 // What the app learned, "Ask your own videos": the answer of /api/learning/questions turned into what the page says. Pure.
 import { LEARN as L } from '../../strings/en.learned.js';
 import { fill } from './age.js';
-import { sideName } from './tries.model.js';
+import { excludedText, sideName } from './tries.model.js';
 
 const A = L.ask;
 const T = L.tries;
@@ -28,7 +28,7 @@ function platform(p) {
       seconds: Number.isFinite(a.seconds) ? fill(A.seconds, { n: Math.round(a.seconds) }) : '', leads: p.leader === a.variant,
     })),
     sure: sure(p),
-    without: !p.without ? '' : p.without === 1 ? A.withoutOne : fill(A.without, { n: p.without }),
+    without: [!p.without ? '' : p.without === 1 ? A.withoutOne : fill(A.without, { n: p.without }), excludedText(p.excluded)].filter(Boolean).join(' '),
   };
 }
 

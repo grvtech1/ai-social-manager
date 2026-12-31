@@ -2,6 +2,7 @@
 // A video counts once. A group under 5 videos has no usual value: it says it is too small. Nothing here says what to do.
 import { median } from '../../../v2/features/stats/charts.js';
 import { measured, METRICS, metricsFor, MIN_CLEAR } from './draw.model.js';
+import { ordinary } from './results.model.js';
 
 const LENGTHS = Object.freeze(['<30s', '30–45s', '45s+']);
 export const DIMENSIONS = Object.freeze({
@@ -35,7 +36,8 @@ function groupsFor(rows, keyOf, lower, byLength) {
 export function groupsModel(posts, platform, metric) {
   const safe = metricsFor(platform).includes(metric) ? metric : 'views';
   const { lower, percent } = METRICS[safe];
-  const { rows } = measured(posts, platform, safe);
+  // Groups are held against each other, so a post whose audience is not known is in none (trial reels already are out).
+  const { rows } = measured(posts.filter(ordinary), platform, safe);
   const dimensions = Object.entries(DIMENSIONS).map(([id, keyOf]) => {
     const groups = groupsFor(rows, keyOf, lower, id === 'length');
     const top = Math.max(percent ? 100 : 1, ...groups.map(g => g.usual ?? 0));

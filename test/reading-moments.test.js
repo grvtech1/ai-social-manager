@@ -44,22 +44,23 @@ test('a corrected number wins over the one it corrects, on both pages', () => {
   assert.deepEqual(skip([25, 73, 'manual_form'], [75, 73.05, 'manual_form']), [75, 75], 'typed again three minutes later');
   assert.deepEqual(skip([25, 71.9, 'manual_form'], [75, 71.5, 'manual_form']), [75, 75], 'typed again with an earlier hour');
   assert.deepEqual(skip([85, 73, 'manual_form'], [58, 76, 'manual_form']), [58, 58], 'corrected three hours later');
-  assert.deepEqual(skip([85, 73, 'manual_form'], [58, 90, 'manual_form'], [40, 74, 'api']), [40, 58], 'the corrected number is out for good, and automatic against typed stays as it was');
+  // Until Phase 5 (Results) the learning took the nearer automatic reading here and Compare the typed one; now one rule.
+  assert.deepEqual(skip([85, 73, 'manual_form'], [58, 90, 'manual_form'], [40, 74, 'api']), [58, 58], 'what he typed comes before an automatic reading, on both');
   assert.deepEqual(skip([25, 72, 'manual_import'], [75, 72, 'manual_import']), [75, 75], 'the same day imported again');
   assert.deepEqual(skip([25, 72, 'api'], [75, 72, 'manual_form']), [75, 75]);
   assert.deepEqual(skip([75, 72, 'manual_form'], [25, 72, 'api']), [75, 75], 'an automatic reading corrects nothing he typed');
 });
 
-test('numbers typed between check-ins are readings of their own: only one typed again within the hour is a correction', () => {
+test('of the numbers he typed inside one window the latest one stands, on both pages', () => {
   const db = freshDb();
-  const learned = (...readings) => snapshotAt(db, post(db, readings.map(([value, age]) => ['reels_skip_rate', value, age, 'manual_form', 'manual'])), 72).values.reels_skip_rate;
-  assert.equal(learned([30, 73], [60, 90]), 30, 'the nearest one');
-  assert.equal(learned([30, 73], [60, 73.5]), 60, 'corrected');
+  const typed = (...readings) => both(db, post(db, readings.map(([value, age]) => ['reels_skip_rate', value, age, 'manual_form', 'manual'])), 'reels_skip_rate', 72);
+  assert.deepEqual(typed([30, 73], [60, 90]), [60, 60], 'typed later, though farther from the check-in');
+  assert.deepEqual(typed([30, 73], [60, 73.5]), [60, 60], 'corrected');
 });
 
-test('two readings of different moments keep each page\'s own choice', () => {
+test('a typed number and an automatic one of different moments: both pages show the typed one', () => {
   const db = freshDb();
-  assert.deepEqual(both(db, post(db, [['reels_skip_rate', 36, 72], ['reels_skip_rate', 83, 74, 'manual_form']]), 'reels_skip_rate', 72), [36, 83]);
+  assert.deepEqual(both(db, post(db, [['reels_skip_rate', 36, 72], ['reels_skip_rate', 83, 74, 'manual_form']]), 'reels_skip_rate', 72), [83, 83]);
 });
 
 test('a reading at the very edge of a window counts on both pages, and is not asked for again', () => {

@@ -1,9 +1,11 @@
 // Phase 10 E3: hook results. For the published posts, the numbers of each hook choice (the hook the owner picked, the hook
 // the app picked, or no hook note) side by side, inside one group: platform, how long after posting, normal or trial reel,
 // topic type and length band. Nothing here compares, ranks or explains: it only sits the numbers next to each other.
-// Readings follow the Compare screen's rule (buildCheckIns: one reading per metric and window, manual over automated, then
-// the nearest to the target age), so E3 and Compare show the same number. Two reads for the whole list (readings, refusals)
-// and one statement for the counts (posts made outside the app, image posts): the statements do not grow with the posts.
+// Readings follow the one rule of every screen (snapshots.js readingsAt, through buildCheckIns), so E3 and Compare show the
+// same number. A video counts once per platform, check-in and audience, and a post whose audience is not known is in no
+// group. Two reads for the whole list (readings, refusals) and one statement for the counts (posts made outside the app,
+// image posts): the statements do not grow with the posts.
+import { newestFirst, videoOf } from './evidence.js';
 import { METRIC_DEFINITIONS } from './metrics.js';
 import { buildCheckIns, rowsAt, windowFor } from './post-comparison.js';
 import { bottomOf } from './snapshots.js';
@@ -40,10 +42,10 @@ const armOf = post => (['owner', 'app'].includes(post.hookChoice?.chosenBy) ? po
 
 /** One metric of one row: how many posts, how many have a reading, the middle value, why not, the ages read at. */
 function cellOf(platform, items, metric, refused) {
-  const reads = items.map(item => item.reading[metric]).filter(Boolean);
+  const reads = items.map(item => item.versions.find(version => version.reading[metric])?.reading[metric]).filter(Boolean);
   const base = { n: items.length, nRead: reads.length };
   if (!reads.length) {
-    const unavailable = refusable(platform, metric) && items.some(item => refused.has(`${item.post.id}|${metric}`));
+    const unavailable = refusable(platform, metric) && items.some(item => item.versions.some(version => refused.has(`${version.post.id}|${metric}`)));
     return { ...base, value: null, reason: unavailable ? 'unavailable' : 'no_number', ages: [] };
   }
   return { ...base, value: middle(reads.map(read => read.value)), reason: null, ages: reads.map(read => read.ageHours).toSorted((a, b) => a - b) };
@@ -51,7 +53,7 @@ function cellOf(platform, items, metric, refused) {
 
 /** Saves for every 1,000 people reached: sum of saves over sum of reach of the posts that have both, read at about the same time; never a median of rates. */
 function rateCell(items) {
-  const both = items.filter(item => item.reading.saved && item.reading.reach);
+  const both = items.map(item => item.versions.find(version => version.reading.saved && version.reading.reach)).filter(Boolean);
   const together = both.map(item => ({ saved: item.reading.saved.value, reach: bottomOf(item.reading.saved.ageHours, item.reading.reach, item.reachRows, item.hours) })).filter(pair => pair.reach !== null);
   const usable = together.filter(pair => pair.reach > 0);
   const base = { n: items.length, nRead: usable.length, ages: [] };
@@ -78,30 +80,54 @@ function readingsOf(platform, metrics) {
   return reading;
 }
 
+const audienceKey = post => JSON.stringify([post.platform, post.trial ?? null, videoOf(post)]);
+
+/** The videos whose published versions carry two different hook notes: each is on both sides, so it is in neither row. */
+function onBothArms(posts) {
+  const byVideo = Map.groupBy(posts, audienceKey);
+  return new Set([...byVideo].filter(([, versions]) => new Set(versions.map(armOf)).size > 1).map(([key]) => key));
+}
+
 /**
- * `{ groups, leftOut, imagePosts }` for the published `posts` (publishedPosts, with hookChoice and trial). A post is in a
+ * One entry per video, platform, check-in and audience: its newest version with a reading speaks for it, and an older one
+ * of the same group only for a number the newest lacks.
+ */
+function onceEach(entries) {
+  const byVideo = Map.groupBy(entries, e => JSON.stringify([audienceKey(e.post), e.hours]));
+  return [...byVideo.values()].map(list => {
+    const [newest, ...older] = list.toSorted((a, b) => newestFirst(a.post, b.post));
+    const same = older.filter(e => e.topic === newest.topic && e.post.durationBucket === newest.post.durationBucket);
+    return { ...newest, versions: [newest, ...same] };
+  });
+}
+
+/**
+ * `{ groups, leftOut, imagePosts, unknownAudience, bothArms }` for the published `posts` (publishedPosts, with hookChoice and trial). A post is in a
  * window (24, 72, 168 h) only when it is old enough for it (windowFor's lower edge) AND has a reading there, so every count
  * below (group, row, cell) is a count of read posts. A video of no known topic type is in no group (as in Results' byTopic).
  * `leftOut` counts tracked posts: made outside the app, so they have no package and no hook record. `imagePosts` counts
- * published image posts: they have no outcome numbers, so the screen only says so.
+ * published image posts: they have no outcome numbers, so the screen only says so. `unknownAudience` and `bothArms` count
+ * videos left out because nobody knows who was shown them, or because they are on both sides.
  */
 export function buildOutcomes(db, posts, now = Date.now()) {
   // One statement for both counts, so the statement count stays constant in the number of posts.
   const { n: leftOut, images: imagePosts } = db.get("SELECT (SELECT COUNT(*) FROM tracked_links l WHERE NOT EXISTS (SELECT 1 FROM posts p WHERE p.platform = l.platform AND p.remote_id = l.remote_id AND p.state = 'published')) AS n, (SELECT COUNT(*) FROM image_posts WHERE state = 'published') AS images");
-  const real = posts.filter(post => !post.sample && topicTypeOf(post));
-  if (!real.length) return { groups: [], leftOut, imagePosts };
+  const topical = posts.filter(post => !post.sample && topicTypeOf(post));
+  const real = topical.filter(post => post.audience !== 'unknown');
+  const unknownAudience = new Set(topical.filter(post => post.audience === 'unknown').map(audienceKey)).size;
+  const mixed = onBothArms(real);
+  const counted = { leftOut, imagePosts, unknownAudience, bothArms: mixed.size };
+  if (!real.length) return { groups: [], ...counted };
   const ids = real.map(post => post.id);
   const marks = ids.map(() => '?').join(',');
-  // Compare's order, so ties pick the same row there and here (post-comparison.js postComparison).
   const rows = db.all(
-    `SELECT id, post_id, metric, value, post_age_hours, snapshot_label, source FROM metric_observations
-     WHERE post_id IN (${marks}) AND metric IN (${[...READ].map(() => '?').join(',')})
-     ORDER BY CASE WHEN source = 'manual_form' THEN id END DESC, collected_at DESC, id DESC`,
+    `SELECT id, post_id, metric, value, post_age_hours, snapshot_label, source, collected_at FROM metric_observations
+     WHERE post_id IN (${marks}) AND metric IN (${[...READ].map(() => '?').join(',')})`,
     ...ids, ...READ
   );
   const refused = new Set(db.all(`SELECT post_id, metric FROM metric_unavailable WHERE post_id IN (${marks})`, ...ids).map(r => `${r.post_id}|${r.metric}`));
   const byPost = Map.groupBy(rows, row => row.post_id);
-  const entries = real.flatMap(post => {
+  const entries = real.filter(post => !mixed.has(audienceKey(post))).flatMap(post => {
     const topic = topicTypeOf(post);
     const age = (now - Date.parse(post.publishedAt)) / MS_PER_HOUR;
     return buildCheckIns(byPost.get(post.id) ?? [], READ)
@@ -110,12 +136,12 @@ export function buildOutcomes(db, posts, now = Date.now()) {
         reachRows: rowsAt((byPost.get(post.id) ?? []).filter(row => row.metric === 'reach'), hours) }))
       .filter(entry => Object.keys(entry.reading).length > 0);
   });
-  const groups = [...Map.groupBy(entries, e => JSON.stringify([e.post.platform, e.hours, e.trial, e.topic, e.post.durationBucket])).values()]
+  const groups = [...Map.groupBy(onceEach(entries), e => JSON.stringify([e.post.platform, e.hours, e.trial, e.topic, e.post.durationBucket])).values()]
     .map(items => ({
       platform: items[0].post.platform, windowHours: items[0].hours, trial: items[0].trial, topic: items[0].topic, band: items[0].post.durationBucket,
       posts: items.length,
       rows: ARMS.map(arm => [arm, items.filter(item => armOf(item.post) === arm)]).filter(([, found]) => found.length)
         .map(([arm, found]) => rowOf(items[0].post.platform, arm, found, refused)),
     }));
-  return { groups: groups.toSorted(byDisplayOrder), leftOut, imagePosts };
+  return { groups: groups.toSorted(byDisplayOrder), ...counted };
 }

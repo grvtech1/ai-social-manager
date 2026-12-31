@@ -16,8 +16,11 @@ function post(db, series, metric, value, platform = 'youtube') {
   db.run("INSERT INTO content_versions (id, content_id, version_no, package_json, content_hash, created_by, created_at) VALUES (?, ?, 1, '{}', 'h', 'test', ?)", version, content, AT);
   db.run("INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, published_at, created_at, updated_at) VALUES (?, ?, ?, ?, 'apr_x', 'published', 'publish', ?, ?, ?)",
     id, content, platform, version, AT, AT, AT);
-  db.run("INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source) VALUES (?, ?, ?, ?, ?, 72, '72h', 'test')",
-    id, platform, metric, value, NOW.toISOString());
+  // A share of the video watched is compared only with enough views behind it.
+  for (const [name, number] of [[metric, value], ...(metric === 'views' ? [] : [['views', 200]])]) {
+    db.run("INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source) VALUES (?, ?, ?, ?, ?, 72, '72h', 'test')",
+      id, platform, name, number, NOW.toISOString());
+  }
 }
 
 const report = (db) => weeklyReport(db, settingsFor(db), NOW).body;

@@ -4,7 +4,7 @@ import { calculated, CALCULATED_LABELS } from './metrics.js';
 import { lowerIsBetter, pBetter, videoValues } from './bayes.js';
 import { snapshotsAt, unavailableForPublished } from './collect.js';
 import { buildOutcomes } from './outcome-cohorts.js';
-import { trialType } from './post-comparison.js';
+import { audienceOf, comparable, excludedLines, pickSides, trialType } from './evidence.js';
 import { spendSummary } from '../core/costs.js';
 import { detectedVariant, isDetected, minPerArm } from '../learning/experiments-live.js';
 import { metricFor, questionOf, sidesOf } from '../learning/own-questions.js';
@@ -82,6 +82,8 @@ export function publishedPosts(db, ageHours = 72) {
         hookAngle: hookAngleOf(pkg), opening: OPENING_LABELS[openingTypeOf(pkg)], experiment: pkg.experiment ?? null, mode: p.mode, url: p.remote_url,
         // E3 (outcome-cohorts.js): the hook record of the published version, and the Instagram trial label.
         hookChoice: pkg.hookChoice ?? null, trial: p.platform === 'instagram' ? trialType(p.options_json) : null,
+        // Whose audience it was (evidence.js): only 'ordinary' posts are held against each other.
+        audience: audienceOf({ platform: p.platform, options: p.options_json, mode: p.mode }),
         // Who spoke (why-views.js speakerOf), for the experiments that read it from the video itself.
         presenterMode: pkg.presenter?.mode ?? null, ttsProvider: p.tts_provider ?? null,
         // What his own questions read (own-questions.js).
@@ -118,16 +120,16 @@ export function compareSides(posts, { variants, need, atHours, metricOn, nameOf 
   for (const platform of PLATFORMS) {
     const on = posts.filter((p) => p.platform === platform);
     const metric = metricOn(on);
-    const measured = on.filter((p) => Number.isFinite(primaryValue(p, metric)));
-    if (!measured.length) continue;
-    // One list for all that is said here: the posts with every number the comparison needs (a skip rate needs its views too).
-    const usable = videoValues(measured, metric, (p) => primaryValue(p, metric));
+    if (!on.some((p) => Number.isFinite(primaryValue(p, metric)))) continue;
+    // One list for all that is said here: the videos that may stand for each side (evidence.js), each once.
+    const sides = pickSides(on, { variants, sideOf: (p) => p.experiment.variant, metric, valueOf: (p) => primaryValue(p, metric) });
+    const usable = videoValues(sides.arms.flatMap((arm) => arm.posts), metric, (p) => primaryValue(p, metric));
     const arms = variants.map((variant) => {
       const mine = usable.filter((x) => x.post.experiment.variant === variant);
       const values = mine.map((x) => primaryValue(x.post, metric));
       return { variant, n: mine.length, median: median(values), values, weighed: mine.map((x) => x.value) };
     });
-    const leftOut = on.length - usable.length;
+    const leftOut = sides.excluded.noNumber;
     const enough = arms.every((a) => a.n >= need);
     // 0 against 1 view is a platform nobody sees, not a better kind of video.
     const unseen = metric === 'views' && arms.every((a) => !(a.median >= MIN_MEDIAN_VIEWS));
@@ -151,9 +153,10 @@ export function compareSides(posts, { variants, need, atHours, metricOn, nameOf 
         ? { label: 'directional', text: `"${leader}" is likely better on ${metric} (${direction}): ${Math.round(Math.max(p, 1 - p) * 100)}% likely, each video counted once (${diff}). Treat as a lead to re-test, not a rule.` }
         : { label: 'no_clear_difference', text: `No clear difference: "${nameOf(arms[1].variant)}" is better with ${Math.round(p * 100)}% likelihood (${direction}; ${diff}).` };
     }
-    if (leftOut) verdict = { ...verdict, text: `${verdict.text} ${leftOut === 1 ? '1 post is' : `${leftOut} posts are`} not counted: no number from about ${atHours} hours after posting.` };
+    const missing = leftOut ? [`${leftOut === 1 ? '1 post is' : `${leftOut} posts are`} not counted: no number from about ${atHours} hours after posting.`] : [];
+    verdict = { ...verdict, text: [verdict.text, ...missing, ...excludedLines(sides.excluded)].join(' ') };
     const seriesMix = arms.map((a) => `${nameOf(a.variant)}: ${[...new Set(on.filter((p) => p.experiment.variant === a.variant).map((p) => p.series))].join('/') || '—'}`);
-    byPlatform[platform] = { metric, arms: arms.map(({ values, weighed, ...rest }) => rest), leftOut, interval, pBetter: chance, verdict, confounders: [`Series per variant — ${seriesMix.join('; ')}`, 'Posting day/time and the news cycle differ between posts.', 'Platform distribution changes over time; small samples swing easily.'] };
+    byPlatform[platform] = { metric, arms: arms.map(({ values, weighed, ...rest }) => rest), leftOut, excluded: sides.excluded, interval, pBetter: chance, verdict, confounders: [`Series per variant — ${seriesMix.join('; ')}`, 'Posting day/time and the news cycle differ between posts.', 'Platform distribution changes over time; small samples swing easily.'] };
   }
   return byPlatform;
 }
@@ -204,26 +207,14 @@ export function createExperiment(db, input) {
   return db.get('SELECT * FROM experiments WHERE id = ?', id);
 }
 
+/** The middle number of each group, over the posts that may stand in one (evidence.js comparable). */
 function groupMedians(posts, key, metric) {
   const groups = {};
-  for (const p of posts) {
-    const v = primaryValue(p, metric);
-    if (!Number.isFinite(v)) continue;
+  for (const p of comparable(posts, metric)) {
     const k = `${p.platform} · ${p[key] ?? '—'}`;
-    (groups[k] ??= []).push(v);
+    (groups[k] ??= []).push(primaryValue(p, metric));
   }
   return Object.entries(groups).map(([group, xs]) => ({ group, n: xs.length, median: median(xs) })).sort((a, b) => b.median - a.median);
-}
-
-/** One post per video and platform: the newest version that has this number (posts come newest first). */
-function oncePerVideo(posts, metric) {
-  const seen = new Set();
-  return posts.filter((p) => {
-    const key = `${p.platform} ${p.contentId}`;
-    if (!Number.isFinite(primaryValue(p, metric)) || seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
 }
 
 /**
@@ -262,7 +253,7 @@ export function dashboardSummary(db, settings) {
 
   const withData = postsWithLatest.filter((p) => Object.keys(p.raw).length);
   const metric = 'avg_view_pct';
-  const rankable = (platform) => withData.filter((p) => p.platform === platform && Number.isFinite(p.calc[metric])).sort((a, b) => b.calc[metric] - a.calc[metric]);
+  const rankable = (platform) => comparable(withData.filter((p) => p.platform === platform), metric).sort((a, b) => b.calc[metric] - a.calc[metric]);
   const ranks = Object.fromEntries(PLATFORMS.map((pl) => {
     const r = rankable(pl);
     return [pl, r.length >= 4 ? { top: r.slice(0, 3), bottom: r.slice(-3).reverse() } : { top: [], bottom: [], note: `Need at least 4 ${pl} posts with 72h data to rank (have ${r.length}).` }];
@@ -303,10 +294,10 @@ export function dashboardSummary(db, settings) {
     byDuration: groupMedians(withData, 'durationBucket', metric),
     byHook: groupMedians(withData, 'hookAngle', metric),
     // Views mean different things on each platform, so each platform's rows stay together (best first inside each).
-    byTopic: groupMedians(oncePerVideo(withData, 'views').map((p) => ({ ...p, topic: TOPIC_LABELS[topicTypeOf(p)] })).filter((p) => p.topic), 'topic', 'views')
+    byTopic: groupMedians(withData.map((p) => ({ ...p, topic: TOPIC_LABELS[topicTypeOf(p)] })).filter((p) => p.topic), 'topic', 'views')
       .sort((x, y) => PLATFORMS.indexOf(x.group.split(' · ')[0]) - PLATFORMS.indexOf(y.group.split(' · ')[0])),
     // Only Instagram reports a skip rate; the opening fewest people skip comes first.
-    byOpening: groupMedians(oncePerVideo(withData, 'skip_rate').filter((p) => p.opening), 'opening', 'skip_rate').reverse(),
+    byOpening: groupMedians(withData.filter((p) => p.opening), 'opening', 'skip_rate').reverse(),
     ranks,
     experiments: db.all('SELECT * FROM experiments ORDER BY created_at DESC LIMIT 20').map((e) => ({ ...e, variants: parseJson(e.variants_json, []), result: storedResult(e) })),
     // `idea`: a video idea was made from this question before, so no screen offers to make a second one.

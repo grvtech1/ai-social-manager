@@ -18,10 +18,8 @@ const BY_MEDIAN = new Set(['views', 'reach']);
 const LOWER_IS_BETTER = new Set(['skip_rate']);
 
 // Rates and what they count: [successes, trials] from a post's raw values (metrics.js RATES, each with the bottom number the rate itself uses).
-const COUNTS = {
-  ...Object.fromEntries(Object.entries(RATES).map(([metric, [top, bottom]]) => [metric, (r, bottoms) => [r[top], bottomFor(r, bottoms, top, bottom)]])),
-  skip_rate: (r) => [Number.isFinite(r.reels_skip_rate) && Number.isFinite(r.views) ? Math.round((r.reels_skip_rate / 100) * r.views) : undefined, r.views],
-};
+// A rate the platform reports as a percentage (skips, share watched) is not here: no count is worked out from it.
+const COUNTS = Object.fromEntries(Object.entries(RATES).map(([metric, [top, bottom]]) => [metric, (r, bottoms) => [r[top], bottomFor(r, bottoms, top, bottom)]]));
 
 export const lowerIsBetter = (metric) => LOWER_IS_BETTER.has(metric);
 

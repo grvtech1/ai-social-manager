@@ -3,7 +3,7 @@
 // by its newest version, 3 videos or more in a kind. Trial reels and samples are never counted.
 // The kind of a video and its opening are guessed by word rules and cannot be corrected yet, so no answer gets past a hint.
 import { PLATFORMS, quartiles } from '../../../v2/features/stats/best-of.js';
-import { MIN_SAMPLE, MIN_VIEWS, views } from './results.model.js';
+import { MIN_SAMPLE, MIN_VIEWS, ordinary, views } from './results.model.js';
 
 const MIN_MEDIAN_VIEWS = 5; // as in src/analytics/learning.js: under this, nobody sees the platform
 const STRENGTH = Object.freeze(['hint', 'close', 'low', 'few']);
@@ -24,7 +24,7 @@ function middle(sorted) {
   return sorted.length % 2 ? sorted[at] : (sorted[at - 1] + sorted[at]) / 2;
 }
 
-const counts = post => !post.sample && !post.trial;
+const counts = post => !post.sample && ordinary(post);
 const distinct = posts => new Set(posts.map(p => p.contentId)).size;
 
 /** One post per video: the newest version that has this number. */

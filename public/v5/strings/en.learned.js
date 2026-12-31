@@ -123,6 +123,12 @@ export const LEARN = Object.freeze({
     counted: 'Counted on {platform}. {sides}.',
     leftOut: '{n} more are not counted: no number from about {h} hours after posting.',
     leftOutOne: '1 more is not counted: no number from about {h} hours after posting.',
+    excluded: Object.freeze({
+      bothSides: Object.freeze({ one: '1 video is on both sides, so it is counted on neither.', many: '{n} videos are on both sides, so they are counted on neither.' }),
+      trial: Object.freeze({ one: '1 Trial Reel is not counted.', many: '{n} Trial Reels are not counted.' }),
+      unknown: Object.freeze({ one: '1 video is not counted: who was shown it is not known.', many: '{n} videos are not counted: who was shown them is not known.' }),
+      exposure: Object.freeze({ one: '1 video is not counted: under 100 views behind its number.', many: '{n} videos are not counted: under 100 views behind their number.' }),
+    }),
     needOne: '1 more video is needed on the side with fewer.',
     needMany: '{n} more videos are needed on the side with fewer.',
     needStart: 'No video is counted yet. {n} are needed on each side.',

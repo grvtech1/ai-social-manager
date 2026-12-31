@@ -16,6 +16,12 @@ export function sideName(variant) {
   const [kind, seconds] = String(variant).split(':');
   return seconds === undefined ? own(T.side, kind) ?? String(variant) : fill(own(T.side, kind) ?? String(variant), { n: seconds });
 }
+/** What was left out of a comparison and why (the videos with no number are said apart, with the hours). */
+export const excludedText = (excluded) => Object.entries(T.excluded)
+  .filter(([reason]) => excluded?.[reason] > 0)
+  .map(([reason, text]) => (excluded[reason] === 1 ? text.one : fill(text.many, { n: excluded[reason] })))
+  .join(' ');
+
 /** The key of a question he asked his own videos ("own_length" is "length"), or null. */
 const asked = (row) => (row.variable?.startsWith('own_') ? row.variable.slice(4) : null);
 
@@ -31,7 +37,8 @@ function platformLine([platform, result], need, doubted, hours) {
   const arms = result.arms ?? [];
   const many = arms.length > 2;
   const missed = result.leftOut ? ` ${fill(result.leftOut === 1 ? T.leftOutOne : T.leftOut, { n: result.leftOut, h: hours })}` : '';
-  const counted = fill(T.counted, { platform: name, sides: arms.map((a) => fill(many && Number.isFinite(a.median) ? T.haveMiddle : T.have, { side: sideName(a.variant), n: a.n, middle: num(a.median) })).join(', ') }) + missed;
+  const left = excludedText(result.excluded);
+  const counted = fill(T.counted, { platform: name, sides: arms.map((a) => fill(many && Number.isFinite(a.median) ? T.haveMiddle : T.have, { side: sideName(a.variant), n: a.n, middle: num(a.median) })).join(', ') }) + missed + (left ? ` ${left}` : '');
   if (many) return { counted, state: fill(T.manySides, { n: arms.length }), answered: null };
   const missing = need - Math.min(...arms.map((a) => a.n));
   const label = result.verdict?.label;

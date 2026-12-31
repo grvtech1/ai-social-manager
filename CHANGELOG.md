@@ -5,6 +5,14 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## Results, part 1: one number for one post (branch, not released)
+
+- **One rule for a reading**, on Compare, Outcomes, experiments, your own questions and the weekly report: the number you typed for a check-in first (the latest one), else the reading nearest to that age, then the latest collected. Before, two screens could show two numbers for the same post.
+- **One video counts once** per platform and age. A video published again no longer adds up, and a video on both sides of a comparison is counted on neither.
+- **Trial Reels, ordinary posts and unknown audiences stay apart.** A Reel posted by hand or outside the app has an unknown audience: nobody knows whether it was a Trial Reel.
+- **A rate needs enough seen behind it**: 100 views, read at about the same time. The rate is still shown. No skipped views are worked out from a percentage.
+- The screens say how many videos were left out and why.
+
 ## 31 Dec: the short version keeps the story
 
 - The **Short** version of your recording now keeps what its opening makes people wait for, why it happened and what came of it. Only then does it look at the length.

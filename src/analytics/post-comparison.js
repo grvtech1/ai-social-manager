@@ -1,11 +1,12 @@
 import { invalid, notFound } from '../core/errors.js';
-import { parseJson } from '../core/util.js';
-import { windowOf } from './snapshots.js';
+import { audienceOf, trialType } from './evidence.js';
+import { readingsAt, rowsAt, windowOf } from './snapshots.js';
 import { recordNumbers } from './manual-numbers.js';
 import { recordTrackedNumbers } from './tracked-links.js';
 
 const HOURS = [24, 72, 168];
 export const windowFor = windowOf;
+export { rowsAt, trialType };
 const EDITABLE = { youtube: ['shownInFeed', 'stayedPct'], instagram: ['skipRate'] };
 
 // A check-in can display a nearby automated reading, but entry opens at the target age.
@@ -21,47 +22,23 @@ const METRICS = new Set([
   'reach', 'reels_skip_rate', 'ig_reels_avg_watch_time', 'shares', 'saved',
 ]);
 
-/** One post's rows that count at a check-in: inside its window, and a number typed for another check-in stays there. */
-export function rowsAt(rows, hours) {
-  const [from, to] = windowFor(hours);
-  return rows.filter(row => {
-    const ageHours = row.post_age_hours;
-    if (!Number.isFinite(ageHours) || ageHours < from || ageHours > to || !Number.isFinite(row.value)) return false;
-    // An automatic reading that came late counts for the age it was taken at.
-    const asked = /^\d+h$/.test(row.snapshot_label ?? '') ? Number.parseInt(row.snapshot_label, 10) : hours;
-    return asked === hours || (row.source !== 'manual_form' && ageHours > asked);
-  });
-}
-
-// Rows arrive in saved order for manual readings and collection order for other sources.
-// `metricSet` is the set of metrics to read; Compare keeps its own, outcome-cohorts.js passes a wider one.
+// `metricSet` is the set of metrics to read; Compare keeps its own, outcome-cohorts.js passes a wider one. Which reading
+// of a metric stands for a check-in is snapshots.js readingsAt, the same on every screen.
 export function buildCheckIns(rows, metricSet = METRICS) {
-  return HOURS.map(hours => {
-    const metrics = {};
-    for (const row of rowsAt(rows, hours)) {
-      if (!metricSet.has(row.metric)) continue;
-      const ageHours = row.post_age_hours;
-      const previous = metrics[row.metric];
-      if (previous?.source === 'manual_form') continue;
-      if (previous && row.source !== 'manual_form' && Math.abs(previous.ageHours - hours) <= Math.abs(ageHours - hours)) continue;
-      metrics[row.metric] = { value: row.value, ageHours, source: row.source };
-    }
-    return { hours, metrics };
-  });
+  const wanted = rows.filter((row) => metricSet.has(row.metric));
+  return HOURS.map((hours) => ({
+    hours,
+    metrics: Object.fromEntries([...readingsAt(wanted, hours)].map(([metric, row]) => [metric, { value: row.value, ageHours: row.post_age_hours, source: row.source }])),
+  }));
 }
-
-export const trialType = options => {
-  const trial = parseJson(options, {})?.trial;
-  return ['MANUAL', 'SS_PERFORMANCE'].includes(trial) ? trial : null;
-};
 
 export function comparisonPosts(db) {
   return db.all(`
-    SELECT p.id, p.platform, c.title, p.published_at, p.options_json, 0 AS tracked
+    SELECT p.id, p.platform, c.title, p.published_at, p.options_json, p.mode, 0 AS tracked
       FROM posts p JOIN content_items c ON c.id = p.content_id
       WHERE p.platform IN ('youtube','instagram') AND p.state = 'published' AND p.published_at IS NOT NULL
     UNION ALL
-    SELECT l.id, l.platform, COALESCE(NULLIF(l.title,''), l.remote_id), l.published_at, NULL, 1
+    SELECT l.id, l.platform, COALESCE(NULLIF(l.title,''), l.remote_id), l.published_at, NULL, NULL, 1
       FROM tracked_links l WHERE l.platform IN ('youtube','instagram') AND l.published_at IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.platform = l.platform AND p.remote_id = l.remote_id
           AND p.state = 'published' AND p.published_at IS NOT NULL)
@@ -69,6 +46,7 @@ export function comparisonPosts(db) {
   `).map(row => ({
     id: row.id, title: row.title, platform: row.platform, publishedAt: row.published_at,
     trial: row.platform === 'instagram' ? trialType(row.options_json) : null, tracked: Boolean(row.tracked),
+    audience: audienceOf({ platform: row.platform, options: row.options_json, mode: row.mode, tracked: Boolean(row.tracked) }),
   }));
 }
 
@@ -81,10 +59,9 @@ export function postComparison(db, left, right, now = Date.now()) {
   if (a.platform !== b.platform) throw invalid('Choose two posts on the same platform.');
   const read = post => {
     const rows = db.all(`
-      SELECT metric, value, post_age_hours, snapshot_label, source
+      SELECT id, metric, value, post_age_hours, snapshot_label, source, collected_at
       FROM metric_observations
       WHERE post_id = ? AND platform = ? AND metric != 'retention_curve'
-      ORDER BY CASE WHEN source = 'manual_form' THEN id END DESC, collected_at DESC, id DESC
     `, post.id, post.platform);
     const age = postAge(post.publishedAt, now);
     return { windows: buildCheckIns(rows), currentHours: currentCheckIn(age), availableHours: HOURS.filter(hours => hours <= age) };

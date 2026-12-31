@@ -3,6 +3,8 @@ import { ageDays, isHinglish, PLATFORMS, WEEK_DAYS } from '../../../v2/features/
 export const MIN_VIEWS = 100;
 export const MIN_SAMPLE = 3;
 const count = value => Number.isFinite(value) && value >= 0 ? value : null;
+/** Shown to the usual audience: not a trial reel, and not one whose audience nobody knows (server: evidence.js). */
+export const ordinary = post => !post.trial && post.audience !== 'unknown';
 
 // Only rankings can use a reading outside the snapshot window. A recorded zero wins over plays.
 export function views(post, latest = false) {
@@ -105,9 +107,11 @@ export function outcomeRow(posts, now, days = 28) {
   const recent = postsInWindow(posts, now, days);
   const platforms = byPlatform(platform => {
     const rows = recent.filter(p => p.platform === platform);
-    const numbers = { n: rows.length, views: viewNumbers(rows), followersPer1000: followersPer1000(rows) };
+    // Every post counts as posted; only ordinary ones are averaged (a trial reel or an unknown audience is another audience).
+    const own = rows.filter(ordinary);
+    const numbers = { n: rows.length, views: viewNumbers(own), followersPer1000: followersPer1000(own) };
     return platform === 'instagram' ? {
-      ...numbers, skipRate: mean(rows, 'reels_skip_rate'), watchSeconds: mean(rows, 'ig_reels_avg_watch_time', 1000),
+      ...numbers, skipRate: mean(own, 'reels_skip_rate'), watchSeconds: mean(own, 'ig_reels_avg_watch_time', 1000),
     } : numbers;
   });
   return { days, n: distinct(recent), platforms };

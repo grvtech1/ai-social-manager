@@ -229,6 +229,10 @@ export const results = Object.freeze({
     footer: 'This shows what happened. It does not say why.',
     leftOutOne: '1 post made outside the app is left out.',
     leftOutMany: '{n} posts made outside the app are left out.',
+    unknownOne: '1 video is left out: who was shown it is not known.',
+    unknownMany: '{n} videos are left out: who was shown them is not known.',
+    bothOne: '1 video is on both sides (two versions), so it is in neither.',
+    bothMany: '{n} videos are on both sides (two versions), so they are in neither.',
     images: 'Image post results are not shown yet.',
   }),
   due: Object.freeze({

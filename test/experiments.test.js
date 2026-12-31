@@ -151,11 +151,12 @@ test('the middle value, the count, the interval and the chance come from the sam
   assert.deepEqual(r.arms, [{ variant: 'A', n: 5, median: 25 }, { variant: 'B', n: 5, median: 70 }], 'was: A 95 (11)');
   assert.deepEqual(r.interval, { low: 45, high: 45, point: 45 }, 'the same side is ahead in every number');
   assert.match(r.verdict.text, /^"A" is likely better on skip_rate/);
-  assert.equal(r.leftOut, 6);
-  assert.match(r.verdict.text, /6 posts are not counted: no number from about 24 hours after posting\.$/);
+  // These have the rate but no views at all, so nothing says how many it was a share of.
+  assert.deepEqual([r.leftOut, r.excluded.exposure], [0, 6]);
+  assert.match(r.verdict.text, /6 videos are not counted: under 100 views behind the number at about the time it was read\.$/);
   const one = run([...skips('A', 5, 25, 400), ...skips('B', 4, 70, 400), ...skips('B', 1, 70)]);
-  assert.match(one.verdict.text, /have A: 5, B: 4\)\. 1 post is not counted: no number from about 24 hours after posting\.$/);
+  assert.match(one.verdict.text, /have A: 5, B: 4\)\. 1 video is not counted: under 100 views behind the number/);
   const none = run([...skips('A', 5, 25, 400), ...skips('B', 5, 70, 400)]);
   assert.deepEqual([none.leftOut, /not counted/.test(none.verdict.text)], [0, false]);
-  assert.equal(run([...skips('A', 5, 25)]).leftOut, 5, 'a platform whose posts all miss a number is told, not dropped');
+  assert.equal(run([...skips('A', 5, 25)]).excluded.exposure, 5, 'a platform whose posts all miss a number is told, not dropped');
 });

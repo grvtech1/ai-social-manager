@@ -217,6 +217,7 @@ test('an answer shows the numbers of the videos it is judged by; one whose views
   await put(2, 'Why is it slow?', { reels_skip_rate: 95 });
   await put(5, 'Here is the fix.', { reels_skip_rate: 70, views: 400 });
   const ig = ownAnswers(db).find((q) => q.key === 'opening').platforms.find((p) => p.platform === 'instagram');
-  assert.deepEqual([ig.metric, ig.state, ig.leader, ig.without], ['skip_rate', 'ahead', 'asks', 2]);
+  // The two have the number but no views, so nothing says how many it was a share of: left out, and said.
+  assert.deepEqual([ig.metric, ig.state, ig.leader, ig.without, ig.excluded.exposure], ['skip_rate', 'ahead', 'asks', 0, 2]);
   assert.deepEqual(ig.arms.map((a) => [a.variant, a.n, a.value]), [['asks', 5, 25], ['tells', 5, 70]]);
 });
