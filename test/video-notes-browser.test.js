@@ -21,7 +21,7 @@ import { canonicalJson, newId, nowIso, sha256, sha256File } from '../src/core/ut
 import { runQc } from '../src/qc/run.js';
 import { runImport } from '../src/riso/file/import-finished.js';
 
-const [HIS, TALL, PHONE] = [[1280, 580], [1440, 900], [390, 844]];
+const [HIS, TALL, PHONE, SMALL_PHONE] = [[1280, 580], [1440, 900], [390, 844], [360, 740]];
 const SCENE_S = 10;
 const LINES = ['Open the settings page. Press the blue button.', 'Type a made up name. Then press save.', 'That is the whole trick. Follow for more.'];
 const NOTE = Object.freeze({ late: 'Show the save button bigger here', early: 'The first title is too small', mid: 'Say the name slower', end: 'Let the last card stay longer' });
@@ -122,6 +122,25 @@ test('steps 1 to 5: note, list, brief, the video comes back, Fixed or Still ther
     await page.wait("!document.querySelector('[data-vn-text]')");
   };
 
+  /** The button stands beside the video, which is as large as without it (so its own full-screen button stays), whatever the button says. */
+  const beside = async (words) => {
+    for (const wh of [HIS, PHONE, SMALL_PHONE]) {
+      await size(wh);
+      assert.equal(await textOf(page, '[data-vn-new]'), words);
+      const [film, button, paper, alone] = await page.evalJs(`(() => {
+        const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, wide: r.width, tall: r.height }; };
+        const add = document.querySelector('.vn-add'); const film = document.querySelector('.review-video');
+        const now = [box(film), box(document.querySelector('[data-vn-new]')), box(document.querySelector('.rv-video'))];
+        const kept = add.innerHTML; add.innerHTML = ''; const alone = box(film); add.innerHTML = kept;
+        return [...now, alone];
+      })()`);
+      const told = `${wh[0]}: ${JSON.stringify({ film, button, paper, alone })}`;
+      assert.ok(Math.abs(film.wide - alone.wide) <= 2 && Math.abs(film.tall - alone.tall) <= 2, `the video keeps its size, ${told}`);
+      assert.ok(button.left >= film.right && button.right <= paper.right + 1 && button.top >= film.top - 60 && button.bottom <= film.bottom, `beside it, ${told}`);
+    }
+    await size(HIS);
+  };
+
   // ---- the empty state: the button stands beside the video, in his window without scrolling ----
   await size(HIS);
   await openCheck();
@@ -130,12 +149,7 @@ test('steps 1 to 5: note, list, brief, the video comes back, Fixed or Still ther
   assert.equal(await page.evalJs("document.querySelector('[data-vn-box]').hidden"), true, 'no empty paper');
   assert.equal(await page.evalJs("document.querySelector('[data-notes-ok]').hidden"), true);
   await picture('1-empty', [HIS, TALL, PHONE]);
-  // on the phone the video keeps its size and its own full-screen button; the button stands beside it
-  await size(PHONE);
-  const [film, button] = await page.evalJs("['.review-video', '[data-vn-new]'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, tall: r.height }; })");
-  assert.ok(Math.abs(film.tall - Math.min(0.45 * PHONE[1], 480)) < 1, `the video keeps its height (${film.tall})`);
-  assert.ok(button.left >= film.right && button.right <= PHONE[0] && button.top >= film.top && button.bottom <= film.bottom, `beside it: ${JSON.stringify([film, button])}`);
-  await size(HIS);
+  await beside('Add a note');
 
   // ---- 1. he watches, presses Add a note: the video stops and the note keeps that second ----
   await seek(22);
@@ -161,6 +175,7 @@ test('steps 1 to 5: note, list, brief, the video comes back, Fixed or Still ther
   await page.evalJs(`location.hash = '#/review/${id}'`);
   await page.wait("!!document.querySelector('[data-vn-new]')");
   assert.equal(await textOf(page, '[data-vn-new]'), 'Finish your note at 0:23');
+  await beside('Finish your note at 0:23');
   await seek(5);
   await click(page, '[data-vn-new]');
   assert.deepEqual([await title(), await text()], ['New note at 0:23', NOTE.late], 'the words and their second come back');
@@ -352,6 +367,12 @@ test('steps 1 to 5: note, list, brief, the video comes back, Fixed or Still ther
   assert.equal(notes().length, 5, 'answered notes are kept');
   await picture('4b-after-answers', [HIS, TALL, PHONE], '[data-vn-older] li:last-child');
 
+  // a note he starts and does not finish before the video is posted
+  await seek(9);
+  await click(page, '[data-vn-new]');
+  await type(page, 'Too fast');
+  await esc();
+
   // ---- once it is posted, no video plays on this page: his notes stay to be read, changed, answered and copied ----
   const third = openDatabase(paths.db);
   try {
@@ -359,7 +380,7 @@ test('steps 1 to 5: note, list, brief, the video comes back, Fixed or Still ther
     third.run("UPDATE content_items SET state = 'published' WHERE id = ?", id);
   } finally { third.close(); }
   await page.go(`#/review/${id}`, "document.querySelectorAll('[data-vn-list] li').length === 1 && document.querySelectorAll('[data-vn-older] li').length === 2 && !document.querySelector('.review-video')");
-  assert.equal(await count(page, '[data-vn-new], [data-vn-still], [data-vn-box] [data-seek]'), 0, 'nothing that needs a video');
+  assert.equal(await count(page, '[data-vn-still], [data-vn-box] [data-seek]'), 0, 'nothing that needs a video');
   assert.match(await textOf(page, '[data-vn-list] li'), new RegExp(`0:14\\s*${NOTE.mid}`));
   await picture('8-posted', [HIS, TALL, PHONE], '[data-vn-copy]');
   await click(page, '[data-vn-list] li [data-vn-change]');
@@ -374,4 +395,13 @@ test('steps 1 to 5: note, list, brief, the video comes back, Fixed or Still ther
   await click(page, '[data-vn-older] li:nth-child(1) [data-vn-fixed]');
   await page.wait("document.querySelectorAll('[data-vn-older] li').length === 1");
   assert.equal(open().length, 2);
+  // the one he had started is still his: finished here, or emptied and gone
+  assert.equal(await textOf(page, '[data-vn-new]'), 'Finish your note at 0:09');
+  await click(page, '[data-vn-new]');
+  assert.deepEqual([await title(), await text()], ['New note at 0:09', 'Too fast']);
+  await type(page, ' here');
+  await enter();
+  await page.wait("!document.querySelector('[data-vn-text]') && document.querySelectorAll('[data-vn-list] li').length === 2");
+  assert.equal(await count(page, '[data-vn-new]'), 0, 'and a new one is not offered');
+  assert.ok(open().some((n) => n.text === 'Too fast here' && n.second === 9));
 });

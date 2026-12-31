@@ -8,7 +8,7 @@ import { NOTES as N } from '../../strings/en.video-notes.js';
 import { videoNotesApi } from './video-notes.api.js';
 import { noteDrafts } from './video-notes.draft.js';
 import { MAX_NOTE, notesModel, secondAt, stamp, textProblem } from './video-notes.model.js';
-import { addView, briefView, footView, formView, frameView, listView, loadFailedView, olderView } from './video-notes.view.js';
+import { addView, briefView, footView, formView, frameView, listView, loadFailedView, olderView, restView } from './video-notes.view.js';
 
 const MAX_SENT = 5; // the server's own limit (src/web/api-video-notes.js)
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `press-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -34,11 +34,11 @@ export function createVideoNotes({ view, id, api, storage = browserStorage() }) 
     return found && !found.hidden && page.shown.length ? found : null;
   };
 
-  const addButton = () => page.add?.querySelector('[data-vn-new]') ?? null;
+  const addButton = () => (page.add ?? page.box).querySelector('[data-vn-new]');
 
   /** The paper shows only when it holds something; without it, it takes no row of the column. */
   function reveal() {
-    const on = Boolean(open || page.touched || page.notes?.length);
+    const on = Boolean(open || page.touched || page.notes?.length || part('rest').firstElementChild);
     part('box').hidden = !on;
     page.box.classList.toggle('vn-quiet', !on);
   }
@@ -54,9 +54,10 @@ export function createVideoNotes({ view, id, api, storage = browserStorage() }) 
   }
 
   function paintAdd() {
-    if (!page.add || !page.shown.length) return;
     const kept = open ? null : drafts.readNew();
     const label = kept?.text.trim() ? fmt(N.resume, { at: stamp(kept.second) }) : N.add;
+    if (!page.add) part('rest').innerHTML = kept?.text.trim() ? String(restView(label)) : '';
+    if (!page.add || !page.shown.length) return;
     const button = addButton();
     if (!button) page.add.innerHTML = String(addView(label));
     else if (button.textContent !== label) button.textContent = label;
@@ -66,8 +67,8 @@ export function createVideoNotes({ view, id, api, storage = browserStorage() }) 
     if (!page.notes) return;
     const model = notesModel(page.notes, page.shown.renderId);
     const unsaved = new Set(page.notes.filter((n) => drafts.readEdit(n.id, n.text) !== null).map((n) => n.id));
-    part('list').innerHTML = String(listView(model.here, { asking: page.asking, unsaved, plays: Boolean(video()) }));
-    part('older').innerHTML = String(olderView(stale() ? [] : model.older, { unsaved, plays: Boolean(video()) }));
+    part('list').innerHTML = String(listView(model.here, { asking: page.asking, unsaved, plays: Boolean(player()) }));
+    part('older').innerHTML = String(olderView(stale() ? [] : model.older, { unsaved, plays: Boolean(player()) }));
   }
 
   /** The list as the server has it now: the lists, the brief's button and the OK's line. */
@@ -160,14 +161,15 @@ export function createVideoNotes({ view, id, api, storage = browserStorage() }) 
     part('form').scrollIntoView({ block: 'nearest' });
   }
 
-  /** "Add a note": the video stops and the note keeps that second. A note he has started keeps its own. */
+  /** "Add a note": the video stops and the note keeps that second. A note he has started keeps its own, and needs no player. */
   function startNew() {
     const at = player();
-    if (!at || saving) return;
-    at.pause();
-    const kept = drafts.readNew();
+    const read = drafts.readNew();
+    const kept = read?.text.trim() ? read : null;
+    if (saving || (!at && !kept)) return;
+    at?.pause();
     // written also when it was already kept: from here this tab holds it, whatever another tab saves or clears
-    drafts.writeNew(kept?.text.trim() ? kept : { key: newKey(), ...here(at), text: '' });
+    drafts.writeNew(kept ?? { key: newKey(), ...here(at), text: '' });
     openBox({ noteId: null });
   }
 
@@ -364,7 +366,8 @@ export function createVideoNotes({ view, id, api, storage = browserStorage() }) 
 
   const presses = (button) => {
     const d = button.dataset;
-    if ('vnClose' in d) close();
+    if ('vnNew' in d) startNew();
+    else if ('vnClose' in d) close();
     else if ('vnUse' in d) useNow();
     else if (d.vnChange) startChange(d.vnChange);
     else if (d.vnRemove) question(d.vnRemove);
@@ -396,6 +399,7 @@ export function createVideoNotes({ view, id, api, storage = browserStorage() }) 
     });
     const at = video();
     if (at) for (const event of ['seeked', 'pause', 'play']) on(at, event, paintUse);
+    if (at) on(at, 'error', paintLists); // the file is gone (the screen has hidden the player): a note is then plain words
   }
 
   function unmount() {

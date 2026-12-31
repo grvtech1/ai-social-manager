@@ -29,15 +29,20 @@ const fileLine = (note, inData) => {
   return `File: ${note.video} (${inData ? "in the app's data folder, " : ''}${length})`;
 };
 
-// The states the maker's import refuses: a new version cannot bring such a video back to Check.
-const CLOSED = Object.freeze({ published: 'already posted', uploading: 'already posted', cancelled: 'put away' });
+const LIVE = Object.freeze(['published', 'uploaded_private', 'uploaded_unlisted']); // a second post of it there is refused (src/publishing/publisher.js)
+const WITH_PLATFORM = Object.freeze(['uploading', 'processing_remote', 'needs_reconciliation', 'scheduled_remote']); // addVersion refuses (./store.js)
+const AS_NEW = 'The repaired one is a new video: import it without a contentId.';
 
 /** What the maker may do with the new video. Never a way round the owner's OK: a new version takes it back. */
 function endOf(db, item) {
-  if (Object.hasOwn(CLOSED, item.state)) return `This video ${item.state === 'cancelled' ? 'was' : 'is'} ${CLOSED[item.state]}. The repaired one is a new video: import it without a contentId.`;
+  const posts = new Set(db.all('SELECT state FROM posts WHERE content_id = ?', item.id).map((p) => p.state));
+  if (item.state === 'published' || LIVE.some((s) => posts.has(s))) {
+    return `This video is already on a platform. ${AS_NEW}${posts.has('scheduled') ? ' Ask the owner about the post that is still planned: it goes out as it is.' : ''}`;
+  }
+  if (item.state === 'uploading' || WITH_PLATFORM.some((s) => posts.has(s))) return 'This video is with a platform just now, and no new version is taken until that is settled. Ask the owner first.';
+  if (item.state === 'cancelled') return `This video was put away. ${AS_NEW}`;
   const into = `import it with contentId "${item.id}".`;
-  const waits = db.get("SELECT 1 FROM posts WHERE content_id = ? AND state IN ('scheduled', 'held_for_review', 'uploading', 'publishing')", item.id);
-  if (!waits && !activeApproval(db, item.id) && item.state !== 'approved' && item.state !== 'scheduled') return `When the new video is ready, send it back into this same video: ${into}`;
+  if (!activeApproval(db, item.id) && item.state !== 'approved' && item.state !== 'scheduled') return `When the new video is ready, send it back into this same video: ${into}`;
   return `The owner has approved this video. Ask them before you send a new one: it takes back their OK and cancels a planned post. After their yes, ${into}`;
 }
 
