@@ -12,6 +12,7 @@ import { settingsSchema } from '../src/core/settings.js';
 import { importantOf, popIndexes } from '../public/v5/features/edit/capfx/important.js';
 import { widthOf } from '../public/v5/features/edit/capfx/layout.js';
 import { LOOKS } from '../public/v5/features/edit/capfx/index.js';
+import { tornStrip, underEdges } from '../public/v5/features/edit/capfx/shapes.js';
 
 const NEW = ['paper', 'slide', 'pop'];
 const PAPER = '#FBF6E9';
@@ -287,4 +288,67 @@ test('a dark marker colour of his is laid as a light tint on the paper, so the d
   assert.ok(seeThrough('#1E3A8A').every((a) => a >= 0x90), 'dark blue');
   assert.ok(seeThrough('#FFD23F').every((a) => a <= 0x10), 'yellow stays solid');
   assert.ok(seeThrough('#FFD23F').length > 10);
+});
+
+const outline = (d) => d.map(([, x, y]) => [x, y]);
+/** Whether libass would fill this place of a drawn shape (nonzero winding). */
+const filled = (points, [x, y]) => points.reduce((turns, [ax, ay], i) => {
+  const [bx, by] = points[(i + 1) % points.length];
+  if ((ay <= y) === (by <= y) || x >= ax + ((y - ay) * (bx - ax)) / (by - ay)) return turns;
+  return turns + (by > ay ? 1 : -1);
+}, 0) !== 0;
+const boxed = (points) => { const [xs, ys] = [points.map((p) => p[0]), points.map((p) => p[1])]; return (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys)); };
+
+test('paper strip: what shows under the strip is two thin bands, with no gap, never on each other, far smaller than a second strip', () => {
+  const [dx, dy, reach] = [5, 11, 18]; // the shadow of the As made size
+  for (const [w, h, seed] of [[360, 150, 7], [900, 150, 11], [700, 265, 5], [260, 150, 1234]]) {
+    const paper = outline(tornStrip(w, h, seed));
+    const whole = paper.map(([x, y]) => [x + dx, y + dy]);
+    const bands = underEdges(w, h, seed, { dx, dy, reach }).map(outline);
+    let [shows, missed, twice] = [0, 0, 0];
+    for (let x = 0.5; x < w + dx; x += 1) {
+      for (let y = 0.5; y < h + dy; y += 1) {
+        const on = bands.filter((band) => filled(band, [x, y])).length;
+        if (on > 1) twice += 1;
+        if (filled(whole, [x, y]) && !filled(paper, [x, y])) { shows += 1; missed += on ? 0 : 1; }
+      }
+    }
+    const where = `${w} x ${h}: ${shows} places show, ${missed} have no band, ${twice} have two`;
+    assert.ok(shows > 5 * w, where);
+    assert.ok(missed <= shows * 0.05, where);
+    assert.ok(twice <= 4, where);
+    assert.ok(boxed(bands[0]) + boxed(bands[1]) < boxed(paper) / 2, `${where}: the bands cover ${boxed(bands[0]) + boxed(bands[1])} of ${boxed(paper)}`);
+  }
+  // and it is the bands that are written, not a whole second strip
+  const events = eventsOf(burned('paper').ass);
+  const paper = events.filter((e) => e.layer === 1 && e.fill === PAPER);
+  const under = events.filter((e) => e.layer === 1 && e.fill !== PAPER);
+  const shadows = under.filter((e) => e.raw.includes('\\blur'));
+  assert.ok(paper.length && shadows.length === paper.length * 2);
+  // a soft shape is what costs: none of them may be as large as the paper
+  for (const e of shadows) assert.ok(boxed(e.points) < Math.max(...paper.map((p) => boxed(p.points))) / 2, `a soft ${e.fill} shape as large as the paper`);
+});
+
+test('paper strip: a marker lies on its own strip from its first frame, it never comes up from under the paper', () => {
+  const events = eventsOf(burned('paper').ass);
+  /** How far below its resting place a part is at second t. */
+  const low = (e, t) => {
+    const move = e.raw.match(/\\move\(([^)]*)\)/);
+    if (!move) return 0;
+    const [, y1, , y2, , ms] = move[1].split(',').map(Number);
+    return (y1 - y2) * Math.max(0, 1 - ((t - e.from) * 1000) / ms);
+  };
+  const strips = events.filter((e) => e.layer === 1 && e.fill === PAPER);
+  const markers = events.filter((e) => e.layer === 2);
+  let early = 0;
+  for (const marker of markers) {
+    const strip = strips.find((s) => s.org.join() === marker.org.join() && s.from <= marker.from && marker.from < s.to);
+    assert.ok(strip, `a strip under the marker at ${marker.from}`);
+    if (marker.from - strip.from < 0.12) early += 1;
+    for (const after of [0, 0.033, 0.066, 0.1]) {
+      const t = marker.from + after;
+      assert.ok(Math.abs(low(marker, t) - low(strip, t)) <= 1.5, `at ${t.toFixed(2)} s the marker is ${low(marker, t).toFixed(1)} px low, its strip ${low(strip, t).toFixed(1)}`);
+    }
+  }
+  assert.ok(early > 0 && markers.length > early, 'both kinds: a word said while the strip lands, and one said later');
 });

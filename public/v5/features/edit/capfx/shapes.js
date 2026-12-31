@@ -32,14 +32,41 @@ export function roundRect(w, h, radius) {
     ['L', r, h], ['C', k, h, 0, h - k, 0, h - r], ['L', 0, r], ['C', 0, k, k, 0, r, 0]].map(([op, ...v]) => [op, ...v.map(one)]);
 }
 
-/** A strip of paper with torn ends: top and bottom almost straight, left and right ragged. */
-export function tornStrip(w, h, seed) {
+/** The four torn sides of a strip, each in the order they are drawn round it: top and bottom almost straight, left and right ragged. */
+function sidesOf(w, h, seed) {
   const rnd = randomFrom(seed);
   const top = along(14, w - 14, 60, rnd).map((x) => [x, 3 + rnd() * 3]);
   const right = along(4, h - 4, 11, rnd).map((y) => [w - 1 - rnd() * 13, y]);
   const bottom = along(w - 14, 14, 60, rnd).map((x) => [x, h - 3 - rnd() * 3]);
   const left = along(h - 4, 4, 11, rnd).map((y) => [1 + rnd() * 13, y]);
+  return { top, right, bottom, left };
+}
+
+/** A strip of paper with torn ends. */
+export function tornStrip(w, h, seed) {
+  const { top, right, bottom, left } = sidesOf(w, h, seed);
   return polygon([...top, ...right, ...bottom, ...left]);
+}
+
+/**
+ * What shows of a copy of that strip laid (dx, dy) under it: a band along its bottom and one down its right side, each going `reach` px in under
+ * the strip. Two thin shapes and not a whole copy: the video's file is drawn frame by frame, and a shape costs by the picture it covers.
+ * Low on the right the two follow one line, so they never lie on each other (two see-through shadows on one spot would darken it).
+ */
+export function underEdges(w, h, seed, { dx, dy, reach }) {
+  const { top, right, bottom, left } = sidesOf(w, h, seed);
+  const corner = right.at(-1);
+  const [low, side] = [[corner, ...bottom, left[0]], [top.at(-1), ...right]];
+  const moved = (edge) => edge.map(([x, y]) => [x + dx, y + dy]);
+  const inner = ([x, y]) => [x - reach, y + dy]; // the side band's line under the strip
+  return [
+    polygon([
+      ...moved(low),
+      ...low.slice(1).filter(([x]) => x + dx < corner[0] - reach - 14).reverse().map(([x, y]) => [x + dx, y - reach]),
+      ...right.filter(([, y]) => y + dy > h - reach).map(inner),
+    ]),
+    polygon([...moved(side), ...[...side].reverse().map(inner)]),
+  ];
 }
 
 /** One stroke of a wide marker: soft waves above and below, slanted ends. */

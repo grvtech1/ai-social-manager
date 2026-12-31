@@ -1,5 +1,5 @@
 // The moving caption looks in a real browser. 1) The player's own stage, at the video's size, held against the frames FFmpeg burns: 12 moments a look,
-// boxes, strips and words at most 4 px apart. 2) The Captions screen with the paper strip chosen, at 1440, 1100, 760, 390 and 320 px. 3) With less
+// boxes, strips and words at most 4 px apart. 2) The Captions screen with the paper strip chosen, at 1280 x 580, 1440, 1100, 760, 390 and 320. 3) With less
 // motion asked for, the picture stands still while a word comes in. Made-up words and pictures. Optional: ASM_SHOTS_DIR=<folder> keeps what is seen.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -102,16 +102,17 @@ test('the moving caption looks in a browser', { skip }, async (t) => {
     });
   }
 
-  for (const width of [1440, 1100, 760, 390, 320]) {
-    await t.test(`${width}: the Captions screen with eight looks, the paper strip chosen`, async () => {
-      await page.size(width);
+  // the low window of a laptop first, then the widths the screens are held to
+  for (const [width, height] of [[1280, 580], [1440, 900], [1100, 900], [760, 900], [390, 844], [320, 844]]) {
+    await t.test(`${width} x ${height}: the Captions screen with eight looks, the paper strip chosen`, async () => {
+      await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 });
       await page.go(`#/captions/${seed.ids.paper}?from=make`, 'document.querySelector(".cd-frame image") !== null && document.querySelector(".cd-look") !== null');
       await page.wait("document.fonts.check('800 60px Caption')");
       assert.equal(await count(page, '.cd-look'), 8);
       assert.equal(await count(page, '.cd-look[data-cap="paper"][aria-pressed="true"]'), 1);
       assert.ok(await count(page, '.cd-frame path') >= 3, 'the strip is drawn on the still');
       await page.guards(width);
-      await shot(`captions-looks-${width}`);
+      await shot(`captions-looks-${width}x${height}`);
     });
   }
 
