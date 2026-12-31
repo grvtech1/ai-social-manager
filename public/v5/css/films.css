@@ -14,7 +14,7 @@
 .films-tools .btn[aria-pressed="true"] { background: var(--yellow); }
 .films-rows { min-width: 0; margin: 0; padding: 0; list-style: none; }
 .films-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--dash); }
-.films-row input { width: 24px; height: 24px; accent-color: var(--ink); }
+.films-row input { width: 24px; height: 24px; accent-color: var(--ink); scroll-margin-bottom: 110px; } /* a box reached with Tab does not hide behind the foot */
 .films-cover { display: block; width: 45px; height: 80px; overflow: hidden; border-radius: 4px; background: var(--well); }
 .films-cover img { width: 100%; height: 100%; object-fit: cover; }
 .films-what { display: grid; gap: 2px; min-width: 0; font-size: 13px; }
