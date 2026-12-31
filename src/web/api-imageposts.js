@@ -234,7 +234,7 @@ export function registerImagePosts(router, ctx) {
       job: activeJob(db, id),
       checking: Boolean(activeCheck(db, id)),
       // what the post delivers and how to fix a miss; whether its cover can show a real photo
-      value: p.spec ? valueCheck(p.spec) : null,
+      value: p.spec ? valueCheck(p.spec, { evidence: p.kind === 'news' ? evidenceByIds(db, p.evidenceIds) : [] }) : null,
       coverPhoto: (TEMPLATE_RULES[p.template ?? 'classic']?.cover ?? []).includes('photo'),
     });
   });

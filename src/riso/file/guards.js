@@ -6,6 +6,7 @@
 //   ok === 'warn' — cannot verify (missing data); logged but not a refusal
 //   ok === false  — check failed; save mode refuses, dry run reports it
 import fs from 'node:fs';
+import { checkSoundAndVoice } from './import-facts.js';
 
 /**
  * Guard 1: moov atom must appear before mdat in the MP4 container.
@@ -188,6 +189,7 @@ export function runAllGuards(videoPath, probed, spec, durationSeconds) {
     { name: 'narration.spoken',   result: checkSceneNarrations(spec) },
     { name: 'instagram.hashtags', result: checkInstagramHashtags(spec) },
     { name: 'youtube.chapters',   result: checkYouTubeChapters(spec, durationSeconds) },
+    { name: 'sound.voice',        result: checkSoundAndVoice(spec) },
   ];
   const failures = checks
     .filter(({ result }) => result.ok === false)

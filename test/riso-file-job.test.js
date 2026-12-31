@@ -85,6 +85,13 @@ const MINIMAL_DEF = {
   STOCK: 'None',
   HOW: 'Created by test code for unit testing',
   TTS_PROVIDER: 'indicf5-clone',
+  VOICE_SOURCE: 'own_clone',
+  VOICE_CONSENT: true,
+  VOICE_ASSET_NAME: 'AI clone of the creator\'s voice',
+  VOICE_LICENSE: 'IndicF5 MIT',
+  VOICE_NOTE: 'The narration is an AI clone.',
+  MUSIC: 'none',
+  SFX: 'none',
 };
 
 /** Minimal stage/timeline.json for 3 clips with 1 word each. dur=3s. */

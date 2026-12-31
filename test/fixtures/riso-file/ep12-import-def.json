@@ -291,6 +291,10 @@
  "TIMING_NOTE": "imported finished video: the spoken words appear on screen as the voice says them (Roman Hinglish, the word being said lit in yellow), timed to the voice's own word times",
  "HOW": "Made by Claude Code (reel folder ai-thinking-ep12, Risograph _riso shared stage with kit look, presenter v2 and SFX v2): Hinglish script with 3 sources fetched 2026-12-02 and explain-back rounds; AI-cloned voice (VoxCPM2, ep12-v1, picked by heard text, picker v5); graphics, score and SFX in code.",
  "TTS_PROVIDER": "voxcpm2-clone",
+ "VOICE_SOURCE": "own_clone",
+ "VOICE_CONSENT": true,
+ "MUSIC": { "name": "Original score (synthesised in code)", "origin": "generated", "license": "made for this reel", "usage_rights": "owned", "platforms": ["youtube", "instagram", "facebook"] },
+ "SFX": { "name": "Sound effects synthesised in code (no samples)", "origin": "generated", "license": "made for this reel", "usage_rights": "owned" },
  "VOICE_ASSET_NAME": "AI clone of your voice (VoxCPM2 by OpenBMB, from your reference clip)",
  "VOICE_LICENSE": "VoxCPM2 (OpenBMB) Apache-2.0",
  "VOICE_NOTE": "Narration: AI clone of your voice (VoxCPM2, OpenBMB, Apache-2.0, free Kaggle T4), run ep12-v1: best take per line picked by heard text (picker v5). \"Awaaz: meri AI clone\" is on screen the whole time."

@@ -124,7 +124,7 @@ async function makeSpec(videoPath, { contentId } = {}) {
     how: 'unit test',
     note: 'unit test note',
     costUsd: 0,
-    assets: [{ kind: 'tts_voice', name: 'AI clone', origin: 'generated', license: 'MIT', usage_rights: 'owned', voice_consent: true }],
+    assets: [{ kind: 'tts_voice', name: 'AI clone', origin: 'generated', license: 'MIT', usage_rights: 'owned', voice_source: 'own_clone', voice_consent: true }],
     pages: [],
     package: pkg,
   };

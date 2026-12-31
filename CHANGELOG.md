@@ -15,6 +15,13 @@ The picture tour of the app is in the [README](README.md).
 - A line like "ki kya hua hai", which only finishes the line before it, is no longer taken for a question.
 - The AI is still asked once for each edit, and only when you allowed it.
 
+## 31 Dec: an imported reel says only what is known
+
+- **Voice.** A reel made outside the app must say whose voice it has: a clone of your voice (with your consent written down), your own recording, or a stock voice. Before, every import was filed as your voice with your consent.
+- **Music and sound effects.** The app no longer writes "made in code" on its own. What the reel does not say is held, and the message names what is missing.
+- **Check of a video.** A stock voice asks you to look at its terms. A clone of your voice without your consent written down gets a warning. Older imports, and videos you already approved or scheduled, stay as they are.
+- **News pictures.** A number on a slide is compared with the source of that slide: "5%" is not "17.5%", "₹15,000" is not "₹1,500". A wrong price or percent goes back to the AI once. A number that may be worked out, or that was not found as it is written, is only shown to you to look at. Dates, years and numbers written as words are not compared yet.
+
 ## 31 Dec: the words of a recording go to an AI only when you were told
 
 - **"Simple rules" is a no that stays.** Before, the next step could still ask Google's AI.

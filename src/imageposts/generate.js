@@ -379,7 +379,7 @@ export async function writeImagePostSpec({ db, secrets, settings, post, callAi =
     if (checked.ok) {
       // the marker is the app's own: set here, after the checks, never taken from the AI's answer; the outline is then checked as part of the value check
       const value = guide ? { ...checked.value, guide: true } : checked.value;
-      const misses = valueCheck(value).critical;
+      const misses = valueCheck(value, { evidence: sources.map((s) => s._ev) }).critical;
       const answer = { spec: value, generation: misses.length ? { ...generation, valueMisses: misses.map((m) => m.id) } : generation };
       if (!misses.length || attempt === 2) return answer;
       usable = answer;

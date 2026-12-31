@@ -31,6 +31,14 @@ const VALID_DEF = {
   YT_TAGS: ['ai', 'thinking'],
   STOCK: 'None',
   HOW: 'Made by Claude Code',
+  TTS_PROVIDER: 'indicf5-clone',
+  VOICE_SOURCE: 'own_clone',
+  VOICE_CONSENT: true,
+  VOICE_ASSET_NAME: 'AI clone of the creator\'s voice',
+  VOICE_LICENSE: 'IndicF5 MIT',
+  VOICE_NOTE: 'The narration is an AI clone.',
+  MUSIC: 'none',
+  SFX: 'none',
   NOTE: 'ai-thinking-ep12',
 };
 

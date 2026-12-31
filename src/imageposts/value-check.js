@@ -6,6 +6,7 @@
 import { scoreHook, HOOK_PASS } from './hooks.js';
 import { slideText } from './spec.js';
 import { GUIDE_CHECKS } from './guide.js';
+import { numbersNotInSource } from './slide-numbers.js';
 
 // Slides that show instead of tell: a real chat, the wrong vs right reply, before vs after, a real screenshot, the answer.
 const EXAMPLE_TYPES = new Set(['chat', 'example', 'compare', 'shot', 'answer']);
@@ -26,8 +27,9 @@ const textOf = (slide) => slideText(slide).join(' ');
 
 /**
  * { passed, total, items: [{ id, ok, label, fix, critical }], critical: [the critical misses] } for a valid post spec.
+ * evidence: the saved rows of a news post's sources; without them its numbers are not compared.
  */
-export function valueCheck(spec) {
+export function valueCheck(spec, { evidence = [] } = {}) {
   const slides = spec?.slides ?? [];
   const kind = spec?.kind ?? 'daily';
   const template = spec?.template ?? 'classic';
@@ -47,6 +49,11 @@ export function valueCheck(spec) {
       'Add a slide: what this news means for the average person, and what to do or avoid.', true);
     add('number', body.some((s) => s.type === 'stat' || ((s.sourceIds ?? []).length && /\d/.test(textOf(s)))), 'A solid number, date or price (with a source)',
       'Show a number, date or price from your sources on a slide, with its sourceIds.');
+    if (evidence.length) {
+      const strange = numbersNotInSource(spec, evidence);
+      add('slideNumbers', !strange.length, 'Every number on a slide is in its source',
+        strange.map((n) => `Slide ${n.slide} says ${n.said}${n.sure ? ', but its source does not. Write the number of the source, or take it out.' : n.whole ? '. That was not found in its source: look at the source.' : ', but the saved part of its source does not. Look at the source.'}`).join(' '), strange.some((n) => n.sure));
+    }
     add('sources', (spec?.sources ?? []).length >= 2, 'Two or more sources', 'Add one more reliable source if you can.');
   } else {
     if (can.example) {
