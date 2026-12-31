@@ -8,8 +8,8 @@ export const WAIT_MS = 500;
 export const NEAR_PX = 40;
 
 const CONTROLS = 'button, [role="button"], [role="switch"], input[type="button"], input[type="submit"], input[type="reset"], input[type="checkbox"], input[type="radio"], summary, label';
-/** Every box that asks him something (a test scans the views, so a new one is not forgotten): the confirms, a new recording's "delete it?", then the two pickers. */
-export const QUESTIONS = '.confirm, .pa-step, [role="alertdialog"], dialog, .fl-rec-ask, .mk-one, .lmenu';
+/** Every box that asks him something (a test scans the views, so a new one is not forgotten): the confirms, a new recording's "delete it?", then the two pickers and "Set aside" on My videos. */
+export const QUESTIONS = '.confirm, .pa-step, [role="alertdialog"], dialog, .fl-rec-ask, .mk-one, .lmenu, .vask, .vold-list';
 
 /** Soon after the previous press on a button, and at its place: the second press of a double press. */
 const near = (last, { at, x, y }) => Boolean(last) && at - last.at <= WAIT_MS && Math.hypot(x - last.x, y - last.y) <= NEAR_PX;

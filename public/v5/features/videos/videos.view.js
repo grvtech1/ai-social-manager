@@ -45,7 +45,7 @@ const andList = (words) => LIST.format(words);
 function asideView(row, asking) {
   if (!row.aside) return '';
   if (asking !== row.id) return html`<button type="button" class="vaside-btn" data-aside="${row.id}" data-focus="aside-${row.id}">${ASIDE.button}<span class="sr">: ${row.title}</span></button>`;
-  return html`<div class="vask" role="group" aria-label="${row.title}"><span>${fmt(ASIDE.ask, { what: andList(row.aside) })}</span><button type="button" class="btn sm" data-aside-yes="${row.id}" data-focus="yes-${row.id}">${ASIDE.yes}</button><button type="button" class="btn sm" data-aside-no data-focus="no-${row.id}">${ASIDE.keep}</button></div>`;
+  return html`<div class="vask" role="group" aria-label="${row.title}"><span>${fmt(ASIDE.ask, { what: andList(row.aside) })}</span><button type="button" class="btn sm" data-aside-yes="${row.id}" data-focus="yes-${row.id}">${ASIDE.yes}</button><button type="button" class="btn sm" data-aside-no="no" data-focus="no-${row.id}">${ASIDE.keep}</button></div>`;
 }
 
 /** One button for everything untouched for 30 days: it shows the list first. */
@@ -54,7 +54,7 @@ function oldView(page, listing) {
   if (!n) return '';
   if (!listing) return html`<p class="vold"><button type="button" class="btn sm" data-old data-focus="old">${n === 1 ? ASIDE.oldOne : fmt(ASIDE.old, { n })}</button></p>`;
   const line = (r) => html`<li><b${r.lang ? html` lang="${r.lang}"` : ''}>${r.title}</b><span>${r.date}${r.aside?.length ? html` · ${fmt(ASIDE.has, { what: andList(r.aside) })}` : ''}</span></li>`;
-  return html`<section class="box vold-list" aria-label="${ASIDE.listTitle}"><h2>${ASIDE.listTitle}</h2><p>${ASIDE.listSay}</p><ul>${page.old.map(line)}</ul><p class="vold-acts"><button type="button" class="btn k" data-old-yes data-focus="old-yes">${n === 1 ? ASIDE.confirmOne : fmt(ASIDE.confirm, { n })}</button><button type="button" class="btn" data-old-no data-focus="old-no">${ASIDE.keepThem}</button></p></section>`;
+  return html`<section class="box vold-list" aria-label="${ASIDE.listTitle}"><h2>${ASIDE.listTitle}</h2><p>${ASIDE.listSay}</p><ul>${page.old.map(line)}</ul><p class="vold-acts"><button type="button" class="btn k" data-old-yes data-focus="old-yes">${n === 1 ? ASIDE.confirmOne : fmt(ASIDE.confirm, { n })}</button><button type="button" class="btn" data-old-no="no" data-focus="old-no">${ASIDE.keepThem}</button></p></section>`;
 }
 
 /** The one place for what he set aside: closed until he opens it (open while a search finds something in it). */

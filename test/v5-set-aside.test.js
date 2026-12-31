@@ -6,6 +6,7 @@ import { buildVideos } from '../public/v2/shared/status-model.js';
 import { createAppData } from '../public/v2/core/store.js';
 import { videosPage } from '../public/v5/features/videos/videos.model.js';
 import { pageView } from '../public/v5/features/videos/videos.view.js';
+import { QUESTIONS } from '../public/v5/core/press-guard.js';
 
 const aside = (over = {}) => ({ at: null, canSetAside: true, old: false, planned: null, ready: false, recording: false, ...over });
 const item = (id, over = {}) => ({ id, title: `Made-up ${id}`, state: 'scripted', current_version_id: 'v1', updated_at: '2026-10-01T10:00:00.000Z', aside: aside(), ...over });
@@ -44,6 +45,13 @@ test('a row with something standing on it says so and asks, on the row', () => {
   assert.match(out, /This one has a plan date \(3 Nov\) and your recording\. Set it aside\?/);
   assert.match(out, /data-aside-yes="noted"/);
   assert.match(out, /data-aside="old"/);
+});
+
+test('both questions are guarded against a double press, and each has one safe "keep" button', () => {
+  const guarded = QUESTIONS.split(',').map((part) => part.trim());
+  assert.ok(guarded.includes('.vask') && guarded.includes('.vold-list'));
+  assert.match(String(pageView(page(), { asking: 'noted' })), /data-aside-no="no"/);
+  assert.match(String(pageView(page(), { listing: true })), /data-old-no="no"/);
 });
 
 test('what is set aside has one closed place, with a way back', () => {
