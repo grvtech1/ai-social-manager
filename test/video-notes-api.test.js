@@ -27,7 +27,7 @@ function api(db) {
 }
 
 const base = (v) => `/api/content/${v.contentId}/notes`;
-const press = (v, more = {}) => ({ versionId: v.versionId, second: 3.2, text: WORDS, key: 'press-key-0001', ...more });
+const press = (v, more = {}) => ({ versionId: v.versionId, renderId: v.renderId, second: 3.2, text: WORDS, key: 'press-key-0001', ...more });
 const quiet = (status, code) => (err) => {
   assert.equal(err.status, status, err.message);
   if (code) assert.equal(err.code, code);
@@ -41,6 +41,7 @@ test('a saved note comes back with the list; the same press twice is one note', 
   const call = api(db);
   const first = await call('POST', base(v), press(v, { text: `  ${WORDS}\r\nand bigger  ` }));
   assert.equal(first.versionId, v.versionId);
+  assert.equal(first.renderId, v.renderId, 'the video on Check');
   assert.equal(first.notes.length, 1);
   assert.equal(first.notes[0].text, `${WORDS}\nand bigger`, 'spaces around it go, a new line stays one new line');
   const again = await call('POST', base(v), press(v, { text: `${WORDS}\nand bigger` }));
@@ -55,7 +56,7 @@ test('text of 1 to 500 characters and a second inside the video; the body holds 
   const bad = [
     press(v, { text: '' }), press(v, { text: '   \n ' }), press(v, { text: 'purple'.repeat(84) }), press(v, { text: 7 }),
     press(v, { second: -1 }), press(v, { second: '3' }), press(v, { second: null }), press(v, { second: 24.5 }),
-    press(v, { key: 'short' }), press(v, { versionId: '../../x' }), press(v, { extra: WORDS }),
+    press(v, { key: 'short' }), press(v, { versionId: '../../x' }), press(v, { renderId: undefined }), press(v, { extra: WORDS }),
   ];
   for (const body of bad) await assert.rejects(call('POST', base(v), body), quiet(422), JSON.stringify(body).slice(0, 80));
   const infinite = JSON.stringify(press(v)).replace('"second":3.2', '"second":1e400');
@@ -72,6 +73,7 @@ test('the version must belong to the item, and the item and note must exist', as
   const other = finishedVideo(db, { title: 'Another made-up video' });
   const call = api(db);
   await assert.rejects(call('POST', base(v), press(v, { versionId: other.versionId })), quiet(404));
+  await assert.rejects(call('POST', base(v), press(v, { renderId: other.renderId })), quiet(409));
   await assert.rejects(call('POST', '/api/content/cnt_missing/notes', press(v)), quiet(404));
   await assert.rejects(call('GET', '/api/content/cnt_missing/notes'), quiet(404));
   const { notes: [note] } = await call('POST', base(v), press(v));
@@ -79,7 +81,7 @@ test('the version must belong to the item, and the item and note must exist', as
   await assert.rejects(call('DELETE', `${base(other)}/${note.id}`), quiet(404));
   await assert.rejects(call('PUT', `${base(v)}/fb_none`, { text: WORDS }), quiet(404));
   await assert.rejects(call('PUT', `${base(v)}/${note.id}`, { text: ' ' }), quiet(422));
-  await assert.rejects(call('POST', `${base(other)}/${note.id}/answer`, { answer: 'fixed', versionId: other.versionId }), quiet(404));
+  await assert.rejects(call('POST', `${base(other)}/${note.id}/answer`, { answer: 'fixed', versionId: other.versionId, renderId: other.renderId }), quiet(404));
   assert.equal((await call('GET', base(v))).notes[0].text, WORDS);
 });
 
@@ -100,7 +102,8 @@ test('Fixed and Still there on a new version; a stale screen or a missing second
   await call('POST', base(v), press(v));
   const { notes: two } = await call('POST', base(v), press(v, { second: 12, key: 'press-key-0002', text: 'purple again' }));
   const next = newVersion(db, v.contentId);
-  const answer = (note, body) => call('POST', `${base(v)}/${note.id}/answer`, body);
+  const answer = (note, body) => call('POST', `${base(v)}/${note.id}/answer`, { renderId: next.renderId, ...body });
+  await assert.rejects(answer(two[0], { answer: 'fixed', versionId: next.versionId, renderId: v.renderId }), quiet(409, 'version_stale'));
   await assert.rejects(answer(two[0], { answer: 'still', versionId: next.versionId }), quiet(422));
   await assert.rejects(answer(two[0], { answer: 'maybe', versionId: next.versionId }), quiet(422));
   await assert.rejects(answer(two[0], { answer: 'fixed', versionId: v.versionId }), quiet(409, 'version_stale'));
@@ -116,7 +119,7 @@ test('the brief: every open note with its second, the sentence, the file and the
   const call = api(db);
   await call('POST', base(v), press(v, { text: 'The button should be green.\nAnd bigger.' }));
   const next = newVersion(db, v.contentId, { seconds: 30 });
-  await call('POST', base(v), press(v, { versionId: next.versionId, second: 23.4, key: 'press-key-0002', text: 'End sooner' }));
+  await call('POST', base(v), press(v, { versionId: next.versionId, renderId: next.renderId, second: 23.4, key: 'press-key-0002', text: 'End sooner' }));
   const brief = await call('GET', `${base(v)}/brief`);
   assert.equal(brief.open, 2);
   assert.equal(brief.text, [

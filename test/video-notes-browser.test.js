@@ -224,6 +224,23 @@ test('steps 1 to 5: note, list, brief, the video comes back, Fixed or Still ther
   await esc();
   assert.equal(await focused(page), 'button[data-vnNew]');
 
+  // ---- another tab saves the note he also has open here: what he types is still a note, at its second ----
+  await seek(17);
+  await click(page, '[data-vn-new]');
+  await type(page, 'Half typed');
+  await esc();
+  await page.evalJs('location.reload()');
+  await page.wait("document.querySelector('[data-vn-new]')?.textContent === 'Finish your note at 0:17'");
+  await click(page, '[data-vn-new]');
+  await page.evalJs('localStorage.clear()'); // the other tab saved it and cleared the kept copy
+  await type(page, ' and more');
+  await enter();
+  await page.wait("!document.querySelector('[data-vn-text]')");
+  assert.deepEqual(open().filter((n) => n.second === 17).map((n) => n.text), ['Half typed and more']);
+  await click(page, '[data-vn-list] li:nth-child(3) [data-vn-remove]');
+  await answer(page, '[data-vn-list] li:nth-child(3) [data-vn-yes]');
+  await page.wait("document.querySelectorAll('[data-vn-list] li').length === 3");
+
   // ---- 4. the brief for the maker: the button, and the command ----
   await page.evalJs("navigator.clipboard.writeText = async (s) => { window.__copied = s; }");
   await click(page, '[data-vn-copy]');
@@ -270,12 +287,25 @@ test('steps 1 to 5: note, list, brief, the video comes back, Fixed or Still ther
   await enter();
   await page.wait("!document.querySelector('[data-vn-text]')");
   assert.match(await textOf(page, '[data-vn-box]'), /A newer video has arrived\. Reload the page to see it\./);
+  await click(page, '[data-vn-list] li:nth-child(1) [data-vn-change]'); // a change he does not finish before he looks at the new one
+  await type(page, ' at the top');
+  await esc();
   await openCheck();
   await page.wait("document.querySelectorAll('[data-vn-older] li').length === 4");
   assert.equal(await count(page, '[data-vn-list] li'), 0, 'no note is of this video yet');
   const older = await textOf(page, '[data-vn-older]');
   assert.match(older, /Version 1, at 0:03[\s\S]*Said then: “Open the settings page\.”[\s\S]*Fixed[\s\S]*Still there/);
   await picture('4-new-version', [HIS, TALL, PHONE], '[data-vn-older] li:last-child');
+  // the change he did not finish is still his: no answer until he has finished it
+  assert.match(await textOf(page, '[data-vn-older] li:nth-child(1)'), /Your change is not saved yet/);
+  await click(page, '[data-vn-older] li:nth-child(1) [data-vn-fixed]');
+  await page.wait("/not saved yet/.test(document.querySelector('[data-vn-say]')?.innerText ?? '')");
+  assert.equal(await count(page, '[data-vn-older] li'), 4);
+  await click(page, '[data-vn-older] li:nth-child(1) [data-vn-change]');
+  assert.equal(await text(), `${NOTE.early} and grey at the top`);
+  await enter();
+  await page.wait("!document.querySelector('[data-vn-text]')");
+  assert.ok(open().some((n) => n.text === `${NOTE.early} and grey at the top`));
 
   await click(page, '[data-vn-older] li:nth-child(1) [data-vn-fixed]');
   await page.wait("document.querySelectorAll('[data-vn-older] li').length === 3");

@@ -142,3 +142,45 @@ test('a note ticks nothing, approves nothing and is no part of what the app lear
   assert.equal(rows(db)[0].tags_json, '[]');
   assert.equal(db.get("SELECT COUNT(*) AS n FROM audit_log WHERE COALESCE(details_json, '') LIKE '%slow karo%'").n, 0, 'his words are in no log');
 });
+
+test('a retry after a lost answer keeps what he sees now: the newer second, its sentence and the video', () => {
+  const db = freshDb();
+  const v = finishedVideo(db);
+  const press = { versionId: v.versionId, second: 4, text: 'first words', key: 'the-same-press' };
+  const a = addNote(db, v.contentId, press);
+  const b = addNote(db, v.contentId, { ...press, second: 12 });
+  assert.equal(b.id, a.id);
+  assert.deepEqual(openNotes(db, v.contentId).map((x) => [x.second, x.said]), [[12, 'Type a made up name.']]);
+  const next = newVersion(db, v.contentId);
+  addNote(db, v.contentId, { ...press, versionId: next.versionId, renderId: next.renderId, second: 3 });
+  assert.deepEqual(openNotes(db, v.contentId).map((x) => [x.second, x.versionNo, x.renderId]), [[3, 2, next.renderId]]);
+});
+
+test('a retry of a note that was answered meanwhile is a new note, not thrown away', () => {
+  const db = freshDb();
+  const v = finishedVideo(db);
+  const press = { versionId: v.versionId, second: 4, text: 'first words', key: 'the-same-press' };
+  const a = addNote(db, v.contentId, press);
+  const next = newVersion(db, v.contentId);
+  answerNote(db, v.contentId, a.id, { answer: 'fixed', versionId: next.versionId });
+  const again = { ...press, text: 'words he typed after the lost answer' };
+  const c = addNote(db, v.contentId, again);
+  assert.notEqual(c.id, a.id);
+  assert.equal(addNote(db, v.contentId, again).id, c.id, 'still one note for a double press');
+  assert.deepEqual(texts(db, v.contentId), ['words he typed after the lost answer']);
+  assert.equal(rows(db).length, 2);
+});
+
+test('the same version made again is another video: a note stays with the file he watched, and is answered on the new one', () => {
+  const db = freshDb();
+  const v = finishedVideo(db);
+  const old = add(db, v, 3, 'on the first file');
+  const again = addRender(db, v.contentId, v.versionId);
+  add(db, v, 5, 'typed while the first file played', { renderId: v.renderId }); // saved after the new file came
+  assert.deepEqual(openNotes(db, v.contentId).map((x) => [x.second, x.renderId]), [[3, v.renderId], [5, v.renderId]]);
+  assert.throws(() => answerNote(db, v.contentId, old.id, { answer: 'fixed', versionId: v.versionId, renderId: v.renderId }), refused('version_stale', 409));
+  answerNote(db, v.contentId, old.id, { answer: 'still', versionId: v.versionId, renderId: again.renderId, second: 4 });
+  assert.deepEqual(openNotes(db, v.contentId).map((x) => [x.text, x.renderId]), [['on the first file', again.renderId], ['typed while the first file played', v.renderId]]);
+  const other = finishedVideo(db, { title: 'Another made-up video' });
+  assert.throws(() => add(db, v, 3, 'x', { renderId: other.renderId }), refused('conflict', 409));
+});

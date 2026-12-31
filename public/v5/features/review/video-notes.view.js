@@ -30,10 +30,13 @@ export function listView(notes, { asking = null, unsaved = new Set() }) {
 
 const said = (note) => (note.said ? html`<p class="vn-help vn-said">${fmt(note.saidHow === 'estimated' ? N.saidAbout : N.said, { said: note.said })}</p>` : '');
 
+/** A change he typed and did not save stays reachable when the note has become an earlier video's. */
+const changeAgain = (note) => html`<button type="button" class="btn sm" data-vn-change="${note.id}" aria-label="${at(N.changeName, note)}">${N.change}</button>`;
+
 /** The notes of an earlier video: its second and sentence, because times move in a new cut. */
-export function olderView(notes) {
+export function olderView(notes, { unsaved = new Set() } = {}) {
   if (!notes.length) return '';
-  return html`<h4 class="vn-sub">${N.olderHeading}</h4><p class="vn-help">${N.olderHelp}</p><ul class="vn-list">${notes.map((note) => html`<li class="vn-note">${play(note, fmt(N.olderAt, { n: note.versionNo ?? '?', at: stamp(note.second) }))}${said(note)}<span class="vn-acts"><button type="button" class="btn sm" data-vn-fixed="${note.id}" aria-label="${at(N.fixedName, note)}">${N.fixed}</button><button type="button" class="btn sm" data-vn-still="${note.id}" aria-label="${at(N.stillName, note)}">${N.still}</button></span></li>`)}</ul>`;
+  return html`<h4 class="vn-sub">${N.olderHeading}</h4><p class="vn-help">${N.olderHelp}</p><ul class="vn-list">${notes.map((note) => html`<li class="vn-note">${play(note, fmt(N.olderAt, { n: note.versionNo ?? '?', at: stamp(note.second) }))}${said(note)}<span class="vn-acts">${unsaved.has(note.id) ? changeAgain(note) : ''}<button type="button" class="btn sm" data-vn-fixed="${note.id}" aria-label="${at(N.fixedName, note)}">${N.fixed}</button><button type="button" class="btn sm" data-vn-still="${note.id}" aria-label="${at(N.stillName, note)}">${N.still}</button></span>${unsaved.has(note.id) ? html`<p class="vn-help vn-wide">${N.unsaved}</p>` : ''}</li>`)}</ul>`;
 }
 
 export const footView = () => html`<button type="button" class="btn sm vn-copy" data-vn-copy>${N.copy}</button>`;

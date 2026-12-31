@@ -27,7 +27,7 @@ export function createVideoNotes({ view, id, api, storage = browserStorage() }) 
   const part = (name) => page.box.querySelector(`[data-vn-${name}]`);
   const press = (name, noteId) => page.box.querySelector(`[data-vn-${name}="${CSS.escape(noteId)}"]`);
   const field = () => page.box.querySelector('[data-vn-text]');
-  const stale = () => Boolean(page.current) && page.current !== page.shown.versionId;
+  const stale = () => Boolean(page.current) && page.current !== page.shown.renderId;
   const player = () => {
     const found = video();
     return found && !found.hidden && page.shown.length ? found : null;
@@ -58,17 +58,17 @@ export function createVideoNotes({ view, id, api, storage = browserStorage() }) 
 
   function paintLists() {
     if (!page.notes) return;
-    const model = notesModel(page.notes, page.shown.versionId);
-    const unsaved = new Set(model.here.filter((n) => drafts.readEdit(n.id, n.text) !== null).map((n) => n.id));
+    const model = notesModel(page.notes, page.shown.renderId);
+    const unsaved = new Set(page.notes.filter((n) => drafts.readEdit(n.id, n.text) !== null).map((n) => n.id));
     part('list').innerHTML = String(listView(model.here, { asking: page.asking, unsaved }));
-    part('older').innerHTML = String(olderView(stale() ? [] : model.older));
+    part('older').innerHTML = String(olderView(stale() ? [] : model.older, { unsaved }));
   }
 
   /** The list as the server has it now: the lists, the brief's button and the OK's line. */
   function apply(answer) {
     known = answer;
     page.notes = answer.notes;
-    page.current = answer.versionId;
+    page.current = answer.renderId;
     paintLists();
     part('foot').innerHTML = model().open ? String(footView()) : '';
     part('brief').innerHTML = ''; // a brief shown before no longer matches the list
@@ -80,7 +80,7 @@ export function createVideoNotes({ view, id, api, storage = browserStorage() }) 
     }
     reveal();
   }
-  const model = () => notesModel(page.notes ?? [], page.shown.versionId);
+  const model = () => notesModel(page.notes ?? [], page.shown.renderId);
 
   async function load() {
     const mine = ++turn;
@@ -109,8 +109,11 @@ export function createVideoNotes({ view, id, api, storage = browserStorage() }) 
 
   const title = (draft) => {
     if (open.noteId) return fmt(N.changeAt, { at: stamp(open.second) });
-    return draft.versionId === page.shown.versionId ? fmt(N.newAt, { at: stamp(draft.second) }) : fmt(N.newAtVersion, { at: stamp(draft.second), n: draft.versionNo ?? '?' });
+    return fmt(draft.renderId === page.shown.renderId ? N.newAt : N.newAtEarlier, { at: stamp(draft.second) });
   };
+
+  /** The second the video stands at, on the file on screen. */
+  const here = (at) => ({ versionId: page.shown.versionId, renderId: page.shown.renderId, second: secondAt(at.currentTime, page.shown.length) });
 
   /** "Use 0:05 instead": only for a new note whose second is not where the video stands now. */
   function paintUse() {
@@ -119,7 +122,7 @@ export function createVideoNotes({ view, id, api, storage = browserStorage() }) 
     const at = player();
     if (!button) return;
     const now = draft && at?.paused ? stamp(secondAt(at.currentTime, page.shown.length)) : null;
-    button.hidden = !now || (draft.versionId === page.shown.versionId && now === stamp(draft.second));
+    button.hidden = !now || (draft.renderId === page.shown.renderId && now === stamp(draft.second));
     if (!button.hidden) button.textContent = fmt(N.useSecond, { at: now });
   }
 
@@ -154,22 +157,25 @@ export function createVideoNotes({ view, id, api, storage = browserStorage() }) 
     const at = player();
     if (!at || saving) return;
     at.pause();
-    if (!drafts.readNew()?.text.trim()) {
-      drafts.writeNew({ key: newKey(), versionId: page.shown.versionId, versionNo: page.shown.versionNo, second: secondAt(at.currentTime, page.shown.length), text: '' });
-    }
+    const kept = drafts.readNew();
+    // written also when it was already kept: from here this tab holds it, whatever another tab saves or clears
+    drafts.writeNew(kept?.text.trim() ? kept : { key: newKey(), ...here(at), text: '' });
     openBox({ noteId: null });
   }
 
   function startChange(noteId) {
     const note = page.notes.find((n) => n.id === noteId);
-    if (note && !saving) openBox({ noteId, saved: note.text, second: note.second });
+    if (!note || saving) return;
+    const kept = drafts.readEdit(noteId, note.text);
+    if (kept !== null) drafts.writeEdit(noteId, kept, note.text); // held in this tab too from here on
+    openBox({ noteId, saved: note.text, second: note.second });
   }
 
   function useNow() {
     const at = player();
     const draft = drafts.readNew();
-    if (!at || !draft) return;
-    const moved = { ...draft, versionId: page.shown.versionId, versionNo: page.shown.versionNo, second: secondAt(at.currentTime, page.shown.length) };
+    if (!at || !draft || saving) return;
+    const moved = { ...draft, ...here(at) };
     drafts.writeNew(moved);
     page.box.querySelector('.vn-label').textContent = title(moved);
     paintUse();
@@ -217,7 +223,7 @@ export function createVideoNotes({ view, id, api, storage = browserStorage() }) 
     busy(true);
     try {
       await send(() => (was.noteId ? server.change(was.noteId, words)
-        : server.add({ versionId: draft.versionId, second: draft.second, text: words, key: draft.key })));
+        : server.add({ versionId: draft.versionId, renderId: draft.renderId, second: draft.second, text: words, key: draft.key })));
       // saved: only now do his words leave the browser
       if (was.noteId) drafts.clearEdit(was.noteId);
       else drafts.clearNew();
@@ -229,7 +235,7 @@ export function createVideoNotes({ view, id, api, storage = browserStorage() }) 
       paintAdd();
       paintLists();
       say(was.noteId ? fmt(N.changed, { at: stamp(was.second) }) : fmt(N.saved, { at: stamp(draft.second) }));
-      (was.noteId ? press('change', was.noteId) : video())?.focus({ preventScroll: true });
+      (was.noteId ? press('change', was.noteId) ?? press('fixed', was.noteId) : video())?.focus({ preventScroll: true });
     } catch (err) {
       busy(false);
       if (page) say(err?.code === 'notes_full' ? N.full : N.failed);
@@ -265,13 +271,25 @@ export function createVideoNotes({ view, id, api, storage = browserStorage() }) 
 
   /** "Fixed" or "Still there" on a note of an earlier video. "Still there" takes the second the video stands at. */
   async function answer(noteId, choice) {
+    const note = page.notes.find((n) => n.id === noteId);
+    if (!note) return;
+    if (drafts.readEdit(noteId, note.text) !== null) { // answering now would leave the change he typed behind
+      say(N.unsaved);
+      (open?.noteId === noteId ? field() : press('change', noteId))?.focus();
+      return;
+    }
     const at = choice === 'still' ? player() : null;
     if ((choice === 'still' && !at) || !answerOnce(choice)) return; // a double tap lands on the same kind of button
     at?.pause();
-    const second = at ? secondAt(at.currentTime, page.shown.length) : undefined;
+    if (open?.noteId === noteId) {
+      open = null;
+      paintForm();
+    }
+    const second = at ? here(at).second : undefined;
     const index = model().older.findIndex((n) => n.id === noteId);
     try {
-      await send(() => server.answer(noteId, { answer: choice, versionId: page.shown.versionId, ...(at ? { second } : {}) }));
+      const { versionId, renderId } = page.shown;
+      await send(() => server.answer(noteId, { answer: choice, versionId, renderId, ...(at ? { second } : {}) }));
       if (!page) return;
       say(at ? fmt(N.kept, { at: stamp(second) }) : N.markedFixed);
       const next = model().older[Math.min(index, model().older.length - 1)];
@@ -361,7 +379,7 @@ export function createVideoNotes({ view, id, api, storage = browserStorage() }) 
     const length = detail.render?.duration_s > 0 ? detail.render.duration_s : 0;
     page = {
       add, box, ok: view.querySelector('[data-notes-ok]'), stop: new AbortController(), notes: null, current: null, asking: null, touched: false,
-      shown: Object.freeze({ versionId: detail.render?.version_id ?? detail.version?.id, versionNo: detail.version?.version_no, length }),
+      shown: Object.freeze({ versionId: detail.render?.version_id ?? detail.version?.id, renderId: detail.render?.id ?? null, length }),
     };
     box.innerHTML = String(frameView());
     listen();

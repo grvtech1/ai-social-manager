@@ -5,7 +5,7 @@ import { MAX_NOTE, notesModel, secondAt, stamp, textProblem } from '../public/v5
 import { noteDrafts } from '../public/v5/features/review/video-notes.draft.js';
 import { briefView, formView, listView, olderView } from '../public/v5/features/review/video-notes.view.js';
 
-const note = (id, versionId, versionNo, second, text = id, more = {}) => ({ id, versionId, versionNo, second, text, said: null, saidHow: null, renderId: 'rnd_1', ...more });
+const note = (id, versionId, versionNo, second, text = id, more = {}) => ({ id, versionId, versionNo, second, text, said: null, saidHow: null, renderId: `rnd_${versionId}`, ...more });
 const store = () => {
   const map = new Map();
   return { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)), removeItem: (k) => map.delete(k), key: (i) => [...map.keys()][i], get length() { return map.size; }, map };
@@ -25,14 +25,16 @@ test('the second of a press stays inside the video, also when the player runs a 
   assert.equal(secondAt(Number.NaN, 24), 0);
 });
 
-test('the list stands by time; notes of another version wait apart, newest version first; the input is not changed', () => {
+test('the list stands by time; notes of another video file wait apart, newest version first; the input is not changed', () => {
   const all = [note('c', 'v1', 1, 2), note('a', 'v3', 3, 20), note('d', 'v2', 2, 9), note('b', 'v3', 3, 5), note('e', 'v1', 1, 1)];
   const before = JSON.stringify(all);
-  const m = notesModel(all, 'v3');
+  const m = notesModel(all, 'rnd_v3');
   assert.deepEqual(m.here.map((n) => n.id), ['b', 'a']);
   assert.deepEqual(m.older.map((n) => n.id), ['d', 'e', 'c']);
   assert.equal(m.open, 5);
   assert.equal(JSON.stringify(all), before);
+  const again = notesModel([note('x', 'v3', 3, 4, 'x', { renderId: 'rnd_before' })], 'rnd_v3');
+  assert.deepEqual([again.here.length, again.older.length], [0, 1], 'the same version made again is another file');
 });
 
 test('a note is 1 to 500 characters after the spaces around it are taken off', () => {
@@ -44,7 +46,7 @@ test('a note is 1 to 500 characters after the spaces around it are taken off', (
 
 test('what he types for a new note is kept, with its second, for another visit; without storage it is kept for this one', () => {
   const storage = store();
-  const draft = { key: 'press-key-1', versionId: 'ver_1', second: 7.25, text: 'the colour' };
+  const draft = { key: 'press-key-1', versionId: 'ver_1', renderId: 'rnd_1', second: 7.25, text: 'the colour' };
   noteDrafts('cnt_1', storage).writeNew(draft);
   assert.deepEqual(noteDrafts('cnt_1', storage).readNew(), draft);
   assert.equal(noteDrafts('cnt_2', storage).readNew(), null, 'one video’s words never show on another');
@@ -101,4 +103,12 @@ test('a note of an earlier video offers Fixed and Still there, with its old seco
   assert.match(markup, /Said about then: “Press the button\.”/);
   assert.match(markup, /data-vn-fixed="fb_9" aria-label="Fixed: the note at 0:07"/);
   assert.match(markup, /data-vn-still="fb_9" aria-label="Still there: the note at 0:07"/);
+});
+
+test('an older note with a change not saved yet says so and can still be changed', () => {
+  const older = [note('fb_9', 'v1', 1, 7, 'too fast'), note('fb_8', 'v1', 1, 9, 'too dark')];
+  const markup = String(olderView(older, { unsaved: new Set(['fb_9']) }));
+  assert.match(markup, /data-vn-change="fb_9"/);
+  assert.match(markup, /Your change is not saved yet/);
+  assert.doesNotMatch(markup, /data-vn-change="fb_8"/);
 });

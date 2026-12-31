@@ -68,3 +68,9 @@ test('nothing to go by gives no sentence: never an invented one', () => {
   assert.deepEqual(sentenceAt({ pkg: PKG, duration: 600, second: 3 }), none, 'this script cannot fill ten minutes');
   assert.deepEqual(sentenceAt({ timed: [{ start: 0, end: 1, words: [] }], cues: [], pkg: { scenes: [] }, second: 0 }), none);
 });
+
+test('a second long before anything is said has no sentence: never one from later in the video', () => {
+  const late = [{ start: 8, end: 10, words: [word('Hello', 8), word('there.', 8.5)] }];
+  assert.deepEqual(sentenceAt({ timed: late, pkg: PKG, duration: 20, second: 2 }), { said: null, how: null });
+  assert.deepEqual(sentenceAt({ timed: late, second: 7.5 }), { said: 'Hello there.', how: 'captions' }); // about to be said
+});

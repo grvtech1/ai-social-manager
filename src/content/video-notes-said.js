@@ -8,6 +8,7 @@ import { estimateSceneTimings, speechRateCheck } from './fb-estimate.js';
 const SENTENCE_END = /[.?!।…]["'”’)\]]*$/;
 const PAUSE_S = 0.7; // captions often have no full stop: a pause this long ends what was said
 const NEAR_S = 0.05;
+const LEAD_S = 1; // a note this long before the first word is not about that word
 const MAX_WORDS = 40;
 const UNKNOWN = Object.freeze({ said: null, how: null });
 
@@ -69,6 +70,7 @@ function fromScript(pkg, timings, duration, second) {
  */
 export function sentenceAt({ timed = null, cues = null, pkg = null, timings = null, duration = 0, second }) {
   const words = [timedWords(timed), fileWords(cues)].find((list) => list.length) ?? [];
+  if (words.length && words[0].start > second + LEAD_S) return UNKNOWN; // nothing is said yet: never a sentence from later
   const heard = fromWords(words, second, (timings?.scenes ?? []).slice(1).map((s) => s.start));
   if (heard) return { said: heard, how: 'captions' };
   return fromScript(pkg, timings, duration, second) ?? UNKNOWN;

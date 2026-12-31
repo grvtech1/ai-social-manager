@@ -5,7 +5,7 @@ export const NOTES = Object.freeze({
   addHelp: 'The video stops and the note keeps that second.',
   resume: 'Finish your note at {at}',
   newAt: 'New note at {at}',
-  newAtVersion: 'New note at {at}, on version {n}',
+  newAtEarlier: 'New note at {at}, on the earlier video',
   changeAt: 'Change the note at {at}',
   what: 'What should change?',
   keys: 'Enter saves. Esc closes and keeps what you typed.',

@@ -16,12 +16,12 @@ export const textProblem = (text) => {
   return size > MAX_NOTE ? 'long' : '';
 };
 
-/** The open notes as the screen lists them: those of the video on screen by time, the others (`older`) newest version first. */
-export function notesModel(notes, versionId) {
+/** The open notes as the screen lists them: those of the file on screen by time, the others (`older`) newest version first. */
+export function notesModel(notes, renderId) {
   const byTime = (a, b) => a.second - b.second;
   return Object.freeze({
-    here: Object.freeze(notes.filter((n) => n.versionId === versionId).sort(byTime)),
-    older: Object.freeze(notes.filter((n) => n.versionId !== versionId).sort((a, b) => (b.versionNo ?? 0) - (a.versionNo ?? 0) || byTime(a, b))),
+    here: Object.freeze(notes.filter((n) => n.renderId === renderId).sort(byTime)),
+    older: Object.freeze(notes.filter((n) => n.renderId !== renderId).sort((a, b) => (b.versionNo ?? 0) - (a.versionNo ?? 0) || byTime(a, b))),
     open: notes.length,
   });
 }

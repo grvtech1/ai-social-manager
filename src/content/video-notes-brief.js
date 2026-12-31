@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { stamp } from '../../public/v5/features/review/video-notes.model.js'; // pure: the screen's own 0:23
 import { getItem } from './store.js';
-import { openNotes } from './video-notes.js';
+import { openNotes, videoOnCheck } from './video-notes.js';
 
 /** Where the note's video is: its full path, or with `relativeTo` (the phone) the path inside the app's data folder. */
 function videoOf(db, note, relativeTo) {
@@ -33,7 +33,7 @@ function textOf({ contentId, title, notes }, inData) {
   if (!notes.length) return [...head, 'No open notes.'].join('\n');
   const count = notes.length === 1 ? '1 open note' : `${notes.length} open notes`;
   const lines = notes.flatMap((note, i) => {
-    const newGroup = i === 0 || notes[i - 1].version !== note.version || notes[i - 1].video !== note.video;
+    const newGroup = i === 0 || notes[i - 1].version !== note.version || notes[i - 1].video !== note.video || notes[i - 1].current !== note.current;
     const which = note.current ? 'the video on Check now' : 'an earlier video: not yet marked Fixed or Still there';
     return [
       ...(newGroup ? ['', `Version ${note.version} (${which})`, fileLine(note, inData)] : []),
@@ -51,9 +51,10 @@ function textOf({ contentId, title, notes }, inData) {
 export function notesBrief(db, contentId, { relativeTo = null } = {}) {
   const item = getItem(db, contentId);
   const version = db.get('SELECT version_no FROM content_versions WHERE id = ?', item.current_version_id)?.version_no ?? null;
+  const now = videoOnCheck(db, contentId)?.id;
   const notes = openNotes(db, contentId).map((n) => ({
     id: n.id, second: n.second, at: stamp(n.second), text: n.text, said: n.said, saidHow: n.saidHow,
-    version: n.versionNo, current: n.versionId === item.current_version_id, ...videoOf(db, n, relativeTo),
+    version: n.versionNo, current: n.renderId === now, ...videoOf(db, n, relativeTo),
   }));
   const data = { contentId, title: item.title, version, open: notes.length, notes };
   return { ...data, text: textOf(data, Boolean(relativeTo)) };
