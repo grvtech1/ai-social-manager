@@ -63,9 +63,53 @@ test('a normal slide is left alone: the same number in other words, a date, a ve
     ['$1 trillion ki company.', 'A trillion dollar company; its rival is at $900 billion.'],
     ['$500 ka jurmana.', 'A five hundred dollar fine, not the $50 one.'],
     ['90% log.', 'Ninety percent of them, up from 80%.'],
+    ['$40 billion ka deal.', 'The deal is worth USD 40 billion. Last year it was $2 billion.'],
   ]) assert.equal(verdict(body, source), 'ok', body);
   const heading = news('Crore log use karte hain.', { heading: 'SIRF ₹500' });
   assert.deepEqual(numbersNotInSource(heading, [page('e1', 'Just ₹500 a month.'), page('e2', 'Text.')]), [], 'a heading and the text under it are not "₹500 crore"');
+});
+
+test('a dash, "to" or "se" between two numbers is not always a range: both ways to read it are tried', () => {
+  for (const [body, source] of [
+    ['iPhone 17 — ₹82,900 se.', 'iPhone 17 starts at ₹82,900.'],
+    ['Redmi Note 15 - ₹18,999.', 'Redmi Note 15 is priced at Rs 18,999.'],
+    ['Gemini 3 - 40% tez.', 'Gemini 3 is 40% faster than the old one, 10% cheaper.'],
+    ['iPhone 16 se 30% tez chip.', 'The chip is 30% faster than the one in iPhone 16.'],
+    ['Gemini 2.5 se 50% sasta.', 'The new model is 50% cheaper than Gemini 2.5.'],
+    ['₹399 - 5 crore users.', 'The plan costs ₹399. It has 5 crore users.'],
+    ['₹999 - 50% off.', 'It costs ₹999 after a 50% discount.'],
+    ['₹999-50% off.', 'It costs ₹999 after a 50% discount.'],
+    ['₹20 mein.', 'Priced at ₹20 - 40 lakh users in a month.'],
+    ['₹20 mein, 30% sasta.', 'The plan is now ₹20 - 30% less than before, when it was ₹29, up 5%.'],
+    ['₹15 - 20 lakh mein.', 'It costs between ₹15 lakh and ₹20 lakh.'],
+    ['$8 to 10 billion lagenge.', 'It needs $8 billion to $10 billion.'],
+  ]) assert.equal(verdict(body, source), 'ok', body);
+  assert.equal(verdict('iPhone 17 — ₹82,900 se.', 'The new phone starts at ₹82,900.'), 'look', 'the source does not say 17, but nobody wrote ₹17');
+  assert.equal(verdict('iPhone 17 — ₹62,900 se.', 'iPhone 17 starts at ₹82,900.'), 'wrong');
+  assert.equal(verdict('Gemini 3 - 70% tez.', 'Gemini 3 is 40% faster.'), 'wrong');
+  assert.equal(verdict('10 se 50% tak sasta.', 'Prices fall by 10 to 20%.'), 'wrong');
+  assert.equal(verdict('₹15 - 25 lakh mein.', 'It costs between ₹15 lakh and ₹20 lakh.'), 'look', 'it may be ₹15, and 25 lakh of something');
+});
+
+test('a number and the line under it may be one: both ways to read them are tried', () => {
+  const stat = (value, label, source) => {
+    const [n] = numbersNotInSource(news('', { type: 'stat', value, label }), [page('e1', source), page('e2', 'Nothing here.')]);
+    return !n ? 'ok' : n.sure ? 'wrong' : 'look';
+  };
+  assert.equal(stat('₹10,372', 'crore ka IndiaAI Mission', 'The mission has an outlay of ₹10,372 crore.'), 'ok');
+  assert.equal(stat('$40', 'billion ki funding', 'It raised $40 billion.'), 'ok');
+  assert.equal(stat('₹500', 'Crore log use karte hain', 'Just ₹500 a month. A crore people use it.'), 'ok');
+  assert.equal(stat('$40', 'million ki funding', 'It raised $40 billion.'), 'wrong');
+});
+
+test('a PDF that was saved as its bytes proves nothing wrong', () => {
+  assert.equal(verdict('It grew 19.7% a year.', '%PDF-1.6 2 0 obj \uFFFD\uFFFD4%\uFFFD'), 'look');
+  assert.equal(verdict('It grew 19.7% a year.', 'The growth was 4%.'), 'wrong');
+});
+
+test('the "1" of an exchange rate is no price', () => {
+  for (const rate of ['1 dollar = ₹88', '1 USD = ₹88', '$1 = ₹88']) assert.equal(verdict(`${rate}, yaani ₹1,760.`, 'It costs $20 a month.'), 'look', rate);
+  assert.equal(verdict('1 dollar ka plan.', 'It costs $20 a month.'), 'wrong');
 });
 
 test('a number that may be worked out, or stands there as another kind of thing, is for the person to look at', () => {

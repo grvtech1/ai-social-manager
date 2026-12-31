@@ -28,19 +28,21 @@ function sized(text, f) {
   return { ...f, value: f.value * times, size: f.size * times, unit: f.unit || (percent ? '%' : dollar ? '$' : rupee ? '₹' : '') };
 }
 
-// "₹15-20 lakh", "$8 to 10 billion", "10-20%": both ends have the sign and the size.
+// "₹15-20 lakh", "$8 to 10 billion", "10-20%": both ends have the sign and the size. With spaces it is a range or two things ("iPhone 17 — ₹82,900",
+// "₹399 - 5 crore users"), so such a text is read both ways.
 const RANGE = new RegExp(`(?<![\\w.,-])([₹$€£]?)(\\d[\\d,.]*)( ?[-–—] ?| to | se )([₹$€£]?)(\\d[\\d,.]*)( ?(?:%|percent\\b|(?:[kmb]|bn|mn)\\b|${ONE_SIZE}(?: ${ONE_SIZE})*))?`, 'gi');
 const plainNumber = (digits) => Number(digits.replace(/,/g, ''));
-const bothEnds = (text) => text.replace(RANGE, (all, sign, from, dash, sign2, to, size = '') => {
-  if (!(size || (/[-–—]/.test(dash) && (sign || sign2)))) return all;
+const bothEnds = (text, spaced) => text.replace(RANGE, (all, sign, from, dash, sign2, to, size = '') => {
+  if (dash.length > 1 && !spaced) return all;
+  if (!(size || (/[-–—]/.test(dash) && (sign || sign2))) || (/^ ?[%p]/i.test(size) && (sign || sign2))) return all; // "₹999-50% off" is no range
   return `${sign || sign2}${from}${plainNumber(from) <= plainNumber(to) ? size : ''} - ${sign2 || sign}${to}${size}`; // "₹50,000-1 lakh" is no 50,000 lakh
 });
-/** The text as the figures are read from it: "Rs. 500" and "INR 500" are ₹500, and a size word of the next line belongs to no figure of this one. */
-const tidy = (text) => bothEnds(text.normalize('NFC').replace(/\n/g, '\n\n').replace(/(?<![A-Za-z])(?:Rs\.?|INR) ?(?=\d)/gi, '₹'));
+/** The text as the figures are read from it: "Rs. 500" and "INR 500" are ₹500, "USD 40" is $40, and a size word of the next line belongs to no figure of this one. */
+const tidy = (text) => text.normalize('NFC').replace(/\n/g, '\n\n').replace(/(?<![A-Za-z])(?:Rs\.?|INR) ?(?=\d)/gi, '₹').replace(/(?<![A-Za-z])USD ?(?=\d)/gi, () => '$');
 const A_SIZE = new RegExp(`\\ban? (?=${ONE_SIZE})`, 'gi'); // "a trillion dollar company"
 
-/** "24/7", "Top 10" and "#12" count nothing a source would say. */
-const isPhrase = (text, f) => (f.prev === 'top' && !isKind(f)) || text[f.index - 1] === '#' || /^24\/7\b/.test(text.slice(f.index));
+/** "24/7", "Top 10", "#12" and the 1 of "1 dollar = ₹88" count nothing a source would say. */
+const isPhrase = (text, f) => (f.prev === 'top' && !isKind(f)) || text[f.index - 1] === '#' || /^(?:24\/7\b|1 (?:dollar|usd) ?[=≈~])/i.test(text.slice(f.index));
 
 /** These digits stand in the source as they are, also in a date or a name ("2026-10-16", "v2.1", "Qwen3.5"). */
 const standsIn = (source, f) => new RegExp(`(?<![\\d.,])${f.digits.replace('.', '\\.')}(?!\\d|[.,]\\d)`).test(source);
@@ -77,10 +79,15 @@ export function numbersNotInSource(spec, evidence = []) {
     const sources = of(slide.sourceIds);
     if (!sources.length) return []; // no source is saved: there is nothing to compare with
     const source = tidy(sources.map(sourceText).join('\n')).replace(A_SIZE, '1 ');
-    const says = figuresIn(source, { spelled: true }).map((g) => sized(source, g));
-    const whole = sources.every((e) => textState(e) === 'full');
-    const text = tidy(slideText(slide).filter(Boolean).join('\n'));
-    return numbersIn(text, { counted: true }).filter((f) => !isPhrase(text, f)).map((f) => [f, strange(sized(text, f), source, says)])
-      .filter(([, how]) => how).map(([f, how]) => ({ slide: i + 1, said: f.label, sure: how === 'wrong' && whole, whole }));
+    const says = [false, true].flatMap((spaced) => {
+      const text = bothEnds(source, spaced);
+      return figuresIn(text, { spelled: true }).map((g) => sized(text, g));
+    });
+    const whole = sources.every((e) => textState(e) === 'full' && !e.excerpt.startsWith('%PDF')); // a PDF was saved as its bytes: nobody can read a number there
+    const found = (text) => numbersIn(text, { counted: true }).filter((f) => !isPhrase(text, f)).map((f) => ({ f, how: strange(sized(text, f), source, says) })).filter((n) => n.how);
+    const lines = slideText(slide);
+    const [apart, together] = [found(bothEnds(tidy(lines.join('\n')), false)), found(bothEnds(tidy(lines.join(' ')), true))]; // "₹10,372" over "crore ka mission" is one number, "₹500" over "Crore log" is not
+    return apart.map((n) => ({ ...n, again: together.filter((m) => m.f.digits === n.f.digits) })).filter((n) => n.again.length)
+      .map(({ f, how, again }) => ({ slide: i + 1, said: f.label, sure: how === 'wrong' && again.some((m) => m.how === 'wrong') && whole, whole }));
   });
 }
