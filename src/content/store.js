@@ -293,7 +293,10 @@ export async function approve(db, contentId, { versionId, acknowledged = [], ove
     const byTick = normOverrides.filter((o) => o.accepted);
     const byReason = normOverrides.filter((o) => !o.accepted && !o.confirmed);
     const byScreen = normOverrides.filter((o) => o.confirmed);
+    // A still he was shown and confirmed is remembered on the file, so the next video with it does not ask again. A
+    // recording is not: his box covered only the moments this video plays.
     if (byScreen.length) {
+      for (const s of screens) if (s.assetId && s.path && s.kind !== 'screen recording') db.run('UPDATE assets SET privacy_checked = 1 WHERE id = ?', s.assetId);
       db.audit(reviewer, 'qc.privacy_confirm', contentId, { versionId, renderId: render.id, video: render.video_sha256, finding: byScreen[0].finding, screens: screens.map((s) => s.key), device });
     }
     if (byReason.length) {

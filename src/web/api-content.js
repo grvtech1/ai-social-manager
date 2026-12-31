@@ -27,6 +27,8 @@ import { nextStep, productionWorkflow } from '../content/next-step.js';
 import { insideDir } from '../core/safe-paths.js';
 import { getAccount } from '../publishing/oauth.js';
 import { qcAfterPrivacyTick } from '../qc/run.js';
+import { lookedAt } from '../qc/looked.js';
+import { foldOf, usualWarnings } from '../qc/usual.js';
 import { numbersDue } from '../analytics/manual-numbers.js';
 import { isWorking } from '../content/working.js';
 import { makeVideo } from '../content/make-video.js';
@@ -368,7 +370,7 @@ export function registerContent(router, ctx) {
     const workflow = productionWorkflow(context);
     // Screens of the latest render still waiting for your privacy tick (ticked here, on the video).
     const privacyPending = (detail.render?.assets ?? []).filter((a) => ['screenshot', 'screen_recording', 'page_still'].includes(a.kind) && a.assetId)
-      .map((a) => db.get('SELECT id, original_name, path, privacy_checked FROM assets WHERE id = ?', a.assetId)).filter((a) => a && !a.privacy_checked)
+      .map((a) => db.get('SELECT id, original_name, path, sha256, privacy_checked FROM assets WHERE id = ?', a.assetId)).filter((a) => a && !lookedAt(db, a))
       .map((a) => ({ id: a.id, name: a.original_name, url: mediaUrl(paths.data, a.path) }));
     // His one tick: the failing checks it may accept (with their findings) and the hard ones it may not, bound to this
     // render; the tick his approval holds, or the one a change made stale (src/qc/override.js).
@@ -383,7 +385,11 @@ export function registerContent(router, ctx) {
       groups: screens.map(({ path: file, ...g }) => ({ ...g, url: file && g.kind !== 'screen recording' ? mediaUrl(paths.data, file) : null })),
     } : null;
     const qcAccept = detail.qc ? { ...acceptView(detail.qc), versionId: detail.version.id, ...tickState(detail.approvals, here), privacy, screens: privacyState(detail.approvals, here) } : null;
-    ok(res, { ...(req.viaPhone ? withoutDiskPaths(detail) : detail), estimate, unfinished, next, working: isWorking(db, id), workflow, recordingNeeded, reviewRequired, qcOverridable, overrideCounts, qcAccept, privacyPending, sourceChecks: sourceChecks(db, detail.version?.package), dmOffer: dmOfferOf(db, id), making: makingOf(db, settings, id, { clock }), editWaits: waitingEdit(db, id), news: versionNews(db, id, detail.version), noWords: isRecordingOrigin(detail.version?.package) ? filesMissing(db, [id]).get(id) ?? null : null });
+    // The report still stops on screens he has since ticked (in another video): check it again, once per report.
+    if (screenFail && !screens.length && detail.item.state === 'review_required') enqueue(db, { type: 'content.qc', payload: { contentId: id }, idempotencyKey: `qc:looked:${detail.qc.id}`, maxAttempts: 2 });
+    // What the Check screen shows first, and which warnings it folds into one line (src/qc/usual.js).
+    const qcFold = detail.qc ? foldOf(detail.qc.checks, usualWarnings(db, id)) : null;
+    ok(res, { ...(req.viaPhone ? withoutDiskPaths(detail) : detail), estimate, unfinished, next, working: isWorking(db, id), workflow, recordingNeeded, reviewRequired, qcOverridable, overrideCounts, qcAccept, qcFold, privacyPending, sourceChecks: sourceChecks(db, detail.version?.package), dmOffer: dmOfferOf(db, id), making: makingOf(db, settings, id, { clock }), editWaits: waitingEdit(db, id), news: versionNews(db, id, detail.version), noWords: isRecordingOrigin(detail.version?.package) ? filesMissing(db, [id]).get(id) ?? null : null });
   });
   // The + keeps idx_jobs_created (v39) out: walking it to find one video's jobs is slower than reading the table (30 ms, not 15).
   router.get('/api/content/:id/jobs', (req, res, { id }) => ok(res, db.all(

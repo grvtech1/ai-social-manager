@@ -34,6 +34,8 @@ import { laneOf, mediaMetricChecks } from './media-metrics.js';
 import { overWordsCheck } from './over-words.js';
 import { effectsMissingCheck } from './effects-missing.js';
 import { ownWordsOf, unheardCheck } from './own-words.js';
+import { lookedAt } from './looked.js';
+import { postedLengths } from './usual.js';
 import { promisedSeconds } from '../../public/js/series-promise.js';
 
 /**
@@ -42,22 +44,23 @@ import { promisedSeconds } from '../../public/js/series-promise.js';
  */
 export function withCurrentPrivacy(db, render) {
   const assets = parseJson(render.assets_json, []).map((a) => {
-    const row = a.assetId ? db.get('SELECT privacy_checked, kind, meta_json FROM assets WHERE id = ?', a.assetId) : null;
+    const row = a.assetId ? db.get('SELECT privacy_checked, sha256, kind, meta_json FROM assets WHERE id = ?', a.assetId) : null;
     if (!row) return a;
-    const current = { ...a, privacy_checked: Boolean(row.privacy_checked) };
+    const current = { ...a, privacy_checked: lookedAt(db, row) };
     // A screen recording's clean copy now (its sha only, no labels): QC tells a render made before the latest scan.
     return row.kind === 'screen_recording' ? { ...current, screenCleanSha: parseJson(row.meta_json, {})?.screen?.clean?.sha ?? null } : current;
   });
   return { ...render, assets_json: JSON.stringify(assets) };
 }
 
-/** After a privacy tick: run QC again for each video in review whose latest render shows that file. */
+/** After a privacy tick: run QC again for each video in review whose latest render shows that file, under any id. */
 export function qcAfterPrivacyTick(db, assetId) {
+  const same = new Set([assetId, ...db.all('SELECT b.id FROM assets a JOIN assets b ON b.sha256 = a.sha256 WHERE a.id = ?', assetId).map((r) => r.id)]);
   const renders = db.all(
     `SELECT c.id, r.id AS render_id, r.assets_json FROM content_items c JOIN renders r ON r.version_id = c.current_version_id
      WHERE c.state = 'review_required' AND r.status = 'succeeded'`
   );
-  const using = renders.filter((r) => parseJson(r.assets_json, []).some((a) => a.assetId === assetId));
+  const using = renders.filter((r) => parseJson(r.assets_json, []).some((a) => same.has(a.assetId)));
   const renderOf = new Map(using.map((r) => [r.id, r.render_id]));
   const items = [...renderOf.keys()];
   // One check per file and render: a double click does not queue it twice.
@@ -156,7 +159,7 @@ export async function runQc({ db, settings, contentId, log = () => {}, recheck =
     log(`source re-check: ${r.ok.length} ok, ${r.changed.length} changed, ${r.removed.length} removed, ${r.unverifiable.length} unverifiable`);
   }
   const evidence = evidenceByIds(db, evidenceIds);
-  const checks = [...contentChecks(pkg, { settings, evidence, lineAiVideo: usesAiClips(db, pkg), stockShown: stockCredit(db, pkg) !== null }), repeatStoryCheck(db, contentId, pkg), ...(await renderChecks(withCurrentPrivacy(db, render), { settings, pkg }))];
+  const checks = [...contentChecks(pkg, { settings, evidence, lineAiVideo: usesAiClips(db, pkg), stockShown: stockCredit(db, pkg) !== null }), repeatStoryCheck(db, contentId, pkg), ...(await renderChecks(withCurrentPrivacy(db, render), { settings, pkg, ownLengths: postedLengths(db, contentId) }))];
   // The critic: the finished video itself, measured (sound, cuts, changes of picture, page cards, cover).
   // A clip joined line by line: its story is checked line by line against the script (and his decisions).
   const joined = pkg.presenter?.assetId ? parseJson(db.get('SELECT meta_json FROM assets WHERE id = ?', pkg.presenter.assetId)?.meta_json, {})?.joinedFrom ?? null : null;
