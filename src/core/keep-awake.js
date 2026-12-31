@@ -4,6 +4,7 @@
 // dying. The process ends, and Windows counts its request no more. No install, no admin right, no power setting is changed.
 // Closing the lid or pressing the power button still puts the laptop to sleep: no program may stop that.
 import { spawn } from 'node:child_process';
+import { behind } from './priority.js';
 
 // The jobs that send a post, or do long work on this laptop: making a video or a preview, drawing and checking a riso reel, hearing and
 // scanning a recording (up to hours), and the upload of a cloud render. Not the ones that only ask a server: the laptop may sleep between.
@@ -43,7 +44,7 @@ export function createKeepAwake({ log, platform = process.platform, spawnImpl = 
     };
     let child;
     try {
-      child = spawnImpl('powershell.exe', [...ARGS], { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
+      child = behind(spawnImpl('powershell.exe', [...ARGS], { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] }));
     } catch (err) {
       cannot(err.message);
       return null;
