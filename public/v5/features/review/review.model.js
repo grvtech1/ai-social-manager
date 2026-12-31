@@ -60,7 +60,7 @@ function besides(d) {
   return name ? [Object.freeze({ id: 'files.no_words', name, ...(isFixed(d) ? {} : { to: Object.freeze({ href: `#/edit/${encodeURIComponent(d.item.id)}`, label: MISSING.open }) }) })] : [];
 }
 
-const FAULTS = ['fix', 'okNeeded', 'warn']; // these say what is wrong; his own checks and the passed ones say what holds
+const FAULTS = ['fix', 'okNeeded', 'care', 'warn', 'small']; // these say what is wrong; his own checks and the passed ones say what holds
 const NOT_MEASURED = 'recording.quality'; // nothing is wrong and nothing waits: one quiet line
 
 /** One line of a group: { id, name, why, plays, to }; a passed one is only its name. */
@@ -72,10 +72,17 @@ function lineOf(d, key, c, workshop) {
   return Object.freeze({ ...line, ...(why ? { why } : {}), plays: playsOf(d, c), ...(to ? { to } : {}) });
 }
 
-/** The checks in the order of what holds Approve: to fix, needs his OK, for him to check, then warnings and passed (nothing to look at there). */
+/**
+ * The checks in the order of what holds Approve: to fix, needs his OK, the warnings to look at before a post, for him to
+ * check, then what is new in this video, the warnings his last approved videos had too (folded), and passed.
+ * d.qcFold names the first and the folded ones (src/qc/usual.js).
+ */
 function groupsOf(d, q, screens, workshop) {
   const isScreens = (c) => screens > 0 && c.id === PRIVACY_CHECK;
-  const groups = [['fix', q.mustFix.filter((c) => !isScreens(c))], ['okNeeded', q.overridable], ['yours', [...q.mustFix.filter(isScreens), ...q.manual]], ['warn', q.warns], ['passed', q.passed]];
+  const [care, small] = [new Set(d.qcFold?.care), new Set(d.qcFold?.small)];
+  const fresh = q.warns.filter((c) => !care.has(c.id) && !small.has(c.id));
+  const groups = [['fix', q.mustFix.filter((c) => !isScreens(c))], ['okNeeded', q.overridable], ['care', q.warns.filter((c) => care.has(c.id))],
+    ['yours', [...q.mustFix.filter(isScreens), ...q.manual]], ['warn', fresh], ['small', q.warns.filter((c) => small.has(c.id))], ['passed', q.passed]];
   const more = { warn: besides(d) };
   return Object.freeze(groups.filter(([key, list]) => list.length || more[key]?.length).map(([key, list]) => Object.freeze({
     key, checks: Object.freeze([...(more[key] ?? []), ...list.map((c) => lineOf(d, key, c, workshop))]),
@@ -86,10 +93,11 @@ function groupsOf(d, q, screens, workshop) {
 function verdictOf(groups, { failed, waits }) {
   const count = (key) => groups.find((g) => g.key === key)?.checks.length ?? 0;
   const said = (n, forms) => fmt(n === 1 ? forms.one : forms.many, { n });
-  const [stops, look] = [count('fix'), count('okNeeded') + count('warn')];
+  const [stops, look] = [count('fix'), count('okNeeded') + count('care') + count('warn')];
   if (stops) return Object.freeze({ say: look ? fmt(VERDICT.both, { stops: said(stops, VERDICT.stops), n: look }) : said(stops, VERDICT.stops), ready: false });
   if (failed && !look) return Object.freeze({ say: VERDICT.notYet, ready: false }); // private words on a screen, or a report that names no check
-  return Object.freeze(look ? { say: said(look, VERDICT.look), ready: false } : { say: waits ? VERDICT.readyWithout : VERDICT.ready, ready: true });
+  if (look) return Object.freeze({ say: said(look, VERDICT.look), ready: false });
+  return Object.freeze({ say: waits ? VERDICT.readyWithout : VERDICT.ready, ready: true, ...(count('small') ? { same: true } : {}) });
 }
 
 /** What could not be measured, one sentence, or ''. */
@@ -129,7 +137,7 @@ export function reviewModel(d, { now = Date.now(), tz } = {}) {
     groups,
     verdict: q ? verdictOf(groups, { failed: q.result === 'fail', waits: Boolean(d?.editWaits) }) : null,
     quiet: q ? quietOf(d) : '',
-    firstOpen: groups.find((g) => g.key !== 'warn' && g.key !== 'passed')?.checks[0]?.id ?? null,
+    firstOpen: groups.find((g) => !['warn', 'small', 'passed'].includes(g.key))?.checks[0]?.id ?? null,
     states,
     sources: sourcesOf(d),
     claims: claimCount(d),

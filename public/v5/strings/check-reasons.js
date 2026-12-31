@@ -38,6 +38,9 @@ export const REASONS = Object.freeze({
   'video.duration': [
     [/^([\d.]+)s is outside your (\d+)–(\d+) s/, (m) => `It is ${s(m[1])} long. Your own target in Settings is ${m[2]} to ${m[3]} s.`],
     [/^([\d.]+)s is outside 3–180s/, (m) => `It is ${s(m[1])} long. The platforms take 3 seconds to 3 minutes.`],
+    [/^([\d.]+)s is (longer|shorter) than your last posted videos \((\d+)–(\d+) s\)/, (m) => `It is ${s(m[1])} long. Your last posted videos were ${m[3]} to ${m[4]} s.`],
+    [/^([\d.]+)s is too long for (.+)\.$/, (m) => `It is ${s(m[1])} long: too long for ${m[2]}.`],
+    [/^([\d.]+)s is too short: (.+) need at least 3 s\.$/, (m) => `It is ${s(m[1])} long. ${m[2]} need at least 3 s.`],
     'The platforms take 3 seconds to 3 minutes.',
   ],
   'video.stream_durations': [[/Audio ends at ([\d.]+) s but video ends at ([\d.]+) s/, (m) => `The sound ends after ${tidy(m[1], 2)} s, the picture after ${tidy(m[2], 2)} s.`], 'One of the two goes on when the other has ended.'],

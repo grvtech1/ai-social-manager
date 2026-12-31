@@ -149,9 +149,9 @@ test('usualWarnings: what he ticked on his last five other approved videos', () 
 test('foldOf: usual warnings are small notes; a fail, a tick of his own, rights, privacy, a platform and this video\'s own claims never fold', () => {
   const c = (id, status = 'warn') => ({ id, status });
   const checks = [c('privacy.media', 'fail'), c('creator.visuals', 'manual'), c('privacy.screen_scan'), c('assets.rights'), c('facebook.version'), c('claims.attribution'), c('writing.human'), c('hook.rehook'), c('video.duration'), c('title.keyword', 'pass')];
-  const fold = foldOf(checks, new Set(checks.map((x) => x.id).filter((id) => id !== 'hook.rehook' && id !== 'video.duration')));
+  const fold = foldOf(checks, new Set(checks.map((x) => x.id).filter((id) => id !== 'hook.rehook')));
   assert.deepEqual(fold.care, ['privacy.screen_scan', 'assets.rights', 'facebook.version']);
-  assert.deepEqual(fold.small, ['writing.human', 'video.duration'], 'the note about his own lengths is always small');
+  assert.deepEqual(fold.small, ['writing.human', 'video.duration']);
 });
 
 test('foldOf: with nothing approved yet, every warning is new', () => {

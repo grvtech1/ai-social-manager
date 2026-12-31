@@ -20,8 +20,8 @@ const SERVER = [...files('src/qc'), ...files('src/critic'), 'src/scripting/fact-
 
 // [id, the server's sentence, a fixed piece of it, about what (server and app), the whole of what he reads: title / reason]
 const ROWS = [
-  ['video.duration', '75.9s is outside your 30–60 s target (your choice in Setup, not a platform limit).', 's target (your choice in Setup', /target/, 'The length is outside your own target / It is 75.9 s long. Your own target in Settings is 30 to 60 s.'],
-  ['video.duration', '201.0s is outside 3–180s (Instagram API minimum 3s; YouTube Shorts up to 3 minutes).', 's is outside 3–180s', /minutes/, 'The video is too short or too long to post / It is 201 s long. The platforms take 3 seconds to 3 minutes.'],
+  ['video.duration', '75.9s is longer than your last posted videos (41–62 s). This is only a note.', 'than your last posted videos', /posted videos/, 'The length is not like your last videos / It is 75.9 s long. Your last posted videos were 41 to 62 s.'],
+  ['video.duration', '201.0s is too long for YouTube Shorts (3 min at most).', 's is too long for', /YouTube Shorts|too/, 'The video is too short or too long to post / It is 201 s long: too long for YouTube Shorts (3 min at most).'],
   ['video.size', "312.4 MB exceeds Instagram's 300 MB API limit.", 'MB API limit', /300 MB/, 'The file is too big / The file has 312 MB. Instagram takes 300 MB at most.'],
   ['video.stream_durations', 'Audio ends at 41.20 s but video ends at 42.00 s: a difference of 0.80 s (limit 0.1 s).', 's but video ends at', /ends/, 'Sound and picture do not end together / The sound ends after 41.2 s, the picture after 42 s.'],
   ['audio.clipping', 'Sample peak -0.4 dB, true peak -0.6 dBFS.', 'dB, true peak', /-0\.6/, 'The sound comes close to crackling / The loudest moment reaches -0.6 dB. Under -1 dB is safe on every phone.'],
@@ -161,11 +161,16 @@ test('the checks of the walk, made by the server itself', () => {
   assert.equal(reasonText(recordingCheck({ rawLufs: -30, dark: 20 })), 'Not measured: the light on your face, the noise of the room.');
 });
 
+test('a report written before the length rule changed is still said in words', () => {
+  assert.equal(said('video.duration', '75.9s is outside your 30–60 s target (your choice in Setup, not a platform limit).'), 'The length is outside your own target / It is 75.9 s long. Your own target in Settings is 30 to 60 s.');
+  assert.equal(said('video.duration', '201.0s is outside 3–180s (Instagram API minimum 3s; YouTube Shorts up to 3 minutes).'), 'The video is too short or too long to post / It is 201 s long. The platforms take 3 seconds to 3 minutes.');
+});
+
 test('a passed check says what was looked at and no more', () => {
   assert.equal(passedText({ id: 'demo.present', detail: 'No demo required for this format.' }), 'No demo is needed here');
   assert.equal(passedText({ id: 'demo.present', detail: '2 real recording/screenshot scene(s).' }), 'A real demo is included');
   assert.equal(passedText({ id: 'edit.over_words', detail: '2 in this video.' }), 'Your clips and pictures over your words are in the video');
   assert.match(passedText({ id: 'edit.over_words', detail: '2 in this video. A print stands above you, because your face was not found.' }), /are in the video\. A print stands above you, because your face was not found$/);
   assert.equal(CHECK_NAMES['critic.story'], 'Every line you kept is in the video');
-  assert.equal(CHECK_NAMES['video.duration'], 'The length is inside your own target');
+  assert.equal(CHECK_NAMES['video.duration'], 'The length fits your platforms');
 });

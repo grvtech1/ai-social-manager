@@ -21,9 +21,6 @@ export const NEVER_FOLDED = Object.freeze({
     'post.facts', 'facts.onscreen', 'facts.spoken', 'facts.pack', 'motion.quotes', 'motion.quote_who', 'narration.matches_script', 'critic.story',
   ]),
 });
-// A note about his own habit, never news: small even the first time.
-const ALWAYS_SMALL = new Set(['video.duration']);
-
 /** Check ids he ticked on his last five other approved videos. */
 export function usualWarnings(db, contentId) {
   const rows = db.all("SELECT content_id, acknowledged_json FROM approvals WHERE decision = 'approved' AND reviewer = 'owner' AND content_id != ? ORDER BY created_at DESC LIMIT 100", contentId);
@@ -39,7 +36,7 @@ export function foldOf(checks, usual) {
   const words = new Set(NEVER_FOLDED.words);
   return {
     care: warns.filter((id) => care.has(id)),
-    small: warns.filter((id) => !care.has(id) && !words.has(id) && (ALWAYS_SMALL.has(id) || usual.has(id))),
+    small: warns.filter((id) => !care.has(id) && !words.has(id) && usual.has(id)),
   };
 }
 

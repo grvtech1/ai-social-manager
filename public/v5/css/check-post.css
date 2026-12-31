@@ -32,7 +32,8 @@
 :is(.rv-fold, .seen-none, .shapes, .post-fold) > summary span { font-size: var(--fs-help); color: var(--ink2); }
 :is(.rv-fold, .seen-none, .post-fold) > summary span:not(:empty)::before { content: '\00B7\00A0'; }
 .rv-fold[open] { padding-bottom: 14px; }
-.rv-passed .rv-list, .rv-yours .rv-list { margin-bottom: 0; }
+.rv-passed .rv-list, .rv-yours .rv-list, .rv-small .rv-list { margin-bottom: 0; }
+.rv-small:not([open]) { padding-block: 4px; } /* the small notes, one closed line under what is wrong */
 
 /* A change he left in Edit (features/review/waits.view.js): beside the video and above all checks; on a phone above the video. */
 .rv-waits { grid-column: 2; min-width: 0; }
