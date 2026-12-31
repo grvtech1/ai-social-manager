@@ -24,9 +24,9 @@ const PRESS = 600; // longer than the press guard's 500 ms
 const DAY = 86_400_000;
 const READY = 'document.querySelector(".learn-say") && document.querySelector("[data-part=ask] h2") && document.querySelector("[data-part=rules] h2") && document.querySelector("[data-part=tries] h3")';
 const COLOURS = ['0xE7C98F', '0x9FC3C9', '0xD9A3A0', '0xB9C99A', '0xC9B48C'];
-const TITLES = ['Five free tools for notes', '3 battery settings', 'A shortcut for long emails', 'Your phone can read a bill', '2 ways to find a file', 'Make a timetable fast', 'Clean your inbox today', '7 keys that save time', 'Scan a paper with the camera', 'Stop spam calls', '1 setting for a clear voice', 'Back up your photos', 'Read a QR code safely', '4 free study helpers'];
+const TITLES = ['Five free tools for notes', '3 battery settings', 'A shortcut for long emails', 'Your phone can read a bill', '2 ways to find a file', 'Make a timetable fast', 'Clean your inbox today', '7 keys that save time', 'Scan a paper with the camera', 'Stop spam calls', '1 setting for a clear voice', 'Back up your photos', 'Read a QR code safely', '4 free study helpers', 'Rename a hundred photos', 'Read a long page aloud'];
 
-/** 14 videos: the short ones are watched further through; YouTube views do not go with length, Instagram views do; half go up by day. */
+/** 16 videos, 8 a side (fewer is too early to tell): the short ones are watched further through; YouTube views do not go with length, Instagram views do; half go up by day. */
 async function seed(db) {
   const settings = settingsFor(db, { production: { durationMaxSeconds: 60 } });
   const base = packageFromIdea(getIdea('agents-explained'), settings);
@@ -45,7 +45,7 @@ async function seed(db) {
     db.run('UPDATE renders SET tts_provider = ?, duration_s = ?, cover_path = ? WHERE id = ?', i % 3 ? 'indicf5-clone' : 'upload', short ? 24 + (i % 5) : 48 + (i % 7), cover, renderId);
     const approval = db.get('SELECT id, version_id FROM approvals WHERE content_id = ? ORDER BY created_at DESC LIMIT 1', item.id);
     const day = new Date(Date.now() - (i + 5) * DAY).toISOString().slice(0, 10);
-    const at = `${day}T${i < 7 ? '06' : '14'}:00:00.000Z`; // 11:30 or 19:30 in India
+    const at = `${day}T${i < 8 ? '06' : '14'}:00:00.000Z`; // 11:30 or 19:30 in India
     for (const [platform, numbers] of [
       ['youtube', { views: 120 + ((i * 37) % 50), averageViewPercentage: short ? 62 + (i % 5) : 34 + (i % 4), averageViewDuration: short ? 14 + (i % 3) : 21 + (i % 3), stayedToWatchPct: 58 + ((i * 7) % 9) }],
       ['instagram', { views: short ? 90 + i * 2 : 300 + i * 4, reels_skip_rate: i % 3 === 0 ? 38 + (i % 6) : 66 + (i % 5) }],
