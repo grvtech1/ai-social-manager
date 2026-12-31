@@ -2,6 +2,8 @@
 // the day and where to watch it; no player, no "missing", and no button that needs the file. Pure models and markup.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { statesView } from '../public/v5/features/post/states.view.js';
 import { reviewModel } from '../public/v5/features/review/review.model.js';
 import { reviewView } from '../public/v5/features/review/review.view.js';
 import { fromDetail } from '../public/v5/features/post/post.data.js';
@@ -64,4 +66,21 @@ test('My videos keeps the cover on the row and says the day and where to watch',
   assert.match(markup, /href="https:\/\/youtu\.be\/aaa"/);
   assert.match(markup, /src="\/files\/media\/renders\/a\/cover\.jpg"/);
   assert.doesNotMatch(row({}), /film-gone/);
+});
+
+test('on My videos the line has the whole width of its row, not the narrow column of the cover', () => {
+  const css = readFileSync(new URL('../public/v5/css/films.css', import.meta.url), 'utf8');
+  assert.match(css, /\.vc \.film-gone \{[^}]*grid-column: 1 \/ -1;/);
+});
+
+test('uploading by hand does not ask him to export a file that is gone', () => {
+  const offer = { kind: 'postedMyself', postId: null, key: 'facebook', at: null };
+  const state = { step: null, action: null, busy: false, error: '', failed: null, folder: '', input: { date: '', time: '', url: '' } };
+  const panel = (entries, isGone) => text(statesView(entries, { state, phone: false, limited: [], canExport: false, manual: [offer], gone: isGone }));
+  const { states } = fromDetail({ detail: detail('published', true), settings: { publishing: { platforms: ['youtube'] } }, now: Date.parse('2027-01-04T00:00:00Z') });
+  for (const entries of [[], states]) { // before any post, and under the posts
+    assert.doesNotMatch(panel(entries, true), /Export/);
+    assert.ok(panel(entries, true).includes('If you uploaded it yourself, paste the link here.'));
+    assert.ok(panel(entries, false).includes('Export the files and upload them yourself'));
+  }
 });

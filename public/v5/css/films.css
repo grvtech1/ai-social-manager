@@ -33,3 +33,4 @@
 .film-gone-cover { width: 100%; max-width: 230px; max-height: 60vh; aspect-ratio: 9 / 16; object-fit: cover; border-radius: var(--r); box-shadow: var(--sh-flat); background: var(--well); }
 .film-gone { margin: 0; font-size: var(--fs-body); font-weight: 700; overflow-wrap: anywhere; }
 .film-gone a { position: relative; z-index: 2; } /* over a row that is one big link (My videos) */
+.vc .film-gone { grid-column: 1 / -1; } /* My videos: a line of its own under the row, not in the cover's narrow column */

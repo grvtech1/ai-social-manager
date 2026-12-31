@@ -29,7 +29,7 @@ export const afterPost = Object.freeze({
   }),
   manualFor: 'I posted it on {name} myself',
   // The panel before the app has posted anything: the two ways to upload by hand.
-  upload: Object.freeze({ heading: 'Upload it yourself', say: 'Export the files and upload them yourself, then paste the link here. Nothing is posted from this panel.' }),
+  upload: Object.freeze({ heading: 'Upload it yourself', say: 'Export the files and upload them yourself, then paste the link here. Nothing is posted from this panel.', sayGone: 'If you uploaded it yourself, paste the link here. Nothing is posted from this panel.' }),
   laptopOnly: 'Only on the laptop',
   noAnswer: 'The app did not answer. Check that it is running, then try again.',
   savedNoRefresh: 'It was done, but the page could not read the new state. Open this screen again to see it.',

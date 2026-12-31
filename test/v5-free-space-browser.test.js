@@ -145,6 +145,7 @@ test('Settings, Old files and disk room: the videos already posted, deleted by h
         const said = await textOf(page, '#view');
         assert.ok(said.includes(LINE), `${name} ${width}: the line`);
         assert.doesNotMatch(said, /missing|could not be found|No video file yet/i, `${name} ${width}: no false alarm`);
+        assert.doesNotMatch(said, /Export the files/, `${name} ${width}: not asked to export a file that is gone`);
         assert.equal(await count(page, '#view video'), 0, `${name} ${width}: no player`);
         await centre('#view .film-gone-box');
         await shoot(`${name}-${width}`);
@@ -153,6 +154,7 @@ test('Settings, Old files and disk room: the videos already posted, deleted by h
       await page.go('#/videos?tab=posted', 'document.querySelector("#view .vc .film-gone")');
       await centre('#view .vc .film-gone');
       await shoot(`videos-${width}`);
+      assert.equal(await js('[...document.querySelectorAll("#view .vc .film-gone")].filter((p) => p.getBoundingClientRect().width < p.closest(".vc").getBoundingClientRect().width * 0.85).length'), 0, `videos ${width}: the line has the width of its row`);
       await page.guards(width);
       await page.go('#/results', 'document.querySelector("#view h1, #view h2")');
       await sleep(600);
