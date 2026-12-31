@@ -101,6 +101,17 @@ test('only the link of a live Reel cannot be read: not failed; found on the acco
   assert.equal(publishes(), 1);
 });
 
+test('a post that waited for him and goes on by itself no longer asks for his check', async () => {
+  const ctx = await directPost('doubt-old-flag');
+  saveRaw(ctx.db, ctx.postId, JSON.stringify({ ...SENT(), needsManualCheck: true }));
+  setState(ctx, 'needs_reconciliation');
+  meta.fb.status = 'FINISHED';
+  assert.equal((await reconcile(ctx)).resumed, true);
+  const saved = JSON.parse(row(ctx).upload_session_json);
+  assert.equal(saved.needsManualCheck, undefined, 'Try again is not offered while the next answer is still open');
+  assert.ok(saved.sendingAt && saved.containerId, 'what is known of the upload stays');
+});
+
 test('paused, stopped or offline after media_publish went out: waits and goes on as before', async () => {
   const ctx = await directPost('doubt-paused');
   saveRaw(ctx.db, ctx.postId, JSON.stringify(SENT()));

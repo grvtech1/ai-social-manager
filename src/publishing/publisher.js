@@ -1272,9 +1272,11 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
       return { state: 'missed' };
     }
     const hint = ahead ? `${why} It goes on at its planned time.` : why;
+    // It goes on by itself, so it no longer waits for his check: an old mark would offer him Try again after the next lost answer.
+    const { needsManualCheck: waited, ...goesOn } = session ?? {};
     // One transaction, and one job per publish attempt (a reconciliation run again after a crash finds the same job).
     db.tx(() => {
-      setPost(db, postId, { state: 'scheduled', scheduled_at: ahead ? post.scheduled_at : nowIso(), last_error: null, recovery_hint: hint, ...(tries ? { upload_session_json: JSON.stringify({ ...session, tries }) } : {}) });
+      setPost(db, postId, { state: 'scheduled', scheduled_at: ahead ? post.scheduled_at : nowIso(), last_error: null, recovery_hint: hint, ...(tries || waited ? { upload_session_json: JSON.stringify({ ...goesOn, ...(tries ? { tries } : {}) }) } : {}) });
       enqueue(db, { type: 'publish.post', payload: { postId }, runAfter: ahead ? post.scheduled_at : null, maxAttempts: 4, priority: 10, idempotencyKey: `publish:${postId}:resume:${post.attempts}`, allowRepeat: true });
       if (ahead) followPlannedPost(db, post, hint);
     });
