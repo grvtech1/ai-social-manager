@@ -154,6 +154,7 @@ test('five screens in a 1280 x 580 window', { skip, timeout: 900_000 }, async (t
       await sleep(1500);
       await click(page, '[data-act="stop"]');
       await page.wait("!!document.querySelector('[data-act=\"use\"]')");
+      await page.wait("document.querySelector('#rec-media')?.videoWidth > 0"); // before the browser has read the take it is 300 x 150, whatever its shape
       const parts = { take: '#rec-media', use: '.rec-review [data-act="use"]', again: '.rec-review [data-act="record"]', consent: '.rec-review .consent' };
       for (const state of ['open', 'closed']) { // the camera still on after Stop, and after "Close camera"
         if (state === 'closed') { await click(page, '[data-act="release"]'); await page.wait("!!document.querySelector('[data-act=\"open\"]')"); }
