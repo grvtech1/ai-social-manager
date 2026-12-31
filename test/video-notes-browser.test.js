@@ -188,6 +188,7 @@ test('steps 1 to 5: note, list, brief, the video comes back, Fixed or Still ther
   await addAt(12, NOTE.mid);
   assert.deepEqual(await rows(), [`0:03 ${NOTE.early}`, `0:12 ${NOTE.mid}`, `0:23 ${NOTE.late}`]);
   assert.equal(await textOf(page, '[data-notes-ok]'), '3 notes are open. You can still approve.');
+  await picture('6-ok-line', [HIS, TALL, PHONE], '[data-notes-ok]');
   await seek(0);
   await video('(v.muted = true, true)');
   await click(page, '[data-vn-list] li:nth-child(2) .vn-play');
@@ -272,6 +273,9 @@ test('steps 1 to 5: note, list, brief, the video comes back, Fixed or Still ther
   await page.wait("!!document.querySelector('.rv-head h2') && /Approved/.test(document.querySelector('.rv-head h2').innerText) && !!document.querySelector('[data-vn-text]')");
   assert.equal(db("SELECT COUNT(*) AS n FROM approvals WHERE content_id = ? AND decision = 'approved' AND revoked_at IS NULL", id)[0].n, 1, 'approved with three notes open');
   assert.deepEqual([await title(), await text()], ['New note at 0:28', NOTE.end], 'the redraw keeps the form and the words');
+  await page.wait("document.querySelector('.review-video').readyState >= 1");
+  assert.equal(await page.evalJs("document.querySelector('[data-vn-use]').hidden"), true, 'a player drawn again offers no other second');
+  await picture('7-approved', [HIS], '.vn-form');
 
   // ---- 5. the maker's new cut comes back into the same item, by the app's import ----
   const { openDatabase } = await import('../src/db/database.js');
@@ -295,7 +299,6 @@ test('steps 1 to 5: note, list, brief, the video comes back, Fixed or Still ther
   assert.equal(await count(page, '[data-vn-list] li'), 0, 'no note is of this video yet');
   const older = await textOf(page, '[data-vn-older]');
   assert.match(older, /Version 1, at 0:03[\s\S]*Said then: “Open the settings page\.”[\s\S]*Fixed[\s\S]*Still there/);
-  await picture('4-new-version', [HIS, TALL, PHONE], '[data-vn-older] li:last-child');
   // the change he did not finish is still his: no answer until he has finished it
   assert.match(await textOf(page, '[data-vn-older] li:nth-child(1)'), /Your change is not saved yet/);
   await click(page, '[data-vn-older] li:nth-child(1) [data-vn-fixed]');
@@ -306,6 +309,7 @@ test('steps 1 to 5: note, list, brief, the video comes back, Fixed or Still ther
   await enter();
   await page.wait("!document.querySelector('[data-vn-text]')");
   assert.ok(open().some((n) => n.text === `${NOTE.early} and grey at the top`));
+  await picture('4-new-version', [HIS, TALL, PHONE], '[data-vn-older] li:last-child');
 
   await click(page, '[data-vn-older] li:nth-child(1) [data-vn-fixed]');
   await page.wait("document.querySelectorAll('[data-vn-older] li').length === 3");

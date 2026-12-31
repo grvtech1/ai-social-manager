@@ -121,7 +121,8 @@ export function createVideoNotes({ view, id, api, storage = browserStorage() }) 
     const draft = open && !open.noteId ? drafts.readNew() : null;
     const at = player();
     if (!button) return;
-    const now = draft && at?.paused ? stamp(secondAt(at.currentTime, page.shown.length)) : null;
+    // not for a player he has not moved: one drawn again stands at 0:00, which is no choice of his
+    const now = draft && at?.paused && at.currentTime > 0 ? stamp(secondAt(at.currentTime, page.shown.length)) : null;
     button.hidden = !now || (draft.renderId === page.shown.renderId && now === stamp(draft.second));
     if (!button.hidden) button.textContent = fmt(N.useSecond, { at: now });
   }
