@@ -54,6 +54,9 @@ function notesView(notes, writer) {
   return html`${order}${main}${pause}${warn}`;
 }
 
+/** Why AI calls failed lately: one line per service; nothing at all when none failed. */
+const failuresView = (lines) => (lines.length ? html`<div class="set-note" id="ai-fails"><p>${A.failures.title}</p>${lines.map((line) => html`<p>${line}</p>`)}</div>` : '');
+
 // ---------- the main AI ----------
 function choiceView(c) {
   const describedBy = `ai-c-${c.id}-meta`;
@@ -128,14 +131,14 @@ function phoneMain(view) {
   const { chooser } = view;
   const shown = chooser.choices.find((c) => c.shown);
   const model = chooser.template ? '' : html`<div class="ai-ro"><span class="set-ro-l">${M.model}</span><span class="set-ro-v">${chooser.model?.current ? prettyModel(chooser.model.current) : A.phone.none}</span></div>`;
-  return html`<div class="ai-live ai-phone">${answerView(view.writer, true)}${notesView(view.notes, view.writer)}<section class="set-card" aria-labelledby="ai-main-h"><h3 id="ai-main-h">${A.phone.title}</h3><div class="ai-ro"><span class="set-ro-l">${M.legend}</span><span class="set-ro-v">${shown.label}</span></div>${model}</section></div>`;
+  return html`<div class="ai-live ai-phone">${answerView(view.writer, true)}${notesView(view.notes, view.writer)}${failuresView(view.failures)}<section class="set-card" aria-labelledby="ai-main-h"><h3 id="ai-main-h">${A.phone.title}</h3><div class="ai-ro"><span class="set-ro-l">${M.legend}</span><span class="set-ro-v">${shown.label}</span></div>${model}</section></div>`;
 }
 function phoneMore(view) {
   const switches = ['suggest', 'pacing', 'design'].map((id) => html`<div class="ai-ro"><span class="set-ro-l">${switchWords(id).label}</span><span class="set-ro-v">${view.switches[id].on ? W.on : W.off}</span></div>`);
   return html`<div class="ai-live ai-phone"><section class="set-card" aria-labelledby="ai-sw-h"><h3 id="ai-sw-h">${A.phone.switches}</h3>${switches}</section></div>`;
 }
 
-const main = (view) => html`<div class="ai-live">${answerView(view.writer)}${notesView(view.notes, view.writer)}${mainCard(view)}</div>`;
+const main = (view) => html`<div class="ai-live">${answerView(view.writer)}${notesView(view.notes, view.writer)}${failuresView(view.failures)}${mainCard(view)}</div>`;
 const more = (view) => html`<div class="ai-live">${['suggest', 'pacing', 'design'].map((id) => switchCard(id, view.switches[id], view))}${legsCard(view)}</div>`;
 
 /** The two live parts of the AI group from the controller's view model: 'main' (the answer and the choice) and 'more' (inside the fold). `phone` = words only. */

@@ -38,6 +38,8 @@ for (const name of fs.readdirSync(os.tmpdir())) {
 }
 const dir = fs.mkdtempSync(path.join(runDir, 'p-'));
 process.env.ASM_DATA_DIR = dir;
+// A test that runs the whole app must not start the PowerShell that keeps the laptop awake (src/core/keep-awake.js).
+process.env.ASM_NO_KEEP_AWAKE = '1';
 // Tests never download speech models; uploaded narration falls back to word-count timing.
 process.env.ASM_DISABLE_WHISPER = '1';
 // ...nor the Kokoro voice model (a render that needs it fails fast instead of downloading 325 MB).

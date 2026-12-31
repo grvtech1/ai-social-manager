@@ -220,7 +220,7 @@ test('a render of another version is never used for the clock', async () => {
   assert.equal(summary.items[0].before.durationSeconds, null, 'the draft\'s base version has no render, so no old length');
 });
 
-test('no migration: the edit_drafts table keeps its eight columns, no history table appears, the latest migration is 41 (ai_picks, line_looks, catch_up_offers, voice_words, the freeze indexes, word_fixes, the new screens)', () => {
+test('no migration: the edit_drafts table keeps its eight columns, no history table appears, the latest migration is 42 (ai_picks, line_looks, catch_up_offers, voice_words, the freeze indexes, word_fixes, the new screens, AI failure reasons)', () => {
   const { db } = fixture();
   assert.deepEqual(db.all("PRAGMA table_info('edit_drafts')").map((c) => c.name), ['content_id', 'base_version_id', 'rev', 'project_json', 'base_json', 'commands_json', 'cursor', 'updated_at']);
   // 1 Dec: raised to 31 on purpose — the riso series Phase 1 adds riso_episodes / riso_steps (src/db/migrations.js v31)
@@ -232,8 +232,9 @@ test('no migration: the edit_drafts table keeps its eight columns, no history ta
   // 15 Dec: raised to 38 on purpose — W1.1 adds six indexes (v38)
   // 28 Dec: raised to 40 on purpose — the words he corrected (word_fixes, v40)
   // 29 Dec: raised to 41 on purpose — the new screens are the default (v41, data only)
-  assert.equal(migrations.at(-1).version, 41, 'phase P2 adds no migration; raise this number only when a later phase adds one on purpose');
-  assert.equal(db.get('SELECT MAX(version) AS v FROM schema_migrations').v, 41);
+  // 31 Dec: raised to 42 on purpose — why an AI call failed (two columns of tool_calls, v42)
+  assert.equal(migrations.at(-1).version, 42, 'phase P2 adds no migration; raise this number only when a later phase adds one on purpose');
+  assert.equal(db.get('SELECT MAX(version) AS v FROM schema_migrations').v, 42);
   const tables = db.all("SELECT name FROM sqlite_master WHERE type = 'table'").map((t) => t.name);
   assert.deepEqual(tables.filter((n) => /edit_hist|edit_batch|edit_log|edit_proposal/.test(n)), []);
 });

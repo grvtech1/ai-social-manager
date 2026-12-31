@@ -23,7 +23,7 @@ import { createImagePost, listImagePosts } from '../src/imageposts/store.js';
 import { seedItem } from './p1b-fixtures.js';
 import { OK_CHECKS, SIGNAL_DEPS, FACE, approveAndSchedule } from './looks-make-helpers.js';
 
-const LATEST = 41;
+const LATEST = 42; // 31 Dec: the reason of a failed AI call (v42, two columns of tool_calls)
 const WRITE = /^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i;
 const root = fs.mkdtempSync(path.join(paths.data, 'reopen-'));
 after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
@@ -92,7 +92,7 @@ async function readEverything(db, items) {
   return seen;
 }
 
-test('guard (green before and after): the latest migration is still 41, in order with no gaps', () => {
+test('guard (green before and after): the latest migration is still 42, in order with no gaps', () => {
   assert.deepEqual(migrations.map((m) => m.version), Array.from({ length: LATEST }, (_, i) => i + 1));
 });
 

@@ -15,6 +15,7 @@ import { legAccountId, legBaseUrl } from './leg-endpoint.js'; // groq-cf leg
 import { legBudgetClaim, legBudgetRelease, legBudgetReset, legBudgetSettle, legBudgetSpend, promptTokenEstimate } from './leg-budget.js'; // groq-cf leg
 import { addEvent } from '../jobs/queue.js';
 import { recordToolCall } from '../ops/tool-calls.js';
+import { failureOf } from './failure-class.js';
 import { legOutcome, pickNote, unavailableKind } from './pick-note.js';
 import { isProviderFault, recordFailure, recordSuccess, resetCircuit, shouldSkip } from './circuit-breaker.js';
 import {
@@ -193,12 +194,12 @@ function cachedAnswer(call, leg, model, cacheKey) {
   return { data: parsed.data, provider: leg.id, model, cached: true, usd: 0 };
 }
 
-/** One provider request (or an ai_cache hit) into tool_calls: ok, or its error code. Never throws: a broken clock must not hide the real answer or error. */
+/** One provider request (or an ai_cache hit) into tool_calls: ok, or its error code, class and HTTP status. Never throws: a broken clock must not hide the real answer or error. */
 function noteCall(call, provider, startedMs, err = null, cacheHit = false) {
   try {
     recordToolCall(call.db, {
       kind: 'llm', provider, task: call.costOperation ?? call.task, startedMs, durationMs: (call.now ?? Date.now)() - startedMs,
-      ok: !err, errorCode: err ? String(err.code) : null, cacheHit, contentId: call.contentId,
+      ok: !err, errorCode: err ? String(err.code ?? 'error') : null, ...(err ? failureOf(err) : {}), cacheHit, contentId: call.contentId,
     });
   } catch { /* telemetry only */ }
 }
@@ -242,7 +243,7 @@ export async function recorded(call, provider, request) {
   try {
     result = await request();
   } catch (err) {
-    noteCall(call, provider, startedMs, { code: err?.code ?? 'error' }); // even a thrown null/undefined counts as a failure
+    noteCall(call, provider, startedMs, err ?? {}); // even a thrown null/undefined counts as a failure
     throw err;
   }
   noteCall(call, provider, startedMs);

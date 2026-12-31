@@ -14,6 +14,7 @@ import { createAiController } from '../public/v5/features/settings/ai.ctl.js';
 import { AI_DEFS } from '../public/v5/features/settings/ai.model.js';
 import { aiWords, aiOptionLabel, aiLabelsIn, switchWords } from '../public/v5/features/settings/ai.words.js';
 import { refusalOf } from '../public/v5/features/settings/settings.refusal.js';
+import { FAILURE_CLASSES } from '../src/ai/failure-class.js';
 
 const FAKE_SECRET = 'FAKE-SECRET-123';
 const SETTINGS = () => ({
@@ -373,4 +374,37 @@ test('a newer free model is said in one sentence with one button; without it not
   assert.equal([...html.matchAll(/data-ai="newer"/g)].length, 1);
   noStyle(html);
   assert.doesNotMatch((await drawn()).html, /data-ai="newer"/);
+});
+
+// ---------- why AI calls failed (31 Dec): one plain line per service ----------
+const FAILED = { legs: [], failureDays: 7, failures: [
+  { provider: 'gemini', counts: { busy: 12, limit_day: 5 } },
+  { provider: 'groq', counts: { bad_answer: 1, unknown: 3 } },
+  { provider: '<img src=x>', counts: { offline: 2 } },
+] };
+
+test('each service with a failed call has one plain line with the reasons and their counts, on the laptop and on a phone', async () => {
+  for (const phone of [false, true]) {
+    const { ctl } = await drawn({ health: FAILED });
+    const html = String(aiView(ctl.view(), { phone }));
+    assert.match(text(html), /Gemini: 12 busy, 5 over the daily limit in 7 days/);
+    assert.match(text(html), /Groq: 3 with no reason stored, 1 unusable answer in 7 days/);
+    assert.doesNotMatch(html, /<img/, 'a provider name is text, never markup');
+    assert.equal(html.match(/id="ai-fails"/g).length, 1);
+    noStyle(html);
+  }
+});
+
+test('no failed call, no health answer or a damaged one: no line and no empty box', async () => {
+  for (const health of [{ legs: [], failures: [] }, { legs: [] }, { failures: 'x' }, { failures: [null, { provider: 'gemini' }, { provider: 'gemini', counts: { busy: 'many' } }] }]) {
+    const { html } = await drawn({ health });
+    assert.doesNotMatch(html, /ai-fails/);
+  }
+});
+
+test('every class the app stores has its words, one and many', () => {
+  for (const cls of [...FAILURE_CLASSES, 'unknown']) { // 'unknown': the summary's word for calls stored before there was a class
+    assert.ok(A.failures.one[cls] ?? A.failures.many[cls], cls);
+    assert.match(A.failures.many[cls], /\{n\}/, cls);
+  }
 });

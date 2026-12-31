@@ -1,11 +1,18 @@
 // App v5 Ideas: the head of the screen (title, what the research is doing, look again) and the index tabs that switch its views. Pure.
 import { html } from '../../core/html.js';
 import { fmt } from '../../strings/en.js';
+import { timeText } from '../../core/clock.js';
 import { IDEAS as W } from '../../strings/en.ideas.js';
 import { viewHref, whenText } from './words.js';
 
 export const TABS = Object.freeze(['today', 'later', 'drafts', 'trending', 'channels', 'topics', 'sources']);
 export const viewOf = (params) => (TABS.includes(params?.view) ? params.view : 'today');
+
+/** '6:30 pm' on this computer's clock. */
+const clockAt = (at) => {
+  const d = new Date(at);
+  return timeText([d.getHours(), d.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':'));
+};
 
 const researchLine = (research, now) => {
   const R = W.research;
@@ -15,7 +22,11 @@ const researchLine = (research, now) => {
   if (state === 'unread') return R.unread;
   if (state === 'running') return R.running;
   const when = whenText(research.at, now);
-  if (state === 'failed') return fmt(R.failed, { when, why: research.why ? `${research.why}.` : '' });
+  const why = research.why ? `${research.why}.` : '';
+  if (state === 'failed') return fmt(R.failed, { when, why });
+  if (state === 'waiting') {
+    return Date.parse(research.retryAt) > now ? fmt(R.waiting, { when, why, time: clockAt(research.retryAt) }) : fmt(R.waitingNow, { when, why });
+  }
   const line = research.found ? fmt(R.found, { when, n: research.found }) : fmt(R.last, { when });
   const bad = research.failed === 1 ? R.oneSource : research.failed > 1 ? fmt(R.someSources, { n: research.failed }) : '';
   return bad ? `${line} ${bad}` : line;

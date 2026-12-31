@@ -4,6 +4,7 @@ import { boundNow, followTakes, leftToThis } from '../content/bound-takes.js';
 import { askedCheck, assertSamePolicy } from '../content/his-words.js';
 import { HEAR_AGAIN, enqueue } from './queue.js';
 import { runResearch } from '../research/collector.js';
+import { dropWaitingTries, replacedTry } from '../research/retry.js';
 import { scriptContent } from '../scripting/generate.js';
 import { canReuseRender, renderContent } from '../media/render.js';
 import { copyFinishedReel } from '../media/finished-render.js';
@@ -195,6 +196,28 @@ export function deferForNetwork(db, contentId, { networkWaits = 0, instructions 
 }
 
 /**
+ * Not one research source could be read: the same wait as a script without internet (3 minutes, up to 20 times), then the job fails
+ * and says why. The day's own research job has ended by then, so each wait is a job of its own.
+ */
+export function deferResearch(db, { networkWaits = 0, day = null, now = Date.now } = {}) {
+  if (networkWaits >= MAX_NETWORK_WAITS) {
+    // Tries, not minutes: the laptop may have slept between two of them.
+    throw new AppError('research_no_sources', `None of your sources could be read, even after ${MAX_NETWORK_WAITS} more tries, so no research ran. Check the connection, then press Look for new stories on Ideas.`, { retryable: false });
+  }
+  const retryAt = new Date(now() + NETWORK_WAIT_MS).toISOString();
+  dropWaitingTries(db); // one try waits at a time: a press while one waits starts the count again
+  enqueue(db, {
+    type: 'research.run',
+    payload: { networkWaits: networkWaits + 1, day },
+    runAfter: retryAt,
+    idempotencyKey: `net:research:${networkWaits + 1}`,
+    allowRepeat: true,
+    maxAttempts: 1,
+  });
+  return { networkDeferred: true, retryAt };
+}
+
+/**
  * Re-enqueue a job after a retryable error (503, timeout, transient AI failure) with a 10-minute
  * delay. At most 3 retries — after that, throws with a Hinglish message so the job fails.
  * Idempotency: each attempt uses `${idempotencyBase}:retry:${retryCount + 1}`.
@@ -311,7 +334,21 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
   return {
     ...(veoRuntime?.handlers??{}),
     noop: (p) => p,
-    'research.run': (p, ctx) => runResearch({ db, secrets, settings: getSettings(), log: ctx.log }),
+    'research.run': async ({ networkWaits = 0, day = null } = {}, ctx) => {
+      const settings = getSettings();
+      const today = () => localDate(new Date(), settings.publishing.timezone);
+      // A waiting try gives way to a newer run: the same day is not researched twice.
+      const replaced = networkWaits ? replacedTry(db, { day, today: today() }) : null;
+      if (replaced) return { skipped: replaced };
+      try {
+        const out = await runResearch({ db, secrets, settings, log: ctx.log });
+        dropWaitingTries(db);
+        return out;
+      } catch (err) {
+        if (err.code !== 'research_no_sources') throw err;
+        return deferResearch(db, { networkWaits, day: day ?? today() });
+      }
+    },
     'research.youtube': (p, ctx) => youtubeDaily({ db, secrets, settings: getSettings(), log: ctx.log }),
     // Ideas → Abhi trending: Google India searches, Google News India tech, YouTube India Science & Tech (with the key).
     'research.trending': async (p, ctx) => {

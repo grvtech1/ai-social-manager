@@ -13,6 +13,7 @@ import { buildShotSheet } from '../content/shot-sheet.js';
 import { createSource, deleteSource, listSources, updateSource } from '../research/sources.js';
 import { addEvidenceFromUrl, getEvidence, listEvidence, setEvidenceStatus } from '../research/evidence.js';
 import { rescoreTopic, dismissTopic, markBigStoriesSeen } from '../research/collector.js';
+import { nextTryAt } from '../research/retry.js';
 import { pickDaily, whyLine } from '../research/daily.js';
 import { channelFit, laneToPillar } from '../research/fit.js';
 import { topicFactPack } from '../research/fact-pack.js';
@@ -209,7 +210,10 @@ export function registerContent(router, ctx) {
   router.put('/api/sources/:id', async (req, res, { id }) => ok(res, updateSource(db, id, await readJson(req))));
   router.del('/api/sources/:id', (req, res, { id }) => ok(res, deleteSource(db, id)));
   router.post('/api/research/run', (req, res) => ok(res, enqueue(db, { type: 'research.run', idempotencyKey: `manual:research:${Date.now()}` })));
-  router.get('/api/research/runs', (req, res) => ok(res, db.all('SELECT * FROM research_runs ORDER BY started_at DESC LIMIT 20').map((r) => ({ ...r, stats: parseJson(r.stats_json, {}) }))));
+  router.get('/api/research/runs', (req, res) => {
+    const retryAt = nextTryAt(db); // the newest run failed and the app has its own next try waiting: the screen says when
+    ok(res, db.all('SELECT * FROM research_runs ORDER BY started_at DESC LIMIT 20').map((r, i) => ({ ...r, stats: parseJson(r.stats_json, {}), ...(i === 0 && r.status === 'failed' && retryAt ? { retryAt } : {}) })));
+  });
   router.get('/api/evidence', (req, res, p, url) => ok(res, listEvidence(db, { status: url.searchParams.get('status') || null, limit: 150 })));
   router.get('/api/evidence/:id', (req, res, { id }) => ok(res, getEvidence(db, id)));
   router.post('/api/evidence', async (req, res) => {

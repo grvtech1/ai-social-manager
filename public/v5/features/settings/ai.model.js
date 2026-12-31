@@ -7,6 +7,7 @@
 //   - nothing here reads or keeps a key value: only the NAMES of the keys that are saved.
 // Pure: no DOM, no network.
 import { AI_FIELDS, ALL_AI_FIELDS, aiChoices, currentAiChoice, FREE_LEGS, legStatus, freeKeyWarning } from '../../../v2/features/settings/ai.model.js';
+import { fmt } from '../../strings/en.js';
 import { ai as A } from '../../strings/en.ai.js';
 import { mainClosed, orderClosed } from '../../../js/closed-ai.js';
 
@@ -83,6 +84,18 @@ export function readModels(answer) {
 export const readHealth = (answer) => Object.freeze((Array.isArray(answer?.legs) ? answer.legs : []).filter((l) => l && typeof l.id === 'string').map((l) => Object.freeze({
   id: l.id, calls: num(l.calls) ?? 0, callCap: num(l.callCap) ?? 0, neurons: num(l.neurons) ?? 0, neuronCap: num(l.neuronCap) ?? 0, limitReached: l.limitReached === true,
 })));
+
+/** GET /api/ai/health -> the failed calls of the last days as one plain line per service: "Gemini: 12 busy, 5 over the daily limit in 7 days". */
+export function failureLines(answer) {
+  const F = A.failures;
+  const word = (cls, n) => fmt(n === 1 && Object.hasOwn(F.one, cls) ? F.one[cls] : F.many[Object.hasOwn(F.many, cls) ? cls : 'other'], { n });
+  return Object.freeze((Array.isArray(answer?.failures) ? answer.failures : []).flatMap((row) => {
+    const counts = Object.entries(row?.counts ?? {}).filter(([, n]) => num(n) > 0).sort((a, b) => b[1] - a[1]);
+    if (typeof row?.provider !== 'string' || counts.length === 0) return [];
+    const name = Object.hasOwn(F.names, row.provider) ? F.names[row.provider] : row.provider;
+    return [fmt(F.line, { name, parts: counts.map(([cls, n]) => word(cls, n)).join(', '), days: num(answer.failureDays) ?? 7 })];
+  }));
+}
 
 /**
  * What picking a main AI changes, from a list that really loaded: { provider, modelPath, model, clear }. `clear` = the model settings of the OTHER

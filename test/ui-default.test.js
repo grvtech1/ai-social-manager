@@ -55,7 +55,7 @@ test('v41 down step: a stored 3 goes back to 2, anything else stays, and it can 
   db.raw.exec(DOWN_41);
   db.raw.exec(DOWN_41);
   assert.equal(row(db).value_json, '{"ui":{"version":2},"x":1}');
-  assert.equal(db.get('SELECT MAX(version) AS v FROM schema_migrations').v, 40);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM schema_migrations WHERE version = 41').n, 0);
   db.run("UPDATE settings SET value_json = 'not json' WHERE key = 'app'");
   db.raw.exec(DOWN_41);
   assert.equal(row(db).value_json, 'not json');
