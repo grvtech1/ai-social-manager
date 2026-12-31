@@ -15,7 +15,7 @@ The picture tour of the app is in the [README](README.md).
 - On a phone, the "caption was not saved" message in the captions sheet has **no second Close**: it has **Copy my text**, and **Put it back** when your sentence still stands as it was.
 - **Numbers not in yet** on Home now opens Results with the form for the waiting numbers. Results opened any other way is as before.
 
-## Results, part 2: the app says "too early to tell" when it is (branch, not released)
+## 31 Dec: Results, part 2: the app says "too early to tell" when it is
 
 - **One rule before anything is called better**: one platform, the same age, the usual audience, at least 8 different videos on each side, a clear difference in the typical video, still there after rounding. Until then every screen says "too early to tell" and why.
 - The same rule for experiments, your own questions, the next-video card, "Your videos in groups", the weekly report, the series the calendar picks more often, and rule suggestions.
@@ -24,7 +24,7 @@ The picture tour of the app is in the [README](README.md).
 - **An old screen cannot turn on a suggestion** whose numbers have changed since: it says to refresh, and nothing changes. What you choose yourself, undo and your earlier answers stay as they were.
 - **A changed first sentence loses its old label** (question, outcome, ...). Undo gives it back. Published videos keep theirs.
 
-## Results, part 1: one number for one post (branch, not released)
+## 31 Dec: Results, part 1: one number for one post
 
 - **One rule for a reading**, on Compare, Outcomes, experiments, your own questions and the weekly report: the number you typed for a check-in first (the latest one), else the reading nearest to that age, then the latest collected. Before, two screens could show two numbers for the same post.
 - **One video counts once** per platform and age. A video published again no longer adds up, and a video on both sides of a comparison is counted on neither.
