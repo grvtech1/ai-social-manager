@@ -186,7 +186,9 @@ test('a page an effect brings with it: the close-up is drawn where there is no p
   const from = { assetId: 'ast_own_w', text: 'flagged as spam' };
   const made = await video('own', [{ effect: 'page', scene: 3, first: 1, last: 4, params: { from } }]);
   const still = made.db.get('SELECT path FROM assets WHERE id = ?', 'ast_page_w').path;
-  await addAsset(made.db, made.item.id, from.assetId, 'page_still', still, PAGE_META);
+  const own = `${still}.own.png`; // another picture: the same bytes he has looked at once are not asked about again (src/qc/looked.js)
+  fs.writeFileSync(own, Buffer.concat([fs.readFileSync(still), Buffer.from('own')]));
+  await addAsset(made.db, made.item.id, from.assetId, 'page_still', own, PAGE_META);
   made.db.run('UPDATE assets SET privacy_checked = 0 WHERE id = ?', from.assetId);
   const drawn = [];
   const out = await render(made, { draw: async (job) => { drawn.push(...job.parts.map((p) => [p.inputs.page?.ref, p.cardOf])); return pictures()(job); } });
