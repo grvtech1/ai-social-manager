@@ -17,7 +17,8 @@ import { durationCheck } from '../src/qc/checks.js';
 import { privacyGroups } from '../src/qc/privacy-confirm.js';
 import { withCurrentPrivacy, qcAfterPrivacyTick } from '../src/qc/run.js';
 import { lookedAt } from '../src/qc/looked.js';
-import { usualWarnings, foldOf, postedLengths } from '../src/qc/usual.js';
+import { usualWarnings, foldOf, postedLengths, CARE, FOLDABLE } from '../src/qc/usual.js';
+import { CHECK_CLASSES } from '../src/qc/check-classes.js';
 import { createRouter, fail, send } from '../src/web/http.js';
 import { registerContent } from '../src/web/api-content.js';
 
@@ -113,21 +114,33 @@ test('a tick also re-checks a video in review that shows the same file under ano
   assert.equal(db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'content.qc'").n, 1);
 });
 
-test('his screen confirmation is remembered for the pictures he was shown, not for a recording', async () => {
+test('lookedAt: a recording\'s tick carries to another upload only while private details are blurred', () => {
+  const db = freshDb('looked-rec');
+  asset(db, { sha: 'rrr', kind: 'screen_recording', checked: true });
+  const twin = asset(db, { sha: 'rrr', kind: 'screen_recording' });
+  assert.equal(lookedAt(db, row(db, twin)), true);
+  const { production } = settingsFor(db);
+  settingsFor(db, { production: { ...production, screenTutorial: { ...production.screenTutorial, privacyBlur: false } } });
+  assert.equal(lookedAt(db, row(db, twin)), false, 'with blur off the other upload would go out bare');
+});
+
+test('his screen confirmation is remembered for a screenshot, not for a recording or a captured page', async () => {
   const db = freshDb('looked-approve');
   const settings = settingsFor(db);
   const item = createContentItem(db, { title: 'Screens', series: 'ai-in-30', pillar: 'tutorial' });
   const still = asset(db, { sha: 'eee', kind: 'screenshot', contentId: item.id, name: 'shot.png' });
   const rec = asset(db, { sha: 'fff', kind: 'screen_recording', contentId: item.id, name: 'rec.mp4' });
+  const page = asset(db, { sha: 'hhh', contentId: item.id });
   const ver = addVersion(db, item.id, packageFromIdea(getIdea('token-basics'), settings), { createdBy: 'template' });
   const fail = { id: 'privacy.media', status: 'fail', label: 'Screens show no private information', group: 'Privacy', detail: 'Not yet privacy-checked: shot.png, rec.mp4.' };
   const { renderId } = await fakeRenderAndQc(db, item.id, ver.id, { qcResult: 'fail', checks: [fail] });
-  db.run('UPDATE renders SET assets_json = ? WHERE id = ?', JSON.stringify([listed(still, 'screenshot'), listed(rec, 'screen_recording')]), renderId);
+  db.run('UPDATE renders SET assets_json = ? WHERE id = ?', JSON.stringify([listed(still, 'screenshot'), listed(rec, 'screen_recording'), listed(page)]), renderId);
   const qc = latestQc(db, ver.id);
   const groups = privacyGroups(db, db.get('SELECT * FROM renders WHERE id = ?', renderId), ver.package);
   await approve(db, item.id, { reviewer: 'owner', versionId: ver.id, privacy: { renderId: qc.render_id, finding: findingOf(qc.checks[0]), groups: groups.map((g) => g.key) } });
   assert.equal(row(db, still).privacy_checked, 1);
   assert.equal(row(db, rec).privacy_checked, 0, 'his box covered the moments this video plays, not the whole recording');
+  assert.equal(row(db, page).privacy_checked, 0, 'a long page capture is only shown in part');
 });
 
 // ── what his last approved videos already had ────────────────────────────────
@@ -156,6 +169,12 @@ test('foldOf: usual warnings are small notes; a fail, a tick of his own, rights,
 
 test('foldOf: with nothing approved yet, every warning is new', () => {
   assert.deepEqual(foldOf([{ id: 'writing.human', status: 'warn' }], new Set()).small, []);
+});
+
+test('foldOf: only a habit of how videos are made can fold; this video\'s words, picture or sound are always shown', () => {
+  const ids = ['facts.page', 'captions.match', 'recording.unheard', 'content.repeat_story', 'pages.highlights', 'language.hype', 'audio.silence', 'critic.word_ends', 'a.new_check'];
+  assert.deepEqual(foldOf(ids.map((id) => ({ id, status: 'warn' })), new Set(ids)), { care: [], small: [] });
+  for (const id of FOLDABLE) assert.ok(Object.hasOwn(CHECK_CLASSES, id) && !CARE.includes(id), id);
 });
 
 // ── GET /api/content/:id ─────────────────────────────────────────────────────
