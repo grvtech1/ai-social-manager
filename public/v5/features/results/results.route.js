@@ -53,7 +53,7 @@ export function mount(view, route) {
     const drawing = createDraw({ view, posts: posts(), byPlatform: summary.viewsByPlatform, draw, live, now, series: summary.series });
     added = [drawing, createAsked({ view, list: summary.audienceQuestions, api, live }), createCost({ view, api, live })];
     where = createWhere({ view, posts, api, live });
-    createDue({ slot: view.querySelector('#res-due'), api, live, onSaved, storage: browserStorage(), ages: summary.checkInHours, openFor: route?.params?.post ?? '' });
+    createDue({ slot: view.querySelector('#res-due'), api, live, onSaved, storage: browserStorage(), ages: summary.checkInHours, openFor: route?.params?.post ?? '', came: route?.params?.due === '1' });
     cover(live);
     createReport({ slot: view.querySelector('#res-report'), posts: posts(), api, live, answer: view.querySelector('[data-answer="report"]') });
   }

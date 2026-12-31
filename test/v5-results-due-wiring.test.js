@@ -535,3 +535,31 @@ test('when the storage is full, the shorter older value does not come back', asy
   slot.type('views', '1234');
   assert.equal(storage.kept.size, 0);
 });
+
+test('he came by the reminder: the form of the check that waited longest stands open, in sight and ready to type; a plain visit leaves it closed', async () => {
+  for (const came of [true, false]) {
+    const slot = fakeSlot();
+    const seen = [];
+    let focused = 0;
+    slot.scrollIntoView = () => seen.push('in sight');
+    slot.body.querySelector = sel => (sel === 'input' ? { focus: () => { focused += 1; } } : null);
+    createDue({ slot, api: fakeApp({ rows: [due('b', 80), due('a', 90)] }).api, live: () => true, came });
+    await settle();
+    const shown = String(slot.body.innerHTML);
+    assert.equal(shown.includes('<form'), came, `came: ${came}`);
+    assert.deepEqual([focused, seen.length], came ? [1, 1] : [0, 0]);
+    if (came) assert.ok(shown.indexOf('Video a') >= 0 && shown.indexOf('Video a') < shown.indexOf('</form'), 'the one that waited longest');
+  }
+});
+
+test('he came by the reminder and nothing waits any more, or the list cannot be read: Results is as always', async () => {
+  for (const app of [fakeApp({ rows: [] }), fakeApp({ answers: { 'GET /api/analytics/due': () => { throw lost(); } } })]) {
+    const slot = fakeSlot();
+    const seen = [];
+    slot.scrollIntoView = () => seen.push('in sight');
+    createDue({ slot, api: app.api, live: () => true, came: true });
+    await settle();
+    assert.doesNotMatch(String(slot.body.innerHTML), /<form/);
+    assert.deepEqual(seen, []);
+  }
+});

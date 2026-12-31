@@ -17,14 +17,14 @@ const sentence = text => String(text).replace(/\.?$/, '.');
  * `slot` holds [data-said] (the live line, which stays) and [data-body] (the slip). `live()` is false once the page was left or drawn again;
  * `onSaved()` is called when the numbers of a post may have changed. `storage` keeps what is typed and not saved.
  */
-export function createDue({ slot, api, live, onSaved = () => {}, timers = globalThis, storage = null, now = Date.now, ages: given, openFor = '' }) {
+export function createDue({ slot, api, live, onSaved = () => {}, timers = globalThis, storage = null, now = Date.now, ages: given, openFor = '', came = false }) {
   const said = slot?.querySelector?.('[data-said]');
   const body = slot?.querySelector?.('[data-body]');
   if (!said || !body) return;
   const drafts = createNumberDrafts({ storage, now }); // what he typed: a redraw, another print or leaving Results keeps it
   let queue = [];
   const ages = Array.isArray(given) && given.length ? given : DEFAULT_AGES; // the check-in ages come with the page's own numbers
-  let open = false; // the form: only when he asks, or came by a link that names a post
+  let open = false; // the form: only when he asks, came by a link that names a post, or by the reminder of the numbers (`came`)
   let connected = {};
   let picked = '';
   let errors = [];
@@ -57,6 +57,12 @@ export function createDue({ slot, api, live, onSaved = () => {}, timers = global
 
   const focusFirst = () => (body.querySelector('[aria-invalid="true"]') ?? body.querySelector('input'))?.focus();
 
+  /** The form he opened or came for: ready to type, and whole in sight, not only its first button. */
+  const stand = () => {
+    (body.querySelector('[data-due-ask]') ?? body.querySelector('input'))?.focus();
+    slot.scrollIntoView?.({ block: 'nearest' });
+  };
+
   /** Reads the list again. false = it could not be read; the list on screen stays. */
   async function read() {
     try {
@@ -78,9 +84,12 @@ export function createDue({ slot, api, live, onSaved = () => {}, timers = global
       picked = openFor;
       open = true;
     }
+    open ||= came && queue.length > 0;
     // He comes back to the post he was typing on.
     picked ||= queue.find(row => drafts.has(row))?.postId ?? '';
-    if (live()) draw();
+    if (!live()) return;
+    draw();
+    if (came && queue.length) stand();
   }
 
   async function save() {
@@ -174,8 +183,7 @@ export function createDue({ slot, api, live, onSaved = () => {}, timers = global
     if (at('[data-due-open]')) {
       open = true;
       draw();
-      (body.querySelector('[data-due-ask]') ?? body.querySelector('input'))?.focus();
-      slot.scrollIntoView?.({ block: 'nearest' }); // the whole form comes into sight, not only its first button
+      stand();
     } else if (print) {
       picked = print.dataset.duePick;
       errors = [];

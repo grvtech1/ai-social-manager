@@ -33,3 +33,24 @@ test('the open line under a video survives "Show all"', async t => {
   assert.ok(slot.innerHTML.includes('res-where-none'), 'the panel is back');
   stop();
 });
+
+test('the address of the reminder opens Results with the form of the waiting numbers; the plain address does not', async t => {
+  const rows = [{ postId: 'p1', title: 'A demo video', platform: 'youtube', url: 'https://youtu.be/abc123DEF45', label: '72h', ageHours: 90, missing: ['views'], fields: [{ metric: 'views', label: 'Views' }] }];
+  const posts = [{ id: 'p1', contentId: 'v1', title: 'A demo video', platform: 'youtube', publishedAt: new Date(Date.now() - 4 * 86400000).toISOString(), raw: { views: 10 }, calc: {}, latest: null }];
+  t.mock.method(globalThis, 'fetch', async url => {
+    const data = String(url).includes('/summary') ? { posts, byTopic: [], byOpening: [] } : String(url).includes('/analytics/due') ? rows : String(url).includes('/accounts') ? {} : [];
+    return new Response(JSON.stringify({ ok: true, data }), { headers: { 'content-type': 'application/json' } });
+  });
+  for (const [params, open] of [[{ due: '1' }, true], [{}, false]]) {
+    const said = { textContent: '', focus() {} };
+    const body = { innerHTML: '', querySelector: () => null };
+    const due = { querySelector: sel => (sel === '[data-said]' ? said : sel === '[data-body]' ? body : null), addEventListener() {}, scrollIntoView() {} };
+    const parts = new Map([['#res-due', due]]);
+    const view = { innerHTML: '', setAttribute() {}, removeAttribute() {}, addEventListener() {}, removeEventListener() {}, querySelectorAll: () => [],
+      querySelector: id => { if (!parts.has(id)) parts.set(id, { innerHTML: '', focus() {} }); return parts.get(id); } };
+    const stop = mount(view, { name: 'results', params });
+    for (let i = 0; i < 200 && !String(body.innerHTML).includes('res-due'); i++) await new Promise(r => setTimeout(r, 5));
+    assert.equal(String(body.innerHTML).includes('<form'), open, `${JSON.stringify(params)}: ${String(body.innerHTML).slice(0, 80)}`);
+    stop();
+  }
+});

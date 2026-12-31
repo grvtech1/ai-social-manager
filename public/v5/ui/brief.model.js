@@ -7,7 +7,7 @@ const PLACES = new Map([
   ['#/analytics', at('#/results', 'results')],
   ['#/research', at('#/ideas', 'ideas')],
   ['#/studio', at('#/videos', 'videos')],
-  ['#/home', at('#/results', 'results')], // its one use is "numbers not in yet": they are on Results
+  ['#/home', at('#/results?due=1', 'results')], // its one use is "numbers not in yet": Results opens with the form for them
   ['#/community', at('#/comments', 'comments')],
   ['#/setup', at('#/settings/rules?field=community.fetchComments', 'rules')],
 ]);

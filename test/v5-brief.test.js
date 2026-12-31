@@ -40,7 +40,8 @@ test('every address the server gives the brief leads to a screen of this look', 
 
 test('each point keeps its link, to the screen where that thing is now', () => {
   const links = Object.fromEntries(briefModel(BRIEF).points.map((p) => [p.key, p.href]));
-  assert.deepEqual(links, { last: '#/results', make: '#/ideas', learn: '#/learned', waiting: '#/videos', when: null, numbers: '#/results', comments: '#/comments' });
+  assert.deepEqual(links, { last: '#/results', make: '#/ideas', learn: '#/learned', waiting: '#/videos', when: null, numbers: '#/results?due=1', comments: '#/comments' });
+  assert.equal(links.last, '#/results', 'the other ways to Results open it as always');
 });
 
 test('the words name this look’s places, and no button that is not there', () => {
