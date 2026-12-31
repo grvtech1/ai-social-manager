@@ -65,9 +65,12 @@ test('Short and Full on Edit, one press apart', { skip: skip || (!locateFfmpeg()
     });
 
     await t.test(`${width}: a short version he should look at`, async () => {
-      await show({ ...FULL, takePlan: { ...FULL.takePlan, short: { ...FULL.takePlan.short, check: 'early' } } }, size);
+      await show({ ...FULL, takePlan: { ...FULL.takePlan, short: { ...FULL.takePlan.short, check: 'left', at: FULL.takePlan.short.out.at(-1).lineId } } }, size);
       await shot(page, `${width}-look`);
-      assert.match(await slip(page), /ends before your last lines\. Check that the story is complete\./);
+      assert.match(await slip(page), /Check the ending: the answer to one line did not fit in the short version\. Show the line/);
+      await click(page, '[data-first^="see:"]');
+      await shot(page, `${width}-look-line`);
+      assert.ok(await page.evalJs(`(() => { const box = document.querySelector('#e-doc .ln.focus')?.getBoundingClientRect(); return Boolean(box) && box.top >= 0 && box.bottom <= innerHeight; })()`), 'the line stands in the window');
       assert.ok(await sideways(page) <= 0, 'sideways');
     });
 

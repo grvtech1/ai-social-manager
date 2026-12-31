@@ -15,10 +15,10 @@ const AROUND = 1.5; // s of the sentences round another telling
  * state(): { s, doc, clock }; into(selector, markup); select(selector); send(commands, after): one request in its turn, `after`
  * only when it was saved; undo(): one step back; draw(): the whole screen; drawText(): the text only;
  * closeMore(): puts the More menu away; showAll(): the tab with every line; find(selector): all of them; player: the page's
- * (first.hear.js), with wait() while its preview is being made; heard(counts): how a listening went; make: first.offer.js;
+ * (first.hear.js), with wait() while its preview is being made; openSentence(k): the text at that sentence; heard(counts): how a listening went; make: first.offer.js;
  * keepInOrder(): the parts of a narrow page; rate(doc): what an estimate of a length goes by (clock.route.js options); signal: the page goes away.
  */
-export function createFirst({ state, rate, into, select, send, undo, draw, drawText, closeMore, showAll, find, player, heard, make, keepInOrder, signal }) {
+export function createFirst({ state, rate, into, select, send, undo, draw, drawText, closeMore, showAll, find, player, heard, make, keepInOrder, openSentence, signal }) {
   let done = null; // what the last answer did { kind, cut, kept, rev }: shown while one Undo takes exactly that back
   let busy = false;
   let confirm = false; // the question of "Start from everything I said" is open
@@ -183,6 +183,17 @@ export function createFirst({ state, rate, into, select, send, undo, draw, drawT
       opened = new Set([...[...opened].filter((id) => !ids.includes(id)), ...(isOpen ? [] : ids)]);
       drawText();
     },
+    /** To the line the note is about: in the text, or among what is out. */
+    see: (id) => {
+      const line = state().doc.lines.find((l) => l.id === id);
+      if (!line) return;
+      if (line.kind === 'kept') return openSentence(line.k);
+      opened = new Set([...opened, id]);
+      drawText();
+      const there = select(`[data-lineid="${id}"]`);
+      there?.scrollIntoView?.({ block: 'nearest' });
+      there?.querySelector?.('button')?.focus({ preventScroll: true });
+    },
     all: (what) => {
       if (what === 'yes') return asked(everythingBack(state().s.pkg.takePlan), { all: true });
       confirm = what === 'ask';
@@ -223,8 +234,8 @@ export function createFirst({ state, rate, into, select, send, undo, draw, drawT
     /** A press on the slip: true when it was one. */
     click(d) {
       if (!d.first) return false;
-      const [what, which] = d.first.split(':');
-      if (!busy) PRESSES[what]?.(which);
+      const [what, ...which] = d.first.split(':');
+      if (!busy) PRESSES[what]?.(which.join(':')); // the id of a line has a colon too
       return true;
     },
     key(ev) {

@@ -254,7 +254,7 @@ const tellingsOf = (groups, lines, idOf) => groups.map((g) => g.map((key) => {
 function shortOf(short, idOf) {
   if (short.failed) return { none: true };
   const out = short.out.map(({ at, once }) => ({ lineId: idOf.get(at), ...(once ? { once } : {}) }));
-  return { out, ...(short.check ? { check: short.check } : {}), ...(short.opens ? { cut: out.map(({ lineId }) => ({ lineId })) } : {}) };
+  return { out, ...(short.check ? { check: short.check } : {}), ...(idOf.has(short.at) ? { at: idOf.get(short.at) } : {}), ...(short.opens ? { cut: out.map(({ lineId }) => ({ lineId })) } : {}) };
 }
 
 function pointsOf(pkg, lines, takes) {

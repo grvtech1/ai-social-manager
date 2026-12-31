@@ -33,13 +33,29 @@ test('a short version he should look at says so beside its tab', async (t) => {
   assert.ok(slip(page).includes(FIRST.shortCheck.early));
 });
 
+test('"Show the line" goes to it: in the text while it is in the video, among what is out while it is not', async (t) => {
+  const at = OUT.at(-1);
+  const page = await openDrip(t, { pkg: { ...PKG, takePlan: { ...PKG.takePlan, short: { ...PKG.takePlan.short, check: 'left', at } } } });
+  const doc = () => page.shown('#e-doc');
+  const text = PKG.takePlan.lines.find((l) => l.id === at).text.split(' ').slice(0, 2).join(' ');
+  const chosen = () => plain(/<p class="ln[^"]* focus".*?<\/p>/s.exec(doc())?.[0] ?? '');
+  assert.ok(!chosen().includes(text));
+  await page.click({ first: `see:${at}` });
+  assert.ok(chosen().includes(text), 'the sentence is chosen in the text');
+  await page.click({ first: 'version:short' });
+  assert.ok(!doc().includes(`<p data-lineid="${at}"`));
+  await page.click({ first: `see:${at}` });
+  assert.ok(doc().includes(`<p data-lineid="${at}"`), 'its place among what is out stands open');
+  assert.equal(page.writes.length, 1, 'looking changes nothing');
+});
+
 test('one press on Short is one request and one step; nothing is asked there, and each line it left out says why', async (t) => {
   const page = await openDrip(t);
   await page.click({ first: 'version:short' });
   assert.deepEqual(page.writes.map((w) => [w.path.split('/').pop(), w.body.command?.type, w.body.command?.short]), [['command', 'lines.decision', true]]);
   assert.deepEqual(kept(page), keptOf(PKG).filter((id) => !OUT.includes(id)));
   assert.deepEqual(openTab(page), ['short']);
-  assert.match(slip(page), new RegExp(`The short version: ${OUT.length} lines out\\. ${kept(page).length} of 18 lines\\. ${ONCE} of the lines that are out you said only once\\..* Undo$`));
+  assert.match(slip(page), new RegExp(`The short version: ${OUT.length} lines out\\. ${kept(page).length} of 18 lines\\. ${ONCE} of the lines that are out you said only once\\..* Undo ${FIRST.shortCheck.unknown}$`));
   assert.equal(page.shown('#e-first').includes('data-ask'), false);
   const place = /data-first="(open:[^"]+)"/.exec(page.shown('#e-doc'));
   await page.click({ first: place[1] });

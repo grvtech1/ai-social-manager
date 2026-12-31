@@ -85,7 +85,8 @@ export function slipView(m, { done = null, hear = 'none', busy = false, confirm 
   const title = html`<h2>${F.name}</h2>${v && !hearing ? tabs(v, m, busy || locked) : html`<span class="fe-len">${length}</span>`}`;
   if (hearing) return html`<section class="fe-slip" aria-label="${F.name}"><div class="fe-h">${title}</div>${hearingView(hearing)}</section>`;
   const note = [notes(m, lost, ask), v ? locked : '', hear === 'wait' && (m.questions.length || m.out.ks.length) ? F.hearLater : ''].filter(Boolean).join(' ');
-  const said = note ? html`<p class="fe-note">${note}</p>` : '';
+  const see = v?.check && v.at ? html` <button type="button" class="fe-link" data-first="see:${v.at}">${F.shortSee}</button>` : '';
+  const said = note ? html`<p class="fe-note">${note}${see}</p>` : '';
   const over = m.over ? html`<p class="fe-over">${counted('over', m.over, { max: MAX_SECONDS / 60, now: lengthSaid(m, m.now) })}</p>` : '';
   const undo = done ? press('undo', F.undo, { mark: 'undo', off: busy }) : '';
   const listen = m.out.ks.length && hear !== 'none' ? html`<button type="button" class="fe-link" data-first="hear:out"${hear === 'wait' || busy ? html` aria-disabled="true"` : ''}>${F.hearOut} (${clockText(m.out.hear)})</button>` : '';

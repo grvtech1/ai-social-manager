@@ -23,9 +23,12 @@ export const FIRST = Object.freeze({
   choseFull: 'The full version: {n} lines back in.',
   choseFullOne: 'The full version: 1 line back in.',
   shortCheck: Object.freeze({
-    early: 'The short version ends before your last lines. Check that the story is complete.',
-    unanswered: 'The AI found no answer to the opening of the short version. Check its ending.',
+    early: 'Check the ending: the short version stops before your last lines.',
+    unanswered: 'Check the ending: one line makes people wait for an answer, and the AI found none.',
+    left: 'Check the ending: the answer to one line did not fit in the short version.',
+    unknown: 'Check the ending: the app cannot tell if the short version is complete.',
   }),
+  shortSee: 'Show the line',
   shortNone: 'The AI found no good short version this time. This is the full one.',
   shortNeeds: Object.freeze({
     google: "For a short version the app asks Google's free AI. Only your words go there.",

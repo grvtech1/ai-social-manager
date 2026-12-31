@@ -124,7 +124,7 @@ export function settleMarks(before, after) {
   const [marks, cuts] = [stillTrue(plan.marks), stillTrue(plan.cuts)];
   const tellings = (plan.tellings ?? []).map((g) => g.filter((t) => same.has(t.lineId))).filter((g) => g.length > 1);
   const [out, cut] = [stillTrue(plan.short?.out), stillTrue(plan.short?.cut)];
-  const short = plan.short?.none ? plan.short : out.length ? { ...without(plan.short, 'cut'), out, ...(cut.length ? { cut } : {}) } : null;
+  const short = plan.short?.none ? plan.short : out.length ? { ...without(same.has(plan.short?.at) ? plan.short : without(plan.short ?? {}, 'at'), 'cut'), out, ...(cut.length ? { cut } : {}) } : null;
   const { marks: _marks, cuts: _cuts, tellings: _tellings, short: _short, ...rest } = plan;
   return { ...after, takePlan: { ...rest, ...(marks.length ? { marks } : {}), ...(cuts.length ? { cuts } : {}), ...(tellings.length ? { tellings } : {}), ...(short ? { short } : {}) } };
 }
@@ -152,7 +152,7 @@ export function rememberShort(plan, lineIds, decision, forShort = false) {
   const all = before.length > 1 && before.every((c) => ids.has(c.lineId));
   const his = new Set(forShort || decision || all ? [] : before.map((c) => c.lineId).filter((id) => ids.has(id)));
   const out = plan.short.out.filter((o) => !his.has(o.lineId));
-  const kept = without(his.size ? without(plan.short, 'check') : plan.short, 'cut'); // he put a line back: he looked at it himself
+  const kept = without(his.size ? without(without(plan.short, 'check'), 'at') : plan.short, 'cut'); // he put a line back: he looked at it himself
   return out.length ? { ...plan, short: { ...kept, out, ...(cut.length ? { cut } : {}) } } : without(plan, 'short');
 }
 

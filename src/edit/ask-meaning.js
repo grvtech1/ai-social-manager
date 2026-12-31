@@ -16,13 +16,13 @@ const REASONS = ['repeat', 'aside', 'slip', 'unfinished'];
 const PARTS = new Set(['opening', 'why', 'outcome']); // what the short version may not lose (short-version.js)
 
 const answerSchema = z.object({
-  sentences: z.array(z.object({ id: z.string(), use: z.boolean(), why_not: z.enum(REASONS).nullish(), same_as: z.string().nullish(), short: z.boolean().nullish(), part: z.string().nullish().catch(null) })).max(200),
+  sentences: z.array(z.object({ id: z.string(), use: z.boolean(), why_not: z.enum(REASONS).nullish(), same_as: z.string().nullish(), short: z.boolean().nullish(), part: z.string().nullish().catch(null), answered_by: z.array(z.string()).nullish().catch(null) })).max(200),
 });
 
 const systemFor = (seconds) => [
   'You help to edit one talking video. A creator spoke freely to the camera in Hinglish, in one or more takes, with false starts, repeats and asides. You get every sentence as it was heard, in the order it was said. A machine wrote it down, so a word may be wrong.',
   'Say for each sentence whether the finished video needs it. Do not write new words. Do not decide times, cuts or effects.',
-  'Answer with JSON only: {"sentences":[{"id":"s1","use":true,"why_not":null,"same_as":null,"short":true,"part":"opening"},{"id":"s2","use":false,"why_not":"repeat","same_as":"s4","short":false}]}',
+  'Answer with JSON only: {"sentences":[{"id":"s1","use":true,"why_not":null,"same_as":null,"short":true,"part":"opening","answered_by":["s9","s12"]},{"id":"s2","use":false,"why_not":"repeat","same_as":"s4","short":false}]}',
   'Rules:',
   '1. Every id exactly once.',
   '2. He often says the same thing two to five times until it comes out well. Such sentences are a group, also when the words differ a little. "like" names sentences that look alike by rule; it is a hint and not complete. Use the ONE telling that is complete, clear and fits its neighbours. The others get "use": false, "why_not": "repeat" and "same_as" with the id that is used.',
@@ -30,10 +30,11 @@ const systemFor = (seconds) => [
   '4. Talk to himself or to somebody behind the camera ("yes, this is right", "sorry", "once more") is "aside".',
   '5. A sentence that stops in the middle is "unfinished", unless the next sentence carries it on; then both are used. A wrong start that he puts right at once is "slip".',
   '6. "why_not" is one of "repeat", "aside", "slip", "unfinished"; it and "same_as" are null for a used sentence.',
-  `7. "short" is true for the sentences of a second, short version of about ${seconds} seconds, between ${Math.round(seconds * (1 - NEAR))} and ${Math.round(seconds * (1 + NEAR))}. "seconds" says how long each one is: add them up. First choose what the story cannot do without: what happened, why, and what came of it. Then cut to the length, in this order: general advice, a thank-you or another subject after the story is over; what is said again; a question he asks only to lead on to the next sentence; background a stranger does not miss. Never cut what came of it to save time: a little longer is better.`,
-  '8. The short version opens strong: one of the first things he said, and a line that makes a stranger stop. Then read it as that stranger: what does the opening make them wait for, also when it is no question ("nobody noticed for three days")? The answer is in it. It keeps the order he said it in and has one ending: the sentence where the story is answered or the result is shown, also when he goes on to talk after it. Of two tellings of it, one complete one.',
+  `7. "short" is true for the sentences of a second, short version of about ${seconds} seconds, between ${Math.round(seconds * (1 - NEAR))} and ${Math.round(seconds * (1 + NEAR))}. "seconds" says how long each one is: add them up. First choose what the story cannot do without: what happened, why, and what came of it. Then cut to the length, in this order: general advice, a thank-you or another subject after the story is over; what is said again; a question he asks only to lead on to the next sentence ("so what does he do?"), but never the one that turns from what happened to why ("why did this happen?"); background a stranger does not miss. Never cut what came of it to save time: a little longer is better.`,
+  '8. The short version opens strong: one of the first things he said, and a line that makes a stranger stop. Then read it as that stranger: what does the opening make them wait for, also when it is no question ("nobody noticed for three days")? The answer is in it. It keeps the order he said it in and has one ending: the sentence where the story is answered or the result is shown, also when he goes on to talk after it. Of two tellings of it, one complete one. Where there is time, one thing the viewer can do himself because of this story may stand after it; general advice may not.',
   '9. Every sentence of the short version is understood without the ones that are out. A question keeps its answer. A sentence that starts with "jo", "kyunki", "aur usmein" or "uske baad" never loses the sentence before it: both are in, or both are out.', // hinglish-ok: words he says
   '10. "part" names the few sentences the short version may not lose: "opening" is among the first of them and makes a stranger wait for something; "why" is the reason it happened; "outcome" is what came of it, the answer to the opening, the result he shows, or a warning the viewer must hear. General advice is no outcome. Leave "part" out of every other sentence. When he never says how it came out, no sentence is "outcome".',
+  '11. "answered_by" is for every "opening", and for an event of the short version that must come to something ("he sent the form"): the ids of the later sentences that answer what it makes a stranger wait for, each of them enough by itself, the best one first. Two different things to wait for are two sentences with their own "answered_by". A result he shows is an answer too; a date or a number is one only when the stranger waits for it. [] when he never answers it. Leave it out of every other sentence.',
   UNTRUSTED_RULE,
 ].join('\n');
 
@@ -56,7 +57,8 @@ export function meaningPrompt(lines, groups, seconds) {
 /**
  * The model's answer checked whole, as [{ use, reason, sameAs, short }] in the order of the sentences, or null: every sentence
  * exactly once, only known numbers, a reason from the fixed list for every sentence left out. `short` is there only when it was said of every sentence,
- * and `part` ('opening', 'why' or 'outcome') only beside it; a part the app does not know is none.
+ * and `part` ('opening', 'why' or 'outcome') and `answers` (the places of the sentences that answer this one, [] when he never does) only beside it; a part or
+ * a sentence the app does not know is none.
  */
 export function checkAnswer(raw, count) {
   const parsed = answerSchema.safeParse(raw);
@@ -68,9 +70,16 @@ export function checkAnswer(raw, count) {
     const at = places.get(s.id);
     const sameAs = s.same_as == null ? null : places.get(s.same_as);
     if (at === undefined || out[at] || sameAs === undefined || sameAs === at || (!s.use && !s.why_not)) return null;
-    out[at] = { ...(s.use ? { use: true, reason: null, sameAs: null } : { use: false, reason: s.why_not, sameAs }), ...(told ? { short: s.short, ...(PARTS.has(s.part) ? { part: s.part } : {}) } : {}) };
+    out[at] = { ...(s.use ? { use: true, reason: null, sameAs: null } : { use: false, reason: s.why_not, sameAs }), ...(told ? { short: s.short, ...(PARTS.has(s.part) ? { part: s.part } : {}), ...answersOf(s, at, places) } : {}) };
   }
   return out;
+}
+
+/** { answers } of one sentence of the model's answer, or {} when it links none that exists. */
+function answersOf({ answered_by: named }, at, places) {
+  if (!named) return {};
+  const known = [...new Set(named.map((s) => places.get(s)))].filter((n) => n !== undefined && n !== at);
+  return known.length || !named.length ? { answers: known } : {};
 }
 
 /** The request, or a rejection after `ms`. */

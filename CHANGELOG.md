@@ -9,7 +9,9 @@ The picture tour of the app is in the [README](README.md).
 
 - The **Short** version of your recording now keeps what its opening makes people wait for, why it happened and what came of it. Only then does it look at the length.
 - It may end where your story ends, also when you talk on after that. Advice and other talk after the story go first when it is too long.
-- When it ends before your last lines, or the AI found no answer to the opening, the page asks you to check it, and it never opens by itself.
+- **Every open question gets its answer.** The AI says which sentence answers what a line makes people wait for. A missing answer comes in when there is room. In the same request as before, no new one.
+- **Check the ending.** When an answer is missing or did not fit, or the AI could not say, the page tells you why, and **Show the line** takes you there. A complete short version is no longer questioned only because you talk on after it. A short version with a missing answer never opens by itself.
+- "Why did this happen?" right before the reason stays when there is room. One thing people can do themselves may stand at the end; general advice may not.
 - A line like "ki kya hua hai", which only finishes the line before it, is no longer taken for a question.
 - The AI is still asked once for each edit, and only when you allowed it.
 

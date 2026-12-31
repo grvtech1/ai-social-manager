@@ -96,7 +96,7 @@ function tellingsOf(doc, plan, wordsOf, asked) {
 /**
  * The two versions of this recording (the plan's `short`, src/edit/short-version.js), or null when there is nothing to choose: { open: 'short' | 'full', ids: the
  * lines a press on the other one takes out or puts back, seconds: { short, full }, n of `of` lines are in it, less: how many more the short one leaves out,
- * once: how many of the lines it leaves out he said only once, check: what he should look at }. { none: true }: the AI found no short one. A line with an insert on it is his choice.
+ * once: how many of the lines it leaves out he said only once, check: what he should look at, at: the id of its line }. { none: true }: the AI found no short one. A line with an insert on it is his choice.
  */
 function versionsOf(doc, plan, rate, now) {
   const { short } = plan;
@@ -111,7 +111,7 @@ function versionsOf(doc, plan, rate, now) {
   if (!lines.length || (open === 'full' && n - lines.length < 1)) return null;
   const other = lengthWhen(doc, rate, (w, line) => (open === 'short' ? w.kept || (these.has(line.k) && !w.cut) : w.kept && !these.has(line.k)));
   const once = new Set(short.out.filter((o) => o.once).map((o) => o.lineId));
-  return { open, ids: lines.map((l) => l.id), seconds: open === 'short' ? { short: now, full: other } : { short: other, full: now }, n, of: heard.length, less: lines.length, once: lines.filter((l) => once.has(l.id)).length, ...(short.check ? { check: short.check } : {}) };
+  return { open, ids: lines.map((l) => l.id), seconds: open === 'short' ? { short: now, full: other } : { short: other, full: now }, n, of: heard.length, less: lines.length, once: lines.filter((l) => once.has(l.id)).length, ...(short.check ? { check: short.check } : {}), ...(short.check && byId.has(short.at) ? { at: short.at } : {}) };
 }
 
 /**
