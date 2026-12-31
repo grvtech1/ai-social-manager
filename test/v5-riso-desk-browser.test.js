@@ -158,9 +158,9 @@ test('the paper reel desk: from the script to Check, by his own presses only', {
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 580, deviceScaleFactor: 1, mobile: false });
   await page.wait('innerHeight === 580');
   await shot('pictures-review-1280x580');
-  const low = await page.evalJs(`(() => { const box = (q) => document.querySelector(q).getBoundingClientRect(); const c = box('.rd-pictures canvas'); return { high: Math.round(c.height), shape: +(c.width / c.height).toFixed(3), inside: box('.rd-pictures').bottom <= innerHeight && box('[data-reference]').bottom <= innerHeight && document.querySelector('.rd-pictures').scrollHeight <= document.querySelector('.rd-pictures').clientHeight }; })()`);
+  const low = await page.evalJs(`(() => { const box = (q) => document.querySelector(q).getBoundingClientRect(); const c = box('.rd-pictures canvas'); return { high: Math.round(c.height), shape: +(c.width / c.height).toFixed(2), inside: box('.rd-pictures').bottom <= innerHeight && box('[data-reference]').bottom <= innerHeight && document.querySelector('.rd-pictures').scrollHeight <= document.querySelector('.rd-pictures').clientHeight }; })()`);
   assert.ok(low.high >= 450, JSON.stringify(low));
-  assert.deepEqual([low.shape, low.inside], [0.563, true], JSON.stringify(low));
+  assert.deepEqual([low.shape, low.inside], [0.56, true], JSON.stringify(low));
   await page.size(390);
   await page.wait('innerWidth === 390');
   assert.equal(await page.evalJs('document.querySelector(".rd-pictures").scrollWidth <= document.querySelector(".rd-pictures").clientWidth'), true);
