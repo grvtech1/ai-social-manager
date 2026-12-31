@@ -342,3 +342,42 @@ test('the black button names the result he ticked also when a sentence of his ow
   assert.equal(blackOf(stripsOf(answer, true), null), 'hear:result');
   assert.equal(blackOf(stripsOf(answer, true), 'result'), 'use:result');
 });
+
+test('another opening or sentence chosen while the video without the greeting is on its way: that one is never played', async (t) => {
+  for (const choose of ['another opening', 'another sentence']) {
+    let held = null;
+    const page = await opened(t, { answer: async (state, line, plan, skip) => { if (skip) await held?.wait; return served(state, line, plan, skip); } });
+    await press(page, 'open');
+    await press(page, 'skip:result');
+    held = gate();
+    await press(page, 'hear:result');
+    if (choose === 'another opening') await press(page, 'hear:straight');
+    else { await press(page, 'pick'); await page.click({ w: String(SENTENCES[4].first) }); }
+    held.open();
+    held = null;
+    await settle();
+    assert.doesNotMatch(strip(page, 'result'), new RegExp(`>${O.stop}<|${O.getting}`), choose);
+    assert.equal(page.video.paused, choose === 'another sentence', choose);
+    assert.equal(page.writes.length, 0);
+    page.unmount();
+  }
+});
+
+test('Use pressed while the other video is on its way: what is ticked at that press is what is saved', async (t) => {
+  for (const [ticks, skipped] of [[1, true], [2, undefined]]) {
+    let held = null;
+    const page = await opened(t, { answer: async (state, line, plan, skip) => { if (plan) await held?.wait; return served(state, line, plan, skip); } });
+    await press(page, 'open');
+    held = gate();
+    await press(page, 'hear:result');
+    for (let n = 0; n < ticks; n += 1) await press(page, 'skip:result');
+    await press(page, 'use:result');
+    held.open();
+    held = null;
+    await settle();
+    assert.equal(page.writes.length, 1);
+    assert.equal(page.writes[0].body.command.skipGreeting, skipped);
+    assert.equal(page.video.paused, true);
+    page.unmount();
+  }
+});
