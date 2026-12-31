@@ -3,6 +3,11 @@ export const CS = Object.freeze({
   orderChanged: 'The order of your video changed.',
   captionLost: 'Your caption “{text}” was not saved. Add it again.',
   captionBack: 'A caption that you cleared is back. Clear it again.',
+  copyMine: 'Copy my text',
+  copied: 'Copied',
+  copyFailed: 'Not copied',
+  putItBack: 'Put it back',
+  putOneBack: 'Put back “{text}”',
   // the two paper slips under the player
   captions: 'Captions',
   sound: 'Music and sound',

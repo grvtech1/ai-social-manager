@@ -9,7 +9,7 @@ import { CS } from '../../strings/en.capsound.js';
 import { fmt } from '../../strings/en.js';
 import { html } from '../../core/html.js';
 import { focusKey, focusTarget } from './controls.model.js';
-import { lostView } from './selection.view.js';
+import { lostSheetView } from './selection.view.js';
 import { captionRows, captionStyle, hideCommand, lineCommand, shiftCommand, shiftWords, sizeCommand, slipsOf } from './cap.model.js';
 import { captionCues, onSeam } from './cap.cues.js';
 import { insertSpans, takeTime, videoTime } from './clock.model.js';
@@ -35,6 +35,9 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
   let typed = {}; // { sentence id: what he typed and has not saved }
   let typedIn = {}; // { sentence id: the lines of his edit when he typed it }
   let backs = []; // the lines whose cleared caption is back, as the message says
+  let shownThen = {}; // { sentence id: the caption it showed while he typed }
+  let mine = []; // what he typed that is put away, while the message says it: [{ text, line, was }]
+  let copied = ''; // what the copy button says since it was pressed
   let busy = new Set(); // presses that wait for their answer: the same press again does nothing
   let asked = {}; // { sentence id: { text } }: his words on their way to being saved, the newest press
   let panelFocus = null; // where the focus goes after the next drawing of the panel
@@ -136,6 +139,8 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     const gone = Object.keys(typed).filter((id) => !rowOf(id) || renamed(typedIn[id], linesOf(state().s), [{ lineId: id }]));
     const texts = gone.map((id) => typed[id].trim());
     if (gone.length) backs = [...(state().lost ? backs : []), ...gone.filter((id) => !typed[id].trim()).map((id) => typedIn[id].find((l) => l.id === id))];
+    const put = gone.filter((id) => typed[id].trim()).map((id) => ({ text: typed[id].trim(), line: typedIn[id].find((l) => l.id === id), was: shownThen[id] }));
+    if (gone.length) [mine, copied] = [[...(state().lost ? mine : []), ...put], ''];
     gone.forEach((id) => { typed = without(typed, id); });
     const field = $('#e-cap-text');
     if (gone.includes(field?.dataset?.capRow)) field.value = rowOf(field.dataset.capRow)?.text ?? '';
@@ -166,6 +171,35 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
   /** "Earlier" (-1) or "Later" (1) beside the caption of the sentence: each press is saved at once, from where it then stands. */
   const move = (row, step) => press(`move ${row.id}`, () => shiftCommand(rowOf(row.id), step), () => tell(fmt(CS.movedTo, { how: shiftWords(rowOf(row.id)?.shift) })));
 
+  // ---- what he typed and could not be saved, in the sheet ----
+  /** The caption a put-away text can go back to: its sentence stands as it was (same take, same seconds), with the caption it had when he typed. */
+  function targetOf({ text, line, was }) {
+    const there = linesOf(state().s).filter((l) => line?.takeId && l.takeId === line.takeId && l.start === line.start && l.end === line.end);
+    const row = there.length === 1 ? rowOf(there[0].id) : null;
+    return row && row.text === was && row.text !== text ? row : null;
+  }
+  /** Named at his press, as every change is: when the sentences are renamed before its turn the page sends nothing and says so (line-names.model.js). */
+  function putAgain(lost) {
+    const target = lost && targetOf(lost);
+    if (!target) return undefined;
+    return press(`again ${target.id}`, () => lineCommand(rowOf(target.id), lost.text), () => {
+      mine = mine.filter((x) => x !== lost);
+      tell(CS.saved);
+      if (!state().lost) return;
+      const text = state().lost.text.replace(` ${fmt(CS.captionLost, { text: lost.text })}`, '');
+      retell(text === CS.orderChanged ? null : text);
+    });
+  }
+  async function copyLost() {
+    try { await win.navigator.clipboard.writeText(mine.map((x) => x.text).join('\n')); copied = CS.copied; } catch { copied = CS.copyFailed; } // no clipboard: the words stand in the message, to be selected
+    tell(copied);
+    draw();
+  }
+  const lostActs = () => ({
+    copy: mine.length ? copied || CS.copyMine : null,
+    back: mine.map((x, n) => (targetOf(x) ? { n, label: mine.length > 1 ? fmt(CS.putOneBack, { text: x.text }) : CS.putItBack } : null)).filter(Boolean),
+  });
+
   // ---- the panel ----
   /** Two words of the sentence he is on, over a picture of that moment, for the prints. */
   function sample() {
@@ -179,7 +213,7 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
   const keep = createKeep({ api, state, press, redraw: () => draw(), tell, name: () => $('#e-keep-name')?.value ?? '', focus: (sel) => { panelFocus = sel; }, signal });
   const NAMES = Object.freeze({ captions: CS.captions, sound: CS.sound });
   const BODY = Object.freeze({ captions: () => captionsPanel({ look: now().look, place: state().s.place, rows: now().rows, unused: now().unused, sample: sample(), keep: keep.view() }), sound: () => sound.panel({ more, keep: keep.view() }) });
-  const panel = () => html`<section class="fxp cs-panel" aria-labelledby="e-cs-title"><div class="fxp-head"><h2 tabindex="-1" id="e-cs-title">${NAMES[mode]}</h2><button type="button" class="btn sm" data-cs="close">${CS.closePanel}</button></div>${state().lost ? html`<div class="cs-lost">${lostView(state().lost)}</div>` : ''}${BODY[mode]()}</section>`;
+  const panel = () => html`<section class="fxp cs-panel" aria-labelledby="e-cs-title"><div class="fxp-head"><h2 tabindex="-1" id="e-cs-title">${NAMES[mode]}</h2><button type="button" class="btn sm" data-cs="close">${CS.closePanel}</button></div>${state().lost ? html`<div class="cs-lost">${lostSheetView(state().lost, lostActs())}</div>` : ''}${BODY[mode]()}</section>`;
 
   function drawPanel() {
     const slot = $('#e-cs');
@@ -265,6 +299,8 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     size: (name) => press(`size ${name}`, () => sizeCommand(name, now().look, settings())),
     drop: (lineId) => press(`drop ${lineId}`, () => ({ type: 'caption.line', lineId, text: null })),
     voice: () => press('voice', () => (now().look.hand ? { type: 'captions.set', cues: null } : null)),
+    copylost: () => copyLost(),
+    again: (n) => putAgain(mine[Number(n)]),
   });
   function click(ev, t) {
     const d = t.dataset;
@@ -303,6 +339,7 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     if (!id) return;
     typed = { ...typed, [id]: ev.target.value };
     typedIn = { ...typedIn, [id]: linesOf(state().s) };
+    shownThen = { ...shownThen, [id]: rowOf(id)?.text };
     tidy(id);
     paintSave();
   }, { signal });

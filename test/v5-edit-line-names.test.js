@@ -5,6 +5,7 @@ import { ID } from './v5-edit-route-kit.js';
 import { MOVED, SENTENCES, TAKE, WORDS, recording, useOpening } from './v5-edit-openings-fixture.js';
 import { opened, plain, sentences, valid } from './v5-edit-openings-page.js';
 import { renamed } from '../public/v5/features/edit/line-names.model.js';
+import { applyEditorCommand } from '../src/content/edit-project.js';
 
 const FINE = `/api/content/${ID}/editor/loose-ends/fine`;
 const NEW_ORDER = /The order of your video changed\. Do it again\./;
@@ -295,6 +296,9 @@ test('with the caption sheet open the message stands in the sheet too: on a phon
   const { page } = await givenBack(t);
   await page.click({ cs: 'open:captions' });
   assert.match(page.shown('#e-cs'), /<div class="cs-lost"><div class="esaid lost" role="alert"><p class="say bad">The order of your video changed\. Your caption “His own words”/);
+  assert.doesNotMatch(page.shown('#e-cs'), /data-lostclose/, 'the sheet has one Close, its own');
+  assert.equal(page.shown('#e-cs').match(/>Close</g).length, 1);
+  assert.match(page.shown('#e-doc'), /data-lostclose/, 'over his words the message keeps its own');
   await page.click({ lostclose: '' });
   assert.doesNotMatch(page.shown('#e-cs'), /cs-lost/);
 });
@@ -346,4 +350,86 @@ test('two sentences on the same words, after "Use this one": each keeps its name
   const cut = [{ type: 'line.decision', lineId: 'p1:1', decision: 'drop' }];
   assert.equal(renamed(lines, [...lines], cut), false);
   assert.equal(renamed(lines, [lines[2], lines[0], lines[1]].map((l, n) => ({ ...l, id: `p1:${n}` })), [{ ...cut[0], lineId: 'p1:0' }]), true, 'another opening: p1:0 is another sentence now');
+});
+
+/** The clipboard of this run: what was put on it; `broken`: the browser refuses. */
+function clipboard(t, { broken = false } = {}) {
+  const put = [];
+  const before = Object.getOwnPropertyDescriptor(globalThis.navigator, 'clipboard');
+  Object.defineProperty(globalThis.navigator, 'clipboard', { configurable: true, value: { writeText: async (words) => { if (broken) throw new Error('not allowed'); put.push(words); } } });
+  t.after(() => { if (before) Object.defineProperty(globalThis.navigator, 'clipboard', before); else delete globalThis.navigator.clipboard; });
+  return put;
+}
+const sheet = async (page) => { await page.click({ cs: 'open:captions' }); return () => page.shown('#e-cs'); };
+
+test('the message in the sheet copies what he typed, and says so or says that it could not', async (t) => {
+  for (const broken of [false, true]) {
+    const put = clipboard(t, { broken });
+    const { page } = await givenBack(t);
+    const shown = await sheet(page);
+    assert.match(shown(), /data-cs="copylost">Copy my text</);
+    await page.click({ cs: 'copylost' });
+    assert.deepEqual(put, broken ? [] : ['His own words']);
+    assert.match(shown(), broken ? /data-cs="copylost">Not copied</ : /data-cs="copylost">Copied</);
+    page.unmount();
+  }
+});
+
+test('the sentence stands as it was, only under another name: Put it back saves his caption for it, and the message goes', async (t) => {
+  const { page } = await givenBack(t);
+  const shown = await sheet(page);
+  const there = page.truth().takePlan.lines.find((l) => l.text === SENTENCES[0].text);
+  assert.notEqual(there.id, 'hook:0', 'it has another name now');
+  assert.match(shown(), /data-cs="again:0">Put it back</);
+  await page.click({ cs: 'again:0' });
+  assert.deepEqual(page.writes.at(-1).body.command, { type: 'caption.line', lineId: there.id, text: 'His own words' });
+  assert.doesNotMatch(shown(), /cs-lost/);
+  assert.doesNotMatch(plain(page.shown('#e-doc')), /was not saved\. Add it again/);
+});
+
+test('no Put it back when the sentence was cut in another window, or has another caption by now: only the copy', async (t) => {
+  const cut = (pkg) => ({ ...pkg, takePlan: { ...pkg.takePlan, lines: pkg.takePlan.lines.map((l) => (l.text === SENTENCES[0].text ? { ...l, decision: 'drop', status: 'dropped' } : l)) } });
+  const other = (pkg) => applyEditorCommand({ package: pkg }, { type: 'caption.line', lineId: pkg.takePlan.lines.find((l) => l.text === SENTENCES[0].text).id, text: 'Other window words' }, { takeWords: WORDS }).project.package;
+  for (const change of [cut, other]) {
+    const page = await opened(t);
+    await typeCaption(page);
+    otherTab(page, { opening: true });
+    page.state.pkg = change(page.state.pkg);
+    await page.click({ w: String(SENTENCES[4].first) });
+    const shown = await sheet(page);
+    assert.match(shown(), /Copy my text/, String(change));
+    assert.doesNotMatch(shown(), /data-cs="again/, String(change));
+    page.unmount();
+  }
+});
+
+test('a cleared caption that is back has no words to copy or to put back', async (t) => {
+  const page = await opened(t);
+  await typeCaption(page, '');
+  otherTab(page, { opening: true });
+  await page.click({ w: String(SENTENCES[4].first) });
+  const shown = await sheet(page);
+  assert.match(shown(), /A caption that you cleared is back/);
+  assert.doesNotMatch(shown(), /data-cs="(copylost|again)/);
+});
+
+test('Put it back pressed while an Undo that renames his sentences is on its way: it still goes to its own sentence', async (t) => {
+  const page = await opened(t);
+  page.hold();
+  await useIt(page);
+  await typeCaption(page);
+  await page.release();
+  const shown = await sheet(page);
+  assert.match(shown(), /data-cs="again:0"/);
+  page.hold();
+  await page.ctrlZ();
+  await page.click({ cs: 'again:0' });
+  await page.release();
+  assert.deepEqual(sent(page), ['opening.use', 'undo'], 'nothing is saved under a name that is another sentence now');
+  assert.match(plain(page.shown('#e-doc')), NEW_ORDER);
+  assert.match(shown(), /His own words/, 'his words stay');
+  await page.click({ cs: 'again:0' });
+  const { command } = page.writes.at(-1).body;
+  assert.deepEqual([command.type, command.text], ['caption.line', 'His own words']);
+  assert.equal(page.truth().takePlan.lines.find((l) => l.id === command.lineId).text, SENTENCES[0].text);
 });

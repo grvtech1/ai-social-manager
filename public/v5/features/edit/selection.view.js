@@ -43,6 +43,9 @@ const WAYS = Object.freeze({
 export const saidView = ({ text, act = null }, id = '') => html`<div class="esaid" role="alert"><p class="say bad">${text}</p>${WAYS[act]?.(id) ?? ''}</div>`;
 /** A caption of his that could not be saved, given back with its words: it stays until he saved a caption again or closes it. */
 export const lostView = ({ text }) => html`<div class="esaid lost" role="alert"><p class="say bad">${text}</p><button type="button" class="btn sm" data-lostclose>${CS.closePanel}</button></div>`;
+/** The same message in the captions sheet, which covers his words. The sheet's own Close is the one dismiss there; what he typed can be copied (`copy`: the
+ *  button's words), and put back where that is exact (`back`: [{ n, label }]). */
+export const lostSheetView = ({ text }, { copy = null, back = [] } = {}) => html`<div class="esaid lost" role="alert"><p class="say bad">${text}</p>${copy ? html`<button type="button" class="btn sm" data-cs="copylost">${copy}</button>` : ''}${back.map((b) => html`<button type="button" class="btn sm" data-cs="again:${b.n}">${b.label}</button>`)}</div>`;
 /** The one strip: `parts` are the views above that stand in it now. */
 export const stripView = (parts) => html`<div class="estrip">${parts}</div>`;
 
