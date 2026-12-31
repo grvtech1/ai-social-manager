@@ -92,7 +92,8 @@ export function slipView(m, { done = null, hear = 'none', busy = false, confirm 
   const undo = done ? press('undo', F.undo, { mark: 'undo', off: busy }) : '';
   const listen = m.out.ks.length && hear !== 'none' ? html`<button type="button" class="fe-link" data-first="hear:out"${hear === 'wait' || busy ? html` aria-disabled="true"` : ''}>${F.hearOut} (${clockText(m.out.hear)})</button>` : '';
   const gone = v ? versionText(v) : outText(m.out, Boolean(done));
-  const out = gone ? html`<span>${gone}</span>` : '';
+  const compare = v && !locked ? html`<button type="button" class="fe-link" data-first="compare" aria-haspopup="dialog"${busy ? html` disabled` : ''}>${F.compare.title}</button>` : '';
+  const out = gone ? html`<span>${gone}</span>${compare}` : '';
   // Two versions: the tabs stand at the same place in both. Nothing is asked any more: one line, smaller than the text under it.
   if (!m.questions.length) return html`<section class="fe-slip fe-short" aria-label="${F.name}"><div class="fe-line">${title}${done ? html`<b>${doneText(done)}</b>` : ''}${out}${listen}${undo}</div>${said}${over}${ask ? shortAsk(ask) : ''}${confirm ? confirmView() : ''}</section>`;
   return html`<section class="fe-slip${v ? ' fe-two' : ''}" aria-label="${F.name}">${v ? html`<div class="fe-line">${title}${out}${listen}</div>` : html`<div class="fe-h">${title}</div>`}${said}${confirm ? confirmView() : ''}${done ? html`<div class="fe-q"><p><b>${doneText(done)}</b></p><div class="fe-acts">${undo}</div></div>` : ''}${m.questions.map((q, i) => questionView(q, { main: i === 0 && !confirm, hear, busy }))}${over}${out && !v ? html`<div class="fe-foot">${out}${listen}</div>` : ''}${ask ? shortAsk(ask) : ''}</section>`;

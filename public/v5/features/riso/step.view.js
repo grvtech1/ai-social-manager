@@ -12,7 +12,8 @@ const off = (busy) => (busy ? html` disabled aria-busy="true"` : '');
 const fold = (key, label, body) => html`<details class="rd-fold" data-fold="${key}"><summary>${label}</summary>${body}</details>`;
 
 /** The sheet of one drawing a line. */
-export const drawings = (stepId, alt) => html`<a class="rd-proof" href="${sheetUrl(stepId)}" target="_blank" rel="noopener"><img src="${sheetUrl(stepId)}" alt="${alt}" decoding="async"></a>`;
+export const drawings = (stepId, alt, count) => html`<a class="rd-proof" href="${sheetUrl(stepId)}" target="_blank" rel="noopener"><img src="${sheetUrl(stepId)}" alt="${alt}" decoding="async"></a>
+  ${Number.isSafeInteger(count) && count > 0 ? html`<button type="button" class="link rd-browse" data-browse="${count}" aria-haspopup="dialog" hidden>${R.picturesReview.title}</button>` : ''}`;
 
 const main = (act, label, busy) => html`<button type="button" class="btn y" data-act="${act}" data-focus="main"${off(busy)}>${label}</button>`;
 
@@ -68,7 +69,7 @@ const BODY = Object.freeze({
   },
   guess(row, ctx) {
     const step = ctx.facts.guess;
-    const picture = step?.status === 'done' ? drawings(step.id, R.guessAlt) : '';
+    const picture = step?.status === 'done' ? drawings(step.id, R.guessAlt, resultOf(step).count) : '';
     if (row.state === 'now') return nowView(ctx.next, ctx, picture);
     return ctx.facts.pictures ? '' : picture;
   },
@@ -99,7 +100,7 @@ ${shown ? html`${changed ? html`<p class="rd-say">${R.useChanged}</p><div class=
   },
   pictures(row, ctx) {
     const step = ctx.facts.pictures;
-    const picture = step && ['done', 'accepted'].includes(step.status) ? drawings(step.id, R.picturesAlt) : '';
+    const picture = step && ['done', 'accepted'].includes(step.status) ? drawings(step.id, R.picturesAlt, resultOf(step).count) : '';
     if (row.state === 'now') return nowView(ctx.next, ctx, picture);
     return row.state === 'done' && !ctx.facts.passed ? picture : '';
   },

@@ -57,7 +57,7 @@
 .rd-fold[open] { flex-basis: 100%; }
 .rd-fold summary::before, .rd-note summary::before { content: '+'; width: 16px; flex: none; }
 .rd-fold[open] > summary::before, .rd-note[open] > summary::before { content: '-'; }
-.rd-field { display: grid; justify-items: start; gap: 6px; margin: 4px 0 10px; }
+.rd-field { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 6px; margin: 4px 0 10px; }
 .rd-field > span, .rd-field > label { font-size: var(--fs-help); font-weight: 700; }
 .rd-field input, .rd-field select, .rd-field textarea { min-height: var(--ctl); max-width: 100%; padding: 6px 10px; background: var(--card); border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); font-size: var(--fs-body); }
 .rd-field input { width: 320px; }
@@ -70,6 +70,16 @@
 /* the drawings lie on the sheet like a proof print */
 .rd-proof { display: block; width: 176px; max-width: 100%; margin: 6px 0; padding: 6px; background: #fff; box-shadow: var(--sh-flat); transform: rotate(-.6deg); }
 .rd-proof img { display: block; width: 100%; height: auto; background: var(--well); }
+.rd-browse { min-height: var(--ctl); align-self: flex-start; }
+.rd-pictures { width: min(94vw, 438px); }
+.rd-pictures canvas { display: block; margin: auto; width: auto; max-width: 100%; min-height: 90px; object-fit: contain; background: var(--well); }
+.rd-turn { display: flex; gap: 6px; }
+.rd-turn .btn { flex: 1; padding-inline: 6px; min-width: 0; justify-content: center; }
+.rd-pictures [data-reference] { white-space: normal; justify-content: center; }
+.rd-turn select { min-height: var(--ctl); max-width: 35%; border: 1px solid var(--ctl-line); background: var(--cream); color: var(--ink); font: inherit; text-align: center; }
+@media (max-width: 380px) {
+  .rd-turn .btn, .rd-turn select { font-size: var(--fs-help); }
+}
 .rd-row.is-now .rd-proof { width: 100%; margin-top: 18px; padding: 10px; transform: rotate(-.2deg); }
 .rd-screen { width: 260px; max-width: 100%; margin: 8px 0; padding: 8px; background: #fff; box-shadow: var(--sh); }
 .rd-screen video { display: block; width: 100%; aspect-ratio: 9 / 16; background: var(--well); }

@@ -2,6 +2,12 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 /* a modal <dialog> centres itself with margin auto: the reset above removed that margin, which left every dialog in the top left corner */
 dialog { margin: auto; }
+.review-dialog { width: min(680px, 94vw); max-height: 92dvh; padding: clamp(12px, 3vw, 24px); border: 1px solid var(--ink); border-radius: var(--r-ctl); background: var(--card); color: var(--ink); box-shadow: var(--sh); overscroll-behavior: contain; }
+.review-dialog[open] { display: flex; flex-direction: column; gap: 10px; }
+.review-dialog::backdrop { background: rgb(25 21 15 / 56%); }
+.review-dialog header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.review-dialog h2 { font-size: clamp(18px, 4vw, 24px); font-weight: 900; }
+.review-dialog .review-help { color: var(--muted); font-size: var(--fs-help); }
 html { background: var(--desk); }
 body {
   font-family: Inter, 'Segoe UI', sans-serif; color: var(--ink); font-size: var(--fs-body); line-height: 1.45; -webkit-font-smoothing: antialiased; min-height: 100vh; caret-color: var(--accent);

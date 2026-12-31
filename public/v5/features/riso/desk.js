@@ -11,6 +11,7 @@ import { askModel } from './voice.ask.js';
 import { takesModel } from './takes.view.js';
 import { createRisoActions } from './riso.actions.js';
 import { createDeskReader, plainError } from './riso.data.js';
+import { enablePictures, reviewPictures } from './pictures.js';
 
 const POLL = 4000;
 const POLL_VOICE = 10_000; // a Kaggle run takes many minutes
@@ -48,6 +49,10 @@ export async function mountDesk(view, { id, calls, switched, laptop }) {
   const $ = (sel) => view.querySelector(sel);
   const slips = createRedraw($('[data-slips]'), document);
   const sheet = $('[data-sheet]');
+  let viewer = null;
+  sheet.addEventListener('load', (ev) => {
+    if (ev.target.matches('.rd-proof img')) enablePictures(ev.target);
+  }, { capture: true, signal: stop.signal });
   let rows = null; // key -> { li, draw }
 
   function slotsFor(keys) {
@@ -79,10 +84,11 @@ export async function mountDesk(view, { id, calls, switched, laptop }) {
       const opened = [...slot.li.querySelectorAll('details[open]')].map((d) => d.dataset.fold);
       if (slot.draw(String(rowView(row, ctx)))) for (const d of slot.li.querySelectorAll('details')) d.open = opened.includes(d.dataset.fold);
     }
+    if (viewer && !viewer.button.isConnected) { viewer.close(); viewer = null; }
     const note = $('[data-note]');
     const wantsNote = laptop && Boolean(facts.pictures || facts.guess);
     if (wantsNote && !note.firstElementChild) note.innerHTML = String(noteView());
-    else if (!wantsNote && note.firstElementChild) note.innerHTML = '';
+    else if (!wantsNote && note.firstElementChild && !$('#rd-note')?.value) note.innerHTML = '';
     const said = `${R.rows[next.key]}. ${next.sentence}`;
     if ($('[data-live]').textContent !== said) $('[data-live]').textContent = said;
     view.removeAttribute('aria-busy');
@@ -137,20 +143,26 @@ export async function mountDesk(view, { id, calls, switched, laptop }) {
   async function saveNote(button) {
     const box = $('#rd-note');
     const said = $('[data-note-said]');
-    const text = box.value.trim();
+    const before = box.value;
+    const text = before.trim();
     if (!text) { said.textContent = R.note.empty; return; }
     button.disabled = true;
     try {
       await calls.note(id, text);
-      box.value = '';
-      said.textContent = R.note.saved;
+      if (box.value === before) box.value = '';
+      said.textContent = box.value ? R.picturesReview.unsaved : R.note.saved;
     } catch (err) {
       said.textContent = plainError(err);
     }
     button.disabled = false;
   }
 
+  view.addEventListener('input', (ev) => {
+    if (ev.target.id === 'rd-note') $('[data-note-said]').textContent = '';
+  }, { signal: stop.signal });
   view.addEventListener('click', (ev) => {
+    const browse = ev.target.closest('[data-browse]');
+    if (browse) { viewer = reviewPictures(browse, $('#rd-note'), stop.signal); return; }
     const el = ev.target.closest('[data-act]');
     if (!el || el.disabled) return;
     if (el.dataset.act === 'retry') { load(); return; }

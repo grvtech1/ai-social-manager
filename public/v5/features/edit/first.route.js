@@ -6,6 +6,7 @@ import { createHear } from './first.hear.js';
 import { answerOf, heardLines } from './first.hear.model.js';
 import { lineTime, clockText, lengthSaid } from './clock.model.js';
 import { createOffer } from './first.offer.js';
+import { compareCuts } from './compare.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { doneText, everythingButton, offerView, slipView, shortOfferView } from './first.view.js';
 
@@ -21,6 +22,7 @@ const AROUND = 1.5; // s of the sentences round another telling
 export function createFirst({ state, rate, into, select, send, undo, draw, drawText, closeMore, showAll, find, player, heard, make, keepInOrder, openSentence, signal }) {
   let done = null; // what the last answer did { kind, cut, kept, rev }: shown while one Undo takes exactly that back
   let busy = false;
+  let comparison = null;
   let confirm = false; // the question of "Start from everything I said" is open
   let lost = 0;
   let going = null; // the plan with the short version he pressed, until the server's own is there
@@ -50,6 +52,10 @@ export function createFirst({ state, rate, into, select, send, undo, draw, drawT
   const offer = createOffer({ make, state, draw: () => drawSlip(), signal });
   function drawSlip() {
     const m = model();
+    if (comparison && (comparison.doc !== state().doc || comparison.plan !== read.plan || state().s?.draft.stale)) {
+      comparison.close();
+      comparison = null;
+    }
     const old = offer.now();
     const opts = { done: lastDone(), busy, confirm, lost, hear: hearing(), hearing: hear.slip(), ask: old?.short ? { ai: old.ai, ...offer.state() } : null, locked: state().s?.draft.stale ? STRINGS.edit.resetFirst : '' };
     into('#e-first', m ? slipView(m, opts) : opts.ask ? shortOfferView(opts.ask) : old ? offerView(old, offer.state()) : '');
@@ -148,6 +154,13 @@ export function createFirst({ state, rate, into, select, send, undo, draw, drawT
     return asked(versionCommands(versions), { version: which, n: versions.ids.length });
   }
   const PRESSES = {
+    compare: () => {
+      const m = model();
+      if (!m?.versions?.open || state().s.draft.stale || hear.on()) return;
+      const { doc } = state();
+      const plan = read.plan;
+      comparison = { doc, plan, close: compareCuts(doc, plan, m, signal, PRESSES.see) };
+    },
     version: choose,
     make: (how) => offer.press(how === 'ai'),
     hear: (kind) => {

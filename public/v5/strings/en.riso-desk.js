@@ -56,6 +56,13 @@ export const RISO = Object.freeze({
   guessFailed: 'The first drawings were not made. {why}',
   guessAgain: 'Draw them again',
   guessAlt: 'One drawing for each line of the script, with a guessed timing',
+  picturesReview: Object.freeze({
+    title: 'Review pictures', close: 'Close', prev: 'Previous', next: 'Next',
+    select: 'Go to picture', position: '{n} of {count}', picture: 'Picture {n} of {count}',
+    note: 'Add picture number to note', prefix: 'Picture {n} · ',
+    full: 'Your note is full. Shorten it before adding a picture number.',
+    unsaved: 'Earlier note saved. Your latest changes still need saving.',
+  }),
 
   voiceReady: '{n} lines will be read in your voice. Before it starts you see what it uses and what leaves this laptop.',
   voiceButton: 'Make the voice',

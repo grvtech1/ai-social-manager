@@ -11,6 +11,11 @@ export const FIRST = Object.freeze({
   nothing: 'I found nothing to change.',
   // the two versions of one recording
   versions: 'Two versions of your recording',
+  compare: Object.freeze({
+    title: 'Compare cuts', close: 'Close', help: 'Select a line to find it in your edit.',
+    all: 'All lines', short: 'Read Short', removed: 'Left out',
+    kept: 'In both', out: 'Full only', once: 'Said only once', check: 'Check this line', end: 'Short ends here',
+  }),
   version: Object.freeze({ short: 'Short', full: 'Full' }),
   versionIn: '{n} of {of} lines.',
   versionLess: 'The short one leaves out {n} more.',

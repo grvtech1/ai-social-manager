@@ -31,14 +31,14 @@ const INK = ['0xFF5FA8', '0x3B63FF', '0x12688F', '0xF7DF2E', '0xC9186A', '0x7FE0
 /** A made-up sheet of six drawings in two inks. */
 async function drawnSheet(file) {
   const boxes = INK.map((ink, i) => {
-    const x = 20 + (i % 3) * 300;
-    const y = 20 + Math.floor(i / 3) * 480;
+    const x = 40 + i * 366;
+    const y = 90;
     return [`drawbox=x=${x}:y=${y}:w=280:h=460:color=0xFBF6E8:t=fill`, `drawbox=x=${x + 70}:y=${y + 260}:w=140:h=130:color=${ink}:t=fill`,
       `drawbox=x=${x + 125}:y=${y + 110}:w=30:h=160:color=0x2E6B4A:t=fill`, `drawbox=x=${x + 60}:y=${y + 130}:w=80:h=44:color=${INK[(i + 2) % 6]}:t=fill`,
       `drawbox=x=${x + 150}:y=${y + 90}:w=90:h=50:color=${INK[(i + 1) % 6]}:t=fill`, `drawbox=x=${x + 30}:y=${y + 410}:w=220:h=12:color=0x16140F:t=fill`].join(',');
   }).join(',');
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  await ffmpeg(['-y', '-f', 'lavfi', '-i', 'color=c=0xE4DAC2:s=920x980', '-vf', boxes, '-frames:v', '1', '-q:v', '4', file]);
+  await ffmpeg(['-y', '-f', 'lavfi', '-i', 'color=c=0xE4DAC2:s=2190x640', '-vf', boxes, '-frames:v', '1', '-q:v', '4', file]);
 }
 
 async function drawnVideo(file) {
@@ -84,7 +84,7 @@ async function prepare(db) {
   publishDraft(dirs.reels, writeDraft(dirs.reels, { slug, contentId: made.item.id, versionId: made.version.id, series: 'From your scripts', number: 1, title: made.item.title }, { lines: LINES, units }), slug);
   const episode = insertEpisode(db, { reelRel: slug, series: 'From your scripts', number: 1, title: made.item.title, manifestSha: 'from-content' });
   reel = { episodeId: episode.id, contentId: made.item.id, dir: path.join(dirs.reels, slug) };
-  reel.guess = step(db, 'stills', 'done', { estimated: true, contentId: made.item.id, versionId: made.version.id });
+  reel.guess = step(db, 'stills', 'done', { estimated: true, count: 6, contentId: made.item.id, versionId: made.version.id });
   await drawnSheet(path.join(reel.dir, 'app', 'stills', reel.guess, 'sheet.jpg'));
   const other = video('Subah ki chai se pehle paani');
   return { contentId: made.item.id, otherId: other.item.id };
@@ -129,6 +129,7 @@ test('the paper reel desk: from the script to Check, by his own presses only', {
     await page.guards(390);
   };
   const api = await intercept(page, '*/api/*', (req) => {
+    if (req.method === 'POST' && req.url.endsWith('/note')) return 'hold';
     if (req.url.endsWith('/api/riso/voice/accounts')) return okJson({ accounts: [{ owner: 'demo-maker', slot: 1 }, { owner: 'demo-friend', slot: 2 }], runsInUse: 0, maxRuns: 2, slotsAvailable: true });
     if (req.url.endsWith('/api/cloud/accounts')) return okJson({ budgetMinutes: 1800, accounts: [{ slot: 1, owner: 'demo-maker', minutes: 212 }], others: [] });
     if (req.method === 'POST' && req.url.endsWith('/voice')) return okJson({ runId: 'rvr_new', stepId: 'rs_new' });
@@ -143,6 +144,48 @@ test('the paper reel desk: from the script to Check, by his own presses only', {
   await inSight(page);
   await page.guards(1440);
   await shot('desk-voice-1440');
+  await page.wait('!!document.querySelector("[data-browse]:not([hidden])")');
+  await click(page, '[data-browse]');
+  const pixel = () => page.evalJs('[...document.querySelector(".rd-pictures canvas").getContext("2d").getImageData(180,400,1,1).data]');
+  const pink = await pixel();
+  assert.ok(pink[0] > 220 && pink[1] < 140);
+  await click(page, '[data-next]');
+  const blue = await pixel();
+  assert.ok(blue[0] < 100 && blue[2] > 220);
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+  assert.equal(await page.evalJs('document.querySelector(".rd-turn select").value'), '2');
+  await page.size(390);
+  await page.wait('innerWidth === 390');
+  assert.equal(await page.evalJs('document.querySelector(".rd-pictures").scrollWidth <= document.querySelector(".rd-pictures").clientWidth'), true);
+  await shot('pictures-review-390');
+  await page.evalJs('document.querySelector("#rd-note").value = "Old note"');
+  await click(page, '[data-reference]');
+  assert.equal(await page.evalJs('document.activeElement.value'), 'Old note\nPicture 3 · ');
+  assert.deepEqual(page.writes(), []);
+  await page.guards(390);
+  await answer(page, '[data-act="note"]');
+  await page.wait('document.querySelector("[data-act=note]").disabled || document.querySelector("[data-note-said]").textContent');
+  assert.equal(await textOf(page, '[data-note-said]'), '');
+  assert.deepEqual(posted(page, '/note').map(bodyOf), [{ text: 'Old note\nPicture 3 ·' }]);
+  await page.evalJs('document.querySelector("#rd-note").value = "My next thought"');
+  assert.equal(api.held.length, 1);
+  await api.release(okJson({}));
+  await page.wait('!document.querySelector("[data-act=note]").disabled');
+  assert.equal(await page.evalJs('document.querySelector("#rd-note").value'), 'My next thought');
+  assert.match(await textOf(page, '[data-note-said]'), /still need saving/);
+  await page.size(320);
+  await click(page, '[data-browse]');
+  const beyond = await page.evalJs(`[...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > 320.5).slice(0, 12).map(e => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().right))`);
+  await shot('pictures-review-320');
+  assert.deepEqual(beyond, []);
+  await page.guards(320);
+  assert.ok(await page.evalJs('document.querySelector(".rd-pictures").scrollWidth <= document.querySelector(".rd-pictures").clientWidth'));
+  await page.evalJs('const pick = document.querySelector(".rd-turn select"); pick.value = "5"; pick.dispatchEvent(new Event("change"))');
+  assert.ok(await page.evalJs('document.querySelector("[data-next]").disabled'));
+  await page.key('Escape', 'Escape', 27);
+  await page.wait('!document.querySelector(".rd-pictures")');
+  assert.equal(await page.evalJs('document.activeElement.dataset.browse'), '6');
+  await page.size(1440);
 
   // What a Kaggle run uses is said before anything starts; "Not now" starts nothing.
   await click(page, '[data-act="voice-ask"]');
@@ -200,7 +243,7 @@ test('the paper reel desk: from the script to Check, by his own presses only', {
     reel.timing = db.get("SELECT id FROM riso_steps WHERE kind = 'timeline'").id;
     db.run("UPDATE jobs SET status = 'succeeded' WHERE type = 'riso.timeline'");
     updateStep(db, reel.timing, { status: 'done', resultJson: { voiceDir: 'vo_v2', readcheck: { ok: 6, total: 6 } } });
-    reel.stills = step(db, 'stills', 'done', { voiceDir: 'vo_v2' }, { parentId: reel.timing });
+    reel.stills = step(db, 'stills', 'done', { voiceDir: 'vo_v2', count: 6 }, { parentId: reel.timing });
   });
   await drawnSheet(path.join(reel.dir, 'app', 'stills', reel.stills, 'sheet.jpg'));
   await desk();
@@ -208,6 +251,12 @@ test('the paper reel desk: from the script to Check, by his own presses only', {
   await inSight(page);
   await page.guards(1440);
   await shot('desk-pictures-1440');
+  const earlier = page.writes().length;
+  await click(page, '[data-browse]');
+  assert.match(await textOf(page, '.rd-pictures'), /timing of your voice/);
+  await shot('pictures-review-1440');
+  await click(page, '[data-dismiss]');
+  assert.equal(page.writes().length, earlier);
   await click(page, '[data-act="pictures-ok"]');
   await page.wait(`!!${now('video')}`);
 
