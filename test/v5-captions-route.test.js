@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { STRINGS, fmt } from '../public/v5/strings/en.js';
 import { CD } from '../public/v5/strings/en.captions.js';
+import { CS } from '../public/v5/strings/en.capsound.js';
 
 const E = STRINGS.edit;
 const ID = 'cnt_1';
@@ -43,7 +44,7 @@ function server(what = {}) {
       if (path === AT) return detail();
       if (path === `${AT}/editor`) return editor();
       if (path === '/api/settings') return { settings: what.settings ?? settings };
-      if (path === `${AT}/editor/caption-still`) return still;
+      if (path === `${AT}/editor/caption-still`) return what.still ?? still;
       if (path === `${AT}/preview`) return { allowed: true, preview: null, job: null };
       return [];
     }
@@ -243,4 +244,14 @@ test('a draft of an older version that does hold changes is never thrown away by
   assert.deepEqual(p.writes(), []);
   await p.click({ cs: 'old:yes' });
   assert.deepEqual(p.writes(), ['/editor/reset']);
+});
+
+test('a moving look with no room beside his face: the screen says so, with what the server answered', async (t) => {
+  const paper = { production: { ...settings.production, captions: { ...settings.production.captions, highlightStyle: 'paper' } }, publishing: settings.publishing };
+  const crowded = await open(t, { settings: paper, still: { ...still, crowded: ['paper'] } });
+  assert.ok(crowded.slot('captions').includes(CS.roomKeeps), 'it is said');
+  assert.doesNotMatch(crowded.slot('still'), /<path d="M/, 'and the still has no strip');
+  const roomy = await open(t, { settings: paper, still: { ...still, crowded: [] } });
+  assert.ok(!roomy.slot('captions').includes(CS.roomKeeps));
+  assert.match(roomy.slot('still'), /<path d="M/);
 });

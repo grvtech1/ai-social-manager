@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { leaveGuard } from '../public/v2/core/leave-guard.js';
+import { CS } from '../public/v5/strings/en.capsound.js';
 import { TAKE_ID, fakeVideo, open, place, WORDS } from './v5-edit-route-kit.js';
 
 const commands = (p) => p.writes.filter((w) => w.path.endsWith('/command')).map((w) => w.body.command);
@@ -272,4 +273,15 @@ test('a caption list made by hand: the panel offers the voice\'s captions again,
   assert.equal(p.truth().editSettings.captions.cues, undefined);
   assert.equal(p.text('#e-capsay'), '', 'now they stand on the player: nothing to say');
   assert.match(p.shown('#e-cs'), /data-cap="bold"/);
+});
+
+test('a moving look with no room beside his face: the Captions panel of the edit says so', async (t) => {
+  const said = async (faceBottom) => {
+    const p = await open(t, { editorExtra: { captionFace: { safeBottom: 470, faceTop: 300, faceBottom } }, commands: {} });
+    await p.click({ cs: 'open:captions' });
+    await p.click({ cap: 'paper' });
+    return p.shown('#e-cs').includes(CS.roomKeeps);
+  };
+  assert.equal(await said(900), false);
+  assert.equal(await said(1330), true); // under 1330 there is room for one line of strips no more, and still for the plain one
 });
