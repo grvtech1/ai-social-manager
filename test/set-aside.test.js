@@ -26,6 +26,7 @@ const rowOf = (db, id) => db.get('SELECT * FROM content_items WHERE id = ?', id)
 const listed = (db) => db.all("SELECT * FROM content_items WHERE state != 'cancelled'");
 const of = (db, id) => asideOf(db, listed(db), NOW).get(id);
 const at = (db, id) => of(db, id)?.at ?? null;
+const readRow = (db) => JSON.parse(db.get("SELECT value_json FROM settings WHERE key = 'set_aside'").value_json);
 const file = (db, contentId, kind, at = nowIso()) => db.run("INSERT INTO assets (id, kind, path, origin, usage_rights, content_id, created_at) VALUES (?, ?, 'x', 'user_upload', 'owned', ?, ?)", newId('ast'), kind, contentId, at);
 const job = (db, contentId, status) => db.run("INSERT INTO jobs (id, type, status, payload_json, run_after, created_at, updated_at) VALUES (?, 'content.render', ?, ?, ?, ?, ?)", newId('job'), status, JSON.stringify({ contentId }), nowIso(), nowIso(), nowIso());
 
@@ -111,6 +112,43 @@ test('a cloud run counts as busy, and a plan date his page did not show refuses 
   assert.throws(() => setAside(db, [dated]), (e) => e.code === 'conflict', 'an old tab: it showed no date');
   setAside(db, [dated], { [dated]: '2027-01-09' });
   assert.ok(at(db, dated));
+  db.run("INSERT INTO cloud_batches (id, provider, status, content_ids_json, created_at, updated_at) VALUES ('b2', 'kaggle', 'failed', ?, ?, ?)", JSON.stringify([dated]), LATER, LATER);
+  assert.equal(at(db, dated), null, 'a cloud run that failed is something that happened too');
+});
+
+test("the app's own re-check never ends a mark, also while it runs; work that only runs shows the piece and keeps the mark until it ends", () => {
+  const db = freshDb('aside-recheck');
+  const [seen, working] = [piece(db), piece(db)];
+  setAside(db, [seen, working]);
+  db.run("INSERT INTO jobs (id, type, payload_json, status, idempotency_key, run_after, created_at, updated_at) VALUES ('q1', 'content.qc', ?, 'queued', 'qc:looked:a', ?, ?, ?)", JSON.stringify({ contentId: seen }), LATER, LATER, LATER);
+  db.run("INSERT INTO jobs (id, type, payload_json, status, idempotency_key, run_after, created_at, updated_at) VALUES ('q2', 'content.qc', ?, 'running', 'k2', ?, ?, ?)", JSON.stringify({ contentId: working }), LATER, LATER, LATER);
+  assert.ok(at(db, seen), 'opening a page is not work');
+  assert.equal(at(db, working), null, 'he sees what the app works on');
+  assert.ok(readRow(db)[working], 'but nothing is taken away for a job that may leave no trace');
+  db.run("UPDATE jobs SET status = 'succeeded' WHERE id = 'q2'");
+  assert.equal(at(db, working), null);
+  assert.equal(readRow(db)[working], undefined, 'it ended: the mark is gone for good');
+});
+
+test('a database that cannot be written (a full disk, a copy) still shows the list', () => {
+  const db = freshDb('aside-readonly');
+  const id = piece(db);
+  setAside(db, [id]);
+  db.run("UPDATE content_items SET state = 'approved' WHERE id = ?", id);
+  db.run('PRAGMA query_only = 1');
+  assert.equal(at(db, id), null);
+  db.run('PRAGMA query_only = 0');
+});
+
+test('"Set aside old ones" refuses all when one of them was worked on since the list was shown', () => {
+  const db = freshDb('aside-stale');
+  const [old, edited] = [piece(db), piece(db)];
+  file(db, edited, 'take_video', nowIso());
+  assert.throws(() => setAside(db, [old, edited], {}, { onlyOld: true }), (e) => e.code === 'conflict');
+  assert.equal(at(db, old), null);
+  setAside(db, [old], {}, { onlyOld: true });
+  setAside(db, [edited]);
+  assert.ok(at(db, old) && at(db, edited), 'one by one he may set aside what he likes');
 });
 
 test('refused, all or none: a running job, a posted or a published piece, an unknown id, an empty list', () => {

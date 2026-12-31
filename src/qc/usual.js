@@ -29,18 +29,20 @@ export const FOLDABLE = Object.freeze([
 const stillOf = (detail) => Object.fromEntries(Object.entries({ longest: /longest static stretch ([\d.]+) s/, first: /first new visual at ([\d.]+) s/ })
   .map(([key, re]) => [key, Number(re.exec(String(detail ?? ''))?.[1] ?? 0)]));
 const NOTHING_STILL = Object.freeze({ longest: 0, first: 0 });
+/** Every part of the finding is one of those two (the brackets list where): one in other words would be read as 0. */
+const knownStill = (detail) => String(detail ?? '').replace(/\([^)]*\)/g, '').split(';').every((part) => /^\s*(longest static stretch|first new visual at) [\d.]+ s/.test(part));
 
 /**
  * For the ids above that can be a habit today and a fault tomorrow: does this finding, this time, stay a habit?
  * (audio.loudness never folds: it warns only 2.5 LU or more from -14, five times what the finaliser leaves.)
  */
 const STILL_A_HABIT = Object.freeze({
-  // One row for many numbers: never when black frames or a frozen stretch are among the misses, or it does not say.
-  'quality.numbers': (c) => Boolean(c.metrics) && c.metrics['video.black_frames'] !== 'warn' && c.metrics['motion.still_run'] !== 'warn',
+  // One row for many numbers: only when black frames and a frozen stretch were looked for and not found.
+  'quality.numbers': (c) => Boolean(c.metrics) && c.metrics['video.black_frames'] === 'pass' && c.metrics['motion.still_run'] === 'pass',
   // No longer still, and no later first new picture, than in the videos he last approved.
   'critic.static_stretch': (c, usual) => {
     const now = stillOf(c.detail);
-    return (now.longest > 0 || now.first > 0) && now.longest <= usual.longest && now.first <= usual.first;
+    return knownStill(c.detail) && now.longest <= usual.longest && now.first <= usual.first;
   },
   // Cross-fades are how the videos are made; an empty frame after a cut is a fault.
   'critic.transitions': (c) => !/empty frame/i.test(String(c.detail ?? '')),

@@ -82,7 +82,7 @@ export async function mount(view, route) {
     announce(ui.said);
     went.some(focusOn);
   }
-  const setAside = (ids) => move('/api/set-aside', { ids, planned: shownPlans(page, ids) }, ASIDE.done, focusAfter(page, ids.length === 1 ? ids[0] : null));
+  const setAside = (ids, old = false) => move('/api/set-aside', { ids, planned: shownPlans(page, ids), old }, ASIDE.done, focusAfter(page, ids.length === 1 ? ids[0] : null));
 
   /** "Try again" on a row whose script was not written: the same request the Script screen sends. */
   async function writeAgain(id) {
@@ -96,7 +96,7 @@ export async function mount(view, route) {
       ui = Object.freeze({ ...ui, said: fmt(ASIDE.failed, { why: String(err?.message ?? err) }) });
     } finally {
       sending = false;
-      if (!gone) drawPage();
+      if (!gone) { drawPage(); announce(ui.said); }
     }
   }
 
@@ -115,7 +115,7 @@ export async function mount(view, route) {
     if (target.closest('[data-aside-no]')) { const kept = ui.asking; setUi({ asking: '' }); return focusOn(`aside-${kept}`); }
     if (target.closest('[data-old]')) { setUi({ listing: true, said: '' }); return focusOn('old-no'); }
     if (target.closest('[data-old-no]')) { setUi({ listing: false }); return focusOn('old'); }
-    if (target.closest('[data-old-yes]')) return setAside(page.old.map((r) => r.id));
+    if (target.closest('[data-old-yes]')) return setAside(page.old.map((r) => r.id), true);
     const back = target.closest('[data-bring]')?.dataset.bring;
     return back ? move('/api/bring-back', { ids: [back] }, ASIDE.returned, focusAfter(page, back, true)) : undefined;
   }

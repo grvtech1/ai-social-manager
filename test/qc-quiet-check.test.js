@@ -187,6 +187,7 @@ test('quality numbers fold only when what missed is a habit: never black frames 
   assert.equal(foldsOne(numbers(['motion.mean', 'video.black_frames'])), false, '12 s of black is not a small note');
   assert.equal(foldsOne(numbers(['motion.still_run'])), false, 'nor a 40 s freeze');
   assert.equal(foldsOne(warn('quality.numbers')), false, 'a report that does not say what missed');
+  assert.equal(foldsOne(warn('quality.numbers', { metrics: { 'motion.mean': 'warn', 'video.black_frames': 'skipped', 'motion.still_run': 'pass' } })), false, 'a picture nobody measured is not fine');
 });
 
 test('loudness is always shown: it warns only 2.5 LU or more from -14, five times what the finaliser leaves', () => {
@@ -202,6 +203,8 @@ test('a still picture folds only when it is no longer than in the videos he last
   assert.equal(foldsOne(stretch('17.12', '12.00'), usual), false, 'a later first new picture');
   assert.equal(foldsOne(stretch('5.00')), false, 'nothing to compare with');
   assert.equal(foldsOne(warn('critic.static_stretch', { detail: 'something else' }), usual), false);
+  assert.equal(foldsOne(warn('critic.static_stretch', { detail: 'nothing moves for 60.00 s (0.00 s to 60.00 s; 70.00 s to 75.00 s); first new visual at 5.00 s.' }), usual), false, 'one part in new words: not read as zero');
+  assert.equal(foldsOne(warn('critic.static_stretch', { detail: 'longest static stretch 17.00 s (0.00 s to 17.00 s; 20.00 s to 26.00 s; 30.00 s to 35.00 s); first new visual at 5.00 s.' }), usual), true, 'the three longest are named in brackets');
 
   const db = freshDb('usual-still');
   db.run('PRAGMA foreign_keys = OFF');
