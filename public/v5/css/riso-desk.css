@@ -95,8 +95,7 @@
 /* A picture's baseline is its foot: without this the words of a finished row sink to the bottom of its drawing. */
 .rd-row.is-done .rd-proof, .rd-row.is-done .rd-screen { align-self: flex-start; }
 @media (min-width: 641px) and (max-height: 760px) { /* the finished steps stand low, so the button of the next one stays in the window */
-  .rd-sheet-wrap { margin-top: 16px; }
-  .rd-row.is-done { padding: 5px 0; }
+  .rd-row.is-done { padding: 2px 0; }
   .rd-row.is-done .rd-proof { width: 64px; margin: 2px 0; padding: 3px; }
   .rd-row.is-now { padding-top: 18px; }
 }
