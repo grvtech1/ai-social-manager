@@ -392,7 +392,7 @@ test('steps 1 to 5: note, list, brief, the video comes back, Fixed or Still ther
   await page.evalJs("navigator.clipboard.writeText = async (s) => { window.__copied = s; }");
   await click(page, '[data-vn-copy]');
   await page.wait("!!document.querySelector('.vn-brief')");
-  assert.match(await page.evalJs('window.__copied'), /This video is already posted\. The repaired one is a new video: import it without a contentId\.$/);
+  assert.match(await page.evalJs('window.__copied'), /This video is already on a platform\. The repaired one is a new video: import it without a contentId\.$/);
   await click(page, '[data-vn-older] li:nth-child(1) [data-vn-fixed]');
   await page.wait("document.querySelectorAll('[data-vn-older] li').length === 1");
   assert.equal(open().length, 2);
