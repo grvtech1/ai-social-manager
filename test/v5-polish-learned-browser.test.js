@@ -116,7 +116,7 @@ test('What the app learned: a question pressed, kept and stopped; the folded par
   await press('[data-act="ask"][data-id="opening"]');
   await page.wait('!!document.querySelector(".ask-slip")');
   assert.match(await textOf(page, '.ask-slip'), /Swiped away in the first 3 seconds/);
-  assert.match(await textOf(page, '.ask-slip'), /Stayed to watch, on average/);
+  assert.match(await textOf(page, '.ask-slip'), /Stayed to watch, typical video/);
   assert.match(await textOf(page, '.ask-slip'), /First line asks a question/);
   assert.equal(await page.evalJs('document.activeElement.dataset.id'), 'opening', 'the focus stays on the question');
   await press('[data-act="ask"][data-id="length"]');

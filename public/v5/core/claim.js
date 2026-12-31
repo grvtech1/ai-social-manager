@@ -103,7 +103,7 @@ export function claim(a, b, { lower = false, decimals = 0, floor = null } = {}) 
     const positive = (leader === 1) !== lower;
     const oneSide = positive ? interval.low > 0 : interval.high < 0;
     if ((leader === 1 ? support : 1 - support) < SUPPORT || !oneSide) return 'unclear';
-    const [mine, other] = [medians[leader], medians[1 - leader]].map((m) => Math.round(m * 10 ** decimals));
+    const [mine, other] = [medians[leader], medians[1 - leader]].map((m) => (decimals === 1 ? m.toFixed(1) : Math.round(m * 10 ** decimals))).map(Number); // as the screens print it
     return (lower ? mine < other : mine > other) ? null : 'rounds';
   })();
   return { medians, interval, support, leader: reason ? null : leader, reason };

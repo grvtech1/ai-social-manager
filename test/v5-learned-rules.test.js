@@ -54,6 +54,12 @@ test('turning a rule on sends back the mark of what the screen showed', async ()
   assert.deepEqual(sent, [['POST', '/api/learning/rules/cuts.clean/confirm', { seen: 'abc123' }]]);
 });
 
+test('a suggestion the app took back says so, right under its sentence', () => {
+  const m = rulesModel({ rules: [rule('presenter.ai_more', 'expired', { withdrawn: true }), rule('hook.short', 'expired')] }, { now: NOW });
+  assert.deepEqual(m.expired.map((r) => r.gone), ['Your numbers no longer show this.', '']);
+  assert.match(String(rulesView(m)), /as many people[^<]*<\/h3><p class="learn-note">Your numbers no longer show this\./);
+});
+
 test('the diary is grouped by week, newest first, with proved and too early stamped', () => {
   const rows = [
     { title: 'Old', pattern: 'p', status: 'refuted', updated_at: '2026-05-05T10:00:00' },

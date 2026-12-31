@@ -26,14 +26,15 @@ export const revisionOf = (r) => sha256(`${r.status}|${r.evidence_json}`).slice(
 
 const view = (r) => {
   const def = ruleDef(r.key);
-  return { key: r.key, status: r.status, kind: def?.kind ?? null, text: def?.text ?? '(no longer in the list)', evidence: parseJson(r.evidence_json, []), history: parseJson(r.history_json, []), value: parseJson(r.value_json, null), createdAt: r.created_at, updatedAt: r.updated_at, expiresAt: r.expires_at, rev: revisionOf(r) };
+  return { key: r.key, status: r.status, kind: def?.kind ?? null, text: def?.text ?? '(no longer in the list)', evidence: parseJson(r.evidence_json, []), history: parseJson(r.history_json, []), value: parseJson(r.value_json, null), createdAt: r.created_at, updatedAt: r.updated_at, expiresAt: r.expires_at, rev: revisionOf(r),
+    withdrawn: r.status === 'expired' && parseJson(r.history_json, []).at(-1)?.why === WITHDRAWN }; // taken back by the app itself
 };
 const get = (db, key) => db.get('SELECT * FROM learned_rules WHERE key = ?', key);
 
 /** The row as it stands, with whether the app itself took the suggestion back; null when there is none. */
 export function ruleRow(db, key) {
   const r = get(db, key);
-  return r ? { ...view(r), withdrawn: r.status === 'expired' && parseJson(r.history_json, []).at(-1)?.why === WITHDRAWN } : null;
+  return r ? view(r) : null;
 }
 
 function setStatus(db, key, status, { by, why, value } = {}) {

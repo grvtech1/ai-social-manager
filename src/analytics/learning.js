@@ -312,7 +312,8 @@ function watchedLine({ most, first, second }) {
 const TOO_EARLY_SERIES = `Too early to tell which series holds people better. It takes ${CLAIM_PER_SIDE} videos in each of two series on one platform, and a clear difference between them.`;
 
 // What a report saved before this rule claimed: from three posts a side, or "likely better" from four or five.
-const OLD_CLAIMS = [/^- (Experiment|Your test) "/, /people watched the (most|least) of/, /^\d\. Make one more .* video next week and look again/];
+const OLD_CLAIMS = [/^- (Experiment|Your test) "/, /people watched the (most|least) of/, /kept people watching/, /^- Highest median avg/, /^- Lowest: /,
+  /^\d\. Make one more .* and (look again|re-check)/];
 const OLD_NOTE = '- This is an older report: what it said was better is left out, because the app now asks for more proof.';
 
 /** A saved weekly report as it may be read today. The stored row is not changed. */
@@ -326,7 +327,7 @@ export function shownReport(row) {
 }
 
 /** The saved recommendations, without the ones an older weekly report made from too little. */
-export const shownRecommendations = (rows) => rows.filter((r) => !(r.kind === 'weekly' && /^Make one more .* and look again/.test(r.body) && parseJson(r.evidence_json, {})?.method !== CLAIM_METHOD));
+export const shownRecommendations = (rows) => rows.filter((r) => !(r.kind === 'weekly' && /^Make one more .* and (look again|re-check)/.test(r.body) && parseJson(r.evidence_json, {})?.method !== CLAIM_METHOD));
 
 export function weeklyReport(db, settings, now = new Date()) {
   const tz = settings.publishing.timezone;

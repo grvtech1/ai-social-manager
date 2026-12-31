@@ -246,6 +246,7 @@ export const LEARN = Object.freeze({
       app: 'Suggested by the app.',
     }),
     since: 'Changed {age}.',
+    gone: 'Your numbers no longer show this.',
     tag: Object.freeze({
       story: 'a part of the story is missing', pace_down: 'too fast', pace_up: 'too slow', pace_unsure: 'the speed feels off', cut_style: 'the joins between pictures',
       edge: 'a line round the cut-out', blank_band: 'an empty band on a card', literal: 'a picture that does not show what is said', audio_missing: 'no voice or sound',

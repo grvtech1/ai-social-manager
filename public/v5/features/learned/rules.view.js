@@ -20,7 +20,7 @@ const BUTTONS = Object.freeze({
 
 /** One rule: the sentence, under it one line (what it rests on and what it changes), its buttons beside it. */
 const rule = (r) => html`<li class="learn-rule">
-  <div><h3>${r.text}</h3><p class="learn-note">${r.status === 'confirmed' ? '' : r.from} ${r.effect} ${r.since}</p></div>
+  <div><h3>${r.text}</h3><p class="learn-note">${r.gone} ${r.status === 'confirmed' ? '' : r.from} ${r.effect} ${r.since}</p></div>
   <div class="learn-acts">${BUTTONS[r.status](r.key, r.rev)}</div></li>`;
 
 const list = (items) => html`<ul class="learn-rules">${items.map(rule)}</ul>`;

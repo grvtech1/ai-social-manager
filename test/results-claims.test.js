@@ -11,6 +11,7 @@ import { triesModel } from '../public/v5/features/learned/tries.model.js';
 import { nextStep } from '../public/v5/features/results/next.model.js';
 import { groupsModel } from '../public/v5/features/results/groups.model.js';
 import { STRINGS } from '../public/v2/strings/en.js';
+import { claim } from '../public/v5/core/claim.js';
 
 const asks = () => face({ scenes: [{ id: 'hook', narration: 'Is your phone slow?' }] });
 const tells = () => voice({ scenes: [{ id: 'hook', narration: 'Here is the fix.' }] });
@@ -304,12 +305,16 @@ test('a report saved by the older method does not repeat its claims', async () =
   const body = ['# Weekly report', '', '## What appears to be working',
     '- On Instagram, people watched the most of Alpha: 70% of the video on average, 3 posts, after 3 days.',
     '- Your test "Old test" on Instagram: "A" is likely better on skip_rate: 99% likely.',
-    '- 6 posts have numbers so far.', '', '## Three recommended actions',
-    '1. Make one more Alpha video next week and look again: 3 posts are a hint, not a rule.', '2. Keep going.'].join('\n');
+    '- Highest median avg % viewed (72 h): youtube · Alpha at 61.0% across 4 posts.', '- Alpha kept people watching longest: 61% on YouTube.',
+    '- 6 posts have numbers so far.', '', '## What needs improvement', '- Lowest: youtube · Beta at 12.0% across 3 posts.', '', '## Three recommended actions',
+    '1. Make one more Alpha video next week and look again: 3 posts are a hint, not a rule.',
+    '2. Make one more Alpha video next week and re-check — a lead from 4 posts is not a rule.', '3. Keep going.'].join('\n');
   app.db.run("INSERT INTO reports (id, kind, period_start, period_end, body_md, data_json, created_at) VALUES ('rep_old', 'weekly', '2026-12-01', '2026-12-07', ?, '{\"strength\":\"weak\"}', ?)", body, ago(200));
   app.db.run("INSERT INTO recommendations (id, kind, title, body, evidence_json, strength, created_at) VALUES ('rec_old', 'weekly', 'x', 'Make one more Alpha video next week and look again: 3 posts are a hint, not a rule.', '{\"reportId\":\"rep_old\"}', 'weak', ?)", ago(200));
+  app.db.run("INSERT INTO recommendations (id, kind, title, body, evidence_json, strength, created_at) VALUES ('rec_older', 'weekly', 'x', 'Make one more Alpha video next week and re-check — a lead from 4 posts is not a rule.', '{}', 'weak', ?)", ago(400));
   const shown = await app.get('/api/reports/rep_old');
-  assert.doesNotMatch(shown.body_md, /the most of|likely|Make one more/);
+  assert.doesNotMatch(shown.body_md, /the most of|likely|Make one more|Highest median|Lowest:|kept people watching/);
+  assert.match(shown.body_md, /3\. Keep going/);
   assert.match(shown.body_md, /6 posts have numbers so far/);
   assert.match(shown.body_md, /older report/i);
   assert.deepEqual(await app.get('/api/recommendations'), []);
@@ -368,6 +373,21 @@ for (const [name, news, fix, leader] of [
   });
 }
 
+test('a group is the best only against the group right behind it, and only when somebody saw the videos', () => {
+  const posts = (kind, values) => values.map((views, i) => ({ id: `${kind}${i}`, contentId: `${kind}${i}`, title: kind, platform: 'youtube', series: kind, publishedAt: ago(200), raw: { views }, calc: {} }));
+  const best = (...groups) => groupsModel(groups.flat(), 'youtube', 'views').dimensions.find((d) => d.id === 'series').best;
+  const [alpha, far] = [posts('alpha', [...eight(1002), 1010]), posts('gamma', eight(100))];
+  assert.equal(best(alpha, far), 'alpha');
+  assert.equal(best(alpha, posts('beta', eight(998).slice(0, 7)), far), null, 'the seven videos right behind it are not passed over');
+  assert.equal(best(posts('alpha', Array(8).fill(3)), posts('gamma', Array(8).fill(0))), null, '3 views against 0: nobody saw either');
+});
+
+test('two typical numbers that the screen prints the same name nobody', () => {
+  const [low, high] = [Array(8).fill(0.10), Array(8).fill(0.15)]; // both are printed "0.1"
+  assert.equal(claim(low, high, { decimals: 1 }).reason, 'rounds');
+  assert.equal(claim(low, Array(8).fill(0.26), { decimals: 1 }).leader, 1);
+});
+
 test('eight a side that overlap: the groups call neither the best', async () => {
   const app = appFor('next-mixed');
   topicPosts(app, eight(1).map((i) => i * 100), eight(1).map((i) => i * 100 + 50));
@@ -375,7 +395,9 @@ test('eight a side that overlap: the groups call neither the best', async () => 
 });
 
 test('the older Stats page gives no order to lean on a kind', () => {
-  assert.doesNotMatch(`${STRINGS.stats.lesson.gap} ${STRINGS.stats.lesson.hint}`, /lean into/i);
+  assert.doesNotMatch(`${STRINGS.stats.lesson.gap} ${STRINGS.stats.lesson.hint}`, /lean into|try the leading/i);
+  assert.match(STRINGS.stats.lesson.hint, /too early to tell/i);
+  assert.doesNotMatch(STRINGS.stats.chart.stripHeading, /works/);
 });
 
 // ---- cost ----------------------------------------------------------------------------------------------------------

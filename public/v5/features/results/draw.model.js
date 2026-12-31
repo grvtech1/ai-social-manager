@@ -23,7 +23,7 @@ const share = key => post => {
 const has = key => post => Number.isFinite(post.calc?.[key]);
 
 export const METRICS = Object.freeze({
-  views: Object.freeze({ value: post => views(post), lower: false, percent: false, only: null }),
+  views: Object.freeze({ value: post => views(post), lower: false, percent: false, only: null, floor: 5 }), // a typical video under 5 views: nobody sees the platform
   watched: Object.freeze({ value: share('avg_view_pct'), read: has('avg_view_pct'), lower: false, percent: true, only: null }),
   skipped: Object.freeze({ value: share('skip_rate'), read: has('skip_rate'), lower: true, percent: true, only: 'instagram' }),
 });

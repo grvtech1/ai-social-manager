@@ -162,7 +162,7 @@ test('Results: numbers due, where viewers left and the weekly report, in a real 
     const title = await textOf(page, '.res-page h3');
     assert.match(title, /^Week of /);
     assert.match(await textOf(page, '.res-page'), /What appears to be working[\s\S]*Three recommended actions/);
-    assert.match(await textOf(page, '.res-page'), /On YouTube, people watched the most of .+: 70% of the video on average/);
+    assert.match(await textOf(page, '.res-page'), /Too early to tell which series holds people better/, 'every series was watched the same');
     assert.doesNotMatch(await textOf(page, '.res-page'), /On Facebook|0\.0%|Highest median|youtube ·/);
     assert.doesNotMatch(await textOf(page, '.res-report'), /[—–]|\*\*/);
     await shot('report-1440');
