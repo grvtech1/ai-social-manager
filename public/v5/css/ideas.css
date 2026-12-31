@@ -301,7 +301,7 @@ a.id-way { display: inline-flex; align-items: center; min-height: var(--ctl); te
   .id-page { padding-inline: 14px; }
   .id-head { flex-wrap: wrap; align-items: center; gap: 4px 12px; }
   .id-title { flex: 1 1 100%; }
-  .id-worked { flex: 1 1 100%; }
+  .id-worked { flex: 1 1 100%; margin-bottom: 10px; }
   .id-h1 { font-size: 28px; }
   .id-head .btn { min-height: var(--ctl); }
   .id-tabs { margin-inline: -14px; }

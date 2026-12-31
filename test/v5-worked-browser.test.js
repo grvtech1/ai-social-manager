@@ -11,7 +11,7 @@ const SIZES = [[1280, 580], [1440, 900], [390, 844]];
 const READY = `!!document.querySelector('.cut-lead')`;
 const LINE = '.id-worked';
 const HERE = `!!document.querySelector('${LINE}')`;
-const SAID = 'On YouTube your own camera videos were seen more: 284 views against 35 in the first 3 days (9 and 10 videos). See the numbers';
+const SAID = 'On YouTube your own camera videos were seen more: typically 284 views against 35 in the first 3 days (9 and 10 videos). See the numbers';
 
 const STORIES = [
   ['i1', 'ai_use', 'Parrot app now reads restaurant menus aloud in eleven languages', 0.82],
@@ -64,13 +64,24 @@ test('Ideas: one line about what worked, or none; three windows', { skip, timeou
     for (const [width, height] of SIZES) {
       await size([width, height]);
       await page.go('#/ideas', READY);
-      await page.wait(`${HERE} && !document.querySelector('.lay')`); // the cuttings have been laid down
+      if (width < 600) {
+        // come late, it would push the button from under his finger: a phone shows it from the next visit on
+        await page.evalJs(`fetch('/api/learning/worked').then((r) => r.json())`);
+        await sleep(450);
+        assert.equal(await count(page, LINE), 0, `${width}: nothing moves under his finger`);
+        await page.evalJs(`location.hash = '#/videos'`);
+        await page.wait(`!document.querySelector('.cut-lead')`);
+        await page.evalJs(`location.hash = '#/ideas'`);
+      }
+      await page.wait(`${HERE} && ${READY} && !document.querySelector('.lay')`); // the cuttings have been laid down
       assert.equal((await textOf(page, LINE)).replace(/\s+/g, ' ').trim(), SAID);
       const [line, lead, main, link] = await Promise.all([LINE, '.cut-lead', '.cut-lead .btn.y', `${LINE} a`].map((s) => rectOf(page, s)));
       assert.ok(line.y + line.h <= lead.y, `${width}: above the first story (${line.y + line.h} over ${lead.y})`);
       ends[width] = Math.round(main.y + main.h);
       t.diagnostic(`${width}x${height}: line ${Math.round(line.w)} by ${Math.round(line.h)} px, the first button ends at ${ends[width]}`);
       if (width < 600) {
+        const next = await rectOf(page, '.id-head .btn');
+        assert.ok(link.y + link.h <= next.y, `${width}: the link's room for a finger ends above the button (${link.y + link.h} over ${next.y})`);
         assert.ok(link.h >= 44, `${width}: a finger can press the link (${link.h})`);
         const row = await page.evalJs(`parseFloat(getComputedStyle(document.querySelector('${LINE}')).lineHeight)`);
         assert.ok(Math.abs(line.h / row - Math.round(line.h / row)) < 0.1, `${width}: the link does not push its row down (${line.h} px, rows of ${row})`);

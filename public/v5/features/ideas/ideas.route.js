@@ -36,8 +36,11 @@ const POLL_MS = 5_000;
 const POLLS = 120; // 10 minutes
 const STALE_MS = 30_000;
 const LAY_MS = 350;
+const NARROW = '(max-width: 640px)'; // a phone: the line about what worked takes rows of its own
 const CONTROL = 'a, button, input, textarea, select, summary';
 const TYPING = 'input, textarea, select, [contenteditable="true"]';
+
+let said = null; // the last line about what worked, while the app is open
 
 export async function mount(view) {
   view.innerHTML = String(PAGE);
@@ -51,7 +54,7 @@ export async function mount(view) {
   const control = new AbortController();
 
   let alive = true;
-  let data = Object.freeze({ topics: null, offTopics: [], error: null, runs: undefined, settings: null, drafts: null, videos: [], worked: null });
+  let data = Object.freeze({ topics: null, offTopics: [], error: null, runs: undefined, settings: null, drafts: null, videos: [], worked: said });
   let at = { view: 'today', id: '' };
   let asking = ''; // the story whose "Not for me" reasons are open
   let current = ''; // the story the keys point at
@@ -196,7 +199,11 @@ export async function mount(view) {
     const runs = await readRuns();
     if (runs?.[0]?.status === 'running') poll(0);
     // asked for last: it reads every published video, and the stories must not wait for it
-    if (alive) loadWorked(api).then((answers) => { if (alive) patch({ worked: workedLine(answers) }); }, () => {});
+    // On a phone it would push the button from under his finger, so there it stands from the next visit on.
+    if (alive) loadWorked(api).then((answers) => {
+      said = workedLine(answers);
+      if (alive && !matchMedia(NARROW).matches) patch({ worked: said });
+    }, () => {});
   }
   async function lookForStories() {
     if (researching) return;

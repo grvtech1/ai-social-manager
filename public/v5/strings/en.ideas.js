@@ -287,12 +287,13 @@ export const IDEAS = Object.freeze({
   home: Object.freeze({ link: "See today's stories", one: "See today's stories: 1 strong one", many: "See today's stories: {n} strong" }),
   videosLink: 'Find a story',
   // The one line under the tabs (worked.model.js). One sentence for each kind of number; it says what was seen, never why.
-  // Every one is read about 3 days after posting (own-questions.js), so the sentence says so.
+  // Every one is read about 3 days after posting (own-questions.js), so the sentence says so;
+  // "typically": the two numbers are the middle video of each side.
   worked: Object.freeze({
-    views: 'On {platform} {side} were seen more: {a} views against {b} in the first 3 days ({n} and {m} videos).',
-    skip_rate: 'On {platform} fewer people swiped past {side} at the start: {a} against {b} in the first 3 days ({n} and {m} videos).',
-    stayedToWatchPct: 'On {platform} more people stayed to watch {side}: {a} against {b} in the first 3 days ({n} and {m} videos).',
-    avg_view_pct: 'On {platform} people watched more of {side}: {a} against {b} in the first 3 days ({n} and {m} videos).',
+    views: 'On {platform} {side} were seen more: typically {a} views against {b} in the first 3 days ({n} and {m} videos).',
+    skip_rate: 'On {platform} fewer people swiped past {side} at the start: typically {a} against {b} in the first 3 days ({n} and {m} videos).',
+    stayedToWatchPct: 'On {platform} more people stayed to watch {side}: typically {a} against {b} in the first 3 days ({n} and {m} videos).',
+    avg_view_pct: 'On {platform} people watched more of {side}: typically {a} against {b} in the first 3 days ({n} and {m} videos).',
     side: Object.freeze({
       face: 'your own camera videos', ai: 'videos with a made voice',
       under: 'videos under {n} s', from: 'videos of {n} s or longer',

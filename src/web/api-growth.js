@@ -245,10 +245,11 @@ export function registerGrowth(router, ctx) {
     ok(res, ownAnswers(db));
   });
   // The same answers for the one line on Ideas: a visit there counts no kept question again, so it writes nothing. They take about
-  // a second on a long history, so they are worked out again only when a number or a post has changed (dataMark).
+  // a second on a long history, so they are worked out again only when a number, a post (dataMark)
+  // or a question he keeps watching has changed.
   let worked = null;
   router.get('/api/learning/worked', (req, res) => {
-    const mark = dataMark(db);
+    const mark = JSON.stringify([dataMark(db), db.all("SELECT status, variants_json FROM experiments WHERE variable LIKE 'own_%' ORDER BY id")]);
     if (worked?.mark !== mark) worked = { mark, answers: ownAnswers(db) };
     ok(res, worked.answers);
   });

@@ -25,12 +25,13 @@ const median = (xs) => {
   return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
 };
 
-/** Who spoke in a video: his face on camera, an AI avatar, his recorded voice, an AI voice, or unknown (no render). */
+/** Who spoke in a video: his face on camera, an AI avatar, his recorded voice, an AI voice, or unknown (no render, or nobody speaks). */
 export function speakerOf(pkg, render) {
   const mode = pkg?.presenter?.mode;
   if (mode === 'camera') return 'face';
   if (mode === 'avatar') return 'avatar';
-  if (!render?.tts_provider) return 'unknown';
+  if (render?.tts_provider === 'camera') return 'face'; // a finished camera video brought in as a file has no presenter set
+  if (!render?.tts_provider || render.tts_provider === 'none') return 'unknown';
   return render.tts_provider === 'upload' ? 'voice' : 'ai';
 }
 

@@ -231,10 +231,10 @@ const made = (app, content, views) => views.forEach((v) => addVideo(app.db, { pl
 const run = (from, n) => Array.from({ length: n }, (_, i) => from + i);
 const speaker = async (app) => (await app.get('/api/learning/questions')).find((q) => q.key === 'speaker');
 
-test('own camera or a made voice: a recorded voice, an avatar and an unknown speaker are on neither side', () => {
+test('own camera or a made voice: a recorded voice, an avatar, no voice and an unknown speaker are on neither side', () => {
   const side = (presenterMode, ttsProvider) => at('speaker', { presenterMode, ttsProvider });
   assert.deepEqual(QUESTIONS.speaker.sides([]), ['face', 'ai']);
-  assert.deepEqual([side('camera', null), side('none', 'sarvam'), side(null, 'upload'), side('avatar', 'sarvam'), side(null, null)], ['face', 'ai', null, null, null]);
+  assert.deepEqual([side('camera', null), side('none', 'sarvam'), side(null, 'upload'), side('avatar', 'sarvam'), side(null, null), side('none', 'camera'), side('none', 'none')], ['face', 'ai', null, null, null, 'face', null]);
   assert.deepEqual(QUESTIONS.speaker.metrics, ['views'], 'never the share watched: it falls with the length');
 });
 
