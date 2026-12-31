@@ -4,7 +4,7 @@ import { CS } from '../../strings/en.capsound.js';
 import { fmt } from '../../strings/en.js';
 import { LOOK_STYLES, MAX_SHIFT, SIZES, shiftWords } from './cap.model.js';
 import { sampleView } from './cap.sample.js';
-import { hasHindiLetters } from './capfx/preview.js';
+import { hasHindiLetters } from './capfx/texts.js';
 import { placeView } from './controls.view.js';
 
 const PENCIL = html`<svg class="cap-pencil" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2.5 13.5l.8-3.2 7.4-7.4 2.4 2.4-7.4 7.4z M9.4 4.2l2.4 2.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>`;

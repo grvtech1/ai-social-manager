@@ -4,7 +4,7 @@ import { CS } from '../../strings/en.capsound.js';
 import { fmt } from '../../strings/en.js';
 import { wordsIn } from './cap.cues.js';
 import { importantOf, keyOf } from './capfx/important.js';
-import { captionTexts, hasHindiLetters } from './capfx/preview.js';
+import { captionTexts, hasHindiLetters } from './capfx/texts.js';
 
 const clean = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
 const HEX = /^#[0-9a-f]{6}$/i;

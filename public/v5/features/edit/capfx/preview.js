@@ -4,23 +4,11 @@ import { linesOf } from '../cap.cues.js';
 import { blockOf, captionParts, fxLook, lookSize } from './index.js';
 import { breakWidth } from './layout.js';
 import { LEAD } from './look.paper.js';
+import { hasHindiLetters } from './texts.js';
 import { frameAt } from './write-svg.js';
 
-const DEVANAGARI = /[ऀ-ॿ꣠-ꣿ]/; // as the render's (src/media/fonts.js): these letters join, so widths cannot be summed
 const RESTED = 0.3; // seconds into a caption at which nothing of it moves any more
 
-export const hasHindiLetters = (texts) => texts.some((text) => DEVANAGARI.test(String(text ?? '')));
-/** Every text the captions of this video are made from, as the package says them: his hand-made list, else the script with the sentences whose caption
- *  he changed or hid; and what he typed over one. */
-export function captionTexts(pkg) {
-  const set = pkg?.editSettings ?? {};
-  const list = set.captions?.cues;
-  const script = () => (set.captions?.lines ?? []).reduce(
-    (all, line) => (line.was && (line.hide || line.text) ? all.replace(line.was, line.hide ? '' : line.text) : all),
-    (pkg?.scenes ?? []).map((scene) => scene.narration ?? '').join('\n'),
-  );
-  return [...(list?.length ? list.map((cue) => cue.text) : [script()]), ...(set.captionOverride ?? []).map((over) => over.text)];
-}
 /** The style that is drawn. A moving look is the plain colour look over Devanagari words, and where his face leaves it too little room. The video has one
  *  look for all its captions, so both are decided from all of them: `texts` are the words at hand, look.hindi says that others of the same video have
  *  such letters, look.crowded names the moving looks that do not fit this video (crowds below; the server's for the Captions screen). */

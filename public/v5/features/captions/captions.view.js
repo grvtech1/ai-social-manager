@@ -6,7 +6,7 @@ import { CD } from '../../strings/en.captions.js';
 import { CS } from '../../strings/en.capsound.js';
 import { REMAKE } from '../../strings/en.remake.js';
 import { LOOK_STYLES, SIZES } from '../edit/cap.model.js';
-import { hasHindiLetters } from '../edit/capfx/preview.js';
+import { hasHindiLetters } from '../edit/capfx/texts.js';
 import { levelText, MIX_LIMITS, PLACES } from '../edit/controls.model.js';
 import { FADE_NAMES } from '../edit/sound.model.js';
 import { tunesLink } from '../files/way-in.view.js';

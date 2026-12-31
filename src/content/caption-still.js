@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { LOOKS } from '../../public/v5/features/edit/capfx/index.js';
-import { captionTexts, hasHindiLetters } from '../../public/v5/features/edit/capfx/preview.js';
+import { captionTexts, hasHindiLetters } from '../../public/v5/features/edit/capfx/texts.js';
 import { buildAss, captionKeyTerms, captionLimits, pointCues, timeWords } from '../media/captions.js';
 import { cardStyleId, withCardStyle } from '../media/card-style.js';
 import { faceCaptionZone } from '../media/face-caption-zone.js';
