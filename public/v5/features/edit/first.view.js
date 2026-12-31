@@ -36,7 +36,7 @@ export const everythingButton = () => html`<button type="button" class="btn" dat
 /** One line of plain words about this edit, when there is something to say; what a second press says takes the place of what the first one found. */
 function notes(m, lost, ask) {
   const again = Boolean(ask?.making || ask?.note || ask?.error);
-  return [m.byRules ? F.byRules : '', m.takes === 1 ? F.oneTake : '', m.nothing ? F.nothing : '', m.versions?.none && !again ? F.shortNone : '', F.shortCheck[m.versions?.check] ?? '', lost ? counted('lost', lost) : ''].filter(Boolean).join(' ');
+  return [m.byRules ? F.byRules : '', m.takes === 1 ? F.oneTake : '', m.nothing ? F.nothing : '', m.versions?.none && !again ? F.shortNone : '', lost ? counted('lost', lost) : ''].filter(Boolean).join(' ');
 }
 
 /** What the last answer did, by its question: "Said again: 8 lines out, you kept 2." */
@@ -84,8 +84,9 @@ export function slipView(m, { done = null, hear = 'none', busy = false, confirm 
   const length = m.before > m.now + 0.5 ? fmt(F.lengths, { before: clockText(m.before), now: lengthSaid(m, m.now) }) : lengthSaid(m, m.now);
   const title = html`<h2>${F.name}</h2>${v && !hearing ? tabs(v, m, busy || locked) : html`<span class="fe-len">${length}</span>`}`;
   if (hearing) return html`<section class="fe-slip" aria-label="${F.name}"><div class="fe-h">${title}</div>${hearingView(hearing)}</section>`;
-  const note = [notes(m, lost, ask), v ? locked : '', hear === 'wait' && (m.questions.length || m.out.ks.length) ? F.hearLater : ''].filter(Boolean).join(' ');
-  const see = v?.check && v.at ? html` <button type="button" class="fe-link" data-first="see:${v.at}">${F.shortSee}</button>` : '';
+  const check = F.shortCheck[m.versions?.check] ?? ''; // the last one: its button follows it
+  const note = [notes(m, lost, ask), v ? locked : '', hear === 'wait' && (m.questions.length || m.out.ks.length) ? F.hearLater : '', check].filter(Boolean).join(' ');
+  const see = check && v?.at ? html` <button type="button" class="fe-link" data-first="see:${v.at}">${F.shortSee}</button>` : '';
   const said = note ? html`<p class="fe-note">${note}${see}</p>` : '';
   const over = m.over ? html`<p class="fe-over">${counted('over', m.over, { max: MAX_SECONDS / 60, now: lengthSaid(m, m.now) })}</p>` : '';
   const undo = done ? press('undo', F.undo, { mark: 'undo', off: busy }) : '';

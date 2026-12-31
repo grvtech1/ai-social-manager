@@ -65,30 +65,47 @@ const staying = (lines, i) => (lines[i].state !== 'out' ? [i] : lines[i].like ==
 const placesOf = (lines, answer, says) => inOrder(answer.flatMap((a, i) => (says(a) ? staying(lines, i) : [])));
 
 /**
- * What the sentences make a stranger wait for, as the AI linked them (ask-meaning.js `answered_by`): [{ from, any }], places of the full version. Each of `any`
- * answers it by itself, the best one first; empty: he never says it, or not in the full version.
+ * What the sentences make a stranger wait for, as the AI linked them (ask-meaning.js `answered_by`): [{ from, any }] in his order, places of the full version.
+ * Each of `any` answers it by itself, the best one first; empty: he never says it, or not in the full version. The links of a telling that is out count only
+ * where the staying one has none.
  */
-const waitsOf = (lines, answer) => answer.flatMap((a, i) => (a.answers === undefined ? [] : staying(lines, i).map((from) => (
-  { from, any: a.answers.flatMap((n) => staying(lines, n)).filter((at) => at > from) }))));
+const waitsOf = (lines, answer) => answer.flatMap((a, i) => (a.answers === undefined ? [] : staying(lines, i).filter((from) => from === i || answer[from].answers === undefined).map((from) => (
+  { from, any: a.answers.flatMap((n) => staying(lines, n)).filter((at) => at > from) })))).sort((a, b) => a.from - b.from);
 
-/** For each of these that a version with `wanted` lines makes wait: the answer the AI wanted in, else the best one. */
-const answersFor = (waits, wanted) => waits.filter((w) => w.any.length && wanted.includes(w.from)).map((w) => w.any.find((at) => wanted.includes(at)) ?? w.any[0]);
+const ANSWERS_TRIED = 3; // of the lines the AI says answer one opening
+
+/**
+ * The version with what it makes a stranger wait for, one answer after another in his order (an answer may open something itself), or undefined when there is
+ * none. find: the best version that also holds these answers. An answer comes in only when the version stays in time; what finds no room is told (toCheck).
+ */
+function withWhatWaits({ waits, wanted, find, inTime }) {
+  const start = find([]);
+  const loose = !start || !inTime(start); // nothing in time to keep: then a longer one may do, as without links
+  return waits.reduce(({ answers, places }, w) => {
+    const has = places ?? wanted;
+    if (!has.includes(w.from) || (places && w.any.some((at) => has.includes(at)))) return { answers, places };
+    const first = [...w.any].sort((a, b) => wanted.includes(b) - wanted.includes(a)).slice(0, ANSWERS_TRIED); // what the AI wants in anyway goes first
+    const tried = first.map((at) => ({ answers: [...answers, at], places: find([...answers, at]) })).filter((t) => t.places);
+    return tried.find((t) => inTime(t.places)) ?? (loose ? tried[0] : undefined) ?? { answers, places };
+  }, { answers: [], places: start }).places;
+}
 
 /**
  * What the short version may not lose, as the AI named it (ask-meaning.js `part`): { opening, why, outcome, late, all, end }. late: the outcome in the second
- * half; end: where the story may be over then, the last of it and of the reasons, else undefined. An answer that names nothing holds none. `answers`: lines that
- * answer what others make wait for (answersFor): they are part of the outcome.
+ * half; end: where the story may be over then, the last of it and of the reasons, else undefined; over: `end`, when the AI itself named an outcome there: what
+ * he says after it may go. An answer that names nothing holds none. `answers`: lines that answer what others make wait for: they are part of the outcome.
  */
 function storyOf(lines, answer, full, answers = []) {
   const part = (name) => placesOf(lines, answer, (a) => a.part === name);
   const [opening, why] = ['opening', 'why'].map(part);
   const outcome = inOrder([...part('outcome'), ...answers]);
   const late = outcome.filter((i) => full.indexOf(i) >= full.length * OUTCOME_FROM);
-  return { opening, why, outcome, late, all: inOrder([...opening, ...why, ...outcome]), end: late.length ? Math.max(...why, ...late) : undefined };
+  const end = late.length ? Math.max(...why, ...late) : undefined;
+  return { opening, why, outcome, late, all: inOrder([...opening, ...why, ...outcome]), end, over: late.some((i) => !answers.includes(i)) ? end : undefined };
 }
 
 /** Without what he says after the story is over, for a version that is longer than he asked for. */
-const toTheEnd = (wanted, { end }) => (end === undefined ? wanted : wanted.filter((i) => i <= end));
+const toTheEnd = (wanted, { over }) => (over === undefined ? wanted : wanted.filter((i) => i <= over));
 
 /** With the sentence each hanging one hangs on, back to one that stands by itself. */
 function withBefore(places, full, lines) {
@@ -158,19 +175,21 @@ function endsWell(places, full, lines) {
   return closing.includes(places.at(-1)) && !onlyFiller(wordsOf(lines[places.at(-1)]));
 }
 
-/** The story may be over before he stops talking: it ends where the AI said, with its outcome told. */
-const endsTheStory = (places, lines, { end }) => places.at(-1) === end && !onlyFiller(wordsOf(lines[end]));
+/** The story may be over before he stops talking: it ends where the AI said, with its outcome told, or on what the AI chose after the answers. */
+const endsTheStory = (places, lines, { end, over }) => (places.at(-1) === end || (over === undefined && places.at(-1) > end)) && !onlyFiller(wordsOf(lines[places.at(-1)]));
 
 function rightLength(seconds, whole, target) {
   return (seconds >= SHORTEST * target && seconds <= LONGEST * target) || seconds <= CLEARLY_SHORTER * whole;
 }
 
 const WHY = /^(kyun|kyu|kyoon|kyon|kyo|why|क्यों|क्यूं|क्यूँ)$/; // hinglish-ok: words he says
+const BECAUSE = /(^| )(ky(u|o|oo)n? ki|thats why|क्य(ों|ूं|ूँ) कि)( |$)/; // hinglish-ok: these ask nothing
 
 /** "To aisa kyun hua", said right before the reason: the question that turns the story from what happened to why. undefined when there is none. */
 function turnOf({ why }, full, lines) {
   const before = full[full.indexOf(why[0]) - 1];
-  return before !== undefined && wordsOf(lines[before]).some((w) => WHY.test(w)) ? before : undefined;
+  const words = before === undefined ? [] : wordsOf(lines[before]);
+  return words.some((w) => WHY.test(w)) && !BECAUSE.test(words.join(' ')) ? before : undefined;
 }
 
 /**
@@ -183,7 +202,7 @@ function toCheck(places, { story, waits, full, lines }) {
   if (story.opening.length && story.opening.every((i) => waits.some((w) => w.from === i))) return {};
   if (!endsWell(places, full, lines)) return { check: 'early' };
   if (story.outcome.length) return {};
-  return story.opening.length ? { check: 'unanswered', at: story.opening[0] } : { check: 'unknown' };
+  return story.opening.length ? { check: 'unanswered', at: story.opening.find((i) => !waits.some((w) => w.from === i)) } : { check: 'unknown' };
 }
 
 /** The best version that holds this story, as places, or undefined. chosen: what the AI wants in it; length: the seconds of places; whole: those of the full version. */
@@ -209,7 +228,7 @@ function bestOf({ story, chosen, lines, groups, full, length, whole, rate }) {
   const good = (places) => enoughLines(places) && holdsStory(places) && opensAsWanted(places, wanted, lines) && (endsWell(places, full, lines) || endsTheStory(places, lines, story)) && rightLength(length(places), whole, rate.seconds);
   const places = [...first.flatMap(triesOf).filter(inTime), ...[less, wanted].flatMap((some) => [apart(some), complete(some)]), apart(inOrder([...apart(chosen), ...story.all]))].find(good);
   const turn = places && turnOf(story, full, lines);
-  if (turn === undefined || places.includes(turn)) return places;
+  if (turn === undefined || places.includes(turn) || (hangs(lines[turn]) && !places.includes(full[full.indexOf(turn) - 1]))) return places;
   const turned = inOrder([...places, turn]);
   return inTime(turned) && good(turned) ? turned : places;
 }
@@ -230,10 +249,8 @@ export function shortVersion({ takes, lines, groups = [], answer, rate }) {
   const chosen = placesOf(lines, answer, (a) => a.short);
   const named = storyOf(lines, answer, full);
   const waits = waitsOf(lines, answer);
-  const answers = answersFor(waits, [...chosen, ...named.all]);
-  // With the answers first; where they do not fit, without them, and he is told.
-  const find = (story) => bestOf({ story, chosen, lines, groups, full, length, whole, rate });
-  const places = (answers.length ? find(storyOf(lines, answer, full, answers)) : undefined) ?? find(named);
+  const find = (answers) => bestOf({ story: storyOf(lines, answer, full, answers), chosen, lines, groups, full, length, whole, rate });
+  const places = withWhatWaits({ waits, wanted: [...chosen, ...named.all], find, inTime: (some) => !needsShort(length(some), rate) });
   if (!places) return { failed: true };
   const seconds = length(places);
   const { check, at: line } = toCheck(places, { story: named, waits, full, lines });

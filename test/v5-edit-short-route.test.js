@@ -47,6 +47,10 @@ test('"Show the line" goes to it: in the text while it is in the video, among wh
   await page.click({ first: `see:${at}` });
   assert.ok(doc().includes(`<p data-lineid="${at}"`), 'its place among what is out stands open');
   assert.equal(page.writes.length, 1, 'looking changes nothing');
+  await page.click({ tab: 'inserts' });
+  assert.ok(!doc().includes(text));
+  await page.click({ first: `see:${at}` });
+  assert.ok(doc().includes(text), 'also from a tab that does not show every line');
 });
 
 test('one press on Short is one request and one step; nothing is asked there, and each line it left out says why', async (t) => {

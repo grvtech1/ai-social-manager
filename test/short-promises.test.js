@@ -111,7 +111,8 @@ test('a warning the AI calls part of the outcome stays, also after the answers',
 
 test('an opening without a link is not known to be answered: the old notes stay', () => {
   const { 2: _date, ...some } = LINKS;
-  assert.equal(made(answer(COMPLETE, { links: some })).check, 'early');
+  const short = made(answer(COMPLETE, { links: some }));
+  assert.deepEqual([short.keeps, short.check], [COMPLETE, 'early'], 'and what the AI chose after the answer stays');
   assert.equal(made(answer([1, 2, 5, 7, 8, 9, 14, 16], { links: {} })).check, 'unanswered');
 });
 
@@ -165,6 +166,8 @@ test('the made edit keeps the note and its line, through Short and Full; it goes
   for (const p of [cut, run(cut, all, null, true), settleMarks(pkg, pkg)]) assert.deepEqual([p.takePlan.short.check, p.takePlan.short.at], ['unanswered', short.at]);
   const back = run(cut, [all.at(-1)], null).takePlan.short;
   assert.deepEqual([back.check, back.at], [undefined, undefined], 'he looked himself');
+  const gone = run(cut, [short.at], 'drop').takePlan.short;
+  assert.deepEqual([gone.check, gone.at], [undefined, undefined], 'the line that asks is out: nothing waits');
   const other = { ...pkg, takePlan: { ...pkg.takePlan, lines: pkg.takePlan.lines.map((l) => (l.id === short.at ? { ...l, text: 'Kuch aur' } : l)) } };
   const settled = settleMarks(pkg, other).takePlan.short;
   assert.deepEqual([settled.check, settled.at], ['unanswered', undefined], 'the note stays, without a line to go to');

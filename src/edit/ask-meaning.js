@@ -72,7 +72,8 @@ export function checkAnswer(raw, count) {
     if (at === undefined || out[at] || sameAs === undefined || sameAs === at || (!s.use && !s.why_not)) return null;
     out[at] = { ...(s.use ? { use: true, reason: null, sameAs: null } : { use: false, reason: s.why_not, sameAs }), ...(told ? { short: s.short, ...(PARTS.has(s.part) ? { part: s.part } : {}), ...answersOf(s, at, places) } : {}) };
   }
-  return out;
+  // A model that writes an empty list on most sentences fills the field in: it did not find that he never answers them.
+  return out.filter((a) => a.answers?.length === 0).length > count / 2 ? out.map(({ answers, ...a }) => (answers?.length ? { ...a, answers } : a)) : out;
 }
 
 /** { answers } of one sentence of the model's answer, or {} when it links none that exists. */

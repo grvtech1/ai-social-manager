@@ -187,11 +187,13 @@ export function createFirst({ state, rate, into, select, send, undo, draw, drawT
     see: (id) => {
       const line = state().doc.lines.find((l) => l.id === id);
       if (!line) return;
-      if (line.kind === 'kept') return openSentence(line.k);
+      showAll(); // the tabs with only cuts, inserts or effects do not show it
+      const middle = (el) => el?.scrollIntoView?.({ block: 'center' });
+      if (line.kind === 'kept') { openSentence(line.k); return middle(select(`.ln[data-line="${line.k}"]`)); }
       opened = new Set([...opened, id]);
       drawText();
       const there = select(`[data-lineid="${id}"]`);
-      there?.scrollIntoView?.({ block: 'nearest' });
+      middle(there);
       there?.querySelector?.('button')?.focus({ preventScroll: true });
     },
     all: (what) => {
