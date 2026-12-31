@@ -18,7 +18,8 @@ import { RANGE_SPEEDS } from '../edit/speed-ranges.js';
 import { applySpeedRange } from './edit-speed.js';
 import { controlCommandSchemas, placeCaptions, setMix } from './edit-controls.js';
 import { applyCaptionLine } from './caption-lines.js';
-import { firstLine, resultPicks, straightCut } from './opening.js';
+import { firstLine, namesAfter, resultPicks, straightCut } from './opening.js';
+import { greetingCuts, greetingOf, stays } from './opening-greeting.js';
 import { assertEdited, moveToFront, refuse, withTrueHook } from './opening-move.js';
 
 const sid = z.string().min(1).max(60);
@@ -86,7 +87,8 @@ export const editorCommandSchema = z.discriminatedUnion('type', [
   // Phase 1: a part of his take at 1.15x, 1.2x or 1.25x, or back at Normal (null) (edit-speed.js).
   z.object({ type: z.literal('speed.range'), takeId: sid, firstWord: wordIndex, lastWord: wordIndex, speed: z.union(RANGE_SPEEDS.map((s) => z.literal(s))).nullable() }).strict(),
   // Another opening (opening-move.js). 'straight': `lineId` is the first sentence, whose greeting goes; else the sentence that goes first.
-  z.object({ type: z.literal('opening.use'), kind: z.enum(['result', 'straight', 'own']), lineId: sid }).strict(),
+  // skipGreeting: with 'result', the greeting he starts with leaves too (opening-greeting.js).
+  z.object({ type: z.literal('opening.use'), kind: z.enum(['result', 'straight', 'own']), lineId: sid, skipGreeting: z.literal(true).optional() }).strict(),
   // Editor 3a + 3b: mix.set (voice / music / effects levels) and caption.place (Auto / Top / Middle / Bottom); edit-controls.js.
   ...controlCommandSchemas,
 ]);
@@ -157,9 +159,10 @@ function followScenes(pkg) {
 }
 
 /** The package with another opening. The pick is worked out again here: only the kind and the sentence come from the page. */
-function withOpening(pkg, { kind, lineId }, context) {
+function withOpening(pkg, { kind, lineId, skipGreeting }, context) {
   assertEdited(pkg);
   if (plan(pkg).engine !== 'lines') throw invalid('This project uses point-level take choices');
+  if (skipGreeting && kind !== 'result') throw refuse('none');
   const takes = context.takeSources ?? [];
   const wordsByTake = Object.fromEntries(takes.map((t) => [t.id, t.words]));
   if (kind === 'straight') {
@@ -168,11 +171,16 @@ function withOpening(pkg, { kind, lineId }, context) {
     return withTrueHook(pkg, applyEditorCommand({ package: pkg }, cut, { ...context, takeWords: wordsByTake[cut.takeId] }).project.package);
   }
   if (kind === 'result' && !resultPicks(pkg, wordsByTake).some((p) => p.lineId === lineId)) throw refuse('none');
+  const greeting = skipGreeting ? greetingOf(pkg, wordsByTake, lineId) : null;
+  if (skipGreeting && !greeting) throw refuse('none');
+  if (greeting?.code) throw stays(greeting.code);
   const moved = withTrueHook(pkg, moveToFront(pkg, lineId, takes));
   followScenes(moved);
   followRemoved(moved);
   effectsRemoved(moved);
-  return moved;
+  if (!greeting) return moved;
+  const cut = (next, command) => applyEditorCommand({ package: next }, command, { ...context, takeWords: wordsByTake[command.takeId] }).project.package;
+  return greetingCuts(greeting, namesAfter(pkg, lineId)).reduce(cut, moved);
 }
 
 /** context.takeWords validates an exclusion against saved source words; context.takeLimit bounds typed ranges. */
@@ -266,7 +274,7 @@ export function applyEditorCommand(project, input, context = {}) {
       if (selected.some(w => w.est)) throw invalid('A line choice needs measured words, not estimated timing');
       const candidate = chooseStoryFromTranscripts([{...target,tokens:tokensOf(target.text)}],[{id:command.takeId,words:selected}],tokensOf).lines[0];
       if (candidate?.status !== 'kept' || !(candidate.end > candidate.start)) throw invalid('These source words do not contain this line; choose its complete telling');
-      p.lineChoices = [...(p.lineChoices ?? []).filter(c => c.lineId !== target.id),{lineId:target.id,takeId:command.takeId,start:candidate.start,end:candidate.end}];
+      p.lineChoices = [...(p.lineChoices ?? []).filter(c => c.lineId !== target.id),{lineId:target.id,takeId:command.takeId,start:candidate.start,end:candidate.end,by:'owner'}];
       p.lines = p.lines.map(({check,...l}) => l.id !== target.id ? {...l,...(check ? {check} : {})} : {...l,...savedCheck(candidate.check),takeId:command.takeId,start:candidate.start,end:candidate.end,coverage:candidate.coverage,why:'Chosen in the editor',...(l.status === 'missing' ? {status:'kept'} : {})});
       p.pieces = [];
       followLineTake(pkg, target, { takeId: command.takeId, firstWord: command.firstWord, words: selected });

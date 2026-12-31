@@ -7,11 +7,15 @@ import { icon } from '../../ui/icons.js';
 /** Beside "Play a part" (play-part.view.js). */
 export const wayIn = (open) => html`<button type="button" class="btn sm" id="e-op-open" data-opening="open" aria-expanded="${open ? 'true' : 'false'}">${O.open}</button>`;
 
+/** "Skip the greeting too", under the words of the result: what is left out when it is ticked, or why the greeting stays. */
+const greetView = ({ key, skip }, saving) => html`<div class="op-greet"><button type="button" class="op-skip" role="checkbox" aria-checked="${skip.on ? 'true' : 'false'}" data-opening="skip:${key}"${skip.why || skip.on ? html` aria-describedby="e-op-greet"` : ''}${skip.why || saving ? html` aria-disabled="true"` : ''}><i aria-hidden="true"></i>${O.skip}</button>${skip.why || skip.on ? html`<p class="op-help" id="e-op-greet">${skip.why || fmt(O.leftOut, { words: skip.words })}</p>` : ''}</div>`;
+
 function stripView(x, { black, playing, getting, saving, lang }) {
   const press = (what, label, { small = false, mark = '' } = {}) => html`<button type="button" class="btn${small ? ' op-less' : ''}${black === `${what}:${x.key}` ? ' k' : ''}" data-opening="${what}:${x.key}" aria-label="${fmt(O.of, { what: label, name: x.name })}"${saving ? html` aria-disabled="true"` : ''}>${mark ? icon(mark, { small: true }) : ''}${label}</button>`;
   const heard = (what, label, key, opts) => (playing === key ? press(what, O.stop, { ...opts, mark: 'pause' }) : getting === key ? press(what, O.getting) : press(what, label, opts));
   const help = [x.how, x.advice].filter(Boolean).join(' ');
-  return html`<li class="op-strip${playing.split(':')[0] === x.key ? ' on' : ''}" data-key="${x.key}"><h3 class="op-tag">${x.name}</h3>${x.use ? '' : html`<span class="stamp op-stamp">${O.now}</span>`}<div class="op-said"><p class="op-words"${lang ? html` lang="${lang}"` : ''}>“${x.words}”</p>${help ? html`<p class="op-help">${help}</p>` : ''}</div><div class="op-acts">${x.place ? heard('left', O.left, `${x.key}:left`, { small: true }) : ''}${heard('hear', O.hear, x.key, { mark: 'play' })}${x.use ? press('use', saving === x.key ? O.saving : O.use) : ''}</div></li>`;
+  const greet = x.skip ? greetView(x, saving) : '';
+  return html`<li class="op-strip${playing.split(':')[0] === x.key ? ' on' : ''}" data-key="${x.key}"><h3 class="op-tag">${x.name}</h3>${x.use ? '' : html`<span class="stamp op-stamp">${O.now}</span>`}<div class="op-said"><p class="op-words"${lang ? html` lang="${lang}"` : ''}>“${x.words}”</p>${help ? html`<p class="op-help">${help}</p>` : ''}${greet}</div><div class="op-acts">${x.place ? heard('left', O.left, `${x.key}:left`, { small: true }) : ''}${heard('hear', O.hear, x.key, { mark: 'play' })}${x.use ? press('use', saving === x.key ? O.saving : O.use) : ''}</div></li>`;
 }
 
 /** The sentence he chose, at its place while the server looks at it (on a long recording that takes seconds), or with the reason why it cannot come first. */

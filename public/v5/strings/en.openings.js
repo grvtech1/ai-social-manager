@@ -23,6 +23,8 @@ export const OPENINGS = Object.freeze({
   stop: 'Stop',
   left: 'Hear the place it leaves',
   use: 'Use this opening',
+  skip: 'Skip the greeting too',
+  leftOut: 'Left out: “{words}”',
   saving: 'Saving',
   of: '{what}: {name}', // the name of a button for a screen reader
   hearing: 'You hear “{name}”. Nothing is changed yet.',
@@ -36,6 +38,7 @@ export const OPENINGS = Object.freeze({
   first: 'That sentence opens your video already. Press another one.',
   none: 'No other sentence stands out. Choose one yourself.',
   used: 'This sentence opens the video now. Undo brings the old opening back.',
+  usedSkip: 'This sentence opens the video now, without your greeting. Undo brings the old opening back.',
   caption: 'The Instagram caption still starts with the old first line. Change it in Post.',
   moved: 'Your edit was changed in another window. These are the openings it has now.',
   failed: 'The openings could not be read. {why}',

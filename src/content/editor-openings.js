@@ -10,6 +10,7 @@ import { withHisTakes } from './editor-source.js';
 import { withoutEmptyPoints } from './empty-points.js';
 import { adviceOf, firstLine, leaves, namesAfter, resultPicks, saidLines, straightCut } from './opening.js';
 import { assertEdited } from './opening-move.js';
+import { greetingOf } from './opening-greeting.js';
 import { assertOverDrawn, openingTakes } from './opening-context.js';
 import { LINES_ENGINE, undecided } from './story-plan.js';
 import { coldOpenPlays } from '../media/render.js';
@@ -57,7 +58,7 @@ function changed(desk, command, more) {
   assertOverDrawn(db, settings, pkg, next);
   return told(desk, command.kind, next, { ...more, command });
 }
-const moved = (desk, kind, lineId, why = null) => changed(desk, { type: 'opening.use', kind, lineId }, { lineId, why });
+const moved = (desk, kind, lineId, why = null, more = {}) => changed(desk, { type: 'opening.use', kind, lineId, ...more }, { lineId, why });
 const straightIn = (desk) => (straightCut(desk.pkg, desk.wordsByTake) ? allowed(() => changed(desk, { type: 'opening.use', kind: 'straight', lineId: firstLine(desk.pkg).id })) : []);
 /** The best sentence that may go first. */
 function resultFirst(desk) {
@@ -68,11 +69,26 @@ function resultFirst(desk) {
   return [];
 }
 
-/** Where the sentence was taken out: the second of the new video where the one after it starts to play, or null when it was the last one. */
+/** The result first, with what "Skip the greeting too" would do: opening.greeting { words, why, command, plan, left, until }, and skip: that video. */
+function withGreeting(desk, found) {
+  const { lineId, why } = found.opening;
+  const greeting = greetingOf(desk.pkg, desk.wordsByTake, lineId);
+  if (!greeting) return found;
+  const choice = (more) => ({ ...found.opening, greeting: { words: greeting.words, why: null, command: null, plan: null, left: null, until: null, ...more } });
+  try {
+    const skip = moved(desk, 'result', lineId, why, { skipGreeting: true });
+    return { next: found.next, opening: choice({ command: skip.opening.command }), skip };
+  } catch (err) {
+    return { ...found, opening: choice({ why: refusedBy(err).message }) };
+  }
+}
+
+/** Where the sentence was taken out: the second of the new video where the one after it starts to play, or null when no join is left there. */
 function joinLeft(pkg, lineId, { lines, pieces }) {
-  const order = pkg.scenes.flatMap((s) => pkg.takePlan.lines.filter((l) => l.sceneId === s.id && l.status === 'kept')).map((l) => l.id);
+  const order = pkg.scenes.flatMap((s) => pkg.takePlan.lines.filter((l) => l.sceneId === s.id && l.status === 'kept')).map((l) => l.id)
+    .filter((id) => id === lineId || lines.some((l) => l.id === id)); // a greeting that is left out is not in the new video
   const [before, after] = [-1, 1].map((step) => lines.find((l) => l.id === order[order.indexOf(lineId) + step]));
-  return after ? Math.max(before.end, pieces.findLast((p) => p.at <= after.start).at) : null;
+  return before && after ? Math.max(before.end, pieces.findLast((p) => p.at <= after.start).at) : null;
 }
 
 /** The opening with the join's plan of its video. */
@@ -85,11 +101,20 @@ async function withPlan(pkg, { next, opening }, planned) {
   return { ...opening, left: joinLeft(pkg, opening.lineId, inDraft), plan: inDraft };
 }
 
+/** The result first with the plan of its video without the greeting, on the choice; unchanged when the greeting stays. until: where it was heard. */
+async function skipPlanned(pkg, { opening, skip }, planned) {
+  if (!skip) return opening;
+  const { plan, left } = await withPlan(pkg, skip, planned);
+  const until = plan.lines.map((l) => l.start).sort((a, b) => a - b)[1] ?? null;
+  return { ...opening, greeting: { ...opening.greeting, plan, left, until } };
+}
+
 /**
  * { rev, openings, refused }: the first opening is the video as it is. `line`: a sentence he would like to go first (the opening 'own', with its
- * plan); `plan`: the key of the opening to make the plan of. refused: { code, message }, why there is no other opening or not the one asked for.
+ * plan); `plan`: the key of the opening to make the plan of; `skip`: with 'result', the plan without the greeting. refused: { code, message }, why there is
+ * no other opening or not the one asked for.
  */
-export async function editorOpenings({ db, settings, contentId, rev, line = null, plan = null, ...stubs }) {
+export async function editorOpenings({ db, settings, contentId, rev, line = null, plan = null, skip = false, ...stubs }) {
   getItem(db, contentId);
   const draft = draftAsIs(db, contentId);
   if (!draft) throw conflict('Open the editor draft first');
@@ -97,14 +122,14 @@ export async function editorOpenings({ db, settings, contentId, rev, line = null
   const pkg = draft.package;
   try { assertChangeable(db, contentId, pkg); } catch (err) { return { rev, openings: [], refused: refusedBy(err) }; }
   const desk = deskOf({ db, settings, contentId, pkg });
-  const found = [told(desk, 'asis', pkg), ...straightIn(desk), ...resultFirst(desk)];
+  const found = [told(desk, 'asis', pkg), ...straightIn(desk), ...resultFirst(desk).map((f) => withGreeting(desk, f))];
   let refused = found.length > 1 || line !== null ? null : NONE;
   const planned = (of) => toldPlan({ db, settings, contentId, pkg: of, version: getVersion(db, draft.baseVersionId), ...stubs });
   const openings = found.map((f) => f.opening);
   try {
     const wanted = line === null ? found.find((f) => f.opening.key === plan) : moved(desk, 'own', line);
     if (!wanted) return { rev, openings, refused };
-    const full = await withPlan(pkg, wanted, planned);
+    const full = skip ? await skipPlanned(pkg, wanted, planned) : await withPlan(pkg, wanted, planned);
     return { rev, openings: line === null ? openings.map((o) => (o.key === plan ? full : o)) : [...openings, full], refused };
   } catch (err) {
     refused = refusedBy(err);

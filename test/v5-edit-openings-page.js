@@ -20,7 +20,7 @@ export async function opened(t, { order, light = true, pkg = valid(recording(ord
     editorTakes: [{ id: TAKE, name: 'rec.mp4', seconds: files.takes[0].seconds, clock: 'file', words: WORDS }],
     plan: (state) => ({ rev: state.rev, ...planOf(state.pkg) }),
     commands: { 'opening.use': useOpening },
-    answers: { [OPENINGS_AT]: (state, query) => answer(state, query.get('line'), query.get('plan')) },
+    answers: { [OPENINGS_AT]: (state, query) => answer(state, query.get('line'), query.get('plan'), query.get('skip')) },
     ...over,
     reads: { [`/api/content/${ID}/takes`]: () => files, [`/api/assets/${TAKE}/waveform`]: () => ({ peaks: [0.1, 0.5, 0.9, 0.2] }), ...over.reads },
   });

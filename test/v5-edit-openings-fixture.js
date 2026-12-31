@@ -79,8 +79,11 @@ export const raw = (pkg, { rev = 3, dirty = false, file = true, stale = false, h
 });
 
 const say = (n) => SENTENCES[n].text;
-/** GET .../editor/openings as the contract has it, for the video in the order he said it. line: the sentence he chose himself (its id). own: more fields of that one. */
-export function answerFor(pkg, rev, { line = null, result = true, straight = true, refused = null, own = {}, hidden = 0 } = {}) {
+/**
+ * GET .../editor/openings as the contract has it, for the video in the order he said it. line: the sentence he chose himself (its id). own: more fields of that one.
+ * greeting: the result can also leave the first sentence (a greeting) out; stays: why it cannot.
+ */
+export function answerFor(pkg, rev, { line = null, result = true, straight = true, refused = null, own = {}, hidden = 0, greeting = false, stays = null } = {}) {
   const kept = pkg.takePlan.lines.filter((l) => l.status === 'kept');
   const orderOf = (first) => [first, ...SENTENCES.map((_, n) => n).filter((n) => n !== first)];
   const numberOf = (id) => SENTENCES.findIndex((x) => x.text === kept.find((l) => l.id === id)?.text);
@@ -97,20 +100,39 @@ export function answerFor(pkg, rev, { line = null, result = true, straight = tru
     return { key, lineId: kept.find((l) => l.text === say(n)).id, words: say(n), why: null, advice: [], left: ends[SENTENCES[n - 1].last] + (starts[SENTENCES[n + 1]?.first] === undefined ? 0 : 0.1), plan, command: { type: 'opening.use', kind: key, lineId: kept.find((l) => l.text === say(n)).id }, ...more };
   };
   const chosen = line && !refused ? numberOf(line) : -1;
+  /** The result without sentence 0: its own plan, the join it leaves and where the greeting was. */
+  const skipping = (found) => {
+    if (!greeting) return found;
+    const none = { words: say(0), why: stays, command: null, plan: null, left: null, until: null };
+    if (stays) return { ...found, greeting: none };
+    const plan = told(recording(orderOf(MOVED), { drop: [0] }));
+    const { starts, ends } = plan.takes[0];
+    return { ...found, greeting: { ...none, command: { ...found.command, skipGreeting: true }, plan, left: ends[SENTENCES[MOVED - 1].last] + 0.1, until: starts[SENTENCES[1].first] } };
+  };
   return {
     rev,
     openings: [
       { key: 'asis', lineId: null, words: kept[0].text, why: null, advice: ['greeting', ...(hidden ? ['hidden'] : [])], left: null, plan: told(pkg), command: null },
-      ...(result ? [move('result', MOVED, { why: 'number' })] : []),
+      ...(result ? [skipping(move('result', MOVED, { why: 'number' }))] : []),
       ...(straight ? [{ key: 'straight', lineId: kept[0].id, words: say(1), why: null, advice: [], left: null, plan: told(recording(undefined, { drop: [0] })), command: { type: 'opening.use', kind: 'straight', lineId: kept[0].id } }] : []),
       ...(chosen > 0 ? [move('own', chosen, own)] : []),
     ],
     refused,
   };
 }
-/** What the server's opening.use does with the made-up recording: the sentence goes first, or the greeting goes. */
-export const useOpening = (pkg, { kind, lineId }) => {
+/** What the server's opening.use does with the made-up recording: the sentence goes first, or the greeting goes; with skipGreeting, both. */
+export const useOpening = (pkg, { kind, lineId, skipGreeting }) => {
   const n = SENTENCES.findIndex((x) => x.text === pkg.takePlan.lines.find((l) => l.id === lineId).text);
-  const next = kind === 'straight' ? recording(undefined, { drop: [n] }) : recording([n, ...SENTENCES.map((_, k) => k).filter((k) => k !== n)]);
+  const next = kind === 'straight' ? recording(undefined, { drop: [n] }) : recording([n, ...SENTENCES.map((_, k) => k).filter((k) => k !== n)], { drop: skipGreeting ? [0] : [] });
   return { ...pkg, scenes: pkg.scenes.map((s) => ({ ...s, narration: next.scenes.find((x) => x.id === s.id)?.narration ?? s.narration })), takePlan: { ...pkg.takePlan, lines: next.takePlan.lines } };
 };
+
+/** An answer of answerFor() as the app gives it: the plan of the one that was asked for, and of the result without the greeting only when that was asked. */
+export function asServed(all, wanted, skip) {
+  const bare = (o) => ({ ...o, plan: null, left: null });
+  return { ...all, openings: all.openings.map((o) => {
+    const asked = o.key === wanted || o.key === 'own';
+    const greeting = asked && skip ? o.greeting : o.greeting && { ...bare(o.greeting), until: null };
+    return { ...(asked && !skip ? o : bare(o)), ...(o.greeting ? { greeting } : {}) };
+  }) };
+}

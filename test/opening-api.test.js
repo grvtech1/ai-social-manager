@@ -20,7 +20,8 @@ test('the list: the video as it is, straight in and the result first, with the c
   assert.deepEqual(asis, { key: 'asis', lineId: null, words: 'Namaste dosto, meri dukaan ka hisaab roz gadbad hota tha.', why: null, advice: ['greeting', 'long'], left: null, plan: null, command: null });
   assert.deepEqual(straight, { key: 'straight', lineId: null, words: 'meri dukaan ka hisaab roz gadbad hota tha.', why: null, advice: [], left: null, plan: null, command: { type: 'opening.use', kind: 'straight', lineId: v.idOf('namaste') } });
   const lineId = v.idOf('yeh dekho');
-  assert.deepEqual(result, { key: 'result', lineId, words: 'yeh dekho poora hisaab ek minute mein ban gaya.', why: 'result', advice: ['long'], left: null, plan: null, command: { type: 'opening.use', kind: 'result', lineId } });
+  const greeting = { words: 'Namaste dosto,', why: null, command: { type: 'opening.use', kind: 'result', lineId, skipGreeting: true }, plan: null, left: null, until: null }; // opening-greeting.test.js
+  assert.deepEqual(result, { key: 'result', lineId, words: 'yeh dekho poora hisaab ek minute mein ban gaya.', why: 'result', advice: ['long'], left: null, plan: null, command: { type: 'opening.use', kind: 'result', lineId }, greeting });
   assert.deepEqual(v.draft().rev, rev, 'looking changes nothing');
 });
 

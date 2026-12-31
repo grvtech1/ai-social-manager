@@ -12,6 +12,13 @@
 .op-strip:nth-child(even) .op-tag { transform: rotate(1.5deg); }
 .op-words { font-weight: 700; text-wrap: pretty; }
 .op-help { color: var(--muted); font-size: var(--fs-help); }
+/* "Skip the greeting too": a box to tick under the words of the result, and beside it what is left out or why it cannot be */
+.op-greet { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+.op-greet p { min-width: 0; overflow-wrap: anywhere; }
+.op-skip { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-help); font-weight: 900; text-align: left; cursor: pointer; }
+.op-skip i { flex: none; width: 18px; height: 18px; border: 1.5px solid var(--ink); border-radius: 3px; background: var(--card); }
+.op-skip[aria-checked="true"] i::after { content: ''; display: block; width: 5px; height: 10px; margin: 1px 0 0 5px; border: solid var(--ink); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
+.op-skip[aria-disabled="true"] { color: var(--muted); cursor: default; }
 /* the buttons of the strips stand under each other: hear, then use */
 .op-acts { display: contents; }
 .op-acts .btn { grid-row: 1; padding: 0 8px; justify-content: center; font-size: var(--fs-help); }
@@ -45,6 +52,7 @@
   .op-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; margin: 0 -12px; padding: 10px 12px; }
   .op-stamp { grid-area: 1 / 2; justify-self: end; }
   .op-said { grid-area: 2 / 1 / auto / -1; }
+  .op-skip { min-height: 44px; }
   .op-acts .btn { grid-row: 3; }
   .op-acts [data-opening^="hear:"] { grid-column: 1; }
   .op-acts [data-opening^="use:"] { grid-column: 2; }

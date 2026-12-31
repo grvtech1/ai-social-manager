@@ -8,8 +8,8 @@ import { insideLine, isCutIn, wordCutsOf } from './edit-words.js';
 import { leadOf } from './opening-lead.js';
 
 const WORDS = Object.freeze({ min: 5, max: 18 });
-/** After "Straight in" the first sentence still says at least this many words. */
-const MIN_LEFT = 4;
+/** A sentence whose start is taken off still says at least this many words. */
+export const MIN_LEFT = 4;
 // A first word that points to something said before: the sentence would sound cut off.
 const POINTS_BACK = /^\P{L}*(?:aur|lekin|par|toh?|phir|fir|isliye|is ?ke baad|and|but|so|then|also|और|लेकिन|पर|तो|फिर|इसलिए|इसके बाद)(?![\p{L}\p{M}\p{N}'])/iu; // hinglish-ok: first words of a sentence
 const ASKS = /\b(?:follow|subscribe|comment|link in bio|(?:like|share|save) kar(?:o|na|ein|en|iye|dena)?)\b|फॉलो|सब्सक्राइब|कमेंट/i; // hinglish-ok: calls to action
@@ -65,14 +65,17 @@ export function resultPicks(pkg, wordsByTake) {
   }).sort((a, b) => RANK.indexOf(a.why) - RANK.indexOf(b.why)); // a stable sort: the earliest of a kind stays first
 }
 
+/** The command that takes the first `count` said words of a sentence off the video: the sentence itself when they are all of it. */
+export const cutOf = (line, count) => (count === line.words.length
+  ? { type: 'line.decision', lineId: line.id, decision: 'drop' }
+  : { type: 'words.cut', takeId: line.takeId, ranges: [{ firstWord: line.words[0].index, lastWord: line.words[count - 1].index }], cut: true });
+
 /** The cut that takes the greeting or announcement off the start, as the command that makes it, or null. */
 export function straightCut(pkg, wordsByTake) {
   const [first, second] = saidLines(pkg, wordsByTake);
   const lead = first && leadOf(first.words.map((w) => w.text));
-  if (!lead) return null;
-  if (lead.words === first.words.length) return second ? { type: 'line.decision', lineId: first.id, decision: 'drop' } : null;
-  if (first.words.length - lead.words < MIN_LEFT) return null;
-  return { type: 'words.cut', takeId: first.takeId, ranges: [{ firstWord: first.words[0].index, lastWord: first.words[lead.words - 1].index }], cut: true };
+  if (!lead || (lead.words === first.words.length ? !second : first.words.length - lead.words < MIN_LEFT)) return null;
+  return cutOf(first, lead.words);
 }
 
 /**

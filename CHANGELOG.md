@@ -5,6 +5,13 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 31 Dec: start with the result and skip the greeting
+
+- On **Try another opening**, "Result first" now has **Skip the greeting too**, off until you tick it. **Hear it** plays exactly that video, past the place where the greeting was, and one Undo brings everything back.
+- A greeting sentence goes whole; a sentence that only begins with a greeting loses those words. What you said after the greeting about what is coming stays (**Straight in** takes that too).
+- The greeting **stays, with the reason**, when its sentence holds a number or a date, answers your hook, is one you chose to keep, has something of yours on it, or is all that would follow the first sentence.
+- Greetings are recognised better, also in Hindi letters. A sentence that only starts with such a word ("Doston ke saath…", "Namaste karna…", "Welcome to" a shop) is no longer cut by **Straight in**.
+
 ## 31 Dec: the short version keeps the story
 
 - The **Short** version of your recording now keeps what its opening makes people wait for, why it happened and what came of it. Only then does it look at the length.
