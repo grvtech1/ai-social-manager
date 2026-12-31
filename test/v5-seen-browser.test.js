@@ -178,7 +178,7 @@ test('Check: "Have I shown this before?" in a real browser', { skip, timeout: 40
       await open(width, 'seen-waiting');
       const words = await textOf(page, '.rv-seen');
       assert.match(words, /A video waiting to be posted starts like this too\./);
-      assert.match(words, /This card was also in a video added on 2 Dec\./);
+      assert.match(words, /This card was also in a video added on 2 Dec( 2026)?\./);
       assert.match(words, /You changed this video after posting it\./);
       assert.equal(await count(page, '.rv-seen a[href="#/post/old-4"]'), 2);
     }

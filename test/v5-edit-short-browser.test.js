@@ -62,8 +62,14 @@ test('Short and Full on Edit, one press apart', { skip: skip || (!locateFfmpeg()
       await key(page, 'Escape');
       await page.wait('!document.querySelector(".fe-compare")');
       assert.equal(await page.evalJs('document.activeElement.dataset.first'), 'compare');
-      const at = await page.evalJs('(() => { const r = document.querySelector("[data-first=compare]").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()');
-      for (const clickCount of [1, 2]) for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount });
+      // a double click on the button: the second click falls on whatever the window put there, at worst on a line
+      const press = async (selector, clickCount) => {
+        const at = await page.evalJs(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+        for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount });
+      };
+      await press('[data-first=compare]', 1);
+      await page.wait('document.querySelector(".fe-compare")?.open');
+      await press('.fc-row', 2);
       await sleep(300);
       assert.equal(await visible(), all, 'the second click of a double click presses no line in it');
       if (width < 600) {
