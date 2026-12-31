@@ -42,7 +42,7 @@ function videoView(m) {
   if (m.gone) return goneView(m.gone, m.posterUrl, m.tz);
   if (!m.videoUrl) return html`<p class="say bad">${R.missingFile}</p>`;
   const label = m.versionNo ? fmt(R.exact, { n: m.versionNo }) : R.exactNoNo;
-  return html`<figure class="rv-video"><figcaption>${label}${m.news ? html`<span class="rv-news">${m.news}</span>` : ''}</figcaption><video class="review-video" src="${m.videoUrl}"${m.posterUrl ? html` poster="${m.posterUrl}"` : ''} controls preload="metadata" playsinline aria-label="${label}"></video><p class="say bad rv-missing" role="status" hidden>${R.missingFile}</p></figure>${m.fbCut ? html`<p class="rv-note">${R.fbCut} <a class="tlink" href="#/post/${encodeURIComponent(m.id)}">${R.openPost}</a></p>` : ''}`;
+  return html`<figure class="rv-video"><figcaption>${label}${m.news ? html`<span class="rv-news">${m.news}</span>` : ''}</figcaption><video class="review-video" src="${m.videoUrl}"${m.posterUrl ? html` poster="${m.posterUrl}"` : ''} controls preload="metadata" playsinline aria-label="${label}"></video><div class="vn-add" data-notes-add></div><p class="say bad rv-missing" role="status" hidden>${R.missingFile}</p></figure>${m.fbCut ? html`<p class="rv-note">${R.fbCut} <a class="tlink" href="#/post/${encodeURIComponent(m.id)}">${R.openPost}</a></p>` : ''}`;
 }
 
 const filesView = (m) => (m.files.length ? html`<p class="rv-files"><b>${R.filesTitle}</b>${m.files.map((f) => html`<a class="tlink" href="${f.url}" download>${f.name}</a>`)}</p>` : '');
@@ -102,5 +102,5 @@ export function reviewView(m, { slots = [], changed = false, notice = '', ready 
       ${watch ? html`<section class="box rv-watch">${strip ? '' : html`<div class="rv-head"><h2 tabindex="-1">${REMAKE.watch}</h2></div>`}
         ${videoView(m)}${filesView(m)}</section>${m.firstOpen ? tickButton(m) : ''}` : html`${videoView(m)}${filesView(m)}`}
       ${linksView(m, inReview)}
-    </div><div class="rv-right">${standsView(m)}${judged ? problemsView(m, { verdict: inReview }) : ''}${places}${folds(more)}${changePanel(inReview ? remakePanel() : '')}</div></div></div>`;
+    </div><div class="rv-right"><div data-notes></div>${standsView(m)}${judged ? problemsView(m, { verdict: inReview }) : ''}${places}${inReview ? html`<p class="vn-ok" data-notes-ok hidden></p>` : ''}${folds(more)}${changePanel(inReview ? remakePanel() : '')}</div></div></div>`;
 }

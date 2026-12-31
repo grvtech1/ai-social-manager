@@ -72,6 +72,7 @@ import { registerEditorPlan } from './web/api-editor-plan.js';
 import { registerSeen } from './web/api-seen.js';
 import { registerFilms } from './web/api-films.js';
 import { registerSaidFacts } from './web/api-said-facts.js';
+import { registerVideoNotes } from './web/api-video-notes.js';
 import { registerEditorPropose } from './web/api-editor-propose.js';
 import { registerEditorPacing } from './web/api-editor-pacing.js';
 import { registerVeo } from './web/api-veo.js';
@@ -295,6 +296,7 @@ async function main() {
   registerEditorPlan(router, ctx); // where every word of his edit stands in the video, and how long it gets
   registerSeen(router, ctx); // "Have I shown this before?" on Check
   registerSaidFacts(router, ctx); // .../said-facts: his dates and numbers on the page he read
+  registerVideoNotes(router, ctx); // .../notes: "at 0:23 change this" on a finished video, for the maker
   registerEditorPropose(router, ctx); // R5: suggested edits (behind settings.aiEdit.proposals)
   registerEditorPacing(router, ctx); // P10 E2: pacing hints (behind settings.aiEdit.pacingHints)
   registerVeo(router, ctx);

@@ -1,0 +1,158 @@
+// The notes' routes (src/web/api-video-notes.js): what is refused, that one press saves one note, that no refusal repeats his words,
+// and the brief for the maker. No server: the handlers are called as the router would. All videos and words are made up.
+import { freshDb } from './helpers.js';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { paths } from '../src/config.js';
+import { createRouter } from '../src/web/http.js';
+import { registerVideoNotes } from '../src/web/api-video-notes.js';
+import { finishedVideo, newVersion } from './video-notes-helpers.js';
+
+const WORDS = 'the sky should be purple';
+
+function api(db) {
+  const router = createRouter();
+  registerVideoNotes(router, { db });
+  return async (method, url, body, { viaPhone = false, raw = null } = {}) => {
+    let out = '';
+    const sent = raw ?? (body === undefined ? null : JSON.stringify(body));
+    const req = Object.assign(Readable.from(sent === null ? [] : [Buffer.from(sent)]), { method, url, viaPhone, headers: {} });
+    const res = { writeHead: () => {}, setHeader: () => {}, end: (text) => { out = String(text); } };
+    const { handler, params } = router.match(method, url);
+    await handler(req, res, params);
+    return JSON.parse(out).data;
+  };
+}
+
+const base = (v) => `/api/content/${v.contentId}/notes`;
+const press = (v, more = {}) => ({ versionId: v.versionId, renderId: v.renderId, second: 3.2, text: WORDS, key: 'press-key-0001', ...more });
+const quiet = (status, code) => (err) => {
+  assert.equal(err.status, status, err.message);
+  if (code) assert.equal(err.code, code);
+  assert.ok(!JSON.stringify([err.message, err.hint, err.details, err.stack]).includes('purple'), 'his words are in no refusal');
+  return true;
+};
+
+test('a saved note comes back with the list; the same press twice is one note', async () => {
+  const db = freshDb();
+  const v = finishedVideo(db);
+  const call = api(db);
+  const first = await call('POST', base(v), press(v, { text: `  ${WORDS}\r\nand bigger  ` }));
+  assert.equal(first.versionId, v.versionId);
+  assert.equal(first.renderId, v.renderId, 'the video on Check');
+  assert.equal(first.notes.length, 1);
+  assert.equal(first.notes[0].text, `${WORDS}\nand bigger`, 'spaces around it go, a new line stays one new line');
+  const again = await call('POST', base(v), press(v, { text: `${WORDS}\nand bigger` }));
+  assert.equal(again.notes.length, 1);
+  assert.deepEqual((await call('GET', base(v))).notes, again.notes);
+});
+
+test('text of 1 to 500 characters and a second inside the video; the body holds nothing else', async () => {
+  const db = freshDb();
+  const v = finishedVideo(db);
+  const call = api(db);
+  const bad = [
+    press(v, { text: '' }), press(v, { text: '   \n ' }), press(v, { text: 'purple'.repeat(84) }), press(v, { text: 7 }),
+    press(v, { second: -1 }), press(v, { second: '3' }), press(v, { second: null }), press(v, { second: 24.5 }),
+    press(v, { key: 'short' }), press(v, { versionId: '../../x' }), press(v, { renderId: undefined }), press(v, { extra: WORDS }),
+  ];
+  for (const body of bad) await assert.rejects(call('POST', base(v), body), quiet(422), JSON.stringify(body).slice(0, 80));
+  const infinite = JSON.stringify(press(v)).replace('"second":3.2', '"second":1e400');
+  await assert.rejects(call('POST', base(v), undefined, { raw: infinite }), quiet(422));
+  await assert.rejects(call('POST', base(v), undefined, { raw: `{"text":"${WORDS}` }), quiet(400, 'bad_json'));
+  assert.equal((await call('GET', base(v))).notes.length, 0);
+  const full = await call('POST', base(v), press(v, { text: 'x'.repeat(500), second: 0 }));
+  assert.equal(full.notes[0].text.length, 500);
+});
+
+test('the version must belong to the item, and the item and note must exist', async () => {
+  const db = freshDb();
+  const v = finishedVideo(db);
+  const other = finishedVideo(db, { title: 'Another made-up video' });
+  const call = api(db);
+  await assert.rejects(call('POST', base(v), press(v, { versionId: other.versionId })), quiet(404));
+  await assert.rejects(call('POST', base(v), press(v, { renderId: other.renderId })), quiet(409));
+  await assert.rejects(call('POST', '/api/content/cnt_missing/notes', press(v)), quiet(404));
+  await assert.rejects(call('GET', '/api/content/cnt_missing/notes'), quiet(404));
+  const { notes: [note] } = await call('POST', base(v), press(v));
+  await assert.rejects(call('PUT', `${base(other)}/${note.id}`, { text: WORDS }), quiet(404));
+  await assert.rejects(call('DELETE', `${base(other)}/${note.id}`), quiet(404));
+  await assert.rejects(call('PUT', `${base(v)}/fb_none`, { text: WORDS }), quiet(404));
+  await assert.rejects(call('PUT', `${base(v)}/${note.id}`, { text: ' ' }), quiet(422));
+  await assert.rejects(call('POST', `${base(other)}/${note.id}/answer`, { answer: 'fixed', versionId: other.versionId, renderId: other.renderId }), quiet(404));
+  assert.equal((await call('GET', base(v))).notes[0].text, WORDS);
+});
+
+test('change and remove answer with the list as it is now', async () => {
+  const db = freshDb();
+  const v = finishedVideo(db);
+  const call = api(db);
+  const { notes: [note] } = await call('POST', base(v), press(v));
+  assert.equal((await call('PUT', `${base(v)}/${note.id}`, { text: 'green instead' })).notes[0].text, 'green instead');
+  assert.deepEqual((await call('DELETE', `${base(v)}/${note.id}`)).notes, []);
+  assert.deepEqual((await call('DELETE', `${base(v)}/${note.id}`)).notes, []);
+});
+
+test('Fixed and Still there on a new version; a stale screen or a missing second is refused', async () => {
+  const db = freshDb();
+  const v = finishedVideo(db);
+  const call = api(db);
+  await call('POST', base(v), press(v));
+  const { notes: two } = await call('POST', base(v), press(v, { second: 12, key: 'press-key-0002', text: 'purple again' }));
+  const next = newVersion(db, v.contentId);
+  const answer = (note, body) => call('POST', `${base(v)}/${note.id}/answer`, { renderId: next.renderId, ...body });
+  await assert.rejects(answer(two[0], { answer: 'fixed', versionId: next.versionId, renderId: v.renderId }), quiet(409, 'version_stale'));
+  await assert.rejects(answer(two[0], { answer: 'still', versionId: next.versionId }), quiet(422));
+  await assert.rejects(answer(two[0], { answer: 'maybe', versionId: next.versionId }), quiet(422));
+  await assert.rejects(answer(two[0], { answer: 'fixed', versionId: v.versionId }), quiet(409, 'version_stale'));
+  assert.equal((await answer(two[0], { answer: 'fixed', versionId: next.versionId })).notes.length, 1);
+  const { notes, versionId } = await answer(two[1], { answer: 'still', versionId: next.versionId, second: 10.5 });
+  assert.equal(versionId, next.versionId);
+  assert.deepEqual(notes.map((n) => [n.text, n.second, n.versionId]), [['purple again', 10.5, next.versionId]]);
+});
+
+test('the brief: every open note with its second, the sentence, the file and the version', async () => {
+  const db = freshDb();
+  const v = finishedVideo(db);
+  const call = api(db);
+  await call('POST', base(v), press(v, { text: 'The button should be green.\nAnd bigger.' }));
+  const next = newVersion(db, v.contentId, { seconds: 30 });
+  await call('POST', base(v), press(v, { versionId: next.versionId, renderId: next.renderId, second: 23.4, key: 'press-key-0002', text: 'End sooner' }));
+  const brief = await call('GET', `${base(v)}/brief`);
+  assert.equal(brief.open, 2);
+  assert.equal(brief.text, [
+    'Notes for the maker',
+    `Video: Made-up video (id ${v.contentId})`,
+    '2 open notes. Each time is counted in the file named above it.',
+    '',
+    'Version 2 (the video on Check now)',
+    `File: ${next.file} (0:30 long)`,
+    '',
+    '1. At 0:23 (23.4 s)',
+    '   Change: End sooner',
+    '   Said then: "That is the whole trick."',
+    '',
+    'Version 1 (an earlier video: not yet marked Fixed or Still there)',
+    `File: ${v.file} (0:24 long)`,
+    '',
+    '2. At 0:03 (3.2 s)',
+    '   Change: The button should be green.',
+    '           And bigger.',
+    '   Said then: "Open the settings page."',
+    '',
+    `When the new video is ready, send it back into this same video: import it with contentId "${v.contentId}".`,
+  ].join('\n'));
+  const phone = await call('GET', `${base(v)}/brief`, undefined, { viaPhone: true });
+  assert.ok(!phone.text.includes(paths.data), 'the laptop’s folders stay on the laptop');
+  assert.ok(phone.text.includes(`File: ${path.relative(paths.data, next.file).replaceAll('\\', '/')} (in the app's data folder, 0:30 long)`), phone.text);
+});
+
+test('the brief with no open note says so', async () => {
+  const db = freshDb();
+  const v = finishedVideo(db);
+  const brief = await api(db)('GET', `${base(v)}/brief`);
+  assert.equal(brief.open, 0);
+  assert.match(brief.text, /No open notes\.$/);
+});

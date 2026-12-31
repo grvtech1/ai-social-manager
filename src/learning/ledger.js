@@ -59,8 +59,8 @@ export function pickTag(db, feedbackId, tag) {
   return rowOut(db.get('SELECT * FROM feedback WHERE id = ?', feedbackId));
 }
 
-/** A video's feedback, newest first. */
-export const feedbackFor = (db, contentId, limit = 100) => db.all('SELECT * FROM feedback WHERE content_id = ? ORDER BY created_at DESC LIMIT ?', contentId, limit).map(rowOut);
+/** A video's feedback, newest first. His notes with a second (source 'note', src/content/video-notes.js) have their own list on Check. */
+export const feedbackFor = (db, contentId, limit = 100) => db.all("SELECT * FROM feedback WHERE content_id = ? AND source <> 'note' ORDER BY created_at DESC LIMIT ?", contentId, limit).map(rowOut);
 
 /**
  * Bring what the app's own tables already hold into the ledger, once each: rejections (his reason) and approvals

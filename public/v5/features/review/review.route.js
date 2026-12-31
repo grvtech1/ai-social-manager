@@ -22,6 +22,7 @@ import { getAppData } from '../../../v2/core/store.js';
 import { SLOTS } from './review.slots.js';
 import { slotHost } from './review.host.js';
 import { createHolds } from './review.holds.js';
+import { createVideoNotes } from './video-notes.panel.js';
 
 const R = STRINGS.review;
 const ID = /^[\w-]{1,80}$/;
@@ -54,8 +55,10 @@ export function mount(view, route) {
   let confirmed = false; // he said a page still holds: said once after the redraw
   let factsChecked = false; // he checked his facts and the report changed: its sentence takes the focus after the redraw
   const jump = createJump({ find: () => view.querySelector('.review-video') });
+  const notes = createVideoNotes({ view, id, api }); // one for the visit: what he is typing outlives a redraw
   function cleanup() {
     jump.forget();
+    notes.unmount();
     host.cleanup();
     remake?.cleanup();
     remake = null;
@@ -103,6 +106,7 @@ export function mount(view, route) {
     seen = mountSeen(view.querySelector('[data-seen]'), { id, api, player: () => Boolean(view.querySelector('.review-video:not([hidden])')) });
     claims = mountClaims(view.querySelector('[data-claims]'), { ...ctx, id, lang: model.lang });
     dock = mountDock(view.querySelector('.rv-watch'));
+    notes.mount(detail);
     showFirst();
     stopWatching = warned ? () => {} : watchWarnings(view.querySelector('.rv-problems'), seeWarnings);
     // Drawn again under his keyboard (after Approve, or a reload): the focus goes to the heading, not to the top of the page.
