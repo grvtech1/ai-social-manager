@@ -8,7 +8,7 @@ import { startKit, skip, click, intercept, count, rectOf, textOf, sleep } from '
 import { addVideo, ago, at, face, voice } from './results-helpers.js';
 
 const SIZES = [[1280, 580], [1440, 900], [390, 844]];
-const READY = `!!document.querySelector('.cut-lead')`;
+const READY = `!!document.querySelector('.cut-lead .btn.y')`; // the first story itself: the grey shape of a page still loading is a .cut-lead too
 const LINE = '.id-worked';
 const HERE = `!!document.querySelector('${LINE}')`;
 const SAID = 'On YouTube your own camera videos were seen more: typically 284 views against 35 in the first 3 days (9 and 10 videos). See the numbers';
