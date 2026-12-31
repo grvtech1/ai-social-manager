@@ -4,6 +4,7 @@ import { CS } from '../../strings/en.capsound.js';
 import { fmt } from '../../strings/en.js';
 import { wordsIn } from './cap.cues.js';
 import { importantOf, keyOf } from './capfx/important.js';
+import { captionTexts, hasHindiLetters } from './capfx/preview.js';
 
 const clean = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -46,6 +47,7 @@ export function captionStyle(pkg, settings) {
     hand: Boolean(pkg?.editSettings?.captions?.cues?.length),
     keys: c.keyTerms ? keyWords(pkg) : new Set(),
     important: importantOf(pkg), // the words Word pop moves
+    hindi: hasHindiLetters(captionTexts(pkg)), // over such letters a moving look is not drawn, anywhere in the video (drawnStyle)
     maxWords: Math.max(1, Number(c.maxWordsPerChunk) || 2),
     lines: Number(c.maxLines) || 2,
     chars: Number(c.maxCharsPerLine) || 24,

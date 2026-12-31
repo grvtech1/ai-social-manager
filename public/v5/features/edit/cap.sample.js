@@ -55,7 +55,7 @@ const standing = (spot, lines, { look, measure, marginV }) => spot.place?.({ lin
 export function captionSvg({ words, counts = null, on = 0, look, spot, marginV, measure = roughWidth }) {
   const all = words.map((w, n) => ({ text: w.text, n }));
   const from = (i) => counts.slice(0, i).reduce((sum, n) => sum + n, 0);
-  const style = drawnStyle(look.style, words.map((w) => w.text));
+  const style = drawnStyle(look.style, words.map((w) => w.text), look.hindi);
   if (fxLook(style)) {
     const moving = { ...look, style };
     const texts = counts ? counts.map((n, i) => all.slice(from(i), from(i) + n).map((w) => w.text)) : lookLines(all, moving, spot);
@@ -87,7 +87,7 @@ export function captionSvg({ words, counts = null, on = 0, look, spot, marginV, 
  * the place where the caption stands, with him where the finished video has him (`his`). At the edge of the picture the cut moves, never the caption.
  */
 export function sampleView({ words, look, spot, still = null, his = null, measure = roughWidth }) {
-  const fx = fxLook(drawnStyle(look.style, words.map((w) => w.text)));
+  const fx = fxLook(drawnStyle(look.style, words.map((w) => w.text), look.hindi));
   const lines = fx ? lookLines(words, look, spot) : linesOf(words, (text) => measure(text, look.size), spot.room).map((line) => line.map((word) => word.text));
   const at = fx ? lookPlace(lines, { look, spot, measure }) : spot.place?.({ lines: lines.map((line) => line.join(' ')), size: look.size, measure }) ?? { x: spot.x, bottom: spot.bottom, size: look.size };
   const block = fx ? blockOf(fx, lines) : null;

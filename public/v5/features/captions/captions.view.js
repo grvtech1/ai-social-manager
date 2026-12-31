@@ -55,7 +55,7 @@ export function captionsSheet({ look, place, still, measure }) {
   const caption = still?.caption ?? standIn(look.size);
   return html`<h3 class="cd-h">${CD.captions}</h3>
 <div class="cd-looks" role="group" aria-label="${CD.look}">${Object.entries(LOOK_STYLES).map(([key, style]) => html`<button type="button" class="cd-look" data-cap="${key}" aria-pressed="${pressed(look.look === key && !look.moving)}">${lookPrint({ picture: still?.picture, caption, look: { ...look, style }, measure })}<span class="nm">${CS.looks[key]}</span></button>`)}</div>
-${hasHindiLetters(caption.lines.flat()) ? html`<p class="cd-help">${CS.hindiKeeps}</p>` : ''}<div class="cd-row">${choice(CD.size, SIZES.map((s) => op(html`data-cs="size:${s}"`, look.sizeName === s, CS.sizes[s])))}
+${look.hindi || hasHindiLetters(caption.lines.flat()) ? html`<p class="cd-help">${CS.hindiKeeps}</p>` : ''}<div class="cd-row">${choice(CD.size, SIZES.map((s) => op(html`data-cs="size:${s}"`, look.sizeName === s, CS.sizes[s])))}
 ${choice(CD.place, PLACES.map((p) => op(html`data-place="${p}"`, place === p, CD.places[p])))}</div>
 <p class="cd-help">${CD.placeNote}</p>`;
 }

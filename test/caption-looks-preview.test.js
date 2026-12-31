@@ -14,6 +14,9 @@ import { fxEvents } from '../public/v5/features/edit/capfx/write-ass.js';
 import { clipCues, FRAME, settingsFor } from './caption-looks-fixture.js';
 import { sampleMarkup } from '../public/v5/features/settings/sample.page.js';
 import { lookPrint } from '../public/v5/features/captions/captions.draw.js';
+import { captionsSheet } from '../public/v5/features/captions/captions.view.js';
+import { sampleView } from '../public/v5/features/edit/cap.sample.js';
+import { CS } from '../public/v5/strings/en.capsound.js';
 import { drawnOf } from './caption-looks-frames-helpers.js';
 
 const PKG = { scenes: [{ narration: 'Aaj hum dekhenge.', beats: [{ word: 'paise' }] }] };
@@ -147,4 +150,59 @@ test('the small pictures of Settings and of the caption panel set the three look
     });
     assert.deepEqual(seen, [seen[0], seen[0], seen[0]], `at ${fontSize}: ${JSON.stringify(seen)}`);
   }
+});
+
+/** A Hinglish video with Hindi letters in two of its three captions; the middle one is all Latin. */
+const MIXED = ['नमस्ते दोस्तों', 'ChatGPT open', 'करो अभी'];
+const mixedPkg = (editSettings) => ({ scenes: MIXED.map((narration, i) => ({ id: `s${i}`, narration })), ...(editSettings ? { editSettings } : {}) });
+const timedCues = (texts) => texts.map((text, i) => ({ start: i * 2, end: i * 2 + 2, text, wordTimes: words(text).map((_, n) => ({ start: i * 2 + n * 0.6, end: i * 2 + n * 0.6 + 0.6 })) }));
+/** A moving look draws paths (strips, boxes) or sets every letter at its own x; the plain look does neither. */
+const moves = (markup) => /<path d="M|<text x="[\d.]+ [\d.]+ /.test(String(markup));
+
+function playerAt(look, spot, texts, at) {
+  let inner = '';
+  const svg = { set innerHTML(v) { inner = v; }, get innerHTML() { return inner; } };
+  const stage = createCaptionStage({ slot: () => svg, say: () => null, measure });
+  stage.show({ cues: onPage(timedCues(texts)), inVideo: (t) => t, look, spot, near: false });
+  stage.at(at);
+  return inner;
+}
+
+test('one Hindi word anywhere in the video: player, sample and panel show the plain look the video has', () => {
+  const settings = settingsFor('paper');
+  const [look, spot] = [captionStyle(mixedPkg(), settings), captionSpot(mixedPkg(), settings)];
+  const { ass } = buildAss(timedCues(MIXED), { settings, frame: FRAME });
+  assert.ok(!ass.includes(',Fx,,'), 'the video draws no moving look');
+  const latin = words(MIXED[1]).map((text) => ({ text }));
+  const caption = { lines: [words(MIXED[1])], size: 76, x: 501, bottom: 1450 }; // the still shows the Latin caption
+  const drawn = {
+    player: playerAt(look, spot, MIXED, 2.7),
+    sample: captionSvg({ words: latin, on: 1, look, spot, measure }),
+    button: sampleView({ words: latin, look, spot, measure }),
+    print: lookPrint({ caption, look, measure }),
+  };
+  for (const [where, markup] of Object.entries(drawn)) {
+    assert.match(String(markup), /ChatGPT|>C</, `${where} shows the caption`);
+    assert.ok(!moves(markup), `${where} shows no moving look`);
+  }
+  assert.ok(String(captionsSheet({ look, place: 'usual', still: { caption }, measure })).includes(CS.hindiKeeps), 'and the panel says why');
+});
+
+test('the player decides from every caption it has, also where the script itself has no Hindi letter', () => {
+  const settings = settingsFor('paper');
+  const [look, spot] = [captionStyle(PKG, settings), captionSpot(PKG, settings)];
+  assert.ok(!moves(playerAt(look, spot, MIXED, 2.7)), 'words he was heard saying count too');
+  assert.ok(moves(playerAt(look, spot, ['Hello friends', MIXED[1], 'do it now'], 2.7)), 'and with none the look moves');
+});
+
+test('Hindi letters that the video does not show take no look away', () => {
+  const settings = settingsFor('paper');
+  const corrected = mixedPkg({ captions: { lines: [{ lineId: 'a', was: MIXED[0], text: 'Namaste dosto' }, { lineId: 'b', was: MIXED[2], hide: true }] } });
+  const byHand = mixedPkg({ captions: { cues: [{ start: 0, end: 2, text: 'ChatGPT open' }] } });
+  for (const pkg of [corrected, byHand]) {
+    const look = captionStyle(pkg, settings);
+    assert.ok(moves(captionSvg({ words: [{ text: 'ChatGPT' }], look, spot: captionSpot(pkg, settings), measure })));
+  }
+  const typed = captionStyle(mixedPkg({ captions: { cues: [{ start: 0, end: 2, text: 'करो' }] } }), settings);
+  assert.ok(!moves(captionSvg({ words: [{ text: 'ChatGPT' }], look: typed, spot: captionSpot(PKG, settings), measure })), 'typed Hindi letters do');
 });

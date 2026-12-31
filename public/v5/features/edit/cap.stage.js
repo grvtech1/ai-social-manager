@@ -27,7 +27,9 @@ export function createCaptionStage({ slot, say, measure, reduced = stillAsked })
   let t = 0;
   let drawn = '';
   let track = null; // of a moving look, made anew after every change
-  const moving = () => Boolean(now.look && !now.look.moving && !now.look.hand && fxLook(drawnStyle(now.look.style, now.cues.flatMap((c) => c.words.map((w) => w.text)))));
+  let look = null; // now.look as the video draws it: decided once from the words of every caption (drawnStyle)
+  const asDrawn = () => now.look && { ...now.look, style: drawnStyle(now.look.style, now.cues.flatMap((c) => c.words.map((w) => w.text))) };
+  const moving = () => Boolean(look && !look.moving && !look.hand && fxLook(look.style));
   const put = (svg, key, inner) => {
     if (key === drawn) return;
     drawn = key;
@@ -46,15 +48,15 @@ export function createCaptionStage({ slot, say, measure, reduced = stillAsked })
     const svg = slot();
     if (!svg) return;
     if (track) return drawLook(svg);
-    const cue = now.look && !now.look.moving && !now.look.hand ? cueAt(now.cues, now.inVideo(t), now) : null;
+    const cue = look && !look.moving && !look.hand ? cueAt(now.cues, now.inVideo(t), now) : null;
     const on = cue ? wordAt(cue, now.inVideo(t)) : 0;
-    put(svg, cue ? `${cue.k} ${cue.from} ${on}` : '', () => (cue ? String(html`<g class="capst-cue" data-capline="${cue.words[on].k}">${captionSvg({ words: cue.words, on, look: now.look, spot: now.spot, marginV: cue.marginV, measure })}</g>`) : ''));
+    put(svg, cue ? `${cue.k} ${cue.from} ${on}` : '', () => (cue ? String(html`<g class="capst-cue" data-capline="${cue.words[on].k}">${captionSvg({ words: cue.words, on, look, spot: now.spot, marginV: cue.marginV, measure })}</g>`) : ''));
   };
   return Object.freeze({
     show(next) {
       now = { ...now, ...next };
-      // the video has one look for all its captions: over Devanagari words it is the plain one (captionSvg)
-      track = moving() ? lookTrack(now.cues, { look: now.look, spot: now.spot, measure, motion: !reduced() }) : null;
+      look = asDrawn();
+      track = moving() ? lookTrack(now.cues, { look, spot: now.spot, measure, motion: !reduced() }) : null;
       drawn = null;
       draw();
       const line = say();

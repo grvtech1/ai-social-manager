@@ -68,3 +68,16 @@ test('the Edit screen is told with every draft, and the still of Captions and so
     assert.deepEqual([still.caption.bottom, still.faceMeasured], [bottom, Boolean(captionFace)]);
   }
 });
+
+test('a moving look over a video with a Hindi word somewhere else: the still stands where the plain captions of the video do', () => {
+  const still = (highlightStyle, hindi) => {
+    const v = video(CAMERA);
+    v.made({ ...MEASURED, faceTop: 500, faceBottom: 1200 }); // so placed that a moving look and the plain one differ
+    const said = (s) => `${s.narration} करो अभी`;
+    const scenes = v.pkg.scenes.map((s, i) => (hindi && i === v.pkg.scenes.length - 1 ? { ...s, narration: said(s), delivery: { ...s.delivery, cue: said(s) } } : s));
+    v.db.run('UPDATE content_versions SET package_json = ? WHERE id = ?', JSON.stringify({ ...v.pkg, scenes }), currentVersion(v.db, v.id).id);
+    return captionStill(v.db, settingsFor(v.db, { production: { captions: { highlightStyle } } }), v.id).caption;
+  };
+  assert.notDeepEqual(still('paper', false), still('colour', false), 'in Latin letters the paper strip has its own place beside his face');
+  assert.deepEqual(still('paper', true), still('colour', true), 'with a Hindi word anywhere it is the plain caption');
+});

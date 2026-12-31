@@ -266,7 +266,7 @@ export const captionPositionTag = (placement) => placement.positioned ? `{\\an2\
  * colour, the word being spoken in their active colour. `byHand`: captions he typed as a list keep
  * the lines they always had. Returns {ass, issues} where issues lists chunks that do not fit.
  */
-export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight = 0, byHand = false, important = undefined }) {
+export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight = 0, byHand = false, important = undefined, hindi = false }) {
   const cap = settings.production.captions;
   const capColors = cap.colors;
   const fontSize = captionFontSize(settings);
@@ -276,7 +276,7 @@ export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight 
   // 29 Oct 2026 fix: per-cue placement boxes returned so QC reads the rendered placement
   // (including any promoted headerHeight) instead of re-calling captionPlacement separately.
   const placements = [];
-  const anyDeva = cues.some((c) => hasDevanagari(c.text));
+  const anyDeva = hindi || cues.some((c) => hasDevanagari(c.text)); // hindi: said by a caller that hands over only some of the video's captions
   // "Inter ExtraBold" is its own family (not bold); Devanagari's bold face is chosen by the Bold flag.
   const fontName = anyDeva ? 'Noto Sans Devanagari' : 'Inter ExtraBold';
   const bold = anyDeva ? -1 : 0;
@@ -342,7 +342,7 @@ export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight 
     });
   });
   const requiredHeader = Math.max(headerHeight, ...fallbacks.map(f => f.headerHeight || 0));
-  if (requiredHeader > headerHeight) return buildAss(cues, { settings, frame, keyTerms, headerHeight: requiredHeader, byHand, important });
+  if (requiredHeader > headerHeight) return buildAss(cues, { settings, frame, keyTerms, headerHeight: requiredHeader, byHand, important, hindi });
   const marginV = H - frame.captionBottom; // split screens: the caption sits on the seam
   const marginL = settings.production.safeArea.left;
   const marginR = settings.production.safeArea.right;

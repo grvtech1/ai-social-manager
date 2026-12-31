@@ -18,6 +18,7 @@ import { LOOKS } from '../public/v5/features/edit/capfx/index.js';
 import { apart, burnedFrames, drawnOf, H, inkBox, joined, W } from './caption-looks-frames-helpers.js';
 import { clipCues, FRAME, settingsFor } from './caption-looks-fixture.js';
 import { count, skip as noBrowser, startKit } from './v5-ui3-browser-kit.mjs';
+import { CS } from '../public/v5/strings/en.capsound.js';
 
 process.env.ASM_NO_WORKER = '1';
 
@@ -30,11 +31,14 @@ const words = (text) => text.split(/\s+/);
 const onPage = (cues) => cues.map((c, k) => ({ k, from: c.start, to: c.end, words: c.wordTimes.map((w, i) => ({ k, text: words(c.text)[i], from: w.start, to: w.end })) }));
 const moments = (cues) => cues.flatMap((c) => [c.start + 0.07, c.start + (c.end - c.start) * 0.62]).map((t) => Math.round(t * 30));
 
-async function prepare(db) {
+/** A made-up video with a drawn picture, its captions in paper strips. hindi: its last line has Hindi letters too. */
+async function paperVideo(db, { title, hindi = false }) {
   const idea = getIdea('counter-arguments');
-  const item = createContentItem(db, { title: 'A made-up video in paper strips', series: idea.series, pillar: idea.pillar });
+  const item = createContentItem(db, { title, series: idea.series, pillar: idea.pillar });
   const made = packageFromIdea(idea, getSettings(db));
-  addVersion(db, item.id, { ...made, editSettings: { ...made.editSettings, captions: { highlightStyle: 'paper' } } }, { createdBy: 'template' });
+  const said = (scene) => `${scene.narration} करो अभी`;
+  const scenes = made.scenes.map((scene, i) => (hindi && i === made.scenes.length - 1 ? { ...scene, narration: said(scene), delivery: { ...scene.delivery, cue: said(scene) } } : scene));
+  addVersion(db, item.id, { ...made, scenes, editSettings: { ...made.editSettings, captions: { highlightStyle: 'paper' } } }, { createdBy: 'template' });
   const version = currentVersion(db, item.id);
   const id = newId('rnd');
   const dir = path.join(paths.media, item.id, id);
@@ -42,8 +46,10 @@ async function prepare(db) {
   await ffmpeg(['-f', 'lavfi', '-i', 'color=c=0x2F6F8F:s=1080x1920', '-vf', 'drawbox=x=90:y=420:w=900:h=520:color=0xE8DCC0:t=fill', '-frames:v', '1', path.join(dir, 'scene_0.png')]);
   const timings = { renderSeconds: 60, scenes: version.package.scenes.map((s) => ({ sceneId: s.id, speech: 4 })) };
   db.run("INSERT INTO renders (id, content_id, version_id, status, dir, timings_json, created_at) VALUES (?, ?, ?, 'preview', ?, ?, ?)", id, item.id, version.id, dir, JSON.stringify(timings), nowIso());
-  return { ids: { paper: item.id } };
+  return item.id;
 }
+
+const prepare = async (db) => ({ ids: { paper: await paperVideo(db, { title: 'A made-up video in paper strips' }), mixed: await paperVideo(db, { title: 'A made-up video with a Hindi line', hindi: true }) } });
 
 /** Puts the player's caption stage alone on the page, at the video's size, on the dark ground of the burned frames. */
 const stageOf = (settings, cues) => `(async () => {
@@ -117,6 +123,25 @@ test('the moving caption looks in a browser', { skip }, async (t) => {
       await shot(`captions-looks-${width}x${height}`);
     });
   }
+
+  await t.test('a Hindi word in one line: no strip on the screen or the player, and the screen says why', async () => {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 580, deviceScaleFactor: 1, mobile: false });
+    await page.go(`#/captions/${seed.ids.mixed}?from=make`, 'document.querySelector(".cd-frame image") !== null && document.querySelector(".cd-look") !== null');
+    await page.wait("document.fonts.check('800 60px Caption')");
+    assert.equal(await count(page, '.cd-frame path:not(.cd-veil)'), 0, 'the still shows the plain caption');
+    assert.equal(await count(page, '.cd-look[data-cap="paper"] path'), 0, 'and so does the Paper strip button');
+    assert.ok(await page.evalJs(`document.querySelector('#view').textContent.includes(${JSON.stringify(CS.hindiKeeps)})`), 'the reason is on the screen');
+    await page.guards(1280);
+    await shot('captions-looks-hindi-1280x580');
+    // on the player the middle caption is all Latin letters
+    const cues = ['नमस्ते दोस्तों', 'ChatGPT open', 'करो अभी'].map((text, i) => ({ start: i * 2, end: i * 2 + 2, text, wordTimes: words(text).map((_, n) => ({ start: i * 2 + n * 0.6, end: i * 2 + n * 0.6 + 0.6 })) }));
+    await page.go('#/', 'document.querySelector("#view") !== null');
+    await video();
+    await page.evalJs(stageOf(settingsFor('paper'), onPage(cues)));
+    const shown = await page.evalJs(at(2.7));
+    assert.match(shown, />ChatGPT</);
+    assert.doesNotMatch(shown, /<path/);
+  });
 
   await t.test('with less motion asked for, a word comes in without moving', async () => {
     await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });

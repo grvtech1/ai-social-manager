@@ -10,8 +10,20 @@ const DEVANAGARI = /[ऀ-ॿ꣠-ꣿ]/; // as the render's (src/media/fonts.js): 
 const RESTED = 0.3; // seconds into a caption at which nothing of it moves any more
 
 export const hasHindiLetters = (texts) => texts.some((text) => DEVANAGARI.test(String(text ?? '')));
-/** The style that is drawn: over Devanagari words a moving look is the plain colour look, as in the video. */
-export const drawnStyle = (style, texts) => (fxLook(style) && hasHindiLetters(texts) ? 'colour' : style);
+/** Every text the captions of this video are made from, as the package says them: his hand-made list, else the script with the sentences whose caption
+ *  he changed or hid; and what he typed over one. */
+export function captionTexts(pkg) {
+  const set = pkg?.editSettings ?? {};
+  const list = set.captions?.cues;
+  const script = () => (set.captions?.lines ?? []).reduce(
+    (all, line) => (line.was && (line.hide || line.text) ? all.replace(line.was, line.hide ? '' : line.text) : all),
+    (pkg?.scenes ?? []).map((scene) => scene.narration ?? '').join('\n'),
+  );
+  return [...(list?.length ? list.map((cue) => cue.text) : [script()]), ...(set.captionOverride ?? []).map((over) => over.text)];
+}
+/** The style that is drawn: over Devanagari words a moving look is the plain colour look. The video has one look for all its captions, so this is
+ *  decided from all their words: `texts` are those at hand, `hindi` says that others of the same video have such letters. */
+export const drawnStyle = (style, texts, hindi = false) => (fxLook(style) && (hindi || hasHindiLetters(texts)) ? 'colour' : style);
 /** The lines of a caption of this look, as the video breaks them. words: [{ text }] -> [[text]]. */
 export const lookLines = (words, look, spot) => linesOf(words, (text) => breakWidth(text, look.size), spot.room).map((line) => line.map((w) => w.text));
 
