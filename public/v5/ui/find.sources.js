@@ -41,8 +41,10 @@ async function readVideos(appData) {
   await data.load();
   const { snapshot, error, status } = data.store.get();
   if (!snapshot || status === 'error') throw new Error(error ?? 'The videos did not arrive');
-  const { rowFacts } = await import('../features/videos/videos.model.js');
-  return snapshot.videos.map((v) => ({ id: v.id, title: v.title, lang: v.lang, coverUrl: v.coverUrl, frameUrl: v.frameUrl, ...rowFacts(v) }));
+  const [{ rowFacts }, { ASIDE }] = await Promise.all([import('../features/videos/videos.model.js'), import('../strings/en.aside.js')]);
+  const lineOf = (v) => ({ id: v.id, title: v.title, lang: v.lang, coverUrl: v.coverUrl, frameUrl: v.frameUrl, ...rowFacts(v) });
+  // What he set aside is out of the lists, not out of reach: the search still finds it and says where it is.
+  return [...snapshot.videos.map(lineOf), ...(snapshot.aside ?? []).map((v) => ({ ...lineOf(v), note: ASIDE.mark }))];
 }
 
 const filesOf = (answer) => (answer?.groups ?? []).flatMap((g) => g.items.map((i) => ({ name: i.name, group: g.kind })));

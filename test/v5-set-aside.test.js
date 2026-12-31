@@ -4,7 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildVideos } from '../public/v2/shared/status-model.js';
 import { createAppData } from '../public/v2/core/store.js';
-import { videosPage } from '../public/v5/features/videos/videos.model.js';
+import fs from 'node:fs';
+import { videosPage, shownPlans, focusAfter } from '../public/v5/features/videos/videos.model.js';
 import { pageView } from '../public/v5/features/videos/videos.view.js';
 import { QUESTIONS } from '../public/v5/core/press-guard.js';
 import { buildWeek } from '../public/v5/features/calendar/calendar.model.js';
@@ -33,7 +34,7 @@ test('the old ones are one button, then a list to look at with what stands on ea
   const m = page();
   assert.deepEqual(m.old.map((r) => r.id).sort(), ['noted', 'old']);
   const closed = String(pageView(m));
-  assert.match(closed, /data-old data-focus="old">Set aside 2 old ones</);
+  assert.match(closed, /data-old data-focus="old">Set aside 2 not touched for 30 days</);
   assert.doesNotMatch(closed, /data-old-yes/);
   const open = String(pageView(m, { listing: true }));
   assert.match(open, /Has a plan date \(3 Nov\) and your recording\./);
@@ -55,11 +56,53 @@ test('both questions are guarded against a double press, and each has one safe "
   assert.match(String(pageView(page(), { listing: true })), /data-old-no="no"/);
 });
 
+test('one old one says what it is, not "old one"', () => {
+  const one = videosPage(buildVideos({ items: [ITEMS[0]] }), { tab: 'drafts' });
+  assert.match(String(pageView(one)), />Set aside 1 not touched for 30 days</);
+});
+
+test('"Set aside" sends the plan dates the page showed', () => {
+  assert.deepEqual(shownPlans(page(), ['old', 'noted', 'busy']), { noted: '2026-11-03' });
+});
+
+test('after a row leaves the keyboard goes to the next one, else to the closed place; a row brought back gets it', () => {
+  const m = page();
+  const ids = m.groups.flatMap((g) => g.rows).map((r) => r.id);
+  assert.deepEqual(focusAfter(m, ids[0]).slice(0, 2), [`aside-${ids[1]}`, `aside-${ids[2]}`]);
+  assert.equal(focusAfter(m, ids[0]).at(-1), 'away');
+  assert.deepEqual(focusAfter(m, null), ['away']);
+  assert.deepEqual(focusAfter(m, 'gone', true), ['aside-gone', 'away']);
+  assert.match(String(pageView(m)), /<summary data-focus="away">/);
+});
+
+test('the question is tied to its two buttons', () => {
+  const out = String(pageView(page(), { asking: 'noted' }));
+  assert.match(out, /<span id="vask-noted">This one has/);
+  assert.equal(out.match(/aria-describedby="vask-noted"/g)?.length, 2);
+});
+
+test('the status line is read out once: the page keeps its own place for that', () => {
+  assert.doesNotMatch(String(pageView(page(), { said: 'Set aside.' })), /class="vsaid" role="status"/);
+});
+
+test('"Try again" and "Set aside" stand side by side under the main button', () => {
+  const failed = item('failed', { state: 'researched', current_version_id: null, state_reason: 'Script not written: the free AI limit was used up. Press Try again.' });
+  const out = String(pageView(videosPage(buildVideos({ items: [failed] }), { tab: 'drafts' })));
+  assert.match(out, /<div class="vunder"><button[^>]*data-again="failed"[^>]*>Try again<span[^<]*<\/span><\/button><button[^>]*data-aside="failed"/);
+});
+
+const CSS_TEXT = fs.readFileSync(new URL('../public/v5/css/videos.css', import.meta.url), 'utf8');
+
+test('the list of old ones is as low as the window needs, and no "Set aside" button is lower than a finger', () => {
+  assert.match(/\.vold-list ul \{[^}]*\}/.exec(CSS_TEXT)[0], /max-height: clamp\([^;]*100vh/);
+  for (const rule of CSS_TEXT.match(/[^{}]*\.vaside-btn[^{}]*\{[^}]*\}/g)) assert.doesNotMatch(rule, /min-height: (?!var\(--ctl\)|44px)/, rule);
+});
+
 test('what is set aside has one closed place, with a way back', () => {
   const m = page();
   assert.equal(m.total, 4, 'not counted with the rest');
   const out = String(pageView(m));
-  assert.match(out, /<details class="vaside"><summary>Set aside \(1\)<\/summary>/);
+  assert.match(out, /<details class="vaside"><summary data-focus="away">Set aside \(1\)<\/summary>/);
   assert.match(out, /data-bring="gone"/);
   const all = String(pageView(videosPage([], { aside: buildVideos({ items: AWAY }) })));
   assert.match(all, /Every video is set aside\./);

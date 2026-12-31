@@ -39,7 +39,7 @@ test('the screen: what matters open, the small notes in one closed line under it
   const out = String(problemsView(model(CHECKS, FOLD), { verdict: true }));
   const [open, folded] = out.split('<details');
   assert.match(open, /Check before you post/);
-  assert.match(open, /New in this video/);
+  assert.match(open, /About this video/);
   assert.doesNotMatch(open, /data-check="writing\.human"/);
   assert.match(folded, /rv-small"><summary><b>2 small notes, same as your last videos<\/b>/);
   assert.doesNotMatch(folded, /^[^>]* open/, 'closed');

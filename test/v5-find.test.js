@@ -12,6 +12,7 @@ import { viewOfAddress } from '../public/v5/features/files/files.model.js';
 import { DEFS } from '../public/v2/features/automations/automations.defs.js';
 import { STRINGS as OLD } from '../public/v2/strings/en.js';
 import { parseHash } from '../public/v2/core/route-parse.js';
+import { buildVideos } from '../public/v2/shared/status-model.js';
 
 globalThis.document ??= { querySelector: () => null }; // the shell's api looks for the page's own tag when it loads; the test hands over its own api
 const { createFindSources } = await import('../public/v5/ui/find.sources.js');
@@ -117,7 +118,7 @@ test('the markup escapes every value and marks one line; the note and the spoken
 });
 
 /** The reads on a rig: answers by path, one clock the test turns. */
-function rig({ fail = [] } = {}) {
+function rig({ fail = [], snapshot = { videos: [] } } = {}) {
   const asked = [];
   const waits = [];
   const answers = { '/api/image-posts': [{ id: 'ip_1', title: 'Lamp tips' }], '/api/settings': { settings: { production: { voice: { provider: 'upload' } } } } };
@@ -128,7 +129,7 @@ function rig({ fail = [] } = {}) {
   };
   const appData = () => ({
     load: async () => {},
-    store: { get: () => (fail.includes('videos') ? { status: 'error', error: 'x', snapshot: null } : { status: 'ready', snapshot: { videos: [] } }) },
+    store: { get: () => (fail.includes('videos') ? { status: 'error', error: 'x', snapshot: null } : { status: 'ready', snapshot }) },
   });
   let changes = 0;
   const sources = createFindSources({ changed: () => { changes += 1; }, api, appData, timers: { setTimeout: (fn) => { waits.push(fn); return waits.length; }, clearTimeout: (n) => { if (n) waits[n - 1] = null; } } });
@@ -162,6 +163,15 @@ test('nothing is read before he types; videos, posts and settings once for an op
   sources.close();
   sources.read('la');
   assert.equal(asked.filter((a) => a === 'GET /api/image-posts').length, 2, 'the next opening reads again');
+});
+
+test('a video he set aside is still found, and its line says so', async () => {
+  const aside = buildVideos({ items: [{ id: 'cnt_away', title: 'Lamp repair', state: 'idea', updated_at: '2026-10-01T10:00:00.000Z', aside: { at: '2026-12-30T10:00:00.000Z', canSetAside: true } }] });
+  const { sources, settle } = rig({ snapshot: { videos: [], aside } });
+  sources.read('lamp');
+  await settle('lamp');
+  const [found] = sources.read('lamp').videos;
+  assert.deepEqual([found.title, found.note], ['Lamp repair', 'Set aside']);
 });
 
 test('a setting that waits on another choice says which one and leads to it', async () => {

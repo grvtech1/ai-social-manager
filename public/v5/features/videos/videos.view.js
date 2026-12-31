@@ -41,11 +41,17 @@ const platformsView = (keys) => (keys.length
 
 const andList = (words) => LIST.format(words);
 
-/** "Set aside" on a row; with something standing on the piece, the row says it and asks first. */
-function asideView(row, asking) {
-  if (!row.aside) return '';
-  if (asking !== row.id) return html`<button type="button" class="vaside-btn" data-aside="${row.id}" data-focus="aside-${row.id}">${ASIDE.button}<span class="sr">: ${row.title}</span></button>`;
-  return html`<div class="vask" role="group" aria-label="${row.title}"><span>${fmt(ASIDE.ask, { what: andList(row.aside) })}</span><button type="button" class="btn sm" data-aside-yes="${row.id}" data-focus="yes-${row.id}">${ASIDE.yes}</button><button type="button" class="btn sm" data-aside-no="no" data-focus="no-${row.id}">${ASIDE.keep}</button></div>`;
+/** Under the row's action, side by side: "Try again" for a script that was not written, and "Set aside". */
+function underView(row, asking) {
+  const again = row.again ? html`<button type="button" class="btn sm vagain" data-again="${row.id}" data-focus="again-${row.id}">${STRINGS.home.retry}<span class="sr">: ${row.title}</span></button>` : '';
+  const aside = row.aside && asking !== row.id ? html`<button type="button" class="vaside-btn" data-aside="${row.id}" data-focus="aside-${row.id}">${ASIDE.button}<span class="sr">: ${row.title}</span></button>` : '';
+  return again || aside ? html`<div class="vunder">${again}${aside}</div>` : '';
+}
+
+/** With something standing on the piece, the row says it and asks first; both answers are tied to the question. */
+function askView(row, asking) {
+  if (!row.aside || asking !== row.id) return '';
+  return html`<div class="vask" role="group" aria-label="${row.title}"><span id="vask-${row.id}">${fmt(ASIDE.ask, { what: andList(row.aside) })}</span><button type="button" class="btn sm" aria-describedby="vask-${row.id}" data-aside-yes="${row.id}" data-focus="yes-${row.id}">${ASIDE.yes}</button><button type="button" class="btn sm" aria-describedby="vask-${row.id}" data-aside-no="no" data-focus="no-${row.id}">${ASIDE.keep}</button></div>`;
 }
 
 /** One button for everything untouched for 30 days: it shows the list first. */
@@ -61,16 +67,16 @@ function oldView(page, listing) {
 function awayView(page, open) {
   if (!page.aside?.length) return '';
   const line = (r) => html`<li><a href="${r.href}"${r.lang ? html` lang="${r.lang}"` : ''}>${r.title}</a><time>${r.date}</time><button type="button" class="btn sm" data-bring="${r.id}" data-focus="bring-${r.id}">${ASIDE.back}<span class="sr">: ${r.title}</span></button></li>`;
-  return html`<details class="vaside"${open || page.searching ? html` open` : ''}><summary>${fmt(ASIDE.section, { n: page.aside.length })}</summary><ul>${page.aside.map(line)}</ul></details>`;
+  return html`<details class="vaside"${open || page.searching ? html` open` : ''}><summary data-focus="away">${fmt(ASIDE.section, { n: page.aside.length })}</summary><ul>${page.aside.map(line)}</ul></details>`;
 }
 
-const saidView = (said) => (said ? html`<p class="vsaid" role="status">${said}</p>` : '');
+const saidView = (said) => (said ? html`<p class="vsaid">${said}</p>` : '');
 
 /** One row with its one next action: the link covers the whole row. Make, Edit and the other steps are on the screen it opens. */
 function rowView(row, reels, main, quiet, asking) {
   return html`<li class="vc${quiet ? ' vq' : ''}">${pictureView(row, quiet)}<h3 class="vname"${row.lang ? html` lang="${row.lang}"` : ''}>${row.title}</h3>
 <div class="m"><span class="chip ${row.tone}${row.says ? ' says' : ''}${row.again ? ' why' : ''}">${row.note}${platformsView(row.platforms)}</span>${row.date ? html`<time datetime="${row.at}">${row.date}</time>` : ''}</div>
-<a class="vl${main ? ' btn y' : ''}" href="#/${row.to}/${encodeURIComponent(row.id)}">${row.action}<span class="sr">: ${row.title}</span></a>${reels?.has(row.id) ? html`<a class="vreel" href="${reels.get(row.id)}">${RISO.link}<span class="sr">: ${row.title}</span></a>` : ''}${row.again ? html`<button type="button" class="btn sm vagain" data-again="${row.id}" data-focus="again-${row.id}">${STRINGS.home.retry}<span class="sr">: ${row.title}</span></button>` : ''}${asideView(row, asking)}</li>`;
+<a class="vl${main ? ' btn y' : ''}" href="#/${row.to}/${encodeURIComponent(row.id)}">${row.action}<span class="sr">: ${row.title}</span></a>${reels?.has(row.id) ? html`<a class="vreel" href="${reels.get(row.id)}">${RISO.link}<span class="sr">: ${row.title}</span></a>` : ''}${underView(row, asking)}${askView(row, asking)}</li>`;
 }
 
 // One black button: the first row's, when something there waits for him (a red one stands first). Posted rows ask nothing.

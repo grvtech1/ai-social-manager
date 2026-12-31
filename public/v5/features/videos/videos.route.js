@@ -10,7 +10,7 @@ import { html } from '../../core/html.js';
 import { createRedraw } from '../../core/redraw.js';
 import { LOOKS } from '../home/home.model.js';
 import { withJobs } from '../home/side.model.js';
-import { PAGE, videosPage } from './videos.model.js';
+import { PAGE, focusAfter, shownPlans, videosPage } from './videos.model.js';
 import { errorView, loadingView, looksView, pageView } from './videos.view.js';
 import { paperReels } from '../riso/ways-in.js';
 import { fmt } from '../../strings/en.js';
@@ -28,7 +28,7 @@ function startAt(tab) {
 const isPaused = (snapshot) => snapshot.problems.some((p) => p.id === 'worker-paused');
 
 export async function mount(view, route) {
-  view.innerHTML = String(html`<div class="wrap videos-page"><div id="videos-slot"></div>${looksView(LOOKS)}</div>`);
+  view.innerHTML = String(html`<div class="wrap videos-page"><p class="sr" role="status" id="videos-said"></p><div id="videos-slot"></div>${looksView(LOOKS)}</div>`);
   const slot = view.querySelector('#videos-slot');
   const appData = getAppData();
   let { tab, shown } = startAt(route?.params?.tab);
@@ -51,24 +51,38 @@ export async function mount(view, route) {
   }
 
   const setUi = (next) => { ui = Object.freeze({ ...ui, ...next }); drawPage(); };
-  const focusOn = (name) => slot.querySelector(`[data-focus="${CSS.escape(name)}"]`)?.focus();
+  const focusOn = (name) => {
+    const el = slot.querySelector(`[data-focus="${CSS.escape(name)}"]`);
+    el?.focus();
+    return Boolean(el);
+  };
+  /** The line that is always on the page, so a screen reader hears what happened (the drawn one is made new each time). */
+  const announce = (text) => {
+    const line = view.querySelector('#videos-said');
+    line.textContent = '';
+    requestAnimationFrame(() => { line.textContent = text; });
+  };
 
   /** His press on "Set aside" or "Bring back": the videos themselves are not changed. */
-  async function move(path, ids, said) {
-    if (sending || !ids.length) return;
+  async function move(path, body, said, targets) {
+    if (sending || !body.ids.length) return;
     sending = true;
+    let went = targets;
     try {
-      await api('POST', path, { ids });
+      await api('POST', path, body);
       ui = Object.freeze({ ...ui, asking: '', listing: false, said });
-      await appData.load({ force: true });
     } catch (err) {
-      ui = Object.freeze({ ...ui, said: fmt(ASIDE.failed, { why: String(err?.message ?? err) }) });
-    } finally {
-      sending = false;
-      if (!gone) drawPage();
+      ui = Object.freeze({ ...ui, asking: '', listing: false, said: fmt(ASIDE.failed, { why: String(err?.message ?? err) }) });
+      went = [];
     }
+    await appData.load({ force: true }); // after a refusal too: the page he pressed from may be old
+    sending = false;
+    if (gone) return;
+    drawPage();
+    announce(ui.said);
+    went.some(focusOn);
   }
-  const setAside = (ids) => move('/api/set-aside', ids, ASIDE.done);
+  const setAside = (ids) => move('/api/set-aside', { ids, planned: shownPlans(page, ids) }, ASIDE.done, focusAfter(page, ids.length === 1 ? ids[0] : null));
 
   /** "Try again" on a row whose script was not written: the same request the Script screen sends. */
   async function writeAgain(id) {
@@ -103,7 +117,7 @@ export async function mount(view, route) {
     if (target.closest('[data-old-no]')) { setUi({ listing: false }); return focusOn('old'); }
     if (target.closest('[data-old-yes]')) return setAside(page.old.map((r) => r.id));
     const back = target.closest('[data-bring]')?.dataset.bring;
-    return back ? move('/api/bring-back', [back], ASIDE.returned) : undefined;
+    return back ? move('/api/bring-back', { ids: [back] }, ASIDE.returned, focusAfter(page, back, true)) : undefined;
   }
 
   function openTab(key) {

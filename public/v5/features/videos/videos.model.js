@@ -110,6 +110,7 @@ function toRow(video, workerPaused) {
   return Object.freeze({
     ...place, id: video.id, title: video.title, lang: video.lang, coverUrl: video.coverUrl, frameUrl: video.frameUrl, at, date: inWords(DAY, at), platforms: Object.freeze(platforms),
     aside: video.aside?.canSetAside ? standsOn(video.aside) : null, // null: no "Set aside" on this row
+    planned: video.aside?.planned ?? null, // the plan date as shown: "Set aside" sends it back
     again: place.again === true, // its script was not written: "Try again" on the row
     old: video.aside?.old === true,
   });
@@ -134,6 +135,24 @@ function tabToShow(tabs, chosen, searching) {
  * one he chose; `search` keeps the videos whose title holds it (any case), in every tab; `shown` = how many rows of the tab are drawn.
  * old: the rows "Set aside N old ones" lists; aside: what he set aside (aside = the videos of snapshot.aside), latest first.
  */
+/** The plan dates the page showed for these rows: sent with "Set aside", so an old tab cannot put away a planned video. */
+export function shownPlans(page, ids) {
+  const planned = new Map([...page.groups.flatMap((g) => g.rows), ...page.old].map((r) => [r.id, r.planned]));
+  return Object.fromEntries(ids.filter((id) => planned.get(id)).map((id) => [id, planned.get(id)]));
+}
+
+/**
+ * Where the keyboard goes once a row has left the list (id; null: many left) or come back: data-focus names, the first
+ * one on the page wins. 'away' is the closed place.
+ */
+export function focusAfter(page, id, back = false) {
+  if (back) return [`aside-${id}`, 'away'];
+  const ids = page.groups.flatMap((g) => g.rows).map((r) => r.id);
+  const at = ids.indexOf(id);
+  const near = at < 0 ? [] : [...ids.slice(at + 1, at + 4), ...ids.slice(Math.max(0, at - 3), at).reverse()];
+  return [...near.map((other) => `aside-${other}`), 'away'];
+}
+
 export function videosPage(videos = [], { tab = '', search = '', shown = PAGE, workerPaused = false, aside = [] } = {}) {
   const q = String(search ?? '').trim().toLowerCase();
   const matches = (v) => !q || v.title.toLowerCase().includes(q);

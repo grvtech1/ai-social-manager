@@ -2,8 +2,8 @@
 // no Hinglish, no emoji. Pure: no imports.
 export const ASIDE = Object.freeze({
   button: 'Set aside',
-  oldOne: 'Set aside 1 old one',
-  old: 'Set aside {n} old ones',
+  oldOne: 'Set aside 1 not touched for 30 days', // "old ones" read as the videos named above it
+  old: 'Set aside {n} not touched for 30 days',
   listTitle: 'Not touched for 30 days',
   listSay: 'Nothing is deleted. Each one can be brought back.',
   confirmOne: 'Set aside this one',
@@ -17,6 +17,7 @@ export const ASIDE = Object.freeze({
   ready: 'a finished video you did not post',
   recording: 'your recording',
   section: 'Set aside ({n})',
+  mark: 'Set aside', // on its line in the search
   back: 'Bring back',
   done: 'Set aside. Nothing was deleted: find it below, under "Set aside".',
   returned: 'Brought back to where it was.',
