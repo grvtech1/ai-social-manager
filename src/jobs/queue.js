@@ -112,6 +112,12 @@ export function complete(db, jobId, result = null) {
   addEvent(db, jobId, 'info', 'succeeded');
 }
 
+/** A script job gave up: its video says why. */
+const noteFailed = (db, job, why) => {
+  const { contentId, again } = parseJson(job.payload_json, {});
+  noteScriptFailure(db, contentId, why, { again: Boolean(again) });
+};
+
 /**
  * Record a failure. Retryable errors go back to the queue with exponential backoff until
  * max_attempts; everything else stops in 'failed' with the error shown in the UI.
@@ -150,7 +156,7 @@ export function fail(db, jobId, error, { retryable = false, paused = false } = {
         message + hint, now.toISOString(), now.toISOString(), jobId
       );
       addEvent(db, jobId, 'error', `failed: ${message}${hint}`);
-      if (job.type === 'content.script') noteScriptFailure(db, parseJson(job.payload_json, {}).contentId, message);
+      if (job.type === 'content.script') noteFailed(db, job, message);
     }
     return getJob(db, jobId);
   });
@@ -188,7 +194,7 @@ export function recoverExpiredLeases(db, now = new Date(), { exclude = [] } = {}
         `Interrupted ${job.attempts} times (the app stopped while it ran); not started again: start it from the job when ready`, now.toISOString(), now.toISOString(), job.id
       );
       addEvent(db, job.id, 'warn', `interrupted again after ${job.attempts} attempts — stopped, not re-queued`);
-      if (job.type === 'content.script') noteScriptFailure(db, parseJson(job.payload_json, {}).contentId, 'Interrupted');
+      if (job.type === 'content.script') noteFailed(db, job, 'Interrupted');
       stopped += 1;
       continue;
     }

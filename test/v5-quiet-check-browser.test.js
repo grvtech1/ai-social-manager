@@ -15,8 +15,10 @@ const LONGER_AGO = '2026-01-01T10:00:00.000Z'; // the fillers: under the two pie
 async function prepare(db, seed) {
   const warned = seed.review.avatar.open;
   db.run('UPDATE qc_reports SET checks_json = ? WHERE content_id = ?', JSON.stringify(WARNINGS), warned);
-  db.run("INSERT INTO approvals (id, content_id, version_id, content_hash, decision, reviewer, acknowledged_json, created_at) VALUES ('apr_quiet', 'cnt_earlier', 'v', 'h', 'approved', 'owner', ?, ?)",
-    JSON.stringify(['writing.human', 'title.keyword']), LONG_AGO);
+  for (const n of [1, 2, 3]) {
+    db.run("INSERT INTO approvals (id, content_id, version_id, content_hash, decision, reviewer, acknowledged_json, created_at) VALUES (?, ?, 'v', 'h', 'approved', 'owner', ?, ?)",
+      `apr_quiet${n}`, `cnt_earlier${n}`, JSON.stringify(['writing.human', 'title.keyword']), LONG_AGO);
+  }
   const piece = (title, state, reason = null, when = LONG_AGO) => {
     const id = createContentItem(db, { title, series: 'ai-in-30', pillar: 'tutorial', state }).id;
     db.run('UPDATE content_items SET state = ?, state_reason = ?, created_at = ?, updated_at = ? WHERE id = ?', state, reason, when, when, id);

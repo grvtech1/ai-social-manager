@@ -117,6 +117,24 @@ test('at start-up the old ones are told: a stale message, or none, after the new
   assert.equal(healScriptReasons(db), 0, 'once');
 });
 
+test('Try again that fails too says so again, also on a video that has an older script', () => {
+  const db = freshDb('script-again');
+  const id = item(db, { reason: WAITS, version: 'v1' });
+  fail(db, jobFor(db, id, { status: 'running' }), new Error('The free AI quota has been spent'), { retryable: false });
+  assert.match(rowOf(db, id).state_reason, /^Script not written: the free AI limit was used up/);
+  const again = regenerate(db, id, 'script');
+  assert.equal(rowOf(db, id).state_reason, null);
+  db.run("UPDATE jobs SET status = 'running' WHERE id = ?", again.id);
+  fail(db, again.id, new Error('getaddrinfo ENOTFOUND'), { retryable: false });
+  assert.match(rowOf(db, id).state_reason, /^Script not written: there was no internet/);
+
+  const quiet = item(db, { version: 'v1' }); // it has its script and said nothing before: another try that fails leaves the video as it is
+  const first = regenerate(db, quiet, 'script');
+  db.run("UPDATE jobs SET status = 'running' WHERE id = ?", first.id);
+  fail(db, first.id, new Error('getaddrinfo ENOTFOUND'), { retryable: false });
+  assert.equal(rowOf(db, quiet).state_reason, null);
+});
+
 test('the script page gives the same reason; Try again takes the message away', () => {
   const db = freshDb('script-page');
   const id = item(db);

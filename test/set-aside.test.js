@@ -105,15 +105,61 @@ test('anything that happened after his press ends the mark for good, also when i
 
 test('a cloud run counts as busy, and a plan date his page did not show refuses the press', () => {
   const db = freshDb('aside-press');
-  const [cloudy, dated] = [piece(db), piece(db, { scheduledAt: '2027-01-09T09:00:00.000Z' })];
+  const [cloudy, dated] = [piece(db), piece(db, { scheduledAt: '2026-10-09T09:00:00.000Z' })];
   db.run("INSERT INTO cloud_batches (id, provider, status, content_ids_json, created_at, updated_at) VALUES ('b1', 'kaggle', 'running', ?, ?, ?)", JSON.stringify([cloudy]), nowIso(), nowIso());
   assert.equal(of(db, cloudy).canSetAside, false);
   assert.throws(() => setAside(db, [cloudy]), (e) => e.code === 'conflict');
   assert.throws(() => setAside(db, [dated]), (e) => e.code === 'conflict', 'an old tab: it showed no date');
-  setAside(db, [dated], { [dated]: '2027-01-09' });
+  setAside(db, [dated], { [dated]: '2026-10-09' });
   assert.ok(at(db, dated));
   db.run("INSERT INTO cloud_batches (id, provider, status, content_ids_json, created_at, updated_at) VALUES ('b2', 'kaggle', 'failed', ?, ?, ?)", JSON.stringify([dated]), LATER, LATER);
   assert.equal(at(db, dated), null, 'a cloud run that failed is something that happened too');
+});
+
+test('a video the app is making is never put aside: an AI clip run, an AI voice run, and a job that names only its file', () => {
+  const db = freshDb('aside-runs');
+  db.run('PRAGMA foreign_keys = OFF');
+  const [clips, voice, facebook] = [piece(db), piece(db), piece(db)];
+  const run = (table, id, contentId, status) => {
+    const more = db.all(`PRAGMA table_info(${table})`).filter((c) => c.notnull && c.dflt_value === null && !['id', 'content_id', 'status', 'created_at', 'updated_at'].includes(c.name)).map((c) => c.name);
+    db.run(`INSERT INTO ${table} (id, content_id, status, created_at, updated_at${more.map((n) => `, ${n}`).join('')}) VALUES (?, ?, ?, ?, ?${more.map(() => ", '1'").join('')})`, id, contentId, status, LATER, LATER);
+  };
+  run('ai_clip_runs', 'clip1', clips, 'processing');
+  run('voice_runs', 'voice1', voice, 'transliterating');
+  db.run("INSERT INTO renders (id, content_id, version_id, status, created_at) VALUES ('fb', ?, 'v1', 'succeeded', ?)", facebook, LONG_AGO);
+  db.run("INSERT INTO jobs (id, type, status, payload_json, run_after, created_at, updated_at) VALUES ('j_fb', 'content.fb_version', 'running', ?, ?, ?, ?)", JSON.stringify({ renderId: 'fb' }), LATER, LATER, LATER);
+  for (const id of [clips, voice, facebook]) {
+    assert.equal(of(db, id).canSetAside, false, id);
+    assert.equal(of(db, id).old, false, id);
+    assert.throws(() => setAside(db, [id]), (e) => e.code === 'conflict');
+  }
+  db.run("UPDATE ai_clip_runs SET status = 'failed', updated_at = ?", LONG_AGO);
+  setAside(db, [clips]);
+  assert.ok(at(db, clips));
+  db.run('UPDATE ai_clip_runs SET updated_at = ?', LATER);
+  assert.equal(at(db, clips), null, 'a run that ended after his press is something that happened');
+});
+
+test('"Set aside old ones" never takes a video he approved, and a video still planned cannot be put aside at all', () => {
+  const db = freshDb('aside-ready');
+  const [ready, soon] = [piece(db, { state: 'approved' }), piece(db, { scheduledAt: '2099-01-09T09:00:00.000Z' })];
+  assert.deepEqual([of(db, ready).old, of(db, ready).canSetAside], [false, true], 'only one by one, by his own press');
+  assert.throws(() => setAside(db, [ready], {}, { onlyOld: true }), (e) => e.code === 'conflict');
+  setAside(db, [ready]);
+  assert.ok(at(db, ready));
+  assert.equal(of(db, soon).canSetAside, false);
+  assert.throws(() => setAside(db, [soon], { [soon]: '2099-01-09' }), (e) => e.code === 'conflict' && /plan/.test(e.message));
+});
+
+test('a note he wrote on the video counts as touching it', () => {
+  const db = freshDb('aside-note');
+  const [noted, quiet] = [piece(db), piece(db)];
+  const note = (id, when) => db.run("INSERT INTO feedback (id, content_id, source, created_at) VALUES (?, ?, 'note', ?)", newId('fb'), id, when);
+  note(noted, '2026-12-30T10:00:00.000Z');
+  assert.equal(of(db, noted).old, false, 'a note from yesterday');
+  setAside(db, [quiet]);
+  note(quiet, LATER);
+  assert.equal(at(db, quiet), null);
 });
 
 test("the app's own re-check never ends a mark, also while it runs; work that only runs shows the piece and keeps the mark until it ends", () => {
@@ -178,7 +224,7 @@ test('what stands on a piece is said, and only untouched pieces with nothing ahe
   const ready = piece(db, { state: 'review_required', version: 'vr' });
   db.run("INSERT INTO renders (id, content_id, version_id, status, created_at) VALUES ('r1', ?, 'vr', 'succeeded', ?)", ready, LONG_AGO);
   assert.deepEqual(of(db, plain), { at: null, canSetAside: true, old: true, planned: null, ready: false, recording: false });
-  assert.deepEqual(of(db, planned), { at: null, canSetAside: true, old: false, planned: '2027-01-09', ready: false, recording: false });
+  assert.deepEqual(of(db, planned), { at: null, canSetAside: false, old: false, planned: '2027-01-09', ready: false, recording: false });
   assert.deepEqual([of(db, slotted).old, of(db, slotted).planned], [true, '2026-11-03']);
   assert.equal(of(db, fresh).old, false);
   assert.deepEqual([of(db, newFile).old, of(db, newFile).recording], [false, true]);

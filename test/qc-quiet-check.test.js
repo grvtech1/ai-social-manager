@@ -17,7 +17,7 @@ import { durationCheck } from '../src/qc/checks.js';
 import { privacyGroups } from '../src/qc/privacy-confirm.js';
 import { withCurrentPrivacy, qcAfterPrivacyTick } from '../src/qc/run.js';
 import { lookedAt } from '../src/qc/looked.js';
-import { usualWarnings, usualStill, foldOf, postedLengths, CARE, FOLDABLE } from '../src/qc/usual.js';
+import { usualFindings, foldOf, postedLengths, CARE, FOLDABLE } from '../src/qc/usual.js';
 import { CHECK_CLASSES } from '../src/qc/check-classes.js';
 import { createRouter, fail, send } from '../src/web/http.js';
 import { registerContent } from '../src/web/api-content.js';
@@ -149,41 +149,66 @@ function approved(db, contentId, acknowledged, at, reviewer = 'owner') {
 }
 const day = (n) => `2026-12-${String(n).padStart(2, '0')}T10:00:00.000Z`;
 
-test('usualWarnings: what he ticked on his last five other approved videos', () => {
+/** An earlier video with its report, approved with every warning it had. */
+function approvedWith(db, contentId, checks, at) {
+  approved(db, contentId, checks.map((c) => c.id), at);
+  db.run('UPDATE approvals SET render_id = ? WHERE content_id = ?', `r-${contentId}`, contentId);
+  db.run("INSERT INTO qc_reports (id, content_id, version_id, render_id, result, checks_json, created_at) VALUES (?, ?, 'v', ?, 'warn', ?, ?)", newId('qc'), contentId, `r-${contentId}`, JSON.stringify(checks), at);
+}
+
+test('usualFindings: what he ticked on each of his last five other approved videos, as the report said it then', () => {
   const db = freshDb('usual');
+  db.run('PRAGMA foreign_keys = OFF');
   approved(db, 'old', ['too.old'], day(1));
-  for (let i = 2; i <= 6; i += 1) approved(db, `c${i}`, [`id.${i}`], day(i));
+  for (let i = 2; i <= 5; i += 1) approved(db, `c${i}`, [`id.${i}`], day(i));
+  approved(db, 'c6', ['id.6'], day(6));
   approved(db, 'c6', ['id.6b'], day(7)); // the same video approved again counts once, with its newest ticks
   approved(db, 'this', ['its.own'], day(8));
   approved(db, 'auto', ['not.him'], day(9), 'auto-rules');
-  assert.deepEqual([...usualWarnings(db, 'this')].sort(), ['id.2', 'id.3', 'id.4', 'id.5', 'id.6b']);
+  approvedWith(db, 'c7', [{ id: 'hook.length', status: 'warn', detail: 'about 5 s' }], day(10));
+  const before = usualFindings(db, 'this');
+  assert.deepEqual(before.map((v) => [...v.keys()]), [['hook.length'], ['id.6b'], ['id.5'], ['id.4'], ['id.3']]);
+  assert.equal(before[0].get('hook.length').detail, 'about 5 s');
+});
+
+/** `times` earlier videos that each had these findings. */
+const had = (checks, times = 3) => Array.from({ length: times }, () => new Map(checks.map((c) => [c.id, c])));
+
+test('foldOf: a warning is usual when at least three of the last five videos had it, never after one', () => {
+  const human = { id: 'writing.human', status: 'warn' };
+  assert.deepEqual([1, 2, 3, 5].map((n) => foldOf([human], had([human], n)).small.length), [0, 0, 1, 1]);
 });
 
 test('foldOf: usual warnings are small notes; a fail, a tick of his own, rights, privacy, a platform and this video\'s own claims never fold', () => {
   const c = (id, status = 'warn') => ({ id, status });
   const checks = [c('privacy.media', 'fail'), c('creator.visuals', 'manual'), c('privacy.screen_scan'), c('assets.rights'), c('facebook.version'), c('claims.attribution'), c('writing.human'), c('hook.rehook'), c('video.duration'), c('title.keyword', 'pass')];
-  const fold = foldOf(checks, new Set(checks.map((x) => x.id).filter((id) => id !== 'hook.rehook')));
+  const fold = foldOf(checks, had(checks.filter((x) => x.id !== 'hook.rehook')));
   assert.deepEqual(fold.care, ['privacy.screen_scan', 'assets.rights', 'facebook.version']);
   assert.deepEqual(fold.small, ['writing.human']);
 });
 
 test('foldOf: with nothing approved yet, every warning is new', () => {
-  assert.deepEqual(foldOf([{ id: 'writing.human', status: 'warn' }], new Set()).small, []);
+  assert.deepEqual(foldOf([{ id: 'writing.human', status: 'warn' }], []).small, []);
 });
 
 test('foldOf: only a habit of how videos are made can fold; this video\'s words, picture or sound are always shown', () => {
   const ids = ['facts.page', 'captions.match', 'recording.unheard', 'content.repeat_story', 'pages.highlights', 'language.hype', 'audio.silence', 'critic.word_ends', 'a.new_check'];
-  assert.deepEqual(foldOf(ids.map((id) => ({ id, status: 'warn' })), new Set(ids)), { care: [], small: [] });
+  const warned = ids.map((id) => ({ id, status: 'warn' }));
+  assert.deepEqual(foldOf(warned, had(warned)), { care: [], small: [] });
   for (const id of FOLDABLE) assert.ok(Object.hasOwn(CHECK_CLASSES, id) && !CARE.includes(id), id);
 });
 
 // ── the same id, a habit today and a fault tomorrow ──
 const warn = (id, more = {}) => ({ id, status: 'warn', ...more });
-const foldsOne = (check, still) => foldOf([check], new Set([check.id]), still).small.length === 1;
+/** Does it fold after three videos that had the same finding (`before`: as they had it)? */
+const foldsOne = (check, before = check) => foldOf([check], had([before])).small.length === 1;
 
-test('quality numbers fold only when what missed is a habit: never black frames or a frozen stretch', () => {
+test('quality numbers fold only when every number that missed had missed before: never black frames or a frozen stretch', () => {
   const numbers = (misses) => warn('quality.numbers', { metrics: Object.fromEntries(['motion.mean', 'motion.still_run', 'video.black_frames', 'audio.true_peak', 'hook.first_change'].map((id) => [id, misses.includes(id) ? 'warn' : 'pass'])) });
   assert.equal(foldsOne(numbers(['motion.mean', 'audio.true_peak', 'hook.first_change'])), true);
+  assert.equal(foldsOne(numbers(['motion.mean']), numbers(['motion.mean', 'hook.first_change'])), true, 'one less than usual');
+  assert.equal(foldsOne(numbers(['motion.mean', 'audio.true_peak']), numbers(['motion.mean'])), false, 'sound that is too loud for the first time is news');
+  assert.equal(foldsOne(numbers(['motion.mean']), warn('quality.numbers')), false, 'the earlier reports did not say what missed');
   assert.equal(foldsOne(numbers(['motion.mean', 'video.black_frames'])), false, '12 s of black is not a small note');
   assert.equal(foldsOne(numbers(['motion.still_run'])), false, 'nor a 40 s freeze');
   assert.equal(foldsOne(warn('quality.numbers')), false, 'a report that does not say what missed');
@@ -191,7 +216,7 @@ test('quality numbers fold only when what missed is a habit: never black frames 
 });
 
 test('black and frozen picture are looked at before a post, and never fold', () => {
-  for (const id of ['video.black_frames', 'motion.still_run']) assert.deepEqual(foldOf([warn(id)], new Set([id])), { care: [id], small: [] });
+  for (const id of ['video.black_frames', 'motion.still_run']) assert.deepEqual(foldOf([warn(id)], had([warn(id)])), { care: [id], small: [] });
 });
 
 test('loudness is always shown: it warns only 2.5 LU or more from -14, five times what the finaliser leaves', () => {
@@ -200,23 +225,28 @@ test('loudness is always shown: it warns only 2.5 LU or more from -14, five time
 
 test('a still picture folds only when it is no longer than in the videos he last approved', () => {
   const stretch = (s, first = null) => warn('critic.static_stretch', { detail: `longest static stretch ${s} s (0.00 s to ${s} s)${first ? `; first new visual at ${first} s` : ''}.` });
-  const usual = { longest: 20, first: 6 };
+  const usual = stretch('20.00', '6.00');
   assert.equal(foldsOne(stretch('17.12'), usual), true);
   assert.equal(foldsOne(stretch('17.12', '5.00'), usual), true);
   assert.equal(foldsOne(stretch('90.00'), usual), false, 'the same id, a fault this time');
   assert.equal(foldsOne(stretch('17.12', '12.00'), usual), false, 'a later first new picture');
-  assert.equal(foldsOne(stretch('5.00')), false, 'nothing to compare with');
+  assert.equal(foldsOne(stretch('5.00'), warn('critic.static_stretch')), false, 'nothing to compare with');
   assert.equal(foldsOne(warn('critic.static_stretch', { detail: 'something else' }), usual), false);
   assert.equal(foldsOne(warn('critic.static_stretch', { detail: 'nothing moves for 60.00 s (0.00 s to 60.00 s; 70.00 s to 75.00 s); first new visual at 5.00 s.' }), usual), false, 'one part in new words: not read as zero');
   assert.equal(foldsOne(warn('critic.static_stretch', { detail: 'longest static stretch 17.00 s (0.00 s to 17.00 s; 20.00 s to 26.00 s; 30.00 s to 35.00 s); first new visual at 5.00 s.' }), usual), true, 'the three longest are named in brackets');
+  const one = [stretch('40.00'), stretch('4.00'), stretch('4.00'), stretch('4.00'), stretch('4.00')].map((c) => new Map([[c.id, c]]));
+  assert.deepEqual(foldOf([stretch('30.00')], one).small, [], 'one very still video he once let through is no habit');
+});
 
-  const db = freshDb('usual-still');
-  db.run('PRAGMA foreign_keys = OFF');
-  for (const [i, detail] of [[1, stretch('12.00', '6.00').detail], [2, stretch('20.50').detail]]) {
-    db.run("INSERT INTO approvals (id, content_id, version_id, render_id, content_hash, decision, reviewer, acknowledged_json, created_at) VALUES (?, ?, 'v', ?, 'h', 'approved', 'owner', '[]', ?)", `a${i}`, `c${i}`, `r${i}`, day(i + 1));
-    db.run("INSERT INTO qc_reports (id, content_id, version_id, render_id, result, checks_json, created_at) VALUES (?, ?, 'v', ?, 'warn', ?, ?)", `q${i}`, `c${i}`, `r${i}`, JSON.stringify([{ id: 'critic.static_stretch', status: 'warn', detail }]), day(i));
-  }
-  assert.deepEqual(usualStill(db, 'this'), { longest: 20.5, first: 6 });
+test('a late first word and a long first sentence fold only when three videos were as late, or as long', () => {
+  const word = (ms) => warn('critic.first_word', { detail: `The first word starts at ${ms} ms (target: under 300 ms).` });
+  assert.equal(foldsOne(word(350), word(400)), true);
+  assert.equal(foldsOne(word(4200), word(350)), false, '4 s of silence at the start is not the usual third of a second');
+  const guessed = (n, s) => warn('hook.length', { detail: `The hook has ${n} words: about ${s} s to say — over the 8-word limit, and the first 3 s decide whether people stay.` });
+  const measured = (s) => warn('hook.length', { detail: `Your first sentence takes ${s} s (12 words), and the first 3 s decide whether people stay.` });
+  assert.equal(foldsOne(guessed(13, 5), guessed(18, 6.9)), true);
+  assert.equal(foldsOne(measured(9.4), guessed(18, 6.9)), false);
+  assert.equal(foldsOne(warn('hook.length', { detail: 'in other words' }), guessed(18, 6.9)), false, 'no number: shown');
 });
 
 test('an empty frame after a cut is never folded with the usual cross-fades', () => {
@@ -255,7 +285,7 @@ test('GET says what to show first and what to fold, and re-checks a report that 
   const check = (id, status) => ({ id, status, label: id, group: 'g', detail: 'd' });
   const { renderId } = await fakeRenderAndQc(db, item.id, ver.id, { qcResult: 'fail', checks: [check('privacy.media', 'fail'), check('writing.human', 'warn'), check('assets.rights', 'warn'), check('hook.rehook', 'warn')] });
   db.run('UPDATE renders SET assets_json = ? WHERE id = ?', JSON.stringify([listed(twin)]), renderId);
-  approved(db, 'earlier', ['writing.human', 'assets.rights'], day(1));
+  for (const n of [1, 2, 3]) approved(db, `earlier${n}`, ['writing.human', 'assets.rights'], day(n));
   const get = await serve(t, db, settings);
   const d = await get(`/api/content/${item.id}`);
   assert.deepEqual(d.qcFold, { care: ['assets.rights'], small: ['writing.human'] });
