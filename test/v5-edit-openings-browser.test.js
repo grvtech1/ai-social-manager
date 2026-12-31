@@ -191,9 +191,10 @@ test('other openings in Edit: in sight, heard, used, undone; his own sentence; k
       assert.deepEqual(cut, []);
       assert.deepEqual(await evalJs(`(() => { const s = document.querySelector('${SLIP} .op-slip').getBoundingClientRect(); return [...document.querySelectorAll('${SLIP} .op-slip *')].filter((b) => { const r = b.getBoundingClientRect(); return r.width && (r.left < s.left || r.right > s.right + 0.5); }).map((b) => b.textContent.trim()); })()`), [], 'nothing stands over the edge of the slip');
       assert.equal(await whole('#e-op-h'), true, 'the slip begins in sight');
-      await click(page, on('hear:result'));
-      const place = () => evalJs(`(() => { const r = document.querySelector('${on('hear:result')}').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top + r.height / 2)]; })()`);
+      // Where the page puts the button: its own small move under a mouse pointer (`.btn:hover`) is taken off, a phone has none.
+      const place = () => evalJs(`(() => { const b = document.querySelector('${on('hear:result')}'); const r = b.getBoundingClientRect(); const own = new DOMMatrix(getComputedStyle(b).transform); return [Math.round(r.left - own.e), Math.round(r.top + r.height / 2 - own.f)]; })()`);
       const pressed = await place();
+      await click(page, on('hear:result'));
       await until('!document.querySelector("#e-video").paused', 'it plays');
       await sleep(500);
       await shot(page, `${width}-hear`);
