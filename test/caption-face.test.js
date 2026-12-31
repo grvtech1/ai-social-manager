@@ -81,3 +81,13 @@ test('a moving look over a video with a Hindi word somewhere else: the still sta
   assert.notDeepEqual(still('paper', false), still('colour', false), 'in Latin letters the paper strip has its own place beside his face');
   assert.deepEqual(still('paper', true), still('colour', true), 'with a Hindi word anywhere it is the plain caption');
 });
+
+test('the still says which moving looks have no room beside his face, from every caption of the video', () => {
+  const still = (faceBottom) => {
+    const v = video(CAMERA);
+    v.made({ ...MEASURED, faceTop: 300, faceBottom });
+    return captionStill(v.db, settingsFor(v.db, { production: { captions: { highlightStyle: 'paper' } } }), v.id);
+  };
+  assert.deepEqual(still(900).crowded, [], 'with room under his chin every look is drawn');
+  assert.deepEqual(still(1525).crowded, ['paper'], 'low on the screen the strips do not fit and the other looks do');
+});

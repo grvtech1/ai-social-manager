@@ -78,8 +78,9 @@ export async function mount(view, route, { apiCall = api, win = window, tune = c
     if (s.page !== 'ready') return;
     set({ more: view.querySelector('.cd-more')?.open ?? ui.more });
     into('old', s.stale || (ui.old && s.dirty) ? oldView({ stale: s.stale, ask: ui.oldAsk ? notSaved() : null }) : '');
-    into('still', stillView({ still, failed: stillFailed, look: s.look, measure }));
-    into('captions', captionsSheet({ look: s.look, place: s.place, still, measure }));
+    const look = { ...s.look, crowded: still?.crowded ?? [] }; // from the server, which knows where his face stands
+    into('still', stillView({ still, failed: stillFailed, look, measure }));
+    into('captions', captionsSheet({ look, place: s.place, still, measure }));
     into('sound', soundSheet({ tunes: tunes && tuneRows(tunes, { now: s.tune }), failed: tunesFailed, playing: ui.playing, say: ui.say, mix: s.mix, on: s.sound, fades: s.fades, more: ui.more }));
     into('keep', `${keep.offer()}${keep.view()}`);
     into('save', ui.saved && !s.dirty

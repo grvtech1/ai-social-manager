@@ -2,6 +2,7 @@
 // Read only. Words, size and place are read out of buildAss itself (the file the video is burned with), so the still cannot drift from the render.
 import fs from 'node:fs';
 import path from 'node:path';
+import { LOOKS } from '../../public/v5/features/edit/capfx/index.js';
 import { captionTexts, hasHindiLetters } from '../../public/v5/features/edit/capfx/preview.js';
 import { buildAss, captionKeyTerms, captionLimits, pointCues, timeWords } from '../media/captions.js';
 import { cardStyleId, withCardStyle } from '../media/card-style.js';
@@ -70,6 +71,9 @@ function cueText(scene, seconds, { settings, frame }) {
   return texts.find((t) => t.includes(' ')) ?? texts[0] ?? '';
 }
 
+/** Every caption of the script, for judging the room they need (their times do not matter for that). */
+const videoCues = (pkg, { settings, frame }) => pkg.scenes.flatMap((scene) => pointCues([timeWords(String(scene.narration ?? ''), 0)], captionLimits(settings, frame), Infinity));
+
 /**
  * -> { kinetic, hand, presenter, faceMeasured, picture: url | null, caption: { lines, size, x, bottom } | null }
  * picture: only for a video whose whole frame is the app's own drawing (no presenter); caption: null for moving words (not drawn here).
@@ -101,7 +105,12 @@ export function captionStill(db, given, contentId) {
   const seconds = (found?.timings ?? parseJson(rows[0]?.timings_json, {})).scenes?.find((s) => s.sceneId === scene?.id)?.speech ?? 0;
   const text = hand ? String(hand[0].text ?? '') : scene ? cueText(scene, seconds, { settings: capSettings, frame }) : '';
   const cue = { start: 0, end: 2, text, ...(clearance ? { faceTop: clearance.faceTop, faceBottom: clearance.faceBottom } : {}) };
-  const built = text && !kinetic ? buildAss([cue], { settings: capSettings, frame, keyTerms: cap.keyTerms ? captionKeyTerms(pkg) : null, byHand: Boolean(hand), hindi: hasHindiLetters(captionTexts(pkg)) }) : null;
+  const how = { frame, keyTerms: cap.keyTerms ? captionKeyTerms(pkg) : null, byHand: Boolean(hand), hindi: hasHindiLetters(captionTexts(pkg)) };
+  const inLook = (highlightStyle) => ({ ...capSettings, production: { ...capSettings.production, captions: { ...cap, highlightStyle } } });
+  // which moving looks the video would leave for the plain one, for want of room beside his face: judged over every caption, as the video is
+  const every = kinetic || !clearance ? [] : (hand ?? videoCues(pkg, { settings: capSettings, frame })).map(({ start, end, text: said }) => ({ start, end, text: said, faceTop: clearance.faceTop, faceBottom: clearance.faceBottom }));
+  const crowded = Object.keys(LOOKS).filter((style) => every.length && buildAss(every, { ...how, settings: inLook(style) }).plainForRoom);
+  const built = text && !kinetic ? buildAss([cue], { ...how, settings: crowded.includes(cap.highlightStyle) ? inLook('colour') : capSettings }) : null;
   const caption = built ? built.drawn?.[0] ?? captionOfAss(built.ass) : null; // a moving look says itself where it drew
 
   return {
@@ -111,5 +120,6 @@ export function captionStill(db, given, contentId) {
     faceMeasured: Boolean(clearance),
     picture: found ? mediaUrl(paths.data, found.file) : null,
     caption,
+    crowded,
   };
 }

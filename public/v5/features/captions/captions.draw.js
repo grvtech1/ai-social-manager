@@ -37,7 +37,7 @@ export function stillSvg({ picture, caption, look, measure, label }) {
 
 /** A small print of one look: cut out of the frame round the place where the caption stands. For the eye only (the button around it has the name). */
 export function lookPrint({ picture, caption, look, measure = roughWidth }) {
-  const fx = fxLook(drawnStyle(look.style, caption.lines.flat(), look.hindi));
+  const fx = fxLook(drawnStyle(look, caption.lines.flat()));
   const size = fx ? lookSize(fx, caption.size) : caption.size; // a moving look has its own letters and its box round them
   const block = fx ? blockOf(fx, caption.lines) : null;
   const widest = block ? block.width(size) - 40 : Math.max(...caption.lines.map((line) => measure(line.join(' '), size * EM)));

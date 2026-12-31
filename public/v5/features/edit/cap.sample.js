@@ -41,7 +41,7 @@ export function captionSpot(pkg, settings, face = null) {
   const place = ({ lines, size, measure, marginV, block = null }) => {
     const widthAtSize = (px) => Math.max(...lines.map((line) => measure(line, px) + Math.max(0, line.length - 1) * CAPTION_SPACING)) * scale;
     const at = placed(marginV ? { marginV } : { ...face }, { settings: his, frame, fontSize: size, lineCount: lines.length, scale: block ? 1 : scale, widthAtSize, block });
-    return { x: at.positioned ? at.x : (safe.left + FRAME.w - safe.right) / 2, bottom: at.bottom, size: at.fontSize };
+    return { x: at.positioned ? at.x : (safe.left + FRAME.w - safe.right) / 2, bottom: at.bottom, size: at.fontSize, header: at.fallback === 'header' }; // header: the picture is made smaller
   };
   return Object.freeze({ room: captionRoom(his, frame), place });
 }
@@ -55,7 +55,7 @@ const standing = (spot, lines, { look, measure, marginV }) => spot.place?.({ lin
 export function captionSvg({ words, counts = null, on = 0, look, spot, marginV, measure = roughWidth }) {
   const all = words.map((w, n) => ({ text: w.text, n }));
   const from = (i) => counts.slice(0, i).reduce((sum, n) => sum + n, 0);
-  const style = drawnStyle(look.style, words.map((w) => w.text), look.hindi);
+  const style = drawnStyle(look, words.map((w) => w.text));
   if (fxLook(style)) {
     const moving = { ...look, style };
     const texts = counts ? counts.map((n, i) => all.slice(from(i), from(i) + n).map((w) => w.text)) : lookLines(all, moving, spot);
@@ -87,7 +87,7 @@ export function captionSvg({ words, counts = null, on = 0, look, spot, marginV, 
  * the place where the caption stands, with him where the finished video has him (`his`). At the edge of the picture the cut moves, never the caption.
  */
 export function sampleView({ words, look, spot, still = null, his = null, measure = roughWidth }) {
-  const fx = fxLook(drawnStyle(look.style, words.map((w) => w.text), look.hindi));
+  const fx = fxLook(drawnStyle(look, words.map((w) => w.text)));
   const lines = fx ? lookLines(words, look, spot) : linesOf(words, (text) => measure(text, look.size), spot.room).map((line) => line.map((word) => word.text));
   const at = fx ? lookPlace(lines, { look, spot, measure }) : spot.place?.({ lines: lines.map((line) => line.join(' ')), size: look.size, measure }) ?? { x: spot.x, bottom: spot.bottom, size: look.size };
   const block = fx ? blockOf(fx, lines) : null;

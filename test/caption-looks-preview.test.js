@@ -9,7 +9,7 @@ import { captionSpot, captionSvg } from '../public/v5/features/edit/cap.sample.j
 import { createCaptionStage } from '../public/v5/features/edit/cap.stage.js';
 import { LOOKS } from '../public/v5/features/edit/capfx/index.js';
 import { breakWidth } from '../public/v5/features/edit/capfx/layout.js';
-import { lookTrack } from '../public/v5/features/edit/capfx/preview.js';
+import { crowds, lookTrack } from '../public/v5/features/edit/capfx/preview.js';
 import { fxEvents } from '../public/v5/features/edit/capfx/write-ass.js';
 import { clipCues, FRAME, settingsFor } from './caption-looks-fixture.js';
 import { sampleMarkup } from '../public/v5/features/settings/sample.page.js';
@@ -205,4 +205,28 @@ test('Hindi letters that the video does not show take no look away', () => {
   }
   const typed = captionStyle(mixedPkg({ captions: { cues: [{ start: 0, end: 2, text: 'करो' }] } }), settings);
   assert.ok(!moves(captionSvg({ words: [{ text: 'ChatGPT' }], look: typed, spot: captionSpot(PKG, settings), measure })), 'typed Hindi letters do');
+});
+
+test('where his face leaves too little room: player, sample and panel show the plain look, and the panel says why', () => {
+  const settings = settingsFor('paper');
+  const text = 'Remember everything';
+  const face = { faceTop: 300, faceBottom: 1270 };
+  const spot = captionSpot(PKG, settings, face);
+  const cues = onPage(timedCues([text]));
+  const base = captionStyle(PKG, settings);
+  const crowded = Object.keys(LOOKS).filter((style) => crowds(cues, { ...base, style }, spot, measure));
+  assert.deepEqual(crowded, ['paper'], 'as the video decides');
+  assert.equal(buildAss(timedCues([text]).map((c) => ({ ...c, ...face })), { settings, frame: FRAME }).plainForRoom, true);
+  const look = { ...base, crowded };
+  const said = words(text).map((t) => ({ text: t }));
+  for (const [where, markup] of Object.entries({
+    player: playerAt(look, spot, [text], 0.5),
+    sample: captionSvg({ words: said, on: 1, look, spot, measure }),
+    button: sampleView({ words: said, look, spot, measure }),
+  })) assert.ok(!moves(markup), `${where} shows no moving look`);
+  assert.ok(moves(captionSvg({ words: said, on: 1, look: { ...look, style: 'slide' }, spot, measure })), 'another look that fits is drawn');
+  const caption = { lines: [['Remember', 'everything']], size: 76, x: 501, bottom: 1450 };
+  const sheet = String(captionsSheet({ look, place: 'usual', still: { caption }, measure }));
+  assert.ok(sheet.includes(CS.roomKeeps) && !sheet.includes(CS.hindiKeeps), 'the panel says why');
+  assert.ok(!String(captionsSheet({ look: { ...look, style: 'slide' }, place: 'usual', still: { caption }, measure })).includes(CS.roomKeeps));
 });

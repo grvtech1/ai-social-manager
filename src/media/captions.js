@@ -266,7 +266,17 @@ export const captionPositionTag = (placement) => placement.positioned ? `{\\an2\
  * colour, the word being spoken in their active colour. `byHand`: captions he typed as a list keep
  * the lines they always had. Returns {ass, issues} where issues lists chunks that do not fit.
  */
-export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight = 0, byHand = false, important = undefined, hindi = false }) {
+export function buildAss(cues, options) {
+  const made = layAss(cues, options);
+  // A moving look stands taller than the plain captions. Where it would need the picture made smaller and they would not, the video has the plain ones.
+  if (!made.drawn?.length || !made.headerHeight) return made;
+  const { production } = options.settings;
+  const plain = layAss(cues, { ...options, settings: { ...options.settings, production: { ...production, captions: { ...production.captions, highlightStyle: 'colour' } } } });
+  return plain.headerHeight ? made : { ...plain, plainForRoom: true };
+}
+
+/** The file of buildAss in the look the settings name. */
+function layAss(cues, { settings, frame, keyTerms = null, headerHeight = 0, byHand = false, important = undefined, hindi = false }) {
   const cap = settings.production.captions;
   const capColors = cap.colors;
   const fontSize = captionFontSize(settings);
@@ -342,7 +352,7 @@ export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight 
     });
   });
   const requiredHeader = Math.max(headerHeight, ...fallbacks.map(f => f.headerHeight || 0));
-  if (requiredHeader > headerHeight) return buildAss(cues, { settings, frame, keyTerms, headerHeight: requiredHeader, byHand, important, hindi });
+  if (requiredHeader > headerHeight) return layAss(cues, { settings, frame, keyTerms, headerHeight: requiredHeader, byHand, important, hindi });
   const marginV = H - frame.captionBottom; // split screens: the caption sits on the seam
   const marginL = settings.production.safeArea.left;
   const marginR = settings.production.safeArea.right;

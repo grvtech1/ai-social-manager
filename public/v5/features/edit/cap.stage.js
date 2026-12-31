@@ -28,7 +28,7 @@ export function createCaptionStage({ slot, say, measure, reduced = stillAsked })
   let drawn = '';
   let track = null; // of a moving look, made anew after every change
   let look = null; // now.look as the video draws it: decided once from the words of every caption (drawnStyle)
-  const asDrawn = () => now.look && { ...now.look, style: drawnStyle(now.look.style, now.cues.flatMap((c) => c.words.map((w) => w.text))) };
+  const asDrawn = () => now.look && { ...now.look, style: drawnStyle(now.look, now.cues.flatMap((c) => c.words.map((w) => w.text))) };
   const moving = () => Boolean(look && !look.moving && !look.hand && fxLook(look.style));
   const put = (svg, key, inner) => {
     if (key === drawn) return;

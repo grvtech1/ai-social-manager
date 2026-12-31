@@ -21,9 +21,10 @@ export function captionTexts(pkg) {
   );
   return [...(list?.length ? list.map((cue) => cue.text) : [script()]), ...(set.captionOverride ?? []).map((over) => over.text)];
 }
-/** The style that is drawn: over Devanagari words a moving look is the plain colour look. The video has one look for all its captions, so this is
- *  decided from all their words: `texts` are those at hand, `hindi` says that others of the same video have such letters. */
-export const drawnStyle = (style, texts, hindi = false) => (fxLook(style) && (hindi || hasHindiLetters(texts)) ? 'colour' : style);
+/** The style that is drawn. A moving look is the plain colour look over Devanagari words, and where his face leaves it too little room. The video has one
+ *  look for all its captions, so both are decided from all of them: `texts` are the words at hand, look.hindi says that others of the same video have
+ *  such letters, look.crowded names the moving looks that do not fit this video (crowds below; the server's for the Captions screen). */
+export const drawnStyle = (look, texts) => (fxLook(look.style) && (look.hindi || look.crowded?.includes(look.style) || hasHindiLetters(texts)) ? 'colour' : look.style);
 /** The lines of a caption of this look, as the video breaks them. words: [{ text }] -> [[text]]. */
 export const lookLines = (words, look, spot) => linesOf(words, (text) => breakWidth(text, look.size), spot.room).map((line) => line.map((w) => w.text));
 
@@ -32,6 +33,15 @@ export function lookPlace(lines, { look, spot, marginV, measure }) {
   const fx = fxLook(look.style);
   const size = lookSize(fx, look.size);
   return spot.place?.({ lines: lines.map((line) => line.join(' ')), size, measure, marginV, block: blockOf(fx, lines) }) ?? { x: spot.x, bottom: spot.bottom, size };
+}
+
+/** Would this moving look need the picture made smaller where the plain captions do not (src/media/captions.js buildAss)? cues: cap.cues.js captionCues. */
+export function crowds(cues, look, spot, measure) {
+  if (!fxLook(look.style)) return false;
+  const shown = cues.filter((c) => c.words.length).map((c) => ({ marginV: c.marginV, lines: lookLines(c.words, look, spot) }));
+  const smaller = (placeOf) => shown.some((c) => Boolean(placeOf(c)?.header));
+  return smaller((c) => lookPlace(c.lines, { look, spot, marginV: c.marginV, measure }))
+    && !smaller((c) => spot.place?.({ lines: c.lines.map((line) => line.join(' ')), size: look.size, measure, marginV: c.marginV }));
 }
 
 const partsOf = (lines, at, look, more) => captionParts({ style: look.style, lines, at, colours: look.colours, keys: look.keys, important: look.important, ...more });

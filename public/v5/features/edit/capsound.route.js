@@ -15,6 +15,8 @@ import { captionCues, onSeam } from './cap.cues.js';
 import { insertSpans, takeTime, videoTime } from './clock.model.js';
 import { captionsLine, captionsPanel, onScreenView } from './cap.view.js';
 import { captionSpot } from './cap.sample.js';
+import { LOOKS } from './capfx/index.js';
+import { crowds } from './capfx/preview.js';
 import { createCaptionStage, createMeasure } from './cap.stage.js';
 import { createSound } from './sound.route.js';
 import { createKeep } from './keep.route.js';
@@ -65,7 +67,8 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     const spoken = captionCues(doc, rows, look, { clock, ...letters });
     const spans = up.flatMap(({ insert, bottom, hold = [0, 0] }) => insertSpans(doc, clock, insert).map(({ from, to }, i, all) => [from, to, bottom, [i ? 0 : hold[0], i < all.length - 1 ? 0 : hold[1]]]));
     const cues = spans.length ? onSeam(spoken, spans, { look, ...letters }) : spoken;
-    known = { doc, clock, editor: s.raw.editor, seam, look, rows, unused: s.captionLines?.unused ?? [], cues, inVideo: videoTime(clock), spot };
+    const crowded = Object.keys(LOOKS).filter((style) => crowds(cues, { ...look, style }, spot, measure)); // the video has the plain look for these
+    known = { doc, clock, editor: s.raw.editor, seam, look: { ...look, crowded }, rows, unused: s.captionLines?.unused ?? [], cues, inVideo: videoTime(clock), spot };
     return known;
   }
   const rowAt = (k) => now().rows.find((r) => r.k === k);

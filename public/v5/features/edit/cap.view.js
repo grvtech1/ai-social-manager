@@ -57,7 +57,7 @@ const unusedView = (unused) => (unused.length ? html`<h3 class="fxp-pack">${CS.u
 /** The whole Captions panel. sample: { words, spot, still, measure } for the prints; keep: the "for your next video" part (keep.view.js). */
 export function captionsPanel({ look, place, rows, unused = [], sample, keep = '' }) {
   if (look.hand) return html`<p class="fxp-note">${CS.handMade}</p><div class="fxp-acts"><button type="button" class="btn" data-cs="voice">${CS.fromVoice}</button></div><p class="fxp-help">${CS.fromVoiceWhy}</p>`;
-  return html`${look.moving ? html`<p class="fxp-note">${CS.moving}</p>` : ''}${looksView(look, sample)}${hasHindiLetters(rows.map((r) => r.text)) ? html`<p class="fxp-help">${CS.hindiKeeps}</p>` : ''}
+  return html`${look.moving ? html`<p class="fxp-note">${CS.moving}</p>` : ''}${looksView(look, sample)}${look.crowded?.includes(look.style) ? html`<p class="fxp-help">${CS.roomKeeps}</p>` : ''}${hasHindiLetters(rows.map((r) => r.text)) ? html`<p class="fxp-help">${CS.hindiKeeps}</p>` : ''}
 <div class="fxp-c"><p class="lb">${CS.sizeTitle}</p><div class="fxp-ops" role="group" aria-label="${CS.sizeTitle}">${SIZES.map((s) => html`<button type="button" class="fxp-op" data-cs="size:${s}" aria-pressed="${look.sizeName === s ? 'true' : 'false'}">${CS.sizes[s]}</button>`)}</div></div>
 ${placeView(place)}
 <h3 class="fxp-pack">${CS.changedTitle}</h3>${changedView(rows)}${unusedView(unused)}${keep}`;

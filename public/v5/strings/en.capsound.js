@@ -52,6 +52,7 @@ export const CS = Object.freeze({
   lookTitle: 'Look',
   looks: Object.freeze({ clean: 'Clean', bold: 'Bold yellow', colour: 'Yellow word', underline: 'Underline', box: 'Dark box', paper: 'Paper strip', slide: 'Slide box', pop: 'Word pop' }),
   hindiKeeps: 'Captions in Hindi letters keep the Yellow word look.',
+  roomKeeps: 'Your face leaves too little room for this look, so captions keep the Yellow word look.',
   moving: 'This video has large moving words from Settings. Pick a look here to use normal captions.',
   sizeTitle: 'Size',
   sizes: Object.freeze({ small: 'Small', made: 'As made', big: 'Big' }),

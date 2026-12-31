@@ -421,3 +421,38 @@ test('a long word that can fit is made small enough to fit', () => {
     }
   }
 });
+
+/** His face from `faceTop` to `faceBottom`, a caption of two full lines. */
+const TWO_LINES = 'Aaj hum dekhenge ki paise wapas kaise milenge';
+const beside = (style, faceTop, faceBottom, text = TWO_LINES) => burned(style, { cues: [{ start: 0, end: 2, text }], cue: { faceTop, faceBottom } });
+
+test('a moving look never makes the picture smaller where the plain captions do not: the video has the plain ones then', () => {
+  assert.equal(beside('colour', 300, 1260).headerHeight, 0, 'the plain captions fit under his chin');
+  const left = beside('paper', 300, 1260);
+  assert.equal(left.headerHeight, 0);
+  assert.equal(left.plainForRoom, true);
+  assert.equal(left.ass, beside('colour', 300, 1260).ass, 'to the byte');
+  let [places, moving, both] = [0, 0, 0];
+  for (const text of [TWO_LINES, 'paise wapas']) {
+    for (let faceTop = 220; faceTop <= 700; faceTop += 80) {
+      for (let faceBottom = faceTop + 400; faceBottom <= 1500; faceBottom += 60) {
+        const plain = beside('colour', faceTop, faceBottom, text);
+        for (const style of NEW) {
+          const made = beside(style, faceTop, faceBottom, text);
+          places += 1;
+          if (made.headerHeight) assert.ok(plain.headerHeight, `${style}, his face ${faceTop} to ${faceBottom}: a header the plain captions do not need`);
+          moving += made.drawn?.length ? 1 : 0;
+          both += made.headerHeight ? 1 : 0;
+        }
+      }
+    }
+  }
+  assert.ok(moving > places * 0.9 && both > 0, `${moving} of ${places} keep their look, ${both} of them under a header the plain ones need too`);
+});
+
+test('one caption that would not fit is enough for the whole video', () => {
+  const cues = [{ start: 0, end: 2, text: 'paise wapas' }, { start: 2, end: 4, text: TWO_LINES }];
+  const made = burned('paper', { cues, cue: { faceTop: 300, faceBottom: 1260 } });
+  assert.equal(made.plainForRoom, true);
+  assert.ok(!made.drawn && !eventsOf(made.ass).length, 'the short one too: one look for the video');
+});
