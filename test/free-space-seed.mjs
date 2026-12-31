@@ -2,6 +2,7 @@
 // in that database's throw-away media folder. Import './helpers.js' (freshDb) before this.
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { paths } from '../src/config.js';
 
 const DAY = 86_400_000;
@@ -38,8 +39,9 @@ export function addRender(db, contentId, versionId, { days = 30, dir = null, fil
   const srt = path.join(folder, 'captions.srt');
   fs.writeFileSync(cover, 'cover');
   fs.writeFileSync(srt, 'captions');
-  db.run(`INSERT INTO renders (id, content_id, version_id, status, reused_from, dir, video_path, cover_path, srt_path, timings_json, duration_s, created_at, finished_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', 30, ?, ?)`, id, contentId, versionId, status, reusedFrom, folder, video, cover, srt, ago(days), ago(days));
+  const sha = fs.existsSync(video) ? crypto.createHash('sha256').update(fs.readFileSync(video)).digest('hex') : null;
+  db.run(`INSERT INTO renders (id, content_id, version_id, status, reused_from, dir, video_path, video_sha256, cover_path, srt_path, timings_json, duration_s, created_at, finished_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', 30, ?, ?)`, id, contentId, versionId, status, reusedFrom, folder, video, sha, cover, srt, ago(days), ago(days));
   return { id, dir: folder, video, copy: path.join(folder, 'final_fb.mp4'), cover, srt };
 }
 

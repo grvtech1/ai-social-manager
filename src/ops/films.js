@@ -53,13 +53,23 @@ function ownFile(dir, file) {
   return real && path.dirname(real).toLowerCase() === dir.toLowerCase() ? real : null;
 }
 
+/** A stored path as the disk knows it (links resolved), in lower case; one that is not there, as it is written. */
+function realName(file) {
+  try {
+    if (!isNetworkPath(file)) return fs.realpathSync.native(file).toLowerCase();
+  } catch {
+    // not there: the written path says enough
+  }
+  return path.resolve(String(file)).toLowerCase();
+}
+
 /** The film files of one render folder; `remake`: a Facebook copy whose film is there, so the app can make it again. */
-function filmsIn(dir, renders, assets) {
+function filmsIn(dir, renders, kept) {
   const named = renders.filter((r) => r.status === 'succeeded').map((r) => [r.video_path, false]);
   const found = new Map();
   for (const [stored, copy] of [...named, [path.join(dir, FB_FILE), true]]) {
     const file = ownFile(dir, stored);
-    if (file && !assets.has(file.toLowerCase())) found.set(file.toLowerCase(), { dir, file, copy, bytes: fs.statSync(file).size });
+    if (file && !kept.has(file.toLowerCase())) found.set(file.toLowerCase(), { dir, file, copy, bytes: fs.statSync(file).size });
   }
   const film = [...found.values()].some((f) => !f.copy);
   return [...found.values()].map((f) => ({ ...f, remake: f.copy && film }));
@@ -69,11 +79,14 @@ function filmsIn(dir, renders, assets) {
 function collect(db, now) {
   const posts = Map.groupBy(db.all('SELECT * FROM posts'), (p) => p.content_id);
   const lastPost = (id) => (posts.get(id) ?? []).filter((p) => p.state === 'published').map((p) => p.published_at ?? '').sort().at(-1);
-  // The renders that went out, and for each video the newest of them: a film made later is unposted work.
-  const sent = db.all(`SELECT r.id, r.content_id, r.created_at FROM posts p JOIN approvals a ON a.id = p.approval_id
+  // The renders that went out. Another cut of the same video never did: nobody can watch it anywhere else, so it stays. Only an
+  // earlier file that is the posted film itself, bit for bit, goes with it; one made later is unposted work.
+  const sent = db.all(`SELECT r.id, r.content_id, r.created_at, r.video_sha256 FROM posts p JOIN approvals a ON a.id = p.approval_id
     JOIN renders r ON r.id = a.render_id WHERE p.state = 'published' ORDER BY r.created_at`);
   const used = new Set(sent.map((r) => r.id));
   const newest = new Map(sent.map((r) => [r.content_id, r.created_at]));
+  const online = new Set(sent.map((r) => r.video_sha256).filter(Boolean));
+  const wentOut = (r) => used.has(r.id) || (online.has(r.video_sha256) && r.created_at <= newest.get(r.content_id));
   const waiting = new Set(db.all(`SELECT a.render_id AS id FROM approvals a WHERE a.decision = 'approved' AND a.revoked_at IS NULL
     AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.approval_id = a.id AND p.state = 'published')`).map((r) => r.id));
   // A render a newer version is being copied from (finished-reel.js keepRender), while that version has no film of its own.
@@ -81,26 +94,26 @@ function collect(db, now) {
       JOIN jobs j ON j.idempotency_key = 'render:' || c.current_version_id
     WHERE NOT EXISTS (SELECT 1 FROM renders r WHERE r.version_id = c.current_version_id AND r.status = 'succeeded')`).map((r) => r.id));
   const busy = busyVideos(db);
-  const assets = new Set(db.all('SELECT path FROM assets').map((a) => path.resolve(String(a.path)).toLowerCase()));
   const holds = new Map();
   const held = (id) => holds.get(id) ?? holds.set(id, busy.has(id) || postsHold(db, id, posts.get(id) ?? [], now)).get(id);
 
-  const folders = Map.groupBy(
-    db.all('SELECT id, content_id, status, dir, video_path, created_at FROM renders').map((r) => ({ ...r, real: realRenderDir(r.dir) })).filter((r) => r.real),
-    (r) => r.real,
-  );
+  const renders = db.all('SELECT id, content_id, dir, status, video_path, video_sha256, created_at FROM renders').map((r) => ({ ...r, real: realRenderDir(r.dir) }));
+  // Never a file that is also one of his own files, or that a render of another folder names.
+  const elsewhere = renders.filter((r) => r.video_path).map((r) => [realName(r.video_path), r.real]).filter(([file, dir]) => path.dirname(file) !== dir?.toLowerCase());
+  const kept = new Set([...db.all('SELECT path FROM assets').map((a) => realName(a.path)), ...elsewhere.map(([file]) => file)]);
+  const folders = Map.groupBy(renders.filter((r) => r.real), (r) => r.real);
   const rows = new Map();
   const later = new Map();
-  for (const [dir, renders] of folders) {
+  for (const [dir, inside] of folders) {
     // Every video that uses the folder must allow it; the row is the one posted last.
-    const owners = [...new Set(renders.map((r) => r.content_id))];
+    const owners = [...new Set(inside.map((r) => r.content_id))];
     const [owner] = owners.filter(lastPost).sort((a, b) => lastPost(b).localeCompare(lastPost(a)));
-    const files = owner ? filmsIn(dir, renders, assets) : [];
+    const files = owner ? filmsIn(dir, inside, kept) : [];
     if (!files.length) continue;
-    const old = renders.every((r) => used.has(r.id) || r.created_at <= newest.get(r.content_id)); // what went out, or came before it
-    const free = old && !owners.some(held) && renders.every((r) => !waiting.has(r.id) && !copying.has(r.id));
+    const out = inside.every(wentOut);
+    const free = out && !owners.some(held) && inside.every((r) => !waiting.has(r.id) && !copying.has(r.id));
     if (free) rows.set(owner, [...(rows.get(owner) ?? []), ...files]);
-    else if (old || renders.some((r) => used.has(r.id))) later.set(owner, (later.get(owner) ?? 0) + sum(files));
+    else if (out || inside.some((r) => used.has(r.id))) later.set(owner, (later.get(owner) ?? 0) + sum(files));
   }
   return { rows, later, posts, lastPost };
 }

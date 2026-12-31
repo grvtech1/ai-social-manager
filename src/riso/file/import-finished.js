@@ -205,10 +205,11 @@ export async function runImport(spec, { db, paths, appMods, mode = 'dry', log = 
   }));
 
   const findSaved = () => {
-    const saved = db.get(
-      "SELECT id, content_id, version_id FROM renders WHERE fingerprint = ? AND status = 'succeeded'",
+    // A film he deleted from this computer (src/ops/films.js) is no answer: the same video is then filed again.
+    const saved = db.all(
+      "SELECT id, content_id, version_id, video_path FROM renders WHERE fingerprint = ? AND status = 'succeeded'",
       fingerprint,
-    );
+    ).find((r) => r.video_path && fs.existsSync(r.video_path));
     return saved ? { contentId: saved.content_id, versionId: saved.version_id, renderId: saved.id, replayed: true } : null;
   };
 
