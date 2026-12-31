@@ -155,17 +155,23 @@ export async function decodeGray(file) {
   }
 }
 
-/** The words of a text in their order, one space between: a word keeps its vowel signs, a number its ₹ or %. */
-const wordsRead = (s) => (String(s).normalize('NFC').toLowerCase().match(/₹\s*\p{N}+|\p{N}+\s*%|[\p{L}\p{M}\p{N}]+/gu) ?? []).map((w) => w.replace(/\s+/g, '')).join(' ');
+// One token a word or a number. A number is kept whole, with its minus, currency, decimals and %: "5%" is not read in "17.5%", nor "7" in "−7".
+// A dash after a letter or a number is no minus ("Top-7", "10-20").
+const TOKEN = /(?:(?<![\p{L}\p{M}\p{N}])-)?(?:[₹$€£]\s*)?\p{N}+(?:\.\p{N}+)*(?:\s*%)?|[\p{L}\p{M}\p{N}]+/gu;
+/** One way to type a number: Hindi digits as 0-9, "−" as "-", "7,00,000" as "700000". */
+const oneSpelling = (s) => String(s).normalize('NFC').toLowerCase().replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x0966))
+  .replace(/−/g, '-').replace(/(?<=\d),(?=\d{2,3}(?!\d))/g, '');
+/** The words of a text in their order, one space between; a word keeps its vowel signs. */
+const wordsRead = (s) => (oneSpelling(s).match(TOKEN) ?? []).map((w) => w.replace(/\s+/g, '')).join(' ');
 const hasWords = (text, part) => !part || ` ${text} `.includes(` ${part} `); // whole words: "7 din" is not in "70 din"
 
-/** OCR as advice: which required parts it could not read back. { state: 'not run' } when there is no OCR or it fails. */
+/** OCR as advice: which required parts it could not read back in the source PNGs. { state: 'not run' } when there is no OCR or it fails. */
 async function adviceFrom(ocr, post, elements) {
   if (!ocr) return { state: 'not run' };
   try {
     const read = await ocr(post.slides.map((s) => absInMedia(s.png)));
     const said = (slide) => wordsRead((read[slide - 1]?.lines ?? []).map((l) => l.text).join(' '));
-    return { state: 'read', unread: elements.filter((e) => !hasWords(said(e.slide), wordsRead(e.words.join(' ')))).map((e) => ({ slide: e.slide, element: e.name })) };
+    return { state: 'read', of: 'png', unread: elements.filter((e) => !hasWords(said(e.slide), wordsRead(e.words.join(' ')))).map((e) => ({ slide: e.slide, element: e.name })) };
   } catch {
     return { state: 'not run' };   // advice only: an OCR that is missing or fails changes nothing
   }
