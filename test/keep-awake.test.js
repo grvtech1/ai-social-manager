@@ -96,6 +96,23 @@ test('a helper that cannot start: one line in the log, and the job goes on', () 
   assert.match(warned[1].message, /the job goes on/);
 });
 
+test('a helper that comes without its pipes (Windows out of file handles): nothing is held, one line, and its later error is caught', () => {
+  const made = [];
+  let ended = 0;
+  // what Node gives back then: a child with no stdin and no stderr, whose `error` comes afterwards
+  const bare = keeper({ spawnImpl: () => { const child = new EventEmitter(); made.push(child); return child; } });
+  assert.equal(bare.hold('publish.post'), null);
+  assert.doesNotThrow(() => made[0].emit('error', new Error('spawn powershell.exe EMFILE')), 'an unheard error would end the app');
+  assert.equal(bare.warned.length, 1);
+  assert.match(bare.warned[0].message, /the job goes on/);
+
+  // with an input but no error stream: the input is closed, so that helper does not wait for ever
+  const half = keeper({ spawnImpl: () => Object.assign(new EventEmitter(), { stdin: Object.assign(new EventEmitter(), { end: () => { ended += 1; } }) }) });
+  assert.equal(half.hold('publish.post'), null);
+  assert.equal(ended, 1);
+  assert.equal(half.warned.length, 1);
+});
+
 test('off Windows nothing is started', () => {
   const { hold, started } = keeper({ platform: 'linux' });
   assert.equal(hold('publish.post'), null);

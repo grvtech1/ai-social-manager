@@ -44,12 +44,19 @@ export function createKeepAwake({ log, platform = process.platform, spawnImpl = 
       cannot(err.message);
       return null;
     }
+    // Before anything else: a child that could not start emits `error` later, and an unheard one would end the app.
+    child.on('error', (err) => cannot(err.message));
+    // Out of file handles, Windows gives a child without pipes: nothing is held. A helper that has an input gets it closed, so it ends.
+    if (!child.stdin || !child.stderr) {
+      child.stdin?.on('error', () => {}).end();
+      cannot('PowerShell started without its pipes');
+      return null;
+    }
     let said = '';
     let over = false;
     let killer = null;
     child.stderr.on('data', (d) => { said = `${said}${d}`.slice(0, 200); });
     child.stdin.on('error', () => {}); // it may have ended already; `exit` reports why
-    child.on('error', (err) => cannot(err.message));
     child.on('exit', (code) => {
       clearTimeout(killer);
       if (!over || code > 0) cannot(`PowerShell ended with code ${code} ${said.trim()}`.trim());
