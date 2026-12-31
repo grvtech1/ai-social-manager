@@ -11,6 +11,7 @@ import { runResearch } from '../src/research/collector.js';
 import { createHandlers, MAX_NETWORK_WAITS, NETWORK_WAIT_MS } from '../src/jobs/handlers.js';
 import { createWorker } from '../src/jobs/worker.js';
 import { enqueue, getJob } from '../src/jobs/queue.js';
+import { localDate } from '../src/core/util.js';
 
 const QUIET = { info() {}, warn() {}, error() {} };
 const FEEDS = ['https://93.184.216.34/one.xml', 'https://93.184.216.34/two.xml'];
@@ -23,7 +24,7 @@ function world(t, { readable = [], sources = FEEDS } = {}) {
   sources.forEach((url, i) => db.run(
     "INSERT INTO sources (id, name, kind, url, publisher, trust_tier, created_at) VALUES (?, ?, 'rss', ?, ?, 'reputable', ?)",
     `src_${i}`, `Feed ${i}`, url, `Publisher ${i}`, new Date().toISOString()));
-  const settings = settingsFor(db, { research: { demandProviders: [] } });
+  const settings = settingsFor(db, { research: { demandProviders: [] }, ai: { freeFallbacks: false } }); // no AI unless a test asks
   t.mock.method(dns, 'lookup', async () => [{ address: '93.184.216.34', family: 4 }]);
   t.mock.method(transport, 'get', async (url) => {
     if (readable.includes(String(url))) return rss();
@@ -32,7 +33,9 @@ function world(t, { readable = [], sources = FEEDS } = {}) {
   const handlers = createHandlers({ db, secrets: { has: () => false, get: async () => null }, getSettings: () => settings });
   const queued = () => db.all("SELECT * FROM jobs WHERE type = 'research.run' AND status = 'queued'");
   const run = (payload = {}) => handlers['research.run'](payload, { job: { id: 'job_x' }, log() {} });
-  return { db, settings, handlers, queued, run };
+  const tries = () => queued().map((j) => JSON.parse(j.payload_json).networkWaits).filter(Boolean);
+  const today = localDate(new Date(), settings.publishing.timezone);
+  return { db, settings, handlers, queued, run, readable, tries, today };
 }
 const lastRun = (db) => db.get('SELECT status, error, finished_at FROM research_runs ORDER BY started_at DESC, rowid DESC LIMIT 1');
 
@@ -60,19 +63,19 @@ test('with no source switched on, a run ends as before', async (t) => {
 });
 
 test('the research job waits 3 minutes and tries again when no source could be read', async (t) => {
-  const { queued, run } = world(t);
+  const { queued, run, today } = world(t);
   const before = Date.now();
   const out = await run();
   assert.equal(out.networkDeferred, true);
   const [next, ...more] = queued();
   assert.equal(more.length, 0);
-  assert.deepEqual(JSON.parse(next.payload_json), { networkWaits: 1 });
+  assert.deepEqual(JSON.parse(next.payload_json), { networkWaits: 1, day: today });
   const wait = Date.parse(next.run_after) - before;
   assert.ok(wait >= NETWORK_WAIT_MS && wait < NETWORK_WAIT_MS + 30_000, `waits ${wait} ms`);
   await run({ networkWaits: 0 }); // a second press while offline adds no second wait
   assert.equal(queued().length, 1);
   await run({ networkWaits: 1 });
-  assert.deepEqual(queued().map((j) => JSON.parse(j.payload_json).networkWaits).sort(), [1, 2]);
+  assert.deepEqual(queued().map((j) => JSON.parse(j.payload_json).networkWaits), [2], 'one try waits, not one per chain');
 });
 
 test('after the last wait the job ends as failed, says why, and queues nothing', async (t) => {
@@ -86,6 +89,56 @@ test('after the last wait the job ends as failed, says why, and queues nothing',
   assert.equal(done.status, 'failed');
   assert.match(done.lastError ?? done.last_error, /None of your sources could be read, even after 20 more tries, so no research ran/);
   assert.equal(queued().length, 0);
+});
+
+/** Runs the worker until every one of these jobs has ended. */
+async function work(db, handlers, jobs) {
+  const worker = createWorker({ db, handlers, log: QUIET, wait: () => new Promise((r) => setTimeout(r, 5)) });
+  worker.start();
+  const ended = () => jobs.every((j) => ['succeeded', 'failed', 'cancelled'].includes(getJob(db, j.id).status));
+  for (let i = 0; i < 1000 && !ended(); i += 1) await new Promise((r) => setTimeout(r, 10));
+  await worker.stop();
+}
+const runsMade = (db) => db.get('SELECT COUNT(*) AS n FROM research_runs').n;
+
+test('a run that reads sources ends the waiting try, so the same day is not researched twice', async (t) => {
+  const { run, readable, tries } = world(t);
+  await run(); // offline: one try waits
+  assert.deepEqual(tries(), [1]);
+  readable.push(...FEEDS);
+  await run(); // his own press, or the next morning's run
+  assert.deepEqual(tries(), []);
+});
+
+test('a press that reads nothing starts the tries again, and only one waits', async (t) => {
+  const { db, run, tries } = world(t);
+  enqueue(db, { type: 'research.run', payload: { networkWaits: 7 }, idempotencyKey: 'net:research:7', runAfter: '2099-01-01T00:00:00.000Z' });
+  await run();
+  assert.deepEqual(tries(), [1]);
+});
+
+test('a try left from an earlier day does nothing: that day has its own run', async (t) => {
+  const { db, run, tries } = world(t, { readable: [...FEEDS] });
+  const out = await run({ networkWaits: 2, day: '2000-01-01' });
+  assert.match(out.skipped, /new day/);
+  assert.equal(runsMade(db), 0);
+  assert.deepEqual(tries(), []);
+});
+
+test('a try steps aside while another research run is waiting', async (t) => {
+  const { db, run, today } = world(t, { readable: [...FEEDS] });
+  enqueue(db, { type: 'research.run', idempotencyKey: 'research:today' });
+  const out = await run({ networkWaits: 1, day: today });
+  assert.match(out.skipped, /another research run/);
+  assert.equal(runsMade(db), 0);
+});
+
+test('a leftover try and the new day\'s run in the queue together make one run', async (t) => {
+  const { db, handlers } = world(t, { readable: [...FEEDS] });
+  const old = enqueue(db, { type: 'research.run', payload: { networkWaits: 3, day: '2000-01-01' }, idempotencyKey: 'net:research:3', runAfter: '2000-01-01T00:00:00.000Z', maxAttempts: 1 });
+  const daily = enqueue(db, { type: 'research.run', idempotencyKey: 'research:today' });
+  await work(db, handlers, [old, daily]);
+  assert.equal(runsMade(db), 1);
 });
 
 test('any other failure is passed on as before, with no wait', async (t) => {
