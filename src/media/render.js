@@ -12,6 +12,7 @@ import { cardFits, coverFaceSvg, coverSplitSvg, coverSvg, faceFrame, facePlaceme
 import { buildAss, reachesYourHalf, CAPTION_LAYOUT_VERSION, captionKeyTerms, captionLimits, expandWords, toSrt, toVtt } from './captions.js';
 import { CAPTION_LOOKS_VERSION, fxLook } from '../../public/v5/features/edit/capfx/index.js';
 import { importantOf } from '../../public/v5/features/edit/capfx/important.js';
+import { captionTexts, hasHindiLetters } from '../../public/v5/features/edit/capfx/preview.js';
 import { buildKineticAss, resolveAccent as resolveKineticAccent } from '../moves/captions-kinetic.js';
 import { captionZoneReport, faceCaptionZone } from './face-caption-zone.js';
 import { BT709, lastPassArgs, readColours, TO_BT709, withEncoder } from './encoder.js';
@@ -2044,7 +2045,10 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const capKt = settings.production.captions.keyTerms ? captionKeyTerms(pkg) : null;
     // Capture the full build result so the QC overlap check below can read the actual
     // per-cue placements (including any promoted headerHeight) without re-calling captionPlacement.
-    const assResult = c.style === 'kinetic' ? buildKineticAss(cues, { settings: capSettings, frame: capFrame, keyTerms: capKt, accent: resolveKineticAccent(c.kinetic?.accent ?? 'cardStyle', capSettings, pkg) }) : buildAss(cues, { settings: capSettings, frame: capFrame, keyTerms: capKt, byHand: Boolean(pkg.editSettings?.captions?.cues), important: c.highlightStyle === 'pop' ? importantOf(pkg) : undefined });
+    // A moving look is decided once from all the video's words, as on the player (capfx/preview.js): a section preview burns only some of them.
+    const plainOverHindi = fxLook(c.highlightStyle) && hasHindiLetters(captionTexts(sceneRange?.whole ?? sourcePackage));
+    const burnSettings = plainOverHindi ? { ...capSettings, production: { ...capSettings.production, captions: { ...c, highlightStyle: 'colour' } } } : capSettings;
+    const assResult = c.style === 'kinetic' ? buildKineticAss(cues, { settings: capSettings, frame: capFrame, keyTerms: capKt, accent: resolveKineticAccent(c.kinetic?.accent ?? 'cardStyle', capSettings, pkg) }) : buildAss(cues, { settings: burnSettings, frame: capFrame, keyTerms: capKt, byHand: Boolean(pkg.editSettings?.captions?.cues), important: c.highlightStyle === 'pop' ? importantOf(pkg) : undefined });
     const { ass, issues: assIssues, headerHeight: captionHeaderHeight, fallbacks: captionFallbacks } = assResult;
     const captionIssues = [...overrideIssues, ...assIssues];
     if (captionFallbacks.length) {

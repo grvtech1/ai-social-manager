@@ -12,7 +12,7 @@ The picture tour of the app is in the [README](README.md).
 - **Word pop**: large letters, as in the other two. The words stand still and only the important ones spring: what the script puts on screen or stresses, else a number, a product name or a "no" that carries the sentence. One or two a caption.
 - All three follow your size, place, colours and caption words, stay off your face and clear of the app buttons, and look the same on the player and in the finished video. With "reduce motion" on, the player shows them at rest.
 - On the seam of a split video they are never taller than the plain captions, so their letters can come out a little smaller there.
-- Captions in Hindi letters keep the Yellow word look: one such word anywhere in the video is enough, and the player, the Captions panel and the finished video agree on it. The panel says so.
+- Captions in Hindi letters keep the Yellow word look: one such word anywhere in the video is enough, and the player, the Captions panel, the finished video and a preview of one part of it agree on it. The panel says so.
 - Where your face leaves so little room that a moving look would make the picture smaller and Yellow word would not, the video gets Yellow word, and the panel says why.
 - A very long word, like a link, is still made: it may run over the edges and is reported as not fitting, as before.
 - A look you kept from a video that had chosen no style stays Yellow word (or the style from your settings) when you use it on a new video.
