@@ -55,7 +55,7 @@ test('where less motion is asked for, a look stands at rest: nothing rises, wipe
 });
 
 /** The stage over a stand-in for the page: every write of the picture is counted. */
-function staged(style, { reduced = false, near = false, cues: given = null, texts = null } = {}) {
+function staged(style, { reduced = false, near = false, cues: given = null, texts = null, bare = [] } = {}) {
   const settings = settingsFor(style);
   const cues = given ?? clipCues(settings);
   let inner = '';
@@ -63,7 +63,7 @@ function staged(style, { reduced = false, near = false, cues: given = null, text
   const svg = { set innerHTML(v) { inner = v; writes += 1; }, get innerHTML() { return inner; } };
   const stage = createCaptionStage({ slot: () => svg, say: () => null, measure, reduced: () => reduced });
   const page = onPage(cues).map((c) => (texts ? { ...c, words: c.words.map((w, i) => ({ ...w, text: texts[i % texts.length] })) } : c));
-  stage.show({ cues: page, inVideo: (t) => t, look: captionStyle(PKG, settings), spot: captionSpot(PKG, settings), near });
+  stage.show({ cues: [...page, ...bare], inVideo: (t) => t, look: captionStyle(PKG, settings), spot: captionSpot(PKG, settings), near });
   return { stage, cues, inner: () => inner, writes: () => writes };
 }
 
@@ -96,6 +96,15 @@ test('the stage: the paper is down before the first word, a still player between
   still.stage.at(1);
   assert.match(still.inner(), /#FBF6E9/);
   assert.match(still.inner(), /data-capline="0"/);
+});
+
+test('a still player in a sentence whose caption is hidden shows none, not the one after it', () => {
+  const two = [{ start: 1, end: 3, text: 'Aaj hum', wordTimes: [{ start: 1, end: 2 }, { start: 2, end: 3 }] }, { start: 5, end: 7, text: 'phir milenge', wordTimes: [{ start: 5, end: 6 }, { start: 6, end: 7 }] }];
+  const s = staged('paper', { near: true, cues: two, bare: [{ k: 1, from: 3, to: 5, words: [] }] });
+  s.stage.at(4);
+  assert.equal(s.inner(), '');
+  s.stage.at(2);
+  assert.match(s.inner(), /Aaj/);
 });
 
 test('over Devanagari words the player draws the plain colour look, as the video does', () => {

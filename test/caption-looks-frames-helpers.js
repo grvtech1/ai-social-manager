@@ -100,7 +100,7 @@ function wordBox(tag, transform) {
   return { text: plain(text), fill: attr(open, 'fill'), box: boxOf(points.map((p) => moved(transform, p))) };
 }
 
-const PIECE = /<clipPath id="[^"]+"><rect x="([-\d.]+)" y="([-\d.]+)" width="([-\d.]+)" height="([-\d.]+)"\/><\/clipPath><g clip-path="url\(#[^)]+\)">(<path [^>]*?\/?>(?:<\/path>)?)<\/g>|(<path [^>]*?\/?>(?:<\/path>)?)|<g(?: transform="([^"]*)")?>((?:<text [^>]*>[^<]*<\/text>)+)<\/g>/g;
+const PIECE = /<clipPath id="[^"]+"><rect x="([-\d.]+)" y="([-\d.]+)" width="([-\d.]+)" height="([-\d.]+)"(?:\/>|><\/rect>)<\/clipPath><g clip-path="url\(#[^)]+\)">(<path [^>]*?\/?>(?:<\/path>)?)<\/g>|(<path [^>]*?\/?>(?:<\/path>)?)|<g(?: transform="([^"]*)")?>((?:<text [^>]*>[^<]*<\/text>)+)<\/g>/g;
 
 /** What an SVG of fxSvg draws: { paths: [{ fill, box }], words: [{ text, fill, box }] }. The soft shadow of a strip is left out. */
 export function drawnOf(svg) {

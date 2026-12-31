@@ -15,6 +15,9 @@ const SENTENCES = [
   ['Save this video and share it with your family.', 17, 3],
 ];
 
+/** Settings under which a video is made as it was before the moving looks: for a test that reads the plain captions on the player. */
+export const beforeTheLooks = (settings) => ({ ...settings, production: { ...settings.production, captions: { ...settings.production.captions, highlightStyle: 'none' } } });
+
 export function settingsFor(style, captions = {}) {
   const s = defaultSettings();
   return { ...s, production: { ...s.production, captions: { ...s.production.captions, highlightStyle: style, ...captions } } };

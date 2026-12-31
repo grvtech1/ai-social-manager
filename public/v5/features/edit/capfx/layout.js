@@ -6,12 +6,19 @@ import { ADVANCE_RUNS, FONT_UNITS } from './metrics.js';
 const ADVANCES = new Map(ADVANCE_RUNS.flatMap(([from, widths]) => widths.map((w, i) => [from + i, w])));
 const HEIGHT = FONT_UNITS.ascent + FONT_UNITS.descent;
 
-const unitsOf = (text) => [...String(text)].reduce((sum, ch) => sum + (ADVANCES.get(ch.codePointAt(0)) ?? FONT_UNITS.missing), 0);
+// A sign the caption font does not have is drawn by another font of the computer: an emoji about as wide as the line is high (measured: 1.03 of
+// the size, a flag 0.68), a letter of another script about 0.75. Marks that are drawn into the sign before them take no room.
+const DRAWN_INTO = /^[\u200D\uFE0F\p{Emoji_Modifier}]$/u;
+const EMOJI = /^\p{Extended_Pictographic}$/u;
+const FLAG_HALF = /^\p{Regional_Indicator}$/u;
+const beyond = (ch) => (DRAWN_INTO.test(ch) ? 0 : (EMOJI.test(ch) ? 1.04 : FLAG_HALF.test(ch) ? 0.35 : 0.78) * HEIGHT);
+
+const unitsOf = (text, other) => [...String(text)].reduce((sum, ch) => sum + (ADVANCES.get(ch.codePointAt(0)) ?? other(ch)), 0);
 
 /** How far the pen moves over `text`; `spacing` px stand after every letter. */
-export const widthOf = (text, size, spacing = 0) => (unitsOf(text) * size) / HEIGHT + spacing * [...String(text)].length;
+export const widthOf = (text, size, spacing = 0) => (unitsOf(text, beyond) * size) / HEIGHT + spacing * [...String(text)].length;
 /** The same in the measure the captions are broken and wrapped in (src/media/fonts.js measure): wider than what is drawn. */
-export const breakWidth = (text, size) => (unitsOf(text) * size) / FONT_UNITS.em;
+export const breakWidth = (text, size) => (unitsOf(text, () => FONT_UNITS.missing) * size) / FONT_UNITS.em;
 
 export const emOf = (size) => (size * FONT_UNITS.em) / HEIGHT;
 export const dropOf = (size) => (size * FONT_UNITS.descent) / HEIGHT; // from the base line to the bottom of the line box

@@ -2,7 +2,7 @@
 // runs along under the words as he says them. The new videos' look. Measures are shares of the letters' size, taken from the trial at 98.
 import { capOf, widest, xOf, widthOf } from './layout.js';
 import { markerStroke, tornStrip } from './shapes.js';
-import { onPaper } from './colours.js';
+import { brightness, onPaper } from './colours.js';
 
 const PADX = 40 / 98;
 const PADY = 26 / 98;
@@ -60,7 +60,7 @@ export const paper = Object.freeze({
         const mx = word.x - (10 * size) / 98;
         const run = Math.round(Math.max(MARK_RUN.least, Math.min(MARK_RUN.most, (said.end - said.start) * 1000) * 0.8));
         const wipe = { x0: Math.round(mx - 6), x1: Math.round(mx + mw + 10), y0: Math.round(top - 30), y1: Math.round(top + height + 40), ms: run };
-        return [{ kind: 'path', layer: 2, ...common, from: start, x: mx, y: word.base - x * 1.16, d: markerStroke(mw, mh, own + word.n), fill: colours.active, alpha: 0.97, mark: word.n, ...(motion ? { wipe } : {}) }];
+        return [{ kind: 'path', layer: 2, ...common, from: start, x: mx, y: word.base - x * 1.16, d: markerStroke(mw, mh, own + word.n), fill: colours.active, alpha: brightness(colours.active) > 0.3 ? 0.97 : 0.35, mark: word.n, ...(motion ? { wipe } : {}) }];
       });
       const words = line.words.map((word) => ({ kind: 'word', layer: 3, ...common, x: word.x, base: word.base, w: word.w, size, text: word.text, n: word.n, fill: onPaper(colours.text), outline: 0, shadow: 0 }));
       return [...sheet, ...marks, ...words];

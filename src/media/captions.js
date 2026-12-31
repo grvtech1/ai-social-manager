@@ -302,7 +302,8 @@ export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight 
     if (tooFast) issues.push({ index: i, text: c.text, reason: 'on screen too briefly to read comfortably', severity: 'warn' });
     const widest = Math.max(...wrapped.lines.map((l) => measure(l, fontSize, CAPTION_WEIGHT)));
     if (widest > maxWidth) issues.push({ index: i, text: c.text, reason: 'wider than the safe area' });
-    const lineWords = wrapped.lines.map((l) => words(l));
+    // A moving look places every word by itself, so an empty line has no place in it; the issue above still says that there is one.
+    const lineWords = wrapped.lines.map((l) => words(l)).filter((l) => !fx || l.length);
     const all = lineWords.flat();
     // A caption may sit at its own height (a split point in a face-first video: on the seam); 0 = the style's.
     const visualScale = cap.popScale ? CAPTION_POP : 1;

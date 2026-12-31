@@ -19,6 +19,7 @@ import { pauseRules } from '../public/v5/features/edit/clock.model.js';
 import { planOf } from '../src/content/editor-plan.js';
 import { currentVersion } from '../src/content/store.js';
 import { createRecording, startRecordingEdit } from '../src/content/recording-start.js';
+import { beforeTheLooks } from './caption-looks-fixture.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { FILLED, wordsOf } from './editor-ai-pass-helpers.js';
 import { click as clickNow, count, focused, intercept, rectOf, skip as noBrowser, sleep, startKit, textOf, type } from './v5-ui3-browser-kit.mjs';
@@ -51,7 +52,7 @@ const asset = (db, kind, file, name, { contentId = null, platforms = [], meta = 
 async function recorded(db, name, title, words) {
   const seconds = Math.ceil(words.at(-1).end + 1);
   const file = await drawnTake(name, words, seconds);
-  const { contentId } = createRecording(db, getSettings(db), { title, language: 'hinglish' });
+  const { contentId } = createRecording(db, beforeTheLooks(getSettings(db)), { title, language: 'hinglish' });
   asset(db, 'take_video', file, 'recording.mp4', { contentId, meta: { takeLook: { seconds, offset: 0, lufs: -20 }, transcript: { source: 'made up', method: 'asr', clock: 'file', words: words.map((w) => ({ ...w })) } } });
   startRecordingEdit(db, contentId);
   return contentId;
@@ -298,7 +299,7 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
     await key('Enter', 'Enter', 13);
     await has('.cap-look');
     assert.match(await focused(page), /e-cs-title/);
-    assert.equal(await count(page, '.cap-look'), 5);
+    assert.equal(await count(page, '.cap-look'), 8);
     await wait(`document.fonts.check('800 60px Caption')`);
     await sleep(500); // the small prints have their pictures
     await shot('captions-panel-1440');

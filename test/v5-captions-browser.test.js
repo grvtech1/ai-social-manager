@@ -96,7 +96,7 @@ test('captions and sound for a video that speaks with the app\'s voice', { skip,
       const before = [versions(ids.plain), jobs()];
       await page.size(width);
       await page.go(`#/captions/${ids.plain}?from=make`, READY);
-      assert.equal(await count(page, '.cd-look'), 5);
+      assert.equal(await count(page, '.cd-look'), 8);
       assert.equal(await count(page, '.snd-hear'), 2);
       const save = await rectOf(page, '#cd-save');
       assert.ok(save.y + save.h <= (width < 600 ? 844 : 900), `Save is in sight without scrolling (${save.y})`);

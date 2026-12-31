@@ -8,6 +8,7 @@ import path from 'node:path';
 import { paths } from '../src/config.js';
 import { applyEditorDraft, commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { createRecording, startRecordingEdit } from '../src/content/recording-start.js';
+import { beforeTheLooks } from './caption-looks-fixture.js';
 import { joinPlannedTakes } from '../src/content/takes-job.js';
 import { getSettings } from '../src/core/settings.js';
 import { newId, nowIso, sha256File } from '../src/core/util.js';
@@ -47,7 +48,7 @@ async function prepare(db) {
   const said = heardEnds(talk);
   const seconds = Math.ceil(talk.seconds + 0.5);
   const take = await presenterTake(path.join(dir, 'recording.mp4'), seconds, { voice: talk.wav });
-  const { contentId } = createRecording(db, getSettings(db), { title: 'My garden on one page', language: 'hinglish' });
+  const { contentId } = createRecording(db, beforeTheLooks(getSettings(db)), { title: 'My garden on one page', language: 'hinglish' });
   const takeId = newId('ast');
   db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at, meta_json) VALUES (?, 'take_video', ?, 'recording.mp4', ?, 'user_upload', 'owned', '[]', 1, ?, ?, ?)",
     takeId, take, await sha256File(take), contentId, nowIso(), JSON.stringify({ takeLook: { seconds }, takeFace: presenterScan(seconds), transcript: { source: 'made up', method: 'asr', clock: 'file', words: said } }));

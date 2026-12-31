@@ -14,6 +14,7 @@ import { openDatabase } from '../src/db/database.js';
 import { getEditorDraft } from '../src/content/edit-drafts.js';
 import { renderEditorWindowPreview } from '../src/content/editor-window-preview.js';
 import { createRecording, startRecordingEdit } from '../src/content/recording-start.js';
+import { beforeTheLooks } from './caption-looks-fixture.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { wordsOf } from './editor-ai-pass-helpers.js';
 import { addFile } from './over-words-fixture.js';
@@ -27,7 +28,7 @@ const SHOTS = process.env.ASM_SHOTS_DIR ?? '';
 async function prepare(db) {
   const seconds = Math.ceil(WORDS.at(-1).end + 1);
   const take = await presenterTake(path.join(paths.media, 'garden-talk.mp4'), seconds);
-  const { contentId } = createRecording(db, getSettings(db), { title: 'My garden on one page', language: 'hinglish' });
+  const { contentId } = createRecording(db, beforeTheLooks(getSettings(db)), { title: 'My garden on one page', language: 'hinglish' });
   const meta = { takeLook: { seconds }, takeFace: presenterScan(seconds), transcript: { source: 'made up', method: 'asr', clock: 'file', words: WORDS.map((w) => ({ ...w })) } };
   db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at, meta_json) VALUES (?, 'take_video', ?, 'recording.mp4', 'x', 'user_upload', 'owned', '[]', 1, ?, ?, ?)",
     newId('ast'), take, contentId, nowIso(), JSON.stringify(meta));

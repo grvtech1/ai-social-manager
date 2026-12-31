@@ -10,6 +10,7 @@ import { renderSettings } from '../src/media/render.js';
 import { packageSchema } from '../src/content/package-schema.js';
 import { settingsSchema } from '../src/core/settings.js';
 import { importantOf, popIndexes } from '../public/v5/features/edit/capfx/important.js';
+import { widthOf } from '../public/v5/features/edit/capfx/layout.js';
 import { LOOKS } from '../public/v5/features/edit/capfx/index.js';
 
 const NEW = ['paper', 'slide', 'pop'];
@@ -262,3 +263,28 @@ test('the script words reach the render: a pop-up word of the script pops', () =
   assert.ok(eventsOf(ass).some((e) => e.spring && e.text === 'setting'));
 });
 
+
+test('a blank line in a typed caption is reported, as with the plain looks, and a moving look is still drawn', () => {
+  for (const style of ['paper', 'slide', 'pop']) {
+    const made = burned(style, { cues: [{ start: 0, end: 2, text: 'Pehla\n\ndoosra' }], important: importantOf({ scenes: [] }) });
+    assert.match(made.issues.map((i) => i.reason).join(), /line is empty/, style);
+    assert.match(made.ass, /Pehla/, style); // the lines that fit are drawn, as the plain looks draw them; the render refuses the video for the issue
+  }
+});
+
+test('a sign the caption font does not have gets the room another font draws it in, so no word lands on it', () => {
+  // as libass draws them beside this font, of the size: an emoji 1.03, a Chinese letter 0.75
+  assert.ok(widthOf('\u{1F680}', 100) >= 103, 'emoji');
+  assert.ok(widthOf('\u{1F44D}\u{1F3FD}', 100) <= 104.1, 'a skin tone is drawn into its emoji');
+  assert.ok(widthOf('\u2764\uFE0F', 100) <= 104.1, 'the mark after a sign takes no room');
+  assert.ok(widthOf('\u{1F1EE}\u{1F1F3}', 100) >= 68, 'a flag');
+  assert.ok(widthOf('\u4E2D', 100) >= 75, 'another script');
+});
+
+test('a dark marker colour of his is laid as a light tint on the paper, so the dark word on it can be read', () => {
+  const seeThrough = (active) => burned('paper', { captions: { colors: { text: '#FFFFFF', active, key: '#22D3EE' } } }).ass.split('\n')
+    .filter((l) => l.startsWith('Dialogue: 2,') && l.includes(',Fx,')).map((l) => parseInt(l.match(/\\1a&H([0-9A-F]{2})&/)?.[1] ?? '00', 16));
+  assert.ok(seeThrough('#1E3A8A').every((a) => a >= 0x90), 'dark blue');
+  assert.ok(seeThrough('#FFD23F').every((a) => a <= 0x10), 'yellow stays solid');
+  assert.ok(seeThrough('#FFD23F').length > 10);
+});

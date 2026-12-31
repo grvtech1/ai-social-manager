@@ -36,7 +36,8 @@ export function createCaptionStage({ slot, say, measure, reduced = stillAsked })
   const drawLook = (svg) => {
     let v = now.inVideo(t);
     let i = track.indexAt(v);
-    if (i < 0 && now.near) [i, v] = track.near(v);
+    // as cueAt: a sentence whose caption is hidden shows none, on a still player too
+    if (i < 0 && now.near && !now.cues.some((c) => v >= c.from && v < c.to)) [i, v] = track.near(v);
     const at = i < 0 ? null : track.frame(i, v);
     const on = at ? wordAt(at.cue, v) : 0;
     put(svg, at ? `${i} ${on} ${at.frame.key}` : '', () => (at ? String(html`<g class="capst-cue" data-capline="${at.cue.words[on].k}">${fxSvg(at.frame, 'capst')}</g>`) : ''));

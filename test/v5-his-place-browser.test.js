@@ -8,6 +8,7 @@ import path from 'node:path';
 import { paths } from '../src/config.js';
 import { applyEditorDraft, commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { createRecording, startRecordingEdit } from '../src/content/recording-start.js';
+import { beforeTheLooks } from './caption-looks-fixture.js';
 import { joinPlannedTakes } from '../src/content/takes-job.js';
 import { getSettings, updateSettings } from '../src/core/settings.js';
 import { newId, nowIso, sha256File } from '../src/core/util.js';
@@ -37,7 +38,7 @@ async function recorded(db, talk, print, { name, hair, face, print: printed }) {
   fs.writeFileSync(room, svgToPng(roomSvg({ hair, face })));
   await ffmpeg(['-loop', '1', '-framerate', '30', '-t', String(seconds), '-i', room, '-i', talk.wav, '-vf', 'scale=out_color_matrix=bt709:out_range=tv,noise=alls=5:allf=t,format=yuv420p', '-af', 'apad',
     '-t', String(seconds), '-c:v', 'libx264', '-preset', 'veryfast', '-g', '15', '-colorspace', 'bt709', '-c:a', 'aac', take]);
-  const { contentId } = createRecording(db, getSettings(db), { title: 'My garden on one page', language: 'hinglish' });
+  const { contentId } = createRecording(db, beforeTheLooks(getSettings(db)), { title: 'My garden on one page', language: 'hinglish' });
   const takeId = newId('ast');
   db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at, meta_json) VALUES (?, 'take_video', ?, 'recording.mp4', ?, 'user_upload', 'owned', '[]', 1, ?, ?, ?)",
     takeId, take, await sha256File(take), contentId, nowIso(), JSON.stringify({ takeLook: { seconds }, takeFace: scanOf({ hair, face, seconds }), transcript: { source: 'made up', method: 'asr', clock: 'file', words: talk.words } }));
