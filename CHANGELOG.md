@@ -24,6 +24,7 @@ The picture tour of the app is in the [README](README.md).
 - A free order that held **only GitHub Models** stays as it is. The app puts no other AI in its place, and Settings tells you to change it. The AI set for each task is still used.
 - A mixed order works on in its order, without GitHub.
 - An old GitHub token can be removed. A new one is not saved.
+- A picture post now counts Groq or Cloudflare as set up when only they are picked. A rewrite with your own request is private, so they do not take it, and the app says so.
 
 ## 31 Dec: the short version keeps the story
 
