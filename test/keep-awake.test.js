@@ -39,9 +39,18 @@ test('only a job that sends a post or makes a video holds the laptop awake', () 
     assert.equal(typeof hold(type), 'function', type);
   }
   const held = started.length;
-  for (const type of ['research.run', 'publish.verify', 'publish.reconcile', 'community.fetch', 'ops.backup', 'content.script', 'noop']) assert.equal(hold(type), null, type);
+  // only asking a server is not work on this laptop: it may sleep between two polls
+  for (const type of ['research.run', 'publish.verify', 'publish.reconcile', 'community.fetch', 'ops.backup', 'content.script', 'noop',
+    'cloud.poll', 'voice.dispatch', 'voice.poll', 'riso.voice.dispatch', 'riso.voice.poll', 'riso.voice.collect', 'aiclips.poll', 'veo.poll']) assert.equal(hold(type), null, type);
   assert.equal(started.length, held, 'nothing was started for them');
   assert.equal(new Set(AWAKE_JOB_TYPES).size, AWAKE_JOB_TYPES.length);
+});
+
+test('long voice, riso and clip work on this laptop is held too', () => {
+  const { hold } = keeper();
+  for (const type of ['takes.transcribe', 'takes.face', 'screen.analyze', 'editor.range-draft', 'editor.window-preview', 'riso.timeline', 'riso.stills', 'riso.from_content', 'riso.pick', 'riso.gate']) {
+    assert.equal(typeof hold(type), 'function', type);
+  }
 });
 
 test('the helper asks Windows to stay awake and then only waits for its input to close: no setting, no admin right', () => {

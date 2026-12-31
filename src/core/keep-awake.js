@@ -5,12 +5,15 @@
 // Closing the lid or pressing the power button still puts the laptop to sleep: no program may stop that.
 import { spawn } from 'node:child_process';
 
-// The jobs that send a post or make a video on this laptop, hearing a recording (up to hours) and the upload and download of a cloud render.
+// The jobs that send a post, or do long work on this laptop: making a video or a preview, drawing and checking a riso reel, hearing and
+// scanning a recording (up to hours), and the upload of a cloud render. Not the ones that only ask a server: the laptop may sleep between.
 export const AWAKE_JOB_TYPES = Object.freeze([
   'publish.post', 'imagepost.publish', 'imagepost.publish_facebook',
-  'content.render', 'content.preview', 'content.fb_version', 'editor.range', 'editor.delivery', 'reels.render', 'engine.reels', 'shot.render', 'riso.render', 'veo.assemble',
-  'takes.transcribe', 'takes.join',
-  'cloud.dispatch', 'cloud.poll',
+  'content.render', 'content.preview', 'content.fb_version', 'editor.range', 'editor.range-draft', 'editor.window-preview', 'editor.delivery',
+  'reels.render', 'engine.reels', 'shot.render', 'veo.assemble',
+  'riso.timeline', 'riso.stills', 'riso.from_content', 'riso.pick', 'riso.render', 'riso.gate',
+  'takes.transcribe', 'takes.join', 'takes.face', 'screen.analyze',
+  'cloud.dispatch',
 ]);
 
 const STAY_AWAKE = 0x80000001; // ES_CONTINUOUS | ES_SYSTEM_REQUIRED: the system stays up; the screen may still turn off
