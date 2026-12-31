@@ -5,6 +5,8 @@ description: Plan visual cutaways and half-screen visuals for talking points —
 
 # Plan Visuals & Literal B-Roll Shots
 
+> **Screens:** the app opens on the new screens. An address that starts `#/videos/<id>` here works in the older look only (**Open this video in the older look**, under a screen of that video). New addresses: `video-editor`, "Where each screen is".
+
 He rejected early unrelated AI clips (*toggle switch*, *chai stall*, *dominoes*): viewers have ~1 second to link picture to spoken sentence.
 
 > **Silent 1-second test for every point:** *If the sound were off, would the viewer say "that's exactly what he's talking about"?*

@@ -1,11 +1,24 @@
 ---
 name: video-editor
-description: Use the 7-step full-screen AI Video Editor (#/videos/<id>/edit) effectively — timeline editing, word-boundary trim, per-cue caption timing & preview, voice candidate audition, Suggest edits (beta) AI proposals & Changes undo/restore log, 16 Motion Effects, and multi-clip Shots assembly.
+description: Edit a video in the app — the Edit screen of the new screens (#/edit/<id>, default) and the 7-step AI Video Editor of the older look (#/videos/<id>/edit): timeline editing, word-boundary trim, per-cue caption timing & preview, voice candidate audition, Suggest edits (beta) AI proposals & Changes undo/restore log, 16 Motion Effects, and multi-clip Shots assembly.
 ---
 
 # Interactive AI Video Editor Guide
 
-Open the full-screen editor from any rendered video via **Edit video** (`#/videos/<id>/edit` in v2, or deep-linked to a step with `?step=<key>`). Every edit saves immediately to the revision-checked **editor draft** (`src/content/edit-drafts.js`, `src/content/edit-project.js`) **without queuing any render** until you explicitly click **Apply** (`editor-workspace.js`).
+## Where each screen is
+
+The app opens on the **new screens** (`?ui=3`). Addresses of one video: `#/record/<id>`, `#/takes/<id>`, `#/script/<id>`, `#/make/<id>`, `#/edit/<id>`, `#/captions/<id>`, `#/review/<id>` (Check: he ticks and approves), `#/post/<id>`. The list of videos is `#/videos`; `#/videos/<id>` opens only that list. The **older look** (`?ui=2`, or **Open this video in the older look** under a screen of a video; **New screens** goes back) holds `#/videos/<id>`, its `/edit` and its `/tools`.
+
+## The Edit screen (new screens, `#/edit/<id>`)
+
+- **Cut:** red = cut; a click on a word keeps or cuts it. **Clean up my recording**, **Undo clean up**, **Undo**, **Redo**.
+- **Try another opening:** **Hear it** plays a choice and changes nothing; **Use this opening** takes it.
+- **Effects** here are the footage effects (`src/footage-fx/`), not the 16 moves of the older look below.
+- **Next: Check** makes the video. It asks first when that takes back an OK or when auto publishing could post it (yes: **Save and make the video**, or **Make the video** when nothing changed). **Reset the edit** drops the edit; the recording and the saved video stay.
+
+## The 7-step editor (older look)
+
+Open it from any rendered video via **Edit video** (`#/videos/<id>/edit`, or deep-linked to a step with `?step=<key>`). Every edit saves immediately to the revision-checked **editor draft** (`src/content/edit-drafts.js`, `src/content/edit-project.js`) **without queuing any render** until you explicitly click **Apply** (`editor-workspace.js`).
 
 ## 1. The 7 Steps (`public/js/views/editor-workspace-step.js`)
 1. **Cut (`?step=cut`):**

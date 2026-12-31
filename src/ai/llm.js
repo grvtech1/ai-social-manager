@@ -10,7 +10,7 @@ import { assertSamePolicy, settingsForHisWords } from '../content/his-words.js';
 import { canonicalJson, nowIso, sha256 } from '../core/util.js';
 import { checkBaseUrlChange } from '../core/local-tools.js';
 import { recordProviderHealth } from './provider-health.js';
-import { DEFAULT_FALLBACK_CHAIN, PROVIDERS, assertFreeModel, isAppLeg, legHasSecrets, providerById, readTaskPick } from './provider-registry.js';
+import { DEFAULT_FALLBACK_CHAIN, PROVIDERS, assertFreeModel, isAppLeg, legHasSecrets, orderIsClosed, providerById, readTaskPick } from './provider-registry.js';
 import { legAccountId, legBaseUrl } from './leg-endpoint.js'; // groq-cf leg
 import { legBudgetClaim, legBudgetRelease, legBudgetReset, legBudgetSettle, legBudgetSpend, promptTokenEstimate } from './leg-budget.js'; // groq-cf leg
 import { addEvent } from '../jobs/queue.js';
@@ -367,13 +367,22 @@ function noLegError(settings, secrets, { first, privacyClass }) {
       `${refused.map((p) => p.label).join(', ')} only gets public work, and this AI call is private: it was not sent, and no other free AI key is stored`,
       { status: 412, hint: 'Setup → Secrets: add the free Gemini or OpenRouter key for private work (comments, your requests, AI Edit).' });
   }
+  // The order holds only an AI that is closed: say that. Nothing was chosen in its place.
+  if (orderIsClosed(settings.ai.fallbackChain)) {
+    return new MissingRequirementError('GitHub closed GitHub Models, the only AI in your free order, so nothing was sent',
+      'Settings → AI: change the free order, for example to gemini, and save its key in Setup → Secrets.');
+  }
   // A key stored for a leg the app no longer calls (AgentRouter: its terms forbid content work) is not an AI.
-  const off = PROVIDERS.filter((p) => !isAppLeg(p.id) && secrets?.has?.(p.secretName));
+  const off = PROVIDERS.filter((p) => !isAppLeg(p.id) && !p.closed && secrets?.has?.(p.secretName));
   if (off.length) {
     return new MissingRequirementError(
       `${off.map((p) => p.name).join(', ')} is off for the app (its terms forbid content work), and no other free AI key is stored`,
       'Setup → Secrets: add the free Gemini key (aistudio.google.com) or an OpenRouter key (free models only).'
     );
+  }
+  if (PROVIDERS.some((p) => p.closed && secrets?.has?.(p.secretName))) {
+    return new MissingRequirementError('GitHub closed GitHub Models, so its old token is not used, and no other free AI key is stored',
+      'Setup → Secrets: add the free Gemini key (aistudio.google.com) or an OpenRouter key (free models only).');
   }
   // groq-cf leg: a Cloudflare token without its account ID is not an AI yet.
   const half = PROVIDERS.filter((p) => isAppLeg(p.id) && p.accountIdSecret && secrets?.has?.(p.secretName) && !secrets.has(p.accountIdSecret));

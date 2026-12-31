@@ -16,9 +16,16 @@ const T = STRINGS.settingsA;
 const S = T.secrets;
 const fill = (template, vars) => String(template).replace(/\{(\w+)\}/g, (whole, key) => (key in vars ? String(vars[key]) : whole));
 
+// A token of a closed service: no field and no Save, only Remove when one is saved.
+function removeOnlyRow(r, status, reason) {
+  return html`<li class="pp-set-key" data-secret-row="${r.name}" data-secret-set="${r.set}" data-problem-host><div class="pp-set-key__name"><strong>${r.label}</strong>${r.hint ? html`<span class="pp-set-meta">${r.hint}</span>` : ''}${status}</div>
+<div class="pp-set-key__edit">${r.set ? button({ label: S.remove, variant: 'quiet', id: uid('key-remove', r.name), action: 'secret-remove', ariaLabel: fill(S.removeAria, { name: r.label }), disabledReason: reason }) : ''}</div></li>`;
+}
+
 function rowHtml(r, readOnly) {
   const status = r.set ? chip({ tone: 'ok', word: r.updated ? fill(S.savedOn, { day: dayText(r.updated) }) : S.saved }) : chip({ tone: 'warn', word: S.notSet });
   const reason = readOnly ? T.readOnly.short : undefined;
+  if (r.removeOnly) return removeOnlyRow(r, status, reason);
   const input = field({ id: `secret-${r.name}`, label: fill(r.set ? S.replaceLabel : S.addLabel, { name: r.label }), type: 'password', attrs: { autocomplete: 'new-password', spellcheck: 'false', 'data-secret': r.name } });
   return html`<li class="pp-set-key" data-secret-row="${r.name}" data-secret-set="${r.set}" data-problem-host><div class="pp-set-key__name"><strong>${r.label}</strong>${r.hint ? html`<span class="pp-set-meta">${r.hint}</span>` : ''}${status}</div>
 <div class="pp-set-key__edit">${input}${button({ label: r.set ? S.replace : S.save, variant: r.set ? 'secondary' : 'neo', id: uid('key-save', r.name), action: 'secret-save', ariaLabel: fill(S.saveAria, { name: r.label }), disabledReason: reason })}${r.set ? button({ label: S.remove, variant: 'quiet', id: uid('key-remove', r.name), action: 'secret-remove', ariaLabel: fill(S.removeAria, { name: r.label }), disabledReason: reason }) : ''}</div></li>`;

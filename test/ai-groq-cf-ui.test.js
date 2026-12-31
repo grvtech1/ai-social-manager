@@ -145,7 +145,8 @@ test('the key warning: nothing stored, or only public-work keys stored, is said 
   assert.equal(freeKeyWarning({ freeFallbacks: true, has: only('cloudflare_api_token') }), 'none', 'a token without the account ID is not a key yet');
   assert.equal(freeKeyWarning({ freeFallbacks: true, has: only('groq_api_key') }), 'public_only');
   assert.equal(freeKeyWarning({ freeFallbacks: true, has: only('cloudflare_api_token', 'cloudflare_account_id') }), 'public_only');
-  for (const key of ['gemini_api_key', 'openrouter_api_key', 'github_models_token']) assert.equal(freeKeyWarning({ freeFallbacks: true, has: only(key, 'groq_api_key') }), null, key);
+  for (const key of ['gemini_api_key', 'openrouter_api_key']) assert.equal(freeKeyWarning({ freeFallbacks: true, has: only(key, 'groq_api_key') }), null, key);
+  assert.equal(freeKeyWarning({ freeFallbacks: true, has: only('github_models_token', 'groq_api_key') }), 'public_only', 'GitHub closed GitHub Models: its old token is no key');
   assert.equal(freeKeyWarning({ freeFallbacks: false, has: only() }), null);
 });
 

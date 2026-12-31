@@ -1,8 +1,10 @@
 // A number on a news slide must be in the source of that slide: "5%" is not "17.5%", "₹1,500" is not "₹15,000". Values are compared, not digits
 // ("5 lakh" is "500,000"), with the same helper as the numbers of a video (src/qc/post-facts.js). Pure: the evidence rows are given.
-// Not compared here: dates and years, numbers a slide spells out, a changed sign.
-import { figuresIn, numbersIn, sameFigure, small } from '../research/figures.js';
+// The same digits with another sign, order or unit are in slide-changes.js; dates, years and numbers written as words in slide-dates.js.
+import { figuresIn, isYear, numbersIn, sameFigure, small } from '../research/figures.js';
 import { sourceText, textState } from '../research/source-words.js';
+import { changeOf, inPoints, readAs, saidAs, saidInPoints, saysDown } from './slide-changes.js';
+import { datesMissing, monthsMissing, wordsMissing, yearsMissing } from './slide-dates.js';
 import { slideText } from './spec.js';
 
 const NO_FACTS = new Set(['prompt', 'cta']); // a text to copy and a question: "under 100 words" is no news
@@ -17,15 +19,17 @@ const ONE_SIZE = `(?:${Object.keys(SIZES).join('|')})s?(?![a-z])`;
 const SIZE_WORD = new RegExp(`^[ -]?(?:(${Object.keys(SIZES).join('|')})s?(?![a-z])|(${Object.keys(HI_SIZES).join('|')})(?![\\u0900-\\u0963\\u0970-\\u097F]))`, 'i');
 const UNIT_WORD = /^[ -]?(?:(percent|per cent|pratishat)|(dollars?|usd)|(rupees?|rupaye|inr))(?![a-z])/i; // hinglish-ok: unit words read in posts, not UI text
 
+const AS_PERCENT = /^[ -]?percentage(?![ -]?points?)/i; // "80 percentage" is 80%, as many write it
 function sized(text, f) {
   let rest = text.slice(f.index + f.text.length);
+  const percentage = f.unit === 'pt' && AS_PERCENT.test(rest);
   let times = /^T\b(?!-)/.test(rest) ? 1e12 : 1;
   for (let m = rest.match(SIZE_WORD); m; m = rest.match(SIZE_WORD)) {
     times *= m[1] ? SIZES[m[1].toLowerCase()] : HI_SIZES[m[2]];
     rest = rest.slice(m[0].length);
   }
   const [, percent, dollar, rupee] = (!f.unit && rest.match(UNIT_WORD)) || [];
-  return { ...f, value: f.value * times, size: f.size * times, unit: f.unit || (percent ? '%' : dollar ? '$' : rupee ? '₹' : '') };
+  return { ...f, value: f.value * times, size: f.size * times, unit: percentage ? '%' : f.unit || (percent ? '%' : dollar ? '$' : rupee ? '₹' : '') };
 }
 
 // "₹15-20 lakh", "$8 to 10 billion", "10-20%": both ends have the sign and the size. With spaces it is a range or two things ("iPhone 17 — ₹82,900",
@@ -57,19 +61,39 @@ function workedOut(f, g) {
 
 /**
  * What is wrong with a figure of a slide beside its source: null (it is there), 'look', or 'wrong': a price or percent of which the source has only other
- * values. Not so sure: a price that may be worked out from another currency, and "100%", which may only say "all". A count is never sure; a small one is
+ * values. Not so sure: a price that may be worked out from another currency, "100%", which may only say "all", and nothing ("₹0", "0%"), which a page
+ * often writes as "free" or "no". A count is never sure; a small one is
  * asked about only when the source has another of its unit.
  */
 function strange(f, source, says) {
   if (says.some((g) => sameFigure(f, g) && (!isKind(f) || g.unit === f.unit))) return null;
   if (!isKind(f)) return (f.size === 1 && standsIn(source, f)) || (small(f) && !says.some((g) => f.unit && g.unit === f.unit)) ? null : 'look';
-  if ((f.unit === '%' && f.value === 100) || says.some((g) => workedOut(f, g))) return 'look';
+  if ((f.unit === '%' && f.value === 100) || f.value === 0 || says.some((g) => workedOut(f, g))) return 'look';
   return says.some((g) => g.unit === f.unit) ? 'wrong' : 'look';
 }
 
+/** The figures of one reading of a slide that are missing from its source, or say something else there: [{ f, how, said }]. */
+function amiss(text, { source, says, slideSaysDown, cited }) {
+  const lookedFor = new Set(numbersIn(text, { counted: true }).map((f) => f.index)); // a bare "7" that counts no word need not be in the source
+  return figuresIn(text).filter((raw) => !isYear(raw) && !isPhrase(text, raw)).map((raw) => {
+    const f = readAs(text, sized(text, raw));
+    const missing = lookedFor.has(raw.index) ? strange(f, source, says) : null;
+    if (missing) return { f, how: inPoints(f, says) || saidInPoints(f, source) ? 'look' : missing, said: saidAs(text, f) };
+    return { f, how: changeOf(text, f, says, { slideSaysDown, cited, sure: isKind(f) }), said: saidAs(text, f) };
+  }).filter((n) => n.how);
+}
+
+/** The dates, years and number words of a slide that its source does not say. A photo credit is no fact of the news. */
+function amissInWords(slide, lines, { source, says }, sources) {
+  const credits = new Set([slide.credit, slide.photo?.credit, slide.person?.credit].filter(Boolean));
+  return [...new Set(lines.filter((l) => !credits.has(l)).map(tidy)
+    .flatMap((line) => [...datesMissing(line, source, sources), ...monthsMissing(line, source, sources), ...yearsMissing(line, source, says, sources), ...wordsMissing(line, source, says)]))];
+}
+
 /**
- * [{ slide, said, sure, whole }]: the numbers (slides from 1) that the source of their slide does not say, or no source of the post when the slide names none.
- * evidence: the rows of the post's sources. sure: it is wrong (strange), and whole: no page is saved only in part, so it cannot stand further down in it.
+ * [{ slide, said, sure, whole }]: the numbers (slides from 1) that the source of their slide does not say, or says with another sign, order or unit; no
+ * source of the post when the slide names none. evidence: the rows of the post's sources. sure: it is wrong (strange), and whole: no page is saved only
+ * in part, so it cannot stand further down in it.
  */
 export function numbersNotInSource(spec, evidence = []) {
   const rows = new Map(evidence.map((e) => [e.id, e]));
@@ -81,13 +105,14 @@ export function numbersNotInSource(spec, evidence = []) {
     const source = tidy(sources.map(sourceText).join('\n')).replace(A_SIZE, '1 ');
     const says = [false, true].flatMap((spaced) => {
       const text = bothEnds(source, spaced);
-      return figuresIn(text, { spelled: true }).map((g) => sized(text, g));
+      return figuresIn(text, { spelled: true }).map((g) => ({ ...sized(text, g), page: text }));
     });
     const whole = sources.every((e) => textState(e) === 'full' && !e.excerpt.startsWith('%PDF')); // a PDF was saved as its bytes: nobody can read a number there
-    const found = (text) => numbersIn(text, { counted: true }).filter((f) => !isPhrase(text, f)).map((f) => ({ f, how: strange(sized(text, f), source, says) })).filter((n) => n.how);
     const lines = slideText(slide);
-    const [apart, together] = [found(bothEnds(tidy(lines.join('\n')), false)), found(bothEnds(tidy(lines.join(' ')), true))]; // "₹10,372" over "crore ka mission" is one number, "₹500" over "Crore log" is not
-    return apart.map((n) => ({ ...n, again: together.filter((m) => m.f.digits === n.f.digits) })).filter((n) => n.again.length)
-      .map(({ f, how, again }) => ({ slide: i + 1, said: f.label, sure: how === 'wrong' && again.some((m) => m.how === 'wrong') && whole, whole }));
+    const beside = { source, says, slideSaysDown: saysDown(lines.join(' ')), cited: !!slide.sourceIds?.length };
+    const [apart, together] = [amiss(bothEnds(tidy(lines.join('\n')), false), beside), amiss(bothEnds(tidy(lines.join(' ')), true), beside)]; // "₹10,372" over "crore ka mission" is one number, "₹500" over "Crore log" is not
+    const figures = apart.map((n) => ({ ...n, again: together.filter((m) => m.f.digits === n.f.digits) })).filter((n) => n.again.length)
+      .map(({ how, said, again }) => ({ slide: i + 1, said, sure: how === 'wrong' && again.some((m) => m.how === 'wrong') && whole, whole }));
+    return [...figures, ...amissInWords(slide, lines, beside, sources).map((said) => ({ slide: i + 1, said, sure: false, whole }))];
   });
 }

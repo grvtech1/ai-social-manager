@@ -5,6 +5,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { invalid } from '../core/errors.js';
 import { checkBaseUrlChange } from '../core/local-tools.js';
+import { assertAiNotClosed } from './egress-guard.js';
 import { loadPricing } from '../core/costs.js';
 import { listLocalModels } from './local.js';
 
@@ -56,6 +57,7 @@ async function getJson(url, headers, fetchImpl) {
 async function liveIds(provider, key, settings, fetchImpl) {
   if (provider === 'openai') {
     const base = settings.ai.openaiCompatible.baseUrl.replace(/\/+$/, '');
+    assertAiNotClosed(base);                                     // GitHub Models is closed: never asked
     checkBaseUrlChange(base);                                    // the stored host is checked before the key leaves this PC
     const body = await getJson(`${base}/models`, { Authorization: `Bearer ${key}` }, fetchImpl);
     const ids = (body.data ?? []).map((m) => m.id);

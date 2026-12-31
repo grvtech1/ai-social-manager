@@ -22,7 +22,7 @@ export function secretRows(list) {
   for (const x of rows.filter((r) => !r.internal)) {
     const group = String(x.group || T.secrets.otherGroup);
     const known = T.secrets.names[x.name]; // a name and hint in simple English; the server's own words are only the fallback
-    const row = Object.freeze({ name: x.name, label: known?.label ?? x.label, hint: known ? (known.hint ?? '') : (x.hint ? String(x.hint) : ''), set: Boolean(x.configured), updated: x.updatedAt ? String(x.updatedAt) : '' });
+    const row = Object.freeze({ name: x.name, label: known?.label ?? x.label, hint: known ? (known.hint ?? '') : (x.hint ? String(x.hint) : ''), set: Boolean(x.configured), updated: x.updatedAt ? String(x.updatedAt) : '', ...(x.removeOnly === true ? { removeOnly: true } : {}) });
     byGroup.set(group, [...(byGroup.get(group) ?? []), row]);
   }
   const names = [...byGroup.keys()];

@@ -304,7 +304,8 @@ export const settingsSchema = z.object({
     }),
     // The free legs after the main AI, in this order (src/ai/provider-registry.js ids). AgentRouter in it only
     // ever answers public work (src/ai/egress-guard.js).
-    // A stored 'agentrouter' is dropped (the app no longer calls it); an order left empty is the default one.
+    // A stored 'agentrouter' or 'github_models' is dropped (the app no longer calls them); how an order left empty by that reads:
+    // provider-registry.js readFallbackChain.
     fallbackChain: z.preprocess(readFallbackChain, z.array(z.enum(PROVIDER_IDS)).min(1).max(PROVIDER_IDS.length)
       .refine((ids) => new Set(ids).size === ids.length, 'Each provider once')),
     // Per task, the AI by name (no hidden "auto"): that free leg first, then the rest of the fallback order (a busy
@@ -398,7 +399,7 @@ export const settingsSchema = z.object({
     autoDraftPerDay: z.number().int().min(0).max(3),
     autoKinds: z.array(z.enum(['news', 'daily', 'work'])).min(1).max(3),
     maxWaitingForReview: z.number().int().min(1).max(20),
-    // 'free' = only the free AIs (Gemini, then GitHub Models) write posts, whatever the main AI is (the ₹0 rule).
+    // 'free' = only the free AIs (the free order, Settings → AI) write posts, whatever the main AI is (the ₹0 rule).
     ai: z.enum(['free', 'main']),
     // His real cut-out photo (an asset of kind creator_cutout): a small round photo on every slide, and big on covers.
     creator: z.object({ assetId: z.string().regex(/^ast_[0-9a-z]{6,40}$/).nullable(), onCover: z.boolean() }),

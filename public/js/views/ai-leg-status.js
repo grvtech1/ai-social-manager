@@ -3,11 +3,12 @@
 // limit. Pure (tests render it without a browser); the keys never reach the page, only whether each Secrets slot is saved.
 // The order itself is edited in the field above (ai.fallbackChain). Also the small notes Setup → AI shows around it.
 import { html } from '../lib.js';
+import { mainClosed, orderClosed } from '../closed-ai.js';
 import { AI_LEGS } from './ai-provider-fields.js';
 
 const DEFAULT_ORDER = Object.freeze(['gemini', 'openrouter']);
 // A key for these can get any work; a key for Groq or Cloudflare only gets public work.
-const ANY_WORK_KEYS = Object.freeze(['gemini_api_key', 'openrouter_api_key', 'github_models_token']);
+const ANY_WORK_KEYS = Object.freeze(['gemini_api_key', 'openrouter_api_key']);
 const get = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
 
 /** The key status of one AI: saved, no key, or (Cloudflare) the token saved but not the account ID. */
@@ -60,6 +61,14 @@ export function freeKeyWarning({ freeFallbacks, has }) {
   if (!freeFallbacks || ANY_WORK_KEYS.some((name) => has(name))) return null;
   const publicOnly = has('groq_api_key') || (has('cloudflare_api_token') && has('cloudflare_account_id'));
   return publicOnly ? 'public_only' : 'none';
+}
+
+/** What to say when the AI chosen in Settings is closed (GitHub Models): no sentence, one or two. */
+export function closedNotes(settings) {
+  return [
+    ...(orderClosed(settings?.ai) ? ['GitHub closed GitHub Models, the only AI in your free order. The app added no other AI in its place. The AI set for each task is still used. Change the free order.'] : []),
+    ...(mainClosed(settings?.ai) ? ['GitHub closed GitHub Models, your main AI. Nothing is sent to it. Choose another main AI.'] : []),
+  ];
 }
 
 /** A note when the main AI (OpenAI-compatible) points at api.groq.com: it gets private work, unlike the Groq leg. Else null. */

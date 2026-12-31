@@ -26,6 +26,7 @@ import { SECRET_DEFS } from '../core/secrets.js';
 import { aiPrimaryPause, clearAiPrimaryPause, describeProvider, forgetLegFailures } from '../ai/llm.js';
 import { clearModelCache, listModels } from '../ai/models.js';
 import { cleanLegSecret, secretWillChange } from '../ai/leg-endpoint.js'; // groq-cf leg
+import { assertAiNotClosed } from '../ai/egress-guard.js';
 import { AppError, invalid, conflict } from '../core/errors.js';
 import { LAPTOP_ONLY_JOBS, createRefusalAudit, phoneOpsRefusal } from './phone.js';
 import { localDate, parseJson } from '../core/util.js';
@@ -152,7 +153,10 @@ export function registerCore(router, ctx) {
     // Validate ai.openaiCompatible.baseUrl: only known providers or this PC are accepted over HTTP (Fix 3); the AI
     // call checks the stored value again before it sends the key.
     const newBaseUrl = at(patch, ['ai', 'openaiCompatible', 'baseUrl']);
-    if (newBaseUrl !== undefined && newBaseUrl !== at(now, ['ai', 'openaiCompatible', 'baseUrl'])) checkBaseUrlChange(newBaseUrl);
+    if (newBaseUrl !== undefined && newBaseUrl !== at(now, ['ai', 'openaiCompatible', 'baseUrl'])) {
+      assertAiNotClosed(newBaseUrl); // a closed AI is not saved anew; one saved before stays and is never asked
+      checkBaseUrlChange(newBaseUrl);
+    }
     const saved = updateSettings(db, patch);
     // The share listener re-checks the tunnel named on this PC (a save is a good moment to notice a change).
     ctx.shareListener?.sync();
@@ -167,6 +171,7 @@ export function registerCore(router, ctx) {
   router.put('/api/secrets/:name', async (req, res, { name }) => {
     // Connected-account tokens are written only by connecting the account, never typed in (or replaced) here.
     if (SECRET_DEFS[name]?.internal) throw invalid('This one is stored by connecting the account in Publishing, not typed here');
+    if (SECRET_DEFS[name]?.removeOnly) throw invalid('GitHub closed GitHub Models, so a new token is not saved. You can remove the old one.');
     const body = await readJson(req, 50_000);
     const value = cleanLegSecret(name, body.value); // groq-cf leg: the Cloudflare account ID is checked when saved
     const changed = await secretWillChange(secrets, name, value); // and a leg's daily budget restarts only for a DIFFERENT value

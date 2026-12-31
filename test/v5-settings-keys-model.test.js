@@ -96,7 +96,9 @@ test('slotState: the state of a name on the list; "not known" for anything else 
 
 test('keyRequest: a save is PUT and a remove is DELETE, each for a slot on the list only; the sign-in tokens and odd names build nothing', () => {
   for (const { name } of KEY_SLOTS) {
-    assert.deepEqual({ ...keyRequest('save', name) }, { method: 'PUT', path: `/api/secrets/${name}` });
+    // GitHub closed GitHub Models: its old token can only be removed.
+    if (name === 'github_models_token') assert.equal(keyRequest('save', name), null, name);
+    else assert.deepEqual({ ...keyRequest('save', name) }, { method: 'PUT', path: `/api/secrets/${name}` });
     assert.deepEqual({ ...keyRequest('remove', name) }, { method: 'DELETE', path: `/api/secrets/${name}` });
   }
   for (const name of [...SIGN_INS, '__proto__', 'constructor', '../x', 'a/b', 'openai_api_key?x=1', '', null, undefined, 3]) {

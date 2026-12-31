@@ -166,7 +166,7 @@ test('RED 7: an OCR that agrees leaves nothing unread', async () => {
   const { phoneCheck } = await phone();
   const everything = slidesForPost(GUIDE).map((slide) => slideText(slide).join(' '));
   const out = await phoneCheck(withFiles(GUIDE), { settings, decode: fakeDecode, ocr: ocrOf(everything) });
-  assert.deepEqual(out.ocr, { state: 'read', unread: [] });
+  assert.deepEqual(out.ocr, { state: 'read', of: 'png', unread: [] }, 'it says it read the source PNG, not the delivered JPEG');
 });
 
 test('OCR counts whole words in their order: "7 din" is not read in "70 din"', async () => {
@@ -183,6 +183,24 @@ test('OCR counts whole words in their order: "7 din" is not read in "70 din"', a
   ]) assert.equal(await unread(headline, read), true, `${headline} / ${read}`);
   for (const [headline, read] of [
     ['7 din mein', 'Aaj se: 7 DIN mein, bas'], ['Sirf ₹500 mein', 'Sirf ₹ 500 mein!'], ['10% bachao', '10 % bachao'], ['सात दिन', 'बस सात दिन।'], ['Save *karo*', 'Save karo'],
+  ]) assert.equal(await unread(headline, read), false, `${headline} / ${read}`);
+});
+
+test('OCR reads a number whole: its sign, decimal, unit and currency; the same number typed another way is the same', async () => {
+  const { phoneCheck } = await phone();
+  const unread = async (headline, read) => {
+    const post = withFiles({ ...GUIDE, slides: GUIDE.slides.map((s) => (s.type === 'cta' ? { ...s, headline } : s)) });
+    const { ocr } = await phoneCheck(post, { settings, decode: fakeDecode, ocr: ocrOf(post.slides.map(() => read)) });
+    return ocr.unread.some((u) => u.element === 'call to action');
+  };
+  for (const [headline, read] of [
+    ['5% kam', '17.5% kam'], ['\u22127 degree', '7 degree'], ['-7 degree', '7 degree'], ['7 degree', '-7 degree'], ['\u20b91,500 mein', '\u20b915,000 mein'],
+    ['0.5 s mein', '5 s mein'], ['5 s mein', '0.5 s mein'], ['500 log', '1,500 log'], ['$20 mahina', '\u20b920 mahina'], ['$20 mahina', '20 mahina'], ['7 din', 'din 7'],
+    ['15 din', '1.5 din'],
+  ]) assert.equal(await unread(headline, read), true, `${headline} / ${read}`);
+  for (const [headline, read] of [
+    ['\u20b91,500 mein', '\u20b9 1500 mein'], ['\u20b97,00,000 ka', '\u20b9700000 ka'], ['17.5 % kam', '17.5% kam'], ['0.5 s mein', '0.5s mein'], ['\u22127 degree', '-7 degree'],
+    ['\u096b \u0926\u093f\u0928', '5 \u0926\u093f\u0928'], ['Top-7 tools', 'Top 7 tools'], ['Sale - 50% off', 'Sale 50% off'], ['10-20 din', '10 - 20 din'], ['GPT-4 aaya', 'GPT 4 aaya'],
   ]) assert.equal(await unread(headline, read), false, `${headline} / ${read}`);
 });
 

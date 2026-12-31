@@ -334,7 +334,7 @@ flowchart TD
     C -->|no credit · rate limit · model missing| P["Main AI paused for a while"]
     O -->|no credit · rate limit · model missing| P
     P --> F{"Free fallbacks on<br/>and a free key stored?"}
-    F -->|yes| G["Gemini 4 Hydrogen<br/>then openrouter (Nemotron 3 Ultra free)<br/>then GitHub Models gpt-4.1-mini"]
+    F -->|yes| G["Gemini 4 Hydrogen<br/>then openrouter (Nemotron 3 Ultra free)"]
     F -->|no| E["Clear error:<br/>no credit vs rate limit"]
     G -->|all fail| E
     G -->|"main AI has no credit and<br/>Gemini's free day is spent"| W["Script waits for the reset<br/>(midnight Pacific, at most 3 days)"]
@@ -390,7 +390,7 @@ npm run samples          # optional: render sample videos into the review queue
 | `anthropic_api_key` | Claude as the main AI (optional) |
 | `openai_api_key` | Any OpenAI-compatible provider (optional) |
 | `gemini_api_key` | Free Gemini: Google AI Studio key, no card. Posts and AI Edit use it by default |
-| `github_models_token` | Free fallback: fine-grained token, no repository access, Models read-only |
+| `github_models_token` | Old token only: GitHub closed GitHub Models. The app never uses it; you can remove a saved one |
 | `deepgram_api_key` | Hinglish word timing for captions (free credit, no card) |
 | `elevenlabs_api_key` | Paid voice (optional) |
 | `google_client_id`, `google_client_secret` | YouTube upload, thumbnails and analytics (`youtube_tokens` is kept by the app) |

@@ -25,6 +25,9 @@ export const KEY_SLOTS = Object.freeze([
   ['kaggle_api_token', 'cloud'], ['kaggle_api_token_2', 'cloud'], ['kaggle_api_token_3', 'cloud'],
 ].map(([name, group]) => Object.freeze({ name, group })));
 
+/** Slots of a service that is closed: a saved key can only be removed (the app refuses a new one). */
+export const REMOVE_ONLY = Object.freeze(['github_models_token']);
+
 /** The three sign-in tokens, read only. */
 export const SIGN_INS = Object.freeze(['youtube_tokens', 'instagram_tokens', 'facebook_tokens']);
 
@@ -81,7 +84,7 @@ const req = (method, path) => Object.freeze({ method, path });
 export function keyRequest(action, name) {
   const slot = slotOf(name);
   if (!slot || SIGN_IN_SET.has(slot)) return null;
-  if (action === 'save') return req('PUT', `/api/secrets/${slot}`);
+  if (action === 'save') return REMOVE_ONLY.includes(slot) ? null : req('PUT', `/api/secrets/${slot}`);
   if (action === 'remove') return req('DELETE', `/api/secrets/${slot}`);
   return null;
 }

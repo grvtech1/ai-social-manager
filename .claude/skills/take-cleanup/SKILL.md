@@ -5,6 +5,8 @@ description: Turn the creator's raw camera takes into a clean cut with exact rom
 
 # Clean Up Raw Camera Takes
 
+> **Screens:** the app opens on the new screens. An address that starts `#/videos/<id>` here works in the older look only (**Open this video in the older look**, under a screen of that video). New addresses: `video-editor`, "Where each screen is".
+
 Goal: assemble the best telling of each script line with natural phrasing intact, exact captions, and preserved room tone (`CLAUDE.md` policy). Originals (`Downloads\Mobile Devices`, `Documents\AI-PopUp-review`, `Documents\AI-PopUp-twin-kit`) are **never** modified, overwritten, or deleted.
 
 ## 1. Local First Look & Cloud Triage (Before Any Upload)

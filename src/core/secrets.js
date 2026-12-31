@@ -12,7 +12,7 @@ export const SECRET_DEFS = Object.freeze({
   anthropic_api_key: { label: 'Anthropic API key', group: 'AI' },
   openai_api_key: { label: 'OpenAI-compatible API key', group: 'AI' },
   gemini_api_key: { label: 'Free Gemini key (Google AI Studio)', hint: 'Free Gemini key from aistudio.google.com — no card needed', group: 'AI' },
-  github_models_token: { label: 'GitHub token for GitHub Models (free)', hint: 'Fine-grained token with NO repository access; Account permissions → Models: Read-only (free)', group: 'AI' },
+  github_models_token: { label: 'Old GitHub Models token', hint: 'GitHub closed GitHub Models. The app does not use this token. You can remove a saved one.', group: 'AI', removeOnly: true },
   openrouter_api_key: { label: 'OpenRouter key (free models only)', hint: 'openrouter.ai → Keys → Create key, no card needed. This app only uses ":free" models ($0); paid model IDs are rejected.', group: 'AI' },
   agentrouter_api_key: { label: 'AgentRouter key (third-party relay)', hint: 'AgentRouter is a third-party relay: data goes through their server. Only for public work: news/idea summary, hooks, title, description, public facts for script draft, B-roll words. Never your feedback, DMs/comments, face/voice or account data.', group: 'AI' },
   // groq-cf leg: two more free AIs, off until he adds them to the order in Setup → AI. Public work only.
@@ -176,7 +176,7 @@ export function createSecretStore({ dir, log, platform = process.platform, run =
           scheme = 'unreadable';
         }
       }
-      return { name, label: def.label, group: def.group, hint: def.hint ?? null, internal: Boolean(def.internal), configured: Boolean(updatedAt), updatedAt, scheme };
+      return { name, label: def.label, group: def.group, hint: def.hint ?? null, internal: Boolean(def.internal), ...(def.removeOnly ? { removeOnly: true } : {}), configured: Boolean(updatedAt), updatedAt, scheme };
     });
   }
 

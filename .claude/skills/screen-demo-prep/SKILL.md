@@ -5,6 +5,8 @@ description: Prepare phone or laptop screen recordings cleanly for tutorial poin
 
 # Prepare Screen Recordings for Demo Points
 
+> **Screens:** the app opens on the new screens. An address that starts `#/videos/<id>` here works in the older look only (**Open this video in the older look**, under a screen of that video). New addresses: `video-editor`, "Where each screen is".
+
 Every tutorial or proof point shows the real screen (`demo.real` QC) cleanly — never fake slides repeating narration, and never unblurred personal handles, emails, chat history, plans, keys, or notifications (`CLAUDE.md`, `src/qc/privacy-confirm.js`).
 
 ## 1. Machine Pre-Screen & Manual 1-fps Watch (Before Cloud Upload)
@@ -46,9 +48,9 @@ ffmpeg -ss <start> -to <end> -i screen.mp4 -an -c:v libx264 -crf 16 -pix_fmt yuv
 ## 5. Demo Steps on the Make Screen (`?ui=3`, `#/make/<id>`)
 A run of consecutive `demo` lines where any line names its own page or recording is one continuous demo (`src/looks/line-evidence.js`). Every step of that run needs its own proof:
 - **Mix looks for me** keeps each step that has its proof on **Real screen**: the same asset, marks and clip in/out. Nothing is borrowed from another line. A recording plays as it is: no page is captured for it. The shots around the demo still vary.
-- **Capture required** shows on a step with no page or recording of its own. No shot is made for it, **Make the rest** skips it and **Next: Post** is refused. To fix it, attach its page or recording (section 3) or pick another look for that shot.
+- **Capture required** shows on a step with no page or recording of its own. No shot is made for it, **Make the rest** skips it and **Next: Check** is refused. To fix it, attach its page or recording (section 3) or pick another look for that shot.
 - A look the creator picks on a real step stays, with a **Source check** note. Watch that the shot still shows what the line says.
-- **A Real screen pick can be refused (one block rule, P08):** the render shows his own media first, and his face on the opening point of a face-first video, so a NEW Real screen pick there would never play. It is refused before anything is made, with "Shot 2 already shows your own media, so a captured page cannot go in. Choose another look for it." ("a screen recording" when the step plays his recording; "Shot 1 is the opening, where your face comes first, so ... cannot go in there." on the opening), and **Next: Post** is off with that sentence (`src/looks/shot-blocks.js`). A page or recording that the saved video already shows on that point is not newly blocked. The Make headline counts these lines ("2 need a change") and **Fix shot N** selects the first of them.
+- **A Real screen pick can be refused (one block rule, P08):** the render shows his own media first, and his face on the opening point of a face-first video, so a NEW Real screen pick there would never play. It is refused before anything is made, with "Shot 2 already shows your own media, so a captured page cannot go in. Choose another look for it." ("a screen recording" when the step plays his recording; "Shot 1 is the opening, where your face comes first, so ... cannot go in there." on the opening), and **Next: Check** is off with that sentence (`src/looks/shot-blocks.js`). A page or recording that the saved video already shows on that point is not newly blocked. The Make headline counts these lines ("2 need a change") and **Fix shot N** selects the first of them.
 - A Studio media scene counts as its own proof while its file is on this PC. Only a *Real screen recording* or *Real screenshot* makes its run a demo; an illustration does not.
-- **Needs its screen recording again** = the recording's file is gone from this PC. Add it again on the Script page, or pick another look for that shot. **Next: Post** checks this again just before it writes, so a file removed meanwhile is caught too.
-- **Reload** (409) = the page shows an older version of the script. Reload Make before Mix, Make it again or Next: Post; nothing was written.
+- **Needs its screen recording again** = the recording's file is gone from this PC. Add it again on the Script page, or pick another look for that shot. **Next: Check** checks this again just before it writes, so a file removed meanwhile is caught too.
+- **Reload** (409) = the page shows an older version of the script. Reload Make before Mix, Make it again or Next: Check; nothing was written.

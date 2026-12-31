@@ -32,6 +32,26 @@ The picture tour of the app is in the [README](README.md).
 - **A rate needs enough seen behind it**: 100 views, read at about the same time. The rate is still shown. No skipped views are worked out from a percentage.
 - The screens say how many videos were left out and why.
 
+## 31 Dec: the skill pages follow today's app
+
+- The architecture page said the older look is the default: the new screens are. The editor page now starts with the new Edit screen and says where each screen is.
+- Addresses that only work in the older look are marked so on the pages that use them.
+- Button and settings names follow the app: **Next: Check** on Make, **3D and paper reels** in Settings, **Approve with small letters** on picture posts.
+
+## 31 Dec: numbers on news slides
+
+- A news slide is now also looked at when the number is in the source but says something else there: a **minus** that is gone or added, "up" where the source says down, **din 7** where it says 7 days, **7 din** where it says 7 hours, **30%** where it says 30 percentage points, a price **a year** where it says a month, **°F** where it says °C.
+- **Dates, months, years and numbers written as words** ("saat din", "paanch lakh") are compared with the source too.
+- All of these are only **shown to you**. A slide goes back to the AI only for a changed price or percent (as before), or for opposite signs typed clearly on both sides ("+" against "minus" or "−"). A short hyphen is never enough for that.
+- The phone check's reading of a picture (not switched on yet) keeps a number whole: "5%" is no longer found inside "17.5%", nor "7" inside "-7".
+
+## 31 Dec: GitHub Models is closed
+
+- GitHub closed **GitHub Models**, so the app never calls it: not as a free AI, not as the main AI, and it does not ask it for a list of models.
+- A free order that held **only GitHub Models** stays as it is. The app puts no other AI in its place, and Settings tells you to change it. The AI set for each task is still used.
+- A mixed order works on in its order, without GitHub.
+- An old GitHub token can be removed. A new one is not saved.
+
 ## 31 Dec: the short version keeps the story
 
 - The **Short** version of your recording now keeps what its opening makes people wait for, why it happened and what came of it. Only then does it look at the length.

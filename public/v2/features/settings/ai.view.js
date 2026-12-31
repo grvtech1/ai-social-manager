@@ -12,6 +12,7 @@ import { suggestHtml, wireSuggest } from './ai.suggest.js';
 import { pacingHtml, wirePacing } from './ai.pacing.js';
 import { designToolsHtml, wireDesignTools } from './ai.designtools.js';
 import { secretsHtml, secretActions } from './ai.secrets.js';
+import { mainClosed, orderClosed } from '../../../js/closed-ai.js';
 import { control, bindSettingsForm } from './settings-a.form.js';
 import { button } from '../../ui/button.js';
 import { card, fold, isWide, chip, lockControls, bindActions, lazyTabs, problem, errorText } from './settings-a.parts.js';
@@ -43,8 +44,12 @@ function legsHtml(settings, legBudgets, has) {
   return html`<ul class="pp-set-list pp-set-legs">${rows}</ul>`;
 }
 
+const closedChoices = (ai) => [...(orderClosed(ai) ? ['order'] : []), ...(mainClosed(ai) ? ['main'] : [])];
+
 function notesHtml(data, has) {
   const out = [];
+  const gone = closedChoices(data.settings.ai);
+  for (const id of gone) out.push(html`<div class="pp-set-note" data-tone="warn"><p>${T.ai.closed[id]}</p></div>`);
   if (data.aiPause) out.push(html`<div class="pp-set-note" data-tone="info"><p>${fmt(T.ai.pause, { model: data.aiPause.model, reason: data.aiPause.reason })}</p></div>`);
   const warn = freeKeyWarning({ freeFallbacks: data.settings.ai.freeFallbacks, has });
   if (warn) out.push(html`<div class="pp-set-note" data-tone="warn"><p>${T.ai.warn[warn]}</p>${button({ label: T.ai.addKey, variant: 'quiet', size: 'sm', action: 'to-keys' })}</div>`);
