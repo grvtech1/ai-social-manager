@@ -43,7 +43,8 @@ const RATE = Object.freeze({ seconds: 30, pause: 1, speed: 1 });
 const [OPENING, WHY, OUTCOME] = ['opening', 'why', 'outcome'];
 const used = { use: true, reason: null, sameAs: null };
 /** The AI's checked answer: the places (from 1) of its short version, and the parts it named, as { place: part }. */
-const answer = (short, parts = {}, more = {}) => SAID.map((_, i) => ({ ...used, short: short.includes(i + 1), ...(parts[i + 1] ? { part: parts[i + 1] } : {}), ...more[i + 1] }));
+const answerFor = (said) => (short, parts = {}, more = {}) => said.map((_, i) => ({ ...used, short: short.includes(i + 1), ...(parts[i + 1] ? { part: parts[i + 1] } : {}), ...more[i + 1] }));
+const answer = answerFor(SAID);
 function made(said, { takes = TALK, rate = RATE } = {}) {
   const { lines, groups } = firstEdit({ takes, answer: said });
   const short = shortVersion({ takes, lines, groups, answer: said, rate });
@@ -130,6 +131,22 @@ test('naming parts never loses a version that was good without them', () => {
   assert.deepEqual([made(answer(short), { rate }).keeps, made(answer(short, { 1: OPENING, 2: OUTCOME }), { rate }).keeps], [short, short]);
 });
 
+test('nor when the version without the talk after the story does not fit: the longer one is tried in every way too', () => {
+  const said = [...SAID.slice(0, 1), ...SAID.slice(3, 8), SAID[12], 'Kitna paani kharab hua', 'Poore pachas hazaar ka maal gaya', SAID[11], 'kyunki board purana tha', SAID[16]];
+  const plain = take('a', said);
+  const from = plain.words.findIndex((w) => w.text === 'Poore'); // sentence 9, the answer to 8: said slowly
+  const more = (i) => 8 * Math.min(Math.max(i - from, 0), 6);
+  const takes = [{ ...plain, words: plain.words.map((w, i) => ({ ...w, start: w.start + more(i), end: w.end + more(i + 1) })) }];
+  const keeps = (parts) => made(answerFor(said)([1, 7, 8, 11], parts), { takes, rate: { ...RATE, seconds: 13 } }).keeps;
+  assert.deepEqual([keeps({}), keeps({ 1: OPENING, 7: OUTCOME })], [[1, 7, 10, 11], [1, 7, 10, 11]]);
+});
+
+test('nor when a named line would bring back a line that hangs on it', () => {
+  const said = [...SAID.slice(0, 1), ...SAID.slice(3, 7), SAID[8], 'jo sabse bada nuksaan tha', SAID[9]];
+  const keeps = (parts) => made(answerFor(said)([1, 3, 5, 7, 8], parts), { takes: [take('a', said)], rate: { ...RATE, seconds: 14 } }).keeps;
+  assert.deepEqual([keeps({}), keeps({ 6: WHY })], [[1, 3, 5, 8], [1, 3, 5, 6, 8]]);
+});
+
 test('it ends on no reason when the outcome came in the first half, on no new promise, and on no "haan theek hai"', () => {
   assert.deepEqual(made(answer([1, 2, 5, 7, 8, 10], { 1: OPENING, 2: OUTCOME, 10: WHY })), FAILED);
   assert.deepEqual(made(answer([1, 2, 5, 7, 8, 10, 12], { 1: OPENING, 10: OUTCOME, 12: OPENING }), { takes: withSaid(12, 'Lekin ek aur ajeeb baat abhi baaki hai') }), FAILED);
@@ -149,6 +166,15 @@ test('an outcome that sounds like a question needs no answer', () => {
   }
 });
 
+test('an "outcome" in the first half that asks something still gets its answer', () => {
+  for (const parts of [{ 2: OUTCOME }, { 2: OUTCOME, 13: OUTCOME }]) assert.deepEqual(made(answer([1, 2, 5, 8, 13, 18], parts), { takes: withSaid(2, 'Kyun band hua yeh freezer') }).keeps.slice(0, 3), [1, 2, 3], JSON.stringify(parts));
+  const [told] = withSaid(2, 'Kyun band hua yeh freezer');
+  const from = told.words.findIndex((w) => w.text === 'ki'); // sentence 3, the answer: said very slowly
+  const more = (i) => 25 * Math.min(Math.max(i - from, 0), 4);
+  const takes = [{ ...told, words: told.words.map((w, i) => ({ ...w, start: w.start + more(i), end: w.end + more(i + 1) })) }];
+  assert.deepEqual(made(answer([1, 2, 5, 8, 13, 18], { 2: OUTCOME }), { takes }), FAILED, 'no room for its answer: never the question alone');
+});
+
 test('to make room for an answer a named line does not go, though it is said twice', () => {
   const twice = SAID.map((s, i) => ({ 3: 'Bijli wale ne naya board lagaya tha', 5: 'Us bijli wale ne wahan naya board lagaya tha', 6: 'Mistri ne purana darwaza khol diya', 8: 'Us mistri ne wahan purana darwaza khol diya', 9: 'Kyun hua yeh sab' })[i] ?? s);
   const kept = made(answer([1, 2, 6, 7, 9, 10, 12, 13], { 1: OPENING, 4: WHY, 13: OUTCOME }), { takes: [take('a', twice)], rate: { ...RATE, seconds: 26 } });
@@ -158,6 +184,11 @@ test('to make room for an answer a named line does not go, though it is said twi
 test('a little over his length is his length: the ending the AI chose stays', () => {
   const short = made(answer([1, 2, 5, 7, 8, 10, 13, 17], PARTS), { rate: { ...RATE, seconds: 27 } });
   assert.deepEqual([short.keeps.at(-1), short.seconds > 27 && short.seconds < 29.25], [17, true]);
+});
+
+test('an outcome that is only "haan theek hai" is no ending: the longer version is shown, and its opening question has its answer', () => {
+  const said = SAID.map((s, i) => ({ 0: 'Kyun band hua yeh freezer', 10: 'Kya freezer phir se chalu hua', 11: 'haan theek hai' })[i] ?? s);
+  assert.deepEqual(made(answer([1, 11, 14, 15, 16, 17, 18], { 12: OUTCOME }), { takes: [take('a', said)], rate: { ...RATE, seconds: 13 } }).keeps, [1, 2, 11, 12, 14, 15, 16, 17, 18]);
 });
 
 test('without the talk after the story a question still gets its answer', () => {

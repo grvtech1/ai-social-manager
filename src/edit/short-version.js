@@ -62,14 +62,14 @@ const inOrder = (places) => [...new Set(places)].sort((a, b) => a - b);
 const placesOf = (lines, answer, says) => inOrder(answer.flatMap((a, i) => (!says(a) ? [] : lines[i].state !== 'out' ? [i] : lines[i].like === null ? [] : [lines[i].like])));
 
 /**
- * What the short version may not lose, as the AI named it (ask-meaning.js `part`): { opening, outcome, all, end }. end: where the story may be over, the last
- * of its outcome and its reasons; undefined when no outcome is named, or only one in the first half. An answer that names nothing holds none.
+ * What the short version may not lose, as the AI named it (ask-meaning.js `part`): { opening, outcome, late, all, end }. late: the outcome in the second
+ * half; end: where the story may be over then, the last of it and of the reasons, else undefined. An answer that names nothing holds none.
  */
 function storyOf(lines, answer, full) {
   const part = (name) => placesOf(lines, answer, (a) => a.part === name);
   const [opening, why, outcome] = ['opening', 'why', 'outcome'].map(part);
-  const over = outcome.length > 0 && full.indexOf(outcome.at(-1)) >= full.length * OUTCOME_FROM;
-  return { opening, outcome, all: inOrder([...opening, ...why, ...outcome]), end: over ? Math.max(...why, ...outcome) : undefined };
+  const late = outcome.filter((i) => full.indexOf(i) >= full.length * OUTCOME_FROM);
+  return { opening, outcome, late, all: inOrder([...opening, ...why, ...outcome]), end: late.length ? Math.max(...why, ...late) : undefined };
 }
 
 /** Without what he says after the story is over, for a version that is longer than he asked for. */
@@ -163,25 +163,27 @@ export function shortVersion({ takes, lines, groups = [], answer, rate }) {
   const whole = length(full);
   if (!needsShort(whole, rate)) return null;
   const story = storyOf(lines, answer, full);
-  const wanted = inOrder([...placesOf(lines, answer, (a) => a.short), ...story.all]);
+  const chosen = placesOf(lines, answer, (a) => a.short);
+  const wanted = inOrder([...chosen, ...story.all]);
   const inTime = (places) => !needsShort(length(places), rate);
-  const complete = untilSame((some) => withBefore(withAnswers(some, full, lines, story.outcome), full, lines));
-  const apart = untilSame((some) => withoutAsking(withoutHanging(some, full, lines), full, lines, story.outcome));
+  const complete = untilSame((some) => withBefore(withAnswers(some, full, lines, story.late), full, lines));
+  const unasked = (some) => withoutAsking(some, full, lines, story.late);
+  const apart = untilSame((some) => unasked(withoutHanging(some, full, lines)));
   // What else a sentence needs comes too where it fits: the one it hangs on, and the answer to a question. An answer that does not fit takes the place
   // of a line that is said twice, or else its question goes too. Where nothing is short enough, a longer one may still be worth showing (rightLength).
   const triesOf = (some) => {
     const all = complete(some);
-    const alone = withoutAsking(some, full, lines, story.outcome);
+    const alone = unasked(some);
     return alone.length < some.length ? [all, withoutTold(all, { wanted: some, story, lines, groups, complete, inTime }), complete(alone)] : [all];
   };
   const less = toTheEnd(wanted, story);
   // Longer than he asked for: without the talk after the story, where that comes nearer to the length.
   const [long, cut] = [wanted, less].map((some) => length(complete(some)));
   const cutFirst = long > rate.seconds * (1 + NEAR) && Math.abs(cut - rate.seconds) < Math.abs(long - rate.seconds);
-  const first = cutFirst || less.length === wanted.length ? [less] : [wanted, less];
+  const first = cutFirst ? [less, wanted] : [wanted, less];
   const holdsStory = (places) => story.all.every((i) => places.includes(i));
   const good = (places) => enoughLines(places) && holdsStory(places) && opensAsWanted(places, wanted, lines) && (endsWell(places, full, lines) || endsTheStory(places, lines, story)) && rightLength(length(places), whole, rate.seconds);
-  const places = [...first.flatMap(triesOf).filter(inTime), ...[less, wanted].flatMap((some) => [apart(some), complete(some)])].find(good);
+  const places = [...first.flatMap(triesOf).filter(inTime), ...[less, wanted].flatMap((some) => [apart(some), complete(some)]), apart(inOrder([...apart(chosen), ...story.all]))].find(good);
   if (!places) return { failed: true };
   const seconds = length(places);
   const check = !endsWell(places, full, lines) ? 'early' : story.opening.length && !story.outcome.length ? 'unanswered' : null;
